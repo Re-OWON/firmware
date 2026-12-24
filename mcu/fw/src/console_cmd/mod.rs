@@ -119,7 +119,7 @@ fn console_feed(hw: &Hw, usb: &mut UsbState, files: &FileState, ui: &mut UiState
             written: usb.disk.blocks_written, skipped: usb.disk.blocks_skipped, errors: usb.disk.errors, spi,
             set: files.saver.opened.name(), seq: files.saver.seq(), saves: files.saver.writes, save_errors: files.saver.errors,
             table_refused: usb.disk.table_refused, pc_writes_stopped: usb.disk.pc_writes_stopped(),
-            table: files.table.name(),
+            table: files.calib.table.name(),
         });
     };
     ui.remote_use = true; // timers: console use = activity

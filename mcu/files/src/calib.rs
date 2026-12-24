@@ -1,13 +1,16 @@
 //! The saved copy of the factory calibration (SYSTEM/CALIB.BIN, settings::calib): written at boot when it is absent or
 //! damaged, and the answer of the console query `CALIB?`. A failure shows nothing on the screen.
+//! With it the state of the other file that holds the calibration, the original firmware's SYSTEM/TABLE.BIN (settings::table).
 use crate::Lend;
 use settings::calib::{keep, sound, State, LEN};
-use settings::Error;
+use settings::{table, Error};
 use ui::refs::Missing;
 
 /// Why the boot could not open or write the copy (None: it could, or the calibration itself is damaged).
 pub struct CalibIo {
     refused: Option<Missing>,
+    /// SYSTEM/TABLE.BIN at the boot, or after its restore.
+    pub table: table::State,
 }
 
 /// `CALIB?`: the state of the copy and what is behind it ("" = nothing to add).
@@ -16,7 +19,7 @@ pub type CalibText = (&'static str, &'static str);
 impl CalibIo {
     #[allow(clippy::new_without_default)]
     pub const fn new() -> CalibIo {
-        CalibIo { refused: None }
+        CalibIo { refused: None, table: table::State::NoVolume }
     }
 
     /// Boot only, before USB connects. `buf` = the MSC block, not yet lent; `flash` = the calibration area.
@@ -31,6 +34,7 @@ impl CalibIo {
         } else {
             Some(Missing::NoDrive)
         };
+        self.table = table::keep(drive, buf, flash, false);
     }
 
     /// Reads the file afresh (the PC may have changed it since the boot); writes nothing.

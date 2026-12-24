@@ -38,8 +38,12 @@ pub fn stat(out: &mut Line, s: &Stat) {
         SpiState::WrongId(id) => write!(out, " spi err-id-{:06x}", id),
         SpiState::InitFailed => write!(out, " spi err-init"),
     };
-    let _ = write!(out, " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {} table={}\r\n",
-        s.set, s.seq, s.saves, s.save_errors, s.table_refused, u8::from(s.pc_writes_stopped), s.table);
+    let _ = write!(out, " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {}",
+        s.set, s.seq, s.saves, s.save_errors, s.table_refused, u8::from(s.pc_writes_stopped));
+    // no `write!` and no loop: both would add to the fast flash
+    let _ = out.write_str(" table=");
+    let _ = out.write_str(s.table);
+    let _ = out.write_str("\r\n");
 }
 
 /// `FLAG <word 2> CRC <word 0> GATE <word 3>` (status page words, hex) as the record `%FLAG <word 2> <word 0> <word 3>`.

@@ -5,7 +5,8 @@
 //! the file the original firmware makes itself when it finds none. It is written in place: a power cut leaves a file that
 //! differs, or none, and the next restore writes it again. Nothing here writes the internal flash.
 use super::calib::{sound, LEN};
-use super::{fixed_file, Error};
+use super::fixed_file::{self, Create};
+use super::Error;
 use fat::{Disk, Sector, Volume, SECTOR, TABLE_BYTES};
 use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
 
@@ -41,47 +42,42 @@ impl State {
 }
 
 /// The state of the file against the calibration area `flash`. With `write`, a file that differs or is missing is written
-/// first, if `flash` is `sound`; the state is then what the drive holds after it, so a failed write is no `Equal`.
-/// The caller of a write must have the drive to itself, and must look up the write guard again and report the change to the PC.
+/// first, if `flash` is `sound`; the answer is then what the drive holds after it, so a failed write is no `Equal`.
+/// The caller of a write must have the drive to itself, look up the write guard again and report the change to the PC.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one menu action
 pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> State {
-    let now = state(disk, buf, flash);
-    if !write || matches!(now, State::Equal | State::NoVolume) || !sound(flash) {
-        return now;
-    }
-    let _ = restore(disk, buf, flash);
-    state(disk, buf, flash)
-}
-
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
-fn state<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN]) -> State {
-    let read = fixed_file::open(disk, buf, PATH, NAME, TABLE_BYTES, None).and_then(|(vol, entry)| Ok(vol.read(disk, &entry, 0, buf)?));
-    match read {
-        Ok(_) if buf[MASTER_SHIFT..CAL_END] == flash[..MASTER_LEN] && seal(buf) => State::Equal,
-        Ok(_) | Err(Error::BadFile) => State::Differs,
-        Err(Error::Fat(fat::Error::NotFound)) => State::Missing,
-        Err(_) => State::NoVolume,
-    }
-}
-
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
-fn restore<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN]) -> Result<(), Error<D::Error>> {
-    // A new file is filled with 0xFF: all zeros carry a right check value, and a power cut would leave them to the original
-    // firmware as settings.
-    let (vol, entry) = match fixed_file::open(disk, buf, PATH, NAME, TABLE_BYTES, Some(0xFF)) {
-        Err(Error::BadFile) => {
-            Volume::mount(disk)?.remove(disk, buf, PATH)?; // another size; a directory is refused
-            fixed_file::open(disk, buf, PATH, NAME, TABLE_BYTES, Some(0xFF))?
+    let mut write = write && sound(flash);
+    loop {
+        // A new file is filled with 0xFF: all zeros carry a right check value, and a power cut would leave them to the
+        // original firmware as settings.
+        match fixed_file::open(disk, buf, PATH, NAME, TABLE_BYTES, if write { Create::Ones } else { Create::No }) {
+            Ok((vol, entry)) => {
+                let read = vol.read(disk, &entry, 0, buf).is_ok();
+                if read && buf[MASTER_SHIFT..CAL_END].first_chunk::<MASTER_LEN>() == flash.first_chunk() && seal(buf) {
+                    return State::Equal;
+                }
+                if !write {
+                    return State::Differs;
+                }
+                defaults(buf);
+                buf[MASTER_SHIFT..CAL_END].copy_from_slice(&flash[..MASTER_LEN]);
+                seal(buf);
+                let _ = vol.write_cluster(disk, PATH, &entry, 0, buf); // the next round tells
+            }
+            // Another size: made anew in the next round. A directory is not removed.
+            Err(Error::BadFile) if write => {
+                if Volume::mount(disk).is_ok_and(|vol| vol.remove(disk, buf, PATH).is_ok()) {
+                    continue;
+                }
+            }
+            Err(Error::BadFile) => return State::Differs,
+            Err(Error::Fat(fat::Error::NotFound)) => return State::Missing,
+            Err(_) if write => {}
+            Err(_) => return State::NoVolume,
         }
-        opened => opened?,
-    };
-    defaults(buf);
-    buf[MASTER_SHIFT..CAL_END].copy_from_slice(&flash[..MASTER_LEN]);
-    seal(buf);
-    Ok(vol.write_cluster(disk, PATH, &entry, 0, buf)?)
+        write = false;
+    }
 }
 
 /// Puts the check value in: the original firmware's CRC, polynomial 0x1021 in a 32-bit register over signed bytes.
