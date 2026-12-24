@@ -18,10 +18,7 @@ ELABORATE_LIMIT = 150
 ELABORATE_SLACK = 10
 # the elaborate methods over the limit today: file -> lines of the longest one (a number is
 # lowered with the method, never raised beyond the slack; a new entry needs a reason in the commit)
-ELABORATE_LONG = {
-    'fpga/hds307s/record_writer.py': 201,
-    'fpga/hds307s/slot_manager.py': 162,
-}
+ELABORATE_LONG = {}
 N_RULES = 2
 
 
