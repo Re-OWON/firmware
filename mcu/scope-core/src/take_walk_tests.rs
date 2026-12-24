@@ -1,7 +1,7 @@
 //! The answers of `Plan` along whole runs, as one number per family of plans: every step, what an
 //! abort at that step leaves, the READY deadline question and the answers past the end. The numbers
 //! do not depend on how the plan keeps its position.
-use super::tests::{every_plan, ready_setters};
+use super::tests::{every_plan, ready_setters, walk_plan};
 use super::*;
 use crate::acq::Sweep;
 
@@ -217,14 +217,13 @@ fn an_early_written_part_and_a_copied_run_give_the_same_steps() {
             late.done();
             set(&mut late);
             early.done();
-            while late.current() != Step::Done {
+            walk_plan(&mut late, |late, _| {
                 assert_eq!(early.current(), late.current(), "{name} {c:?}");
-                let mut ahead = late;
+                let mut ahead = *late;
                 ahead.done();
                 ahead.done();
                 early.done();
-                late.done();
-            }
+            });
             assert_eq!(early.current(), Step::Done, "{name} {c:?}");
         }
     }

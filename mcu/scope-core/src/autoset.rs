@@ -202,7 +202,7 @@ impl Autoset {
 }
 
 /// Signal + offset room in divisions: POS_SPAN (3 div) of position + 4 div of half screen.
-pub const OFFSET_ROOM_DIV: u64 = (POS_SPAN / PX_PER_DIV) as u64 + 4;
+pub(crate) const OFFSET_ROOM_DIV: u64 = (POS_SPAN / PX_PER_DIV) as u64 + 4;
 
 /// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at most TARGET_DIV
 /// divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the position, still on screen).
@@ -212,7 +212,7 @@ pub fn fits(vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
 }
 
 /// Smallest range that `fits` (RANGE_MAX if none).
-pub fn fit_range(vpp_uv: u64, mean_uv: u64) -> u8 {
+pub(crate) fn fit_range(vpp_uv: u64, mean_uv: u64) -> u8 {
     (RANGE_MIN..=RANGE_MAX).find(|&r| fits(vpp_uv, mean_uv, r)).unwrap_or(RANGE_MAX)
 }
 

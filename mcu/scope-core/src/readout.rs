@@ -103,7 +103,8 @@ const fn bit(h: Holder) -> u16 {
     1 << h as u8
 }
 
-/// The arbiter and the window-code buffer (~1 KB, a static of the fw: main's frame is 5.2 KB, stack rule).
+/// The arbiter and the window-code buffer (~1 KB, a static of the fw: a frame of main may be at
+/// most 2048 B, any other frame 1 KB (the stack rule of the fw).
 pub struct ReadOut {
     held: Cell<u16>,
     codes: UnsafeCell<[i8; crate::window::WIN_MAX as usize]>,
