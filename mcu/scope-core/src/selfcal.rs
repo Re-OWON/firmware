@@ -30,13 +30,28 @@
 //! with the better one (the model step alone cycled over 2 codes where the local slope was 1.6x the record's).
 //! A signal on an input (p2p above autoset::FLAT_CODES), a clipped level, a correction beyond half the span or no
 //! convergence after MAX_ITER fails the run: the previous correction stays.
-//! Last, the two ADC halves (HALF_POINTS steps): with one channel on both halves sample it (the FPGA's ADC input switch,
-//! fectl.py adc_mux) after the same offset DAC, and at 250 MSa/s they alternate in the record. Each channel alone is put
-//! at -HALF_POS and +HALF_POS with the gains +1.0 (its own half) and -1.0 (`fe::HalfMatch::PROBE`): the mean is half the
-//! difference of the halves. Its change over the known DAC swing gives their gain ratio, its sum the ADC trim; both are
-//! stored per channel (`Correction::halves`) and replace the record's skew and trims (`fe::front_end`).
-//! HYPOTHESIS (one range measured): the match is the same on every range (it arises behind the PGA). HYPOTHESIS: idle
-//! noise of about 0.8 codes (seen on one unit in a sine fit) smooths the ADC steps enough for the ratio.
+//! Last, the two ADC halves: with one channel on both halves sample it (the FPGA's ADC input switch, fectl.py adc_mux)
+//! after the same offset DAC, and at 250 MSa/s they alternate in the record. Each channel alone is put at HALF_SPOTS
+//! positions of 5 px from -60 to +60 px with the gains +1.0 (its own half) and -1.0 (`fe::HalfMatch::PROBE`): the mean is
+//! half the difference own - other there. The difference is a staircase, no line, so the positions are weighted by the
+//! time a sine of 62 codes spends at them (HALF_WEIGHTS): the weighted mean is the ADC trim, the weighted slope the gain.
+//! Both are stored per channel (`Correction::halves`) and replace the record's skew and trims (`fe::front_end`).
+//! Records of one unit: work/main/logs/halfsweep_run_1224.log (staircase), halfsig2_1224_0217.log (signal). The noise of a
+//! sample is 0.30 codes (mean) to 0.36 (rms): the spread at one phase over 16 periods of a sine, the generator's included.
+//! That slope is only the fallback for the gain: against a full-height sine at 1.003 MHz it was 0.5 % (CH1) and 1.1 %
+//! (CH2) off on one unit. `half_gain` (console SCAL GAIN) measures the ratio with that sine from the unit's generator;
+//! once stored it replaces the slope in every later run (`settings::Saved::set_selfcal`) and Self-cal gives the trim
+//! alone. The slope is kept as the fallback because it is the unit's own; without any gain the halves would differ by 2 %.
+//! What one gain and one trim leave, measured on one unit:
+//! - The difference is about flat between the jumps near -32 and +30 codes, so a signal inside +-28 codes needs no gain
+//!   and is over-corrected: by up to 2 %, 0.5 codes at its peaks.
+//! - The ratio at the pads rises with the frequency (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz 1.014 | 1.016, 1 MHz
+//!   1.018 | 1.021, 3.003 MHz 1.025 | 1.025. It is matched at 1.003 MHz only.
+//! - The shown codes of a perfectly matched pair still differ by up to 0.4 % in fitted amplitude: the FPGA rounds
+//!   pad x gain word to whole codes (`half_gain`).
+//! - One channel alone reads 0.2 to 1.2 codes above the same channel with both on (range 9, AC, positions -50 to +50 px).
+//!   The amount changes with the position, so no constant corrects it.
+//! HYPOTHESIS (one range measured): the match is the same on every range (it arises behind the PGA).
 //! Not covered: the channels' own gain words, and the time difference of the halves (no register trims it).
 
 use crate::num::div_round;
@@ -64,8 +79,8 @@ pub const ZERO: Correction =
 /// Revision of the arithmetic a stored correction was measured with: how `corrected` and `fe::front_end` turn the cells
 /// into register words, and how a point is judged. Raised with every change that moves the trace of a stored
 /// correction; a record of another revision asks for a new Self-cal (settings::selfcal_check). 0 = a record without the
-/// field. 1 = nearest DAC code, centre cell.
-pub const ARITH_REV: u16 = 1;
+/// field. 1 = nearest DAC code, centre cell; the halves from two points. 2 = the halves from the weighted sweep.
+pub const ARITH_REV: u16 = 2;
 
 /// Self-cal points per range in run order: 0 = dac_lo end, 1 = dac_hi end, MID_POINT = the centre (20 MHz limit off),
 /// BW_POINT = the bw_on cell.
@@ -76,19 +91,31 @@ pub const SWEEP_POINTS: u8 = 29;
 const SWEEP_FIRST: i32 = -70;
 const SWEEP_STEP: i32 = 5;
 
-/// The trace position (pixels) of sweep position `idx`.
+/// iter[1] of a sweep: the record with the probe words is due, or the one with the sum words (0 = no sweep).
+const SWEEP_DIFF: u8 = 1;
+const SWEEP_SUM: u8 = 2;
+
 const SWEEP_FAILS: [Fail; 5] = [Fail::NoData, Fail::Signal, Fail::Clipped, Fail::Range, Fail::NoConverge];
 
+/// The trace position (pixels) of sweep position `idx`.
 pub fn sweep_pos(idx: u8) -> i32 {
     SWEEP_FIRST + SWEEP_STEP * idx as i32
 }
 
-/// Steps of the ADC halves after the last range, as points POINTS..: CH1 at -HALF_POS, +HALF_POS, then CH2.
-pub const HALF_POINTS: u8 = 4;
+/// Steps of the ADC halves after the last range, as points POINTS..: CH1 alone, then CH2 alone, HALF_SPOTS positions each.
+pub const HALF_POINTS: u8 = 2;
+/// Positions of a halves step: those of the sweep from HALF_FIRST_IDX (-60 px) to +60 px. A sine of 62 pad codes does not
+/// reach the outer ones, their weight is 0.
+pub const HALF_SPOTS: u8 = 25;
+const HALF_FIRST_IDX: u8 = 2;
+/// Weight (Q15) of the position |pos| = 5 px x index: the part of its period a sine of 62 pad codes spends within half a
+/// step of that level, (asin((x + h/2) / 62) - asin((x - h/2) / 62)) / pi with x, h = the position and the step in pad codes
+/// at the gain word 957 (the channels' words differ from it by under 1 %). A test recomputes the table.
+const HALF_WEIGHTS: [i16; HALF_SPOTS as usize / 2 + 1] = [900, 904, 914, 932, 959, 998, 1053, 1131, 1247, 1435, 1803, 3266, 1291];
 const RANGE_STEPS: u16 = (RANGE_MAX - RANGE_MIN + 1) as u16 * POINTS as u16;
-/// Steps of one Self-cal run (ranges RANGE_MIN..=RANGE_MAX x POINTS, then the ADC halves): the `N` of the `SCAL?`
+/// Steps of one Self-cal run (ranges RANGE_MIN..=RANGE_MAX x POINTS, then the positions of the ADC halves): the `N` of the `SCAL?`
 /// `prog=n/N` cell.
-pub const PROGRESS_TOTAL: u16 = RANGE_STEPS + HALF_POINTS as u16;
+pub const PROGRESS_TOTAL: u16 = RANGE_STEPS + (HALF_POINTS * HALF_SPOTS) as u16;
 /// Cell numbers of a Correction (`Correction::cell`, the console's `end`): 0 = dac_lo end, 1 = dac_hi end, BW_CELL =
 /// bw_on, HALF_CELL = the ADC halves (the first two of its 16 values are the gain and the trim), MID_CELL = the centre.
 /// Not the run order of the points: the numbers go over the wire to the host tools, so the older ones stay.
@@ -96,16 +123,15 @@ pub const BW_CELL: u8 = 2;
 pub const HALF_CELL: u8 = 3;
 pub const MID_CELL: u8 = 4;
 const CELLS: u8 = 5;
-/// Range of the halves steps: the highest PGA gain with the attenuator relay as in the last range (no relay settle).
-const HALF_RANGE: u8 = 9;
-/// Trace position (pixels) of the halves steps: 2 divisions, so gain words down to about 450 keep the pads off the rails.
-const HALF_POS: i32 = 2 * crate::fe::PX_PER_DIV;
+/// Range of the halves steps: the one the difference of the halves was recorded at; its attenuator relay is as in the last
+/// range (no relay settle).
+pub(crate) const HALF_RANGE: u8 = 10;
 /// Timebase of the halves steps: 1 us/div, one channel = 250 MSa/s, both halves alternate in the record.
 const HALF_TB: u8 = 7;
 /// Trigger level (code) of the halves steps: above both alternating levels, so the records are forced ones.
 const HALF_TRIG_CODE: i32 = 100;
 /// Largest accepted mismatch of the halves: gain (1/16384) and trim (codes). More is a fault, not a mismatch.
-const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
+pub(crate) const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
 const HALF_TRIM_MAX: i64 = 16;
 /// The point of the centre cell: measured at pos 0 with the 20 MHz limit off.
 pub const MID_POINT: u8 = 2;
@@ -127,15 +153,28 @@ fn sat32(v: i64) -> i32 {
     v.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// The trace position (pixels) a point is measured at.
+/// The trace position (pixels) a point of a range is measured at (the halves steps: `SelfCal::half_pos`).
 fn point_pos(point: u8) -> i32 {
     match point {
         0 => -POS_SPAN,
         1 => POS_SPAN,
-        MID_POINT | BW_POINT => 0,
-        p if (p - POINTS) % 2 == 0 => -HALF_POS,
-        _ => HALF_POS,
+        _ => 0,
     }
+}
+
+/// The acquisition the ADC halves are measured with: channel `c` alone at `range` and trace position `pos`, 20 MHz limit
+/// off, records forced by the Auto timeout (no level reaches HALF_TRIG_CODE).
+pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
+    let mut s = Setup::default();
+    s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false }; 2];
+    s.ch[1 - c].on = false;
+    s.bw_limit = [false; 2];
+    s.sweep = Sweep::Auto;
+    s.h_pos_ps = 0;
+    s.trig_source = c as u8;
+    s.trig_level_px = HALF_TRIG_CODE - pos;
+    s.tb = HALF_TB;
+    s
 }
 
 impl core::ops::Index<usize> for Correction {
@@ -415,14 +454,55 @@ pub enum Progress {
     Failed(Fail, u8),
 }
 
-/// A probe run's measured values (`SelfCal::probe_step`): the first and second position's mean (milli-codes of the half
-/// record), the gain word (1/16384 of the own half, `HalfMatch::ONE`) and the trim (codes), unlimited.
+/// A probe run's measured values (`SelfCal::probe_step`), unlimited: the weighted mean of other - own (milli-codes at the
+/// pads), the gain word from its slope (1/16384 of the own half, `HalfMatch::ONE`) and the trim (codes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HalfReading {
-    pub d0: i32,
-    pub d1: i32,
+    pub centre_mc: i32,
     pub gain: i32,
     pub trim: i32,
+}
+
+/// Running sums of a halves step over its positions, of the record mean D = (own - other) / 2 in milli-codes.
+#[derive(Clone, Copy, Default)]
+struct HalfSums {
+    /// sum(weight x D)
+    level: i64,
+    /// sum(weight x pos x D), pos in pixels
+    slope: i64,
+}
+
+impl HalfSums {
+    fn add(&mut self, pos: i32, d_mc: i64) {
+        let w = half_weight(pos) * d_mc;
+        self.level += w;
+        self.slope += w * pos as i64;
+    }
+
+    /// other = k own + b, weighted: b = the mean of other - own = -2 D, trim -b; k - 1 = sum(w x (other - own)) /
+    /// sum(w x^2) with x = pos * 1024 / `g` pad codes (`g` = the own half's gain word); gain 1 / k. None: k not above 0.
+    fn reading(&self, g: i64) -> Option<HalfReading> {
+        let (mut norm, mut square) = (0, 0);
+        for i in 0..HALF_SPOTS {
+            let pos = sweep_pos(HALF_FIRST_IDX + i);
+            norm += half_weight(pos);
+            square += half_weight(pos) * (pos * pos) as i64;
+        }
+        let one = square * 1000 * 1024;
+        let k = one - 2 * self.slope * g;
+        if k <= 0 {
+            return None;
+        }
+        Some(HalfReading {
+            centre_mc: sat32(div_round(-2 * self.level, norm)),
+            gain: sat32(div_round(HalfMatch::ONE as i64 * one, k)),
+            trim: sat32(div_round(2 * self.level, norm * 1000)),
+        })
+    }
+}
+
+fn half_weight(pos: i32) -> i64 {
+    HALF_WEIGHTS[(pos.abs() / SWEEP_STEP) as usize] as i64
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -523,7 +603,7 @@ impl SelfCal {
         let done = if self.point < POINTS {
             (self.range - RANGE_MIN) as u16 * POINTS as u16 + self.point as u16
         } else {
-            RANGE_STEPS + (self.point - POINTS) as u16
+            RANGE_STEPS + (self.point - POINTS) as u16 * HALF_SPOTS as u16 + self.half_spot() as u16
         };
         (done, total)
     }
@@ -546,6 +626,11 @@ impl SelfCal {
     ///   trigger.py, hysteresis edge), and a correction moves the trace <= CORR_MAX_CODES = 12.5 px, so the records
     ///   keep coming at the running Auto cadence and the first update after the DAC write is a fresh one. Waiting
     ///   the Auto timeout on every iteration step would cost 550 ms for nothing (evidence: a unit run, selfcal.log).
+    /// - Halves steps: the first position of a channel changes channel and timebase = a first step. Every later one moves
+    ///   the offset DAC by 5 px and nothing else (test `only_the_offset_moves_between_halves_positions`): the trigger level
+    ///   stays at HALF_TRIG_CODE, which no level reaches, so the forced records keep coming as in an iteration step.
+    ///   Shown by a unit run of the sweep with that wait: one update of the record before (sum words, mean = the level)
+    ///   among the 8 averaged ones would have moved the difference by up to 17 codes; all are within 0 to -4 codes.
     pub fn settle_ms(&self) -> u32 {
         let records = crate::autoset::settle_ms(&self.setup());
         if !self.first_at_point() {
@@ -561,6 +646,9 @@ impl SelfCal {
 
     /// The first step at an end point (no correction applied there yet).
     fn first_at_point(&self) -> bool {
+        if self.point >= POINTS {
+            return self.iter[0] == 0 && self.iter[1] != SWEEP_SUM;
+        }
         self.iter == [0, 0] && self.done == [false, false]
     }
 
@@ -586,13 +674,7 @@ impl SelfCal {
         // idle noise must not fire edges that restart the FPGA auto timeout (settle_ms assumes forced records after it).
         s.trig_level_px = if self.point == 0 { TRIG_AWAY_PX } else { -TRIG_AWAY_PX };
         if self.point >= POINTS {
-            let c = self.half_channel();
-            let pos = if self.is_sweep() { sweep_pos(self.iter[0]) } else { pos };
-            s.ch = [Channel { pos, ..s.ch[0] }, Channel { pos, ..s.ch[1] }];
-            s.ch[1 - c].on = false;
-            s.trig_source = c as u8;
-            s.trig_level_px = HALF_TRIG_CODE - pos;
-            s.tb = HALF_TB;
+            return half_setup(self.half_channel(), self.range, self.half_pos());
         }
         s
     }
@@ -649,10 +731,34 @@ impl SelfCal {
 
     /// The channel that is on alone in a halves step.
     fn half_channel(&self) -> usize {
-        ((self.point - POINTS) / 2) as usize
+        (self.point - POINTS) as usize
     }
 
-    /// A halves step: keeps the first position's reading, at the second one works out the channel's match.
+    /// The position index of a halves step (Self-cal, probe: 0..HALF_SPOTS) or of a sweep (0..SWEEP_POINTS). It is kept in
+    /// iter[0]; the sums of a halves step are kept in `below` and `above` (`half_sums`): no fields of their own (SelfCal's
+    /// layout sets main's frame, see Reading). A new point starts with all of them clear.
+    fn half_spot(&self) -> u8 {
+        self.iter[0]
+    }
+
+    /// The trace position (pixels) of the current halves or sweep step.
+    fn half_pos(&self) -> i32 {
+        sweep_pos(self.half_spot() + if self.is_sweep() { 0 } else { HALF_FIRST_IDX })
+    }
+
+    fn half_sums(&self) -> HalfSums {
+        let c = self.half_channel();
+        let of = |r: Option<Reading>| r.map_or(0, |r| r.err_mc);
+        HalfSums { level: of(self.below[c]), slope: of(self.above[c]) }
+    }
+
+    fn set_half_sums(&mut self, s: HalfSums) {
+        let c = self.half_channel();
+        self.below[c] = Some(Reading { corr: 0, err_mc: s.level });
+        self.above[c] = Some(Reading { corr: 0, err_mc: s.slope });
+    }
+
+    /// A halves step: one position; after the channel's last one its match.
     fn half_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
         let c = self.half_channel();
         self.trace[self.trace_next as usize] = Some(Trace {
@@ -667,18 +773,17 @@ impl SelfCal {
         match self.half(master, c, m[c]) {
             Err(f) => return Progress::Failed(f, c as u8),
             Ok(Some(h)) => self.corr.halves[c] = h,
-            Ok(None) => {}
+            Ok(None) => return Progress::Again,
         }
         if self.point + 1 == POINTS + HALF_POINTS {
             return Progress::Done(self.corr);
         }
         self.point += 1;
+        self.iter = [0; 2];
         Progress::Again
     }
 
-    /// With pads own = p and other = k p + b the record's mean is d = (p - k p - b) / 2 at p = -P and +P (P = HALF_POS
-    /// before the own gain): 1 / k = 2P / (2P - 2 (d1 - d0)), trim -b = d0 + d1. A wrong own gain word of 1 % changes the
-    /// ratio's distance from 1 by 1 % of itself.
+    /// `half_measure` within the limits of a match.
     fn half(&mut self, master: &Cal, c: usize, m: Option<Sample>) -> Result<Option<HalfMatch>, Fail> {
         let Some(h) = self.half_measure(master, c, m)? else {
             return Ok(None);
@@ -689,42 +794,25 @@ impl SelfCal {
         Ok(Some(HalfMatch { gain: h.gain as i16, trim: h.trim as i16 }))
     }
 
-    /// The measuring half of `half` without the limits: None after the first position, the reading after the second.
+    /// One position of a halves step: None before the channel's last one, then its reading without the limits.
     fn half_measure(&mut self, master: &Cal, c: usize, m: Option<Sample>) -> Result<Option<HalfReading>, Fail> {
-        let s = m.ok_or(Fail::NoData)?;
-        let g = master.gain[c][self.range as usize] as i64;
-        if g == 0 {
-            return Err(Fail::Range);
-        }
-        let swing = 2 * HALF_POS as i64 * 1000 * 1024 / g; // pad milli-codes between the positions = between the halves
-        if s.p2p as i64 * 1000 > swing + swing / 10 + crate::autoset::FLAT_CODES as i64 * 1000 {
-            return Err(Fail::Signal);
-        }
-        if s.clipped() {
-            return Err(Fail::Clipped);
-        }
-        let d1 = s.mean_milli_code as i64;
-        if (self.point - POINTS) % 2 == 0 {
-            self.below[c] = Some(Reading { corr: 0, err_mc: d1 });
+        let d_mc = self.sweep_read(master, c, m)?;
+        let mut sums = self.half_sums();
+        sums.add(self.half_pos(), d_mc);
+        if self.half_spot() + 1 < HALF_SPOTS {
+            self.set_half_sums(sums);
+            self.iter[0] += 1;
             return Ok(None);
         }
-        let d0 = self.below[c].ok_or(Fail::NoData)?.err_mc;
-        let other = swing - 2 * (d1 - d0);
-        if other <= 0 {
-            return Err(Fail::Range);
-        }
-        let gain = div_round(HalfMatch::ONE as i64 * swing, other);
-        let trim = div_round(d0 + d1, 1000);
-        let sat = sat32;
-        Ok(Some(HalfReading { d0: sat(d0), d1: sat(d1), gain: sat(gain), trim: sat(trim) }))
+        sums.reading(master.gain[c][self.range as usize] as i64).ok_or(Fail::Range).map(Some)
     }
 
-    /// A probe run (console `SCAL HALF?`): the two halves steps of channel `ch` at `range` on the correction in force
-    /// `corr` (its halves replaced by `HalfMatch::PROBE`, as in the run). `probe_step` ends it after the second point.
+    /// A probe run (console `SCAL HALF?`): the halves step of channel `ch` at `range` on the correction in force
+    /// `corr` (its halves replaced by `HalfMatch::PROBE`, as in the run). `probe_step` ends it after the last position.
     pub fn probe(corr: &Correction, ch: u8, range: u8) -> SelfCal {
         let mut p = SelfCal::new();
         p.range = range;
-        p.point = POINTS + 2 * ch;
+        p.point = POINTS + ch;
         p.corr = *corr;
         p.corr.halves = [HalfMatch::PROBE; 2];
         // No field of its own (SelfCal's layout sets main's frame, see Reading): a probe is marked by `done` (no
@@ -752,17 +840,14 @@ impl SelfCal {
         self.is_probe().then_some(c)
     }
 
-    /// One step of a probe run (nothing is traced or stored): Again after the first position, the measured values
-    /// after the second, or the failure. Out-of-limit gain and trim are returned as measured.
+    /// One step of a probe run (nothing is traced or stored): Again before the last position, the measured values
+    /// after it, or the failure. Out-of-limit gain and trim are returned as measured.
     pub fn probe_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Probe {
         let c = self.half_channel();
         match self.half_measure(master, c, m[c]) {
             Err(f) => Probe::Failed(f),
             Ok(Some(h)) => Probe::Done(h),
-            Ok(None) => {
-                self.point += 1;
-                Probe::Again
-            }
+            Ok(None) => Probe::Again,
         }
     }
 
@@ -772,11 +857,11 @@ impl SelfCal {
     /// the sum words (`HalfMatch::SUM`: own + other) is due. The first record's mean is kept in `below`.
     pub fn sweep(corr: &Correction, ch: u8, range: u8) -> SelfCal {
         let mut p = SelfCal::probe(corr, ch, range);
-        p.iter = [0, 1];
+        p.iter = [0, SWEEP_DIFF];
         p
     }
 
-    /// A sweep, not the two positions of `probe`.
+    /// A sweep, not a `probe`.
     pub fn is_sweep(&self) -> bool {
         self.is_probe() && self.iter[1] != 0
     }
@@ -787,13 +872,13 @@ impl SelfCal {
     /// swing of the pad levels (2 x |pos| codes at the probe words) plus 2 x FLAT_CODES (the noise of both halves is in the record).
     pub fn sweep_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> SweepStep {
         let (c, idx) = (self.half_channel(), self.iter[0]);
-        let first = self.iter[1] == 1;
+        let first = self.iter[1] == SWEEP_DIFF;
         let r = self.sweep_read(master, c, m[c]);
         match r {
             Err(f) => self.sweep_fail(f),
             Ok(mc) if first => {
                 self.below[c] = Some(Reading { corr: 0, err_mc: mc });
-                self.iter[1] = 2;
+                self.iter[1] = SWEEP_SUM;
                 self.corr.halves = [HalfMatch::SUM; 2];
                 SweepStep::Again
             }
@@ -812,7 +897,7 @@ impl SelfCal {
     /// the sweep stands at the next position, with the probe words.
     fn sweep_keep(&mut self, kind: i16, even: i32, odd: i32) {
         let (c, idx) = (self.half_channel(), self.iter[0]);
-        self.iter = [idx + 1, 1];
+        self.iter = [idx + 1, SWEEP_DIFF];
         self.corr.halves = [HalfMatch::PROBE; 2];
         self.below[c] = Some(Reading { corr: idx as i16, err_mc: even as i64 });
         self.above[c] = Some(Reading { corr: kind, err_mc: odd as i64 });
@@ -842,14 +927,14 @@ impl SelfCal {
         })
     }
 
-    /// The record's mean (milli-codes) of a sweep step, or why it is no flat level.
+    /// The record's mean (milli-codes) of a halves or sweep step, or why it is no flat level.
     fn sweep_read(&self, master: &Cal, c: usize, m: Option<Sample>) -> Result<i64, Fail> {
         let s = m.ok_or(Fail::NoData)?;
         let g = master.gain[c][self.range as usize] as i64;
         if g == 0 {
             return Err(Fail::Range);
         }
-        let swing_codes = 2 * sweep_pos(self.iter[0]).abs() as i64 * 1024 / g;
+        let swing_codes = 2 * self.half_pos().abs() as i64 * 1024 / g;
         if s.p2p as i64 > swing_codes + swing_codes / 10 + 2 * crate::autoset::FLAT_CODES as i64 {
             return Err(Fail::Signal);
         }
@@ -1063,7 +1148,7 @@ mod tests {
 
     /// The halves steps on a board whose ADC halves are equal: the difference is 0.
     fn equal_halves(s: &Setup) -> Option<[Option<Sample>; 2]> {
-        (s.ch[0].on != s.ch[1].on).then(|| [0, 1].map(|c| s.ch[c].on.then_some(Sample { mean_milli_code: 0, p2p: 100, top: 50, base: -50 })))
+        (s.ch[0].on != s.ch[1].on).then(|| [0, 1].map(|c| s.ch[c].on.then_some(Sample { mean_milli_code: 0, p2p: 2, top: 1, base: -1 })))
     }
 
     const EQUAL: Correction = Correction { halves: [HalfMatch { gain: HalfMatch::ONE as i16, trim: 0 }; 2], ..ZERO };
@@ -1125,7 +1210,7 @@ mod tests {
         let b = Board { master: Cal::parse(TABLE).unwrap(), err_codes: [[8, -5], [-11, 3]], bw_shift: NO_SHIFT, p2p: 2 };
         let mut sc = SelfCal::new();
         assert_eq!(sc.progress(), (0, PROGRESS_TOTAL));
-        assert_eq!(PROGRESS_TOTAL, 44);
+        assert_eq!(PROGRESS_TOTAL, 90);
         let (mut last, mut n) = (0, 0);
         loop {
             let m = b.measure(&sc.setup(), sc.current());
@@ -1163,57 +1248,39 @@ mod tests {
         }
     }
 
-    /// One unit's ADC: half A = the input, half B = `K` x the input + `B` codes, noise, 8-bit steps; then the FPGA
-    /// arithmetic (docs/32: v3 clamp rows, gain / 1024 rounded). Mean of each half in codes, and of the whole record.
-    fn halves_record(cal: &Cal, s: &Setup, k: f64, b: f64, seed: &mut u64) -> ([f64; 2], Sample) {
-        let c = if s.ch[0].on { 0 } else { 1 };
-        let r = s.ch[c].range as usize;
-        let fe = front_end(cal, &s.ch);
-        let rows = fe.v3_clamp_rows();
-        // The own half reads 0 V at `pos` after its own gain (the offset DAC is calibrated on it).
-        let x = (fe.offset[c] as f64 - cal.dac_lo[c][r] as f64) / cal.dac_span(c, r) as f64;
-        let own = (2.0 * x - 1.0) * POS_SPAN as f64 * 1024.0 / cal.gain[c][r] as f64;
-        let input = if c == 0 { own } else { (own - b) / k };
-        let ten = |v: u16| ((v << 6) as i16 >> 6) as i32;
-        let (mut sum, mut lo, mut hi) = ([0i64; 2], 127, -128);
-        const N: usize = 8_000;
-        for i in 0..N {
-            let g = i % 2;
-            let noise = 0.8 * (0..12).map(|_| lcg(seed)).sum::<f64>() / 2.0; // lcg: -1..1, variance 1/3
-            let pad = ((if g == 0 { input } else { k * input + b }) + noise).round().clamp(-128.0, 127.0) as i32;
-            let v = if pad > ten(rows.over_thr[g]) {
-                (rows.clamp_vals[g] >> 8) as i8 as i32
-            } else if pad < ten(rows.under_thr[g]) {
-                rows.clamp_vals[g] as i8 as i32
-            } else {
-                pad + fe.adc_ofs[g] as i8 as i32
-            };
-            let out = ((v * fe.gain[g] as i16 as i32 + 512) >> 10).clamp(-128, 127);
-            sum[g] += out as i64;
-            (lo, hi) = (lo.min(out), hi.max(out));
-        }
-        let mean = sum.map(|v| v as f64 / (N / 2) as f64);
-        let mc = ((sum[0] + sum[1]) * 1000 / N as i64) as i32;
-        (mean, Sample { mean_milli_code: mc, p2p: (hi - lo) as u8, top: hi as i8, base: lo as i8 })
+    use crate::half_gain::model::{other_of, record, sine_ratio, staircase, Diff};
+
+    /// B - A on a straight line: B = `k` x A + `b` codes.
+    fn line(k: f64, b: f64) -> Diff {
+        core::array::from_fn(|i| (k - 1.0) * (i as f64 - 128.0) + b)
     }
 
-    /// B - A of the unit: gain +1.8 %, offset -1.7 codes. (gain error, offset error) of B against A with `corr` in force and
-    /// channel `c` alone.
-    fn residual(master: &Cal, corr: &Correction, c: usize, invert: bool, seed: &mut u64) -> (f64, f64) {
+    /// The jumps of the unit (1.2 codes at -32 and +30) on a line of slope 0.4 % and offset -2.1.
+    fn stairs() -> Diff {
+        staircase(0.004, -2.1)
+    }
+
+    fn idle_record(cal: &Cal, s: &Setup, d: &Diff, seed: &mut u64) -> ([f64; 2], Sample) {
+        let (mean, u) = record(cal, s, d, |_| 0.0, seed);
+        (mean, Sample::of(&u))
+    }
+
+    /// (gain error, offset error) of B against A on the trace with `corr` in force and channel `c` alone, as a sine of
+    /// HALF_WEIGHTS' amplitude sees them.
+    fn residual(master: &Cal, corr: &Correction, c: usize, invert: bool, d: &Diff, seed: &mut u64) -> (f64, f64) {
         let cal = corrected(master, corr, [false; 2]);
-        let mut s = Setup::default();
-        s.ch[1 - c].on = false;
-        // Line fits of both halves over the positions: at one level the rounding after the gain is off by up to half a code.
-        let mut sum = [[0.0; 2]; 2];
-        for pos in -60..=60 {
+        let mut s = half_setup(c, HALF_RANGE, 0);
+        // Five trace positions per weight: at one level the rounding after the gain is off by up to half a code.
+        let mut sum = [0.0; 4]; // weight, weight x (B - A), weight x pos x (B - A), weight x pos x (A + B) / 2
+        for pos in -62..=62i32 {
             s.ch[c] = Channel { pos, invert, ..s.ch[c] };
-            let mean = halves_record(&cal, &s, 1.018, -1.7, seed).0;
-            for g in 0..2 {
-                sum[g][0] += mean[g] / 121.0;
-                sum[g][1] += mean[g] * pos as f64;
+            let w = HALF_WEIGHTS[(pos.abs() as usize + 2) / 5] as f64;
+            let [a, b] = idle_record(&cal, &s, d, seed).0;
+            for (sum, v) in sum.iter_mut().zip([1.0, b - a, pos as f64 * (b - a), pos as f64 * (a + b) / 2.0]) {
+                *sum += w * v;
             }
         }
-        (sum[1][1] / sum[0][1] - 1.0, sum[1][0] - sum[0][0])
+        (sum[2] / sum[3], sum[1] / sum[0])
     }
 
     /// The record's made-up gains are 768 / 640 at range 10 or like; the unit's are near 960 (levels end at 119 = 127 x gain).
@@ -1223,32 +1290,40 @@ mod tests {
         master
     }
 
-    fn halves_run(master: &Cal, k: f64, b: f64, seed: &mut u64) -> Progress {
+    fn halves_run(master: &Cal, d: &Diff, seed: &mut u64) -> Progress {
         let mut sc = SelfCal { range: RANGE_MAX, point: BW_POINT, ..SelfCal::new() };
         assert_eq!(sc.step(master, [flat(0), flat(0)]), Progress::Again);
-        loop {
+        for n in 0.. {
             let s = sc.setup();
+            assert!(!sc.is_probe());
+            assert_eq!(sc.progress().0, RANGE_STEPS + n);
+            assert_eq!(s.ch[n as usize / 25].pos, -60 + 5 * (n as i32 % 25));
+            assert_eq!(sc.settle_ms() > crate::autoset::settle_ms(&s), n % 25 == 0, "a channel's first position waits longer");
             assert_eq!((s.acq().regs().interleave, s.acq().regs().sample_div), (true, 1), "250 MSa/s");
             let c = s.trig_source as usize;
             let mut m = [None; 2];
-            m[c] = Some(halves_record(&corrected(master, sc.current(), s.bw_limit), &s, k, b, seed).1);
+            m[c] = Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
             match sc.step(master, m) {
                 Progress::Again => {}
                 p => return p,
             }
         }
+        unreachable!()
     }
 
     fn halves_matched(c: usize, invert: bool) {
         let master = unit_like_master();
         let mut seed = 7;
-        let (g, o) = residual(&master, &ZERO, c, invert, &mut seed);
-        assert!(g.abs() > 0.015 && o.abs() > 0.5, "before: gain {g} offset {o}");
-        eprintln!("before: gain {g:+.5} offset {o:+.3}");
-        let Progress::Done(corr) = halves_run(&master, 1.018, -1.7, &mut seed) else { panic!() };
-        let (g, o) = residual(&master, &corr, c, invert, &mut seed);
-        eprintln!("after: gain {g:+.5} offset {o:+.3} {:?}", corr.halves);
-        assert!(g.abs() <= 0.001 && o.abs() <= 0.5, "after: gain {g} offset {o} {:?}", corr.halves);
+        for d in [line(1.018, -1.7), line(0.985, 2.3), stairs()] {
+            let (g, o) = residual(&master, &ZERO, c, invert, &d, &mut seed);
+            assert!(g.abs() > 0.012 && o.abs() > 0.5, "before: gain {g} offset {o}");
+            let Progress::Done(corr) = halves_run(&master, &d, &mut seed) else { panic!() };
+            let (g1, o1) = residual(&master, &corr, c, invert, &d, &mut seed);
+            eprintln!("ch {c} gain {g:+.5} -> {g1:+.5} offset {o:+.3} -> {o1:+.3} {:?}", corr.halves[c]);
+            // 0.35 %: the rounding of the gain words on the shown codes is in here (`half_gain`); at the pads see
+            // `sweep_meets_the_sine_ratio_where_a_chord_depends_on_its_ends`.
+            assert!(g1.abs() <= 0.0035 && o1.abs() <= 0.6, "after: gain {g1} offset {o1} {:?}", corr.halves);
+        }
     }
 
     #[test]
@@ -1273,33 +1348,114 @@ mod tests {
         assert_eq!(corrected(&master, &ZERO, [false; 2]), master);
     }
 
+    /// The weights are those of a sine of 62 pad codes at the gain word 957 and add up to 1.
+    #[test]
+    fn halves_weights_are_the_dwell_of_a_sine() {
+        let pad = |px: f64| (px * 1024.0 / 957.0 / 62.0).clamp(-1.0, 1.0).asin();
+        let mut sum = 0;
+        for i in 0..HALF_SPOTS {
+            let pos = sweep_pos(HALF_FIRST_IDX + i);
+            let want = (pad(pos as f64 + 2.5) - pad(pos as f64 - 2.5)) / core::f64::consts::PI * 32768.0;
+            assert_eq!(half_weight(pos), want.round() as i64, "{pos} px");
+            sum += half_weight(pos);
+        }
+        assert!((sum - 32768).abs() <= 13, "{sum}");
+        assert_eq!((sweep_pos(HALF_FIRST_IDX), sweep_pos(HALF_FIRST_IDX + HALF_SPOTS - 1)), (-60, 60));
+        assert_eq!(pad(65.0 - 2.5), pad(65.0 + 2.5), "the outer positions weigh nothing");
+    }
+
+    /// B - A (1/100 code) of one unit at -60..=+60 px, range 10, inputs idle, mean of two rounds: CH1 alone, CH2 alone.
+    const RECORDED: [[i32; 25]; 2] = [
+        [-327, -275, -240, -295, -351, -345, -303, -201, -218, -267, -279, -249, -253, -195, -151, -227, -293, -165, -41,
+            -121, -128, -130, -209, -150, -14],
+        [-281, -250, -308, -302, -309, -387, -219, -275, -285, -219, -301, -288, -219, -166, -213, -233, -286, -164, -176,
+            -116, -208, -158, -185, -218, -165],
+    ];
+
+    #[test]
+    fn halves_match_of_the_recorded_sweep() {
+        for (c, (centre, k, trim)) in [(-2.16, 1.0152, 2), (2.37, 0.9905, -2)].into_iter().enumerate() {
+            let mut s = HalfSums::default();
+            for (i, b_a) in RECORDED[c].iter().enumerate() {
+                let own_other = if c == 0 { -b_a } else { *b_a };
+                s.add(sweep_pos(HALF_FIRST_IDX + i as u8), own_other as i64 * 5); // (own - other) / 2, milli-codes
+            }
+            let r = s.reading([963, 951][c]).unwrap();
+            eprintln!("ch {c}: {r:?} k {:.4}", 16384.0 / r.gain as f64);
+            assert!((r.centre_mc as f64 / 1000.0 - centre).abs() < 0.02, "{r:?}");
+            assert!((16384.0 / r.gain as f64 - k).abs() < 0.0003, "{r:?}");
+            assert_eq!(r.trim, trim);
+        }
+        // the chord between +-50 px of the same curve: CH1 1.2 % off the weighted slope
+        let chord = 1.0 + (RECORDED[0][22] - RECORDED[0][2]) as f64 / 100.0 / (100.0 * 1024.0 / 963.0);
+        assert!((chord - 1.0152).abs() > 0.01, "{chord}");
+    }
+
+    /// On halves whose difference has the unit's two jumps the weighted slope of the sweep meets the ratio a sine of 62
+    /// codes shows within 0.25 %. The chord between two positions depends on where they are: +-50 px lies 0.12 % off,
+    /// +-35 px 1.1 %. True for this model only: on the unit the ratio also depends on the frequency (module header), so
+    /// the stored gain of `half_gain` replaces the slope.
+    #[test]
+    fn sweep_meets_the_sine_ratio_where_a_chord_depends_on_its_ends() {
+        let (master, d) = (unit_like_master(), stairs());
+        let Progress::Done(corr) = halves_run(&master, &d, &mut 11) else { panic!() };
+        for c in 0..2 {
+            let sine = sine_ratio(&d, c, 62.0);
+            let chord = |px: f64| {
+                let p = px * 1024.0 / 957.0;
+                (other_of(&d, c, p) - other_of(&d, c, -p)) / (2.0 * p)
+            };
+            let sweep = HalfMatch::ONE as f64 / corr.halves[c].gain as f64;
+            eprintln!("ch {c}: sine {sine:.5} chord 35 {:.5} 50 {:.5} sweep {sweep:.5}", chord(35.0), chord(50.0));
+            assert!((chord(35.0) / sine - 1.0).abs() > 0.0025 && (chord(35.0) - chord(50.0)).abs() > 0.0025);
+            assert!((sweep / sine - 1.0).abs() < 0.0025, "sweep {sweep} sine {sine}");
+        }
+    }
+
+    /// Between two positions of a channel only the offset DAC moves (and the zero marker), so no trigger edge and no
+    /// changed acquisition restarts the Auto timeout (`settle_ms`).
+    #[test]
+    fn only_the_offset_moves_between_halves_positions() {
+        let cal = corrected(&unit_like_master(), &Correction { halves: [HalfMatch::PROBE; 2], ..ZERO }, [false; 2]);
+        for c in 0..2 {
+            let at = |pos| {
+                let s = half_setup(c, HALF_RANGE, pos);
+                let fe = front_end(&cal, &s.ch);
+                (s.trig_level_px + pos, Setup { ch: Setup::default().ch, trig_level_px: 0, ..s }, crate::fe::Fe { offset: [0; 2], gnd_pos: [0; 2], ..fe })
+            };
+            for i in 1..HALF_SPOTS {
+                assert_eq!(at(sweep_pos(HALF_FIRST_IDX)), at(sweep_pos(HALF_FIRST_IDX + i)));
+            }
+        }
+    }
+
     /// A mismatch no ADC has, a signal and a missing result end the run on the channel that shows them.
     #[test]
     fn halves_faults_fail_the_run() {
         let master = unit_like_master();
-        assert_eq!(halves_run(&master, 0.85, 0.0, &mut 3), Progress::Failed(Fail::Range, 0));
-        let sc = SelfCal { range: HALF_RANGE, point: POINTS + 2, ..SelfCal::new() };
-        let s = Sample { mean_milli_code: 0, p2p: 140, top: 70, base: -70 };
+        assert_eq!(halves_run(&master, &line(0.85, 0.0), &mut 3), Progress::Failed(Fail::Range, 0));
+        let sc = SelfCal { range: HALF_RANGE, point: POINTS + 1, ..SelfCal::new() };
+        let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100 };
         assert_eq!({ sc }.step(&master, [None, Some(s)]), Progress::Failed(Fail::Signal, 1));
         assert_eq!({ sc }.step(&master, [Some(s), None]), Progress::Failed(Fail::NoData, 1));
     }
 
     /// The probe run of channel `ch` at `range`: its setup is the halves step's at that range, its result the run's own
     /// gain and trim (unlimited), the Correction it started with is neither changed nor part of the result.
-    fn probe_run(master: &Cal, corr: &Correction, ch: u8, range: u8, k: f64, b: f64, seed: &mut u64) -> (Probe, SelfCal) {
+    fn probe_run(master: &Cal, corr: &Correction, ch: u8, range: u8, d: &Diff, seed: &mut u64) -> (Probe, SelfCal) {
         let mut sc = SelfCal::probe(corr, ch, range);
         assert!(sc.is_probe() && sc.probe_channel() == ch);
         assert_eq!(sc.probe_back(), Some(*corr));
-        for n in 0..2 {
+        for n in 0..HALF_SPOTS {
             let s = sc.setup();
             assert_eq!((s.trig_source, s.ch[ch as usize].range, s.ch[1 - ch as usize].on), (ch, range, false));
-            assert_eq!(s.ch[ch as usize].pos, if n == 0 { -HALF_POS } else { HALF_POS });
+            assert_eq!(s.ch[ch as usize].pos, -60 + 5 * n as i32);
             let mut m = [None; 2];
-            m[ch as usize] = Some(halves_record(&corrected(master, sc.current(), s.bw_limit), &s, k, b, seed).1);
+            m[ch as usize] = Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
             match sc.probe_step(master, m) {
-                Probe::Again => assert_eq!(n, 0),
+                Probe::Again => assert!(n < HALF_SPOTS - 1),
                 p => {
-                    assert_eq!(n, 1);
+                    assert_eq!(n, HALF_SPOTS - 1);
                     return (p, sc);
                 }
             }
@@ -1315,12 +1471,12 @@ mod tests {
         stored.bw_on = [[1; 16]; 2];
         stored.mid = [[2; RANGES]; 2];
         stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
-        let Progress::Done(run) = halves_run(&master, 1.018, -1.7, &mut 7) else { panic!() };
+        let Progress::Done(run) = halves_run(&master, &line(1.018, -1.7), &mut 7) else { panic!() };
         let run_halves = run.halves;
         for range in [4, 9, 10, 13] {
             for ch in 0..2u8 {
                 let before = stored;
-                let (p, sc) = probe_run(&master, &stored, ch, range, 1.018, -1.7, &mut 7);
+                let (p, sc) = probe_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 7);
                 let Probe::Done(h) = p else { panic!("range {range} ch {ch}: {p:?}") };
                 // the full run's own result (same board, flat master gains: any range) for this channel
                 let want = run_halves[ch as usize];
@@ -1332,19 +1488,19 @@ mod tests {
             }
         }
         // out of the run's limits: printed as measured, not a failure (the run fails Range here)
-        let (p, _) = probe_run(&master, &ZERO, 0, 10, 0.85, 0.0, &mut 3);
+        let (p, _) = probe_run(&master, &ZERO, 0, 10, &line(0.85, 0.0), &mut 3);
         let Probe::Done(h) = p else { panic!("{p:?}") };
         assert!((h.gain - HalfMatch::ONE).abs() > HALF_GAIN_MAX as i32, "{h:?}");
         // the faults of the run
         let sc = SelfCal::probe(&ZERO, 1, 10);
-        let s = Sample { mean_milli_code: 0, p2p: 140, top: 70, base: -70 };
+        let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100 };
         assert_eq!({ sc }.probe_step(&master, [None, Some(s)]), Probe::Failed(Fail::Signal));
         assert_eq!({ sc }.probe_step(&master, [Some(s), None]), Probe::Failed(Fail::NoData));
     }
 
     /// The sweep of channel `ch` at `range`: SWEEP_POINTS positions, two records each (probe words, then sum words), every
     /// position taken at once; the points as the sweep reports them.
-    fn sweep_run(master: &Cal, corr: &Correction, ch: u8, range: u8, k: f64, b: f64, seed: &mut u64) -> (Vec<SweepStep>, SelfCal) {
+    fn sweep_run(master: &Cal, corr: &Correction, ch: u8, range: u8, d: &Diff, seed: &mut u64) -> (Vec<SweepStep>, SelfCal) {
         let mut sc = SelfCal::sweep(corr, ch, range);
         assert!(sc.is_probe() && sc.is_sweep() && sc.probe_channel() == ch);
         assert_eq!(sc.probe_back(), Some(*corr));
@@ -1356,7 +1512,7 @@ mod tests {
                 assert_eq!(s.ch[ch as usize].pos, -70 + 5 * idx as i32);
                 assert_eq!(sc.current().halves, [if rec == 0 { HalfMatch::PROBE } else { HalfMatch::SUM }; 2]);
                 let mut m = [None; 2];
-                m[ch as usize] = Some(halves_record(&corrected(master, sc.current(), s.bw_limit), &s, k, b, seed).1);
+                m[ch as usize] = Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
                 match sc.sweep_step(master, m) {
                     SweepStep::Again => assert_eq!(rec, 0),
                     p => {
@@ -1384,7 +1540,7 @@ mod tests {
         stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
         for (ch, range) in [(0u8, 10u8), (1, 10), (0, 9)] {
             let before = stored;
-            let (pts, sc) = sweep_run(&master, &stored, ch, range, 1.018, -1.7, &mut 5);
+            let (pts, sc) = sweep_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 5);
             assert_eq!(stored, before);
             let mut want = stored;
             want.halves = [HalfMatch::PROBE; 2];

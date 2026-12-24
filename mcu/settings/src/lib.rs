@@ -134,7 +134,15 @@ const MC_MAGIC: [u8; 4] = *b"SCMC";
 const MC_HEAD: usize = 4 + 3 * 2;
 const MC_PAYLOAD: usize = MC_HEAD + 2 * scope_core::fe::RANGES;
 const MC_LEN: usize = MC_PAYLOAD + 4;
-const _: () = assert!(MC_AT + MC_LEN <= SECTOR);
+/// The gain ratio of the ADC halves measured with a signal (`Saved::half_gain`, per channel i16 LE), right after the
+/// centre block, own magic + CRC. It belongs to the hardware like the generator zero: kept by a format change, a factory
+/// reset and a cleared correction. Absent (nothing measured, or a copy of an older layout) or torn = not measured. Not in
+/// the ADC halves block: a longer one would move the centre block of stored records.
+pub const HG_AT: usize = MC_AT + MC_LEN;
+const HG_MAGIC: [u8; 4] = *b"HGSG";
+const HG_PAYLOAD: usize = 4 + 2 * 2;
+const HG_LEN: usize = HG_PAYLOAD + 4;
+const _: () = assert!(HG_AT + HG_LEN <= SECTOR);
 
 /// What a self-cal correction was measured on: the FPGA image (id 0xBE, build 0x06) and the revision of the fw's
 /// arithmetic (`scope_core::selfcal::ARITH_REV`).
@@ -232,6 +240,9 @@ pub struct Saved<const M: usize> {
     pub selfcal_on: Option<CalOn>,
     /// Generator zero trim in band-ref counts (None = never set: the master record alone).
     pub gen_zero: Option<i16>,
+    /// Per channel the gain of the other ADC half measured with a signal (`HalfMatch::gain`, console SCAL GAIN; 0 = not
+    /// measured: the correction keeps the gain of the Self-cal sweep).
+    pub half_gain: [i16; 2],
     /// Stored capture phase (None = never scanned clean: the first start() scans).
     pub phase: Option<CapPhase>,
     /// Generator state (GN_AT; None = a record without the block: the generator's power-up state).
@@ -245,6 +256,22 @@ impl<const M: usize> Saved<M> {
         self.current = defaults;
     }
 
+    /// Stores a Self-cal result; a gain of the halves measured with a signal replaces the one of its sweep.
+    pub fn set_selfcal(&mut self, mut c: Correction, on: Option<CalOn>) {
+        for ch in 0..2 {
+            put_half_gain(&mut c, ch, self.half_gain[ch]);
+        }
+        (self.selfcal, self.selfcal_on) = (Some(c), on);
+    }
+
+    /// Stores the gain of the halves of channel `ch` (0-based) measured with a signal; true = the stored correction takes it
+    /// too. False: there is none, or it has no match of the halves (its trim is missing), so the gain waits for the next
+    /// Self-cal.
+    pub fn set_half_gain(&mut self, ch: usize, gain: i16) -> bool {
+        self.half_gain[ch] = gain;
+        self.selfcal.as_mut().is_some_and(|c| put_half_gain(c, ch, gain))
+    }
+
     /// The running state of one pass (fw settings_io `Saver::note`): true = `now` differs from the current state (the
     /// caller arms a save). The generator state `gen` is taken silently: a generator change alone arms no write (flash
     /// wear); it rides the next save.
@@ -254,6 +281,15 @@ impl<const M: usize> Saved<M> {
         self.current = now;
         changed
     }
+}
+
+/// `gain` (0 = none) into the measured match of the halves of channel `ch`; false = nothing changed hands.
+fn put_half_gain(c: &mut Correction, ch: usize, gain: i16) -> bool {
+    let put = gain != 0 && c.halves[ch].gain != 0;
+    if put {
+        c.halves[ch].gain = gain;
+    }
+    put
 }
 
 /// S1..S8 live on the drive only (not in RAM, to save RAM). A save carries the slots of the newest valid copy over and
@@ -468,6 +504,9 @@ pub fn encode<const M: usize>(s: &Saved<M>, op: &SlotOp<M>, keep_slots: bool, se
     if let Some(g) = s.gen_zero {
         put_gz(g, &mut out[GZ_AT..GZ_AT + GZ_LEN]);
     }
+    if s.half_gain != [0; 2] {
+        put_hg(s.half_gain, &mut out[HG_AT..HG_AT + HG_LEN]);
+    }
     if let Some(p) = s.phase {
         put_ph(p, &mut out[PH_AT..PH_AT + PH_LEN]);
     }
@@ -526,6 +565,7 @@ pub fn decode_into<const M: usize>(b: &Sector, master: u32, defaults: &[u8; M], 
     out.selfcal = get_cal(b, master);
     out.selfcal_on = out.selfcal.and_then(|_| get_cal_on(b));
     out.gen_zero = get_gz(b);
+    out.half_gain = get_hg(b).unwrap_or([0; 2]);
     out.phase = get_ph(b);
     out.gen = get_gn(b);
     Some(seq)
@@ -589,6 +629,21 @@ fn get_cal_on(b: &Sector) -> Option<CalOn> {
     let u = |o: usize| u16::from_le_bytes([blk[o], blk[o + 1]]);
     let on = CalOn { image: u(4), build: u(6), rev: u(8) };
     (on.rev != 0).then_some(on)
+}
+
+fn put_hg(v: [i16; 2], out: &mut [u8]) {
+    out[0..4].copy_from_slice(&HG_MAGIC);
+    out[4..6].copy_from_slice(&v[0].to_le_bytes());
+    out[6..HG_PAYLOAD].copy_from_slice(&v[1].to_le_bytes());
+    let crc = crc32(0, &out[..HG_PAYLOAD]);
+    out[HG_PAYLOAD..HG_LEN].copy_from_slice(&crc.to_le_bytes());
+}
+
+fn get_hg(b: &Sector) -> Option<[i16; 2]> {
+    let blk = &b[HG_AT..HG_AT + HG_LEN];
+    let crc = u32::from_le_bytes(blk[HG_PAYLOAD..].try_into().unwrap());
+    let v = |o: usize| i16::from_le_bytes([blk[o], blk[o + 1]]);
+    (blk[0..4] == HG_MAGIC && crc == crc32(0, &blk[..HG_PAYLOAD])).then(|| [v(4), v(6)])
 }
 
 fn put_gz(v: i16, out: &mut [u8]) {
@@ -677,7 +732,7 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
 
 /// By value (host tests, tools): (seq, content) of a valid copy.
 pub fn decode<const M: usize>(b: &Sector, master: u32, defaults: &[u8; M]) -> Option<(u32, Saved<M>)> {
-    let mut out = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     decode_into(b, master, defaults, &mut out).map(|seq| (seq, out))
 }
 
@@ -721,13 +776,13 @@ pub struct Store {
 }
 
 /// CRC of the content of an encoded copy: slot bitmap + states (magic, version and M are fixed; seq excluded), mixed
-/// with the self-cal (SCA2 + SCBW + ADHV + SCMC), gen zero, capture phase and generator state blocks (a correction-only change is written too) without their own CRCs (a CRC-32 over
+/// with the self-cal (SCA2 + SCBW + ADHV + SCMC), gen zero, ADC halves gain, capture phase and generator state blocks (a correction-only change is written too) without their own CRCs (a CRC-32 over
 /// data + its CRC is a constant residue: every valid block would hash the same).
 fn content_crc(copy: &Sector, n: usize) -> u32 {
     crc32(0, &copy[12..n]) ^ crc32(0, &copy[CAL2_AT..CAL2_AT + CAL2_HEAD + CAL_PAYLOAD]).rotate_left(7) ^ crc32(0, &copy[GZ_AT..GZ_AT + 6]).rotate_left(13)
         ^ crc32(0, &copy[PH_AT..PH_AT + PH_PAYLOAD]).rotate_left(19) ^ crc32(0, &copy[BW_AT..BW_AT + 4 + BW_PAYLOAD]).rotate_left(23)
         ^ crc32(0, &copy[GN_AT..GN_AT + GN_PAYLOAD]).rotate_left(29) ^ crc32(0, &copy[AD_AT..AD_AT + 4 + AD_PAYLOAD]).rotate_left(3)
-        ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11)
+        ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11) ^ crc32(0, &copy[HG_AT..HG_AT + HG_PAYLOAD]).rotate_left(17)
 }
 
 /// The two fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN): one open (mount, find, create at boot) and one refind
@@ -810,9 +865,11 @@ impl Store {
         (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
         let mut found = false;
         // The newest self-cal block by header seq, valid settings or not (another VERSION keeps the
-        // calibration); with no valid record the seq still continues from the highest header so the next save is newest.
-        let mut cal: Option<(u32, Option<Correction>)> = None;
+        // calibration), with what that same copy says it was measured on; with no valid record the seq still continues
+        // from the highest header so the next save is newest.
+        let mut cal: Option<(u32, (Correction, Option<CalOn>))> = None;
         let mut gz: Option<(u32, i16)> = None;
+        let mut hg: Option<(u32, [i16; 2])> = None;
         let mut ph: Option<(u32, CapPhase)> = None;
         let mut raw: Option<(u32, u32)> = None;
         // the caller's factory menu values: what a record with fewer menu values gets for the rest
@@ -822,8 +879,9 @@ impl Store {
             if buf[0..4] == MAGIC {
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 newest(&mut raw, seq, i);
-                if let Some(c) = get_cal(buf, self.master) { newest(&mut cal, seq, Some(c)); }
+                if let Some(c) = get_cal(buf, self.master) { newest(&mut cal, seq, (c, get_cal_on(buf))); }
                 if let Some(g) = get_gz(buf) { newest(&mut gz, seq, g); }
+                if let Some(g) = get_hg(buf) { newest(&mut hg, seq, g); }
                 if let Some(p) = get_ph(buf) { newest(&mut ph, seq, p); }
             }
             if let Some(seq) = check::<M>(buf) {
@@ -840,8 +898,9 @@ impl Store {
             }
         }
         if let Some(o) = out {
-            o.selfcal = cal.and_then(|(_, c)| c);
+            (o.selfcal, o.selfcal_on) = cal.map_or((None, None), |(_, (c, on))| (Some(c), on));
             o.gen_zero = gz.map(|(_, g)| g);
+            o.half_gain = hg.map_or([0; 2], |(_, g)| g);
             o.phase = ph.map(|(_, p)| p);
         }
         if let (false, Some((seq, i))) = (found, raw) {

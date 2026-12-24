@@ -126,14 +126,14 @@ pub fn set(o: SetOutcome) -> Action {
 }
 
 /// `%SCALHALF <kind> <ch> <range> ...` of a halves probe (ch, range as asked, ch 0-based): kind 0 = `run` (`None`), kind 1 =
-/// measured: `<d0> <d1> <gain> <trim>` (signed), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
-/// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. d0 <i> d1 <i> gain <n> trim <n>` | `.. fail <reason>`.
+/// measured: `<centre> <gain> <trim>` (signed; other - own half in milli-codes), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
+/// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. centre <mc> gain <n> trim <n>` | `.. fail <reason>`.
 pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>) -> Action {
     use scope_core::selfcal::Fail;
     let (ch, range) = (u32::from(ch), u32::from(range));
     match out {
         None => words("SCALHALF", &[0, ch, range]),
-        Some(Ok(h)) => words("SCALHALF", &[1, ch, range, sw(h.d0), sw(h.d1), sw(h.gain), sw(h.trim)]),
+        Some(Ok(h)) => words("SCALHALF", &[1, ch, range, sw(h.centre_mc), sw(h.gain), sw(h.trim)]),
         Some(Err(f)) => {
             let why = match f {
                 Fail::NoData => 0,
@@ -145,6 +145,45 @@ pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReadi
             words("SCALHALF", &[2, ch, range, why])
         }
     }
+}
+
+/// The state of `SCAL GAIN` (`gain`).
+#[derive(Clone, Copy, Debug)]
+pub enum Gain {
+    Run,
+    /// Measured and stored. `in_force`: the stored correction has it; false = no Self-cal is stored (or one without a match
+    /// of the halves), so it waits for the next one. `has_store`: a settings store exists.
+    Done { h: scope_core::half_gain::HalfGain, in_force: bool, has_store: bool },
+    /// The signal does not fit; nothing stored.
+    Failed(scope_core::half_gain::GainFail),
+    /// The generator output was changed meanwhile; nothing stored.
+    GenChanged,
+    /// The acquisition did not start again; nothing stored.
+    NoAcq,
+}
+
+/// `%SCALGAIN <kind> <ch> ...` (ch 0-based): kind 0 = `run`, kind 1 = measured and stored `<gain> <ratio> <amp> <in force>
+/// <has store>` (gain word 1/16384, other / own half 1e-5, amplitude in milli-codes), kind 2 = failed `<reason>` (0 no
+/// signal, 1 amplitude, 2 clipped, 3 not a sine, 4 implausible, 5 gen changed, 6 no acq). Host text `SCAL GAIN ch <ch+1>
+/// run` | `.. ratio <x.xxxxx> gain <n> amp <mc> stored, in force` | `.. stored, Self-cal needed`, each + ` (no store)`
+/// when no settings store exists | `.. fail <reason>`.
+pub fn gain(ch: u8, state: Gain) -> Action {
+    use scope_core::half_gain::GainFail;
+    let ch = u32::from(ch);
+    let why = match state {
+        Gain::Run => return words("SCALGAIN", &[0, ch]),
+        Gain::Done { h, in_force, has_store } => {
+            return words("SCALGAIN", &[1, ch, sw(h.gain), sw(h.ratio_e5), sw(h.amp_mc), u32::from(in_force), u32::from(has_store)]);
+        }
+        Gain::Failed(GainFail::NoSignal) => 0,
+        Gain::Failed(GainFail::Amplitude) => 1,
+        Gain::Failed(GainFail::Clipped) => 2,
+        Gain::Failed(GainFail::NotSine) => 3,
+        Gain::Failed(GainFail::Implausible) => 4,
+        Gain::GenChanged => 5,
+        Gain::NoAcq => 6,
+    };
+    words("SCALGAIN", &[2, ch, why])
 }
 
 /// `%SCALSWEEP <kind> <ch> <range> ...` of a halves sweep (ch 0-based, range as asked): kind 0 = `run` (no position ready),
@@ -326,9 +365,16 @@ mod tests {
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
         use scope_core::selfcal::{Fail, HalfReading};
         assert_eq!(text(half(0, 10, None)), "%SCALHALF 0 0 a\r\n");
-        let h = HalfReading { d0: -3000, d1: 1234, gain: 16675, trim: -2 };
-        assert_eq!(text(half(1, 13, Some(Ok(h)))), "%SCALHALF 1 1 d -bb8 4d2 4123 -2\r\n");
+        let h = HalfReading { centre_mc: 2370, gain: 16675, trim: -2 };
+        assert_eq!(text(half(1, 13, Some(Ok(h)))), "%SCALHALF 1 1 d 942 4123 -2\r\n");
         assert_eq!(text(half(1, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
+        use scope_core::half_gain::{GainFail, HalfGain};
+        assert_eq!(text(gain(0, Gain::Run)), "%SCALGAIN 0 0\r\n");
+        let h = HalfGain { gain: 16094, ratio_e5: 101_800, amp_mc: 66_000 };
+        assert_eq!(text(gain(0, Gain::Done { h, in_force: true, has_store: true })), "%SCALGAIN 1 0 3ede 18da8 101d0 1 1\r\n");
+        assert_eq!(text(gain(1, Gain::Done { h, in_force: false, has_store: false })), "%SCALGAIN 1 1 3ede 18da8 101d0 0 0\r\n");
+        assert_eq!(text(gain(1, Gain::Failed(GainFail::NotSine))), "%SCALGAIN 2 1 3\r\n");
+        assert_eq!(text(gain(0, Gain::NoAcq)), "%SCALGAIN 2 0 6\r\n");
         assert_eq!(text(sweep(0, 10, None)), "%SCALSWEEP 0 0 a\r\n");
         assert_eq!(text(sweep(1, 10, Some(Ok((28, 1234, -3000))))), "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n");
         assert_eq!(text(sweep(0, 10, Some(Err((3, Fail::Signal))))), "%SCALSWEEP 2 0 a 3 1\r\n");

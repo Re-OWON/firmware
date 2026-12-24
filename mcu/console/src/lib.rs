@@ -11,7 +11,7 @@
 //!   Loop    LOOP? LOOP BINS? LOOP STEPS? LOOP NS? LOOP SUMS? LOOP SWEEP? LOOP BANDS? LOOP EV? LOOP CLEAR
 //!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF?
 //!   Keys    KEY KEY .. HOLD ACQ MEAS? FFT FFT? FFT 1 SETUP? SETUP2? SETUP3? SLOT? SLOT CLR
-//!   Selfcal SCAL CLEAR SCAL? SCAL SET SCAL HALF? FE? PHASE? PHASE PHASE SCAN PHASE LOG?
+//!   Selfcal SCAL CLEAR SCAL? SCAL SET SCAL HALF? SCAL GAIN FE? PHASE? PHASE PHASE SCAN PHASE LOG?
 //!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW DEFER SHADOW SPREAD SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
 //!   Record  RTAKE? RDUMP?
 //!   Pages   SHADOWF? SHADOWR? SHADOWS? SHADOWC?
@@ -405,7 +405,7 @@ pub enum SelfcalCmd {
     /// `SCAL CLEAR`: drop the stored Self-cal correction (back to the factory master).
     SelfCalClear,
     /// `SCAL?`: Self-cal state (run step / idle, menu note, last end with its step and measures, stored or not,
-    /// then `busy=<0|1> prog=<done>/<total>`: busy 1 while a run is in flight, prog its steps done of 30; idle = the last run's);
+    /// then `busy=<0|1> prog=<done>/<total>`: busy 1 while a run is in flight, prog its steps done of 90; idle = the last run's);
     /// `SCAL? <1|2> <LO|HI|BW|AD|MI>`: that channel's correction in force, 16 ranges at that end or the 20 MHz limit cell
     /// (BW: added to both ends while the limit is on; DAC codes); AD: `<gain> <trim> 0 ..` = the other ADC half in
     /// one-channel mode, gain in 1/16384 of the own word (0 = not measured) and offset trim in codes.
@@ -415,7 +415,7 @@ pub enum SelfcalCmd {
     /// the run's own correction limit (fpgamap::selfcal::with_cell). ch / end are 0-based.
     SelfCalSet { ch: u8, range: u8, end: u8, code: i16 },
     /// `SCAL HALF? <1|2> <range 4..13>` (ch 0-based): measure-only probe of the ADC halves of that channel at that range
-    /// (the two halves steps of a Self-cal run, selfcal::SelfCal::probe), nothing stored. The first call starts it, a
+    /// (the halves step of a Self-cal run, selfcal::SelfCal::probe), nothing stored. The first call starts it, a
     /// call with the same arguments returns `run` until it ends, then the result (reply::selfcal::half). Refused
     /// while a Self-cal, another probe or an autoset runs.
     HalfProbe { ch: u8, range: u8 },
@@ -424,6 +424,11 @@ pub enum SelfcalCmd {
     /// position is measured, then that position once (reply::selfcal::sweep), the next one is measured after that reply:
     /// one position per line (29 positions of two values would not fit a line). The reply of the last position ends it.
     HalfSweep { ch: u8, range: u8 },
+    /// `SCAL GAIN <1|2>` (ch 0-based): the gain ratio of the ADC halves from the unit's own generator on that channel
+    /// (sine 1.003 MHz, output on; it is checked, never changed). The first call starts it, the same call returns `run`
+    /// until it ends, then the result (reply::selfcal::gain); a measured one is stored with that reply and kept across
+    /// Self-cal runs. Refused while a Self-cal, a probe, an autoset or a frequency sweep runs.
+    HalfGain { ch: u8 },
     /// `FE?` -> `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
     ///     clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal; the Fe words of the last front_end() write, the
     ///     start, from fw state, no FPGA read; per channel cpl = coupling_code, atten, gcode = gain_code, ofs =

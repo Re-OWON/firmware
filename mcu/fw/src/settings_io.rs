@@ -108,7 +108,7 @@ impl Saver {
     pub fn new() -> Saver {
         Saver {
             store: None,
-            saved: Saved { current: defaults(), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None },
+            saved: Saved { current: defaults(), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None },
             pending: SlotOp::Keep,
             dirty_at: None,
             hold: false,

@@ -11,7 +11,7 @@
 
 pub use regs::{self, Burst, Bus};
 // modules of scope-core without a bus part (their old fpgamap paths stay valid)
-pub use scope_core::{autoset, bode, crc, decode_can, decode_i2c, decode_job, decode_lin, decode_list, decode_menu, decode_table, decode_spi, decode_uart, chan_math, fft, fft_mcu, fft_peaks, fft_view, focus, hold, instrument, interp, key, meas_stream, measure, num, numfmt, readout, selfcal, serial_rows, shadow_args, trig_align, user, wave_math, gen_settings, tone};
+pub use scope_core::{autoset, bode, crc, decode_can, decode_i2c, decode_job, decode_lin, decode_list, decode_menu, decode_table, decode_spi, decode_uart, chan_math, fft, fft_mcu, fft_peaks, fft_view, focus, half_gain, hold, instrument, interp, key, meas_stream, measure, num, numfmt, readout, selfcal, serial_rows, shadow_args, trig_align, user, wave_math, gen_settings, tone};
 pub mod acq;
 pub mod acquire;
 pub mod csv;

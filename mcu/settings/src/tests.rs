@@ -96,13 +96,13 @@ fn state(k: u8) -> State<M> {
 }
 
 fn saved(k: u8) -> Saved<M> {
-    Saved { current: state(k), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None }
+    Saved { current: state(k), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None }
 }
 
 /// The by-value shape over the in-place API: (store, Some(content) | None); checks `out` is untouched without a
 /// valid copy.
 fn open_<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<(Store, Option<Saved<M>>), Error<D::Error>> {
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let untouched = out;
     let (st, found) = Store::open(disk, buf, create, MASTER, &mut out)?;
     let mut cmp = out;
@@ -120,7 +120,7 @@ fn codec_round_trip_and_rejects() {
         assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(k as u32), s)));
         assert!(b[record_len(M) + 4..].iter().all(|&x| x == 0xFF));
     }
-    let d = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let d = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     encode(&d, &SlotOp::Keep, false, 1, &mut b);
     assert_eq!(decode::<M>(&b), Some((1, d)));
     // Other M: more menu values than the record holds loads (the rest = defaults), fewer is rejected; erased, torn,
@@ -270,7 +270,7 @@ fn reset_actions() {
     s.current = d;
     assert_eq!(s.current, d);
     s.factory(d);
-    assert_eq!(s, Saved { current: d, selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None });
+    assert_eq!(s, Saved { current: d, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None });
 }
 
 /// A record that a load would reject (timebase index out of range) is never written.
@@ -374,7 +374,7 @@ fn selfcal_block_survives_version_change_and_factory() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (mut st3, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert!(!found);
     assert_eq!((out.current, out.selfcal), (state(99), s2.selfcal));
@@ -392,6 +392,33 @@ fn selfcal_block_survives_version_change_and_factory() {
     b[CAL2_AT + 10] ^= 1;
     assert_eq!(get_cal(&b), None);
     assert_eq!(decode::<M>(&b).unwrap().1.selfcal, None);
+}
+
+/// Both copies of another settings VERSION: the correction comes back with what that same copy says it was measured on, so
+/// a Self-cal of this build asks for no new one.
+#[test]
+fn cal_on_is_restored_from_the_copy_of_the_correction() {
+    let mut m = drive();
+    let mut buf = [0u8; SECTOR];
+    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
+    let mut s = saved(1);
+    let mut c = scope_core::selfcal::ZERO;
+    c[0][4][0] = -12;
+    (s.selfcal, s.selfcal_on) = (Some(c), Some(CalOn { build: 1, ..ON }));
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    c[0][4][0] = -11;
+    (s.selfcal, s.selfcal_on) = (Some(c), Some(ON));
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    let n = m.writes.len();
+    for a in [m.writes[n - 1], m.writes[n - 2]] {
+        let at = a as usize + 4;
+        assert_eq!(m.d[at..at + 2], VERSION.to_le_bytes());
+        m.d[at..at + 2].copy_from_slice(&(VERSION + 1).to_le_bytes());
+    }
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let (_, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
+    assert!(!found);
+    assert_eq!((out.current, out.selfcal, out.selfcal_on), (state(99), Some(c), Some(ON)));
 }
 
 /// A copy written before the BW block existed (SCAL block alone, 0xFF after the phase block) loads its
@@ -511,14 +538,14 @@ fn selfcal_is_bound_to_its_master() {
     // the record
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (mut st, _) = Store::open(&mut m, &mut buf, true, master, &mut out).unwrap();
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let mut img = m.copy_image();
-    let mut same = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut same = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (_, found) = Store::open(&mut img, &mut buf, false, master, &mut same).unwrap();
     assert_eq!((found, same.selfcal, same.current), (true, Some(c), s.current));
-    let mut foreign = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut foreign = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (_, found) = Store::open(&mut img, &mut buf, false, other, &mut foreign).unwrap();
     assert_eq!((found, foreign.selfcal, foreign.current), (true, None, s.current));
 }
@@ -545,7 +572,7 @@ fn gen_zero_block_saved_loaded_and_kept() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.gen_zero, out.selfcal), (Some(-15), s.selfcal));
     let mut b = [0u8; SECTOR];
@@ -582,7 +609,7 @@ fn cap_phase_block_saved_loaded_and_kept() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.phase, out.gen_zero), (Some(p), Some(7)));
     let mut b = [0u8; SECTOR];
@@ -925,7 +952,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))).unwrap());
     assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))).unwrap());
     // the build with M + 3 menu values
-    let mut out: Saved<N> = Saved { current: wide(state(0)), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let mut out: Saved<N> = Saved { current: wide(state(0)), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (mut st, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert!(found);
     assert_eq!(out.current, wide(state(1)));
@@ -1142,4 +1169,84 @@ fn selfcal_check_table() {
         let got = selfcal_check(stored, on, now);
         assert_eq!((got, got.applies(), got.note()), (want, applies, note), "{what}");
     }
+}
+
+/// The gain ratio of the ADC halves measured with a signal has its own block: a change of it alone is written, it loads
+/// back, survives a factory reset, a cleared correction and another settings VERSION. A record without the block and a
+/// torn block load everything else unchanged with "not measured".
+#[test]
+fn half_gain_block_saved_loaded_and_kept() {
+    let mut m = drive();
+    let mut buf = [0u8; SECTOR];
+    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
+    let mut s = saved(1);
+    (s.selfcal, s.selfcal_on) = (Some(scope_core::selfcal::ZERO), Some(ON));
+    let mut b = [0xFFu8; SECTOR];
+    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    assert!(b[HG_AT..].iter().all(|&v| v == 0xFF), "not measured = the record of a build before the block");
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    s.half_gain = [16_094, 0];
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    assert!(!st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
+    assert_eq!(l.unwrap(), s);
+    s.half_gain[1] = 16_063;
+    s.factory(state(0));
+    (s.selfcal, s.selfcal_on) = (None, None);
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    let n = m.writes.len();
+    for a in [m.writes[n - 1], m.writes[n - 2]] {
+        let at = a as usize + 4;
+        assert_eq!(m.d[at..at + 2], VERSION.to_le_bytes());
+        m.d[at..at + 2].copy_from_slice(&(VERSION + 1).to_le_bytes());
+    }
+    let mut out = Saved { half_gain: [0; 2], ..saved(99) };
+    let (_, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
+    assert!(!found);
+    assert_eq!(out.half_gain, [16_094, 16_063]);
+
+    (s.selfcal, s.selfcal_on) = (Some(scope_core::selfcal::ZERO), Some(ON));
+    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    assert_eq!(decode::<M>(&b).unwrap().1, s);
+    b[HG_AT + 5] ^= 1;
+    assert_eq!(decode::<M>(&b).unwrap().1, Saved { half_gain: [0; 2], ..s });
+}
+
+/// A stored signal gain replaces the gain of a Self-cal result and of the stored correction; the trims stay. A
+/// correction without a match of the halves gets no gain alone, and no Self-cal fills the stored signal gain.
+#[test]
+fn half_gain_replaces_the_gain_of_a_measured_match_only() {
+    use scope_core::fe::HalfMatch;
+    let halves = |a, b| [HalfMatch { gain: a, trim: 2 }, HalfMatch { gain: b, trim: -2 }];
+    let mut run = scope_core::selfcal::ZERO;
+    run.halves = halves(16_140, 16_550);
+    let mut s = saved(1);
+    assert_eq!(s.set_half_gain(0, 16_094), false, "no stored correction");
+    assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], None));
+    s.set_selfcal(run, Some(ON));
+    assert_eq!(s.selfcal.unwrap().halves, halves(16_094, 16_550));
+    assert_eq!((s.half_gain, s.selfcal_on), ([16_094, 0], Some(ON)));
+    assert_eq!(s.set_half_gain(1, 16_063), true);
+    assert_eq!(s.selfcal.unwrap().halves, halves(16_094, 16_063));
+
+    let mut s = saved(1);
+    s.set_selfcal(scope_core::selfcal::ZERO, None);
+    assert_eq!(s.set_half_gain(0, 16_094), false, "a record without the block of the halves");
+    assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], Some(scope_core::selfcal::ZERO)));
+}
+
+/// A correction of arithmetic revision 1 (its gain of the halves from two points) loads with that gain, is applied and
+/// asks for a new Self-cal; the stored signal gain stays "not measured".
+#[test]
+fn revision_1_applies_and_asks_for_selfcal() {
+    let mut c = scope_core::selfcal::ZERO;
+    c.halves[0] = scope_core::fe::HalfMatch { gain: 16_277, trim: 1 };
+    let mut s = saved(1);
+    (s.selfcal, s.selfcal_on) = (Some(c), Some(CalOn { rev: 1, ..ON }));
+    let mut b = [0xFFu8; SECTOR];
+    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    let l = decode::<M>(&b).unwrap().1;
+    assert_eq!((l.selfcal, l.half_gain), (Some(c), [0; 2]));
+    let check = selfcal_check(true, l.selfcal_on, ON);
+    assert_eq!((check, check.applies(), check.note()), (CalCheck::Repeat, true, true));
 }

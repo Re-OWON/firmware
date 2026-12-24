@@ -51,6 +51,7 @@ pub mod fft_mcu;
 pub mod fft_ref;
 pub mod fft_peaks;
 pub mod fft_view;
+pub mod half_gain;
 pub mod hold;
 pub mod focus;
 pub mod instrument;

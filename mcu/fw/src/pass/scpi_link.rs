@@ -20,7 +20,7 @@ pub(crate) fn scpi_sync<'a>(
 ) -> instrument::Facts<'a> {
     use app::scpi_tree::Status;
     let csv_busy = crate::readout::csv_held();
-    let selfcal_running = app.selfcal().run().is_some();
+    let selfcal_running = app.selfcal().active();
     ui.remote_use = true; // timers: an SCPI message = shutdown activity
     i.dmm = ui.dmm_ui.remote_copy();
     let shown = app.acq_setup().unwrap_or(*app.user());
@@ -30,8 +30,8 @@ pub(crate) fn scpi_sync<'a>(
         // the calibrated level limit also before the first GEN entry (set_mode sets it only on entering GEN), so a
         // remote generator set in OSC mode or after ':MODe AG' in the same message clamps at the unit's limit.
         gen_cal: ac.gen_cal(),
-        // a running self-cal owns the acquisition (its own setups), so no record read-out then either; no acquisition or a
-        // csv save between its take and pops = no read-out.
+        // a running self-cal or SCAL GAIN owns the acquisition (its own setups), so no record read-out then either; no
+        // acquisition or a csv save between its take and pops = no read-out.
         screen_available: app.acq_setup().is_some() && !csv_busy && !selfcal_running,
         stopped,
         status: Status::of(
