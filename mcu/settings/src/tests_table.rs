@@ -5,7 +5,7 @@ use super::calib::{self, sound, LEN};
 use super::table::{keep, State, PATH};
 use super::tests_calib::{area, file, Chip};
 use super::*;
-use fat::test_support::MemDisk;
+use fat::test_support::{MemDisk, Unlocked};
 use fat::TABLE_BYTES;
 use recorded::recorded;
 use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
@@ -23,7 +23,7 @@ fn drive() -> MemDisk {
 }
 
 fn restore<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> State {
-    keep(d, &mut [0; SECTOR], flash, true)
+    keep(&mut Unlocked(d), &mut [0; SECTOR], flash, true)
 }
 
 fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> State {
@@ -57,7 +57,7 @@ fn is_restored(f: &[u8], flash: &[u8; LEN]) -> bool {
 fn without_file() -> MemDisk {
     let mut d = drive();
     let v = Volume::mount(&mut d).unwrap();
-    v.remove(&mut d, &mut [0; SECTOR], PATH).unwrap();
+    v.remove(&mut Unlocked(&mut d), &mut [0; SECTOR], PATH).unwrap();
     d.writes.clear();
     d
 }
@@ -75,7 +75,7 @@ fn of_size(len: u32) -> MemDisk {
     let (v, mut buf) = (Volume::mount(&mut d).unwrap(), [0x5A; SECTOR]);
     let e = v.create_len(&mut d, &mut buf, "SYSTEM", "TABLE.BIN", len).unwrap();
     for i in 0..len.div_ceil(SECTOR as u32) {
-        v.write_cluster(&mut d, PATH, &e, i, &buf).unwrap();
+        v.write_cluster(&mut Unlocked(&mut d), PATH, &e, i, &buf).unwrap();
     }
     d.writes.clear();
     d
@@ -87,7 +87,7 @@ fn put_file<D: Disk<Error = ()>>(d: &mut D, bytes: &[u8]) {
     let e = v.lookup(d, PATH).unwrap().unwrap();
     let mut sector = [0; SECTOR];
     sector[..bytes.len()].copy_from_slice(bytes);
-    v.write_cluster(d, PATH, &e, 0, &sector).unwrap();
+    v.write_cluster(&mut Unlocked(d), PATH, &e, 0, &sector).unwrap();
 }
 
 /// A file `len` bytes long with `dest` (a path with mtools' "::") written by the PC: `mcopy` makes a long name where the
@@ -303,9 +303,9 @@ fn a_directory_or_a_protected_file_of_another_size_stays_differs() {
 fn a_broken_cluster_chain_stays_differs() {
     let (mut d, flash) = (drive(), area());
     assert_eq!(query(&mut d, &flash), State::Differs);
+    let mut d = with_other_files(d); // first: a new file would get the cluster that is free below, and the lock refuses its data
     d.d[0x40004] &= 0x0F; // the FAT12 entry of cluster 3 (TABLE.BIN) is 0 = free
     d.d[0x40005] = 0;
-    let mut d = with_other_files(d);
     let (other, image) = (others(&mut d), d.d.clone());
     assert_ne!(restore(&mut d, &flash), State::Equal);
     assert_eq!(others(&mut d), other);
@@ -420,4 +420,15 @@ fn a_power_cut_at_every_operation_of_the_restore() {
     for (name, d, least) in cases {
         cut_everywhere(name, d.d, &flash, least);
     }
+}
+
+/// Without the drive's leave (`Disk::table_open`) the lock of crate fat refuses the restore too.
+#[test]
+fn a_locked_drive_refuses_the_restore() {
+    let mut d = drive();
+    put_file(&mut d, &[0x11; SIZE]);
+    let before = d.d.clone();
+    assert_eq!(keep(&mut d, &mut [0; SECTOR], &area(), true), State::Differs);
+    assert!(d.d == before);
+    assert_eq!(restore(&mut d, &area()), State::Equal);
 }

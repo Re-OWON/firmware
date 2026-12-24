@@ -19,17 +19,19 @@ pub struct Drive<'a, 'b> {
     msc: Option<&'a mut msc::Disk<'b>>,
     /// `medium_changed` while the MSC reference was out: reported when it comes back.
     changed: bool,
+    /// `fat::Disk::table_open`: true only inside `restore_table`.
+    table_open: bool,
 }
 
 impl<'a, 'b> Drive<'a, 'b> {
     /// The main loop's Drive (main's locals, borrowed for the call).
     pub fn new(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut(), msc: &'a mut msc::Disk<'b>) -> Self {
-        Drive { flash, port, kick, msc: Some(msc), changed: false }
+        Drive { flash, port, kick, msc: Some(msc), changed: false, table_open: false }
     }
 
     /// Boot only, before the MSC disk exists (Saver::open / RefIo::open pass the raw block themselves): `lend` = Busy.
     pub fn boot(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut()) -> Self {
-        Drive { flash, port, kick, msc: None, changed: false }
+        Drive { flash, port, kick, msc: None, changed: false, table_open: false }
     }
 
     /// A flash passed its ID check at start (false: every file access notes "No drive").
@@ -97,7 +99,10 @@ pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &Po
 pub fn restore_table(
     flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), disk: &mut msc::Disk<'_>, calibration: &[u8; settings::calib::LEN],
 ) -> Result<settings::table::State, NotLent> {
-    let state = Drive::new(flash, port, kick, disk).lend(|d, buf| settings::table::keep(d, buf, calibration, true));
+    let state = Drive::new(flash, port, kick, disk).lend(|d, buf| {
+        d.table_open = true; // the drive ends with this statement
+        settings::table::keep(d, buf, calibration, true)
+    });
     disk.medium_changed();
     if !disk.pc_writes_stopped() {
         disk.unplugged();
@@ -137,6 +142,9 @@ impl fat::Disk for Drive<'_, '_> {
             f.program(self.port, addr, data, self.kick)?;
         }
         Ok(true)
+    }
+    fn table_open(&self) -> bool {
+        self.table_open
     }
 }
 
