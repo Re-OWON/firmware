@@ -162,9 +162,10 @@ pub(crate) fn power_icons(f: &mut Frame, v: &PowerShown) {
         hline(f, 287, 293, 10, WHITE);
         hline(f, 289, 291, 15, WHITE);
     }
-    outline(f, Area { x0: 296, x1: 313, y0: 5, y1: 14 }, WHITE);
-    rect(f, Area { x0: 314, x1: 315, y0: 7, y1: 12 }, WHITE);
-    let bars = i32::from(v.battery_bars.min(4));
+    let body = if v.battery_bars.is_some() { WHITE } else { GREY1 };
+    outline(f, Area { x0: 296, x1: 313, y0: 5, y1: 14 }, body);
+    rect(f, Area { x0: 314, x1: 315, y0: 7, y1: 12 }, body);
+    let bars = i32::from(v.battery_bars.unwrap_or(0).min(4));
     let colour = if bars <= 1 { RED } else { GREEN };
     for b in 0..bars {
         rect(f, Area { x0: 298 + 4 * b, x1: 300 + 4 * b, y0: 7, y1: 12 }, colour);

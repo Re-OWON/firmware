@@ -115,7 +115,7 @@ pub(crate) fn scope_view(
         trig_delay: "0.000s",
         window: (150, 190),
         trig_col_bar: 172,
-        power: PowerShown { external: true, battery_bars: 3, ..PowerShown::default() },
+        power: PowerShown { external: true, battery_bars: Some(3), ..PowerShown::default() },
         ch: [ch(true, "1", 69), ch(ch2_on, "2", 169)],
         focus,
         sample_rate: "250kSa/s",
@@ -150,7 +150,7 @@ fn dmm_hold() -> dmm::Session {
 /// Ch1, F2, F2, F2 under PEEK_MS, no tick.
 fn fresh() -> Vec<Scene> {
     use ui::main_screen::PowerShown;
-    let power = PowerShown { external: true, battery_bars: 3, ..Default::default() };
+    let power = PowerShown { external: true, battery_bars: Some(3), ..Default::default() };
     let mut out = vec![
         Scene::main(
             "scope_trig_ch1_focus",

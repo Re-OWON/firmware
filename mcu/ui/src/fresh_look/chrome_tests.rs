@@ -599,12 +599,17 @@ fn power_icons_rect_covers_every_power_state() {
     use crate::main_screen::{MainView, PowerShown, draw};
     let crate::draw::Area { x0, x1, y0, y1 } = crate::main_chrome::POWER_ICONS;
     let base = crate::main_screen::REFERENCE_VIEW;
-    let at = |external, battery_bars, low_battery_warn| {
+    let at = |external, bars, low_battery_warn| {
         image(|b| {
             draw(
                 b,
                 &MainView {
-                    power: PowerShown { external, battery_bars, low_battery_warn, ..base.power },
+                    power: PowerShown {
+                        external,
+                        battery_bars: Some(bars),
+                        low_battery_warn,
+                        ..base.power
+                    },
                     ..base
                 },
             );

@@ -132,7 +132,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     trig_col_bar: 160,
     power: PowerShown {
         external: true,
-        battery_bars: 4,
+        battery_bars: Some(4),
         low_battery_off: false,
         low_battery_warn: false,
     },
@@ -352,8 +352,8 @@ pub struct PowerInput {
 pub struct PowerShown {
     /// External power from the PB0 pin: USB plug + charging bolt (assumption: see `PowerInput::external`).
     pub external: bool,
-    /// Battery charge 0..=4 bars.
-    pub battery_bars: u8,
+    /// Battery charge 0..=4 bars; None = no reading of the cell (the symbol is dimmed).
+    pub battery_bars: Option<u8>,
     /// The battery body is filled red; has priority over `low_battery_warn`.
     pub low_battery_off: bool,
     /// A red '!' in the battery icon below `power_floor::MEASUREMENT_WARN_MV` (measurements may be affected).
@@ -365,7 +365,7 @@ impl PowerShown {
     pub fn of(p: PowerInput) -> Self {
         PowerShown {
             external: p.external,
-            battery_bars: p.battery_mv.map_or(0, battery_bars),
+            battery_bars: p.battery_mv.map(battery_bars),
             low_battery_off: p.low_battery_off,
             low_battery_warn: crate::power_floor::measurement_warning(p.battery_mv, p.external),
         }
@@ -781,11 +781,28 @@ mod low_battery_warn_tests {
         }
     }
 
+    /// Without a reading the symbol is not the one of an empty battery, also on external power, where
+    /// no warning mark tells them apart.
+    #[test]
+    fn no_battery_reading_is_not_shown_as_an_empty_battery() {
+        for external in [false, true] {
+            let symbol = |battery_mv| {
+                let mut text = LiveText::new();
+                let power = PowerInput { external, ..on_battery(battery_mv) };
+                let v = live_view(&mut text, power);
+                crate::tests::image(|f| draw(f, &v))
+            };
+            let (none, empty) = (symbol(None), symbol(Some(3400)));
+            let body = (296, 9); // left side of the battery body
+            assert_ne!(none.get(body.0, body.1), empty.get(body.0, body.1), "external {external}");
+        }
+    }
+
     #[test]
     fn warning_mark_is_a_red_exclamation_inside_the_body() {
         let mut text = LiveText::new();
         let v = live_view(&mut text, on_battery(Some(3499)));
-        assert_eq!(v.power.battery_bars, 0);
+        assert_eq!(v.power.battery_bars, Some(0));
         let quiet = MainView { power: PowerShown { low_battery_warn: false, ..v.power }, ..v };
         // a 2 px wide stroke (rows 7..=10), a gap row 11 and a dot (row 12)
         let mark: Vec<(usize, usize)> =

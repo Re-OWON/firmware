@@ -277,7 +277,7 @@ fn six_rows_with_the_underline_at_cursor_k() {
 #[test]
 fn power_symbol_from_the_view() {
     let g = Rig::new();
-    let p = PowerShown { external: true, battery_bars: 3, ..PowerShown::default() };
+    let p = PowerShown { external: true, battery_bars: Some(3), ..PowerShown::default() };
     let f = crate::tests::image(|b| draw(b, &view(&g.s, &g.ui).with_power(p)));
     assert_eq!(f.get(290, 4), Code::WHITE, "USB plug");
     assert_eq!(f.get(298, 7), GREEN, "first bar");
@@ -290,7 +290,7 @@ fn band_draw_equals_full_draw() {
     let mut g = pulse();
     g.ui.set_note(crate::gen_screen::GenNote::OtherImage);
     g.select(Row::Mod);
-    let p = PowerShown { external: true, battery_bars: 2, ..PowerShown::default() };
+    let p = PowerShown { external: true, battery_bars: Some(2), ..PowerShown::default() };
     let mut cache = PreviewCache::EMPTY;
     cache.update(&g.s);
     let table = fpgamap::gen::TablePreview::new();

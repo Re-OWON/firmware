@@ -385,7 +385,7 @@ fn live_view_follows_the_setup() {
     assert_eq!((v.timebase, v.mode), (tb_500us, "Auto"));
     assert_eq!((v.trig_label, v.trig_level, v.trig_level_row), ("CH1:DC", ten_volt, 94));
     // status slot from the power state (3.80 V = 2 bars, no external power = no plug, no bolt).
-    assert_eq!((v.power.battery_bars, v.power.external), (2, false));
+    assert_eq!((v.power.battery_bars, v.power.external), (Some(2), false));
     // the status labels
     for (auto, single, trig, stopped, label) in [
         (true, false, false, false, "Auto"),
@@ -493,7 +493,7 @@ fn power_slot_changes_stay_in_the_top_bar() {
     for (bars, external) in [(0, false), (2, true), (3, true), (4, false)] {
         let v = crate::main_screen::MainView {
             power: crate::main_screen::PowerShown {
-                battery_bars: bars,
+                battery_bars: Some(bars),
                 external,
                 ..REFERENCE_VIEW.power
             },
