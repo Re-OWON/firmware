@@ -1969,3 +1969,164 @@ fn decode_set_same_value_stages_nothing() {
     assert_eq!(b.run(":DEC:BAUD 38400"), "");
     assert_eq!(b.take_changes(), 0);
 }
+
+/// With a current probe the unit of `CHn:SCALe` and `TRIGger:EDGe:LEVel` is A: "1A" is one ampere, "500MA" half an
+/// ampere (not atto / mega), and a V suffix is refused there; a voltage probe keeps V.
+#[test]
+fn current_probe_takes_ampere_suffix() {
+    let mut b = Bench::new();
+    b.set_menu(Setting::Ch1Probe, 0);
+    b.run(":CH1:PROB:UNIT A;:CH1:SCAL 1A");
+    assert_eq!(b.run(":CH1:SCAL?"), "1e+00", "1000MVA = 1 V per A: 1 A/div is the 1 V/div range");
+    assert_eq!(b.app.user.ch[0].range, 10);
+    b.run(":CH1:SCAL 500MA");
+    assert_eq!(b.run(":CH1:SCAL?"), "5e-01");
+    b.run(":CH1:SCAL 2");
+    assert_eq!(b.run(":CH1:SCAL?"), "2e+00", "no suffix stays the unit of the probe");
+    b.no_error();
+    b.run(":CH1:SCAL 1V");
+    assert!(b.err().starts_with("-224,"), "V on a current probe");
+    // level: 1 A at 1 A/div = 25 px (the reply keeps its V text)
+    b.run(":CH1:SCAL 1;:TRIG:EDGE:SOUR CH1;:TRIG:EDGE:LEV 1A");
+    assert_eq!(b.run(":TRIG:EDGE:LEV?"), "1.00V");
+    b.no_error();
+    b.run(":CH1:PROB:UNIT V;:CH1:SCAL 1V");
+    b.no_error();
+}
+
+/// A query behind `SEGMents:INDex k` in the same message sees the pending index: `INDex?` answers k, `TIME?` is
+/// -221 (the time of the new segment is not known before the fw applied the set).
+#[test]
+fn segments_index_query_sees_the_pending_set() {
+    let mut b = Bench::new();
+    b.facts.stopped = true;
+    b.facts.seg = SegFacts { count: 4, index: 1, time_clocks: 125_000_001 };
+    assert_eq!(b.run(":ACQ:SEGM:IND 3;IND?"), "3");
+    b.no_error();
+    assert_eq!(b.run(":ACQ:SEGM:IND 2;:ACQ:SEGM:IND 0;:ACQ:SEGM:IND?"), "0", "the last set wins");
+    b.run(":ACQ:SEGM:IND 3;TIME?");
+    assert_eq!(b.err(), "-221,\"Settings conflict\"");
+    // the next message sees the applied state again
+    assert_eq!(b.run(":ACQ:SEGM:IND?"), "1");
+    assert_eq!(b.run(":ACQ:SEGM:TIME?"), "1.000000008e+00");
+    b.no_error();
+}
+
+/// `*RST` returns the Measure > Decode options (type, input, baud ..) to their defaults, though they live outside the
+/// menu values, and drops a pending decode page request.
+#[test]
+fn reset_restores_decode_options() {
+    let mut b = Bench::new();
+    b.run(":DEC:TYPE UART;BAUD 19200;INP CH2");
+    b.no_error();
+    b.take_changes();
+    b.i.decode_page = Some(2);
+    b.i.decode_wait = Some(2);
+    b.i.decode_next = Some((2, 5));
+    b.i.decode_drain = true;
+    b.run("*RST");
+    assert_eq!(b.app.settings.decode(), fpgamap::decode_menu::DEFAULT);
+    assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
+    assert_eq!((b.i.decode_page, b.i.decode_wait, b.i.decode_next, b.i.decode_drain), (None, None, None, false));
+    // already default: a *RST stages no decode op
+    b.take_changes();
+    b.run("*RST");
+    assert_eq!(b.take_changes() & change::DECODE, 0);
+    b.no_error();
+}
+
+/// REL and AUTO-off are key presses the chip shows some frames later: a set repeated before a frame shows the first
+/// presses nothing more, and the query answers the asked state; a frame that shows it, a refusing chip (frames pass
+/// without the flag) and a new DMM start end the ask.
+#[test]
+fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
+    use dmm::{ChipKey, Func, Input, Step, Unit};
+    let mut b = dmm_bench(reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false));
+    b.run(":DMM:REL ON;REL ON");
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Rel)], "one press");
+    assert_eq!(b.run(":DMM:REL?"), "ON", "asked, no frame yet");
+    b.i.dmm.drop_plan();
+    b.run(":DMM:REL ON"); // a later message, still no frame
+    assert!(b.i.dmm.queued().is_none(), "no second press");
+    b.no_error();
+    // the frame shows REL: the flag is the state again; OFF presses once
+    b.i.dmm.last.as_mut().unwrap().rel = true;
+    b.i.dmm.frames += 1;
+    assert_eq!(b.run(":DMM:REL?"), "ON");
+    b.run(":DMM:REL OFF;REL OFF;REL?");
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Rel)]);
+    b.i.dmm.drop_plan();
+    // the chip refused: frames pass with the old flag, the ask expires and the next set presses again
+    for _ in 0..4 {
+        b.i.dmm.frames += 1;
+    }
+    assert_eq!(b.run(":DMM:REL?"), "ON");
+    b.run(":DMM:REL OFF");
+    assert!(b.i.dmm.queued().is_some());
+    b.i.dmm.drop_plan();
+
+    // AUTo OFF steps the range once; the second OFF waits for the frame
+    let mut b = dmm_bench(reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, true));
+    b.run(":DMM:AUTo OFF;AUTo OFF;AUTo?");
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Range)]);
+    assert_eq!(b.run(":DMM:AUTo?"), "OFF");
+    b.i.dmm.drop_plan();
+    b.run(":DMM:AUTo OFF");
+    assert!(b.i.dmm.queued().is_none());
+    b.i.dmm.last.as_mut().unwrap().auto = false;
+    b.i.dmm.frames += 1;
+    b.run(":DMM:AUTo ON");
+    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Key(ChipKey::Auto));
+    assert_eq!(b.run(":DMM:AUTo?"), "ON");
+    b.no_error();
+}
+
+/// `:DMM:RANGe?` answers ASCII for every function and variant, a word `RANGe` takes back: the ohm sign reads OHM
+/// (the 2400-count names 240KOHM, 2.4MOHM, 24MOHM take as well), the manual ranges asked reach the same range index;
+/// diode and continuity (no range) answer -221, a frame without a function -241. Capacitance has names to read only
+/// (its chip range is always auto).
+#[test]
+fn dmm_range_query_is_ascii_and_round_trips() {
+    use dmm::{Func, Input, Unit, Variant};
+    // (function, input, frame code) of each range-bearing function; the A input is one range (10A), the mA input one
+    let funcs = [
+        (Func::Dcv, Input::V, 2u8, 5u8),
+        (Func::Acv, Input::V, 2, 5),
+        (Func::Ohm, Input::Res, 2, 7),
+        (Func::Cap, Input::Cap, 2, 8),
+        (Func::Dca, Input::MilliA, 1, 1),
+        (Func::Aca, Input::A, 5, 1),
+    ];
+    for count2400 in [false, true] {
+        for (func, input, code, ranges) in funcs {
+            for range in 0..ranges {
+                let mut r = reading(func, input, range, Unit::V, 1234, 3, false);
+                r.code = code;
+                let mut b = dmm_bench(r);
+                b.i.dmm.variant = Variant { count2400, cap_20mf: true };
+                let word = b.run(":DMM:RANG?");
+                b.no_error();
+                assert!(!word.is_empty() && word.is_ascii(), "{func:?} {range} {count2400}: {word:?}");
+                if func == Func::Cap {
+                    continue;
+                }
+                b.run(&format!(":DMM:RANG {word}"));
+                b.no_error();
+                if let Some(g) = b.i.dmm.range_goal {
+                    assert_eq!(g.index, r.range_index(b.i.dmm.variant), "{word}");
+                }
+            }
+        }
+    }
+    assert_eq!(dmm_bench(reading(Func::Ohm, Input::Res, 1, Unit::KOhm, 1, 3, false)).run(":DMM:RANG?"), "2kOHM");
+    for func in [Func::Diode, Func::Cont] {
+        let mut b = dmm_bench(reading(func, Input::Res, 0, Unit::V, 1, 3, false));
+        assert_eq!(b.run(":DMM:RANG?"), "");
+        assert_eq!(b.err(), "-221,\"Settings conflict\"", "{func:?}");
+    }
+    let mut none = reading(Func::Dcv, Input::V, 0, Unit::None, 0, 0, false);
+    none.func = None;
+    let mut b = dmm_bench(none);
+    assert_eq!(b.run(":DMM:RANG?"), "");
+    assert!(b.err().starts_with("-241"));
+}

@@ -90,7 +90,7 @@ impl Op {
     }
 }
 
-/// Ops one message may queue after the state-op merge (a whole *RST = 5).
+/// Ops one message may queue after the state-op merge (a whole *RST = 6).
 pub const PENDING: usize = 12;
 
 /// A message's ops in message order (small tags) plus one staged payload per state kind (the
@@ -225,6 +225,9 @@ pub struct Instrument {
     pub dmm_changed: bool,
     /// The DMM screen state (fw DMM_UI): last frame, hold, range goal.
     pub dmm: Session,
+    /// The REL / AUTO state a `:DMM` set asked for, kept until a frame shows it or `ASK_FRAMES` frames passed (the
+    /// chip takes REL and AUTO-off as key presses: a set sent again before the frame shows the first must not press twice).
+    pub(super) dmm_ask: DmmAsk,
     pub version: &'static str,
     pub serial: &'static str,
     /// Set by a suspending CHn? query: the channel whose record the fw takes (fw pass_usb_service takes it).
@@ -372,6 +375,31 @@ const KEPT_ON_RESET: [Setting; 6] = [
     Setting::AutoDim,
 ];
 
+/// A flag a `:DMM` set asked for and the frame count (`Session::frames`) it was asked at.
+#[derive(Clone, Copy, Default)]
+pub(super) struct DmmAsk {
+    pub rel: Option<(bool, u32)>,
+    pub auto: Option<(bool, u32)>,
+}
+
+/// Frames a key press may take to show in the chip's flags (twice the settle wait of a range goal); after that the
+/// frame flag is the state again, so a press the chip refused does not hold a wrong answer.
+pub(super) const ASK_FRAMES: u32 = 2 * ::dmm::GOAL_SETTLE_FRAMES as u32;
+
+impl DmmAsk {
+    /// The state of a flag: the asked one while its frame has not shown it and fewer than `ASK_FRAMES` frames
+    /// passed (a smaller frame count = a new DMM start: expired), else `shown`; an ask that ended is dropped.
+    pub(super) fn state(ask: &mut Option<(bool, u32)>, frames: u32, shown: bool) -> bool {
+        match *ask {
+            Some((on, at)) if on != shown && frames >= at && frames - at < ASK_FRAMES => on,
+            _ => {
+                *ask = None;
+                shown
+            }
+        }
+    }
+}
+
 /// The model name: the one source of `:MODel?`, `*IDN?` and the DMM session variant.
 pub const MODEL: &str = "HDS307S";
 
@@ -388,6 +416,7 @@ impl Instrument {
             pending: Pending::new(),
             dmm_changed: false,
             dmm: dmm_session(),
+            dmm_ask: DmmAsk::default(),
             version,
             serial,
             screen_request: None,
@@ -680,7 +709,7 @@ impl Common for Remote<'_> {
     /// Default scope + generator settings, scope mode, running; system settings (KEPT_ON_RESET) stay.
     fn reset(&mut self) {
         // the ops in the old apply order (Mode, menu values, user Setup, generator, Run); a full queue drops the rest
-        // (-223 at the message's next op; an empty queue holds a whole reset, PENDING >= 5)
+        // (-223 at the message's next op; an empty queue holds a whole reset, PENDING >= 6)
         let fresh = menu::UserSettings::new().values();
         let mut values = self.menu();
         for (s, v) in values.iter_mut().enumerate() {
@@ -696,6 +725,10 @@ impl Common for Remote<'_> {
         if self.mode() != Mode::Osc {
             let _ = self.push(Op::Mode(Mode::Osc));
         }
+        // the decode options live outside the menu values: type, input, baud and the rest return to their defaults
+        if self.decode_opts() != fpgamap::decode_menu::DEFAULT {
+            let _ = self.pending.stage_decode(fpgamap::decode_menu::DEFAULT);
+        }
         let _ = self.pending.stage_menu(&values);
         let _ = self.pending.stage_user(&Setup::default());
         // the FFT view and the depth override stay on: the Setup the next key would build from the same choices
@@ -708,7 +741,12 @@ impl Common for Remote<'_> {
         // override and DATALEN read as fresh for the rest of the message: Pending::reset)
         self.pending.reset = true;
         self.dmm.drop_plan();
+        self.dmm_ask = DmmAsk::default();
         self.screen_request = None;
+        self.decode_page = None;
+        self.decode_wait = None;
+        self.decode_next = None;
+        self.decode_drain = false;
         self.pair_asked = false;
     }
 }

@@ -33,6 +33,7 @@ fn dmm_run(i: &mut Remote, p: Plan) {
 }
 
 fn dmm_to(i: &mut Remote, t: Target) {
+    i.dmm_ask = DmmAsk::default(); // a function or input switch resets the chip's REL and AUTO flags
     let p = ::dmm::plan_to(i.dmm.state(), t);
     dmm_run(i, p);
 }
@@ -105,14 +106,27 @@ pub(super) fn on_off(out: &mut Response, on: bool) -> Result<(), Error> {
     Ok(())
 }
 
+/// REL as the chip will show it: the asked state until a frame shows it (`DmmAsk::state`).
+fn rel_state(i: &mut Remote) -> bool {
+    let (frames, shown) = (i.dmm.frames, i.dmm.rel_active());
+    DmmAsk::state(&mut i.dmm_ask.rel, frames, shown)
+}
+
+/// AUTO range as the chip will show it (see `rel_state`).
+fn auto_state(i: &mut Remote, r: &Reading) -> bool {
+    let frames = i.dmm.frames;
+    DmmAsk::state(&mut i.dmm_ask.auto, frames, r.auto)
+}
+
 fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let on = call.params.boolean()?;
     call.params.done()?;
     let r = dmm_reading(i)?;
-    // REL state = the frame flag only (until the unit check(d)).
-    if i.dmm.rel_active() != on {
+    // a REL key press toggles: pressed only when the state the chip will show differs from the asked one
+    if rel_state(i) != on {
         let p = ::dmm::rel_plan(r.state(), i.dmm.hold).ok_or(Error::SETTINGS_CONFLICT)?;
         dmm_run(i, p);
+        i.dmm_ask.rel = Some((on, i.dmm.frames));
     }
     Ok(())
 }
@@ -120,7 +134,8 @@ fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 fn dmm_rel_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_reading(i)?;
-    on_off(out, i.dmm.rel_active())
+    let on = rel_state(i);
+    on_off(out, on)
 }
 
 fn dmm_auto_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
@@ -129,16 +144,21 @@ fn dmm_auto_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let r = dmm_reading(i)?;
     if on {
         dmm_run(i, ::dmm::auto_plan());
-    } else if r.auto {
+        i.dmm_ask.auto = Some((true, i.dmm.frames));
+    } else if auto_state(i, &r) {
+        // one RANGE press leaves auto range: pressed only while the chip will still show auto
         let p = ::dmm::range_plan(r.state()).ok_or(Error::SETTINGS_CONFLICT)?;
         dmm_run(i, p);
+        i.dmm_ask.auto = Some((false, i.dmm.frames));
     }
     Ok(())
 }
 
 fn dmm_auto_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    on_off(out, dmm_reading(i)?.auto)
+    let r = dmm_reading(i)?;
+    let on = auto_state(i, &r);
+    on_off(out, on)
 }
 
 /// What a `RANGe` word asks: an input of the voltage / current group (`low` = mV / mA), optionally a manual range
@@ -152,7 +172,7 @@ enum RangeAsk {
 
 /// Exact (case-insensitive) matches only, `choice_exact` (no SCPI short form: '200' must not pick '200MV', '2' not
 /// '2.4V').
-const RANGE_SET: [(&str, RangeAsk); 28] = {
+const RANGE_SET: [(&str, RangeAsk); 31] = {
     use RangeAsk::*;
     const fn v(index: Option<u8>) -> RangeAsk {
         Input { group: Group::Volt, low: false, index }
@@ -183,8 +203,11 @@ const RANGE_SET: [(&str, RangeAsk); 28] = {
         ("20KOHM", Ohm(2)),
         ("24KOHM", Ohm(2)),
         ("200KOHM", Ohm(3)),
+        ("240KOHM", Ohm(3)),
         ("2MOHM", Ohm(4)),
+        ("2.4MOHM", Ohm(4)),
         ("20MOHM", Ohm(5)),
+        ("24MOHM", Ohm(5)),
         ("100MOHM", Ohm(6)),
     ]
 };
@@ -194,9 +217,11 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     call.params.done()?;
     let r = dmm_reading(i)?;
     let cur = r.state();
+    i.dmm_ask = DmmAsk::default(); // a range set ends the flags asked before
     let (target, index) = match RANGE_SET[k].1 {
         RangeAsk::Auto => {
             dmm_run(i, ::dmm::auto_plan());
+            i.dmm_ask.auto = Some((true, i.dmm.frames));
             return Ok(());
         }
         RangeAsk::Input { group, low, index } => {
@@ -226,11 +251,28 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
+/// `:DMM:RANGe?` = the range word of the shown function, ASCII (the screen's ohm sign is written OHM, as `RANGe`
+/// takes it); -241 without a frame function, -221 for diode and continuity (no range).
 fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let r = dmm_reading(i)?;
-    if let Some(f) = r.func {
-        out.write_str(::dmm::range_name(f, r.range_index(i.dmm.variant), i.dmm.variant))?;
+    let f = r.func.ok_or(Error::HARDWARE_MISSING)?;
+    let name = ::dmm::range_name(f, r.range_index(i.dmm.variant), i.dmm.variant);
+    if name.is_empty() {
+        return Err(Error::SETTINGS_CONFLICT);
+    }
+    range_word(out, name)?;
+    Ok(())
+}
+
+/// A range name of the screen as a SCPI word: the ohm sign (U+03A9) as OHM.
+fn range_word(out: &mut dyn Write, name: &str) -> fmt::Result {
+    for c in name.chars() {
+        if c == '\u{3a9}' {
+            out.write_str("OHM")?;
+        } else {
+            out.write_char(c)?;
+        }
     }
     Ok(())
 }
