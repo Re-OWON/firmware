@@ -14,6 +14,48 @@ use std::str::FromStr;
 use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
 use ui::refs::{Missing, RefShown};
 
+/// The states the unit shows over the closed scope page (the `ui` flags of `SETUP2?`; `confirm` is
+/// added by the replay of an armed prompt it cannot press). `Display` is the `held=` word of the
+/// `SCOPE` line: `-` or the names in this field order, comma-joined.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+    pub menu: bool,
+    pub list: bool,
+    pub seg: bool,
+    pub about: bool,
+    pub image: bool,
+    pub selfcal: bool,
+    pub note: bool,
+    pub confirm: bool,
+}
+
+impl Held {
+    /// No state is held.
+    pub fn is_empty(&self) -> bool {
+        *self == Held::default()
+    }
+}
+
+impl std::fmt::Display for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names = [
+            (self.menu, "menu"),
+            (self.list, "list"),
+            (self.seg, "seg"),
+            (self.about, "about"),
+            (self.image, "image"),
+            (self.selfcal, "selfcal"),
+            (self.note, "note"),
+            (self.confirm, "confirm"),
+        ];
+        if self.is_empty() {
+            return f.write_str("-");
+        }
+        let up: Vec<&str> = names.iter().filter(|n| n.0).map(|n| n.1).collect();
+        f.write_str(&up.join(","))
+    }
+}
+
 /// The state of the three replies.
 pub struct ScopeState {
     pub setup: Setup,
@@ -33,7 +75,7 @@ pub struct ScopeState {
     pub fft_lanes: [Option<(u16, i16)>; 2],
     pub counter: (usize, Option<u64>),
     /// Names of the states the unit shows over the closed scope page.
-    pub held: Vec<&'static str>,
+    pub held: Held,
     /// `SETUP3?`: the detail of the held states (a caller reads it only while one is up).
     pub ui3: Option<Ui3>,
 }
@@ -245,19 +287,19 @@ impl ScopeState {
         self.user.set_hold(r.hold);
         self.user.set(Setting::Refresh, r.refresh);
         let h = &r.held;
-        let panel =
-            *[None, Some("about"), Some("image")].get(usize::from(h.overlay)).ok_or("ui")?;
-        self.held = [
-            h.menu.then_some("menu"),
-            h.list.then_some("list"),
-            h.seg.then_some("seg"),
-            panel,
-            h.selfcal.then_some("selfcal"),
-            h.note.then_some("note"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        if usize::from(h.overlay) > 2 {
+            return Err("ui".to_string());
+        }
+        self.held = Held {
+            menu: h.menu,
+            list: h.list,
+            seg: h.seg,
+            about: h.overlay == 1,
+            image: h.overlay == 2,
+            selfcal: h.selfcal,
+            note: h.note,
+            confirm: false,
+        };
         self.mask_counts = r.mask_counts;
         self.fft_peak = r.fft_peak;
         self.fft_lanes = r.fft_lanes;
@@ -281,7 +323,7 @@ impl ScopeState {
             fft_peak: None,
             fft_lanes: [None; 2],
             counter: (0, None),
-            held: Vec::new(),
+            held: Held::default(),
             ui3: None,
         };
         let mut from = Words { words, at: 0, quotes: &[] };

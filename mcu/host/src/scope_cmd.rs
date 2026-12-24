@@ -1,6 +1,6 @@
 //! `--scope`: the scope screen from `SETUP?` replies, raw records and `SET` operands.
 use crate::render;
-use crate::scope_reply::{AboutNote, ScopeState, Ui3, scope_state};
+use crate::scope_reply::{AboutNote, Held, ScopeState, Ui3, scope_state};
 use crate::screens::{write_565, write_png};
 use fpgamap::focus::Focus;
 use std::path::Path;
@@ -111,7 +111,7 @@ fn scope_render(
         println!(
             "SCOPE error the SETUP2? ui flags {} are up but the reply has no SETUP3 (the SETUP3? \
                 reply of the held states)",
-            state.held.join(",")
+            state.held
         );
         return 1;
     }
@@ -125,8 +125,7 @@ fn scope_render(
     write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
     let boxes = mask_boxes(&state, &replay.menu);
     let (keyed, masked) = write_masked_565(prefix, &f, &boxes);
-    let held = if state.held.is_empty() { "-".to_string() } else { state.held.join(",") };
-    println!("SCOPE keyed={keyed} masked={masked} running={} held={held}", state.running);
+    println!("SCOPE keyed={keyed} masked={masked} running={} held={}", state.running, state.held);
     0
 }
 
@@ -151,21 +150,21 @@ fn replay_menu(
     d: &Ui3,
     user: &ui::menu::UserSettings,
     fft: Option<fpgamap::fft::Fft>,
-    held: &mut Vec<&'static str>,
+    held: &mut Held,
 ) -> ui::menu::Menu {
     let mut menu = ui::menu::Menu::new();
     let fft_opts = ui::screen::fft_items(fft);
-    if held.contains(&"menu") || held.contains(&"list") {
-        match ui::menu::Menu::from_path_code(d.path, user, fft_opts, held.contains(&"list")) {
+    if held.menu || held.list {
+        match ui::menu::Menu::from_path_code(d.path, user, fft_opts, held.list) {
             Some(m) if m.is_open() => {
                 menu = m;
-                held.retain(|h| *h != "menu" && *h != "list");
+                (held.menu, held.list) = (false, false);
             }
             _ => {}
         }
     }
     menu.set_inputs(menu.inputs().with_segments(d.seg).with_on_ms(d.on_ms).with_upgrade(d.upgrade));
-    held.retain(|h| *h != "seg"); // `draw` takes the readout from `Menu::segments`
+    held.seg = false; // `draw` takes the readout from `Menu::segments`
     // The armed confirm prompt ("Again?") is the state the keys leave: the press of the armed
     // slot on the replayed path (an unarmable slot, e.g. a menu the path does not open, is
     // `confirm` in `held`); the item-box note is set after it (the press clears none, the fw sets
@@ -178,7 +177,7 @@ fn replay_menu(
             menu.key(&mut user.clone(), fft_opts, k, 1000);
         }
         if menu.armed() != Some(slot) {
-            held.push("confirm");
+            held.confirm = true;
         }
     }
     // the item-box note of any act (the Upgrade box "ERR", the Hold box "Normal", the Save box
@@ -186,31 +185,29 @@ fn replay_menu(
     let running = ui::selfcal_note::SelfCalNote::Running.tag();
     if d.item_note.as_ref().is_some_and(|(a, t)| *a == ui::menu::Act::SelfCal && t == running) {
         menu.set_selfcal_running();
-        held.retain(|h| *h != "selfcal");
     } else if let Some((act, text)) = &d.item_note {
         menu.set_note(*act, crate::leak(text));
-        held.retain(|h| *h != "selfcal");
-    } else if held.contains(&"selfcal") {
+    } else if held.selfcal {
         menu.set_selfcal_running();
-        held.retain(|h| *h != "selfcal");
     }
+    held.selfcal = false;
     menu
 }
 
 /// The About panel, the FPGA image panel and the note line of the `SETUP3?` detail.
-fn replay_panels(d: &Ui3, held: &mut Vec<&'static str>) -> Panels {
+fn replay_panels(d: &Ui3, held: &mut Held) -> Panels {
     let mut p = no_panels();
-    if held.contains(&"about") {
+    if held.about {
         if let Some((serial, fw, id, v3, ms)) = &d.about {
             p.about = Some((serial.clone(), fw.clone(), *id, *v3, *ms));
-            held.retain(|h| *h != "about");
+            held.about = false;
         }
     }
-    if held.contains(&"image") {
+    if held.image {
         p.image = d.image;
-        held.retain(|h| p.image.is_none() || *h != "image");
+        held.image = p.image.is_none();
     }
-    if held.contains(&"note") {
+    if held.note {
         if let Some((error, text)) = &d.note {
             // the wire carries only "error" (fw console keys.rs NOTE? field): a hint reads as
             // info, the same white ink
@@ -218,7 +215,7 @@ fn replay_panels(d: &Ui3, held: &mut Vec<&'static str>) -> Panels {
                 text,
                 if *error { ui::note::Tone::Error } else { ui::note::Tone::Info },
             );
-            held.retain(|h| *h != "note");
+            held.note = false;
         }
     }
     p
