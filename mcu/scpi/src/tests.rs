@@ -775,3 +775,28 @@ fn space_before_exponent() {
     }
 }
 
+/// `#0` and a cut block: -161 once, nothing of the rest of the transfer runs (a '\n' in the payload is payload),
+/// the next message works.
+#[test]
+fn bad_block_swallows_the_rest_of_the_message() {
+    let mut t = T::new();
+    for m in [
+        ":DATA:UPL #0abc\n:CH1:SCAL 7\n:CH1:SCAL 8",
+        ":DATA:UPL #299abc\n:CH1:SCAL 7",
+        ":DATA:UPL #\n:CH1:SCAL 7",
+        ":DATA:UPL #;:CH1:SCAL 7\n:CH1:SCAL 8",
+        ":DATA:UPL #3\n:CH1:SCAL 7",
+    ] {
+        t.d.scale = 0.0;
+        assert_eq!(t.run(m), "", "{m}");
+        assert_eq!(t.errors(), [-161], "{m}");
+        assert_eq!(t.d.scale, 0.0, "{m}");
+        t.run(":CH1:SCAL 3");
+        assert_eq!(t.d.scale, 3.0, "next message after {m}");
+        assert!(t.errors().is_empty());
+    }
+    // non-decimal numeric data and complete blocks are no bad blocks
+    t.run(":CH1:SCAL #H10\n:DATA:COUN 2");
+    assert_eq!((t.d.scale, t.d.count), (16.0, 2));
+    assert!(t.errors().is_empty());
+}
