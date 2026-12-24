@@ -103,17 +103,17 @@ pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap:
     }
 }
 
-/// The Upgrade box state from the bootloader's update flag as the status page holds it (status page word 2); the bar
+/// The Upgrade box state from the bootloader's update flag as the status page record holds it (settings upgrade_record); the bar
 /// rows are redrawn when it changed on the open Upgrade page. The state has three writers: ui::menu::effects on a
 /// written flag (the key press), this sync after a console ARM/DISARM, and this sync in the timers poll (every
 /// POWER_POLL_MS: an arm from an earlier boot, a flag changed elsewhere).
 // Cold (key / console / 2 s poll): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 pub(crate) fn upgrade_sync(menu: &mut ui::menu::Menu) {
-    let upgrade = match settings::upgrade_record::flag(status_page::word(2)) {
-        settings::upgrade_record::Flag::Idle => ui::menu::UpgradeState::Idle,
-        settings::upgrade_record::Flag::Armed => ui::menu::UpgradeState::Armed,
-        settings::upgrade_record::Flag::Unknown => ui::menu::UpgradeState::Error,
+    let upgrade = match status_page::flag() {
+        status_page::Flag::Idle => ui::menu::UpgradeState::Idle,
+        status_page::Flag::Armed => ui::menu::UpgradeState::Armed,
+        status_page::Flag::Unknown => ui::menu::UpgradeState::Error,
     };
     menu.set_upgrade(upgrade); // the bar's redraw: ui::screen::dirty
 }

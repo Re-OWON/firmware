@@ -13,7 +13,7 @@ Sources: own source; for the history part the disassembly of the stock bootloade
 | 0x08000000-0x08005FFF | 24 KB | own bootloader (`mcu/boot`, variant R = with USB rescue); link limit 22 KB, one page of reserve; never written by an update |
 | 0x08006000-0x0807CFEF | 487,408 B | app, linked at 0x08006000 |
 | 0x0807CFF0-0x0807CFFF | 16 B | app record, written by the bootloader or the SWD flash script: magic `ReOW`, image length, CRC-32, reserved |
-| 0x0807D000-0x0807D7FF | 2 KB | status page, layout of the stock one: word 2 = update flag; the other bytes are kept |
+| 0x0807D000-0x0807D7FF | 2 KB | status page: words 0 to 3 keep the stock layout and are never written again; words 4 to 511 are the arm / disarm log (below) |
 | 0x0807D800-0x0807FFFF | 10 KB | identity + calibration master: never erased or written |
 
 RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF00-0x2000FFEF) survives a reset.
@@ -114,3 +114,18 @@ code is linked in but never reached.
   HID mode (MSC only if the user selected it).
 - Therefore: an app that crashes before USB, or a golden FPGA image that never sets 0x49, leaves no way to
   deliver a file → SWD/BOOT0 (teardown).
+
+## Status page: the update flag as a log
+
+Arming and disarming program one erased flash word each, so no erase can be cut and words 0 to 3 (stock CRC, flag, gate
+field) stay as they are. Words 4 to 511 hold 254 pairs {arm word, disarm word}, marks 0xA5A5A5A5 and 0x5A5A5A5A:
+
+- arm programs the arm word of the pair after the last used pair; disarm programs the disarm word of the last pair;
+- armed = the last used pair has the arm mark and an erased disarm word; a torn arm word is not armed, a torn disarm
+  word is disarmed;
+- an empty log leaves word 2 to decide (1 = armed, 0 or erased = idle, else unknown and refused), so an update armed
+  before the log existed still runs; its disarm programs one whole pair;
+- a full log is the only erase: the page is erased and words 0 to 3 are written back with word 2 = the wanted flag.
+
+The rule is one module, mcu/settings/src/upgrade_record.rs, used by the app (mcu/fw/src/status_page.rs) and the
+bootloader (mcu/boot/src/update.rs). The console reply `FLAG` shows word 2 on a page without log and 1 / 0 otherwise.
