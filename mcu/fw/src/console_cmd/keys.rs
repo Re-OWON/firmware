@@ -1,12 +1,11 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
 use crate::console_cmd::Answer;
-use crate::pass::battery::BatterySource;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::{fft_view_apply, key_name, key_press};
 use crate::pass::screen::fft_label;
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel};
 use crate::pass::state::{
-    AcqState, FileState, Pass, PowerState, UiState, UsbState, app_view, store, time,
+    AcqState, FileState, Pass, PowerState, UiState, UsbState, Work, app_view, store, time,
 };
 use crate::pass::timers::key_acts;
 use crate::{Hw, acquire};
@@ -44,19 +43,10 @@ pub(super) fn console_keys(
         KeyCmd::Key(key) => {
             // timers: a console key = a panel key, also for the backlight wake.
             let acts = key_acts(ui, acq.app.settings(), ms, 0, &mut hw.fpga);
-            let (event, note, exempt, did) = key_press(
-                ui,
-                acq,
-                files,
-                app::keyrep::Press { key, repeat: 0 },
-                acts,
-                ms,
-                &mut hw.fpga,
-                time!(hw),
-                store!(hw),
-                BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force },
-                &mut usb.disk,
-            );
+            let mut work = Work { acq, ui, usb, files, pending };
+            let press = app::keyrep::Press { key, repeat: 0 };
+            let (event, note, exempt, did) =
+                key_press(hw, &mut work, press, acts, power.battery_force, ms);
             pending.loop_exempt |= exempt;
             out.say(reply::key(
                 key_name(key),
@@ -117,11 +107,11 @@ pub(super) fn console_keys(
         }
         KeyCmd::Fft(on) => {
             let view = fpgamap::fft::Fft { on, ..Default::default() };
-            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &view);
+            fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &view);
             out.say(reply::fft(on));
         }
         KeyCmd::FftView(cfg) => {
-            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
+            fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
             out.say(reply::fft_view());
         }
         // The rest of the overlay `SETUP?` has no room for (the host render of `uirender --scope` takes both replies)

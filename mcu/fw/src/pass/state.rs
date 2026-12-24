@@ -80,11 +80,13 @@ impl<'a> Store<'a> {
     }
 }
 
-/// The FPGA bus, the timebase and the storage drivers of one call: disjoint borrows of `Hw` (`Hw::io`).
+/// The FPGA bus, the timebase, the storage drivers and the battery of one call: disjoint borrows of `Hw` (`Hw::io`).
 pub(crate) struct Io<'a> {
     pub(crate) fpga: &'a mut crate::Fpga,
     pub(crate) time: Time<'a>,
     pub(crate) store: Store<'a>,
+    /// not forced (`BatterySource::forced`)
+    pub(crate) battery: BatterySource<'a>,
 }
 
 impl crate::Hw {
@@ -95,6 +97,7 @@ impl crate::Hw {
             fpga: &mut self.fpga,
             time: Time { clock: self.clock, uptime: &self.uptime },
             store: Store { flash: self.flash.as_ref().ok(), port_a: &self.port_a },
+            battery: BatterySource { adc: &self.battery, gpiob: &self.gpiob, force: None },
         }
     }
     /// The timebase alone (`Time::kick` is the watchdog kick).

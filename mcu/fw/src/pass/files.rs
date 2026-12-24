@@ -73,7 +73,7 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         return; // the power goes: a file opened now would stay unfinished
     }
     arb_requests(hw, w, ms);
-    let Io { fpga, time, store } = hw.io();
+    let Io { fpga, time, store, .. } = hw.io();
     let Work { acq, ui, usb, files, pending } = &mut *w;
     let mut kick = time.kick();
     let clock = time.clock;
@@ -338,7 +338,7 @@ fn arb_start(io: Io<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) ->
     if files.arb.active() {
         return files::arb::Start::Busy;
     }
-    let Io { fpga, time, store } = io;
+    let Io { fpga, time, store, .. } = io;
     if !crate::acquire::scope_image(fpga) {
         return files::arb::Start::Missing; // no generator registers on this image
     }
@@ -356,7 +356,7 @@ fn arb_start(io: Io<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) ->
 fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::{FileResult, arb::ArbPass};
     let Work { acq, ui, usb, files, .. } = w;
-    let Io { fpga, time, store } = hw.io();
+    let Io { fpga, time, store, .. } = hw.io();
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
     let note = match files.arb.poll(&mut drive, fpga, ms) {

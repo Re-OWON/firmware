@@ -17,6 +17,10 @@ pub(crate) struct BatterySource<'a> {
 }
 
 impl BatterySource<'_> {
+    /// The same source with the console's `BAT FORCE` value.
+    pub(crate) fn forced(self, force: Option<u32>) -> Self {
+        Self { force, ..self }
+    }
     /// (mV, external power); None = no ADC reading and no force.
     // Cold (2 s poll, key and console paths): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
     #[inline(never)]

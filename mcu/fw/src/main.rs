@@ -98,7 +98,6 @@ use console_cmd::console_dispatch;
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
 use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};
-use pass::battery::BatterySource;
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::diag::pass_events;
 use pass::files::pass_files;
@@ -167,7 +166,7 @@ pub(crate) struct State<'a> {
 impl State<'_> {
     /// The drivers, the owners a key, menu, file or power step works on, and the two owners beside them.
     #[inline(always)] // part of main's loop body (main frame gate of the stack-frame check)
-    fn split(&mut self) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState) {
+    pub(crate) fn split(&mut self) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState) {
         let work = Work {
             acq: self.acq,
             ui: self.ui,
@@ -383,26 +382,8 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Power);
     #[cfg(not(test))] // host: no double (keypad scan, DMM USART)
     {
-        pass_keys(
-            &mut s.hw.fpga,
-            time!(s.hw),
-            BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force },
-            s.hw.flash.as_ref().ok(),
-            &mut s.hw.port_a,
-            &mut s.hw.dmm,
-            &mut s.hw.keys,
-            &s.hw.gpiob,
-            &s.hw.gpioc,
-            &s.hw.gpiod,
-            &s.hw.gpioe,
-            &s.hw.rcu,
-            s.acq,
-            s.ui,
-            &mut s.usb.disk,
-            s.files,
-            s.pending,
-            t,
-        );
+        let (hw, mut work, power, _) = s.split();
+        pass_keys(hw, &mut work, power.battery_force, t);
         lap!(Keys);
     }
     pass_timed(&mut s.hw.fpga, s.acq, s.ui, &mut s.files.ref_io, t.ms);
@@ -459,20 +440,8 @@ pub(crate) fn main_pass(s: &mut State) {
     }
     #[cfg(not(test))] // host: no double (DMA)
     {
-        pass_menu_act(
-            &mut s.hw.fpga,
-            &mut s.hw.dma,
-            time!(s.hw),
-            store!(s.hw),
-            BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force },
-            s.acq,
-            s.ui,
-            s.usb,
-            s.files,
-            s.power,
-            s.pending,
-            t.ms,
-        );
+        let (hw, mut work, power, _) = s.split();
+        pass_menu_act(hw, &mut work, power, t.ms);
         lap!(MenuAct);
     }
     {
