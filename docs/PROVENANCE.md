@@ -5,15 +5,18 @@ board that has no public documentation we had to learn how it is wired and what 
 facts in this tree came from studying the original device and its original firmware.** This page says which ones, and
 which formats we keep compatible on purpose.
 
-The published tree holds no program code, FPGA bitstream or memory dump of the original firmware. It does hold facts in the form
-of numbers and names: pin lists, register values, tables, text formats and one recorded reply. They are listed here.
+The published tree holds no program code, FPGA bitstream or memory dump of the original firmware. It does hold facts in
+the form of numbers and names: pin lists, register values, tables, text formats and one recorded reply. They are listed here.
 Where our own work changed or extended a fact, the row says so.
 
 ## How the device was studied
 
-- The public HDS300 user manual, the original SCPI command reference, and the documents of standard chips and protocols.
+- OWON's user manual of the HDS300 series and its SCPI document for the HDS200 series, which describes only a
+  few of the commands. Data sheets of standard chips, and standards such as USBTMC.
+- Teardowns of sister models that others have published.
 - Reading the flash memories of our own unit, and the files on its user drive.
-- Reading and emulating the original MCU firmware (disassembly) to learn the wiring, the start-up order and the tables.
+- Reading and emulating the original MCU firmware (disassembly) to learn the wiring, the start-up order, the tables
+  and the complete SCPI command set.
 - Decoding the original FPGA bitstream: its interface (pins, registers, clocks) and its behaviour in a black-box
   simulation. It served as evidence of what the board needs; no recovered part of it is used in our design.
 - Watching the original firmware work, on the device or in the emulator: screen read-back, a recorded reply, the
@@ -103,12 +106,11 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 
 ## Formats kept compatible on purpose
 
-PC programs, saved files and units in the field expect these forms. We keep them so that existing tools go on working,
-the drive stays readable, a unit keeps its calibration, and our firmware can be installed and removed again.
+We keep these forms so that PC programs made for the original can go on working, the drive stays readable, a unit keeps its calibration, and our firmware can be installed and removed again.
 
 | format | where |
 |---|---|
-| SCPI commands: node set and order after the original reference (USBTMC itself is a standard). Service nodes are left out | `app/src/scpi_tree/mod.rs`, `TREE`; `fw/src/instrument.rs`; `usbtmc/src/lib.rs` |
+| SCPI commands: node set and order of the original firmware (USBTMC itself is a standard). Service nodes are left out | `app/src/scpi_tree/mod.rs`, `TREE`; `fw/src/instrument.rs`; `usbtmc/src/lib.rs` |
 | SCPI number texts, value suffixes (`4K`, `10X`), waveform names (eight extra names are ours) | `app/src/scpi_tree/mod.rs`, `FUNCTIONS`; `numfmt.rs` (`eng3`, `eng_sig`), `gen.rs`, `scope.rs` beside it; `scpi/src/params.rs`, `choice` |
 | mode names OSC / DMM / AG; status names AUTO / READY / TRIG / SCAN / STOP | `scope-core/src/instrument.rs`, `Mode`, `Status` |
 | identification: the shape of the `*IDN?` reply and "OWON" in it; the model texts in the header reply | `app/src/scpi_tree/model.rs`, `identify`; `app/src/scpi_tree/screen.rs` |
