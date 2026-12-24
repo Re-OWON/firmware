@@ -1,13 +1,11 @@
-//! Band-clipped monospace text for [`Frame::text`](crate::Frame::text) (statsband).
+//! Band-clipped monospace text for [`Frame::text`](crate::Frame::text).
 //!
-//! The band renderer draws the whole screen once per band ([`BANDS`](crate::BANDS) times per frame). embedded-graphics
-//! 0.8.2 `MonoTextStyle` draws every glyph as its whole `character_size` cell, so a text line that overlaps a band
-//! decodes and offers every pixel of every glyph of the line, although at most `BAND_ROWS` of its rows land. Unit evidence:
-//! the slowest bands are text bands. [`BandGlyphs`] is a `TextRenderer` that keeps the line layout of
-//! `MonoTextStyle` (Text::draw lines, alignment, baseline, glyph advance) and draws of each glyph only the rows inside
-//! one row range: the glyph's `sub_image` of those rows, through the same colour mapping as embedded-graphics'
-//! private `MonoFontDrawTarget` (embedded-graphics `mono_font` module). The pixels written are the same as the full draw's
-//! (differential host test `text_band_tests`).
+//! The band renderer draws the screen once per band ([`BANDS`](crate::BANDS) per frame), while
+//! `MonoTextStyle` draws every glyph as its whole cell. [`BandGlyphs`] is a `TextRenderer` with
+//! the line layout of `MonoTextStyle` that draws of each glyph only the rows inside one row range;
+//! the pixels equal the full draw's (differential host test `text_band_tests`).
+//! Derived from embedded-graphics 0.8.2 `mono_font` (MIT OR Apache-2.0, copyright the
+//! embedded-graphics contributors): the licence texts are those of that crate.
 
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::image::{Image, ImageDrawableExt};
@@ -75,18 +73,22 @@ impl<'f> BandGlyphs<'f> {
     ) -> Result<Point, D::Error> {
         let font = self.style.font;
         let (cell, spacing) = (font.character_size, font.character_spacing);
+        if first >= end {
+            // No cell row of this line lies in the band: nothing to draw, only the end position.
+            let n = text.chars().count() as u32;
+            let width = cell.width * n + spacing * n.saturating_sub(1);
+            return Ok(top + Size::new(width, 0));
+        }
         let mut p = top;
         let mut chars = text.chars().peekable();
         while let Some(c) = chars.next() {
-            if first < end {
-                if let Some(origin) = self.glyph_origin(c) {
-                    let rows = Rectangle::new(
-                        origin + Point::new(0, first as i32),
-                        Size::new(cell.width, end - first),
-                    );
-                    Image::new(&font.image.sub_image(&rows), p + Point::new(0, first as i32))
-                        .draw(target)?;
-                }
+            if let Some(origin) = self.glyph_origin(c) {
+                let rows = Rectangle::new(
+                    origin + Point::new(0, first as i32),
+                    Size::new(cell.width, end - first),
+                );
+                Image::new(&font.image.sub_image(&rows), p + Point::new(0, first as i32))
+                    .draw(target)?;
             }
             p.x += cell.width as i32;
             if chars.peek().is_some() {

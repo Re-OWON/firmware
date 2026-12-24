@@ -3,7 +3,7 @@
 //! Layout: label + value in two columns, white on the panel colour, a hint line at the bottom.
 //! FPGA row: image ID (register 0xBE); on an interface v3 image also map_rev (0x04, shown as
 //! major.minor) and the build commit word (0x06).
-//! No checksum line: the app has no image checksum; the bootloader checks the update file itself.
+//! No checksum line: the bootloader checks the update file itself.
 
 use crate::draw::{Area, text, value_text};
 use crate::text::Text24;
@@ -18,7 +18,8 @@ pub struct About<'a> {
     pub firmware: &'a str,
     /// 0xBE image ID.
     pub image_id: u16,
-    /// Interface v3 image (image_id = fpgamap regs::IMAGE_ID_V3): (map_rev 0x04, build 0x06), else None.
+    /// Interface v3 image (image_id = fpgamap regs::IMAGE_ID_V3): (map_rev 0x04, build 0x06),
+    /// else None.
     pub v3: Option<(u16, u16)>,
     /// Time since power-on (ms).
     pub on_ms: u64,
@@ -27,7 +28,7 @@ pub struct About<'a> {
 /// Panel area: the info panel (the confirm panel's rectangle: cols 40..279, rows 80..140).
 pub const PANEL: Area = crate::menu::PANEL_AREA;
 
-/// The value lines, in order.
+/// The value lines, in order; the panel draws them as rows of two (left, right).
 pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
     let mut out = [
         ("Model", Text24::new()),
@@ -63,17 +64,16 @@ pub fn draw(f: &mut Frame, a: &About) {
     crate::menu::panel_frame(f, "About");
     // Left: Model, Firmware, Turned on; right: Serial, FPGA, the interfaces ("USB: drive + SCPI").
     let l = lines(a);
-    for (row, (left, right)) in
-        [(0usize, Some(1usize)), (2, Some(3)), (4, None)].into_iter().enumerate()
-    {
+    for (row, pair) in l.chunks(2).enumerate() {
+        let (left, right) = (&pair[0], pair.get(1));
         let y = crate::menu::PANEL_LINE_Y[row];
         let x = crate::menu::PANEL_TEXT_X;
-        text(f, l[left].0, x, y, crate::look::TEXT_DIM);
-        value_text(f, l[left].1.as_str(), x + 6 * 10, RIGHT_X - 6, y, Code::WHITE);
+        text(f, left.0, x, y, crate::look::TEXT_DIM);
+        value_text(f, left.1.as_str(), x + 6 * 10, RIGHT_X - 6, y, Code::WHITE);
         match right {
             Some(r) => {
-                text(f, l[r].0, RIGHT_X, y, crate::look::TEXT_DIM);
-                value_text(f, l[r].1.as_str(), RIGHT_X + 6 * 7, PANEL.x1 - 6, y, Code::WHITE);
+                text(f, r.0, RIGHT_X, y, crate::look::TEXT_DIM);
+                value_text(f, r.1.as_str(), RIGHT_X + 6 * 7, PANEL.x1 - 6, y, Code::WHITE);
             }
             None => text(f, crate::menu::slow_str!("USB: drive + SCPI"), RIGHT_X, y, Code::WHITE),
         }

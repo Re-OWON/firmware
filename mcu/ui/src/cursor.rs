@@ -8,13 +8,12 @@
 //! (no trace, trigger or REF layer uses it). Lines are named "A" / "B"; readouts: ΔT, ΔV, 1/ΔT.
 use crate::draw::{Area, KEY_AREA, hline, rect, vline};
 use crate::menu::{Key, Setting};
-use crate::text::{SiStyle, Text24};
-use crate::{Code, Frame, palette};
+use crate::text::{Text24, eng};
+use crate::{BAND_ROWS, Code, Frame, palette};
 use core::fmt::Write;
 use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_5X8};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
-use fpgamap::numfmt::Cut;
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame lines).
 pub const PX_PER_DIV: i32 = 25;
@@ -143,19 +142,6 @@ impl Cursors {
     }
 }
 
-/// `v` x 10^`base_exp` `unit` with 4 significant digits (truncated) and an SI prefix, e.g. (1_500_000, -12, "s") ->
-/// "1.500us"; 0 -> "0<unit>". `base_exp` is a multiple of 3 in -12..=0.
-pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
-    crate::text::si(w, v, base_exp, unit, &ENG)
-}
-
-/// The cursor / measure readout style of `eng`: the look's micro.
-const ENG: SiStyle = SiStyle {
-    cut: Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3 },
-    prefix: &crate::text::PREFIX_READOUT,
-    zero: crate::text::ZeroStyle::Bare,
-};
-
 /// Readout labels of line A and line B (both kinds).
 const LINE_LABELS: [&str; 2] = ["A:", "B:"];
 /// Readout labels of the differences (B - A) and of 1 / time difference: with the delta U+0394 of FACE_S.
@@ -169,11 +155,12 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
     let Some([a, b]) = c.values(kind, s) else { return out };
     let d = b - a;
-    let (names, exp, unit) = match kind {
-        Kind::Time => ([LINE_LABELS[0], LINE_LABELS[1], DELTA_T], -12, "s"),
-        Kind::Volt(ch) if s.amp[ch & 1] => ([LINE_LABELS[0], LINE_LABELS[1], DELTA_A], -6, "A"),
-        _ => ([LINE_LABELS[0], LINE_LABELS[1], DELTA_V], -6, "V"),
+    let (delta, exp, unit) = match kind {
+        Kind::Time => (DELTA_T, -12, "s"),
+        Kind::Volt(ch) if s.amp[ch & 1] => (DELTA_A, -6, "A"),
+        _ => (DELTA_V, -6, "V"),
     };
+    let names = [LINE_LABELS[0], LINE_LABELS[1], delta];
     for (i, v) in [a, b, d].into_iter().enumerate() {
         let _ = out[i].write_str(names[i]).and_then(|()| eng(&mut out[i], v, exp, unit));
     }
@@ -254,7 +241,17 @@ pub fn readout_area(
     right: bool,
     label_last_row: Option<i32>,
 ) -> Option<Area> {
-    let lines = readouts(c, kind, s);
+    readout_box(c, kind, &readouts(c, kind, s), right, label_last_row)
+}
+
+/// `readout_area` of the already formatted `lines` (`readouts`).
+fn readout_box(
+    c: &Cursors,
+    kind: Kind,
+    lines: &[Text24; 4],
+    right: bool,
+    label_last_row: Option<i32>,
+) -> Option<Area> {
     let n = lines.iter().filter(|l| !l.as_str().is_empty()).count() as i32;
     let w = lines.iter().map(|l| crate::draw::text_width(l.as_str())).max().unwrap_or(0);
     (n > 0).then(|| {
@@ -284,7 +281,12 @@ fn is_active(active: u8, i: usize) -> bool {
 /// of its top-left place, so the box never hides the line being moved. Voltage lines are full width: the box moves down
 /// instead (`readout_top`), never sideways.
 pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: u8) -> bool {
-    let Some(a) = readout_area(c, kind, s, false, None) else { return false };
+    dodges(c, kind, &readouts(c, kind, s), active)
+}
+
+/// `readout_dodges` of the already formatted `lines` (`readouts`).
+fn dodges(c: &Cursors, kind: Kind, lines: &[Text24; 4], active: u8) -> bool {
+    let Some(a) = readout_box(c, kind, lines, false, None) else { return false };
     kind == Kind::Time
         && (0..2)
             .filter(|&i| is_active(active, i))
@@ -324,13 +326,7 @@ pub fn draw_stacked(
         if is_active(active, i) {
             if time { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
         } else {
-            for q in (lo..=hi).filter(|&q| q & 3 < 2) {
-                if time {
-                    f.set(p as usize, q as usize, code);
-                } else {
-                    f.set(q as usize, p as usize, code);
-                }
-            }
+            dashed(f, time, p, (lo, hi), code);
         }
         // end label: right of the line's top end (left of it at the right frame), above the line's left end (below it
         // at the top frame)
@@ -355,13 +351,13 @@ pub fn draw_stacked(
     }
     let (fill, ink) =
         if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (palette::PANEL, code) };
-    let right = readout_dodges(c, kind, s, active);
-    let Some(area) = readout_area(c, kind, s, right, label_last_row) else { return };
+    let lines = readouts(c, kind, s);
+    let right = dodges(c, kind, &lines, active);
+    let Some(area) = readout_box(c, kind, &lines, right, label_last_row) else { return };
     if focused {
         rect(f, area, fill);
     }
-    for (i, line) in readouts(c, kind, s).iter().enumerate().filter(|(_, l)| !l.as_str().is_empty())
-    {
+    for (i, line) in lines.iter().enumerate().filter(|(_, l)| !l.as_str().is_empty()) {
         // fresh look: each line fills the box width, its value ends at the box's right edge (draw::slot_cell)
         crate::draw::slot_cell(
             f,
@@ -372,6 +368,26 @@ pub fn draw_stacked(
             ink,
             fill,
         );
+    }
+}
+
+/// The inactive line at `p` (a column for `time`, else a row) over `lo..=hi`: 2 pixels on, 2 off,
+/// only where it meets the band (the pattern is by absolute position).
+fn dashed(f: &mut Frame, time: bool, p: i32, (lo, hi): (i32, i32), code: Code) {
+    let (lo, hi) = if time {
+        let top = f.y0() as i32;
+        (lo.max(top), hi.min(top + BAND_ROWS as i32 - 1))
+    } else if f.rows_hit(p, p) {
+        (lo, hi)
+    } else {
+        return;
+    };
+    for q in (lo..=hi).filter(|&q| q & 3 < 2) {
+        if time {
+            f.set(p as usize, q as usize, code);
+        } else {
+            f.set(q as usize, p as usize, code);
+        }
     }
 }
 

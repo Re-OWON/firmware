@@ -1,10 +1,10 @@
 //! Golden strings of every number formatter in ui: recorded from the code as it stands, byte for
-//! byte, so a later shared digit engine cannot change a screen label unseen. Formatters: `cursor::eng`,
+//! byte, so a later shared digit engine cannot change a screen label unseen. Formatters: `text::eng`,
 //! `main_screen::chrome3/look_eng4`, `fft_label::freq/milli/tenths` (tests there), `measure_view::seg_time` (tests there),
 //! `dmm_screen::value_text`, `menu` `TRIG_TIME_TEXT` / `time_txt` (menu_tests), `cursor::write_dec`.
 extern crate std;
-use crate::cursor::eng;
 use crate::main_screen::{chrome3, look_eng4};
+use crate::text::eng;
 use crate::text::{Text24, write_dec};
 use std::string::String;
 

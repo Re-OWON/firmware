@@ -38,10 +38,11 @@ const BASELINE: i32 = ROW_TOP + 10;
 /// Fewest pixels a box is drawn with (a narrower span is widened: a single byte must stay visible).
 const MIN_W: i32 = 3;
 
-/// Window sample `s` -> plot column `COL_MIN + s * 256 / per_px_q8` (past COL_MAX when right of the window; saturating).
+/// Window sample `s` -> plot column `COL_MIN + s * 256 / per_px_q8`, at most `COL_MAX + 1` (the
+/// column right of the window: a start there is off the plot).
 fn col(s: u32, per_px_q8: u32) -> i32 {
     let c = i64::from(COL_MIN) + i64::from(s) * 256 / i64::from(per_px_q8.max(1));
-    c.min(i64::from(i32::MAX) / 2) as i32
+    c.min(i64::from(COL_MAX) + 1) as i32
 }
 
 /// What the bus row shows: `options` is `None` with decode Off or a menu open (nothing drawn).
@@ -97,9 +98,14 @@ pub fn draw(f: &mut Frame, v: &DecodeView) {
 /// The right edge column of the label panel (protocol label + the idle reason) of the options `o`: where the entry boxes start to
 /// show (the host render masks right of it, `uirender --scope`: the held record's entries are not in the `SETUP?` reply).
 pub fn panel_end(o: DecodeOptions, idle: Option<Idle>) -> i32 {
+    label_end(label_text(o).as_str(), idle_text(idle))
+}
+
+/// The protocol label of the options `o`.
+fn label_text(o: DecodeOptions) -> Text24 {
     let mut label = Text24::new();
     let _ = decode_menu::label(&mut label, o);
-    label_end(label.as_str(), idle_text(idle))
+    label
 }
 
 /// The gap between the protocol label and the idle reason.
@@ -117,23 +123,26 @@ fn draw_row(
     reason: Option<&str>,
     per_px_q8: u32,
 ) {
-    let mut label = Text24::new();
-    let _ = decode_menu::label(&mut label, o);
+    let label = label_text(o);
     let panel_end = label_end(label.as_str(), reason);
     let fmt = decode_menu::format(o);
     for e in entries {
-        let (x0, x1) = (col(e.start, per_px_q8).max(COL_MIN), col(e.end(), per_px_q8).min(COL_MAX));
-        if x1 < COL_MIN || x0 > COL_MAX {
+        let (x0, x1) = (col(e.start, per_px_q8), col(e.end(), per_px_q8).min(COL_MAX));
+        if x0 > COL_MAX {
             continue;
         }
         let x1 = x1.max(x0 + MIN_W - 1).min(COL_MAX);
         let colour = if e.fault == Fault::None { palette::MAGENTA } else { palette::RED };
         bus_box(f, x0, x1, colour);
+        // the visible part right of the label panel; inner width between the chamfers (2 px each
+        // end) and the side lines; a part too narrow for one glyph shows no text, nothing is formatted
+        let v0 = x0.max(panel_end + 1);
+        if x1 - v0 + 1 < text_width("0") + 6 {
+            continue;
+        }
         let mut t = Text24::new();
         let _ = decode_menu::entry_text(&mut t, e, fmt);
         let w = text_width(t.as_str());
-        // the visible part right of the label panel; inner width between the chamfers (2 px each end) and the side lines
-        let v0 = x0.max(panel_end + 1);
         if x1 - v0 + 1 >= w + 6 {
             text(
                 f,

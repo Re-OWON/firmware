@@ -4,8 +4,8 @@
 //! `bottom`. A label is the type's name in the Measure > Type list (`TYPE_NAMES`, one name per type
 //! on list and readout).
 
-use crate::cursor::eng;
 use crate::draw::{KEY_AREA, slot_cell, slot_text, text_cell, text_width};
+use crate::text::eng;
 use crate::text::{Text24, write_dec};
 use crate::{Frame, palette};
 use core::fmt::Write as _;
