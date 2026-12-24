@@ -536,25 +536,12 @@ impl<'b> Disk<'b> {
 
     /// The data for the host does not fit the length or the direction it announced: the command
     /// ends with an error, so the host goes on and the drive is free.
-    #[cfg(feature = "table-guard")]
     fn unfit<B: UsbBus>(
         &mut self,
         cmd: ScsiCmd<'_, '_, B>,
         _: TransportError<BulkOnlyError>,
     ) -> CmdResult {
         self.fail(cmd, SENSE_INVALID_FIELD)
-    }
-
-    /// The bootloader's rescue drive gives no answer then (its image stays as it is): the host's
-    /// reset ends the command.
-    #[cfg(not(feature = "table-guard"))]
-    #[inline(always)]
-    fn unfit<B: UsbBus>(
-        &mut self,
-        _: ScsiCmd<'_, '_, B>,
-        error: TransportError<BulkOnlyError>,
-    ) -> CmdResult {
-        Err(error)
     }
 
     /// READ(10/16): one block per call from flash to the host.

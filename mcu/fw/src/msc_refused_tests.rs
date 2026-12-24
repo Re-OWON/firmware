@@ -668,18 +668,21 @@ fn a_flush_with_no_command_fails_nothing() {
 #[test]
 fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
     let read = [0x28, 0, 0, 0, 0, 40, 0, 0, 2, 0];
-    let cases: [(&str, &[u8], usize, bool); 8] = [
+    let cases: [(&str, &[u8], usize, bool); 9] = [
         ("INQUIRY, too short", &[0x12, 0, 0, 0, 36, 0], 5, true),
         ("INQUIRY, no data", &[0x12, 0, 0, 0, 36, 0], 0, true),
         ("REQUEST SENSE, too short", &[0x03, 0, 0, 0, 18, 0], 8, true),
         ("READ CAPACITY, too short", &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4, true),
         ("READ, one of two blocks", &read, SECTOR_SIZE, true),
+        ("READ, a cut block", &read, SECTOR_SIZE + 100, true),
         ("READ, no data", &read, 0, true),
         ("READ, data to the scope", &read, 2 * SECTOR_SIZE, false),
         ("INQUIRY, data to the scope", &[0x12, 0, 0, 0, 36, 0], 36, false),
     ];
-    for (what, cdb, length, direction_in) in cases {
-        let mut pc = Pc::new();
+    for ((what, cdb, length, direction_in), rescue) in
+        cases.into_iter().flat_map(|case| [(case, false), (case, true)])
+    {
+        let mut pc = Pc::build(rescue);
         assert!(pc.block(cdb, length, direction_in), "{what}");
         if direction_in {
             for _ in 0..length.div_ceil(PACKET) {
@@ -701,9 +704,10 @@ fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
 #[test]
 fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
     let block = SECTOR_SIZE;
-    for announced in [PACKET, 100, block - 1, block, block + PACKET, block + 100, 2 * block - 1] {
-        let what = format!("two blocks, {announced} bytes announced");
-        let mut pc = Pc::new();
+    let lengths = [PACKET, 100, block - 1, block, block + PACKET, block + 100, 2 * block - 1];
+    for (announced, rescue) in lengths.into_iter().flat_map(|n| [(n, false), (n, true)]) {
+        let what = format!("two blocks, {announced} bytes announced, rescue {rescue}");
+        let mut pc = Pc::build(rescue);
         let (before, data) = (spi_flash::host::image(), numbered(2));
         assert!(pc.block(&[0x2A, 0, 0, 0, 0x03, 0xE8, 0, 0, 2, 0], announced, false), "{what}");
         assert!(pc.send_all(&data[..announced]), "{what}: the data is taken");
