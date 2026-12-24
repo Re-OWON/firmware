@@ -87,9 +87,25 @@ pub fn reported_word(word: impl Fn(usize) -> u32) -> u32 {
     }
 }
 
+/// The flag a write brings the page to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    Armed,
+    Idle,
+}
+
+/// Where `plan` takes the page image from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageSource {
+    /// The flash is read.
+    Flash,
+    /// `page` still holds the image of a failed rewrite: it stays the source, the flash is not read.
+    Kept,
+}
+
 /// True when the page now holds the wanted flag (the read-back after a write).
-pub fn holds(armed: bool, word: impl Fn(usize) -> u32) -> bool {
-    state(word) == if armed { Flag::Armed } else { Flag::Idle }
+pub fn holds(wanted: Wanted, word: impl Fn(usize) -> u32) -> bool {
+    state(word) == if wanted == Wanted::Armed { Flag::Armed } else { Flag::Idle }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,18 +129,18 @@ impl Plan {
     }
 }
 
-/// What to write to bring the flag to `armed`. `page` (>= PAGE_BYTES) is the scratch of a `Rewrite`; `held` = `page`
-/// still holds the image of a failed rewrite (the flash page may be erased or damaged): it stays the source, the flash
-/// is not read. Err(word 2) = empty log and word 2 is not 0, 1 or erased: unknown bootloader state, nothing to write.
+/// What to write to bring the flag to `wanted`. `page` (>= PAGE_BYTES) is the scratch of a `Rewrite`; `source` =
+/// `Kept` when `page` still holds the image of a failed rewrite (the flash page may be erased or damaged).
+/// Err(word 2) = empty log and word 2 is not 0, 1 or erased: unknown bootloader state, nothing to write.
 pub fn plan(
     page: &mut [u8],
-    held: bool,
-    armed: bool,
+    source: PageSource,
+    wanted: Wanted,
     word: impl Fn(usize) -> u32,
 ) -> Result<Plan, u32> {
     let page = &mut page[..PAGE_BYTES];
-    let wanted = if armed { FLAG_ARMED } else { FLAG_IDLE };
-    if !held {
+    let armed = wanted == Wanted::Armed;
+    if source == PageSource::Flash {
         let (used, ..) = log(&word);
         match (state(&word), armed) {
             (Flag::Unknown, _) => return Err(word(UPDATE_FLAG_WORD)),
@@ -144,7 +160,7 @@ pub fn plan(
             set_word(page, index, if index < LOG_FIRST { word(index) } else { FLAG_ERASED });
         }
     }
-    set_word(page, UPDATE_FLAG_WORD, wanted);
+    set_word(page, UPDATE_FLAG_WORD, if armed { FLAG_ARMED } else { FLAG_IDLE });
     Ok(Plan::Rewrite)
 }
 
@@ -183,7 +199,8 @@ mod tests {
         /// One change as the writers do it; `cut` hits the n-th word program. Returns false when the power failed.
         fn apply(&mut self, armed: bool, cut: Cut) -> bool {
             let mut block = [0u8; PAGE_BYTES];
-            let step = plan(&mut block, false, armed, |i| self.words[i]).unwrap();
+            let step =
+                plan(&mut block, PageSource::Flash, wanted(armed), |i| self.words[i]).unwrap();
             match step {
                 Plan::Done => true,
                 Plan::Append { .. } => {
@@ -221,6 +238,10 @@ mod tests {
         [flash.words[0], flash.words[1], flash.words[3]]
     }
 
+    fn wanted(armed: bool) -> Wanted {
+        if armed { Wanted::Armed } else { Wanted::Idle }
+    }
+
     fn want(armed: bool) -> Flag {
         if armed { Flag::Armed } else { Flag::Idle }
     }
@@ -236,7 +257,10 @@ mod tests {
         }
         let mut block = [0u8; PAGE_BYTES];
         for armed in [true, false] {
-            assert_eq!(plan(&mut block, false, armed, |i| Flash::old(7).words[i]), Err(7));
+            assert_eq!(
+                plan(&mut block, PageSource::Flash, wanted(armed), |i| Flash::old(7).words[i]),
+                Err(7)
+            );
         }
     }
 
@@ -386,14 +410,17 @@ mod tests {
             flash.apply(true, Cut::None);
             flash.apply(false, Cut::None);
         }
-        assert_eq!(plan(&mut block, false, true, |i| flash.words[i]), Ok(Plan::Rewrite));
+        assert_eq!(
+            plan(&mut block, PageSource::Flash, Wanted::Armed, |i| flash.words[i]),
+            Ok(Plan::Rewrite)
+        );
         let damaged = |_: usize| -> u32 { panic!("flash read while held") };
-        assert_eq!(plan(&mut block, true, true, damaged), Ok(Plan::Rewrite));
+        assert_eq!(plan(&mut block, PageSource::Kept, Wanted::Armed, damaged), Ok(Plan::Rewrite));
         assert_eq!(
             (word(&block, 0), word(&block, 2), word(&block, 3), word(&block, 4)),
             (0xC0DE_0000, 1, 0x80, FLAG_ERASED)
         );
-        assert_eq!(plan(&mut block, true, false, damaged), Ok(Plan::Rewrite));
+        assert_eq!(plan(&mut block, PageSource::Kept, Wanted::Idle, damaged), Ok(Plan::Rewrite));
         assert_eq!(word(&block, 2), 0);
     }
 
@@ -417,13 +444,16 @@ mod tests {
         let mut block = [0xA5u8; 4096];
         let flash = Flash::old(0);
         assert!(matches!(
-            plan(&mut block, false, true, |i| flash.words[i]),
+            plan(&mut block, PageSource::Flash, Wanted::Armed, |i| flash.words[i]),
             Ok(Plan::Append { .. })
         ));
         assert!(block.iter().all(|&b| b == 0xA5), "an append touches no block byte");
         let mut full = Flash::old(0);
         full.words[4..].fill(DISARM_MARK);
-        assert_eq!(plan(&mut block, false, true, |i| full.words[i]), Ok(Plan::Rewrite));
+        assert_eq!(
+            plan(&mut block, PageSource::Flash, Wanted::Armed, |i| full.words[i]),
+            Ok(Plan::Rewrite)
+        );
         assert!(block[PAGE_BYTES..].iter().all(|&b| b == 0xA5));
     }
 }

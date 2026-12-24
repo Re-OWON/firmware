@@ -419,7 +419,7 @@ fn reference_store_survives_mutated_clusters() {
 #[test]
 fn upgrade_record_plan_on_random_pages() {
     use crate::upgrade_record::{
-        Flag, LOG_PAIRS, PAGE_BYTES, PAGE_WORDS, Plan, holds, plan, state, word,
+        Flag, LOG_PAIRS, PAGE_BYTES, PAGE_WORDS, PageSource, Plan, Wanted, holds, plan, state, word,
     };
     let mut seen = [0u32; 5];
     garbage::run("upgrade record", 0x5E71_0004, garbage::ROUNDS, |rng, _| {
@@ -455,11 +455,16 @@ fn upgrade_record_plan_on_random_pages() {
         let mut page: Vec<u8> = rng.bytes(len);
         let before = page.clone();
         let (held, armed) = (rng.chance(3), rng.chance(2));
-        match plan(&mut page, held, armed, |i| flash[i]) {
+        let source = if held { PageSource::Kept } else { PageSource::Flash };
+        let wanted = if armed { Wanted::Armed } else { Wanted::Idle };
+        match plan(&mut page, source, wanted, |i| flash[i]) {
             Ok(Plan::Append { .. }) => {
                 assert!(!held);
                 assert_eq!(page, before, "an append leaves the block alone");
-                let writes = plan(&mut page, false, armed, |i| flash[i]).unwrap().writes().to_vec();
+                let writes = plan(&mut page, PageSource::Flash, wanted, |i| flash[i])
+                    .unwrap()
+                    .writes()
+                    .to_vec();
                 assert!(!writes.is_empty());
                 for (index, _) in &writes {
                     assert!(*index >= 4, "word {index} of the fixed head");
@@ -469,7 +474,7 @@ fn upgrade_record_plan_on_random_pages() {
                 for (index, value) in writes {
                     after[index] = value;
                 }
-                assert!(holds(armed, |i| after[i]), "the writes do not reach the flag");
+                assert!(holds(wanted, |i| after[i]), "the writes do not reach the flag");
                 seen[0] += 1;
             }
             Ok(Plan::Rewrite) => {
@@ -487,7 +492,7 @@ fn upgrade_record_plan_on_random_pages() {
                 seen[2] += u32::from(held);
             }
             Ok(Plan::Done) => {
-                assert!(!held && holds(armed, |i| flash[i]));
+                assert!(!held && holds(wanted, |i| flash[i]));
                 seen[3] += 1;
             }
             Err(w) => {

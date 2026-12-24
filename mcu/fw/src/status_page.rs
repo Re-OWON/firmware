@@ -112,8 +112,11 @@ pub fn set_update_flag(
     armed: bool,
     kick: &mut dyn FnMut(),
 ) -> (Result<(), StatusError>, bool) {
+    use settings::upgrade_record::{PageSource, Wanted, holds, plan};
     let page = &mut block[..PAGE_BYTES];
-    match settings::upgrade_record::plan(page, held, armed, word) {
+    let wanted = if armed { Wanted::Armed } else { Wanted::Idle };
+    let source = if held { PageSource::Kept } else { PageSource::Flash };
+    match plan(page, source, wanted, word) {
         Err(flag) => (Err(StatusError::UnknownFlag(flag)), held),
         Ok(Plan::Done) => (Ok(()), false),
         Ok(first @ Plan::Append { .. }) => {
@@ -121,13 +124,13 @@ pub fn set_update_flag(
             // from the flash and continues behind it.
             let mut result = append(first.writes(), kick);
             if result.is_err() {
-                result = match settings::upgrade_record::plan(page, false, armed, word) {
+                result = match plan(page, PageSource::Flash, wanted, word) {
                     Ok(second @ Plan::Append { .. }) => append(second.writes(), kick),
                     Ok(Plan::Done) => Ok(()),
                     _ => result,
                 };
             }
-            if result.is_ok() && !settings::upgrade_record::holds(armed, word) {
+            if result.is_ok() && !holds(wanted, word) {
                 result = Err(StatusError::Verify);
             }
             (result, false)
