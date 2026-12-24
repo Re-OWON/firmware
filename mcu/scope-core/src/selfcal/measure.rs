@@ -1,12 +1,13 @@
-//! The measure side of a Self-cal step: the sample of one update, the average of a step's updates and
-//! the trace line of a step.
+//! The measure side of a Self-cal step: the sample of one update, the average of a step's updates
+//! and the trace line of a step.
 
 use crate::num::div_round;
 
 use super::AVG_UPDATES;
 
-/// Measured state of one channel at the current step: the mean in milli-codes relative to screen centre
-/// (meas_stream::LevelResult::mean_milli(0)), the other levels as for the autoset (`autoset::LevelSample`).
+/// Measured state of one channel at the current step: the mean in milli-codes relative to screen
+/// centre (meas_stream::LevelResult::mean_milli(0)), the other levels as for the autoset
+/// (`autoset::LevelSample`).
 pub type Sample = crate::autoset::LevelSample;
 
 impl Sample {
@@ -16,8 +17,9 @@ impl Sample {
     }
 }
 
-/// The measure updates of one step, averaged (the caller feeds only updates taken after `settle_ms`: the first
-/// update after a restart still shows the old level). Worst case kept for the signal / rail checks.
+/// The measure updates of one step, averaged (the caller feeds only updates taken after
+/// `settle_ms`: the first update after a restart still shows the old level). Worst case kept for
+/// the signal / rail checks.
 #[derive(Clone, Copy, Debug)]
 pub struct Acc {
     n: u8,
@@ -61,7 +63,8 @@ impl Acc {
         self.n >= AVG_UPDATES
     }
 
-    /// The averaged samples (None: a channel had no result in one of the updates, or no update yet).
+    /// The averaged samples (None: a channel had no result in one of the updates, or no update
+    /// yet).
     pub fn result(&self) -> [Option<Sample>; 2] {
         [0, 1].map(|c| {
             (self.n > 0 && !self.missing[c]).then(|| Sample {

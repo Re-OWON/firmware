@@ -6,20 +6,21 @@ use super::{FLOOR_CODE, QUARTER, SIN_Q};
 
 /// Mantissa bits of the bin power pseudo-float.
 pub(super) const PF_MANT: u32 = 25;
-/// Bin power p -> u32, monotone in p: (msb + 1) << 25 | the 25 bits below the msb; 0 -> 0. Exact for p < 2^26,
-/// else within 2^-25 relative (1.3e-7 dB). The firmware encodes scratch points (`pf_enc_point`); this u64 form is its
-/// test reference.
+/// Bin power p -> u32, monotone in p: (msb + 1) << 25 | the 25 bits below the msb; 0 -> 0. Exact
+/// for p < 2^26, else within 2^-25 relative (1.3e-7 dB). The firmware encodes scratch points
+/// (`pf_enc_point`); this u64 form is its test reference.
 #[cfg(test)]
 pub(super) fn pf_enc(p: u64) -> u32 {
     if p == 0 {
         return 0;
     }
-    // p << lz puts the msb at bit 63: the 25 bits below it are the mantissa (a left shift for msb < 25 pads zeros).
+    // p << lz puts the msb at bit 63: the 25 bits below it are the mantissa (a left shift for msb <
+    // 25 pads zeros).
     let lz = p.leading_zeros();
     ((64 - lz) << PF_MANT) | ((p << lz) >> (63 - PF_MANT)) as u32 & ((1 << PF_MANT) - 1)
 }
-/// (msb, Q30 mantissa) of pf_dec(e) as `log2_q16` forms them (e != 0), without the u64: the mantissa is the
-/// pseudo-float's, less the bits pf_dec drops below bit 0 of p (msb < PF_MANT).
+/// (msb, Q30 mantissa) of pf_dec(e) as `log2_q16` forms them (e != 0), without the u64: the
+/// mantissa is the pseudo-float's, less the bits pf_dec drops below bit 0 of p (msb < PF_MANT).
 #[inline(always)]
 pub(super) fn pf_log2_parts(e: u32) -> (u32, u32) {
     let msb = (e >> PF_MANT) - 1;
@@ -27,17 +28,18 @@ pub(super) fn pf_log2_parts(e: u32) -> (u32, u32) {
     let m = if msb < PF_MANT { m >> (PF_MANT - msb) << (PF_MANT - msb) } else { m };
     (msb, m << (30 - PF_MANT))
 }
-/// pf_enc(|z|^2) of a scratch point without 64-bit shifts or absolute values: both parts are shifted left until the
-/// larger one is in 2^30..=2^31 in magnitude, so the top bit of the (signed) squares' sum is in bits 28..31 of its
-/// high word and the mantissa (25 bits below it) lies in the high word alone; the exponent takes the shift back
-/// (the sum x 2^(2 sh), exactly). The shift comes from v ^ (v >> 31) = |v| - (v < 0): a negative power of two is
-/// shifted one further, to -2^31 at most (it fits i32; the sum of the squares then reaches 2^63, an u64).
+/// pf_enc(|z|^2) of a scratch point without 64-bit shifts or absolute values: both parts are
+/// shifted left until the larger one is in 2^30..=2^31 in magnitude, so the top bit of the (signed)
+/// squares' sum is in bits 28..31 of its high word and the mantissa (25 bits below it) lies in the
+/// high word alone; the exponent takes the shift back (the sum x 2^(2 sh), exactly). The shift
+/// comes from v ^ (v >> 31) = |v| - (v < 0): a negative power of two is shifted one further, to
+/// -2^31 at most (it fits i32; the sum of the squares then reaches 2^63, an u64).
 #[inline(always)]
 pub(super) fn pf_enc_point(z: [i32; 2]) -> u32 {
     let below = |v: i32| (v ^ (v >> 31)) as u32;
     let sh = (below(z[0]) | below(z[1])).leading_zeros() - 1;
-    // SAFETY: below(v) < 2^31 for every i32, so the count of leading zeros is 1..=32 and sh is 0..=31 (tells the
-    // compiler that the shifts need no masking).
+    // SAFETY: below(v) < 2^31 for every i32, so the count of leading zeros is 1..=32 and sh is
+    // 0..=31 (tells the compiler that the shifts need no masking).
     unsafe { core::hint::assert_unchecked(sh < 32) };
     let (a, b) = (i64::from(z[0] << sh), i64::from(z[1] << sh));
     let hi = (((a * a) as u64).wrapping_add((b * b) as u64) >> 32) as u32;
@@ -55,7 +57,8 @@ pub(super) fn pf_dec(e: u32) -> u64 {
     let m = (1u64 << PF_MANT) | u64::from(e & ((1 << PF_MANT) - 1));
     if msb >= PF_MANT { m << (msb - PF_MANT) } else { m >> (PF_MANT - msb) }
 }
-/// The pseudo-float in / out of an arena slot (after pass 2 the arena holds bin powers, not points).
+/// The pseudo-float in / out of an arena slot (after pass 2 the arena holds bin powers, not
+/// points).
 pub(super) fn slot_put(a: &mut [i16; 2], e: u32) {
     *a = [e as u16 as i16, (e >> 16) as u16 as i16];
 }
@@ -67,8 +70,9 @@ pub(super) fn rev6(v: usize) -> usize {
     (v as u8).reverse_bits() as usize >> 2
 }
 
-/// log2(p) in Q16 (p > 0): integer part from the top bit, 16 fraction bits by repeated squaring of the Q30 mantissa
-/// (u32: m < 2^31 squares to < 2^62; after >> 30 the square is < 2^32, one UMULL per bit).
+/// log2(p) in Q16 (p > 0): integer part from the top bit, 16 fraction bits by repeated squaring of
+/// the Q30 mantissa (u32: m < 2^31 squares to < 2^62; after >> 30 the square is < 2^32, one UMULL
+/// per bit).
 pub(super) fn log2_q16(p: u64) -> i32 {
     let msb = 63 - p.leading_zeros();
     let mut m = (if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) }) as u32;
@@ -110,12 +114,13 @@ pub(super) fn pair_pf(z: [i32; 2], zm: [i32; 2], w: Twiddle) -> (u32, u32) {
     (pf_enc_point([er + tr, ei + ti]), pf_enc_point([er - tr, ei - ti]))
 }
 
-/// 8K pass 2 of two different rows: `g` = row b (bins k = 64 q + r, q = rev6(m) at position m, r = rev6(b) in
-/// 1..GROUP) and `gc` = its conjugate row (bin M - k at position 63 - m); the bin powers go to the rows' arena slots
-/// `out` / `out_c`. = `pair_pf` with `Twiddle::below_half(2 k)` per position, two positions (m even: q < 32, and
-/// m + 1: q + 32) per step from one pair of table values: the angle 2k = t + QUARTER [q >= 32], t = 128 q + 2r in
-/// 2..QUARTER, so W = (cos t, sin t) = (T[QUARTER - t], T[t]) and, a quarter turn on, (-sin t, cos t), each in Q31
-/// by `q31_signed` (the table rounds to 32768 within 14 steps of a quarter turn). Test pair_rows_equals_pair_pf.
+/// 8K pass 2 of two different rows: `g` = row b (bins k = 64 q + r, q = rev6(m) at position m, r =
+/// rev6(b) in 1..GROUP) and `gc` = its conjugate row (bin M - k at position 63 - m); the bin powers
+/// go to the rows' arena slots `out` / `out_c`. = `pair_pf` with `Twiddle::below_half(2 k)` per
+/// position, two positions (m even: q < 32, and m + 1: q + 32) per step from one pair of table
+/// values: the angle 2k = t + QUARTER [q >= 32], t = 128 q + 2r in 2..QUARTER, so W = (cos t, sin
+/// t) = (T[QUARTER - t], T[t]) and, a quarter turn on, (-sin t, cos t), each in Q31 by `q31_signed`
+/// (the table rounds to 32768 within 14 steps of a quarter turn). Test pair_rows_equals_pair_pf.
 #[inline(always)]
 pub(super) fn pair_rows(
     g: &[[i32; 2]; GROUP],

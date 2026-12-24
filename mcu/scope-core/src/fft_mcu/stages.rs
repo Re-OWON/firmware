@@ -1,12 +1,12 @@
-//! The butterfly stages of the FFT: the fused radix-4 passes over 64 points, the Q31 twiddles and the
-//! per-column block shifts.
+//! The butterfly stages of the FFT: the fused radix-4 passes over 64 points, the Q31 twiddles and
+//! the per-column block shifts.
 
 use super::{LOG2_M, M, QN, QUARTER, SIN_Q, sin_table};
 #[cfg(test)]
 use super::{cos_q, sin_q};
 
-/// v / 2^sh rounded, halves away from zero (sign-symmetric: round-half-up would add a DC bias per shift that the
-/// stages carry into bins 0, M/2, M/4, ...).
+/// v / 2^sh rounded, halves away from zero (sign-symmetric: round-half-up would add a DC bias per
+/// shift that the stages carry into bins 0, M/2, M/4, ...).
 pub(super) fn shr(v: i32, sh: u32) -> i32 {
     if sh == 0 {
         return v;
@@ -22,28 +22,31 @@ pub(super) fn shr64(v: i64, sh: u32) -> i64 {
     (v + (1 << (sh - 1)) - i64::from(v < 0)) >> sh
 }
 
-/// Stages per fused pass (two passes = the LOG2_M stages); a pass works on 64 = GROUP points in i32.
+/// Stages per fused pass (two passes = the LOG2_M stages); a pass works on 64 = GROUP points in
+/// i32.
 pub(super) const FUSED: u32 = 6;
 pub(super) const GROUP: usize = 1 << FUSED;
 const _: () = assert!(2 * FUSED == LOG2_M);
-/// Fraction bits of the fused scratch: |component| <= 32767 sqrt 2 2^FUSED 2^FRAC < 2^30 (pass 2 input = full i16;
-/// pass 1 input = the pre arena, <= 16384 sqrt 2).
+/// Fraction bits of the fused scratch: |component| <= 32767 sqrt 2 2^FUSED 2^FRAC < 2^30 (pass 2
+/// input = full i16; pass 1 input = the pre arena, <= 16384 sqrt 2).
 pub(super) const FRAC: u32 = 8;
 // Twiddle::mul doubles z, so |z| < 2^30; 46341 = ceil(32767 sqrt 2) (pass 2 full-i16 input).
 const _: () = assert!(46341u64 << (FUSED + FRAC) < 1 << 30);
 
-/// Six DIF stages s0..s0 + FUSED on the 64 points j_off + stride m (m = 0..63) held in `g` (same butterflies and
-/// twiddles as the full-arena stage s: pair distance M >> (s + 1), twiddle index j << s for the j-th point of a
-/// block). Pass 1: column j (stride 64, s0 = 0, j_off = j: every block spans >= 128 points, so j is its offset);
-/// pass 2: a row (stride 1, s0 = FUSED, j_off = 0: the row start is a multiple of every block). Twiddle products =
-/// `Twiddle::mul` (two roundings per component, within 1 of the exact product).
-/// The generic reference of `fused_stages_column` (pass 1) and `fused_stages_row` (pass 2): any twiddle index.
+/// Six DIF stages s0..s0 + FUSED on the 64 points j_off + stride m (m = 0..63) held in `g` (same
+/// butterflies and twiddles as the full-arena stage s: pair distance M >> (s + 1), twiddle index j
+/// << s for the j-th point of a block). Pass 1: column j (stride 64, s0 = 0, j_off = j: every block
+/// spans >= 128 points, so j is its offset); pass 2: a row (stride 1, s0 = FUSED, j_off = 0: the
+/// row start is a multiple of every block). Twiddle products = `Twiddle::mul` (two roundings per
+/// component, within 1 of the exact product). The generic reference of `fused_stages_column` (pass
+/// 1) and `fused_stages_row` (pass 2): any twiddle index.
 #[cfg(test)]
 pub(super) fn fused_stages(g: &mut [[i32; 2]; GROUP], s0: u32, stride: usize, j_off: usize) {
     let tw = |s: u32| {
         move |m: usize| {
             let ta = ((j_off + stride * m) << s) * (QN / M) % QN;
-            // Always Some: the product with W^0 is exact (Twiddle::mul), so the W^0 butterfly takes the general path.
+            // Always Some: the product with W^0 is exact (Twiddle::mul), so the W^0 butterfly takes
+            // the general path.
             Some([Twiddle::of(ta), Twiddle::of(2 * ta % QN), Twiddle::of(3 * ta % QN)])
         }
     };
@@ -52,18 +55,19 @@ pub(super) fn fused_stages(g: &mut [[i32; 2]; GROUP], s0: u32, stride: usize, j_
     radix4_layer::<{ GROUP / 32 }>(g, tw(s0 + 4));
 }
 
-/// Pass 1 column j = fused_stages(g, 0, GROUP, j) bit for bit (test column_equals_generic). Stage pairs (s, s + 1) as
-/// one radix-4 DIF butterfly on the 4 points o + m + {0, h/2, h, 3h/2} (radix-4 stage pairs). Radix-2 pair: stage s
-/// twiddles wa = W^ta (points 0/2) and wb (points 1/3), stage s + 1 twiddle wc; here wb = wa (-j) and wc = wa^2 (the
-/// index of point m + h/2 is ta + QN/4 since stride h/2 << s = M/4, and stage s + 1 doubles the index), so with
-/// A = a0 + a2, B = a1 + a3, C = a0 - a2, D = (a1 - a3)(-j):
-/// y0 = A + B, y1 = (A - B) wa^2, y2 = (C + D) wa, y3 = (C - D) wa^3 = 3 twiddle products instead of 4, each output
-/// through at most one product (the radix-2 pair took y3 through two). Twiddle index of stage s, point m:
-/// (j + 64 m) << s, x QN / M; for stages 0, 2, 4 it stays below QUARTER (W^ta, W^2ta, W^3ta from
-/// `Twiddle::below_three_quarters`).
-/// One const-generic call per stage pair (block width 2H constant: no index checks in the butterfly).
-/// The first stage pair reads its points from column j of the arena (the points j + GROUP m, one per row, x 2^FRAC =
-/// `column_load`) and writes the scratch: no load pass of its own (cycle proxy: 16 cycles per point).
+/// Pass 1 column j = fused_stages(g, 0, GROUP, j) bit for bit (test column_equals_generic). Stage
+/// pairs (s, s + 1) as one radix-4 DIF butterfly on the 4 points o + m + {0, h/2, h, 3h/2} (radix-4
+/// stage pairs). Radix-2 pair: stage s twiddles wa = W^ta (points 0/2) and wb (points 1/3), stage s
+/// + 1 twiddle wc; here wb = wa (-j) and wc = wa^2 (the index of point m + h/2 is ta + QN/4 since
+/// stride h/2 << s = M/4, and stage s + 1 doubles the index), so with A = a0 + a2, B = a1 + a3, C =
+/// a0 - a2, D = (a1 - a3)(-j): y0 = A + B, y1 = (A - B) wa^2, y2 = (C + D) wa, y3 = (C - D) wa^3 =
+/// 3 twiddle products instead of 4, each output through at most one product (the radix-2 pair took
+/// y3 through two). Twiddle index of stage s, point m: (j + 64 m) << s, x QN / M; for stages 0, 2,
+/// 4 it stays below QUARTER (W^ta, W^2ta, W^3ta from `Twiddle::below_three_quarters`).
+/// One const-generic call per stage pair (block width 2H constant: no index checks in the
+/// butterfly). The first stage pair reads its points from column j of the arena (the points j +
+/// GROUP m, one per row, x 2^FRAC = `column_load`) and writes the scratch: no load pass of its own
+/// (cycle proxy: 16 cycles per point).
 #[cfg_attr(target_os = "none", optimize(speed))]
 pub(super) fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: usize) {
     let j = j % GROUP;
@@ -79,9 +83,10 @@ pub(super) fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROU
             ]
         }
     };
-    // stage pair 0/1 = radix4_layer::<{ GROUP / 2 }> (one block of GROUP points) on the arena column: the sums of
-    // every butterfly first, then one loop per twiddle power (all in one loop: 8 points + 6 twiddle parts, the device
-    // build kept ~30 values on the stack; cycle proxy 223 cycles per butterfly)
+    // stage pair 0/1 = radix4_layer::<{ GROUP / 2 }> (one block of GROUP points) on the arena
+    // column: the sums of every butterfly first, then one loop per twiddle power (all in one loop:
+    // 8 points + 6 twiddle parts, the device build kept ~30 values on the stack; cycle proxy 223
+    // cycles per butterfly)
     const Q: usize = GROUP / 4;
     for m in 0..Q {
         let point = |q: usize| {
@@ -116,9 +121,10 @@ pub(super) fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROU
 
 const _: () = assert!(FUSED == 6); // = the three radix4_layer calls in fused_stages_column / fused_stages_row
 
-/// Pass-2 Q31 twiddles [W^ta, W^2ta, W^3ta] (s0 = FUSED, stride 1, j_off 0: the same for every row):
-/// [0..16] stage pair 6/7 (ta = 256 m, m = 0..16), [16..20] stage pair 8/9 (ta = 1024 m, m = 0..4); entries 0 and 16
-/// (ta = 0, W^0) are never read (radix4_layer skips W^0). Stage pair 10/11 has m = 0 only (no table).
+/// Pass-2 Q31 twiddles [W^ta, W^2ta, W^3ta] (s0 = FUSED, stride 1, j_off 0: the same for every
+/// row): [0..16] stage pair 6/7 (ta = 256 m, m = 0..16), [16..20] stage pair 8/9 (ta = 1024 m, m =
+/// 0..4); entries 0 and 16 (ta = 0, W^0) are never read (radix4_layer skips W^0). Stage pair 10/11
+/// has m = 0 only (no table).
 pub(super) static ROW_TW: [[Twiddle; 3]; 20] = row_twiddles();
 
 const fn row_twiddles() -> [[Twiddle; 3]; 20] {
@@ -143,15 +149,16 @@ const fn row_twiddles() -> [[Twiddle; 3]; 20] {
     w
 }
 
-/// Pass 2 row: = fused_stages(g, FUSED, 1, 0) bit for bit (test fused_row_equals_generic), twiddles from ROW_TW.
-/// The reference of `Run::row_stages` (which fuses the row load into the first stage pair) and its path for a row
-/// that needs right shifts at the load.
+/// Pass 2 row: = fused_stages(g, FUSED, 1, 0) bit for bit (test fused_row_equals_generic), twiddles
+/// from ROW_TW. The reference of `Run::row_stages` (which fuses the row load into the first stage
+/// pair) and its path for a row that needs right shifts at the load.
 pub(super) fn fused_stages_row(g: &mut [[i32; 2]; GROUP]) {
     radix4_layer::<{ GROUP / 2 }>(g, |m: usize| (m != 0).then(|| ROW_TW[m]));
     row_stages_tail(g);
 }
 
-/// Stage pairs 8/9 and 10/11 of a pass 2 row (`fused_stages_row`). One copy for both forms of the first stage pair.
+/// Stage pairs 8/9 and 10/11 of a pass 2 row (`fused_stages_row`). One copy for both forms of the
+/// first stage pair.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
 pub(super) fn row_stages_tail(g: &mut [[i32; 2]; GROUP]) {
@@ -159,9 +166,10 @@ pub(super) fn row_stages_tail(g: &mut [[i32; 2]; GROUP]) {
     radix4_layer::<{ GROUP / 32 }>(g, |_: usize| None);
 }
 
-/// Stage pair (s, s + 1) on blocks of 2H points: butterfly m of a block on points m + {0, H/2, H, 3H/2}; w(m) = its
-/// twiddles W^ta, W^2ta, W^3ta, ta = (j_off + stride m) << s (fused_stages_column), None = ta 0. W^0 runs without products
-/// (bit-exact: its general product is exact too) so the general loop has no per-butterfly branch.
+/// Stage pair (s, s + 1) on blocks of 2H points: butterfly m of a block on points m + {0, H/2, H,
+/// 3H/2}; w(m) = its twiddles W^ta, W^2ta, W^3ta, ta = (j_off + stride m) << s
+/// (fused_stages_column), None = ta 0. W^0 runs without products (bit-exact: its general product is
+/// exact too) so the general loop has no per-butterfly branch.
 #[inline(always)]
 fn radix4_layer<const H: usize>(
     g: &mut [[i32; 2]; GROUP],
@@ -183,9 +191,9 @@ fn radix4_layer<const H: usize>(
     }
 }
 
-/// The radix-4 DIF butterfly (derivation at fused_stages_column) on blk[m + {0, H/2, H, 3H/2}] before the twiddle
-/// products: y0 = A + B (stored to its point), returns [y1, y2, y3] = [A - B, C + D, C - D] for the products with
-/// W^2ta, W^ta, W^3ta.
+/// The radix-4 DIF butterfly (derivation at fused_stages_column) on blk[m + {0, H/2, H, 3H/2}]
+/// before the twiddle products: y0 = A + B (stored to its point), returns [y1, y2, y3] = [A - B, C
+/// + D, C - D] for the products with W^2ta, W^ta, W^3ta.
 #[inline(always)]
 fn radix4_sums<const H: usize>(blk: &mut [[i32; 2]], m: usize) -> ([usize; 3], [[i32; 2]; 3]) {
     let h2 = H / 2;
@@ -212,8 +220,8 @@ pub(super) fn radix4_point_sums(
     )
 }
 
-/// One radix-4 DIF butterfly with the twiddles w = [W^ta, W^2ta, W^3ta]: y1 = (A - B) w[1], y2 = (C + D) w[0],
-/// y3 = (C - D) w[2]; MUL = false: all twiddles W^0.
+/// One radix-4 DIF butterfly with the twiddles w = [W^ta, W^2ta, W^3ta]: y1 = (A - B) w[1], y2 = (C
+/// + D) w[0], y3 = (C - D) w[2]; MUL = false: all twiddles W^0.
 #[inline(always)]
 fn radix4<const H: usize, const MUL: bool>(blk: &mut [[i32; 2]], m: usize, w: &[Twiddle; 3]) {
     let ([p1, p2, p3], [y1, y2, y3]) = radix4_sums::<H>(blk, m);
@@ -228,14 +236,16 @@ fn radix4<const H: usize, const MUL: bool>(blk: &mut [[i32; 2]], m: usize, w: &[
     }
 }
 
-/// Q15 table value (|v| <= 2^15) -> the Q31 twiddle component: v << 16, +1 (2^31) saturated to i32::MAX. Same
-/// twiddle values as the Q15 table (no new precision): the Q31 form only feeds the 32 x 32 -> high-32 products.
+/// Q15 table value (|v| <= 2^15) -> the Q31 twiddle component: v << 16, +1 (2^31) saturated to
+/// i32::MAX. Same twiddle values as the Q15 table (no new precision): the Q31 form only feeds the
+/// 32 x 32 -> high-32 products.
 pub(super) const fn q31(v: i32) -> i32 {
     let w = (v as i64) << 16;
     if w > i32::MAX as i64 { i32::MAX } else { w as i32 }
 }
 
-/// q31(+-v) for a table value v <= 32768 (the u32 shift wraps 32768 to 2^31: minus 1 = i32::MAX, negated = i32::MIN).
+/// q31(+-v) for a table value v <= 32768 (the u32 shift wraps 32768 to 2^31: minus 1 = i32::MAX,
+/// negated = i32::MIN).
 #[inline(always)]
 pub(super) fn q31_signed(v: u16, neg: bool) -> i32 {
     let w = u32::from(v) << 16;
@@ -256,22 +266,25 @@ fn smmulr(a: i32, b: i32) -> i32 {
     ((i64::from(a) * i64::from(b) + 0x8000_0000) >> 32) as i32
 }
 
-/// Arm SMMLAR: high 32 bits of (acc << 32) + a b, rounded (one SMMLAR). wrapping_add mirrors the instruction;
-/// inside the FFT domain (|acc|, |a| < 2^31, |b| <= 2^31) the sum stays < 2^62.5, so it never wraps.
+/// Arm SMMLAR: high 32 bits of (acc << 32) + a b, rounded (one SMMLAR). wrapping_add mirrors the
+/// instruction; inside the FFT domain (|acc|, |a| < 2^31, |b| <= 2^31) the sum stays < 2^62.5, so
+/// it never wraps.
 #[inline(always)]
 fn smmlar(acc: i32, a: i32, b: i32) -> i32 {
     (((i64::from(acc) << 32).wrapping_add(i64::from(a) * i64::from(b)) + 0x8000_0000) >> 32) as i32
 }
 
 impl Twiddle {
-    /// The reference twiddle of angle `t` (the host tests compare the table forms below to it; the firmware uses those).
+    /// The reference twiddle of angle `t` (the host tests compare the table forms below to it; the
+    /// firmware uses those).
     #[cfg(test)]
     #[inline(always)]
     pub(super) fn of(t: usize) -> Twiddle {
         Twiddle { c: q31(cos_q(t)), sn: q31(sin_q(t)) }
     }
 
-    /// = `of(t)` for t < QUARTER: sin = table[t], cos = table[QUARTER - t] (only t = 0 reaches the saturated 32768).
+    /// = `of(t)` for t < QUARTER: sin = table[t], cos = table[QUARTER - t] (only t = 0 reaches the
+    /// saturated 32768).
     #[inline(always)]
     pub(super) fn first_quadrant(t: usize) -> Twiddle {
         debug_assert!(t < QUARTER);
@@ -279,8 +292,8 @@ impl Twiddle {
         Twiddle { c: q31_signed(SIN_Q[QUARTER - t], false), sn: q31_signed(SIN_Q[t], false) }
     }
 
-    /// = `of(t)` for t < 2 QUARTER: quadrant 1 = (sin b, cos -a) for y = t - QUARTER, a = sin y, b = cos y from the
-    /// table (a negated 32768 does not occur: -a, a < 32768).
+    /// = `of(t)` for t < 2 QUARTER: quadrant 1 = (sin b, cos -a) for y = t - QUARTER, a = sin y, b
+    /// = cos y from the table (a negated 32768 does not occur: -a, a < 32768).
     #[inline(always)]
     pub(super) fn below_half(t: usize) -> Twiddle {
         debug_assert!(t < 2 * QUARTER);
@@ -289,16 +302,18 @@ impl Twiddle {
         Twiddle { c: q31_signed(SIN_Q[QUARTER - i_sin], odd), sn: q31_signed(SIN_Q[i_sin], false) }
     }
 
-    /// = `of(t)` for t < 3 QUARTER (quadrant q = t / QUARTER, y = t mod QUARTER, a = sin y, b = cos y from the table:
-    /// q 0 = (sin a, cos b), 1 = (b, -a), 2 = (-a, -b); q31 of the signed value: q31(32768) saturates, q31(-32768) =
-    /// i32::MIN does not, and a negated 32768 never occurs below 3 QUARTER (the table's 32768 is cos 0: y = 0 and
-    /// q = 2 would need t = 2 QUARTER; test pass1_twiddle_equals_of covers every t = k ta, ta < QUARTER, k = 1..=3).
+    /// = `of(t)` for t < 3 QUARTER (quadrant q = t / QUARTER, y = t mod QUARTER, a = sin y, b = cos
+    /// y from the table: q 0 = (sin a, cos b), 1 = (b, -a), 2 = (-a, -b); q31 of the signed value:
+    /// q31(32768) saturates, q31(-32768) = i32::MIN does not, and a negated 32768 never occurs
+    /// below 3 QUARTER (the table's 32768 is cos 0: y = 0 and q = 2 would need t = 2 QUARTER; test
+    /// pass1_twiddle_equals_of covers every t = k ta, ta < QUARTER, k = 1..=3).
     #[inline(always)]
     pub(super) fn below_three_quarters(t: usize) -> Twiddle {
         debug_assert!(t < 3 * QUARTER);
         const _: () = assert!(QUARTER == 1 << 12);
         let (q, y) = (t >> 12, t & (QUARTER - 1));
-        // quadrant 1 swaps the roles of sin and cos: table index of the sine y (q even) or QUARTER - y (q odd)
+        // quadrant 1 swaps the roles of sin and cos: table index of the sine y (q even) or QUARTER
+        // - y (q odd)
         let i_sin = if q == 1 { QUARTER - y } else { y };
         let (sin, cos) = (SIN_Q[i_sin], SIN_Q[QUARTER - i_sin]);
         Twiddle { c: q31_signed(cos, q != 0), sn: q31_signed(sin, q == 2) }
@@ -323,8 +338,9 @@ impl Twiddle {
         self.mul2([z[0] << 1, z[1] << 1])
     }
 
-    /// `mul` of a point given doubled (`z2` = 2z, any i32): z W^t = `mul2(2z)`, with the same two roundings per
-    /// component and no bit of z lost to a halving first (`pair_pf` hands in a sum of two points as it is).
+    /// `mul` of a point given doubled (`z2` = 2z, any i32): z W^t = `mul2(2z)`, with the same two
+    /// roundings per component and no bit of z lost to a halving first (`pair_pf` hands in a sum of
+    /// two points as it is).
     #[inline(always)]
     pub(super) fn mul2(self, z2: [i32; 2]) -> [i32; 2] {
         let [dr, di] = z2;
@@ -344,8 +360,8 @@ impl Twiddle {
     }
 }
 
-/// Column j of the arena (the points j + GROUP m, m = 0..GROUP: one per row of GROUP points) into the scratch, x 2^FRAC.
-/// Test reference: `fused_stages_column` reads the arena column itself.
+/// Column j of the arena (the points j + GROUP m, m = 0..GROUP: one per row of GROUP points) into
+/// the scratch, x 2^FRAC. Test reference: `fused_stages_column` reads the arena column itself.
 #[cfg(test)]
 #[expect(
     clippy::chunks_exact_to_as_chunks,
@@ -384,8 +400,8 @@ pub(super) fn column_peak(g: &[[i32; 2]; GROUP]) -> i32 {
     g.iter().fold(0u32, |a, z| a.max(z[0].unsigned_abs()).max(z[1].unsigned_abs())) as i32
 }
 
-/// The largest |component| - (component < 0) of the scratch (one instruction per component instead of an absolute
-/// value): the peak or the peak - 1.
+/// The largest |component| - (component < 0) of the scratch (one instruction per component instead
+/// of an absolute value): the peak or the peak - 1.
 fn column_peak_floor(g: &[[i32; 2]; GROUP]) -> i32 {
     // eight components per step (the loop control and the running max spread over four points)
     let floor = |v: i32| v ^ (v >> 31);
@@ -395,7 +411,8 @@ fn column_peak_floor(g: &[[i32; 2]; GROUP]) -> i32 {
     })
 }
 
-/// The fewest right shifts k that bring `peak` (the largest |component|) within i16::MAX after the rounding of `shr`.
+/// The fewest right shifts k that bring `peak` (the largest |component|) within i16::MAX after the
+/// rounding of `shr`.
 pub(super) fn fewest_shifts(peak: i32) -> u32 {
     let mut k = 0;
     while shr(peak, k) > i32::from(i16::MAX) {
@@ -404,8 +421,8 @@ pub(super) fn fewest_shifts(peak: i32) -> u32 {
     k
 }
 
-/// `fewest_shifts` of the scratch's largest |component|, which `column_peak_floor` brackets (peak = floor or floor +
-/// 1): the exact scan only when the two candidates need different shifts.
+/// `fewest_shifts` of the scratch's largest |component|, which `column_peak_floor` brackets (peak =
+/// floor or floor + 1): the exact scan only when the two candidates need different shifts.
 pub(super) fn column_shifts(g: &[[i32; 2]; GROUP]) -> u32 {
     let floor = column_peak_floor(g);
     let k = fewest_shifts(floor);

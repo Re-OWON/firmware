@@ -4,8 +4,8 @@
 use super::{Lane, Window};
 use crate::window::Mode;
 
-/// Who holds the 16 KB arena (`arena_owner`): the fw's one ownership rule for its users (FFT pops + compute, the
-/// kept read-0 codes, the RAW record, the borrowed REF words).
+/// Who holds the 16 KB arena (`arena_owner`): the fw's one ownership rule for its users (FFT pops +
+/// compute, the kept read-0 codes, the RAW record, the borrowed REF words).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
     /// Nobody: a REF borrow may take it (between runs).
@@ -19,7 +19,8 @@ pub enum Owner {
 }
 
 impl Owner {
-    /// A REF borrow of the arena (fw Shadow::ref_arena): only while it is free; Err names the owner.
+    /// A REF borrow of the arena (fw Shadow::ref_arena): only while it is free; Err names the
+    /// owner.
     pub const fn ref_borrow(self) -> Result<(), &'static str> {
         match self {
             Owner::Free => Ok(()),
@@ -30,10 +31,11 @@ impl Owner {
     }
 }
 
-/// The arena's owner. `run_active` = a shadow run is active; `deferred_pending` = a deferred FFT is pending (loaded
-/// or still being popped); `raw_result` = the FFT state is a RAW run. A pending deferred FFT wins over the run that
-/// carries or follows it (its data stays in the arena across runs); a RAW state owns the arena only between runs (its
-/// own run fills it as Run, the next start drops it).
+/// The arena's owner. `run_active` = a shadow run is active; `deferred_pending` = a deferred FFT is
+/// pending (loaded or still being popped); `raw_result` = the FFT state is a RAW run. A pending
+/// deferred FFT wins over the run that carries or follows it (its data stays in the arena across
+/// runs); a RAW state owns the arena only between runs (its own run fills it as Run, the next start
+/// drops it).
 pub const fn arena_owner(run_active: bool, deferred_pending: bool, raw_result: bool) -> Owner {
     if deferred_pending {
         Owner::DeferredFft
@@ -57,20 +59,22 @@ pub enum Purpose {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Write `window` first; then CMD_TAKE, or CMD_REWINDOW when `rewindow` (every read after the run's first: the
-    /// record is claimed already). The FPGA copies the window rows at these two commands only, so each read brings its
-    /// own window and nothing is written back after the run.
+    /// Write `window` first; then CMD_TAKE, or CMD_REWINDOW when `rewindow` (every read after the
+    /// run's first: the record is claimed already). The FPGA copies the window rows at these two
+    /// commands only, so each read brings its own window and nothing is written back after the run.
     Take {
         purpose: Purpose,
         window: Window,
         read: u8,
         rewindow: bool,
     },
-    /// Poll READY; the firmware calls `done` when it reads 1 (deadline + `abort` are the firmware's).
+    /// Poll READY; the firmware calls `done` when it reads 1 (deadline + `abort` are the
+    /// firmware's).
     WaitReady,
-    /// Pop the points `first..first + count` of the window for every lane of `lanes` in one pass (at
-    /// least one; two are CH1 and CH2): a FIFO word holds one point of each channel, in a SINGLE
-    /// record two points of the one channel. `first` is even, so a step begins with a whole word.
+    /// Pop the points `first..first + count` of the window for every lane of `lanes` in one pass
+    /// (at least one; two are CH1 and CH2): a FIFO word holds one point of each channel, in a
+    /// SINGLE record two points of the one channel. `first` is even, so a step begins with a whole
+    /// word.
     Pop {
         purpose: Purpose,
         lanes: [Option<Lane>; 2],
@@ -78,8 +82,9 @@ pub enum Step {
         count: u16,
         read: u8,
     },
-    /// One-read measure: feed Timing of `lane` with its read-0 codes `first..first + count` from the arena (no FIFO):
-    /// the kept codes of a RAM lane (`Plan::ram_lanes`) or the FFT input codes (`Plan::replays_fft_codes`).
+    /// One-read measure: feed Timing of `lane` with its read-0 codes `first..first + count` from
+    /// the arena (no FIFO): the kept codes of a RAM lane (`Plan::ram_lanes`) or the FFT input codes
+    /// (`Plan::replays_fft_codes`).
     Replay {
         lane: Lane,
         first: u16,
@@ -112,8 +117,8 @@ pub const fn record_window(len: u32) -> Window {
     part_window(0, len)
 }
 
-/// PASS window of `len` samples from sample `start` of the record (`record_window` = from 0): the valid part of a
-/// roll record (`Plan::set_roll_take_len`) or the newest N samples of an FFT.
+/// PASS window of `len` samples from sample `start` of the record (`record_window` = from 0): the
+/// valid part of a roll record (`Plan::set_roll_take_len`) or the newest N samples of an FFT.
 pub const fn part_window(start: u32, len: u32) -> Window {
     Window {
         mode: Mode::Pass,

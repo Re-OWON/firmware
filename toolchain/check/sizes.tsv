@@ -132,12 +132,9 @@ filelines	fpga/verify/v3stim/truth.py	-	1851
 filelines	fpga/verify/v3stim/truth_selftest.py	-	829
 filelines	mcu/console/src/lib.rs	-	894
 filelines	mcu/scope-core/src/acq.rs	-	890
-filelines	mcu/scope-core/src/fft_mcu.rs	-	1685
 filelines	mcu/scope-core/src/gen.rs	-	826
 filelines	mcu/scope-core/src/hold.rs	-	811
 filelines	mcu/scope-core/src/meas_stream.rs	-	881
-filelines	mcu/scope-core/src/selfcal.rs	-	1069
-filelines	mcu/scope-core/src/take.rs	-	1090
 filelines	mcu/scope-core/src/user.rs	-	903
 filelines	toolchain/bitstream/eg4_netlist.py	-	810
 filelines	toolchain/flash/boot_own_emu.py	-	1128

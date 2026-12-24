@@ -15,7 +15,8 @@ const fn q16(a: f64) -> i64 {
 /// Matlab flattopwin coefficients (as the reference model FLATTOP) in Q16.
 pub(super) const FLATTOP_Q16: [i64; 5] =
     [q16(0.21557895), q16(0.41663158), q16(0.277263158), q16(0.083578947), q16(0.006947368)];
-/// `flattop_weight` sums its terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below 2^31.
+/// `flattop_weight` sums its terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below
+/// 2^31.
 const _: () = assert!(
     // FLATTOP_FITS_I32
     (FLATTOP_Q16[0] + FLATTOP_Q16[1] + FLATTOP_Q16[2] + FLATTOP_Q16[3] + FLATTOP_Q16[4]) * 32768
@@ -26,8 +27,9 @@ const _: () = assert!(
 #[inline(always)]
 pub(super) fn flattop_weight(j: usize) -> i32 {
     // Unrolled i32 sum (measured: the i64 loop with a quadrant jump per term cost
-    // ~250 cycles per weight on the unit). Exact: |acc| <= sum a_k x 32768 < 2^31 (FLATTOP_FITS_I32);
-    // round(acc / 2^16) as floor(acc / 2^16) + bit 15, because acc + 2^15 overflows i32 at the window centre.
+    // ~250 cycles per weight on the unit). Exact: |acc| <= sum a_k x 32768 < 2^31
+    // (FLATTOP_FITS_I32); round(acc / 2^16) as floor(acc / 2^16) + bit 15, because acc + 2^15
+    // overflows i32 at the window centre.
     let a = |k: usize| FLATTOP_Q16[k] as i32;
     let acc = a(0) * cos_q(0) - a(1) * cos_q(j) + a(2) * cos_q(2 * j) - a(3) * cos_q(3 * j)
         + a(4) * cos_q(4 * j);
@@ -52,9 +54,10 @@ pub(super) fn window_in_place(
     i64::from(w0 + wh + pairs(lo, hi))
 }
 
-/// `window_in_place` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample. Two samples per 32-bit
-/// word, four words per step: the low 16 bits of x << 7 are the sample's bits 8..0 at 15..7, so both halves of the
-/// word take one mask and one shift (bit for bit the per-sample form; test rect_window_words_equal_samples).
+/// `window_in_place` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample.
+/// Two samples per 32-bit word, four words per step: the low 16 bits of x << 7 are the sample's
+/// bits 8..0 at 15..7, so both halves of the word take one mask and one shift (bit for bit the
+/// per-sample form; test rect_window_words_equal_samples).
 #[inline(always)]
 pub(super) fn apply_window_rect(x: &mut [i16]) -> i64 {
     let n = x.len();
@@ -62,9 +65,10 @@ pub(super) fn apply_window_rect(x: &mut [i16]) -> i64 {
     for b in blocks {
         let word = b.as_mut_ptr().cast::<u32>();
         let scale = |i: usize| {
-            // SAFETY: `b` is 16 bytes of plain integers, word i < 4 of them read and written as one unaligned u32
-            // (the same mask and shift on either half: no byte order in it). A safe form from the two halves is
-            // compiled back to halfword loads and stores (cycle proxy: 10 instead of 6 cycles per sample pair).
+            // SAFETY: `b` is 16 bytes of plain integers, word i < 4 of them read and written as one
+            // unaligned u32 (the same mask and shift on either half: no byte order in it). A safe
+            // form from the two halves is compiled back to halfword loads and stores (cycle proxy:
+            // 10 instead of 6 cycles per sample pair).
             unsafe {
                 word.add(i).write_unaligned((word.add(i).read_unaligned() & 0x01ff_01ff) << 7);
             }
@@ -120,8 +124,8 @@ pub(super) fn window_pairs(
     sum
 }
 
-/// cos(2 pi j / QN) in Q15 for j <= 2 QUARTER (the first half period: one table read, the sign from the quadrant),
-/// = cos_q(j) (test pre_twiddles_equal_cos_sin).
+/// cos(2 pi j / QN) in Q15 for j <= 2 QUARTER (the first half period: one table read, the sign from
+/// the quadrant), = cos_q(j) (test pre_twiddles_equal_cos_sin).
 #[inline(always)]
 pub(super) fn cos_first_half(j: usize) -> i32 {
     debug_assert!(j <= 2 * QUARTER);
@@ -269,9 +273,10 @@ pub(super) fn dif4_add<const POINTS: usize>(
     load_quarters(first, x, y, POINTS, win, Dif4::of_quarter)
 }
 
-/// cos_q(k (j + dj i)) as a table walk: (sign, first index, index step per i) with cos = sign x SIN_Q[first + step i]
-/// while k (j + dj i) stays in the table quadrant of k j (quadrant Q of the angle: +T[QUARTER - off], -T[off],
-/// -T[QUARTER - off], +T[off] for Q = 0..3, off = angle mod QUARTER).
+/// cos_q(k (j + dj i)) as a table walk: (sign, first index, index step per i) with cos = sign x
+/// SIN_Q[first + step i] while k (j + dj i) stays in the table quadrant of k j (quadrant Q of the
+/// angle: +T[QUARTER - off], -T[off], -T[QUARTER - off], +T[off] for Q = 0..3, off = angle mod
+/// QUARTER).
 #[inline(always)]
 fn cos_walk(k: usize, j: usize, dj: usize) -> (i32, isize, isize) {
     let a = k * j;
@@ -300,9 +305,10 @@ pub(super) fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
     let mut done = 0;
     while done < w.len() {
         let j = j0 + dj * done;
-        // A term on the start of a table quadrant (the first weight of a record, the piece after a cut at an exact
-        // quadrant end) would start a descending walk on T[QUARTER]: that one weight in the per-sample form, so
-        // every walk stays inside T[..QUARTER] and `flattop_terms` needs no table bound test.
+        // A term on the start of a table quadrant (the first weight of a record, the piece after a
+        // cut at an exact quadrant end) would start a descending walk on T[QUARTER]: that one
+        // weight in the per-sample form, so every walk stays inside T[..QUARTER] and
+        // `flattop_terms` needs no table bound test.
         if (1..=4).any(|k| (k * j).is_multiple_of(QUARTER)) {
             w[done] = flattop_weight(j);
             done += 1;
@@ -316,8 +322,8 @@ pub(super) fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
         let piece = &mut w[done..done + len];
         let (w1, w2, w3, w4) =
             (cos_walk(1, j, dj), cos_walk(2, j, dj), cos_walk(3, j, dj), cos_walk(4, j, dj));
-        // the terms of `flattop_weight`: a0 cos 0 - a1 cos j + a2 cos 2j - a3 cos 3j + a4 cos 4j (partial sums inside
-        // FLATTOP_FITS_I32)
+        // the terms of `flattop_weight`: a0 cos 0 - a1 cos j + a2 cos 2j - a3 cos 3j + a4 cos 4j
+        // (partial sums inside FLATTOP_FITS_I32)
         let (c1, c2, c3, c4) = (-a(1) * w1.0, a(2) * w2.0, -a(3) * w3.0, a(4) * w4.0);
         flattop_terms(piece, false, c1, (w1.1, w1.2), c2, (w2.1, w2.2));
         flattop_terms(piece, true, c3, (w3.1, w3.2), c4, (w4.1, w4.2));
@@ -325,11 +331,12 @@ pub(super) fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
     }
 }
 
-/// Two terms of `flattop_weights` on a piece: out[i] = a0 cos 0 + ca T[ia] + cb T[ib] (first pair), or out[i] =
-/// round(out[i] + ca T[ia] + cb T[ib]) (`last` pair; the rounding of
+/// Two terms of `flattop_weights` on a piece: out[i] = a0 cos 0 + ca T[ia] + cb T[ib] (first pair),
+/// or out[i] = round(out[i] + ca T[ia] + cb T[ib]) (`last` pair; the rounding of
 /// `flattop_weight`), the table indices walking by their steps.
-/// A function of its own: its loops hold two walks (index, step, coefficient) in registers; inlined into
-/// `flattop_weights` the device build kept them on the stack (cycle proxy: 73 cycles per weight).
+/// A function of its own: its loops hold two walks (index, step, coefficient) in registers; inlined
+/// into `flattop_weights` the device build kept them on the stack (cycle proxy: 73 cycles per
+/// weight).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
 fn flattop_terms(
@@ -340,9 +347,10 @@ fn flattop_terms(
     cb: i32,
     (ib, sb): (isize, isize),
 ) {
-    // The walks stay inside T[..QUARTER] (`flattop_weights`). Index and step in the top 12 bits of a word (the add
-    // wraps for a descending step): the table index is word >> 20 < QUARTER, so the compiler needs no bound test (2
-    // cycles per read) and no mask (which it applied in place, with a copy of the index per read).
+    // The walks stay inside T[..QUARTER] (`flattop_weights`). Index and step in the top 12 bits of
+    // a word (the add wraps for a descending step): the table index is word >> 20 < QUARTER, so the
+    // compiler needs no bound test (2 cycles per read) and no mask (which it applied in place, with
+    // a copy of the index per read).
     const TOP: u32 = 32 - QUARTER.trailing_zeros();
     let top = |v: isize| (v as u32) << TOP;
     let (mut ia, sa, mut ib, sb) = (top(ia), top(sa), top(ib), top(sb));
