@@ -30,9 +30,6 @@ params	mcu/fw/src/console_cmd/shadow.rs	shadow_compare_reply	9
 params	mcu/fw/src/pass/acq.rs	pass_tasks	10
 params	mcu/fw/src/pass/modes.rs	dmm_service	9
 params	mcu/fw/src/pass/scpi_link.rs	scpi_after	8
-params	mcu/fw/src/pass/screen.rs	finish_sweep	8
-params	mcu/fw/src/pass/screen.rs	pass_draw	9
-params	mcu/fw/src/pass/screen.rs	screenshot_flash	10
 params	mcu/fw/src/pass/usb_io.rs	pass_usb_resume	8
 params	mcu/scope-core/src/serial_rows.rs	rows	8
 params	mcu/scope-core/src/trig_align.rs	ets_place	8
