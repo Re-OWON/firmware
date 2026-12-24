@@ -430,7 +430,21 @@ impl GenSettings {
     /// The largest amplitude (mV) the load and the offset leave (Field::Ampl's clamp).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn ampl_max(&self) -> i64 {
-        (2 * self.peak_mv() - (self.hi_mv + self.lo_mv).abs()).max(AMPL_MIN_MV)
+        // An odd centre moves one half mV to the even one (see `centre_for`), toward zero: one mV more room.
+        let c = self.hi_mv + self.lo_mv;
+        (2 * self.peak_mv() - c.abs() + (c & 1)).max(AMPL_MIN_MV)
+    }
+    /// The centre (hi + lo, half mV units) for amplitude `a`: hi and lo are whole mV, so c + a must be even. An odd c + a moves the
+    /// centre by one half mV inside the shown Offset's bucket (`get`: half a mV rounds toward zero, so the bucket holds both parities):
+    /// an even centre away from zero, an odd one toward zero. The shown Offset never changes and a later step undoes the move.
+    fn centre_for(c: i64, a: i64) -> i64 {
+        if (c + a) & 1 == 0 {
+            c
+        } else if c & 1 == 0 {
+            c + if c < 0 { -1 } else { 1 }
+        } else {
+            c - c.signum()
+        }
     }
     /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2).
     pub fn offset_room(&self) -> i64 {
@@ -449,15 +463,9 @@ impl GenSettings {
             Field::Ampl => self.hi_mv - self.lo_mv,
             Field::High => self.hi_mv,
             Field::Low => self.lo_mv,
-            // Half a mV rounds away from zero.
-            Field::Offset => {
-                let s = self.hi_mv + self.lo_mv;
-                if s >= 0 {
-                    (s + 1) / 2
-                } else {
-                    (s - 1) / 2
-                }
-            }
+            // Half a mV rounds toward zero: with whole mV levels an odd amplitude puts the centre on a half mV, and both parities of the
+            // centre must show the same Offset (a 1 mV amplitude step never moves it; away from zero, 0 and an odd amplitude showed 1).
+            Field::Offset => (self.hi_mv + self.lo_mv) / 2,
             Field::Symmetry => i64::from(self.symmetry),
             Field::Duty => i64::from(self.duty),
             Field::Width => (u64::from(self.duty) * self.period_ns / 1000) as i64,
@@ -596,8 +604,7 @@ impl GenSettings {
             Field::Ampl => {
                 let c = self.hi_mv + self.lo_mv;
                 let a = v.clamp(AMPL_MIN_MV, self.ampl_max());
-                // hi = ceil((c + a) / 2): the centre stays within half a mV.
-                self.hi_mv = -((-(c + a)).div_euclid(2));
+                self.hi_mv = (Self::centre_for(c, a) + a) / 2;
                 self.lo_mv = self.hi_mv - a;
             }
             Field::High => self.hi_mv = v.min(self.peak_mv()).max(self.lo_mv + AMPL_MIN_MV),
@@ -1115,5 +1122,39 @@ mod tests {
         assert!(r.restore(&d.saved_bytes()));
         r.set_kind(Kind::Sine);
         assert_eq!(r.get(Field::Ampl), AMPL_MIN_MV);
+    }
+
+    /// GEN-AMPL-DRIFT: 1 mV / 10 mV amplitude steps leave the shown Offset where it was, the shown amplitude is the asked one,
+    /// no level passes the peak.
+    #[test]
+    fn ampl_steps_keep_offset() {
+        for high_z in [true, false] {
+            let mut p = GenSettings::new();
+            p.set_high_z(high_z);
+            let peak = p.peak_mv();
+            for start in [-100, -1, 0, 1, 50, 100, peak - 600, peak - 503, -peak + 600, -peak + 503] {
+                for (step, up) in [(1i64, true), (1, false), (10, true), (10, false), (7, true)] {
+                    let mut s = GenSettings::new();
+                    s.set_high_z(high_z);
+                    s.set(Field::Ampl, 1000);
+                    s.set(Field::Offset, start);
+                    let off = s.get(Field::Offset);
+                    assert_eq!(off, start, "start {start}");
+                    let mut dir = if up { step } else { -step };
+                    for n in 0..200 {
+                        let want = s.get(Field::Ampl) + dir;
+                        if want < AMPL_MIN_MV || want > s.ampl_max() {
+                            dir = -dir;
+                            continue;
+                        }
+                        s.set(Field::Ampl, want);
+                        let ctx = format!("hz {high_z} start {start} step {dir} n {n} want {want}");
+                        assert_eq!(s.get(Field::Ampl), want, "{ctx}");
+                        assert_eq!(s.get(Field::Offset), off, "{ctx}");
+                        assert!(s.get(Field::High) <= peak && s.get(Field::Low) >= -peak, "{ctx}");
+                    }
+                }
+            }
+        }
     }
 }
