@@ -201,10 +201,18 @@ impl<'a> Params<'a> {
         self.next_param().ok_or(Error::MISSING_PARAMETER)
     }
 
-    /// Required numeric item (suffix ignored); -104 for another type.
+    /// Required plain numeric item: a suffix is -224 (no suffix error class in the queue table), nothing is taken
+    /// from it (`LOAD 1k` is not 1 ohm); -104 for another type. Items with a unit use `number_unit` or `scaled`.
     pub fn number(&mut self) -> Result<Dec, Error> {
+        self.number_unit("")
+    }
+
+    /// Required numeric item that takes the one unit `unit` without a multiplier (`%`, `DIV`; case-insensitive,
+    /// whitespace before it allowed) or no suffix; any other suffix = -224. `""` = no unit (`number`).
+    pub fn number_unit(&mut self, unit: &str) -> Result<Dec, Error> {
         match self.required()? {
-            Param::Number { value, .. } => Ok(value),
+            Param::Number { value, suffix } if suffix.is_empty() || suffix.eq_ignore_ascii_case(unit) => Ok(value),
+            Param::Number { .. } => Err(Error::ILLEGAL_PARAMETER_VALUE),
             _ => Err(Error::DATA_TYPE),
         }
     }
@@ -240,7 +248,7 @@ impl<'a> Params<'a> {
         Ok(Dec { exp: value.exp.saturating_add(i32::from(shift)), ..value })
     }
 
-    /// Required numeric item rounded to the nearest integer (488.2 7.7.2.4 rounding); -222 outside i32.
+    /// Required numeric item without suffix rounded to the nearest integer (488.2 7.7.2.4 rounding); -222 outside i32.
     pub fn integer(&mut self) -> Result<i32, Error> {
         // the 2^32 cap is outside i32 on both sides
         i32::try_from(self.number()?.ratio(1, 0, 1, 1 << 32)).map_err(|_| Error::DATA_OUT_OF_RANGE)
@@ -266,13 +274,14 @@ impl<'a> Params<'a> {
         choices.iter().position(|c| c.eq_ignore_ascii_case(text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
     }
 
-    /// Required boolean (SCPI-99 7.3): ON / OFF or a number (non-zero after rounding = true).
+    /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding = true).
     pub fn boolean(&mut self) -> Result<bool, Error> {
         match self.required()? {
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("ON") => Ok(true),
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("OFF") => Ok(false),
             Param::Mnemonic(_) => Err(Error::ILLEGAL_PARAMETER_VALUE),
-            Param::Number { value, .. } => Ok(value.ratio(1, 0, 1, 1) != 0),
+            Param::Number { value, suffix: "" } => Ok(value.ratio(1, 0, 1, 1) != 0),
+            Param::Number { .. } => Err(Error::ILLEGAL_PARAMETER_VALUE),
             _ => Err(Error::DATA_TYPE),
         }
     }

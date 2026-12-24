@@ -76,6 +76,18 @@ fn set_count(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
     d.count = c.params.integer()?;
     Ok(())
 }
+fn set_number(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    d.scale = c.params.number()?.to_f64();
+    Ok(())
+}
+fn set_pct(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    d.scale = c.params.number_unit("%")?.to_f64();
+    Ok(())
+}
+fn set_ohm(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    d.scale = c.params.scaled(&["OHM"])?.to_f64();
+    Ok(())
+}
 fn set_depmem(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
     d.count = c.params.choice(&["4K", "40K", "10X", "AUTO"])? as i32;
     Ok(())
@@ -105,7 +117,10 @@ static CH1: [Node<Dev>; 2] = [
 ];
 static ERR: [Node<Dev>; 1] = [Node { keyword: "NEXT", set: None, query: Some(system_error_next::<Dev>), children: &[] }];
 static SYST: [Node<Dev>; 1] = [Node { keyword: "ERRor", set: None, query: Some(system_error_next::<Dev>), children: &ERR }];
-static DATA: [Node<Dev>; 5] = [
+static DATA: [Node<Dev>; 8] = [
+    Node { keyword: "NUMBer", set: Some(set_number), query: None, children: &[] },
+    Node { keyword: "PCT", set: Some(set_pct), query: None, children: &[] },
+    Node { keyword: "OHM", set: Some(set_ohm), query: None, children: &[] },
     Node { keyword: "SLOW", set: None, query: Some(get_slow), children: &[] },
     Node { keyword: "UPLoad", set: Some(set_upload), query: None, children: &[] },
     Node { keyword: "COUNt", set: Some(set_count), query: None, children: &[] },
@@ -699,4 +714,41 @@ fn dec_ratio_and_order_exact() {
         };
         assert_eq!(d.cmp_value(o), val(d).cmp(&val(o)), "{d:?} vs {o:?}");
     }
+}
+
+/// A suffix on a plain number, integer or boolean is -224 and changes nothing (`LOAD 1k` was 1 ohm).
+#[test]
+fn suffix_on_plain_items_is_an_error() {
+    let mut t = T::new();
+    t.d.scale = 5.0;
+    t.d.count = 5;
+    t.d.display = false;
+    for m in [":DATA:NUMB 1k", ":DATA:NUMB 3 V", ":DATA:COUN 1k", ":CH1:DISP 1k", ":DATA:PCT 5k", ":DATA:PCT 5V"] {
+        t.run(m);
+        assert_eq!(t.errors(), [-224], "{m}");
+    }
+    assert_eq!((t.d.scale, t.d.count, t.d.display), (5.0, 5, false));
+    t.run("*ESE 1k");
+    assert_eq!(t.errors(), [-224]);
+    assert_eq!(t.run("*ESE?"), "0\n");
+    // the plain forms still work
+    t.run(":DATA:NUMB 1.5");
+    assert_eq!(t.d.scale, 1.5);
+    t.run(":DATA:COUN 7;:CH1:DISP 1");
+    assert_eq!((t.d.count, t.d.display), (7, true));
+    assert!(t.errors().is_empty());
+    // a unit item names its unit: `%` (also spaced and lower case), nothing else, no multiplier
+    for (p, v) in [("60%", 60.0), ("60 %", 60.0), ("60", 60.0)] {
+        t.run(&std::format!(":DATA:PCT {p}"));
+        assert_eq!(t.d.scale, v, "{p}");
+    }
+    assert!(t.errors().is_empty());
+    // scaled with a unit table: LOAD-style ohm values
+    for (p, v) in [("1k", 1000.0), ("1kOHM", 1000.0), ("50", 50.0), ("2 MOHM", 2e6), ("1 OHM", 1.0), ("1m", 0.001)] {
+        t.run(&std::format!(":DATA:OHM {p}"));
+        assert_eq!(t.d.scale, v, "{p}");
+    }
+    assert!(t.errors().is_empty());
+    t.run(":DATA:OHM 1V");
+    assert_eq!(t.errors(), [-224]);
 }
