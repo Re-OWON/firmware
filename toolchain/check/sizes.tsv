@@ -182,7 +182,7 @@ filelines	mcu/scope-core/src/take.rs	-	1090
 filelines	mcu/scope-core/src/user.rs	-	904
 filelines	mcu/settings/src/lib.rs	-	957
 filelines	mcu/ui/src/gen_screen.rs	-	1170
-filelines	mcu/ui/src/menu/state.rs	-	1121
+filelines	mcu/ui/src/menu/state.rs	-	974
 filelines	mcu/ui/src/screen.rs	-	945
 filelines	toolchain/bitstream/eg4_netlist.py	-	810
 filelines	toolchain/flash/boot_own_emu.py	-	1128
