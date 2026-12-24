@@ -7,7 +7,7 @@
 name	kind	width	signed	apply	sinks	fields	addr
 overlay_data	T	16	0	-	compose.:0:0:0	-	0x01
 overlay_ptr	P	15	0	-	compose.:0:0:0	-	0x03
-map_rev	R	16	0	-	facade.:0:0:0	rev:768	0x04
+map_rev	R	16	0	-	facade.:0:0:0	rev:1024	0x04
 image_kind	R	16	0	-	facade.:0:0:0	product:1 debug:2 unit:3	0x05
 build	R	16	0	-	facade.:0:0:0	-	0x06
 status	R	16	0	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:1 readout.take_ready:0:4:1 compose.span_pending:0:6:1	-	0x0e
