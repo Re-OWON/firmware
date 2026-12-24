@@ -185,6 +185,10 @@ mod tests {
     }
     /// One glyph of a BDF text: (code, advance, ink pixels from the pen at the baseline). The device record's `dx` / `dy` =
     /// BBX xoff / -(yoff + h), so the ink compares without the table's own packing (the generator reads the same files).
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn bdf_glyphs(text: &str) -> Vec<(u32, i32, Vec<(i32, i32)>)> {
         let mut out = Vec::new();
         let (mut enc, mut adv, mut bbx, mut rows, mut in_bitmap) =

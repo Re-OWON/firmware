@@ -500,6 +500,10 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
 
 /// The table block: the title, one row per peak, the THD line; right-aligned in one panel (`Block::FftPeaks`).
 #[inline(never)] // cold block (memory.x): only with the Peaks item On
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32) {
     let mut title = Line::new();
     let _ = l.line1(&mut title);

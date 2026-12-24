@@ -636,6 +636,10 @@ impl Timing {
     // on the M4 cycle proxy. `add_samples` is chunk-invariant (chunk_invariant), so the stage cuts are free.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+    #[expect(
+        clippy::chunks_exact_to_as_chunks,
+        reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+    )]
     fn add_pairs<T: Sample>(&mut self, pops: &[T]) {
         let mid = |lo: i16, c: i16| ((lo + c) >> 1) as i8 as u8;
         let mut pops = pops;
@@ -1452,6 +1456,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::approx_constant,
+        reason = "the literal is the documented value of this table / tolerance, not the mathematical constant; the constant of std is not stable or would change the compared value"
+    )]
     fn zone_skip_equals_sample() {
         let mut rng = Lcg(12345);
         let mut recs: Vec<Vec<i8>> = Vec::new();
@@ -1837,6 +1845,10 @@ mod tests {
     /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and 333)
     /// equals the Debug text recorded on the Option<i64>-field Timing (the guard for a Timing state representation change).
     #[test]
+    #[expect(
+        clippy::vec_init_then_push,
+        reason = "each case is pushed with its own helper call and comment so the table of waveforms reads one line per case; vec! would lose the order of the comments"
+    )]
     fn timing_result_fields_recorded_on_base() {
         let mut sets: Vec<(Vec<i8>, bool)> = Vec::new();
         sets.push((sine(100.0, 60.0, 0.0), false));

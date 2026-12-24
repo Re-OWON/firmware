@@ -338,6 +338,10 @@ impl Choice {
 
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn traced_dyn<B: Bus>(
         &mut self,
         bus: &mut B,

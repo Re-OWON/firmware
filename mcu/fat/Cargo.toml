@@ -10,3 +10,6 @@ description = "Minimal FAT12 file layer for the HDS307S SPI0 user drive: mount, 
 [features]
 # `fat::test_support::MemDisk` for the host tests of other crates: enable from dev-dependencies only.
 test-support = []
+
+[lints]
+workspace = true

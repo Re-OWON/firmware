@@ -164,7 +164,6 @@ impl CsvIo {
 
     /// Start a save of channel `ch` (0/1) as file `number` (0-based), `probe` = the channel's tagged probe factor (`UserSettings::probe_tag`),
     /// the rows read through a Csv claim of `readout`; an answer at once when nothing can be read.
-    #[allow(clippy::too_many_arguments)]
     pub fn request<B: Bus>(
         &mut self,
         fpga: &mut B,
@@ -349,6 +348,10 @@ impl CsvIo {
 
     /// One read-in step (steps 2 / W): READY, then the window rows; the rows in, or a whole record
     /// READY = FileSave::open.
+    #[expect(
+        clippy::question_mark,
+        reason = "the let-else returns None on purpose at the same place as the take error branch below it; the form keeps both exits at one level"
+    )]
     fn read_pass<B: Bus>(
         &mut self,
         fpga: &mut B,

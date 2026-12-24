@@ -10,3 +10,6 @@ description = "SCPI / IEEE 488.2 command engine for the HDS307S app; no_std, no 
 [features]
 # `scpi::test_support::Sink` for the host tests of other crates: enable from dev-dependencies only.
 test-support = []
+
+[lints]
+workspace = true

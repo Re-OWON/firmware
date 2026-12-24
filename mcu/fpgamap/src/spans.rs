@@ -317,7 +317,6 @@ impl FrameUpload {
 /// Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold state and the record's facts. An aligned read hands its
 /// source samples and skip to `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
 /// (`Hold::ets_points`) instead of the interpolation.
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_lanes<B: crate::Bus>(
     bus: &mut B,
@@ -426,7 +425,6 @@ fn read_source<B: crate::Bus>(
 /// never inlined: the fw's one display read (`display_lanes`, speed) carries only this call, and the ETS code
 /// builds once at the crate's size level (flash growth).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
 fn ets_lane(
     cs: &mut ColumnSpans<'_>,
@@ -504,7 +502,6 @@ fn lane_phase(
 /// - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
 /// aborts the run). INTERP windows are popped word by word.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub fn display_math<B: crate::Bus + crate::Burst>(
     bus: &mut B,
     out: &mut [[Span; SPAN_COLS]; 2],
@@ -523,7 +520,6 @@ pub fn display_math<B: crate::Bus + crate::Burst>(
 /// `display_math` with the sub-sample trigger alignment (`display_lanes`): both lanes and the Math trace start `skip`
 /// outputs late.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub fn display_math_at<B: crate::Bus + crate::Burst>(
     bus: &mut B,
     out: &mut [[Span; SPAN_COLS]; 2],
@@ -562,7 +558,6 @@ impl MathResume {
 /// The INTERP source read of `display_math_piece` (one piece: take::DISPLAY_CHUNK_POPS, an INTERP read is one Pop), in its
 /// own frame so its sample buffer and interpolators do not add to the chunked read's stack frame.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 fn display_math_interp<B: crate::Bus + crate::Burst>(
     bus: &mut B,
@@ -643,7 +638,6 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(
 /// A PASS / ZIP window only: an INTERP window's read is one piece (`resume` stays None). The pops, filter and drawn
 /// points equal one call over the whole read (test lpf_zip_display_read_through_the_plan).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_math_piece<B: crate::Bus + crate::Burst>(
     bus: &mut B,
@@ -957,6 +951,10 @@ mod tests {
         /// frame costs exactly 1 + 903 bus accesses (the refused try's STATUS read; STATUS, 902 writes), the writes in
         /// address order with lane 2 EMPTY; nothing is dropped.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn pending_frame_is_retried_next_pass() {
             let (a, b) = (random_spans(21), random_spans(22));
             let (mut p, mut f) = pending_port(&a);
@@ -992,6 +990,10 @@ mod tests {
         /// A frame finished during a pending swap stays owed and unchanged while the next run
         /// starts and fills the other buffer; it is uploaded on the first pass after the swap clears.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn frame_finished_during_pending_swap_uploads_after_it_clears() {
             let (a, b) = (random_spans(41), random_spans(42));
             let (mut p, mut f) = pending_port(&a);
@@ -1026,6 +1028,10 @@ mod tests {
 
         /// Two frames finished within one pending swap: only the newer is uploaded, drop count 1.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn two_frames_in_one_pending_swap_upload_only_the_newer() {
             let (a, b, c) = (random_spans(43), random_spans(44), random_spans(45));
             let (mut p, mut f) = pending_port(&a);
@@ -1096,6 +1102,10 @@ mod tests {
         /// Retry rule (c): pending, then the acquisition setup is gone: the owed frame is dropped (+1) and never
         /// shown; the clear upload (retried while pending) is the last upload: front all EMPTY.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn setup_gone_clears_after_pending() {
             let (a, b) = (random_spans(25), random_spans(26));
             let (mut p, mut f) = pending_port(&a);
@@ -2257,7 +2267,6 @@ mod lane2_tests {
 
     /// The PASS / ZIP lanes of `display_math` before the burst read (per-pop chunks of 64, PairStream),
     /// kept as the oracle of `display_math_bursts_match_per_pop_read`.
-    #[allow(clippy::too_many_arguments)]
     fn display_math_per_pop<B: crate::Bus>(
         bus: &mut B,
         out: &mut [[Span; SPAN_COLS]; 2],

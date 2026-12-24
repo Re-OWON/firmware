@@ -59,6 +59,10 @@ fn busy_reply(action: &Action, busy: bool) -> Option<Action> {
 /// the same claim, with the `ScreenCmd::busy_line` reply. Ok(Some(claim)) = the command
 /// runs and holds the claim for its handler (dropped on return), Ok(None) = not a 0x60-0x65 compare / dump command (no
 /// claim), Err(the busy reply) = refused. SCREENSHOT [USB|FLASH] has its own gate (`screenshot_busy`).
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err value is the console Action that is sent as the reply anyway; it is built only on the refusal path and moved once to the caller"
+)]
 pub fn readback_claim<'a>(
     cmd: &ScreenCmd,
     readout: &'a fpgamap::readout::ReadOut,
@@ -75,6 +79,10 @@ pub fn readback_claim<'a>(
 /// `SHADOW?` after finished spans compares the composite read-back of the glass (rows 0x60-0x65) with the shadow's own
 /// spans: the same image check and `Shot` claim as SHOT?. Ok(claim) = it runs and holds the claim until it returns,
 /// Err(the reply) = the wrong-image refusal or the busy reply.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err value is the console Action that is sent as the reply anyway; it is built only on the refusal path and moved once to the caller"
+)]
 pub fn shadow_readback_claim<'a>(
     readout: &'a fpgamap::readout::ReadOut,
     image: &fpgamap::image::Loaded,

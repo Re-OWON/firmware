@@ -458,6 +458,10 @@ pub(crate) fn dec(s: &[u8]) -> Option<u32> {
 }
 
 /// Signed argument: `[-|+]<digits>` with |value| <= `max`.
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 pub(crate) fn signed(s: &[u8], max: u32) -> Option<i32> {
     let (neg, digits) = match s {
         [b'-', d @ ..] => (true, d),

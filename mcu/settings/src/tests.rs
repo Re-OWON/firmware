@@ -990,6 +990,10 @@ fn slots_survive_a_host_rewrite_of_the_newest_copy() {
 
 /// Deep-depth settings byte 13 value 2 = K32, round trip.
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn setup_k32_round_trip() {
     let mut s = Setup::default();
     s.depth = Depth::K32;

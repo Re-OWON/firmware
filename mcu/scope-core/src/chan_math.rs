@@ -305,6 +305,10 @@ impl PairStream {
     /// written = min(staged, pops, out) (PEAK: rounded down to whole pairs). The staged chunk is consumed.
     /// The op is chosen once per chunk (`Kernel`), every code bit-identical to `Math::code` /
     /// `Math::peak` (tests `kernels_match_code_and_peak`).
+    #[expect(
+        clippy::chunks_exact_to_as_chunks,
+        reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+    )]
     pub fn lane_b(&mut self, pops: &[u16], out: &mut [i16]) -> usize {
         debug_assert_eq!(pops.len(), self.n, "lane B chunk != staged lane A chunk");
         let mut n = self.n.min(pops.len()).min(out.len());
@@ -452,6 +456,10 @@ fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) {
 }
 
 /// `Math::peak` per PEAK pair (2i, 2i + 1) of `a` and `b` into out[2i] = lo, out[2i + 1] = hi; even lengths.
+#[expect(
+    clippy::chunks_exact_to_as_chunks,
+    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+)]
 fn bounds<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &[u16], out: &mut [i16]) {
     for ((o, pa), pb) in
         out.as_chunks_mut::<2>().0.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2))
@@ -809,6 +817,10 @@ mod tests {
 
     /// One row per PEAK op + a sweep: lo/hi bound every pair inside the intervals and are attained.
     #[test]
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn peak_outer_bounds() {
         let v = 1_000_000;
         let rows: [(Op, (i8, i8), (i8, i8), (i16, i16)); 3] = [
@@ -1147,6 +1159,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::approx_constant,
+        reason = "the literal is the documented value of this table / tolerance, not the mathematical constant; the constant of std is not stable or would change the compared value"
+    )]
     fn lpf_cutoff_options_are_the_minus_3_db_points() {
         // (option, fs / fc) as labelled
         for (cutoff, ratio) in [22.0f64, 47.0, 97.0, 198.0, 399.0].into_iter().enumerate() {

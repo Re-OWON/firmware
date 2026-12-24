@@ -1098,6 +1098,10 @@ fn tx_queue_scpi_reply_overflow_drops_only_this_run() {
 }
 
 trait ReplyStart {
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "the test-only helper trait is a predicate on the reply bytes and consumes the reference it is implemented for; it is not a std conversion method"
+    )]
     fn is_reply_starting(self, prefix: &[u8]) -> bool;
 }
 
@@ -1165,12 +1169,8 @@ fn replies_fit_a_line() {
         .is_ok()
     );
     assert!(
-        write!(
-            a,
-            " sweep us {} passes {} bands {} band max {} push errors {} last timeout",
-            m, m, m, m, m
-        )
-        .is_ok()
+        write!(a, " sweep us {m} passes {m} bands {m} band max {m} push errors {m} last timeout")
+            .is_ok()
     );
     assert!(write!(a, " shmax {} tag {} maxsh {}", m, 255u8, m).is_ok());
     assert!(write!(a, " ep0 zlp {m} setup {m} out {m} over5ms {m}").is_ok());
@@ -1191,12 +1191,8 @@ fn replies_fit_a_line() {
         .is_ok()
     );
     assert!(
-        write!(
-            e,
-            " sweep us {} passes {} bands {} band max {} push errors {} last timeout",
-            k, k, k, k, k
-        )
-        .is_ok()
+        write!(e, " sweep us {k} passes {k} bands {k} band max {k} push errors {k} last timeout")
+            .is_ok()
     );
     assert!(
         write!(

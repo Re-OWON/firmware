@@ -90,6 +90,10 @@ const SCPI_PREFIX: &[u8] = b"SCPI ";
 
 /// One parsed console line: nothing, a finished reply, or a command of one domain (the fw main loop has ONE match over
 /// the domain, one handler per domain: fw console_cmd/).
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the enum is the parsed line, built and matched once per console line on the stack; boxing needs an allocator (no_std, none) and the size difference is the data of the large domain command"
+)]
 pub enum Action {
     None,
     /// `ID?` -> `ID Re:OWON HDS307S <version>`

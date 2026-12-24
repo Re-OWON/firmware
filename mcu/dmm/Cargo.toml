@@ -6,3 +6,6 @@ publish = false
 description = "DMM model of the HDS307S app: frame reader + decode, mode/range plans for the DMM chip, range names, overload. no_std. Host tests: cargo test -p dmm --target x86_64-unknown-linux-gnu"
 
 [dependencies]
+
+[lints]
+workspace = true

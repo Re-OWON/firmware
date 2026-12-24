@@ -559,6 +559,10 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn a_fast_step_stops_at_the_range_end_and_ab_keeps_its_distance() {
         let mut c = Cursors::default();
         c.cols = [COL_MAX - 10, COL_MAX - 3];

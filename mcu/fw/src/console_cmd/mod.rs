@@ -45,7 +45,6 @@ use {
 /// out. Own frame (its reply line kept console_dispatch above 1024 B at opt-level z).
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 fn frame_hold_serve(
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -68,7 +67,6 @@ fn frame_hold_serve(
 /// Feeds the CDC bytes of this pass to the console (up to a suspended SCPI line of its own) and runs each finished line:
 /// one match over the command domain (`Action`), one handler per domain; a reply line goes to the CDC queue.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn console_dispatch(
     hw: &mut Hw,

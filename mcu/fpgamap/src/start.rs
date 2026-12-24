@@ -71,7 +71,6 @@ pub fn screen_part<B: Bus>(
 /// points only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut` points) once before the first code, so the
 /// SCPI length header is known before the data; `emit` gets the codes (`window::screen_points_cut`), then the record is
 /// released.
-#[allow(clippy::too_many_arguments)]
 pub fn screen_readout<B: Bus>(
     bus: &mut B,
     setup: &Setup,

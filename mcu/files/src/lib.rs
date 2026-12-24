@@ -168,6 +168,10 @@ impl Outcome {
 }
 
 /// What a save writes once its data is in (the kind's read-in steps done).
+#[expect(
+    clippy::len_without_is_empty,
+    reason = "len is the byte length (or an upper bound) of the data source asked once at open, not the element count of a collection; an is_empty would have no caller"
+)]
 pub trait Source {
     /// The file's length in bytes, or an upper bound of it (asked once, when the file is opened: no
     /// data cluster before it).

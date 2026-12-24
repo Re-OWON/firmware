@@ -224,6 +224,10 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
 /// A time cursor on the trigger marker's column reads 0 at every horizontal position and timebase, the
 /// next column reads one pixel of time, the largest positions at the fastest timebase do not overflow.
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn time_cursor_on_the_trigger_marker_reads_zero() {
     fn cursor_scale_at(m: &crate::menu_harness::Menu, s: &Setup, h: i64) -> cursor::Scale {
         screen::cursor_scale(&m.user, &Setup { h_pos_ps: h, ..*s })
@@ -648,6 +652,10 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
 }
 
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn dirty_covers_every_changed_band_on_status_flips() {
     for (name, o) in status_contexts() {
         let base = Screen { running: true, triggered: true, ..ctx_view(name, &o) };
@@ -1403,6 +1411,10 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
 
 /// The corpus: every GEN shape (Sine, Square, Ramp, Pulse with edges and the row window scrolled, a built-in Arb,
 /// a file ARB with its table loaded and without) and the open Save / System menus over the GEN page.
+#[expect(
+    clippy::vec_init_then_push,
+    reason = "the test appends the cases one by one, each with its own helper call; a vec! literal would lose that"
+)]
 fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
     use fpgamap::gen::{self, Arb, Gen, Shape};
     let with = |shape: Shape, f_uhz: u64| {

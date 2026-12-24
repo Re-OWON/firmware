@@ -447,6 +447,10 @@ mod tests {
     /// per bin up to ratio 20, 2 above; first hit = the sample, later hits mean += (v - mean) / 4 in 1/64 code; a bin
     /// unhit for 256 fed records is empty.
     #[test]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     fn d4_sample_lands_in_its_phase0_column_bin_and_ages() {
         for ratio in [5u16, 10, 20, 40] {
             let n = 300 / ratio as usize + 7 + 8;

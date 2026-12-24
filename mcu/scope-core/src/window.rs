@@ -221,6 +221,10 @@ impl Window {
 
     /// Screen points of a `points`-point read-out that cover `window_points` window points, rounded up (`screen_skip`,
     /// `screen_cut`).
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "to_screen is the window to screen mapping of this geometry (a name from the display layer), not a conversion of self into another type"
+    )]
     fn to_screen(&self, window_points: u32, points: usize) -> usize {
         (window_points as usize * points).div_ceil(self.win_len.max(1) as usize)
     }

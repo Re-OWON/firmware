@@ -214,7 +214,6 @@ fn render_failed(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, ui: &mut UiSt
 /// built (the only per-interval work) and queued, the writer steps (a sector write only when its flush policy says so),
 /// the end shows its word (menu item box in scope mode, the DMM note line in DMM mode).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_step(
     store: Store<'_>,
@@ -378,7 +377,6 @@ pub(crate) fn arb_start(
 /// the note (as the file saves: `file_result_note`).
 #[cfg_attr(target_os = "none", optimize(size))] // flash-600: cold, slow zone
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 fn arb_step(
     store: Store<'_>,
     fpga: &mut impl fpgamap::Bus,

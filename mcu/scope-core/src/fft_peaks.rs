@@ -62,6 +62,10 @@ impl PeakTable {
     }
 
     /// Rows in use.
+    #[expect(
+        clippy::len_without_is_empty,
+        reason = "len is the number of rows in use of the fixed peak table; the table is never asked for emptiness, so an is_empty would be dead code in the image"
+    )]
     pub const fn len(&self) -> u8 {
         self.n
     }

@@ -134,6 +134,10 @@ fn point_pos(point: u8) -> i32 {
 
 /// The acquisition the ADC halves are measured with: channel `c` alone at `range` and trace position `pos`, 20 MHz limit
 /// off, records forced by the Auto timeout (no level reaches HALF_TRIG_CODE).
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
     let mut s = Setup::default();
     s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false }; 2];
@@ -438,6 +442,10 @@ pub enum Fail {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the value is returned by value once per self-cal step; a Box needs an allocator (no_std, none) and the large variant carries the Correction result itself"
+)]
 pub enum Progress {
     /// Apply `setup()` with `corrected(master, &current())`, let it settle, call `step` again.
     Again,
@@ -681,6 +689,10 @@ impl SelfCal {
     #[inline(never)]
     // Cold (Self-cal only, once per measurement update): own section, out of the fast-flash hot patterns (fw/memory.x).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     pub fn step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
         if self.point >= POINTS {
             return self.half_step(master, m);
@@ -1087,6 +1099,10 @@ mod tests {
     /// -0.80 px, as the unit's r9 p0) must be corrected; judged on the drifting level (fresh_ms alone) the run accepted
     /// it uncorrected. With RELAY_SETTLE_MS every end point ends within the tolerance of its settled level.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn relay_transient_is_not_judged() {
         let master = Cal::parse(TABLE).unwrap();
         let mut b = Noisy::new(master.clone());
@@ -1304,6 +1320,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn offset_error_is_corrected_on_every_range() {
         let master = Cal::parse(TABLE).unwrap();
         let b = Board {
@@ -1521,6 +1541,10 @@ mod tests {
     /// +-35 px 1.1 %. True for this model only: on the unit the ratio also depends on the frequency (module header), so
     /// the stored gain of `half_gain` replaces the slope.
     #[test]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     fn sweep_meets_the_sine_ratio_where_a_chord_depends_on_its_ends() {
         let (master, d) = (unit_like_master(), stairs());
         let Progress::Done(corr) = halves_run(&master, &d, &mut 11) else { panic!() };
@@ -1808,6 +1832,10 @@ mod tests {
     /// marker is within the tolerance at -SPAN, 0 and +SPAN in BOTH limit states, while the ends alone (the cal from before the bandwidth cell,
     /// applied in both states) leave the r4 shift with the limit on.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn bw_limit_shift_is_corrected_in_both_states() {
         let master = Cal::parse(TABLE).unwrap();
         let mut bw_shift = NO_SHIFT;
@@ -2031,6 +2059,10 @@ mod tests {
     /// stored correction puts every range's marker within the tolerance or half the longer code step, plus
     /// TOL_MARGIN_MC for the averaged-mean noise (noise-free check).
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn noisy_uneven_board_converges() {
         let master = Cal::parse(TABLE).unwrap();
         let (mut worst, mut worst_over) = (0f64, 0f64);
@@ -2090,6 +2122,10 @@ mod tests {
     /// error keeps its sign) fails NoConverge naming that channel; the trace holds its iterations with the corrections
     /// before / after.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn no_converge_names_the_channel() {
         let master = Cal::parse(TABLE).unwrap();
         let mut b = Noisy::new(master.clone());
@@ -2509,6 +2545,10 @@ mod tests {
     /// on every range; the words at both ends are those of the same front end without the deviation. Without the centre
     /// cell (a stored correction from before it) the centre misses.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn centre_below_the_line_of_the_ends_is_corrected() {
         let master = Cal::parse(TABLE).unwrap();
         let mut bw_shift = NO_SHIFT;

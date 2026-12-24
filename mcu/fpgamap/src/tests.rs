@@ -124,6 +124,10 @@ fn start_rows_unique_and_wide_values_are_settings() {
 /// (0x91-0x9F) in the debug and the unit image, every other one in the unit image only,
 /// none on a row the start writes.
 #[test]
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+)]
 fn unit_test_rows_generated() {
     use regs::test_rows::*;
     assert_eq!(UT_REV, 0x90);
@@ -219,6 +223,10 @@ fn phase_search_names_a_lane_from_one_zone() {
 /// A phase bad on both lanes next to a zone of one lane: the run named by the lane's zone is taken at every offset,
 /// not the longer run 29..59 (31 steps; the other pairing window of CH1 and CH2, 8 ns apart).
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn phase_search_both_lane_phases_beside_a_one_lane_zone() {
     // (lane a bad, lane b bad) per phase of the unshifted scene; every other phase is clean
     let scenes: [(&str, fn(u8) -> [bool; 2]); 4] = [
@@ -1295,6 +1303,10 @@ fn another_map_gets_only_the_rows_of_the_image_message() {
 /// is gone, the REF layer, the acquisition start / stop / force, takes and the window, the generator table, the front end's
 /// DMM row, the capture phase, the progress bar and the sleep row. On the matching image each of them writes.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn a_running_job_writes_nothing_to_another_map() {
     use image::Gated;
     type Fpga = Gated<RegFile<(Answers, Otherwise)>>;
@@ -1370,6 +1382,10 @@ fn a_running_job_writes_nothing_to_another_map() {
 /// in fpga/verify/v3stim/ are of the older register layout and frozen (no generator left: start()
 /// writes interface v3 only). The lists follow the calibration record `table`; the checked-in ones
 /// follow the record of the authors' instrument.
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     use crate::acq::Depth;
     use crate::start::{Setup, start};

@@ -662,6 +662,10 @@ mod tests {
     /// Every list entry fits the list's text room (x0 + 16..= x1 - 1 of the popup column) and every readout
     /// "<label>:<widest value>" fits a Stats cell (`STAT_SLOT_W`, narrower than `LINE_SLOT_W`).
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn names_fit_the_list_and_the_readout_slots() {
         let (x0, x1) = crate::softkeys::box_cols(0);
         let room = (x1 - 1) - (x0 + 16) + 1;

@@ -451,6 +451,10 @@ fn held_channel_position_accelerates_and_clamps() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn held_trigger_level_accelerates_and_clamps() {
     let mut s = Setup::default();
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
@@ -564,6 +568,10 @@ fn horizontal_left_right_move_the_trigger_within_the_record() {
 /// The timebase change re-clamps to the range (beyond the old pan range, not to it): the range end
 /// at one timebase is kept in time at a slower one and cut to the new end at a faster one.
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn timebase_change_reclamps_to_the_h_range() {
     let mut s = Setup::default();
     s.tb = 14; // 200 us/div, 4K: the range reaches +9.968 / -10 div, far beyond the pan range
@@ -587,6 +595,10 @@ fn timebase_change_reclamps_to_the_h_range() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn horizontal_step_is_whole_samples_at_fast_timebases() {
     let mut s = Setup::default();
     s.tb = 0; // fastest: a 5-column step is below one sample
@@ -600,6 +612,10 @@ fn horizontal_step_is_whole_samples_at_fast_timebases() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn trigger_level_follows_a_position_change() {
     let mut s = Setup::default();
     s.trig_level_px = LEVEL_SPAN_PX;
@@ -608,6 +624,10 @@ fn trigger_level_follows_a_position_change() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn ac_trigger_level_counts_from_the_running_mean() {
     // AC threshold = mean + level; the clamp keeps mean + level on screen, not pos + level.
     let mut s = Setup::default();
@@ -677,6 +697,10 @@ fn serial_level_reference_is_the_engine_lane() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn trigger_level_stays_on_screen() {
     let mut s = Setup::default();
     s.trig_source = 1;

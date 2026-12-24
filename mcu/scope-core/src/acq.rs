@@ -1086,6 +1086,10 @@ mod tests {
     /// agrees except at the indices 25..=28 (1 kSa/s .. 125 Sa/s): there the f32 rate is slightly
     /// above nominal and the quotient one too small.
     #[test]
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+    )]
     fn rate_dividers_are_exact_integer_quotients() {
         for a in all_acq() {
             let i = a.rate_index() as usize;

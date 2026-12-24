@@ -280,6 +280,10 @@ fn measurement_nodes() {
 /// formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds. CH2 at 2 V/div and 10X reads 20 times
 /// the level items of CH1, the same time items, and the pair items follow both channels' scale.
 #[test]
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn measurement_items_answer_in_si_units() {
     use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
     use fpgamap::measure::{StatsRaw, Update};

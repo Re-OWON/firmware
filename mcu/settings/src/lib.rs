@@ -273,6 +273,10 @@ impl<const M: usize> Saved<M> {
     }
 
     /// Stores a Self-cal result; a gain of the halves measured with a signal replaces the one of its sweep.
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     pub fn set_selfcal(&mut self, mut c: Correction, on: Option<CalOn>) {
         for ch in 0..2 {
             put_half_gain(&mut c, ch, self.half_gain[ch]);

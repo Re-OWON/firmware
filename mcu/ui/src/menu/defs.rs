@@ -1296,6 +1296,10 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
 /// The four slots of `page` of `def` as the bar shows and the F keys act (a hidden item draws as Empty;
 /// the page re-packs, so the shown items follow each other from F1 with no empty F-key between them). Empty
 /// slots of the static page go to the end; the page switch stays on F4.
+#[expect(
+    clippy::explicit_counter_loop,
+    reason = "n counts only the items kept by the filter and indexes the fixed four-item output; enumerate would count the skipped ones too"
+)]
 pub fn shown_page(def: &MenuDef, page: u8, values: &[u8; SETTINGS]) -> [Item; 4] {
     let src = &def.pages[page as usize];
     if core::ptr::eq(def, &raw const SAVE_GEN) {
@@ -1374,6 +1378,10 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
 /// A TRIG > Serial page as shown: ID Std/Ext = CAN; R/W (in ID's slot) =
 /// I2C; Data = CAN / UART / I2C; Digit 7..3 = CAN Ext; Digit 2 = CAN; Data hi / lo =
 /// Data On and shown. Re-packed from F1, F4 = Next.
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {
     use fpgamap::decode_menu::Protocol as P;
     let p = fpgamap::decode_menu::protocol(u.decode());

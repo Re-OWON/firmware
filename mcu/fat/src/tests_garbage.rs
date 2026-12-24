@@ -6,6 +6,10 @@ use super::*;
 use crate::test_support::MemDisk;
 
 #[path = "../../testdata/garbage.rs"]
+#[expect(
+    clippy::duplicate_mod,
+    reason = "the shared garbage-input test file is loaded by path into this test and into the other crates that run it; one copy is the point (the same file under testdata/)"
+)]
 mod garbage;
 
 /// Reads one library call may make: every directory walk is bounded by DIR_MAX_ENTRIES slots (one entry read per

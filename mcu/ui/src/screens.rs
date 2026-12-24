@@ -7,6 +7,10 @@ use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 
 /// (name, draw) in `SCREEN <n>` order.
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 pub const ALL: [(&str, fn(&mut Frame)); 7] = [
     ("key", key),
     ("palette", palette),

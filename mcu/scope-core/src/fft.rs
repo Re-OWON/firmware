@@ -294,6 +294,10 @@ impl MenuItem {
     }
 
     /// Number of options of the item.
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+    )]
     pub const fn options(self) -> u8 {
         match self {
             MenuItem::OnOff | MenuItem::Peaks => 2,
@@ -456,6 +460,10 @@ pub fn range_milli_hz(f: &Fft, rate_milli_sps: u64) -> (u64, u64) {
 /// (take::fft_take_size), its source and window, RAW off; a view that is off, unset (None) or whose source channel
 /// is off (`ch_on`: a take of an off channel fails every loop run, take::Error::FftSourceOff) gives None. The loop uses
 /// it when its mode carries no explicit take (console `SHADOW LOOP FFT ..` wins).
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 pub fn view_take(
     view: Option<Fft>,
     ch_on: [bool; 2],

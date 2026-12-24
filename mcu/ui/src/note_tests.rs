@@ -11,6 +11,10 @@ use crate::{Code, Frame, HEIGHT, WIDTH, palette};
 use std::vec::Vec;
 
 /// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
     [
         ("scope", std::boxed::Box::new(crate::main_screen::reference)),
@@ -40,6 +44,10 @@ fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
 const GAP: &str = "";
 const OHM: &str = "\u{3a9}";
 
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+)]
 fn check(note: &Note, want: &str, tone: Tone) {
     assert_eq!(note.text(), Some(want));
     assert_eq!(note.tone(), tone);

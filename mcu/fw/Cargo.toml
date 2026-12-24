@@ -44,3 +44,6 @@ debug-deep = ["debug-cmds", "console/debug-deep"]
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 fpga-model = { path = "../fpga-model" }
 critical-section = "1"   # the host test critical section (host_harness.rs; the cortex-m single-core impl is target only)
+
+[lints]
+workspace = true

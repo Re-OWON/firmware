@@ -38,3 +38,6 @@ install = ["swap"]
 restore = ["swap"]
 # A program above the bootloader that replaces it; not used alone.
 swap = ["rescue"]
+
+[lints]
+workspace = true

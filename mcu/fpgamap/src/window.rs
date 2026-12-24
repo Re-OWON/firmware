@@ -153,7 +153,6 @@ pub fn window_points<B: Bus>(
 // Cold (SCPI read-out only): own section, kept out of the fast-flash hot patterns (see
 // fw/memory.x).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn screen_points_cut<B: Bus>(
     bus: &mut B,

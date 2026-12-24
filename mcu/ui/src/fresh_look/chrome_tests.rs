@@ -98,6 +98,10 @@ fn focus_fills_exactly_its_cell() {
 /// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
 #[test]
+#[expect(
+    clippy::manual_checked_ops,
+    reason = "the test mirrors the production branch on a zero divisor to compute the expected value; checked_div would restate the code under test with the same operation"
+)]
 fn slot_fit_records_overflows() {
     use crate::face::T2;
     use crate::main_screen::{chrome3, look_eng4, timebase_text};
@@ -420,6 +424,10 @@ fn zero_marker_tag_ink_inside_the_tab() {
 /// prefix + unit in the S face on the same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV").
 /// The "Auto" ink in the 2..=41 state pill has as many blank columns left as right.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn fresh_chrome_unit_rule() {
     use crate::main_screen::{LiveText, MainView, Pill, TextBlocks, draw, live};
     let mut inp = marker_input([0, 0], 0, 25);

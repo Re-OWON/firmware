@@ -205,6 +205,10 @@ fn a_wrong_check_value_differs() {
 }
 
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn every_difference_ends_equal() {
     let flash = area();
     let mut good = without_file();
@@ -364,6 +368,10 @@ fn a_broken_cluster_chain_stays_differs() {
 
 /// A restore that finds the file and the calibration unsound writes nothing: an erased or torn master is never copied.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn an_unsound_calibration_writes_nothing() {
     let mut torn = area();
     torn[..2048].fill(0xFF);

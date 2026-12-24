@@ -788,6 +788,10 @@ mod tests {
     /// c0 = -3, c8 = 9 (c8 - c0 = 12), skew = 5, CH1 g = 768, CH2 g = 640, both channels at range
     /// 10.
     #[test]
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn trim_and_skew_arithmetic() {
         let mut cal = Cal::parse(TABLE).unwrap();
         cal.adc_ofs_lo = -3;

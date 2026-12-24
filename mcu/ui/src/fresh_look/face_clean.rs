@@ -244,6 +244,10 @@ fn face_clean() {
 /// XL: over all ordered pairs of the 14 inked XL glyphs, at the pen positions of
 /// `face::text` no two ink pixels touch and every row both glyphs ink has at least 4 empty columns between them.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn xl_shared_row_gap() {
     let glyphs: Vec<(char, i32, Vec<(i32, i32)>)> = "-.0123456789LO"
         .chars()

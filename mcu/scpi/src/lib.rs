@@ -519,6 +519,10 @@ impl From<Error> for UnitError {
 /// Splits at the first ';' or '\n' outside quotes and outside a definite block. A '#' that starts no complete block
 /// and no `#H`/`#Q`/`#B` number ends the scan: the rest of the message is one unit (it gets -161 and nothing of it runs).
 /// Returns (unit, rest after the separator, separator was '\n').
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 fn split_unit(message: &[u8]) -> (&[u8], Option<&[u8]>, bool) {
     let mut i = 0;
     let mut quote: Option<u8> = None;

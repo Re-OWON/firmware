@@ -44,6 +44,10 @@ impl fpga_model::Behaviour for Glass {
             self.strobes += 1;
         }
     }
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+    )]
     fn read(&mut self, reg: u8, _: &fpga_model::Written) -> Option<u16> {
         if reg == SHOT_READY {
             self.reads += 1;

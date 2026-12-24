@@ -320,6 +320,10 @@ impl DrawTarget for Frame {
     /// order. Rows outside this band are skipped (consumed, not written), in-band pixels are written by direct nibble
     /// index (no `Frame::set` per pixel). Same result as the default (`draw_iter` over `points().zip(colors)`): pixels left
     /// of 0 or right of WIDTH are dropped, a short colour iterator ends the fill.
+    #[expect(
+        clippy::explicit_counter_loop,
+        reason = "the loop variable is unused (the colour iterator ends the loop); p is the nibble index of the frame and starts at an offset, so it is not a loop counter"
+    )]
     fn fill_contiguous<I>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error>
     where
         I: IntoIterator<Item = Self::Color>,

@@ -165,7 +165,6 @@ impl Frame {
 }
 
 /// The rows of frame `f`: sample j at pattern / mask bit n - 1 - j; masked samples pattern 0.
-#[allow(clippy::too_many_arguments)]
 const fn rows(
     f: Frame,
     mode: u16,
@@ -631,6 +630,10 @@ mod tests {
     /// the next edge in the slope direction (no idle check), which restarts the grid. Hit at the
     /// N-th sample iff the masked samples equal the pattern; the frame ends there, a UART pair goes
     /// on and compares the latest N samples at every byte end.
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     fn async_hits(r: &SerialRows, slots: &[Vec<bool>], idle0: bool) -> Vec<usize> {
         let (n, h) = (r.samples() as usize, T >> 1);
         let framing = regs::ser_cfg::FRAMING.get(r.cfg);

@@ -481,6 +481,10 @@ fn other_layouts_are_written_directly() {
 /// A record is used for the write it belongs to only: a finished one, one with another image, target or slot, and one
 /// for an address outside the FAT, directories and clusters change nothing at boot.
 #[test]
+#[expect(
+    clippy::redundant_locals,
+    reason = "the test patches a copy of the log; the rebinding as mut makes the copy explicit and keeps the unpatched log for the later cases"
+)]
 fn boot_repeats_an_open_record_only() {
     let mut buf = [0u8; SECTOR];
     let mut c = start(crate::test_drive::drive(), 0);

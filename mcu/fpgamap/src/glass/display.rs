@@ -173,7 +173,6 @@ pub fn capture_compare<F: BandFrame>(
 ) -> ShotCompare {
     #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-    #[allow(clippy::too_many_arguments)]
     // `kick` runs every KICK_PIXELS: the fw also serves USB in it (a whole compare takes seconds; per window it was ~90 ms)
     fn shared<F: BandFrame, B: Bus>(
         bus: &mut B,

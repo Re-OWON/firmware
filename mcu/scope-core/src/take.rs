@@ -1519,6 +1519,10 @@ mod tests {
     /// Shared FFT pops + one-read measure (replays listed as (Measure, Replay, lanes)): (takes in order as (purpose, read, lanes), levels lane). The levels lane has no measure
     /// read 0 take (none at all when it is the only lane on), FFT read 0 runs before measure read 1; without
     /// measure or FFT the order is unchanged (FFT source off = refused by Plan::new).
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn take_list(c: Config) -> (Vec<(Purpose, Read, Vec<Lane>)>, Option<Lane>) {
         let mut p = Plan::new(c).unwrap();
         let mut v: Vec<(Purpose, Read, Vec<Lane>)> = Vec::new();
@@ -2321,6 +2325,10 @@ mod tests {
 
     /// The valid-part setters the fw calls at the display take's READY: none (whole record), a roll record with 1000
     /// written samples, a cut K32 deep record (take_len 1000, take_short 0).
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn ready_setters() -> [(&'static str, fn(&mut Plan)); 3] {
         use crate::acq::Depth;
         fn whole(_: &mut Plan) {}
@@ -3029,6 +3037,10 @@ mod tests {
     /// A run with a 16K FFT take carries the measure takes of at most one lane, the due one; none due =
     /// no measure take (Plan::takes: Display + the 2 FFT reads); the FFT lane not measured = no shared levels pops.
     #[test]
+    #[expect(
+        clippy::unnecessary_literal_unwrap,
+        reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
+    )]
     fn k16_takes_measure_one_due_lane() {
         let m = u32::MAX;
         for src in [FftSource::Ch1, FftSource::Ch2] {
@@ -3170,6 +3182,10 @@ mod tests {
     /// input codes; the other lane due = its own two reads; none due = Display + FFT only. Without `meas_age` and with
     /// a skipped FFT (cut record) the list is the unthinned one.
     #[test]
+    #[expect(
+        clippy::unnecessary_literal_unwrap,
+        reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
+    )]
     fn k8_takes_measure_one_due_lane() {
         let m = u32::MAX;
         for src in [FftSource::Ch1, FftSource::Ch2] {

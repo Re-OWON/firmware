@@ -56,6 +56,10 @@ const NO_PEAK_YET: u16 = 0xFFFE;
 
 impl Trace {
     /// Empty state (the first update is a first run).
+    #[expect(
+        clippy::new_without_default,
+        reason = "the constructor is const and the value is built once into a static; no caller needs Default, and the impl would be dead code in the image"
+    )]
     pub const fn new() -> Self {
         Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0, offset: 0 }
     }

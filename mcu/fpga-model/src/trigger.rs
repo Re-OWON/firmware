@@ -43,7 +43,6 @@ impl TrigSettings {
     }
 
     /// From the row words the firmware writes (0x3F type word, time, holdoff, source, slope, thresholds as u16 words).
-    #[allow(clippy::too_many_arguments)]
     pub fn from_rows(
         type_word: u16,
         time: u32,

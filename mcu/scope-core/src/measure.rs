@@ -374,6 +374,10 @@ pub fn report<W: core::fmt::Write>(
 }
 
 /// A value as one i64 for the statistics: uV at the BNC, ps, mHz (all far below i64::MAX in range).
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 pub fn raw(v: Value) -> i64 {
     match v {
         Value::Uv(x) => x,
@@ -632,6 +636,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn report_fits_one_console_line() {
         struct Buf(std::string::String);
         impl core::fmt::Write for Buf {

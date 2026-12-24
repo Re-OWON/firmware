@@ -527,6 +527,10 @@ impl Sampler {
 
     /// Table sample i (wraps at TABLE_LEN).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[expect(
+        clippy::manual_checked_ops,
+        reason = "the zero length returns the full-scale value, the other case a ramp step; the branch is the domain rule, not a failed division"
+    )]
     pub fn at(&self, i: usize) -> u16 {
         let n = TABLE_LEN as u32;
         let i = (i % TABLE_LEN) as u32;
@@ -1025,6 +1029,10 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::absurd_extreme_comparisons,
+        reason = "c.gain returns the 16-bit gain word, so its half of the line is true by type; it states the field width next to the untyped first operand (band_gain returns i64)"
+    )]
     fn max_mv_at_frequency() {
         let c = cal();
         let f = |mhz: u64| mhz * 1_000_000_000_000;
@@ -1358,6 +1366,10 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     fn points_match_earlier_capture() {
         let mut shapes = std::vec![Shape::Sine];
         for d in [1, 100, 333, 500, 999] {

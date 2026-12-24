@@ -16,3 +16,6 @@ ui = { path = "../ui" }
 scpi = { path = "../scpi", features = ["test-support"] }
 fat = { path = "../fat" }
 fpga-model = { path = "../fpga-model" }
+
+[lints]
+workspace = true

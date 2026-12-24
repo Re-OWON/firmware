@@ -121,6 +121,10 @@ pub fn update(
 
 /// The flag changes from 0 to 1, so the page is erased; its other words are kept. A power cut in between leaves the flag
 /// clear: the next start is this program again.
+#[expect(
+    clippy::chunks_exact_to_as_chunks,
+    reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+)]
 fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
     let page = &mut buf[..PAGE as usize];
     for (word, bytes) in (0..).zip(page.chunks_exact_mut(4)) {

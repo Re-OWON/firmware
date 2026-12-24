@@ -52,6 +52,10 @@ pub fn cos(x: f32) -> f32 {
 }
 
 /// Euler's constant.
+#[expect(
+    clippy::approx_constant,
+    reason = "the literal is the documented value of this table / tolerance, not the mathematical constant; the constant of std is not stable or would change the compared value"
+)]
 const EULER_GAMMA: f32 = 0.577_215_7;
 
 /// (J0, J1, odd Neumann sum) for 0 < x <= 20 by Miller's backward recurrence b(m-1) = 2m/x b(m) - b(m+1),

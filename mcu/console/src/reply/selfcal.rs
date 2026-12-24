@@ -282,6 +282,10 @@ pub fn gain(ch: u8, state: Gain) -> Action {
 /// the pad level), kind 2 = a position without a flat signal `<idx> <reason>` (as `half`). Position idx is at
 /// -70 + 5 idx px; the reply of idx 28 is the last. Host text `SCAL SWEEP ch <ch+1> range <r> run` | `.. pos <idx> even <i>
 /// odd <i>` | `.. pos <idx> fail <reason>`.
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 pub fn sweep(
     ch: u8,
     range: u8,

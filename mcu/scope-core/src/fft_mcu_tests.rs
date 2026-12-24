@@ -132,6 +132,10 @@ fn q31_mul_within_one_of_exact() {
 
 /// The compile-time pass-2 table = the runtime twiddles.
 #[test]
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn row_twiddles_equal_runtime() {
     for m in 1..16 {
         let ta = (m << FUSED) * (QN / M);
@@ -237,6 +241,10 @@ fn row_load_equals_per_element_shift() {
 /// The reference post: one pass over all bins with the column / DC-lobe tests per bin. 16K read 0:
 /// the bins 2k of the folded 8K real path; read 1 also folds the bins 4k + 3 from its outputs 4095
 /// - k (conjugate symmetry of the real record), a second ascending pass.
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M]) {
     // (off, log2_b) of the level base: the arena scale of the read
     let (scale, bins, bin_of): ((i64, u32), usize, fn(usize, u8) -> usize) = match (run.size, read)
@@ -741,6 +749,10 @@ fn pf_round_trip() {
 /// The 16K pass 2 encoder (normalised 32-bit form) == pf_enc of the 64-bit sum of the squares: points of every
 /// magnitude and sign, with the powers of two and their neighbours.
 #[test]
+#[expect(
+    clippy::unusual_byte_groupings,
+    reason = "the literal is an arbitrary test seed; its digit grouping carries no meaning"
+)]
 fn pf_enc_point_equals_pf_enc() {
     let mut next = rng(0x9f0e_17);
     let part = |r: u64, bits: u32| -> i32 {
@@ -1281,6 +1293,10 @@ fn pf_enc_equals_branch_form() {
 }
 
 /// The reference pass 2 pair: one power per bin of both rows (8K: its own product set per bin).
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn pass2_pair_per_bin(
     run: &Run,
     g: &[[i32; 2]; GROUP],

@@ -1144,6 +1144,10 @@ mod tests {
     /// `drawn_change` answers All for a change of any one drawn field, Bar for a new Turned-on minute or the upgrade state,
     /// Same otherwise (the path compares the page too).
     #[test]
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn drawn_change_answers_for_each_drawn_field() {
         let mut base = Menu::new();
         base.path[0] = Some((&SYSTEM_DISPLAY, 1)); // the page with the Turned-on item

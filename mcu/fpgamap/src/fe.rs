@@ -16,6 +16,10 @@ pub trait WriteFe {
 }
 
 impl WriteFe for Fe {
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     fn write<B: Bus>(&self, bus: &mut B, bw_limit: [bool; 2]) {
         // each row group of both channels in turn (CH1 / lane A first): the order of the bus words is the tests' order
         for c in 0..2 {

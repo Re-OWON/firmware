@@ -933,6 +933,10 @@ fn selfcal_running() -> (Unit, u32) {
 }
 
 #[test]
+#[expect(
+    clippy::unnecessary_literal_unwrap,
+    reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
+)]
 fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     let (mut u, due) = selfcal_running();
     // updates before the settle time do not count
@@ -981,6 +985,10 @@ fn selfcal_without_master_ends_no_cal() {
 }
 
 #[test]
+#[expect(
+    clippy::unnecessary_literal_unwrap,
+    reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
+)]
 fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_setup() {
     let stored = Some(fpgamap::selfcal::Correction {
         ends: [[[5; 2]; 16]; 2],
@@ -2194,6 +2202,10 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
 }
 
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
     use crate::selfcal::GainAnswer;
     use fpgamap::gen_settings::{Field, Kind};

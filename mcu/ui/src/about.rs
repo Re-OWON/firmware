@@ -129,6 +129,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn page_stays_inside_its_panel_and_the_text_fits() {
         let f = crate::tests::image(|b| draw(b, &A));
         let mut ink = 0;

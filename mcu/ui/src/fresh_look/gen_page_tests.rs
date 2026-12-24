@@ -524,6 +524,10 @@ impl FitM {
 /// and the lowest-limit shape) with F2 alt on / off shows every value (repdigits 1..9 of each digit count, both signs, the
 /// limits) at every cursor digit; plus the non-numeric texts. Run with `--nocapture` to read the list.
 #[test]
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 fn slot_fit_list() {
     use crate::face::T2;
     use fpgamap::gen_settings::{TYPE_COUNT, type_name};

@@ -15,3 +15,6 @@ usb-device = "0.3.3"
 critical-section = { version = "1", features = ["std"] }
 # the storage-reset test: the drive class of the app and of the rescue, on the register model
 usbd-storage = { version = "4.0.0", features = ["scsi", "bbb"] }
+
+[lints]
+workspace = true

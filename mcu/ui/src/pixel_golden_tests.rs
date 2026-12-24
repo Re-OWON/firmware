@@ -92,6 +92,10 @@ fn menu_after(keys: &[Key]) -> Menu {
 
 /// Every page of every menu level under `user`'s choices, the menu open over the scope screen. Reached with the path
 /// code (`[top + 1, page, slot, page, slot, page]`, the way the keys reach it). `only` keeps the states whose name has it.
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -> Vec<Case> {
     use crate::menu::{Item, MenuDef, PATH_END, TOP, shown_page_for};
     fn walk(
@@ -460,6 +464,10 @@ fn dmm_cases() -> Vec<Case> {
 
 /// The generator page: every shape, the modulation modes, the ARB preview (built-in, loaded file, no table), the row
 /// cursor, the output state, the menus over it.
+#[expect(
+    clippy::vec_init_then_push,
+    reason = "the test appends the golden cases one by one, each with its own check in between; a vec! literal would lose that"
+)]
 fn gen_cases() -> Vec<Case> {
     use fpgamap::gen::{self, Arb, Gen, Shape};
     use fpgamap::gen_settings::{Kind, ModMode};

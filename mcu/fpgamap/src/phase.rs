@@ -55,6 +55,10 @@ pub const SCAN_TB: u8 = 15;
 /// holdoff, no XY, whatever the user has set: segments would judge all 64 phases on one record, a low-pass would shrink the
 /// glitch codes below LIMIT, a long holdoff would outlast the record wait). Only the bandwidth limit is the user's: the scan
 /// calibrates on that front end path (`ScanHost::cal(bw_limit)`).
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 pub fn scan_setup(user: &crate::start::Setup) -> crate::start::Setup {
     let mut s = crate::start::Setup::default();
     s.bw_limit = user.bw_limit;

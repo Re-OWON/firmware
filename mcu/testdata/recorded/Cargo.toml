@@ -7,3 +7,6 @@ description = "Test attribute for host tests that need a recording which is not 
 
 [lib]
 proc-macro = true
+
+[lints]
+workspace = true

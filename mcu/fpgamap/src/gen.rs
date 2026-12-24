@@ -564,6 +564,10 @@ mod tests {
     /// Wrap proof (a): the streamed upload (placeholder, points 1..1023, point 0 through the address wrap)
     /// leaves every stored point and jump flag equal to `point` over the same samples, and ends as `apply` does.
     #[test]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     fn streamed_upload_wraps_to_point_0() {
         let c = cal();
         let g = Gen { load: Load::HighZ, ..Gen::default() };

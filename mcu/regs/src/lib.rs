@@ -426,6 +426,10 @@ mod tests {
 
     /// The generated N-row read, 3-word write, pairs, image kinds and SPI1 map.
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn wide_rows_pairs_and_constants() {
         let mut b = Log::default();
         GEN_PHASE.write(&mut b, 0x0001_2345_6789_ABCDu64);

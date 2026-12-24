@@ -472,6 +472,10 @@ fn middle(s: &Span) -> f64 {
 
 /// The columns 100 ..= 200 follow the line of `slope` codes per column through code 0 at column `cross`, to 1.5 codes: the
 /// rounding of a point, half a column of the joined trace and half an output of the skip.
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn check_line(what: &str, lane: &[Span; SPAN_COLS], cross: f64, slope: f64) {
     for k in 100..=200 {
         let (got, want) = (middle(&lane[k]), (k as f64 - cross) * slope);
@@ -1126,6 +1130,10 @@ fn between_samples(
 /// level up to 1.5 samples before its trigger sample or 1 after it, the record ends `after` samples after the trigger.
 /// Lanes in both styles and Math.
 #[test]
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
     let mut bad = Vec::new();
     let mut shifts = std::collections::BTreeSet::new();

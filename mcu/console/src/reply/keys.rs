@@ -319,6 +319,10 @@ pub fn setup2(s: &Setup2) -> Action {
 }
 
 /// What `SETUP3?` reads back, the detail of the held states `SETUP2?` flags (each is its default while the state is not up).
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 pub struct Setup3<'a> {
     /// `ui::menu::Menu::path_code`.
     pub path: [u8; 6],

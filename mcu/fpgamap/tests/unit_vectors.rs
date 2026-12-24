@@ -316,6 +316,10 @@ fn gen_unit_vectors() {
 /// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D rows there either.
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn gen_measure_vs_truth() {
     use fpgamap::meas_stream::{Levels, Levels2, Timing};
     use fpgamap::measure::{self, Kind, StatsRaw, Update, Value};

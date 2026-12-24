@@ -293,6 +293,10 @@ fn compute_pending_does_not_hold_the_start() {
 /// `compute_in_wait`: only with a compute pending, the run at a READY wait, no compute step yet in this pass and at
 /// most WAIT_COMPUTE_US of shadow time so far.
 #[test]
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+)]
 fn compute_in_wait_truth_table() {
     use crate::shadow_loop::{WAIT_COMPUTE_US, compute_in_wait};
     use fpgamap::shadow::{DEFER_TAG, TAKE_TAG};

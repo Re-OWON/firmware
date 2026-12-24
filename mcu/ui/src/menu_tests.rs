@@ -643,6 +643,10 @@ fn measure_f3_opens_the_fft_menu() {
 /// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (the console FFT
 /// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn fft_menu_items_write_the_view_fields() {
     use Key::*;
     use fpgamap::fft::{Fft, Mode, Window, view_take};
@@ -3116,7 +3120,10 @@ fn field_menu(path: &[Key]) -> Menu {
 
 /// What a Field step leaves (the step's event, the user model, the FFT options, the note, the open menu and
 /// page, the peek shown): two menus that compare equal here draw and apply the same.
-#[allow(clippy::type_complexity)]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn field_after(
     m: &Menu,
     e: Event,
@@ -3141,6 +3148,10 @@ fn field_after(
 /// Task 1: a press on a Field slot with a list acts as before (same Event) and opens the peek list over the
 /// slot: entries = the item's options, current = the option the slot shows; Segment (no list) opens none.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn field_press_opens_the_peek_with_its_options() {
     use Key::*;
     let seg = SegShown { count: 1, max: 16, held: false, finished: 0, k: 0, ts_clocks: 0 };
