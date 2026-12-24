@@ -1012,6 +1012,39 @@ mod tests {
         assert!(read.is_some() && read < shown, "FIFO read {read:?}, trace shown {shown:?}");
     }
 
+    /// A panel key pressed at its pin (PC14 low) is scanned by the pass and changes the screen; a
+    /// panel at rest does not.
+    #[test]
+    fn fwhost_a_pressed_panel_key_changes_the_screen() {
+        const PC14: u16 = 1 << 14;
+        let overlay = fpgamap::glass::display::OVERLAY_DATA_ADDR;
+        let mut h = Harness::boot(drive_with(&[]));
+        h.passes(100);
+        for (levels, changes) in [(0xFFFF, false), (!PC14, true)] {
+            h.s.hw.fpga.ungated().0.clear_log();
+            h.s.hw.gpioc.host_set_levels(levels);
+            h.passes(PASSES_PER_LINE);
+            let words = h.s.hw.fpga.ungated().0.writes_to(overlay);
+            assert_eq!(words != 0, changes, "levels {levels:04X}: {words} words");
+        }
+    }
+
+    /// The Mode key reaches the DMM screen and opens the link; after the next Mode key the leave plan
+    /// runs to its end and the link closes.
+    #[test]
+    fn fwhost_the_mode_key_opens_and_closes_the_dmm_link() {
+        const LEAVE_PASSES: u32 = 3000 / PASS_MS;
+        let mut h = Harness::boot(drive_with(&[]));
+        assert!(!h.s.hw.dmm.is_open());
+        h.line("KEY MODE");
+        assert!(h.s.hw.dmm.is_open());
+        assert_eq!(h.s.ui.dmm_ui.link, dmm::Link::Starting);
+        h.line("KEY MODE");
+        assert_eq!(h.s.ui.dmm_ui.link, dmm::Link::Off);
+        h.passes(LEAVE_PASSES);
+        assert!(!h.s.hw.dmm.is_open(), "the leave plan has ended");
+    }
+
     /// One USBTMC query over the passes: the message out, the request for the reply, the reply in.
     #[test]
     fn fwhost_a_usbtmc_query_is_answered() {
