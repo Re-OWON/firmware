@@ -45,6 +45,11 @@ unsafe extern "C" {
     static _stack_guard_size: u8;
 }
 
+/// End of the stack (exclusive): the initial stack pointer.
+pub(crate) fn stack_top() -> u32 {
+    core::ptr::addr_of!(_stack_start) as u32
+}
+
 /// Guard size in bytes (memory.x `_stack_guard_size`).
 #[cfg(not(test))]
 fn guard_size() -> u32 {
@@ -87,7 +92,7 @@ pub fn enable(mpu: &mut cortex_m::peripheral::MPU) {
 /// most = a few hundred us, so only on a `LOOP?` query.
 pub fn stack_free() -> (u32, u32) {
     let base = STACK_GUARD.load(Ordering::Relaxed);
-    let top = core::ptr::addr_of!(_stack_start) as u32;
+    let top = stack_top();
     if base == 0 {
         return (0, 0); // guard not enabled yet
     }

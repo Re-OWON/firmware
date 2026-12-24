@@ -59,6 +59,7 @@ pub(super) fn console_device(
         DeviceCmd::DmmPwr(on) => {
             if hw.dmm.raw_power(on, &mut hw.fpga) { console::reply_lit(console::lit!(b"DMMPWR OK")) } else { console::reply_lit(console::lit!(b"ERR DMMPWR link closed")) }
         }
+        DeviceCmd::Crash => crash_reply(),
         DeviceCmd::Uptime => reply::uptime(hw.uptime.ms(), hw.reset_flags, crate::fault::debugger_seen()),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::Hang => match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
@@ -237,5 +238,29 @@ pub(crate) fn console_arm(disk: &mut msc::Disk, armed: bool, kick: &mut dyn FnMu
         Ok(()) if armed => console::reply_lit(console::lit!(b"ARMED")),
         Ok(()) => console::reply_lit(console::lit!(b"DISARMED")),
         Err(e) => console::reply(e.trim_ascii_start()),
+    }
+}
+
+#[cfg(test)]
+fn crash_reply() -> Action {
+    reply::crash_none() // FWHOST: no preserved RAM on the host
+}
+
+/// `CRASH?`: the crash record decoded (app::diag::crash_of). The record is read, not erased.
+#[cfg(not(test))]
+fn crash_reply() -> Action {
+    use app::diag::{crash_of, Crash, FAULT_RECORD_WORDS};
+    use core::ptr::{addr_of, read_volatile};
+    let mut words = [0u32; FAULT_RECORD_WORDS];
+    let rec = addr_of!(crate::fault::FAULT_RECORD) as *const u32;
+    for (i, w) in words.iter_mut().enumerate() {
+        // SAFETY: FAULT_RECORD is FAULT_RECORD_WORDS aligned words; volatile because its content
+        // survives a reset, unknown to the compiler.
+        *w = unsafe { read_volatile(rec.add(i)) };
+    }
+    match crash_of(&words) {
+        Crash::None => reply::crash_none(),
+        Crash::Panic { calls } => reply::crash_panic(&calls),
+        Crash::Fault { kind, pc, lr, cfsr, irq } => reply::crash_fault(kind, irq, pc, lr, cfsr),
     }
 }

@@ -9,7 +9,7 @@ mod garbage;
 
 /// Command heads and forms of the grammar (the lines tests.rs sends, valid and refused).
 const HEADS: &[&str] = &[
-    "ACQ", "ARM", "BAT?", "BAT FORCE", "BL", "DECODE?", "DISARM", "DMA?", "DMM?", "DMMPWR", "DMMUI", "ETS?",
+    "ACQ", "ARM", "BAT?", "BAT FORCE", "BL", "CRASH?", "DECODE?", "DISARM", "DMA?", "DMM?", "DMMPWR", "DMMUI", "ETS?",
     "FE?", "FFT?", "FFT", "FLAG?", "FOCUS", "FPGA?", "FRAME?", "GEN?", "GEN", "GENUI", "GENZ", "HANG", "ID?", "KEY?", "KEY",
     "KEY RIGHT HOLD", "LOOP?", "LOOP BANDS?", "LOOP BINS?", "LOOP CLEAR", "LOOP EV?", "LOOP NS?", "LOOP READY?", "LOOP STAGES?", "LOOP STEPS?",
     "LOOP SUMS?", "LOOP SWEEP?", "MASK?", "MEAS?", "NOTE", "NOTE?", "PHASE", "PHASE DEFER", "PHASE LOG?", "PHASE SCAN", "PIX?",

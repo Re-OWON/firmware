@@ -7,7 +7,7 @@ forms and replies are documented on the `Action` variants in `src/lib.rs`; the f
 
 | Build | Feature set | Grammar |
 |---|---|---|
-| rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? FLAG? BAT? UP? ARM DISARM REBOOT FPGA? S1ID? S1CRC? S1E S1W RELOAD [A\|B] |
+| rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? FLAG? BAT? UP? CRASH? ARM DISARM REBOOT FPGA? S1ID? S1CRC? S1E S1W RELOAD [A\|B] |
 | default image | `debug-cmds` + `debug-deep` (fw default) | every command |
 | without the deep tail | `--no-default-features --features debug-cmds` | rescue set + the debug set |
 

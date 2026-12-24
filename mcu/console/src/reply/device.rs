@@ -1,4 +1,4 @@
-//! Device replies: `FLAG?`, `DMM?`, `DMMUI?`, `UP?`, `HANG`, `GENZ`, `BL`, `KEY?`, `BAT`, `BAT FORCE`.
+//! Device replies: `FLAG?`, `DMM?`, `DMMUI?`, `UP?`, `CRASH?`, `HANG`, `GENZ`, `BL`, `KEY?`, `BAT`, `BAT FORCE`.
 use super::{line, raw};
 use crate::{Action, Line};
 use core::fmt::Write;
@@ -144,6 +144,32 @@ pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> Action {
     })
 }
 
+/// `CRASH none`: no valid crash record.
+pub fn crash_none() -> Action {
+    crate::reply_lit(crate::lit!(b"CRASH none"))
+}
+
+/// `CRASH panic [<hex>..]`: the calls that led to the panic, innermost first; a 0 is no call.
+pub fn crash_panic(calls: &[u32]) -> Action {
+    line(|out| {
+        let _ = out.write_str("CRASH panic");
+        for call in calls.iter().filter(|&&call| call != 0) {
+            let _ = write!(out, " {:#010x}", call);
+        }
+    })
+}
+
+/// `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>`: a fault record (`irq` only for `IRQ?`).
+pub fn crash_fault(kind: &str, irq: Option<i32>, pc: u32, lr: u32, cfsr: u32) -> Action {
+    line(|out| {
+        let _ = write!(out, "CRASH {} ", kind);
+        if let Some(n) = irq {
+            let _ = write!(out, "irq {} ", n);
+        }
+        let _ = write!(out, "pc {:#010x} lr {:#010x} cfsr {:#010x}", pc, lr, cfsr);
+    })
+}
+
 /// `HANG` refusal by the debugger state (`attached` = DHCSR C_DEBUGEN, `used` = DBGMCU_CR FWDGT_HOLD); `None` = the
 /// hang may run. Asked at the command and again when the spin starts (fw console_cmd/device.rs).
 pub fn hang_refusal(attached: bool, used: bool) -> Option<Action> {
@@ -257,6 +283,37 @@ mod tests {
         assert_eq!(text(keys(0x1ff, None, u32::MAX, 255)), "%KEYW 1ff 0 0 -1 ff\r\n");
         assert_eq!(text(battery_force(Some(3300))), "BAT FORCE 3300\r\n");
         assert_eq!(text(battery_force(None)), "BAT FORCE 0\r\n");
+    }
+
+    #[test]
+    fn crash_text() {
+        assert_eq!(text(crash_none()), "CRASH none\r\n");
+        assert_eq!(text(crash_panic(&[0x0801_0000, 0x0802_0002, 0, 0, 0])), "CRASH panic 0x08010000 0x08020002\r\n");
+        assert_eq!(text(crash_panic(&[0; 5])), "CRASH panic\r\n");
+        assert_eq!(text(crash_fault("HFLT", None, 0x0800_1234, 0x0800_2001, 0x82)),
+                   "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n");
+        assert_eq!(text(crash_fault("IRQ?", Some(-1), 0, 0, 0)),
+                   "CRASH IRQ? irq -1 pc 0x00000000 lr 0x00000000 cfsr 0x00000000\r\n");
+    }
+
+    /// Record -> reply line per kind, as the fw handler does it (`crash_reply`).
+    #[test]
+    fn crash_record_to_line() {
+        use app::diag::*;
+        let st = FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
+        let reply = |w: &[u32; FAULT_RECORD_WORDS]| match crash_of(w) {
+            Crash::None => crash_none(),
+            Crash::Panic { calls } => crash_panic(&calls),
+            Crash::Fault { kind, pc, lr, cfsr, irq } => crash_fault(kind, irq, pc, lr, cfsr),
+        };
+        let calls = [0x0801_0000, 0x0802_0000, 0x0803_0000, 0x0804_0000, 0x0805_0000];
+        assert_eq!(text(reply(&panic_record(calls, 0x2000_1000, st))),
+                   "CRASH panic 0x08010000 0x08020000 0x08030000 0x08040000 0x08050000\r\n");
+        assert_eq!(text(reply(&frame_record(KIND_HARDFAULT, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, st))),
+                   "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n");
+        assert_eq!(text(reply(&plain_record(KIND_UNHANDLED_IRQ, 5, 0x2000_1000, st))),
+                   "CRASH IRQ? irq 5 pc 0x00000000 lr 0x00000000 cfsr 0x00000082\r\n");
+        assert_eq!(text(reply(&[0xdead_beef; FAULT_RECORD_WORDS])), "CRASH none\r\n");
     }
 
     #[test]

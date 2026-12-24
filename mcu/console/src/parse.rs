@@ -79,6 +79,7 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         FLAG => Action::Device(DeviceCmd::Flag),
         BAT => Action::Device(DeviceCmd::Battery),
         UP => Action::Device(DeviceCmd::Uptime),
+        CRASH => Action::Device(DeviceCmd::Crash),
         ARM => Action::Device(DeviceCmd::Arm(true)),
         DISARM => Action::Device(DeviceCmd::Arm(false)),
         REBOOT => Action::Device(DeviceCmd::Reboot),
