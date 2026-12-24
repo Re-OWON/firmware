@@ -38,7 +38,7 @@ impl<'a, 'b> Drive<'a, 'b> {
         Drive { flash, port, kick, msc: None, pending: 0, table_open: false, data: 0 }
     }
 
-    /// A flash passed its ID check at start (false: every file access notes "No drive").
+    /// A flash passed its ID check at start (false: every file access ends NoDrive).
     pub fn present(&self) -> bool {
         self.flash.is_some()
     }

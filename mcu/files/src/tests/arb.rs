@@ -4,8 +4,8 @@
 //! samples.
 extern crate std;
 use super::{file, ram, without, Ram};
-use crate::arb::{samples_of, ArbLoad, ArbPass, Link, Parser, Start, Take, ARB_FILE_NAMES, BAD_FILE, BUSY, NO_FILE};
-use crate::{LEND_DEADLINE_MS, SECTOR};
+use crate::arb::{samples_of, ArbLoad, ArbPass, Link, Parser, Start, Take, ARB_FILE_NAMES};
+use crate::{FileResult, LEND_DEADLINE_MS, SECTOR};
 use fat::Volume;
 use fpgamap::gen::{self, point, Gen, GenCal, Load, POINTS, TABLE_LEN};
 use fpgamap::regs::addr;
@@ -54,7 +54,7 @@ fn points(s: &[u16]) -> Vec<Option<(u16, u8)>> {
     (0..POINTS).map(|k| Some(point(|i| s[i], k))).collect()
 }
 
-fn mem_samples(text: &[u8]) -> Result<Vec<u16>, &'static str> {
+fn mem_samples(text: &[u8]) -> Result<Vec<u16>, FileResult> {
     let mut out = vec![0u16; TABLE_LEN];
     let mut next = 0;
     samples_of(text, |i, c| {
@@ -88,7 +88,7 @@ fn lines(vals: &[i64], end: &str) -> Vec<u8> {
 }
 
 /// Start slot `slot` and poll every `step_ms` until it ends (finish on Ready); `each` = the drive script per pass.
-fn load(d: &mut Ram, b: &mut Bus, slot: u8, step_ms: u32, mut each: impl FnMut(&mut Ram, u32)) -> (Result<(), &'static str>, u32) {
+fn load(d: &mut Ram, b: &mut Bus, slot: u8, step_ms: u32, mut each: impl FnMut(&mut Ram, u32)) -> (Result<(), FileResult>, u32) {
     let mut job = ArbLoad::new();
     assert_eq!(job.start(d, b, slot), Start::Started);
     assert!(job.active());
@@ -189,23 +189,23 @@ fn arb_number_forms_lines_and_fields() {
         assert_eq!(got.unwrap(), want, "{}", String::from_utf8_lossy(text));
     }
     // 9 significant digits kept: 1234567891 and 1234567899 read equal
-    assert_eq!(mem_samples(b"1234567891\n1234567899\n"), Err(BAD_FILE));
+    assert_eq!(mem_samples(b"1234567891\n1234567899\n"), Err(FileResult::BadFile));
     assert_eq!(mem_samples(b"1.5e300\n-2.5e-300\n").unwrap(), reference(&[1, 0]));
 }
 
 #[test]
 fn arb_bad_counts_and_ranges() {
     for text in [&b""[..], b"5\n", b"header\nx\n", b"7\n7\n7.0\n70e-1\n"] {
-        assert_eq!(mem_samples(text), Err(BAD_FILE), "{}", String::from_utf8_lossy(text));
+        assert_eq!(mem_samples(text), Err(FileResult::BadFile), "{}", String::from_utf8_lossy(text));
     }
     let vals: Vec<i64> = (0..65_537).map(|i| i % 3).collect();
     let text = lines(&vals, "\n");
-    assert_eq!(mem_samples(&text), Err(BAD_FILE), "N > 65536");
+    assert_eq!(mem_samples(&text), Err(FileResult::BadFile), "N > 65536");
     for (name_text, slot) in [(&b""[..], 2u8), (b"5\r\n", 3), (b"7\n7\n", 4), (&text[..], 5)] {
         let (mut d, mut b) = (ram(), Bus::default());
         put(&mut d, ARB_FILE_NAMES[usize::from(slot - 1)], name_text);
         let (r, _) = load(&mut d, &mut b, slot, 10, |_, _| {});
-        assert_eq!(r, Err(BAD_FILE));
+        assert_eq!(r, Err(FileResult::BadFile));
         assert_eq!(b.writes(), [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0), (addr::CMD_GEN_APPLY, 1)], "pass 1 fails: no table word");
     }
 }
@@ -333,7 +333,7 @@ fn arb_job_missing_busy_gone() {
     put(&mut d, "ARB7.CSV", STAIR);
     d.refuse = true;
     let (r, ms) = load(&mut d, &mut b, 7, 100, |_, _| {});
-    assert_eq!((r, ms), (Err(BUSY), LEND_DEADLINE_MS));
+    assert_eq!((r, ms), (Err(FileResult::Busy), LEND_DEADLINE_MS));
     // the host lets go before the deadline: the load goes on
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB7.CSV", STAIR);
@@ -350,7 +350,7 @@ fn arb_job_missing_busy_gone() {
             without(d, "ARB8.CSV");
         }
     });
-    assert_eq!(r, Err(BAD_FILE));
+    assert_eq!(r, Err(FileResult::BadFile));
     assert!(b.writes().iter().any(|&(x, _)| x == addr::GEN_DATA), "pass 2 had begun");
     let before = gen();
     gen::apply(&mut b, &cal, &before, &mut gen::Applied::default());
@@ -364,7 +364,7 @@ fn arb_job_missing_busy_gone() {
             put(d, "ARB8.CSV", b"1\n2\n3\n");
         }
     });
-    assert_eq!(r, Err(BAD_FILE));
+    assert_eq!(r, Err(FileResult::BadFile));
     let _ = SECTOR;
 }
 
@@ -422,7 +422,6 @@ fn arb_link_request_rendered_running() {
     assert!(l.running());
     l.set_running(false);
     assert!(!l.running());
-    assert_eq!(NO_FILE, "No file");
 }
 
 /// Two Type changes before one files pass (a panel key in `pass_keys`, then
@@ -523,7 +522,7 @@ fn arb_abort_then_a_whole_table_plays() {
         match job.poll(&mut d, &mut b, ms) {
             ArbPass::Pending => ms += 10,
             ArbPass::Ready => break,
-            ArbPass::Failed(n) => panic!("{n}"),
+            ArbPass::Failed(n) => panic!("{n:?}"),
         }
     }
     assert!(job.finish(&mut b, &cal, &gen(), true, &mut gen::Applied::default()).is_some());
@@ -579,7 +578,7 @@ fn load_leaves_the_preview_table() {
             r => break r,
         }
     };
-    assert_eq!(r, ArbPass::Failed(BAD_FILE));
+    assert_eq!(r, ArbPass::Failed(FileResult::BadFile));
     assert_eq!(job.preview().slot(), 0);
 }
 

@@ -15,7 +15,7 @@ fn csv_save_writes_the_fpgamap_text() {
             csv.get_or_insert(io.text());
         }
     });
-    assert_eq!((o.note, o.name), ("Saved", "WAVE2.CSV"));
+    assert_eq!((o.note, o.name), (FileResult::Saved, "WAVE2.CSV"));
     let csv = csv.expect("rows read in");
     // the default setup reads a Zip window: one row per (max, min) pair = the pair's mean, rounded
     // half up
@@ -34,7 +34,7 @@ fn csv_save_replaces_an_old_export() {
         let mut io = CsvIo::new();
         assert!(io.request(&mut b, readout(), 2, 0, 10, Some(&setup), None, 0, REC).is_none());
         let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
-        assert_eq!(o.note, "Saved");
+        assert_eq!(o.note, FileResult::Saved);
     }
     assert!(file(&mut d, "WAVE3.CSV").is_some());
 }
@@ -47,7 +47,7 @@ fn lend_refused_past_the_deadline_is_busy_and_writes_nothing() {
     d.refuse = true;
     assert!(io.request(&mut b, readout(), 0, 0, 10, Some(&setup), None, 0, REC).is_none());
     let (o, ms) = run(&mut io, &mut b, &mut d, &setup, 0, 100, |_, _| {});
-    assert_eq!(o.note, "Busy");
+    assert_eq!(o.note, FileResult::Busy);
     // first pass: rows read in; second pass: the first refused lend (ms 100)
     assert_eq!(ms, 100 + LEND_DEADLINE_MS);
     assert!(d.d == image, "no lend, no write");
@@ -70,7 +70,7 @@ fn lend_refused_mid_file_removes_the_partial_file() {
         }
     });
     assert_eq!(removing, 1);
-    assert_eq!(o.note, "Busy");
+    assert_eq!(o.note, FileResult::Busy);
     assert!(file(&mut d, "WAVE4.CSV").is_none(), "no partial WAVE4.CSV left");
 }
 
@@ -83,16 +83,16 @@ fn no_drive_no_data_ch_off_and_busy_claim() {
     assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none());
     // a second request while one runs: Busy at once, the running save untouched
     let busy = io.request(&mut b, ro, 5, 0, 10, Some(&setup), None, 5, REC).expect("refused");
-    assert_eq!((busy.note, busy.name), ("Busy", "WAVE6.CSV"));
+    assert_eq!((busy.note, busy.name), (FileResult::Busy, "WAVE6.CSV"));
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 10, 10, |_, _| {});
-    assert_eq!((o.note, o.name), ("No drive", "WAVE1.CSV"));
+    assert_eq!((o.note, o.name), (FileResult::NoDrive, "WAVE1.CSV"));
     // no acquisition setup: No data at once (the claim given back: the next request claims)
     let o = io.request(&mut b, ro, 0, 0, 10, None, None, 0, REC).expect("at once");
-    assert_eq!(o.note, "No data");
+    assert_eq!(o.note, FileResult::NoData);
     let mut off = Setup::default();
     off.ch[1].on = false;
     let o = io.request(&mut b, ro, 0, 1, 10, Some(&off), None, 0, REC).expect("at once");
-    assert_eq!(o.note, "CH off");
+    assert_eq!(o.note, FileResult::ChannelOff);
     assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none(), "the claim is free again");
 }
 
@@ -106,7 +106,7 @@ fn a_directory_under_the_name_is_exists() {
     v.mkdir(&mut d, &mut s, "", "WAVE5.CSV").unwrap();
     assert!(io.request(&mut b, readout(), 4, 0, 10, Some(&setup), None, 0, REC).is_none());
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
-    assert_eq!(o.note, "Exists");
+    assert_eq!(o.note, FileResult::Exists);
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn a_full_drive_is_full_and_keeps_the_old_export() {
     let image = d.d.clone();
     assert!(io.request(&mut b, readout(), 6, 0, 10, Some(&setup), None, 0, REC).is_none());
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
-    assert_eq!(o.note, "Full");
+    assert_eq!(o.note, FileResult::Full);
     assert!(d.d == image, "nothing written");
 }
 
@@ -169,7 +169,7 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
             break o;
         }
     };
-    assert_eq!((o.note, o.name), ("Saved", name.as_str()));
+    assert_eq!((o.note, o.name), (FileResult::Saved, name.as_str()));
     let want = text(&fpgamap::csv::Csv { samples: &lane, ..header });
     let got = file(&mut d, &name).unwrap();
     assert!(want.len() > 8 * SECTOR as usize, "{depth:?}: a many-cluster file ({} bytes)", want.len());

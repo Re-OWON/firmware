@@ -54,7 +54,7 @@ fn setting_put_end(ui: &mut UiState, files: &mut FileState, ms: u32) {
         if written {
             n.setting_saved(ms, slot);
         } else {
-            n.file_result(ms, "Error", "");
+            n.file_result(ms, ui::note::FileResult::WriteError, "");
         }
     });
     ui.redraw.request();
@@ -85,9 +85,8 @@ fn files_body(
             if let Some(w) = end.menu {
                 acq.app.apply_ref_menu(w);
             }
-            let note = end.note;
             ui.redraw.request();
-            ui.menu.set_note(ui::menu::Act::SaveReference, note);
+            ui.menu.set_note(ui::menu::Act::SaveReference, end.note.text());
             pending.loop_exempt = true; // a file write (as a settings save)
         }
     }
@@ -176,7 +175,7 @@ fn render_failed(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, ui: &mut UiSt
 
 /// One pass of a running data log: a mode change away from the logged mode stops it, a due row is
 /// built (the only per-interval work) and queued, the writer steps (a sector write only when its flush policy says so),
-/// the end shows its note (menu item note in scope mode, the DMM note line in DMM mode).
+/// the end shows its word (menu item box in scope mode, the DMM note line in DMM mode).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
@@ -205,7 +204,13 @@ fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut Us
     let mut drive = store.drive(kick, &mut usb.disk);
     if let Some((note, _written)) = files.log.poll(&mut drive, ms) {
         acq.app.set_log_running(false);
-        log_note(ui, source == Source::Dmm, ui::menu::Act::LogStart, note);
+        if note == files::FileResult::NotUsable && source != Source::Dmm {
+            // the word is wider than the item box
+            ui.menu.clear_note(ui::menu::Act::LogStart);
+            file_result_note(ui, ms, note, "");
+        } else {
+            log_note(ui, source == Source::Dmm, ui::menu::Act::LogStart, note.word());
+        }
         ui.redraw.request();
     }
 }
@@ -218,7 +223,7 @@ fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut Us
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn arb_requests(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {
-    use files::arb::{Start, BUSY, NO_FILE};
+    use files::{arb::Start, FileResult};
     let take = acq.acquire.arb_link().take(files.arb.active());
     if take.abort {
         files.arb.abort();
@@ -232,11 +237,11 @@ fn arb_requests(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, 
         Start::Started => {}
         Start::Missing => {
             arb_revert(acq, fpga, take.abort || take.stale);
-            file_result_note(ui, ms, NO_FILE, files::arb::ARB_FILE_NAMES[usize::from(slot.clamp(1, 8) - 1)]);
+            file_result_note(ui, ms, FileResult::NoFile, files::arb::ARB_FILE_NAMES[usize::from(slot.clamp(1, 8) - 1)]);
             ui.redraw.request();
         }
         Start::Busy => {
-            file_result_note(ui, ms, BUSY, files.arb.name());
+            file_result_note(ui, ms, FileResult::Busy, files.arb.name());
             ui.redraw.request();
         }
     }
@@ -273,7 +278,7 @@ pub(crate) fn arb_reload_end(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, u
     }
     files.arb.abort();
     arb_revert(acq, fpga, true);
-    file_result_note(ui, ms, files::arb::BAD_FILE, files.arb.name());
+    file_result_note(ui, ms, files::FileResult::BadFile, files.arb.name());
     ui.redraw.request();
 }
 
@@ -302,7 +307,7 @@ pub(crate) fn arb_start(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Sto
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn arb_step(store: Store<'_>, fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, kick: &mut dyn FnMut(), ms: u32) {
-    use files::arb::{ArbPass, BAD_FILE};
+    use files::{arb::ArbPass, FileResult};
     let mut drive = store.drive(kick, &mut usb.disk);
     let note = match files.arb.poll(&mut drive, fpga, ms) {
         ArbPass::Pending => return,
@@ -317,7 +322,7 @@ fn arb_step(store: Store<'_>, fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, 
                 return;
             }
             files.arb.abort();
-            BAD_FILE
+            FileResult::BadFile
         }
         ArbPass::Failed(note) => note,
     };

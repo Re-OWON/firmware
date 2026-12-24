@@ -5,7 +5,7 @@
 //! deep / held roll record its written part; streamed by fpgamap::csv::RecordExport) and display
 //! window (every other save: <= WIN_MAX read-out points). The steps follow the imports.
 
-use crate::{FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
+use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
 use fat::Sector;
 use fpgamap::acquire::RecordView;
 use fpgamap::csv::{Csv, RecordExport};
@@ -174,15 +174,15 @@ impl CsvIo {
         let name = NAMES[(number as usize).min(NAMES.len() - 1)];
         let Some(claim) = readout.claim(Holder::Csv) else {
             // a press while one runs gets a note (the running save answers when done).
-            return Some(Outcome::new("Busy", name, ms, ms, SaveTail::Bytes(0)));
+            return Some(Outcome::new(FileResult::Busy, name, ms, ms, SaveTail::Bytes(0)));
         };
         self.save.begin(name, ms);
         let ch = ch & 1;
         let Some(setup) = setup else {
-            return Some(self.save.outcome("No data", ms, SaveTail::Bytes(0))); // no clean-image acquisition
+            return Some(self.save.outcome(FileResult::NoData, ms, SaveTail::Bytes(0))); // no clean-image acquisition
         };
         if !setup.ch[ch].on {
-            return Some(self.save.outcome("CH off", ms, SaveTail::Bytes(0)));
+            return Some(self.save.outcome(FileResult::ChannelOff, ms, SaveTail::Bytes(0)));
         }
         self.claim = Some(claim);
         self.setup = Some(*setup);
@@ -237,7 +237,7 @@ impl CsvIo {
         };
         if !took {
             // no take
-            return Some(self.finish(fpga, "No data", ms, 0));
+            return Some(self.finish(fpga, FileResult::NoData, ms, 0));
         }
         self.gen = self.rec.gen;
         self.save.source();
@@ -252,7 +252,7 @@ impl CsvIo {
     }
 
     /// of the shown setup back (start::display_window, as the shadow's restore); idle; the outcome.
-    fn finish<B: Bus>(&mut self, fpga: &mut B, note: &'static str, ms: u32, len: u32) -> Outcome {
+    fn finish<B: Bus>(&mut self, fpga: &mut B, note: FileResult, ms: u32, len: u32) -> Outcome {
         self.end_take(fpga);
         self.save.end();
         self.csv.samples = &[]; // the rows borrow the claim's buffer (`read_pass`)
@@ -271,7 +271,7 @@ impl CsvIo {
     /// window-path take still without READY, or a whole-record one); with no file of this save
     /// yet = `finish` at once; from Free / Write on = FileSave::abandon, the file removed in a later granted lend.
     #[inline(never)]
-    fn end_early<B: Bus>(&mut self, fpga: &mut B, note: &'static str, ms: u32) -> Option<Outcome> {
+    fn end_early<B: Bus>(&mut self, fpga: &mut B, note: FileResult, ms: u32) -> Option<Outcome> {
         if self.save.reading() && self.record.is_none() {
             fpgamap::window::release(&mut *fpga);
         }
@@ -302,9 +302,9 @@ impl CsvIo {
         // Remove holds none
         if self.save.holds() {
             let note = if self.record.is_some() && !self.same(setup) {
-                Some("No data")
+                Some(FileResult::NoData)
             } else {
-                fpgamap::csv::save_overdue(self.save.started_ms, ms).then_some("Busy")
+                fpgamap::csv::save_overdue(self.save.started_ms, ms).then_some(FileResult::Busy)
             };
             if let Some(note) = note {
                 if let Some(o) = self.end_early(fpga, note, ms) {
@@ -340,7 +340,7 @@ impl CsvIo {
             if rec.ready(&mut *fpga, &self.csv) {
                 self.save.open();
             } else if !in_time {
-                return Some(self.finish(fpga, "No data", ms, 0));
+                return Some(self.finish(fpga, FileResult::NoData, ms, 0));
             }
             return None;
         }
@@ -348,14 +348,14 @@ impl CsvIo {
             // the acquisition restarted (another setup, or the same one: a new record) or stopped:
             // the take is stale.
             fpgamap::window::release(&mut *fpga);
-            return Some(self.finish(fpga, "No data", ms, 0));
+            return Some(self.finish(fpga, FileResult::NoData, ms, 0));
         }
         if !fpgamap::window::ready(&mut *fpga) {
             if in_time {
                 return None;
             }
             fpgamap::window::release(&mut *fpga);
-            return Some(self.finish(fpga, "No data", ms, 0));
+            return Some(self.finish(fpga, FileResult::NoData, ms, 0));
         }
         // roll / cut deep record: the window points before and after the written part
         // (take::placed_part: TAKE_LEN, TAKE_START, valid from READY, read before the release); a

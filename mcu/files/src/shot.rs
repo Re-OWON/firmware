@@ -12,7 +12,7 @@
 // the drive (`Lend`) and the FPGA bus (host tests tests/shot.rs); fw shot_io.rs passes
 // drive::Drive, FpgaBus and the read-out arbiter.
 
-use crate::{Lend, LendDeadline, Outcome, SaveTail};
+use crate::{FileResult, Lend, LendDeadline, Outcome, SaveTail};
 use fat::{Entry, Sector, Volume};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 
@@ -128,14 +128,14 @@ impl ShotIo {
         if let Phase::Request(n) = self.phase {
             if !drive.present() {
                 self.phase = Phase::Idle;
-                return Some(outcome("No drive", NAMES[n], ms, ms));
+                return Some(outcome(FileResult::NoDrive, NAMES[n], ms, ms));
             }
             let r = drive.lend(|d, sector| open(d, sector, NAMES[n]));
             match self.deadline.settle(r, ms) {
                 Err(false) => return None, // MSC transfer in progress: next pass
                 Err(true) => {
                     self.phase = Phase::Idle;
-                    return Some(outcome("Busy", NAMES[n], ms, ms));
+                    return Some(outcome(FileResult::Busy, NAMES[n], ms, ms));
                 }
                 Ok(Err(note)) => {
                     self.phase = Phase::Idle;
@@ -164,37 +164,37 @@ impl ShotIo {
                     Err(false) => return None, // MSC transfer in progress: next pass
                     Err(true) => {
                         self.shot.abort();
-                        "Busy"
+                        FileResult::Busy
                     }
                     Ok(Ok(())) => {
                         self.shot.written();
                         return None;
                     }
-                    Ok(Err(ClusterError::Capture)) => "Error", // fill failed
+                    Ok(Err(ClusterError::Capture)) => FileResult::WriteError, // fill failed
                     Ok(Err(ClusterError::Write)) => {
                         self.shot.abort();
-                        "Error"
+                        FileResult::WriteError
                     }
                 }
             }
-            Poll::Done => "Saved",
-            Poll::Failed(_) => "Error",
+            Poll::Done => FileResult::Saved,
+            Poll::Failed(_) => FileResult::WriteError,
         };
         // the host drops a view it read before or during the shot (also after an in-place rewrite).
         drive.medium_changed();
         let r = outcome(note, o.name, o.started_ms, ms);
-        self.phase = if o.created && note != "Saved" { Phase::Remove(*o) } else { Phase::Idle };
+        self.phase = if o.created && note != FileResult::Saved { Phase::Remove(*o) } else { Phase::Idle };
         Some(r)
     }
 }
 
 /// Find or create the file (None from lend = busy).
-fn open<D: fat::Disk>(d: &mut D, sector: &mut Sector, name: &str) -> Result<(Volume, Entry, bool), &'static str> {
-    let volume = Volume::mount(d).map_err(|_| "No drive")?;
+fn open<D: fat::Disk>(d: &mut D, sector: &mut Sector, name: &str) -> Result<(Volume, Entry, bool), FileResult> {
+    let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
     // Exists: another file under this name, never overwritten
-    volume.open_len(d, sector, name, FILE_BYTES).map(|found| (volume, found.0, found.1)).map_err(crate::note)
+    volume.open_len(d, sector, name, FILE_BYTES).map(|found| (volume, found.0, found.1)).map_err(crate::open_error)
 }
 
-fn outcome(note: &'static str, name: &'static str, started_ms: u32, ms: u32) -> Outcome {
+fn outcome(note: FileResult, name: &'static str, started_ms: u32, ms: u32) -> Outcome {
     Outcome::new(note, name, started_ms, ms, SaveTail::None)
 }

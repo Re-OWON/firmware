@@ -16,7 +16,7 @@
 //! the save early (file removed, note), as the CSV save. The list holds at most `PAGES` x MAX_ENTRIES entries; the rest
 //! of a longer record are counted, not exported.
 use crate::export::{fill_lines, step, Export, Line};
-use crate::{Lend, Outcome, Source, SECTOR};
+use crate::{FileResult, Lend, Outcome, Source, SECTOR};
 use core::fmt::Write;
 use fat::Sector;
 use fpgamap::decode_job::DecodeJob;
@@ -134,7 +134,7 @@ impl DecodeCsvIo {
     /// list or no entries), "No data" (nothing started).
     pub fn request(&mut self, job: &DecodeJob, options: DecodeOptions, setup: Option<&Setup>, ms: u32) -> Option<Outcome> {
         let refuse = if !self.idle() {
-            Some("Busy")
+            Some(FileResult::Busy)
         } else if let Some(setup) = setup {
             match job.page().filter(|p| p.total > 0) {
                 Some(p) => {
@@ -149,10 +149,10 @@ impl DecodeCsvIo {
                     (self.head.at, self.head.at_ms) = (0, ms);
                     None
                 }
-                None => Some("No list"),
+                None => Some(FileResult::NoList),
             }
         } else {
-            Some("No data")
+            Some(FileResult::NoData)
         };
         self.start(ms, refuse)
     }
@@ -170,12 +170,12 @@ impl DecodeCsvIo {
                 (self.head.at, self.head.at_ms) = (c, ms);
             }
             end = if ms.wrapping_sub(self.head.at_ms) > PAGE_WAIT_MS {
-                Some("No data")
+                Some(FileResult::NoData)
             } else {
                 match self.page_for(job, c) {
                     Page::Ready => None,
                     Page::Wait => return None,
-                    Page::Changed => Some("No data"),
+                    Page::Changed => Some(FileResult::NoData),
                 }
             };
         }

@@ -9,7 +9,7 @@
 //! A new Go during the export (the ring is rewritten), a released plot, or `fpgamap::csv::SAVE_DEADLINE_MS` ends the
 //! save early (file removed, note).
 use crate::export::{step, Export, Line, Rows};
-use crate::{Lend, Outcome, SECTOR};
+use crate::{FileResult, Lend, Outcome, SECTOR};
 use core::fmt::Write;
 use fpgamap::bode::{Sweep, PLOT_MDB};
 use fpgamap::csv::fixed;
@@ -57,9 +57,9 @@ impl BodeCsvIo {
     pub fn request(&mut self, sweep: &Sweep, hold: &Hold, ms: u32) -> Option<Outcome> {
         let rows = sweep.done_points();
         let refuse = if !self.idle() {
-            Some("Busy")
+            Some(FileResult::Busy)
         } else if rows == 0 || !hold.trend_owner() {
-            Some("No data")
+            Some(FileResult::NoData)
         } else {
             self.head = rows;
             None
@@ -73,7 +73,7 @@ impl BodeCsvIo {
         if self.idle() {
             return None;
         }
-        let end = self.overdue(ms).or_else(|| (self.save.holds() && (sweep.done_points() != self.head || !hold.trend_owner())).then_some("No data"));
+        let end = self.overdue(ms).or_else(|| (self.save.holds() && (sweep.done_points() != self.head || !hold.trend_owner())).then_some(FileResult::NoData));
         // the gains are read from the Trend ring at each cluster, 0 B of copy
         let cols = sweep.cols() as usize;
         let line = &mut |r: usize, dst: &mut [u8]| {

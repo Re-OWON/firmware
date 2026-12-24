@@ -51,6 +51,7 @@ pub mod shot;
 mod tests;
 
 use fat::{Entry, Sector, Volume};
+pub use ui::note::FileResult;
 
 /// Bytes per FAT cluster / MSC block (one cluster per pass).
 pub const SECTOR: u32 = fat::SECTOR as u32;
@@ -58,7 +59,7 @@ pub const SECTOR: u32 = fat::SECTOR as u32;
 /// Why `Lend::lend` did not run the closure.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NotLent {
-    /// No SPI0 flash (failed its ID check at start): the notes read "No drive".
+    /// No SPI0 flash (failed its ID check at start): the save ends NoDrive.
     NoDrive,
     /// A host READ/WRITE holds the block (or the status page holds it, or a lend is already running): next pass.
     Busy,
@@ -66,7 +67,7 @@ pub enum NotLent {
 
 /// The drive of one file access: the FAT layer's `fat::Disk` plus the MSC block lend (fw: drive.rs `Drive`).
 pub trait Lend: fat::Disk {
-    /// A flash passed its ID check at start (false: every file access notes "No drive").
+    /// A flash passed its ID check at start (false: every file access ends NoDrive).
     fn present(&self) -> bool;
     /// Run `f` with the drive (as the fat::Disk) and the lent MSC block; refused while the host holds it.
     fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent>;
@@ -114,13 +115,12 @@ impl LendDeadline {
     }
 }
 
-/// The menu note of a FAT error while a file is opened or created: a name taken by a directory / read-only file or by
-/// another file that is never replaced = "Exists", no free cluster or directory slot = "Full", else "Error".
-pub(crate) fn note<E>(e: fat::Error<E>) -> &'static str {
+/// How a save ends on a FAT error while its file is opened or created (Exists: also another file that is never replaced).
+pub(crate) fn open_error<E>(e: fat::Error<E>) -> FileResult {
     match e {
-        fat::Error::Exists => "Exists",
-        fat::Error::NoSpace | fat::Error::NoDirSpace => "Full",
-        _ => "Error",
+        fat::Error::Exists => FileResult::Exists,
+        fat::Error::NoSpace | fat::Error::NoDirSpace => FileResult::Full,
+        _ => FileResult::WriteError,
     }
 }
 
@@ -137,7 +137,7 @@ pub enum SaveTail {
 /// (fw `file_reply`, files has no console dependency).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome {
-    pub note: &'static str,
+    pub note: FileResult,
     /// The file's name (WAVE3.CSV, IMAGE3.BMP), for the note line.
     pub name: &'static str,
     /// How long the save ran (request to end, ms).
@@ -148,7 +148,7 @@ pub struct Outcome {
 
 impl Outcome {
     /// The outcome of a save started at `started_ms` and ended at `ms`; `tail` is the kind's part of the SAVE line.
-    pub fn new(note: &'static str, name: &'static str, started_ms: u32, ms: u32, tail: SaveTail) -> Outcome {
+    pub fn new(note: FileResult, name: &'static str, started_ms: u32, ms: u32, tail: SaveTail) -> Outcome {
         Outcome { note, name, ms: ms.wrapping_sub(started_ms), tail }
     }
 }
@@ -181,7 +181,7 @@ enum Step {
     Close { volume: Volume, entry: Entry, len: u32 },
     /// The save ended early with its file partly written: the file (and a replaced file's old chain) removed in the
     /// next granted lend, retried every pass, then the outcome `note`.
-    Remove { file: fat::Partial, note: &'static str },
+    Remove { file: fat::Partial, note: FileResult },
 }
 
 /// What one `FileSave::poll` pass did.
@@ -194,7 +194,7 @@ pub enum Pass {
     Abandoned,
     /// The save ended (FileSave idle): the note and the SAVE line's length; the kind releases its source and builds
     /// the outcome (`FileSave::outcome`).
-    End { note: &'static str, len: u32 },
+    End { note: FileResult, len: u32 },
 }
 
 /// The one file-save skeleton (request / lend + deadline / open / per-cluster step / finish), owned by a save kind.
@@ -280,7 +280,7 @@ impl FileSave {
     /// Early end as `note` (the kind's record changed, save deadline): a file of this save (from Free / Write on)
     /// -> Remove, true (the kind releases its source; the outcome comes from a later `poll`); no file yet = false
     /// (the kind ends at once).
-    pub fn abandon(&mut self, note: &'static str) -> bool {
+    pub fn abandon(&mut self, note: FileResult) -> bool {
         let file = match self.step {
             Step::Free { volume, entry, old } => fat::Partial { volume, entry, old },
             Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => {
@@ -294,7 +294,7 @@ impl FileSave {
     }
 
     /// The outcome of this save ended at `ms` (`tail`: the kind's part of the SAVE line).
-    pub fn outcome(&self, note: &'static str, ms: u32, tail: SaveTail) -> Outcome {
+    pub fn outcome(&self, note: FileResult, ms: u32, tail: SaveTail) -> Outcome {
         Outcome::new(note, self.name, self.started_ms, ms, tail)
     }
 
@@ -321,20 +321,20 @@ impl FileSave {
             }
             Step::Open => {
                 if !drive.present() {
-                    return self.ended("No drive", 0);
+                    return self.ended(FileResult::NoDrive, 0);
                 }
                 // The full file length before any data cluster is written
                 let len = src.len();
-                let r = drive.lend(|d, sector| -> Result<(Volume, Entry, u16), &'static str> {
-                    let volume = Volume::mount(d).map_err(|_| "No drive")?;
+                let r = drive.lend(|d, sector| -> Result<(Volume, Entry, u16), FileResult> {
+                    let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
                     // Exists: a directory / read-only file, never replaced; Full: the old export is kept
-                    volume.replace_len(d, sector, name, len).map(|(e, old)| (volume, e, old)).map_err(note)
+                    volume.replace_len(d, sector, name, len).map(|(e, old)| (volume, e, old)).map_err(open_error)
                 });
                 let r = match self.deadline.settle(r, ms) {
                     Ok(r) => r,
                     // MSC transfer in progress: next pass, up to the lend deadline (no file yet: ends at once)
                     Err(false) => return Pass::Pending,
-                    Err(true) => return self.ended("Busy", 0),
+                    Err(true) => return self.ended(FileResult::Busy, 0),
                 };
                 drive.medium_changed();
                 match r {
@@ -362,7 +362,7 @@ impl FileSave {
                 };
                 drive.medium_changed();
                 if r.is_err() {
-                    return self.ended("Error", entry.size);
+                    return self.ended(FileResult::WriteError, entry.size);
                 }
                 self.step = Step::Write { volume, entry, cluster: 0 };
                 Pass::Pending
@@ -389,8 +389,8 @@ impl FileSave {
                         self.step = Step::Write { volume, entry, cluster: cluster + 1 };
                         return Pass::Pending;
                     }
-                    Ok(Ok(())) => "Saved",
-                    Ok(Err(_)) => "Error",
+                    Ok(Ok(())) => FileResult::Saved,
+                    Ok(Err(_)) => FileResult::WriteError,
                 };
                 drive.medium_changed();
                 self.ended(note, entry.size)
@@ -412,12 +412,12 @@ impl FileSave {
                     Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
                 };
                 drive.medium_changed();
-                self.ended(if r.is_ok() { "Saved" } else { "Error" }, len)
+                self.ended(if r.is_ok() { FileResult::Saved } else { FileResult::WriteError }, len)
             }
         }
     }
 
-    fn ended(&mut self, note: &'static str, len: u32) -> Pass {
+    fn ended(&mut self, note: FileResult, len: u32) -> Pass {
         self.step = Step::Idle;
         Pass::End { note, len }
     }
@@ -428,7 +428,7 @@ impl FileSave {
         if !overdue {
             return Pass::Pending;
         }
-        self.abandon("Busy");
+        self.abandon(FileResult::Busy);
         Pass::Abandoned
     }
 }

@@ -3,7 +3,7 @@
 //! DMM mode: elapsed seconds, the reading text, its unit and the range text. Host-tested (tests/logger.rs); the fw
 //! feeds it the clock, the values and the drive (fw pass files.rs) and starts / stops it (keys.rs, power.rs).
 use crate::log::{LogPass, LogWriter, Push, State, PENDING};
-use crate::Lend;
+use crate::{FileResult, Lend};
 use core::fmt::Write as _;
 use dmm::{Reading, Variant};
 use fpgamap::csv::fixed;
@@ -160,7 +160,7 @@ pub struct Logger {
     start_ms: u32,
     next_ms: u32,
     last_flush_ms: u32,
-    /// The file ran full: the end note reads "Log full".
+    /// The file ran full: the log ends LogFull.
     full: bool,
 }
 
@@ -202,8 +202,8 @@ impl Logger {
     }
 
     /// Request a log to root file `name` at interval option `interval`: the header is queued, the first row is due at
-    /// once, the file is created by the next `poll`. Err: the writer's ("Busy", "Bad name").
-    pub fn start(&mut self, name: &str, interval: usize, src: Source, ms: u32) -> Result<(), &'static str> {
+    /// once, the file is created by the next `poll`. Err: the writer's (Busy, BadName).
+    pub fn start(&mut self, name: &str, interval: usize, src: Source, ms: u32) -> Result<(), FileResult> {
         self.writer.start(name)?;
         let interval = interval.min(INTERVAL_MS.len() - 1);
         self.src = src;
@@ -225,7 +225,7 @@ impl Logger {
     }
 
     /// Queue the due row (call after `due`): the next row is one interval after the last one's due time. A full
-    /// pending buffer keeps the row due and forces a flush; a full file ends the log ("Log full").
+    /// pending buffer keeps the row due and forces a flush; a full file ends the log (LogFull).
     pub fn push_row(&mut self, row: &Row, ms: u32) {
         match self.writer.push(row.bytes()) {
             Push::Queued => {
@@ -250,7 +250,7 @@ impl Logger {
 
     /// Before a power-off (power key, auto-off, low battery): stop the log and poll it to its end (rows flushed, file
     /// cut to length); `now` reads the ms clock (a refused lend ends the log after `LEND_DEADLINE_MS`). None: no log ran.
-    pub fn finish<D: Lend>(&mut self, drive: &mut D, mut now: impl FnMut() -> u32) -> Option<(&'static str, u32)> {
+    pub fn finish<D: Lend>(&mut self, drive: &mut D, mut now: impl FnMut() -> u32) -> Option<(FileResult, u32)> {
         if !self.stop() {
             return None;
         }
@@ -264,7 +264,7 @@ impl Logger {
 
     /// One pass: a writer step only when it has work (file to create, stop to finish, or the flush policy: rows
     /// waiting and `FLUSH_MS` since the last flush / the buffer near full). Some(note, bytes) when the log ended.
-    pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(&'static str, u32)> {
+    pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(FileResult, u32)> {
         if !self.writer.active() {
             return None;
         }
@@ -275,7 +275,7 @@ impl Logger {
         }
         match self.writer.poll(drive, ms) {
             LogPass::End { note, written } => {
-                let note = if self.full && note == "Saved" { "Log full" } else { note };
+                let note = if self.full && note == FileResult::Saved { FileResult::LogFull } else { note };
                 self.full = false;
                 return Some((note, written));
             }

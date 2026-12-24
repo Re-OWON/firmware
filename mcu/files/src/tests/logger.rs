@@ -2,6 +2,7 @@
 extern crate std;
 use super::{file, ram};
 use crate::logger::{dmm_row, header, scope_row, Logger, Source, FLUSH_MS};
+use crate::FileResult;
 use dmm::{Func, Input, Reading, Unit, Variant};
 use fpgamap::measure::Value;
 use std::{string::String, vec::Vec};
@@ -118,7 +119,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     assert_eq!(rows, 4, "ticks at 0, 1, 2, 3 s");
     let end = l.finish(&mut d, || ms);
     let t = text(file(&mut d, "LOG1.CSV").unwrap());
-    assert_eq!(end, Some(("Saved", t.len() as u32)));
+    assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
     assert_eq!(t, std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (V)\r\n0.000,50.000,\r\n1.000,50.000,\r\n2.000,50.000,\r\n3.000,50.000,\r\n"));
     assert!(!l.active());
 }
@@ -163,7 +164,7 @@ fn file_full_ends_the_log_with_note_log_full() {
         ms += 1_000;
     }
     let (note, written) = end.expect("the file fills up");
-    assert_eq!(note, "Log full");
+    assert_eq!(note, FileResult::LogFull);
     assert!(written > 100_000, "written {written}");
     let bytes = file(&mut d, "LOG3.CSV").unwrap();
     assert_eq!(bytes.len() as u32, written, "the entry length = rows written");
@@ -184,7 +185,7 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
         let end = l.finish(&mut d, || 2_000);
         let t = text(file(&mut d, "LOG4.CSV").unwrap());
         assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n1.000,,,\r\n");
-        assert_eq!(end, Some(("Saved", t.len() as u32)));
+        assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
     }
     let mut d = ram();
     let mut l = Logger::new();
@@ -196,7 +197,7 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
         t += 500;
         t
     });
-    assert!(matches!(end, Some(("Log stopped", _))), "{end:?}");
+    assert!(matches!(end, Some((FileResult::LogStopped, _))), "{end:?}");
     assert!(!l.active());
     assert_eq!(l.finish(&mut d, || 0), None, "no log: nothing to do");
 }
@@ -223,5 +224,5 @@ fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     let end = l.finish(&mut d, || 2_000);
     let t = text(file(&mut d, "LOG6.CSV").unwrap());
     assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n0.000,,,\r\n");
-    assert_eq!(end, Some(("Saved", t.len() as u32)));
+    assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
 }

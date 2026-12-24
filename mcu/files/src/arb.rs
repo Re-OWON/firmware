@@ -10,7 +10,7 @@
 //! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor).
 //! Values keep 9 significant digits (more are cut); the scaling works in fixed point with 14 digits relative to the
 //! larger of |min| and |max| (exact for every file whose values need fewer digits).
-use crate::{Lend, LendDeadline, NotLent};
+use crate::{FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
 use fpgamap::gen::{Applied, Gen, GenCal, GenRegs, TablePreview, Upload, FULL, TABLE_LEN};
 use fpgamap::Bus;
@@ -21,9 +21,6 @@ pub const ARB_FILE_NAMES: [&str; 8] = numbered_names!("ARB", "CSV");
 pub const MAX_VALUES: u32 = 65_536;
 /// Fewest values.
 pub const MIN_VALUES: u32 = 2;
-/// The notes of a failed load.
-pub const BAD_FILE: &str = "Bad file";
-pub const BUSY: &str = "Busy";
 
 /// Mantissa digits kept.
 const DIGITS: u8 = 9;
@@ -336,16 +333,16 @@ impl Feed {
 }
 
 /// The virtual table samples of a whole text in memory, in order (host tests, the oracle comparison); Err = Bad file.
-pub fn samples_of(text: &[u8], mut sink: impl FnMut(usize, u16)) -> Result<(), &'static str> {
+pub fn samples_of(text: &[u8], mut sink: impl FnMut(usize, u16)) -> Result<(), FileResult> {
     let mut count = Count::default();
     Parser::new().run(text, true, |v| {
         count.add(v);
         true
     });
-    let scale = count.scaling().ok_or(BAD_FILE)?;
+    let scale = count.scaling().ok_or(FileResult::BadFile)?;
     let mut feed = Feed::default();
     let fed = Parser::new().run(text, true, |v| feed.value(&count, scale, &v, &mut sink));
-    if fed && feed.complete(&count) { Ok(()) } else { Err(BAD_FILE) }
+    if fed && feed.complete(&count) { Ok(()) } else { Err(FileResult::BadFile) }
 }
 
 /// `ArbLoad::start`.
@@ -367,7 +364,7 @@ pub enum ArbPass {
     /// Points 1..1023 written: the caller ends it with `finish` (point 0, settings, output on) or `abort`.
     Ready,
     /// The load failed (the job is idle): the note; the caller plays the previous shape / output state again.
-    Failed(&'static str),
+    Failed(FileResult),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -502,39 +499,39 @@ impl ArbLoad {
         }
         let name = self.name();
         let r = match drive.lend(|d, sector| self.cluster_step(d, sector, bus, name)) {
-            Err(NotLent::NoDrive) => return self.fail(BAD_FILE),
+            Err(NotLent::NoDrive) => return self.fail(FileResult::BadFile),
             r => self.deadline.settle(r, ms),
         };
         match r {
             Ok(Ok(())) if self.step == Step::Ready => ArbPass::Ready,
             Ok(Ok(())) | Err(false) => ArbPass::Pending,
             Ok(Err(note)) => self.fail(note),
-            Err(true) => self.fail(BUSY),
+            Err(true) => self.fail(FileResult::Busy),
         }
     }
 
-    fn fail(&mut self, note: &'static str) -> ArbPass {
+    fn fail(&mut self, note: FileResult) -> ArbPass {
         self.step = Step::Idle;
         ArbPass::Failed(note)
     }
 
     /// The lent part of `poll`: the file looked up again (gone / changed = Bad file), cluster `at` read and parsed.
-    fn cluster_step<D: Lend, B: Bus>(&mut self, d: &mut D, sector: &mut Sector, bus: &mut B, name: &str) -> Result<(), &'static str> {
-        let v = Volume::mount(d).map_err(|_| BAD_FILE)?;
+    fn cluster_step<D: Lend, B: Bus>(&mut self, d: &mut D, sector: &mut Sector, bus: &mut B, name: &str) -> Result<(), FileResult> {
+        let v = Volume::mount(d).map_err(|_| FileResult::BadFile)?;
         let e = match v.lookup(d, name) {
             Ok(Some(e)) if !e.is_dir() => e,
-            _ => return Err(BAD_FILE),
+            _ => return Err(FileResult::BadFile),
         };
         if self.cluster == 0 {
             (self.cluster, self.size) = (e.cluster.max(1), e.size);
         } else if e.cluster.max(1) != self.cluster || e.size != self.size {
-            return Err(BAD_FILE);
+            return Err(FileResult::BadFile);
         }
         let entry = Entry { cluster: e.cluster, size: self.size, ..e };
         let offset = u32::from(self.at) * crate::SECTOR;
-        let n = if offset < self.size { v.read(d, &entry, offset, &mut sector[..]).map_err(|_| BAD_FILE)? } else { 0 };
+        let n = if offset < self.size { v.read(d, &entry, offset, &mut sector[..]).map_err(|_| FileResult::BadFile)? } else { 0 };
         let last = offset + n as u32 >= self.size;
-        self.at = self.at.checked_add(1).ok_or(BAD_FILE)?;
+        self.at = self.at.checked_add(1).ok_or(FileResult::BadFile)?;
         match self.step {
             Step::Count => {
                 let count = &mut self.count;
@@ -543,17 +540,17 @@ impl ArbLoad {
                     true
                 });
                 if self.count.n > MAX_VALUES {
-                    return Err(BAD_FILE);
+                    return Err(FileResult::BadFile);
                 }
                 if last {
-                    self.count.scaling().ok_or(BAD_FILE)?;
+                    self.count.scaling().ok_or(FileResult::BadFile)?;
                     (self.parser, self.feed, self.at, self.step) = (Parser::new(), Feed::default(), 0, Step::Feed);
                     self.upload.start(bus);
                     self.preview.clear();
                 }
             }
             _ => {
-                let scale = self.count.scaling().ok_or(BAD_FILE)?;
+                let scale = self.count.scaling().ok_or(FileResult::BadFile)?;
                 let (count, upload, preview) = (&self.count, &mut self.upload, &mut self.preview);
                 let mut sink = |i, c| {
                     upload.sample(bus, i, c);
@@ -561,11 +558,11 @@ impl ArbLoad {
                 };
                 let feed = &mut self.feed;
                 if !self.parser.run(&sector[..n], last, |x| feed.value(count, scale, &x, &mut sink)) {
-                    return Err(BAD_FILE);
+                    return Err(FileResult::BadFile);
                 }
                 if last {
                     if !self.feed.complete(count) {
-                        return Err(BAD_FILE);
+                        return Err(FileResult::BadFile);
                     }
                     self.step = Step::Ready;
                     self.preview.done(self.slot);
@@ -591,9 +588,6 @@ impl ArbLoad {
         self.preview.clear();
     }
 }
-
-/// "No file": the Type ARB<n> selection found no ARB<n>.CSV (the note).
-pub const NO_FILE: &str = "No file";
 
 /// What the generator write (fw `Acquire::set_gen`, called from a key / SCPI / console handler, which have no
 /// drive) hands to the main-loop pass (which has it): a file slot to load and / or "the table was written again". Plus

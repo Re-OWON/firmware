@@ -20,7 +20,7 @@
 //! record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV ends on a changed record); a held view
 //! never changes.
 use crate::export::{step, Export, Line, Rows};
-use crate::{Lend, Outcome, SECTOR};
+use crate::{FileResult, Lend, Outcome, SECTOR};
 use core::fmt::{self, Write};
 use fpgamap::csv::fixed;
 use fpgamap::fft::{self, Fft};
@@ -177,14 +177,14 @@ impl FftCsvIo {
     /// (`ui::fft_label::level_offset_tenths` of the shown range and probe), used only in the dBV Unit.
     pub fn request(&mut self, f: Option<Fft>, rate_milli_sps: u64, ch_on: [bool; 2], off: [i32; 2], traces: &[Trace; 2], ms: u32) -> Option<Outcome> {
         let refuse = if !self.idle() {
-            Some("Busy")
+            Some(FileResult::Busy)
         } else {
             match Head::new(f, rate_milli_sps, ch_on, off, traces) {
                 Some(head) => {
                     self.head = head;
                     None
                 }
-                None => Some("No data"),
+                None => Some(FileResult::NoData),
             }
         };
         self.start(ms, refuse)
@@ -196,7 +196,7 @@ impl FftCsvIo {
         if self.idle() {
             return None;
         }
-        let end = self.overdue(ms).or_else(|| (self.save.holds() && checksum(traces, &self.head) != self.head.sum).then_some("No data"));
+        let end = self.overdue(ms).or_else(|| (self.save.holds() && checksum(traces, &self.head) != self.head.sum).then_some(FileResult::NoData));
         let head = &self.head;
         let line = &mut |r: usize, dst: &mut [u8]| line(dst, r, head, traces);
         let mut text = Rows { row: ROW, lines: head.lines(), line };

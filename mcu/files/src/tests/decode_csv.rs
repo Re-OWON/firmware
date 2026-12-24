@@ -92,7 +92,7 @@ fn export_lists_every_frame_of_a_64k_record() {
     assert!(io.request(&j, options(), Some(&setup), 100).is_none());
     assert_eq!(io.percent(), Some(0));
     let o = export(&mut io, &mut d, &mut j, &rec, 110);
-    assert_eq!((o.note, o.name), ("Saved", NAME));
+    assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     assert!(io.idle() && io.percent().is_none());
     let f = file(&mut d, NAME).unwrap();
     assert_eq!(f.len(), (1 + frames) * ROW);
@@ -126,15 +126,15 @@ fn refusals_and_the_page_wait() {
     assert_eq!(feed(&mut j, Some(key()), &rec), 1);
     assert!(io.request(&j, options(), Some(&setup), 0).is_none(), "the cursor's page is the list's: any done page starts");
     let busy = io.request(&j, options(), Some(&setup), 1).unwrap();
-    assert_eq!((busy.note, busy.name), ("Busy", NAME));
-    assert_eq!(export(&mut io, &mut d, &mut j, &rec, 10).note, "Saved");
+    assert_eq!((busy.note, busy.name), (FileResult::Busy, NAME));
+    assert_eq!(export(&mut io, &mut d, &mut j, &rec, 10).note, FileResult::Saved);
     // nothing started / a flat window job (no list)
-    assert_eq!(io.request(&j, options(), None, 0).unwrap().note, "No data");
+    assert_eq!(io.request(&j, options(), None, 0).unwrap().note, FileResult::NoData);
     let mut flat = DecodeJob::new();
-    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, "No list");
+    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, FileResult::NoList);
     let w = Key::new(5, options(), Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE);
     assert_eq!(feed(&mut flat, Some(w), &rec), 2);
-    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, "No list");
+    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, FileResult::NoList);
 }
 
 /// The record changes while the export runs (another key: a new record, no list page): the export ends "No data" once the
@@ -168,7 +168,7 @@ fn a_changed_record_ends_the_export() {
         ms += crate::decode_csv::PAGE_WAIT_MS / 8;
     }
     let o = o.expect("ended");
-    assert_eq!((o.note, o.name), ("No data", NAME));
+    assert_eq!((o.note, o.name), (FileResult::NoData, NAME));
     assert!(file(&mut d, NAME).is_none(), "partial file removed");
     assert!(io.idle());
 }

@@ -250,6 +250,7 @@ fn slot_fit_list() {
         ("Full", "log"),
         ("Exists", "log"),
         ("No drive", "log"),
+        ("Drive not usable", "log"),
         ("Busy", "log"),
         ("Error", "log"),
         ("Log stopped", "log"),

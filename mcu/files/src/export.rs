@@ -3,7 +3,7 @@
 //! module owns what the three exports share: the request (accept or refuse with a note), the end-of-save checks and the
 //! outcome (`poll`), the line buffer (`Line`) and the cluster fill loop (`fill_lines`, `Rows`). A kind keeps only its
 //! head (what the lines are made from) and its line maker.
-use crate::{FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
+use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
 use core::fmt::{self, Write};
 use fat::Sector;
 
@@ -32,23 +32,23 @@ impl<H> Export<H> {
 
     /// Accept the request (`refuse` None: the lines are made in the write steps, the data is "in" at once) or refuse it
     /// with the note as the outcome at once.
-    pub(crate) fn start(&mut self, ms: u32, refuse: Option<&'static str>) -> Option<Outcome> {
+    pub(crate) fn start(&mut self, ms: u32, refuse: Option<FileResult>) -> Option<Outcome> {
         start(&mut self.save, ms, refuse)
     }
 
-    /// The save deadline: "Busy" while the save holds its source past `SAVE_DEADLINE_MS`.
-    pub(crate) fn overdue(&self, ms: u32) -> Option<&'static str> {
+    /// The save deadline: Busy while the save holds its source past `SAVE_DEADLINE_MS`.
+    pub(crate) fn overdue(&self, ms: u32) -> Option<FileResult> {
         overdue(&self.save, ms)
     }
 }
 
 /// `Export::overdue` once for every head (not generic).
 #[inline(never)]
-fn overdue(save: &FileSave, ms: u32) -> Option<&'static str> {
-    (save.holds() && fpgamap::csv::save_overdue(save.started_ms(), ms)).then_some("Busy")
+fn overdue(save: &FileSave, ms: u32) -> Option<FileResult> {
+    (save.holds() && fpgamap::csv::save_overdue(save.started_ms(), ms)).then_some(FileResult::Busy)
 }
 
-fn start(save: &mut FileSave, ms: u32, refuse: Option<&'static str>) -> Option<Outcome> {
+fn start(save: &mut FileSave, ms: u32, refuse: Option<FileResult>) -> Option<Outcome> {
     if let Some(note) = refuse {
         // a refused request leaves the export that may be running as it was (start time, lend deadline, name, step)
         return Some(Outcome::new(note, save.name(), ms, ms, SaveTail::Bytes(0)));
@@ -62,7 +62,7 @@ fn start(save: &mut FileSave, ms: u32, refuse: Option<&'static str>) -> Option<O
 /// A kind's pass after its early-end check: `end` = Some(note) ends the save now (a changed source or the deadline), else
 /// one skeleton step (one cluster). Some = the export ended.
 #[inline(never)]
-pub(crate) fn step<D: Lend>(save: &mut FileSave, drive: &mut D, ms: u32, end: Option<&'static str>, src: &mut dyn Source) -> Option<Outcome> {
+pub(crate) fn step<D: Lend>(save: &mut FileSave, drive: &mut D, ms: u32, end: Option<FileResult>, src: &mut dyn Source) -> Option<Outcome> {
     if let Some(note) = end {
         // a file of this export is removed in a later granted lend (the outcome comes then), else the outcome now
         if !save.abandon(note) {
@@ -75,7 +75,7 @@ pub(crate) fn step<D: Lend>(save: &mut FileSave, drive: &mut D, ms: u32, end: Op
     }
 }
 
-fn done(save: &mut FileSave, note: &'static str, ms: u32, len: u32) -> Outcome {
+fn done(save: &mut FileSave, note: FileResult, ms: u32, len: u32) -> Outcome {
     save.end();
     save.outcome(note, ms, SaveTail::Bytes(len))
 }
