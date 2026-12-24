@@ -248,7 +248,7 @@ fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
         image_kind: image.as_ref().and_then(|n| n.kind),
         note: crate::pass::notes::shown_note(ui, acq).map(|n| (n.error, n.text)),
         // The confirm prompt and the item-box note the menu draws
-        armed: ui.menu.armed(),
+        armed: ui.menu.confirm_slot(),
         item_note: ui.menu.note_shown().map(|(a, t)| (a.code(), t)),
     }));
 }

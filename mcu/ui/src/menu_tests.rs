@@ -225,8 +225,7 @@ fn every_setting_reachable_once_and_defaults_in_range() {
 
 /// Every setting a menu item shows has a reader (fw/src, or ui: menu::choices, cursor, refs,
 /// scpi_tree). The list below is the reviewed set of shown settings (from a grep of fw/src and
-/// ui/src); a new menu item must be added here deliberately. Refresh and Language have neither an
-/// item nor a reader: they are the `RETIRED` table, slot kept.
+/// ui/src); a new menu item must be added here deliberately.
 #[test]
 fn no_menu_item_whose_setting_has_no_fw_reader() {
     use Setting::*;
@@ -335,13 +334,13 @@ fn submenu_confirm_and_upgrade_entry() {
     m.key(Key::F2, 0);
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM_SYSTEM));
     assert_eq!(m.key(Key::F3, 0), Event::Redraw, "Upgrade: first press arms");
-    assert_eq!(m.armed(), Some(2));
+    assert_eq!(m.confirm_slot(), Some(2));
     assert_eq!(
         m.key(Key::F3, CONFIRM_MIN_MS - 1),
         Event::Ignored,
         "too soon = bounce / double tap"
     );
-    assert_eq!(m.armed(), Some(2), "the prompt stays");
+    assert_eq!(m.confirm_slot(), Some(2), "the prompt stays");
     assert_eq!(
         m.key(Key::F3, CONFIRM_MIN_MS),
         Event::Do(Act::Upgrade),
@@ -349,7 +348,7 @@ fn submenu_confirm_and_upgrade_entry() {
     );
     assert_eq!(m.key(Key::F3, 500), Event::Redraw, "re-arms after it ran");
     assert_eq!(m.key(Key::F2, 600), Event::Do(Act::About), "another key disarms and acts");
-    assert_eq!(m.armed(), None);
+    assert_eq!(m.confirm_slot(), None);
     assert_eq!(m.key(Key::Return, 0), Event::Redraw);
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM), "Return = one level up");
     m.key(Key::F3, 0);
@@ -376,6 +375,7 @@ fn radio_and_menu_time() {
     assert!(!m.tick(99_000), "closed stays closed");
     m.key(Key::Trigger, u32::MAX - 100);
     assert!(!m.tick(1000), "wrapping clock");
+    assert!(m.tick(9_899), "10 s after the key across the wrap");
 }
 
 #[test]
@@ -395,9 +395,9 @@ fn review_8_3_n5_n6_n8_n10() {
     // Return on the confirm prompt only cancels it.
     m.key(Key::System, 0);
     m.key(Key::F3, 0);
-    assert_eq!(m.armed(), Some(2), "Default setting asks for confirmation");
+    assert_eq!(m.confirm_slot(), Some(2), "Default setting asks for confirmation");
     assert_eq!(m.key(Key::Return, 10), Event::Redraw);
-    assert_eq!(m.armed(), None);
+    assert_eq!(m.confirm_slot(), None);
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM), "the System menu stays open");
     // Self-cal (System p2 F2) needs a confirming press.
     m.key(Key::F4, 20);
@@ -662,7 +662,7 @@ fn measure_f3_opens_the_fft_menu() {
 }
 
 /// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (the console FFT
-/// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
+/// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1 Mode, F2 Zoom, F3 Unit; the length is always 16K, so there is no page 3.
 #[test]
 #[expect(
     clippy::type_complexity,
@@ -1021,7 +1021,7 @@ fn armed_upgrade_press_disarms_without_confirm() {
     );
     m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Armed));
     assert_eq!(m.key(Key::F3, 1_000), Event::Do(Act::UpgradeDisarm), "Armed: one press");
-    assert_eq!(m.armed(), None, "no confirm prompt");
+    assert_eq!(m.confirm_slot(), None, "no confirm prompt");
     m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Error));
     assert_eq!(m.key(Key::F3, 3_000), Event::Redraw, "Error: the confirm flow as Idle");
     assert_eq!(m.key(Key::F3, 3_000 + CONFIRM_MIN_MS), Event::Do(Act::Upgrade));
@@ -1206,16 +1206,16 @@ fn tick_clears_the_confirm_prompt() {
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
     assert_eq!(m.key(Key::F3, 1_000), Event::Redraw);
-    assert_eq!(m.armed(), Some(2));
+    assert_eq!(m.confirm_slot(), Some(2));
     assert!(m.tick(1_000 + 10_000), "default menu time 10 s");
-    assert_eq!(m.armed(), None, "prompt gone with the bar");
+    assert_eq!(m.confirm_slot(), None, "prompt gone with the bar");
     open_upgrade_page(&mut m, 20_000);
     assert_eq!(
         m.key(Key::F3, 20_000 + 10 * CONFIRM_MIN_MS),
         Event::Redraw,
         "one press prompts again, it does not act"
     );
-    assert_eq!(m.armed(), Some(2));
+    assert_eq!(m.confirm_slot(), Some(2));
 }
 
 /// Upgrade review: "Menu time" changed through its own key sets the close time.
@@ -1253,8 +1253,7 @@ fn shot_key_routes_to_the_image_save_on_every_screen() {
     );
 }
 
-/// Language removed, English only: System > System page 1 starts with
-/// Shutdown, not the one-option Language item; the Language setting keeps its record slot (RETIRED, clamped to 0).
+/// System > System page 1 starts with Shutdown; the retired Language slot reads as the log interval.
 #[test]
 fn visible_if_language_item_is_gone() {
     let mut m = Menu::new();
@@ -1595,7 +1594,7 @@ fn confirm_panel_return_cancels_only() {
         let level = m.current().map(|(d, p)| (d.name, p));
         assert_eq!(m.key(Key::Return, 1_000), Event::Redraw, "{name}");
         assert!(!panel_shown(&m), "{name}: Return closes the panel");
-        assert_eq!(m.armed(), None, "{name}");
+        assert_eq!(m.confirm_slot(), None, "{name}");
         assert_eq!(
             m.current().map(|(d, p)| (d.name, p)),
             level,
@@ -1617,7 +1616,7 @@ fn confirm_panel_other_key_cancels_and_acts() {
                 "{name}: {key:?} cancels and then acts as itself"
             );
             assert!(!panel_shown(&m), "{name}: {key:?} closed the panel");
-            assert_eq!(m.armed(), None);
+            assert_eq!(m.confirm_slot(), None);
             assert!(
                 m.panel_cancelled(),
                 "{name}: the fw is told to redraw (the key may change nothing visible)"
@@ -1660,7 +1659,7 @@ fn confirm_other_keys_are_handed_back_to_the_fw() {
     ] {
         let mut m = armed_default();
         assert_eq!(m.key(key, 1_000), Event::Ignored, "{key:?} cancels, then acts as itself");
-        assert_eq!(m.armed(), None, "{key:?}");
+        assert_eq!(m.confirm_slot(), None, "{key:?}");
     }
 }
 
@@ -2831,7 +2830,7 @@ fn act_codes_round_trip_and_confirm_and_note_draw() {
     let mut back = M::from_path_code(code, &u, 0, false).unwrap();
     let open = draw_bytes(&back, &u);
     back.key(&mut u.clone(), 0, Key::F2, 1000);
-    assert_eq!(back.armed(), Some(1));
+    assert_eq!(back.confirm_slot(), Some(1));
     let armed = draw_bytes(&back, &u);
     assert_ne!(armed, open, "the armed prompt is drawn");
     let mut noted = M::from_path_code(code, &u, 0, false).unwrap();
@@ -3066,7 +3065,7 @@ fn peek_opens_steps_and_expires() {
     assert_eq!(m.key(Key::Down, 5), Event::Ignored, "no peek: the arrows are the caller's");
     assert_eq!(m.key(Key::F2, 10), Event::Set(Setting::Ch1Coupling, 1));
     assert_eq!(m.peek_slot(), Some(1));
-    assert_eq!(m.armed(), None, "a peek is not a confirm prompt");
+    assert_eq!(m.confirm_slot(), None, "a peek is not a confirm prompt");
     assert_eq!(m.key(Key::Down, 100), Event::Set(Setting::Ch1Coupling, 2), "Down = next");
     assert_eq!(m.key(Key::Down, 200), Event::Set(Setting::Ch1Coupling, 0), "wraps");
     assert_eq!(m.key(Key::Up, 300), Event::Set(Setting::Ch1Coupling, 2), "Up = previous");
@@ -3277,7 +3276,7 @@ fn field_press_opens_the_peek_with_its_options() {
         assert_eq!(m.peek_slot(), None);
         assert_eq!(m.key(f, 10), event, "{path:?} {f:?}");
         assert_eq!(m.peek_slot(), Some(slot), "{path:?} {f:?}");
-        assert_eq!(m.armed(), None, "a peek is not a confirm prompt");
+        assert_eq!(m.confirm_slot(), None, "a peek is not a confirm prompt");
         assert_eq!(bar_view(&m).peek_shown(), Some((slot, current, entries)), "{path:?} {f:?}");
     }
     assert!(
@@ -3665,7 +3664,7 @@ fn value_max_of_a_radio_setting() {
 /// later), and a second F2 after the bounce time carries it out.
 #[test]
 fn a_second_confirm_item_rearms() {
-    let slot_armed = |m: &Menu| m.menu.armed();
+    let slot_armed = |m: &Menu| m.menu.confirm_slot();
     for gap in [100, 5_000] {
         let mut m = Menu::new();
         m.key(Key::System, 0);

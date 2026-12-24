@@ -5,7 +5,8 @@
 //! change and every action as an `Event` for the instrument (fw) to apply. Values that are not
 //! options (levels, positions) are not here.
 //! Modules: `defs` (menu tree, item rules), `state` (the `Menu` navigation
-//! state and key handling), `draw` (bar view, panels); every public item is re-exported here.
+//! state and key handling), `inputs` (what the menu shows but does not own), `item_note` (the
+//! item-box note), `draw` (bar view, panels); every public item is re-exported here.
 use crate::draw::{Area, rect, text};
 use crate::softkeys::box_cols;
 use crate::{Code, Frame, palette};

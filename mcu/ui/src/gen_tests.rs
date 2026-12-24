@@ -767,6 +767,7 @@ fn rowv(g: &Rig, i: usize) -> (std::string::String, std::string::String) {
     let (l, t) = v.row(i);
     (l.into(), t.into())
 }
+#[track_caller]
 fn is(g: &Rig, i: usize, label: &str, value: &str) {
     assert_eq!(rowv(g, i), (label.into(), value.into()), "visible row {i}");
 }
