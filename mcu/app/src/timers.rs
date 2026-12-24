@@ -58,6 +58,13 @@ fn option(table: &[Option<u32>; 4], index: u8) -> Option<u32> {
     table[(index as usize).min(table.len() - 1)]
 }
 
+/// `now_ms` is at or past `due_ms` on the wrapping ms counter; a due time counts as ahead for up
+/// to 2^31 ms.
+#[inline]
+pub(crate) const fn reached(now_ms: u32, due_ms: u32) -> bool {
+    now_ms.wrapping_sub(due_ms) < 0x8000_0000
+}
+
 fn passed(now_ms: u32, since_ms: u32, limit: Option<u32>) -> bool {
     limit.is_some_and(|l| now_ms.wrapping_sub(since_ms) >= l)
 }
@@ -172,6 +179,16 @@ mod tests {
     use ui::text::Text24;
 
     const UNLIMITED: u8 = 3;
+
+    #[test]
+    fn a_due_time_is_reached_from_its_own_ms_on_across_the_counter_wrap() {
+        for due in [0u32, 5_000, u32::MAX, 0x8000_0000] {
+            assert!(!reached(due.wrapping_sub(1), due), "1 ms before {due}");
+            assert!(reached(due, due), "at {due}");
+            assert!(reached(due.wrapping_add(1), due), "1 ms after {due}");
+            assert!(!reached(due.wrapping_sub(0x8000_0000), due), "2^31 ms before {due}");
+        }
+    }
 
     #[test]
     fn backlight_goes_dark_after_the_chosen_time_once() {
