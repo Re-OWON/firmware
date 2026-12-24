@@ -302,8 +302,8 @@ fn narrow_box_is_a_bar_without_text_and_the_window_clips() {
     assert_eq!(count(&img, Area { x0: COL_MAX + 1, x1: 319, ..ROW }, palette::MAGENTA), 0);
 }
 
-/// A frame that goes on past the right edge is open there: outline rows up to the last plot column, no
-/// side line and no chamfer; a frame that ends on that column is closed.
+/// A frame that goes on past the right edge is open there: outline rows up to the last plot column,
+/// no side line and no chamfer; a frame that ends on that column is closed.
 #[test]
 fn a_box_past_the_window_has_an_open_right_end() {
     let m = decoded(0);

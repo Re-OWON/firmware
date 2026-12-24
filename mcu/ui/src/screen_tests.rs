@@ -1104,7 +1104,8 @@ fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
     LabelInputs::new(shown, [Probe::X1; 2], fft).and_then(|i| screen::fft_label_of(&i))
 }
 
-/// A channel with a current probe reads its FFT levels in dBA (the amperes every other readout of the
+/// A channel with a current probe reads its FFT levels in dBA (the amperes every other readout of
+/// the
 /// channel shows), beside a voltage channel in dBV; the console reply names the unit of each.
 #[test]
 fn current_probe_fft_levels_read_dba() {
@@ -1269,7 +1270,8 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
 }
 
 /// Time cursors whose active line is inside the box's top-left columns dodge
-/// the readout box to the top right (`cursor::readout_place`); a label block may sit there: the FFT label (rows 33..56),
+/// the readout box to the top right (`cursor::readout_place`); a label block may sit there: the FFT
+/// label (rows 33..56),
 /// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the Math label (one line, rows
 /// 33..44), so the dodged box must start right below the block's last row (`fft_label::last_row`). For every active
 /// choice (A / B / both) x label (none / FFT / FFT both spectra / Math) x (no / two) REF lines: the dodged box (the area
@@ -1317,7 +1319,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             let lanes = [(100, -64), (200, -128)]
                 .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
             let fft_on = matches!(case, Label::Fft | Label::FftBoth);
-            // both lines inside the top-left box columns (an inactive line outside them does not dodge: see readout_place)
+            // both lines inside the top-left box columns (an inactive line outside them does not
+            // dodge: see readout_place)
             o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
             let (c, user) = (&o.cursors, &o.menu.user);
             let scale = screen::cursor_scale(user, &o.shown);

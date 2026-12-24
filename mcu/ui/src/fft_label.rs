@@ -117,7 +117,8 @@ pub enum Body {
     Table(Spectrum, PeakTable),
 }
 
-/// The scale of a channel's levels in the dBV Unit: what a level in dBFS needs to read in dBV, or in
+/// The scale of a channel's levels in the dBV Unit: what a level in dBFS needs to read in dBV, or
+/// in
 /// dBA with a current probe (0 dBA = 1 A rms).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LevelScale {

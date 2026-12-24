@@ -1029,7 +1029,7 @@ fn focused_hor_cell_tells_the_ets_states_apart() {
     use fpgamap::hold::EtsState;
     let states = [EtsState::Fill, EtsState::Lock, EtsState::Timeout].map(|ets| {
         image(|b| {
-            draw(b, &MainView { ets, focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW })
+            draw(b, &MainView { ets, focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW });
         })
     });
     let differs = |a: &crate::Image, b: &crate::Image| {

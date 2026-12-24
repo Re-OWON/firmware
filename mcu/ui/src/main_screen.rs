@@ -781,7 +781,8 @@ mod low_battery_warn_tests {
         }
     }
 
-    /// Without a reading the symbol is not the one of an empty battery, also on external power, where
+    /// Without a reading the symbol is not the one of an empty battery, also on external power,
+    /// where
     /// no warning mark tells them apart.
     #[test]
     fn no_battery_reading_is_not_shown_as_an_empty_battery() {
