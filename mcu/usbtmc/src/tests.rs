@@ -272,8 +272,8 @@ fn protocol_errors_stall() {
     assert_eq!(query(&mut t, 2, b"Q2", 4096), expected(2));
 }
 
-/// The first transfer of a message (no EOM) followed by a bad header: the started message goes with the refused
-/// transfer, the next command is executed alone.
+/// The first transfer of a message (no EOM) followed by a bad header: the started message goes
+/// with the refused transfer, the next command is executed alone.
 #[test]
 fn bad_header_drops_the_started_message() {
     let mut bad_tag = out_transfer(2, b"Q3", true).remove(0);
@@ -294,8 +294,8 @@ fn bad_header_drops_the_started_message() {
     }
 }
 
-/// A bad header while a flushed response is read refuses that transfer only: the message that produces the response
-/// keeps its text and runs on.
+/// A bad header while a flushed response is read refuses that transfer only: the message that
+/// produces the response keeps its text and runs on.
 #[test]
 fn bad_header_keeps_the_flushing_message() {
     let mut t = T::new();

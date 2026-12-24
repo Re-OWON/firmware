@@ -44,7 +44,7 @@ pub const PROTOCOL_USB488: u8 = 0x01;
 /// Interrupt-IN wMaxPacketSize (USB488 3.4: 2-byte notifications).
 pub const INTERRUPT_PACKET: u16 = 2;
 
-/// Length of the GET_CAPABILITIES reply (USBTMC Table 37), the longest one of `Tmc::control_in`.
+/// Length of the GET_CAPABILITIES reply (USBTMC 4.2.1.8), the longest one of `Tmc::control_in`.
 pub const CONTROL_REPLY_MAX: usize = 24;
 
 /// Recipient of a class control request.
@@ -292,8 +292,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         OutResult::Ok
     }
 
-    /// A Bulk-OUT protocol error: the message under assembly is dropped, so its text never leads the next one. A
-    /// message complete before the refused transfer (a flushing one) stays.
+    /// A Bulk-OUT protocol error: the message under assembly is dropped, so its text never leads
+    /// the next one. A message complete before the refused transfer (a flushing one) stays.
     fn refuse(&mut self) -> OutResult {
         if matches!(self.phase, Phase::Idle | Phase::Receiving(_)) {
             self.drop_message();
@@ -418,9 +418,10 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         cleared
     }
 
-    /// The interrupt-IN answer of a stored READ_STATUS_BYTE: [0x80 | bTag, STB]. `status_byte` gives the engine's
-    /// status byte for MAV and runs only for a stored request. The glue calls this after the pass's message executed:
-    /// a write and a READ_STATUS_BYTE of one pass show the state after the write.
+    /// The interrupt-IN answer of a stored READ_STATUS_BYTE: [0x80 | bTag, STB]. `status_byte`
+    /// gives the engine's status byte for MAV and runs only for a stored request. The glue calls
+    /// this after the pass's message executed: a write and a READ_STATUS_BYTE of one pass show the
+    /// state after the write.
     pub fn answer_status_byte(&mut self, status_byte: impl FnOnce(bool) -> u8) {
         if let Some(tag) = self.status_tag.take() {
             self.interrupt = Some([0x80 | tag, status_byte(self.message_available())]);
@@ -432,8 +433,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.out_len > self.out_sent
     }
 
-    /// Starts the transfer that answers a waiting request, if its answer is there. True = `in_packet` has a packet for
-    /// the endpoint; the glue builds it only once the endpoint takes it.
+    /// Starts the transfer that answers a waiting request, if its answer is there. True =
+    /// `in_packet` has a packet for the endpoint; the glue builds it only once the endpoint takes it.
     pub fn in_due(&mut self) -> bool {
         if self.request.is_some() && matches!(self.bulk_in, BulkIn::Nothing) {
             self.arm_tx();
@@ -527,8 +528,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         matches!(self.bulk_in, BulkIn::Terminator) || in_fifo_loaded
     }
 
-    /// Drops the running Bulk-IN transfer and every unsent response byte; a ZLP follows when packets already went out
-    /// and the last one was full.
+    /// Drops the running Bulk-IN transfer and every unsent response byte; a ZLP follows when
+    /// packets already went out and the last one was full.
     fn drop_output(&mut self) {
         if let BulkIn::Transfer(tx) = self.bulk_in {
             self.tx_bytes_last = tx.sent.saturating_sub(HEADER).min(tx.n) as u32;
