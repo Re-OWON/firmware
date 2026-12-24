@@ -59,6 +59,10 @@ pub fn write_step<B: Bus>(
             }
         }
         Step::Release => crate::window::release(bus),
-        _ => {}
+        Step::WaitReady
+        | Step::Pop { .. }
+        | Step::Replay { .. }
+        | Step::Compute { .. }
+        | Step::Done => {}
     }
 }
