@@ -201,14 +201,22 @@ fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
         measure::source_value(0, ml[0].as_ref(), &s, None, Kind::Mean),
         "logged kind"
     );
-    assert_eq!(sh.meas_values.1[Kind::Mean.index()], Some(Value::Uv(200_000)), "logged kind, literal");
+    assert_eq!(
+        sh.meas_values.1[Kind::Mean.index()],
+        Some(Value::Uv(200_000)),
+        "logged kind, literal"
+    );
     sh.readout(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, false);
     assert_eq!(
         sh.meas_values.1[Kind::Max.index()],
         measure::source_value(0, update(20, 0).as_ref(), &s, None, Kind::Max),
         "readout Off"
     );
-    assert_eq!(sh.meas_values.1[Kind::Max.index()], Some(Value::Uv(1_200_000)), "readout Off, literal");
+    assert_eq!(
+        sh.meas_values.1[Kind::Max.index()],
+        Some(Value::Uv(1_200_000)),
+        "readout Off, literal"
+    );
 }
 
 #[test]
