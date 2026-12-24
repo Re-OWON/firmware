@@ -18,6 +18,7 @@ settings = { path = "../settings" }   # upgrade_record: the status page read-mod
 
 [target.'cfg(target_os = "none")'.dependencies]
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+drivers = { path = "../drivers" }   # the same chip drivers as the app
 # no "rt" feature: own vector table, link script and start-up (build.rs, src/start.rs)
 gd32f3 = { version = "=0.1.0-alpha.1", default-features = false, features = ["gd32f303"] }
 usbd = { path = "../usbd", optional = true }

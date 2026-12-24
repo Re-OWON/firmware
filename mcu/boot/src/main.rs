@@ -6,15 +6,10 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
+use drivers::{clock, gpio};
+
+#[cfg(target_os = "none")]
 mod chip;
-#[cfg(target_os = "none")]
-#[path = "../../fw/src/clock.rs"]
-#[allow(dead_code)]
-mod clock;
-#[cfg(target_os = "none")]
-#[path = "../../fw/src/gpio.rs"]
-#[allow(dead_code)]
-mod gpio;
 #[cfg(all(target_os = "none", feature = "install"))]
 mod installer;
 #[cfg(all(target_os = "none", feature = "rescue"))]

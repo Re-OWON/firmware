@@ -66,7 +66,6 @@
 
 mod acquire;
 mod adc;
-mod clock;
 mod console_cmd;
 mod dma;
 mod dmm_link;
@@ -74,7 +73,6 @@ mod drive;
 mod fault;
 mod fpga_bus;
 mod fpga_reload;
-mod gpio;
 mod handover;
 mod instrument;
 mod keypad;
@@ -95,6 +93,7 @@ mod tmc;
 mod uptime;
 mod usb;
 use console_cmd::console_dispatch;
+use drivers::{clock, gpio};
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
 use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};

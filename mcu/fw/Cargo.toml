@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 console = { path = "../console", default-features = false }   # debug-cmds: hds307s-fw decides (console/Cargo.toml)
 dmm = { path = "../dmm" }
+drivers = { path = "../drivers" }   # the chip drivers shared with the own bootloader
 fat = { path = "../fat" }
 files = { path = "../files" }   # the file-save step machines (CSV), host-tested
 filereply = { path = "../filereply" }   # files -> console line mapping, host-tested
@@ -43,6 +44,7 @@ debug-deep = ["debug-cmds", "console/debug-deep"]
 
 # FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
+drivers = { path = "../drivers", features = ["test-support"] }
 fpga-model = { path = "../fpga-model" }
 critical-section = "1"   # the host test critical section (host_harness.rs; the cortex-m single-core impl is target only)
 

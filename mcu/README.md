@@ -41,7 +41,8 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a drive image in the device's format and mkfs.fat images, a power cut at every flash operation |
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus; knows no screen | see `mcu/files/Cargo.toml` (never `ui`) | yes | host tests on a RAM image of a drive |
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
-| `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`, off by default: without it the image has no USB rescue). Image with the rescue: `cargo build --profile boot -p hds307s-boot --features rescue` | `fat`, `settings`, `usbd`, `vendor/usbd-storage-prevent` (as the app), driver files of `fw` | yes (logic) | host tests |
+| `drivers` | the chip drivers the app and the own bootloader share, one source: `clock` (120 MHz set-up, cycle counter, watchdog), `gpio` (port A: power key and power hold), `ports` (ports B to E, RCU), `nor` and `spi_flash` (the SPI0 user drive), `msc` (USB mass storage, feature `mass-storage`; the guard of the calibration file, feature `table-guard`, app only). No state of its own; the host doubles are behind the feature `test-support` | `fat`, `sessionguard`, `vendor/usbd-storage-prevent` (each with its feature only) | yes | host tests in `fw` and `boot` |
+| `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`, off by default: without it the image has no USB rescue). Image with the rescue: `cargo build --profile boot -p hds307s-boot --features rescue` | `fat`, `settings`, `usbd`, `vendor/usbd-storage-prevent` (as the app), `drivers` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
 | `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a screenshot | `ui`, `png` | no | runs on a PC |
@@ -68,7 +69,7 @@ main.rs      boot, build the state structs, the fixed schedule of pass functions
 The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
 the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` runs):
 
-1. Only `mcu/fw` and the chip modules of the own bootloader (`mcu/boot/src/{chip,installer,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
+1. Only `mcu/fw`, `mcu/drivers` and the chip modules of the own bootloader (`mcu/boot/src/{chip,installer,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals; the rest gets `&mut impl Bus` or a port. The ports are `gpio::PortA` and `ports::{PortB, PortC, PortE, Rcu}` (each holds its
    PAC block by value; `fw/src/pass/{diag,modes,screen,state}.rs` name no `pac` type). The fw pass functions (`fw/src/pass/`) name neither `Hw` nor
    `FpgaBus`: they take `&mut impl Bus` (generic, monomorphised to the one `FpgaBus`, no `dyn`), the `Time` / `Store` borrow bundles (a `Drive` only via `Store::drive`)

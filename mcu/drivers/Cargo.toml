@@ -1,0 +1,19 @@
+[package]
+name = "drivers"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The chip drivers the app (fw) and the own bootloader (boot) share: clock and watchdog, ports, power pins, SPI0 user drive, USB mass storage. No main, no state."
+
+[dependencies]
+cortex-m = "0.7"
+# no "rt" feature: the bootloader has a vector table of its own; fw turns "rt" on in its Cargo.toml
+gd32f3 = { version = "=0.1.0-alpha.1", default-features = false, features = ["gd32f303"] }
+
+[features]
+# The host doubles (`clock::host`, ..) for the tests of other crates: enable from host dev-dependencies only;
+# a chip build with it does not compile.
+test-support = []
+
+[lints]
+workspace = true
