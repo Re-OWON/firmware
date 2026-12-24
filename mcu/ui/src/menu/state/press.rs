@@ -47,7 +47,8 @@ impl Menu {
                 event
             }
             // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm
-            // below). A press right after the key that armed it (bounce, double tap) changes nothing.
+            // below). A press right after the key that armed it (bounce, double tap) changes
+            // nothing.
             Item::Action { act: Act::Upgrade, .. } if self.upgrade() == UpgradeState::Armed => {
                 if now_ms.wrapping_sub(prev_ms) < CONFIRM_MIN_MS {
                     Event::Ignored

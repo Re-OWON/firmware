@@ -520,7 +520,8 @@ pub static HOR: MenuDef = MenuDef {
     ],
 };
 
-/// The two pages of a Decode menu: the protocol item, the input item, the Setup item (`setup_item`: a Sub, or `Item::Empty` for
+/// The two pages of a Decode menu: the protocol item, the input item, the Setup item
+/// (`setup_item`: a Sub, or `Item::Empty` for
 /// a protocol with nothing to set up); Format, List (the event list table),
 /// Export (DECODE.CSV).
 macro_rules! decode_menu_pages {
@@ -1070,8 +1071,9 @@ const fn time_txt(ns: u64) -> Txt {
     } else {
         (1_000_000_000, b"")
     };
-    // a time that is not a whole number of its unit would print a wrong number: a build error (const evaluation)
-    assert!(ns % div == 0, "time_txt: not a whole number of units");
+    // a time that is not a whole number of its unit would print a wrong number: a build error
+    // (const evaluation)
+    assert!(ns.is_multiple_of(div), "time_txt: not a whole number of units");
     let mut t = ([0u8; 8], 0);
     put_num(&mut t, ns / div);
     put_str(&mut t, UNIT_GAP.as_bytes());
@@ -1080,7 +1082,8 @@ const fn time_txt(ns: u64) -> Txt {
     t
 }
 
-/// The Measure > Auto "Show" options, by `UserSettings::show` (0 Off, 1 On, 2 Stats, 3 All): `Field::Show` steps through them.
+/// The Measure > Auto "Show" options, by `UserSettings::show` (0 Off, 1 On, 2 Stats, 3 All):
+/// `Field::Show` steps through them.
 pub(super) const SHOW_TEXT: [&str; 4] = ["Off", "On", "Stats", "All"];
 /// The System > "Menu time" options, one per `MENU_TIME_MS` entry (state.rs asserts it).
 pub(super) const MENU_TIME_TEXT: [&str; 5] = ["5s", "10s", "20s", "30s", "60s"];

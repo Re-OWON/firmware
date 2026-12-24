@@ -194,7 +194,8 @@ pub fn view(d: &Session) -> DmmView {
 }
 
 /// The Min / Max / Average texts of the view (None: the statistics are off): "Min 1.234 V" with the decimals and the unit
-/// of the quantity measured now (not of a held reading); "Min ----" before the first reading. A statistics value
+/// of the quantity measured now (not of a held reading); "Min ----" before the first reading. A
+/// statistics value
 /// follows the quantity of the readings, so that unit is the unit of the values.
 pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
     let v = d.stats?;

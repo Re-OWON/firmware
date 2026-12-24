@@ -35,7 +35,8 @@ fn opened_by(menu: &'static MenuDef, u: &UserSettings) -> &'static MenuDef {
     if menu.id == MenuId::MeasureDecode { decode_def(u.decode()) } else { menu }
 }
 
-/// `Menu::path_code`: the first word for the Save overlay of the GEN screen (the TOP menus are 1 to `TOP.len()`).
+/// `Menu::path_code`: the first word for the Save overlay of the GEN screen (the TOP menus are 1
+/// to `TOP.len()`).
 const OVERLAY_SAVE_GEN: u8 = TOP.len() as u8 + 1;
 
 /// `Menu::path_code`: the slot of the last open level.
@@ -256,7 +257,8 @@ impl Menu {
     pub fn path_code(&self, u: &UserSettings) -> [u8; 6] {
         let mut out = [0, 0, PATH_END, 0, PATH_END, 0];
         let Some((top, _)) = self.path[0] else { return out };
-        // the TOP menus count from 1; the GEN screen's Save overlay (not in TOP) is the one after them
+        // the TOP menus count from 1; the GEN screen's Save overlay (not in TOP) is the one after
+        // them
         out[0] =
             TOP.iter().position(|(_, d)| d.id == top.id).map_or(OVERLAY_SAVE_GEN, |i| i as u8 + 1);
         for l in 0..DEPTH {

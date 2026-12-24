@@ -451,7 +451,8 @@ fn per_protocol_menus_input_and_setup_items() {
         (name, (0..4).map(|i| titles(&m, i)).collect::<std::vec::Vec<_>>())
     };
     assert_eq!(setup(1).0, "UART setup");
-    // I2C, DMX, 1-Wire and NEC have nothing to set up: an empty Setup slot, F3 does nothing (UIA-46)
+    // I2C, DMX, 1-Wire and NEC have nothing to set up: an empty Setup slot, F3 does nothing
+    // (UIA-46)
     for p in [2, 6, 7, 8] {
         let mut m = menu_for(p);
         assert_eq!(titles(&m, 2), ("", std::vec![]), "protocol {p}: no Setup item");

@@ -247,7 +247,8 @@ fn table_only_over_a_held_record() {
     assert_eq!(on.menu.list_cursor().sel, 3);
 }
 
-/// UIB-43 / OM-16: the title counts screens of `ROWS` entries, not job pages of 64: eight screens in a row do not
+/// UIB-43 / OM-16: the title counts screens of `ROWS` entries, not job pages of 64: eight screens
+/// in a row do not
 /// share a page number. The longest title leaves the "Event list" label alone.
 #[test]
 fn title_pages_count_screens_of_rows_entries() {

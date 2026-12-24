@@ -103,7 +103,8 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
     }
 }
 
-/// UIA-46: no menu item opens a submenu whose items are all empty (the Decode Setup of I2C, DMX, 1-Wire and NEC had an
+/// UIA-46: no menu item opens a submenu whose items are all empty (the Decode Setup of I2C, DMX,
+/// 1-Wire and NEC had an
 /// arrow and four empty boxes).
 #[test]
 fn no_submenu_is_all_empty() {
@@ -1116,7 +1117,8 @@ fn arm(m: &mut Menu, fx: &mut CountingFx, t: u32) -> (Event, Option<UpgradeResul
     press_fx(m, fx, Key::F3, t + CONFIRM_MIN_MS)
 }
 
-/// UIA-70: the press after the confirm, inside `CONFIRM_MIN_MS` (a bounce or a double tap), leaves the Upgrade armed;
+/// UIA-70: the press after the confirm, inside `CONFIRM_MIN_MS` (a bounce or a double tap), leaves
+/// the Upgrade armed;
 /// the one after the window switches it off.
 #[test]
 fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
@@ -2789,7 +2791,8 @@ fn gen_save_overlay_shows_file_number_and_screenshot_only() {
     assert!(overlay_is(&m, &SAVE_GEN), "Save replaces the System overlay");
 }
 
-/// UIA-67: the Save overlay of the GEN screen (not in `TOP`) has its own path code; `SETUP3?` no longer says "closed"
+/// UIA-67: the Save overlay of the GEN screen (not in `TOP`) has its own path code; `SETUP3?` no
+/// longer says "closed"
 /// and the code rebuilds the overlay.
 #[test]
 fn gen_save_overlay_has_a_path_code() {

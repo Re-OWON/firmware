@@ -2,7 +2,8 @@
 //! the plot, one opaque panel above the bus row.
 //!
 //! Panel (`PANEL`, columns COL_MIN + 2 .. COL_MAX - 2, rows 24 .. 157): a title line "Event list" with the selection
-//! and page on its right ("12/873  Page 2/110"), a column header "#  Time  Type  Data  Error", then `ROWS` entry rows of
+//! and page on its right ("12/873  Page 2/110"), a column header "#  Time  Type  Data  Error",
+//! then `ROWS` entry rows of
 //! one text cell each (draw::CELL_H). The rows shown are the `ROWS`-row screen of the selection
 //! (decode_table::Cursor::top); `ROWS` divides decode_list::MAX_ENTRIES, so a screen never straddles two job pages.
 //! The selected row is inverted (light fill, dark text); an entry with a fault is drawn red. While the job re-decodes
@@ -55,8 +56,10 @@ pub struct ListView<'a> {
     pub rate_milli_sps: u64,
 }
 
-/// The title's right side, "12/873  Page 2/110": the selected entry of the total, and the screen of `ROWS` entries it
-/// lies on of all screens (0 entries: "0/0  Page 1/1"; the entries past `decode_table::PAGES` job pages are counted, not listed).
+/// The title's right side, "12/873  Page 2/110": the selected entry of the total, and the screen
+/// of `ROWS` entries it
+/// lies on of all screens (0 entries: "0/0  Page 1/1"; the entries past `decode_table::PAGES` job
+/// pages are counted, not listed).
 pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
     let listed = total.min(decode_table::PAGES * MAX_ENTRIES as u16);
     let mut t = Text32::new();
@@ -65,7 +68,7 @@ pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
     let _ = core::fmt::Write::write_char(&mut t, '/');
     let _ = crate::text::write_dec(&mut t, u64::from(total), 0);
     let _ = core::fmt::Write::write_str(&mut t, "  Page ");
-    let _ = crate::text::write_dec(&mut t, u64::from(sel.saturating_sub(1) / ROWS as u64) + 1, 0);
+    let _ = crate::text::write_dec(&mut t, sel.saturating_sub(1) / ROWS as u64 + 1, 0);
     let _ = core::fmt::Write::write_char(&mut t, '/');
     let _ = crate::text::write_dec(&mut t, u64::from(listed.div_ceil(ROWS as u16).max(1)), 0);
     t

@@ -2,7 +2,8 @@
 //! list.
 use super::*;
 
-// The refusal note says the limit: it must follow `SHOWN_MAX` (the model's limit and the drawn one are the same 6).
+// The refusal note says the limit: it must follow `SHOWN_MAX` (the model's limit and the drawn one
+// are the same 6).
 const MAX_NOTE: &str = "Max 6";
 const _: () = assert!(
     crate::measure_view::SHOWN_MAX == 6 && fpgamap::user::SHOWN_MAX == 6,
@@ -41,7 +42,8 @@ impl Menu {
     /// A key while the Type list popup is open: Up / Down move the highlight, the list's F key
     /// checks the highlighted type and moves to the next one, Return closes the popup only; any
     /// other key closes it and acts (None: the caller handles the key as without a popup). The
-    /// first check sets Measure On; a 7th check is refused with the "Max 6" note (the assert below keeps text and limit).
+    /// first check sets Measure On; a 7th check is refused with the "Max 6" note (the assert below
+    /// keeps text and limit).
     #[inline(never)]
     pub(super) fn list_key(
         &mut self,
