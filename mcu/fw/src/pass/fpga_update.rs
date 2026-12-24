@@ -20,12 +20,10 @@ const PERCENT_STEP: u32 = 5;
 
 struct Board<'a> {
     fpga: &'a mut crate::Fpga,
-    #[cfg_attr(test, allow(dead_code))] // host: no double (LCD band upload over DMA)
     dma: &'a mut crate::dma::Dma,
     spi1: &'a crate::spi1_flash::Spi1Flash,
     gpiob: &'a crate::ports::PortB,
     battery: BatterySource<'a>,
-    #[cfg_attr(test, allow(dead_code))]
     ui: &'a mut UiState,
     clock: clock::Clock,
     kick: &'a mut dyn FnMut(),
@@ -38,24 +36,21 @@ impl Board<'_> {
         if self.shown.replace(page) == Some(page) {
             return;
         }
-        #[cfg(not(test))]
-        {
-            let mut redraw = ui::sweep::Redraw::default();
-            redraw.request();
-            let io = crate::pass::screen::BandHw {
-                fpga: &mut *self.fpga,
-                dma: &mut *self.dma,
-                clock: self.clock,
-            };
-            crate::pass::screen::sweep_finish(
-                &mut self.ui.sweep,
-                &mut redraw,
-                self.ui.frame,
-                &mut |f| ui::update_page::draw(f, page),
-                io,
-                crate::display::BACKLIGHT_MAX / 2,
-            );
-        }
+        let mut redraw = ui::sweep::Redraw::default();
+        redraw.request();
+        let io = crate::pass::screen::BandHw {
+            fpga: &mut *self.fpga,
+            dma: &mut *self.dma,
+            clock: self.clock,
+        };
+        crate::pass::screen::sweep_finish(
+            &mut self.ui.sweep,
+            &mut redraw,
+            self.ui.frame,
+            &mut |f| ui::update_page::draw(f, page),
+            io,
+            crate::display::BACKLIGHT_MAX / 2,
+        );
         (self.kick)();
     }
 

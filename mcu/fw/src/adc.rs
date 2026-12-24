@@ -87,9 +87,9 @@ impl BatteryAdc {
         // >= 14 ADC clocks after ADCON before calibration (~2 us) and VREFINT startup after TSVREN (<= 10 us): 100 us here.
         cortex_m::asm::delay(12_000);
         adc.ctl1.modify(|_, w| w.rstclb().set_bit());
-        wait(|| adc.ctl1.read().rstclb().bit_is_clear()).map_err(|()| AdcError::Calibration)?;
+        wait(AdcError::Calibration, || adc.ctl1.read().rstclb().bit_is_clear())?;
         adc.ctl1.modify(|_, w| w.clb().set_bit());
-        wait(|| adc.ctl1.read().clb().bit_is_clear()).map_err(|()| AdcError::Calibration)?;
+        wait(AdcError::Calibration, || adc.ctl1.read().clb().bit_is_clear())?;
         Ok(BatteryAdc { adc })
     }
 
@@ -99,7 +99,7 @@ impl BatteryAdc {
         self.adc.rsq2.modify(|_, w| unsafe { w.rsq0().bits(channel) });
         self.adc.stat.modify(|_, w| w.eoc().clear_bit());
         self.adc.ctl1.modify(|_, w| w.swrcst().set_bit());
-        wait(|| self.adc.stat.read().eoc().bit_is_set()).map_err(|()| AdcError::Conversion)?;
+        wait(AdcError::Conversion, || self.adc.stat.read().eoc().bit_is_set())?;
         Ok(self.adc.rdata.read().bits() & 0xFFF)
     }
 
@@ -139,11 +139,12 @@ impl BatteryAdc {
     }
 }
 
-fn wait(done: impl Fn() -> bool) -> Result<(), ()> {
+/// Polls `done` for at most `WAIT_LOOPS` passes; `late` is the error of a wait that ran out.
+fn wait(late: AdcError, done: impl Fn() -> bool) -> Result<(), AdcError> {
     for _ in 0..WAIT_LOOPS {
         if done() {
             return Ok(());
         }
     }
-    Err(())
+    Err(late)
 }

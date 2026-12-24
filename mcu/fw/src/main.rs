@@ -64,13 +64,6 @@ mod console_cmd;
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 mod dma;
 #[cfg_attr(
     not(feature = "debug-cmds"),
@@ -182,6 +175,9 @@ mod uptime;
     )
 )]
 mod usb;
+#[cfg(test)]
+#[path = "../../usbd/tests/model/mod.rs"]
+mod usbd_model;
 use console_cmd::console_dispatch;
 use drivers::{clock, gpio, msc, nor, ports, spi_flash};
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
@@ -190,32 +186,11 @@ use pass::acq::{image_loaded_start, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::files::pass_files;
 use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
-#[cfg_attr(
-    test,
-    expect(
-        unused_imports,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_events;
 use pass::measure::pass_measure;
 use pass::power::pass_power;
-#[cfg_attr(
-    test,
-    expect(
-        unused_imports,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 use pass::screen::pass_draw;
-#[cfg_attr(
-    test,
-    expect(
-        unused_imports,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 use pass::shadow::pass_shadow;
 #[cfg_attr(
     test,
@@ -228,13 +203,6 @@ use pass::state::{
     AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, Time, UiState, UsbState,
     Work, take_owners,
 };
-#[cfg_attr(
-    test,
-    expect(
-        unused_imports,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
 #[cfg_attr(
@@ -508,9 +476,8 @@ pub(crate) fn boot<'a>(
 /// One main-loop pass: the schedule below (the order must stay). Each pass takes `Work` or the
 /// owners it
 /// uses (disjoint borrows of `s`'s fields); `pending` carries the cross-pass hand-offs (state.rs
-/// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this function; a pass marked
-/// `host: no double` is not built there (its driver has no host double; the harness writes the console bytes into
-/// `UsbState::buffer` and reads the CDC queue in place of the USB passes).
+/// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this function
+/// with every pass.
 #[inline(always)] // main's loop body, inlined into main (main frame gate of the stack-frame check)
 pub(crate) fn main_pass(s: &mut State) {
     let (hw, mut work, power, diag) = s.split();
@@ -553,53 +520,35 @@ pub(crate) fn main_pass(s: &mut State) {
     pass_tasks(hw, w, t);
     lap!(Tasks);
     // `device.poll`, the CDC bytes of the pass.
-    #[cfg(not(test))] // host: no double (USB device)
-    {
-        pass_usb_poll(w.usb);
-        lap!(UsbPoll);
-    }
+    pass_usb_poll(w.usb);
+    lap!(UsbPoll);
     // CDC console lines: one match over the nested `console::Action` domain, one handler per
     // domain.
     console_dispatch(hw, w.acq, w.ui, w.usb, w.files, power, diag, w.pending, t);
     lap!(Console);
     // USBTMC service with `remote_facts` / `scpi_apply` (pass/scpi_link.rs) around each SCPI
     // message; a CHn? query's screen read-out start (a host read-out aborts the shadow run).
-    #[cfg(not(test))] // host: no double (USB device)
-    {
-        pass_usb_service(&mut hw.fpga, w.acq, w.ui, w.usb, w.files, t.ms);
-        lap!(UsbService);
-    }
+    pass_usb_service(&mut hw.fpga, w.acq, w.ui, w.usb, w.files, t.ms);
+    lap!(UsbService);
     // The shadow run steps within the pass budget (`fpgamap::shadow`, glue shadow.rs), the span
     // upload, the run count and next
     // start; none while a page change's redraw runs (`Sweep::page_sweep`) unless a screenshot holds
     // the sweep (pass_draw).
-    #[cfg(not(test))] // host: no double (DMA)
-    {
-        let page_sweep = w.ui.sweep.page_sweep() && !w.files.shot.active();
-        pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
-        lap!(Shadow);
-    }
+    let page_sweep = w.ui.sweep.page_sweep() && !w.files.shot.active();
+    pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
+    lap!(Shadow);
     // The suspended screen read-out resumes, CDC transmit, mass storage commands.
-    #[cfg(not(test))] // host: no double (USB device)
-    {
-        pass_usb_resume(hw, w, t.ms);
-        lap!(UsbResume);
-    }
+    pass_usb_resume(hw, w, t.ms);
+    lap!(UsbResume);
     // Mass storage commands, menu actions (save / recall settings, Self-cal, file saves).
-    #[cfg(not(test))] // host: no double (DMA)
-    {
-        pass_menu_act(hw, w, power, t.ms);
-        lap!(MenuAct);
-    }
+    pass_menu_act(hw, w, power, t.ms);
+    lap!(MenuAct);
     // The debounced settings saver, reference, screenshot and CSV save steps (settings_io.rs,
     // files::refs, files::shot, files::csv).
     pass_files(hw, w, t.ms);
     lap!(Files);
     // Last: the band sweep draws the requested screen bands from the state this pass left and
     // uploads them (`Sweep::step`).
-    #[cfg(not(test))] // host: no double (LCD band upload over DMA)
-    {
-        pass_draw(hw, w, power, diag);
-        lap!(Draw);
-    }
+    pass_draw(hw, w, power, diag);
+    lap!(Draw);
 }
