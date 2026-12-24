@@ -1745,6 +1745,35 @@ fn gen_edits_while_a_file_load_runs() {
     assert_ne!(u.app.gen_ui().note(), "Busy");
 }
 
+/// APP-48: Up on the Mod row while a file load runs is refused with "Busy"; the screen keeps its
+/// alternate field (the Mod key would have cleared it) and its row: only the note differs.
+#[test]
+fn refused_mod_key_keeps_the_screens_alternate_field() {
+    use fpgamap::gen_settings::ModMode;
+    use ui::gen_screen::Row;
+    let mut u = Unit::boot();
+    u.app.gen.set_mod_mode(ModMode::Am);
+    while u.app.gen_ui().row(u.app.gen_settings()) != Row::Depth {
+        assert_eq!(u.app.apply(Command::GenKey(Key::F4), &mut u.engine), Ok(true));
+    }
+    // Depth: the alternate field, then back to the Mod row
+    assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true));
+    assert_eq!(u.app.apply(Command::GenKey(Key::F3), &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_ui().row(u.app.gen_settings()), Row::Mod);
+    let (settings, ui) = (*u.app.gen_settings(), u.app.gen_ui().state());
+    assert_ne!(ui.alt, 0, "the test needs an alternate field to lose");
+    u.engine.arb.loading = true;
+    assert_eq!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine), Ok(true));
+    assert_eq!(*u.app.gen_settings(), settings, "the mode is as before");
+    let after = u.app.gen_ui().state();
+    assert_eq!(after.note, ui::gen_screen::GenNote::Busy);
+    assert_eq!(
+        ui::gen_screen::GenUiState { note: ui.note, ..after },
+        ui,
+        "nothing of the screen but the note changed"
+    );
+}
+
 /// The segments choice through SCPI restarts the acquisition with the Segments Setup (the count written),
 /// INDex selects through `Command::SelectSegment` and `Ports::select_segment` (SEG_SEL = k), a refusal at the facts
 /// writes nothing, and the App refuses a step the engine refuses (-221).
