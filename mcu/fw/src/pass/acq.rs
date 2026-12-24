@@ -313,7 +313,7 @@ fn tasks_steps(
         app.selfcal_step(&mut ports, ms)
     } {
         // Ended: Done stores the correction (the saver writes it), a failure keeps the stored one.
-        let mut text = note;
+        let mut end = note;
         if let (true, Some(l)) = (done, acq.app.selfcal().last()) {
             let on = acq.acquire.phase_key().map(|(k, _)| settings::CalOn::now(k.image, k.build));
             files.saver.update(ms, |s| s.set_selfcal(*l.model.current(), on));
@@ -332,10 +332,10 @@ fn tasks_steps(
                 acq.acquire.engine.rescan_phase();
             }
             if !files.saver.has_store() {
-                text = "Unsaved"; // Done, applied until reboot only (no store)
+                end = ui::selfcal_note::SelfCalNote::Unsaved;
             }
         }
-        selfcal_end(ui, text, &files.saver.saved.selfcal, acq, fpga);
+        selfcal_end(ui, end, &files.saver.saved.selfcal, acq, fpga);
         ui.redraw.request();
     }
     let stepped = {

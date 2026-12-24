@@ -1682,7 +1682,7 @@ fn shot_save_advances_the_file_number_and_wraps_8_to_1() {
 fn screen_with_run_panel(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| {
         draw(b, &bar_view(m));
-        selfcal_panel(b, selfcal_running(m));
+        selfcal_panel(b, m.selfcal_running());
     })
 }
 
@@ -1703,7 +1703,7 @@ fn selfcal_running_shows_its_panel_until_end_or_cancel() {
     let mut m = armed_selfcal();
     assert_eq!(m.key(Key::F2, 100 + CONFIRM_MIN_MS), Event::Do(Act::SelfCal));
     assert!(!panel_up(&m), "before the fw starts the run: no panel");
-    m.set_note(Act::SelfCal, "Running");
+    m.set_selfcal_running();
     assert!(panel_up(&m), "a running Self-cal shows its panel");
     let f = screen_with_run_panel(&m);
     let ink = (PANEL_Y0..=PANEL_Y1)
@@ -2833,7 +2833,7 @@ fn act_codes_round_trip_and_confirm_and_note_draw() {
     let armed = draw_bytes(&back, &u);
     assert_ne!(armed, open, "the armed prompt is drawn");
     let mut noted = M::from_path_code(code, &u, 0, false).unwrap();
-    noted.set_note(Act::SelfCal, "Running");
+    noted.set_selfcal_running();
     assert_eq!(noted.note_shown(), Some((Act::SelfCal, "Running")));
     assert_ne!(draw_bytes(&noted, &u), open, "the item-box note is drawn");
 }

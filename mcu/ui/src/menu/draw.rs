@@ -369,11 +369,6 @@ pub fn selfcal_panel(f: &mut Frame, running: bool) {
     text(f, slow_str!("Any key: cancel"), PANEL_TEXT_X, PANEL_KEY_Y, crate::look::TEXT_DIM);
 }
 
-/// The Self-cal run panel is up (the item box holds the "Running" note).
-pub fn selfcal_running(m: &Menu) -> bool {
-    m.note(Act::SelfCal) == Some("Running")
-}
-
 /// `SCREEN` entry: the main-screen reference with the CH1 menu open.
 pub fn reference(f: &mut Frame) {
     crate::main_screen::reference(f);

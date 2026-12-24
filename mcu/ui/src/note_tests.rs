@@ -6,8 +6,10 @@ use crate::gen_screen::{Field, GenUi};
 use crate::gen_tests::Rig;
 use crate::menu::Key;
 use crate::note::*;
+use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
 use crate::{Code, Frame, HEIGHT, WIDTH, palette};
+use fpgamap::selfcal::Fail;
 use std::vec::Vec;
 
 /// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.
@@ -180,33 +182,43 @@ fn tone_table_every_put_site() {
         ("USB host writing - retry", |n| n.usb_host_writing(0), Tone::Error, Some(ERROR_MS)),
         ("Self-cal needed", |n| n.selfcal_needed(0), Tone::Hint, Some(ERROR_MS)),
         ("Calibration record bad - no trace", |n| n.cal_refused(0), Tone::Error, UNTIL_KEY),
-        ("Done", |n| assert!(n.selfcal_result(0, "Done")), Tone::Info, UNTIL_KEY),
+        ("Done", |n| assert!(n.selfcal_result(0, SelfCalNote::Done)), Tone::Info, UNTIL_KEY),
         (
             "Inputs not idle - disconnect them",
-            |n| assert!(n.selfcal_result(0, "Fail sig")),
+            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Signal))),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Inputs not idle - disconnect them",
-            |n| assert!(n.selfcal_result(0, "Fail clip")),
+            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Clipped))),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Offset out of range",
-            |n| assert!(n.selfcal_result(0, "Fail rng")),
+            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Range))),
             Tone::Error,
             UNTIL_KEY,
         ),
-        ("Did not converge", |n| assert!(n.selfcal_result(0, "Fail conv")), Tone::Error, UNTIL_KEY),
+        (
+            "Did not converge",
+            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::NoConverge))),
+            Tone::Error,
+            UNTIL_KEY,
+        ),
         (
             "No acquisition - retry",
-            |n| assert!(n.selfcal_result(0, "No acq")),
+            |n| assert!(n.selfcal_result(0, SelfCalNote::NoAcquisition)),
             Tone::Error,
             UNTIL_KEY,
         ),
-        ("Cancelled", |n| assert!(n.selfcal_result(0, "Cancel")), Tone::Info, UNTIL_KEY),
+        (
+            "Cancelled",
+            |n| assert!(n.selfcal_result(0, SelfCalNote::Cancelled)),
+            Tone::Info,
+            UNTIL_KEY,
+        ),
         ("FPGA clock fault: restarted", |n| n.fpga_restarted(0, false), Tone::Error, UNTIL_KEY),
         (
             "FPGA clock fault: restarted, generator off",
@@ -493,7 +505,7 @@ fn gen_freq_min() {
 #[test]
 fn selfcal_done() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, "Done"));
+    assert!(n.selfcal_result(0, SelfCalNote::Done));
     check(&n, "Done", Tone::Info);
     assert_eq!(n.tag(), "Done");
 }
@@ -501,32 +513,34 @@ fn selfcal_done() {
 #[test]
 fn selfcal_inputs_not_idle() {
     let mut n = Note::new();
-    for tag in ["Fail sig", "Fail clip"] {
-        assert!(n.selfcal_result(0, tag));
+    for end in [SelfCalNote::Failed(Fail::Signal), SelfCalNote::Failed(Fail::Clipped)] {
+        assert!(n.selfcal_result(0, end));
         check(&n, "Inputs not idle - disconnect them", Tone::Error);
-        assert_eq!(n.tag(), tag);
+        assert_eq!(n.tag(), end.tag());
     }
 }
 
 #[test]
 fn selfcal_offset_out_of_range() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, "Fail rng"));
+    assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Range)));
     check(&n, "Offset out of range", Tone::Error);
 }
 
 #[test]
 fn selfcal_did_not_converge() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, "Fail conv"));
+    assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::NoConverge)));
     check(&n, "Did not converge", Tone::Error);
 }
 
 #[test]
 fn selfcal_no_acquisition_retry() {
     let mut n = Note::new();
-    for tag in ["No data", "No cal", "No acq"] {
-        assert!(n.selfcal_result(0, tag));
+    for end in
+        [SelfCalNote::Failed(Fail::NoData), SelfCalNote::NoCalibration, SelfCalNote::NoAcquisition]
+    {
+        assert!(n.selfcal_result(0, end));
         check(&n, "No acquisition - retry", Tone::Error);
     }
 }
@@ -534,9 +548,9 @@ fn selfcal_no_acquisition_retry() {
 #[test]
 fn selfcal_cancelled() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, "Cancel"));
+    assert!(n.selfcal_result(0, SelfCalNote::Cancelled));
     check(&n, "Cancelled", Tone::Info);
-    assert!(!n.selfcal_result(0, "Running"), "state words are not results");
+    assert!(!n.selfcal_result(0, SelfCalNote::Running), "state words are not results");
 }
 
 /// GEN: Up on the Amplitude field at the limit -> "Max 2.500Vpp at 50Ω" (the key's state, not a
@@ -597,7 +611,7 @@ fn timing_info_3s_error_5s_selfcal_until_key() {
     n.battery_low(5000);
     assert!(!n.expire(5000 + INFO_MS), "an error outlasts 3 s");
     assert!(n.expire(5000 + ERROR_MS), "error goes after 5 s");
-    n.selfcal_result(10, "Done");
+    n.selfcal_result(10, SelfCalNote::Done);
     assert!(!n.expire(10u32.wrapping_add(1_000_000)), "a Self-cal result stays");
     assert!(n.clear(), "any key clears it");
     assert_eq!((n.text(), n.tag()), (None, ""));

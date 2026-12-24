@@ -1,5 +1,5 @@
 //! Console domain handler: Self-cal and generator calibration (cold: memory.x slow block by module pattern).
-use crate::pass::selfcal::{selfcal_cancel, selfcal_tag};
+use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState, app_view};
 use crate::{Hw, acquire};
@@ -77,7 +77,7 @@ pub(super) fn console_selfcal(
             let prog = shown.map(|m| m.progress()).unwrap_or((0, fpgamap::selfcal::PROGRESS_TOTAL));
             query(
                 run,
-                selfcal_tag(ui),
+                ui::selfcal_note::console_tag(&ui.menu, &ui.note),
                 files.saver.saved.selfcal.is_some(),
                 end.as_ref(),
                 prog,
