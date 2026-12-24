@@ -16,7 +16,6 @@ fn ended(ms: u32, end: RunEnd) -> LoopInputs {
         active: false,
         end,
         fft_take_on: false,
-        compute_pending: false,
         held: false,
         #[cfg(feature = "debug-cmds")]
         console_kept: false,
@@ -31,7 +30,6 @@ fn running(ms: u32) -> LoopInputs {
         active: true,
         end: RunEnd::Other,
         fft_take_on: false,
-        compute_pending: false,
         held: false,
         #[cfg(feature = "debug-cmds")]
         console_kept: false,
@@ -243,7 +241,6 @@ fn every_run_of_an_fft_view_carries_the_take() {
             active: run.is_some(),
             end: if stepped && run.is_none() { RunEnd::Spans } else { RunEnd::Other },
             fft_take_on: true,
-            compute_pending: left > 0,
             held: false,
             #[cfg(feature = "debug-cmds")]
             console_kept: false,
@@ -276,7 +273,7 @@ fn every_run_of_an_fft_view_carries_the_take() {
 #[test]
 fn compute_pending_does_not_hold_the_start() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
-    let pending = LoopInputs { compute_pending: true, ..running(0) };
+    let pending = running(0);
     assert_eq!(l.tick(pending), LoopAction::Start { may_keep: false });
     assert_eq!(
         l.tick(LoopInputs { fft_take_on: true, ..pending }),
@@ -842,7 +839,6 @@ mod console_shadow {
             active: sh.active(),
             end: RunEnd::of(&sh.outcome),
             fft_take_on: false,
-            compute_pending: false,
             held: false,
             console_kept,
         };
