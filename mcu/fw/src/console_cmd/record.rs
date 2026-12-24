@@ -343,7 +343,7 @@ fn dump_take(
                 out.page[i - first] = lanes[ch];
                 out.got += 1;
             }
-            st.add(&[lanes[ch] as u8 as u16]);
+            st.add(&[u16::from(lanes[ch] as u8)]);
         });
         (out.n, out.crc) = (st.n, st.crc);
     }
@@ -394,7 +394,7 @@ fn retake_record(
         drain_points(bus, single, depth as usize, |points| {
             for (ch, on) in lanes.iter().enumerate() {
                 if *on {
-                    st[ch].add(&[points[ch] as u8 as u16]);
+                    st[ch].add(&[u16::from(points[ch] as u8)]);
                 }
             }
         });

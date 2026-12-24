@@ -75,9 +75,9 @@ impl BatteryAdc {
         // >= 14 ADC clocks after ADCON before calibration (~2 us) and VREFINT startup after TSVREN (<= 10 us): 100 us here.
         cortex_m::asm::delay(12_000);
         adc.ctl1.modify(|_, w| w.rstclb().set_bit());
-        wait(|| adc.ctl1.read().rstclb().bit_is_clear()).map_err(|_| AdcError::Calibration)?;
+        wait(|| adc.ctl1.read().rstclb().bit_is_clear()).map_err(|()| AdcError::Calibration)?;
         adc.ctl1.modify(|_, w| w.clb().set_bit());
-        wait(|| adc.ctl1.read().clb().bit_is_clear()).map_err(|_| AdcError::Calibration)?;
+        wait(|| adc.ctl1.read().clb().bit_is_clear()).map_err(|()| AdcError::Calibration)?;
         Ok(BatteryAdc { adc })
     }
 
@@ -85,7 +85,7 @@ impl BatteryAdc {
         self.adc.rsq2.modify(|_, w| unsafe { w.rsq0().bits(channel) });
         self.adc.stat.modify(|_, w| w.eoc().clear_bit());
         self.adc.ctl1.modify(|_, w| w.swrcst().set_bit());
-        wait(|| self.adc.stat.read().eoc().bit_is_set()).map_err(|_| AdcError::Conversion)?;
+        wait(|| self.adc.stat.read().eoc().bit_is_set()).map_err(|()| AdcError::Conversion)?;
         Ok(self.adc.rdata.read().bits() & 0xFFF)
     }
 

@@ -161,7 +161,7 @@ fn panic(_: &PanicInfo) -> ! {
     // SAFETY: copies r7 and touches nothing else. r7 is the frame pointer: the target keeps frame
     // pointers in every function that makes calls.
     unsafe {
-        core::arch::asm!("mov {}, r7", out(reg) frame, options(nomem, nostack, preserves_flags))
+        core::arch::asm!("mov {}, r7", out(reg) frame, options(nomem, nostack, preserves_flags));
     };
     // SAFETY: `panic_calls` asks only for aligned words from the stack pointer up to the stack top:
     // mapped RAM above the guard. The reads are volatile, no reference to the stack is made.

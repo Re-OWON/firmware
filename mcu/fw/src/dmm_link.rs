@@ -153,7 +153,7 @@ impl DmmLink {
         // Receive ring: circular, memory increment, 8 bit both sides, peripheral = USART1 DATA.
         let d = dma();
         d.ch5ctl.reset();
-        d.ch5paddr.write(|w| unsafe { w.bits(&u.data as *const _ as u32) });
+        d.ch5paddr.write(|w| unsafe { w.bits(&raw const u.data as u32) });
         // SAFETY: the ring is written only by this DMA channel and read only here.
         d.ch5maddr.write(|w| unsafe { w.bits(core::ptr::addr_of!(RX_RING) as u32) });
         d.ch5cnt.write(|w| unsafe { w.bits(RING as u32) });

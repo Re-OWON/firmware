@@ -426,7 +426,7 @@ pub(crate) fn restore_act(
             files.calib.table = state;
             table_state_set(acq, state);
             note_show(&mut ui.note, |n| {
-                n.table_restored(ms, state == settings::table::State::Equal)
+                n.table_restored(ms, state == settings::table::State::Equal);
             });
         }
         Err(_) => note_show(&mut ui.note, |n| {

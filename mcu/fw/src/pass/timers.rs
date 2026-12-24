@@ -18,7 +18,7 @@ pub(crate) enum Lamp {
 /// until the next redraw.
 #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
 pub(crate) fn brightness(settings: &ui::menu::UserSettings, lamp: Lamp) -> u16 {
-    let duty = (settings.get(ui::menu::Setting::Brightness) as u16 + 1) * 100;
+    let duty = (u16::from(settings.get(ui::menu::Setting::Brightness)) + 1) * 100;
     match lamp {
         Lamp::Dark => 0, // Backlight time passed
         Lamp::Dim => duty.min(app::timers::DIM_DUTY),
@@ -120,7 +120,7 @@ pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap:
     }
     if tick.redraw {
         crate::pass::notes::note_show(&mut ui.note, |n| {
-            n.sleeptest(ms, app::sleeptest::LABELS[usize::from(tick.text)], tick.left_s)
+            n.sleeptest(ms, app::sleeptest::LABELS[usize::from(tick.text)], tick.left_s);
         });
         ui.redraw.request();
     }
