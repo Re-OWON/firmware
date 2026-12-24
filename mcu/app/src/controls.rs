@@ -16,7 +16,7 @@ use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
 use fpgamap::measure::Update;
 use fpgamap::num::{div_i128, div_round_i128};
 use ui::menu::{Act, Key, Menu, UserSettings};
-use fpgamap::fe::{PX_PER_DIV, POS_SPAN, RANGE_MAX, RANGE_MIN};
+use fpgamap::fe::{vdiv_uv, PX_PER_DIV, POS_SPAN, RANGE_MAX, RANGE_MIN};
 use fpgamap::start::Setup;
 use fpgamap::window::{Window, COLS, DIVS, FS};
 /// The menu-side key model this policy builds on (fpgamap::focus; ui uses it below this crate).
@@ -70,7 +70,7 @@ pub fn hor_centre(s: &mut Setup) -> bool {
 /// trigger level to the middle of the source's record extremes (`min`, `max` in codes = px above the screen centre,
 /// stats WIN_MIN / WIN_MAX), counted from the level reference (DC: GND marker, AC: running mean); true = `s` changed.
 // Cold (key path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
-pub fn trig_centre(s: &mut Setup, min: i8, max: i8, means: Means) -> bool {
+pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
     let was = s.trig_level_px;
     let mid = div_round_i128(min as i128 + max as i128, 2) as i32;
     s.trig_level_px = mid - level_ref(s, means);
@@ -91,7 +91,7 @@ pub enum CentreChord {
 /// The Trigger Center chord: `extremes` = (min, max) of the source's last record (None = none yet), `live` = the source
 /// is on and an acquisition runs. The caller owns the fw's "centre on the next record" flag: set exactly by `Wait`.
 // Cold (key path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
-pub fn centre_chord(s: &mut Setup, extremes: Option<(i8, i8)>, live: bool, means: Means) -> CentreChord {
+pub fn centre_chord(s: &mut Setup, extremes: Option<(i32, i32)>, live: bool, means: Means) -> CentreChord {
     match extremes {
         Some((min, max)) => CentreChord::Centred(trig_centre(s, min, max, means)),
         None if live => CentreChord::Wait,
@@ -149,7 +149,7 @@ pub enum CentreTick {
 /// deadline the chord gives up (`NoSignal`).
 pub fn centre_pending_tick(
     s: &mut Setup,
-    extremes: Option<(i8, i8)>,
+    extremes: Option<(i32, i32)>,
     deadline_ms: u32,
     now_ms: u32,
     means: Means,
@@ -427,16 +427,23 @@ pub fn fft_key<V: FftView + ?Sized>(focus: Focus, key: Key, chord: Option<Chord>
     changed
 }
 
-/// The source's last record extremes (the take's min / max), None = no record of it.
-pub fn source_extremes(user: &Setup, meas_last: &[Option<Update>; 2]) -> Option<(i8, i8)> {
-    meas_last[user.trig_channel()].map(|u| (u.levels.min, u.levels.max))
+/// The source's last record extremes (the take's min / max) as rows of the user's Setup, None = no record of it. The
+/// record belongs to `shown` (the Setup it was taken with): its rows count from the shown reference (DC: GND marker, AC:
+/// running mean) and scale with the shown V/div, so they are moved to the user's reference and V/div.
+pub fn source_extremes(user: &Setup, shown: &Setup, meas_last: &[Option<Update>; 2], means: Means) -> Option<(i32, i32)> {
+    let src = user.trig_channel();
+    let u = meas_last[src]?.levels;
+    let from = if user.trig_ac { means[src] } else { shown.ch[src].pos };
+    let (a, b) = (vdiv_uv(shown.ch[src].range) as i128, vdiv_uv(user.ch[src].range) as i128);
+    let row = |e: i8| div_round_i128((e as i32 - from) as i128 * a, b) as i32 + level_ref(user, means);
+    Some((row(u.min), row(u.max)))
 }
 
 /// Trigger Center (menu item and the Up+Down chord in the Trigger focus): the level to the middle of the trigger source's
 /// last record extremes (the take's min / max); "No signal" note when the source is off or nothing was acquired.
 #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
-pub fn trigger_center(user: &mut Setup, menu: &mut Menu, meas_last: &[Option<Update>; 2], means: Means) -> bool {
-    match source_extremes(user, meas_last) {
+pub fn trigger_center(user: &mut Setup, shown: &Setup, menu: &mut Menu, meas_last: &[Option<Update>; 2], means: Means) -> bool {
+    match source_extremes(user, shown, meas_last, means) {
         Some((min, max)) => trig_centre(user, min, max, means),
         None => {
             menu.set_note(Act::TriggerCenter, "No signal");

@@ -809,11 +809,11 @@ impl App {
     /// The Up+Down chord in the Trigger focus: the level to the middle of the source's record now; none yet
     /// while the acquisition runs (the single Up / Down just before restarted it) = centre on the next record
     /// (`CentreWait::pending`); source off / nothing running = red "No signal" on the note line.
-    fn trigger_centre_chord<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
+    pub(crate) fn trigger_centre_chord<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
         use controls::{centre_chord, CentreChord};
         let running = self.acq_setup.is_some();
         let live = running && self.user.ch[self.user.trig_channel()].on;
-        let ext = source_extremes(&self.user, &self.meas_last);
+        let ext = source_extremes(&self.user, &self.acq_setup.unwrap_or(self.user), &self.meas_last, ports.trig_means());
         let out = centre_chord(&mut self.user, ext, live, ports.trig_means());
         self.centre.pending = out == CentreChord::Wait;
         self.centre.deadline_ms = ms.wrapping_add(controls::centre_wait_ms(&self.user));
@@ -831,7 +831,7 @@ impl App {
     /// `CentreWait::deadline_ms` -> red "No signal" note, flag cleared. true = restarted (redraw).
     pub fn centre_tick<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
         use controls::{centre_pending_tick, CentreTick};
-        let ext = source_extremes(&self.user, &self.meas_last);
+        let ext = source_extremes(&self.user, &self.acq_setup.unwrap_or(self.user), &self.meas_last, ports.trig_means());
         let deadline = self.centre.deadline_ms;
         let mut restarted = false;
         let tick = centre_pending_tick(&mut self.user, ext, deadline, ms, ports.trig_means());
@@ -906,7 +906,10 @@ impl App {
                 }
                 false
             }
-            Event::Do(Act::TriggerCenter) => trigger_center(&mut self.user, menu, &mut self.meas_last, means),
+            Event::Do(Act::TriggerCenter) => {
+                let shown = self.acq_setup.unwrap_or(self.user);
+                trigger_center(&mut self.user, &shown, menu, &self.meas_last, means)
+            }
             // Force: one forced trigger of the running acquisition (manual: mainly Normal / Single).
             Event::Do(Act::Force) => {
                 let _ = self.apply(Command::Force, ports);
