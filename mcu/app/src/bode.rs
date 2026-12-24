@@ -105,8 +105,8 @@ impl App {
     /// Go frequency back. Output off: the frequency goes into the settings only (no write, and a file load cannot refuse
     /// it; the next output-on writes it all); output on: through the generator write like Stop. Never switches the output on.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
+        self.settings.set_bode_running(false); // also a Go whose first tick has not run yet
         if let Some(f) = self.bode.stop() {
-            self.settings.set_bode_running(false);
             if self.gen.on {
                 self.bode_gen(ports, f, false);
             } else {
@@ -280,6 +280,18 @@ mod tests {
             let _ = u.app.apply(Command::SelfCalStart, &mut u.engine);
             assert!(!u.app.bode.active() && !u.app.gen.on);
         });
+    }
+
+    /// Self-cal starts between Go and the first tick: no sweep starts afterwards and the output stays off.
+    #[test]
+    fn self_cal_start_cancels_a_go_not_yet_ticked() {
+        let mut u = go();
+        let _ = u.app.apply(Command::SelfCalStart, &mut u.engine);
+        for _ in 0..20 {
+            feed(&mut u, 7_000_000_000);
+        }
+        assert!(!u.app.gen.on && !u.app.bode.active() && !u.app.settings.bode_running());
+        assert_eq!(u.app.gen.f_uhz(), 7_000_000_000);
     }
 
     /// A reloaded image (fresh configuration: generator off) ends the sweep in the start sequence.
