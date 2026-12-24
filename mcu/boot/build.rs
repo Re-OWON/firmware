@@ -9,7 +9,7 @@ const RESET_STUB: &str = "../../toolchain/flash/blpatch/bl_patch.S";
 fn check_inputs(dir: &Path) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
-        if path.ends_with("tests.rs") {
+        if path.ends_with("tests.rs") || path.ends_with("tests_garbage.rs") {
             continue; // host tests, not in the image
         }
         let text = fs::read_to_string(&path).unwrap();

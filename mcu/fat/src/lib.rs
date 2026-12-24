@@ -808,6 +808,8 @@ mod tests;
 #[cfg(test)]
 mod tests_garbage;
 #[cfg(test)]
+mod tests_garbage_journal;
+#[cfg(test)]
 mod tests_powercut;
 
 #[cfg(test)]
