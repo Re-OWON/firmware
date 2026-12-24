@@ -512,6 +512,8 @@ mod frame_dump_tests;
 #[cfg(test)]
 mod screen_tests;
 #[cfg(test)]
+mod pixel_golden_tests;
+#[cfg(test)]
 mod menu_harness;
 #[cfg(test)]
 mod menu_tests;
