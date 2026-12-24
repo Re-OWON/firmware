@@ -1,10 +1,10 @@
-//! The update file `1:/REOWON.UPP` after the update: the bootloader (`mcu/boot`) flashes it and leaves it there; the app
-//! deletes it once it runs on exactly that image, so the next boot does not look at it again.
+//! The update file `1:/REOWON.UPP` after the update: the bootloader (`mcu/boot`) flashes it and
+//! leaves it there; the app deletes it once it runs on exactly that image.
 //!
-//! Length and CRC-32 of the app in the file's header (`settings::update_file`) are compared with the bootloader's app
-//! record (`status_page::app_record`). Equal = this image came from this file: delete. Anything else is kept: another
-//! image, no record, a file that is no update file. `Scope.upp` is never touched. No write when the file is absent. The
-//! whole step runs in one lend: while the host holds the drive nothing is deleted (`Busy`).
+//! Length and CRC-32 of the app in the file's header (`settings::update_file`) are compared with
+//! the bootloader's app record. Equal = this image came from this file: delete. Anything else is
+//! kept: another image, no record, no update file. `Scope.upp` is never touched. The whole step
+//! runs in one lend: while the host holds the drive nothing is deleted (`Busy`).
 use crate::{Lend, NotLent};
 use fat::{Sector, Volume};
 use settings::update_file::{Header, HEADER};

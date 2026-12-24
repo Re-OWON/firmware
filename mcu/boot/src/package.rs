@@ -1,7 +1,7 @@
-//! The update file `1:/REOWON.UPP` (layout: `settings::update_file`) as the bootloader takes it. Everything about
-//! the app is checked here, before any erase. The FPGA part belongs to the app: only its length is looked at, as
-//! part of the file size. The load address must be `APP_BASE`; the reset vector alone cannot tell an image linked
-//! at another base.
+//! The update file `1:/REOWON.UPP` (layout: `settings::update_file`) as the bootloader takes it.
+//! Everything about the app is checked here, before any erase. The FPGA part belongs to the app:
+//! only its length is looked at, as part of the file size. The load address must be `APP_BASE`; the
+//! reset vector alone cannot tell an image linked at another base.
 
 use core::cmp::Ordering;
 
