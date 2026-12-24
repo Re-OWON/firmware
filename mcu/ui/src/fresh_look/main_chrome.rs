@@ -8,7 +8,7 @@
 use crate::carbon::{CH1, CH2, GREEN, GREY1, GREY2, GROUND, LINE, ORANGE, RED};
 use crate::draw::{Area, KEY_AREA, hline, outline, rect, vline};
 use crate::face::{self, T2};
-use crate::main_screen::{Coupling, MainView, Pill, PowerShown, acq_tag_lp, px};
+use crate::main_screen::{Coupling, MainView, Pill, PowerShown, px};
 use crate::{Code, Frame};
 use fpgamap::focus::Focus;
 
@@ -363,6 +363,49 @@ pub(crate) const HOR_VALUE_X: i32 = 14;
 /// Columns of the HOR cell's timebase slot (x0+14..=x0+60).
 pub(crate) const HOR_VALUE_ROOM: i32 = 47;
 
+/// Baselines of a status cell's text relative to the cell: the M face and the S face.
+const CELL_BASE_M: i32 = 15;
+const CELL_BASE_S: i32 = 14;
+/// The HOR cell's mode tag relative to the cell: pen column, and the raised baseline that leaves
+/// the rows below it to the low-pass icon.
+const ACQ_TAG_X: i32 = 62;
+const ACQ_TAG_BASE_LP: i32 = 12;
+/// Right end of the HOR cell's ETS tag, and the gap before it that ends the timebase slot.
+const ETS_TAG_END: i32 = 76;
+const ETS_TAG_GAP: i32 = 2;
+
+/// The HOR cell's content: "H", the timebase and one tag. The ETS tag replaces the mode tag and
+/// the low-pass icon; it may be wider than their slot and shortens the timebase slot then.
+fn hor_cell(f: &mut Frame, v: &MainView, (x0, y0): (i32, i32), ink: impl Fn(Code) -> Code) {
+    let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
+    face::text(f, T2.s, "H", x0 + 3, s_base, ink(GREY2));
+    let ets = ets_tag(v.ets).map(|(tag, c)| (tag, c, ETS_TAG_END - T2.s.width(tag)));
+    let room = ets
+        .map_or(HOR_VALUE_ROOM, |(_, _, pen)| HOR_VALUE_ROOM.min(pen - ETS_TAG_GAP - HOR_VALUE_X));
+    value_text(f, v.timebase, x0 + HOR_VALUE_X, room, m_base, ink(WHITE));
+    match ets {
+        Some((tag, c, pen)) => {
+            face::text(f, T2.s, tag, x0 + pen, s_base, ink(c));
+        }
+        None if v.acq_lp => {
+            let (x, base) = (x0 + ACQ_TAG_X, y0 + ACQ_TAG_BASE_LP);
+            face::text(f, T2.s, v.acq_tag, x, base, ink(GREY2));
+            low_pass_icon(f, x, base + 1, ink(GREY2));
+        }
+        None => {
+            face::text(f, T2.s, v.acq_tag, x0 + ACQ_TAG_X, s_base, ink(GREY2));
+        }
+    }
+}
+
+/// A low-pass roll-off, 14 columns by 4 rows from (x, y): flat, two steps down, flat.
+fn low_pass_icon(f: &mut Frame, x: i32, y: i32, c: Code) {
+    hline(f, x, x + 6, y, c);
+    px(f, x + 7, y + 1, c);
+    px(f, x + 8, y + 2, c);
+    hline(f, x + 9, x + 13, y + 3, c);
+}
+
 /// Bottom status cell k at row `y0`: identity bar y0..=y0+1, body y0+2..=y0+18.
 fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
     let (x0, x1) = cell_x(k as i32);
@@ -376,7 +419,7 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
     fill(f, x0, y0, x1, y0 + 1, if off { LINE } else { ident });
     fill(f, x0, y0 + 2, x1, y0 + 18, if focused { ident } else { GROUND });
     let ink = |normal: Code| if focused { BLACK_INK } else { normal };
-    let (m_base, s_base) = (y0 + 15, y0 + 14);
+    let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
     match k {
         0 | 1 => {
             let ch = &v.ch[k];
@@ -403,41 +446,7 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
             value_text(f, ch.scale, x0 + SCALE_X, SCALE_ROOM, m_base, ink(WHITE));
             coupling_icon(f, x0 + 64, y0 + 8, ch.coupling, ink(WHITE));
         }
-        2 => {
-            face::text(f, T2.s, "H", x0 + 3, s_base, ink(GREY2));
-            if let Some((tag, c)) = ets_tag(v.ets) {
-                // Acquisition ETS: "ETS" in place of the mode tag, right-aligned on the slot end x0+75, dim
-                // (GREY2) while filling, solid (WHITE) when locked, "ETS?" (ORANGE) after a timeout; the timebase slot
-                // ends 2 columns before it
-                let pen = x0 + 76 - T2.s.width(tag);
-                value_text(
-                    f,
-                    v.timebase,
-                    x0 + HOR_VALUE_X,
-                    HOR_VALUE_ROOM.min(pen - 2 - (x0 + HOR_VALUE_X)),
-                    m_base,
-                    ink(WHITE),
-                );
-                face::text(f, T2.s, tag, pen, s_base, ink(c));
-            } else {
-                value_text(f, v.timebase, x0 + HOR_VALUE_X, HOR_VALUE_ROOM, m_base, ink(WHITE));
-            }
-            // the acquisition mode tag ("Sa" / "Pk" / "HR", `main_screen::acq_tag`) in the 14-column slot x0+62..=x0+75.
-            // With the low-pass on (`acq_tag_lp`) the mode text rises to baseline y0+12 (ink rows y0+4..=y0+11) and a
-            // low-pass roll-off icon sits under it: flat hline x0+62..=x0+68 at y0+13, px (x0+69, y0+14), px (x0+70, y0+15),
-            // hline x0+71..=x0+75 at y0+16; no "LP" text.
-            if ets_tag(v.ets).is_some() {
-                // the ETS tag (above) takes the slot
-            } else if acq_tag_lp(v.acq_tag) {
-                face::text(f, T2.s, v.acq_tag, x0 + 62, y0 + 12, ink(GREY2));
-                hline(f, x0 + 62, x0 + 68, y0 + 13, ink(GREY2));
-                hline(f, x0 + 69, x0 + 69, y0 + 14, ink(GREY2));
-                hline(f, x0 + 70, x0 + 70, y0 + 15, ink(GREY2));
-                hline(f, x0 + 71, x0 + 75, y0 + 16, ink(GREY2));
-            } else {
-                face::text(f, T2.s, v.acq_tag, x0 + 62, s_base, ink(GREY2));
-            }
-        }
+        2 => hor_cell(f, v, (x0, y0), ink),
         _ => {
             let src = v.trig_source;
             // the source is the edge icon colour (CH1 / CH2), on its own GROUND box in the focused cell like the CH tags
