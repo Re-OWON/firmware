@@ -1104,6 +1104,40 @@ fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
     LabelInputs::new(shown, [Probe::X1; 2], fft).and_then(|i| screen::fft_label_of(&i))
 }
 
+/// A channel with a current probe reads its FFT levels in dBA (the amperes every other readout of the
+/// channel shows), beside a voltage channel in dBV; the console reply names the unit of each.
+#[test]
+fn current_probe_fft_levels_read_dba() {
+    use fpgamap::fft::{Fft, Unit};
+    let mut shown = Setup::default();
+    shown.ch[0].on = true;
+    shown.ch[1].on = true;
+    shown.ch[0].range = 10; // 1 V/div
+    shown.ch[1].range = 10;
+    let peak = run_peak(100, -64).map(|r| r.peak); // -3.0 dBFS = 8.2 dBV
+    let cfg = Fft {
+        on: true,
+        unit: Unit::DbV,
+        source: fpgamap::fft::Source::Both { next_ch2: false },
+        ..Fft::default()
+    };
+    let fft = FftShown { cfg: Some(cfg), lanes: [peak; 2], ..FftShown::default() };
+    // 1 / 10 / 100 / 1000 mV per ampere = 1000 / 100 / 10 / 1 A per volt
+    for (option, ampere) in [(2, "68.2"), (3, "48.2"), (4, "28.2"), (5, "8.2")] {
+        let probe = [Probe::X1, Probe::of_option(option)];
+        let l =
+            LabelInputs::new(&shown, probe, &fft).and_then(|i| screen::fft_label_of(&i)).unwrap();
+        let [mut a, mut b, mut q] = [(); 3].map(|()| std::string::String::new());
+        l.body_line(0, &mut a).unwrap();
+        l.body_line(1, &mut b).unwrap();
+        l.query(&mut q).unwrap();
+        assert!(a.ends_with(" 8.2dBV"), "{a}");
+        assert!(b.ends_with(&std::format!(" {ampere}dBA")), "probe option {option}: {b}");
+        assert!(q.contains(" peak_db 8.2 peak_unit dBV peak2_hz "), "{q}");
+        assert!(q.ends_with(&std::format!(" peak2_db {ampere} peak2_unit dBA")), "{q}");
+    }
+}
+
 fn view_with<'a>(
     o: &'a Own,
     fft_cfg: Option<fpgamap::fft::Fft>,

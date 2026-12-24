@@ -556,12 +556,12 @@ fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     Some(l)
 }
 
-/// The dBV Unit's level offsets of the shown ranges and probes into `l` (`FftLabel::set_dbv`). Out of line: the label stays in
+/// The dBV Unit's level scales of the shown ranges and probes into `l` (`FftLabel::set_dbv`). Out of line: the label stays in
 /// memory in `fft_label_plain` instead of being rebuilt field by field around this step.
 #[inline(never)]
 fn dbv_label(l: &mut fft_label::FftLabel, i: &LabelInputs) {
-    let off = |c: usize| fft_label::level_offset_tenths(i.range[c], i.probe[c]);
-    l.set_dbv([off(0), off(1)]);
+    let scale = |c: usize| fft_label::LevelScale::of(i.range[c], i.probe[c]);
+    l.set_dbv([scale(0), scale(1)]);
 }
 
 /// The probes of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
