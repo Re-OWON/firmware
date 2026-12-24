@@ -611,11 +611,11 @@ pub(crate) fn log_mode(source: files::logger::LogSource) -> Mode {
 }
 
 /// The note of a log start / end: the DMM note line in DMM mode, else the note of the menu item `act`.
-pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: &'static str) {
+pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dmm::Note) {
     if dmm {
-        ui.dmm_ui.note = note;
+        ui.dmm_ui.set_note(note);
     } else {
-        ui.menu.set_note(act, note);
+        ui.menu.set_note(act, ui::dmm_screen::note_text(Some(note)));
     }
 }
 
@@ -629,17 +629,17 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
     use files::logger::{LOG_FILE_NAMES, LogSource};
     let mode = acq.app.mode();
     let running = files.log.active();
-    let note: &'static str = if a == ui::menu::Act::LogStop {
+    let note = if a == ui::menu::Act::LogStop {
         if running {
             files.log.stop();
-            "Stopping"
+            dmm::Note::Stopping
         } else {
             acq.app.set_log_running(false);
-            "No log here"
+            dmm::Note::NoLogHere
         }
     } else if running {
         acq.app.set_log_running(true);
-        "Logging"
+        dmm::Note::Logging
     } else {
         let u = acq.app.settings();
         let src = match mode {
@@ -657,10 +657,10 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
         {
             Some(Ok(())) => {
                 acq.app.set_log_running(true);
-                "Logging"
+                dmm::Note::Logging
             }
-            Some(Err(e)) => e.word(),
-            None => "No log here",
+            Some(Err(e)) => dmm::Note::File(e),
+            None => dmm::Note::NoLogHere,
         }
     };
     log_note(ui, mode == Mode::Dmm, a, note);

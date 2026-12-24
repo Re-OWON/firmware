@@ -405,7 +405,7 @@ pub const MODEL: &str = "HDS307S";
 /// A fresh DMM session whose variant follows `MODEL`.
 pub fn dmm_session() -> Session {
     let mut s = Session::new();
-    s.variant = ::dmm::Variant::from_model(MODEL);
+    s.set_variant(::dmm::Variant::from_model(MODEL));
     s
 }
 

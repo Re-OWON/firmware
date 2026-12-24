@@ -20,7 +20,7 @@ const DCV: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0];
 fn running() -> Session {
     let mut d = Session::new();
     let _ = d.enter();
-    d.link = Link::Running; // as after a first frame, with frames still 0
+    d.set_link(Link::Running); // as after a first frame, with frames still 0
     d
 }
 
@@ -28,19 +28,19 @@ fn running() -> Session {
 fn start_and_fail() {
     let mut d = Session::new();
     assert_eq!(d.enter(), dmm::mode_plan());
-    assert_eq!(d.link, Link::Starting);
+    assert_eq!(d.link(), Link::Starting);
     // keys wait for the chip
     assert_eq!(key(&mut d, Key::F1), DmmEvent::Ignored);
     d.start_timeout();
-    assert_eq!((d.link, d.note), (Link::Failed, "DMM did not start"));
+    assert_eq!((d.link(), d.note()), (Link::Failed, Some(dmm::Note::StartFailed)));
     assert_eq!(key(&mut d, Key::Auto), DmmEvent::Ignored);
     // a frame after the entry: Running, the chip takes keys
     let _ = d.enter();
     assert_eq!(d.frame(&DCV), None);
-    assert_eq!(d.link, Link::Running);
+    assert_eq!(d.link(), Link::Running);
     assert!(matches!(key(&mut d, Key::Auto), DmmEvent::Run(_)));
     assert_eq!(d.leave(), dmm::mode_plan());
-    assert_eq!(d.link, Link::Off);
+    assert_eq!(d.link(), Link::Off);
 }
 
 /// The recorded DC V frames of ranges 1 to 4 (a capture from the unit) send b4 = 0c, 14, 24, 44
@@ -139,12 +139,12 @@ fn range_auto_rel_keys() {
     let _ = d.frame(&pl(1, 1, 500, 0x03, 0x02, 0, 0));
     assert_eq!(d.state().unwrap().input, Input::MilliV);
     assert_eq!(key(&mut d, Key::Measure), DmmEvent::Redraw);
-    assert!(!d.note.is_empty());
+    assert!(d.note().is_some());
     // ACV: REL refused
     assert_eq!(key(&mut d, Key::Trigger), DmmEvent::Redraw);
-    assert!(!d.note.is_empty());
+    assert!(d.note().is_some());
     let _ = key(&mut d, Key::Auto);
-    assert_eq!(d.note, "");
+    assert_eq!(d.note(), None);
     // other scope-screen keys are not DMM keys
     assert_eq!(key(&mut d, Key::Up), DmmEvent::Ignored);
 }
@@ -171,7 +171,7 @@ fn scope_keys_are_refused_with_a_note_in_every_link_state() {
     let _ = failed.enter();
     failed.start_timeout();
     for (name, d) in [("Off", &mut off), ("Starting", &mut starting), ("Failed", &mut failed)] {
-        assert_ne!(d.link, Link::Running, "{name}");
+        assert_ne!(d.link(), Link::Running, "{name}");
         for k in scope {
             assert_eq!(key(d, k), DmmEvent::Redraw, "{name} {k:?}");
         }
@@ -216,7 +216,7 @@ fn hold_freezes_shown_reading() {
     let mut d = running();
     let _ = d.frame(&DCV);
     assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
-    assert!(d.hold);
+    assert!(d.hold());
     let other = pl(3, 2, 999, 0x10, 0x01, 0x20, 0);
     let _ = d.frame(&other);
     assert_eq!(d.shown().unwrap().count, 1234);
@@ -224,12 +224,12 @@ fn hold_freezes_shown_reading() {
     // REL refused while held
     assert_eq!(key(&mut d, Key::Trigger), DmmEvent::Redraw);
     let _ = key(&mut d, Key::RunStop);
-    assert!(!d.hold);
+    assert!(!d.hold());
     assert_eq!(d.shown().unwrap().count, 999);
     // an F key clears the hold
     let _ = key(&mut d, Key::RunStop);
     let _ = key(&mut d, Key::F1);
-    assert!(!d.hold);
+    assert!(!d.hold());
 }
 
 /// F keys clear the local hold and send no byte 1: the chip hold is left alone on every F key.
@@ -239,17 +239,17 @@ fn fkeys_clear_local_hold_without_chip_hold_byte() {
         let mut d = running();
         let _ = d.frame(&DCV);
         let _ = key(&mut d, Key::RunStop);
-        assert!(d.hold);
+        assert!(d.hold());
         match key(&mut d, k) {
             DmmEvent::Run(plan) => {
                 assert!(
-                    !plan.steps().contains(&dmm::Step::Key(dmm::ChipKey::Hold)),
+                    !plan.steps().contains(&dmm::ChipKey::Hold.step()),
                     "{k:?} sends no byte 1"
                 );
             }
             other => assert_eq!(other, DmmEvent::Redraw),
         }
-        assert!(!d.hold, "{k:?} clears the local hold");
+        assert!(!d.hold(), "{k:?} clears the local hold");
     }
 }
 
@@ -261,15 +261,15 @@ fn hold_refused_without_reading() {
     let _ = d.frame(&[0x30, 0, 0, 0, 0, 0x20, 0]); // the start state: a frame, no reading (Reading::measuring)
     assert!(d.shown().is_none());
     assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
-    assert!(!d.hold);
-    assert_eq!(d.note, "No reading to hold");
+    assert!(!d.hold());
+    assert_eq!(d.note(), Some(dmm::Note::NoReadingToHold));
     // an OL reading holds
     let _ = d.frame(&pl(3, 4, 10001, 0, 1, 0, 0));
     assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
-    assert!(d.hold);
+    assert!(d.hold());
     // release
     assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
-    assert!(!d.hold);
+    assert!(!d.hold());
 }
 
 /// The Input box names the input only where F3 acts (voltage / current).
@@ -304,7 +304,7 @@ fn cont_diode_ffff_shows_ol() {
 fn views_differ_by_rel_only() {
     let mut plain = running();
     let _ = plain.frame(&DCV);
-    plain.hold = true;
+    plain.set_hold(true);
     let mut rel = plain;
     let _ = plain.frame(&DCV);
     let _ = rel.frame(&[DCV[0], DCV[1], DCV[2], DCV[3], DCV[4], DCV[5], 0x40]);
@@ -322,9 +322,9 @@ fn stats_keys_and_texts() {
     assert!(stats_texts(&view(&d)).is_none());
     // Down while off: a note, nothing collected
     assert_eq!(key(&mut d, Key::Down), DmmEvent::Redraw);
-    assert_eq!(d.note, "Min/Max/Avg is off (Return)");
+    assert_eq!(d.note(), Some(dmm::Note::StatsOff));
     assert_eq!(key(&mut d, Key::Return), DmmEvent::Redraw);
-    assert!(d.stats.on);
+    assert!(d.stats().on);
     let t = stats_texts(&view(&d)).unwrap();
     assert_eq!(t.each_ref().map(|t| t.as_str()), ["Min ----", "Max ----", "Avg ----"]);
     for c in [1000u16, 3000, 2000] {
@@ -334,9 +334,9 @@ fn stats_keys_and_texts() {
     assert_eq!(t.each_ref().map(|t| t.as_str()), ["Min 1.000 V", "Max 3.000 V", "Avg 2.000 V"]);
     // reset restarts; the screen shows dashes until the next frame (the reading on show is the old one)
     assert_eq!(key(&mut d, Key::Down), DmmEvent::Redraw);
-    assert_eq!(d.note, "");
-    assert_eq!(d.stats.n, 0);
-    assert!(d.stats.on);
+    assert_eq!(d.note(), None);
+    assert_eq!(d.stats().n, 0);
+    assert!(d.stats().on);
     // off again
     let _ = key(&mut d, Key::Return);
     assert!(stats_texts(&view(&d)).is_none());

@@ -49,7 +49,10 @@ pub(super) fn console_device(
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmRead => dmm_read_reply(out, hw, ui, ms),
         #[cfg(feature = "debug-cmds")]
-        DeviceCmd::DmmUi => out.say(reply::dmm_ui(ui.dmm_ui.hold, ui.dmm_ui.note)),
+        DeviceCmd::DmmUi => {
+            let note = ui::dmm_screen::note_text(ui.dmm_ui.note());
+            out.say(reply::dmm_ui(ui.dmm_ui.hold(), note));
+        }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmPwr(on) => {
             if hw.dmm.raw_power(on, &mut hw.fpga) {
@@ -153,7 +156,7 @@ fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
         &reply::DmmLink {
             open: hw.dmm.is_open(),
             power: hw.dmm.power(),
-            link: link_name(d.link),
+            link: link_name(d.link()),
             busy: hw.dmm.busy(),
             bytes: dd.bytes,
             frames: dd.frames,

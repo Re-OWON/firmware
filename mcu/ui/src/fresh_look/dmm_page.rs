@@ -8,14 +8,14 @@
 //! dashes), and the state text moves right-aligned to `RANGE_END`. The HOLD chip belongs to a shown value; a hold without one is named in the text. The mock's option bar
 //! (rows 160..167) is a flagged option and not drawn.
 
-use super::{DmmView, func_name, range_text, unit_text, value_text};
+use super::{DmmView, func_name, note_text, range_text, unit_text, value_text};
 use crate::carbon::{CH1, GREY2, GROUND, LINE, RED};
 use crate::draw::{Area, hline, rect};
 use crate::face::{self, T2};
 use crate::main_chrome::{pill, power_icons};
 use crate::tray::{self, Item};
 use crate::{Code, Frame};
-use dmm::Meter;
+use dmm::{Meter, Note};
 
 /// The ohm sign of the unit, the range text and the R/C box value (the T2 faces carry the Ω glyph).
 pub const OHM: &str = "\u{3a9}";
@@ -25,7 +25,7 @@ pub const HOLD_NO_READING: &str = "Hold - no reading";
 pub const METER_STARTING: &str = "Starting ...";
 pub const METER_OFF: &str = "Meter off";
 /// The failed meter start: the session's own fault note, drawn in RED at the state place (as GEN's fault text beside its pill).
-pub const METER_FAILED: &str = dmm::START_FAILED_NOTE;
+pub const METER_FAILED: &str = "DMM did not start";
 /// The value place without a reading (XL face, the value's right end).
 pub const NO_VALUE: &str = "----";
 
@@ -71,9 +71,9 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
     pill(f, 2, 41, Code::WHITE, "DMM", Code::BLACK);
     power_icons(f, &d.power);
     let v = d.variant;
-    let shows_value = matches!((d.meter, d.reading), (Meter::Measuring, Some(_)));
-    match (d.meter, d.reading) {
-        (Meter::Measuring, Some(r)) => {
+    let shows_value = matches!(d.meter, Meter::Measuring(_));
+    match d.meter {
+        Meter::Measuring(r) => {
             if let Some(func) = r.func {
                 face::text(f, T2.m, func_name(func, r.input), FUNC_AT.0, FUNC_AT.1, Code::WHITE);
             }
@@ -82,15 +82,15 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
             face::text_r(f, T2.xl, value_text(&r, v).as_str(), VALUE_END, VALUE_BASE, ink);
             face::text(f, T2.m, unit_text(&r).as_str(), UNIT_X, VALUE_BASE, Code::WHITE);
         }
-        (Meter::Streaming, _) | (Meter::Measuring, None) => no_reading(
+        Meter::Streaming => no_reading(
             f,
             if d.hold { HOLD_NO_READING } else { NO_READING },
             GREY2,
             d.last_function.as_ref(),
         ),
-        (Meter::Starting, _) => no_reading(f, METER_STARTING, GREY2, None),
-        (Meter::Failed, _) => no_reading(f, METER_FAILED, RED, None),
-        (Meter::Off, _) => no_reading(f, METER_OFF, GREY2, None),
+        Meter::Starting => no_reading(f, METER_STARTING, GREY2, None),
+        Meter::Failed => no_reading(f, METER_FAILED, RED, None),
+        Meter::Off => no_reading(f, METER_OFF, GREY2, None),
     }
     if d.rel {
         chip(f, REL_COLS, CH1, "REL", Code::BLACK);
@@ -106,9 +106,10 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
         }
     }
     // A failed start already shows its fault text at the state place: the session's note of it is not drawn twice.
-    let fault_shown = d.meter == Meter::Failed && d.note == METER_FAILED;
-    if !d.note.is_empty() && !fault_shown {
-        face::text(f, T2.s, d.note, NOTE_AT.0, NOTE_AT.1, RED);
+    let fault_shown = matches!((d.meter, d.note), (Meter::Failed, Some(Note::StartFailed)));
+    let note = note_text(d.note);
+    if !note.is_empty() && !fault_shown {
+        face::text(f, T2.s, note, NOTE_AT.0, NOTE_AT.1, RED);
     }
     tray::ground(f);
     for (k, &(title, value, selected)) in d.boxes.iter().enumerate() {

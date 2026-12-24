@@ -363,7 +363,7 @@ impl Chip {
                         n => panic!("pattern {n:?}"),
                     }
                 }
-                Step::Key(ChipKey::Select) => {
+                Step::Tx(b) if b == ChipKey::Select as u8 => {
                     self.0.func = match self.0.func {
                         Func::Dcv => Func::Acv,
                         Func::Acv => Func::Dcv,
@@ -454,7 +454,7 @@ fn plan_same_input_no_pattern() {
         Some(State { func: Func::Acv, input: Input::MilliV }),
         Target { func: Func::Dcv, low: true },
     );
-    assert_eq!(p.steps(), &[Step::Key(ChipKey::Select)]);
+    assert_eq!(p.steps(), &[ChipKey::Select.step()]);
     // Cont -> Ohm: two SELECT along the cycle
     let p = plan_to(
         Some(State { func: Func::Cont, input: Input::Res }),
@@ -462,14 +462,20 @@ fn plan_same_input_no_pattern() {
     );
     assert_eq!(
         p.steps(),
-        &[Step::Key(ChipKey::Select), Step::WaitMs(STEP_GAP_MS), Step::Key(ChipKey::Select)]
+        &[ChipKey::Select.step(), Step::WaitMs(STEP_GAP_MS), ChipKey::Select.step()]
     );
     // Cap -> Diode: pattern 5 + two SELECT
     let p = plan_to(
         Some(State { func: Func::Cap, input: Input::Cap }),
         Target { func: Func::Diode, low: false },
     );
-    assert_eq!(p.steps().iter().filter(|s| matches!(s, Step::Key(ChipKey::Select))).count(), 2);
+    assert_eq!(
+        p.steps()
+            .iter()
+            .filter(|s| matches!(s, Step::Tx(b) if *b == ChipKey::Select as u8))
+            .count(),
+        2
+    );
     assert_eq!(p.steps()[0], Step::Pattern(Pattern::Ohm));
 }
 
@@ -495,23 +501,14 @@ fn key_plans_and_refusals() {
     let st = |func, input| Some(State { func, input });
     assert_eq!(range_plan(st(Func::Dcv, Input::MilliV)), None);
     assert_eq!(range_plan(st(Func::Dca, Input::MilliA)), None);
-    assert_eq!(
-        range_plan(st(Func::Dca, Input::MicroA)).unwrap().steps(),
-        &[Step::Key(ChipKey::Range)]
-    );
-    assert_eq!(
-        range_plan(st(Func::Ohm, Input::Res)).unwrap().steps(),
-        &[Step::Key(ChipKey::Range)]
-    );
+    assert_eq!(range_plan(st(Func::Dca, Input::MicroA)).unwrap().steps(), &[ChipKey::Range.step()]);
+    assert_eq!(range_plan(st(Func::Ohm, Input::Res)).unwrap().steps(), &[ChipKey::Range.step()]);
     assert_eq!(rel_plan(st(Func::Acv, Input::V), false), None);
     assert_eq!(rel_plan(st(Func::Aca, Input::A), false), None);
     assert_eq!(rel_plan(st(Func::Dcv, Input::V), true), None);
-    assert_eq!(
-        rel_plan(st(Func::Cap, Input::Cap), false).unwrap().steps(),
-        &[Step::Key(ChipKey::Rel)]
-    );
-    assert_eq!(auto_plan().steps(), &[Step::Key(ChipKey::Auto), Step::WaitMs(AUTO_WAIT_MS)]);
-    assert_eq!(kick_plan().steps(), &[Step::Key(ChipKey::Range), Step::WaitMs(KICK_WAIT_MS)]);
+    assert_eq!(rel_plan(st(Func::Cap, Input::Cap), false).unwrap().steps(), &[ChipKey::Rel.step()]);
+    assert_eq!(auto_plan().steps(), &[ChipKey::Auto.step(), Step::WaitMs(AUTO_WAIT_MS)]);
+    assert_eq!(kick_plan().steps(), &[ChipKey::Range.step(), Step::WaitMs(KICK_WAIT_MS)]);
 }
 
 #[test]

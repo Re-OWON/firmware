@@ -3,6 +3,44 @@ use crate::render;
 use crate::screens::write_png;
 use std::path::Path;
 
+/// The note whose text is `text`: every text the DMM page draws is one of the `Note`s.
+fn note_of_text(text: &str) -> dmm::Note {
+    use ui::note::FileResult as F;
+    let files = [
+        F::Saved,
+        F::Full,
+        F::Exists,
+        F::WriteError,
+        F::NoDrive,
+        F::NotUsable,
+        F::Busy,
+        F::NoFile,
+        F::BadFile,
+        F::NoData,
+        F::NoList,
+        F::ChannelOff,
+        F::LogFull,
+        F::LogStopped,
+        F::BadName,
+    ];
+    let fixed = [
+        dmm::Note::StartFailed,
+        dmm::Note::RangeNotReached,
+        dmm::Note::NoRangeSteps,
+        dmm::Note::RelRefused,
+        dmm::Note::StatsOff,
+        dmm::Note::NoReadingToHold,
+        dmm::Note::Logging,
+        dmm::Note::Stopping,
+        dmm::Note::NoLogHere,
+    ];
+    fixed
+        .into_iter()
+        .chain(files.into_iter().map(dmm::Note::File))
+        .find(|n| ui::dmm_screen::note_text(Some(*n)) == text)
+        .unwrap_or_else(|| panic!("NOTE={text}: not a text the DMM page draws"))
+}
+
 /// The DMM session after `--dmm` operands: frames of hex bytes separated by a lone "/", fed in
 /// order after `enter()`; a lone `HOLD` operand then presses
 /// Run/Stop through `ui::dmm_screen::key` (the fw's own key path, so the HOLD chip, the frozen
@@ -27,7 +65,7 @@ fn dmm_session_after(operands: &[String]) -> dmm::Session {
         let _ = ui::dmm_screen::key(&mut d, ui::menu::Key::RunStop);
     }
     if let Some(n) = note {
-        d.note = crate::leak(n);
+        d.set_note(note_of_text(n));
     }
     d
 }

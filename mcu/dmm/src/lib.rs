@@ -13,13 +13,10 @@ pub mod session;
 pub mod stats;
 pub mod text;
 pub use session::{
-    GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, RangeGoal, START_FAILED_NOTE,
-    SWITCH_SETTLE_FRAMES, Session,
+    GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, Note, RangeGoal, SWITCH_SETTLE_FRAMES, Session,
 };
 pub use stats::Stats;
 
-#[cfg(test)]
-mod session_tests;
 #[cfg(test)]
 mod tests;
 
@@ -60,6 +57,13 @@ pub enum ChipKey {
     Rel = 2,
     Range = 3,
     Auto = 6,
+}
+
+impl ChipKey {
+    /// The plan step that sends this key's byte.
+    pub const fn step(self) -> Step {
+        Step::Tx(self as u8)
+    }
 }
 
 /// Switch patterns of the inputs; `Spare4` and `Spare7` exist in the chip's table but no input path
@@ -570,7 +574,7 @@ pub enum Step {
     /// DMM power (aux bit 0).
     Power(bool),
     Pattern(Pattern),
-    Key(ChipKey),
+    /// One tx byte: a chip key (`ChipKey::step`) or the mode byte `TX_MODE`.
     Tx(u8),
     WaitMs(u16),
 }
@@ -611,7 +615,7 @@ impl Plan {
     }
     fn key(k: ChipKey) -> Self {
         let mut p = Plan::new();
-        p.act(Step::Key(k));
+        p.act(k.step());
         p
     }
 }
@@ -675,7 +679,7 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
                 }
             };
             if ac_now != t.func.is_ac() {
-                p.act(Step::Key(ChipKey::Select));
+                p.act(ChipKey::Select.step());
             }
         }
         Group::Res => {
@@ -687,7 +691,7 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
                 }
             };
             while at != res_index(t.func) {
-                p.act(Step::Key(ChipKey::Select));
+                p.act(ChipKey::Select.step());
                 at = (at + 1) % 3;
             }
         }

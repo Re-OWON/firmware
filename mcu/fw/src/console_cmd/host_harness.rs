@@ -803,7 +803,7 @@ mod tests {
                 fpgamap::image::Reloaded::Loaded,
                 ms,
             );
-            (h.s.hw.dmm.running_plan(), h.s.ui.dmm_ui.link)
+            (h.s.hw.dmm.running_plan(), h.s.ui.dmm_ui.link())
         };
         let (plan, link) = run(true, None);
         assert_eq!(

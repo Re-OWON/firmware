@@ -10,7 +10,7 @@ use crate::menu::Key;
 use crate::text::Text24;
 use core::fmt::Write;
 pub use dmm::text::{range_text, unit_text, value_text};
-use dmm::{Func, Group, Input, Meter, Plan, Reading, Session, Variant};
+use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session, Variant};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
 #[path = "fresh_look/dmm_page.rs"]
@@ -39,8 +39,7 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
             DmmEvent::Ignored
         };
     }
-    d.note = "";
-    d.range_goal = None; // a key ends an SCPI range goal
+    d.key_pressed(); // clears the note line and ends an SCPI range goal
     let cur = d.state();
     let fkey = match key {
         Key::F1 => Some(1),
@@ -58,31 +57,29 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
         };
     }
     match key {
-        Key::Measure => run_or(d, dmm::range_plan(cur), "No range steps on this input"),
+        Key::Measure => run_or(d, dmm::range_plan(cur), Note::NoRangeSteps),
         Key::Auto => DmmEvent::Run(dmm::auto_plan()),
-        Key::Trigger => {
-            run_or(d, dmm::rel_plan(cur, d.hold), "REL: DC and resistance only, not held")
-        }
+        Key::Trigger => run_or(d, dmm::rel_plan(cur, d.hold()), Note::RelRefused),
         Key::Return => {
-            d.stats.toggle();
+            d.stats_toggle();
             DmmEvent::Redraw
         }
         Key::Down => {
-            if d.stats.on {
-                d.stats.reset();
+            if d.stats().on {
+                d.stats_reset();
             } else {
-                d.note = "Min/Max/Avg is off (Return)"; // our own wording
+                d.set_note(Note::StatsOff);
             }
             DmmEvent::Redraw
         }
         Key::RunStop => {
             // a hold with nothing held has no use: refuse it (releasing a hold is always allowed)
-            if !d.hold && d.shown().is_none() {
-                d.note = "No reading to hold"; // our own wording
+            if !d.hold() && d.shown().is_none() {
+                d.set_note(Note::NoReadingToHold);
                 return DmmEvent::Redraw;
             }
             // the hold is local (no chip key: byte 1 only toggles frame bit b7.5)
-            d.set_hold(!d.hold);
+            d.set_hold(!d.hold());
             DmmEvent::Redraw
         }
         // scope keys: the fw shows the note line text
@@ -91,13 +88,30 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
     }
 }
 
-fn run_or(d: &mut Session, p: Option<Plan>, note: &'static str) -> DmmEvent {
+fn run_or(d: &mut Session, p: Option<Plan>, note: Note) -> DmmEvent {
     match p {
         Some(p) => DmmEvent::Run(p),
         None => {
-            d.note = note;
+            d.set_note(note);
             DmmEvent::Redraw
         }
+    }
+}
+
+/// The text of the note line, "" for none (our wording; the start failure is also the meter text).
+pub fn note_text(note: Option<Note>) -> &'static str {
+    match note {
+        None => "",
+        Some(Note::StartFailed) => page::METER_FAILED,
+        Some(Note::RangeNotReached) => "Range not reached",
+        Some(Note::NoRangeSteps) => "No range steps on this input",
+        Some(Note::RelRefused) => "REL: DC and resistance only, not held",
+        Some(Note::StatsOff) => "Min/Max/Avg is off (Return)",
+        Some(Note::NoReadingToHold) => "No reading to hold",
+        Some(Note::Logging) => "Logging",
+        Some(Note::Stopping) => "Stopping",
+        Some(Note::NoLogHere) => "No log here",
+        Some(Note::File(r)) => r.word(),
     }
 }
 
@@ -126,8 +140,6 @@ pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
 #[derive(Clone, Copy, PartialEq)]
 pub struct DmmView {
     meter: Meter,
-    /// The reading on show (the held one while the display hold is on).
-    reading: Option<Reading>,
     /// The function a page without a reading still names (`Session::last_function`).
     last_function: Option<Reading>,
     variant: Variant,
@@ -137,7 +149,7 @@ pub struct DmmView {
     /// Min / Max / Average as `Stats::values` (None = the statistics are off, Some(None) = no reading yet): the view keeps the
     /// values only (the whole `Stats` would grow every screen frame of the firmware).
     stats: Option<Option<(i32, i32, i32)>>,
-    note: &'static str,
+    note: Option<Note>,
     boxes: [(&'static str, &'static str, bool); 4],
     /// The top bar's power symbol .
     power: PowerShown,
@@ -154,13 +166,12 @@ impl DmmView {
 pub fn view(d: &Session) -> DmmView {
     DmmView {
         meter: d.meter(),
-        reading: d.shown(),
         last_function: d.last_function(),
-        variant: d.variant,
-        hold: d.hold,
+        variant: d.variant(),
+        hold: d.hold(),
         rel: d.rel_active(),
-        stats: d.stats.on.then(|| d.stats.values()),
-        note: d.note,
+        stats: d.stats().on.then(|| d.stats().values()),
+        note: d.note(),
         boxes: soft_key_labels(d),
         power: PowerShown::default(),
     }
@@ -171,8 +182,12 @@ pub fn view(d: &Session) -> DmmView {
 /// readings, so the reading's unit is the unit of the values.
 pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
     let v = d.stats?;
-    let exp = d.reading.map_or(dmm::stats::KEY_EXP, |r| r.exp);
-    let unit = d.reading.map(|r| unit_text(&r));
+    let reading = match d.meter {
+        Meter::Measuring(r) => Some(r),
+        _ => None,
+    };
+    let exp = reading.map_or(dmm::stats::KEY_EXP, |r| r.exp);
+    let unit = reading.map(|r| unit_text(&r));
     let one = |label: &str, k: Option<i32>| {
         let mut t = Text24::new();
         let _ = t.write_str(label);

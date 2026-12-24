@@ -41,7 +41,10 @@ fn start_state_frame_is_not_measuring() {
     assert_eq!(d.frame(&dcv), None);
     let r = d.shown().unwrap();
     assert!(r.measuring());
-    assert_eq!((r.func, r.count, r.exp, d.meter()), (Some(Func::Dcv), 0x12, 4, Meter::Measuring));
+    assert_eq!(
+        (r.func, r.count, r.exp, d.meter()),
+        (Some(Func::Dcv), 0x12, 4, Meter::Measuring(r))
+    );
     // back to the start state: the value goes, no function is carried over
     let _ = d.frame(&zero);
     assert_eq!((d.shown(), d.state(), d.meter()), (None, None, Meter::Streaming));
@@ -51,7 +54,7 @@ fn start_state_frame_is_not_measuring() {
     let _ = d.frame(&dcv);
     d.set_hold(true);
     let _ = d.frame(&zero);
-    assert_eq!((d.shown(), d.meter()), (Some(r), Meter::Measuring));
+    assert_eq!((d.shown(), d.meter()), (Some(r), Meter::Measuring(r)));
     d.set_hold(false);
     assert_eq!((d.shown(), d.meter()), (None, Meter::Streaming));
 }
@@ -64,7 +67,7 @@ fn enter_resets_and_starts() {
     d.variant.count2400 = true;
     let _ = d.frame(&DCV);
     d.set_hold(true);
-    d.note = "x";
+    d.set_note(Note::Logging);
     d.range_goal = Some(RangeGoal { index: 1, presses: 3, wait: 0 });
     assert_eq!(d.enter(), crate::mode_plan());
     let mut fresh = Session::new();
@@ -72,9 +75,9 @@ fn enter_resets_and_starts() {
     fresh.link = Link::Starting;
     assert_eq!(d, fresh);
     d.start_timeout();
-    assert_eq!((d.link, d.note, d.meter()), (Link::Failed, START_FAILED_NOTE, Meter::Failed));
+    assert_eq!((d.link, d.note, d.meter()), (Link::Failed, Some(Note::StartFailed), Meter::Failed));
     let _ = d.frame(&DCV); // a late frame recovers
-    assert_eq!((d.link, d.note), (Link::Running, ""));
+    assert_eq!((d.link, d.note), (Link::Running, None));
     d.start_timeout(); // not Starting any more: no change
     assert_eq!(d.link, Link::Running);
 }
@@ -97,11 +100,12 @@ fn frame_keeps_link_counts_and_shows() {
     let _ = d.enter();
     assert_eq!((d.meter(), d.chip_up()), (Meter::Starting, false));
     assert_eq!(d.frame(&DCV), None);
+    let shown = d.shown().unwrap();
     assert_eq!(
         (d.link, d.frames, d.meter(), d.chip_up()),
-        (Link::Running, 1, Meter::Measuring, true)
+        (Link::Running, 1, Meter::Measuring(shown), true)
     );
-    assert_eq!(d.shown().unwrap().count, 1234);
+    assert_eq!(shown.count, 1234);
     d.set_hold(true);
     let _ = d.frame(&pl(3, 2, 999, 0x10, 0x01, 0x20, 0));
     assert_eq!((d.shown().unwrap().count, d.last.unwrap().count, d.frames), (1234, 999, 2));
@@ -110,9 +114,12 @@ fn frame_keeps_link_counts_and_shows() {
     // an entry without frames in time: note, keys refused; the first frame clears the note
     let _ = d.enter();
     d.start_timeout();
-    assert_eq!((d.note, d.chip_up()), (START_FAILED_NOTE, false));
+    assert_eq!((d.note, d.chip_up()), (Some(Note::StartFailed), false));
     let _ = d.frame(&DCV);
-    assert_eq!((d.note, d.meter(), d.chip_up()), ("", Meter::Measuring, true));
+    assert_eq!(
+        (d.note, d.meter(), d.chip_up()),
+        (None, Meter::Measuring(d.shown().unwrap()), true)
+    );
     let _ = d.leave();
     assert_eq!((d.meter(), d.chip_up()), (Meter::Off, false));
 }
@@ -146,7 +153,7 @@ fn goal_step_presses_settles_reaches_gives_up() {
     }
     // presses used up: given up with a note
     assert_eq!(d.goal_step(&manual), None);
-    assert_eq!((d.range_goal, d.note), (None, "Range not reached"));
+    assert_eq!((d.range_goal, d.note), (None, Some(Note::RangeNotReached)));
     // auto range on the goal index still presses (auto -> manual)
     let auto = crate::decode(&DCV).unwrap();
     d.range_goal = Some(RangeGoal { index: auto.range_index(d.variant), presses: 1, wait: 0 });

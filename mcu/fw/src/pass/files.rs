@@ -226,7 +226,7 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
                     (ui.readout.meas_values.0 == ch as usize).then_some(&ui.readout.meas_values.1);
                 scope_row(t, mask, values, probe, acq.app.settings().measure_probe())
             }
-            LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant),
+            LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant()),
         };
         files.log.push_row(&row, ms);
     }
@@ -239,7 +239,7 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             ui.menu.clear_note(ui::menu::Act::LogStart);
             file_result_note(ui, ms, note, "");
         } else {
-            log_note(ui, source == LogSource::Dmm, ui::menu::Act::LogStart, note.word());
+            log_note(ui, source == LogSource::Dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
         }
         ui.redraw.request();
     }
