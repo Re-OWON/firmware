@@ -2137,6 +2137,20 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         for page in 0..TRIG_SERIAL.pages.len() as u8 {
             assert_eq!(shown_page_for(&TRIG_SERIAL, page, &m.user)[3], Item::Next, "{pr:?} {page}");
         }
+        // page 1 per protocol: ID Std/Ext = CAN; R/W in ID's slot = I2C; Data = CAN / UART / I2C; the rest re-packs
+        let name = |i: Item| match i {
+            Item::Empty => "-",
+            Item::Choice { title, .. } => title,
+            _ => "?",
+        };
+        let p1 = shown_page_for(&TRIG_SERIAL, 0, &m.user);
+        let want = match pr {
+            Protocol::Can => ["ID", "Data"],
+            Protocol::I2c => ["R/W", "Data"],
+            Protocol::Uart => ["Data", "-"],
+            _ => ["-", "-"],
+        };
+        assert_eq!([name(p1[1]), name(p1[2])], want, "{pr:?}: Serial page 1");
         let p4 = shown_page_for(&TRIG_SERIAL, 3, &m.user);
         assert_eq!(matches!(p4[0], Item::Choice { title: "Digit 2", .. }), pr == Protocol::Can, "{pr:?}");
     }
@@ -3023,4 +3037,66 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     v[Setting::AcqLowPass as usize] = 2;
     n.user.set_values(&v, &value_max());
     assert_eq!(n.values()[Setting::AcqLowPass as usize], 2);
+}
+
+/// A Radio-only setting (Cursor active: A / B / AB) is bounded by its own slots: a stored byte above 2 is cut.
+#[test]
+fn value_max_of_a_radio_setting() {
+    assert_eq!(value_max()[Setting::CursorActive as usize], 2);
+    let mut m = Menu::new();
+    let mut v = m.values();
+    v[Setting::CursorActive as usize] = 9;
+    m.user.set_values(&v, &value_max());
+    assert!(m.values()[Setting::CursorActive as usize] <= 2);
+}
+
+/// System page 2: a confirm prompt for Factory (F1) is up; the F key of Self-cal (F2) arms Self-cal instead (at once and
+/// later), and a second F2 after the bounce time carries it out.
+#[test]
+fn a_second_confirm_item_rearms() {
+    let slot_armed = |m: &Menu| m.menu.armed();
+    for gap in [100, 5_000] {
+        let mut m = Menu::new();
+        m.key(Key::System, 0);
+        m.key(Key::F4, 0);
+        assert_eq!(m.key(Key::F1, 1_000), Event::Redraw);
+        assert_eq!(slot_armed(&m), Some(0), "Factory armed");
+        assert_eq!(m.key(Key::F2, 1_000 + gap), Event::Redraw, "gap {gap}: Self-cal is armed, not ignored or run");
+        assert_eq!(slot_armed(&m), Some(1), "gap {gap}");
+        assert_eq!(m.key(Key::F2, 1_000 + gap + CONFIRM_MIN_MS), Event::Do(Act::SelfCal));
+    }
+}
+
+/// The Type popup of the Auto measure page takes Up / Down and Return even while the decode event list owns the arrows.
+#[test]
+fn type_popup_takes_the_keys() {
+    let mut m = Menu::new();
+    m.user.set_decode(fpgamap::decode_menu::DEFAULT | 1);
+    m.user.set_decode_list(true);
+    assert_eq!(m.key(Key::Down, 0), Event::Do(Act::ListDown), "the list owns the arrows while no popup is open");
+    m.key(Key::Measure, 0);
+    m.key(Key::F1, 0);
+    assert_eq!(m.key(Key::F3, 0), Event::Redraw);
+    assert!(m.menu.list_open(), "popup open");
+    let before = m.get(Setting::MeasureType);
+    assert_eq!(m.key(Key::Down, 10), Event::Redraw, "the popup moves its highlight, the list gets no key");
+    assert_eq!(m.get(Setting::MeasureType), before + 1);
+    let at = m.menu.current();
+    assert_eq!(m.key(Key::Return, 20), Event::Redraw);
+    assert!(!m.menu.list_open(), "Return closes the popup only");
+    assert_eq!(m.menu.current(), at, "the menu level and page stay");
+}
+
+/// Math off with the FFT on a channel gives no note; the FFT of Math gives "FFT CH1" (math_off_redirects_the_fft_math_source).
+#[test]
+fn math_off_with_an_fft_of_a_channel_notes_nothing() {
+    use fpgamap::fft::Fft;
+    let mut m = Menu::new();
+    m.user.set_math(5);
+    m.store_view(&Fft { on: true, ..Fft::DEFAULT });
+    m.key(Key::Ch1, 0);
+    m.key(Key::F4, 0);
+    m.key(Key::F2, 0);
+    assert_eq!(m.user.math(), 0);
+    assert_eq!(m.note(Act::Lane1), None);
 }

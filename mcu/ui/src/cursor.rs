@@ -385,6 +385,17 @@ pub(crate) mod tests {
         assert_eq!(readout_lines(Kind::None), 0);
     }
 
+    /// With no cursors there is no box: no rows, and the FFT range text keeps its own first row (an empty box must not push it).
+    #[test]
+    fn no_cursors_leave_the_left_stack_alone() {
+        assert_eq!(readout_rows(&Cursors::default(), Kind::None), None);
+        let mut user = crate::menu::UserSettings::new();
+        user.set(Setting::CursorType, 0);
+        let c = Cursors::default();
+        let tops = crate::screen::left_tops(&user, &c, true, &crate::refs::RefShown::new());
+        assert_eq!(tops, (crate::main_screen::RANGE_TOP, crate::main_screen::REF_INFO_ROW));
+    }
+
     #[test]
     fn eng_format() {
         assert_eq!(s(1_500_000, -12, "s"), if cfg!(feature = "ui-stock") { "1.500us" } else { "1.500μs" });
@@ -409,6 +420,10 @@ pub(crate) mod tests {
         assert!(!c.key_repeat(Kind::None, 2, Key::Up, 0));
         assert!(c.key_repeat(Kind::Time, 1, Key::Right, 0));
         assert_eq!(c.cols[1], Cursors::default().cols[1] + 1);
+        assert_eq!(c.cols[0], Cursors::default().cols[0], "line B active: line A stays");
+        let mut b = Cursors::default();
+        assert!(b.key_repeat(Kind::Volt(0), 1, Key::Up, 0));
+        assert_eq!(b.rows, [Cursors::default().rows[0], Cursors::default().rows[1] - 1], "line B active: line A stays");
         // AB: both move until the first one hits the frame, then nothing moves.
         let mut moves = 0;
         while c.key_repeat(Kind::Volt(1), 2, Key::Down, 0) {
@@ -572,6 +587,21 @@ pub(crate) mod tests {
         top.rows[0] = ROW_MIN + 2;
         let at = Point::new(COL_MIN + 1, top.rows[0] + 2);
         assert!(same_cell(&render(&top, Kind::Volt(1), 0), &glyph(Kind::Volt(1), "A", at), at));
+        // the label is above the line while it fits (line row 29 -> label row 20) and below it from row 28 up
+        for (row, label_row) in [(28, 30), (29, 20)] {
+            let mut v = c;
+            v.rows[0] = row;
+            let at = Point::new(COL_MIN + 1, label_row);
+            assert!(same_cell(&render(&v, Kind::Volt(0), 0), &glyph(Kind::Volt(0), "A", at), at), "row {row}");
+        }
+        // time lines: the label is right of the line while its 5 px fit left of the right frame (line col <= 303), else left of it
+        for p in [303, 304, 307, 310] {
+            let mut t = c;
+            t.cols[0] = p;
+            let at = Point::new(if p <= 303 { p + 2 } else { p - 6 }, ROW_MIN);
+            assert!(at.x + 4 <= COL_MAX, "col {p}: the label stays inside the trace area");
+            assert!(same_cell(&render(&t, Kind::Time, 0), &glyph(Kind::Time, "A", at), at), "col {p}");
+        }
     }
 
     /// The readout background (PANEL) fills the box area, top left or top right.
@@ -599,6 +629,17 @@ pub(crate) mod tests {
         assert!(!readout_dodges(&t, Kind::Time, &scale(), 0));
         // AB: either line counts
         assert!(readout_dodges(&t, Kind::Time, &scale(), 2));
+        // a line on the box's first or last column hides under it: dodge; two columns beside the box: no (the box width
+        // follows the line values, so the area is taken per position)
+        for col in COL_MIN..=COL_MAX {
+            t.cols[1] = col;
+            let a = readout_area(&t, Kind::Time, &scale(), false, None).unwrap();
+            if (a.x0..=a.x1).contains(&col) {
+                assert!(readout_dodges(&t, Kind::Time, &scale(), 1), "line on col {col} inside the box {}..={}", a.x0, a.x1);
+            } else if col < a.x0 - 1 || col > a.x1 + 1 {
+                assert!(!readout_dodges(&t, Kind::Time, &scale(), 1), "line on col {col} beside the box {}..={}", a.x0, a.x1);
+            }
+        }
     }
 
     /// The readout box does not cross a full-width voltage line. Each of the two lines at the top, the middle and the
@@ -662,6 +703,101 @@ pub(crate) mod tests {
         assert!(t.centre(Kind::Time, 1));
         assert_eq!(t.cols, [Cursors::default().cols[0], COL_CENTRE]);
         assert!(!t.centre(Kind::None, 2));
+    }
+
+    #[test]
+    fn range_centre_and_defaults_are_the_frame_pixels() {
+        // the frame lines (cols 10 / 311, rows 19 / 220) stay one pixel outside the movable range
+        assert_eq!((COL_MIN, COL_MAX, ROW_MIN, ROW_MAX), (11, 310, 20, 219));
+        let d = Cursors::default();
+        assert_eq!((d.cols, d.rows), ([110, 210], [69, 169]));
+        assert_eq!(READOUT_TOP, 22);
+        assert_eq!(readout_area(&d, Kind::Time, &scale(), false, None).unwrap().y0, 22);
+        // lines pushed to every end of the range: no pixel on the frame lines, the line on the end pixel
+        let mut c = Cursors::default();
+        while c.key_repeat(Kind::Time, 0, Key::Left, 0) {}
+        while c.key_repeat(Kind::Time, 1, Key::Right, 0) {}
+        while c.key_repeat(Kind::Volt(0), 0, Key::Up, 0) {}
+        while c.key_repeat(Kind::Volt(0), 1, Key::Down, 0) {}
+        assert_eq!((c.cols, c.rows), ([11, 310], [20, 219]));
+        for (kind, line_px) in [(Kind::Time, [(11, 100), (310, 100)]), (Kind::Volt(0), [(100, 20), (100, 219)])] {
+            let img = render(&c, kind, 2);
+            for (x, y) in line_px {
+                assert_eq!(img.get(x, y), colour(kind), "{kind:?}: the line at the range end");
+            }
+            for y in 19..=220usize {
+                assert_eq!((img.get(10, y), img.get(311, y)), (Code::KEY, Code::KEY), "{kind:?}: side frame at row {y}");
+            }
+            for x in 10..=311usize {
+                assert_eq!((img.get(x, 19), img.get(x, 220)), (Code::KEY, Code::KEY), "{kind:?}: top / bottom frame at col {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn menu_type_and_colours_are_fixed() {
+        let mut user = crate::menu::UserSettings::new();
+        for (v, kind) in [(0, Kind::None), (1, Kind::Volt(0)), (2, Kind::Volt(1)), (3, Kind::Time)] {
+            user.set(Setting::CursorType, v);
+            assert_eq!(Kind::from_menu(&user), kind, "Cursor type {v}");
+        }
+        let c = Cursors::default();
+        let img = |kind| render(&c, kind, 2);
+        let on_line = [
+            (Kind::Volt(0), img(Kind::Volt(0)).get(100, c.rows[0] as usize), stock::CH1),
+            (Kind::Volt(1), img(Kind::Volt(1)).get(100, c.rows[0] as usize), stock::CH2),
+            (Kind::Time, img(Kind::Time).get(c.cols[0] as usize, 100), crate::look::CURSOR_TIME),
+        ];
+        for (kind, got, want) in on_line {
+            assert_eq!((colour(kind), got), (want, want), "{kind:?}");
+        }
+        assert!(stock::CH1 != stock::CH2 && stock::CH2 != crate::look::CURSOR_TIME && stock::CH1 != crate::look::CURSOR_TIME);
+    }
+
+    /// Rule: value = (zero row - line row) px x V/div / 25 px per division, of the line's own channel.
+    #[test]
+    fn voltage_values_use_their_own_channel() {
+        let s = Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1_000_000, 500_000], zero_row: [60, 180], amp: [false; 2] };
+        let c = Cursors::default();
+        assert_eq!(c.values(Kind::Volt(0), &s), Some([-360_000, -4_360_000]));
+        assert_eq!(c.values(Kind::Volt(1), &s), Some([2_220_000, 220_000]));
+    }
+
+    /// The voltage readout box (36 rows) sits at the first of: top 22, bottom 183, just below line A (row + 11), just below
+    /// line B; each place needs 10 free rows to both lines and rows 22..=218.
+    #[test]
+    fn voltage_readout_box_row_follows_the_clearance_rule() {
+        for (rows, want) in [
+            ([69, 169], 22),
+            ([68, 169], 22),  // box ends on 57: 10 free rows above the line at 68
+            ([67, 169], 183), // 9 free rows only: the top place fails
+            ([60, 169], 183),
+            ([60, 120], 183),
+            ([30, 40], 183),
+            ([60, 172], 183), // box starts 11 rows below the line at 172
+            ([60, 173], 71),  // 10 rows: the bottom place fails, just below line A (60 + 11)
+            ([60, 180], 71),
+            ([173, 60], 71),  // below line A would end on row 219: line B
+            ([180, 60], 71),
+            ([67, 173], 78),  // top and bottom fail: just below line A (67 + 11)
+            ([173, 67], 78),  // line A's place ends on row 219: just below line B
+        ] {
+            let c = Cursors { rows, ..Cursors::default() };
+            assert_eq!(readout_top(&c, Kind::Volt(0), 36), want, "lines {rows:?}");
+            assert_eq!(readout_rows(&c, Kind::Volt(1)), Some((want, want + 35)), "lines {rows:?}");
+        }
+    }
+
+    /// The box sits 2 px inside the frame lines on both sides and is as wide as its widest text.
+    #[test]
+    fn readout_box_sits_2px_from_both_frames() {
+        let c = Cursors::default();
+        for kind in [Kind::Volt(0), Kind::Volt(1), Kind::Time] {
+            let (l, r) = (readout_area(&c, kind, &scale(), false, None).unwrap(), readout_area(&c, kind, &scale(), true, None).unwrap());
+            assert_eq!((l.x0, r.x1), (13, 308), "{kind:?}: frames at cols 10 and 311");
+            let widest = readouts(&c, kind, &scale()).iter().map(|t| crate::draw::text_width(t.as_str())).max().unwrap();
+            assert_eq!((l.x1 - l.x0 + 1, r.x1 - r.x0 + 1), (widest, widest), "{kind:?}: as wide as the widest line");
+        }
     }
 
     /// Writes the review renders when HDS_RENDER_DIR is set (PPM; the caller converts to PNG).
