@@ -37,7 +37,10 @@ pub(crate) fn pass_usb_service(
         acq.shadow.abort(&mut *fpga); // a host read-out preempts the shadow (take.rs abort; B4 Failed)
         usb.screen_wait.start(fpga, acq.app.acq_setup().as_ref(), acq.acquire.engine.record(), ms, ch, crate::readout::get());
     }
-    usb.decode_wait = usb.instrument.decode_wait.take().map(|p| (p, ms));
+    // only a new wait: the running one keeps its start time until the page is held or its deadline (`usb_resume_read`)
+    if let Some(page) = usb.instrument.decode_wait.take() {
+        usb.decode_wait = Some((page, ms));
+    }
     drain_start(usb, ms);
 }
 

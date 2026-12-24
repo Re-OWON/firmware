@@ -1988,6 +1988,66 @@ fn trigger_serial_page_value_and_refusals() {
     assert_eq!(m.values()[Setting::TriggerType as usize], 0, "channel 2 off: refused");
 }
 
+/// A protocol press in Mode Serial changes the trigger's Setup, so its event makes the app apply the menu (also when the
+/// new protocol cannot run and Mode falls back to Edge); in another mode it is a redraw only.
+#[test]
+fn protocol_press_applies_a_serial_trigger() {
+    let on_protocol_item = || {
+        let mut m = Menu::new();
+        m.set(Setting::TriggerType, 6);
+        m.key(Key::Trigger, 0);
+        for _ in 0..4 {
+            m.key(Key::F4, 10);
+        }
+        m.key(Key::F1, 15);
+        assert!(core::ptr::eq(m.current().unwrap().0, &TRIG_SERIAL));
+        m
+    };
+    let mut m = on_protocol_item();
+    let before = m.user.choices().trig_qual.serial_opts();
+    assert_eq!(m.key(Key::F1, 20), Event::Reapply);
+    assert_ne!(m.user.choices().trig_qual.serial_opts(), before, "the Setup holds the new protocol");
+    let mut m = on_protocol_item();
+    m.set(Setting::Ch2Switch, 1);
+    assert_eq!(m.key(Key::F1, 20), Event::Reapply, "UART -> I2C with one channel");
+    assert_eq!(m.values()[Setting::TriggerType as usize], 0, "falls back to Edge");
+    assert_eq!(m.key(Key::F1, 30), Event::Redraw, "Edge does not use the protocol");
+}
+
+/// Every act that puts a file, a REF or a setting slot on the drive takes the fw's battery / host-write guard.
+#[test]
+fn every_save_and_export_act_writes_the_drive() {
+    for &a in Act::ALL {
+        let n = a.name();
+        let saves = n.starts_with("Save") || n.ends_with("Export") || matches!(a, Act::LogStart | Act::FactorySetting);
+        assert_eq!(a.writes_drive(), saves, "{n}");
+    }
+}
+
+/// Mode Serial that cannot run (I2C with one channel) is skipped by both step directions; the event names the stored value.
+#[test]
+fn mode_step_skips_a_refused_serial() {
+    use fpgamap::decode_menu::{with_protocol, Protocol};
+    let mut m = Menu::new();
+    m.user.set_decode(with_protocol(m.user.decode(), Protocol::I2c));
+    m.set(Setting::Ch2Switch, 1);
+    m.key(Key::Trigger, 0);
+    m.key(Key::F4, 1);
+    m.key(Key::F4, 2);
+    let n = fpgamap::acq::TrigKind::Serial as u8;
+    for want in (1..n).chain([0]) {
+        assert_eq!(m.key(Key::F1, 10), Event::Set(Setting::TriggerType, want));
+        assert_eq!(m.values()[Setting::TriggerType as usize], want);
+    }
+    if cfg!(feature = "ui-stock") {
+        return; // the stock look steps with the F key only
+    }
+    for want in (0..n).rev() {
+        assert_eq!(m.key(Key::Up, 20), Event::Set(Setting::TriggerType, want));
+        assert_eq!(m.values()[Setting::TriggerType as usize], want);
+    }
+}
+
 /// Mode Serial shows the "Serial" sub menu on TRIG page 5 (F1; no other mode shows it); its page 1 starts with Protocol
 /// and every page keeps Next on F4 in every protocol; a Protocol press writes the decode protocol bits only: with decode
 /// Off the on bit stays clear (the trigger reads the protocol, the Decode menu stays the Off one), with decode On the

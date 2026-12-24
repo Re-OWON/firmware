@@ -298,12 +298,10 @@ fn menu_act_run(
     // guards, notes and image branch below.
     let shot_key = a == ui::menu::Act::SaveImage;
     let a = if shot_key { ui::menu::Act::SaveFile } else { a };
-    // a power-off during a FAT/root erase+program loses the volume -> no file save (Save -> File, Save ->
-    // Reference: 8.x-REF) below the flash floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike
-    // arm / S1E an unreadable ADC does not block a save.
-    let file_write = matches!(a, ui::menu::Act::SaveFile | ui::menu::Act::SaveReference | ui::menu::Act::LogStart);
+    // a power-off during a FAT/root erase+program loses the volume -> no act that writes the drive below the flash
+    // floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike arm / S1E an unreadable ADC does not block a save.
     let refusal = app::low_battery::save_refusal(
-        file_write,
+        a.writes_drive(),
         || battery.mv(),
         usb.host_write_ms,
         ms,

@@ -209,6 +209,8 @@ impl Note {
             "Exists" => self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{name} exists")),
             // Gen > Type ARB<n> with no ARB<n>.CSV (the previous shape keeps playing)
             "No file" => self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("No file")),
+            // A file that cannot be read as a wave (the previous shape keeps playing)
+            "Bad file" => self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{name}: bad file")),
             _ => return false,
         }
         true
