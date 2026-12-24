@@ -297,7 +297,6 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
         acquire::How::Set => "set",
         acquire::How::Unsettled => "unsettled",
         acquire::How::Stored => "stored",
-        acquire::How::None => "?",
     };
     // The configuration key the phase was chosen on (image id / build / kind, hex) and what the
     // stored phase was at that choice: match (used, after its check), mismatch (another key: scanned), none

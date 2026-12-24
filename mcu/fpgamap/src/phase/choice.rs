@@ -27,7 +27,6 @@ pub struct ScanEnv<'a> {
 /// How the phase of the loaded configuration was chosen (console PHASE?).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
-    None,
     Scan,
     Fallback,
     Set,
