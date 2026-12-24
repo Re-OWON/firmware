@@ -307,3 +307,64 @@ fn a_file_linked_to_the_directory_of_the_table_is_never_changed() {
         v.remove(&mut m, &mut buf, "OWN.BIN").unwrap();
     }
 }
+
+/// The unit drive with TABLE.BIN of `size` bytes linked to the directory `SYSTEM`, which has one or
+/// two clusters: the file starts at the directory's cluster `at`, or its own cluster leads there.
+fn linked_to_directory(two: bool, behind: bool, at: usize, size: u32) -> (Mem, Volume, Vec<u16>) {
+    let (mut m, v, chain) = system_marked_free(two);
+    let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+    let fat = &mut m.d[v.fat as usize..][..SECTOR];
+    fat12_set(fat, *chain.last().unwrap(), FAT12_EOC);
+    if behind {
+        fat12_set(fat, t.cluster, chain[at]);
+    }
+    let first = if behind { t.cluster } else { chain[at] };
+    m.d[t.at as usize + 26..][..2].copy_from_slice(&first.to_le_bytes());
+    m.d[t.at as usize + 28..][..4].copy_from_slice(&size.to_le_bytes());
+    m.writes.clear();
+    (m, v, chain)
+}
+
+/// The restore gives the file a cluster outside the directory; of the directory's blocks and links
+/// only the file's entry changes.
+fn leaves_the_directory(behind: bool) {
+    // One cluster has 4096 bytes: in every case one of the sizes fits the length of the chain.
+    for case in 0..9 {
+        let (two, at) = [(false, 0), (true, 0), (true, 1)][case / 3];
+        let size = [2156, 5000, 9000][case % 3];
+        let what = format!("two {two}, behind {behind}, at {at}, {size} bytes");
+        let (mut m, v, chain) = linked_to_directory(two, behind, at, size);
+        let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        let before = m.d.clone();
+        let mut buf = [0; SECTOR];
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf), "{what}");
+        let now = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        assert!(now.cluster != t.cluster && !chain.contains(&now.cluster), "{what}");
+        assert_eq!(now, Entry { cluster: now.cluster, ..t }, "{what}");
+        assert!(v.fat_next(&mut m, now.cluster).unwrap() >= FAT12_EOC_MIN, "{what}");
+        for &c in &chain {
+            let old = v.fat_next(&mut Mem::new(before.clone()), c);
+            assert_eq!(v.fat_next(&mut m, c), old, "{what}: link of {c}");
+            let block = v.cluster_addr(c) as usize;
+            for i in (block..block + SECTOR)
+                .filter(|i| !(0..ENTRY).contains(&i.wrapping_sub(t.at as usize)))
+            {
+                assert_eq!(m.d[i], before[i], "{what}: directory byte {i:#x}");
+            }
+        }
+        let writes = m.writes.len();
+        // Another number of clusters than the size needs moves the file again, never back.
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf), "{what}");
+        assert!(size > SECTOR as u32 || m.writes.len() == writes, "{what}: written again");
+    }
+}
+
+#[test]
+fn a_table_that_starts_at_its_directory_gets_a_cluster_of_its_own() {
+    leaves_the_directory(false);
+}
+
+#[test]
+fn a_table_that_leads_into_its_directory_gets_a_cluster_of_its_own() {
+    leaves_the_directory(true);
+}

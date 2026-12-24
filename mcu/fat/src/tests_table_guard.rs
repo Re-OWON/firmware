@@ -821,3 +821,42 @@ fn block_0_stays_the_kind_of_sector_it_is() {
         }
     }
 }
+
+/// TABLE.BIN starts at a cluster of its own directory, or leads into it: what `fsck.fat -a` writes
+/// to repair that is not refused, and the other files of the directory are found after it.
+#[test]
+fn a_table_linked_to_its_directory_is_repaired_by_the_pc() {
+    for d in drives() {
+        let (v, system, table) = places(&d);
+        let directory = Entry::parse(system, &d[system as usize..][..ENTRY]).cluster;
+        let mut starts = d.clone();
+        starts[table as usize + 26..][..2].copy_from_slice(&directory.to_le_bytes());
+        let mut leads = d.clone();
+        for fat in (v.fat..v.root).step_by(v.fat_stride() as usize) {
+            let own = cluster_of(&d, "SYSTEM/TABLE.BIN");
+            fat12_set(&mut leads[fat as usize..][..SECTOR], own, directory);
+        }
+        for (what, d) in [("starts", starts), ("leads", leads)] {
+            assert_ne!(findings(&d), [""; 0], "{what}");
+            let mut text = String::new();
+            let vol = on_file(&d[VOL..], |p| text = run("fsck.fat", &["-a", p]).1);
+            let after = [&d[..VOL], &vol].concat();
+            assert_eq!(findings(&after), [""; 0], "{what}: {text}");
+            if let Some(guard) = TableGuard::find(&mut Mem::new(d.clone())) {
+                for b in (0..d.len() / SECTOR).filter(|b| {
+                    let at = b * SECTOR;
+                    d[at..at + SECTOR] != after[at..at + SECTOR]
+                }) {
+                    assert_eq!(
+                        judge(&guard, &d, b as u32, &after),
+                        Pass,
+                        "{what}: block {b}, {text}"
+                    );
+                }
+            }
+            for (path, bytes) in others() {
+                assert!(file(&after, path).as_ref() == Some(&bytes), "{what}: {path}, {text}");
+            }
+        }
+    }
+}
