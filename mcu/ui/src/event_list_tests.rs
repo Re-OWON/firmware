@@ -29,7 +29,7 @@ fn entries() -> std::vec::Vec<Entry> {
 
 fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
     ListView {
-        options: decode_menu::DEFAULT | 1, // on, Hex
+        options: decode_menu::DecodeItem::OnOff.put(decode_menu::DEFAULT, 1), // on, Hex
         cursor: Cursor { sel },
         page,
         slow: false,
@@ -121,7 +121,7 @@ fn decoding_and_empty_states() {
 #[test]
 fn slow_timebase_says_why() {
     let mut u = crate::menu::UserSettings::default();
-    u.set_decode(decode_menu::DEFAULT | 1);
+    u.set_decode(decode_menu::DecodeItem::OnOff.put(decode_menu::DEFAULT, 1));
     u.set_decode_list(true);
     let v = |slow| {
         crate::event_list::view(&u, true, Cursor { sel: 0 }, None, slow, 500).expect("table shown")

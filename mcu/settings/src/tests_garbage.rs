@@ -3,6 +3,7 @@
 //! After a load every field of an accepted record is inside the range its user indexes with (`in_range`).
 use super::*;
 use crate::nref::RefStore;
+use fat::SECTOR;
 use fat::test_support::MemDisk as Mem;
 use scope_core::refwave;
 use std::vec::Vec;

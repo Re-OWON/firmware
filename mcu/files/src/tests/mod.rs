@@ -2,7 +2,7 @@
 //! test refuses (Busy) / denies (no drive), and the fpga-model take (fpga_model::Take: CMD_TAKE claims the held record
 //! at once, STATUS TAKE_READY, RECORD_FIFO words of the window rows the save wrote).
 extern crate std;
-use crate::csv::CsvIo;
+use crate::csv::{CsvIo, Wanted};
 use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, Outcome, SECTOR};
 use fat::{Sector, Volume};
 use fpgamap::acquire::RecordView;
@@ -170,6 +170,11 @@ fn window_rows(setup: &Setup) -> Vec<i8> {
 
 const REC: RecordView = RecordView { stopped: false, gen: 0, gain: [1024; 2] };
 
+/// The CSV save of channel `ch` as file `number` (0-based), probe factor 10, no measure step yet.
+fn wanted(number: u8, ch: usize, setup: Option<&Setup>) -> Wanted<'_> {
+    Wanted { number, ch, probe: 10, setup, meas: None }
+}
+
 fn readout() -> &'static ReadOut {
     Box::leak(Box::new(ReadOut::new()))
 }
@@ -186,7 +191,7 @@ fn run(
 ) -> (Outcome, u32) {
     for _ in 0..10_000 {
         each(io, d);
-        if let Some(o) = io.poll(b, ms, d, Some(setup), REC) {
+        if let Some(o) = io.poll(b, ms, d, Some(setup), &REC) {
             return (o, ms);
         }
         ms += step_ms;

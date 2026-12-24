@@ -114,7 +114,7 @@ impl Held {
     /// The save requested as WAVE1.CSV; returns the header the file gets.
     fn request(&mut self, io: &mut CsvIo) -> Csv<'static> {
         assert!(
-            io.request(&mut self.bus, readout(), 0, self.ch, 10, Some(&self.setup), None, 0, HELD)
+            io.request(&mut self.bus, readout(), &wanted(0, self.ch, Some(&self.setup)), &HELD, 0)
                 .is_none(),
             "{}",
             self.what
@@ -123,7 +123,7 @@ impl Held {
     }
 
     fn poll(&mut self, io: &mut CsvIo, d: &mut Ram, ms: u32) -> Option<Outcome> {
-        io.poll(&mut self.bus, ms, d, Some(&self.setup), HELD)
+        io.poll(&mut self.bus, ms, d, Some(&self.setup), &HELD)
     }
 
     /// Polls once a millisecond from `ms` to the end of the save.
@@ -322,7 +322,7 @@ fn run_save(
     let header = r.request(&mut io);
     for pass in 0..200_000 {
         let (ms, view) = script(pass, &io, d, &r.bus);
-        if let Some(outcome) = io.poll(&mut r.bus, ms, d, Some(&r.setup), view) {
+        if let Some(outcome) = io.poll(&mut r.bus, ms, d, Some(&r.setup), &view) {
             assert!(io.idle() && io.percent().is_none(), "{}: idle after the outcome", r.what);
             return Saved { outcome, passes: pass + 1, header };
         }

@@ -100,25 +100,22 @@ pub(crate) fn menu_key(
     (event, note, after.did)
 }
 
-/// A recalled setting's Setup (the menu is already set from it): its menu choices applied, it
-/// becomes the user Setup (`Command::Recall`); a running acquisition cancels a running Self-cal
-/// and restarts. Own frame (the Setup copies; stack-frame budget check: pass_menu_act <= 1024 B).
+/// A recalled setting: its menu choices, and the Setup they give as the user Setup
+/// (`App::load_state`, `Command::Recall`); a running acquisition cancels a running Self-cal and
+/// restarts. Own frame (the Setup copies; stack-frame budget check: pass_menu_act <= 1024 B).
 #[inline(never)]
 fn recall_setup(
     acq: &mut AcqState,
     ui: &mut UiState,
-    stored: &Option<fpgamap::selfcal::Correction>,
-    setup: &fpgamap::start::Setup,
+    files: &mut FileState,
+    st: &settings_io::State,
     fpga: &mut impl fpgamap::Bus,
 ) {
-    let mut user = *setup;
-    app::controls::apply_menu(
-        &mut user,
-        &app::controls::menu_choices(acq.app.settings(), &acq.shadow),
-        acq.acquire.engine.trig_means(),
-    );
+    let means = acq.acquire.engine.trig_means();
+    // Reference > Display = what is shown, not the recalled value
+    let user = acq.app.load_state(st, |u| files.ref_io.sync_menu(u), &acq.shadow, means);
     if acq.app.acq_setup().is_some() {
-        selfcal_cancel(fpga, acq, ui, stored); // before the restart
+        selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
     }
     let (app, mut ports) = app_view!(acq, &mut *fpga);
     let _ = app.apply(app::command::Command::Recall(user), &mut ports); // restarts a running acquisition
@@ -505,13 +502,15 @@ fn file_act(
             files.csv.request(
                 fpga,
                 crate::readout::get(),
-                number,
-                ch,
-                probe,
-                acq.app.acq_setup().as_ref(),
-                acq.app.meas_last()[ch],
+                &files::csv::Wanted {
+                    number,
+                    ch,
+                    probe,
+                    setup: acq.app.acq_setup().as_ref(),
+                    meas: acq.app.meas_last()[ch],
+                },
+                &acq.acquire.engine.record(),
                 ms,
-                acq.acquire.engine.record(),
             )
         } {
             crate::console_cmd::push_save_line(usb.cdc_tx, &o);
@@ -689,11 +688,10 @@ pub(crate) fn setting_act(
     };
     if let Some(mut st) = load {
         st.menu[slot_setting] = now.menu[slot_setting]; // the Target slot shown stays selected
-        acq.app.load_state(&st, |u| files.ref_io.sync_menu(u)); // 8.x-REF Display = what is shown, not the recalled value
         if a == ui::menu::Act::CallSetting {
             note_show(&mut ui.note, |n| n.setting_recalled(ms, slot));
         }
-        recall_setup(acq, ui, &files.saver.saved.selfcal, &st.setup, fpga);
+        recall_setup(acq, ui, files, &st, fpga);
         ui.redraw.request();
     }
 }

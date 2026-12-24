@@ -176,7 +176,7 @@ pub enum Command<'a> {
     GenRefused(u16),
     /// Self-cal starts (inputs idle): a running autoset ends, the generator output goes off. The steps are `Start::SelfCalStep`.
     SelfCalStart,
-    /// A recalled setting (menu choices already applied: fw keys.rs CallSetting) becomes the user Setup; a running
+    /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup; a running
     /// acquisition restarts with it (`Start::Restart`: a running autoset ends). Ok(true) = it restarted.
     Recall(Setup),
 }
@@ -376,15 +376,23 @@ impl App {
         }
     }
 
-    /// Replaces the menu choices and measures by those of `st` (a recalled or loaded state; the Setup is the caller's:
-    /// recall_setup); `sync` runs after the values load and returns the Reference > Display write (= what is shown,
-    /// ui::refs sync_menu), applied here.
-    pub fn load_state(
+    /// Replaces the menu choices and measures by those of `st` (a recalled state) and returns its
+    /// Setup for `Command::Recall`: every field the menu holds (the trigger but its level, too)
+    /// comes from the choices, as `App::new` does it at the start. `sync` runs after the values
+    /// load and returns the Reference > Display write (= what is shown, ui::refs sync_menu).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a menu item press
+    #[must_use]
+    pub fn load_state<V: FftView + ?Sized>(
         &mut self,
         st: &SavedState,
         sync: impl FnOnce(&UserSettings) -> RefMenuWrite,
-    ) {
+        view: &V,
+        means: Means,
+    ) -> Setup {
         load_settings(&mut self.settings, st, sync);
+        let mut user = st.setup;
+        controls::apply_menu(&mut user, &menu_choices(&self.settings, view), means);
+        user
     }
 
     /// The user's saved choices (menu option values, measures, decode). Written only through `apply`

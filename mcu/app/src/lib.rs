@@ -38,6 +38,8 @@ mod frame_hold_tests;
 #[cfg(test)]
 mod keyrep_cursor_tests;
 #[cfg(test)]
+mod load_tests;
+#[cfg(test)]
 mod loop_gate_tests;
 #[cfg(test)]
 mod loop_runner_tests;
