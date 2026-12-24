@@ -657,15 +657,11 @@ impl Menu {
         let step = |v: u8, n: u8| if back { (v + n - 1) % n } else { (v + 1) % n };
         match item {
             Field::Fft(item) => {
-                // FFT On while Math is on = Math off (lane 1 has one owner), noted on the FFT item. not with
-                // FFT Source Math (the FFT input is the Math stream; lane 1 shows the FFT, chan_math::LaneOwner::of)
-                if item == fpgamap::fft::MenuItem::OnOff && item.get(fft) == 0 {
-                    self.lane1_owner(u, fft, LaneOwner::Fft);
-                }
-                // The FFT view of CH1+CH2 takes both lanes: a Hold mode in force goes to Normal, noted on the Hold item
-                if fft_both_after(fft, item, u.math() != 0, back) && u.hold() != 0 {
-                    u.set_hold(0);
-                    self.note = Some((Act::Hold, "Normal"));
+                // the view that is on after this step takes lane 1 (also from Math: Source leaves
+                // the Math stream)
+                let after = fft_after(fft, item, u.math() != 0, back);
+                if fft_on(after) {
+                    self.lane1_owner(u, after, LaneOwner::Fft);
                 }
                 self.fft_item_press(fft, item, back)
             }
@@ -778,24 +774,32 @@ impl Menu {
         self.armed = if listed && !refused { Some(Armed::Peek(slot, now_ms)) } else { None };
     }
 
-    /// (one helper for every path): `owner` takes span lane 1, the other owners go off, each noted on the Lane1 item.
-    /// Trend and Math leave when another takes lane 1; the FFT view of the Math stream is one owner with Math,
-    /// except for Trend, which takes both. true = the FFT view is on and must be pressed off (the caller's event).
+    /// `owner` takes span lane 1 (`UserSettings::take_lane1`), what went off is noted on its item.
+    /// true = the FFT view is on and must be pressed off (the caller's event).
     fn lane1_owner(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, owner: LaneOwner) -> bool {
-        let with_math = owner != LaneOwner::Trend && fft_of_math(fft);
-        if owner != LaneOwner::Trend && u.trend() {
-            u.set_trend(false);
-            self.note = Some((Act::Lane1, "Trend off"));
+        let taken = u.take_lane1(owner, fft);
+        let text = match taken.off {
+            Some(LaneOwner::Trend) => "Trend off",
+            Some(LaneOwner::Math) => "Math off",
+            Some(LaneOwner::Fft) => "FFT off",
+            Some(LaneOwner::Ch2) | None => "",
+        };
+        if !text.is_empty() {
+            self.note = Some((Act::Lane1, text));
         }
-        if owner != LaneOwner::Math && u.math() != 0 && !with_math {
-            u.set_math(0);
-            self.note = Some((Act::Lane1, "Math off"));
+        if taken.hold_off {
+            self.note = Some((Act::Hold, "Normal"));
         }
-        let fft_off = owner != LaneOwner::Fft && fft_on(fft) && !(owner == LaneOwner::Math && with_math);
-        if fft_off {
-            self.note = Some((Act::Lane1, "FFT off"));
+        taken.off == Some(LaneOwner::Fft)
+    }
+
+    /// The console set the FFT view to `fft`: it takes lane 1 as its On key does, and the focus
+    /// follows its On / Off.
+    pub fn fft_view_set(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions) {
+        if fft_on(fft) {
+            self.lane1_owner(u, fft, LaneOwner::Fft);
         }
-        fft_off
+        self.fft_switched(fft_on(fft));
     }
 
     /// A press on a Measure > FFT item: the next option of its field, reported as `Event::Fft(item)`; the owner of the FFT

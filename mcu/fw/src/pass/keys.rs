@@ -1,5 +1,5 @@
 //! Key and menu helpers: menu_key, generator keys, FFT view, trigger centre, chords, focus.
-use crate::{keypad, msc, settings_io, shadow, dma};
+use crate::{keypad, msc, settings_io, dma};
 use crate::pass::battery::{BatterySource, menu_effects, MenuEffects};
 use crate::pass::image::about_close;
 use crate::pass::modes::dmm_service;
@@ -97,17 +97,8 @@ fn recall_setup(
 
 pub(crate) use app::controls::focus;
 
-/// The console's FFT view (FFT 0|1, FFT view) into the shadow config and the menu: the Measure > FFT items show it and the
-/// focus follows its On/Off. Out of line and cold: the main loop stays small.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-pub(crate) fn fft_view_store(menu: &mut ui::menu::Menu, math_on: bool, view: &fpgamap::fft::Fft, shadow: &mut shadow::Shadow) {
-    app::controls::fft_view_store(menu, math_on, view, shadow);
-}
-
-/// An FFT view on/off (console FFT / FFT view, after Shadow::set_fft_view) applied as a menu change
-/// (ui_key: apply_menu -> restart_with; a running self-cal ends first, as SHADOW DEPTH): the menu choices now carry
-/// fft_on, so Peak gives Sample while the view is on. true = restarted (the caller ends a running autoset).
+/// The console's FFT view (FFT 0|1, FFT view), applied as a menu change (`App::console_fft_view`; a
+/// running self-cal ends first, as SHADOW DEPTH). true = restarted (a running autoset ends).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn fft_view_apply(
@@ -115,10 +106,11 @@ pub(crate) fn fft_view_apply(
     ui: &mut UiState,
     stored: &Option<fpgamap::selfcal::Correction>,
     acq: &mut AcqState,
+    view: &fpgamap::fft::Fft,
 ) -> bool {
     let changed = {
         let (app, mut ports) = app_view!(acq, &mut *fpga);
-        app.fft_view_changed(&mut ports)
+        app.console_fft_view(&mut ports, &mut ui.menu, view)
     };
     if changed {
         selfcal_cancel(fpga, acq, ui, stored);

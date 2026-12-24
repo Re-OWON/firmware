@@ -129,6 +129,9 @@ pub enum Command<'a> {
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these (`ui::menu::load_values`).
     /// The fw's follow-ups of a menu change run after it (`App::apply_ref_menu`). acted = true.
     MenuValues(&'a [u8; ui::menu::SETTINGS]),
+    /// `*RST` (`UserSettings::reset`), ahead of the message's own ops. An FFT view of the Math
+    /// stream goes to CH1.
+    ResetChoices,
     /// RUN/STOP key: toggle a started acquisition.
     RunStopToggle,
     /// `:RUNning RUN|STOP`: a started acquisition to the asked held state.
@@ -539,11 +542,7 @@ impl App {
         match cmd {
             Command::SetUser(s) => {
                 self.user = s;
-                // The Segments choice has one value: a remote `:ACQuire:SEGMents` shows on HOR page 3 and the
-                // next menu apply (`menu_choices`) keeps it
-                self.settings.set_seg_choice(s.segments());
-                // the menu's Invert choice follows the Setup (a `*RST` clears both)
-                (0..2).for_each(|c| self.settings.set_invert(c, s.ch[c].invert));
+                self.settings.follow_setup(&s); // the next menu apply (`menu_choices`) keeps its Segments and Invert
                 self.restart_with(ports);
                 Ok(true)
             }
@@ -561,6 +560,11 @@ impl App {
             }
             Command::MenuValues(values) => {
                 ui::menu::load_values(&mut self.settings, values);
+                Ok(true)
+            }
+            Command::ResetChoices => {
+                self.settings.reset();
+                fft_math_guard(false, ports);
                 Ok(true)
             }
             Command::RunStopToggle => Ok(self.run_stop_shown(ports)),
@@ -689,9 +693,7 @@ impl App {
             }
             Command::Recall(s) => {
                 self.user = s;
-                // not in the record (Off), as SetUser
-                self.settings.set_seg_choice(s.segments());
-                (0..2).for_each(|c| self.settings.set_invert(c, s.ch[c].invert));
+                self.settings.follow_setup(&s);
                 let running = self.acq_setup.is_some();
                 if running {
                     let _ = self.start(Start::Restart, ports);
@@ -953,10 +955,12 @@ impl App {
         AfterMenu { redraw, did }
     }
 
-    /// An FFT view on/off (console FFT / FFT view, after fft_view_store) applied as a menu change: the menu
-    /// choices now carry fft_on, so Peak gives Sample while the view is on. true = the user Setup changed on a started
-    /// acquisition (the caller ends a running self-cal, then `Command::UserChanged`).
-    pub fn fft_view_changed<P: Ports>(&mut self, ports: &mut P) -> bool {
+    /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu
+    /// choices now carry fft_on, so Peak gives Sample while the view is on. true = the user Setup
+    /// changed on a started acquisition (the caller ends a running self-cal, then
+    /// `Command::UserChanged`).
+    pub fn console_fft_view<P: Ports>(&mut self, ports: &mut P, menu: &mut Menu, view: &Fft) -> bool {
+        controls::fft_view_store(menu, &mut self.settings, view, ports);
         let means = ports.trig_means();
         let changed = self.menu_apply(ports, means);
         if changed && self.acq_setup.is_some() {

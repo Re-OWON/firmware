@@ -6,7 +6,9 @@
 
 use crate::acq::{Slope, Sweep};
 use crate::decode_menu::{self, DecodeOptions};
+use crate::fft::{MenuItem, MenuOptions, Source};
 use crate::focus::{coerce_depth, fft_depth, MenuChoices};
+use crate::spans::LaneOwner;
 use crate::start::Setup;
 
 /// Menu PROBE options -> factor: 1X, 10X, then the current probes 1 / 10 / 100 / 1000 mV per ampere (A per BNC volt
@@ -146,6 +148,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             _ => crate::acq::Sweep::Auto,
         },
         trig_ac: get(S::TriggerCoupling) == 1, // DC, AC
+        // the decode options and the protocol's value meaning come with `UserSettings::choices`
         trig_qual: crate::acq::TrigQual {
             kind: crate::acq::TrigKind::from_index(get(S::TriggerType)),
             shorter: get(S::TriggerCondition) == 1, // longer, shorter
@@ -153,7 +156,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             band: get(S::TriggerBand),
             holdoff: get(S::TriggerHoldoff),
             serial_word: crate::acq::SerialWord::ZERO,
-        }.with_serial(crate::acq::SerialValue { id: serial_value(values), ..crate::acq::SerialValue::default() }, 0), // the decode options and the protocol's value meaning come with `choices_of`
+        }.with_serial(crate::acq::SerialValue { id: serial_value(values), ..crate::acq::SerialValue::default() }, 0),
         xy: get(S::XyMode) == 1,                // Off, On
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: match get(S::Acquisition) {       // Sample, Peak, HiRes, ETS (= Sample on the bus, hold_ets.rs)
@@ -167,7 +170,8 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
     }
 }
 
-/// The serial trigger value of the menu values (`UserSettings::choices_of` gives it its protocol meaning): digits 0..2,
+/// The serial trigger value of the menu values (`UserSettings::choices` gives it its protocol
+/// meaning): digits 0..2,
 /// with ID Ext also digits 3..7 (29 bits); 0 unless the Mode is Serial (the Setup keeps one
 /// Edge-identical trigger for every other mode, so a changed nibble restarts nothing there).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
@@ -207,13 +211,14 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
 
 /// The serial trigger can run for `decode`: 1-Wire and NEC have no byte it could match, so not while they are decoded
 /// (with decode off the trigger's Protocol item shows UART for them, and UART it is). The one-lane protocols need no
-/// second channel; I2C / SPI take the other channel as the clock, so both have to be on (Switch option 0 = On).
-pub fn serial_trigger_ok(values: &[u8; SETTINGS], decode: DecodeOptions) -> bool {
+/// second channel; I2C / SPI take the other channel as the clock, so both have to be acquired
+/// (`acq_on`: Math acquires a channel whose Switch is Off).
+fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
     use decode_menu::Protocol;
     if decode_menu::is_on(decode) && matches!(decode_menu::protocol(decode), Protocol::OneWire | Protocol::Nec) {
         return false;
     }
-    !decode_menu::protocol(decode).two_lanes() || (values[Setting::Ch1Switch as usize] == 0 && values[Setting::Ch2Switch as usize] == 0)
+    !decode_menu::protocol(decode).two_lanes() || acq_on == [true; 2]
 }
 
 /// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K
@@ -304,6 +309,17 @@ const CUTOFF_MASK: u8 = 0x7 << CUTOFF_SHIFT;
 /// Bit 6 of `UserSettings::math_bits` = the Decode menu's event list is shown (List On, decode_table); runtime only.
 const LIST_BIT: u8 = 1 << 6;
 
+/// System settings `*RST` leaves as they are (SCPI-99 `*RST`: no communication / display
+/// preferences).
+const KEPT_ON_RESET: [Setting; 6] = [
+    Setting::Brightness,
+    Setting::BacklightTime,
+    Setting::MenuTime,
+    Setting::LogInterval,
+    Setting::ShutdownTime,
+    Setting::AutoDim,
+];
+
 /// The Acquisition option index of HiRes (options Sample, Peak, HiRes).
 pub const ACQ_HIRES: u8 = 2;
 /// Largest Low-pass option index = k of the FPGA 0x23 row's `acq_lp` field (0 = Off).
@@ -332,6 +348,16 @@ const HOLD_MASK: u8 = 0x7 << HOLD_SHIFT; // 3 bits (Mask = 4)
 const ON_FAIL_BIT: u8 = 1 << 7;
 /// Bit 3 = a data log runs (the Save > File page shows Stop instead of Start); runtime only.
 const LOG_BIT: u8 = 1 << 3;
+
+/// What `UserSettings::take_lane1` ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LaneTaken {
+    /// The owner that left lane 1, None = it was free. `Fft`: the view is on and its config is not
+    /// part of `UserSettings`, so the caller switches it off.
+    pub off: Option<LaneOwner>,
+    /// A Hold mode went to Normal.
+    pub hold_off: bool,
+}
 
 impl Default for UserSettings {
     fn default() -> Self {
@@ -403,6 +429,31 @@ impl UserSettings {
     /// All values (index = Setting as usize): the saved-settings record.
     pub fn values(&self) -> [u8; SETTINGS] {
         self.values
+    }
+
+    /// `values` by reference.
+    pub fn values_ref(&self) -> &[u8; SETTINGS] {
+        &self.values
+    }
+
+    /// `*RST`: every choice at its power-on state except the system settings `KEPT_ON_RESET`. The
+    /// data log and the Bode sweep end through their own owners, so their run bits stay (the sweep
+    /// ends as Trend is off).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per *RST
+    pub fn reset(&mut self) {
+        let mut next = Self::new();
+        for s in KEPT_ON_RESET {
+            next.values[s as usize] = self.values[s as usize];
+        }
+        next.run_bits |= self.run_bits & (LOG_BIT | BODE_RUN_BIT);
+        *self = next;
+    }
+
+    /// The choices that a Setup from outside the menu carries (`:ACQuire:SEGMents`, `*RST`, a
+    /// recall): the next menu apply keeps them.
+    pub fn follow_setup(&mut self, s: &Setup) {
+        self.set_seg_choice(s.segments());
+        (0..2).for_each(|c| self.set_invert(c, s.ch[c].invert));
     }
 
     /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from another build never
@@ -509,6 +560,35 @@ impl UserSettings {
         self.run_bits = if on { self.run_bits | TREND_BIT } else { self.run_bits & !TREND_BIT };
     }
 
+    /// `owner` takes span lane 1 and the choices that exclude it go off: the one place of this rule
+    /// for the keys and the console. `fft` = the FFT view's options, for `LaneOwner::Fft` those it
+    /// has once the change is applied. Trend and Math leave when another takes lane 1; the FFT view
+    /// of the Math stream is one owner with Math, except for Trend, which takes both. The FFT view
+    /// of CH1+CH2 fills both lanes, so it also ends a Hold mode.
+    #[inline(never)] // three callers (size: one copy)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press or console command
+    pub fn take_lane1(&mut self, owner: LaneOwner, fft: MenuOptions) -> LaneTaken {
+        let (fft_on, source) = (MenuItem::OnOff.get(fft) == 1, MenuItem::Source.get(fft));
+        let with_math = owner != LaneOwner::Trend && source == Source::Math.option();
+        let mut taken = LaneTaken::default();
+        if owner != LaneOwner::Trend && self.trend() {
+            self.set_trend(false);
+            taken.off = Some(LaneOwner::Trend);
+        }
+        if owner != LaneOwner::Math && self.math() != 0 && !with_math {
+            self.set_math(0);
+            taken.off = Some(LaneOwner::Math);
+        }
+        if owner != LaneOwner::Fft && fft_on && !(owner == LaneOwner::Math && with_math) {
+            taken.off = Some(LaneOwner::Fft);
+        }
+        if owner == LaneOwner::Fft && source == (Source::Both { next_ch2: false }).option() && self.hold() != 0 {
+            self.set_hold(0);
+            taken.hold_off = true;
+        }
+        taken
+    }
+
     /// The HOR page 3 "Segments" choice, 0 = Off, n = 2^n segments (0..=`SEG_CHOICE_MAX`); the effective count
     /// is `acq::seg_log2_of` (the menu shows the choice clamped to it). Runtime only.
     pub fn seg_choice(&self) -> u8 {
@@ -530,7 +610,7 @@ impl UserSettings {
 
     /// Mode Serial can run now (`serial_trigger_ok`).
     pub fn serial_allowed(&self) -> bool {
-        serial_trigger_ok(&self.values, self.decode)
+        serial_trigger_ok(self.acq_on(), self.decode)
     }
 
     /// Bode item `item` (0 = Start, 1 = Stop, 2 = Points): its option index.
@@ -627,24 +707,19 @@ impl UserSettings {
         PROBE_FACTOR[opt as usize] | if opt >= PROBE_AMP_FIRST { AMP } else { 0 }
     }
 
-    /// The acquisition choices of the values (`choices`).
-    /// Math on forces both channels on (chan_math::ch_on_with_math: the stream reads both lanes).
-    pub fn choices(&self) -> MenuChoices {
-        self.choices_of(&self.values, self.decode)
-    }
-
     /// The acquired channels of `choices` (`MenuChoices::on`: the Switch values, both with Math on) without building
-    /// the whole choice set: the menu draw path reads it every pass (Low-pass corner labels), `choices_of` is cold.
+    /// the whole choice set: the menu draw path reads it every pass (Low-pass corner labels),
+    /// `choices` is cold.
     pub fn acq_on(&self) -> [bool; 2] {
         let on = [self.get(Setting::Ch1Switch) == 0, self.get(Setting::Ch2Switch) == 0]; // On, Off
         crate::chan_math::ch_on_with_math(on, self.math() != 0)
     }
 
-    /// `choices` of other menu values and decode options under this record's runtime options (invert, segments, Math): the one
-    /// builder of the acquisition choices, the key path (`choices`) and the SCPI menu write (values staged in the
-    /// message, not yet in the record) both use it, so the Math coercion applies on both.
+    /// The acquisition choices: the values (`choices`), the serial trigger's rows, Invert, Segments
+    /// and Math (on = both channels on, the stream reads both lanes: chan_math::ch_on_with_math).
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    pub fn choices_of(&self, values: &[u8; SETTINGS], decode: DecodeOptions) -> MenuChoices {
+    pub fn choices(&self) -> MenuChoices {
+        let (values, decode) = (&self.values, self.decode);
         let mut c = choices(values);
         if c.trig_qual.kind == crate::acq::TrigKind::Serial {
             // the serial rows follow the decode options (0 for every mode but Serial)
@@ -805,8 +880,9 @@ mod exclusion_tests {
     use crate::acq::Depth;
     use crate::hold::{ACQ_ETS, HOLD_OPTIONS};
 
-    /// `steps` random changes through every writer of the choices; `check` sees the record after each one.
-    fn random_changes(steps: u32, mut check: impl FnMut(&UserSettings, &str)) {
+    /// `steps` random changes through every writer of the choices; `check` sees the record and the
+    /// FFT view's options after each one.
+    fn random_changes(steps: u32, mut check: impl FnMut(&UserSettings, MenuOptions, &str)) {
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
         let mut rnd = |n: usize| {
             seed ^= seed << 13;
@@ -823,8 +899,16 @@ mod exclusion_tests {
             (Setting::TriggerType, crate::acq::TrigKind::Serial as usize + 1),
         ];
         let mut u = UserSettings::new();
+        let mut fft: MenuOptions = 0;
+        // as the menu and the console do it: a choice that shows on lane 1 takes it, a view that
+        // must end goes off
+        let take = |u: &mut UserSettings, owner, fft: &mut MenuOptions| {
+            if u.take_lane1(owner, *fft).off == Some(LaneOwner::Fft) {
+                *fft = MenuItem::OnOff.put(*fft, 0);
+            }
+        };
         for step in 0..steps {
-            let what = match rnd(5) {
+            let what = match rnd(7) {
                 0 => {
                     let mut v = u.values();
                     for (s, n) in ruled {
@@ -834,11 +918,34 @@ mod exclusion_tests {
                     "set_values"
                 }
                 1 => {
-                    u.set_hold(rnd(HOLD_OPTIONS.len()));
+                    // refused while the FFT view shows CH1+CH2
+                    if MenuItem::OnOff.get(fft) == 0 || MenuItem::Source.get(fft) != 3 {
+                        u.set_hold(rnd(HOLD_OPTIONS.len()));
+                    }
                     "set_hold"
+                }
+                5 => {
+                    u.set_trend(!u.trend());
+                    if u.trend() {
+                        take(&mut u, LaneOwner::Trend, &mut fft);
+                    }
+                    "set_trend"
+                }
+                6 => {
+                    let source = if u.math() != 0 { rnd(4) } else { [0, 1, 3][rnd(3) as usize] };
+                    fft = MenuItem::Source.put(MenuItem::OnOff.put(fft, rnd(2)), source);
+                    if MenuItem::OnOff.get(fft) == 1 {
+                        take(&mut u, LaneOwner::Fft, &mut fft);
+                    }
+                    "FFT view"
                 }
                 2 => {
                     u.set_math(rnd(crate::chan_math::MATH_OPTIONS.len()));
+                    if u.math() != 0 {
+                        take(&mut u, LaneOwner::Math, &mut fft);
+                    } else if MenuItem::Source.get(fft) == 2 {
+                        fft = MenuItem::Source.put(fft, 0);
+                    }
                     "set_math"
                 }
                 3 => {
@@ -851,14 +958,14 @@ mod exclusion_tests {
                     "set"
                 }
             };
-            check(&u, &std::format!("step {step} ({what})"));
+            check(&u, fft, &std::format!("step {step} ({what})"));
         }
     }
 
     /// ETS and a Hold mode share one buffer: whatever is changed, never both.
     #[test]
     fn ets_never_stays_with_a_hold_mode() {
-        random_changes(20_000, |u, at| assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold()));
+        random_changes(20_000, |u, _, at| assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold()));
     }
 
     /// Values that choose ETS (a remote menu write, a recalled setup) win over the Hold mode in force; any other values keep it.
@@ -878,12 +985,52 @@ mod exclusion_tests {
     /// The stored record length is the one that runs: 64K only with one acquired channel (Math acquires both) and no Peak.
     #[test]
     fn stored_length_is_the_acquired_length() {
-        random_changes(20_000, |u, at| {
+        random_changes(20_000, |u, _, at| {
             let on = u.acq_on();
             let k64 = u.get(Setting::RecordLength) == LENGTH_64K;
             assert!(!k64 || u.math() == 0, "{at}: 64K with Math on");
             assert!(!k64 || on[0] != on[1], "{at}: 64K with channels {on:?}");
             assert_eq!(choices(&u.values()).depth, u.choices().depth, "{at}");
+        });
+    }
+
+    /// Mode Serial is stored only while it can run.
+    #[test]
+    fn stored_mode_serial_can_run() {
+        random_changes(20_000, |u, _, at| {
+            let serial = u.get(Setting::TriggerType) == crate::acq::TrigKind::Serial as u8;
+            assert!(!serial || u.serial_allowed(), "{at}: channels {:?}, decode {:#x}", u.acq_on(), u.decode());
+        });
+    }
+
+    /// Math acquires a channel whose Switch is Off, so an I2C serial trigger runs then; it ends
+    /// with Math.
+    #[test]
+    fn math_lends_the_serial_trigger_its_clock_channel() {
+        let serial = crate::acq::TrigKind::Serial as u8;
+        let i2c = decode_menu::Protocol::DECODE.iter().position(|&p| p == decode_menu::Protocol::I2c).unwrap();
+        let mut u = UserSettings::new();
+        u.set_decode(decode_menu::DecodeItem::OnOff.put(u.decode(), i2c as u8 + 1));
+        u.set(Setting::Ch2Switch, 1);
+        u.set(Setting::TriggerType, serial);
+        assert_eq!(u.get(Setting::TriggerType), 0, "CH2 is not acquired");
+        u.set_math(1);
+        u.set(Setting::TriggerType, serial);
+        assert_eq!((u.get(Setting::TriggerType), u.choices().on), (serial, [true; 2]));
+        u.set_math(0);
+        assert_eq!(u.get(Setting::TriggerType), 0);
+    }
+
+    /// Lane 1 has at most one owner (the FFT view of the Math stream is one with Math), and the FFT
+    /// view of CH1+CH2 runs without a Hold mode.
+    #[test]
+    fn lane_1_has_one_owner() {
+        random_changes(20_000, |u, fft, at| {
+            let (on, source) = (MenuItem::OnOff.get(fft) == 1, MenuItem::Source.get(fft));
+            let math = u.math() != 0 && !(on && source == 2);
+            let owners = u8::from(u.trend()) + u8::from(math) + u8::from(on);
+            assert!(owners <= 1, "{at}: Trend {}, Math {}, FFT {on} source {source}", u.trend(), u.math());
+            assert!(!(on && source == 3 && u.hold() != 0), "{at}: FFT of CH1+CH2 with Hold {}", u.hold());
         });
     }
 

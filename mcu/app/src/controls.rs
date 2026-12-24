@@ -364,13 +364,20 @@ pub fn chord_of_key(key: Key) -> Option<ChordKey> {
 /// record depth = the FFT size (apply_menu), so the record is never deep.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> MenuChoices {
+    let fft = view.fft_view().filter(|f| f.on).map(|f| fpgamap::take::fft_take_size(f.points()));
+    choices_under(settings, view.depth(), fft)
+}
+
+/// The choices under a record depth override and an FFT view that is on (`fft` = its take size):
+/// the key path reads both from the shadow (`menu_choices`), a SCPI message from its facts.
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn choices_under(settings: &UserSettings, depth: Option<fpgamap::acq::Depth>, fft: Option<fpgamap::take::FftSize>) -> MenuChoices {
     let mut c = settings.choices();
-    if let Some(d) = view.depth() {
+    if let Some(d) = depth {
         c.depth = d;
     }
-    if let Some(f) = view.fft_view().filter(|f| f.on) {
-        c.fft_on = true;
-        c.fft_size = fpgamap::take::fft_take_size(f.points());
+    if let Some(size) = fft {
+        (c.fft_on, c.fft_size) = (true, size);
     }
     c
 }
@@ -402,13 +409,14 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
     true
 }
 
-/// The console's FFT view (FFT 0|1, FFT view) into the shadow config and the menu: the Measure > FFT items show it and the
-/// focus follows its On/Off. The Source Math goes through `fft_math_guard`
-/// (the menu path's one rule), so the console view with Math off ends at CH1 like the menu's.
-pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, math_on: bool, view: &Fft, shadow: &mut V) {
-    shadow.set_fft_view(view);
-    fft_math_guard(math_on, shadow);
-    menu.fft_switched(view.on);
+/// The console's FFT view (FFT 0|1, FFT view) into the shadow config, the choices and the menu: the
+/// Measure > FFT items show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus follows
+/// its On/Off. A Source Math with Math off ends at CH1, like the menu's
+/// (`MenuItem::guard_math_view`).
+pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, settings: &mut UserSettings, view: &Fft, shadow: &mut V) {
+    let view = MenuItem::guard_math_view(*view, settings.math() != 0);
+    shadow.set_fft_view(&view);
+    menu.fft_view_set(settings, MenuItem::options_of(&view));
 }
 
 /// (FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the shadow

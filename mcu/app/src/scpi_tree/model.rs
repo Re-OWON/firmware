@@ -2,6 +2,7 @@
 
 use super::*;
 use fpgamap::decode_menu::{DecodeItem, DecodeOptions};
+use ui::menu::UserSettings;
 
 
 
@@ -104,12 +105,15 @@ pub const PENDING: usize = 12;
 pub struct Pending {
     pub(super) ops: [Op; PENDING],
     pub(super) len: u8,
-    /// A *RST ran in this message: the fw facts of the message start (measurements, depth override, DATALEN) are void.
+    /// A *RST ran in this message: the measurements and DATALEN of the message start are void.
     pub(super) reset: bool,
-    pub(super) menu: [u8; SETTINGS],
-    pub(super) user: Setup,
-    pub(super) gen: GenSettings,
-    pub(super) decode: DecodeOptions,
+    /// The user's choices with this message's changes, a copy of the App's record: the menu values,
+    /// the Decode options and the runtime options the rules between them read. Valid while a Menu,
+    /// Decode or User op is queued. The apply takes the values and the Decode options only: the App
+    /// keeps its own runtime options.
+    settings: UserSettings,
+    user: Setup,
+    gen: GenSettings,
 }
 
 impl Pending {
@@ -118,10 +122,9 @@ impl Pending {
             ops: [Op::SelfCal; PENDING],
             len: 0,
             reset: false,
-            menu: [0; SETTINGS],
+            settings: UserSettings::new(),
             user: Setup::default(),
             gen: GenSettings::default(),
-            decode: 0,
         }
     }
 
@@ -131,7 +134,12 @@ impl Pending {
 
     /// The staged menu values (valid while an `Op::Menu` is queued).
     pub fn menu(&self) -> &[u8; SETTINGS] {
-        &self.menu
+        self.settings.values_ref()
+    }
+
+    /// The staged choices, None = the message changed none.
+    fn settings(&self) -> Option<&UserSettings> {
+        self.ops().iter().any(|o| matches!(o, Op::Menu | Op::User | Op::Decode)).then_some(&self.settings)
     }
 
     /// The staged user Setup (valid while an `Op::User` is queued).
@@ -146,7 +154,13 @@ impl Pending {
 
     /// The staged Decode options (valid while an `Op::Decode` is queued).
     pub fn decode(&self) -> DecodeOptions {
-        self.decode
+        self.settings.decode()
+    }
+
+    /// A *RST ran in this message: the App's runtime options go to their defaults too
+    /// (`Command::ResetChoices`).
+    pub fn choices_reset(&self) -> bool {
+        self.reset
     }
 
     pub(super) fn has(&self, op: Op) -> bool {
@@ -183,26 +197,24 @@ impl Pending {
         Ok(())
     }
 
-    fn stage_menu(&mut self, v: &[u8; SETTINGS]) -> Result<(), Error> {
-        self.push(Op::Menu)?;
-        self.menu = *v;
-        Ok(())
-    }
-
-    fn stage_user(&mut self, u: &Setup) -> Result<(), Error> {
-        self.push(Op::User)?;
-        self.user = *u;
-        Ok(())
-    }
-
-    fn stage_decode(&mut self, d: DecodeOptions) -> Result<(), Error> {
-        self.push(Op::Decode)?;
-        self.decode = d;
-        // ahead of a Menu op of the same run: the App checks Mode Serial of the menu values against its decode options
+    /// Queue `tags` with the choices and the user Setup they carry; a queue without room for all of
+    /// them takes none.
+    fn stage(&mut self, tags: [Option<Op>; 3], settings: &UserSettings, user: &Setup) -> Result<(), Error> {
+        let before = self.len;
+        for op in tags.into_iter().flatten() {
+            if let Err(e) = self.push(op) {
+                self.len = before;
+                return Err(e);
+            }
+        }
+        (self.settings, self.user) = (*settings, *user);
+        // Decode ahead of a Menu op of the same run: the App checks Mode Serial of the values
+        // against its Decode options
         let ops = &mut self.ops[..self.len as usize];
-        if let Some(j) = ops.iter().rposition(|o| *o == Op::Menu) {
-            if ops[j..].iter().all(Op::is_state) {
-                ops[j..].rotate_right(1);
+        let at = |ops: &[Op], op| ops.iter().rposition(|o| *o == op);
+        if let (Some(m), Some(d)) = (at(ops, Op::Menu), at(ops, Op::Decode)) {
+            if m < d && ops[m..d].iter().all(Op::is_state) {
+                ops[m..=d].rotate_right(1);
             }
         }
         Ok(())
@@ -365,16 +377,6 @@ pub enum ScreenRead<'c> {
     NoRecord,
 }
 
-/// System settings *RST leaves as they are (SCPI-99 *RST: no communication / display preferences).
-const KEPT_ON_RESET: [Setting; 6] = [
-    Setting::Brightness,
-    Setting::BacklightTime,
-    Setting::MenuTime,
-    Setting::LogInterval,
-    Setting::ShutdownTime,
-    Setting::AutoDim,
-];
-
 /// A flag a `:DMM` set asked for and the frame count (`Session::frames`) it was asked at.
 #[derive(Clone, Copy, Default)]
 pub(super) struct DmmAsk {
@@ -502,11 +504,6 @@ impl<'v> Remote<'v> {
         if self.pending.reset { SCREEN_POINTS } else { self.facts.screen_len }
     }
 
-    /// The console depth override (none after a *RST of this message).
-    fn depth_override(&self) -> Option<fpgamap::acq::Depth> {
-        if self.pending.reset { None } else { self.facts.depth_override }
-    }
-
     /// The user's Setup: this message's staged one, else the App's.
     pub fn user(&self) -> &Setup {
         self.pending_user().unwrap_or_else(|| self.app().user())
@@ -517,49 +514,27 @@ impl<'v> Remote<'v> {
         self.pending.has(Op::User).then_some(&self.pending.user)
     }
 
-    /// Menu setting values (Menu::values order): this message's staged ones, else the App's.
+    /// The user's choices: this message's staged ones, else the App's.
+    pub(super) fn settings(&self) -> &UserSettings {
+        self.pending.settings().unwrap_or(&self.app.settings)
+    }
+
+    /// Menu setting values (Menu::values order), as `settings`.
     pub fn menu(&self) -> [u8; SETTINGS] {
-        if self.pending.has(Op::Menu) {
-            self.pending.menu
-        } else {
-            self.app().settings.values()
-        }
+        self.settings().values()
     }
 
-    /// A Math option is on (no command changes it, so it is never staged).
-    fn math_on(&self) -> bool {
-        self.app().settings.math() != 0
-    }
-
-    /// The Measure > Decode options: this message's staged ones, else the App's.
+    /// The Measure > Decode options, as `settings`.
     pub(super) fn decode_opts(&self) -> DecodeOptions {
-        if self.pending.has(Op::Decode) {
-            self.pending.decode
-        } else {
-            self.app().settings.decode()
-        }
+        self.settings().decode()
     }
 
-    /// The menu's field edit on the Decode options: `item` set to option `v`, staged (`UserSettings::set_decode` after the message); nothing staged when the word does not change.
+    /// The menu's field edit on the Decode options: `item` set to option `v`
+    /// (`UserSettings::set_decode`).
     pub(super) fn decode_put(&mut self, item: DecodeItem, v: usize) -> Result<(), Error> {
-        let cur = self.decode_opts();
-        let o = item.put(cur, v as u8);
-        // an unchanged word stages nothing (a polling script's repeated setter must not apply a command / arm the settings saver)
-        if o == cur {
-            return Ok(());
-        }
-        self.pending.stage_decode(o)?;
-        // the serial trigger follows the protocol, as on the key path; a protocol it cannot run for ends it
-        let mut values = self.menu();
-        let kind = &mut values[Setting::TriggerType as usize];
-        if *kind != fpgamap::acq::TrigKind::Serial as u8 {
-            return Ok(());
-        }
-        if !fpgamap::user::serial_trigger_ok(&self.menu(), o) {
-            *kind = fpgamap::acq::TrigKind::Edge as u8;
-            self.pending.stage_menu(&values)?;
-        }
-        self.derive_user(&values)
+        let mut next = *self.settings();
+        next.set_decode(item.put(next.decode(), v as u8));
+        self.stage_choices(next)
     }
 
     /// Generator settings: this message's staged ones, else the App's with the calibrated limit (`gen_cal`, also
@@ -599,42 +574,42 @@ impl<'v> Remote<'v> {
         self.pending.stage_gen(&g)
     }
 
-    /// Set a menu value and put the menu choices into the user's Setup (as the key path's apply_menu).
+    /// Set a menu value (`UserSettings::set`, with its rules between the values).
     pub(super) fn set_menu(&mut self, s: Setting, v: u8) -> Result<(), Error> {
-        let mut values = self.menu();
-        let mut changed = values[s as usize] != v;
-        values[s as usize] = v;
-        // a channel switched on at 64K stores 32K
-        changed |= menu::coerce_length(&mut values, self.math_on());
-        // Mode Serial that cannot run (I2C / SPI with a channel off) is stored as Edge, as `UserSettings::set` does
-        if values[Setting::TriggerType as usize] == fpgamap::acq::TrigKind::Serial as u8 && !fpgamap::user::serial_trigger_ok(&values, self.decode_opts()) {
-            values[Setting::TriggerType as usize] = 0;
-            changed = true;
-        }
-        if changed {
-            self.pending.stage_menu(&values)?;
-        }
-        self.derive_user(&values)
+        let mut next = *self.settings();
+        next.set(s, v);
+        self.stage_choices(next)
     }
 
-    /// The menu choices of `values` and the decode options (staged ones first) into the user's Setup.
-    fn derive_user(&mut self, values: &[u8; SETTINGS]) -> Result<(), Error> {
-        let mut u = *self.user();
-        // Invert is not a menu value (runtime only): the user setup keeps its own
-        // nor is the Segments choice (`:ACQuire:SEGMents` sets it in the user setup; SetUser syncs the menu)
-        let (invert, segments) = ([u.ch[0].invert, u.ch[1].invert], u.segments());
-        // the key path's builder (`UserSettings::choices_of`: serial options, Math coercion) over the staged values;
-        // the user setup's own invert / segments and the facts' FFT view replace the record's
-        let mut m = self.app().settings.choices_of(values, self.decode_opts());
-        m.invert = invert;
-        m.segments = segments;
-        m.fft_on = self.facts.fft_on;
-        m.fft_size = self.facts.fft_size;
-        if let Some(d) = self.depth_override() {
-            m.depth = d;
+    /// Stage the choices `next` and the user Setup that follows from them, as the key path's menu
+    /// apply. A choice or a Setup that does not change stages nothing (a polling script's repeated
+    /// setter must not restart the acquisition or arm the settings saver).
+    fn stage_choices(&mut self, next: UserSettings) -> Result<(), Error> {
+        let u = self.setup_of(&next, *self.user());
+        self.stage(&next, &u, false)
+    }
+
+    /// `u` with the menu fields of the choices `next`, under the console's depth override and the
+    /// FFT view.
+    fn setup_of(&self, next: &UserSettings, mut u: Setup) -> Setup {
+        let f = self.facts;
+        controls::apply_menu(&mut u, &controls::choices_under(next, f.depth_override, f.fft_on.then_some(f.fft_size)), f.means);
+        u
+    }
+
+    /// Queue what of `next` and `u` differs from the state so far (`all`: the values and the Setup
+    /// in any case).
+    fn stage(&mut self, next: &UserSettings, u: &Setup, all: bool) -> Result<(), Error> {
+        let was = self.settings();
+        let tags = [
+            (next.decode() != was.decode()).then_some(Op::Decode),
+            (all || next.values_ref() != was.values_ref()).then_some(Op::Menu),
+            (all || u != self.user()).then_some(Op::User),
+        ];
+        if tags == [None; 3] {
+            return Ok(());
         }
-        controls::apply_menu(&mut u, &m, self.facts.means);
-        self.set_user(u)
+        self.pending.stage(tags, next, u)
     }
 
     /// Edit a copy of the user's Setup and stage it (`set_user`).
@@ -654,10 +629,9 @@ impl<'v> Remote<'v> {
     /// Clamp positions / levels as the arrows do; a SetUser when the Setup changed.
     fn set_user(&mut self, mut u: Setup) -> Result<(), Error> {
         controls::clamp_ranges(&mut u, self.facts.means);
-        if u != *self.user() {
-            self.pending.stage_user(&u)?;
-        }
-        Ok(())
+        let mut next = *self.settings();
+        next.follow_setup(&u);
+        self.stage(&next, &u, false)
     }
 
     pub(super) fn probe(&self, c: usize) -> u64 {
@@ -689,15 +663,10 @@ impl<'v> Remote<'v> {
         } else {
             call.params.choice(vocab)? as u8
         };
-        // a 64K that is not offered is refused as an invalid token, value unchanged
-        if s == Setting::RecordLength && v == menu::LENGTH_64K && !menu::length_64k_allowed(&self.menu(), self.math_on()) {
-            return Err(Error::ILLEGAL_PARAMETER_VALUE);
-        }
-        // refused where the menu skips it
-        if s == Setting::TriggerType && v == fpgamap::acq::TrigKind::Serial as u8 {
-            if !fpgamap::user::serial_trigger_ok(&self.menu(), self.decode_opts()) {
-                return Err(Error::SETTINGS_CONFLICT);
-            }
+        // refused where the menu skips it: 64K as an invalid token, Mode Serial as a conflict, the
+        // value unchanged
+        if !self.settings().allowed(s, v) {
+            return Err(if s == Setting::RecordLength { Error::ILLEGAL_PARAMETER_VALUE } else { Error::SETTINGS_CONFLICT });
         }
         call.params.done()?;
         self.set_menu(s, v)
@@ -715,17 +684,15 @@ impl Common for Remote<'_> {
         gen_trigger(self)
     }
 
-    /// Default scope + generator settings, scope mode, running; system settings (KEPT_ON_RESET) stay.
+    /// Default scope + generator settings, scope mode, running; `UserSettings::reset` names what
+    /// stays. The FFT view stays as it is: its config belongs to the shadow loop, SCPI has no
+    /// command that could switch it on again, and the key focus that goes with it is the menu's,
+    /// which a message does not reach.
     fn reset(&mut self) {
         // the ops in the old apply order (Mode, menu values, user Setup, generator, Run); a full queue drops the rest
         // (-223 at the message's next op; an empty queue holds a whole reset, PENDING >= 6)
-        let fresh = menu::UserSettings::new().values();
-        let mut values = self.menu();
-        for (s, v) in values.iter_mut().enumerate() {
-            if !KEPT_ON_RESET.iter().any(|&k| k as usize == s) {
-                *v = fresh[s];
-            }
-        }
+        let mut next = *self.settings();
+        next.reset();
         let mut gen = GenSettings::default();
         if let Some(c) = self.gen().cal() {
             gen.set_limit(c);
@@ -734,20 +701,15 @@ impl Common for Remote<'_> {
         if self.mode() != Mode::Osc {
             let _ = self.push(Op::Mode(Mode::Osc));
         }
-        // the decode options live outside the menu values: type, input, baud and the rest return to their defaults
-        if self.decode_opts() != fpgamap::decode_menu::DEFAULT {
-            let _ = self.pending.stage_decode(fpgamap::decode_menu::DEFAULT);
-        }
-        let _ = self.pending.stage_menu(&values);
-        let _ = self.pending.stage_user(&Setup::default());
         // the FFT view and the depth override stay on: the Setup the next key would build from the same choices
-        let _ = self.derive_user(&values);
+        let u = self.setup_of(&next, Setup::default());
+        let _ = self.stage(&next, &u, true);
         let _ = self.pending.stage_gen(&gen);
         if stopped {
             let _ = self.push(Op::RunStop(false));
         }
-        // the SCPI-side state of a fresh instrument (the chip's DMM state and the fw facts stay; measurements, depth
-        // override and DATALEN read as fresh for the rest of the message: Pending::reset)
+        // the SCPI-side state of a fresh instrument (the chip's DMM state and the fw facts stay;
+        // measurements and DATALEN read as fresh for the rest of the message: Pending::reset)
         self.pending.reset = true;
         self.dmm.drop_plan();
         self.dmm_ask = DmmAsk::default();

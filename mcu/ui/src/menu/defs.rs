@@ -260,13 +260,9 @@ impl core::fmt::Debug for MenuDef {
 const ON_OFF: &[&str] = &["On", "Off"];
 const OFF_ON: &[&str] = &["Off", "On"];
 const CH_SRC: &[&str] = &["CH1", "CH2"];
-/// The FFT view shows CH1+CH2 after pressing `item` (`back`: its peek Up step; menu options before the step).
-pub(crate) fn fft_both_after(fft: fpgamap::fft::MenuOptions, item: fpgamap::fft::MenuItem, math_on: bool, back: bool) -> bool {
-    use fpgamap::fft::MenuItem;
-    let next = if back { item.prev_option(fft, math_on) } else { item.next_option(fft, math_on) };
-    let on = if item == MenuItem::OnOff { next == 1 } else { fft_on(fft) };
-    let src = if item == MenuItem::Source { next } else { MenuItem::Source.get(fft) };
-    on && src == 3
+/// The FFT view's options after a press of `item` (`back`: its peek Up step).
+pub(crate) fn fft_after(fft: fpgamap::fft::MenuOptions, item: fpgamap::fft::MenuItem, math_on: bool, back: bool) -> fpgamap::fft::MenuOptions {
+    item.put(fft, if back { item.prev_option(fft, math_on) } else { item.next_option(fft, math_on) })
 }
 
 /// The FFT view's Source is the Math stream (the Math option is its op: FFT and Math stay on together).

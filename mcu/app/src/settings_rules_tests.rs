@@ -1,0 +1,250 @@
+//! The rules between the settings hold whatever path changes them: random keys, SCPI messages,
+//! `*RST`, recalled settings and the console commands on one unit, checked after every step.
+extern crate std;
+use std::format;
+use std::string::String;
+
+use crate::command::{Command, FftView, Start};
+use crate::command_tests::Unit;
+use crate::controls::{apply_menu, menu_choices, NO_MEANS};
+use fpgamap::acq::{Depth, TrigKind};
+use fpgamap::decode_menu::DecodeItem;
+use fpgamap::fft::{Fft, Source};
+use ui::menu::{Key, Setting, UserSettings};
+use ui::refs::RefMenuWrite;
+
+/// The console `SHADOW DEPTH`: the override, the menu apply, the restart when the Setup changed.
+fn console_depth(u: &mut Unit, depth: Option<Depth>) {
+    u.engine.depth = depth;
+    if u.app.menu_apply(&u.engine, NO_MEANS) {
+        let _ = u.app.start(Start::Restart, &mut u.engine);
+    }
+}
+
+/// A recalled setting as the fw runs it: the choices, their Setup, then `Command::Recall`.
+fn recall(u: &mut Unit, st: &crate::command::SavedState) {
+    u.app.load_state(st, |_| RefMenuWrite { display: 0 });
+    let mut setup = st.setup;
+    apply_menu(&mut setup, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);
+    let _ = u.app.apply(Command::Recall(setup), &mut u.engine);
+}
+
+const COMMANDS: [&str; 24] = [
+    ":CH1:DISPlay OFF", ":CH1:DISPlay ON", ":CH2:DISPlay OFF", ":CH2:DISPlay ON", ":CH1:COUPling AC", ":CH2:SCALe 1",
+    ":ACQuire:DEPMem 4K", ":ACQuire:DEPMem 32K", ":ACQuire:DEPMem 64K", ":ACQuire:MODe PEAK", ":ACQuire:MODe ETS",
+    ":ACQuire:SEGMents 4", ":ACQuire:SEGMents OFF", ":TRIGger:TYPE SERial", ":TRIGger:TYPE EDGE", ":DECode:TYPE I2C",
+    ":DECode:TYPE UART", ":DECode:TYPE NEC", ":DECode:TYPE OFF", ":HORizontal:SCALe 1ms", ":RUNNing STOP", ":RUNNing RUN",
+    "*RST", "*RST",
+];
+
+const KEYS: [Key; 13] = [
+    Key::Ch1, Key::Ch2, Key::Hor, Key::Trigger, Key::Measure, Key::F1, Key::F2, Key::F3, Key::F4, Key::Up, Key::Down, Key::Return,
+    Key::RunStop,
+];
+
+/// The walk's messages are commands the tree takes (a refused word would leave its rule untested).
+#[test]
+fn the_random_messages_are_accepted() {
+    for msg in COMMANDS {
+        let mut u = Unit::boot();
+        if msg.ends_with("64K") {
+            u.scpi(":CH2:DISPlay OFF");
+        }
+        u.scpi(msg);
+        assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"), "{msg}");
+    }
+}
+
+/// `steps` random changes; `check` sees the unit after each one, with the last steps as text.
+fn random_steps(steps: u32, seed: u64, mut check: impl FnMut(&mut Unit, &str)) {
+    let mut seed = seed;
+    let mut rnd = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let mut u = Unit::boot();
+    let mut saved = u.app.saved_state();
+    let mut last = std::collections::VecDeque::new();
+    for step in 0..steps {
+        let what: String = match rnd(32) {
+            0..=19 => {
+                let k = KEYS[rnd(KEYS.len())];
+                u.key(k);
+                format!("{k:?}")
+            }
+            20..=26 => {
+                let n = 1 + rnd(3);
+                let msg = (0..n).map(|_| COMMANDS[rnd(COMMANDS.len())]).collect::<std::vec::Vec<_>>().join(";");
+                u.scpi(&msg);
+                msg
+            }
+            27 => {
+                let source = [Source::Ch1, Source::Ch2, Source::Math, Source::Both { next_ch2: false }][rnd(4)];
+                let on = rnd(3) != 0;
+                u.console_fft_view(&Fft { on, source, ..Default::default() });
+                format!("console FFT {on} {source:?}")
+            }
+            28 => {
+                let d = [None, Some(Depth::S8K)][rnd(2)];
+                console_depth(&mut u, d);
+                format!("console DEPTH {d:?}")
+            }
+            29 => {
+                saved = u.app.saved_state();
+                "save".into()
+            }
+            30 => {
+                recall(&mut u, &saved);
+                "recall".into()
+            }
+            _ => {
+                u.app.settings.set_math(rnd(4) as u8 + 1);
+                u.app.settings.set_trend(false);
+                let off = Fft { on: false, ..u.engine.fft_view().unwrap_or_default() };
+                u.console_fft_view(&off);
+                "Math on (its key on a menu page)".into()
+            }
+        };
+        last.push_back(what);
+        if last.len() > 6 {
+            last.pop_front();
+        }
+        check(&mut u, &format!("seed step {step}, last steps {last:?}"));
+    }
+}
+
+/// Who asks for span lane 1: Trend, Math, the FFT view. The FFT view of the Math stream is one
+/// owner with Math.
+fn lane1_owners(u: &Unit) -> usize {
+    let s = &u.app.settings;
+    let fft = u.engine.fft_view().filter(|f| f.on);
+    let math = s.math() != 0 && !fft.is_some_and(|f| f.source.is_math());
+    usize::from(s.trend()) + usize::from(math) + usize::from(fft.is_some())
+}
+
+/// Math on, then the console `FFT 1`: the FFT view takes lane 1, as its key does.
+#[test]
+fn console_fft_takes_lane_1_from_math_and_trend() {
+    for trend in [false, true] {
+        let mut u = Unit::boot();
+        u.app.settings.set_math(if trend { 0 } else { 1 });
+        u.app.settings.set_trend(trend);
+        u.console_fft_view(&Fft { on: true, ..Default::default() });
+        assert_eq!((u.app.settings.math(), u.app.settings.trend(), lane1_owners(&u)), (0, false, 1), "Trend {trend}");
+    }
+}
+
+/// Lane 1 has at most one owner, the FFT view of CH1+CH2 runs without a Hold mode, and Mode Serial
+/// is stored only while it can run.
+#[test]
+fn every_path_keeps_the_exclusions() {
+    for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03] {
+        random_steps(20_000, seed, |u, at| {
+            let s = &u.app.settings;
+            assert!(lane1_owners(u) <= 1, "{at}: Math {}, Trend {}, FFT {:?}", s.math(), s.trend(), u.engine.fft_view());
+            let both = u.engine.fft_view().is_some_and(|f| f.on && f.source.is_both());
+            assert!(!both || s.hold() == 0, "{at}: FFT of CH1+CH2 with Hold {}", s.hold());
+            let serial = s.get(Setting::TriggerType) == TrigKind::Serial as u8;
+            assert!(!serial || s.serial_allowed(), "{at}: Mode Serial with decode {}", DecodeItem::OnOff.get(s.decode()));
+        });
+    }
+}
+
+/// The user Setup is the one the menu choices give: a menu apply after any step changes nothing.
+#[test]
+fn a_menu_apply_after_any_step_changes_nothing() {
+    for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03] {
+        random_steps(20_000, seed, |u, at| {
+            let before = u.app.user;
+            assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "{at}:\n{before:?}\nmenu apply gives\n{:?}", u.app.user);
+        });
+    }
+}
+
+/// The staged record is a copy of the whole choices: a data log, a Bode sweep, a Hold mode and Math
+/// that start or end between the message and its apply stay as they are then.
+#[test]
+fn a_staged_message_writes_no_old_runtime_option_back() {
+    for on in [true, false] {
+        let set = |s: &mut UserSettings, on: bool| {
+            s.set_log_running(on);
+            s.set_bode_running(on);
+            s.set_on_fail_stop(on);
+            s.set_decode_list(on);
+            s.set_hold(u8::from(on));
+            s.set_math(u8::from(on));
+            s.set_show(if on { 3 } else { 1 });
+            s.set_bode(0, u8::from(on));
+        };
+        for msg in [":CH1:COUPling AC", ":DECode:TYPE I2C", ":CH1:SCALe 1", ":CH1:COUPling AC;:DECode:TYPE I2C;:CH1:SCALe 1"] {
+            let mut u = Unit::boot();
+            set(&mut u.app.settings, !on);
+            u.scpi_between(msg, |app| set(&mut app.settings, on));
+            let s = &u.app.settings;
+            let now = (s.log_running(), s.bode_running(), s.on_fail_stop(), s.decode_list(), s.hold(), s.math(), s.bode(0));
+            assert_eq!(now, (on, on, on, on, u8::from(on), u8::from(on), u8::from(on)), "{msg}");
+        }
+    }
+}
+
+/// `*RST`: Math, Hold, Trend, Show and Invert at their power-on state, the display preferences
+/// kept; a running data log goes on (the file side ends it), also one that started after the
+/// message staged its changes.
+#[test]
+fn rst_sets_the_runtime_options_to_their_defaults() {
+    let mut u = Unit::boot();
+    let s = &mut u.app.settings;
+    s.set_math(2);
+    s.set_hold(1);
+    s.set_trend(true);
+    s.set_measures(5);
+    s.set_show(3);
+    s.set_invert(1, true);
+    s.set_seg_choice(2);
+    s.set(Setting::Brightness, 3);
+    s.set(Setting::LogInterval, 2);
+    let mut want = UserSettings::new();
+    want.set(Setting::Brightness, 3);
+    want.set(Setting::LogInterval, 2);
+    want.set_log_running(true);
+    u.scpi_between("*RST", |app| app.set_log_running(true));
+    assert_eq!(u.app.settings, want);
+    assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "the Setup is the reset choices'");
+}
+
+/// Math acquires both channels and refuses 64K; `*RST` ends it, so the same message may ask for
+/// 64K.
+#[test]
+fn rst_makes_64k_available_after_math() {
+    let mut u = Unit::boot();
+    u.app.settings.set_math(1);
+    u.scpi("*RST;:CH2:DISPlay OFF;:ACQuire:DEPMem 64K");
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"));
+    assert_eq!((u.scpi(":ACQuire:DEPMem?").as_str(), u.app.user.depth), ("64K", Depth::K64));
+}
+
+/// `*RST` leaves the FFT view on; its Source Math goes to CH1, as Math is off then.
+#[test]
+fn rst_keeps_the_fft_view_without_its_math_source() {
+    let mut u = Unit::boot();
+    u.app.settings.set_math(1);
+    u.console_fft_view(&Fft { on: true, source: Source::Math, zoom: 2, ..Default::default() });
+    assert_eq!(u.app.settings.math(), 1, "one owner with Math");
+    u.scpi("*RST");
+    let view = u.engine.fft_view().unwrap();
+    assert_eq!((view.on, view.source, view.zoom), (true, Source::Ch1, 2));
+    assert_eq!((u.app.settings.math(), lane1_owners(&u)), (0, 1));
+}
+
+/// A message with more changes than the queue holds takes none of the refused command: choices and
+/// Setup stay in step.
+#[test]
+fn a_refused_command_stages_nothing() {
+    let mut u = Unit::boot();
+    let fill = [":RUNNing STOP;:RUNNing RUN"; crate::scpi_tree::PENDING / 2].join(";");
+    u.scpi(&format!("{fill};:CH2:DISPlay OFF"));
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("-223,"));
+    assert!(u.app.settings.acq_on()[1] && u.app.user.ch[1].on);
+}

@@ -31,8 +31,8 @@ pub enum LaneOwner {
 }
 
 impl LaneOwner {
-    /// The owner of lane 1 from the two switches the menu keeps exclusive (FFT view on, Math op index != 0); both on
-    /// (a console FFT command while Math is on) = the FFT view, which replaces lane 1 last (fpgamap::shadow `finished`).
+    /// The owner of lane 1 from the FFT view's switch and the Math option (0 = Off); both on = the
+    /// FFT view of the Math stream (`UserSettings::take_lane1` ends every other pair).
     pub const fn of(fft_on: bool, math: u8) -> LaneOwner {
         if fft_on {
             LaneOwner::Fft

@@ -40,7 +40,7 @@ use scpi::{cmp_pow10, system_error_next, Call, Common, Dec, Device, Error, Node,
 use ::dmm::{RangeGoal, Session, GOAL_PRESSES, GOAL_SETTLE_FRAMES};
 use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
 use ::dmm::{Func, Group, Plan, Reading, State, Target, Unit};
-use ui::menu::{self, Setting, SETTINGS};
+use ui::menu::{Setting, SETTINGS};
 
 // ---- vocabularies (index = menu option order) ----
 
@@ -186,7 +186,7 @@ mod vocab_tests {
 
     #[test]
     fn vocabulary_length_is_the_menu_option_count() {
-        let max = menu::value_max();
+        let max = ui::menu::value_max();
         for (s, vocab) in [
             (Setting::BacklightTime, BACKLIGHT),
             (Setting::MenuTime, MENU_TIME),
