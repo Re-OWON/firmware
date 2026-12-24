@@ -32,7 +32,8 @@
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
-use crate::{ATTR_DIR, ATTR_VOLUME, Disk, ENTRY, Error, FAT12_EOC_MIN, SECTOR, Sector, Volume};
+use crate::{ATTR_DIR, ATTR_VOLUME, Disk, ENTRY, Error, FAT12_EOC, FAT12_EOC_MIN, SECTOR};
+use crate::{Sector, Volume, fat12_get, fat12_set};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
 pub const TABLE_BYTES: u32 = 2156;
@@ -171,13 +172,35 @@ impl TableGuard {
 const TABLE_PATH: &str = "SYSTEM/TABLE.BIN";
 
 impl Volume {
+    /// Reads the FAT for a search of free clusters. The cluster of `SYSTEM/TABLE.BIN` is never one:
+    /// if the FAT has it free (a PC wrote the directory and was unplugged before the FAT), `fat`
+    /// holds an end mark there. The FAT write of `alloc` thus gives the file its cluster back.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub(crate) fn read_fat_in_use<D: Disk>(
+        &self,
+        disk: &mut D,
+        fat: &mut Sector,
+    ) -> Result<(), Error<D::Error>> {
+        let table = match self.lookup(disk, TABLE_PATH) {
+            Ok(Some(t)) => t.cluster,
+            Ok(None) | Err(Error::NotADirectory) => 0,
+            Err(e) => return Err(e),
+        };
+        disk.read(self.fat, fat)?;
+        if self.valid_cluster(table) && fat12_get(fat, table) == 0 {
+            fat12_set(fat, table, FAT12_EOC);
+        }
+        Ok(())
+    }
+
     /// True = refuse: a change of the chain that starts at `first` (an entry's first cluster) would
     /// touch `SYSTEM/TABLE.BIN`: the chain is the file's own or holds its cluster (a cross-link),
-    /// or the drive could not tell. Every changing function of `Volume` calls this before its first
-    /// write and returns `Error::Protected`. The entry is identified by that cluster: a file of 0
-    /// bytes has none and nothing to keep. A volume without the file (no SYSTEM, the file in another
-    /// directory) is not protected; the file is found by name now, whatever the PC did to the drive.
-    /// Only a disk that answers `table_open` with true passes.
+    /// or the drive could not tell. Every function of `Volume` that changes a file or its chain
+    /// calls this before its first write and returns `Error::Protected`; a new chain (`alloc`)
+    /// never gets the cluster (`read_fat_in_use`). The entry is identified by that cluster: a file
+    /// of 0 bytes has none and nothing to keep. A volume without the file (no SYSTEM, the file in
+    /// another directory) is not protected; the file is found by name now, whatever the PC did to
+    /// the drive. Only a disk that answers `table_open` with true passes.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn locked<D: Disk>(&self, disk: &mut D, first: u16) -> bool {
         if disk.table_open() {

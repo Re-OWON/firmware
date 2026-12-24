@@ -713,8 +713,8 @@ fn a_new_volume_label_passes() {
     }
 }
 
-/// A fault of the FAT that was there when the PC attached: the PC copies files and may repair the fault, but it cannot
-/// make a new one, and the file's bytes stay.
+/// A fault of the FAT that was there when the PC attached: the PC copies files and may repair the
+/// fault, but it cannot make a new one, and the file's bytes stay.
 #[test]
 fn a_fat_fault_from_before_does_not_stop_the_pc() {
     for d in drives() {
@@ -756,7 +756,8 @@ fn a_fat_fault_from_before_does_not_stop_the_pc() {
     }
 }
 
-/// The first byte of block 0 tells `mount` whether a boot sector or a partition table is there: a change hides the volume.
+/// The first byte of block 0 tells `mount` whether a boot sector or a partition table is there: a
+/// change hides the volume.
 #[test]
 fn block_0_stays_the_kind_of_sector_it_is() {
     let parted = drive();

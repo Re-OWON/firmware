@@ -144,7 +144,8 @@ fn other_places_are_normal() {
     assert_eq!(v.free_chain(&mut c, &mut buf, 5), Err(Error::Protected));
 }
 
-/// The PC wrote the entry of TABLE.BIN but not the FAT: the file's cluster is marked free (the first free one).
+/// The PC wrote the entry of TABLE.BIN but not the FAT: the file's cluster is marked free (the
+/// first free one).
 fn table_marked_free() -> (Mem, Volume, Entry) {
     let mut m = Mem::new(crate::test_drive::drive());
     let v = Volume::mount(&mut m).unwrap();

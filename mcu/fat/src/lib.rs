@@ -535,7 +535,7 @@ impl Volume {
         if n == 0 {
             return Err(Error::OutOfRange);
         }
-        disk.read(self.fat, buf)?;
+        self.read_fat_in_use(disk, buf)?;
         let last = self.clusters + 2;
         let mut first = 2u32;
         while first + n <= last {
@@ -843,7 +843,7 @@ impl Volume {
         disk: &mut D,
         buf: &mut Sector,
     ) -> Result<(u16, u32), Error<D::Error>> {
-        disk.read(self.fat, buf)?;
+        self.read_fat_in_use(disk, buf)?;
         let (mut best, mut run_first, mut run) = ((0u16, 0u32), 0u16, 0u32);
         for c in 2..self.clusters + 2 {
             if fat12_get(buf, c as u16) == 0 {
