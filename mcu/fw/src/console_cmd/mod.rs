@@ -147,7 +147,8 @@ pub(crate) fn console_dispatch(
             #[cfg(feature = "debug-cmds")]
             Action::Pages(c) => console_pages(a.out, c, acq),
             Action::Flash(c) => {
-                console_flash(a, c, hw, acq, ui, usb, files, power);
+                let mut w = Work { acq, ui, usb, files, pending: a.pending };
+                console_flash(a.out, c, hw, &mut w, power);
             }
             #[cfg(feature = "debug-cmds")]
             Action::Scpi(c) => console_scpi(c, hw, acq, ui, usb, files, t),
