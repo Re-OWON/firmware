@@ -232,6 +232,13 @@ impl Note {
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Self-cal needed"));
     }
 
+    /// Boot: the calibration record in the internal flash is erased or damaged (`Cal::parse_master` refused it), so no
+    /// acquisition starts; stays until the next key.
+    #[inline(never)]
+    pub fn cal_refused(&mut self, now_ms: u32) {
+        self.put(now_ms, Tone::Error, Span::UntilKey, "", format_args!("Calibration record bad - no trace"));
+    }
+
     // ---- Self-cal: plain words, stays until the next key ----
 
     /// The Self-cal end tag of the fw ("Done", "Fail sig", "Fail clip", "Fail rng", "Fail conv", "No data", "No cal",

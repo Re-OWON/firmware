@@ -210,7 +210,7 @@ impl FlatLimit {
 }
 
 impl GenCal {
-    /// Parse a TABLE.BIN-layout record; None if too short or the band table is unusable.
+    /// Parse a TABLE.BIN-layout record; None if too short or the band table, its gain words or the offset line are unusable (erased or damaged record).
     pub fn parse(rec: &[u8]) -> Option<GenCal> {
         GenCal::parse_shifted(rec, 0)
     }
@@ -234,13 +234,16 @@ impl GenCal {
         for (k, b) in bands.iter_mut().enumerate().take(n_bands) {
             let p = OFS_POINTS + 8 * k;
             *b = Band { word: u(OFS_BAND_WORD + 2 * k), lo_mv: u(p), lo_gain: u(p + 2), hi_mv: u(p + 4), hi_gain: u(p + 6) };
-            if b.hi_mv <= b.lo_mv || b.word >= BAND_PWM_PERIOD {
+            // A gain word of 0 gives no output and 0xFFFF is the erased value (and the clamp of `gain`): neither is a
+            // calibration point of a band line.
+            if b.hi_mv <= b.lo_mv || b.word >= BAND_PWM_PERIOD || [b.lo_gain, b.hi_gain].iter().any(|g| matches!(g, 0 | 0xFFFF)) {
                 return None;
             }
         }
         let c = |k: usize| u(OFS_FLAT_CORR + 2 * k) as i16;
         let line = [i(OFS_LINE), i(OFS_LINE + 4), i(OFS_LINE + 8), i(OFS_LINE + 12)];
-        if line[2] == line[0] {
+        // The offset line's band refs (line[1], line[3]) are PWM high counts of the period `BAND_PWM_PERIOD`.
+        if line[2] == line[0] || [line[1], line[3]].iter().any(|y| !(0..i32::from(BAND_PWM_PERIOD)).contains(y)) {
             return None;
         }
         Some(GenCal {
@@ -762,6 +765,40 @@ pub(crate) mod tests {
     /// The generator part of the instrument's own record, for the tests marked `#[recorded]`.
     pub(crate) fn device_cal() -> GenCal {
         GenCal::parse(&device_table()).unwrap()
+    }
+
+    /// An erased or damaged record is refused, by `parse` and by `parse_master` (CAL-CHECK): all 0xFF, all 0x00, a band gain word
+    /// of 0 or 0xFFFF, the offset line outside the PWM period; the made-up and the instrument's record parse.
+    #[test]
+    fn damaged_record_is_refused() {
+        let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
+        let mut bad: Vec<(&str, Vec<u8>)> = vec![("all 0xFF", vec![0xFF; TABLE.len()]), ("all 0x00", vec![0; TABLE.len()])];
+        for (what, ofs, v) in [
+            ("band 0 lo_gain 0", OFS_POINTS + 2, 0),
+            ("band 0 hi_gain 0xFFFF", OFS_POINTS + 6, 0xFFFF),
+            ("band 1 hi_gain 0", OFS_POINTS + 8 + 6, 0),
+            ("band 1 lo_gain 0xFFFF", OFS_POINTS + 8 + 2, 0xFFFF),
+        ] {
+            let mut t = TABLE.to_vec();
+            set(&mut t, ofs, v);
+            bad.push((what, t));
+        }
+        for (what, ofs, v) in [("line y0 = -1", OFS_LINE + 4, -1i32), ("line y1 = period", OFS_LINE + 12, i32::from(BAND_PWM_PERIOD))] {
+            let mut t = TABLE.to_vec();
+            t[ofs..ofs + 4].copy_from_slice(&v.to_le_bytes());
+            bad.push((what, t));
+        }
+        for (what, t) in &bad {
+            assert_eq!(GenCal::parse(t), None, "parse: {what}");
+            assert_eq!(GenCal::parse_master(&t[crate::fe::MASTER_SHIFT..]), None, "parse_master: {what}");
+        }
+        assert!(GenCal::parse(TABLE).is_some());
+        assert!(GenCal::parse(&device_table()).is_some());
+        let mut t = TABLE.to_vec();
+        t[OFS_LINE + 4..OFS_LINE + 8].copy_from_slice(&(i32::from(BAND_PWM_PERIOD) - 1).to_le_bytes());
+        set(&mut t, OFS_POINTS + 2, 1);
+        set(&mut t, OFS_POINTS + 6, 0xFFFE);
+        assert!(GenCal::parse(&t).is_some(), "the word's own limits parse");
     }
 
     /// The made-up record (testdata/record.rs) through every step from the bytes to the registers. The expected values are

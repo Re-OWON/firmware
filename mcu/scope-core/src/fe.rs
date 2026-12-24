@@ -196,6 +196,10 @@ impl GenOff {
     }
 }
 
+/// The largest offset DAC word: the offset DAC is a PWM whose high count runs 0..=30000 clocks of its period
+/// (fpga/hds307s/fectl.py OFS_PWM_PERIOD); a larger count is a constant high, no code of any calibration.
+const OFFSET_DAC_MAX: u16 = 30000;
+
 /// Record offsets (TABLE.BIN layout; record base = stock RAM 0x20001C60).
 const OFS_DAC_LO: usize = 0x3EA;
 
@@ -233,12 +237,13 @@ impl Cal {
         self.dac_hi[ch][r] as i64 - self.dac_lo[ch][r] as i64
     }
 
-    /// Parse a TABLE.BIN-layout record; None if it is too short.
+    /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is unusable (`usable`).
     pub fn parse(rec: &[u8]) -> Option<Cal> {
         Cal::parse_shifted(rec, 0)
     }
 
-    /// Parse the internal-flash master record (MASTER_ADDR, MASTER_LEN bytes).
+    /// Parse the internal-flash master record (MASTER_ADDR, MASTER_LEN bytes); None as `parse`: an erased or damaged
+    /// record is refused (the start then does not run, `Outcome::NoCal`).
     #[cfg_attr(target_os = "none", optimize(size))] // flash-600: boot only
     pub fn parse_master(rec: &[u8]) -> Option<Cal> {
         Cal::parse_shifted(rec, MASTER_SHIFT)
@@ -263,8 +268,12 @@ impl Cal {
         let len = m.iter().position(|&b| b == 0).unwrap_or(m.len());
         let has_ls = (4..len).any(|i| m.get(i..i + 3) == Some(b"_LS".as_slice()));
         let (f4, fc) = (i(OFS_GEN_F4), i(OFS_GEN_FC));
+        let pwm = 0..i32::from(crate::gen::BAND_PWM_PERIOD);
+        if !pwm.contains(&f4) || !pwm.contains(&fc) {
+            return None; // a band ref outside the PWM period (erased flash reads -1)
+        }
         let zero = (-GenOff::F0_MV).wrapping_mul(fc.wrapping_sub(f4)) / (GenOff::F8_MV - GenOff::F0_MV);
-        Some(Cal {
+        let cal = Cal {
             dac_lo: table(OFS_DAC_LO),
             dac_hi: table(OFS_DAC_HI),
             gain: table(OFS_GAIN),
@@ -277,6 +286,24 @@ impl Cal {
                 band_word: if has_ls { u(OFS_GEN_BAND1) } else { GenOff::DEFAULT_BAND_WORD },
                 band_ref: zero.wrapping_add(f4) as u16,
             },
+        };
+        cal.usable().then_some(cal)
+    }
+
+    /// Whether every word the front end divides by or writes to a converter is in the range the hardware and the code
+    /// can take, for the ranges `RANGE_MIN..=RANGE_MAX` of both channels (the other 10 of 16 table cells are not used
+    /// and are 0 in a good record, so they are not looked at). An erased (0xFF) or zeroed record fails, a flash bit error
+    /// in one word mostly does. The limits are the word's, not a unit's data:
+    /// - offset DAC end points: a PWM high count of the 30000-clock period (`OFFSET_DAC_MAX`; fpga/hds307s/fectl.py
+    ///   OFS_PWM_PERIOD), so 0..=30000; the two ends differ, as `half_gain` divides by `dac_span`;
+    /// - ADC gain word: a signed 16-bit factor (`Fe::gain` is written as i16, 0x400 = 1.0; `half_gain` divides by it),
+    ///   so 1..=0x7FFF: 0 divides by zero, 0xFFFF reads as -1 (the erased value).
+    fn usable(&self) -> bool {
+        (0..2).all(|c| {
+            (RANGE_MIN as usize..=RANGE_MAX as usize).all(|r| {
+                let (lo, hi, g) = (self.dac_lo[c][r], self.dac_hi[c][r], self.gain[c][r]);
+                lo <= OFFSET_DAC_MAX && hi <= OFFSET_DAC_MAX && lo != hi && (1..=0x7FFF).contains(&g)
+            })
         })
     }
 }
@@ -544,6 +571,51 @@ mod tests {
         assert!(Cal::parse(TABLE).is_some());
         assert_eq!(Cal::parse_master(rec), Cal::parse(TABLE));
         assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
+    }
+
+    /// An erased or damaged record is refused, by `parse` and by `parse_master` (CAL-CHECK): the good records parse, each
+    /// bad one gives None. The made-up and the instrument's record are the good ones.
+    #[test]
+    fn damaged_record_is_refused() {
+        let master = |t: &[u8]| Cal::parse_master(&t[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]);
+        let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
+        let (r10, r4, r13) = (2 * 10, 2 * 4, 2 * 13);
+        let mut bad: Vec<(&str, Vec<u8>)> = vec![("all 0xFF", vec![0xFF; TABLE.len()]), ("all 0x00", vec![0; TABLE.len()])];
+        for (what, ofs, v) in [
+            ("gain 0xFFFF", OFS_GAIN + r10, 0xFFFF),
+            ("gain 0", OFS_GAIN + 32 + r4, 0),
+            ("gain negative as i16", OFS_GAIN + r13, 0x8000),
+            ("dac_lo above the PWM period", OFS_DAC_LO + r10, OFFSET_DAC_MAX + 1),
+            ("dac_hi 0xFFFF", OFS_DAC_HI + 32 + r13, 0xFFFF),
+            ("dac ends equal (span 0)", OFS_DAC_HI + r4, 0),
+        ] {
+            let mut t = TABLE.to_vec();
+            if what.starts_with("dac ends") {
+                let lo = u16::from_le_bytes([t[OFS_DAC_LO + r4], t[OFS_DAC_LO + r4 + 1]]);
+                set(&mut t, OFS_DAC_HI + r4, lo);
+            } else {
+                set(&mut t, ofs, v);
+            }
+            bad.push((what, t));
+        }
+        for (what, ofs) in [("gen F4 0xFFFFFFFF", OFS_GEN_F4), ("gen FC above the PWM period", OFS_GEN_FC)] {
+            let mut t = TABLE.to_vec();
+            t[ofs..ofs + 4].copy_from_slice(&(if ofs == OFS_GEN_F4 { -1i32 } else { 12500 }).to_le_bytes());
+            bad.push((what, t));
+        }
+        for (what, t) in &bad {
+            assert_eq!(Cal::parse(t), None, "parse: {what}");
+            assert_eq!(master(t), None, "parse_master: {what}");
+        }
+        // the limits themselves still parse (the word's own range, not a unit's data)
+        let mut t = TABLE.to_vec();
+        set(&mut t, OFS_GAIN + r10, 0x7FFF);
+        set(&mut t, OFS_GAIN + 32 + r4, 1);
+        set(&mut t, OFS_DAC_LO + r10, OFFSET_DAC_MAX);
+        set(&mut t, OFS_DAC_HI + r10, 0);
+        assert!(Cal::parse(&t).is_some() && master(&t).is_some());
+        assert!(Cal::parse(TABLE).is_some() && master(TABLE).is_some());
+        assert!(Cal::parse(&device_table()).is_some());
     }
 
     #[test]

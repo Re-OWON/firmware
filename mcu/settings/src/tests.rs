@@ -486,12 +486,24 @@ fn old_selfcal_block_loads_without_adc_halves() {
     assert_eq!(l.unwrap().selfcal, Some(c));
 }
 
+/// A record the parser accepts with every calibration word the same in all ranges (the parser refuses a zeroed record):
+/// offset DAC 15000 .. 14000, ADC gain 1000, the rest 0.
+fn plain_cal() -> scope_core::fe::Cal {
+    let mut r = vec![0u8; 0x900];
+    for cell in 0..32 {
+        for (base, v) in [(0x3EA, 15_000u16), (0x42A, 14_000), (0x46A, 1000)] {
+            r[base + 2 * cell..base + 2 * cell + 2].copy_from_slice(&v.to_le_bytes());
+        }
+    }
+    scope_core::fe::Cal::parse(&r).unwrap()
+}
+
 /// The self-cal (and its BW cells) loads only against the master it was measured against; a changed master
 /// (one DAC table cell), an old format 1 "SCAL" block and a torn block read as no correction, the settings record
 /// itself loads as before, and a save binds the block to the Store's master.
 #[test]
 fn selfcal_is_bound_to_its_master() {
-    let mut cal = scope_core::fe::Cal::parse(&[0u8; 0x900]).unwrap();
+    let mut cal = plain_cal();
     cal.dac_lo[1][5] = 1234;
     cal.dac_hi[0][15] = 4321;
     let master = master_crc(&cal);

@@ -75,6 +75,17 @@ pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Sa
     }
 }
 
+/// Boot, once: the note "Calibration record bad - no trace" when the master record in the internal flash is erased or
+/// damaged (`Cal::parse_master` refuses it): every start answers `Outcome::NoCal` then. After `selfcal_boot_note`, so
+/// the error replaces a "Self-cal needed" hint.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
+    if acq.acquire.master().is_none() {
+        note_show(&mut ui.note, |n| n.cal_refused(ms));
+    }
+}
+
 /// Console SCAL line `note=`: "Running" while the item box holds it, else the end tag of the note line ("-" = none).
 pub(crate) fn selfcal_tag(ui: &UiState) -> &'static str {
     let tag = ui.note.tag();

@@ -55,7 +55,7 @@ struct ArbModel {
 impl Engine {
     /// An Engine with no FFT view yet (the shape the FFT view tests and the SCPI bench use).
     pub(crate) fn default_for_fft_test() -> Engine {
-        Engine { cal: Cal::parse(&[0u8; 0x900]).unwrap(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() }
+        Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() }
     }
 }
 impl FftView for Engine {
@@ -164,7 +164,7 @@ impl Unit {
             dmm: dmm::Session::new(),
             act: None,
             redraw: ui::sweep::Redraw::default(),
-            engine: Engine { cal: Cal::parse(&[0u8; 0x900]).unwrap(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() },
+            engine: Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() },
             scpi: Scpi::new(&TREE),
             i: Instrument::new("v1", "0001"),
         };
@@ -693,7 +693,7 @@ fn saved_record_loads_into_user_settings() {
     let mut loaded = UserSettings::new();
     load_values(&mut loaded, &back.current.menu);
     loaded.set_measures(back.current.measures);
-    let engine_view = Engine { cal: Cal::parse(&[0u8; 0x900]).unwrap(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() };
+    let engine_view = Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() };
     let mut app = App::new(back.current.setup, loaded);
     app.menu_apply(&engine_view, NO_MEANS);
 
@@ -1743,4 +1743,16 @@ fn recall_clears_invert_in_the_menu_choices() {
     s.ch[1].invert = false;
     let _ = u.app.apply(Command::Recall(s), &mut u.engine);
     assert_eq!(u.app.settings.choices().invert, [false, false]);
+}
+
+/// A record the parser accepts with every calibration word the same in all ranges (the parser refuses a zeroed record):
+/// offset DAC 15000 .. 14000, ADC gain 1000, the rest 0.
+fn plain_cal() -> Cal {
+    let mut r = [0u8; 0x900];
+    for cell in 0..32 {
+        for (base, v) in [(0x3EA, 15_000u16), (0x42A, 14_000), (0x46A, 1000)] {
+            r[base + 2 * cell..base + 2 * cell + 2].copy_from_slice(&v.to_le_bytes());
+        }
+    }
+    Cal::parse(&r).unwrap()
 }

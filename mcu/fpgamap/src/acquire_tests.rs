@@ -118,7 +118,9 @@ fn acquire_start_refuses_a_foreign_image_and_no_cal() {
     bus.answer(regs::addr::IMAGE_ID, 0x1234);
     assert!(matches!(a.start(&mut bus, &p, &Setup::default()), Outcome::NotClean(0x1234, 0)));
     bus.answer(regs::addr::IMAGE_ID, regs::IMAGE_ID_V3);
-    p.cal = None;
+    // an erased master record (flash 0xFF) is what the fw port gives: None, so no start and no trace, and no panic
+    p.cal = crate::fe::Cal::parse_master(&[0xFF; crate::fe::MASTER_LEN]);
+    assert!(p.cal.is_none());
     assert!(matches!(a.start(&mut bus, &p, &Setup::default()), Outcome::NoCal));
     assert_eq!((bus.writes().len(), a.record().gen, a.loaded_key()), (0, 2, None));
 }
