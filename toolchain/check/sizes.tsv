@@ -27,10 +27,6 @@ params	mcu/fw/src/console_cmd/screen.rs	frame_dump	9
 params	mcu/fw/src/console_cmd/screen.rs	shot_compare	8
 params	mcu/fw/src/console_cmd/shadow.rs	console_shadow	9
 params	mcu/fw/src/console_cmd/shadow.rs	shadow_compare_reply	9
-params	mcu/fw/src/pass/acq.rs	pass_tasks	10
-params	mcu/fw/src/pass/modes.rs	dmm_service	9
-params	mcu/fw/src/pass/scpi_link.rs	scpi_after	8
-params	mcu/fw/src/pass/usb_io.rs	pass_usb_resume	8
 params	mcu/scope-core/src/serial_rows.rs	rows	8
 params	mcu/scope-core/src/trig_align.rs	ets_place	8
 params	mcu/scope-core/src/trig_align.rs	with_place	8
@@ -83,8 +79,6 @@ fnlines	mcu/fw/src/console_cmd/screen.rs	bus_write_test	109
 fnlines	mcu/fw/src/console_cmd/selfcal.rs	console_selfcal	237
 fnlines	mcu/fw/src/console_cmd/shadow.rs	console_shadow	161
 fnlines	mcu/fw/src/handover.rs	quiesce_bootloader_state	182
-fnlines	mcu/fw/src/main.rs	main_pass	151
-fnlines	mcu/fw/src/pass/files.rs	files_body	107
 fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
 fnlines	mcu/scope-core/src/decode_can.rs	bit	137
 fnlines	mcu/scope-core/src/decode_job.rs	bench_decode_vs_timing	136
