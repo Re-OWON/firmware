@@ -78,7 +78,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | eight settings of the input switches, their pins and polarity, and which input each selects (two are unused) | `dmm/src/lib.rs`, `PATTERN_ARGS`, `Lines`, `lines`, `PAT_*` |
 | pins, serial format (9600 8N1) and DMA channel of the multimeter chip | `fw/src/dmm_link.rs`, header, constants, `DMM_AUX` |
 | key values and start / mode bytes sent to the chip. HYPOTHESIS: the name HOLD and the meaning of 0xCC and 0xEE | `dmm/src/lib.rs`, `ChipKey`, `TX_*`, `RX_*` |
-| the chip answers 0xBB / 0xEE only to a 0xCC start | `dmm/src/session.rs`, `Link`; `fw/src/pass/modes.rs` |
+| the chip answers 0xBB / 0xEE only to a 0xCC start | `dmm/src/session.rs`, `Link`; `fw/src/dmm_link.rs` |
 | numbering of functions and units; layout of the reply frame. Byte 7 = 0 in resistance mode was measured | `dmm/src/lib.rs`, `Func`, `Unit`, `decode`, `Reading` |
 | range names, model variants, display and overload limits. One resistance rule is ours. HYPOTHESIS: the frames of open resistance leads | `dmm/src/lib.rs`, `range_name`, `Variant::from_model`, `ohm_full_scale_milli`, `overload`, `OVERLOAD_COUNT` |
 | control sequence, function-key menu and waiting times. Our start leaves out the 0xCC byte, after a measurement | `dmm/src/lib.rs`, `mode_plan`, `plan_to`, `fkey_target`, `STEP_GAP_MS`, `AUTO_WAIT_MS`, `KICK_WAIT_MS`, `POWER_MS`, `POLL_MS` |
