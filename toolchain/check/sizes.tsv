@@ -88,7 +88,6 @@ fnlines	mcu/fat/src/tests_clusters.rs	works	102
 fnlines	mcu/fat/src/tests_garbage_journal.rs	journal_replay_mutated_and_random	187
 fnlines	mcu/fpga-model/src/trigger.rs	clock	139
 fnlines	mcu/fpgamap/src/csv.rs	cut_deep_record_exports_written_rows_only	159
-fnlines	mcu/fpgamap/src/shadow/mod.rs	start	162
 fnlines	mcu/fpgamap/src/shadow_tests.rs	overlap_16k_deferred_last_read_equals_inline	122
 fnlines	mcu/fpgamap/src/shadow_tests.rs	overlap_compute_starts_in_the_carriers_measure_1_wait	105
 fnlines	mcu/fpgamap/src/shadow_tests.rs	overlap_fft_pops_wait_for_the_pending_compute	120
@@ -163,7 +162,6 @@ filelines	fpga/verify/v3stim/truth.py	-	1851
 filelines	fpga/verify/v3stim/truth_selftest.py	-	829
 filelines	mcu/app/src/command.rs	-	1071
 filelines	mcu/console/src/lib.rs	-	894
-filelines	mcu/fpgamap/src/shadow/mod.rs	-	934
 filelines	mcu/host/src/main.rs	-	1812
 filelines	mcu/scope-core/src/acq.rs	-	890
 filelines	mcu/scope-core/src/fft_mcu.rs	-	1804
