@@ -25,6 +25,9 @@ pub const LABELS: [&str; 9] = [
     "Time interval\t\t  :",
 ];
 
+/// The label in the place of `LABELS[7]` with a current probe.
+const AMP_PER_CODE: &str = "Current per ADC value:";
+
 /// One waveform export. Samples are signed ADC codes (read-out FIFO), 0 = the screen centre; GND
 /// sits at the trace position, so a row prints `code * uv_per_code - pos_uv`.
 #[derive(Clone, Copy)]
@@ -74,28 +77,28 @@ impl Write for Sink<'_> {
 
 /// Time in ps with a unit (2 decimals): nS / uS / mS / S ('uS' spelling kept for compatibility).
 fn time(w: &mut dyn Write, ps: u64) -> fmt::Result {
-    scaled(w, ps, &[(3, "nS"), (6, "uS"), (9, "mS"), (12, "S")])
+    scaled(w, ps, &[(3, "nS"), (6, "uS"), (9, "mS")], &(12, "S"))
 }
 
 fn freq(w: &mut dyn Write, milli_hz: u64) -> fmt::Result {
-    scaled(w, milli_hz, &[(3, "Hz"), (6, "KHz"), (9, "MHz")])
+    scaled(w, milli_hz, &[(3, "Hz"), (6, "KHz")], &(9, "MHz"))
 }
 
 /// 2 decimals in the first unit whose ROUNDED value stays below 1000 (999.999 us -> '1.00mS', not
 /// '1000.00uS'); the last unit takes the rest.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn scaled(w: &mut dyn Write, v: u64, units: &[(u32, &str)]) -> fmt::Result {
+fn scaled(
+    w: &mut dyn Write,
+    v: u64,
+    smaller: &[(u32, &str)],
+    largest: &(u32, &str),
+) -> fmt::Result {
     let v = v.min(i64::MAX as u64);
-    let last = units.len() - 1;
-    let &(scale, unit) = units
-        .iter()
-        .enumerate()
-        .find(|&(i, &(scale, _))| {
-            let div = 10u64.pow(scale - 2);
-            i == last || (v + div / 2) / div < 100_000
-        })
-        .map(|(_, u)| u)
-        .unwrap_or(&units[last]);
+    let fits = |scale: u32| {
+        let div = 10u64.pow(scale - 2);
+        (v + div / 2) / div < 100_000
+    };
+    let &(scale, unit) = smaller.iter().find(|&&(scale, _)| fits(scale)).unwrap_or(largest);
     rounded(w, v as i64, scale, 2)?;
     w.write_str(unit)
 }
@@ -141,9 +144,10 @@ impl Csv<'_> {
         opt(w, self.mean_uv)?;
         write!(w, "\r\n{},", LABELS[5])?;
         self.volts(w, self.pos_uv)?;
-        write!(w, "\r\n{},{}X\r\n{},", LABELS[6], u32::from(self.probe), LABELS[7])?;
+        let (code_size, unit) = if self.amp { (AMP_PER_CODE, "A/A") } else { (LABELS[7], "V/A") };
+        write!(w, "\r\n{},{}X\r\n{},", LABELS[6], u32::from(self.probe), code_size)?;
         rounded(w, self.uv_per_code.min(i64::MAX as u64) as i64, 6, 6)?;
-        write!(w, "V/A\r\n{},", LABELS[8])?;
+        write!(w, "{unit}\r\n{},", LABELS[8])?;
         time(w, self.interval_ps)?;
         write!(
             w,
@@ -704,6 +708,14 @@ mod tests {
         let t = text(&Csv { uv_per_code: 200, ..base(&[-3, 3]) });
         assert!(t.ends_with("0,-0.0006\r\n1,0.0006\r\n"));
         assert!(t.contains("Voltage per ADC value:,0.000200V/A\r\n"));
+    }
+
+    /// With a current probe the values are amperes, so the code size is too.
+    #[test]
+    fn a_current_probe_states_amperes_per_adc_value() {
+        let t = text(&Csv { amp: true, ..base(&[25]) });
+        assert!(t.contains("\r\nCurrent per ADC value:,0.040000A/A\r\n"), "{t}");
+        assert!(!t.contains("V/A"), "{t}");
     }
 
     #[test]

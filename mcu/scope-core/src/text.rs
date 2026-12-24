@@ -88,7 +88,8 @@ pub fn fixed<W: Write>(w: &mut W, neg: bool, a: u64, decimals: u32) -> core::fmt
 }
 
 /// `v` in units of 10^-`scale` with `dec` decimals (rounded half away from zero, no sign at 0, no
-/// point at 0 decimals). The writer is `dyn`: one copy for all cold writers (CSV files, SCPI);
+/// point at 0 decimals). Every caller keeps `dec` <= `scale` <= 19: beyond it the divisor is wrong.
+/// The writer is `dyn`: one copy for all cold writers (CSV files, SCPI);
 /// placed by fw/memory.x in the slow region.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn rounded(w: &mut dyn Write, v: i64, scale: u32, dec: u32) -> core::fmt::Result {
