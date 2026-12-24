@@ -114,7 +114,7 @@ pub(crate) fn pass_timed(
         ms,
     );
     if ui.menu.tick(acq.app.settings(), ms) {
-        ref_io.menu_closed(&ui.menu); // a "No waveform saved" line goes with the bar
+        ref_io.menu_closed(); // a "No waveform saved" line goes with the bar
         ui.redraw.request();
     }
     let hold_step = acq.loop_hold.step(

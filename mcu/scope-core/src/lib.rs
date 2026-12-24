@@ -68,6 +68,7 @@ pub mod num;
 pub mod numfmt;
 pub mod phase;
 pub mod readout;
+pub mod ref_shown;
 pub mod refwave;
 pub mod selfcal;
 /// The console `SHADOW` argument types `ShadowLoop` / `ShadowFft` (parsed by console, acted on by app + fw).
