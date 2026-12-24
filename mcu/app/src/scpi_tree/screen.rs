@@ -1,7 +1,7 @@
 //! The :DATa:WAVe:SCReen nodes: the screen data frames and the header JSON.
 use super::{
-    ACQ_TYPE, CH_SRC, COUPLING, DEPMEM, DecodeReply, Instrument, ON_OFF, PROBE, Remote, SLOPE,
-    SWEEP, ScreenRead, TRIG_COUPLING, TreeItem, eng_sig, fixed, level_text, status_word,
+    ACQ_TYPE, CH_SRC, COUPLING, DEPMEM, Instrument, Need, ON_OFF, PROBE, Remote, SLOPE, SWEEP,
+    ScreenRead, Suspended, TRIG_COUPLING, TreeItem, eng_sig, fixed, level_text, status_word,
     vocab_word,
 };
 use core::fmt::{self, Write};
@@ -154,11 +154,11 @@ pub(super) fn screen_query(
     out: &mut Response,
 ) -> Result<(), Error> {
     call.params.done()?;
+    i.suspended = Suspended::Idle; // the resumed run: its wait ended
     match i.screen {
         ScreenRead::Unchecked if !i.facts().screen_available => Err(Error::DATA_STALE),
         ScreenRead::Unchecked | ScreenRead::Idle => {
-            i.screen_request = Some(c);
-            i.decode_reply = DecodeReply::Idle; // the message waits for this record only
+            i.suspended = Suspended::Asked(Need::Record { ch: c });
             Err(Error::SUSPEND)
         }
         ScreenRead::NoRecord => {

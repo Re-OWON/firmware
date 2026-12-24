@@ -1,9 +1,9 @@
 //! Scope nodes: channels, horizontal, acquire, segments, trigger, measurement, system and display.
 
 use super::{
-    ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, CH_SRC, COUPLING, DEPMEM, DecodeReply, Instrument,
-    MENU_TIME, MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP,
-    Status, TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
+    ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, CH_SRC, COUPLING, DEPMEM, Instrument, MENU_TIME,
+    MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP, Status,
+    Suspended, TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
 };
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
@@ -606,21 +606,21 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     let n = call.params.integer()?;
     call.params.done()?;
     let page = u8::try_from(n).map_err(|_| Error::DATA_OUT_OF_RANGE)?;
-    let reply = core::mem::take(&mut i.decode_reply);
+    let reply = core::mem::take(&mut i.suspended);
     decode_held(i)?;
-    if reply == DecodeReply::Late {
+    if reply == Suspended::Late {
         return Err(Error::DATA_STALE);
     }
     let Some(p) = i.facts().decode.remote_page(Some(page)) else {
-        if matches!(reply, DecodeReply::Continue(_)) {
+        if matches!(reply, Suspended::Continue(_)) {
             return Err(Error::DATA_STALE);
         }
         let list = i.app().settings.decode_list();
-        i.decode_reply = DecodeReply::Suspended(Need::Page { page, list });
+        i.suspended = Suspended::Asked(Need::Page { page, list });
         return Err(Error::SUSPEND);
     };
     let next = match reply {
-        DecodeReply::Continue(Need::Room { row }) => Some(usize::from(row)),
+        Suspended::Continue(Need::Room { row }) => Some(usize::from(row)),
         _ => None,
     };
     let trig = i.app().acq_setup().map_or(0, |s| s.acq().trig_sample());
@@ -641,7 +641,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
         // drained buffer takes it), so every run makes progress
         if (k > first || next.is_none()) && (written.is_err() || out.room() == 0) {
             out.rollback(before);
-            i.decode_reply = DecodeReply::Suspended(Need::Room { row: k as u8 });
+            i.suspended = Suspended::Asked(Need::Room { row: k as u8 });
             return Err(Error::SUSPEND);
         }
         written.map_err(|_| Error::QUERY)?;

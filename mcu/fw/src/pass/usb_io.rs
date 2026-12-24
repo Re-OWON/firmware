@@ -2,7 +2,7 @@
 use crate::pass::scpi_link::{remote_facts, scpi_after};
 use crate::pass::state::{AcqState, FileState, ScsiT, Store, UiState, UsbState, Work};
 use crate::{Hw, instrument};
-use app::scpi_tree::{DecodeReply, Need, ScreenRead};
+use app::scpi_tree::{Need, ScreenRead, Suspended};
 use usb_device::prelude::UsbDeviceState;
 
 #[inline(never)]
@@ -35,38 +35,43 @@ pub(crate) fn pass_usb_service(
         )
     });
     scpi_after(usb, ui, acq, files, ms, fpga);
-    decode_start(usb, ui, ms);
     // a CHn? query suspended its message; the changes before it are applied (above), so the record is
     // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
-    if usb.instrument.screen_request.is_some() {
+    if let Some(ch) = wait_start(usb, ui, ms) {
         acq.shadow.abort(&mut *fpga); // a host read-out preempts the shadow (take.rs abort; B4 Failed)
-        screen_start(fpga, acq, usb, ms);
+        screen_start(fpga, acq, usb, ms, ch);
     }
 }
 
-/// Starts the wait of the CHn? the message suspended on (`Instrument::screen_request`), if any.
-fn screen_start(fpga: &mut impl fpgamap::Bus, acq: &AcqState, usb: &mut UsbState, ms: u32) {
-    if let Some(ch) = usb.instrument.screen_request.take() {
-        usb.screen_wait.start(
-            fpga,
-            acq.app.acq_setup().as_ref(),
-            acq.acquire.engine.record(),
-            ms,
-            ch,
-            acq.acquire.readout(),
-        );
-    }
+/// Starts the read-out a `:DATa:WAVe:SCReen:CHn?` waits for.
+fn screen_start(
+    fpga: &mut impl fpgamap::Bus,
+    acq: &AcqState,
+    usb: &mut UsbState,
+    ms: u32,
+    ch: usize,
+) {
+    usb.screen_wait.start(
+        fpga,
+        acq.app.acq_setup().as_ref(),
+        acq.acquire.engine.record(),
+        ms,
+        ch,
+        acq.acquire.readout(),
+    );
 }
 
-/// After every run of a message: no suspended message (complete, device clear, USB reset) = no wait left, else it starts
-/// the wait of a `:DECode:DATA?` that suspended just now; `usb_resume_read` ends it. The event list's table
-/// moves to the page it asks (the job re-decodes); on a full reply buffer the partial reply leaves (USBTMC: transfers
-/// without EOM; the CDC queue drains anyway).
-fn decode_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) {
+/// After every run of a message: no suspended message (complete, device clear, USB reset) = no wait
+/// left, else it starts the wait of the query that suspended just now; `usb_resume_read` ends it. A
+/// record (`Need::Record`) is the caller's to take: its channel is returned. The event list's table
+/// moves to the page a `:DECode:DATA?` asks (the job re-decodes); on a full reply buffer the
+/// partial reply leaves (USBTMC: transfers without EOM; the CDC queue drains anyway).
+fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
     if !usb.scpi.busy() {
-        usb.instrument.decode_reply = DecodeReply::Idle;
+        usb.instrument.suspended = Suspended::Idle;
     }
-    match usb.instrument.decode_reply.start(ms) {
+    match usb.instrument.suspended.start(ms) {
+        Some(Need::Record { ch }) => return Some(ch),
         Some(Need::Page { page, list: true }) => {
             let list_cursor = fpgamap::decode_table::Cursor::first_of(page);
             ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(list_cursor));
@@ -76,6 +81,7 @@ fn decode_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) {
         }
         _ => {}
     }
+    None
 }
 
 /// The USB service pass after the shadow steps: the suspended screen read-out resumes, CDC transmit, mass storage.
@@ -141,15 +147,21 @@ fn usb_resume_read(
     files: &mut FileState,
     ms: u32,
 ) {
-    let read = if let DecodeReply::Waiting { need, .. } = usb.instrument.decode_reply {
-        let met = match need {
-            Need::Page { page, .. } => acq.decode.remote_page(Some(page)).is_some(),
-            Need::Room { .. } if usb.scpi.owner() == Some(scpi::Transport::Cdc) => {
+    let met = match usb.instrument.suspended {
+        Suspended::Waiting { need: Need::Page { page, .. }, .. } => {
+            Some(acq.decode.remote_page(Some(page)).is_some())
+        }
+        Suspended::Waiting { need: Need::Room { .. }, .. } => {
+            Some(if usb.scpi.owner() == Some(scpi::Transport::Cdc) {
                 usb.cdc_tx.pending().is_empty()
-            }
-            Need::Room { .. } => usb.usbtmc.drained(),
-        };
-        if !usb.instrument.decode_reply.poll(ms, met) {
+            } else {
+                usb.usbtmc.drained()
+            })
+        }
+        _ => None, // a record: the read-out has its own deadline
+    };
+    let read = if let Some(met) = met {
+        if !usb.instrument.suspended.poll(ms, met) {
             return;
         }
         Some(ScreenRead::Idle) // a later CHn? of the message takes its own record
@@ -178,7 +190,8 @@ fn usb_resume_read(
         }
         usb.screen_wait.reply_done(); // the reply read the codes: the Screen claim's buffer is free
         scpi_after(usb, ui, acq, files, ms, fpga);
-        decode_start(usb, ui, ms);
-        screen_start(fpga, acq, usb, ms); // the next CHn? of the same message
+        if let Some(ch) = wait_start(usb, ui, ms) {
+            screen_start(fpga, acq, usb, ms, ch); // the next CHn? of the same message
+        }
     }
 }

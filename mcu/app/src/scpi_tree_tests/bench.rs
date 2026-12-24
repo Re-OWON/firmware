@@ -197,9 +197,11 @@ impl Bench {
                 self.fold();
                 return parts;
             }
-            if let Some(need) = self.i.decode_reply.start(0) {
+            let need = self.i.suspended.start(0).expect("a suspension names what it waits for");
+            let Need::Record { ch } = need else {
                 match need {
-                    // fw decode_start: the table moves; the job re-decodes
+                    Need::Record { .. } => unreachable!(),
+                    // fw wait_start: the table moves; the job re-decodes
                     Need::Page { page, list } => {
                         self.suspensions += 1;
                         self.table_page = list.then_some(page);
@@ -215,9 +217,9 @@ impl Bench {
                 }
                 let held = match need {
                     Need::Page { page, .. } => self.facts.decode.remote_page(Some(page)).is_some(),
-                    Need::Room { .. } => true,
+                    _ => true,
                 };
-                assert!(self.i.decode_reply.poll(fpgamap::acq::READY_MAX_MS, held));
+                assert!(self.i.suspended.poll(fpgamap::acq::READY_MAX_MS, held));
                 r = self
                     .engine
                     .resume(
@@ -227,8 +229,7 @@ impl Bench {
                     )
                     .unwrap();
                 continue;
-            }
-            let ch = self.i.screen_request.take().expect("a suspension names its channel");
+            };
             self.suspensions += 1;
             let codes = (self.fake_codes)(ch);
             let read = if matches!(self.fake, ScreenRead::Ready(_)) {

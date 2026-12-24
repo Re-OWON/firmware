@@ -6,7 +6,7 @@ use std::vec::Vec;
 
 use crate::command::App;
 use crate::scpi_tree::{
-    DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts,
+    Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts, Suspended,
 };
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
@@ -2158,21 +2158,20 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
 /// asks for its page from the start.
 #[test]
 fn a_dropped_decode_wait_does_not_reach_the_next_message() {
-    let old = DecodeReply::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
+    let old = Suspended::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
     let on = fpgamap::decode_menu::DecodeItem::Decode.put(fpgamap::decode_menu::DEFAULT, 1);
-    let new = DecodeReply::Suspended(Need::Page { page: 1, list: false });
-    for (msg, screen, reply) in
-        [(":DATa:WAVe:SCReen:CH2?", Some(1), DecodeReply::Idle), (":DEC:DATA? 1", None, new)]
-    {
+    let new = Suspended::Asked(Need::Page { page: 1, list: false });
+    let record = Suspended::Asked(Need::Record { ch: 1 });
+    for (msg, wait) in [(":DATa:WAVe:SCReen:CH2?", record), (":DEC:DATA? 1", new)] {
         let mut b = Bench::new();
         b.app.settings.set_decode(on);
         b.facts.stopped = true;
         b.facts.screen_available = true;
-        b.i.decode_reply = old;
+        b.i.suspended = old;
         let mut remote = Remote::new(&mut b.i, &b.app, &b.facts);
         let run = b.engine.execute(&mut remote, msg.as_bytes(), &mut Sink::new());
         assert_eq!(run, Ok(Run::Suspended), "{msg}");
-        assert_eq!((b.i.screen_request, b.i.decode_reply), (screen, reply), "{msg}");
+        assert_eq!(b.i.suspended, wait, "{msg}");
     }
 }
 
@@ -2234,7 +2233,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
         }
     }
     assert_eq!(rows_seen, 261);
-    assert_eq!(b.i.decode_reply, DecodeReply::Idle);
+    assert_eq!(b.i.suspended, Suspended::Idle);
     // every buffer size from the longest row + 1 B (room for the final LF) to that + 64 B streams each page whole: the
     // joined chunks equal the reply of an unbounded buffer
     let held = |b: &mut Bench, page: u8| {
@@ -2455,11 +2454,11 @@ fn reset_restores_decode_options() {
     b.run(":DEC:TYPE UART;BAUD 19200;INP CH2");
     b.no_error();
     b.take_changes();
-    b.i.decode_reply = DecodeReply::Suspended(Need::Room { row: 5 });
+    b.i.suspended = Suspended::Asked(Need::Room { row: 5 });
     b.run("*RST");
     assert_eq!(b.app.settings.decode(), fpgamap::decode_menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
-    assert_eq!(b.i.decode_reply, DecodeReply::Idle);
+    assert_eq!(b.i.suspended, Suspended::Idle);
     // already default: a *RST stages no decode op
     b.take_changes();
     b.run("*RST");
