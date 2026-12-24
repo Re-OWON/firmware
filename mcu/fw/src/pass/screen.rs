@@ -4,6 +4,7 @@ use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
 use crate::pass::timers::brightness;
 use crate::{Hw, acquire, clock, display, dma, msc, shadow, shot_io};
+use fpgamap::readout::ReadOut;
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
@@ -37,8 +38,9 @@ pub(crate) fn task_percent(
     selfcal: &SelfCalState,
     files: &FileState,
     disk: &msc::Disk<'static>,
+    readout: &ReadOut,
 ) -> Option<u8> {
-    crate::task::list(selfcal, files, disk).progress()
+    crate::task::list(selfcal, files, disk, readout).progress()
 }
 
 /// What FRAME? draws (draw_screen inputs) and reports (the task progress), as main holds them.
@@ -155,7 +157,7 @@ pub(crate) fn screenshot_flash(
 ) -> Option<u8> {
     finish_sweep(g, s);
     let number = s.view.screen.user.get(ui::menu::Setting::FileNumber);
-    if !shot.request(number, crate::readout::get()) {
+    if !shot.request(number, g.ac.readout()) {
         return None;
     }
     shot_hold_scope(g.ac, g.fpga, s.view.mode, s.view.setup()); // one record over the whole read-back
@@ -354,7 +356,7 @@ pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag:
     let Hw { fpga, dma, clock, .. } = hw;
     let clock = *clock;
     let Work { acq, ui, usb, files, .. } = w;
-    let percent = task_percent(acq.app.selfcal(), files, &usb.disk);
+    let percent = task_percent(acq.app.selfcal(), files, &usb.disk, acq.acquire.readout());
     if ui.progress_bar.due(percent) && acquire::scope_image(fpga) {
         ui.progress_bar.set(fpga, percent);
     }

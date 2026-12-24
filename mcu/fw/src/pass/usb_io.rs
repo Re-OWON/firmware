@@ -53,7 +53,7 @@ fn screen_start(fpga: &mut impl fpgamap::Bus, acq: &AcqState, usb: &mut UsbState
             acq.acquire.engine.record(),
             ms,
             ch,
-            crate::readout::get(),
+            acq.acquire.readout(),
         );
     }
 }

@@ -61,7 +61,8 @@ fn loop_pass_top(w: &mut Work<'_>, diag: &mut DiagState, now: u32) {
     // exempt also when a settings save ran in it or an exempt task (the one task list: Self-cal, a CSV /
     // screenshot save) ran at its top or still runs now
     let saves = (w.files.saver.writes, w.files.saver.errors);
-    let cal = crate::task::list(w.acq.app.selfcal(), w.files, &w.usb.disk).exempt();
+    let cal = crate::task::list(w.acq.app.selfcal(), w.files, &w.usb.disk, w.acq.acquire.readout())
+        .exempt();
     let exempt = w.pending.loop_exempt || saves != diag.loop_saves || cal || diag.loop_cal;
     let pass_us = now.wrapping_sub(diag.loop_prev) / (clock::SYSCLK_HZ / 1_000_000);
     if !exempt && pass_us > diag.loop_stat.max_us {
@@ -94,7 +95,9 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
         external: reading.is_some_and(|(_, external)| external),
         low_battery_off: power.low_battery_off_at.is_some(),
     };
-    let busy = crate::task::list(w.acq.app.selfcal(), w.files, &w.usb.disk).busy();
+    let busy =
+        crate::task::list(w.acq.app.selfcal(), w.files, &w.usb.disk, w.acq.acquire.readout())
+            .busy();
     power.auto_off_due = timers_poll(
         w.ui,
         w.acq.app.settings(),

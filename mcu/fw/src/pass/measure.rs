@@ -157,8 +157,13 @@ fn pass_measure_update(
 /// meaning on any other image), the read bits are cleared and the error bits counted (`LOOP?`
 /// 'events').
 #[inline(never)]
-pub(crate) fn pass_events(fpga: &mut impl fpgamap::Bus, ui: &UiState, diag: &mut DiagState) {
+pub(crate) fn pass_events(
+    fpga: &mut impl fpgamap::Bus,
+    readout: &fpgamap::readout::ReadOut,
+    ui: &UiState,
+    diag: &mut DiagState,
+) {
     if ui.image.is_match() {
-        diag.events.poll(fpga, crate::readout::get());
+        diag.events.poll(fpga, readout);
     }
 }

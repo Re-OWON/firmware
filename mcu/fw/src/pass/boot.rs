@@ -250,6 +250,7 @@ pub(crate) fn init_acq(
     decode: &'static mut fpgamap::decode_job::DecodeJob,
     saver: &settings_io::Saver,
     ref_io: &mut ref_io::RefIo,
+    readout: &'static fpgamap::readout::ReadOut,
     shadow_mem: shadow::Mem,
     clock: crate::clock::Clock,
 ) -> &'static mut AcqState {
@@ -262,8 +263,8 @@ pub(crate) fn init_acq(
                 placed: [app: |app| new_app(app, saver, ref_io)],
                 meas_at: 0,
                 meas_seq: None,
-                acquire: acquire::Acquire::new(clock),
-                shadow: shadow::new(shadow_mem, clock),
+                acquire: acquire::Acquire::new(clock, readout),
+                shadow: shadow::new(shadow_mem, readout, clock),
                 decode: decode,
                 // on by default: the loop's take of the newest record is the measurement path (interface v3 has no FPGA
                 // measure engine); console SHADOW LOOP 0 switches it off (no measurements then)

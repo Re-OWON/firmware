@@ -112,7 +112,7 @@ single-threaded main loop); a pass function gets `State { hw, acq, ui, usb, file
 
 | struct | owns |
 |---|---|
-| `AcqState` | `app` (`app::command::App`: user + acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, GEN screen state; the one copy, keys and SCPI both go through `App::apply`), the `Acquire` engine, calibration record, `Shadow` + its loop state, loop hold, Self-cal run, FFT shadow switches |
+| `AcqState` | `app` (`app::command::App`: user + acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, GEN screen state; the one copy, keys and SCPI both go through `App::apply`), the `Acquire` engine with the one read-out arbiter (`Acquire::readout`; its window codes stay in the `READOUT` buffer), calibration record, `Shadow` + its loop state, loop hold, Self-cal run, FFT shadow switches |
 | `UiState` | key repeater, `Menu`, cursors, timers, the band `Sweep`, DMM screen, About page, note line, progress bar, what the top bar last showed |
 | `UsbState` | USB device and its classes (USBTMC, CDC serial, mass storage), `Console`, SCPI engine + `Instrument`, CDC buffers and transmit queue, `ScreenWait`, pending reboot |
 | `FileState` | settings `Saver`, `RefIo`, `ShotIo`, `CsvIo` |

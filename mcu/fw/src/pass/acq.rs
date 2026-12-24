@@ -143,12 +143,7 @@ fn tasks_steps(
             // (take_scanned). Not under a read-out or a running screenshot (scan_gate: Skip = the
             // stored phase is kept; the correction is stored and the note as without a scan); a Go
             // preempts the shadow run.
-            let gate = scan_gate_now(
-                app::scangate::ScanEntry::SelfCalDone,
-                acq.app.acq_setup(),
-                acq.acquire.engine.record(),
-                fpga,
-            );
+            let gate = scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, fpga);
             if gate == app::scangate::ScanGate::Go {
                 scan_preempt(fpga, &mut acq.shadow, &mut acq.shadow_loop);
                 acq.acquire.engine.rescan_phase();

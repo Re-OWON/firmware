@@ -146,6 +146,7 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
         },
         frame: leak(ui::Frame::new()),
         frame_back: leak(ui::Frame::new()),
+        readout: leak(fpgamap::readout::ReadOut::new()),
         shadow: shadow::Mem { arena: leak([[0i16; 2]; fpgamap::take::ARENA_POINTS]), bufs: slot() },
     };
     (slots, bufs)
