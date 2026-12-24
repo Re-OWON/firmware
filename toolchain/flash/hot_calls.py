@@ -54,7 +54,7 @@ ALLOW = {
 # no hot-zone module). `--inline` walks from INLINE_ROOTS and FAILs on any reachable MUST_INLINE function.
 INLINE_ROOTS = ROOTS + (r'fpgamap::shadow::Shadow>::poll::<', r'pass::\w+::pass_\w+')
 MUST_INLINE = {
-    r'^scope_core::interp::(point|phase)$': 'per interpolated sample (Shadow::poll, spans::display_math_interp)',
+    r'^scope_core::interp::(point|phase)$': 'per interpolated sample (Shadow::poll, spans::math::display_math_interp)',
     r'^<app::diag::StepStats>::(record|mean_us)$': 'per shadow step (pass_shadow: step time record, step_again / defer_again estimate)',
     r'^app::diag::bin_of$': 'per pass (the LOOP? pass-time histogram)',
 }
