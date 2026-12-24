@@ -27,7 +27,8 @@ fn run(unit: &Unit) -> Result<(), Stopped> {
     restore(&mut unit.chip(), &mut ReadOnly(unit.disk()), PROGRAM, &mut [0; SECTOR])
 }
 
-/// The stock bootloader and its status page as in the backup, the flag set, nothing else changed.
+/// The original bootloader and its status page as in the backup, the flag set, nothing else
+/// changed.
 fn assert_restored(unit: &Unit, before: &Unit) {
     let saved = unit.file("STOCKBL.BIN").unwrap()[backup::HEADER as usize..].to_vec();
     let mut wanted = before.0.borrow().flash.clone();
@@ -65,7 +66,8 @@ fn power_cut_anywhere_goes_on_outside_the_two_page_0_windows() {
             unit.power_on();
             let window = in_window(&ops, at, torn);
             let vectors = [0, 4].map(|at| crate::u32_at(&unit.0.borrow().flash, at));
-            // ours starts the restorer, the interim page 0 is the restorer, else the whole stock bootloader
+            // ours starts the restorer, the interim page 0 is the restorer, else the whole
+            // original bootloader
             let starts = unit.0.borrow().flash[..PAYLOAD.len()] == **PAYLOAD
                 || vectors == PROGRAM
                 || unit.0.borrow().flash[..backup::CODE as usize] == **KNOWN_BOOTLOADER;
