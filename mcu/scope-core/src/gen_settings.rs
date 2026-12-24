@@ -446,9 +446,9 @@ impl GenSettings {
             c - c.signum()
         }
     }
-    /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2).
+    /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2, half a mV rounded down as `get` shows it).
     pub fn offset_room(&self) -> i64 {
-        (self.peak_mv() - (self.hi_mv - self.lo_mv) / 2).max(0)
+        (self.peak_mv() - (self.hi_mv - self.lo_mv + 1) / 2).max(0)
     }
     /// The load in Ohm (None = High Z).
     pub fn load_ohm(&self) -> Option<u16> {
@@ -611,7 +611,10 @@ impl GenSettings {
             Field::Low => self.lo_mv = v.max(-self.peak_mv()).min(self.hi_mv - AMPL_MIN_MV),
             Field::Offset => {
                 let p = self.peak_mv();
-                let d = (v - self.get(Field::Offset)).min(p - self.hi_mv).max(-p - self.lo_mv);
+                let c = self.hi_mv + self.lo_mv;
+                // The centre that shows v: with an odd amplitude it is odd, half a mV beyond v (v = 0 keeps its side).
+                let side = if v != 0 { v.signum() } else if c < 0 { -1 } else { 1 };
+                let d = ((2 * v + (c & 1) * side - c) / 2).min(p - self.hi_mv).max(-p - self.lo_mv);
                 self.hi_mv += d;
                 self.lo_mv += d;
             }
@@ -1154,6 +1157,29 @@ mod tests {
                         assert!(s.get(Field::High) <= peak && s.get(Field::Low) >= -peak, "{ctx}");
                     }
                 }
+            }
+        }
+    }
+
+    /// GEN-AMPL-DRIFT: at an odd amplitude too the Offset shows what was asked (both signs, across zero), and `offset_room` is the
+    /// largest one that can be reached.
+    #[test]
+    fn offset_set_at_odd_ampl() {
+        for ampl in [1000, 1001] {
+            for from in [-7, -1, 0, 1, 7] {
+                for to in [-100, -5, -1, 0, 1, 5, 100] {
+                    let mut s = GenSettings::new();
+                    s.set(Field::Ampl, ampl);
+                    s.set(Field::Offset, from);
+                    s.set(Field::Offset, to);
+                    assert_eq!((s.get(Field::Offset), s.get(Field::Ampl)), (to, ampl), "ampl {ampl} from {from} to {to}");
+                }
+            }
+            for sign in [-1, 1] {
+                let mut s = GenSettings::new();
+                s.set(Field::Ampl, ampl);
+                s.set(Field::Offset, sign * 1_000_000);
+                assert_eq!(s.get(Field::Offset), sign * s.offset_room(), "ampl {ampl} limit {sign}");
             }
         }
     }
