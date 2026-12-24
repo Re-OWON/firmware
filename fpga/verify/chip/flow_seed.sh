@@ -3,10 +3,11 @@
 #   flow_seed.sh NAME SEED [extra nextpnr args...]   -> fpga/build/pnr/runs/NAME (+ NAME.out / .args)
 # flow_build.sh under timeout 3000, then the decoded STA at the stock clock names (sta.txt / sta.tsv); pll_post.py (pnr.sh)
 # reruns it with the decoded PLL output names and rebuilds sta_r.tsv / newfail.txt.
-# env (pnr.sh): NPNR DB META TDF YOSYS ABC PNR_LUT, opt. SYNTH_CACHE
+# env (pnr.sh): NPNR DB META TDF YOSYS ABC PNR_LUT, opt. SYNTH_CACHE, PNR_TD_KEYS=1 (writes keys.tsv for
+# toolchain/nextpnr_eg4/td_keys_cmp.py; the fork must have -o td_keys, 8520994fb4 and later)
 P=fpga/build/pnr; NAME=$1; SEED=$2; shift 2
 export TIMEBIN=$(type -P time || echo toolchain/nextpnr_eg4/notime.sh)
-export NPNR_ARGS="--sdc $P/clocks.sdc --seed $SEED -o pad_clk=fpga/verify/chip/pad_clk.txt -o td_timing=$TDF --tmg-ripup $*"
+export NPNR_ARGS="--sdc $P/clocks.sdc --seed $SEED -o pad_clk=fpga/verify/chip/pad_clk.txt -o td_timing=$TDF --tmg-ripup ${PNR_TD_KEYS:+-o td_keys=$P/runs/$NAME/keys.tsv }$*"
 O=$P/runs/$NAME; mkdir -p $O
 echo "commit $(git rev-parse --short HEAD 2>/dev/null) bin $NPNR nl $P/chip_nl.v seed $SEED args $*" | tee $O.args
 timeout 3000 bash fpga/verify/chip/flow_build.sh $P/chip_nl.v $O $NAME > $O.out 2>&1; rc=$?
