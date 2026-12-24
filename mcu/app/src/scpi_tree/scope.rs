@@ -80,7 +80,7 @@ fn offset_s<const C: usize>(i: &mut Remote, call: &mut Call) -> Result<(), Error
 /// Divisions; clamped to the position span as the arrows are.
 #[inline(never)]
 fn offset_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let div = call.params.number()?;
+    let div = call.params.number_unit("DIV")?;
     call.params.done()?;
     i.edit_user(|u| u.ch[c].pos = div.ratio(PX_PER_DIV as u64, 0, 1, POS_SPAN as u64) as i32)
 }
@@ -133,7 +133,7 @@ fn hor_offset_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(
 
 /// Divisions; clamped to the record as the arrows are.
 fn hor_offset_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let div = call.params.number()?;
+    let div = call.params.number_unit("DIV")?;
     call.params.done()?;
     let ps = div.ratio(tb_ps(i) as u64, 0, 1, i64::MAX as u64);
     i.edit_user(|u| u.h_pos_ps = ps)
@@ -497,7 +497,7 @@ fn brightness_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(
 }
 
 fn brightness_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let pct = call.params.number()?;
+    let pct = call.params.number_unit("%")?;
     call.params.done()?;
     if pct.cmp_value(Dec::int(5)) == Ordering::Less || pct.cmp_value(Dec::int(105)) != Ordering::Less {
         return Err(Error::DATA_OUT_OF_RANGE);

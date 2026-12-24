@@ -93,6 +93,12 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
                 break;
             }
         }
+        // A device clear (INITIATE_CLEAR in this pass's poll): the loop above read every packet that was waiting in
+        // Bulk-OUT and the state machine dropped them (sent before the clear); the clear is taken here, before
+        // `respond`, so a command sent after it runs on the cleared engine and is not cleared again.
+        if self.state.take_cleared() {
+            scpi.device_clear(Transport::Usbtmc); // a CDC message's suspension is not this transport's to drop
+        }
         if self.state.take_overrun() {
             scpi.push_error(scpi::Error::INPUT_BUFFER_OVERRUN);
         }
@@ -106,9 +112,6 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         };
         if interrupted == Some(true) {
             scpi.push_error(scpi::Error::QUERY_INTERRUPTED);
-        }
-        if self.state.take_cleared() {
-            scpi.device_clear(Transport::Usbtmc); // a CDC message's suspension is not this transport's to drop
         }
         if let Some(n) = self.state.in_packet(&mut packet) {
             if self.bulk_in.write(&packet[..n]).is_ok() {
