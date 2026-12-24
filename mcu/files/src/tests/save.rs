@@ -125,7 +125,7 @@ fn shot_no_drive_exists_full() {
     let ro = readout();
     let (mut b, mut d, mut io) = (GlassBus::with(Glass::default()), ram(), ShotIo::new());
     d.present = false;
-    io.request(9, ro); // past image8: IMAGE8.BMP
+    assert!(io.request(9, ro)); // past image8: IMAGE8.BMP
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!((o.note, o.name), ("No drive", "IMAGE8.BMP"));
     d.present = true;
@@ -133,13 +133,13 @@ fn shot_no_drive_exists_full() {
     let v = Volume::mount(&mut d).unwrap();
     let mut s = [0u8; fat::SECTOR];
     v.mkdir(&mut d, &mut s, "", "IMAGE4.BMP").unwrap();
-    io.request(3, ro);
+    assert!(io.request(3, ro));
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!((o.note, o.name), ("Exists", "IMAGE4.BMP"));
     without(&mut d, "IMAGE5.BMP");
     fill_up(&mut d);
     let image = d.d.clone();
-    io.request(4, ro);
+    assert!(io.request(4, ro));
     assert_eq!(run_shot(&mut io, &mut b, &mut d, 0, 10).0.note, "Full");
     assert!(d.d == image, "nothing written");
 }
