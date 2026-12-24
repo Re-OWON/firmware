@@ -140,6 +140,7 @@ pub fn row(code: i32, f: &Fft) -> i8 {
 
 /// Span of column `c` of the trace rows (as the FPGA): column c draws y(c - 1) -> y(c), top = max, bottom = min;
 /// column 0 = y.
+#[inline(always)]
 pub fn column_span(y: &[i8; COLUMNS], c: usize) -> (i8, i8) {
     let p = if c == 0 { y[0] } else { y[c - 1] };
     (y[c].max(p), y[c].min(p))

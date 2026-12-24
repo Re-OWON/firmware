@@ -119,7 +119,8 @@ pub struct ColumnSpans<'a> {
     bottom: i8,
     open: bool,
     y_prev: i8,
-    pend: Option<(usize, Span)>,
+    /// The Join column before `col`, written when the next point arrives.
+    pend: Option<Span>,
 }
 
 /// The binning position of a `ColumnSpans` after the points pushed so far (`pos`; `kept` + `at` continue there): a
@@ -201,12 +202,7 @@ impl<'a> ColumnSpans<'a> {
 
     /// The position after the points pushed so far (a window of <= u16::MAX points).
     pub fn pos(&self) -> ColumnPos {
-        debug_assert!(
-            self.npts <= u32::from(u16::MAX) && self.pend.is_none_or(|(c, _)| c + 1 == self.col),
-            "{} {:?}",
-            self.npts,
-            self.pend
-        );
+        debug_assert!(self.npts <= u32::from(u16::MAX), "{}", self.npts);
         ColumnPos {
             acc: self.acc as u16,
             n: self.n as u16,
@@ -215,7 +211,7 @@ impl<'a> ColumnSpans<'a> {
             bottom: self.bottom,
             y_prev: self.y_prev,
             open: self.open,
-            pend: self.pend.map(|(_, s)| s),
+            pend: self.pend,
         }
     }
 
@@ -224,7 +220,7 @@ impl<'a> ColumnSpans<'a> {
         (self.acc, self.n, self.col) = (u32::from(pos.acc), u32::from(pos.n), pos.col as usize);
         (self.top, self.bottom, self.y_prev, self.open) =
             (pos.top, pos.bottom, pos.y_prev, pos.open);
-        self.pend = pos.pend.map(|s| (self.col.wrapping_sub(1), s));
+        self.pend = pos.pend;
         self
     }
 
@@ -250,12 +246,12 @@ impl<'a> ColumnSpans<'a> {
         let drawn = self.n >= self.miss && self.n < self.end;
         // Join: the pending column takes this point (the first of the next column; not an undrawn tail point) and is
         // written.
-        if let Some((col, mut s)) = self.pend.take() {
+        if let Some(mut s) = self.pend.take() {
             if drawn {
                 s.top = s.top.max(y);
                 s.bottom = s.bottom.min(y);
             }
-            self.write(col, s);
+            self.write(self.col - 1, s);
         }
         if self.open {
             self.top = self.top.max(y);
@@ -274,7 +270,7 @@ impl<'a> ColumnSpans<'a> {
             if !drawn {
                 // unwritten (roll): the column stays empty
             } else if self.style == Style::Join {
-                self.pend = Some((self.col, s));
+                self.pend = Some(s);
             } else {
                 self.write(self.col, s);
             }
@@ -290,8 +286,8 @@ impl<'a> ColumnSpans<'a> {
 
     /// End of the window: a pending (Join) last column is written alone.
     pub fn finish(mut self) {
-        if let Some((col, s)) = self.pend.take() {
-            self.write(col, s);
+        if let Some(s) = self.pend.take() {
+            self.write(self.col - 1, s);
         }
     }
 }
