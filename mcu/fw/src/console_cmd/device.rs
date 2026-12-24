@@ -35,8 +35,8 @@ pub(super) fn console_device(
             console::reply_lit(console::lit!(b"REBOOTING"))
         }
         DeviceCmd::Flag => {
-            use crate::status_page::word;
-            reply::flag(word(2), word(0), word(3))
+            use crate::status_page::{reported_word, word};
+            reply::flag(reported_word(), word(0), word(3))
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmRead => {
