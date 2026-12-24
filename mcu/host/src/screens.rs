@@ -336,8 +336,8 @@ pub(crate) fn write_png(frame: &Image, path: &Path, scale: usize) -> std::io::Re
 }
 
 /// Writes `<prefix>.565`: u16 LE RGB565 per pixel, the colour key (code 0) and every pixel for
-/// which `masked(x, y)` is true as 0. Returns the counts of key pixels and of masked pixels that are not
-/// key pixels.
+/// which `masked(x, y)` is true as 0. Returns the counts of key pixels and of masked pixels that
+/// are not key pixels.
 pub(crate) fn write_565(
     prefix: &str,
     img: &Image,
