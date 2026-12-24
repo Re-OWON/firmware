@@ -161,3 +161,22 @@ fn key_follows_the_table() {
     assert_ne!(a.key(), build(&trace(&[(100, -600), (60, -910)], -3000), &f, RATE).key()); // one row's level
     assert_ne!(a.key(), PeakTable::default().key());
 }
+
+#[test]
+fn first_peak_column_is_the_first_column_clear_of_the_dc_lobe() {
+    for (start, span) in [(0u32, 8192u32), (0, 300), (0, 17), (5, 1000), (4000, 4192), (1, 1)] {
+        for dc in 0..40u32 {
+            let by_scan = (0..COLUMNS)
+                .find(|&c| {
+                    u64::from(start) + (c as u64 * u64::from(span)).div_ceil(COLUMNS as u64)
+                        >= u64::from(dc)
+                })
+                .unwrap_or(COLUMNS);
+            assert_eq!(
+                first_peak_column(start, span, dc).min(COLUMNS),
+                by_scan,
+                "{start} {span} {dc}"
+            );
+        }
+    }
+}

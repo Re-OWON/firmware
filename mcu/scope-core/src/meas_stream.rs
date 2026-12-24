@@ -10,8 +10,6 @@
 pub const SUB: i64 = 256;
 /// Read 0: sample codes, level histogram, sums and thresholds (see `levels.rs`).
 mod levels;
-#[cfg(test)]
-use levels::isqrt;
 pub use levels::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -359,19 +357,19 @@ impl Timing {
         if let Some(lo) = self.pair_min {
             let Some((&p, rest)) = pops.split_first() else { return };
             self.pair_min = None;
-            self.add_samples(&[mid(lo, p.v2() >> 1); 2]);
+            self.add_samples(&[mid(lo, i16::from(p.code())); 2]);
             pops = rest;
         }
         let mut stage = [0u8; PAIR_STAGE];
         for chunk in pops.chunks(PAIR_STAGE) {
             for (d, pair) in stage.as_chunks_mut::<2>().0.iter_mut().zip(chunk.chunks_exact(2)) {
-                let m = mid(pair[0].v2() >> 1, pair[1].v2() >> 1);
+                let m = mid(i16::from(pair[0].code()), i16::from(pair[1].code()));
                 d[0] = m;
                 d[1] = m;
             }
             self.add_samples(&stage[..chunk.len() & !1]);
             if chunk.len() & 1 == 1 {
-                self.pair_min = Some(chunk[chunk.len() - 1].v2() >> 1);
+                self.pair_min = Some(i16::from(chunk[chunk.len() - 1].code()));
             }
         }
     }
@@ -583,12 +581,11 @@ impl Timing {
     }
 
     /// Result so far; an edge still pending at the record end is timed from its partial fit episode.
-    pub fn finish(&self) -> TimingResult {
+    pub fn finish(mut self) -> TimingResult {
         // at most one edge is pending (an opposite confirm closes the other first)
-        let mut t = *self;
-        t.close(true);
-        t.close(false);
-        t.r
+        self.close(true);
+        self.close(false);
+        self.r
     }
 }
 
@@ -596,20 +593,6 @@ impl Timing {
 mod tests {
     use super::*;
     use core::f64::consts::PI;
-
-    #[test]
-    fn isqrt_is_floor_sqrt() {
-        for v in (0..70_000u64).chain([
-            u64::MAX,
-            u64::MAX - 1,
-            1 << 62,
-            (1 << 62) - 1,
-            4_294_967_295u64.pow(2),
-            4_294_967_295u64.pow(2) - 1,
-        ]) {
-            assert_eq!(isqrt(v), v.isqrt(), "v={v}");
-        }
-    }
 
     const N: usize = 8000;
 

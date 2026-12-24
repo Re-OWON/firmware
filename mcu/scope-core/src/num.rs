@@ -1,4 +1,4 @@
-//! Integer helpers shared across the crates (rounding division).
+//! Integer helpers shared across the crates (rounding division, integer square root).
 //!
 //! The i32 `div_round` of chan_math stays private there: its Math hot loop is tuned (one unsigned division, inlined).
 
@@ -37,9 +37,43 @@ pub fn div_round_i128(n: i128, d: i128) -> i128 {
     div_i128(if n < 0 { n - d / 2 } else { n + d / 2 }, d)
 }
 
+/// Floor square root, digit by digit (exact for all u64; no float, no table: `u64::isqrt` and
+/// libm::sqrt each pull a 256 B table into the hot region).
+pub fn isqrt(mut v: u64) -> u64 {
+    let mut root = 0u64;
+    let mut bit = 1u64 << 62;
+    while bit > v {
+        bit >>= 2;
+    }
+    while bit != 0 {
+        if v >= root + bit {
+            v -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    root
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isqrt_is_floor_sqrt() {
+        for v in (0..70_000u64).chain([
+            u64::MAX,
+            u64::MAX - 1,
+            1 << 62,
+            (1 << 62) - 1,
+            4_294_967_295u64.pow(2),
+            4_294_967_295u64.pow(2) - 1,
+        ]) {
+            assert_eq!(isqrt(v), v.isqrt(), "v={v}");
+        }
+    }
 
     #[test]
     fn wide_divisions_equal_the_operators() {

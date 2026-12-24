@@ -7,7 +7,9 @@
 //! The arithmetic is integer with rounding.
 use crate::meas_stream::{LevelResult, SUB, Sums, TimingResult};
 
-const FS_PER_MILLI: u64 = 1_000_000_000_000_000; // 1e15: ps x mSa/s
+/// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
+/// (period_ps = PS_MILLI_SPS / rate_milli_sps).
+const PS_MILLI_SPS: u64 = 1_000_000_000_000_000;
 
 /// One channel's FPGA counter of the last snap_stats.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,14 +40,14 @@ pub fn sub_steps_ps(sub: i64, rate_milli_sps: u64) -> Option<u64> {
     if sub < 0 || rate_milli_sps == 0 {
         return None;
     }
-    Some((sub as u64).checked_mul(FS_PER_MILLI / rate_milli_sps)? / SUB as u64)
+    Some((sub as u64).checked_mul(PS_MILLI_SPS / rate_milli_sps)? / SUB as u64)
 }
 
 /// Period in ps (>= 2 rising edges in the record), with the resolution of the whole record: the division by the number
 /// of periods comes last, split into quotient and remainder so that a long record at a slow rate stays in u64.
 pub fn period_ps(t: &TimingResult, rate_milli_sps: u64) -> Option<u64> {
     let (span, periods) = t.periods()?;
-    let step_ps = FS_PER_MILLI.checked_div(rate_milli_sps)?;
+    let step_ps = PS_MILLI_SPS.checked_div(rate_milli_sps)?;
     let sub_ps = (span / periods).checked_mul(step_ps)? + span % periods * step_ps / periods;
     Some(sub_ps / SUB as u64).filter(|&p| p > 0)
 }
@@ -183,6 +185,7 @@ impl Kind {
         self as usize
     }
 
+    /// Every kind in `index` order; the const asserts below hold `COUNT` and the order to it.
     pub const ALL: [Kind; Kind::COUNT] = [
         Kind::Freq,
         Kind::Period,
@@ -207,6 +210,15 @@ impl Kind {
         matches!(self, Kind::Gain | Kind::Phase | Kind::Delay)
     }
 }
+
+const _: () = {
+    assert!(Kind::Duty as usize + 1 == Kind::COUNT, "COUNT = the last kind's index + 1");
+    let mut k = 0;
+    while k < Kind::COUNT {
+        assert!(Kind::ALL[k].index() == k, "ALL in index order");
+        k += 1;
+    }
+};
 
 /// One measured value: levels in uV at the BNC (the caller applies the probe factor), times in ps, frequency in mHz.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -499,7 +511,7 @@ impl Default for Stats {
 
 /// The kinds of one `SHADOWM? <ch> stats <page>` reply: page p = the chosen types (bit k of `mask`) number 3p..3p+2.
 pub fn stats_page(mask: u16, page: usize) -> impl Iterator<Item = usize> {
-    (0..Kind::COUNT).filter(move |k| mask & 1 << k != 0).skip(page * 3).take(3)
+    chosen(mask).map(|(k, _)| k).skip(page * 3).take(3)
 }
 
 /// The measurement type names, Kind::ALL order: the Measure > Type list entries
@@ -560,7 +572,7 @@ mod tests {
                 s.ch[0].on = on[0];
                 s.ch[1].on = on[1];
                 let r = s.acq().rate_milli_sps();
-                assert_eq!(FS_PER_MILLI % r, 0, "tb {tb} rate {r}");
+                assert_eq!(PS_MILLI_SPS % r, 0, "tb {tb} rate {r}");
             }
         }
         // slowest rate (0.25 Sa/s = 250 mSa/s), longest record: no overflow

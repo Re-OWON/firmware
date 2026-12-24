@@ -396,7 +396,6 @@ struct LinK {
     ka: i32,
     kb: i32,
     q: i32,
-    sub: bool,
 }
 
 impl Kernel for LinK {
@@ -405,10 +404,11 @@ impl Kernel for LinK {
         let n = a * self.ka + b * self.kb;
         if self.q == 1 { n } else { div_round(n, self.q) }
     }
-    /// Add: (lo, lo), (hi, hi); Sub: (lo, hi), (hi, lo) (`Math::peak`).
+    /// Add (kb > 0): (lo, lo), (hi, hi); Sub (kb < 0): (lo, hi), (hi, lo) (`Math::peak`; ka, kb
+    /// come from V/div ratios, > 0).
     #[inline(always)]
     fn bounds(self, al: i32, ah: i32, bl: i32, bh: i32) -> (i32, i32) {
-        let (b0, b1) = if self.sub { (bh, bl) } else { (bl, bh) };
+        let (b0, b1) = if self.kb < 0 { (bh, bl) } else { (bl, bh) };
         (self.m(al, b0), self.m(ah, b1))
     }
 }
@@ -437,7 +437,7 @@ impl Math {
     /// The Add / Sub kernel (Sub: kb negated).
     #[inline(always)]
     fn lin(&self, sub: bool) -> LinK {
-        LinK { ka: self.ka, kb: if sub { -self.kb } else { self.kb }, q: self.q, sub }
+        LinK { ka: self.ka, kb: if sub { -self.kb } else { self.kb }, q: self.q }
     }
 }
 

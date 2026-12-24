@@ -138,28 +138,22 @@ pub fn row(code: i32, f: &Fft) -> i8 {
     }
 }
 
-/// Column spans of the trace (as the FPGA): column c draws y(c - 1) -> y(c), top = max, bottom = min; column 0 = y.
-pub fn spans(y: &[i8; COLUMNS]) -> [(i8, i8); COLUMNS] {
-    let mut out = [(0i8, 0i8); COLUMNS];
-    for c in 0..COLUMNS {
-        let p = if c == 0 { y[0] } else { y[c - 1] };
-        out[c] = (y[c].max(p), y[c].min(p));
-    }
-    out
+/// Span of column `c` of the trace rows (as the FPGA): column c draws y(c - 1) -> y(c), top = max, bottom = min;
+/// column 0 = y.
+#[inline(always)]
+pub fn column_span(y: &[i8; COLUMNS], c: usize) -> (i8, i8) {
+    let p = if c == 0 { y[0] } else { y[c - 1] };
+    (y[c].max(p), y[c].min(p))
 }
 
 /// Peak marker: the column of the largest y (first wins) and its tick span (min(top + 8, 99),
 /// bottom), replacing that column's span; None with the marker off.
-pub fn marker(
-    y: &[i8; COLUMNS],
-    spans: &[(i8, i8); COLUMNS],
-    f: &Fft,
-) -> Option<(usize, (i8, i8))> {
+pub fn marker(y: &[i8; COLUMNS], f: &Fft) -> Option<(usize, (i8, i8))> {
     if !f.marker {
         return None;
     }
     let c = (0..COLUMNS).fold(0, |b, c| if y[c] > y[b] { c } else { b });
-    let (top, bottom) = spans[c];
+    let (top, bottom) = column_span(y, c);
     Some((c, ((i32::from(top) + MARK_ROWS).min(99) as i8, bottom)))
 }
 
@@ -188,13 +182,15 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
 /// EMPTY. Returns the marker column.
 pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
     let y = trace.rows(f);
-    let s = spans(&y);
-    let m = marker(&y, &s, f);
+    let m = marker(&y, f);
     for (c, o) in out.iter_mut().enumerate() {
-        *o = match (s.get(c), m) {
-            (Some(_), Some((mc, (top, bottom)))) if mc == c => Span { top, bottom },
-            (Some(&(top, bottom)), _) => Span { top, bottom },
-            (None, _) => EMPTY,
+        *o = match m {
+            Some((mc, (top, bottom))) if mc == c => Span { top, bottom },
+            _ if c < COLUMNS => {
+                let (top, bottom) = column_span(&y, c);
+                Span { top, bottom }
+            }
+            _ => EMPTY,
         };
     }
     m.map(|(c, _)| c)
@@ -504,15 +500,14 @@ mod tests {
         y[200] = 40;
         y[250] = 95;
         y[251] = 95;
-        let s = spans(&y);
-        assert_eq!((s[0], s[10], s[11], s[12]), ((-100, -100), (40, -100), (40, 20), (20, -100)));
+        let s = |c| column_span(&y, c);
+        assert_eq!((s(0), s(10), s(11), s(12)), ((-100, -100), (40, -100), (40, 20), (20, -100)));
         let f = fft(Window::Hann, 0, 0, false);
-        assert_eq!(marker(&y, &s, &f), Some((250, (99, -100))));
+        assert_eq!(marker(&y, &f), Some((250, (99, -100))));
         y[250] = 30;
         y[251] = 30;
-        let s = spans(&y);
-        assert_eq!(marker(&y, &s, &f), Some((10, (48, -100))));
-        assert_eq!(marker(&y, &s, &Fft { marker: false, ..f }), None);
+        assert_eq!(marker(&y, &f), Some((10, (48, -100))));
+        assert_eq!(marker(&y, &Fft { marker: false, ..f }), None);
     }
 
     /// Composite CH2 spans: trace rows -> spans, marker tick in its column, EMPTY past the plot; restart rule.

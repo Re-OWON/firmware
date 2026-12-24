@@ -62,9 +62,10 @@ pub fn point(w: &[i8; TAPS], ph: usize) -> i8 {
 pub struct Shift<const L: usize> {
     /// w[lane]: window of that lane, oldest .. newest.
     w: [[i8; TAPS]; L],
-    /// [31:16] inputs still to come before the first full window, [15:0] outputs still to give (one word: one store
-    /// per input in the display hot loop).
-    todo: u32,
+    /// Inputs still to come before the first full window.
+    fill: u8,
+    /// Outputs still to give.
+    left: u16,
     ratio: u16,
     /// Leading outputs still to drop (`with_skip`: the trigger alignment's start, trig_align::skip).
     skip: u16,
@@ -82,23 +83,18 @@ impl<const L: usize> Shift<L> {
     #[inline(always)]
     pub fn with_skip(ratio: u16, len: u16, skip: u16) -> Self {
         const { assert!(L == 1 || L == 2, "one or two lanes") };
-        Self { w: [[0; TAPS]; L], todo: ((TAPS as u32 - 1) << 16) | u32::from(len), ratio, skip }
+        Self { w: [[0; TAPS]; L], fill: TAPS as u8 - 1, left: len, ratio, skip }
     }
 
     /// Shift `x` (one input per lane) in; the outputs this window gives (see `Shift`) to `f`, in order.
     #[inline(always)]
     pub fn push(&mut self, x: [i8; L], mut f: impl FnMut([i8; L])) {
-        // lanes written out (L is 1 or 2): the display hot loop stays one straight copy per lane, as before Shift
-        let shift = |w: &mut [i8; TAPS], x: i8| {
-            w.copy_within(1.., 0);
-            w[TAPS - 1] = x;
-        };
-        shift(&mut self.w[0], x[0]);
-        if L == 2 {
-            shift(&mut self.w[L - 1], x[L - 1]);
+        for l in 0..L {
+            self.w[l].copy_within(1.., 0);
+            self.w[l][TAPS - 1] = x[l];
         }
-        if self.todo >> 16 != 0 {
-            self.todo -= 1 << 16;
+        if self.fill != 0 {
+            self.fill -= 1;
             return;
         }
         let mut k0 = 0;
@@ -106,13 +102,11 @@ impl<const L: usize> Shift<L> {
             k0 = self.skip.min(self.ratio);
             self.skip -= k0;
         }
-        let n = (self.ratio - k0).min(self.todo as u16);
-        self.todo -= u32::from(n);
+        let n = (self.ratio - k0).min(self.left);
+        self.left -= n;
         for k in k0..k0 + n {
             let ph = phase(k, self.ratio);
-            let p0 = point(&self.w[0], ph);
-            let p1 = if L == 2 { point(&self.w[L - 1], ph) } else { p0 };
-            f(core::array::from_fn(|l| if l == 0 { p0 } else { p1 }));
+            f(core::array::from_fn(|l| point(&self.w[l], ph)));
         }
     }
 }

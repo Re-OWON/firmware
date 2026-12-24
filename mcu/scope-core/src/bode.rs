@@ -119,7 +119,7 @@ impl Sweep {
     /// frequency (uHz). None = Stop not above Start (nothing starts).
     pub fn start(&mut self, opts: [u8; 3], gen_uhz: u64) -> Option<u64> {
         let start_hz = START_HZ[(opts[0] as usize).min(START_HZ.len() - 1)];
-        let stop_hz = STOP_HZ[(opts[1] as usize).min(STOP_HZ.len() - 1)].min(MAX_HZ);
+        let stop_hz = STOP_HZ[(opts[1] as usize).min(STOP_HZ.len() - 1)];
         if stop_hz <= start_hz {
             return None;
         }

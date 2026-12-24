@@ -169,9 +169,10 @@ pub fn delay_ps(ch1: Option<Bin>, ch2: Option<Bin>, f_uhz: u64) -> Option<i64> {
     if f_uhz == 0 {
         return None;
     }
-    // t = -mdeg / 360000 / f; ps = 1e12 t = -mdeg 1e12 / (360 f_mHz) (f in mHz: below 1e-7 relative error, i64 fits)
-    let f_mhz = (f_uhz / 1000).max(1) as i64;
-    Some(-i64::from(mdeg) * 1_000_000_000_000 / (360 * f_mhz))
+    // t = -mdeg / 360000 / f; ps = 1e12 t = -mdeg 1e15 / (360 f_uHz) = -mdeg 2.5e13 / (9 f_uHz): |mdeg| <= 180000
+    // keeps the product under 4.5e18 (i64 fits), f_uHz exact
+    let f_uhz = i64::try_from(f_uhz).ok()?;
+    Some(-i64::from(mdeg) * 25_000_000_000_000 / (9 * f_uhz))
 }
 
 #[cfg(test)]
