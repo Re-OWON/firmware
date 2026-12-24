@@ -210,7 +210,7 @@ fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 /// pending (the time of the new segment is known only after the fw applied it).
 fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    if !i.facts.stopped || i.facts.seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
+    if !i.stopped() || i.facts.seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
         return Err(Error::SETTINGS_CONFLICT);
     }
     sci(out, (i.facts.seg.time_clocks as i64).saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000), -12, 9)?;

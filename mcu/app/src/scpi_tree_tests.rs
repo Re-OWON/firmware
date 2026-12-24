@@ -1594,6 +1594,18 @@ fn segments_time_query() {
     b.no_error();
 }
 
+/// `:ACQuire:SEGMents:TIME?` follows a Run / Stop sent earlier in the same message, as `INDex?` does.
+#[test]
+fn segments_time_query_follows_run_stop_of_the_message() {
+    let mut b = Bench::new();
+    b.facts.seg = SegFacts { count: 3, index: 1, time_clocks: 125_000_001 };
+    assert_eq!(b.run(":RUNN STOP;:ACQ:SEGM:TIME?"), "1.000000008e+00");
+    b.no_error();
+    b.facts.stopped = true;
+    b.run(":RUNN RUN;:ACQ:SEGM:TIME?");
+    assert_eq!(b.err(), "-221,\"Settings conflict\"");
+}
+
 /// A SCPI menu write of a value already set gives the user Setup the key path computes from the
 /// same menu (`controls::apply_menu` over `menu_choices` with the shadow view), with the FFT view on and with a depth
 /// override set, and with Math on (CH2 off in the menu: both paths switch it on, `UserSettings::choices_of`).
