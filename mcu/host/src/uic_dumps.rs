@@ -22,7 +22,7 @@ pub struct Scene {
 
 fn names(keys: &[Key]) -> String {
     keys.iter()
-        .map(|k| Key::NAMES[Key::ALL.iter().position(|a| a == k).unwrap()])
+        .map(|k| k.name())
         .collect::<Vec<_>>()
         .join(" ")
 }

@@ -666,5 +666,5 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
 }
 
 pub(crate) fn key_name(key: ui::menu::Key) -> &'static str {
-    ui::menu::Key::NAMES[ui::menu::Key::ALL.iter().position(|k| *k == key).unwrap_or(0)]
+    key.name()
 }
