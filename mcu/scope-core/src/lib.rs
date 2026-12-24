@@ -31,6 +31,8 @@ pub mod decode_menu;
 pub mod decode_modbus;
 pub mod decode_nec;
 pub mod decode_onewire;
+#[cfg(test)]
+mod decode_options_tests;
 pub mod decode_patterns;
 pub mod decode_spi;
 pub mod decode_table;

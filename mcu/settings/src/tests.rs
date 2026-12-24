@@ -1254,6 +1254,39 @@ fn checked_in_v6_record_loads_with_slots() {
     record_without_generator_loads(std::fs::read(FIXTURE_V6).unwrap().try_into().unwrap());
 }
 
+/// The old record through the user's settings: the choices it holds come back byte for byte, the
+/// decode options it does not hold are the power-on word, and any decode word then stored
+/// survives save and load.
+#[recorded::recorded("testdata/nsetup_v6_m37.bin")]
+#[test]
+fn checked_in_v6_record_round_trips_through_the_user_settings() {
+    use scope_core::user::{SETTINGS, Setting, UserSettings, appended_values};
+    let b: Sector = std::fs::read(FIXTURE_V6).unwrap().try_into().unwrap();
+    let defaults = appended_values();
+    let (_, mut record) = super::decode::<SETTINGS>(&b, MASTER, &defaults).unwrap();
+    let load = |menu: &[u8; SETTINGS]| {
+        let mut u = UserSettings::new();
+        u.load_decode(menu);
+        u.set_values(menu, &[u8::MAX; SETTINGS]);
+        u.values()
+    };
+    let decode = [Setting::DecodeLo as usize, Setting::DecodeHi as usize];
+    let stored = record.current.menu;
+    let values = load(&stored);
+    assert_eq!(values[..M], stored[..M], "the stored choices");
+    assert_eq!(decode.map(|i| values[i]), [0x0C, 0x00], "decode options that were not stored");
+    for word in [0x000Cu16, 0x000D, 0x1DBF, 0x8A0D, 0x6A6E, 0x2015, 0x1C3D] {
+        let mut menu = values;
+        [menu[decode[0]], menu[decode[1]]] = word.to_le_bytes();
+        record.current.menu = load(&menu);
+        assert_eq!(record.current.menu, menu, "{word:#06x}");
+        let mut out = [0u8; SECTOR];
+        super::encode(&record, &SlotOp::Keep, false, 8, MASTER, &defaults, &mut out);
+        let (_, again) = super::decode::<SETTINGS>(&out, MASTER, &defaults).unwrap();
+        assert_eq!(load(&again.current.menu), menu, "{word:#06x} after save and load");
+    }
+}
+
 /// The same content written by this build: two saves, S1 then S3, without a generator block.
 #[test]
 fn record_without_generator_block_loads_with_slots() {
