@@ -92,17 +92,16 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
         let (range, point, iter) = m.position();
         Pos { range, point, iter }
     };
-    let (run, shown) = match acq.app.selfcal().run() {
-        Some(r) => (Some((r.model().percent(), pos(r.model()))), Some(r.model())),
-        None => (None, acq.app.selfcal().last().map(|l| &l.model)),
-    };
+    let (running, last) = (acq.app.selfcal().run(), acq.app.selfcal().last());
+    let run = running.map(|r| (r.model().percent(), pos(r.model())));
+    let shown = running.or(last).map(|r| r.model());
     // where the last run ended (reached correction there, failing channel); idle only.
-    let end = match (acq.app.selfcal().run(), acq.app.selfcal().last()) {
-        (None, Some(l)) => {
-            let p = pos(&l.model);
-            let c = l.model.current();
+    let end = match last {
+        Some(l) => {
+            let p = pos(l.model());
+            let c = l.model().current();
             let (rg, pt) = (p.range as usize, p.point.cell());
-            let m = l.m.map(|m| {
+            let m = l.last_samples().map(|m| {
                 m.map(|m| EndMeas {
                     mean_milli_code: m.mean_milli_code,
                     p2p: m.p2p,
@@ -112,7 +111,7 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
             });
             Some(End {
                 pos: p,
-                fail_ch: l.fail_ch,
+                fail_ch: l.fail_ch(),
                 corr: [c.cell(0, rg, pt), c.cell(1, rg, pt)],
                 m,
             })

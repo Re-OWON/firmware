@@ -15,7 +15,8 @@ use fpgamap::selfcal::{
 pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
 use ui::selfcal_note::SelfCalNote;
 
-/// A running Self-cal: the model, the ms from which measure updates count and their average.
+/// A Self-cal: the model, the ms from which measure updates count and their average. It stays in
+/// place when it ends (`ended`), for the console's SCAL?.
 pub struct SelfCalRun {
     pub(crate) model: SelfCal,
     pub(crate) due_ms: u32,
@@ -25,6 +26,15 @@ pub struct SelfCalRun {
     /// A sweep position that is done and not yet read by the console (`half_sweep`); the next one
     /// is then due. `Again` = none (the step type itself: no conversion in the cold step).
     pub(crate) sweep_done: SweepStep,
+    /// How it ended, None while it runs.
+    ended: Option<SelfCalEnd>,
+}
+
+/// The end of a Self-cal run.
+#[derive(Clone, Copy)]
+struct SelfCalEnd {
+    /// The failing channel (0-based).
+    fail_ch: Option<u8>,
 }
 
 /// One position of a halves sweep as the console gets it.
@@ -169,6 +179,7 @@ impl SelfCalRun {
             acc: Acc::default(),
             last_m: [None; 2],
             sweep_done: SweepStep::Again,
+            ended: None,
         }
     }
     /// The model (position, correction reached so far, step trace).
@@ -187,17 +198,22 @@ impl SelfCalRun {
     fn probe_back(&self) -> Option<Correction> {
         self.model.probe_back()
     }
-    fn snap(&self, fail_ch: Option<u8>) -> SelfCalSnap {
-        SelfCalSnap { model: self.model, m: self.last_m, fail_ch }
+    /// The averaged samples of the last step.
+    pub fn last_samples(&self) -> [Option<Sample>; 2] {
+        self.last_m
+    }
+    /// The channel (0-based) an ended run failed on.
+    pub fn fail_ch(&self) -> Option<u8> {
+        self.ended.and_then(|e| e.fail_ch)
     }
 }
 
-/// Self-cal state. One slot for the run and its end snapshot (they never coexist: a start drops the last end, an end
-/// replaces the run).
+/// Self-cal state. One slot: a start replaces the last ended run.
+#[expect(clippy::large_enum_variant, reason = "one slot in the App owner, no heap for a box")]
 pub enum SelfCalState {
     Idle,
+    /// The run, or the last one that ended (`run` and `last` tell them apart).
     Run(SelfCalRun),
-    Ended(SelfCalSnap),
     /// The last finished halves probe (`App::half_probe`): in the slot of the last end, which it replaces.
     Half(HalfResult),
     /// The gain measurement of the ADC halves runs (`App::half_gain`).
@@ -209,11 +225,18 @@ pub enum SelfCalState {
 impl SelfCalState {
     pub fn run(&self) -> Option<&SelfCalRun> {
         match self {
-            SelfCalState::Run(r) => Some(r),
+            SelfCalState::Run(r) if r.ended.is_none() => Some(r),
             _ => None,
         }
     }
     fn run_mut(&mut self) -> Option<&mut SelfCalRun> {
+        match self {
+            SelfCalState::Run(r) if r.ended.is_none() => Some(r),
+            _ => None,
+        }
+    }
+    /// The run for its own steps, which only a running one reaches (`run_mut` at every entry).
+    fn step_mut(&mut self) -> Option<&mut SelfCalRun> {
         match self {
             SelfCalState::Run(r) => Some(r),
             _ => None,
@@ -228,7 +251,7 @@ impl SelfCalState {
     }
     /// A Self-cal, a probe or a gain measurement owns the acquisition.
     pub fn active(&self) -> bool {
-        self.run().is_some() || self.gain().is_some()
+        self.gain().is_some() || self.run().is_some()
     }
     /// The correction in force before a probe or a gain measurement, None for a Self-cal.
     fn back(&self) -> Option<Correction> {
@@ -237,31 +260,19 @@ impl SelfCalState {
             _ => self.run().and_then(SelfCalRun::probe_back),
         }
     }
-    /// How the last run ended (None while running or before any run).
-    pub fn last(&self) -> Option<&SelfCalSnap> {
+    /// The last run, ended (None while one runs or before any run).
+    pub fn last(&self) -> Option<&SelfCalRun> {
         match self {
-            SelfCalState::Ended(l) => Some(l),
+            SelfCalState::Run(r) if r.ended.is_some() => Some(r),
             _ => None,
         }
     }
-    /// The run ended (key, judge): its snapshot replaces it. Own frame (the snapshot temporary; the
-    /// stack-frame budget check).
-    #[inline(never)]
+    /// The run ended (key, judge).
     fn end(&mut self, fail_ch: Option<u8>) {
-        if let SelfCalState::Run(r) = self {
-            let snap = r.snap(fail_ch);
-            *self = SelfCalState::Ended(snap);
+        if let Some(r) = self.run_mut() {
+            r.ended = Some(SelfCalEnd { fail_ch });
         }
     }
-}
-
-/// How a Self-cal run ended: the model (position, reached correction, step trace), its last samples and the failing
-/// channel.
-#[derive(Clone, Copy)]
-pub struct SelfCalSnap {
-    pub model: SelfCal,
-    pub m: [Option<Sample>; 2],
-    pub fail_ch: Option<u8>,
 }
 
 /// What the model's step on the averaged samples decided.
@@ -318,7 +329,7 @@ impl App {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn selfcal_apply<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
-        let Some(r) = self.selfcal.run_mut() else {
+        let Some(r) = self.selfcal.step_mut() else {
             return false;
         };
         let s = r.model.setup();
@@ -335,7 +346,7 @@ impl App {
         let meas = &self.meas_last;
         let settled = |due_ms: u32| reached(ms, due_ms);
         match &mut self.selfcal {
-            SelfCalState::Run(r) if settled(r.due_ms) => {
+            SelfCalState::Run(r) if r.ended.is_none() && settled(r.due_ms) => {
                 r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::from(&u))));
             }
             SelfCalState::Gain(g) if settled(g.due_ms) && g.step == GainStep::More => {
@@ -399,32 +410,33 @@ impl App {
     }
 
     /// A console / recall restart ends a running Self-cal: the stored correction back in force before the caller's
-    /// restart (no snapshot). true = a run was cancelled (note Cancel); no run = no change.
+    /// restart (no last run left). true = a run was cancelled (note Cancel); no run = no change.
     pub fn selfcal_cancel<P: Ports>(&mut self, ports: &mut P, stored: &Option<Correction>) -> bool {
-        if !self.selfcal.active() {
-            return false;
-        }
-        let back = self.selfcal.back().unwrap_or_else(|| stored.unwrap_or(ZERO));
+        let back = match self.selfcal.back() {
+            Some(back) => back,
+            None if self.selfcal.run().is_some() => stored.unwrap_or(ZERO),
+            None => return false,
+        };
         self.selfcal = SelfCalState::Idle;
         ports.set_correction(&back);
         true
     }
 
-    /// Any key (panel, console KEY, remote) cancels a running Self-cal: its snapshot stays, the stored correction comes
-    /// back and the user's acquisition restarts (`selfcal_end`). true = a run was cancelled (note Cancel).
+    /// Any key (panel, console KEY, remote) cancels a running Self-cal: the ended run stays, the
+    /// stored correction comes back and the user's acquisition restarts (`selfcal_end`). true = a run was cancelled (note Cancel).
     pub fn selfcal_key_cancel<P: Ports>(
         &mut self,
         ports: &mut P,
         stored: &Option<Correction>,
     ) -> bool {
-        if !self.selfcal.active() {
-            return false;
-        }
         if let Some(back) = self.selfcal.back() {
             // a probe or a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
             self.selfcal = SelfCalState::Idle;
             self.probe_end(ports, Some(back));
             return true;
+        }
+        if self.selfcal.run().is_none() {
+            return false;
         }
         self.selfcal.end(None);
         let _ = self.selfcal_end(ports, stored);
@@ -500,7 +512,7 @@ impl App {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn half_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
-        let Some(r) = self.selfcal.run_mut() else {
+        let Some(r) = self.selfcal.step_mut() else {
             return;
         };
         let Some((ch, range)) = r.probe_of() else {
@@ -524,7 +536,7 @@ impl App {
                 Probe::Failed(f) => Err(f),
             },
         };
-        let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
+        let back = self.selfcal.back();
         self.selfcal = SelfCalState::Half(HalfResult { ch, range, out });
         self.probe_end(ports, back);
     }
@@ -667,7 +679,7 @@ impl App {
             if ev.idx() + 1 < SWEEP_POINTS && self.selfcal_apply(ports, ms) {
                 return SweepAnswer::Event(ev);
             }
-            let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
+            let back = self.selfcal.back();
             self.selfcal = SelfCalState::Idle;
             self.probe_end(ports, back);
             return if ev.idx() + 1 < SWEEP_POINTS {
@@ -689,7 +701,7 @@ impl App {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn sweep_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
-        let Some(r) = self.selfcal.run_mut() else {
+        let Some(r) = self.selfcal.step_mut() else {
             return;
         };
         if r.sweep_done != SweepStep::Again {
@@ -704,7 +716,7 @@ impl App {
         let again = step == SweepStep::Again;
         // no acquisition: the position fails, the console's next call goes on or ends the sweep
         if again && !self.selfcal_apply(ports, ms) {
-            if let Some(r) = self.selfcal.run_mut() {
+            if let Some(r) = self.selfcal.step_mut() {
                 r.sweep_done = r.model.sweep_fail(Fail::NoData);
             }
         }
