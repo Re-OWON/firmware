@@ -10,6 +10,8 @@ pub mod update;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_garbage;
 
 /// Internal flash and helpers of the chip. `erase` / `program` get only addresses `layout::writable` allows (the
 /// implementation checks it again).
