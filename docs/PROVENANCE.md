@@ -117,7 +117,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | screen data: length, then signed bytes, 600 points per channel, no end mark | `app/src/scpi_tree/screen.rs`; `scope-core/src/window.rs`, `SCREEN_POINTS`; `scpi/src/lib.rs`, `Response::raw`; `scpi/src/tests.rs` |
 | header reply (JSON): order of the keys, kinds of values, time-base and sample-rate texts. A test compares with one reply that the original firmware gave in the emulator | `app/src/scpi_tree/screen.rs`; `scope-core/src/acq.rs`, `TB_LABEL`; `app/src/scpi_tree_tests.rs`, `REFERENCE_HEAD` |
 | USB vendor id 0x5345; the product id differs from the original one | `fw/src/main.rs`, `USB_VID_PID` |
-| CSV files: header labels, line ends, column names, time units, two decimals | `fpgamap/src/csv.rs`, `LABELS` |
+| CSV files: header labels, line ends, column names, time units, two decimals | `files/src/csv_text.rs`, `LABELS` |
 | file names `WAVE<n>.CSV` and `IMAGE<n>.BMP`, n = 1 to 8 | `files/src/csv.rs`, `files/src/shot.rs` |
 | layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `drivers/src/msc.rs` |
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |

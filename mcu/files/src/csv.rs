@@ -24,10 +24,11 @@ use fpgamap::{Bus, measure};
 // fpgamap::take::record_window).
 
 const NAMES: [&str; 8] = numbered_names!("WAVE", "CSV");
-// READY deadline of the save: the setup's Acq::ready_deadline_ms (3 s + one record time, at most 60 s). The slowest
-// non-roll AUTO timebase is 20 ms/div (a record of ~13 div x timebase, well below the 3 s); Normal / Single (non-roll
-// at every timebase) wait for a trigger event and then for the rest of one record, so a save at a slow timebase
-// waits up to one record time; a roll record (AUTO, from 50 ms/div) is READY at once (it reads the filling record).
+// READY deadline of the save: the setup's Acq::ready_deadline_ms (3 s + one record time, at most 60
+// s). The slowest non-roll AUTO timebase is 20 ms/div (a record of ~13 div x timebase, well below
+// the 3 s); Normal / Single (non-roll at every timebase) wait for a trigger event and then for the
+// rest of one record, so a save at a slow timebase waits up to one record time; a roll record
+// (AUTO, from 50 ms/div) is READY at once (it reads the filling record).
 
 /// What one press of Save saves (`CsvIo::request`).
 pub struct Wanted<'a> {
@@ -45,7 +46,8 @@ pub struct Wanted<'a> {
 
 /// The record a save in flight reads: from CMD_TAKE until the save ends (`CsvIo::finish`).
 struct Taken {
-    /// The Csv claim of the read-out arbiter (it owns the window-code buffer the rows come from): the whole save.
+    /// The Csv claim of the read-out arbiter (it owns the window-code buffer the rows come from):
+    /// the whole save.
     claim: Claim<'static>,
     /// The acquisition setup the header and `rows` come from (another setup before READY = 'No
     /// data').
@@ -54,20 +56,23 @@ struct Taken {
     gen: u32,
     /// The ms of CMD_TAKE: the READY deadline counts from it.
     ms: u32,
-    /// Points / rows of the read-out window (zip: the points are (max, min) pairs; one row per pair, two with Peak detect).
+    /// Points / rows of the read-out window (zip: the points are (max, min) pairs; one row per
+    /// pair, two with Peak detect).
     rows: crate::csv_text::WindowRows,
-    /// The display window of this save (start::display_window): the window a partly written record is read through
-    /// (stale part: crate::csv_text::WindowRows::mask), and the one the take writes.
+    /// The display window of this save (start::display_window): the window a partly written record
+    /// is read through (stale part: crate::csv_text::WindowRows::mask), and the one the take
+    /// writes.
     window: fpgamap::window::Window,
     /// `window` is a roll window.
     roll: bool,
-    /// Where the window of the take was placed (window::Place); `placed_part` places it again when the record has no trigger.
+    /// Where the window of the take was placed (window::Place); `placed_part` places it again when
+    /// the record has no trigger.
     at: fpgamap::window::Place,
 }
 
 impl Taken {
-    /// The record of this save is still the shown one (start::same_record: same setup, no restart / since
-    /// the take).
+    /// The record of this save is still the shown one (start::same_record: same setup, no restart /
+    /// since the take).
     fn same(&self, setup: Option<&Setup>, rec: &RecordView) -> bool {
         fpgamap::start::same_record(&self.setup, self.gen, setup, rec.gen)
     }
@@ -147,8 +152,8 @@ impl CsvIo {
         self.csv
     }
 
-    /// Start the save `wanted` of the record `rec`, the rows read through a Csv claim of `readout`; an
-    /// answer at once when nothing can be read.
+    /// Start the save `wanted` of the record `rec`, the rows read through a Csv claim of `readout`;
+    /// an answer at once when nothing can be read.
     pub fn request<B: Bus>(
         &mut self,
         fpga: &mut B,
@@ -165,15 +170,17 @@ impl CsvIo {
         self.save.begin(name, ms);
         let ch = wanted.ch & 1;
         let Some(setup) = wanted.setup else {
-            return Some(self.save.outcome(FileResult::NoData, ms, SaveTail::Bytes(0))); // no clean-image acquisition
+            // no clean-image acquisition
+            return Some(self.save.outcome(FileResult::NoData, ms, SaveTail::Bytes(0)));
         };
         if !setup.ch[ch].on {
             return Some(self.save.outcome(FileResult::ChannelOff, ms, SaveTail::Bytes(0)));
         }
         let acq = setup.acq();
         let rows = crate::csv_text::window_rows(&acq);
-        // a running / held roll record is valid only up to TAKE_LEN, a held deep record cut by a stop request only in
-        // its written part (TAKE_LEN / TAKE_START / TAKE_REF; read once READY comes): the display window tells which of its rows are stale
+        // a running / held roll record is valid only up to TAKE_LEN, a held deep record cut by a
+        // stop request only in its written part (TAKE_LEN / TAKE_START / TAKE_REF; read once READY
+        // comes): the display window tells which of its rows are stale
         let roll = acq.roll(setup.sweep, setup.xy);
         let taken = self.taken.insert(Taken {
             claim,
@@ -185,7 +192,8 @@ impl CsvIo {
             roll,
             at: setup.place(),
         });
-        // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe attenuation').
+        // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe
+        // attenuation').
         let amp = wanted.probe & fpgamap::user::AMP != 0;
         let probe = fpgamap::user::tag_factor(wanted.probe);
         let vdiv = u64::from(fpgamap::fe::vdiv_uv(setup.ch[ch].range)) * u64::from(probe);
@@ -198,7 +206,8 @@ impl CsvIo {
             period_ps: meas.and_then(|u| u.period_ps(rate)),
             pkpk_uv: meas
                 .map(|u| measure::milli_code_to_uv(i64::from(u.levels.pkpk()) * 1000, vdiv)),
-            // codes count from the screen centre; GND sits at code `pos` (1 px = 1 code, start.rs Y_POS 0).
+            // codes count from the screen centre; GND sits at code `pos` (1 px = 1 code, start.rs
+            // Y_POS 0).
             mean_uv: meas.map(|u| {
                 measure::milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv)
             }),
@@ -209,18 +218,20 @@ impl CsvIo {
             interval_ps: rows.interval_ps,
             samples: &[],
         };
-        // A held K32 / K64 record exports whole (crate::csv_text::RecordExport), every other save the
-        // display window
+        // A held K32 / K64 record exports whole (crate::csv_text::RecordExport), every other save
+        // the display window
         let held =
             rec.stopped || fpgamap::start::held(rec, setup, fpga.read_row(fpgamap::regs::STATUS));
         self.record = (matches!(acq.depth, fpgamap::acq::Depth::K32 | fpgamap::acq::Depth::K64)
             && held)
             .then(|| RecordExport::new(&acq, roll, ch));
         if self.record.is_some() {
-            self.csv.interval_ps = crate::csv_text::record_interval_ps(&acq); // one row = one sample (PEAK: the minimum or maximum of a pair)
+            // one row = one sample (PEAK: the minimum or maximum of a pair)
+            self.csv.interval_ps = crate::csv_text::record_interval_ps(&acq);
         }
-        // a triggered hold with no record (FPGA stopped, no DONE record): 'No data' at once, no take and no READY
-        // deadline; a held roll record (scan = roll of the setup, as start.rs writes SCAN) is taken
+        // a triggered hold with no record (FPGA stopped, no DONE record): 'No data' at once, no
+        // take and no READY deadline; a held roll record (scan = roll of the setup, as start.rs
+        // writes SCAN) is taken
         let took = match self.record.as_mut() {
             Some(record) => record.take(&mut *fpga, &mut taken.claim),
             None => {
@@ -246,7 +257,8 @@ impl CsvIo {
         self.save.outcome(note, ms, SaveTail::Bytes(len))
     }
 
-    /// A whole-record export's take released (once); every take writes its own window, so none is written back.
+    /// A whole-record export's take released (once); every take writes its own window, so none is
+    /// written back.
     fn end_take<B: Bus>(&mut self, fpga: &mut B) {
         if let Some(mut rec) = self.record.take() {
             rec.end(&mut *fpga);
@@ -255,7 +267,8 @@ impl CsvIo {
 
     /// Early end of a save as `note` (record changed, save deadline): the take released (a
     /// window-path take still without READY, or a whole-record one); with no file of this save
-    /// yet = `finish` at once; from Free / Write on = FileSave::abandon, the file removed in a later granted lend.
+    /// yet = `finish` at once; from Free / Write on = FileSave::abandon, the file removed in a
+    /// later granted lend.
     #[inline(never)]
     fn end_early<B: Bus>(&mut self, fpga: &mut B, note: FileResult, ms: u32) -> Option<Outcome> {
         if self.save.reading() && self.record.is_none() {
@@ -383,7 +396,8 @@ impl CsvIo {
         });
         fpgamap::window::release(&mut *fpga);
         if rows.peak {
-            // Zip = (max, min) per group; the rows are (min, max), as a whole PEAK record holds them.
+            // Zip = (max, min) per group; the rows are (min, max), as a whole PEAK record holds
+            // them.
             for pair in s[..rows.rows].as_chunks_mut::<2>().0 {
                 pair.swap(0, 1);
             }

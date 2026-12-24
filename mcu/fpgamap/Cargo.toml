@@ -19,6 +19,8 @@ fpga-model = { path = "../fpga-model" }
 scope-core = { path = "../scope-core", features = ["test-support"] }
 
 [features]
+# the test helpers of scope-core for the files tests, never in the fw
+test-support = ["scope-core/test-support"]
 # what only the console debug commands need (shadow/debug_reads.rs, RAW FFT runs); hds307s-fw forwards its own debug-cmds
 debug-cmds = []
 # the step time counters of LOOP READY? / LOOP SUMS? (shadow/step_times.rs); hds307s-fw forwards its own debug-deep

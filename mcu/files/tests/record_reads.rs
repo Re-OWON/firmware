@@ -84,7 +84,8 @@ fn check(what: &str, got: &[String], want: &[String]) {
     }
 }
 
-/// DUAL, 32768 elements round the whole ring from element 5000 on, trigger at N / 2: row k of a channel = its sample k.
+/// DUAL, 32768 elements round the whole ring from element 5000 on, trigger at N / 2: row k of a
+/// channel = its sample k.
 #[test]
 fn csv_of_each_channel_of_a_dual_record() {
     let a = deep(Depth::K32, [true, true], AcqMode::Sample);
@@ -96,9 +97,10 @@ fn csv_of_each_channel_of_a_dual_record() {
     }
 }
 
-/// SINGLE, 65536 samples = the whole ring, trigger element 16384: the trigger is sample 32768 + lane and the window starts
-/// 32768 samples before it, so row k = sample k + lane. One row less than samples: with lane 1 the last one would be the
-/// oldest sample again. A cluster ends anywhere in a row, so a word is split between two clusters many times.
+/// SINGLE, 65536 samples = the whole ring, trigger element 16384: the trigger is sample 32768 +
+/// lane and the window starts 32768 samples before it, so row k = sample k + lane. One row less
+/// than samples: with lane 1 the last one would be the oldest sample again. A cluster ends anywhere
+/// in a row, so a word is split between two clusters many times.
 #[test]
 fn csv_of_a_single_record() {
     for (ch_on, ch) in [([true, false], 0), ([false, true], 1)] {
@@ -126,8 +128,9 @@ fn csv_of_a_peak_record() {
     }
 }
 
-/// Stopped before the trigger: the file holds the samples that were written, from the oldest one on. The window is placed a
-/// second time (from the end of the record), then a third time on the written part; the record is taken once.
+/// Stopped before the trigger: the file holds the samples that were written, from the oldest one
+/// on. The window is placed a second time (from the end of the record), then a third time on the
+/// written part; the record is taken once.
 #[test]
 fn csv_of_a_record_without_a_trigger() {
     let a = deep(Depth::K32, [true, true], AcqMode::Sample);

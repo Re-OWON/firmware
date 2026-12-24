@@ -55,7 +55,7 @@ fnlines	mcu/dmm/src/lib.rs	decode	104
 fnlines	mcu/fat/src/tests_clusters.rs	works	102
 fnlines	mcu/fat/src/tests_garbage_journal.rs	journal_replay_mutated_and_random	187
 fnlines	mcu/fpga-model/src/trigger.rs	clock	139
-fnlines	mcu/fpgamap/src/csv.rs	cut_deep_record_exports_written_rows_only	159
+fnlines	mcu/files/src/csv_text.rs	cut_deep_record_exports_written_rows_only	159
 fnlines	mcu/fpgamap/src/shadow_tests.rs	overlap_16k_deferred_last_read_equals_inline	122
 fnlines	mcu/fpgamap/src/shadow_tests.rs	overlap_compute_starts_in_the_carriers_measure_1_wait	105
 fnlines	mcu/fpgamap/src/shadow_tests.rs	overlap_fft_pops_wait_for_the_pending_compute	120

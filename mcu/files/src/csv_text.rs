@@ -157,9 +157,10 @@ impl Csv<'_> {
         Ok(())
     }
 
-    /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF; the one row format of both export
-    /// paths (`write` and `RecordExport`).
-    // Cold (CSV save only): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
+    /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF; the one row
+    /// format of both export paths (`write` and `RecordExport`).
+    // Cold (CSV save only): placed by fw/memory.x in the slow region, kept out of the fast-flash
+    // hot patterns (fw/memory.x).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn row(&self, w: &mut dyn Write, i: u32, code: i8, dec: u32) -> fmt::Result {
@@ -171,7 +172,8 @@ impl Csv<'_> {
     /// Bytes of the whole file.
     #[expect(
         clippy::len_without_is_empty,
-        reason = "len is the byte length of the whole file, not the element count of a collection; an is_empty would have no caller"
+        reason = "len is the byte length of the whole file, not an element count; an is_empty \
+                  would have no caller"
     )]
     pub fn len(&self) -> u32 {
         let mut s = Sink { pos: 0, offset: u32::MAX, out: &mut [], copied: 0 };
@@ -179,7 +181,8 @@ impl Csv<'_> {
         s.pos
     }
 
-    /// Copy file bytes [offset, offset + out.len()) into `out`; returns the bytes copied (< out.len() at the end).
+    /// Copy file bytes [offset, offset + out.len()) into `out`; returns the bytes copied (<
+    /// out.len() at the end).
     pub fn fill(&self, offset: u32, out: &mut [u8]) -> usize {
         let mut s = Sink { pos: 0, offset, out, copied: 0 };
         let _ = self.write(&mut s);
@@ -187,12 +190,13 @@ impl Csv<'_> {
     }
 }
 
-/// Points, rows and row interval of the display-window CSV (deep-depth the file is the display window, <= WIN_MAX
-/// points; every save except a held K32 / K64 record, which exports the whole record: `RecordExport`).
-/// Zip windows hold (max, min) pairs: one row per pair (the mean), with Peak detect (`peak`) two (the minimum, then the
-/// maximum); the interval = the screen span (DIVS divisions) / rows. INTERP windows: the v3 FPGA reads them as
-/// PASS (no INTERP read-out), so the file holds the window's raw samples (span(), from win_start), one row each at the
-/// sample interval (unit rows = win_len at span / win_len labelled 300 raw samples as 60 ns at 5 ns/div).
+/// Points, rows and row interval of the display-window CSV (deep-depth the file is the display
+/// window, <= WIN_MAX points; every save except a held K32 / K64 record, which exports the whole
+/// record: `RecordExport`). Zip windows hold (max, min) pairs: one row per pair (the mean), with
+/// Peak detect (`peak`) two (the minimum, then the maximum); the interval = the screen span (DIVS
+/// divisions) / rows. INTERP windows: the v3 FPGA reads them as PASS (no INTERP read-out), so the
+/// file holds the window's raw samples (span(), from win_start), one row each at the sample
+/// interval (unit rows = win_len at span / win_len labelled 300 raw samples as 60 ns at 5 ns/div).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowRows {
     pub n: usize,
@@ -240,12 +244,15 @@ impl WindowRows {
         self.raw_window(win)
     }
 
-    /// The read points of this CSV take of display window `win` that hold no written sample, as (head, tail) for
-    /// `valid_samples` (`Partial::mask` of the written part `part`, `take::read_part` at the take's READY): a roll
-    /// record (running or held) = (`Window::roll_miss`, 0); a held deep record cut by a stop request = `Window::cut_mask`
-    /// (a complete or whole record = (0, 0)). An INTERP window's CSV holds its raw samples
-    /// (`window_rows`: n PASS points from its first sample), so its cut mask is the one of that PASS window.
-    // Cold (once per CSV save): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
+    /// The read points of this CSV take of display window `win` that hold no written sample, as
+    /// (head, tail) for `valid_samples` (`Partial::mask` of the written part `part`,
+    /// `take::read_part` at the take's READY): a roll record (running or held) =
+    /// (`Window::roll_miss`, 0); a held deep record cut by a stop request = `Window::cut_mask` (a
+    /// complete or whole record = (0, 0)). An INTERP window's CSV holds its raw samples
+    /// (`window_rows`: n PASS points from its first sample), so its cut mask is the one of that
+    /// PASS window.
+    // Cold (once per CSV save): placed by fw/memory.x in the slow region, kept out of the
+    // fast-flash hot patterns (fw/memory.x).
     #[inline(never)]
     pub fn mask(
         &self,
@@ -284,7 +291,8 @@ pub fn window_rows(acq: &fpgamap::acq::Acq) -> WindowRows {
 /// Most FIFO pops (= samples) of one main-loop pass of a whole-record export (`RecordExport::fill`
 /// of one cluster), as many as the window path pops in its one pass.
 pub const PASS_SAMPLES: u32 = fpgamap::window::WIN_MAX as u32;
-/// Longest row text: a 5-digit index (rows <= 65536), ',', a signed fixed-point i64 (<= 21 characters), CRLF.
+/// Longest row text: a 5-digit index (rows <= 65536), ',', a signed fixed-point i64 (<= 21
+/// characters), CRLF.
 pub const ROW_MAX: usize = 32;
 /// One row's text (`Csv::row` into a fixed buffer; a longer row cannot happen, `ROW_MAX`).
 #[derive(Clone, Copy)]
@@ -314,13 +322,15 @@ impl Write for RowBuf {
 /// its window placed again first, take::placed_part; a part that starts after the first sample of
 /// the record gets take::part_window(lo, hi - lo) + one CMD_REWINDOW, then READY again); `fill`
 /// reads the rows; `end` = the one CMD_RELEASE (only while claimed). A FIFO word holds one sample
-/// of each channel, in SINGLE two samples of the one channel (`sample`); a PEAK record's samples are
-/// the minimum and the maximum of a pair in turn. At most PASS_SAMPLES pops per `fill` of one 4096-byte
-/// cluster: a row is one sample and >= 8 bytes (<= 512 rows; test `record_fill_pops_per_cluster`).
+/// of each channel, in SINGLE two samples of the one channel (`sample`); a PEAK record's samples
+/// are the minimum and the maximum of a pair in turn. At most PASS_SAMPLES pops per `fill` of one
+/// 4096-byte cluster: a row is one sample and >= 8 bytes (<= 512 rows; test
+/// `record_fill_pops_per_cluster`).
 pub struct RecordExport {
     /// The exported channel.
     ch: usize,
-    /// Where the FPGA places the windows of this export (`Place`; changed by a record without a trigger).
+    /// Where the FPGA places the windows of this export (`Place`; changed by a record without a
+    /// trigger).
     at: fpgamap::window::Place,
     /// SINGLE: the second sample of the last word popped, not read yet.
     second: Option<i8>,
@@ -354,8 +364,8 @@ enum Phase {
     Write,
 }
 
-/// The time of one row of a whole-record export: one sample (1 / rate; a PEAK pair = two samples, two rows), so rows x
-/// interval = the record time.
+/// The time of one row of a whole-record export: one sample (1 / rate; a PEAK pair = two samples,
+/// two rows), so rows x interval = the record time.
 pub fn record_interval_ps(acq: &fpgamap::acq::Acq) -> u64 {
     sample_ps(acq)
 }
@@ -415,8 +425,8 @@ impl RecordExport {
         self.claimed
     }
 
-    /// Whole-record PASS window + CMD_TAKE (window::take_record, the ROLL row of `new`): false = no record
-    /// held, nothing taken.
+    /// Whole-record PASS window + CMD_TAKE (window::take_record, the ROLL row of `new`): false = no
+    /// record held, nothing taken.
     #[inline(never)]
     pub fn take<B: fpgamap::Bus>(
         &mut self,
@@ -501,8 +511,8 @@ impl RecordExport {
         }
     }
 
-    /// The next sample of the exported channel: its byte of a FIFO word {CH2, CH1}; in SINGLE a word holds two samples
-    /// of the one channel, the low byte first.
+    /// The next sample of the exported channel: its byte of a FIFO word {CH2, CH1}; in SINGLE a
+    /// word holds two samples of the one channel, the low byte first.
     #[inline(always)]
     fn sample<B: fpgamap::Bus>(&mut self, bus: &mut B) -> i8 {
         if let Some(second) = self.second.take() {
@@ -548,8 +558,8 @@ impl RecordExport {
         n
     }
 
-    /// End of the export on every exit: CMD_RELEASE once (while claimed). Every take writes its own window, so there is
-    /// none to write back.
+    /// End of the export on every exit: CMD_RELEASE once (while claimed). Every take writes its own
+    /// window, so there is none to write back.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn end<B: fpgamap::Bus>(&mut self, bus: &mut B) {
@@ -645,7 +655,10 @@ mod tests {
             ..base(&[1])
         };
         let t = text(&c);
-        assert!(t.contains("Frequency\t\t\t  :,?\r\nPeriod \t\t\t  :,?\r\nPK-PK\t\t\t\t  :,?\r\nAverage\t\t\t  :,?\r\n"));
+        assert!(t.contains(
+            "Frequency\t\t\t  :,?\r\nPeriod \t\t\t  :,?\r\n\
+             PK-PK\t\t\t\t  :,?\r\nAverage\t\t\t  :,?\r\n"
+        ));
         assert!(t.starts_with("Channel\t\t\t  :,CH2\r\n"));
         assert!(t.ends_with("index,CH2_Voltage(V)\r\n0,0.04\r\n"));
     }
@@ -712,9 +725,9 @@ mod tests {
         assert!(c.len() < 4 * 4096, "1000 points fit 4 clusters: {}", c.len());
     }
 
-    /// A running roll record exports its written rows only. The stale rows (an earlier fill, here code 127 =
-    /// '5.08') never reach the text: take_len 0 = no data row, partial = the written tail, full = every row; Zip pairs
-    /// are dropped whole.
+    /// A running roll record exports its written rows only. The stale rows (an earlier fill, here
+    /// code 127 = '5.08') never reach the text: take_len 0 = no data row, partial = the written
+    /// tail, full = every row; Zip pairs are dropped whole.
     #[test]
     fn roll_record_exports_written_rows_only() {
         use fpgamap::acq::{Acq, Depth};
@@ -777,9 +790,10 @@ mod tests {
     }
 
     /// A cut ZIP record's CSV keeps exactly the rows (one row = one (max, min) pair) whose
-    /// bin [first + r x zip, first + (r + 1) x zip) lies inside the written samples, over `window::zip_cut_cases`
-    /// (every ZIP timebase of K32 DUAL / PEAK and K64 SINGLE, win_len 600 and others, ends of every kind);
-    /// the bin is tested against the written samples, not against `cut_mask`.
+    /// bin [first + r x zip, first + (r + 1) x zip) lies inside the written samples, over
+    /// `window::zip_cut_cases` (every ZIP timebase of K32 DUAL / PEAK and K64 SINGLE, win_len 600
+    /// and others, ends of every kind); the bin is tested against the written samples, not against
+    /// `cut_mask`.
     #[test]
     fn cut_zip_record_exports_whole_bins_only() {
         use fpgamap::window::zip_cut_cases;
@@ -863,7 +877,8 @@ mod tests {
                 let wr = window_rows(&a);
                 let (lo_ps, hi_ps) = Window::h_range_ps(&a);
                 for win in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
-                    // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw sample first + j
+                    // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw
+                    // sample first + j
                     let (first, n) = (i64::from(win.first()), wr.n as i64);
                     let span =
                         if let Mode::Interp(_) = win.mode { n } else { i64::from(win.span()) };
@@ -894,7 +909,8 @@ mod tests {
                             let t = text(&base(kept));
                             assert!(!t.contains("5.08"), "{ctx}: stale row in the file");
                             let written = rows.iter().filter(|&&c| c == 1).count();
-                            // at most one written row (Peak detect: pair) dropped at each edge (rounding of the point mask)
+                            // at most one written row (Peak detect: pair) dropped at each edge
+                            // (rounding of the point mask)
                             assert!(
                                 kept.len() + if wr.peak { 4 } else { 2 } >= written || written == 0,
                                 "{ctx}: {} of {written} kept",
@@ -961,8 +977,8 @@ mod tests {
                 assert_eq!(wr.mask(&a, &win, part), (0, 0), "{a:?} {win:?}");
             }
         }
-        // 16384 elements round the ring, the trigger element 8192 of them: the trigger is sample 16384 or 16385 and at
-        // least 16384 samples are before it, 16383 from it on
+        // 16384 elements round the ring, the trigger element 8192 of them: the trigger is sample
+        // 16384 or 16385 and at least 16384 samples are before it, 16383 from it on
         let full =
             fpgamap::window::TakenRecord { len: 16384, start: 0, reference: 8192, triggered: true };
         assert_eq!(Partial::of(&single(Depth::K32), false, || full), cut_part((0, 32767)));
@@ -980,8 +996,9 @@ mod tests {
         assert_eq!(wr.mask(&r, &win, Partial::Roll { take_len: 100 }), (win.roll_miss(&r, 100), 0));
     }
 
-    /// Deep-depth a K32 zip window exports the display window: rows = win_len / 2, and the row interval = zip
-    /// samples at the K32 rate (exact at every K32 zip timebase); the same for K64 (one channel).
+    /// Deep-depth a K32 zip window exports the display window: rows = win_len / 2, and the row
+    /// interval = zip samples at the K32 rate (exact at every K32 zip timebase); the same for K64
+    /// (one channel).
     #[test]
     fn k32_zip_window_rows() {
         use fpgamap::acq::{Acq, Depth};
@@ -1008,8 +1025,9 @@ mod tests {
     }
 
     /// Unit an INTERP timebase exports the raw samples of the window (the FPGA reads it as PASS) at
-    /// the sample interval: at 5 ns/div K4 CH1 only (250 MSa/s) rows x interval is within one sample (4 ns) of the
-    /// screen's 60 ns; the same for every INTERP acquisition (one sample of the 12-division span).
+    /// the sample interval: at 5 ns/div K4 CH1 only (250 MSa/s) rows x interval is within one
+    /// sample (4 ns) of the screen's 60 ns; the same for every INTERP acquisition (one sample of
+    /// the 12-division span).
     #[test]
     fn interp_window_rows_are_samples() {
         use fpgamap::acq::{Acq, Depth, tb_ns};
@@ -1054,9 +1072,10 @@ mod tests {
         assert!(seen >= 2);
     }
 
-    /// The whole-record export reads through the shared take model (fpga-model Take): one record held (STOPPED |
-    /// DONE_ANY), each claim / re-window pops from the written window, a pop without a READY claim fails the test; the
-    /// CMD_TAKE / CMD_REWINDOW / CMD_RELEASE writes and the FIFO pops are counted.
+    /// The whole-record export reads through the shared take model (fpga-model Take): one record
+    /// held (STOPPED | DONE_ANY), each claim / re-window pops from the written window, a pop
+    /// without a READY claim fails the test; the CMD_TAKE / CMD_REWINDOW / CMD_RELEASE writes and
+    /// the FIFO pops are counted.
     type RecBus = fpga_model::RegFile<fpga_model::Take>;
 
     fn rec_bus(record: Record) -> RecBus {
@@ -1091,8 +1110,9 @@ mod tests {
         )
     }
 
-    /// One whole-record save as files::csv runs it (take, READY, one cluster per pass, end), on `bus`;
-    /// `stop_after` = the record changes after that many clusters (files::csv: same_record false -> end).
+    /// One whole-record save as files::csv runs it (take, READY, one cluster per pass, end), on
+    /// `bus`; `stop_after` = the record changes after that many clusters (files::csv: same_record
+    /// false -> end).
     struct Saved {
         file: std::vec::Vec<u8>,
         rows: u32,
@@ -1204,12 +1224,13 @@ mod tests {
         time(&mut t, record_interval_ps(&k32)).unwrap();
         t.push(' ');
         time(&mut t, record_interval_ps(&k64)).unwrap();
-        assert_eq!(t, "8.00nS 16.00nS"); // K32 DUAL 125 MSa/s, K64 SINGLE 62.5 MSa/s at these timebases
+        // K32 DUAL 125 MSa/s, K64 SINGLE 62.5 MSa/s at these timebases
+        assert_eq!(t, "8.00nS 16.00nS");
         assert_eq!((k32.rate_milli_sps(), k64.rate_milli_sps()), (125_000_000_000, 62_500_000_000));
     }
 
-    /// A record of `n` samples: code 127 ('5.08' at 40 mV per code) outside the written samples [lo, hi), a ramp
-    /// within [-100, 100] inside.
+    /// A record of `n` samples: code 127 ('5.08' at 40 mV per code) outside the written samples
+    /// [lo, hi), a ramp within [-100, 100] inside.
     fn written_record(n: usize, lo: usize, hi: usize) -> std::vec::Vec<i8> {
         (0..n)
             .map(
@@ -1218,9 +1239,10 @@ mod tests {
             .collect()
     }
 
-    /// A held K32 record exports its written samples only, index from 0: a deep record cut by a stop
-    /// request (with its trigger, and before it) and a held roll record (`Plan::set_partial`: its last
-    /// `roll_filled` samples); rows = written samples, the text = `Csv` over exactly those samples, no stale row.
+    /// A held K32 record exports its written samples only, index from 0: a deep record cut by a
+    /// stop request (with its trigger, and before it) and a held roll record (`Plan::set_partial`:
+    /// its last `roll_filled` samples); rows = written samples, the text = `Csv` over exactly those
+    /// samples, no stale row.
     #[test]
     fn record_export_cut_and_roll_rows_are_the_written_samples() {
         use fpgamap::acq::{Acq, Depth};
@@ -1243,8 +1265,8 @@ mod tests {
             lp: 0,
         };
         assert!(cut.deep() && !cut.peak_active() && roll.roll(fpgamap::acq::Sweep::Auto, false));
-        // (acq, roll, triggered, written [lo, hi)): DUAL, an element is a sample; the trigger is sample 16384. Without a
-        // trigger the record ends where its last element is.
+        // (acq, roll, triggered, written [lo, hi)): DUAL, an element is a sample; the trigger is
+        // sample 16384. Without a trigger the record ends where its last element is.
         let depth = 32768usize;
         let cases = [
             (cut, false, true, (depth - 21_000, depth - 1_000)),
@@ -1265,7 +1287,8 @@ mod tests {
             );
             assert_eq!(bus.pops as usize, hi - lo, "{acq:?}: the samples before lo are not read");
         }
-        // the record_part rule = the Plan's rules (set_partial): clamped to the record, saturated take_len
+        // the record_part rule = the Plan's rules (set_partial): clamped to the record, saturated
+        // take_len
         assert_eq!(record_part(&cut, cut_part((0, 32768))), (0, 32768), "complete deep record");
         assert_eq!(
             record_part(&cut, cut_part((-232, 32000))),
@@ -1285,8 +1308,8 @@ mod tests {
     }
 
     /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, PEAK bytes minimum
-    /// first, meas_stream::Timing::with_pairs) exports every sample, two rows per pair: rows = depth,
-    /// rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
+    /// first, meas_stream::Timing::with_pairs) exports every sample, two rows per pair: rows =
+    /// depth, rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
     #[test]
     fn record_export_peak_rows_are_min_and_max() {
         use fpgamap::acq::{Acq, Depth};
@@ -1321,7 +1344,8 @@ mod tests {
             "rows x interval = record time"
         );
         // cut PEAK: [lo, hi) in whole pairs
-        // elements [lo, hi), the trigger element is 8192; without a trigger the record ends at its last element
+        // elements [lo, hi), the trigger element is 8192; without a trigger the record ends at its
+        // last element
         for (lo, hi, triggered) in
             [(6_050usize, 16_051usize, true), (16_284, 16_384, false), (0, 16_377, true)]
         {

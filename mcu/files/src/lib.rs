@@ -83,9 +83,10 @@ pub trait Lend: fat::Disk {
 /// long -> 'Busy'.
 pub const LEND_DEADLINE_MS: u32 = 3_000;
 
-/// Total-save deadline: a save still running this long after its request ends as 'Busy' (the partial file removed as on every early end), so no step can hold the take for
-/// ever. The longest K64 export (one cluster a pass, every row ROW_MAX bytes) stays below it at 300
-/// ms a pass (test `save_deadline_covers_a_k64_export`).
+/// Total-save deadline: a save still running this long after its request ends as 'Busy' (the
+/// partial file removed as on every early end), so no step can hold the take for ever. The longest
+/// K64 export (one cluster a pass, every row ROW_MAX bytes) stays below it at 300 ms a pass (test
+/// `save_deadline_covers_a_k64_export`).
 /// HYPOTHESIS: one pass with a 4 KB sector write is under 300 ms; LOOP? during an export shows it.
 pub const SAVE_DEADLINE_MS: u32 = 180_000;
 

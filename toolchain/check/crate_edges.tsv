@@ -30,6 +30,7 @@ files	dmm	dep
 files	fat	dep
 files	fpga-model	dev
 files	fpgamap	dep
+files	fpgamap	dev
 files	settings	dep
 fpga-model	regs	dep
 fpga-model	testdata/recorded	dev

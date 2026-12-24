@@ -12,6 +12,7 @@ fpgamap = { path = "../fpgamap" }
 settings = { path = "../settings" }
 
 [dev-dependencies]
+fpgamap = { path = "../fpgamap", features = ["test-support"] }
 fpga-model = { path = "../fpga-model" }
 
 [lints]
