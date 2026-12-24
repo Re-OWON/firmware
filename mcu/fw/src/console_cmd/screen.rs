@@ -250,7 +250,7 @@ pub(crate) struct BusWriteResult {
 
 /// X2 gate 'parallel pair-read loop (0 torn pairs)': CH1 frequency events/ticks (32-bit snapshot pairs, high word
 /// first) read while a band push runs. With a steady generator signal ticks / events (= clocks per period) is constant
-/// up to the counter quantisation. The pair is read by stats_regs::read_freq_pair (a window end between events and ticks
+/// up to the counter quantisation. The pair is read by stats_regs::read_stats (a window end between events and ticks
 /// = retry), so a q outlier left = a 32-bit value torn across two snapshots (only when the high word
 /// differs between the two snapshots; ticks_max >= 0x10000 shows the high word is in play). The host judges q_min/q_max.
 #[derive(Default)]
@@ -268,7 +268,8 @@ impl PairReads {
     pub(crate) fn read(&mut self, fpga: &mut impl fpgamap::Bus) {
         // the product read (interface v3: snapshot strobe, then the CH1 rows), so the gate judges what MEAS uses
         fpgamap::stats_regs::snap_stats(&mut *fpga);
-        let (events, ticks) = fpgamap::stats_regs::read_freq_pair(&mut *fpga, 0);
+        let fpgamap::measure::StatsRaw { events, ticks } =
+            fpgamap::stats_regs::read_stats(&mut *fpga, 0);
         if self.count == 0 {
             (self.q_min, self.ticks_min) = (u32::MAX, u32::MAX);
         }

@@ -32,6 +32,7 @@ pub mod image;
 pub mod lock;
 pub mod phase;
 pub mod refwave;
+pub mod screen_wait;
 pub mod shadow;
 /// Test model of the compositor's span port (fpgamap tests; ui tests via the `span-port-model` feature).
 #[cfg(any(test, feature = "span-port-model"))]

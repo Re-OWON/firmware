@@ -21,14 +21,8 @@ pub fn snap_stats<B: Bus>(bus: &mut B) {
 }
 
 /// Reciprocal-counter pair (events, ticks) of channel `ch` from the last snap_stats.
-pub fn read_freq_pair<B: Bus>(bus: &mut B, ch: usize) -> (u32, u32) {
-    (bus.read32(regs::EVENTS_CH[ch & 1]), bus.read32(regs::TICKS_CH[ch & 1]))
-}
-
-/// Counter of channel `ch` from the last snap_stats.
 pub fn read_stats<B: Bus>(bus: &mut B, ch: usize) -> StatsRaw {
-    let (events, ticks) = read_freq_pair(bus, ch);
-    StatsRaw { events, ticks }
+    StatsRaw { events: bus.read32(regs::EVENTS_CH[ch & 1]), ticks: bus.read32(regs::TICKS_CH[ch & 1]) }
 }
 
 #[cfg(test)]

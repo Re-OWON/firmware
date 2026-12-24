@@ -20,7 +20,7 @@ pub enum ScanEntry {
 /// What is going on at the entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScanBusy {
-    /// An SCPI `CHn?` screen wait is open (fpgamap start::ScreenWait, open while its record is taken).
+    /// An SCPI `CHn?` screen wait is open (fpgamap screen_wait::ScreenWait, open while its record is taken).
     pub screen_wait: bool,
     /// A CSV file save is running (fw csv_io::CsvIo::active).
     pub csv: bool,

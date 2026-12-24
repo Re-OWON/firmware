@@ -277,7 +277,7 @@ pub(crate) struct UsbState {
     /// CDC bytes not fed yet (the console's own suspended SCPI line stops the feed; the rest waits in `buffer`)
     pub(crate) cdc_pos: usize,
     pub(crate) cdc_len: usize,
-    pub(in crate::pass) screen_wait: fpgamap::start::ScreenWait<'static>,
+    pub(in crate::pass) screen_wait: fpgamap::screen_wait::ScreenWait<'static>,
     pub(crate) cdc_tx: &'static mut crate::cdc_tx::TxQueue,
     /// host block-write count seen last pass and the ms it last changed.
     pub(in crate::pass) host_writes: u32,
