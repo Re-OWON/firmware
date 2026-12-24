@@ -1262,7 +1262,7 @@ mod tests {
                         f_wins.push(window);
                     }
                 }
-                Step::WaitReady => plan.set_partial(&acq, crate::start::Partial::Roll { take_len }),
+                Step::WaitReady => plan.set_partial(acq, crate::start::Partial::Roll { take_len }),
                 Step::Pop {
                     purpose: Purpose::Measure,
                     lanes: [Some(Ch1), None],
