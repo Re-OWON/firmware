@@ -395,13 +395,13 @@ pub(crate) fn selfcal_cell(name: &[u8]) -> Option<u8> {
 /// `SCAL SET` arguments: `<1|2> <range 0..15> <LO|HI|BW|MI> <code>`, code signed (-4096..4096; the legal limit per cell is
 /// the fw's check).
 #[inline(never)]
-pub(crate) fn selfcal_set(s: &[u8]) -> Option<Action> {
+pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
     let mut it = Words::loose(s);
     let ch = channel(it.next()?)?;
     let range = it.num(0, 15)? as u8;
     let end = selfcal_cell(it.next()?).filter(|&e| e != 3)?; // AD is measured only
     let code = signed(it.next()?, 4096)? as i16;
-    it.end().then_some(Action::Selfcal(SelfcalCmd::SelfCalSet { ch, range, end, code }))
+    it.end().then_some(SelfcalCmd::SelfCalSet { ch, range, end, code })
 }
 
 /// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math (prep) / 4 CH1+CH2
@@ -446,6 +446,115 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
         peaks: false,
         dbv: false,
     })
+}
+
+/// `S1W` arguments `<hex addr> <2..256 hex digits>`; the data stays in the line
+/// (`Console::payload`).
+pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd> {
+    let i = s.iter().position(|&b| b == b' ')?;
+    let (addr, data) = (hex(&s[..i])?, &s[i + 1..]);
+    let whole_bytes = !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * S1W_MAX;
+    (whole_bytes && data.iter().all(u8::is_ascii_hexdigit)).then_some(FlashCmd::Spi1Write(addr))
+}
+
+/// `REG` arguments `<register 0..255> <value 0..65535>`.
+pub(crate) fn reg_write(s: &[u8]) -> Option<ProbeCmd> {
+    let mut w = Words::strict(s);
+    let register = w.num(0, 255)? as u8;
+    let value = w.num(0, 65535)? as u16;
+    w.end().then_some(ProbeCmd::RegWrite(register, value))
+}
+
+/// Why `key_press` takes no key.
+pub(crate) enum KeyError {
+    /// No key name before the ` HOLD ` or the line end.
+    Name,
+    /// The hold time is no number in 1..=10000 ms.
+    Hold,
+}
+
+/// `KEY` arguments `<name>` or `<name> HOLD <1..10000 ms>`.
+pub(crate) fn key_press(s: &[u8]) -> Result<KeyCmd, KeyError> {
+    let mut w = Words::strict(s);
+    let name = w.next().unwrap_or_default();
+    let key = scope_core::key::Key::from_name(name).ok_or(KeyError::Name)?;
+    match w.tail().map(|t| t.split_at_checked(5)) {
+        None => Ok(KeyCmd::Key(key)),
+        Some(Some((word, ms))) if word.eq_ignore_ascii_case(lit!(b"HOLD ")) => dec(ms)
+            .filter(|ms| (1..=10000).contains(ms))
+            .map(|ms| KeyCmd::KeyHold(key, ms))
+            .ok_or(KeyError::Hold),
+        Some(_) => Err(KeyError::Name),
+    }
+}
+
+/// `SCAL?` arguments `<1|2> <cell>` as (channel, cell).
+pub(crate) fn selfcal_query(s: &[u8]) -> Option<(u8, u8)> {
+    let mut w = Words::strict(s);
+    Some((channel(w.next()?)?, selfcal_cell(w.tail()?)?))
+}
+
+/// `SCAL HALF?` arguments `<1|2> <range> [SWEEP]`.
+#[cfg(feature = "debug-deep")]
+pub(crate) fn half_gain_probe(s: &[u8]) -> Option<SelfcalCmd> {
+    use scope_core::fe::{RANGE_MAX, RANGE_MIN};
+    let mut w = Words::strict(s);
+    let ch = channel(w.next()?)?;
+    let range = w.num(u32::from(RANGE_MIN), u32::from(RANGE_MAX))? as u8;
+    match w.next() {
+        None => Some(SelfcalCmd::HalfProbe { ch, range }),
+        Some(t) if t.eq_ignore_ascii_case(lit!(b"SWEEP")) && w.end() => {
+            Some(SelfcalCmd::HalfSweep { ch, range })
+        }
+        Some(_) => None,
+    }
+}
+
+/// `SHADOWM?` arguments `<1|2>` or `<1|2> stats <0|1>`.
+pub(crate) fn shadow_meas(s: &[u8]) -> Option<ShadowCmd> {
+    let mut w = Words::strict(s);
+    let ch = channel(w.next()?)?;
+    match w.tail() {
+        None => Some(ShadowCmd::ShadowMeas(ch)),
+        Some(t) if t == lit!(b"stats 0") => Some(ShadowCmd::ShadowMeasStats(ch, 0)),
+        Some(t) if t == lit!(b"stats 1") => Some(ShadowCmd::ShadowMeasStats(ch, 1)),
+        Some(_) => None,
+    }
+}
+
+/// `RDUMP?` arguments `<1|2> H|W|R <page>|D <page>`.
+pub(crate) fn record_dump(s: &[u8]) -> Option<RecordCmd> {
+    let mut it = Words::loose(s);
+    let lane = channel(it.next()?)?;
+    let what = match it.next()? {
+        l if l == lit!(b"H") => Dump::Header,
+        l if l == lit!(b"W") => Dump::Written,
+        l if l == lit!(b"R") => Dump::Record(it.num(0, DUMP_PAGES_MAX)? as u16),
+        l if l == lit!(b"D") => Dump::Display(it.num(0, DUMP_PAGES_MAX)? as u16),
+        _ => return None,
+    };
+    it.end().then_some(RecordCmd::RecordDump { lane, what })
+}
+
+/// `RTAKE?` arguments `<1|2|12> <1..4>`.
+pub(crate) fn record_takes(s: &[u8]) -> Option<RecordCmd> {
+    let mut it = Words::loose(s);
+    let lanes = match it.next()? {
+        l if l == lit!(b"1") => [true, false],
+        l if l == lit!(b"2") => [false, true],
+        l if l == lit!(b"12") => [true, true],
+        _ => return None,
+    };
+    let reps = it.num(1, 4)? as u8;
+    it.end().then_some(RecordCmd::RecordTakes { lanes, reps })
+}
+
+/// `SREAD?` arguments `<sector> <page>`.
+pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd> {
+    let mut it = Words::loose(s);
+    let sector = it.num(0, SREAD_SECTORS - 1)? as u16;
+    let page = it.num(0, SREAD_PAGES - 1)? as u8;
+    it.end().then_some(FlashCmd::SectorRead { sector, page })
 }
 
 /// The one number parser of the grammar: unsigned decimal of 1..=10 digits that fits a u32, else None (checked, no

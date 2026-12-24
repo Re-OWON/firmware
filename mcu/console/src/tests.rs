@@ -1715,10 +1715,10 @@ fn fixed_text_replies_are_lit() {
     }
 }
 
-/// Keyword table: the first-match edges of the per-domain grammar, kept by the row order and
-/// `Step::Next` (a `GEN MOD..` that is no `GEN MOD` form goes on to `GEN `, a bad `SHADOWM?` goes
-/// on to the unknown reply, the two-part `REG` / `SCAL?` arguments keep their unsplit tail, double
-/// spaces stay empty words where they were).
+/// The first-match edges of the grammar: a `GEN MOD..` that is no `GEN MOD` form goes on to `GEN `,
+/// a
+/// bad `SHADOWM?` is an unknown command, the two-part `REG` / `SCAL?` arguments keep their unsplit
+/// tail, double spaces stay empty words where they were.
 #[test]
 fn table_first_match_edges() {
     let mut c = Console::new();

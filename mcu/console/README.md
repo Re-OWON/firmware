@@ -12,8 +12,8 @@ forms and replies are documented on the `Action` variants in `src/lib.rs`; the f
 | with the deep tail | `--features debug-deep` | every command |
 
 `debug-deep` (off in the unit image) holds every debug command that no host tool or script names (not toolchain/, not mcu/host/,
-not the unit finish scripts). A word a script starts to name moves to `debug-cmds` (rows in parse/table.rs, arms in
-parse.rs and in fw console_cmd/; tests src/tests_deep.rs). Built without it a deep command answers an `ERR` line.
+not the unit finish scripts). A word a script starts to name moves to `debug-cmds` (its row in parse/table.rs, its arm
+in fw console_cmd/; tests src/tests_words.rs, src/tests_deep.rs). Built without it a deep command answers an `ERR` line.
 
 Commands in debug-deep (`ERR` only in the default image):
 
