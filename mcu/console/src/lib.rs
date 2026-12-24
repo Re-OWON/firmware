@@ -24,9 +24,9 @@
 //!   Pages   SHADOWF? SHADOWR? SHADOWS? SHADOWC?
 //!   Flash   SREAD? S1ID? S1CRC? S1E S1W RELOAD
 //!   Scpi    SCPI
-//! Modules: parse.rs (the grammar interpreter `parse_line` + `build`, one arm per command) and
-//! parse/table.rs (the keyword table), args.rs (number and argument parsing), gate.rs (busy / hold
-//! rules), tx.rs (`TxQueue` / `ScpiReply`, the CDC transmit queue, kept in this crate on purpose);
+//! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
+//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules), tx.rs
+//! (`TxQueue` / `ScpiReply`, the CDC transmit queue, kept in this crate on purpose);
 //! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
 //! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
 //! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
