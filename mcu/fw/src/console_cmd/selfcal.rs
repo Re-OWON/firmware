@@ -208,7 +208,7 @@ fn half_gain_reply(
         GainAnswer::Done(Err(GainStop::GenChanged)) => out.say(gain(ch, Gain::GenChanged)),
         GainAnswer::Done(Err(GainStop::NoAcq)) => out.say(gain(ch, Gain::NoAcq)),
         GainAnswer::Busy => {
-            out.say(reply_lit(lit!(b"ERR SCAL GAIN: Self-cal, probe, autoset or sweep running")))
+            out.say(reply_lit(lit!(b"ERR SCAL GAIN: Self-cal, probe, autoset or sweep running")));
         }
         GainAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL GAIN: no cal"))),
         GainAnswer::GenOff => out.say(reply_lit(lit!(b"ERR SCAL GAIN: gen off"))),

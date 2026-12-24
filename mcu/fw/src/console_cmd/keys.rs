@@ -62,7 +62,8 @@ pub(super) fn console_keys(
     }
 }
 
-/// `ACQ [<tb>]`: start the acquisition with the user setup (a timebase re-clamps like a key change).
+/// `ACQ [<tb>]`: start the acquisition with the user setup (a timebase re-clamps like a key
+/// change).
 #[cfg_attr(target_os = "none", optimize(size))]
 fn acquire_reply(
     out: &mut Line,
