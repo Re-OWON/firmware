@@ -76,9 +76,9 @@ fn write_payload(path: &Path, out: &Path) {
 /// what does not fit there in the app region of the original bootloader, with the vectors that one looks for. The pages in
 /// between are the ones it overwrites.
 fn restorer_script(script: &str) -> String {
-    // ORIGINAL_APP_BASE
-    const ORIGINAL_APP: &str = "  ORIGINAL_APP : ORIGIN = 0x0800C800, LENGTH = 0x10000";
-    let regions = format!("APP : ORIGIN = 0x08006000, LENGTH = 8\n{ORIGINAL_APP}");
+    let base = "0x0800C800"; // ORIGINAL_APP_BASE
+    let original_app = format!("  ORIGINAL_APP : ORIGIN = {base}, LENGTH = 0x10000");
+    let regions = format!("APP : ORIGIN = 0x08006000, LENGTH = 8\n{original_app}");
     let placed = "\
 .app_vectors ORIGIN(APP) : { KEEP(*(.app_vectors)) } > APP
   .original_app ORIGIN(ORIGINAL_APP) : { KEEP(*(.original_app_vectors)) *(.text.*usb* .text.*rescue* .text.*3msc*) } > ORIGINAL_APP";

@@ -161,7 +161,7 @@ pub struct Offsets {
 impl Offsets {
     /// OFFSET_CHn value for a trim of `milli` codes of trace on channel `c`.
     pub fn trimmed(&self, c: usize, milli: i32) -> u16 {
-        let d = milli * self.span[c] / (2 * i32::from(crate::fe::POS_SPAN) * 1000);
+        let d = milli * self.span[c] / (2 * crate::fe::POS_SPAN * 1000);
         (i32::from(self.dac[c]) + d).clamp(0, 0xFFFF) as u16
     }
 }
