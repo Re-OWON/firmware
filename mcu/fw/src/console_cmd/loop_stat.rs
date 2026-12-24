@@ -7,6 +7,49 @@ use crate::{dma, stack_guard, usb};
 use console::reply::loop_stat as reply;
 use console::{Line, LoopCmd};
 
+/// `LOOP?`: the pass statistics, the stack, the USBD EP0 and FPGA event counters.
+#[cfg_attr(target_os = "none", optimize(size))]
+fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
+    let (free, total) = stack_guard::stack_free();
+    let s = &diag.loop_stat;
+    // EP0 events of the USBD interrupt since boot (usbd Ep0Counters): status
+    // ZLPs acked there, SETUPs, OUT packets without the SETUP flag and count != 0
+    let ep0 = usb::USBD.ep0_counters();
+    // FPGA events register 0x0F error bits read since boot, each shown up to 99999 (fields
+    // appended at the end): ev <fifo underrun>/<stream overrun>
+    out.say(reply::loop_status(&reply::LoopStatus {
+        count: s.count,
+        p99_us: s.percentile_bound_us(990),
+        over5ms: s.over5ms(),
+        max_us: s.max_us,
+        exempt: s.exempt,
+        exempt_max_us: s.exempt_max_us,
+        stack_free: free,
+        stack_total: total,
+        // last complete sweep (render + upload of ui::BANDS bands), its passes, slowest band.
+        sweep_us: ui.sweep.last_us,
+        sweep_passes: u32::from(ui.sweep.last_passes),
+        sweep_bands: u32::from(ui.sweep.last_bands),
+        sweep_max_band_us: ui.sweep.max_band_us,
+        push_errors: u32::from(ui.sweep.push_errors),
+        last_push_error: match ui.sweep.last_push_error {
+            None => "none",
+            Some(dma::DmaError::Length) => "length",
+            Some(dma::DmaError::Bus) => "bus",
+            Some(dma::DmaError::Timeout) => "timeout",
+        },
+        // slowest-pass source: slowest shadow poll + its step tag (shadow.rs step_tag), shadow share of the max pass
+        sh_max_us: diag.steps.max_us,
+        sh_max_tag: diag.steps.max_tag,
+        max_pass_sh_us: diag.max_pass_sh_us,
+        ep0_zlp: ep0.zlp_acks,
+        ep0_setup: ep0.setups,
+        ep0_out: ep0.out_without_setup,
+        ev: diag.events.shown(),
+        ev_by: diag.events.underrun_by_shown(),
+    }));
+}
+
 /// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / STAGES? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -18,46 +61,7 @@ pub(super) fn console_loop(
     diag: &mut DiagState,
 ) {
     match cmd {
-        LoopCmd::LoopStat => {
-            let (free, total) = stack_guard::stack_free();
-            let s = &diag.loop_stat;
-            // EP0 events of the USBD interrupt since boot (usbd Ep0Counters): status
-            // ZLPs acked there, SETUPs, OUT packets without the SETUP flag and count != 0
-            let ep0 = usb::USBD.ep0_counters();
-            // FPGA events register 0x0F error bits read since boot, each shown up to 99999 (fields
-            // appended at the end): ev <fifo underrun>/<stream overrun>
-            out.say(reply::loop_status(&reply::LoopStatus {
-                count: s.count,
-                p99_us: s.percentile_bound_us(990),
-                over5ms: s.over5ms(),
-                max_us: s.max_us,
-                exempt: s.exempt,
-                exempt_max_us: s.exempt_max_us,
-                stack_free: free,
-                stack_total: total,
-                // last complete sweep (render + upload of ui::BANDS bands), its passes, slowest band.
-                sweep_us: ui.sweep.last_us,
-                sweep_passes: u32::from(ui.sweep.last_passes),
-                sweep_bands: u32::from(ui.sweep.last_bands),
-                sweep_max_band_us: ui.sweep.max_band_us,
-                push_errors: u32::from(ui.sweep.push_errors),
-                last_push_error: match ui.sweep.last_push_error {
-                    None => "none",
-                    Some(dma::DmaError::Length) => "length",
-                    Some(dma::DmaError::Bus) => "bus",
-                    Some(dma::DmaError::Timeout) => "timeout",
-                },
-                // slowest-pass source: slowest shadow poll + its step tag (shadow.rs step_tag), shadow share of the max pass
-                sh_max_us: diag.steps.max_us,
-                sh_max_tag: diag.steps.max_tag,
-                max_pass_sh_us: diag.max_pass_sh_us,
-                ep0_zlp: ep0.zlp_acks,
-                ep0_setup: ep0.setups,
-                ep0_out: ep0.out_without_setup,
-                ev: diag.events.shown(),
-                ev_by: diag.events.underrun_by_shown(),
-            }));
-        }
+        LoopCmd::LoopStat => loop_status_reply(out, ui, diag),
         LoopCmd::LoopSteps => out.say(reply::numbers("STEPS", &diag.steps.step_us)),
         LoopCmd::LoopNs => out.say(reply::numbers("NS", &diag.steps.step_n)),
         #[cfg(feature = "debug-deep")]
