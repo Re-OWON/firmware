@@ -64,7 +64,7 @@ pub(super) fn console_loop(
         LoopCmd::Ns => out.say(reply::numbers("NS", &diag.steps.step_n)),
         #[cfg(feature = "debug-deep")]
         LoopCmd::Sums => {
-            let (rd, cons) = acq.shadow.meas_split_cycles(false);
+            let (rd, cons) = acq.shadow.meas_split_cycles();
             let per_ms = u64::from(clock::CYCLES_PER_MS);
             out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms))
         }
@@ -93,7 +93,7 @@ pub(super) fn console_loop(
                     k.max_cyc / (clock::CYCLES_PER_MS / 1000),
                 )
             };
-            let [first, rewin] = acq.shadow.ready_cycles(false);
+            let [first, rewin] = acq.shadow.ready_cycles();
             out.say(reply::ready(us(first), us(rewin)))
         }
         #[cfg(feature = "debug-deep")]
@@ -101,16 +101,12 @@ pub(super) fn console_loop(
         #[cfg(feature = "debug-deep")]
         LoopCmd::Bands => out.say(reply::numbers("BANDS", ui.sweep.band_us())),
         LoopCmd::Clear => {
-            diag.loop_stat = app::diag::LoopStat::new();
-            (diag.steps, diag.max_pass_sh_us) = (app::diag::StepStats::new(), 0);
-            diag.stages = app::diag::StageStats::new();
+            diag.clear_statistics();
             // The sweep diagnostics restart with the pass statistics (max_band_us was since boot)
             ui.sweep.clear_slowest();
             // The deferred-pass counter, the full-sweep counter and the wall time restart too
             ui.sweep.clear_deferred();
-            (diag.max_pass_sw_us, diag.max_sw_us) = (0, 0);
-            let _ = acq.shadow.meas_split_cycles(true);
-            let _ = acq.shadow.ready_cycles(true);
+            acq.shadow.clear_step_times();
             out.say(console::reply_lit(console::lit!(b"LOOP CLEARED")));
         }
         #[cfg(not(feature = "debug-deep"))]

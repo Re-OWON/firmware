@@ -337,11 +337,12 @@ pub(crate) fn init_diag(
                 // slowest pass
                 pass_sh_us: 0,
                 step_costs: app::shadow_loop::StepCosts::new(),
-                // per step tag (tags 0..=19, Compute n = 10 + n, 18 deferred compute, 19 span upload) since LOOP CLEAR:
+                // per step tag (fpgamap::shadow::StepTag) since LOOP CLEAR:
                 // slowest step (LOOP STEPS?), passes (LOOP NS?: where a shadow run's wall time goes), summed time (LOOP
                 // SUMS?, us); the slowest step overall + its tag (LOOP?)
                 steps: app::diag::StepStats::new(),
                 // per main_pass stage since LOOP CLEAR: cycles + calls (LOOP STAGES?)
+                #[cfg(feature = "debug-deep")]
                 stages: app::diag::StageStats::new(),
                 max_pass_sh_us: 0,
                 max_pass_sw_us: 0,

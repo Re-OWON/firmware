@@ -39,7 +39,7 @@ default = ["debug-cmds"]  # the unit image; the deep tail is off since 12-24 (3 
 debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds"]
 # The deep tail of the debug set: the words no host tool or script names (list and rule: console/Cargo.toml debug-deep). Off by default;
 # `--features debug-deep` builds an image with it. Implies debug-cmds.
-debug-deep = ["debug-cmds", "console/debug-deep"]
+debug-deep = ["debug-cmds", "console/debug-deep", "app/debug-deep", "fpgamap/debug-deep"]
 
 # FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]

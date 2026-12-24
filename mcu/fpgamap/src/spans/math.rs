@@ -283,7 +283,7 @@ pub fn display_math<B: Bus + crate::Burst>(
         let fifo = regs::RECORD_FIFO;
         crate::shadow::pop_burst::<MATH_CHUNK, B>(
             bus,
-            || 0,
+            crate::shadow::StepClock::new(|| 0),
             fifo,
             count as usize,
             |_, words| {
