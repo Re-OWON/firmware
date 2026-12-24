@@ -42,17 +42,9 @@ impl TrigSettings {
         u16::from(self.kind & 7) | u16::from(self.shorter) << 3
     }
 
-    /// From the row words the firmware writes (0x3F type word, time, holdoff, source, slope, thresholds as u16 words).
-    pub fn from_rows(
-        type_word: u16,
-        time: u32,
-        holdoff: u32,
-        source: u16,
-        slope: u16,
-        hi: [u16; 2],
-        lo: [u16; 2],
-        single: bool,
-    ) -> Self {
+    /// From the row words the firmware writes (`rows`) and the beat format.
+    pub fn from_rows(rows: TrigRows, single: bool) -> Self {
+        let TrigRows { type_word, time, holdoff, source, slope, hi, lo } = rows;
         TrigSettings {
             kind: (type_word & 7) as u8,
             shorter: type_word & 8 != 0,
@@ -65,6 +57,19 @@ impl TrigSettings {
             single,
         }
     }
+}
+
+/// The trigger row words as the firmware writes them (0x3F type word, time and holdoff in clocks,
+/// source, slope, thresholds [CH1, CH2] as u16 words).
+#[derive(Clone, Copy, Debug)]
+pub struct TrigRows {
+    pub type_word: u16,
+    pub time: u32,
+    pub holdoff: u32,
+    pub source: u16,
+    pub slope: u16,
+    pub hi: [u16; 2],
+    pub lo: [u16; 2],
 }
 
 /// A trigger event (the recorder port after the posedge): beat idx, lane (SINGLE slot 1), forced.
@@ -535,16 +540,16 @@ mod tests {
     /// The row words map onto the settings (type word, sign of the 8-bit thresholds).
     #[test]
     fn settings_from_rows() {
-        let s = TrigSettings::from_rows(
-            1 | 8,
-            125,
-            3,
-            1,
-            1,
-            [127, (-12i16) as u16],
-            [0, (-128i16) as u16],
-            false,
-        );
+        let rows = TrigRows {
+            type_word: 1 | 8,
+            time: 125,
+            holdoff: 3,
+            source: 1,
+            slope: 1,
+            hi: [127, (-12i16) as u16],
+            lo: [0, (-128i16) as u16],
+        };
+        let s = TrigSettings::from_rows(rows, false);
         assert_eq!(
             (s.kind, s.shorter, s.time, s.holdoff, s.source, s.falling),
             (1, true, 125, 3, 1, true)

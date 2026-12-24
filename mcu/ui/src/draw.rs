@@ -110,6 +110,28 @@ pub(crate) fn slot_cell(
     slot_text(f, s, x, x_end, top + CELL_BASE, ink);
 }
 
+/// A panel block ending at column `right`: the widest of `lines` sets its width, the panel
+/// fills `rows` (first, last), line i has its baseline on `base + CELL_H * i`; texts end at
+/// `right`.
+pub(crate) fn label_block(
+    f: &mut Frame,
+    right: i32,
+    rows: (i32, i32),
+    base: i32,
+    lines: &[&str],
+    ink: Code,
+) {
+    let w = lines.iter().map(|s| text_width(s)).max().unwrap_or(0);
+    rect(
+        f,
+        Area { x0: right - w - 1, x1: right + 1, y0: rows.0, y1: rows.1 },
+        crate::palette::PANEL,
+    );
+    for (i, s) in lines.iter().enumerate() {
+        slot_text(f, s, right - w, right, base + CELL_H * i as i32, ink);
+    }
+}
+
 /// A value text right-aligned to `x_end` (`x` is the column after its label).
 pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
     let _ = x;

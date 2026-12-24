@@ -35,8 +35,6 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// its written points); SLOWMOVE -1; Trig Level as :TRIGger:EDGe:LEVel? ('0.00V'). IDN / MODEL =
 /// the strings of the original firmware ('owon_v1.2', the update tag 'HDS272SE_1') because tools
 /// key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
-// Cold (setting change / SCPI / test path): placed by fw/memory.x in the slow region, kept out of
-// the fast-flash hot patterns (see fw/memory.x).
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let menu = i.menu();
     let word = |s: Setting, vocab: &[&'static str]| vocab_word(&menu, s, vocab);

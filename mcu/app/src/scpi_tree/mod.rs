@@ -75,8 +75,6 @@ macro_rules! menu_node {
     (@ $flag:expr, $kw:expr, $s:ident, $vocab:expr, $children:expr) => {
         Node {
             keyword: $kw,
-            // Cold (SCPI messages only; each inlines menu_set / menu_query): placed by fw/memory.x in the slow region, out of the fast-flash hot
-            // patterns (see fw/memory.x; the hot margin after the PEAK code)
             set: Some({
                 fn set(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
                     i.menu_set(Setting::$s, $vocab, $flag, call)

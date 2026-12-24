@@ -142,9 +142,15 @@ fn key_reply(
     let press = app::keyrep::Press { key, repeat: 0 };
     let (event, note, exempt, did) = key_press(hw, w, press, acts, power.battery_force, ms);
     w.pending.loop_exempt |= exempt;
-    out.say(reply::key(key_name(key), event, app::command::KeyReply(event, did).done(), note));
+    out.say(reply::key(
+        key_name(key),
+        event,
+        app::command::KeyReply(event, did).done().unwrap_or(""),
+        note,
+    ));
 }
 
+/// Console `SLOT?`: per slot S1..S8 `Saver::load_slot` (read-only; a change not written yet counts as written).
 #[inline(never)]
 fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();

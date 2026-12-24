@@ -27,7 +27,7 @@ use crate::spans::{Span, Y_BOTTOM, Y_TOP};
 pub const SLOTS: usize = 4;
 
 /// Columns per slot (the plot width; span_ptr = {lane 3 + slot, column}).
-pub const COLS: usize = 300;
+pub const COLS: usize = crate::spans::SPAN_COLS;
 
 /// The record's cluster (= fat::SECTOR; settings tests check it).
 pub const CLUSTER: usize = 4096;

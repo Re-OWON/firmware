@@ -51,7 +51,7 @@ pub struct Menu {
     /// of the item with that Act until the next key.
     note: Option<ItemNote>,
     /// The channel the vertical controls act on (0 = CH1, 1 = CH2): the last channel menu opened; it stays when the
-    /// menu closes (manual p12: "press the CH1/CH2 key to select the channel", then the direction keys).
+    /// menu closes (manual p12: the CH1/CH2 keys pick the channel the direction keys act on).
     channel: u8,
     /// What the arrows act on: set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows, unchanged by
     /// a menu close, the Mode key and any other key; power-up CH1; not saved in the settings.
@@ -339,7 +339,7 @@ impl Menu {
     }
 
     /// The slot whose confirm prompt is up (a peek list is not a prompt).
-    pub fn armed(&self) -> Option<u8> {
+    pub fn confirm_slot(&self) -> Option<u8> {
         match self.armed {
             Some(Armed::Confirm(slot, _)) => Some(slot),
             _ => None,
@@ -599,9 +599,9 @@ impl Menu {
         item: fpgamap::fft::MenuItem,
         back: bool,
     ) -> Event {
-        let next = (item.get(fft) + 1) % item.options();
         if item == fpgamap::fft::MenuItem::OnOff {
-            self.fft_switched(next == 1); // focus table: FFT On -> FFT, Off -> the focus before
+            // The On / Off item has no Math skip: `math_on` does not matter.
+            self.fft_switched(item.next_option(fft, true) == 1); // focus table: FFT On -> FFT, Off -> the focus before
         }
         if back && item.options() > 2 { Event::FftBack(item) } else { Event::Fft(item) }
     }

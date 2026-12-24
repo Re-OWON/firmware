@@ -1243,7 +1243,7 @@ fn gen_console_take_and_refusal_go_through_the_app() {
     assert!(u.app.gen_settings().on);
     // fw console_gen: the write failed (no generator calibration) -> off with the note
     assert!(u.app.apply(Command::GenRefused(GenError::NoCalibration), &mut u.engine).acted);
-    assert_eq!((u.app.gen_settings().on, u.app.gen_ui().note), (false, "No gen cal"));
+    assert_eq!((u.app.gen_settings().on, u.app.gen_ui().note()), (false, "No gen cal"));
     assert!(u.app.apply(Command::GenTake(None), &mut u.engine).acted);
     assert!(!u.app.gen_settings().on);
     assert!(
@@ -1269,7 +1269,7 @@ fn gen_render_failed_turns_the_output_off_with_the_note() {
         let writes = u.engine.arb.sets.len();
         u.app.gen_render_failed(id, &mut u.engine);
         assert_eq!(
-            (u.app.gen_settings().on, u.app.gen_ui().note),
+            (u.app.gen_settings().on, u.app.gen_ui().note()),
             (false, note),
             "screen: off + note"
         );
@@ -1682,14 +1682,14 @@ fn gen_edits_while_a_file_load_runs() {
     assert!(u.app.apply(Command::GenKey(Key::F3), &mut u.engine).acted);
     let before = (*u.app.gen_settings(), u.engine.arb.sets.len(), u.engine.arb.retunes);
     let row = u.app.gen_ui().field(u.app.gen_settings());
-    assert_ne!(row, Field::Type);
+    assert_ne!(row, Some(Field::Type));
     assert!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine).acted);
     assert_eq!(
         (*u.app.gen_settings(), u.engine.arb.sets.len(), u.engine.arb.retunes),
         before,
         "nothing written, settings as before"
     );
-    assert_eq!(u.app.gen_ui().note, "Busy");
+    assert_eq!(u.app.gen_ui().note(), "Busy");
     // SCPI (Command::Gen) with the same shape: the busy error; with another shape: goes
     let mut same = *u.app.gen_settings();
     same.set(Field::Freq, 2_000_000_000);
@@ -1717,7 +1717,7 @@ fn gen_edits_while_a_file_load_runs() {
     // the load ended: the edit goes through again
     u.engine.arb.loading = false;
     assert!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine).acted);
-    assert_ne!(u.app.gen_ui().note, "Busy");
+    assert_ne!(u.app.gen_ui().note(), "Busy");
 }
 
 /// The segments choice through SCPI restarts the acquisition with the Segments Setup (the count written),
@@ -1916,7 +1916,7 @@ fn gen_console_command_equals_the_old_direct_path() {
     r.engine.arb.refuse = Some(GenError::NoCalibration);
     assert!(r.app.apply(Command::GenConsole(Some(g)), &mut r.engine).acted);
     assert_eq!(
-        (r.app.gen_console_result(), r.app.gen_settings().on, r.app.gen_ui().note),
+        (r.app.gen_console_result(), r.app.gen_settings().on, r.app.gen_ui().note()),
         (Err(GenError::NoCalibration), false, "No gen cal")
     );
     // a file load runs and the setting changes the same shape: refused, nothing written
@@ -2221,7 +2221,9 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
         (GainAnswer::GenOff, |u| u.app.gen.on = false),
         (GainAnswer::GenNotSine, |u| u.app.gen.set_kind(Kind::Square)),
         (GainAnswer::GenModulated, |u| u.app.gen.set_mod_mode(fpgamap::gen_settings::ModMode::Am)),
-        (GainAnswer::GenFreq, |u| u.app.gen.set(Field::Freq, 1_000_000_000_000)),
+        (GainAnswer::GenFreq, |u| {
+            u.app.gen.set(Field::Freq, 1_000_000_000_000);
+        }),
         (GainAnswer::NoCal, |u| u.engine.master = false),
         (GainAnswer::Busy, |u| {
             let _ = u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine);
@@ -2275,8 +2277,12 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     // the generator changes after good records: no ratio from two different signals
     let changes: [fn(&mut Unit); 3] = [
         |u| u.app.gen.on = false,
-        |u| u.app.gen.set(Field::Ampl, 700),
-        |u| u.app.gen.set(Field::Freq, 5_000_000),
+        |u| {
+            u.app.gen.set(Field::Ampl, 700);
+        },
+        |u| {
+            u.app.gen.set(Field::Freq, 5_000_000);
+        },
     ];
     for change in changes {
         let (mut u, stored) = start();

@@ -1,8 +1,11 @@
 //! One `Screen` fixture: the owned values a `screen::Screen` borrows, with the defaults the host
 //! renders and the ui screen tests share (the instrument's power-up state, battery 3.9 V, triggered, no overlay). Built
 //! only for ui's own tests and for the host `uirender` (feature `host-fixture`), never in the firmware.
+use crate::main_screen::{
+    Coupling, LiveChannel, LiveInput, LiveText, PowerInput, Status, TextBlocks, draw, live,
+};
 use crate::screen::{Decoded, Overlay, Page, Screen};
-use crate::{cursor, gen_screen, main_screen, menu, note, refs};
+use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
 use fpgamap::start::Setup;
 
 /// The owned state of a screen except the menu and the user's settings (each caller varies those per picture).
@@ -82,4 +85,34 @@ impl Fixture {
             decode: Decoded::NONE,
         }
     }
+}
+
+/// The main screen with the arrow focus `focus`: CH2 at +2 div, trigger level +1 div, 500 us/div;
+/// the demo scene of `uirender --focus`.
+pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
+    let ch =
+        LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
+    let inp = LiveInput {
+        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_lp: false,
+        ets: fpgamap::hold::EtsState::Off,
+        running: true,
+        status: Status::Auto,
+        roll: false,
+        tb_label: "500us",
+        ch: [ch, LiveChannel { coupling: Coupling::Ac, vdiv_uv: 500_000, pos_px: 50, ..ch }],
+        rate_milli_sps: 250_000_000,
+        trig_source: 0,
+        rising: true,
+        trig_level_px: 25,
+        trig_ac: false,
+        trig_mean_px: 0,
+        focus,
+        h_pos_ps: 0,
+        tb_ps: 500_000_000,
+        record: (4000, 499, 3000),
+        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
+    };
+    let mut t = LiveText::new();
+    draw(f, &live(&inp, &mut t, TextBlocks::ALL));
 }

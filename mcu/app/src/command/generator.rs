@@ -45,7 +45,7 @@ pub(super) fn gen_result(
         GenError::NoCalibration => ("No gen cal", scpi::Error::EXECUTION),
         GenError::OtherImage { .. } => ("Not clean image", scpi::Error::HARDWARE_MISSING),
     };
-    g.note = note;
+    g.set_note(note);
     Some(error)
 }
 
@@ -141,7 +141,7 @@ impl App {
             GenEvent::Changed | GenEvent::Output(_) => {
                 if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
                     self.gen = before; // a file load runs: nothing written, the note says so
-                    self.gen_ui.note = "Busy";
+                    self.gen_ui.set_note("Busy");
                     return true;
                 }
                 self.note_type(&before, true);

@@ -253,10 +253,7 @@ fn live_zero_level_and_offset_follow_the_look() {
         acq_lp: false,
         ets: fpgamap::hold::EtsState::Off,
         running: true,
-        stopped: false,
-        auto_sweep: true,
-        single: false,
-        triggered: false,
+        status: crate::main_screen::Status::Auto,
         roll: false,
         tb_label: "500us",
         ch: [ch, ch],
@@ -320,7 +317,7 @@ fn math_scale_text_uv2_up_to_1e20() {
 
 #[test]
 fn live_view_follows_the_setup() {
-    use crate::main_screen::{Coupling, LiveChannel, LiveInput, LiveText, live};
+    use crate::main_screen::{Coupling, LiveChannel, LiveInput, LiveText, Status, live};
     let ch = LiveChannel {
         on: true,
         coupling: Coupling::Dc,
@@ -333,10 +330,7 @@ fn live_view_follows_the_setup() {
         acq_lp: false,
         ets: fpgamap::hold::EtsState::Off,
         running: true,
-        stopped: false,
-        auto_sweep: true,
-        single: false,
-        triggered: false,
+        status: crate::main_screen::Status::Auto,
         roll: false,
         tb_label: "500us",
         ch: [ch, LiveChannel { coupling: Coupling::Ac, vdiv_uv: 500_000, pos_px: 50, ..ch }],
@@ -388,7 +382,7 @@ fn live_view_follows_the_setup() {
         (true, false, true, true, "Stop"),
     ] {
         let mut i = inp;
-        (i.auto_sweep, i.single, i.triggered, i.stopped) = (auto, single, trig, stopped);
+        i.status = Status::of(stopped, single, auto, trig, false);
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,
             label,
@@ -400,7 +394,7 @@ fn live_view_follows_the_setup() {
         [(false, false, "Scan"), (true, false, "Scan"), (false, true, "Stop")]
     {
         let mut i = inp;
-        (i.roll, i.triggered, i.stopped) = (true, trig, stopped);
+        (i.roll, i.status) = (true, Status::of(stopped, false, true, trig, true));
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,
             label,
@@ -408,7 +402,7 @@ fn live_view_follows_the_setup() {
         );
     }
     inp.trig_source = 1;
-    inp.auto_sweep = false;
+    inp.status = Status::Ready; // Normal sweep, no edges
     inp.trig_ac = true;
     inp.trig_mean_px = 10; // AC: the level marker counts from CH2's running mean, not its position
     inp.focus = fpgamap::focus::Focus::Channel(1);
@@ -429,11 +423,11 @@ fn live_view_follows_the_setup() {
     );
     // RUN/STOP: held = "Stop" label (over Auto/Trig) and the stopped marker.
     inp.running = false;
-    inp.stopped = true;
+    inp.status = Status::Stop;
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!((v.mode, v.running), ("Stop", false));
     inp.running = true;
-    inp.stopped = false;
+    inp.status = Status::Ready;
     // horizontal position: trigger 40 us right = window 20 samples earlier (500 kSa/s).
     inp.h_pos_ps = 40_000_000;
     inp.record = (4000, 479, 3000);

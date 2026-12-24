@@ -88,14 +88,14 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
     if s.kind == Kind::Arb {
         let _ = write!(title, " {}", type_name(s.arb()));
     }
-    let out = match (s.on, g.note) {
+    let out = match (s.on, g.st.note) {
         (true, _) => Output::On,
         (false, "") => Output::Off,
         (false, note) => Output::Note(note),
     };
     let l = g.list(s);
-    let sel = usize::from(g.sel).min(usize::from(l.n) - 1);
-    let first = usize::from(window(g.scroll, sel as u8, l.n, rows));
+    let sel = usize::from(g.st.sel).min(usize::from(l.n) - 1);
+    let first = usize::from(window(g.st.scroll, sel as u8, l.n, rows));
     let shown = (usize::from(l.n) - first).min(rows);
     let mut rows_v = [RowView { label: "", value: Text24::new(), cursor: None }; MAX_ROWS];
     for (i, &r) in l.r[first..first + shown].iter().enumerate() {
@@ -103,8 +103,11 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
             continue;
         }
         let cur = first + i == sel;
-        let (label, value, idx) = if r.is_mod() {
-            let m = MField::of(r, g.alt & MOD_ALT != 0);
+        let (label, value, idx) = if let Some(field) = g.field_of(s, r) {
+            let (value, idx) = g.value_text(s, field);
+            (field.label(), value, idx)
+        } else {
+            let m = MField::of(r, g.st.alt & MOD_ALT != 0);
             let (value, idx) = g.mod_value(s, r);
             (
                 m.map_or(
@@ -118,18 +121,14 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
                 value,
                 idx,
             )
-        } else {
-            let field = g.field_of(s, r);
-            let (value, idx) = g.value_text(s, field);
-            (field.label(), value, idx)
         };
         rows_v[i] = RowView { label, value, cursor: if cur { idx } else { None } };
     }
     let sel_row = l.r[sel];
     let alternate = if sel_row.is_mod() {
-        MField::other(sel_row, g.alt & MOD_ALT != 0)
+        MField::other(sel_row, g.st.alt & MOD_ALT != 0)
     } else {
-        g.field(s).alternate()
+        g.field(s).and_then(Field::alternate)
     };
     GenView {
         title,

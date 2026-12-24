@@ -383,7 +383,7 @@ pub enum ScreenCmd {
 
 /// Keys and acquisition control: KEY, ACQ, measurements, FFT, setup query (fw console_cmd/keys.rs).
 pub enum KeyCmd {
-    /// `KEY <name>`: one menu key press (`scope_core::key::Key::NAMES`).
+    /// `KEY <name>`: one menu key press (`scope_core::key::Key::name`).
     ///
     /// `KEY <name>` -> `KEY <name> <event>` (ui::menu: one press of F1..F4, RETURN, CH1, ... by name, as a physical
     ///     key; the main screen + menu bar are redrawn on any event but `Ignored`, and after a key the app handled itself: `KEY RUNSTOP` -> `KEY RUNSTOP RunStop` (the run / stop toggle),

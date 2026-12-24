@@ -778,8 +778,9 @@ mod tests {
 
     /// A cut record with `take_len` elements that ends `after` elements before the end of the record.
     fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::start::Partial {
-        let (lo, hi) = crate::window::written_until(acq, take_len, after);
-        crate::start::Partial::Cut { lo, hi, triggered: true }
+        let dom = acq.sample_dom() as i32;
+        let hi = acq.depth.samples() as i32 - dom * i32::from(after);
+        crate::start::Partial::Cut { lo: hi - dom * i32::from(take_len), hi, triggered: true }
     }
     use crate::acq::AcqMode;
 
@@ -871,37 +872,34 @@ mod tests {
             let total = p.measure_pops();
             // next expected `first` of the Timing steps per lane, levels pops > TIMING_CHUNK_POPS seen
             let (mut next, mut replays, mut wide_levels) = ([0u32; 3], 0, false);
-            while p.current() != Step::Done {
-                match p.current() {
-                    step @ (Step::Replay { .. }
-                    | Step::Pop { purpose: Purpose::Measure, read: 1, .. }) => {
-                        let (lanes, first, count) = match step {
-                            Step::Replay { lane, first, count } => {
-                                ([Some(lane), None], u32::from(first), count)
-                            }
-                            Step::Pop { lanes, first, count, .. } => (lanes, first, count),
-                            _ => unreachable!(),
-                        };
-                        let samples = lanes.iter().flatten().count() as u32 * u32::from(count);
-                        assert!(
-                            samples > 0 && samples <= u32::from(TIMING_CHUNK_POPS),
-                            "{c:?}: {:?}",
-                            p.current()
-                        );
-                        for lane in lanes.into_iter().flatten() {
-                            assert_eq!(first, next[lane.slot()], "{c:?}: {:?}", p.current());
-                            next[lane.slot()] += u32::from(count);
+            walk_plan(&mut p, |p, _| match p.current() {
+                step @ (Step::Replay { .. }
+                | Step::Pop { purpose: Purpose::Measure, read: 1, .. }) => {
+                    let (lanes, first, count) = match step {
+                        Step::Replay { lane, first, count } => {
+                            ([Some(lane), None], u32::from(first), count)
                         }
-                        replays += u32::from(matches!(p.current(), Step::Replay { .. }));
+                        Step::Pop { lanes, first, count, .. } => (lanes, first, count),
+                        _ => unreachable!(),
+                    };
+                    let samples = lanes.iter().flatten().count() as u32 * u32::from(count);
+                    assert!(
+                        samples > 0 && samples <= u32::from(TIMING_CHUNK_POPS),
+                        "{c:?}: {:?}",
+                        p.current()
+                    );
+                    for lane in lanes.into_iter().flatten() {
+                        assert_eq!(first, next[lane.slot()], "{c:?}: {:?}", p.current());
+                        next[lane.slot()] += u32::from(count);
                     }
-                    Step::Pop { purpose: Purpose::Measure, count, read: 0, .. } => {
-                        assert!(count <= CHUNK_POPS);
-                        wide_levels |= count > TIMING_CHUNK_POPS;
-                    }
-                    _ => {}
+                    replays += u32::from(matches!(p.current(), Step::Replay { .. }));
                 }
-                p.done();
-            }
+                Step::Pop { purpose: Purpose::Measure, count, read: 0, .. } => {
+                    assert!(count <= CHUNK_POPS);
+                    wide_levels |= count > TIMING_CHUNK_POPS;
+                }
+                _ => {}
+            });
             for (ch, on) in c.ch_on.iter().enumerate() {
                 assert_eq!(next[ch], if *on { total } else { 0 }, "{c:?} lane {ch}");
             }
@@ -919,7 +917,7 @@ mod tests {
         let mut p = Plan::new(cfg(32768, [true, true], true, None)).unwrap();
         // points read so far: display, levels (read 0), timing (read 1)
         let mut next = [0u32; 3];
-        while p.current() != Step::Done {
+        walk_plan(&mut p, |p, _| {
             if let Step::Pop { purpose, lanes, first, count, read } = p.current() {
                 assert_eq!(lanes, [Some(Ch1), Some(Ch2)]);
                 let (k, most) = match (purpose, read) {
@@ -931,8 +929,7 @@ mod tests {
                 assert!(count <= most, "{purpose:?} read {read}: {count}");
                 next[k] += u32::from(count);
             }
-            p.done();
-        }
+        });
         assert_eq!(next, [600, 32768, 32768]);
     }
 
@@ -951,10 +948,9 @@ mod tests {
         let mut p =
             Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
         let mut seen = Vec::new();
-        while p.current() != Step::Done {
+        walk_plan(&mut p, |p, _| {
             seen.push(p.current());
-            p.done();
-        }
+        });
         assert!(
             seen.contains(&Step::Take {
                 purpose: Purpose::Display,
@@ -999,10 +995,9 @@ mod tests {
             Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
         p.set_display_read(read);
         let mut seen = Vec::new();
-        while p.current() != Step::Done {
+        walk_plan(&mut p, |p, _| {
             seen.push(p.current());
-            p.done();
-        }
+        });
         assert!(
             seen.contains(&Step::Take {
                 purpose: Purpose::Display,
@@ -1060,12 +1055,11 @@ mod tests {
             assert_eq!(run(&mut p), ([600, 2 * 65535, 0], 0, 3), "{ch_on:?}");
             let mut lanes = Vec::new();
             let mut p = Plan::new(cfg(65536, ch_on, true, None)).unwrap();
-            while p.current() != Step::Done {
+            walk_plan(&mut p, |p, _| {
                 if let Step::Pop { lanes: step, .. } = p.current() {
                     lanes.extend(step.into_iter().flatten());
                 }
-                p.done();
-            }
+            });
             lanes.dedup();
             assert_eq!(lanes, [Lane::channel(ch_on[1])], "one lane only");
         }
@@ -1093,10 +1087,9 @@ mod tests {
                 assert_eq!(p.deferred_read(), Some(1));
                 assert_eq!(Plan::new(c).unwrap().deferred_read(), None);
                 let mut steps = Vec::new();
-                while p.current() != Step::Done {
+                walk_plan(&mut p, |p, _| {
                     steps.push(p.current());
-                    p.done();
-                }
+                });
                 let computes: Vec<_> = steps
                     .iter()
                     .filter_map(|s| match s {
@@ -1209,24 +1202,21 @@ mod tests {
     fn take_list(c: Config) -> (Vec<(Purpose, Read, Vec<Lane>)>, Option<Lane>) {
         let mut p = Plan::new(c).unwrap();
         let mut v: Vec<(Purpose, Read, Vec<Lane>)> = Vec::new();
-        while p.current() != Step::Done {
-            match p.current() {
-                Step::Take { purpose, read, .. } => {
-                    v.push((purpose, [Read::First, Read::Second][read as usize], Vec::new()));
-                }
-                Step::Pop { lanes, first: 0, .. } => {
-                    v.last_mut().unwrap().2.extend(lanes.into_iter().flatten());
-                }
-                Step::Replay { lane, first: 0, .. } => {
-                    if v.last().is_none_or(|t| t.1 != Read::Replay) {
-                        v.push((Purpose::Measure, Read::Replay, Vec::new()));
-                    }
-                    v.last_mut().unwrap().2.push(lane);
-                }
-                _ => {}
+        walk_plan(&mut p, |p, _| match p.current() {
+            Step::Take { purpose, read, .. } => {
+                v.push((purpose, [Read::First, Read::Second][read as usize], Vec::new()));
             }
-            p.done();
-        }
+            Step::Pop { lanes, first: 0, .. } => {
+                v.last_mut().unwrap().2.extend(lanes.into_iter().flatten());
+            }
+            Step::Replay { lane, first: 0, .. } => {
+                if v.last().is_none_or(|t| t.1 != Read::Replay) {
+                    v.push((Purpose::Measure, Read::Replay, Vec::new()));
+                }
+                v.last_mut().unwrap().2.push(lane);
+            }
+            _ => {}
+        });
         (v, p.levels_lane())
     }
 
@@ -1254,33 +1244,30 @@ mod tests {
         let mut plan = Plan::new(c).unwrap();
         let (mut win, mut levels, mut m_pops, mut f_wins, mut f_pops) =
             (None, crate::meas_stream::Levels::default(), 0, Vec::new(), 0);
-        while plan.current() != Step::Done {
-            match plan.current() {
-                Step::Take { purpose, window, .. } => {
-                    win = Some(window);
-                    if purpose == Purpose::Fft {
-                        f_wins.push(window);
-                    }
+        walk_plan(&mut plan, |plan, _| match plan.current() {
+            Step::Take { purpose, window, .. } => {
+                win = Some(window);
+                if purpose == Purpose::Fft {
+                    f_wins.push(window);
                 }
-                Step::WaitReady => plan.set_partial(acq, crate::start::Partial::Roll { take_len }),
-                Step::Pop {
-                    purpose: Purpose::Measure,
-                    lanes: [Some(Ch1), None],
-                    first,
-                    count,
-                    read: 0,
-                } => {
-                    let at = win.unwrap().win_start as usize + first as usize;
-                    let pops: Vec<u16> =
-                        record[at..at + count as usize].iter().map(|&c| u16::from(c)).collect();
-                    levels.add(&pops);
-                    m_pops += u32::from(count);
-                }
-                Step::Pop { purpose: Purpose::Fft, count, .. } => f_pops += u32::from(count),
-                _ => {}
             }
-            plan.done();
-        }
+            Step::WaitReady => plan.set_partial(acq, crate::start::Partial::Roll { take_len }),
+            Step::Pop {
+                purpose: Purpose::Measure,
+                lanes: [Some(Ch1), None],
+                first,
+                count,
+                read: 0,
+            } => {
+                let at = win.unwrap().win_start as usize + first as usize;
+                let pops: Vec<u16> =
+                    record[at..at + count as usize].iter().map(|&c| u16::from(c)).collect();
+                levels.add(&pops);
+                m_pops += u32::from(count);
+            }
+            Step::Pop { purpose: Purpose::Fft, count, .. } => f_pops += u32::from(count),
+            _ => {}
+        });
         (levels.finish(), m_pops, f_wins, f_pops)
     }
 
@@ -1326,12 +1313,11 @@ mod tests {
         let c = cfg(depth as u32, [true, false], true, None);
         let mut plan = Plan::new(c).unwrap();
         let mut starts = Vec::new();
-        while plan.current() != Step::Done {
+        walk_plan(&mut plan, |plan, _| {
             if let Step::Take { purpose: Purpose::Measure, window: w, .. } = plan.current() {
                 starts.push((w.win_start, w.win_len));
             }
-            plan.done();
-        }
+        });
         assert_eq!(starts[0], (0, depth as u16), "the whole record from sample 0");
     }
 
@@ -1371,12 +1357,11 @@ mod tests {
         }
         let mut plan = Plan::new(cfg(depth, [true, false], false, fft)).unwrap();
         let mut starts = Vec::new();
-        while plan.current() != Step::Done {
+        walk_plan(&mut plan, |plan, _| {
             if let Step::Take { purpose: Purpose::Fft, window: w, .. } = plan.current() {
                 starts.push(w.win_start);
             }
-            plan.done();
-        }
+        });
         assert_eq!(starts, [0], "not roll: the first N samples");
     }
 
@@ -1395,269 +1380,275 @@ mod tests {
         }
     }
 
-    /// Measure and FFT of a held non-roll deep record cut by a stop request read only its written samples
-    /// (`window::written_until` [lo, hi), the rule of the display / screen / CSV mask). Table K32 DUAL, K32 PEAK and K64
-    /// SINGLE x take_short 0 / half the post part / saturated x take_len full / half / 9000 / 1000 / 0, FFT off / 8K /
-    /// 16K: the plan walked like the fw (set_partial at the display take's READY), every pop (measure reads 0 and 1, both
-    /// lanes; FFT reads) of a simulated record whose stale samples are code 100 lies in [lo, hi), the measure levels
-    /// never see 100, the measure pops = the written part (K64: at most 65535), the FFT = the newest N written samples
-    /// [hi - N, hi) when N are written, else skipped; a complete record reads as before (measure and FFT from 0).
-    /// Records that fit one slot (S16K DUAL / SINGLE / PEAK, K32 SINGLE) are not deep: no cut
-    /// (`written_until` whole), set_partial leaves the plan whole (the same steps as without it) and no FFT is skipped.
-    #[test]
-    fn cut_deep_record_reads_the_written_part_only() {
+    /// Walks `plan` to its end: `each` sees every step before it is done and may set the partial
+    /// record. A plan that does not end panics.
+    pub(super) fn walk_plan(plan: &mut Plan, mut each: impl FnMut(&mut Plan, Step)) {
+        for _ in 0..10_000 {
+            let step = plan.current();
+            if step == Step::Done {
+                return;
+            }
+            each(plan, step);
+            plan.done();
+        }
+        panic!("plan without Done");
+    }
+
+    fn acq_of(tb: u8, depth: crate::acq::Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
+        Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 }
+    }
+
+    /// The deep records that a stop can cut, in the order of `CUT_ROWS`: K32 DUAL, K32 PEAK, K64 SINGLE.
+    fn deep_acqs() -> [Acq; 3] {
         use crate::acq::Depth;
-        let k32 = Acq {
-            tb: 10,
-            depth: Depth::K32,
-            ch_on: [true, true],
-            mode: AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let k32p = Acq {
-            tb: 16,
-            depth: Depth::K32,
-            ch_on: [true, true],
-            mode: AcqMode::Peak,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let k64 = Acq {
-            tb: 10,
-            depth: Depth::K64,
-            ch_on: [true, false],
-            mode: AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let (mut cases, mut cut_ffts) = (0, 0);
-        for a in [k32, k32p, k64] {
-            assert!(a.deep() && !a.roll(crate::acq::Sweep::Normal, false), "{a:?}");
-            let depth = a.depth.samples();
-            let dom = a.sample_dom();
-            let cap = (depth / dom) as u16;
-            let post = (i64::from(depth) - i64::from(a.trig_sample())) as u32 / dom;
-            for short in [0u16, (post / 2) as u16, 0xFFFF] {
-                for len in [cap, cap / 2, 9000, 1000, 0] {
-                    let (lo, hi) = crate::window::written_until(&a, len, short);
-                    let hi = hi.clamp(0, depth as i32) as u32;
-                    let lo = lo.clamp(0, hi as i32) as u32;
-                    let record: Vec<u8> = (0..depth)
-                        .map(
-                            |i| if i < lo || i >= hi { 100 } else { [255u8, 0, 1][i as usize % 3] },
-                        )
-                        .collect();
-                    for fft in [None, Some(FftSize::K8), Some(FftSize::K16)] {
-                        let fft = fft.map(|size| FftTake { size, source: FftSource::Ch1 });
-                        let ctx =
-                            std::format!("{a:?} len {len} short {short} [{lo}, {hi}) fft {fft:?}");
-                        let c = Config {
-                            display: display(600),
-                            depth,
-                            ch_on: a.ch_on,
-                            measure: true,
-                            measure_math: false,
-                            fft,
-                            defer_compute: false,
-                            arena_busy: false,
-                            decode: None,
-                            meas_age: None,
-                        };
-                        let mut plan = Plan::new(c).unwrap();
-                        let (mut win, mut levels) = (
-                            None,
-                            [
-                                crate::meas_stream::Levels::default(),
-                                crate::meas_stream::Levels::default(),
-                            ],
-                        );
-                        let (mut m_pops, mut f_wins, mut f_pops) =
-                            ([[0u32; 2]; 2], Vec::new(), 0u32);
-                        while plan.current() != Step::Done {
-                            match plan.current() {
-                                Step::Take { purpose, window, .. } => {
-                                    win = if purpose == Purpose::Display {
-                                        None
-                                    } else {
-                                        Some(window)
-                                    };
-                                    if purpose == Purpose::Fft {
-                                        f_wins.push(window);
-                                    }
-                                }
-                                Step::WaitReady => plan.set_partial(&a, cut_part(&a, len, short)),
-                                Step::Pop { purpose: Purpose::Display, .. } => {}
-                                Step::Pop { purpose, lanes, first, count, read } => {
-                                    let at = win.unwrap().win_start as u32 + first;
-                                    assert!(
-                                        at >= lo && at + u32::from(count) <= hi,
-                                        "{ctx}: {purpose:?} pops [{at}, +{count}) stale"
-                                    );
-                                    if purpose == Purpose::Measure {
-                                        for lane in lanes.into_iter().flatten().map(Lane::slot) {
-                                            m_pops[read.min(1) as usize][lane] += u32::from(count);
-                                            if read == 0 {
-                                                let pops: Vec<u16> = record[at as usize..]
-                                                    [..count as usize]
-                                                    .iter()
-                                                    .map(|&c| u16::from(c))
-                                                    .collect();
-                                                levels[lane].add(&pops);
-                                            }
-                                        }
-                                    } else {
-                                        f_pops += u32::from(count);
-                                    }
-                                }
-                                _ => {}
-                            }
-                            plan.done();
-                        }
-                        let valid = hi - lo;
-                        let complete = (lo, hi) == (0, depth);
-                        // measure: lanes read from the FIFO (a RAM replay lane / the FFT levels lane are not in m_pops)
-                        for l in [levels[0].finish(), levels[1].finish()].into_iter().flatten() {
-                            assert!(l.max < 100 || complete, "{ctx}: stale sample measured {l:?}");
-                        }
-                        for reads in m_pops {
-                            for p in reads {
-                                assert!(
-                                    p == 0 || p == measure_pops_of(valid),
-                                    "{ctx}: measure pops {p}"
-                                );
-                            }
-                        }
-                        if valid == 0 {
-                            assert_eq!(
-                                m_pops, [[0; 2]; 2],
-                                "{ctx}: nothing written, no measure read"
-                            );
-                        }
-                        match fft {
-                            Some(f) if valid >= u32::from(f.size.n()) => {
-                                let start = if complete { 0 } else { hi - u32::from(f.size.n()) };
-                                assert!(
-                                    f_wins
-                                        .iter()
-                                        .all(|w| (w.win_start, w.win_len)
-                                            == (start as i32, f.size.n())),
-                                    "{ctx}: {f_wins:?}"
-                                );
-                                assert_eq!(
-                                    f_pops,
-                                    u32::from(f.size.n()) * u32::from(f.size.reads()),
-                                    "{ctx}"
-                                );
-                                cut_ffts += u32::from(!complete);
-                            }
-                            Some(_) => {
-                                assert_eq!(
-                                    (f_wins.len(), f_pops),
-                                    (0, 0),
-                                    "{ctx}: FFT of fewer than N written samples"
-                                );
-                                assert!(plan.fft_skipped(), "{ctx}");
-                            }
-                            None => assert!(f_wins.is_empty(), "{ctx}"),
-                        }
-                        cases += 1;
+        [
+            acq_of(10, Depth::K32, [true, true], AcqMode::Sample),
+            acq_of(16, Depth::K32, [true, true], AcqMode::Peak),
+            acq_of(10, Depth::K64, [true, false], AcqMode::Sample),
+        ]
+    }
+
+    /// The written samples [lo, hi) of a cut record, as the rows (deep record, take_short, take_len,
+    /// lo, hi): hi = depth - sample_dom x take_short, lo = hi - sample_dom x take_len; a saturated
+    /// take_short puts the whole range below 0 (nothing written).
+    const CUT_ROWS: [(usize, u16, u16, i32, i32); 45] = [
+        (0, 0, 32768, 0, 32768),
+        (0, 0, 16384, 16384, 32768),
+        (0, 0, 9000, 23768, 32768),
+        (0, 0, 1000, 31768, 32768),
+        (0, 0, 0, 32768, 32768),
+        (0, 8192, 32768, -8192, 24576),
+        (0, 8192, 16384, 8192, 24576),
+        (0, 8192, 9000, 15576, 24576),
+        (0, 8192, 1000, 23576, 24576),
+        (0, 8192, 0, 24576, 24576),
+        (0, 65535, 32768, -65535, -32767),
+        (0, 65535, 16384, -49151, -32767),
+        (0, 65535, 9000, -41767, -32767),
+        (0, 65535, 1000, -33767, -32767),
+        (0, 65535, 0, -32767, -32767),
+        (1, 0, 16384, 0, 32768),
+        (1, 0, 8192, 16384, 32768),
+        (1, 0, 9000, 14768, 32768),
+        (1, 0, 1000, 30768, 32768),
+        (1, 0, 0, 32768, 32768),
+        (1, 4096, 16384, -8192, 24576),
+        (1, 4096, 8192, 8192, 24576),
+        (1, 4096, 9000, 6576, 24576),
+        (1, 4096, 1000, 22576, 24576),
+        (1, 4096, 0, 24576, 24576),
+        (1, 65535, 16384, -131070, -98302),
+        (1, 65535, 8192, -114686, -98302),
+        (1, 65535, 9000, -116302, -98302),
+        (1, 65535, 1000, -100302, -98302),
+        (1, 65535, 0, -98302, -98302),
+        (2, 0, 32768, 0, 65536),
+        (2, 0, 16384, 32768, 65536),
+        (2, 0, 9000, 47536, 65536),
+        (2, 0, 1000, 63536, 65536),
+        (2, 0, 0, 65536, 65536),
+        (2, 8192, 32768, -16384, 49152),
+        (2, 8192, 16384, 16384, 49152),
+        (2, 8192, 9000, 31152, 49152),
+        (2, 8192, 1000, 47152, 49152),
+        (2, 8192, 0, 49152, 49152),
+        (2, 65535, 32768, -131070, -65534),
+        (2, 65535, 16384, -98302, -65534),
+        (2, 65535, 9000, -83534, -65534),
+        (2, 65535, 1000, -67534, -65534),
+        (2, 65535, 0, -65534, -65534),
+    ];
+
+    /// What a plan of a cut deep record reads: the pops per measure read and lane, the FFT takes and
+    /// pops, and the measure levels of the codes read in measure read 0 (stale samples are code 100).
+    struct CutRead {
+        plan: Plan,
+        m_pops: [[u32; 2]; 2],
+        f_wins: Vec<Window>,
+        f_pops: u32,
+        levels: [Option<crate::meas_stream::LevelResult>; 2],
+    }
+
+    /// Walks the plan of `a` like the fw (set_partial at the display take's READY) over a simulated
+    /// record whose samples outside [lo, hi) are code 100; every pop must lie inside [lo, hi).
+    fn read_cut_record(a: &Acq, row: (u16, u16, i32, i32), fft: Option<FftTake>) -> CutRead {
+        let (short, len, lo, hi) = row;
+        let depth = a.depth.samples();
+        let hi = hi.clamp(0, depth as i32) as u32;
+        let lo = lo.clamp(0, hi as i32) as u32;
+        let record: Vec<u8> = (0..depth)
+            .map(|i| if i < lo || i >= hi { 100 } else { [255u8, 0, 1][i as usize % 3] })
+            .collect();
+        let ctx = std::format!("{a:?} len {len} short {short} [{lo}, {hi}) fft {fft:?}");
+        let mut plan = Plan::new(cfg(depth, a.ch_on, true, fft)).unwrap();
+        let mut win = None;
+        let mut levels =
+            [crate::meas_stream::Levels::default(), crate::meas_stream::Levels::default()];
+        let (mut m_pops, mut f_wins, mut f_pops) = ([[0u32; 2]; 2], Vec::new(), 0u32);
+        walk_plan(&mut plan, |plan, step| match step {
+            Step::Take { purpose, window, .. } => {
+                win = if purpose == Purpose::Display { None } else { Some(window) };
+                if purpose == Purpose::Fft {
+                    f_wins.push(window);
+                }
+            }
+            Step::WaitReady => plan.set_partial(a, cut_rows_part(row)),
+            Step::Pop { purpose: Purpose::Display, .. } => {}
+            Step::Pop { purpose, lanes, first, count, read } => {
+                let at = win.unwrap().win_start as u32 + first;
+                assert!(
+                    at >= lo && at + u32::from(count) <= hi,
+                    "{ctx}: {purpose:?} pops [{at}, +{count}) stale"
+                );
+                if purpose != Purpose::Measure {
+                    f_pops += u32::from(count);
+                    return;
+                }
+                for lane in lanes.into_iter().flatten().map(Lane::slot) {
+                    m_pops[read.min(1) as usize][lane] += u32::from(count);
+                    if read == 0 {
+                        let pops: Vec<u16> = record[at as usize..][..count as usize]
+                            .iter()
+                            .map(|&c| u16::from(c))
+                            .collect();
+                        levels[lane].add(&pops);
                     }
                 }
             }
+            _ => {}
+        });
+        let levels = [levels[0].finish(), levels[1].finish()];
+        CutRead { plan, m_pops, f_wins, f_pops, levels }
+    }
+
+    fn cut_rows_part(row: (u16, u16, i32, i32)) -> crate::start::Partial {
+        crate::start::Partial::Cut { lo: row.2, hi: row.3, triggered: true }
+    }
+
+    const FFTS: [Option<FftSize>; 3] = [None, Some(FftSize::K8), Some(FftSize::K16)];
+
+    fn fft_take(size: Option<FftSize>) -> Option<FftTake> {
+        size.map(|size| FftTake { size, source: FftSource::Ch1 })
+    }
+
+    /// Measure of a held non-roll deep record cut by a stop request reads only its written samples
+    /// [lo, hi) (`CUT_ROWS`: K32 DUAL, K32 PEAK, K64 SINGLE x take_short 0 / half the post part /
+    /// saturated x take_len full / half / 9000 / 1000 / 0, FFT off / 8K / 16K): every pop lies in
+    /// [lo, hi), the levels never see a stale sample, and each measured lane reads the written part
+    /// (K64: at most 65535 pops) in measure read 0 and again in read 1, except a lane kept in RAM.
+    #[test]
+    fn cut_deep_measure_reads_the_written_part_only() {
+        let acqs = deep_acqs();
+        for (n, short, len, lo, hi) in CUT_ROWS {
+            let a = acqs[n];
+            assert!(a.deep() && !a.roll(crate::acq::Sweep::Normal, false), "{a:?}");
+            let valid = (hi.clamp(0, a.depth.samples() as i32) - lo.clamp(0, hi.max(0))) as u32;
+            let complete = (lo, hi) == (0, a.depth.samples() as i32);
+            for size in FFTS {
+                let r = read_cut_record(&a, (short, len, lo, hi), fft_take(size));
+                let ctx = std::format!("{a:?} len {len} short {short} [{lo}, {hi}) fft {size:?}");
+                for l in r.levels.into_iter().flatten() {
+                    assert!(l.max < 100 || complete, "{ctx}: stale sample measured {l:?}");
+                }
+                let pops = measure_pops_of(valid);
+                let kept_in_ram = size.is_none() && valid <= u32::from(MEASURE_MAX_POPS);
+                let mut expected = [[0u32; 2]; 2];
+                for lane in (0..2).filter(|&l| a.ch_on[l] && valid > 0) {
+                    expected[0][lane] = pops;
+                    expected[1][lane] = if kept_in_ram { 0 } else { pops };
+                }
+                assert_eq!(r.m_pops, expected, "{ctx}: measure pops");
+            }
         }
-        assert_eq!(cases, 3 * 3 * 5 * 3);
+    }
+
+    /// The FFT of a cut deep record takes the newest N written samples [hi - N, hi) when N are
+    /// written (a complete record from 0), else it is skipped and nothing is popped for it.
+    #[test]
+    fn cut_deep_fft_takes_the_newest_written_samples() {
+        let acqs = deep_acqs();
+        let mut cut_ffts = 0;
+        for (n, short, len, lo, hi) in CUT_ROWS {
+            let a = acqs[n];
+            let hi_w = hi.clamp(0, a.depth.samples() as i32) as u32;
+            let valid = hi_w - lo.clamp(0, hi_w as i32) as u32;
+            let complete = (lo, hi) == (0, a.depth.samples() as i32);
+            for size in FFTS {
+                let r = read_cut_record(&a, (short, len, lo, hi), fft_take(size));
+                let ctx = std::format!("{a:?} len {len} short {short} [{lo}, {hi}) fft {size:?}");
+                match size {
+                    Some(s) if valid >= u32::from(s.n()) => {
+                        let start = if complete { 0 } else { hi_w - u32::from(s.n()) };
+                        assert!(
+                            r.f_wins
+                                .iter()
+                                .all(|w| (w.win_start, w.win_len) == (start as i32, s.n())),
+                            "{ctx}: {:?}",
+                            r.f_wins
+                        );
+                        assert_eq!(r.f_pops, u32::from(s.n()) * u32::from(s.reads()), "{ctx}");
+                        cut_ffts += u32::from(!complete);
+                    }
+                    Some(_) => {
+                        assert_eq!(
+                            (r.f_wins.len(), r.f_pops),
+                            (0, 0),
+                            "{ctx}: FFT of fewer than N"
+                        );
+                        assert!(r.plan.fft_skipped(), "{ctx}");
+                    }
+                    None => assert!(r.f_wins.is_empty(), "{ctx}"),
+                }
+            }
+        }
         assert!(cut_ffts > 0, "no FFT of a cut record: the FFT rows check nothing");
-        // Records that fit one slot are never deep (S16K DUAL / SINGLE / PEAK, K32 SINGLE)
-        let single = |depth| {
-            (0..crate::acq::TIMEBASES as u8)
-                .map(|tb| Acq {
-                    tb,
-                    depth,
-                    ch_on: [true, false],
-                    mode: AcqMode::Sample,
-                    split: 0,
-                    seg_choice: 0,
-                    lp: 0,
-                })
-                .find(|a| a.regs().interleave)
-                .unwrap()
-        };
-        let s16p = Acq {
-            tb: 16,
-            depth: Depth::S16K,
-            ch_on: [true, true],
-            mode: AcqMode::Peak,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
+    }
+
+    /// Records that fit one slot (S16K DUAL / SINGLE / PEAK) are not deep: set_partial leaves the
+    /// plan whole (the same steps as without it) and no FFT is skipped.
+    #[test]
+    fn slot_records_are_never_cut() {
+        use crate::acq::Depth;
+        let single = (0..crate::acq::TIMEBASES as u8)
+            .map(|tb| acq_of(tb, Depth::S16K, [true, false], AcqMode::Sample))
+            .find(|a| a.regs().interleave)
+            .unwrap();
+        let s16p = acq_of(16, Depth::S16K, [true, true], AcqMode::Peak);
         assert!(s16p.peak_active(), "{s16p:?}");
-        let slot_fit = [
-            Acq {
-                tb: 10,
-                depth: Depth::S16K,
-                ch_on: [true, true],
-                mode: AcqMode::Sample,
-                split: 0,
-                seg_choice: 0,
-                lp: 0,
-            },
-            single(Depth::S16K),
-            s16p,
-            single(Depth::K32),
-        ];
+        let slot_fit = [acq_of(10, Depth::S16K, [true, true], AcqMode::Sample), single, s16p];
         let mut slot_cases = 0;
         for a in slot_fit {
-            if a.may_be_cut() {
-                continue; // K32 SINGLE fills its ring: its last sample can be missing
-            }
-            assert!(!a.deep(), "{a:?}");
+            assert!(!a.deep() && !a.may_be_cut(), "{a:?}");
             let depth = a.depth.samples();
             let dom = a.sample_dom();
             let cap = (depth / dom) as u16;
             let post = (i64::from(depth) - i64::from(a.trig_sample())) as u32 / dom;
             for short in [0u16, (post / 2) as u16, 0xFFFF] {
                 for len in [cap, cap / 2, 9000, 1000, 0] {
-                    assert!(!a.deep(), "{a:?} len {len} short {short}");
-                    for fft in [None, Some(FftSize::K8), Some(FftSize::K16)] {
-                        let fft = fft.map(|size| FftTake { size, source: FftSource::Ch1 });
-                        let c = Config {
-                            display: display(600),
-                            depth,
-                            ch_on: a.ch_on,
-                            measure: true,
-                            measure_math: false,
-                            fft,
-                            defer_compute: false,
-                            arena_busy: false,
-                            decode: None,
-                            meas_age: None,
-                        };
+                    for size in FFTS {
                         let walk = |cut: bool| {
-                            let mut plan = Plan::new(c).unwrap();
+                            let mut plan =
+                                Plan::new(cfg(depth, a.ch_on, true, fft_take(size))).unwrap();
                             let mut steps = Vec::new();
-                            while plan.current() != Step::Done {
-                                if cut && plan.current() == Step::WaitReady {
+                            walk_plan(&mut plan, |plan, step| {
+                                if cut && step == Step::WaitReady {
                                     let taken = crate::window::TakenRecord {
                                         len,
                                         start: 0,
                                         reference: short & 0x7FFF,
                                         triggered: true,
                                     };
-                                    let part = crate::start::Partial::of(&a, false, || taken);
-                                    plan.set_partial(&a, part);
+                                    plan.set_partial(
+                                        &a,
+                                        crate::start::Partial::of(&a, false, || taken),
+                                    );
                                 }
                                 steps.push(plan.current());
-                                plan.done();
-                            }
+                            });
                             (steps, plan.valid, plan.fft_skipped())
                         };
                         let (whole, cut) = (walk(false), walk(true));
-                        let ctx = std::format!("{a:?} len {len} short {short} fft {fft:?}");
+                        let ctx = std::format!("{a:?} len {len} short {short} fft {size:?}");
                         assert_eq!(cut, whole, "{ctx}: set_partial changed the plan");
                         assert_eq!((cut.1, cut.2), (None, false), "{ctx}: cut or FFT skipped");
                         slot_cases += 1;
@@ -1666,21 +1657,19 @@ mod tests {
             }
         }
         assert_eq!(slot_cases, 3 * 3 * 5 * 3); // S16K DUAL, SINGLE, PEAK
-        // a record that is not deep: its part changes nothing
-        let k4 = Acq {
-            tb: 10,
-            depth: Depth::K4,
-            ch_on: [true, true],
-            mode: AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let mut plan = Plan::new(cfg(4096, [true, true], true, None)).unwrap();
+    }
+
+    /// A record that is not deep: its part changes nothing.
+    #[test]
+    fn whole_part_of_a_4k_record_changes_nothing() {
+        use crate::acq::Depth;
+        let k4 = acq_of(10, Depth::K4, [true, true], AcqMode::Sample);
+        let samples = k4.depth.samples();
+        let mut plan = Plan::new(cfg(samples, [true, true], true, None)).unwrap();
         plan.done();
         let whole = crate::start::Partial::of(&k4, false, || unreachable!());
         plan.set_partial(&k4, whole);
-        assert_eq!((plan.valid, plan.measure_pops()), (None, 4096));
+        assert_eq!((plan.valid, plan.measure_pops()), (None, samples));
     }
 
     #[test]
@@ -1825,13 +1814,12 @@ mod tests {
     /// The steps of a plan that learns the written part at the display take's READY.
     fn steps_cut(c: Config, a: &Acq, part: crate::start::Partial) -> Vec<Step> {
         let (mut p, mut v) = (Plan::new(c).unwrap(), Vec::new());
-        while p.current() != Step::Done {
+        walk_plan(&mut p, |p, _| {
             if p.current() == Step::WaitReady {
                 p.set_partial(a, part);
             }
             v.push(p.current());
-            p.done();
-        }
+        });
         v
     }
 
@@ -1852,7 +1840,7 @@ mod tests {
         );
         assert_eq!(p.first_take(), p.current());
         let (mut claimed, mut releases, mut last) = (false, 0, Step::Done);
-        while p.current() != Step::Done {
+        walk_plan(&mut p, |p, _| {
             let s = p.current();
             match s {
                 Step::Take { purpose, window, rewindow, .. } => {
@@ -1874,8 +1862,7 @@ mod tests {
                 _ => {}
             }
             last = s;
-            p.done();
-        }
+        });
         assert_eq!((claimed, releases, last), (false, 1, Step::Release));
     }
 
@@ -1920,27 +1907,24 @@ mod tests {
             let mut p = Plan::new(c).unwrap();
             let (mut takes, mut rewindows, mut waits, mut releases, mut claimed, mut pops_after) =
                 (0, 0, 0, 0, false, 0);
-            while p.current() != Step::Done {
-                match p.current() {
-                    Step::Take { rewindow, .. } => {
-                        assert_eq!(rewindow, claimed, "{c:?}");
-                        if rewindow {
-                            rewindows += 1;
-                        } else {
-                            takes += 1;
-                        }
-                        claimed = true;
+            walk_plan(&mut p, |p, _| match p.current() {
+                Step::Take { rewindow, .. } => {
+                    assert_eq!(rewindow, claimed, "{c:?}");
+                    if rewindow {
+                        rewindows += 1;
+                    } else {
+                        takes += 1;
                     }
-                    Step::Release => {
-                        releases += 1;
-                        claimed = false;
-                    }
-                    Step::Pop { .. } => pops_after += u32::from(releases > 0),
-                    Step::WaitReady => waits += 1,
-                    _ => {}
+                    claimed = true;
                 }
-                p.done();
-            }
+                Step::Release => {
+                    releases += 1;
+                    claimed = false;
+                }
+                Step::Pop { .. } => pops_after += u32::from(releases > 0),
+                Step::WaitReady => waits += 1,
+                _ => {}
+            });
             assert_eq!(
                 (takes, rewindows, releases, pops_after, claimed),
                 (1, waits - 1, 1, 0, false),
@@ -1949,25 +1933,25 @@ mod tests {
         }
     }
 
-    /// The owner table over all 8 inputs; a REF borrow only while the arena is free.
+    /// The owner table over all 8 inputs (run, deferred, raw FFT); a REF borrow only while the arena
+    /// is free.
     #[test]
     fn arena_owner_table() {
         use Owner::*;
-        for i in 0..8u8 {
-            let (run, deferred, raw) = (i & 1 != 0, i & 2 != 0, i & 4 != 0);
-            let want = if deferred {
-                DeferredFft
-            } else if run {
-                Run
-            } else if raw {
-                RawFft
-            } else {
-                Free
-            };
+        let rows = [
+            (false, false, false, Free),
+            (true, false, false, Run),
+            (false, true, false, DeferredFft),
+            (true, true, false, DeferredFft),
+            (false, false, true, RawFft),
+            (true, false, true, Run),
+            (false, true, true, DeferredFft),
+            (true, true, true, DeferredFft),
+        ];
+        for (run, deferred, raw, want) in rows {
             let owner = arena_owner(run, deferred, raw);
             assert_eq!(owner, want, "{run} {deferred} {raw}");
             assert_eq!(owner.ref_borrow().is_ok(), owner == Free, "{owner:?}");
-            assert_eq!(owner == Free, !run && !deferred && !raw);
         }
     }
 
@@ -1981,9 +1965,9 @@ mod tests {
     fn lane_reads_with(c: Config, mut at_ready: impl FnMut(&mut Plan)) -> (Plan, [[u32; 4]; 2]) {
         let mut p = Plan::new(c).unwrap();
         let mut n = [[0u32; 4]; 2];
-        while p.current() != Step::Done {
+        walk_plan(&mut p, |p, _| {
             if p.current() == Step::WaitReady {
-                at_ready(&mut p);
+                at_ready(p);
             }
             match p.current() {
                 Step::Pop { purpose: Purpose::Measure, lanes, count, read, .. } => {
@@ -2002,8 +1986,7 @@ mod tests {
                 Step::Replay { lane, count, .. } => n[lane.slot()][3] += u32::from(count),
                 _ => {}
             }
-            p.done();
-        }
+        });
         (p, n)
     }
 
@@ -2158,13 +2141,12 @@ mod tests {
             for (name, set) in ready_setters() {
                 let mut p = Plan::new(c).unwrap();
                 let mut steps = Vec::new();
-                while p.current() != Step::Done {
+                walk_plan(&mut p, |p, _| {
                     if p.current() == Step::WaitReady {
-                        set(&mut p);
+                        set(p);
                     }
                     steps.push(p.current());
-                    p.done();
-                }
+                });
                 let Some(lane) =
                     (0..2).find(|&l| fft_codes_expected(&c, &p, l)).map(|l| [Ch1, Ch2][l])
                 else {
@@ -2286,13 +2268,12 @@ mod tests {
     fn display_only() {
         let mut p = Plan::new(cfg(4000, [false, true], false, None)).unwrap();
         let mut steps = 0;
-        while p.current() != Step::Done {
-            if let Step::Pop { lanes, .. } = p.current() {
+        walk_plan(&mut p, |_, step| {
+            if let Step::Pop { lanes, .. } = step {
                 assert_eq!(lanes.iter().flatten().collect::<Vec<_>>(), [&Ch2]);
             }
-            p.done();
             steps += 1;
-        }
+        });
         assert_eq!(steps, 2 + 1 + 1);
     }
 
@@ -2304,10 +2285,7 @@ mod tests {
         let total = {
             let mut p = Plan::new(c).unwrap();
             let mut n = 0;
-            while p.current() != Step::Done {
-                p.done();
-                n += 1;
-            }
+            walk_plan(&mut p, |_, _| n += 1);
             n
         };
         for at in 0..total {
@@ -2544,24 +2522,23 @@ mod tests {
         let mut changed = 0u32;
         for c in every_plan() {
             for measure_math in [false, true] {
-                for decode in [
-                    None,
-                    Some(decode_take(0, 65536, Ch1, false)),
-                    Some(decode_take(10, 9000, DecodePairs, true)),
-                ] {
-                    let fft = c.fft.map(|f| {
-                        if f.source == FftSource::Math && !measure_math {
-                            FftTake { source: FftSource::Ch1, ..f }
-                        } else {
-                            f
-                        }
-                    });
-                    let c = Config {
-                        measure_math: measure_math && c.ch_on == [true, true],
-                        fft,
-                        decode,
-                        ..c
-                    };
+                // without both channels on there is no Math lane: the plan is the one without
+                if measure_math && c.ch_on != [true, true] {
+                    continue;
+                }
+                let mut ffts = vec![c.fft];
+                if measure_math {
+                    ffts.extend(c.fft.map(|f| Some(FftTake { source: FftSource::Math, ..f })));
+                }
+                for (fft, decode) in ffts.into_iter().flat_map(|f| {
+                    [
+                        None,
+                        Some(decode_take(0, 65536, Ch1, false)),
+                        Some(decode_take(10, 9000, DecodePairs, true)),
+                    ]
+                    .map(|d| (f, d))
+                }) {
+                    let c = Config { measure_math, fft, decode, ..c };
                     let Ok(fresh) = Plan::new(c) else { continue };
                     let Some(a) = crate::acq::Depth::ALL
                         .iter()
@@ -2603,9 +2580,10 @@ mod tests {
                                         p.abort();
                                         same(&p);
                                     }
-                                    if p.current() == Step::Done || pos > 4000 {
+                                    if p.current() == Step::Done {
                                         break;
                                     }
+                                    assert!(pos <= 4000, "{:?}: no Done", p.cfg);
                                     p.done();
                                     pos += 1;
                                     same(&p);
@@ -2627,24 +2605,23 @@ mod tests {
         let mut most = 0;
         for c in every_plan() {
             for measure_math in [false, true] {
-                for decode in [
-                    None,
-                    Some(decode_take(0, 65536, Ch1, false)),
-                    Some(decode_take(10, 9000, DecodePairs, true)),
-                ] {
-                    let fft = c.fft.map(|f| {
-                        if f.source == FftSource::Math && !measure_math {
-                            FftTake { source: FftSource::Ch1, ..f }
-                        } else {
-                            f
-                        }
-                    });
-                    let c = Config {
-                        measure_math: measure_math && c.ch_on == [true, true],
-                        fft,
-                        decode,
-                        ..c
-                    };
+                // without both channels on there is no Math lane: the plan is the one without
+                if measure_math && c.ch_on != [true, true] {
+                    continue;
+                }
+                let mut ffts = vec![c.fft];
+                if measure_math {
+                    ffts.extend(c.fft.map(|f| Some(FftTake { source: FftSource::Math, ..f })));
+                }
+                for (fft, decode) in ffts.into_iter().flat_map(|f| {
+                    [
+                        None,
+                        Some(decode_take(0, 65536, Ch1, false)),
+                        Some(decode_take(10, 9000, DecodePairs, true)),
+                    ]
+                    .map(|d| (f, d))
+                }) {
+                    let c = Config { measure_math, fft, decode, ..c };
                     let Ok(p) = Plan::new(c) else { continue };
                     let (_, n) = p.takes();
                     assert!(n <= 8, "{c:?}");

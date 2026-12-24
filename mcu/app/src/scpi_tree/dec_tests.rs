@@ -416,16 +416,24 @@ fn generator_setters() -> Vec<Setter> {
         gen_setter!(":FUNCtion:FREQuency", HZ, 6, 9e18, 30_000_000_000_000, |g, uhz| {
             g.set(Field::Freq, uhz);
         }),
-        gen_setter!(":FUNCtion:AMPLitude", VOLT, 3, 9e18, 30_000, |g, mv| g.set(Field::Ampl, mv)),
-        gen_setter!(":FUNCtion:OFFSet", VOLT, 3, 9e18, 30_000, |g, mv| g.set(Field::Offset, mv)),
+        gen_setter!(":FUNCtion:AMPLitude", VOLT, 3, 9e18, 30_000, |g, mv| {
+            g.set(Field::Ampl, mv);
+        }),
+        gen_setter!(":FUNCtion:OFFSet", VOLT, 3, 9e18, 30_000, |g, mv| {
+            g.set(Field::Offset, mv);
+        }),
         gen_setter!(":FUNCtion:PERiod", SECOND, 9, 9e18, 10_000_000_000_000, |g, ns| {
             g.set(Field::Period, ns);
         }),
         gen_setter!(":FUNCtion:WIDTh", SECOND, 9, 9e18, 10_000_000_000_000, |g, ns| {
             g.set(Field::Width, ns);
         }),
-        gen_setter!(":FUNCtion:SYMMetry", None, 1, 1e9, 2_000, |g, pm| g.set(Field::Symmetry, pm)),
-        gen_setter!(":FUNCtion:DTYCycle", None, 0, 1e9, 2_000, |g, pm| g.set(Field::Duty, pm)),
+        gen_setter!(":FUNCtion:SYMMetry", None, 1, 1e9, 2_000, |g, pm| {
+            g.set(Field::Symmetry, pm);
+        }),
+        gen_setter!(":FUNCtion:DTYCycle", None, 0, 1e9, 2_000, |g, pm| {
+            g.set(Field::Duty, pm);
+        }),
         gen_setter!(":FUNCtion:SWEep:STOP", HZ, 0, 9e18, 30_000_000, |g, hz| {
             g.modulation.set_f2_hz(hz);
         }),

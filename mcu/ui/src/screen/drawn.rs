@@ -7,7 +7,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayDrawn {
     None,
-    About { text: u32, image_id: u16, v3: Option<(u16, u16)>, on_min: u32 },
+    About { text: u64, image_id: u16, v3: Option<(u16, u16)>, on_min: u32 },
     Image(fpga_image::ImageNote),
 }
 
@@ -17,7 +17,7 @@ pub enum OverlayDrawn {
 /// About time to the minute). A view that is a big value (the measure readout, the FFT label with
 /// its peak table, the DMM statistics; the S7 Bode and event list views likewise) is kept as a
 /// change key of at most 8 B (`Drawn::fft`, `dmm_stats`, `meas`; `key_mix`), not as the value:
-/// `Drawn::update` holds two of these on its stack frame (fw stack-frame check, frame <= 960 B).
+/// `Drawn::update` holds two of these on its stack frame (fw stack-frame check: under 1 KB).
 #[derive(Clone)]
 pub struct Drawn {
     page: Page,
@@ -98,8 +98,10 @@ fn meas_key(m: &[Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]
     })
 }
 
-fn fnv(h: u32, s: &str) -> u32 {
-    s.bytes().fold(h, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)) ^ 0xFF
+/// A string folded into the key `h` (the 0x100 end mark, no byte value, keeps ("ab", "c") and
+/// ("a", "bc") apart).
+fn str_key(h: u64, s: &str) -> u64 {
+    key_mix(s.bytes().fold(h, |h, b| key_mix(h, u64::from(b))), 0x100)
 }
 
 /// The last pass's label inputs and the key they gave, kept beside the kept `Drawn`
@@ -177,15 +179,14 @@ impl Drawn {
             gen_ui: *v.gen_ui,
             dmm_ui: v.dmm_ui.without_stats(),
             dmm_stats: dmm_stats_key(&v.dmm_ui.stats),
-            counter: (user.get(menu::Setting::Counter) == 1).then_some(v.counter_freq),
+            counter: super::counter_on(user).then_some(v.counter_freq),
             mask: v.mask,
             meas: (v.meas_values.0 == src).then(|| meas_key(&v.meas_values.1)),
             stamp: v.meas_stats.shown_stamp(),
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,
             ets: v.ets,
-            trig_mean: (user.get(menu::Setting::TriggerCoupling) == 1)
-                .then_some(v.trig_means[v.shown.trig_channel()]),
+            trig_mean: super::trig_ac(user).then_some(v.trig_means[v.shown.trig_channel()]),
             fft,
             decode: (
                 v.decode.stamp,
@@ -196,7 +197,7 @@ impl Drawn {
             overlay: match v.overlay {
                 Overlay::None => OverlayDrawn::None,
                 Overlay::About(a) => OverlayDrawn::About {
-                    text: fnv(fnv(fnv(0x811C_9DC5, a.model), a.serial), a.firmware),
+                    text: str_key(str_key(str_key(0, a.model), a.serial), a.firmware),
                     image_id: a.image_id,
                     v3: a.v3,
                     on_min: (a.on_ms / 60_000) as u32,
@@ -239,7 +240,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     if old.page != new.page {
         return ALL_BANDS;
     }
-    if matches!(new.page, Page::Test(n) if n < screens::ALL.len()) {
+    if new.page.is_test_screen() {
         return m; // a fixed picture + the note
     }
     if old.power != new.power {
@@ -276,11 +277,9 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         || old.refs != new.refs
         || old.user != new.user
         || old.fft_items != new.fft_items
+        || old.ets != new.ets
+    // the HOR cell's ETS tag (a rare change: fill -> lock -> timeout)
     {
-        return ALL_BANDS;
-    }
-    if old.ets != new.ets {
-        // the HOR cell's ETS tag (fresh look; a rare change: fill -> lock -> timeout)
         return ALL_BANDS;
     }
     if old.running != new.running || old.held != new.held || old.triggered != new.triggered {

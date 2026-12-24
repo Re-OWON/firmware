@@ -280,9 +280,9 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
     let run = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
-    assert!(run.running && !run.stopped);
+    assert!(run.running && run.status != main_screen::Status::Stop);
     let stop = screen::live_input(&m, &m.user, &s, RunMarks { held: true, ..RUN }, p, [7, 9]);
-    assert!(!stop.running && stop.stopped);
+    assert!(!stop.running && stop.status == main_screen::Status::Stop);
     let none = screen::live_input(
         &m,
         &m.user,
@@ -291,7 +291,7 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
         p,
         [7, 9],
     );
-    assert!(!none.running && !none.stopped);
+    assert!(!none.running && none.status != main_screen::Status::Stop);
     assert_eq!(run.trig_mean_px, [7, 9][(s.trig_source & 1) as usize]);
 }
 

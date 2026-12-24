@@ -17,7 +17,7 @@
 //! `RegFile<B>` dereferences to its behaviour, so a test reads and sets the scenario state as
 //! fields of the model (`eye.records`, `eye.zone_a = false`).
 #![forbid(unsafe_code)]
-use regs::{Bus, KEYED_WRITES, Kind, ROW_KIND};
+use regs::{Bus, Kind, ROW_KIND, takes_write};
 use std::ops::{Deref, DerefMut};
 
 mod burst;
@@ -25,7 +25,7 @@ mod shared;
 mod take;
 pub mod trigger;
 pub use shared::Shared;
-pub use take::{Fmt, Record, Request, Take, Window};
+pub use take::{Fmt, HostState, Record, Request, Take, Window};
 
 /// One logged bus access: `'w'` / `'r'`, the row address, the value written / the value the read returned.
 pub type Access = (char, u8, u16);
@@ -263,7 +263,7 @@ impl<B: Behaviour> DerefMut for RegFile<B> {
 impl<B: Behaviour> Bus for RegFile<B> {
     fn write_raw(&mut self, reg: u8, value: u16) {
         let (name, kind) = row(reg, "write");
-        if !kind.writable() && !KEYED_WRITES.iter().any(|k| k.0 == reg) {
+        if !takes_write(kind, reg) {
             panic!(
                 "fpga-model: write 0x{value:04X} to 0x{reg:02X} {name}: a {kind:?} row takes no write"
             );

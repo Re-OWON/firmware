@@ -255,19 +255,30 @@ pub struct SelfCalSnap {
     pub fail_ch: Option<u8>,
 }
 
-/// The model's step on the averaged samples: None = next step, else (note, Done, failing channel).
+/// What the model's step on the averaged samples decided.
+enum End {
+    /// The next step follows.
+    Next,
+    /// No master calibration record.
+    NoCal,
+    Done,
+    /// The failure and the failing channel.
+    Failed(Fail, u8),
+}
+
+/// The model's step on the averaged samples.
 /// Own frame (the master record copy; the stack-frame budget check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> Option<(SelfCalNote, bool, Option<u8>)> {
+fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> End {
     let Some(master) = ports.cal_master() else {
-        return Some((SelfCalNote::NoCalibration, false, None));
+        return End::NoCal;
     };
     r.last_m = r.acc.result();
     match r.model.step(&master, r.last_m) {
-        Progress::Again => None,
-        Progress::Done(_) => Some((SelfCalNote::Done, true, None)),
-        Progress::Failed(f, ch) => Some((SelfCalNote::Failed(f), false, Some(ch))),
+        Progress::Again => End::Next,
+        Progress::Done(_) => End::Done,
+        Progress::Failed(f, ch) => End::Failed(f, ch),
     }
 }
 
@@ -315,7 +326,7 @@ impl App {
         let settled = |due_ms: u32| reached(ms, due_ms);
         match &mut self.selfcal {
             SelfCalState::Run(r) if settled(r.due_ms) => {
-                r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::of(&u))));
+                r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::from(&u))));
             }
             SelfCalState::Gain(g) if settled(g.due_ms) && g.step == GainStep::More => {
                 g.step = g.run.push(meas[g.run.channel() as usize].as_ref());
@@ -344,13 +355,15 @@ impl App {
             return None;
         }
         let (note, done, fail_ch) = match judge(r, ports) {
-            None => {
+            End::Next => {
                 if self.selfcal_apply(ports, ms) {
                     return None;
                 }
                 (SelfCalNote::NoAcquisition, false, None)
             }
-            Some(end) => end,
+            End::NoCal => (SelfCalNote::NoCalibration, false, None),
+            End::Done => (SelfCalNote::Done, true, None),
+            End::Failed(f, ch) => (SelfCalNote::Failed(f), false, Some(ch)),
         };
         self.selfcal.end(fail_ch);
         Some((note, done))
@@ -364,6 +377,15 @@ impl App {
     ) -> P::Outcome {
         ports.set_correction(&stored.unwrap_or(ZERO));
         self.start(Start::SelfCalEnd, ports)
+    }
+
+    /// A probe, sweep or gain measurement ended (its slot is set): the correction in force before
+    /// it back (`back`, None = left as it is), then the user's acquisition restarts.
+    fn probe_end<P: Ports>(&mut self, ports: &mut P, back: Option<Correction>) {
+        if let Some(c) = back {
+            ports.set_correction(&c);
+        }
+        let _ = self.start(Start::SelfCalEnd, ports);
     }
 
     /// A console / recall restart ends a running Self-cal: the stored correction back in force before the caller's
@@ -391,8 +413,7 @@ impl App {
         if let Some(back) = self.selfcal.back() {
             // a probe or a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
             self.selfcal = SelfCalState::Idle;
-            ports.set_correction(&back);
-            let _ = self.start(Start::SelfCalEnd, ports);
+            self.probe_end(ports, Some(back));
             return true;
         }
         self.selfcal.end(None);
@@ -464,7 +485,8 @@ impl App {
         Err(NoStart::NoAcq)
     }
 
-    /// A probe's step on the averaged samples: the next position, or the end with its result kept in `half`.
+    /// A probe's step on the averaged samples: the next position, or the end with its result in
+    /// `SelfCalState::Half`.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn half_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
@@ -494,10 +516,7 @@ impl App {
         };
         let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
         self.selfcal = SelfCalState::Half(HalfResult { ch, range, out });
-        if let Some(c) = back {
-            ports.set_correction(&c);
-        }
-        let _ = self.start(Start::SelfCalEnd, ports);
+        self.probe_end(ports, back);
     }
 
     /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
@@ -609,8 +628,7 @@ impl App {
             }
         };
         self.selfcal = SelfCalState::GainEnd(ch, out);
-        ports.set_correction(&back);
-        let _ = self.start(Start::SelfCalEnd, ports);
+        self.probe_end(ports, Some(back));
     }
 
     /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Run` until the next position is
@@ -640,10 +658,7 @@ impl App {
             }
             let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
             self.selfcal = SelfCalState::Idle;
-            if let Some(c) = back {
-                ports.set_correction(&c);
-            }
-            let _ = self.start(Start::SelfCalEnd, ports);
+            self.probe_end(ports, back);
             return if ev.idx() + 1 < SWEEP_POINTS {
                 SweepAnswer::NoAcq
             } else {

@@ -89,7 +89,7 @@ pub enum Command<'a> {
     /// The generator settings become this (`:GEN...`): off, retune on the same table, or a new configuration.
     Gen(GenSettings),
     /// Generator output off with the GEN screen in step (a fresh FPGA configuration powers up with the output on; Self-cal
-    /// needs idle inputs). Not clean image: nothing written.
+    /// needs idle inputs). An image without the generator: nothing written.
     GenOff,
     /// One key on the GEN screen: output changes go to the generator (digit edits on the same table: retune, no gap). A
     /// failed write turns the output off with the reason on the screen (`gen_result`; a key: the note is the report).

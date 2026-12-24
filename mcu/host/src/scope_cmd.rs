@@ -176,7 +176,7 @@ fn replay_menu(
         if let Some(k) = key.filter(|_| menu.is_open()) {
             menu.key(&mut user.clone(), fft_opts, k, 1000);
         }
-        if menu.armed() != Some(slot) {
+        if menu.confirm_slot() != Some(slot) {
             held.confirm = true;
         }
     }

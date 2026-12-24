@@ -26,9 +26,12 @@ fn main() {
             String::from_utf8_lossy(&run.stderr)
         );
     }
-    // the script prints every file it read; this list also ends cargo's default watch of the crate directory
+    // the script lists every file it read in `regs.rs.inputs`; this list also ends cargo's default
+    // watch of the crate directory
     println!("cargo:rerun-if-changed=build.rs");
-    for input in String::from_utf8_lossy(&run.stdout).lines() {
+    let listing = std::fs::read_to_string(out.with_extension("rs.inputs"))
+        .unwrap_or_else(|e| panic!("gen_regs.py: no input list: {e}"));
+    for input in listing.lines() {
         println!("cargo:rerun-if-changed={input}");
     }
 }

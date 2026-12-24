@@ -1814,7 +1814,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         }
     };
     let tq = |name: &'static str, s: Setup, sh: u32, binv: bool| -> (&'static str, Vec<String>) {
-        use fpga_model::trigger::{TrigModel, TrigSettings};
+        use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
         let s = Setup { sweep: Sweep::Normal, depth: Depth::K4, seg_lp: 2, ..s };
         let a = s.acq();
         let r = s.trig().regs();
@@ -1829,16 +1829,16 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         // the fpga trigger model on the same rows and stimulus agrees (holdoff 0: one event per period; then the holdoff)
         let ramp = |t: u32| (((t >> sh) & 0xFF) as i32 - 128) as i8;
         let set = |h: u32| {
-            TrigSettings::from_rows(
-                r.kind,
-                r.time,
-                h,
-                r.source,
-                r.slope,
-                [r.hi, r.hi],
-                [r.lo, r.lo],
-                single,
-            )
+            let rows = TrigRows {
+                type_word: r.kind,
+                time: r.time,
+                holdoff: h,
+                source: r.source,
+                slope: r.slope,
+                hi: [r.hi, r.hi],
+                lo: [r.lo, r.lo],
+            };
+            TrigSettings::from_rows(rows, single)
         };
         let run = |h: u32, n: u32| {
             let (mut m, st) = (TrigModel::new(), set(h));
@@ -1997,7 +1997,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // row_cmd_force ('# ramp on 0': flat input, no edge): Normal at tb 3; STATUS before the force
     // (no record; trig_wait = 1 inside the power-up timeout, trigger trig_wait), the shadow run's
     // one take (window::take, scope-core take.rs: taken before the record it reads),
-    // acquire::force_trigger (0x30), STATUS after (done_any), then the pops of that pending take
+    // start::force (0x30), STATUS after (done_any), then the pops of that pending take
     // ('P'). A run-mode take answers only a record DONE after it (the record contract, NEXT: a take
     // after the forced record waits for a second trigger, none on a flat input)
     let normal = Setup { sweep: Sweep::Normal, ..single };
@@ -2007,7 +2007,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         crate::window::ready(b);
         window::write(b, &disp(&normal), normal.place());
         crate::window::take(b, &mut test_claim(Scan));
-        crate::acquire::force_trigger(b);
+        crate::start::force(b);
     }));
     cf.push("D 2000".into());
     cf.extend(calls(&mut |b| {
@@ -2346,7 +2346,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             v.extend(calls(&mut |b| {
                 crate::window::ready(b);
                 crate::window::take(b, &mut test_claim(Scan));
-                crate::acquire::force_trigger(b);
+                crate::start::force(b);
             }));
             // the record ends depth - trig_sample samples after its trigger; margin 64 samples (scales with the time
             // base) for the elements still on their way to the store
@@ -2905,7 +2905,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
         ),
         (1, 1, reads - 1, 0)
     );
-    assert!(!f.claimed);
+    assert!(!f.host.owned());
 }
 
 ///  (b27_trig log: NORMAL idle, 'failed' +1 every 3 s, last 'READY timeout'): with no record (no
