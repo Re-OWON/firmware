@@ -5,6 +5,14 @@ use crate::{
     FAT12_EOC_MIN, FREE, SECTOR, Sector, Volume, fat12_get, fat12_set, name83,
 };
 
+/// What a file is checked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Read,
+    /// The file or its chain is written next: the clusters kept for `SYSTEM/TABLE.BIN` are refused.
+    Change,
+}
+
 impl Volume {
     /// Write the FAT sector `buf` (every FAT copy, through the journal on the device's layout).
     pub(crate) fn write_fat<D: Disk>(
@@ -328,7 +336,9 @@ impl Volume {
     }
 
     /// Rewrite block `index` (4096 bytes) of file `e` (found at `path`) in place, only if
-    /// `check_file` passes; else Error::Changed and nothing is written.
+    /// `check_file` passes; else Error::Changed and nothing is written. The bootloader's one: any
+    /// other code here changes its image, which must stay reproducible byte for byte. The app uses
+    /// `write_block`.
     pub fn write_cluster<D: Disk>(
         &self,
         disk: &mut D,
@@ -347,6 +357,85 @@ impl Volume {
         let at = self.chain_addr(disk, e.cluster, index * SECTOR as u32, &mut Cursor::default())?;
         disk.write_sector(at, data)?;
         Ok(())
+    }
+
+    /// `write_cluster` for a caller that knows the file by its entry: `e` is in the directory
+    /// `parent` ("" = root) under `e.name`. The check gives the block's address, so the chain is
+    /// walked once.
+    pub fn write_block<D: Disk>(
+        &self,
+        disk: &mut D,
+        parent: &str,
+        e: &Entry,
+        index: u32,
+        data: &Sector,
+    ) -> Result<(), Error<D::Error>> {
+        if e.is_dir() || index >= e.size.div_ceil(SECTOR as u32) {
+            return Err(Error::OutOfRange);
+        }
+        let at = self.checked_block(disk, parent, e, index, Purpose::Change)?;
+        disk.write_sector(at, data)?;
+        Ok(())
+    }
+
+    /// `check_file` for a caller that knows the file by its entry, as `write_block`.
+    pub fn check_entry<D: Disk>(
+        &self,
+        disk: &mut D,
+        parent: &str,
+        e: &Entry,
+    ) -> Result<(), Error<D::Error>> {
+        self.checked_block(disk, parent, e, 0, Purpose::Read).map(drop)
+    }
+
+    /// The one walk of file `e`'s chain behind every check of a file known by its entry. Returns
+    /// the drive address of its block `index` (no use past the file's end). It is good within one
+    /// lend: after that the PC may have changed the drive. Error::Changed as `check_file` tells;
+    /// for `Purpose::Change` then Error::Protected as `locked` tells.
+    #[inline(never)] // one copy for its callers
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn checked_block<D: Disk>(
+        &self,
+        disk: &mut D,
+        parent: &str,
+        e: &Entry,
+        index: u32,
+        purpose: Purpose,
+    ) -> Result<u32, Error<D::Error>> {
+        if Volume::mount(disk)? != *self {
+            return Err(Error::Changed);
+        }
+        let dir = match self.dir(disk, parent) {
+            Err(Error::NotFound | Error::NotADirectory) => return Err(Error::Changed),
+            dir => dir?,
+        };
+        let clusters = self.clusters_for(e.size);
+        if self.find_in(disk, dir, &e.name)? != Some(*e) || clusters > self.clusters {
+            return Err(Error::Changed);
+        }
+        let kept = if purpose == Purpose::Read || disk.table_open() {
+            [0; 2] // no chain holds cluster 0
+        } else {
+            // the drive could not tell: the file counts as kept
+            self.kept_clusters(disk).unwrap_or([e.cluster; 2])
+        };
+        let sectors = u32::from(self.cluster_sectors);
+        let (mut c, mut at, mut held) = (e.cluster, 0, false);
+        for k in 0..clusters {
+            // an end mark before the last cluster is no valid cluster either
+            if !self.valid_cluster(c) {
+                return Err(Error::Changed);
+            }
+            held |= c == kept[0] || c == kept[1];
+            if k == index / sectors {
+                at = self.cluster_addr(c) + index % sectors * SECTOR as u32;
+            }
+            c = self.fat_next(disk, c)?;
+        }
+        if clusters > 0 && c < FAT12_EOC_MIN {
+            return Err(Error::Changed);
+        }
+        if held { Err(Error::Protected) } else { Ok(at) }
     }
 
     /// The longest run of free clusters: (first cluster, its 4096-byte blocks); 0 blocks = no free
@@ -395,10 +484,10 @@ impl Volume {
         self.create_len(disk, buf, parent, name, n * SECTOR as u32)
     }
 
-    /// Append `bytes` to file `e` (found at `path`) at file offset `at` (= the end of its data so
-    /// far; `bytes` at most one block of 4096, so at most two blocks are touched):
-    /// read-modify-write of each touched block through `write_cluster` (the host-change re-check
-    /// before every write; Changed = that block not written). In each written block the bytes
+    /// Append `bytes` to file `e` of directory `parent` at file offset `at` (= the end of its data
+    /// so far; `bytes` at most one block of 4096, so at most two blocks are touched):
+    /// read-modify-write of each touched block, each after the checks of `write_block`
+    /// (Changed = that block not written). In each written block the bytes
     /// before `at` are kept, the bytes after the appended data become 0 (nothing logged there yet).
     /// The directory and the FAT are not written. `at + bytes.len()` past the file size =
     /// OutOfRange.
@@ -406,13 +495,13 @@ impl Volume {
         &self,
         disk: &mut D,
         buf: &mut Sector,
-        path: &str,
+        parent: &str,
         e: &Entry,
         at: u32,
         bytes: &[u8],
     ) -> Result<(), Error<D::Error>> {
         let end = at.checked_add(bytes.len() as u32).ok_or(Error::OutOfRange)?;
-        if bytes.len() > SECTOR || end > e.size {
+        if e.is_dir() || bytes.len() > SECTOR || end > e.size {
             return Err(Error::OutOfRange);
         }
         let s = SECTOR as u32;
@@ -420,23 +509,21 @@ impl Volume {
         while pos < end {
             let index = pos / s;
             let keep = (pos % s) as usize;
+            let block = self.checked_block(disk, parent, e, index, Purpose::Change)?;
             buf.fill(0);
-            if keep > 0 {
-                // the logged part of the current block (its own data, bounded by the file size)
-                let from = self.chain_addr(disk, e.cluster, index * s, &mut Cursor::default())?;
-                disk.read(from, &mut buf[..keep])?;
-            }
+            // the logged part of the current block (its own data, bounded by the file size)
+            disk.read(block, &mut buf[..keep])?;
             let n = (s - pos % s).min(end - pos) as usize;
             let src = (pos - at) as usize;
             buf[keep..keep + n].copy_from_slice(&bytes[src..src + n]);
-            self.write_cluster(disk, path, e, index, buf)?;
+            disk.write_sector(block, buf)?;
             pos += n as u32;
         }
         Ok(())
     }
 
-    /// End file `e` (found at `path`) at `len` bytes (<= its size; a log's stop): after the
-    /// `check_file` re-check (Changed = nothing written), the directory entry first (size `len`;
+    /// End file `e` of directory `parent` at `len` bytes (<= its size; a log's stop): after the
+    /// checks of `write_block` (Changed = nothing written), the directory entry first (size `len`;
     /// `len` 0 = an empty file without clusters), then one FAT write ending the chain after the
     /// clusters for `len` bytes and freeing the rest. A cut between the two writes leaves a chain
     /// longer than the entry's size (fsck truncates it: lost clusters only), never an entry past
@@ -445,17 +532,14 @@ impl Volume {
         &self,
         disk: &mut D,
         buf: &mut Sector,
-        path: &str,
+        parent: &str,
         e: &Entry,
         len: u32,
     ) -> Result<Entry, Error<D::Error>> {
         if e.is_dir() || len > e.size {
             return Err(Error::OutOfRange);
         }
-        self.check_file(disk, path, e)?;
-        if self.locked(disk, e.cluster) {
-            return Err(Error::Protected);
-        }
+        self.checked_block(disk, parent, e, 0, Purpose::Change)?;
         let (keep, have) = (self.clusters_for(len), self.clusters_for(e.size));
         let new = Entry { size: len, cluster: if keep == 0 { 0 } else { e.cluster }, ..*e };
         if new != *e {
@@ -463,7 +547,7 @@ impl Volume {
         }
         if keep < have {
             disk.read(self.fat, buf)?;
-            // check_file walked this chain: `have` valid clusters ending in an end-of-chain mark
+            // the check walked this chain: `have` valid clusters ending in an end-of-chain mark
             let mut c = e.cluster;
             for k in 0..have {
                 let next = fat12_get(buf, c);

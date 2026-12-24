@@ -79,7 +79,7 @@ fn put(d: &mut Ram, name: &str, bytes: &[u8]) {
     let mut s = [0u8; fat::SECTOR];
     let e = v.create_len(d, &mut s, "", name, bytes.len().max(1) as u32).unwrap();
     if bytes.is_empty() {
-        v.shrink_file(d, &mut s, name, &e, 0).unwrap();
+        v.shrink_file(d, &mut s, "", &e, 0).unwrap();
     }
     for (c, chunk) in bytes.chunks(fat::SECTOR).enumerate() {
         let mut b = [0u8; fat::SECTOR];

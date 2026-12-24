@@ -24,7 +24,8 @@
 // entry in the first FAT sector (<= 2728 clusters, covers the whole 8 MB chip); anything else =
 // Error::Unsupported (no write ever touches an unsupported volume).
 // Callers read and write files in blocks of one sector, whatever the cluster size: the `index` of
-// `write_cluster`, the counts of `create`, `create_log` and `largest_free_run` are such blocks.
+// `write_cluster` and `write_block`, the counts of `create`, `create_log` and `largest_free_run`
+// are such blocks.
 //
 // Write order for power loss: FAT chain first, then cluster contents (mkdir), then the directory
 // entry: a cut between two sector writes leaves at worst lost clusters (fsck fixes), never an entry
@@ -38,8 +39,8 @@
 //   partition or another start may use them): no journal. A cut in the FAT write can lose every
 //   file longer than one cluster and all free space, a cut in a directory write the 128 entries of
 //   that sector.
-// - Data cluster (`write_cluster`, `append`): no journal, that cluster of that file is lost (crate
-//   `settings` keeps two).
+// - Data cluster (`write_cluster`, `write_block`, `append`): no journal, that cluster of that file
+//   is lost (crate `settings` keeps two).
 // - Sectors the PC writes over USB mass storage: no journal, as on any USB stick.
 // `recover` ends the interrupted write only on a sector that is still broken. If the PC wrote the
 // sector since, or for a directory the FAT (over USB, in the app or in the bootloader's rescue
@@ -594,6 +595,8 @@ impl Partial {
 pub mod test_support;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_by_entry;
 #[cfg(test)]
 mod tests_garbage;
 #[cfg(test)]

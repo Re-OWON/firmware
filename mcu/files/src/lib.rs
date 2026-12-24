@@ -460,7 +460,7 @@ impl FileSave {
             // the host may have written to the drive since the open: `old` is freed only while this save's file
             // is still the one on the drive (same volume, entry and chain), else it could hold live clusters
             let r =
-                volume.check_file(d, name, &entry).and_then(|()| volume.free_chain(d, sector, old));
+                volume.check_entry(d, "", &entry).and_then(|()| volume.free_chain(d, sector, old));
             if r.is_err() {
                 // no full-size file of stale clusters: this save's own file only (a file the host put under the name stays)
                 let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
@@ -494,9 +494,9 @@ impl FileSave {
         let r = drive.lend(|d, sector: &mut Sector| {
             let n = src.fill(cluster, sector);
             sector[n..].fill(0);
-            let r = volume.write_cluster(d, name, &entry, cluster, sector);
+            let r = volume.write_block(d, "", &entry, cluster, sector);
             if r.is_err() {
-                // No full-size file of stale clusters left behind: this save's own file only (write_cluster fails
+                // No full-size file of stale clusters left behind: this save's own file only (write_block fails
                 // with Changed exactly when the host replaced the file or the volume; that file stays)
                 let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
             }
@@ -531,7 +531,7 @@ impl FileSave {
     ) -> Pass {
         let name = self.name;
         let r = drive.lend(|d, sector: &mut Sector| {
-            let r = volume.shrink_file(d, sector, name, &entry, len);
+            let r = volume.shrink_file(d, sector, "", &entry, len);
             if r.is_err() {
                 // this save's own file only, with the size before or after the cut
                 for size in [entry.size, len] {

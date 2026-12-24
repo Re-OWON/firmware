@@ -128,11 +128,11 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         let rows = content(60, 2 * cluster + 700);
         let mut at = 0;
         for part in rows.chunks(3000) {
-            v.append(&mut m, &mut buf, "LOG.CSV", &log, at, part).unwrap();
+            v.append(&mut m, &mut buf, "", &log, at, part).unwrap();
             at += part.len() as u32;
         }
         assert_eq!(log.size, 20 * SECTOR as u32);
-        v.shrink_file(&mut m, &mut buf, "LOG.CSV", &log, at).unwrap();
+        v.shrink_file(&mut m, &mut buf, "", &log, at).unwrap();
         assert!(read_all(&mut m, &v, "LOG.CSV") == rows, "log");
         assert!(mtype(&name, &m.d[vol..], "F2.BIN") == content(50, cluster + 1), "replaced file");
         fsck_clean(&name, &m.d[vol..]);

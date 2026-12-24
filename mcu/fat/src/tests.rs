@@ -827,10 +827,10 @@ fn log_file_helpers() {
     assert_eq!(e.size, 4 * SECTOR as u32);
     assert_eq!(v.largest_free_run(&mut m, &mut buf).unwrap().1, run - 4);
     // append across a cluster boundary keeps the bytes before, zeroes the rest of the cluster
-    v.append(&mut m, &mut buf, "LOG1.CSV", &e, 0, &[b'a'; 4000]).unwrap();
-    v.append(&mut m, &mut buf, "LOG1.CSV", &e, 4000, &[b'b'; 200]).unwrap();
+    v.append(&mut m, &mut buf, "", &e, 0, &[b'a'; 4000]).unwrap();
+    v.append(&mut m, &mut buf, "", &e, 4000, &[b'b'; 200]).unwrap();
     assert_eq!(
-        v.append(&mut m, &mut buf, "LOG1.CSV", &e, 4 * SECTOR as u32 - 10, &[0; 11]),
+        v.append(&mut m, &mut buf, "", &e, 4 * SECTOR as u32 - 10, &[0; 11]),
         Err(Error::OutOfRange)
     );
     let mut back = vec![0u8; 2 * SECTOR];
@@ -840,10 +840,10 @@ fn log_file_helpers() {
     // a host-changed entry: shrink refused, nothing written
     let n = m.writes.len();
     let stale = Entry { size: 3 * SECTOR as u32, ..e };
-    assert_eq!(v.shrink_file(&mut m, &mut buf, "LOG1.CSV", &stale, 10), Err(Error::Changed));
-    assert_eq!(v.shrink_file(&mut m, &mut buf, "LOG1.CSV", &e, e.size + 1), Err(Error::OutOfRange));
+    assert_eq!(v.shrink_file(&mut m, &mut buf, "", &stale, 10), Err(Error::Changed));
+    assert_eq!(v.shrink_file(&mut m, &mut buf, "", &e, e.size + 1), Err(Error::OutOfRange));
     assert_eq!(m.writes.len(), n);
-    let s = v.shrink_file(&mut m, &mut buf, "LOG1.CSV", &e, 4200).unwrap();
+    let s = v.shrink_file(&mut m, &mut buf, "", &e, 4200).unwrap();
     assert_eq!((s.cluster, s.size), (e.cluster, 4200));
     assert_eq!(m.writes[n..], [e.at - (e.at - v.base) % SECTOR as u32, v.fat]); // entry first, then the FAT
     assert_eq!(v.largest_free_run(&mut m, &mut buf).unwrap().1, run - 2);

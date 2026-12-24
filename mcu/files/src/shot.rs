@@ -188,7 +188,7 @@ impl ShotIo {
                 let r = drive.lend(|d, sector: &mut Sector| {
                     shot.fill(fpga, c, sector, &wait_us).map_err(|_| ClusterError::Capture)?;
                     o.volume
-                        .write_cluster(d, o.name, &o.entry, c, sector)
+                        .write_block(d, "", &o.entry, c, sector)
                         .map_err(|_| ClusterError::Write)
                 });
                 match self.deadline.settle(r, ms) {
