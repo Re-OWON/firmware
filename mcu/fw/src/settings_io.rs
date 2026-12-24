@@ -6,6 +6,7 @@
 //! before PA1 drops) and before a reboot. Every sector write is read back.
 use crate::drive::Drive;
 use fat::Sector;
+use files::Lend as _;
 use fpgamap::start::Setup;
 use ui::menu::SETTINGS;
 

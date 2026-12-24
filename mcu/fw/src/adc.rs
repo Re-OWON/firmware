@@ -19,7 +19,11 @@ const SAMPLE_239_5: u8 = 0b111;
 const ETSRC_SWRCST: u8 = 0b111;
 /// ADCPSC[2] = 1 with ADCPSC[1:0] = 0b11 (CFG1 ADCPSC[3] = 0, set explicitly): CK_APB2 / 16 (GD32F30x RCU_CKADC_CKAPB2_DIV16).
 const ADCPSC_LOW_DIV16: u8 = 0b11;
-/// Bound for every wait (cycles of the polling loop; a conversion takes ~34 us = ~4000 CPU cycles).
+/// Bound for every wait (passes of the polling loop; a conversion takes 252 ADC cycles = 33.6 us at
+/// 7.5 MHz = ~4000 CPU cycles).
+/// A pass of `wait` is at least 3 CPU cycles (a register read and a test), so the bound is at least
+/// 5 ms at 120 MHz (200 000 passes of 3 cycles; computed, not measured) = 150 conversion times; a
+/// failing ADC blocks one wait for at most about that order, not for good.
 const WAIT_LOOPS: u32 = 200_000;
 /// Samples averaged per reading.
 pub const AVERAGE: u32 = 16;
@@ -112,6 +116,10 @@ impl BatteryAdc {
     }
 
     /// `gpiob`: PB0 low = external power present (input with pull-up since `new`; an ISTAT read).
+    /// Blocking cost: two `average` runs of 1 + AVERAGE conversions = 34 conversions of 33.6 us =
+    /// 1.1 ms (computed from the
+    /// sample time above); callers: the 2 s poll and each battery rule check (pass/battery.rs
+    /// `reading`), never per band.
     pub fn read(&self, gpiob: &PortB) -> Result<Reading, AdcError> {
         let (vrefint_raw, vrefint_min, vrefint_max) = self.average(CHANNEL_VREFINT)?;
         let (battery_raw, _, _) = self.average(CHANNEL_BATTERY)?;

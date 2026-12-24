@@ -71,7 +71,7 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
 
 1. Only `mcu/fw`, `mcu/drivers` and the chip modules of the own bootloader (`mcu/boot/src/{chip,installer,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals; the rest gets `&mut impl Bus` or a port. The ports are `gpio::PortA` and `ports::{PortB, PortC, PortE, Rcu}` (each holds its
-   PAC block by value; `fw/src/pass/{diag,modes,screen,state}.rs` name no `pac` type). The fw pass functions (`fw/src/pass/`) name neither `Hw` nor
+   PAC block by value; `fw/src/pass/{dmm,screen,state}.rs` name no `pac` type). The fw pass functions (`fw/src/pass/`) name neither `Hw` nor
    `FpgaBus`: they take `&mut impl Bus` (generic, monomorphised to the one `FpgaBus`, no `dyn`), the `Time` / `Store` borrow bundles (a `Drive` only via `Store::drive`)
    (`pass/state.rs`: clock + uptime, flash + port A) and the single drivers they use (`&mut Dma`, `&mut DmmLink`, `&mut Keypad`,
    `&PortB` / `&PortC` / `&PortE` / `&Rcu`, the battery ADC); `main` cuts these from `Hw` per call (macros `time!` / `store!`).
@@ -120,7 +120,7 @@ single-threaded main loop); a pass function gets `State { hw, acq, ui, usb, file
 | `PowerState` | battery reading and poll, low-battery cutoff, auto power-off, slot-A flash window |
 | `DiagState` | LOOP? pass statistics and shadow step times, FPGA event counters |
 
-Each loop pass runs these functions in this order (details: `main.rs` header): `pass_power` (kick, time, power key, battery),
+Each loop pass runs these functions in this order (details: `main_pass` in `main.rs`): `pass_power` (kick, time, power key, battery),
 `pass_keys` (key scan -> `menu_key`), `pass_timed` (menu timeout, loop hold), `pass_measure` (measure tick),
 `pass_events` (FPGA events register), `pass_tasks` (Trigger Center, Self-cal, autoset, scanned phase, reboot),
 `pass_usb_poll` (USB device poll, CDC bytes), `console_dispatch` (console lines: one match over the nested `console::Action`

@@ -15,10 +15,9 @@
 //! HYPOTHESIS: a deep frame makes the entry stacking run below RAM; lockup until the FWDGT reset,
 //! no record (a crash-reset test with a deep frame would show it wrong); the statics stay intact
 //! either way.
-//! `STACK_GUARD` holds the guard base for the SWD host scripts (the crash-reset stack test: SP =
-//! base + `_stack_guard_size` (0x400) = the guard top, the next push faults).
-
-use core::sync::atomic::{AtomicU32, Ordering};
+//! The guard base is the linker symbol `_stack_end` (the crash-reset stack test of the SWD host
+//! scripts: SP =
+//! `_stack_end` + `_stack_guard_size` (0x400) = the guard top, the next push faults).
 
 const RASR_ENABLE: u32 = 1;
 /// AP = 0b000: no access, privileged or not.
@@ -32,10 +31,6 @@ const MPU_TYPE_DREGION_MASK: u32 = 0xFF;
 const CTRL_ENABLE: u32 = 1 << 0;
 /// Background map = default memory map for privileged code (everything outside the guard behaves as without MPU).
 const CTRL_PRIVDEFENA: u32 = 1 << 2;
-
-#[unsafe(no_mangle)]
-// Stack watermark (debugger-read over SWD).
-pub static STACK_GUARD: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "C" {
     /// memory.x `.stack`: lowest address the stack may use = the RAM base = the guard base
@@ -71,7 +66,6 @@ pub fn enable(mpu: &mut cortex_m::peripheral::MPU) {
     let size = guard_size();
     // RASR SIZE field: region size = 2^(SIZE + 1) bytes.
     let rasr_size = size.trailing_zeros() - 1;
-    STACK_GUARD.store(base, Ordering::Relaxed);
     // SAFETY: the guard covers only stack bytes below `base + size`, far below the current stack pointer at init.
     unsafe {
         mpu.ctrl.write(0);
@@ -93,16 +87,21 @@ pub fn enable(mpu: &mut cortex_m::peripheral::MPU) {
 /// with app::diag::PAINT at reset; the deepest use (main loop, interrupts, fault stacking) ends the painted run.
 /// The guard itself is not read (no access: a read would fault). Scan bound = the current stack pointer; ~18 KB at
 /// most = a few hundred us, so only on a `LOOP?` query.
+#[cfg(not(test))]
 pub fn stack_free() -> (u32, u32) {
-    let base = STACK_GUARD.load(Ordering::Relaxed);
+    let base = core::ptr::addr_of!(_stack_end) as u32;
     let top = stack_top();
-    if base == 0 {
-        return (0, 0); // guard not enabled yet
-    }
     let low = base + guard_size();
     let sp = cortex_m::register::msp::read() & !3;
     let n = (sp.saturating_sub(low) / 4) as usize;
     // SAFETY: [low, sp) is RAM above the guard and below the live stack pointer (unused stack, read only).
     let words = (0..n).map(|i| unsafe { core::ptr::read_volatile((low as *const u32).add(i)) });
     ((app::diag::painted_words(words) * 4) as u32, top - low)
+}
+
+/// FWHOST host double: the host test has no stack guard (no memory.x), so the old "guard not
+/// enabled yet" answer.
+#[cfg(test)]
+pub fn stack_free() -> (u32, u32) {
+    (0, 0)
 }

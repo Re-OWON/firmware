@@ -2,7 +2,8 @@
 //! configuration flash, the battery floor, the page on the screen. It runs before USB attaches and
 //! before the main loop, so neither the host, the console, the power key nor the auto power-off can
 //! reach a half-written slot; the watchdog is served by the kick.
-use crate::pass::battery::{BatterySource, set_update_flag};
+use crate::pass::battery::BatterySource;
+use crate::pass::menu_effects::set_update_flag;
 use crate::pass::state::{PowerState, Store, Time, UiState};
 use crate::spi1_flash::Spi1Error;
 use crate::{Hw, clock, msc, status_page};

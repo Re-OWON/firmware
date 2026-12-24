@@ -6,7 +6,7 @@
 //! stopped; not started under a debugger). The app relies on none of this: it stops and resets
 //! whatever may be left.
 
-use core::ptr::{addr_of_mut, write_volatile};
+use core::ptr::write_volatile;
 use gd32f3::gd32f303 as pac;
 
 /// SCB vector table offset register.
@@ -32,199 +32,89 @@ core::arch::global_asm!(
     vtor = const SCB_VTOR,
 );
 
+/// APB2RST bits of every interrupt-capable peripheral the bootloader may have left running: ADC0
+/// (9), ADC1 (10), TIMER0 (11),
+/// SPI0 (12), TIMER7 (13), USART0 (14), ADC2 (15), TIMER8-10 (19-21). Positions: gd32f3 PAC
+/// `rcu::apb2rst` field docs.
+const APB2_PERIPHERALS: u32 = 0x0038_FE00;
+/// APB1RST bits of the same kind: TIMER1-6 (0-5), TIMER11-13 (6-8), SPI1-2 (14-15), USART1-2 and
+/// UART3-4 (17-20), I2C0-1 (21-22),
+/// USBD (23), CAN0 (25), DAC (29); not WWDGT (11), BKPI (27), PMU (28). Positions: gd32f3 PAC
+/// `rcu::apb1rst` field docs.
+const APB1_PERIPHERALS: u32 = 0x22FE_C1FF;
+/// DMA channel count: GD32F303 DMA0 has 7, DMA1 has 5.
+const DMA0_CHANNELS: usize = 7;
+const DMA1_CHANNELS: usize = 5;
+/// Register distance of two DMA channel control registers (CHxCTL, CHxCNT, CHxPADDR, CHxMADDR, one
+/// reserved word: 0x14 bytes).
+const DMA_CHANNEL_STRIDE_WORDS: usize = 5;
+/// CHxCTL bit 0: channel enable.
+const DMA_CHEN: u32 = 1;
+
+/// Clear CHEN of the first `count` channels of one DMA controller.
+fn dma_channels_off(first_ctl: *mut u32, count: usize) {
+    for channel in 0..count {
+        // SAFETY: `first_ctl` is CH0CTL of a DMA controller and `count` its channel number: every
+        // CHxCTL lies `DMA_CHANNEL_STRIDE_WORDS`
+        // words after the one before (gd32f3 PAC `dma0` register block: 0x08, 0x1c, 0x30, ...); the
+        // access is a plain read-modify-write of CHEN.
+        unsafe {
+            let ctl = first_ctl.add(channel * DMA_CHANNEL_STRIDE_WORDS);
+            write_volatile(ctl, core::ptr::read_volatile(ctl) & !DMA_CHEN);
+        }
+    }
+}
+
+/// Pulse the reset of the peripherals in `mask` (set, then clear; the other bits keep their value).
+fn pulse_reset<SPEC>(reg: &gd32f3::Reg<SPEC>, mask: u32)
+where
+    SPEC: gd32f3::RegisterSpec<Ux = u32> + gd32f3::Readable + gd32f3::Writable,
+{
+    reg.modify(|r, w| {
+        // SAFETY: the masks above name reset bits of the register only; a reset bit is a plain read/write level.
+        unsafe { w.bits(r.bits() | mask) }
+    });
+    reg.modify(|r, w| {
+        // SAFETY: as above: only the reset bits of `mask` change.
+        unsafe { w.bits(r.bits() & !mask) }
+    });
+}
+
 /// Stop everything the bootloader may have left running that can raise interrupts or move data.
 /// GPIO ports and AFIO are NOT reset: PA1 holds the power, and other pins may drive the FPGA or charger.
 /// The backup domain (BKPI, PMU) and the watchdogs are left alone.
-#[expect(
-    clippy::needless_range_loop,
-    reason = "the index is the word number written to the handover record (also its address offset), so the iterator form would hide the pairing the loop states"
-)]
 pub fn quiesce_bootloader_state(
     rcu: &pac::RCU,
     dma0: &pac::DMA0,
     dma1: &pac::DMA1,
     cp: &mut cortex_m::Peripherals,
 ) {
-    // What the bootloader left pending, for the debugger (HANDOVER_PENDING): ICSR before any clear.
-    // SAFETY: a read of the always-readable SCB ICSR and a plain volatile store into a static only this function writes; main has not started yet.
-    unsafe {
-        write_volatile(addr_of_mut!(HANDOVER_PENDING[0]), crate::fault::scb_icsr());
-    };
     // SysTick off and every NVIC line disabled (GD32F303: 68 lines); the pending flags are cleared at the end.
     cp.SYST.disable_counter();
     cp.SYST.disable_interrupt();
-    for word in 0..3 {
+    for icer in cp.NVIC.icer.iter().take(3) {
         // SAFETY: ICER is a write-1-to-disable register of the core NVIC; 0xFFFF_FFFF only disables lines (the pending flags are handled below).
-        unsafe { cp.NVIC.icer[word].write(0xFFFF_FFFF) };
+        unsafe { icer.write(0xFFFF_FFFF) };
     }
 
     // DMA channels off (no bus-master writes into app RAM).
-    dma0.ch0ctl.modify(|_, w| w.chen().clear_bit());
-    dma0.ch1ctl.modify(|_, w| w.chen().clear_bit());
-    dma0.ch2ctl.modify(|_, w| w.chen().clear_bit());
-    dma0.ch3ctl.modify(|_, w| w.chen().clear_bit());
-    dma0.ch4ctl.modify(|_, w| w.chen().clear_bit());
-    dma0.ch5ctl.modify(|_, w| w.chen().clear_bit());
-    dma0.ch6ctl.modify(|_, w| w.chen().clear_bit());
-    dma1.ch0ctl.modify(|_, w| w.chen().clear_bit());
-    dma1.ch1ctl.modify(|_, w| w.chen().clear_bit());
-    dma1.ch2ctl.modify(|_, w| w.chen().clear_bit());
-    dma1.ch3ctl.modify(|_, w| w.chen().clear_bit());
-    dma1.ch4ctl.modify(|_, w| w.chen().clear_bit());
+    dma_channels_off(dma0.ch0ctl.as_ptr(), DMA0_CHANNELS);
+    dma_channels_off(dma1.ch0ctl.as_ptr(), DMA1_CHANNELS);
 
     // Pulse the reset of every interrupt-capable peripheral (USB device included: clears whatever USBD state the
     // previous owner left; the host only sees a disconnect through the D+ detach in main).
-    rcu.apb2rst.modify(|_, w| {
-        w.adc0rst()
-            .set_bit()
-            .adc1rst()
-            .set_bit()
-            .adc2rst()
-            .set_bit()
-            .timer0rst()
-            .set_bit()
-            .timer7rst()
-            .set_bit()
-            .timer8rst()
-            .set_bit()
-            .timer9rst()
-            .set_bit()
-            .timer10rst()
-            .set_bit()
-            .spi0rst()
-            .set_bit()
-            .usart0rst()
-            .set_bit()
-    });
-    rcu.apb2rst.modify(|_, w| {
-        w.adc0rst()
-            .clear_bit()
-            .adc1rst()
-            .clear_bit()
-            .adc2rst()
-            .clear_bit()
-            .timer0rst()
-            .clear_bit()
-            .timer7rst()
-            .clear_bit()
-            .timer8rst()
-            .clear_bit()
-            .timer9rst()
-            .clear_bit()
-            .timer10rst()
-            .clear_bit()
-            .spi0rst()
-            .clear_bit()
-            .usart0rst()
-            .clear_bit()
-    });
-    rcu.apb1rst.modify(|_, w| {
-        w.timer1rst()
-            .set_bit()
-            .timer2rst()
-            .set_bit()
-            .timer3rst()
-            .set_bit()
-            .timer4rst()
-            .set_bit()
-            .timer5rst()
-            .set_bit()
-            .timer6rst()
-            .set_bit()
-            .timer11rst()
-            .set_bit()
-            .timer12rst()
-            .set_bit()
-            .timer13rst()
-            .set_bit()
-            .spi1rst()
-            .set_bit()
-            .spi2rst()
-            .set_bit()
-            .usart1rst()
-            .set_bit()
-            .usart2rst()
-            .set_bit()
-            .uart3rst()
-            .set_bit()
-            .uart4rst()
-            .set_bit()
-            .i2c0rst()
-            .set_bit()
-            .i2c1rst()
-            .set_bit()
-            .usbdrst()
-            .set_bit()
-            .can0rst()
-            .set_bit()
-            .dacrst()
-            .set_bit()
-    });
-    rcu.apb1rst.modify(|_, w| {
-        w.timer1rst()
-            .clear_bit()
-            .timer2rst()
-            .clear_bit()
-            .timer3rst()
-            .clear_bit()
-            .timer4rst()
-            .clear_bit()
-            .timer5rst()
-            .clear_bit()
-            .timer6rst()
-            .clear_bit()
-            .timer11rst()
-            .clear_bit()
-            .timer12rst()
-            .clear_bit()
-            .timer13rst()
-            .clear_bit()
-            .spi1rst()
-            .clear_bit()
-            .spi2rst()
-            .clear_bit()
-            .usart1rst()
-            .clear_bit()
-            .usart2rst()
-            .clear_bit()
-            .uart3rst()
-            .clear_bit()
-            .uart4rst()
-            .clear_bit()
-            .i2c0rst()
-            .clear_bit()
-            .i2c1rst()
-            .clear_bit()
-            .usbdrst()
-            .clear_bit()
-            .can0rst()
-            .clear_bit()
-            .dacrst()
-            .clear_bit()
-    });
+    pulse_reset(&rcu.apb2rst, APB2_PERIPHERALS);
+    pulse_reset(&rcu.apb1rst, APB1_PERIPHERALS);
 
     // Pending flags last: the NVIC pending latch re-sets while a peripheral still asserts its line, so the ICPR write
     // follows the reset pulses above. A SysTick tick that came due before `__pre_init`'s cpsid (the own bootloader
     // runs none) would stay pending in ICSR (PENDSTSET), which neither SYST CSR nor the NVIC ICPR
     // clears. The app has no SysTick handler, so the first `cpsie` (usb::enable_interrupt) took it on DefaultHandler
     // (seen on the unit: FAULT_RECORD 'IRQ?' irqn -1). PendSV: same ICSR path, no handler either.
-    for word in 0..3 {
-        // SAFETY: volatile reads of NVIC ISPR into the debugger record (see above).
-        unsafe {
-            write_volatile(addr_of_mut!(HANDOVER_PENDING[word + 1]), cp.NVIC.ispr[word].read());
-        };
-    }
-    for word in 0..3 {
+    for icpr in cp.NVIC.icpr.iter().take(3) {
         // SAFETY: ICPR is a write-1-to-clear register of the core NVIC; clears the pending flags after every line is disabled.
-        unsafe { cp.NVIC.icpr[word].write(0xFFFF_FFFF) };
+        unsafe { icpr.write(0xFFFF_FFFF) };
     }
     cortex_m::peripheral::SCB::clear_pendst();
     cortex_m::peripheral::SCB::clear_pendsv();
 }
-
-/// Debugger record of what the bootloader left pending (read by its nm address, never by the app):
-/// word 0 = ICSR at `quiesce_bootloader_state` entry (before any clear), words 1-3 = NVIC ISPR0-2 just before the
-/// final ICPR write. Zero-initialised RAM, rewritten every boot.
-#[unsafe(no_mangle)]
-// static: debugger-read: what the bootloader left pending, read over SWD
-pub static mut HANDOVER_PENDING: [u32; 4] = [0; 4];

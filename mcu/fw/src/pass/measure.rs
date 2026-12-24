@@ -1,6 +1,6 @@
 //! The measure tick (`pass_measure`): the newest shadow-loop measurement and the counter to the
 //! readouts, the trigger state, Hold = Mask, the Trend ring and the Bode sweep.
-use crate::pass::state::{AcqState, UiState};
+use crate::pass::state::{AcqState, DiagState, UiState};
 use app::readout_view;
 
 /// Measure period: the newest shadow-loop measurement + the FPGA counter are picked up this often
@@ -148,4 +148,14 @@ fn pass_measure_update(
     let fresh = latest.is_some_and(|l| acq.meas_seq != Some(l.seq));
     acq.meas_seq = latest.map(|l| l.seq).or(acq.meas_seq);
     fresh
+}
+
+/// The events register 0x0F is read once per main-loop pass (the v3 image only: 0x0F has no events
+/// meaning on any other image), the read bits are cleared and the error bits counted (`LOOP?`
+/// 'events').
+#[inline(never)]
+pub(crate) fn pass_events(fpga: &mut impl fpgamap::Bus, ui: &UiState, diag: &mut DiagState) {
+    if ui.image.is_match() {
+        diag.events.poll(fpga, crate::readout::get());
+    }
 }
