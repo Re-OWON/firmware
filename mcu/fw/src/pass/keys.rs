@@ -215,17 +215,7 @@ pub(crate) fn pass_keys(hw: &mut Hw, w: &mut Work<'_>, battery_force: Option<u32
         .key_events
         .update(held, ms)
         .filter(|p| key_acts(ui, acq.app.settings(), ms, p.repeat, &mut hw.fpga));
-    if dmm_service(
-        ui,
-        &mut acq.app,
-        &mut hw.dmm,
-        &hw.rcu,
-        &mut hw.port_a,
-        &hw.gpiob,
-        &hw.gpiod,
-        &mut hw.fpga,
-        ms,
-    ) {
+    if dmm_service(hw, ui, &mut acq.app, ms) {
         ui.redraw.request();
     }
     // a key press runs its body (cold flash, mcu/fw/memory.x) per press; per pass only the scan and the DMM link

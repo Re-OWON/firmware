@@ -60,14 +60,6 @@ pub struct DmmLink {
     consumed_ms: u32,
 }
 
-/// What `poll` saw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LinkEvent {
-    Chip(Event),
-    /// START_TIMEOUT_MS passed without a frame.
-    StartTimeout,
-}
-
 fn dma() -> &'static pac::dma0::RegisterBlock {
     // SAFETY: channel 5 registers only (module doc); the DMA0 clock is on since dma::Dma::new.
     unsafe { &*pac::DMA0::ptr() }
@@ -292,16 +284,17 @@ impl DmmLink {
         }
     }
 
-    /// Runs the due plan steps, then reads the ring up to the next chip event. Call until it returns None.
+    /// Runs the due plan steps and reads the ring to its end; the newest frame waits for `take_newest`.
+    /// True = START_TIMEOUT_MS passed without a frame: call again, until it is false.
     pub fn poll(
         &mut self,
         ms: u32,
         gpiob: &PortB,
         gpiod: &PortD,
         fpga: &mut impl fpgamap::Bus,
-    ) -> Option<LinkEvent> {
+    ) -> bool {
         if !self.open {
-            return None;
+            return false;
         }
         let steps = self.plan.steps().len();
         while self.step < steps && ms.wrapping_sub(self.due) as i32 >= 0 {
@@ -333,24 +326,21 @@ impl DmmLink {
                 unsafe { core::ptr::addr_of!(RX_RING).cast::<u8>().add(self.rd).read_volatile() };
             self.rd = (self.rd + 1) % RING;
             self.bytes = self.bytes.wrapping_add(1);
-            if let Some(e) = self.reader.push(b) {
-                match e {
-                    Event::Start(_) => self.start_answers += 1,
-                    Event::Frame(p) => {
-                        self.start_wait = None;
-                        self.keep_raw(p.bytes(), ms);
-                    }
+            match self.reader.push(b) {
+                // 0xBB / 0xEE answer only the 0xCC start, which no plan sends (dmm::mode_plan)
+                Some(Event::Start(_)) => self.start_answers += 1,
+                Some(Event::Frame(p)) => {
+                    self.start_wait = None;
+                    self.keep_raw(p.bytes(), ms);
                 }
-                return Some(LinkEvent::Chip(e));
+                None => {}
             }
         }
-        if let Some(t) = self.start_wait {
-            if ms.wrapping_sub(t) >= START_TIMEOUT_MS {
-                self.start_wait = None;
-                return Some(LinkEvent::StartTimeout);
-            }
+        let timeout = self.start_wait.is_some_and(|t| ms.wrapping_sub(t) >= START_TIMEOUT_MS);
+        if timeout {
+            self.start_wait = None;
         }
-        None
+        timeout
     }
 
     fn keep_raw(&mut self, p: &[u8], ms: u32) {
