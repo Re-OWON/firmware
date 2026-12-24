@@ -33,8 +33,6 @@ params	mcu/fw/src/pass/scpi_link.rs	scpi_after	8
 params	mcu/fw/src/pass/screen.rs	finish_sweep	8
 params	mcu/fw/src/pass/screen.rs	pass_draw	9
 params	mcu/fw/src/pass/screen.rs	screenshot_flash	10
-params	mcu/fw/src/pass/shadow.rs	loop_start	10
-params	mcu/fw/src/pass/shadow.rs	pass_usb_loop_run	9
 params	mcu/fw/src/pass/usb_io.rs	pass_usb_resume	8
 params	mcu/scope-core/src/serial_rows.rs	rows	8
 params	mcu/scope-core/src/trig_align.rs	ets_place	8
@@ -90,7 +88,6 @@ fnlines	mcu/fw/src/console_cmd/shadow.rs	console_shadow	161
 fnlines	mcu/fw/src/handover.rs	quiesce_bootloader_state	182
 fnlines	mcu/fw/src/main.rs	main_pass	151
 fnlines	mcu/fw/src/pass/files.rs	files_body	107
-fnlines	mcu/fw/src/pass/shadow.rs	pass_shadow	137
 fnlines	mcu/host/src/main.rs	scope_render	229
 fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
 fnlines	mcu/scope-core/src/decode_can.rs	bit	137
