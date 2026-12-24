@@ -182,6 +182,27 @@ impl TableGuard {
 const TABLE_PATH: &str = "SYSTEM/TABLE.BIN";
 
 impl Volume {
+    /// The cluster of `SYSTEM/TABLE.BIN` and the last one of the directory `SYSTEM` (0 = none). A
+    /// chain that runs into the directory at any cluster holds the last one too.
+    #[inline(never)] // one copy for its callers
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub(crate) fn kept_clusters<D: Disk>(&self, disk: &mut D) -> Result<[u16; 2], Error<D::Error>> {
+        let Some(dir) = self.lookup(disk, "SYSTEM")?.filter(Entry::is_dir) else {
+            return Ok([0, 0]);
+        };
+        let table = self.lookup(disk, TABLE_PATH)?.map_or(0, |t| t.cluster);
+        let mut last = dir.cluster;
+        // The count ends a circle: every cluster of it was `last` once, any of them will do.
+        for _ in 0..self.clusters {
+            let next = if self.valid_cluster(last) { self.fat_next(disk, last)? } else { 0 };
+            if !self.valid_cluster(next) {
+                break;
+            }
+            last = next;
+        }
+        Ok([table, last])
+    }
+
     /// Reads the FAT for a search of free clusters. Neither the cluster of `SYSTEM/TABLE.BIN` nor a
     /// cluster of the directory `SYSTEM` is ever one: a new file there would overwrite the table or
     /// hide it. If the FAT has it free (a PC wrote the directory and was unplugged before the FAT),
@@ -192,25 +213,9 @@ impl Volume {
         disk: &mut D,
         fat: &mut Sector,
     ) -> Result<(), Error<D::Error>> {
-        let table = match self.lookup(disk, TABLE_PATH) {
-            Ok(Some(t)) => t.cluster,
-            Ok(None) | Err(Error::NotADirectory) => 0,
-            Err(e) => return Err(e),
-        };
-        let mut dir = match self.lookup(disk, "SYSTEM")? {
-            Some(e) if e.is_dir() => e.cluster,
-            _ => 0,
-        };
+        let kept = self.kept_clusters(disk)?;
         disk.read(self.fat, fat)?;
-        // To the last cluster of the directory; the count ends a circle.
-        for _ in 0..self.clusters {
-            let next = if self.valid_cluster(dir) { fat12_get(fat, dir) } else { 0 };
-            if next == 0 {
-                break;
-            }
-            dir = next;
-        }
-        for c in [table, dir] {
+        for c in kept {
             if self.valid_cluster(c) && fat12_get(fat, c) == 0 {
                 fat12_set(fat, c, FAT12_EOC);
             }
@@ -257,33 +262,30 @@ impl Volume {
     }
 
     /// True = refuse: a change of the chain that starts at `first` (an entry's first cluster) would
-    /// touch `SYSTEM/TABLE.BIN`: the chain is the file's own or holds its cluster (a cross-link),
-    /// or the drive could not tell. Every function of `Volume` that changes a file or its chain
-    /// calls this before its first write and returns `Error::Protected`; a new chain (`alloc`)
-    /// never gets the cluster (`read_fat_in_use`). The entry is identified by that cluster: a file
-    /// of 0 bytes has none and nothing to keep. A volume without the file (no SYSTEM, the file in
-    /// another directory) is not protected; the file is found by name now, whatever the PC did to
-    /// the drive. Only a disk that answers `table_open` with true passes.
+    /// touch `SYSTEM/TABLE.BIN` or the directory `SYSTEM`: the chain is the file's own or holds a
+    /// cluster of either (a cross-link), or the drive could not tell. Every function of `Volume`
+    /// that changes a file or its chain calls this before its first write and returns
+    /// `Error::Protected`; a new chain (`alloc`) never gets one of the clusters
+    /// (`read_fat_in_use`). The entry is identified by its first cluster: a file of 0 bytes has
+    /// none and nothing to keep. A volume without the file (or with it in another directory) keeps
+    /// the directory only, one without `SYSTEM` nothing; both are found by name now, whatever the
+    /// PC did to the drive. Only a disk that answers `table_open` with true passes.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn locked<D: Disk>(&self, disk: &mut D, first: u16) -> bool {
         if disk.table_open() {
             return false;
         }
-        let table = match self.lookup(disk, TABLE_PATH) {
-            Ok(Some(t)) => t,
-            Ok(None) => return false,
-            Err(e) => return !matches!(e, Error::NotADirectory),
-        };
+        let Ok(kept) = self.kept_clusters(disk) else { return true };
         let mut c = first;
         for _ in 0..self.clusters {
             if !self.valid_cluster(c) {
                 break;
             }
-            if c == table.cluster {
+            if kept.contains(&c) {
                 return true;
             }
-            // a failed read counts as the file's cluster: the next round refuses
-            c = self.fat_next(disk, c).unwrap_or(table.cluster);
+            let Ok(next) = self.fat_next(disk, c) else { return true };
+            c = next;
         }
         false
     }

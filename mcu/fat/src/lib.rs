@@ -111,7 +111,8 @@ pub enum Error<E> {
     /// The entry or its chain changed since it was looked up (host write over USB): nothing written.
     Changed,
     OutOfRange,
-    /// The call would change `SYSTEM/TABLE.BIN` (its entry, or a chain that holds its cluster): nothing written.
+    /// The call would change `SYSTEM/TABLE.BIN` or the directory `SYSTEM` through a chain that holds
+    /// a cluster of either: nothing written.
     Protected,
 }
 
