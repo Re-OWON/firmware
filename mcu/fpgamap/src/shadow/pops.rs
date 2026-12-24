@@ -33,7 +33,7 @@ pub(super) fn capture_run_means<B: Bus>(bus: &mut B, setup: &Setup, rec: RecordV
 /// run owns the arena and its plan keeps codes there (take::Plan::codes_in_arena).
 /// `owner` = Results::arena_owner(true).
 /// The slice borrows `arena` (main loop only, inside a run: `poll`).
-pub(super) fn kept_codes<'r>(arena: &'r mut Arena, plan: &Plan, lane: u8, owner: take::Owner) -> Option<&'r mut [u8]> {
+pub(super) fn kept_codes<'r>(arena: &'r mut Arena, plan: &Plan, lane: Lane, owner: take::Owner) -> Option<&'r mut [u8]> {
     const N: usize = take::MEASURE_MAX_POPS as usize;
     const { assert!(2 * N <= take::ARENA_BYTES) };
     if owner != take::Owner::Run || !plan.codes_in_arena() {
@@ -43,7 +43,7 @@ pub(super) fn kept_codes<'r>(arena: &'r mut Arena, plan: &Plan, lane: u8, owner:
     // (2 N <= ARENA_BYTES, asserted above), for as long as `arena` is borrowed; the run owns the arena (checked above).
     unsafe {
         let base = arena.as_mut_ptr() as *mut u8;
-        Some(core::slice::from_raw_parts_mut(base.add((lane as usize & 1) * (take::ARENA_BYTES / 2)), N))
+        Some(core::slice::from_raw_parts_mut(base.add(lane.slot() * (take::ARENA_BYTES / 2)), N))
     }
 }
 
@@ -62,9 +62,9 @@ pub(super) fn timing_state(out: &MeasShadow, setup: &Setup) -> MeasState {
 /// The tone bin of a channel lane's measure read 0 of `total` pops (None: no tone, the Math lane, a peak-detect
 /// record of min / max pairs, too few periods; tone::Cfg::of).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn tone_cfg(f_uhz: u64, lane: u8, setup: &Setup, total: u32) -> Option<crate::tone::Cfg> {
+fn tone_cfg(f_uhz: u64, lane: Lane, setup: &Setup, total: u32) -> Option<crate::tone::Cfg> {
     let acq = setup.acq();
-    if lane == take::MATH_LANE || acq.peak_active() {
+    if lane == Lane::Math || acq.peak_active() {
         return None;
     }
     crate::tone::Cfg::of(f_uhz, acq.rate_milli_sps(), total)
@@ -138,12 +138,12 @@ impl<F: FnMut(usize, [&mut [u16]; 2])> LanesTake for F {
 
 /// Takes the pieces of `pop_each`: `piece(lane, offset, points)` (a trait for the same reason as `LanesTake`).
 trait LaneTake {
-    fn piece(&mut self, lane: u8, off: usize, points: &[u16]);
+    fn piece(&mut self, lane: Lane, off: usize, points: &[u16]);
 }
 
-impl<F: FnMut(u8, usize, &[u16])> LaneTake for F {
+impl<F: FnMut(Lane, usize, &[u16])> LaneTake for F {
     #[inline(always)]
-    fn piece(&mut self, lane: u8, off: usize, points: &[u16]) {
+    fn piece(&mut self, lane: Lane, off: usize, points: &[u16]) {
         self(lane, off, points)
     }
 }
@@ -216,24 +216,24 @@ fn pop_lanes<T: Burst>(io: &mut T, cycles: fn() -> u32, layout: Layout, count: u
 }
 
 /// Pops `count` points of the plan lanes `lanes` in one pass: `consume(lane, offset, points)` per piece and lane. A
-/// channel gets its own points, take::MATH_LANE the i8 math codes of both (chan_math::PairStream; `math` None = the
+/// channel gets its own points, `Lane::Math` the i8 math codes of both (chan_math::PairStream; `math` None = the
 /// caller's error, checked before).
 #[inline(always)]
-pub(super) fn pop_each<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, lanes: [Option<u8>; 2], math: Option<crate::chan_math::Math>, count: usize,
-                                 mut consume: impl FnMut(u8, usize, &[u16])) -> Result<u32, T::Error> {
+pub(super) fn pop_each<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, lanes: [Option<Lane>; 2], math: Option<crate::chan_math::Math>, count: usize,
+                                 mut consume: impl FnMut(Lane, usize, &[u16])) -> Result<u32, T::Error> {
     pop_each_to(io, cycles, single, lanes, math, count, &mut consume)
 }
 
 /// The one body of `pop_each`.
 #[inline(never)]
-fn pop_each_to<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, lanes: [Option<u8>; 2], math: Option<crate::chan_math::Math>, count: usize,
+fn pop_each_to<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, lanes: [Option<Lane>; 2], math: Option<crate::chan_math::Math>, count: usize,
                          take: &mut dyn LaneTake) -> Result<u32, T::Error> {
     use crate::chan_math::{PairStream, STAGE_POPS};
     const { assert!(STAGE <= STAGE_POPS) };
-    let ps = math.filter(|_| lanes[0] == Some(take::MATH_LANE)).map(|m| PairStream::new(m, false));
+    let ps = math.filter(|_| lanes[0] == Some(Lane::Math)).map(|m| PairStream::new(m, false));
     let layout = match lanes {
         _ if single => Layout::Single,
-        [Some(0), None] => Layout::Ch1Words,
+        [Some(Lane::Ch1), None] => Layout::Ch1Words,
         _ => Layout::Dual,
     };
     pop_lanes(io, cycles, layout, count, &mut EachTake { ps, lanes, take })
@@ -242,7 +242,7 @@ fn pop_each_to<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, lanes: [
 /// The taker of `pop_each_to`: each piece to the lanes that are read.
 struct EachTake<'a> {
     ps: Option<crate::chan_math::PairStream>,
-    lanes: [Option<u8>; 2],
+    lanes: [Option<Lane>; 2],
     take: &'a mut dyn LaneTake,
 }
 
@@ -252,17 +252,17 @@ impl LanesTake for EachTake<'_> {
             Some(ps) => {
                 ps.lane_a(a);
                 let n = ps.lane_b_pops(b);
-                self.take.piece(take::MATH_LANE, at, &b[..n]);
+                self.take.piece(Lane::Math, at, &b[..n]);
             }
             None => {
                 for lane in self.lanes.into_iter().flatten() {
-                    self.take.piece(lane, at, if lane & 1 == 0 { &*a } else { &*b });
+                    self.take.piece(lane, at, if lane == Lane::Ch2 { &*b } else { &*a });
                 }
             }
         }
     }
     fn words(&mut self, at: usize, words: &[u16]) {
-        self.take.piece(0, at, words)
+        self.take.piece(Lane::Ch1, at, words)
     }
 }
 
@@ -495,14 +495,14 @@ impl<'a> Shadow<'a> {
                     return fail(plan, &mut self.outcome, "display DMA pop error");
                 }
             }
-            Step::Pop { purpose: Purpose::Measure | Purpose::Fft, lanes: [Some(take::MATH_LANE), _], .. } if math.is_none() => {
+            Step::Pop { purpose: Purpose::Measure | Purpose::Fft, lanes: [Some(Lane::Math), _], .. } if math.is_none() => {
                 return fail(plan, &mut self.outcome, "Math lane without Math");
             }
             Step::Pop { purpose: Purpose::Measure, lanes, first, count, read } => {
                 let total = plan.measure_pops();
                 if first == 0 {
                     for lane in lanes.into_iter().flatten() {
-                        let ch = lane as usize & 1;
+                        let ch = lane.slot();
                         self.bufs.meas[ch] = if read == 0 {
                             MeasState::Levels(Levels::with_tone(tone_cfg(self.tone_uhz, lane, s, total)))
                         } else {
@@ -516,7 +516,7 @@ impl<'a> Shadow<'a> {
                 let (arena, states) = (&mut *self.arena, &mut self.bufs.meas);
                 let t0 = cycles();
                 let popped = pop_each(bus, cycles, at.single, lanes, math, count as usize, |lane, off, piece| {
-                    let ch = lane as usize & 1;
+                    let ch = lane.slot();
                     let k0 = first as usize + off;
                     if let Some(k) = (read == 0 && ram[ch]).then(|| kept_codes(arena, plan, lane, owner)).flatten() {
                         for (d, &p) in k[k0..k0 + piece.len()].iter_mut().zip(piece) {
@@ -537,7 +537,7 @@ impl<'a> Shadow<'a> {
                 self.res.meas_cons_cyc += cycles().wrapping_sub(t0).wrapping_sub(wait) as u64;
                 if first + count as u32 >= total {
                     for lane in lanes.into_iter().flatten() {
-                        let ch = lane as usize & 1;
+                        let ch = lane.slot();
                         finish_state(&mut self.bufs.meas[ch], &mut self.res.meas_out[ch]);
                     }
                 }
@@ -545,7 +545,7 @@ impl<'a> Shadow<'a> {
             Step::Replay { lane, first, count } => {
                 // one-read measure: Timing from the read-0 codes in the arena (bit-exact: Timing reads a pop only
                 // through meas_stream::code = its low byte): the kept codes of a RAM lane or the FFT input codes
-                let ch = lane as usize & 1;
+                let ch = lane.slot();
                 let total = plan.measure_pops();
                 let range = first as usize..(first + count) as usize;
                 let state = &mut self.bufs.meas[ch];
@@ -601,7 +601,7 @@ impl<'a> Shadow<'a> {
                 };
                 // shared FFT pops (take::Plan::levels_lane): read 0 of the levels lane also feeds its Levels with the
                 // first `total` pops (= the dropped measure read 0: same record, window start 0)
-                let ch = lane as usize & 1;
+                let ch = lane.slot();
                 let total = plan.measure_pops() as usize;
                 let levels = read == 0 && plan.levels_lane() == Some(lane);
                 let state = &mut self.bufs.meas[ch];
@@ -633,12 +633,12 @@ impl<'a> Shadow<'a> {
             }
             Step::Pop { purpose: Purpose::Decode, lanes: lanes @ [Some(lane), _], first, count, .. } => {
                 // The run's decode read (take::Config::decode) into the decode job: one lane through
-                // pop_each, both lanes (take::DECODE_PAIRS) as pairs (CH1[k], CH2[k]) through pop_pairs
+                // pop_each, both channels (`Lane::DecodePairs`) as pairs (CH1[k], CH2[k]) through pop_pairs
                 let len = plan.decode_len();
                 if let (0, Some(t)) = (first, plan.decode_take()) {
                     decode.begin(ms, t, plan.decode_skip());
                 }
-                let popped = if lane == take::DECODE_PAIRS {
+                let popped = if lane == Lane::DecodePairs {
                     pop_pairs(bus, cycles, count as usize, |p| decode.pairs(p))
                 } else {
                     pop_each(bus, cycles, at.single, lanes, None, count as usize, |_, _, p| decode.pops(p))
@@ -731,21 +731,63 @@ mod tests {
     #[test]
     fn pop_each_hands_on_each_lane_for_one_word_per_point() {
         for count in [1usize, 63, 64, 129, 1000, 1024] {
-            for (lanes, stage) in [([Some(0), None], DMA_STAGE), ([Some(1), None], STAGE), ([Some(0), Some(1)], STAGE)] {
+            for (lanes, stage) in [([Some(Lane::Ch1), None], DMA_STAGE), ([Some(Lane::Ch2), None], STAGE), ([Some(Lane::Ch1), Some(Lane::Ch2)], STAGE)] {
                 let (mut io, mut got, mut pieces) = (Fifo(0), [vec![], vec![]], 0);
                 let r = pop_each(&mut io, || 0, false, lanes, None, count, |lane, at, p| {
-                    assert_eq!(at, got[lane as usize].len());
-                    got[lane as usize].extend(p.iter().map(|&w| w as u8));
+                    assert_eq!(at, got[lane.slot()].len());
+                    got[lane.slot()].extend(p.iter().map(|&w| w as u8));
                     pieces += 1;
                 });
                 assert_eq!((r, io.0), (Ok(0), count));
                 let n = lanes.iter().flatten().count();
                 assert_eq!(pieces, n * count.div_ceil(stage), "{lanes:?} {count}");
                 for lane in lanes.into_iter().flatten() {
-                    let want: Vec<u8> = (0..count).map(|k| if lane == 0 { k as u8 } else { !k as u8 }).collect();
-                    assert_eq!(got[lane as usize], want, "lane {lane} of {lanes:?}, {count} points");
+                    let want: Vec<u8> = (0..count).map(|k| if lane == Lane::Ch1 { k as u8 } else { !k as u8 }).collect();
+                    assert_eq!(got[lane.slot()], want, "{lane:?} of {lanes:?}, {count} points");
                 }
             }
         }
+    }
+
+    /// The decode read of both channels is a lane of its own: with a Math op on, neither its plan step nor `pop_each`
+    /// takes it for the Math stream.
+    #[test]
+    fn a_pop_of_decode_pairs_is_not_read_as_math() {
+        use crate::take::{Config, DecodeTake};
+        use crate::window::{Mode, Window};
+        let mut setup = Setup::default();
+        (setup.ch[0].on, setup.ch[1].on) = (true, true);
+        let math = crate::chan_math::of_setup(1, &setup, [1; 2]);
+        assert!(math.is_some());
+        let decode = Some(DecodeTake { first: 0, len: 256, lane: Lane::DecodePairs, live: false });
+        let mut plan = Plan::new(Config {
+            display: Window { mode: Mode::Pass, win_start: 0, win_len: 300 },
+            depth: 8192,
+            ch_on: [true, true],
+            measure: true,
+            measure_math: true,
+            fft: None,
+            defer_compute: false,
+            arena_busy: false,
+            decode,
+            meas_age: None,
+        })
+        .unwrap();
+        let mut steps = Vec::new();
+        while plan.current() != Step::Done {
+            if let Step::Pop { purpose, lanes, .. } = plan.current() {
+                steps.push((purpose, lanes));
+            }
+            plan.done();
+        }
+        let lanes_of = |purpose| steps.iter().find(|s| s.0 == purpose).expect("a pop step").1;
+        let (pairs, stream) = (lanes_of(Purpose::Decode), lanes_of(Purpose::Measure));
+        let codes = |lanes| {
+            let mut out = Vec::new();
+            pop_each(&mut Fifo(0), || 0, false, lanes, math, 256, |_, _, points| out.extend_from_slice(points)).unwrap();
+            out
+        };
+        assert!(codes(pairs) != codes(stream), "the pairs come out as Math codes");
+        assert_ne!(pairs, stream, "one lane for two reads");
     }
 }

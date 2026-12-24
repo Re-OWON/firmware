@@ -24,7 +24,7 @@
 use crate::spans::{Span, SPAN_COLS};
 use core::ptr::addr_of_mut;
 use crate::start::Setup;
-use crate::take::{self, Plan, Purpose, Step};
+use crate::take::{self, Lane, Plan, Purpose, Step};
 use crate::window::{self, Render, Window};
 use crate::meas_stream::{LevelResult, Levels, Levels2, Timing, TimingResult};
 use crate::fft;
@@ -65,7 +65,7 @@ pub struct MeasShadow {
     pub timing: Option<TimingResult>,
     /// FPGA running mean (TRIG_MEAN, codes) captured with the take of this record (capture_run_means).
     pub run_mean: Option<i8>,
-    /// This is the Math stream's result (take::MATH_LANE, slot of lane 0; the other slot is empty), not a channel's.
+    /// This is the Math stream's result (take::Lane::Math, slot 0; the other slot is empty), not a channel's.
     pub math: bool,
 }
 
@@ -572,7 +572,7 @@ impl<'a> Shadow<'a> {
         (setup == Some(&l.setup) && l.gen == rec.gen).then_some(l)
     }
 
-    /// The Math stream's measure result of the newest finished run (take::MATH_LANE, slot of lane 0) while it
+    /// The Math stream's measure result of the newest finished run (take::Lane::Math, slot 0) while it
     /// belongs to the shown record; None = no such run (the run measured the channels, or none finished).
     pub fn latest_math(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&MeasShadow> {
         let l = self.res.latest_meas.as_ref()?;

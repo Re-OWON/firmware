@@ -746,7 +746,7 @@ fn console_result_pauses_the_loop_until_not_kept() {
 /// Before (meas_age None): 116 ms/run; after: one lane per run at most, each >= 500 ms old.
 #[test]
 fn k16_loop_time_model_measure_thinning() {
-    use fpgamap::take::{record_window, Config, FftSize, FftSource, FftTake, Plan};
+    use fpgamap::take::{record_window, Config, FftSize, FftSource, FftTake, Lane, Plan};
     const BASE_US: u32 = 116_000 - 32_500 - 3_860;
     const TIMING_US: u32 = 16_250;
     const LEVELS_US: u32 = 3_860;
@@ -755,8 +755,8 @@ fn k16_loop_time_model_measure_thinning() {
         let c = Config { display: record_window(600), depth: 16384, ch_on: [true, true], measure: true, measure_math: false,
                          fft, defer_compute: false, arena_busy: false, decode: None, meas_age: age };
         let p = Plan::new(c).unwrap();
-        let lanes = [p.measured(0), p.measured(1)];
-        let us = (0..2u8).filter(|&l| lanes[l as usize])
+        let lanes = [p.measured(Lane::Ch1), p.measured(Lane::Ch2)];
+        let us = [Lane::Ch1, Lane::Ch2].into_iter().filter(|l| lanes[l.slot()])
             .map(|l| TIMING_US + if p.levels_lane() == Some(l) { 0 } else { LEVELS_US }).sum::<u32>();
         (BASE_US + us, lanes)
     };
@@ -799,7 +799,7 @@ fn k16_loop_time_model_measure_thinning() {
 /// (measured 55.8). The deferred plan (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
 #[test]
 fn k16_loop_time_model_record_period() {
-    use fpgamap::take::{record_window, Config, FftSize, FftSource, FftTake, Plan, Step};
+    use fpgamap::take::{record_window, Config, FftSize, FftSource, FftTake, Lane, Plan, Step};
     const P_US: u32 = 16_700;
     const STEP_US: u32 = 1_450 + 490;
     const PLAIN_US: u32 = 43_000;
@@ -811,7 +811,7 @@ fn k16_loop_time_model_record_period() {
         let c = Config { display: record_window(600), depth: 16384, ch_on: [true, true], measure: true, measure_math: false,
                          fft, defer_compute: defer, arena_busy: false, decode: None, meas_age: Some(age) };
         let mut p = Plan::new(c).unwrap();
-        let lanes = [p.measured(0), p.measured(1)];
+        let lanes = [p.measured(Lane::Ch1), p.measured(Lane::Ch2)];
         let deferred = p.deferred_read().map_or(0, |_| fpgamap::take::FFT_COMPUTE_STEPS as u32);
         let mut inline = 0;
         while p.current() != Step::Done {

@@ -10,7 +10,7 @@ use super::*;
 /// compute_step runs only loaded ones) and the 8K FFT state of the take is there and not finished. The plan puts the
 /// replay before compute step 0, which windows these codes in place.
 /// Read only; the slice borrows `arena` (main loop only, inside a run: `poll`).
-pub(super) fn fft_input_codes<'r>(arena: &'r Arena, plan: &Plan, deferred: bool, lane: u8, res: &Results) -> Option<&'r [i16]> {
+pub(super) fn fft_input_codes<'r>(arena: &'r Arena, plan: &Plan, deferred: bool, lane: Lane, res: &Results) -> Option<&'r [i16]> {
     const N: usize = FftSize::K8.n() as usize;
     const { assert!(N == 2 * ARENA_POINTS) };
     if !plan.replays_fft_codes(lane) {
