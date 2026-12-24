@@ -15,7 +15,7 @@ use fpgamap::shadow::StepTag;
 use fpgamap::take::DeferMode;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
-use usbd_storage::subclass::scsi::Scsi;
+use usbmsc::subclass::scsi::Scsi;
 
 /// The USB bus driver type (usbd crate over the USBD registers).
 pub(crate) type UsbBusT = usbd::UsbBus<crate::usb::UsbHw>;
@@ -264,8 +264,7 @@ pub(crate) struct UiState {
 }
 
 /// The mass-storage class of `UsbState`.
-pub(crate) type ScsiT =
-    Scsi<usbd_storage::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
+pub(crate) type ScsiT = Scsi<usbmsc::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
 
 /// USB owner: device + classes, CDC console feed, SCPI engine, mass-storage disk, pending reboot.
 pub(crate) struct UsbState {

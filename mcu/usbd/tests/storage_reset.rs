@@ -1,8 +1,8 @@
-//! The drive class (the copy vendor/usbd-storage-prevent, as in the app and the rescue) on the register
+//! The drive class (the crate usbmsc, as in the app and the rescue) on the register
 //! model: after an invalid command block
 //! the class stalls both bulk endpoints and waits for the Bulk-Only Mass Storage Reset (USB MSC BOT 5.3.4); the host then
 //! clears both halts (two CLEAR_FEATURE) and sends the next command. The class handles the reset request itself
-//! (usbd-storage 4.0.0 `control_out`; 3.0.0 had it in `control_in`, where usb-device never calls it for a host-to-device
+//! (usbmsc, from usbd-storage 4.0.0: `control_out`; 3.0.0 had it in `control_in`, where usb-device never calls it for a host-to-device
 //! request); the toggles of both endpoints are `usbd::ToggleReset`'s (one invalid block = an odd packet count).
 
 mod model;
@@ -10,8 +10,8 @@ mod model;
 use model::fw::{Bus, Fw, allocator};
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 use usbd::ToggleReset;
-use usbd_storage::subclass::scsi::Scsi;
-use usbd_storage::transport::bbb::BulkOnly;
+use usbmsc::subclass::scsi::Scsi;
+use usbmsc::transport::bbb::BulkOnly;
 
 const VARIANT: Variant = Variant {
     setup: SetupWhileRxPending::AcceptUnflagged,

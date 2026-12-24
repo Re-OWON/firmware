@@ -1,7 +1,7 @@
 //! USB mass storage = the SPI0 flash as one raw disk in the layout of the original firmware's
 //! drive: block n = flash address n x 4096, no offset; FatFs drive `1:`. Every LBA is range-checked
 //! and a block equal to the flash content is not rewritten.
-//! SCSI over Bulk-Only (usbd-storage), one LUN, 2048 blocks of 4096 B = 8 MB.
+//! SCSI over Bulk-Only (usbmsc), one LUN, 2048 blocks of 4096 B = 8 MB.
 
 use crate::gpio::PortA;
 use crate::spi_flash::{CAPACITY, SECTOR_SIZE, SpiFlash};
@@ -9,10 +9,10 @@ use usb_device::UsbError;
 use usb_device::bus::UsbBus;
 #[cfg(feature = "table-guard")]
 use usb_device::device::UsbDeviceState;
-use usbd_storage::subclass::Command;
-use usbd_storage::subclass::scsi::{Scsi, ScsiCommand};
-use usbd_storage::transport::TransportError;
-use usbd_storage::transport::bbb::{BulkOnly, BulkOnlyError};
+use usbmsc::subclass::Command;
+use usbmsc::subclass::scsi::{Scsi, ScsiCommand};
+use usbmsc::transport::TransportError;
+use usbmsc::transport::bbb::{BulkOnly, BulkOnlyError};
 
 pub const BLOCK_SIZE: u32 = SECTOR_SIZE as u32;
 pub const BLOCK_COUNT: u32 = CAPACITY / BLOCK_SIZE;

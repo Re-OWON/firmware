@@ -13,7 +13,7 @@ use fat::{TableGuard, Volume};
 use usb_device::class::UsbClass;
 use usb_device::device::UsbDeviceState;
 use usbd::ToggleReset;
-use usbd_storage::subclass::scsi::Scsi;
+use usbmsc::subclass::scsi::Scsi;
 
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
 const EP: usize = 1;

@@ -14,7 +14,7 @@ usb-device = "0.3.3"
 # host tests: a std critical section (the fw gets its own from cortex-m critical-section-single-core)
 critical-section = { version = "1", features = ["std"] }
 # the storage-reset test: the drive class of the app and of the rescue, on the register model
-usbd-storage = { package = "usbd-storage-prevent", path = "../vendor/usbd-storage-prevent", features = ["scsi", "bbb"] }
+usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 
 [lints]
 workspace = true

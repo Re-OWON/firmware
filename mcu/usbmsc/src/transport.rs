@@ -23,10 +23,7 @@ pub trait Transport {
     const PROTO: u8;
 
     type Bus: UsbBus;
-    #[cfg(not(feature = "defmt"))]
     type Error: Debug;
-    #[cfg(feature = "defmt")]
-    type Error: Debug + defmt::Format;
 
     /// Registers all required USB **endpoints** using a provided `writer`.
     fn get_endpoint_descriptors(&self, writer: &mut DescriptorWriter) -> Result<(), UsbError>;
@@ -47,7 +44,6 @@ pub trait Transport {
 
 /// Generic error type that could be used by [Transport] impls.
 #[derive(Debug)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum TransportError<E: Debug> {
     /// USB stack error
     Usb(UsbError),
@@ -57,10 +53,9 @@ pub enum TransportError<E: Debug> {
 
 /// The status of a Mass Storage command.
 ///
-/// Refer to the USB-MS doc.
+/// Refer to the USB Mass Storage Bulk-Only Transport specification.
 #[repr(u8)]
 #[derive(Default, Copy, Clone)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum CommandStatus {
     #[default]
     Passed = 0x00,

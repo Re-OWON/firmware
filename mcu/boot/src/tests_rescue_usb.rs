@@ -6,8 +6,8 @@
 use std::{vec, vec::Vec};
 use usb_device::class::UsbClass;
 use usbd::ToggleReset;
-use usbd_storage::subclass::scsi::Scsi;
-use usbd_storage::transport::bbb::BulkOnly;
+use usbmsc::subclass::scsi::Scsi;
+use usbmsc::transport::bbb::BulkOnly;
 
 #[path = "../../usbd/tests/model/mod.rs"]
 mod model;
@@ -64,7 +64,7 @@ impl Pc {
     fn pass(&mut self) {
         self.fw.pass_with(&mut [&mut self.toggles, &mut self.drive], PASS_US);
         let _ = self.drive.poll_command(|command| {
-            if matches!(command.kind, usbd_storage::subclass::scsi::ScsiCommand::Write { .. }) {
+            if matches!(command.kind, usbmsc::subclass::scsi::ScsiCommand::Write { .. }) {
                 command.fail(0);
             } else {
                 command.pass(0);

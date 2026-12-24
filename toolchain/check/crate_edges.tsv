@@ -15,8 +15,8 @@ boot	fat	dev
 boot	settings	dep
 boot	usbd	dep
 boot	usbd	dev
-boot	vendor/usbd-storage-prevent	dep
-boot	vendor/usbd-storage-prevent	dev
+boot	usbmsc	dep
+boot	usbmsc	dev
 console	app	dev
 console	fpga-model	dev
 console	fpgamap	dep
@@ -25,7 +25,7 @@ console	ui	dep
 dmm	scope-core	dep
 drivers	fat	dep
 drivers	sessionguard	dep
-drivers	vendor/usbd-storage-prevent	dep
+drivers	usbmsc	dep
 files	dmm	dep
 files	fat	dep
 files	fpga-model	dev
@@ -54,8 +54,8 @@ fw	sessionguard	dep
 fw	settings	dep
 fw	ui	dep
 fw	usbd	dep
+fw	usbmsc	dep
 fw	usbtmc	dep
-fw	vendor/usbd-storage-prevent	dep
 host	console	dep
 host	dmm	dep
 host	fpgamap	dep
@@ -72,4 +72,4 @@ ui	fpgamap	dep
 ui	fpgamap	dev
 ui	testdata/recorded	dev
 ui	ui	dev
-usbd	vendor/usbd-storage-prevent	dev
+usbd	usbmsc	dev

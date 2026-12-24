@@ -1,7 +1,6 @@
 //! Bulk Only Transport (BBB/BOT)
 
 use crate::buffer::Buffer;
-use crate::fmt::{debug, trace, warning};
 use crate::transport::{CommandStatus, Transport, TransportError};
 use core::assert_matches;
 use core::borrow::BorrowMut;
@@ -30,7 +29,6 @@ struct InvalidCbwError; // Inner transport-specific error
 
 /// Bulk Only Transport error
 #[derive(Debug)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum BulkOnlyError {
     /// Not enough space to fit additional data
     IoBufferOverflow,
@@ -56,7 +54,6 @@ pub struct CommandBlock<'a> {
 }
 
 #[derive(Debug, Copy, Clone)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 enum State {
     /// Device is expecting CBW transfer on OUT EP
     CommandTransfer,
@@ -85,7 +82,6 @@ enum State {
 
 #[repr(u8)]
 #[derive(Default, Debug, Copy, Clone)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 enum DataDirection {
     Out,
     In,
@@ -131,8 +127,8 @@ where
     /// * `alloc` - [UsbBusAllocator]
     /// * `packet_size` - Maximum USB packet size. Allowed values: 8,16,32,64
     /// * `max_lun` - The max index of the Logical Unit
-    /// * `buf` - The underlying IO buffer. It is **required** to fit at least a `CBW` and/or a single
-    ///   packet. It is **recommended** that buffer fits at least one `LBA` size
+    /// * `buf` - The underlying IO buffer. It is **required** to fit at least a `CBW` and/or a
+    ///   single packet. It is **recommended** that buffer fits at least one `LBA` size
     ///
     /// # Errors
     /// * [InvalidMaxLun]
@@ -190,26 +186,16 @@ where
                 | State::DataTransferFromHostStatusAwait,
         );
         let data_residue = self.cbw.data_transfer_len.saturating_sub(data_processed);
-        trace!("usb: bbb: Set status: {} residue: {}", status, data_residue);
-        self.cs = Some(StatusAndResidue {
-            status,
-            data_residue,
-        });
+        self.cs = Some(StatusAndResidue { status, data_residue });
     }
 
     /// Returns a valid Command Block if present.
     pub fn get_command(&self) -> Option<CommandBlock<'_>> {
-        if matches!(
-            self.state,
-            State::CommandTransfer | State::CommandTransferInvalid
-        ) {
+        if matches!(self.state, State::CommandTransfer | State::CommandTransferInvalid) {
             return None;
         }
 
-        Some(CommandBlock {
-            bytes: &self.cbw.block[..self.cbw.block_len],
-            lun: self.cbw.lun,
-        })
+        Some(CommandBlock { bytes: &self.cbw.block[..self.cbw.block_len], lun: self.cbw.lun })
     }
 
     /// Reads data from the IO buffer returning the number of bytes actually read
@@ -269,11 +255,13 @@ where
     /// # Errors
     /// * [BulkOnlyError::IoBufferOverflow] - if not enough space is available
     /// * [BulkOnlyError::InvalidState] - if called during any but IN Data Transfer state
-    /// * [BulkOnlyError::TransferLengthExceeded] - if `src.len()` exceeds what's left to transfer according to dCBWDataTransferLength
+    /// * [BulkOnlyError::TransferLengthExceeded] - if `src.len()` exceeds what's left to transfer
+    ///   according to dCBWDataTransferLength
     ///
     /// [BulkOnlyError::IoBufferOverflow]: crate::transport::bbb::BulkOnlyError::IoBufferOverflow
     /// [BulkOnlyError::InvalidState]: crate::transport::bbb::BulkOnlyError::InvalidState
-    /// [BulkOnlyError::TransferLengthExceeded]: crate::transport::bbb::BulkOnlyError::TransferLengthExceeded
+    /// [BulkOnlyError::TransferLengthExceeded]:
+    ///     crate::transport::bbb::BulkOnlyError::TransferLengthExceeded
     pub fn try_write_data_all(&mut self, src: &[u8]) -> BulkOnlyTransportResult<()> {
         if !matches!(self.state, State::DataTransferToHost) {
             return Err(TransportError::Error(BulkOnlyError::InvalidState));
@@ -284,15 +272,11 @@ where
         }
 
         self.buf
-            .write_all(
-                src.len(),
-                TransportError::Error(BulkOnlyError::IoBufferOverflow),
-                |dst| {
-                    dst[..src.len()].copy_from_slice(src);
-                    Ok(src.len())
-                },
-            )
-            .map(|bytes_written| debug!("usb: bbb: buf written: {}", bytes_written))
+            .write_all(src.len(), TransportError::Error(BulkOnlyError::IoBufferOverflow), |dst| {
+                dst[..src.len()].copy_from_slice(src);
+                Ok(src.len())
+            })
+            .map(|_| ())
     }
 
     /// Whether a Command Status has been set
@@ -306,60 +290,50 @@ where
         self.buf.clear();
 
         self.state = State::CommandTransfer;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_cbw_invalid(&mut self) {
         self.state = State::CommandTransferInvalid;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_data_transfer_no_data(&mut self) {
         self.state = State::DataTransferNoData;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_data_transfer_to_host(&mut self) {
         self.state = State::DataTransferToHost;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_data_transfer_status_await(&mut self) {
         self.state = State::DataTransferStatusAwait;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_data_transfer_from_host_status_await(&mut self) {
         self.state = State::DataTransferFromHostStatusAwait;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_data_transfer_to_host_ending(&mut self) {
         self.state = State::DataTransferToHostEnding;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_data_transfer_from_host_ending(&mut self) {
         self.state = State::DataTransferFromHostEnding;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     #[inline]
     fn enter_state_data_transfer_from_host(&mut self) {
         self.state = State::DataTransferFromHost;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     fn enter_state_status_transfer(&mut self) {
         let Some(csw_bytes) = self.build_csw() else {
-            debug!("usb: bbb: UNEXPECTED no CSW");
             panic!("usb: bbb: UNEXPECTED no CSW");
         };
 
@@ -368,7 +342,6 @@ where
         self.buf.write(csw_bytes.as_slice());
 
         self.state = State::StatusTransfer;
-        trace!("usb: bbb: enter {:?}", self.state);
     }
 
     /// The device expects to read CBW bytes
@@ -381,7 +354,6 @@ where
             // try parse CBW if enough data available
             match self.try_parse_cbw() {
                 Ok(cbw) => {
-                    trace!("usb: bbb: Recv CBW: {}", cbw);
                     return self.start_data_transfer(cbw);
                 }
                 Err(_) => {
@@ -536,8 +508,8 @@ where
             self.mark_as_transferred(bytes_read as u32);
         }
 
-        // All data has been read: send the status now. The last packet was the last bus event, so no
-        // further poll comes until the host has seen the status.
+        // All data has been read: send the status now. The last packet was the last bus event,
+        // so no further poll comes until the host has seen the status.
         if self.left_to_transfer == 0 {
             self.enter_state_status_transfer();
             return self.handle_status_transfer();
@@ -609,8 +581,7 @@ where
 
     #[inline]
     fn allowed_to_append_to_data_transfer(&self) -> usize {
-        self.left_to_transfer
-            .saturating_sub(self.buf.available_read() as u32) as usize
+        self.left_to_transfer.saturating_sub(self.buf.available_read() as u32) as usize
     }
 
     #[inline]
@@ -629,14 +600,8 @@ where
             self.packet_size(),
             TransportError::Error(BulkOnlyError::IoBufferOverflow),
             |buf| match self.out_ep.read(buf) {
-                Ok(bytes_read) => {
-                    trace!("usb: bbb: Read bytes: {}", bytes_read);
-                    Ok(bytes_read)
-                }
-                Err(UsbError::WouldBlock) => {
-                    trace!("usb: bbb: Read bytes: WOULD_BLOCK");
-                    Err(TransportError::Usb(UsbError::WouldBlock))
-                }
+                Ok(bytes_read) => Ok(bytes_read),
+                Err(UsbError::WouldBlock) => Err(TransportError::Usb(UsbError::WouldBlock)),
                 Err(err) => Err(TransportError::Usb(err)),
             },
         )?;
@@ -653,18 +618,11 @@ where
         let bytes_written = self.buf.read(|buf| {
             if !buf.is_empty() {
                 match self.in_ep.write(&buf[..min(packet_size, buf.len())]) {
-                    Ok(bytes_written) => {
-                        trace!("usb: bbb: Wrote bytes: {}", bytes_written);
-                        Ok(bytes_written)
-                    }
-                    Err(UsbError::WouldBlock) => {
-                        trace!("usb: bbb: Wrote bytes: WOULD_BLOCK");
-                        Err(TransportError::Usb(UsbError::WouldBlock))
-                    }
+                    Ok(bytes_written) => Ok(bytes_written),
+                    Err(UsbError::WouldBlock) => Err(TransportError::Usb(UsbError::WouldBlock)),
                     Err(err) => Err(TransportError::Usb(err)),
                 }
             } else {
-                trace!("usb: bbb: Wrote bytes: 0, buf write available: 0",);
                 Ok(0) // not enough data in buf, though it's not an error
             }
         })?;
@@ -699,47 +657,33 @@ where
     }
 
     fn reset(&mut self) {
-        trace!("usb: bbb: Recv reset");
         self.enter_state_command_transfer();
     }
 
     fn control_in(&mut self, xfer: ControlIn<Self::Bus>) {
         let req = xfer.request();
 
-        trace!("usb: bbb: Recv ctrl_in: {}", req);
-
         // Spec. section 3.2
         if req.request == CLASS_SPECIFIC_GET_MAX_LUN {
             // always respond with LUN. A failure here means the host
             // misbehaved or the bus glitched mid control-transfer; log and
             // return rather than panicking the device.
-            if let Err(err) = xfer.accept_with(&[self.max_lun]) {
-                warning!("usb: bbb: Get Max Lun accept failed: {}", err);
-            }
+            let _ = xfer.accept_with(&[self.max_lun]);
         }
     }
 
     fn control_out(&mut self, xfer: ControlOut<Self::Bus>) {
         let req = xfer.request();
 
-        trace!("usb: bbb: Recv ctrl_out: {}", req);
-
         // Spec. section 3.1
         if req.request == CLASS_SPECIFIC_BULK_ONLY_MASS_STORAGE_RESET {
             self.enter_state_command_transfer();
-            if let Err(err) = xfer.accept() {
-                warning!(
-                    "usb: bbb: Bulk-Only Mass Storage Reset accept failed: {}",
-                    err
-                );
-            }
+            let _ = xfer.accept();
         }
     }
 
     /// Something has happened either on the peripheral or the internal buffer
     fn poll(&mut self) -> BulkOnlyTransportResult<()> {
-        trace!("usb: bbb: poll");
-
         // Spec. 3.3
         // "The host may request Data-In or CSW before sending the associated CBW."
         // Ignore that
@@ -761,7 +705,6 @@ where
 }
 
 #[derive(Default, Debug, Copy, Clone)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 struct CommandBlockWrapper {
     tag: u32,
     data_transfer_len: u32,
@@ -789,11 +732,7 @@ impl CommandBlockWrapper {
         let data_transfer_len =
             u32::from_le_bytes(value[4..8].try_into().map_err(|_| InvalidCbwError)?);
         let direction = if data_transfer_len != 0 {
-            if (value[8] & (1 << 7)) > 0 {
-                DataDirection::In
-            } else {
-                DataDirection::Out
-            }
+            if (value[8] & (1 << 7)) > 0 { DataDirection::In } else { DataDirection::Out }
         } else {
             DataDirection::NotExpected
         };
@@ -828,9 +767,7 @@ mod tests {
     fn host_expects_no_data_device_sends_no_data() {
         // Case 1: Hn = Dn
         for ps in PACKET_SIZES {
-            let (csw, _) = run(ps, 0, Host::NoData, |b| {
-                b.set_status(CommandStatus::Passed, 0)
-            });
+            let (csw, _) = run(ps, 0, Host::NoData, |b| b.set_status(CommandStatus::Passed, 0));
             assert_eq!(csw.status, 0, "ps={ps}");
             assert_eq!(csw.residue, 0, "ps={ps}");
         }
@@ -867,9 +804,7 @@ mod tests {
     fn host_expects_data_in_device_sends_none() {
         // Case 4: Hi > Dn
         for ps in PACKET_SIZES {
-            let (csw, data) = run(ps, 32, Host::DataIn, |b| {
-                b.set_status(CommandStatus::Passed, 0)
-            });
+            let (csw, data) = run(ps, 32, Host::DataIn, |b| b.set_status(CommandStatus::Passed, 0));
             assert_eq!(csw.status, 0, "ps={ps}");
             assert_eq!(csw.residue, 32, "ps={ps}");
             assert_eq!(data.len(), 32, "ps={ps}"); // padded with fill bytes
@@ -941,10 +876,7 @@ mod tests {
 
             // write first chunk
             let data = vec![0xFF; data_len];
-            assert_eq!(
-                bbb.write_data(&data[..first_chunk_len]).unwrap(),
-                first_chunk_len
-            );
+            assert_eq!(bbb.write_data(&data[..first_chunk_len]).unwrap(), first_chunk_len);
 
             for _ in 0..FIRST_CHUNK_PACKETS_NUM {
                 let _ = bbb.poll();
@@ -1005,9 +937,7 @@ mod tests {
     fn host_sends_data_device_receives_none() {
         // Case 9: Ho > Dn
         for ps in PACKET_SIZES {
-            let (csw, _) = run(ps, 32, Host::DataOut, |b| {
-                b.set_status(CommandStatus::Passed, 0)
-            });
+            let (csw, _) = run(ps, 32, Host::DataOut, |b| b.set_status(CommandStatus::Passed, 0));
             assert_eq!(csw.status, 0, "ps={ps}");
             assert_eq!(csw.residue, 32, "ps={ps}");
         }
@@ -1259,9 +1189,7 @@ mod tests {
 
     fn new_bbb(packet_size: u16) -> (Shared, MockBbb) {
         let shared = Shared::default();
-        let bus = MockBus {
-            shared: shared.clone(),
-        };
+        let bus = MockBus { shared: shared.clone() };
         let alloc = Box::leak(Box::new(UsbBusAllocator::new(bus)));
         let bbb = BulkOnly::new(alloc, packet_size, 0, vec![0u8; 512]).unwrap();
         // Endpoint read/write reach the bus through a pointer set by the allocator's
@@ -1276,11 +1204,7 @@ mod tests {
         c[..4].copy_from_slice(&0x43425355u32.to_le_bytes());
         c[4..8].copy_from_slice(&1u32.to_le_bytes()); // tag
         c[8..12].copy_from_slice(&data_len.to_le_bytes());
-        c[12] = if matches!(host, Host::DataIn) {
-            0x80
-        } else {
-            0x00
-        };
+        c[12] = if matches!(host, Host::DataIn) { 0x80 } else { 0x00 };
         c[14] = 6; // CBWCB length
         c[15] = 0x12; // opcode
         c
@@ -1339,10 +1263,7 @@ mod tests {
         let (data, raw) = stream.split_at(stream.len() - CSW_LEN);
         assert!(raw.starts_with(&CSW_SIGNATURE_LE));
         (
-            Csw {
-                status: raw[12],
-                residue: u32::from_le_bytes(raw[8..12].try_into().unwrap()),
-            },
+            Csw { status: raw[12], residue: u32::from_le_bytes(raw[8..12].try_into().unwrap()) },
             data.to_vec(),
         )
     }
