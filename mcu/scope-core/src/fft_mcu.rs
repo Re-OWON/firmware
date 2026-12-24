@@ -336,11 +336,16 @@ impl Run {
     }
 
     pub fn spectrum(&self) -> Spectrum {
-        let (peak_bin, peak_code) = match self.peak {
+        let (peak_bin, peak_code) = self.peak();
+        Spectrum { cols: self.cols, peak_bin, peak_code }
+    }
+
+    /// `Spectrum::peak_bin` and `peak_code` of `spectrum`, without its columns.
+    pub fn peak(&self) -> (u16, i16) {
+        match self.peak {
             Some((bin, level)) => (bin, code_of(level)),
             None => (0, FLOOR_CODE),
-        };
-        Spectrum { cols: self.cols, peak_bin, peak_code }
+        }
     }
 
     /// The peak (bin, power code in dBFS, 0 = 0 dBFS): Spectrum::peak_bin / peak_code without
