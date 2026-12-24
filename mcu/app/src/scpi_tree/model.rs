@@ -198,6 +198,13 @@ impl Pending {
     fn stage_decode(&mut self, d: DecodeOptions) -> Result<(), Error> {
         self.push(Op::Decode)?;
         self.decode = d;
+        // ahead of a Menu op of the same run: the App checks Mode Serial of the menu values against its decode options
+        let ops = &mut self.ops[..self.len as usize];
+        if let Some(j) = ops.iter().rposition(|o| *o == Op::Menu) {
+            if ops[j..].iter().all(Op::is_state) {
+                ops[j..].rotate_right(1);
+            }
+        }
         Ok(())
     }
 
@@ -507,7 +514,18 @@ impl<'v> Remote<'v> {
         if o == cur {
             return Ok(());
         }
-        self.pending.stage_decode(o)
+        self.pending.stage_decode(o)?;
+        // the serial trigger follows the protocol, as on the key path; a protocol whose two lanes are not both on ends it
+        let mut values = self.menu();
+        let kind = &mut values[Setting::TriggerType as usize];
+        if *kind != fpgamap::acq::TrigKind::Serial as u8 {
+            return Ok(());
+        }
+        if !fpgamap::user::serial_lanes_ok(&self.menu(), o) {
+            *kind = fpgamap::acq::TrigKind::Edge as u8;
+            self.pending.stage_menu(&values)?;
+        }
+        self.derive_user(&values)
     }
 
     /// Generator settings: this message's staged ones, else the App's with the calibrated limit (`gen_cal`, also
@@ -557,13 +575,18 @@ impl<'v> Remote<'v> {
         if changed {
             self.pending.stage_menu(&values)?;
         }
+        self.derive_user(&values)
+    }
+
+    /// The menu choices of `values` and the decode options (staged ones first) into the user's Setup.
+    fn derive_user(&mut self, values: &[u8; SETTINGS]) -> Result<(), Error> {
         let mut u = *self.user();
         // Invert is not a menu value (runtime only): the user setup keeps its own
         // nor is the Segments choice (`:ACQuire:SEGMents` sets it in the user setup; SetUser syncs the menu)
         let (invert, segments) = ([u.ch[0].invert, u.ch[1].invert], u.segments());
         // the key path's builder (`UserSettings::choices_of`: serial options, Math coercion) over the staged values;
         // the user setup's own invert / segments and the facts' FFT view replace the record's
-        let mut m = self.app().settings.choices_of(&values);
+        let mut m = self.app().settings.choices_of(values, self.decode_opts());
         m.invert = invert;
         m.segments = segments;
         m.fft_on = self.facts.fft_on;
@@ -634,7 +657,7 @@ impl<'v> Remote<'v> {
         }
         // Mode Serial needs, for I2C / SPI, both channels on
         if s == Setting::TriggerType && v == fpgamap::acq::TrigKind::Serial as u8 {
-            if !fpgamap::user::serial_lanes_ok(&self.menu(), self.app().settings.decode()) {
+            if !fpgamap::user::serial_lanes_ok(&self.menu(), self.decode_opts()) {
                 return Err(Error::SETTINGS_CONFLICT);
             }
         }

@@ -265,7 +265,7 @@ const TRIG_TYPE: &[&str] = &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDo
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_top(i: &Remote) -> i32 {
     use fpgamap::decode_menu::Protocol as P;
-    match fpgamap::decode_menu::protocol(i.app().settings.decode()) {
+    match fpgamap::decode_menu::protocol(i.decode_opts()) {
         P::Can if i.menu()[Setting::TriggerIdExt as usize] == 1 => 0x1FFF_FFFF,
         P::Can => 0x7FF,
         P::Lin => 63,

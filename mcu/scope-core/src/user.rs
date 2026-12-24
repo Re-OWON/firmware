@@ -609,7 +609,7 @@ impl UserSettings {
     /// Math on forces both channels on (chan_math::ch_on_with_math: the stream reads both lanes), the depth
     /// coerced again for two channels.
     pub fn choices(&self) -> MenuChoices {
-        self.choices_of(&self.values)
+        self.choices_of(&self.values, self.decode)
     }
 
     /// The acquired channels of `choices` (`MenuChoices::on`: the Switch values, both with Math on) without building
@@ -619,18 +619,18 @@ impl UserSettings {
         crate::chan_math::ch_on_with_math(on, self.math() != 0)
     }
 
-    /// `choices` of other menu values under this record's runtime options (decode, invert, segments, Math): the one
+    /// `choices` of other menu values and decode options under this record's runtime options (invert, segments, Math): the one
     /// builder of the acquisition choices, the key path (`choices`) and the SCPI menu write (values staged in the
     /// message, not yet in the record) both use it, so the Math coercion applies on both.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    pub fn choices_of(&self, values: &[u8; SETTINGS]) -> MenuChoices {
+    pub fn choices_of(&self, values: &[u8; SETTINGS], decode: DecodeOptions) -> MenuChoices {
         let mut c = choices(values);
         if c.trig_qual.kind == crate::acq::TrigKind::Serial {
             // the serial rows follow the decode options (0 for every mode but Serial)
             // and the value's meaning: CAN std = 11 bits, ext 29; I2C = 7-bit address + R/W; Data
             // (CAN / UART / I2C) the data byte
             use decode_menu::Protocol as P;
-            let p = decode_menu::protocol(self.decode);
+            let p = decode_menu::protocol(decode);
             let get = |s: Setting| values[s as usize];
             let n = c.trig_qual.serial_value().id;
             let ext = p == P::Can && get(Setting::TriggerIdExt) == 1;
@@ -652,7 +652,7 @@ impl UserSettings {
                     _ => None,
                 },
             };
-            c.trig_qual = c.trig_qual.with_serial(v, self.decode);
+            c.trig_qual = c.trig_qual.with_serial(v, decode);
         }
         c.invert = [self.invert(0) == 1, self.invert(1) == 1];
         c.segments = self.seg_choice();

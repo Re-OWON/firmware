@@ -1200,6 +1200,42 @@ fn serial_trigger_nodes_round_trip() {
     b.no_error();
 }
 
+/// The decode protocol of the same message counts for the serial trigger: its range, its lanes and the Setup.
+#[test]
+fn serial_trigger_follows_the_staged_protocol() {
+    use fpgamap::acq::TrigKind;
+    let mut b = Bench::new();
+    b.run(":TRIG:TYPE SER");
+    b.run(":DEC:TYPE CAN;:TRIG:SER:DATA 2047");
+    b.no_error();
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "2047");
+    assert_eq!(b.app.user().trig_qual.serial_value().id, 2047);
+    assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
+    b.run(":DEC:TYPE UART;:TRIG:SER:DATA 256");
+    assert_eq!(b.err(), "-222,\"Data out of range\"");
+    // the protocol or the rate alone, no trigger command: the Setup follows
+    b.run(":TRIG:SER:DATA 85");
+    for m in [":DEC:TYPE CAN", ":DEC:TYPE UART", ":DEC:BAUD 19200"] {
+        let before = b.app.user().trig_qual;
+        b.run(m);
+        assert_ne!(b.app.user().trig_qual, before, "{m}");
+        assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual, "{m}");
+    }
+    // I2C with CH2 off ends Mode Serial, in the menu and in the Setup
+    b.run(":CH2:DISP OFF");
+    b.run(":DEC:TYPE I2C");
+    assert_eq!(b.run(":TRIG:TYPE?"), "EDGE");
+    assert_eq!(b.app.user().trig_qual.kind, TrigKind::Edge);
+    b.no_error();
+    b.run(":TRIG:TYPE SER");
+    assert!(b.err().starts_with("-221,"));
+    // a menu change ahead of the protocol in the message: the values are checked against the new protocol
+    b.run(":TRIG:SER:DATA 7;:DEC:TYPE UART;:TRIG:TYPE SER");
+    b.no_error();
+    assert_eq!(b.run(":TRIG:TYPE?"), "SERial");
+    assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
+}
+
 #[test]
 fn gen_mod_nodes_round_trip() {
     use fpgamap::gen_settings::ModMode;
