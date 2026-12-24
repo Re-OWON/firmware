@@ -35,13 +35,41 @@ fn bits_type(p: u8) -> Option<u8> {
     BITS_PATTERN.iter().position(|&q| q == p).map(|i| BITS_FIRST + i as u8)
 }
 
-/// The Type list entry `v` (0..TYPE_COUNT): the built-in waveform name or ARB<n>.
+/// One entry of the Type list (`arb` value 0..TYPE_COUNT).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TypeEntry {
+    /// A built-in waveform.
+    Builtin(Arb),
+    /// The file slot ARB<n>, n in 1..=8.
+    File(u8),
+    /// A serial test frame: index into `BITS_PATTERN` (UART, LIN, CAN).
+    Frame(usize),
+}
+
+impl TypeEntry {
+    /// The entry of a Type value; None at TYPE_COUNT and above.
+    fn from_u8(v: u8) -> Option<TypeEntry> {
+        match v {
+            0..FILE_FIRST => Arb::ALL.get(usize::from(v)).map(|&a| TypeEntry::Builtin(a)),
+            FILE_FIRST..BITS_FIRST => Some(TypeEntry::File(v - FILE_FIRST + 1)),
+            _ => {
+                let i = usize::from(v - BITS_FIRST);
+                (i < BITS_PATTERN.len()).then_some(TypeEntry::Frame(i))
+            }
+        }
+    }
+}
+
+/// The Type list entry `v` (0..TYPE_COUNT): the built-in waveform name, ARB<n> or the frame name;
+/// a value past the list reads as built-in 0.
 pub fn type_name(v: u8) -> &'static str {
-    const FILES: [&str; 11] =
-        ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8", "UART", "LIN", "CAN"];
-    match v.checked_sub(FILE_FIRST) {
-        Some(i) => FILES[usize::from(i) % FILES.len()],
-        None => Arb::ALL[usize::from(v) % Arb::ALL.len()].name(),
+    const FILES: [&str; 8] = ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8"];
+    const FRAMES: [&str; 3] = ["UART", "LIN", "CAN"];
+    match TypeEntry::from_u8(v) {
+        Some(TypeEntry::File(n)) => FILES[usize::from(n - 1)],
+        Some(TypeEntry::Frame(i)) => FRAMES[i],
+        Some(TypeEntry::Builtin(a)) => a.name(),
+        None => Arb::ALL[0].name(),
     }
 }
 
@@ -79,7 +107,7 @@ pub fn load_gate(loading: bool, before: &GenSettings, after: &GenSettings) -> Lo
 pub const AMPL_MIN_MV: i64 = 10;
 /// Open-circuit amplitude limit until the fw sets the record's (`GenCal::max_mv`): 5 Vpp (spec, see top).
 pub const DEFAULT_MAX_OC_MV: u32 = 5000;
-const PERIOD_MAX_NS: u64 = 1_000_000_000_000_000 / gen::MIN_UHZ;
+const PERIOD_MAX_NS: u64 = gen::NS_X_UHZ / gen::MIN_UHZ;
 const OHM_MAX: i64 = 10_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +123,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Position in `ALL` (the declaration order; the saved form holds it).
+    pub fn index(self) -> u8 {
+        self as u8
+    }
+
+    /// The kind at `ALL` position `i`.
+    pub fn from_index(i: u8) -> Option<Kind> {
+        Kind::ALL.get(usize::from(i)).copied()
+    }
+
     pub const ALL: [Kind; 6] =
         [Kind::Sine, Kind::Square, Kind::Ramp, Kind::Pulse, Kind::Arb, Kind::Dc];
     pub fn name(self) -> &'static str {
@@ -258,12 +296,11 @@ impl GenSettings {
                 Shape::Pulse { duty: self.duty, rise_ns: self.rise_ns, fall_ns: self.fall_ns }
             }
             Kind::Dc => Shape::Dc,
-            Kind::Arb => match self.file_slot() {
-                Some(n) => Shape::File(n),
-                None if self.arb >= BITS_FIRST => Shape::Bits(
-                    BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()],
-                ),
-                None => Shape::Arb(Arb::ALL[usize::from(self.arb) % Arb::ALL.len()]),
+            Kind::Arb => match TypeEntry::from_u8(self.arb) {
+                Some(TypeEntry::File(n)) => Shape::File(n),
+                Some(TypeEntry::Frame(i)) => Shape::Bits(BITS_PATTERN[i]),
+                Some(TypeEntry::Builtin(a)) => Shape::Arb(a),
+                None => Shape::Arb(Arb::ALL[0]),
             },
         }
     }
@@ -276,13 +313,12 @@ impl GenSettings {
     /// The (shape kind, Type value) pair as one byte (`kind index x TYPE_COUNT + Type`): what a refused / failed file
     /// selection can be taken back to (`type_fallback`).
     pub fn type_pair(&self) -> u8 {
-        let k = Kind::ALL.iter().position(|&k| k == self.kind).unwrap_or(0);
-        (k * TYPE_COUNT) as u8 + self.arb % TYPE_COUNT as u8
+        self.kind.index() * TYPE_COUNT as u8 + self.arb % TYPE_COUNT as u8
     }
     /// Put the pair back (`type_fallback`); the frequency follows the shape's limit.
     pub fn set_type_pair(&mut self, p: u8) {
         self.arb = p % TYPE_COUNT as u8;
-        self.put_kind(Kind::ALL[usize::from(p) / TYPE_COUNT % Kind::ALL.len()]);
+        self.put_kind(Kind::from_index(p / TYPE_COUNT as u8).unwrap_or(Kind::Sine));
     }
 
     pub fn f_uhz(&self) -> u64 {
@@ -361,14 +397,16 @@ impl GenSettings {
         });
         self.set(Field::Freq, g.f_uhz as i64);
         match g.shape {
-            Shape::Ramp { symmetry } => self.set(Field::Symmetry, i64::from(symmetry)),
+            Shape::Ramp { symmetry } => {
+                self.set(Field::Symmetry, i64::from(symmetry));
+            }
             Shape::Pulse { duty, rise_ns, fall_ns } => {
                 self.set(Field::Duty, i64::from(duty));
                 self.set(Field::Rise, i64::from(rise_ns));
                 self.set(Field::Fall, i64::from(fall_ns));
             }
             Shape::Arb(a) => {
-                self.set(Field::Type, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as i64);
+                self.set(Field::Type, i64::from(a.index()));
             }
             Shape::File(n) => {
                 self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1);
@@ -535,10 +573,8 @@ impl GenSettings {
     /// An Arb kind holding a serial test frame Type plays it at its bit rate when the table repeats at `table_hz`; the Freq row
     /// stays editable afterwards. Applied when the Type is set and when the kind becomes Arb.
     fn sync_serial_rate(&mut self) {
-        if self.kind == Kind::Arb && self.arb >= BITS_FIRST {
-            let pat = &decode_patterns::PATTERNS[usize::from(
-                BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()],
-            )];
+        if let (Kind::Arb, Some(TypeEntry::Frame(i))) = (self.kind, TypeEntry::from_u8(self.arb)) {
+            let pat = &decode_patterns::PATTERNS[usize::from(BITS_PATTERN[i])];
             self.set(Field::Freq, i64::from(pat.table_hz()) * 1_000_000);
         }
     }
@@ -596,7 +632,7 @@ impl GenSettings {
     #[cfg_attr(target_os = "none", optimize(size))] // cold: per pass in the saver's note, never per sample
     pub fn saved_bytes(&self) -> GenSaved {
         let mut b = [0u8; GEN_SAVED_LEN];
-        b[0] = Kind::ALL.iter().position(|&k| k == self.kind).unwrap_or(0) as u8;
+        b[0] = self.kind.index();
         b[1] = self.arb;
         b[2..10].copy_from_slice(&self.f_uhz.to_le_bytes());
         b[10..18].copy_from_slice(&self.period_ns.to_le_bytes());
@@ -637,7 +673,7 @@ impl GenSettings {
         // a file / serial test frame Type needs its file or bit rate: an Arb with one keeps the power-up shape and Type.
         // Another kind never plays its Type (it stays from the last Arb, e.g. console `GEN BITS0` then `GEN SIN`): the
         // shape restores and the Type stays the power-up one (on the unit Square came back as the power-up Sine)
-        if let Some(&k) = Kind::ALL.get(usize::from(b[0])) {
+        if let Some(k) = Kind::from_index(b[0]) {
             let built_in_type = b[1] < FILE_FIRST;
             if built_in_type || k != Kind::Arb {
                 self.kind = k;
@@ -662,28 +698,30 @@ impl GenSettings {
         true
     }
 
-    /// Set a field (clamped to the shape's / load's limits; dependent values follow).
+    /// Set a field (clamped to the shape's / load's limits; dependent values follow). False when
+    /// the shape has no such field: DC takes its level only from Offset, so Ampl / High / Low are
+    /// refused.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn set(&mut self, f: Field, v: i64) {
+    pub fn set(&mut self, f: Field, v: i64) -> bool {
         let max_uhz = self.shape().max_uhz();
         match f {
             Field::Freq => {
                 self.f_uhz = (v.max(0) as u64).clamp(gen::MIN_UHZ, max_uhz);
-                self.period_ns = div_round_u(1_000_000_000_000_000, self.f_uhz);
+                self.period_ns = div_round_u(gen::NS_X_UHZ, self.f_uhz);
                 self.reclamp_edges();
                 self.reclamp_burst_period();
                 self.reclamp_levels(); // the amplitude limit depends on the frequency
             }
             Field::Period => {
-                let min_ns = 1_000_000_000_000_000u64.div_ceil(max_uhz);
+                let min_ns = gen::NS_X_UHZ.div_ceil(max_uhz);
                 self.period_ns = (v.max(0) as u64).clamp(min_ns, PERIOD_MAX_NS);
                 self.f_uhz =
-                    div_round_u(1_000_000_000_000_000, self.period_ns).clamp(gen::MIN_UHZ, max_uhz);
+                    div_round_u(gen::NS_X_UHZ, self.period_ns).clamp(gen::MIN_UHZ, max_uhz);
                 self.reclamp_edges();
                 self.reclamp_burst_period();
                 self.reclamp_levels();
             }
-            Field::Ampl | Field::High | Field::Low if self.kind == Kind::Dc => {} // the level is the Offset
+            Field::Ampl | Field::High | Field::Low if self.kind == Kind::Dc => return false,
             Field::Ampl => {
                 let c = self.centre();
                 let a = v.clamp(AMPL_MIN_MV, self.ampl_max());
@@ -742,6 +780,7 @@ impl GenSettings {
             }
             Field::HighZ => {}
         }
+        true
     }
 }
 
@@ -756,6 +795,29 @@ mod tests {
         s.set_kind(Kind::Arb);
         s.set(Field::Type, v);
         s
+    }
+
+    /// `Kind::index` is the saved position in `Kind::ALL`, and `from_index` reads it back.
+    #[test]
+    fn kind_index_round_trips() {
+        for (i, k) in Kind::ALL.iter().enumerate() {
+            assert_eq!((usize::from(k.index()), Kind::from_index(i as u8)), (i, Some(*k)));
+        }
+        assert_eq!(Kind::from_index(Kind::ALL.len() as u8), None);
+    }
+
+    /// DC takes its level from Offset only: `set` of Ampl / High / Low says it refused.
+    #[test]
+    fn dc_refuses_the_pulse_levels_and_says_so() {
+        let mut s = GenSettings::new();
+        assert!(s.set(Field::Ampl, 2000));
+        s.set_kind(Kind::Dc);
+        let before = s;
+        for f in [Field::Ampl, Field::High, Field::Low] {
+            assert!(!s.set(f, 1234), "{f:?}");
+        }
+        assert_eq!(s, before);
+        assert!(s.set(Field::Offset, 100));
     }
 
     /// The Type list = the 16 built-in names, then ARB1..ARB8 = 16..=23, then UART / LIN / CAN = 24..=26 in the existing `arb: u8`.

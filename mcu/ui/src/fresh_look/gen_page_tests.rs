@@ -569,7 +569,9 @@ fn slot_fit_list() {
             g.s.set_high_z(true);
             g.s.set(Field::Ampl, 10);
         }
-        Field::Width | Field::Rise | Field::Fall => g.s.set(Field::Period, BIG),
+        Field::Width | Field::Rise | Field::Fall => {
+            g.s.set(Field::Period, BIG);
+        }
         Field::Ohm => g.s.set_high_z(false),
         _ => {}
     };

@@ -21,10 +21,7 @@ pub struct Scene {
 }
 
 fn names(keys: &[Key]) -> String {
-    keys.iter()
-        .map(|k| Key::NAMES[Key::ALL.iter().position(|a| a == k).unwrap()])
-        .collect::<Vec<_>>()
-        .join(" ")
+    keys.iter().map(|k| k.name()).collect::<Vec<_>>().join(" ")
 }
 
 /// The scope-screen menu after `keys` (10 ms apart, as the bar dumps) and the last event; `set` puts settings in first, as the

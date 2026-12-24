@@ -309,7 +309,9 @@ impl GenUi {
                 s.set(f, want);
                 clipped = s.get(f) != want;
             }
-            None if f == Field::Type => s.set(f, self.type_target(s, sign)),
+            None if f == Field::Type => {
+                s.set(f, self.type_target(s, sign));
+            }
             None => {}
         }
         (*s != before, clipped)
