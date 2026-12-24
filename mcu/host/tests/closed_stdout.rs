@@ -36,7 +36,6 @@ fn closed_stdout_is_a_sigpipe_death_in_every_printing_option() {
     for args in [
         vec!["--rects"],
         vec!["--scope", &scope, setup, rec],
-        vec!["--scope", &scope, "not a reply"], // the error line is printed too
         vec!["--gen", &gen],
         vec!["--fresh-check", &fresh],
     ] {

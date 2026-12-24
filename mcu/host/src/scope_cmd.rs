@@ -1,7 +1,7 @@
 //! `--scope`: the scope screen from `SETUP?` replies, raw records and `SET` operands.
 use crate::render;
 use crate::scope_reply::{AboutNote, Held, ScopeState, Ui3, scope_state};
-use crate::screens::{write_565, write_png};
+use crate::screens::{path_err, write_565, write_png};
 use fpgamap::focus::Focus;
 use std::path::Path;
 use ui::Image;
@@ -45,34 +45,20 @@ fn set_of_operand(op: &str) -> Result<(ui::menu::Setting, u8), String> {
 
 /// `--scope` operands: the reply operands (text or `%` records) go to `scope_state`, `FOCUS` and
 /// `SET` operands apart.
-pub(crate) fn scope_run(a: &[String]) -> i32 {
+pub(crate) fn scope_run(a: &[String]) -> Result<(), String> {
     let (sets, rest): (Vec<&String>, Vec<&String>) =
         a[1..].iter().partition(|r| r.starts_with("SET "));
     let (focus, setup): (Vec<&String>, Vec<&String>) =
         rest.into_iter().partition(|r| r.starts_with("FOCUS "));
-    let sets = match sets.iter().map(|r| set_of_operand(r)).collect::<Result<Vec<_>, String>>() {
-        Ok(v) => v,
-        Err(e) => {
-            println!("SCOPE error {e}");
-            return 1;
-        }
-    };
-    let focus = match focus.last().map(|f| focus_of_reply(f)) {
-        Some(Err(e)) => {
-            println!("SCOPE error {e}");
-            return 1;
-        }
-        Some(Ok(f)) => Some(f),
-        None => None,
-    };
+    let scope_err = |e: String| format!("SCOPE error {e}");
+    let sets = sets
+        .iter()
+        .map(|r| set_of_operand(r))
+        .collect::<Result<Vec<_>, String>>()
+        .map_err(scope_err)?;
+    let focus = focus.last().map(|f| focus_of_reply(f)).transpose().map_err(scope_err)?;
     let replies: Vec<&str> = setup.iter().map(|r| r.as_str()).collect();
-    let state = match scope_state(&replies) {
-        Ok(v) => v,
-        Err(e) => {
-            println!("SCOPE error {e}");
-            return 1;
-        }
-    };
+    let state = scope_state(&replies).map_err(scope_err)?;
     scope_render(&a[0], state, focus, &sets)
 }
 
@@ -103,17 +89,16 @@ fn scope_render(
     mut state: ScopeState,
     focus: Option<fpgamap::focus::Focus>,
     sets: &[(ui::menu::Setting, u8)],
-) -> i32 {
+) -> Result<(), String> {
     // A `ui` flag of the `SETUP2?` reply that is up has its detail in the `SETUP3?` reply (the fw
     // prints it only then, every caller reads it only then): a reply with a flag up and no SETUP3
     // is no readout of the unit
     if !state.held.is_empty() && state.ui3.is_none() {
-        println!(
+        return Err(format!(
             "SCOPE error the SETUP2? ui flags {} are up but the reply has no SETUP3 (the SETUP3? \
                 reply of the held states)",
             state.held
-        );
-        return 1;
+        ));
     }
     // The `SET <name> <n>` operands = menu settings the SETUP? reply does not carry, read back by
     // the caller another way
@@ -122,11 +107,12 @@ fn scope_render(
     }
     let mut replay = replay_held(&mut state);
     let f = draw_scope(&state, &mut replay, focus);
-    write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
+    let png = format!("{prefix}.png");
+    write_png(&f, Path::new(&png), 1).map_err(path_err(Path::new(&png)))?;
     let boxes = mask_boxes(&state, &replay.menu);
-    let (keyed, masked) = write_masked_565(prefix, &f, &boxes);
+    let (keyed, masked) = write_masked_565(prefix, &f, &boxes)?;
     println!("SCOPE keyed={keyed} masked={masked} running={} held={}", state.running, state.held);
-    0
+    Ok(())
 }
 
 /// The held states drawn from the `SETUP3?` detail through the ui crate's own draw code; a state
@@ -328,7 +314,7 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
 
 /// Writes `<prefix>.565` with the boxes and the status text slot masked (see `write_565`); returns
 /// the counts of keyed and masked pixels.
-fn write_masked_565(prefix: &str, f: &Image, boxes: &[Rect]) -> (u32, u32) {
+fn write_masked_565(prefix: &str, f: &Image, boxes: &[Rect]) -> Result<(u32, u32), String> {
     let in_slot = |x: usize, y: usize| {
         let (xi, yi) = (x as i32, y as i32);
         boxes.iter().any(|&(x0, x1, y0, y1)| (x0..=x1).contains(&xi) && (y0..=y1).contains(&yi))

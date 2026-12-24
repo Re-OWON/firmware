@@ -210,13 +210,15 @@ impl Search<'_> {
         if self.text.len() > 24 {
             return;
         }
-        let left = self
+        let Some(left) = self
             .ink
             .iter()
             .filter(|p| self.covered.get(*p).copied().unwrap_or(0) == 0)
             .map(|p| p.0)
             .min()
-            .unwrap();
+        else {
+            return;
+        };
         if left < pen + self.fg.dx_min {
             return; // no later glyph reaches back to it
         }
@@ -275,10 +277,9 @@ fn explain(
     x0: i32,
     x1: i32,
 ) -> Option<String> {
-    if ink.is_empty() {
+    let Some(xmin) = ink.iter().map(|p| p.0).min() else {
         return Some(String::new());
-    }
-    let xmin = ink.iter().map(|p| p.0).min().unwrap();
+    };
     let mut found = HashSet::new();
     for start in xmin - 16..=xmin + 1 {
         let mut s = Search {
@@ -310,7 +311,7 @@ fn explain(
             return Some(two.swap_remove(0));
         }
     }
-    (found.len() == 1).then(|| found.into_iter().next().unwrap())
+    if found.len() == 1 { found.into_iter().next() } else { None }
 }
 
 fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
@@ -333,7 +334,7 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
     let mut class: HashMap<u8, HashSet<Px>> = HashMap::new();
     for y in y0..=y1 {
         for x in x0..=x1 {
-            let v = at(r, x, y).unwrap();
+            let Some(v) = at(r, x, y) else { continue };
             if v != fill {
                 class.entry(v).or_default().insert((x, y));
             }
@@ -428,30 +429,19 @@ fn has_end_line(text: &str) -> bool {
     text.lines().any(|l| fpgamap::glass::frame_dump::parse_end(l.trim_end().as_bytes()).is_some())
 }
 
-/// `--read-bar`: print the JSON line; exit 0 (a rejected line is data, not an error), 1 on an unreadable dump.
-pub fn run(dump: &Path) -> i32 {
-    let text = match fs::read(dump) {
-        Ok(t) => String::from_utf8_lossy(&t).into_owned(),
-        Err(e) => {
-            eprintln!("read-bar: {}: {e}", dump.display());
-            return 1;
-        }
-    };
-    match parse(&text) {
-        Ok(rows) => {
-            if !has_end_line(&text) {
-                eprintln!(
-                    "read-bar: warning: no valid FRAME? end line in the dump; the rows it has are read"
-                );
-            }
-            println!("{}", read(&rows).json());
-            0
-        }
-        Err(e) => {
-            eprintln!("read-bar: {e}");
-            1
-        }
+/// `--read-bar`: print the JSON line (a rejected line is data, not an error); an unreadable or
+/// malformed dump is the error.
+pub fn run(dump: &Path) -> Result<(), String> {
+    let bytes = fs::read(dump).map_err(|e| format!("read-bar: {}: {e}", dump.display()))?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let rows = parse(&text).map_err(|e| format!("read-bar: {e}"))?;
+    if !has_end_line(&text) {
+        eprintln!(
+            "read-bar: warning: no valid FRAME? end line in the dump; the rows it has are read"
+        );
     }
+    println!("{}", read(&rows).json());
+    Ok(())
 }
 
 #[cfg(test)]
