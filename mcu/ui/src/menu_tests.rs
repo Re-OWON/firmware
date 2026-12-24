@@ -840,7 +840,7 @@ fn hor_xy_mode_is_a_menu_choice() {
 #[test]
 fn display_menu_shows_the_turned_on_time() {
     let mut m = Menu::new();
-    assert!(m.set_on_ms(120_000), "new minute");
+    assert!(m.menu.set_inputs_changed(m.menu.inputs().with_on_ms(120_000)), "new minute");
     assert!(!m.shows_turned_on(), "menu closed");
     m.key(Key::System, 0);
     assert!(!m.shows_turned_on(), "System top page");
@@ -852,8 +852,14 @@ fn display_menu_shows_the_turned_on_time() {
     assert_eq!(m.key(Key::F2, 20), Event::Ignored, "read-only");
     let before = crate::tests::image(|b| draw(b, &bar_view(&m)));
     assert!(m.shows_turned_on());
-    assert!(!m.set_on_ms(120_000 + 59_999), "same minute: no redraw");
-    assert!(m.set_on_ms(3_600_000), "minute changed on the open page: redraw");
+    assert!(
+        !m.menu.set_inputs_changed(m.menu.inputs().with_on_ms(120_000 + 59_999)),
+        "same minute: no redraw"
+    );
+    assert!(
+        m.menu.set_inputs_changed(m.menu.inputs().with_on_ms(3_600_000)),
+        "minute changed on the open page: redraw"
+    );
     assert_eq!(m.on_ms(), 3_600_000);
     let after = crate::tests::image(|b| draw(b, &bar_view(&m)));
     let (x0, x1) = box_cols(1);
@@ -975,18 +981,30 @@ pub(crate) fn bar(m: &Menu) -> std::boxed::Box<crate::Image> {
 
 /// Upgrade-review the flag state redraws the bar only when it changed and the Upgrade item is on screen.
 #[test]
-fn set_upgrade_reports_redraw_only_on_the_open_page() {
+fn upgrade_input_reports_redraw_only_on_the_open_page() {
     let mut m = Menu::new();
     assert_eq!(m.upgrade(), UpgradeState::Idle, "power-on default");
-    assert!(!m.set_upgrade(UpgradeState::Armed), "menu closed: no redraw");
+    assert!(
+        !m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Armed)),
+        "menu closed: no redraw"
+    );
     assert_eq!(m.upgrade(), UpgradeState::Armed, "the state is kept anyway");
     m.key(Key::System, 0);
-    assert!(!m.set_upgrade(UpgradeState::Idle), "System top page: Upgrade not shown");
+    assert!(
+        !m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Idle)),
+        "System top page: Upgrade not shown"
+    );
     m.key(Key::F2, 10);
-    assert!(m.set_upgrade(UpgradeState::Armed), "changed on the open page");
-    assert!(!m.set_upgrade(UpgradeState::Armed), "same state: no redraw");
-    assert!(m.set_upgrade(UpgradeState::Error));
-    assert!(m.set_upgrade(UpgradeState::Idle));
+    assert!(
+        m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Armed)),
+        "changed on the open page"
+    );
+    assert!(
+        !m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Armed)),
+        "same state: no redraw"
+    );
+    assert!(m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Error)));
+    assert!(m.menu.set_inputs_changed(m.menu.inputs().with_upgrade(UpgradeState::Idle)));
 }
 
 /// Upgrade-review Idle arms through the confirm prompt; Armed disarms with one press.
@@ -1001,10 +1019,10 @@ fn armed_upgrade_press_disarms_without_confirm() {
         Event::Do(Act::Upgrade),
         "confirmed >= 400 ms later"
     );
-    m.set_upgrade(UpgradeState::Armed);
+    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Armed));
     assert_eq!(m.key(Key::F3, 1_000), Event::Do(Act::UpgradeDisarm), "Armed: one press");
     assert_eq!(m.armed(), None, "no confirm prompt");
-    m.set_upgrade(UpgradeState::Error);
+    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Error));
     assert_eq!(m.key(Key::F3, 3_000), Event::Redraw, "Error: the confirm flow as Idle");
     assert_eq!(m.key(Key::F3, 3_000 + CONFIRM_MIN_MS), Event::Do(Act::Upgrade));
 }
@@ -1054,7 +1072,7 @@ impl Effects for CountingFx {
 }
 
 /// Box-lag review the Upgrade box follows the flag on the press that wrote it (no fw poll, no hand
-/// `set_upgrade` between the presses). Reference pictures: a fresh menu with the state / note set by hand.
+/// `set_inputs` between the presses). Reference pictures: a fresh menu with the state / note set by hand.
 #[test]
 fn upgrade_box_follows_the_written_flag() {
     fn press(m: &mut Menu, fx: &mut CountingFx, key: Key, t: u32) -> (Event, &'static str) {
@@ -1064,7 +1082,7 @@ fn upgrade_box_follows_the_written_flag() {
     let reference = |state: UpgradeState, note: Option<&'static str>| {
         let mut r = Menu::new();
         open_upgrade_page(&mut r, 0);
-        r.set_upgrade(state);
+        r.menu.set_inputs(r.menu.inputs().with_upgrade(state));
         if let Some(n) = note {
             r.set_note(Act::Upgrade, n);
         }
@@ -3247,7 +3265,7 @@ fn field_press_opens_the_peek_with_its_options() {
     ];
     for (path, f, event, slot, current, entries) in cases {
         let mut m = field_menu(path);
-        m.set_segments(seg);
+        m.menu.set_inputs(m.menu.inputs().with_segments(seg));
         assert_eq!(m.peek_slot(), None);
         assert_eq!(m.key(f, 10), event, "{path:?} {f:?}");
         assert_eq!(m.peek_slot(), Some(slot), "{path:?} {f:?}");
@@ -3263,7 +3281,7 @@ fn field_press_opens_the_peek_with_its_options() {
     );
     // Segment: no list, no peek (and a Segment press closes the Segments peek)
     let mut m = field_menu(&[Hor, F4, F4]);
-    m.set_segments(seg);
+    m.menu.set_inputs(m.menu.inputs().with_segments(seg));
     assert_eq!(m.current().unwrap().1, 2, "HOR page 3");
     m.key(F1, 10);
     assert_eq!(m.key(F2, 20), Event::Redraw);
@@ -3305,7 +3323,7 @@ fn field_peek_down_equals_a_press() {
     ];
     for (path, f) in cases {
         let mut down = field_menu(path);
-        down.set_segments(seg);
+        down.menu.set_inputs(down.menu.inputs().with_segments(seg));
         down.user.set_trend(true); // lane 1 side effects on the Math / FFT steps
         down.key(f, 10);
         let mut press = down.clone();
@@ -3386,13 +3404,27 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(m.user.show(), 3, "All");
     // Segments: the entries above the setup's largest are skipped: Up from Off lands on the largest; none possible = Off
     let mut m = field_menu(&[Hor, F4, F4]);
-    m.set_segments(SegShown { count: 1, max: 4, held: false, finished: 0, k: 0, ts_clocks: 0 });
+    m.menu.set_inputs(m.menu.inputs().with_segments(SegShown {
+        count: 1,
+        max: 4,
+        held: false,
+        finished: 0,
+        k: 0,
+        ts_clocks: 0,
+    }));
     assert_eq!(m.key(F1, 10), Event::Do(Act::Segments));
     assert_eq!(m.key(Up, 20), Event::Do(Act::Segments));
     assert_eq!(m.user.seg_choice(), 0);
     assert_eq!(m.key(Up, 30), Event::Do(Act::Segments));
     assert_eq!((m.user.seg_choice(), m.peek_slot()), (2, Some(0)), "Off -> 4 (max 4)");
-    m.set_segments(SegShown { count: 1, max: 1, held: false, finished: 0, k: 0, ts_clocks: 0 });
+    m.menu.set_inputs(m.menu.inputs().with_segments(SegShown {
+        count: 1,
+        max: 1,
+        held: false,
+        finished: 0,
+        k: 0,
+        ts_clocks: 0,
+    }));
     assert_eq!(m.key(Up, 40), Event::Do(Act::Segments));
     assert_eq!(m.user.seg_choice(), 0, "none possible: Off");
 }

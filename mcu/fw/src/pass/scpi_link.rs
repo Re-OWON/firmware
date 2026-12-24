@@ -88,9 +88,10 @@ pub(crate) fn scpi_after(
     acq.app.set_pair_asked(i.pair_asked);
     // a `:DECode:DATA? p` of another list page: the event list's table moves to it (the job re-decodes; the query is asked again)
     if let Some(p) = i.decode_page.take() {
-        ui.menu.set_list_cursor(fpgamap::decode_table::Cursor {
+        let list_cursor = fpgamap::decode_table::Cursor {
             sel: u16::from(p) * fpgamap::decode_list::MAX_ENTRIES as u16,
-        });
+        };
+        ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(list_cursor));
     }
 }
 

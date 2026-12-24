@@ -604,7 +604,7 @@ fn list_act(
             let _ = app.list_jump(&mut ports, sample);
         }
     } else {
-        ui.menu.set_list_cursor(cursor.moved(step, total));
+        ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(cursor.moved(step, total)));
     }
     ui.redraw.request();
 }

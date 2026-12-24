@@ -49,17 +49,10 @@ pub struct Menu {
     focus: fpgamap::focus::FocusState,
     /// The Type list popup (`Item::Checklist`) is open over its box; the highlighted entry is `Setting::MeasureType`.
     pub(super) list_open: bool,
-    /// Time since power-on in ms (fw uptime, `Info::TurnedOn`).
-    pub(super) on_ms: u64,
-    /// The update flag as the fw last read it (`set_upgrade`).
-    pub(super) upgrade: UpgradeState,
     /// A confirm panel was cancelled by a key the menu hands back (`Ignored`): the caller redraws (`panel_cancelled`).
     cancelled: bool,
-    /// The segmented record's state as the fw last gave it (`set_segments`).
-    seg: SegState,
-    /// The decode event list's selected entry (fpgamap::decode_table::Cursor::sel, little-endian bytes: the Menu's
-    /// padding, no 2-byte alignment); the table shows its page, the fw asks the decode job for that page each pass.
-    list_sel: [u8; 2],
+    /// What the menu shows but does not own (`set_inputs`).
+    pub(super) inputs: MenuInputs,
 }
 
 /// What `Menu::armed` holds: a confirm prompt, or the peek list of a Choice slot (fresh look only); the slot
@@ -95,81 +88,10 @@ fn f_slot(key: Key) -> Option<u8> {
     F_KEYS.iter().position(|k| *k == key).map(|slot| slot as u8)
 }
 
-/// What the menu and the readout show of a segmented record, packed in 7 bytes of alignment 1 (RAM, the
-/// menu is copied into the drawn state; 7 bytes fit the Menu's padding, 8 grew Menu and screen::Drawn by 8 each).
-/// `bits` = a little-endian u16: held (bit 15), log2(effective count) (12..=14), log2(capacity) (9..=11), finished
-/// segments 0..=16 (0x1C seg_count; 4..=8), the selected index k 0..=15 (0-based, held; 0..=3); `ts` = ts[k] in
-/// recorder clocks, 40 bits little-endian.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct SegState {
-    bits: [u8; 2],
-    ts: [u8; 5],
-}
-
-impl SegState {
-    const HELD: u16 = 1 << 15;
-    const COUNT_SHIFT: u32 = 12;
-    const MAX_SHIFT: u32 = 9;
-    const FINISHED_SHIFT: u32 = 4;
-    const NONE: SegState = SegState { bits: [0; 2], ts: [0; 5] };
-
-    fn word(&self) -> u16 {
-        u16::from_le_bytes(self.bits)
-    }
-
-    fn held(&self) -> bool {
-        self.word() & Self::HELD != 0
-    }
-
-    /// log2 of the capacity (`SegShown::max`).
-    fn max_log2(&self) -> u8 {
-        (self.word() >> Self::MAX_SHIFT & 7) as u8
-    }
-
-    fn count_log2(&self) -> u8 {
-        (self.word() >> Self::COUNT_SHIFT & 7) as u8
-    }
-
-    fn finished(&self) -> u8 {
-        (self.word() >> Self::FINISHED_SHIFT & 0x1F) as u8
-    }
-
-    fn k(&self) -> u8 {
-        (self.word() & 0xF) as u8
-    }
-
-    fn ts_clocks(&self) -> u64 {
-        let mut b = [0u8; 8];
-        b[..5].copy_from_slice(&self.ts);
-        u64::from_le_bytes(b)
-    }
-}
-
-// RAM guard (static budget, fw stack-frame check): the 7-byte segment state lives in the Menu's padding (the Menu is
-// in the UI state and copied into screen::Drawn); 8 bytes made it 80.
+// RAM guard (fw stack-frame check): the menu is in the UI state and copied into screen::Drawn, twice
+// in the frame of its update.
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::size_of::<Menu>() <= 72);
-
-/// The recorder's core clock period in ns (8 ns timestamp resolution).
-pub const SEG_CLOCK_NS: u64 = 8;
-
-/// What the "Seg k/N" readout and the Segment item show (`Menu::segments`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct SegShown {
-    /// Effective segment count of the record in use (a power of two, 1 = segments inactive): the N of "Seg k/N"
-    /// while filling.
-    pub count: u8,
-    /// The most segments the setup allows at the largest choice (`acq::seg_log2_of` with choice 16; a power of two, 1 =
-    /// none, e.g. deep / roll): the "Segments" item shows its choice clamped to it and wraps at it.
-    pub max: u8,
-    pub held: bool,
-    /// Finished segments (SEG_COUNT): the filling k is `finished + 1`, the held N.
-    pub finished: u8,
-    /// Held: the selected segment index (0-based, SEG_SEL; shown + 1).
-    pub k: u8,
-    /// Held: ts[k] in recorder clocks (`SEG_CLOCK_NS` each).
-    pub ts_clocks: u64,
-}
 
 /// How the drawing of a menu differs from an earlier one (`Menu::drawn_change`, ui::screen::dirty).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,12 +114,12 @@ impl Menu {
             || self.channel != old.channel
             || self.focus != old.focus
             || self.list_open != old.list_open
-            || self.seg != old.seg
+            || self.inputs.seg != old.inputs.seg
         {
             return MenuChange::All;
         }
-        let minute = self.on_ms / 60_000 != old.on_ms / 60_000 && self.shows_turned_on();
-        let upgrade = self.upgrade != old.upgrade && self.is_open();
+        let minute = self.inputs.on_min() != old.inputs.on_min() && self.shows_turned_on();
+        let upgrade = self.inputs.upgrade != old.inputs.upgrade && self.is_open();
         if minute || upgrade { MenuChange::Bar } else { MenuChange::Same }
     }
 }
@@ -219,66 +141,9 @@ impl Menu {
             channel: 0,
             focus: fpgamap::focus::FocusState::POWER_UP,
             list_open: false,
-            on_ms: 0,
-            upgrade: UpgradeState::Idle,
             cancelled: false,
-            seg: SegState::NONE,
-            list_sel: [0; 2],
+            inputs: MenuInputs::POWER_UP,
         }
-    }
-
-    /// The fw's view of the segmented record (`SegShown`: counts are rounded down to powers of two, <= 16;
-    /// `k` <= count - 1). True = it changed (the caller redraws; `drawn_change` says All).
-    pub fn set_segments(&mut self, v: SegShown) -> bool {
-        let log2 = |n: u8| (n.clamp(1, 16).ilog2() as u8) & 7;
-        let (max, count) = (log2(v.max), log2(v.count).min(log2(v.max)));
-        let (finished, k) = (v.finished.min(1 << count), v.k.min((1 << count) - 1));
-        let word = if v.held { SegState::HELD } else { 0 }
-            | u16::from(count) << SegState::COUNT_SHIFT
-            | u16::from(max) << SegState::MAX_SHIFT
-            | u16::from(finished) << SegState::FINISHED_SHIFT
-            | u16::from(k);
-        let ts = (v.ts_clocks & 0xFF_FFFF_FFFF).to_le_bytes();
-        let new = SegState { bits: word.to_le_bytes(), ts: [ts[0], ts[1], ts[2], ts[3], ts[4]] };
-        let changed = new != self.seg;
-        self.seg = new;
-        changed
-    }
-
-    /// The decode event list's cursor (`set_list_cursor`; 0 = the first entry).
-    pub fn list_cursor(&self) -> fpgamap::decode_table::Cursor {
-        fpgamap::decode_table::Cursor { sel: u16::from_le_bytes(self.list_sel) }
-    }
-
-    /// Move the event list's cursor; true = it changed (the caller redraws).
-    pub fn set_list_cursor(&mut self, c: fpgamap::decode_table::Cursor) -> bool {
-        let new = c.sel.to_le_bytes();
-        let changed = new != self.list_sel;
-        self.list_sel = new;
-        changed
-    }
-
-    pub fn segments(&self) -> SegShown {
-        let s = self.seg;
-        SegShown {
-            count: 1 << s.count_log2(),
-            max: 1 << s.max_log2(),
-            held: s.held(),
-            finished: s.finished(),
-            k: s.k(),
-            ts_clocks: s.ts_clocks(),
-        }
-    }
-
-    /// The uptime the Turned-on item (and the About page) shows. True = the shown minute changed.
-    pub fn set_on_ms(&mut self, ms: u64) -> bool {
-        let changed = ms / 60_000 != self.on_ms / 60_000;
-        self.on_ms = ms;
-        changed
-    }
-
-    pub fn on_ms(&self) -> u64 {
-        self.on_ms
     }
 
     /// An `Info::TurnedOn` item is on the open page (a new minute redraws the bar).
@@ -286,25 +151,13 @@ impl Menu {
         self.page_shows(|i| matches!(i, Item::Info { info: Info::TurnedOn, .. }))
     }
 
-    /// The update flag the fw read (status page word 2). True = it changed and the Upgrade item is on the open page
-    /// (redraw the bar).
-    pub fn set_upgrade(&mut self, state: UpgradeState) -> bool {
-        let changed = state != self.upgrade;
-        self.upgrade = state;
-        changed && self.page_shows(|i| matches!(i, Item::Action { act: Act::Upgrade, .. }))
-    }
-
     /// The "Segments" option shown: the choice clamped to the effective count (Off while no segments are possible).
     pub(super) fn seg_option(&self, u: &UserSettings) -> u8 {
-        u.seg_choice().min(self.seg.max_log2())
-    }
-
-    pub fn upgrade(&self) -> UpgradeState {
-        self.upgrade
+        u.seg_choice().min(self.inputs.seg.max_log2())
     }
 
     /// An item matching `is` is on the open page.
-    fn page_shows(&self, is: impl Fn(&Item) -> bool) -> bool {
+    pub(super) fn page_shows(&self, is: impl Fn(&Item) -> bool) -> bool {
         self.current().is_some_and(|(def, page)| def.pages[page as usize].iter().any(is))
     }
 
@@ -613,7 +466,7 @@ impl Menu {
                 event
             }
             // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm below).
-            Item::Action { act: Act::Upgrade, .. } if self.upgrade == UpgradeState::Armed => {
+            Item::Action { act: Act::Upgrade, .. } if self.upgrade() == UpgradeState::Armed => {
                 Event::Do(Act::UpgradeDisarm)
             }
             // Go: the run bit, and the Trend lane for the plot (as a Trend press: Math / the FFT view off)
@@ -779,7 +632,7 @@ impl Menu {
                 // HYPOTHESIS: Up skips the entries above the setup's largest as the press does;
                 // they stay in the peek list (Up from Off lands on the largest, none possible: it
                 // stays Off), and the original's peek list on such a setup would show it wrong.
-                let (shown, max) = (self.seg_option(u), self.seg.max_log2());
+                let (shown, max) = (self.seg_option(u), self.inputs.seg.max_log2());
                 let to = match back {
                     false if shown >= max => 0,
                     false => shown + 1,
@@ -790,7 +643,7 @@ impl Menu {
                 Event::Do(Act::Segments)
             }
             Field::Segment => {
-                if self.seg.held() && self.seg.finished() > 1 {
+                if self.inputs.seg.held() && self.inputs.seg.finished() > 1 {
                     Event::Do(Act::SegmentNext)
                 } else {
                     Event::Redraw
@@ -1070,7 +923,7 @@ pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> &'static
                    state: UpgradeState,
                    ok: &'static str| match result {
         Ok(()) => {
-            menu.set_upgrade(state);
+            menu.set_inputs(menu.inputs().with_upgrade(state));
             ok
         }
         Err(e) => {
@@ -1147,7 +1000,7 @@ mod tests {
             ("armed", |m| m.armed = Some(Armed::Confirm(0, 0))),
             ("note", |m| m.set_note(Act::Lane1, "x")),
             ("seg", |m| {
-                m.set_segments(seg(4));
+                m.set_inputs(m.inputs().with_segments(seg(4)));
             }),
         ];
         for (what, change) in one_field {
@@ -1164,18 +1017,18 @@ mod tests {
             (0, 119_999, MenuChange::Bar),
         ] {
             let (mut old, mut new) = (base.clone(), base.clone());
-            old.set_on_ms(from);
-            new.set_on_ms(to);
+            old.set_inputs(old.inputs().with_on_ms(from));
+            new.set_inputs(new.inputs().with_on_ms(to));
             assert_eq!(new.drawn_change(&old), want, "{from} -> {to} ms");
         }
         // a page without the item shows no minute
         let (mut old, mut new) = (Menu::new(), Menu::new());
         old.path[0] = Some((&SYSTEM_DISPLAY, 0));
         new.path[0] = old.path[0];
-        new.set_on_ms(60_000);
+        new.set_inputs(new.inputs().with_on_ms(60_000));
         assert_eq!(new.drawn_change(&old), MenuChange::Same);
         let mut up = base.clone();
-        up.set_upgrade(UpgradeState::Armed);
+        up.set_inputs(up.inputs().with_upgrade(UpgradeState::Armed));
         assert_eq!(up.drawn_change(&base), MenuChange::Bar);
     }
 

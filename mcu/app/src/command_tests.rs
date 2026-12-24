@@ -1817,14 +1817,14 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     u.key(Key::Hor);
     u.key(Key::F4);
     u.key(Key::F4);
-    u.menu.set_segments(SegShown {
+    u.menu.set_inputs(u.menu.inputs().with_segments(SegShown {
         count: 8,
         max: 16,
         held: false,
         finished: 0,
         k: 0,
         ts_clocks: 0,
-    });
+    }));
     u.engine.bus.clear_log();
     assert_eq!(u.key(Key::F1), Event::Do(Act::Segments));
     assert_eq!(
@@ -1846,14 +1846,14 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     u.scpi(":RUNNing STOP");
     assert!(u.engine.stopped);
     for (k, want) in [(2u8, 0u8), (0, 1)] {
-        u.menu.set_segments(SegShown {
+        u.menu.set_inputs(u.menu.inputs().with_segments(SegShown {
             count: 4,
             max: 16,
             held: true,
             finished: 3,
             k,
             ts_clocks: 0,
-        });
+        }));
         assert_eq!(u.key(Key::F2), Event::Do(Act::SegmentNext));
         assert_eq!(u.engine.picked.last(), Some(&want), "{k} -> {want}");
     }
