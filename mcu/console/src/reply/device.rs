@@ -149,10 +149,13 @@ pub fn crash_none() -> Action {
     crate::reply_lit(crate::lit!(b"CRASH none"))
 }
 
-/// `CRASH panic <file>:<line>`; `file` None (path not readable from the app image) prints `?`.
-pub fn crash_panic(file: Option<&str>, lineno: u32) -> Action {
+/// `CRASH panic [<hex>..]`: the calls that led to the panic, innermost first; a 0 is no call and is left out.
+pub fn crash_panic(calls: &[u32]) -> Action {
     line(|out| {
-        let _ = write!(out, "CRASH panic {}:{}", file.unwrap_or("?"), lineno);
+        let _ = out.write_str("CRASH panic");
+        for call in calls.iter().filter(|&&call| call != 0) {
+            let _ = write!(out, " {:#010x}", call);
+        }
     })
 }
 
@@ -285,8 +288,8 @@ mod tests {
     #[test]
     fn crash_text() {
         assert_eq!(text(crash_none()), "CRASH none\r\n");
-        assert_eq!(text(crash_panic(Some("fw/src/main.rs"), 123)), "CRASH panic fw/src/main.rs:123\r\n");
-        assert_eq!(text(crash_panic(None, 65535)), "CRASH panic ?:65535\r\n");
+        assert_eq!(text(crash_panic(&[0x0801_0000, 0x0802_0002, 0, 0, 0])), "CRASH panic 0x08010000 0x08020002\r\n");
+        assert_eq!(text(crash_panic(&[0; 5])), "CRASH panic\r\n");
         assert_eq!(text(crash_fault("HFLT", None, 0x0800_1234, 0x0800_2001, 0x82)),
                    "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n");
         assert_eq!(text(crash_fault("IRQ?", Some(-1), 0, 0, 0)),
@@ -297,16 +300,15 @@ mod tests {
     #[test]
     fn crash_record_to_line() {
         use app::diag::*;
-        const BASE: u32 = 0x0800_6000;
-        const IMAGE: &[u8] = b"..fw/src/main.rs..";
         let st = FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
-        let reply = |w: &[u32; FAULT_RECORD_WORDS]| match crash_of(w, BASE, IMAGE) {
+        let reply = |w: &[u32; FAULT_RECORD_WORDS]| match crash_of(w) {
             Crash::None => crash_none(),
-            Crash::Panic { file, line } => crash_panic(file, line),
+            Crash::Panic { calls } => crash_panic(&calls),
             Crash::Fault { kind, pc, lr, cfsr, irq } => crash_fault(kind, irq, pc, lr, cfsr),
         };
-        assert_eq!(text(reply(&panic_record(BASE + 2, 14, 77, 0x2000_1000, st))), "CRASH panic fw/src/main.rs:77\r\n");
-        assert_eq!(text(reply(&panic_record(0x2000_0000, 14, 77, 0, st))), "CRASH panic ?:77\r\n");
+        let calls = [0x0801_0000, 0x0802_0000, 0x0803_0000, 0x0804_0000, 0x0805_0000];
+        assert_eq!(text(reply(&panic_record(calls, 0x2000_1000, st))),
+                   "CRASH panic 0x08010000 0x08020000 0x08030000 0x08040000 0x08050000\r\n");
         assert_eq!(text(reply(&frame_record(KIND_HARDFAULT, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, st))),
                    "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n");
         assert_eq!(text(reply(&plain_record(KIND_UNHANDLED_IRQ, 5, 0x2000_1000, st))),

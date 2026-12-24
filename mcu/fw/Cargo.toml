@@ -34,9 +34,6 @@ debug-cmds = ["console/debug-cmds"]
 # The deep tail of the debug set: the words no host tool or script names (list and rule: console/Cargo.toml debug-deep). On by default;
 # `--no-default-features --features debug-cmds` builds without the deep tail. Implies debug-cmds.
 debug-deep = ["debug-cmds", "console/debug-deep"]
-# Panic place in the crash record (console `CRASH?` prints file:line). Off by default: reading `PanicInfo::location` keeps
-# every panic site's file path and line in flash (+24452 B measured; with it off the optimizer drops them).
-panic-location = []
 # Build with the stock-look UI (ui/ui-stock).
 ui-stock = ["ui/ui-stock"]
 

@@ -138,10 +138,13 @@ pub enum DeviceCmd {
     ///     1 = a debugger is attached (DHCSR C_DEBUGEN) or was used since power-on (DBGMCU_CR FWDGT_HOLD, reset only at
     ///     power-on), read live (fw fault.rs `debugger_seen`); `HANG` runs only at `dbg 0`. E.g. `UP ms 812 reset fwdgt dbg 0`
     Uptime,
-    /// `CRASH?` -> the last crash record of this power-on, read without erasing it: `CRASH panic <file>:<line>` (`?`
-    ///     for a file path that is not readable from the app image), `CRASH <HFLT|IRQ?> [irq <n>] pc <hex> lr <hex>
-    ///     cfsr <hex>` (`irq` only for `IRQ?`), `CRASH none` = no valid record. E.g. `CRASH HFLT pc 0x08001234 lr
-    ///     0x08002001 cfsr 0x00000082`. The record lives in preserved RAM: it survives a reset and is lost at power-off.
+    /// `CRASH?` -> the last crash record of this power-on, read without erasing it: `CRASH panic <hex>..` (up to 5 calls,
+    ///     innermost first), `CRASH <HFLT|IRQ?> [irq <n>] pc <hex> lr <hex> cfsr <hex>` (`irq` only for `IRQ?`),
+    ///     `CRASH none` = no valid record. E.g. `CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082`.
+    ///     The record lives in preserved RAM: it survives a reset and is lost at power-off.
+    ///     Resolve the addresses with the release ELF of the build that `ID?` names:
+    ///     `arm-none-eabi-addr2line -ifCpe hds307s-fw <hex>..`; the first function outside `core` panicked.
+    ///     `0xfffffff6` or `0xffffffe6` in a panic = an interrupt came in there.
     Crash,
     /// `HANG` (debug set; #5 watchdog test, cleanup2) -> `HANG no kick <HANG_MS> ms` |
     ///     `ERR HANG debugger attached (C_DEBUGEN)` | `ERR HANG debugger used since power-on (FWDGT_HOLD)` |

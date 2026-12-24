@@ -13,7 +13,7 @@
 use core::panic::PanicInfo;
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
 use app::diag::{
-    frame_record, panic_record, plain_record, FaultStatus, FAULT_RECORD_WORDS, KIND_HARDFAULT, KIND_UNHANDLED_IRQ,
+    frame_record, panic_calls, panic_record, plain_record, FaultStatus, FAULT_RECORD_WORDS, KIND_HARDFAULT, KIND_UNHANDLED_IRQ,
 };
 use cortex_m_rt::{exception, ExceptionFrame};
 
@@ -51,8 +51,8 @@ const SCB_MMFAR: *const u32 = 0xE000_ED34 as *const u32;
 /// kind, stacked pc, stacked lr, stacked xpsr, CFSR, HFSR, ICSR (active vector), MMFAR, frame SP (words 7, 8 appended; the
 /// order of words 0-6 is unchanged). Words 1-3 are 0 when CFSR MSTKERR/STKERR says the entry could not stack the frame
 /// (app::diag::frame_record); the frame SP is the exception frame address (SP at entry minus the frame; for IRQ? and PANC
-/// the MSP at the crash). MMFAR is meaningful only with CFSR MMARVALID (bit 7). A PANC record holds the panic file path
-/// address and length and the line in the pc and lr words (app::diag::panic_record); the console `CRASH?` reads it.
+/// the MSP at the crash). MMFAR is meaningful only with CFSR MMARVALID (bit 7). A PANC record holds the calls that led to
+/// the panic in words 1-5 (app::diag::panic_record). The console `CRASH?` prints the record.
 #[unsafe(link_section = ".preserved.FAULT_RECORD")]
 #[unsafe(no_mangle)]
 // static: debugger-read: the fault dump, read over SWD after a reset
@@ -107,14 +107,17 @@ unsafe fn DefaultHandler(irqn: i16) {
     stop_here()
 }
 
+// The place in `PanicInfo` stays unread: reading it would keep the file name of every panic site in flash (24 KB).
 #[cfg(not(test))]
 #[panic_handler]
-fn panic(info: &PanicInfo) -> ! {
-    #[cfg(feature = "panic-location")]
-    let (file, line) = info.location().map_or(("", 0), |l| (l.file(), l.line()));
-    // Without the feature the Location constants are dead and the linker drops them: no place is recorded.
-    #[cfg(not(feature = "panic-location"))]
-    let (file, line, _) = ("", 0, info);
-    record(panic_record(file.as_ptr() as u32, file.len(), line, cortex_m::register::msp::read(), fault_status()));
+fn panic(_: &PanicInfo) -> ! {
+    let sp = cortex_m::register::msp::read();
+    let frame: u32;
+    // SAFETY: copies r7, the frame pointer of this function (the target keeps frame pointers), and touches nothing else.
+    unsafe { core::arch::asm!("mov {}, r7", out(reg) frame, options(nomem, nostack, preserves_flags)) };
+    // SAFETY: `panic_calls` asks only for aligned words from the stack pointer up to the stack top: mapped RAM above the
+    // guard, which no other code writes any more.
+    let calls = panic_calls(frame, sp..crate::stack_guard::stack_top(), |addr| unsafe { read_volatile(addr as *const u32) });
+    record(panic_record(calls, sp, fault_status()));
     stop_here()
 }
