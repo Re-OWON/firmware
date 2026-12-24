@@ -186,3 +186,71 @@ fn a_new_file_never_gets_the_cluster_of_the_table() {
         assert_eq!(v.check_file(&mut m, TABLE_PATH, &t), Ok(()), "{what}");
     }
 }
+
+/// The unit drive with clusters of the directory `SYSTEM` marked free: its only one (`long` false),
+/// or the second of two, the one that holds the entry of TABLE.BIN.
+fn system_marked_free(long: bool) -> (Mem, Volume, Vec<u16>) {
+    let mut m = Mem::new(crate::test_drive::drive());
+    let v = Volume::mount(&mut m).unwrap();
+    let first = v.lookup(&mut m, "SYSTEM").unwrap().unwrap().cluster;
+    let mut chain = vec![first];
+    if long {
+        let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap().at as usize;
+        let mut buf = [0; SECTOR];
+        let second = v.alloc(&mut m, &mut buf, 1).unwrap();
+        chain.push(second);
+        let entry = m.d[t..t + ENTRY].to_vec();
+        let (from, to) = (v.cluster_addr(first) as usize, v.cluster_addr(second) as usize);
+        m.d[to..to + SECTOR].fill(0);
+        m.d[to..to + ENTRY].copy_from_slice(&entry);
+        for at in (from..from + SECTOR).step_by(ENTRY) {
+            if at == t || m.d[at] == 0 {
+                m.d[at] = FREE;
+            }
+        }
+        fat12_set(&mut m.d[v.fat as usize..][..SECTOR], first, second);
+    }
+    fat12_set(&mut m.d[v.fat as usize..][..SECTOR], *chain.last().unwrap(), 0);
+    (m, v, chain)
+}
+
+/// The PC wrote the entry of `SYSTEM` but not the FAT. A new file in the cluster of the directory
+/// would overwrite the entry of TABLE.BIN.
+#[test]
+fn a_new_file_never_gets_a_cluster_of_the_directory_of_the_table() {
+    for (long, table_free) in [(false, false), (false, true), (true, false), (true, true)] {
+        let what = format!("two clusters {long}, table free {table_free}");
+        let (mut m, v, chain) = system_marked_free(long);
+        let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        if table_free {
+            fat12_set(&mut m.d[v.fat as usize..][..SECTOR], t.cluster, 0);
+        }
+        let (mut table, mut now, mut buf) = ([0; SECTOR], [0; SECTOR], [0; SECTOR]);
+        v.read(&mut m, &t, 0, &mut table).unwrap();
+        let e = v.create_len(&mut m, &mut buf, "", "NEW.BIN", 9000).unwrap();
+        for i in 0..3 {
+            assert_eq!(v.write_cluster(&mut m, "NEW.BIN", &e, i, &data()), Ok(()), "{what}");
+        }
+        assert_eq!(v.lookup(&mut m, TABLE_PATH), Ok(Some(t)), "{what}");
+        v.read(&mut m, &t, 0, &mut now).unwrap();
+        assert!(now == table, "{what}: the bytes of the table");
+        // The same FAT write gave the directory its cluster back: the PC sees it in use too, and
+        // the guard finds the file.
+        let last = *chain.last().unwrap();
+        assert!(v.fat_next(&mut m, last).unwrap() >= FAT12_EOC_MIN, "{what}");
+        assert_eq!(TableGuard::find(&mut m).is_some(), !long, "{what}");
+    }
+}
+
+/// Only a free mark is changed: a chain of `SYSTEM` that is in use, runs in a circle or leaves the
+/// volume stays as it is.
+#[test]
+fn a_new_file_leaves_the_chain_of_the_directory_as_it_is() {
+    for next in [FAT12_EOC_MIN, 1, 0xFF7, 0xFF0, 2] {
+        let (mut m, v, chain) = system_marked_free(false);
+        let next = if next == 2 { chain[0] } else { next };
+        fat12_set(&mut m.d[v.fat as usize..][..SECTOR], chain[0], next);
+        v.create_len(&mut m, &mut [0; SECTOR], "", "NEW.BIN", 9000).unwrap();
+        assert_eq!(v.fat_next(&mut m, chain[0]), Ok(next));
+    }
+}
