@@ -57,8 +57,10 @@ pub struct MainView<'a> {
     pub mode: &'a str,
     /// The state pill colour: running and triggered, waiting, stopped.
     pub pill: Pill,
-    /// Acquisition mode tag of the fresh HOR cell: "Sa" / "Pk" / "HR", with one trailing space while the low-pass is on (`acq_tag`, `acq_tag_lp`, Setup.mode in effect).
+    /// Tag of the acquisition mode in effect in the HOR cell (`acq_tag`).
     pub acq_tag: &'a str,
+    /// The acquisition low-pass is on: the HOR cell shows its icon under the tag.
+    pub acq_lp: bool,
     /// Acquisition ETS state (hold_ets.rs): Off = no tag; else the HOR cell shows "ETS" in place of `acq_tag`, dim
     /// while the bins fill, solid when locked, "ETS?" after a timeout.
     pub ets: fpgamap::hold::EtsState,
@@ -118,6 +120,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     mode: "Auto",
     pill: Pill::Wait,
     acq_tag: "Sa",
+    acq_lp: false,
     ets: fpgamap::hold::EtsState::Off,
     record_len: "",
     running: true,
@@ -300,25 +303,14 @@ pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
     }
 }
 
-/// The HOR cell's acquisition-mode tag per mode (exhaustive: a new mode must get a label). With the acquisition
-/// low-pass on (`lp`) the tag is the mode tag plus one trailing space ("Sa " / "Pk " / "HR "): the low-pass is encoded in
-/// the length only, `acq_tag_lp` is the one test, and the cell draws the mode text raised with a low-pass icon under it
-/// (`status_cell`), as the 14 px tag slot is beside the full-width timebase.
-pub fn acq_tag(mode: fpgamap::start::AcqMode, lp: bool) -> &'static str {
+/// The HOR cell's tag of an acquisition mode.
+pub fn acq_tag(mode: fpgamap::start::AcqMode) -> &'static str {
     use fpgamap::start::AcqMode;
-    match (mode, lp) {
-        (AcqMode::Sample, false) => "Sa",
-        (AcqMode::Peak, false) => "Pk",
-        (AcqMode::HiRes, false) => "HR",
-        (AcqMode::Sample, true) => "Sa ",
-        (AcqMode::Peak, true) => "Pk ",
-        (AcqMode::HiRes, true) => "HR ",
+    match mode {
+        AcqMode::Sample => "Sa",
+        AcqMode::Peak => "Pk",
+        AcqMode::HiRes => "HR",
     }
-}
-
-/// True when an `acq_tag` carries the low-pass (the trailing space: the tag is longer than the 2-letter mode).
-pub fn acq_tag_lp(tag: &str) -> bool {
-    tag.len() > 2
 }
 
 /// One channel of the live main screen, in plain numbers.
@@ -695,7 +687,8 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
             Status::Auto | Status::Ready => Pill::Wait,
             Status::Stop => Pill::Stop,
         },
-        acq_tag: acq_tag(inp.acq_mode, inp.acq_lp),
+        acq_tag: acq_tag(inp.acq_mode),
+        acq_lp: inp.acq_lp,
         ets: inp.ets,
         record_len: t.record.as_str(),
         running: inp.running,

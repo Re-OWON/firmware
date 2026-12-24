@@ -1,4 +1,5 @@
 //! The `Menu` navigation state, its key handling and the instrument effects.
+use super::item_note::ItemNote;
 use super::*;
 use fpgamap::chan_math::LaneOwner;
 
@@ -40,7 +41,7 @@ pub struct Menu {
     last_key_ms: u32,
     /// Result text of an action that runs on after the key (screenshot: "Saving", "Saved", an error), shown in the box
     /// of the item with that Act until the next key.
-    note: Option<(Act, &'static str)>,
+    note: Option<ItemNote>,
     /// The channel the vertical controls act on (0 = CH1, 1 = CH2): the last channel menu opened; it stays when the
     /// menu closes (manual p12: "press the CH1/CH2 key to select the channel", then the direction keys).
     channel: u8,
@@ -301,23 +302,32 @@ impl Menu {
 
     /// Show `text` in the box of the item with `act` (redraw the bar after this).
     pub fn set_note(&mut self, act: Act, text: &'static str) {
-        self.note = Some((act, text));
+        self.note = Some(ItemNote::Text(act, text));
+    }
+
+    /// A Self-cal has started: its item box says so and its panel is up until the note goes.
+    pub fn set_selfcal_running(&mut self) {
+        self.note = Some(ItemNote::SelfCalRunning);
+    }
+
+    pub fn selfcal_running(&self) -> bool {
+        self.note == Some(ItemNote::SelfCalRunning)
     }
 
     /// Remove the item-box note of `act` (its result moved to the note line, `note::Note`; no other act's note goes).
     pub fn clear_note(&mut self, act: Act) {
-        if self.note.is_some_and(|(a, _)| a == act) {
+        if self.note.is_some_and(|n| n.act() == act) {
             self.note = None;
         }
     }
 
     pub fn note(&self, act: Act) -> Option<&'static str> {
-        self.note.filter(|(a, _)| *a == act).map(|(_, t)| t)
+        self.note.filter(|n| n.act() == act).map(ItemNote::text)
     }
 
     /// The item-box note and the act whose box shows it (the console `SETUP3?` reply carries it).
     pub fn note_shown(&self) -> Option<(Act, &'static str)> {
-        self.note
+        self.note.map(|n| (n.act(), n.text()))
     }
 
     /// The slot whose confirm prompt is up (a peek list is not a prompt).
@@ -595,7 +605,7 @@ impl Menu {
                     }
                 } else if !was_off && fft_of_math(fft) {
                     // Math off while the FFT shows the Math stream: the FFT source goes to CH1 (app: fft_math_guard)
-                    self.note = Some((Act::Lane1, "FFT CH1"));
+                    self.set_note(Act::Lane1, "FFT CH1");
                 }
                 // the channel enables follow (UserSettings::choices: Math on = both on): a no-change Set re-applies
                 Event::Reapply
@@ -615,7 +625,7 @@ impl Menu {
             Field::Hold => {
                 // Refused while the FFT view shows CH1+CH2 (both lanes are the spectra), noted on the item
                 if fft_on(fft) && fft_of_both(fft) {
-                    self.note = Some((Act::Hold, HOLD_REFUSED));
+                    self.set_note(Act::Hold, HOLD_REFUSED);
                     return Event::Redraw;
                 }
                 // the fw reads `hold()` at every shadow start (Shadow::set_hold): a redraw is all the event says
@@ -676,7 +686,7 @@ impl Menu {
         let listed = self.current().is_some_and(|(def, page)| {
             matches!(shown_page_for(def, page, u)[slot as usize], Item::Field { item: i, options, .. } if i == item && options.len() >= 2)
         });
-        let refused = self.note == Some((Act::Hold, HOLD_REFUSED));
+        let refused = self.note == Some(ItemNote::Text(Act::Hold, HOLD_REFUSED));
         self.armed = if listed && !refused { Some(Armed::Peek(slot, now_ms)) } else { None };
     }
 
@@ -696,10 +706,10 @@ impl Menu {
             Some(LaneOwner::Ch2) | None => "",
         };
         if !text.is_empty() {
-            self.note = Some((Act::Lane1, text));
+            self.set_note(Act::Lane1, text);
         }
         if taken.hold_off {
-            self.note = Some((Act::Hold, "Normal"));
+            self.set_note(Act::Hold, "Normal");
         }
         taken.off == Some(LaneOwner::Fft)
     }
@@ -783,7 +793,7 @@ impl Menu {
                 event = Event::Set(Setting::MeasureOn, 1);
             }
         } else {
-            self.note = Some((Act::MeasureTypes, "Max 6"));
+            self.set_note(Act::MeasureTypes, "Max 6");
             return Some(Event::Redraw);
         }
         u.set(Setting::MeasureType, (at + 1) % n);
