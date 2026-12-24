@@ -892,3 +892,5 @@ mod tests_deep;
 mod tests_garbage;
 #[cfg(all(test, not(feature = "debug-cmds")))]
 mod tests_rescue;
+#[cfg(test)]
+mod tests_words;

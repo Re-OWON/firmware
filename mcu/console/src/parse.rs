@@ -6,6 +6,8 @@ use super::args::*;
 use super::*;
 
 mod table;
+#[cfg(test)]
+pub(crate) use table::grammar_rows;
 use table::*;
 
 /// The word after the arguments of `SCAL HALF?` that asks for the sweep.

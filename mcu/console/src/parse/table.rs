@@ -357,3 +357,9 @@ const fn pack<const N: usize>(rows: &[Row]) -> [u8; N] {
 
 /// The packed grammar (format: module doc).
 pub(crate) static GRAMMAR: [u8; packed_len(ROWS)] = pack(ROWS);
+
+/// Every row of this build as (key, the key is the whole line, error text), for the tests.
+#[cfg(test)]
+pub(crate) fn grammar_rows() -> impl Iterator<Item = (&'static [u8], bool, &'static [u8])> {
+    ROWS.iter().map(|r| (r.key, r.kind == EXACT, r.err))
+}
