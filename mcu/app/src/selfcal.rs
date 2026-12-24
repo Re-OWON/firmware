@@ -379,8 +379,8 @@ impl App {
         self.start(Start::SelfCalEnd, ports)
     }
 
-    /// A probe, sweep or gain measurement ends with `state` in the slot: the correction in force before it
-    /// back (`back`, None = left as it is), then the user's acquisition restarts.
+    /// A probe, sweep or gain measurement ends with `state` in the slot: the correction in force
+    /// before it back (`back`, None = left as it is), then the user's acquisition restarts.
     fn probe_end<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -490,7 +490,8 @@ impl App {
         Err(NoStart::NoAcq)
     }
 
-    /// A probe's step on the averaged samples: the next position, or the end with its result in `SelfCalState::Half`.
+    /// A probe's step on the averaged samples: the next position, or the end with its result in
+    /// `SelfCalState::Half`.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn half_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {

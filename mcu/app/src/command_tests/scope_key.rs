@@ -3,9 +3,9 @@
 //! each focus.
 use super::*;
 use crate::command::{AfterMenu, KeyDid};
-use fpgamap::focus::Focus;
 use crate::keyrep::Press;
 use fpgamap::fft::Source;
+use fpgamap::focus::Focus;
 use fpgamap::regs::addr::SEQUENCE;
 use ui::cursor::Cursors;
 use ui::menu::{Act, Setting};
