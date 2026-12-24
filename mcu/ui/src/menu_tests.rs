@@ -151,6 +151,10 @@ fn every_setting_reachable_once_and_defaults_in_range() {
             assert_eq!(seen[i], 0, "retired setting {} is shown", i);
             continue;
         }
+        if RECORD_ONLY.iter().any(|s| *s as usize == i) {
+            assert_eq!(seen[i], 0, "record value {} is shown", i);
+            continue;
+        }
         assert_eq!(seen[i], 1, "setting {} shown {} times", i, seen[i]);
         assert!((m.values_for_test(i) as usize) < len[i], "default of setting {} out of range", i);
     }
@@ -1186,8 +1190,11 @@ fn every_shown_item_changes_a_console_readable_setting() {
         assert!(!shown.contains(&s), "{s:?} is retired but shown");
     }
     // The Sub pages are walked through `shown_page_for`, so LogInterval (Type Log csv) and R/W (I2C) are reached too
-    assert_eq!(shown.len(), SETTINGS - RETIRED.len(), "shown settings = all but the retired ones");
+    assert_eq!(shown.len(), SETTINGS - RETIRED.len() - RECORD_ONLY.len(), "shown settings = all but the retired ones and the record values");
 }
+
+/// The decode options word in the values: the Decode items show it (`Field::Decode`), no Choice item does.
+const RECORD_ONLY: [Setting; 2] = [Setting::DecodeLo, Setting::DecodeHi];
 
 // ---- confirm panel -------------------------------------------------------------------------
 

@@ -25,11 +25,11 @@ pub fn defaults() -> State {
     State { setup: Setup::default(), menu: u.values(), measures: u.measures() }
 }
 
-/// The factory menu values in saved form: what a record stored with fewer menu values gets for the rest. One shared copy
-/// (not inlined into its two callers) that reuses `defaults`.
+/// `ui::menu::appended_values`: what a record stored with fewer menu values gets for the rest. One shared copy
+/// (not inlined into its two callers).
 #[inline(never)]
 fn default_menu() -> [u8; SETTINGS] {
-    ui::menu::saved_form(defaults().menu)
+    ui::menu::appended_values()
 }
 
 /// `st` as the record holds it (ui::menu::saved_form: Reference > Display at 0). Every state entering the Saver goes

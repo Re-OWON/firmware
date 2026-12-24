@@ -107,9 +107,32 @@ pub enum Setting {
     TriggerByteLo,
     /// TRIG > Serial "R/W" (I2C): 0 = Either, 1 = Write, 2 = Read.
     TriggerRw,
+    /// The Measure > Decode options word (`UserSettings::decode`), low / high byte: no menu item shows them, they are in
+    /// the values for the saved record. `UserSettings::set_values` leaves them, `load_decode` takes them.
+    DecodeLo,
+    DecodeHi,
 }
 
-pub const SETTINGS: usize = Setting::TriggerRw as usize + 1;
+pub const SETTINGS: usize = Setting::DecodeHi as usize + 1;
+
+/// The options word of a record written without one: Parity index 3 does not exist, so no menu state has this word.
+const DECODE_NOT_STORED: DecodeOptions = 0xFFFF;
+
+fn decode_of(values: &[u8; SETTINGS]) -> DecodeOptions {
+    u16::from_le_bytes([values[Setting::DecodeLo as usize], values[Setting::DecodeHi as usize]])
+}
+
+const fn put_decode(values: &mut [u8; SETTINGS], d: DecodeOptions) {
+    [values[Setting::DecodeLo as usize], values[Setting::DecodeHi as usize]] = d.to_le_bytes();
+}
+
+/// The menu values a record stored with fewer values gets for the rest: the power-on ones in saved form, the decode
+/// options marked as not stored (`UserSettings::load_decode` keeps the ones in force then).
+pub fn appended_values() -> [u8; SETTINGS] {
+    let mut values = saved_form(UserSettings::new().values());
+    put_decode(&mut values, DECODE_NOT_STORED);
+    values
+}
 
 /// Number of automatic measurement types (bit k of the measures mask = type k, ui::menu::MEASURE_TYPES): the 12 of one
 /// Source and the three CH2-against-CH1 types Gain, Phase, Delay (entries 12-14); tied to `Kind::COUNT`.
@@ -237,11 +260,14 @@ fn coerce_serial(u: &mut UserSettings) -> bool {
 /// NSETUP.BIN write (8.x-REF block review N1). The index stays in the record (menu value count M and the format version
 /// unchanged), so records written with Display On still load; the loader replaces the value anyway (sync_menu).
 /// Measure Source Math (`MEASURE_SOURCE_MATH`) is saved as CH1, like the Math item it needs (runtime only):
-/// the record layout and the format version stay.
+/// the record layout and the format version stay. Decode options that were not stored are the power-on ones.
 pub fn saved_form(mut values: [u8; SETTINGS]) -> [u8; SETTINGS] {
     values[Setting::RefDisplay as usize] = 0;
     if values[Setting::MeasureSource as usize] == MEASURE_SOURCE_MATH {
         values[Setting::MeasureSource as usize] = 0;
+    }
+    if decode_of(&values) == DECODE_NOT_STORED {
+        put_decode(&mut values, decode_menu::DEFAULT);
     }
     values
 }
@@ -285,8 +311,6 @@ pub struct UserSettings {
     values: [u8; SETTINGS],
     /// Chosen automatic measurement types (bit k = type k), at most `SHOWN_MAX`; one bit per `Kind`.
     measures: u16,
-    /// The Measure > Decode options (decode_menu, packed); runtime only (not in the saved record).
-    decode: DecodeOptions,
     /// The Measure > Auto > Show panel while Measure is on: 0 = chosen types, 1 = Stats, 2 = All; runtime only.
     panel_bits: u8,
     /// The CH menu page 2 Math option (chan_math::MATH_OPTIONS, 0 = Off); runtime only (not saved).
@@ -375,7 +399,8 @@ impl UserSettings {
         values[Setting::ShutdownTime as usize] = 3; // Unlimited (memory auto-power-off)
         values[Setting::Ch1Probe as usize] = 1; // 10X (manual p11: default probe attenuation 10X)
         values[Setting::Ch2Probe as usize] = 1;
-        UserSettings { values, measures: 0, decode: decode_menu::DEFAULT, panel_bits: 0, math_bits: 0, run_bits: 0, bode: BODE_DEFAULT, image_bits: 0 }
+        put_decode(&mut values, decode_menu::DEFAULT);
+        UserSettings { values, measures: 0, panel_bits: 0, math_bits: 0, run_bits: 0, bode: BODE_DEFAULT, image_bits: 0 }
     }
 
     pub fn get(&self, s: Setting) -> u8 {
@@ -436,6 +461,12 @@ impl UserSettings {
         &self.values
     }
 
+    /// Equal menu values; the Decode options word (the last two values) is not compared.
+    pub fn same_menu(&self, other: &Self) -> bool {
+        const MENU: usize = Setting::DecodeLo as usize;
+        self.values[..MENU] == other.values[..MENU]
+    }
+
     /// `*RST`: every choice at its power-on state except the system settings `KEPT_ON_RESET`. The
     /// data log and the Bode sweep end through their own owners, so their run bits stay (the sweep
     /// ends as Trend is off).
@@ -457,11 +488,14 @@ impl UserSettings {
     }
 
     /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from another build never
-    /// leaves an index past the options; ui::menu::value_max).
+    /// leaves an index past the options; ui::menu::value_max). The decode options stay (`load_decode`, `set_decode`): a
+    /// remote message stages them apart from the values.
     pub fn set_values(&mut self, values: &[u8; SETTINGS], max: &[u8; SETTINGS]) {
+        let decode = self.decode();
         for (v, (&new, &m)) in self.values.iter_mut().zip(values.iter().zip(max)) {
             *v = new.min(m);
         }
+        put_decode(&mut self.values, decode);
         self.normalize();
     }
 
@@ -610,7 +644,7 @@ impl UserSettings {
 
     /// Mode Serial can run now (`serial_trigger_ok`).
     pub fn serial_allowed(&self) -> bool {
-        serial_trigger_ok(self.acq_on(), self.decode)
+        serial_trigger_ok(self.acq_on(), self.decode())
     }
 
     /// Bode item `item` (0 = Start, 1 = Stop, 2 = Points): its option index.
@@ -677,14 +711,23 @@ impl UserSettings {
 
     /// The Measure > Decode options (decode_menu::DecodeOptions).
     pub fn decode(&self) -> DecodeOptions {
-        self.decode
+        decode_of(&self.values)
     }
 
     /// Not inlined: fw/memory.x places it in the slow flash by name.
     #[inline(never)]
     pub fn set_decode(&mut self, d: DecodeOptions) {
-        self.decode = d;
+        put_decode(&mut self.values, d);
         coerce_serial(self);
+    }
+
+    /// The decode options of loaded or recalled `values`, before `set_values` (Mode Serial is checked against them); a
+    /// record written without them keeps the ones in force.
+    pub fn load_decode(&mut self, values: &[u8; SETTINGS]) {
+        let d = decode_of(values);
+        if d != DECODE_NOT_STORED {
+            self.set_decode(d);
+        }
     }
 
     /// Menu PROBE factor of channel `ch` (`PROBE_FACTOR`): BNC volts (current probe: BNC volts of the probe's mV/A
@@ -719,7 +762,7 @@ impl UserSettings {
     /// and Math (on = both channels on, the stream reads both lanes: chan_math::ch_on_with_math).
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub fn choices(&self) -> MenuChoices {
-        let (values, decode) = (&self.values, self.decode);
+        let (values, decode) = (&self.values, self.decode());
         let mut c = choices(values);
         if c.trig_qual.kind == crate::acq::TrigKind::Serial {
             // the serial rows follow the decode options (0 for every mode but Serial)

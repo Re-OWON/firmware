@@ -603,7 +603,7 @@ impl<'v> Remote<'v> {
         let was = self.settings();
         let tags = [
             (next.decode() != was.decode()).then_some(Op::Decode),
-            (all || next.values_ref() != was.values_ref()).then_some(Op::Menu),
+            (all || !next.same_menu(was)).then_some(Op::Menu),
             (all || u != self.user()).then_some(Op::User),
         ];
         if tags == [None; 3] {

@@ -38,7 +38,8 @@ name_fn!(setting_name, Setting: Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, 
             RefSlot, RefDisplay, FileKind, FileNumber, FileSource, Brightness, BacklightTime, MenuTime, LogInterval,
             ShutdownTime, AutoDim, TriggerType, TriggerCondition, TriggerTime, TriggerBand, TriggerHoldoff, TriggerDataHi,
             TriggerDataMid, TriggerDataLo, AcqLowPass, TriggerIdExt, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6,
-            TriggerDigit7, TriggerDataOn, TriggerByteHi, TriggerByteLo, TriggerRw);
+            TriggerDigit7, TriggerDataOn, TriggerByteHi, TriggerByteLo, TriggerRw,
+            DecodeLo, DecodeHi);
 
 /// `Pass` / `Zip(<n>)` / `Interp(<n>)` (fpgamap::window::Mode).
 pub fn write_window_mode(out: &mut impl Write, m: Mode) -> core::fmt::Result {

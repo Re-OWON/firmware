@@ -284,6 +284,7 @@ pub type SavedState = settings::State<{ ui::menu::SETTINGS }>;
 
 /// `App::load_state` on the choices alone: the boot builds them before the App exists.
 pub fn load_settings(u: &mut UserSettings, st: &SavedState, sync: impl FnOnce(&UserSettings) -> RefMenuWrite) {
+    u.load_decode(&st.menu);
     ui::menu::load_values(u, &st.menu);
     sync(u).apply(u);
     u.set_measures(st.measures);
