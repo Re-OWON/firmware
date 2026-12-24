@@ -6,12 +6,12 @@ use crate::shot::ShotIo;
 use crate::{FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
 use fat::Volume;
 use fpgamap::glass::shot::{FILE_BYTES, Shot};
+use fpgamap::ref_shown::{Missing, RefSaved};
 use fpgamap::refwave::{self, COLS, SLOTS};
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 use fpgamap::spans::{SPAN_COLS, Span};
 use fpgamap::start::Setup;
 use fpgamap::user::{Setting, UserSettings};
-use ui::refs::{Missing, RefSaved};
 extern crate std;
 use std::vec::Vec;
 

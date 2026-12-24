@@ -2,13 +2,11 @@
 //! module's (`Ram`, `file`, `without`, `readout`).
 use super::*;
 use crate::refs::{RefIo, RefQuery, ShadowRun};
+use fpgamap::ref_shown::{Missing, RefKey, RefSaved};
 use fpgamap::refwave::{self, Stale};
 use fpgamap::regs::addr::REF_SHOW;
 use fpgamap::spans::{SPAN_COLS, Span};
 use fpgamap::user::{Setting, UserSettings};
-use ui::menu::{Event, Menu};
-use ui::refs::{Missing, RefSaved};
-use ui::sweep::Redraw;
 
 struct Run {
     setup: Setup,
@@ -70,17 +68,16 @@ fn saved(d: &mut Ram, f: &mut RefBus, u: &mut UserSettings, slot: u8) -> RefIo {
 
 fn key(
     io: &mut RefIo,
-    e: Event,
+    key: RefKey,
     u: &mut UserSettings,
     d: &mut Ram,
     f: &mut impl fpgamap::Bus,
-) -> (bool, Redraw) {
-    let mut redraw = Redraw::default();
-    let r = io.key_event(e, &Menu::new(), u, d, f, &mut redraw);
+) -> (bool, bool) {
+    let r = io.key_event(key, u, d, f);
     if let Some(w) = r.menu {
         w.apply(u);
     }
-    (r.io, redraw)
+    (r.io, r.redraw)
 }
 
 #[test]
@@ -88,7 +85,7 @@ fn ref_display_on_an_empty_slot_reports_missing_empty_and_shows_nothing() {
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
     let mut io = ref_io(&mut d);
     u.set(Setting::RefSlot, 1);
-    let (used, redraw) = key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
+    let (used, redraw) = key(&mut io, RefKey::Display(true), &mut u, &mut d, &mut f);
     assert!(used, "Display On accessed the drive");
     assert!(
         matches!(io.shown().missing(), Some((1, Missing::Empty))),
@@ -97,7 +94,7 @@ fn ref_display_on_an_empty_slot_reports_missing_empty_and_shows_nothing() {
     assert_eq!(io.shown().mask(), 0, "nothing shown");
     assert_eq!(u.get(Setting::RefDisplay), 0, "the menu value falls back to Off");
     assert_eq!(f.writes_to(REF_SHOW), 0, "no REF layer write for a slot with no wave");
-    assert!(redraw != Redraw::default(), "the info line asks a redraw");
+    assert!(redraw, "the info line asks a redraw");
 }
 
 #[test]
@@ -105,14 +102,14 @@ fn ref_display_on_names_usb_busy_for_a_held_drive_and_no_layer_on_a_foreign_imag
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
     let mut io = ref_io(&mut d);
     d.refuse = true;
-    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
+    key(&mut io, RefKey::Display(true), &mut u, &mut d, &mut f);
     assert!(
         matches!(io.shown().missing(), Some((0, Missing::UsbBusy))),
         "a host transfer holding the block"
     );
     d.refuse = false;
     let mut foreign = fpga_model::RegFile::default();
-    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut foreign);
+    key(&mut io, RefKey::Display(true), &mut u, &mut d, &mut foreign);
     assert!(
         matches!(io.shown().missing(), Some((0, Missing::NoLayer))),
         "no REF layer on another image"
@@ -132,9 +129,9 @@ fn ref_display_on_uploads_the_signed_words_of_the_biased_record() {
     let first = |d: &mut Ram| slot_words(d, 1).expect("the saved slot")[..3].to_vec();
     assert_eq!(first(&mut d), [0x8080, 0x817F, 0x827E]);
     let before = f.writes().len();
-    key(&mut io, Event::Set(Setting::RefDisplay, 0), &mut u, &mut d, &mut f);
+    key(&mut io, RefKey::Display(false), &mut u, &mut d, &mut f);
     let off = f.writes().len();
-    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
+    key(&mut io, RefKey::Display(true), &mut u, &mut d, &mut f);
     assert!(before < off && io.shown().mask() == 1 << 1);
     let sent: Vec<u16> =
         f.writes()[off..].iter().filter(|w| w.0 == SPAN_DATA).map(|w| w.1).collect();
@@ -149,15 +146,15 @@ fn ref_key_event_off_hides_the_slot_on_reloads_it_and_a_target_key_touches_no_dr
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
     let mut io = saved(&mut d, &mut f, &mut u, 2);
     let shows = f.writes_to(REF_SHOW);
-    let (used, redraw) = key(&mut io, Event::Set(Setting::RefDisplay, 0), &mut u, &mut d, &mut f);
+    let (used, redraw) = key(&mut io, RefKey::Display(false), &mut u, &mut d, &mut f);
     assert!(
         used && io.shown().mask() == 0 && io.shown().info(2).is_none(),
         "Display Off hides the saved slot"
     );
     assert_eq!(f.writes_to(REF_SHOW), shows + 1, "one ref_show write");
     assert_eq!(u.get(Setting::RefDisplay), 0);
-    assert!(redraw != Redraw::default());
-    let (used, _) = key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
+    assert!(redraw);
+    let (used, _) = key(&mut io, RefKey::Display(true), &mut u, &mut d, &mut f);
     assert!(
         used && io.shown().mask() == 1 << 2 && io.shown().missing().is_none(),
         "Display On reloads slot R3 from NREF.BIN"
@@ -166,16 +163,16 @@ fn ref_key_event_off_hides_the_slot_on_reloads_it_and_a_target_key_touches_no_dr
     // Target -> R4 (not shown): Display re-synced to Off without any drive access (every lend would be refused)
     d.grants = Some(0);
     u.set(Setting::RefSlot, 3);
-    let (used, redraw) = key(&mut io, Event::Set(Setting::RefSlot, 3), &mut u, &mut d, &mut f);
+    let (used, redraw) = key(&mut io, RefKey::Target, &mut u, &mut d, &mut f);
     assert!(!used, "a Target change does no drive access");
     assert_eq!(
         (u.get(Setting::RefDisplay), io.shown().mask()),
         (0, 1 << 2),
         "Display follows R4's bit, R3 stays shown"
     );
-    assert!(redraw != Redraw::default());
+    assert!(redraw);
     // any other event: no redraw and no drive access while nothing is missing
-    let (used, _) = key(&mut io, Event::Ignored, &mut u, &mut d, &mut f);
+    let (used, _) = key(&mut io, RefKey::Other { on_reference: false }, &mut u, &mut d, &mut f);
     assert!(!used);
 }
 
@@ -294,7 +291,7 @@ fn assert_no_store_names(d: &mut Ram, writes_before_open: u32, text: &str, cause
     let mut u = UserSettings::new();
     let mut io = ref_io(d);
     u.set(Setting::RefSlot, 1);
-    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, d, &mut f);
+    key(&mut io, RefKey::Display(true), &mut u, d, &mut f);
     let (slot, why) = io.shown().missing().expect("Display On named a cause");
     assert_eq!((slot, why, why.text()), (1, cause, text), "the info line reads R2: {text}");
     assert_eq!(
@@ -391,7 +388,7 @@ fn display_on_names(
     let mut io = ref_io(d);
     u.set(Setting::RefSlot, slot);
     let before = (d.writes, d.d.clone());
-    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, d, &mut f);
+    key(&mut io, RefKey::Display(true), &mut u, d, &mut f);
     let (n, why) = io.shown().missing().expect("Display On named a cause");
     assert_eq!((n, why, why.text()), (slot, cause, text), "R{}: {text}", slot + 1);
     assert_eq!((io.shown().mask(), u.get(Setting::RefDisplay)), (0, 0));
@@ -442,12 +439,13 @@ fn ref_zeroed_and_erased_clusters_read_no_waveform_saved() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 - R2 - R3 - R4 -");
 }
 
-/// The ShownWrite tests (moved from ui::refs with the bus methods): the shown state's FPGA writes.
+/// The ShownWrite tests (of ref_shown::RefShown with the bus methods): the shown state's FPGA
+/// writes.
 mod shown_write {
     use crate::refs::ShownWrite;
     use fpga_model::RegFile;
+    use fpgamap::ref_shown::{Band, Missing, RefShown};
     use fpgamap::refwave::Info;
-    use ui::refs::{Band, Missing, RefShown};
 
     const INFO: Info = Info { source: 0, range: 9, tb: 15, probe: 1 };
 

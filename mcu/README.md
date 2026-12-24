@@ -37,9 +37,9 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `testdata/recorded` | the proc macro `#[recorded("FILE")]` for host tests that read a data file (section on test data below) | - | no (proc macro) | - |
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
-| `dmm` | DMM model: frame reader / decode, range plans, OL | - | yes | host tests vs a chip model |
+| `dmm` | DMM model: frame reader / decode, range plans, OL, the texts of a reading (`text`: screen and data log) | `scope-core` (the text buffer) | yes | host tests vs a chip model |
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a drive image in the device's format and mkfs.fat images, a power cut at every flash operation |
-| `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus | see `mcu/files/Cargo.toml` | yes | host tests on a RAM image of a drive |
+| `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus; knows no screen | see `mcu/files/Cargo.toml` (never `ui`) | yes | host tests on a RAM image of a drive |
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
 | `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`, off by default: without it the image has no USB rescue). Image with the rescue: `cargo build --profile boot -p hds307s-boot --features rescue` | `fat`, `settings`, `usbd`, `vendor/usbd-storage-prevent` (as the app), driver files of `fw` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |

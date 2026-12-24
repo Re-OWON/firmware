@@ -9,6 +9,7 @@ use crate::main_screen::PowerShown;
 use crate::menu::Key;
 use crate::text::Text24;
 use core::fmt::Write;
+pub use dmm::text::{range_text, unit_text, value_text};
 use dmm::{Func, Group, Input, Meter, Plan, Reading, Session, Variant};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
@@ -118,43 +119,6 @@ pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
         (Func::Diode, _) => "Diode",
         (Func::Cap, _) => "Capacitance",
     }
-}
-
-/// Value text: sign, count with `exp` decimals; "OL" on overload.
-pub fn value_text(r: &Reading, v: Variant) -> Text24 {
-    let mut t = Text24::new();
-    if r.overload(v) {
-        let _ = t.write_str("OL");
-        return t;
-    }
-    let _ = crate::text::fixed(&mut t, r.negative, u64::from(r.count), u32::from(r.exp));
-    t
-}
-
-/// `s` with the look's ohm text (`page::OHM`) for the chip's "Ω": the faces draw the Ω glyph.
-fn push_unit_text(t: &mut Text24, s: &str) {
-    for c in s.chars() {
-        let _ = if c == 'Ω' { t.write_str(page::OHM) } else { t.write_char(c) };
-    }
-}
-
-/// Unit text of a reading ("" for no unit).
-pub fn unit_text(r: &Reading) -> Text24 {
-    let mut t = Text24::new();
-    if r.unit != dmm::Unit::None {
-        push_unit_text(&mut t, r.unit.text());
-    }
-    t
-}
-
-/// Range text: "Auto 20V" / "Manual 20V".
-pub fn range_text(r: &Reading, v: Variant) -> Text24 {
-    let mut t = Text24::new();
-    let _ = t.write_str(if r.auto { "Auto " } else { "Manual " });
-    if let Some(func) = r.func {
-        push_unit_text(&mut t, dmm::range_name(func, r.range_index(v), v));
-    }
-    t
 }
 
 /// What the DMM screen shows: built by `view` from the session, read by `draw`. Equal views draw the same

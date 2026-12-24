@@ -77,7 +77,7 @@ SECTIONS
     *(.text.*4core3fmt*);
     /* cold ui/fpgamap/app modules (SCPI tree, GEN and DMM screens, GEN arb, CSV export), see stack_frames.sh cold list; of
        scope_core::gen_mod only the free fns (length digits + lower-case name) and POW2_Q16, not the GenMod / ModMode methods */
-    *(.text.*_3app9scpi_tree* .text.*2ui10gen_screen* .text.*2ui10dmm_screen* .text.*7fpgamap3gen* .text.*10scope_core3gen* .text.*7fpgamap3csv* .text.*10scope_core7gen_mod[1-9][a-z]* .text.*10scope_core7gen_mod[1-9][0-9][a-z]*);
+    *(.text.*_3app9scpi_tree* .text.*2ui10gen_screen* .text.*2ui10dmm_screen* .text.*3dmm4text* .text.*7fpgamap3gen* .text.*10scope_core3gen* .text.*7fpgamap3csv* .text.*10scope_core7gen_mod[1-9][a-z]* .text.*10scope_core7gen_mod[1-9][0-9][a-z]*);
     *(.rodata.*_3app9scpi_tree* .rodata.*2ui10gen_screen* .rodata.*2ui10dmm_screen* .rodata.*10scope_core3gen* .rodata.*7fpgamap3csv* .rodata.*10scope_core7gen_mod[1-9][a-z]* .rodata.*10scope_core7gen_mod[1-9][0-9][a-z]* .rodata.*10scope_core7gen_mod8POW2_Q16*);
     /* ui::screen::draw_gen (the GEN page view, a mode change away from the scope screen) and the cold
        body of pass::files::pass_files (`files_body` + its helpers: runs only when file work waits, the hot stub
@@ -262,7 +262,7 @@ SECTIONS
     *(.text.*_2ui4menu*14fft_item_press* .text.*_2ui4menu*8list_key* .text.*_2ui4menu*13selfcal_panel* .text.*_2ui4menu*10panel_draw*
       .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*9value_max* .text.*_2ui4menu*10field_step*);   /* fast-flash margin: Menu::key (one key press), load_values + value_max::walk (recall / boot / SCPI apply); also Menu::field_step (one value step, called from Menu::key paths only) */
     /* ui::note */
-    *(.text.*_2ui4note*10FileResult4word* .text.*_2ui4note*13table_changed* .text.*_2ui4note*14table_restored* .text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
+    *(.text.*_10scope_core11file_result*10FileResult4word* .text.*_2ui4note*13table_changed* .text.*_2ui4note*14table_restored* .text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
     /* scope_core::decode_menu */
     /* decode_menu label: hot (decode_view::draw per band) */
     /* scope_core::refwave */

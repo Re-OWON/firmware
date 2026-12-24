@@ -10,7 +10,7 @@ use std::{string::String, vec::Vec};
 const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
 
 /// Peak-to-peak header name of the active look (the spelling follows the look: workspace feature unification).
-const PKPK: &str = ui::measure_view::TYPE_NAMES[5];
+const PKPK: &str = fpgamap::measure::TYPE_NAMES[5];
 
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap()
@@ -123,9 +123,9 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
         row.as_str(),
         std::format!(
             "5.000,{},{},{}\r\n",
-            ui::dmm_screen::value_text(&ok, v).as_str(),
-            ui::dmm_screen::unit_text(&ok).as_str(),
-            ui::dmm_screen::range_text(&ok, v).as_str()
+            dmm::text::value_text(&ok, v).as_str(),
+            dmm::text::unit_text(&ok).as_str(),
+            dmm::text::range_text(&ok, v).as_str()
         )
     );
     assert!(row.as_str().starts_with("5.000,1.234,V,Auto "), "{}", row.as_str());

@@ -725,6 +725,7 @@ pub fn kick_plan() -> Plan {
 
 pub mod session;
 pub mod stats;
+pub mod text;
 pub use session::{
     GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, RangeGoal, START_FAILED_NOTE, Session,
 };

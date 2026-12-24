@@ -194,13 +194,14 @@ pub(crate) fn key_press(
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, disk);
     let ref_key = files.ref_io.key_event(
-        event,
-        &ui.menu,
+        ui::refs::ref_key(event, &ui.menu),
         acq.app.settings(),
         &mut drive,
         fpga,
-        &mut ui.redraw,
     );
+    if ref_key.redraw {
+        ui.redraw.request();
+    }
     if let Some(w) = ref_key.menu {
         acq.app.apply_ref_menu(w);
     }

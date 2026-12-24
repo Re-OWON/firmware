@@ -15,35 +15,13 @@ use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::Text24;
 use crate::{Code, Frame, palette};
-use core::fmt::Write;
 use fpgamap::decode_job::Page;
-use fpgamap::decode_list::{Entry, Fault, MAX_ENTRIES};
+use fpgamap::decode_list::{Fault, MAX_ENTRIES};
 use fpgamap::decode_menu::{self, DecodeOptions};
 use fpgamap::decode_table::{self, Cursor};
 
-/// One export row of entry `number` (0-based) for the CSV file and the `:DECode:DATA?` reply (one out-of-line body for both):
-/// the entry moved to its record sample (`offset` + start), its data text in the screens' sink (`entry_text`, ASCII written
-/// as hex: a comma or quote byte would break the row), `decode_table::csv_row`.
-#[inline(never)]
-pub fn csv_entry(
-    w: &mut dyn Write,
-    number: u16,
-    e: &Entry,
-    offset: u32,
-    format: decode_menu::Format,
-    trig_sample: i32,
-    sample_rate: u32,
-) -> core::fmt::Result {
-    let mut e = *e;
-    e.start = e.start.saturating_add(offset);
-    let mut data = Text24::new();
-    let _ = decode_menu::entry_text(
-        &mut data,
-        &e,
-        if format == decode_menu::Format::Ascii { decode_menu::Format::Hex } else { format },
-    );
-    decode_table::csv_row(w, number, &e, trig_sample, u64::from(sample_rate) * 1000, data.as_str())
-}
+// SCPI `:DECode:DATA?` takes the row through this path.
+pub use fpgamap::decode_table::csv_entry;
 
 /// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
 pub const ROWS: usize = 8;
