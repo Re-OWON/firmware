@@ -9,6 +9,8 @@ use fat::Sector;
 use fpgamap::start::Setup;
 use ui::menu::SETTINGS;
 
+const _: () = assert!(SETTINGS >= settings::MENU_MIN);
+
 pub type State = settings::State<SETTINGS>;
 pub type Saved = settings::Saved<SETTINGS>;
 pub type SlotOp = settings::SlotOp<SETTINGS>;
@@ -198,7 +200,7 @@ impl Saver {
     }
 
     pub fn seq(&self) -> u32 {
-        self.store.map_or(0, |s| s.seq())
+        self.store.as_ref().map_or(0, |s| s.seq())
     }
 
     /// Record the running state (called every pass; a difference restarts the debounce) and the generator state

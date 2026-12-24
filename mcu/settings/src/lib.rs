@@ -11,14 +11,20 @@
 #![forbid(unsafe_code)]
 
 // File = 2 clusters (copy A = cluster 0, copy B = cluster 1). Each copy is one whole record:
-//   0..4 magic "NSET", 4..6 format version (LE), 6..8 menu value count M, 8..12 seq (LE), 12 slot
-//   bitmap (bit i = S(i+1) saved), 13.. current state, then S1..S8 (an empty slot = zero bytes),
-//   then CRC-32 (IEEE, LE) of bytes 0..that point.
-//   State = Setup (SETUP_LEN bytes, see `encode_setup`) + the M menu option indices. The menu values
-//   own every setting they hold; the setup bytes repeat it (see `State`).
-//   From CAL_AT on: the blocks (module `blocks`), each with its own CRC.
-// Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every setup field in range;
-// a menu value is not judged) with the newest seq (wrapping compare) wins; none valid = defaults.
+//   bytes     content
+//   0..4      magic "NSET"
+//   4..6      format version (LE)
+//   6..8      menu value count M (LE)
+//   8..12     seq (LE)
+//   12        slot bitmap (bit i = S(i+1) saved)
+//   13..      current state, then S1..S8 (an empty slot = zero bytes), then the CRC-32 (IEEE, LE)
+//             of all bytes before it
+//   CAL_AT..  the blocks (module `blocks`), each with its own CRC
+// State = Setup (SETUP_LEN bytes, see `at`) + the measures mask (2 bytes) + the M menu option
+// indices. The menu values own every setting they hold; the setup bytes repeat it (see `State`).
+// Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, the setup bytes of the
+// current state and of every used slot decode by `decode_setup`; a menu value and the measures
+// mask are not judged) with the newest seq (wrapping compare) wins; none valid = defaults.
 // A record of another VERSION or with more menu values than this build knows is rejected (=
 // defaults). A record with fewer menu values (a build before settings were appended) loads: the
 // current state and every saved slot are read at the stored count, the menu values past it take
@@ -70,11 +76,10 @@ pub const SLOTS: usize = 8;
 const MAGIC: [u8; 4] = *b"NSET";
 /// Bump on any change of the setup bytes or the header: a record of another VERSION fails validation and the app
 /// starts from defaults. Appending menu values needs no bump (stored M, see `MENU_MIN`).
-const VERSION: u16 = 6; // 2 = h_pos_ps (horizontal position), 3 = trig_ac (trigger coupling), 4 = measures (chosen
-// measurement types), 5 = trigger type / condition / time / band / holdoff (setup bytes 28..33 + 5 menu values);
-// 6 = serial trigger value (setup bytes 33..35 + 3 menu values)
-/// Menu value count of the first VERSION 6 record: the least stored M that loads (appended settings only grow M).
-const MENU_MIN: usize = 37;
+const VERSION: u16 = 6;
+/// Menu value count of the first VERSION 6 record: the least stored M that loads (appended settings
+/// only grow M). The app's menu table (`ui::menu::SETTINGS`) never holds fewer: the fw asserts it.
+pub const MENU_MIN: usize = 37;
 const HEADER: usize = 13;
 pub const SETUP_LEN: usize = 35;
 /// First byte of the blocks behind the record in a copy (module `blocks`); the record must end before
@@ -279,26 +284,55 @@ impl<E> From<fat::Error<E>> for Error<E> {
     }
 }
 
-/// Setup bytes: per channel (CH1, CH2) on, coupling, range, pos (i16 LE), bandwidth limit; then timebase, depth,
-/// trigger source, slope, sweep, trigger level (i16 LE), h_pos_ps (i64 LE), trig_ac; VERSION 5: trigger type,
-/// condition, time index, band index, holdoff index (one byte each, 28..33).
+/// Byte places in the setup bytes (`SETUP_LEN`): the one table `encode_setup` and `decode_setup`
+/// share. Per channel `CH_LEN` bytes from `CH`: on, coupling, range, position (i16 LE), bandwidth
+/// limit.
+mod at {
+    pub(super) const CH: usize = 0;
+    pub(super) const CH_LEN: usize = 6;
+    pub(super) const ON: usize = 0;
+    pub(super) const COUPLING: usize = 1;
+    pub(super) const RANGE: usize = 2;
+    pub(super) const POS: usize = 3;
+    pub(super) const BW_LIMIT: usize = 5;
+    pub(super) const TB: usize = 12;
+    pub(super) const DEPTH: usize = 13;
+    pub(super) const TRIG_SOURCE: usize = 14;
+    pub(super) const SLOPE: usize = 15;
+    pub(super) const SWEEP: usize = 16;
+    /// i16 LE.
+    pub(super) const TRIG_LEVEL: usize = 17;
+    /// i64 LE.
+    pub(super) const H_POS: usize = 19;
+    pub(super) const TRIG_AC: usize = 27;
+    pub(super) const TRIG_KIND: usize = 28;
+    pub(super) const TRIG_SHORTER: usize = 29;
+    pub(super) const TRIG_TIME: usize = 30;
+    pub(super) const TRIG_BAND: usize = 31;
+    pub(super) const TRIG_HOLDOFF: usize = 32;
+    /// u16 LE, 12 bits.
+    pub(super) const SERIAL: usize = 33;
+}
+
+/// The setup as `SETUP_LEN` bytes, laid out by `at`: both channels, then the timebase, depth and
+/// trigger fields.
 pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
     for (i, ch) in s.ch.iter().enumerate() {
-        let o = &mut out[6 * i..6 * i + 6];
-        o[0] = u8::from(ch.on);
-        o[1] = match ch.coupling {
+        let o = &mut out[at::CH + at::CH_LEN * i..at::CH + at::CH_LEN * (i + 1)];
+        o[at::ON] = u8::from(ch.on);
+        o[at::COUPLING] = match ch.coupling {
             Coupling::Dc => 0,
             Coupling::Ac => 1,
             Coupling::Gnd => 2,
         };
-        o[2] = ch.range;
-        o[3..5].copy_from_slice(
+        o[at::RANGE] = ch.range;
+        o[at::POS..at::POS + 2].copy_from_slice(
             &(ch.pos.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16).to_le_bytes(),
         );
-        o[5] = u8::from(s.bw_limit[i]);
+        o[at::BW_LIMIT] = u8::from(s.bw_limit[i]);
     }
-    out[12] = s.tb;
-    out[13] = match s.depth {
+    out[at::TB] = s.tb;
+    out[at::DEPTH] = match s.depth {
         Depth::K4 => 0,
         // shadow depths (MCU-side analysis records, console only) are test settings: stored as the menu's 8K (the
         // menu sets the depth again at boot)
@@ -306,24 +340,24 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
         Depth::K32 => 2,
         Depth::K64 => 3,
     };
-    out[14] = s.trig_source;
-    out[15] = match s.slope {
+    out[at::TRIG_SOURCE] = s.trig_source;
+    out[at::SLOPE] = match s.slope {
         Slope::Rising => 0,
         Slope::Falling => 1,
     };
-    out[16] = s.sweep as u8;
-    out[17..19].copy_from_slice(
+    out[at::SWEEP] = s.sweep as u8;
+    out[at::TRIG_LEVEL..at::TRIG_LEVEL + 2].copy_from_slice(
         &(s.trig_level_px.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16).to_le_bytes(),
     );
-    out[19..27].copy_from_slice(&s.h_pos_ps.to_le_bytes());
-    out[27] = u8::from(s.trig_ac);
+    out[at::H_POS..at::H_POS + 8].copy_from_slice(&s.h_pos_ps.to_le_bytes());
+    out[at::TRIG_AC] = u8::from(s.trig_ac);
     let q = s.trig_qual;
-    out[28] = q.kind as u8;
-    out[29] = u8::from(q.shorter);
-    out[30] = q.time;
-    out[31] = q.band;
-    out[32] = q.holdoff;
-    out[33..35].copy_from_slice(&q.serial().to_le_bytes());
+    out[at::TRIG_KIND] = q.kind as u8;
+    out[at::TRIG_SHORTER] = u8::from(q.shorter);
+    out[at::TRIG_TIME] = q.time;
+    out[at::TRIG_BAND] = q.band;
+    out[at::TRIG_HOLDOFF] = q.holdoff;
+    out[at::SERIAL..at::SERIAL + 2].copy_from_slice(&q.serial().to_le_bytes());
 }
 
 fn flag(b: u8) -> Option<bool> {
@@ -334,29 +368,34 @@ fn flag(b: u8) -> Option<bool> {
     }
 }
 
-/// Inverse of `encode_setup`; None when any field is out of its range (the record is then invalid).
+/// The setup in `b`; None when any field is out of its range (the record is then invalid). Not the
+/// exact inverse of `encode_setup`: the invert flags are not stored (always off) and a 64K depth
+/// with another channel count than one loads as 32K (`scope_core::focus::coerce_depth`).
 pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     let mut s = Setup::default();
     for i in 0..2 {
-        let o = &b[6 * i..6 * i + 6];
-        let pos = i32::from(i16::from_le_bytes([o[3], o[4]]));
-        if !(RANGE_MIN..=RANGE_MAX).contains(&o[2]) || !(-POS_SPAN..=POS_SPAN).contains(&pos) {
+        let o = &b[at::CH + at::CH_LEN * i..at::CH + at::CH_LEN * (i + 1)];
+        let pos = i32::from(i16::from_le_bytes([o[at::POS], o[at::POS + 1]]));
+        if !(RANGE_MIN..=RANGE_MAX).contains(&o[at::RANGE])
+            || !(-POS_SPAN..=POS_SPAN).contains(&pos)
+        {
             return None;
         }
-        let coupling = match o[1] {
+        let coupling = match o[at::COUPLING] {
             0 => Coupling::Dc,
             1 => Coupling::Ac,
             2 => Coupling::Gnd,
             _ => return None,
         };
-        s.ch[i] = Channel { on: flag(o[0])?, coupling, range: o[2], pos, invert: false };
-        s.bw_limit[i] = flag(o[5])?;
+        s.ch[i] =
+            Channel { on: flag(o[at::ON])?, coupling, range: o[at::RANGE], pos, invert: false };
+        s.bw_limit[i] = flag(o[at::BW_LIMIT])?;
     }
-    if b[12] as usize >= TIMEBASES || b[14] > 1 {
+    if b[at::TB] as usize >= TIMEBASES || b[at::TRIG_SOURCE] > 1 {
         return None;
     }
-    s.tb = b[12];
-    s.depth = match b[13] {
+    s.tb = b[at::TB];
+    s.depth = match b[at::DEPTH] {
         0 => Depth::K4,
         1 => Depth::K8,
         // deep record (deep-depth review, no version bump: an older firmware rejects the record -> defaults)
@@ -365,37 +404,37 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         3 => scope_core::focus::coerce_depth([s.ch[0].on, s.ch[1].on], Depth::K64, false),
         _ => return None,
     };
-    s.trig_source = b[14];
-    s.slope = match b[15] {
+    s.trig_source = b[at::TRIG_SOURCE];
+    s.slope = match b[at::SLOPE] {
         0 => Slope::Rising,
         1 => Slope::Falling,
         _ => return None,
     };
-    s.sweep = match b[16] {
+    s.sweep = match b[at::SWEEP] {
         0 => Sweep::Auto,
         1 => Sweep::Normal,
         2 => Sweep::Single,
         _ => return None,
     };
-    s.trig_level_px = i32::from(i16::from_le_bytes([b[17], b[18]]));
+    s.trig_level_px = i32::from(i16::from_le_bytes([b[at::TRIG_LEVEL], b[at::TRIG_LEVEL + 1]]));
     // Any value: the controls re-clamp it to the record at the next change, Window::at at every start.
-    s.h_pos_ps = i64::from_le_bytes(b[19..27].try_into().unwrap());
-    s.trig_ac = flag(b[27])?;
-    let serial = u16::from_le_bytes([b[33], b[34]]);
-    if b[28] > TrigKind::Serial as u8
+    s.h_pos_ps = i64::from_le_bytes(b[at::H_POS..at::H_POS + 8].try_into().unwrap());
+    s.trig_ac = flag(b[at::TRIG_AC])?;
+    let serial = u16::from_le_bytes([b[at::SERIAL], b[at::SERIAL + 1]]);
+    if b[at::TRIG_KIND] > TrigKind::Serial as u8
         || serial > 0xFFF
-        || b[30] as usize >= TRIG_TIMES
-        || b[31] as usize >= TRIG_BANDS
-        || b[32] as usize >= TRIG_HOLDOFFS
+        || b[at::TRIG_TIME] as usize >= TRIG_TIMES
+        || b[at::TRIG_BAND] as usize >= TRIG_BANDS
+        || b[at::TRIG_HOLDOFF] as usize >= TRIG_HOLDOFFS
     {
         return None;
     }
     s.trig_qual = TrigQual {
-        kind: TrigKind::from_index(b[28]),
-        shorter: flag(b[29])?,
-        time: b[30],
-        band: b[31],
-        holdoff: b[32],
+        kind: TrigKind::from_index(b[at::TRIG_KIND]),
+        shorter: flag(b[at::TRIG_SHORTER])?,
+        time: b[at::TRIG_TIME],
+        band: b[at::TRIG_BAND],
+        holdoff: b[at::TRIG_HOLDOFF],
         serial_word: SerialWord::ZERO,
     }
     .with_serial_value(SerialValue { id: u32::from(serial), ..SerialValue::default() });
@@ -498,9 +537,10 @@ pub fn encode<const M: usize>(
     out[n..n + 4].copy_from_slice(&crc.to_le_bytes());
 }
 
-/// seq of a valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every setup field of the
-/// current state and the used slots in range); None for anything else (erased, torn, other version,
-/// more menu values than M). Menu values and measures are not judged: their readers clamp them.
+/// seq of a valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, and `decode_setup` accepts
+/// the setup bytes of the current state and of the used slots); None for anything else (erased,
+/// torn, other version, more menu values than M). Menu values and measures are not judged: their
+/// readers clamp them.
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 pub fn check<const M: usize>(b: &Sector) -> Option<u32> {
     if b[0..4] != MAGIC {
@@ -537,9 +577,20 @@ pub fn decode_into<const M: usize>(
     out: &mut Saved<M>,
 ) -> Option<u32> {
     let seq = check::<M>(b)?;
+    decode_valid(b, master, defaults, out)?;
+    Some(seq)
+}
+
+/// `decode_into` of a copy `check` already accepted: the caller's check is the only one.
+pub(crate) fn decode_valid<const M: usize>(
+    b: &Sector,
+    master: u32,
+    defaults: &[u8; M],
+    out: &mut Saved<M>,
+) -> Option<()> {
     out.current = get_state(&b[HEADER..HEADER + state_len(stored_m(b))], defaults)?;
     blocks::get_all(b, master, out);
-    Some(seq)
+    Some(())
 }
 
 /// By value (host tests, tools): (seq, content) of a valid copy.
