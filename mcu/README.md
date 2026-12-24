@@ -213,7 +213,7 @@ with `--slot B --unfreeze-b`.
 | `calib_master.bin` | the same, internal flash from 0x0807D000 (status record, calibration master at +0x800) | `scope-core/src/fe.rs`, `fpgamap/tests/unit_vectors.rs` |
 | `reported.bin` | dump of the user drive | no test any more |
 | `nsetup_v6_m37.bin` | settings file written by an earlier build | `settings` |
-| `awgu/tab_*_arb_*.hex` | arbitrary-waveform tables of the original firmware | `scope-core/src/gen.rs` `arb_vs_stock` |
+| `awgu/tab_*_arb_*.hex` | arbitrary-waveform tables of the original firmware | `scope-core/src/gen.rs` `arb_formulas_match_recorded_tables` |
 | `frame_screen0.txt`, `shot_main.txt` | screen dumps, output of our own code | `ui` |
 | `trigger_vectors.txt` | trigger vectors of the reference model (15 MB) | `fpga-model` |
 
