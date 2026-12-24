@@ -49,8 +49,10 @@ pub(crate) fn after_reload(
         load_image(&mut ui.image, &mut ui.redraw, fpga);
     }
     // Every register may be at its power-up value: palette + overlay, then the acquisition (the
-    // same image after NoTrigger restarts as it was; nothing starts on a dead FPGA).
+    // same image after NoTrigger restarts as it was; nothing starts on a dead FPGA). The progress
+    // bar of a running file save is written again on the next pass.
     ui.redraw.request();
+    ui.progress_bar = crate::display::ProgressBar::new();
     image_loaded_start(acq, &mut files.ref_io, fpga, fresh)
 }
 

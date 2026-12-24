@@ -869,11 +869,8 @@ mod tests {
         const RESTARTED: &str = "FPGA clock fault: restarted";
         const FAULT: &str = "FPGA clock fault: switch off and on";
         let mut h = Harness::boot(drive_with(&[]));
-        // the first progress bar write is the 0 a loaded image starts with (hidden): once per start
-        let bar_hidden = (fpgamap::regs::PROGRESS.addr(), 0);
         let writes = h.s.hw.fpga.ungated().0.writes();
-        let mut booted: Vec<u8> =
-            writes.iter().filter(|w| **w != bar_hidden).map(|w| w.0).collect();
+        let mut booted: Vec<u8> = writes.iter().map(|w| w.0).collect();
         booted.sort_unstable();
         booted.dedup();
         let started = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
