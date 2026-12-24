@@ -404,8 +404,8 @@ impl Kernel for LinK {
         let n = a * self.ka + b * self.kb;
         if self.q == 1 { n } else { div_round(n, self.q) }
     }
-    /// Add (kb > 0): (lo, lo), (hi, hi); Sub (kb < 0): (lo, hi), (hi, lo) (`Math::peak`; ka, kb are from V/div
-    /// ratios, > 0).
+    /// Add (kb > 0): (lo, lo), (hi, hi); Sub (kb < 0): (lo, hi), (hi, lo) (`Math::peak`; ka, kb
+    /// come from V/div ratios, > 0).
     #[inline(always)]
     fn bounds(self, al: i32, ah: i32, bl: i32, bh: i32) -> (i32, i32) {
         let (b0, b1) = if self.kb < 0 { (bh, bl) } else { (bl, bh) };

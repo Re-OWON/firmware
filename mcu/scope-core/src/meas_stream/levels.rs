@@ -38,8 +38,8 @@ pub fn code(pop: u16) -> i8 {
     pop as u8 as i8
 }
 
-/// A record sample as Timing reads it: FIFO pops (u16) or the kept read-0 codes (u8) of the one-read
-/// measure replay, without a u8 -> u16 stage copy.
+/// A record sample as Timing reads it: FIFO pops (u16) or the kept read-0 codes (u8) of the
+/// one-read measure replay, without a u8 -> u16 stage copy.
 pub trait Sample: Copy {
     /// The signed code.
     fn code(self) -> i8;
