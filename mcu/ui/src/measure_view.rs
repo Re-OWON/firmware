@@ -14,9 +14,10 @@ use fpgamap::channel::ChannelId;
 use fpgamap::measure::{Kind, Source, Value};
 use fpgamap::user;
 
-/// At most this many types are chosen (manual: up to 6 shown at the lower left).
-pub const SHOWN_MAX: u32 = 6;
 pub use fpgamap::measure::{TYPE_NAMES, chosen};
+/// At most this many types are chosen (manual: up to 6 shown at the lower left): the model's limit,
+/// one definition (`fpgamap::user::SHOWN_MAX`).
+pub use fpgamap::user::SHOWN_MAX;
 /// The readout label per measurement type (Kind::ALL order): the type's name.
 pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
