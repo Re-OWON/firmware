@@ -261,7 +261,7 @@ fn product() -> Vec<Scene> {
     for d in [0, -3, 5, 2] {
         fx.stats.push(&run(d));
     }
-    fx.meas = (fpgamap::measure::Source::CH1, run(2));
+    fx.meas = ui::screen::MeasShown { values: run(2), ..ui::screen::MeasShown::NEW };
     let (plain, plain_u) = (Menu::new(), UserSettings::new());
     let (busy, busy_u, _) = uic_dumps::menu_after(&[Key::Measure], |u| {
         u.set(Setting::CursorType, 1);

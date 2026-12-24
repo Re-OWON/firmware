@@ -170,14 +170,31 @@ pub fn painted_words(words: impl IntoIterator<Item = u32>) -> usize {
     words.into_iter().take_while(|&w| w == PAINT).count()
 }
 
-/// Words of the crash record (fw `FAULT_RECORD`): kind, pc, lr, xpsr, CFSR, HFSR, ICSR, MMFAR, frame SP.
-pub const FAULT_RECORD_WORDS: usize = 9;
+/// The crash record (fw `FAULT_RECORD`). It lies in RAM across a reset and the SWD scripts read it
+/// as nine words (toolchain/flash/swd_lib.tcl), so the order of the words is fixed.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FaultRecord {
+    /// `KIND_HARDFAULT`, `KIND_UNHANDLED_IRQ` or `KIND_PANIC`; anything else = nothing recorded.
+    pub kind: u32,
+    /// Of the stacked frame, 0 = not known. A panic: the words from here to `status.hfsr` are its
+    /// calls (`panic_record`).
+    pub pc: u32,
+    pub lr: u32,
+    /// An unhandled interrupt: its number.
+    pub xpsr: u32,
+    pub status: FaultStatus,
+    /// Address of the exception frame (SP at entry minus the frame); without a frame the SP at the
+    /// crash.
+    pub frame_sp: u32,
+}
 /// CFSR MMFSR bit MSTKERR: the exception entry could not stack the frame (MPU, e.g. into the stack guard).
 pub const CFSR_MSTKERR: u32 = 1 << 4;
 /// CFSR BFSR bit STKERR: the exception entry could not stack the frame (bus fault).
 pub const CFSR_STKERR: u32 = 1 << 12;
 
-/// System control registers read at crash time.
+/// System control registers read at crash time (words of `FaultRecord`).
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FaultStatus {
     pub cfsr: u32,
@@ -194,23 +211,23 @@ pub fn frame_unstacked(cfsr: u32) -> bool {
     cfsr & (CFSR_MSTKERR | CFSR_STKERR) != 0
 }
 
-/// Record of a fault with a stacked exception frame (HardFault). Layout: [kind, pc, lr, xpsr, CFSR, HFSR, ICSR, MMFAR,
-/// frame SP]. When stacking failed (`frame_unstacked`) pc, lr and xpsr are written 0 (unreliable, not the faulting
-/// context); the frame SP (= SP at exception entry minus the frame) and MMFAR still locate the fault.
+/// Record of a fault with a stacked exception frame (HardFault). When stacking failed
+/// (`frame_unstacked`) pc, lr and xpsr are written 0 (unreliable, not the faulting context); the
+/// frame SP and MMFAR still locate the fault.
 pub fn frame_record(
     kind: u32,
     frame_pc_lr_xpsr: [u32; 3],
     frame_sp: u32,
-    st: FaultStatus,
-) -> [u32; FAULT_RECORD_WORDS] {
-    let [pc, lr, xpsr] = if frame_unstacked(st.cfsr) { [0; 3] } else { frame_pc_lr_xpsr };
-    [kind, pc, lr, xpsr, st.cfsr, st.hfsr, st.icsr, st.mmfar, frame_sp]
+    status: FaultStatus,
+) -> FaultRecord {
+    let [pc, lr, xpsr] = if frame_unstacked(status.cfsr) { [0; 3] } else { frame_pc_lr_xpsr };
+    FaultRecord { kind, pc, lr, xpsr, status, frame_sp }
 }
 
 /// Record of an unhandled interrupt (no frame): the interrupt number in the xpsr word, pc and lr 0; `sp` = the stack
 /// pointer at the crash.
-pub fn plain_record(kind: u32, detail: u32, sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
-    [kind, 0, 0, detail, st.cfsr, st.hfsr, st.icsr, st.mmfar, sp]
+pub fn plain_record(kind: u32, detail: u32, sp: u32, status: FaultStatus) -> FaultRecord {
+    FaultRecord { kind, pc: 0, lr: 0, xpsr: detail, status, frame_sp: sp }
 }
 
 /// Calls a panic record keeps. Up to 2 innermost ones lie in the panic functions of `core`
@@ -246,13 +263,10 @@ pub fn panic_calls(frame: u32, stack: Range<u32>, read: impl Fn(u32) -> u32) -> 
 
 /// Record of a panic: `calls` (`panic_calls`) in the words pc, lr, xpsr, CFSR and HFSR; `sp` as
 /// `plain_record`.
-pub fn panic_record(
-    calls: [u32; PANIC_CALLS],
-    sp: u32,
-    st: FaultStatus,
-) -> [u32; FAULT_RECORD_WORDS] {
-    let [a, b, c, d, e] = calls;
-    [KIND_PANIC, a, b, c, d, e, st.icsr, st.mmfar, sp]
+pub fn panic_record(calls: [u32; PANIC_CALLS], sp: u32, status: FaultStatus) -> FaultRecord {
+    let [pc, lr, xpsr, cfsr, hfsr] = calls;
+    let status = FaultStatus { cfsr, hfsr, ..status };
+    FaultRecord { kind: KIND_PANIC, pc, lr, xpsr, status, frame_sp: sp }
 }
 
 /// Record kinds (word 0): ASCII tags readable in a memory dump.
@@ -272,15 +286,12 @@ pub enum Crash {
 }
 
 /// Reads the crash record.
-pub fn crash_of(words: &[u32; FAULT_RECORD_WORDS]) -> Crash {
-    match *words {
-        [KIND_HARDFAULT, pc, lr, _, cfsr, ..] => {
-            Crash::Fault { kind: "HFLT", pc, lr, cfsr, irq: None }
-        }
-        [KIND_UNHANDLED_IRQ, pc, lr, irq, cfsr, ..] => {
-            Crash::Fault { kind: "IRQ?", pc, lr, cfsr, irq: Some(irq as i32) }
-        }
-        [KIND_PANIC, a, b, c, d, e, ..] => Crash::Panic { calls: [a, b, c, d, e] },
+pub fn crash_of(record: &FaultRecord) -> Crash {
+    let FaultRecord { kind, pc, lr, xpsr, status: FaultStatus { cfsr, hfsr, .. }, .. } = *record;
+    match kind {
+        KIND_HARDFAULT => Crash::Fault { kind: "HFLT", pc, lr, cfsr, irq: None },
+        KIND_UNHANDLED_IRQ => Crash::Fault { kind: "IRQ?", pc, lr, cfsr, irq: Some(xpsr as i32) },
+        KIND_PANIC => Crash::Panic { calls: [pc, lr, xpsr, cfsr, hfsr] },
         _ => Crash::None,
     }
 }
@@ -292,10 +303,39 @@ mod fault_record_tests {
     const ST: FaultStatus =
         FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
 
+    /// The nine words of a record in memory order (`the_words_keep_their_place`).
+    fn words(r: FaultRecord) -> [u32; 9] {
+        let st = r.status;
+        [r.kind, r.pc, r.lr, r.xpsr, st.cfsr, st.hfsr, st.icsr, st.mmfar, r.frame_sp]
+    }
+
+    fn record([kind, pc, lr, xpsr, cfsr, hfsr, icsr, mmfar, frame_sp]: [u32; 9]) -> FaultRecord {
+        let status = FaultStatus { cfsr, hfsr, icsr, mmfar };
+        FaultRecord { kind, pc, lr, xpsr, status, frame_sp }
+    }
+
+    #[test]
+    fn the_words_keep_their_place() {
+        use core::mem::{offset_of, size_of};
+        let places = [
+            offset_of!(FaultRecord, kind),
+            offset_of!(FaultRecord, pc),
+            offset_of!(FaultRecord, lr),
+            offset_of!(FaultRecord, xpsr),
+            offset_of!(FaultRecord, status.cfsr),
+            offset_of!(FaultRecord, status.hfsr),
+            offset_of!(FaultRecord, status.icsr),
+            offset_of!(FaultRecord, status.mmfar),
+            offset_of!(FaultRecord, frame_sp),
+        ];
+        assert_eq!(places, [0, 4, 8, 12, 16, 20, 24, 28, 32]);
+        assert_eq!(size_of::<FaultRecord>(), 36);
+    }
+
     #[test]
     fn frame_record_keeps_the_frame_when_stacked() {
         // CFSR 0x82 = DACCVIOL + MMARVALID: the frame was stacked, pc/lr/xpsr are the faulting context.
-        let r = frame_record(1, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST);
+        let r = words(frame_record(1, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST));
         assert_eq!(
             r,
             [
@@ -317,7 +357,8 @@ mod fault_record_tests {
         // CFSR 0x92 = MMARVALID + MSTKERR + DACCVIOL.
         for cfsr in [0x92, 0x1000, 0x1092] {
             let st = FaultStatus { cfsr, ..ST };
-            let r = frame_record(1, [0xdead_beef, 0xdead_beef, 0xdead_beef], 0x2000_05a8, st);
+            let r =
+                words(frame_record(1, [0xdead_beef, 0xdead_beef, 0xdead_beef], 0x2000_05a8, st));
             assert_eq!(r[1..4], [0, 0, 0], "cfsr {cfsr:#x}");
             assert_eq!((r[4], r[7], r[8]), (cfsr, 0x2000_0100, 0x2000_05a8));
         }
@@ -333,7 +374,7 @@ mod fault_record_tests {
     #[test]
     fn plain_record_keeps_the_detail_even_with_a_stacking_error() {
         let st = FaultStatus { cfsr: 0x92, ..ST };
-        let r = plain_record(2, 0xffff_ffff, 0x2000_1000, st);
+        let r = words(plain_record(2, 0xffff_ffff, 0x2000_1000, st));
         assert_eq!(r, [2, 0, 0, 0xffff_ffff, 0x92, 0x4000_0000, 3, 0x2000_0100, 0x2000_1000]);
     }
 
@@ -415,7 +456,7 @@ mod fault_record_tests {
 
     #[test]
     fn panic_record_holds_the_calls() {
-        let r = panic_record(CALLS, 0x2000_1000, ST);
+        let r = words(panic_record(CALLS, 0x2000_1000, ST));
         assert_eq!(
             r,
             [
@@ -452,15 +493,15 @@ mod fault_record_tests {
     fn crash_of_random_ram_is_none() {
         let mut x = 0x1234_5678u32;
         for _ in 0..1000 {
-            let mut w = [0u32; FAULT_RECORD_WORDS];
+            let mut w = [0u32; 9];
             for v in &mut w {
                 x ^= x << 13;
                 x ^= x >> 17;
                 x ^= x << 5;
                 *v = x;
             }
-            assert_eq!(crash_of(&w), Crash::None);
+            assert_eq!(crash_of(&record(w)), Crash::None);
         }
-        assert_eq!(crash_of(&[0; FAULT_RECORD_WORDS]), Crash::None);
+        assert_eq!(crash_of(&record([0; 9])), Crash::None);
     }
 }

@@ -5,6 +5,7 @@
 use crate::screen::{self, LabelInputs, Overlay, Page, RunMarks, Screen};
 use crate::*;
 use fpgamap::channel::ChannelId;
+use fpgamap::measure::Source;
 use fpgamap::start::Setup;
 extern crate std;
 use std::boxed::Box;
@@ -32,6 +33,12 @@ impl core::ops::DerefMut for Own {
 
 fn own() -> Own {
     Own { menu: crate::menu_harness::Menu::default(), fx: crate::fixture::Fixture::default() }
+}
+
+/// Every kind of `source` at `milli_hz`.
+fn meas_all(source: Source, milli_hz: u64) -> screen::MeasShown {
+    let value = Some(fpgamap::measure::Value::MilliHz(milli_hz));
+    screen::MeasShown { source, values: [value; _], ..screen::MeasShown::NEW }
 }
 
 fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<'a>) -> Screen<'a> {
@@ -80,11 +87,10 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         main_screen::ref_info(frame, refs, ref_top);
     }
     let src = user.measure_source();
-    let (values_ch, values) = v.meas_values;
     let mv = measure_view::MeasureView {
         mask: user.measures_shown(),
         ch: src,
-        values: (*values_ch == src).then_some(values),
+        values: v.meas_values.of(src),
         probe: user.measure_probe(),
     };
     measure_view::draw(frame, &mv, screen::meas_bottom(menu));
@@ -433,7 +439,7 @@ fn dirty_measure_values_mark_the_readout_rows() {
     o.menu.user.set_show(1); // statsband the rows of the lines shown (two types = two lines)
     o.menu.user.set_measures(0b11);
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
-    o.meas.0 = fpgamap::measure::Source::CH2; // the other channel's values = '-'
+    o.meas.source = Source::CH2; // the other channel's values = '-'
     let want = rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2));
     assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))), want);
 }
@@ -748,11 +754,7 @@ fn dirty_other_pages_ignore_scope_values() {
     for page in [Page::Dmm, Page::Gen, Page::Test(0)] {
         let a = drawn(&view(&o, page, Overlay::None));
         o.shown.trig_level_px += 1;
-        o.meas.0 = if o.meas.0 == fpgamap::measure::Source::CH1 {
-            fpgamap::measure::Source::CH2
-        } else {
-            fpgamap::measure::Source::CH1
-        };
+        o.meas.source = if o.meas.source == Source::CH1 { Source::CH2 } else { Source::CH1 };
         assert_eq!(screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))), 0, "{page:?}");
     }
 }
@@ -871,22 +873,16 @@ fn math_measure_source_follows_the_math_item() {
     o.menu.user.set(menu::Setting::MeasureSource, 2);
     o.menu.user.set_show(1); // a type is shown (nothing shown = nothing marked)
     o.menu.user.set_measures(0b1);
-    o.meas = (
-        fpgamap::measure::Source::CH1,
-        [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT],
-    );
+    o.meas = meas_all(Source::CH1, 1_000_000);
     let v = view(&o, Page::Scope, Overlay::None);
-    let other = (
-        fpgamap::measure::Source::CH1,
-        [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT],
-    );
+    let other = meas_all(Source::CH1, 2_000_000);
     let w = Screen { meas_values: &other, ..v };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&w)),
         0,
         "values of another source are not drawn: '-' either way"
     );
-    let math = (fpgamap::measure::Source::Math, other.1);
+    let math = meas_all(Source::Math, 2_000_000);
     let x = Screen { meas_values: &math, ..v };
     assert_ne!(screen::dirty(&drawn(&v), &drawn(&x)), 0, "values of the Math source are drawn");
 }
@@ -962,10 +958,7 @@ fn dirty_stats_marks_only_the_shown_lines() {
     // a value change of the On readout (Show = On) marks one line per type
     o.menu.user.set_show(1);
     let on0 = drawn(&view(&o, Page::Scope, Overlay::None));
-    let other = (
-        fpgamap::measure::Source::CH1,
-        [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT],
-    );
+    let other = meas_all(Source::CH1, 2_000_000);
     let w = Screen { meas_values: &other, ..view(&o, Page::Scope, Overlay::None) };
     assert_eq!(
         screen::dirty(&on0, &drawn(&w)),
@@ -1921,7 +1914,7 @@ fn memo_compares_the_setup_fields_the_label_reads() {
 #[test]
 fn counter_shows_only_the_running_trigger_source() {
     let mut s = Setup { trig_source: ChannelId::Ch2, ..Setup::default() };
-    let measured = |channel| (0, channel, Some(1_000_000));
+    let measured = |ch| screen::CounterShown { at_ms: 0, ch, milli_hz: Some(1_000_000) };
     assert_eq!(screen::counter_freq(&measured(1), Some(&s)), Some(1_000_000));
     assert_eq!(screen::counter_freq(&measured(0), Some(&s)), None, "the other channel's value");
     assert_eq!(screen::counter_freq(&measured(1), None), None, "nothing runs");

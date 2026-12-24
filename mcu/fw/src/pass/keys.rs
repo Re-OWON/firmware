@@ -588,7 +588,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
         ui::menu::Act::DefaultSetting => Some(settings_io::defaults()),
         ui::menu::Act::FactorySetting => {
             files.saver.saved.factory(settings_io::defaults());
-            ui.readout.meas_stats.clear(); // Clear all resets the measurement statistics
+            ui.readout.clear_stats();
             if !files.saver.slot_op(settings_io::SlotOp::ClearAll, ms) {
                 files.saver.touch(ms); // no drive: the current state only (RAM)
             }

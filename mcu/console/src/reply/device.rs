@@ -446,8 +446,8 @@ mod tests {
     fn crash_record_to_line() {
         use app::diag::*;
         let st = FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
-        let reply = |w: &[u32; FAULT_RECORD_WORDS]| {
-            let crash = crash_of(w);
+        let reply = |r: &FaultRecord| {
+            let crash = crash_of(r);
             move |out: &mut Line| match crash {
                 Crash::None => out.say(crash_none()),
                 Crash::Panic { calls } => out.say(crash_panic(&calls)),
@@ -474,7 +474,11 @@ mod tests {
             text(reply(&plain_record(KIND_UNHANDLED_IRQ, 5, 0x2000_1000, st))),
             "CRASH IRQ? irq 5 pc 0x00000000 lr 0x00000000 cfsr 0x00000082\r\n"
         );
-        assert_eq!(text(reply(&[0xdead_beef; FAULT_RECORD_WORDS])), "CRASH none\r\n");
+        let junk = 0xdead_beef;
+        let status = FaultStatus { cfsr: junk, hfsr: junk, icsr: junk, mmfar: junk };
+        let random =
+            FaultRecord { kind: junk, pc: junk, lr: junk, xpsr: junk, status, frame_sp: junk };
+        assert_eq!(text(reply(&random)), "CRASH none\r\n");
     }
 
     #[test]

@@ -19,10 +19,7 @@ pub struct Fixture {
     /// Empty unless a caller fills it (`gen_preview.update(&gen)`); empty = the bands sample the curve.
     pub gen_preview: gen_screen::PreviewCache,
     pub dmm_ui: dmm::Session,
-    pub meas: (
-        fpgamap::measure::Source,
-        [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT],
-    ),
+    pub meas: crate::screen::MeasShown,
     pub stats: fpgamap::measure::Stats,
     pub note: note::Note,
 }
@@ -37,7 +34,7 @@ impl Default for Fixture {
             arb_table: fpgamap::gen::TablePreview::new(),
             gen_preview: gen_screen::PreviewCache::EMPTY,
             dmm_ui: dmm::Session::default(),
-            meas: (fpgamap::measure::Source::CH1, [None; fpgamap::measure::Kind::COUNT]),
+            meas: crate::screen::MeasShown::NEW,
             stats: fpgamap::measure::Stats::new(),
             note: note::Note::default(),
         }

@@ -13,7 +13,7 @@
 //! a system reset, lost at power-off; the debugger reads it by its symbol address).
 
 use app::diag::{
-    FAULT_RECORD_WORDS, FaultStatus, KIND_HARDFAULT, KIND_UNHANDLED_IRQ, frame_record, panic_calls,
+    FaultRecord, FaultStatus, KIND_HARDFAULT, KIND_UNHANDLED_IRQ, frame_record, panic_calls,
     panic_record, plain_record,
 };
 use core::panic::PanicInfo;
@@ -50,27 +50,18 @@ pub(crate) fn debugger_used() -> bool {
 const FWDGT_CTL: *mut u32 = 0x4000_3000 as *mut u32;
 const FWDGT_KEY_RELOAD: u32 = 0xAAAA;
 
-/// kind, stacked pc, stacked lr, stacked xpsr, CFSR, HFSR, ICSR (active vector), MMFAR, frame SP (words 7, 8 appended; the
-/// order of words 0-6 is unchanged). Words 1-3 are 0 when CFSR MSTKERR/STKERR says the entry could not stack the frame
-/// (app::diag::frame_record); the frame SP is the exception frame address (SP at entry minus the frame; for IRQ? and PANC
-/// the MSP at the crash). MMFAR is meaningful only with CFSR MMARVALID (bit 7). A PANC record holds the
-/// calls that led to the panic in words 1-5 (app::diag::panic_record). The console `CRASH?` prints the record.
+/// The last crash (`app::diag::FaultRecord` says what its words hold), printed by `CRASH?`.
 #[unsafe(link_section = ".preserved.FAULT_RECORD")]
 #[unsafe(no_mangle)]
 // The fault dump (debugger-read over SWD after a reset). It lives in a NOLOAD section that no
 // start-up code writes, so it holds the last crash's words or whatever the RAM powered up with:
 // uninitialised on purpose.
-pub static mut FAULT_RECORD: core::mem::MaybeUninit<[u32; FAULT_RECORD_WORDS]> =
-    core::mem::MaybeUninit::uninit();
+pub static mut FAULT_RECORD: core::mem::MaybeUninit<FaultRecord> = core::mem::MaybeUninit::uninit();
 
-fn record(words: [u32; FAULT_RECORD_WORDS]) {
-    // SAFETY: crash path only, interrupts do not return here; plain volatile stores into a static.
-    unsafe {
-        let rec = addr_of_mut!(FAULT_RECORD) as *mut u32;
-        for (i, w) in words.iter().enumerate() {
-            write_volatile(rec.add(i), *w);
-        }
-    }
+#[inline(never)] // one body for the three crash paths
+fn record(crash: FaultRecord) {
+    // SAFETY: crash path only, interrupts do not return here; a plain volatile store into a static.
+    unsafe { write_volatile(addr_of_mut!(FAULT_RECORD) as *mut FaultRecord, crash) };
 }
 
 fn fault_status() -> FaultStatus {

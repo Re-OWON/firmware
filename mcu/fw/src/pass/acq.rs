@@ -118,7 +118,7 @@ fn tasks_steps(
         let mut end = note;
         if let (true, Some(l)) = (done, acq.app.selfcal().last()) {
             let on = acq.acquire.phase_key().map(|(k, _)| settings::CalOn::now(k.image, k.build));
-            files.saver.update(ms, |s| s.set_selfcal(*l.model.current(), on));
+            files.saver.update(ms, |s| s.set_selfcal(*l.model().current(), on));
             // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
             // selfcal_end scans the capture phase; a clean result replaces the stored one
             // (take_scanned). Not under a read-out or a running screenshot (scan_gate: Some = the

@@ -964,7 +964,7 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), Some((want.0, false)));
     let last = u.app.selfcal().last().expect("ended");
     assert_eq!(
-        (last.fail_ch, last.m, u.app.selfcal().run().is_none()),
+        (last.fail_ch(), last.last_samples(), u.app.selfcal().run().is_none()),
         (Some(want.1), [None; 2], true)
     );
     // the end: the stored correction in force, the user Setup restarted
@@ -990,7 +990,7 @@ fn selfcal_without_master_ends_no_cal() {
         u.app.selfcal_step(&mut u.engine, due),
         Some((ui::selfcal_note::SelfCalNote::NoCalibration, false))
     );
-    assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch), Some(None));
+    assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch()), Some(None));
 }
 
 #[test]
@@ -1022,7 +1022,7 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
         (u.engine.correction, *u.app.acq_setup()),
         (fpgamap::selfcal::ZERO, Some(*u.app.user()))
     );
-    assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch), Some(None));
+    assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch()), Some(None));
     assert!(!u.app.selfcal_key_cancel(&mut u.engine, &None));
 }
 

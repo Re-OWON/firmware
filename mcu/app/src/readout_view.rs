@@ -4,16 +4,15 @@
 use fpgamap::{
     fe::Channel,
     hold::{Hold, trend_scaled},
-    measure::{self, Kind, Source, Stats, StatsRaw, Update, Value},
+    measure::{self, Kind, Source, Stats, StatsRaw, Update},
     shadow::MeasShadow,
     start::Setup,
 };
 use ui::menu::UserSettings;
+use ui::screen::{CounterShown, MeasShown};
 
 /// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
 pub const MEAS_SHOW_MS: u32 = 500;
-/// The readout's stored values: (Source, one value per kind; None = no value).
-pub type Values = (Source, [Option<Value>; Kind::COUNT]);
 
 /// No counter value for this long after a change of the channel's front end: the FPGA edge levels
 /// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
@@ -76,21 +75,27 @@ impl CounterHold {
 /// What the screen last showed of the readout: the caches the redraw compare reads (held state .. statistics).
 pub struct ReadoutShown {
     /// the held state the top bar last showed (a finished Single changes it without a key).
-    pub held_shown: bool,
+    held: bool,
     /// the AC trigger-level marker follows the running mean of the trigger source
-    pub trig_mean_shown: Option<i32>,
-    pub meas_shown_at: u32,
-    /// The shown frequency counter reading (time of the last refresh ms, trigger source, mHz).
-    pub counter_shown: (u32, usize, Option<u64>),
-    pub counter_hold: CounterHold,
-    /// Hold = Mask: the counts (tested, failed) the readout shows; None = not in Mask.
-    pub mask_shown: Option<(u32, u32)>,
-    /// Last measurement values of the readout's source channel (channel, values; None = no value).
-    pub meas_values: Values,
+    trig_mean: Option<i32>,
+    counter: CounterShown,
+    counter_hold: CounterHold,
+    /// Hold = Mask: the counts of the readout "Mask <failed>/<tested>"; None = not in Mask.
+    mask: Option<(u32, u32)>,
+    /// Last measurement values of the readout's Source.
+    meas: MeasShown,
     /// Statistics of the readout source's kinds over the finished runs.
-    pub meas_stats: Stats,
+    stats: Stats,
     /// Kinds (bit = `Kind::index`) a running data log writes; they are refreshed whether shown or not (0 = no log).
-    pub log_mask: u16,
+    log_mask: u16,
+}
+
+/// The new value is the shown one; true = it differs from the last (the caller redraws).
+#[inline]
+fn show<T: PartialEq>(shown: &mut T, now: T) -> bool {
+    let changed = *shown != now;
+    *shown = now;
+    changed
 }
 
 impl ReadoutShown {
@@ -98,19 +103,87 @@ impl ReadoutShown {
     /// slot (no stack temporary: the Stats and the value array are ~0.8 KB; the frame limit of the
     /// stack-frame budget check).
     pub const NEW: ReadoutShown = ReadoutShown {
-        held_shown: false,
-        trig_mean_shown: None,
-        meas_shown_at: 0,
-        counter_shown: (0, 0, None),
+        held: false,
+        trig_mean: None,
+        counter: CounterShown::NEW,
         counter_hold: CounterHold::NEW,
-        mask_shown: None,
-        meas_values: (Source::CH1, [None; Kind::COUNT]),
-        meas_stats: Stats::new(),
+        mask: None,
+        meas: MeasShown::NEW,
+        stats: Stats::new(),
         log_mask: 0,
     };
 
     pub(crate) fn new() -> ReadoutShown {
         ReadoutShown::NEW
+    }
+
+    /// The held state of the top bar; true = it changed.
+    #[inline]
+    pub fn show_held(&mut self, held: bool) -> bool {
+        show(&mut self.held, held)
+    }
+
+    /// The mean the AC trigger-level marker follows (None = DC); true = it changed.
+    #[inline]
+    pub fn show_trig_mean(&mut self, mean: Option<i32>) -> bool {
+        show(&mut self.trig_mean, mean)
+    }
+
+    /// The counts (failed, tested) of Hold = Mask, None = another Hold; true = they changed.
+    #[inline]
+    pub fn show_mask(&mut self, counts: Option<(u32, u32)>) -> bool {
+        show(&mut self.mask, counts)
+    }
+
+    /// The shown mask counts (failed, tested).
+    #[inline]
+    pub fn mask(&self) -> Option<(u32, u32)> {
+        self.mask
+    }
+
+    #[inline]
+    pub fn counter(&self) -> &CounterShown {
+        &self.counter
+    }
+
+    /// The hold of the counter readings: the measure tick tracks it and filters what it reads.
+    #[inline]
+    pub fn counter_hold(&mut self) -> &mut CounterHold {
+        &mut self.counter_hold
+    }
+
+    #[inline]
+    pub fn meas(&self) -> &MeasShown {
+        &self.meas
+    }
+
+    #[inline]
+    pub fn stats(&self) -> &Stats {
+        &self.stats
+    }
+
+    /// Clear all resets the measurement statistics.
+    #[inline]
+    pub fn clear_stats(&mut self) {
+        self.stats.clear();
+    }
+
+    /// The kinds a running data log writes (0 = no log).
+    #[inline]
+    pub fn set_log_mask(&mut self, kinds: u16) {
+        self.log_mask = kinds;
+    }
+
+    /// The counter reading's refresh (`counter`), after `readout`.
+    #[inline]
+    pub fn refresh_counter(
+        &mut self,
+        s: &UserSettings,
+        setup: &Setup,
+        meas_last: &[Option<Update>; 2],
+        ms: u32,
+    ) {
+        counter(&mut self.counter, &self.counter_hold, s, setup, meas_last, ms);
     }
 
     /// The statistics follow the Source (reset on a Setup / Source change); a fresh run pushes every kind. Every
@@ -127,7 +200,7 @@ impl ReadoutShown {
         fresh: bool,
     ) {
         let src = s.measure_source();
-        self.meas_stats.track(setup, src);
+        self.stats.track(setup, src);
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
         let probe = [0, 1].map(|c| u64::from(s.probe_factor(c)));
@@ -138,19 +211,20 @@ impl ReadoutShown {
         };
         let fresh_values = fresh.then(|| Kind::ALL.map(value));
         if let Some(values) = &fresh_values {
-            self.meas_stats.push(values);
+            self.stats.push(values);
         }
         let shown = s.measures_shown();
         let keep = shown | self.log_mask;
-        if (keep != 0 || s.trend()) && ms.wrapping_sub(self.meas_shown_at) >= MEAS_SHOW_MS {
-            self.meas_shown_at = ms;
-            self.meas_stats.latch_shown();
+        if (keep != 0 || s.trend()) && ms.wrapping_sub(self.meas.at_ms) >= MEAS_SHOW_MS {
+            self.meas.at_ms = ms;
+            self.stats.latch_shown();
             if keep != 0 {
-                if self.meas_values.0 != src {
-                    self.meas_values = (src, [None; Kind::COUNT]);
+                if self.meas.source != src {
+                    self.meas.source = src;
+                    self.meas.values = [None; Kind::COUNT];
                 }
                 Kind::ALL.iter().filter(|k| keep & 1 << k.index() != 0).for_each(|&k| {
-                    self.meas_values.1[k.index()] = match &fresh_values {
+                    self.meas.values[k.index()] = match &fresh_values {
                         Some(values) => values[k.index()],
                         None => value(k),
                     }
@@ -205,28 +279,25 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
     );
 }
 
-/// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` = (time, trigger source, mHz of its stats events /
-/// ticks) is refreshed. `hold`: a held source channel shows no value at once, and its first value right after the hold.
+/// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` (the mHz = the
+/// source's stats events / ticks) is refreshed. `hold`: a held source channel shows no value at once, and its first value right after the hold.
 #[inline(never)]
-pub fn counter(
-    shown: &mut (u32, usize, Option<u64>),
+fn counter(
+    shown: &mut CounterShown,
     hold: &CounterHold,
     s: &UserSettings,
     setup: &Setup,
     meas_last: &[Option<Update>; 2],
     ms: u32,
 ) {
-    let src = setup.trig_source.index();
-    if s.counter_on() && hold.held(src) {
-        *shown = (ms.wrapping_sub(MEAS_SHOW_MS), src, None);
-    } else if s.counter_on() && ms.wrapping_sub(shown.0) >= MEAS_SHOW_MS {
-        *shown = (
-            ms,
-            src,
-            meas_last[src]
-                .filter(|_| setup.ch[src].on)
-                .and_then(|u| measure::counter_milli_hz(&u.stats)),
-        );
+    let ch = setup.trig_source.index();
+    if s.counter_on() && hold.held(ch) {
+        *shown = CounterShown { at_ms: ms.wrapping_sub(MEAS_SHOW_MS), ch, milli_hz: None };
+    } else if s.counter_on() && ms.wrapping_sub(shown.at_ms) >= MEAS_SHOW_MS {
+        let milli_hz = meas_last[ch]
+            .filter(|_| setup.ch[ch].on)
+            .and_then(|u| measure::counter_milli_hz(&u.stats));
+        *shown = CounterShown { at_ms: ms, ch, milli_hz };
     }
 }
 
