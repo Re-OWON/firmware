@@ -90,7 +90,7 @@ pub(crate) fn pass_timed(
         ref_io.menu_closed(&ui.menu); // 8.x-REF block review a "No waveform saved" line goes with the bar
         ui.redraw.request();
     }
-    let hold_step = acq.loop_hold.step(acq.app.mode() == Mode::Dmm, acq.app.mode() == Mode::Gen, acq.app.selfcal().run().is_some());
+    let hold_step = acq.loop_hold.step(acq.app.mode() == Mode::Dmm, acq.app.mode() == Mode::Gen, acq.app.selfcal().active());
     if hold_step != app::loophold::HoldStep::Same {
         loop_hold_edge(hold_step, &mut acq.shadow_loop, &mut acq.app);
     }
@@ -228,7 +228,7 @@ pub(crate) fn pass_tasks(
         trigger_centre_pending(acq, ui, fpga, ms);
     }
     // each task runs its body (cold flash, mcu/fw/memory.x) only when it has work; per pass only these tests
-    if acq.app.selfcal().run().is_some() || acq.app.autoset().is_some() {
+    if acq.app.selfcal().active() || acq.app.autoset().is_some() {
         tasks_steps(acq, ui, files, fpga, ms);
     }
     if let Some(scanned) = acq.acquire.take_scanned() {

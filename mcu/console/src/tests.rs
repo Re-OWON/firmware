@@ -125,6 +125,11 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SCAL? 1 LO", end), Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, 0))))));
         assert!(matches!(line(&mut c, b"SCAL? 2 hi", end), Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, 1))))));
         assert!(matches!(line(&mut c, b"SCAL HALF? 1 10", end), Action::Selfcal(SelfcalCmd::HalfProbe { ch: 0, range: 10 })));
+        assert!(matches!(line(&mut c, b"SCAL GAIN 1", end), Action::Selfcal(SelfcalCmd::HalfGain { ch: 0 })));
+        assert!(matches!(line(&mut c, b"SCAL GAIN 2", end), Action::Selfcal(SelfcalCmd::HalfGain { ch: 1 })));
+        for bad in [&b"SCAL GAIN 0"[..], b"SCAL GAIN 3", b"SCAL GAIN", b"SCAL GAIN 1 1", b"SCAL GAIN? 1"] {
+            assert!(!matches!(line(&mut c, bad, end), Action::Selfcal(_)));
+        }
         assert!(matches!(line(&mut c, b"SCAL HALF? 2 4", end), Action::Selfcal(SelfcalCmd::HalfProbe { ch: 1, range: 4 })));
         assert!(matches!(line(&mut c, b"SCAL HALF? 2 10 SWEEP", end), Action::Selfcal(SelfcalCmd::HalfSweep { ch: 1, range: 10 })));
         assert!(matches!(line(&mut c, b"SCAL HALF? 1 4 sweep", end), Action::Selfcal(SelfcalCmd::HalfSweep { ch: 0, range: 4 })));

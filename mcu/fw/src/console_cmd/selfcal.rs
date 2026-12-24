@@ -64,7 +64,7 @@ pub(super) fn console_selfcal(
         SelfcalCmd::SelfCalSet { ch, range, end, code } => {
             // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
             let cell = fpgamap::selfcal::Cell { ch, range, end };
-            if acq.app.selfcal().run().is_some() {
+            if acq.app.selfcal().active() {
                 console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running)
             } else {
                 selfcal_set_cell(cell, code, acq, &mut hw.fpga) // a running acquisition restarts: a running autoset ends
@@ -84,6 +84,41 @@ pub(super) fn console_selfcal(
                 SweepAnswer::Busy => console::reply_lit(console::lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running")),
                 SweepAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no cal")),
                 SweepAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no acq")),
+            }
+        }
+        SelfcalCmd::HalfGain { ch } => {
+            use app::selfcal::{GainAnswer, GainStop};
+            use console::reply::selfcal::{gain, Gain};
+            let in_force = acq.acquire.correction();
+            let answer = {
+                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                app.half_gain(&mut ports, ms, ch, &in_force)
+            };
+            match answer {
+                GainAnswer::Run => gain(ch, Gain::Run),
+                GainAnswer::Done(Ok(h)) => {
+                    // stored for this and every later Self-cal; the stored correction with it takes effect at once
+                    let mut in_force = false;
+                    files.saver.update(ms, |s| in_force = s.set_half_gain(ch as usize, h.gain));
+                    if let (true, Some(c)) = (in_force, &files.saver.saved.selfcal) {
+                        acq.acquire.set_correction(c);
+                        if acq.app.acq_setup().is_some() {
+                            let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                            let _ = app.start(app::command::Start::Restart, &mut ports);
+                        }
+                    }
+                    gain(ch, Gain::Done { h, in_force, has_store: files.saver.has_store() })
+                }
+                GainAnswer::Done(Err(GainStop::Signal(f))) => gain(ch, Gain::Failed(f)),
+                GainAnswer::Done(Err(GainStop::GenChanged)) => gain(ch, Gain::GenChanged),
+                GainAnswer::Done(Err(GainStop::NoAcq)) => gain(ch, Gain::NoAcq),
+                GainAnswer::Busy => console::reply_lit(console::lit!(b"ERR SCAL GAIN: Self-cal, probe, autoset or sweep running")),
+                GainAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL GAIN: no cal")),
+                GainAnswer::GenOff => console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen off")),
+                GainAnswer::GenNotSine => console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen not sine")),
+                GainAnswer::GenModulated => console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen modulation on")),
+                GainAnswer::GenFreq => console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen not 1.003 MHz")),
+                GainAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL GAIN: no acq")),
             }
         }
         SelfcalCmd::HalfProbe { ch, range } => {

@@ -6,16 +6,16 @@ use crate::pass::state::{AcqState, app_view, UiState};
 /// stored correction (settings file) and the notes.
 pub(crate) use app::selfcal::SelfCalState;
 
-/// A running self-cal: busy, shows its bar, its passes are left out of the LOOP? maximum.
+/// A running self-cal, probe or gain measurement: busy, shows its bar, its passes are left out of the LOOP? maximum.
 impl crate::task::Task for SelfCalState {
     fn busy(&self) -> bool {
-        self.run().is_some()
+        self.active()
     }
     fn progress(&self) -> Option<u8> {
-        self.run().map(|r| r.model().percent())
+        self.run().map(|r| r.model().percent()).or_else(|| self.gain().map(|g| g.percent()))
     }
     fn exempt(&self) -> bool {
-        self.run().is_some()
+        self.active()
     }
 }
 
