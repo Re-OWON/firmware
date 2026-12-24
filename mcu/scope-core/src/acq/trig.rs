@@ -1,7 +1,7 @@
 //! The trigger of the acquisition: edge, pulse, video and serial kinds, the qualifier, the serial
 //! trigger word and the times / levels the trigger registers take.
 
-use super::{DecodeOptions, Sweep, TRIG_HYST, one_two_five};
+use super::{PackedOptions, Sweep, TRIG_HYST, one_two_five};
 use crate::channel::ChannelId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,6 +41,8 @@ pub struct Trig {
     pub level: i16,
     /// Trigger type, condition, time, band and holdoff (default: edge, as before).
     pub qual: TrigQual,
+    /// The decode options the serial type matches with (`Setup::trig_decode`).
+    pub decode: PackedOptions,
 }
 
 /// Trigger type (FPGA row 0x3F bits [2:0]).
@@ -101,71 +103,48 @@ pub struct TrigQual {
     pub band: u8,
     /// Holdoff index: 0 = off, k = `TRIG_TIMES[k - 1]`.
     pub holdoff: u8,
-    /// The serial trigger value, the decode options (`SerialWord`); 0 unless `kind`
-    /// is Serial. Read it with `serial_value()` / `serial_opts()`, set it with `with_serial`.
+    /// The serial trigger value (`SerialWord`); 0 unless `kind` is Serial. Read it with
+    /// `serial_value()`, set it with `with_serial_value`.
     pub serial_word: SerialWord,
 }
 
-/// The serial trigger carriage of `TrigQual` (u64 little endian, align 1: AcqState holds seven
-/// copies of Setup, so a wider field type would grow it): bits 0..29 the ID / first byte
-/// (`SerialValue::id`), 29 ext, 30 data on, 31..39 the data byte, 39..41 R/W (0 either, 1 write, 2
-/// read), 41..57 the Measure > Decode options (`DecodeOptions::pack`). A change of any of them in
-/// Mode Serial changes the Setup = a restart that rewrites the rows.
+/// The serial trigger value of `TrigQual` at align 1 (AcqState holds seven copies of Setup, so a
+/// wider field type would grow it). A change of it in Mode Serial changes the Setup = a restart
+/// that rewrites the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub struct SerialWord(pub [u8; 8]);
+pub struct SerialWord {
+    /// u32 little endian: bits 0..29 the ID / first byte (`SerialValue::id`), 29 ext, 30..32 R/W
+    /// (`ReadWrite` as a number).
+    id_ext_rw: [u8; 4],
+    data: Option<u8>,
+}
 
 pub use crate::serial_rows::{ReadWrite, SerialValue};
 
+const SW_ID: u32 = 0x1FFF_FFFF;
 const SW_EXT: u32 = 29;
-const SW_DATA_ON: u32 = 30;
-const SW_DATA: u32 = 31;
-const SW_RW: u32 = 39;
-const SW_OPTS: u32 = 41;
+const SW_RW: u32 = 30;
 
 impl SerialWord {
-    pub const ZERO: Self = Self([0; 8]);
+    pub const ZERO: Self = Self { id_ext_rw: [0; 4], data: None };
 
-    const fn bits(&self) -> u64 {
-        u64::from_le_bytes(self.0)
-    }
-
-    /// The word of value `v`, decode options `opts`.
-    pub const fn new(v: SerialValue, opts: DecodeOptions) -> Self {
-        let w = Self::of_value(v).bits() | (opts.pack() as u64) << SW_OPTS;
-        Self(w.to_le_bytes())
-    }
-
-    /// The word of value `v` alone, the option bits 0.
-    const fn of_value(v: SerialValue) -> Self {
-        let data = match v.data {
-            Some(b) => 1 << SW_DATA_ON | (b as u64) << SW_DATA,
-            None => 0,
-        };
-        Self(
-            ((v.id as u64 & 0x1FFF_FFFF)
-                | (v.ext as u64) << SW_EXT
-                | data
-                | (v.rw as u64) << SW_RW)
-                .to_le_bytes(),
-        )
+    pub const fn new(v: SerialValue) -> Self {
+        let w = v.id & SW_ID | (v.ext as u32) << SW_EXT | (v.rw as u32) << SW_RW;
+        Self { id_ext_rw: w.to_le_bytes(), data: v.data }
     }
 
     pub const fn value(&self) -> SerialValue {
-        let w = self.bits();
+        let w = u32::from_le_bytes(self.id_ext_rw);
         SerialValue {
-            id: (w & 0x1FFF_FFFF) as u32,
+            id: w & SW_ID,
             ext: w >> SW_EXT & 1 != 0,
-            data: if w >> SW_DATA_ON & 1 != 0 { Some((w >> SW_DATA) as u8) } else { None },
-            rw: match w >> SW_RW & 3 {
+            data: self.data,
+            rw: match w >> SW_RW {
                 0 => ReadWrite::Either,
                 1 => ReadWrite::Write,
                 _ => ReadWrite::Read,
             },
         }
-    }
-
-    pub const fn opts(&self) -> DecodeOptions {
-        DecodeOptions::unpack((self.bits() >> SW_OPTS) as u16)
     }
 }
 
@@ -188,20 +167,9 @@ impl TrigQual {
         self.serial_word.value()
     }
 
-    pub const fn serial_opts(&self) -> DecodeOptions {
-        self.serial_word.opts()
-    }
-
-    /// The qualifier with the serial value set and no decode options yet
-    /// (`UserSettings::choices` adds them).
+    /// The qualifier with the serial value set.
     pub const fn with_serial_value(mut self, v: SerialValue) -> Self {
-        self.serial_word = SerialWord::of_value(v);
-        self
-    }
-
-    /// The qualifier with the serial value and decode options set.
-    pub const fn with_serial(mut self, v: SerialValue, opts: DecodeOptions) -> Self {
-        self.serial_word = SerialWord::new(v, opts);
+        self.serial_word = SerialWord::new(v);
         self
     }
 }
@@ -287,6 +255,7 @@ impl Trig {
             kind: q.kind as u16
                 | u16::from(q.shorter && matches!(q.kind, TrigKind::Pulse | TrigKind::Slope)) << 3,
             serial: q.serial_word,
+            decode: self.decode,
         }
     }
 }
@@ -305,9 +274,10 @@ pub struct TrigRegs {
     pub time: u32,
     pub holdoff: u32,
     pub kind: u16,
-    /// Serial value and decode options (`TrigQual::serial_word`); the bus write derives the rows
-    /// (`fpgamap::serial_rows::trigger_rows`).
+    /// Serial value (`TrigQual::serial_word`) and decode options (`Setup::trig_decode`); the bus
+    /// write derives the rows (`fpgamap::serial_rows::trigger_rows`).
     pub serial: SerialWord,
+    pub decode: PackedOptions,
 }
 
 /// Trigger level in ADC codes from the screen level `level` (pixels above the source channel's GND

@@ -309,11 +309,11 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     s.trig_source = ChannelId::Ch1;
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
-    s.trig_qual =
-        TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(Default::default(), i2c);
+    s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
+    s.trig_decode = dm::PackedOptions::new(i2c);
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (1, 9, 0));
-    s.trig_qual = s.trig_qual.with_serial(Default::default(), dm::with_lanes_swapped(i2c, true));
+    s.trig_decode = dm::PackedOptions::new(dm::with_lanes_swapped(i2c, true));
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
     s.trig_qual.kind = TrigKind::Edge;

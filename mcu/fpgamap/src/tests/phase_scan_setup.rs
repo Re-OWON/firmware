@@ -58,6 +58,7 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
             holdoff: 9,
             ..TrigQual::default()
         },
+        trig_decode: crate::decode_menu::PackedOptions::ZERO,
         xy: true,
         mode: crate::start::AcqMode::Peak,
         rec_split: start::RecSplit::some(77),

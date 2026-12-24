@@ -9,6 +9,7 @@ pub use crate::acq::AcqMode;
 use crate::acq::{self, Acq, Depth, Slope, Trig, TrigKind, TrigQual};
 use crate::channel::ChannelId;
 
+use crate::decode_menu::PackedOptions;
 use crate::fe::{Channel, Coupling};
 
 use crate::window::{Render, TakenRecord, Window};
@@ -44,6 +45,9 @@ pub struct Setup {
     /// Trigger type, condition, time, band and holdoff (menu TriggerType.. TriggerHoldoff; saved in the setup
     /// bytes, settings VERSION 5).
     pub trig_qual: TrigQual,
+    /// The Measure > Decode options the serial trigger matches with; `PackedOptions::ZERO` for every
+    /// other trigger type, so a change of them restarts the acquisition in Mode Serial only.
+    pub trig_decode: PackedOptions,
     /// HOR XY mode: the FPGA xy block plots CH1 (X, right) against CH2 (Y, up) over the whole record
     /// (register 0xD0 xy_on). Not in the settings record: it follows the saved menu value (apply_menu).
     pub xy: bool,
@@ -78,6 +82,7 @@ impl PartialEq for Setup {
             h_pos_ps,
             trig_ac,
             trig_qual,
+            trig_decode,
             xy,
             mode,
             rec_split,
@@ -94,6 +99,7 @@ impl PartialEq for Setup {
             && h_pos_ps == other.h_pos_ps
             && trig_ac == other.trig_ac
             && trig_qual == other.trig_qual
+            && trig_decode == other.trig_decode
             && xy == other.xy
             && mode == other.mode
             && rec_split == other.rec_split
@@ -101,8 +107,8 @@ impl PartialEq for Setup {
     }
 }
 
-/// `Setup::rec_split`: an optional split in 4 bytes (i32::MIN = none; Option<i32> takes 8, and the 8-byte serial
-/// trigger word of `TrigQual` is paid by these 4 inside the 56 B budget).
+/// `Setup::rec_split`: an optional split in 4 bytes (i32::MIN = none; Option<i32> takes 8,
+/// which the 56 B budget does not hold).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RecSplit(i32);
 
@@ -150,6 +156,7 @@ impl Default for Setup {
             h_pos_ps: 0,
             trig_ac: false,
             trig_qual: TrigQual::EDGE,
+            trig_decode: PackedOptions::ZERO,
             xy: false,
             mode: AcqMode::Sample,
             rec_split: RecSplit::NONE,
@@ -240,7 +247,7 @@ impl Setup {
     /// data lane), which `TrigRegs::write` also sets as the source row, whatever the edge Source item says.
     pub fn trig_channel(&self) -> usize {
         if self.trig_qual.kind == TrigKind::Serial {
-            usize::from(crate::serial_rows::source_ch2(self.trig_qual.serial_opts()))
+            usize::from(crate::serial_rows::source_ch2(self.trig_decode.get()))
         } else {
             self.trig_source.index()
         }
@@ -263,6 +270,7 @@ impl Setup {
                 acq::trig_level(self.ch[src].pos, self.trig_level_px)
             },
             qual: self.trig_qual,
+            decode: self.trig_decode,
         }
     }
 }
@@ -461,8 +469,8 @@ mod tests {
         s.ch[1].pos = 0;
         s.trig_source = ChannelId::Ch1;
         s.trig_level_px = 12;
-        s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
-            .with_serial(SerialValue::default(), o);
+        s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
+        s.trig_decode = PackedOptions::new(o);
         s
     }
 

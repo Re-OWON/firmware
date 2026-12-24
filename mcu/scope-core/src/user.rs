@@ -724,7 +724,8 @@ impl UserSettings {
                     _ => ReadWrite::Either,
                 },
             };
-            c.trig_qual = c.trig_qual.with_serial(v, decode);
+            c.trig_qual = c.trig_qual.with_serial_value(v);
+            c.trig_decode = PackedOptions::new(decode);
         }
         if self.math() != 0 {
             c.on = crate::chan_math::ch_on_with_math(c.on, true); // `coerce_length` keeps 64K out of the values

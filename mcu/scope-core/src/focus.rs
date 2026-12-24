@@ -184,6 +184,8 @@ pub struct MenuChoices {
     pub trig_ac: bool,
     /// Trigger type, condition, time, band, holdoff (Setting TriggerType.. TriggerHoldoff).
     pub trig_qual: crate::acq::TrigQual,
+    /// The Measure > Decode options of the serial trigger (`Setup::trig_decode`).
+    pub trig_decode: crate::decode_menu::PackedOptions,
     /// HOR XY mode On.
     pub xy: bool,
     /// Acquire menu Acquisition (the setting: Sample, Peak, HiRes).

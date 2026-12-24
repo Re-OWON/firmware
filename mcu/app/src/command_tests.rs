@@ -869,8 +869,12 @@ fn can_id_trigger_survives_a_restart() {
     let before = App::new(Setup::default(), u);
     let after = restarted(before.saved_state());
     let q = after.user().trig_qual;
-    assert_eq!((protocol(q.serial_opts()), q.serial_value().id), (Protocol::Can, 0x123));
+    assert_eq!(
+        (protocol(after.user().trig_decode.get()), q.serial_value().id),
+        (Protocol::Can, 0x123)
+    );
     assert_eq!(q, before.user().trig_qual);
+    assert_eq!(after.user().trig_decode, before.user().trig_decode);
 }
 
 /// A record written before the decode options were in it loads as it did: every value, and the decode options in force stay

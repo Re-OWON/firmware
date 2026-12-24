@@ -18,6 +18,7 @@ fn menu_of(s: &Setup) -> AcqChoices {
         sweep: s.sweep,
         trig_ac: s.trig_ac,
         trig_qual: s.trig_qual,
+        trig_decode: s.trig_decode,
         xy: s.xy,
         mode: s.mode,
         lp: s.seg_lp.lp(),
@@ -675,8 +676,8 @@ fn serial_level_reference_is_the_engine_lane() {
     s.ch[0].pos = 25;
     s.ch[1].pos = -10;
     s.trig_source = fpgamap::channel::ChannelId::Ch1;
-    s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
-        .with_serial(Default::default(), dm::with_protocol(dm::DEFAULT, Protocol::I2c));
+    s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
+    s.trig_decode = dm::PackedOptions::new(dm::with_protocol(dm::DEFAULT, Protocol::I2c));
     assert_eq!(level_ref(&s, [50, -7]), -10, "DC: the data lane's position");
     s.trig_ac = true;
     assert_eq!(level_ref(&s, [50, -7]), -7, "AC: the data lane's mean");

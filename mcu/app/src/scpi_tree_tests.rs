@@ -1551,10 +1551,12 @@ fn serial_trigger_follows_the_staged_protocol() {
     // the protocol or the rate alone, no trigger command: the Setup follows
     b.run(":TRIG:SER:DATA 85");
     for m in [":DEC:TYPE CAN", ":DEC:TYPE UART", ":DEC:BAUD 19200"] {
-        let before = b.app.user().trig_qual;
+        let trigger = |s: &Setup| (s.trig_qual, s.trig_decode);
+        let before = trigger(b.app.user());
         b.run(m);
-        assert_ne!(b.app.user().trig_qual, before, "{m}");
-        assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual, "{m}");
+        assert_ne!(trigger(b.app.user()), before, "{m}");
+        let c = b.app.settings.choices();
+        assert_eq!(trigger(b.app.user()), (c.trig_qual, c.trig_decode), "{m}");
     }
     // I2C with CH2 off ends Mode Serial, in the menu and in the Setup
     b.run(":CH2:DISP OFF");
