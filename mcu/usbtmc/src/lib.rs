@@ -221,7 +221,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             None if pkt.is_empty() => return OutResult::Ok,
             None => {
                 if pkt.len() < HEADER || pkt[1] != !pkt[2] || pkt[1] == 0 {
-                    return OutResult::Stall;
+                    return self.refuse();
                 }
                 let tag = pkt[1];
                 let size = u32::from_le_bytes([pkt[4], pkt[5], pkt[6], pkt[7]]) as usize;
@@ -249,7 +249,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                         self.request = Some((tag, size));
                         return OutResult::Ok;
                     }
-                    _ => return OutResult::Stall,
+                    _ => return self.refuse(),
                 }
             }
         };
@@ -268,11 +268,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         rx.pad_left -= (data.len() - take).min(rx.pad_left);
         if rx.data_left > 0 {
             if short {
-                // the host ended the transfer before TransferSize: drop the message
-                self.rx = None;
-                self.input_len = 0;
-                self.overrun = false;
-                return OutResult::Stall;
+                // the host ended the transfer before TransferSize
+                return self.refuse();
             }
             self.rx = Some(rx);
             return OutResult::Ok;
@@ -288,6 +285,17 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             self.message_ready = true;
         }
         OutResult::Ok
+    }
+
+    /// A Bulk-OUT protocol error: the message under assembly is dropped, so its text never leads the next one. A
+    /// message complete before the refused transfer (a flushing one) stays.
+    fn refuse(&mut self) -> OutResult {
+        self.rx = None;
+        if !self.message_ready {
+            self.input_len = 0;
+            self.overrun = false;
+        }
+        OutResult::Stall
     }
 
     /// The complete program message waiting for execution (None while assembling, or after an input overrun:

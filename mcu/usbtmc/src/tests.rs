@@ -272,6 +272,45 @@ fn protocol_errors_stall() {
     assert_eq!(query(&mut t, 2, b"Q2", 4096), expected(2));
 }
 
+/// The first transfer of a message (no EOM) followed by a bad header: the started message goes with the refused
+/// transfer, the next command is executed alone.
+#[test]
+fn bad_header_drops_the_started_message() {
+    let mut bad_tag = out_transfer(2, b"Q3", true).remove(0);
+    bad_tag[2] = 0;
+    let mut bad_id = request(2, 10);
+    bad_id[0] = 126;
+    let short: &[u8] = &[1, 2, 3];
+    for started in [&b"*IDN?;"[..], &[b'x'; 200]] {
+        for refused in [&bad_tag[..], &bad_id, short] {
+            let mut t = T::new();
+            send(&mut t, out_transfer(1, started, false));
+            assert_eq!(t.bulk_out(refused), OutResult::Stall);
+            send(&mut t, out_transfer(3, b"Q2", true));
+            assert_eq!(t.message(), Some(&b"Q2"[..]));
+            execute(&mut t);
+            assert_eq!(query_reply(&mut t, 4), expected(2));
+        }
+    }
+}
+
+/// A bad header while a flushed response is read refuses that transfer only: the message that produces the response
+/// keeps its text and runs on.
+#[test]
+fn bad_header_keeps_the_flushing_message() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q3", true));
+    assert_eq!(t.respond(|_, sink| held(sink.write(b"ab"))), MessageStart::Started);
+    t.flush();
+    assert_eq!(t.bulk_out(&[1, 2, 3]), OutResult::Stall);
+    assert!(t.resume(|message, sink| {
+        assert_eq!(message, b"Q3");
+        ended(sink.write(b"c").is_ok())
+    }));
+    t.bulk_out(&request(2, 4096));
+    assert_eq!(read_transfer(&mut t).2, b"abc");
+}
+
 #[test]
 fn input_overrun() {
     let mut t = T::new();
