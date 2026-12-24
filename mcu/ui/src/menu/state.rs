@@ -903,7 +903,7 @@ impl Menu {
         for _ in 0..n {
             v = (v + step) % n;
             let off = match setting {
-                Setting::RecordLength => v as u8 == LENGTH_64K && !length_64k_allowed(&u.values()),
+                Setting::RecordLength => v as u8 == LENGTH_64K && !length_64k_allowed(&u.values(), u.math() != 0),
                 Setting::TriggerType => v as u8 == TrigKind::Serial as u8 && !u.serial_allowed(),
                 _ => false,
             };

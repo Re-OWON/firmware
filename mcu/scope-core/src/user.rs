@@ -188,18 +188,17 @@ pub fn serial_value(values: &[u8; SETTINGS]) -> u32 {
 pub const LENGTH_32K: u8 = 2;
 pub const LENGTH_64K: u8 = 3;
 
-/// 64K is offered: exactly one channel on and Acquisition Sample (a PEAK record holds at most 32768
-/// samples; crate::focus::depth_allowed).
-pub fn length_64k_allowed(values: &[u8; SETTINGS]) -> bool {
+/// 64K is offered: exactly one channel acquired (`math` = a Math option is on, it acquires both) and Acquisition not
+/// Peak (a PEAK record holds at most 32768 samples; crate::focus::depth_allowed).
+pub fn length_64k_allowed(values: &[u8; SETTINGS], math: bool) -> bool {
     let on = [values[Setting::Ch1Switch as usize] == 0, values[Setting::Ch2Switch as usize] == 0];
-    crate::focus::depth_allowed(on, crate::acq::Depth::K64, values[Setting::Acquisition as usize] == 1)
+    !math && crate::focus::depth_allowed(on, crate::acq::Depth::K64, values[Setting::Acquisition as usize] == 1)
 }
 
-/// Deep-depth a stored 64K with another channel count than one, or with Acquisition Peak, becomes
-/// 32K (the stored value: menu, SCPI DEPMem? and HEAD show 32K; turning the channel or Peak off again does not bring
-/// 64K back). true = changed.
-pub fn coerce_length(values: &mut [u8; SETTINGS]) -> bool {
-    let coerce = values[Setting::RecordLength as usize] == LENGTH_64K && !length_64k_allowed(values);
+/// A stored 64K that is not allowed (`length_64k_allowed`) becomes 32K (the stored value: menu, SCPI DEPMem? and HEAD
+/// show 32K; turning the channel, Math or Peak off again does not bring 64K back). true = changed.
+pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
+    let coerce = values[Setting::RecordLength as usize] == LENGTH_64K && !length_64k_allowed(values, math);
     if coerce {
         values[Setting::RecordLength as usize] = LENGTH_32K;
     }
@@ -386,12 +385,13 @@ impl UserSettings {
 
     /// The rules between the values, applied after every change of them: Acquisition ETS uses the Hold buffer, so it
     /// sets Hold to Normal (`set_hold` is the other direction); a refused 64K becomes 32K, a refused Mode Serial Edge.
-    #[inline(never)] // two callers (size: one copy)
+    #[inline(never)] // three callers (size: one copy)
     fn normalize(&mut self) {
         if self.ets() {
             self.run_bits &= !HOLD_MASK;
         }
-        coerce_length(&mut self.values);
+        let math = self.math() != 0;
+        coerce_length(&mut self.values, math);
         coerce_serial(self);
     }
 
@@ -457,6 +457,7 @@ impl UserSettings {
     pub fn set_math(&mut self, v: u8) {
         let v = if (v as usize) < crate::chan_math::MATH_OPTIONS.len() { v } else { 0 };
         self.math_bits = (self.math_bits & !MATH_MASK) | v;
+        self.normalize();
     }
 
     /// The Math LPF cutoff option (chan_math::CUTOFF_OPTIONS index); runtime only (not saved); used while Math is an LPF.
@@ -611,8 +612,7 @@ impl UserSettings {
     }
 
     /// The acquisition choices of the values (`choices`).
-    /// Math on forces both channels on (chan_math::ch_on_with_math: the stream reads both lanes), the depth
-    /// coerced again for two channels.
+    /// Math on forces both channels on (chan_math::ch_on_with_math: the stream reads both lanes).
     pub fn choices(&self) -> MenuChoices {
         self.choices_of(&self.values, self.decode)
     }
@@ -662,8 +662,7 @@ impl UserSettings {
         c.invert = [self.invert(0) == 1, self.invert(1) == 1];
         c.segments = self.seg_choice();
         if self.math() != 0 {
-            c.on = crate::chan_math::ch_on_with_math(c.on, true);
-            c.depth = coerce_depth(c.on, c.depth, c.mode.is_peak());
+            c.on = crate::chan_math::ch_on_with_math(c.on, true); // `coerce_length` keeps 64K out of the values
         }
         c
     }
@@ -760,6 +759,7 @@ mod measure_mask_tests {
 #[cfg(test)]
 mod exclusion_tests {
     use super::*;
+    use crate::acq::Depth;
     use crate::hold::{ACQ_ETS, HOLD_OPTIONS};
 
     /// `steps` random changes through every writer of the choices; `check` sees the record after each one.
@@ -831,5 +831,31 @@ mod exclusion_tests {
         v[Setting::Acquisition as usize] = ACQ_ETS;
         u.set_values(&v, &max);
         assert_eq!((u.ets(), u.hold()), (true, 0));
+    }
+    /// The stored record length is the one that runs: 64K only with one acquired channel (Math acquires both) and no Peak.
+    #[test]
+    fn stored_length_is_the_acquired_length() {
+        random_changes(20_000, |u, at| {
+            let on = u.acq_on();
+            let k64 = u.get(Setting::RecordLength) == LENGTH_64K;
+            assert!(!k64 || u.math() == 0, "{at}: 64K with Math on");
+            assert!(!k64 || on[0] != on[1], "{at}: 64K with channels {on:?}");
+            assert_eq!(choices(&u.values()).depth, u.choices().depth, "{at}");
+        });
+    }
+
+    /// Math on at 64K stores 32K; Math off again keeps it, as a channel switched off again does.
+    #[test]
+    fn math_on_stores_32k() {
+        let mut u = UserSettings::new();
+        u.set(Setting::Ch2Switch, 1);
+        u.set(Setting::RecordLength, LENGTH_64K);
+        assert_eq!(u.choices().depth, Depth::K64);
+        u.set_math(1);
+        assert_eq!((u.get(Setting::RecordLength), u.choices().depth), (LENGTH_32K, Depth::K32));
+        u.set(Setting::RecordLength, LENGTH_64K);
+        assert_eq!(u.get(Setting::RecordLength), LENGTH_32K, "refused while Math is on");
+        u.set_math(0);
+        assert_eq!(u.get(Setting::RecordLength), LENGTH_32K);
     }
 }

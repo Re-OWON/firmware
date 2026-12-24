@@ -1043,6 +1043,21 @@ fn acquire_lpass_set_query() {
     b.no_error();
 }
 
+/// Math acquires both channels: with one channel on, 64K is refused and the query and HEAD name the record that runs.
+#[test]
+fn depth_64k_with_math_on() {
+    let mut b = Bench::new();
+    b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
+    b.no_error();
+    b.app.settings.set_math(1);
+    assert_eq!(b.run(":ACQuire:DEPMem?"), "32K", "Math on at 64K");
+    b.run(":ACQuire:DEPMem 64K");
+    assert!(b.err().starts_with("-224,"), "refused with Math on");
+    b.run(":DISPlay:MENutime 5S");
+    b.no_error();
+    assert_eq!((b.run(":ACQuire:DEPMem?").as_str(), b.app.user.depth), ("32K", Depth::K32));
+}
+
 /// Deep-depth `:ACQuire:DEPMem 64K` only with exactly one channel on (else -224, value unchanged); at 64K
 /// switching CH2 on stores 32K (DEPMem? and HEAD answer 32K), switching it off again keeps 32K.
 #[test]

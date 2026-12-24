@@ -771,8 +771,8 @@ fn acquisition_peak_choice_and_64k_cap() {
     k.set(Setting::RecordLength, LENGTH_64K);
     let mut v = k.values();
     v[Setting::Acquisition as usize] = 1;
-    assert!(coerce_length(&mut v) && v[Setting::RecordLength as usize] == LENGTH_32K);
-    assert!(!length_64k_allowed(&v));
+    assert!(coerce_length(&mut v, false) && v[Setting::RecordLength as usize] == LENGTH_32K);
+    assert!(!length_64k_allowed(&v, false));
 }
 
 /// System > System, the one page (Shutdown F1, About F2, Upgrade F3) at `t`..`t + 10`.
