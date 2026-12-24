@@ -6,6 +6,7 @@ use crate::pass::battery::{set_update_flag, BatterySource};
 use crate::pass::state::{store, time, PowerState, UiState};
 use crate::spi1_flash::Spi1Error;
 use crate::{clock, msc, status_page, Hw};
+use app::flashwin::last_image_runs;
 use files::fpga_update::{ConfigFlash, Step, Update, WriteError};
 use files::package::{finish_update, Finish};
 use fpgamap::image::read_ready;
@@ -127,13 +128,13 @@ pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static
     (done, armed)
 }
 
-/// The note of `finish`. With slot A open the power key and the auto power-off are refused, without
-/// a time limit, until the console tool has repaired the slot or an update at a later start has
-/// (`app::flashwin`): the running FPGA is the way to repair it. The low-battery switch-off is not
-/// refused.
+/// The note of `finish`. With slot A open after a restart the power key and the auto power-off are
+/// refused, without a time limit, until the slot is repaired (`app::flashwin`): the running FPGA is
+/// the way to repair it. After a power-on they work (`last_image_runs`). The low-battery switch-off
+/// is not refused.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn report((done, armed): (Finish, bool), ui: &mut UiState, power: &mut PowerState, ms: u32) {
+pub(crate) fn report((done, armed): (Finish, bool), hw: &mut Hw, ui: &mut UiState, power: &mut PowerState) {
     use ui::note::FpgaUpdate;
     let why = match done {
         Finish::Absent if armed => FpgaUpdate::NoFile,
@@ -145,9 +146,10 @@ pub(crate) fn report((done, armed): (Finish, bool), ui: &mut UiState, power: &mu
         Finish::Ours(Update::BatteryLow) => FpgaUpdate::BatteryLow,
         Finish::Ours(Update::Failed) => FpgaUpdate::NotWritten,
         Finish::Ours(Update::SlotAOpen) => {
-            power.slot_a_window.image_missing();
-            FpgaUpdate::Broken
+            let last_runs = last_image_runs(hw.reset_flags, read_ready(&mut hw.fpga) == 1);
+            power.slot_a_window.image_missing(last_runs);
+            if last_runs { FpgaUpdate::Broken } else { FpgaUpdate::Missing }
         }
     };
-    ui.note.fpga_update(ms, why);
+    ui.note.fpga_update(hw.uptime.ms() as u32, why);
 }
