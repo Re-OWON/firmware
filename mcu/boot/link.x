@@ -16,7 +16,7 @@ SECTIONS
 {
   /*@PLACED_FIRST@*/
   .vectors ORIGIN(FLASH) : { KEEP(*(.boot_vectors)) } > FLASH
-  /* the fixed address the reset stub continues at (its STOCK_RESET = 0x08000145): our start-up code sits there */
+  /* the fixed address the reset stub (src/reset_stub.S) branches to: our start-up code sits there */
   .start ORIGIN(FLASH) + 0x144 : { KEEP(*(.boot_start)) } > FLASH
   .stub : ALIGN(4) { KEEP(*(.text)) } > FLASH
   .text : ALIGN(4) { *(.text.*) } > FLASH
