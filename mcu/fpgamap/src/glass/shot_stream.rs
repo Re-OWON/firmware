@@ -16,9 +16,7 @@ use crate::Bus;
 use crate::glass::lines::{self, END_MAX, HEX, Out, dec3};
 #[cfg(any(test, feature = "host-collect"))]
 mod collect;
-use crate::glass::readback::{
-    READY_TIMEOUT_US, ReadBack, SETTLE_MS, WINDOW_PIXELS, WINDOWS, Window,
-};
+use crate::glass::readback::{SETTLE_MS, WINDOW_PIXELS, WINDOWS, Window, read_window};
 use crate::glass::{HEIGHT, WIDTH};
 #[cfg(any(test, feature = "host-collect"))]
 pub use collect::*;
@@ -180,12 +178,11 @@ pub fn capture(
 ) -> Result<(), (usize, Abort)> {
     port.kick();
     wait_us(SETTLE_MS * 1000);
-    let mut rb = ReadBack::new();
     let mut enc = Encoder::new();
     for window in 0..WINDOWS {
         port.kick();
         let reader = |_, w| enc.pixel(w, &mut |b: &[u8]| port.send(b));
-        match rb.window(bus, window * WINDOW_PIXELS, wait_us, READY_TIMEOUT_US, reader) {
+        match read_window(bus, window * WINDOW_PIXELS, wait_us, reader) {
             Window::Read => {}
             Window::Timeout => return Err((enc.row(), Abort::Ready)),
             Window::Stopped => return Err((enc.row(), Abort::Host)),

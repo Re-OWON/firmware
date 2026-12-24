@@ -232,7 +232,7 @@ SECTIONS
     *(.rodata.*2ui10event_list* .rodata.*10scope_core12decode_table*);
     /* generic fns (mangled _RINv..., instantiated in fw): formerly .text.slow attributes; the per-module patterns above
        were generated from the non-generic symbols and missed them */
-    *(.text.*_7fpgamap5glass7display15capture_compare* .text.*_7fpgamap6window17screen_points_cut*
+    *(.text.*_7fpgamap5glass12shot_compare15capture_compare* .text.*_7fpgamap6window17screen_points_cut*
       .text.*_7fpgamap6window11screen_take*
       .text.*_7fpgamap7spi1bus6sample* .text.*_7fpgamap7spi1bus10write_gate*);
     /* fpgamap::shadow::pops::capture_run_means is HOT (no pattern here): once per take, three to four takes per FFT run */

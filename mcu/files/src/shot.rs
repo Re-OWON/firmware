@@ -17,7 +17,6 @@ use fat::{Entry, Sector, Volume};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 
 use fpgamap::Bus;
-use fpgamap::glass::readback::READY_TIMEOUT_US;
 use fpgamap::glass::shot::{FILE_BYTES, FILE_CLUSTERS, Poll, Shot};
 
 /// Which step of a cluster failed.
@@ -187,8 +186,7 @@ impl ShotIo {
             Poll::Cluster(c) => {
                 let shot = &mut self.shot;
                 let r = drive.lend(|d, sector: &mut Sector| {
-                    shot.fill(fpga, c, sector, &wait_us, READY_TIMEOUT_US)
-                        .map_err(|_| ClusterError::Capture)?;
+                    shot.fill(fpga, c, sector, &wait_us).map_err(|_| ClusterError::Capture)?;
                     o.volume
                         .write_cluster(d, o.name, &o.entry, c, sector)
                         .map_err(|_| ClusterError::Write)

@@ -9,7 +9,7 @@
 
 use crate::Bus;
 pub use crate::glass::readback::SETTLE_MS;
-use crate::glass::readback::{PIXELS, ReadBack, WINDOW_PIXELS, Window};
+use crate::glass::readback::{PIXELS, WINDOW_PIXELS, Window, read_window};
 use crate::glass::{HEIGHT, WIDTH};
 
 pub const SECTOR: usize = 4096;
@@ -77,8 +77,6 @@ pub struct Shot {
     state: State,
     /// Next cluster number.
     next: u32,
-    /// The capture's handshake statistics (CDC `SAVE` line).
-    pub readback: ReadBack,
 }
 
 impl Default for Shot {
@@ -94,7 +92,7 @@ fn screen_pixel(f: usize) -> usize {
 
 impl Shot {
     pub const fn new() -> Self {
-        Shot { state: State::Idle, next: 0, readback: ReadBack::new() }
+        Shot { state: State::Idle, next: 0 }
     }
 
     pub fn active(&self) -> bool {
@@ -143,15 +141,14 @@ impl Shot {
         }
     }
 
-    /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). `wait_us` busy-waits; `ready_timeout_us`
-    /// bounds one window's 0x64 wait. On a timeout the shot has failed.
+    /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). `wait_us` busy-waits. A window
+    /// whose 0x64 wait times out (READY_TIMEOUT_US) fails the shot.
     pub fn fill(
         &mut self,
         bus: &mut impl Bus,
         n: u32,
         out: &mut Sector,
         wait_us: impl Fn(u32),
-        ready_timeout_us: u32,
     ) -> Result<(), Error> {
         out.fill(0);
         let base = n as usize * SECTOR;
@@ -178,8 +175,7 @@ impl Shot {
                 }
                 true
             };
-            if self.readback.window(bus, start, &wait_us, ready_timeout_us, scatter) != Window::Read
-            {
+            if read_window(bus, start, &wait_us, scatter) != Window::Read {
                 self.state = State::Failed(Error::Timeout(n as u8));
                 return Err(Error::Timeout(n as u8));
             }

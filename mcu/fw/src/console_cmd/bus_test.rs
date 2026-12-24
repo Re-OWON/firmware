@@ -2,10 +2,9 @@
 //! normal timing) and its reply (cold: memory.x slow block by module pattern).
 use crate::console_cmd::screen::finish_running_sweep;
 use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState};
-use crate::{Hw, console_cmd, display, dma};
+use crate::{Hw, console_cmd, display, dma, shot_compare};
 use console::Line;
 use console::reply::screen as reply;
-use fpgamap::glass::readback::READY_TIMEOUT_US;
 
 /// XW: the bus write test on the v3 image after the running sweep ends; the reply lists its
 /// counters.
@@ -136,8 +135,8 @@ fn draw_random_codes(f: &mut ui::Frame, seed: u32, n: u8) {
 }
 
 /// Per frame, random overlay codes (xorshift32 per (seed, frame, band), so the compare re-renders
-/// the same pixels) uploaded at `t.dset`, then read back by display::capture_compare at the normal
-/// write timing; ends on the normal timing.
+/// the same pixels) uploaded at `t.dset`, then read back by shot_compare::capture_compare at
+/// the normal write timing; ends on the normal timing.
 // Cold (setting change / SCPI / test path): own section, kept out of the fast-flash hot patterns
 // (see fw/memory.x).
 pub(crate) fn bus_write_test(
@@ -213,25 +212,24 @@ pub(crate) fn bus_write_test(
             }
             r.upload_cycles = r.upload_cycles.wrapping_add(clock.now_cycles().wrapping_sub(t0));
         }
-        let c = display::capture_compare(
+        let c = shot_compare::capture_compare(
             &mut *fpga,
             frame,
             &mut draw,
             |us| clock.wait_us(us),
-            READY_TIMEOUT_US,
             0,
             &mut *kick,
             None,
         );
         kick();
-        if c.mismatched != 0 || c.ready_timeouts != 0 {
+        if c.mismatched != 0 || !c.complete {
             r.bad_frames += 1;
             if r.first.is_none() {
                 r.first = c.first.map(|(x, y, got, exp)| (n, x, y, got, exp));
             }
         }
         r.mismatched += c.mismatched as u32;
-        r.timeouts += c.ready_timeouts as u32;
+        r.timeouts += u32::from(!c.complete);
         r.shift_prev += c.shift_prev as u32;
         r.shift_next += c.shift_next as u32;
     }

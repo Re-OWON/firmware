@@ -223,7 +223,7 @@ grammar! {
     XW: rest(b"XW ", b"ERR XW <dset 4..10> <frames 1..2> [<seed>] [N|D]") =>
         Action::Screen(ScreenCmd::BusWriteTest(bus_write_test(arg)?)),
     #[cfg(feature = "debug-deep")]
-    SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::display::MAX_PACE_US, b"ERR pace 0..10 us") =>
+    SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::shot_compare::MAX_PACE_US, b"ERR pace 0..10 us") =>
         Action::Screen(ScreenCmd::Shot(n)),
     // Scpi (`SCPI <msg>`: the message is `Console::scpi_message`)
     #[cfg(feature = "debug-cmds")]

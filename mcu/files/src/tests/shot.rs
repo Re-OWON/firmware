@@ -6,7 +6,7 @@ use fpgamap::glass::shot::{FILE_BYTES, Shot};
 use fpgamap::readout::Holder;
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 
-/// How the 0x64 ready of the glass read-back answers (protocol: fpgamap::glass::readback::ReadBack::window).
+/// How the 0x64 ready of the glass read-back answers (protocol: fpgamap::glass::readback::read_window).
 #[derive(Clone, Copy, PartialEq)]
 enum Ready {
     /// 0 for the first read (the capture runs), then 1.
@@ -74,7 +74,7 @@ fn bmp() -> Vec<u8> {
     let mut out = Vec::new();
     for n in 0..FILE_BYTES.div_ceil(SECTOR) {
         let mut s = [0u8; fat::SECTOR];
-        shot.fill(&mut b, n, &mut s, |_| {}, fpgamap::glass::readback::READY_TIMEOUT_US).unwrap();
+        shot.fill(&mut b, n, &mut s, |_| {}).unwrap();
         out.extend_from_slice(&s);
     }
     out.truncate(FILE_BYTES as usize);

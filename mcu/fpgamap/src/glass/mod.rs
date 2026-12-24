@@ -1,7 +1,7 @@
 //! The glass: everything between the overlay frame and the LCD that talks to FPGA registers or models what the FPGA
 //! shows, without drawing a pixel itself (the drawing is the `ui` crate, which depends on fpgamap, never the reverse):
-//! - `display`: overlay upload (0x03 / 0x01), palette (0xC0..), backlight (0xAD), progress bar (0x7D), screen-capture
-//!   compare and raw pixel read;
+//! - `display`: overlay upload (0x03 / 0x01), palette (0xC0..), backlight (0xAD), progress bar (0x7D);
+//! - `shot_compare`: the SHOT? read-back compare against the overlay and the PIX? raw pixel read;
 //! - `readback`: the 0x60..0x64 read-back of the glass (windows of 1,920 pixels, ready handshake);
 //! - `shot` (BMP file target), `shot_stream` (USB console target), `frame_dump` (FRAME? lines), both with their host collector behind the `host-collect` feature (`lines` = the framing they share);
 //! - `compose` / `trace_compare`: the MCU's own model of the composite picture and the span read-back check.
@@ -16,6 +16,7 @@ pub mod frame_dump;
 pub mod lines;
 pub mod readback;
 pub mod shot;
+pub mod shot_compare;
 pub mod shot_stream;
 pub mod trace_compare;
 

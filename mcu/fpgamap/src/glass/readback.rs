@@ -1,6 +1,6 @@
-//! FPGA read-back of the glass (screenshot source, registers 0x60-0x64, display.rs register notes):
+//! FPGA read-back of the glass (screenshot source, registers 0x60-0x64):
 //! the one read loop of every screenshot target (shot.rs = flash BMP file, shot_stream.rs = usb
-//! console stream) and of the SHOT? / PIX? diagnostics (display.rs). Sequence: SETTLE_MS, then per
+//! console stream) and of the SHOT? / PIX? diagnostics (shot_compare.rs). Sequence: SETTLE_MS, then per
 //! window: start pixel -> 0x61 (low 16) / 0x62 (bit 16), 0x60 = 1, the 0x64 ready handshake,
 //! WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular). A window's
 //! words stay in the FPGA until the next 0x60 strobe, so a slow reader (USB back-pressure) only
@@ -42,46 +42,29 @@ pub enum Window {
     Stopped,
 }
 
-/// Read-back of one capture (the window reads keep no state).
-pub struct ReadBack {}
-
-impl Default for ReadBack {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ReadBack {
-    pub const fn new() -> Self {
-        ReadBack {}
-    }
-
-    /// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words
-    /// in order to `reader(i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop. `wait_us` busy-waits,
-    /// `ready_timeout_us` bounds the 0x64 wait.
-    pub fn window(
-        &mut self,
-        bus: &mut impl Bus,
-        start: usize,
-        wait_us: &dyn Fn(u32),
-        ready_timeout_us: u32,
-        mut reader: impl FnMut(usize, u16) -> bool,
-    ) -> Window {
-        SHOT_ADDR.write(bus, start as u32);
-        bus.strobe_word(SHOT_STROBE, 1);
-        let mut waited = 0;
-        while bus.read_row(SHOT_READY) == 0 {
-            if waited >= ready_timeout_us {
-                return Window::Timeout;
-            }
-            wait_us(1);
-            waited += 1;
+/// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words
+/// in order to `reader(i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop. `wait_us`
+/// busy-waits, READY_TIMEOUT_US bounds the 0x64 wait.
+pub fn read_window(
+    bus: &mut impl Bus,
+    start: usize,
+    wait_us: &dyn Fn(u32),
+    mut reader: impl FnMut(usize, u16) -> bool,
+) -> Window {
+    SHOT_ADDR.write(bus, start as u32);
+    bus.strobe_word(SHOT_STROBE, 1);
+    let mut waited = 0;
+    while bus.read_row(SHOT_READY) == 0 {
+        if waited >= READY_TIMEOUT_US {
+            return Window::Timeout;
         }
-        for i in 0..WINDOW_PIXELS {
-            if !reader(i, bus.pop(SHOT_FIFO)) {
-                return Window::Stopped;
-            }
-        }
-        Window::Read
+        wait_us(1);
+        waited += 1;
     }
+    for i in 0..WINDOW_PIXELS {
+        if !reader(i, bus.pop(SHOT_FIFO)) {
+            return Window::Stopped;
+        }
+    }
+    Window::Read
 }

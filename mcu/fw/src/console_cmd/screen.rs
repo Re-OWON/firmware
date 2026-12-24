@@ -11,10 +11,9 @@ use crate::pass::state::{
 };
 use crate::pass::timers::brightness;
 use crate::pass::usb_io::pass_drive_step;
-use crate::{Hw, acquire, clock, display, shot_io};
+use crate::{Hw, acquire, clock, shot_compare, shot_io};
 use console::reply::screen as reply;
 use console::{Action, Line, ScreenCmd, lit, reply_lit};
-use fpgamap::glass::readback::READY_TIMEOUT_US;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 
@@ -125,7 +124,7 @@ fn pixels_query(out: &mut Line, hw: &mut Hw, start: u32) {
     let clock = hw.clock;
     let wait_us = |us: u32| clock.wait_us(us);
     let mut words = [0u16; 16];
-    let ready = display::read_pixels(&mut hw.fpga, start, &mut words, wait_us, READY_TIMEOUT_US);
+    let ready = shot_compare::read_pixels(&mut hw.fpga, start, &mut words, wait_us);
     out.say(reply::pix(start, &words, ready));
 }
 
@@ -150,12 +149,11 @@ fn shot_compare(
     let mut link = held_usb!(usb, hw);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
-    let r = display::capture_compare(
+    let r = shot_compare::capture_compare(
         &mut hw.fpga,
         ui.frame,
         &mut draw,
         |us| hw.clock.wait_us(us),
-        READY_TIMEOUT_US,
         pace_us,
         &mut || link.serve(),
         None,

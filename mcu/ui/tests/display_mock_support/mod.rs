@@ -4,6 +4,7 @@ extern crate std;
 use fpga_model::{Behaviour, Written};
 use fpgamap::Bus as _;
 use fpgamap::glass::display::*;
+use fpgamap::glass::shot_compare::*;
 use fpgamap::regs::addr::{
     BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO,
     SHOT_READY, SHOT_STROBE,
@@ -142,7 +143,6 @@ pub fn shot(m: &Mock, draw: fn(&mut Frame)) -> (ShotCompare, u32) {
         &mut *band,
         &mut |b| draw(b),
         |us| m.borrow_mut().wait(us),
-        50_000,
         0,
         &mut || kicks.set(kicks.get() + 1),
         None,

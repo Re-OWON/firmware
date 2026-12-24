@@ -12,11 +12,11 @@ pub fn screen(n: usize, name: &str, words: usize, us: u32) -> impl ReplyText + '
     })
 }
 
-/// `SHOT match .. first ..` (fpgamap::glass::display::ShotCompare) as the record `%SHOT <match> <mismatch> <key> <timeouts> <prev> <next>
+/// `SHOT match .. first ..` (fpgamap::glass::shot_compare::ShotCompare) as the record `%SHOT <match> <mismatch> <key> <timeouts> <prev> <next>
 /// <first: 0|1 x y got exp>`.
-pub fn shot(r: &fpgamap::glass::display::ShotCompare) -> impl ReplyText + '_ {
+pub fn shot(r: &fpgamap::glass::shot_compare::ShotCompare) -> impl ReplyText + '_ {
     raw::rec("SHOT", move |o| {
-        o.ws(&[r.matched, r.mismatched, r.key, r.ready_timeouts, r.shift_prev, r.shift_next]);
+        o.ws(&[r.matched, r.mismatched, r.key, u32::from(!r.complete), r.shift_prev, r.shift_next]);
         o.first4(r.first);
     })
 }
@@ -215,12 +215,12 @@ mod tests {
     use super::*;
     use crate::reply::text;
 
-    fn compare(m: u32) -> fpgamap::glass::display::ShotCompare {
-        fpgamap::glass::display::ShotCompare {
+    fn compare(m: u32) -> fpgamap::glass::shot_compare::ShotCompare {
+        fpgamap::glass::shot_compare::ShotCompare {
             matched: m,
             mismatched: m,
             key: m,
-            ready_timeouts: m,
+            complete: m == 0,
             shift_prev: m,
             shift_next: m,
             first: Some((u16::MAX, u16::MAX, u16::MAX, u16::MAX)),
@@ -251,9 +251,9 @@ mod tests {
     fn shot_text_and_worst_case() {
         let mut c = compare(5);
         c.first = None;
-        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 5 5 5 0 0 0 0 0\r\n");
+        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 1 5 5 0 0 0 0 0\r\n");
         c.first = Some((3, 4, 0xf800, 0x07e0));
-        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 5 5 5 1 3 4 f800 7e0\r\n");
+        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 1 5 5 1 3 4 f800 7e0\r\n");
         text(shot(&compare(u32::MAX)));
     }
 

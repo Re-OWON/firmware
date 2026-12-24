@@ -10,6 +10,7 @@ mod test_record;
 use display_mock_support::*;
 use fpgamap::Bus as _;
 use fpgamap::glass::display::*;
+use fpgamap::glass::shot_compare::*;
 use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_STROBE};
 use std::boxed::Box;
 use std::string::String;
@@ -117,7 +118,7 @@ fn capture_compare_clean_composite_matches_every_overlay_pixel() {
         let m = mock(&f);
         let (r, kicks) = shot(&m, draw);
         let key = key_pixels(&f);
-        assert_eq!((r.mismatched, r.ready_timeouts, r.key), (0, 0, key), "{name}");
+        assert_eq!((r.mismatched, u32::from(!r.complete), r.key), (0, 0, key), "{name}");
         assert_eq!(r.matched + r.key, PIXELS as u32, "{name}");
         // One per window, and one per 64 pixels: the firmware serves USB in it during the seconds of a compare.
         assert_eq!(kicks, 40 + PIXELS as u32 / 64, "{name}");
@@ -130,9 +131,9 @@ fn never_ready_stops_with_one_timeout() {
     let m = mock(&f);
     m.borrow_mut().never_ready = true;
     let (r, kicks) = shot(&m, ui::main_screen::reference);
-    assert_eq!((r.ready_timeouts, r.matched, r.mismatched, kicks), (1, 0, 0, 1));
+    assert_eq!((u32::from(!r.complete), r.matched, r.mismatched, kicks), (1, 0, 0, 1));
     let mut out = [0u16; 16];
-    assert!(!read_pixels(&mut &m, 0, &mut out, |us| m.borrow_mut().wait(us), 50_000));
+    assert!(!read_pixels(&mut &m, 0, &mut out, |us| m.borrow_mut().wait(us)));
 }
 
 #[test]
@@ -141,7 +142,7 @@ fn read_pixels_returns_the_window_from_start() {
     let m = mock(&f);
     let mut out = [0u16; 16];
     let start = 230 * WIDTH + 140;
-    assert!(read_pixels(&mut &m, start as u32, &mut out, |us| m.borrow_mut().wait(us), 50_000));
+    assert!(read_pixels(&mut &m, start as u32, &mut out, |us| m.borrow_mut().wait(us)));
     assert_eq!(&out[..], &m.borrow().composite[start..start + 16]);
 }
 
@@ -170,7 +171,7 @@ fn run_shot(
                     skipped = None; // not written (MSC busy): must come again
                     continue;
                 }
-                s.fill(&mut { m }, n, &mut sector, |us| m.borrow_mut().wait(us), 50_000)?;
+                s.fill(&mut { m }, n, &mut sector, |us| m.borrow_mut().wait(us))?;
                 assert_eq!(file.len(), n as usize * SECTOR, "clusters strictly in order");
                 file.extend_from_slice(&sector);
                 s.written();
