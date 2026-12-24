@@ -2,6 +2,7 @@
 //! The reply text is `console::reply::record` (plain values in, text pinned by the host tests there).
 use crate::acquire::RecordView;
 use crate::Hw;
+use crate::uptime::Uptime;
 use console::{Action, RecordCmd};
 use crate::pass::state::{AcqState, Pending, time};
 use fpgamap::start::Setup;
@@ -142,10 +143,10 @@ fn take_ready(bus: &mut impl Bus, setup: &Setup, win: &Window, clock: crate::clo
     let (acq, roll) = (setup.acq(), setup.roll());
     let mut at = setup.place();
     window::write(bus, win, at);
-    let t0 = clock.now_cycles();
+    let waited = Uptime::new(clock.now_cycles());
     window::take(bus, claim);
     loop {
-        wait_ready(bus, clock, kick, t0, acq.ready_deadline_ms())?;
+        wait_ready(bus, clock, kick, &waited, acq.ready_deadline_ms())?;
         if let Some(part) = take::placed_part(bus, &acq, roll, win, &mut at) {
             return Ok(part);
         }
@@ -153,11 +154,13 @@ fn take_ready(bus: &mut impl Bus, setup: &Setup, win: &Window, clock: crate::clo
 }
 
 /// Wait for the take's READY (`window::ready`) with the kick; Err past `deadline_ms` (the caller releases the take).
+/// `waited` counts from the take in 64 bit: the deadline can be 60 s, the cycle counter wraps every 35.8 s.
 #[cfg_attr(target_os = "none", optimize(size))]
-fn wait_ready(bus: &mut impl Bus, clock: crate::clock::Clock, kick: &mut dyn FnMut(), t0: u32, deadline_ms: u32) -> Result<(), &'static str> {
+fn wait_ready(bus: &mut impl Bus, clock: crate::clock::Clock, kick: &mut dyn FnMut(), waited: &Uptime, deadline_ms: u32) -> Result<(), &'static str> {
     while !window::ready(bus) {
         kick();
-        if clock.us_since(t0) >= deadline_ms * 1000 {
+        waited.update(clock.now_cycles());
+        if waited.ms() >= u64::from(deadline_ms) {
             return Err("READY timeout");
         }
     }
@@ -189,7 +192,7 @@ pub(super) struct RecordDump {
 }
 
 /// A take of the held record on one lane: `display` = the display window (Window::at, the shadow's display pops),
-/// else the record window (full depth from the record start; Measure = its first MEASURE_MAX_POPS). Keeps codes
+/// else the record window (full depth from the record start). Keeps codes
 /// DUMP_PAGE * page.. of it.
 #[cfg_attr(target_os = "none", optimize(size))]
 fn dump_take(fpga: &mut impl Bus, setup: &Setup, lane: u8, display: bool, page: u16, clock: crate::clock::Clock, kick: &mut dyn FnMut(), rec: RecordView, claim: &mut fpgamap::readout::Claim<'_>) -> Result<RecordDump, &'static str> {
@@ -197,14 +200,15 @@ fn dump_take(fpga: &mut impl Bus, setup: &Setup, lane: u8, display: bool, page: 
     let acq = setup.acq();
     let shown = fpgamap::start::display_window(setup, &rec);
     let win = if display { shown } else { take::record_window(acq.depth.samples()) };
-    // the window itself: `win.win_len` points are drained below
+    // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of a 64K record).
+    let points = if display { shown.win_len as usize } else { acq.depth.samples() as usize };
     let result = take_ready(bus, setup, &win, clock, kick, claim);
     let mut out = RecordDump { depth: acq.depth.samples(), shown, n: 0, crc: 0, page: [0; console::DUMP_PAGE], got: 0 };
     if result.is_ok() {
         let first = page as usize * console::DUMP_PAGE;
         let ch = lane as usize & 1;
         let mut st = TakeStats::new();
-        drain_points(bus, setup.place().single, win.win_len as usize, |lanes| {
+        drain_points(bus, setup.place().single, points, |lanes| {
             let i = st.n as usize;
             if i >= first && i < first + console::DUMP_PAGE {
                 out.page[i - first] = lanes[ch];
