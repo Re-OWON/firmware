@@ -7,11 +7,31 @@
 //! the boot sector; a FAT block that frees the file or `SYSTEM`, ends the file's chain or leads a
 //! chain to either; the root block and the first cluster of `SYSTEM` when the entry they hold of
 //! `SYSTEM` or of the file changes in name, kind or cluster and size. A delete, a rename, a move,
-//! a copy over the file and a format all change one of these. Verdicts depend on the block and on
+//! a copy over the file and a format all change one of these.
+//!
+//! Refused as well: a FAT block, or a directory block from the start of the root to the entry of
+//! `SYSTEM` or from the start of `SYSTEM` to the entry of the file, whose head `recover` would take
+//! for a write of our own that was cut (`journal::whole`, the one definition). The next boot would
+//! write the image of a journal record there, and a PC can write such a record too; an empty first
+//! entry hides the file at once. The bytes compared, and why an ordinary PC never breaks them:
+//! - FAT, bytes 0 to 2: the media byte (F0, F8) and the ones behind it are written by a format only.
+//!   The top two bits of byte 2 are free: the marks "in use" and "disk errors".
+//! - Directory, first entry, byte 0: zero ends the directory, and `SYSTEM` or the file comes behind
+//!   it; a delete writes E5. Bytes 1 to 10: a name has no character below the space.
+//! - Byte 11: the top two attribute bits are reserved, always 0; `.` is always a directory.
+//! - Bytes 20 and 21: the high half of the cluster, 0 on FAT12. In a part of a long name instead
+//!   bytes 12, 26 and 27: type and cluster, always 0.
+//!
+//! A zero as the first byte of any entry in front of the entry of `SYSTEM` (root) or of the file
+//! (first cluster of `SYSTEM`) is refused in every block of that range: `lookup` ends at it and the
+//! file is hidden, as by an empty first entry. 0xE5 (deleted) stays, a PC writes it on a delete.
+//!
+//! Verdicts depend on the block and on
 //! bytes of the flash that these rules keep, so the order of the writes does not matter.
 //!
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
+use crate::journal::whole;
 use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_VOLUME, ENTRY, FAT12_EOC_MIN, SECTOR};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
@@ -65,13 +85,24 @@ impl TableGuard {
     pub fn check(&self, block: u32, new: &Sector, read: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Verdict {
         let v = &self.volume;
         let addr = block * SECTOR as u32;
-        if addr >= v.fat && addr < v.root && (addr - v.fat) % v.fat_stride() == 0 {
-            return self.check_fat(new);
-        }
+        let is_fat = addr >= v.fat && addr < v.root && (addr - v.fat) % v.fat_stride() == 0;
         // Cluster number of the block; no 16-bit number in front of the first cluster.
         let cluster = (addr.wrapping_sub(v.data) / v.cluster_bytes()).wrapping_add(2);
+        // The directory blocks that a lookup of the file reads.
+        let on_path = (addr >= v.root && addr <= self.dir_entry) || (cluster == self.dir_cluster as u32 && addr <= self.file_entry);
+        if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head)) {
+            return Verdict::Refused;
+        }
+        if is_fat {
+            return self.check_fat(new);
+        }
+        // Entries in front of the one `lookup` looks for: none may end the directory.
+        let before = if cluster == self.dir_cluster as u32 { self.file_entry } else if addr >= v.root { self.dir_entry } else { 0 };
         for (at, new) in new.iter().enumerate() {
             let here = addr + at as u32;
+            if *new == 0 && here % ENTRY as u32 == 0 && here < before {
+                return Verdict::Refused;
+            }
             // Place in the entry of `SYSTEM` (root) or of the file (`SYSTEM`) that holds this byte.
             let entry = [self.dir_entry, self.file_entry].iter().map(|e| here.wrapping_sub(*e)).find(|i| *i < ENTRY as u32);
             // The bits of the byte that stay. The file's data: all. Block 0: the partition table.

@@ -5,6 +5,7 @@
 use super::*;
 use crate::test_drive::record::TABLE;
 use crate::test_support::MemDisk as Mem;
+use crate::tests_garbage_journal::{put_open_record, Flash, LOG, READ_BOUND_HOSTILE, SLOTS};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use Verdict::{Pass, Refused};
@@ -375,10 +376,13 @@ fn geometry_and_entry_changes_are_refused() {
         assert_eq!(verdict(0x46000 + at, 0x41), Refused, "data byte {at}");
     }
     // The entries of SYSTEM (root) and of the file (SYSTEM): name, cluster and size, and the kind
-    // bits; the other attributes and the times are free; so is every other entry of the block.
+    // bits; the other attributes and the times are free; so is every other entry of the block. But
+    // the first entry of the block keeps what `recover` looks at: the two attribute bits and the
+    // cluster's high half that are always 0.
     for entry in [0x41000, 0x45040] {
         for at in entry - entry % SECTOR..entry - entry % SECTOR + SECTOR {
-            let fixed = (entry..entry + 11).contains(&at) || (entry + 26..entry + 32).contains(&at);
+            let head = [11, 20, 21].contains(&(at % SECTOR));
+            let fixed = head || (entry..entry + 11).contains(&at) || (entry + 26..entry + 32).contains(&at);
             assert_eq!(verdict(at, 0x41), refused_if(fixed), "entry {entry:#x} byte {at:#x}");
         }
         assert_eq!(verdict(entry + 11, 0x10), Refused);
@@ -438,4 +442,207 @@ fn no_guard_without_a_complete_table() {
     fat12_set(&mut freed[0x40000..0x41000], 2, 0);
     assert_eq!(find(freed), None);
     assert_eq!(find(vec![0xFF; 0x80_0000]), None);
+}
+
+/// A drive whose lookup of TABLE.BIN reads four directory blocks: `SYSTEM` is in the second block of the root,
+/// TABLE.BIN in the second block of `SYSTEM`'s first cluster, and the root starts with a deleted entry.
+fn drive_deep() -> Vec<u8> {
+    let mut d = formatted(&["-s", "2"]);
+    let (v, system, table) = places(&d);
+    let mut deleted = [0; ENTRY];
+    deleted[..12].copy_from_slice(b"\xE5LD        \x20");
+    for (from, start) in [(system, v.root), (table, table - table % SECTOR as u32)] {
+        let (from, start) = (from as usize, start as usize);
+        let moved = d[from..from + ENTRY].to_vec();
+        d[from] = FREE;
+        for at in (start..start + SECTOR + 2 * ENTRY).step_by(ENTRY).filter(|at| at - start >= SECTOR || d[*at] == 0).collect::<Vec<_>>() {
+            d[at..at + ENTRY].copy_from_slice(&deleted);
+        }
+        d[start + SECTOR + ENTRY..][..ENTRY].copy_from_slice(&moved);
+        d[start + SECTOR + 2 * ENTRY..start + 2 * SECTOR].fill(0);
+    }
+    // The first entry of the root (a label, or a file that goes behind SYSTEM) is a deleted one.
+    let root = v.root as usize;
+    let first = d[root..root + ENTRY].to_vec();
+    d[root..root + ENTRY].copy_from_slice(&deleted);
+    if first[0] != FREE {
+        d[root + SECTOR + 2 * ENTRY..][..ENTRY].copy_from_slice(&first);
+    }
+    assert_eq!(findings(&d), [""; 0]);
+    intact(&mut Mem::new(d.clone()), &[], "deep");
+    d
+}
+
+/// The volume, and the addresses of the entries of `SYSTEM` and of TABLE.BIN.
+fn places(d: &[u8]) -> (Volume, u32, u32) {
+    let mut m = Mem::new(d.to_vec());
+    let v = Volume::mount(&mut m).unwrap();
+    let mut at = |path| v.lookup(&mut m, path).unwrap().unwrap().at;
+    let (system, table) = (at("SYSTEM"), at("SYSTEM/TABLE.BIN"));
+    (v, system, table)
+}
+
+/// A PC makes the journal hold an open record of `image` for the block at `target`, and then changes the bytes of the
+/// block at `edit` so that the next boot takes it for a write of our own that was cut. The PC is stopped at the first
+/// refusal. The drive after that boot.
+fn boot_after_crafted_record(d: &[u8], target: u32, edit: &[(usize, u8)], image: &Sector) -> Vec<u8> {
+    let guard = TableGuard::find(&mut Mem::new(d.to_vec())).unwrap();
+    let mut after = d.to_vec();
+    put_open_record(&mut after, target, image);
+    for &(at, byte) in edit {
+        after[target as usize + at] = byte;
+    }
+    let mut flash = Flash::new(d.to_vec());
+    flash.read_bound = READ_BOUND_HOSTILE;
+    for at in [LOG, SLOTS, target] {
+        if judge(&guard, &flash.d, at / SECTOR as u32, &after) == Refused {
+            break;
+        }
+        flash.d[at as usize..at as usize + SECTOR].copy_from_slice(&after[at as usize..at as usize + SECTOR]);
+    }
+    recover(&mut flash, &mut [0; SECTOR]).unwrap();
+    flash.d
+}
+
+/// The state of TABLE.BIN on the drive `d`: "" = whole, found, its cluster in use.
+fn table_fault(d: &[u8]) -> &'static str {
+    let mut m = Mem::new(d.to_vec());
+    let Some(v) = Volume::mount(&mut m).ok() else { return "no volume" };
+    match v.lookup(&mut m, "SYSTEM/TABLE.BIN") {
+        Ok(Some(e)) if v.fat_next(&mut m, e.cluster).unwrap() < FAT12_EOC_MIN => "its cluster is free",
+        Ok(Some(_)) if file(d, "SYSTEM/TABLE.BIN").as_deref() != Some(TABLE) => "other content",
+        Ok(Some(_)) => "",
+        _ => "not found",
+    }
+}
+
+#[test]
+fn a_fat_head_broken_for_a_crafted_record_keeps_the_table() {
+    let mut faults = Vec::new();
+    for (n, d) in drives().into_iter().chain([drive_deep()]).enumerate() {
+        let fat = places(&d).0.fat;
+        let mut image: Sector = d[fat as usize..fat as usize + SECTOR].try_into().unwrap();
+        fat12_set(&mut image, cluster_of(&d, "SYSTEM/TABLE.BIN"), 0);
+        for edit in [&[(0, 0), (1, 0)][..], &[(0, 0), (1, 0), (2, 0)], &[(0, 0xFF)], &[(1, 0)], &[(2, 0)]] {
+            let fault = table_fault(&boot_after_crafted_record(&d, fat, edit, &image));
+            if !fault.is_empty() {
+                faults.push(std::format!("drive {n}, {edit:x?}: {fault}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// Every directory block that the lookup of TABLE.BIN reads: its first entry zeroed, or made one that no PC writes.
+#[test]
+fn a_directory_head_broken_for_a_crafted_record_keeps_the_table() {
+    let zeroed: Vec<(usize, u8)> = (0..ENTRY).map(|i| (i, 0)).collect();
+    let mut image = [0; SECTOR];
+    image[..12].copy_from_slice(b"EVIL       \x20");
+    let mut faults = Vec::new();
+    for (n, d) in drives().into_iter().chain([drive_deep()]).enumerate() {
+        let (v, system, table) = places(&d);
+        let first = v.cluster_addr(cluster_of(&d, "SYSTEM"));
+        for target in (v.root..=system).chain(first..=table).filter(|a| a % SECTOR as u32 == 0) {
+            for edit in [&zeroed[..], &[(0, 0)], &[(11, 0xFF)], &[(20, 1)], &[(5, 1)]] {
+                let fault = table_fault(&boot_after_crafted_record(&d, target, edit, &image));
+                if !fault.is_empty() {
+                    faults.push(std::format!("drive {n}, block {target:#x}, {} bytes from {:?}: {fault}", edit.len(), edit[0]));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// The zeroed first entry of `SYSTEM` alone hides the file, and the file's own cluster is then a target of the journal
+/// through any directory entry that leads there.
+#[test]
+fn a_hidden_table_is_not_overwritten() {
+    let mut d = drive();
+    let (v, _, table) = places(&d);
+    let system = table - table % SECTOR as u32;
+    let data = v.cluster_addr(cluster_of(&d, "SYSTEM/TABLE.BIN"));
+    let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
+    let mut after = d.clone();
+    let free = (v.root as usize..).step_by(ENTRY).find(|&a| d[a] == 0).unwrap();
+    let evil = Entry { at: 0, name: *b"EVIL       ", attr: ATTR_DIR, cluster: cluster_of(&d, "SYSTEM/TABLE.BIN"), size: 0 };
+    after[free..free + ENTRY].copy_from_slice(&evil.encode());
+    after[system as usize..system as usize + ENTRY].fill(0);
+    put_open_record(&mut after, data, &[0x20; SECTOR]);
+    for at in [v.root, LOG, SLOTS, system] {
+        if judge(&guard, &d, at / SECTOR as u32, &after) == Refused {
+            break;
+        }
+        d[at as usize..at as usize + SECTOR].copy_from_slice(&after[at as usize..at as usize + SECTOR]);
+    }
+    let hidden = table_fault(&d);
+    let mut flash = Flash::new(d);
+    flash.read_bound = READ_BOUND_HOSTILE;
+    recover(&mut flash, &mut [0; SECTOR]).unwrap();
+    let kept = flash.d[data as usize..].starts_with(TABLE);
+    assert!(hidden.is_empty() && kept, "before the boot: {hidden:?}, content kept: {kept}");
+}
+
+/// A zero as the first byte of any entry in front of `SYSTEM` (root) or TABLE.BIN (`SYSTEM`), in the block of that entry
+/// or in an earlier one, hides the file for `lookup`; the guard refuses it. A deleted mark (E5) in its place passes.
+#[test]
+fn a_zero_in_a_later_entry_in_front_of_the_file_is_refused() {
+    let mut faults = Vec::new();
+    for (n, d) in drives().into_iter().chain([drive_deep()]).enumerate() {
+        let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
+        let (v, system, table) = places(&d);
+        let first = v.cluster_addr(cluster_of(&d, "SYSTEM"));
+        for at in (v.root..system).chain(first..table).filter(|a| a % ENTRY as u32 == 0 && d[*a as usize] != 0) {
+            for (mark, hides) in [(0, true), (FREE, false)] {
+                let mut after = d.clone();
+                after[at as usize] = mark;
+                let block = at / SECTOR as u32;
+                let verdict = judge(&guard, &d, block, &after);
+                let mut written = d.clone();
+                if verdict == Pass {
+                    let b = block as usize * SECTOR;
+                    written[b..b + SECTOR].copy_from_slice(&after[b..b + SECTOR]);
+                }
+                let fault = table_fault(&written);
+                if hides && (verdict != Refused || !fault.is_empty()) || !hides && verdict != Pass {
+                    faults.push(std::format!("drive {n}, entry {at:#x}, mark {mark:#x}: {verdict:?}, {fault}"));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// What some systems do while a volume is mounted: the top two bits of FAT entry 1 say "in use" and "disk errors".
+#[test]
+fn a_dirty_mark_in_the_fat_passes() {
+    for d in drives().into_iter().chain([drive_deep()]) {
+        let fat = places(&d).0.fat as usize;
+        for mark in [0x80, 0x40, 0xC0] {
+            let mut dirty = d.clone();
+            dirty[fat + 2] &= !mark;
+            let (now, v) = write_blocks(&d, &dirty, &[]);
+            assert_eq!(v, [(FAT_BLOCK, Pass)]);
+            assert!(now == dirty);
+            assert_eq!(write_blocks(&dirty, &d, &[]).1, [(FAT_BLOCK, Pass)]);
+        }
+    }
+}
+
+/// A label goes into the first free entry of the root, also when that is the first one of a block, and is changed there.
+#[test]
+fn a_new_volume_label_passes() {
+    for (n, d) in drives().into_iter().chain([drive_deep()]).enumerate() {
+        let mut now = d;
+        for label in ["SCOPE", "MY DRIVE 2"] {
+            let after = mtools(&now, "mlabel", &[&std::format!("::{label}")]);
+            let v = write_blocks(&now, &after, &[]).1;
+            assert!(!v.is_empty() && count(&v, Refused) == 0, "drive {n}, {label}: {v:?}");
+            let root = places(&after).0.root as usize;
+            let at = (root..root + 2 * SECTOR).step_by(ENTRY).find(|&a| after[a..].starts_with(label.as_bytes())).unwrap();
+            assert!(after[at + 11] & ATTR_VOLUME != 0 && (n != 5 || at == root), "drive {n}, {label}: {at:#x}");
+            now = after;
+        }
+    }
 }
