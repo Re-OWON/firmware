@@ -817,9 +817,8 @@ impl Menu {
             Field::Decode(item) => {
                 // the drawing and the decoder read `decode()` themselves; a serial trigger holds the options in its Setup
                 let serial_trigger = u.get(Setting::TriggerType) == TrigKind::Serial as u8;
-                u.set_decode(
-                    item.put(u.decode(), step(item.get(u.decode()), item.options_in(u.decode()))),
-                );
+                let o = u.decode();
+                u.set_decode(item.put(o, step(item.get(o), item.options_in(o))));
                 if item == DecodeItem::OnOff {
                     // another protocol = another Input item and Setup
                     let l = self.level();

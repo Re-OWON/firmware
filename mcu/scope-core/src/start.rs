@@ -445,7 +445,7 @@ pub fn same_record(setup: &Setup, gen: u32, now: Option<&Setup>, now_gen: u32) -
 mod tests {
     use super::*;
     use crate::acq::SerialValue;
-    use crate::decode_menu::{self as dm, Protocol};
+    use crate::decode_menu::{self as dm, DecodeItem, Protocol};
 
     /// CH1 pos 25, CH2 pos 0, Source CH1, level 12 px, trigger type Serial with decode options `o`.
     fn serial_setup(o: dm::DecodeOptions) -> Setup {
@@ -480,11 +480,12 @@ mod tests {
         assert_eq!(serial_setup(dm::with_lanes_swapped(spi, true)).trig_channel(), 0);
         // a one-lane protocol: the Input item (bit 1), here UART Input CH2 under Source CH1
         let uart = dm::with_protocol(dm::DEFAULT, Protocol::Uart);
-        let ch2 = serial_setup(uart | 2);
-        assert!(dm::input_ch2(uart | 2));
+        let on_ch2 = DecodeItem::Input.put(uart, 1);
+        let ch2 = serial_setup(on_ch2);
+        assert!(dm::input_ch2(on_ch2));
         assert_eq!(ch2.trig_channel(), 1);
         assert_eq!(ch2.trig().level, acq::trig_level(0, 12));
-        assert_eq!(serial_setup(uart & !2).trig_channel(), 0);
+        assert_eq!(serial_setup(uart).trig_channel(), 0);
         // one home: the channel is the one the register writer puts in the source row
         assert_eq!(
             crate::serial_rows::trigger_rows(i2c, SerialValue::default()).source_ch2,

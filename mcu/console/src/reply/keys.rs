@@ -185,7 +185,7 @@ pub struct SetupMore<'a> {
 
 /// The overlay inputs of `ui::screen::draw` that live in the user settings, plus the decode job's idle reason.
 pub struct SetupOverlay<'a> {
-    /// `UserSettings::decode` (decode_menu::DecodeOptions, packed).
+    /// `UserSettings::decode` (`decode_menu::DecodeOptions::pack`).
     pub decode: u16,
     /// `DECODE?`'s `why` word of the job (`-|off|hold|nosetup|peak|inputoff|rate`, decode_job::Idle::tag).
     pub decode_why: &'a str,
