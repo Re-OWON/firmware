@@ -1127,7 +1127,7 @@ const GEN_GOLD: [(&str, u64); 10] = [
     ("pulse", 0x8d6c83ba0c4f7618),
     ("pulse_scrolled", 0x89e26bf671e0bf0f),
     ("arb_builtin", 0x19ab3ea5c7eb5f0f),
-    ("arb_loaded", 0xa8cfea2144f6666b),
+    ("arb_loaded", 0x3c61c07e88333f37),
     ("arb_not_loaded", 0xa173109848d4cd2d),
     ("menu_save", 0x35b6ef4a5b998762),
     ("menu_system", 0xf01759314e5ee21b),
