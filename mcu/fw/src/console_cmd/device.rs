@@ -127,14 +127,8 @@ pub(super) fn console_device(
         DeviceCmd::GenMod(cmd) => console_gen_mod(out, &mut hw.fpga, acq, &mut ui.redraw, cmd),
         #[cfg(feature = "debug-deep")]
         DeviceCmd::GenTrig => {
-            let fw = &mut acq.acquire.fw;
-            if fw.modrun.trigger(
-                &mut hw.fpga,
-                fw.gen_live.as_ref(),
-                fw.arb.running(),
-                &acq.app.gen_settings().modulation,
-                ms,
-            ) {
+            if acq.acquire.modulation_trigger(&mut hw.fpga, &acq.app.gen_settings().modulation, ms)
+            {
                 out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")))
             } else {
                 out.say(console::reply_lit(console::lit!(

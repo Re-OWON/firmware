@@ -35,15 +35,15 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 
 | fact | where |
 |---|---|
-| clock set-up for 120 MHz: PLL and regulator order. HYPOTHESIS: the crystal is 12 MHz | `fw/src/clock.rs`, `setup_120mhz` and header |
+| clock set-up for 120 MHz: PLL and regulator order. HYPOTHESIS: the crystal is 12 MHz | `drivers/src/clock.rs`, `setup_120mhz` and header |
 | battery divider and reference channel of the ADC, external-power sense on PB0. The scale factor is our calibration | `fw/src/adc.rs`, header |
 | PB0 as the source of the charging bolt. HYPOTHESIS: PB0 is a status output of the charger | `ui/src/main_screen.rs`, `PowerInput.external` |
 | FPGA bus: pin masks, bus mode word (our access timing differs), register 0x49 = "design is up". HYPOTHESIS: PB12 to PB15 must be released before the bus pins are set | `fw/src/fpga_bus.rs`, header, `GPIOD_EXMC_PINS`, `GPIOE_EXMC_PINS`, `SNCTL0_SRAM16_EXT` |
-| power key on PA0, power hold on PA1 | `fw/src/gpio.rs`, header |
+| power key on PA0, power hold on PA1 | `drivers/src/gpio.rs`, header |
 | power-off order: battery monitor, save the settings, release the power hold | `app/src/low_battery.rs` |
 | battery level of the measurement warning, 3.5 V | `ui/src/power_floor.rs`, `MEASUREMENT_WARN_MV` |
 | key matrix pins, scan phases and bits; 21 scan words (idle, 18 keys, 2 chords); idle word 3ff | `fw/src/keypad.rs`, header; `app/src/keyscan.rs`, `KEY_TABLE`; `console/src/lib.rs`, `KEY?` |
-| flash chips: their id codes, SPI pins, speeds and pin states | `fw/src/spi_flash.rs` and `spi1_flash.rs`, headers and `CTL1_PB12_15_SPI` |
+| flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/spi_flash.rs` and `fw/src/spi1_flash.rs`, headers and `CTL1_PB12_15_SPI` |
 | USB: clock divider, polarity of the D+ pull-up on PB1, packet memory layout | `fw/src/usb.rs`, header and `USBD` |
 | FPGA balls, IO standards and clock input. Statements that were not measured are marked HYPOTHESIS there | `docs/09-fpga-pinout.md`, `fpga/hds307s/pins.py` |
 
@@ -78,7 +78,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | eight settings of the input switches, their pins and polarity, and which input each selects (two are unused) | `dmm/src/lib.rs`, `PATTERN_ARGS`, `Lines`, `lines`, `PAT_*` |
 | pins, serial format (9600 8N1) and DMA channel of the multimeter chip | `fw/src/dmm_link.rs`, header, constants, `DMM_AUX` |
 | key values and start / mode bytes sent to the chip. HYPOTHESIS: the name HOLD and the meaning of 0xCC and 0xEE | `dmm/src/lib.rs`, `ChipKey`, `TX_*`, `RX_*` |
-| the chip answers 0xBB / 0xEE only to a 0xCC start | `dmm/src/session.rs`, `Link`; `fw/src/pass/modes.rs` |
+| the chip answers 0xBB / 0xEE only to a 0xCC start | `dmm/src/session.rs`, `Link`; `fw/src/dmm_link.rs` |
 | numbering of functions and units; layout of the reply frame. Byte 7 = 0 in resistance mode was measured | `dmm/src/lib.rs`, `Func`, `Unit`, `decode`, `Reading` |
 | range names, model variants, display and overload limits. One resistance rule is ours. HYPOTHESIS: the frames of open resistance leads | `dmm/src/lib.rs`, `range_name`, `Variant::from_model`, `ohm_full_scale_milli`, `overload`, `OVERLOAD_COUNT` |
 | control sequence, function-key menu and waiting times. Our start leaves out the 0xCC byte, after a measurement | `dmm/src/lib.rs`, `mode_plan`, `plan_to`, `fkey_target`, `STEP_GAP_MS`, `AUTO_WAIT_MS`, `KICK_WAIT_MS`, `POWER_MS`, `POLL_MS` |
@@ -119,7 +119,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | USB vendor id 0x5345; the product id differs from the original one | `fw/src/main.rs`, `USB_VID_PID` |
 | CSV files: header labels, line ends, column names, time units, two decimals | `fpgamap/src/csv.rs`, `LABELS` |
 | file names `WAVE<n>.CSV` and `IMAGE<n>.BMP`, n = 1 to 8 | `files/src/csv.rs`, `files/src/shot.rs` |
-| layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `fw/src/msc.rs` |
+| layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `drivers/src/msc.rs` |
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |

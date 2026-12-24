@@ -122,9 +122,9 @@ SECTIONS
     *(.text.*5files*8FileSave4poll*);
     /* the PC-write guard of SYSTEM/TABLE.BIN: find + arm at each attach of the drive, check only for a block that differs */
     *(.text.*3fat11table_guard* .text.*3mscNt*4Disk11write_phase* .text.*5drive19table_guard_session*);
-    *(.text.*4pass5files10files_body* .text.*4pass5files8log_step* .text.*4pass5files12arb_requests* .text.*4pass5files8arb_step* .text.*4pass5files10arb_revert* .text.*4pass5files11render_step* .text.*4pass5files13render_failed*);
-    /* files::refs RefIo::mask_band_show / mask_band_end: called only from files_body (Mask band upload / take-back, once per Mask
-       entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., files_body closure>) names files_body only
+    *(.text.*4pass5files10files_body* .text.*4pass5files14mask_band_step* .text.*4pass5files8log_step* .text.*4pass5files12arb_requests* .text.*4pass5files8arb_step* .text.*4pass5files10arb_revert* .text.*4pass5files11render_step* .text.*4pass5files13render_failed*);
+    /* files::refs RefIo::mask_band_show / mask_band_end: called only from mask_band_step (Mask band upload / take-back, once per Mask
+       entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., mask_band_step closure>) names mask_band_step only
        in its type arguments, and the old `.text.slow.ref_*` link_section names matched no statement here (placed in hot .text) */
     *(.text.*5files4refs*5RefIo14mask_band_show* .text.*5files4refs*5RefIo13mask_band_end*);
     /* fw console-only fns (RELOAD; S1E / S1W) and the settings saver's per-pass note (C20, ex `.text.slow.*`
@@ -322,11 +322,11 @@ SECTIONS
     *(.text.*4pass6screen12held_refresh* .text.*3dmaNtB*_3Dma3run);
     /* per-pass / per-take fns that ran from
        the unlisted .text above 0x08040000: Saver::poll, ReadoutShown::readout (+ closures), readout_view counter / trend,
-       pass decode_want / loop_start (shadow), timers_poll, bode_tick (not bode_tick_cold) / mask_tick / tasks_steps (acq),
+       pass decode_want / loop_start (shadow), timers_poll, bode_tick (not bode_tick_cold) / mask_tick (measure), tasks_steps (acq),
        trigger_centre_pending (keys), files Logger::poll, usbd_serial SerialPort::write (its read is inlined into the callers) */
     *(.text.*11settings_io*5Saver4poll* .text.*3app12readout_view*12ReadoutShown7readout* .text.*3app12readout_view5trend*
       .text.*3app12readout_view7counter* .text.*4pass6shadow11decode_want* .text.*4pass6shadow10loop_start*
-      .text.*4pass6timers11timers_poll* .text.*4pass3acq9bode_tick* .text.*4pass3acq9mask_tick* .text.*4pass3acq11tasks_steps*
+      .text.*4pass6timers11timers_poll* .text.*4pass7measure9bode_tick* .text.*4pass7measure9mask_tick* .text.*4pass3acq11tasks_steps*
       .text.*4pass4keys22trigger_centre_pending* .text.*6logger*6Logger4poll* .text.*11usbd_serial11serial_port*E5writeCs*);
     /* USB bus driver (usbd crate) and its interrupt entry */
     /* (opt-level z): machine-outlined helpers of hot code (LLVM OUTLINED_FUNCTION_N, shared code sequences) */

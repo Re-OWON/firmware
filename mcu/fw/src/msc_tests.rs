@@ -1,7 +1,9 @@
-//! Host tests of the PC-write guard in `Disk::write_block` (msc.rs) on the host flash double (spi_flash::host): the drive is
+//! Host tests of the PC-write guard in `Disk::write_block` (drivers/src/msc.rs) on the host flash double (spi_flash::host): the drive is
 //! the test drive of crate fat (with SYSTEM/TABLE.BIN); a "PC block" is what `write_phase` leaves in `Disk::block`.
-use super::*;
-use crate::{clock, gpio, spi_flash};
+use crate::gpio::{self, PortA};
+use crate::msc::{BLOCK_SIZE, Disk, INQUIRY};
+use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
+use crate::{clock, msc};
 use fat::{SECTOR, Sector, TableGuard, Volume};
 
 pub(super) struct Mem(pub(super) Vec<u8>);
@@ -45,9 +47,8 @@ impl Rig {
     }
     /// The PC's `block`: `write_block` as `write_phase` calls it.
     fn pc_write(&mut self, block: u32, bytes: &[u8]) -> Option<(u8, u8)> {
-        self.disk.block.copy_from_slice(bytes);
         self.disk
-            .write_block(&self.flash, &self.port, &mut || {}, block * BLOCK_SIZE)
+            .write_pc_block(&self.flash, &self.port, block * BLOCK_SIZE, bytes)
             .err()
             .map(|s| (s.key, s.asc))
     }

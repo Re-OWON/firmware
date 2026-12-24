@@ -31,10 +31,9 @@ SEED_EXEMPT = [
     ('allow', 'mcu/ui/tests/display_mock_support/mod.rs', 'shared test helper: each test uses its part'),
     ('allow', 'mcu/usbd/tests/model/mod.rs', 'shared test helper: each test uses its part'),
 ]
-# #[path] that leave their crate outside test code: (file, resolved target); the bootloader builds
-# the app's own drivers, fat builds the CRC of scope-core (one source for both)
-LISTED_PATHS = {('mcu/boot/src/main.rs', 'mcu/fw/src/' + n) for n in ('clock.rs', 'gpio.rs', 'msc.rs', 'nor.rs', 'ports.rs', 'spi_flash.rs')}
-LISTED_PATHS.add(('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs'))
+# #[path] that leave their crate outside test code: (file, resolved target); fat builds the CRC of
+# scope-core (one source for both)
+LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs')}
 # the classes of the comment-style count of the publish lint, with `docs/NN` read as the rule says:
 # docs/NN-<name>.md is a document name, a bare docs/NN is not
 STYLE_PATTERNS = {

@@ -16,7 +16,7 @@ use fpgamap::start::Setup;
 use settings::{CapPhase, PhaseKey};
 
 mod generator;
-pub use generator::{calibration, gen_cal, master_settings_crc};
+pub use generator::{calibration, master_settings_crc};
 mod scan_host;
 
 use scan_host::ClockScanHost;

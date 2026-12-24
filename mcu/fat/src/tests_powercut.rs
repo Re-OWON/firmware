@@ -23,7 +23,7 @@ enum Torn {
 }
 const TORN: [Torn; 3] = [Torn::NotStarted, Torn::Half, Torn::Bits];
 
-/// The serial flash as fw/src/spi_flash.rs `SpiFlash::write_sector` drives it: 4 KB erase to 0xFF, 256-byte page programs
+/// The serial flash as drivers/src/spi_flash.rs `SpiFlash::write_sector` drives it: 4 KB erase to 0xFF, 256-byte page programs
 /// that only clear bits, 0xFF pages skipped, read back. After the cut every access fails until `power_on`.
 #[derive(Clone)]
 struct Chip {

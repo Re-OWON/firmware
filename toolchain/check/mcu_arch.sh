@@ -4,7 +4,7 @@
 # and the compiler does not hold its allowlist. Each prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
 # exit 1 if any check fails, 2 on an unknown argument. Usage: toolchain/check/mcu_arch.sh [-a] [--no-elf]   (-a lists every violation;
 # --no-elf leaves out check 6, the quick gate uses it)
-#   2 `gd32f3|cortex_m` only inside mcu/fw (other crates' src and Cargo.toml)
+#   2 `gd32f3|cortex_m` only inside mcu/fw and mcu/drivers (other crates' src and Cargo.toml)
 #   3 forbidden Cargo edges in mcu/*/Cargo.toml: fpga-model outside [dev-dependencies] (also [target.<cfg>.dev-dependencies]) / the optional `span-port-model`
 #     feature (the crate edges between mcu/ crates are held by the quick gate)
 #   4 no `<file>.rs:<line>` reference in a comment (line numbers rot)
@@ -31,11 +31,12 @@ report() {   # report <n> <name> <violations-file>
 }
 T=$(mktemp -d); V=$T/v
 
-# 2: target-specific crates only in fw and in the target-only modules of the own bootloader (main.rs compiles these for
-#    target_os = "none" only; its logic modules crc, layout, package, update stay checked)
+# 2: target-specific crates only in fw, in mcu/drivers (the chip drivers fw and boot share) and in
+#    the target-only modules of the own bootloader (main.rs compiles these for target_os = "none"
+#    only; its logic modules crc, layout, package, update stay checked)
 : > $V
-{ SRC | grep -v "^$MCU/fw/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*"; } | grep -vE "^$MCU/boot/(Cargo.toml|src/(chip|installer|rescue|run|start)\.rs)$" | sort | xargs grep -nE 'gd32f3|cortex_m' 2>/dev/null | sed "s|^$ROOT/||" > $V
-report 2 "gd32f3|cortex_m outside mcu/fw and the chip modules of mcu/boot" $V
+{ SRC | grep -vE "^$MCU/(fw|drivers)/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*" -not -path "$MCU/drivers/*"; } | grep -vE "^$MCU/boot/(Cargo.toml|src/(chip|installer|rescue|run|start)\.rs)$" | sort | xargs grep -nE 'gd32f3|cortex_m' 2>/dev/null | sed "s|^$ROOT/||" > $V
+report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mcu/boot" $V
 
 # 3: forbidden Cargo edges. Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
 #   - fpga-model (the register model, a host test double) only in [dev-dependencies], or [dependencies] with `optional = true`

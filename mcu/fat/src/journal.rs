@@ -184,7 +184,7 @@ impl Volume {
         loop {
             if self.valid_cluster(c) {
                 if u32::from(c) == cluster {
-                    return Ok(!self.locked(disk, c));
+                    return Ok(self.kept_clusters(disk)?[0] != c);
                 }
                 if steps == 0 {
                     return Ok(false);

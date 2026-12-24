@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn nothing_but_clear_changes_the_flags() {
         // The type has no bus-reset input: the flags after any number of reads and metadata writes are what the rule says, and a
-        // second fw write or read does not undo the first (the bus reset itself is `msc::Disk::abort`, tested in fw/src/msc_tests.rs).
+        // second fw write or read does not undo the first (the bus reset itself is `drivers::msc::Disk::abort`, tested in fw/src/msc_tests.rs).
         let mut g = SessionGuard::new();
         g.host_io();
         g.fw_meta_write();

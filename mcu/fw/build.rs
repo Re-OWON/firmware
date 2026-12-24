@@ -11,8 +11,8 @@ fn main() {
     fs::copy("memory.x", out.join("memory.x")).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
-    // msc.rs is also built into the bootloader (boot/src/main.rs `#[path]`): the guard of SYSTEM/TABLE.BIN in it is for
-    // the app only, so it sits behind this cfg, which only this build script sets (boot/build.rs only declares it).
+    // The app's side of the SYSTEM/TABLE.BIN guard (drive.rs, pass/usb_io.rs); always on, together with the feature
+    // `table-guard` of crate drivers in Cargo.toml, which holds the guard itself.
     println!("cargo:rustc-check-cfg=cfg(table_guard)");
     println!("cargo:rustc-cfg=table_guard");
 

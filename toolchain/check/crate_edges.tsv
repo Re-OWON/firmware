@@ -8,6 +8,7 @@ app	scpi	dep
 app	scpi	dev
 app	settings	dep
 app	ui	dep
+boot	drivers	dep
 boot	fat	dep
 boot	fat	dev
 boot	settings	dep
@@ -22,6 +23,9 @@ console	scope-core	dep
 console	scpi	dep
 console	ui	dep
 dmm	scope-core	dep
+drivers	fat	dep
+drivers	sessionguard	dep
+drivers	vendor/usbd-storage-prevent	dep
 filereply	console	dep
 filereply	files	dep
 filereply	fpgamap	dep
@@ -41,6 +45,8 @@ fpgamap	testdata/recorded	dev
 fw	app	dep
 fw	console	dep
 fw	dmm	dep
+fw	drivers	dep
+fw	drivers	dev
 fw	fat	dep
 fw	filereply	dep
 fw	files	dep

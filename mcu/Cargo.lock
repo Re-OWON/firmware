@@ -126,6 +126,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "drivers"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "fat",
+ "gd32f3",
+ "sessionguard",
+ "usb-device",
+ "usbd-storage-prevent",
+]
+
+[[package]]
 name = "embedded-graphics"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -249,6 +261,7 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "critical-section",
+ "drivers",
  "fat",
  "gd32f3",
  "settings",
@@ -267,6 +280,7 @@ dependencies = [
  "cortex-m-rt",
  "critical-section",
  "dmm",
+ "drivers",
  "fat",
  "filereply",
  "files",

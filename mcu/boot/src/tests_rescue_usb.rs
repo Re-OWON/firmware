@@ -60,7 +60,7 @@ impl Pc {
 
     /// One pass of the rescue loop: `UsbDevice::poll`, then the command of the class. A WRITE is
     /// refused, any other command passes (the refusal is `command.fail(bytes moved)`, as in the
-    /// drive of the rescue: fw/src/msc.rs `Disk::handle`).
+    /// drive of the rescue: drivers/src/msc.rs `Disk::handle`).
     fn pass(&mut self) {
         self.fw.pass_with(&mut [&mut self.toggles, &mut self.drive], PASS_US);
         let _ = self.drive.poll_command(|command| {

@@ -915,7 +915,7 @@ fn record_without_decode_options_loads_unchanged() {
     assert_eq!(saved_form(booted.values()), saved_form(back.current.menu));
 }
 
-/// The run the fw drives per pass (fw keys.rs Self-cal item -> selfcal_begin, fw acq.rs pass_measure ->
+/// The run the fw drives per pass (fw keys.rs Self-cal item -> selfcal_begin, fw measure.rs pass_measure ->
 /// selfcal_measured, pass_tasks -> selfcal_step + selfcal_end). Unit::boot measures nothing, so each update is [None; 2].
 fn selfcal_running() -> (Unit, u32) {
     let mut u = with_autoset();

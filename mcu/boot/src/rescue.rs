@@ -8,7 +8,6 @@
 use crate::chip::Hardware;
 use crate::clock::{Clock, SYSCLK_HZ};
 use crate::gpio::PortA;
-use crate::msc::Disk;
 use crate::ports::PortB;
 use crate::run::{Drive, PowerKey};
 use crate::spi_flash::{SECTOR_SIZE, SpiFlash};
@@ -22,6 +21,7 @@ use boot::{
     package::check,
     update::{host_brought_package, update},
 };
+use drivers::msc::Disk;
 use gd32f3::gd32f303 as pac;
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd_storage::subclass::scsi::Scsi;

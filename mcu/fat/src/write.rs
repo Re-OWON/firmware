@@ -132,11 +132,11 @@ impl Volume {
         path: &str,
     ) -> Result<(), Error<D::Error>> {
         let e = self.lookup(disk, path)?.ok_or(Error::NotFound)?;
-        if self.locked(disk, e.cluster) {
-            return Err(Error::Protected);
-        }
         if e.attr & 0x1F != 0 {
             return Err(Error::Exists);
+        }
+        if self.locked(disk, e.cluster) {
+            return Err(Error::Protected);
         }
         // Walk back over this file's long-name entries: the root is one contiguous area, a
         // directory ends at its cluster.
@@ -235,11 +235,11 @@ impl Volume {
         let Some(old) = self.find_in(disk, Dir::Root, &n)? else {
             return self.create_len(disk, buf, "", name, len).map(|e| (e, 0));
         };
-        if self.locked(disk, old.cluster) {
-            return Err(Error::Protected);
-        }
         if old.attr & 0x1F != 0 {
             return Err(Error::Exists);
+        }
+        if self.locked(disk, old.cluster) {
+            return Err(Error::Protected);
         }
         let need = self.clusters_for(len);
         if need > 0 && self.chain_len(disk, &old)? == Some(need) {
