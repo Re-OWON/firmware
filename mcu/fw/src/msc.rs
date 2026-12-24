@@ -33,6 +33,9 @@ const SENSE_INVALID_FIELD: Sense = Sense { key: 0x05, asc: 0x24 };
 const SENSE_LBA_OUT_OF_RANGE: Sense = Sense { key: 0x05, asc: 0x21 };
 const SENSE_READ_ERROR: Sense = Sense { key: 0x03, asc: 0x11 };
 const SENSE_WRITE_ERROR: Sense = Sense { key: 0x03, asc: 0x0C };
+/// DATA PROTECT, WRITE PROTECTED: the PC's write would damage SYSTEM/TABLE.BIN, or an earlier one did (`TableGuard`).
+#[cfg(table_guard)]
+const SENSE_WRITE_PROTECTED: Sense = Sense { key: 0x07, asc: 0x27 };
 /// NOT READY, MEDIUM NOT PRESENT: the SPI flash failed its ID check at start (answer, never leave the host hanging).
 const SENSE_NO_MEDIUM: Sense = Sense { key: 0x02, asc: 0x3A };
 /// UNIT ATTENTION, NOT READY TO READY CHANGE / MEDIUM MAY HAVE CHANGED: the firmware changed the FAT or a
@@ -74,11 +77,51 @@ pub struct Disk<'b> {
     pub errors: u32,
     /// `blocks_written` as `take_host_write` last saw it.
     written_seen: u32,
+    /// The guard of SYSTEM/TABLE.BIN against the PC's writes (the app only; None = the drive has none, writes pass).
+    #[cfg(table_guard)]
+    guard: Option<fat::TableGuard>,
+    /// PC blocks the guard refused since start.
+    #[cfg(table_guard)]
+    pub table_refused: u32,
+    /// The latch: after a refusal every PC write fails with SENSE_WRITE_PROTECTED until `arm_table_guard`.
+    #[cfg(table_guard)]
+    stopped: bool,
+    /// The bus was not Configured since the guard was armed (`unplugged`): the next Configured re-arms it.
+    #[cfg(table_guard)]
+    replug: bool,
 }
 
 impl<'b> Disk<'b> {
     pub fn new(block: &'b mut [u8; SECTOR_SIZE]) -> Self {
-        Disk { block, cached: None, done: 0, sense: SENSE_NONE, unit_attention: false, held: false, blocks_written: 0, blocks_skipped: 0, errors: 0, written_seen: 0 }
+        Disk { block, cached: None, done: 0, sense: SENSE_NONE, unit_attention: false, held: false, blocks_written: 0, blocks_skipped: 0, errors: 0, written_seen: 0,
+            #[cfg(table_guard)] guard: None, #[cfg(table_guard)] table_refused: 0, #[cfg(table_guard)] stopped: false, #[cfg(table_guard)] replug: false }
+    }
+
+    /// Set the guard `find` found (None: writes pass) and clear the latch. Before the pull-up attaches the drive, and again
+    /// before each later attach (`replug_due`).
+    #[cfg(table_guard)]
+    pub fn arm_table_guard(&mut self, guard: Option<fat::TableGuard>) {
+        self.guard = guard;
+        self.stopped = false;
+        self.replug = false;
+    }
+
+    /// The latch is set: every PC write fails until the guard is armed again.
+    #[cfg(table_guard)]
+    pub fn pc_writes_stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// The bus is not Configured (cable out, bus reset, suspend): the drive attaches anew at the next Configured.
+    #[cfg(table_guard)]
+    pub fn unplugged(&mut self) {
+        self.replug = true;
+    }
+
+    /// The bus is Configured again after `unplugged`: the guard is to be found and armed again (`drive::arm_table_guard`).
+    #[cfg(table_guard)]
+    pub fn replug_due(&self) -> bool {
+        self.replug
     }
 
     /// The USB host changed a flash block since the last call (a copy onto the drive): true once.
@@ -253,6 +296,10 @@ impl<'b> Disk<'b> {
         if !in_range(lba, len) {
             return self.fail(cmd, SENSE_LBA_OUT_OF_RANGE);
         }
+        #[cfg(table_guard)]
+        if self.stopped {
+            return self.fail(cmd, SENSE_WRITE_PROTECTED);
+        }
         let total = len * BLOCK_SIZE;
         if self.done < total {
             self.cached = None;
@@ -269,6 +316,10 @@ impl<'b> Disk<'b> {
                 match flash.equals(port, address, &self.block[..]) {
                     Ok(true) => self.blocks_skipped += 1,
                     Ok(false) => {
+                        #[cfg(table_guard)]
+                        if !self.table_pass(flash, port, address) {
+                            return self.fail(cmd, SENSE_WRITE_PROTECTED);
+                        }
                         // write_sector reads the sector back (FlashError::Verify on a mismatch).
                         if flash.write_sector(port, address, &self.block[..], kick).is_err() {
                             return self.fail(cmd, SENSE_WRITE_ERROR);
@@ -287,6 +338,21 @@ impl<'b> Disk<'b> {
         // packets are read only by device.poll(), which this callback always follows in the same pass (the
         // transport leaves the data phase when the last packet is READ, not drained).
         Err(TransportError::Usb(UsbError::WouldBlock))
+    }
+
+    /// The block in `self.block` differs from the flash: the guard lets it pass, or refuses it, counts it and sets the latch.
+    /// No guard: it passes. A failed flash read in the guard refuses (TableGuard::check).
+    #[cfg(table_guard)]
+    #[inline(never)] // the guard's buffers must not lie on write_phase's frame
+    fn table_pass(&mut self, flash: &SpiFlash, port: &PortA, address: u32) -> bool {
+        let Some(guard) = &self.guard else { return true };
+        let mut read = |at: u32, buf: &mut [u8]| flash.read(port, at, buf).is_ok();
+        if guard.check(address / BLOCK_SIZE, &*self.block, &mut read) == fat::Verdict::Pass {
+            return true;
+        }
+        self.table_refused += 1;
+        self.stopped = true;
+        false
     }
 
     fn pass<B: UsbBus>(&mut self, cmd: ScsiCmd<'_, '_, B>, bytes: u32) -> CmdResult {

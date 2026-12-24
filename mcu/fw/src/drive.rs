@@ -72,6 +72,14 @@ impl<'a, 'b> Drive<'a, 'b> {
     }
 }
 
+/// Find SYSTEM/TABLE.BIN and arm the guard of the PC's writes (msc::Disk::arm_table_guard; clears the latch). No file = no
+/// guard. The app's own saves go through `Drive::write_sector`, never through the guard.
+#[cfg(table_guard)]
+#[inline(never)] // the guard's buffers must not lie on the caller's frame
+pub fn arm_table_guard(flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), disk: &mut msc::Disk<'_>) {
+    disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
+}
+
 /// The host-tested file saves (files crate) see the Drive through files::Lend (the inherent methods above).
 impl files::Lend for Drive<'_, '_> {
     fn present(&self) -> bool {

@@ -11,6 +11,10 @@ fn main() {
     fs::copy("memory.x", out.join("memory.x")).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
+    // msc.rs is also built into the bootloader (boot/src/main.rs `#[path]`): the guard of SYSTEM/TABLE.BIN in it is for
+    // the app only, so it sits behind this cfg, which only this build script sets (boot/build.rs only declares it).
+    println!("cargo:rustc-check-cfg=cfg(table_guard)");
+    println!("cargo:rustc-cfg=table_guard");
 
     // App build id (TODO): `*IDN?` version field = `<VERSION>+<commit>[.dirty]`, so two app builds differ
     // (s3_exit --table same-image check). Dirty = uncommitted change under mcu/ when this script ran. Re-run on every

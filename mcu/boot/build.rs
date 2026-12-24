@@ -67,6 +67,8 @@ fn restorer_script(script: &str) -> String {
 }
 
 fn main() {
+    // fw/src/msc.rs holds the app's SYSTEM/TABLE.BIN guard behind this cfg; the bootloader never sets it.
+    println!("cargo:rustc-check-cfg=cfg(table_guard)");
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=link.x");
     println!("cargo:rerun-if-changed={RESET_STUB}");

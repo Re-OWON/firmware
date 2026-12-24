@@ -21,9 +21,13 @@ pub struct Stat {
     pub seq: u32,
     pub saves: u32,
     pub save_errors: u32,
+    /// PC blocks the SYSTEM/TABLE.BIN guard refused (`msc::Disk::table_refused`).
+    pub table_refused: u32,
+    /// The guard stopped every PC write until the next attach of the drive.
+    pub pc_writes_stopped: bool,
 }
 
-/// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened> seq <n> w <n> e <n>`, filled into
+/// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened> seq <n> w <n> e <n> table_refused <n> pc_writes_stopped <0|1>`, filled into
 /// `out` (the `Console::feed` callback; `Console` appends nothing).
 pub fn stat(out: &mut Line, s: &Stat) {
     let _ = write!(out, "STAT written {} skipped {} errors {}", s.written, s.skipped, s.errors);
@@ -32,7 +36,8 @@ pub fn stat(out: &mut Line, s: &Stat) {
         SpiState::WrongId(id) => write!(out, " spi err-id-{:06x}", id),
         SpiState::InitFailed => write!(out, " spi err-init"),
     };
-    let _ = write!(out, " set {} seq {} w {} e {}\r\n", s.set, s.seq, s.saves, s.save_errors);
+    let _ = write!(out, " set {} seq {} w {} e {}", s.set, s.seq, s.saves, s.save_errors);
+    let _ = write!(out, " table_refused {} pc_writes_stopped {}\r\n", s.table_refused, u8::from(s.pc_writes_stopped));
 }
 
 /// `FLAG <word 2> CRC <word 0> GATE <word 3>` (status page words, hex) as the record `%FLAG <word 2> <word 0> <word 3>`.
