@@ -13,48 +13,16 @@ fn main() {
 }
 
 #[cfg(target_os = "none")]
+#[path = "qemu_stub/mod.rs"]
+mod qemu;
+
+#[cfg(target_os = "none")]
 mod thumb {
     use scope_core::fft::Window;
     use scope_core::fft_mcu::{Fold, M, Run};
     use scope_core::take::{FFT_COMPUTE_STEPS, FftSize};
 
-    /// Linux syscall `nr` (r7) with three arguments.
-    unsafe fn sys(nr: u32, a: u32, b: u32, c: u32) -> u32 {
-        let r;
-        core::arch::asm!("push {{r7}}", "mov r7, {nr}", "svc 0", "pop {{r7}}",
-            nr = in(reg) nr, inout("r0") a => r, in("r1") b, in("r2") c);
-        r
-    }
-
-    fn exit(code: u32) -> ! {
-        unsafe { sys(1, code, 0, 0) };
-        loop {}
-    }
-
-    /// The step marker in the qemu log (-strace): getpid.
-    #[inline(never)]
-    fn mark() {
-        unsafe { sys(20, 0, 0, 0) };
-    }
-
-    fn put(s: &[u8]) {
-        unsafe { sys(4, 1, s.as_ptr() as u32, s.len() as u32) };
-    }
-
-    fn put_hex(v: u32) {
-        let mut b = [0u8; 9];
-        for (i, c) in b.iter_mut().take(8).enumerate() {
-            *c = b"0123456789abcdef"[(v >> (28 - 4 * i) & 15) as usize];
-        }
-        b[8] = b' ';
-        put(&b);
-    }
-
-    #[panic_handler]
-    fn panic(_: &core::panic::PanicInfo) -> ! {
-        put(b"panic\n");
-        exit(101)
-    }
+    use crate::qemu::{exit, mark, put, put_hex};
 
     /// The fw's call boundaries: `Run::load` and `Run::compute` are functions of their own in the fw ELF (not inlined
     /// into the pop / step loop), so their register allocation is not the caller's.

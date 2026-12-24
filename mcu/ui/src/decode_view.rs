@@ -2,7 +2,7 @@
 //!
 //! One row of 14 pixel rows (`ROW_TOP..=ROW_BOTTOM` = 179..192) across the trace area: the protocol label ("UART 9600
 //! 8N1", "I2C", "SPI Rise MSB", "CAN 125k", "LIN 9600") at the row's left end, then per decoded entry one box with angled
-//! (chamfered) ends over its time span, in MAGENTA; the entry as text inside (`decode_menu::entry_text`: "41" / "A" / "65"
+//! (chamfered) ends over its time span, in MAGENTA; the entry as text inside (`decode_text::entry_text`: "41" / "A" / "65"
 //! per the Format item, "S" / "P" / "50W" / "100" / "BRK" ... by kind) when the box is wide enough, else only the box; an
 //! entry with any fault (parity, framing, NAK, stuff, CRC ...) is drawn red (box and text).
 //!
@@ -28,6 +28,7 @@ use crate::text::Text24;
 use crate::{Code, Frame, palette};
 use fpgamap::decode_job::Idle;
 use fpgamap::decode_menu::{self, DecodeOptions};
+use fpgamap::decode_text;
 use fpgamap::decode_uart::{Entry, Fault};
 
 /// The bus row (14 rows).
@@ -104,7 +105,7 @@ pub fn panel_end(o: DecodeOptions, idle: Option<Idle>) -> i32 {
 /// The protocol label of the options `o`.
 fn label_text(o: DecodeOptions) -> Text24 {
     let mut label = Text24::new();
-    let _ = decode_menu::label(&mut label, o);
+    let _ = decode_text::label(&mut label, o);
     label
 }
 
@@ -141,7 +142,7 @@ fn draw_row(
             continue;
         }
         let mut t = Text24::new();
-        let _ = decode_menu::entry_text(&mut t, e, fmt);
+        let _ = decode_text::entry_text(&mut t, e, fmt);
         let w = text_width(t.as_str());
         if x1 - v0 + 1 >= w + 6 {
             text(

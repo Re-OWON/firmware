@@ -74,7 +74,7 @@ pub struct DecodeStatus<'a> {
 /// to 16, '-' if none> state idle|range|decode|done why <-|off|hold|nosetup|peak|inputoff> at
 /// <fed>/<span> takes <n>` for UART (the host decoder's text). Another
 /// protocol adds `proto I2C|SPI|CAN|LIN` after the input and writes `first` as up to 8
-/// space-separated kind tokens (`decode_menu::entry_token`: tag + hex value, "!" = the entry has a
+/// space-separated kind tokens (`decode_text::entry_token`: tag + hex value, "!" = the entry has a
 /// fault), e.g. `... baud 125000 input CH1 proto CAN first ID100 C04 CK1A5F! state done ...`; the
 /// input is `CH1+CH2` / `CH2+CH1` (SCL / CLK first) for I2C / SPI, the baud 0 there; `n` and `err`
 /// count all entries / faulty ones.

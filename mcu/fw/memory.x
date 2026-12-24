@@ -208,18 +208,18 @@ SECTIONS
     /* the four bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode_dmx / decode_onewire /
        decode_nec / decode_modbus, and decode_edges, the level-edge tracker only the 1-Wire and NEC decoders use). Their entries
        (feed_pops, #[inline(never)]) are called from the hot Decoder::feed of decode_job only while that protocol is selected; the five
-       older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler / threshold code in decode_uart stays hot.
+       older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler (decode_byte) and threshold code (decode_level) stay hot.
        The cold fetch costs a few us per decode pass of the selected decoder (HYPOTHESIS, not measured: the unit row reads the live
        pass time from the DECODE? reply) */
     *(.text.*_10scope_core10decode_dmx* .text.*_10scope_core14decode_onewire* .text.*_10scope_core10decode_nec*
       .text.*_10scope_core13decode_modbus* .text.*_10scope_core12decode_edges*);
     /* the arms of the four new protocols that the hot decode code would inline (flash-margin win-back of the M10 merge):
-       decode_job Decoder::new_s7 (the decoder set-up; a run read of the selected protocol), decode_menu label_s7 (bus-row label)
+       decode_job Decoder::new_s7 (the decoder set-up; a run read of the selected protocol), decode_text label_s7 (bus-row label)
        and entry_text_s7 (box text of the 1-Wire / NEC entry kinds), each `#[inline(never)]`, called from the hot fn only while one of
        the four is selected / shown; and the named page statics of their Decode / Setup menus (ui::menu::defs S7_DEC_*), read only
        while such a menu is open. The five older protocols stay hot. */
-    *(.text.*_10scope_core10decode_job*7Decoder6new_s7* .text.*_10scope_core11decode_menu8label_s7*
-      .text.*_10scope_core11decode_menu13entry_text_s7*);
+    *(.text.*_10scope_core10decode_job*7Decoder6new_s7* .text.*_10scope_core11decode_text8label_s7*
+      .text.*_10scope_core11decode_text13entry_text_s7*);
     *(.rodata.*2ui4menu4defs*S7_DEC_*);
     /* The Baud name table (16 &str, 8 of them for LIN) of the Decode / Setup menus, read only while such a menu is open */
     *(.rodata.*2ui4menu4defs*DEC_BAUD_NAMES*);
@@ -264,8 +264,8 @@ SECTIONS
       .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*9value_max* .text.*_2ui4menu*10field_step*);   /* fast-flash margin: Menu::key (one key press), load_values + value_max::walk (recall / boot / SCPI apply); also Menu::field_step (one value step, called from Menu::key paths only) */
     /* ui::note */
     *(.text.*_10scope_core11file_result*10FileResult4word* .text.*_2ui4note*13table_changed* .text.*_2ui4note*14table_restored* .text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
-    /* scope_core::decode_menu */
-    /* decode_menu label: hot (decode_view::draw per band) */
+    /* scope_core::decode_text */
+    /* decode_text label: hot (decode_view::draw per band) */
     /* scope_core::refwave */
     *(.text.*_10scope_core7refwave*8classify* .text.*_10scope_core7refwave*6encode*);
     /* ui::about */
@@ -346,8 +346,8 @@ SECTIONS
    <scope_core::decode_job::DecodeJob>::page
    <scope_core::fft_peaks::PeakTable>::row
    <ui::gen_screen::preview::PreviewCache>::fill
-   scope_core::decode_menu::entry_text_s7::<scope_core::text::Text<24: usize>>
-   scope_core::decode_menu::label_s7::<scope_core::text::Text<24: usize>>
+   scope_core::decode_text::entry_text_s7::<scope_core::text::Text<24: usize>>
+   scope_core::decode_text::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::draw
    ui::event_list::draw
    ui::event_list::drawn_key
