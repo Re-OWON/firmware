@@ -4,7 +4,7 @@
 
 extern crate std;
 use crate::menu::{Key, Setting};
-use crate::menu_harness::Menu;
+use crate::menu_harness::{Menu, every_menu_page};
 use crate::screen::{self, Overlay, Page, Screen};
 use crate::{BAND_BYTES, BANDS, FRAME_BYTES, Frame, Image};
 use std::boxed::Box;
@@ -90,56 +90,10 @@ fn menu_after(keys: &[Key]) -> Menu {
     m
 }
 
-/// Every page of every menu level under `user`'s choices, the menu open over the scope screen. Reached with the path
-/// code (`[top + 1, page, slot, page, slot, page]`, the way the keys reach it). `only` keeps the states whose name has it.
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-)]
+/// Every page of every menu level under `user`'s choices, the menu open over the scope screen. `only` keeps the states
+/// whose name has it.
 fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -> Vec<Case> {
-    use crate::menu::{Item, MenuDef, PATH_END, TOP, shown_page_for};
-    fn walk(
-        code: [u8; 6],
-        level: usize,
-        def: &'static MenuDef,
-        name: String,
-        user: &crate::menu::UserSettings,
-        out: &mut Vec<(String, Menu)>,
-    ) {
-        for page in 0..def.pages.len() as u8 {
-            let mut c = code;
-            c[2 * level + 1] = page;
-            let label = format!("{name}/p{page}");
-            let mut m = Menu::default();
-            m.user = *user;
-            // The Decode item opens the menu of the chosen protocol; its sub-menus are not under the Off menu.
-            let Some(open) = crate::menu::Menu::from_path_code(
-                c,
-                &m.user,
-                fpgamap::fft::MenuItem::options_of(&m.fft),
-                false,
-            ) else {
-                continue;
-            };
-            m.menu = open;
-            out.push((label.clone(), m));
-            if level + 1 >= 3 {
-                continue;
-            }
-            for (slot, item) in shown_page_for(def, page, user).iter().enumerate() {
-                if let Item::Sub { menu, .. } = *item {
-                    let mut d = c;
-                    d[2 * level + 2] = slot as u8;
-                    walk(d, level + 1, menu, format!("{label}>{}", menu.name), user, out);
-                }
-            }
-        }
-    }
-    let mut pages = Vec::new();
-    for (i, (_, def)) in TOP.iter().enumerate() {
-        walk([i as u8 + 1, 0, PATH_END, 0, PATH_END, 0], 0, def, def.name.into(), user, &mut pages);
-    }
-    pages
+    every_menu_page(user)
         .into_iter()
         .filter(|(label, _)| label.contains(only))
         .map(|(label, menu)| Case { menu, ..Case::new(format!("{prefix}{label}")) })
