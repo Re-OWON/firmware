@@ -391,6 +391,50 @@ fn generator_nodes() {
     assert!(b.err().starts_with("-224,"));
 }
 
+/// A suffix a numeric item has no unit for is -224 and changes nothing (`LOAD 1k` was 1 ohm); LOAD takes OHM with
+/// multipliers; `%` / `DIV` stay accepted where the item is a percentage / a division count.
+#[test]
+fn suffix_without_a_unit_is_refused() {
+    let mut b = Bench::new();
+    b.run(":FUNC:LOAD 50");
+    for (m, load) in [("1k", "1000"), ("1kOHM", "1000"), ("2 kOHM", "2000"), ("2 MOHM", "10000"), ("75", "75"), ("50 OHM", "50")] {
+        b.run(&format!(":FUNC:LOAD {m}"));
+        assert_eq!(b.run(":FUNC:LOAD?"), load, "{m}");
+    }
+    b.no_error();
+    b.run(":FUNC:LOAD INF");
+    assert_eq!(b.run(":FUNC:LOAD?"), "INF");
+    b.run(":FUNC:LOAD 50V");
+    assert!(b.err().starts_with("-224,"));
+    b.run(":FUNC:LOAD 1m");
+    assert!(b.err().starts_with("-224,"), "milli ohm is below 0.5 ohm");
+    assert_eq!(b.run(":FUNC:LOAD?"), "INF", "refused loads change nothing");
+    b.run(":FUNC RAMP;:FUNC:SYMM 25%");
+    assert_eq!(b.run(":FUNC:SYMM?"), "25.0");
+    b.run(":FUNC:SYMM 30k");
+    assert!(b.err().starts_with("-224,"));
+    b.run(":FUNC:SYMM 30 DIV");
+    assert!(b.err().starts_with("-224,"));
+    assert_eq!(b.run(":FUNC:SYMM?"), "25.0");
+    b.run(":FUNC PULS;:FUNC:DTYC 250%");
+    assert!(b.err().starts_with("-224,"), "duty is permille: no percent");
+    b.run(":CH2:OFFS 2 DIV");
+    assert_eq!(b.run(":CH2:OFFS?"), "2.00");
+    b.run(":CH2:OFFS 500mV");
+    assert!(b.err().starts_with("-224,"));
+    assert_eq!(b.run(":CH2:OFFS?"), "2.00");
+    b.run(":HOR:OFFS 1 div");
+    assert_eq!(b.run(":HOR:OFFS?"), "1.00");
+    b.run(":HOR:OFFS 1ms");
+    assert!(b.err().starts_with("-224,"));
+    b.run(":DISP:BRIG 60%");
+    assert_eq!(b.run(":DISP:BRIG?"), "60%");
+    b.run(":DISP:BRIG 40k");
+    assert!(b.err().starts_with("-224,"));
+    assert_eq!(b.run(":DISP:BRIG?"), "60%");
+    b.no_error();
+}
+
 #[test]
 fn system_nodes() {
     let mut b = Bench::new();

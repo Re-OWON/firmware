@@ -6,7 +6,7 @@
 //! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`, `7.`); text after the
 //! number in a field is ignored (the volts unit of fpgamap::csv rows: `0,-1.23V`). A line whose first field does not
 //! start with a number is skipped (headers, blank lines); of several comma-separated fields the last one that starts
-//! with a number counts. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
+//! with a number counts. A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
 //! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor).
 //! Values keep 9 significant digits (more are cut); the scaling works in fixed point with 14 digits relative to the
 //! larger of |min| and |max| (exact for every file whose values need fewer digits).
@@ -101,6 +101,11 @@ fn code(v: &Dec, (t, lo, den): (i32, i64, i64)) -> u16 {
 /// Number state of the running field.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Num {
+    /// The file start: a UTF-8 byte order mark EF BB BF is ignored here (only here), anything else is `Lead`.
+    Start,
+    /// EF / EF BB of a byte order mark at the file start seen.
+    Bom1,
+    Bom2,
     /// Leading blanks.
     Lead,
     Sign,
@@ -147,7 +152,7 @@ impl Default for Parser {
 
 impl Parser {
     pub const fn new() -> Parser {
-        Parser { m: 0, e: 0, exp: 0, digits: 0, num: Num::Lead, flags: 0, cand: Dec { m: 0, e: 0, neg: false } }
+        Parser { m: 0, e: 0, exp: 0, digits: 0, num: Num::Start, flags: 0, cand: Dec { m: 0, e: 0, neg: false } }
     }
 
     fn digit(&mut self, d: u8, frac: bool) {
@@ -170,7 +175,7 @@ impl Parser {
     fn field_end(&mut self) {
         let num = match self.num {
             Num::Int | Num::Frac | Num::ExpE | Num::ExpSign | Num::ExpDig | Num::Done => true,
-            Num::Lead | Num::Sign | Num::Dot | Num::Not => false,
+            Num::Start | Num::Bom1 | Num::Bom2 | Num::Lead | Num::Sign | Num::Dot | Num::Not => false,
         };
         if num {
             let exp = if matches!(self.num, Num::ExpE | Num::ExpSign) { 0 } else { i32::from(self.exp) };
@@ -181,7 +186,7 @@ impl Parser {
             self.flags |= SKIP;
         }
         self.flags = (self.flags & (SKIP | HAVE)) | LATER;
-        (self.m, self.e, self.exp, self.digits, self.num) = (0, 0, 0, 0, Num::Lead);
+        (self.m, self.e, self.exp, self.digits, self.num) = (0, 0, 0, 0, Num::Lead); // the file start only is `Start`
     }
 
     /// The line ends: its value (None: skipped / no numeric field).
@@ -206,7 +211,12 @@ impl Parser {
             return None;
         }
         let d = b.wrapping_sub(b'0');
-        self.num = match (self.num, b) {
+        let num = if self.num == Num::Start && b != 0xEF { Num::Lead } else { self.num };
+        self.num = match (num, b) {
+            (Num::Start, _) => Num::Bom1, // 0xEF
+            (Num::Bom1, 0xBB) => Num::Bom2,
+            (Num::Bom2, 0xBF) => Num::Lead,
+            (Num::Bom1 | Num::Bom2, _) => Num::Not, // a cut mark: text, as any other non-number byte
             (Num::Lead, b' ' | b'\t' | b'\r') => Num::Lead,
             (Num::Lead, b'+' | b'-') => {
                 if b == b'-' {

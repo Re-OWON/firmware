@@ -100,7 +100,9 @@ impl LendDeadline {
             return lent.map_err(|_| false);
         };
         let first = self.refused_since.get_or_insert(core::num::NonZeroU32::new(ms.wrapping_add(1)).unwrap_or(core::num::NonZeroU32::MIN));
-        let overdue = ms.wrapping_sub(first.get().wrapping_sub(1)) >= LEND_DEADLINE_MS;
+        // the one tick ms = u32::MAX is stored as 1 (ms 0): that elapsed reads as "just before the start", not as a deadline
+        let elapsed = ms.wrapping_sub(first.get().wrapping_sub(1));
+        let overdue = (LEND_DEADLINE_MS..=u32::MAX / 2).contains(&elapsed);
         if overdue {
             self.granted();
         }
@@ -218,6 +220,11 @@ impl FileSave {
         self.step = Step::Idle;
     }
 
+    /// The ms of the accepted request (the save deadline counts from it).
+    pub fn started_ms(&self) -> u32 {
+        self.started_ms
+    }
+
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -325,9 +332,12 @@ impl FileSave {
             }
             Step::Free { volume, entry, old } => {
                 let r = drive.lend(|d, sector: &mut Sector| {
-                    let r = volume.free_chain(d, sector, old);
+                    // the host may have written to the drive since the open: `old` is freed only while this save's file
+                    // is still the one on the drive (same volume, entry and chain), else it could hold live clusters
+                    let r = volume.check_file(d, name, &entry).and_then(|()| volume.free_chain(d, sector, old));
                     if r.is_err() {
-                        let _ = volume.remove(d, sector, name); // no full-size file of stale clusters
+                        // no full-size file of stale clusters: this save's own file only (a file the host put under the name stays)
+                        let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
                     }
                     r
                 });
@@ -348,8 +358,9 @@ impl FileSave {
                     sector[n..].fill(0);
                     let r = volume.write_cluster(d, name, &entry, cluster, sector);
                     if r.is_err() {
-                        // No full-size file of stale clusters left behind.
-                        let _ = volume.remove(d, sector, name);
+                        // No full-size file of stale clusters left behind: this save's own file only (write_cluster fails
+                        // with Changed exactly when the host replaced the file or the volume; that file stays)
+                        let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
                     }
                     r
                 });

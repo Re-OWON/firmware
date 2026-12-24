@@ -19,7 +19,9 @@
 //! half in place (`set_trend_owner`: no 1200 B temporary).
 //!
 //! Reset rules: a mode change, a Setup change (`setup_key`) and the first running record after a RUN/STOP stop
-//! (RUN after STOP). Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
+//! (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band and the counts stay, lane 1
+//! starts empty (no band: Mask does not test it until the band is taken again; a held record shows its own lane 1);
+//! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
 //! already fed) only shows the state, it never updates it (Mask: never counted).
 
@@ -185,9 +187,11 @@ pub struct Hold {
     /// (`take_stop` clears it; no further frame is tested meanwhile)
     /// (one byte: the Hold size budget) bit 0 = On fail Stop, bit 1 = the stop is wanted
     stop: u8,
-    /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1)
+    /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1); `Trend` = lane 1 holds nothing
+    /// (Trend left it, no frame fed since: a held record shows its own lane 1)
     lane1_fed: LaneOwner,
-    /// The owner of lane 1 the Mask band was taken from (lane 1 is tested only while it still owns it)
+    /// The owner of lane 1 the Mask band was taken from (lane 1 is tested only while it still owns it); `Trend` =
+    /// lane 1 has no band (Trend left it since)
     mask_lane1: LaneOwner,
     /// Acquisition ETS (hold_ets.rs): its bins are this buffer's words while the Hold mode is Normal
     ets: ets::Ets,
@@ -380,9 +384,20 @@ impl Hold {
         self.trend_owner = on;
         self.trend_len = 0;
         self.trend_range = NO_RANGE;
-        self.lane1.fill(0);
-        if !on || self.ets_state() != EtsState::Off {
-            self.reset();
+        if on {
+            self.lane1.fill(0);
+            if self.ets_state() != EtsState::Off {
+                self.reset();
+            }
+            return;
+        }
+        // Leaving: lane 0's held state, the Mask band and the counts stay; lane 1 starts empty in the mode's own
+        // empty word, and no longer holds a band or a fed owner (`Trend` = nothing fed: Mask does not test it
+        // (`mask_lane1`), a held record shows lane 1 as drawn (`lane1_fed`)) until a band / frame is taken.
+        self.lane1.fill(empty_word(self.mode));
+        (self.lane1_fed, self.mask_lane1) = (LaneOwner::Trend, LaneOwner::Trend);
+        if self.ets_state() != EtsState::Off {
+            self.ets_restart();
         }
     }
 
@@ -572,6 +587,9 @@ impl Hold {
     /// The held view into `out` (lane `lane`); a Trend lane is left as drawn.
     fn show_lane(&self, lane: usize, out: &mut [Span; SPAN_COLS]) {
         let Some(words) = self.words(lane) else { return };
+        if lane == 1 && self.lane1_fed == LaneOwner::Trend {
+            return; // lane 1 holds nothing yet (Trend left, no frame fed since): the held record's trace stays as drawn
+        }
         for (o, &w) in out.iter_mut().zip(words.iter()) {
             *o = view(self.mode, w);
         }

@@ -174,7 +174,14 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     }
 
     /// One Bulk-OUT packet (`pkt.len() < PACKET` = short packet, end of transfer).
+    ///
+    /// While a device clear is untaken (`take_cleared`) the packet is dropped: it was sent before the clear, the host
+    /// sends nothing until CHECK_CLEAR_STATUS answers SUCCESS (USBTMC 4.2.1.6, HYPOTHESIS: from the spec text; no
+    /// unit capture of the order) and the glue reads Bulk-OUT empty before it takes the flag.
     pub fn bulk_out(&mut self, pkt: &[u8]) -> OutResult {
+        if self.cleared {
+            return OutResult::Ok;
+        }
         let short = pkt.len() < PACKET;
         let data = match self.rx {
             Some(_) => pkt,
@@ -347,7 +354,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         core::mem::take(&mut self.unterminated)
     }
 
-    /// INITIATE_CLEAR ran: the glue resets the engine's message state (488.2 device clear). Clears the flag.
+    /// INITIATE_CLEAR ran: the glue resets the engine's message state (488.2 device clear). Clears the flag; `bulk_out`
+    /// drops packets until then, so the glue calls it after its Bulk-OUT read loop and before `respond`.
     pub fn take_cleared(&mut self) -> bool {
         core::mem::take(&mut self.cleared)
     }
@@ -501,6 +509,13 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                     self.request = None;
                     self.out_len = 0;
                     self.out_sent = 0;
+                    if self.executing {
+                        // the host gave the response up: a suspended or flushing message is dropped with it
+                        // (`resume` answers false and the glue drops the engine's suspension); else `drained` turns
+                        // true on the emptied output and the message resumes into the next request's reply
+                        self.executing = false;
+                        self.message_done();
+                    }
                 }
                 Some(2)
             }

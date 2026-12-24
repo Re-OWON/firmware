@@ -90,20 +90,28 @@ fn shot_lend_refused_mid_file_is_busy_with_the_capture_aborted_and_the_drive_fsc
     let (mut b, mut d, mut io) = (glass(Ready::Normal), ram(), ShotIo::new());
     without(&mut d, "IMAGE3.BMP");
     d.grants = Some(2); // the open and cluster 0; every later lend refused
-    io.request(2, ro);
+    assert!(io.request(2, ro));
     let (o, ms) = run_shot(&mut io, &mut b, &mut d, 0, 100);
     assert_eq!((o.note, o.name), ("Busy", "IMAGE3.BMP"), "a lend refused past the deadline ends the shot Busy");
     assert!(ms >= LEND_DEADLINE_MS, "the Busy comes only after the lend deadline");
     assert!(ro.claim(Holder::Shot).is_some(), "the Shot claim of the read-out arbiter is released");
-    d.grants = None;
-    let f = file(&mut d, "IMAGE3.BMP").expect("the created file stays: no remove path in the shot");
+    assert!(!io.active() && !io.idle(), "the failed new file waits for a granted lend; the save is over for the screen");
+    let f = file(&mut d, "IMAGE3.BMP").expect("the new file stays while the drive refuses every lend");
     let want = bmp();
     assert_eq!(f.len(), want.len(), "the entry has the full BMP size");
     assert!(f[..SECTOR as usize] == want[..SECTOR as usize], "cluster 0, written before the refusal, is the BMP's");
     assert!(f[SECTOR as usize..2 * SECTOR as usize] != want[SECTOR as usize..2 * SECTOR as usize], "no cluster after the refusal was written");
     fsck_clean("after a mid-file refusal", &d);
-    // the next shot rewrites the same file in place to the full BMP
-    io.request(2, ro);
+    assert!(!io.request(2, ro), "no new save while the failed file is to remove");
+    // the first granted lend removes the file: no full-size file over stale clusters
+    d.grants = None;
+    let changed = d.changed;
+    assert!(io.poll(&mut b, ms, |_| {}, &mut d).is_none());
+    assert!(io.idle() && file(&mut d, "IMAGE3.BMP").is_none(), "the failed new file is removed");
+    assert_eq!(d.changed, changed + 1, "UNIT ATTENTION for the removal");
+    fsck_clean("after the removal", &d);
+    // the next shot creates it again with the full BMP
+    assert!(io.request(2, ro));
     assert_eq!(run_shot(&mut io, &mut b, &mut d, 0, 10).0.note, "Saved");
     assert!(file(&mut d, "IMAGE3.BMP").unwrap() == want, "the retry fills the file completely");
 }
@@ -113,19 +121,88 @@ fn shot_read_back_timeout_is_error_and_leaves_a_fsck_clean_drive() {
     let ro = readout();
     let (mut b, mut d, mut io) = (glass(Ready::DeadAfter(3)), ram(), ShotIo::new());
     without(&mut d, "IMAGE6.BMP");
-    io.request(5, ro);
+    assert!(io.request(5, ro));
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!((o.note, o.name), ("Error", "IMAGE6.BMP"), "a window never ready ends the shot with Error");
     assert_eq!(b.strobes, 4, "3 ready windows, the one that timed out, and no window after it");
     assert!(ro.claim(Holder::Shot).is_some(), "the Shot claim is released");
     assert!(d.changed >= 2, "UNIT ATTENTION on create and at the end");
+    settle(&mut io, &mut b, &mut d);
+    assert!(file(&mut d, "IMAGE6.BMP").is_none(), "the new file of the timed-out shot is removed");
     fsck_clean("after a read-back timeout", &d);
     // the drive and the file are usable: a healthy read-back rewrites it completely
     let mut healthy = glass(Ready::Normal);
-    io.request(5, ro);
+    assert!(io.request(5, ro));
     assert_eq!(run_shot(&mut io, &mut healthy, &mut d, 0, 10).0.note, "Saved");
     assert!(file(&mut d, "IMAGE6.BMP").unwrap() == bmp());
     fsck_clean("after the retry", &d);
+}
+
+/// Polls until the failed file's removal is done.
+fn settle(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram) {
+    for _ in 0..10 {
+        assert!(io.poll(b, 0, |_| {}, d).is_none());
+        if io.idle() {
+            return;
+        }
+    }
+    panic!("the removal never ended");
+}
+
+/// C28-6: an existing IMAGE<n>.BMP rewritten in place stays on a failed capture (as the top comment says); only a
+/// file this save created is removed.
+#[test]
+fn shot_failed_rewrite_of_an_existing_file_keeps_it() {
+    let ro = readout();
+    let (mut d, mut io) = (ram(), ShotIo::new());
+    without(&mut d, "IMAGE2.BMP");
+    assert!(io.request(1, ro));
+    assert_eq!(run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10).0.note, "Saved");
+    assert!(file(&mut d, "IMAGE2.BMP").unwrap() == bmp());
+    let mut dead = glass(Ready::DeadAfter(3));
+    assert!(io.request(1, ro));
+    assert_eq!(run_shot(&mut io, &mut dead, &mut d, 0, 10).0.note, "Error");
+    assert!(io.idle(), "nothing to remove");
+    let f = file(&mut d, "IMAGE2.BMP").expect("the existing file stays");
+    assert_eq!(f.len(), bmp().len());
+    fsck_clean("after a failed rewrite", &d);
+}
+
+/// C28-6: a file the USB host put under the name while the removal waited stays (fat::Partial::remove compares the
+/// entry).
+#[test]
+fn shot_failed_new_file_removal_keeps_a_file_the_host_put_there() {
+    let ro = readout();
+    let (mut b, mut d, mut io) = (glass(Ready::DeadAfter(3)), ram(), ShotIo::new());
+    without(&mut d, "IMAGE4.BMP");
+    assert!(io.request(3, ro));
+    d.grants = Some(1); // the open; the first cluster's lend is refused up to the deadline: Busy
+    assert_eq!(run_shot(&mut io, &mut b, &mut d, 0, 100).0.note, "Busy");
+    // the host replaces the file with its own, shorter one
+    d.grants = None;
+    let v = Volume::mount(&mut d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    v.remove(&mut d, &mut s, "IMAGE4.BMP").unwrap();
+    v.create_len(&mut d, &mut s, "", "IMAGE4.BMP", 100).unwrap();
+    settle(&mut io, &mut b, &mut d);
+    assert_eq!(file(&mut d, "IMAGE4.BMP").expect("the host's file stays").len(), 100);
+    fsck_clean("after the removal skipped the host's file", &d);
+}
+
+/// C28-7: a refused request says so and the running save goes on.
+#[test]
+fn shot_request_reports_a_refusal_and_does_not_disturb_the_running_save() {
+    let ro = readout();
+    let (mut b, mut d, mut io) = (glass(Ready::Normal), ram(), ShotIo::new());
+    without(&mut d, "IMAGE1.BMP");
+    assert!(io.request(0, ro));
+    assert!(!io.request(5, ro), "a save runs");
+    let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
+    assert_eq!((o.note, o.name), ("Saved", "IMAGE1.BMP"), "the first request's save ran undisturbed");
+    // a holder of the read-out arbiter refuses the claim
+    let _csv = ro.claim(Holder::Csv).expect("csv claim");
+    assert!(!io.request(0, ro), "the read-out refuses the Shot claim");
+    assert!(io.idle());
 }
 
 /// The outcome fields of the screenshot save (saved, busy past the lend deadline; no tail), as in the SAVE lines
@@ -135,13 +212,13 @@ fn shot_save_reply_lines_recorded() {
     let ro = readout();
     let (mut d, mut io) = (ram(), ShotIo::new());
     without(&mut d, "IMAGE7.BMP");
-    io.request(6, ro);
+    assert!(io.request(6, ro));
     let (o, _) = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10);
     assert_eq!(save_fields(&o), "IMAGE7.BMP Saved ms 490");
     let mut b = glass(Ready::Normal);
     without(&mut d, "IMAGE3.BMP");
     d.grants = Some(2);
-    io.request(2, ro);
+    assert!(io.request(2, ro));
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 100);
     assert_eq!(save_fields(&o), "IMAGE3.BMP Busy ms 3300");
 }

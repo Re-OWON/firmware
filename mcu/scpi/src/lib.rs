@@ -477,7 +477,8 @@ impl From<Error> for UnitError {
     }
 }
 
-/// Splits at the first ';' or '\n' outside quotes and outside a definite block.
+/// Splits at the first ';' or '\n' outside quotes and outside a definite block. A '#' that starts no complete block
+/// and no `#H`/`#Q`/`#B` number ends the scan: the rest of the message is one unit (it gets -161 and nothing of it runs).
 /// Returns (unit, rest after the separator, separator was '\n').
 fn split_unit(message: &[u8]) -> (&[u8], Option<&[u8]>, bool) {
     let mut i = 0;
@@ -492,6 +493,11 @@ fn split_unit(message: &[u8]) -> (&[u8], Option<&[u8]>, bool) {
                 if let Some(len) = params::definite_block_len(&message[i..]) {
                     i += len;
                     continue;
+                }
+                // `#0` (indefinite block: ends with the transfer), a cut or malformed block, a bare '#': -161 and the
+                // rest of the transfer is that block's payload, not commands. `#H` `#Q` `#B` are numbers.
+                if !matches!(message.get(i + 1), Some(b'H' | b'h' | b'Q' | b'q' | b'B' | b'b')) {
+                    return (message, None, false);
                 }
             }
             None if b == b';' || b == b'\n' => return (&message[..i], Some(&message[i + 1..]), b == b'\n'),

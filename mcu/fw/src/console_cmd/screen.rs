@@ -503,7 +503,7 @@ pub(crate) fn screenshot<B: usb_device::bus::UsbBus>(
         #[cfg(feature = "debug-deep")]
         console::ShotTarget::Flash => {
             let Glass { sweep, frame, redraw, held_drawn, fpga, dma, clock, ac } = glass;
-            screenshot_flash(sweep, frame, redraw, held_drawn, ac, s, fpga, dma, clock, shot)
+            screenshot_flash(sweep, frame, redraw, held_drawn, ac, s, fpga, dma, clock, shot).unwrap_or_else(console::screenshot_refused)
         }
         #[cfg(not(feature = "debug-deep"))]
         console::ShotTarget::Flash => Action::None, // SCREENSHOT FLASH: the deep tail, never parsed in this build (console/Cargo.toml debug-deep)

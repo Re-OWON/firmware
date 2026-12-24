@@ -92,7 +92,7 @@ fn symmetry_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 }
 
 fn symmetry_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let pct = call.params.number()?;
+    let pct = call.params.number_unit("%")?;
     call.params.done()?;
     i.edit_gen(|g| g.set(Field::Symmetry, pct.ratio(1, 1, 1, 1_000_000_000)))
 }
@@ -122,11 +122,23 @@ fn load_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
 
 /// INF = High Z, a number = ohm (clamped by GenSettings).
 fn load_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let ohm = match call.params.required()? {
-        Param::Mnemonic(m) if m.eq_ignore_ascii_case("INF") => None,
-        // >= 0.5 ohm
-        Param::Number { value, .. } if value.ratio(1, 0, 1, 1) == 1 => Some(value.ratio(1, 0, 1, 1_000_000_000)),
-        Param::Number { .. } | Param::Mnemonic(_) => return Err(Error::ILLEGAL_PARAMETER_VALUE),
+    // INF / a number in ohm with the 488.2 multipliers (`1k`, `1kOHM` = 1000; a bare `1M` would be milli); other
+    // mnemonics -224. `scaled` rejects another unit with -224 too.
+    let mut peek = call.params;
+    let ohm = match peek.required()? {
+        Param::Mnemonic(m) if m.eq_ignore_ascii_case("INF") => {
+            call.params.required()?;
+            None
+        }
+        Param::Mnemonic(_) => return Err(Error::ILLEGAL_PARAMETER_VALUE),
+        Param::Number { .. } => {
+            let v = call.params.scaled(&["OHM"])?;
+            // >= 0.5 ohm
+            if v.ratio(1, 0, 1, 1) != 1 {
+                return Err(Error::ILLEGAL_PARAMETER_VALUE);
+            }
+            Some(v.ratio(1, 0, 1, 1_000_000_000))
+        }
         _ => return Err(Error::DATA_TYPE),
     };
     call.params.done()?;
@@ -299,7 +311,7 @@ static GEN_AM: [Node<Instrument>; 2] = [
     mod_node!(
         "DEPTh",
         |g, call| {
-            let pct = call.params.number()?;
+            let pct = call.params.number_unit("%")?;
             g.modulation.set_depth(pct.ratio(1, 1, 1, GEN_CAP));
             Ok(())
         },

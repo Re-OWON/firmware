@@ -484,7 +484,8 @@ fn abort_with_refused_lend_leaves_no_file() {
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None));
     assert_eq!(free_runs(&mut m, &v).0, free0);
     fsck_clean("d5_write", &m.d[0x3F000..]);
-    // (c) the host replaced the partial file before the granted lend: its file stays, the old chain is still freed
+    // (c) the host replaced the partial file before the granted lend: its file stays; the old chain is not freed (it
+    // is no longer known to be unreferenced: `partial_remove_frees_old_only_with_its_own_entry...`), 3 lost clusters
     let (e3, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
     let (e4, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
     assert_eq!(old, e3.cluster);
@@ -493,14 +494,46 @@ fn abort_with_refused_lend_leaves_no_file() {
     assert_ne!((host.cluster, host.size), (e4.cluster, e4.size));
     assert_eq!(pass(&mut m, true, &Partial { volume: v, entry: e4, old }), Some(()));
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(host)), "host file kept");
-    assert_eq!(free_runs(&mut m, &v).0, free0 - 2, "only the host file's 2 clusters in use");
-    fsck_clean("d5_host", &m.d[0x3F000..]);
+    assert_eq!(free_runs(&mut m, &v).0, free0 - 2 - 3, "the host file's 2 clusters in use + the 3 lost ones of `old`");
+    fsck_lost("d5_host", &m.d[0x3F000..], 3);
     // (d) another volume (host reformat): nothing written
     let other = Partial { volume: Volume { clusters: v.clusters - 1, ..v }, entry: host, old: 0 };
     m.writes.clear();
     assert_eq!(pass(&mut m, true, &other), Some(()));
     assert!(m.writes.is_empty(), "{:x?}", m.writes);
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(host)));
+}
+
+/// C28-4 / C28-5: `Partial::remove` frees `old` only while the export's entry is still the one on the drive. A host
+/// reformat (same geometry: the same `Volume`) with files that took `old`'s clusters is not written at all; and when
+/// freeing `old` fails the entry is removed all the same (no full-size file of stale clusters), the error returned.
+#[test]
+fn partial_remove_frees_old_only_with_its_own_entry_and_removes_the_entry_when_freeing_old_fails() {
+    let mut buf = [0u8; SECTOR];
+    let exported = || {
+        let mut m = drive();
+        let v = Volume::mount(&mut m).unwrap();
+        let mut buf = [0u8; SECTOR];
+        let (e0, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
+        let (e1, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
+        assert_eq!(old, e0.cluster);
+        (m, v, Partial { volume: v, entry: e1, old })
+    };
+    // (a) the host reformats and writes files that take the clusters of `old`: nothing of ours is written
+    let (mut m, v, p) = exported();
+    m.d = crate::test_drive::drive();
+    let host = v.create_len(&mut m, &mut buf, "", "HOST.BIN", 8 * SECTOR as u32).unwrap();
+    assert!((host.cluster..host.cluster + 8).contains(&p.old), "the host file holds `old`");
+    let image = m.d.clone();
+    m.writes.clear();
+    assert_eq!(p.remove(&mut m, &mut buf, "WAVE1.CSV"), Ok(()));
+    assert!(m.writes.is_empty() && m.d == image, "wrote {:x?}", m.writes);
+    // (b) freeing `old` fails (the first FAT write): the entry and its chain are removed all the same, the error comes back
+    let (mut m, v, p) = exported();
+    m.writes.clear();
+    m.cut = Some((0, 0));
+    assert_eq!(p.remove(&mut m, &mut buf, "WAVE1.CSV"), Err(Error::Disk(())));
+    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None), "no full-size file of stale clusters");
 }
 
 /// fsck.fat -n of a state with exactly `n` lost (unreferenced, allocated) clusters and nothing else wrong: the

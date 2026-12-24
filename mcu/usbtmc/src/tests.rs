@@ -381,6 +381,7 @@ fn clear() {
     // a half-received message is dropped too
     t.bulk_out(&out_transfer(3, &[b' '; 100], true)[0]);
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
+    assert!(t.take_cleared());
     assert_eq!(query(&mut t, 4, b"Q2", 4096), expected(2));
 }
 
@@ -457,6 +458,7 @@ fn garbage_bulk_out() {
             p[2] = !p[1];
         }
         let _ = t.bulk_out(&p);
+        let _ = t.take_cleared(); // the glue takes it after its Bulk-OUT read loop
         if t.message().is_some() || t.take_overrun() {
             execute(&mut t);
         }
@@ -472,6 +474,7 @@ fn garbage_bulk_out() {
     });
     let mut c = [0u8; 24];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
+    assert!(t.take_cleared());
     let mut buf = [0u8; PACKET];
     if t.in_packet(&mut buf) == Some(0) {
         t.in_sent();
@@ -859,6 +862,10 @@ impl FwGlue {
             let Some(p) = self.out.pop_front() else { break };
             assert_eq!(self.t.bulk_out(&p), OutResult::Ok);
         }
+        if self.t.take_cleared() {
+            self.busy = false;
+            self.draining = false;
+        }
         let interrupted = if self.busy {
             None
         } else {
@@ -967,4 +974,75 @@ fn new_message_interrupts_a_flushing_response() {
     let (d, eom) = g.host_read(4, 50).unwrap();
     assert_eq!((d, eom), (g.page(), true));
     assert_eq!(g.errors, [-410]);
+}
+
+/// INITIATE_ABORT_BULK_IN while a flushed response is read: the host gave the response up, so the suspended message is
+/// dropped with it (resume false). Before: `executing`/`flushing` stayed, `drained` turned true, the glue resumed the
+/// message and the next request got the middle of the old reply.
+#[test]
+fn abort_bulk_in_drops_the_flushing_message() {
+    let mut g = FwGlue::new(64);
+    g.host_write(1, b":DECode:DATA? 0\n");
+    // the host's read starts (request taken, first packet out) and is then aborted
+    g.out.push_back(request(2, 65536));
+    for _ in 0..3 {
+        g.pass();
+    }
+    assert!(g.in_fifo.take().is_some());
+    let mut c = [0u8; 24];
+    g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
+    assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
+    for _ in 0..8 {
+        g.pass();
+        g.in_fifo.take(); // the host drains what the device still sends
+    }
+    assert!(!g.busy, "the glue's resume found the message gone");
+    // the next query starts fresh: its reply is the whole new page, not the rest of the old one
+    g.rows = 2;
+    g.host_write(3, b":DECode:DATA? 0\n");
+    let (d, eom) = g.host_read(4, 50).unwrap();
+    assert_eq!((d, eom), (g.page(), true));
+}
+
+/// Same for a message that wrote its text before it suspended (a query earlier on the line): the abort drops it, the
+/// message does not resume into the next request.
+#[test]
+fn abort_bulk_in_drops_a_suspended_message() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q3", true));
+    assert_eq!(
+        t.respond(|_, sink| {
+            sink.write(b"abc").unwrap();
+            None
+        }),
+        Some(false)
+    );
+    t.bulk_out(&request(2, 4096));
+    let mut c = [0u8; 24];
+    t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
+    assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
+    assert!(!t.resume(|_, _| panic!("aborted")), "the message is gone");
+    assert!(t.can_receive());
+    assert_eq!(query(&mut t, 7, b"Q2", 4096), expected(2));
+}
+
+/// A command waits in Bulk-OUT while a message is suspended (the glue does not read it); the host times out and clears.
+/// The glue reads Bulk-OUT after the clear (before `take_cleared`): that packet is older than the clear and is dropped,
+/// a command sent after the clear (the glue has taken the flag) runs.
+#[test]
+fn clear_drops_the_command_waiting_in_bulk_out() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q3", true));
+    assert_eq!(t.respond(|_, _| None), Some(false));
+    assert!(!t.can_receive(), "suspended: the glue leaves Bulk-OUT unread");
+    let mut c = [0u8; 24];
+    t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
+    assert!(t.can_receive());
+    // the glue's receive loop in the pass that handled the clear: the old command, a transfer of two packets
+    send(&mut t, out_transfer(2, &[b'Q'; 100], true));
+    assert!(t.message().is_none(), "the command from before the clear is dropped");
+    assert!(t.take_cleared());
+    // after the clear
+    assert_eq!(query(&mut t, 3, b"Q2", 4096), expected(2));
+    assert!(!t.take_cleared());
 }

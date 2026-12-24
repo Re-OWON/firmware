@@ -209,6 +209,38 @@ fn arb_bad_counts_and_ranges() {
     }
 }
 
+/// C28-8: a UTF-8 byte order mark at the file start is ignored (a spreadsheet's "CSV UTF-8" file), in both passes; EF BB BF
+/// anywhere else, or a cut one, is text as before (the line starts with no number: skipped).
+#[test]
+fn arb_leading_byte_order_mark_is_ignored() {
+    const BOM: &[u8] = b"\xEF\xBB\xBF";
+    let cat = |parts: &[&[u8]]| parts.concat();
+    let count = |text: &[u8], cut: usize| {
+        let mut p = Parser::new();
+        let mut v = Vec::new();
+        for part in text.chunks(cut) {
+            v.extend(part.iter().filter_map(|&b| p.byte(b)));
+        }
+        v.extend(p.end());
+        v.len()
+    };
+    let with = cat(&[BOM, b"1.5\n2\n"]);
+    for cut in 1..=with.len() {
+        assert_eq!(count(&with, cut), 2, "BOM + two lines, chunks of {cut}");
+    }
+    assert_eq!(count(&cat(&[b"1.5\n", BOM, b"2\n3\n"]), 3), 2, "a BOM after the first line stays text: that line is skipped");
+    assert_eq!(count(&cat(&[BOM, BOM, b"1.5\n2\n"]), 4), 1, "only the first BOM is ignored");
+    assert_eq!(count(&cat(&[b"\xEF\xBB", b"1.5\n2\n"]), 4), 1, "a cut BOM is text");
+    assert_eq!(count(&cat(&[b"x,", BOM, b"1.5\n2\n"]), 4), 1);
+    // through the drive (pass 1 count / range and pass 2 table): the same table as without the mark
+    let mut vals = vec![0i64; 500];
+    vals.extend([30; 300]);
+    vals.extend([100; 200]);
+    loads_to(&cat(&[BOM, &lines(&vals, "\n")]), &reference(&vals));
+    loads_to(&cat(&[BOM, b"Time,CH1\r\n", STAIR]), &reference(&vals));
+    assert_eq!(mem_samples(&cat(&[BOM, b"0\n30\n100\n-20\n"])).unwrap(), reference(&[0, 30, 100, -20]));
+}
+
 #[test]
 fn arb_line_cut_at_every_cluster_boundary() {
     let text: &[u8] = b"Time,CH1\r\n0.001,-1.25e-3V\r\n0.002,+.5\r\n3,7,abc\r\n12345.678e-2\n-0\r\n";
