@@ -421,7 +421,10 @@ impl<'a> Shadow<'a> {
                     let acq = s.acq();
                     let Step::Take { window: read, .. } = plan.first_take() else { return fail(plan, &mut self.outcome, "no take") };
                     // None: a record without a trigger, its window placed again from the end: READY once more
-                    let Some(p) = take::placed_part(bus, &acq, acq.roll(s.sweep, s.xy), &read, at) else { return false };
+                    let Some(p) = take::placed_part(bus, &acq, acq.roll(s.sweep, s.xy), &read, at) else {
+                        (self.res.ready.start, self.res.ready.start_rewin) = (cycles(), true);
+                        return false;
+                    };
                     p.set_plan(plan, &acq);
                     *part = Some(p);
                 }

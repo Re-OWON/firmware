@@ -1646,6 +1646,25 @@ fn ready_waits_count_per_take_kind() {
     assert_eq!(sh.ready_cycles(false), [ReadyKind::default(); 2]);
 }
 
+/// LOOP READY? of a deep record stopped before its trigger: the window is placed again from the end, and the second READY
+/// wait of the first take is that re-window's, not another first take.
+#[test]
+fn ready_of_an_untriggered_record_counts_one_first_take() {
+    let s = Setup { depth: Depth::K32, ..Setup::default() };
+    let acq = s.acq();
+    assert!(acq.deep() && !acq.roll(s.sweep, s.xy) && !acq.regs().single() && !acq.peak_active());
+    let codes = vec![5i8; 20_000];
+    let record = fpga_model::Record::new(fpga_model::Fmt::Dual, acq.regs().ring_log2(), START, [&codes, &codes], None);
+    let mut m = fpga_model::RegFile::with(fpga_model::Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
+    let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
+    assert!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).is_ok());
+    run(&mut sh, &mut m, &s);
+    assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+    let [first, rewin] = sh.ready_cycles(false);
+    assert_eq!(first.n, 1, "{rewin:?}");
+    assert!(rewin.n >= 1);
+}
+
 /// K16 measure thinning (take::Config::meas_age): loop runs with a 16K FFT take measure at most one
 /// lane, the one whose published value is >= take::MEAS_RENEW_MS old (by poll's ms at the publishing Done), and the
 /// published result carries the other lane's last values (same setup); a new setup carries nothing. Pops per run: the
