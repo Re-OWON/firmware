@@ -1,6 +1,6 @@
 //! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest).
-use super::raw::{put_words, rec};
+use super::raw::{Rec, put_words, rec};
 use crate::{Line, ReplyText};
 
 /// The values of the `LOOP?` line (fw: LoopStat, UiState sweep, DiagState, usbd Ep0Counters, FPGA events).
@@ -73,15 +73,18 @@ pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
     })
 }
 
-/// `%<label> <n> ...` (raw record; host text `STEPS <us per step tag>` / `NS <passes per tag>` / `BINS <passes per bin>` /
-/// `BANDS <us per band>`).
+/// `%<label> <n> ...` (raw record; host text `STEPS <us per step tag>` / `NS <passes per tag>` /
+/// `BINS <passes per bin>` / `BANDS <us per band>`).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn numbers<'a, T: Copy + Into<u32>>(label: &'a str, values: &'a [T]) -> impl ReplyText + 'a {
-    rec(label, move |r| {
-        for n in values {
-            r.w(Into::<u32>::into(*n));
-        }
-    })
+    rec(label, move |r| words_of(r, &mut values.iter().map(|&n| n.into())))
+}
+
+/// The one copy of the word loop of `numbers`, whatever the element type.
+#[cfg_attr(target_os = "none", optimize(size))]
+#[inline(never)]
+fn words_of(r: &mut Rec, values: &mut dyn Iterator<Item = u32>) {
+    values.for_each(|n| r.w(n));
 }
 
 /// `%EV <n>` (raw record; host text `EV rec <n>`): the record-done sightings of the events register poll

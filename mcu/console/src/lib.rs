@@ -532,7 +532,7 @@ pub enum ShadowCmd {
     /// `MASK?`: the Hold mode, the Mask pass/fail counts and On fail.
     MaskQuery,
     /// `ETS?`: the Acquisition ETS state, filled bins / total, fed and rejected records, the residue histogram
-    /// (`reply::ets_status`).
+    /// (`reply::held::ets_status`).
     EtsQuery,
     /// `SHADOW DEFER <0|1|2>`: A/B switch of the FFT compute scheduling: 0 = no defer, 1 = defer + a compute step every
     /// pass while the pacer wants the next FFT, 2 = defer + every pass only when overdue (default); deferred: the next

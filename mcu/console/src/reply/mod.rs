@@ -8,6 +8,7 @@ pub mod bus;
 pub mod device;
 pub mod fields;
 pub mod flash;
+pub mod held;
 pub mod keys;
 pub mod loop_stat;
 pub mod names;
