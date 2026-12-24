@@ -239,6 +239,12 @@ fn fat12_set(fat: &mut [u8], c: u16, value: u16) {
     }
 }
 
+/// Block 0 of the drive with the first byte `first` is a boot sector (it starts with a jump), else
+/// it holds a partition table.
+fn is_boot_sector(first: u8) -> bool {
+    matches!(first, 0xEB | 0xE9)
+}
+
 impl Volume {
     /// Find the volume: MBR partition 0, else a boot sector at address 0.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -248,7 +254,7 @@ impl Volume {
         if s0[510..512] != [0x55, 0xAA] {
             return Err(Error::NoVolume);
         }
-        if matches!(s0[0], 0xEB | 0xE9) {
+        if is_boot_sector(s0[0]) {
             return Volume::from_bpb(&s0, 0);
         }
         let p = &s0[446..462];

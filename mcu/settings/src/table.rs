@@ -4,8 +4,8 @@
 //! The restore has one content: the original firmware's default settings, this unit's calibration, the check value. That is
 //! the file the original firmware makes itself when it finds none. It is written in place: a power cut leaves a file that
 //! differs, or none, and the next restore writes it again. Nothing here writes the internal flash.
-//! A broken or shared FAT chain: the file first moves, bytes included, to a new cluster (`Volume::own_table_chain`); no
-//! cluster of the old chain is written or freed, as it may be another file's. Lost clusters are left to the PC's repair.
+//! Broken or shared FAT chain: the file first moves, bytes included, to a new cluster; no cluster of
+//! the old chain is written or freed, it may be another file's (`Volume::own_table_chain`).
 use super::Error;
 use super::calib::{LEN, sound};
 use super::fixed_file::{self, Create};

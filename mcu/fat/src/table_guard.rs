@@ -3,13 +3,15 @@
 //! never changes the block and repairs nothing: the caller stops every later write of the PC after
 //! the first refusal, so one refused block never meets a later one.
 //!
-//! Refused: the file's data block; the partition table in block 0 and the geometry and signature in
-//! the boot sector; a FAT block that frees the file or `SYSTEM`, ends the file's chain or leads a
-//! chain to either; the root block and the first cluster of `SYSTEM` when the entry they hold of
-//! `SYSTEM` or of the file changes in name, kind or cluster and size. A delete, a rename, a move,
-//! a copy over the file and a format all change one of these. A fault of these kinds that the first
-//! FAT of the drive has already passes: refused, it would stop every write of the PC, and nothing
-//! would be kept by it. The PC may repair it, and cannot make it again.
+//! Refused: the file's data block; the partition table in block 0, a first byte of block 0 that
+//! turns a partition table into a boot sector for `mount` or back (a boot loader installed on the
+//! drive may do that; the volume would be hidden); the geometry and signature in the boot sector; a
+//! FAT block that frees the file or `SYSTEM`, ends the file's chain or leads a chain to either; the
+//! root block and the first cluster of `SYSTEM` when the entry they hold of `SYSTEM` or of the file
+//! changes in name, kind or cluster and size. A delete, a rename, a move, a copy over the file and
+//! a format all change one of these. A fault of these kinds that the first FAT of the drive has
+//! already passes: refused, it would stop every write of the PC, and nothing would be kept by it.
+//! The PC may repair it, and cannot make it again.
 //!
 //! Refused as well: a FAT block, or a directory block from the start of the root to the entry of
 //! `SYSTEM` or from the start of `SYSTEM` to the entry of the file, whose head `recover` would take
@@ -35,7 +37,7 @@
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
 use crate::{ATTR_DIR, ATTR_VOLUME, Disk, ENTRY, Entry, Error, FAT12_EOC, FAT12_EOC_MIN, SECTOR};
-use crate::{Sector, Volume, fat12_get, fat12_set};
+use crate::{Sector, Volume, fat12_get, fat12_set, is_boot_sector};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
 pub const TABLE_BYTES: u32 = 2156;
@@ -105,7 +107,9 @@ impl TableGuard {
         // The directory blocks that a lookup of the file reads.
         let on_path = (addr >= v.root && addr <= self.dir_entry)
             || (cluster == u32::from(self.dir_cluster) && addr <= self.file_entry);
-        if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head)) {
+        if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head))
+            || addr == 0 && is_boot_sector(new[0]) != (v.base == 0)
+        {
             return Verdict::Refused;
         }
         if is_fat {
