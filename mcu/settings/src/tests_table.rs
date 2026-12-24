@@ -592,7 +592,7 @@ fn a_power_cut_at_every_operation_of_the_restore() {
         ("cluster marked free", with_fat(&[(3, 0)]), 5),
         ("shared chain", with_fat(&[(1000, 3), (3, 1001), (1001, 0xFFF)]), 5),
         ("starts at its directory", linked_to_directory(false, 2, TABLE_BYTES), 5),
-        ("leads into its directory", linked_to_directory(true, 3, 9000), 5),
+        ("leads into its directory", linked_to_directory(true, 3, TABLE_BYTES), 5),
     ];
     for (name, d, least) in cases {
         cut_everywhere(name, d.d, &flash, least);
