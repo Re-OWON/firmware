@@ -59,18 +59,26 @@ pub fn screen_part<B: Bus>(
     setup: &Setup,
     rec: &RecordView,
     at: &mut Place,
+    claim: &mut crate::readout::Claim<'_>,
 ) -> Option<Partial> {
     let roll = setup.roll();
     if roll && rec.stopped {
         return Some(Partial::Whole);
     }
-    crate::take::placed_part(bus, &setup.acq(), roll, &take_window(&display_window(setup, rec)), at)
+    crate::take::placed_part(
+        bus,
+        &setup.acq(),
+        roll,
+        &take_window(&display_window(setup, rec)),
+        at,
+        claim,
+    )
 }
 
 /// Screen read-out of the taken, READY record of lane `ch` (`screen_take`, `part` = `screen_part`): the written screen
 /// points only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut` points) once before the first code, so the
-/// SCPI length header is known before the data; `emit` gets the codes (`window::screen_points_cut`), then the record is
-/// released.
+/// SCPI length header is known before the data; `emit` gets the codes (`window::screen_points_cut`). The
+/// caller then releases the record.
 pub fn screen_readout<B: Bus>(
     bus: &mut B,
     setup: &Setup,
@@ -226,7 +234,7 @@ pub fn select_segment<B: Bus>(bus: &mut B, k: u8, claim: &mut crate::readout::Cl
         return false;
     }
     bus.set(regs::SEG_SEL, u16::from(k));
-    crate::window::release(bus);
+    crate::window::release(bus, claim);
     crate::window::take(bus, claim);
     true
 }

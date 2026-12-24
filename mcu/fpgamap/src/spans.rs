@@ -1896,8 +1896,9 @@ mod lane2_tests {
                 regs::status::STOPPED | regs::status::DONE_ANY,
             ));
             window::write(&mut b, read, Place::of(acq, false));
-            window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Shadow));
-            assert!(window::ready(&mut b));
+            let mut claim = crate::readout::test_claim(crate::readout::Holder::Shadow);
+            window::take(&mut b, &mut claim);
+            assert!(window::ready(&mut b, &claim));
             b
         };
         let pp = |l: &[Span; SPAN_COLS]| {

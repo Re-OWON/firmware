@@ -251,7 +251,7 @@ fn written_take(
         kick,
         claim,
     );
-    window::release(bus);
+    window::release(bus, claim);
     kick();
     result
 }
@@ -273,8 +273,8 @@ fn take_ready(
     let waited = Uptime::new(clock.now_cycles());
     window::take(bus, claim);
     loop {
-        wait_ready(bus, clock, kick, &waited, acq.ready_deadline_ms())?;
-        if let Some(part) = take::placed_part(bus, &acq, roll, win, &mut at) {
+        wait_ready(bus, clock, kick, &waited, acq.ready_deadline_ms(), claim)?;
+        if let Some(part) = take::placed_part(bus, &acq, roll, win, &mut at, claim) {
             return Ok(part);
         }
     }
@@ -288,8 +288,9 @@ fn wait_ready(
     kick: &mut dyn FnMut(),
     waited: &Uptime,
     deadline_ms: u32,
+    claim: &fpgamap::readout::Claim<'_>,
 ) -> Result<(), &'static str> {
-    while !window::ready(bus) {
+    while !window::ready(bus, claim) {
         kick();
         waited.update(clock.now_cycles());
         if waited.ms() >= u64::from(deadline_ms) {
@@ -365,7 +366,7 @@ fn dump_take(
         });
         (out.n, out.crc) = (st.n, st.crc);
     }
-    window::release(bus);
+    window::release(bus, claim);
     kick();
     result.map(|_| out)
 }
@@ -403,7 +404,7 @@ fn retake_record(
         let t0 = clock.now_cycles();
         if let Err(e) = take_ready(bus, setup, &take::record_window(depth), clock, kick, claim) {
             result = Err(e);
-            window::release(bus);
+            window::release(bus, claim);
             break;
         }
         // one pass over the FIFO: a word holds both channels (SINGLE: two points of the one), `lanes` picks the ones kept
@@ -425,7 +426,7 @@ fn retake_record(
                 _ => {}
             }
         }
-        window::release(bus);
+        window::release(bus, claim);
         out.max_us = out.max_us.max(clock.us_since(t0));
         kick();
     }

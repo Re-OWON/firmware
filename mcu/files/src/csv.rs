@@ -293,7 +293,9 @@ impl CsvIo {
     /// written back.
     fn end_take<B: Bus>(&mut self, fpga: &mut B) {
         if let Text::Record(record) = &mut self.text {
-            record.end(&mut *fpga);
+            if let Some(taken) = &mut self.taken {
+                record.end(&mut *fpga, &mut taken.claim);
+            }
             self.text = Text::Window(RowCursor::EMPTY);
         }
     }
@@ -305,7 +307,9 @@ impl CsvIo {
     #[inline(never)]
     fn end_early<B: Bus>(&mut self, fpga: &mut B, note: FileResult, ms: u32) -> Option<Outcome> {
         if self.save.reading() && self.text.record().is_none() {
-            fpgamap::window::release(&mut *fpga);
+            if let Some(taken) = &mut self.taken {
+                fpgamap::window::release(&mut *fpga, &mut taken.claim);
+            }
         }
         if !self.save.abandon(note) {
             return Some(self.finish(fpga, note, ms, 0));
@@ -387,7 +391,7 @@ impl CsvIo {
         if let Some(record) = self.text.record_mut() {
             // whole record: READY of the take, then of the window on its written part
             // (`RecordExport::ready`)
-            if record.ready(&mut *fpga, &self.csv) {
+            if record.ready(&mut *fpga, &self.csv, &mut taken.claim) {
                 self.save.open();
             } else if !in_time {
                 return Some(self.finish(fpga, FileResult::NoData, ms, 0));
@@ -397,14 +401,14 @@ impl CsvIo {
         if !taken.same(setup, rec) {
             // the acquisition restarted (another setup, or the same one: a new record) or stopped:
             // the take is stale.
-            fpgamap::window::release(&mut *fpga);
+            fpgamap::window::release(&mut *fpga, &mut taken.claim);
             return Some(self.finish(fpga, FileResult::NoData, ms, 0));
         }
-        if !fpgamap::window::ready(&mut *fpga) {
+        if !fpgamap::window::ready(&mut *fpga, &taken.claim) {
             if in_time {
                 return None;
             }
-            fpgamap::window::release(&mut *fpga);
+            fpgamap::window::release(&mut *fpga, &mut taken.claim);
             return Some(self.finish(fpga, FileResult::NoData, ms, 0));
         }
         // roll / cut deep record: the window points before and after the written part
@@ -412,8 +416,14 @@ impl CsvIo {
         // record with no trigger has its window placed again = READY once more
         let (window, roll, rows) = (taken.window, taken.roll, taken.rows);
         let take = rows.take_window(&window);
-        let Some(part) = fpgamap::take::placed_part(&mut *fpga, &acq, roll, &take, &mut taken.at)
-        else {
+        let Some(part) = fpgamap::take::placed_part(
+            &mut *fpga,
+            &acq,
+            roll,
+            &take,
+            &mut taken.at,
+            &mut taken.claim,
+        ) else {
             return None;
         };
         let (head, tail) =
@@ -428,7 +438,8 @@ impl CsvIo {
             s[k] = lanes[ch];
             k += 1;
         });
-        fpgamap::window::release(&mut *fpga);
+        fpgamap::window::release(&mut *fpga, &mut taken.claim);
+        let s = taken.claim.codes();
         if rows.peak {
             // Zip = (max, min) per group; the rows are (min, max), as a whole PEAK record holds
             // them.

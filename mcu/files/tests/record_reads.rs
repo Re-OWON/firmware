@@ -42,7 +42,7 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
     let csv = header(ch as u8);
     let mut x = RecordExport::new(acq, false, ch);
     assert!(x.take(&mut b, &mut claim));
-    assert!((0..4).any(|_| x.ready(&mut b, &csv)));
+    assert!((0..4).any(|_| x.ready(&mut b, &csv, &mut claim)));
     let max_len = x.max_len(&csv);
     let mut text = Vec::new();
     loop {
@@ -55,7 +55,7 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
     }
     assert_eq!(x.written(), Some(text.len() as u32));
     assert!(text.len() as u32 <= max_len, "the file is opened with {max_len} bytes");
-    x.end(&mut b);
+    x.end(&mut b, &mut claim);
     assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_RELEASE)), (1, 1));
     let text = String::from_utf8(text).unwrap();
     let rows = text

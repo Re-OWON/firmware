@@ -497,17 +497,22 @@ impl RecordExport {
     /// first sample of the record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn ready<B: fpgamap::Bus>(&mut self, bus: &mut B, csv: &Csv) -> bool {
+    pub fn ready<B: fpgamap::Bus>(
+        &mut self,
+        bus: &mut B,
+        csv: &Csv,
+        claim: &mut fpgamap::readout::Claim<'_>,
+    ) -> bool {
         if self.phase == Phase::Write {
             return true;
         }
-        if !fpgamap::window::ready(bus) {
+        if !fpgamap::window::ready(bus, claim) {
             return false;
         }
         if self.phase == Phase::Taken {
             let window = fpgamap::take::record_window(self.acq.depth.samples());
             let Some(part) =
-                fpgamap::take::placed_part(bus, &self.acq, self.roll, &window, &mut self.at)
+                fpgamap::take::placed_part(bus, &self.acq, self.roll, &window, &mut self.at, claim)
             else {
                 return false;
             };
@@ -517,7 +522,7 @@ impl RecordExport {
             // no row: no read at all (the file = the header)
             if lo > 0 && rows > 0 {
                 fpgamap::window::write(bus, &fpgamap::take::part_window(lo, hi - lo), self.at);
-                fpgamap::window::rewindow(bus);
+                fpgamap::window::rewindow(bus, claim);
                 self.phase = Phase::Rewound;
                 return false;
             }
@@ -585,9 +590,9 @@ impl RecordExport {
     /// window, so there is none to write back.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn end<B: fpgamap::Bus>(&mut self, bus: &mut B) {
+    pub fn end<B: fpgamap::Bus>(&mut self, bus: &mut B, claim: &mut fpgamap::readout::Claim<'_>) {
         if self.claimed {
-            fpgamap::window::release(bus);
+            fpgamap::window::release(bus, claim);
             self.claimed = false;
         }
     }
@@ -1190,11 +1195,11 @@ mod tests {
         fpgamap::window::write(bus, &Window::of(acq), fpgamap::window::Place::of(acq, roll));
         fpgamap::Bus::set(bus, fpgamap::regs::ROLL, u16::from(roll));
         let csv = Csv { interval_ps: record_interval_ps(acq), samples: &[], ..csv };
-        let mut r = RecordExport::new(acq, roll, csv.ch);
-        assert!(r.take(bus, &mut leaked_claim()));
+        let (mut r, mut claim) = (RecordExport::new(acq, roll, csv.ch), leaked_claim());
+        assert!(r.take(bus, &mut claim));
         // a record without a trigger is placed again, then the window on its written part: READY
         // twice more
-        assert!((0..3).any(|_| r.ready(bus, &csv)));
+        assert!((0..3).any(|_| r.ready(bus, &csv, &mut claim)));
         let max_len = r.max_len(&csv);
         let (mut file, mut max_fill_pops, mut cluster) = (std::vec::Vec::new(), 0, 0);
         while r.written().is_none() && stop_after != Some(cluster) {
@@ -1207,7 +1212,7 @@ mod tests {
         }
         assert_eq!(r.written(), stop_after.is_none().then_some(file.len() as u32));
         assert!(file.len() as u32 <= max_len, "{} bytes in a file of {max_len}", file.len());
-        r.end(bus);
+        r.end(bus, &mut claim);
         assert!(!r.claimed());
         // nothing pops after the end (a later pass of a stale save)
         let p = bus.pops;
