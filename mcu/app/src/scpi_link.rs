@@ -43,10 +43,11 @@ pub fn scpi_apply<P: Ports>(
     if p.ops().is_empty() {
         return done;
     }
-    let setup = p.ops().contains(&Op::User);
-    let _ = app.apply(Command::AutosetEndRemote { setup }, ports);
     let mut setup_change_sent = false;
-    for &op in p.ops() {
+    for (k, &op) in p.ops().iter().enumerate() {
+        // every op ends a running autoset, also one started earlier in this message
+        let setup = p.ops()[k..].contains(&Op::User);
+        let _ = app.apply(Command::AutosetEndRemote { setup }, ports);
         if matches!(op, Op::Menu | Op::User) && !setup_change_sent {
             setup_change_sent = true;
             let _ = app.apply(Command::Remote(RemoteEvent::SetupChange), ports);

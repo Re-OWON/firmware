@@ -436,6 +436,23 @@ fn autoset_key_and_scpi_write_the_same() {
     }
 }
 
+/// An op after `:AUToseton` in one message ends the autoset as the same op in a second message does.
+#[test]
+fn an_op_after_autoset_in_one_message_ends_it() {
+    for then in [":CH1:SCAL 1", ":RUNN STOP"] {
+        let (mut one, mut two) = (Unit::boot(), Unit::boot());
+        one.scpi(&std::format!(":AUToseton;{then}"));
+        two.scpi(":AUToseton");
+        two.scpi(then);
+        assert!(one.app.autoset.is_none(), "one message: {then}");
+        assert_same(&one, &two, then);
+    }
+    // autoset last: it runs
+    let mut last = Unit::boot();
+    last.scpi(":CH1:SCAL 1;:AUToseton");
+    assert!(last.app.autoset.is_some());
+}
+
 #[test]
 fn mode_key_and_scpi_set_the_same() {
     let (mut k, mut s) = (Unit::boot(), Unit::boot());
