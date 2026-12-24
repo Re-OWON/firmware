@@ -257,6 +257,40 @@ fn first_esr_query_reports_power_on() {
     assert_eq!(t.run("*STB?;*ESR?"), "0;0\n");
 }
 
+/// The queue holds numbers only; a program reads each with its own text.
+#[test]
+fn queued_errors_answer_with_their_text() {
+    assert_eq!((size_of::<Error>(), size_of::<[Error; 16]>()), (2, 32), "a number, no text");
+    let mut t = T::new();
+    for (e, want) in [
+        (Error::SYNTAX, "-102,\"Syntax error\"\n"),
+        (Error::DATA_TYPE, "-104,\"Data type error\"\n"),
+        (Error::PARAMETER_NOT_ALLOWED, "-108,\"Parameter not allowed\"\n"),
+        (Error::MISSING_PARAMETER, "-109,\"Missing parameter\"\n"),
+        (Error::COMMAND_HEADER, "-110,\"Command header error\"\n"),
+        (Error::UNDEFINED_HEADER, "-113,\"Undefined header\"\n"),
+        (Error::NUMERIC_DATA, "-120,\"Numeric data error\"\n"),
+        (Error::STRING_DATA, "-150,\"String data error\"\n"),
+        (Error::INVALID_BLOCK_DATA, "-161,\"Invalid block data\"\n"),
+        (Error::EXECUTION, "-200,\"Execution error\"\n"),
+        (Error::SETTINGS_CONFLICT, "-221,\"Settings conflict\"\n"),
+        (Error::DATA_OUT_OF_RANGE, "-222,\"Data out of range\"\n"),
+        (Error::TOO_MUCH_DATA, "-223,\"Too much data\"\n"),
+        (Error::ILLEGAL_PARAMETER_VALUE, "-224,\"Illegal parameter value\"\n"),
+        (Error::DATA_STALE, "-230,\"Data corrupt or stale\"\n"),
+        (Error::HARDWARE_MISSING, "-241,\"Hardware missing\"\n"),
+        (Error::QUEUE_OVERFLOW, "-350,\"Queue overflow\"\n"),
+        (Error::INPUT_BUFFER_OVERRUN, "-363,\"Input buffer overrun\"\n"),
+        (Error::QUERY, "-400,\"Query error\"\n"),
+        (Error::QUERY_INTERRUPTED, "-410,\"Query INTERRUPTED\"\n"),
+        (Error::QUERY_UNTERMINATED, "-420,\"Query UNTERMINATED\"\n"),
+    ] {
+        t.s.push_error(e);
+        assert_eq!(t.run(":SYST:ERR?"), want);
+    }
+    assert_eq!(t.run(":SYST:ERR?"), "0,\"No error\"\n");
+}
+
 #[test]
 fn error_queue_and_esr() {
     let mut t = T::new();

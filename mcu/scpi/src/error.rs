@@ -2,43 +2,60 @@
 
 use crate::{ESR_CME, ESR_DDE, ESR_EXE, ESR_QYE};
 
+/// An error by its number; the text is looked up where a program reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Error(i16, &'static str);
+pub struct Error(i16);
+
+/// The errors of the engine and its handlers: name, number and text in one place.
+macro_rules! errors {
+    ($($name:ident = $code:literal $text:literal;)*) => {
+        impl Error {
+            $(pub const $name: Error = Error($code);)*
+
+            /// The text `:SYSTem:ERRor?` answers with; 0 is the one number outside the table.
+            pub const fn message(&self) -> &'static str {
+                match self.0 {
+                    $($code => $text,)*
+                    _ => "No error",
+                }
+            }
+        }
+    };
+}
+
+errors! {
+    SYNTAX = -102 "Syntax error";
+    DATA_TYPE = -104 "Data type error";
+    PARAMETER_NOT_ALLOWED = -108 "Parameter not allowed";
+    MISSING_PARAMETER = -109 "Missing parameter";
+    COMMAND_HEADER = -110 "Command header error";
+    UNDEFINED_HEADER = -113 "Undefined header";
+    NUMERIC_DATA = -120 "Numeric data error";
+    STRING_DATA = -150 "String data error";
+    INVALID_BLOCK_DATA = -161 "Invalid block data";
+    EXECUTION = -200 "Execution error";
+    SETTINGS_CONFLICT = -221 "Settings conflict";
+    DATA_OUT_OF_RANGE = -222 "Data out of range";
+    TOO_MUCH_DATA = -223 "Too much data";
+    ILLEGAL_PARAMETER_VALUE = -224 "Illegal parameter value";
+    DATA_STALE = -230 "Data corrupt or stale";
+    HARDWARE_MISSING = -241 "Hardware missing";
+    QUEUE_OVERFLOW = -350 "Queue overflow";
+    INPUT_BUFFER_OVERRUN = -363 "Input buffer overrun";
+    QUERY = -400 "Query error";
+    QUERY_INTERRUPTED = -410 "Query INTERRUPTED";
+    QUERY_UNTERMINATED = -420 "Query UNTERMINATED";
+}
 
 impl Error {
-    pub const NONE: Error = Error(0, "No error");
+    pub const NONE: Error = Error(0);
     /// Not an error: a query handler that needs data the fw produces over main-loop passes (for example a screen
     /// read-out waiting for READY) returns it BEFORE writing anything; the engine stops at that unit
     /// (`Run::Suspended`) and `Scpi::resume` runs the same unit again. Never queued.
-    pub const SUSPEND: Error = Error(i16::MIN, "Suspended");
-    pub const SYNTAX: Error = Error(-102, "Syntax error");
-    pub const DATA_TYPE: Error = Error(-104, "Data type error");
-    pub const PARAMETER_NOT_ALLOWED: Error = Error(-108, "Parameter not allowed");
-    pub const MISSING_PARAMETER: Error = Error(-109, "Missing parameter");
-    pub const COMMAND_HEADER: Error = Error(-110, "Command header error");
-    pub const UNDEFINED_HEADER: Error = Error(-113, "Undefined header");
-    pub const NUMERIC_DATA: Error = Error(-120, "Numeric data error");
-    pub const STRING_DATA: Error = Error(-150, "String data error");
-    pub const INVALID_BLOCK_DATA: Error = Error(-161, "Invalid block data");
-    pub const EXECUTION: Error = Error(-200, "Execution error");
-    pub const SETTINGS_CONFLICT: Error = Error(-221, "Settings conflict");
-    pub const DATA_OUT_OF_RANGE: Error = Error(-222, "Data out of range");
-    pub const ILLEGAL_PARAMETER_VALUE: Error = Error(-224, "Illegal parameter value");
-    pub const DATA_STALE: Error = Error(-230, "Data corrupt or stale");
-    pub const HARDWARE_MISSING: Error = Error(-241, "Hardware missing");
-    pub const QUEUE_OVERFLOW: Error = Error(-350, "Queue overflow");
-    pub const TOO_MUCH_DATA: Error = Error(-223, "Too much data");
-    pub const INPUT_BUFFER_OVERRUN: Error = Error(-363, "Input buffer overrun");
-    pub const QUERY: Error = Error(-400, "Query error");
-    pub const QUERY_INTERRUPTED: Error = Error(-410, "Query INTERRUPTED");
-    pub const QUERY_UNTERMINATED: Error = Error(-420, "Query UNTERMINATED");
+    pub const SUSPEND: Error = Error(i16::MIN);
 
     pub const fn code(&self) -> i16 {
         self.0
-    }
-
-    pub const fn message(&self) -> &'static str {
-        self.1
     }
 
     /// A command error (-199..=-100): IEEE 488.2 6.1.6.1.3 skips the rest of the message after one.
