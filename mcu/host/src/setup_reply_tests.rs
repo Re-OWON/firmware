@@ -1,23 +1,38 @@
-//! `SETUP2?` / `SETUP3?` records with a value of its own in every field, read back into the state
-//! `--scope` draws. The console crate's test `setup_records_with_distinct_values` writes the same
-//! bytes.
-use crate::raw_record::text_of_record;
-use crate::{ScopeState, setup_of_reply};
+//! `SETUP2?` / `SETUP3?` replies with a value of its own in every field, as record and as text,
+//! read back into the state `--scope` draws; every keyword and refusal of the text form. The
+//! console crate's test `setup_records_with_distinct_values` writes the bytes of the records.
+use crate::scope_reply::{ScopeState, Ui3, scope_state};
 use ui::menu::{Setting, UpgradeState};
 
 const SETUP: &str = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 ";
 const SETUP2: &str = "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 4d2 -39 1 a -3 2bc -63 1 2a05f200 1\r\n";
 const SETUP3: &str = "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n";
+const TEXT2: &str = "SETUP2 fft on 2 1 3 4 341 r1 0 9 15 1 r2 1 5 16 0 r3 1 7 17 1 r4 0 6 18 0 miss 3 BadFile mask 1 inv 0 1 hold 4 rfr 1 ui 1 0 1 2 0 1 mres 37 4100 pk 1234 -57 1 ln1 10 -3 ln2 700 -99 cf 1 5000000000";
+const TEXT3: &str = r#"SETUP3 mp 4 1 2 0 255 3 on 4295032296 up 1 sg 8 16 1 5 2 8590058048 ab 12345 product 4660 7 9 12884901988 im 0 81 85 3 4661 6 4 nt 1 "Saved \"x\"" ar 2 bx 11 "Run\\ning""#;
+
+/// The state of one text operand.
+pub fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
+    scope_state(&[text])
+}
+
+/// The detail of the `SETUP3` text `raw`.
+pub fn setup3_of_reply(raw: &str) -> Result<Ui3, String> {
+    setup_of_reply(&format!("{SETUP}{TEXT2} {raw}")).map(|s| s.ui3.unwrap())
+}
 
 fn state_of(records: &[&str]) -> ScopeState {
-    let text: Vec<String> = records.iter().map(|r| text_of_record(r).unwrap()).collect();
-    setup_of_reply(&format!("{SETUP}{}", text.join(" "))).unwrap()
+    scope_state(&[&[SETUP], records].concat()).unwrap()
 }
 
 #[test]
 fn every_word_of_setup2_reaches_its_field() {
+    for s in [state_of(&[SETUP2]), setup_of_reply(&format!("{SETUP}{TEXT2}")).unwrap()] {
+        setup2_state(s);
+    }
+}
+
+fn setup2_state(s: ScopeState) {
     use fpgamap::fft::{Source, Window};
-    let s = state_of(&[SETUP2]);
     let f = s.fft.unwrap();
     assert_eq!((f.source, f.window as u16), (Source::Ch1.with_option(2), Window::Hann as u16));
     assert_eq!((f.size as u16, f.zoom, f.start_bin), (3, 4, 0x155));
@@ -36,7 +51,13 @@ fn every_word_of_setup2_reaches_its_field() {
 
 #[test]
 fn every_word_of_setup3_reaches_its_field() {
-    let u = state_of(&[SETUP2, SETUP3]).ui3.unwrap();
+    let text = format!("{SETUP}{TEXT2} {TEXT3}");
+    for s in [state_of(&[SETUP2, SETUP3]), setup_of_reply(&text).unwrap()] {
+        setup3_detail(s.ui3.unwrap());
+    }
+}
+
+fn setup3_detail(u: Ui3) {
     assert_eq!((u.path, u.on_ms), ([4, 1, 2, 0, 255, 3], 0x1_0000_fde8));
     assert_eq!(u.upgrade, UpgradeState::Armed);
     let g = u.seg;
@@ -50,4 +71,151 @@ fn every_word_of_setup3_reaches_its_field() {
     assert_eq!(u.note, Some((true, "Saved \"x\"".into())));
     assert_eq!(u.armed, Some(2));
     assert_eq!(u.item_note, Some((ui::menu::Act::from_code(11).unwrap(), "Run\\ning".into())));
+}
+
+/// `reply` with `from` (in it once) as `to` is refused, and the message names `key`.
+fn refused(reply: &str, from: &str, to: &str, key: &str) {
+    assert_eq!(reply.matches(from).count(), 1, "{from:?} in {reply:?}");
+    let e = setup_of_reply(&reply.replace(from, to)).err();
+    let e = e.unwrap_or_else(|| panic!("{from:?} as {to:?} is read"));
+    assert!(e.contains(&format!("bad {key} in ")), "{from:?} as {to:?}: {e}");
+}
+
+const ALL_OF_SETUP: &str = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r3 p7 depth K8 hpos -2500000 slope Falling xy 1 mode Peak tac 1 math 2 cpl1 Ac cpl2 Gnd probe1 10 probe2 1 dec 291 why peak show 2 meas 2053 msrc 2 cnt 1 cur 3 2 60 150 100 220 trend 1 seg 3";
+
+#[test]
+fn every_name_of_the_setup_text_is_read() {
+    use fpgamap::acq::{Depth, Slope, Sweep};
+    use fpgamap::decode_job::Idle;
+    use fpgamap::{fe::Coupling, start::AcqMode};
+    let with = |from: &str, to: &str| {
+        assert!(ALL_OF_SETUP.contains(from), "{from}");
+        setup_of_reply(&format!("{} {TEXT2}", ALL_OF_SETUP.replace(from, to))).unwrap()
+    };
+    let s = with("tb 15", "tb 15").setup;
+    assert_eq!((s.xy, s.ch[1].range, s.ch[1].pos), (true, 3, 7));
+    assert!(!with("running true", "running false").running);
+    for v in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
+        assert_eq!(with("sweep Auto", &format!("sweep {v:?}")).setup.sweep, v);
+    }
+    for v in Depth::ALL {
+        assert_eq!(with("depth K8", &format!("depth {v:?}")).setup.depth, v);
+    }
+    for v in [Slope::Rising, Slope::Falling] {
+        assert_eq!(with("slope Falling", &format!("slope {v:?}")).setup.slope, v);
+    }
+    for v in [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes] {
+        assert_eq!(with("mode Peak", &format!("mode {v:?}")).setup.mode, v);
+    }
+    for v in [Coupling::Dc, Coupling::Ac, Coupling::Gnd] {
+        assert_eq!(with("cpl2 Gnd", &format!("cpl2 {v:?}")).setup.ch[1].coupling, v);
+    }
+    for v in [None, Some(Idle::Off), Some(Idle::LoopHold), Some(Idle::NoSetup), Some(Idle::Peak)] {
+        assert_eq!(with("why peak", &format!("why {}", Idle::word(v))).idle, v);
+    }
+    assert_eq!(with("why peak", "why inputoff").idle, Some(Idle::InputOff));
+}
+
+#[test]
+fn a_bad_value_of_the_setup_text_is_refused() {
+    let t = format!("{ALL_OF_SETUP} {TEXT2}");
+    for (from, to, key) in [
+        ("tb 15", "tb x", "tb"),
+        ("tb 15", "tb 256", "tb"),
+        ("tb 15", "zz 15", "zz"),
+        ("running true ", "", "running"),
+        ("sweep Auto", "sweep auto", "sweep"),
+        ("trig 1", "trig 3", "trig"),
+        ("trig 1", "trig 0", "trig"),
+        ("lv -33", "lv x", "lv"),
+        ("ch1 on r9", "ch1 on 9", "ch1"),
+        ("r3 p7", "r3 7", "ch2"),
+        ("depth K8", "depth K9", "depth"),
+        ("hpos -2500000", "hpos -", "hpos"),
+        ("slope Falling", "slope Both", "slope"),
+        ("mode Peak", "mode Average", "mode"),
+        ("math 2", "math x", "math"),
+        ("cpl2 Gnd", "cpl2 GND", "cpl2"),
+        ("probe1 10", "probe1 100", "probe1"),
+        ("dec 291", "dec 65536", "dec"),
+        ("why peak", "why xx", "why"),
+        ("show 2", "show x", "show"),
+        ("meas 2053", "meas x", "meas"),
+        ("msrc 2", "msrc x", "msrc"),
+        ("cur 3 2 60", "cur 3 2 x", "cur"),
+        ("seg 3", "seg x", "seg"),
+        ("seg 3", "seg", "seg"),
+    ] {
+        refused(&t, from, to, key);
+    }
+    for t in ["", "SETUP3", TEXT2, &format!("SETUPX tb 1 {TEXT2}")] {
+        assert!(setup_of_reply(t).err().unwrap().contains("not a SETUP? reply"), "{t}");
+    }
+}
+
+#[test]
+fn a_bad_value_of_the_setup2_text_is_refused() {
+    let t = format!("{SETUP}{TEXT2}");
+    for (from, to, key) in [
+        ("fft on", "fft maybe", "fft"),
+        ("fft on 2 1", "fft on 2 3", "fft"),
+        ("fft on 2 1 3", "fft on 2 1 200", "fft"),
+        ("r1 0", "r1 x", "r1"),
+        ("miss 3 BadFile", "miss 3 Gone", "miss"),
+        ("mask 1", "mask -", "mask"),
+        ("inv 0 1", "inv", "inv"),
+        ("hold 4", "hold x", "hold"),
+        ("rfr 1", "rfr x", "rfr"),
+        ("rfr 1", "zz 1", "zz"),
+        ("ui 1 0 1 2", "ui 1 0 1 3", "ui"),
+        ("ui 1 0", "ui 2 0", "ui"),
+        ("mres 37 4100 ", "", "mres"),
+        ("pk 1234 -57 1 ", "", "pk"),
+        ("pk 1234 -57", "pk 1234 x", "pk"),
+        ("ln1 10 -3 ", "", "ln1"),
+        ("ln2 700 -99 ", "", "ln2"),
+        ("ln2 700 -99", "ln2 700 x", "ln2"),
+        (" cf 1 5000000000", "", "cf"),
+        ("cf 1 5000000000", "cf 1 x", "cf"),
+    ] {
+        refused(&t, from, to, key);
+    }
+    for (from, to) in [("4 341", "4"), ("9 15 1", "9 15"), ("37 4100", "37"), ("-57 1", "-57")] {
+        assert!(setup_of_reply(&t.replace(from, to)).is_err(), "{from} as {to}");
+    }
+    for m in console::reply::fields::MISSING {
+        let s = setup_of_reply(&t.replace("BadFile", &format!("{m:?}"))).unwrap();
+        assert_eq!(s.refs.missing, Some((3, m)));
+    }
+}
+
+#[test]
+fn a_bad_value_of_the_setup3_text_is_refused() {
+    let t = format!("{SETUP}{TEXT2} {TEXT3}");
+    for (from, to, key) in [
+        ("mp 4", "mp x", "mp"),
+        ("mp 4", "mp 256", "mp"),
+        ("on 4295032296", "on x", "on"),
+        ("up 1", "up 3", "up"),
+        ("up 1", "zz 1", "zz"),
+        ("sg 8", "sg x", "sg"),
+        ("im 0", "im x", "im"),
+        (r#"nt 1 "Saved \"x\"" "#, "", "nt"),
+        ("ar 2", "ar x", "ar"),
+        ("ar 2 ", "", "ar"),
+        ("bx 11", "bx 99", "bx"),
+        ("bx 11 \"Run\\\\ning\"", "", "bx"),
+        ("ning\"", "ning", "bx"),
+        ("ning\"", "ning\" zz 1", "zz"),
+    ] {
+        refused(&t, from, to, key);
+    }
+    for (from, to) in [
+        ("2 8590058048", "2"),
+        ("x\\\"\"", "x"),
+        ("7 9 12884901988", "7 9"),
+        ("85 3 4661 6 4", "85 3"),
+    ] {
+        assert!(setup_of_reply(&t.replace(from, to)).is_err(), "{from} as {to}");
+    }
 }

@@ -278,6 +278,47 @@ fn rst_sets_the_runtime_options_to_their_defaults() {
     assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "the Setup is the reset choices'");
 }
 
+/// A recalled state and Default Setting: Invert and Segments are not stored, so both end Off in the
+/// Setup, in the choices and in the menu's view of them, whatever was on before the recall.
+#[test]
+fn recall_and_default_setting_end_invert_and_segments_off() {
+    for default in [false, true] {
+        let mut u = Unit::boot();
+        let stored = if default {
+            let fresh = UserSettings::new();
+            crate::command::SavedState {
+                setup: fpgamap::start::Setup::default(),
+                menu: fresh.values(),
+                measures: fresh.measures(),
+            }
+        } else {
+            u.app.saved_state()
+        };
+        u.scpi(":ACQuire:SEGMents 4");
+        (0..2).for_each(|c| {
+            u.app.settings.set_invert(c, true);
+            u.app.user.ch[c].invert = true;
+        });
+        assert_eq!((u.app.user.segments(), u.app.settings.seg_choice()), (2, 2));
+        recall(&mut u, &stored);
+        let ctx = if default { "Default Setting" } else { "recall" };
+        assert_eq!(
+            (u.app.user.ch[0].invert, u.app.user.ch[1].invert),
+            (false, false),
+            "{ctx}: Setup"
+        );
+        assert_eq!(u.app.user.segments(), 0, "{ctx}: Setup segments");
+        assert_eq!((u.app.settings.invert(0), u.app.settings.invert(1)), (0, 0), "{ctx}: menu");
+        assert_eq!(u.app.settings.seg_choice(), 0, "{ctx}: menu segments");
+        let c = u.app.settings.choices();
+        assert_eq!((c.invert, c.segments), ([false; 2], 0), "{ctx}: choices");
+        assert!(
+            !u.app.menu_apply(&u.engine, NO_MEANS),
+            "{ctx}: the next menu apply changes nothing"
+        );
+    }
+}
+
 /// Math acquires both channels and refuses 64K; `*RST` ends it, so the same message may ask for
 /// 64K.
 #[test]

@@ -11,13 +11,21 @@ fn run(size: FftSize, win: Window, codes: &[i8]) -> Spectrum {
 }
 
 fn run_pops(size: FftSize, win: Window, pops: &[u16]) -> Spectrum {
-    run_view(size, win, Fold::default(), false, pops)
+    dbfs(run_view(size, win, Fold::default(), pops))
 }
 
-fn run_view(size: FftSize, win: Window, fold: Fold, fpga: bool, pops: &[u16]) -> Spectrum {
+/// `s` with dBFS codes (0 = 0 dBFS) in place of the column codes.
+pub(crate) fn dbfs(mut s: Spectrum) -> Spectrum {
+    for c in s.cols.iter_mut().chain([&mut s.peak_code]) {
+        *c = (*c - crate::fft::ZERO_DBFS_CODE as i16).max(FLOOR_CODE);
+    }
+    s
+}
+
+fn run_view(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Spectrum {
     assert_eq!(pops.len(), size.n() as usize);
     let mut arena = Box::new([[0i16; 2]; M]);
-    let mut r = Run::view(size, win, fold, fpga);
+    let mut r = Run::view(size, win, fold);
     for read in 0..size.reads() {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
@@ -211,7 +219,7 @@ fn row_load_equals_per_element_shift() {
         }
         let spread = [0u64, 3, 8, 9, 12, 16][t % 6];
         let ks: [u8; GROUP] = core::array::from_fn(|_| (next() % (spread + 1)) as u8);
-        let mut run = Run::view(FftSize::K8, Window::Rect, Fold::default(), false);
+        let mut run = Run::view(FftSize::K8, Window::Rect, Fold::default());
         run.col_k = ks;
         run.kmax = u32::from(ks.iter().copied().max().unwrap());
         run.align_columns();
@@ -245,7 +253,7 @@ fn row_load_equals_per_element_shift() {
     clippy::type_complexity,
     reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
 )]
-fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M]) {
+fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M], zero_q16: i64) {
     // (off, log2_b) of the level base: the arena scale of the read
     let (scale, bins, bin_of): ((i64, u32), usize, fn(usize, u8) -> usize) = match (run.size, read)
     {
@@ -254,10 +262,10 @@ fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M]) {
         (FftSize::K16, _) => ((2 * (10 - 6), 13), M / 2, |k, r| 4 * k + r as usize),
     };
     let straight: Vec<(usize, usize)> = (0..bins).map(|k| (bin_of(k, read), k)).collect();
-    post_per_bin_bins(run, arena, &straight, scale);
+    post_per_bin_bins(run, arena, &straight, scale, zero_q16);
     if run.size == FftSize::K16 && read == 1 {
         let mirrored: Vec<(usize, usize)> = (0..bins).map(|k| (4 * k + 3, M - 1 - k)).collect();
-        post_per_bin_bins(run, arena, &mirrored, scale);
+        post_per_bin_bins(run, arena, &mirrored, scale, zero_q16);
     }
 }
 
@@ -276,7 +284,7 @@ fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<
 #[test]
 fn flush_equals_full_log2() {
     let mut next = rng(0xf1a5);
-    let mut run = Run::view(FftSize::K16, Window::Hann, Fold::default(), true);
+    let mut run = Run::view(FftSize::K16, Window::Hann, Fold::default());
     let mut ended_early = 0;
     for i in 0..400_000u32 {
         let msb = (next() % 64) as u32;
@@ -332,7 +340,7 @@ fn load_16k_overwrites_the_arena() {
             for piece in [64usize, 2048, 1000] {
                 let mut clean = Box::new([[0i16; 2]; M]);
                 let mut dirty = Box::new([[0x5a5ai16, -1234]; M]);
-                let mut a = Run::view(FftSize::K16, win, Fold::default(), true);
+                let mut a = Run::view(FftSize::K16, win, Fold::default());
                 let mut b = a.clone();
                 for (i, chunk) in pops.chunks(piece).enumerate() {
                     a.load(read, i * piece, chunk, &mut clean);
@@ -351,14 +359,13 @@ fn post_per_bin_bins(
     arena: &[[i16; 2]; M],
     bins: &[(usize, usize)],
     (off, log2_b): (i64, u32),
+    zero_q16: i64,
 ) {
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
     let (start, log2_span) = run.fold.span(log2_b);
     let dc = dc_bins(run.win);
     let log2_sum_w = i64::from(log2_q16(run.sum_w.max(1) as u64));
-    let k_fpga = if run.fpga { fpga_offset_q16() } else { 0 };
-    run.fpga_offset = k_fpga as i32;
-    let base = ((2 * i64::from(run.exp) + off) << 16) - 2 * log2_sum_w + k_fpga;
+    let base = ((2 * i64::from(run.exp) + off) << 16) - 2 * log2_sum_w + zero_q16;
     let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
     let (mut col, mut col_max) = (usize::MAX, 0u32);
     let (mut best_bin, mut best_p) = (0u16, 0u32); // the strongest bin outside the DC lobe; p = 0: none yet
@@ -421,7 +428,7 @@ fn post_equals_per_bin_post() {
             })
             .collect();
         let mut arena = Box::new([[0i16; 2]; M]);
-        let mut run = Run::view(size, win, fold, t % 3 == 0);
+        let mut run = Run::view(size, win, fold);
         for read in 0..size.reads() {
             for (i, chunk) in pops.chunks(2048).enumerate() {
                 run.load(read, i * 2048, chunk, &mut arena);
@@ -430,7 +437,7 @@ fn post_equals_per_bin_post() {
                 run.compute(read, step, &mut arena);
             }
             let mut old = run.clone();
-            post_per_bin(&mut old, read, &arena);
+            post_per_bin(&mut old, read, &arena, ZERO_DBFS_Q16);
             run.compute(read, FFT_COMPUTE_STEPS - 1, &mut arena);
             assert_eq!(
                 run.spectrum(),
@@ -894,7 +901,7 @@ fn fold_columns_and_peak() {
             for (start, zoom) in [(0u16, 1u8), (1000, 2), (2900, 3), (60000, 3), (0, 9), (1650, 15)]
             {
                 let fold = Fold { start, zoom };
-                let got = run_view(size, win, fold, false, &pops_of(&codes));
+                let got = dbfs(run_view(size, win, fold, &pops_of(&codes)));
                 let want = fft_ref::fold(&db, start as usize, u32::from(zoom));
                 for (c, (&g, &w)) in got.cols.iter().zip(&want).enumerate() {
                     if w > -60.0 {
@@ -961,10 +968,9 @@ fn small_n_view_peak_bin() {
                 for off in [0usize, 1 << (shift - 1)] {
                     let codes = sine(n, 120.0, &[(((v << shift) + off) as f64, 1.0)]);
                     let pops = pops_of(&codes);
-                    let full = run_view(FftSize::K8, win, Fold::default(), false, &pops);
+                    let full = run_view(FftSize::K8, win, Fold::default(), &pops);
                     let mut arena = Box::new([[0i16; 2]; M]);
-                    let mut r =
-                        Run::view(FftSize::K8, win, Fold::default(), false).with_size_shift(shift);
+                    let mut r = Run::view(FftSize::K8, win, Fold::default()).with_size_shift(shift);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
@@ -981,9 +987,8 @@ fn small_n_view_peak_bin() {
                     assert!(top.abs_diff(col) <= 1, "{shift} {win:?} v {v}: column {top} vs {col}");
                     // zoomed: a span of 512 view bins around the tone puts it in column (v - start) 300 / 512
                     let start = v.saturating_sub(100).min(b - 512);
-                    let mut r =
-                        Run::view(FftSize::K8, win, Fold { start: start as u16, zoom: 3 }, false)
-                            .with_size_shift(shift);
+                    let mut r = Run::view(FftSize::K8, win, Fold { start: start as u16, zoom: 3 })
+                        .with_size_shift(shift);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
@@ -1005,16 +1010,30 @@ fn small_n_view_peak_bin() {
     }
 }
 
-/// View units: every column = dBFS code + ZERO_DBFS_CODE (1792, the same for every window), within 1 code (rounding).
+/// The spectrum in dBFS codes by the reference post (level offset 0), one whole run.
+fn run_reference_dbfs(size: FftSize, win: Window, pops: &[u16]) -> Spectrum {
+    let mut arena = Box::new([[0i16; 2]; M]);
+    let mut r = Run::view(size, win, Fold::default());
+    for read in 0..size.reads() {
+        r.load(read, 0, pops, &mut arena);
+        for step in 0..FFT_COMPUTE_STEPS - 1 {
+            r.compute(read, step, &mut arena);
+        }
+        post_per_bin(&mut r, read, &arena, 0);
+    }
+    r.spectrum()
+}
+
+/// Every column code = dBFS code + ZERO_DBFS_CODE (the same for every window), within 1 code.
 #[test]
-fn fpga_units_offset() {
+fn column_codes_are_dbfs_codes_plus_the_zero_code() {
     for size in SIZES {
         let n = size.n() as usize;
         let codes = sine(n, 100.0, &[(301.0, 1.0), (2000.25, 0.01)]);
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
             let k = f64::from(crate::fft::ZERO_DBFS_CODE);
-            let db = run_view(size, win, Fold::default(), false, &pops_of(&codes));
-            let fp = run_view(size, win, Fold::default(), true, &pops_of(&codes));
+            let db = run_reference_dbfs(size, win, &pops_of(&codes));
+            let fp = run_view(size, win, Fold::default(), &pops_of(&codes));
             for (c, (&d, &f)) in db.cols.iter().zip(&fp.cols).enumerate() {
                 if d > FLOOR_CODE {
                     assert!(
@@ -1029,10 +1048,10 @@ fn fpga_units_offset() {
     }
 }
 
-/// One whole run of `pops` (every read and compute step), the Run itself (peak_dbfs, fpga_offset).
+/// One whole run of `pops` (every read and compute step), the Run itself (peak_dbfs).
 fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
     let mut arena = Box::new([[0i16; 2]; M]);
-    let mut r = Run::view(size, win, fold, true);
+    let mut r = Run::view(size, win, fold);
     for read in 0..size.reads() {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
@@ -1045,14 +1064,14 @@ fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
 }
 
 /// fft::ZERO_DBFS_CODE (the linear default reference) is the offset peak_dbfs removes
-/// (fpga_offset_q16), within the 0.5 code rounding, every window and size.
+/// from the spectrum's peak code, within the 0.5 code rounding, every window and size.
 #[test]
 fn zero_dbfs_code_is_the_peak_dbfs_offset() {
     for size in SIZES {
         let codes = sine(size.n() as usize, 100.0, &[(301.0, 1.0)]);
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
             let r = run_whole(size, win, Fold::default(), &pops_of(&codes));
-            let off = f64::from(r.fpga_offset) / 1024.0;
+            let off = f64::from(r.spectrum().peak_code) - f64::from(r.peak_dbfs().1);
             let zero = f64::from(crate::fft::ZERO_DBFS_CODE);
             assert!(
                 (off - zero).abs() <= 0.5,
@@ -1131,7 +1150,6 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
                 let r = run_whole(size, win, Fold::default(), &pops);
                 let mut t = Trace::new();
                 t.update(r.cols(), crate::fft::Mode::Normal, 2);
-                t.set_offset(r.fpga_code_offset());
                 let rows = t.rows(&f);
                 let c = (0..COLUMNS).max_by_key(|&c| (t.code(c), core::cmp::Reverse(c))).unwrap();
                 let (_, peak_dbfs) = r.peak_dbfs();
@@ -1355,7 +1373,7 @@ fn pair_power_equals_per_bin_power() {
             }
             let r = if t < 2 { 32 * t } else { (next() % 33) as usize };
             let (b, bc) = (rev6(r), rev6((GROUP - r) % GROUP));
-            let mut run = Run::view(size, Window::Rect, Fold::default(), false);
+            let mut run = Run::view(size, Window::Rect, Fold::default());
             run.col_k = [FRAC as u8; GROUP]; // every column at the read's exponent
             let (mut new, mut old) = (arena.clone(), arena.clone());
             let mut g = [[0i32; 2]; GROUP];
@@ -1589,7 +1607,7 @@ fn load_8k_flat_equals_per_sample() {
     let mut next = rng(0x0bad_cafe_0000_0001);
     let pops: Vec<u16> = (0..2 * M).map(|_| next() as u16).collect();
     let mut arena = Box::new([[0i16; 2]; M]);
-    let mut r = Run::view(FftSize::K8, Window::Hann, Fold::default(), false);
+    let mut r = Run::view(FftSize::K8, Window::Hann, Fold::default());
     let mut first = 0;
     while first < pops.len() {
         let len = (1 + next() as usize % 200).min(pops.len() - first);
@@ -1627,10 +1645,9 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                 let pops: Vec<u16> = codes.iter().map(|&c| i16::from(c) as u16).collect();
                 let fold = Fold::default();
                 let mut arena = Box::new([[0i16; 2]; M]);
-                // the odd cases recorded the FPGA-unit codes of the per-window offset
-                // (RECORDED_ZERO_DBFS): run
-                // the dBFS twin and add that offset (the view's own constant offset is fpga_units_offset's test)
-                let mut r = Run::view(size, win, fold, false);
+                // the odd cases recorded column codes of a per-window offset (RECORDED_ZERO_DBFS):
+                // add that offset to the dBFS codes
+                let mut r = Run::view(size, win, fold);
                 for read in 0..size.reads() {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
@@ -1645,7 +1662,7 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                 } else {
                     Vec::new()
                 };
-                let mut sp = r.spectrum();
+                let mut sp = dbfs(r.spectrum());
                 let offset = if si % 2 == 1 { RECORDED_ZERO_DBFS[win as usize] } else { 0 };
                 if offset != 0 {
                     for c in sp.cols.iter_mut() {
@@ -1847,7 +1864,7 @@ fn compute_any_step_order_is_defined() {
     for size in [FftSize::K8, FftSize::K16] {
         for order in &orders {
             let mut arena = Box::new([[0i16; 2]; M]);
-            let mut r = Run::view(size, Window::Hann, Fold::default(), false);
+            let mut r = Run::view(size, Window::Hann, Fold::default());
             for (i, chunk) in pops.chunks(2048).enumerate() {
                 r.load(0, i * 2048, chunk, &mut arena);
             }

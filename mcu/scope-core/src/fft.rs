@@ -48,10 +48,10 @@ pub const GAIN_20DB_DIV: u32 = 3853;
 /// Linear unit: gain for the full screen (199 rows x 16 = 3184).
 const GAIN_LINEAR_FULL: u32 = 199 * 16;
 
-/// The 0 dBFS code of the view's column codes (`fft_mcu::Run::view(.., fpga = true)`), the same for every window: a column
-/// code = dBFS code + this, so a tone of one level draws at one row in Rect, Hann and flat-top (the run removes the
-/// window's coherent gain, the column code keeps none). Column code 0 = 84.3 dB below full scale. `Run::peak_dbfs` and
-/// `Run::fpga_code_offset` remove it again (test fft_mcu::tests::db_row_of_the_same_dbfs_is_the_same_in_every_window).
+/// The column code of 0 dBFS, the same for every window: column code = dBFS code + this, so a tone
+/// of one level draws at one row in Rect, Hann and flat-top (the run removes the window's coherent
+/// gain). Column code 0 = 84.3 dB below full scale. `fft_mcu::Run` adds it to every column and
+/// peak code; `Run::peak_dbfs` and `fft_view::Trace::dbfs_code` remove it again.
 pub const ZERO_DBFS_CODE: u16 = 1792;
 
 /// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99 at `GAIN_20DB_DIV`.

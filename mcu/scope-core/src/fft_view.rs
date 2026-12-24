@@ -1,9 +1,9 @@
-//! FFT view on the MCU (the FPGA view's model: y path + trace state, spans + peak marker): the 300
-//! column codes of `fft_mcu::Run::view(.., fpga = true)` -> per-column trace state (normal /
-//! average / max hold, Q6) -> plot rows y (-100..99, dB or linear) -> the column spans of the
+//! FFT view on the MCU (y path + trace state, spans + peak marker): the 300 column codes of a
+//! `fft_mcu::Run` (dBFS code + `ZERO_DBFS_CODE`) -> per-column trace state (normal /
+//! average / max hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the
 //! composite FFT trace + the peak marker tick.
 
-use crate::fft::{Fft, Mode};
+use crate::fft::{Fft, Mode, ZERO_DBFS_CODE};
 use crate::fft_mcu::COLUMNS;
 use crate::spans::{EMPTY, Span};
 
@@ -45,8 +45,6 @@ pub struct Trace {
     /// updated, no peak recorded yet.
     peak_bin: u16,
     peak_code: i16,
-    /// The column codes' level offset over dBFS in codes (Run::fpga_code_offset of the run that last updated).
-    offset: i16,
 }
 
 /// `Trace::peak_bin` of a trace without a run since its restart.
@@ -61,7 +59,7 @@ impl Trace {
         reason = "the constructor is const and the value is built once into a static; no caller needs Default, and the impl would be dead code in the image"
     )]
     pub const fn new() -> Self {
-        Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0, offset: 0 }
+        Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0 }
     }
 
     /// Restart the state (the next update is a first run): settings bits 0-7 / 9-14 or start
@@ -76,21 +74,11 @@ impl Trace {
         self.peak_code = code;
     }
 
-    /// Record the column codes' level offset over dBFS (Run::fpga_code_offset) of the run that just updated the trace.
-    pub fn set_offset(&mut self, offset: i16) {
-        self.offset = offset;
-    }
-
-    /// The column codes' level offset over dBFS (`set_offset`).
-    pub const fn code_offset(&self) -> i32 {
-        self.offset as i32
-    }
-
-    /// Level of column `c` as a dBFS power code (1/64 octave, 0 = 0 dBFS); None = at or below the code floor (the
-    /// FPGA-unit column code clamps at 0).
+    /// Level of column `c` as a dBFS power code (1/64 octave, 0 = 0 dBFS); None = at or below the
+    /// code floor (`update` clamps the column code at 0).
     pub fn dbfs_code(&self, c: usize) -> Option<i32> {
         let code = self.code(c);
-        (code > 0).then(|| code - i32::from(self.offset))
+        (code > 0).then(|| code - i32::from(ZERO_DBFS_CODE))
     }
 
     /// The peak of the last run of this trace; None before the first run after a restart.
@@ -98,7 +86,7 @@ impl Trace {
         if self.peak_bin >= NO_PEAK_YET { None } else { Some((self.peak_bin, self.peak_code)) }
     }
 
-    /// One run's columns (FPGA units, `Run::view(.., true)`): first / normal s = c x 16; average s += (c x 16 - s) >>
+    /// One run's columns (`Run::cols`): first / normal s = c x 16; average s += (c x 16 - s) >>
     /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16).
     pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8) {
         let first = !self.is_valid();
