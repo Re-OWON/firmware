@@ -3,8 +3,8 @@
 //! these records (random walks, noisy squares with samples on the level thresholds, sines, flat input, noise,
 //! impulses; the device's pop chunk 64 = fw STAGE plus random chunk sizes; random fold start / zoom), as vectors:
 //! the recorded measure vectors (`tests/vectors/`, not published; per case the earlier Levels + Timing, Debug text; the current code must print the
-//! same) and the recorded FFT error vectors (per case the earlier FFT's max / mean column error vs the f64
-//! reference on the columns >= FFT_VISIBLE_DB). The records are regenerated here from the same LCG seeds, so a change
+//! same) and the spectra of the bit-exact FFT. fft_columns_match_f64 needs no file: it judges against f64.
+//! The records are regenerated here from the same LCG seeds, so a change
 //! of `Lcg` / `record` / `chunks` invalidates the vectors.
 use crate::fft::Window;
 use crate::take::FftSize;
@@ -117,17 +117,12 @@ fn measure_matches_pre_edit_vectors() {
     assert!(timed >= 150, "only {timed} cases with >= 2 rising edges: the fast path is not exercised");
 }
 
-/// The per-column pass 1 exponents and the radix-4 stage pairs make the current FFT NOT bit-exact vs the earlier one
-/// (its own 10 compute steps): the vector holds the earlier FFT's column error vs the f64 reference on the same
-/// records, pop chunks and folds (plain view; the FPGA-units view only adds a constant, `post` k_fpga). Judged on the
-/// columns >= FFT_VISIBLE_DB (real records: ADC floor -82..-90 dBFS; below = noiseless synthetic floors where twiddle
-/// spurs ~-96 dB relative move either way): the new max / mean column error no worse than the recorded earlier one +
-/// FFT_SLACK_MAX / FFT_SLACK_MEAN dB. Measured when recorded: per-column exponents alone (all columns): growth <=
-/// 0.0016 / 0.0002 dB; with radix-4 (visible columns): <= 0.227 / 0.0089 dB, near-floor columns only (no visible
-/// impact). Damage: pass 2 row_load without the alignment shift FAILS.
+/// Reference columns below this level (dBFS) are the rounding floor of noiseless synthetic records; the ADC floor of
+/// real records is -82..-90 dBFS.
 const FFT_VISIBLE_DB: f64 = -100.0;
-const FFT_SLACK_MAX: f64 = 0.25;
-const FFT_SLACK_MEAN: f64 = 0.01;
+/// Largest amplitude error of a spectrum column vs the f64 reference (dBFS), 8K and 16K. Measured over the 48 cases:
+/// -102.0 and -94.0 dBFS.
+const FFT_ERR_DBFS: [f64; 2] = [-100.0, -93.0];
 
 fn fft_new(size: FftSize, win: Window, p: &[u16], cs: &[(usize, usize)], start: u16, zoom: u8) -> new_fft::Spectrum {
     let mut rn = new_fft::Run::view(size, win, new_fft::Fold { start, zoom }, false);
@@ -143,14 +138,15 @@ fn fft_new(size: FftSize, win: Window, p: &[u16], cs: &[(usize, usize)], start: 
     rn.spectrum()
 }
 
-#[recorded::recorded("scope-core/tests/vectors/d7f_fft_old_err.txt")]
+/// Every column of 48 spectra (random records, pop chunks, folds) against the f64 reference: the amplitude error,
+/// beyond the half code a column is rounded by, stays below FFT_ERR_DBFS. An amplitude limit judges strong, weak and
+/// empty columns alike: a wrong strong column and a line that is not in the record both fail.
 #[test]
-fn fft_precision_vs_pre_edit_vectors() {
+fn fft_columns_match_f64() {
     use crate::fft_ref::{bin_db, fold, DB_PER_CODE};
-    let vec = std::fs::read_to_string(format!("{VECTORS}/d7f_fft_old_err.txt")).unwrap();
-    let mut lines = vec.lines();
+    let amp = |db: f64| 10f64.powf(db / 20.0);
     let mut r = Lcg(16011);
-    let (mut gain_max, mut gain_mean, mut wins) = (f64::MIN, f64::MIN, [0u32; 3]);
+    let mut worst = [f64::MIN; 2];
     for case in 0..48 {
         let size = if case % 3 == 2 { FftSize::K16 } else { FftSize::K8 };
         let win = [Window::Rect, Window::Hann, Window::FlatTop][(case / 3 % 3) as usize];
@@ -160,32 +156,28 @@ fn fft_precision_vs_pre_edit_vectors() {
         let (start, zoom) = (r.below(4096) as u16, r.below(4) as u8);
         let sn = fft_new(size, win, &p, &cs, start, zoom);
         let want = fold(&bin_db(&x, win), start as usize, zoom as u32);
-        let d: Vec<f64> = sn.cols.iter().zip(&want).filter(|(_, &w)| w >= FFT_VISIBLE_DB)
-            .map(|(&g, w)| (g as f64 * DB_PER_CODE - w).abs()).collect();
-        let (mn, an) = (d.iter().fold(0f64, |m, &v| m.max(v)), d.iter().sum::<f64>() / d.len().max(1) as f64);
-        let line = lines.next().unwrap_or_else(|| panic!("vector ends before case {case}"));
-        let t: Vec<&str> = line.split_whitespace().collect();
-        assert_eq!(t[..6], [&case.to_string(), &format!("{size:?}"), &format!("{win:?}"), &start.to_string(), &zoom.to_string(), &d.len().to_string()],
-            "case {case}: vector key (records or visible columns changed)");
-        let (mo, ao): (f64, f64) = (t[6].parse().unwrap(), t[7].parse().unwrap());
-        (gain_max, gain_mean) = (gain_max.max(mn - mo), gain_mean.max(an - ao));
-        wins[(an < ao) as usize + (an == ao) as usize * 2] += 1;
-        assert!(mn <= mo + FFT_SLACK_MAX && an <= ao + FFT_SLACK_MEAN,
-            "case {case} {size:?} {win:?}: max {mn:.3} vs {mo:.3}, mean {an:.4} vs {ao:.4} dB");
+        assert_eq!(sn.cols.len(), want.len());
+        let k = (size == FftSize::K16) as usize;
+        for (c, (&g, &w)) in sn.cols.iter().zip(&want).enumerate() {
+            let got = g as f64 * DB_PER_CODE;
+            let (lo, hi) = (amp(w - DB_PER_CODE / 2.0), amp(w + DB_PER_CODE / 2.0));
+            let err = 20.0 * (amp(got) - hi).max(lo - amp(got)).max(1e-12).log10();
+            worst[k] = worst[k].max(err);
+            assert!(err <= FFT_ERR_DBFS[k], "case {case} {size:?} {win:?} column {c}: {got:.1} vs {w:.1} dBFS, error {err:.1} dBFS");
+        }
     }
-    assert!(lines.next().is_none(), "vector has more cases than the test");
-    eprintln!("fft_precision_vs_pre_edit_vectors: max-error growth {gain_max:.4} dB, mean growth {gain_mean:.4} dB, mean worse/better/equal {wins:?}");
+    eprintln!("fft_columns_match_f64: worst amplitude error 8K {:.1}, 16K {:.1} dBFS", worst[0], worst[1]);
 }
 
 /// Precision rule S2 (FFT peak bin equal, power within 10 codes; the FFT need not be
-/// bit-exact, only correct) on the records, pop chunks and folds of `fft_precision_vs_pre_edit_vectors`:
+/// bit-exact, only correct) on the records, pop chunks and folds of `fft_columns_match_f64`:
 /// the recorded spectra vector (`tests/vectors/`, not published) holds the spectra of the bit-exact arithmetic (fft_mcu
 /// tests GOLDEN hash 0x85e4c449709514cb) on these cases; the vector is never regenerated from a later arithmetic.
 #[recorded::recorded("scope-core/tests/vectors/d7f_fft_spectra.txt")]
 #[test]
 fn fft_s2_vs_bit_exact_spectra() {
     use crate::fft_mcu::tests::assert_s2;
-    // columns judged as in fft_precision_vs_pre_edit_vectors: the reference at or above FFT_VISIBLE_DB (below = the
+    // columns judged as in fft_columns_match_f64: the reference at or above FFT_VISIBLE_DB (below = the
     // rounding floor of noiseless synthetic records, assert_s2 `visible`)
     let visible = (FFT_VISIBLE_DB / crate::fft_ref::DB_PER_CODE).floor() as i16;
     let vec = std::fs::read_to_string(format!("{VECTORS}/d7f_fft_spectra.txt")).unwrap();
