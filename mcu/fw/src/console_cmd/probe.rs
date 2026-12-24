@@ -21,14 +21,14 @@ pub(super) fn console_probe(
         ProbeCmd::FpgaRead => {
             // BUNDLE read now (not the cached state of the last image load)
             let loaded = fpgamap::image::Loaded::read(&mut hw.fpga);
-            // the EXMC write timing as set now, SNCTL0/SNWTCFG0
-            // image kind of the last image load
+            let write_timing = hw.fpga.ungated().write_timing(); // SNCTL0 / SNWTCFG0 as set now
+            let image_kind = ui.image.kind.map(u32::from); // of the last image load
             out.say(console::reply::screen::fpga(
                 fpgamap::regs::addr::FPGA_READY,
                 loaded.ready,
                 &image_loaded(&loaded),
-                hw.fpga.ungated().write_timing(),
-                ui.image.kind.map(u32::from),
+                write_timing,
+                image_kind,
             ));
         }
         #[cfg(feature = "debug-deep")]
@@ -141,7 +141,7 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
 /// `XR <n>`: n CPU reads alternating the image ID 0xBE and the build 0x06 at the bus timing set now;
 /// expected = each register's first read; reply `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>
 /// [first <i> <got>]` (i = read index of the first wrong read).
-// Cold (test path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+// Cold (test path): placed by the module pattern of fw/memory.x.
 pub(crate) fn bus_read_test(
     out: &mut Line,
     clock: crate::clock::Clock,

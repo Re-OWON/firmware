@@ -8,6 +8,8 @@ use console::{Action, Line, ScreenCmd};
 
 // debug-cmds (console/Cargo.toml: the debug set and the rescue set every build keeps): the domains below the rescue
 // handlers exist only in the on build; device, probe and flash drop their debug arms.
+#[cfg(feature = "debug-cmds")]
+mod bus_test;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(

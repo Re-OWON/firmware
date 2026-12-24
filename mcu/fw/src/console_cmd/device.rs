@@ -13,8 +13,13 @@ use crate::{Hw, dmm_link, msc};
 use console::reply::device as reply;
 use console::{DeviceCmd, Line};
 
-/// USB reply time before the reboot detach: ~50 ms of main-loop passes at 120 MHz.
-const REBOOT_DELAY_CYCLES: u32 = 6_000_000;
+/// USB reply time before the reboot detach (main-loop passes run meanwhile).
+const REBOOT_DELAY_CYCLES: u32 = 50 * crate::clock::CYCLES_PER_MS;
+
+/// The refusal of REBOOT and HANG while the mass-storage drive transfers.
+fn transfer_running(out: &mut Line) {
+    out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
+}
 /// Console lines of the device: ARM / REBOOT, status page flag, DMM link, uptime, generator trim and registers,
 /// backlight, keypad, battery.
 #[inline(never)]
@@ -31,7 +36,7 @@ pub(super) fn console_device(
     match cmd {
         DeviceCmd::Arm(armed) => arm_reply(out, hw, ui, usb, power.battery_force, armed),
         DeviceCmd::Reboot if usb.disk.busy() => {
-            out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
+            transfer_running(out);
         }
         DeviceCmd::Reboot => {
             pending.reboot_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
@@ -168,7 +173,7 @@ fn hang_reply(out: &mut Line, usb: &UsbState, pending: &mut Pending, now: u32) {
     match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
         Some(refusal) => out.say(refusal),
         None if usb.disk.busy() => {
-            out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
+            transfer_running(out);
         }
         None => {
             pending.hang_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
@@ -259,7 +264,7 @@ pub(super) fn hang_due(
     match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
         Some(refusal) => out.say(refusal),
         None if usb.disk.busy() => {
-            out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
+            transfer_running(&mut out);
         }
         None => {
             {

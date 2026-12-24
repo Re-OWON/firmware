@@ -1,5 +1,5 @@
 //! Console domain handler: Self-cal and generator calibration (cold: memory.x slow block by module pattern).
-use crate::pass::selfcal::selfcal_cancel;
+use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
 use crate::{Hw, acquire};
@@ -75,7 +75,7 @@ fn selfcal_clear(
 ) {
     // back to the factory master (a bad Done is otherwise only replaced by
     // another Done; factory reset keeps the correction). A running cal ends first.
-    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal);
+    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     files.saver.update(ms, |s| (s.selfcal, s.selfcal_on) = (None, None));
     acq.acquire.set_correction(&fpgamap::selfcal::ZERO);
     if acq.app.acq_setup().is_some() {
@@ -286,7 +286,8 @@ fn phase_scan_reply(
     } else {
         scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
         acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)
-        selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+        // before the restart
+        selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
         match outcome {
@@ -406,7 +407,7 @@ pub(crate) fn selfcal_end_reply(
 /// of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored
 /// correction's path). RAM only, lost at power-off, reboot, a Self-cal run or SCAL CLEAR. Returns
 /// the reply (or ERR). Own frame (the master record copy; stack-frame budget check); cold (console
-/// only): own section, out of the fast-flash hot text.
+/// only; placed by the module pattern of fw/memory.x).
 #[inline(never)]
 pub(crate) fn selfcal_set_cell(
     out: &mut Line,

@@ -3,7 +3,7 @@ use crate::console_cmd::probe::image_loaded;
 use crate::pass::acq::image_loaded_start;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::{image_features, load_image};
-use crate::pass::selfcal::selfcal_cancel;
+use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, UsbState, Work};
 use crate::{Hw, acquire, fpga_reload, gpio, msc, spi_flash, spi1_flash};
@@ -62,7 +62,8 @@ pub(crate) fn reload_image(
     // the shadow run ends before acq_setup is replaced by the restart below (its restore needs the setup and the old image)
     scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
     // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
-    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+    // before the restart
+    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
     if ui.sleeptest.active() {
         crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
@@ -148,12 +149,7 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
                 &mut kick,
             );
             // recovery an erase that reached the flash opens the slot-A window (refusals before the bus did not)
-            if !matches!(
-                r,
-                Err(spi1_flash::Spi1Error::Refused
-                    | spi1_flash::Spi1Error::NoChip(_)
-                    | spi1_flash::Spi1Error::BusBusy(_))
-            ) {
+            if r.as_ref().err().is_none_or(spi1_flash::Spi1Error::reached_flash) {
                 power.slot_a_window.erase(address, hw.uptime.ms() as u32);
             }
             spi1_result_reply(out, "S1E", r);
@@ -227,7 +223,7 @@ fn reload_reply(
 }
 
 /// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) | `<cmd> ERR <error>`.
-// Cold (console path): own section.
+// Cold (console path): placed by the module pattern of fw/memory.x.
 #[inline(never)]
 pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), spi1_flash::Spi1Error>) {
     use console::reply::flash::{Spi1Result, spi1_result};
@@ -291,7 +287,7 @@ pub(crate) fn sread_reply(
 
 /// The console refusal of a flash write below the floor: `<prefix>ERR low battery <mV> mV < <floor>` or
 /// `<prefix>ERR battery unreadable`.
-// Cold (console path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Cold (console path): placed by the module pattern of fw/memory.x.
 #[inline(never)]
 pub(crate) fn low_battery_reply(out: &mut Line, prefix: &str, low: app::low_battery::Low) {
     use console::reply::flash::LowBattery;

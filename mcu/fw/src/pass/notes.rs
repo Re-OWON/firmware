@@ -22,14 +22,14 @@ pub(crate) fn file_result_note(ui: &mut UiState, ms: u32, result: files::FileRes
     }
 }
 
-/// A Shot-key image save that ended Saved advances File no. (8 wraps to 1); the settings saver
-/// writes it with the next debounced record.
 /// `FileState::shot_from_key`: the running screenshot came from the Shot key (set at the start, taken at its end).
 #[inline(never)]
 pub(crate) fn shot_mark(slot: &mut bool, from_key: bool) {
     *slot = from_key;
 }
 
+/// A Shot-key image save that ended Saved advances File no. (8 wraps to 1); the settings saver
+/// writes it with the next debounced record.
 #[inline(never)]
 pub(crate) fn shot_advance(
     slot: &mut bool,
