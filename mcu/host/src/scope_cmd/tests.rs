@@ -2,6 +2,7 @@ use super::*;
 use crate::gen_render::genmod_of_reply;
 use crate::raw_record;
 use crate::setup_reply_tests::{setup_of_reply, setup3_of_reply};
+use fpgamap::fft::{Peak, RunPeak};
 use std::fs;
 use ui::{HEIGHT, WIDTH};
 
@@ -119,7 +120,12 @@ fn setup2_value_fields_round_trip() {
     let s = setup_of_reply(&full).unwrap();
     assert_eq!(
         (s.mask_counts, s.fft_peak, s.fft_lanes, s.counter),
-        (Some((3, 40)), Some(((1234, -57), true)), [Some((10, -3)), None], (1, Some(1_000_500)))
+        (
+            Some((3, 40)),
+            Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
+            [Some(Peak { bin: 10, code: -3 }), None],
+            (1, Some(1_000_500))
+        )
     );
     for gone in [" mres 3 40", " pk 1234 -57 1", " ln1 10 -3", " ln2 -", " cf 1 1000500"] {
         assert!(setup_of_reply(&full.replace(gone, "")).is_err(), "{gone}");

@@ -412,13 +412,13 @@ fn dirty_counter_marks_its_line() {
     let mut o = own();
     o.menu.set(menu::Setting::Counter, 1);
     let v = view(&o, Page::Scope, Overlay::None);
-    let w = Screen { counter_freq: Some(2_000_000), ..v };
+    let w = Screen { counter_freq: Some(2_000_000), ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&w)), rows(readouts::COUNTER_ROWS));
     // Counter off: the line is not drawn, its value is no change
     o.menu.set(menu::Setting::Counter, 0);
     let v = view(&o, Page::Scope, Overlay::None);
     assert_eq!(
-        screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v })),
+        screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v.clone() })),
         0
     );
 }
@@ -440,13 +440,13 @@ fn dirty_power_symbol_marks_the_top_bar_only_on_a_shown_change() {
     let v = view(&o, Page::Scope, Overlay::None);
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
     assert_eq!(main_screen::battery_bars(3900), main_screen::battery_bars(3901));
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3901))), 0);
-    let ext = Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v };
+    let ext = Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&ext)), rows(screen::TOP_BAR_ROWS));
     // The low-battery warning is part of the shown state (its threshold may differ from a bar threshold)
     let w = crate::power_floor::MEASUREMENT_WARN_MV;
@@ -526,7 +526,7 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
     assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
@@ -550,7 +550,7 @@ fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
     // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
     assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
@@ -566,11 +566,11 @@ fn dirty_chrome_inputs_mark_every_band() {
     let mut o = own();
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
     let v = view(&o, Page::Scope, Overlay::None);
-    for w in [Screen { cursor_focus: true, ..v }, Screen { page: Page::Dmm, ..v }] {
+    for w in [Screen { cursor_focus: true, ..v.clone() }, Screen { page: Page::Dmm, ..v.clone() }] {
         assert_eq!(screen::dirty(&a, &drawn(&w)), ALL_BANDS);
     }
     // The Run / Stop / Trig'd marks are the top bar's alone
-    for w in [Screen { running: false, ..v }, Screen { triggered: false, ..v }] {
+    for w in [Screen { running: false, ..v.clone() }, Screen { triggered: false, ..v.clone() }] {
         assert_eq!(screen::dirty(&a, &drawn(&w)), rows(screen::TOP_BAR_ROWS));
     }
     assert_eq!(screen::dirty(&a, &drawn(&v)), 0);
@@ -674,16 +674,48 @@ fn dirty_covers_every_changed_band_on_status_flips() {
         let base = Screen { running: true, triggered: true, ..ctx_view(name, &o) };
         // (what, old (view, held), new (view, held)): each single flag both ways, then triggered + held together
         let flips: [(&str, (Screen<'_>, bool), (Screen<'_>, bool)); 10] = [
-            ("triggered off", (base, false), (Screen { triggered: false, ..base }, false)),
-            ("triggered on", (Screen { triggered: false, ..base }, false), (base, false)),
-            ("held on", (base, false), (base, true)),
-            ("held off", (base, true), (base, false)),
-            ("running off", (base, false), (Screen { running: false, ..base }, false)),
-            ("running on", (Screen { running: false, ..base }, false), (base, false)),
-            ("running off while held", (base, true), (Screen { running: false, ..base }, true)),
-            ("running on while held", (Screen { running: false, ..base }, true), (base, true)),
-            ("triggered off + held on", (base, false), (Screen { triggered: false, ..base }, true)),
-            ("triggered on + held off", (Screen { triggered: false, ..base }, true), (base, false)),
+            (
+                "triggered off",
+                (base.clone(), false),
+                (Screen { triggered: false, ..base.clone() }, false),
+            ),
+            (
+                "triggered on",
+                (Screen { triggered: false, ..base.clone() }, false),
+                (base.clone(), false),
+            ),
+            ("held on", (base.clone(), false), (base.clone(), true)),
+            ("held off", (base.clone(), true), (base.clone(), false)),
+            (
+                "running off",
+                (base.clone(), false),
+                (Screen { running: false, ..base.clone() }, false),
+            ),
+            (
+                "running on",
+                (Screen { running: false, ..base.clone() }, false),
+                (base.clone(), false),
+            ),
+            (
+                "running off while held",
+                (base.clone(), true),
+                (Screen { running: false, ..base.clone() }, true),
+            ),
+            (
+                "running on while held",
+                (Screen { running: false, ..base.clone() }, true),
+                (base.clone(), true),
+            ),
+            (
+                "triggered off + held on",
+                (base.clone(), false),
+                (Screen { triggered: false, ..base.clone() }, true),
+            ),
+            (
+                "triggered on + held off",
+                (Screen { triggered: false, ..base.clone() }, true),
+                (base.clone(), false),
+            ),
         ];
         for (what, (a, ah), (b, bh)) in flips {
             let (dirty, differ) =
@@ -707,11 +739,11 @@ fn dirty_covers_every_changed_band_on_status_flips() {
 fn dirty_trigger_mean_counts_only_with_ac_trigger() {
     let mut o = own();
     let v = view(&o, Page::Scope, Overlay::None);
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v })), 0); // DC: not drawn
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v.clone() })), 0); // DC: not drawn
     o.menu.set(menu::Setting::TriggerCoupling, 1);
     let v = view(&o, Page::Scope, Overlay::None);
     // AC: only the bands of the old and the new marker row (mean 3 -> 9 on the trigger source)
-    let moved = Screen { trig_means: [9, 9], ..v };
+    let moved = Screen { trig_means: [9, 9], ..v.clone() };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&moved)),
         main_screen::level_marker_bands(3 + v.shown.trig_level_px)
@@ -729,7 +761,10 @@ fn dirty_trigger_mean_marks_the_marker_bands_and_covers_every_changed_band() {
     let level = v.shown.trig_level_px;
     let mut seen = 0;
     for (from, to) in [(3, 9), (9, 3), (-200, 200), (200, 250), (0, 1), (3, 3), (-4, -60)] {
-        let (a, b) = (Screen { trig_means: [from; 2], ..v }, Screen { trig_means: [to; 2], ..v });
+        let (a, b) = (
+            Screen { trig_means: [from; 2], ..v.clone() },
+            Screen { trig_means: [to; 2], ..v.clone() },
+        );
         let (dirty, differ) =
             assert_dirty_covers(&std::format!("mean {from} -> {to}"), &a, false, &b, false);
         let want = main_screen::level_marker_bands(from + level)
@@ -805,7 +840,7 @@ fn dirty_decode_list_marks_the_bus_row() {
     let es = [fpgamap::decode_uart::Entry::uart(0, 40, 1, fpgamap::decode_uart::Fault::None)];
     let w = Screen {
         decode: screen::Decoded { entries: &es, per_px_q8: 256, stamp: 3, idle: None, page: None },
-        ..v
+        ..v.clone()
     };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&w)),
@@ -823,13 +858,15 @@ fn dirty_decode_idle_reason_marks_the_bus_row() {
         decode: screen::Decoded { idle: None, ..screen::Decoded::NONE },
         ..view(&o, Page::Scope, Overlay::None)
     };
-    let peak = Screen { decode: screen::Decoded { idle: Some(Idle::Peak), ..v.decode }, ..v };
+    let peak =
+        Screen { decode: screen::Decoded { idle: Some(Idle::Peak), ..v.decode }, ..v.clone() };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&peak)),
         band_mask(decode_view::ROW_TOP, decode_view::ROW_BOTTOM)
     );
     // RUN -> hold: no visible change, no redraw
-    let hold = Screen { decode: screen::Decoded { idle: Some(Idle::LoopHold), ..v.decode }, ..v };
+    let hold =
+        Screen { decode: screen::Decoded { idle: Some(Idle::LoopHold), ..v.decode }, ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&hold)), 0);
 }
 
@@ -871,14 +908,14 @@ fn math_measure_source_follows_the_math_item() {
     let v = view(&o, Page::Scope, Overlay::None);
     let other =
         (0, [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT]);
-    let w = Screen { meas_values: &other, ..v };
+    let w = Screen { meas_values: &other, ..v.clone() };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&w)),
         0,
         "values of another source are not drawn: '-' either way"
     );
     let math = (fpgamap::measure::SOURCE_MATH, other.1);
-    let x = Screen { meas_values: &math, ..v };
+    let x = Screen { meas_values: &math, ..v.clone() };
     assert_ne!(screen::dirty(&drawn(&v), &drawn(&x)), 0, "values of the Math source are drawn");
 }
 
@@ -1242,12 +1279,13 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 o.menu.user.set_math(1);
             }
             // A CH1+CH2 view with both channels on and a run of each lane shows both spectra (three lines)
+            use fpgamap::fft::Peak;
             let mut fft = fpgamap::fft::Fft { on: true, ..Default::default() };
             if case == Label::FftBoth {
                 fft.source = fpgamap::fft::Source::Both { next_ch2: false };
             }
             let lanes = if case == Label::FftBoth {
-                [Some((100u16, -64i16)), Some((200u16, -128i16))]
+                [Some(Peak { bin: 100, code: -64 }), Some(Peak { bin: 200, code: -128 })]
             } else {
                 [None; 2]
             };
@@ -1266,7 +1304,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 &FftShown {
                     cfg: fft_on.then_some(fft),
                     peak: run_peak(1000, 100),
-                    lanes: lanes,
+                    lanes,
                     ..FftShown::default()
                 },
             );
@@ -1681,17 +1719,20 @@ fn band_count_status_only_scope() {
     let v = plain(&o);
     counts[2] =
         screen::dirty(&screen::Drawn::of(&v, false), &screen::Drawn::of(&v, true)).count_ones();
-    counts[3] =
-        screen::dirty(&drawn(&v), &drawn(&Screen { running: !v.running, ..v })).count_ones();
+    counts[3] = screen::dirty(&drawn(&v), &drawn(&Screen { running: !v.running, ..v.clone() }))
+        .count_ones();
     // battery bars / USB power
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     counts[4] = screen::dirty(&drawn(&v), &drawn(&mv(3300))).count_ones();
     counts[5] = screen::dirty(
         &drawn(&v),
-        &drawn(&Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v }),
+        &drawn(&Screen {
+            power: main_screen::PowerInput { external: true, ..v.power },
+            ..v.clone()
+        }),
     )
     .count_ones();
     // the menu bar's "Turned on" minute with a menu open
@@ -1713,8 +1754,9 @@ fn band_count_status_only_scope() {
     o.note = note::Note::default();
     o.menu.set(menu::Setting::Counter, 1);
     let v = plain(&o);
-    counts[9] = screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v }))
-        .count_ones();
+    counts[9] =
+        screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v.clone() }))
+            .count_ones();
 
     for ((case, ceiling), n) in CEILING.iter().zip(counts) {
         std::println!("BAND-COUNT {case} {n}/{BANDS}");
@@ -1937,17 +1979,17 @@ fn counter_shows_only_the_running_trigger_source() {
 /// peak, which the label shows, does.
 #[test]
 fn memo_ignores_the_turn_of_a_two_channel_view() {
-    use fpgamap::fft::{Fft, Source};
+    use fpgamap::fft::{Fft, Peak, Source};
     let o = own();
     let at = |next_ch2, lanes| Screen {
         fft: FftShown {
             cfg: Some(Fft { on: true, source: Source::Both { next_ch2 }, ..Default::default() }),
-            lanes: lanes,
+            lanes,
             ..FftShown::default()
         },
         ..view(&o, Page::Scope, Overlay::None)
     };
-    let lanes = [Some((100, 3000)), Some((200, 2000))];
+    let lanes = [Some(Peak { bin: 100, code: 3000 }), Some(Peak { bin: 200, code: 2000 })];
     let mut memo = screen::FftMemo::new();
     let mut key = |v: &Screen| {
         screen::fft_label_calls::take();
@@ -1957,7 +1999,7 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
     let first = key(&at(false, lanes));
     assert_eq!(first.1, 1);
     assert_eq!(key(&at(true, lanes)), (first.0, 0), "the turn alone builds no label");
-    let moved = key(&at(true, [lanes[0], Some((300, 2000))]));
+    let moved = key(&at(true, [lanes[0], Some(Peak { bin: 300, code: 2000 })]));
     assert_eq!(moved.1, 1, "a moved CH2 peak builds the label");
     assert_ne!(moved.0, first.0);
 }
@@ -1977,5 +2019,8 @@ fn live_input_ets_state() {
     assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Fill);
     let o = own();
     let v = Screen { ets: EtsState::Fill, ..view(&o, Page::Scope, Overlay::None) };
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { ets: EtsState::Lock, ..v })), ALL_BANDS);
+    assert_eq!(
+        screen::dirty(&drawn(&v), &drawn(&Screen { ets: EtsState::Lock, ..v.clone() })),
+        ALL_BANDS
+    );
 }

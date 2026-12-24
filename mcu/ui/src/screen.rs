@@ -108,6 +108,7 @@ impl OverlayKind {
 }
 
 /// Everything `draw` reads (the fw fills it from its owners, the host from fixed values).
+#[derive(Clone)]
 pub struct Screen<'a> {
     pub page: Page,
     pub menu: &'a menu::Menu,
@@ -152,7 +153,7 @@ pub struct Screen<'a> {
 }
 
 /// The FFT view and what its label is made from.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct FftShown {
     /// None = the FFT was never set.
     pub cfg: Option<fpgamap::fft::Fft>,

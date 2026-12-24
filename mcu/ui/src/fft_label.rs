@@ -1063,7 +1063,7 @@ mod tests {
 
     #[test]
     fn off_has_no_label() {
-        assert!(FftLabel::new(&Fft::default(), 250_000_000, 5, -10).is_none());
+        assert!(FftLabel::new(&Fft::default(), 250_000_000, pk(5, -10)).is_none());
     }
 
     fn render(l: Option<&FftLabel>) -> std::boxed::Box<crate::Image> {
@@ -1127,7 +1127,7 @@ mod tests {
             let main = crate::main_screen::REFERENCE_VIEW;
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &main);
-                draw(b, l.as_ref(), crate::main_screen::RANGE_TOP);
+                draw(b, l.as_ref(), crate::main_screen::RANGE_TOP, &Cell::new(None));
             });
             crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
         }
