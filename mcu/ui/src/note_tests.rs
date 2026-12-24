@@ -567,7 +567,7 @@ fn selfcal_cancelled() {
 #[test]
 fn gen_limit_refused_step() {
     let mut g = Rig::new(); // 5 Vpp open circuit, 50 Ohm load: 2.500 Vpp at the load
-    g.key(Key::F4);
+    g.select(crate::gen_screen::Row::Ampl);
     assert_eq!(g.field(), Field::Ampl);
     g.set(Field::Ampl, 2500);
     assert_eq!(g.limit_refused(), None);
@@ -591,11 +591,11 @@ fn gen_limit_refused_step() {
 #[test]
 fn gen_down_and_other_fields_are_no_limit_refusal() {
     let mut g = Rig::new();
-    g.key(Key::F4);
+    g.select(crate::gen_screen::Row::Ampl);
     g.set(Field::Ampl, 2500);
     g.key(Key::Down);
     assert_eq!(g.limit_refused(), None);
-    g.key(Key::F4); // Offset row: no note text for its limit
+    g.select(crate::gen_screen::Row::Offset); // Offset row: no note text for its limit
     g.set(Field::Offset, 1250);
     g.key(Key::Up);
     assert_eq!(g.limit_refused(), None);

@@ -2,7 +2,7 @@
 
 use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, fixed, on_off, sci};
 use core::fmt::{self, Write};
-use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
+use fpgamap::gen_settings::{Field, GenSettings, Kind, ModField, ModMode};
 use scpi::{Call, Error, Node, Param, Response};
 
 // ---- generator ----
@@ -185,7 +185,7 @@ const SPACINGS: &[&str] = &["LINear", "LOGarithmic"];
 
 fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(["OFF", "SWE", "AM", "FM", "BURS"][i.gen().modulation.mode as usize])?;
+    out.write_str(["OFF", "SWE", "AM", "FM", "BURS"][i.gen().modulation().mode() as usize])?;
     Ok(())
 }
 
@@ -257,34 +257,34 @@ fn burst_period_set(g: &mut GenSettings, call: &mut Call) -> Result<(), Error> {
     let mut peek = call.params;
     if matches!(peek.required(), Ok(Param::Mnemonic(_))) {
         call.params.choice(&["MANual"])?;
-        g.modulation.set_manual(true);
+        g.set_mod_manual(true);
         return Ok(());
     }
     let us = call.params.scaled(&["S"])?.ratio(1, 6, 1, GEN_CAP);
     if us <= 0 {
-        g.modulation.set_manual(true);
+        g.set_mod_manual(true);
     } else {
-        g.modulation.set_manual(false);
+        g.set_mod_manual(false);
         // Clamped against the carrier in every mode: the burst period is its own field (the sweep time is
         // another), kept >= its carrier minimum in every mode, so a period read back right after the set is already valid.
-        let f = g.f_uhz();
-        g.modulation.set_burst_period_us(us, f);
+        g.set_mod(ModField::Period, us);
     }
     Ok(())
 }
 
 fn burst_period_get(g: &GenSettings, out: &mut Response) -> fmt::Result {
-    if g.modulation.manual() {
+    if g.modulation().manual() {
         out.write_str("MAN")
     } else {
-        sci(out, i64::from(g.modulation.burst_period_us()), -6, 6)
+        sci(out, i64::from(g.modulation().burst_period_us()), -6, 6)
     }
 }
 
 /// One manual burst trigger: Burst mode in manual start only (else -221), after the message's generator op.
 pub(super) fn gen_trigger(i: &mut Remote) -> Result<(), Error> {
-    let m = i.gen().modulation;
-    if m.mode != ModMode::Burst || !m.manual() {
+    let g = i.gen();
+    let m = g.modulation();
+    if m.mode() != ModMode::Burst || !m.manual() {
         return Err(Error::SETTINGS_CONFLICT);
     }
     i.push(Op::GenTrig)
@@ -299,30 +299,30 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
     mod_node!(
         "STOP",
         |g, call| {
-            g.modulation.set_f2_hz(hz_param(call)?);
+            g.set_mod(ModField::Stop, hz_param(call)?);
             Ok(())
         },
-        |g, out| sci(out, i64::from(g.modulation.f2_hz), 0, 6)
+        |g, out| sci(out, i64::from(g.modulation().f2_hz()), 0, 6)
     ),
     mod_node!(
         "TIME",
         |g, call| {
             let ms = call.params.scaled(&["S"])?.ratio(1, 3, 1, GEN_CAP);
-            g.modulation.set_sweep_time_ms(ms);
+            g.set_mod(ModField::Time, ms);
             Ok(())
         },
-        |g, out| sci(out, i64::from(g.modulation.sweep_time_ms()), -3, 6)
+        |g, out| sci(out, i64::from(g.modulation().sweep_time_ms()), -3, 6)
     ),
     node!(
         "SPACing",
         Some(|i: &mut Remote, call: &mut Call| {
             let k = call.params.choice(SPACINGS)?;
             call.params.done()?;
-            i.edit_gen(|g| g.modulation.set_log(k == 1))
+            i.edit_gen(|g| g.set_mod_log(k == 1))
         }),
         Some(|i: &mut Remote, call: &mut Call, out: &mut Response| {
             call.params.done()?;
-            out.write_str(if i.gen().modulation.log() { "LOG" } else { "LIN" })?;
+            out.write_str(if i.gen().modulation().log() { "LOG" } else { "LIN" })?;
             Ok(())
         })
     ),
@@ -333,18 +333,18 @@ static GEN_AM: [Node<Instrument>; 2] = [
         "DEPTh",
         |g, call| {
             let pct = call.params.number_unit("%")?;
-            g.modulation.set_depth(pct.ratio(1, 1, 1, GEN_CAP));
+            g.set_mod(ModField::Depth, pct.ratio(1, 1, 1, GEN_CAP));
             Ok(())
         },
-        |g, out| fixed(out, i64::from(g.modulation.depth), 10, 1)
+        |g, out| fixed(out, i64::from(g.modulation().depth()), 10, 1)
     ),
     mod_node!(
         "FREQuency",
         |g, call| {
-            g.modulation.set_rate_dhz(rate_param(call)?);
+            g.set_mod(ModField::Rate, rate_param(call)?);
             Ok(())
         },
-        |g, out| sci(out, i64::from(g.modulation.rate_dhz()), -1, 6)
+        |g, out| sci(out, i64::from(g.modulation().rate_dhz()), -1, 6)
     ),
 ];
 
@@ -352,18 +352,18 @@ static GEN_FM: [Node<Instrument>; 2] = [
     mod_node!(
         "DEViation",
         |g, call| {
-            g.modulation.set_f2_hz(hz_param(call)?);
+            g.set_mod(ModField::Dev, hz_param(call)?);
             Ok(())
         },
-        |g, out| sci(out, i64::from(g.modulation.f2_hz), 0, 6)
+        |g, out| sci(out, i64::from(g.modulation().f2_hz()), 0, 6)
     ),
     mod_node!(
         "FREQuency",
         |g, call| {
-            g.modulation.set_rate_dhz(rate_param(call)?);
+            g.set_mod(ModField::Rate, rate_param(call)?);
             Ok(())
         },
-        |g, out| sci(out, i64::from(g.modulation.rate_dhz()), -1, 6)
+        |g, out| sci(out, i64::from(g.modulation().rate_dhz()), -1, 6)
     ),
 ];
 
@@ -372,11 +372,10 @@ static GEN_BURST: [Node<Instrument>; 3] = [
         "NCYCles",
         |g, call| {
             let n = call.params.integer()?;
-            let f = g.f_uhz();
-            g.modulation.set_count(i64::from(n), f);
+            g.set_mod(ModField::Cycles, i64::from(n));
             Ok(())
         },
-        |g, out| write!(out, "{}", u32::from(g.modulation.count))
+        |g, out| write!(out, "{}", u32::from(g.modulation().count()))
     ),
     mod_node!("PERiod", burst_period_set, burst_period_get),
     node!("TRIGger", Some(burst_trigger_s), None),
@@ -405,7 +404,7 @@ pub(super) static FUNCTION: [Node<Instrument>; 18] = [
         "NOISe",
         |g, call| {
             let n = call.params.integer()?;
-            g.set_noise(i64::from(n));
+            g.set_noise(n);
             Ok(())
         },
         |g, out| write!(out, "{}", g.noise())

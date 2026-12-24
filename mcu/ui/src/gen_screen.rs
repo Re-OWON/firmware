@@ -14,7 +14,7 @@ use crate::text::{Text24, fixed, write_dec};
 use core::fmt::Write;
 use fpgamap::gen::{self, Gen};
 pub use fpgamap::gen_settings::{AMPL_MIN_MV, DEFAULT_MAX_OC_MV, Field, GenSettings, Kind};
-use fpgamap::gen_settings::{FIELDS, GenMod, ModMode, NOISE_MAX, type_name};
+use fpgamap::gen_settings::{FIELDS, ModField, ModMode, NOISE_MAX, type_name};
 use fpgamap::num::div_round_u;
 
 mod preview;
@@ -34,8 +34,8 @@ use preview::{curve, table_missing};
 use rows::MAX_LIST;
 pub use rows::Row;
 use rows::{
-    MField, MOD_ALT, RowList, Spec, alt_mask, format, mod_rows, noise_text, pow10, rows, spec,
-    window,
+    MOD_ALT, RowList, Spec, alt_mask, format, mod_field, mod_rows, mod_spec, noise_text, pow10,
+    rows, secondary, spec, window,
 };
 use view::MAX_ROWS;
 pub use view::{GenView, Output, view, view_in};
@@ -58,6 +58,33 @@ enum Clip {
     Offset,
     FreqMax,
     FreqMin,
+}
+
+/// Why the generator did not do what was asked: the output is off, or the edit was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GenNote {
+    None,
+    /// No generator calibration record.
+    NoCal,
+    /// The FPGA image has no generator.
+    OtherImage,
+    /// A file load runs: the edit was refused.
+    Busy,
+}
+
+impl GenNote {
+    pub const ALL: [GenNote; 4] =
+        [GenNote::None, GenNote::NoCal, GenNote::OtherImage, GenNote::Busy];
+
+    /// The shown text; "" = no note.
+    pub fn text(self) -> &'static str {
+        match self {
+            GenNote::None => "",
+            GenNote::NoCal => "No gen cal",
+            GenNote::OtherImage => "Not clean image",
+            GenNote::Busy => "Busy",
+        }
+    }
 }
 
 /// What a key did.
@@ -86,10 +113,10 @@ pub struct GenUiState {
     /// Digit cursor per field (exponent of the `unit`).
     pub digit: [i8; FIELDS],
     /// Digit cursor per modulation field: byte = mode - 1, low nibble = the row's first field, high = its F2 partner;
-    /// a nibble is the exponent minus the field's lowest digit (`MField::spec`).
+    /// a nibble is the exponent minus the field's lowest digit (`mod_spec`).
     pub mdig: [u8; 4],
-    /// Why the output went off (fw: no gen cal, not the clean image), shown until the next key; "" = none.
-    pub note: &'static str,
+    /// Shown until the next key.
+    pub note: GenNote,
 }
 
 /// The generator screen's own state: the drawn part (`GenUiState`) and the notes of the last key. The settings
@@ -136,19 +163,20 @@ impl GenUi {
                 // Sweep Stop 1 kHz / Time 100 ms digit; AM Depth 10 % / Rate 1 Hz; FM Dev 1 kHz / Rate 1 Hz; Burst
                 // Cycles 1 / Period 1 ms.
                 mdig: [0x23, 0x12, 0x13, 0x30],
-                note: "",
+                note: GenNote::None,
             },
             refused: Clip::None,
             type_from: 0,
         }
     }
 
-    /// The output-off note (fw: no gen cal, not the clean image), shown until the next key.
-    pub fn set_note(&mut self, note: &'static str) {
+    /// The note of a refused key or a failed write, shown until the next key.
+    pub fn set_note(&mut self, note: GenNote) {
         self.st.note = note;
     }
+    /// The note's text ("" = none); code that decides reads `state().note`.
     pub fn note(&self) -> &'static str {
-        self.st.note
+        self.st.note.text()
     }
 
     /// A file selection failed (no file, bad file): `failed` = the Type value it selected (a file slot, never 0); the
@@ -195,7 +223,7 @@ impl GenUi {
     /// The screen's rows: the shape's menu + the load, then Mod and the mode's rows.
     fn list(&self, s: &GenSettings) -> RowList {
         let mut l = RowList { r: [Row::Freq; MAX_LIST], n: 0 };
-        let extra = mod_rows(s.modulation.mode);
+        let extra = mod_rows(s.modulation().mode());
         let dc = s.kind == Kind::Dc;
         for &r in rows(s.kind)
             .iter()
@@ -216,11 +244,12 @@ impl GenUi {
 
     /// The screen takes a setting made elsewhere (console `GEN`): the settings take the shape, frequency, levels and load
     /// and the output on (`Some`) / off (`None`: the settings stay). Clamped to the screen's limits like a key (the limits
-    /// of the loaded calibration, `set_max_oc_mv`); `s.gen()` is what then goes to the generator (one source of truth).
+    /// of the loaded calibration, `GenSettings::set_cal`); `s.gen()` is what then goes to the
+    /// generator (one source of truth).
     // Cold (console only): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
     #[inline(never)]
     pub fn take(&mut self, s: &mut GenSettings, g: Option<&Gen>) {
-        self.st.note = "";
+        self.st.note = GenNote::None;
         self.type_from = 0;
         self.refused = Clip::None;
         let Some(g) = g else {
@@ -253,7 +282,7 @@ impl GenUi {
             (Row::Type, _) => Some(Field::Type),
             (Row::Load, _) if s.high_z() => Some(Field::HighZ),
             (Row::Load, _) => Some(Field::Ohm),
-            // No `Field` (see `MField`).
+            // No `Field` (see `ModField`).
             (
                 Row::Mod
                 | Row::Stop
@@ -333,13 +362,13 @@ impl GenUi {
 
     /// Up on the Amplitude field refused by the limit by the last key: (largest amplitude in mV, the load in Ohm; None
     /// = High Z). Offset, Freq and Period: `offset_limit_refused`, `freq_limit_refused`.
-    pub fn limit_refused(&self, s: &GenSettings) -> Option<(i64, Option<u16>)> {
+    pub fn limit_refused(&self, s: &GenSettings) -> Option<(u32, Option<u16>)> {
         (self.refused == Clip::Ampl).then(|| (s.ampl_max(), s.load_ohm()))
     }
 
     /// Up / Down on the Offset field cut short or refused by the level limit by the last key: the largest offset
     /// magnitude (mV) the amplitude leaves (peak - amplitude / 2).
-    pub fn offset_limit_refused(&self, s: &GenSettings) -> Option<i64> {
+    pub fn offset_limit_refused(&self, s: &GenSettings) -> Option<u32> {
         (self.refused == Clip::Offset).then(|| s.offset_room())
     }
 
@@ -355,7 +384,7 @@ impl GenUi {
     }
 
     pub fn key(&mut self, s: &mut GenSettings, key: Key) -> GenEvent {
-        self.st.note = "";
+        self.st.note = GenNote::None;
         self.refused = Clip::None;
         // The row list is built once for the key; a Type step may change it, so the window uses a new one.
         let l = self.list(s);
@@ -378,11 +407,12 @@ impl GenUi {
     fn mod_key(&mut self, s: &mut GenSettings, key: Key, r: Row) -> GenEvent {
         let alt = self.st.alt & MOD_ALT != 0;
         let up = key == Key::Up;
-        let Some(m) = MField::of(r, alt) else {
+        let Some(m) = mod_field(r, alt) else {
             return match (r, key) {
                 // Mod: the mode; Spacing: Lin / Log.
                 (Row::Mod, Key::Up | Key::Down) => {
-                    let i = ModMode::ALL.iter().position(|&m| m == s.modulation.mode).unwrap_or(0);
+                    let i =
+                        ModMode::ALL.iter().position(|&m| m == s.modulation().mode()).unwrap_or(0);
                     let n = ModMode::ALL.len();
                     s.set_mod_mode(ModMode::ALL[if up { (i + 1) % n } else { (i + n - 1) % n }]);
                     // The new mode's rows start on their first field; the cursor stays inside the shorter list.
@@ -391,20 +421,20 @@ impl GenUi {
                     GenEvent::Changed
                 }
                 (Row::Spacing, Key::Up | Key::Down) => {
-                    s.modulation.set_log(!s.modulation.log());
+                    s.set_mod_log(!s.modulation().log());
                     GenEvent::Changed
                 }
                 // Noise: the level 0 (Off) ..= 7, wrapping like Mod.
                 (Row::Noise, Key::Up | Key::Down) => {
-                    let n = i64::from(NOISE_MAX) + 1;
-                    let k = i64::from(s.noise());
+                    let n = i32::from(NOISE_MAX) + 1;
+                    let k = i32::from(s.noise());
                     s.set_noise((k + if up { 1 } else { n - 1 }) % n);
                     GenEvent::Changed
                 }
                 _ => GenEvent::Ignored,
             };
         };
-        let sp = m.spec();
+        let sp = mod_spec(m);
         match key {
             Key::F2 => {
                 // Row::Stop / Depth / Deviation / Cycles: the F2 pair.
@@ -417,83 +447,50 @@ impl GenUi {
                 GenEvent::Redraw
             }
             _ => {
-                let before = s.modulation;
                 let step = (if up { 1 } else { -1 }) * pow10(self.mcursor(s, m) - sp.base);
-                let f = s.f_uhz();
-                let lim = GenMod::dev_limit_hz(f, s.shape().max_uhz());
-                let md = &mut s.modulation;
-                match m {
-                    MField::Dev => {
-                        md.set_f2_hz((m.get(md) + step).min(i64::from(lim)));
-                    }
-                    MField::Stop => md.set_f2_hz(m.get(md) + step),
-                    MField::Time => md.set_sweep_time_ms(m.get(md) + step),
-                    MField::Depth => md.set_depth(m.get(md) + step),
-                    MField::Rate => md.set_rate_dhz(m.get(md) + step),
-                    MField::Cycles => {
-                        // More cycles lengthen the shortest period (the count setter reclamps it).
-                        md.set_count(m.get(md) + step, f);
-                    }
-                    MField::Period => {
-                        if md.manual() {
-                            // Up leaves Manual (at the kept period, at least the shortest); Down stays.
-                            if up {
-                                md.set_manual(false);
-                                md.set_burst_period_us(i64::from(md.burst_period_us()), f);
-                            }
-                        } else if m.get(md) + step < i64::from(md.burst_min_us(f)) {
-                            // Below the shortest period: Manual.
-                            md.set_manual(true);
-                        } else {
-                            md.set_burst_period_us(m.get(md) + step, f);
-                        }
-                    }
-                }
-                if s.modulation != before {
-                    s.reclamp_levels(); // a new sweep stop / FM deviation moves the amplitude limit
-                    GenEvent::Changed
-                } else {
-                    GenEvent::Redraw
-                }
+                if s.step_mod(m, step) { GenEvent::Changed } else { GenEvent::Redraw }
             }
         }
     }
 
     /// The cursor digit (exponent of the unit) of a modulation field.
-    fn mcursor(&self, s: &GenSettings, m: MField) -> i32 {
-        let sp = m.spec();
+    fn mcursor(&self, s: &GenSettings, m: ModField) -> i32 {
+        let sp = mod_spec(m);
         let (b, sh) = Self::mslot(s, m);
         (sp.min_e + i32::from((self.st.mdig[b] >> sh) & 15)).clamp(sp.min_e, sp.max_e)
     }
-    fn set_mcursor(&mut self, s: &GenSettings, m: MField, e: i32) {
-        let sp = m.spec();
+    fn set_mcursor(&mut self, s: &GenSettings, m: ModField, e: i32) {
+        let sp = mod_spec(m);
         let (b, sh) = Self::mslot(s, m);
         let n = (e.clamp(sp.min_e, sp.max_e) - sp.min_e) as u8;
         self.st.mdig[b] = self.st.mdig[b] & !(15 << sh) | n << sh;
     }
     /// Byte and shift of a modulation field's cursor nibble (`mdig`).
-    fn mslot(s: &GenSettings, m: MField) -> (usize, u32) {
-        ((s.modulation.mode as usize).saturating_sub(1).min(3), if m.secondary() { 4 } else { 0 })
+    fn mslot(s: &GenSettings, m: ModField) -> (usize, u32) {
+        (
+            (s.modulation().mode() as usize).saturating_sub(1).min(3),
+            if secondary(m) { 4 } else { 0 },
+        )
     }
 
     /// Value text of a modulation row and the char index of its cursor digit.
     fn mod_value(&self, s: &GenSettings, r: Row) -> (Text24, Option<usize>) {
         let mut t = Text24::new();
-        let md = &s.modulation;
-        match (r, MField::of(r, self.st.alt & MOD_ALT != 0)) {
+        let md = s.modulation();
+        match (r, mod_field(r, self.st.alt & MOD_ALT != 0)) {
             (Row::Mod, _) => {
-                let _ = t.write_str(md.mode.name());
+                let _ = t.write_str(md.mode().name());
             }
             (Row::Noise, _) => noise_text(&mut t, s),
             (Row::Spacing, _) => {
                 let _ = t.write_str(if md.log() { "Log" } else { "Lin" });
             }
-            (_, Some(MField::Period)) if md.manual() => {
+            (_, Some(ModField::Period)) if md.manual() => {
                 let _ = t.write_str("Manual");
             }
             (_, Some(m)) => {
-                let sp = m.spec();
-                let idx = format(&mut t, m.get(md), &sp, self.mcursor(s, m), sp.min_e);
+                let sp = mod_spec(m);
+                let idx = format(&mut t, md.get(m), &sp, self.mcursor(s, m), sp.min_e);
                 return (t, Some(idx));
             }
             _ => {}

@@ -59,7 +59,7 @@ fn invented_output_off_pill() {
 #[test]
 fn invented_output_note() {
     let mut g = Rig::new();
-    g.ui.set_note("Not clean image");
+    g.ui.set_note(crate::gen_screen::GenNote::OtherImage);
     let f = img(&g);
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), RED) > 400, "RED pill");
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), Code::WHITE) > 20, "OUT OFF in WHITE");
@@ -288,8 +288,8 @@ fn power_symbol_from_the_view() {
 #[test]
 fn band_draw_equals_full_draw() {
     let mut g = pulse();
-    g.ui.set_note("Not clean image");
-    press(&mut g, Key::F4, 6);
+    g.ui.set_note(crate::gen_screen::GenNote::OtherImage);
+    g.select(Row::Mod);
     let p = PowerShown { external: true, battery_bars: 2, ..PowerShown::default() };
     let mut cache = PreviewCache::EMPTY;
     cache.update(&g.s);
@@ -454,69 +454,55 @@ fn fit_rows(g: &Rig) -> u8 {
     16
 }
 
-/// The numeric modulation fields (`gen_screen::MField`, private) and their ranges: lowest digit .. highest digit exponents
-/// (`MField::spec`: min_e, max_e) and the digit count of the stored value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FitM {
-    Stop,
-    Time,
-    Depth,
-    Rate,
-    Dev,
-    Cycles,
-    Period,
-}
+/// The page's view of the numeric modulation fields (`ModField`): the rows, and the digits of
+/// `gen_screen::rows::mod_spec`.
+struct FitM;
 
 impl FitM {
-    /// `MField::of`.
-    fn of(r: Row, alt: bool) -> Option<FitM> {
+    /// `mod_field`.
+    fn of(r: Row, alt: bool) -> Option<ModField> {
         Some(match (r, alt) {
-            (Row::Stop, false) => FitM::Stop,
-            (Row::Stop, true) => FitM::Time,
-            (Row::Depth, false) => FitM::Depth,
-            (Row::Deviation, false) => FitM::Dev,
-            (Row::Depth | Row::Deviation, true) => FitM::Rate,
-            (Row::Cycles, false) => FitM::Cycles,
-            (Row::Cycles, true) => FitM::Period,
+            (Row::Stop, false) => ModField::Stop,
+            (Row::Stop, true) => ModField::Time,
+            (Row::Depth, false) => ModField::Depth,
+            (Row::Deviation, false) => ModField::Dev,
+            (Row::Depth | Row::Deviation, true) => ModField::Rate,
+            (Row::Cycles, false) => ModField::Cycles,
+            (Row::Cycles, true) => ModField::Period,
             _ => return None,
         })
     }
-    /// (nibble count of the cursor = max_e - min_e, digits of the stored value, F2 partner) per `MField::spec`.
-    fn range(self) -> (u8, u32, bool) {
-        match self {
-            FitM::Stop | FitM::Dev => (7, 9, false),
-            FitM::Time => (5, 7, true),
-            FitM::Depth => (3, 4, false),
-            FitM::Rate => (2, 4, true),
-            FitM::Cycles => (4, 6, false),
-            FitM::Period => (7, 11, true),
+    /// (nibble count of the cursor = max_e - min_e, digits of the stored value, F2 partner) per
+    /// `mod_spec`.
+    fn range(m: ModField) -> (u8, u32, bool) {
+        match m {
+            ModField::Stop | ModField::Dev => (7, 9, false),
+            ModField::Time => (5, 7, true),
+            ModField::Depth => (3, 4, false),
+            ModField::Rate => (2, 4, true),
+            ModField::Cycles => (4, 6, false),
+            ModField::Period => (7, 11, true),
         }
     }
-    /// The setters of `GenUi::mod_key` (Dev capped by the carrier).
-    fn set(self, s: &mut fpgamap::gen_settings::GenSettings, v: i64) {
-        let f = s.f_uhz();
-        let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(f, s.shape().max_uhz());
-        let md = &mut s.modulation;
-        match self {
-            FitM::Dev => md.set_f2_hz(v.min(i64::from(lim))),
-            FitM::Stop => md.set_f2_hz(v),
-            FitM::Time => md.set_sweep_time_ms(v),
-            FitM::Depth => md.set_depth(v),
-            FitM::Rate => md.set_rate_dhz(v),
-            FitM::Cycles => md.set_count(v, f),
-            FitM::Period => md.set_burst_period_us(v, f),
-        }
+    /// The setter of a key step (Dev capped by the carrier).
+    fn set(m: ModField, s: &mut fpgamap::gen_settings::GenSettings, v: i64) {
+        let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
+        s.set_mod(m, if m == ModField::Dev { v.min(i64::from(lim)) } else { v });
     }
-    fn get(self, md: &fpgamap::gen_settings::GenMod) -> i64 {
-        match self {
-            FitM::Stop | FitM::Dev => i64::from(md.f2_hz),
-            FitM::Time => i64::from(md.sweep_time_ms()),
-            FitM::Depth => i64::from(md.depth),
-            FitM::Rate => i64::from(md.rate_dhz()),
-            FitM::Cycles => i64::from(md.count),
-            FitM::Period => i64::from(md.burst_period_us()),
-        }
-    }
+}
+
+/// The limit of a record without flatness: the amplitude limit `oc` (mV) at every frequency, the top
+/// band's noise scale that of the sample record (369 uV per code) as far as the gain word holds it.
+fn flat_limit(oc: u32) -> fpgamap::gen::FlatLimit {
+    let top = fpgamap::gen::Band {
+        word: 0,
+        lo_mv: 501,
+        lo_gain: 0,
+        hi_mv: oc as u16,
+        hi_gain: (4000 * oc / 369).min(0xFFFF) as u16,
+    };
+    fpgamap::gen::GenCal { bands: [top; 5], n_bands: 2, flat_mode: 1, flat: [0; 7], line: [0; 4] }
+        .flat_limit()
 }
 
 /// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text each GEN slot can show, against its room (label x 16..119, value
@@ -547,7 +533,7 @@ fn slot_fit_list() {
     let base = |k: Kind, mode: ModMode, oc: u32| {
         let mut g = Rig::new();
         g.ui.set_kind(&mut g.s, k);
-        g.s.set_max_oc_mv(oc);
+        g.s.set_limit(flat_limit(oc));
         g.s.set_mod_mode(mode);
         g
     };
@@ -732,22 +718,22 @@ fn slot_fit_list() {
                         sl.put_value(1, &val, &|| ctx("text"));
                         if row == Row::Spacing {
                             let mut h = g;
-                            h.s.modulation.set_log(true);
+                            h.s.set_mod_log(true);
                             sl.put_value(1, &fit_cell(&h).1, &|| ctx("Log"));
                         }
                         continue;
                     };
-                    let (nibs, digits, _) = m.range();
+                    let (nibs, digits, _) = FitM::range(m);
                     let mut seen = std::vec::Vec::new();
                     for v in fit_values(digits, false) {
                         let mut h = g;
-                        if m == FitM::Dev {
+                        if m == ModField::Dev {
                             // The carrier at the middle of its range keeps the largest deviation.
                             let top = h.s.shape().max_uhz() as i64;
                             h.s.set(Field::Freq, top / 2);
                         }
-                        m.set(&mut h.s, v);
-                        let got = m.get(&h.s.modulation);
+                        FitM::set(m, &mut h.s, v);
+                        let got = h.s.modulation().get(m);
                         if seen.contains(&got) {
                             continue;
                         }
@@ -755,7 +741,7 @@ fn slot_fit_list() {
                         for n in 0..=nibs {
                             let mut st = h.ui.state();
                             let b = (mode as usize).saturating_sub(1).min(3);
-                            let sh = if m.range().2 { 4 } else { 0 };
+                            let sh = if FitM::range(m).2 { 4 } else { 0 };
                             st.mdig[b] = st.mdig[b] & !(15 << sh) | n << sh;
                             h.ui.set_state(&st);
                             sl.put_value(1, &fit_cell(&h).1, &|| {
@@ -764,9 +750,9 @@ fn slot_fit_list() {
                         }
                     }
                     // Burst Period "Manual".
-                    if m == FitM::Period {
+                    if m == ModField::Period {
                         let mut h = g;
-                        h.s.modulation.set_manual(true);
+                        h.s.set_mod_manual(true);
                         sl.put_value(1, &fit_cell(&h).1, &|| ctx("Manual"));
                     }
                 }
@@ -796,7 +782,7 @@ fn open_menu_draws_no_gen_row_under_the_tab() {
             for last in [true, false] {
                 let mut g = Rig::new();
                 g.s.set_kind(kind);
-                g.s.modulation.mode = mode;
+                g.s.set_mod_mode(mode);
                 if last {
                     press(&mut g, Key::F3, 1); // previous row from the first wraps to the last
                 }

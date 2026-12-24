@@ -42,7 +42,7 @@ const MAX_BANDS: usize = 5;
 /// (`GenCal::parse`).
 /// A `static`, not a `const`: fw/memory.x puts it into the cold zone by its section name, and the
 /// data of a `const` has none.
-static FLAT_HZ: [u64; 7] =
+static FLAT_HZ: [u32; 7] =
     [1_000_000, 5_000_000, 10_000_000, 15_000_000, 20_000_000, 25_000_000, 30_000_000];
 
 /// One amplitude band: analog range word + two (open-circuit mVpp, gain word) points.
@@ -71,12 +71,12 @@ pub struct GenCal {
 /// Flatness correction at f from the 7 knots (piecewise linear between them, held outside).
 fn flat_corr_of(flat: &[i16; 7], f_uhz: u64) -> i32 {
     let f_hz = f_uhz / 1_000_000;
-    if f_hz <= FLAT_HZ[0] {
+    if f_hz <= u64::from(FLAT_HZ[0]) {
         return i32::from(flat[0]);
     }
     for k in 1..FLAT_HZ.len() {
-        if f_hz <= FLAT_HZ[k] {
-            let (x0, x1) = (FLAT_HZ[k - 1] as i64, FLAT_HZ[k] as i64);
+        if f_hz <= u64::from(FLAT_HZ[k]) {
+            let (x0, x1) = (i64::from(FLAT_HZ[k - 1]), i64::from(FLAT_HZ[k]));
             let (y0, y1) = (i64::from(flat[k - 1]), i64::from(flat[k]));
             return (y0 + (y1 - y0) * (f_hz as i64 - x0) / (x1 - x0)) as i32;
         }
@@ -185,7 +185,7 @@ impl FlatLimit {
         let (lo, hi) = (lo_uhz.min(hi_uhz), lo_uhz.max(hi_uhz));
         let mut corr = flat_corr_of(&self.flat, lo).max(flat_corr_of(&self.flat, hi));
         for k in 0..FLAT_HZ.len() {
-            let f = FLAT_HZ[k] * 1_000_000;
+            let f = u64::from(FLAT_HZ[k]) * 1_000_000;
             if f > lo && f < hi {
                 corr = corr.max(i32::from(self.flat[k]));
             }

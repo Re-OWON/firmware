@@ -6,6 +6,8 @@
 //! `scope_core::gen_mod`; both are re-exported here as `fpgamap::gen::*`. Every fn left in this
 //! file writes the `Bus`.
 
+use core::num::NonZeroU16;
+
 use crate::{Bus, regs};
 pub use scope_core::gen::*;
 pub use scope_core::gen_mod::*;
@@ -272,7 +274,7 @@ pub fn modulate<B: Bus>(
 pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, applied: &mut Applied) -> u16 {
     let before = *applied;
     let mode = match g {
-        Some(g) if m.mode == ModMode::Burst => {
+        Some(g) if m.mode() == ModMode::Burst => {
             let r = burst_regs(g, m);
             bus.set(regs::GEN_BURST_COUNT, r.count);
             regs::GEN_BURST_PERIOD.write(bus, r.period);
@@ -284,7 +286,7 @@ pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, applied: &mut Ap
         None => 0,
     };
     applied.mode = mode as u8; // 5 bits
-    applied.running = g.is_some() && m.mode.stepped();
+    applied.running = g.is_some() && m.mode().stepped();
     let plain = (mode | u16::from(before.mode)) & MODE_NOT_PLAIN == 0 && !before.running;
     let noise_only = plain && applied.mode != before.mode;
     bus.set(regs::GEN_MODE, mode);
@@ -296,7 +298,7 @@ pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, applied: &mut Ap
 
 /// One manual burst start: the burst command (ignored while a burst runs). Only Burst with the manual start; false = nothing written.
 pub fn mod_trigger<B: Bus>(bus: &mut B, m: &GenMod) -> bool {
-    if m.mode != ModMode::Burst || !m.manual() {
+    if m.mode() != ModMode::Burst || !m.manual() {
         return false;
     }
     bus.strobe_word(regs::CMD_GEN_BURST, 1);
@@ -320,6 +322,9 @@ pub struct ModRun {
     running: bool,
     /// gen_mode is not 0 or Sweep / AM / FM runs (Off then writes 0 once).
     armed: bool,
+    /// `mod_amplitude` of the settings since the last sync (every change of the output or the
+    /// modulation syncs); None until the first step after it.
+    amp_mv: Option<NonZeroU16>,
 }
 
 impl ModRun {
@@ -352,7 +357,8 @@ impl ModRun {
     }
 
     /// The pass's modulation work: the sync after a generator write, then the time-based Sweep / AM / FM step (a pure
-    /// function of ms - t0, so stalled passes resync). Nothing while a file load runs (it owns the generator rows).
+    /// function of ms - t0, so stalled passes resync). A step equal to the applied rows is not written, except the
+    /// first one after a sync. Nothing while a file load runs (it owns the generator rows).
     #[inline(never)]
     fn service<B: Bus>(
         &mut self,
@@ -366,7 +372,7 @@ impl ModRun {
         if loading {
             return;
         }
-        if !m.mode.stepped() {
+        if !m.mode().stepped() {
             self.dirty = true; // the mode left the stepped set without a generator write
         }
         if self.dirty {
@@ -379,9 +385,17 @@ impl ModRun {
             self.running = false;
             return;
         };
-        let s = mod_step(&cal, g, m, ms, self.t0_ms);
+        let first = self.amp_mv.is_none();
+        let amp_mv = *self.amp_mv.get_or_insert_with(|| mod_amplitude(&cal, g, m));
+        let s = mod_step(&cal, g, m, amp_mv, ms, self.t0_ms);
         // AM moves the gain only; Sweep / FM the phase step and the flatness gain
-        modulate(bus, (m.mode != ModMode::Am).then_some(s.phase), Some(s.gain), &mut self.applied);
+        let (phase, gain) = ((m.mode() != ModMode::Am).then_some(s.phase), Some(s.gain));
+        let mut next = self.applied;
+        next.step(phase, gain);
+        // the rows hold this step already: no write, no apply
+        if first || next != self.applied {
+            modulate(bus, phase, gain, &mut self.applied);
+        }
     }
 
     /// The modulation rows to the output state (`mod_hw`): not this map's image = no write; Off or
@@ -391,13 +405,15 @@ impl ModRun {
     fn sync<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, m: &GenMod, ms: u32) {
         self.dirty = false;
         self.running = false;
-        let live = live.filter(|_| m.mode != ModMode::Off || m.noise() != 0); // plain mode with noise still writes gen_mode
+        self.amp_mv = None;
+        // plain mode with noise still writes gen_mode
+        let live = live.filter(|_| m.mode() != ModMode::Off || m.noise() != 0);
         if (live.is_none() && !self.armed) || !crate::image::Loaded::read(bus).is_match() {
             return;
         }
         let word = mod_hw(bus, live, m, &mut self.applied);
         self.armed = word != 0 || self.applied.running;
-        if live.is_some() && m.mode.stepped() {
+        if live.is_some() && m.mode().stepped() {
             self.running = true;
             self.t0_ms = ms;
         }
@@ -723,8 +739,8 @@ mod tests {
         use regs::addr::{GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE};
         let g = mg(10_000);
         let mut m = GenMod::new();
-        m.mode = ModMode::Burst;
-        m.count = 3;
+        m.set_mode(ModMode::Burst);
+        m.set_count(3, g.f_uhz);
         m.set_burst_period_us(1000, g.f_uhz);
         let mut b = RegFile::default();
         assert_eq!(mod_hw(&mut b, Some(&g), &m, &mut Applied::default()), GEN_MODE_BURST);
@@ -758,21 +774,21 @@ mod tests {
         m.set_manual(false);
         assert!(!mod_trigger(&mut t, &m));
         m.set_manual(true);
-        m.mode = ModMode::Sweep;
+        m.set_mode(ModMode::Sweep);
         assert!(!mod_trigger(&mut t, &m));
         assert!(t.writes().is_empty());
         // Sweep / AM / FM: gen_mode 0, the phase runs on
         for mode in [ModMode::Sweep, ModMode::Am, ModMode::Fm] {
-            m.mode = mode;
+            m.set_mode(mode);
             let mut b = RegFile::default();
             assert_eq!(mod_hw(&mut b, Some(&g), &m, &mut Applied::default()), 0);
             assert_eq!(b.writes(), [(GEN_MODE, 0), (regs::addr::CMD_GEN_APPLY, 0)]);
         }
         // Off, and any mode with the output off: gen_mode = 0 only
-        m.mode = ModMode::Off;
+        m.set_mode(ModMode::Off);
         let mut b = RegFile::default();
         assert_eq!(mod_hw(&mut b, Some(&g), &m, &mut Applied::default()), 0);
-        m.mode = ModMode::Burst;
+        m.set_mode(ModMode::Burst);
         assert_eq!(mod_hw(&mut b, None, &m, &mut Applied::default()), 0);
         assert_eq!(b.writes(), [(GEN_MODE, 0), (GEN_MODE, 0)], "no row changed: no apply");
         // modulate: gain and / or the phase commit, nothing else
@@ -830,6 +846,61 @@ mod tests {
         b.writes()
     }
 
+    /// One step with the amplitude of its own settings.
+    fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> ModStep {
+        mod_step(cal, g, m, mod_amplitude(cal, g, m), now_ms, t0_ms)
+    }
+
+    /// The rows of one modulation step.
+    const STEP_ROWS: [u8; 4] = [
+        regs::addr::GEN_GAIN,
+        regs::addr::GEN_PHASE_LO,
+        regs::addr::GEN_PHASE_MID,
+        regs::addr::GEN_PHASE_HI,
+    ];
+
+    /// No bus write in a pass without a settings change unless the time moved the step: a second
+    /// pass at the same ms writes nothing, a setting whose step is constant (AM at depth 0, a sweep to its own
+    /// carrier) writes it once, and after every pass
+    /// the rows are those of a run that writes each step.
+    #[test]
+    fn no_bus_write_in_a_pass_without_a_settings_change() {
+        let (c, g) = (cal(), mg(10_000));
+        for (mode, depth, f2_hz, constant) in [
+            (ModMode::Sweep, 0, 50_000, false),
+            (ModMode::Sweep, 0, 10_000, true),
+            (ModMode::Fm, 0, 2_000, false),
+            (ModMode::Am, 500, 1, false),
+            (ModMode::Am, 0, 1, true),
+        ] {
+            let mut m = GenMod::new(); // a sweep and an AM / FM wave last 1 s
+            m.set_mode(mode);
+            m.set_depth(depth);
+            m.set_f2_hz(f2_hz);
+            let (mut r, mut b) = (ModRun::default(), scope());
+            let mut all_steps = RegFile::default();
+            r.image_loaded();
+            r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 0);
+            assert_eq!(b.writes_to(regs::addr::CMD_GEN_APPLY), 2, "{mode:?}: sync, first step");
+            let mut passes_with_writes = 0;
+            for ms in (0..=1500).step_by(3) {
+                b.clear_log();
+                r.pass(&mut b, Some(&g), || Some(cal()), false, &m, ms);
+                passes_with_writes += usize::from(!b.writes().is_empty());
+                let s = one_step(&c, &g, &m, ms, 0);
+                let phase = (mode != ModMode::Am).then_some(s.phase);
+                modulate(&mut all_steps, phase, Some(s.gain), &mut Applied::default());
+                for row in STEP_ROWS {
+                    assert_eq!(b.written().get(row), all_steps.written().get(row), "{mode:?} {ms}");
+                }
+                b.clear_log();
+                r.pass(&mut b, Some(&g), || Some(cal()), false, &m, ms);
+                assert!(b.log().is_empty(), "{mode:?}: a second pass at {ms} ms");
+            }
+            assert_eq!(passes_with_writes == 0, constant, "{mode:?}");
+        }
+    }
+
     /// ModRun Sweep / AM: no image load yet = no access; the first pass after it syncs (image gate, apply without
     /// a restart, t0 = now) then steps; later passes step only (mod_step of ms - t0, no image read); a generator write
     /// (dirty) syncs again with a new t0 (no apply for an unchanged gen_mode); AM writes the gain only; no calibration ends the run.
@@ -838,13 +909,14 @@ mod tests {
         use regs::addr::{GEN_MODE, IMAGE_ID};
         let (c, g) = (cal(), mg(10_000));
         let mut m = GenMod::new();
-        m.mode = ModMode::Sweep;
+        m.set_mode(ModMode::Sweep);
+        m.set_f2_hz(50_000); // not the carrier: the step moves with the time
         let (mut r, mut b) = (ModRun::default(), scope());
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 5);
         assert!(b.log().is_empty());
         r.image_loaded();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 100);
-        let s = mod_step(&c, &g, &m, 100, 100);
+        let s = one_step(&c, &g, &m, 100, 100);
         assert_eq!(
             b.writes(),
             [
@@ -856,22 +928,22 @@ mod tests {
         assert_eq!(b.reads_of(IMAGE_ID), 1);
         b.clear_log();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 350);
-        let s = mod_step(&c, &g, &m, 350, 100);
+        let s = one_step(&c, &g, &m, 350, 100);
         assert_eq!(b.writes(), step_writes(Some(s.phase), Some(s.gain)));
         assert_eq!(b.reads_of(IMAGE_ID), 0);
         r.dirty();
         b.clear_log();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 400);
-        let s = mod_step(&c, &g, &m, 400, 400);
+        let s = one_step(&c, &g, &m, 400, 400);
         assert_eq!(
             b.writes(),
             [std::vec![(GEN_MODE, 0)], step_writes(Some(s.phase), Some(s.gain))].concat()
         );
-        m.mode = ModMode::Am;
+        m.set_mode(ModMode::Am);
         r.dirty();
         b.clear_log();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 500);
-        let s = mod_step(&c, &g, &m, 500, 500);
+        let s = one_step(&c, &g, &m, 500, 500);
         assert_eq!(
             b.writes(),
             [std::vec![(GEN_MODE, 0)], step_writes(None, Some(s.gain))].concat()
@@ -891,7 +963,7 @@ mod tests {
         let g = mg(10_000);
         let no_step = || -> Option<GenCal> { panic!("no step is due") };
         let mut m = GenMod::new();
-        m.mode = ModMode::Fm;
+        m.set_mode(ModMode::Fm);
         let (mut r, mut b) = (ModRun::default(), scope());
         r.image_loaded();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 0);
@@ -903,10 +975,10 @@ mod tests {
         assert!(!b.writes().is_empty() && b.writes_to(GEN_MODE) == 0);
         // Off, then the output off (a generator write, live None): gen_mode 0 once, then no access
         for (mode, live) in [(ModMode::Off, Some(&g)), (ModMode::Sweep, None)] {
-            m.mode = ModMode::Fm;
+            m.set_mode(ModMode::Fm);
             r.dirty();
             r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 30); // armed
-            m.mode = mode;
+            m.set_mode(mode);
             r.dirty();
             b.clear_log();
             r.pass(&mut b, live, no_step, false, &m, 40);
@@ -941,7 +1013,7 @@ mod tests {
             (ModMode::Fm, 0),
             (ModMode::Burst, GEN_MODE_BURST),
         ] {
-            m.mode = mode;
+            m.set_mode(mode);
             let mut b = RegFile::default();
             assert_eq!(
                 mod_hw(&mut b, Some(&g), &m, &mut Applied::default()),
@@ -984,8 +1056,8 @@ mod tests {
         };
         let g = mg(10_000);
         let mut m = GenMod::new();
-        m.mode = ModMode::Burst;
-        m.count = 3;
+        m.set_mode(ModMode::Burst);
+        m.set_count(3, g.f_uhz);
         m.set_burst_period_us(1000, g.f_uhz);
         m.set_manual(true);
         let (mut r, mut b) = (ModRun::default(), scope());
@@ -1063,7 +1135,7 @@ mod tests {
     /// a frequency edit restarts the waveform once, also with noise; a new noise level keeps the phase.
     #[test]
     fn edits_that_keep_the_phase() {
-        for noise in [0i64, 3] {
+        for noise in [0, 3] {
             let (mut run, mut b) = (ModRun::default(), scope());
             let (mut g, mut m) = (mg(10_000), GenMod::new());
             m.set_noise(noise);
@@ -1101,15 +1173,15 @@ mod tests {
     fn edits_during_burst_and_after_sweep() {
         let (mut run, mut b) = (ModRun::default(), scope());
         let (mut g, mut m) = (mg(10_000), GenMod::new());
-        m.mode = ModMode::Burst;
-        m.count = 3;
+        m.set_mode(ModMode::Burst);
+        m.set_count(3, g.f_uhz);
         assert_eq!(edit(&mut run, &mut b, &g, &m).1, 2, "settings, then the burst rows");
         g.offset_mv = 200;
         assert_eq!(edit(&mut run, &mut b, &g, &m), (0, 0), "offset");
-        m.count = 4;
+        m.set_count(4, g.f_uhz);
         assert_eq!(edit(&mut run, &mut b, &g, &m), (1, 1), "count");
-        m.mode = ModMode::Sweep;
-        m.f2_hz = 50_000;
+        m.set_mode(ModMode::Sweep);
+        m.set_f2_hz(50_000);
         edit(&mut run, &mut b, &g, &m);
         run.pass(&mut b, Some(&g), || Some(cal()), false, &m, 1400);
         // while Sweep runs no edit restarts the phase: a new amplitude, a new noise level, a table upload
@@ -1122,7 +1194,7 @@ mod tests {
         assert_eq!(restarts(&b.writes()), (0, 2), "sweep: table upload");
         run.pass(&mut b, Some(&g), || Some(cal()), false, &m, 1400); // the rows hold a step again, not the base frequency
         m.set_noise(0);
-        m.mode = ModMode::Off;
+        m.set_mode(ModMode::Off);
         assert_eq!(
             edit(&mut run, &mut b, &g, &m),
             (1, 2),

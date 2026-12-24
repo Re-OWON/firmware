@@ -368,7 +368,7 @@ impl Note {
     /// An amplitude step refused by the limit (a `Hint`, as every GEN limit note): "Max 2.500Vpp at 50Ω".
     /// `ohm` None = High Z (same pattern).
     #[inline(never)]
-    pub fn gen_limit(&mut self, now_ms: u32, max_mv: i64, ohm: Option<u16>) {
+    pub fn gen_limit(&mut self, now_ms: u32, max_mv: u32, ohm: Option<u16>) {
         let (v, mv) = (max_mv / 1000, max_mv % 1000);
         match ohm {
             Some(o) => {
@@ -394,7 +394,7 @@ impl Note {
     /// An Offset step refused by the level limit: "Max offset 1.250V at this amplitude".
     /// `max_mv` = the largest offset magnitude the amplitude leaves, in mV.
     #[inline(never)]
-    pub fn gen_offset_limit(&mut self, now_ms: u32, max_mv: i64) {
+    pub fn gen_offset_limit(&mut self, now_ms: u32, max_mv: u32) {
         let (v, mv) = (max_mv / 1000, max_mv % 1000);
         self.put(
             now_ms,
@@ -409,7 +409,8 @@ impl Note {
     /// `max_uhz` = the shape's highest frequency in uHz (all shapes are >= 1 MHz), `shape` = its name.
     #[inline(never)]
     pub fn gen_freq_max(&mut self, now_ms: u32, max_uhz: u64, shape: &str) {
-        let (mhz, khz) = (max_uhz / 1_000_000_000_000, max_uhz % 1_000_000_000_000 / 1_000_000_000);
+        let max_khz = (max_uhz / 1_000_000_000) as u32;
+        let (mhz, khz) = (max_khz / 1000, max_khz % 1000);
         self.put(
             now_ms,
             Tone::Hint,

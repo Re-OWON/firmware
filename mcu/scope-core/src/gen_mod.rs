@@ -2,6 +2,8 @@
 //! from the time position (`mod_step`), the frequencies a mode reaches (`mod_reach`, the amplitude limit of `gen_settings`),
 //! the burst register values (`burst_regs`). Their bus writes are `fpgamap::gen`; the carrier model (record, tables) is `gen`.
 
+use core::num::NonZeroU16;
+
 use crate::gen::{
     DAC_HZ, Gen, GenCal, MAX_UHZ, MID, MIN_UHZ, PHASE_BITS, Shape, TABLE_LEN, phase_step, sample,
 };
@@ -37,9 +39,9 @@ impl ModMode {
 }
 
 /// `GenMod::flags` bit 0: logarithmic sweep spacing (clear = linear).
-pub const MOD_LOG: u8 = 1;
+const MOD_LOG: u8 = 1;
 /// `GenMod::flags` bit 1: burst is started by hand (`*TRG`), not by the period timer.
-pub const MOD_MANUAL: u8 = 2;
+const MOD_MANUAL: u8 = 2;
 
 /// Modulating frequency limits for AM / FM in 0.1 Hz (0.1 Hz .. 10.0 Hz: the pass rate is the limit).
 pub const RATE_DHZ_MIN: u16 = 1;
@@ -55,25 +57,24 @@ pub const BURST_US_MAX: u32 = (u32::MAX as u64 / (DAC_HZ / 1_000_000)) as u32;
 pub const F2_HZ_MAX: u32 = 30_000_000;
 
 /// Modulation settings (20 B, volatile like the other generator settings: RAM only, in no settings file).
-/// The sweep time (`sweep_ms`, SWEEP_MS_MIN..=SWEEP_MS_MAX) and the burst period (`burst_us`, `burst_min_us`
-/// ..=BURST_US_MAX) are two private fields written only by their clamping setters (`mod_step` / `burst_regs` clamp no more).
-/// `f2_hz` is the sweep stop frequency, or the FM peak deviation (Hz).
+/// Every field is written only by its clamping setter (`mod_step` / `burst_regs` clamp no more).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenMod {
-    pub mode: ModMode,
-    /// `MOD_LOG`, `MOD_MANUAL`.
-    pub flags: u8,
+    mode: ModMode,
+    /// `MOD_LOG`, `MOD_MANUAL` and the noise level (`noise`).
+    flags: u8,
     /// AM depth, 0.1 % steps (500 = 50.0 %).
-    pub depth: u16,
+    depth: u16,
     /// Burst cycles per burst.
-    pub count: u16,
+    count: u16,
     /// AM / FM modulating rate, 0.1 Hz steps (10 = 1.0 Hz).
     rate_dhz: u16,
     /// Sweep time in ms (the sweep engine input, `mod_step`).
     sweep_ms: u32,
     /// Burst period in us (the FPGA burst period register, `burst_regs`).
     burst_us: u32,
-    pub f2_hz: u32,
+    /// Sweep stop frequency, or the FM peak deviation (Hz).
+    f2_hz: u32,
 }
 
 /// Highest noise level (gen_mode [5:3]).
@@ -93,6 +94,23 @@ impl GenMod {
             f2_hz: 10_000,
         }
     }
+    pub fn mode(&self) -> ModMode {
+        self.mode
+    }
+    /// The mode alone (the settings' own way in is `GenSettings::set_mod_mode`: DC, the level
+    /// limit).
+    pub fn set_mode(&mut self, mode: ModMode) {
+        self.mode = mode;
+    }
+    pub fn depth(&self) -> u16 {
+        self.depth
+    }
+    pub fn count(&self) -> u16 {
+        self.count
+    }
+    pub fn f2_hz(&self) -> u32 {
+        self.f2_hz
+    }
     /// Generator noise level 0..=`NOISE_MAX` (0 = off; gen_mode noise_lvl), kept in `flags` bits 2..=4 (no new field in
     /// the settings). Rides on every gen_mode write (`burst_regs`, `fpgamap::gen::mod_hw`), any modulation mode;
     /// runtime only, like the other generator settings.
@@ -101,9 +119,9 @@ impl GenMod {
         (self.flags >> NOISE_SHIFT) & NOISE_MAX
     }
     #[inline(always)]
-    pub fn set_noise(&mut self, k: i64) {
+    pub fn set_noise(&mut self, k: i32) {
         self.flags = self.flags & !(NOISE_MAX << NOISE_SHIFT)
-            | (k.clamp(0, i64::from(NOISE_MAX)) as u8) << NOISE_SHIFT;
+            | (k.clamp(0, i32::from(NOISE_MAX)) as u8) << NOISE_SHIFT;
     }
     pub fn log(&self) -> bool {
         self.flags & MOD_LOG != 0
@@ -117,45 +135,44 @@ impl GenMod {
     pub fn set_manual(&mut self, on: bool) {
         self.flags = if on { self.flags | MOD_MANUAL } else { self.flags & !MOD_MANUAL };
     }
-    pub fn set_depth(&mut self, permille: i64) {
-        self.depth = permille.clamp(0, i64::from(DEPTH_MAX)) as u16;
+    pub fn set_depth(&mut self, permille: u32) {
+        self.depth = permille.min(u32::from(DEPTH_MAX)) as u16;
     }
     pub fn rate_dhz(&self) -> u16 {
         self.rate_dhz
     }
-    pub fn set_rate_dhz(&mut self, dhz: i64) {
-        self.rate_dhz = dhz.clamp(i64::from(RATE_DHZ_MIN), i64::from(RATE_DHZ_MAX)) as u16;
+    pub fn set_rate_dhz(&mut self, dhz: u32) {
+        self.rate_dhz = dhz.clamp(u32::from(RATE_DHZ_MIN), u32::from(RATE_DHZ_MAX)) as u16;
     }
     /// Burst cycles 1..=`burst_max_count(f_uhz)`; the burst period follows UP to the new minimum at `f_uhz` (more cycles need
     /// a longer period; as a Cycles step on the screen does), in every mode (the period is its own field).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn set_count(&mut self, n: i64, f_uhz: u64) {
-        self.count = n.clamp(1, i64::from(burst_max_count(f_uhz))) as u16;
-        self.set_burst_period_us(i64::from(self.burst_us), f_uhz);
+    pub fn set_count(&mut self, n: u32, f_uhz: u64) {
+        self.count = n.clamp(1, u32::from(burst_max_count(f_uhz))) as u16;
+        self.set_burst_period_us(self.burst_us, f_uhz);
     }
     /// Cuts the count to what the carrier `f_uhz` allows, then lifts the period to the new minimum.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fit_to_carrier(&mut self, f_uhz: u64) {
-        self.set_count(i64::from(self.count), f_uhz);
+        self.set_count(u32::from(self.count), f_uhz);
     }
     /// Sweep stop frequency / FM deviation, 1 Hz ..= 30 MHz (mod_step clamps again to the carrier's range).
-    pub fn set_f2_hz(&mut self, hz: i64) {
-        self.f2_hz = hz.clamp(1, i64::from(F2_HZ_MAX)) as u32;
+    pub fn set_f2_hz(&mut self, hz: u32) {
+        self.f2_hz = hz.clamp(1, F2_HZ_MAX);
     }
     pub fn sweep_time_ms(&self) -> u32 {
         self.sweep_ms
     }
-    pub fn set_sweep_time_ms(&mut self, ms: i64) {
-        self.sweep_ms = ms.clamp(i64::from(SWEEP_MS_MIN), i64::from(SWEEP_MS_MAX)) as u32;
+    pub fn set_sweep_time_ms(&mut self, ms: u32) {
+        self.sweep_ms = ms.clamp(SWEEP_MS_MIN, SWEEP_MS_MAX);
     }
     pub fn burst_period_us(&self) -> u32 {
         self.burst_us
     }
     /// Burst period in us, clamped to [shortest for `count` cycles at `f_uhz` (+1 clock), BURST_US_MAX].
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn set_burst_period_us(&mut self, us: i64, f_uhz: u64) {
-        let lo = u64::from(self.burst_min_us(f_uhz)).min(u64::from(BURST_US_MAX));
-        self.burst_us = us.clamp(lo as i64, i64::from(BURST_US_MAX)) as u32;
+    pub fn set_burst_period_us(&mut self, us: u32, f_uhz: u64) {
+        self.burst_us = us.max(self.burst_min_us(f_uhz)).min(BURST_US_MAX);
     }
     /// Shortest period (us, rounded up) that holds `count` cycles at `f_uhz` plus one clock.
     pub fn burst_min_us(&self, f_uhz: u64) -> u32 {
@@ -172,6 +189,70 @@ impl GenMod {
 impl Default for GenMod {
     fn default() -> Self {
         GenMod::new()
+    }
+}
+
+/// One value of the modulation (a screen row edits it, a SCPI node addresses it); `Field` is the
+/// carrier's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModField {
+    /// Sweep stop frequency (Hz).
+    Stop,
+    /// Sweep time (ms).
+    Time,
+    /// AM depth (0.1 %).
+    Depth,
+    /// AM / FM rate (0.1 Hz).
+    Rate,
+    /// FM peak deviation (Hz).
+    Dev,
+    /// Burst cycles.
+    Cycles,
+    /// Burst period (us).
+    Period,
+}
+
+impl ModField {
+    pub fn label(self) -> &'static str {
+        match self {
+            ModField::Stop => "Stop",
+            ModField::Time => "Time",
+            ModField::Depth => "Depth",
+            ModField::Rate => "Rate",
+            ModField::Dev => "Deviation",
+            ModField::Cycles => "Cycles",
+            ModField::Period => "Period",
+        }
+    }
+}
+
+impl GenMod {
+    /// Field value in its unit.
+    pub fn get(&self, f: ModField) -> i64 {
+        i64::from(match f {
+            ModField::Stop | ModField::Dev => self.f2_hz,
+            ModField::Time => self.sweep_ms,
+            ModField::Depth => u32::from(self.depth),
+            ModField::Rate => u32::from(self.rate_dhz),
+            ModField::Cycles => u32::from(self.count),
+            ModField::Period => self.burst_us,
+        })
+    }
+
+    /// Set a field, clamped to its limits at the carrier `f_uhz`.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn set(&mut self, f: ModField, v: i64, f_uhz: u64) {
+        // no field reaches below 0 or past 32 bits
+        let v = v.clamp(0, i64::from(u32::MAX)) as u32;
+        match f {
+            ModField::Stop | ModField::Dev => self.set_f2_hz(v),
+            ModField::Time => self.set_sweep_time_ms(v),
+            ModField::Depth => self.set_depth(v),
+            ModField::Rate => self.set_rate_dhz(v),
+            // More cycles lengthen the shortest period (the count setter reclamps it).
+            ModField::Cycles => self.set_count(v, f_uhz),
+            ModField::Period => self.set_burst_period_us(v, f_uhz),
+        }
     }
 }
 
@@ -207,12 +288,15 @@ pub fn mod_reach(fc_uhz: u64, max_uhz: u64, m: &GenMod) -> (u64, u64) {
 /// the minimum over the frequencies the mode reaches (`mod_reach`), so the Sweep / FM gain never clamps at the far end and
 /// the amplitude stays constant for the whole mode. `GenSettings` applies the same limit to the level when the mode, f2 or
 /// the carrier changes, so `regs` of its `gen()` is already inside it.
-fn amp_oc_mod(cal: &GenCal, g: &Gen, m: &GenMod) -> u32 {
+/// It depends on the settings and the record only, not on the time: `mod_step` takes it as `amp_mv`.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn mod_amplitude(cal: &GenCal, g: &Gen, m: &GenMod) -> NonZeroU16 {
     let (lo, hi) = mod_reach(g.f_uhz, g.shape.max_uhz(), m);
-    g.load
-        .open_circuit(i64::from(g.ampl_mv))
-        .clamp(1, i64::from(cal.flat_limit().max_mv_in(lo, hi).min(cal.max_mv_at(g.f_uhz))))
-        as u32
+    let limit = cal.flat_limit().max_mv_in(lo, hi).min(cal.max_mv_at(g.f_uhz));
+    let mv = g.load.open_circuit(i64::from(g.ampl_mv)).min(i64::from(limit));
+    // the limit is at most the record's, a u16
+    NonZeroU16::new(mv.max(1) as u16).unwrap_or(NonZeroU16::MIN)
 }
 
 /// Shortest burst period in DAC clocks for `count` cycles at f_uhz, plus one clock.
@@ -333,13 +417,21 @@ fn sweep_f(m: &GenMod, f1: u64, f2: u64, frac: u64) -> u64 {
 /// Off and Burst return the carrier values of `regs`. Sweep: g.f_uhz -> m.f2_hz (linear or log), gain from the flatness
 /// line at the instantaneous frequency. AM: gain = carrier x (1 + d s) / (1 + d), the peak is the set amplitude.
 /// FM: phase = carrier + deviation x s (m.f2_hz = deviation, kept inside the shape's range).
+/// `amp_mv` = `mod_amplitude` of the same settings.
 // Out of line: one call per pass from the fw modulation step (inlined there it cost about 5 KB of flash).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> ModStep {
+pub fn mod_step(
+    cal: &GenCal,
+    g: &Gen,
+    m: &GenMod,
+    amp_mv: NonZeroU16,
+    now_ms: u32,
+    t0_ms: u32,
+) -> ModStep {
     let max = g.shape.max_uhz();
     let fc = g.f_clamped();
-    let a = amp_oc_mod(cal, g, m);
+    let a = u32::from(amp_mv.get());
     let carrier = ModStep { phase: phase_step(fc), gain: cal.gain(a, fc) };
     match m.mode {
         ModMode::Off | ModMode::Burst => carrier,
@@ -401,6 +493,15 @@ mod tests {
     use crate::gen::{Load, band_gain, regs};
     use recorded::recorded;
 
+    fn amp_oc_mod(cal: &GenCal, g: &Gen, m: &GenMod) -> u32 {
+        u32::from(mod_amplitude(cal, g, m).get())
+    }
+
+    /// One step with the amplitude of its own settings.
+    fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> ModStep {
+        mod_step(cal, g, m, mod_amplitude(cal, g, m), now_ms, t0_ms)
+    }
+
     #[test]
     fn noise_level_lives_in_flags_and_burst_regs_carry_it() {
         let mut m = GenMod::new();
@@ -446,13 +547,13 @@ mod tests {
         assert_eq!(m.count, 65535);
         // 65535 cycles of 100 us: the burst period follows up (6.5535 s + 1 clock)
         assert_eq!(m.burst_period_us(), 6_553_501);
-        m.set_depth(-5);
+        m.set(ModField::Depth, -5, MIN_UHZ);
         assert_eq!(m.depth, 0);
         m.set_depth(5000);
         assert_eq!(m.depth, 1000);
         m.set_f2_hz(0);
         assert_eq!(m.f2_hz, 1);
-        m.set_f2_hz(1 << 40);
+        m.set(ModField::Stop, 1 << 40, MIN_UHZ);
         assert_eq!(m.f2_hz, 30_000_000);
         // burst period: at least N cycles + 1 clock (10 kHz: 100 us per cycle, +1 clock rounds up to 301 us)
         m.set_count(3, 10_000_000_000);
@@ -460,7 +561,7 @@ mod tests {
         assert_eq!(m.burst_period_us(), 301);
         m.set_burst_period_us(1_000_000, 10_000_000_000);
         assert_eq!(m.burst_period_us(), 1_000_000);
-        m.set_burst_period_us(i64::MAX, 10_000_000_000);
+        m.set(ModField::Period, i64::MAX, 10_000_000_000);
         assert_eq!(m.burst_period_us(), BURST_US_MAX);
         assert_eq!(BURST_US_MAX, 34_359_738);
         m.set_log(true);
@@ -495,7 +596,7 @@ mod tests {
         let mut m = GenMod::new();
         m.mode = ModMode::Sweep;
         m.f2_hz = f2_hz;
-        m.set_sweep_time_ms(i64::from(ms));
+        m.set_sweep_time_ms(ms);
         m.set_log(log);
         m
     }
@@ -519,7 +620,7 @@ mod tests {
     fn mod_step_wrap_matches_unwrapped() {
         let (c, g, m) = (cal(), mg(1000), sweep(100_000, 1000, false));
         let t0 = u32::MAX - 300;
-        assert_eq!(mod_step(&c, &g, &m, t0.wrapping_add(500), t0), mod_step(&c, &g, &m, 500, 0));
+        assert_eq!(one_step(&c, &g, &m, t0.wrapping_add(500), t0), one_step(&c, &g, &m, 500, 0));
     }
 
     #[test]
@@ -527,23 +628,23 @@ mod tests {
         let c = cal();
         for (f1, f2) in [(1000u64, 100_000u32), (100_000, 1000)] {
             let (g, m) = (mg(f1), sweep(f2, 1000, false));
-            assert_eq!(mod_step(&c, &g, &m, 0, 0).phase, phase_step(f1 * 1_000_000));
-            let mid = mod_step(&c, &g, &m, 500, 0).phase;
+            assert_eq!(one_step(&c, &g, &m, 0, 0).phase, phase_step(f1 * 1_000_000));
+            let mid = one_step(&c, &g, &m, 500, 0).phase;
             let want = phase_step((f1 + u64::from(f2)) / 2 * 1_000_000);
             assert!(mid.abs_diff(want) <= 1, "{mid} {want}");
-            let end = mod_step(&c, &g, &m, 999, 0).phase;
+            let end = one_step(&c, &g, &m, 999, 0).phase;
             assert!(
                 (f_of(end) - f64::from(f2) * 1e6).abs()
                     < 0.002 * (f1 as f64 - f64::from(f2)).abs() * 1e6
             );
-            let mut prev = mod_step(&c, &g, &m, 0, 0).phase;
+            let mut prev = one_step(&c, &g, &m, 0, 0).phase;
             for t in 1..1000 {
-                let p = mod_step(&c, &g, &m, t, 0).phase;
+                let p = one_step(&c, &g, &m, t, 0).phase;
                 assert!(if u64::from(f2) > f1 { p >= prev } else { p <= prev }, "t={t}");
                 prev = p;
             }
             // the sweep repeats
-            assert_eq!(mod_step(&c, &g, &m, 1000, 0), mod_step(&c, &g, &m, 0, 0));
+            assert_eq!(one_step(&c, &g, &m, 1000, 0), one_step(&c, &g, &m, 0, 0));
         }
     }
 
@@ -551,8 +652,8 @@ mod tests {
     fn sweep_gain_follows_flatness() {
         let c = cal();
         let (g, m) = (mg(1_000_000), sweep(25_000_000, 1000, false));
-        let s0 = mod_step(&c, &g, &m, 0, 0);
-        let s1 = mod_step(&c, &g, &m, 900, 0);
+        let s0 = one_step(&c, &g, &m, 0, 0);
+        let s1 = one_step(&c, &g, &m, 900, 0);
         assert_eq!(s0.gain, regs(&c, &g).gain);
         assert!(s1.gain > s0.gain);
     }
@@ -568,11 +669,11 @@ mod tests {
             (25_000_000, 1),
         ] {
             let (g, m) = (mg(f1), sweep(f2, 10_000, true));
-            assert_eq!(mod_step(&c, &g, &m, 0, 0).phase, phase_step(f1 * 1_000_000));
+            assert_eq!(one_step(&c, &g, &m, 0, 0).phase, phase_step(f1 * 1_000_000));
             let mut worst = 0f64;
-            let mut prev = mod_step(&c, &g, &m, 0, 0).phase;
+            let mut prev = one_step(&c, &g, &m, 0, 0).phase;
             for t in 0..10_000u32 {
-                let p = mod_step(&c, &g, &m, t, 0).phase;
+                let p = one_step(&c, &g, &m, t, 0).phase;
                 assert!(if u64::from(f2) > f1 { p >= prev } else { p <= prev }, "{f1}->{f2} t={t}");
                 prev = p;
                 let want =
@@ -583,10 +684,10 @@ mod tests {
                 worst = worst.max(((got - want).abs() - slack).max(0.0) / want);
             }
             assert!(worst < 0.001, "{f1}->{f2}: {worst}");
-            let mid = f_of(mod_step(&c, &g, &m, 5000, 0).phase);
+            let mid = f_of(one_step(&c, &g, &m, 5000, 0).phase);
             let geo = (f1 as f64 * f64::from(f2)).sqrt() * 1e6;
             assert!((mid - geo).abs() <= 0.001 * geo + f_of(1), "{f1}->{f2} mid {mid} {geo}");
-            let end = f_of(mod_step(&c, &g, &m, 9999, 0).phase);
+            let end = f_of(one_step(&c, &g, &m, 9999, 0).phase);
             let hi = f64::from(f2).max(f1 as f64) * 1e6;
             assert!((end - f64::from(f2) * 1e6).abs() < 0.002 * hi + f_of(1));
         }
@@ -597,7 +698,7 @@ mod tests {
     fn assert_mod_unclamped(c: &GenCal, g: &Gen, m: &GenMod, period_ms: u32) {
         let a = amp_oc_mod(c, g, m);
         for t in (0..period_ms).step_by(7).chain([period_ms - 1]) {
-            let st = mod_step(c, g, m, t, 0);
+            let st = one_step(c, g, m, t, 0);
             let f = f_of(st.phase) as u64;
             let raw = band_gain(&c.bands[c.band(a)], c.flat_mode, c.flat_corr(f), a);
             assert!((0..=0xFFFF).contains(&raw), "t={t} f={f} raw {raw}");
@@ -669,8 +770,8 @@ mod tests {
     fn am(depth: u16, rate_dhz: u16) -> GenMod {
         let mut m = GenMod::new();
         m.mode = ModMode::Am;
-        m.set_depth(i64::from(depth));
-        m.set_rate_dhz(i64::from(rate_dhz));
+        m.set_depth(u32::from(depth));
+        m.set_rate_dhz(u32::from(rate_dhz));
         m
     }
 
@@ -682,20 +783,20 @@ mod tests {
         // 1.0 Hz = 1000 ms: s = +1 at 250 ms, -1 at 750 ms, 0 at 0
         for d in [0u16, 250, 500, 1000] {
             let m = am(d, 10);
-            let peak = mod_step(&c, &g, &m, 250, 0);
-            let trough = mod_step(&c, &g, &m, 750, 0);
+            let peak = one_step(&c, &g, &m, 250, 0);
+            let trough = one_step(&c, &g, &m, 750, 0);
             assert_eq!(u64::from(peak.gain), cg, "d={d}");
             let want = cg * (1000 - u64::from(d)) / (1000 + u64::from(d));
             assert!(u64::from(trough.gain).abs_diff(want) <= 1, "d={d} {} {want}", trough.gain);
             assert_eq!(peak.phase, regs(&c, &g).phase);
             for t in 0..1000 {
-                assert!(mod_step(&c, &g, &m, t, 0).gain <= peak.gain);
-                assert!(mod_step(&c, &g, &m, t, 0).gain >= trough.gain);
+                assert!(one_step(&c, &g, &m, t, 0).gain <= peak.gain);
+                assert!(one_step(&c, &g, &m, t, 0).gain >= trough.gain);
             }
         }
         let flat = am(0, 10);
-        assert!((0..1000).all(|t| u64::from(mod_step(&c, &g, &flat, t, 0).gain) == cg));
-        assert_eq!(mod_step(&c, &g, &am(1000, 10), 750, 0).gain, 0);
+        assert!((0..1000).all(|t| u64::from(one_step(&c, &g, &flat, t, 0).gain) == cg));
+        assert_eq!(one_step(&c, &g, &am(1000, 10), 750, 0).gain, 0);
     }
 
     #[test]
@@ -708,7 +809,7 @@ mod tests {
         for d in [0u16, 1, 500, 1000] {
             let m = am(d, 100);
             for t in 0..100 {
-                assert!(mod_step(&c, &g, &m, t, 0).gain <= cg);
+                assert!(one_step(&c, &g, &m, t, 0).gain <= cg);
             }
         }
     }
@@ -716,8 +817,8 @@ mod tests {
     fn fm(dev_hz: u32, rate_dhz: u16) -> GenMod {
         let mut m = GenMod::new();
         m.mode = ModMode::Fm;
-        m.set_f2_hz(i64::from(dev_hz));
-        m.set_rate_dhz(i64::from(rate_dhz));
+        m.set_f2_hz(dev_hz);
+        m.set_rate_dhz(u32::from(rate_dhz));
         m
     }
 
@@ -728,12 +829,12 @@ mod tests {
         let m = fm(10_000, 10);
         let cs = phase_step(g.f_uhz);
         let ds = phase_step(10_000 * 1_000_000);
-        assert_eq!(mod_step(&c, &g, &m, 0, 0).phase, cs);
-        assert_eq!(mod_step(&c, &g, &m, 500, 0).phase, cs);
-        assert_eq!(mod_step(&c, &g, &m, 250, 0).phase, cs + ds);
-        assert_eq!(mod_step(&c, &g, &m, 750, 0).phase, cs - ds);
+        assert_eq!(one_step(&c, &g, &m, 0, 0).phase, cs);
+        assert_eq!(one_step(&c, &g, &m, 500, 0).phase, cs);
+        assert_eq!(one_step(&c, &g, &m, 250, 0).phase, cs + ds);
+        assert_eq!(one_step(&c, &g, &m, 750, 0).phase, cs - ds);
         for t in 0..1000 {
-            let p = mod_step(&c, &g, &m, t, 0).phase;
+            let p = one_step(&c, &g, &m, t, 0).phase;
             assert!(p >= cs - ds && p <= cs + ds);
         }
     }
@@ -744,21 +845,21 @@ mod tests {
         // sine max 30 MHz: carrier 29 MHz + 5 MHz deviation is held to the 1 MHz room
         let g = mg(29_000_000);
         let m = fm(5_000_000, 10);
-        let hi = mod_step(&c, &g, &m, 250, 0).phase;
+        let hi = one_step(&c, &g, &m, 250, 0).phase;
         assert!(hi <= phase_step(MAX_UHZ) && hi >= phase_step(30_000_000_000_000) - 1);
-        let lo = mod_step(&c, &g, &m, 750, 0).phase;
+        let lo = one_step(&c, &g, &m, 750, 0).phase;
         assert!(f_of(lo) > 27.99e12 && f_of(lo) < 28.01e12);
         // carrier 1 Hz, deviation 10 Hz: lower end stays at MIN_UHZ
         let g = mg(1);
         let m = fm(10, 10);
         assert_eq!(
-            mod_step(&c, &g, &m, 750, 0).phase,
+            one_step(&c, &g, &m, 750, 0).phase,
             phase_step(MIN_UHZ).max(phase_step(1_000_000 - 900_000))
         );
         // ramp max 1 MHz
         let g = Gen { shape: Shape::Ramp { symmetry: 500 }, ..mg(900_000) };
         let m = fm(500_000, 10);
-        assert!(mod_step(&c, &g, &m, 250, 0).phase <= phase_step(1_000_000_000_000));
+        assert!(one_step(&c, &g, &m, 250, 0).phase <= phase_step(1_000_000_000_000));
     }
 
     #[test]

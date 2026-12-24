@@ -59,83 +59,39 @@ pub(super) fn alt_mask(r: Row) -> u8 {
     if r.is_mod() { MOD_ALT } else { 1 << r as u8 }
 }
 
-/// A numeric modulation parameter (the F2 pairs of the modulation rows).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MField {
-    Stop,
-    Time,
-    Depth,
-    Rate,
-    Dev,
-    Cycles,
-    Period,
+/// The field of a modulation row (None: Mod, Spacing, a shape row); `alt` = the second one of the
+/// row's F2 pair.
+pub(super) fn mod_field(r: Row, alt: bool) -> Option<ModField> {
+    Some(match (r, alt) {
+        (Row::Stop, false) => ModField::Stop,
+        (Row::Stop, true) => ModField::Time,
+        (Row::Depth, false) => ModField::Depth,
+        (Row::Deviation, false) => ModField::Dev,
+        (Row::Depth | Row::Deviation, true) => ModField::Rate,
+        (Row::Cycles, false) => ModField::Cycles,
+        (Row::Cycles, true) => ModField::Period,
+        _ => return None,
+    })
 }
-
-impl MField {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            MField::Stop => "Stop",
-            MField::Time => "Time",
-            MField::Depth => "Depth",
-            MField::Rate => "Rate",
-            MField::Dev => "Deviation",
-            MField::Cycles => "Cycles",
-            MField::Period => "Period",
-        }
-    }
-    /// The second field of its row's F2 pair.
-    pub(super) fn secondary(self) -> bool {
-        matches!(self, MField::Time | MField::Rate | MField::Period)
-    }
-    /// The field of a modulation row (None: Mod, Spacing, a shape row).
-    pub(super) fn of(r: Row, alt: bool) -> Option<MField> {
-        Some(match (r, alt) {
-            (Row::Stop, false) => MField::Stop,
-            (Row::Stop, true) => MField::Time,
-            (Row::Depth, false) => MField::Depth,
-            (Row::Deviation, false) => MField::Dev,
-            (Row::Depth | Row::Deviation, true) => MField::Rate,
-            (Row::Cycles, false) => MField::Cycles,
-            (Row::Cycles, true) => MField::Period,
-            _ => return None,
-        })
-    }
-    /// The F2 partner's label (the soft key).
-    pub(super) fn other(r: Row, alt: bool) -> Option<&'static str> {
-        MField::of(r, !alt).map(MField::label)
-    }
-    pub(super) fn spec(self) -> Spec {
-        let s = |base, min_e, max_e, unit, prefix| Spec {
-            base,
-            min_e,
-            max_e,
-            unit,
-            prefix,
-            fixed: false,
-        };
-        match self {
-            // 1 Hz .. 30 MHz (the carrier clamps it further, `GenMod::dev_limit_hz`).
-            MField::Stop | MField::Dev => s(0, 0, 7, "Hz", true),
-            // 100 ms .. 100 s.
-            MField::Time => s(0, 0, 5, "ms", false),
-            // 0.0 .. 100.0 %.
-            MField::Depth => s(-1, -1, 2, "%", false),
-            // 0.1 .. 10.0 Hz.
-            MField::Rate => s(-1, -1, 1, "Hz", false),
-            MField::Cycles => s(0, 0, 4, "", false),
-            // us .. 10 s digits (the stored us, at most `BURST_US_MAX`).
-            MField::Period => s(-6, -6, 1, "s", true),
-        }
-    }
-    pub(super) fn get(self, m: &GenMod) -> i64 {
-        match self {
-            MField::Stop | MField::Dev => i64::from(m.f2_hz),
-            MField::Time => i64::from(m.sweep_time_ms()),
-            MField::Depth => i64::from(m.depth),
-            MField::Rate => i64::from(m.rate_dhz()),
-            MField::Cycles => i64::from(m.count),
-            MField::Period => i64::from(m.burst_period_us()),
-        }
+/// The second field of its row's F2 pair.
+pub(super) fn secondary(m: ModField) -> bool {
+    matches!(m, ModField::Time | ModField::Rate | ModField::Period)
+}
+pub(super) fn mod_spec(m: ModField) -> Spec {
+    let s =
+        |base, min_e, max_e, unit, prefix| Spec { base, min_e, max_e, unit, prefix, fixed: false };
+    match m {
+        // 1 Hz .. 30 MHz (the carrier clamps it further, `GenMod::dev_limit_hz`).
+        ModField::Stop | ModField::Dev => s(0, 0, 7, "Hz", true),
+        // 100 ms .. 100 s.
+        ModField::Time => s(0, 0, 5, "ms", false),
+        // 0.0 .. 100.0 %.
+        ModField::Depth => s(-1, -1, 2, "%", false),
+        // 0.1 .. 10.0 Hz.
+        ModField::Rate => s(-1, -1, 1, "Hz", false),
+        ModField::Cycles => s(0, 0, 4, "", false),
+        // us .. 10 s digits (the stored us, at most `BURST_US_MAX`).
+        ModField::Period => s(-6, -6, 1, "s", true),
     }
 }
 
