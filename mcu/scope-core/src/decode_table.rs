@@ -41,7 +41,7 @@ impl Cursor {
     /// The selection moved by `m` within `total` entries (clamped; 0 entries = row 0).
     #[inline(never)]
     pub fn moved(self, m: Move, total: u16) -> Cursor {
-        let last = total.min(PAGES * MAX_ENTRIES as u16 - 1).saturating_sub(1);
+        let last = total.min(PAGES * MAX_ENTRIES as u16).saturating_sub(1);
         let page = MAX_ENTRIES as u16;
         let sel = match m {
             Move::Up => self.sel.saturating_sub(1),
@@ -188,6 +188,19 @@ mod tests {
         assert_eq!(Cursor { sel: 70 }.entry(64, &e).map(|e| e.byte()), Some(6));
         assert_eq!(Cursor { sel: 3 }.entry(64, &e), None);
         assert_eq!((Cursor { sel: 13 }.top(12), Cursor { sel: 11 }.top(12)), (12, 0));
+    }
+
+    #[test]
+    fn last_row_at_the_page_limit() {
+        // PAGES x MAX_ENTRIES = 16384 listed entries: entry 16383 is the last one and must be selectable.
+        let c = Cursor::default();
+        let limit = PAGES * MAX_ENTRIES as u16;
+        for (total, last) in [(limit - 1, limit - 2), (limit, limit - 1), (limit + 1, limit - 1)] {
+            assert_eq!(c.moved(Move::Last, total).sel, last, "total {total}");
+            assert_eq!(Cursor { sel: u16::MAX }.moved(Move::Down, total).sel, last, "clamp, total {total}");
+            assert_eq!(Cursor { sel: last }.moved(Move::Down, total).sel, last, "Down at the end, total {total}");
+        }
+        assert_eq!(c.moved(Move::Last, limit).page(), 255);
     }
 
     #[test]
