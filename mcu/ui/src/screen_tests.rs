@@ -979,8 +979,14 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 assert_eq!(block.is_empty(), case == Label::None, "{ctx}: label block ink");
                 // the pixels the draw really paints: the box fills (most of) the area the test judges, at the top right
                 let img = render(|f| cursor::draw_stacked(f, c, kind, &scale, active, false, last_row));
-                let painted = boxp.iter().filter(|&&(x, y)| img.get(x, y) == stock::PANEL).count();
-                assert!(painted > 100 && area.x0 > WIDTH as i32 / 2, "{ctx}: the box is not drawn dodged at {area:?}");
+                // every row of the area, in every band it spans, is the box: background or text ink, nothing of the blank
+                // frame (stock: each line is as wide as its text; fresh: each line fills the box width)
+                let cells: std::vec::Vec<(usize, usize)> = cursor::readouts(c, kind, &scale).iter().enumerate().flat_map(|(i, l)| {
+                    let w = if cfg!(feature = "ui-stock") { crate::draw::text_width(l.as_str()) } else { area.x1 - area.x0 + 1 };
+                    (0..12).flat_map(move |dy| (0..w).map(move |dx| ((area.x0 + dx) as usize, (area.y0 + 12 * i as i32 + dy) as usize)))
+                }).collect();
+                let painted = cells.iter().filter(|&&(x, y)| [stock::PANEL, cursor::colour(kind)].contains(&img.get(x, y))).count();
+                assert!(painted == cells.len() && cells.len() > 12 * 100 && area.x0 > WIDTH as i32 / 2, "{ctx}: the box is not drawn whole and dodged at {area:?}");
                 assert!(block.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the label block");
                 assert!(refl.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the REF info lines");
                 if let Some(last) = last_row {
