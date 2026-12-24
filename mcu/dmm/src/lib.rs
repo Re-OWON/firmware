@@ -9,6 +9,20 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+pub mod session;
+pub mod stats;
+pub mod text;
+pub use session::{
+    GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, RangeGoal, START_FAILED_NOTE,
+    SWITCH_SETTLE_FRAMES, Session,
+};
+pub use stats::Stats;
+
+#[cfg(test)]
+mod session_tests;
+#[cfg(test)]
+mod tests;
+
 /// USART1 baud rate (8N1; C1).
 pub const BAUD: u32 = 9600;
 /// tx: the chip's special start (pattern 5, 0xCC, then a progress bar until 0xBB /
@@ -48,29 +62,24 @@ pub enum ChipKey {
     Auto = 6,
 }
 
-/// Switch patterns of the inputs; 4 and 7 exist in the table but no input path uses them.
-pub const PAT_V: u8 = 0;
-pub const PAT_MV: u8 = 1;
-pub const PAT_A: u8 = 2;
-pub const PAT_MA: u8 = 3;
-pub const PAT_OHM: u8 = 5;
-pub const PAT_CAP: u8 = 6;
+/// Switch patterns of the inputs; `Spare4` and `Spare7` exist in the chip's table but no input path
+/// uses them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Pattern {
+    V = 0,
+    MilliV = 1,
+    A = 2,
+    MilliA = 3,
+    Spare4 = 4,
+    Ohm = 5,
+    Cap = 6,
+    Spare7 = 7,
+}
 
-/// Setter arguments per pattern, columns PB7 PB6 PD6 PB5 AUX PB8 PD3.
-const PATTERN_ARGS: [[u8; 7]; 8] = [
-    [0, 0, 1, 1, 0, 1, 0],
-    [0, 0, 0, 1, 1, 0, 0],
-    [0, 1, 0, 1, 0, 1, 0],
-    [0, 1, 1, 1, 0, 1, 1],
-    [1, 0, 0, 1, 0, 1, 1],
-    [1, 0, 1, 1, 1, 1, 0],
-    [1, 1, 1, 0, 1, 1, 0],
-    [1, 1, 0, 0, 1, 1, 0],
-];
-
-/// Pin levels of one switch pattern (true = high). The setters for PB7, PB6, PD6 and PB5 drive the
-/// pin low for argument 1; PB8 and PD3 high for 1; AUX = FPGA aux register bit 1 (bit 0 = DMM power
-/// stays 1).
+/// Pin levels of one switch pattern (true = high): PB7, PB6, PD6, PB5, AUX = FPGA aux register
+/// bit 1 (bit 0 = DMM power stays 1), PB8, PD3. The chip's setters drive PB7, PB6, PD6 and PB5 low
+/// for their argument 1, PB8 and PD3 high.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lines {
     pub pb7: bool,
@@ -82,18 +91,32 @@ pub struct Lines {
     pub pd3: bool,
 }
 
-/// Pin levels of pattern `n` (0..=7).
-pub const fn lines(n: u8) -> Lines {
-    let a = PATTERN_ARGS[n as usize];
-    Lines {
-        pb7: a[0] == 0,
-        pb6: a[1] == 0,
-        pd6: a[2] == 0,
-        pb5: a[3] == 0,
-        aux_bit1: a[4] == 1,
-        pb8: a[5] == 1,
-        pd3: a[6] == 1,
-    }
+const fn pins(
+    pb7: bool,
+    pb6: bool,
+    pd6: bool,
+    pb5: bool,
+    aux_bit1: bool,
+    pb8: bool,
+    pd3: bool,
+) -> Lines {
+    Lines { pb7, pb6, pd6, pb5, aux_bit1, pb8, pd3 }
+}
+
+const PATTERN_LINES: [Lines; 8] = [
+    pins(true, true, false, false, false, true, false),
+    pins(true, true, true, false, true, false, false),
+    pins(true, false, true, false, false, true, false),
+    pins(true, false, false, false, false, true, true),
+    pins(false, true, true, false, false, true, true),
+    pins(false, true, false, false, true, true, false),
+    pins(false, false, false, true, true, true, false),
+    pins(false, false, true, true, true, true, false),
+];
+
+/// Pin levels of a pattern.
+pub const fn lines(p: Pattern) -> Lines {
+    PATTERN_LINES[p as usize]
 }
 
 /// Measurement functions.
@@ -469,12 +492,12 @@ impl Reading {
 
     /// |value| > limit, exact: count > limit * 10^exp.
     fn above(&self, limit: u32) -> bool {
-        u64::from(self.count) > u64::from(limit) * 10u64.pow(u32::from(self.exp))
+        u32::from(self.count) > limit * 10u32.pow(u32::from(self.exp))
     }
 
     /// |value| > limit_milli / 1000, exact.
     fn above_milli(&self, limit_milli: u32) -> bool {
-        u64::from(self.count) * 1000 > u64::from(limit_milli) * 10u64.pow(u32::from(self.exp))
+        u32::from(self.count) * 1000 > limit_milli * 10u32.pow(u32::from(self.exp))
     }
     /// Ohm full scale of the frame range in its unit, x1000 (range 6 = the 110 MOhm limit).
     fn ohm_full_scale_milli(&self, v: Variant) -> Option<u32> {
@@ -498,7 +521,6 @@ impl Reading {
         match (self.func, self.unit) {
             (Some(Func::Acv), Unit::V) => self.above(if v.count2400 { 760 } else { 750 }),
             (Some(Func::Dcv), Unit::V) => self.above(1000),
-            (Some(Func::Ohm), Unit::MOhm) if self.above(110) => true,
             (Some(Func::Ohm), Unit::Ohm | Unit::KOhm | Unit::MOhm) => {
                 self.ohm_full_scale_milli(v).is_some_and(|fs| self.above_milli(fs))
             }
@@ -547,12 +569,14 @@ pub fn range_name(func: Func, index: u8, v: Variant) -> &'static str {
 pub enum Step {
     /// DMM power (aux bit 0).
     Power(bool),
-    Pattern(u8),
+    Pattern(Pattern),
     Key(ChipKey),
     Tx(u8),
     WaitMs(u16),
 }
 
+/// Steps of a plan. The longest has 5; 6 measured +296 B of flash (the `Plan` copies inline), so
+/// 12 stays.
 pub const PLAN_MAX: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -603,7 +627,7 @@ pub fn mode_plan() -> Plan {
     p.push(Step::Power(true));
     p.push(Step::WaitMs(POWER_MS));
     p.push(Step::Tx(TX_MODE));
-    p.act(Step::Pattern(PAT_V));
+    p.act(Step::Pattern(Pattern::V));
     p
 }
 
@@ -612,6 +636,13 @@ pub fn mode_plan() -> Plan {
 pub struct State {
     pub func: Func,
     pub input: Input,
+}
+
+impl State {
+    /// The function group of the state.
+    pub const fn group(self) -> Group {
+        self.func.group()
+    }
 }
 
 /// What the user selects: a function and, for voltage / current, the low input (mV / mA).
@@ -634,10 +665,10 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
                 Some(c) => c.func.is_ac(),
                 None => {
                     let pat = match (group, t.low) {
-                        (Group::Volt, false) => PAT_V,
-                        (Group::Volt, true) => PAT_MV,
-                        (_, false) => PAT_A,
-                        (_, true) => PAT_MA,
+                        (Group::Volt, false) => Pattern::V,
+                        (Group::Volt, true) => Pattern::MilliV,
+                        (_, false) => Pattern::A,
+                        (_, true) => Pattern::MilliA,
                     };
                     p.act(Step::Pattern(pat));
                     false
@@ -651,7 +682,7 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
             let mut at = match same_group {
                 Some(c) => res_index(c.func),
                 None => {
-                    p.act(Step::Pattern(PAT_OHM));
+                    p.act(Step::Pattern(Pattern::Ohm));
                     0
                 }
             };
@@ -662,7 +693,7 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
         }
         Group::Cap => {
             if same_group.is_none() {
-                p.act(Step::Pattern(PAT_CAP));
+                p.act(Step::Pattern(Pattern::Cap));
             }
         }
     }
@@ -672,28 +703,19 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
 /// F-key menu: F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low input in voltage / current, F4 Ohm
 /// -> Cont -> Diode -> Cap -> Ohm. None = the key does nothing in this state.
 pub fn fkey_target(fkey: u8, cur: Option<State>) -> Option<Target> {
-    let group = cur.map(|c| c.func.group());
     let low = cur.is_some_and(|c| c.input.is_low());
-    match fkey {
-        1 => Some(match cur {
-            Some(c) if group == Some(Group::Volt) => {
-                Target { func: if c.func == Func::Dcv { Func::Acv } else { Func::Dcv }, low }
-            }
-            _ => Target { func: Func::Dcv, low: false },
-        }),
-        2 => Some(match cur {
-            Some(c) if group == Some(Group::Curr) => {
-                Target { func: if c.func == Func::Dca { Func::Aca } else { Func::Dca }, low }
-            }
-            _ => Target { func: Func::Dca, low: false },
-        }),
-        3 => match cur {
-            Some(c) if matches!(group, Some(Group::Volt | Group::Curr)) => {
-                Some(Target { func: c.func, low: !low })
-            }
-            _ => None,
-        },
-        4 => Some(Target {
+    let group = cur.map(State::group);
+    let flip =
+        |c: State, dc: Func, ac: Func| Target { func: if c.func == dc { ac } else { dc }, low };
+    match (fkey, cur) {
+        (1, Some(c)) if group == Some(Group::Volt) => Some(flip(c, Func::Dcv, Func::Acv)),
+        (1, _) => Some(Target { func: Func::Dcv, low: false }),
+        (2, Some(c)) if group == Some(Group::Curr) => Some(flip(c, Func::Dca, Func::Aca)),
+        (2, _) => Some(Target { func: Func::Dca, low: false }),
+        (3, Some(c)) if matches!(group, Some(Group::Volt | Group::Curr)) => {
+            Some(Target { func: c.func, low: !low })
+        }
+        (4, _) => Some(Target {
             func: match cur.map(|c| c.func) {
                 Some(Func::Ohm) => Func::Cont,
                 Some(Func::Cont) => Func::Diode,
@@ -736,17 +758,3 @@ pub fn kick_plan() -> Plan {
     p.push(Step::WaitMs(KICK_WAIT_MS));
     p
 }
-
-pub mod session;
-pub mod stats;
-pub mod text;
-pub use session::{
-    GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, RangeGoal, START_FAILED_NOTE,
-    SWITCH_SETTLE_FRAMES, Session,
-};
-pub use stats::Stats;
-
-#[cfg(test)]
-mod session_tests;
-#[cfg(test)]
-mod tests;

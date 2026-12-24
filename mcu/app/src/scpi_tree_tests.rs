@@ -733,11 +733,11 @@ fn dmm_queries_answer_from_the_last_frame() {
 /// A function set is a plan for the fw (DMM_PENDING): the chip keys it needs, none when already there.
 #[test]
 fn dmm_function_sets_queue_the_chip_keys() {
-    use dmm::{ChipKey, Func, Input, PAT_OHM, Step, Unit};
+    use dmm::{ChipKey, Func, Input, Pattern, Step, Unit};
     let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
     let mut b = dmm_bench(dcv);
     b.run(":DMM:CONFigure RESistance");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Pattern(PAT_OHM)]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Pattern(Pattern::Ohm)]);
     assert_eq!(b.take_changes(), change::DMM);
     b.i.dmm.drop_plan();
     b.run(":DMM:CONF:VOLT AC");
@@ -761,11 +761,11 @@ fn dmm_function_sets_queue_the_chip_keys() {
 /// or give up with a note; a short form that matches two ranges is refused.
 #[test]
 fn dmm_range_is_a_goal_reached_frame_by_frame() {
-    use dmm::{ChipKey, Func, Input, PAT_MV, Step, Unit};
+    use dmm::{ChipKey, Func, Input, Pattern, Step, Unit};
     let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
     let mut b = dmm_bench(dcv);
     b.run(":DMM:RANGe 200mV");
-    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(PAT_MV));
+    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(Pattern::MilliV));
     assert!(b.i.dmm.range_goal.is_none());
     b.i.dmm.drop_plan();
     b.run(":DMM:RANG 20V");

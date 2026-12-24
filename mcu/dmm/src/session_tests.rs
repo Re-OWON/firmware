@@ -391,7 +391,7 @@ fn restart_after_reload_keeps_function_input_and_range() {
     // the chip starts as DCV auto: the first measuring frame asks for the mV input
     let start = [0x31, 0x00, 0x12, 0x0c, 0x01, 0x20, 0x00];
     let p = d.frame(&start).expect("plan to the kept input");
-    assert!(p.steps().contains(&crate::Step::Pattern(crate::PAT_MV)), "{:?}", p.steps());
+    assert!(p.steps().contains(&crate::Step::Pattern(crate::Pattern::MilliV)), "{:?}", p.steps());
     assert_eq!(d.frame(&mv), None, "settling after the input switch");
     assert_eq!(d.range_goal.map(|g| g.index), Some(0));
     assert_eq!(

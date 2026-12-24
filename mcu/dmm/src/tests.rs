@@ -310,7 +310,7 @@ fn overload_limits() {
 #[test]
 fn pattern_lines() {
     assert_eq!(
-        lines(0),
+        lines(Pattern::V),
         Lines {
             pb7: true,
             pb6: true,
@@ -322,7 +322,7 @@ fn pattern_lines() {
         }
     );
     assert_eq!(
-        lines(6),
+        lines(Pattern::Cap),
         Lines {
             pb7: false,
             pb6: false,
@@ -333,9 +333,11 @@ fn pattern_lines() {
             pd3: false
         }
     );
-    for a in 0..8 {
-        for b in 0..a {
-            assert_ne!(lines(a), lines(b), "{a} {b}");
+    use Pattern::*;
+    let all = [V, MilliV, A, MilliA, Spare4, Ohm, Cap, Spare7];
+    for (i, a) in all.into_iter().enumerate() {
+        for b in &all[..i] {
+            assert_ne!(lines(a), lines(*b), "{a:?} {b:?}");
         }
     }
 }
@@ -352,13 +354,13 @@ impl Chip {
             match *s {
                 Step::Pattern(n) => {
                     self.0 = match n {
-                        PAT_V => State { func: Func::Dcv, input: Input::V },
-                        PAT_MV => State { func: Func::Dcv, input: Input::MilliV },
-                        PAT_A => State { func: Func::Dca, input: Input::A },
-                        PAT_MA => State { func: Func::Dca, input: Input::MilliA },
-                        PAT_OHM => State { func: Func::Ohm, input: Input::Res },
-                        PAT_CAP => State { func: Func::Cap, input: Input::Cap },
-                        n => panic!("pattern {n}"),
+                        Pattern::V => State { func: Func::Dcv, input: Input::V },
+                        Pattern::MilliV => State { func: Func::Dcv, input: Input::MilliV },
+                        Pattern::A => State { func: Func::Dca, input: Input::A },
+                        Pattern::MilliA => State { func: Func::Dca, input: Input::MilliA },
+                        Pattern::Ohm => State { func: Func::Ohm, input: Input::Res },
+                        Pattern::Cap => State { func: Func::Cap, input: Input::Cap },
+                        n => panic!("pattern {n:?}"),
                     }
                 }
                 Step::Key(ChipKey::Select) => {
@@ -468,7 +470,7 @@ fn plan_same_input_no_pattern() {
         Target { func: Func::Diode, low: false },
     );
     assert_eq!(p.steps().iter().filter(|s| matches!(s, Step::Key(ChipKey::Select))).count(), 2);
-    assert_eq!(p.steps()[0], Step::Pattern(PAT_OHM));
+    assert_eq!(p.steps()[0], Step::Pattern(Pattern::Ohm));
 }
 
 #[test]
@@ -481,7 +483,7 @@ fn mode_plan_is_mode_key() {
             Step::WaitMs(POWER_MS),
             Step::Tx(TX_MODE),
             Step::WaitMs(STEP_GAP_MS),
-            Step::Pattern(PAT_V),
+            Step::Pattern(Pattern::V),
         ]
     );
     assert!(!mode_plan().steps().contains(&Step::Power(false)));
