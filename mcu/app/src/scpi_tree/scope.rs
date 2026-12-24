@@ -3,30 +3,22 @@
 use super::{
     ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, CH_SRC, COUPLING, DEPMEM, DecodeReply, Instrument,
     MENU_TIME, MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP,
-    Status, TRIG_COUPLING, eng3, fixed, nearest, positive, sci,
+    Status, TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
 };
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use fpgamap::acq::{TIMEBASES, tb_ns};
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use fpgamap::measure::{self, Value};
+use fpgamap::measure::{self, Kind, Value};
 use fpgamap::user;
 use scpi::{Call, Dec, Error, Node, Response, system_error_next};
 use ui::menu::{SETTINGS, Setting};
 
 // ---- channels ----
 
-/// The PROBe:UNIT nodes are thin stubs over one body each (shared body in flash, the instances only pass C).
-fn probe_unit_q<const C: usize>(
-    i: &mut Remote,
-    call: &mut Call,
-    out: &mut Response,
-) -> Result<(), Error> {
-    probe_unit_query(C, i, call, out)
-}
-
+/// V or A: what the channel's probe measures.
 #[inline(never)]
-fn probe_unit_query(
+pub(super) fn probe_unit_query(
     c: usize,
     i: &mut Remote,
     call: &mut Call,
@@ -46,14 +38,10 @@ fn tip_unit(i: &Remote, c: usize) -> &'static str {
     if probe_is_amp(i, c) { "A" } else { "V" }
 }
 
-/// V = a voltage probe (1X when the channel had a current probe), A = a current probe (1 V/A when it had a voltage probe);
-/// the scale is the PROBe option.
-fn probe_unit_s<const C: usize>(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    probe_unit_set(C, i, call)
-}
-
+/// V = a voltage probe (1X when the channel had a current probe), A = a current probe (1 V/A when
+/// it had a voltage probe); the scale is the PROBe option.
 #[inline(never)]
-fn probe_unit_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+pub(super) fn probe_unit_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let amp = call.params.choice(&["V", "A"])? == 1;
     call.params.done()?;
     if amp != probe_is_amp(i, c) {
@@ -65,28 +53,20 @@ fn probe_unit_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error
     Ok(())
 }
 
-/// The four channel nodes below are thin stubs over one body each (shared body in flash, the instances only pass C).
-fn scale_q<const C: usize>(
+#[inline(never)]
+pub(super) fn scale_query(
+    c: usize,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
 ) -> Result<(), Error> {
-    scale_query(C, i, call, out)
-}
-
-#[inline(never)]
-fn scale_query(c: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     sci(out, i.tip_vdiv_uv(c) as i64, -6, 0)?;
     Ok(())
 }
 
-fn scale_s<const C: usize>(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    scale_set(C, i, call)
-}
-
 #[inline(never)]
-fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+pub(super) fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let volts = positive(call.params.scaled(&[tip_unit(i, c)])?)?;
     call.params.done()?;
     let probe = i.probe(c);
@@ -98,16 +78,8 @@ fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.edit_user(|u| u.ch[c].range = r as u8)
 }
 
-fn offset_q<const C: usize>(
-    i: &mut Remote,
-    call: &mut Call,
-    out: &mut Response,
-) -> Result<(), Error> {
-    offset_query(C, i, call, out)
-}
-
 #[inline(never)]
-fn offset_query(
+pub(super) fn offset_query(
     c: usize,
     i: &mut Remote,
     call: &mut Call,
@@ -118,38 +90,32 @@ fn offset_query(
     Ok(())
 }
 
-fn offset_s<const C: usize>(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    offset_set(C, i, call)
-}
-
 /// Divisions; clamped to the position span as the arrows are.
 #[inline(never)]
-fn offset_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+pub(super) fn offset_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let div = call.params.number_unit("DIV")?;
     call.params.done()?;
     i.edit_user(|u| u.ch[c].pos = div.ratio(PX_PER_DIV as u64, 0, 1, POS_SPAN as u64) as i32)
 }
 
-static PROBE_CHILDREN: [[Node<Instrument>; 1]; 2] = [
-    [node!("UNIT", Some(probe_unit_s::<0>), Some(probe_unit_q::<0>))],
-    [node!("UNIT", Some(probe_unit_s::<1>), Some(probe_unit_q::<1>))],
-];
+static PROBE_CHILDREN: [[Node<Instrument>; 1]; 2] =
+    [[item!("UNIT", TreeItem::ProbeUnit(0))], [item!("UNIT", TreeItem::ProbeUnit(1))]];
 
 pub(super) static CH1: [Node<Instrument>; 6] = [
     menu_flag!("DISPlay", Ch1Switch, ON_OFF),
     menu_node!("COUPling", Ch1Coupling, COUPLING),
     menu_flag!("BANDwidth", Ch1Bandwidth, OFF_ON),
     menu_node!("PROBe", Ch1Probe, PROBE, &PROBE_CHILDREN[0]),
-    node!("SCALe", Some(scale_s::<0>), Some(scale_q::<0>)),
-    node!("OFFSet", Some(offset_s::<0>), Some(offset_q::<0>)),
+    item!("SCALe", TreeItem::Scale(0)),
+    item!("OFFSet", TreeItem::Offset(0)),
 ];
 pub(super) static CH2: [Node<Instrument>; 6] = [
     menu_flag!("DISPlay", Ch2Switch, ON_OFF),
     menu_node!("COUPling", Ch2Coupling, COUPLING),
     menu_flag!("BANDwidth", Ch2Bandwidth, OFF_ON),
     menu_node!("PROBe", Ch2Probe, PROBE, &PROBE_CHILDREN[1]),
-    node!("SCALe", Some(scale_s::<1>), Some(scale_q::<1>)),
-    node!("OFFSet", Some(offset_s::<1>), Some(offset_q::<1>)),
+    item!("SCALe", TreeItem::Scale(1)),
+    item!("OFFSet", TreeItem::Offset(1)),
 ];
 
 // ---- horizontal / acquire ----
@@ -214,7 +180,7 @@ fn seg_choice_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 /// `:ACQuire:SEGMents:COUNt?` = the finished segments of the sequence (0 when the record is not segmented).
 fn seg_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    write!(out, "{}", u32::from(i.facts.seg.count))?;
+    write!(out, "{}", u32::from(i.facts().seg.count))?;
     Ok(())
 }
 
@@ -224,7 +190,7 @@ fn seg_index_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     call.params.done()?;
     let index = match i.pending.last(Op::Segment(0)) {
         Some(Op::Segment(k)) => k,
-        _ => i.facts.seg.index,
+        _ => i.facts().seg.index,
     };
     write!(out, "{}", u32::from(index))?;
     Ok(())
@@ -236,10 +202,10 @@ fn seg_index_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
 fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.integer()?;
     call.params.done()?;
-    if !i.stopped() || i.facts.seg.count == 0 {
+    if !i.stopped() || i.facts().seg.count == 0 {
         return Err(Error::SETTINGS_CONFLICT);
     }
-    if k < 0 || k >= i32::from(i.facts.seg.count) {
+    if k < 0 || k >= i32::from(i.facts().seg.count) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
     i.push(Op::Segment(k as u8))
@@ -250,12 +216,13 @@ fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 /// pending (the time of the new segment is known only after the fw applied it).
 fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    if !i.stopped() || i.facts.seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
+    if !i.stopped() || i.facts().seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
         return Err(Error::SETTINGS_CONFLICT);
     }
     sci(
         out,
-        (i.facts.seg.time_clocks as i64).saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000),
+        (i.facts().seg.time_clocks as i64)
+            .saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000),
         -12,
         9,
     )?;
@@ -289,7 +256,7 @@ pub(super) fn status_word(s: Status) -> &'static str {
 
 fn trig_status_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(status_word(i.facts.status))?;
+    out.write_str(status_word(i.facts().status))?;
     Ok(())
 }
 
@@ -435,28 +402,26 @@ pub(super) static TRIGGER: [Node<Instrument>; 8] = [
 
 // ---- measurement ----
 
-/// `MEASurement:CH<C+1>:<item>?`, K = `measure::Kind::index` (the table below names the kind).
-fn meas_q<const C: usize, const K: usize>(
+/// `:MEASurement:CHn:<item>?`
+#[inline(never)]
+pub(super) fn meas_query(
+    c: usize,
+    kind: Kind,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
 ) -> Result<(), Error> {
-    meas_query(K << 1 | C, i, call, out)
-}
-
-/// Shared body of every `meas_q` instance (24 tree nodes: one body in flash, the instances only pass C and K).
-#[inline(never)]
-fn meas_query(ck: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
-    // `ck` = kind index << 1 | channel (one constant per instance)
-    let (c, k) = (ck & 1, ck >> 1);
     call.params.done()?;
-    let kind = measure::Kind::ALL[k];
     // Gain / Phase / Delay: CH2 against CH1 whatever the channel node (readout_view: the same pair_value)
     let setup = i.meas_setup();
     i.pair_asked |= kind.is_pair();
     let v = match kind.is_pair() {
-        true => measure::pair_value(i.meas(), &setup, [0, 1].map(|c| i.probe(c)), kind),
-        false => i.meas()[c].as_ref().and_then(|u| measure::value(u, &setup, c, kind)),
+        true => {
+            i.meas().and_then(|m| measure::pair_value(m, &setup, [0, 1].map(|c| i.probe(c)), kind))
+        }
+        false => {
+            i.meas().and_then(|m| m[c].as_ref()).and_then(|u| measure::value(u, &setup, c, kind))
+        }
     };
     match v {
         Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c) as i64), -6, 4)?,
@@ -478,26 +443,25 @@ const GAIN: &str = match core::str::from_utf8(GAIN_KW.split_at(4).0) {
     Err(_) => "",
 };
 
-// GAIN / PHASe / DELay are CH2 against CH1 under either channel node: both tables point at the C = 0 instance.
 macro_rules! meas_nodes {
     ($c:expr) => {
         [
-            node!("MAX", None, Some(meas_q::<$c, { measure::Kind::Max.index() }>)),
-            node!("MIN", None, Some(meas_q::<$c, { measure::Kind::Min.index() }>)),
-            node!("PKPK", None, Some(meas_q::<$c, { measure::Kind::PkPk.index() }>)),
-            node!("VAMP", None, Some(meas_q::<$c, { measure::Kind::Amp.index() }>)),
-            node!("AVERage", None, Some(meas_q::<$c, { measure::Kind::Mean.index() }>)),
-            node!("PERiod", None, Some(meas_q::<$c, { measure::Kind::Period.index() }>)),
-            node!("FREQuency", None, Some(meas_q::<$c, { measure::Kind::Freq.index() }>)),
-            node!("RTime", None, Some(meas_q::<$c, { measure::Kind::Rise.index() }>)),
-            node!("FTime", None, Some(meas_q::<$c, { measure::Kind::Fall.index() }>)),
-            node!("PWIDth", None, Some(meas_q::<$c, { measure::Kind::PosWidth.index() }>)),
-            node!("NWIDth", None, Some(meas_q::<$c, { measure::Kind::NegWidth.index() }>)),
-            node!("RMS", None, Some(meas_q::<$c, { measure::Kind::Rms.index() }>)),
-            node!(GAIN, None, Some(meas_q::<0, { measure::Kind::Gain.index() }>)),
-            node!("PHASe", None, Some(meas_q::<0, { measure::Kind::Phase.index() }>)),
-            node!("DELay", None, Some(meas_q::<0, { measure::Kind::Delay.index() }>)),
-            node!("PDUTy", None, Some(meas_q::<$c, { measure::Kind::Duty.index() }>)),
+            item!("MAX", TreeItem::Measure($c, Kind::Max)),
+            item!("MIN", TreeItem::Measure($c, Kind::Min)),
+            item!("PKPK", TreeItem::Measure($c, Kind::PkPk)),
+            item!("VAMP", TreeItem::Measure($c, Kind::Amp)),
+            item!("AVERage", TreeItem::Measure($c, Kind::Mean)),
+            item!("PERiod", TreeItem::Measure($c, Kind::Period)),
+            item!("FREQuency", TreeItem::Measure($c, Kind::Freq)),
+            item!("RTime", TreeItem::Measure($c, Kind::Rise)),
+            item!("FTime", TreeItem::Measure($c, Kind::Fall)),
+            item!("PWIDth", TreeItem::Measure($c, Kind::PosWidth)),
+            item!("NWIDth", TreeItem::Measure($c, Kind::NegWidth)),
+            item!("RMS", TreeItem::Measure($c, Kind::Rms)),
+            item!(GAIN, TreeItem::Measure($c, Kind::Gain)),
+            item!("PHASe", TreeItem::Measure($c, Kind::Phase)),
+            item!("DELay", TreeItem::Measure($c, Kind::Delay)),
+            item!("PDUTy", TreeItem::Measure($c, Kind::Duty)),
         ]
     };
 }
@@ -647,7 +611,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     if reply == DecodeReply::Late {
         return Err(Error::DATA_STALE);
     }
-    let Some(p) = i.facts.decode.remote_page(Some(page)) else {
+    let Some(p) = i.facts().decode.remote_page(Some(page)) else {
         if matches!(reply, DecodeReply::Continue(_)) {
             return Err(Error::DATA_STALE);
         }
@@ -690,7 +654,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     decode_held(i)?;
-    let p = i.facts.decode.remote_page(None).ok_or(Error::DATA_STALE)?;
+    let p = i.facts().decode.remote_page(None).ok_or(Error::DATA_STALE)?;
     write!(out, "{}", u32::from(p.total))?;
     Ok(())
 }

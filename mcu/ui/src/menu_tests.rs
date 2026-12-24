@@ -1403,7 +1403,7 @@ fn shown_items(
 /// Every shown item has a fw reader and changes a console-readable setting. Walks the shown pages of the whole
 /// tree (every top menu, sub-menu and page) in each visible-if state (Cursor Type None / set, File Type Wave / Image, Trigger Mode Edge / Slope),
 /// presses each Choice / Radio and checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw
-/// copies into the SCPI model for the console, main.rs `scpi_sync`: `i.menu = menu.values()`) holds the reported value
+/// copies into the SCPI model for the console, main.rs `remote_facts`: `i.menu = menu.values()`) holds the reported value
 /// at the setting's index, a Choice also changes it, (c) the set of settings reached is exactly all settings but the
 /// unused-slot ones (`RETIRED`), i.e. the reviewed reader list of `no_menu_item_whose_setting_has_no_fw_reader`. Items that are no
 /// settings (Sub, Next, Info) need nothing; every shown Action has a fw handler (main.rs menu_key / effects).

@@ -87,7 +87,7 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
     }
 
     /// One main-loop pass (after `device.poll`). `run` executes a complete message on the session (the caller builds
-    /// the run's device: scpi_sync facts + the App view). A message starts only while the session is not busy (either
+    /// the run's device: remote_facts facts + the App view). A message starts only while the session is not busy (either
     /// transport's suspended message); a suspended one waits here (request held, Bulk-OUT NAKs) for `resume`, except a
     /// flushed one (`flush`): Bulk-OUT takes the host's requests for its partial response (usbtmc `can_receive`).
     pub fn service(
@@ -150,7 +150,7 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         self.state.drained()
     }
 
-    /// Continues the suspended message if it is this transport's (`run`: scpi_sync + the read-out outcome, then
+    /// Continues the suspended message if it is this transport's (`run`: remote_facts + the read-out outcome, then
     /// `ScpiSession::resume`).
     /// The state machine dropped it meanwhile (device clear, USB reset): the session's suspension is dropped too.
     pub fn resume(

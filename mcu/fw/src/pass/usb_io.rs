@@ -1,5 +1,5 @@
 //! Main-loop pass of the usb_io owner.
-use crate::pass::scpi_link::{scpi_after, scpi_sync};
+use crate::pass::scpi_link::{remote_facts, scpi_after};
 use crate::pass::state::{AcqState, FileState, ScsiT, Store, UiState, UsbState, Work};
 use crate::{Hw, instrument};
 use app::scpi_tree::{DecodeReply, Need, ScreenRead};
@@ -26,15 +26,7 @@ pub(crate) fn pass_usb_service(
     ms: u32,
 ) {
     usb.usbtmc.service(&mut usb.scpi, |scpi, message, out| {
-        let facts = scpi_sync(
-            &mut usb.instrument,
-            ui,
-            &acq.app,
-            &acq.acquire,
-            &acq.shadow,
-            &*acq.decode,
-            fpga,
-        );
+        let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
         scpi.execute(
             scpi::Transport::Usbtmc,
             &mut instrument::Remote::new(&mut usb.instrument, &acq.app, &facts),
@@ -167,24 +159,16 @@ fn usb_resume_read(
             .map(|codes| codes.map_or(ScreenRead::NoRecord, ScreenRead::Ready))
     };
     if let Some(read) = read {
-        let mut prepare = |i: &mut instrument::Instrument| {
-            let mut facts =
-                scpi_sync(i, ui, &acq.app, &acq.acquire, &acq.shadow, &*acq.decode, fpga);
-            if let ScreenRead::Ready(codes) = read {
-                facts.screen_len = codes.len(); // HEAD DATALEN = the popped points (the sync read it before the pop took the record)
-            }
-            facts
-        };
         // a READY record is already popped and released (poll), so a dropped message leaves nothing taken
         // the owner resumes (busy = an owner; the session keeps no suspension without one)
         if usb.scpi.owner() == Some(scpi::Transport::Cdc) {
-            let facts = prepare(&mut usb.instrument);
+            let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
             // NB2: an overflow drops only what the resume wrote (ScpiReply's mark)
             let mut run = instrument::Remote::resumed(&mut usb.instrument, &acq.app, &facts, read);
             usb.scpi.resume(&mut run, usb.console.scpi_message(), &mut usb.cdc_tx.scpi_reply());
         } else {
             usb.usbtmc.resume(&mut usb.scpi, |scpi, message, out| {
-                let facts = prepare(&mut usb.instrument);
+                let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
                 scpi.resume(
                     &mut instrument::Remote::resumed(&mut usb.instrument, &acq.app, &facts, read),
                     message,

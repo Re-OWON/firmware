@@ -1,11 +1,11 @@
 //! The SCPI instrument: IEEE 488.2 common commands and the command set of the original firmware
 //! (app::scpi_tree) through the scpi engine (mcu/scpi). Both transports (USBTMC tmc.rs, CDC console
 //! `SCPI <msg>`) share one engine: one error queue, one status byte. The handlers get a `Remote`
-//! (safe borrows of the App and the message's fw `Facts`, built by scpi_sync) per execute / resume;
-//! scpi_apply runs the queued ops.
+//! (safe borrows of the App and the message's fw `Facts`, read on demand: remote_facts) per
+//! execute / resume; scpi_apply runs the queued ops.
 //! `:DATa:WAVe:SCReen:CHn?` suspends its message (one at a time over both transports); main.rs
 //! pass/usb_io.rs applies the changes so far (scpi_apply), ScreenWait takes the record and polls
-//! READY once per main-loop pass, then the owning transport resumes the message (scpi_sync).
+//! READY once per main-loop pass, then the owning transport resumes the message (remote_facts).
 
 use scpi::Scpi;
 

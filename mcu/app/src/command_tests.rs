@@ -1,7 +1,7 @@
 //! Host tests: the key path and the SCPI path (FFT: the console FFT path, there is no SCPI FFT node) give
 //! equal register-write logs and equal Setups for timebase, channel on/off, Run/Stop, Autoset, Mode and FFT on. Both
-//! front-ends run as the fw runs them (fw keys.rs menu_key, fw scpi_link.rs scpi_sync / scpi_apply, fw keys.rs
-//! fft_view_apply) over the real start sequence on a logging bus.
+//! front-ends run as the fw runs them (fw keys.rs menu_key, fw scpi_link.rs remote_facts /
+//! scpi_apply, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
 extern crate std;
 use std::format;
 use std::string::String;
@@ -253,7 +253,7 @@ impl Unit {
         }
     }
 
-    /// The fw facts from the unit state (fw scpi_sync: the facts these commands read).
+    /// The fw facts from the unit state (fw remote_facts: the facts these commands read).
     fn sync(&mut self) -> Facts<'static> {
         let i = &mut self.i;
         i.dmm = crate::scpi_tree::dmm_session();
@@ -279,7 +279,7 @@ impl Unit {
         }
     }
 
-    /// One SCPI message as the fw runs it (scpi_sync, execute, scpi_apply); the reply without '\n'.
+    /// One SCPI message as the fw runs it (remote_facts, execute, scpi_apply); the reply without LF.
     pub(crate) fn scpi(&mut self, msg: &str) -> String {
         self.scpi_between(msg, |_| ())
     }

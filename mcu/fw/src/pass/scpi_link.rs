@@ -1,50 +1,52 @@
-//! SCPI link: `scpi_sync` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
+//! SCPI link: `remote_facts` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
+use crate::instrument::{self, Facts};
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, UiState, UsbState};
-use crate::{acquire, instrument, shadow};
+use app::scpi_tree::Status;
+use core::cell::LazyCell;
 
-/// The fw-only facts of the message about to execute / resume (scpi_apply follows each execute, so no op is pending
-/// here), borrowed by the run's `Remote` next to the App: the App state (menu values, user Setup,
-/// generator, mode, measurements, the shown acquisition) is read through the Remote, not copied. Into the Instrument go
-/// only the DMM screen state, a cleared DMM plan and the read-out availability (3 fields). Status = the top bar's
-/// (main_screen, draw_screen's `shown` setup).
-pub(crate) fn scpi_sync<'a>(
+/// The start of a message or of its resumed run (scpi_apply follows each run, so no op is pending
+/// here): the DMM screen state goes into the Instrument, and the run's `Remote` gets the fw-only facts,
+/// read when a handler first asks. What the App holds is read through the Remote.
+pub(crate) fn remote_facts<'a, B: fpgamap::Bus>(
     i: &mut instrument::Instrument,
     ui: &mut UiState,
-    app: &app::command::App,
-    ac: &acquire::Acquire,
-    shadow: &shadow::Shadow,
-    decode: &'a fpgamap::decode_job::DecodeJob,
-    fpga: &mut impl fpgamap::Bus,
-) -> instrument::Facts<'a> {
-    use app::scpi_tree::Status;
-    let csv_busy = crate::readout::csv_held();
-    let selfcal_running = app.selfcal().active();
+    acq: &'a AcqState,
+    fpga: &'a mut B,
+) -> LazyCell<Facts<'a>, impl FnOnce() -> Facts<'a> + use<'a, B>> {
     ui.remote_use = true; // timers: an SCPI message = shutdown activity
     i.dmm = ui.dmm_ui.remote_copy();
-    let shown = app.acq_setup().unwrap_or(*app.user());
-    let stopped = app.acq_setup().as_ref().is_some_and(|s| ac.engine.held(fpga, s));
-    let mc = app::controls::menu_choices(app.settings(), shadow); // SCPI menu applies as the key path's
-    instrument::Facts {
+    LazyCell::new(move || read_facts(acq, fpga))
+}
+
+/// Status = the top bar's (main_screen, draw_screen's `shown` setup).
+#[inline(never)]
+fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> {
+    let (app, engine) = (&acq.app, &acq.acquire.engine);
+    let setup = app.acq_setup();
+    let shown = setup.unwrap_or(*app.user());
+    let stopped = setup.as_ref().is_some_and(|s| engine.held(fpga, s));
+    let choices = app::controls::menu_choices(app.settings(), &acq.shadow); // SCPI menu applies as the key path's
+    Facts {
         // the calibrated level limit also before the first GEN entry (set_mode sets it only on entering GEN), so a
         // remote generator set in OSC mode or after ':MODe AG' in the same message clamps at the unit's limit.
-        gen_cal: ac.gen_cal(),
+        gen_cal: acq.acquire.gen_cal(),
         // a running self-cal or SCAL GAIN owns the acquisition (its own setups), so no record read-out then either; no
         // acquisition or a csv save between its take and pops = no read-out.
-        screen_available: app.acq_setup().is_some() && !csv_busy && !selfcal_running,
+        screen_available: setup.is_some() && !crate::readout::csv_held() && !app.selfcal().active(),
         stopped,
         status: Status::of(
             stopped,
             shown.sweep == fpgamap::acq::Sweep::Single,
             shown.sweep == fpgamap::acq::Sweep::Auto,
-            ac.engine.triggered(),
+            engine.triggered(),
             shown.acq().roll(shown.sweep, shown.xy),
         ),
-        // HEAD DATALEN: the points the next CHn? returns (a running roll record: its written part,; a cut
-        // deep record: its written part,; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read only for those)
+        // HEAD DATALEN: the points the next CHn? returns (a running roll record: its written part; a cut
+        // deep record: its written part; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read only for those)
         screen_len: fpgamap::window::SCREEN_POINTS
-            - if app.acq_setup().is_some() {
-                let (rec, roll) = (ac.engine.record(), shown.roll());
+            - if setup.is_some() {
+                let (rec, roll) = (engine.record(), shown.roll());
                 let part = if roll && rec.stopped {
                     fpgamap::take::Partial::Whole
                 } else {
@@ -55,16 +57,16 @@ pub(crate) fn scpi_sync<'a>(
             } else {
                 0
             },
-        means: ac.engine.trig_means(),
-        fft_on: mc.fft_on,
-        fft_size: mc.fft_size,
-        depth_override: shadow.depth(),
+        means: engine.trig_means(),
+        fft_on: choices.fft_on,
+        fft_size: choices.fft_size,
+        depth_override: acq.shadow.depth(),
         seg: {
             let (count, index, time_clocks) =
-                app.acq_setup().map_or((0, 0, 0), |s| ac.engine.segment_view(fpga, &s));
+                setup.map_or((0, 0, 0), |s| engine.segment_view(fpga, &s));
             instrument::SegFacts { count, index, time_clocks }
         },
-        decode,
+        decode: &*acq.decode,
     }
 }
 

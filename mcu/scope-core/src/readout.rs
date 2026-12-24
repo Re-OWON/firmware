@@ -84,7 +84,7 @@ const fn row(req: Holder, refused_by: &[Holder], preempts: &[Holder]) -> Row {
 const ROWS: [Row; 8] = {
     use Holder::*;
     [
-        // SCPI CHn? (usb_io, scpi_sync csv flag)
+        // SCPI CHn? (usb_io, remote_facts csv flag)
         row(Screen, &[Csv], &[Shadow, ShadowLoop]),
         // CSV save (keys.rs, csv_io::request)
         row(Csv, &[Screen, Csv], &[Shadow, ShadowLoop]),

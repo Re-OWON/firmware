@@ -25,6 +25,7 @@ struct Dev {
 
 impl Device for Dev {
     type Run<'v> = Dev;
+    type Item = Handlers<Dev>;
 }
 
 impl Common for Dev {
@@ -112,34 +113,63 @@ fn get_freq(_: &mut Dev, c: &mut Call, out: &mut Response) -> Result<(), Error> 
 }
 
 static CH1: [Node<Dev>; 2] = [
-    Node { keyword: "SCALe", set: Some(set_scale), query: Some(get_scale), children: &[] },
-    Node { keyword: "DISPlay", set: Some(set_disp), query: Some(get_disp), children: &[] },
+    Node {
+        keyword: "SCALe",
+        item: Handlers { set: Some(set_scale), query: Some(get_scale) },
+        children: &[],
+    },
+    Node {
+        keyword: "DISPlay",
+        item: Handlers { set: Some(set_disp), query: Some(get_disp) },
+        children: &[],
+    },
 ];
-static ERR: [Node<Dev>; 1] =
-    [Node { keyword: "NEXT", set: None, query: Some(system_error_next::<Dev>), children: &[] }];
-static SYST: [Node<Dev>; 1] =
-    [Node { keyword: "ERRor", set: None, query: Some(system_error_next::<Dev>), children: &ERR }];
+static ERR: [Node<Dev>; 1] = [Node {
+    keyword: "NEXT",
+    item: Handlers { set: None, query: Some(system_error_next::<Dev>) },
+    children: &[],
+}];
+static SYST: [Node<Dev>; 1] = [Node {
+    keyword: "ERRor",
+    item: Handlers { set: None, query: Some(system_error_next::<Dev>) },
+    children: &ERR,
+}];
 static DATA: [Node<Dev>; 8] = [
-    Node { keyword: "NUMBer", set: Some(set_number), query: None, children: &[] },
-    Node { keyword: "PCT", set: Some(set_pct), query: None, children: &[] },
-    Node { keyword: "OHM", set: Some(set_ohm), query: None, children: &[] },
-    Node { keyword: "SLOW", set: None, query: Some(get_slow), children: &[] },
-    Node { keyword: "UPLoad", set: Some(set_upload), query: None, children: &[] },
-    Node { keyword: "COUNt", set: Some(set_count), query: None, children: &[] },
-    Node { keyword: "DEPMem", set: Some(set_depmem), query: None, children: &[] },
-    Node { keyword: "WAVE", set: None, query: Some(get_wave), children: &[] },
+    Node {
+        keyword: "NUMBer",
+        item: Handlers { set: Some(set_number), query: None },
+        children: &[],
+    },
+    Node { keyword: "PCT", item: Handlers { set: Some(set_pct), query: None }, children: &[] },
+    Node { keyword: "OHM", item: Handlers { set: Some(set_ohm), query: None }, children: &[] },
+    Node { keyword: "SLOW", item: Handlers { set: None, query: Some(get_slow) }, children: &[] },
+    Node {
+        keyword: "UPLoad",
+        item: Handlers { set: Some(set_upload), query: None },
+        children: &[],
+    },
+    Node { keyword: "COUNt", item: Handlers { set: Some(set_count), query: None }, children: &[] },
+    Node {
+        keyword: "DEPMem",
+        item: Handlers { set: Some(set_depmem), query: None },
+        children: &[],
+    },
+    Node { keyword: "WAVE", item: Handlers { set: None, query: Some(get_wave) }, children: &[] },
 ];
-static MEAS: [Node<Dev>; 1] =
-    [Node { keyword: "FREQuency", set: None, query: Some(get_freq), children: &[] }];
+static MEAS: [Node<Dev>; 1] = [Node {
+    keyword: "FREQuency",
+    item: Handlers { set: None, query: Some(get_freq) },
+    children: &[],
+}];
 static DISP: [Node<Dev>; 1] =
-    [Node { keyword: "TEXT", set: Some(set_text), query: None, children: &[] }];
+    [Node { keyword: "TEXT", item: Handlers { set: Some(set_text), query: None }, children: &[] }];
 static TREE: [Node<Dev>; 6] = [
-    Node { keyword: "CH1", set: None, query: None, children: &CH1 },
-    Node { keyword: "SYSTem", set: None, query: None, children: &SYST },
-    Node { keyword: "DATA", set: None, query: None, children: &DATA },
-    Node { keyword: "MEASurement", set: None, query: None, children: &MEAS },
-    Node { keyword: "DISPlay", set: None, query: None, children: &DISP },
-    Node { keyword: "ROOTonly", set: None, query: None, children: &[] },
+    Node { keyword: "CH1", item: Handlers { set: None, query: None }, children: &CH1 },
+    Node { keyword: "SYSTem", item: Handlers { set: None, query: None }, children: &SYST },
+    Node { keyword: "DATA", item: Handlers { set: None, query: None }, children: &DATA },
+    Node { keyword: "MEASurement", item: Handlers { set: None, query: None }, children: &MEAS },
+    Node { keyword: "DISPlay", item: Handlers { set: None, query: None }, children: &DISP },
+    Node { keyword: "ROOTonly", item: Handlers { set: None, query: None }, children: &[] },
 ];
 
 struct T {

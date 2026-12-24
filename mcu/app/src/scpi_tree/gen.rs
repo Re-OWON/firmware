@@ -1,6 +1,6 @@
 //! Generator nodes: :FUNCtion and its modulation (sweep, AM, FM, burst).
 
-use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, fixed, on_off, sci};
+use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
 use core::fmt::{self, Write};
 use fpgamap::gen_settings::{Field, GenSettings, Kind, ModField, ModMode};
 use scpi::{Call, Error, Node, Param, Response};
@@ -34,7 +34,7 @@ pub(super) fn function_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     })
 }
 
-/// SCPI unit and exponent of a `gen_node!` field: 10^exp SI units per GenSettings count.
+/// SCPI unit and exponent of a `TreeItem::Gen` field: 10^exp SI units per GenSettings count.
 fn gen_scale(field: Field) -> (&'static str, i32) {
     match field {
         Field::Freq => ("HZ", -6),
@@ -46,9 +46,9 @@ fn gen_scale(field: Field) -> (&'static str, i32) {
 /// Saturation of a generator count from a parameter (GenSettings clamps further).
 const GEN_CAP: u64 = 9_000_000_000_000_000_000;
 
-/// Shared set body of every `gen_node!` instance (9 tree nodes: one body in flash, the stubs only pass the field).
+/// A generator value (unit and scale: `gen_scale`).
 #[inline(never)]
-fn gen_set(i: &mut Remote, call: &mut Call, field: Field) -> Result<(), Error> {
+pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let (unit, exp) = gen_scale(field);
     let v = call.params.scaled(&[unit])?;
     call.params.done()?;
@@ -57,41 +57,20 @@ fn gen_set(i: &mut Remote, call: &mut Call, field: Field) -> Result<(), Error> {
     })
 }
 
-/// Shared query body of every `gen_node!` instance (the stub passes the field). The count is
+/// The count of a generator value is
 /// printed '%.6e' (7 significant digits, the format of the original firmware's FUNCtion replies):
 /// a micro-unit count with more digits is rounded to those 7.
 #[inline(never)]
-fn gen_query(
+pub(super) fn gen_query(
+    field: Field,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
-    field: Field,
 ) -> Result<(), Error> {
     let (_, exp) = gen_scale(field);
     call.params.done()?;
     sci(out, i.gen().get(field), exp, 6)?;
     Ok(())
-}
-
-/// A generator value node of a GenSettings field (unit and scale: `gen_scale`).
-macro_rules! gen_node {
-    ($kw:expr, $field:ident) => {
-        node!(
-            $kw,
-            Some({
-                fn set(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-                    gen_set(i, call, Field::$field)
-                }
-                set
-            }),
-            Some({
-                fn query(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
-                    gen_query(i, call, out, Field::$field)
-                }
-                query
-            })
-        )
-    };
 }
 
 /// Percent ('0.0'); GenSettings keeps permille.
@@ -195,50 +174,40 @@ fn modulation_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.edit_gen(|g| g.set_mod_mode(ModMode::ALL[k]))
 }
 
-/// Shared set body of every `mod_node!` instance (one body in flash, the stubs only pass the setter).
+/// A modulation value: `set` edits the generator settings from the parameter list, `query` prints
+/// it.
+pub struct ModValue {
+    set: fn(&mut GenSettings, &mut Call) -> Result<(), Error>,
+    query: fn(&GenSettings, &mut Response) -> fmt::Result,
+}
+
 #[inline(never)]
-fn mod_set(
+pub(super) fn modulation_value_set(
+    value: &ModValue,
     i: &mut Remote,
     call: &mut Call,
-    f: fn(&mut GenSettings, &mut Call) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let mut g = i.gen();
-    f(&mut g, call)?;
+    (value.set)(&mut g, call)?;
     call.params.done()?;
     i.set_gen(g)
 }
 
-/// Shared query body of every `mod_node!` instance (the stubs only pass the printer).
 #[inline(never)]
-fn mod_query(
+pub(super) fn modulation_value_query(
+    value: &ModValue,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
-    f: fn(&GenSettings, &mut Response) -> fmt::Result,
 ) -> Result<(), Error> {
     call.params.done()?;
-    f(&i.gen(), out)?;
+    (value.query)(&i.gen(), out)?;
     Ok(())
 }
 
-/// A modulation value node: `$set` edits the staged settings from the parameter list, `$query` prints them.
 macro_rules! mod_node {
     ($kw:expr, $set:expr, $query:expr) => {
-        node!(
-            $kw,
-            Some({
-                fn set(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-                    mod_set(i, call, $set)
-                }
-                set
-            }),
-            Some({
-                fn query(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
-                    mod_query(i, call, out, $query)
-                }
-                query
-            })
-        )
+        item!($kw, TreeItem::Modulation(ModValue { set: $set, query: $query }))
     };
 }
 
@@ -382,17 +351,17 @@ static GEN_BURST: [Node<Instrument>; 3] = [
 ];
 
 pub(super) static FUNCTION: [Node<Instrument>; 18] = [
-    gen_node!("FREQuency", Freq),
-    gen_node!("PERiod", Period),
-    gen_node!("AMPLitude", Ampl),
-    gen_node!("OFFSet", Offset),
-    gen_node!("HIGHt", High),
-    gen_node!("LOW", Low),
+    item!("FREQuency", TreeItem::Gen(Field::Freq)),
+    item!("PERiod", TreeItem::Gen(Field::Period)),
+    item!("AMPLitude", TreeItem::Gen(Field::Ampl)),
+    item!("OFFSet", TreeItem::Gen(Field::Offset)),
+    item!("HIGHt", TreeItem::Gen(Field::High)),
+    item!("LOW", TreeItem::Gen(Field::Low)),
     node!("SYMMetry", Some(symmetry_s), Some(symmetry_q)),
-    gen_node!("WIDTh", Width),
+    item!("WIDTh", TreeItem::Gen(Field::Width)),
     node!("DTYCycle", Some(duty_s), Some(duty_q)),
-    gen_node!("RISing", Rise),
-    gen_node!("FALing", Fall),
+    item!("RISing", TreeItem::Gen(Field::Rise)),
+    item!("FALing", TreeItem::Gen(Field::Fall)),
     node!("LOAD", Some(load_s), Some(load_q)),
     node!("MODulation", Some(modulation_s), Some(modulation_q)),
     branch!("SWEep", &GEN_SWEEP),
