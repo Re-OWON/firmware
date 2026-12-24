@@ -1,5 +1,6 @@
-//! Host tests on a made-up image of the user drive (testdata/drive.rs, laid out as the stock firmware formats it) and on
-//! mkfs.fat images; every written image is checked by fsck.fat -n and read back with mtools (an independent FAT implementation).
+//! Host tests on a made-up image of the user drive (testdata/drive.rs, laid out like the device's
+//! drive) and on mkfs.fat images; every written image is checked by fsck.fat -n and read back with
+//! mtools (an independent FAT implementation).
 use super::*;
 use std::process::Command;
 
