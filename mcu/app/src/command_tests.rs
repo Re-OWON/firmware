@@ -1721,3 +1721,15 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     let (mut u, stored) = faulty();
     assert_eq!(u.app.half_gain(&mut u.engine, 700, 0, &stored), GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal))));
 }
+
+/// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu apply changes nothing.
+#[test]
+fn reset_clears_invert_in_the_menu_choices() {
+    let mut u = Unit::boot();
+    u.app.settings.set_invert(0, true);
+    u.app.user.ch[0].invert = true;
+    u.scpi("*RST");
+    assert!(!u.app.user.ch[0].invert);
+    assert_eq!((u.app.settings.invert(0), u.app.settings.invert(1)), (0, 0));
+    assert_eq!(u.app.settings.choices().invert, [u.app.user.ch[0].invert, u.app.user.ch[1].invert]);
+}

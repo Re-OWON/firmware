@@ -1255,6 +1255,23 @@ fn serial_trigger_follows_the_staged_protocol() {
     assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
 }
 
+/// An I2C serial trigger needs both channels: `:CH2:DISPlay OFF` ends Mode Serial as Edge in the menu, the query and the Setup.
+#[test]
+fn channel_off_ends_an_i2c_serial_trigger_as_edge() {
+    use fpgamap::acq::TrigKind;
+    for ch in ["CH1", "CH2"] {
+        let mut b = Bench::new();
+        b.run(":DEC:TYPE I2C;:TRIG:TYPE SER");
+        b.no_error();
+        assert_eq!(b.app.user().trig_qual.kind, TrigKind::Serial);
+        b.run(&format!(":{ch}:DISP OFF"));
+        b.no_error();
+        assert_eq!(b.run(":TRIG:TYPE?"), "EDGE", "{ch}");
+        assert_eq!(b.app.user().trig_qual.kind, TrigKind::Edge, "{ch}");
+        assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual, "{ch}");
+    }
+}
+
 #[test]
 fn gen_mod_nodes_round_trip() {
     use fpgamap::gen_settings::ModMode;
@@ -1609,6 +1626,18 @@ fn segments_time_query() {
     b.run(":ACQ:SEGM:TIME 1");
     assert!(b.err().starts_with("-"), "TIME is query only");
     b.no_error();
+}
+
+/// `:ACQuire:SEGMents:TIME?` follows a Run / Stop sent earlier in the same message, as `INDex?` does.
+#[test]
+fn segments_time_query_follows_run_stop_of_the_message() {
+    let mut b = Bench::new();
+    b.facts.seg = SegFacts { count: 3, index: 1, time_clocks: 125_000_001 };
+    assert_eq!(b.run(":RUNN STOP;:ACQ:SEGM:TIME?"), "1.000000008e+00");
+    b.no_error();
+    b.facts.stopped = true;
+    b.run(":RUNN RUN;:ACQ:SEGM:TIME?");
+    assert_eq!(b.err(), "-221,\"Settings conflict\"");
 }
 
 /// A SCPI menu write of a value already set gives the user Setup the key path computes from the
@@ -2039,9 +2068,9 @@ fn current_probe_takes_ampere_suffix() {
     b.no_error();
     b.run(":CH1:SCAL 1V");
     assert!(b.err().starts_with("-224,"), "V on a current probe");
-    // level: 1 A at 1 A/div = 25 px (the reply keeps its V text)
+    // level: 1 A at 1 A/div = 25 px
     b.run(":CH1:SCAL 1;:TRIG:EDGE:SOUR CH1;:TRIG:EDGE:LEV 1A");
-    assert_eq!(b.run(":TRIG:EDGE:LEV?"), "1.00V");
+    assert_eq!(b.run(":TRIG:EDGE:LEV?"), "1.00A");
     b.no_error();
     b.run(":CH1:PROB:UNIT V;:CH1:SCAL 1V");
     b.no_error();
@@ -2182,4 +2211,34 @@ fn dmm_range_query_is_ascii_and_round_trips() {
     let mut b = dmm_bench(none);
     assert_eq!(b.run(":DMM:RANG?"), "");
     assert!(b.err().starts_with("-241"));
+}
+
+/// A unit that is not the channel's is refused: `1A` on a voltage probe is no atto.
+#[test]
+fn channel_scale_refuses_the_other_probe_unit() {
+    let mut b = Bench::new();
+    b.set_menu(Setting::Ch1Probe, 0);
+    b.run(":CH1:SCAL 500mV");
+    b.no_error();
+    let range = b.app.user.ch[0].range;
+    for bad in [":CH1:SCAL 1A", ":CH1:SCAL 1mA"] {
+        b.run(bad);
+        assert_eq!(b.err(), "-224,\"Illegal parameter value\"", "{bad}");
+    }
+    assert_eq!(b.app.user.ch[0].range, range);
+    b.run(":CH1:PROB 10MVA;:CH1:SCAL 100mA");
+    b.no_error();
+}
+
+/// `:TRIGger:EDGe:LEVel?` names the unit of the trigger source's probe.
+#[test]
+fn trigger_level_unit_follows_the_source_probe() {
+    let mut b = Bench::new();
+    b.run(":CH2:PROB:UNIT A;:TRIG:EDG:SOUR CH2");
+    b.no_error();
+    let level = b.run(":TRIG:EDG:LEV?");
+    assert!(level.ends_with('A'), "{level}");
+    b.run(":TRIG:EDG:SOUR CH1");
+    let level = b.run(":TRIG:EDG:LEV?");
+    assert!(level.ends_with('V'), "{level}");
 }

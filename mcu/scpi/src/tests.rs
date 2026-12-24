@@ -634,6 +634,19 @@ fn scaled_applies_suffix_multipliers() {
     assert_eq!(v("ON", &["V"]), Err(Error::DATA_TYPE));
 }
 
+/// A bare `A` / `MA` is the ampere (milliampere), so a list without it refuses the suffix instead of reading atto / mega.
+#[test]
+fn scaled_refuses_the_ampere_where_it_is_no_unit() {
+    let v = |t: &str, units: &[&str]| Params::parse(t.as_bytes()).unwrap().scaled(units);
+    for t in ["1A", "1a", "1MA", "1mA"] {
+        assert_eq!(v(t, &["V"]), Err(Error::ILLEGAL_PARAMETER_VALUE), "{t}");
+        assert!(v(t, &["A"]).is_ok(), "{t}");
+    }
+    assert_eq!(v("1A", &["A"]).unwrap().to_f64(), 1.0);
+    assert!((v("1mA", &["A"]).unwrap().to_f64() - 1e-3).abs() < 1e-15);
+    assert!(v("1A", &[]).is_ok(), "no unit expected: the multiplier alone");
+}
+
 /// A suspending handler stops the message at its unit; resume re-runs that unit with the earlier
 /// responses kept, the relative header base restored and the later units run once.
 #[test]
