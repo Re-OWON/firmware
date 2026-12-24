@@ -39,6 +39,8 @@
 //! crate builds with opt-level "s", and the attribute is only stable from rustc 1.101, the host
 //! tests also build on older stable).
 
+use core::ops::Range;
+
 use crate::fft::Window;
 use crate::meas_stream::code;
 use crate::take::{ARENA_POINTS, FftSize};
@@ -184,25 +186,12 @@ const fn q16(a: f64) -> i64 {
 /// Matlab flattopwin coefficients (as the reference model FLATTOP) in Q16.
 const FLATTOP_Q16: [i64; 5] =
     [q16(0.21557895), q16(0.41663158), q16(0.277263158), q16(0.083578947), q16(0.006947368)];
-/// `weight` sums the FlatTop terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below 2^31.
+/// `flattop_weight` sums its terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below 2^31.
 const _: () = assert!(
     // FLATTOP_FITS_I32
     (FLATTOP_Q16[0] + FLATTOP_Q16[1] + FLATTOP_Q16[2] + FLATTOP_Q16[3] + FLATTOP_Q16[4]) * 32768
         < 1 << 31
 );
-
-/// Window weight of sample n of an N-point record in Q15 (32768 = 1; FlatTop dips slightly below 0), periodic form as
-/// ref_fft `window` (w[n] of cos(2 pi n / N)). N = a power of two, 4..=16384. Symmetric: w[N - n] == w[n] exactly
-/// (the table is mirrored per quadrant; test window_symmetric), `pre` computes each pair once.
-#[inline(always)]
-fn weight(win: Window, n: usize, n_len: usize) -> i32 {
-    let j = n * (QN / n_len);
-    match win {
-        Window::Rect => 32768,
-        Window::Hann => (32768 - cos_q(j)) >> 1,
-        Window::FlatTop => flattop_weight(j),
-    }
-}
 
 /// The FlatTop weight at the table angle j.
 #[inline(always)]
@@ -216,31 +205,25 @@ fn flattop_weight(j: usize) -> i32 {
     (acc >> 16) + ((acc >> 15) & 1)
 }
 
-/// x[n] = (w[n] x[n]) >> 8 over the whole record (N = x.len() >= 2, weight `w` symmetric: w[N - n] == w[n]); returns
-/// sum w. |w code| <= 32768 x 128: x <= 16384. n = 0 and n = N / 2 have no mirror partner; the pairs n, N - n (n =
-/// 1..N / 2) walk the two halves towards the centre (no edge test per sample). The sum is an i32 (N <= 16384 weights
-/// of |w| <= 32768 + 1 < 2^30).
-#[cfg(test)]
-fn apply_window(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
-    let half = x.len() / 2;
-    let (w0, wh) = (w(0), w(half));
-    x[0] = shr(w0 * i32::from(x[0]), 8) as i16;
-    x[half] = shr(wh * i32::from(x[half]), 8) as i16;
-    let mut sum = w0 + wh;
-    // x[N - n] = hi[half - n]. Plain index loops: a zip with a reversed iterator compiled to a per-sample iterator
-    // state machine on the device build (cycle proxy: +50 % for this loop).
-    let (lo, hi) = x.split_at_mut(half);
-    let hi = &mut hi[..half];
-    for n in 1..half {
-        let wn = w(n);
-        lo[n] = shr(wn * i32::from(lo[n]), 8) as i16;
-        hi[half - n] = shr(wn * i32::from(hi[half - n]), 8) as i16;
-        sum += 2 * wn;
-    }
-    i64::from(sum)
+/// The 8K window step in place: x[n] = shr(w[n] x[n], 8) over the whole record (N = x.len() >= 2,
+/// a power of two, w[N - n] == w[n]); returns sum w as an i32 (N <= 16384 weights of |w| <= 32768 +
+/// 1). n = 0 and n = N / 2 (weights `w0`, `wh`) have no mirror partner; `pairs` gets the two halves
+/// of x and runs the pairs n, N - n (n = 1..N / 2) with `window_pairs`: one weight serves two
+/// samples, which the loads cannot do (their pops come in stream order).
+#[inline(always)]
+fn window_in_place(
+    x: &mut [i16],
+    w0: i32,
+    wh: i32,
+    pairs: impl FnOnce(&mut [i16], &mut [i16]) -> i32,
+) -> i64 {
+    let (lo, hi) = x.split_at_mut(x.len() / 2);
+    lo[0] = shr(w0 * i32::from(lo[0]), 8) as i16;
+    hi[0] = shr(wh * i32::from(hi[0]), 8) as i16;
+    i64::from(w0 + wh + pairs(lo, hi))
 }
 
-/// `apply_window` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample. Two samples per 32-bit
+/// `window_in_place` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample. Two samples per 32-bit
 /// word, four words per step: the low 16 bits of x << 7 are the sample's bits 8..0 at 15..7, so both halves of the
 /// word take one mask and one shift (bit for bit the per-sample form; test rect_window_words_equal_samples).
 #[inline(always)]
@@ -268,42 +251,38 @@ fn apply_window_rect(x: &mut [i16]) -> i64 {
     32768 * n as i64
 }
 
-/// `apply_window` with the Hann weights w[n] = (32768 - cos(2 pi n / N)) >> 1 = weight(Hann, n, N); N = x.len() a
-/// power of two, 2..=QN. The pairs n, N - n in two runs, one per table quadrant of the cosine (n <= N / 4: T[QUARTER -
-/// j], above: -T[j - QUARTER], j = n QN / N), so no quadrant test per pair; the table index is in 0..QUARTER in both
-/// runs (masked: no bound test either).
+/// `window_in_place` with the Hann weights w[n] = (32768 - cos(2 pi n / N)) >> 1; N = x.len() a
+/// power of two, 2..=QN. The pairs in two runs, one per table quadrant of the cosine (n <= N / 4:
+/// T[QUARTER - j], above: -T[j - QUARTER], j = n QN / N), so no quadrant test per pair; the table
+/// index is in 0..QUARTER in both runs (masked: no bound test either).
 #[inline(always)]
 fn apply_window_hann(x: &mut [i16]) -> i64 {
     let half = x.len() / 2;
     let st = QN / x.len();
-    let (w0, wh) = ((32768 - cos_first_half(0)) >> 1, (32768 - cos_first_half(half * st)) >> 1);
-    x[0] = shr(w0 * i32::from(x[0]), 8) as i16;
-    x[half] = shr(wh * i32::from(x[half]), 8) as i16;
-    let (lo, hi) = x.split_at_mut(half);
-    let hi = &mut hi[..half];
     let t = |j: usize| i32::from(SIN_Q[..QUARTER][j & (QUARTER - 1)]);
     let quarter = half / 2;
-    let sum = w0
-        + wh
-        + window_pairs(lo, hi, 1, quarter + 1, |n| (32768 - t(QUARTER - n * st)) >> 1)
-        + window_pairs(lo, hi, quarter + 1, half, |n| (32768 + t(n * st - QUARTER)) >> 1);
-    i64::from(sum)
+    let (w0, wh) = ((32768 - cos_first_half(0)) >> 1, (32768 - cos_first_half(half * st)) >> 1);
+    window_in_place(x, w0, wh, |lo, hi| {
+        window_pairs(lo, hi, 1..quarter + 1, |n| (32768 - t(QUARTER - n * st)) >> 1)
+            + window_pairs(lo, hi, quarter + 1..half, |n| (32768 + t(n * st - QUARTER)) >> 1)
+    })
 }
 
-/// The mirror pairs n, N - n of `apply_window` for n in `from..to` (inside 1..N / 2; lo = x[..N / 2], hi = x[N / 2..],
-/// x[N - n] = hi[N / 2 - n]); returns the sum of their weights.
+/// The mirror pairs n, N - n of `window_in_place` for n in `run` (inside 1..N / 2; lo = x[..N / 2],
+/// hi = x[N / 2..], x[N - n] = hi[N / 2 - n]); returns the sum of their weights. A plain index
+/// loop: a zip with a reversed iterator compiles to an iterator state machine per sample on the
+/// device build (cycle proxy: +50 % for this loop).
 #[inline(always)]
 fn window_pairs(
     lo: &mut [i16],
     hi: &mut [i16],
-    from: usize,
-    to: usize,
+    run: Range<usize>,
     w: impl Fn(usize) -> i32,
 ) -> i32 {
     let half = lo.len().min(hi.len());
     let (lo, hi) = (&mut lo[..half], &mut hi[..half]);
     let mut sum = 0;
-    for n in from.max(1)..to.min(half) {
+    for n in run.start.max(1)..run.end.min(half) {
         let wn = w(n);
         lo[n] = shr(wn * i32::from(lo[n]), 8) as i16;
         hi[half - n] = shr(wn * i32::from(hi[half - n]), 8) as i16;
@@ -313,7 +292,7 @@ fn window_pairs(
 }
 
 /// cos(2 pi j / QN) in Q15 for j <= 2 QUARTER (the first half period: one table read, the sign from the quadrant),
-/// = cos_q(j) (test cos_first_half_equals_cos_q).
+/// = cos_q(j) (test pre_twiddles_equal_cos_sin).
 #[inline(always)]
 fn cos_first_half(j: usize) -> i32 {
     debug_assert!(j <= 2 * QUARTER);
@@ -325,57 +304,140 @@ fn cos_first_half(j: usize) -> i32 {
     }
 }
 
-/// 4-way first stage, read `r` of 4 (N = 4 x M points of a real record x, M = `y.len()`): y_r[m] +=
-/// sum_q (-j)^(q r) (w[n] x[n] >> 10), n = m + q M; then X[4k + r] = DFT_M(y_r[m] W_N^(m r))[k] /
-/// 32 (Rect: exactly 32 x code).
-/// `x` = FIFO pops (meas_stream::code: low byte = signed code) of elements `first..first + x.len()`
-/// of the read (stream order n = q M + m), in stream order: the pop of q = 0 sets its point (`y`
-/// needs no zeroing before read r), the pops of q = 1..3 add to it. |terms| <= 4096, at most 4 per
-/// point: no overflow in i16. Returns the sum of the weights used, Q15.
-#[cfg_attr(target_os = "none", optimize(speed))]
-fn dif4_add(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: Window) -> i64 {
-    let m_len = y.len();
-    let end = first + x.len();
-    let mut sum_w = 0i64;
-    let mut n = first;
-    while n < end {
-        // One segment = the pops of one q (n = q M + m): (q r) mod 4 fixes the component and the sign for all of it.
-        let (q, m0) = (n / m_len, n % m_len);
-        let len = (m_len - m0).min(end - n);
-        // the sign as a factor +-1: -shr(v, 10) = shr(-v, 10) (shr is sign-symmetric), so it rides on the product
-        // (one multiply per pop; as a flag the out-of-line loops tested it per pop: +2 cycles)
-        let (component, sign) = match (q * r as usize) % 4 {
+/// What one 16K read makes of the pops of one quarter of the record: pop n goes to point n mod
+/// y.len() of the arena as the term shr(w[n] code, SHIFT).
+trait QuarterTerms: Copy {
+    type Point;
+    const SHIFT: u32;
+    /// The pops of the first SET_QUARTERS quarters set their points (y.len() pops: the arena needs
+    /// no zeroing), the later ones add to them.
+    const SET_QUARTERS: usize;
+    /// +1 or -1. It rides on the product (shr is sign-symmetric): as a flag it is a test per pop.
+    fn sign(self) -> i32;
+    fn set(point: &mut Self::Point, term: i16);
+    fn add(self, point: &mut Self::Point, term: i16);
+}
+
+/// Read 0 (`fold2_add`): a point is one sample of the folded record.
+#[derive(Clone, Copy)]
+struct Fold2;
+
+impl QuarterTerms for Fold2 {
+    type Point = i16;
+    const SHIFT: u32 = 8;
+    const SET_QUARTERS: usize = 2;
+    #[inline(always)]
+    fn sign(self) -> i32 {
+        1
+    }
+    #[inline(always)]
+    fn set(point: &mut i16, term: i16) {
+        *point = term;
+    }
+    #[inline(always)]
+    fn add(self, point: &mut i16, term: i16) {
+        *point += term;
+    }
+}
+
+/// Read 1 (`dif4_add`): quarter q adds (-j)^q times its term to a complex point.
+#[derive(Clone, Copy)]
+struct Dif4 {
+    /// 0 = re, 1 = im
+    component: usize,
+    sign: i32,
+}
+
+impl Dif4 {
+    #[inline(always)]
+    fn of_quarter(q: usize) -> Dif4 {
+        let (component, sign) = match q {
             0 => (0, 1),
             1 => (1, -1),
             2 => (0, -1),
             _ => (1, 1),
         };
-        let (xs, ys) = (&x[n - first..][..len], &mut y[m0..m0 + len]);
-        // One function per window (no window test per pop; each with its own registers and frame: inlined here,
-        // a change of one window's loop cost the Hann loop 2 cycles per pop in the cycle proxy). On the 16K record
-        // (N = QN: the table angle of sample n = q QUARTER + m is n itself) the Hann cosine is a walk along the
-        // table (`hann_segment`).
-        let table_walk = 4 * m_len == QN;
+        Dif4 { component, sign }
+    }
+}
+
+impl QuarterTerms for Dif4 {
+    type Point = [i16; 2];
+    const SHIFT: u32 = 10;
+    const SET_QUARTERS: usize = 1;
+    #[inline(always)]
+    fn sign(self) -> i32 {
+        self.sign
+    }
+    #[inline(always)]
+    fn set(point: &mut [i16; 2], term: i16) {
+        *point = [term, 0];
+    }
+    #[inline(always)]
+    fn add(self, point: &mut [i16; 2], term: i16) {
+        point[self.component] += term;
+    }
+}
+
+/// The pops `first..first + x.len()` of a 16K record in stream order (`x` = FIFO pops,
+/// meas_stream::code: low byte = signed code) onto the points `y`, one piece per record quarter of
+/// `quarter` samples with the terms of `terms(q)`. One function per window, so no window test per
+/// pop and each loop with its own registers and frame. Hann and FlatTop: `quarter` = QUARTER, N =
+/// QN, so the table angle of sample n is n and a quarter is one quadrant of the cosine. Returns the
+/// sum of the weights used, Q15.
+#[inline(always)]
+fn load_quarters<T: QuarterTerms>(
+    first: usize,
+    x: &[u16],
+    y: &mut [T::Point],
+    quarter: usize,
+    win: Window,
+    terms: impl Fn(usize) -> T,
+) -> i64 {
+    debug_assert!(quarter == QUARTER || matches!(win, Window::Rect));
+    let end = first + x.len();
+    let mut sum_w = 0i64;
+    let mut n = first;
+    while n < end {
+        let (q, m0) = (n / quarter, n % y.len());
+        let len = (quarter - n % quarter).min(end - n);
+        let (xs, ys) = (&x[n - first..][..len], &mut y[m0..][..len]);
+        let t = terms(q);
         let seg = match win {
-            Window::Rect => rect_segment(xs, ys, component, sign, q == 0),
-            Window::Hann if table_walk => hann_segment(xs, ys, component, sign, q, m0),
-            Window::Hann => dif4_first_or_add(q == 0, xs, ys, component, sign, |i| {
-                weight(Window::Hann, n + i, 4 * m_len)
-            }),
-            Window::FlatTop => flattop_segment(
-                xs,
-                ys,
-                component,
-                sign,
-                q == 0,
-                n * (QN / (4 * m_len)),
-                QN / (4 * m_len),
-            ),
+            Window::Rect => rect_segment(t, xs, ys, q < T::SET_QUARTERS),
+            Window::Hann => hann_segment(t, xs, ys, n),
+            Window::FlatTop => flattop_segment(t, xs, ys, n),
         };
         sum_w += i64::from(seg);
         n += len;
     }
     sum_w
+}
+
+/// 16K read 0: the even bins X[2k] = sum_m z[m] W_8192^(k m) of the 16K record are the 8K real FFT
+/// of the folded record z[m] = (w x)[m] + (w x)[m + 8192], m < 8192. The pops accumulate z in the
+/// 8K layout (flat arena element m = part m % 2 of point m / 2, arena = 128 w code as the 8K pre);
+/// the 8K path then runs without its window step. |z| <= 32768 (code -128..=127): Rect 128 (code +
+/// code') in -32768..=32512; Hann w + w' <= 32768 + 1; FlatTop |w| + |w'| <= 1.0012 x 32768.
+/// Returns the 16K sum_w.
+#[cfg_attr(target_os = "none", optimize(speed))]
+fn fold2_add(first: usize, x: &[u16], z: &mut [i16], win: Window) -> i64 {
+    debug_assert!(z.len() == 2 * QUARTER);
+    load_quarters(first, x, z, QUARTER, win, |_| Fold2)
+}
+
+/// 16K read 1, the first stage of a 4-way split of a real record x of N = 4 POINTS samples: y[m] =
+/// sum_q (-j)^q (w[n] x[n] >> 10), n = m + q POINTS; then X[4k + 1] = DFT(y[m] W_N^m)[k] / 32
+/// (Rect: exactly 32 x code). The firmware's POINTS is M. |terms| <= 4096, at most 4 per point: no
+/// overflow in i16.
+#[cfg_attr(target_os = "none", optimize(speed))]
+fn dif4_add<const POINTS: usize>(
+    first: usize,
+    x: &[u16],
+    y: &mut [[i16; 2]; POINTS],
+    win: Window,
+) -> i64 {
+    load_quarters(first, x, y, POINTS, win, Dif4::of_quarter)
 }
 
 /// cos_q(k (j + dj i)) as a table walk: (sign, first index, index step per i) with cos = sign x SIN_Q[first + step i]
@@ -396,11 +458,12 @@ fn cos_walk(k: usize, j: usize, dj: usize) -> (i32, isize, isize) {
 /// Weights per `flattop_weights` call of the FlatTop loops (the fw's pop pieces are 64 long).
 const FLATTOP_BLOCK: usize = 64;
 
-/// w[i] = the FlatTop weight at the table angle j0 + dj i (dj >= 1): = weight(FlatTop, n, N) for j0 = n QN / N, dj =
-/// QN / N, the same i32 sum and rounding (test flattop_weights_equal_weight). The block is cut where the angle of a
-/// term k = 1..4 enters its next table quadrant; inside a piece each cosine is a walk along the table (`cos_walk`)
-/// with its sign folded into the coefficient, two terms per loop (four walks in one loop ran out of registers on the
-/// device build: the per-sample form cost ~75 cycles per weight in the cycle proxy, this one ~30).
+/// w[i] = flattop_weight(j0 + dj i), dj >= 1, the same i32 sum and rounding (test
+/// flattop_weights_equal_weight); for an N-point record j0 = n QN / N, dj = QN / N. The block is
+/// cut where the angle of a term k = 1..4 enters its next table quadrant; inside a piece each
+/// cosine is a walk along the table (`cos_walk`) with its sign folded into the coefficient, two
+/// terms per loop (four walks in one loop run out of registers on the device build: the per-sample
+/// form costs ~75 cycles per weight in the cycle proxy, this one ~30).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
 fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
@@ -424,7 +487,7 @@ fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
         let piece = &mut w[done..done + len];
         let (w1, w2, w3, w4) =
             (cos_walk(1, j, dj), cos_walk(2, j, dj), cos_walk(3, j, dj), cos_walk(4, j, dj));
-        // the terms of `weight`: a0 cos 0 - a1 cos j + a2 cos 2j - a3 cos 3j + a4 cos 4j (partial sums inside
+        // the terms of `flattop_weight`: a0 cos 0 - a1 cos j + a2 cos 2j - a3 cos 3j + a4 cos 4j (partial sums inside
         // FLATTOP_FITS_I32)
         let (c1, c2, c3, c4) = (-a(1) * w1.0, a(2) * w2.0, -a(3) * w3.0, a(4) * w4.0);
         flattop_terms(piece, false, c1, (w1.1, w1.2), c2, (w2.1, w2.2));
@@ -434,7 +497,8 @@ fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
 }
 
 /// Two terms of `flattop_weights` on a piece: out[i] = a0 cos 0 + ca T[ia] + cb T[ib] (first pair), or out[i] =
-/// round(out[i] + ca T[ia] + cb T[ib]) (`last` pair; `weight`'s rounding), the table indices walking by their steps.
+/// round(out[i] + ca T[ia] + cb T[ib]) (`last` pair; the rounding of
+/// `flattop_weight`), the table indices walking by their steps.
 /// A function of its own: its loops hold two walks (index, step, coefficient) in registers; inlined into
 /// `flattop_weights` the device build kept them on the stack (cycle proxy: 73 cycles per weight).
 #[inline(never)]
@@ -468,291 +532,129 @@ fn flattop_terms(
     }
 }
 
-/// `apply_window` with the FlatTop weights (`flattop_weights`, a block of FLATTOP_BLOCK pairs n, N - n at a time);
-/// N = x.len() a power of two, 2..=QN. A function of its own: the weight block stays out of `compute`'s frame.
+/// `window_in_place` with the FlatTop weights (`flattop_weights`, a block of FLATTOP_BLOCK pairs at
+/// a time); N = x.len() a power of two, 2..=QN. A function of its own: the weight block stays out
+/// of `compute`'s frame.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
 fn apply_window_flattop(x: &mut [i16]) -> i64 {
-    let half = x.len() / 2;
     let dj = QN / x.len();
-    let mut buf = [0i32; FLATTOP_BLOCK];
-    let (lo, hi) = x.split_at_mut(half);
-    let hi = &mut hi[..half];
-    let (mut sum, mut n0) = (0i32, 0);
-    while n0 <= half {
-        let l = (half + 1 - n0).min(FLATTOP_BLOCK);
-        flattop_weights(n0 * dj, dj, &mut buf[..l]);
-        for (i, &wn) in buf[..l].iter().enumerate() {
-            let n = n0 + i;
-            if n == 0 || n == half {
-                // x[0] = lo[0], x[N / 2] = hi[0]: no mirror partner
-                let p = if n == 0 { &mut lo[0] } else { &mut hi[0] };
-                *p = shr(wn * i32::from(*p), 8) as i16;
-                sum += wn;
-            } else {
-                lo[n] = shr(wn * i32::from(lo[n]), 8) as i16;
-                hi[half - n] = shr(wn * i32::from(hi[half - n]), 8) as i16;
-                sum += 2 * wn;
-            }
+    window_in_place(x, flattop_weight(0), flattop_weight(QN / 2), |lo, hi| {
+        let half = lo.len();
+        let mut buf = [0i32; FLATTOP_BLOCK];
+        let (mut sum, mut n0) = (0, 1);
+        while n0 < half {
+            let l = (half - n0).min(FLATTOP_BLOCK);
+            flattop_weights(n0 * dj, dj, &mut buf[..l]);
+            sum += window_pairs(lo, hi, n0..n0 + l, |n| buf[(n - n0) % FLATTOP_BLOCK]);
+            n0 += l;
         }
-        n0 += l;
-    }
-    i64::from(sum)
+        sum
+    })
 }
 
-/// `dif4_segment` with the Hann weights of the 16K record, points m0.. of quarter q: = weight(Hann, q M + m, QN)
-/// (test dif4_add_segments_equal_per_sample), the cosine read along the table (`cos_walk`, k = 1: one quadrant per
-/// quarter, so no cut inside a segment). The walk is a slice of the table as long as the segment (read forwards or
-/// backwards: no table bound test per pop), one loop per sign and direction = per quarter of the record.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))]
-fn hann_segment(
+/// One segment of `load_quarters`: the pops `x` onto their points `y`, weight of pop i = `w(i)`;
+/// returns the sum of the weights (i32: at most QUARTER weights of |w| <= 32768 + 1). `set`: a
+/// quarter below SET_QUARTERS (sign +1).
+#[inline(always)]
+fn add_segment<T: QuarterTerms>(
+    t: T,
     x: &[u16],
-    y: &mut [[i16; 2]],
-    component: usize,
-    sign: i32,
-    q: usize,
-    m0: usize,
+    y: &mut [T::Point],
+    set: bool,
+    w: impl Fn(usize) -> i32,
 ) -> i32 {
-    debug_assert!(q < 4);
+    let mut sum = 0i32;
+    // index loops over the common length: a weight read from a slice of that length
+    // (`hann_segment`) needs no bound test
     let n = x.len().min(y.len());
     let (x, y) = (&x[..n], &mut y[..n]);
-    let (cos_sign, first, step) = cos_walk(1, q * QUARTER + m0, 1);
-    let first = first as usize;
-    // one loop per sign of the cosine (as a factor in the loop it cost a multiply and a stack slot on the device build)
-    if step < 0 {
-        // T[first - i] = down[n - 1 - i]
-        let down = &SIN_Q[first + 1 - n..][..n];
-        if cos_sign > 0 {
-            // quadrant 0 = quarter 0 of the record: the first pops of each point
-            dif4_segment::<true>(x, y, 0, 1, |i| (32768 - i32::from(down[n - 1 - i])) >> 1)
-        } else {
-            dif4_segment::<false>(x, y, component, sign, |i| {
-                (32768 + i32::from(down[n - 1 - i])) >> 1
-            })
+    if set {
+        for i in 0..n {
+            let w = w(i);
+            sum += w;
+            T::set(&mut y[i], shr(w * i32::from(code(x[i])), T::SHIFT) as i16);
         }
     } else {
-        let up = &SIN_Q[first..][..n];
-        if cos_sign > 0 {
-            dif4_segment::<false>(x, y, component, sign, |i| (32768 - i32::from(up[i])) >> 1)
-        } else {
-            dif4_segment::<false>(x, y, component, sign, |i| (32768 + i32::from(up[i])) >> 1)
+        for i in 0..n {
+            let w = w(i);
+            sum += w;
+            t.add(&mut y[i], shr(w * i32::from(code(x[i])) * t.sign(), T::SHIFT) as i16);
         }
     }
+    sum
 }
 
-/// `dif4_segment` with the Rect weight 32768: shr(32768 code, 10) = 32 code exactly (no rounding step per pop);
-/// `first` = the segment of q = 0 (SET).
+/// `add_segment` with the Rect weight 32768: shr(32768 code, SHIFT) = (32768 >> SHIFT) code exactly
+/// (no rounding step per pop).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn rect_segment(x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, first: bool) -> i32 {
+fn rect_segment<T: QuarterTerms>(t: T, x: &[u16], y: &mut [T::Point], set: bool) -> i32 {
     let n = x.len().min(y.len());
     let pops = x[..n].iter().zip(&mut y[..n]);
-    if first {
-        for (&v, acc) in pops {
-            *acc = [i16::from(code(v)) * 32, 0];
+    if set {
+        for (&v, point) in pops {
+            T::set(point, i16::from(code(v)) * (32768 >> T::SHIFT) as i16);
         }
     } else {
-        let scale = 32 * sign as i16;
-        for (&v, acc) in pops {
-            acc[component] += i16::from(code(v)) * scale;
+        let scale = ((32768 >> T::SHIFT) * t.sign()) as i16;
+        for (&v, point) in pops {
+            t.add(point, i16::from(code(v)) * scale);
         }
     }
     32768 * n as i32
 }
 
-/// `dif4_segment` with the FlatTop weights of the table angles j0 + dj i: the weights of a block from
-/// `flattop_weights`, then the block's pops. A function of its own: the weight block stays out of `load`'s frame.
+/// `add_segment` with the Hann weights (32768 - cos(2 pi n / QN)) >> 1 from sample `n0` of the 16K
+/// record on, inside one quarter. The cosine is a walk along the table (`cos_walk`) = a slice of it
+/// as long as the segment, read forwards or backwards: no table bound test per pop. One loop per
+/// quarter: as a factor in the loop the sign costs a multiply and a stack slot on the device build.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn flattop_segment(
-    x: &[u16],
-    y: &mut [[i16; 2]],
-    component: usize,
-    sign: i32,
-    first: bool,
-    j0: usize,
-    dj: usize,
-) -> i32 {
-    let len = x.len().min(y.len());
-    let mut buf = [0i32; FLATTOP_BLOCK];
-    let (mut sum, mut done) = (0, 0);
-    while done < len {
-        let l = (len - done).min(FLATTOP_BLOCK);
-        flattop_weights(j0 + done * dj, dj, &mut buf[..l]);
-        sum += dif4_first_or_add(
-            first,
-            &x[done..done + l],
-            &mut y[done..done + l],
-            component,
-            sign,
-            |i| buf[i % FLATTOP_BLOCK],
-        );
-        done += l;
-    }
-    sum
-}
-
-/// `dif4_segment` of a segment of q = 0 (`first`: component 0, not negated) or of a later q.
-#[inline(always)]
-fn dif4_first_or_add(
-    first: bool,
-    x: &[u16],
-    y: &mut [[i16; 2]],
-    component: usize,
-    sign: i32,
-    w: impl Fn(usize) -> i32,
-) -> i32 {
-    if first {
-        dif4_segment::<true>(x, y, 0, 1, &w)
-    } else {
-        dif4_segment::<false>(x, y, component, sign, &w)
-    }
-}
-
-/// One segment of `dif4_add` (the pops `x` of one q onto their points `y`, weight of pop i = `w(i)`, `sign` = +-1):
-/// acc[component] += shr(sign w code, 10); returns the sum of the weights (i32: at most M = 4096 weights of |w| <=
-/// 32768 + 1). SET = the segment of q = 0 (the first pops of its points; component 0, sign 1): the point becomes
-/// [term, 0], whatever it held.
-#[inline(always)]
-fn dif4_segment<const SET: bool>(
-    x: &[u16],
-    y: &mut [[i16; 2]],
-    component: usize,
-    sign: i32,
-    w: impl Fn(usize) -> i32,
-) -> i32 {
-    let mut sum = 0i32;
-    // index loop over the common length: a weight read from a slice of that length (`hann_segment`) needs no bound
-    // test (the zip + enumerate form kept one per pop for the forward table walk)
+fn hann_segment<T: QuarterTerms>(t: T, x: &[u16], y: &mut [T::Point], n0: usize) -> i32 {
     let n = x.len().min(y.len());
     let (x, y) = (&x[..n], &mut y[..n]);
-    for i in 0..n {
-        let w = w(i);
-        sum += w;
-        let term = shr(w * i32::from(code(x[i])) * sign, 10) as i16;
-        if SET {
-            y[i] = [term, 0];
-        } else {
-            y[i][component] += term;
-        }
-    }
-    sum
-}
-
-/// 16K read 0: the even bins X[2k] = sum_m z[m] W_8192^(k m) of the 16K record are the 8K real FFT of the folded
-/// record z[m] = (w x)[m] + (w x)[m + 8192], m < 8192. The pops accumulate z in the 8K layout (flat arena element m =
-/// part m % 2 of point m / 2, arena = 128 w code as the 8K pre: one term = shr(w code, 8)); the 8K path then runs
-/// without its window step. `x` = the pops `first..first + x.len()` of the record in stream order: those of n < 8192
-/// set their element (no zeroing), the others add. |z| <= 32768 (code -128..=127): Rect 128 (code + code') in
-/// -32768..=32512; Hann w + w' <= 32768 + 1; FlatTop |w| + |w'| <= 1.0012 x 32768. Returns the sum of the weights used
-/// (Q15, the 16K sum_w).
-#[cfg_attr(target_os = "none", optimize(speed))]
-fn fold2_add(first: usize, x: &[u16], z: &mut [i16], win: Window) -> i64 {
-    debug_assert!(z.len() == 2 * QUARTER);
-    let half = 2 * QUARTER;
-    let end = first + x.len();
-    let mut sum_w = 0i64;
-    let mut n = first;
-    while n < end {
-        // one segment per record quarter (N = QN: the table angle of sample n is n, one cosine quadrant per quarter)
-        let len = (QUARTER - n % QUARTER).min(end - n);
-        let set = n < half;
-        let (xs, zs) = (&x[n - first..][..len], &mut z[n % half..][..len]);
-        let seg = match win {
-            Window::Rect => fold_rect(xs, zs, set),
-            Window::Hann => fold_hann(xs, zs, n),
-            Window::FlatTop => fold_flattop(xs, zs, set, n),
-        };
-        sum_w += i64::from(seg);
-        n += len;
-    }
-    sum_w
-}
-
-/// `fold_segment` with the Rect weight 32768: shr(32768 code, 8) = 128 code exactly.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))]
-fn fold_rect(x: &[u16], z: &mut [i16], set: bool) -> i32 {
-    let n = x.len().min(z.len());
-    let pops = x[..n].iter().zip(&mut z[..n]);
-    if set {
-        for (&v, acc) in pops {
-            *acc = i16::from(code(v)) * 128;
-        }
-    } else {
-        for (&v, acc) in pops {
-            *acc += i16::from(code(v)) * 128;
-        }
-    }
-    32768 * n as i32
-}
-
-/// `fold_segment` with the Hann weights of the 16K record from sample n0 on (inside one quarter): = weight(Hann, n,
-/// QN) (test fold2_add_equals_per_sample), the cosine a walk along the table as `hann_segment` (quarter 0: +T
-/// backwards, 1: -T forwards, 2: -T backwards, 3: +T forwards; quarters 0-1 set, 2-3 add).
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))]
-fn fold_hann(x: &[u16], z: &mut [i16], n0: usize) -> i32 {
-    let n = x.len().min(z.len());
-    let (x, z) = (&x[..n], &mut z[..n]);
     let (_, first, _) = cos_walk(1, n0, 1);
     let first = first as usize;
+    let set = |q: usize| q < T::SET_QUARTERS;
+    let up = || &SIN_Q[first..][..n];
+    let down = || &SIN_Q[first + 1 - n..][..n]; // read from its end
     match (n0 / QUARTER) & 3 {
         0 => {
-            let down = &SIN_Q[first + 1 - n..][..n];
-            fold_segment::<true>(x, z, |i| (32768 - i32::from(down[n - 1 - i])) >> 1)
+            let cos = down();
+            add_segment(t, x, y, set(0), |i| (32768 - i32::from(cos[n - 1 - i])) >> 1)
         }
         1 => {
-            let up = &SIN_Q[first..][..n];
-            fold_segment::<true>(x, z, |i| (32768 + i32::from(up[i])) >> 1)
+            let cos = up();
+            add_segment(t, x, y, set(1), |i| (32768 + i32::from(cos[i])) >> 1)
         }
         2 => {
-            let down = &SIN_Q[first + 1 - n..][..n];
-            fold_segment::<false>(x, z, |i| (32768 + i32::from(down[n - 1 - i])) >> 1)
+            let cos = down();
+            add_segment(t, x, y, set(2), |i| (32768 + i32::from(cos[n - 1 - i])) >> 1)
         }
         _ => {
-            let up = &SIN_Q[first..][..n];
-            fold_segment::<false>(x, z, |i| (32768 - i32::from(up[i])) >> 1)
+            let cos = up();
+            add_segment(t, x, y, set(3), |i| (32768 - i32::from(cos[i])) >> 1)
         }
     }
 }
 
-/// `fold_segment` with the FlatTop weights of the table angles j0.. (blocks of `flattop_weights`, as
-/// `flattop_segment`).
+/// `add_segment` with the FlatTop weights from sample `n0` of the 16K record on: the weights of a
+/// block from `flattop_weights`, then the block's pops. A function of its own: the weight block
+/// stays out of `load`'s frame.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn fold_flattop(x: &[u16], z: &mut [i16], set: bool, j0: usize) -> i32 {
-    let len = x.len().min(z.len());
+fn flattop_segment<T: QuarterTerms>(t: T, x: &[u16], y: &mut [T::Point], n0: usize) -> i32 {
+    let len = x.len().min(y.len());
+    let set = n0 / QUARTER < T::SET_QUARTERS;
     let mut buf = [0i32; FLATTOP_BLOCK];
     let (mut sum, mut done) = (0, 0);
     while done < len {
         let l = (len - done).min(FLATTOP_BLOCK);
-        flattop_weights(j0 + done, 1, &mut buf[..l]);
-        let (xs, zs, w) =
-            (&x[done..done + l], &mut z[done..done + l], |i: usize| buf[i % FLATTOP_BLOCK]);
-        sum += if set { fold_segment::<true>(xs, zs, w) } else { fold_segment::<false>(xs, zs, w) };
+        flattop_weights(n0 + done, 1, &mut buf[..l]);
+        let (xs, ys) = (&x[done..done + l], &mut y[done..done + l]);
+        sum += add_segment(t, xs, ys, set, |i| buf[i % FLATTOP_BLOCK]);
         done += l;
-    }
-    sum
-}
-
-/// One segment of `fold2_add`: z[i] (SET: =, else +=) shr(w(i) code, 8); returns the sum of the weights (i32: at most
-/// QUARTER weights of |w| <= 32768 + 1).
-#[inline(always)]
-fn fold_segment<const SET: bool>(x: &[u16], z: &mut [i16], w: impl Fn(usize) -> i32) -> i32 {
-    let mut sum = 0i32;
-    let n = x.len().min(z.len());
-    let (x, z) = (&x[..n], &mut z[..n]);
-    for i in 0..n {
-        let w = w(i);
-        sum += w;
-        let term = shr(w * i32::from(code(x[i])), 8) as i16;
-        if SET {
-            z[i] = term;
-        } else {
-            z[i] += term;
-        }
     }
     sum
 }
@@ -1401,7 +1303,7 @@ impl Run {
                 self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win);
             }
             FftSize::K16 => {
-                dif4_add(read, first, pops, arena, self.win);
+                dif4_add(first, pops, arena, self.win);
             }
         }
     }
