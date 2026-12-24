@@ -47,10 +47,10 @@ impl Rig {
     pub(crate) fn cursor(&self, f: Field) -> Option<i32> {
         self.ui.cursor(&self.s, f)
     }
-    pub(crate) fn limit_refused(&self) -> Option<(i64, Option<u16>)> {
+    pub(crate) fn limit_refused(&self) -> Option<(u32, Option<u16>)> {
         self.ui.limit_refused(&self.s)
     }
-    pub(crate) fn offset_limit_refused(&self) -> Option<i64> {
+    pub(crate) fn offset_limit_refused(&self) -> Option<u32> {
         self.ui.offset_limit_refused(&self.s)
     }
     pub(crate) fn freq_limit_refused(&self) -> Option<FreqLimit> {

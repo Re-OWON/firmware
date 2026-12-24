@@ -362,13 +362,13 @@ impl GenUi {
 
     /// Up on the Amplitude field refused by the limit by the last key: (largest amplitude in mV, the load in Ohm; None
     /// = High Z). Offset, Freq and Period: `offset_limit_refused`, `freq_limit_refused`.
-    pub fn limit_refused(&self, s: &GenSettings) -> Option<(i64, Option<u16>)> {
+    pub fn limit_refused(&self, s: &GenSettings) -> Option<(u32, Option<u16>)> {
         (self.refused == Clip::Ampl).then(|| (s.ampl_max(), s.load_ohm()))
     }
 
     /// Up / Down on the Offset field cut short or refused by the level limit by the last key: the largest offset
     /// magnitude (mV) the amplitude leaves (peak - amplitude / 2).
-    pub fn offset_limit_refused(&self, s: &GenSettings) -> Option<i64> {
+    pub fn offset_limit_refused(&self, s: &GenSettings) -> Option<u32> {
         (self.refused == Clip::Offset).then(|| s.offset_room())
     }
 

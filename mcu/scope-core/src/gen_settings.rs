@@ -125,7 +125,7 @@ pub fn load_gate(loading: bool, before: &GenSettings, after: &GenSettings) -> Lo
 }
 
 /// Smallest amplitude at the load (spec 0.01 Vpp).
-pub const AMPL_MIN_MV: i64 = 10;
+pub const AMPL_MIN_MV: i32 = 10;
 /// Open-circuit amplitude limit until the fw sets the record's (`GenCal::max_mv`): 5 Vpp (spec, see top).
 pub const DEFAULT_MAX_OC_MV: u32 = 5000;
 const PERIOD_MAX_NS: u64 = gen::NS_X_UHZ / gen::MIN_UHZ;
@@ -174,6 +174,11 @@ impl Default for GenSettings {
     fn default() -> Self {
         GenSettings::new()
     }
+}
+
+/// A level field value (mV) in 32 bits; one past them is far outside every level limit.
+fn level_mv(v: i64) -> i32 {
+    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 impl GenSettings {
@@ -269,7 +274,7 @@ impl GenSettings {
     fn put_kind(&mut self, k: Kind) {
         let was_dc = self.kind == Kind::Dc;
         let held =
-            if was_dc { self.pre_dc_ampl } else { self.ampl().min(i64::from(u16::MAX)) as u16 };
+            if was_dc { self.pre_dc_ampl } else { self.ampl().min(i32::from(u16::MAX)) as u16 };
         self.kind = k;
         if self.f_uhz > self.shape().max_uhz() {
             self.set(Field::Freq, self.f_uhz as i64); // the new shape's limit cuts the frequency; else the exact period stays
@@ -286,7 +291,7 @@ impl GenSettings {
             let o = self.get(Field::Offset);
             self.modulation.set_mode(ModMode::Off);
             self.modulation.set_noise(0);
-            self.put_levels(AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
+            (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
             self.set(Field::Offset, o);
         }
     }
@@ -343,7 +348,7 @@ impl GenSettings {
             Shape::Sine | Shape::Square { .. } | Shape::Dc => {}
         }
         // centred first, so the amplitude has its full range; then the offset moves within the limits
-        self.put_levels(AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
+        (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
         self.reclamp_levels();
         self.set(Field::Ampl, i64::from(g.ampl_mv));
         self.set(Field::Offset, i64::from(g.offset_mv));
@@ -392,20 +397,21 @@ impl GenSettings {
     }
 
     /// Half the largest amplitude at the load (mV).
-    pub fn peak_mv(&self) -> i64 {
-        let oc = i64::from(self.max_oc_mv());
+    pub fn peak_mv(&self) -> i32 {
+        let oc = self.max_oc_mv();
         let at_load = if self.high_z {
             oc
         } else {
-            oc * i64::from(self.ohm) / (i64::from(self.ohm) + i64::from(gen::SOURCE_OHM))
+            // max_oc_mv is at most a u16, OHM_MAX 10 000: the product fits 32 bits
+            oc * u32::from(self.ohm) / (u32::from(self.ohm) + u32::from(gen::SOURCE_OHM))
         };
-        at_load / 2
+        (at_load / 2) as i32
     }
     /// Clamp the levels to +-`peak_mv` (it moves with the modulation's reach too: `set_mod`).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn reclamp_levels(&mut self) {
         let p = self.peak_mv();
-        let (hi, lo) = self.levels();
+        let (hi, lo) = (self.hi_mv, self.lo_mv);
         let (mut hi, mut lo) = (hi.min(p), lo.max(-p));
         if hi - lo < AMPL_MIN_MV {
             lo = hi - AMPL_MIN_MV;
@@ -414,40 +420,30 @@ impl GenSettings {
                 hi = -p + AMPL_MIN_MV;
             }
         }
-        self.put_levels(hi, lo);
-    }
-
-    /// (high, low) in mV, as the arithmetic with the `i64` field values takes them.
-    fn levels(&self) -> (i64, i64) {
-        (i64::from(self.hi_mv), i64::from(self.lo_mv))
-    }
-
-    /// Every caller has clamped the levels to `peak_mv` (below 33 V) or `SAVED_LEVEL_MAX`.
-    fn put_levels(&mut self, hi: i64, lo: i64) {
-        (self.hi_mv, self.lo_mv) = (hi as i32, lo as i32);
+        (self.hi_mv, self.lo_mv) = (hi, lo);
     }
 
     /// High - low (mV).
-    fn ampl(&self) -> i64 {
-        i64::from(self.hi_mv - self.lo_mv)
+    fn ampl(&self) -> i32 {
+        self.hi_mv - self.lo_mv
     }
 
     /// High + low: twice the offset (mV).
-    fn centre(&self) -> i64 {
-        i64::from(self.hi_mv + self.lo_mv)
+    fn centre(&self) -> i32 {
+        self.hi_mv + self.lo_mv
     }
 
     /// The largest amplitude (mV) the load and the offset leave (Field::Ampl's clamp).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn ampl_max(&self) -> i64 {
+    pub fn ampl_max(&self) -> u32 {
         // An odd centre moves one half mV to the even one (see `centre_for`), toward zero: one mV more room.
         let c = self.centre();
-        (2 * self.peak_mv() - c.abs() + (c & 1)).max(AMPL_MIN_MV)
+        (2 * self.peak_mv() - c.abs() + (c & 1)).max(AMPL_MIN_MV) as u32
     }
     /// The centre (hi + lo, half mV units) for amplitude `a`: hi and lo are whole mV, so c + a must be even. An odd c + a moves the
     /// centre by one half mV inside the shown Offset's bucket (`get`: half a mV rounds toward zero, so the bucket holds both parities):
     /// an even centre away from zero, an odd one toward zero. The shown Offset never changes and a later step undoes the move.
-    fn centre_for(c: i64, a: i64) -> i64 {
+    fn centre_for(c: i32, a: i32) -> i32 {
         if (c + a) & 1 == 0 {
             c
         } else if c & 1 == 0 {
@@ -457,8 +453,8 @@ impl GenSettings {
         }
     }
     /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2, half a mV rounded down as `get` shows it).
-    pub fn offset_room(&self) -> i64 {
-        (self.peak_mv() - (self.ampl() + 1) / 2).max(0)
+    pub fn offset_room(&self) -> u32 {
+        (self.peak_mv() - (self.ampl() + 1) / 2).max(0) as u32
     }
     /// The load in Ohm (None = High Z).
     pub fn load_ohm(&self) -> Option<u16> {
@@ -470,12 +466,12 @@ impl GenSettings {
         match f {
             Field::Freq => self.f_uhz as i64,
             Field::Period => self.period_ns as i64,
-            Field::Ampl => self.ampl(),
-            Field::High => self.levels().0,
-            Field::Low => self.levels().1,
+            Field::Ampl => i64::from(self.ampl()),
+            Field::High => i64::from(self.hi_mv),
+            Field::Low => i64::from(self.lo_mv),
             // Half a mV rounds toward zero: with whole mV levels an odd amplitude puts the centre on a half mV, and both parities of the
             // centre must show the same Offset (a 1 mV amplitude step never moves it; away from zero, 0 and an odd amplitude showed 1).
-            Field::Offset => self.centre() / 2,
+            Field::Offset => i64::from(self.centre() / 2),
             Field::Symmetry => i64::from(self.symmetry),
             Field::Duty => i64::from(self.duty),
             Field::Width => (u64::from(self.duty) * self.period_ns / 1000) as i64,
@@ -531,7 +527,7 @@ impl GenSettings {
     #[inline(always)]
     pub fn noise_uvpp(&self, k: u8) -> u32 {
         let load = if self.high_z { Load::HighZ } else { Load::Ohm(self.ohm) };
-        gen::noise_uvpp(self.cal.as_ref(), load, self.ampl(), k)
+        gen::noise_uvpp(self.cal.as_ref(), load, i64::from(self.ampl()), k)
     }
 
     /// Set the modulation mode (Mod row keys, SCPI `:MODulation:TYPE`, console `GEN MOD`): the mode only (the sweep time and
@@ -644,7 +640,7 @@ impl GenSettings {
         if b[40] > 1
             || hi.abs() > SAVED_LEVEL_MAX
             || lo.abs() > SAVED_LEVEL_MAX
-            || i64::from(hi) - i64::from(lo) < AMPL_MIN_MV
+            || hi - lo < AMPL_MIN_MV
         {
             return false;
         }
@@ -705,25 +701,23 @@ impl GenSettings {
             Field::Ampl | Field::High | Field::Low if self.kind == Kind::Dc => return false,
             Field::Ampl => {
                 let c = self.centre();
-                let a = v.clamp(AMPL_MIN_MV, self.ampl_max());
+                let a = level_mv(v).clamp(AMPL_MIN_MV, self.ampl_max() as i32);
                 let hi = (Self::centre_for(c, a) + a) / 2;
-                self.put_levels(hi, hi - a);
+                (self.hi_mv, self.lo_mv) = (hi, hi - a);
             }
             Field::High => {
-                let (_, lo) = self.levels();
-                self.put_levels(v.min(self.peak_mv()).max(lo + AMPL_MIN_MV), lo);
+                self.hi_mv = level_mv(v).min(self.peak_mv()).max(self.lo_mv + AMPL_MIN_MV);
             }
             Field::Low => {
-                let (hi, _) = self.levels();
-                self.put_levels(hi, v.max(-self.peak_mv()).min(hi - AMPL_MIN_MV));
+                self.lo_mv = level_mv(v).max(-self.peak_mv()).min(self.hi_mv - AMPL_MIN_MV);
             }
             Field::Offset => {
                 let p = self.peak_mv();
-                let (hi, lo) = self.levels();
+                let (hi, lo) = (self.hi_mv, self.lo_mv);
                 let c = hi + lo;
                 // Past 3 * peak + 1 mV the shift already sits on its limit (the centre is within +-2 * peak): the cut keeps
-                // `2 * v` far from i64 overflow and gives the same result.
-                let v = v.clamp(-(4 * p + 4), 4 * p + 4);
+                // `2 * v` far from an overflow and gives the same result.
+                let v = level_mv(v).clamp(-(4 * p + 4), 4 * p + 4);
                 // The centre that shows v: with an odd amplitude it is odd, half a mV beyond v (v = 0 keeps its side).
                 let side = if v != 0 {
                     v.signum()
@@ -733,7 +727,7 @@ impl GenSettings {
                     1
                 };
                 let d = ((2 * v + (c & 1) * side - c) / 2).min(p - hi).max(-p - lo);
-                self.put_levels(hi + d, lo + d);
+                (self.hi_mv, self.lo_mv) = (hi + d, lo + d);
             }
             Field::Symmetry => self.symmetry = v.clamp(0, 1000) as u16,
             Field::Duty => self.duty = v.clamp(1, 999) as u16,
@@ -770,6 +764,9 @@ mod tests {
     use super::*;
     use crate::test_record::{TABLE, device_table};
     use recorded::recorded;
+
+    /// `AMPL_MIN_MV` as a field value.
+    const AMPL_MIN: i64 = AMPL_MIN_MV as i64;
 
     fn arb_with(v: i64) -> GenSettings {
         let mut s = GenSettings::new();
@@ -1111,7 +1108,7 @@ mod tests {
         assert!(m < 5000);
         s.set(Field::Freq, 30_000_000_000_000);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m, held)); // the frequency change re-clamped
-        assert_eq!(s.ampl_max(), i64::from(held)); // the refusal note shows this limit
+        assert_eq!(i64::from(s.ampl_max()), i64::from(held)); // the refusal note shows this limit
         s.set(Field::Ampl, 5000);
         assert_eq!(s.gen().ampl_mv, held);
         s.set(Field::Freq, 1_000_000_000);
@@ -1145,7 +1142,7 @@ mod tests {
         s.modulation.set_f2_hz(40_000_000);
         s.set_mod_mode(ModMode::Sweep);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, held));
-        assert_eq!(s.ampl_max(), i64::from(held));
+        assert_eq!(i64::from(s.ampl_max()), i64::from(held));
         // back to Off: the limit is the carrier's again (the level is not raised by itself, as with the frequency)
         s.set_mod_mode(ModMode::Off);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (5000, held));
@@ -1224,14 +1221,14 @@ mod tests {
         d.set_kind(Kind::Dc);
         assert_eq!(
             (d.get(Field::Offset), d.get(Field::Ampl), d.shape()),
-            (1000, AMPL_MIN_MV, Shape::Dc)
+            (1000, AMPL_MIN, Shape::Dc)
         );
         assert_eq!(d.saved_bytes()[0], 5, "DC is appended at the end of Kind::ALL");
         let mut r = GenSettings::new();
         assert!(r.restore(&d.saved_bytes()));
         assert_eq!(
             (r.kind, r.get(Field::Offset), r.get(Field::Ampl), r.high_z(), r.saved_bytes()),
-            (Kind::Dc, 1000, AMPL_MIN_MV, true, d.saved_bytes())
+            (Kind::Dc, 1000, AMPL_MIN, true, d.saved_bytes())
         );
         // a later kind (an index this build does not know): shape kept, the rest restored
         let mut b = g.saved_bytes();
@@ -1253,7 +1250,7 @@ mod tests {
         b[40] = 0;
         let mut r = GenSettings::new();
         assert!(r.restore(&b));
-        assert_eq!(r.get(Field::High), r.peak_mv());
+        assert_eq!(r.get(Field::High), i64::from(r.peak_mv()));
     }
 
     /// A non-Arb shape restores over a file / serial test frame
@@ -1289,11 +1286,11 @@ mod tests {
         s.set(Field::Ampl, 2000);
         s.set(Field::High, 2000);
         s.set(Field::Low, -2000);
-        assert_eq!((s.get(Field::Ampl), s.get(Field::Offset)), (AMPL_MIN_MV, -1000));
+        assert_eq!((s.get(Field::Ampl), s.get(Field::Offset)), (AMPL_MIN, -1000));
         s.set(Field::Offset, 9000);
         assert_eq!(
             s.get(Field::Offset),
-            s.peak_mv() - AMPL_MIN_MV / 2,
+            i64::from(s.peak_mv()) - AMPL_MIN / 2,
             "the full range minus half the minimum amplitude"
         );
         s.set_mod_mode(ModMode::Fm);
@@ -1316,10 +1313,7 @@ mod tests {
             offset_mv: 700,
             load: Load::HighZ,
         });
-        assert_eq!(
-            (t.kind, t.get(Field::Offset), t.get(Field::Ampl)),
-            (Kind::Dc, 700, AMPL_MIN_MV)
-        );
+        assert_eq!((t.kind, t.get(Field::Offset), t.get(Field::Ampl)), (Kind::Dc, 700, AMPL_MIN));
     }
 
     /// An Offset step of 1 mV lands on the value asked for, whatever the parity of the amplitude (a miss reads as a limit note).
@@ -1327,7 +1321,7 @@ mod tests {
     fn offset_step_of_one_mv_lands_on_the_value() {
         let mut s = GenSettings::new();
         s.set_high_z(true);
-        for a in [AMPL_MIN_MV, AMPL_MIN_MV + 1, 2000, 2001] {
+        for a in [AMPL_MIN, AMPL_MIN + 1, 2000, 2001] {
             for start in -5..=5 {
                 s.set(Field::Ampl, a);
                 s.set(Field::Offset, start);
@@ -1431,7 +1425,7 @@ mod tests {
         s.set_kind(Kind::Sine);
         assert_eq!(
             (s.get(Field::Ampl), s.get(Field::Offset)),
-            (AMPL_MIN_MV, s.peak_mv() - AMPL_MIN_MV / 2),
+            (AMPL_MIN, i64::from(s.peak_mv()) - AMPL_MIN / 2),
             "clamped: the offset leaves no room"
         );
         s.set(Field::Offset, 0);
@@ -1442,7 +1436,7 @@ mod tests {
         let mut r = GenSettings::new();
         assert!(r.restore(&d.saved_bytes()));
         r.set_kind(Kind::Sine);
-        assert_eq!(r.get(Field::Ampl), AMPL_MIN_MV);
+        assert_eq!(r.get(Field::Ampl), AMPL_MIN);
     }
 
     /// 1 mV / 10 mV amplitude steps leave the shown Offset where it was, the shown amplitude is the
@@ -1452,7 +1446,7 @@ mod tests {
         for high_z in [true, false] {
             let mut p = GenSettings::new();
             p.set_high_z(high_z);
-            let peak = p.peak_mv();
+            let peak = i64::from(p.peak_mv());
             for start in [-100, -1, 0, 1, 50, 100, peak - 600, peak - 503, -peak + 600, -peak + 503]
             {
                 for (step, up) in [(1i64, true), (1, false), (10, true), (10, false), (7, true)] {
@@ -1465,7 +1459,7 @@ mod tests {
                     let mut dir = if up { step } else { -step };
                     for n in 0..200 {
                         let want = s.get(Field::Ampl) + dir;
-                        if want < AMPL_MIN_MV || want > s.ampl_max() {
+                        if want < AMPL_MIN || want > i64::from(s.ampl_max()) {
                             dir = -dir;
                             continue;
                         }
@@ -1504,7 +1498,7 @@ mod tests {
                 s.set(Field::Offset, sign * 1_000_000);
                 assert_eq!(
                     s.get(Field::Offset),
-                    sign * s.offset_room(),
+                    sign * i64::from(s.offset_room()),
                     "ampl {ampl} limit {sign}"
                 );
             }
@@ -1578,7 +1572,7 @@ mod tests {
                     s.set(Field::Offset, sign * v);
                     assert_eq!(
                         s.get(Field::Offset),
-                        sign * s.offset_room(),
+                        sign * i64::from(s.offset_room()),
                         "ampl {ampl} v {sign}*{v}"
                     );
                 }
