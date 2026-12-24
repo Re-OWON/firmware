@@ -1290,7 +1290,41 @@ fn every_shown_item_changes_a_console_readable_setting() {
     use std::vec::Vec;
     let f = [Key::F1, Key::F2, Key::F3, Key::F4];
     // SaveImage comes from the Shot key and UpgradeDisarm from the armed Upgrade item: neither is an item of its own.
-    let act_has_fw_handler = |a: Act| !matches!(a, Act::SaveImage | Act::UpgradeDisarm);
+    // No `_` arm: a new act does not compile here until it says whether the fw acts on it.
+    let act_has_fw_handler = |a: Act| match a {
+        Act::SaveImage | Act::UpgradeDisarm => false,
+        Act::HorCenter
+        | Act::MeasureTypes
+        | Act::TriggerCenter
+        | Act::Force
+        | Act::SaveSetting
+        | Act::CallSetting
+        | Act::SaveReference
+        | Act::SaveFile
+        | Act::DefaultSetting
+        | Act::FactorySetting
+        | Act::SelfCal
+        | Act::About
+        | Act::Upgrade
+        | Act::Lane1
+        | Act::LogStart
+        | Act::LogStop
+        | Act::Hold
+        | Act::Segments
+        | Act::SegmentNext
+        | Act::BodeGo
+        | Act::BodeStop
+        | Act::ListUp
+        | Act::ListDown
+        | Act::ListPageUp
+        | Act::ListPageDown
+        | Act::ListJump
+        | Act::DecodeExport
+        | Act::BodeExport
+        | Act::FftExport
+        | Act::Unsafe
+        | Act::Restore => true,
+    };
     // The menu of `values` with the CAN decode protocol (Mode Serial shows all three nibbles).
     // The TRIG > Serial pages follow the protocol and the image (`serial_page`): `proto` is the decode protocol of the state.
     let user_of = |values: &[u8; SETTINGS], proto: fpgamap::decode_menu::Protocol| {
