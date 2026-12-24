@@ -258,7 +258,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             let f = Frame::NEW.samples(s1, n).samples(s2, n);
             rows(f, MODE_ASYNC, false, BYTE_IDLE_K, FRAMING_UART_PAIR, bit_period(c.baud), false, one_lane_ch2)
         }
-        // HYPOTHESIS: 1-Wire and NEC have no byte trigger of its own: the serial rows are the UART ones (decode-only protocol)
+        // 1-Wire and NEC come here only with decode off (`user::serial_trigger_ok`): the trigger then runs as UART
         menu::Protocol::Uart | menu::Protocol::Modbus | menu::Protocol::OneWire | menu::Protocol::Nec => {
             let c = menu::config(o, 0);
             byte(v.id as u8, if c.bits == Bits::Eight { 8 } else { 7 }, c.parity, c.baud)

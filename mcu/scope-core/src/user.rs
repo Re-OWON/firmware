@@ -206,13 +206,18 @@ pub fn coerce_length(values: &mut [u8; SETTINGS]) -> bool {
     coerce
 }
 
-/// The one-lane protocols need no second channel; I2C / SPI take the other channel as the clock, so both
-/// channels have to be on (Switch option 0 = On).
-pub fn serial_lanes_ok(values: &[u8; SETTINGS], decode: DecodeOptions) -> bool {
+/// The serial trigger can run for `decode`: 1-Wire and NEC have no byte it could match, so not while they are decoded
+/// (with decode off the trigger's Protocol item shows UART for them, and UART it is). The one-lane protocols need no
+/// second channel; I2C / SPI take the other channel as the clock, so both have to be on (Switch option 0 = On).
+pub fn serial_trigger_ok(values: &[u8; SETTINGS], decode: DecodeOptions) -> bool {
+    use decode_menu::Protocol;
+    if decode_menu::is_on(decode) && matches!(decode_menu::protocol(decode), Protocol::OneWire | Protocol::Nec) {
+        return false;
+    }
     !decode_menu::protocol(decode).two_lanes() || (values[Setting::Ch1Switch as usize] == 0 && values[Setting::Ch2Switch as usize] == 0)
 }
 
-/// Mode Serial that cannot run (I2C / SPI without both channels) is stored as Edge: refused, as 64K
+/// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K
 /// is (`coerce_length`). true = changed.
 fn coerce_serial(u: &mut UserSettings) -> bool {
     let bad = u.values[Setting::TriggerType as usize] == crate::acq::TrigKind::Serial as u8 && !u.serial_allowed();
@@ -508,9 +513,9 @@ impl UserSettings {
         self.panel_bits = (self.panel_bits & !SEG_MASK) | (n.min(SEG_CHOICE_MAX) << SEG_SHIFT);
     }
 
-    /// Mode Serial can run now: for I2C / SPI (two lanes) both channels are on.
+    /// Mode Serial can run now (`serial_trigger_ok`).
     pub fn serial_allowed(&self) -> bool {
-        serial_lanes_ok(&self.values, self.decode)
+        serial_trigger_ok(&self.values, self.decode)
     }
 
     /// Bode item `item` (0 = Start, 1 = Stop, 2 = Points): its option index.
@@ -749,5 +754,32 @@ mod measure_mask_tests {
         u.set_bode_running(false);
         assert!(u.on_fail_stop() && !u.bode_running());
         assert_eq!(u.measures(), 0x0002);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acq::TrigKind;
+    use crate::decode_menu::{DecodeItem, Protocol};
+
+    /// Decode on 1-Wire or NEC ends Mode Serial and refuses it: they have no byte the serial trigger could match.
+    #[test]
+    fn decode_only_protocols_have_no_serial_trigger() {
+        let kind = |u: &UserSettings| u.choices().trig_qual.kind;
+        for (n, &p) in Protocol::DECODE.iter().enumerate() {
+            let runs = !matches!(p, Protocol::OneWire | Protocol::Nec);
+            let want = if runs { TrigKind::Serial } else { TrigKind::Edge };
+            let mut u = UserSettings::new();
+            u.set(Setting::TriggerType, TrigKind::Serial as u8);
+            u.set_decode(DecodeItem::OnOff.put(u.decode(), n as u8 + 1));
+            assert_eq!(kind(&u), want, "{p:?} chosen in Mode Serial");
+            u.set(Setting::TriggerType, TrigKind::Serial as u8);
+            assert_eq!((kind(&u), u.serial_allowed()), (want, runs), "Mode Serial chosen with {p:?}");
+            // decode off: the trigger's Protocol item shows UART for them, and that is what runs
+            u.set_decode(DecodeItem::OnOff.put(u.decode(), 0));
+            u.set(Setting::TriggerType, TrigKind::Serial as u8);
+            assert_eq!(kind(&u), TrigKind::Serial, "decode off, last {p:?}");
+        }
     }
 }

@@ -515,13 +515,13 @@ impl<'v> Remote<'v> {
             return Ok(());
         }
         self.pending.stage_decode(o)?;
-        // the serial trigger follows the protocol, as on the key path; a protocol whose two lanes are not both on ends it
+        // the serial trigger follows the protocol, as on the key path; a protocol it cannot run for ends it
         let mut values = self.menu();
         let kind = &mut values[Setting::TriggerType as usize];
         if *kind != fpgamap::acq::TrigKind::Serial as u8 {
             return Ok(());
         }
-        if !fpgamap::user::serial_lanes_ok(&self.menu(), o) {
+        if !fpgamap::user::serial_trigger_ok(&self.menu(), o) {
             *kind = fpgamap::acq::TrigKind::Edge as u8;
             self.pending.stage_menu(&values)?;
         }
@@ -655,9 +655,9 @@ impl<'v> Remote<'v> {
         if s == Setting::RecordLength && v == menu::LENGTH_64K && !menu::length_64k_allowed(&self.menu()) {
             return Err(Error::ILLEGAL_PARAMETER_VALUE);
         }
-        // Mode Serial needs, for I2C / SPI, both channels on
+        // refused where the menu skips it
         if s == Setting::TriggerType && v == fpgamap::acq::TrigKind::Serial as u8 {
-            if !fpgamap::user::serial_lanes_ok(&self.menu(), self.decode_opts()) {
+            if !fpgamap::user::serial_trigger_ok(&self.menu(), self.decode_opts()) {
                 return Err(Error::SETTINGS_CONFLICT);
             }
         }
