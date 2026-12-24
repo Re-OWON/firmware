@@ -1012,6 +1012,10 @@ fn acquire_mode_ets_set_query() {
     b.run(":ACQ:MOD SAMP");
     b.no_error();
     assert!(!b.app.settings.ets());
+    b.app.settings.set_hold(2);
+    b.run(":ACQ:MOD ETS");
+    b.no_error();
+    assert_eq!((b.run(":ACQ:MOD?").as_str(), b.app.settings.hold()), ("ETS", 0), "a remote ETS sets Hold to Normal, as the key does");
 }
 
 /// `:ACQuire:LPASs OFF|1|2|3|4` = the acquisition low-pass k (menu Low-pass), query = the word; the Setup carries it into

@@ -381,9 +381,15 @@ impl UserSettings {
     /// A 64K record length the channels / acquisition no longer allow becomes 32K (`coerce_length`).
     pub fn set(&mut self, s: Setting, v: u8) {
         self.values[s as usize] = v;
-        // Acquisition ETS uses the Hold buffer (hold_ets.rs): choosing ETS sets Hold to Normal
-        if s == Setting::Acquisition && v == crate::hold::ACQ_ETS {
-            self.set_hold(0);
+        self.normalize();
+    }
+
+    /// The rules between the values, applied after every change of them: Acquisition ETS uses the Hold buffer, so it
+    /// sets Hold to Normal (`set_hold` is the other direction); a refused 64K becomes 32K, a refused Mode Serial Edge.
+    #[inline(never)] // two callers (size: one copy)
+    fn normalize(&mut self) {
+        if self.ets() {
+            self.run_bits &= !HOLD_MASK;
         }
         coerce_length(&mut self.values);
         coerce_serial(self);
@@ -400,8 +406,7 @@ impl UserSettings {
         for (v, (&new, &m)) in self.values.iter_mut().zip(values.iter().zip(max)) {
             *v = new.min(m);
         }
-        coerce_length(&mut self.values);
-        coerce_serial(self);
+        self.normalize();
     }
 
     /// The chosen measurement types (bit k = type k).
@@ -749,5 +754,82 @@ mod measure_mask_tests {
         u.set_bode_running(false);
         assert!(u.on_fail_stop() && !u.bode_running());
         assert_eq!(u.measures(), 0x0002);
+    }
+}
+
+#[cfg(test)]
+mod exclusion_tests {
+    use super::*;
+    use crate::hold::{ACQ_ETS, HOLD_OPTIONS};
+
+    /// `steps` random changes through every writer of the choices; `check` sees the record after each one.
+    fn random_changes(steps: u32, mut check: impl FnMut(&UserSettings, &str)) {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut rnd = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as u8
+        };
+        // the settings the rules read, with their option counts
+        let ruled = [
+            (Setting::Ch1Switch, 2),
+            (Setting::Ch2Switch, 2),
+            (Setting::Acquisition, ACQ_ETS as usize + 1),
+            (Setting::RecordLength, LENGTH_64K as usize + 1),
+            (Setting::TriggerType, crate::acq::TrigKind::Serial as usize + 1),
+        ];
+        let mut u = UserSettings::new();
+        for step in 0..steps {
+            let what = match rnd(5) {
+                0 => {
+                    let mut v = u.values();
+                    for (s, n) in ruled {
+                        v[s as usize] = rnd(n);
+                    }
+                    u.set_values(&v, &[u8::MAX; SETTINGS]);
+                    "set_values"
+                }
+                1 => {
+                    u.set_hold(rnd(HOLD_OPTIONS.len()));
+                    "set_hold"
+                }
+                2 => {
+                    u.set_math(rnd(crate::chan_math::MATH_OPTIONS.len()));
+                    "set_math"
+                }
+                3 => {
+                    u.set_decode(u16::from_le_bytes([rnd(256), rnd(256)]));
+                    "set_decode"
+                }
+                _ => {
+                    let (s, n) = ruled[rnd(ruled.len()) as usize];
+                    u.set(s, rnd(n));
+                    "set"
+                }
+            };
+            check(&u, &std::format!("step {step} ({what})"));
+        }
+    }
+
+    /// ETS and a Hold mode share one buffer: whatever is changed, never both.
+    #[test]
+    fn ets_never_stays_with_a_hold_mode() {
+        random_changes(20_000, |u, at| assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold()));
+    }
+
+    /// Values that choose ETS (a remote menu write, a recalled setup) win over the Hold mode in force; any other values keep it.
+    #[test]
+    fn loaded_ets_sets_hold_to_normal() {
+        let max = [u8::MAX; SETTINGS];
+        let mut u = UserSettings::new();
+        u.set_hold(1);
+        let mut v = u.values();
+        v[Setting::Acquisition as usize] = 1;
+        u.set_values(&v, &max);
+        assert_eq!(u.hold(), 1, "Peak keeps Hold");
+        v[Setting::Acquisition as usize] = ACQ_ETS;
+        u.set_values(&v, &max);
+        assert_eq!((u.ets(), u.hold()), (true, 0));
     }
 }
