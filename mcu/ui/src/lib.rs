@@ -545,6 +545,8 @@ mod menu_harness;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
+mod menu_walk_tests;
+#[cfg(test)]
 mod note_tests;
 #[cfg(test)]
 mod numfmt_tests;

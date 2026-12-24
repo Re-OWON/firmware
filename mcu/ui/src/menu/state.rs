@@ -12,6 +12,9 @@ pub const CONFIRM_MIN_MS: u32 = 400;
 /// Menu depth: top menu + two submenu levels (Measure > Decode > Setup; the others use one).
 const DEPTH: usize = 3;
 
+mod field;
+mod press;
+
 /// The path with only the top menu `def` open.
 fn open_top(def: &'static MenuDef) -> [Option<(&'static MenuDef, u8)>; DEPTH] {
     let mut p = [None; DEPTH];
@@ -338,6 +341,11 @@ impl Menu {
         }
     }
 
+    /// The peek list is up over `slot`.
+    pub(super) fn peeks(&self, slot: usize) -> bool {
+        matches!(self.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot)
+    }
+
     /// Host tests: the slot whose peek list is up (`None` while no peek is open).
     #[cfg(test)]
     pub(crate) fn peek_slot(&self) -> Option<u8> {
@@ -365,6 +373,7 @@ impl Menu {
 
     /// A key press at `now_ms` on the model `u` (the option values it sets) with the FFT view's options `fft` (what the
     /// Measure > FFT items show; an FFT item press reports `Event::Fft`, the owner of the view applies it).
+    /// Its steps are inlined: `fw/memory.x` places the key path in slow flash by this name.
     pub fn key(
         &mut self,
         u: &mut UserSettings,
@@ -374,40 +383,9 @@ impl Menu {
     ) -> Event {
         self.last_key_ms = now_ms;
         self.note = None;
-        let key = match key {
-            // CH1/2 rule: an open channel menu switches to the other one; with no
-            // channel menu open the first press reopens the last selected channel (from power-up CH1, as before).
-            Key::Chan if self.top() == Some(MenuId::Ch1) => Key::Ch2,
-            Key::Chan if self.top() == Some(MenuId::Ch2) => Key::Ch1,
-            Key::Chan if self.channel == 1 => Key::Ch2,
-            Key::Chan => Key::Ch1,
-            k => k,
-        };
-        // With no menu open, Fk acts on the status cell k (CH1, CH2, HOR,
-        // TRIG): the first press moves the arrow focus to that cell (as its TOP key would, without the menu); a press
-        // on the cell that already has the focus is its TOP key (opens that menu).
-        let key = match f_slot(key) {
-            Some(slot) if self.path[0].is_none() => {
-                let (top, def, cell) = CELLS[slot as usize];
-                if self.focus(u) != cell {
-                    self.select_channel(def);
-                    self.focus_key(def);
-                    return Event::Redraw;
-                }
-                top
-            }
-            _ => key,
-        };
+        let Some(key) = self.cell_key(u, self.channel_key(key)) else { return Event::Redraw };
         if let Some(&(_, def)) = TOP.iter().find(|(k, _)| *k == key) {
-            self.disarm();
-            self.list_open = false;
-            self.select_channel(def);
-            if self.top() == Some(def.id) && self.level() == 1 {
-                self.path = [None; DEPTH]; // same key closes: the focus stays
-            } else {
-                self.path = open_top(def);
-                self.focus_key(def);
-            }
+            self.top_key(def);
             return Event::Redraw;
         }
         // The decode event list (List On) takes the arrows, menu open or closed (not while the Type popup or a peek list
@@ -427,118 +405,65 @@ impl Menu {
         if let Some(event) = self.peek_key(u, fft, key, now_ms) {
             return event;
         }
-        let slot = match (f_slot(key), key) {
-            (Some(slot), _) => slot,
+        match (f_slot(key), key) {
+            (Some(slot), _) => self.slot_press(u, fft, (def, page), slot, now_ms),
             (None, Key::Return) => {
                 // Manual 'otherwise press the Return key': Return on the confirm prompt only cancels it.
-                if self.disarm() {
-                    return Event::Redraw;
+                if !self.disarm() {
+                    let l = self.level();
+                    self.path[l - 1] = None;
                 }
-                let l = self.level();
-                self.path[l - 1] = None;
-                return Event::Redraw;
+                Event::Redraw
             }
             // Every other key cancels the confirm and then does its job (the caller's: Auto, Run/Stop, arrows).
             (None, _) => {
                 self.cancelled |= self.disarm();
-                return Event::Ignored;
+                Event::Ignored
             }
-        };
-        // a confirm prompt waits for this press; a peek list closes (a Choice press below opens it again)
-        let armed = match self.armed.take() {
-            Some(Armed::Confirm(s, at)) => Some((s, at)),
-            _ => None,
-        };
-        match shown_page_for(def, page, u)[slot as usize] {
-            Item::Empty | Item::Info { .. } => {
-                if armed.is_some() {
-                    Event::Redraw
-                } else {
-                    Event::Ignored
-                }
-            }
-            Item::Choice { setting, options, .. } => {
-                self.choice_step(u, setting, options.len(), slot, false, now_ms)
-            }
-            Item::Radio { setting, value, .. } => {
-                u.set(setting, value);
-                Event::Set(setting, value)
-            }
-            Item::Checklist { .. } => {
-                // The first press opens the popup and changes nothing
-                self.list_open = true;
-                Event::Redraw
-            }
-            Item::Field { item, .. } => {
-                let event = self.field_step(u, fft, item, false);
-                // A Field with a list peeks as a Choice does (the press acts exactly as without it)
-                self.field_peek(u, slot, item, now_ms);
-                event
-            }
-            // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm below).
-            Item::Action { act: Act::Upgrade, .. } if self.upgrade() == UpgradeState::Armed => {
-                Event::Do(Act::UpgradeDisarm)
-            }
-            // Go: the run bit, and the Trend lane for the plot (as a Trend press: Math / the FFT view off)
-            Item::Action { act: Act::BodeGo, .. } => {
-                let event = if u.trend() {
-                    Event::Redraw
-                } else {
-                    self.field_step(u, fft, Field::Trend, false)
-                };
-                u.set_bode_running(true);
-                event
-            }
-            Item::Action { act: Act::BodeStop, .. } => {
-                u.set_bode_running(false);
-                Event::Redraw
-            }
-            Item::Action { act, confirm, .. } => {
-                match armed {
-                    _ if !confirm => Event::Do(act),
-                    Some((s, at)) if s == slot && now_ms.wrapping_sub(at) >= CONFIRM_MIN_MS => {
-                        Event::Do(act)
-                    }
-                    Some((s, at)) if s == slot => {
-                        self.armed = Some(Armed::Confirm(s, at)); // too soon: bounce / double tap, the prompt stays
-                        Event::Ignored
-                    }
-                    _ => {
-                        self.armed = Some(Armed::Confirm(slot, now_ms));
-                        Event::Redraw
-                    }
-                }
-            }
-            Item::Sub { menu, .. } => {
-                let l = self.level();
-                let menu = opened_by(menu, u);
-                if l < DEPTH {
-                    self.path[l] = Some((menu, 0));
-                }
-                if menu.id == MenuId::Cursor {
-                    let type_on = u.get(Setting::CursorType) != 0;
-                    self.focus =
-                        self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
-                }
-                if menu.id == MenuId::MeasureFft {
-                    // Measure > FFT opened while FFT is On -> focus FFT
-                    self.focus = self
-                        .focus
-                        .after(fpgamap::focus::FocusEvent::FftMenuOpened { fft_on: fft_on(fft) });
-                }
-                Event::Redraw
-            }
-            Item::Next => {
-                let l = self.level();
-                // Next steps to the next page with a shown item (every menu, one rule)
-                let n = def.pages.len() as u8;
-                let mut next = (page + 1) % n;
-                while next != page && !page_reachable(def, next, u) {
-                    next = (next + 1) % n;
-                }
-                self.path[l - 1] = Some((def, next));
-                Event::Redraw
-            }
+        }
+    }
+
+    /// The channel key (`Key::Chan`) as the CH1 or CH2 key it stands for; every other key as it is.
+    #[inline(always)]
+    fn channel_key(&self, key: Key) -> Key {
+        match key {
+            // CH1/2 rule: an open channel menu switches to the other one; with no channel menu open
+            // the first press reopens the last selected channel (from power-up CH1, as before).
+            Key::Chan if self.top() == Some(MenuId::Ch1) => Key::Ch2,
+            Key::Chan if self.top() == Some(MenuId::Ch2) => Key::Ch1,
+            Key::Chan if self.channel == 1 => Key::Ch2,
+            Key::Chan => Key::Ch1,
+            k => k,
+        }
+    }
+
+    /// With no menu open, Fk acts on the status cell k (CH1, CH2, HOR, TRIG): the first press moves
+    /// the arrow focus to that cell (as its TOP key would, without the menu) and is done (`None`);
+    /// a press on the cell that already has the focus is its TOP key (opens that menu). Any other
+    /// key is returned as it is.
+    #[inline(always)]
+    fn cell_key(&mut self, u: &UserSettings, key: Key) -> Option<Key> {
+        let Some(slot) = f_slot(key).filter(|_| self.path[0].is_none()) else { return Some(key) };
+        let (top, def, cell) = CELLS[slot as usize];
+        if self.focus(u) == cell {
+            return Some(top);
+        }
+        self.select_channel(def);
+        self.focus_key(def);
+        None
+    }
+
+    /// The key of the top menu `def`: opens it, or closes it when its first level is what is open.
+    #[inline(always)]
+    fn top_key(&mut self, def: &'static MenuDef) {
+        self.disarm();
+        self.list_open = false;
+        self.select_channel(def);
+        if self.top() == Some(def.id) && self.level() == 1 {
+            self.path = [None; DEPTH]; // same key closes: the focus stays
+        } else {
+            self.path = open_top(def);
+            self.focus_key(def);
         }
     }
 
@@ -580,35 +505,10 @@ impl Menu {
                 u.set_decode_list(!u.decode_list());
                 Event::Redraw // the fw's decode_want reads it every pass
             }
-            Field::Trend => {
-                u.set_trend(!u.trend());
-                if !u.trend() {
-                    return Event::Redraw; // the fw reads `trend()` at every shadow start
-                }
-                // Trend on = lane 1 has one owner: Math off (the channel enables follow) and the FFT view off
-                let had_math = u.math() != 0;
-                if self.lane1_owner(u, fft, LaneOwner::Trend) {
-                    return self.fft_item_press(fft, fpgamap::fft::MenuItem::OnOff, false); // the apply also re-reads Math off
-                }
-                if had_math {
-                    return Event::Reapply;
-                }
-                Event::Redraw
-            }
+            Field::Trend => self.trend_step(u, fft),
             Field::Math => {
-                let was_off = u.math() == 0;
-                u.set_math(step(u.math(), fpgamap::chan_math::MATH_OPTIONS.len() as u8));
-                if u.math() != 0 {
-                    // Math on takes lane 1 from Trend and from an FFT view of the channels (not an FFT of Math)
-                    if self.lane1_owner(u, fft, LaneOwner::Math) {
-                        return self.fft_item_press(fft, fpgamap::fft::MenuItem::OnOff, false);
-                    }
-                } else if !was_off && fft_of_math(fft) {
-                    // Math off while the FFT shows the Math stream: the FFT source goes to CH1 (app: fft_math_guard)
-                    self.set_note(Act::Lane1, "FFT CH1");
-                }
-                // the channel enables follow (UserSettings::choices: Math on = both on): a no-change Set re-applies
-                Event::Reapply
+                let options = fpgamap::chan_math::MATH_OPTIONS.len() as u8;
+                self.math_step(u, fft, step(u.math(), options))
             }
             Field::MathCutoff => {
                 u.set_math_cutoff(step(
@@ -623,35 +523,14 @@ impl Menu {
                 Event::Reapply
             }
             Field::Hold => {
-                // Refused while the FFT view shows CH1+CH2 (both lanes are the spectra), noted on the item
-                if fft_on(fft) && fft_of_both(fft) {
-                    self.set_note(Act::Hold, HOLD_REFUSED);
-                    return Event::Redraw;
-                }
-                // the fw reads `hold()` at every shadow start (Shadow::set_hold): a redraw is all the event says
-                u.set_hold(step(u.hold(), fpgamap::hold::HOLD_OPTIONS.len() as u8));
-                Event::Redraw
+                let options = fpgamap::hold::HOLD_OPTIONS.len() as u8;
+                self.hold_step(u, fft, step(u.hold(), options))
             }
             Field::OnFail => {
                 u.set_on_fail_stop(!u.on_fail_stop());
                 Event::Redraw
             }
-            Field::Segments => {
-                // from the shown (clamped) option, wrapping to Off after the setup's largest: every press changes what is
-                // shown (with no segment possible, deep / roll: it stays Off)
-                // HYPOTHESIS: Up skips the entries above the setup's largest as the press does;
-                // they stay in the peek list (Up from Off lands on the largest, none possible: it
-                // stays Off), and the original's peek list on such a setup would show it wrong.
-                let (shown, max) = (self.seg_option(u), self.inputs.seg.max_log2());
-                let to = match back {
-                    false if shown >= max => 0,
-                    false => shown + 1,
-                    true if shown == 0 => max,
-                    true => shown - 1,
-                };
-                u.set_seg_choice(to);
-                Event::Do(Act::Segments)
-            }
+            Field::Segments => self.segments_step(u, back),
             Field::Segment => {
                 if self.inputs.seg.held() && self.inputs.seg.finished() > 1 {
                     Event::Do(Act::SegmentNext)
@@ -665,16 +544,8 @@ impl Menu {
                 Event::Set(Setting::MeasureOn, u8::from(next != 0))
             }
             Field::Decode(item) => {
-                // the drawing and the decoder read `decode()` themselves; a serial trigger holds the options in its Setup
-                let serial_trigger = u.get(Setting::TriggerType) == TrigKind::Serial as u8;
                 let o = u.decode();
-                u.set_decode(item.put(o, step(item.get(o), item.options_in(o))));
-                if item == DecodeItem::OnOff {
-                    // another protocol = another Input item and Setup
-                    let l = self.level();
-                    self.path[l - 1] = Some((decode_def(u.decode()), 0));
-                }
-                if serial_trigger { Event::Reapply } else { Event::Redraw }
+                self.decode_step(u, item, step(item.get(o), item.options_in(o)))
             }
         }
     }
