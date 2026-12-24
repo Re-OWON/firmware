@@ -24,12 +24,12 @@ pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 #[inline(always)] // part of the hot stub
 fn files_idle(w: &mut Work<'_>) -> bool {
     let Work { acq, usb, files, .. } = w;
-    let band_shown = files.ref_io.shown().band() != ui::refs::Band::None;
+    let band = files.ref_io.shown().band();
     let hold = acq.shadow.hold();
     let band_quiet = if hold.mode() == fpgamap::hold::HoldMode::Mask {
-        band_shown || hold.mask_ref_lane().is_none()
+        band.settled() || hold.mask_ref_lane().is_none()
     } else {
-        !band_shown
+        band == ui::refs::Band::None
     };
     !acq.acquire.arb_link().pending()
         && !files.ref_io.save_waiting()
@@ -92,7 +92,12 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             pending.loop_exempt = true; // a file write (as a settings save)
         }
     }
-    mask_band_step(acq.shadow.hold(), &mut files.ref_io, &mut drive, fpga);
+    let settings = acq.app.settings();
+    let band_end = mask_band_step(acq.shadow.hold(), &mut files.ref_io, settings, &mut drive, fpga);
+    if let Some(w) = band_end {
+        acq.app.apply_ref_menu(w);
+        ui.redraw.request();
+    }
     files.saver.poll(ms, false, &mut drive);
     setting_put_end(ui, files, ms);
     if exempt {
@@ -134,27 +139,29 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 }
 
 /// The Hold = Mask band in REF slot R4: uploaded once when Mask has a band (the first frame after entry),
-/// taken back when Mask is off (R4's previous shown state returns; NREF.BIN is only read).
+/// taken back when Mask is off (R4's previous shown state returns, over several passes while the PC
+/// transfers on the drive; NREF.BIN is only read). Some = the Display write of the end.
 #[inline(never)]
 fn mask_band_step(
     hold: &fpgamap::hold::Hold,
     ref_io: &mut crate::ref_io::RefIo,
+    u: &ui::menu::UserSettings,
     drive: &mut crate::drive::Drive,
     fpga: &mut crate::Fpga,
-) {
-    use ui::refs::Band;
-    let shown = ref_io.shown().band() != Band::None;
+) -> Option<ui::refs::RefMenuWrite> {
+    let band = ref_io.shown().band();
     let in_mask = hold.mode() == fpgamap::hold::HoldMode::Mask;
-    if in_mask && !shown {
+    if in_mask && !band.settled() {
         if let Some(lane) = hold.mask_ref_lane() {
             let words = (0..fpgamap::refwave::COLS).map(|c| {
                 hold.mask_band(lane, c).map_or(fpgamap::refwave::EMPTY_WORD, fpgamap::refwave::word)
             });
             ref_io.mask_band_show(fpga, words);
         }
-    } else if !in_mask && shown {
-        ref_io.mask_band_end(drive, fpga);
+    } else if !in_mask && band != ui::refs::Band::None {
+        return ref_io.mask_band_end(u, drive, fpga);
     }
+    None
 }
 
 /// One pass of a built-in table's upload (`Acquire::set_gen` left the request): one bounded slice of

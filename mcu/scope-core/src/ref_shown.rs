@@ -174,6 +174,16 @@ pub enum Band {
     On,
     /// the user's Display / Save of R4 replaced the band: no new band until Mask is left
     Replaced,
+    /// Mask was left and the user's R4 waits for its words from the drive: `mask` has its bit, the
+    /// FPGA's ref_show not yet
+    Reload,
+}
+
+impl Band {
+    /// Mask needs no upload of its band: R4 holds it, or the user's R4 took its place.
+    pub fn settled(self) -> bool {
+        matches!(self, Band::On | Band::Replaced)
+    }
 }
 
 /// The R4 slot (index 3) of the band.

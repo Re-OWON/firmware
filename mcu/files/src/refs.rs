@@ -186,8 +186,9 @@ pub(crate) trait ShownWrite {
     /// Hold = Mask has a band: draw it in R4 with one upload (`words`, 300 columns); R4's own state (mask, info) is
     /// kept for `band_end`.
     fn band_show<B: Bus>(&mut self, bus: &mut B, words: impl IntoIterator<Item = u16>);
-    /// Mask left: the band goes. R4 not shown before: ref_show loses its bit (true = nothing more to do). R4 shown
-    /// before: false, the caller reloads its words from NREF.BIN (`RefIo::mask_band_end`) and calls `show`.
+    /// Mask left: the band goes from the screen. R4 not shown before: true = nothing more to do. R4
+    /// shown before: false until `show` or `hide` of R4 (`Band::Reload`), the caller reloads its
+    /// words from NREF.BIN (`RefIo::mask_band_end`).
     fn band_end<B: Bus>(&mut self, bus: &mut B) -> bool;
     /// Display Off: one ref_show write with the slot's bit cleared (no file access).
     fn hide<B: Bus>(&mut self, bus: &mut B, slot: usize);
@@ -197,18 +198,20 @@ pub(crate) trait ShownWrite {
     fn image_loaded<B: Bus>(&mut self, bus: Option<&mut B>);
 }
 
-/// The ref_show value the FPGA has: the user's mask plus the band's R4 bit.
+/// The ref_show value the FPGA has: the user's mask, R4 shown for the band and hidden for a reload.
 fn fpga_mask(s: &RefShown) -> u8 {
-    s.mask | u8::from(s.band == Band::On) << BAND_SLOT
+    match s.band {
+        Band::On => s.mask | 1 << BAND_SLOT,
+        Band::Reload => s.mask & !(1 << BAND_SLOT),
+        Band::None | Band::Replaced => s.mask,
+    }
 }
 
 /// The user's mask after a write of `slot` that returned the FPGA's `written`: the band's bit is not the user's,
-/// except a write of R4 itself (the user's R4 replaces the band: `s.band` becomes `Replaced`).
+/// except a write of R4 itself (the user's R4 replaces the band or ends its reload).
 fn mask_after_write(s: &mut RefShown, written: u8, slot: usize) -> u8 {
     if slot == BAND_SLOT {
-        if s.band == Band::On {
-            s.band = Band::Replaced;
-        }
+        s.band = if s.band.settled() { Band::Replaced } else { Band::None };
         written
     } else {
         (written & !(1 << BAND_SLOT)) | (s.mask & (1 << BAND_SLOT))
@@ -236,15 +239,13 @@ impl ShownWrite for RefShown {
     }
 
     fn band_end<B: Bus>(&mut self, bus: &mut B) -> bool {
-        let was = core::mem::replace(&mut self.band, Band::None);
-        if was != Band::On {
-            return true;
+        let was = self.band;
+        let reload = !matches!(was, Band::Replaced) && self.mask & (1 << BAND_SLOT) != 0;
+        self.band = if reload { Band::Reload } else { Band::None };
+        if was == Band::On {
+            refwave::hide(bus, self.mask, BAND_SLOT);
         }
-        if self.mask & (1 << BAND_SLOT) != 0 {
-            return false;
-        }
-        refwave::hide(bus, self.mask, BAND_SLOT);
-        true
+        !reload
     }
 
     fn hide<B: Bus>(&mut self, bus: &mut B, slot: usize) {
@@ -384,9 +385,24 @@ impl RefIo {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn show_slot(&mut self, slot: usize, drive: &mut impl Lend, fpga: &mut impl Bus) {
+        if let Err(why) = self.load_shown(slot, drive, fpga) {
+            self.not_loaded(slot, why, fpga);
+        }
+    }
+
+    /// Slot `slot` from NREF.BIN to the FPGA REF layer and shown; Err = why it was not, nothing
+    /// changed.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn load_shown(
+        &mut self,
+        slot: usize,
+        drive: &mut impl Lend,
+        fpga: &mut impl Bus,
+    ) -> Result<(), Missing> {
         let shown = &mut self.shown;
         let unavailable = if self.store.is_some() { Missing::NoDrive } else { self.cause };
-        let result = match (self.store.as_mut(), drive.present()) {
+        match (self.store.as_mut(), drive.present()) {
             _ if !scope_image(fpga) => Err(Missing::NoLayer),
             (Some(store), true) => {
                 match load_slot(store, drive, slot, |info, buf| {
@@ -399,14 +415,16 @@ impl RefIo {
                 }
             }
             _ => Err(unavailable),
-        };
-        if let Err(why) = result {
-            // a slot shown before (a Save into a shown slot whose read-back failed) must not keep its old words
-            if shown.info(slot).is_some() && why != Missing::NoLayer {
-                shown.hide(&mut *fpga, slot);
-            }
-            shown.not_shown(slot, why);
         }
+    }
+
+    /// Slot `slot` was not loaded: the info line says why. A slot shown before (a Save into a shown
+    /// slot whose read-back failed) must not keep its old words.
+    fn not_loaded(&mut self, slot: usize, why: Missing, fpga: &mut impl Bus) {
+        if self.shown.info(slot).is_some() && why != Missing::NoLayer {
+            self.shown.hide(fpga, slot);
+        }
+        self.shown.not_shown(slot, why);
     }
 
     /// Hold = Mask has a band (`words`, 300 columns, the first frame's widened span): one upload to R4, no
@@ -425,13 +443,28 @@ impl RefIo {
         ok
     }
 
-    /// Mask is off: the band leaves R4 and R4's previous shown state returns (R4 not shown = hidden; shown =
-    /// its words reloaded from NREF.BIN by the Display On path, which reads the file only, no write).
+    /// Mask is off: the band leaves R4 and R4's previous shown state returns (R4 not shown = hidden;
+    /// shown = its words reloaded from NREF.BIN by the Display On path, which reads the file only,
+    /// no write). Called every pass until `Band::None`: a host transfer that holds the drive only
+    /// delays the reload. Some = R4 is back or cannot be read any more: the Display write (the
+    /// caller applies it and redraws).
     #[inline(never)]
-    pub fn mask_band_end(&mut self, drive: &mut impl Lend, fpga: &mut impl Bus) {
-        if !self.shown.band_end(&mut *fpga) {
-            self.show_slot(3, drive, fpga);
+    pub fn mask_band_end(
+        &mut self,
+        u: &UserSettings,
+        drive: &mut impl Lend,
+        fpga: &mut impl Bus,
+    ) -> Option<RefMenuWrite> {
+        if self.shown.band_end(&mut *fpga) {
+            return None;
         }
+        match self.load_shown(BAND_SLOT, drive, fpga) {
+            Ok(()) => {}
+            Err(Missing::UsbBusy) => return None,
+            Err(why) => self.not_loaded(BAND_SLOT, why, fpga),
+        }
+        self.shown.band = Band::None; // also when the image has no REF layer to write
+        Some(self.sync_menu(u))
     }
 
     /// Save -> Reference pressed (the low-battery and host-writing guards passed, main.rs): the save of the Target
