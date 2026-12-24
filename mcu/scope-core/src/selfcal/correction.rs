@@ -33,14 +33,49 @@ pub const ZERO: Correction = Correction {
     mid: [[0; RANGES]; 2],
 };
 
-/// Cell numbers of a Correction (`Correction::cell`, the console's `end`): 0 = dac_lo end, 1 =
-/// dac_hi end, BW_CELL = bw_on, HALF_CELL = the ADC halves (the first two of its 16 values are the
-/// gain and the trim), MID_CELL = the centre. Not the run order of the points: the numbers go over
-/// the wire to the host tools, so the older ones stay.
-pub const BW_CELL: u8 = 2;
-pub const HALF_CELL: u8 = 3;
-pub const MID_CELL: u8 = 4;
-pub(super) const CELLS: u8 = 5;
+/// The cells of a Correction (`Correction::cell`): the dac_lo end, the dac_hi end, bw_on, the ADC
+/// halves (the first
+/// two of its 16 values are the gain and the trim) and the centre. `number` is the console's `end`:
+/// not the run
+/// order of the points, the numbers go over the wire to the host tools, so the older ones stay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    /// The dac_lo end (0).
+    Lo,
+    /// The dac_hi end (1).
+    Hi,
+    /// The 20 MHz limit cell bw_on (2).
+    Bw,
+    /// The ADC halves, measured only (3).
+    Half,
+    /// The centre (4).
+    Mid,
+}
+
+impl Cell {
+    /// The cell of the wire number `n`, None above 4.
+    pub const fn from_number(n: u8) -> Option<Cell> {
+        Some(match n {
+            0 => Cell::Lo,
+            1 => Cell::Hi,
+            2 => Cell::Bw,
+            3 => Cell::Half,
+            4 => Cell::Mid,
+            _ => return None,
+        })
+    }
+
+    /// The wire number (the console's `end`).
+    pub const fn number(self) -> u8 {
+        match self {
+            Cell::Lo => 0,
+            Cell::Hi => 1,
+            Cell::Bw => 2,
+            Cell::Half => 3,
+            Cell::Mid => 4,
+        }
+    }
+}
 
 impl core::ops::Index<usize> for Correction {
     type Output = [[i16; 2]; 16];
@@ -59,13 +94,13 @@ impl Correction {
     /// One cell by its number: 0 / 1 = that end, BW_CELL = the 20 MHz limit, HALF_CELL = the match
     /// of the ADC halves (`range` 0 = gain, 1 = trim, else 0), MID_CELL = the centre (0 outside
     /// RANGE_MIN..=RANGE_MAX).
-    pub fn cell(&self, ch: usize, range: usize, cell: u8) -> i16 {
+    pub fn cell(&self, ch: usize, range: usize, cell: Cell) -> i16 {
         match (cell, range) {
-            (0 | 1, _) => self.ends[ch][range][cell as usize],
-            (BW_CELL, _) => self.bw_on[ch][range],
-            (HALF_CELL, 0) => self.halves[ch].gain(),
-            (HALF_CELL, 1) => self.halves[ch].trim(),
-            (MID_CELL, _) => self.mid[ch]
+            (Cell::Lo | Cell::Hi, _) => self.ends[ch][range][cell.number() as usize],
+            (Cell::Bw, _) => self.bw_on[ch][range],
+            (Cell::Half, 0) => self.halves[ch].gain(),
+            (Cell::Half, 1) => self.halves[ch].trim(),
+            (Cell::Mid, _) => self.mid[ch]
                 .get(range.wrapping_sub(RANGE_MIN as usize))
                 .map_or(0, |&v| i16::from(v)),
             _ => 0,
@@ -74,11 +109,11 @@ impl Correction {
 
     /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within
     /// `cell_limit`).
-    pub(super) fn set_cell(&mut self, ch: usize, range: usize, cell: u8, code: i16) {
+    pub(super) fn set_cell(&mut self, ch: usize, range: usize, cell: Cell, code: i16) {
         match cell {
-            0 | 1 => self.ends[ch][range][cell as usize] = code,
-            MID_CELL => self.mid[ch][range - RANGE_MIN as usize] = code as i8,
-            _ => self.bw_on[ch][range] = code,
+            Cell::Lo | Cell::Hi => self.ends[ch][range][cell.number() as usize] = code,
+            Cell::Mid => self.mid[ch][range - RANGE_MIN as usize] = code as i8,
+            Cell::Bw | Cell::Half => self.bw_on[ch][range] = code,
         }
     }
 
@@ -123,24 +158,23 @@ pub fn corr_limit_codes(span: i32) -> i64 {
 }
 
 /// `corr_limit_codes` of one cell: the centre cell also stays within its i8.
-pub(super) fn cell_limit(cell: u8, span: i32) -> i64 {
+pub(super) fn cell_limit(cell: Cell, span: i32) -> i64 {
     let limit = corr_limit_codes(span);
-    if cell == MID_CELL { limit.min(i64::from(i8::MAX)) } else { limit }
+    if cell == Cell::Mid { limit.min(i64::from(i8::MAX)) } else { limit }
 }
 
-/// One cell of a Correction: channel 0..=1, range, `end` = the cell number: 0 = dac_lo (LO), 1 =
-/// dac_hi (HI), BW_CELL (BW) or MID_CELL (MI).
+/// Where a cell of a Correction is: channel 0..=1, range, and which cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cell {
+pub struct CellAt {
     pub ch: u8,
     pub range: u8,
-    pub end: u8,
+    pub cell: Cell,
 }
 
 /// Why `with_cell` refuses a code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellRefusal {
-    /// Channel above 1, HALF_CELL (measured only) or no cell number, or a range outside
+    /// Channel above 1, the halves cell (measured only), or a range outside
     /// RANGE_MIN..=RANGE_MAX (Self-cal corrects only those).
     NoSuchCell,
     /// The master DAC span of that range is 0: no correction is legal there.
@@ -157,14 +191,10 @@ pub enum CellRefusal {
 pub fn with_cell(
     master: &Cal,
     c: &Correction,
-    cell: Cell,
+    cell: CellAt,
     code: i16,
 ) -> Result<Correction, CellRefusal> {
-    if cell.ch > 1
-        || cell.end == HALF_CELL
-        || cell.end >= CELLS
-        || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range)
-    {
+    if cell.ch > 1 || cell.cell == Cell::Half || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range) {
         return Err(CellRefusal::NoSuchCell);
     }
     let (ch, r) = (cell.ch as usize, cell.range as usize);
@@ -172,19 +202,19 @@ pub fn with_cell(
     if span == 0 {
         return Err(CellRefusal::NoSpan);
     }
-    let limit = cell_limit(cell.end, span);
+    let limit = cell_limit(cell.cell, span);
     if i64::from(code).abs() > limit {
         return Err(CellRefusal::Code { limit: limit.min(i64::from(i16::MAX)) as i16 });
     }
     let mut out = *c;
-    out.set_cell(ch, r, cell.end, code);
+    out.set_cell(ch, r, cell.cell, code);
     Ok(out)
 }
 
-/// One cell (end 0 = LO, 1 = HI, BW_CELL = BW, MID_CELL = MI) of one channel over the 16 ranges, as
-/// console `SCAL? <1|2> <LO|HI|BW|AD|MI>` reports it; HALF_CELL = AD: gain, trim of the ADC halves,
-/// then zeros.
-pub fn end_codes(c: &Correction, ch: u8, end: u8) -> [i16; 16] {
+/// One cell of one channel over the 16 ranges, as console `SCAL? <1|2> <LO|HI|BW|AD|MI>` reports
+/// it;
+/// `Cell::Half` = AD: gain, trim of the ADC halves, then zeros.
+pub fn end_codes(c: &Correction, ch: u8, cell: Cell) -> [i16; 16] {
     let ch = ch as usize % 2;
-    core::array::from_fn(|r| c.cell(ch, r, end))
+    core::array::from_fn(|r| c.cell(ch, r, cell))
 }

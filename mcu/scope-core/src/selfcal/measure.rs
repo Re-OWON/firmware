@@ -81,7 +81,7 @@ impl Acc {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trace {
     pub range: u8,
-    pub point: u8,
+    pub point: super::Point,
     /// Iterations per channel after the step.
     pub iter: [u8; 2],
     /// Averaged mean (milli-codes) per channel; i32::MIN = no result.

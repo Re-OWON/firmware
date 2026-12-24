@@ -22,7 +22,8 @@ pub struct SelfCalRun {
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
     pub(crate) last_m: [Option<Sample>; 2],
-    /// A sweep position that is done and not yet read by the console (`half_sweep`); the next one is then due.
+    /// A sweep position that is done and not yet read by the console (`half_sweep`); the next one
+    /// is then due.
     pub(crate) sweep_done: Option<SweepEvent>,
 }
 

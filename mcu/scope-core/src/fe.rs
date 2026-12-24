@@ -130,25 +130,34 @@ pub struct Channel {
 
 /// With one channel on both ADC halves (pad groups) sample it: its own group (CH1 = A, CH2 = B) and the other one. This
 /// is what the other group gets so that both read the same code, measured on the unit (Self-cal, `selfcal`).
-/// The stored form is the word pair gain / trim (`stored`, `from_stored`; the settings record keeps it as before): gain 0
-/// with trim 0 = not measured, and three gain words that no measurement gives mark the Self-cal's own settings.
+/// The stored form is the word pair gain / trim (`stored`, `from_stored`; the settings record keeps
+/// it as before): gain 0
+/// with trim 0 = not measured, and three gain words that no measurement gives mark the Self-cal's
+/// own settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HalfMatch {
     /// Not measured (the master record's `gain_skew`, `adc_ofs_lo/hi` apply).
     NotMeasured,
-    /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the difference of the two pads, in
-    /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift enters it. The setting
+    /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the
+    /// difference of the two pads, in
+    /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift
+    /// enters it. The setting
     /// Self-cal measures with.
     Probe,
-    /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads (with `Probe` taken at the
-    /// same level the means of each half follow: own = sum + difference, other = sum - difference; `SelfCal::sweep`).
+    /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads
+    /// (with `Probe` taken at the
+    /// same level the means of each half follow: own = sum + difference, other = sum - difference;
+    /// `SelfCal::sweep`).
     Sum,
-    /// Own group gain +1.0, other group -SKEW_WORD / 1024, no trims: a signal leaves own - 0.9 other, which has one sign for
-    /// every accepted mismatch, so it tells which half is the larger one (`Probe` gives |own - other| only; `half_gain`).
+    /// Own group gain +1.0, other group -SKEW_WORD / 1024, no trims: a signal leaves own - 0.9
+    /// other, which has one sign for
+    /// every accepted mismatch, so it tells which half is the larger one (`Probe` gives |own -
+    /// other| only; `half_gain`).
     Skew,
     /// A measured match.
     Measured {
-        /// Gain word of the other group relative to the channel's own word, 1/16384 (`HalfMatch::ONE` = the same gain).
+        /// Gain word of the other group relative to the channel's own word, 1/16384
+        /// (`HalfMatch::ONE` = the same gain).
         gain: i16,
         /// ADC offset of the other group (codes, added before its gain).
         trim: i16,
@@ -161,7 +170,8 @@ impl HalfMatch {
     const PROBE_GAIN: i16 = i16::MIN;
     const SUM_GAIN: i16 = i16::MIN + 1;
     const SKEW_GAIN: i16 = i16::MIN + 2;
-    /// Gain word (1/1024, negated) of the other group with `Skew`: below 1.0 by more than any accepted mismatch.
+    /// Gain word (1/1024, negated) of the other group with `Skew`: below 1.0 by more than any
+    /// accepted mismatch.
     pub const SKEW_WORD: i32 = 922;
 
     /// The match of a stored gain / trim pair (the settings record).
@@ -817,8 +827,10 @@ mod tests {
         assert_eq!(front_end(&cal, &both), front_end(&plain, &both));
     }
 
-    /// The stored gain / trim pair is the form of every match: the three Self-cal settings and the not-measured one keep
-    /// their words, a measured pair (also one with a zero gain or a sentinel gain and a trim) comes back as it went in.
+    /// The stored gain / trim pair is the form of every match: the three Self-cal settings and the
+    /// not-measured one keep
+    /// their words, a measured pair (also one with a zero gain or a sentinel gain and a trim) comes
+    /// back as it went in.
     #[test]
     fn half_match_stored_form_round_trips() {
         for (m, words) in [

@@ -164,9 +164,9 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     #[cfg(feature = "debug-deep")]
     b"SCAL CLEAR" => Selfcal(SelfcalCmd::SelfCalClear),
     b"SCAL?" => Selfcal(SelfcalCmd::SelfCalQuery(None)),
-    b"SCAL? 2 mi" => Selfcal(SelfcalCmd::SelfCalQuery(Some((1, 4)))),
+    b"SCAL? 2 mi" => Selfcal(SelfcalCmd::SelfCalQuery(Some((1, scope_core::selfcal::Cell::Mid)))),
     b"SCAL SET 2 15 LO -4096" => Selfcal(SelfcalCmd::SelfCalSet {
-        ch: 1, range: 15, end: 0, code: -4096,
+        ch: 1, range: 15, end: scope_core::selfcal::Cell::Lo, code: -4096,
     }),
     #[cfg(feature = "debug-deep")]
     b"SCAL HALF? 1 4" => Selfcal(SelfcalCmd::HalfProbe { ch: 0, range: 4 }),
