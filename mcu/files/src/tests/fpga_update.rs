@@ -1,5 +1,6 @@
-//! Host tests of the FPGA part of REOWON.UPP on the RAM drive and a model of the configuration flash: a power cut at
-//! every erase and program of both slots and the start after it, each refusal, a low battery, a slot that never verifies.
+//! Host tests of the FPGA part of REOWON.UPP on the RAM drive and a model of the configuration
+//! flash: a power cut at every erase and program of both slots and the start after it, each
+//! refusal, a low battery, a slot that never verifies.
 use super::std::{vec, vec::Vec};
 use super::{file, fsck_clean, ram, without, Ram};
 use crate::fpga_update::{ConfigFlash, Step, Update, WriteError, TRIES};

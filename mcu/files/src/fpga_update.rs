@@ -1,9 +1,11 @@
-//! The FPGA image of the update file into the configuration flash (`ConfigFlash`), read back by CRC-32.
+//! The FPGA image of the update file into the configuration flash (`ConfigFlash`), read back by
+//! CRC-32.
 //!
-//! Slot A (offset 0) is the image power-on loads. Between its first erase and its right CRC a power cut leaves no image
-//! there, and without a configured FPGA the MCU may not get the flash back. So everything that can be refused is refused
-//! before that erase, slot B gets the image first when it holds none of this project, and A is tried `TRIES` times.
-//! The image header of a slot is erased first and written last: a slot with a header holds a whole image.
+//! Slot A (offset 0) is the image power-on loads. Between its first erase and its right CRC a power
+//! cut leaves no image there, and without a configured FPGA the MCU may not get the flash back. So
+//! everything that can be refused is refused before that erase, slot B gets the image first when it
+//! holds none of this project, and A is tried `TRIES` times. The image header of a slot is erased
+//! first and written last: a slot with a header holds a whole image.
 
 use crate::SECTOR;
 use fat::{Disk, Entry, Sector, Volume};

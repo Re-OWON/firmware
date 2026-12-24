@@ -1,6 +1,7 @@
-//! The end of an update at start (`files::package::finish_update`) on the scope's hardware: the configuration flash,
-//! the battery floor, the page on the screen. It runs before USB attaches and before the main loop, so neither the host,
-//! the console, the power key nor the auto power-off can reach a half-written slot; the watchdog is served by the kick.
+//! The end of an update at start (`files::package::finish_update`) on the scope's hardware: the
+//! configuration flash, the battery floor, the page on the screen. It runs before USB attaches and
+//! before the main loop, so neither the host, the console, the power key nor the auto power-off can
+//! reach a half-written slot; the watchdog is served by the kick.
 use crate::pass::battery::BatterySource;
 use crate::pass::state::{store, time, PowerState, UiState};
 use crate::spi1_flash::Spi1Error;
@@ -90,8 +91,9 @@ impl ConfigFlash for Board<'_> {
     }
 }
 
-/// Write the FPGA part of the update file when this app came from it. After a write the scope switches off, because
-/// power-on loads the new image; it returns when the power stays or nothing was written. The result is for `report`.
+/// Write the FPGA part of the update file when this app came from it. After a write the scope
+/// switches off, because power-on loads the new image; it returns when the power stays or nothing
+/// was written. The result is for `report`.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static>) -> Finish {
@@ -118,8 +120,8 @@ pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static
     done
 }
 
-/// The note of `finish`. With slot A open the power key and the auto power-off are refused as after a console erase
-/// (`app::flashwin`): the running FPGA is the way to repair the slot.
+/// The note of `finish`. With slot A open the power key and the auto power-off are refused as after
+/// a console erase (`app::flashwin`): the running FPGA is the way to repair the slot.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn report(done: Finish, ui: &mut UiState, power: &mut PowerState, ms: u32) {

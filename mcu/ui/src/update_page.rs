@@ -1,4 +1,5 @@
-//! The page shown while the app writes the FPGA image of the update file: the step, its progress, and the warning.
+//! The page shown while the app writes the FPGA image of the update file: the step, its progress,
+//! and the warning.
 
 use crate::draw::{outline, rect, text, text_width, Area};
 use crate::menu::slow_str;

@@ -1,9 +1,10 @@
-//! The update file `1:/REOWON.UPP` after the bootloader (`mcu/boot`) wrote its app: the app that runs on exactly that
-//! image writes the FPGA part (`fpga_update`), then deletes the file.
+//! The update file `1:/REOWON.UPP` after the bootloader (`mcu/boot`) wrote its app: the app that
+//! runs on exactly that image writes the FPGA part (`fpga_update`), then deletes the file.
 //!
-//! Length and CRC-32 of the app in the file's header (`settings::update_file`) are compared with the bootloader's app
-//! record. Anything but equal is kept and not used: another image, no record, no update file. `Scope.upp` is never
-//! touched. The whole step runs in one lend: while the host holds the drive nothing happens (`Busy`).
+//! Length and CRC-32 of the app in the file's header (`settings::update_file`) are compared with
+//! the bootloader's app record. Anything but equal is kept and not used: another image, no record,
+//! no update file. `Scope.upp` is never touched. The whole step runs in one lend: while the host
+//! holds the drive nothing happens (`Busy`).
 use crate::fpga_update::{self, ConfigFlash, Update};
 use crate::{Lend, NotLent};
 use fat::{Sector, Volume};
@@ -15,7 +16,8 @@ use settings::update_file::{Header, HEADER};
 pub enum Finish {
     /// No such file (or no drive): nothing written.
     Absent,
-    /// The app is the one of the file. The file is gone after `Equal` and `Written`, and stays after the others.
+    /// The app is the one of the file. The file is gone after `Equal` and `Written`, and stays
+    /// after the others.
     Ours(Update),
     /// Not the file of this app, or a read or FAT error: nothing written.
     Kept,
@@ -23,8 +25,8 @@ pub enum Finish {
     Busy,
 }
 
-/// End the update the file started. `record` = the bootloader's app record: length and CRC-32 of the flashed image;
-/// None = no record.
+/// End the update the file started. `record` = the bootloader's app record: length and CRC-32 of
+/// the flashed image; None = no record.
 pub fn finish_update<L: Lend>(drive: &mut L, record: Option<(u32, u32)>, flash: &mut impl ConfigFlash) -> Finish {
     let mut deleted = false;
     let lent = drive.lend(|d, sector: &mut Sector| {

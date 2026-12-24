@@ -1,5 +1,6 @@
-//! Host tests of the REOWON.UPP delete (package::finish_update) on the RAM drive, files without an FPGA part: absent =
-//! no write, the matching package deleted, every other case kept, Scope.upp never touched, a held MSC block = Busy.
+//! Host tests of the REOWON.UPP delete (package::finish_update) on the RAM drive, files without an
+//! FPGA part: absent = no write, the matching package deleted, every other case kept, Scope.upp
+//! never touched, a held MSC block = Busy.
 use super::{file, fsck_clean, ram, without, Ram};
 use crate::fpga_update::{ConfigFlash, Step, Update, WriteError};
 use crate::package::{finish_update, Finish, FILE_NAME};

@@ -280,8 +280,9 @@ pub const fn program_ok(addr: u32, len: u32) -> bool {
 /// The bytes `is_own_image` judges.
 pub const HEADER_BYTES: usize = 0x40;
 
-/// `head` starts a bitstream with a multiboot trigger: the preamble, then bit 0 of the configuration word 0xC3. The
-/// images of this project have the trigger, the factory image has none.
+/// `head` starts a bitstream with a multiboot trigger: the preamble, then bit 0 of the
+/// configuration word 0xC3. The images of this project have the trigger, the factory image has
+/// none.
 pub fn is_own_image(head: &[u8; HEADER_BYTES]) -> bool {
     head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33] && head[0x38..0x3C] == [0xC3, 0, 0, 6] && head[0x3F] & 1 != 0
 }
