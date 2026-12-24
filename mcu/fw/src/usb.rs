@@ -43,7 +43,9 @@ impl usbd::Hardware for HostUsbd {
 #[cfg(test)]
 pub(crate) mod host {
     use core::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
+    /// Interrupt flags the double reports (static-lifetime: state of the static `USBD` double, host tests only).
     pub(super) static FLAGS: AtomicU16 = AtomicU16::new(0);
+    /// static-lifetime: state of the static `USBD` double, host tests only.
     /// `UsbBus::reset` runs (DADDR = enabled, address 0): from here on the device answers the host again
     pub(super) static RESETS_ANSWERED: AtomicU32 = AtomicU32::new(0);
 
