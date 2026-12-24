@@ -260,7 +260,7 @@ pub(crate) mod model {
         let c = if s.ch[0].on { 0 } else { 1 };
         let r = s.ch[c].range as usize;
         let fe = front_end(cal, &s.ch);
-        let rows = fe.v3_clamp_rows();
+        let rows = fe.clamp_rows();
         let x = (f64::from(fe.offset[c]) - f64::from(cal.dac_lo[c][r])) / cal.dac_span(c, r) as f64;
         let level = (2.0 * x - 1.0) * f64::from(POS_SPAN) * 1024.0 / f64::from(cal.gain[c][r]);
         let rate = s.acq().rate_milli_sps();

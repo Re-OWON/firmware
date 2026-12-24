@@ -12,9 +12,9 @@ pub fn write_dmm_aux<B: Bus>(bus: &mut B, power: bool, aux1: bool) {
 
 /// Write all front-end rows (interface v3): each row group of both channels in turn (CH1 / lane A
 /// first), the order of the bus words being the tests' order. The thresholds sit on the pad code and
-/// the clamp values come from the same `Fe` words (`v3_clamp_rows`).
+/// the clamp values come from the same `Fe` words (`clamp_rows`).
 pub fn write_fe<B: Bus>(fe: &Fe, bus: &mut B, bw_limit: [bool; 2]) {
-    let k5 = fe.v3_clamp_rows();
+    let k5 = fe.clamp_rows();
     let groups: [([Setting; 2], [u16; 2]); 8] = [
         (regs::FE_CH, [0, 1].map(|c| fe.front_end_word(c, bw_limit[c]).word())),
         (regs::OFFSET_CH, fe.offset),
@@ -54,8 +54,8 @@ mod tests {
         assert_eq!(bus.writes()[0], (regs::addr::FE_CH1, 2 | 1 << 2 | 3 << 4));
         assert_eq!(bus.writes()[1], (regs::addr::FE_CH2, 2 | 1 << 3 | 3 << 4));
         assert_eq!(bus.writes()[14], (regs::addr::GND_POS_A, (-10i32 as u16) & 0xFF));
-        assert_eq!(bus.writes()[10], (regs::addr::UNDER_THR_A, fe.v3_clamp_rows().under_thr[0]));
-        assert_eq!(bus.writes()[12], (regs::addr::CLAMP_VALS_A, fe.v3_clamp_rows().clamp_vals[0]));
+        assert_eq!(bus.writes()[10], (regs::addr::UNDER_THR_A, fe.clamp_rows().under_thr[0]));
+        assert_eq!(bus.writes()[12], (regs::addr::CLAMP_VALS_A, fe.clamp_rows().clamp_vals[0]));
     }
 
     #[test]
