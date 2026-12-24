@@ -94,26 +94,12 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             pending.loop_exempt = true; // a file write (as a settings save)
         }
     }
-    // The Hold = Mask band in REF slot R4: uploaded once when Mask has a band (the first frame after entry),
-    // taken back when Mask is off (R4's previous shown state returns; NREF.BIN is only read).
-    {
-        use ui::refs::Band;
-        let band = files.ref_io.shown().band();
-        let hold = acq.shadow.hold();
-        let in_mask = hold.mode() == fpgamap::hold::HoldMode::Mask;
-        if in_mask && band == Band::None {
-            if let Some(lane) = hold.mask_ref_lane() {
-                let words = (0..fpgamap::refwave::COLS).map(|c| {
-                    hold.mask_band(lane, c)
-                        .map_or(fpgamap::refwave::EMPTY_WORD, fpgamap::refwave::word)
-                });
-                files.ref_io.mask_band_show(fpga, words);
-            }
-        } else if !in_mask && band != Band::None {
-            let mut drive = store.drive(&mut kick, &mut usb.disk);
-            files.ref_io.mask_band_end(&mut drive, fpga);
-        }
-    }
+    mask_band_step(
+        acq.shadow.hold(),
+        &mut files.ref_io,
+        &mut store.drive(&mut kick, &mut usb.disk),
+        fpga,
+    );
     files.saver.poll(ms, false, &mut store.drive(&mut kick, &mut usb.disk));
     setting_put_end(ui, files, ms);
     // passes of a running screenshot / CSV file save = in the LOOP? exception set 'save' (the settings saver
@@ -164,6 +150,31 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         render_step(&mut hw.fpga, w.acq, w.ui, w.files);
     } else if w.files.arb.active() {
         arb_step(hw, w, ms);
+    }
+}
+
+/// The Hold = Mask band in REF slot R4: uploaded once when Mask has a band (the first frame after entry),
+/// taken back when Mask is off (R4's previous shown state returns; NREF.BIN is only read).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // cold: only from files_body
+fn mask_band_step(
+    hold: &fpgamap::hold::Hold,
+    ref_io: &mut crate::ref_io::RefIo,
+    drive: &mut crate::drive::Drive,
+    fpga: &mut crate::Fpga,
+) {
+    use ui::refs::Band;
+    let shown = ref_io.shown().band() != Band::None;
+    let in_mask = hold.mode() == fpgamap::hold::HoldMode::Mask;
+    if in_mask && !shown {
+        if let Some(lane) = hold.mask_ref_lane() {
+            let words = (0..fpgamap::refwave::COLS).map(|c| {
+                hold.mask_band(lane, c).map_or(fpgamap::refwave::EMPTY_WORD, fpgamap::refwave::word)
+            });
+            ref_io.mask_band_show(fpga, words);
+        }
+    } else if !in_mask && shown {
+        ref_io.mask_band_end(drive, fpga);
     }
 }
 

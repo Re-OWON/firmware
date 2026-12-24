@@ -122,9 +122,9 @@ SECTIONS
     *(.text.*5files*8FileSave4poll*);
     /* the PC-write guard of SYSTEM/TABLE.BIN: find + arm at each attach of the drive, check only for a block that differs */
     *(.text.*3fat11table_guard* .text.*3mscNt*4Disk11write_phase* .text.*5drive19table_guard_session*);
-    *(.text.*4pass5files10files_body* .text.*4pass5files8log_step* .text.*4pass5files12arb_requests* .text.*4pass5files8arb_step* .text.*4pass5files10arb_revert* .text.*4pass5files11render_step* .text.*4pass5files13render_failed*);
-    /* files::refs RefIo::mask_band_show / mask_band_end: called only from files_body (Mask band upload / take-back, once per Mask
-       entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., files_body closure>) names files_body only
+    *(.text.*4pass5files10files_body* .text.*4pass5files14mask_band_step* .text.*4pass5files8log_step* .text.*4pass5files12arb_requests* .text.*4pass5files8arb_step* .text.*4pass5files10arb_revert* .text.*4pass5files11render_step* .text.*4pass5files13render_failed*);
+    /* files::refs RefIo::mask_band_show / mask_band_end: called only from mask_band_step (Mask band upload / take-back, once per Mask
+       entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., mask_band_step closure>) names mask_band_step only
        in its type arguments, and the old `.text.slow.ref_*` link_section names matched no statement here (placed in hot .text) */
     *(.text.*5files4refs*5RefIo14mask_band_show* .text.*5files4refs*5RefIo13mask_band_end*);
     /* fw console-only fns (RELOAD; S1E / S1W) and the settings saver's per-pass note (C20, ex `.text.slow.*`
