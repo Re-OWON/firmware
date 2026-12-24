@@ -185,7 +185,6 @@ mod usb;
 mod usbd_model;
 use console_cmd::console_dispatch;
 use drivers::{clock, gpio, msc, nor, ports, spi_flash};
-use files::{refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;

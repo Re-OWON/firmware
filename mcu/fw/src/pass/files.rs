@@ -3,6 +3,7 @@ use crate::Hw;
 use crate::pass::keys::{log_mode, log_note};
 use crate::pass::notes::{file_result_note, note_expire, note_show, shot_advance};
 use crate::pass::state::{AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbState, Work};
+use files::refs::RefIo;
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
 /// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
@@ -138,7 +139,7 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 #[inline(never)]
 fn mask_band_step(
     hold: &fpgamap::hold::Hold,
-    ref_io: &mut crate::ref_io::RefIo,
+    ref_io: &mut RefIo,
     drive: &mut crate::drive::Drive,
     fpga: &mut crate::Fpga,
 ) {

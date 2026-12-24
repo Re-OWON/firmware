@@ -4,13 +4,12 @@
 //! console handlers (console_cmd/), `main` or a driver module use it too.
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::Sweep;
-use crate::{
-    acquire, display, gpio, instrument, msc, ref_io, settings_io, shadow, spi_flash, tmc, uptime,
-};
+use crate::{acquire, display, gpio, instrument, msc, settings_io, shadow, spi_flash, tmc, uptime};
 use console::Console;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
+use files::refs::RefIo;
 use fpgamap::readout::ReadOut;
 use fpgamap::shadow::StepTag;
 use fpgamap::take::DeferMode;
@@ -295,7 +294,7 @@ pub(crate) struct UsbState {
 /// File owner: settings saver, reference waveform file, image and CSV saves.
 pub(crate) struct FileState {
     pub(crate) saver: settings_io::Saver,
-    pub(crate) ref_io: ref_io::RefIo,
+    pub(crate) ref_io: RefIo,
     /// The copy of the factory calibration (SYSTEM/CALIB.BIN).
     pub(crate) calib: files::calib::CalibIo,
     /// The picture and CSV saves.
