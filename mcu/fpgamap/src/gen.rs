@@ -396,7 +396,8 @@ impl ModRun {
     fn sync<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, m: &GenMod, ms: u32) {
         self.dirty = false;
         self.running = false;
-        let live = live.filter(|_| m.mode() != ModMode::Off || m.noise() != 0); // plain mode with noise still writes gen_mode
+        // plain mode with noise still writes gen_mode
+        let live = live.filter(|_| m.mode() != ModMode::Off || m.noise() != 0);
         if (live.is_none() && !self.armed) || !crate::image::Loaded::read(bus).is_match() {
             return;
         }

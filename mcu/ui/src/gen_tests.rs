@@ -1037,7 +1037,8 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     g.s.set_mod(ModField::Cycles, 1);
     g.s.set_mod(ModField::Period, 0);
     press(&mut g, Key::Left, 3);
-    g.s.set_mod(ModField::Cycles, 9); // at its shortest period: the key step below must push the period up
+    // at its shortest period: the key step below must push the period up
+    g.s.set_mod(ModField::Cycles, 9);
     g.key(Key::Up);
     assert!(g.modulation().burst_period_us() >= g.modulation().burst_min_us(g.f_uhz()));
     // The mode's Manual period is shown and does not break the draw.

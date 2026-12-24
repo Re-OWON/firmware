@@ -1873,7 +1873,8 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     assert_eq!(u.app.settings.seg_choice(), 0);
 }
 
-/// Rule 4: console `GEN` through `App::gen_console` writes what the old fw path wrote (`App::apply(GenTake)`,
+/// Rule 4: console `GEN` through `App::gen_console` writes what the old fw path wrote
+/// (`App::apply(GenTake)`,
 /// then `Acquire::set_gen` with the screen's setting, a refusal `GenRefused`): same engine calls, same marker writes,
 /// same screen state.
 #[test]

@@ -59,7 +59,8 @@ pub(super) fn alt_mask(r: Row) -> u8 {
     if r.is_mod() { MOD_ALT } else { 1 << r as u8 }
 }
 
-/// The field of a modulation row (None: Mod, Spacing, a shape row); `alt` = the second one of the row's F2 pair.
+/// The field of a modulation row (None: Mod, Spacing, a shape row); `alt` = the second one of the
+/// row's F2 pair.
 pub(super) fn mod_field(r: Row, alt: bool) -> Option<ModField> {
     Some(match (r, alt) {
         (Row::Stop, false) => ModField::Stop,

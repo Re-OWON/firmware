@@ -71,9 +71,12 @@ impl App {
         Ok(())
     }
 
-    /// Console `GEN`: `Command::GenTake`, then the generator write of what the screen then holds (`next` = Bits keeps its
-    /// shape: the screen has no kind for it). The registers written (None = off) or why the write failed (the output is
-    /// then off on the screen too, with its note); Err = a file load runs, nothing taken or written. Not a `Command`: its
+    /// Console `GEN`: `Command::GenTake`, then the generator write of what the screen then holds
+    /// (`next` = Bits keeps its
+    /// shape: the screen has no kind for it). The registers written (None = off) or why the write
+    /// failed (the output is
+    /// then off on the screen too, with its note); Err = a file load runs, nothing taken or
+    /// written. Not a `Command`: its
     /// result is only for this caller.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
     pub fn gen_console<P: Ports>(
@@ -155,7 +158,8 @@ impl App {
             // landing fails on its replay: failed = arb_prev) keeps the user's first failed slot
             self.gen_ui.type_failed(self.gen.arb());
         }
-        // a shape without a Type row: its remembered Type value (a failed file slot) would be the next
+        // a shape without a Type row: its remembered Type value (a failed file slot) would be the
+        // next
         // F1's landing on Arb (the same failure again); without it that F1 lands on built-in 0
         let to = type_fallback(self.arb_prev, failed).forget_hidden_type();
         self.gen.set_type_pair(to);

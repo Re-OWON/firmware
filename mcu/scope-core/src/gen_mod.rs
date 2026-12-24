@@ -95,7 +95,8 @@ impl GenMod {
     pub fn mode(&self) -> ModMode {
         self.mode
     }
-    /// The mode alone (the settings' own way in is `GenSettings::set_mod_mode`: DC, the level limit).
+    /// The mode alone (the settings' own way in is `GenSettings::set_mod_mode`: DC, the level
+    /// limit).
     pub fn set_mode(&mut self, mode: ModMode) {
         self.mode = mode;
     }
@@ -190,7 +191,8 @@ impl Default for GenMod {
     }
 }
 
-/// One value of the modulation (a screen row edits it, a SCPI node addresses it); `Field` is the carrier's.
+/// One value of the modulation (a screen row edits it, a SCPI node addresses it); `Field` is the
+/// carrier's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModField {
     /// Sweep stop frequency (Hz).

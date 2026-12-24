@@ -179,7 +179,7 @@ SECTIONS
     *(.text.*10scope_core10trig_align11crossing_at*);
     /* scope_core::gen_settings GenSettings::set (fast-flash floor): one GEN field per key / SCPI / recall; every
        caller (app::command apply_inner, app::scpi_tree) is a slow-flash fn */
-    *(.text.*10scope_core12gen_settings*11GenSettings3set);
+    *(.text.*10scope_core12gen_settings*11GenSettings3set .text.*10scope_core12gen_settings*11GenSettings7set_mod*);
     /* F4 serial trigger (a-c): the per-event bodies the branch grew, none reachable from the hot_calls.py roots: fpgamap::start::start
        (the acquisition start of a key press / SCPI message; scope_core::start::same_record is HOT, no pattern here:
        Shadow::poll calls it on every step, from slow flash it cost the 16K FFT 0.3 frames/s), and

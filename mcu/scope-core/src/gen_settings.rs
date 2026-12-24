@@ -73,7 +73,8 @@ pub fn type_name(v: u8) -> &'static str {
     }
 }
 
-/// The shape kind and the Type value (`GenSettings::type_pair`): what a refused / failed file selection can be taken
+/// The shape kind and the Type value (`GenSettings::type_pair`): what a refused / failed file
+/// selection can be taken
 /// back to (`type_fallback`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TypePair {
@@ -82,7 +83,8 @@ pub struct TypePair {
 }
 
 impl TypePair {
-    /// The pair without a remembered Type value for a shape that has no Type row (DC keeps its own).
+    /// The pair without a remembered Type value for a shape that has no Type row (DC keeps its
+    /// own).
     pub fn forget_hidden_type(self) -> TypePair {
         match self.kind {
             Kind::Sine | Kind::Square | Kind::Ramp | Kind::Pulse => TypePair { arb: 0, ..self },
@@ -649,8 +651,10 @@ impl GenSettings {
         self.modulation = m;
     }
 
-    /// Set a modulation field, clamped at the carrier. A new sweep stop / FM deviation moves the amplitude limit: the
-    /// levels follow with `reclamp_levels` when the edit is complete (`step_mod`, app `gen_change`), so a SCPI message
+    /// Set a modulation field, clamped at the carrier. A new sweep stop / FM deviation moves the
+    /// amplitude limit: the
+    /// levels follow with `reclamp_levels` when the edit is complete (`step_mod`, app
+    /// `gen_change`), so a SCPI message
     /// of several sets is limited once, at its end.
     pub fn set_mod(&mut self, f: ModField, v: i64) {
         self.modulation.set(f, v, self.f_uhz);
@@ -665,8 +669,10 @@ impl GenSettings {
         self.modulation.set_manual(on);
     }
 
-    /// A key step of `step` units on a modulation field, the levels re-clamped; true = the setting changed. FM keeps
-    /// the deviation inside the shape's range. The burst period has Manual below its shortest value: a step down past
+    /// A key step of `step` units on a modulation field, the levels re-clamped; true = the
+    /// setting changed. FM keeps
+    /// the deviation inside the shape's range. The burst period has Manual below its shortest
+    /// value: a step down past
     /// it turns Manual on; from Manual, Up goes back to the kept period and Down stays.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn step_mod(&mut self, f: ModField, step: i64) -> bool {

@@ -215,7 +215,7 @@ mod tests {
                 m.set_rate_dhz(40);
             }),
             (ModMode::Burst, |m| {
-                m.count() = 7;
+                m.set_count(7, 1_000_000_000);
                 m.set_manual(false);
                 m.set_burst_period_us(123_456, 1_000_000_000);
             }),
@@ -228,7 +228,7 @@ mod tests {
             let mut s = ui::gen_screen::GenSettings::new();
             apply_genmod(&mut s, genmod_of_reply(&text).unwrap_or_else(|e| panic!("{e}")));
             let (a, b) = (*s.modulation(), m);
-            assert_eq!((a.mode, a.log(), a.manual()), (b.mode, b.log(), b.manual()), "{text}");
+            assert_eq!((a.mode(), a.log(), a.manual()), (b.mode(), b.log(), b.manual()), "{text}");
             let shown = |g: &GenMod| match g.mode() {
                 ModMode::Off => [0; 3],
                 ModMode::Sweep => [g.f2_hz(), g.sweep_time_ms(), 0],
@@ -339,7 +339,7 @@ mod tests {
         st.scroll = 1;
         st.digit[0] = -7;
         st.mdig = [0xab, 0, 0x10, 0xff];
-        st.note = GenNote::NoCal;
+        st.note = ui::gen_screen::GenNote::NoCal;
         assert_eq!(genui_of_reply(&reply(&st)).unwrap(), st);
         assert!(genui_of_reply("GENUI sel 3").is_err());
         assert!(genui_of_reply("FOCUS CH1").is_err());

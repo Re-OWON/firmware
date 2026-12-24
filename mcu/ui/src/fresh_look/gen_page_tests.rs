@@ -453,7 +453,8 @@ fn fit_rows(g: &Rig) -> u8 {
     16
 }
 
-/// The page's view of the numeric modulation fields (`ModField`): the rows, and the digits of `gen_screen::rows::mod_spec`.
+/// The page's view of the numeric modulation fields (`ModField`): the rows, and the digits of
+/// `gen_screen::rows::mod_spec`.
 struct FitM;
 
 impl FitM {
@@ -470,7 +471,8 @@ impl FitM {
             _ => return None,
         })
     }
-    /// (nibble count of the cursor = max_e - min_e, digits of the stored value, F2 partner) per `mod_spec`.
+    /// (nibble count of the cursor = max_e - min_e, digits of the stored value, F2 partner) per
+    /// `mod_spec`.
     fn range(m: ModField) -> (u8, u32, bool) {
         match m {
             ModField::Stop | ModField::Dev => (7, 9, false),
@@ -513,7 +515,8 @@ fn slot_fit_list() {
     const BIG: i64 = 1 << 50;
     // The gap between the title and the right-aligned note: one T2.s space.
     let gap = T2.s.width(" ");
-    // A record without flatness: the amplitude limit `oc` at every frequency, the top band's noise scale that of the
+    // A record without flatness: the amplitude limit `oc` at every frequency, the top band's
+    // noise scale that of the
     // sample record (369 uV per code) as far as the gain word holds it.
     let flat_limit = |oc: u32| {
         let top = fpgamap::gen::Band {
