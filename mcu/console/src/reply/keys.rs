@@ -1,12 +1,14 @@
 //! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`.
 use super::fields::{record, record_fields};
+use super::flash::flag_error;
 use super::names::write_event;
 use super::{line, raw};
 use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
 use fpgamap::refwave::Info;
 use fpgamap::start::Setup;
-use ui::menu::{Event, SegShown};
+use scope_core::slow_str;
+use ui::menu::{Event, SegShown, UpgradeResult};
 use ui::refs::Missing;
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
@@ -29,8 +31,35 @@ pub fn key_hold(name: &str, hold_ms: u32, started: bool) -> impl ReplyText + '_ 
     })
 }
 
-/// `KEY <name> <menu event><note>` (event = the `ui::menu::Event` text, or `done` = `RunStop` / `Autoset` (`app::command::KeyReply::done`) for a key the app handled outside the menu, `` = none; note `` or ` Wake`).
-pub fn key<'a>(name: &'a str, event: Event, done: &'a str, note: &'a str) -> impl ReplyText + 'a {
+/// What the `KEY` reply says after the event.
+pub enum KeyNote {
+    None,
+    /// The press only woke the backlight.
+    Wake,
+    Upgrade(UpgradeResult),
+}
+
+impl KeyNote {
+    fn write(self, out: &mut Line) -> fmt::Result {
+        let words = match self {
+            KeyNote::None => return Ok(()),
+            KeyNote::Wake => slow_str!(" Wake"),
+            KeyNote::Upgrade(UpgradeResult::Armed) => slow_str!(" ARMED"),
+            KeyNote::Upgrade(UpgradeResult::Disarmed) => slow_str!(" DISARMED"),
+            KeyNote::Upgrade(UpgradeResult::LowBattery) => slow_str!(" ERR low battery"),
+            KeyNote::Upgrade(UpgradeResult::Failed(e)) => {
+                out.write_str(" ")?;
+                flag_error(e)
+            }
+        };
+        out.write_str(words)
+    }
+}
+
+/// `KEY <name> <menu event><note>` (event = the `ui::menu::Event` text, or `done` = `RunStop` /
+/// `Autoset` (`app::command::KeyReply::done`) for a key the app handled outside the menu, `` =
+/// none).
+pub fn key<'a>(name: &'a str, event: Event, done: &'a str, note: KeyNote) -> impl ReplyText + 'a {
     line(move |out| {
         let _ = write!(out, "KEY {name} ");
         if done.is_empty() || event != Event::Ignored {
@@ -38,7 +67,7 @@ pub fn key<'a>(name: &'a str, event: Event, done: &'a str, note: &'a str) -> imp
         } else {
             let _ = out.write_str(done);
         }
-        let _ = out.write_str(note);
+        let _ = note.write(out);
     })
 }
 
@@ -459,16 +488,39 @@ mod tests {
         assert_eq!(text(key_cancel("MENU")), "KEY MENU Cancel(SelfCal)\r\n");
         assert_eq!(text(key_hold("UP", 1500, true)), "KEY UP HOLD 1500 started\r\n");
         assert_eq!(text(key_hold("UP", u32::MAX, false)), "KEY UP HOLD 4294967295 refused\r\n");
-        assert_eq!(text(key("F1", Event::Ignored, "", " Wake")), "KEY F1 Ignored Wake\r\n");
+        assert_eq!(text(key("F1", Event::Ignored, "", KeyNote::Wake)), "KEY F1 Ignored Wake\r\n");
         assert_eq!(
-            text(key("F1", Event::Set(fpgamap::user::Setting::Ch1Coupling, 2), "", "")),
+            text(key("F1", Event::Set(fpgamap::user::Setting::Ch1Coupling, 2), "", KeyNote::None)),
             "KEY F1 Set(Ch1Coupling, 2)\r\n"
         );
         assert_eq!(
-            text(key("F1", Event::Do(ui::menu::Act::SaveFile), "", "")),
+            text(key("F1", Event::Do(ui::menu::Act::SaveFile), "", KeyNote::None)),
             "KEY F1 Do(SaveFile)\r\n"
         );
-        assert_eq!(text(key("RUN", Event::Ignored, "RunStop", "")), "KEY RUN RunStop\r\n");
+        assert_eq!(
+            text(key("RUN", Event::Ignored, "RunStop", KeyNote::None)),
+            "KEY RUN RunStop\r\n"
+        );
+    }
+
+    /// The Upgrade words of `KEY`, and the same error words `ARM` / `DISARM` answer with.
+    #[test]
+    fn upgrade_texts() {
+        use ui::menu::FlagError as E;
+        let press = |r| text(key("F3", Event::Ignored, "", KeyNote::Upgrade(r)));
+        assert_eq!(press(UpgradeResult::Armed), "KEY F3 Ignored ARMED\r\n");
+        assert_eq!(press(UpgradeResult::Disarmed), "KEY F3 Ignored DISARMED\r\n");
+        assert_eq!(press(UpgradeResult::LowBattery), "KEY F3 Ignored ERR low battery\r\n");
+        for (e, words) in [
+            (E::DriveBusy, "ERR mass storage transfer in progress, try again"),
+            (E::UnknownFlag, "ERR flag word not 0/1/erased, nothing written"),
+            (E::Program, "ERR program (USB drive off until a write succeeds)"),
+            (E::Verify, "ERR verify (USB drive off until a write succeeds)"),
+            (E::Timeout, "ERR flash busy timeout (USB drive off until a write succeeds)"),
+        ] {
+            assert_eq!(flag_error(e), words);
+            assert_eq!(press(UpgradeResult::Failed(e)), format!("KEY F3 Ignored {words}\r\n"));
+        }
     }
 
     #[test]

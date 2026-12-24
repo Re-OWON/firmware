@@ -11,6 +11,7 @@ use crate::pass::state::{
 use crate::pass::timers::key_acts;
 use crate::{Hw, settings_io};
 use app::key_route::{KeyStep, KeyUi};
+use console::reply::keys::KeyNote;
 
 /// A host that wrote within this time may still hold dirty FAT/dir sectors; Save -> File waits it out.
 pub(crate) const SAVE_AFTER_HOST_WRITE_MS: u32 = 5_000;
@@ -24,14 +25,14 @@ const NOT_DID: app::command::KeyDid = app::command::KeyDid::Nothing;
 /// REOWON.UPP from the drive at the next restart (HDS300 manual p21: the menu arms, the user
 /// restarts; no reboot here); a press while armed disarms. `battery_force` =
 /// `PowerState::battery_force` (the battery is read only when an arm needs it). Returns the event
-/// and a console note on the arm result (empty for every other event).
+/// and the Upgrade result for the console.
 fn menu_key(
     hw: &mut Hw,
     w: &mut Work<'_>,
     press: app::keyrep::Press,
     battery_force: Option<u32>,
     ms: u32,
-) -> (ui::menu::Event, &'static str, app::command::KeyDid) {
+) -> (ui::menu::Event, KeyNote, app::command::KeyDid) {
     let Work { acq, ui, usb, .. } = w;
     let Io { fpga, time, battery, .. } = hw.io();
     let mut kick_hw = time.kick();
@@ -50,16 +51,16 @@ fn menu_key(
         app.key(&mut ports, &mut k, press.key, ms)
     };
     let (result, overlay_key) = match step {
-        KeyStep::Done(event) => return (event, "", NOT_DID),
+        KeyStep::Done(event) => return (event, KeyNote::None, NOT_DID),
         KeyStep::AboutClose => {
             about_close(&mut ui.about, &mut ui.redraw);
-            return (ui::menu::Event::Redraw, "", NOT_DID);
+            return (ui::menu::Event::Redraw, KeyNote::None, NOT_DID);
         }
         KeyStep::Menu { result, overlay } => (result, overlay),
     };
     let event = result.event;
     // About, Upgrade arm (battery floor) and disarm: ui::menu::effects (host-tested call counts)
-    let note = menu_effects(
+    let upgrade = menu_effects(
         &mut ui.menu,
         event,
         &mut MenuEffects {
@@ -71,11 +72,10 @@ fn menu_key(
             redraw: &mut ui.redraw,
         },
     );
-    if event == ui::menu::Event::Do(ui::menu::Act::Upgrade)
-        && ui.menu.upgrade() == ui::menu::UpgradeState::Armed
-    {
-        note_show(&mut ui.note, |n| n.upgrade_armed(ms)); // the arm result was only on the console before
+    if upgrade == Some(ui::menu::UpgradeResult::Armed) {
+        note_show(&mut ui.note, |n| n.upgrade_armed(ms));
     }
+    let note = upgrade.map_or(KeyNote::None, KeyNote::Upgrade);
     if overlay_key {
         // the DMM / GEN screen has no scope controls: no key_after_menu (it would apply the scope setup)
         if result.redraw {
@@ -164,7 +164,8 @@ pub(crate) fn trigger_centre_pending(
 
 /// Cold (mcu/fw/memory.x): runs once per accepted key press, never every pass.
 /// One key press, the panel's and the console's alike (a console key = a panel key by construction): `acts` false = the
-/// press only woke the backlight (event Ignored, note " Wake"); else `menu_key`, the menu's `Do` act queued in `ui.act`, then
+/// press only woke the backlight (event Ignored, `KeyNote::Wake`); else `menu_key`, the menu's `Do` act
+/// queued in `ui.act`, then
 /// Reference > Target / Display (8.x-REF). Returns the event, the console note and whether a file read / REF upload
 /// ran (the LOOP? exempt flag), and what the app did beyond the menu (`KeyDid`, for the console reply).
 #[inline(never)]
@@ -175,11 +176,11 @@ pub(crate) fn key_press(
     acts: bool,
     battery_force: Option<u32>,
     ms: u32,
-) -> (ui::menu::Event, &'static str, bool, app::command::KeyDid) {
+) -> (ui::menu::Event, KeyNote, bool, app::command::KeyDid) {
     let (event, note, did) = if acts {
         menu_key(hw, w, press, battery_force, ms)
     } else {
-        (ui::menu::Event::Ignored, " Wake", NOT_DID)
+        (ui::menu::Event::Ignored, KeyNote::Wake, NOT_DID)
     };
     let Work { acq, ui, usb, files, .. } = w;
     if let ui::menu::Event::Do(a) = event {

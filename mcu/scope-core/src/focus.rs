@@ -176,7 +176,7 @@ pub struct MenuChoices {
     pub on: [bool; 2],
     pub coupling: [Coupling; 2],
     pub bw_limit: [bool; 2],
-    /// CH page 2 Invert On per channel (UserSettings::invert, runtime only; ui::menu::choices gives Off).
+    /// CH page 2 Invert On per channel (UserSettings::invert, runtime only).
     pub invert: [bool; 2],
     pub depth: Depth,
     /// 0 = CH1, 1 = CH2.

@@ -567,23 +567,15 @@ fn state_texts_lie_inside_the_range_state_rect() {
     }
 }
 
-/// The rect the host check gets (`uirender --rects`): the export when built with `host-fixture`, else its bounds from the page consts.
+/// The rect the host check gets (`uirender --rects`).
 fn range_state_rect() -> (i32, i32, i32, i32) {
-    #[cfg(feature = "host-fixture")]
-    {
-        let mut r = None;
-        crate::rects::entries(&mut |n, v| {
-            if n == "dmm_page.range_state" {
-                r = Some((v[0], v[1], v[2], v[3]));
-            }
-        });
-        return r.expect("dmm_page.range_state exported");
-    }
-    #[cfg(not(feature = "host-fixture"))]
-    {
-        let b = crate::main_chrome::STRIP_BASE;
-        (crate::dmm_screen::page::STATE_LEFT, RANGE_END.0, b - 11, b + 3)
-    }
+    let mut r = None;
+    crate::rects::entries(&mut |n, v| {
+        if n == "dmm_page.range_state" {
+            r = Some((v[0], v[1], v[2], v[3]));
+        }
+    });
+    r.expect("dmm_page.range_state exported")
 }
 
 /// Own feature (Min/Max/Avg): the line under the rule appears only with the statistics on, in the three columns.

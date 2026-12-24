@@ -33,10 +33,10 @@ const MODE_SINGLE: u8 = 2;
 /// Acquisition (Sample, Peak, HiRes, ETS): Peak.
 const ACQ_PEAK: u8 = 1;
 
-/// The acquisition choices of the menu values (shared by the key path and the SCPI tree).
+/// The part of `UserSettings::choices` that the menu values alone give.
 // cold: runs per key press, SCPI message or settings load, never per pass
 #[cfg_attr(target_os = "none", optimize(size))]
-pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
+pub(super) fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
     let get = |s: Setting| values[s as usize];
     use crate::acq::{Depth, Slope};
     use Setting as S;
@@ -64,19 +64,14 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             _ => crate::acq::Sweep::Auto,
         },
         trig_ac: get(S::TriggerCoupling) == COUPLING_AC,
-        // the decode options and the protocol's value meaning come with `UserSettings::choices`
         trig_qual: crate::acq::TrigQual {
             kind: crate::acq::TrigKind::from_index(get(S::TriggerType)),
             shorter: get(S::TriggerCondition) == CONDITION_SHORTER,
             time: get(S::TriggerTime),
             band: get(S::TriggerBand),
             holdoff: get(S::TriggerHoldoff),
-            serial_word: crate::acq::SerialWord::ZERO,
-        }
-        .with_serial_value(crate::acq::SerialValue {
-            id: serial_value(values),
-            ..crate::acq::SerialValue::default()
-        }),
+            serial_word: crate::acq::SerialWord::ZERO, // UserSettings::choices sets it
+        },
         xy: get(S::XyMode) == XY_ON,
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: match get(S::Acquisition) {
@@ -99,7 +94,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
 /// Edge-identical trigger for every other mode, so a changed nibble restarts nothing there).
 // cold: runs per key press, SCPI message or settings load, never per pass
 #[cfg_attr(target_os = "none", optimize(size))]
-pub fn serial_value(values: &[u8; SETTINGS]) -> u32 {
+pub(super) fn serial_value(values: &[u8; SETTINGS]) -> u32 {
     use Setting as S;
     if values[S::TriggerType as usize] != crate::acq::TrigKind::Serial as u8 {
         return 0;

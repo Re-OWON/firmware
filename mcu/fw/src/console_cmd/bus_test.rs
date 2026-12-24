@@ -3,9 +3,9 @@
 use crate::console_cmd::screen::finish_running_sweep;
 use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState};
 use crate::{Hw, console_cmd, display, dma, shot_compare};
-use ui::BandFrame;
 use console::Line;
 use console::reply::screen as reply;
+use ui::BandFrame;
 
 /// XW: the bus write test on the v3 image after the running sweep ends; the reply lists its
 /// counters.

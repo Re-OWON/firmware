@@ -2,7 +2,6 @@
 use crate::clock::Clock;
 use crate::console_cmd::Answer;
 use crate::pass::screen::screenshot_flash;
-use ui::BandFrame;
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
@@ -15,6 +14,7 @@ use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare, shot_io};
 use console::reply::screen as reply;
 use console::{Action, Line, ScreenCmd, lit, reply_lit};
+use ui::BandFrame;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 

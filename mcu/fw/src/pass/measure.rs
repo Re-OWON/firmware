@@ -35,7 +35,7 @@ pub(crate) fn pass_measure(
 ) {
     // A Setup change left Mask (the hold is Normal already): the menu's Hold follows, with the note
     if acq.shadow.hold().take_mask_off() {
-        acq.app.set_hold(0);
+        acq.app.set_hold(fpgamap::hold::HoldMode::Normal);
         ui.menu.set_note(ui::menu::Act::Hold, "Mask off");
         ui.redraw.request();
     }

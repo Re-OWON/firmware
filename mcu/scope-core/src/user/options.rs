@@ -17,6 +17,12 @@ pub enum FileKind {
     Log,
 }
 
+/// Backlight time (30s, 60s, 120s, Unlimited): Unlimited.
+pub const BACKLIGHT_UNLIMITED: u8 = 3;
+/// Shutdown time (10min, 30min, 60min, Unlimited): Unlimited.
+pub const SHUTDOWN_UNLIMITED: u8 = 3;
+/// Auto dim (Off, ...): Off.
+pub const AUTO_DIM_OFF: u8 = 0;
 /// Cursor Type (None, ...): no cursor line.
 const CURSOR_NONE: u8 = 0;
 

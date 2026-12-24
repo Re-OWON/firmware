@@ -68,7 +68,7 @@ fn second_channel_at_64k_stores_32k() {
     m.set(Setting::Ch2Switch, 1);
     m.set(Setting::RecordLength, LENGTH_64K);
     let mut s = fpgamap::start::Setup::default();
-    assert!(apply_menu(&mut s, &choices(&m.values()), NO_MEANS));
+    assert!(apply_menu(&mut s, &m.user.choices(), NO_MEANS));
     assert_eq!(s.depth, Depth::K64);
     let mut depths = std::vec::Vec::new();
     for _ in 0..2 {
@@ -76,8 +76,8 @@ fn second_channel_at_64k_stores_32k() {
         let ev = m.key(Key::F1, 10); // Switch: Off -> On, then On -> Off
         m.key(Key::Ch2, 20);
         assert!(matches!(ev, Event::Set(Setting::Ch2Switch, _)), "{ev:?}");
-        let restarts = u32::from(apply_menu(&mut s, &choices(&m.values()), NO_MEANS))
-            + u32::from(apply_menu(&mut s, &choices(&m.values()), NO_MEANS));
+        let restarts = u32::from(apply_menu(&mut s, &m.user.choices(), NO_MEANS))
+            + u32::from(apply_menu(&mut s, &m.user.choices(), NO_MEANS));
         assert_eq!(restarts, 1, "one restart per change");
         depths.push(s.depth);
     }

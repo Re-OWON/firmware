@@ -22,13 +22,13 @@ pub use fpgamap::glass::{
 use embedded_graphics::{prelude::*, primitives::Rectangle};
 
 mod frame;
-#[cfg(any(test, feature = "host-fixture"))]
+#[cfg(any(test, feature = "test-support"))]
 mod image;
 pub mod palette;
 
 pub use fpgamap::glass::BandFrame;
 pub use frame::{Frame, TextStats};
-#[cfg(any(test, feature = "host-fixture"))]
+#[cfg(any(test, feature = "test-support"))]
 pub use image::Image;
 pub use palette::{Code, carbon, code_rgb, code_rgb565, look, rgb565_to_888};
 
@@ -68,7 +68,7 @@ pub mod event_list;
 pub mod face;
 pub mod face_tables;
 pub mod fft_label;
-#[cfg(any(test, feature = "host-fixture"))]
+#[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 pub mod fpga_image;
 pub mod gen_screen;
@@ -88,7 +88,7 @@ pub mod softkeys;
 #[path = "fresh_look/tray.rs"]
 pub mod tray;
 // The layout rects / constants the host unit checkers read (`uirender --rects`): host-only, never in the firmware.
-#[cfg(feature = "host-fixture")]
+#[cfg(any(test, feature = "test-support"))]
 pub mod rects;
 pub mod sweep;
 pub mod text;
