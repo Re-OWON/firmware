@@ -3,7 +3,7 @@ use crate::Hw;
 use crate::console_cmd::dset;
 use crate::pass::state::{Pending, UiState, UsbState};
 use console::reply::bus as reply;
-use console::{Action, ProbeCmd};
+use console::{Action, Line, ProbeCmd};
 use fpgamap::Bus as _;
 
 /// Console lines of the bus probes: FPGA image state, DMA paths, register read / write.
@@ -11,25 +11,26 @@ use fpgamap::Bus as _;
 #[cfg_attr(target_os = "none", optimize(size))]
 #[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // usb: only DMA? (debug-deep) lends the sector buffer
 pub(super) fn console_probe(
+    out: &mut Line,
     cmd: ProbeCmd,
     hw: &mut Hw,
     ui: &UiState,
     usb: &mut UsbState,
     pending: &mut Pending,
-) -> Action {
+) {
     match cmd {
         ProbeCmd::FpgaRead => {
             // BUNDLE read now (not the cached state of the last image load)
             let loaded = fpgamap::image::Loaded::read(&mut hw.fpga);
             // the EXMC write timing as set now, SNCTL0/SNWTCFG0
             // image kind of the last image load
-            console::reply::screen::fpga(
+            out.say(console::reply::screen::fpga(
                 fpgamap::regs::addr::FPGA_READY,
                 loaded.ready,
                 &image_loaded(&loaded),
                 hw.fpga.ungated().write_timing(),
                 ui.image.kind.map(u32::from),
-            )
+            ));
         }
         #[cfg(feature = "debug-deep")]
         ProbeCmd::DmaRead => {
@@ -85,9 +86,9 @@ pub(super) fn console_probe(
                 Some((r92, cyc92, v92[0], v92[1023], distinct, gray_ok))
             });
             let Some(Some((r92, cyc92, v92_first, v92_last, distinct, gray_ok))) = burst else {
-                return console::reply::record::err("DMA", &"no sector buffer");
+                return out.say(console::reply::record::err("DMA", &"no sector buffer"));
             };
-            reply::dma(&reply::DmaProbe {
+            out.say(reply::dma(&reply::DmaProbe {
                 ones: words[1..65].iter().filter(|&&w| w == 1).count(),
                 first: words[1],
                 r49_ok: r49.is_ok(),
@@ -105,15 +106,15 @@ pub(super) fn console_probe(
                 gray: gray_ok,
                 kind: ui.image.kind,
                 row_92: ui.image.kind.map(|k| fpgamap::image::has_row(k, 0x92)),
-            })
+            }))
         }
         #[cfg(feature = "debug-cmds")]
-        ProbeCmd::RegRead(reg) => reply::reg(reg, hw.fpga.read_raw(reg)),
+        ProbeCmd::RegRead(reg) => out.say(reply::reg(reg, hw.fpga.read_raw(reg))),
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegWrite(reg, value) => {
             // on any image, past the write gate (a diagnosis command of the debug build)
             hw.fpga.ungated().write_raw(reg, value);
-            reply::reg(reg, value)
+            out.say(reply::reg(reg, value));
         }
         // Row dset: the write data setup now (0 = the boot init value), read back
         ProbeCmd::WriteDset(d) => {
@@ -124,16 +125,16 @@ pub(super) fn console_probe(
             } else {
                 dset::hold(&mut hw.fpga, &mut hw.dma, d)
             };
-            reply::dset(d, ctl, wt)
+            out.say(reply::dset(d, ctl, wt));
         }
         // Row busread: n CPU reads alternating 0xBE / 0x06 (a test command: loop-exempt pass)
         a @ ProbeCmd::BusReadTest(n) => {
             pending.loop_exempt |= console::holds_pass(&Action::Probe(a));
             let timing = hw.fpga.ungated().write_timing();
-            bus_read_test(hw.clock, &mut hw.fpga, timing, n)
+            bus_read_test(out, hw.clock, &mut hw.fpga, timing, n);
         }
         #[cfg(not(feature = "debug-deep"))]
-        _ => Action::None, // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
+        _ => {} // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
     }
 }
 
@@ -143,11 +144,12 @@ pub(super) fn console_probe(
 // Cold (test path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn bus_read_test(
+    out: &mut Line,
     clock: crate::clock::Clock,
     fpga: &mut impl fpgamap::Bus,
     write_timing: (u32, u32),
     n: u32,
-) -> console::Action {
+) {
     let regs = [fpgamap::regs::IMAGE_ID, fpgamap::regs::BUILD];
     let expected = [fpga.read_row(regs[0]), fpga.read_row(regs[1])];
     let (mut wrong, mut first) = (0u32, None);
@@ -162,7 +164,7 @@ pub(crate) fn bus_read_test(
         }
     }
     let (ctl, wt) = write_timing;
-    console::reply::bus::xr(&console::reply::bus::ReadTest {
+    out.say(console::reply::bus::xr(&console::reply::bus::ReadTest {
         n,
         wrong,
         be: expected[0],
@@ -171,7 +173,7 @@ pub(crate) fn bus_read_test(
         ctl,
         wt,
         first,
-    })
+    }));
 }
 
 /// FPGA? / RELOAD image values (BUNDLE map_rev and build are read on the v3 image id only: 0 / none on any other);

@@ -12,7 +12,7 @@
 //! doc of the function that writes it (console reply::selfcal / loop_stat). A record cut at
 //! LINE_CAP ends with the `~` cut tail like every reply; the host drops the partial token.
 use super::line;
-use crate::{Action, Line};
+use crate::{Line, ReplyText};
 
 /// The first byte of every raw record line (no text reply starts with it).
 pub const MARK: &[u8] = b"%";
@@ -97,24 +97,28 @@ pub fn rec_of<'a>(out: &'a mut Line) -> Rec<'a> {
 }
 
 /// The record `%<tag>` with the tokens `f` writes, ended with the line end.
-pub fn rec(tag: &str, f: impl FnOnce(&mut Rec)) -> Action {
-    line(|out| {
+pub fn rec<'a>(tag: &'a str, f: impl FnOnce(&mut Rec) + 'a) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = out.put(MARK);
         let _ = out.put(tag.as_bytes());
         f(&mut Rec(out));
     })
 }
 
-/// The record `%<tag>` of the word tokens `v`.
+/// Writes the record `%<tag>` of the word tokens `v`.
 #[inline(never)]
-pub fn words(tag: &str, v: &[u32]) -> Action {
-    rec(tag, |r| r.ws(v))
+pub(crate) fn put_words(out: &mut Line, tag: &str, v: &[u32]) {
+    out.say(rec(tag, |r| r.ws(v)));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::reply::text;
+
+    fn words<'a>(tag: &'a str, v: &'a [u32]) -> impl ReplyText + 'a {
+        rec(tag, move |r| r.ws(v))
+    }
 
     #[test]
     fn word_tokens() {

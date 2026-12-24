@@ -5,8 +5,13 @@
 //! here, not a rebuild from the menu's option indices, which lose every field the menu does not show, e.g.
 //! the CH1+CH2 turn). Every other method is the real menu's (Deref).
 extern crate std;
-use crate::menu::{self, Event, Key, SETTINGS, Setting, UserSettings};
+use crate::menu::{
+    self, Event, Item, Key, MenuDef, PATH_END, SETTINGS, Setting, TOP, UserSettings, shown_page_for,
+};
 use fpgamap::fft::{Fft, MenuItem, MenuOptions};
+use std::format;
+use std::string::String;
+use std::vec::Vec;
 
 #[derive(Clone)]
 pub(crate) struct Menu {
@@ -131,4 +136,47 @@ impl Menu {
 /// The menu bar view of the harness menu (menu::view with its choices and FFT options).
 pub(crate) fn bar_view(m: &Menu) -> menu::MenuView {
     menu::view(&m.menu, &m.user, m.options())
+}
+
+/// Every page of every menu level under `user`'s choices, open, with its name ("CH1/p0>Probe/p0").
+/// Reached with the path code (`[top + 1, page, slot, page, slot, page]`, the way the keys reach
+/// it).
+pub(crate) fn every_menu_page(user: &UserSettings) -> Vec<(String, Menu)> {
+    fn walk(
+        code: [u8; 6],
+        level: usize,
+        def: &'static MenuDef,
+        name: &str,
+        user: &UserSettings,
+        out: &mut Vec<(String, Menu)>,
+    ) {
+        for page in 0..def.pages.len() as u8 {
+            let mut c = code;
+            c[2 * level + 1] = page;
+            let label = format!("{name}/p{page}");
+            let mut m = Menu { user: *user, ..Menu::new() };
+            // The Decode item opens the menu of the chosen protocol; its sub-menus are not under
+            // the Off menu.
+            let Some(open) = menu::Menu::from_path_code(c, &m.user, m.options(), false) else {
+                continue;
+            };
+            m.menu = open;
+            out.push((label.clone(), m));
+            if level + 1 >= 3 {
+                continue;
+            }
+            for (slot, item) in shown_page_for(def, page, user).iter().enumerate() {
+                if let Item::Sub { menu, .. } = *item {
+                    let mut d = c;
+                    d[2 * level + 2] = slot as u8;
+                    walk(d, level + 1, menu, &format!("{label}>{}", menu.name), user, out);
+                }
+            }
+        }
+    }
+    let mut pages = Vec::new();
+    for (i, (_, def)) in TOP.iter().enumerate() {
+        walk([i as u8 + 1, 0, PATH_END, 0, PATH_END, 0], 0, def, def.name, user, &mut pages);
+    }
+    pages
 }

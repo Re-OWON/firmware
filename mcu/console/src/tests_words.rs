@@ -6,6 +6,7 @@ use super::*;
 use Action::{Device, Flash, Probe};
 #[cfg(feature = "debug-cmds")]
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
+use fpgamap::gen::Shape;
 
 /// A line and the check of its action.
 type Taken = (&'static [u8], fn(&Action) -> bool);
@@ -18,7 +19,7 @@ macro_rules! taken {
     };
 }
 
-fn parse(text: &[u8]) -> Action {
+fn parse(text: &[u8]) -> Action<'_> {
     parse_line(text, &|out| {
         let _ = write!(out, "STAT test\r\n");
     })
@@ -76,10 +77,10 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
         cycles: 3, period_us: None,
     }))),
     b"GEN SIN 1000.5 2000 -100 HZ" => Device(DeviceCmd::Gen(Some(GenArgs {
-        shape: 0, f_uhz: 1_000_500_000, mvpp: 2000, offset_mv: -100, load_ohm: 0, ..
+        shape: Shape::Sine, f_uhz: 1_000_500_000, mvpp: 2000, offset_mv: -100, load_ohm: 0, ..
     }))),
     b"GEN PULS 1000 2000 DUTY=250 RISE=10 FALL=20" => Device(DeviceCmd::Gen(Some(GenArgs {
-        shape: 3, offset_mv: 0, load_ohm: 50, duty: 250, rise_ns: 10, fall_ns: 20, ..
+        shape: Shape::Pulse { duty: 250, rise_ns: 10, fall_ns: 20 }, offset_mv: 0, load_ohm: 50, ..
     }))),
     #[cfg(feature = "debug-deep")]
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
@@ -348,8 +349,8 @@ const REFUSED: &[&[Refused]] = &[
 /// The words whose action is the reply itself.
 const REPLIES: &[Refused] = &[(b"ID?", b"ID Re:OWON HDS307S 0.1"), (b"STAT?", b"STAT test")];
 
-fn text(line: &[u8]) -> std::string::String {
-    std::string::String::from_utf8_lossy(line).into_owned()
+fn text(line: impl AsRef<[u8]>) -> std::string::String {
+    std::string::String::from_utf8_lossy(line.as_ref()).into_owned()
 }
 
 #[test]

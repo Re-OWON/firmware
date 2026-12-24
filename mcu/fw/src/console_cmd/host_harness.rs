@@ -915,7 +915,9 @@ mod tests {
         let _ = ui.redraw.take(); // no band sweep first: the DMA upload has no host double
         let before = crate::usb::host::resets_answered();
         crate::usb::host::port_reset();
+        let mut out = console::Line::new();
         crate::console_cmd::screen::console_screen(
+            crate::console_cmd::Answer { out: &mut out, pending: &mut *pending },
             ScreenCmd::Shot(0),
             hw,
             acq,
@@ -923,7 +925,6 @@ mod tests {
             usb,
             files,
             power,
-            pending,
         );
         let shot = crate::usb::host::resets_answered();
 
@@ -938,6 +939,7 @@ mod tests {
         crate::usb::host::port_reset();
         let t = crate::pass::state::Pass { now: 0, ms: 0 };
         crate::console_cmd::shadow::console_shadow(
+            crate::console_cmd::Answer { out: &mut out, pending: &mut *pending },
             console::ShadowCmd::ShadowQuery,
             hw,
             acq,
@@ -945,7 +947,6 @@ mod tests {
             usb,
             files,
             power,
-            pending,
             t,
         );
         let compare = crate::usb::host::resets_answered();

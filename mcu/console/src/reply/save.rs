@@ -1,19 +1,19 @@
 //! The "SAVE <name> <note> ms <n> <tail>" CDC line of a finished or refused file save (CSV waveform, screenshot). The
 //! values come from the files crate's `Outcome` (plain data); the fw maps it here (fw `file_reply`).
 use super::line;
-use crate::Action;
+use crate::ReplyText;
 use core::fmt::Write as _;
 
 /// `SAVE <name> <note> ms <ms> bytes <len>` (CSV: bytes written).
-pub fn bytes(name: &str, note: &str, ms: u32, len: u32) -> Action {
-    line(|out| {
+pub fn bytes<'a>(name: &'a str, note: &'a str, ms: u32, len: u32) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(out, "SAVE {name} {note} ms {ms} bytes {len}");
     })
 }
 
 /// `SAVE <name> <note> ms <ms>` (screenshot: nothing besides the note).
-pub fn plain(name: &str, note: &str, ms: u32) -> Action {
-    line(|out| {
+pub fn plain<'a>(name: &'a str, note: &'a str, ms: u32) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(out, "SAVE {name} {note} ms {ms}");
     })
 }

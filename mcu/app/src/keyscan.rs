@@ -5,6 +5,8 @@
 //! word is accepted once it was read in `MIN_SCANS` consecutive scans spanning at least `DEBOUNCE_MS` (first sighting
 //! to now). At 1 ms phases (3 ms scans) that is the third equal scan, as before; at longer passes the second one.
 
+use ui::menu::Key;
+
 /// Shortest span (ms) from the first sighting of a word to its acceptance (contact bounce of the panel keys is shorter).
 pub const DEBOUNCE_MS: u32 = 6;
 /// Equal consecutive scans needed at least (one scan alone is never accepted, whatever its age).
@@ -45,26 +47,46 @@ impl Debounce {
     }
 }
 
-/// Key word table (index = key code; 0 = idle).
-const KEY_PATTERNS: [u16; 21] = [
-    0x3FF, 0x37B, 0x3BB, 0x3DB, 0x3EB, 0x377, 0x3B7, 0x3D7, 0x3E7, 0x2FF, 0x1FF, 0x3BE, 0x3BD,
-    0x37E, 0x3DE, 0x3EE, 0x3ED, 0x37D, 0x3DD, 0x35E, 0x3BC,
+/// The scan word with no key down: every line reads high.
+pub const IDLE_WORD: u16 = 0x3FF;
+
+/// Every known scan word with its key (`None`: no key down). The index is the key's number in the
+/// console reply `KEY?`, so a new row goes to the end. The two chords are the words of both their
+/// keys combined (bitwise AND, a line reads low for either key).
+const KEY_TABLE: [(u16, Option<Key>); 21] = [
+    (IDLE_WORD, None),
+    (0x37B, Some(Key::F1)),
+    (0x3BB, Some(Key::F2)),
+    (0x3DB, Some(Key::F3)),
+    (0x3EB, Some(Key::F4)),
+    (0x377, Some(Key::Mode)),
+    (0x3B7, Some(Key::Chan)),
+    (0x3D7, Some(Key::Hor)),
+    (0x3E7, Some(Key::Return)),
+    (0x2FF, Some(Key::System)),
+    (0x1FF, Some(Key::Save)),
+    (0x3BE, Some(Key::Up)),
+    (0x3BD, Some(Key::Down)),
+    (0x37E, Some(Key::Left)),
+    (0x3DE, Some(Key::Right)),
+    (0x3EE, Some(Key::Measure)),
+    (0x3ED, Some(Key::Auto)),
+    (0x37D, Some(Key::Trigger)),
+    (0x3DD, Some(Key::RunStop)),
+    (0x35E, Some(Key::LeftRight)),
+    (0x3BC, Some(Key::UpDown)),
 ];
 
-/// Key word -> key code (its index in the table), None = unknown pattern.
+/// Scan word -> key number (its `KEY_TABLE` index, 0 = idle), None = unknown pattern.
 pub fn decode(word: u16) -> Option<u8> {
-    KEY_PATTERNS.iter().position(|&p| p == word).map(|i| i as u8)
+    KEY_TABLE.iter().position(|&(w, _)| w == word).map(|i| i as u8)
 }
-/// Key code (1..) -> menu key: checked key by key on the device (panel labels from the manual; SAVE/SYSTEM order
-/// corrected by the user). Codes 19/20 = the two-key chords: 0x35E = Left 0x37E & Right 0x3DE, 0x3BC = Up 0x3BE & Down 0x3BD.
-fn menu_key(code: u8) -> Option<ui::menu::Key> {
-    use ui::menu::Key::*;
-    const KEYS: [ui::menu::Key; 20] = [
-        F1, F2, F3, F4, Mode, Chan, Hor, Return, System, Save, Up, Down, Left, Right, Measure,
-        Auto, Trigger, RunStop, LeftRight, UpDown,
-    ];
-    KEYS.get(usize::from(code).checked_sub(1)?).copied()
+
+/// Key number -> menu key; None = idle or no number of the table.
+fn menu_key(code: u8) -> Option<Key> {
+    KEY_TABLE.get(usize::from(code))?.1
 }
+
 /// The `Held` input of the per-pass keyrep update: the debounced scan, or while a console
 /// `KEY <name> HOLD <ms>` is active that key instead (physical keys idle). Not inlined: main's
 /// inlining budget is tight (stack-frame margin).
@@ -89,8 +111,8 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
-    const IDLE: u16 = 0x3FF;
-    /// F4 (`KEY_PATTERNS` entry 4): row bits 0..3 = 0xB, column bits 4..7 = 0xE.
+    const IDLE: u16 = IDLE_WORD;
+    /// F4 (`KEY_TABLE` entry 4): row bits 0..3 = 0xB, column bits 4..7 = 0xE.
     const F4: u16 = 0x3EB;
 
     /// The fw scan timing (keypad.rs `Keypad::poll`): one phase per main-loop pass once `PHASE_MS` passed since the
@@ -170,10 +192,50 @@ mod tests {
     /// table).
     #[test]
     fn key_table_decodes_and_maps() {
-        for (code, &word) in KEY_PATTERNS.iter().enumerate() {
+        for (code, &(word, _)) in KEY_TABLE.iter().enumerate() {
             assert_eq!(decode(word), Some(code as u8));
             assert_eq!(menu_key(code as u8).is_some(), code != 0, "code {code}");
         }
         assert_eq!((decode(0x000), menu_key(21)), (None, None));
+    }
+
+    /// What every possible scan word means: its number (console `KEY?`) and the `Held` input of the
+    /// key events. Only the idle word, the 18 keys and the 2 two-key chords are known.
+    #[test]
+    fn every_scan_word_gives_its_number_and_key() {
+        use crate::keyrep::{ConsoleHold, Held};
+        let hold = ConsoleHold::new();
+        let mut known = 0;
+        for word in 0..=u16::MAX {
+            let (number, held_as) = match word {
+                0x3FF => (Some(0), Held::Idle),
+                0x37B => (Some(1), Held::Key(Key::F1)),
+                0x3BB => (Some(2), Held::Key(Key::F2)),
+                0x3DB => (Some(3), Held::Key(Key::F3)),
+                0x3EB => (Some(4), Held::Key(Key::F4)),
+                0x377 => (Some(5), Held::Key(Key::Mode)),
+                0x3B7 => (Some(6), Held::Key(Key::Chan)),
+                0x3D7 => (Some(7), Held::Key(Key::Hor)),
+                0x3E7 => (Some(8), Held::Key(Key::Return)),
+                0x2FF => (Some(9), Held::Key(Key::System)),
+                0x1FF => (Some(10), Held::Key(Key::Save)),
+                0x3BE => (Some(11), Held::Key(Key::Up)),
+                0x3BD => (Some(12), Held::Key(Key::Down)),
+                0x37E => (Some(13), Held::Key(Key::Left)),
+                0x3DE => (Some(14), Held::Key(Key::Right)),
+                0x3EE => (Some(15), Held::Key(Key::Measure)),
+                0x3ED => (Some(16), Held::Key(Key::Auto)),
+                0x37D => (Some(17), Held::Key(Key::Trigger)),
+                0x3DD => (Some(18), Held::Key(Key::RunStop)),
+                // Left & Right, Up & Down: the bitwise AND of the two single words
+                0x35E => (Some(19), Held::Key(Key::LeftRight)),
+                0x3BC => (Some(20), Held::Key(Key::UpDown)),
+                _ => (None, Held::Unknown),
+            };
+            assert_eq!(decode(word), number, "word {word:#x}");
+            assert_eq!(held(decode(word), &hold, 0), held_as, "word {word:#x}");
+            known += u32::from(number.is_some());
+        }
+        assert_eq!(known, 21);
     }
 }

@@ -109,77 +109,25 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
     let mut slots = [SlotView::Empty; 4];
     let mut peek = None;
     for (slot, &item) in items.iter().enumerate() {
-        let armed = m.armed() == Some(slot as u8);
         slots[slot] = match item {
             Item::Empty => SlotView::Empty,
             Item::Choice { title, setting, options } => {
-                let v = u.get(setting) as usize;
-                let entries: &'static [&'static str] = if setting == Setting::FileNumber {
-                    // The number shows the file name, WAVE<n> / IMAGE<n> by Type.
-                    // The GEN Save overlay saves images only
-                    let kind = if def.id == MenuId::SaveGen {
-                        1
-                    } else {
-                        u.get(Setting::FileKind) as usize
-                    };
-                    &FILE_NAMES[kind.min(2)]
-                } else {
-                    options
-                };
-                let v = v.min(entries.len() - 1);
-                if matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot) {
+                let entries = choice_entries(def, u, setting, options);
+                let v = (u.get(setting) as usize).min(entries.len() - 1);
+                if m.peeks(slot) {
                     peek = Some(PeekView { slot: slot as u8, current: v as u8, entries });
                 }
                 SlotView::Highlighted { title, value: entries[v] }
             }
-            Item::Field { title, item: Field::Segment, .. } => {
-                let seg = m.segments();
-                if seg.held && seg.finished > 1 {
-                    SlotView::HighlightedText {
-                        title,
-                        value: crate::measure_view::seg_of(seg.k, seg.finished),
-                    }
-                } else {
-                    SlotView::Highlighted { title, value: "-" }
-                }
-            }
+            Item::Field { title, item: Field::Segment, .. } => segment_slot(m, title),
             Item::Field { title, item, options } => {
-                let v = match item {
-                    Field::Fft(i) => i.get(fft),
-                    Field::Decode(i) => i.get(u.decode()),
-                    Field::Show => u.show(),
-                    Field::Math => u.math(),
-                    Field::MathCutoff => u.math_cutoff(),
-                    Field::Invert(c) => u.invert(c as usize),
-                    Field::Hold => u.hold(),
-                    Field::OnFail => u8::from(u.on_fail_stop()),
-                    Field::Segments => m.seg_option(u),
-                    Field::Segment => 0, // drawn by the arm above
-                    Field::Trend => u8::from(u.trend()),
-                    Field::Bode(i) => u.bode(i as usize),
-                    Field::DecodeList => u8::from(u.decode_list()),
-                };
+                let v = (field_value(m, u, fft, item) as usize).min(options.len() - 1);
                 // The peek list of a Field (Menu::field_peek arms it only with two or more options): its
                 // options, the shown one current (a note replaces the slot's value text only, not the list)
-                if options.len() >= 2
-                    && matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot)
-                {
-                    peek = Some(PeekView {
-                        slot: slot as u8,
-                        current: (v as usize).min(options.len() - 1) as u8,
-                        entries: options,
-                    });
+                if options.len() >= 2 && m.peeks(slot) {
+                    peek = Some(PeekView { slot: slot as u8, current: v as u8, entries: options });
                 }
-                let lane1 = matches!(
-                    item,
-                    Field::Math | Field::Trend | Field::Fft(fpgamap::fft::MenuItem::OnOff)
-                );
-                let hold_note = m.note(Act::Hold).filter(|_| matches!(item, Field::Hold));
-                let value = m
-                    .note(Act::Lane1)
-                    .filter(|_| lane1)
-                    .or(hold_note)
-                    .unwrap_or(options[(v as usize).min(options.len() - 1)]);
+                let value = field_note(m, item).unwrap_or(options[v]);
                 SlotView::Highlighted { title, value }
             }
             Item::Checklist { title, .. } => match m.note(Act::MeasureTypes) {
@@ -190,14 +138,11 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 SlotView::Radio { title, selected: u.get(setting) == value }
             }
             Item::Action { title, label, act, .. } => {
-                // Upgrade box precedence: the confirm prompt, then a note (arm result), then the flag state; Idle
-                // shows nothing (the plain centred title).
-                let state = match (act, m.upgrade()) {
-                    (Act::Upgrade, UpgradeState::Armed) => Some("Armed"),
-                    (Act::Upgrade, UpgradeState::Error) => Some("ERR"),
-                    _ => None,
+                let value = if m.armed() == Some(slot as u8) {
+                    Some("Again?")
+                } else {
+                    m.note(act).or(upgrade_state(m, act))
                 };
-                let value = if armed { Some("Again?") } else { m.note(act).or(state) };
                 match value {
                     Some(value) => SlotView::Highlighted { title, value },
                     None if label.is_empty() => SlotView::TitleOnly { title },
@@ -217,16 +162,86 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
         Item::Action { act, .. } => Some(PanelView { slot, act }),
         _ => None,
     });
-    let list = if m.list_open {
-        items.iter().position(|i| matches!(i, Item::Checklist { .. })).map(|slot| ListView {
-            slot: slot as u8,
-            at: (u.get(Setting::MeasureType) as usize).min(MEASURE_LIST.len() - 1) as u8,
-            measures: u.measures(),
-        })
+    MenuView { slots: Some(slots), tab, panel, list: list_view(m, u, &items), peek }
+}
+
+/// The value texts of the Choice `setting` in the menu `def`: its `options`, but the file number
+/// shows the file name, WAVE<n> / IMAGE<n> by Type.
+fn choice_entries(
+    def: &MenuDef,
+    u: &UserSettings,
+    setting: Setting,
+    options: &'static [&'static str],
+) -> &'static [&'static str] {
+    if setting != Setting::FileNumber {
+        return options;
+    }
+    // The GEN Save overlay saves images only
+    let kind = if def.id == MenuId::SaveGen { 1 } else { u.get(Setting::FileKind) as usize };
+    &FILE_NAMES[kind.min(2)]
+}
+
+/// The option index the Field `item` shows.
+fn field_value(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions, item: Field) -> u8 {
+    match item {
+        Field::Fft(i) => i.get(fft),
+        Field::Decode(i) => i.get(u.decode()),
+        Field::Show => u.show(),
+        Field::Math => u.math(),
+        Field::MathCutoff => u.math_cutoff(),
+        Field::Invert(c) => u.invert(c as usize),
+        Field::Hold => u.hold(),
+        Field::OnFail => u8::from(u.on_fail_stop()),
+        Field::Segments => m.seg_option(u),
+        Field::Segment => 0, // drawn by `segment_slot`
+        Field::Trend => u8::from(u.trend()),
+        Field::Bode(i) => u.bode(i as usize),
+        Field::DecodeList => u8::from(u.decode_list()),
+    }
+}
+
+/// The note shown in place of the Field `item`'s value: what went off lane 1 on its owners, a Hold
+/// note on Hold.
+fn field_note(m: &Menu, item: Field) -> Option<&'static str> {
+    match item {
+        Field::Math | Field::Trend | Field::Fft(fpgamap::fft::MenuItem::OnOff) => {
+            m.note(Act::Lane1)
+        }
+        Field::Hold => m.note(Act::Hold),
+        _ => None,
+    }
+}
+
+/// The Segment item: "k/N" while a record of several segments is held, else "-".
+fn segment_slot(m: &Menu, title: &'static str) -> SlotView {
+    let seg = m.segments();
+    if seg.held && seg.finished > 1 {
+        SlotView::HighlightedText { title, value: crate::measure_view::seg_of(seg.k, seg.finished) }
     } else {
-        None
-    };
-    MenuView { slots: Some(slots), tab, panel, list, peek }
+        SlotView::Highlighted { title, value: "-" }
+    }
+}
+
+/// The flag state in the Upgrade box, which a confirm prompt and a note (arm result) go before.
+/// Idle shows nothing (the plain centred title).
+fn upgrade_state(m: &Menu, act: Act) -> Option<&'static str> {
+    match (act, m.upgrade()) {
+        (Act::Upgrade, UpgradeState::Armed) => Some("Armed"),
+        (Act::Upgrade, UpgradeState::Error) => Some("ERR"),
+        _ => None,
+    }
+}
+
+/// The Type list popup while it is open over its box on the page `items`.
+fn list_view(m: &Menu, u: &UserSettings, items: &[Item; 4]) -> Option<ListView> {
+    if !m.list_open {
+        return None;
+    }
+    items.iter().position(|i| matches!(i, Item::Checklist { .. })).map(|slot| ListView {
+        slot: slot as u8,
+        at: (u.get(Setting::MeasureType) as usize).min(MEASURE_LIST.len() - 1) as u8,
+        measures: u.measures(),
+    })
 }
 
 impl MenuView {

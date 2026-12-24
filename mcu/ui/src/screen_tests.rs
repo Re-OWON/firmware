@@ -2,11 +2,14 @@
 //! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every frame
 //! byte equal.
 
-use crate::screen::{self, Overlay, Page, Screen};
+use crate::screen::{self, Overlay, Page, RunMarks, Screen};
 use crate::*;
 use fpgamap::start::Setup;
 extern crate std;
 use std::boxed::Box;
+
+/// A running acquisition, not triggered.
+const RUN: RunMarks = RunMarks { started: true, held: false, triggered: false };
 
 struct Own {
     menu: crate::menu_harness::Menu, // the menu + its choices (the fw: Menu + App::settings)
@@ -39,8 +42,9 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let Screen { menu, user, cursors, shown, .. } = *v;
     let mut text = main_screen::LiveText::new();
     let held = v.running && held;
+    let run = RunMarks { started: v.running, held, triggered: v.triggered };
     let live = main_screen::live(
-        &screen::live_input(menu, user, shown, v.running, held, v.power, v.triggered, v.trig_means),
+        &screen::live_input(menu, user, shown, run, v.power, v.trig_means),
         &mut text,
         main_screen::TextBlocks::ALL,
     );
@@ -273,11 +277,18 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     let m = crate::menu_harness::Menu::default();
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
-    let run = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    let run = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert!(run.running && !run.stopped);
-    let stop = screen::live_input(&m, &m.user, &s, true, true, p, false, [7, 9]);
+    let stop = screen::live_input(&m, &m.user, &s, RunMarks { held: true, ..RUN }, p, [7, 9]);
     assert!(!stop.running && stop.stopped);
-    let none = screen::live_input(&m, &m.user, &s, false, true, p, false, [7, 9]);
+    let none = screen::live_input(
+        &m,
+        &m.user,
+        &s,
+        RunMarks { started: false, held: true, ..RUN },
+        p,
+        [7, 9],
+    );
     assert!(!none.running && !none.stopped);
     assert_eq!(run.trig_mean_px, [7, 9][(s.trig_source & 1) as usize]);
 }
@@ -297,16 +308,16 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
     s.trig_qual =
         TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(Default::default(), i2c);
-    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (1, 9, 0));
     s.trig_qual = s.trig_qual.with_serial(Default::default(), dm::with_lanes_swapped(i2c, true));
-    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
     s.trig_qual.kind = TrigKind::Edge;
-    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
     s.trig_source = 1;
-    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (1, 9));
 }
 
@@ -1371,7 +1382,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
     m.user.set_math(1);
-    let three = screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]);
+    let three = screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]);
     let unit = screen::math_label(&m.user, &s, false);
     assert_eq!(unit, m.user.math_unit(&s));
     assert!(unit.is_some());
@@ -1865,16 +1876,10 @@ fn live_input_ets_state() {
     let p = PowerInput { battery_mv: Some(3900), external: false, low_battery_off: false };
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    assert_eq!(
-        screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]).ets,
-        EtsState::Off
-    );
+    assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Off);
     m.user.set(menu::Setting::Acquisition, fpgamap::hold::ACQ_ETS);
     assert!(m.user.ets());
-    assert_eq!(
-        screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]).ets,
-        EtsState::Fill
-    );
+    assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Fill);
     let o = own();
     let v = Screen { ets: EtsState::Fill, ..view(&o, Page::Scope, Overlay::None) };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { ets: EtsState::Lock, ..v })), ALL_BANDS);

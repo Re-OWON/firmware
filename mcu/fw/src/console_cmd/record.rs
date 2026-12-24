@@ -5,7 +5,7 @@ use crate::acquire::RecordView;
 use crate::pass::state::{AcqState, Pending, time};
 use crate::uptime::Uptime;
 use console::reply::record as reply;
-use console::{Action, RecordCmd};
+use console::{Line, RecordCmd};
 use fpgamap::Bus;
 use fpgamap::start::Setup;
 use fpgamap::take::{self, TakeStats};
@@ -15,14 +15,15 @@ use fpgamap::window::{self, Window};
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_record(
+    out: &mut Line,
     cmd: RecordCmd,
     hw: &mut Hw,
     acq: &mut AcqState,
     pending: &mut Pending,
-) -> Action {
+) {
     match cmd {
-        RecordCmd::RecordTakes { lanes, reps } => record_takes(lanes, reps, hw, acq, pending),
-        RecordCmd::RecordDump { lane, what } => record_dump(lane, what, hw, acq, pending),
+        RecordCmd::RecordTakes { lanes, reps } => record_takes(out, lanes, reps, hw, acq, pending),
+        RecordCmd::RecordDump { lane, what } => record_dump(out, lane, what, hw, acq, pending),
     }
 }
 
@@ -45,32 +46,33 @@ pub(super) fn console_claim(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn record_takes(
+    out: &mut Line,
     lanes: [bool; 2],
     reps: u8,
     hw: &mut Hw,
     acq: &mut AcqState,
     pending: &mut Pending,
-) -> Action {
+) {
     let mut kick = time!(hw).kick();
     let held =
         acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
     let mut claim = match console_claim(&mut hw.fpga, acq) {
         Ok(c) => c,
         Err(h) => {
-            return reply::err(
+            return out.say(reply::err(
                 "RTAKE",
                 &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize]),
-            );
+            ));
         }
     };
     match acq.app.acq_setup().as_ref() {
-        None => reply::err("RTAKE", &"no acquisition"),
-        Some(_) if !held => reply::err("RTAKE", &"record not held"),
+        None => out.say(reply::err("RTAKE", &"no acquisition")),
+        Some(_) if !held => out.say(reply::err("RTAKE", &"record not held")),
         Some(s) => {
             pending.loop_exempt = true;
             match retake_record(&mut hw.fpga, s, lanes, reps, hw.clock, &mut kick, &mut claim) {
-                Err(e) => reply::err("RTAKE", &e),
-                Ok(t) => reply::rtake(
+                Err(e) => out.say(reply::err("RTAKE", &e)),
+                Ok(t) => out.say(reply::rtake(
                     t.depth,
                     t.reps,
                     t.max_us,
@@ -84,7 +86,7 @@ fn record_takes(
                             jumps: st.jumps,
                         })
                     }),
-                ),
+                )),
             }
         }
     }
@@ -94,12 +96,13 @@ fn record_takes(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn record_dump(
+    out: &mut Line,
     lane: u8,
     what: console::Dump,
     hw: &mut Hw,
     acq: &mut AcqState,
     pending: &mut Pending,
-) -> Action {
+) {
     let mut kick = time!(hw).kick();
     // host test vectors from the held record (a re-take per query; re-takes are identical);
     // the host joins the pages, CRC == the H reply (conservation)
@@ -108,19 +111,19 @@ fn record_dump(
     let mut claim = match console_claim(&mut hw.fpga, acq) {
         Ok(c) => c,
         Err(h) => {
-            return reply::err(
+            return out.say(reply::err(
                 "RDUMP",
                 &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize]),
-            );
+            ));
         }
     };
     match acq.app.acq_setup().as_ref() {
-        None => reply::err("RDUMP", &"no acquisition"),
-        Some(_) if !held => reply::err("RDUMP", &"record not held"),
+        None => out.say(reply::err("RDUMP", &"no acquisition")),
+        Some(_) if !held => out.say(reply::err("RDUMP", &"record not held")),
         Some(s) => {
             pending.loop_exempt = true;
             match what {
-                console::Dump::Header => rdump_header(
+                console::Dump::Header => match rdump_header(
                     &mut hw.fpga,
                     s,
                     lane,
@@ -128,10 +131,13 @@ fn record_dump(
                     &mut kick,
                     acq.acquire.engine.record(),
                     &mut claim,
-                ),
+                ) {
+                    Ok(h) => out.say(reply::dump_header(&h)),
+                    Err(e) => out.say(reply::err("RDUMP", &e)),
+                },
                 console::Dump::Written => {
                     match written_take(&mut hw.fpga, s, hw.clock, &mut kick, &mut claim) {
-                        Err(e) => reply::err("RDUMP", &e),
+                        Err(e) => out.say(reply::err("RDUMP", &e)),
                         Ok(part) => {
                             let ((lo, hi), kind) = (
                                 part.samples(&s.acq()),
@@ -141,7 +147,12 @@ fn record_dump(
                                     take::Partial::Roll { .. } => "roll",
                                 },
                             );
-                            reply::dump_written(&reply::DumpWritten { lane, lo, hi, part: kind })
+                            out.say(reply::dump_written(&reply::DumpWritten {
+                                lane,
+                                lo,
+                                hi,
+                                part: kind,
+                            }));
                         }
                     }
                 }
@@ -158,8 +169,15 @@ fn record_dump(
                         acq.acquire.engine.record(),
                         &mut claim,
                     ) {
-                        Err(e) => reply::err("RDUMP", &e),
-                        Ok(t) => reply::dump_page(lane, display, p, t.got, t.crc, &t.page[..t.got]),
+                        Err(e) => out.say(reply::err("RDUMP", &e)),
+                        Ok(t) => out.say(reply::dump_page(
+                            lane,
+                            display,
+                            p,
+                            t.got,
+                            t.crc,
+                            &t.page[..t.got],
+                        )),
                     }
                 }
             }
@@ -179,7 +197,7 @@ fn rdump_header(
     kick: &mut dyn FnMut(),
     rec: crate::acquire::RecordView,
     claim: &mut fpgamap::readout::Claim<'_>,
-) -> Action {
+) -> Result<reply::DumpHeader<'static>, &'static str> {
     match (
         dump_take(fpga, s, lane, false, 0, clock, kick, rec, &mut *claim),
         dump_take(fpga, s, lane, true, 0, clock, kick, rec, &mut *claim),
@@ -190,7 +208,7 @@ fn rdump_header(
                 fpgamap::window::Mode::Zip(z) => ("zip", z),
                 fpgamap::window::Mode::Interp(i) => ("interp", i),
             };
-            reply::dump_header(&reply::DumpHeader {
+            Ok(reply::DumpHeader {
                 lane,
                 depth: r.depth,
                 mode,
@@ -203,7 +221,7 @@ fn rdump_header(
                 disp_crc: d.crc,
             })
         }
-        (Err(e), _) | (_, Err(e)) => reply::err("RDUMP", &e),
+        (Err(e), _) | (_, Err(e)) => Err(e),
     }
 }
 
