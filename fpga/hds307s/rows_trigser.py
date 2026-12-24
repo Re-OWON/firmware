@@ -35,8 +35,8 @@ ROWS = [
         packed="SerCfgRow", sinks=(setting("trigger", "ser_cfg"),),
         doc=("serial trigger config: [5:0] N - 1 samples (N = 2 .. 64), [7:6] mode 0 async / 1 I2C / 2 SPI (modes 1 / 2: the "
              "other channel is the clock, DUAL only), [8] SPI clock edge (1 = falling), [12:9] idle count K (bit cells "
-             "unchanged before a start, modes 0 / 2), [14:13] framing (async only): 0 plain, 1 CAN (stuff bits skipped, a "
+             "unchanged before a start, mode 0; SPI starts after a pause of the clock of more than 4 measured clock periods), [14:13] framing (async only): 0 plain, 1 CAN (stuff bits skipped, a "
              "stuff error drops the frame, every start edge restarts the bit grid, idle count K = 6 instead of [12:9]), 2 UART "
              "byte pair (N = 2 F: waits for a start edge after each byte of F bits, compares the latest two bytes at each byte "
-             "end); K >= 1 for SPI; trig_time >= 16 for every async frame (plain, CAN, UART pair), >= 4 for SPI, not used by I2C; a write drops a running frame (docs/33 §2.2)")),
+             "end); trig_time >= 16 for every async frame (plain, CAN, UART pair), not used by I2C and SPI; a write drops a running frame (docs/33 §2.2)")),
 ]

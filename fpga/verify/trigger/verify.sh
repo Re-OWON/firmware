@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Trigger: two testbenches on a build with small counters (emit_tb.py), damages, quick synthesis of the full-size build.
+# Trigger: three testbenches on a build with small counters (emit_tb.py), damages, quick synthesis of the full-size build.
 #   block        tb_trigger.v: arm / event logic, levels, means, auto timeout, force, holdoff
 #   block_short  the same without its holdoff row of 2^20 clocks (damages)
 #   ref          tb_trigger_ref.v: replays the vectors of ref_model.py, a cycle model of every trigger type
+#   spi          tb_trigger_spi.v: replays mcu/testdata/trigger_spi.txt, SPI words at clock periods of 16 clocks to 1 ms with
+#                the hits that the firmware's decoder gives (mcu/scope-core/src/serial_rows/spi_pause.rs)
+#   spi_short    the same up to a period of 1 us (damages)
 # ref_model.py needs mcu/testdata/trigger_serial.txt. It also regenerates the vector file (12 MB, not published) that
 # the firmware's host test replays: a difference fails the run.
 # Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
@@ -25,12 +28,14 @@ sim() {
     block)       run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;
     block_short) run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2 -I $O/ref -Ptb_trigger.LONG=0" ;;
     ref)         TB_CWD=$O/ref run_tb $V/tb_${B}_ref.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;   # reads its vectors from $O/ref
+    spi)         run_tb $V/tb_${B}_spi.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;
+    spi_short)   run_tb $V/tb_${B}_spi.v "$3" "$2/$B.v" "-I $2 -I $O/ref -Ptb_trigger_spi.LONG=0" ;;
   esac
 }
 SOK=0; SBAD=0
-for v in block block_short ref; do
+for v in block block_short ref spi spi_short; do
   good $v; simok "$OK" "$BAD" || R=FAIL
-  [ $v = block_short ] || { SOK=$((SOK + ${OK:-0})); SBAD=$((SBAD + ${BAD:-1})); }
+  [[ $v = *_short ]] || { SOK=$((SOK + ${OK:-0})); SBAD=$((SBAD + ${BAD:-1})); }
 done
 damages; [ "$DMG_OK" = 1 ] || R=FAIL
 synth $O/full $B   # the full-size build

@@ -45,6 +45,8 @@ SETTLE = 2                  # the restart beat enters this many clocks after a s
 SER_LAG = 2                 # the serial engine looks at beat b in clock entry b + SER_LAG (no effect on the position)
 SER_T_MAX = (1 << 20) - 1   # the longest bit time of the serial engine; a longer one counts as this
 FRAMING_PLAIN, FRAMING_CAN, FRAMING_UART_PAIR = range(3)     # ser_cfg [14:13]
+SPI_PAUSE = 4               # SPI: an interval above this many clock periods is a pause
+SPI_LONGEST = 1 << 20       # .. and one above this many beats
 CAN_IDLE = 6                # idle bits before a CAN frame, fixed in the engine
 FORCE_DELAY = 1             # clock entry of a forced event - clock entry of the force strobe (it belongs to no sample)
 RUNT_ARM_PHASE = 3          # the directed runt rows are armed again every 12 beats, at this phase of their beats
@@ -238,6 +240,25 @@ class Model:
         return out
 
 
+class SpiPause:
+    """SPI: is a selected clock edge the first one after a pause? No counters, docs/33
+    section 2.2. stop() = a settings write, edge(b) = a selected edge at beat b"""
+
+    def __init__(self):
+        self.stop()
+
+    def stop(self):
+        self.last, self.period, self.was_pause = None, None, False
+
+    def edge(self, b):
+        interval = None if self.last is None else b - self.last
+        pause = self.period is not None and (interval > SPI_PAUSE * self.period or interval > SPI_LONGEST)
+        if interval is not None and (not pause or self.was_pause):
+            self.period = interval
+        self.last, self.was_pause = b, pause
+        return pause
+
+
 class SerModel:
     """the type 6 engine (fpga/hds307s/trigser.py, docs/33 §2.2) at counter level: per beat b it takes that beat's
     inputs and the rows of clock entry b + SER_LAG; chg = a write stops the engine: no frame, no hit.
@@ -247,6 +268,7 @@ class SerModel:
         self.above = self.c_above = 0   # hysteresis states (data, clock channel), power-up low
         self.dq = self.cq = 0           # the previous beat's levels
         self.div_i, self.idle = -1, 0   # idle grid divider (power-up negative), idle count
+        self.b, self.spi = 0, SpiPause()
         self.aborted = True             # the engine was stopped at the last beat: this beat counts as a change of the line
         self.busy, self.div_f, self.nb, self.sh = 0, 0, 0, 0
         # CAN: run of equal samples, stuff bit next. UART pair: waiting for the next byte, samples left in this byte
@@ -264,12 +286,17 @@ class SerModel:
         byte = (nm1 + 1) // 2                      # UART pair: samples per byte
         abort = chg or (s["type"] & 7) != 6 or (sg and mode != 0)
         c_chg = cl ^ self.cq
-        line_chg = c_chg if mode == 2 else dc
+        line_chg = dc
         idle_ok = self.idle >= k
         c_edge = c_chg and (cl ^ spi_fall)
         fresh = not self.aborted                   # a change of the line at the restart beat can come from the write
-        busy, dq, cq = self.busy, self.dq, self.cq
-        start = fresh and [ds and not busy and idle_ok, dq and not dl and cq and cl, c_edge and not busy and idle_ok, 0][mode]
+        self.b += 1
+        if abort:
+            self.spi.stop()
+        # after a pause also inside a frame, which is dropped
+        spi_start = bool(mode == 2 and fresh and not abort and c_edge and self.spi.edge(self.b))
+        busy, dq, cq = self.busy and not spi_start, self.dq, self.cq
+        start = fresh and [ds and not busy and idle_ok, dq and not dl and cq and cl, spi_start, 0][mode]
         take_start = bool(mode == 2 and start)
         smp = [self.div_f < 0, cl and not cq, c_edge, 0][mode]
         gate = busy and not self.paused and smp
@@ -427,12 +454,12 @@ def ser_directed():
     # the framing field acts in the async mode only: the pair framing changes nothing here, nor CAN framing for SPI below
     v.append(ser_row(0, "i2c_a4_pair_framing", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c | FRAMING_UART_PAIR << 13), ser_clocks(p, 0), [rises[7]]))
     v.append(ser_row(0, "i2c_single", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c), ser_clocks(p, 1), []))
-    # SPI (mode 2): MOSI = lane a, SCK = lane b resting at the non-sampling level (rising: low, falling: high); K = 8,
-    # T = 4: a start needs > (T >> 1) + 7 T = 30 clocks rest (60 here); 8 pulses, data set 2 clocks before the edge;
+    # SPI (mode 2): MOSI = lane a, SCK = lane b resting at the non-sampling level (rising: low,
+    # falling: high); two pulses that show the clock period (8), a pause, 8 pulses, data set 2 clocks before the edge;
     # hit at the 8th sampling edge beat
     for fall, value, framing in ((0, 0x3C, FRAMING_PLAIN), (1, 0xC5, FRAMING_PLAIN), (0, 0x7C, FRAMING_CAN)):
         rest, act = (H, L) if fall else (L, H)
-        p = [(L, rest)] * 60
+        p = [(L, rest)] * 20 + ([(L, act)] * 4 + [(L, rest)] * 4) * 2 + [(L, rest)] * 60
         edges = []
         for i in range(8):
             d = H if value >> (7 - i) & 1 else L
@@ -543,7 +570,7 @@ def ser_directed_long():
     # SPI at the fastest edge rate (one sampling edge per 2 beats), N = 40: the compare of the earlier samples (one clock
     # behind) must be current at the last edge; a mismatch only in pattern bit 36 must not hit
     value = 0x9A_5C3E_71B4
-    p = [(L, L)] * 60
+    p = [(L, L)] * 20 + [(L, L), (L, H)] * 2 + [(L, L)] * 60
     edges = []
     for b in bits_of(value, 40):
         d = H if b else L
@@ -554,15 +581,37 @@ def ser_directed_long():
     cfg = ser_cfg(40, mode=2, idle=8)
     v.append(ser_row(0, "spi_fast40", ser_settings(4, 0, value, ones(40), cfg), ser_clocks(p, 0), [edges[-1]]))
     v.append(ser_row(0, "spi_fast40_hi_wrong", ser_settings(4, 0, value ^ 1 << 36, ones(40), cfg), ser_clocks(p, 0), []))
-    # SPI clock rest before a word (T = 4, K = 8): a start needs more than (T >> 1) + 7 T = 30 clocks. 8 zeros
-    # (a complete frame), the rest, the word, all with 1 + 1 clocks per bit
-    for rest in (30, 31):
+    # SPI pause before a word: more than 4 clock periods from edge to edge. 8 zeros, the clock at
+    # rest, the word, 1 + 1 clocks per bit: rest + 1 = 8 clocks from edge to edge are no pause, 9 are
+    for rest in (7, 8):
         p = [(L, L)] * 60 + [(L, L), (L, H)] * 8 + [(L, L)] * rest
         first = len(p)
         for b in bits_of(0x9A, 8):
             p += [(H if b else L, H), (H if b else L, L)]
         v.append(ser_row(0, "spi_rest_%d" % rest, ser_settings(4, 0, 0x9A, 0xFF, ser_cfg(8, mode=2, idle=8)), ser_clocks(p + [(L, L)] * 10, 0),
-                  [first + 14] if rest == 31 else []))
+                  [first + 14] if rest == 8 else []))
+    return v + ser_spi_pauses()
+
+
+def ser_spi_pauses():
+    """SPI rows with written hits: a cut word, a clock that becomes slower, a settings write"""
+    H, L = SER_HIGH, SER_LOW
+    v = []
+
+    def pulses(value, n, low, high):
+        """n clock pulses, `low` clocks then `high` clocks with the clock up, data = the bits of value"""
+        return [(H if b else L, c) for b in bits_of(value, n) for c in [L] * low + [H] * high]
+    cfg, rest = ser_cfg(8, mode=2), [(L, L)] * 40
+    # a word cut after 7 bits: the first edge after the pause is not its 8th sample
+    p = rest + pulses(0, 2, 1, 1) + rest + pulses(0x4D, 7, 1, 1) + rest
+    v.append(ser_row(0, "spi_cut7", ser_settings(0, 0, 0x9A, 0xFF, cfg), ser_clocks(p + pulses(0x86, 8, 1, 1) + rest, 0), []))
+    # the clock becomes 10 times slower: the second slow edge is a pause too, then the new period holds
+    p = rest + pulses(0, 4, 1, 1) + rest
+    v.append(ser_row(0, "spi_slower_clock", ser_settings(0, 0, 0x9A, 0xFF, cfg), ser_clocks(p + pulses(0x9A, 9, 10, 10) + rest, 0), [len(p) + 10 + 8 * 20]))
+    # the edges before a settings write give no period: the first interval after it is no pause
+    v.append(ser_row(0, "spi_write_a", ser_settings(0, 0, 0x9A, 0xFF, cfg), ser_clocks(rest + pulses(0, 4, 1, 1), 0), []))
+    p = [(L, L)] * 4 + pulses(0, 1, 1, 1) + rest + pulses(0x9A, 8, 1, 1)
+    v.append(ser_row(0, "spi_write_b", ser_settings(0, 0, 0x9A, 0xFF, cfg), ser_clocks(p + rest + pulses(0x9A, 8, 1, 1) + rest, 0), [len(p) + 40 + 15]))
     return v
 
 
@@ -1285,14 +1334,12 @@ def ser_scan(s, clocks):
             if len(at) == N:
                 found.append((at[-1], match([value(r) for r in at])))
     elif mode == 2:
-        # the clock edges of one polarity; the first after the rest of the clock line is sample 0
-        takes, ready = edges(clock, 1 - spi_falling), rested(clock)
-        for i, b in enumerate(takes):
-            if b > free and ready(b) and i + N <= len(takes):
-                free = takes[i + N - 1]
-                found.append((free, match([value(r) for r in takes[i:i + N]])))
-            elif b > free and ready(b):
-                break                                           # still running at the end of the row
+        # the clock edges of one polarity; the first after a pause of the clock is sample 0
+        takes, pause = edges(clock, 1 - spi_falling), SpiPause()
+        firsts = [i for i, b in enumerate(takes) if pause.edge(b)]
+        for i, following in zip(firsts, firsts[1:] + [len(takes)]):
+            if i + N <= following:                              # else cut by the next pause or the end of the row
+                found.append((takes[i + N - 1], match([value(r) for r in takes[i:i + N]])))
     else:
         starts = edges(data, 1 - s["slope"])
         if framing == FRAMING_CAN:
@@ -1345,7 +1392,7 @@ def ser_random(rnd):
     Frames with the pattern, with a wrong bit and with random bits, pauses around the K idle bits, bit times off by up to 1/8,
     short glitches, slow edges, frames cut off (also by the next vector = a settings write inside a frame, armed). The
     limits of trigser.py hold. The expected events are the matches of `ser_scan`. The settings of the firmware are drawn too:
-    I2C with T = 0, SPI with T = 125 and K = 8, one async vector with K = 1 and T >= 1085 (115.2 kbaud), I2C / SPI in SINGLE
+    I2C with T = 0, SPI with T = 0 and K = 0, one async vector with K = 1 and T >= 1085 (115.2 kbaud), I2C / SPI in SINGLE
     (no clock line: no event)."""
     judged = {}
     out = []
@@ -1360,8 +1407,9 @@ def ser_random(rnd):
         single = single or n in (8, 9)                          # the second I2C and SPI vector: SINGLE
         if kind == "i2c" and rnd.random() < 0.7:
             T = 0                                               # the firmware writes T = 0 for I2C
-        if kind == "spi" and (n == 4 or rnd.random() < 0.25):
-            T, K, N = 125, 8, rnd.randint(2, 12)                # the firmware: 1 MHz SPI clock, K = 8
+        firmware_spi = kind == "spi" and (n == 4 or rnd.random() < 0.25)
+        if firmware_spi:
+            T, K, N = 125, 8, rnd.randint(2, 12)                # the pace of the line: 1 MHz
         if n == 0:
             T, K, N = 1085 + rnd.randint(0, 40), 1, rnd.randint(2, 8)   # one async vector at 115.2 kbaud
         Tl = T or 16                                            # the pace of the line; an I2C line does not use T
@@ -1429,6 +1477,8 @@ def ser_random(rnd):
             pairs = list(zip(data[::2], data[1::2]))
         else:
             pairs = [(c, d) if s["source"] else (d, c) for d, c in zip(data, clock)]
+        if firmware_spi:                                        # it writes no bit time and no idle count for SPI
+            s = dict(s, time=0, ser_cfg=ser_cfg(N, mode, spi_falling, 0, framing))
         clocks = ser_clocks(pairs[:rnd.randint(len(pairs) // 2, len(pairs))], single)
         clocks[0]["arm"] = rnd.randint(0, 1)
         found = ser_scan(s, clocks)

@@ -4,8 +4,8 @@
 # Line type (ser_cfg.mode):
 #   ASYNC  start = a data edge in the slope direction after K idle bit cells; samples at T/2 + i T clocks after it
 #   I2C    start = data falls while the clock is high (also inside a frame); samples at the rising clock edges
-#   SPI    start = the first clock edge of the selected polarity after K idle cells; it is sample 0, the next N - 1 edges
-#          of that polarity follow
+#   SPI    start = the first clock edge of the selected polarity after a pause, also inside a frame;
+#          it is sample 0, the next N - 1 edges of that polarity follow
 # Frame type (ser_cfg.framing), for ASYNC:
 #   PLAIN      N samples one bit period apart
 #   CAN        bit stuffing: the sample after 5 equal ones is not taken, a 6th equal one drops the frame. Every start edge
@@ -13,10 +13,15 @@
 #   UART_PAIR  two UART bytes of F = N / 2 bits. After each byte the frame waits for the next start edge, which restarts
 #              the bit grid. From the second byte on the latest two bytes are compared at the end of every byte; the frame
 #              never ends
-# Idle count: steps T/2 + i T clocks after the last change of the line (ASYNC, I2C: data; SPI: clock), saturates at 15. A
-#   settings write counts as such a change: rest seen under the old settings opens no frame.
-# Limits, kept by the firmware (serial_rows.rs): T >= MIN_PERIOD for ASYNC; T >= 4 for SPI (there T only counts the rest of
-# the clock); I2C uses no T; 2 <= N <= 64; the mask is 0 above bit N - 1; K >= 1 for SPI; N even for UART_PAIR.
+# Idle count (ASYNC): steps T/2 + i T clocks after the last change of the data line, saturates
+#   at 15. A settings write counts as such a change: rest seen under the old settings opens no frame.
+# SPI pause: an interval of more than 4 clock periods between two selected edges, or one that
+#   saturates the interval counter (8.4 ms). The clock period is measured: the latest interval that
+#   was no pause, or the latest one when the interval before it was a pause too (a clock that became
+#   slower). After a settings write no edge ends a pause until one interval is in. A clock slower
+#   than the counter reaches (119 Hz) restarts at every edge and never completes a frame.
+# Limits, kept by the firmware (serial_rows.rs): T >= MIN_PERIOD for ASYNC; I2C and SPI use neither
+# T nor K; 2 <= N <= 64; the mask is 0 above bit N - 1; N even for UART_PAIR.
 # Timing: two samples are at least 2 clocks apart (I2C, SPI: one clock edge of a polarity per 2 beats), so the compare of
 # the earlier samples and the decodes of the sample counter each have a clock of their own. ASYNC samples are at least
 # MIN_PERIOD / 2 clocks apart, also around a restart of the bit grid: the stuff-bit decision has a clock more.
@@ -52,6 +57,8 @@ class SerialTrigger(wiring.Component):
     FRAME_BITS = 64                     # N <= 64
     CAN_IDLE = 6                        # K of CAN
     STUFF_RUN = 5                       # equal CAN samples before a stuff bit
+    INTERVAL_BITS = 20                  # SPI: an interval above 2^20 clocks (8.4 ms) is a pause
+    PAUSE_SHIFT = 2                     # SPI: .. and one above 2^2 clock periods (decode_spi.rs GAP_PERIODS)
 
     def __init__(self):
         super().__init__({
@@ -92,14 +99,14 @@ class SerialTrigger(wiring.Component):
 
         # ---- the line -----------------------------------------------------------------------------------------------
         level, clock_level = Signal(name="level"), Signal(name="clock_level")
-        line_changed = Signal()              # the line whose rest is counted, or the engine was stopped
+        line_changed = Signal()              # the data line, or the engine was stopped
         open_edge = Signal()                 # ASYNC, SPI: an edge that can start a frame
         i2c_start = Signal()
         clock_changes = self.c_lvl ^ clock_level
         spi_edge = is_spi & clock_changes & (self.c_lvl ^ clock_falling)
         i2c_edge = is_i2c & clock_changes & self.c_lvl
         m.d.sync += [level.eq(self.d_lvl), clock_level.eq(self.c_lvl),
-                     line_changed.eq(Mux(is_spi, clock_changes, self.d_chg) | abort),
+                     line_changed.eq(self.d_chg | abort),
                      open_edge.eq(~abort & ((is_async & self.d_start) | spi_edge)),
                      i2c_start.eq(~abort & is_i2c & level & ~self.d_lvl & clock_level & self.c_lvl)]
 
@@ -112,12 +119,30 @@ class SerialTrigger(wiring.Component):
         m.d.sync += [idle_timer.eq(down_counter(idle_timer, line_changed, half_period, reload=period)),
                      idle_step.eq(idle_timer[-1] & ~line_changed),
                      idle.eq(Mux(line_changed, 0, idle_count)),
-                     idle_ok.eq(Mux(line_changed, idle_min == 0, idle_count >= idle_min))]
+                     idle_ok.eq(is_async & Mux(line_changed, idle_min == 0, idle_count >= idle_min))]
+
+        # ---- SPI: the pause between two selected clock edges -----------------------------------
+        interval = Signal(self.INTERVAL_BITS + 1)       # clocks since the last edge; holds at its top bit
+        clock_period = Signal(self.INTERVAL_BITS + 1)
+        pause = Signal()                     # the edge of `open_edge` ends a pause
+        after_pause = Signal()               # the interval before the running one was a pause
+        edge_seen, interval_seen = Signal(name="edge_seen"), Signal(name="interval_seen")   # since the last stop
+        # two edges are at least 2 clocks apart: the period is in before the next compare.
+        # At the compare `interval` is one short of the full interval: >= here is > of the interval
+        shorter = (interval[self.PAUSE_SHIFT:] - clock_period)[-1]
+        m.d.sync += [interval.eq(interval + ~interval[-1]),
+                     pause.eq(is_spi & interval_seen & (interval[-1] | ~shorter))]
+        with m.If(open_edge):
+            m.d.sync += [interval.eq(1), after_pause.eq(pause), edge_seen.eq(1), interval_seen.eq(edge_seen)]
+            with m.If(~pause | after_pause):
+                m.d.sync += clock_period.eq(interval)
+        with m.If(abort):
+            m.d.sync += [edge_seen.eq(0), interval_seen.eq(0)]
 
         # ---- frame --------------------------------------------------------------------------------------------------
         running = Signal()                   # samples are taken
         between = Signal()                   # UART_PAIR: a byte is complete, waiting for the next start edge
-        start = i2c_start | (open_edge & ~running & (between | idle_ok))
+        start = i2c_start | (open_edge & (pause | (~running & (between | idle_ok))))
 
         # bit grid and sample strobe. While no frame runs the grid is free, nobody reads its samples
         bit_timer = Signal(width)
@@ -141,11 +166,12 @@ class SerialTrigger(wiring.Component):
         left = Signal(6)
         at_last = Signal()                   # the next sample completes the N samples
         at_end = Signal()                    # .. or the first byte of a pair
-        take = sample & ~stuff_bit & (running | (is_spi & idle_ok))
+        take = sample & ~stuff_bit & (running | pause)
         m.d.sync += [at_last.eq(left == 0),
                      at_end.eq((left == 0) | (is_pair & (left == byte_last + 1)))]
         with m.If(take):
-            m.d.sync += left.eq(Mux(at_last, byte_last, left - 1))       # UART_PAIR: the next compare is a byte later
+            # UART_PAIR: the next compare is a byte later. SPI: sample 0 is taken with the pause
+            m.d.sync += left.eq(Mux(at_last & ~pause, byte_last, Mux(pause, n_last, left) - 1))
         with m.Elif(i2c_start | ~(running | between)):
             m.d.sync += left.eq(n_last)
 
@@ -161,6 +187,6 @@ class SerialTrigger(wiring.Component):
         wrong = (samples ^ self.pattern[1:]) & self.mask[1:]
         mismatch = Signal(4)                 # one bit per 16 samples
         m.d.sync += [mismatch.eq(Cat(wrong[16 * k:16 * k + 16].any() for k in range(4))),
-                     self.hit.eq(~abort & running & sample & ~stuff_bit & at_last & ~mismatch.any()
+                     self.hit.eq(~abort & running & sample & ~stuff_bit & at_last & ~pause & ~mismatch.any()
                                  & ~((level ^ first_bit) & first_care))]
         return m

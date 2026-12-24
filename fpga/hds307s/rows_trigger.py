@@ -37,7 +37,7 @@ ROWS = [
     Row(0x39, "trig_time_lo", "W",
         apply="high", sinks=(setting("trigger", "trig_time"),),
         doc=("32-bit time of types 1 / 2 / 4 (trig_type) in clocks of 8 ns (COMMIT: the write of trig_time_hi changes both words; trig_time_lo waits in the facade); type 6: "
-             "the bit period (async, 16 .. 2^20 - 1) / idle unit (SPI, 4 .. 2^20 - 1) in clocks; I2C does not use it")),
+             "the bit period in clocks (async, 16 .. 2^20 - 1); I2C and SPI do not use it")),
     Row(0x3A, "trig_time_hi", "W",
         apply="high", sinks=(setting("trigger", "trig_time"),),
         doc=Follows(0x39)),

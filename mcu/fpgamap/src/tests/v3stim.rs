@@ -1238,7 +1238,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             14,
             128,
         ),
-        0x1087,
+        0x0087,
     );
     vec![
         ("acq_hires", acq_hires),
