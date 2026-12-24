@@ -14,7 +14,7 @@ use fpgamap::gen_settings::{Field, GenSettings, ModField};
 use fpgamap::start::Setup;
 use fpgamap::user;
 use scpi::test_support::Sink;
-use scpi::{Dec, Params, Run, Scpi};
+use scpi::{Dec, Params, Run, Scpi, Transport};
 use std::collections::BTreeMap;
 use std::format;
 use std::string::{String, ToString};
@@ -212,7 +212,7 @@ impl Rig {
         let facts = Facts::new();
         let mut out = Sink::new();
         let mut run = Remote::new(&mut self.inst, &self.app, &facts);
-        let end = self.engine.execute(&mut run, msg.as_bytes(), &mut out);
+        let end = self.engine.execute(Transport::Usbtmc, &mut run, msg.as_bytes(), &mut out);
         assert_eq!(end, Ok(Run::Complete), "{msg}");
         let stored = Stored::of(&run);
         self.inst.clear_pending();

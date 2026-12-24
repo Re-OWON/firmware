@@ -253,7 +253,7 @@ impl T {
     }
     fn run(&mut self, msg: &str) -> String {
         let mut out = Sink::new();
-        self.s.execute(&mut self.d, msg.as_bytes(), &mut out).unwrap();
+        self.s.execute(Transport::Usbtmc, &mut self.d, msg.as_bytes(), &mut out).unwrap();
         String::from_utf8(out.0).unwrap()
     }
     /// Pops every queued error code.
@@ -618,7 +618,7 @@ fn output_overflow() {
         [(&b"*IDN?"[..], 4), (b":SYST:ERR?", 4), (b":CH1:SCAL?;SCAL?", 3), (b"*STB?", 1)]
     {
         let mut out = Sink::with_cap(cap);
-        assert_eq!(t.s.execute(&mut t.d, msg, &mut out), Err(Full), "{msg:?}");
+        assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, msg, &mut out), Err(Full), "{msg:?}");
     }
     assert!(t.errors().is_empty(), "overflow is not an SCPI error");
     assert_eq!(t.run("*IDN?"), "OWON,HDS307S,0,1.0\n");
@@ -628,8 +628,8 @@ fn output_overflow() {
 fn non_ascii_header() {
     let mut t = T::new();
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b":CH\xff:SCAL 1", &mut out).unwrap();
-    t.s.execute(&mut t.d, b"\x00", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b":CH\xff:SCAL 1", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b"\x00", &mut out).unwrap();
     assert!(out.0.is_empty());
     assert_eq!(t.errors(), [-102, -110]);
 }
@@ -653,17 +653,17 @@ fn path_set_on_handler_error() {
 fn raw_binary_response() {
     let mut t = T::new();
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b":DATA:WAVE?", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b":DATA:WAVE?", &mut out).unwrap();
     assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0]);
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b"*OPC?;:DATA:WAVE?", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b"*OPC?;:DATA:WAVE?", &mut out).unwrap();
     assert_eq!(
         out.0,
         [b'1', 4, 0, 0, 0, 0x80, 0xff, b'\n', 0],
         "text then raw: no ';', no final '\\n'"
     );
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b":DATA:WAVE?;*OPC?", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b":DATA:WAVE?;*OPC?", &mut out).unwrap();
     assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0, b'1', b'\n'], "raw then text");
 }
 
@@ -862,8 +862,8 @@ fn suspend_resume_keeps_order_and_base() {
     let mut t = T::new();
     let mut out = Sink::new();
     let msg = b":CH1:SCAL?;:DATA:SLOW?;WAVE?;:CH1:SCAL 3;SCAL?";
-    assert_eq!(t.s.execute(&mut t.d, msg, &mut out), Ok(Run::Suspended));
-    assert!(t.s.suspended());
+    assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, msg, &mut out), Ok(Run::Suspended));
+    assert!(t.s.owner().is_some());
     assert_eq!((t.d.waits, t.d.scale), (1, 0.0));
     let before = out.0.clone();
     // not ready yet: suspends again, nothing written
@@ -871,7 +871,7 @@ fn suspend_resume_keeps_order_and_base() {
     assert_eq!((t.d.waits, out.0.len()), (2, before.len()));
     t.d.ready = true;
     assert_eq!(t.s.resume(&mut t.d, msg, &mut out), Ok(Run::Complete));
-    assert!(!t.s.suspended());
+    assert!(!t.s.owner().is_some());
     assert_eq!((t.d.waits, t.d.scale), (2, 3.0));
     let mut want = before.clone();
     want.extend_from_slice(&[2, 0, 0, 0, 7, 9, 4, 0, 0, 0, 0x80, 0xff, b'\n', 0]);
@@ -881,7 +881,10 @@ fn suspend_resume_keeps_order_and_base() {
     assert_eq!(t.errors(), Vec::<i16>::new());
     // the same unit again in a new message suspends again (no stale ready)
     let mut out = Sink::new();
-    assert_eq!(t.s.execute(&mut t.d, b"DATA:SLOW?", &mut out), Ok(Run::Suspended));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out),
+        Ok(Run::Suspended)
+    );
 }
 
 /// Device clear drops a suspended message; resume then completes with nothing written.
@@ -889,9 +892,12 @@ fn suspend_resume_keeps_order_and_base() {
 fn device_clear_drops_suspension() {
     let mut t = T::new();
     let mut out = Sink::new();
-    assert_eq!(t.s.execute(&mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Ok(Run::Suspended));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out),
+        Ok(Run::Suspended)
+    );
     t.s.device_clear();
-    assert!(!t.s.suspended());
+    assert!(!t.s.owner().is_some());
     t.d.ready = true;
     assert_eq!(t.s.resume(&mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Ok(Run::Complete));
     assert_eq!((out.0.len(), t.d.scale), (0, 0.0));

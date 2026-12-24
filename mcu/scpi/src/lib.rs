@@ -2,7 +2,7 @@
 //! Transport-independent: a transport (USBTMC, debug console) hands in one program message and gets
 //! the response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`;
 //! grammar, responses, parameters and errors are described there), `ScpiSession` (the engine
-//! plus the transport that owns a suspended message), `Device` (the instrument the command tree
+//! shared by the transports, with the overflow rule), `Device` (the instrument the command tree
 //! runs on; its IEEE 488.2 common commands are the trait `Common`), `Node` tables (the command
 //! tree, defined by the app in `app/src/scpi_tree/`), `Params` / `Param`, `Error` / `ErrorQueue`.
 //! No device access of its own.
@@ -176,8 +176,9 @@ pub trait Common {
 /// MAV bit 4 (from the transport), ESB bit 5, RQS bit 6.
 pub struct Scpi<D: Device> {
     tree: &'static [Node<D>],
-    /// The unit a handler suspended at (`Stop::Suspended`); the transport keeps the message and the partial response.
-    resume: Option<ResumeAt<D>>,
+    /// The suspended message: the transport it came from (it keeps the message and the partial
+    /// response) and the unit that suspended (`Stop::Suspended`).
+    suspended: Option<(Transport, ResumeAt<D>)>,
     pub(crate) errors: ErrorQueue,
     esr: u8,
     ese: u8,
@@ -297,7 +298,7 @@ pub fn keyword_matches(pattern: &str, input: &str) -> bool {
 
 impl<D: Device> Scpi<D> {
     pub const fn new(tree: &'static [Node<D>]) -> Self {
-        Scpi { tree, resume: None, errors: ErrorQueue::new(), esr: ESR_PON, ese: 0, sre: 0 }
+        Scpi { tree, suspended: None, errors: ErrorQueue::new(), esr: ESR_PON, ese: 0, sre: 0 }
     }
 
     pub fn push_error(&mut self, e: Error) {
@@ -332,28 +333,28 @@ impl<D: Device> Scpi<D> {
     /// Device clear (USBTMC INITIATE_CLEAR, 488.2 5.8): input/output state of the transport is dropped by the
     /// transport; a suspended message is dropped here (the fw ends the read-out it waits for).
     pub fn device_clear(&mut self) {
-        self.resume = None;
+        self.suspended = None;
     }
 
-    /// A message is suspended (`Run::Suspended`): its transport keeps the message and the partial response, no other
-    /// message executes until `resume` completes it (or `device_clear` drops it). Test-only: the fw tracks the
-    /// suspension itself.
-    #[cfg(test)]
-    pub fn suspended(&self) -> bool {
-        self.resume.is_some()
+    /// The transport whose message is suspended (`Run::Suspended`), until `resume` completes it or
+    /// `device_clear` drops it.
+    pub fn owner(&self) -> Option<Transport> {
+        self.suspended.as_ref().map(|(from, _)| *from)
     }
 
-    /// Executes one program message. Err only when `out` is full (the transport drops the partial output; a
+    /// Executes one program message of `from`. Err only when `out` is full (the transport drops the partial output; a
     /// suspension is dropped with it). `Run::Suspended`: a handler waits for fw data, call `resume` with the same
     /// message and output once it is there.
     pub fn execute(
         &mut self,
+        from: Transport,
         device: &mut D::Run<'_>,
         message: &[u8],
         out: &mut dyn Output,
     ) -> Result<Run, Full> {
-        self.resume = None;
-        self.run(device, message, out, ResumeAt { offset: 0, base: self.tree, last_text: false })
+        self.suspended = None;
+        let start = ResumeAt { offset: 0, base: self.tree, last_text: false };
+        self.run(from, device, message, out, start)
     }
 
     /// Continues a suspended message at the unit that suspended (that unit runs again). Without a suspension:
@@ -364,8 +365,10 @@ impl<D: Device> Scpi<D> {
         message: &[u8],
         out: &mut dyn Output,
     ) -> Result<Run, Full> {
-        match self.resume.take() {
-            Some(at) if at.offset <= message.len() => self.run(device, message, out, at),
+        match self.suspended.take() {
+            Some((from, at)) if at.offset <= message.len() => {
+                self.run(from, device, message, out, at)
+            }
             _ => Ok(Run::Complete),
         }
     }
@@ -374,6 +377,7 @@ impl<D: Device> Scpi<D> {
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size (its z callees in app shrink with it: net -222 B)
     fn run(
         &mut self,
+        from: Transport,
         device: &mut D::Run<'_>,
         message: &[u8],
         out: &mut dyn Output,
@@ -406,7 +410,7 @@ impl<D: Device> Scpi<D> {
                     Ok(()) => {}
                     Err(UnitError::Stop(Stop::Suspended)) => {
                         here.last_text &= !responses.wrote;
-                        self.resume = Some(here);
+                        self.suspended = Some((from, here));
                         return Ok(Run::Suspended);
                     }
                     Err(UnitError::Stop(Stop::Error(e))) => {

@@ -21,7 +21,7 @@ use fpgamap::gen::Gen;
 use fpgamap::regs::addr::GEN_ON;
 use fpgamap::start::Setup;
 use scpi::test_support::Sink;
-use scpi::{Run, Scpi};
+use scpi::{Run, Scpi, Transport};
 use ui::menu::{Event, Key, Menu, UserSettings};
 
 /// Engine model. start = fpgamap::start::start, the register sequence of fw acquire::Acquire::start (zero calibration
@@ -290,7 +290,12 @@ impl Unit {
         let mut out = Sink::new();
         let run = self
             .scpi
-            .execute(&mut Remote::new(&mut self.i, &self.app, &facts), msg.as_bytes(), &mut out)
+            .execute(
+                Transport::Usbtmc,
+                &mut Remote::new(&mut self.i, &self.app, &facts),
+                msg.as_bytes(),
+                &mut out,
+            )
             .unwrap();
         assert_eq!(run, Run::Complete);
         let u = self;
@@ -1982,7 +1987,10 @@ fn scpi_menu_op_syncs_after_the_load() {
     } else {
         (b":CH1:PROB 10X", 1)
     };
-    let run = u.scpi.execute(&mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out).unwrap();
+    let run = u
+        .scpi
+        .execute(Transport::Usbtmc, &mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out)
+        .unwrap();
     assert_eq!(run, Run::Complete);
     assert!(u.i.has_pending());
     let mut seen = None;
