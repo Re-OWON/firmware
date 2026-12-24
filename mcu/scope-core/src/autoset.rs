@@ -135,7 +135,11 @@ impl Autoset {
             (Some(a), Some(b)) if b > a => 1,
             (None, Some(_)) => 1,
             (Some(_), _) => 0,
-            (None, None) => s.trig_source.min(1) as usize,
+            // no signal: the user's source, unless only the other channel is on
+            (None, None) => {
+                let user = s.trig_source.min(1) as usize;
+                if s.ch[user].on || !s.ch[user ^ 1].on { user } else { user ^ 1 }
+            }
         };
         n.trig_source = src as u8;
         n.slope = Slope::Rising;
@@ -438,6 +442,18 @@ mod tests {
         let (Step::Again(n) | Step::Done(n)) = r;
         assert_eq!(n.trig_source, 1);
         assert_eq!(n.ch[0].range, s.ch[0].range - 2, "20 codes = 800 mV at 1 V/div -> 200 mV/div (4 div)");
+    }
+
+    #[test]
+    fn a_trigger_source_that_is_off_does_not_stop_the_search() {
+        // CH1 on, CH2 off but the trigger source: a slow square looks flat at 10 us/div, and AUTO triggers on CH1.
+        let mut a = Autoset::new();
+        let mut s = Setup { tb: 9, trig_source: 1, ..Setup::default() };
+        s.ch[1].on = false;
+        let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else { panic!("flat CH1 ends without a search") };
+        assert_eq!((n.trig_source, n.tb), (0, 12));
+        let (Step::Again(n) | Step::Done(n)) = Autoset::new().step(&Setup { trig_source: 1, ..Setup::default() }, [Some(sine(0, 0, None)); 2]);
+        assert_eq!(n.trig_source, 1, "both on and flat: the user's source stays");
     }
 
     #[test]
