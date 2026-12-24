@@ -306,7 +306,8 @@ impl FrameUpload {
     }
 }
 
-/// What a display read of the record memory draws: the window, the record it is taken from and the trace style.
+/// What a display read of the record memory draws: the window, the record it is taken from and the
+/// trace style.
 #[derive(Clone, Copy)]
 pub struct DisplayRead<'a> {
     pub win: &'a crate::window::Window,
@@ -325,16 +326,18 @@ pub struct ChannelLanes<'a> {
     pub y: [ChanY; 2],
 }
 
-/// The shown lanes of one display read (fw shadow display pops) into `lanes`, from one pass over `count` points per
-/// lane of `win` (`single` = the record format, window::Place; the points as window::window_points gives them: PASS /
-/// ZIP as read, INTERP through the 8-tap MCU interpolation, as the screen read-out). `part` = the written part of the
-/// record (`Partial::mask`): the window points before the written part of a roll record, and before and after the
-/// written part of a deep record cut by a stop request, stay empty.
-/// Sub-sample trigger alignment (trig_align): an INTERP window of ratio >= trig_align::MIN_RATIO is read into a buffer
-/// for both lanes first; the trigger lane (`align.lane`, its edge = `align.edge`) finds the crossing and is drawn
-/// `align.skip` outputs late, the other lane with the same skip. Any other window starts at the nominal place.
-/// Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold state and the record's facts. An aligned read hands its
-/// source samples and skip to `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
+/// The shown lanes of one display read (fw shadow display pops) into `lanes`, from one pass over
+/// `count` points per lane of `win` (`single` = the record format, window::Place; the points as
+/// window::window_points gives them: PASS / ZIP as read, INTERP through the 8-tap MCU
+/// interpolation, as the screen read-out). `part` = the written part of the record
+/// (`Partial::mask`): the window points before the written part of a roll record, and before and
+/// after the written part of a deep record cut by a stop request, stay empty. Sub-sample trigger
+/// alignment (trig_align): an INTERP window of ratio >= trig_align::MIN_RATIO is read into a buffer
+/// for both lanes first; the trigger lane (`align.lane`, its edge = `align.edge`) finds the
+/// crossing and is drawn `align.skip` outputs late, the other lane with the same skip. Any other
+/// window starts at the nominal place. Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold
+/// state and the record's facts. An aligned read hands its source samples and skip to
+/// `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
 /// (`Hold::ets_points`) instead of the interpolation.
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_lanes<B: crate::Bus>(
@@ -443,12 +446,13 @@ struct AlignedLane<'a> {
     phase: crate::hold::EtsPhase,
 }
 
-/// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the trigger lane's
-/// read places the record's crossing (`trig_align::with_place`, the windowed-sinc search: an ETS read only)
-/// when the lane has the trigger edge, then `Hold::ets_read` feeds the bins; true = the lane was drawn from the bin
-/// means into `cs` (`Hold::ets_points`), false = the caller draws the real-time trace. Not generic over the bus and
-/// never inlined: the fw's one display read (`display_lanes`, speed) carries only this call, and the ETS code
-/// builds once at the crate's size level (flash growth).
+/// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the
+/// trigger lane's read places the record's crossing (`trig_align::with_place`, the windowed-sinc
+/// search: an ETS read only) when the lane has the trigger edge, then `Hold::ets_read` feeds the
+/// bins; true = the lane was drawn from the bin means into `cs` (`Hold::ets_points`), false = the
+/// caller draws the real-time trace. Not generic over the bus and never inlined: the fw's one
+/// display read (`display_lanes`, speed) carries only this call, and the ETS code builds once at
+/// the crate's size level (flash growth).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
 fn ets_lane(
@@ -513,54 +517,18 @@ fn lane_phase(
     }
 }
 
-/// Lane 0 (CH1, `y`), lane 1 (CH2) and the Math trace into lane 2 from one paired read of the
-/// display window: chunks of <= MATH_CHUNK words, combined by chan_math::PairStream. Math needs
-/// both channels, so the record is never SINGLE and a FIFO word is {CH2, CH1}. The math lane's
-/// mapping: 1 div = the math unit, zero at the screen centre (ChanY identity); ZIP windows = (max,
-/// min) pairs -> interval bounds (chan_math PEAK). INTERP: both lanes interpolated alike
-/// (interp::Shift over both lanes), the points combined. Same roll / cut masks for both lanes (same
-/// record indices). `lane2` = (CH2's ChanY, lane 2). PASS / ZIP windows pop by FIFO bursts
-/// (`Burst::read_while`, the fw's DMA) into two chunk slots: while chunk i is transferred, chunk i
-/// - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
-/// aborts the run). INTERP windows are popped word by word.
-#[inline(always)]
-pub fn display_math<B: crate::Bus + crate::Burst>(
-    bus: &mut B,
-    out: &mut [[Span; SPAN_COLS]; 2],
-    lane2: (ChanY, &mut [Span; SPAN_COLS]),
-    y: ChanY,
-    math: scope_core::chan_math::Math,
-    vectors: bool,
-    win: &crate::window::Window,
-    acq: &crate::acq::Acq,
-    part: crate::take::Partial,
-    count: u16,
-) -> Result<(), B::Error> {
-    display_math_at(bus, out, lane2, y, math, vectors, win, acq, part, count, &mut Align::default())
-}
-
-/// `display_math` with the sub-sample trigger alignment (`display_lanes`): both lanes and the Math trace start `skip`
-/// outputs late.
-#[inline]
-pub fn display_math_at<B: crate::Bus + crate::Burst>(
-    bus: &mut B,
-    out: &mut [[Span; SPAN_COLS]; 2],
-    lane2: (ChanY, &mut [Span; SPAN_COLS]),
-    y: ChanY,
-    math: scope_core::chan_math::Math,
-    vectors: bool,
-    win: &crate::window::Window,
-    acq: &crate::acq::Acq,
-    part: crate::take::Partial,
-    count: u16,
-    align: &mut Align,
-) -> Result<(), B::Error> {
-    display_math_piece(bus, out, lane2, y, math, vectors, win, acq, part, (0, count), None, align)
+/// The lanes a Math read draws into.
+pub struct MathLanes<'a> {
+    /// CH1 and CH2, each with its own display mapping.
+    pub channels: &'a mut Frame,
+    pub y: [ChanY; 2],
+    /// The Math trace (span lane 2): 1 div = the math unit, zero at the screen centre.
+    pub math: &'a mut [Span; SPAN_COLS],
 }
 
 /// The state of a paired display read drawn over several plan steps (take::DISPLAY_CHUNK_POPS): the
 /// column binning of the lanes and the LPF state after the record indices drawn so far, kept by the shadow run
-/// between the steps (`display_math_piece`).
+/// between the steps (`display_math`).
 #[derive(Clone, Copy, Debug)]
 pub struct MathResume {
     /// CH1, CH2, the Math trace.
@@ -577,24 +545,100 @@ impl MathResume {
     }
 }
 
-/// The INTERP source read of `display_math_piece` (one piece: take::DISPLAY_CHUNK_POPS, an INTERP read is one Pop), in its
-/// own frame so its sample buffer and interpolators do not add to the chunked read's stack frame.
+/// The three traces of a Math read while they are drawn.
+struct MathTraces<'a> {
+    ch1: ColumnSpans<'a>,
+    ch2: ColumnSpans<'a>,
+    math: ColumnSpans<'a>,
+}
+
+impl<'a> MathTraces<'a> {
+    /// The traces of `read` over the drawn points `drawn`: `kept` None = the read's start, the
+    /// lanes are cleared; Some = the lanes as the earlier pieces left them, continued there.
+    #[inline(always)]
+    fn new(
+        lanes: MathLanes<'a>,
+        read: &DisplayRead,
+        drawn: &crate::window::Window,
+        kept: Option<[ColumnPos; 3]>,
+    ) -> Self {
+        let style = Style::of(read.vectors, read.win.mode);
+        // one mask for all: the same record indices
+        let mask = read.part.mask(read.acq, drawn);
+        let points = u32::from(drawn.win_len);
+        let pos = |i: usize| kept.map(|p| p[i]);
+        let [ch1, ch2] = lanes.channels;
+        MathTraces {
+            ch1: math_trace(ch1, lanes.y[0], style, points, mask, pos(0)),
+            ch2: math_trace(ch2, lanes.y[1], style, points, mask, pos(1)),
+            math: math_trace(lanes.math, ChanY::default(), style, points, mask, pos(2)),
+        }
+    }
+
+    #[inline(always)]
+    fn set_mask(&mut self, mask: (u32, u32)) {
+        self.ch1.set_mask(mask);
+        self.ch2.set_mask(mask);
+        self.math.set_mask(mask);
+    }
+
+    #[inline(always)]
+    fn pos(&self) -> [ColumnPos; 3] {
+        [self.ch1.pos(), self.ch2.pos(), self.math.pos()]
+    }
+
+    #[inline(always)]
+    fn finish(self) {
+        self.ch1.finish();
+        self.ch2.finish();
+        self.math.finish();
+    }
+}
+
+/// One trace of `MathTraces::new`: cleared, or as the earlier pieces left it and continued at
+/// `kept`. One body for the three traces (fast flash), called once per piece.
+#[inline(never)]
+fn math_trace(
+    out: &mut [Span; SPAN_COLS],
+    y: ChanY,
+    style: Style,
+    points: u32,
+    (miss, tail): (u32, u32),
+    kept: Option<ColumnPos>,
+) -> ColumnSpans<'_> {
+    let x1 = crate::window::COLS as u16 - 1;
+    match kept {
+        Some(pos) => ColumnSpans::kept(out, y, style, 0, x1, points, miss).tail(tail).at(pos),
+        None => ColumnSpans::new(out, y, style, 0, x1, points, miss).tail(tail),
+    }
+}
+
+/// The source samples of an INTERP Math read.
+struct InterpSource {
+    /// The FIFO words of the whole read (an INTERP read is never cut in pieces): `lead`, then the
+    /// window's source points.
+    count: u16,
+    /// The words before the window, filtered and not drawn (chan_math::display_read).
+    lead: u16,
+    /// Drawn points per source point.
+    ratio: u16,
+}
+
+/// The INTERP source read of `display_math`, in its own frame so its sample buffer and
+/// interpolators do not add to the chunked read's stack frame.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
-fn display_math_interp<B: crate::Bus + crate::Burst>(
+fn display_math_interp<B: Bus>(
     bus: &mut B,
-    (ca, cb, cm): (&mut ColumnSpans<'_>, &mut ColumnSpans<'_>, &mut ColumnSpans<'_>),
+    read: &DisplayRead,
+    source: InterpSource,
     math: scope_core::chan_math::Math,
-    win: &crate::window::Window,
-    acq: &crate::acq::Acq,
-    part: crate::take::Partial,
-    count: u16,
-    lead: u16,
-    ratio: u16,
-    vectors: bool,
+    traces: &mut MathTraces,
     align: &mut Align,
-) -> Result<(), B::Error> {
+) {
     use scope_core::chan_math::span_code;
+    let DisplayRead { win, acq, part, .. } = *read;
+    let InterpSource { count, lead, ratio } = source;
     // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the record on); then the INTERP
     // source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
@@ -611,188 +655,173 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(
     read_source(bus, false, win, part.samples(acq), count, &mut buf);
     let skip = match aligned_ratio(win, count).filter(|_| align.edge.is_some()) {
         Some(r) => {
-            lane_phase(
-                &buf[(align.lane & 1) as usize][..count as usize],
-                &DisplayRead { win, acq, part, vectors },
-                r,
-                align.edge,
-                &mut align.skip,
-            )
-            .skip
+            let x = &buf[(align.lane & 1) as usize][..count as usize];
+            lane_phase(x, read, r, align.edge, &mut align.skip).skip
         }
         None => trig_align::nominal_skip(win, ratio),
     };
     // the columns outside the record move with the trace
-    let mask = part.mask_at(acq, win, skip);
-    ca.set_mask(mask);
-    cb.set_mask(mask);
-    cm.set_mask(mask);
+    traces.set_mask(part.mask_at(acq, win, skip));
     let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, skip);
     // Math LPF: the filter runs per source sample, its codes (pos added back) interpolated like a lane
     let mut shf = crate::interp::Shift::<1>::with_skip(ratio, win.win_len, skip);
     let mut draw = |v: [i8; 2]| {
         let plain = lpf.is_none();
         sh.push(v, |[a, b]| {
-            ca.push(a);
-            cb.push(b);
+            traces.ch1.push(a);
+            traces.ch2.push(b);
             if plain {
-                cm.push(span_code(math.code(a, b)));
+                traces.math.push(span_code(math.code(a, b)));
             }
         });
         if let Some(f) = lpf.as_mut() {
             let pos = f.pos();
             let c = (f.step(v[0], v[1]) + pos).clamp(i32::from(i8::MIN), i32::from(i8::MAX)) as i8;
-            shf.push([c], |[y]| cm.push(span_code((i32::from(y) - pos) as i16)));
+            shf.push([c], |[y]| traces.math.push(span_code((i32::from(y) - pos) as i16)));
         }
     };
     for i in 0..count as usize {
         draw([buf[0][i], buf[1][i]]);
     }
-    Ok(())
 }
 
-/// `display_math_at` over the pieces of one read (take::DISPLAY_CHUNK_POPS): `piece` = (the read's first index of
-/// this piece, its count of FIFO words); the pieces come in order. `resume` = None at the read's start (the lanes
-/// are cleared), the state of the earlier pieces after it; the read's last piece finishes the lanes and leaves None.
-/// `resume` None: one call that finishes the lanes after `count` pops (`display_math_at`).
-/// A PASS / ZIP window only: an INTERP window's read is one piece (`resume` stays None). The pops, filter and drawn
-/// points equal one call over the whole read (test lpf_zip_display_read_through_the_plan).
+/// The pairs of a PASS / ZIP Math read on their way to the traces.
+struct PairDraw {
+    stream: scope_core::chan_math::PairStream,
+    /// The read's index of the next popped pair.
+    at_pop: usize,
+    /// The read's points before the first sample of the record (whole pairs in ZIP): the filter
+    /// starts after them.
+    unwritten: usize,
+    /// The read's points before the drawn window, only combined.
+    lead: usize,
+}
+
+impl PairDraw {
+    /// The next `words` ({CH2, CH1}, at most MATH_CHUNK) of the read: combined (PairStream), then
+    /// drawn in order.
+    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
+    fn draw(&mut self, words: &[u16], traces: &mut MathTraces) {
+        let k = words.len();
+        let (mut pa, mut pb) = ([0u16; MATH_CHUNK], [0u16; MATH_CHUNK]);
+        let mut m = [0i16; MATH_CHUNK];
+        for ((a, b), w) in pa.iter_mut().zip(pb.iter_mut()).zip(words) {
+            let [lo, hi] = w.to_le_bytes();
+            (*a, *b) = (u16::from(lo), u16::from(hi));
+        }
+        let skip = self.unwritten.saturating_sub(self.at_pop).min(k);
+        self.stream.lane_a(&pa[skip..k]);
+        let got = skip + self.stream.lane_b(&pb[skip..k], &mut m[skip..k]);
+        let from = self.lead.saturating_sub(self.at_pop).min(k);
+        self.at_pop += k;
+        for i in from..k {
+            let (a, b) = (code(pa[i]), code(pb[i]));
+            traces.ch1.push_inline(a);
+            traces.ch2.push(b);
+            // an odd PEAK tail (ZIP windows pop whole pairs) = the plain code of the pair
+            let c = if i < got { m[i] } else { self.stream.math().code(a, b) };
+            traces.math.push(scope_core::chan_math::span_code(c));
+        }
+    }
+}
+
+/// Pops `count` words of the record FIFO by bursts into two chunk slots: while chunk i is
+/// transferred, `draw` takes chunk i - 1.
+#[inline(always)]
+fn read_chunks<B: crate::Burst>(
+    bus: &mut B,
+    count: usize,
+    mut draw: impl FnMut(&[u16]),
+) -> Result<(), B::Error> {
+    // the chunk being transferred and the chunk being drawn
+    let mut slots = [[0u16; MATH_CHUNK]; 2];
+    let (mut at, mut prev, mut slot) = (0usize, 0usize, 0usize);
+    loop {
+        let k = (count - at).min(MATH_CHUNK);
+        let [s0, s1] = &mut slots;
+        let (cur, old) = if slot == 0 { (s0, &*s1) } else { (s1, &*s0) };
+        if k == 0 {
+            draw(&old[..prev]);
+            return Ok(());
+        }
+        bus.read_while(regs::RECORD_FIFO, &mut cur[..k], || draw(&old[..prev]))?;
+        (at, prev, slot) = (at + k, k, slot ^ 1);
+    }
+}
+
+/// CH1, CH2 and the Math trace from one paired read of the display window, combined by
+/// chan_math::PairStream. Math needs both channels, so the record is never SINGLE and a FIFO word
+/// is {CH2, CH1}. ZIP windows = (max, min) pairs -> interval bounds (chan_math PEAK). PASS / ZIP
+/// windows pop by FIFO bursts (`read_chunks`, the fw's DMA). INTERP windows are popped word by
+/// word, both lanes interpolated alike and the points combined; `align` as in `display_lanes`: both
+/// lanes and the Math trace start `skip` outputs late.
+///
+/// `piece` = (the read's first index of this piece, its count of FIFO words): a PASS / ZIP read may
+/// come in pieces (take::DISPLAY_CHUNK_POPS), in order; an INTERP read is one piece. `resume` =
+/// None at the read's start (the lanes are cleared), the state of the earlier pieces after it; the
+/// read's last piece finishes the lanes and leaves None. Without `resume` this one call finishes
+/// the lanes after its count. The pops, filter and drawn points of the pieces equal one call over
+/// the whole read (test lpf_zip_display_read_through_the_plan).
+///
+/// Err = a burst failed (the lanes are then partly drawn; the caller aborts the run).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
-pub fn display_math_piece<B: crate::Bus + crate::Burst>(
+pub fn display_math<B: Bus + crate::Burst>(
     bus: &mut B,
-    out: &mut [[Span; SPAN_COLS]; 2],
-    lane2: (ChanY, &mut [Span; SPAN_COLS]),
-    y: ChanY,
-    math: scope_core::chan_math::Math,
-    vectors: bool,
-    win: &crate::window::Window,
-    acq: &crate::acq::Acq,
-    part: crate::take::Partial,
+    read: &DisplayRead,
     piece: (u16, u16),
+    math: scope_core::chan_math::Math,
+    lanes: MathLanes,
     mut resume: Option<&mut Option<MathResume>>,
     align: &mut Align,
 ) -> Result<(), B::Error> {
     use crate::window::{Mode, Window};
-    use scope_core::chan_math::{PairStream, display_read, span_code};
+    let DisplayRead { win, acq, part, .. } = *read;
     // Math LPF (chan_math::display_read): a ZIP window read as a PASS window of its span, `lead` samples
     // filtered but not drawn; `drawn` = the window of the drawn points
-    let (read, lead) = display_read(&math, win, acq);
-    let drawn = match (win.mode, read.mode) {
+    let (source, lead) = scope_core::chan_math::display_read(&math, win, acq);
+    let drawn = match (win.mode, source.mode) {
         (Mode::Zip(_), Mode::Pass) => Window {
             mode: Mode::Pass,
-            win_start: read.win_start + i32::from(lead),
-            win_len: read.win_len - lead,
+            win_start: source.win_start + i32::from(lead),
+            win_len: source.win_len - lead,
         },
         _ => *win,
     };
-    let (miss, tail) = part.mask(acq, &drawn);
-    let n = u32::from(drawn.win_len);
-    let x1 = crate::window::COLS as u16 - 1;
-    let style = Style::of(vectors, win.mode);
-    let [o0, o1] = out;
     let (first, count) = piece;
-    // a later piece continues the lanes and the filter of the earlier ones (no state: the read's start, lanes cleared)
-    let st = resume.as_mut().and_then(|r| r.take()).filter(|r| first > 0 && r.next == first);
-    // the lanes cleared at the read's start, kept and continued at `st` by a later piece
-    fn lane(
-        o: &mut [Span; SPAN_COLS],
-        y: ChanY,
-        style: Style,
-        x1: u16,
-        (n, miss, tail): (u32, u32, u32),
-        at: Option<ColumnPos>,
-    ) -> ColumnSpans<'_> {
-        match at {
-            Some(p) => ColumnSpans::kept(o, y, style, 0, x1, n, miss).tail(tail).at(p),
-            None => ColumnSpans::new(o, y, style, 0, x1, n, miss).tail(tail),
+    // a later piece continues the lanes and the filter of the earlier ones
+    let kept = resume.as_mut().and_then(|r| r.take()).filter(|r| first > 0 && r.next == first);
+    let mut traces = MathTraces::new(lanes, read, &drawn, kept.map(|r| r.pos));
+    let last = resume.is_none() || u32::from(first) + u32::from(count) >= u32::from(source.win_len);
+    if let Some((_, ratio)) = win.interp_source() {
+        // own frame (stack_frames <= 1024 B): the INTERP buffers are not live in the chunked
+        // PASS/ZIP path
+        debug_assert!(first == 0 && last, "INTERP read in pieces {piece:?}");
+        let source = InterpSource { count, lead, ratio };
+        display_math_interp(bus, read, source, math, &mut traces, align);
+    } else {
+        let peak = matches!(source.mode, Mode::Zip(_));
+        let acc = kept.map_or([None; 2], |r| r.acc);
+        let mut pairs = PairDraw {
+            stream: scope_core::chan_math::PairStream::resume(math, peak, acc),
+            at_pop: first as usize,
+            unwritten: part.mask(acq, &source).0 as usize,
+            lead: lead as usize,
+        };
+        read_chunks(bus, count as usize, |words| pairs.draw(words, &mut traces))?;
+        if let (false, Some(resume)) = (last, resume) {
+            let acc = pairs.stream.filter_state();
+            *resume = Some(MathResume { pos: traces.pos(), acc, next: first + count });
+            return Ok(());
         }
     }
-    let w = (n, miss, tail);
-    let mut ca = lane(o0, y, style, x1, w, st.map(|r| r.pos[0]));
-    let (y2, o2) = lane2;
-    let mut cb = lane(o1, y2, style, x1, w, st.map(|r| r.pos[1]));
-    let mut cm = lane(o2, ChanY::default(), style, x1, w, st.map(|r| r.pos[2]));
-    // one call (`resume` None, display_math_at: `count` may end early) or the read's last piece: the lanes finish
-    let last = resume.is_none() || u32::from(first) + u32::from(count) >= u32::from(read.win_len);
-    match win.interp_source() {
-        None => {
-            let peak = matches!(read.mode, Mode::Zip(_));
-            let mut ps = PairStream::resume(math, peak, st.map_or([None; 2], |r| r.acc));
-            let mut m = [0i16; MATH_CHUNK];
-            // the read's index of the next popped pair (the first `lead` only combined)
-            let mut at_pop = first as usize;
-            // the read's points before the first sample of the record (whole pairs in ZIP): the filter starts after them
-            let unwritten = part.mask(acq, &read).0 as usize;
-            // one piece = pops of the same record indices of A and B: combined (PairStream), then drawn in order (the
-            // first `lead` pops only combined); every piece but the window's last starts at an even index (ZIP pairs
-            // stay whole)
-            let mut draw = |words: &[u16]| {
-                let k = words.len();
-                let (mut pa, mut pb) = ([0u16; MATH_CHUNK], [0u16; MATH_CHUNK]);
-                for ((a, b), w) in pa.iter_mut().zip(pb.iter_mut()).zip(words) {
-                    let [lo, hi] = w.to_le_bytes();
-                    (*a, *b) = (u16::from(lo), u16::from(hi));
-                }
-                let written = unwritten.saturating_sub(at_pop).min(k);
-                ps.lane_a(&pa[written..k]);
-                let got = written + ps.lane_b(&pb[written..k], &mut m[written..k]);
-                let from = (lead as usize).saturating_sub(at_pop).min(k);
-                at_pop += k;
-                for i in from..k {
-                    let (a, b) = (code(pa[i]), code(pb[i]));
-                    ca.push_inline(a);
-                    cb.push(b);
-                    // an odd PEAK tail (ZIP windows pop whole pairs) = the plain code of the pair
-                    cm.push(span_code(if i < got { m[i] } else { math.code(a, b) }));
-                }
-            };
-            // the chunk being transferred and the chunk being drawn
-            let mut slots = [[0u16; MATH_CHUNK]; 2];
-            let (mut at, mut prev, mut slot) = (0usize, 0usize, 0usize);
-            loop {
-                let k = (count as usize - at).min(MATH_CHUNK);
-                let [s0, s1] = &mut slots;
-                let (cur, old) = if slot == 0 { (s0, &*s1) } else { (s1, &*s0) };
-                if k == 0 {
-                    draw(&old[..prev]);
-                    break;
-                }
-                bus.read_while(crate::regs::RECORD_FIFO, &mut cur[..k], || draw(&old[..prev]))?;
-                (at, prev, slot) = (at + k, k, slot ^ 1);
-            }
-            if let (false, Some(resume)) = (last, resume) {
-                let pos = [ca.pos(), cb.pos(), cm.pos()];
-                *resume = Some(MathResume { pos, acc: ps.filter_state(), next: first + count });
-                return Ok(());
-            }
-        }
-        Some((_, ratio)) => {
-            // own frame (stack_frames <= 1024 B): the INTERP buffers are not live in the chunked PASS/ZIP path
-            debug_assert!(first == 0 && last, "INTERP read in pieces {piece:?}");
-            display_math_interp(
-                bus,
-                (&mut ca, &mut cb, &mut cm),
-                math,
-                win,
-                acq,
-                part,
-                count,
-                lead,
-                ratio,
-                vectors,
-                align,
-            )?;
-        }
-    }
-    ca.finish();
-    cb.finish();
-    cm.finish();
+    traces.finish();
     Ok(())
 }
 
-/// Words of one `display_math` burst (two chunk slots and the unpacked lanes = 224 B of frame). 28, not 32: the
-/// resume state put display_math_piece's frame at 1052 B > the 1024 B stack_frames limit.
+/// Words of one `display_math` burst (two chunk slots and the unpacked lanes = 224 B of stack):
+/// even, a ZIP pair stays whole; more words bring the frame of `display_math` near the 1024 B limit
+/// of a stack frame.
 const MATH_CHUNK: usize = 28;
 const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
 
@@ -1435,10 +1464,11 @@ mod lane2_tests {
         clean(&p);
     }
 
-    /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz edge whose level crossing lies
-    /// 0.37 sample before the trigger sample, the same on both channels. The trigger lane stores the skip of its crossing
-    /// (nominal - round(0.37 ratio) + 1, vectors) and the other lane takes it: both draw the same spans, whichever of them
-    /// is the trigger lane. display_math_at draws CH1 / CH2 alike and stores the same skip; no crossing (flat record) = the
+    /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz edge whose level
+    /// crossing lies 0.37 sample before the trigger sample, the same on both channels. The trigger
+    /// lane stores the skip of its crossing (nominal - round(0.37 ratio) + 1, vectors) and the
+    /// other lane takes it: both draw the same spans, whichever of them is the trigger lane.
+    /// display_math draws CH1 / CH2 alike and stores the same skip; no crossing (flat record) = the
     /// nominal read (no edge).
     #[test]
     fn aligned_reads_share_the_trigger_lanes_skip() {
@@ -1493,17 +1523,13 @@ mod lane2_tests {
             let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
             let mut am = Align { edge: Some(edge), lane, skip: None };
             let mut bus = edge_fifo(false);
-            display_math_at(
+            display_math(
                 &mut bus,
-                &mut out,
-                (y, &mut l2),
-                y,
+                &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
+                (0, count),
                 math,
-                true,
-                &win,
-                &acq,
-                Partial::Whole,
-                count,
+                MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
+                None,
                 &mut am,
             )
             .unwrap();
@@ -1541,9 +1567,10 @@ mod lane2_tests {
         (acq, win, math, read.win_len, lead)
     }
 
-    /// Math on an INTERP window aligns on the trigger lane: with two sines of different phase and the trigger on CH1,
-    /// then on CH2, the CH1 and CH2 lanes of `display_math_at` equal those of `display_lanes` with the same alignment
-    /// (a Math read that took the wrong lane draws a trace that jitters with the trigger channel).
+    /// Math on an INTERP window aligns on the trigger lane: with two sines of different phase and
+    /// the trigger on CH1, then on CH2, the CH1 and CH2 lanes of `display_math` equal those of
+    /// `display_lanes` with the same alignment (a Math read that took the wrong lane draws a trace
+    /// that jitters with the trigger channel).
     #[test]
     fn math_interp_lanes_align_on_the_trigger_lane() {
         use scope_core::chan_math::Op;
@@ -1567,17 +1594,13 @@ mod lane2_tests {
             skips[lane as usize] = al.skip;
             let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
             let mut am = Align { edge: Some(edge), lane, skip: None };
-            display_math_at(
+            display_math(
                 &mut fifo2(),
-                &mut out,
-                (y, &mut l2),
-                y,
+                &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
+                (0, count),
                 math,
-                true,
-                &win,
-                &acq,
-                Partial::Whole,
-                count,
+                MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
+                None,
                 &mut am,
             )
             .unwrap();
@@ -1603,17 +1626,13 @@ mod lane2_tests {
             let mut bus = fifo(false, |_, _| 40);
             let y = ChanY::default();
             let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-            display_math_at(
+            display_math(
                 &mut bus,
-                &mut out,
-                (y, &mut l2),
-                y,
+                &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: false },
+                (0, count),
                 math,
-                false,
-                &win,
-                &acq,
-                Partial::Whole,
-                count,
+                MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
+                None,
                 &mut Align::default(),
             )
             .unwrap();
@@ -1642,17 +1661,13 @@ mod lane2_tests {
         let mut bus = fifo(false, |_, _| 40);
         let y = ChanY::default();
         let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-        display_math_at(
+        display_math(
             &mut bus,
-            &mut out,
-            (y, &mut l2),
-            y,
+            &DisplayRead { win: &win, acq: &acq, part, vectors: false },
+            (0, count),
             math,
-            false,
-            &win,
-            &acq,
-            part,
-            count,
+            MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
+            None,
             &mut Align::default(),
         )
         .unwrap();
@@ -2102,15 +2117,12 @@ mod lane2_tests {
                     let mut bus = read();
                     display_math(
                         &mut bus,
-                        &mut out,
-                        (y, &mut sum),
-                        y1,
+                        &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors },
+                        (0, count),
                         math,
-                        vectors,
-                        &win,
-                        &acq,
-                        Partial::Whole,
-                        count,
+                        MathLanes { channels: &mut out, y: [y1, y], math: &mut sum },
+                        None,
+                        &mut Align::default(),
                     )
                     .unwrap();
                     assert_eq!(bus.pops, count as usize, "{what}: one read");
@@ -2206,15 +2218,12 @@ mod lane2_tests {
                 let mut l2 = [EMPTY; SPAN_COLS];
                 display_math(
                     &mut bus,
-                    &mut out,
-                    (y, &mut l2),
-                    y,
+                    &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
+                    (0, count),
                     math,
-                    true,
-                    &win,
-                    &acq,
-                    Partial::Whole,
-                    count,
+                    MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
+                    None,
+                    &mut Align::default(),
                 )
                 .unwrap();
                 out[1] = l2; // the Math trace is the lane judged below
@@ -2284,21 +2293,18 @@ mod lane2_tests {
     /// kept as the oracle of `display_math_bursts_match_per_pop_read`.
     fn display_math_per_pop<B: crate::Bus>(
         bus: &mut B,
-        out: &mut [[Span; SPAN_COLS]; 2],
-        lane2: (ChanY, &mut [Span; SPAN_COLS]),
-        y: ChanY,
-        math: scope_core::chan_math::Math,
-        vectors: bool,
         win: &crate::window::Window,
         count: u16,
+        math: scope_core::chan_math::Math,
+        vectors: bool,
+        lanes: MathLanes,
     ) {
         use scope_core::chan_math::{PairStream, STAGE_POPS, span_code};
         let n = u32::from(win.win_len);
         let x1 = crate::window::COLS as u16 - 1;
         let style = Style::of(vectors, win.mode);
-        let [o0, o1] = out;
+        let MathLanes { channels: [o0, o1], y: [y, y2], math: o2 } = lanes;
         let mut ca = ColumnSpans::new(o0, y, style, 0, x1, n, 0).tail(0);
-        let (y2, o2) = lane2;
         let mut cb = ColumnSpans::new(o1, y2, style, 0, x1, n, 0).tail(0);
         let mut cm = ColumnSpans::new(o2, ChanY::default(), style, 0, x1, n, 0).tail(0);
         assert!(win.interp_source().is_none());
@@ -2398,27 +2404,22 @@ mod lane2_tests {
                         let mut bus = read();
                         display_math(
                             &mut bus,
-                            &mut a,
-                            (y2, &mut a2),
-                            y1,
+                            &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors },
+                            (0, count),
                             math,
-                            vectors,
-                            &win,
-                            &acq,
-                            Partial::Whole,
-                            count,
+                            MathLanes { channels: &mut a, y: [y1, y2], math: &mut a2 },
+                            None,
+                            &mut Align::default(),
                         )
                         .unwrap();
                         let mut ref_bus = read();
                         display_math_per_pop(
                             &mut ref_bus,
-                            &mut b,
-                            (y2, &mut b2),
-                            y1,
-                            math,
-                            vectors,
                             &win,
                             count,
+                            math,
+                            vectors,
+                            MathLanes { channels: &mut b, y: [y1, y2], math: &mut b2 },
                         );
                         let at = (tb, count, math.op(), vectors);
                         assert_eq!(bus.pops, count as usize, "{at:?}: pops");

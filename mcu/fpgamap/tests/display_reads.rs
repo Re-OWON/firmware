@@ -8,8 +8,7 @@ use fpgamap::chan_math::{Lane, Math, Op, display_read};
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, Bus, addr};
 use fpgamap::spans::{
-    ChannelLanes, DisplayRead, EMPTY, SPAN_COLS, Span, display_lanes, display_math_at,
-    display_math_piece,
+    ChannelLanes, DisplayRead, EMPTY, MathLanes, SPAN_COLS, Span, display_lanes, display_math,
 };
 use fpgamap::take::Partial;
 use fpgamap::trig_align::{Align, Edge};
@@ -605,19 +604,15 @@ fn draw_math(
     let (mut out, mut lane2) = ([[OLD; SPAN_COLS]; 2], [OLD; SPAN_COLS]);
     let y = ChanY::default();
     let count = taken.win_len;
-    // display_math_piece: lane 0 = CH1, out[1] = CH2 (with its ChanY), the last lane = Math
+    // display_math: lane 0 = CH1, out[1] = CH2 (with its ChanY), the last lane = Math
     if piece == 0 {
-        display_math_at(
+        display_math(
             &mut b,
-            &mut out,
-            (y, &mut lane2),
-            y,
+            &DisplayRead { win, acq: a, part, vectors: true },
+            (0, count),
             math,
-            true,
-            win,
-            a,
-            part,
-            count,
+            MathLanes { channels: &mut out, y: [y, y], math: &mut lane2 },
+            None,
             align,
         )
         .unwrap();
@@ -626,17 +621,12 @@ fn draw_math(
         let mut first = 0;
         while first < count {
             let k = piece.min(count - first);
-            display_math_piece(
+            display_math(
                 &mut b,
-                &mut out,
-                (y, &mut lane2),
-                y,
-                math,
-                true,
-                win,
-                a,
-                part,
+                &DisplayRead { win, acq: a, part, vectors: true },
                 (first, k),
+                math,
+                MathLanes { channels: &mut out, y: [y, y], math: &mut lane2 },
                 Some(&mut resume),
                 align,
             )
