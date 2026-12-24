@@ -50,9 +50,9 @@ impl Kind {
 /// The cursor lines the arrow keys move (`Setting::CursorActive`: 0 A, 1 B, 2 AB).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Active {
-    A,
-    B,
-    Both,
+    A = 0,
+    B = 1,
+    Both = 2,
 }
 
 impl Active {
@@ -71,6 +71,11 @@ impl Active {
             Active::B => &[1],
             Active::Both => &[0, 1],
         }
+    }
+
+    /// Line `i` (0 = A, 1 = B) is active.
+    const fn has(self, i: usize) -> bool {
+        self as usize == i || matches!(self, Active::Both)
     }
 }
 
@@ -142,8 +147,10 @@ impl Cursors {
             Kind::None => return false,
         };
         let was = *pos;
-        for &i in active.lines() {
-            pos[i] = to;
+        for (i, p) in pos.iter_mut().enumerate() {
+            if active.has(i) {
+                *p = to;
+            }
         }
         *pos != was
     }
@@ -303,7 +310,8 @@ pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: Active) -> boo
 /// `readout_dodges` of the already formatted `lines` (`readouts`).
 fn dodges(c: &Cursors, kind: Kind, lines: &[Text24; 4], active: Active) -> bool {
     let Some(a) = readout_box(c, kind, lines, false, None) else { return false };
-    kind == Kind::Time && active.lines().iter().any(|&i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
+    kind == Kind::Time
+        && (0..2).filter(|&i| active.has(i)).any(|i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
 }
 
 /// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
@@ -336,7 +344,7 @@ pub fn draw_stacked(
         .background_color(palette::PANEL)
         .build();
     for (i, p) in pos.into_iter().enumerate() {
-        if active.lines().contains(&i) {
+        if active.has(i) {
             if time { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
         } else {
             dashed(f, time, p, (lo, hi), code);
