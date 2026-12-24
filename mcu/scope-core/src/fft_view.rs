@@ -3,7 +3,7 @@
 //! true)` -> per-column trace state (normal / average / max hold, Q6) -> plot rows y (-100..99, dB or linear) -> the
 //! column spans of the composite FFT trace + the peak marker tick.
 
-use crate::fft::{Fft, Mode, Window};
+use crate::fft::{Fft, Mode};
 use crate::fft_mcu::COLUMNS;
 use crate::spans::{Span, EMPTY};
 
@@ -230,7 +230,7 @@ pub fn view_spans_both(traces: &[Trace; 2], f: &Fft, ch_on: [bool; 2], out: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fft::Source;
+    use crate::fft::{Source, Window};
 
     fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {
         Fft { window, ref_code, gain, linear, marker: true, ..Fft::default() }
