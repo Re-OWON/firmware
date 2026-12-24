@@ -19,8 +19,8 @@ use fpgamap::user;
 use fpgamap::window::SCREEN_POINTS;
 use scpi::{Call, Common, Dec, Device, Error, Node, Param, Response, cmp_pow10, system_error_next};
 
-use ::dmm::{Func, Group, Plan, Reading, State, Target, Unit};
-use ::dmm::{GOAL_PRESSES, GOAL_SETTLE_FRAMES, RangeGoal, Session};
+use ::dmm::{Func, Group, Plan, Reading, State, Target};
+use ::dmm::{GOAL_PRESSES, RangeGoal, SWITCH_SETTLE_FRAMES, Session};
 use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
 use ui::menu::{SETTINGS, Setting};
 
@@ -93,17 +93,21 @@ macro_rules! menu_node {
         }
     };
     ($kw:expr, $s:ident, $vocab:expr, $children:expr) => {
-        menu_node!(@ false, $kw, $s, $vocab, $children)
+        menu_node!(@ None, $kw, $s, $vocab, $children)
     };
     ($kw:expr, $s:ident, $vocab:expr) => {
-        menu_node!(@ false, $kw, $s, $vocab, &[])
+        menu_node!(@ None, $kw, $s, $vocab, &[])
     };
 }
 
-/// A menu setting with a two-word ON / OFF vocabulary (`ON_OFF` or `OFF_ON`): the set takes a boolean.
+/// A menu setting with a two-word ON / OFF vocabulary (`ON_OFF` or `OFF_ON`): the set takes a
+/// boolean; the flag is the option index of ON.
 macro_rules! menu_flag {
-    ($kw:expr, $s:ident, $vocab:expr) => {
-        menu_node!(@ true, $kw, $s, $vocab, &[])
+    ($kw:expr, $s:ident, ON_OFF) => {
+        menu_node!(@ Some(0), $kw, $s, ON_OFF, &[])
+    };
+    ($kw:expr, $s:ident, OFF_ON) => {
+        menu_node!(@ Some(1), $kw, $s, OFF_ON, &[])
     };
 }
 

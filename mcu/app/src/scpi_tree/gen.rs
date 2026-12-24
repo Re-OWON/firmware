@@ -178,10 +178,7 @@ const SPACINGS: &[&str] = &["LINear", "LOGarithmic"];
 
 fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    // the reply is the short form of the word: its leading capitals (`ModMode::ALL` order)
-    let word = MOD_MODES[i.gen().modulation.mode as usize];
-    let short = word.find(|c: char| c.is_ascii_lowercase()).unwrap_or(word.len());
-    out.write_str(&word[..short])?;
+    out.write_str(["OFF", "SWE", "AM", "FM", "BURS"][i.gen().modulation.mode as usize])?;
     Ok(())
 }
 

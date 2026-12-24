@@ -109,9 +109,8 @@ impl Bench {
         }
     }
 
-    /// The message's ops into the App as plain state (no bus: menu values, user Setup,
-    /// generator, mode; Run/Stop into
-    /// the fw fact `stopped`), their bits kept for `take_changes`.
+    /// The message's ops into the App as plain state (no bus: menu values, user Setup, generator,
+    /// mode; Run/Stop into the fw fact `stopped`), their bits kept for `take_changes`.
     pub(super) fn fold(&mut self) {
         self.changes |= if core::mem::take(&mut self.i.dmm_changed) { change::DMM } else { 0 };
         let p = self.i.pending().clone();

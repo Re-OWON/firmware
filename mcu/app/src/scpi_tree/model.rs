@@ -346,7 +346,7 @@ pub(super) struct DmmAsk {
 
 /// Frames a key press may take to show in the chip's flags (twice the settle wait of a range goal); after that the
 /// frame flag is the state again, so a press the chip refused does not hold a wrong answer.
-pub(super) const ASK_FRAMES: u32 = 2 * ::dmm::GOAL_SETTLE_FRAMES as u32;
+pub(super) const ASK_FRAMES: u32 = ::dmm::SWITCH_SETTLE_FRAMES as u32;
 
 impl DmmAsk {
     /// The state of a flag: the asked one while its frame has not shown it and fewer than `ASK_FRAMES` frames
@@ -625,13 +625,13 @@ impl<'v> Remote<'v> {
         &mut self,
         s: Setting,
         vocab: &[&str],
-        flag: bool,
+        on_option: Option<u8>,
         call: &mut Call,
     ) -> Result<(), Error> {
-        let v = if flag {
-            // a two-word ON / OFF vocabulary: a boolean parameter, the index = whether the word order puts ON second
+        let v = if let Some(on_option) = on_option {
+            // a two-word ON / OFF vocabulary: a boolean parameter; `on_option` = the option index of ON
             let on = call.params.boolean()?;
-            u8::from(on == (vocab[1] == "ON"))
+            if on { on_option } else { 1 - on_option }
         } else {
             call.params.choice(vocab)? as u8
         };

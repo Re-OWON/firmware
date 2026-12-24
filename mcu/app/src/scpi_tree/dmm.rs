@@ -253,7 +253,7 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.dmm.range_goal = index.map(|index| RangeGoal {
         index,
         presses: GOAL_PRESSES,
-        wait: if switched { 2 * GOAL_SETTLE_FRAMES } else { 0 },
+        wait: if switched { SWITCH_SETTLE_FRAMES } else { 0 },
     });
     Ok(())
 }
@@ -304,18 +304,8 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;
-    let unit_exp10 = |u: Unit| match u {
-        Unit::None => None,
-        Unit::Ohm | Unit::A | Unit::V => Some(0),
-        Unit::KOhm => Some(3),
-        Unit::MOhm => Some(6),
-        Unit::MicroA | Unit::MicroF | Unit::MicroV => Some(-6),
-        Unit::MilliA | Unit::MilliF | Unit::MilliV => Some(-3),
-        Unit::PicoF => Some(-12),
-        Unit::NanoF => Some(-9),
-    };
     let shown = i.dmm.shown().filter(|r| !r.overload(i.dmm.variant));
-    match shown.and_then(|r| Some((r, unit_exp10(r.unit)?))) {
+    match shown.and_then(|r| Some((r, r.unit.exp10()?))) {
         Some((r, e)) => {
             let count = if r.negative { -i64::from(r.count) } else { i64::from(r.count) };
             sci(out, count, e - i32::from(r.exp), 4)?;

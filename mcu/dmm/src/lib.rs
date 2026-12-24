@@ -11,7 +11,7 @@
 
 /// USART1 baud rate (8N1; C1).
 pub const BAUD: u32 = 9600;
-/// tx: the chip's special start (power cycle, pattern 5, 0xCC, then a progress bar until 0xBB /
+/// tx: the chip's special start (pattern 5, 0xCC, then a progress bar until 0xBB /
 /// 0xEE). HYPOTHESIS: a chip calibration / self-test mode; proven by an answer 0xBB to a full start
 /// or by the chip's command list. Outside a frame 0xBB / 0xEE answer only this start. Our app does
 /// not send it.
@@ -29,7 +29,7 @@ pub const STEP_GAP_MS: u16 = 50;
 pub const AUTO_WAIT_MS: u16 = 600;
 /// Wait after the automatic RANGE press on the mV / mA input at range 0 (500 ms; `range_kick`).
 pub const KICK_WAIT_MS: u16 = 500;
-/// Power off / on time at start (500 ms each).
+/// Wait after the DMM power is switched on, before the mode byte (`mode_plan`; 500 ms).
 pub const POWER_MS: u16 = 500;
 /// DMM refresh: one frame consumed every 100 ms.
 pub const POLL_MS: u16 = 100;
@@ -198,6 +198,20 @@ impl Unit {
             Unit::MicroV => "uV",
             Unit::MilliV => "mV",
             Unit::V => "V",
+        }
+    }
+
+    /// Decimal exponent of the unit against its base (V, A, ohm, F); None = no unit.
+    pub const fn exp10(self) -> Option<i32> {
+        match self {
+            Unit::None => None,
+            Unit::Ohm | Unit::A | Unit::V => Some(0),
+            Unit::KOhm => Some(3),
+            Unit::MOhm => Some(6),
+            Unit::MicroA | Unit::MicroF | Unit::MicroV => Some(-6),
+            Unit::MilliA | Unit::MilliF | Unit::MilliV => Some(-3),
+            Unit::PicoF => Some(-12),
+            Unit::NanoF => Some(-9),
         }
     }
 }
@@ -727,7 +741,8 @@ pub mod session;
 pub mod stats;
 pub mod text;
 pub use session::{
-    GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, RangeGoal, START_FAILED_NOTE, Session,
+    GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, RangeGoal, START_FAILED_NOTE,
+    SWITCH_SETTLE_FRAMES, Session,
 };
 pub use stats::Stats;
 

@@ -29,9 +29,13 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
     } else {
         let n = fpgamap::numfmt::si_split(v, exp10, cut);
         // `q` has d + 1 digits, or more integer digits as zeros: cut those off
-        let pad = (n.q.ilog10() + 1).saturating_sub(d + 1);
-        let int_digits = (n.q.ilog10() + 1) as i32 - n.decimals as i32;
-        (n.neg, n.q / 10u64.pow(pad), 3 * n.group + int_digits - 1)
+        let (mut q, mut digits) = (n.q, 0u32);
+        while q > 0 {
+            q /= 10;
+            digits += 1;
+        }
+        let int_digits = digits as i32 - n.decimals as i32;
+        (n.neg, n.q / 10u64.pow(digits.saturating_sub(d + 1)), 3 * n.group + int_digits - 1)
     };
     fpgamap::csv::fixed(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
     write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.unsigned_abs())
