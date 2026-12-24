@@ -478,3 +478,17 @@ fn settings_fallback_notes_text_tag_and_picture() {
 fn text_width_of(text: &str) -> i32 {
     crate::draw::text_width(text)
 }
+
+/// One slot, the last call wins: the boot order Self-cal needed, settings note, calibration record note leaves the last one.
+#[test]
+fn boot_notes_last_call_is_on_the_screen() {
+    let mut n = Note::new();
+    n.selfcal_needed(0);
+    n.settings_fallback(0, SettingsFallback::Damaged);
+    assert_eq!(n.text(), Some("Settings lost - factory settings loaded"));
+    n.cal_refused(0);
+    assert_eq!(n.text(), Some("Calibration record bad - no trace"));
+    n.selfcal_needed(0);
+    n.settings_fallback(0, SettingsFallback::NoDrive);
+    assert_eq!((n.text(), n.tag()), (Some("No drive - settings are not kept"), "NoDrive"));
+}
