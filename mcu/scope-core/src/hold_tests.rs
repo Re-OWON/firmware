@@ -426,11 +426,11 @@ fn setup_key_rules() {
 /// Trend ring units: frequency mHz -> Hz, time ps -> ns (rounded), levels uV as is; saturates at the i32 range.
 #[test]
 fn trend_scaled_units() {
-    assert_eq!(trend_scaled(0, 1_000_000_000_000), 1_000_000_000); // 1 GHz
-    assert_eq!(trend_scaled(1, 1_500), 2); // 1.5 ns
-    assert_eq!(trend_scaled(6, -2_500_000), -2_500_000); // -2.5 V
-    assert_eq!(trend_scaled(2, i64::MAX), i32::MAX);
-    assert_eq!(trend_scaled(10, 5_000_000_000_000_000), i32::MAX);
+    assert_eq!(trend_scaled(Kind::Freq, 1_000_000_000_000), 1_000_000_000); // 1 GHz
+    assert_eq!(trend_scaled(Kind::Period, 1_500), 2); // 1.5 ns
+    assert_eq!(trend_scaled(Kind::Mean, -2_500_000), -2_500_000); // -2.5 V
+    assert_eq!(trend_scaled(Kind::Amp, i64::MAX), i32::MAX);
+    assert_eq!(trend_scaled(Kind::PosWidth, 5_000_000_000_000_000), i32::MAX);
 }
 
 // ---- Mask ----
@@ -713,35 +713,7 @@ fn init_matches_new() {
         slot.assume_init_ref()
     };
     let b = Hold::new();
-    assert!(
-        a.lane0 == b.lane0
-            && a.lane1 == b.lane1
-            && a.trend_owner == b.trend_owner
-            && a.trend_len == b.trend_len
-    );
-    assert!(
-        a.trend_kind == b.trend_kind
-            && a.trend_range == b.trend_range
-            && a.mode == b.mode
-            && a.fresh == b.fresh
-    );
-    assert!(
-        a.stopped_seen == b.stopped_seen
-            && a.frozen == b.frozen
-            && a.key == b.key
-            && a.fed_gen == b.fed_gen
-    );
-    assert!(
-        a.gen_start_ms == b.gen_start_ms
-            && a.last_ms == b.last_ms
-            && a.mask_tested == b.mask_tested
-            && a.mask_failed == b.mask_failed
-    );
-    assert!(
-        a.mask_off == b.mask_off
-            && a.stop == b.stop
-            && a.lane1_fed == b.lane1_fed
-            && a.mask_lane1 == b.mask_lane1
-    );
+    assert!(a.lane0 == b.lane0 && a.lane1 == b.lane1);
+    assert_eq!(std::format!("{:?}", a.tags), std::format!("{:?}", b.tags));
     assert_eq!(std::format!("{:?}", a.ets), std::format!("{:?}", b.ets));
 }

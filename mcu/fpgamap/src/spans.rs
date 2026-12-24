@@ -458,8 +458,8 @@ struct AlignedLane<'a> {
 
 /// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the
 /// trigger lane's read places the record's crossing (`trig_align::with_place`, the windowed-sinc
-/// search: an ETS read only) when the lane has the trigger edge, then `Hold::ets_read` feeds the
-/// bins; true = the lane was drawn from the bin means into `cs` (`Hold::ets_points`), false = the
+/// search: an ETS read only) when the lane has the trigger edge, then `Hold::ets_read` (the other
+/// lane: `ets_read_other`) feeds the bins; true = the lane was drawn from the bin means into `cs` (`Hold::ets_points`), false = the
 /// caller draws the real-time trace. Not generic over the bus and never inlined: the fw's one
 /// display read (`display_lanes`, speed) carries only this call, and the ETS code builds once at
 /// the crate's size level (flash growth).
@@ -475,7 +475,8 @@ fn ets_lane(
     let DisplayRead { win, acq, vectors, .. } = *read;
     let AlignedLane { lane, trigger, edge, x, fed: (from, to), ratio, phase } = *aligned;
     let gain = run.gain[lane];
-    let trig = trigger.then(|| {
+    let src = crate::hold::EtsSrc { x: &x[..to], from };
+    let drawn = if trigger {
         let placed = match edge {
             Some(edge) => {
                 let take = trig_align::Take { x, win, acq, ratio, edge, vectors };
@@ -483,9 +484,11 @@ fn ets_lane(
             }
             None => phase,
         };
-        (*run, placed)
-    });
-    hold.ets_read(lane, (&x[..to], from), ratio, gain, trig) && {
+        hold.ets_read(lane, src, ratio, gain, (*run, placed))
+    } else {
+        hold.ets_read_other(lane, src, ratio, gain)
+    };
+    drawn && {
         hold.ets_points(lane, |v| cs.push(v));
         true
     }
