@@ -2029,6 +2029,9 @@ fn mode_step_skips_a_refused_serial() {
         assert_eq!(m.key(Key::F1, 10), Event::Set(Setting::TriggerType, want));
         assert_eq!(m.values()[Setting::TriggerType as usize], want);
     }
+    if cfg!(feature = "ui-stock") {
+        return; // the stock look steps with the F key only
+    }
     for want in (0..n).rev() {
         assert_eq!(m.key(Key::Up, 20), Event::Set(Setting::TriggerType, want));
         assert_eq!(m.values()[Setting::TriggerType as usize], want);

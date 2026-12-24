@@ -325,6 +325,23 @@ fn dirty_about_panel_marks_the_panel_per_minute() {
     assert_eq!(screen::dirty(&drawn(&view(&o, Page::Scope, Overlay::None)), &a), ALL_BANDS);
 }
 
+/// About and the image-mismatch panel show on the DMM and GEN screens too (their next key only closes the panel):
+/// the pixels change, and opening, the minute step and closing are marked for the sweep.
+#[test]
+fn overlay_panels_show_on_the_dmm_and_gen_pages() {
+    let o = own();
+    let panel = band_mask(about::PANEL.y0, about::PANEL.y1);
+    for page in [Page::Dmm, Page::Gen] {
+        let none = view(&o, page, Overlay::None);
+        let open = view(&o, page, Overlay::About(about(0)));
+        let px = |v: &Screen<'_>| render(|f| screen::draw(f, v, false));
+        assert!(px(&none).as_bytes() != px(&open).as_bytes(), "{page:?}: About is drawn");
+        assert_eq!(screen::dirty(&drawn(&none), &drawn(&open)), ALL_BANDS, "{page:?}: open");
+        assert_eq!(screen::dirty(&drawn(&open), &drawn(&none)), ALL_BANDS, "{page:?}: close");
+        assert_eq!(screen::dirty(&drawn(&open), &drawn(&view(&o, page, Overlay::About(about(60_000))))), panel, "{page:?}: minute");
+    }
+}
+
 #[test]
 fn dirty_menu_bar_items_mark_the_bar() {
     let mut o = own();

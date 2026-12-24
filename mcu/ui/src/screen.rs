@@ -294,11 +294,14 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             draw_menu_cells(frame, v, held); // the fresh status cells above the menu tray (after cursors, readouts)
             draw_menu(frame, v);
             menu::selfcal_panel(frame, menu::selfcal_running(menu)); // the running Self-cal's panel (any key cancels)
-            match v.overlay {
-                Overlay::About(a) => about::draw(frame, &a),
-                Overlay::Image(n) => fpga_image::draw(frame, &n),
-                Overlay::None => {}
-            }
+        }
+    }
+    // About / the image-mismatch panel over every live page: the next key closes it on every page (key_route)
+    if !matches!(v.page, Page::Test(n) if n < screens::ALL.len()) {
+        match v.overlay {
+            Overlay::About(a) => about::draw(frame, &a),
+            Overlay::Image(n) => fpga_image::draw(frame, &n),
+            Overlay::None => {}
         }
     }
     // the note line last, in every mode (it covers the trigger-time marker while shown)
@@ -594,6 +597,11 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         menu::MenuChange::Bar => m |= rows(MENU_ROWS),
         menu::MenuChange::All => return ALL_BANDS,
     }
+    m |= match (old.overlay, new.overlay) {
+        (a, b) if a == b => 0,
+        (OverlayDrawn::About { .. }, OverlayDrawn::About { .. }) => band_mask(about::PANEL.y0, about::PANEL.y1),
+        _ => return ALL_BANDS,
+    };
     if let Page::Dmm | Page::Gen = new.page {
         let page_changed = if new.page == Page::Dmm { old.dmm_ui != new.dmm_ui || old.dmm_stats != new.dmm_stats } else { old.gen != new.gen || old.gen_ui != new.gen_ui };
         let overlay_user = (old.menu.is_open() || new.menu.is_open()) && old.user != new.user;
@@ -626,11 +634,6 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
             m |= band_mask(event_list::PANEL.y0, event_list::PANEL.y1);
         }
     }
-    m |= match (old.overlay, new.overlay) {
-        (a, b) if a == b => 0,
-        (OverlayDrawn::About { .. }, OverlayDrawn::About { .. }) => band_mask(about::PANEL.y0, about::PANEL.y1),
-        _ => return ALL_BANDS,
-    };
     if old.counter != new.counter || old.mask != new.mask {
         m |= rows(measure_view::COUNTER_ROWS);
     }
