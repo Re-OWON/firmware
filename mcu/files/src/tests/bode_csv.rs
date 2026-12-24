@@ -165,3 +165,32 @@ fn the_free_step_frees_no_live_cluster_after_a_host_change() {
         host_file(d, NAME, 9_000, 0x5A);
     });
 }
+
+/// C27-4: a refused request (an export runs: "Busy") leaves the running export as it was: its start time (the save
+/// deadline and the outcome's ms), its lend deadline, its name and step.
+#[test]
+fn a_refused_request_leaves_the_running_export_as_it_was() {
+    let (sw, hold) = swept(3, None);
+    // the lend deadline: refused lends since ms 110; the second request at 2_000 must not restart it
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    without(&mut d, NAME);
+    d.refuse = true;
+    assert!(io.request(&sw, &hold, 100).is_none());
+    assert!(io.poll(&mut d, &hold, &sw, 110).is_none());
+    let r = io.request(&sw, &hold, 2_000).unwrap();
+    assert_eq!((r.note, r.name, r.ms), ("Busy", NAME, 0));
+    assert!(io.poll(&mut d, &hold, &sw, 3_109).is_none());
+    let o = io.poll(&mut d, &hold, &sw, 110 + LEND_DEADLINE_MS).unwrap();
+    assert_eq!((o.note, o.name, o.ms), ("Busy", NAME, 110 + LEND_DEADLINE_MS - 100), "the first request's start time");
+    // the save deadline: a request just before it must not restart it
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    assert!(io.request(&sw, &hold, 100).is_none());
+    assert!(io.poll(&mut d, &hold, &sw, 101).is_none());
+    assert!(io.poll(&mut d, &hold, &sw, 102).is_none());
+    let late = 100 + fpgamap::csv::SAVE_DEADLINE_MS;
+    assert_eq!(io.request(&sw, &hold, late - 1).unwrap().note, "Busy");
+    assert!(!io.idle());
+    let o = io.poll(&mut d, &hold, &sw, late).expect("the save deadline of the first request");
+    assert_eq!((o.note, o.ms), ("Busy", fpgamap::csv::SAVE_DEADLINE_MS));
+    assert!(io.idle());
+}

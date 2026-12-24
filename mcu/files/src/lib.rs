@@ -218,6 +218,11 @@ impl FileSave {
         self.step = Step::Idle;
     }
 
+    /// The ms of the accepted request (the save deadline counts from it).
+    pub fn started_ms(&self) -> u32 {
+        self.started_ms
+    }
+
     pub fn name(&self) -> &'static str {
         self.name
     }
