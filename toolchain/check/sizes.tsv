@@ -68,7 +68,6 @@ fnlines	mcu/fpgamap/tests/display_reads.rs	ets_bins_at_the_border	110
 fnlines	mcu/fw/src/console_cmd/screen.rs	bus_write_test	109
 fnlines	mcu/fw/src/handover.rs	quiesce_bootloader_state	182
 fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
-fnlines	mcu/scope-core/src/decode_can.rs	bit	137
 fnlines	mcu/scope-core/src/decode_job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	164
 fnlines	mcu/scope-core/src/serial_rows.rs	serial_trigger_vectors	213
@@ -113,11 +112,8 @@ filelines	fpga/verify/trigger/ref_model.py	-	1578
 filelines	fpga/verify/v3stim/truth.py	-	1851
 filelines	fpga/verify/v3stim/truth_selftest.py	-	829
 filelines	mcu/console/src/lib.rs	-	894
-filelines	mcu/scope-core/src/acq.rs	-	890
 filelines	mcu/scope-core/src/gen.rs	-	826
 filelines	mcu/scope-core/src/hold.rs	-	811
-filelines	mcu/scope-core/src/meas_stream.rs	-	881
-filelines	mcu/scope-core/src/user.rs	-	903
 filelines	toolchain/bitstream/eg4_netlist.py	-	810
 filelines	toolchain/flash/boot_own_emu.py	-	1128
 filelines	toolchain/flash/boot_own_install.py	-	962
