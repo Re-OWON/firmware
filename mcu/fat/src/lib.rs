@@ -790,6 +790,8 @@ pub mod test_support;
 mod tests;
 #[cfg(test)]
 mod tests_garbage;
+#[cfg(test)]
+mod tests_powercut;
 
 #[cfg(test)]
 #[path = "../../testdata/drive.rs"]
