@@ -390,10 +390,6 @@ impl<'b> Disk<'b> {
         self.flushed |= core::mem::take(&mut self.done);
     }
 
-    #[expect(
-        clippy::collapsible_match,
-        reason = "the inner match lists the opcodes the drive accepts as no-ops and the arm below fails the rest; folding them into the outer patterns would split that one list over two places"
-    )]
     pub fn handle<B: UsbBus>(
         &mut self,
         mut cmd: ScsiCmd<'_, '_, B>,
@@ -488,17 +484,26 @@ impl<'b> Disk<'b> {
             ScsiCommand::TestUnitReady | ScsiCommand::PreventAllowRemoval { .. } => {
                 self.pass(cmd, 0)
             }
-            ScsiCommand::Unknown { cmd: opcode } => match opcode {
-                // BYTCHK: the host sends data to compare with the drive, which the scope does not
-                // do. The transport takes a read only while such data is announced.
-                #[cfg(feature = "table-guard")]
-                OP_VERIFY_10 if cmd.read_data(&mut []).is_ok() => {
-                    self.fail(cmd, SENSE_INVALID_FIELD)
-                }
-                OP_START_STOP_UNIT | OP_VERIFY_10 | OP_SYNCHRONIZE_CACHE_10 => self.pass(cmd, 0),
-                _ => self.fail(cmd, SENSE_INVALID_OPCODE),
-            },
+            ScsiCommand::Unknown { cmd: opcode } => self.no_op(cmd, opcode),
             // ScsiCommand is #[non_exhaustive]
+            _ => self.fail(cmd, SENSE_INVALID_OPCODE),
+        }
+    }
+
+    /// The opcodes the drive accepts without action; every other one fails.
+    #[inline(always)] // one caller
+    fn no_op<B: UsbBus>(
+        &mut self,
+        #[cfg_attr(not(feature = "table-guard"), expect(unused_mut, reason = "read by VERIFY"))]
+        mut cmd: ScsiCmd<'_, '_, B>,
+        opcode: u8,
+    ) -> CmdResult {
+        match opcode {
+            // BYTCHK: the host sends data to compare with the drive, which the scope does not
+            // do. The transport takes a read only while such data is announced.
+            #[cfg(feature = "table-guard")]
+            OP_VERIFY_10 if cmd.read_data(&mut []).is_ok() => self.fail(cmd, SENSE_INVALID_FIELD),
+            OP_START_STOP_UNIT | OP_VERIFY_10 | OP_SYNCHRONIZE_CACHE_10 => self.pass(cmd, 0),
             _ => self.fail(cmd, SENSE_INVALID_OPCODE),
         }
     }
@@ -679,14 +684,12 @@ impl<'b> Disk<'b> {
         kick: &mut dyn FnMut(),
         address: u32,
     ) -> Result<(), Sense> {
-        #[cfg(feature = "table-guard")]
         if self.stopped {
             return Err(SENSE_WRITE_PROTECTED);
         }
         match flash.equals(port, address, &self.block[..]) {
             Ok(true) => self.blocks_skipped += 1,
             Ok(false) => {
-                #[cfg(feature = "table-guard")]
                 if !self.table_pass(flash, port, address) {
                     return Err(SENSE_WRITE_PROTECTED);
                 }

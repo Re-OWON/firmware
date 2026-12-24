@@ -414,8 +414,8 @@ fn a_replug_ends_the_session_and_the_suspend_is_counted_once() {
     assert!(r.disk.begin_write());
 }
 
-/// The PC gives the drive a partition table and moves the volume up while the cable stays in: after its
-/// ALLOW the scope's saves count as metadata from the new data start on, and TABLE.BIN is found there.
+/// The PC gives the drive a partition table and moves the volume up while the cable stays in: after
+/// its ALLOW the data start is the new one and TABLE.BIN is found and guarded there.
 #[test]
 fn a_new_partition_layout_is_read_again_after_the_unmount() {
     let new = crate::test_drive::drive(); // the volume in the partition at block 63
@@ -451,8 +451,8 @@ fn a_new_partition_layout_is_read_again_after_the_unmount() {
     assert_eq!(r.pc_write(table, &bad), Some((0x07, 0x27)), "the new TABLE.BIN is guarded");
 }
 
-/// A failed write has erased the block: the settings save waits for quiet and the file lists are read
-/// again, as after a good write. (An address off the sector grid is what the flash double refuses.)
+/// A failed write has erased the block: the settings save waits for quiet and the file lists are
+/// read again, as after a good write. (The flash double refuses an address off the sector grid.)
 #[test]
 fn a_failed_write_counts_as_a_change_of_the_drive() {
     let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]);
