@@ -2,13 +2,9 @@
 //! list.
 use super::*;
 
-// The refusal note says the limit: it must follow `SHOWN_MAX` (the model's limit and the drawn one
-// are the same 6).
+// The refusal note says the limit: it must follow `SHOWN_MAX` (one definition, `fpgamap::user`).
 const MAX_NOTE: &str = "Max 6";
-const _: () = assert!(
-    crate::measure_view::SHOWN_MAX == 6 && fpgamap::user::SHOWN_MAX == 6,
-    "the \"Max 6\" note names SHOWN_MAX"
-);
+const _: () = assert!(fpgamap::user::SHOWN_MAX == 6, "the \"Max 6\" note names SHOWN_MAX");
 
 /// The event list act of an arrow key while the list is shown (decode and List on): None = not a
 /// list key.

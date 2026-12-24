@@ -503,6 +503,13 @@ fn gen_freq_min() {
 }
 
 #[test]
+fn gen_edge() {
+    let mut n = Note::new();
+    n.gen_edge(0);
+    check(&n, "At limit", Tone::Hint);
+}
+
+#[test]
 fn selfcal_done() {
     let mut n = Note::new();
     assert!(n.selfcal_result(0, SelfCalNote::Done));

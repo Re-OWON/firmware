@@ -1130,9 +1130,26 @@ fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
     assert_eq!(press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS - 1), (Event::Ignored, None));
     assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 0, true), "still armed, one write");
     assert_eq!(m.upgrade(), UpgradeState::Armed);
-    // the window runs from the last key: a press after it disarms
+    // the window runs from the arming press: a press after it disarms
     assert_eq!(
         press_fx(&mut m, &mut fx, Key::F3, t + 2 * CONFIRM_MIN_MS - 1),
+        (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
+    );
+}
+
+/// Only the F key that armed the Upgrade makes a press a bounce; a press within
+/// `CONFIRM_MIN_MS` of an unrelated key, but later than that after the arming press, disarms.
+#[test]
+fn upgrade_bounce_guard_counts_the_arming_key_only() {
+    let mut m = Menu::new();
+    open_upgrade_page(&mut m, 0);
+    let mut fx = CountingFx::new(Ok(()));
+    let t = 100 + CONFIRM_MIN_MS;
+    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), Some(UpgradeResult::Armed)));
+    // an unrelated key (Auto) 100 ms before the press
+    let (_, _) = press_fx(&mut m, &mut fx, Key::Auto, t + CONFIRM_MIN_MS + 100);
+    assert_eq!(
+        press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS + 150),
         (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
     );
 }
@@ -2080,8 +2097,38 @@ fn fft_source_leaving_math_switches_math_off() {
             if on { (0, 0) } else { (1, 1) },
             "view on: {on}"
         );
-        assert_eq!(m.note(Act::Lane1), None, "the Hold note is the last");
+        let want = if on { Some("Math+Hld off") } else { None };
+        assert_eq!(m.note(Act::Lane1), want, "one note names Math and Hold (on: {on})");
+        assert_eq!(m.note(Act::Hold), None, "no second note over it");
     }
+}
+
+/// The On press of FFT CH1+CH2 with Math and Hold on ends both: one Lane1 note names both,
+/// it shows on the On item of Measure > FFT and fits the box.
+#[test]
+fn fft_both_on_ends_math_and_hold_with_one_visible_note() {
+    use fpgamap::fft::{Fft, MenuItem, Source};
+    let mut m = Menu::new();
+    m.user.set_math(1);
+    m.user.set_hold(1);
+    m.store_view(&Fft { on: false, source: Source::Both { next_ch2: false }, ..Fft::DEFAULT });
+    m.key(Key::Measure, 0);
+    m.key(Key::F3, 0);
+    assert_eq!(m.key(Key::F1, 0), Event::Fft(MenuItem::OnOff));
+    assert_eq!((m.user.math(), m.user.hold()), (0, 0));
+    let note = m.note(Act::Lane1);
+    assert_eq!(note, Some("Math+Hld off"));
+    assert!(crate::draw::text_width(note.unwrap()) <= 76, "fits the 76 px box");
+    // Trend plus Hold
+    let mut m = Menu::new();
+    m.user.set_trend(true);
+    m.user.set_hold(1);
+    m.store_view(&Fft { on: false, source: Source::Both { next_ch2: false }, ..Fft::DEFAULT });
+    m.key(Key::Measure, 0);
+    m.key(Key::F3, 0);
+    m.key(Key::F1, 0);
+    assert_eq!(m.note(Act::Lane1), Some("Trnd+Hld off"));
+    assert!(crate::draw::text_width("Trnd+Hld off") <= 76);
 }
 
 /// Source CH2 -> Math while the view is on: the FFT shows the Math stream, so Math stays on.
@@ -3952,4 +3999,33 @@ fn write_restore_renders_when_asked() {
         .draw(f);
     });
     crate::tests::write_ppm(&img, &std::format!("{dir}/nostore_note.ppm"));
+}
+
+/// A protocol set from the console while the Decode menu (or its Setup) is open: the menu
+/// follows to the Input item and the Setup of the new protocol; Off gives the Off menu.
+#[test]
+fn console_protocol_change_reaches_the_open_decode_menu() {
+    use fpgamap::decode_menu::{Protocol, with_protocol};
+    let mut m = field_menu(&[Key::Measure, Key::F4, Key::F1]);
+    m.key(Key::F1, 10); // Decode: UART
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const MEASURE_DECODE));
+    m.user.set_decode(with_protocol(m.user.decode(), Protocol::I2c));
+    assert!(!m.tick(20));
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeI2c, "I2C: its Inputs item");
+    // the Setup of SPI replaces the open UART Setup
+    let mut m = field_menu(&[Key::Measure, Key::F4, Key::F1]);
+    m.key(Key::F1, 10);
+    m.key(Key::F3, 20); // Setup >
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeSetup);
+    m.user.set_decode(with_protocol(m.user.decode(), Protocol::Spi));
+    m.tick(30);
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeSpi, "the old Setup is gone");
+    m.key(Key::F3, 40);
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeSetupSpi, "its Setup opens");
+    // a path without a Decode menu is untouched
+    let mut m = field_menu(&[Key::Measure]);
+    let before = m.current().map(|c| c.0.id);
+    m.user.set_decode(with_protocol(m.user.decode(), Protocol::Can));
+    m.tick(50);
+    assert_eq!(m.current().map(|c| c.0.id), before);
 }

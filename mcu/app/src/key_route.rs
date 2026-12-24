@@ -188,6 +188,8 @@ pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
             FreqLimit::Max(uhz) => note_show(note, |n| n.gen_freq_max(ms, uhz, s.kind.name())),
             FreqLimit::Min => note_show(note, |n| n.gen_freq_min(ms)),
         }
+    } else if g.edge_refused() {
+        note.gen_edge(ms);
     }
 }
 

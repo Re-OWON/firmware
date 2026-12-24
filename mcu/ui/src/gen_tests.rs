@@ -50,6 +50,9 @@ impl Rig {
     pub(crate) fn limit_refused(&self) -> Option<(u32, Option<u16>)> {
         self.ui.limit_refused(&self.s)
     }
+    pub(crate) fn edge_refused(&self) -> bool {
+        self.ui.edge_refused()
+    }
     pub(crate) fn offset_limit_refused(&self) -> Option<u32> {
         self.ui.offset_limit_refused(&self.s)
     }
@@ -1185,4 +1188,53 @@ fn dc_shows_offset_and_load_only() {
     assert_eq!(g.ui.row(&g.s), Row::Load);
     g.key(Key::F4);
     assert_eq!(g.ui.row(&g.s), Row::Offset);
+}
+
+/// UIA-30: an Up / Down that does not move at a limit sets the edge note on the modulation rows,
+/// High, Low and the smallest Amplitude; a step that moves sets none.
+#[test]
+fn up_and_down_at_a_limit_set_the_edge_note() {
+    // Amplitude: the smallest value, Down refused; a step that fits sets none
+    let mut g = Rig::new();
+    g.select(Row::Ampl);
+    g.set(Field::Ampl, 10);
+    press(&mut g, Key::Right, 5);
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert!(g.edge_refused(), "Down at the smallest amplitude");
+    assert_eq!(g.limit_refused(), None);
+    g.set(Field::Ampl, 1000);
+    g.key(Key::Down);
+    assert!(!g.edge_refused(), "a step that moves");
+    // High and Low: F2 on the Amplitude row, then the same steps to a limit
+    let mut g = Rig::new();
+    g.select(Row::Ampl);
+    g.key(Key::F2);
+    let f = g.field();
+    assert!(matches!(f, Field::High | Field::Low), "{f:?}");
+    for key in [Key::Up, Key::Down] {
+        let mut hit = false;
+        for _ in 0..200 {
+            let ev = g.key(key);
+            if ev == GenEvent::Redraw && g.edge_refused() {
+                hit = true;
+                break;
+            }
+        }
+        assert!(hit, "{f:?} {key:?}: a note at the limit");
+    }
+    // Modulation rows: AM depth at 100.0 % and 0.0 %, the rate at both ends
+    let mut g = on_mod();
+    mode(&mut g, ModMode::Am);
+    press(&mut g, Key::Up, 5);
+    assert!(!g.edge_refused());
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert!(g.edge_refused(), "depth Up at 100 %");
+    press(&mut g, Key::Down, 20);
+    assert!(g.edge_refused(), "depth Down at 0 %");
+    g.key(Key::Up);
+    assert!(!g.edge_refused(), "a step that moves clears it");
+    // Mod and Noise wrap and never refuse
+    let mut g = on_mod();
+    g.key(Key::Up);
+    assert!(!g.edge_refused());
 }

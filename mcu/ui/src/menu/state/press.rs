@@ -4,7 +4,7 @@ use super::*;
 
 impl Menu {
     /// An F key press on `slot` of the open page `at` (menu, page): what the item over the key
-    /// does. `(prev_ms, now_ms)` = the time of the key before and of this one.
+    /// does. `now_ms` = the time of this key.
     #[inline(always)]
     pub(super) fn slot_press(
         &mut self,
@@ -12,11 +12,12 @@ impl Menu {
         fft: fpgamap::fft::MenuOptions,
         at: (&'static MenuDef, u8),
         slot: u8,
-        (prev_ms, now_ms): (u32, u32),
+        now_ms: u32,
     ) -> Event {
         // a confirm prompt waits for this press; a peek list closes (a Choice press below opens it
         // again)
-        let armed = match self.armed.take() {
+        let taken = self.armed.take();
+        let armed = match taken {
             Some(Armed::Confirm(s, at)) => Some((s, at)),
             _ => None,
         };
@@ -47,10 +48,13 @@ impl Menu {
                 event
             }
             // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm
-            // below). A press right after the key that armed it (bounce, double tap) changes
-            // nothing.
+            // below). A press on the F key that armed it, right after it (bounce, double tap),
+            // changes nothing; the time of another key does not count.
             Item::Action { act: Act::Upgrade, .. } if self.upgrade() == UpgradeState::Armed => {
-                if now_ms.wrapping_sub(prev_ms) < CONFIRM_MIN_MS {
+                if matches!(taken, Some(Armed::Upgrade(s, at))
+                    if s == slot && now_ms.wrapping_sub(at) < CONFIRM_MIN_MS)
+                {
+                    self.armed = taken;
                     Event::Ignored
                 } else {
                     Event::Do(Act::UpgradeDisarm)
@@ -90,6 +94,9 @@ impl Menu {
     ) -> Event {
         match armed {
             Some((s, at)) if s == slot && now_ms.wrapping_sub(at) >= CONFIRM_MIN_MS => {
+                if act == Act::Upgrade {
+                    self.armed = Some(Armed::Upgrade(slot, now_ms));
+                }
                 Event::Do(act)
             }
             Some((s, at)) if s == slot => {

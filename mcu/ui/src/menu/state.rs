@@ -3,6 +3,18 @@ use super::item_note::ItemNote;
 use super::*;
 use fpgamap::chan_math::LaneOwner;
 
+/// The lane 1 note when FFT of CH1+CH2 ends Math (or Trend) and a Hold mode in one press; each is
+/// at most `softkeys::BOX_CHARS` glyphs.
+const LANE_HOLD_MATH: &str = "Math+Hld off";
+const LANE_HOLD_TREND: &str = "Trnd+Hld off";
+const _: () = assert!(LANE_HOLD_MATH.len() <= crate::softkeys::BOX_CHARS);
+const _: () = assert!(LANE_HOLD_TREND.len() <= crate::softkeys::BOX_CHARS);
+
+// `follow_decode` tells the Decode menus by the id range: the nine protocols and the Off menu.
+const _: () = assert!(
+    MenuId::DecodeOff as usize - MenuId::MeasureDecode as usize + 1 == DECODE_MENUS.len() + 1
+);
+
 const MENU_TIME_MS: [u32; 5] = [5_000, 10_000, 20_000, 30_000, 60_000];
 // One time per option of the "Menu time" item (`Menu::tick` clamps an index past them).
 const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.len());
@@ -70,12 +82,15 @@ pub struct Menu {
     pub(super) inputs: MenuInputs,
 }
 
-/// What `Menu::armed` holds: a confirm prompt, or the peek list of a Choice slot (fresh look only); the slot
-/// (0..3) and the time of the first press (Confirm) / of the last step (Peek).
+/// What `Menu::armed` holds: a confirm prompt, the peek list of a Choice slot (fresh look only), or
+/// the F key that armed the Upgrade. The slot (0..3) and the time of the first press (Confirm), of
+/// the last step (Peek) or of the confirming press (Upgrade: a press on it within
+/// `CONFIRM_MIN_MS` is a bounce; any other key forgets it).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Armed {
     Confirm(u8, u32),
     Peek(u8, u32),
+    Upgrade(u8, u32),
 }
 
 /// How long a peek list stays up after the last step.
@@ -393,7 +408,7 @@ impl Menu {
         key: Key,
         now_ms: u32,
     ) -> KeyResult {
-        let prev_key_ms = core::mem::replace(&mut self.last_key_ms, now_ms);
+        self.last_key_ms = now_ms;
         self.note = None;
         let Some(key) = self.cell_key(u, self.channel_key(key)) else {
             return Event::Redraw.into();
@@ -422,9 +437,7 @@ impl Menu {
             return event.into();
         }
         match (key.f_slot(), key) {
-            (Some(slot), _) => {
-                self.slot_press(u, fft, (def, page), slot, (prev_key_ms, now_ms)).into()
-            }
+            (Some(slot), _) => self.slot_press(u, fft, (def, page), slot, now_ms).into(),
             (None, Key::Return) => {
                 // Manual 'otherwise press the Return key': Return on the confirm prompt only cancels it.
                 if !self.disarm() {
@@ -572,18 +585,21 @@ impl Menu {
         owner: LaneOwner,
     ) -> bool {
         let taken = u.take_lane1(owner, fft);
+        // One press ends lane 1 and a Hold mode (FFT of CH1+CH2): one note names both, on the
+        // item that shows the lane note (the Hold note shows on Hold only and would replace it).
+        let both = usize::from(taken.hold_off);
         let text = match taken.off {
-            Some(LaneOwner::Trend) => "Trend off",
-            Some(LaneOwner::Math) => "Math off",
+            Some(LaneOwner::Trend) => ["Trend off", LANE_HOLD_TREND][both],
+            Some(LaneOwner::Math) => ["Math off", LANE_HOLD_MATH][both],
             Some(LaneOwner::Fft) => "FFT off",
-            Some(LaneOwner::Ch2) | None => "",
+            Some(LaneOwner::Ch2) | None => {
+                if taken.hold_off {
+                    self.set_note(Act::Hold, "Normal");
+                }
+                return false;
+            }
         };
-        if !text.is_empty() {
-            self.set_note(Act::Lane1, text);
-        }
-        if taken.hold_off {
-            self.set_note(Act::Hold, "Normal");
-        }
+        self.set_note(Act::Lane1, text);
         taken.off == Some(LaneOwner::Fft)
     }
 
@@ -636,8 +652,27 @@ impl Menu {
         self.focus = self.focus.after(ev);
     }
 
+    /// The decode menu in the open path is the one of the protocol in use (a protocol change from
+    /// the console, SCPI, while the Decode menu or its Setup is open): the new protocol's Input
+    /// item and Setup, on page 0, as after the Decode item's own press.
+    #[inline(never)] // pass_timed runs it every pass: one copy, a call
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn follow_decode(&mut self, u: &UserSettings) {
+        // Measure > Decode: the Decode menu is always the second level
+        let Some((d, _)) = self.path[1] else { return };
+        let want = decode_def(u.decode());
+        if (MenuId::MeasureDecode as u8..=MenuId::DecodeOff as u8).contains(&(d.id as u8))
+            && !core::ptr::eq(d, want)
+        {
+            self.path[1] = Some((want, 0));
+            self.path[2] = None; // the Setup of the old protocol goes
+            self.armed = None;
+        }
+    }
+
     /// Menu time: closes the bar `Setting::MenuTime` after the last key. True = closed now (redraw).
     pub fn tick(&mut self, u: &UserSettings, now_ms: u32) -> bool {
+        self.follow_decode(u);
         // Same clamp as draw (last option for an index past the options).
         let limit = MENU_TIME_MS[(u.get(Setting::MenuTime) as usize).min(MENU_TIME_MS.len() - 1)];
         if self.is_open() && now_ms.wrapping_sub(self.last_key_ms) >= limit {

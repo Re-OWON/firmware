@@ -405,6 +405,12 @@ impl Note {
         );
     }
 
+    /// An Up / Down step that did not move at the field's limit (High, Low, the smallest
+    /// Amplitude, the modulation rows ...): "At limit".
+    pub fn gen_edge(&mut self, now_ms: u32) {
+        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("At limit"));
+    }
+
     /// A Freq/Period step clamped at the shape's top frequency: "Max 25.000MHz for Sine".
     /// `max_uhz` = the shape's highest frequency in uHz (all shapes are >= 1 MHz), `shape` = its name.
     #[inline(never)]

@@ -59,6 +59,9 @@ enum Clip {
     Offset,
     FreqMax,
     FreqMin,
+    /// Any other field (High, Low, Symmetry, Width, Duty, Rise, Fall, the modulation rows) or an
+    /// Amplitude Down: the step did not move at the field's limit.
+    Edge,
 }
 
 /// Why the generator did not do what was asked: the output is off, or the edit was refused.
@@ -373,6 +376,13 @@ impl GenUi {
         (self.refused == Clip::Offset).then(|| s.offset_room())
     }
 
+    /// Up / Down on a field other than Amplitude Up, Offset, Frequency and Period (High, Low, the
+    /// smallest Amplitude, Duty, the modulation rows ...) that did not move or was cut short at the
+    /// field's limit by the last key.
+    pub fn edge_refused(&self) -> bool {
+        self.refused == Clip::Edge
+    }
+
     /// Up / Down on the Frequency or Period field cut short or refused at the shape's top frequency
     /// (`FreqLimit::Max(uHz)`) or at the lowest frequency (`Min`) by the last key. On Period the direction is
     /// reversed (Up = longer = lower frequency).
@@ -449,7 +459,12 @@ impl GenUi {
             }
             _ => {
                 let step = (if up { 1 } else { -1 }) * pow10(self.mcursor(s, m) - sp.base);
-                if s.step_mod(m, step) { GenEvent::Changed } else { GenEvent::Redraw }
+                if s.step_mod(m, step) {
+                    GenEvent::Changed
+                } else {
+                    self.refused = Clip::Edge; // at the limit of the row
+                    GenEvent::Redraw
+                }
             }
         }
     }
@@ -538,6 +553,9 @@ impl GenUi {
                 }
                 if clipped {
                     self.note_clipped(field, key == Key::Up);
+                    if self.refused == Clip::None {
+                        self.refused = Clip::Edge;
+                    }
                 }
                 if changed { GenEvent::Changed } else { GenEvent::Redraw }
             }
