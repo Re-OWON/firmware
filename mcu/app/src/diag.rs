@@ -256,10 +256,57 @@ pub fn frame_record(kind: u32, frame_pc_lr_xpsr: [u32; 3], frame_sp: u32, st: Fa
     [kind, pc, lr, xpsr, st.cfsr, st.hfsr, st.icsr, st.mmfar, frame_sp]
 }
 
-/// Record of a crash without a frame (unhandled interrupt: `detail` = interrupt number in the xpsr word; panic: 0).
-/// pc and lr are 0; `sp` = the stack pointer at the crash.
+/// Record of an unhandled interrupt (no frame): the interrupt number in the xpsr word, pc and lr 0; `sp` = the stack
+/// pointer at the crash.
 pub fn plain_record(kind: u32, detail: u32, sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
     [kind, 0, 0, detail, st.cfsr, st.hfsr, st.icsr, st.mmfar, sp]
+}
+
+/// Record of a panic: the pc word holds the address of the file path, the lr word the line (low 16 bits, saturated) and
+/// the path length in bytes (high 16 bits, 0 when longer than `u16::MAX`); the xpsr word is 0. `sp` as `plain_record`.
+pub fn panic_record(file_addr: u32, file_len: usize, line: u32, sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
+    let len = u16::try_from(file_len).unwrap_or(0);
+    let line = u16::try_from(line).unwrap_or(u16::MAX);
+    [KIND_PANIC, file_addr, u32::from(len) << 16 | u32::from(line), 0, st.cfsr, st.hfsr, st.icsr, st.mmfar, sp]
+}
+
+/// Record kinds (word 0): ASCII tags readable in a memory dump.
+pub const KIND_HARDFAULT: u32 = u32::from_le_bytes(*b"HFLT");
+pub const KIND_UNHANDLED_IRQ: u32 = u32::from_le_bytes(*b"IRQ?");
+pub const KIND_PANIC: u32 = u32::from_le_bytes(*b"PANC");
+
+/// The last crash as the console `CRASH?` reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Crash<'a> {
+    /// Word 0 is no kind tag: nothing was recorded since the power-on, or the RAM holds something else.
+    None,
+    /// `file` = the panic path when it lies inside the app image and is printable ASCII, else `None`.
+    Panic { file: Option<&'a str>, line: u32 },
+    /// `kind` = `HFLT` or `IRQ?`; `irq` = the interrupt number of an `IRQ?` record.
+    Fault { kind: &'static str, pc: u32, lr: u32, cfsr: u32, irq: Option<i32> },
+}
+
+/// Reads the crash record. `image` = the bytes of the app image, `image_base` = the address of its first byte: a panic
+/// path is read only from there, never from another address, and only when every byte is printable ASCII.
+pub fn crash_of<'a>(words: &[u32; FAULT_RECORD_WORDS], image_base: u32, image: &'a [u8]) -> Crash<'a> {
+    match words[0] {
+        KIND_HARDFAULT => Crash::Fault { kind: "HFLT", pc: words[1], lr: words[2], cfsr: words[4], irq: None },
+        KIND_UNHANDLED_IRQ => Crash::Fault { kind: "IRQ?", pc: words[1], lr: words[2], cfsr: words[4], irq: Some(words[3] as i32) },
+        KIND_PANIC => {
+            let (len, line) = ((words[2] >> 16) as usize, words[2] & 0xFFFF);
+            Crash::Panic { file: panic_file(words[1], len, image_base, image), line }
+        }
+        _ => Crash::None,
+    }
+}
+
+fn panic_file(addr: u32, len: usize, image_base: u32, image: &[u8]) -> Option<&str> {
+    let start = usize::try_from(addr.checked_sub(image_base)?).ok()?;
+    let bytes = image.get(start..start.checked_add(len)?)?;
+    if bytes.is_empty() || !bytes.iter().all(|b| (0x20..0x7F).contains(b)) {
+        return None;
+    }
+    core::str::from_utf8(bytes).ok()
 }
 
 #[cfg(test)]
@@ -298,5 +345,63 @@ mod fault_record_tests {
         let st = FaultStatus { cfsr: 0x92, ..ST };
         let r = plain_record(2, 0xffff_ffff, 0x2000_1000, st);
         assert_eq!(r, [2, 0, 0, 0xffff_ffff, 0x92, 0x4000_0000, 3, 0x2000_0100, 0x2000_1000]);
+    }
+
+    const BASE: u32 = 0x0800_6000;
+    const IMAGE: &[u8] = b"\0\0src/main.rs\0\x01bad\xffpath";
+
+    #[test]
+    fn panic_record_packs_the_path_and_the_line() {
+        let r = panic_record(BASE + 2, 11, 1234, 0x2000_1000, ST);
+        assert_eq!(r, [KIND_PANIC, BASE + 2, 11 << 16 | 1234, 0, 0x82, 0x4000_0000, 3, 0x2000_0100, 0x2000_1000]);
+        // A line past 16 bits saturates, a path past 16 bits is dropped.
+        assert_eq!(panic_record(BASE, 3, 70_000, 0, ST)[2], 3 << 16 | 0xFFFF);
+        assert_eq!(panic_record(BASE, 70_000, 5, 0, ST)[2], 5);
+    }
+
+    #[test]
+    fn crash_of_each_kind() {
+        let p = panic_record(BASE + 2, 11, 1234, 0, ST);
+        assert_eq!(crash_of(&p, BASE, IMAGE), Crash::Panic { file: Some("src/main.rs"), line: 1234 });
+        let h = frame_record(KIND_HARDFAULT, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST);
+        assert_eq!(crash_of(&h, BASE, IMAGE), Crash::Fault { kind: "HFLT", pc: 0x0800_1234, lr: 0x0800_2001, cfsr: 0x82, irq: None });
+        let i = plain_record(KIND_UNHANDLED_IRQ, -1i32 as u32, 0x2000_1000, ST);
+        assert_eq!(crash_of(&i, BASE, IMAGE), Crash::Fault { kind: "IRQ?", pc: 0, lr: 0, cfsr: 0x82, irq: Some(-1) });
+    }
+
+    #[test]
+    fn crash_of_random_ram_is_none() {
+        let mut x = 0x1234_5678u32;
+        for _ in 0..1000 {
+            let mut w = [0u32; FAULT_RECORD_WORDS];
+            for v in &mut w {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                *v = x;
+            }
+            assert_eq!(crash_of(&w, BASE, IMAGE), Crash::None);
+        }
+        assert_eq!(crash_of(&[0; FAULT_RECORD_WORDS], BASE, IMAGE), Crash::None);
+    }
+
+    #[test]
+    fn panic_path_outside_the_image_is_not_read() {
+        for addr in [0, BASE - 1, BASE + IMAGE.len() as u32, 0x2000_0000, u32::MAX] {
+            let r = panic_record(addr, 4, 9, 0, ST);
+            assert_eq!(crash_of(&r, BASE, IMAGE), Crash::Panic { file: None, line: 9 }, "addr {addr:#x}");
+        }
+        // Starts inside, ends past the image end; length 0.
+        assert_eq!(crash_of(&panic_record(BASE + 20, 10, 9, 0, ST), BASE, IMAGE), Crash::Panic { file: None, line: 9 });
+        assert_eq!(crash_of(&panic_record(BASE + 2, 0, 9, 0, ST), BASE, IMAGE), Crash::Panic { file: None, line: 9 });
+    }
+
+    #[test]
+    fn unprintable_panic_path_is_not_printed() {
+        // The bytes after `src/main.rs\0`: a control byte at the start, then a non-ASCII byte inside.
+        for (off, len) in [(13, 4), (14, 7), (2, 12), (15, 4)] {
+            let r = panic_record(BASE + off, len, 7, 0, ST);
+            assert_eq!(crash_of(&r, BASE, IMAGE), Crash::Panic { file: None, line: 7 }, "off {off} len {len}");
+        }
     }
 }

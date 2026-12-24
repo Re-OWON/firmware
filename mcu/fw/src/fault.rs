@@ -12,7 +12,9 @@
 
 use core::panic::PanicInfo;
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
-use app::diag::{frame_record, plain_record, FaultStatus, FAULT_RECORD_WORDS};
+use app::diag::{
+    frame_record, panic_record, plain_record, FaultStatus, FAULT_RECORD_WORDS, KIND_HARDFAULT, KIND_UNHANDLED_IRQ,
+};
 use cortex_m_rt::{exception, ExceptionFrame};
 
 const DHCSR: *const u32 = 0xE000_EDF0 as *const u32;
@@ -46,15 +48,11 @@ const SCB_HFSR: *const u32 = 0xE000_ED2C as *const u32;
 pub(crate) const SCB_ICSR: *const u32 = 0xE000_ED04 as *const u32;
 const SCB_MMFAR: *const u32 = 0xE000_ED34 as *const u32;
 
-/// Record kinds (word 0): ASCII tags readable in a memory dump.
-const KIND_HARDFAULT: u32 = u32::from_le_bytes(*b"HFLT");
-const KIND_UNHANDLED_IRQ: u32 = u32::from_le_bytes(*b"IRQ?");
-const KIND_PANIC: u32 = u32::from_le_bytes(*b"PANC");
-
 /// kind, stacked pc, stacked lr, stacked xpsr, CFSR, HFSR, ICSR (active vector), MMFAR, frame SP (words 7, 8 appended; the
 /// order of words 0-6 is unchanged). Words 1-3 are 0 when CFSR MSTKERR/STKERR says the entry could not stack the frame
 /// (app::diag::frame_record); the frame SP is the exception frame address (SP at entry minus the frame; for IRQ? and PANC
-/// the MSP at the crash). MMFAR is meaningful only with CFSR MMARVALID (bit 7).
+/// the MSP at the crash). MMFAR is meaningful only with CFSR MMARVALID (bit 7). A PANC record holds the panic file path
+/// address and length and the line in the pc and lr words (app::diag::panic_record); the console `CRASH?` reads it.
 #[unsafe(link_section = ".preserved.FAULT_RECORD")]
 #[unsafe(no_mangle)]
 // static: debugger-read: the fault dump, read over SWD after a reset
@@ -111,7 +109,12 @@ unsafe fn DefaultHandler(irqn: i16) {
 
 #[cfg(not(test))]
 #[panic_handler]
-fn panic(_info: &PanicInfo) -> ! {
-    record(plain_record(KIND_PANIC, 0, cortex_m::register::msp::read(), fault_status()));
+fn panic(info: &PanicInfo) -> ! {
+    #[cfg(feature = "panic-location")]
+    let (file, line) = info.location().map_or(("", 0), |l| (l.file(), l.line()));
+    // Without the feature the Location constants are dead and the linker drops them: no place is recorded.
+    #[cfg(not(feature = "panic-location"))]
+    let (file, line, _) = ("", 0, info);
+    record(panic_record(file.as_ptr() as u32, file.len(), line, cortex_m::register::msp::read(), fault_status()));
     stop_here()
 }

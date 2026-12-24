@@ -29,6 +29,7 @@ fn rescue_set_parses() {
     assert!(matches!(line(&mut c, b"REBOOT"), Action::Device(DeviceCmd::Reboot)));
     assert!(matches!(line(&mut c, b"BAT?"), Action::Device(DeviceCmd::Battery)));
     assert!(matches!(line(&mut c, b"UP?"), Action::Device(DeviceCmd::Uptime)));
+    assert!(matches!(line(&mut c, b"CRASH?"), Action::Device(DeviceCmd::Crash)));
     assert!(matches!(line(&mut c, b"FPGA?"), Action::Probe(ProbeCmd::FpgaRead)));
     assert!(matches!(line(&mut c, b"S1ID?"), Action::Flash(FlashCmd::Spi1Id)));
     assert!(matches!(line(&mut c, b"S1CRC? 0 100"), Action::Flash(FlashCmd::Spi1Crc(0, 0x100))));

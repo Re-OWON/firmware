@@ -59,6 +59,7 @@ pub(super) fn console_device(
         DeviceCmd::DmmPwr(on) => {
             if hw.dmm.raw_power(on, &mut hw.fpga) { console::reply_lit(console::lit!(b"DMMPWR OK")) } else { console::reply_lit(console::lit!(b"ERR DMMPWR link closed")) }
         }
+        DeviceCmd::Crash => crash_reply(),
         DeviceCmd::Uptime => reply::uptime(hw.uptime.ms(), hw.reset_flags, crate::fault::debugger_seen()),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::Hang => match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
@@ -237,5 +238,48 @@ pub(crate) fn console_arm(disk: &mut msc::Disk, armed: bool, kick: &mut dyn FnMu
         Ok(()) if armed => console::reply_lit(console::lit!(b"ARMED")),
         Ok(()) => console::reply_lit(console::lit!(b"DISARMED")),
         Err(e) => console::reply(e.trim_ascii_start()),
+    }
+}
+
+#[cfg(not(test))] // FWHOST: target only (linker symbols)
+unsafe extern "C" {
+    /// Start of the app image: the cortex-m-rt vector table = the memory.x FLASH origin (the symbol's address).
+    // static: debugger-read: linker symbol, the lower bound of the image `CRASH?` may read
+    static __vector_table: u8;
+    /// Load address of `.data` in flash; `.data` is the last part of the image.
+    // static: debugger-read: linker symbol, the end of the image is this plus the `.data` size
+    static __sidata: u8;
+    /// Run address bounds of `.data` (their difference = its size).
+    // static: debugger-read: linker symbol, start of `.data` in RAM
+    static __sdata: u8;
+    // static: debugger-read: linker symbol, end of `.data` in RAM
+    static __edata: u8;
+}
+
+#[cfg(test)]
+fn crash_reply() -> Action {
+    reply::crash_none() // FWHOST: no preserved RAM and no flash image on the host
+}
+
+/// `CRASH?`: the crash record decoded (app::diag::crash_of) against the app image bytes. The record is read, not erased.
+#[cfg(not(test))]
+fn crash_reply() -> Action {
+    use app::diag::{crash_of, Crash, FAULT_RECORD_WORDS};
+    use core::ptr::{addr_of, read_volatile};
+    let mut words = [0u32; FAULT_RECORD_WORDS];
+    let rec = addr_of!(crate::fault::FAULT_RECORD) as *const u32;
+    for (i, w) in words.iter_mut().enumerate() {
+        // SAFETY: FAULT_RECORD is FAULT_RECORD_WORDS aligned words; volatile because a reset-surviving crash path writes it.
+        *w = unsafe { read_volatile(rec.add(i)) };
+    }
+    let base = addr_of!(__vector_table) as usize;
+    let end = addr_of!(__sidata) as usize + (addr_of!(__edata) as usize - addr_of!(__sdata) as usize);
+    // SAFETY: base..end is the flash image the linker laid out (vector table up to the end of the `.data` load image);
+    // flash is mapped read-only for the whole run, so a shared slice of it is valid for 'static.
+    let image = unsafe { core::slice::from_raw_parts(base as *const u8, end - base) };
+    match crash_of(&words, base as u32, image) {
+        Crash::None => reply::crash_none(),
+        Crash::Panic { file, line } => reply::crash_panic(file, line),
+        Crash::Fault { kind, pc, lr, cfsr, irq } => reply::crash_fault(kind, irq, pc, lr, cfsr),
     }
 }

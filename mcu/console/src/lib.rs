@@ -6,7 +6,7 @@
 //! render, measure engine or FFT; fpgamap/src/shadow/, fpgamap/src/take.rs, design: docs/30-take-plan.md).
 //! Grammar: every command is documented once, on its variant of `Action` / the domain enums below (argument forms, reply
 //! formats, refusals); `ID?` and `STAT?` have no variant (`Action::Reply`). Index by domain (rows of the one keyword table parse/table.rs; fw handler fw/src/console_cmd/<domain>.rs):
-//!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? HANG DMM? DMMUI? DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
+//!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? CRASH? HANG DMM? DMMUI? DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
 //!   Probe   FPGA? DMA? DSET XR REG? REG
 //!   Loop    LOOP? LOOP BINS? LOOP STEPS? LOOP NS? LOOP SUMS? LOOP SWEEP? LOOP BANDS? LOOP EV? LOOP CLEAR
 //!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF?
@@ -138,6 +138,11 @@ pub enum DeviceCmd {
     ///     1 = a debugger is attached (DHCSR C_DEBUGEN) or was used since power-on (DBGMCU_CR FWDGT_HOLD, reset only at
     ///     power-on), read live (fw fault.rs `debugger_seen`); `HANG` runs only at `dbg 0`. E.g. `UP ms 812 reset fwdgt dbg 0`
     Uptime,
+    /// `CRASH?` -> the last crash record of this power-on, read without erasing it: `CRASH panic <file>:<line>` (`?`
+    ///     for a file path that is not readable from the app image), `CRASH <HFLT|IRQ?> [irq <n>] pc <hex> lr <hex>
+    ///     cfsr <hex>` (`irq` only for `IRQ?`), `CRASH none` = no valid record. E.g. `CRASH HFLT pc 0x08001234 lr
+    ///     0x08002001 cfsr 0x00000082`. The record lives in preserved RAM: it survives a reset and is lost at power-off.
+    Crash,
     /// `HANG` (debug set; #5 watchdog test, cleanup2) -> `HANG no kick <HANG_MS> ms` |
     ///     `ERR HANG debugger attached (C_DEBUGEN)` | `ERR HANG debugger used since power-on (FWDGT_HOLD)` |
     ///     `ERR mass storage transfer in progress`. Accepted: ~50 ms later (the reply goes out first) the main loop

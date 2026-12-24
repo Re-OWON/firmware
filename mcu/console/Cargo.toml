@@ -22,7 +22,7 @@ default = ["debug-cmds", "debug-deep"]  # both on: every command is in the image
 # and stays in every image: the two update paths and their checks, i.e. the app update (Scope.upp on the drive, then
 # ARM / DISARM, REBOOT; FLAG? reads the status page), the FPGA image update (the host bundle flash tool:
 # S1ID?, S1CRC?, S1E, S1W, RELOAD [A|B], FPGA?), and the state a host needs before and after one (ID?, STAT?, BAT?,
-# UP?). Every other command is debug: tests, probes and remote control the user already has on the glass, keys and
+# UP?, CRASH?). Every other command is debug: tests, probes and remote control the user already has on the glass, keys and
 # SCPI over USBTMC (KEY .., ACQ, SCREEN, SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GEN* / GENZ / BL,
 # BAT FORCE, KEY?, DMA?, REG? / REG, DSET, XR, XW, XE, PIX?, SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, the
 # `SCPI <msg>` bridge, ...). The CDC port, its reply queue and the SAVE lines stay in both builds (the rescue set and
