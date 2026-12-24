@@ -18,6 +18,8 @@ mod screen;
 mod keys;
 #[cfg(test)]
 pub(crate) mod host_harness;
+#[cfg(test)]
+mod settings_note_tests;
 #[cfg(feature = "debug-cmds")]
 mod selfcal;
 #[cfg(feature = "debug-cmds")]
