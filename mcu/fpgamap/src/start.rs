@@ -206,9 +206,12 @@ pub fn segment_count<B: Bus>(bus: &mut B) -> u8 {
     bus.read_row(regs::SEG_COUNT) as u8
 }
 
-/// Time of segment SEG_SEL's trigger after segment 0's in core clocks of 8 ns (0x54-0x56 SEG_TIME, 40 bits;
-/// segment 0 = 0; 0 while SEG_SEL >= SEG_COUNT). Read directly, no take; the entry is fixed once its segment finished.
-pub fn segment_time_clocks<B: Bus>(bus: &mut B) -> u64 {
+/// Time of the trigger of `segment` (the shown one of a held sequence) after segment 0's in core
+/// clocks of 8 ns (0x54-0x56 SEG_TIME, 40 bits; segment 0 = 0). No take. The rows keep the moment
+/// of the last SEG_SEL write (`fpga/hds307s` module `facade`, `_segment_time`), and the one of
+/// `start` came before the segment finished: so SEG_SEL is written again first.
+pub fn segment_time_clocks<B: Bus>(bus: &mut B, segment: u8) -> u64 {
+    bus.set(regs::SEG_SEL, u16::from(segment));
     bus.read_wide(regs::SEG_TIME)
 }
 

@@ -310,8 +310,11 @@ impl Acquire {
     ) -> (u8, u8, u64) {
         let count = crate::start::segment_count(bus);
         let index = self.seg_pick.unwrap_or_else(|| count.saturating_sub(1));
-        let time =
-            if count > 0 && held(&mut *bus) { crate::start::segment_time_clocks(bus) } else { 0 };
+        let time = if count > 0 && held(&mut *bus) {
+            crate::start::segment_time_clocks(bus, index)
+        } else {
+            0
+        };
         (count, index, time)
     }
 
@@ -321,8 +324,13 @@ impl Acquire {
     /// own split with the split of h_pos (`start::resume_setup`): `setup` (the shown one) follows.
     /// The screenshot hold carries over (RunState::Stopped { shot }).
     pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &mut Setup) -> bool {
-        // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes
-        let stop = !(self.run.stopped() || self.held(&mut *bus, setup));
+        let stop = match self.run {
+            // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes
+            RunState::Stopped { .. } => false,
+            // the FPGA's stopped state is the screenshot's stop: for the user the scope runs
+            RunState::ShotHold => true,
+            RunState::Running => !self.held(&mut *bus, setup),
+        };
         let shot = matches!(self.run, RunState::ShotHold | RunState::Stopped { shot: true });
         self.bump_gen();
         if stop {
