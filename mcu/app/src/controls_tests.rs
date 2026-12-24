@@ -337,9 +337,9 @@ fn held_key_acceleration_and_pos_centre() {
         [1, 10, 100, 1000]
     );
     s.ch[1].pos = 40;
-    assert!(pos_centre(&mut s, 1));
+    assert!(pos_centre(&mut s, ChannelId::Ch2));
     assert_eq!(s.ch[1].pos, 0);
-    assert!(!pos_centre(&mut s, 1));
+    assert!(!pos_centre(&mut s, ChannelId::Ch2));
 }
 
 /// A change of trigger type, condition, time, band or holdoff (menu values TriggerType.. TriggerHoldoff)
@@ -423,30 +423,30 @@ fn repeats_until(ms: u32) -> Vec<u16> {
 #[test]
 fn held_channel_position_accelerates_and_clamps() {
     let mut s = Setup::default();
-    assert!(arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Up, NO_MEANS, 0));
     assert_eq!(s.ch[0].pos, STEP_PX, "single press = one step");
     let mut s = Setup::default();
     let reps = repeats_until(2500);
     let mut last = 0;
     for &r in &reps {
-        arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, r);
+        arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Up, NO_MEANS, r);
         assert_eq!(s.ch[0].pos - last, (STEP_PX * step_mult(r)).min(POS_SPAN - last));
         last = s.ch[0].pos;
     }
     let mut s = Setup::default();
     s.ch[0].pos = -POS_SPAN;
-    arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, *reps.last().unwrap());
+    arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Up, NO_MEANS, *reps.last().unwrap());
     assert_eq!(
         s.ch[0].pos,
         -POS_SPAN + STEP_PX * 25,
         "held 2.5 s: x25 (one step is more than a division)"
     );
     s.ch[0].pos = POS_SPAN - 3;
-    assert!(arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, 30));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Up, NO_MEANS, 30));
     assert_eq!(s.ch[0].pos, POS_SPAN, "clamped at the range end");
-    assert!(!arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, 30));
+    assert!(!arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Up, NO_MEANS, 30));
     s.ch[0].pos = -POS_SPAN + 3;
-    assert!(arrow(&mut s, Focus::Channel(0), Arrow::Down, NO_MEANS, 30));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Down, NO_MEANS, 30));
     assert_eq!(s.ch[0].pos, -POS_SPAN);
 }
 
@@ -481,34 +481,34 @@ fn step_mult_table_and_h_table_unchanged() {
 #[test]
 fn channel_arrows_move_position_and_vdiv_within_range() {
     let mut s = Setup::default();
-    assert!(arrow(&mut s, Focus::Channel(1), Arrow::Up, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch2), Arrow::Up, NO_MEANS, 0));
     assert_eq!((s.ch[0].pos, s.ch[1].pos), (0, STEP_PX), "only the selected channel");
-    assert!(arrow(&mut s, Focus::Channel(1), Arrow::Down, NO_MEANS, 0));
-    assert!(arrow(&mut s, Focus::Channel(1), Arrow::Down, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch2), Arrow::Down, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch2), Arrow::Down, NO_MEANS, 0));
     assert_eq!(s.ch[1].pos, -STEP_PX);
     for _ in 0..100 {
-        arrow(&mut s, Focus::Channel(1), Arrow::Down, NO_MEANS, 0);
+        arrow(&mut s, Focus::Channel(ChannelId::Ch2), Arrow::Down, NO_MEANS, 0);
     }
     assert_eq!(s.ch[1].pos, -POS_SPAN);
     assert!(
-        !arrow(&mut s, Focus::Channel(1), Arrow::Down, NO_MEANS, 0),
+        !arrow(&mut s, Focus::Channel(ChannelId::Ch2), Arrow::Down, NO_MEANS, 0),
         "at the end: no change, no restart"
     );
-    assert!(arrow(&mut s, Focus::Channel(0), Arrow::Right, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Right, NO_MEANS, 0));
     assert_eq!(s.ch[0].range, 11, "Right = larger V/div (2 V)");
-    assert!(arrow(&mut s, Focus::Channel(0), Arrow::Left, NO_MEANS, 0));
-    assert!(arrow(&mut s, Focus::Channel(0), Arrow::Left, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Left, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Left, NO_MEANS, 0));
     assert_eq!(s.ch[0].range, 9);
     for _ in 0..20 {
-        arrow(&mut s, Focus::Channel(0), Arrow::Left, NO_MEANS, 0);
+        arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Left, NO_MEANS, 0);
     }
     assert_eq!(s.ch[0].range, RANGE_MIN);
-    assert!(!arrow(&mut s, Focus::Channel(0), Arrow::Left, NO_MEANS, 0));
+    assert!(!arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Left, NO_MEANS, 0));
     for _ in 0..20 {
-        arrow(&mut s, Focus::Channel(0), Arrow::Right, NO_MEANS, 0);
+        arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Right, NO_MEANS, 0);
     }
     assert_eq!(s.ch[0].range, RANGE_MAX);
-    assert!(!arrow(&mut s, Focus::Channel(0), Arrow::Right, NO_MEANS, 0));
+    assert!(!arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Right, NO_MEANS, 0));
 }
 
 #[test]
@@ -619,7 +619,7 @@ fn horizontal_step_is_whole_samples_at_fast_timebases() {
 fn trigger_level_follows_a_position_change() {
     let mut s = Setup::default();
     s.trig_level_px = LEVEL_SPAN_PX;
-    assert!(arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, 0));
+    assert!(arrow(&mut s, Focus::Channel(ChannelId::Ch1), Arrow::Up, NO_MEANS, 0));
     assert_eq!(s.ch[0].pos + s.trig_level_px, LEVEL_SPAN_PX, "level kept on screen");
 }
 
@@ -721,11 +721,21 @@ fn trigger_level_stays_on_screen() {
 
 #[test]
 fn chord_routing() {
-    assert_eq!(chord(Focus::Channel(1), ChordKey::UpDown), Chord::PosCentre(1));
-    assert_eq!(chord(Focus::Channel(0), ChordKey::UpDown), Chord::PosCentre(0));
-    for f in
-        [Focus::Channel(0), Focus::Channel(1), Focus::Horizontal, Focus::Trigger, Focus::Cursor]
-    {
+    assert_eq!(
+        chord(Focus::Channel(ChannelId::Ch2), ChordKey::UpDown),
+        Chord::PosCentre(fpgamap::channel::ChannelId::Ch2)
+    );
+    assert_eq!(
+        chord(Focus::Channel(ChannelId::Ch1), ChordKey::UpDown),
+        Chord::PosCentre(fpgamap::channel::ChannelId::Ch1)
+    );
+    for f in [
+        Focus::Channel(ChannelId::Ch1),
+        Focus::Channel(ChannelId::Ch2),
+        Focus::Horizontal,
+        Focus::Trigger,
+        Focus::Cursor,
+    ] {
         assert_eq!(chord(f, ChordKey::LeftRight), Chord::HorCentre, "Left+Right in {f:?}");
     }
     // Chords: Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
@@ -786,20 +796,26 @@ fn fs(f: Focus) -> FocusState {
 
 #[test]
 fn focus_row_power_up_is_ch1() {
-    assert_eq!(FocusState::POWER_UP.focus(), Focus::Channel(0));
+    assert_eq!(FocusState::POWER_UP.focus(), Focus::Channel(ChannelId::Ch1));
 }
 
 #[test]
 fn focus_row_channel_key() {
-    for from in [Focus::Horizontal, Focus::Trigger, Focus::Cursor, Focus::Fft, Focus::Channel(1)] {
+    for from in [
+        Focus::Horizontal,
+        Focus::Trigger,
+        Focus::Cursor,
+        Focus::Fft,
+        Focus::Channel(ChannelId::Ch2),
+    ] {
         assert_eq!(
-            fs(from).after(FocusEvent::ChannelKey(0)).focus(),
-            Focus::Channel(0),
+            fs(from).after(FocusEvent::ChannelKey(ChannelId::Ch1)).focus(),
+            Focus::Channel(ChannelId::Ch1),
             "CH1 from {from:?}"
         );
         assert_eq!(
-            fs(from).after(FocusEvent::ChannelKey(1)).focus(),
-            Focus::Channel(1),
+            fs(from).after(FocusEvent::ChannelKey(ChannelId::Ch2)).focus(),
+            Focus::Channel(ChannelId::Ch2),
             "CH2 from {from:?}"
         );
     }
@@ -807,7 +823,7 @@ fn focus_row_channel_key() {
 
 #[test]
 fn focus_row_hor_key() {
-    for from in [Focus::Channel(1), Focus::Trigger, Focus::Cursor, Focus::Fft] {
+    for from in [Focus::Channel(ChannelId::Ch2), Focus::Trigger, Focus::Cursor, Focus::Fft] {
         assert_eq!(
             fs(from).after(FocusEvent::HorKey).focus(),
             Focus::Horizontal,
@@ -818,7 +834,7 @@ fn focus_row_hor_key() {
 
 #[test]
 fn focus_row_trig_key() {
-    for from in [Focus::Channel(1), Focus::Horizontal, Focus::Cursor, Focus::Fft] {
+    for from in [Focus::Channel(ChannelId::Ch2), Focus::Horizontal, Focus::Cursor, Focus::Fft] {
         assert_eq!(
             fs(from).after(FocusEvent::TrigKey).focus(),
             Focus::Trigger,
@@ -849,7 +865,7 @@ fn focus_row_cursor_type_set_not_none() {
 
 #[test]
 fn focus_row_cursor_type_none_returns_to_the_focus_before() {
-    for before in [Focus::Channel(1), Focus::Horizontal, Focus::Trigger] {
+    for before in [Focus::Channel(ChannelId::Ch2), Focus::Horizontal, Focus::Trigger] {
         let s = fs(before).after(FocusEvent::CursorTypeSet { type_on: true });
         assert_eq!(
             s.after(FocusEvent::CursorTypeSet { type_on: false }).focus(),
@@ -867,12 +883,16 @@ fn focus_row_cursor_type_none_returns_to_the_focus_before() {
 #[test]
 fn focus_row_fft_menu_opened_while_fft_on() {
     assert_eq!(
-        fs(Focus::Channel(0)).after(FocusEvent::FftMenuOpened { fft_on: true }).focus(),
+        fs(Focus::Channel(ChannelId::Ch1))
+            .after(FocusEvent::FftMenuOpened { fft_on: true })
+            .focus(),
         Focus::Fft
     );
     assert_eq!(
-        fs(Focus::Channel(0)).after(FocusEvent::FftMenuOpened { fft_on: false }).focus(),
-        Focus::Channel(0)
+        fs(Focus::Channel(ChannelId::Ch1))
+            .after(FocusEvent::FftMenuOpened { fft_on: false })
+            .focus(),
+        Focus::Channel(ChannelId::Ch1)
     );
 }
 
@@ -883,7 +903,8 @@ fn focus_row_fft_switched_on() {
 
 #[test]
 fn focus_row_fft_off_returns_to_the_focus_before() {
-    for before in [Focus::Channel(1), Focus::Horizontal, Focus::Trigger, Focus::Cursor] {
+    for before in [Focus::Channel(ChannelId::Ch2), Focus::Horizontal, Focus::Trigger, Focus::Cursor]
+    {
         let s = fs(before).after(FocusEvent::FftSwitched(true));
         assert_eq!(s.after(FocusEvent::FftSwitched(false)).focus(), before, "before {before:?}");
     }
@@ -904,8 +925,11 @@ fn focus_fft_off_while_cursor_clears_the_fft_before() {
     assert_eq!(s.before(), Focus::Fft);
     let s = s.after(FocusEvent::FftSwitched(false));
     assert_eq!(s.focus(), Focus::Cursor, "FFT Off while CURSOR: the focus stays");
-    assert_eq!(s.before(), Focus::Channel(0), "the FFT before is gone (CH1)");
-    assert_eq!(s.after(FocusEvent::CursorTypeSet { type_on: false }).focus(), Focus::Channel(0));
+    assert_eq!(s.before(), Focus::Channel(ChannelId::Ch1), "the FFT before is gone (CH1)");
+    assert_eq!(
+        s.after(FocusEvent::CursorTypeSet { type_on: false }).focus(),
+        Focus::Channel(ChannelId::Ch1)
+    );
 }
 
 #[test]

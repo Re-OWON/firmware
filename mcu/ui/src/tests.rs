@@ -273,7 +273,7 @@ fn live_zero_level_and_offset_follow_the_look() {
         trig_level_px: 0,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(0),
+        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: (4000, 499, 3000),
@@ -350,7 +350,7 @@ fn live_view_follows_the_setup() {
         trig_level_px: 25,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(0),
+        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: (4000, 499, 3000),
@@ -415,7 +415,7 @@ fn live_view_follows_the_setup() {
     inp.status = Status::Ready; // Normal sweep, no edges
     inp.trig_ac = true;
     inp.trig_mean_px = 10; // AC: the level marker counts from CH2's running mean, not its position
-    inp.focus = fpgamap::focus::Focus::Channel(1);
+    inp.focus = fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch2);
     inp.ch[0].pos_px = 500; // off-screen: clamped inside the trace area
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!(v.ch[0].zero_row, crate::cursor::ROW_MIN + crate::main_chrome::ZERO_MARKER_HALF);

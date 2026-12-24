@@ -10,8 +10,8 @@ use ui::main_screen::TEXT_SLOTS;
 /// The console `FOCUS?` reply (console reply/keys.rs focus; names of fw pass/keys.rs focus_query).
 pub(crate) fn focus_of_reply(reply: &str) -> Result<Focus, String> {
     Ok(match reply.trim_end().strip_prefix("FOCUS ") {
-        Some("CH1") => Focus::Channel(0),
-        Some("CH2") => Focus::Channel(1),
+        Some("CH1") => Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+        Some("CH2") => Focus::Channel(fpgamap::channel::ChannelId::Ch2),
         Some("HOR") => Focus::Horizontal,
         Some("TRIG") => Focus::Trigger,
         Some("CURSOR") => Focus::Cursor,

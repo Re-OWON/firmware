@@ -313,7 +313,7 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                 cursors,
                 cursor_kind,
                 &cursor_scale(user, shown),
-                user.get(menu::Setting::CursorActive),
+                cursor::Active::from_menu(user),
                 v.cursor_focus,
                 fft_label::last_row(label.as_ref(), math_label.is_some()),
             );

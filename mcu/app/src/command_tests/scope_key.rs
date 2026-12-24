@@ -77,7 +77,7 @@ fn chords_in_the_cursor_focus_centre_the_active_line_or_the_trigger_time() {
 
 #[test]
 fn arrows_and_chords_in_the_channel_focus_move_the_position() {
-    let mut u = focused(Focus::Channel(0));
+    let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
     let was = u.app.user.ch[0].pos;
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.user.ch[0].pos > was);
@@ -93,7 +93,7 @@ fn arrows_and_chords_in_the_channel_focus_move_the_position() {
 #[test]
 fn a_held_arrow_moves_further_than_a_press() {
     let moved = |repeat| {
-        let mut u = focused(Focus::Channel(0));
+        let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
         let was = u.app.user.ch[0].pos;
         let _ = after(&mut u, Key::Down, repeat, Event::Ignored);
         was - u.app.user.ch[0].pos
@@ -220,12 +220,12 @@ fn auto_and_run_stop_without_an_acquisition_do_nothing() {
 #[test]
 fn a_key_that_changes_the_setup_ends_an_autoset_with_one_start() {
     let one_start = {
-        let mut u = focused(Focus::Channel(0));
+        let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
         let _ = after(&mut u, Key::Up, 0, Event::Ignored);
         starts(&u)
     };
     let mut u = with_autoset();
-    u.menu.set_focus(Focus::Channel(0));
+    u.menu.set_focus(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.autoset().is_none());
     assert_eq!(starts(&u), one_start);
