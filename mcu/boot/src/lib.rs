@@ -4,9 +4,12 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod crc;
+pub mod install;
 pub mod layout;
 pub mod package;
 pub mod stock_backup;
+pub mod stock_package;
+pub mod swap;
 pub mod update;
 
 #[cfg(test)]

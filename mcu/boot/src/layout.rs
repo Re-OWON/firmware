@@ -10,11 +10,7 @@ pub const FLASH_BASE: u32 = 0x0800_0000;
 /// First address of the app region of the stock bootloader; the installer runs here.
 pub const STOCK_APP_BASE: u32 = 0x0800_C800;
 /// First address of the app = first address after the bootloader (chosen from the measured sizes above).
-#[cfg(not(feature = "trial"))]
 pub const APP_BASE: u32 = 0x0800_6000;
-/// Unit trial: a payload area in the upper half of the app region (the trial itself runs at 0x0800C800).
-#[cfg(feature = "trial")]
-pub const APP_BASE: u32 = 0x0804_0000;
 /// End of the app region (exclusive); the status page follows, then the identity + calibration pages (never written).
 pub const APP_END: u32 = 0x0807_D000;
 pub const STATUS_PAGE: u32 = APP_END;
@@ -32,4 +28,9 @@ pub const PRESERVED: u32 = 0x2000_FF00;
 /// The pages the bootloader may erase or program: the app region and the status page, nothing else.
 pub const fn writable(address: u32) -> bool {
     address >= APP_BASE && address < STATUS_PAGE + PAGE
+}
+
+/// The pages the installer may erase or program: the bootloader below the app, and the status page.
+pub const fn installer_writable(address: u32) -> bool {
+    (address >= FLASH_BASE && address < APP_BASE) || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
 }

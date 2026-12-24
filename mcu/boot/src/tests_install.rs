@@ -1,12 +1,16 @@
 //! Host tests of the installer on one model of the unit: internal flash and user drive share an operation counter, so the
 //! power can fail before, inside and after every flash and drive operation.
 
+use crate::install::{install, Payload, Stopped};
 use crate::layout::*;
 use crate::stock_backup::{self as backup, Fault};
-use crate::{Chip, FlashFault};
+use crate::stock_package::{self, host_brought_package};
+use crate::{swap, Chip, FlashFault, ReadOnly, Source};
 use fat::{Disk, Sector, Volume, SECTOR};
-use std::{cell::RefCell, rc::Rc, vec, vec::Vec};
+use std::{cell::RefCell, rc::Rc, sync::LazyLock, vec, vec::Vec};
 
+/// The first two words of the installer.
+const PROGRAM: [u32; 2] = [0x2000_FF00, STOCK_APP_BASE + 0x201];
 const STATUS: usize = (STATUS_PAGE - FLASH_BASE) as usize;
 
 /// How far the operation gets in which the power fails.
@@ -31,6 +35,8 @@ struct State {
     ops: Vec<Op>,
     cut: Option<(usize, Torn)>,
     dead: bool,
+    /// Every program of this address stores a wrong word.
+    bad_cell: Option<u32>,
     /// Erase and program below this address report a fault and do nothing (a write-protected range).
     protected_below: u32,
     /// The drive takes no more than this many sector writes.
@@ -46,7 +52,7 @@ struct Drive(Rc<RefCell<State>>);
 impl Unit {
     fn new(drive: Vec<u8>) -> Unit {
         let mut flash = vec![0xFF; 0x80000];
-        flash[..backup::CODE as usize].copy_from_slice(&known_bootloader());
+        flash[..backup::CODE as usize].copy_from_slice(&KNOWN_BOOTLOADER);
         // status page and calibration pages: any change shows
         for (index, byte) in flash[STATUS..].iter_mut().enumerate() {
             *byte = index as u8 ^ 0x5A;
@@ -58,6 +64,7 @@ impl Unit {
             ops: vec![],
             cut: None,
             dead: false,
+            bad_cell: None,
             protected_below: 0,
             drive_writes_left: usize::MAX,
             crc: 0,
@@ -103,13 +110,29 @@ impl State {
     }
 }
 
+/// Polynomial 0x04C11DB7, highest bit first, eight bits per step.
+const CRC_UNIT: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut index = 0;
+    while index < 256 {
+        let (mut crc, mut bit) = ((index as u32) << 24, 0);
+        while bit < 8 {
+            crc = (crc << 1) ^ if crc >> 31 == 1 { 0x04C1_1DB7 } else { 0 };
+            bit += 1;
+        }
+        table[index] = crc;
+        index += 1;
+    }
+    table
+};
+
 impl Chip for Flash {
     fn word(&self, address: u32) -> u32 {
         assert_eq!(address % 4, 0);
         crate::u32_at(&self.0.borrow().flash, (address - FLASH_BASE) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        assert_eq!(page % PAGE, 0);
+        assert!(page % PAGE == 0 && installer_writable(page), "{page:#x}");
         let mut state = self.0.borrow_mut();
         if page < state.protected_below {
             return Err(FlashFault);
@@ -124,6 +147,7 @@ impl Chip for Flash {
         if torn.is_some() { Err(FlashFault) } else { Ok(()) }
     }
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
+        assert!(installer_writable(address), "{address:#x}");
         if self.word(address) != u32::MAX {
             return Err(FlashFault); // only erased words program
         }
@@ -132,6 +156,7 @@ impl Chip for Flash {
             return Err(FlashFault);
         }
         let torn = state.step(Op::Program(address)).map_err(|()| FlashFault)?;
+        let word = if state.bad_cell == Some(address) { word ^ 1 } else { word };
         let count = match torn {
             Some(Torn::Before) => 0,
             Some(Torn::Half) => 2,
@@ -145,18 +170,23 @@ impl Chip for Flash {
     }
     fn crc_word(&mut self, word: u32) {
         let mut state = self.0.borrow_mut();
-        state.crc = (0..32).fold(state.crc ^ word, |crc, _| (crc << 1) ^ if crc >> 31 == 1 { 0x04C1_1DB7 } else { 0 });
+        state.crc = (0..4).fold(state.crc ^ word, |crc, _| (crc << 8) ^ CRC_UNIT[(crc >> 24) as usize]);
     }
     fn crc_state(&self) -> u32 {
         self.0.borrow().crc
     }
     fn crc_flash(&mut self, address: u32, words: u32) {
         for index in 0..words {
-            let word = self.word(address + index * 4).reverse_bits();
-            self.crc_word(word);
+            self.crc_word(self.word(address + index * 4).reverse_bits());
         }
     }
     fn kick(&mut self) {}
+}
+
+impl Source for Drive {
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()> {
+        Disk::read(self, address, buf)
+    }
 }
 
 impl Disk for Drive {
@@ -190,8 +220,9 @@ fn crc_register(bytes: &[u8]) -> u32 {
 }
 
 /// Made-up bytes with the CRC of the known bootloader: the last word is solved for it.
-fn known_bootloader() -> Vec<u8> {
+static KNOWN_BOOTLOADER: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let mut code: Vec<u8> = (0..backup::CODE as usize - 4).map(|i| (i * 13 + i / 251) as u8).collect();
+    code[4..8].copy_from_slice(&0x0800_0145u32.to_le_bytes()); // its reset vector
     let mut register = !0xD859_BAE6u32;
     for _ in 0..32 {
         register = if register >> 31 == 1 { (register ^ 0xEDB8_8320) << 1 | 1 } else { register << 1 };
@@ -199,7 +230,7 @@ fn known_bootloader() -> Vec<u8> {
     let last = register ^ crc_register(&code);
     code.extend(last.to_le_bytes());
     code
-}
+});
 
 /// A drive of 128 clusters with one FAT; `files` = name and length, contents zero.
 fn drive(files: &[(&str, u32)]) -> Vec<u8> {
@@ -214,6 +245,90 @@ fn drive(files: &[(&str, u32)]) -> Vec<u8> {
         volume.create_len(&mut disk, &mut [0; SECTOR], "", name, *len).unwrap();
     }
     disk.d
+}
+
+/// Our bootloader: ten pages and a bit, the vectors of a real one.
+static PAYLOAD: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let mut image: Vec<u8> = (0..21_612).map(|i| (i * 5 + i / 256) as u8 ^ 0x33).collect();
+    image[..4].copy_from_slice(&0x2000_FF00u32.to_le_bytes());
+    image[4..8].copy_from_slice(&0x0800_0201u32.to_le_bytes());
+    image
+});
+static PAYLOAD_CRC: LazyLock<u32> = LazyLock::new(|| !crc_register(&PAYLOAD));
+
+fn run(unit: &Unit) -> Result<(), Stopped> {
+    let payload = Payload { image: &PAYLOAD, crc: *PAYLOAD_CRC };
+    install(&mut unit.chip(), &mut unit.disk(), payload, PROGRAM, &mut [0; SECTOR])
+}
+
+/// What a reset starts, from the vectors in page 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Starts {
+    /// The stock bootloader, and it starts the installer: its flag is clear.
+    Stock,
+    Installer,
+    Ours,
+    Nothing,
+}
+
+fn starts(unit: &Unit) -> Starts {
+    let flash = &unit.0.borrow().flash;
+    if flash[..backup::CODE as usize] == **KNOWN_BOOTLOADER {
+        Starts::Stock
+    } else if [crate::u32_at(flash, 0), crate::u32_at(flash, 4)] == PROGRAM {
+        Starts::Installer
+    } else if flash[..PAYLOAD.len()] == **PAYLOAD {
+        Starts::Ours
+    } else {
+        Starts::Nothing
+    }
+}
+
+/// Our bootloader in place, and nothing else of the flash changed.
+fn assert_installed(unit: &Unit, before: &Unit) {
+    let (flash, old) = (&unit.0.borrow().flash, &before.0.borrow().flash);
+    let image = &**PAYLOAD;
+    let end = (APP_BASE - FLASH_BASE) as usize;
+    assert_eq!(flash[..image.len()], *image);
+    assert!(flash[image.len()..end].iter().all(|&byte| byte == 0xFF));
+    assert!(flash[end..] == old[end..], "flash above the bootloader changed");
+}
+
+fn below_app_untouched(unit: &Unit) -> bool {
+    let ops = unit.0.borrow().ops.clone();
+    !ops.iter().any(|op| matches!(op, Op::Erase(at) | Op::Program(at) if *at < STOCK_APP_BASE))
+}
+
+/// A vendor file: head as in toolchain/package/package.py `stock_package`, `len` bytes of app.
+fn vendor_file(len: u32, seed: u8) -> Vec<u8> {
+    let mut plain = vec![0; 0xC8 + len as usize];
+    plain[0x14..0x1F].copy_from_slice(b"UpgradePack");
+    for (at, value) in [(0x60, 1), (0x64, 0xC8), (0x68, len)] {
+        plain[at..at + 4].copy_from_slice(&u32::to_le_bytes(value));
+    }
+    for (index, byte) in plain[0xC8..].iter_mut().enumerate() {
+        *byte = index as u8 ^ seed;
+    }
+    seal(plain)
+}
+
+/// The CRC made right, then the key bytes added.
+fn seal(mut plain: Vec<u8>) -> Vec<u8> {
+    let crc = !crc_register(&plain[4..]);
+    plain[..4].copy_from_slice(&crc.to_le_bytes());
+    let key = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92u8];
+    plain.iter().zip(key.iter().cycle()).map(|(byte, key)| byte.wrapping_add(*key)).collect()
+}
+
+/// The host copies a file onto the drive.
+fn copy(unit: &Unit, name: &str, bytes: &[u8]) {
+    let mut disk = fat::test_support::MemDisk::new(unit.0.borrow().drive.clone());
+    let volume = Volume::mount(&mut disk).unwrap();
+    let _ = volume.remove(&mut disk, &mut [0; SECTOR], name);
+    let file = volume.create_len(&mut disk, &mut [0; SECTOR], "", name, bytes.len() as u32).unwrap();
+    let at = volume.data as usize + (file.cluster as usize - 2) * SECTOR;
+    disk.d[at..at + bytes.len()].copy_from_slice(bytes);
+    unit.0.borrow_mut().drive = disk.d;
 }
 
 fn backup_written() -> Unit {
@@ -290,4 +405,271 @@ fn power_cut_while_the_backup_is_written_leaves_none_or_a_whole_one() {
             }
         }
     }
+}
+
+#[test]
+fn install_saves_the_stock_bootloader_and_puts_ours_in_place() {
+    let (unit, before) = (Unit::new(drive(&[])), Unit::new(drive(&[])));
+    assert_eq!(run(&unit), Ok(()));
+    assert_installed(&unit, &before);
+    let file = unit.file("STOCKBL.BIN").unwrap();
+    assert_eq!(file[20..20 + 51_200], before.0.borrow().flash[..51_200]);
+    assert_eq!(file[20 + 51_200..], before.0.borrow().flash[STATUS..][..PAGE as usize]);
+    // no flash operation before the backup is whole, and page 0 twice: interim first, final last
+    let ops = unit.0.borrow().ops.clone();
+    let last_file_op = ops.iter().rposition(|op| matches!(op, Op::Sector(_))).unwrap();
+    let flash_ops = &ops[last_file_op + 1..];
+    assert!(ops[..last_file_op].iter().all(|op| matches!(op, Op::Sector(_))));
+    assert_eq!(flash_ops[..3], [Op::Erase(FLASH_BASE), Op::Program(FLASH_BASE), Op::Program(FLASH_BASE + 4)]);
+    assert_eq!(flash_ops[flash_ops.len() - 2..], [Op::Program(FLASH_BASE), Op::Program(FLASH_BASE + 4)]);
+    let erased: Vec<u32> = flash_ops.iter().filter_map(|op| if let Op::Erase(at) = op { Some((at - FLASH_BASE) / PAGE) } else { None }).collect();
+    assert_eq!(erased, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0]);
+}
+
+/// The two open windows, as positions in the operation log of an undisturbed run: an erase of page 0 has begun, its
+/// reset vector is not whole.
+fn in_window(ops: &[Op], at: usize, torn: Torn) -> bool {
+    let begun = |erase: usize| at > erase || (at == erase && torn != Torn::Before);
+    let whole = |vector: usize| at > vector || (at == vector && torn == Torn::After);
+    let find = |wanted: Op| ops.iter().enumerate().filter(move |(_, op)| **op == wanted).map(|(at, _)| at);
+    find(Op::Erase(FLASH_BASE)).zip(find(Op::Program(FLASH_BASE + 4))).any(|(erase, vector)| begun(erase) && !whole(vector))
+}
+
+#[test]
+fn power_cut_anywhere_converges_outside_the_two_page_0_windows() {
+    let before = Unit::new(drive(&[]));
+    let whole = Unit::new(drive(&[]));
+    run(&whole).unwrap();
+    let ops = whole.0.borrow().ops.clone();
+    let backup = whole.file("STOCKBL.BIN").unwrap();
+    let mut dead = 0;
+    for at in 0..ops.len() {
+        // before an operation = after the one before it
+        for torn in [Torn::Before, Torn::Half, Torn::After].into_iter().skip(usize::from(at > 0)) {
+            let unit = Unit::new(drive(&[]));
+            unit.0.borrow_mut().cut = Some((at, torn));
+            assert!(run(&unit).is_err() || (at, torn) == (ops.len() - 1, Torn::After));
+            unit.power_on();
+            let starts = starts(&unit);
+            let window = in_window(&ops, at, torn);
+            assert_eq!(starts == Starts::Nothing, window, "operation {at} {:?} {torn:?}: {starts:?}", ops[at]);
+            match starts {
+                Starts::Nothing => dead += 1,
+                Starts::Ours => assert_installed(&unit, &before),
+                Starts::Stock | Starts::Installer => {
+                    assert_eq!(run(&unit), Ok(()), "operation {at} {torn:?}");
+                    assert_installed(&unit, &before);
+                    assert!(unit.file("STOCKBL.BIN").unwrap() == backup, "operation {at} {torn:?}");
+                }
+            }
+        }
+    }
+    // interim: erase and two words; final: erase and every word that is not blank; each but the cut after the last word
+    let words = PAYLOAD[..PAGE as usize].chunks(4).filter(|word| **word != [0xFF; 4]).count();
+    assert_eq!(dead, 2 * (1 + 2) - 1 + 2 * (1 + words) - 1);
+}
+
+#[test]
+fn second_power_cut_during_the_repeat_converges_too() {
+    let before = Unit::new(drive(&[]));
+    let whole = Unit::new(drive(&[]));
+    run(&whole).unwrap();
+    let count = whole.0.borrow().ops.len();
+    for first in (0..count).step_by(97) {
+        for second in (0..count).step_by(89) {
+            let unit = Unit::new(drive(&[]));
+            for cut in [first, second] {
+                unit.0.borrow_mut().cut = Some((cut, Torn::Half));
+                let _ = run(&unit);
+                unit.power_on();
+                if matches!(starts(&unit), Starts::Nothing | Starts::Ours) {
+                    break;
+                }
+            }
+            if matches!(starts(&unit), Starts::Stock | Starts::Installer) {
+                assert_eq!(run(&unit), Ok(()), "{first} {second}");
+                assert_installed(&unit, &before);
+            }
+        }
+    }
+}
+
+#[test]
+fn whole_backup_that_is_there_is_kept() {
+    let unit = backup_written();
+    unit.power_on();
+    let kept = unit.file("STOCKBL.BIN").unwrap();
+    unit.0.borrow_mut().flash[STATUS + 0x40] ^= 1; // what a new backup would differ in
+    assert_eq!(run(&unit), Ok(()));
+    assert!(unit.file("STOCKBL.BIN").unwrap() == kept);
+    assert!(!unit.0.borrow().ops.iter().any(|op| matches!(op, Op::Sector(_))));
+}
+
+#[test]
+fn backup_is_not_touched_once_the_replacement_has_begun() {
+    let unit = backup_written();
+    unit.power_on();
+    unit.0.borrow_mut().cut = Some((40, Torn::Before)); // page 1
+    assert_eq!(run(&unit), Err(Stopped::Flash));
+    unit.power_on();
+    assert_eq!(starts(&unit), Starts::Installer);
+    let drive = unit.0.borrow().drive.clone();
+    assert_eq!(run(&unit), Ok(()));
+    assert!(unit.0.borrow().drive == drive);
+}
+
+#[test]
+fn refusals_leave_the_stock_bootloader_as_it_is() {
+    let full = || drive(&[("REOWON.UPP", 112 * SECTOR as u32)]); // 13 of 125 clusters free, one less than needed
+    let refused = |unit: Unit, why: Stopped| {
+        let before = unit.0.borrow().flash.clone();
+        assert_eq!(run(&unit), Err(why));
+        assert!(below_app_untouched(&unit), "{why:?}");
+        assert!(unit.0.borrow().flash == before, "{why:?}");
+        assert!(swap::bootloader_starts(&unit.chip()), "{why:?}");
+    };
+    for byte in [0, 0x4000, backup::CODE as usize - 1] {
+        let unit = Unit::new(drive(&[]));
+        unit.0.borrow_mut().flash[byte] ^= 1;
+        refused(unit, Stopped::UnknownBootloader);
+    }
+    refused(Unit::new(full()), Stopped::Backup(Fault::NoRoom));
+    refused(Unit::new(vec![0; 131 * SECTOR]), Stopped::Backup(Fault::NoVolume));
+    for writes in 0..16 {
+        let unit = Unit::new(drive(&[]));
+        unit.0.borrow_mut().drive_writes_left = writes;
+        refused(unit, Stopped::Backup(Fault::Write));
+    }
+    // the whole backup of another bootloader is not overwritten
+    let other = Unit::new(drive(&[]));
+    other.0.borrow_mut().flash[0x100] ^= 1;
+    let _ = backup::write(&mut other.chip(), &mut other.disk(), &mut [0; SECTOR]);
+    let drive_with_other = other.0.borrow().drive.clone();
+    refused(Unit::new(drive_with_other), Stopped::Backup(Fault::UnknownBootloader));
+    // write protection shows at the first erase
+    let unit = Unit::new(drive(&[]));
+    unit.0.borrow_mut().protected_below = FLASH_BASE + 2 * PAGE;
+    refused(unit, Stopped::Flash);
+}
+
+#[test]
+fn damaged_payload_is_refused_before_anything_is_written() {
+    let mut image = PAYLOAD.clone();
+    let crc = !crc_register(&image);
+    let unit = Unit::new(drive(&[]));
+    let go = |image: &[u8], crc| install(&mut unit.chip(), &mut unit.disk(), Payload { image, crc }, PROGRAM, &mut [0; SECTOR]);
+    image[5_000] ^= 1;
+    assert_eq!(go(&image, crc), Err(Stopped::Payload));
+    let long = vec![0; (APP_BASE - FLASH_BASE) as usize + 4];
+    assert_eq!(go(&long, !crc_register(&long)), Err(Stopped::Payload));
+    assert!(unit.0.borrow().ops.is_empty());
+}
+
+#[test]
+fn worn_cell_leaves_a_unit_that_starts_the_installer_again() {
+    for (bad, installer) in [(FLASH_BASE + 3 * PAGE, true), (FLASH_BASE + 0x40, true), (FLASH_BASE, false)] {
+        let unit = Unit::new(drive(&[]));
+        unit.0.borrow_mut().bad_cell = Some(bad);
+        assert_eq!(run(&unit), Err(Stopped::Flash));
+        assert_eq!(starts(&unit) == Starts::Installer, installer, "{bad:#x}");
+        assert!(!swap::bootloader_starts(&unit.chip()));
+    }
+}
+
+fn look(unit: &Unit, seen: &mut Option<stock_package::Package>) -> bool {
+    host_brought_package(&mut unit.chip(), &mut ReadOnly(unit.disk()), seen, &mut [0; SECTOR])
+}
+
+fn stock_check(unit: &Unit) -> Option<stock_package::Package> {
+    stock_package::check(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).ok()
+}
+
+#[test]
+fn vendor_file_the_host_brings_is_armed() {
+    let unit = Unit::new(drive(&[]));
+    unit.0.borrow_mut().flash[0x100] ^= 1; // the refusal: another bootloader
+    let before = unit.0.borrow().flash.clone();
+    let mut seen = stock_check(&unit);
+    assert!(!look(&unit, &mut seen), "no file");
+    copy(&unit, "SCOPE.UPP", &vendor_file(90_001, 1));
+    assert!(look(&unit, &mut seen));
+    stock_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).unwrap();
+    let mut wanted = before;
+    wanted[STATUS + 8] = 1;
+    assert!(unit.0.borrow().flash == wanted, "the flag and nothing else");
+    assert!(below_app_untouched(&unit));
+}
+
+#[test]
+fn file_that_was_there_or_is_no_good_is_not_armed() {
+    let unit = Unit::new(drive(&[]));
+    copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 1));
+    let mut seen = stock_check(&unit);
+    assert!(seen.is_some() && !look(&unit, &mut seen), "there before");
+    copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 2));
+    assert!(look(&unit, &mut seen), "replaced");
+
+    let good = vendor_file(9_000, 3);
+    let plain = |edit: &dyn Fn(&mut Vec<u8>)| {
+        let key = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92u8];
+        let mut plain: Vec<u8> = good.iter().zip(key.iter().cycle()).map(|(byte, key)| byte.wrapping_sub(*key)).collect();
+        edit(&mut plain);
+        seal(plain)
+    };
+    let mut flipped = good.clone();
+    flipped[5_000] ^= 1;
+    let set = |at: usize, value: u32| plain(&move |p: &mut Vec<u8>| p[at..at + 4].copy_from_slice(&value.to_le_bytes()));
+    let bad = [
+        good[..good.len() - 1].to_vec(),
+        good[..0x9F].to_vec(),
+        flipped,
+        set(0x14, 0),                                   // no title
+        set(0x60, 0),                                   // no app section
+        set(0x68, 0),                                   // empty app
+        set(0x68, 9_001),                               // app past the end of the file
+        set(0x64, u32::MAX),                            // offset overflows
+        set(0x68, STATUS_PAGE - STOCK_APP_BASE + 1),    // app over the status page
+        b"REOWONUP".repeat(100),
+    ];
+    for (index, bytes) in bad.iter().enumerate() {
+        copy(&unit, "SCOPE.UPP", bytes);
+        assert!(!look(&unit, &mut seen) && seen.is_none(), "case {index}");
+    }
+    assert!(unit.0.borrow().ops.is_empty());
+}
+
+#[test]
+fn nothing_is_armed_without_a_bootloader_that_would_install_it() {
+    let unit = Unit::new(drive(&[]));
+    for reset in [PROGRAM[1], u32::MAX] {
+        unit.0.borrow_mut().flash[4..8].copy_from_slice(&reset.to_le_bytes());
+        copy(&unit, "SCOPE.UPP", &vendor_file(9_000, reset as u8));
+        assert!(!look(&unit, &mut None), "{reset:#x}");
+    }
+}
+
+#[test]
+fn power_cut_while_arming_leaves_the_flag_clear_or_the_page_whole() {
+    let armed = || {
+        let unit = Unit::new(drive(&[]));
+        copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 1));
+        unit
+    };
+    let arm = |unit: &Unit| stock_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]);
+    let whole = armed();
+    arm(&whole).unwrap();
+    let count = whole.0.borrow().ops.len();
+    for at in 0..count {
+        for torn in [Torn::Before, Torn::Half, Torn::After] {
+            let unit = armed();
+            unit.0.borrow_mut().cut = Some((at, torn));
+            let _ = arm(&unit);
+            unit.power_on();
+            let flag = unit.chip().word(STATUS_PAGE + 8);
+            assert!(flag != 1 || unit.0.borrow().flash == whole.0.borrow().flash, "operation {at} {torn:?}");
+            assert_eq!(starts(&unit), Starts::Stock);
+        }
+    }
+    arm(&whole).unwrap();
+    assert_eq!(whole.0.borrow().ops.len(), count, "armed already: no write");
 }
