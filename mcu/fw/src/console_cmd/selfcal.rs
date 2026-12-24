@@ -70,6 +70,21 @@ pub(super) fn console_selfcal(
                 selfcal_set_cell(cell, code, acq, &mut hw.fpga) // a running acquisition restarts: a running autoset ends
             }
         }
+        SelfcalCmd::HalfProbe { ch, range } => {
+            use app::selfcal::HalfAnswer;
+            let in_force = acq.acquire.correction();
+            let answer = {
+                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                app.half_probe(&mut ports, ms, ch, range, &in_force)
+            };
+            match answer {
+                HalfAnswer::Run => console::reply::selfcal::half(ch, range, None),
+                HalfAnswer::Done(h) => console::reply::selfcal::half(ch, range, Some(h.out)),
+                HalfAnswer::Busy => console::reply_lit(console::lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running")),
+                HalfAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no cal")),
+                HalfAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no acq")),
+            }
+        }
         SelfcalCmd::FeQuery => console::reply::selfcal::fe(acq.acquire.engine.last_fe.as_ref()),
         SelfcalCmd::PhaseQuery => phase_reply(&acq.acquire),
         #[cfg(feature = "debug-deep")]

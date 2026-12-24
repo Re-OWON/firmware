@@ -125,6 +125,28 @@ pub fn set(o: SetOutcome) -> Action {
     }
 }
 
+/// `%SCALHALF <kind> <ch> <range> ...` of a halves probe (ch, range as asked, ch 0-based): kind 0 = `run` (`None`), kind 1 =
+/// measured: `<d0> <d1> <gain> <trim>` (signed), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
+/// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. d0 <i> d1 <i> gain <n> trim <n>` | `.. fail <reason>`.
+pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>) -> Action {
+    use scope_core::selfcal::Fail;
+    let (ch, range) = (u32::from(ch), u32::from(range));
+    match out {
+        None => words("SCALHALF", &[0, ch, range]),
+        Some(Ok(h)) => words("SCALHALF", &[1, ch, range, sw(h.d0), sw(h.d1), sw(h.gain), sw(h.trim)]),
+        Some(Err(f)) => {
+            let why = match f {
+                Fail::NoData => 0,
+                Fail::Signal => 1,
+                Fail::Clipped => 2,
+                Fail::Range => 3,
+                Fail::NoConverge => 4,
+            };
+            words("SCALHALF", &[2, ch, range, why])
+        }
+    }
+}
+
 /// `%FE <cpl 1> <cpl 2> <atten ..> <gcode ..> <ofs ..> <gain A> <B> <adc_ofs ..> <clamp_hi ..> <clamp_lo ..> <gnd ..>` or `%FE`
 /// (no write yet); host text `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
 /// clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal Fe words: per channel cpl / atten / gcode / ofs, per ADC group the rest), or `FE ERR no write yet`.
@@ -278,6 +300,11 @@ mod tests {
         fits(end_codes(1, 1, &[i16::MIN; 16]));
         assert_eq!(text(set(SetOutcome::Applied { ch: 0, range: 7, end: 1, code: -30, was: 4 })), "%SCALSET 0 0 7 1 -1e 4\r\n");
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
+        use scope_core::selfcal::{Fail, HalfReading};
+        assert_eq!(text(half(0, 10, None)), "%SCALHALF 0 0 a\r\n");
+        let h = HalfReading { d0: -3000, d1: 1234, gain: 16675, trim: -2 };
+        assert_eq!(text(half(1, 13, Some(Ok(h)))), "%SCALHALF 1 1 d -bb8 4d2 4123 -2\r\n");
+        assert_eq!(text(half(1, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
         assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
         assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
         assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: 0 })), "%SCALSET 4 5 0\r\n");

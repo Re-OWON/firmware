@@ -4,7 +4,7 @@
 //! (`Ports::cal_master`, `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
 //! pass/selfcal.rs.
 use crate::command::{App, Command, Ports, Start};
-use fpgamap::selfcal::{Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
+use fpgamap::selfcal::{Acc, Correction, Fail, HalfReading, Probe, Progress, Sample, SelfCal, ZERO};
 
 /// A running Self-cal: the model, the ms from which measure updates count and their average.
 pub struct SelfCalRun {
@@ -13,6 +13,29 @@ pub struct SelfCalRun {
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
     pub(crate) last_m: [Option<Sample>; 2],
+}
+
+/// A finished halves probe: its channel (0-based), range and the measured values or the failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HalfResult {
+    pub ch: u8,
+    pub range: u8,
+    pub out: Result<HalfReading, Fail>,
+}
+
+/// The answer to `App::half_probe`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HalfAnswer {
+    /// The probe of these arguments runs (started now or earlier).
+    Run,
+    /// Its result.
+    Done(HalfResult),
+    /// A Self-cal, another probe or an autoset runs.
+    Busy,
+    /// No master calibration record.
+    NoCal,
+    /// The acquisition did not start.
+    NoAcq,
 }
 
 impl SelfCalRun {
@@ -27,6 +50,14 @@ impl SelfCalRun {
     pub fn due_ms(&self) -> u32 {
         self.due_ms
     }
+    /// A probe's (channel 0-based, range): a halves probe (`App::half_probe`) is not a Self-cal.
+    fn probe_of(&self) -> Option<(u8, u8)> {
+        self.model.is_probe().then(|| (self.model.probe_channel(), self.model.position().0))
+    }
+    /// The correction in force before a probe (its halves back), None for a Self-cal.
+    fn probe_back(&self) -> Option<Correction> {
+        self.model.probe_back()
+    }
     fn snap(&self, fail_ch: Option<u8>) -> SelfCalSnap {
         SelfCalSnap { model: self.model, m: self.last_m, fail_ch }
     }
@@ -38,6 +69,8 @@ pub enum SelfCalState {
     Idle,
     Run(SelfCalRun),
     Ended(SelfCalSnap),
+    /// The last finished halves probe (`App::half_probe`): in the slot of the last end, which it replaces.
+    Half(HalfResult),
 }
 
 impl SelfCalState {
@@ -157,6 +190,10 @@ impl App {
         if !r.acc.full() {
             return None;
         }
+        if r.model.is_probe() {
+            self.half_step(ports, ms);
+            return None;
+        }
         let (note, done, fail_ch) = match judge(r, ports) {
             None => {
                 if self.selfcal_apply(ports, ms) {
@@ -182,8 +219,9 @@ impl App {
         if self.selfcal.run().is_none() {
             return false;
         }
+        let back = self.selfcal.run().and_then(SelfCalRun::probe_back).unwrap_or_else(|| stored.unwrap_or(ZERO));
         self.selfcal = SelfCalState::Idle;
-        ports.set_correction(&stored.unwrap_or(ZERO));
+        ports.set_correction(&back);
         true
     }
 
@@ -193,8 +231,79 @@ impl App {
         if self.selfcal.run().is_none() {
             return false;
         }
+        if let Some(back) = self.selfcal.run().and_then(SelfCalRun::probe_back) {
+            // a probe leaves no end: the correction in force before it back, the user's acquisition restarts
+            self.selfcal = SelfCalState::Idle;
+            ports.set_correction(&back);
+            let _ = self.start(Start::SelfCalEnd, ports);
+            return true;
+        }
         self.selfcal.end(None);
         let _ = self.selfcal_end(ports, stored);
         true
+    }
+
+    /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Run`, a finished one its
+    /// result, else (no Self-cal, probe or autoset running) the probe starts on the correction in force `in_force`: the
+    /// two halves steps of that channel at that range, nothing stored. It ends with `in_force` and the user's
+    /// acquisition back (`half_step`); a key or a console restart cancels it like a Self-cal (`selfcal_cancel`).
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn half_probe<P: Ports>(&mut self, ports: &mut P, ms: u32, ch: u8, range: u8, in_force: &Correction) -> HalfAnswer {
+        if let Some(r) = self.selfcal.run() {
+            return if r.probe_of() == Some((ch, range)) { HalfAnswer::Run } else { HalfAnswer::Busy };
+        }
+        if let SelfCalState::Half(h) = self.selfcal {
+            if (h.ch, h.range) == (ch, range) {
+                return HalfAnswer::Done(h);
+            }
+        }
+        if self.autoset.is_some() {
+            return HalfAnswer::Busy;
+        }
+        if ports.cal_master().is_none() {
+            return HalfAnswer::NoCal;
+        }
+        let mut run = SelfCalRun::new();
+        run.model = SelfCal::probe(in_force, ch, range);
+        self.selfcal = SelfCalState::Run(run);
+        if self.selfcal_apply(ports, ms) {
+            return HalfAnswer::Run;
+        }
+        self.selfcal = SelfCalState::Idle;
+        ports.set_correction(in_force);
+        HalfAnswer::NoAcq
+    }
+
+    /// A probe's step on the averaged samples: the next position, or the end with its result kept in `half`.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn half_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
+        let Some(r) = self.selfcal.run_mut() else {
+            return;
+        };
+        let Some((ch, range)) = r.probe_of() else {
+            return;
+        };
+        r.last_m = r.acc.result();
+        let out = match ports.cal_master() {
+            None => Err(Fail::NoData),
+            Some(master) => match r.model.probe_step(&master, r.last_m) {
+                Probe::Again => {
+                    if self.selfcal_apply(ports, ms) {
+                        return;
+                    }
+                    Err(Fail::NoData)
+                }
+                Probe::Done(h) => Ok(h),
+                Probe::Failed(f) => Err(f),
+            },
+        };
+        let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
+        self.selfcal = SelfCalState::Half(HalfResult { ch, range, out });
+        if let Some(c) = back {
+            ports.set_correction(&c);
+        }
+        let _ = self.start(Start::SelfCalEnd, ports);
     }
 }

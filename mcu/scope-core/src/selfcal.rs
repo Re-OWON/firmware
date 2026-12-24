@@ -690,7 +690,29 @@ impl SelfCal {
         p.point = POINTS + 2 * ch;
         p.corr = *corr;
         p.corr.halves = [HalfMatch::PROBE; 2];
+        // No field of its own (SelfCal's layout sets main's frame, see Reading): a probe is marked by `done` (no
+        // halves step reads it) and keeps the halves in force before it in `left_mc` (end points only).
+        p.done = [true; 2];
+        p.left_mc = [[corr.halves[0].gain, corr.halves[0].trim, corr.halves[1].gain], [corr.halves[1].trim, 0, 0]];
         p
+    }
+
+    /// A probe run (`probe`), not a Self-cal.
+    pub fn is_probe(&self) -> bool {
+        self.point >= POINTS && self.done == [true; 2]
+    }
+
+    /// A probe's channel (0-based).
+    pub fn probe_channel(&self) -> u8 {
+        self.half_channel() as u8
+    }
+
+    /// The correction in force before a probe: `current()` with the halves it had. None for a Self-cal.
+    pub fn probe_back(&self) -> Option<Correction> {
+        let mut c = self.corr;
+        let l = self.left_mc;
+        c.halves = [HalfMatch { gain: l[0][0], trim: l[0][1] }, HalfMatch { gain: l[0][2], trim: l[1][0] }];
+        self.is_probe().then_some(c)
     }
 
     /// One step of a probe run (nothing is traced or stored): Again after the first position, the measured values
@@ -1136,6 +1158,8 @@ mod tests {
     /// gain and trim (unlimited), the Correction it started with is neither changed nor part of the result.
     fn probe_run(master: &Cal, corr: &Correction, ch: u8, range: u8, k: f64, b: f64, seed: &mut u64) -> (Probe, SelfCal) {
         let mut sc = SelfCal::probe(corr, ch, range);
+        assert!(sc.is_probe() && sc.probe_channel() == ch);
+        assert_eq!(sc.probe_back(), Some(*corr));
         for n in 0..2 {
             let s = sc.setup();
             assert_eq!((s.trig_source, s.ch[ch as usize].range, s.ch[1 - ch as usize].on), (ch, range, false));
