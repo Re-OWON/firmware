@@ -82,7 +82,7 @@ pub(crate) fn bar_dumps_render(dir: &Path) {
         let out = frame_dump_text(&img);
         let (txt, png) = (dir.join(format!("bar_{name}.txt")), dir.join(format!("bar_{name}.png")));
         fs::write(&txt, out).unwrap();
-        write_png(&img, &png).unwrap();
+        write_png(&img, &png, 1).unwrap();
         println!("{}", txt.display());
     }
 }

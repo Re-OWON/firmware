@@ -139,7 +139,7 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
             bus: slot(),
             transport: leak([0u8; 512]),
             tmc_state: slot(),
-            cdc_tx: leak(console::TxQueue::new()),
+            cdc_tx: leak(crate::cdc_tx::TxQueue::new()),
         },
         frame: leak(ui::Frame::new()),
         frame_back: leak(ui::Frame::new()),

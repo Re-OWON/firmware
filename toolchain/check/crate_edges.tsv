@@ -20,15 +20,11 @@ console	app	dev
 console	fpga-model	dev
 console	fpgamap	dep
 console	scope-core	dep
-console	scpi	dep
 console	ui	dep
 dmm	scope-core	dep
 drivers	fat	dep
 drivers	sessionguard	dep
 drivers	vendor/usbd-storage-prevent	dep
-filereply	console	dep
-filereply	files	dep
-filereply	fpgamap	dep
 files	dmm	dep
 files	fat	dep
 files	fpga-model	dev
@@ -48,7 +44,6 @@ fw	dmm	dep
 fw	drivers	dep
 fw	drivers	dev
 fw	fat	dep
-fw	filereply	dep
 fw	files	dep
 fw	fpga-model	dev
 fw	fpgamap	dep

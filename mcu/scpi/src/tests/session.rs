@@ -3,7 +3,7 @@
 use super::*;
 
 /// Reply of the session tests: both fw overflow rules (fw/src/tmc.rs ResponseOut: the whole response buffer is
-/// cleared = mark 0; console TxQueue::scpi_reply: back to the mark taken when the run started), then the empty line.
+/// cleared = mark 0; fw cdc_tx::TxQueue::scpi_reply: back to the mark taken when the run started), then the empty line.
 struct Rsink {
     out: Sink,
     mark: usize,

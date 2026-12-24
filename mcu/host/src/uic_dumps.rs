@@ -43,7 +43,7 @@ pub fn menu_after(
     (m, u, last)
 }
 
-/// `menu_after` for the bar-dump and `--menus` scenes: the save-file kind and number (`file`) set first, no event.
+/// `menu_after` for the `--bar-dumps` and `--uic-dumps` scenes: the save-file kind and number (`file`) set first, no event.
 pub fn menu_open(keys: &[Key], file: Option<(u8, u8)>) -> (Menu, UserSettings) {
     let (m, u, _) = menu_after(keys, |u| {
         if let Some((kind, number)) = file {
@@ -182,7 +182,7 @@ pub fn run(dir: &Path) {
     for sc in scenes() {
         let txt = dir.join(format!("uic_{}.txt", sc.name));
         fs::write(&txt, crate::bar_dumps::frame_dump_text(&sc.img)).unwrap();
-        crate::screens::write_png(&sc.img, &dir.join(format!("uic_{}.png", sc.name))).unwrap();
+        crate::screens::write_png(&sc.img, &dir.join(format!("uic_{}.png", sc.name)), 1).unwrap();
         index.push_str(&format!(
             "{}\t{}",
             sc.name,

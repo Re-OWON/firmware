@@ -234,7 +234,7 @@ fn fsck_clean(what: &str, d: &Ram) {
 }
 
 /// The fields of an outcome as one line (a test dump of the files data, not the console line: the mapping onto
-/// console::reply::save is tested in the filereply crate,; the dump follows the SAVE lines recorded at
+/// console::reply::save is tested in fw file_lines; the dump follows the SAVE lines recorded at
 /// 43f683f31 without the `SAVE ` prefix and CRLF).
 fn save_fields(o: &Outcome) -> std::string::String {
     match o.tail {

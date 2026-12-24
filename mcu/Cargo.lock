@@ -62,7 +62,6 @@ dependencies = [
  "fpga-model",
  "fpgamap",
  "scope-core",
- "scpi",
  "ui",
 ]
 
@@ -187,15 +186,6 @@ name = "fat"
 version = "0.1.0"
 
 [[package]]
-name = "filereply"
-version = "0.1.0"
-dependencies = [
- "console",
- "files",
- "fpgamap",
-]
-
-[[package]]
 name = "files"
 version = "0.1.0"
 dependencies = [
@@ -282,7 +272,6 @@ dependencies = [
  "dmm",
  "drivers",
  "fat",
- "filereply",
  "files",
  "fpga-model",
  "fpgamap",

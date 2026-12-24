@@ -4,6 +4,7 @@ mod bar_dumps;
 mod dmm_render;
 mod frame_shot;
 mod gen_render;
+mod json;
 mod raw_record;
 mod read_bar;
 mod scope_cmd;
@@ -28,10 +29,18 @@ fn render(mut draw: impl FnMut(&mut Frame)) -> Box<Image> {
     img
 }
 
-/// One option: the flag, the operands the usage line shows (`<name>` operands are required, the rest optional), how many
-/// are required, and the run (operands after the flag -> exit code). The table `OPTIONS` is the only dispatch.
+/// `text` for the life of the process: the ui structures hold their notes as `&'static str`
+/// (firmware notes are constants), and a run of this tool is a few bytes of notes long.
+pub(crate) fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_string().into_boxed_str())
+}
+
+/// One option: the flag, what it does in one line (`--help`), the operands the usage line shows (`<name>` operands are
+/// required, the rest optional), how many are required, and the run (operands after the flag -> exit code). The table
+/// `OPTIONS` is the only dispatch.
 struct Opt {
     flag: &'static str,
+    help: &'static str,
     operands: &'static str,
     required: usize,
     run: fn(&[String]) -> i32,
@@ -39,9 +48,10 @@ struct Opt {
 
 /// A run that takes one output directory.
 macro_rules! dir_opt {
-    ($flag:expr, $f:path) => {
+    ($flag:expr, $help:expr, $f:path) => {
         Opt {
             flag: $flag,
+            help: $help,
             operands: "<out_dir>",
             required: 1,
             run: |a| {
@@ -53,29 +63,52 @@ macro_rules! dir_opt {
 }
 
 const OPTIONS: [Opt; 15] = [
-    dir_opt!("--product", product_render),
+    dir_opt!(
+        "--product",
+        "the product screens (scope, stopped, menu, About, measurements, GEN, DMM) as product_<name>.png",
+        product_render
+    ),
     // uirender --hor-tag <out_dir>: the HOR cell's acquisition tag, low-pass off / on x unfocused / focused x Sa / Pk / HR x
     // dual / single channel, as `<name>_1x.png` and `<name>_4x.png` (the 4x picture is the nearest-neighbour enlargement).
-    dir_opt!("--hor-tag", hor_tag_render),
+    dir_opt!(
+        "--hor-tag",
+        "the HOR cell's acquisition tag in every combination, <name>_1x.png and <name>_4x.png",
+        hor_tag_render
+    ),
     // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette, skeleton ..),
     // one `<name>.png` each.
-    dir_opt!("--screens", screens_render),
+    dir_opt!(
+        "--screens",
+        "the reference screens of ui::screens::ALL, <name>.png each",
+        screens_render
+    ),
     Opt {
         flag: "--frame",
+        help: "the picture of a FRAME? dump",
         operands: "<dump.txt> <out.png>",
         required: 2,
         run: |a| frame_render(Path::new(&a[0]), Path::new(&a[1])),
     },
     Opt {
         flag: "--read-bar",
+        help: "the four bar slots of a FRAME? dump as one JSON line",
         operands: "<dump.txt>",
         required: 1,
         run: |a| read_bar::run(Path::new(&a[0])),
     },
-    dir_opt!("--bar-dumps", bar_dumps_render),
-    dir_opt!("--uic-dumps", uic_dumps::run),
+    dir_opt!(
+        "--bar-dumps",
+        "the menu bar of the product menus as FRAME? dumps (<name>.txt) and pictures",
+        bar_dumps_render
+    ),
+    dir_opt!(
+        "--uic-dumps",
+        "the menu scenes of the unit checks as dumps, pictures and an index",
+        uic_dumps::run
+    ),
     Opt {
         flag: "--shot",
+        help: "the picture of a SCREENSHOT dump",
         operands: "<dump.txt> <out.png>",
         required: 2,
         run: |a| shot_render(Path::new(&a[0]), Path::new(&a[1])),
@@ -93,6 +126,7 @@ const OPTIONS: [Opt; 15] = [
     // not carry them); drawn over the page as the fw does (red: the reply has no tone, the notes on the GEN page are refusals); `NOTE - -` = none.
     Opt {
         flag: "--gen",
+        help: "the GEN screen after keys and console GEN commands: <out_prefix>.png and .565",
         operands: "<out_prefix> [KEY | GEN=<args> | GENUI=<GENUI? reply> | GENMOD=<GEN MOD? record or text> | NOTE=<NOTE? reply>]...",
         required: 1,
         run: |a| {
@@ -101,8 +135,8 @@ const OPTIONS: [Opt; 15] = [
         },
     },
     // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu closed, no overlay) from the
-    // scope state the fw reads back with the console `SETUP?`, optionally followed by the `SETUP2?` reply (FFT view, REF slots, Mask, Invert / Hold /
-    // Refresh; fixture defaults for what the replies do not carry) and the `SETUP3?` reply (the held states' detail). Each reply is ONE argument, in
+    // scope state the fw reads back with the console `SETUP?`, followed by the `SETUP2?` reply (required: mres, pk, ln1, ln2, cf; FFT view, REF slots, Mask, Invert / Hold /
+    // Refresh; fixture defaults for what the replies do not carry) and the `SETUP3?` reply (the held states' detail; required only while a `ui` flag of the SETUP2? reply is up). Each reply is ONE argument, in
     // either form: the raw record as the fw sends it (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the
     // text the PC decoder `rawrec` makes of it (`SETUP tb 15 ..`; the unit scripts feed that); both forms fill the same
     // `ScopeState` (`raw_record` turns a record into the text, one parser reads both). A cut record (`~` mark), a record with too few / too many
@@ -112,6 +146,7 @@ const OPTIONS: [Opt; 15] = [
     // text slots = the trigger status and the battery / USB icon, which SETUP? does not read back).
     Opt {
         flag: "--scope",
+        help: "the scope page from SETUP? / SETUP2? / SETUP3? replies: <out_prefix>.png and .565",
         operands: "<out_prefix> <SETUP? reply>... [FOCUS <name>] [SET <name> <n>]... (one argument per reply: a text reply as the PC tools rebuild it (`SETUP tb ..`, a note's double space survives) or the raw record as the fw sends it (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`); words are joined by single spaces)",
         required: 2,
         run: scope_run,
@@ -122,6 +157,7 @@ const OPTIONS: [Opt; 15] = [
     // measuring frame, then one that measures nothing) renders the page the fw shows after both.
     Opt {
         flag: "--dmm",
+        help: "the DMM screen after raw frame payloads: <out_prefix>.png",
         operands: "<out_prefix> <hex byte>... [/ <hex byte>...]... [HOLD] [NOTE=<text>]",
         required: 1,
         run: |a| {
@@ -134,19 +170,33 @@ const OPTIONS: [Opt; 15] = [
     // exit 0 = every screen equal.
     Opt {
         flag: "--fresh-check",
+        help: "the product screens against the saved reference pictures, exit 0 = all equal",
         operands: "<out_dir>",
         required: 1,
         run: |a| fresh_check(Path::new(&a[0])),
     },
     // Regenerate the `--fresh-check` reference pictures from today's product render (a deliberate look change).
-    Opt { flag: "--fresh-ref", operands: "", required: 0, run: |_| fresh_ref() },
+    Opt {
+        flag: "--fresh-ref",
+        help: "save today's product screens as the --fresh-check reference pictures",
+        operands: "",
+        required: 0,
+        run: |_| fresh_ref(),
+    },
     // (30h review): the ui crate's layout rects / rows / columns as one JSON object on stdout
     // (`{"look": ..., "rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows / uic_unit.
-    Opt { flag: "--rects", operands: "", required: 0, run: |_| rects_json() },
+    Opt {
+        flag: "--rects",
+        help: "the layout rects of the ui crate as one JSON object on stdout",
+        operands: "",
+        required: 0,
+        run: |_| rects_json(),
+    },
     // uirender --model-bar <spec.txt>: the four tray cells of a spec drawn by ui::tray (the product's cell primitive), as a
     // `F <y> <320 hex codes>` dump on stdout; the host fakes of the unit scripts draw their menu bar with it.
     Opt {
         flag: "--model-bar",
+        help: "the four tray cells of a spec drawn by ui::tray, as an F-row dump on stdout",
         operands: "<spec.txt>",
         required: 1,
         run: |a| model_bar(Path::new(&a[0])),
@@ -196,7 +246,12 @@ fn rects_json() -> i32 {
     let mut first = true;
     ui::rects::entries(&mut |name, v| {
         let nums: Vec<String> = v.iter().map(|n| n.to_string()).collect();
-        out += &format!("{}\n  \"{}\": [{}]", if first { "" } else { "," }, name, nums.join(", "));
+        out += &format!(
+            "{}\n  {}: [{}]",
+            if first { "" } else { "," },
+            json::quote(name),
+            nums.join(", ")
+        );
         first = false;
     });
     println!("{out}\n}}}}");
@@ -219,6 +274,13 @@ fn main() {
         }
     }
     let args: Vec<String> = env::args().collect();
+    if args.get(1).is_some_and(|a| a == "--help") {
+        println!("usage: uirender <option> <operands>");
+        for o in &OPTIONS {
+            println!("  {} {}\n      {}", o.flag, o.operands, o.help);
+        }
+        exit(0);
+    }
     if let Some(opt) = args.get(1).and_then(|a| OPTIONS.iter().find(|o| o.flag == a)) {
         let operands = &args[2..];
         if operands.len() < opt.required {

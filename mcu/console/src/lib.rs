@@ -25,8 +25,7 @@
 //!   Flash   SREAD? S1ID? S1CRC? S1E S1W RELOAD
 //!   Scpi    SCPI
 //! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
-//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules), tx.rs
-//! (`TxQueue` / `ScpiReply`, the CDC transmit queue, kept in this crate on purpose);
+//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules);
 //! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
 //! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
 //! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
@@ -59,7 +58,6 @@ mod args;
 mod gate;
 mod parse;
 pub mod reply;
-mod tx;
 
 use args::*;
 pub use args::{BusWriteTest, GenModCmd, XW_MAX_FRAMES, XwMode};
@@ -68,7 +66,6 @@ pub use gate::{
     shadow_readback_claim,
 };
 use parse::*;
-pub use tx::{ScpiReply, TxQueue};
 
 pub const VERSION: &str = "0.1";
 /// `HANG`: the no-kick spin bound, ms (> the ~19 s FWDGT period; < the 35.8 s DWT wrap at 120 MHz: one u32 cycle span).
@@ -535,7 +532,7 @@ pub enum ShadowCmd {
     /// `MASK?`: the Hold mode, the Mask pass/fail counts and On fail.
     MaskQuery,
     /// `ETS?`: the Acquisition ETS state, filled bins / total, fed and rejected records, the residue histogram
-    /// (`reply::ets_status`).
+    /// (`reply::held::ets_status`).
     EtsQuery,
     /// `SHADOW DEFER <0|1|2>`: A/B switch of the FFT compute scheduling: 0 = no defer, 1 = defer + a compute step every
     /// pass while the pacer wants the next FFT, 2 = defer + every pass only when overdue (default); deferred: the next
@@ -680,10 +677,9 @@ pub enum ScpiCmd {
 }
 
 /// Reply line capacity incl. "\r\n", the one place that states it. The longest reply is `LOOP?`
-/// with every field at its
-/// maximum and the `ev` field: 327 B (tests.rs `replies_fit_a_line`); a larger `Line` pushes the
-/// stack frames of its users over the 1 KB frame gate of the build checks. A longer reply is
-/// split into several queries.
+/// with every field at its maximum (reply/loop_stat.rs `loop_status_record_and_worst_case`); a
+/// larger `Line` pushes the stack frames of its users over the 1 KB frame gate of the build
+/// checks. A longer reply is split into several queries.
 pub const LINE_CAP: usize = 336;
 
 /// RDUMP? page size (codes) and the last page of the deepest record (64K single, deep-depth).

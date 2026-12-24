@@ -44,7 +44,6 @@ version = "0.1.0"
 dependencies = [
  "fpgamap",
  "scope-core",
- "scpi",
  "ui",
 ]
 
@@ -189,10 +188,6 @@ dependencies = [
  "libm",
  "regs",
 ]
-
-[[package]]
-name = "scpi"
-version = "0.1.0"
 
 [[package]]
 name = "simd-adler32"
