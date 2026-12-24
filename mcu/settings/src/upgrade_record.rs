@@ -99,7 +99,8 @@ pub enum Wanted {
 pub enum PageSource {
     /// The flash is read.
     Flash,
-    /// `page` still holds the image of a failed rewrite: it stays the source, the flash is not read.
+    /// `page` still holds the image of a failed rewrite: it stays the source, the flash is not
+    /// read.
     Kept,
 }
 
@@ -129,9 +130,10 @@ impl Plan {
     }
 }
 
-/// What to write to bring the flag to `wanted`. `page` (>= PAGE_BYTES) is the scratch of a `Rewrite`; `source` =
-/// `Kept` when `page` still holds the image of a failed rewrite (the flash page may be erased or damaged).
-/// Err(word 2) = empty log and word 2 is not 0, 1 or erased: unknown bootloader state, nothing to write.
+/// What to write to bring the flag to `wanted`. `page` (>= PAGE_BYTES) is the scratch of a
+/// `Rewrite`; `source` = `Kept` when `page` still holds the image of a failed rewrite (the flash
+/// page may be erased or damaged). Err(word 2) = empty log and word 2 is not 0, 1 or erased:
+/// unknown bootloader state, nothing to write.
 pub fn plan(
     page: &mut [u8],
     source: PageSource,

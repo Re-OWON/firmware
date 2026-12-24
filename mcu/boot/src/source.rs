@@ -4,7 +4,8 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadFault;
 
-/// The user drive, read only: there is no write in this trait, so the update path cannot change the drive.
+/// The user drive, read only: there is no write in this trait, so the update path cannot change the
+/// drive.
 pub trait Source {
     fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ReadFault>;
 }

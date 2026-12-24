@@ -199,17 +199,17 @@ pub extern "C" fn run() -> ! {
         if flash.is_none() {
             flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
         }
-        // The restart after the rescue tries the app again: no count and no watchdog flag left over.
+        // The restart after the rescue tries the app again: no count and no watchdog flag left
+        // over.
         keep_restarts(0);
         p.RCU.rstsck.modify(|_, w| w.rstfc().set_bit());
     }
     no_app(chip, flash, &port_a, p.GPIOB, &p.RCU, clock, block)
 }
 
-/// Nothing to start: no valid app and no usable package. The rescue serves the drive, whatever the app state was;
-/// without it the unit waits with the power held and the power key switches off.
+/// Nothing to start: no valid app and no usable package. The rescue serves the drive, whatever the
+/// app state was; without it the unit waits with the power held and the power key switches off.
 #[inline(always)]
-#[expect(clippy::too_many_arguments, reason = "the hardware the one tail of `run` hands over")]
 fn no_app(
     chip: Hardware,
     flash: Option<SpiFlash>,

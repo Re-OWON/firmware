@@ -125,7 +125,7 @@ impl Source for Drive<'_> {
         if self.fail_from.is_some_and(|from| self.reads > from) {
             return Err(ReadFault);
         }
-        fat::Disk::read(self.disk, address, buf).map_err(|_| ReadFault)
+        fat::Disk::read(self.disk, address, buf).map_err(|()| ReadFault)
     }
 }
 

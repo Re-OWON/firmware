@@ -47,9 +47,9 @@ const TAIL: i32 = crate::interp::TAPS as i32 / 2;
 /// Samples the INTERP source take reads beyond the window's own source on each side; the alignment shift range.
 pub const SPARE: u16 = 4;
 
-/// The lowest INTERP ratio, columns per sample, that `Window::of` gives (one column per output at 150
-/// samples). The display aligns every INTERP window to the crossing: the jitter of a whole-sample
-/// trigger is up to `ratio` columns.
+/// The lowest INTERP ratio, columns per sample, that `Window::of` gives (one column per output at
+/// 150 samples). The display aligns every INTERP window to the crossing: the jitter of a
+/// whole-sample trigger is up to `ratio` columns.
 pub const MIN_RATIO: u16 = 2;
 
 /// Source samples one aligned lane buffers: an INTERP window spans <= 150 samples

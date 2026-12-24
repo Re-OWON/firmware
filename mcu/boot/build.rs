@@ -1,6 +1,6 @@
-//! Writes the link script (the workspace config passes `-Tlink.x`; this crate has no cortex-m-rt, so the file is its own),
-//! the app region of `fw/memory.x` and the installer's payload. That the image is built from project source only is
-//! the code gate's check `inputs`.
+//! Writes the link script (the workspace config passes `-Tlink.x`; this crate has no cortex-m-rt,
+//! so the file is its own), the app region of `fw/memory.x` and the installer's payload. That the
+//! image is built from project source only is the code gate's check `inputs`.
 use std::{
     env, fs,
     path::{Path, PathBuf},
