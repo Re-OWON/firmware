@@ -10,7 +10,7 @@ use std::{string::String, vec::Vec};
 const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
 
 /// Peak-to-peak header name of the active look (the spelling follows the look: workspace feature unification).
-const PKPK: &str = ui::measure_view::TYPE_NAMES[5];
+const PKPK: &str = fpgamap::measure::TYPE_NAMES[5];
 
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap()

@@ -7,10 +7,9 @@ use crate::{FileResult, Lend};
 use core::fmt::Write as _;
 use dmm::{Reading, Variant};
 use fpgamap::csv::fixed;
-use fpgamap::measure::Value;
+use fpgamap::measure::{TYPE_NAMES, Value, chosen};
 use fpgamap::user::{tag_factor, tag_unit};
 use ui::dmm_screen::{range_text, unit_text, value_text};
-use ui::measure_view::chosen;
 
 /// Row interval choices (Save > File > Interval option index) in ms.
 pub const INTERVAL_MS: [u32; 3] = [1_000, 10_000, 60_000];
@@ -23,7 +22,7 @@ pub const ROW_MAX: usize = 128;
 /// Flush at least this often while rows wait (ms); also when the pending buffer cannot take one more row.
 pub const FLUSH_MS: u32 = 10_000;
 
-/// Unit of measure type `k` (ui::menu::MEASURE_TYPES order): Freq Hz, Period / Rise / Fall / +PW / -PW s, levels in
+/// Unit of measure type `k` (`TYPE_NAMES` order): Freq Hz, Period / Rise / Fall / +PW / -PW s, levels in
 /// the unit of `probe` (V, or A for a current probe).
 fn type_unit(k: usize, probe: u16) -> &'static str {
     match k {
@@ -91,7 +90,7 @@ pub fn header(src: Source, interval: usize) -> Row {
     match src {
         Source::Scope { mask, probe, .. } => {
             for (k, _) in chosen(mask) {
-                let _ = write!(r, ",{} ({})", ui::menu::MEASURE_TYPES[k], type_unit(k, probe));
+                let _ = write!(r, ",{} ({})", TYPE_NAMES[k], type_unit(k, probe));
             }
         }
         Source::Dmm => {
