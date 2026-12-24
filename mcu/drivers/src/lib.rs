@@ -1,7 +1,7 @@
 //! The chip drivers the app (`mcu/fw`) and the own bootloader (`mcu/boot`) share: one source, so
 //! both drive the same pins the same way. What differs between the two is a feature (`Cargo.toml`),
-//! never a second copy. Project source only: no build script, no included file (`mcu/boot/build.rs`
-//! checks it).
+//! never a second copy. Project source only: no build script, no included file (the code gate's check
+//! `inputs` holds it).
 #![no_std]
 
 #[cfg(all(feature = "test-support", target_os = "none"))]

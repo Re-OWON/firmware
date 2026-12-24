@@ -1,52 +1,18 @@
-//! Writes the link script (the workspace config passes `-Tlink.x`; this crate has no cortex-m-rt, so the file is its own)
-//! and refuses any build input that is not project source: the bootloader is built without original bootloader bytes.
+//! Writes the link script (the workspace config passes `-Tlink.x`; this crate has no cortex-m-rt, so the file is its own),
+//! the app region of `fw/memory.x` and the installer's payload. That the image is built from project source only is
+//! the code gate's check `inputs`.
 use std::{
     env, fs,
     path::{Path, PathBuf},
 };
 
-/// The reset stub: own source in src/, the only file besides the payload that the image reads by name.
-const RESET_STUB: &str = "src/reset_stub.S";
-
 /// Path of the bootloader image (.bin, variant R) for the feature `install`.
 const PAYLOAD: &str = "REOWON_BOOTLOADER";
-/// The shared chip drivers: compiled into the image, so their source is under the same rule.
-const DRIVERS: &str = "../drivers";
 const BOOTLOADER_LENGTH: &str = "LENGTH = 0x5800";
 /// The linker script of the app: its FLASH line is the one place the app region is set.
 const APP_SCRIPT: &str = "../fw/memory.x";
 /// Bytes after the FLASH region: the app record (src/layout.rs RECORD).
 const RECORD_BYTES: u32 = 16;
-
-/// Every file-reading macro of the sources in `dir` must name an allowed file; `#[path]` is refused.
-fn check_inputs(dir: &Path) {
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.file_name().unwrap().to_str().unwrap().starts_with("tests") {
-            continue; // host tests, not in the image
-        }
-        let text = fs::read_to_string(&path).unwrap();
-        for (number, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap();
-            let at = || format!("{}:{}", path.display(), number + 1);
-            assert!(
-                !code.contains("include_bytes!") && !code.contains(".incbin"),
-                "{}: binary input",
-                at()
-            );
-            if code.contains("include_str!") || code.contains("include!") {
-                let own = code.contains("include_str!(\"reset_stub.S\")");
-                assert!(
-                    own || code.contains("(env!(\"OUT_DIR\"), \"/payload.rs\")")
-                        || code.contains("(env!(\"OUT_DIR\"), \"/app_region.rs\")"),
-                    "{}: input not on the list",
-                    at()
-                );
-            }
-            assert!(!code.contains("#[path"), "{}: module outside its crate", at());
-        }
-    }
-}
 
 /// The bootloader the installer carries, checked and with its CRC-32 (zlib).
 fn write_payload(path: &Path, out: &Path) {
@@ -128,21 +94,7 @@ fn restorer_script(script: &str, app_base: u32) -> String {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=link.x");
-    println!("cargo:rerun-if-changed={RESET_STUB}");
-    println!("cargo:rerun-if-changed={DRIVERS}");
-    check_inputs(Path::new("src"));
-    check_inputs(&Path::new(DRIVERS).join("src"));
-    assert!(
-        !Path::new(DRIVERS).join("build.rs").exists(),
-        "{DRIVERS}: a build script could bring in bytes this check does not see"
-    );
-    let stub = fs::read_to_string(RESET_STUB).unwrap();
-    assert!(
-        !stub.contains(".incbin") && !stub.contains(".include"),
-        "the reset stub reads another file"
-    );
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let (app_base, app_length) = app_flash_region();
