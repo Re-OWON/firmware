@@ -397,7 +397,7 @@ pub fn seg_of(sel: u8, count: u8) -> Text24 {
 pub fn seg_time<W: core::fmt::Write>(w: &mut W, ns: u64) -> core::fmt::Result {
     use crate::text::{PREFIX_READOUT, SiStyle, si};
     use fpgamap::numfmt::Cut;
-    let cut = Cut { digits: 4, round: false, full_int: 4, lo: -2, hi: 0 };
+    let cut = Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0 };
     si(
         w,
         ns.min(i64::MAX as u64) as i64,

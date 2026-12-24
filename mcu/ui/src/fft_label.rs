@@ -417,7 +417,7 @@ fn pk_line<W: Write>(
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use fpgamap::numfmt::Cut;
-    let cut = Cut { digits: digits as u8, round: false, full_int: 3, lo: -1, hi: 2 };
+    let cut = Cut { digits: digits as u8, round: false, full_int: Some(3), lo: -1, hi: 2 };
     si(
         w,
         v.min(i64::MAX as u64) as i64,

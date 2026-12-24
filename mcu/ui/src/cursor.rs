@@ -151,7 +151,7 @@ pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt:
 
 /// The cursor / measure readout style of `eng`: the look's micro.
 const ENG: SiStyle = SiStyle {
-    cut: Cut { digits: 4, round: false, full_int: 3, lo: -4, hi: 3 },
+    cut: Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3 },
     prefix: &crate::text::PREFIX_READOUT,
     zero: crate::text::ZeroStyle::Bare,
 };

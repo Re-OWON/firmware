@@ -475,7 +475,7 @@ fn chrome<W: core::fmt::Write>(
     use crate::text::{SiStyle, si};
     use fpgamap::numfmt::Cut;
     let cut =
-        Cut { digits, round: false, full_int: 0, lo: -4, hi: if unit == "s" { 0 } else { 3 } };
+        Cut { digits, round: false, full_int: None, lo: -4, hi: if unit == "s" { 0 } else { 3 } };
     si(
         w,
         v,
