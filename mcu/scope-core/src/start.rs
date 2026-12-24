@@ -354,7 +354,7 @@ impl Partial {
 
     /// The written samples [lo, hi) of the record of `acq` (0 .. depth): a roll record = its last
     /// `Acq::roll_filled` samples, a cut deep record = `window::cut_samples` clamped to the record (a complete one =
-    /// all of it), a whole record = all of it. The same rule as take::Plan::set_roll_take_len / set_cut.
+    /// all of it), a whole record = all of it. The same rule as take::Plan::set_partial.
     pub fn samples(self, acq: &Acq) -> (u32, u32) {
         let depth = acq.depth.samples();
         match self {
@@ -364,16 +364,6 @@ impl Partial {
                 (lo.clamp(0, hi) as u32, hi as u32)
             }
             Partial::Whole => (0, depth),
-        }
-    }
-
-    /// The measure / FFT plan of the run follows the written part (`take::Plan::set_roll_take_len` /
-    /// `Plan::set_cut`, at the display take's READY; a whole record leaves the plan as it is).
-    pub fn set_plan(self, plan: &mut crate::take::Plan, acq: &Acq) {
-        match self {
-            Partial::Roll { take_len } => plan.set_roll_take_len(acq, take_len),
-            Partial::Cut { .. } => plan.set_cut(acq, self),
-            Partial::Whole => {}
         }
     }
 }

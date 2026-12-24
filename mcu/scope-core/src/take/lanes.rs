@@ -169,7 +169,7 @@ pub struct DecodeTake {
 /// What one shadow run reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
-    /// The display window as written to the FPGA (restored at the end).
+    /// The display window as written to the FPGA; the display take reads `take_window` of it.
     pub display: Window,
     /// Samples per channel of the held record (Depth::samples).
     pub depth: u32,

@@ -54,7 +54,7 @@ impl Traffic {
                     return;
                 }
                 Step::WaitReady if !placed => {
-                    part.set_plan(&mut plan, acq);
+                    plan.set_partial(acq, part);
                     placed = true;
                 }
                 Step::Pop { lanes, first, count, .. } => {
