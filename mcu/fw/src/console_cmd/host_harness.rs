@@ -15,7 +15,7 @@ use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime, usb,
 };
-use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScpiCmd, ScreenCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -306,9 +306,10 @@ impl Harness {
             | Action::Screen(
                 ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery,
             )
+            | Action::Flash(FlashCmd::Spi1Crc(..))
             | Action::Scpi(ScpiCmd::Line) => {}
             _ => panic!(
-                "harness: line {text:?} is not routed (KEY, GEN, GEN?, GENUI?, NOTE?, CALIB?, SCPI)"
+                "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? S1CRC? SCPI)"
             ),
         }
     }
@@ -1074,6 +1075,20 @@ mod tests {
         let length = u32::from_le_bytes([reply[4], reply[5], reply[6], reply[7]]) as usize;
         let text = core::str::from_utf8(&reply[HEADER..HEADER + length]).unwrap();
         assert!(!text.trim().is_empty() && text.trim() == console.trim(), "{text:?} {console:?}");
+    }
+
+    /// `S1CRC?` answers a range inside the chip and refuses one that ends beyond it (FWB-102):
+    /// a CRC over bytes the chip does not have must not look like a valid reply.
+    #[test]
+    fn fwhost_s1crc_refuses_a_range_past_the_chip_end() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let zeros = fpgamap::crc::crc32(0, &[0; 256]);
+        assert_eq!(h.line("S1CRC? 1FFF00 100").trim(), format!("%S1CRC {zeros:x}"));
+        assert_eq!(h.line("S1CRC? 200000 0").trim(), "%S1CRC 0");
+        assert_eq!(h.line("S1CRC? 1FFF00 101").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? 200000 1").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? FFFFFFFF 2").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? 0 400001").trim(), "ERR len > 400000", "the old refusal");
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
