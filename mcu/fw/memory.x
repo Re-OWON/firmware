@@ -342,8 +342,8 @@ SECTIONS
 /* HOT-ALLOWLIST-BEGIN
    <dmm::stats::Stats>::values
    <scope_core::decode_job::DecodeJob>::page
+   <scope_core::fft_peaks::PeakTable>::row
    <ui::gen_screen::preview::PreviewCache>::fill
-   hds307s_fw::pass::screen::seg_sync::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>
    scope_core::decode_menu::entry_text_s7::<scope_core::text::Text<24: usize>>
    scope_core::decode_menu::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::draw
