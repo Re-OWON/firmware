@@ -19,8 +19,9 @@ section "Install and way back".
 
 1. **Make room.** Connect the scope to the PC. If the drive does not show up: System key, F4 (next page), F1, pick MSC.
    Copy off what you want to keep. The scope writes a backup file of about 56 KB on the drive and needs that much free,
-   unbroken space. The safe way: delete all files, or format the drive from the PC (file system as it is now). A format
-   erases the scope's saved settings and recordings.
+   unbroken space. The safe way: delete all files on the drive. If the scope later says that it cannot use the drive, or the
+   room is still missing, format the drive from the PC with the file system and the allocation size it offers (quick
+   format). A delete or a format erases the scope's saved settings and recordings.
 2. **Copy two files** to the drive: `Scope.upp` and `REOWON.UPP`. Eject the drive on the PC. Keep your own second copy of
    both files on the PC: the scope deletes `Scope.upp` while it installs, also when it refuses it.
 3. **Arm the update.** On the scope: System key, System, then Upgrade (on the second page of that menu). Confirm as the

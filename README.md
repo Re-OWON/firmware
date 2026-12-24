@@ -13,6 +13,8 @@ relative to this directory.
 | `toolchain/` | the few tools that the builds above call | |
 | `scripts/` | `check-no-vendor.sh`, a guard for commits | |
 
+To put the firmware on a scope, and to go back to the original one: [docs/INSTALL.md](docs/INSTALL.md).
+
 ## Quick start
 
 Five steps for the FPGA, in the order of the flow; the commands and the table of fork addresses are in

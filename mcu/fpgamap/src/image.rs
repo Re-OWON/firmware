@@ -3,7 +3,7 @@
 //! Bundle: one FPGA image + one app, always
 //! together. SPI1 layout: slot A = the one image at offset 0, configured by power-on (docs/18: power-on always loads
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an on-request target only
-//! (A/B tests later, default stays A): console `RELOAD B`. No jump record (0x0D0000 stays erased).
+//! (A/B tests later, default stays A): console `RELOAD B`. No jump record of ours: the app never programs the block 0x0D0000 (docs/18); a unit that got one in the stock era still carries it.
 //! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/multiboot.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
 //! 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
 //! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =

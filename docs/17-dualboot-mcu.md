@@ -96,6 +96,59 @@ in `mcu/boot/src/layout.rs`; its update file is described in `mcu/boot/src/stock
 - It brings up no USB device: a unit whose application fails before USB needs SWD.
 - The status page and the calibration master lie at the same addresses for both bootloaders.
 
+## Install and way back
+
+For the user: [INSTALL.md](INSTALL.md). Here the order of the flash operations and the windows in which a power cut needs a
+repair tool. Source: `mcu/boot/src/install.rs`, `restore.rs`, `swap.rs`, `stock_backup.rs`, `stock_package.rs`.
+
+Install. The release `Scope.upp` is a file in the format of the original firmware whose app is the installer (variant R of
+our bootloader as payload, linked at 0x0800C800). The original bootloader flashes it. Each stage in order:
+
+1. Original bootloader: reads the status page, clears the update flag, checks the file (CRC, model tag, version, section CRC),
+   erases 0x0800C800-0x0807CFFF, writes the installer, rewrites 0x0807D800-0x0807FFFF from RAM, deletes `Scope.upp`, jumps.
+2. Installer, start: the payload CRC; then, unless page 0 already holds the installer's own vector words, the CRC of the
+   first 0x8004 bytes of the flash against the one known original bootloader. No match = refused, nothing written.
+3. Installer, backup: `1:/STOCKBL.BIN` = header (0x14 B) + 0x08000000-0x0800C7FF + the status page, written to a file of
+   contiguous clusters (53,268 B), read back and checked. A whole file that is there already stays. No room, a directory
+   of that name, or a read-only file of it = refused.
+4. Installer, swap (`swap::replace`): every page of the new content is read once before the first erase; interim page 0
+   (stack pointer + reset vector of the installer only); pages 1-11 (0x08000800-0x08005FFF), a page that holds its content
+   already is left alone; final page 0 (vector words last); reset. The status page is not touched.
+5. Our bootloader: no valid app, so it installs the app part of `REOWON.UPP` at 0x08006000 (this overwrites the installer;
+   the app record last). The app part is chapter "What the bootloader does".
+6. App: the FPGA part (docs/18): battery floor, slot B first when it holds no image of ours, then slot A, CRC, delete
+   `REOWON.UPP`, power off.
+
+Way back. `RESTORE.UPP` is a `REOWON.UPP` whose app is the restorer, running from 0x08008800 (the gap the original
+bootloader never uses). Our bootloader installs it as an app, the restorer starts:
+
+1. Refused before any erase: no whole `STOCKBL.BIN` of a known bootloader, or no good `Scope.upp` of the original format
+   (CRC, title, an app section that fits below the status page).
+2. Swap with 17 pages: interim page 0, pages 1-16 (0x08000800-0x080087FF) from the backup, the status page from the backup
+   with the update flag set (the flag word last), final page 0, reset.
+3. The original bootloader installs the vendor's `Scope.upp` as in install stage 1.
+
+Windows. Anything not in the table is repeated from the file or the backup at the next power-on (a cut leaves an
+interim page 0, an invalid app record, an unset flag, or a file that `open` refuses).
+
+| Window | Address range | When | Cut leaves | Repair |
+|---|---|---|---|---|
+| W1 original flasher | 0x0800C800-0x0807CFFF | flag already clear, until the app is written; install stage 1 and way back stage 3 (the vendor's app is long) | half an app, no flag | SWD |
+| W2 original rewrite | 0x0807D800-0x0807FFFF (5 pages) | end of the original flasher, same in both | identity or factory calibration lost; the scope has no copy | SWD and your own dump |
+| W3 page 0, interim and final | 0x08000000-0x080007FF | from the erase of page 0 until its reset vector is written; twice per direction, about 0.1 s each | no reset vector | SWD |
+| W4 FPGA slot A | SPI1 0x000000-0x0BFFFF | from the first erase to the matching CRC (docs/18) | no FPGA image; MCU code cannot repair it (an unconfigured FPGA disturbs the bus, the MCU has no PROGRAMN) | flash clip or FPGA JTAG |
+
+W1 and W2 are the original bootloader's own code: every vendor update has them. The installer keeps W1 short (a small app).
+The status page is erased whole when the flag changes, so a cut there loses its words 0 and 3; the backup holds them and the
+restorer writes them back.
+
+Abort path. Every refusal of the installer and the restorer leaves the flash below its own start as it was and attaches
+the USB rescue drive (`rescue.rs`, built in the swap variants). The host copies a vendor `Scope.upp` there; after 3 s of
+quiet the program arms the original bootloader's flag (`stock_package::update`) and resets, and the original bootloader
+installs that file: the unit is back on the original firmware, or the installer runs again. The original bootloader deletes
+a file that it refuses, so the user keeps a second copy. The drive needs 14 free clusters in a row (53,268 B at 4 KB) for
+the backup; INSTALL.md says it as delete files or format.
+
 ## Status page: the update flag as a log
 
 Arming and disarming program one erased flash word each, so no erase can be cut and words 0 to 3 (CRC, flag, gate
