@@ -5,14 +5,13 @@ use super::{
     MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP, Status,
     Suspended, TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
 };
-use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use fpgamap::acq::{TIMEBASES, tb_ns};
 use fpgamap::channel::ChannelId;
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::measure::{self, Kind, Value};
 use fpgamap::user;
-use scpi::{Call, Dec, Error, Node, Response, Stop, system_error_next};
+use scpi::{Call, Dec, Error, Node, Response, Scale, Stop, system_error_next};
 use ui::menu::{SETTINGS, Setting};
 
 // ---- channels ----
@@ -96,7 +95,10 @@ pub(super) fn offset_query(
 pub(super) fn offset_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let div = call.params.number_unit("DIV")?;
     call.params.done()?;
-    i.edit_user(|u| u.ch[c].pos = div.ratio(PX_PER_DIV as u64, 0, 1, POS_SPAN as u64) as i32)
+    i.edit_user(|u| {
+        u.ch[c].pos =
+            div.ratio(Scale { num: PX_PER_DIV as u64, ..Scale::ONE }, POS_SPAN as u64) as i32
+    })
 }
 
 static PROBE_CHILDREN: [[Node<Instrument>; 1]; 2] =
@@ -147,7 +149,7 @@ fn hor_offset_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(
 fn hor_offset_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let div = call.params.number_unit("DIV")?;
     call.params.done()?;
-    let ps = div.ratio(tb_ps(i) as u64, 0, 1, i64::MAX as u64);
+    let ps = div.ratio(Scale { num: tb_ps(i) as u64, ..Scale::ONE }, i64::MAX as u64);
     i.edit_user(|u| u.h_pos_ps = ps)
 }
 
@@ -282,7 +284,8 @@ fn level_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let volts = call.params.scaled(&[tip_unit(i, i.user().trig_channel())])?;
     call.params.done()?;
     let uv = i.tip_vdiv_uv(i.user().trig_channel());
-    i.edit_user(|u| u.trig_level_px = volts.ratio(PX_PER_DIV as u64, 6, uv, 1_000_000) as i32)
+    let px = Scale { num: PX_PER_DIV as u64, pow10: 6, den: uv };
+    i.edit_user(|u| u.trig_level_px = volts.ratio(px, 1_000_000) as i32)
 }
 
 const TRIG_TYPE: &[&str] = &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "SERial"];
@@ -550,12 +553,10 @@ fn brightness_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(
 fn brightness_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let pct = call.params.number_unit("%")?;
     call.params.done()?;
-    if pct.cmp_value(Dec::int(5)) == Ordering::Less
-        || pct.cmp_value(Dec::int(105)) != Ordering::Less
-    {
+    if pct < Dec::int(5) || pct >= Dec::int(105) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
-    i.set_menu(Setting::Brightness, (pct.ratio(1, -1, 1, 100) - 1).clamp(0, 9) as u8)?;
+    i.set_menu(Setting::Brightness, (pct.ratio(Scale::pow10(-1), 100) - 1).clamp(0, 9) as u8)?;
     Ok(())
 }
 

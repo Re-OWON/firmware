@@ -11,7 +11,8 @@ use crate::{Error, keyword_matches};
 
 /// Decimal numeric value `(-1)^neg x mant x 10^exp`, exact: the parameter path has no binary floating point (the f64
 /// soft-float routines it pulled in cost 3.5 KB of flash). Up to 19 significant digits (`decimal_value`).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Compared by value: 1e1 = 10, -0 = 0.
+#[derive(Debug, Clone, Copy)]
 pub struct Dec {
     pub neg: bool,
     pub mant: u64,
@@ -51,15 +52,56 @@ fn div_round(n: u128, d: u128) -> u128 {
     q + u128::from(r >= d - r)
 }
 
+impl Ord for Dec {
+    #[inline]
+    fn cmp(&self, o: &Dec) -> Ordering {
+        self.order(o)
+    }
+}
+
+impl PartialOrd for Dec {
+    #[inline]
+    fn partial_cmp(&self, o: &Dec) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+impl PartialEq for Dec {
+    fn eq(&self, o: &Dec) -> bool {
+        self.cmp(o) == Ordering::Equal
+    }
+}
+
+impl Eq for Dec {}
+
+/// What a parameter is multiplied by to give counts: `num x 10^pow10 / den` (num < 2^63).
+#[derive(Debug, Clone, Copy)]
+pub struct Scale {
+    pub num: u64,
+    pub pow10: i32,
+    /// Never 0 (0 counts as 1): the callers' V/div table and probe factors have no 0.
+    pub den: u64,
+}
+
+impl Scale {
+    /// The value itself.
+    pub const ONE: Scale = Scale::pow10(0);
+
+    /// `10^k`.
+    pub const fn pow10(k: i32) -> Scale {
+        Scale { num: 1, pow10: k, den: 1 }
+    }
+}
+
 impl Dec {
     /// The integer `v`.
     pub const fn int(v: i64) -> Dec {
         Dec { neg: v < 0, mant: v.unsigned_abs(), exp: 0 }
     }
 
-    /// Exact numeric order (-0 = 0).
-    pub fn cmp_value(self, o: Dec) -> Ordering {
-        let sign = |d: Dec| {
+    /// `cmp`: exact numeric order (-0 = 0). Inherent, so that the fw links it with the other cold code.
+    fn order(&self, o: &Dec) -> Ordering {
+        let sign = |d: &Dec| {
             if d.mant == 0 {
                 0
             } else if d.neg {
@@ -80,12 +122,12 @@ impl Dec {
         if sa < 0 { m.reverse() } else { m }
     }
 
-    /// `self x num x 10^k / den` rounded half away from zero (488.2 7.7.2.4), saturated to +-`cap`
-    /// (den > 0, num < 2^63, cap <= i64::MAX, cap x den < 2^64).
-    pub fn ratio(self, num: u64, k: i32, den: u64, cap: u64) -> i64 {
-        let mut n = u128::from(self.mant) * u128::from(num); // < 2^127
-        let mut d = u128::from(den.max(1));
-        let e = self.exp.saturating_add(k);
+    /// `self x scale` rounded half away from zero (488.2 7.7.2.4), saturated to +-`cap`
+    /// (cap <= i64::MAX, cap x den < 2^64).
+    pub fn ratio(self, scale: Scale, cap: u64) -> i64 {
+        let mut n = u128::from(self.mant) * u128::from(scale.num); // < 2^127
+        let mut d = u128::from(scale.den.max(1));
+        let e = self.exp.saturating_add(scale.pow10);
         let mut steps = e.unsigned_abs();
         // 10^e goes into n (e > 0) or d (e < 0); stop once the result is known to be the cap (n >= cap x d) or 0.
         while steps > 0 && n != 0 {
@@ -288,7 +330,8 @@ impl<'a> Params<'a> {
     /// Required numeric item without suffix rounded to the nearest integer (488.2 7.7.2.4 rounding); -222 outside i32.
     pub fn integer(&mut self) -> Result<i32, Error> {
         // the 2^32 cap is outside i32 on both sides
-        i32::try_from(self.number()?.ratio(1, 0, 1, 1 << 32)).map_err(|_| Error::DATA_OUT_OF_RANGE)
+        i32::try_from(self.number()?.ratio(Scale::ONE, 1 << 32))
+            .map_err(|_| Error::DATA_OUT_OF_RANGE)
     }
 
     /// Required item that must be one of `choices` (SCPI notation, short or long form): its index;
@@ -323,7 +366,7 @@ impl<'a> Params<'a> {
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("ON") => Ok(true),
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("OFF") => Ok(false),
             Param::Mnemonic(_) => Err(Error::ILLEGAL_PARAMETER_VALUE),
-            Param::Number { value, suffix: "" } => Ok(value.ratio(1, 0, 1, 1) != 0),
+            Param::Number { value, suffix: "" } => Ok(value.ratio(Scale::ONE, 1) != 0),
             Param::Number { .. } => Err(Error::ILLEGAL_PARAMETER_VALUE),
             _ => Err(Error::DATA_TYPE),
         }

@@ -903,7 +903,7 @@ fn device_clear_drops_suspension() {
     assert_eq!((out.0.len(), t.d.scale), (0, 0.0));
 }
 
-// Dec::ratio against host u128 division (exact rational rounded half away from zero), and Dec::cmp_value against the
+// Dec::ratio against host u128 division (exact rational rounded half away from zero), and the order of Dec against the
 // rational order.
 #[test]
 fn dec_ratio_and_order_exact() {
@@ -932,7 +932,7 @@ fn dec_ratio_and_order_exact() {
         };
         let q = ((2 * n + dd) / (2 * dd)).min(u128::from(cap)) as i64;
         assert_eq!(
-            d.ratio(num, k, den, cap),
+            d.ratio(Scale { num, pow10: k, den }, cap),
             if neg { -q } else { q },
             "{d:?} x {num} e{k} / {den} cap {cap}"
         );
@@ -947,8 +947,18 @@ fn dec_ratio_and_order_exact() {
             let m = i128::from(v.mant) * 10i128.pow((v.exp - base) as u32);
             if v.neg { -m } else { m }
         };
-        assert_eq!(d.cmp_value(o), val(d).cmp(&val(o)), "{d:?} vs {o:?}");
+        assert_eq!(d.cmp(&o), val(d).cmp(&val(o)), "{d:?} vs {o:?}");
     }
+}
+
+/// Two spellings of one number are equal, and the operators order as the numbers do.
+#[test]
+fn dec_compares_by_value() {
+    let dec = |neg, mant, exp| Dec { neg, mant, exp };
+    assert_eq!(dec(false, 1, 1), dec(false, 10, 0));
+    assert_eq!(dec(true, 0, 3), Dec::int(0), "-0");
+    assert_ne!(dec(true, 1, 0), dec(false, 1, 0));
+    assert!(dec(true, 2, 0) < dec(true, 15, -1) && Dec::int(5) >= dec(false, 50, -1));
 }
 
 /// A suffix on a plain number, integer or boolean is -224 and changes nothing (`LOAD 1k` is not 1
