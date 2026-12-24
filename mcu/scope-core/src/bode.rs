@@ -32,7 +32,10 @@ pub const SETTLE: u8 = 2;
 /// Fresh updates after a point's step without a counted value: the point is a gap.
 pub const GIVE_UP: u8 = 12;
 /// Trace columns of the plot.
-const COLS: u16 = 300;
+const COLS: u16 = {
+    assert!(crate::window::COLS <= u16::MAX as u32);
+    crate::window::COLS as u16
+};
 
 /// Frequency of point `i` of `n` (uHz): start x (stop / start)^(i / (n - 1)), as start x exp(t ln(stop / start)): the
 /// exp / log pair is shared with the GEN arb math, so the sweep pulls no powf (and with it no software sqrt) into the image.
