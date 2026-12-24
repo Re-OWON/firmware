@@ -14,7 +14,8 @@
 //   0..4 magic "NSET", 4..6 format version (LE), 6..8 menu value count M, 8..12 seq (LE), 12 slot
 //   bitmap (bit i = S(i+1) saved), 13.. current state, then S1..S8 (an empty slot = zero bytes),
 //   then CRC-32 (IEEE, LE) of bytes 0..that point.
-//   State = Setup (SETUP_LEN bytes, see `encode_setup`) + the M menu option indices.
+//   State = Setup (SETUP_LEN bytes, see `encode_setup`) + the M menu option indices. The menu values
+//   own every setting they hold; the setup bytes repeat it (see `State`).
 //   From CAL_AT on: the blocks (module `blocks`), each with its own CRC.
 // Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every setup field in range;
 // a menu value is not judged) with the newest seq (wrapping compare) wins; none valid = defaults.
@@ -155,8 +156,13 @@ pub fn stored_phase_for(stored: Option<CapPhase>, loaded: PhaseKey) -> Stored {
     }
 }
 
-/// What the user set: the instrument setup + the menu option indices (ui::menu values, M = ui::menu::SETTINGS) + the
-/// chosen measurement types (ui::menu measures mask; the loader's Menu::set_measures drops bits past the known types).
+/// What the user set: the instrument setup + the menu option indices (ui::menu values, M =
+/// ui::menu::SETTINGS) + the chosen measurement types (ui::menu measures mask; the loader's
+/// Menu::set_measures drops bits past the known types).
+///
+/// A setting of a menu is in both: channel on, coupling and bandwidth, depth and the trigger but
+/// its level. The menu value is its owner. The copy in `setup` is range-checked and no loader puts
+/// it in force: `App::new` and `App::load_state` (app/src/command.rs) derive it from the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State<const M: usize> {
     pub setup: Setup,
