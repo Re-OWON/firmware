@@ -10,7 +10,8 @@ use crate::focus::{MenuChoices, coerce_depth, fft_depth};
 use crate::start::Setup;
 
 /// The acquisition choices of the menu values (shared by the key path and the SCPI tree).
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
+// cold: runs per key press, SCPI message or settings load, never per pass
+#[cfg_attr(target_os = "none", optimize(size))]
 pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
     let get = |s: Setting| values[s as usize];
     use crate::acq::{Depth, Slope};
@@ -69,7 +70,8 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
 /// meaning): digits 0..2,
 /// with ID Ext also digits 3..7 (29 bits); 0 unless the Mode is Serial (the Setup keeps one
 /// Edge-identical trigger for every other mode, so a changed nibble restarts nothing there).
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
+// cold: runs per key press, SCPI message or settings load, never per pass
+#[cfg_attr(target_os = "none", optimize(size))]
 pub fn serial_value(values: &[u8; SETTINGS]) -> u32 {
     use Setting as S;
     if values[S::TriggerType as usize] != crate::acq::TrigKind::Serial as u8 {
@@ -180,7 +182,8 @@ pub fn put_choices(s: &mut Setup, m: &MenuChoices) {
     s.depth = if m.fft_on {
         fft_depth(m.fft_size)
     } else {
-        coerce_depth(m.on, m.depth, m.mode.is_peak()) // the menu layers coerce their value first; a guard for any other path
+        // the menu layers coerce their value first; a guard for any other path
+        coerce_depth(m.on, m.depth, m.mode.is_peak())
     };
     s.trig_source = m.trig_source & 1;
     s.slope = m.slope;
