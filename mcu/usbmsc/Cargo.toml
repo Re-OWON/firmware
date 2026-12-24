@@ -1,0 +1,22 @@
+[package]
+name = "usbmsc"
+version.workspace = true
+edition.workspace = true
+publish = false
+license = "MIT"
+description = "USB Mass Storage class (SCSI over Bulk-Only Transport) for usb-device, derived from usbd-storage 4.0.0 (MIT, apohrebniak): PREVENT ALLOW MEDIUM REMOVAL arrives as ScsiCommand::PreventAllowRemoval { prevent }; a WRITE that fails early sends its status with its last data packet (see README.md). Used by hds307s-fw, hds307s-boot (rescue) and usbd (tests). Host tests: cargo test -p usbmsc --target x86_64-unknown-linux-gnu"
+
+[features]
+bbb = []
+default = []
+scsi = []
+
+[dependencies.num_enum]
+version = "0.6"
+default-features = false
+
+[dependencies.usb-device]
+version = "0.3"
+
+[lints]
+workspace = true

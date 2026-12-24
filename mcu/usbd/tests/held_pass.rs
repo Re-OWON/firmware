@@ -1,5 +1,5 @@
 //! Passes that hold the main loop for seconds (console `SHADOW?` compare, 3.59 s on the unit)
-//! against a host that reads one 4 KiB block of the drive (usbd-storage 4.0.0) and then resets the
+//! against a host that reads one 4 KiB block of the drive (usbmsc) and then resets the
 //! port. The pass is the fw's: `device.poll`, the console command, one step of the drive command.
 //! `served` = the command also does both every `SERVE_US` (fw console_cmd/screen.rs
 //! `HeldUsb::serve`).
@@ -11,8 +11,8 @@ use model::fw::{
 };
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 use usbd::ToggleReset;
-use usbd_storage::subclass::scsi::Scsi;
-use usbd_storage::transport::bbb::BulkOnly;
+use usbmsc::subclass::scsi::Scsi;
+use usbmsc::transport::bbb::BulkOnly;
 
 const VARIANT: Variant = Variant {
     setup: SetupWhileRxPending::AcceptUnflagged,

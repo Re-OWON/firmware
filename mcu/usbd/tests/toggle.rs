@@ -1,7 +1,7 @@
 //! Data toggles of the bulk endpoints (register model with DTOG bits and a host that keeps its own toggle):
 //! - CLEAR_FEATURE(ENDPOINT_HALT) and SET_CONFIGURATION put the toggle back to DATA0 (`usbd::ToggleReset`); without the
 //!   class the next packet after an odd count is lost as a repeat (the `without_the_class_*` controls);
-//! - a normal unstall of an endpoint that is not halted (usbd-storage does it after every command status) keeps it;
+//! - a normal unstall of an endpoint that is not halted (usbmsc does it after every command status) keeps it;
 //! - endpoint 0 is not touched by either request.
 
 mod model;
@@ -115,7 +115,7 @@ fn without_the_class_the_first_packet_after_the_halt_is_lost() {
 fn unstall_of_a_running_endpoint_keeps_the_toggle() {
     let (mut fw, mut class, mut toggles) = boot();
     one_packet_each_way(&mut fw, &mut class, &mut toggles);
-    // usbd-storage: unstall() on both endpoints after every command status
+    // usbmsc: unstall() on both endpoints after every command status
     class.out.unstall();
     class.inp.unstall();
     assert_eq!(fw.model().device_toggles(OUT_EP), (true, true));

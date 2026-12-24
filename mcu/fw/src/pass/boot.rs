@@ -17,7 +17,7 @@ use core::ptr::addr_of_mut;
 use files::refs::RefIo;
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder};
 use usbd_serial::SerialPort;
-use usbd_storage::subclass::scsi::Scsi;
+use usbmsc::subclass::scsi::Scsi;
 
 /// Writes the owner slot `$slot` (a `&'static mut MaybeUninit<$ty>` out of `take_owners()`) field
 /// by field, each value built straight into its slot, and yields `&'static mut $ty`. Optional

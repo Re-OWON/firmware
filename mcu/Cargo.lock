@@ -133,7 +133,7 @@ dependencies = [
  "gd32f3",
  "sessionguard",
  "usb-device",
- "usbd-storage-prevent",
+ "usbmsc",
 ]
 
 [[package]]
@@ -257,7 +257,7 @@ dependencies = [
  "settings",
  "usb-device",
  "usbd",
- "usbd-storage-prevent",
+ "usbmsc",
 ]
 
 [[package]]
@@ -283,7 +283,7 @@ dependencies = [
  "usb-device",
  "usbd",
  "usbd-serial",
- "usbd-storage-prevent",
+ "usbmsc",
  "usbtmc",
 ]
 
@@ -495,7 +495,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "usb-device",
- "usbd-storage-prevent",
+ "usbmsc",
 ]
 
 [[package]]
@@ -511,8 +511,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "usbd-storage-prevent"
-version = "4.0.0"
+name = "usbmsc"
+version = "0.1.0"
 dependencies = [
  "num_enum",
  "usb-device",
