@@ -729,7 +729,8 @@ fn dec_ratio_and_order_exact() {
     }
 }
 
-/// A suffix on a plain number, integer or boolean is -224 and changes nothing (`LOAD 1k` was 1 ohm).
+/// A suffix on a plain number, integer or boolean is -224 and changes nothing (`LOAD 1k` is not 1
+/// ohm).
 #[test]
 fn suffix_on_plain_items_is_an_error() {
     let mut t = T::new();

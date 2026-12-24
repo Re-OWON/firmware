@@ -120,8 +120,9 @@ fn session_device_clear_drops_only_own_suspension() {
     assert_eq!(t.errors(), Vec::<i16>::new());
 }
 
-/// Overflow of an execute: the transport drops its output (its rule) and writes the empty line, -400 is queued,
-/// the message ended (the outputs of the former fw tmc.rs `ended` + caller and the console's inline copy).
+/// Overflow of an execute: the transport drops its output (its rule) and writes the empty line,
+/// -400 is queued, the message ended (the outputs of the transport's `ended` + caller and the
+/// console's inline copy).
 #[test]
 fn session_overflow_on_execute() {
     // USBTMC rule: the whole buffer
