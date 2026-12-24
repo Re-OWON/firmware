@@ -3,7 +3,7 @@ use crate::console_cmd::probe::image_loaded;
 use crate::pass::acq::image_loaded_start;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::{image_features, load_image};
-use crate::pass::selfcal::selfcal_cancel;
+use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, UsbState, Work};
 use crate::{Hw, acquire, fpga_reload, gpio, msc, spi_flash, spi1_flash};
@@ -62,7 +62,8 @@ pub(crate) fn reload_image(
     // the shadow run ends before acq_setup is replaced by the restart below (its restore needs the setup and the old image)
     scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
     // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
-    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+    // before the restart
+    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
     if ui.sleeptest.active() {
         crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);

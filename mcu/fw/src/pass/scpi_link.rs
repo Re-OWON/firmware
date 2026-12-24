@@ -1,5 +1,5 @@
 //! SCPI link: `scpi_sync` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
-use crate::pass::selfcal::key_cancels_selfcal;
+use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, UiState, UsbState};
 use crate::{acquire, instrument, shadow};
 
@@ -98,7 +98,7 @@ pub(crate) fn scpi_apply(
     if !i.has_pending() {
         return None;
     }
-    key_cancels_selfcal(acq, ui, &files.saver.saved.selfcal, fpga);
+    selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
     let mode_before = acq.app.mode();
     // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset (host-tested)
     let done = {

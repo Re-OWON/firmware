@@ -2,7 +2,7 @@
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::{fft_view_apply, key_name, key_press};
 use crate::pass::screen::fft_label;
-use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel};
+use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{
     AcqState, FileState, Pass, PowerState, Store, Time, UiState, UsbState, Work,
 };
@@ -25,17 +25,20 @@ pub(super) fn console_keys(
     let Work { acq, ui, usb, files, .. } = &mut *w;
     match cmd {
         // A console key = a panel key (including the Self-cal cancel of the panel path).
-        KeyCmd::Key(key)
-            if key_cancels_selfcal(acq, ui, &files.saver.saved.selfcal, &mut hw.fpga) =>
-        {
-            out.say(reply::key_cancel(key_name(key)));
-        }
         // the same keyrep path as a held key (press, arrow repeats x1/x5/x25), released after hold_ms
         KeyCmd::KeyHold(key, hold_ms) => {
             let ok = ui.console_hold.start(key, hold_ms, ms);
             out.say(reply::key_hold(key_name(key), hold_ms, ok));
         }
-        KeyCmd::Key(key) => key_reply(out, hw, w, power, key, ms),
+        KeyCmd::Key(key) => {
+            let cancelled =
+                selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
+            if cancelled {
+                out.say(reply::key_cancel(key_name(key)));
+            } else {
+                key_reply(out, hw, w, power, key, ms);
+            }
+        }
         KeyCmd::Acquire(tb) => acquire_reply(out, hw, acq, ui, files, tb),
         KeyCmd::Measure(ch) => measure_reply(out, acq, ch),
         KeyCmd::FftQuery => fft_query_reply(out, acq),
@@ -77,7 +80,8 @@ fn acquire_reply(
         // a new timebase re-clamps h position + level like a key change
         app::controls::clamp_ranges(&mut setup, acq.acquire.engine.trig_means());
     }
-    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+    // before the restart
+    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // the user Setup when it started; a running autoset ends
     let (app, mut ports) = acq.app_view(&mut hw.fpga);
     let outcome = app.start(app::command::Start::Acquire(setup), &mut ports);

@@ -5,7 +5,7 @@ use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiSta
 use crate::pass::timers::brightness;
 use crate::{Hw, acquire, clock, display, dma, msc, shadow, shot_io};
 
-/// Band render + upload time per pass (target: pass max <= 30 ms). Predictive (ui::Sweep::step): a further band
+/// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
 /// yet: the slowest band of this sweep) is <= this budget; at least one band per pass, so a band slower than the
 /// budget = one pass of its own.

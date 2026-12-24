@@ -74,8 +74,11 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     let Work { acq, ui, usb, files, pending } = &mut *w;
     let mut kick = time.kick();
     let clock = time.clock;
+    // passes of a running screenshot / CSV file save = in the LOOP? exception set 'save' (the settings saver
+    // is counted by its write/error counters below); read before the Drive holds the disk
+    let exempt = crate::task::list(acq.app.selfcal(), files, &usb.disk).exempt();
+    let mut drive = store.drive(&mut kick, &mut usb.disk);
     if files.ref_io.save_waiting() {
-        let mut drive = store.drive(&mut kick, &mut usb.disk);
         let acq_setup = *acq.app.acq_setup();
         if let Some(end) = files.ref_io.poll_save(
             &acq.shadow,
@@ -93,25 +96,13 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             pending.loop_exempt = true; // a file write (as a settings save)
         }
     }
-    mask_band_step(
-        acq.shadow.hold(),
-        &mut files.ref_io,
-        &mut store.drive(&mut kick, &mut usb.disk),
-        fpga,
-    );
-    files.saver.poll(ms, false, &mut store.drive(&mut kick, &mut usb.disk));
+    mask_band_step(acq.shadow.hold(), &mut files.ref_io, &mut drive, fpga);
+    files.saver.poll(ms, false, &mut drive);
     setting_put_end(ui, files, ms);
-    // passes of a running screenshot / CSV file save = in the LOOP? exception set 'save' (the settings saver
-    // is counted by its write/error counters above)
-    if crate::task::list(acq.app.selfcal(), files, &usb.disk).exempt() {
+    if exempt {
         pending.loop_exempt = true;
     }
-    if let Some(o) = files.shot.poll(
-        fpga,
-        ms,
-        |us| clock.wait_us(us),
-        &mut store.drive(&mut kick, &mut usb.disk),
-    ) {
+    if let Some(o) = files.shot.poll(fpga, ms, |us| clock.wait_us(us), &mut drive) {
         acq.acquire.engine.shot_release(fpga);
         crate::console_cmd::push_save_line(usb.cdc_tx, &o);
         file_result_note(ui, ms, o.note, o.name);
@@ -121,7 +112,7 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if let Some(o) = files.csv.poll(
         fpga,
         ms,
-        &mut store.drive(&mut kick, &mut usb.disk),
+        &mut drive,
         acq.app.acq_setup().as_ref(),
         &acq.acquire.engine.record(),
     ) {
@@ -129,18 +120,12 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         file_result_note(ui, ms, o.note, o.name);
         ui.redraw.request();
     }
-    let o = files.decode_csv.poll(&mut store.drive(&mut kick, &mut usb.disk), acq.decode, ms);
-    export_end(o, ui, usb, ms);
-    let o = files.bode_csv.poll(
-        &mut store.drive(&mut kick, &mut usb.disk),
-        acq.shadow.hold(),
-        acq.app.bode(),
-        ms,
-    );
-    export_end(o, ui, usb, ms);
-    let o =
-        files.fft_csv.poll(&mut store.drive(&mut kick, &mut usb.disk), acq.shadow.fft_traces(), ms);
-    export_end(o, ui, usb, ms);
+    let o = files.decode_csv.poll(&mut drive, acq.decode, ms);
+    export_end(o, ui, usb.cdc_tx, ms);
+    let o = files.bode_csv.poll(&mut drive, acq.shadow.hold(), acq.app.bode(), ms);
+    export_end(o, ui, usb.cdc_tx, ms);
+    let o = files.fft_csv.poll(&mut drive, acq.shadow.fft_traces(), ms);
+    export_end(o, ui, usb.cdc_tx, ms);
     drop(kick);
     if w.files.log.active() {
         log_step(hw, w, ms);
@@ -389,9 +374,14 @@ fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 
 /// A fixed-row export (decode / Bode / FFT CSV) request or pass that ended: the SAVE line, the note, a redraw.
 #[inline(never)]
-pub(crate) fn export_end(o: Option<files::Outcome>, ui: &mut UiState, usb: &mut UsbState, ms: u32) {
+pub(crate) fn export_end(
+    o: Option<files::Outcome>,
+    ui: &mut UiState,
+    tx: &mut crate::cdc_tx::TxQueue,
+    ms: u32,
+) {
     if let Some(o) = o {
-        crate::console_cmd::push_save_line(usb.cdc_tx, &o);
+        crate::console_cmd::push_save_line(tx, &o);
         file_result_note(ui, ms, o.note, o.name);
         ui.redraw.request();
     }

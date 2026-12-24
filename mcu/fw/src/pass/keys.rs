@@ -4,7 +4,7 @@ use crate::pass::image::about_close;
 use crate::pass::menu_effects::{MenuEffects, menu_effects};
 use crate::pass::notes::{file_result_note, note_show, shot_mark};
 use crate::pass::screen::{FrameState, Glass, screen_view, screenshot_flash, task_percent};
-use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel, selfcal_end, table_state_set};
+use crate::pass::selfcal::{CancelCause, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{
     AcqState, FileState, Io, Mode, Pass, PowerState, Store, Time, UiState, UsbState, Work,
 };
@@ -114,7 +114,8 @@ fn recall_setup(
     // Reference > Display = what is shown, not the recalled value
     let user = acq.app.load_state(st, |u| files.ref_io.sync_menu(u), &acq.shadow, means);
     if acq.app.acq_setup().is_some() {
-        selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+        // before the restart
+        selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     }
     let (app, mut ports) = acq.app_view(&mut *fpga);
     let _ = app.apply(app::command::Command::Recall(user), &mut ports); // restarts a running acquisition
@@ -137,7 +138,7 @@ pub(crate) fn fft_view_apply(
         app.console_fft_view(&mut ports, &mut ui.menu, view)
     };
     if changed {
-        selfcal_cancel(fpga, acq, ui, stored);
+        selfcal_cancel(fpga, acq, ui, stored, CancelCause::Restart);
         let (app, mut ports) = acq.app_view(&mut *fpga);
         let _ = app.apply(app::command::Command::UserChanged, &mut ports);
         // the console FFT path ends a running autoset (no second restart: the change already restarted)
@@ -234,7 +235,7 @@ fn keys_press_run(
     ms: u32,
 ) {
     // a key during a Self-cal run only cancels it (consumed).
-    if key_cancels_selfcal(w.acq, w.ui, &w.files.saver.saved.selfcal, &mut hw.fpga) {
+    if selfcal_cancel(&mut hw.fpga, w.acq, w.ui, &w.files.saver.saved.selfcal, CancelCause::Key) {
         return;
     }
     let exempt = key_press(hw, w, press, true, battery_force, ms).2;
@@ -468,17 +469,13 @@ fn fft_export(
         acq.shadow.fft_traces(),
         ms,
     );
-    super::files::export_end(o, ui, usb, ms);
+    super::files::export_end(o, ui, usb.cdc_tx, ms);
     ui.redraw.request();
 }
 
 /// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport): the arrows move the table cursor within the done page's total,
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
-#[expect(
-    clippy::match_same_arms,
-    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-)]
 fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
     use fpgamap::decode_table::Move;
     use ui::menu::Act;
@@ -487,22 +484,23 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
         // the file text comes from the job's pages (files::decode_csv); a note at once only when it cannot start
         let options = acq.app.settings().decode();
         let o = files.decode_csv.request(acq.decode, options, acq.app.acq_setup().as_ref(), ms);
-        super::files::export_end(o, ui, usb, ms);
+        super::files::export_end(o, ui, usb.cdc_tx, ms);
         ui.redraw.request();
         return;
     }
     if a == Act::BodeExport {
         let o = files.bode_csv.request(acq.app.bode(), acq.shadow.hold(), ms);
-        super::files::export_end(o, ui, usb, ms);
+        super::files::export_end(o, ui, usb.cdc_tx, ms);
         ui.redraw.request();
         return;
     }
+    // None = the jump key; every other act is not a list act (the dispatcher passes all acts)
     let step = match a {
-        Act::ListUp => Move::Up,
-        Act::ListDown => Move::Down,
-        Act::ListPageUp => Move::PageUp,
-        Act::ListPageDown => Move::PageDown,
-        Act::ListJump => Move::Down,
+        Act::ListUp => Some(Move::Up),
+        Act::ListDown => Some(Move::Down),
+        Act::ListPageUp => Some(Move::PageUp),
+        Act::ListPageDown => Some(Move::PageDown),
+        Act::ListJump => None,
         _ => return,
     };
     let cursor = ui.menu.list_cursor();
@@ -513,13 +511,15 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
     else {
         return;
     };
-    if a == Act::ListJump {
-        if let Some(sample) = jump {
+    match (step, jump) {
+        (Some(step), _) => {
+            ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(cursor.moved(step, total)));
+        }
+        (None, Some(sample)) => {
             let (app, mut ports) = acq.app_view(&mut *fpga);
             let _ = app.list_jump(&mut ports, sample);
         }
-    } else {
-        ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(cursor.moved(step, total)));
+        (None, None) => {}
     }
     ui.redraw.request();
 }

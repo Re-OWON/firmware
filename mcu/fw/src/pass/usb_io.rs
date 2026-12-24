@@ -46,8 +46,15 @@ pub(crate) fn pass_usb_service(
     decode_start(usb, ui, ms);
     // a CHn? query suspended its message; the changes before it are applied (above), so the record is
     // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
-    if let Some(ch) = usb.instrument.screen_request.take() {
+    if usb.instrument.screen_request.is_some() {
         acq.shadow.abort(&mut *fpga); // a host read-out preempts the shadow (take.rs abort; B4 Failed)
+        screen_start(fpga, acq, usb, ms);
+    }
+}
+
+/// Starts the wait of the CHn? the message suspended on (`Instrument::screen_request`), if any.
+fn screen_start(fpga: &mut impl fpgamap::Bus, acq: &AcqState, usb: &mut UsbState, ms: u32) {
+    if let Some(ch) = usb.instrument.screen_request.take() {
         usb.screen_wait.start(
             fpga,
             acq.app.acq_setup().as_ref(),
@@ -190,15 +197,6 @@ fn usb_resume_read(
         usb.screen_wait.reply_done(); // the reply read the codes: the Screen claim's buffer is free
         scpi_after(usb, ui, acq, files, ms, fpga);
         decode_start(usb, ui, ms);
-        if let Some(ch) = usb.instrument.screen_request.take() {
-            usb.screen_wait.start(
-                fpga,
-                acq.app.acq_setup().as_ref(),
-                acq.acquire.engine.record(),
-                ms,
-                ch,
-                crate::readout::get(),
-            ); // the next CHn? of the same message
-        }
+        screen_start(fpga, acq, usb, ms); // the next CHn? of the same message
     }
 }

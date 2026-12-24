@@ -20,36 +20,40 @@ impl crate::task::Task for SelfCalState {
     }
 }
 
-/// Any key (panel or console KEY) cancels a running Self-cal; the key is consumed, the stored correction stays
-/// and the user's acquisition restarts. Returns whether a run was cancelled.
-pub(crate) fn key_cancels_selfcal(
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    stored: &Option<fpgamap::selfcal::Correction>,
-    fpga: &mut impl fpgamap::Bus,
-) -> bool {
-    note_key_clears(&mut ui.note);
-    let (app, mut ports) = acq.app_view(&mut *fpga);
-    if !app.selfcal_key_cancel(&mut ports, stored) {
-        return false;
-    }
-    selfcal_note(ui, SelfCalNote::Cancelled);
-    ui.redraw.request();
-    true
+/// What ends a running Self-cal through `selfcal_cancel`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CancelCause {
+    /// Any key (panel or console KEY): the key is consumed, the note line is cleared first.
+    Key,
+    /// A console / recall restart: the caller restarts the acquisition itself.
+    Restart,
 }
 
-/// A console / recall restart ends a running Self-cal: the stored correction back in RAM
-/// before the caller's restart, note Cancel. No run = no change.
+/// Ends a running Self-cal: the stored correction back in RAM, note Cancel; a key also
+/// restarts the user's acquisition (`App::selfcal_key_cancel`). No run = no change.
+/// Returns whether a run was cancelled.
 pub(crate) fn selfcal_cancel(
     bus: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     ui: &mut UiState,
     stored: &Option<fpgamap::selfcal::Correction>,
-) {
-    let (app, mut ports) = acq.app_view(&mut *bus);
-    if app.selfcal_cancel(&mut ports, stored) {
-        selfcal_note(ui, SelfCalNote::Cancelled);
+    cause: CancelCause,
+) -> bool {
+    if cause == CancelCause::Key {
+        note_key_clears(&mut ui.note);
     }
+    let (app, mut ports) = acq.app_view(&mut *bus);
+    let cancelled = match cause {
+        CancelCause::Key => app.selfcal_key_cancel(&mut ports, stored),
+        CancelCause::Restart => app.selfcal_cancel(&mut ports, stored),
+    };
+    if cancelled {
+        selfcal_note(ui, SelfCalNote::Cancelled);
+        if cause == CancelCause::Key {
+            ui.redraw.request();
+        }
+    }
+    cancelled
 }
 
 /// After a run: the stored correction in force, the user's acquisition back, the note on the menu item.
