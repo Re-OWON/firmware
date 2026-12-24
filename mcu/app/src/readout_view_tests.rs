@@ -1,5 +1,9 @@
 use super::*;
-use fpgamap::{meas_stream::LevelResult, measure::StatsRaw};
+use fpgamap::{
+    meas_stream::LevelResult,
+    measure::StatsRaw,
+    spans::{EMPTY, SPAN_COLS},
+};
 
 fn levels(n: u32) -> LevelResult {
     LevelResult {
@@ -34,39 +38,23 @@ fn settings(mask: u16, source: u8, math: u8) -> UserSettings {
     s.set_measures(mask);
     s
 }
-const MAX: u16 = 1 << 4;
-const MEAN: u16 = 1 << 6;
 
-struct Shown(ReadoutShown);
-impl std::ops::Deref for Shown {
-    type Target = ReadoutShown;
-    fn deref(&self) -> &ReadoutShown {
-        &self.0
+/// The measures mask of these kinds (bit = `Kind::index`).
+const fn mask(kinds: &[Kind]) -> u16 {
+    let mut m = 0;
+    let mut i = 0;
+    while i < kinds.len() {
+        m |= 1 << kinds[i].index();
+        i += 1;
     }
+    m
 }
-impl std::ops::DerefMut for Shown {
-    fn deref_mut(&mut self) -> &mut ReadoutShown {
-        &mut self.0
-    }
-}
-impl Shown {
-    fn new() -> Shown {
-        Shown(ReadoutShown {
-            meas_values: (0, [Some(Value::Uv(7)); Kind::COUNT]),
-            ..ReadoutShown::new()
-        })
-    }
-    fn tick(
-        &mut self,
-        s: &UserSettings,
-        ml: &[Option<Update>; 2],
-        mt: Option<&MeasShadow>,
-        setup: &Setup,
-        ms: u32,
-        fresh: bool,
-    ) {
-        self.0.readout(s, ml, mt, setup, ms, fresh);
-    }
+const MAX: u16 = mask(&[Kind::Max]);
+const MEAN: u16 = mask(&[Kind::Mean]);
+
+/// A readout whose stored values are all a marker, so a refreshed kind shows.
+fn shown() -> ReadoutShown {
+    ReadoutShown { meas_values: (0, [Some(Value::Uv(7)); Kind::COUNT]), ..ReadoutShown::new() }
 }
 
 #[test]
@@ -98,13 +86,13 @@ fn channel_source_reads_its_meas_last_while_on() {
 #[test]
 fn stats_push_only_on_fresh_with_all_kinds() {
     let (s, ml, st) = (setup(true, true), [update(10, 0), None], settings(MAX, 0, 0));
-    let mut sh = Shown::new();
-    sh.tick(&st, &ml, None, &s, 0, false);
+    let mut sh = shown();
+    sh.readout(&st, &ml, None, &s, 0, false);
     assert!(
         (0..Kind::COUNT).all(|k| sh.meas_stats.kind(k).count == 0),
         "no push without a fresh run"
     );
-    sh.tick(&st, &ml, None, &s, 0, true);
+    sh.readout(&st, &ml, None, &s, 0, true);
     for kind in Kind::ALL {
         let k = kind.index();
         assert_eq!(
@@ -114,10 +102,10 @@ fn stats_push_only_on_fresh_with_all_kinds() {
         );
     }
     assert_eq!(sh.meas_stats.kind(Kind::Max.index()).count, 1);
-    sh.tick(&st, &[None, None], None, &s, 0, true);
+    sh.readout(&st, &[None, None], None, &s, 0, true);
     let k = sh.meas_stats.kind(Kind::Max.index());
     assert_eq!((k.count, k.cur), (1, None), "no value: cur cleared, not counted");
-    sh.tick(&settings(MAX, 1, 0), &ml, None, &s, 0, true);
+    sh.readout(&settings(MAX, 1, 0), &ml, None, &s, 0, true);
     assert_eq!(
         sh.meas_stats.kind(Kind::Max.index()).count,
         0,
@@ -128,9 +116,9 @@ fn stats_push_only_on_fresh_with_all_kinds() {
 #[test]
 fn math_source_values_follow_the_math_item() {
     let (s, t) = (setup(true, true), math_take(10));
-    let (mut with, mut without) = (Shown::new(), Shown::new());
-    with.tick(&settings(MAX, 2, 1), &[None, None], Some(&t), &s, 500, true);
-    without.tick(&settings(MAX, 2, 0), &[None, None], Some(&t), &s, 500, true);
+    let (mut with, mut without) = (shown(), shown());
+    with.readout(&settings(MAX, 2, 1), &[None, None], Some(&t), &s, 500, true);
+    without.readout(&settings(MAX, 2, 0), &[None, None], Some(&t), &s, 500, true);
     assert_eq!(with.meas_stats.kind(Kind::Max.index()).count, 1);
     assert_eq!(
         without.meas_stats.kind(Kind::Max.index()).count,
@@ -145,15 +133,15 @@ fn math_source_values_follow_the_math_item() {
 #[test]
 fn show_latch_every_500_ms_while_something_is_shown() {
     let (s, ml) = (setup(true, true), [update(10, 0), None]);
-    let mut sh = Shown::new();
-    sh.tick(&settings(0, 0, 0), &ml, None, &s, 10_000, true);
+    let mut sh = shown();
+    sh.readout(&settings(0, 0, 0), &ml, None, &s, 10_000, true);
     assert_eq!(sh.meas_shown_at, 0, "nothing chosen, no Trend: no latch");
     let st = settings(MAX, 0, 0);
-    sh.tick(&st, &ml, None, &s, 499, true);
+    sh.readout(&st, &ml, None, &s, 499, true);
     assert_eq!(sh.meas_shown_at, 0);
-    sh.tick(&st, &ml, None, &s, 500, true);
+    sh.readout(&st, &ml, None, &s, 500, true);
     let latched = sh.meas_stats.shown_stamp();
-    sh.tick(&st, &ml, None, &s, 999, true);
+    sh.readout(&st, &ml, None, &s, 999, true);
     assert_eq!(
         (sh.meas_shown_at, sh.meas_stats.shown_stamp()),
         (500, latched),
@@ -161,16 +149,16 @@ fn show_latch_every_500_ms_while_something_is_shown() {
     );
     let mut tr = settings(0, 0, 0);
     tr.set_trend(true);
-    sh.tick(&tr, &ml, None, &s, 1000, false);
+    sh.readout(&tr, &ml, None, &s, 1000, false);
     assert_eq!(
         (sh.meas_shown_at, sh.meas_stats.shown_stamp() != latched),
         (1000, true),
         "the Trend alone latches"
     );
     sh.meas_shown_at = u32::MAX - 100;
-    sh.tick(&st, &ml, None, &s, 398, false);
+    sh.readout(&st, &ml, None, &s, 398, false);
     assert_eq!(sh.meas_shown_at, u32::MAX - 100, "wraps with the ms counter");
-    sh.tick(&st, &ml, None, &s, 399, false);
+    sh.readout(&st, &ml, None, &s, 399, false);
     assert_eq!(sh.meas_shown_at, 399);
 }
 
@@ -178,8 +166,8 @@ fn show_latch_every_500_ms_while_something_is_shown() {
 fn chosen_kinds_only_are_stored() {
     let (s, ml) = (setup(true, true), [update(10, 0), None]);
     let st = settings(MAX | MEAN, 0, 0);
-    let mut sh = Shown::new();
-    sh.tick(&st, &ml, None, &s, 500, false);
+    let mut sh = shown();
+    sh.readout(&st, &ml, None, &s, 500, false);
     assert_eq!(sh.meas_values.0, 0);
     for kind in Kind::ALL {
         let k = kind.index();
@@ -190,7 +178,10 @@ fn chosen_kinds_only_are_stored() {
         };
         assert_eq!(sh.meas_values.1[k], want, "kind {k}");
     }
-    sh.tick(&settings(MAX, 0, 0), &[None, None], None, &s, 1000, false);
+    // literals (1 V/div = 40 mV per code): max 30 codes, mean 5 codes
+    assert_eq!(sh.meas_values.1[Kind::Max.index()], Some(Value::Uv(1_200_000)));
+    assert_eq!(sh.meas_values.1[Kind::Mean.index()], Some(Value::Uv(200_000)));
+    sh.readout(&settings(MAX, 0, 0), &[None, None], None, &s, 1000, false);
     assert_eq!(
         sh.meas_values.1[Kind::Max.index()],
         None,
@@ -202,29 +193,31 @@ fn chosen_kinds_only_are_stored() {
 #[test]
 fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
     let (s, ml) = (setup(true, true), [update(10, 0), None]);
-    let mut sh = Shown::new();
+    let mut sh = shown();
     sh.log_mask = MAX | MEAN;
-    sh.tick(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
+    sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
     assert_eq!(
         sh.meas_values.1[Kind::Mean.index()],
         measure::source_value(0, ml[0].as_ref(), &s, None, Kind::Mean),
         "logged kind"
     );
-    sh.tick(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, false);
+    assert_eq!(sh.meas_values.1[Kind::Mean.index()], Some(Value::Uv(200_000)), "logged kind, literal");
+    sh.readout(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, false);
     assert_eq!(
         sh.meas_values.1[Kind::Max.index()],
         measure::source_value(0, update(20, 0).as_ref(), &s, None, Kind::Max),
         "readout Off"
     );
+    assert_eq!(sh.meas_values.1[Kind::Max.index()], Some(Value::Uv(1_200_000)), "readout Off, literal");
 }
 
 #[test]
 fn a_source_change_drops_the_values_of_the_old_source() {
     let (s, ml) = (setup(true, true), [update(10, 0), update(30, 0)]);
-    let mut sh = Shown::new();
-    sh.tick(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
+    let mut sh = shown();
+    sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
     assert!(sh.meas_values.1[Kind::Max.index()].is_some());
-    sh.tick(&settings(MEAN, 1, 0), &ml, None, &s, 1000, false);
+    sh.readout(&settings(MEAN, 1, 0), &ml, None, &s, 1000, false);
     assert_eq!(sh.meas_values.0, 1);
     assert_eq!(
         sh.meas_values.1[Kind::Max.index()],
@@ -307,8 +300,16 @@ fn trend_restart_range_and_gating() {
     assert_eq!(off.trend_points().count(), 0, "not the Trend owner");
     let mut none = settings(0, 0, 0);
     none.set_trend(true);
+    let drawn = |h: &Hold| {
+        let mut lane = [EMPTY; SPAN_COLS];
+        h.draw_trend(&mut lane);
+        lane.iter().any(|s| *s != EMPTY)
+    };
+    assert!(drawn(&h), "a range from the statistics: the trace is drawn");
     trend(&mut h, &one, &none, true);
     assert_eq!(h.trend_points().count(), 1, "nothing chosen: no push (the range is cleared)");
+    assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [5000], "the point stays");
+    assert!(!drawn(&h), "no range: nothing drawn");
 }
 
 #[test]
