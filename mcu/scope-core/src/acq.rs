@@ -261,9 +261,41 @@ impl AcqMode {
         AcqMode::ALL.iter().copied().find(|v| v.name() == name)
     }
 
-    /// Peak.
+    /// The mode is Peak.
     pub const fn is_peak(self) -> bool {
         matches!(self, AcqMode::Peak)
+    }
+}
+
+/// The Acquisition menu option; its number is the option index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum AcqChoice {
+    Sample,
+    Peak,
+    HiRes,
+    /// Equivalent-time sampling (`hold_ets`).
+    Ets,
+}
+
+impl AcqChoice {
+    /// The option of index `v`; an index past the last option = Sample.
+    pub const fn of(v: u8) -> AcqChoice {
+        match v {
+            1 => AcqChoice::Peak,
+            2 => AcqChoice::HiRes,
+            3 => AcqChoice::Ets,
+            _ => AcqChoice::Sample,
+        }
+    }
+
+    /// The mode the FPGA runs with: ETS runs as Sample.
+    pub const fn mode(self) -> AcqMode {
+        match self {
+            AcqChoice::Sample | AcqChoice::Ets => AcqMode::Sample,
+            AcqChoice::Peak => AcqMode::Peak,
+            AcqChoice::HiRes => AcqMode::HiRes,
+        }
     }
 }
 

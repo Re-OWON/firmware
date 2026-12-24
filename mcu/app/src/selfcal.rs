@@ -641,8 +641,7 @@ impl App {
             gen,
         });
         // the first record waits for the Auto timeout like the first step of a Self-cal point
-        let first = fpgamap::autoset::AUTO_TIMEOUT_MS + fpgamap::autoset::SETTLE_UPDATE_MS;
-        if self.gain_apply(ports, ms, first as u32) {
+        if self.gain_apply(ports, ms, fpgamap::autoset::FIRST_UPDATE_MS) {
             return GainAnswer::Run;
         }
         self.selfcal = SelfCalState::Idle;
