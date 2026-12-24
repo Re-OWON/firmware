@@ -3135,3 +3135,45 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
         "Unsafe drive\nRestarts as a USB drive for check disk\nor format on a PC. TABLE.BIN is not\nprotected there. Power key: off."
     );
 }
+
+/// Writes the review renders of the Restore item, both panels and the boot note when HDS_RENDER_DIR is set (PPM; the
+/// caller converts them to PNG).
+#[test]
+fn write_restore_renders_when_asked() {
+    let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };
+    let scene = |act_slot: Option<(u8, u32)>, note: Option<(&str, crate::note::Tone)>, name: &str| {
+        let mut m = Menu::new();
+        m.user.set_table_restore(true);
+        m.key(Key::System, 0);
+        m.key(Key::F4, 10);
+        if let Some((slot, at)) = act_slot {
+            m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot as usize], at);
+        }
+        let n = note.map(|(t, tone)| crate::note::Note::showing(t, tone));
+        let img = crate::tests::image(|f| {
+            crate::main_screen::draw(f, &crate::main_screen::REFERENCE_VIEW);
+            crate::menu::draw(f, &crate::menu::view(&m, &m.user, 0));
+            if let Some(n) = &n {
+                n.draw(f);
+            }
+        });
+        crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
+    };
+    scene(None, Some(("TABLE.BIN changed: System 2/2 > Restore", crate::note::Tone::Hint)), "restore_item_and_note");
+    scene(Some((2, 20)), None, "restore_panel");
+    // the Unsafe drive panel: System > System page, F4 armed
+    let mut m = Menu::new();
+    m.key(Key::System, 0);
+    m.key(Key::F2, 10);
+    m.key(Key::F4, 20);
+    let img = crate::tests::image(|f| {
+        crate::main_screen::draw(f, &crate::main_screen::REFERENCE_VIEW);
+        crate::menu::draw(f, &crate::menu::view(&m, &m.user, 0));
+    });
+    crate::tests::write_ppm(&img, &std::format!("{dir}/unsafe_panel.ppm"));
+    let img = crate::tests::image(|f| {
+        crate::main_screen::draw(f, &crate::main_screen::REFERENCE_VIEW);
+        crate::note::Note::showing("Drive not usable: System > System > Unsafe", crate::note::Tone::Error).draw(f);
+    });
+    crate::tests::write_ppm(&img, &std::format!("{dir}/nostore_note.ppm"));
+}
