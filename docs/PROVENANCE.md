@@ -93,7 +93,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | measures of the small and medium typeface (heights, stem, digit width); the glyphs are drawn from these numbers only | `ui/faces/README.md`, `FACE_S`, `FACE_M` |
 | 80 pixel pitch of the soft-key boxes | `ui/src/softkeys.rs`, `box_cols` |
 | one main screen read back from the original device, as the settings of a test view | `ui/src/main_screen.rs`, `REFERENCE_VIEW` |
-| menu tree, key map and generator menu, after the public manual. Two items (refresh rate, USB mode) are left out | `ui/src/menu/mod.rs`, `ui/src/menu/defs.rs`, `ui/src/cursor.rs`, `ui/src/gen_screen.rs` |
+| menu tree, key map and generator menu, after the public manual. Two items (refresh rate, USB mode) are left out | `ui/src/menu/mod.rs`, `ui/src/menu/defs.rs`, `ui/src/cursor.rs`, `ui/src/gen_screen.rs`, `ui/src/gen_screen/rows.rs` |
 | choices for backlight time, dimming and power-off time | `app/src/timers.rs`, `BACKLIGHT_MS`, `DIM_MS`, `SHUTDOWN_MS` |
 
 ### Storage
