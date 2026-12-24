@@ -86,6 +86,23 @@ pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &Po
     }
 }
 
+/// Writes SYSTEM/TABLE.BIN if it is missing or differs (`settings::table::keep`), looks the write guard up again and reports
+/// the changed drive to the PC. Returns what the drive then holds; an error = the drive was not free, nothing done.
+#[cfg(table_guard)]
+#[allow(dead_code)] // the confirm menu will call it; until then the host test does
+#[inline(never)] // cold; the drive walk must not lie on the caller's frame
+#[cfg_attr(target_os = "none", optimize(size))]
+pub fn restore_table(
+    flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), disk: &mut msc::Disk<'_>, calibration: &[u8; settings::calib::LEN],
+) -> Result<settings::table::State, NotLent> {
+    let (state, guard) = Drive::new(flash, port, kick, disk).lend(|d, buf| {
+        d.medium_changed();
+        (settings::table::keep(d, buf, calibration, true), fat::TableGuard::find(d))
+    })?;
+    disk.renew_table_guard(guard);
+    Ok(state)
+}
+
 /// The host-tested file saves (files crate) see the Drive through files::Lend (the inherent methods above).
 impl files::Lend for Drive<'_, '_> {
     fn present(&self) -> bool {

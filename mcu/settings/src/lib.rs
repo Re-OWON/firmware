@@ -34,6 +34,7 @@
 pub mod crash_count;
 pub mod calib;
 pub mod nref;
+pub mod table;
 pub mod update_file;
 pub mod upgrade_record;
 
@@ -828,8 +829,8 @@ fn content_crc(copy: &Sector, n: usize) -> u32 {
         ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11) ^ crc32(0, &copy[HG_AT..HG_AT + HG_PAYLOAD]).rotate_left(17)
 }
 
-/// The fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN, CALIB.BIN): one open (mount, find, create at boot) and one
-/// refind (the host changed the drive), shared by `Store`, `nref::RefStore` and `calib::keep`.
+/// The fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN, CALIB.BIN, TABLE.BIN): one open (mount, find, create at boot) and one
+/// refind (the host changed the drive), shared by `Store`, `nref::RefStore`, `calib::keep` and `table::keep`.
 pub(crate) mod fixed_file {
     use super::{Error, DIR};
     use fat::{Disk, Entry, Sector, Volume, SECTOR};
@@ -839,31 +840,31 @@ pub(crate) mod fixed_file {
         !e.is_dir() && e.size == len
     }
 
-    /// Mount the drive and open `path` (= DIR/`name`); with `create` (boot, before USB starts only) make DIR and the
-    /// file when absent: `len` bytes, every cluster zeroed.
+    /// Mount the drive and open `path` (= DIR/`name`); with `create` (boot, before USB starts, or with the drive
+    /// lent) make DIR and the file when absent: `len` bytes, every cluster filled with that byte.
     pub(crate) fn open<D: Disk>(
         disk: &mut D,
         buf: &mut Sector,
         path: &str,
         name: &str,
         len: u32,
-        create: bool,
+        create: Option<u8>,
     ) -> Result<(Volume, Entry), Error<D::Error>> {
         let vol = Volume::mount(disk)?;
         let entry = match vol.lookup(disk, path)? {
             Some(e) => e,
-            None if create => {
+            None => {
+                let Some(fill) = create else { return Err(Error::Fat(fat::Error::NotFound)) };
                 if vol.lookup(disk, DIR)?.is_none() {
                     vol.mkdir(disk, buf, "", DIR)?;
                 }
                 let e = vol.create_len(disk, buf, DIR, name, len)?;
-                buf.fill(0);
+                buf.fill(fill);
                 for i in 0..len.div_ceil(SECTOR as u32) {
                     vol.write_cluster(disk, path, &e, i, buf)?;
                 }
                 e
             }
-            None => return Err(Error::Fat(fat::Error::NotFound)),
         };
         if !usable(&entry, len) {
             return Err(Error::BadFile);
@@ -914,7 +915,7 @@ impl Store {
         master: u32,
         out: &mut Saved<M>,
     ) -> Result<(Store, Found), Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, COPIES * SECTOR as u32, create)?;
+        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, COPIES * SECTOR as u32, create.then_some(0))?;
         let mut store = Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master };
         let found = store.scan(disk, buf, Some(out))?;
         Ok((store, found))

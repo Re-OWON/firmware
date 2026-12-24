@@ -25,7 +25,7 @@ impl RefStore {
     /// when absent (every cluster zeroed = every slot empty). A file of another size or a directory = BadFile (never
     /// written).
     pub fn open<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<RefStore, Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, (SLOTS * SECTOR) as u32, create)?;
+        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, (SLOTS * SECTOR) as u32, create.then_some(0))?;
         Ok(RefStore { vol, entry })
     }
 

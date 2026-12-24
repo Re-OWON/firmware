@@ -106,6 +106,13 @@ impl<'b> Disk<'b> {
         self.replug = false;
     }
 
+    /// The guard after the app itself wrote the file. The latch stays: a PC that was refused still holds blocks of the drive
+    /// as it wanted it.
+    #[cfg(table_guard)]
+    pub fn renew_table_guard(&mut self, guard: Option<fat::TableGuard>) {
+        self.guard = guard;
+    }
+
     /// The latch is set: every PC write fails until the guard is armed again.
     #[cfg(table_guard)]
     pub fn pc_writes_stopped(&self) -> bool {

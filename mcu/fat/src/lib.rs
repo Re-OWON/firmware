@@ -502,20 +502,19 @@ impl Volume {
         }
     }
 
-    /// Delete root file `name` (a new CSV export replaces the old file). Only a plain file (attr &
+    /// Delete the file `path` (a new CSV export replaces the old file). Only a plain file (attr &
     /// 0x1F == 0, else Exists). Its entry and the long-name entries right before it are marked
     /// deleted first (directory sector), then its chain is freed (FAT, bounded walk): power loss in
     /// between leaves lost clusters only (fsck), never a cross-link.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn remove<D: Disk>(&self, disk: &mut D, buf: &mut Sector, name: &str) -> Result<(), Error<D::Error>> {
-        let n = name83(name).ok_or(Error::BadName)?;
-        let e = self.find_in(disk, Dir::Root, &n)?.ok_or(Error::NotFound)?;
+    pub fn remove<D: Disk>(&self, disk: &mut D, buf: &mut Sector, path: &str) -> Result<(), Error<D::Error>> {
+        let e = self.lookup(disk, path)?.ok_or(Error::NotFound)?;
         if e.attr & 0x1F != 0 {
             return Err(Error::Exists);
         }
-        // The root is one contiguous area: walk back over this file's long-name entries.
+        // Walk back over this file's long-name entries: the root is one contiguous area, a directory ends at its cluster.
         let mut first = e.at;
-        while first > self.root {
+        while first > self.root && (first < self.data || (first - self.base) % SECTOR as u32 != 0) {
             let mut b = [0u8; ENTRY];
             disk.read(first - ENTRY as u32, &mut b)?;
             if b[0] == FREE || b[0] == 0 || b[11] != ATTR_LFN {
