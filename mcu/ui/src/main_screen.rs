@@ -561,12 +561,12 @@ fn marker_row(px: i32, half: i32) -> i32 {
     ((ROW_MIN + ROW_MAX) / 2 - px).clamp(ROW_MIN + half, ROW_MAX - half)
 }
 
-/// Screen rows of the level marker (tab and text) for a marker `px` pixels above the trace-area
-/// centre: the bands a moved marker dirties.
-pub(crate) fn level_marker_rows(px: i32) -> (i32, i32) {
+/// The bands of the level marker (tab and text, rows `half` around its row) for a marker `px`
+/// pixels above the trace-area centre: what a moved marker dirties.
+pub(crate) fn level_marker_bands(px: i32) -> crate::BandMask {
     let half = crate::main_chrome::LEVEL_MARKER_HALF;
     let row = marker_row(px, half);
-    (row - half, row + half)
+    crate::band_mask(row - half, row + half)
 }
 
 /// Screen column of the trigger time, not clamped: `cursor::TRIG_COL` = T:0, `PX_PER_DIV` columns per division, rounded half

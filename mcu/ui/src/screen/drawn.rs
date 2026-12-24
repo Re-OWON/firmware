@@ -285,10 +285,9 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         // `main_screen::live` reads the mean only for the level marker's row (shown, so the
         // level's pixels, are equal here); the marker is inside the bands of its old and new row
         let (Some(a), Some(b)) = (old.trig_mean, new.trig_mean) else { return ALL_BANDS };
-        for mean in [a, b] {
-            let (y0, y1) = main_screen::level_marker_rows(mean + new.shown.trig_level_px);
-            m |= band_mask(y0, y1);
-        }
+        let level = new.shown.trig_level_px;
+        m |=
+            main_screen::level_marker_bands(a + level) | main_screen::level_marker_bands(b + level);
     }
     if old.running != new.running || old.held != new.held || old.triggered != new.triggered {
         // the Run / Stop / Trig'd marks are drawn by the look's top bar only (fresh top_strip:
