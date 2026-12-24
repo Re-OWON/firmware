@@ -404,7 +404,7 @@ pub(super) static FUNCTION: [Node<Instrument>; 18] = [
         "NOISe",
         |g, call| {
             let n = call.params.integer()?;
-            g.set_noise(i64::from(n));
+            g.set_noise(n);
             Ok(())
         },
         |g, out| write!(out, "{}", g.noise())

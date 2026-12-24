@@ -131,7 +131,7 @@ fn apply_genmod(s: &mut ui::gen_screen::GenSettings, cmd: console::GenModCmd) {
     if let console::GenModCmd::Burst { period_us: Some(us), .. } = cmd {
         // the lower limit at the highest carrier (MAX_UHZ) is at or below the unit's own one, so
         // the held value passes unchanged
-        m.set_burst_period_us(i64::from(us), fpgamap::gen::MAX_UHZ);
+        m.set_burst_period_us(us, fpgamap::gen::MAX_UHZ);
     }
     s.set_modulation(m);
 }

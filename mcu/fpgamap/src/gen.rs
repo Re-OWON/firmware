@@ -1135,7 +1135,7 @@ mod tests {
     /// a frequency edit restarts the waveform once, also with noise; a new noise level keeps the phase.
     #[test]
     fn edits_that_keep_the_phase() {
-        for noise in [0i64, 3] {
+        for noise in [0, 3] {
             let (mut run, mut b) = (ModRun::default(), scope());
             let (mut g, mut m) = (mg(10_000), GenMod::new());
             m.set_noise(noise);

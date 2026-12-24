@@ -426,8 +426,8 @@ impl GenUi {
                 }
                 // Noise: the level 0 (Off) ..= 7, wrapping like Mod.
                 (Row::Noise, Key::Up | Key::Down) => {
-                    let n = i64::from(NOISE_MAX) + 1;
-                    let k = i64::from(s.noise());
+                    let n = i32::from(NOISE_MAX) + 1;
+                    let k = i32::from(s.noise());
                     s.set_noise((k + if up { 1 } else { n - 1 }) % n);
                     GenEvent::Changed
                 }

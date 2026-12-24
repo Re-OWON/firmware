@@ -119,9 +119,9 @@ impl GenMod {
         (self.flags >> NOISE_SHIFT) & NOISE_MAX
     }
     #[inline(always)]
-    pub fn set_noise(&mut self, k: i64) {
+    pub fn set_noise(&mut self, k: i32) {
         self.flags = self.flags & !(NOISE_MAX << NOISE_SHIFT)
-            | (k.clamp(0, i64::from(NOISE_MAX)) as u8) << NOISE_SHIFT;
+            | (k.clamp(0, i32::from(NOISE_MAX)) as u8) << NOISE_SHIFT;
     }
     pub fn log(&self) -> bool {
         self.flags & MOD_LOG != 0
@@ -135,45 +135,44 @@ impl GenMod {
     pub fn set_manual(&mut self, on: bool) {
         self.flags = if on { self.flags | MOD_MANUAL } else { self.flags & !MOD_MANUAL };
     }
-    pub fn set_depth(&mut self, permille: i64) {
-        self.depth = permille.clamp(0, i64::from(DEPTH_MAX)) as u16;
+    pub fn set_depth(&mut self, permille: u32) {
+        self.depth = permille.min(u32::from(DEPTH_MAX)) as u16;
     }
     pub fn rate_dhz(&self) -> u16 {
         self.rate_dhz
     }
-    pub fn set_rate_dhz(&mut self, dhz: i64) {
-        self.rate_dhz = dhz.clamp(i64::from(RATE_DHZ_MIN), i64::from(RATE_DHZ_MAX)) as u16;
+    pub fn set_rate_dhz(&mut self, dhz: u32) {
+        self.rate_dhz = dhz.clamp(u32::from(RATE_DHZ_MIN), u32::from(RATE_DHZ_MAX)) as u16;
     }
     /// Burst cycles 1..=`burst_max_count(f_uhz)`; the burst period follows UP to the new minimum at `f_uhz` (more cycles need
     /// a longer period; as a Cycles step on the screen does), in every mode (the period is its own field).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn set_count(&mut self, n: i64, f_uhz: u64) {
-        self.count = n.clamp(1, i64::from(burst_max_count(f_uhz))) as u16;
-        self.set_burst_period_us(i64::from(self.burst_us), f_uhz);
+    pub fn set_count(&mut self, n: u32, f_uhz: u64) {
+        self.count = n.clamp(1, u32::from(burst_max_count(f_uhz))) as u16;
+        self.set_burst_period_us(self.burst_us, f_uhz);
     }
     /// Cuts the count to what the carrier `f_uhz` allows, then lifts the period to the new minimum.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fit_to_carrier(&mut self, f_uhz: u64) {
-        self.set_count(i64::from(self.count), f_uhz);
+        self.set_count(u32::from(self.count), f_uhz);
     }
     /// Sweep stop frequency / FM deviation, 1 Hz ..= 30 MHz (mod_step clamps again to the carrier's range).
-    pub fn set_f2_hz(&mut self, hz: i64) {
-        self.f2_hz = hz.clamp(1, i64::from(F2_HZ_MAX)) as u32;
+    pub fn set_f2_hz(&mut self, hz: u32) {
+        self.f2_hz = hz.clamp(1, F2_HZ_MAX);
     }
     pub fn sweep_time_ms(&self) -> u32 {
         self.sweep_ms
     }
-    pub fn set_sweep_time_ms(&mut self, ms: i64) {
-        self.sweep_ms = ms.clamp(i64::from(SWEEP_MS_MIN), i64::from(SWEEP_MS_MAX)) as u32;
+    pub fn set_sweep_time_ms(&mut self, ms: u32) {
+        self.sweep_ms = ms.clamp(SWEEP_MS_MIN, SWEEP_MS_MAX);
     }
     pub fn burst_period_us(&self) -> u32 {
         self.burst_us
     }
     /// Burst period in us, clamped to [shortest for `count` cycles at `f_uhz` (+1 clock), BURST_US_MAX].
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn set_burst_period_us(&mut self, us: i64, f_uhz: u64) {
-        let lo = u64::from(self.burst_min_us(f_uhz)).min(u64::from(BURST_US_MAX));
-        self.burst_us = us.clamp(lo as i64, i64::from(BURST_US_MAX)) as u32;
+    pub fn set_burst_period_us(&mut self, us: u32, f_uhz: u64) {
+        self.burst_us = us.max(self.burst_min_us(f_uhz)).min(BURST_US_MAX);
     }
     /// Shortest period (us, rounded up) that holds `count` cycles at `f_uhz` plus one clock.
     pub fn burst_min_us(&self, f_uhz: u64) -> u32 {
@@ -243,6 +242,8 @@ impl GenMod {
     /// Set a field, clamped to its limits at the carrier `f_uhz`.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set(&mut self, f: ModField, v: i64, f_uhz: u64) {
+        // no field reaches below 0 or past 32 bits
+        let v = v.clamp(0, i64::from(u32::MAX)) as u32;
         match f {
             ModField::Stop | ModField::Dev => self.set_f2_hz(v),
             ModField::Time => self.set_sweep_time_ms(v),
@@ -546,13 +547,13 @@ mod tests {
         assert_eq!(m.count, 65535);
         // 65535 cycles of 100 us: the burst period follows up (6.5535 s + 1 clock)
         assert_eq!(m.burst_period_us(), 6_553_501);
-        m.set_depth(-5);
+        m.set(ModField::Depth, -5, MIN_UHZ);
         assert_eq!(m.depth, 0);
         m.set_depth(5000);
         assert_eq!(m.depth, 1000);
         m.set_f2_hz(0);
         assert_eq!(m.f2_hz, 1);
-        m.set_f2_hz(1 << 40);
+        m.set(ModField::Stop, 1 << 40, MIN_UHZ);
         assert_eq!(m.f2_hz, 30_000_000);
         // burst period: at least N cycles + 1 clock (10 kHz: 100 us per cycle, +1 clock rounds up to 301 us)
         m.set_count(3, 10_000_000_000);
@@ -560,7 +561,7 @@ mod tests {
         assert_eq!(m.burst_period_us(), 301);
         m.set_burst_period_us(1_000_000, 10_000_000_000);
         assert_eq!(m.burst_period_us(), 1_000_000);
-        m.set_burst_period_us(i64::MAX, 10_000_000_000);
+        m.set(ModField::Period, i64::MAX, 10_000_000_000);
         assert_eq!(m.burst_period_us(), BURST_US_MAX);
         assert_eq!(BURST_US_MAX, 34_359_738);
         m.set_log(true);
@@ -595,7 +596,7 @@ mod tests {
         let mut m = GenMod::new();
         m.mode = ModMode::Sweep;
         m.f2_hz = f2_hz;
-        m.set_sweep_time_ms(i64::from(ms));
+        m.set_sweep_time_ms(ms);
         m.set_log(log);
         m
     }
@@ -769,8 +770,8 @@ mod tests {
     fn am(depth: u16, rate_dhz: u16) -> GenMod {
         let mut m = GenMod::new();
         m.mode = ModMode::Am;
-        m.set_depth(i64::from(depth));
-        m.set_rate_dhz(i64::from(rate_dhz));
+        m.set_depth(u32::from(depth));
+        m.set_rate_dhz(u32::from(rate_dhz));
         m
     }
 
@@ -816,8 +817,8 @@ mod tests {
     fn fm(dev_hz: u32, rate_dhz: u16) -> GenMod {
         let mut m = GenMod::new();
         m.mode = ModMode::Fm;
-        m.set_f2_hz(i64::from(dev_hz));
-        m.set_rate_dhz(i64::from(rate_dhz));
+        m.set_f2_hz(dev_hz);
+        m.set_rate_dhz(u32::from(rate_dhz));
         m
     }
 

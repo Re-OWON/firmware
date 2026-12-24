@@ -668,12 +668,12 @@ mod tests {
         assert_eq!(text(gen_mod(&m)), "%GENMOD 4 5 f4240 1\r\n");
         // worst case: the widest values the clamping setters let into the fields
         let mut w = GenMod::new();
-        w.set_depth(i64::MAX);
-        w.set_count(i64::MAX, u64::MAX);
-        w.set_f2_hz(i64::MAX);
-        w.set_rate_dhz(i64::MAX);
-        w.set_sweep_time_ms(i64::MAX);
-        w.set_burst_period_us(i64::MAX, 0);
+        w.set_depth(u32::MAX);
+        w.set_count(u32::MAX, u64::MAX);
+        w.set_f2_hz(u32::MAX);
+        w.set_rate_dhz(u32::MAX);
+        w.set_sweep_time_ms(u32::MAX);
+        w.set_burst_period_us(u32::MAX, 0);
         // four words of any value: the mode and at most three fields, whatever the setters allow
         // (a word is signed hex: 0x8000_0000 is the longest)
         let room = text(raw::rec("GENMOD", |r| r.ws(&[1 << 31; 4]))).len();

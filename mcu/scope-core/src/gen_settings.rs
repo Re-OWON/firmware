@@ -515,7 +515,7 @@ impl GenSettings {
         self.modulation.noise()
     }
     #[inline(always)]
-    pub fn set_noise(&mut self, k: i64) {
+    pub fn set_noise(&mut self, k: i32) {
         if self.kind != Kind::Dc {
             self.modulation.set_noise(k);
         }
@@ -1059,7 +1059,7 @@ mod tests {
         assert_eq!(s.modulation.sweep_time_ms(), 1000); // the default 1 s, not 1001 us
         // ... nor an over-max (sweep range) one
         s.set_mod_mode(ModMode::Burst);
-        s.modulation.set_burst_period_us(i64::MAX, f);
+        s.modulation.set_burst_period_us(u32::MAX, f);
         s.set_mod_mode(ModMode::Sweep);
         assert_eq!(s.modulation.sweep_time_ms(), 1000);
         assert_eq!(s.modulation.burst_period_us(), BURST_US_MAX);
