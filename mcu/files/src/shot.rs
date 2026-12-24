@@ -1,7 +1,9 @@
 //! Screenshot(target flash) (console SCREENSHOT FLASH, Save -> File -> Image): IMAGE<n>.BMP in the drive root (stock names image1..8), filled by
 //! fpgamap::glass::shot one cluster per main-loop pass, built in the lent MSC block (USB, keys and the watchdog are served in between).
-//! An existing IMAGE<n>.BMP of the BMP size is overwritten in place; a new one is created (FAT + root entry change ->
-//! msc UNIT ATTENTION, the host drops its cached view). The SPI0 flash is used only while no MSC transfer runs
+//! An existing IMAGE<n>.BMP of the BMP size is overwritten in place (a failed capture leaves it as it is); a new one is
+//! created (FAT + root entry change -> msc UNIT ATTENTION, the host drops its cached view). A new file whose capture
+//! failed or timed out is removed again in the first granted lend (`fat::Partial::remove`: a file the host put under the
+//! name meanwhile stays), after the outcome note; it would be full size over stale clusters. The SPI0 flash is used only while no MSC transfer runs
 //! (msc::Disk::lend), as the settings saver does.
 //! Generic over the drive (`Lend`) and the FPGA bus (host tests tests/shot.rs); fw shot_io.rs passes
 //! drive::Drive, FpgaBus and the read-out arbiter.
@@ -22,18 +24,23 @@ enum ClusterError {
 
 const NAMES: [&str; 8] = numbered_names!("IMAGE", "BMP");
 
+#[derive(Clone, Copy)]
 struct Open {
     volume: Volume,
     entry: Entry,
     name: &'static str,
     started_ms: u32,
+    /// The file was created by this save (not an existing one rewritten in place).
+    created: bool,
 }
 
-/// The save's phase: nothing, the file name asked for (index in `NAMES`), the file open and the capture writing.
+/// The save's phase: nothing, the file name asked for (index in `NAMES`), the file open and the capture writing, the
+/// new file of a failed save to remove (outcome already given; needs neither the frame upload nor the Shot claim).
 enum Phase {
     Idle,
     Request(usize),
     Open(Open),
+    Remove(Open),
 }
 
 pub struct ShotIo {
@@ -57,18 +64,25 @@ impl ShotIo {
 
     /// A capture or its file writes are running: the overlay must not change (main holds the frame upload).
     pub fn active(&self) -> bool {
-        !matches!(self.phase, Phase::Idle)
+        matches!(self.phase, Phase::Request(_) | Phase::Open(_))
     }
 
-    /// Save -> File -> Save with Type = Image; `number` = File no. setting (0 = image1). Ignored while one runs or
-    /// while `readout` refuses the Shot claim.
-    pub fn request(&mut self, number: u8, readout: &'static ReadOut) {
-        if !self.active() {
-            if let Some(claim) = readout.claim(Holder::Shot) {
-                self.claim = Some(claim);
-                self.phase = Phase::Request((number as usize).min(NAMES.len() - 1));
-            }
+    /// Nothing runs and nothing is left to do (a failed new file waits to be removed: `poll` must still be called).
+    pub fn idle(&self) -> bool {
+        matches!(self.phase, Phase::Idle)
+    }
+
+    /// Save -> File -> Save with Type = Image; `number` = File no. setting (0 = image1). false = not taken (one runs
+    /// or its failed file is still to remove, or `readout` refuses the Shot claim); the running save is not disturbed.
+    #[must_use]
+    pub fn request(&mut self, number: u8, readout: &'static ReadOut) -> bool {
+        if !self.idle() {
+            return false;
         }
+        let Some(claim) = readout.claim(Holder::Shot) else { return false };
+        self.claim = Some(claim);
+        self.phase = Phase::Request((number as usize).min(NAMES.len() - 1));
+        true
     }
 
     /// One pass of the save; the claim is released with the save's end.
@@ -93,6 +107,20 @@ impl ShotIo {
         wait_us: impl Fn(u32),
         drive: &mut impl Lend,
     ) -> Option<Outcome> {
+        if let Phase::Remove(o) = self.phase {
+            // one lend try a pass; granted = the file removed (a file the host put under the name is kept), UNIT ATTENTION
+            if drive.present() {
+                let lent = drive.lend(|d, sector: &mut Sector| {
+                    let _ = fat::Partial { volume: o.volume, entry: o.entry, old: 0 }.remove(d, sector, o.name); // an error: FAT consistent (lost clusters at worst, fsck)
+                });
+                if lent.is_err() {
+                    return None;
+                }
+                drive.medium_changed();
+            }
+            self.phase = Phase::Idle;
+            return None;
+        }
         if let Phase::Request(n) = self.phase {
             if !drive.present() {
                 self.phase = Phase::Idle;
@@ -114,7 +142,7 @@ impl ShotIo {
                         drive.medium_changed();
                     }
                     self.shot.start(ms);
-                    self.phase = Phase::Open(Open { volume, entry, name: NAMES[n], started_ms: ms });
+                    self.phase = Phase::Open(Open { volume, entry, name: NAMES[n], started_ms: ms, created });
                     return None;
                 }
             }
@@ -151,7 +179,7 @@ impl ShotIo {
         // the host drops a view it read before or during the shot (also after an in-place rewrite).
         drive.medium_changed();
         let r = outcome(note, o.name, o.started_ms, ms);
-        self.phase = Phase::Idle;
+        self.phase = if o.created && note != "Saved" { Phase::Remove(*o) } else { Phase::Idle };
         Some(r)
     }
 }

@@ -772,6 +772,14 @@ fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
     assert_eq!(reply_text(gate(&flash).unwrap()), b"ERR SCREENSHOT busy\r\n");
 }
 
+/// C28-7: a SCREENSHOT FLASH request the save refused after the gate let it through answers the gate's own busy line.
+#[test]
+fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
+    assert_eq!(reply_text(screenshot_refused()), b"ERR SCREENSHOT busy\r\n");
+    let flash = Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash));
+    assert_eq!(reply_text(screenshot_refused()), reply_text(screenshot_busy(&flash, true, true).unwrap()));
+}
+
 /// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a missing or unknown image kind, no
 /// ready word) answer at once with the XW wording and the image read; on the matching image they run, and the other
 /// screen commands are never refused by it.

@@ -141,7 +141,8 @@ pub(crate) use screen_view;
 
 /// Screenshot(target flash) (Save > File > Image, console SCREENSHOT FLASH): upload this pass's screen (sweep finished)
 /// before uploads are held, stop a running recorder for the read-back (acquire::shot_hold), request IMAGE<File no.>.BMP
-/// (shot_io: one cluster per pass; its end line `SAVE ...`). Reply = the started file (busy: screenshot()).
+/// (shot_io: one cluster per pass; its end line `SAVE ...`). Reply = the started file; None = the request was refused
+/// (a save runs or the read-out claim is refused: the recorder stays as it is, the caller says "Busy").
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn screenshot_flash(
@@ -155,12 +156,14 @@ pub(crate) fn screenshot_flash(
     dma: &mut dma::Dma,
     clock: Clock,
     shot: &mut shot_io::ShotIo,
-) -> Action {
+) -> Option<Action> {
     finish_sweep(sweep, frame, redraw, held_drawn, s, fpga, dma, clock);
-    shot_hold_scope(ac, fpga, s.view.mode, s.view.setup); // one record over the whole read-back
     let number = s.view.settings.get(ui::menu::Setting::FileNumber);
-    shot.request(number, crate::readout::get());
-    console::reply::screen::screenshot_flash(number as u32)
+    if !shot.request(number, crate::readout::get()) {
+        return None;
+    }
+    shot_hold_scope(ac, fpga, s.view.mode, s.view.setup); // one record over the whole read-back
+    Some(console::reply::screen::screenshot_flash(number as u32))
 }
 
 /// Stop the running recorder for a screenshot read-back (acquire::shot_hold) on the scope screen only: the DMM and GEN
