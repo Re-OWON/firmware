@@ -128,7 +128,10 @@ pub(crate) fn console_dispatch(
                 console_screen(a, c, hw, acq, ui, usb, files, power);
             }
             #[cfg(feature = "debug-cmds")]
-            Action::Keys(c) => console_keys(a, c, hw, acq, ui, usb, files, power, t),
+            Action::Keys(c) => {
+                let mut w = Work { acq, ui, usb, files, pending: a.pending };
+                console_keys(a.out, c, hw, &mut w, power, t);
+            }
             #[cfg(feature = "debug-cmds")]
             Action::Selfcal(c) => console_selfcal(a.out, c, hw, acq, ui, files, t),
             #[cfg(feature = "debug-cmds")]
