@@ -122,9 +122,12 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         if start == MessageStart::DroppedUnread {
             scpi.push_error(scpi::Error::QUERY_INTERRUPTED);
         }
-        if let Some(n) = self.state.in_packet(&mut packet) {
-            if self.bulk_in.write(&packet[..n]).is_ok() {
-                self.state.in_sent();
+        // the endpoint is asked first: a packet is built only when it can be loaded
+        if self.state.in_due() && !crate::usb::USBD.in_packet_waiting(self.bulk_in.address()) {
+            if let Some(n) = self.state.in_packet(&mut packet) {
+                if self.bulk_in.write(&packet[..n]).is_ok() {
+                    self.state.in_sent();
+                }
             }
         }
         if self.state.take_unterminated() {
