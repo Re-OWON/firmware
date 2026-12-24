@@ -29,6 +29,8 @@ pub const ESR_QYE: u8 = 1 << 2;
 pub const ESR_DDE: u8 = 1 << 3;
 pub const ESR_EXE: u8 = 1 << 4;
 pub const ESR_CME: u8 = 1 << 5;
+/// Power on: the register starts with it, so the first `*ESR?` of a program shows a restart.
+pub const ESR_PON: u8 = 1 << 7;
 /// Status byte bits (IEEE 488.2 11.2.2; EAV = SCPI-99 9.1).
 pub const STB_EAV: u8 = 1 << 2;
 pub const STB_MAV: u8 = 1 << 4;
@@ -300,7 +302,7 @@ pub fn keyword_matches(pattern: &str, input: &str) -> bool {
 
 impl<D: Device> Scpi<D> {
     pub const fn new(tree: &'static [Node<D>]) -> Self {
-        Scpi { tree, resume: None, errors: ErrorQueue::new(), esr: 0, ese: 0, sre: 0 }
+        Scpi { tree, resume: None, errors: ErrorQueue::new(), esr: ESR_PON, ese: 0, sre: 0 }
     }
 
     pub fn push_error(&mut self, e: Error) {

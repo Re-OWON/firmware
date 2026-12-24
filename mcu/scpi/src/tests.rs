@@ -205,6 +205,7 @@ fn idn_and_common() {
     assert_eq!(t.run("*RST"), "");
     assert_eq!(t.d.resets, 1);
     assert_eq!(t.d.scale, 1.0);
+    assert_eq!(t.run("*ESR?"), "128\n", "PON");
     assert_eq!(t.run("*OPC;*ESR?"), "1\n");
     assert_eq!(t.run("*ESR?"), "0\n", "ESR? clears");
     assert!(t.errors().is_empty());
@@ -241,12 +242,27 @@ fn compound_paths() {
     assert_eq!(t.run("*IDN?;:CH1:SCAL?;*OPC?"), "OWON,HDS307S,0,1.0;7;1\n");
 }
 
+/// A program sees from the first `*ESR?` that the instrument started since it last looked.
+#[test]
+fn first_esr_query_reports_power_on() {
+    let mut t = T::new();
+    assert_eq!(t.run("*ESR?"), "128\n", "PON");
+    assert_eq!(t.run("*ESR?"), "0\n", "read once");
+    let mut t = T::new();
+    t.run("*ESE 128");
+    assert_eq!(t.run("*STB?"), "32\n", "ESB: the enabled PON is in the status byte");
+    t.run("*RST");
+    assert_eq!(t.run("*STB?"), "32\n", "*RST leaves the status registers");
+    t.run("*CLS");
+    assert_eq!(t.run("*STB?;*ESR?"), "0;0\n");
+}
+
 #[test]
 fn error_queue_and_esr() {
     let mut t = T::new();
     assert_eq!(t.run(":SYST:ERR?"), "0,\"No error\"\n");
     t.run(":FOO:BAR");
-    assert_eq!(t.run("*ESR?"), "32\n", "CME");
+    assert_eq!(t.run("*ESR?"), "160\n", "PON, CME");
     assert_eq!(
         t.run(":SYSTem:ERRor:NEXT?;:SYST:ERR?"),
         "-113,\"Undefined header\";0,\"No error\"\n"
