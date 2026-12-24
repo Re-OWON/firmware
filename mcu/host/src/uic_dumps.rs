@@ -67,6 +67,8 @@ fn gen_scene(name: &'static str, keys: &[Key]) -> Scene {
             fx.note.scope_key(0, *k);
         } else if let Some((mv, ohm)) = g.limit_refused(&s) {
             fx.note.gen_limit(0, mv, ohm);
+        } else if g.edge_refused() {
+            fx.note.gen_edge(0);
         }
     }
     fx.gen = s;
