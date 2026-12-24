@@ -341,7 +341,7 @@ pub struct ChannelLanes<'a> {
 /// interpolation, as the screen read-out). `part` = the written part of the record
 /// (`Partial::mask`): the window points before the written part of a roll record, and before and
 /// after the written part of a deep record cut by a stop request, stay empty. Sub-sample trigger
-/// alignment (trig_align): an INTERP window of ratio >= trig_align::MIN_RATIO is read into a buffer
+/// alignment (trig_align): an INTERP window (its ratio is 2 or more) is read into a buffer
 /// for both lanes first; the trigger lane (`align.lane`, its edge = `align.edge`) finds the
 /// crossing and is drawn `align.skip` outputs late, the other lane with the same skip. Any other
 /// window starts at the nominal place. Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold
@@ -495,16 +495,13 @@ fn ets_lane(
     }
 }
 
-/// The ratio of an INTERP window the display aligns (ratio >= trig_align::MIN_RATIO, `count` source pops fit
-/// trig_align::SRC_MAX); None = the nominal read (`window::window_points`).
+/// The ratio of an INTERP window the display aligns (`count` = its source pops, which fit
+/// trig_align::SRC_MAX); None = the nominal read (`window::window_points`). The ratio is 2 or more:
+/// `Window::of` interpolates only where the screen holds fewer samples than columns.
 #[inline(always)]
 fn aligned_ratio(win: &crate::window::Window, count: u16) -> Option<u16> {
     match win.interp_source() {
-        Some((src, ratio))
-            if ratio >= trig_align::MIN_RATIO
-                && count == src.win_len
-                && count as usize <= trig_align::SRC_MAX =>
-        {
+        Some((src, ratio)) if count == src.win_len && count as usize <= trig_align::SRC_MAX => {
             Some(ratio)
         }
         _ => None,
