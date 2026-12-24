@@ -172,6 +172,12 @@ fn shadow_compare_reply(
     hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, power: &PowerState,
     pending: &mut Pending, win: fpgamap::window::Window, gen: u32,
 ) -> Action {
+        // the composite read-back reads rows 0x60-0x65 as a `Shot` reader (as SHOT?): refused on a foreign image and while a
+        // flash screenshot or CSV save owns the rows; the claim lasts until this handler returns
+        let _readback = match console::shadow_readback_claim(crate::readout::get(), &ui.image) {
+            Ok(claim) => claim,
+            Err(refusal) => return refusal,
+        };
         pending.loop_exempt = true; // the composite read-back is a test command (as SHOT?)
         // as Action::Shot: finish a pending sweep, then the composite read-back; the key
         // pixels feed the trace compare (spans shadow)

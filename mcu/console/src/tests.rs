@@ -688,6 +688,8 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
         (b"SHOT? 5", b"ERR SHOT? busy\r\n"),
         (b"PIX? 100", b"ERR PIX? busy\r\n"),
         (b"XW 6 1", b"ERR XW busy\r\n"),
+        (b"FRAME?", b"ERR FRAME? busy\r\n"),
+        (b"SCREEN 1", b"ERR SCREEN busy\r\n"),
     ] {
         if !DEEP && deep(cmd) {
             continue;
@@ -696,7 +698,7 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     }
     assert_eq!(strobes(&bus), 0, "no 0x60 strobe while the save runs");
     // other commands are not gated
-    assert!(screenshot_busy(&line(&mut c, b"FRAME?", b'\n'), true, true).is_none());
+    assert!(screenshot_busy(&line(&mut c, b"NOTE?", b'\n'), true, true).is_none());
     // the save ended: SCREENSHOT runs its own read-back
     save.abort();
     assert!(!save.active());
@@ -866,8 +868,25 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
     let held = readback_claim(&shot, &ro).ok().unwrap();
     assert!(readback_claim(&shot, &ro).is_err(), "a second read-back while one runs is busy");
     drop(held);
-    let Action::Screen(frame) = line(&mut c, b"FRAME?", b'\n') else { panic!() };
-    assert!(matches!(readback_claim(&frame, &ro), Ok(None)), "FRAME? is no 0xA0-0xA5 compare: no claim");
+    // SCREEN n and FRAME? upload bands: they take the claim too, so a flash screenshot save (and a CSV save) refuses them
+    for text in [&b"FRAME?"[..], b"SCREEN 1"] {
+        let Action::Screen(upload) = line(&mut c, text, b'\n') else { panic!() };
+        let held = readback_claim(&upload, &ro).ok().unwrap();
+        assert!(held.is_some(), "{text:?} claims Shot");
+        assert!(readback_claim(&shot, &ro).is_err(), "SHOT? while {text:?} runs is busy");
+        drop(held);
+        let save = ro.claim(Holder::Shot).unwrap();
+        assert!(readback_claim(&upload, &ro).is_err(), "{text:?} while a Shot save runs is busy");
+        drop(save);
+    }
+    // SHADOW? after finished spans: the wrong image is refused, a Shot holder makes it busy, else it claims Shot
+    let image = fpgamap::image::Loaded { ready: 1, id: fpgamap::image::EXPECTED.0, map_rev: fpgamap::image::EXPECTED.1, build: None, kind: Some(fpgamap::regs::image_kind::PRODUCT) };
+    let text = |a: Action| reply_text(a);
+    assert!(text(shadow_readback_claim(&ro, &fpgamap::image::Loaded::NONE).err().unwrap()).starts_with(b"ERR"));
+    let save = ro.claim(Holder::Shot).unwrap();
+    assert_eq!(text(shadow_readback_claim(&ro, &image).err().unwrap()), b"ERR SHADOW? busy\r\n");
+    drop(save);
+    assert!(shadow_readback_claim(&ro, &image).is_ok());
     let Action::Screen(shotscreen) = line(&mut c, b"SCREENSHOT", b'\n') else { panic!() };
     assert!(matches!(readback_claim(&shotscreen, &ro), Ok(None)), "SCREENSHOT has its own gate (screenshot_busy)");
 }

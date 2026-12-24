@@ -4,14 +4,16 @@
 use super::*;
 
 impl ScreenCmd {
-    /// The busy reply of a read-back command of the glass (SHOT?, PIX?, XW, SCREENSHOT), None = not a read-back, never
-    /// refused by the busy gates.
+    /// The busy reply of a command that reads back or uploads the glass (SHOT?, PIX?, XW, SCREENSHOT, SCREEN, FRAME?),
+    /// None = no such command, never refused by the busy gates.
     pub(crate) fn busy_line(&self) -> Option<&'static str> {
         match self {
             ScreenCmd::Shot(_) => Some("ERR SHOT? busy"),
             ScreenCmd::Pixels(_) => Some("ERR PIX? busy"),
             ScreenCmd::BusWriteTest(_) => Some("ERR XW busy"),
             ScreenCmd::Screenshot(_) => Some("ERR SCREENSHOT busy"),
+            ScreenCmd::Screen(_) => Some("ERR SCREEN busy"),
+            ScreenCmd::Frame => Some("ERR FRAME? busy"),
             _ => None,
         }
     }
@@ -49,7 +51,8 @@ fn busy_reply(action: &Action, busy: bool) -> Option<Action> {
 
 /// SHOT? / PIX? / XW read the screenshot buffer 0x60-0x65 as a `Shot` reader of the read-out arbiter
 /// (fpgamap::readout rule table: `Shot` is refused by a Shot save and by a CSV save), not by the Shot save's own flag:
-/// every holder the table lets refuse `Shot` refuses them, with the `ScreenCmd::busy_line` reply. Ok(Some(claim)) = the command
+/// every holder the table lets refuse `Shot` refuses them; SCREEN n and FRAME? upload bands over the same save and take
+/// the same claim, with the `ScreenCmd::busy_line` reply. Ok(Some(claim)) = the command
 /// runs and holds the claim for its handler (dropped on return), Ok(None) = not a 0x60-0x65 compare / dump command (no
 /// claim), Err(the busy reply) = refused. SCREENSHOT [USB|FLASH] has its own gate (`screenshot_busy`).
 pub fn readback_claim<'a>(cmd: &ScreenCmd, readout: &'a fpgamap::readout::ReadOut) -> Result<Option<fpgamap::readout::Claim<'a>>, Action> {
@@ -60,6 +63,16 @@ pub fn readback_claim<'a>(cmd: &ScreenCmd, readout: &'a fpgamap::readout::ReadOu
         Some(claim) => Ok(Some(claim)),
         None => Err(reply(busy)),
     }
+}
+
+/// `SHADOW?` after finished spans compares the composite read-back of the glass (rows 0x60-0x65) with the shadow's own
+/// spans: the same image check and `Shot` claim as SHOT?. Ok(claim) = it runs and holds the claim until it returns,
+/// Err(the reply) = the wrong-image refusal or the busy reply.
+pub fn shadow_readback_claim<'a>(readout: &'a fpgamap::readout::ReadOut, image: &fpgamap::image::Loaded) -> Result<fpgamap::readout::Claim<'a>, Action> {
+    if !image.is_match() {
+        return Err(crate::reply::screen::wrong_image("SHADOW?", fpgamap::image::EXPECTED, (image.id, image.map_rev)));
+    }
+    readout.claim(fpgamap::readout::Holder::Shot).ok_or_else(|| reply("ERR SHADOW? busy"))
 }
 
 /// The busy gate of SCREENSHOT (fw/src/console_cmd/screen.rs `screenshot`): the USB target only reads the glass back to the console, so it
