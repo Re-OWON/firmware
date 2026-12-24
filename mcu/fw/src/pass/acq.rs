@@ -7,33 +7,14 @@ use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
 use crate::{Hw, acquire, msc, ref_io};
 
-/// `SHADOW FFT ..` / `SHADOW LOOP FFT ..` arguments -> shadow::Shadow::start's FFT tuple.
-pub(crate) fn shadow_fft_args(
-    f: fpgamap::shadow_args::ShadowFft,
-) -> (fpgamap::take::FftTake, fpgamap::fft::Window, bool) {
-    let size = if f.k16 { fpgamap::take::FftSize::K16 } else { fpgamap::take::FftSize::K8 };
-    let window = match f.window {
-        0 => fpgamap::fft::Window::Rect,
-        1 => fpgamap::fft::Window::Hann,
-        _ => fpgamap::fft::Window::FlatTop,
-    };
-    (
-        fpgamap::take::FftTake { size, source: fpgamap::take::FftSource::channel(f.ch2) },
-        window,
-        f.raw,
-    )
-}
-
-/// The shadow loop's FFT take, window and RAW flag: its mode's (`SHADOW LOOP FFT ..`, wins), else
+/// The shadow loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, fpgamap::fft::view_take; None while the view's source
 /// channel is off); loop off = None. A run's start reads it anew: the run that ended in the same
 /// pass flipped the channel of a CH1+CH2 view (`fpgamap::fft::Source::Both`).
 #[inline(never)]
-pub(crate) fn loop_fft_take(
-    acq: &AcqState,
-) -> Option<(fpgamap::take::FftTake, fpgamap::fft::Window, bool)> {
+pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<fpgamap::fft::FftRequest> {
     match acq.shadow_loop.mode {
-        fpgamap::shadow_args::ShadowLoop::On(f) => f.map(shadow_fft_args).or_else(|| {
+        fpgamap::shadow_args::ShadowLoop::On(f) => f.or_else(|| {
             let setup = acq.app.acq_setup().as_ref();
             let on = setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]);
             fpgamap::fft::view_take(acq.shadow.fft_view_cfg(), on)

@@ -713,9 +713,9 @@ fn fft_menu_items_write_the_view_fields() {
             view(&m).source,
             fpgamap::fft::Source::Ch2 | fpgamap::fft::Source::Both { next_ch2: true }
         );
-        assert_eq!(take.0.size, fpgamap::take::FftSize::K16, "{keys:?}: the menu take is 16K");
-        assert_eq!(take.0.source.ch2(), ch2, "{keys:?}: the take follows the source");
-        assert_eq!(take.1, view(&m).window, "{keys:?}: the take follows the window");
+        assert_eq!(take.take.size, fpgamap::take::FftSize::K16, "{keys:?}: the menu take is 16K");
+        assert_eq!(take.take.source.ch2(), ch2, "{keys:?}: the take follows the source");
+        assert_eq!(take.window, view(&m).window, "{keys:?}: the take follows the window");
     }
     // Off again: no take
     let mut m = Menu::new();

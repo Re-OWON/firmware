@@ -8,7 +8,7 @@ use Action::{Device, Flash, Probe};
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
 #[cfg(feature = "debug-cmds")]
 use fpgamap::gen::{Gen, Load, Shape};
-use fpgamap::take::DeferMode;
+use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
 use scope_core::fft::{Mode, Source, Window};
 
@@ -210,11 +210,11 @@ const SHADOW_AND_RECORD: &[Taken] = taken! {
     #[cfg(feature = "debug-deep")]
     b"ETS?" => Shadow(ShadowCmd::EtsQuery),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW LOOP FFT 8 1 HANN" => Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(ShadowFft {
-        k16: false, ch2: false, window: 1, raw: false,
+    b"SHADOW LOOP FFT 8 1 HANN" => Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(FftRequest {
+        take: FftTake { size: FftSize::K8, source: FftSource::Ch1 }, window: Window::Hann, raw: false,
     })))),
-    b"SHADOW FFT 16 2 FLAT RAW" => Shadow(ShadowCmd::ShadowStart(Some(ShadowFft {
-        k16: true, ch2: true, window: 2, raw: true,
+    b"SHADOW FFT 16 2 FLAT RAW" => Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+        take: FftTake { size: FftSize::K16, source: FftSource::Ch2 }, window: Window::FlatTop, raw: true,
     }))),
     b"SHADOW?" => Shadow(ShadowCmd::ShadowQuery),
     b"SHADOWM? 2" => Shadow(ShadowCmd::ShadowMeas(1)),
