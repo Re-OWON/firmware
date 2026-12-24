@@ -1,12 +1,12 @@
 #!/bin/bash
 # MCU architecture gate, host-side (check 6 reads the release ELF, build fw first). mcu/app/tests/mcu_arch.rs (cargo test -p app)
-# runs this script and asserts exit 0. Six checks; check 3 also greps the scope-core sources, because scope-core depends on regs
+# runs this script and asserts exit 0. Five checks (the numbers stay: 1 is gone, file sizes are in the quick gate); check 3 also greps the scope-core sources, because scope-core depends on regs
 # and the compiler does not hold its allowlist. Each prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
-# exit 1 if any check fails. Usage: toolchain/check/mcu_arch.sh [-a]   (-a lists every violation)
-#   1 main.rs <= 800 lines
+# exit 1 if any check fails, 2 on an unknown argument. Usage: toolchain/check/mcu_arch.sh [-a] [--no-elf]   (-a lists every violation;
+# --no-elf leaves out check 6, the quick gate uses it)
 #   2 `gd32f3|cortex_m` only inside mcu/fw (other crates' src and Cargo.toml)
 #   3 forbidden Cargo edges in mcu/*/Cargo.toml: fpga-model outside [dev-dependencies] (also [target.<cfg>.dev-dependencies]) / the optional `span-port-model`
-#     feature; console -> app and files -> console outside [dev-dependencies]
+#     feature (the crate edges between mcu/ crates are held by the quick gate)
 #   4 no `<file>.rs:<line>` reference in a comment (line numbers rot)
 #   5 every `static` item in fw carries a one-line reason: ISR-shared | debugger-read | buffer >= 1 KB | taken-flag | static-lifetime (a value a `&'static` borrow needs),
 #     in a comment on the same line or in the comment / attribute block directly above it
@@ -17,7 +17,10 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MCU=$ROOT/mcu
-LIST=8; [ "${1:-}" = "-a" ] && LIST=100000
+LIST=8; NO_ELF=0
+for a in "$@"; do
+  case "$a" in -a) LIST=100000 ;; --no-elf) NO_ELF=1 ;; *) echo "mcu_arch.sh: unknown argument $a (usage: [-a] [--no-elf])" >&2; exit 2 ;; esac
+done
 fail=0
 eval "$(python3 -I "$ROOT/toolchain/flash/flashmap.py" --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }   # decimal HOT_END ..
 HOT_HEX=$(printf '0x%08x' "$HOT_END")
@@ -28,11 +31,6 @@ report() {   # report <n> <name> <violations-file>
 }
 T=$(mktemp -d); V=$T/v
 
-# 1: main.rs length
-: > $V
-L=$(wc -l < "$MCU/fw/src/main.rs"); [ "$L" -gt 800 ] && echo "mcu/fw/src/main.rs: $L lines (> 800)" > $V
-report 1 "main.rs <= 800 lines" $V
-
 # 2: target-specific crates only in fw and in the target-only modules of the own bootloader (main.rs compiles these for
 #    target_os = "none" only; its logic modules crc, layout, package, update stay checked)
 : > $V
@@ -42,9 +40,6 @@ report 2 "gd32f3|cortex_m outside mcu/fw and the chip modules of mcu/boot" $V
 # 3: forbidden Cargo edges. Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
 #   - fpga-model (the register model, a host test double) only in [dev-dependencies], or [dependencies] with `optional = true`
 #     reachable only from the feature `span-port-model` (fpgamap), never in a build of the fw
-#   - console -> app only in [dev-dependencies] (app is a console dev-dependency only; a normal edge is a cycle with fw's layering)
-#   - files -> console only in [dev-dependencies] (files hands plain data, fw console_cmd file_reply formats
-#     the SAVE and REF? lines)
 #   - scope-core (no bus access, no row address): every non-comment `regs` use in mcu/scope-core/src (all files, the inline #[cfg(test)]
 #     modules too; `use regs`, `regs::<ROOT_CONST>`) must be one of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg)::`
 #     or `regs::TRIG_LATENCY`: a number of the trigger block (no address, no access) that the smallest `post` is computed
@@ -58,8 +53,6 @@ for tf in "$MCU"/*/Cargo.toml; do
     sec ~ /dependencies\]$/ && sec !~ /^\[(target\..*\.)?dev-dependencies\]$/ {          # normal / build / target dependencies
       if ($0 ~ /^[ \t]*fpga-model[ \t]*[=.]/ && C != "fpga-model" && $0 !~ /optional[ \t]*=[ \t]*true/)
         print F ":" NR ": fpga-model outside [dev-dependencies] (" sec "): " $0
-      if (C == "console" && $0 ~ /^[ \t]*app[ \t]*[=.]/) print F ":" NR ": console -> app outside [dev-dependencies]: " $0
-      if (C == "files" && $0 ~ /^[ \t]*console[ \t]*[=.]/) print F ":" NR ": files -> console outside [dev-dependencies]: " $0
     }
     sec == "[features]" && $0 ~ /fpga-model/ && $0 !~ /^[ \t]*span-port-model[ \t]*=/ {
       print F ":" NR ": fpga-model reachable from a feature other than span-port-model: " $0 }' "$tf" >> $V
@@ -71,7 +64,7 @@ find "$MCU/scope-core/src" -name '*.rs' | sort | xargs awk '
     gsub(/(^|[^A-Za-z0-9_.])regs::TRIG_LATENCY([^A-Za-z0-9_]|$)/, " ", l)
     if (l ~ /(^|[^A-Za-z0-9_.])regs::/ || l ~ /(^|[^A-Za-z0-9_])use[ \t]+(::)?\{?[ \t]*regs([^A-Za-z0-9_]|$)/ || l ~ /extern[ \t]+crate[ \t]+regs/)
       print FILENAME ":" FNR ": scope-core regs use outside the packer paths gen_mode|fe_ch|ser_cfg and TRIG_LATENCY: " $0 }' | sed "s|^$ROOT/||" >> $V
-report 3 "forbidden Cargo edges (fpga-model, console -> app, files -> console), scope-core regs allowlist" $V
+report 3 "forbidden Cargo edges (fpga-model), scope-core regs allowlist" $V
 
 # 4: file.rs:line references in comments
 SRC | xargs grep -nE '//.*[A-Za-z0-9_]\.rs:[0-9]+' | sed "s|^$ROOT/||" > $V
@@ -101,7 +94,8 @@ report 5 "static in fw without a reason line" $V
 ELF=${ELF6:-$MCU/target/thumbv7em-none-eabihf/release/hds307s-fw}
 MEMX=${MEMX6:-$MCU/fw/memory.x}
 HEX='function hex(h,  i, v) { v = 0; for (i = 1; i <= length(h); i++) v = v * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1; return v }'
-if [ ! -f "$ELF" ]; then echo "no release ELF at ${ELF#$ROOT/}: build fw first (cargo build --release -p hds307s-fw)" > $V
+if [ "$NO_ELF" = 1 ]; then :
+elif [ ! -f "$ELF" ]; then echo "no release ELF at ${ELF#$ROOT/}: build fw first (cargo build --release -p hds307s-fw)" > $V
 else
   # cold patterns: every `.text.*` glob inside the .text_fmt_slow block, comments stripped, glob -> regex on the mangled name
   # (GLOB-CLASS: a `[..]` class is kept, it reads the same as a regex; cut at `[` it widened gen_mod[1-9][a-z]* to all of gen_mod)
@@ -130,7 +124,9 @@ else
     ($3 ~ /^_RNv/ && $3 ~ /3app.*pass_|4pass.*pass_/) || $3 ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ || $3 ~ /6Shadow4poll|5Sweep4step|10usb_device|cortex_m_rt_main|11draw_screen|10scope_core7fft_mcu5SIN_Q$/ { h++; if (hex($1) >= Z && $3 !~ USB_COLD) print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) }
     END { if (h < 10) print "hot list found only " h " symbols (expected >= 10)" }' $T/syms >> $V
 fi
-if [ -n "${MCU_ARCH_HOST_TEST:-}" ]; then
+if [ "$NO_ELF" = 1 ]; then
+  echo "CHECK 6 placement on the release ELF: SKIP (--no-elf; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
+elif [ -n "${MCU_ARCH_HOST_TEST:-}" ]; then
   # cargo test cannot know whether the release ELF is current: check 6 runs in stack_frames.sh after each fw build
   echo "CHECK 6 placement on the release ELF: SKIP (host test; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
 else report 6 "cold-module symbols below / hot-list symbols above $HOT_HEX (release ELF)" $V

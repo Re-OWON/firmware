@@ -1,0 +1,21 @@
+#!/bin/bash
+# Code gate: the machine part of the coding guidelines. Text checks, host only, no build.
+# Usage: toolchain/check/code_gate [--only CHECK | --write-sizes | --write-edges | --selftest | -h]
+# Exit 0 = pass, 1 = a check failed, 2 = unknown argument. The checks of the default run:
+#   sizes      function over 100 lines or 7 parameters, file over 800 lines, script line over
+#              160 columns: not above its row in sizes.tsv plus the slack; Rust and Python
+#   edges      every path dependency between mcu/ crates is a row of crate_edges.tsv
+#   paths      a #[path] that leaves its crate outside test code is one of the 7 listed
+#   allow      an `allow(` attribute only in the exempt test files, not above its listed count
+#   coding     every path named in CODING.md exists (an INFO line while the file is missing)
+#   style      comment classes of mcu/, fpga/ and the exported tool scripts: no file above its
+#              count at the branch point (GATE_BASE, default master)
+#   structure  fpga/verify/structure_check: no `*` between signals, no unlisted long `elaborate`
+#   arch       mcu_arch with --no-elf (check 6 reads the release ELF and runs after the fw build)
+# Options:
+#   --only CHECK    run one check
+#   --write-sizes   take the numbers of the tree again into sizes.tsv (after a refactor)
+#   --write-edges   take the crate edges again into crate_edges.tsv (with the README table)
+#   --selftest      one damaged copy per check must exit 1; prints n/n
+set -u
+exec python3 -I "$(dirname "$0")/code_gate.py" "$@"

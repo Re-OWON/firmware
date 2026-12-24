@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""The machine part of the coding guidelines (checks of D3, D4, D5, D7), host only, no build. Called by code_gate.sh, which
+holds the usage text. Reads ROOT = the hds307s dir (env CODE_GATE_ROOT, default: this script's ../..); the tables
+sizes.tsv and crate_edges.tsv lie next to this script in ROOT/toolchain/check/.
+Text checks, not a parser of the language: the counters mask comments, strings and character literals, then match braces,
+so they do not depend on the line layout (a later `cargo fmt` moves no function from one count to another except by
+the line count itself)."""
+import ast
+import bisect
+import fnmatch
+import io
+import os
+import re
+import subprocess
+import sys
+import tokenize
+import tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
+SKIP_DIRS = {'target', 'vendor', 'work', 'build', '__pycache__', '.git', 'node_modules'}
+# S8 of the page: limits of a function, a parameter list, a file; WIDE_MAX = script line columns
+FN_MAX, PARAMS_MAX, FILE_MAX, WIDE_MAX = 100, 7, 800, 160
+SLACK = {'fnlines': 10, 'params': 0, 'filelines': 50, 'wide': 0, 'allow': 0}
+KINDS = ['params', 'fnlines', 'filelines', 'wide', 'allow']
+# (kind, path, reason): written into a new sizes.tsv; later runs keep the rows they find
+SEED_EXEMPT = [
+    ('filelines', 'mcu/ui/src/menu/defs.rs', 'the menu table: one entry per menu item, a new entry goes here'),
+    ('allow', 'mcu/testdata/garbage.rs', 'shared test helper: each crate uses its part'),
+    ('allow', 'mcu/testdata/drive.rs', 'shared test helper: each crate uses its part'),
+    ('allow', 'mcu/ui/tests/display_mock_support/mod.rs', 'shared test helper: each test uses its part'),
+    ('allow', 'mcu/usbd/tests/model/mod.rs', 'shared test helper: each test uses its part'),
+]
+# #[path] that leave their crate outside test code: (file, resolved target); the bootloader builds
+# the app's own drivers, fat builds the CRC of scope-core (one source for both)
+LISTED_PATHS = {('mcu/boot/src/main.rs', 'mcu/fw/src/' + n) for n in ('clock.rs', 'gpio.rs', 'msc.rs', 'nor.rs', 'ports.rs', 'spi_flash.rs')}
+LISTED_PATHS.add(('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs'))
+# the classes of the comment-style count of the publish lint, with `docs/NN` read as the rule says:
+# docs/NN-<name>.md is a document name, a bare docs/NN is not
+STYLE_PATTERNS = {
+    'vendor word': r'\bstock\b|V8\.8|disassembl|decompil', 'firmware address': r'\b0x(?:0?80|200)[0-9A-F]{5}\b',
+    'docs/NN': r'\bdocs/\d\d\b(?!-[\w-]+\.md)', 'script name': r'\b[\w-]+\.(?:py|sh)\b',
+    'history word': r'\b(?:former(?:ly)?|no longer|used to be|previously|(?:was|before:) \d+|retired)\b',
+    'work-item id': r'\bV\d{3,5}\b|\b(?!CRC-|UTF-|FNV-|ASCII-|HDS-|PARTIAL-)[A-Z][A-Z0-9]+(?:-[A-Z][A-Z0-9]+)+\b'
+                    r'|[Bb]lock review|\([A-Z]\d{1,2}\)|\bstep \d+\)|\bRULES\b',
+    'bare HYPOTHESIS': r'\bHYPOTHESIS\b(?!: [^;]+;)', 'over 100 columns': r'^.{101}'}
+STYLE_RE = {n: re.compile(p, re.I if n in ('vendor word', 'firmware address', 'history word') else 0) for n, p in STYLE_PATTERNS.items()}
+RS_COMMENT = re.compile(r'(?:^|[\s;{}(),])(//.*)$')
+
+
+def rel_files(tops, exts):
+    """ROOT-relative paths below the TOPS with one of EXTS, sorted; build, vendor and data directories left out."""
+    found = []
+    for top in tops:
+        for d, ds, fs in os.walk(os.path.join(ROOT, top)):
+            ds[:] = sorted(x for x in ds if x not in SKIP_DIRS)
+            found += [os.path.relpath(os.path.join(d, f), ROOT) for f in fs if f.endswith(exts)]
+    return sorted(found)
+
+
+_TEXT = {}
+
+
+def text_of(rel):
+    if rel not in _TEXT:
+        _TEXT[rel] = open(os.path.join(ROOT, rel), encoding='utf-8', errors='replace').read()
+    return _TEXT[rel]
+
+
+# ---- Rust text: masking, braces, functions ----
+RS_TOKEN = re.compile(r'//[^\n]*|/\*|(?<![\w])b?r(#*)"|b?"(?:\\.|[^"\\])*"|\'(?:\\[^\']*|[^\\\'\n])\'', re.S)
+
+
+def blank(s):
+    return re.sub(r'[^\n]', ' ', s)
+
+
+def mask_rust(text):
+    """TEXT with comments, strings and character literals replaced by spaces (newlines and length kept)."""
+    out, pos = [], 0
+    while True:
+        m = RS_TOKEN.search(text, pos)
+        if not m:
+            out.append(text[pos:])
+            return ''.join(out)
+        out.append(text[pos:m.start()])
+        end = m.end()
+        if m.group(0) == '/*':
+            depth, end = 1, m.end()
+            while depth and end < len(text):
+                step = re.compile(r'/\*|\*/').search(text, end)
+                if not step:
+                    end = len(text)
+                    break
+                depth += 1 if step.group(0) == '/*' else -1
+                end = step.end()
+        elif m.group(1) is not None:       # raw string: closed by a quote and its #s
+            close = text.find('"' + m.group(1), m.end())
+            end = len(text) if close < 0 else close + 1 + len(m.group(1))
+        out.append(blank(text[m.start():end]))
+        pos = end
+
+
+def brace_map(masked):
+    stack, pair = [], {}
+    for m in re.finditer(r'[{}]', masked):
+        if m.group(0) == '{':
+            stack.append(m.start())
+        elif stack:
+            pair[stack.pop()] = m.start()
+    return pair
+
+
+def split_params(s, i):
+    """The parameter texts of the list opened at s[i] == '(' and the index of its closing ')'. Commas inside <..>, (..), [..]
+    and {..} do not split; a `->` does not close an angle."""
+    depth = angle = 0
+    segs, start = [], i + 1
+    for j in range(i, len(s)):
+        c = s[j]
+        if c in '([{':
+            depth += 1
+        elif c in ')]}':
+            depth -= 1
+            if depth == 0:
+                return segs + [s[start:j]], j
+        elif depth == 1 and c == '<':
+            angle += 1
+        elif depth == 1 and c == '>' and angle and s[j - 1] not in '-=':
+            angle -= 1
+        elif depth == 1 and c == ',' and angle == 0:
+            segs.append(s[start:j])
+            start = j + 1
+    return segs, len(s)
+
+
+RECEIVER = re.compile(r"^\s*(?:&\s*(?:'\w+\s*)?)?(?:mut\s+)?self\b")
+
+
+def skip_generics(s, i):
+    angle = 0
+    for j in range(i, len(s)):
+        if s[j] == '<':
+            angle += 1
+        elif s[j] == '>' and s[j - 1] not in '-=':
+            angle -= 1
+            if angle == 0:
+                return j + 1
+    return len(s)
+
+
+def body_start(s, i):
+    """Index of the `{` of the body after the parameter list ending at i, or None for a declaration ending in `;`."""
+    depth = 0
+    for j in range(i, len(s)):
+        c = s[j]
+        if c in '([':
+            depth += 1
+        elif c in ')]':
+            depth -= 1
+        elif depth == 0 and c == ';':
+            return None
+        elif depth == 0 and c == '{':
+            return j
+    return None
+
+
+def rust_functions(text):
+    """[(name, first line, last line, parameters)] of every `fn` with a body; the receiver is not a parameter."""
+    masked = mask_rust(text)
+    pair = brace_map(masked)
+    nl = [m.start() for m in re.finditer('\n', masked)]
+    line = lambda k: bisect.bisect_right(nl, k) + 1
+    found = []
+    for m in re.finditer(r'\bfn\s+([A-Za-z_]\w*)', masked):
+        i = m.end()
+        while masked[i:i + 1].isspace():
+            i += 1
+        if masked[i:i + 1] == '<':
+            i = skip_generics(masked, i)
+            while masked[i:i + 1].isspace():
+                i += 1
+        if masked[i:i + 1] != '(':
+            continue
+        segs, close = split_params(masked, i)
+        b = body_start(masked, close + 1)
+        if b is None or b not in pair:
+            continue
+        n = sum(1 for p in segs if p.strip() and not RECEIVER.match(p))
+        found.append((m.group(1), line(m.start()), line(pair[b]), n))
+    return found, masked, pair, line
+
+
+def rust_sizes(rel):
+    """(functions, file lines without inline test modules); a function is (name, lines, parameters)."""
+    text = text_of(rel)
+    fns, masked, pair, line = rust_functions(text)
+    total = text.count('\n') + (0 if text.endswith('\n') or not text else 1)
+    for m in re.finditer(r'#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{', masked):
+        close = pair.get(m.end() - 1)
+        if close is not None:
+            total -= line(close) - line(m.start()) + 1
+    return [(n, b - a + 1, p) for n, a, b, p in fns], total
+
+
+def is_test_file(rel):
+    parts = rel.split('/')
+    stem = parts[-1][:-3]
+    return 'tests' in parts[:-1] or 'testdata' in parts[:-1] or stem.endswith('_tests') or stem.startswith('tests') or stem == 'tests'
+
+
+# ---- Python text ----
+def python_functions(rel):
+    """[(name, lines, parameters)]; `elaborate` of the design is held by fpga/verify/structure_check.py, its lines are not listed."""
+    try:
+        tree = ast.parse(text_of(rel), rel)
+    except SyntaxError:
+        return []
+    out = []
+    for x in ast.walk(tree):
+        if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            a = x.args
+            names = [p.arg for p in a.posonlyargs + a.args + a.kwonlyargs]
+            n = len([p for p in names if p not in ('self', 'cls')]) + (a.vararg is not None) + (a.kwarg is not None)
+            out.append((x.name, 0 if x.name == 'elaborate' else x.end_lineno - x.lineno + 1, n))
+    return out
+
+
+# ---- tables ----
+def table_path(name):
+    return os.path.join(ROOT, 'toolchain', 'check', name)
+
+
+def read_rows(name):
+    path = table_path(name)
+    if not os.path.exists(path):
+        return []
+    return [l.rstrip('\n').split('\t') for l in open(path, encoding='utf-8') if l.strip() and not l.startswith(('#', 'kind\t'))]
+
+
+def measure():
+    """{(kind, path, item): number} of every item over its limit, and {(path, 'allow'): count}: what --write-sizes lists."""
+    got = {}
+    for rel in rel_files(['mcu'], ('.rs',)):
+        fns, total = rust_sizes(rel)
+        for n, lines, params in fns:
+            keep(got, 'fnlines', rel, n, lines, FN_MAX)
+            keep(got, 'params', rel, n, params, PARAMS_MAX)
+        if not is_test_file(rel):
+            keep(got, 'filelines', rel, '-', total, FILE_MAX)
+        found = len(re.findall(r'#!?\[[^\]]*?\ballow\s*\(', mask_rust(text_of(rel))))
+        keep(got, 'allow', rel, '-', found, 0)
+    for rel in rel_files(['fpga', 'toolchain', 'mcu'], ('.py',)):
+        for n, lines, params in python_functions(rel):
+            keep(got, 'fnlines', rel, n, lines, FN_MAX)
+            keep(got, 'params', rel, n, params, PARAMS_MAX)
+        keep(got, 'filelines', rel, '-', text_of(rel).count('\n'), FILE_MAX)
+    for rel in rel_files(['fpga', 'toolchain', 'mcu'], ('.py', '.sh')):
+        keep(got, 'wide', rel, '-', sum(1 for l in text_of(rel).split('\n') if len(l) > WIDE_MAX), 0)
+    return got
+
+
+def keep(got, kind, rel, name, number, limit):
+    if number > limit:
+        key = (kind, rel, name)
+        got[key] = max(got.get(key, 0), number)
+
+
+def exempt_rows():
+    rows = [tuple(r[:2] + r[2:3] + r[4:5]) for r in read_rows('sizes.tsv') if r[0] == 'exempt']
+    return rows or [('exempt', p, k, why) for k, p, why in SEED_EXEMPT]
+
+
+def write_sizes():
+    got = measure()
+    exempt = exempt_rows()
+    skip = {(r[2], r[1]) for r in exempt}
+    lines = ['# Sizes of the old code over the limits of the page (S8): written by `toolchain/check/code_gate.sh --write-sizes`, never by hand',
+             '# (except an `exempt` row: a file that is one table, with its reason). A listed item may grow by the slack of code_gate.py',
+             '# (file +50, function +10 lines, parameters +0, lines over 160 columns +0, `allow(` attributes +0) and nothing else; an',
+             '# item over the limit that is not listed fails. Columns: kind, path, item, number, reason (exempt rows only).',
+             'kind\tpath\titem\tnumber\treason']
+    for kind in KINDS:
+        lines += [f'{kind}\t{p}\t{n}\t{v}' for (k, p, n), v in sorted(got.items()) if k == kind and (kind, p) not in skip]
+    lines += [f'exempt\t{p}\t{k}\t-\t{why}' for _, p, k, why in sorted(exempt, key=lambda r: (r[2], r[1]))]
+    open(table_path('sizes.tsv'), 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+    print_counts([r[0] for r in (l.split('\t') for l in lines[5:])])
+    return 0
+
+
+def print_counts(kinds):
+    print('sizes.tsv rows: ' + ', '.join(f'{k} {kinds.count(k)}' for k in KINDS + ['exempt']))
+
+
+# ---- checks ----
+def check_sizes():
+    rows = read_rows('sizes.tsv')
+    listed = {(r[0], r[1], r[2]): int(r[3]) for r in rows if r[0] != 'exempt'}
+    exempt = {(r[2], r[1]) for r in rows if r[0] == 'exempt'}
+    msgs = []
+    for (kind, rel, name), n in sorted(measure().items()):
+        if (kind, rel) in exempt:
+            continue
+        top = listed.get((kind, rel, name))
+        limit = (top + SLACK[kind]) if top is not None else {'fnlines': FN_MAX, 'params': PARAMS_MAX, 'filelines': FILE_MAX}.get(kind, 0)
+        if n > limit:
+            msgs.append(f'{rel}: {kind} {name} is {n}, the limit is {limit}' + (f' (listed {top} + slack)' if top is not None else ' (not listed)'))
+    print_counts([r[0] for r in rows])
+    return msgs
+
+
+def check_edges():
+    listed = {tuple(r[:3]) for r in read_rows('crate_edges.tsv')}
+    return [f'mcu/{a}/Cargo.toml: edge {a} -> {b} ({k}) is not in toolchain/check/crate_edges.tsv' for a, b, k in sorted(crate_edges() - listed)]
+
+
+def crate_edges():
+    """{(from, to, kind)} of every path dependency of a mcu/*/Cargo.toml; kind dep | dev | build."""
+    edges, mcu = set(), os.path.join(ROOT, 'mcu')
+    for d in sorted(os.listdir(mcu)):
+        toml = os.path.join(mcu, d, 'Cargo.toml')
+        if not os.path.exists(toml):
+            continue
+        doc = tomllib.load(open(toml, 'rb'))
+        sections = [(doc, '')] + [(t, '') for t in doc.get('target', {}).values()]
+        for holder, _ in sections:
+            for key, kind in (('dependencies', 'dep'), ('dev-dependencies', 'dev'), ('build-dependencies', 'build')):
+                for spec in holder.get(key, {}).values():
+                    if isinstance(spec, dict) and 'path' in spec:
+                        to = os.path.relpath(os.path.normpath(os.path.join(mcu, d, spec['path'])), mcu)
+                        edges.add((d, to, kind))
+    return edges
+
+
+def write_edges():
+    lines = ['# The crate edges of mcu/*/Cargo.toml (path dependencies): the list S1 of the page holds. A new edge changes the README',
+             '# table and this file in one commit; written by `toolchain/check/code_gate.sh --write-edges`. Columns: from, to, kind.']
+    lines += [f'{a}\t{b}\t{k}' for a, b, k in sorted(crate_edges())]
+    open(table_path('crate_edges.tsv'), 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
+    print(f'crate_edges.tsv rows: {len(lines) - 2}')
+    return 0
+
+
+def test_regions(rel):
+    """Line ranges of the inline `#[cfg(test)] mod` bodies of a Rust file."""
+    masked = mask_rust(text_of(rel))
+    pair = brace_map(masked)
+    return [(m.start(), pair[m.end() - 1]) for m in re.finditer(r'#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{', masked)
+            if m.end() - 1 in pair]
+
+
+def attributes_of(text, m):
+    """The attribute lines that belong to the item of the match M: its own line and the attribute lines directly above."""
+    lines = text[:m.end()].split('\n')
+    out = [lines.pop()]
+    while lines and lines[-1].lstrip().startswith('#['):
+        out.append(lines.pop())
+    return '\n'.join(out)
+
+
+def check_paths():
+    """A #[path] whose target is outside its crate, outside test code, and not one of the 7 listed."""
+    msgs = []
+    for rel in rel_files(['mcu'], ('.rs',)):
+        if is_test_file(rel):
+            continue
+        text = text_of(rel)
+        regions = test_regions(rel)
+        mask = mask_rust(text)
+        for m in re.finditer(r'#\[path\s*=\s*"([^"]+)"\]', text):
+            if mask[m.start():m.start() + 6].strip() == '':
+                continue                                # inside a comment
+            crate = '/'.join(rel.split('/')[:2]) + '/'
+            target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1)))
+            near = attributes_of(text, m)
+            if target.startswith(crate) or 'cfg(test)' in near or any(a <= m.start() <= b for a, b in regions) or is_test_file(target):
+                continue
+            if (rel, target) not in LISTED_PATHS:
+                msgs.append(f'{rel}: #[path] leaves its crate outside test code: {target}')
+    return msgs
+
+
+def check_allow():
+    """`allow(` in an attribute: the exempt test files and the listed counts only (D11 turns the listed ones into `expect`)."""
+    rows = read_rows('sizes.tsv')
+    exempt = {r[1] for r in rows if r[0] == 'exempt' and r[2] == 'allow'}
+    listed = {r[1]: int(r[3]) for r in rows if r[0] == 'allow'}
+    msgs = []
+    for rel in rel_files(['mcu'], ('.rs',)):
+        n = len(re.findall(r'#!?\[[^\]]*?\ballow\s*\(', mask_rust(text_of(rel))))
+        if n and rel not in exempt and n > listed.get(rel, 0):
+            msgs.append(f'{rel}: {n} `allow(` attribute(s), listed {listed.get(rel, 0)}: use `#[expect(.., reason = "..")]`')
+    return msgs
+
+
+def check_coding():
+    path = os.path.join(ROOT, 'CODING.md')
+    if not os.path.exists(path):
+        print('INFO coding: CODING.md is not in the tree yet, nothing to check')
+        return []
+    msgs = []
+    for tok in sorted(set(re.findall(r'`([^`\s]+)`', open(path, encoding='utf-8').read()))):
+        p = tok.split('::')[0].rstrip('.,;:')
+        looks_like_path = re.match(r'^(?:mcu|fpga|toolchain|docs|process|work|\.claude)/|\.(?:rs|py|sh|md|toml|tsv|txt)$', p)
+        if '/' in p and not re.search(r'[*<>{}$|]|NN', p) and looks_like_path:
+            if not os.path.exists(os.path.join(ROOT, p)):
+                msgs.append(f'CODING.md names {p}: no such path')
+    return msgs
+
+
+def style_files():
+    """Rust below mcu/, Python below fpga/, and the exported tool scripts (toolchain/ entries of paths.txt)."""
+    rs = [f for f in rel_files(['mcu'], ('.rs',)) if not f.startswith('mcu/host/target/')]
+    paths = os.path.join(ROOT, 'toolchain', 'publish', 'paths.txt')
+    lines = [l.split('  #')[0].strip() for l in open(paths, encoding='utf-8')] if os.path.exists(paths) else []
+    keep_ = [l for l in lines if l.startswith('toolchain/')]
+    drop = [l[1:].strip() for l in lines if l.startswith('!')]
+    tools = [f for f in rel_files(['toolchain'], ('.py', '.sh')) if any(f == k or f.startswith(k.rstrip('/') + '/') for k in keep_)
+             and not any(fnmatch.fnmatch(f, d.replace('**', '*')) for d in drop)]
+    return rs + rel_files(['fpga'], ('.py',)) + tools
+
+
+def comment_lines(rel):
+    """[(line, text of the comment, whole line)] of one file: Rust `//`, Python and shell `#`."""
+    text = text_of(rel)
+    lines = text.split('\n')
+    out = []
+    if rel.endswith('.rs'):
+        for l in lines:
+            m = RS_COMMENT.search(l)
+            if m:
+                out.append((m.group(1), l))
+    elif rel.endswith('.py'):
+        try:
+            for t in tokenize.generate_tokens(io.StringIO(text).readline):
+                if t.type == tokenize.COMMENT:
+                    out.append((t.string, lines[t.start[0] - 1]))
+        except (tokenize.TokenError, IndentationError, SyntaxError):
+            out += [(l.strip(), l) for l in lines if l.lstrip().startswith('#')]
+    else:
+        for l in lines:
+            m = re.search(r'(?:^|\s)(#(?!!).*)$', l)
+            if m:
+                out.append((m.group(1), l))
+    return out
+
+
+def style_counts(rel, text=None):
+    if text is not None:
+        _TEXT[rel] = text
+    counts = {}
+    for comment, whole in comment_lines(rel):
+        for name, pat in STYLE_RE.items():
+            if pat.search(whole if name == 'over 100 columns' else comment):
+                counts[name] = counts.get(name, 0) + 1
+    return counts
+
+
+def branch_point():
+    base = os.environ.get('GATE_BASE', 'master')
+    r = subprocess.run(['git', '-C', ROOT, 'merge-base', 'HEAD', base], capture_output=True, text=True)
+    p = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--show-prefix'], capture_output=True, text=True)
+    return (r.stdout.strip(), p.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else (None, '')
+
+
+def check_style():
+    """The comment-style classes (lint.py --style) per file: no file ends with more hits than at the branch point."""
+    rev, prefix = branch_point()
+    if rev is None:
+        print('INFO style: no git branch point (GATE_BASE, default master): not compared')
+        return []
+    msgs, saved = [], dict(_TEXT)
+    for rel in style_files():
+        now = style_counts(rel)
+        if not now:
+            continue
+        old = subprocess.run(['git', '-C', ROOT, 'show', f'{rev}:{prefix}{rel}'], capture_output=True, text=True, errors='replace')
+        before = style_counts(rel, old.stdout) if old.returncode == 0 else {}
+        _TEXT.clear()
+        _TEXT.update(saved)
+        msgs += [f'{rel}: {n} line(s) of class "{name}", {before.get(name, 0)} at the branch point'
+                 for name, n in sorted(now.items()) if n > before.get(name, 0)]
+    return msgs
+
+
+def check_structure():
+    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, '..', '..', 'fpga', 'verify', 'structure_check.py'), ROOT], capture_output=True, text=True)
+    return [l for l in r.stdout.splitlines() if l.startswith('FAIL')] or ([] if r.returncode == 0 else [r.stdout + r.stderr])
+
+
+def check_arch():
+    r = subprocess.run(['bash', os.path.join(ROOT, 'toolchain', 'check', 'mcu_arch.sh'), '--no-elf'], capture_output=True, text=True)
+    return [] if r.returncode == 0 else [l for l in r.stdout.splitlines() if 'FAIL' in l or l.startswith('    ')][:8] or [r.stdout + r.stderr]
+
+
+CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'allow': check_allow, 'coding': check_coding,
+          'style': check_style, 'structure': check_structure, 'arch': check_arch}
+
+
+def run(names):
+    bad = 0
+    for name in names:
+        msgs = CHECKS[name]()
+        print(f'CHECK {name}: ' + ('PASS' if not msgs else f'FAIL ({len(msgs)})'))
+        for m in msgs[:10]:
+            print('    ' + m)
+        bad += bool(msgs)
+    print('CODE-GATE ' + ('PASS' if not bad else f'FAIL {bad} of {len(names)} checks'))
+    return 1 if bad else 0
+
+
+def usage():
+    lines = open(os.path.join(HERE, 'code_gate.sh'), encoding='utf-8').read().split('\n')[1:]
+    return '\n'.join(l[2:] for l in lines if l.startswith('# ') or l == '#')
+
+
+def main(argv):
+    args = argv[1:]
+    if args in (['-h'], ['--help']):
+        print(usage())
+        return 0
+    if args == ['--write-sizes']:
+        return write_sizes()
+    if args == ['--write-edges']:
+        return write_edges()
+    if args == ['--selftest']:
+        import code_gate_selftest
+        return code_gate_selftest.selftest(sys.modules[__name__])
+    if len(args) == 2 and args[0] == '--only' and args[1] in CHECKS:
+        return run([args[1]])
+    if args:
+        print(f'code_gate.sh: unknown argument {" ".join(args)}\n{usage()}', file=sys.stderr)
+        return 2
+    return run(list(CHECKS))
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, HERE)
+    sys.exit(main(sys.argv))
