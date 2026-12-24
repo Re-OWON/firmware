@@ -6,6 +6,7 @@ use crate::export::SHORT_ROW;
 use fpgamap::bode::{self, Step, Sweep, TREND_KIND};
 use fpgamap::hold::Hold;
 
+const HEADER_ROW: usize = "Frequency_Hz,Gain_dB\r\n".len();
 const RATE_MILLI: u64 = 1_000_000_000;
 
 /// Runs a sweep (Start 100 Hz, Stop 100 kHz, `points_opt` = the Points option) to its end: point 10 never finds its tone
@@ -58,12 +59,13 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     let o = export(&mut io, &mut d, &sw, &hold, 110);
     assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     let f = file(&mut d, NAME).unwrap();
-    assert_eq!(f.len(), 51 * SHORT_ROW);
+    assert_eq!(f.len(), HEADER_ROW + 50 * SHORT_ROW);
     let text = std::str::from_utf8(&f).unwrap();
     let lines: Vec<&str> = text.split_inclusive("\r\n").collect();
     assert_eq!(lines.len(), 51);
-    assert!(lines.iter().all(|l| l.len() == SHORT_ROW), "fixed width, CRLF ended");
-    assert_eq!(lines[0].trim_end(), "Frequency_Hz,Gain_dB");
+    assert!(lines[1..].iter().all(|l| l.len() == SHORT_ROW), "fixed width, CRLF ended");
+    super::no_blank_at_a_cell_end(lines[0]);
+    assert_eq!(lines[0], "Frequency_Hz,Gain_dB\r\n");
     let rows: Vec<(f64, &str)> = lines[1..]
         .iter()
         .map(|l| {
@@ -112,7 +114,7 @@ fn every_measured_gain_is_written_and_only_a_gap_is_empty() {
     assert_eq!(export(&mut io, &mut d, &sw, &hold, 1).note, FileResult::Saved);
     // 30 columns and CRLF a line; Hz = 100 x 1000^(k / 49), cut to mHz
     let want = "\
-Frequency_Hz,Gain_dB          \r
+Frequency_Hz,Gain_dB\r
      100.000,  -60.000        \r
      115.139,  -73.250        \r
      132.571,                 \r
@@ -139,11 +141,11 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     assert!(io.request(&sw, &hold, 0).is_none());
     assert_eq!(io.request(&sw, &hold, 1).unwrap().note, FileResult::Busy);
     assert_eq!(export(&mut io, &mut d, &sw, &hold, 5).note, FileResult::Saved);
-    assert_eq!(file(&mut d, NAME).unwrap().len(), 21 * SHORT_ROW);
+    assert_eq!(file(&mut d, NAME).unwrap().len(), HEADER_ROW + 20 * SHORT_ROW);
     let (sw, hold) = swept(3, None);
     assert!(io.request(&sw, &hold, 100).is_none());
     assert_eq!(export(&mut io, &mut d, &sw, &hold, 110).note, FileResult::Saved);
-    assert_eq!(file(&mut d, NAME).unwrap().len(), 301 * SHORT_ROW);
+    assert_eq!(file(&mut d, NAME).unwrap().len(), HEADER_ROW + 300 * SHORT_ROW);
     assert!(
         std::str::from_utf8(&file(&mut d, NAME).unwrap())
             .unwrap()

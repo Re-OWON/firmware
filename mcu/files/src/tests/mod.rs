@@ -256,3 +256,11 @@ fn save_fields(o: &Outcome) -> std::string::String {
         crate::SaveTail::None => std::format!("{} {} ms {}", o.name, o.note.word(), o.ms),
     }
 }
+
+/// A program finds a CSV column by its name: no name of the header line `l` has a blank before or
+/// after it.
+fn no_blank_at_a_cell_end(l: &str) {
+    for cell in l.trim_end_matches("\r\n").split(',') {
+        assert_eq!(cell, cell.trim(), "header line {l:?}");
+    }
+}

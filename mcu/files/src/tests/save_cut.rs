@@ -75,9 +75,12 @@ fn a_save_cut_at_any_step_leaves_no_partial_file() {
     assert_eq!((removed, most), (8, 3)); // free, six clusters, the cut to length
 }
 
-/// A screenshot over an older picture: kept while nothing of it is overwritten, removed once a part is.
+/// A screenshot over an older picture. The drive after a power cut between any two passes: the
+/// older picture whole, then
+/// a file without a BMP header, then the new one whole. A cut the scope knows of removes the file
+/// in between.
 #[test]
-fn a_cut_screenshot_keeps_or_removes_an_older_picture() {
+fn a_cut_screenshot_leaves_the_older_picture_no_picture_or_the_new_one() {
     let len = fpgamap::glass::shot::FILE_BYTES;
     let mut d = ram();
     old_file(&mut d, "IMAGE1.BMP", len);
@@ -88,10 +91,17 @@ fn a_cut_screenshot_keeps_or_removes_an_older_picture() {
     while shot.active() {
         shot.poll(&mut glass, ms, &mut NoWait, &mut d);
         ms += 10;
-        let new = file(&mut d, "IMAGE1.BMP").unwrap()[..2] == *b"BM";
-        seen.push((new, shot.unfinished().is_some()));
+        let f = file(&mut d, "IMAGE1.BMP").unwrap();
+        let old = f.iter().filter(|&&b| b == b'o').count();
+        let state = match &f[..2] {
+            b"BM" => "new",
+            b"oo" if old == len as usize => "old",
+            [0, 0] => "no header",
+            _ => "mixed",
+        };
+        seen.push((state, shot.unfinished().is_some()));
     }
-    assert!(seen.iter().take_while(|s| !s.0).all(|s| !s.1), "the older picture is whole: kept");
     seen.dedup();
-    assert_eq!(seen, [(false, false), (true, true), (true, false)]);
+    assert_eq!(seen, [("old", false), ("no header", true), ("new", false)]);
+    fsck_clean("the new picture", &d);
 }

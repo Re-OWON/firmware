@@ -121,14 +121,10 @@ fn shot_lend_refused_mid_file_is_busy_with_the_capture_aborted_and_the_drive_fsc
         file(&mut d, "IMAGE3.BMP").expect("the new file stays while the drive refuses every lend");
     let want = bmp();
     assert_eq!(f.len(), want.len(), "the entry has the full BMP size");
-    assert!(
-        f[..SECTOR as usize] == want[..SECTOR as usize],
-        "cluster 0, written before the refusal, is the BMP's"
-    );
-    assert!(
-        f[SECTOR as usize..2 * SECTOR as usize] != want[SECTOR as usize..2 * SECTOR as usize],
-        "no cluster after the refusal was written"
-    );
+    let block = |n: usize| n * SECTOR as usize..(n + 1) * SECTOR as usize;
+    assert!(f[block(0)].iter().all(|&b| b == 0), "no BMP header before the last block");
+    assert!(f[block(1)] == want[block(1)], "block 1, written before the refusal, is the BMP's");
+    assert!(f[block(2)] != want[block(2)], "no block after the refusal was written");
     fsck_clean("after a mid-file refusal", &d);
     assert!(!io.request(2, ro), "no new save while the failed file is to remove");
     // the first granted lend removes the file: no full-size file over stale clusters
@@ -181,10 +177,12 @@ fn settle(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram) {
     panic!("the removal never ended");
 }
 
-/// C28-6: an existing IMAGE<n>.BMP rewritten in place stays on a failed capture (as the top comment says); only a
-/// file this save created is removed.
+/// An older picture of the name is never left half new, half old: a save that ends after its first
+/// write removes it, one
+/// that ends before (the drive refused) keeps it whole, and its outcome counts the wait for the
+/// drive.
 #[test]
-fn shot_failed_rewrite_of_an_existing_file_keeps_it() {
+fn shot_failed_over_an_older_picture_removes_it_once_written_to() {
     let ro = readout();
     let (mut d, mut io) = (ram(), ShotIo::new());
     without(&mut d, "IMAGE2.BMP");
@@ -197,10 +195,24 @@ fn shot_failed_rewrite_of_an_existing_file_keeps_it() {
     let mut dead = glass(Ready::DeadAfter(3));
     assert!(io.request(1, ro));
     assert_eq!(run_shot(&mut io, &mut dead, &mut d, 0, 10).0.note, FileResult::WriteError);
-    assert!(io.idle(), "nothing to remove");
-    let f = file(&mut d, "IMAGE2.BMP").expect("the existing file stays");
-    assert_eq!(f.len(), bmp().len());
+    settle(&mut io, &mut dead, &mut d);
+    assert!(file(&mut d, "IMAGE2.BMP").is_none(), "half new, half old");
     fsck_clean("after a failed rewrite", &d);
+    assert!(io.request(1, ro));
+    assert_eq!(
+        run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10).0.note,
+        FileResult::Saved
+    );
+    for grants in [1, 0] {
+        d.grants = Some(grants); // the open; nothing
+        assert!(io.request(1, ro));
+        let (o, _) = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 500, 100);
+        assert_eq!(o.note, FileResult::Busy);
+        assert!(o.ms >= LEND_DEADLINE_MS, "the wait counts: {} ms", o.ms);
+        assert!(io.idle(), "nothing to remove");
+        d.grants = None;
+        assert!(file(&mut d, "IMAGE2.BMP").unwrap() == bmp(), "the older picture whole");
+    }
 }
 
 /// C28-6: a file the USB host put under the name while the removal waited stays (fat::Partial::remove compares the

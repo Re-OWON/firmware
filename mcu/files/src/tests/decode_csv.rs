@@ -102,12 +102,13 @@ fn export_lists_every_frame_of_a_64k_record() {
     assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     assert!(io.idle() && io.percent().is_none());
     let f = file(&mut d, NAME).unwrap();
-    assert_eq!(f.len(), (1 + frames) * ROW);
+    assert_eq!(f.len(), fpgamap::decode_table::CSV_HEADER.len() + frames * ROW);
     let text = std::str::from_utf8(&f).unwrap();
     let lines: Vec<&str> = text.split_inclusive("\r\n").collect();
     assert_eq!(lines.len(), 1 + frames);
-    assert!(lines.iter().all(|l| l.len() == ROW && l.ends_with("\r\n")), "fixed width, CRLF ended");
-    assert_eq!(lines[0].trim_end(), fpgamap::decode_table::CSV_HEADER.trim_end());
+    assert!(lines[1..].iter().all(|l| l.len() == ROW && l.ends_with("\r\n")), "fixed width, CRLF");
+    super::no_blank_at_a_cell_end(lines[0]);
+    assert_eq!(lines[0], fpgamap::decode_table::CSV_HEADER);
     let mut last_ps = i64::MIN;
     for (i, l) in lines[1..].iter().enumerate() {
         let f: Vec<&str> = l.trim_end().split(',').collect();

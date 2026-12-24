@@ -59,10 +59,15 @@ fn export_writes_the_columns_and_the_peak_table() {
     assert!(io.idle() && io.percent().is_none());
     let l = lines(&mut d);
     assert!(
-        l.iter().all(|x| x.len() == SHORT_ROW && x.ends_with("\r\n")),
-        "fixed width, CRLF ended"
+        l.iter()
+            .enumerate()
+            .all(|(r, x)| x.ends_with("\r\n")
+                && (x.len() == SHORT_ROW || [0, COLUMNS + 1].contains(&r))),
+        "fixed width but the headers, CRLF ended"
     );
-    assert_eq!(l[0].trim(), "Hz,CH1 dBFS");
+    super::no_blank_at_a_cell_end(&l[0]);
+    super::no_blank_at_a_cell_end(&l[COLUMNS + 1]);
+    assert_eq!(l[0], "Hz,CH1 dBFS\r\n");
     let col: Vec<(f64, f64)> = l[1..=COLUMNS]
         .iter()
         .map(|x| {
@@ -76,7 +81,7 @@ fn export_writes_the_columns_and_the_peak_table() {
         .enumerate()
         .fold((0, f64::MIN), |b, (i, &(_, v))| if v > b.1 { (i, v) } else { b });
     assert_eq!(best, 100);
-    assert_eq!(l[COLUMNS + 1].trim(), "Peak,Hz,dBFS");
+    assert_eq!(l[COLUMNS + 1], "Peak,Hz,dBFS\r\n");
     let p: Vec<&str> = l[COLUMNS + 2].trim().split(',').collect();
     assert_eq!(p[0], "1");
     let (pf, pl): (f64, f64) = (p[1].parse().unwrap(), p[2].parse().unwrap());

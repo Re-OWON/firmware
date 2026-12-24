@@ -8,7 +8,7 @@
 //!   pass / cut the file to its real length / remove a partly written file, each a lend refused at
 //!   most `LEND_DEADLINE_MS`; every end = `Pass::End` -> `Outcome`;
 //! - `csv::CsvIo`: Save -> File -> Wave csv on the skeleton;
-//! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place); not on the
+//! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP written over, header last); not on the
 //!   skeleton: its own phases (request / open / remove), because the capture fills every
 //!   cluster and holds the Shot claim;
 //! - `exports::Exports`: the owner of the saves above and of the table exports;
@@ -255,7 +255,8 @@ pub enum Pass {
 /// now would not end by waiting. The save's own state stays: if the scope runs on after all (power key still held), its
 /// next step finds the file gone and ends it as a write error.
 /// Power gone at once (battery pulled): nothing of this runs. The file then has its full length, with old drive contents
-/// after the part written so far (a screenshot over an older one: the older picture there; a log: after its last flushed row).
+/// after the part written so far (a screenshot: no BMP header until its last block; a log: after
+/// its last flushed row).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold
 pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &fat::Partial, name: &str) {

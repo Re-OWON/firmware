@@ -102,9 +102,9 @@ fn load(
     mut each: impl FnMut(&mut Ram, u32),
 ) -> (Result<(), FileResult>, u32) {
     let mut job = ArbLoad::new();
-    assert_eq!(job.start(d, b, slot), Start::Started);
+    assert_eq!(job.start(d, slot, false), Start::Started);
     assert!(job.active());
-    assert_eq!(job.start(d, b, slot), Start::Busy, "a second start while one runs");
+    assert_eq!(job.start(d, slot, false), Start::Busy, "a second start while one runs");
     let mut ms = 0;
     for pass in 0..100_000u32 {
         each(d, pass);
@@ -241,11 +241,39 @@ fn arb_bad_counts_and_ranges() {
         put(&mut d, ARB_FILE_NAMES[usize::from(slot - 1)], name_text);
         let (r, _) = load(&mut d, &mut b, slot, 10, |_, _| {});
         assert_eq!(r, Err(FileResult::BadFile));
-        assert_eq!(
-            b.writes(),
-            [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0), (addr::CMD_GEN_APPLY, 1)],
-            "pass 1 fails: no table word"
+        assert!(
+            b.writes().is_empty(),
+            "a bad file leaves the running output alone: {:?}",
+            b.writes()
         );
+    }
+}
+
+/// The caller replays the previous shape only when the table is lost: not after a file that never
+/// got past the count,
+/// but after a load that wrote table words, or one asked for while the table was already lost. The
+/// preview of the file
+/// that still plays stays.
+#[test]
+fn arb_table_lost_only_after_a_table_write() {
+    let (mut d, mut b, mut job) = (ram(), Bus::default(), ArbLoad::new());
+    let end = |job: &mut ArbLoad, d: &mut Ram, b: &mut Bus| loop {
+        let r = job.poll(d, b, 0);
+        if r != ArbPass::Pending {
+            return r;
+        }
+    };
+    put(&mut d, "ARB1.CSV", STAIR);
+    put(&mut d, "ARB2.CSV", b"5\r\n");
+    assert_eq!(job.start(&mut d, 1, false), Start::Started);
+    assert_eq!((end(&mut job, &mut d, &mut b), job.table_lost()), (ArbPass::Ready, true));
+    job.finish(&mut b, &cal(), &gen(), true, &mut gen::Applied::default()).unwrap();
+    let (n, shown) = (b.writes().len(), *job.preview());
+    for lost in [false, true] {
+        assert_eq!(job.start(&mut d, 2, lost), Start::Started);
+        assert_eq!(end(&mut job, &mut d, &mut b), ArbPass::Failed(FileResult::BadFile));
+        assert_eq!((job.table_lost(), b.writes().len()), (lost, n));
+        assert!(*job.preview() == shown, "the preview of the file that plays");
     }
 }
 
@@ -362,11 +390,11 @@ fn arb_job_missing_busy_gone() {
     let (mut d, mut b) = (ram(), Bus::default());
     without(&mut d, "ARB6.CSV");
     let mut job = ArbLoad::new();
-    assert_eq!(job.start(&mut d, &mut b, 6), Start::Missing);
-    assert_eq!(job.start(&mut d, &mut b, 0), Start::Missing);
-    assert_eq!(job.start(&mut d, &mut b, 9), Start::Missing);
+    assert_eq!(job.start(&mut d, 6, false), Start::Missing);
+    assert_eq!(job.start(&mut d, 0, false), Start::Missing);
+    assert_eq!(job.start(&mut d, 9, false), Start::Missing);
     d.present = false;
-    assert_eq!(job.start(&mut d, &mut b, 6), Start::Missing);
+    assert_eq!(job.start(&mut d, 6, false), Start::Missing);
     assert!(!job.active() && b.writes().is_empty());
     assert_eq!(job.poll(&mut d, &mut b, 0), ArbPass::Pending);
     // Busy: lends refused for LEND_DEADLINE_MS (the start's lookup refused too: the polls look up)
@@ -519,7 +547,7 @@ fn arb_abort_then_a_whole_table_plays() {
     // `n` points written of the first file (pass 2 begun, not finished), the load aborted by the pass that took the link
     let partial = |d: &mut Ram, b: &mut Bus| {
         let mut job = ArbLoad::new();
-        assert_eq!(job.start(d, b, 1), Start::Started);
+        assert_eq!(job.start(d, 1, false), Start::Started);
         let mut ms = 0;
         loop {
             assert_eq!(job.poll(d, b, ms), ArbPass::Pending);
@@ -563,7 +591,7 @@ fn arb_abort_then_a_whole_table_plays() {
     let t = link.take(job.active());
     assert_eq!(t, Take { abort: true, slot: Some(2), ..Take::default() });
     job.abort();
-    assert_eq!(job.start(&mut d, &mut b, t.slot.unwrap()), Start::Started);
+    assert_eq!(job.start(&mut d, t.slot.unwrap(), false), Start::Started);
     assert_eq!(job.name(), ARB_FILE_NAMES[1]);
     let mut ms = 0;
     loop {
@@ -580,14 +608,14 @@ fn arb_abort_then_a_whole_table_plays() {
         "the second file's table, whole"
     );
     // (c) the file is missing at the request: the start refuses, nothing is written, the previous shape was never touched
-    let (mut d, mut b) = (ram(), Bus::default());
+    let (mut d, b) = (ram(), Bus::default());
     without(&mut d, "ARB5.CSV");
     let mut job = ArbLoad::new();
     let mut link = Link::new();
     link.request(5);
     let t = link.take(job.active());
     assert_eq!(t, Take { abort: false, slot: Some(5), ..Take::default() });
-    assert_eq!(job.start(&mut d, &mut b, 5), Start::Missing);
+    assert_eq!(job.start(&mut d, 5, false), Start::Missing);
     assert!(b.writes().is_empty() && !job.active());
 }
 
@@ -599,7 +627,7 @@ fn load_leaves_the_preview_table() {
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB3.CSV", STAIR);
     let mut job = ArbLoad::new();
-    assert_eq!(job.start(&mut d, &mut b, 3), Start::Started);
+    assert_eq!(job.start(&mut d, 3, false), Start::Started);
     assert_eq!(job.preview().slot(), 0);
     let mut ms = 0;
     while job.poll(&mut d, &mut b, ms) == ArbPass::Pending {
@@ -618,7 +646,7 @@ fn load_leaves_the_preview_table() {
     let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
     put(&mut d, "ARB8.CSV", &lines(&vals, "\n"));
     let mut job = ArbLoad::new();
-    assert_eq!(job.start(&mut d, &mut b, 8), Start::Started);
+    assert_eq!(job.start(&mut d, 8, false), Start::Started);
     let mut pass = 0;
     let r = loop {
         pass += 1;
