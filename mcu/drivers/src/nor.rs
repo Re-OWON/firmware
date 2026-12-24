@@ -1,8 +1,9 @@
-//! The one SPI NOR command core of both flash drivers (code audit): spi_flash (SPI0, user drive) and spi1_flash
-//! (SPI1, FPGA configuration flash). Both chips share the JEDEC command set used here: 0x9F read ID, 0x03 read, 0x05
-//! read status (WIP = bit 0, WEL = bit 1), 0x06 write enable, 0x02 page program (256 B); the erase command (0x20 4 KB
-//! sector / 0xD8 64 KiB block) is the caller's. Mode 0, 8 bit, polled; CS is a GPIO driven through the `cs` closure.
-//! The drivers keep their own rules (IDs, address ranges, bus gate, pin borrow, busy timeout, error enum).
+//! The one SPI NOR command core of both flash drivers (code audit): spi_flash (SPI0, user drive)
+//! and spi1_flash (SPI1, FPGA configuration flash). Both chips share the JEDEC command set used
+//! here: 0x9F read ID, 0x03 read, 0x05 read status (WIP = bit 0, WEL = bit 1), 0x06 write enable,
+//! 0x02 page program (256 B); the erase command (0x20 4 KB sector / 0xD8 64 KiB block) is the
+//! caller's. Mode 0, 8 bit, polled; CS is a GPIO driven through the `cs` closure. The drivers keep
+//! their own rules (IDs, address ranges, bus gate, pin borrow, busy timeout, error enum).
 
 use crate::clock::Clock;
 use gd32f3::gd32f303 as pac;
@@ -26,8 +27,8 @@ pub enum NorError {
     Timeout,
 }
 
-/// One driver's view of its chip: the SPI block (SPI0 and SPI1 share `spi0::RegisterBlock`), the busy limit and the
-/// CS pin (`cs(true)` = high = deselected).
+/// One driver's view of its chip: the SPI block (SPI0 and SPI1 share `spi0::RegisterBlock`), the
+/// busy limit and the CS pin (`cs(true)` = high = deselected).
 pub struct Nor<'a, C: Fn(bool)> {
     pub spi: &'a pac::spi0::RegisterBlock,
     pub clock: Clock,
@@ -71,7 +72,8 @@ impl<C: Fn(bool)> Nor<'_, C> {
         same
     }
 
-    /// Write enable, `command` (the driver's erase opcode) at `address`, wait until the chip is idle.
+    /// Write enable, `command` (the driver's erase opcode) at `address`, wait until the chip is
+    /// idle.
     #[inline]
     pub fn erase(&self, command: u8, address: u32, kick: &mut dyn FnMut()) -> Result<(), NorError> {
         self.write_enable()?;
@@ -81,7 +83,8 @@ impl<C: Fn(bool)> Nor<'_, C> {
         self.wait_idle(kick)
     }
 
-    /// Write enable, page program `data` at `address` (inside one erased page), wait until the chip is idle.
+    /// Write enable, page program `data` at `address` (inside one erased page), wait until the chip
+    /// is idle.
     #[inline]
     pub fn program(
         &self,

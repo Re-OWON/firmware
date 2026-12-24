@@ -1,13 +1,14 @@
-//! GPIOB / GPIOC / GPIOD / GPIOE ports and the RCU clock port the main loop still uses. Like `gpio::PortA` each port
-//! holds its PAC block by value (main builds them before the boot drivers and lends them), so the boot drivers, the
-//! pass functions and the drivers reach the registers only through the operations below: BOP/BC level writes (atomic),
-//! ISTAT reads and read-modify-write of the 4-bit pin configuration nibbles of one pin or of a pin mask, or of a mask of
-//! the high configuration register (CTL1, pins 8..15). Never a whole CTL0/CTL1/OCTL write.
+//! GPIOB / GPIOC / GPIOD / GPIOE ports and the RCU clock port the main loop still uses. Like
+//! `gpio::PortA` each port holds its PAC block by value (main builds them before the boot drivers
+//! and lends them), so the boot drivers, the pass functions and the drivers reach the registers
+//! only through the operations below: BOP/BC level writes (atomic), ISTAT reads and
+//! read-modify-write of the 4-bit pin configuration nibbles of one pin or of a pin mask, or of a
+//! mask of the high configuration register (CTL1, pins 8..15). Never a whole CTL0/CTL1/OCTL write.
 
 use gd32f3::gd32f303 as pac;
 
-/// One general-purpose port: the operations the keypad, the USB pull-up, the SPI1 flash bus, the FPGA bus, the battery ADC
-/// and the DMM switch lines use.
+/// One general-purpose port: the operations the keypad, the USB pull-up, the SPI1 flash bus, the
+/// FPGA bus, the battery ADC and the DMM switch lines use.
 macro_rules! general_port {
     ($name:ident, $regs:ident, $doc:literal) => {
         #[doc = $doc]
@@ -49,7 +50,8 @@ macro_rules! general_port {
                 self.regs.istat.read().bits()
             }
 
-            /// Configuration nibble (CTL[1:0] << 2 | MD[1:0]) of one pin 0..15: read-modify-write of its nibble only.
+            /// Configuration nibble (CTL[1:0] << 2 | MD[1:0]) of one pin 0..15: read-modify-write
+            /// of its nibble only.
             #[inline(always)]
             pub fn set_pin_config(&self, pin: u32, nibble: u32) {
                 let shift = (pin % 8) * 4;
@@ -68,11 +70,13 @@ macro_rules! general_port {
                 }
             }
 
-            /// Configuration nibble of every pin of `mask` (bit n = pin n): one read-modify-write of CTL0 (pins 0..7), then
-            /// one of CTL1 (pins 8..15), each only when `mask` has pins there.
+            /// Configuration nibble of every pin of `mask` (bit n = pin n): one read-modify-write
+            /// of CTL0 (pins 0..7), then one of CTL1 (pins 8..15), each only when `mask` has pins
+            /// there.
             #[inline]
             pub fn set_pins_config(&self, mask: u32, nibble: u32) {
-                // (field bits, value) of the pins of an 8-pin half in its 32-bit configuration register
+                // (field bits, value) of the pins of an 8-pin half in its 32-bit configuration
+                // register
                 let fields = |half: u32| {
                     (0..8)
                         .filter(|p| half & (1 << p) != 0)
@@ -97,7 +101,8 @@ macro_rules! general_port {
                 self.regs.ctl1.read().bits()
             }
 
-            /// Replace the bits of `mask` in the configuration register of pins 8..15 (CTL1) by `value & mask`.
+            /// Replace the bits of `mask` in the configuration register of pins 8..15 (CTL1) by
+            /// `value & mask`.
             #[inline]
             pub fn replace_high_config(&self, mask: u32, value: u32) {
                 self.regs

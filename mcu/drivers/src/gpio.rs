@@ -19,9 +19,9 @@ const PIN_POWER_HOLD: u8 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReservedPin(pub u8);
 
-/// GD32F30x port configuration nibble (CTLx field of one pin): MD[1:0] (0 = input, 1/2/3 = output 10/2/50 MHz) and
-/// CTL[1:0] (input: 0 analog, 1 floating, 2 pull-up/down by OCTL; output: 0 push-pull, 1 open-drain, 2 AF push-pull,
-/// 3 AF open-drain).
+/// GD32F30x port configuration nibble (CTLx field of one pin): MD[1:0] (0 = input, 1/2/3 = output
+/// 10/2/50 MHz) and CTL[1:0] (input: 0 analog, 1 floating, 2 pull-up/down by OCTL; output: 0
+/// push-pull, 1 open-drain, 2 AF push-pull, 3 AF open-drain).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PinMode {
     InputFloating,
@@ -51,8 +51,8 @@ pub struct PortA {
 }
 
 impl PortA {
-    /// Take GPIOA right after the handover: power hold first (PA1 level high BEFORE the pin becomes an output, so it
-    /// never glitches low), then the key input (PA0 pull-down).
+    /// Take GPIOA right after the handover: power hold first (PA1 level high BEFORE the pin becomes
+    /// an output, so it never glitches low), then the key input (PA0 pull-down).
     #[inline]
     pub fn take(regs: pac::GPIOA, rcu: &pac::RCU) -> Self {
         rcu.apb2en.modify(|_, w| w.paen().set_bit()); // do not rely on the previous owner
@@ -71,7 +71,8 @@ impl PortA {
         self.regs.istat.read().istat0().bit_is_set()
     }
 
-    /// FWHOST host double (console_cmd/host_harness.rs runs `pass_power`): the power key is never pressed.
+    /// FWHOST host double (console_cmd/host_harness.rs runs `pass_power`): the power key is never
+    /// pressed.
     #[cfg(feature = "test-support")]
     #[inline]
     pub fn power_key_pressed(&self) -> bool {
@@ -90,8 +91,8 @@ impl PortA {
     #[inline]
     pub fn release_power_hold(&self) {}
 
-    /// Configure a general pin; the output level of an output pin is set by `set_level` (call it first to avoid a
-    /// glitch). Pull direction for `InputPullDown` is written here (OCTL bit).
+    /// Configure a general pin; the output level of an output pin is set by `set_level` (call it
+    /// first to avoid a glitch). Pull direction for `InputPullDown` is written here (OCTL bit).
     #[inline]
     pub fn configure(&mut self, pin: u8, mode: PinMode) -> Result<(), ReservedPin> {
         Self::check_general(pin)?;
@@ -146,9 +147,11 @@ impl PortA {
     }
 }
 
-/// FWHOST host test double: port A without a register access (only the spi_flash host double's CS closure holds it).
+/// FWHOST host test double: port A without a register access (only the spi_flash host double's CS
+/// closure holds it).
 #[cfg(feature = "test-support")]
 pub fn host_port_a() -> PortA {
-    // SAFETY: host build: the PAC handle is a zero-sized token; the harness never reaches a register through it.
+    // SAFETY: host build: the PAC handle is a zero-sized token; the harness never reaches a
+    // register through it.
     PortA { regs: unsafe { pac::Peripherals::steal() }.GPIOA }
 }

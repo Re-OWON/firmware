@@ -24,7 +24,8 @@ const CYCLES_PER_US: u32 = SYSCLK_HZ / 1_000_000;
 pub struct Clock(());
 
 impl Clock {
-    /// Takes the watchdog peripheral (the bootloader started it; it cannot be stopped). The cycle counter reads 0 until `start_counter`.
+    /// Takes the watchdog peripheral (the bootloader started it; it cannot be stopped). The cycle
+    /// counter reads 0 until `start_counter`.
     #[inline]
     pub fn new(_fwdgt: pac::FWDGT) -> Clock {
         Clock(())
@@ -60,7 +61,8 @@ impl Clock {
         while self.now_cycles().wrapping_sub(start) < cycles {}
     }
 
-    /// The cycle counter as a plain function (for code that must not depend on the fw: `fpgamap::shadow::Shadow`).
+    /// The cycle counter as a plain function (for code that must not depend on the fw:
+    /// `fpgamap::shadow::Shadow`).
     #[inline]
     pub fn now_cycles_fn(&self) -> fn() -> u32 {
         #[cfg(not(feature = "test-support"))]
@@ -72,7 +74,8 @@ impl Clock {
     /// Reloads the watchdog: every app loop and wait must call this at least once per ~19 s.
     #[inline(always)]
     pub fn kick(&self) {
-        // SAFETY: FWDGT_CTL is write-only; a reload key write has no other effect and cannot race a read-modify-write.
+        // SAFETY: FWDGT_CTL is write-only; a reload key write has no other effect and cannot race a
+        // read-modify-write.
         #[cfg(not(feature = "test-support"))]
         unsafe {
             (*pac::FWDGT::ptr()).ctl.write(|w| w.cmd().bits(FWDGT_KEY_RELOAD));
@@ -116,8 +119,8 @@ fn wait_until(mut ready: impl FnMut() -> bool) -> bool {
     false
 }
 
-/// Switch to 120 MHz. On error after the IRC8M switch the system runs on IRC8M (8 MHz) with AHB /1; on
-/// Irc8mDidNotStart / SwitchToIrc8mFailed the previous clock source stays (AHB may be /2).
+/// Switch to 120 MHz. On error after the IRC8M switch the system runs on IRC8M (8 MHz) with AHB /1;
+/// on Irc8mDidNotStart / SwitchToIrc8mFailed the previous clock source stays (AHB may be /2).
 #[inline]
 pub fn setup_120mhz(rcu: &pac::RCU, pmu: &pac::PMU) -> Result<(), ClockError> {
     // The bootloader may already run on the PLL: go back to IRC8M before touching the PLL.
@@ -191,8 +194,9 @@ pub fn setup_120mhz(rcu: &pac::RCU, pmu: &pac::PMU) -> Result<(), ClockError> {
     Ok(())
 }
 
-/// FWHOST host test double (console_cmd/host_harness.rs): the DWT counter is a per-thread value the harness sets (`set_ms`);
-/// every read advances it by 1 us so a busy wait ends; the watchdog kick does nothing.
+/// FWHOST host test double (console_cmd/host_harness.rs): the DWT counter is a per-thread value the
+/// harness sets (`set_ms`); every read advances it by 1 us so a busy wait ends; the watchdog kick
+/// does nothing.
 #[cfg(feature = "test-support")]
 pub mod host {
     use std::cell::Cell;
