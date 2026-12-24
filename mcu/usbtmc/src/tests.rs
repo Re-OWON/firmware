@@ -41,7 +41,7 @@ fn ended(fitted: bool) -> MessageRun {
 }
 
 /// A run that suspends after a write that must fit.
-fn held(written: Result<(), ()>) -> MessageRun {
+fn held(written: Result<(), Full>) -> MessageRun {
     written.unwrap();
     MessageRun::Suspended
 }
@@ -272,6 +272,45 @@ fn protocol_errors_stall() {
     assert_eq!(query(&mut t, 2, b"Q2", 4096), expected(2));
 }
 
+/// The first transfer of a message (no EOM) followed by a bad header: the started message goes
+/// with the refused transfer, the next command is executed alone.
+#[test]
+fn bad_header_drops_the_started_message() {
+    let mut bad_tag = out_transfer(2, b"Q3", true).remove(0);
+    bad_tag[2] = 0;
+    let mut bad_id = request(2, 10);
+    bad_id[0] = 126;
+    let short: &[u8] = &[1, 2, 3];
+    for started in [&b"*IDN?;"[..], &[b'x'; 200]] {
+        for refused in [&bad_tag[..], &bad_id, short] {
+            let mut t = T::new();
+            send(&mut t, out_transfer(1, started, false));
+            assert_eq!(t.bulk_out(refused), OutResult::Stall);
+            send(&mut t, out_transfer(3, b"Q2", true));
+            assert_eq!(t.message(), Some(&b"Q2"[..]));
+            execute(&mut t);
+            assert_eq!(query_reply(&mut t, 4), expected(2));
+        }
+    }
+}
+
+/// A bad header while a flushed response is read refuses that transfer only: the message that
+/// produces the response keeps its text and runs on.
+#[test]
+fn bad_header_keeps_the_flushing_message() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q3", true));
+    assert_eq!(t.respond(|_, sink| held(sink.write(b"ab"))), MessageStart::Started);
+    t.flush();
+    assert_eq!(t.bulk_out(&[1, 2, 3]), OutResult::Stall);
+    assert!(t.resume(|message, sink| {
+        assert_eq!(message, b"Q3");
+        ended(sink.write(b"c").is_ok())
+    }));
+    t.bulk_out(&request(2, 4096));
+    assert_eq!(read_transfer(&mut t).2, b"abc");
+}
+
 #[test]
 fn input_overrun() {
     let mut t = T::new();
@@ -325,7 +364,7 @@ fn unread_response_interrupted() {
 #[test]
 fn abort_bulk_in_mid_transfer() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     assert_eq!(t.control_in(INITIATE_ABORT_BULK_IN, 5, Target::BulkIn, false, &mut c), Some(2));
     assert_eq!(c[0], STATUS_FAILED, "nothing in progress");
     send(&mut t, out_transfer(1, b"Q200", true));
@@ -358,7 +397,7 @@ fn abort_bulk_in_mid_transfer() {
 #[test]
 fn abort_bulk_out_mid_transfer() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     let p = out_transfer(4, &[b' '; 100], true);
     t.bulk_out(&p[0]);
     t.control_in(INITIATE_ABORT_BULK_OUT, 9, Target::BulkOut, false, &mut c);
@@ -379,7 +418,7 @@ fn abort_bulk_out_mid_transfer() {
 #[test]
 fn clear() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     send(&mut t, out_transfer(1, b"Q200", true));
     execute(&mut t);
     t.bulk_out(&request(2, 4096));
@@ -438,7 +477,7 @@ fn capabilities() {
 #[test]
 fn read_status_byte() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     // *IDN? received, not yet executed (same pass): the request answers SUCCESS, no packet yet.
     send(&mut t, out_transfer(1, b"*IDN?\n", true));
     assert_eq!(t.control_in(READ_STATUS_BYTE, 5, Target::Interface, false, &mut c), Some(3));
@@ -447,13 +486,13 @@ fn read_status_byte() {
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_INTERRUPT_IN_BUSY, "one request at a time");
     t.respond(|_, sink| ended(sink.write(b"OWON,HDS307S\n").is_ok()));
-    t.answer_status_byte(0x00, 0x10);
+    t.answer_status_byte(|mav| if mav { 0x10 } else { 0x00 });
     assert_eq!(t.interrupt_packet(), Some([0x85, 0x10]), "MAV of the executed query");
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_INTERRUPT_IN_BUSY, "packet not yet sent");
     t.interrupt_sent();
-    t.answer_status_byte(0x00, 0x10);
-    assert_eq!(t.interrupt_packet(), None, "no request stored: nothing");
+    t.answer_status_byte(|_| panic!("no request stored: no status is computed"));
+    assert_eq!(t.interrupt_packet(), None);
     assert_eq!(query_reply(&mut t, 2), b"OWON,HDS307S\n");
     // An error message (no reply, the engine queued an error: EAV) in the same pass as the request -> 0x04.
     send(&mut t, out_transfer(3, b"FOO\n", true));
@@ -461,13 +500,13 @@ fn read_status_byte() {
     assert_eq!(c[0], STATUS_SUCCESS);
     assert_eq!(t.interrupt_packet(), None);
     t.respond(|_, _| MessageRun::Complete);
-    t.answer_status_byte(0x04, 0x14);
+    t.answer_status_byte(|mav| if mav { 0x14 } else { 0x04 });
     assert_eq!(t.interrupt_packet(), Some([0x87, 0x04]), "EAV, no MAV");
     t.interrupt_sent();
     // a device clear drops a stored request
     t.control_in(READ_STATUS_BYTE, 8, Target::Interface, false, &mut c);
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
-    t.answer_status_byte(0x04, 0x14);
+    t.answer_status_byte(|mav| if mav { 0x14 } else { 0x04 });
     assert_eq!(t.interrupt_packet(), None);
     t.control_in(READ_STATUS_BYTE, 1, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_FAILED, "bTag 2..127");
@@ -498,12 +537,12 @@ fn garbage_bulk_out() {
             steps.tick();
             t.in_sent();
         }
-        let mut c = [0u8; 24];
+        let mut c = [0u8; CONTROL_REPLY_MAX];
         let pick = rng.u32();
         let _ =
             t.control_in((pick % 8) as u8, (pick >> 8) as u16, Target::Interface, false, &mut c);
     });
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(t.take_cleared());
     let mut buf = [0u8; PACKET];
@@ -520,7 +559,7 @@ fn garbage_bulk_out() {
 #[test]
 fn loaded_short_packet_pending_while_in_fifo() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     let mut buf = [0u8; PACKET];
     send(&mut t, out_transfer(1, b"Q2", true));
     execute(&mut t);
@@ -585,7 +624,7 @@ fn clear_drops_suspended_message() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q3", true));
     assert_eq!(t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(!t.resume(|_, _| panic!("cleared")));
     assert!(t.can_receive());
@@ -1058,7 +1097,7 @@ fn abort_bulk_in_drops_the_flushing_message() {
         g.pass();
     }
     assert!(g.in_fifo.take().is_some());
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
     assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
     for _ in 0..8 {
@@ -1081,7 +1120,7 @@ fn abort_bulk_in_drops_a_suspended_message() {
     send(&mut t, out_transfer(1, b"Q3", true));
     assert_eq!(t.respond(|_, sink| held(sink.write(b"abc"))), MessageStart::Started);
     t.bulk_out(&request(2, 4096));
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
     assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
     assert!(!t.resume(|_, _| panic!("aborted")), "the message is gone");
@@ -1098,7 +1137,7 @@ fn clear_drops_the_command_waiting_in_bulk_out() {
     send(&mut t, out_transfer(1, b"Q3", true));
     assert_eq!(t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
     assert!(!t.can_receive(), "suspended: the glue leaves Bulk-OUT unread");
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(t.can_receive());
     // the glue's receive loop in the pass that handled the clear: the old command, a transfer of two packets
