@@ -229,6 +229,18 @@ impl Default for SelfCal {
     }
 }
 
+/// The sample when its peak-to-peak is at most `p2p_max` codes (else a signal is on the input) and
+/// no level clips.
+fn usable(s: Sample, p2p_max: i64) -> Result<Sample, Fail> {
+    if i64::from(s.p2p) > p2p_max {
+        Err(Fail::Signal)
+    } else if s.clipped() {
+        Err(Fail::Clipped)
+    } else {
+        Ok(s)
+    }
+}
+
 impl SelfCal {
     /// Starts from no correction (the result does not depend on an earlier run).
     pub fn new() -> SelfCal {
@@ -378,15 +390,7 @@ impl SelfCal {
                 break;
             }
         }
-        self.trace[self.trace_next as usize] = Some(Trace {
-            range: self.range,
-            point: self.point,
-            iter: self.iter,
-            mean_mc: m.map(|s| s.map_or(i32::MIN, |s| s.mean_milli_code)),
-            before,
-            after: [self.corr.cell(0, r, p), self.corr.cell(1, r, p)],
-        });
-        self.trace_next = ((self.trace_next as usize + 1) % TRACE_LEN) as u8;
+        self.note_step(m, before, [self.corr.cell(0, r, p), self.corr.cell(1, r, p)]);
         if let Some((f, c)) = fail {
             return Progress::Failed(f, c);
         }
@@ -441,18 +445,23 @@ impl SelfCal {
         self.above[c] = Some(Reading { corr: 0, err_mc: s.slope });
     }
 
-    /// A halves step: one position; after the channel's last one its match.
-    fn half_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
-        let c = self.half_channel();
+    /// Records one step (the readings `m` and the cell before / after) in the trace ring.
+    fn note_step(&mut self, m: [Option<Sample>; 2], before: [i16; 2], after: [i16; 2]) {
         self.trace[self.trace_next as usize] = Some(Trace {
             range: self.range,
             point: self.point,
             iter: self.iter,
             mean_mc: m.map(|s| s.map_or(i32::MIN, |s| s.mean_milli_code)),
-            before: [0; 2],
-            after: [0; 2],
+            before,
+            after,
         });
         self.trace_next = ((self.trace_next as usize + 1) % TRACE_LEN) as u8;
+    }
+
+    /// A halves step: one position; after the channel's last one its match.
+    fn half_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
+        let c = self.half_channel();
+        self.note_step(m, [0; 2], [0; 2]);
         match self.half(master, c, m[c]) {
             Err(f) => return Progress::Failed(f, c as u8),
             Ok(Some(h)) => self.corr.halves[c] = h,
@@ -631,15 +640,8 @@ impl SelfCal {
             return Err(Fail::Range);
         }
         let swing_codes = 2 * i64::from(self.half_pos().abs()) * 1024 / g;
-        if i64::from(s.p2p)
-            > swing_codes + swing_codes / 10 + 2 * i64::from(crate::autoset::FLAT_CODES)
-        {
-            return Err(Fail::Signal);
-        }
-        if s.clipped() {
-            return Err(Fail::Clipped);
-        }
-        Ok(i64::from(s.mean_milli_code))
+        let p2p_max = swing_codes + swing_codes / 10 + 2 * i64::from(crate::autoset::FLAT_CODES);
+        usable(s, p2p_max).map(|s| i64::from(s.mean_milli_code))
     }
 
     /// Channel `c` is done at this point, its cell leaving the deviation `err_mc`.
@@ -655,13 +657,7 @@ impl SelfCal {
     /// Judges channel `c` at the current end point: done, or its correction moved by the error.
     fn channel(&mut self, master: &Cal, c: usize, m: Option<Sample>) -> Result<(), Fail> {
         let (r, p) = (self.range as usize, point_cell(self.point));
-        let s = m.ok_or(Fail::NoData)?;
-        if !s.flat() {
-            return Err(Fail::Signal);
-        }
-        if s.clipped() {
-            return Err(Fail::Clipped);
-        }
+        let s = usable(m.ok_or(Fail::NoData)?, i64::from(crate::autoset::FLAT_CODES) - 1)?;
         let span = master.dac_span(c, r);
         if span == 0 {
             return Err(Fail::Range);
@@ -1041,7 +1037,7 @@ mod tests {
 
     fn idle_record(cal: &Cal, s: &Setup, d: &Diff, seed: &mut u64) -> ([f64; 2], Sample) {
         let (mean, u) = record(cal, s, d, |_| 0.0, seed);
-        (mean, Sample::of(&u))
+        (mean, Sample::from(&u))
     }
 
     /// (gain error, offset error) of B against A on the trace with `corr` in force and channel `c` alone, as a sine of

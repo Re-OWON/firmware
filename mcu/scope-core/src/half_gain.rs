@@ -122,7 +122,7 @@ impl GainRun {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn push(&mut self, u: Option<&Update>) -> GainStep {
-        let Some((bin, s)) = u.and_then(|u| Some((u.levels.tone?, Sample::of(u)))) else {
+        let Some((bin, s)) = u.and_then(|u| Some((u.levels.tone?, Sample::from(u)))) else {
             return GainStep::Failed(GainFail::NoSignal);
         };
         let (re, im) = (i64::from(bin.re), i64::from(bin.im));
