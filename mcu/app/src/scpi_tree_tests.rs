@@ -1321,6 +1321,17 @@ fn serial_trigger_follows_the_staged_protocol() {
     assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
     b.run(":DEC:TYPE UART;:TRIG:SER:DATA 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
+    // LIN IDs are 0..63: 63 is taken, 64 is refused and the value stays
+    b.run(":DEC:TYPE LIN");
+    b.no_error();
+    b.run(":TRIG:SER:DATA 63");
+    b.no_error();
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "63");
+    b.run(":TRIG:SER:DATA 64");
+    assert_eq!(b.err(), "-222,\"Data out of range\"");
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "63");
+    b.run(":DEC:TYPE UART");
+    b.no_error();
     // the protocol or the rate alone, no trigger command: the Setup follows
     b.run(":TRIG:SER:DATA 85");
     for m in [":DEC:TYPE CAN", ":DEC:TYPE UART", ":DEC:BAUD 19200"] {
