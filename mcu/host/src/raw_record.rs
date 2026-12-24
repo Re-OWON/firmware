@@ -25,7 +25,10 @@ pub fn text_of_record(line: &str) -> Result<String, String> {
         "GENMOD" => genmod(&mut r, &mut out),
         _ => return Err(bad("unknown tag (SETUP SETUP2 SETUP3 GENMOD)")),
     };
-    done.and_then(|()| if r.i == r.s.len() { Ok(()) } else { Err("more words than the record has".to_string()) }).map_err(|e| bad(&e))?;
+    done.and_then(|()| {
+        if r.i == r.s.len() { Ok(()) } else { Err("more words than the record has".to_string()) }
+    })
+    .map_err(|e| bad(&e))?;
     Ok(out)
 }
 
@@ -85,7 +88,10 @@ impl<'a> Rd<'a> {
 
 /// An enum word as its name (console reply::names: the declaration order of the variants).
 fn name<'a>(names: &[&'a str], k: u32, what: &str) -> R<&'a str> {
-    names.get(k as usize).copied().ok_or_else(|| format!("{what} {k} out of range (0..{})", names.len() - 1))
+    names
+        .get(k as usize)
+        .copied()
+        .ok_or_else(|| format!("{what} {k} out of range (0..{})", names.len() - 1))
 }
 
 const SWEEP: [&str; 3] = ["Auto", "Normal", "Single"]; // fpgamap acq::Sweep
@@ -93,7 +99,18 @@ const DEPTH: [&str; 6] = ["K4", "K8", "S8K", "S16K", "K32", "K64"]; // fpgamap a
 const SLOPE: [&str; 2] = ["Rising", "Falling"]; // fpgamap acq::Slope
 const ACQ_MODE: [&str; 3] = ["Sample", "Peak", "HiRes"]; // fpgamap start::AcqMode
 const COUPLING: [&str; 3] = ["Dc", "Ac", "Gnd"]; // fpgamap fe::Coupling
-const MISSING: [&str; 10] = ["Empty", "NoDrive", "UsbBusy", "ReadError", "NoLayer", "OtherFormat", "Lost", "DriveError", "DriveFull", "BadFile"]; // ui refs::Missing
+const MISSING: [&str; 10] = [
+    "Empty",
+    "NoDrive",
+    "UsbBusy",
+    "ReadError",
+    "NoLayer",
+    "OtherFormat",
+    "Lost",
+    "DriveError",
+    "DriveFull",
+    "BadFile",
+]; // ui refs::Missing
 const MOD_WORD: [&str; 5] = ["OFF", "SWEEP", "AM", "FM", "BURST"]; // fpgamap gen_settings::ModMode
 /// The note and box note text limits (characters) of the text form (ui::note::MAX_CHARS, the box note 32).
 const NOTE_MAX: usize = 44;
@@ -105,19 +122,42 @@ fn setup(r: &mut Rd, o: &mut String) -> R<()> {
     let why = r.word()?;
     let (tb, run, sweep, trig, lv) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.i32()?);
     let ch = [(r.u32()?, r.u32()?, r.i32()?), (r.u32()?, r.u32()?, r.i32()?)];
-    let (depth, hpos, slope, xy, mode, tac, math) = (r.u32()?, r.u64()? as i64, r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
+    let (depth, hpos, slope, xy, mode, tac, math) =
+        (r.u32()?, r.u64()? as i64, r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
     let (cpl, probe) = ([r.u32()?, r.u32()?], [r.u32()?, r.u32()?]);
     let (dec, show, meas, msrc, cnt) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
     let cur = (r.u32()?, r.u32()?, r.i32()?, r.i32()?, r.i32()?, r.i32()?);
     let (trend, seg) = (r.u32()?, r.u32()?);
-    let _ = write!(o, "SETUP tb {tb} running {} sweep {} trig {} lv {lv}", run != 0, name(&SWEEP, sweep, "sweep")?, u64::from(trig) + 1);
+    let _ = write!(
+        o,
+        "SETUP tb {tb} running {} sweep {} trig {} lv {lv}",
+        run != 0,
+        name(&SWEEP, sweep, "sweep")?,
+        u64::from(trig) + 1
+    );
     for (c, (on, rng, pos)) in ch.iter().enumerate() {
         let _ = write!(o, " ch{} {} r{rng} p{pos}", c + 1, if *on != 0 { "on" } else { "off" });
     }
-    let _ = write!(o, " depth {} hpos {hpos} slope {} xy {xy} mode {} tac {tac} math {math}", name(&DEPTH, depth, "depth")?, name(&SLOPE, slope, "slope")?,
-                   name(&ACQ_MODE, mode, "acquisition mode")?);
-    let _ = write!(o, " cpl1 {} cpl2 {} probe1 {} probe2 {}", name(&COUPLING, cpl[0], "coupling")?, name(&COUPLING, cpl[1], "coupling")?, probe[0], probe[1]);
-    let _ = write!(o, " dec {dec} why {why} show {show} meas {meas} msrc {msrc} cnt {cnt} cur {} {} {} {} {} {} trend {trend} seg {seg}", cur.0, cur.1, cur.2, cur.3, cur.4, cur.5);
+    let _ = write!(
+        o,
+        " depth {} hpos {hpos} slope {} xy {xy} mode {} tac {tac} math {math}",
+        name(&DEPTH, depth, "depth")?,
+        name(&SLOPE, slope, "slope")?,
+        name(&ACQ_MODE, mode, "acquisition mode")?
+    );
+    let _ = write!(
+        o,
+        " cpl1 {} cpl2 {} probe1 {} probe2 {}",
+        name(&COUPLING, cpl[0], "coupling")?,
+        name(&COUPLING, cpl[1], "coupling")?,
+        probe[0],
+        probe[1]
+    );
+    let _ = write!(
+        o,
+        " dec {dec} why {why} show {show} meas {meas} msrc {msrc} cnt {cnt} cur {} {} {} {} {} {} trend {trend} seg {seg}",
+        cur.0, cur.1, cur.2, cur.3, cur.4, cur.5
+    );
     Ok(())
 }
 
@@ -163,7 +203,11 @@ fn setup2(r: &mut Rd, o: &mut String) -> R<()> {
     } else {
         o.push_str(" -");
     }
-    let _ = write!(o, " mask {} inv {} {} hold {} rfr {} ui {} {} {} {} {} {}", mid[0], mid[1], mid[2], mid[3], mid[4], mid[5], mid[6], mid[7], mid[8], mid[9], mid[10]);
+    let _ = write!(
+        o,
+        " mask {} inv {} {} hold {} rfr {} ui {} {} {} {} {} {}",
+        mid[0], mid[1], mid[2], mid[3], mid[4], mid[5], mid[6], mid[7], mid[8], mid[9], mid[10]
+    );
     o.push_str(" mres");
     if has_bit(6) {
         let _ = write!(o, " {} {}", mres.0, mres.1);
@@ -234,7 +278,11 @@ fn setup3(r: &mut Rd, o: &mut String) -> R<()> {
     }
     let (tone, slot, act, kind) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
     let has_bit = |k: u32| has >> k & 1 != 0;
-    let _ = write!(o, "SETUP3 mp {} {} {} {} {} {} on {on} up {up} sg {} {} {} {} {} {sg6}", mp[0], mp[1], mp[2], mp[3], mp[4], mp[5], sg[0], sg[1], sg[2], sg[3], sg[4]);
+    let _ = write!(
+        o,
+        "SETUP3 mp {} {} {} {} {} {} on {on} up {up} sg {} {} {} {} {} {sg6}",
+        mp[0], mp[1], mp[2], mp[3], mp[4], mp[5], sg[0], sg[1], sg[2], sg[3], sg[4]
+    );
     o.push_str(" ab");
     if has_bit(0) {
         let _ = write!(o, " {serial} {fw} {ab_id}");
@@ -322,24 +370,42 @@ pub fn text_of_operand(op: &str) -> Result<String, String> {
 /// setup3_records_and_worst_case; reply/device.rs gen_mod_text_and_worst_case) and the text form of
 /// the same values (the CASES of the PC decoder `rawrec`).
 pub const CASES: &[(&str, &str)] = &[
-    ("%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3",
-     "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r0 p0 depth K8 hpos -2500000 slope Falling xy 0 mode Peak tac 1 math 2 cpl1 Ac cpl2 Dc probe1 10 probe2 1 dec 291 why peak show 2 meas 2053 msrc 2 cnt 1 cur 3 2 60 150 100 220 trend 1 seg 3"),
-    ("%SETUP inputoff ff 1 1 fe -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4",
-     "SETUP tb 255 running true sweep Normal trig 255 lv -2147483648 ch1 on r255 p-2147483648 ch2 on r255 p-2147483648 depth S16K hpos -9223372036854775808 slope Falling xy 1 mode HiRes tac 1 math 255 cpl1 Gnd cpl2 Gnd probe1 65535 probe2 65535 dec 65535 why inputoff show 3 meas 4095 msrc 2 cnt 1 cur 3 2 -100 239 319 -100 trend 1 seg 4"),
-    ("%SETUP2 5eb 3 2 3 3 fff 10f0900 0 70301 0 3 0 1 1 0 4 1 1 0 1 2 0 1 3 28 4d2 -39 1 a -3 0 0 1 f4434 0",
-     "SETUP2 fft on 3 2 3 3 4095 r1 0 9 15 1 r2 - r3 1 3 7 0 r4 - miss 3 Empty mask 1 inv 1 0 hold 4 rfr 1 ui 1 0 1 2 0 1 mres 3 40 pk 1234 -57 1 ln1 10 -3 ln2 - cf 1 1000500"),
-    ("%SETUP2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
-     "SETUP2 fft off r1 - r2 - r3 - r4 - miss - mask 0 inv 0 0 hold 0 rfr 0 ui 0 0 0 0 0 0 mres - pk - ln1 - ln2 - cf 0 -"),
-    ("%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1",
-     "SETUP2 fft on 65535 65535 65535 65535 65535 r1 255 255 255 255 r2 255 255 255 255 r3 255 255 255 255 r4 255 255 255 255 miss 255 ReadError mask 1 inv 255 255 hold 255 rfr 255 ui 1 1 1 255 1 1 mres 4294967295 4294967295 pk 65535 -32768 1 ln1 65535 -32768 ln2 65535 -32768 cf 4294967295 18446744073709551615"),
-    ("%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4",
-     "SETUP3 mp 4 1 2 0 255 0 on 65000 up 1 sg 8 16 1 5 2 123456 ab 12345 product 4660 1 2 65000 im 0 1 85 3 4660 4 4 nt 1 \"Saved \\\"x\\\"\" ar 2 bx 11 \"Run\\\\ning\""),
-    ("%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
-     "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -"),
-    ("%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
-     "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"a  b \\\\ c\" ar - bx 1 \"ab\\\"\\\"c\""),
-    ("%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
-     "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"x?y\" ar - bx 1 \"a??b?c\""),
+    (
+        "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3",
+        "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r0 p0 depth K8 hpos -2500000 slope Falling xy 0 mode Peak tac 1 math 2 cpl1 Ac cpl2 Dc probe1 10 probe2 1 dec 291 why peak show 2 meas 2053 msrc 2 cnt 1 cur 3 2 60 150 100 220 trend 1 seg 3",
+    ),
+    (
+        "%SETUP inputoff ff 1 1 fe -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4",
+        "SETUP tb 255 running true sweep Normal trig 255 lv -2147483648 ch1 on r255 p-2147483648 ch2 on r255 p-2147483648 depth S16K hpos -9223372036854775808 slope Falling xy 1 mode HiRes tac 1 math 255 cpl1 Gnd cpl2 Gnd probe1 65535 probe2 65535 dec 65535 why inputoff show 3 meas 4095 msrc 2 cnt 1 cur 3 2 -100 239 319 -100 trend 1 seg 4",
+    ),
+    (
+        "%SETUP2 5eb 3 2 3 3 fff 10f0900 0 70301 0 3 0 1 1 0 4 1 1 0 1 2 0 1 3 28 4d2 -39 1 a -3 0 0 1 f4434 0",
+        "SETUP2 fft on 3 2 3 3 4095 r1 0 9 15 1 r2 - r3 1 3 7 0 r4 - miss 3 Empty mask 1 inv 1 0 hold 4 rfr 1 ui 1 0 1 2 0 1 mres 3 40 pk 1234 -57 1 ln1 10 -3 ln2 - cf 1 1000500",
+    ),
+    (
+        "%SETUP2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+        "SETUP2 fft off r1 - r2 - r3 - r4 - miss - mask 0 inv 0 0 hold 0 rfr 0 ui 0 0 0 0 0 0 mres - pk - ln1 - ln2 - cf 0 -",
+    ),
+    (
+        "%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1",
+        "SETUP2 fft on 65535 65535 65535 65535 65535 r1 255 255 255 255 r2 255 255 255 255 r3 255 255 255 255 r4 255 255 255 255 miss 255 ReadError mask 1 inv 255 255 hold 255 rfr 255 ui 1 1 1 255 1 1 mres 4294967295 4294967295 pk 65535 -32768 1 ln1 65535 -32768 ln2 65535 -32768 cf 4294967295 18446744073709551615",
+    ),
+    (
+        "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4",
+        "SETUP3 mp 4 1 2 0 255 0 on 65000 up 1 sg 8 16 1 5 2 123456 ab 12345 product 4660 1 2 65000 im 0 1 85 3 4660 4 4 nt 1 \"Saved \\\"x\\\"\" ar 2 bx 11 \"Run\\\\ning\"",
+    ),
+    (
+        "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+        "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -",
+    ),
+    (
+        "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
+        "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"a  b \\\\ c\" ar - bx 1 \"ab\\\"\\\"c\"",
+    ),
+    (
+        "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0",
+        "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt 0 \"x?y\" ar - bx 1 \"a??b?c\"",
+    ),
     ("%GENMOD 0", "GEN MOD OFF"),
     ("%GENMOD 1 2710 3e8 0", "GEN MOD SWEEP stop 10000 time 1000 LIN"),
     ("%GENMOD 1 2710 3e8 1", "GEN MOD SWEEP stop 10000 time 1000 LOG"),
@@ -357,7 +423,11 @@ mod tests {
     fn records_give_the_former_text() {
         for (rec, text) in CASES {
             assert_eq!(text_of_record(rec).as_deref(), Ok(*text), "{rec}");
-            assert_eq!(text_of_record(&format!("{rec}\r\n")).as_deref(), Ok(*text), "{rec} with its line end");
+            assert_eq!(
+                text_of_record(&format!("{rec}\r\n")).as_deref(),
+                Ok(*text),
+                "{rec} with its line end"
+            );
             assert_eq!(text_of_operand(text).as_deref(), Ok(*text), "a text operand stays");
         }
     }
@@ -371,7 +441,10 @@ mod tests {
             if words > 1 && !rec.starts_with("%SETUP3") {
                 let short = rec.rsplit_once(' ').unwrap().0;
                 assert!(text_of_record(short).is_err(), "one word short: {short}");
-                assert!(text_of_record(&format!("{rec} 1")).unwrap_err().contains("more words"), "{rec}");
+                assert!(
+                    text_of_record(&format!("{rec} 1")).unwrap_err().contains("more words"),
+                    "{rec}"
+                );
                 assert!(text_of_record(&format!("{short} ~")).is_err());
             }
         }

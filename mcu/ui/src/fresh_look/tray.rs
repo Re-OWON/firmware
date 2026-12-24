@@ -5,12 +5,12 @@
 //! A primitive only: no focus or pressed state; the Choice peek list is drawn over a cell by fresh_look/menu_bar.rs. Band-aware: a band that misses the
 //! tray rows costs the row test only. Compiled in both looks (lib.rs: the host bar reader reads its geometry); only the fresh screens draw it.
 
-use crate::carbon::GROUND;
-use crate::carbon::{GREY2, SURFACE};
-use crate::draw::{rect, Area};
-use crate::face::{self, T2};
 use crate::Code;
 use crate::Frame;
+use crate::carbon::GROUND;
+use crate::carbon::{GREY2, SURFACE};
+use crate::draw::{Area, rect};
+use crate::face::{self, T2};
 
 /// First row of the tray (the GROUND strip).
 pub const TOP: i32 = 215;
@@ -60,7 +60,11 @@ pub fn cell(f: &mut Frame, k: i32, it: &Item<'_>) {
         return;
     }
     let (x0, x1) = crate::softkeys::box_cols(k);
-    let (fill, title_ink, value_ink) = if it.selected { (Code::WHITE, Code::BLACK, Code::BLACK) } else { (SURFACE, GREY2, Code::WHITE) };
+    let (fill, title_ink, value_ink) = if it.selected {
+        (Code::WHITE, Code::BLACK, Code::BLACK)
+    } else {
+        (SURFACE, GREY2, Code::WHITE)
+    };
     rect(f, Area { x0, x1, y0: TOP + 1, y1: TOP + 23 }, fill);
     if it.value.is_empty() {
         if !it.title.is_empty() {

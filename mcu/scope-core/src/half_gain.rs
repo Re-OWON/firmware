@@ -23,7 +23,7 @@
 use crate::fe::HalfMatch;
 use crate::measure::Update;
 use crate::num::div_round;
-use crate::selfcal::{half_setup, Sample, HALF_GAIN_MAX, HALF_RANGE};
+use crate::selfcal::{HALF_GAIN_MAX, HALF_RANGE, Sample, half_setup};
 use crate::start::Setup;
 
 /// The generator frequency (uHz): 16 whole periods in the record, off the 1 MHz grid so the ADC codes are not hit at the
@@ -168,21 +168,29 @@ fn usable(amp: i32, s: &Sample) -> Result<(), GainFail> {
 /// The ratio from the summed magnitudes S, P, K (module header); None = off by more than HALF_GAIN_MAX.
 fn ratio([s, p, k]: [u32; 3]) -> Option<HalfGain> {
     let (s, p, k) = (s as i64, p as i64, k as i64);
-    let e5 = |num: i64, den: i64| if den > 0 { div_round(num * 100_000, den) } else { i32::MAX as i64 };
+    let e5 =
+        |num: i64, den: i64| if den > 0 { div_round(num * 100_000, den) } else { i32::MAX as i64 };
     // from the skewed words: which half is the larger one
     let near = e5((s - k) * 1024, HalfMatch::SKEW_WORD as i64 * s + 1024 * k);
     let (below, above) = (e5(s - p, s + p), e5(s + p, s - p));
-    let (ratio, own, other) = if (below - near).abs() <= (above - near).abs() { (below, s + p, s - p) } else { (above, s - p, s + p) };
+    let (ratio, own, other) = if (below - near).abs() <= (above - near).abs() {
+        (below, s + p, s - p)
+    } else {
+        (above, s - p, s + p)
+    };
     let gain = if other > 0 { div_round(HalfMatch::ONE as i64 * own, other) } else { return None };
-    ((gain - HalfMatch::ONE as i64).abs() <= HALF_GAIN_MAX)
-        .then(|| HalfGain { gain: gain as i16, ratio_e5: ratio as i32, amp_mc: (s * 1000 / RECORDS as i64 >> 14) as i32 })
+    ((gain - HalfMatch::ONE as i64).abs() <= HALF_GAIN_MAX).then(|| HalfGain {
+        gain: gain as i16,
+        ratio_e5: ratio as i32,
+        amp_mc: (s * 1000 / RECORDS as i64 >> 14) as i32,
+    })
 }
 
 /// A simulated unit for the tests of the halves (also `selfcal`'s): one channel alone on both ADC halves.
 #[cfg(test)]
 pub(crate) mod model {
     use super::*;
-    use crate::fe::{front_end, Cal, POS_SPAN};
+    use crate::fe::{Cal, POS_SPAN, front_end};
     use crate::meas_stream::LevelResult;
     use crate::tone;
 
@@ -194,7 +202,15 @@ pub(crate) mod model {
     pub fn staircase(slope: f64, offset: f64) -> Diff {
         core::array::from_fn(|i| {
             let x = i as f64 - 128.0;
-            slope * x + offset + if x < -32.0 { -1.2 } else if x > 30.0 { 1.2 } else { 0.0 }
+            slope * x
+                + offset
+                + if x < -32.0 {
+                    -1.2
+                } else if x > 30.0 {
+                    1.2
+                } else {
+                    0.0
+                }
         })
     }
 
@@ -210,10 +226,13 @@ pub(crate) mod model {
     /// Other / own of the fundamental of a sine of amplitude `amp` around 0.
     pub fn sine_ratio(d: &Diff, c: usize, amp: f64) -> f64 {
         let n = 100_000;
-        (0..n).map(|i| {
-            let s = (std::f64::consts::TAU * (i as f64 + 0.5) / n as f64).sin();
-            2.0 * other_of(d, c, amp * s) * s / n as f64
-        }).sum::<f64>() / amp
+        (0..n)
+            .map(|i| {
+                let s = (std::f64::consts::TAU * (i as f64 + 0.5) / n as f64).sin();
+                2.0 * other_of(d, c, amp * s) * s / n as f64
+            })
+            .sum::<f64>()
+            / amp
     }
 
     fn noise(seed: &mut u64) -> f64 {
@@ -227,7 +246,13 @@ pub(crate) mod model {
     /// One record of the channel that is on alone: pad level = `pos` through the offset DAC (calibrated on the own half) +
     /// `wave`(time, s), noise 0.3 codes, 8-bit steps, then the FPGA arithmetic (clamp rows, trim, gain / 1024 rounded).
     /// Mean of the halves A and B in codes, and the measure update (with the tone bin at TONE_UHZ).
-    pub fn record(cal: &Cal, s: &Setup, d: &Diff, wave: impl Fn(f64) -> f64, seed: &mut u64) -> ([f64; 2], Update) {
+    pub fn record(
+        cal: &Cal,
+        s: &Setup,
+        d: &Diff,
+        wave: impl Fn(f64) -> f64,
+        seed: &mut u64,
+    ) -> ([f64; 2], Update) {
         const N: usize = 4_000;
         let c = if s.ch[0].on { 0 } else { 1 };
         let r = s.ch[c].range as usize;
@@ -257,7 +282,16 @@ pub(crate) mod model {
             (lo, hi) = (lo.min(out), hi.max(out));
         }
         let (min, max) = (lo as i8, hi as i8);
-        let levels = LevelResult { n: N as u32, min, max, top: max, base: min, sum: sum[0] + sum[1], sq: 0, tone: acc.finish() };
+        let levels = LevelResult {
+            n: N as u32,
+            min,
+            max,
+            top: max,
+            base: min,
+            sum: sum[0] + sum[1],
+            sq: 0,
+            tone: acc.finish(),
+        };
         let u = Update { levels, timing: None, run_mean: None, stats: Default::default() };
         (sum.map(|v| v as f64 / (N / 2) as f64), u)
     }
@@ -309,10 +343,18 @@ mod tests {
                 for amp in [57.0, 62.0, 66.0, 72.0] {
                     let d = staircase(slope, -1.7);
                     let want = sine_ratio(&d, ch as usize, amp);
-                    let (GainStep::Done(h), _) = run(ch, &d, amp, &mut seed) else { panic!("{ch} {slope} {amp}") };
+                    let (GainStep::Done(h), _) = run(ch, &d, amp, &mut seed) else {
+                        panic!("{ch} {slope} {amp}")
+                    };
                     let (r, g) = (h.ratio_e5 as f64 / 1e5, h.gain as f64 / 16384.0);
-                    assert!((r / want - 1.0).abs() < 5e-4 && (r * g - 1.0).abs() < 1e-4, "{ch} {slope} {amp}: {r} want {want}, gain {g}");
-                    assert!((h.amp_mc as f64 / 1000.0 / (amp * (1.0 + want) / 2.0) - 1.0).abs() < 0.01, "{h:?}");
+                    assert!(
+                        (r / want - 1.0).abs() < 5e-4 && (r * g - 1.0).abs() < 1e-4,
+                        "{ch} {slope} {amp}: {r} want {want}, gain {g}"
+                    );
+                    assert!(
+                        (h.amp_mc as f64 / 1000.0 / (amp * (1.0 + want) / 2.0) - 1.0).abs() < 0.01,
+                        "{h:?}"
+                    );
                 }
             }
         }
@@ -352,11 +394,22 @@ mod tests {
         assert_eq!(first(&w(66.0)), GainStep::More);
         assert_eq!(GainRun::new(1).push(None), GainStep::Failed(GainFail::NoSignal));
         // the generator elsewhere: no tone in the bin
-        assert_eq!(first(&|t| 66.0 * (std::f64::consts::TAU * 0.5e6 * t).sin()), GainStep::Failed(GainFail::NoSignal));
+        assert_eq!(
+            first(&|t| 66.0 * (std::f64::consts::TAU * 0.5e6 * t).sin()),
+            GainStep::Failed(GainFail::NoSignal)
+        );
         // a half 15 % larger or smaller is a fault (its larger peak-to-peak may be named NotSine before)
-        let mags = |k: f64| [1.0 + k, (1.0 - k).abs(), 1.0 - k * 922.0 / 1024.0].map(|v| (v * 4e6) as u32);
+        let mags =
+            |k: f64| [1.0 + k, (1.0 - k).abs(), 1.0 - k * 922.0 / 1024.0].map(|v| (v * 4e6) as u32);
         assert_eq!((ratio(mags(1.15)), ratio(mags(0.85))), (None, None));
-        assert_eq!((ratio(mags(1.02)).unwrap().gain, ratio(mags(0.98)).unwrap().gain), (16063, 16718));
-        let GainStep::Failed(GainFail::NotSine | GainFail::Implausible) = run(0, &staircase(0.15, 0.0), 60.0, &mut 9).0 else { panic!() };
+        assert_eq!(
+            (ratio(mags(1.02)).unwrap().gain, ratio(mags(0.98)).unwrap().gain),
+            (16063, 16718)
+        );
+        let GainStep::Failed(GainFail::NotSine | GainFail::Implausible) =
+            run(0, &staircase(0.15, 0.0), 60.0, &mut 9).0
+        else {
+            panic!()
+        };
     }
 }

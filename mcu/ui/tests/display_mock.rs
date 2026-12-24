@@ -4,18 +4,17 @@
 //! shot_ready does); the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
 //! (an empty FIFO) and consumes nothing. Time advances only through the test's `wait_us` closure.
 extern crate std;
+mod display_mock_support;
 #[path = "../../testdata/record.rs"]
 mod test_record;
-mod display_mock_support;
 use display_mock_support::*;
-use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_STROBE};
 use fpgamap::Bus as _;
 use fpgamap::glass::display::*;
-use ui::{screens, Frame, Image, BAND_WORDS, FRAME_WORDS, HEIGHT, UI_PALETTE, WIDTH};
+use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_STROBE};
 use std::boxed::Box;
 use std::string::String;
 use std::vec::Vec;
-
+use ui::{BAND_WORDS, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, screens};
 
 /// Band upload: a sweep = per band overlay_ptr (0x03) = band x BAND_WORDS, then its BAND_WORDS data words, nothing
 /// else (no register 0x02 write); the FPGA overlay ends equal to the full-screen image.
@@ -27,10 +26,16 @@ fn upload_all_sweeps_every_band_in_contract_order() {
     let img = main_frame();
     let m = mock(&img);
     let mut band = Box::new(Frame::new());
-    assert_eq!(upload_all(&mut &m, &mut *band, &mut |b| ui::main_screen::reference(b)), FRAME_WORDS);
+    assert_eq!(
+        upload_all(&mut &m, &mut *band, &mut |b| ui::main_screen::reference(b)),
+        FRAME_WORDS
+    );
     let w = m.borrow().writes();
     assert_eq!(w.len(), FRAME_WORDS + ui::BANDS, "per band: its pointer + its words");
-    assert!(w.iter().all(|&(r, _)| r == OVERLAY_PTR || r == OVERLAY_DATA), "only 0x03 / 0x01 writes");
+    assert!(
+        w.iter().all(|&(r, _)| r == OVERLAY_PTR || r == OVERLAY_DATA),
+        "only 0x03 / 0x01 writes"
+    );
     for b in 0..ui::BANDS {
         let at = b * (BAND_WORDS + 1);
         assert_eq!(w[at], (OVERLAY_PTR, (b * BAND_WORDS) as u16), "band {b} pointer");
@@ -80,7 +85,11 @@ fn upload_all_sweeps_every_band_in_contract_order() {
         if i / BAND_WORDS != one {
             assert_eq!(v, all[i], "word {i} outside the dirty band unchanged");
         } else {
-            assert_eq!(v, band.words().next().unwrap(), "dirty band word {i} = the new (all-white) band");
+            assert_eq!(
+                v,
+                band.words().next().unwrap(),
+                "dirty band word {i} = the new (all-white) band"
+            );
         }
     }
     // wrap 19199 -> 0
@@ -100,7 +109,6 @@ fn palette_and_backlight_registers() {
     assert_eq!(set_backlight(&mut &m, 5000), BACKLIGHT_MAX);
     assert_eq!(m.borrow().written().or(BACKLIGHT, 0), BACKLIGHT_MAX);
 }
-
 
 #[test]
 fn capture_compare_clean_composite_matches_every_overlay_pixel() {
@@ -127,7 +135,6 @@ fn never_ready_stops_with_one_timeout() {
     assert!(!read_pixels(&mut &m, 0, &mut out, |us| m.borrow_mut().wait(us), 50_000));
 }
 
-
 #[test]
 fn read_pixels_returns_the_window_from_start() {
     let f = main_frame();
@@ -142,7 +149,10 @@ fn read_pixels_returns_the_window_from_start() {
 
 /// Run a whole screenshot: `ms` advances 1 per pass, the caller confirms every cluster except the first hand-out
 /// of `unconfirmed` (it must come again). Returns the file bytes (FILE_BYTES) or the failure.
-fn run_shot(m: &Mock, unconfirmed: Option<u32>) -> Result<(std::vec::Vec<u8>, fpgamap::glass::shot::Shot), fpgamap::glass::shot::Error> {
+fn run_shot(
+    m: &Mock,
+    unconfirmed: Option<u32>,
+) -> Result<(std::vec::Vec<u8>, fpgamap::glass::shot::Shot), fpgamap::glass::shot::Error> {
     use fpgamap::glass::shot::*;
     let mut sector = [0u8; SECTOR];
     let mut s = Shot::new();
@@ -167,7 +177,10 @@ fn run_shot(m: &Mock, unconfirmed: Option<u32>) -> Result<(std::vec::Vec<u8>, fp
             }
             Poll::Done => {
                 assert_eq!(file.len(), FILE_CLUSTERS as usize * SECTOR);
-                assert!(file[FILE_BYTES as usize..].iter().all(|&b| b == 0), "zero tail after the file size");
+                assert!(
+                    file[FILE_BYTES as usize..].iter().all(|&b| b == 0),
+                    "zero tail after the file size"
+                );
                 file.truncate(FILE_BYTES as usize);
                 return Ok((file, s));
             }
@@ -183,7 +196,7 @@ fn run_shot(m: &Mock, unconfirmed: Option<u32>) -> Result<(std::vec::Vec<u8>, fp
 fn composed_picture_with_ref() {
     use fpgamap::glass::compose::{Layers, NO_REFS, REF_COLOUR};
     use fpgamap::refwave;
-    use fpgamap::spans::{Span, SPAN_COLS};
+    use fpgamap::spans::{SPAN_COLS, Span};
     let mut spans = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
     let mut r1 = [refwave::EMPTY_WORD; refwave::COLS];
     for c in 0..300 {
@@ -196,7 +209,10 @@ fn composed_picture_with_ref() {
     let mut ref_pixels = 0;
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
-            let (pa, pb) = (with.pixel(image.get(x, y).value(), x, y), without.pixel(image.get(x, y).value(), x, y));
+            let (pa, pb) = (
+                with.pixel(image.get(x, y).value(), x, y),
+                without.pixel(image.get(x, y).value(), x, y),
+            );
             let is_ref = image.get(x, y) == ui::Code::KEY && with.under(x, y) == REF_COLOUR;
             ref_pixels += is_ref as u32;
             assert_eq!(pa != pb, is_ref, "pixel {x},{y}");
@@ -212,16 +228,15 @@ fn composed_picture_with_ref() {
 /// never on the top bar; nothing drawn with no REF state.
 #[test]
 fn ref_info_lines() {
-    use ui::draw::KEY_AREA;
-    use ui::main_screen::{ref_info, ref_info_line, REF_INFO_PITCH, REF_INFO_ROW};
-    use ui::refs::{Missing, RefShown};
     use fpgamap::refwave::Info;
+    use ui::draw::KEY_AREA;
+    use ui::main_screen::{REF_INFO_PITCH, REF_INFO_ROW, ref_info, ref_info_line};
+    use ui::refs::{Missing, RefShown};
     let info = Info { source: 0, range: 7, tb: 15, probe: 1 }; // 100 mV/div at the BNC x 10X
     let mut t = ui::text::Text24::new();
     ref_info_line(&mut t, 0, &info).unwrap();
     // the chrome formats: "1.00V" / "500μs"
-    let (one_volt, hundred_volt, micro_tb) =
-        ("1.00V", "100V", "500μs");
+    let (one_volt, hundred_volt, micro_tb) = ("1.00V", "100V", "500μs");
     assert_eq!(t.as_str(), std::format!("R1 CH1 {one_volt} {micro_tb}"));
     let mut t = ui::text::Text24::new();
     ref_info_line(&mut t, 3, &Info { source: 1, range: 13, tb: 34, probe: 1 }).unwrap();
@@ -243,7 +258,10 @@ fn ref_info_lines() {
             for x in 0..WIDTH {
                 if img.get(x, y) != plain.get(x, y) {
                     rows.insert(y as i32);
-                    assert!(KEY_AREA.contains(x as i32, y as i32) && y as i32 >= REF_INFO_ROW, "pixel {x},{y} outside the plot");
+                    assert!(
+                        KEY_AREA.contains(x as i32, y as i32) && y as i32 >= REF_INFO_ROW,
+                        "pixel {x},{y} outside the plot"
+                    );
                     magenta += (img.get(x, y) == ui::palette::MAGENTA) as u32;
                 }
             }
@@ -256,17 +274,27 @@ fn ref_info_lines() {
     (one.mask, one.info[0]) = (0b0001, Some(info));
     let (rows, magenta) = changed(&render(&one));
     assert!(magenta > 50);
-    assert!(*rows.first().unwrap() >= REF_INFO_ROW && *rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH, "one line: {rows:?}");
+    assert!(
+        *rows.first().unwrap() >= REF_INFO_ROW
+            && *rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH,
+        "one line: {rows:?}"
+    );
     let four = RefShown { mask: 0b1111, info: [Some(info); 4], ..RefShown::new() };
     let (rows, _) = changed(&render(&four));
-    assert!(*rows.last().unwrap() >= REF_INFO_ROW + 3 * REF_INFO_PITCH && *rows.last().unwrap() < REF_INFO_ROW + 4 * REF_INFO_PITCH, "four lines");
+    assert!(
+        *rows.last().unwrap() >= REF_INFO_ROW + 3 * REF_INFO_PITCH
+            && *rows.last().unwrap() < REF_INFO_ROW + 4 * REF_INFO_PITCH,
+        "four lines"
+    );
     let mut empty = RefShown::new();
     empty.not_shown(1, Missing::Empty);
     let img = render(&empty);
     let (rows, _) = changed(&img);
     assert!(*rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH, "one line");
     // the empty-slot text is wider than any info line of one slot: "R2: No waveform saved" = 21 glyphs
-    let ink: std::vec::Vec<usize> = (0..WIDTH).filter(|&x| (0..HEIGHT).any(|y| img.get(x, y) == ui::palette::MAGENTA)).collect();
+    let ink: std::vec::Vec<usize> = (0..WIDTH)
+        .filter(|&x| (0..HEIGHT).any(|y| img.get(x, y) == ui::palette::MAGENTA))
+        .collect();
     let width = ink.last().unwrap() - ink.first().unwrap() + 1;
     // fresh look: FACE_S (proportional): the ink spans the pen advance less the last glyph's right bearing
     let (lo, hi) = {
@@ -277,7 +305,8 @@ fn ref_info_lines() {
 }
 
 fn numbered_composite(m: &Mock) {
-    m.borrow_mut().composite = (0..PIXELS).map(|p| (p as u32).wrapping_mul(40_503) as u16).collect();
+    m.borrow_mut().composite =
+        (0..PIXELS).map(|p| (p as u32).wrapping_mul(40_503) as u16).collect();
 }
 
 #[test]
@@ -300,7 +329,11 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let o = HEADER_BYTES + (HEIGHT - 1 - y) * WIDTH * 2 + 2 * x;
-            assert_eq!(u16::from_le_bytes([file[o], file[o + 1]]), m.borrow().composite[y * WIDTH + x], "pixel {x},{y}");
+            assert_eq!(
+                u16::from_le_bytes([file[o], file[o + 1]]),
+                m.borrow().composite[y * WIDTH + x],
+                "pixel {x},{y}"
+            );
         }
     }
     let starts = m.borrow().writes().iter().filter(|(r, v)| *r == SHOT_STROBE && *v == 1).count();
@@ -321,7 +354,13 @@ fn shot_never_ready_fails_on_the_first_cluster_and_releases_shot_enable() {
 /// The progress bar words (0x7D) written so far: every word but the last shown (bit 0) with a percent 0..=100 that
 /// never goes down, the last one 0 (hidden). Returns the percents shown.
 fn assert_bar(m: &Mock) -> Vec<u8> {
-    let words: Vec<u16> = m.borrow().writes().iter().filter(|w| w.0 == fpgamap::regs::addr::PROGRESS).map(|w| w.1).collect();
+    let words: Vec<u16> = m
+        .borrow()
+        .writes()
+        .iter()
+        .filter(|w| w.0 == fpgamap::regs::addr::PROGRESS)
+        .map(|w| w.1)
+        .collect();
     let (last, shown) = words.split_last().expect("bar written");
     assert_eq!(*last, 0, "last write hides the bar: {:?}", words);
     let percents: Vec<u8> = shown
@@ -343,19 +382,38 @@ fn progress_word_layout_matches_compose() {
     assert_eq!(progress_word(Some(0)), 1);
     assert_eq!(progress_word(Some(37)), 37 << 1 | 1);
     assert_eq!(progress_word(Some(250)), 100 << 1 | 1);
-    assert_eq!((percent_of(0, 38), percent_of(19, 38), percent_of(38, 38), percent_of(50, 38), percent_of(0, 0)), (0, 50, 100, 100, 100));
+    assert_eq!(
+        (
+            percent_of(0, 38),
+            percent_of(19, 38),
+            percent_of(38, 38),
+            percent_of(50, 38),
+            percent_of(0, 0)
+        ),
+        (0, 50, 100, 100, 100)
+    );
     // the bar writes on a change only
     let m = mock(&Image::new());
     let mut bar = ProgressBar::new();
     for p in [Some(0), Some(0), Some(5), Some(5), None, None] {
         bar.set(&mut &m, p);
     }
-    assert_eq!(m.borrow().writes().as_slice(), &[(fpgamap::regs::addr::PROGRESS, 1), (fpgamap::regs::addr::PROGRESS, 11), (fpgamap::regs::addr::PROGRESS, 0)]);
+    assert_eq!(
+        m.borrow().writes().as_slice(),
+        &[
+            (fpgamap::regs::addr::PROGRESS, 1),
+            (fpgamap::regs::addr::PROGRESS, 11),
+            (fpgamap::regs::addr::PROGRESS, 0)
+        ]
+    );
 }
 
 /// Self-cal as the firmware drives it: one model step per pass, the bar from `run.map(percent)`; the run ends Done
 /// (idle inputs), Failed (a signal on the inputs, p2p 40) or cancelled by a key after `cancel_after` steps.
-fn selfcal_bar(p2p: u8, cancel_after: Option<u32>) -> (Vec<u8>, Option<fpgamap::selfcal::Progress>) {
+fn selfcal_bar(
+    p2p: u8,
+    cancel_after: Option<u32>,
+) -> (Vec<u8>, Option<fpgamap::selfcal::Progress>) {
     use fpgamap::selfcal::{Progress, Sample, SelfCal};
     let master = fpgamap::fe::Cal::parse(test_record::TABLE).unwrap();
     let m = mock(&Image::new());
@@ -397,7 +455,11 @@ fn progress_selfcal_done_failed_cancelled() {
     assert_eq!(done.first(), Some(&0));
     assert!(*done.last().unwrap() >= 90, "{:?}", done);
     let (failed, end) = selfcal_bar(40, None);
-    assert!(matches!(end, Some(fpgamap::selfcal::Progress::Failed(fpgamap::selfcal::Fail::Signal, _))), "{:?}", end);
+    assert!(
+        matches!(end, Some(fpgamap::selfcal::Progress::Failed(fpgamap::selfcal::Fail::Signal, _))),
+        "{:?}",
+        end
+    );
     assert_eq!(failed, [0]);
     let (cancelled, end) = selfcal_bar(2, Some(10));
     assert_eq!(end, None);
@@ -453,7 +515,6 @@ fn progress_csv_done_and_stopped() {
 
 // ---- usb screenshot stream (shot_stream.rs) ----
 
-
 fn collect_stream(text: &[u8]) -> Box<fpgamap::glass::shot_stream::Collector> {
     let mut c = Box::new(fpgamap::glass::shot_stream::Collector::new());
     for l in text.split(|&b| b == b'\n') {
@@ -463,7 +524,6 @@ fn collect_stream(text: &[u8]) -> Box<fpgamap::glass::shot_stream::Collector> {
     }
     c
 }
-
 
 /// The stream of a numbered composite (every pixel its own colour: worst case, every run 1) and of the composed
 /// main screen decodes to the read-back pixels; 0x65 = 1 first, 0 at the end; one kick per window (+ the settle).
@@ -485,7 +545,10 @@ fn shot_stream_round_trip() {
         assert_eq!(c.verdict().map(|e| e.rows), Ok(HEIGHT as u32));
         assert!(c.pixels[..] == m.borrow().composite[..], "pixels differ");
         let w = m.borrow().writes();
-        assert_eq!(w.iter().filter(|&&(r, v)| r == SHOT_STROBE && v == 1).count(), fpgamap::glass::readback::WINDOWS);
+        assert_eq!(
+            w.iter().filter(|&&(r, v)| r == SHOT_STROBE && v == 1).count(),
+            fpgamap::glass::readback::WINDOWS
+        );
         assert!(text.ends_with(b"\r\n") && text.starts_with(b"P 000 "));
     }
     // a run longer than RUN_MAX is split; one row of one colour = 255 + 65
@@ -506,7 +569,13 @@ fn shot_stream_round_trip() {
     assert_eq!(decode_row(&out, &mut row), Some(0));
     assert!(row.iter().all(|&c| c == 0xf800));
     // malformed rows: runs short / long, run 0, non-hex, row 240
-    for bad in [&b"P 000 f800ff"[..], b"P 000 f800fff80042", b"P 000 f80000f800fff80041", b"P 000 f800fgf80041", b"P 240 f800fff80041"] {
+    for bad in [
+        &b"P 000 f800ff"[..],
+        b"P 000 f800fff80042",
+        b"P 000 f80000f800fff80041",
+        b"P 000 f800fgf80041",
+        b"P 240 f800fff80041",
+    ] {
         assert_eq!(decode_row(bad, &mut row), None, "{}", String::from_utf8_lossy(bad));
     }
 }
@@ -522,7 +591,10 @@ fn shot_stream_end_abort_and_sum() {
     assert_eq!(&b[..n], b"SHOT end rows 240 sum 12ab\r\n");
     assert_eq!(parse_end(&b[..n]), Some(End { rows: 240, sum: 0x12ab }));
     assert_eq!(parse_end(b"SHOT end rows 240 sum 12ab x"), None);
-    for (row, why, text) in [(17, Abort::Host, &b"SHOT abort 17 host\r\n"[..]), (0, Abort::Ready, b"SHOT abort 0 ready\r\n")] {
+    for (row, why, text) in [
+        (17, Abort::Host, &b"SHOT abort 17 host\r\n"[..]),
+        (0, Abort::Ready, b"SHOT abort 0 ready\r\n"),
+    ] {
         let n = abort_line(row, why, &mut b);
         assert_eq!(&b[..n], text);
         assert_eq!(parse_abort(&b[..n]), Some((row as u32, why)));
@@ -573,4 +645,3 @@ fn shot_stream_aborts_release_shot_enable() {
     assert_eq!((got.len(), r, kicks), (0, Err((0, Abort::Ready)), 2));
     m.borrow_mut().never_ready = false;
 }
-

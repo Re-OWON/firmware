@@ -11,9 +11,9 @@
 //! 50Ω".
 
 use crate::draw::outline;
-use crate::draw::{rect, text, text_width, Area};
+use crate::draw::{Area, rect, text, text_width};
 use crate::menu::Key;
-use crate::{palette, Code, Frame, WIDTH};
+use crate::{Code, Frame, WIDTH, palette};
 use core::fmt::{self, Write};
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
@@ -44,7 +44,11 @@ const OHM_TEXT: &str = "\u{3a9}";
 /// Save and System are not in the set (their overlays are).
 pub const fn scope_key_refused(key: Key) -> bool {
     // one mask test on the key number (hot flash: the screens' key() call this)
-    const MASK: u32 = 1 << Key::Ch1 as u32 | 1 << Key::Ch2 as u32 | 1 << Key::Chan as u32 | 1 << Key::Hor as u32 | 1 << Key::Cursor as u32;
+    const MASK: u32 = 1 << Key::Ch1 as u32
+        | 1 << Key::Ch2 as u32
+        | 1 << Key::Chan as u32
+        | 1 << Key::Hor as u32
+        | 1 << Key::Cursor as u32;
     MASK >> key as u32 & 1 != 0
 }
 
@@ -186,17 +190,21 @@ impl Write for Note {
         let n = s.len().min(room);
         self.buf[self.len as usize..self.len as usize + n].copy_from_slice(&s.as_bytes()[..n]);
         self.len += n as u8;
-        if n < s.len() {
-            Err(fmt::Error)
-        } else {
-            Ok(())
-        }
+        if n < s.len() { Err(fmt::Error) } else { Ok(()) }
     }
 }
 
 impl Note {
     pub const fn new() -> Note {
-        Note { buf: [0; MAX_CHARS], len: 0, shown: false, tone: Tone::Info, span: Span::Timed, since_ms: 0, tag: "" }
+        Note {
+            buf: [0; MAX_CHARS],
+            len: 0,
+            shown: false,
+            tone: Tone::Info,
+            span: Span::Timed,
+            since_ms: 0,
+            tag: "",
+        }
     }
 
     /// A note showing `text` in `tone` (the host render of what `SETUP3?` read back; the time of showing is not part of the picture).
@@ -218,19 +226,23 @@ impl Note {
     /// The old short result tag of a routed result ("Done", "Fail sig", "Cancel"): the console Self-cal line reads it.
     /// "" when no note is shown.
     pub fn tag(&self) -> &'static str {
-        if self.shown {
-            self.tag
-        } else {
-            ""
-        }
+        if self.shown { self.tag } else { "" }
     }
 
     #[inline(never)]
-    fn put(&mut self, now_ms: u32, tone: Tone, span: Span, tag: &'static str, args: fmt::Arguments) {
+    fn put(
+        &mut self,
+        now_ms: u32,
+        tone: Tone,
+        span: Span,
+        tag: &'static str,
+        args: fmt::Arguments,
+    ) {
         self.len = 0;
         // an overlong text keeps its first MAX_CHARS bytes
         let _ = fmt::write(self, args);
-        (self.shown, self.tone, self.span, self.since_ms, self.tag) = (true, tone, span, now_ms, tag);
+        (self.shown, self.tone, self.span, self.since_ms, self.tag) =
+            (true, tone, span, now_ms, tag);
     }
 
     /// Any key: the note goes. True = a note was shown (the band needs a redraw).
@@ -282,8 +294,14 @@ impl Note {
             FileResult::BadFile => ("", name, ": bad file"),
             FileResult::Busy => ("Busy - retry", "", ""),
             FileResult::WriteError => ("Write error - not saved", "", ""),
-            FileResult::Full | FileResult::NoDrive | FileResult::NotUsable | FileResult::NoFile => (result.word(), "", ""),
-            FileResult::NoData | FileResult::NoList | FileResult::ChannelOff | FileResult::LogFull | FileResult::LogStopped
+            FileResult::Full | FileResult::NoDrive | FileResult::NotUsable | FileResult::NoFile => {
+                (result.word(), "", "")
+            }
+            FileResult::NoData
+            | FileResult::NoList
+            | FileResult::ChannelOff
+            | FileResult::LogFull
+            | FileResult::LogStopped
             | FileResult::BadName => return false,
         };
         self.put(now_ms, tone, Span::Timed, "", format_args!("{before}{name}{after}"));
@@ -310,7 +328,13 @@ impl Note {
     /// acquisition starts; stays until the next key.
     #[inline(never)]
     pub fn cal_refused(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Error, Span::UntilKey, "", format_args!("Calibration record bad - no trace"));
+        self.put(
+            now_ms,
+            Tone::Error,
+            Span::UntilKey,
+            "",
+            format_args!("Calibration record bad - no trace"),
+        );
     }
 
     /// Boot: the settings of this start are the factory ones (`SettingsFallback`); stays until the next key. Tags for the
@@ -338,7 +362,13 @@ impl Note {
     #[cfg_attr(target_os = "none", optimize(size))] // boot only, cold
     pub fn table_changed(&mut self, now_ms: u32, missing: bool) {
         let what = if missing { "missing" } else { "changed" };
-        self.put(now_ms, Tone::Hint, Span::UntilKey, "", format_args!("TABLE.BIN {what}: System 2/2 > Restore"));
+        self.put(
+            now_ms,
+            Tone::Hint,
+            Span::UntilKey,
+            "",
+            format_args!("TABLE.BIN {what}: System 2/2 > Restore"),
+        );
     }
 
     /// The end of System page 2 Restore: the file now equals the calibration (white, 3 s), else red, 5 s.
@@ -393,9 +423,21 @@ impl Note {
         match ohm {
             Some(o) => {
                 let o = u32::from(o);
-                self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Max {v}.{mv:03}{UNIT_GAP}Vpp at {o}{UNIT_GAP}{OHM_TEXT}"))
+                self.put(
+                    now_ms,
+                    Tone::Hint,
+                    Span::Timed,
+                    "",
+                    format_args!("Max {v}.{mv:03}{UNIT_GAP}Vpp at {o}{UNIT_GAP}{OHM_TEXT}"),
+                )
             }
-            None => self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Max {v}.{mv:03}{UNIT_GAP}Vpp at High Z")),
+            None => self.put(
+                now_ms,
+                Tone::Hint,
+                Span::Timed,
+                "",
+                format_args!("Max {v}.{mv:03}{UNIT_GAP}Vpp at High Z"),
+            ),
         }
     }
 
@@ -404,7 +446,13 @@ impl Note {
     #[inline(never)]
     pub fn gen_offset_limit(&mut self, now_ms: u32, max_mv: i64) {
         let (v, mv) = (max_mv / 1000, max_mv % 1000);
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Max offset {v}.{mv:03}{UNIT_GAP}V at this amplitude"));
+        self.put(
+            now_ms,
+            Tone::Hint,
+            Span::Timed,
+            "",
+            format_args!("Max offset {v}.{mv:03}{UNIT_GAP}V at this amplitude"),
+        );
     }
 
     /// A Freq/Period step clamped at the shape's top frequency: "Max 25.000MHz for Sine".
@@ -412,7 +460,13 @@ impl Note {
     #[inline(never)]
     pub fn gen_freq_max(&mut self, now_ms: u32, max_uhz: u64, shape: &str) {
         let (mhz, khz) = (max_uhz / 1_000_000_000_000, max_uhz % 1_000_000_000_000 / 1_000_000_000);
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Max {mhz}.{khz:03}{UNIT_GAP}MHz for {shape}"));
+        self.put(
+            now_ms,
+            Tone::Hint,
+            Span::Timed,
+            "",
+            format_args!("Max {mhz}.{khz:03}{UNIT_GAP}MHz for {shape}"),
+        );
     }
 
     /// A Freq/Period step clamped at the lowest frequency: "Min 0.1Hz".
@@ -473,12 +527,18 @@ impl Note {
     pub fn fpga_update(&mut self, now_ms: u32, end: FpgaUpdate) {
         let text = match end {
             FpgaUpdate::Written => crate::menu::slow_str!("FPGA updated: switch off and on"),
-            FpgaUpdate::OtherApp => crate::menu::slow_str!("Update file: FPGA image of another app"),
+            FpgaUpdate::OtherApp => {
+                crate::menu::slow_str!("Update file: FPGA image of another app")
+            }
             FpgaUpdate::Damaged => crate::menu::slow_str!("Update file damaged: copy it again"),
-            FpgaUpdate::BatteryLow => crate::menu::slow_str!("FPGA update waits: charge, switch off and on"),
+            FpgaUpdate::BatteryLow => {
+                crate::menu::slow_str!("FPGA update waits: charge, switch off and on")
+            }
             FpgaUpdate::NotWritten => crate::menu::slow_str!("FPGA update failed: old image kept"),
             FpgaUpdate::Broken => crate::menu::slow_str!("FPGA image missing: charge, press Power"),
-            FpgaUpdate::Missing => crate::menu::slow_str!("No FPGA image: charge, switch off and on"),
+            FpgaUpdate::Missing => {
+                crate::menu::slow_str!("No FPGA image: charge, switch off and on")
+            }
             FpgaUpdate::NoFile => crate::menu::slow_str!("No update: no REOWON.UPP on the drive"),
             FpgaUpdate::Refused => crate::menu::slow_str!("Update refused: file wrong or damaged"),
         };

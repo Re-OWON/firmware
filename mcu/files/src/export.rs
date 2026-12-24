@@ -3,7 +3,7 @@
 //! module owns what the three exports share: the request (accept or refuse with a note), the end-of-save checks and the
 //! outcome (`poll`), the line buffer (`Line`) and the cluster fill loop (`fill_lines`, `Rows`). A kind keeps only its
 //! head (what the lines are made from) and its line maker.
-use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
+use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
 use core::fmt::{self, Write};
 use fat::Sector;
 
@@ -67,7 +67,13 @@ fn start(save: &mut FileSave, ms: u32, refuse: Option<FileResult>) -> Option<Out
 /// A kind's pass after its early-end check: `end` = Some(note) ends the save now (a changed source or the deadline), else
 /// one skeleton step (one cluster). Some = the export ended.
 #[inline(never)]
-pub(crate) fn step<D: Lend>(save: &mut FileSave, drive: &mut D, ms: u32, end: Option<FileResult>, src: &mut dyn Source) -> Option<Outcome> {
+pub(crate) fn step<D: Lend>(
+    save: &mut FileSave,
+    drive: &mut D,
+    ms: u32,
+    end: Option<FileResult>,
+    src: &mut dyn Source,
+) -> Option<Outcome> {
     if let Some(note) = end {
         // a file of this export is removed in a later granted lend (the outcome comes then), else the outcome now
         if !save.abandon(note) {
@@ -140,7 +146,13 @@ impl Line {
 
 /// The lines `r` of cluster `cluster` (file lines `lines` in all, `row` bytes each) made by `line(r, row bytes)`: the
 /// bytes written.
-pub(crate) fn fill_lines(out: &mut Sector, cluster: u32, row: usize, lines: usize, line: &mut dyn FnMut(usize, &mut [u8])) -> usize {
+pub(crate) fn fill_lines(
+    out: &mut Sector,
+    cluster: u32,
+    row: usize,
+    lines: usize,
+    line: &mut dyn FnMut(usize, &mut [u8]),
+) -> usize {
     let per = SECTOR as usize / row;
     let mut n = 0;
     for s in 0..per {

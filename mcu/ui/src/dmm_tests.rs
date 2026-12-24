@@ -6,7 +6,8 @@ use crate::menu::Key;
 use dmm::{Func, Input, Link, Session, Target, Variant};
 
 // Drawing tests of the page: pixels + the states the mock lacks.
-#[path = "fresh_look/dmm_page_tests.rs"] mod fresh_page;
+#[path = "fresh_look/dmm_page_tests.rs"]
+mod fresh_page;
 
 /// Payload b1..b7 (dmm tests' layout): code/range nibbles, count big endian, b4..b7.
 fn pl(code: u8, range: u8, count: u16, b4: u8, b5: u8, b6: u8, b7: u8) -> [u8; 7] {
@@ -48,7 +49,9 @@ fn start_and_fail() {
 #[test]
 fn dcv_decimals_per_range_and_top_limit() {
     let v = Variant::default();
-    for (range, b4, text) in [(1, 0x0c, "0.9876"), (2, 0x14, "9.876"), (3, 0x24, "98.76"), (4, 0x44, "987.6")] {
+    for (range, b4, text) in
+        [(1, 0x0c, "0.9876"), (2, 0x14, "9.876"), (3, 0x24, "98.76"), (4, 0x44, "987.6")]
+    {
         let mut d = running();
         let _ = d.frame(&pl(3, range, 9876, b4, 0x01, 0, 0));
         assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), text, "range {range}");
@@ -105,12 +108,24 @@ fn fkeys_run_plans() {
     let mut d = running();
     let _ = d.frame(&DCV);
     let cur = d.state();
-    assert_eq!(key(&mut d, Key::F1), DmmEvent::Run(dmm::plan_to(cur, Target { func: Func::Acv, low: false })));
-    assert_eq!(key(&mut d, Key::F2), DmmEvent::Run(dmm::plan_to(cur, Target { func: Func::Dca, low: false })));
-    assert_eq!(key(&mut d, Key::F4), DmmEvent::Run(dmm::plan_to(cur, dmm::fkey_target(4, cur).unwrap())));
+    assert_eq!(
+        key(&mut d, Key::F1),
+        DmmEvent::Run(dmm::plan_to(cur, Target { func: Func::Acv, low: false }))
+    );
+    assert_eq!(
+        key(&mut d, Key::F2),
+        DmmEvent::Run(dmm::plan_to(cur, Target { func: Func::Dca, low: false }))
+    );
+    assert_eq!(
+        key(&mut d, Key::F4),
+        DmmEvent::Run(dmm::plan_to(cur, dmm::fkey_target(4, cur).unwrap()))
+    );
     // F3 in voltage: low input
     assert_eq!(dmm::fkey_target(3, cur), Some(Target { func: Func::Dcv, low: true }));
-    assert_eq!(key(&mut d, Key::F3), DmmEvent::Run(dmm::plan_to(cur, Target { func: Func::Dcv, low: true })));
+    assert_eq!(
+        key(&mut d, Key::F3),
+        DmmEvent::Run(dmm::plan_to(cur, Target { func: Func::Dcv, low: true }))
+    );
 }
 
 #[test]
@@ -139,7 +154,16 @@ fn range_auto_rel_keys() {
 #[test]
 fn scope_keys_are_refused_with_a_note_in_every_link_state() {
     let scope = [Key::Ch1, Key::Ch2, Key::Chan, Key::Hor, Key::Cursor];
-    let others = [Key::F1, Key::Auto, Key::Measure, Key::Trigger, Key::RunStop, Key::Save, Key::System, Key::Up];
+    let others = [
+        Key::F1,
+        Key::Auto,
+        Key::Measure,
+        Key::Trigger,
+        Key::RunStop,
+        Key::Save,
+        Key::System,
+        Key::Up,
+    ];
     let mut off = Session::new();
     let mut starting = Session::new();
     let _ = starting.enter();
@@ -218,7 +242,10 @@ fn fkeys_clear_local_hold_without_chip_hold_byte() {
         assert!(d.hold);
         match key(&mut d, k) {
             DmmEvent::Run(plan) => {
-                assert!(!plan.steps().contains(&dmm::Step::Key(dmm::ChipKey::Hold)), "{k:?} sends no byte 1");
+                assert!(
+                    !plan.steps().contains(&dmm::Step::Key(dmm::ChipKey::Hold)),
+                    "{k:?} sends no byte 1"
+                );
             }
             other => assert_eq!(other, DmmEvent::Redraw),
         }

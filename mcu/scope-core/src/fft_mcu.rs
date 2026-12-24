@@ -39,8 +39,8 @@
 //! tests also build on older stable).
 
 use crate::fft::Window;
-use crate::take::{FftSize, ARENA_POINTS};
 use crate::meas_stream::code;
+use crate::take::{ARENA_POINTS, FftSize};
 
 /// Complex points of the core FFT (= the arena).
 pub const M: usize = ARENA_POINTS;
@@ -184,8 +184,10 @@ const fn q16(a: f64) -> i64 {
 const FLATTOP_Q16: [i64; 5] =
     [q16(0.21557895), q16(0.41663158), q16(0.277263158), q16(0.083578947), q16(0.006947368)];
 /// `weight` sums the FlatTop terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below 2^31.
-const _: () = assert!( // FLATTOP_FITS_I32
-    (FLATTOP_Q16[0] + FLATTOP_Q16[1] + FLATTOP_Q16[2] + FLATTOP_Q16[3] + FLATTOP_Q16[4]) * 32768 < 1 << 31
+const _: () = assert!(
+    // FLATTOP_FITS_I32
+    (FLATTOP_Q16[0] + FLATTOP_Q16[1] + FLATTOP_Q16[2] + FLATTOP_Q16[3] + FLATTOP_Q16[4]) * 32768
+        < 1 << 31
 );
 
 /// Window weight of sample n of an N-point record in Q15 (32768 = 1; FlatTop dips slightly below 0), periodic form as
@@ -208,7 +210,8 @@ fn flattop_weight(j: usize) -> i32 {
     // ~250 cycles per weight on the unit). Exact: |acc| <= sum a_k x 32768 < 2^31 (FLATTOP_FITS_I32);
     // round(acc / 2^16) as floor(acc / 2^16) + bit 15, because acc + 2^15 overflows i32 at the window centre.
     let a = |k: usize| FLATTOP_Q16[k] as i32;
-    let acc = a(0) * cos_q(0) - a(1) * cos_q(j) + a(2) * cos_q(2 * j) - a(3) * cos_q(3 * j) + a(4) * cos_q(4 * j);
+    let acc = a(0) * cos_q(0) - a(1) * cos_q(j) + a(2) * cos_q(2 * j) - a(3) * cos_q(3 * j)
+        + a(4) * cos_q(4 * j);
     (acc >> 16) + ((acc >> 15) & 1)
 }
 
@@ -249,7 +252,9 @@ fn apply_window_rect(x: &mut [i16]) -> i64 {
             // SAFETY: `b` is 16 bytes of plain integers, word i < 4 of them read and written as one unaligned u32
             // (the same mask and shift on either half: no byte order in it). A safe form from the two halves is
             // compiled back to halfword loads and stores (cycle proxy: 10 instead of 6 cycles per sample pair).
-            unsafe { word.add(i).write_unaligned((word.add(i).read_unaligned() & 0x01ff_01ff) << 7) }
+            unsafe {
+                word.add(i).write_unaligned((word.add(i).read_unaligned() & 0x01ff_01ff) << 7)
+            }
         };
         (scale(0), scale(1), scale(2), scale(3));
     }
@@ -284,7 +289,13 @@ fn apply_window_hann(x: &mut [i16]) -> i64 {
 /// The mirror pairs n, N - n of `apply_window` for n in `from..to` (inside 1..N / 2; lo = x[..N / 2], hi = x[N / 2..],
 /// x[N - n] = hi[N / 2 - n]); returns the sum of their weights.
 #[inline(always)]
-fn window_pairs(lo: &mut [i16], hi: &mut [i16], from: usize, to: usize, w: impl Fn(usize) -> i32) -> i32 {
+fn window_pairs(
+    lo: &mut [i16],
+    hi: &mut [i16],
+    from: usize,
+    to: usize,
+    w: impl Fn(usize) -> i32,
+) -> i32 {
     let half = lo.len().min(hi.len());
     let (lo, hi) = (&mut lo[..half], &mut hi[..half]);
     let mut sum = 0;
@@ -303,7 +314,11 @@ fn window_pairs(lo: &mut [i16], hi: &mut [i16], from: usize, to: usize, w: impl 
 fn cos_first_half(j: usize) -> i32 {
     debug_assert!(j <= 2 * QUARTER);
     // min: the table bound for the compiler (j - QUARTER <= QUARTER by the contract)
-    if j <= QUARTER { SIN_Q[QUARTER - j] as i32 } else { -(SIN_Q[(j - QUARTER).min(QUARTER)] as i32) }
+    if j <= QUARTER {
+        SIN_Q[QUARTER - j] as i32
+    } else {
+        -(SIN_Q[(j - QUARTER).min(QUARTER)] as i32)
+    }
 }
 
 /// 4-way first stage, read `r` of 4 (N = 4 x M points of a real record x, M = `y.len()`): y_r[m] +=
@@ -340,8 +355,18 @@ fn dif4_add(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: Window) -> 
         let seg = match win {
             Window::Rect => rect_segment(xs, ys, component, sign, q == 0),
             Window::Hann if table_walk => hann_segment(xs, ys, component, sign, q, m0),
-            Window::Hann => dif4_first_or_add(q == 0, xs, ys, component, sign, |i| weight(Window::Hann, n + i, 4 * m_len)),
-            Window::FlatTop => flattop_segment(xs, ys, component, sign, q == 0, n * (QN / (4 * m_len)), QN / (4 * m_len)),
+            Window::Hann => dif4_first_or_add(q == 0, xs, ys, component, sign, |i| {
+                weight(Window::Hann, n + i, 4 * m_len)
+            }),
+            Window::FlatTop => flattop_segment(
+                xs,
+                ys,
+                component,
+                sign,
+                q == 0,
+                n * (QN / (4 * m_len)),
+                QN / (4 * m_len),
+            ),
         };
         sum_w += seg as i64;
         n += len;
@@ -393,7 +418,8 @@ fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
             len = len.min((QUARTER - k * j % QUARTER).div_ceil(k * dj));
         }
         let piece = &mut w[done..done + len];
-        let (w1, w2, w3, w4) = (cos_walk(1, j, dj), cos_walk(2, j, dj), cos_walk(3, j, dj), cos_walk(4, j, dj));
+        let (w1, w2, w3, w4) =
+            (cos_walk(1, j, dj), cos_walk(2, j, dj), cos_walk(3, j, dj), cos_walk(4, j, dj));
         // the terms of `weight`: a0 cos 0 - a1 cos j + a2 cos 2j - a3 cos 3j + a4 cos 4j (partial sums inside
         // FLATTOP_FITS_I32)
         let (c1, c2, c3, c4) = (-a(1) * w1.0, a(2) * w2.0, -a(3) * w3.0, a(4) * w4.0);
@@ -409,7 +435,14 @@ fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
 /// `flattop_weights` the device build kept them on the stack (cycle proxy: 73 cycles per weight).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn flattop_terms(out: &mut [i32], last: bool, ca: i32, (ia, sa): (isize, isize), cb: i32, (ib, sb): (isize, isize)) {
+fn flattop_terms(
+    out: &mut [i32],
+    last: bool,
+    ca: i32,
+    (ia, sa): (isize, isize),
+    cb: i32,
+    (ib, sb): (isize, isize),
+) {
     // The walks stay inside T[..QUARTER] (`flattop_weights`). Index and step in the top 12 bits of a word (the add
     // wraps for a descending step): the table index is word >> 20 < QUARTER, so the compiler needs no bound test (2
     // cycles per read) and no mask (which it applied in place, with a copy of the index per read).
@@ -469,7 +502,14 @@ fn apply_window_flattop(x: &mut [i16]) -> i64 {
 /// backwards: no table bound test per pop), one loop per sign and direction = per quarter of the record.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn hann_segment(x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, q: usize, m0: usize) -> i32 {
+fn hann_segment(
+    x: &[u16],
+    y: &mut [[i16; 2]],
+    component: usize,
+    sign: i32,
+    q: usize,
+    m0: usize,
+) -> i32 {
     debug_assert!(q < 4);
     let n = x.len().min(y.len());
     let (x, y) = (&x[..n], &mut y[..n]);
@@ -519,14 +559,29 @@ fn rect_segment(x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, firs
 /// `flattop_weights`, then the block's pops. A function of its own: the weight block stays out of `load`'s frame.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(speed))]
-fn flattop_segment(x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, first: bool, j0: usize, dj: usize) -> i32 {
+fn flattop_segment(
+    x: &[u16],
+    y: &mut [[i16; 2]],
+    component: usize,
+    sign: i32,
+    first: bool,
+    j0: usize,
+    dj: usize,
+) -> i32 {
     let len = x.len().min(y.len());
     let mut buf = [0i32; FLATTOP_BLOCK];
     let (mut sum, mut done) = (0, 0);
     while done < len {
         let l = (len - done).min(FLATTOP_BLOCK);
         flattop_weights(j0 + done * dj, dj, &mut buf[..l]);
-        sum += dif4_first_or_add(first, &x[done..done + l], &mut y[done..done + l], component, sign, |i| buf[i % FLATTOP_BLOCK]);
+        sum += dif4_first_or_add(
+            first,
+            &x[done..done + l],
+            &mut y[done..done + l],
+            component,
+            sign,
+            |i| buf[i % FLATTOP_BLOCK],
+        );
         done += l;
     }
     sum
@@ -534,8 +589,19 @@ fn flattop_segment(x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, f
 
 /// `dif4_segment` of a segment of q = 0 (`first`: component 0, not negated) or of a later q.
 #[inline(always)]
-fn dif4_first_or_add(first: bool, x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, w: impl Fn(usize) -> i32) -> i32 {
-    if first { dif4_segment::<true>(x, y, 0, 1, &w) } else { dif4_segment::<false>(x, y, component, sign, &w) }
+fn dif4_first_or_add(
+    first: bool,
+    x: &[u16],
+    y: &mut [[i16; 2]],
+    component: usize,
+    sign: i32,
+    w: impl Fn(usize) -> i32,
+) -> i32 {
+    if first {
+        dif4_segment::<true>(x, y, 0, 1, &w)
+    } else {
+        dif4_segment::<false>(x, y, component, sign, &w)
+    }
 }
 
 /// One segment of `dif4_add` (the pops `x` of one q onto their points `y`, weight of pop i = `w(i)`, `sign` = +-1):
@@ -543,7 +609,13 @@ fn dif4_first_or_add(first: bool, x: &[u16], y: &mut [[i16; 2]], component: usiz
 /// 32768 + 1). SET = the segment of q = 0 (the first pops of its points; component 0, sign 1): the point becomes
 /// [term, 0], whatever it held.
 #[inline(always)]
-fn dif4_segment<const SET: bool>(x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, w: impl Fn(usize) -> i32) -> i32 {
+fn dif4_segment<const SET: bool>(
+    x: &[u16],
+    y: &mut [[i16; 2]],
+    component: usize,
+    sign: i32,
+    w: impl Fn(usize) -> i32,
+) -> i32 {
     let mut sum = 0i32;
     // index loop over the common length: a weight read from a slice of that length (`hann_segment`) needs no bound
     // test (the zip + enumerate form kept one per pop for the forward table walk)
@@ -651,7 +723,8 @@ fn fold_flattop(x: &[u16], z: &mut [i16], set: bool, j0: usize) -> i32 {
     while done < len {
         let l = (len - done).min(FLATTOP_BLOCK);
         flattop_weights(j0 + done, 1, &mut buf[..l]);
-        let (xs, zs, w) = (&x[done..done + l], &mut z[done..done + l], |i: usize| buf[i % FLATTOP_BLOCK]);
+        let (xs, zs, w) =
+            (&x[done..done + l], &mut z[done..done + l], |i: usize| buf[i % FLATTOP_BLOCK]);
         sum += if set { fold_segment::<true>(xs, zs, w) } else { fold_segment::<false>(xs, zs, w) };
         done += l;
     }
@@ -677,7 +750,6 @@ fn fold_segment<const SET: bool>(x: &[u16], z: &mut [i16], w: impl Fn(usize) -> 
     }
     sum
 }
-
 
 /// v / 2^sh rounded, halves away from zero (sign-symmetric: round-half-up would add a DC bias per shift that the
 /// stages carry into bins 0, M/2, M/4, ...).
@@ -746,7 +818,11 @@ fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: usiz
         move |m: usize| {
             let ta = ((j + GROUP * m) << s) * (QN / M);
             debug_assert!(ta < QUARTER);
-            [Twiddle::first_quadrant(ta), Twiddle::below_half(2 * ta), Twiddle::below_three_quarters(3 * ta)]
+            [
+                Twiddle::first_quadrant(ta),
+                Twiddle::below_half(2 * ta),
+                Twiddle::below_three_quarters(3 * ta),
+            ]
         }
     };
     // stage pair 0/1 = radix4_layer::<{ GROUP / 2 }> (one block of GROUP points) on the arena column: the sums of
@@ -772,8 +848,16 @@ fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: usiz
         g[m + 3 * Q] = Twiddle::below_three_quarters(3 * ta(m)).mul(g[m + 3 * Q]);
     }
     let (wb, wc) = (tw(2), tw(4));
-    radix4_layer::<{ GROUP / 8 }>(g, #[inline(always)] |m: usize| Some(wb(m)));
-    radix4_layer::<{ GROUP / 32 }>(g, #[inline(always)] |m: usize| Some(wc(m)));
+    radix4_layer::<{ GROUP / 8 }>(
+        g,
+        #[inline(always)]
+        |m: usize| Some(wb(m)),
+    );
+    radix4_layer::<{ GROUP / 32 }>(
+        g,
+        #[inline(always)]
+        |m: usize| Some(wc(m)),
+    );
 }
 
 const _: () = assert!(FUSED == 6); // = the three radix4_layer calls in fused_stages_column / fused_stages_row
@@ -797,7 +881,8 @@ const fn row_twiddles() -> [[Twiddle; 3]; 20] {
     let mut w = [[Twiddle { c: 0, sn: 0 }; 3]; 20];
     let mut k = 0;
     while k < 20 {
-        let ta = if k < 16 { (k << FUSED) * (QN / M) } else { ((k - 16) << (FUSED + 2)) * (QN / M) };
+        let ta =
+            if k < 16 { (k << FUSED) * (QN / M) } else { ((k - 16) << (FUSED + 2)) * (QN / M) };
         w[k] = [of(ta), of(2 * ta % QN), of(3 * ta % QN)];
         k += 1;
     }
@@ -824,7 +909,10 @@ fn row_stages_tail(g: &mut [[i32; 2]; GROUP]) {
 /// twiddles W^ta, W^2ta, W^3ta, ta = (j_off + stride m) << s (fused_stages_column), None = ta 0. W^0 runs without products
 /// (bit-exact: its general product is exact too) so the general loop has no per-butterfly branch.
 #[inline(always)]
-fn radix4_layer<const H: usize>(g: &mut [[i32; 2]; GROUP], w: impl Fn(usize) -> Option<[Twiddle; 3]>) {
+fn radix4_layer<const H: usize>(
+    g: &mut [[i32; 2]; GROUP],
+    w: impl Fn(usize) -> Option<[Twiddle; 3]>,
+) {
     for m in 0..H / 2 {
         match w(m) {
             None => {
@@ -855,11 +943,19 @@ fn radix4_sums<const H: usize>(blk: &mut [[i32; 2]], m: usize) -> ([usize; 3], [
 
 /// `radix4_sums` of the four points a0..a3: (y0, [y1, y2, y3]) = (A + B, [A - B, C + D, C - D]).
 #[inline(always)]
-fn radix4_point_sums(a0: [i32; 2], a1: [i32; 2], a2: [i32; 2], a3: [i32; 2]) -> ([i32; 2], [[i32; 2]; 3]) {
+fn radix4_point_sums(
+    a0: [i32; 2],
+    a1: [i32; 2],
+    a2: [i32; 2],
+    a3: [i32; 2],
+) -> ([i32; 2], [[i32; 2]; 3]) {
     let (sa, sb) = ([a0[0] + a2[0], a0[1] + a2[1]], [a1[0] + a3[0], a1[1] + a3[1]]);
     // C = a0 - a2, D = (a1 - a3)(-j) = [im, -re] of a1 - a3
     let (c, d) = ([a0[0] - a2[0], a0[1] - a2[1]], [a1[1] - a3[1], a3[0] - a1[0]]);
-    ([sa[0] + sb[0], sa[1] + sb[1]], [[sa[0] - sb[0], sa[1] - sb[1]], [c[0] + d[0], c[1] + d[1]], [c[0] - d[0], c[1] - d[1]]])
+    (
+        [sa[0] + sb[0], sa[1] + sb[1]],
+        [[sa[0] - sb[0], sa[1] - sb[1]], [c[0] + d[0], c[1] + d[1]], [c[0] - d[0], c[1] - d[1]]],
+    )
 }
 
 /// One radix-4 DIF butterfly with the twiddles w = [W^ta, W^2ta, W^3ta]: y1 = (A - B) w[1], y2 = (C + D) w[0],
@@ -966,7 +1062,10 @@ impl Twiddle {
     /// output by 1 scratch LSB (2^-FRAC of an arena step); no bias in a device dump.
     #[inline(always)]
     fn mul(self, z: [i32; 2]) -> [i32; 2] {
-        debug_assert!(z[0].unsigned_abs() < 1 << 30 && z[1].unsigned_abs() < 1 << 30, "fft scratch headroom {z:?}");
+        debug_assert!(
+            z[0].unsigned_abs() < 1 << 30 && z[1].unsigned_abs() < 1 << 30,
+            "fft scratch headroom {z:?}"
+        );
         self.mul2([z[0] << 1, z[1] << 1])
     }
 
@@ -975,7 +1074,10 @@ impl Twiddle {
     #[inline(always)]
     fn mul2(self, z2: [i32; 2]) -> [i32; 2] {
         let [dr, di] = z2;
-        [smmlar(smmulr(dr, self.c), di, self.sn), smmlar(smmulr(di, self.c), dr.wrapping_neg(), self.sn)]
+        [
+            smmlar(smmulr(dr, self.c), di, self.sn),
+            smmlar(smmulr(di, self.c), dr.wrapping_neg(), self.sn),
+        ]
     }
 
     /// Test reference: the exact Q15 product (one rounding per component), from the Q31 twiddle.
@@ -1161,17 +1263,31 @@ fn pair_pf(z: [i32; 2], zm: [i32; 2], w: Twiddle) -> (u32, u32) {
 /// 2..QUARTER, so W = (cos t, sin t) = (T[QUARTER - t], T[t]) and, a quarter turn on, (-sin t, cos t), each in Q31
 /// by `q31_signed` (the table rounds to 32768 within 14 steps of a quarter turn). Test pair_rows_equals_pair_pf.
 #[inline(always)]
-fn pair_rows(g: &[[i32; 2]; GROUP], gc: &[[i32; 2]; GROUP], r: usize, out: &mut [[i16; 2]; GROUP], out_c: &mut [[i16; 2]; GROUP]) {
+fn pair_rows(
+    g: &[[i32; 2]; GROUP],
+    gc: &[[i32; 2]; GROUP],
+    r: usize,
+    out: &mut [[i16; 2]; GROUP],
+    out_c: &mut [[i16; 2]; GROUP],
+) {
     debug_assert!((1..GROUP).contains(&r));
     let r = r & (GROUP - 1);
     for m in (0..GROUP).step_by(2) {
         let t = 2 * GROUP * rev6(m) + 2 * r;
         let (sin, cos) = (SIN_Q[t], SIN_Q[QUARTER - t]);
         let mc = GROUP - 1 - m;
-        let (p, pc) = pair_pf(g[m], gc[mc], Twiddle { c: q31_signed(cos, false), sn: q31_signed(sin, false) });
+        let (p, pc) = pair_pf(
+            g[m],
+            gc[mc],
+            Twiddle { c: q31_signed(cos, false), sn: q31_signed(sin, false) },
+        );
         slot_put(&mut out[m], p);
         slot_put(&mut out_c[mc], pc);
-        let (p, pc) = pair_pf(g[m + 1], gc[mc - 1], Twiddle { c: q31_signed(sin, true), sn: q31_signed(cos, false) });
+        let (p, pc) = pair_pf(
+            g[m + 1],
+            gc[mc - 1],
+            Twiddle { c: q31_signed(sin, true), sn: q31_signed(cos, false) },
+        );
         slot_put(&mut out[m + 1], p);
         slot_put(&mut out_c[mc - 1], pc);
     }
@@ -1234,7 +1350,22 @@ pub struct Run {
 impl Run {
     /// The view run: `fold` span; `fpga` = codes in FPGA units (the FPGA's code with the exponent removed).
     pub fn view(size: FftSize, win: Window, fold: Fold, fpga: bool) -> Self {
-        Run { size, win, sum_w: 0, exp: 0, col_k: [0; GROUP], kmax: 0, align_left: true, aligned: true, cols: [FLOOR_CODE; COLUMNS], peak: None, fold, fold_shift: 0, fpga, fpga_offset: 0 }
+        Run {
+            size,
+            win,
+            sum_w: 0,
+            exp: 0,
+            col_k: [0; GROUP],
+            kmax: 0,
+            align_left: true,
+            aligned: true,
+            cols: [FLOOR_CODE; COLUMNS],
+            peak: None,
+            fold,
+            fold_shift: 0,
+            fpga,
+            fpga_offset: 0,
+        }
     }
 
     /// Show the 8K take as an N = 8192 >> `shift` (0..=3) view: view bin v = the 8K bins
@@ -1257,12 +1388,16 @@ impl Run {
         match self.size {
             FftSize::K8 => {
                 // sample n = part n % 2 of point n / 2 = element n of the flat arena
-                for (a, &v) in arena.as_flattened_mut()[first..first + pops.len()].iter_mut().zip(pops) {
+                for (a, &v) in
+                    arena.as_flattened_mut()[first..first + pops.len()].iter_mut().zip(pops)
+                {
                     *a = code(v) as i16;
                 }
             }
             // read 0: the folded record of the even bins (`fold2_add`), its weights = the 16K sum_w
-            FftSize::K16 if read == 0 => self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win),
+            FftSize::K16 if read == 0 => {
+                self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win)
+            }
             FftSize::K16 => {
                 dif4_add(read, first, pops, arena, self.win);
             }
@@ -1458,7 +1593,14 @@ impl Run {
     /// both rows. `real` = the 8K real split (8K and 16K read 0, the folded record).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(speed))]
-    fn pass2_pair(&self, g: &[[i32; 2]; GROUP], b: usize, bc: usize, real: bool, arena: &mut [[i16; 2]; M]) {
+    fn pass2_pair(
+        &self,
+        g: &[[i32; 2]; GROUP],
+        b: usize,
+        bc: usize,
+        real: bool,
+        arena: &mut [[i16; 2]; M],
+    ) {
         let mut gc = [[0i32; 2]; GROUP];
         if bc != b {
             self.row_stages(arena, &mut gc, bc);
@@ -1489,7 +1631,8 @@ impl Run {
                 }
             }
             false => {
-                for (row, own) in [(b, g), (bc, &gc)].into_iter().take(if b == bc { 1 } else { 2 }) {
+                for (row, own) in [(b, g), (bc, &gc)].into_iter().take(if b == bc { 1 } else { 2 })
+                {
                     for (m, &z) in own.iter().enumerate() {
                         slot_put(&mut arena[GROUP * row + m], pf_enc_point(z));
                     }
@@ -1540,7 +1683,10 @@ impl Run {
         let first_bin = |c: usize| start + ((c << log2_span) + COLUMNS - 1) / COLUMNS;
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins`
         // (a view bin is 2^shift 8K bins; shift 0 for 16K)
-        let k_of = |bin: usize| (((bin.saturating_sub(phase) + (1 << stride_log2) - 1) >> stride_log2) << shift).min(bins);
+        let k_of = |bin: usize| {
+            (((bin.saturating_sub(phase) + (1 << stride_log2) - 1) >> stride_log2) << shift)
+                .min(bins)
+        };
         // pass 2 left the bin power (8K: |X|^2, 16K: |Z|^2) as a pseudo-float in the bin's own slot; the maxima compare
         // the pseudo-floats themselves (pf_enc is strictly monotone; decoded once per column / peak, measured: the
         // per-bin u64 decode was most of post).

@@ -16,7 +16,7 @@ pub const ITEM_TEXT_PX: i32 = bar::ITEM_TEXT_PX;
 pub(crate) use bar::peek_window;
 /// The tab's page dot x and box end (the tab test reads the product's geometry).
 #[cfg(test)]
-pub(crate) use bar::{tab_box_x1, tab_dot_x, TAB_TEXT, TAB_X0};
+pub(crate) use bar::{TAB_TEXT, TAB_X0, tab_box_x1, tab_dot_x};
 
 /// One item box of the bar as drawn: what `draw` puts in the box, resolved from the item and the settings.
 #[derive(Clone, Copy)]
@@ -90,7 +90,13 @@ pub struct MenuView {
 /// The menu bar's view of the menu `m` with the settings `u` and the FFT menu options `fft`.
 pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuView {
     let Some((def, page)) = m.current() else {
-        return MenuView { slots: None, tab: TabView { name: "", ch: None, pages: 0, at: 0 }, panel: None, list: None, peek: None };
+        return MenuView {
+            slots: None,
+            tab: TabView { name: "", ch: None, pages: 0, at: 0 },
+            panel: None,
+            list: None,
+            peek: None,
+        };
     };
     let ch = if core::ptr::eq(def, &CH1) {
         Some(0)
@@ -113,7 +119,11 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 let entries: &'static [&'static str] = if setting == Setting::FileNumber {
                     // The number shows the file name, WAVE<n> / IMAGE<n> by Type.
                     // The GEN Save overlay saves images only
-                    let kind = if core::ptr::eq(def, &SAVE_GEN) { 1 } else { u.get(Setting::FileKind) as usize };
+                    let kind = if core::ptr::eq(def, &SAVE_GEN) {
+                        1
+                    } else {
+                        u.get(Setting::FileKind) as usize
+                    };
                     &FILE_NAMES[kind.min(2)]
                 } else {
                     options
@@ -127,7 +137,10 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             Item::Field { title, item: Field::Segment, .. } => {
                 let seg = m.segments();
                 if seg.held && seg.finished > 1 {
-                    SlotView::HighlightedText { title, value: crate::measure_view::seg_of(seg.k, seg.finished) }
+                    SlotView::HighlightedText {
+                        title,
+                        value: crate::measure_view::seg_of(seg.k, seg.finished),
+                    }
                 } else {
                     SlotView::Highlighted { title, value: "-" }
                 }
@@ -150,20 +163,34 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 };
                 // The peek list of a Field (Menu::field_peek arms it only with two or more options): its
                 // options, the shown one current (a note replaces the slot's value text only, not the list)
-                if options.len() >= 2 && matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot) {
-                    peek = Some(PeekView { slot: slot as u8, current: (v as usize).min(options.len() - 1) as u8, entries: options });
+                if options.len() >= 2
+                    && matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot)
+                {
+                    peek = Some(PeekView {
+                        slot: slot as u8,
+                        current: (v as usize).min(options.len() - 1) as u8,
+                        entries: options,
+                    });
                 }
-                let lane1 = matches!(item, Field::Math | Field::Trend | Field::Fft(fpgamap::fft::MenuItem::OnOff));
+                let lane1 = matches!(
+                    item,
+                    Field::Math | Field::Trend | Field::Fft(fpgamap::fft::MenuItem::OnOff)
+                );
                 let hold_note = m.note(Act::Hold).filter(|_| matches!(item, Field::Hold));
-                let value =
-                    m.note(Act::Lane1).filter(|_| lane1).or(hold_note).unwrap_or(options[(v as usize).min(options.len() - 1)]);
+                let value = m
+                    .note(Act::Lane1)
+                    .filter(|_| lane1)
+                    .or(hold_note)
+                    .unwrap_or(options[(v as usize).min(options.len() - 1)]);
                 SlotView::Highlighted { title, value }
             }
             Item::Checklist { title, .. } => match m.note(Act::MeasureTypes) {
                 Some(note) => SlotView::Highlighted { title, value: note },
                 None => SlotView::Sub { title },
             },
-            Item::Radio { title, setting, value } => SlotView::Radio { title, selected: u.get(setting) == value },
+            Item::Radio { title, setting, value } => {
+                SlotView::Radio { title, selected: u.get(setting) == value }
+            }
             Item::Action { title, label, act, .. } => {
                 // Upgrade box precedence: the confirm prompt, then a note (arm result), then the flag state; Idle
                 // shows nothing (the plain centred title).
@@ -282,7 +309,13 @@ fn panel_draw(f: &mut Frame, p: &PanelView) {
     let key = [b'F', b'1' + (slot & 3)];
     let key = core::str::from_utf8(&key).unwrap_or("");
     text(f, key, PANEL_TEXT_X, PANEL_KEY_Y, crate::look::TEXT_DIM);
-    text(f, slow_str!(": confirm   Return: cancel"), PANEL_TEXT_X + crate::draw::text_width(key), PANEL_KEY_Y, crate::look::TEXT_DIM);
+    text(
+        f,
+        slow_str!(": confirm   Return: cancel"),
+        PANEL_TEXT_X + crate::draw::text_width(key),
+        PANEL_KEY_Y,
+        crate::look::TEXT_DIM,
+    );
 }
 
 /// The text of the confirm panel of `act`: the title and up to three lines, '\n' between (one slow-flash literal and one
@@ -290,10 +323,18 @@ fn panel_draw(f: &mut Frame, p: &PanelView) {
 #[inline(always)]
 pub(crate) fn panel_text(act: Act) -> &'static str {
     match act {
-        Act::DefaultSetting => slow_str!("Default setting\nAll settings to power-up values.\nS1-S8 are kept."),
-        Act::FactorySetting => slow_str!("Factory setting\nAll settings to power-up values.\nS1-S8 are erased."),
-        Act::SelfCal => slow_str!("Self-cal\nDisconnect all probes and wires from\nCH1 and CH2. The generator output\nswitches off."),
-        Act::Upgrade => slow_str!("Upgrade\nUpdates from REOWON.UPP on the drive\nat the next restart."),
+        Act::DefaultSetting => {
+            slow_str!("Default setting\nAll settings to power-up values.\nS1-S8 are kept.")
+        }
+        Act::FactorySetting => {
+            slow_str!("Factory setting\nAll settings to power-up values.\nS1-S8 are erased.")
+        }
+        Act::SelfCal => slow_str!(
+            "Self-cal\nDisconnect all probes and wires from\nCH1 and CH2. The generator output\nswitches off."
+        ),
+        Act::Upgrade => {
+            slow_str!("Upgrade\nUpdates from REOWON.UPP on the drive\nat the next restart.")
+        }
         Act::Restore => slow_str!(
             "Restore TABLE.BIN\nWrites the original firmware's settings\nfile with this scope's calibration.\nThis firmware does not use the file."
         ),
@@ -313,8 +354,20 @@ pub fn selfcal_panel(f: &mut Frame, running: bool) {
         return;
     }
     panel_frame(f, slow_str!("Self-cal"));
-    text(f, slow_str!("Self-cal running - any key cancels"), PANEL_TEXT_X, PANEL_LINE_Y[0], Code::WHITE);
-    text(f, slow_str!("Keep CH1 and CH2 disconnected."), PANEL_TEXT_X, PANEL_LINE_Y[1], Code::WHITE);
+    text(
+        f,
+        slow_str!("Self-cal running - any key cancels"),
+        PANEL_TEXT_X,
+        PANEL_LINE_Y[0],
+        Code::WHITE,
+    );
+    text(
+        f,
+        slow_str!("Keep CH1 and CH2 disconnected."),
+        PANEL_TEXT_X,
+        PANEL_LINE_Y[1],
+        Code::WHITE,
+    );
     text(f, slow_str!("Any key: cancel"), PANEL_TEXT_X, PANEL_KEY_Y, crate::look::TEXT_DIM);
 }
 
@@ -340,25 +393,61 @@ mod fresh_panel_tests {
     use super::*;
 
     fn ink_cols(img: &crate::Image, c: Code, a: Area) -> std::vec::Vec<i32> {
-        (a.x0..=a.x1).filter(|&x| (a.y0..=a.y1).any(|y| img.get(x as usize, y as usize) == c)).collect()
+        (a.x0..=a.x1)
+            .filter(|&x| (a.y0..=a.y1).any(|y| img.get(x as usize, y as usize) == c))
+            .collect()
     }
 
     #[test]
     fn confirm_panel_text_inside_and_key_line_joined() {
-        let img = crate::tests::image(|f| panel_draw(f, &PanelView { slot: 0, act: Act::DefaultSetting }));
+        let img = crate::tests::image(|f| {
+            panel_draw(f, &PanelView { slot: 0, act: Act::DefaultSetting })
+        });
         let p = PANEL_AREA;
         let inner = Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 };
         // the dim hint text and the selection fill are look roles, never the SURFACE_HI palette index (1.3:1 on the panel)
-        assert_ne!(crate::look::TEXT_DIM, palette::PANEL, "hint text must differ from the panel fill");
-        assert_ne!(crate::look::SELECT_FILL, palette::PANEL, "selection fill must differ from the panel fill");
-        assert_ne!(crate::look::SELECT_INK, crate::look::SELECT_FILL, "selection ink must differ from its fill");
-        assert_ne!(crate::look::TEXT_DIM, crate::carbon::SURFACE_HI, "fresh hint text is not the SURFACE_HI index");
+        assert_ne!(
+            crate::look::TEXT_DIM,
+            palette::PANEL,
+            "hint text must differ from the panel fill"
+        );
+        assert_ne!(
+            crate::look::SELECT_FILL,
+            palette::PANEL,
+            "selection fill must differ from the panel fill"
+        );
+        assert_ne!(
+            crate::look::SELECT_INK,
+            crate::look::SELECT_FILL,
+            "selection ink must differ from its fill"
+        );
+        assert_ne!(
+            crate::look::TEXT_DIM,
+            crate::carbon::SURFACE_HI,
+            "fresh hint text is not the SURFACE_HI index"
+        );
         for c in [palette::GREEN, crate::look::TEXT_DIM] {
-            let whole = ink_cols(&img, c, Area { x0: 0, x1: crate::WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 });
-            assert!(!whole.is_empty() && whole.iter().all(|&x| x > inner.x0 && x < inner.x1), "{c:?} inside the panel");
+            let whole = ink_cols(
+                &img,
+                c,
+                Area { x0: 0, x1: crate::WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 },
+            );
+            assert!(
+                !whole.is_empty() && whole.iter().all(|&x| x > inner.x0 && x < inner.x1),
+                "{c:?} inside the panel"
+            );
         }
         // key line: "F1" then ": confirm   Return: cancel" with no gap wider than a word space up to "confirm"
-        let key = ink_cols(&img, crate::look::TEXT_DIM, Area { x0: PANEL_TEXT_X, x1: PANEL_TEXT_X + 40, y0: PANEL_KEY_Y - 8, y1: PANEL_KEY_Y + 2 });
+        let key = ink_cols(
+            &img,
+            crate::look::TEXT_DIM,
+            Area {
+                x0: PANEL_TEXT_X,
+                x1: PANEL_TEXT_X + 40,
+                y0: PANEL_KEY_Y - 8,
+                y1: PANEL_KEY_Y + 2,
+            },
+        );
         let widest_gap = key.windows(2).map(|w| w[1] - w[0]).max().unwrap();
         assert!(key[0] <= PANEL_TEXT_X + 1 && widest_gap <= 6, "key line columns {key:?}");
     }

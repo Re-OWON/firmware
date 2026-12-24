@@ -4,15 +4,15 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use ui::gen_screen::{Field, Kind};
-use ui::menu::Setting;
 use crate::command::{App, Command};
 use crate::command_tests::Engine;
-use crate::scpi_tree::{change, Facts, Instrument, Mode, Op, Remote, ScreenRead, SegFacts, TREE};
-use fpgamap::start::Setup;
+use crate::scpi_tree::{Facts, Instrument, Mode, Op, Remote, ScreenRead, SegFacts, TREE, change};
 use fpgamap::acq::Depth;
+use fpgamap::start::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi};
+use ui::gen_screen::{Field, Kind};
+use ui::menu::Setting;
 
 struct Bench {
     engine: Scpi<Instrument>,
@@ -124,7 +124,7 @@ impl Bench {
 /// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow `MODEL`.
 #[test]
 fn model_one_source() {
-    use crate::scpi_tree::{dmm_session, MODEL};
+    use crate::scpi_tree::{MODEL, dmm_session};
     let mut b = Bench::new();
     assert_eq!(b.run(":MODel?"), MODEL);
     assert_eq!(b.run("*IDN?"), std::format!("OWON,{},0001,newmcu-v1", MODEL));
@@ -241,7 +241,10 @@ fn horizontal_offset_clamps_to_the_record() {
 fn trigger_nodes() {
     let mut b = Bench::new();
     b.set_menu(Setting::Ch1Probe, 0);
-    assert_eq!(b.run(":TRIG:STAT?;EDG?;EDG:SOUR?;:TRIG:COUP?;SWE?;SOUR?"), "AUTO;RISe;CH1;DC;AUTo;CH1");
+    assert_eq!(
+        b.run(":TRIG:STAT?;EDG?;EDG:SOUR?;:TRIG:COUP?;SWE?;SOUR?"),
+        "AUTO;RISe;CH1;DC;AUTo;CH1"
+    );
     b.run(":TRIG:EDG FALL;:TRIG:SING:EDG:SOUR CH2;:TRIG:SWE SING;COUP AC");
     assert_eq!(b.run(":TRIG:SINGle:EDGe?;:TRIG:SOUR?;SWE?;COUP?"), "FALL;CH2;SINGle;AC");
     assert_eq!(b.app.user.trig_source, 1);
@@ -290,9 +293,22 @@ fn measurement_items_answer_in_si_units() {
     }
     b.app.acq_setup = Some(setup);
     let rate = setup.acq().rate_milli_sps() as f64 / 1000.0; // Sa/s
-    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(10_000_000_000, setup.acq().rate_milli_sps())).unwrap();
+    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(
+        10_000_000_000,
+        setup.acq().rate_milli_sps(),
+    ))
+    .unwrap();
     // 1000 samples: top 50, base -25, max 75, min -50, mean 10 codes (sum 10 000), mean square 400 (sq 400 000)
-    let mut levels = LevelResult { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 10_000, sq: 400_000, tone: None };
+    let mut levels = LevelResult {
+        n: 1000,
+        min: -50,
+        max: 75,
+        top: 50,
+        base: -25,
+        sum: 10_000,
+        sq: 400_000,
+        tone: None,
+    };
     // period 40 steps, high 13, low 27, rise 4, fall 6, three rising edges
     let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
     let t = TimingResult {
@@ -304,13 +320,20 @@ fn measurement_items_answer_in_si_units() {
         rise: sums(4),
         fall: sums(6),
     };
-    let upd = |levels| Some(Update { levels, timing: Some(t), run_mean: None, stats: StatsRaw::default() });
+    let upd = |levels| {
+        Some(Update { levels, timing: Some(t), run_mean: None, stats: StatsRaw::default() })
+    };
     // CH2 half the amplitude of CH1 at 90 degrees ahead (re, im of the 10 kHz bin)
     let bin = |re, im| Some(Bin { re, im, step });
-    let num = |b: &mut Bench, q: &str| -> f64 { b.run(q).parse::<f64>().unwrap_or_else(|_| panic!("{q} is no number")) };
+    let num = |b: &mut Bench, q: &str| -> f64 {
+        b.run(q).parse::<f64>().unwrap_or_else(|_| panic!("{q} is no number"))
+    };
     let near = |b: &mut Bench, q: &str, want: f64, tol: f64| {
         let got = num(b, q);
-        assert!((got - want).abs() <= tol * want.abs().max(1e-12) + 1e-12, "{q} = {got}, want {want}");
+        assert!(
+            (got - want).abs() <= tol * want.abs().max(1e-12) + 1e-12,
+            "{q} = {got}, want {want}"
+        );
     };
     let scenes: [(usize, f64, f64); 2] = [(0, 1.0, 13.98), (1, 20.0, 20.0)]; // channel, level factor, GAIN in dB
     b.run(":CH1:PROBe 1X;:CH2:PROBe 10X");
@@ -361,15 +384,31 @@ fn measurement_pair_and_duty_nodes() {
     setup.ch[0].on = true;
     setup.ch[1].on = true;
     b.app.acq_setup = Some(setup);
-    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(10_000_000_000, setup.acq().rate_milli_sps())).unwrap();
+    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(
+        10_000_000_000,
+        setup.acq().rate_milli_sps(),
+    ))
+    .unwrap();
     let upd = |re, im, timing| {
-        let levels = LevelResult { n: 1000, min: -10, max: 10, top: 8, base: -8, sum: 0, sq: 0, tone: Some(Bin { re, im, step }) };
+        let levels = LevelResult {
+            n: 1000,
+            min: -10,
+            max: 10,
+            top: 8,
+            base: -8,
+            sum: 0,
+            sq: 0,
+            tone: Some(Bin { re, im, step }),
+        };
         Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() })
     };
     let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
     b.run(":MEAS:CH2:PDUT?");
     assert!(!b.i.pair_asked, "a single-channel item does not ask for the tone bin");
-    assert_eq!(b.run(":MEAS:CH1:GAIN?;:MEAS:CH2:PHAS?;:MEAS:CH1:DEL?;:MEAS:CH2:PDUT?"), "9.9e37;9.9e37;9.9e37;9.9e37");
+    assert_eq!(
+        b.run(":MEAS:CH1:GAIN?;:MEAS:CH2:PHAS?;:MEAS:CH1:DEL?;:MEAS:CH2:PDUT?"),
+        "9.9e37;9.9e37;9.9e37;9.9e37"
+    );
     assert!(b.i.pair_asked, "GAIN? asks the fw to bin the generator tone (App::tone_uhz)");
     b.run("*RST");
     assert!(!b.i.pair_asked, "*RST clears the ask");
@@ -380,7 +419,11 @@ fn measurement_pair_and_duty_nodes() {
     assert!(num(&mut b, ":MEASurement:CH1:GAIN?").abs() <= 0.5);
     assert!(num(&mut b, ":MEASurement:CH1:PHASe?").abs() <= 2.0);
     assert!(num(&mut b, ":MEASurement:CH1:DELay?").abs() <= 1e-6);
-    assert_eq!(b.run(":MEAS:CH2:GAIN?"), b.run(":MEAS:CH1:GAIN?"), "the pair items do not depend on the channel node");
+    assert_eq!(
+        b.run(":MEAS:CH2:GAIN?"),
+        b.run(":MEAS:CH1:GAIN?"),
+        "the pair items do not depend on the channel node"
+    );
     // CH2 half the amplitude, 90 degrees ahead: -6.02 dB, +90 deg, -25 us (a quarter of the 100 us period)
     b.app.meas_last = [upd(16384, 0, None), upd(0, 8192, None)];
     assert!((num(&mut b, ":MEAS:CH1:GAIN?") + 6.02).abs() <= 0.1);
@@ -392,7 +435,15 @@ fn measurement_pair_and_duty_nodes() {
     assert_eq!(b.run(":MEAS:CH1:GAIN?"), "9.9e37");
     // PULS duty 25 %: high 25 steps, low 75 steps of 1/256
     let sums = |n: i64| Sums { sum: n * 256, count: 1 };
-    let t = TimingResult { rising: 2, first_rise: 0, last_rise: 25600, high: sums(25), low: sums(75), rise: sums(1), fall: sums(1) };
+    let t = TimingResult {
+        rising: 2,
+        first_rise: 0,
+        last_rise: 25600,
+        high: sums(25),
+        low: sums(75),
+        rise: sums(1),
+        fall: sums(1),
+    };
     b.app.meas_last = [upd(16384, 0, Some(t)), None];
     assert!((num(&mut b, ":MEAS:CH1:PDUTy?") - 25.0).abs() <= 1.0);
     assert_eq!(b.run(":MEAS:CH2:PDUTy?"), "9.9e37");
@@ -406,7 +457,10 @@ fn function_file_slots() {
     let mut b = Bench::new();
     for n in 1..=8 {
         b.run(&std::format!(":FUNCtion FILE{n}"));
-        assert_eq!((b.app.gen.kind, b.app.gen.get(Field::Type), b.app.gen.file_slot()), (Kind::Arb, 15 + n, Some(n as u8)));
+        assert_eq!(
+            (b.app.gen.kind, b.app.gen.get(Field::Type), b.app.gen.file_slot()),
+            (Kind::Arb, 15 + n, Some(n as u8))
+        );
         assert_eq!(b.run(":FUNCtion?"), std::format!("FILE{n}"));
     }
     b.run(":FUNCtion X2");
@@ -424,8 +478,14 @@ fn function_serial_frames() {
     let mut b = Bench::new();
     for (name, ty, hz, p) in [("UART", 24, 100, 0), ("LIN", 25, 100, 1), ("CAN", 26, 1000, 3)] {
         b.run(&std::format!(":FUNCtion {name}"));
-        assert_eq!((b.app.gen.kind, b.app.gen.get(Field::Type), b.app.gen.file_slot()), (Kind::Arb, ty, None));
-        assert_eq!((b.app.gen.gen().shape, b.app.gen.f_uhz()), (fpgamap::gen::Shape::Bits(p), hz * 1_000_000));
+        assert_eq!(
+            (b.app.gen.kind, b.app.gen.get(Field::Type), b.app.gen.file_slot()),
+            (Kind::Arb, ty, None)
+        );
+        assert_eq!(
+            (b.app.gen.gen().shape, b.app.gen.f_uhz()),
+            (fpgamap::gen::Shape::Bits(p), hz * 1_000_000)
+        );
         assert_eq!(b.run(":FUNCtion?"), name);
     }
     b.run(":FUNCtion LN");
@@ -447,9 +507,10 @@ fn generator_nodes() {
     assert_eq!(b.run(":FUNC?"), "LORentz");
     // all 32 words: each reads back itself from a start word 13 places away, DC (the last) included
     const WORDS: [&str; 32] = [
-        "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp", "BESSelJ", "BESSelY", "SINC",
-        "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN", "X2", "FILE1", "FILE2", "FILE3", "FILE4", "FILE5",
-        "FILE6", "FILE7", "FILE8", "UART", "LIN", "CAN", "DC",
+        "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp",
+        "BESSelJ", "BESSelY", "SINC", "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz",
+        "LN", "X2", "FILE1", "FILE2", "FILE3", "FILE4", "FILE5", "FILE6", "FILE7", "FILE8", "UART",
+        "LIN", "CAN", "DC",
     ];
     for (n, word) in WORDS.into_iter().enumerate() {
         b.run(&format!(":FUNC {}", WORDS[(n + 13) % 32]));
@@ -462,7 +523,10 @@ fn generator_nodes() {
     assert_eq!(b.run(":FUNC:FREQ?"), "2.000000e+03");
     assert_eq!(b.run(":FUNC:PER?"), "5.000000e-04");
     b.run(":FUNC:HIGH 1;LOW -1");
-    assert_eq!(b.run(":FUNC:AMPL?;OFFS?;HIGH?;LOW?"), "2.000000e+00;0.000000e+00;1.000000e+00;-1.000000e+00");
+    assert_eq!(
+        b.run(":FUNC:AMPL?;OFFS?;HIGH?;LOW?"),
+        "2.000000e+00;0.000000e+00;1.000000e+00;-1.000000e+00"
+    );
     b.run(":FUNC PULS;:FUNC:DTYC 250");
     assert_eq!(b.run(":FUNC:DTYC?"), "250.000");
     b.run(":FUNC RAMP;:FUNC:SYMM 25");
@@ -487,7 +551,14 @@ fn generator_nodes() {
 fn suffix_without_a_unit_is_refused() {
     let mut b = Bench::new();
     b.run(":FUNC:LOAD 50");
-    for (m, load) in [("1k", "1000"), ("1kOHM", "1000"), ("2 kOHM", "2000"), ("2 MOHM", "10000"), ("75", "75"), ("50 OHM", "50")] {
+    for (m, load) in [
+        ("1k", "1000"),
+        ("1kOHM", "1000"),
+        ("2 kOHM", "2000"),
+        ("2 MOHM", "10000"),
+        ("75", "75"),
+        ("50 OHM", "50"),
+    ] {
         b.run(&format!(":FUNC:LOAD {m}"));
         assert_eq!(b.run(":FUNC:LOAD?"), load, "{m}");
     }
@@ -613,7 +684,7 @@ fn number_formats() {
 /// shapes, `sci` / `fixed` edges), recorded from the code as it stands; SCPI replies are tool-facing.
 #[test]
 fn number_formats_golden() {
-    use crate::scpi_tree::fmt_test::{eng3, eng_sig, fixed, sci};
+    use crate::scpi_tree::fmt_test::{eng_sig, eng3, fixed, sci};
     let f = |g: &dyn Fn(&mut String) -> core::fmt::Result| {
         let mut s = String::new();
         g(&mut s).unwrap();
@@ -663,9 +734,28 @@ fn number_formats_golden() {
 
 // ---- DMM ----
 
-fn reading(func: dmm::Func, input: dmm::Input, range: u8, unit: dmm::Unit, count: u16, exp: u8, auto: bool) -> dmm::Reading {
+fn reading(
+    func: dmm::Func,
+    input: dmm::Input,
+    range: u8,
+    unit: dmm::Unit,
+    count: u16,
+    exp: u8,
+    auto: bool,
+) -> dmm::Reading {
     // code 2 = a V-input voltage code here (range_index: codes 1 / 7 / 5 are the single-range inputs)
-    dmm::Reading { code: 2, range, func: Some(func), input: Some(input), unit, count, exp, negative: false, auto, rel: false }
+    dmm::Reading {
+        code: 2,
+        range,
+        func: Some(func),
+        input: Some(input),
+        unit,
+        count,
+        exp,
+        negative: false,
+        auto,
+        rel: false,
+    }
 }
 
 fn dmm_bench(r: dmm::Reading) -> Bench {
@@ -680,7 +770,7 @@ fn dmm_bench(r: dmm::Reading) -> Bench {
 
 #[test]
 fn dmm_nodes() {
-    use dmm::{ChipKey, Func, Input, Step, Unit, PAT_MV, PAT_OHM};
+    use dmm::{ChipKey, Func, Input, PAT_MV, PAT_OHM, Step, Unit};
     // not in DMM mode: -221, no reply
     let mut b = Bench::new();
     assert_eq!(b.run(":DMM:MEAS?"), "");
@@ -693,7 +783,10 @@ fn dmm_nodes() {
     let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
     let mut b = dmm_bench(dcv);
     assert_eq!(b.run(":DMM:MEAS?"), "1.2340e+00");
-    assert_eq!(b.run(":DMM:CONF?;:DMM:CONF:VOLT?;:DMM:AUTo?;:DMM:REL?;:DMM:RANG?"), "VOLT;DC;OFF;OFF;2V");
+    assert_eq!(
+        b.run(":DMM:CONF?;:DMM:CONF:VOLT?;:DMM:AUTo?;:DMM:REL?;:DMM:RANG?"),
+        "VOLT;DC;OFF;OFF;2V"
+    );
     b.no_error();
     assert_eq!(b.run(":DMM:CONF:CURR?"), "");
     assert!(b.err().starts_with("-221"));
@@ -731,7 +824,10 @@ fn dmm_nodes() {
     assert_eq!((g.index, g.wait), (2, 0));
     let press = b.i.dmm.goal_step(&dcv).unwrap();
     assert_eq!(press.steps(), &[Step::Key(ChipKey::Range)]);
-    assert!(b.i.dmm.goal_step(&dcv).is_none() && b.i.dmm.goal_step(&dcv).is_none(), "settle frames");
+    assert!(
+        b.i.dmm.goal_step(&dcv).is_none() && b.i.dmm.goal_step(&dcv).is_none(),
+        "settle frames"
+    );
     let at20 = reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false);
     assert!(b.i.dmm.goal_step(&at20).is_none());
     assert!(b.i.dmm.range_goal.is_none(), "reached");
@@ -769,7 +865,6 @@ fn dmm_nodes() {
     let mut b = dmm_bench(kohm);
     assert_eq!(b.run(":DMM:MEAS?;:DMM?"), "4.7000e+03;RES");
 }
-
 
 /// The HEAD reply of the original firmware (recorded; 589 B JSON, prefix 4d020000).
 const REFERENCE_HEAD: &str = concat!(
@@ -817,7 +912,14 @@ impl Bench {
     }
     /// One message the way the fw runs it: a suspension (CHn?) ends with `fake`, then the message resumes.
     fn exec(&mut self, msg: &str, out: &mut Sink) {
-        let mut r = self.engine.execute(&mut Remote::new(&mut self.i, &self.app, &self.facts), msg.as_bytes(), &mut *out).unwrap();
+        let mut r = self
+            .engine
+            .execute(
+                &mut Remote::new(&mut self.i, &self.app, &self.facts),
+                msg.as_bytes(),
+                &mut *out,
+            )
+            .unwrap();
         for _ in 0..8 {
             if r == Run::Complete {
                 self.fold();
@@ -830,20 +932,42 @@ impl Bench {
                     self.facts.decode = j;
                 }
                 self.i.decode_resumed = true;
-                r = self.engine.resume(&mut Remote::resumed(&mut self.i, &self.app, &self.facts, ScreenRead::Idle), msg.as_bytes(), &mut *out).unwrap();
+                r = self
+                    .engine
+                    .resume(
+                        &mut Remote::resumed(&mut self.i, &self.app, &self.facts, ScreenRead::Idle),
+                        msg.as_bytes(),
+                        &mut *out,
+                    )
+                    .unwrap();
                 continue;
             }
             let ch = self.i.screen_request.take().expect("a suspension names its channel");
             self.suspensions += 1;
             let codes = (self.fake_codes)(ch);
-            let read = if matches!(self.fake, ScreenRead::Ready(_)) { ScreenRead::Ready(&codes) } else { self.fake };
-            r = self.engine.resume(&mut Remote::resumed(&mut self.i, &self.app, &self.facts, read), msg.as_bytes(), &mut *out).unwrap();
+            let read = if matches!(self.fake, ScreenRead::Ready(_)) {
+                ScreenRead::Ready(&codes)
+            } else {
+                self.fake
+            };
+            r = self
+                .engine
+                .resume(
+                    &mut Remote::resumed(&mut self.i, &self.app, &self.facts, read),
+                    msg.as_bytes(),
+                    &mut *out,
+                )
+                .unwrap();
         }
         panic!("{msg}: still suspended");
     }
     fn head(&mut self) -> String {
         let r = self.bytes(":DATa:WAVe:SCReen:HEAD?");
-        assert_eq!(u32::from_le_bytes(r[..4].try_into().unwrap()) as usize, r.len() - 4, "length prefix");
+        assert_eq!(
+            u32::from_le_bytes(r[..4].try_into().unwrap()) as usize,
+            r.len() - 4,
+            "length prefix"
+        );
         String::from_utf8(r[4..].to_vec()).unwrap()
     }
 }
@@ -858,7 +982,8 @@ fn head_json_timebase_is_the_reference_label() {
         b.app.user.tb = tb;
         b.app.acq_setup = Some(b.app.user);
         let h = b.head();
-        let want = std::format!(r#""TIMEBASE":{{"SCALE":"{}","#, fpgamap::acq::TB_LABEL[tb as usize]);
+        let want =
+            std::format!(r#""TIMEBASE":{{"SCALE":"{}","#, fpgamap::acq::TB_LABEL[tb as usize]);
         assert!(h.contains(&want), "tb {tb}: {want} in {h}");
     }
     for (tb, label) in [(0u8, "5.0ns"), (16, "1.0ms"), (34, "1000s")] {
@@ -890,7 +1015,13 @@ fn head_json_has_the_reference_shape() {
     // HOFFSET = :HORizontal:OFFSet? (after the record clamp) x 25 px/div
     let div: f64 = b.run(":HORizontal:OFFSet?").parse().unwrap();
     assert!(div > 0.0);
-    assert!(h.contains(&std::format!(r#""TIMEBASE":{{"SCALE":"10us","HOFFSET":{}}}"#, (div * 25.0).round())), "{h}");
+    assert!(
+        h.contains(&std::format!(
+            r#""TIMEBASE":{{"SCALE":"10us","HOFFSET":{}}}"#,
+            (div * 25.0).round()
+        )),
+        "{h}"
+    );
     for part in [
         r#""SAMPLERATE":"62.5MSa/s","TYPE":"PEAK""#,
         r#""TYPE":"PEAK","DEPMEM":"8K""#,
@@ -908,12 +1039,19 @@ fn head_json_has_the_reference_shape() {
     b.app.user.ch[0].pos = 7;
     b.app.user.ch[0].range += 1;
     let h = b.head();
-    for part in [r#""SCALE":"10us""#, r#""SAMPLERATE":"62.5MSa/s""#, r#""SCALE":"200mV","OFFSET":50,"#] {
+    for part in
+        [r#""SCALE":"10us""#, r#""SAMPLERATE":"62.5MSa/s""#, r#""SCALE":"200mV","OFFSET":50,"#]
+    {
         assert!(h.contains(part), "{part} in {h}");
     }
     b.run(":CH1:OFFSet 1"); // a pending set: the user's setup (the next acquisition)
     let h = b.head();
-    assert!(h.contains(r#""CH1","DISPLAY":"ON","COUPLING":"AC","PROBE":"10X","SCALE":"500mV","OFFSET":25,"#), "{h}");
+    assert!(
+        h.contains(
+            r#""CH1","DISPLAY":"ON","COUPLING":"AC","PROBE":"10X","SCALE":"500mV","OFFSET":25,"#
+        ),
+        "{h}"
+    );
 }
 
 /// Every channel value is answered at the probe tip: 1X 1 V/div, then PROBe 10X (range kept) ->
@@ -977,7 +1115,9 @@ fn screen_record_framing() {
     assert_eq!(b.suspensions, 0, "no record path: no suspension");
     b.facts.screen_available = true;
     (b.fake, b.fake_codes) = (ScreenRead::Ready(&[]), ramp_codes);
-    for (q, ch) in [(":DATa:WAVe:SCReen:CH1?", 0), (":DATA:WAVE:SCR:CH2?", 1), (":DATa:WAVe:SCReen?", 0)] {
+    for (q, ch) in
+        [(":DATa:WAVe:SCReen:CH1?", 0), (":DATA:WAVE:SCR:CH2?", 1), (":DATa:WAVe:SCReen?", 0)]
+    {
         let r = b.bytes(q);
         assert_eq!(r.len(), 604, "{q}");
         assert_eq!(r[..4], [0x58, 0x02, 0, 0], "{q}");
@@ -1078,7 +1218,11 @@ fn acquire_mode_hres_set_query() {
     b.no_error();
     assert_eq!(b.run(":ACQ:MOD?"), "HRES");
     assert_eq!(b.app.user.mode, fpgamap::start::AcqMode::HiRes);
-    assert!(!b.app.user.mode.is_peak() && !b.app.user.acq().peak_active() && b.app.user.acq().regs().mode == fpgamap::start::AcqMode::HiRes);
+    assert!(
+        !b.app.user.mode.is_peak()
+            && !b.app.user.acq().peak_active()
+            && b.app.user.acq().regs().mode == fpgamap::start::AcqMode::HiRes
+    );
     assert!(b.head().contains(r#""TYPE":"HRES""#), "{}", b.head());
     b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
     b.no_error();
@@ -1106,7 +1250,11 @@ fn acquire_mode_ets_set_query() {
     b.app.settings.set_hold(2);
     b.run(":ACQ:MOD ETS");
     b.no_error();
-    assert_eq!((b.run(":ACQ:MOD?").as_str(), b.app.settings.hold()), ("ETS", 0), "a remote ETS sets Hold to Normal, as the key does");
+    assert_eq!(
+        (b.run(":ACQ:MOD?").as_str(), b.app.settings.hold()),
+        ("ETS", 0),
+        "a remote ETS sets Hold to Normal, as the key does"
+    );
 }
 
 /// `:ACQuire:LPASs OFF|1|2|3|4` = the acquisition low-pass k (menu Low-pass), query = the word; the Setup carries it into
@@ -1171,7 +1319,6 @@ fn depmem_64k_one_channel_only() {
     assert_eq!((b.app.user.depth, b.run(":ACQuire:DEPMem?").as_str()), (Depth::K32, "32K"));
 }
 
-
 /// 8.x-REF (unit): with the console `SHADOW DEPTH` override set (fw scpi_sync -> `depth_override`), an SCPI
 /// menu write applies the override as the key path does (Setup unchanged, no SETUP change = no restart ending a STOP).
 #[test]
@@ -1193,7 +1340,14 @@ impl Bench {
     /// The ops one message queues (not folded), as change bits in message order.
     fn ops(&mut self, msg: &str) -> Vec<u16> {
         let mut out = Sink::new();
-        let r = self.engine.execute(&mut Remote::new(&mut self.i, &self.app, &self.facts), msg.as_bytes(), &mut out).unwrap();
+        let r = self
+            .engine
+            .execute(
+                &mut Remote::new(&mut self.i, &self.app, &self.facts),
+                msg.as_bytes(),
+                &mut out,
+            )
+            .unwrap();
         assert_eq!(r, Run::Complete);
         let ops = self.i.pending().ops().iter().map(|o| o.change_bit()).collect();
         self.i.clear_pending();
@@ -1223,7 +1377,10 @@ fn ops_keep_message_order() {
     assert_eq!(b.ops(":RUNning STOP;:CH1:SCALe 1V"), [change::RUN, change::SETUP]);
     assert_eq!(b.ops(":CH1:SCALe 2V;:RUNning STOP"), [change::SETUP, change::RUN]);
     assert_eq!(b.ops(":CH1:SCALe 1V;:CH1:OFFSet 1;:HORizontal:SCALe 1ms"), [change::SETUP]);
-    assert_eq!(b.ops(":CH1:SCALe 1V;:RUNning STOP;:CH1:SCALe 2V"), [change::SETUP, change::RUN, change::SETUP]);
+    assert_eq!(
+        b.ops(":CH1:SCALe 1V;:RUNning STOP;:CH1:SCALe 2V"),
+        [change::SETUP, change::RUN, change::SETUP]
+    );
     assert_eq!(b.ops(":CH1:COUPling AC;:CH2:COUPling AC"), [change::MENU, change::SETUP]);
     b.no_error();
 }
@@ -1233,7 +1390,10 @@ fn ops_keep_message_order() {
 fn too_many_ops_is_too_much_data() {
     let mut b = Bench::new();
     let n = crate::scpi_tree::PENDING + 1;
-    let msg = (0..n).map(|k| if k % 2 == 0 { ":RUNning STOP" } else { ":RUNning RUN" }).collect::<Vec<_>>().join(";");
+    let msg = (0..n)
+        .map(|k| if k % 2 == 0 { ":RUNning STOP" } else { ":RUNning RUN" })
+        .collect::<Vec<_>>()
+        .join(";");
     let ops = b.ops(&msg);
     assert_eq!(ops.len(), crate::scpi_tree::PENDING);
     assert!(ops.iter().all(|&c| c == change::RUN));
@@ -1246,7 +1406,8 @@ fn too_many_ops_is_too_much_data() {
 #[test]
 fn op_queue_is_small() {
     use core::mem::size_of;
-    let (op, pending, inst) = (size_of::<Op>(), size_of::<crate::scpi_tree::Pending>(), size_of::<Instrument>());
+    let (op, pending, inst) =
+        (size_of::<Op>(), size_of::<crate::scpi_tree::Pending>(), size_of::<Instrument>());
     std::println!(
         "size_of Op {op} Pending {pending} Instrument {inst} Facts {} Setup {} Command {}",
         size_of::<Facts>(),
@@ -1268,7 +1429,10 @@ fn serial_trigger_nodes_round_trip() {
     assert_eq!(b.run(":TRIGger:TYPE?"), "SERial");
     assert_eq!(b.run(":TRIGger:SERial:DATA?"), "167");
     assert_eq!(b.app.settings.get(Setting::TriggerDataHi), 0);
-    assert_eq!((b.app.settings.get(Setting::TriggerDataMid), b.app.settings.get(Setting::TriggerDataLo)), (0xA, 7));
+    assert_eq!(
+        (b.app.settings.get(Setting::TriggerDataMid), b.app.settings.get(Setting::TriggerDataLo)),
+        (0xA, 7)
+    );
     assert_eq!(b.app.user().trig_qual.serial(), 167);
     assert_eq!(b.app.user().trig_qual.kind, fpgamap::acq::TrigKind::Serial);
     b.no_error();
@@ -1276,8 +1440,10 @@ fn serial_trigger_nodes_round_trip() {
     b.run(":TRIG:SER:DATA 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     // I2C: the 7-bit address 0..127 (the saved address byte reads as its low 7 bits)
-    use fpgamap::decode_menu::{with_protocol, Protocol};
-    let set_proto = |b: &mut Bench, p: Protocol| b.app.settings.set_decode(with_protocol(b.app.settings.decode(), p));
+    use fpgamap::decode_menu::{Protocol, with_protocol};
+    let set_proto = |b: &mut Bench, p: Protocol| {
+        b.app.settings.set_decode(with_protocol(b.app.settings.decode(), p))
+    };
     set_proto(&mut b, Protocol::I2c);
     b.run(":TRIG:SER:DATA 127");
     b.fold();
@@ -1304,7 +1470,10 @@ fn serial_trigger_nodes_round_trip() {
     b.run(":TRIG:SER:DATA2 90");
     b.run(":TRIG:SER:DATA2:STAT ON");
     b.fold();
-    assert_eq!((b.run(":TRIG:SER:DATA2?"), b.run(":TRIG:SER:DATA2:STATe?")), ("90".into(), "ON".into()));
+    assert_eq!(
+        (b.run(":TRIG:SER:DATA2?"), b.run(":TRIG:SER:DATA2:STATe?")),
+        ("90".into(), "ON".into())
+    );
     b.run(":TRIG:SER:DATA2 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     b.no_error();
@@ -1535,7 +1704,10 @@ fn gen_mod_burst_and_trigger() {
     assert!(b.app.gen.modulation.manual());
     b.run(":FUNC:BURS:PER 0.02");
     b.fold();
-    assert_eq!((b.run(":FUNC:BURS:PER?"), b.app.gen.modulation.manual()), ("2.000000e-02".into(), false));
+    assert_eq!(
+        (b.run(":FUNC:BURS:PER?"), b.app.gen.modulation.manual()),
+        ("2.000000e-02".into(), false)
+    );
     b.run(":FUNC:BURS:PER 0");
     b.fold();
     assert_eq!(b.run(":FUNC:BURS:PER?"), "MAN");
@@ -1635,7 +1807,11 @@ fn segments_choice_set_and_query() {
     assert_eq!(b.run(":ACQuire:SEGMents?"), "OFF");
     for (word, log2) in [("2", 1), ("4", 2), ("8", 3), ("16", 4), ("OFF", 0), ("off", 0)] {
         b.run(&format!(":ACQ:SEGM {word}"));
-        assert_eq!(b.take_changes(), if log2 == 0 && word == "off" { 0 } else { change::SETUP }, "{word}");
+        assert_eq!(
+            b.take_changes(),
+            if log2 == 0 && word == "off" { 0 } else { change::SETUP },
+            "{word}"
+        );
         assert_eq!(b.app.user.segments(), log2, "{word}");
         assert_eq!(b.run(":ACQ:SEGM?"), ["OFF", "2", "4", "8", "16"][log2 as usize], "{word}");
     }
@@ -1836,7 +2012,9 @@ fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
         bits.push(true);
         bits.extend([true; 5]);
     }
-    (0..n).map(|i| (if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as i16 as u16).collect()
+    (0..n)
+        .map(|i| (if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as i16 as u16)
+        .collect()
 }
 
 /// The job after the held runs of `key` over `rec` (the fw's run reads: Range, then decode; one read after a page change).
@@ -1857,7 +2035,7 @@ fn leak(j: fpgamap::decode_job::DecodeJob) -> &'static fpgamap::decode_job::Deco
 #[test]
 fn decode_data_pages_the_held_list_as_export_rows() {
     use fpgamap::decode_job::{DecodeJob, Key};
-    use fpgamap::decode_menu::{DecodeItem, DEFAULT};
+    use fpgamap::decode_menu::{DEFAULT, DecodeItem};
     use fpgamap::window::{Mode as WMode, Window};
     let on = DecodeItem::OnOff.put(DEFAULT, 1);
     let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
@@ -1893,7 +2071,11 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     assert_eq!(b.err(), "-221,\"Settings conflict\"");
     b.app.settings.set_decode(on);
     b.run(":DEC:DATA? 0;:DEC:DATA 1");
-    assert_eq!(b.err(), "-113,\"Undefined header\"", "no setter, no `#` block: DATA takes no set form");
+    assert_eq!(
+        b.err(),
+        "-113,\"Undefined header\"",
+        "no setter, no `#` block: DATA takes no set form"
+    );
 
     // list on: 70 frames = pages of 64 and 6 entries; another page is -230 + the table moves, then the page answers
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
@@ -1906,7 +2088,11 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     assert_eq!(b.run(":DEC:COUN?"), "70");
     let page0 = b.run(":DEC:DATA? 0");
     assert_eq!(page0.matches("\r\n").count(), 64);
-    assert!(page0.len() + 1 <= 4080, "a page reply (with the final LF) fits one 4080 B tx buffer: {}", page0.len() + 1);
+    assert!(
+        page0.len() + 1 <= 4080,
+        "a page reply (with the final LF) fits one 4080 B tx buffer: {}",
+        page0.len() + 1
+    );
     assert!(page0.starts_with("1,") && page0.contains("\r\n64,"), "{}", &page0[..60]);
     assert_eq!(b.i.decode_page, None);
     // the fw's deadline passes before the job holds the page (no fake job): -230, the table did move
@@ -1925,7 +2111,10 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     assert_eq!(b.i.decode_page.take(), Some(1));
     b.no_error();
     assert_eq!(page1.matches("\r\n").count(), 6);
-    assert!(page1.starts_with("65,") && page1.contains(",Data,61,") && page1.contains("\r\n70,"), "{page1}");
+    assert!(
+        page1.starts_with("65,") && page1.contains(",Data,61,") && page1.contains("\r\n70,"),
+        "{page1}"
+    );
     assert_eq!(b.run(":DEC:COUN?"), "70");
     // page 0 while page 1 is held likewise: the table moves back and the first ask answers rows 1..64
     let mut j = DecodeJob::new();
@@ -1944,7 +2133,8 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
     let mut out = Sink::with_cap(cap);
     let mut sent: Vec<u8> = Vec::new();
     let mut chunks = 0;
-    let mut r = b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
+    let mut r =
+        b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
     // a row of 32 B or more in a 1024 B buffer: at most one row per round, 64 rows per page
     for _ in 0..200 {
         match r {
@@ -1959,13 +2149,20 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
             ScreenRead::Idle
         } else {
             // fw usb_resume_read: the partial reply left (USBTMC transfer without EOM / CDC queue drained)
-            assert!(core::mem::take(&mut b.i.decode_drain), "{msg}: a suspension waits for a page or the drain");
+            assert!(
+                core::mem::take(&mut b.i.decode_drain),
+                "{msg}: a suspension waits for a page or the drain"
+            );
             assert!(!out.0.is_empty() && out.0.len() <= cap);
             sent.append(&mut out.0);
             chunks += 1;
             ScreenRead::Idle
         };
-        r = b.engine.resume(&mut Remote::resumed(&mut b.i, &b.app, &b.facts, read), msg.as_bytes(), &mut out);
+        r = b.engine.resume(
+            &mut Remote::resumed(&mut b.i, &b.app, &b.facts, read),
+            msg.as_bytes(),
+            &mut out,
+        );
     }
     assert!(matches!(r, Ok(Run::Complete)), "{msg} in {cap} B: still suspended");
     sent.append(&mut out.0);
@@ -1979,7 +2176,7 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
 #[test]
 fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     use fpgamap::decode_job::{DecodeJob, Key};
-    use fpgamap::decode_menu::{DecodeItem, DEFAULT};
+    use fpgamap::decode_menu::{DEFAULT, DecodeItem};
     use fpgamap::window::{Mode as WMode, Window};
     const RATE: u32 = 50_000;
     const CAP: usize = 1024;
@@ -1993,7 +2190,10 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
         bits.extend([true; 5]);
     }
     let rec: Vec<u16> = (0..32768u64)
-        .map(|s| (if *bits.get((s * 9600 / RATE as u64) as usize).unwrap_or(&true) { 50i8 } else { -50 }) as i16 as u16)
+        .map(|s| {
+            (if *bits.get((s * 9600 / RATE as u64) as usize).unwrap_or(&true) { 50i8 } else { -50 })
+                as i16 as u16
+        })
         .collect();
     let on = DecodeItem::OnOff.put(DEFAULT, 1);
     let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
@@ -2030,7 +2230,11 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
             let n = page as usize * 64 + k;
             let f: Vec<&str> = row.split(',').collect();
             assert_eq!(f.len(), 5, "{row}");
-            assert_eq!(f[0], format!("{}", n + 1), "page {page} row {k}: rows in order, none lost or repeated");
+            assert_eq!(
+                f[0],
+                format!("{}", n + 1),
+                "page {page} row {k}: rows in order, none lost or repeated"
+            );
             assert_eq!(f[3], format!("{:02X}", bytes[n]), "{row}");
             rows_seen += 1;
         }
@@ -2053,7 +2257,12 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
         held(&mut b, page);
         pages.push(stream_page(&mut b, &format!(":DEC:DATA? {page}"), usize::MAX).0);
     }
-    let longest = pages.iter().flat_map(|p| p.trim_end_matches('\n').split_terminator("\r\n")).map(|r| r.len() + 2).max().unwrap();
+    let longest = pages
+        .iter()
+        .flat_map(|p| p.trim_end_matches('\n').split_terminator("\r\n"))
+        .map(|r| r.len() + 2)
+        .max()
+        .unwrap();
     for cap in longest + 1..=longest + 64 {
         for (page, want) in pages.iter().enumerate() {
             held(&mut b, page as u8);
@@ -2077,14 +2286,20 @@ fn gen_saved_shape_after_bits_type() {
     assert!(b.app.apply(Command::GenConsole(Some(bits)), &mut b.ports).error.is_none());
     let sine = Gen { shape: Shape::Sine, f_uhz: 10_000_000_000, ..Gen::default() };
     assert!(b.app.apply(Command::GenConsole(Some(sine)), &mut b.ports).error.is_none());
-    assert!(b.app.gen.get(Field::Type) >= i64::from(fpgamap::gen_settings::FILE_FIRST), "the bits Type stays under the Sine");
+    assert!(
+        b.app.gen.get(Field::Type) >= i64::from(fpgamap::gen_settings::FILE_FIRST),
+        "the bits Type stays under the Sine"
+    );
     b.run(":FUNCtion SQUare;:FUNCtion:FREQuency 12345;:FUNCtion:AMPLitude 1.5");
     b.no_error();
     let saved = b.app.gen.saved_bytes();
     let mut boot = App::new(Setup::default(), ui::menu::UserSettings::new());
     assert!(boot.restore_gen(&saved));
     let g = boot.gen_settings();
-    assert_eq!((g.kind, g.gen().shape, g.f_uhz()), (Kind::Square, Shape::Square { duty: 500 }, 12_345_000_000));
+    assert_eq!(
+        (g.kind, g.gen().shape, g.f_uhz()),
+        (Kind::Square, Shape::Square { duty: 500 }, 12_345_000_000)
+    );
     assert_eq!(g.saved_bytes()[2..], saved[2..], "frequency, levels, load as saved");
     // the console path: GEN SQU after the bits Type
     let mut c = Bench::new();
@@ -2093,7 +2308,10 @@ fn gen_saved_shape_after_bits_type() {
     assert!(c.app.apply(Command::GenConsole(Some(squ)), &mut c.ports).error.is_none());
     let mut boot = App::new(Setup::default(), ui::menu::UserSettings::new());
     assert!(boot.restore_gen(&c.app.gen.saved_bytes()));
-    assert_eq!((boot.gen_settings().kind, boot.gen_settings().f_uhz()), (Kind::Square, 12_345_000_000));
+    assert_eq!(
+        (boot.gen_settings().kind, boot.gen_settings().f_uhz()),
+        (Kind::Square, 12_345_000_000)
+    );
 }
 
 // ---- :DECode:TYPE / :BAUD / :INPut ----
@@ -2109,9 +2327,13 @@ fn decode_set_type_baud_input_roundtrip() {
     b.no_error();
     assert_eq!(b.take_changes(), change::DECODE);
     // the word the menu's three fields produce, from the same default
-    let menu = DecodeItem::Input.put(DecodeItem::Baud.put(DecodeItem::OnOff.put(dm::DEFAULT, 1), 7), 1);
+    let menu =
+        DecodeItem::Input.put(DecodeItem::Baud.put(DecodeItem::OnOff.put(dm::DEFAULT, 1), 7), 1);
     assert_eq!(b.app.settings.decode(), menu);
-    assert_eq!((DecodeItem::OnOff.get(menu), DecodeItem::Baud.get(menu), DecodeItem::Input.get(menu)), (1, 7, 1));
+    assert_eq!(
+        (DecodeItem::OnOff.get(menu), DecodeItem::Baud.get(menu), DecodeItem::Input.get(menu)),
+        (1, 7, 1)
+    );
     assert!(dm::is_on(menu) && dm::input_ch2(menu) && dm::baud(menu) == 115_200);
     // later messages read the App's word; a protocol and the rate of its own list
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "UART;115200;CH2");
@@ -2246,7 +2468,10 @@ fn reset_restores_decode_options() {
     b.run("*RST");
     assert_eq!(b.app.settings.decode(), fpgamap::decode_menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
-    assert_eq!((b.i.decode_page, b.i.decode_wait, b.i.decode_next, b.i.decode_drain), (None, None, None, false));
+    assert_eq!(
+        (b.i.decode_page, b.i.decode_wait, b.i.decode_next, b.i.decode_drain),
+        (None, None, None, false)
+    );
     // already default: a *RST stages no decode op
     b.take_changes();
     b.run("*RST");
@@ -2325,7 +2550,10 @@ fn dmm_range_query_is_ascii_and_round_trips() {
                 b.i.dmm.variant = Variant { count2400, cap_20mf: true };
                 let word = b.run(":DMM:RANG?");
                 b.no_error();
-                assert!(!word.is_empty() && word.is_ascii(), "{func:?} {range} {count2400}: {word:?}");
+                assert!(
+                    !word.is_empty() && word.is_ascii(),
+                    "{func:?} {range} {count2400}: {word:?}"
+                );
                 if func == Func::Cap {
                     continue;
                 }
@@ -2337,7 +2565,10 @@ fn dmm_range_query_is_ascii_and_round_trips() {
             }
         }
     }
-    assert_eq!(dmm_bench(reading(Func::Ohm, Input::Res, 1, Unit::KOhm, 1, 3, false)).run(":DMM:RANG?"), "2kOHM");
+    assert_eq!(
+        dmm_bench(reading(Func::Ohm, Input::Res, 1, Unit::KOhm, 1, 3, false)).run(":DMM:RANG?"),
+        "2kOHM"
+    );
     for func in [Func::Diode, Func::Cont] {
         let mut b = dmm_bench(reading(func, Input::Res, 0, Unit::V, 1, 3, false));
         assert_eq!(b.run(":DMM:RANG?"), "");

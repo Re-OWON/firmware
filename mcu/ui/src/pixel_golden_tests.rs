@@ -6,7 +6,7 @@ extern crate std;
 use crate::menu::{Key, Setting};
 use crate::menu_harness::Menu;
 use crate::screen::{self, Overlay, Page, Screen};
-use crate::{Frame, Image, BANDS, BAND_BYTES, FRAME_BYTES};
+use crate::{BAND_BYTES, BANDS, FRAME_BYTES, Frame, Image};
 use std::boxed::Box;
 use std::format;
 use std::string::String;
@@ -93,8 +93,15 @@ fn menu_after(keys: &[Key]) -> Menu {
 /// Every page of every menu level under `user`'s choices, the menu open over the scope screen. Reached with the path
 /// code (`[top + 1, page, slot, page, slot, page]`, the way the keys reach it). `only` keeps the states whose name has it.
 fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -> Vec<Case> {
-    use crate::menu::{shown_page_for, Item, MenuDef, PATH_END, TOP};
-    fn walk(code: [u8; 6], level: usize, def: &'static MenuDef, name: String, user: &crate::menu::UserSettings, out: &mut Vec<(String, Menu)>) {
+    use crate::menu::{Item, MenuDef, PATH_END, TOP, shown_page_for};
+    fn walk(
+        code: [u8; 6],
+        level: usize,
+        def: &'static MenuDef,
+        name: String,
+        user: &crate::menu::UserSettings,
+        out: &mut Vec<(String, Menu)>,
+    ) {
         for page in 0..def.pages.len() as u8 {
             let mut c = code;
             c[2 * level + 1] = page;
@@ -102,7 +109,12 @@ fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -
             let mut m = Menu::default();
             m.user = user.clone();
             // The Decode item opens the menu of the chosen protocol; its sub-menus are not under the Off menu.
-            let Some(open) = crate::menu::Menu::from_path_code(c, &m.user, fpgamap::fft::MenuItem::options_of(&m.fft), false) else {
+            let Some(open) = crate::menu::Menu::from_path_code(
+                c,
+                &m.user,
+                fpgamap::fft::MenuItem::options_of(&m.fft),
+                false,
+            ) else {
                 continue;
             };
             m.menu = open;
@@ -131,9 +143,9 @@ fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -
 }
 
 fn scope_cases() -> Vec<Case> {
+    use crate::note::{Note, Tone};
     use fpgamap::acq::{AcqMode, Slope, Sweep};
     use fpgamap::fe::Coupling;
-    use crate::note::{Note, Tone};
     let mut out = Vec::new();
     out.push(Case::new("scope default"));
     let mut c = Case::new("scope CH1 only");
@@ -219,15 +231,30 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope REF A");
     c.edit = |v| {
         let mut refs = crate::refs::RefShown::new();
-        (refs.mask, refs.info[0]) = (0b0001, Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }));
+        (refs.mask, refs.info[0]) =
+            (0b0001, Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }));
         Screen { refs, ..v }
     };
     out.push(c);
     let mut c = Case::new("scope battery low and external power");
-    c.edit = |v| Screen { power: crate::main_screen::PowerInput { battery_mv: Some(3300), external: true, low_battery_off: true }, ..v };
+    c.edit = |v| Screen {
+        power: crate::main_screen::PowerInput {
+            battery_mv: Some(3300),
+            external: true,
+            low_battery_off: true,
+        },
+        ..v
+    };
     out.push(c);
     let mut c = Case::new("scope battery full");
-    c.edit = |v| Screen { power: crate::main_screen::PowerInput { battery_mv: Some(4150), external: false, low_battery_off: false }, ..v };
+    c.edit = |v| Screen {
+        power: crate::main_screen::PowerInput {
+            battery_mv: Some(4150),
+            external: false,
+            low_battery_off: false,
+        },
+        ..v
+    };
     out.push(c);
     for (name, tone) in [("info", Tone::Info), ("hint", Tone::Hint), ("error", Tone::Error)] {
         let mut c = Case::new(format!("scope note {name}"));
@@ -239,11 +266,38 @@ fn scope_cases() -> Vec<Case> {
         out.push(c);
     }
     let mut c = Case::new("scope About panel");
-    c.overlay = Overlay::About(crate::about::About { model: "HDS307S", serial: "0123456", firmware: "t", image_id: 0x1234, v3: Some((1, 2)), on_ms: 5000 });
+    c.overlay = Overlay::About(crate::about::About {
+        model: "HDS307S",
+        serial: "0123456",
+        firmware: "t",
+        image_id: 0x1234,
+        v3: Some((1, 2)),
+        on_ms: 5000,
+    });
     out.push(c);
     for (name, n) in [
-        ("missing", crate::fpga_image::ImageNote { missing: true, ready: 0, id: 0, map_rev: 0, expect: fpgamap::image::EXPECTED, kind: None }),
-        ("other id", crate::fpga_image::ImageNote { missing: false, ready: 1, id: 7, map_rev: 3, expect: fpgamap::image::EXPECTED, kind: None }),
+        (
+            "missing",
+            crate::fpga_image::ImageNote {
+                missing: true,
+                ready: 0,
+                id: 0,
+                map_rev: 0,
+                expect: fpgamap::image::EXPECTED,
+                kind: None,
+            },
+        ),
+        (
+            "other id",
+            crate::fpga_image::ImageNote {
+                missing: false,
+                ready: 1,
+                id: 7,
+                map_rev: 3,
+                expect: fpgamap::image::EXPECTED,
+                kind: None,
+            },
+        ),
     ] {
         let mut c = Case::new(format!("scope image panel {name}"));
         c.overlay = Overlay::Image(n);
@@ -266,7 +320,16 @@ fn popup_cases() -> Vec<Case> {
     assert!(c.menu.list_open());
     out.push(c);
     let mut c = Case::new("popup Type list, three checked, highlight moved");
-    c.menu = menu_after(&[Key::Measure, Key::F1, Key::F3, Key::F3, Key::F3, Key::F3, Key::Down, Key::Down]);
+    c.menu = menu_after(&[
+        Key::Measure,
+        Key::F1,
+        Key::F3,
+        Key::F3,
+        Key::F3,
+        Key::F3,
+        Key::Down,
+        Key::Down,
+    ]);
     assert!(c.menu.list_open());
     out.push(c);
     let mut c = Case::new("popup measure cursor page, radio B");
@@ -299,7 +362,8 @@ fn popup_cases() -> Vec<Case> {
     c.fx.note = crate::note::Note::showing("Upgrade armed", crate::note::Tone::Info);
     out.push(c);
     // Measure > Decode > UART, on: the bus row (menu closed), with and without entries
-    let decode_on = || menu_after(&[Key::Measure, Key::F4, Key::F1, Key::F1, Key::Return, Key::Return]);
+    let decode_on =
+        || menu_after(&[Key::Measure, Key::F4, Key::F1, Key::F1, Key::Return, Key::Return]);
     let mut c = Case::new("decode UART on, empty bus row");
     c.menu = decode_on();
     assert!(fpgamap::decode_menu::is_on(c.menu.decode()) && !c.menu.is_open());
@@ -309,8 +373,18 @@ fn popup_cases() -> Vec<Case> {
     c.held = true;
     c.edit = |v| {
         use fpgamap::decode_uart::{Entry, Fault};
-        static ENTRIES: [Entry; 2] = [Entry::uart(400, 800, 0x41, Fault::None), Entry::uart(900, 1100, 0x42, Fault::Parity)];
-        Screen { decode: screen::Decoded { entries: &ENTRIES, per_px_q8: 4 * 256, stamp: 1, idle: None, page: None }, ..v }
+        static ENTRIES: [Entry; 2] =
+            [Entry::uart(400, 800, 0x41, Fault::None), Entry::uart(900, 1100, 0x42, Fault::Parity)];
+        Screen {
+            decode: screen::Decoded {
+                entries: &ENTRIES,
+                per_px_q8: 4 * 256,
+                stamp: 1,
+                idle: None,
+                page: None,
+            },
+            ..v
+        }
     };
     out.push(c);
     out
@@ -370,7 +444,10 @@ fn dmm_cases() -> Vec<Case> {
     out.push(case("capacitance uF", frame([0xE2, 0x00, 0x64, 0x10, 0x00, 0x40, 0])));
     out.push(case("capacitance nF", frame([0xE2, 0x00, 0x64, 0x10, 0x00, 0x80, 0])));
     // only the System key opens a menu over the meter page
-    for (name, keys) in [("DC V with System menu", &[Key::System][..]), ("DC V with System > System menu", &[Key::System, Key::F2][..])] {
+    for (name, keys) in [
+        ("DC V with System menu", &[Key::System][..]),
+        ("DC V with System > System menu", &[Key::System, Key::F2][..]),
+    ] {
         let mut c = case(name, frame(dcv));
         for (i, k) in keys.iter().enumerate() {
             let e = c.menu.overlay_key(*k, 10 * i as u32, false);
@@ -418,7 +495,12 @@ fn gen_cases() -> Vec<Case> {
     let mut c = case("DC", Shape::Sine, 1_000_000_000);
     c.fx.gen.set_kind(Kind::Dc);
     out.push(c);
-    for (name, mode) in [("sweep", ModMode::Sweep), ("AM", ModMode::Am), ("FM", ModMode::Fm), ("burst", ModMode::Burst)] {
+    for (name, mode) in [
+        ("sweep", ModMode::Sweep),
+        ("AM", ModMode::Am),
+        ("FM", ModMode::Fm),
+        ("burst", ModMode::Burst),
+    ] {
         let mut c = case(&format!("sine {name}"), Shape::Sine, 1_000_000_000);
         c.fx.gen.set_mod_mode(mode);
         out.push(c);
@@ -477,10 +559,16 @@ fn the_screens_keep_their_pixels() {
         // Review aid: PIXEL_GOLDEN_PPM=<empty dir> writes one picture per state (key colour dark grey).
         if let Some(dir) = std::env::var_os("PIXEL_GOLDEN_PPM") {
             let file = c.name.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_");
-            crate::tests::write_ppm(&img, std::path::Path::new(&dir).join(format!("{file}.ppm")).to_str().unwrap());
+            crate::tests::write_ppm(
+                &img,
+                std::path::Path::new(&dir).join(format!("{file}.ppm")).to_str().unwrap(),
+            );
         }
         if crc32(&banded(c)) != crc {
-            bad.push(format!("{}: the bands drawn alone give another picture than the swept frame", c.name));
+            bad.push(format!(
+                "{}: the bands drawn alone give another picture than the swept frame",
+                c.name
+            ));
         }
         got.push((c.name.clone(), crc));
     }
@@ -496,24 +584,33 @@ fn the_screens_keep_their_pixels() {
     for (i, (a, ha)) in got.iter().enumerate() {
         for (b, hb) in &got[i + 1..] {
             // a Decode page that holds no protocol item is the same page of every protocol
-            let allowed = (a.starts_with("menu decode ") && b.starts_with("menu decode ")) || ALIKE.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a));
-            assert!(ha != hb || allowed, "'{a}' and '{b}' draw the same picture: the state does not show what it is named for");
+            let allowed = (a.starts_with("menu decode ") && b.starts_with("menu decode "))
+                || ALIKE.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a));
+            assert!(
+                ha != hb || allowed,
+                "'{a}' and '{b}' draw the same picture: the state does not show what it is named for"
+            );
         }
     }
     if std::env::var_os("PIXEL_GOLDEN_RENEW").is_some() {
-        let mut text = String::from("//! CRC-32 of the frame bytes of each named state (`pixel_golden_tests.rs`).\n\npub(super) const GOLDEN: &[(&str, u32)] = &[\n");
+        let mut text = String::from(
+            "//! CRC-32 of the frame bytes of each named state (`pixel_golden_tests.rs`).\n\npub(super) const GOLDEN: &[(&str, u32)] = &[\n",
+        );
         for (n, h) in &got {
             text.push_str(&format!("    ({n:?}, {h:#010X}),\n"));
         }
         text.push_str("];\n");
-        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pixel_golden_table.rs"), text).unwrap();
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pixel_golden_table.rs"), text)
+            .unwrap();
         return;
     }
     let mut fails = Vec::new();
     for (n, h) in &got {
         match table::GOLDEN.iter().find(|(g, _)| g == n) {
             None => fails.push(format!("{n}: not in the table (got {h:#010X})")),
-            Some((_, w)) if w != h => fails.push(format!("{n}: {h:#010X}, the table has {w:#010X}")),
+            Some((_, w)) if w != h => {
+                fails.push(format!("{n}: {h:#010X}, the table has {w:#010X}"))
+            }
             _ => {}
         }
     }

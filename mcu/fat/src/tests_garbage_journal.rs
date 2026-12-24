@@ -49,7 +49,17 @@ pub(crate) struct Flash {
 
 impl Flash {
     pub fn new(d: Vec<u8>) -> Flash {
-        Flash { d, read_bound: READ_BOUND, reads: 0, sector_writes: 0, programs: 0, touched: BTreeSet::new(), ops: 0, cut: None, dead: false }
+        Flash {
+            d,
+            read_bound: READ_BOUND,
+            reads: 0,
+            sector_writes: 0,
+            programs: 0,
+            touched: BTreeSet::new(),
+            ops: 0,
+            cut: None,
+            dead: false,
+        }
     }
     fn count_op(&mut self) -> Option<usize> {
         let cut = self.cut.filter(|&(at, _)| at == self.ops).map(|(_, torn)| torn);
@@ -63,7 +73,11 @@ impl Disk for Flash {
     type Error = ();
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
         self.reads += 1;
-        assert!(self.reads <= self.read_bound, "{} reads in one replay (unbounded loop?)", self.reads);
+        assert!(
+            self.reads <= self.read_bound,
+            "{} reads in one replay (unbounded loop?)",
+            self.reads
+        );
         if self.dead {
             return Err(());
         }
@@ -92,7 +106,11 @@ impl Disk for Flash {
         if data.is_empty() {
             return Ok(true);
         }
-        assert!(addr as usize % 256 + data.len() <= 256, "program past its page {addr:#x}+{}", data.len());
+        assert!(
+            addr as usize % 256 + data.len() <= 256,
+            "program past its page {addr:#x}+{}",
+            data.len()
+        );
         if self.dead {
             return Err(());
         }
@@ -117,11 +135,7 @@ fn record_crc(fat: u32, target: u32, slot: u32, image: &[u8]) -> u32 {
 }
 
 fn fat_crc(d: &[u8], target: u32) -> u32 {
-    if target == FAT {
-        0
-    } else {
-        crc32(0, &d[FAT as usize..FAT as usize + SECTOR])
-    }
+    if target == FAT { 0 } else { crc32(0, &d[FAT as usize..FAT as usize + SECTOR]) }
 }
 
 fn put_word(d: &mut [u8], at: usize, value: u32) {
@@ -134,7 +148,10 @@ fn word(d: &[u8], at: usize) -> u32 {
 
 /// Number of the record after the last non-blank one of the log.
 fn used(d: &[u8]) -> usize {
-    d[LOG as usize..LOG as usize + SECTOR].iter().rposition(|&b| b != 0xFF).map_or(0, |i| i / 16 + 1)
+    d[LOG as usize..LOG as usize + SECTOR]
+        .iter()
+        .rposition(|&b| b != 0xFF)
+        .map_or(0, |i| i / 16 + 1)
 }
 
 /// Where a write may land: the journal's own area, or the FAT, a directory sector of the volume.
@@ -185,7 +202,11 @@ fn journal_replay_mutated_and_random() {
         if let Ok(volume) = Volume::mount(&mut flash) {
             let target = *rng.pick(&[FAT, ROOT, ROOT, SYSTEM_DIR]);
             let mut image = new_image(rng, &flash.d, target);
-            flash.cut = if rng.chance(6) { None } else { Some((rng.below(16), rng.below(SECTOR as u32 + 1) as usize)) };
+            flash.cut = if rng.chance(6) {
+                None
+            } else {
+                Some((rng.below(16), rng.below(SECTOR as u32 + 1) as usize))
+            };
             flash.ops = 0;
             flash.reads = 0;
             let _ = volume.write_meta(&mut flash, target, &mut image);
@@ -200,13 +221,32 @@ fn journal_replay_mutated_and_random() {
             match rng.below(12) {
                 0 => {
                     let target = *rng.pick(&[
-                        FAT, ROOT, ROOT + 0x1000, ROOT + 0x3000, SYSTEM_DIR, 0, LOG, VOLUME, VOLUME - 0x1000, ROOT + 7, TABLE_DATA, TABLE_DATA + 0x1000,
+                        FAT,
+                        ROOT,
+                        ROOT + 0x1000,
+                        ROOT + 0x3000,
+                        SYSTEM_DIR,
+                        0,
+                        LOG,
+                        VOLUME,
+                        VOLUME - 0x1000,
+                        ROOT + 7,
+                        TABLE_DATA,
+                        TABLE_DATA + 0x1000,
                     ]);
                     put_word(&mut flash.d, record, target);
                 }
                 1 => {
                     let random = rng.below(SLOT_COUNT);
-                    let slot = *rng.pick(&[0, 1, SLOT_COUNT - 1, SLOT_COUNT, SLOT_COUNT + 1, u32::MAX, random]);
+                    let slot = *rng.pick(&[
+                        0,
+                        1,
+                        SLOT_COUNT - 1,
+                        SLOT_COUNT,
+                        SLOT_COUNT + 1,
+                        u32::MAX,
+                        random,
+                    ]);
                     put_word(&mut flash.d, record + 4, slot);
                 }
                 2 => {
@@ -226,7 +266,8 @@ fn journal_replay_mutated_and_random() {
                         match rng.below(3) {
                             0 => flash.d[target..target + 11].fill(0),
                             1 => flash.d[target..target + 32].copy_from_slice(&rng.bytes(32)),
-                            _ => flash.d[target..target + 32].copy_from_slice(&pristine[FAT as usize..][..32]),
+                            _ => flash.d[target..target + 32]
+                                .copy_from_slice(&pristine[FAT as usize..][..32]),
                         }
                     }
                 }
@@ -252,7 +293,8 @@ fn journal_replay_mutated_and_random() {
                 8 => {
                     for n in 0..255 {
                         let at = LOG as usize + 16 * n;
-                        flash.d[at..at + 16].copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
+                        flash.d[at..at + 16]
+                            .copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
                     }
                 }
                 9 => {
@@ -262,7 +304,8 @@ fn journal_replay_mutated_and_random() {
                 }
                 10 => {
                     seal = false;
-                    flash.d[LOG as usize..LOG as usize + SECTOR].copy_from_slice(&rng.bytes(SECTOR));
+                    flash.d[LOG as usize..LOG as usize + SECTOR]
+                        .copy_from_slice(&rng.bytes(SECTOR));
                 }
                 _ => {
                     // a record made from nothing: this target, this slot, this image, open
@@ -304,18 +347,27 @@ fn journal_replay_mutated_and_random() {
             Ok(false) => {}
             Err(_) => tally.errors += 1,
         }
-        assert!(flash.sector_writes <= SECTOR_WRITE_BOUND && flash.programs <= PROGRAM_BOUND, "{} sector writes, {} programs", flash.sector_writes, flash.programs);
+        assert!(
+            flash.sector_writes <= SECTOR_WRITE_BOUND && flash.programs <= PROGRAM_BOUND,
+            "{} sector writes, {} programs",
+            flash.sector_writes,
+            flash.programs
+        );
         for &sector in &flash.touched {
-            assert!(allowed(sector), "write to {sector:#x}: outside the journal area, the FAT and the directories");
+            assert!(
+                allowed(sector),
+                "write to {sector:#x}: outside the journal area, the FAT and the directories"
+            );
         }
         // an open record whose target is the FAT / a directory and whose checksum is right is repeated onto a broken target
         if matches!(result, Ok(true)) && flash.d[..0x50000] != before[..] {
             tally.repeated += 1;
-            }
+        }
         if open && matches!(result, Ok(false)) {
             tally.refused_crc += 1;
         }
-        tally.log_erased += u32::from(flash.d[LOG as usize..LOG as usize + SECTOR].iter().all(|&b| b == 0xFF));
+        tally.log_erased +=
+            u32::from(flash.d[LOG as usize..LOG as usize + SECTOR].iter().all(|&b| b == 0xFF));
     });
     std::eprintln!("journal replay tally: {tally:?}");
     assert!(tally.open_checked > 100, "open records accepted: {tally:?}");
@@ -358,14 +410,22 @@ fn put_fat(d: &mut [u8], c: u16, next: u16) {
 }
 
 fn put_dir_entry(d: &mut [u8], at: u32, name: &[u8; 11], first: u16) {
-    d[at as usize..at as usize + 32].copy_from_slice(&Entry { at, name: *name, attr: ATTR_DIR, cluster: first, size: 0 }.encode());
+    d[at as usize..at as usize + 32].copy_from_slice(
+        &Entry { at, name: *name, attr: ATTR_DIR, cluster: first, size: 0 }.encode(),
+    );
 }
 
 /// The made-up drive with a file of two clusters in the root (4, 5), a deleted directory (6, reused by nobody) and a
 /// second cluster of `SYSTEM` (7), whose first cluster is full.
 fn drive_with_files() -> Vec<u8> {
     let mut d = crate::test_drive::drive();
-    let file = Entry { at: ROOT + 32, name: *b"DATA    CSV", attr: 0x20, cluster: 4, size: 2 * SECTOR as u32 };
+    let file = Entry {
+        at: ROOT + 32,
+        name: *b"DATA    CSV",
+        attr: 0x20,
+        cluster: 4,
+        size: 2 * SECTOR as u32,
+    };
     d[ROOT as usize + 32..][..32].copy_from_slice(&file.encode());
     put_dir_entry(&mut d, ROOT + 64, b"\xE5LD        ", 6);
     for (c, next) in [(4, 5), (5, FAT12_EOC), (2, 7), (7, FAT12_EOC)] {
@@ -397,7 +457,22 @@ fn a_crafted_record_never_overwrites_file_data() {
     let image = [0x20; SECTOR];
     let mut written = Vec::new();
     for (name, drive, targets) in [
-        ("plain", drive_with_files(), &[TABLE_DATA, cluster(4), cluster(5), cluster(6), cluster(100), cluster(1980), cluster(1981), FAT - 0x1000, ROOT + 7, u32::MAX][..]),
+        (
+            "plain",
+            drive_with_files(),
+            &[
+                TABLE_DATA,
+                cluster(4),
+                cluster(5),
+                cluster(6),
+                cluster(100),
+                cluster(1980),
+                cluster(1981),
+                FAT - 0x1000,
+                ROOT + 7,
+                u32::MAX,
+            ][..],
+        ),
         ("entry to TABLE.BIN", linked, &[TABLE_DATA]),
         ("chain to TABLE.BIN", chained, &[TABLE_DATA]),
         ("ring", ring, &[TABLE_DATA, cluster(5)]),
@@ -406,7 +481,9 @@ fn a_crafted_record_never_overwrites_file_data() {
             let mut d = drive.clone();
             put_open_record(&mut d, target, &image);
             let flash = replay_once(d.clone());
-            if flash.d[SLOTS as usize..] != d[SLOTS as usize..] || flash.d[..LOG as usize] != d[..LOG as usize] {
+            if flash.d[SLOTS as usize..] != d[SLOTS as usize..]
+                || flash.d[..LOG as usize] != d[..LOG as usize]
+            {
                 written.push(std::format!("{name}: {target:#x}"));
             }
         }
@@ -424,7 +501,9 @@ fn records_of_the_fat_and_directories_are_repeated() {
         if target == FAT {
             image[30..33].fill(0xFF);
         } else {
-            image[..32].copy_from_slice(&Entry { at: 0, name: *b"NEW     TXT", attr: 0x20, cluster: 0, size: 0 }.encode());
+            image[..32].copy_from_slice(
+                &Entry { at: 0, name: *b"NEW     TXT", attr: 0x20, cluster: 0, size: 0 }.encode(),
+            );
         }
         for damage in 0..3 {
             let mut d = drive.clone();
@@ -439,9 +518,15 @@ fn records_of_the_fat_and_directories_are_repeated() {
                 }
             }
             let flash = replay_once(d.clone());
-            assert!(sector_of(&flash.d, target) == image, "{target:#x}, damage {damage}: not repeated");
+            assert!(
+                sector_of(&flash.d, target) == image,
+                "{target:#x}, damage {damage}: not repeated"
+            );
             d[t..t + SECTOR].copy_from_slice(&image);
-            assert!(flash.d[SLOTS as usize..] == d[SLOTS as usize..], "{target:#x}, damage {damage}: another sector changed");
+            assert!(
+                flash.d[SLOTS as usize..] == d[SLOTS as usize..],
+                "{target:#x}, damage {damage}: another sector changed"
+            );
         }
     }
 }
@@ -455,7 +540,10 @@ fn a_fat_with_a_dirty_mark_is_not_overwritten() {
         image[30..33].fill(0xFF);
         put_open_record(&mut d, FAT, &image);
         d[FAT as usize + 2] &= !mark;
-        assert!(replay_once(d.clone()).d[SLOTS as usize..] == d[SLOTS as usize..], "mark {mark:#x}");
+        assert!(
+            replay_once(d.clone()).d[SLOTS as usize..] == d[SLOTS as usize..],
+            "mark {mark:#x}"
+        );
     }
 }
 

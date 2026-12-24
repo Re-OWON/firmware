@@ -58,11 +58,26 @@ pub struct Step {
 /// with a last run, then ` busy=<0|1> prog=<done>/<total>` (busy 1 = a Self-cal run is in flight; prog = the run's steps done of
 /// its total, idle: the last run's, `0/<total>` before any run; always printed, so a cut trace never loses it), then the trace steps ` |r<r>p<p>i<a>,<b> <mean|-> <mean|-> <before>><after>,<before>><after>`.
 /// The line is cut at LINE_CAP like every reply (a long trace loses its tail).
-pub fn query(run: Option<(u8, Pos)>, note: &str, stored: bool, end: Option<&End>, prog: (u16, u16), steps: impl Iterator<Item = Step>) -> Action {
-    let pw = |p: &Pos| u32::from(p.range) | u32::from(p.point) << 8 | u32::from(p.iter[0]) << 16 | u32::from(p.iter[1]) << 24;
+pub fn query(
+    run: Option<(u8, Pos)>,
+    note: &str,
+    stored: bool,
+    end: Option<&End>,
+    prog: (u16, u16),
+    steps: impl Iterator<Item = Step>,
+) -> Action {
+    let pw = |p: &Pos| {
+        u32::from(p.range)
+            | u32::from(p.point) << 8
+            | u32::from(p.iter[0]) << 16
+            | u32::from(p.iter[1]) << 24
+    };
     let mut flags = u32::from(run.is_some()) | u32::from(stored) << 1;
     if let Some(e) = end {
-        flags |= 4 | u32::from(e.fail_ch.is_some()) << 3 | u32::from(e.m[0].is_some()) << 4 | u32::from(e.m[1].is_some()) << 5;
+        flags |= 4
+            | u32::from(e.fail_ch.is_some()) << 3
+            | u32::from(e.m[0].is_some()) << 4
+            | u32::from(e.m[1].is_some()) << 5;
         flags |= u32::from(e.fail_ch.unwrap_or(0)) << 16;
     }
     let (pct, rpos) = run.map_or((0, 0), |(pct, p)| (u32::from(pct), pw(&p)));
@@ -72,12 +87,25 @@ pub fn query(run: Option<(u8, Pos)>, note: &str, stored: bool, end: Option<&End>
         if let Some(e) = end {
             r.ws(&[pw(&e.pos), sw(e.corr[0]), sw(e.corr[1])]);
             for m in e.m.iter().flatten() {
-                r.ws(&[m.mean_milli_code as u32, u32::from(m.p2p) | u32::from(m.base as u8) << 8 | u32::from(m.top as u8) << 16]);
+                r.ws(&[
+                    m.mean_milli_code as u32,
+                    u32::from(m.p2p) | u32::from(m.base as u8) << 8 | u32::from(m.top as u8) << 16,
+                ]);
             }
         }
         for t in steps {
-            r.ws(&[u32::from(t.range) | u32::from(t.point) << 8 | u32::from(t.iter[0]) << 16 | u32::from(t.iter[1]) << 24,
-                   t.mean_mc[0] as u32, t.mean_mc[1] as u32, sw(t.before[0]), sw(t.after[0]), sw(t.before[1]), sw(t.after[1])]);
+            r.ws(&[
+                u32::from(t.range)
+                    | u32::from(t.point) << 8
+                    | u32::from(t.iter[0]) << 16
+                    | u32::from(t.iter[1]) << 24,
+                t.mean_mc[0] as u32,
+                t.mean_mc[1] as u32,
+                sw(t.before[0]),
+                sw(t.after[0]),
+                sw(t.before[1]),
+                sw(t.after[1]),
+            ]);
         }
     })
 }
@@ -114,21 +142,32 @@ pub enum SetOutcome {
 /// (RAM only, lost at power-off)` / `ERR SCAL SET: ...`.
 pub fn set(o: SetOutcome) -> Action {
     match o {
-        SetOutcome::Applied { ch, range, end, code, was } => {
-            words("SCALSET", &[0, u32::from(ch), u32::from(range), u32::from(end), sw(code), sw(was)])
-        }
+        SetOutcome::Applied { ch, range, end, code, was } => words(
+            "SCALSET",
+            &[0, u32::from(ch), u32::from(range), u32::from(end), sw(code), sw(was)],
+        ),
         SetOutcome::Running => words("SCALSET", &[1]),
         SetOutcome::NoCal => words("SCALSET", &[2]),
-        SetOutcome::NoSuchCell { min, max } => words("SCALSET", &[3, u32::from(min), u32::from(max)]),
-        SetOutcome::NoSpan { range, end } => words("SCALSET", &[4, u32::from(range), u32::from(end)]),
-        SetOutcome::Code { range, end, code, limit } => words("SCALSET", &[5, u32::from(range), u32::from(end), sw(code), sw(limit)]),
+        SetOutcome::NoSuchCell { min, max } => {
+            words("SCALSET", &[3, u32::from(min), u32::from(max)])
+        }
+        SetOutcome::NoSpan { range, end } => {
+            words("SCALSET", &[4, u32::from(range), u32::from(end)])
+        }
+        SetOutcome::Code { range, end, code, limit } => {
+            words("SCALSET", &[5, u32::from(range), u32::from(end), sw(code), sw(limit)])
+        }
     }
 }
 
 /// `%SCALHALF <kind> <ch> <range> ...` of a halves probe (ch, range as asked, ch 0-based): kind 0 = `run` (`None`), kind 1 =
 /// measured: `<centre> <gain> <trim>` (signed; other - own half in milli-codes), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
 /// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. centre <mc> gain <n> trim <n>` | `.. fail <reason>`.
-pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>) -> Action {
+pub fn half(
+    ch: u8,
+    range: u8,
+    out: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>,
+) -> Action {
     use scope_core::selfcal::Fail;
     let (ch, range) = (u32::from(ch), u32::from(range));
     match out {
@@ -152,14 +191,25 @@ pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReadi
 /// the halves is stored, so nothing was), kind 2 = failed `<reason>` (as `half`: 0 NoData, 1 Signal, 2 Clipped, 3 Range = more
 /// than the Self-cal's limit, 4 NoConverge), nothing stored. Host text `SCAL TRIM ch <ch+1> run` | `.. trim <n> was <n> stored,
 /// in force` | `.. trim <n> was <n> not stored, no Self-cal` (+ ` (no store)` when no settings store exists) | `.. fail <reason>`.
-pub fn trim(ch: u8, out: Option<Result<(i16, i16, bool, bool), scope_core::selfcal::Fail>>) -> Action {
+pub fn trim(
+    ch: u8,
+    out: Option<Result<(i16, i16, bool, bool), scope_core::selfcal::Fail>>,
+) -> Action {
     use scope_core::selfcal::Fail;
     let ch = u32::from(ch);
     match out {
         None => words("SCALTRIM", &[0, ch]),
-        Some(Ok((trim, was, in_force, has_store))) => {
-            words("SCALTRIM", &[1, ch, sw(i32::from(trim)), sw(i32::from(was)), u32::from(in_force), u32::from(has_store)])
-        }
+        Some(Ok((trim, was, in_force, has_store))) => words(
+            "SCALTRIM",
+            &[
+                1,
+                ch,
+                sw(i32::from(trim)),
+                sw(i32::from(was)),
+                u32::from(in_force),
+                u32::from(has_store),
+            ],
+        ),
         Some(Err(f)) => {
             let why = match f {
                 Fail::NoData => 0,
@@ -179,7 +229,11 @@ pub enum Gain {
     Run,
     /// Measured and stored. `in_force`: the stored correction has it; false = no Self-cal is stored (or one without a match
     /// of the halves), so it waits for the next one. `has_store`: a settings store exists.
-    Done { h: scope_core::half_gain::HalfGain, in_force: bool, has_store: bool },
+    Done {
+        h: scope_core::half_gain::HalfGain,
+        in_force: bool,
+        has_store: bool,
+    },
     /// The signal does not fit; nothing stored.
     Failed(scope_core::half_gain::GainFail),
     /// The generator output was changed meanwhile; nothing stored.
@@ -199,7 +253,18 @@ pub fn gain(ch: u8, state: Gain) -> Action {
     let why = match state {
         Gain::Run => return words("SCALGAIN", &[0, ch]),
         Gain::Done { h, in_force, has_store } => {
-            return words("SCALGAIN", &[1, ch, sw(h.gain), sw(h.ratio_e5), sw(h.amp_mc), u32::from(in_force), u32::from(has_store)]);
+            return words(
+                "SCALGAIN",
+                &[
+                    1,
+                    ch,
+                    sw(h.gain),
+                    sw(h.ratio_e5),
+                    sw(h.amp_mc),
+                    u32::from(in_force),
+                    u32::from(has_store),
+                ],
+            );
         }
         Gain::Failed(GainFail::NoSignal) => 0,
         Gain::Failed(GainFail::Amplitude) => 1,
@@ -217,12 +282,18 @@ pub fn gain(ch: u8, state: Gain) -> Action {
 /// the pad level), kind 2 = a position without a flat signal `<idx> <reason>` (as `half`). Position idx is at
 /// -70 + 5 idx px; the reply of idx 28 is the last. Host text `SCAL SWEEP ch <ch+1> range <r> run` | `.. pos <idx> even <i>
 /// odd <i>` | `.. pos <idx> fail <reason>`.
-pub fn sweep(ch: u8, range: u8, out: Option<Result<(u8, i32, i32), (u8, scope_core::selfcal::Fail)>>) -> Action {
+pub fn sweep(
+    ch: u8,
+    range: u8,
+    out: Option<Result<(u8, i32, i32), (u8, scope_core::selfcal::Fail)>>,
+) -> Action {
     use scope_core::selfcal::Fail;
     let (ch, range) = (u32::from(ch), u32::from(range));
     match out {
         None => words("SCALSWEEP", &[0, ch, range]),
-        Some(Ok((idx, even_mc, odd_mc))) => words("SCALSWEEP", &[1, ch, range, u32::from(idx), sw(even_mc), sw(odd_mc)]),
+        Some(Ok((idx, even_mc, odd_mc))) => {
+            words("SCALSWEEP", &[1, ch, range, u32::from(idx), sw(even_mc), sw(odd_mc)])
+        }
         Some(Err((idx, f))) => {
             let why = match f {
                 Fail::NoData => 0,
@@ -241,13 +312,29 @@ pub fn sweep(ch: u8, range: u8, out: Option<Result<(u8, i32, i32), (u8, scope_co
 /// clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal Fe words: per channel cpl / atten / gcode / ofs, per ADC group the rest), or `FE ERR no write yet`.
 pub fn fe(f: Option<&scope_core::fe::Fe>) -> Action {
     match f {
-        Some(f) => words("FE", &[
-            u32::from(f.coupling_code[0]), u32::from(f.coupling_code[1]), u32::from(f.atten[0]), u32::from(f.atten[1]),
-            u32::from(f.gain_code[0]), u32::from(f.gain_code[1]), u32::from(f.offset[0]), u32::from(f.offset[1]),
-            u32::from(f.gain[0]), u32::from(f.gain[1]), u32::from(f.adc_ofs[0]), u32::from(f.adc_ofs[1]),
-            u32::from(f.clamp_hi[0]), u32::from(f.clamp_hi[1]), u32::from(f.clamp_lo[0]), u32::from(f.clamp_lo[1]),
-            u32::from(f.gnd_pos[0]), u32::from(f.gnd_pos[1]),
-        ]),
+        Some(f) => words(
+            "FE",
+            &[
+                u32::from(f.coupling_code[0]),
+                u32::from(f.coupling_code[1]),
+                u32::from(f.atten[0]),
+                u32::from(f.atten[1]),
+                u32::from(f.gain_code[0]),
+                u32::from(f.gain_code[1]),
+                u32::from(f.offset[0]),
+                u32::from(f.offset[1]),
+                u32::from(f.gain[0]),
+                u32::from(f.gain[1]),
+                u32::from(f.adc_ofs[0]),
+                u32::from(f.adc_ofs[1]),
+                u32::from(f.clamp_hi[0]),
+                u32::from(f.clamp_hi[1]),
+                u32::from(f.clamp_lo[0]),
+                u32::from(f.clamp_lo[1]),
+                u32::from(f.gnd_pos[0]),
+                u32::from(f.gnd_pos[1]),
+            ],
+        ),
         None => words("FE", &[]),
     }
 }
@@ -290,9 +377,16 @@ pub fn phase(p: Option<&Phase>) -> Action {
         };
         let t = p.trace.as_ref();
         let fl = |b: Option<bool>, n: u32| u32::from(b.unwrap_or(false)) << n;
-        r.ws(&[1 | u32::from(p.check.is_some()) << 1 | u32::from(p.key.is_some()) << 2 | u32::from(t.is_some()) << 3
-               | fl(t.map(|t| t.no_ready), 4) | fl(t.map(|t| t.budget_out), 5) | fl(t.map(|t| t.void.is_some()), 6)
-               | fl(t.map(|t| t.centre_budget_out), 7), u32::from(p.phase)]);
+        r.ws(&[
+            1 | u32::from(p.check.is_some()) << 1
+                | u32::from(p.key.is_some()) << 2
+                | u32::from(t.is_some()) << 3
+                | fl(t.map(|t| t.no_ready), 4)
+                | fl(t.map(|t| t.budget_out), 5)
+                | fl(t.map(|t| t.void.is_some()), 6)
+                | fl(t.map(|t| t.centre_budget_out), 7),
+            u32::from(p.phase),
+        ]);
         r.tok(p.how);
         if let Some(c) = p.check {
             r.tok(c);
@@ -302,7 +396,15 @@ pub fn phase(p: Option<&Phase>) -> Action {
             r.ws(&[u32::from(k[0]), u32::from(k[1]), u32::from(k[2])]);
         }
         if let Some(t) = t {
-            r.ws(&[u32::from(t.att), t.settle, u32::from(t.void.unwrap_or(0)), t.ms, t.trim[0] as u32, t.trim[1] as u32, u32::from(t.steps)]);
+            r.ws(&[
+                u32::from(t.att),
+                t.settle,
+                u32::from(t.void.unwrap_or(0)),
+                t.ms,
+                t.trim[0] as u32,
+                t.trim[1] as u32,
+                u32::from(t.steps),
+            ]);
         }
     })
 }
@@ -331,7 +433,11 @@ pub fn plog(page: u8, count: u32, first: u32, entries: impl Iterator<Item = Plog
     rec("PLOG", |r| {
         r.ws(&[u32::from(page), count, first]);
         for e in entries {
-            r.ws(&[u32::from(e.phase) | u32::from(e.glitch) << 8, u32::from(e.a) | u32::from(e.b) << 16, e.ms]);
+            r.ws(&[
+                u32::from(e.phase) | u32::from(e.glitch) << 8,
+                u32::from(e.a) | u32::from(e.b) << 16,
+                e.ms,
+            ]);
         }
     })
 }
@@ -339,13 +445,17 @@ pub fn plog(page: u8, count: u32, first: u32, entries: impl Iterator<Item = Plog
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reply::text;
     use crate::Action;
+    use crate::reply::text;
 
     /// The record fits a line (not cut).
     fn fits(a: Action) {
         match a {
-            Action::Reply(l) => assert!(!l.is_cut() && l.as_bytes().len() <= crate::LINE_CAP, "{} B", l.as_bytes().len()),
+            Action::Reply(l) => assert!(
+                !l.is_cut() && l.as_bytes().len() <= crate::LINE_CAP,
+                "{} B",
+                l.as_bytes().len()
+            ),
             _ => panic!("not a reply"),
         }
     }
@@ -355,28 +465,84 @@ mod tests {
     fn scal_records() {
         assert_eq!(text(cleared(true)), "%SCALCLR 1\r\n");
         assert_eq!(text(cleared(false)), "%SCALCLR 0\r\n");
-        let step = |r| Step { range: r, point: 1, iter: [3, 2], mean_mc: [-120, i32::MIN], before: [5, -6], after: [7, -8] };
+        let step = |r| Step {
+            range: r,
+            point: 1,
+            iter: [3, 2],
+            mean_mc: [-120, i32::MIN],
+            before: [5, -6],
+            after: [7, -8],
+        };
         let pos = Pos { range: 9, point: 1, iter: [2, 3] };
-        assert_eq!(text(query(Some((42, pos)), "Cancel", true, None, (14, 30), [step(9)].into_iter())),
-                   "%SCAL 2a03 3020109 1e000e 6 Cancel 2030109 -78 -80000000 5 7 -6 -8\r\n");
-        let end = End { pos, fail_ch: Some(1), corr: [10, -11], m: [Some(EndMeas { mean_milli_code: -5, p2p: 3, base: -4, top: 6 }), None] };
-        assert_eq!(text(query(None, "-", false, Some(&end), (30, 30), core::iter::empty())), "%SCAL 1001c 0 1e001e 1 - 3020109 a -b -5 6fc03\r\n");
-        assert_eq!(text(query(None, "-", false, None, (0, 30), core::iter::empty())), "%SCAL 0 0 1e0000 1 -\r\n");
+        assert_eq!(
+            text(query(Some((42, pos)), "Cancel", true, None, (14, 30), [step(9)].into_iter())),
+            "%SCAL 2a03 3020109 1e000e 6 Cancel 2030109 -78 -80000000 5 7 -6 -8\r\n"
+        );
+        let end = End {
+            pos,
+            fail_ch: Some(1),
+            corr: [10, -11],
+            m: [Some(EndMeas { mean_milli_code: -5, p2p: 3, base: -4, top: 6 }), None],
+        };
+        assert_eq!(
+            text(query(None, "-", false, Some(&end), (30, 30), core::iter::empty())),
+            "%SCAL 1001c 0 1e001e 1 - 3020109 a -b -5 6fc03\r\n"
+        );
+        assert_eq!(
+            text(query(None, "-", false, None, (0, 30), core::iter::empty())),
+            "%SCAL 0 0 1e0000 1 -\r\n"
+        );
         // a note with a space and a recorded step (the host decoder's CASES)
-        let fail = End { pos: Pos { range: 4, point: 0, iter: [1, 1] }, fail_ch: Some(0), corr: [5, 4],
-                         m: [Some(EndMeas { mean_milli_code: -75273, p2p: 3, base: -2, top: 4 }), Some(EndMeas { mean_milli_code: -75068, p2p: 2, base: -3, top: 5 })] };
-        let rec_step = Step { range: 4, point: 0, iter: [0, 0], mean_mc: [-75273, -75068], before: [0, 0], after: [0, 0] };
-        assert_eq!(text(query(None, "Fail sig", true, Some(&fail), (30, 30), [rec_step].into_iter())),
-                   "%SCAL 3e 0 1e001e 8 Fail sig 1010004 5 4 -12609 4fe03 -1253c 5fd02 4 -12609 -1253c 0 0 0 0\r\n");
+        let fail = End {
+            pos: Pos { range: 4, point: 0, iter: [1, 1] },
+            fail_ch: Some(0),
+            corr: [5, 4],
+            m: [
+                Some(EndMeas { mean_milli_code: -75273, p2p: 3, base: -2, top: 4 }),
+                Some(EndMeas { mean_milli_code: -75068, p2p: 2, base: -3, top: 5 }),
+            ],
+        };
+        let rec_step = Step {
+            range: 4,
+            point: 0,
+            iter: [0, 0],
+            mean_mc: [-75273, -75068],
+            before: [0, 0],
+            after: [0, 0],
+        };
+        assert_eq!(
+            text(query(None, "Fail sig", true, Some(&fail), (30, 30), [rec_step].into_iter())),
+            "%SCAL 3e 0 1e001e 8 Fail sig 1010004 5 4 -12609 4fe03 -1253c 5fd02 4 -12609 -1253c 0 0 0 0\r\n"
+        );
         // the trace holds 8 steps (fpgamap::selfcal::TRACE_LEN): a run in flight with 8 converging steps fits LINE_CAP
-        let real = |r| Step { range: r, point: 1, iter: [3, 3], mean_mc: [-50, 50], before: [-10, 10], after: [-10, 10] };
+        let real = |r| Step {
+            range: r,
+            point: 1,
+            iter: [3, 3],
+            mean_mc: [-50, 50],
+            before: [-10, 10],
+            after: [-10, 10],
+        };
         fits(query(Some((99, pos)), "Cancel", true, None, (20, 30), (6..14).map(real)));
         // 8 steps of 4-digit means / 3-digit corrections: the record fits
-        let big = |r| Step { range: r, point: 1, iter: [9, 9], mean_mc: [-1234, 1234], before: [-100, 100], after: [-100, 100] };
+        let big = |r| Step {
+            range: r,
+            point: 1,
+            iter: [9, 9],
+            mean_mc: [-1234, 1234],
+            before: [-100, 100],
+            after: [-100, 100],
+        };
         fits(query(Some((99, pos)), "Cancel", true, None, (20, 30), (6..14).map(big)));
         // the end block of a failed run with the widest values
-        let wm = Some(EndMeas { mean_milli_code: i32::MIN, p2p: u8::MAX, base: i8::MIN, top: i8::MIN });
-        let we = End { pos: Pos { range: 13, point: 1, iter: [u8::MAX; 2] }, fail_ch: Some(1), corr: [i16::MIN; 2], m: [wm, wm] };
+        let wm =
+            Some(EndMeas { mean_milli_code: i32::MIN, p2p: u8::MAX, base: i8::MIN, top: i8::MIN });
+        let we = End {
+            pos: Pos { range: 13, point: 1, iter: [u8::MAX; 2] },
+            fail_ch: Some(1),
+            corr: [i16::MIN; 2],
+            m: [wm, wm],
+        };
         fits(query(None, "Cancel", true, Some(&we), (30, 30), core::iter::empty()));
     }
 
@@ -387,7 +553,10 @@ mod tests {
         assert_eq!(text(end_codes(1, 1, &[1, 2])), "%SCALC 1 1 1 2\r\n");
         assert_eq!(text(end_codes(0, 2, &[3, -1])), "%SCALC 0 2 3 -1\r\n");
         fits(end_codes(1, 1, &[i16::MIN; 16]));
-        assert_eq!(text(set(SetOutcome::Applied { ch: 0, range: 7, end: 1, code: -30, was: 4 })), "%SCALSET 0 0 7 1 -1e 4\r\n");
+        assert_eq!(
+            text(set(SetOutcome::Applied { ch: 0, range: 7, end: 1, code: -30, was: 4 })),
+            "%SCALSET 0 0 7 1 -1e 4\r\n"
+        );
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
         use scope_core::selfcal::{Fail, HalfReading};
         assert_eq!(text(half(0, 10, None)), "%SCALHALF 0 0 a\r\n");
@@ -397,8 +566,14 @@ mod tests {
         use scope_core::half_gain::{GainFail, HalfGain};
         assert_eq!(text(gain(0, Gain::Run)), "%SCALGAIN 0 0\r\n");
         let h = HalfGain { gain: 16094, ratio_e5: 101_800, amp_mc: 66_000 };
-        assert_eq!(text(gain(0, Gain::Done { h, in_force: true, has_store: true })), "%SCALGAIN 1 0 3ede 18da8 101d0 1 1\r\n");
-        assert_eq!(text(gain(1, Gain::Done { h, in_force: false, has_store: false })), "%SCALGAIN 1 1 3ede 18da8 101d0 0 0\r\n");
+        assert_eq!(
+            text(gain(0, Gain::Done { h, in_force: true, has_store: true })),
+            "%SCALGAIN 1 0 3ede 18da8 101d0 1 1\r\n"
+        );
+        assert_eq!(
+            text(gain(1, Gain::Done { h, in_force: false, has_store: false })),
+            "%SCALGAIN 1 1 3ede 18da8 101d0 0 0\r\n"
+        );
         assert_eq!(text(gain(1, Gain::Failed(GainFail::NotSine))), "%SCALGAIN 2 1 3\r\n");
         assert_eq!(text(gain(0, Gain::NoAcq)), "%SCALGAIN 2 0 6\r\n");
         assert_eq!(text(trim(1, None)), "%SCALTRIM 0 1\r\n");
@@ -406,20 +581,33 @@ mod tests {
         assert_eq!(text(trim(0, Some(Ok((5, 1, false, false))))), "%SCALTRIM 1 0 5 1 0 0\r\n");
         assert_eq!(text(trim(1, Some(Err(Fail::Range)))), "%SCALTRIM 2 1 3\r\n");
         assert_eq!(text(sweep(0, 10, None)), "%SCALSWEEP 0 0 a\r\n");
-        assert_eq!(text(sweep(1, 10, Some(Ok((28, 1234, -3000))))), "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n");
+        assert_eq!(
+            text(sweep(1, 10, Some(Ok((28, 1234, -3000))))),
+            "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n"
+        );
         assert_eq!(text(sweep(0, 10, Some(Err((3, Fail::Signal))))), "%SCALSWEEP 2 0 a 3 1\r\n");
         assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
         assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
         assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: 0 })), "%SCALSET 4 5 0\r\n");
-        assert_eq!(text(set(SetOutcome::Code { range: 5, end: 0, code: 999, limit: 500 })), "%SCALSET 5 5 0 3e7 1f4\r\n");
+        assert_eq!(
+            text(set(SetOutcome::Code { range: 5, end: 0, code: 999, limit: 500 })),
+            "%SCALSET 5 5 0 3e7 1f4\r\n"
+        );
         fits(set(SetOutcome::Code { range: u8::MAX, end: 1, code: i16::MIN, limit: i16::MIN }));
     }
 
     #[test]
     fn fe_records() {
         let f = scope_core::fe::Fe {
-            coupling_code: [1, 2], atten: [3, 4], gain_code: [5, 6], offset: [7, 8], gain: [9, 10], adc_ofs: [11, 12],
-            clamp_hi: [13, 14], clamp_lo: [65535, 16], gnd_pos: [17, 18],
+            coupling_code: [1, 2],
+            atten: [3, 4],
+            gain_code: [5, 6],
+            offset: [7, 8],
+            gain: [9, 10],
+            adc_ofs: [11, 12],
+            clamp_hi: [13, 14],
+            clamp_lo: [65535, 16],
+            gnd_pos: [17, 18],
         };
         assert_eq!(text(fe(Some(&f))), "%FE 1 2 3 4 5 6 7 8 9 a b c d e ffff 10 11 12\r\n");
         assert_eq!(text(fe(None)), "%FE\r\n");
@@ -432,13 +620,53 @@ mod tests {
         assert_eq!(text(phase(Some(&p))), "%PHASE 1 11 scan\r\n");
         p.check = Some("clean");
         p.key = Some(([0x00ab, 0x1234, 0x0007], "match"));
-        p.trace = Some(PhaseTrace { att: 2, settle: 6, no_ready: true, budget_out: true, void: Some(3), ms: 480, trim: [-12, 15], steps: 4, centre_budget_out: true });
-        assert_eq!(text(phase(Some(&p))), "%PHASE ff 11 scan clean match ab 1234 7 2 6 3 1e0 -c f 4\r\n");
-        p.trace = Some(PhaseTrace { att: 1, settle: 2, no_ready: false, budget_out: false, void: None, ms: 9, trim: [0, 0], steps: 0, centre_budget_out: false });
-        assert_eq!(text(phase(Some(&p))), "%PHASE f 11 scan clean match ab 1234 7 1 2 0 9 0 0 0\r\n");
-        let w = Phase { phase: u8::MAX, how: "unsettled", check: Some("unproven"), key: Some(([u16::MAX; 3], "mismatch")),
-                        trace: Some(PhaseTrace { att: u8::MAX, settle: u32::MAX, no_ready: true, budget_out: true, void: Some(u8::MAX), ms: u32::MAX,
-                                                 trim: [i32::MIN; 2], steps: u8::MAX, centre_budget_out: true }) };
+        p.trace = Some(PhaseTrace {
+            att: 2,
+            settle: 6,
+            no_ready: true,
+            budget_out: true,
+            void: Some(3),
+            ms: 480,
+            trim: [-12, 15],
+            steps: 4,
+            centre_budget_out: true,
+        });
+        assert_eq!(
+            text(phase(Some(&p))),
+            "%PHASE ff 11 scan clean match ab 1234 7 2 6 3 1e0 -c f 4\r\n"
+        );
+        p.trace = Some(PhaseTrace {
+            att: 1,
+            settle: 2,
+            no_ready: false,
+            budget_out: false,
+            void: None,
+            ms: 9,
+            trim: [0, 0],
+            steps: 0,
+            centre_budget_out: false,
+        });
+        assert_eq!(
+            text(phase(Some(&p))),
+            "%PHASE f 11 scan clean match ab 1234 7 1 2 0 9 0 0 0\r\n"
+        );
+        let w = Phase {
+            phase: u8::MAX,
+            how: "unsettled",
+            check: Some("unproven"),
+            key: Some(([u16::MAX; 3], "mismatch")),
+            trace: Some(PhaseTrace {
+                att: u8::MAX,
+                settle: u32::MAX,
+                no_ready: true,
+                budget_out: true,
+                void: Some(u8::MAX),
+                ms: u32::MAX,
+                trim: [i32::MIN; 2],
+                steps: u8::MAX,
+                centre_budget_out: true,
+            }),
+        };
         fits(phase(Some(&w)));
         assert_eq!(text(phase_err(None)), "%PHERR\r\n");
         assert_eq!(text(phase_err(Some((0xab, 3)))), "%PHERR ab 3\r\n");
@@ -447,7 +675,10 @@ mod tests {
     #[test]
     fn plog_records_and_worst_case() {
         let e = |g| PlogEntry { phase: 17, glitch: g, a: 12, b: 1023, ms: 4500 };
-        assert_eq!(text(plog(1, 40, 28, [e(false), e(true)].into_iter())), "%PLOG 1 28 1c 11 3ff000c 1194 111 3ff000c 1194\r\n");
+        assert_eq!(
+            text(plog(1, 40, 28, [e(false), e(true)].into_iter())),
+            "%PLOG 1 28 1c 11 3ff000c 1194 111 3ff000c 1194\r\n"
+        );
         assert_eq!(text(plog(0, 0, 0, core::iter::empty())), "%PLOG 0 0 0\r\n");
         let w = || PlogEntry { phase: u8::MAX, glitch: true, a: 1024, b: 1024, ms: 99_999_999 };
         fits(plog(21, u32::MAX, u32::MAX, (0..12).map(|_| w())));

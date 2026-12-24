@@ -92,11 +92,18 @@ pub const PREFIX_LOWER: [&str; 8] = ["p", "n", "u", "m", "", "k", "M", "G"];
 /// The prefixes of the readouts on the screen (cursor, measure, segment texts, GEN values): `PREFIX_LOWER` with the
 /// look's micro (`main_chrome::CHROME_PREFIX`: "μ"). Text that leaves the screen (the log CSV) keeps
 /// `PREFIX_LOWER`.
-pub const PREFIX_READOUT: [&str; 8] = ["p", "n", crate::main_chrome::CHROME_PREFIX[2], "m", "", "k", "M", "G"];
+pub const PREFIX_READOUT: [&str; 8] =
+    ["p", "n", crate::main_chrome::CHROME_PREFIX[2], "m", "", "k", "M", "G"];
 
 /// `v` x 10^`base_exp` `unit` with an SI prefix, digits by `fpgamap::numfmt::si_split` (the one digit engine of the
 /// screen texts and the SCPI replies); no `core::fmt::write` (statsband2).
-pub fn si<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str, s: &SiStyle) -> core::fmt::Result {
+pub fn si<W: Write>(
+    w: &mut W,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+    s: &SiStyle,
+) -> core::fmt::Result {
     #[cfg(test)]
     eng_count::bump();
     if v == 0 && s.zero == ZeroStyle::Bare {

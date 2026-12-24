@@ -18,8 +18,8 @@
 
 mod model;
 
-use model::fw::{Fw, DEVICE_DESCRIPTOR_LENGTH, GET_DEVICE_DESCRIPTOR, PASS_US};
-use model::{all_variants, Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
+use model::fw::{DEVICE_DESCRIPTOR_LENGTH, Fw, GET_DEVICE_DESCRIPTOR, PASS_US};
+use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant, all_variants};
 
 /// the long main loop pass (no poll) around the status ZLP and the next SETUP
 const LONG_PASS_US: u64 = 6_000;
@@ -31,7 +31,11 @@ fn back_to_back_in_long_pass(variant: Variant) -> (bool, bool) {
     fw.bus_reset();
 
     // request 1, ordinary cadence up to its data stage end
-    assert_eq!(fw.host_setup(GET_DEVICE_DESCRIPTOR), Handshake::Ack, "{variant:?}: request 1 SETUP");
+    assert_eq!(
+        fw.host_setup(GET_DEVICE_DESCRIPTOR),
+        Handshake::Ack,
+        "{variant:?}: request 1 SETUP"
+    );
     let first = fw.data_stage(DEVICE_DESCRIPTOR_LENGTH, fw.now_us + model::fw::HOST_TIMEOUT_US);
     assert!(model::fw::is_device_descriptor(&first), "{variant:?}: request 1 data stage");
 
@@ -39,7 +43,8 @@ fn back_to_back_in_long_pass(variant: Variant) -> (bool, bool) {
     assert_eq!(fw.host_out(0, &[]), Handshake::Ack, "{variant:?}: status ZLP of request 1");
     let second_acked = fw.host_setup(GET_DEVICE_DESCRIPTOR) == Handshake::Ack;
     fw.now_us += LONG_PASS_US;
-    let second = fw.finish_control_in(GET_DEVICE_DESCRIPTOR, second_acked, DEVICE_DESCRIPTOR_LENGTH);
+    let second =
+        fw.finish_control_in(GET_DEVICE_DESCRIPTOR, second_acked, DEVICE_DESCRIPTOR_LENGTH);
 
     let third = fw.get_device_descriptor();
     assert_eq!(fw.interrupt_left_requested, 0, "{variant:?}: interrupt line left requested");
@@ -60,14 +65,21 @@ fn ordinary_cadence_all_variants() {
             fw.pass(PASS_US);
         }
         let counters = fw.peripheral().ep0_counters();
-        assert_eq!((counters.setups, counters.zlp_acks, counters.out_without_setup), (3, 3, 0), "{v:?}");
+        assert_eq!(
+            (counters.setups, counters.zlp_acks, counters.out_without_setup),
+            (3, 3, 0),
+            "{v:?}"
+        );
     }
 }
 
 #[test]
 fn setup_during_long_pass_discard() {
     for blocked_when in [SetupBlockedWhen::RxPending, SetupBlockedWhen::RxPendingOrNak] {
-        assert_eq!(back_to_back_in_long_pass(variant(SetupWhileRxPending::Discard, blocked_when)), (true, true));
+        assert_eq!(
+            back_to_back_in_long_pass(variant(SetupWhileRxPending::Discard, blocked_when)),
+            (true, true)
+        );
     }
 }
 

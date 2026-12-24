@@ -7,7 +7,7 @@ use fpgamap::acq::{Acq, AcqMode, Depth, TIMEBASES};
 use fpgamap::csv::{Csv, RecordExport};
 use fpgamap::phase::{self, ScanWindow};
 use fpgamap::readout::{Holder, ReadOut};
-use fpgamap::regs::{self, addr, Bus};
+use fpgamap::regs::{self, Bus, addr};
 use fpgamap::start::Setup;
 
 /// The first timebase at which `depth` is one deep record (it fills the store).
@@ -20,13 +20,25 @@ fn deep(depth: Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
 
 /// 40 mV per code: code c = c x 0.04 V.
 fn header(ch: u8) -> Csv<'static> {
-    Csv { ch: ch as _, freq_milli_hz: None, period_ps: None, pkpk_uv: None, mean_uv: None, pos_uv: 0, probe: 1, amp: false,
-          uv_per_code: 40_000, interval_ps: 1_000_000, samples: &[] }
+    Csv {
+        ch: ch as _,
+        freq_milli_hz: None,
+        period_ps: None,
+        pkpk_uv: None,
+        mean_uv: None,
+        pos_uv: 0,
+        probe: 1,
+        amp: false,
+        uv_per_code: 40_000,
+        interval_ps: 1_000_000,
+        samples: &[],
+    }
 }
 
 /// The export run like the fw: take, READY, clusters, end. Returns the data rows and the bus.
 fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) {
-    let mut b = RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
+    let mut b =
+        RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
     let readout = ReadOut::new();
     let mut claim = readout.claim(Holder::Console).unwrap();
     let csv = header(ch as u8);
@@ -48,7 +60,13 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
     x.end(&mut b);
     assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_RELEASE)), (1, 1));
     let text = String::from_utf8(text).unwrap();
-    let rows = text.split("\r\n").skip_while(|l| !l.starts_with("index,")).skip(1).filter(|l| !l.is_empty()).map(String::from).collect();
+    let rows = text
+        .split("\r\n")
+        .skip_while(|l| !l.starts_with("index,"))
+        .skip(1)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
     (rows, b)
 }
 
@@ -74,7 +92,8 @@ fn csv_of_each_channel_of_a_dual_record() {
     let a = deep(Depth::K32, [true, true], AcqMode::Sample);
     let (ch1, ch2) = (wave(32768, 3), wave(32768, 7));
     for (ch, want) in [(0, &ch1), (1, &ch2)] {
-        let (got, _) = export(&a, Record::new(Fmt::Dual, 0, 5000, [&ch1, &ch2], Some((16384, 0))), ch);
+        let (got, _) =
+            export(&a, Record::new(Fmt::Dual, 0, 5000, [&ch1, &ch2], Some((16384, 0))), ch);
         check("DUAL", &got, &rows(want.iter().copied()));
     }
 }
@@ -88,7 +107,8 @@ fn csv_of_a_single_record() {
         let a = deep(Depth::K64, ch_on, AcqMode::Sample);
         let x = wave(65536, 5);
         for lane in [0u8, 1] {
-            let (got, _) = export(&a, Record::new(Fmt::Single, 0, 777, [&x, &[]], Some((16384, lane))), ch);
+            let (got, _) =
+                export(&a, Record::new(Fmt::Single, 0, 777, [&x, &[]], Some((16384, lane))), ch);
             check("SINGLE", &got, &rows(x[lane as usize..][..65535].iter().copied()));
         }
     }
@@ -98,7 +118,9 @@ fn csv_of_a_single_record() {
 #[test]
 fn csv_of_a_peak_record() {
     let a = deep(Depth::K32, [true, true], AcqMode::Peak);
-    let pairs = |low: i8| -> Vec<i8> { (0..16384).flat_map(|k| [low + (k % 50) as i8, low + (k % 50) as i8 + 3]).collect() };
+    let pairs = |low: i8| -> Vec<i8> {
+        (0..16384).flat_map(|k| [low + (k % 50) as i8, low + (k % 50) as i8 + 3]).collect()
+    };
     let (ch1, ch2) = (pairs(-60), pairs(20));
     for (ch, want) in [(0, &ch1), (1, &ch2)] {
         let (got, _) = export(&a, Record::new(Fmt::Peak, 0, 9, [&ch1, &ch2], Some((8192, 0))), ch);
@@ -134,13 +156,23 @@ fn phase_scan_reads_its_own_window() {
         let ch1: Vec<i8> = (0..n).map(|k| -((k % 2) as i8)).collect();
         let mut ch2 = vec![0i8; n];
         (ch2[acq.trig_sample() as usize], ch2[n - 1]) = (-100, -100);
-        let record = Record::new(Fmt::Dual, acq.regs().ring_log2(), 100, [&ch1, &ch2], Some((acq.trig_sample() as usize, 0)));
+        let record = Record::new(
+            Fmt::Dual,
+            acq.regs().ring_log2(),
+            100,
+            [&ch1, &ch2],
+            Some((acq.trig_sample() as usize, 0)),
+        );
         let mut b = RegFile::with(Take::held(vec![record], 0));
         (b.set(regs::WIN_OFFSET, 123), b.set(regs::WIN_WORDS, 7), b.set(regs::ZIP_M1, 0));
         let readout = ReadOut::new();
         let mut claim = readout.claim(Holder::Scan).unwrap();
         let got = phase::measure(&mut b, &mut claim, &ScanWindow::of(&scan), 5, || {});
-        assert_eq!(got, Some(phase::Record { glitches: 1, lane_glitches: [0, 1], negative: [256, 1] }), "h_pos {h_pos_ps}");
+        assert_eq!(
+            got,
+            Some(phase::Record { glitches: 1, lane_glitches: [0, 1], negative: [256, 1] }),
+            "h_pos {h_pos_ps}"
+        );
         assert_eq!(b.reads_of(addr::RECORD_FIFO), 512);
         assert_eq!(b.ops().last(), Some(&('w', addr::CMD_RELEASE)));
     }

@@ -40,7 +40,13 @@ impl Default for Fixture {
 impl Fixture {
     /// The `Screen` of `page` over this state with `menu` / `user`: running, triggered, counter 1 MHz, no FFT, REF, mask or
     /// decode list, trigger means 0. Callers override single fields by struct update (`Screen { fft_cfg, ..fx.screen(..) }`).
-    pub fn screen<'a>(&'a self, page: Page, menu: &'a menu::Menu, user: &'a menu::UserSettings, overlay: Overlay<'a>) -> Screen<'a> {
+    pub fn screen<'a>(
+        &'a self,
+        page: Page,
+        menu: &'a menu::Menu,
+        user: &'a menu::UserSettings,
+        overlay: Overlay<'a>,
+    ) -> Screen<'a> {
         Screen {
             page,
             menu,
@@ -58,7 +64,11 @@ impl Fixture {
             mask: None,
             meas_values: &self.meas,
             meas_stats: &self.stats,
-            power: main_screen::PowerInput { battery_mv: Some(3900), external: false, low_battery_off: false },
+            power: main_screen::PowerInput {
+                battery_mv: Some(3900),
+                external: false,
+                low_battery_off: false,
+            },
             triggered: true,
             trig_means: [0, 0],
             ets: fpgamap::hold::EtsState::Off,

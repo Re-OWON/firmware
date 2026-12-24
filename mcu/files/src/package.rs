@@ -9,7 +9,7 @@ use crate::fpga_update::{self, ConfigFlash, Update};
 use crate::{Lend, NotLent};
 use fat::{Sector, Volume};
 pub use settings::update_file::FILE_NAME;
-use settings::update_file::{Header, HEADER};
+use settings::update_file::{HEADER, Header};
 
 /// What `finish_update` did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,7 +28,11 @@ pub enum Finish {
 /// End the update the file started. `record` = the bootloader's app record: length and CRC-32 of
 /// the flashed image; None = no record. Whatever else came out, a slot A without an image is
 /// `SlotAOpen`: an earlier start may have left it so.
-pub fn finish_update<L: Lend>(drive: &mut L, record: Option<(u32, u32)>, flash: &mut impl ConfigFlash) -> Finish {
+pub fn finish_update<L: Lend>(
+    drive: &mut L,
+    record: Option<(u32, u32)>,
+    flash: &mut impl ConfigFlash,
+) -> Finish {
     let mut deleted = false;
     let lent = drive.lend(|d, sector: &mut Sector| {
         let Ok(volume) = Volume::mount(d) else { return Finish::Kept };

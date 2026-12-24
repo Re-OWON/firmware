@@ -4,7 +4,9 @@
 
 use usb_device::bus::UsbBusAllocator;
 use usb_device::class::UsbClass;
-use usb_device::device::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
+use usb_device::device::{
+    StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid,
+};
 use usbd::{Peripheral, UsbBus};
 
 use super::{Handshake, UsbdModel, Variant};
@@ -29,7 +31,9 @@ pub struct Fw {
 }
 
 /// Peripheral and bus allocator; classes are allocated from it before `Fw::build`.
-pub fn allocator(variant: Variant) -> (&'static Peripheral<UsbdModel>, &'static UsbBusAllocator<Bus>) {
+pub fn allocator(
+    variant: Variant,
+) -> (&'static Peripheral<UsbdModel>, &'static UsbBusAllocator<Bus>) {
     let peripheral = super::leaked_peripheral(variant);
     (peripheral, Box::leak(Box::new(UsbBus::new(peripheral))))
 }
@@ -40,12 +44,16 @@ impl Fw {
         Fw::build(peripheral, bus)
     }
 
-    pub fn build(peripheral: &'static Peripheral<UsbdModel>, bus: &'static UsbBusAllocator<Bus>) -> Fw {
+    pub fn build(
+        peripheral: &'static Peripheral<UsbdModel>,
+        bus: &'static UsbBusAllocator<Bus>,
+    ) -> Fw {
         let device = UsbDeviceBuilder::new(bus, UsbVidPid(0x5345, 0x1234))
             .strings(&[StringDescriptors::default().product("model")])
             .unwrap()
             .build();
-        let mut fw = Fw { peripheral, device, interrupt_left_requested: 0, interrupt_entries: 0, now_us: 0 };
+        let mut fw =
+            Fw { peripheral, device, interrupt_left_requested: 0, interrupt_entries: 0, now_us: 0 };
         fw.interrupt();
         fw
     }
@@ -58,10 +66,14 @@ impl Fw {
     ) -> Fw {
         let device = UsbDeviceBuilder::new(bus, UsbVidPid(0x5345, 0x1234))
             .composite_with_iads()
-            .strings(&[StringDescriptors::default().manufacturer("Re:OWON").product("HDS307S").serial_number("SN0001")])
+            .strings(&[StringDescriptors::default()
+                .manufacturer("Re:OWON")
+                .product("HDS307S")
+                .serial_number("SN0001")])
             .unwrap()
             .build();
-        let mut fw = Fw { peripheral, device, interrupt_left_requested: 0, interrupt_entries: 0, now_us: 0 };
+        let mut fw =
+            Fw { peripheral, device, interrupt_left_requested: 0, interrupt_entries: 0, now_us: 0 };
         fw.interrupt();
         fw
     }
@@ -162,7 +174,12 @@ impl Fw {
 
     /// Host side of a control IN transfer after its first SETUP attempt: retry a SETUP that got no handshake, the data
     /// stage, then the status ZLP (NAKed until the device re-arms EP0). `None` = timeout (errno 110 on the host).
-    pub fn finish_control_in(&mut self, packet: [u8; 8], mut setup_acked: bool, length: usize) -> Option<Vec<u8>> {
+    pub fn finish_control_in(
+        &mut self,
+        packet: [u8; 8],
+        mut setup_acked: bool,
+        length: usize,
+    ) -> Option<Vec<u8>> {
         let deadline = self.now_us + HOST_TIMEOUT_US;
         while !setup_acked {
             if self.now_us > deadline {
@@ -186,7 +203,11 @@ impl Fw {
 
     /// A control request without data stage (SETUP, then the status IN ZLP, NAKed until the device has answered); the
     /// classes are polled on every pass. false = no answer within the host's timeout.
-    pub fn control_no_data(&mut self, classes: &mut [&mut dyn UsbClass<Bus>], packet: [u8; 8]) -> bool {
+    pub fn control_no_data(
+        &mut self,
+        classes: &mut [&mut dyn UsbClass<Bus>],
+        packet: [u8; 8],
+    ) -> bool {
         let deadline = self.now_us + HOST_TIMEOUT_US;
         while self.host_setup(packet) != Handshake::Ack {
             if self.now_us > deadline {
@@ -213,7 +234,11 @@ impl Fw {
     /// One GET_DESCRIPTOR(DEVICE) at the ordinary cadence; true = the 18-byte device descriptor came back.
     pub fn get_device_descriptor(&mut self) -> bool {
         let acked = self.host_setup(GET_DEVICE_DESCRIPTOR) == Handshake::Ack;
-        is_device_descriptor(&self.finish_control_in(GET_DEVICE_DESCRIPTOR, acked, DEVICE_DESCRIPTOR_LENGTH))
+        is_device_descriptor(&self.finish_control_in(
+            GET_DEVICE_DESCRIPTOR,
+            acked,
+            DEVICE_DESCRIPTOR_LENGTH,
+        ))
     }
 }
 

@@ -2,10 +2,10 @@
 //! without a page, and the arrow keys of the open list (Menu::key). Rendered through `tests::image`.
 extern crate std;
 use crate::draw::{Area, CELL_H};
-use crate::event_list::{draw, ListView, PANEL, ROWS, ROW0_TOP};
+use crate::event_list::{ListView, PANEL, ROW0_TOP, ROWS, draw};
 use crate::menu::{Act, Event, Key};
 use crate::menu_harness::Menu;
-use crate::{palette, Code};
+use crate::{Code, palette};
 use fpgamap::decode_job::Page;
 use fpgamap::decode_menu::{self, DecodeItem};
 use fpgamap::decode_table::Cursor;
@@ -55,7 +55,10 @@ fn row(r: usize) -> Area {
 }
 
 fn count(img: &crate::Image, a: Area, c: Code) -> usize {
-    (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y))).filter(|&(x, y)| img.get(x as usize, y as usize) == c).count()
+    (a.y0..=a.y1)
+        .flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| img.get(x as usize, y as usize) == c)
+        .count()
 }
 
 /// The rows: the selected one is a white bar (dark text), the others sit on the panel colour with white text, a fault
@@ -75,7 +78,11 @@ fn rows_selection_and_faults() {
     assert!(count(&img, row(2), palette::RED) > 8, "framing fault in red");
     assert_eq!(count(&img, row(2), Code::WHITE), 0, "no white in the fault row");
     // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen)
-    assert_eq!(img.get((PANEL.x1 - 2) as usize, (row(ROWS - 1).y1 + 1 + CELL_H) as usize), Code::KEY, "nothing below the panel");
+    assert_eq!(
+        img.get((PANEL.x1 - 2) as usize, (row(ROWS - 1).y1 + 1 + CELL_H) as usize),
+        Code::KEY,
+        "nothing below the panel"
+    );
 }
 
 /// A selected fault row: red text on the white bar; the screen moves in whole screens (entry 10 = the second screen's
@@ -99,7 +106,11 @@ fn decoding_and_empty_states() {
     let es = entries();
     let img = render(&view(None, 3));
     assert!(count(&img, row(0), palette::ORANGE) > 8, "Decoding...");
-    assert_eq!(img.get((PANEL.x1 - 2) as usize, (row(3).y0 + 1) as usize), palette::PANEL, "no selection bar");
+    assert_eq!(
+        img.get((PANEL.x1 - 2) as usize, (row(3).y0 + 1) as usize),
+        palette::PANEL,
+        "no selection bar"
+    );
     let img = render(&view(Some(page(&es[..0], 0)), 0));
     assert!(count(&img, row(0), palette::LIGHT_GREY) > 8, "No frames decoded");
     assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
@@ -112,12 +123,18 @@ fn slow_timebase_says_why() {
     let mut u = crate::menu::UserSettings::default();
     u.set_decode(decode_menu::DEFAULT | 1);
     u.set_decode_list(true);
-    let v = |slow| crate::event_list::view(&u, true, Cursor { sel: 0 }, None, slow, 500).expect("table shown");
+    let v = |slow| {
+        crate::event_list::view(&u, true, Cursor { sel: 0 }, None, slow, 500).expect("table shown")
+    };
     assert!(!v(false).slow && v(true).slow);
     let (waiting, slow) = (render(&v(false)), render(&v(true)));
     assert!(count(&slow, row(0), palette::ORANGE) > 8, "reason text");
     let r = row(0);
-    let wide = |img: &crate::Image| (0..320usize).filter(|&x| (r.y0..=r.y1).any(|y| img.get(x, y as usize) == palette::ORANGE)).count();
+    let wide = |img: &crate::Image| {
+        (0..320usize)
+            .filter(|&x| (r.y0..=r.y1).any(|y| img.get(x, y as usize) == palette::ORANGE))
+            .count()
+    };
     assert!(wide(&slow) > wide(&waiting), "Timebase too slow is wider than Decoding...");
 }
 
@@ -131,7 +148,10 @@ fn time_and_format_columns_change_the_pixels() {
     v.options = DecodeItem::Format.put(v.options, 2);
     let b = render(&v);
     let differs = |x: &crate::Image, y: &crate::Image| {
-        (PANEL.y0..=PANEL.y1).any(|yy| (PANEL.x0..=PANEL.x1).any(|xx| x.get(xx as usize, yy as usize) != y.get(xx as usize, yy as usize)))
+        (PANEL.y0..=PANEL.y1).any(|yy| {
+            (PANEL.x0..=PANEL.x1)
+                .any(|xx| x.get(xx as usize, yy as usize) != y.get(xx as usize, yy as usize))
+        })
     };
     assert!(differs(&a, &b), "Dec differs from Hex");
 }
@@ -179,7 +199,10 @@ fn arrows_move_the_table_with_list_on() {
 fn table_only_over_a_held_record() {
     use crate::screen::{self, Decoded, Overlay, Screen};
     let mut on = Menu::new();
-    press(&mut on, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2, Key::Return, Key::Return]);
+    press(
+        &mut on,
+        &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2, Key::Return, Key::Return],
+    );
     assert!(on.user.decode_list() && !on.is_open());
     on.menu.set_list_cursor(Cursor { sel: 3 });
     let mut off = Menu::new();
@@ -188,11 +211,16 @@ fn table_only_over_a_held_record() {
     let es = entries();
     let fx = crate::fixture::Fixture::default();
     let decode = Decoded { page: Some(page(&es, 12)), ..Decoded::NONE };
-    let v_on = Screen { decode, ..fx.screen(screen::Page::Scope, &on.menu, &on.user, Overlay::None) };
-    let v_off = Screen { decode, ..fx.screen(screen::Page::Scope, &off.menu, &off.user, Overlay::None) };
+    let v_on =
+        Screen { decode, ..fx.screen(screen::Page::Scope, &on.menu, &on.user, Overlay::None) };
+    let v_off =
+        Screen { decode, ..fx.screen(screen::Page::Scope, &off.menu, &off.user, Overlay::None) };
     let shot = |v: &Screen<'_>, held: bool| crate::tests::image(|b| screen::draw(b, v, held));
     let panel_px = |img: &crate::Image| {
-        (PANEL.y0..=PANEL.y1).flat_map(|y| (0..crate::WIDTH).map(move |x| (x, y as usize))).map(|(x, y)| img.get(x, y)).collect::<std::vec::Vec<_>>()
+        (PANEL.y0..=PANEL.y1)
+            .flat_map(|y| (0..crate::WIDTH).map(move |x| (x, y as usize)))
+            .map(|(x, y)| img.get(x, y))
+            .collect::<std::vec::Vec<_>>()
     };
     let inner = Area { x0: PANEL.x0 + 1, x1: PANEL.x1 - 1, y0: PANEL.y0 + 1, y1: ROW0_TOP - 2 };
     // RUN: the panel rows as with List Off, no panel fill
@@ -201,10 +229,15 @@ fn table_only_over_a_held_record() {
     // held: the opaque panel with the title over the plot
     let (held_on, held_off) = (shot(&v_on, true), shot(&v_off, true));
     assert!(panel_px(&held_on) != panel_px(&held_off), "held draws the table");
-    assert!(count(&held_on, inner, palette::PANEL) > count(&run_on, inner, palette::PANEL) + 1000, "the panel fill is drawn when held");
+    assert!(
+        count(&held_on, inner, palette::PANEL) > count(&run_on, inner, palette::PANEL) + 1000,
+        "the panel fill is drawn when held"
+    );
     // not running (no acquisition setup): no held record, no table
     let idle = Screen { running: false, ..v_on };
-    assert!(panel_px(&shot(&idle, true)) == panel_px(&shot(&Screen { running: false, ..v_off }, true)));
+    assert!(
+        panel_px(&shot(&idle, true)) == panel_px(&shot(&Screen { running: false, ..v_off }, true))
+    );
     // the redraw: RUN <-> STOP repaints the panel bands with List On (the table appears / goes)
     let panel = crate::band_mask(PANEL.y0, PANEL.y1);
     let (run, held) = (screen::Drawn::of(&v_on, false), screen::Drawn::of(&v_on, true));

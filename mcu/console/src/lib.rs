@@ -56,18 +56,21 @@ macro_rules! lit {
         &LIT as &'static [u8]
     }};
 }
-pub mod reply;
 mod args;
 mod gate;
 mod parse;
+pub mod reply;
 mod tx;
 
-pub use args::{BusWriteTest, GenArgs, GenModCmd, XwMode, GEN_FILE_BASE, XW_MAX_FRAMES};
-pub use gate::{holds_pass, image_refusal, readback_claim, screenshot_busy, screenshot_refused, shadow_readback_claim};
-pub use parse::reply_lit;
-pub use tx::{ScpiReply, TxQueue};
 use args::*;
+pub use args::{BusWriteTest, GEN_FILE_BASE, GenArgs, GenModCmd, XW_MAX_FRAMES, XwMode};
+pub use gate::{
+    holds_pass, image_refusal, readback_claim, screenshot_busy, screenshot_refused,
+    shadow_readback_claim,
+};
+pub use parse::reply_lit;
 use parse::*;
+pub use tx::{ScpiReply, TxQueue};
 
 pub const VERSION: &str = "0.1";
 /// `HANG`: the no-kick spin bound, ms (> the ~19 s FWDGT period; < the 35.8 s DWT wrap at 120 MHz: one u32 cycle span).
@@ -865,11 +868,11 @@ pub enum ShotTarget {
 /// Most reads per `XR` command (~0.15 us per read: well inside one pass; the host sends 4 for 10^6).
 pub const XR_MAX_READS: u32 = 250_000;
 
-#[cfg(test)]
-mod tests_garbage;
 #[cfg(all(test, feature = "debug-cmds"))]
 mod tests;
-#[cfg(all(test, not(feature = "debug-cmds")))]
-mod tests_rescue;
 #[cfg(all(test, feature = "debug-cmds", not(feature = "debug-deep")))]
 mod tests_deep;
+#[cfg(test)]
+mod tests_garbage;
+#[cfg(all(test, not(feature = "debug-cmds")))]
+mod tests_rescue;

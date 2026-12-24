@@ -44,7 +44,16 @@ impl TrigSettings {
 
     /// From the row words the firmware writes (0x3F type word, time, holdoff, source, slope, thresholds as u16 words).
     #[allow(clippy::too_many_arguments)]
-    pub fn from_rows(type_word: u16, time: u32, holdoff: u32, source: u16, slope: u16, hi: [u16; 2], lo: [u16; 2], single: bool) -> Self {
+    pub fn from_rows(
+        type_word: u16,
+        time: u32,
+        holdoff: u32,
+        source: u16,
+        slope: u16,
+        hi: [u16; 2],
+        lo: [u16; 2],
+        single: bool,
+    ) -> Self {
         TrigSettings {
             kind: (type_word & 7) as u8,
             shorter: type_word & 8 != 0,
@@ -186,13 +195,44 @@ impl TrigModel {
     /// expired).
     pub fn new() -> Self {
         TrigModel {
-            t: 0, restarts: [false; 4], level_hi: 0, level_lo: 0, sum_hi: 0, sum_lo: 0, thr_hi: 0, thr_lo: 0,
-            thr_in_lo: 0, thr_in_hi: 0, slot: [0; 2], zone: [Zone::default(); 2], decoded: Decoded::default(),
-            limit_sum: [0; 2], above: false, zone_hi: false, zone_lo: false, inside: false,
-            deep: false, count: TOP, timed: false, idle_stay: false, q_event: false, q_lane: false, waited: false,
-            waited_lane: false, merged: false, merged_lane: false, force: false,
-            holdoff_cnt: TOP, idx_d: [0; 5], armed_before: false, fired: false, consumed: false, event: false, idx: 0,
-            lane: false, forced: false,
+            t: 0,
+            restarts: [false; 4],
+            level_hi: 0,
+            level_lo: 0,
+            sum_hi: 0,
+            sum_lo: 0,
+            thr_hi: 0,
+            thr_lo: 0,
+            thr_in_lo: 0,
+            thr_in_hi: 0,
+            slot: [0; 2],
+            zone: [Zone::default(); 2],
+            decoded: Decoded::default(),
+            limit_sum: [0; 2],
+            above: false,
+            zone_hi: false,
+            zone_lo: false,
+            inside: false,
+            deep: false,
+            count: TOP,
+            timed: false,
+            idle_stay: false,
+            q_event: false,
+            q_lane: false,
+            waited: false,
+            waited_lane: false,
+            merged: false,
+            merged_lane: false,
+            force: false,
+            holdoff_cnt: TOP,
+            idx_d: [0; 5],
+            armed_before: false,
+            fired: false,
+            consumed: false,
+            event: false,
+            idx: 0,
+            lane: false,
+            forced: false,
         }
     }
 
@@ -201,7 +241,15 @@ impl TrigModel {
     /// (`trigger_restart`), high in the first clock of the new value after a write to any trigger row (every row of
     /// the settings here: type, time, holdoff, source, slope, thresholds, the serial rows; not the channel enable row
     /// and not a command). Returns the event after this posedge, for the beat `LATENCY - 1` clocks back.
-    pub fn clock(&mut self, s: &TrigSettings, la: i8, lb: i8, arm: bool, force: bool, restart: bool) -> Option<TrigEvent> {
+    pub fn clock(
+        &mut self,
+        s: &TrigSettings,
+        la: i8,
+        lb: i8,
+        arm: bool,
+        force: bool,
+        restart: bool,
+    ) -> Option<TrigEvent> {
         let r = self.clone(); // register values before the posedge
         let dec = Decoded::of(s);
 
@@ -209,7 +257,11 @@ impl TrigModel {
 
         // the rows: decode (1 clock), time limit (2 clocks), thresholds (3 clocks); the holdoff is used as it is
         self.decoded = dec;
-        self.limit_sum = [(if dec.runt { 1 } else { s.time as u64 }).wrapping_sub(1 + dec.shorter as u64) & MASK33, r.limit_sum[0]];
+        self.limit_sum = [
+            (if dec.runt { 1 } else { s.time as u64 }).wrapping_sub(1 + dec.shorter as u64)
+                & MASK33,
+            r.limit_sum[0],
+        ];
         let ch = (s.source & 1) as usize;
         self.level_hi = s.hi[ch];
         self.level_lo = s.lo[ch];
@@ -223,12 +275,23 @@ impl TrigModel {
         // stage 1: the two samples of the source channel (DUAL: the same one twice)
         let chosen = if s.source & 1 == 1 { lb } else { la };
         self.slot = [if s.single { la } else { chosen }, if s.single { lb } else { chosen }];
-        self.idx_d = [(self.t & ((1 << IDX_BITS) - 1)) as u32, r.idx_d[0], r.idx_d[1], r.idx_d[2], r.idx_d[3]];
+        self.idx_d = [
+            (self.t & ((1 << IDX_BITS) - 1)) as u32,
+            r.idx_d[0],
+            r.idx_d[1],
+            r.idx_d[2],
+            r.idx_d[3],
+        ];
 
         // stage 2: zones (high inclusive, low exclusive of the high zone)
         for n in 0..2 {
             let x = r.slot[n];
-            self.zone[n] = Zone { hi: x >= r.thr_hi, lo: x <= r.thr_lo && x < r.thr_hi, from_lo: x >= r.thr_in_lo, to_hi: x <= r.thr_in_hi };
+            self.zone[n] = Zone {
+                hi: x >= r.thr_hi,
+                lo: x <= r.thr_lo && x < r.thr_hi,
+                from_lo: x >= r.thr_in_lo,
+                to_hi: x <= r.thr_in_hi,
+            };
         }
 
         // stage 3: the qualifier walks over the two samples of the beat
@@ -237,7 +300,8 @@ impl TrigModel {
         let by_zone = d.runt || d.slope;
         let over = r.count & TOP != 0;
         let in_time = (over ^ d.shorter) && r.timed;
-        let (mut state, mut was_hi, mut was_lo, mut was_inside, mut was_deep) = (r.above, r.zone_hi, r.zone_lo, r.inside, r.deep);
+        let (mut state, mut was_hi, mut was_lo, mut was_inside, mut was_deep) =
+            (r.above, r.zone_hi, r.zone_lo, r.inside, r.deep);
         let (mut started, mut changed, mut start) = (false, false, false);
         let mut hits = [false; 2];
         for (n, z) in r.zone.iter().enumerate() {
@@ -267,9 +331,19 @@ impl TrigModel {
         self.zone_lo = was_lo;
         self.inside = was_inside;
         self.deep = was_deep;
-        self.count = if start || settling { r.limit_sum[1] } else if over { r.count } else { r.count.wrapping_sub(1) & MASK33 };
+        self.count = if start || settling {
+            r.limit_sum[1]
+        } else if over {
+            r.count
+        } else {
+            r.count.wrapping_sub(1) & MASK33
+        };
         self.timed = !settling && (start || r.timed);
-        self.idle_stay = if settling || changed { state == d.falling } else { r.idle_stay && !(r.consumed && due) };
+        self.idle_stay = if settling || changed {
+            state == d.falling
+        } else {
+            r.idle_stay && !(r.consumed && due)
+        };
         self.q_event = !settling && (hits[0] || hits[1] || (d.timeout && due && !r.consumed));
         self.q_lane = hits[1] && !hits[0];
 
@@ -288,7 +362,15 @@ impl TrigModel {
         self.armed_before = arm;
         self.event = fire;
         self.fired = fire || (r.fired && !arm_rise);
-        self.holdoff_cnt = if r.restarts[3] { TOP } else if fire && real { s.holdoff as u64 } else if r.holdoff_cnt & TOP != 0 { r.holdoff_cnt } else { r.holdoff_cnt.wrapping_sub(1) & MASK33 };
+        self.holdoff_cnt = if r.restarts[3] {
+            TOP
+        } else if fire && real {
+            s.holdoff as u64
+        } else if r.holdoff_cnt & TOP != 0 {
+            r.holdoff_cnt
+        } else {
+            r.holdoff_cnt.wrapping_sub(1) & MASK33
+        };
         self.consumed = d.timeout && fire && real;
         if fire {
             self.idx = r.idx_d[4];
@@ -299,7 +381,6 @@ impl TrigModel {
         fire.then_some(TrigEvent { idx: self.idx, lane: self.lane, forced: self.forced })
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -318,13 +399,28 @@ mod tests {
         let (mut want, mut got) = (Vec::new(), Vec::new());
         let (mut clock, mut vectors, mut v_at, mut restart) = (0u64, 0, 0u64, false);
         for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
-            let w: Vec<i64> = line.split_whitespace().skip(usize::from(line.starts_with(['V', 'E']))).map(|x| x.parse().unwrap()).collect();
+            let w: Vec<i64> = line
+                .split_whitespace()
+                .skip(usize::from(line.starts_with(['V', 'E'])))
+                .map(|x| x.parse().unwrap())
+                .collect();
             match line.as_bytes()[0] {
                 b'V' => {
-                    assert_eq!(w[1] as u64, clock, "V {} starts at clock {} (replayed {clock})", w[0], w[1]);
+                    assert_eq!(
+                        w[1] as u64, clock,
+                        "V {} starts at clock {} (replayed {clock})",
+                        w[0], w[1]
+                    );
                     s = TrigSettings {
-                        kind: w[2] as u8, shorter: w[3] == 1, time: w[4] as u32, holdoff: w[5] as u32, source: w[6] as u8,
-                        falling: w[7] == 1, hi: [w[8] as i8, w[10] as i8], lo: [w[9] as i8, w[11] as i8], single: w[12] == 1,
+                        kind: w[2] as u8,
+                        shorter: w[3] == 1,
+                        time: w[4] as u32,
+                        holdoff: w[5] as u32,
+                        source: w[6] as u8,
+                        falling: w[7] == 1,
+                        hi: [w[8] as i8, w[10] as i8],
+                        lo: [w[9] as i8, w[11] as i8],
+                        single: w[12] == 1,
                     };
                     vectors += 1;
                     v_at = clock;
@@ -334,31 +430,55 @@ mod tests {
                 _ => {
                     let at = clock;
                     let pulse = std::mem::take(&mut restart);
-                    if let Some(e) = m.clock(&s, w[0] as i8, w[1] as i8, w[2] == 1, w[3] == 1, pulse) {
+                    if let Some(e) =
+                        m.clock(&s, w[0] as i8, w[1] as i8, w[2] == 1, w[3] == 1, pulse)
+                    {
                         got.push((at, e.idx, e.lane, e.forced, vectors - 1, at - v_at));
                     }
                     clock += 1;
                 }
             }
         }
-        assert_eq!(vectors, 1415, "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 1200 random settings writes while armed + 50 restart / apply rows (25 pairs) + 8 long)");
+        assert_eq!(
+            vectors, 1415,
+            "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 1200 random settings writes while armed + 50 restart / apply rows (25 pairs) + 8 long)"
+        );
         let n = want.len().min(got.len());
         for i in 0..n {
             let (g, w) = (got[i], want[i]);
-            assert!((g.0, g.1, g.2, g.3) == w,
-                    "event {i}: model {:?} (vector {}, clock {} of it) != reference E {:?}; first differing clock {}",
-                    (g.0, g.1, g.2, g.3), g.4, g.5, w, g.0.min(w.0));
+            assert!(
+                (g.0, g.1, g.2, g.3) == w,
+                "event {i}: model {:?} (vector {}, clock {} of it) != reference E {:?}; first differing clock {}",
+                (g.0, g.1, g.2, g.3),
+                g.4,
+                g.5,
+                w,
+                g.0.min(w.0)
+            );
         }
-        assert_eq!(got.len(), want.len(), "event count; first extra / missing at clock {:?}",
-                   got.get(n).map(|g| g.0).or(want.get(n).map(|w| w.0)));
+        assert_eq!(
+            got.len(),
+            want.len(),
+            "event count; first extra / missing at clock {:?}",
+            got.get(n).map(|g| g.0).or(want.get(n).map(|w| w.0))
+        );
         assert!(want.len() > 400);
-        println!("replay: {vectors} vectors / {} events, {} different", got.len(), got.iter().zip(&want).filter(|(g, w)| (g.0, g.1, g.2, g.3) != **w).count());
+        println!(
+            "replay: {vectors} vectors / {} events, {} different",
+            got.len(),
+            got.iter().zip(&want).filter(|(g, w)| (g.0, g.1, g.2, g.3) != **w).count()
+        );
         // Reference model, directed timeout vectors: real events at these vector-relative clocks
         // (the event clock of beat b is b + EV)
         let ev = u64::from(LATENCY - 1);
-        let real_at = |v: usize| got.iter().filter(|g| g.4 == v && !g.3).map(|g| g.5).collect::<Vec<_>>();
+        let real_at =
+            |v: usize| got.iter().filter(|g| g.4 == v && !g.3).map(|g| g.5).collect::<Vec<_>>();
         assert_eq!(real_at(91), [34 + ev], "tmo_late_arm: once, at the first armed clock");
-        assert_eq!(real_at(92), [29 + ev, 71 + ev], "tmo_in_holdoff: the held timeout once, when the holdoff ends");
+        assert_eq!(
+            real_at(92),
+            [29 + ev, 71 + ev],
+            "tmo_in_holdoff: the held timeout once, when the holdoff ends"
+        );
     }
 
     /// Runt events of a sample stream (DUAL: one sample per clock) under type 3, thresholds hi / lo, re-armed every 12
@@ -368,10 +488,17 @@ mod tests {
         let mut m = TrigModel::new();
         let settle = [-128i8; 12];
         let tail = [-128i8; LATENCY as usize + 2];
-        let all: Vec<(i8, bool)> = settle.iter().map(|&x| (x, false))
+        let all: Vec<(i8, bool)> = settle
+            .iter()
+            .map(|&x| (x, false))
             .chain(samples.iter().enumerate().map(|(k, &x)| (x, k % 12 != 0)))
-            .chain(tail.iter().map(|&x| (x, false))).collect();
-        all.iter().enumerate().filter_map(|(k, &(x, arm))| m.clock(&s, x, x, arm, false, k == 0)).filter(|e| !e.forced).count()
+            .chain(tail.iter().map(|&x| (x, false)))
+            .collect();
+        all.iter()
+            .enumerate()
+            .filter_map(|(k, &(x, arm))| m.clock(&s, x, x, arm, false, k == 0))
+            .filter(|e| !e.forced)
+            .count()
     }
 
     /// Runt-neg idle-threshold dither (+-1 code, mid runs of several clocks) is no runt in both polarities;
@@ -409,8 +536,20 @@ mod tests {
     /// The row words map onto the settings (type word, sign of the 8-bit thresholds).
     #[test]
     fn settings_from_rows() {
-        let s = TrigSettings::from_rows(1 | 8, 125, 3, 1, 1, [127, (-12i16) as u16], [0, (-128i16) as u16], false);
-        assert_eq!((s.kind, s.shorter, s.time, s.holdoff, s.source, s.falling), (1, true, 125, 3, 1, true));
+        let s = TrigSettings::from_rows(
+            1 | 8,
+            125,
+            3,
+            1,
+            1,
+            [127, (-12i16) as u16],
+            [0, (-128i16) as u16],
+            false,
+        );
+        assert_eq!(
+            (s.kind, s.shorter, s.time, s.holdoff, s.source, s.falling),
+            (1, true, 125, 3, 1, true)
+        );
         assert_eq!((s.hi, s.lo, s.type_word()), ([127, -12], [0, -128], 9));
     }
 }

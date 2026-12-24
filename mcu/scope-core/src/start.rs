@@ -64,8 +64,23 @@ impl PartialEq for Setup {
     #[inline(never)]
     fn eq(&self, other: &Setup) -> bool {
         // Destructured, so a new field does not compile until it is compared.
-        let Setup { ch, bw_limit, tb, depth, trig_source, slope, sweep, trig_level_px,
-                    h_pos_ps, trig_ac, trig_qual, xy, mode, rec_split, seg_lp } = *self;
+        let Setup {
+            ch,
+            bw_limit,
+            tb,
+            depth,
+            trig_source,
+            slope,
+            sweep,
+            trig_level_px,
+            h_pos_ps,
+            trig_ac,
+            trig_qual,
+            xy,
+            mode,
+            rec_split,
+            seg_lp,
+        } = *self;
         ch == other.ch
             && bw_limit == other.bw_limit
             && tb == other.tb
@@ -172,7 +187,15 @@ impl Setup {
 
     /// The acquisition fields that need no window: no split, no segments.
     fn base_acq(&self) -> Acq {
-        Acq { tb: self.tb, depth: self.depth, ch_on: [self.ch[0].on, self.ch[1].on], mode: self.mode, split: 0, seg_choice: 0, lp: self.lp() }
+        Acq {
+            tb: self.tb,
+            depth: self.depth,
+            ch_on: [self.ch[0].on, self.ch[1].on],
+            mode: self.mode,
+            split: 0,
+            seg_choice: 0,
+            lp: self.lp(),
+        }
     }
 
     /// The acquisition setting, with the record's pre/post split (the one place it is set): the held
@@ -427,7 +450,8 @@ mod tests {
         s.ch[1].pos = 0;
         s.trig_source = 0;
         s.trig_level_px = 12;
-        s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(SerialValue::default(), o);
+        s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
+            .with_serial(SerialValue::default(), o);
         s
     }
 
@@ -458,7 +482,10 @@ mod tests {
         assert_eq!(ch2.trig().level, acq::trig_level(0, 12));
         assert_eq!(serial_setup(uart & !2).trig_channel(), 0);
         // one home: the channel is the one the register writer puts in the source row
-        assert_eq!(crate::serial_rows::trigger_rows(i2c, SerialValue::default()).source_ch2, serial_setup(i2c).trig_channel() == 1);
+        assert_eq!(
+            crate::serial_rows::trigger_rows(i2c, SerialValue::default()).source_ch2,
+            serial_setup(i2c).trig_channel() == 1
+        );
     }
 
     /// Every other trigger type keeps the Source item's channel, whatever the decode options say.
@@ -485,12 +512,6 @@ mod tests {
         assert!(!same_record(&s, 7, None, 7));
     }
 
-
-
-
-
-
-
     /// Review table (section 2): the effective segment count of every `Depth` x channel count x Peak x
     /// timebase x choice (0..=5) = min(2^choice, the most that fit the record format), written out per (depth, format)
     /// here, not derived from `seg_log2_of`. A segmented record is a slot record (never deep), its ring is one segment,
@@ -515,29 +536,77 @@ mod tests {
                 for peak in [false, true] {
                     for tb in 0..acq::ROLL_FROM_TB {
                         for choice in 0..=5u8 {
-                            let base = Setup { depth, tb, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, sweep: Sweep::Normal, seg_lp: choice, ..Setup::default() };
-                            let s = Setup { ch: [Channel { on: ch[0], ..base.ch[0] }, Channel { on: ch[1], ..base.ch[1] }], ..base };
+                            let base = Setup {
+                                depth,
+                                tb,
+                                mode: if peak { AcqMode::Peak } else { AcqMode::Sample },
+                                sweep: Sweep::Normal,
+                                seg_lp: choice,
+                                ..Setup::default()
+                            };
+                            let s = Setup {
+                                ch: [
+                                    Channel { on: ch[0], ..base.ch[0] },
+                                    Channel { on: ch[1], ..base.ch[1] },
+                                ],
+                                ..base
+                            };
                             let a = s.acq();
                             let r = a.regs();
-                            let fmt = if r.mode.is_peak() { 2 } else if r.interleave { 1 } else { 0 };
+                            let fmt = if r.mode.is_peak() {
+                                2
+                            } else if r.interleave {
+                                1
+                            } else {
+                                0
+                            };
                             seen[di][fmt] = true;
                             let want = choice.min(acq::SEG_LOG2_MAX).min(most(depth, fmt));
-                            assert_eq!(r.seg_log2, want, "{depth:?} fmt {fmt} ch {ch:?} tb {tb} choice {choice}");
-                            assert_eq!((a.segments(), r.segments()), (1 << want, 1 << want), "{depth:?}");
-                            assert_eq!(acq::seg_log2_of(&r, choice), want, "the rule ignores the written seg_log2");
-                            assert_eq!(stops_by_itself(&s), want > 0, "{depth:?} fmt {fmt} choice {choice}");
+                            assert_eq!(
+                                r.seg_log2, want,
+                                "{depth:?} fmt {fmt} ch {ch:?} tb {tb} choice {choice}"
+                            );
+                            assert_eq!(
+                                (a.segments(), r.segments()),
+                                (1 << want, 1 << want),
+                                "{depth:?}"
+                            );
+                            assert_eq!(
+                                acq::seg_log2_of(&r, choice),
+                                want,
+                                "the rule ignores the written seg_log2"
+                            );
+                            assert_eq!(
+                                stops_by_itself(&s),
+                                want > 0,
+                                "{depth:?} fmt {fmt} choice {choice}"
+                            );
                             if want == 0 {
                                 continue;
                             }
                             let elem = if r.mode.is_peak() { 4 } else { 2 };
-                            assert!(!r.deep() && stop_abandons(&s), "{depth:?}: a slot record, STOP abandons");
-                            assert_eq!(r.ring_elems() * elem, acq::STORE_BYTES >> want, "{depth:?}: ring = one segment");
-                            assert!(r.record_bytes() <= acq::STORE_BYTES >> want, "{depth:?}: record fits its segment");
+                            assert!(
+                                !r.deep() && stop_abandons(&s),
+                                "{depth:?}: a slot record, STOP abandons"
+                            );
+                            assert_eq!(
+                                r.ring_elems() * elem,
+                                acq::STORE_BYTES >> want,
+                                "{depth:?}: ring = one segment"
+                            );
+                            assert!(
+                                r.record_bytes() <= acq::STORE_BYTES >> want,
+                                "{depth:?}: record fits its segment"
+                            );
                             let dom = r.sample_dom();
                             let (lo, hi) = a.split_bounds();
                             for split in [lo, 0, hi] {
                                 let e = acq::Acq { split, ..a }.regs();
-                                assert!(e.pre as u32 + e.post as u32 + 1 <= e.ring_elems() && dom * e.pre as u32 <= e.samples, "{depth:?} split {split}");
+                                assert!(
+                                    e.pre as u32 + e.post as u32 + 1 <= e.ring_elems()
+                                        && dom * e.pre as u32 <= e.samples,
+                                    "{depth:?} split {split}"
+                                );
                             }
                         }
                     }
@@ -545,10 +614,17 @@ mod tests {
             }
         }
         // every format the table names is reached (K64 SINGLE only; K32 DUAL / PEAK deep)
-        assert!(seen[0] == [true; 3] && seen[1] == [true; 3] && seen[4] == [true; 3] && seen[5][1], "{seen:?}");
+        assert!(
+            seen[0] == [true; 3] && seen[1] == [true; 3] && seen[4] == [true; 3] && seen[5][1],
+            "{seen:?}"
+        );
         // roll: one scan record whatever the choice; deep: the choice is inert
-        let roll = Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, seg_lp: 4, ..Setup::default() };
-        assert_eq!((roll.acq().segments(), roll.acq().regs().seg_log2, stops_by_itself(&roll)), (1, 0, false));
+        let roll =
+            Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, seg_lp: 4, ..Setup::default() };
+        assert_eq!(
+            (roll.acq().segments(), roll.acq().regs().seg_log2, stops_by_itself(&roll)),
+            (1, 0, false)
+        );
         let deep = Setup { depth: Depth::K32, seg_lp: 4, ..Setup::default() };
         assert!(deep.acq().deep() && deep.acq().segments() == 1 && !stops_by_itself(&deep));
     }
@@ -560,8 +636,8 @@ mod tests {
     #[test]
     fn persist_over_stepped_segments() {
         use crate::chan_math::LaneOwner;
-        use crate::hold::{setup_key, Feed, Hold, HoldMode};
-        use crate::spans::{Span, EMPTY, SPAN_COLS};
+        use crate::hold::{Feed, Hold, HoldMode, setup_key};
+        use crate::spans::{EMPTY, SPAN_COLS, Span};
         let s = Setup { sweep: Sweep::Normal, seg_lp: 3, ..Setup::default() };
         assert_eq!(s.acq().segments(), 8);
         let mut h = Hold::new();
@@ -583,8 +659,16 @@ mod tests {
             fr[0][0]
         };
         let span = |top: i8, bottom: i8| Span { top, bottom };
-        assert!(!fed_once(&s, false) && fed_once(&s, true) && fed_once(&Setup { sweep: Sweep::Single, ..Setup::default() }, false));
-        assert!(stepped(&s, true) && !stepped(&s, false) && !stepped(&Setup { sweep: Sweep::Single, ..Setup::default() }, true));
+        assert!(
+            !fed_once(&s, false)
+                && fed_once(&s, true)
+                && fed_once(&Setup { sweep: Sweep::Single, ..Setup::default() }, false)
+        );
+        assert!(
+            stepped(&s, true)
+                && !stepped(&s, false)
+                && !stepped(&Setup { sweep: Sweep::Single, ..Setup::default() }, true)
+        );
         // the fill (generation 1, running): each pass shows the newest finished segment and feeds
         assert_eq!(feed_row(0, 1, false, false, 0), span(0, 0));
         assert_eq!(feed_row(10, 1, false, false, 100), span(10, 0));
@@ -596,7 +680,11 @@ mod tests {
         assert_eq!(feed_row(-20, 3, false, true, 500), span(-20, -20));
         // RUN/STOP held: the stop (generation 4) and each step (generation 5, 6) show their own segment
         assert_eq!(feed_row(50, 4, true, true, 600), span(50, 50));
-        assert_eq!(feed_row(60, 5, true, true, 700), span(60, 60), "stopped: a stepped segment shows segment k");
+        assert_eq!(
+            feed_row(60, 5, true, true, 700),
+            span(60, 60),
+            "stopped: a stepped segment shows segment k"
+        );
         assert_eq!(feed_row(70, 5, true, true, 800), span(60, 60));
         assert_eq!(feed_row(-30, 6, true, true, 900), span(-30, -30));
     }
@@ -608,9 +696,17 @@ mod tests {
         assert!(roll.roll());
         assert!(!fft_allowed(&roll, &RecordView::RUNNING), "running roll: no FFT");
         assert!(fft_allowed(&roll, &RecordView::STOPPED), "held roll record");
-        for setup in [Setup { tb: acq::ROLL_FROM_TB - 1, ..roll }, Setup { sweep: Sweep::Normal, ..roll }, Setup { xy: true, ..roll }] {
+        for setup in [
+            Setup { tb: acq::ROLL_FROM_TB - 1, ..roll },
+            Setup { sweep: Sweep::Normal, ..roll },
+            Setup { xy: true, ..roll },
+        ] {
             assert!(!setup.roll());
-            assert!(fft_allowed(&setup, &RecordView::RUNNING) && fft_allowed(&setup, &RecordView::STOPPED), "{setup:?}");
+            assert!(
+                fft_allowed(&setup, &RecordView::RUNNING)
+                    && fft_allowed(&setup, &RecordView::STOPPED),
+                "{setup:?}"
+            );
         }
     }
 
@@ -626,7 +722,11 @@ mod tests {
         }
         let div = acq::tb_ns(14) as i64 * 1000;
         for h in [-2 * div, 0, div] {
-            assert_eq!(Setup { tb: 14, h_pos_ps: h, ..Setup::default() }.acq(), a, "inside the pan range: split 0");
+            assert_eq!(
+                Setup { tb: 14, h_pos_ps: h, ..Setup::default() }.acq(),
+                a,
+                "inside the pan range: split 0"
+            );
         }
         let (lo, hi) = Window::h_range_ps(&a);
         assert_eq!((lo, hi), (-10 * div, 1_994_400_000), "-10.00 / +9.972 div");
@@ -647,7 +747,11 @@ mod tests {
                 assert_eq!(s.seg_lp, 0);
             }
         }
-        assert_eq!(Setup { seg_lp: 3, ..Setup::default() }.acq().lp, 0, "a literal sets Segments only");
+        assert_eq!(
+            Setup { seg_lp: 3, ..Setup::default() }.acq().lp,
+            0,
+            "a literal sets Segments only"
+        );
         let mut s = Setup::default();
         s.set_lp(2);
         assert_eq!((s.acq().lp, s.acq().regs().lp, s.acq().segments()), (2, 2, 1));

@@ -137,11 +137,7 @@ impl Kind {
 
 /// Mask of the low `width` bits (width <= 32).
 const fn low_bits(width: u8) -> u32 {
-    if width >= 32 {
-        u32::MAX
-    } else {
-        (1u32 << width) - 1
-    }
+    if width >= 32 { u32::MAX } else { (1u32 << width) - 1 }
 }
 
 impl Field {
@@ -257,11 +253,7 @@ impl<const N: usize> ReadWide<N> {
     }
     /// The value bits.
     pub const fn mask(self) -> u64 {
-        if self.width >= 64 {
-            u64::MAX
-        } else {
-            (1 << self.width) - 1
-        }
+        if self.width >= 64 { u64::MAX } else { (1 << self.width) - 1 }
     }
 }
 
@@ -385,7 +377,12 @@ impl<T: Bus> Bus for &mut T {
 /// it. `during` does not run when the start fails.
 pub trait Burst {
     type Error;
-    fn read_while<R>(&mut self, fifo: Fifo, buf: &mut [u16], during: impl FnOnce() -> R) -> Result<R, Self::Error>;
+    fn read_while<R>(
+        &mut self,
+        fifo: Fifo,
+        buf: &mut [u16],
+        during: impl FnOnce() -> R,
+    ) -> Result<R, Self::Error>;
 }
 
 #[cfg(test)]
@@ -445,9 +442,23 @@ mod tests {
         assert_eq!(OFFSET_CH, [OFFSET_CH1, OFFSET_CH2]);
         assert_eq!(TRIG_MEAN_CH, [TRIG_MEAN_CH1, TRIG_MEAN_CH2]);
         assert_eq!(EVENTS_CH, [EVENTS_CH1, EVENTS_CH2]);
-        assert_eq!(image_kind::ALL, [(image_kind::PRODUCT, "product"), (image_kind::DEBUG, "debug"), (image_kind::UNIT, "unit")]);
-        assert!(image_kind::ALL.iter().all(|k| (1..16).contains(&k.0)), "0 = no kind; a mask bit of test_rows::ROWS");
-        assert!(SLOT_A_END <= RECORD_BASE && RECORD_BASE + BLOCK <= RELOAD_SLOT_B && RELOAD_SLOT_B < SPI1_SIZE);
+        assert_eq!(
+            image_kind::ALL,
+            [
+                (image_kind::PRODUCT, "product"),
+                (image_kind::DEBUG, "debug"),
+                (image_kind::UNIT, "unit")
+            ]
+        );
+        assert!(
+            image_kind::ALL.iter().all(|k| (1..16).contains(&k.0)),
+            "0 = no kind; a mask bit of test_rows::ROWS"
+        );
+        assert!(
+            SLOT_A_END <= RECORD_BASE
+                && RECORD_BASE + BLOCK <= RELOAD_SLOT_B
+                && RELOAD_SLOT_B < SPI1_SIZE
+        );
         assert_eq!(BLOCK % PAGE, 0);
     }
 
@@ -458,7 +469,11 @@ mod tests {
         assert_eq!(fe_ch::pack(0xFF, 0, 0, 0), 3);
         assert_eq!(fe_ch::GAIN.get(fe_ch::pack(0, 0, 0, 5)), 5);
         let fields = [fe_ch::COUPLING, fe_ch::ATTEN, fe_ch::BW_LIMIT, fe_ch::GAIN];
-        let slices: Vec<Field> = W_SLICES.iter().filter(|s| s.0 == addr::FE_CH1).map(|&(_, lsb, width)| Field { lsb, width }).collect();
+        let slices: Vec<Field> = W_SLICES
+            .iter()
+            .filter(|s| s.0 == addr::FE_CH1)
+            .map(|&(_, lsb, width)| Field { lsb, width })
+            .collect();
         assert_eq!(slices, fields);
     }
 }

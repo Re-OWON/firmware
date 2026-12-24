@@ -1,0 +1,2 @@
+# Copies of upstream crates: not formatted, so a diff against upstream shows only our changes.
+disable_all_formatting = true

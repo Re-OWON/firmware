@@ -181,7 +181,8 @@ impl RefShown {
     /// a key or the menu time, another menu opened), so the info line does not stay over the plot. true = dropped now
     /// (redraw).
     pub fn menu_seen(&mut self, menu: &Menu) -> bool {
-        let on_reference = menu.current().is_some_and(|(def, _)| core::ptr::eq(def, &crate::menu::SAVE_REFERENCE));
+        let on_reference =
+            menu.current().is_some_and(|(def, _)| core::ptr::eq(def, &crate::menu::SAVE_REFERENCE));
         !on_reference && self.missing.take().is_some()
     }
 }
@@ -275,7 +276,7 @@ mod tests {
     /// open): Display On, Save -> Reference and a boot with a stored Display On each leave it equal (no NSETUP write).
     #[test]
     fn ref_display_never_dirties_the_saved_state() {
-        use crate::menu::{saved_form, Act};
+        use crate::menu::{Act, saved_form};
         let mut r = RefShown::new();
         let mut m = reference_menu();
         let stored = saved_form(m.values());

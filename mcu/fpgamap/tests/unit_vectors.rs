@@ -18,13 +18,17 @@ const FLATTOP_OLD_FLOOR: i16 = 155;
 #[test]
 fn fft_unit_vectors() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
-        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("fft_")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("fft_"))
+        .collect();
     files.sort();
     assert!(files.len() >= 4, "fft vectors: {}", files.len());
     let mut n_same = 0;
     for path in files {
-        n_same += check_fft_vector(&format!("{path:?}"), &std::fs::read_to_string(&path).unwrap()) as usize;
+        n_same += check_fft_vector(&format!("{path:?}"), &std::fs::read_to_string(&path).unwrap())
+            as usize;
     }
     // at least one record of the current core must match exactly (only the last fftview vector so far, 8K). A 16K
     // device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (a unit script, mode fftview16, then its fftref mode with --vec
@@ -42,22 +46,37 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
             Some(&"EXPECT") => expect = Some(t[1] == "same"),
             Some(&"CODES") => codes = fft_ref::parse_codes(t[1]),
             Some(&"ROW") => rows.push((t[1].to_string(), fft_ref::parse_row(&t))),
-            Some(&"OWN") => { own.insert(t[1].to_string(), (t[2].to_string(), t[3].to_string())); }
+            Some(&"OWN") => {
+                own.insert(t[1].to_string(), (t[2].to_string(), t[3].to_string()));
+            }
             // 16K rows (no FFT view at 16K): the unit's peak bin, peak code and 300 columns of the row's window
             // (SHADOWF? summary + pages)
-            Some(&"OWNC") => { own_cols.insert(t[1].to_string(), (t[2].to_string(), t[3].to_string(), t[4].to_string())); }
+            Some(&"OWNC") => {
+                own_cols.insert(
+                    t[1].to_string(),
+                    (t[2].to_string(), t[3].to_string(), t[4].to_string()),
+                );
+            }
             _ => {}
         }
     }
     let same = expect.expect("EXPECT line");
-    assert!(!rows.is_empty() && rows.len() == own.len() + own_cols.len(), "{path}: rows {} own {} {}", rows.len(), own.len(), own_cols.len());
+    assert!(
+        !rows.is_empty() && rows.len() == own.len() + own_cols.len(),
+        "{path}: rows {} own {} {}",
+        rows.len(),
+        own.len(),
+        own_cols.len()
+    );
     let mut diff_rows = Vec::new();
     for (name, (win, f)) in &rows {
         if let Some((peak_bin, peak_code, cols)) = own_cols.get(name) {
             // size = the record length (16384 codes = 16K); exact, no old-core tolerance
             let s = fft_ref::mcu_spectrum(&codes, *win, f);
             let host_cols = s.cols.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",");
-            if (&host_cols, s.peak_bin.to_string(), s.peak_code.to_string()) != (cols, peak_bin.clone(), peak_code.clone()) {
+            if (&host_cols, s.peak_bin.to_string(), s.peak_code.to_string())
+                != (cols, peak_bin.clone(), peak_code.clone())
+            {
                 diff_rows.push(name.clone());
             }
             continue;
@@ -71,7 +90,8 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
         let host = fft_ref::spans_of(&cols, f);
         let (h, o) = ((&*host.0, &*host.1), (&*own[name].0, &*own[name].1));
         // flat top: the recorded level offset was fractional (1636.64 codes), today's is whole: one step of rounding
-        let equal = if matches!(win, Window::FlatTop) { spans_close(h, o, 0, 1).is_ok() } else { h == o };
+        let equal =
+            if matches!(win, Window::FlatTop) { spans_close(h, o, 0, 1).is_ok() } else { h == o };
         if !equal {
             diff_rows.push(name.clone());
         }
@@ -94,7 +114,11 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
 /// same); one changed column fails the vector (damage).
 #[test]
 fn fft_unit_vector_16k_rows() {
-    let codes: Vec<i8> = (0..16384).map(|i| (60.0 * (2.0 * std::f64::consts::PI * 700.5 * i as f64 / 16384.0).sin()).round() as i8).collect();
+    let codes: Vec<i8> = (0..16384)
+        .map(|i| {
+            (60.0 * (2.0 * std::f64::consts::PI * 700.5 * i as f64 / 16384.0).sin()).round() as i8
+        })
+        .collect();
     assert_eq!(fft_ref::size_of(&codes), fpgamap::take::FftSize::K16);
     let hex: String = codes.iter().map(|&c| format!("{:02x}", c as u8)).collect();
     let mut text = format!("EXPECT same\nCODES {hex}\n");
@@ -124,10 +148,20 @@ const OLD_CORE_FAR: usize = 2;
 /// no column more than `step_max` steps off and at most `far_max` columns more than one step off; the
 /// markers equal, or a near-tie: on both sides the two marker columns' tops within one step (first-wins tie break
 /// flips on a one-step difference, fft_view::marker).
-fn spans_close(host: (&str, &str), own: (&str, &str), far_max: usize, step_max: i32) -> Result<(), String> {
+fn spans_close(
+    host: (&str, &str),
+    own: (&str, &str),
+    far_max: usize,
+    step_max: i32,
+) -> Result<(), String> {
     let parse = |(spans, mark): (&str, &str)| -> (Vec<(i32, i32)>, Option<usize>) {
-        let v = spans.split(',')
-            .map(|c| { let (t, b) = c.split_once('/').unwrap(); (t.parse().unwrap(), b.parse().unwrap()) }).collect();
+        let v = spans
+            .split(',')
+            .map(|c| {
+                let (t, b) = c.split_once('/').unwrap();
+                (t.parse().unwrap(), b.parse().unwrap())
+            })
+            .collect();
         (v, mark.parse::<usize>().ok())
     };
     let ((mut h, mh), (mut o, mo)) = (parse(host), parse(own));
@@ -143,7 +177,10 @@ fn spans_close(host: (&str, &str), own: (&str, &str), far_max: usize, step_max: 
         }
     }
     assert_eq!(h.len(), o.len(), "span counts");
-    let (far, max_step) = h.iter().zip(&o).map(|(x, y)| (x.0 - y.0).abs().max((x.1 - y.1).abs()))
+    let (far, max_step) = h
+        .iter()
+        .zip(&o)
+        .map(|(x, y)| (x.0 - y.0).abs().max((x.1 - y.1).abs()))
         .fold((0, 0), |(n, m), d| (n + (d > 1) as usize, m.max(d)));
     let marker_ok = match (mh, mo) {
         (Some(a), Some(b)) => a == b || [&h, &o].iter().all(|s| (s[a].0 - s[b].0).abs() <= 1),
@@ -158,7 +195,10 @@ fn spans_close(host: (&str, &str), own: (&str, &str), far_max: usize, step_max: 
 
 /// Hex codes (2 digits each) -> FIFO pops as the fw reads them (code = low byte, meas_stream::code).
 fn pops_of(hex: &str) -> Vec<u16> {
-    hex.as_bytes().chunks(2).map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap() as u16).collect()
+    hex.as_bytes()
+        .chunks(2)
+        .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap() as u16)
+        .collect()
 }
 
 /// The fw's own measure of a record (shadow.rs Purpose::Measure: Levels pass, then Timing on Levels2::of) in the
@@ -174,7 +214,10 @@ fn own_measure(pops: &[u16]) -> String {
         t.finish()
     });
     let mut out = match &levels {
-        Some(l) => format!("n {} min {} max {} top {} base {} sum {} sq {}", l.n, l.min, l.max, l.top, l.base, l.sum, l.sq),
+        Some(l) => format!(
+            "n {} min {} max {} top {} base {} sum {} sq {}",
+            l.n, l.min, l.max, l.top, l.base, l.sum, l.sq
+        ),
         None => "levels -".to_string(),
     };
     match timing {
@@ -191,15 +234,27 @@ fn own_measure(pops: &[u16]) -> String {
 
 /// The fw's own display spans of one lane (shadow.rs Purpose::Display: ColumnSpans over the display pops).
 fn own_spans(pops: &[u16], lane: usize, mode: fpgamap::window::Mode) -> String {
-    use fpgamap::spans::{ColumnSpans, Style, EMPTY, SPAN_COLS};
-    use fpgamap::window::{Render, COLS};
+    use fpgamap::spans::{ColumnSpans, EMPTY, SPAN_COLS, Style};
+    use fpgamap::window::{COLS, Render};
     let mut out = [EMPTY; SPAN_COLS];
     let r = Render::default();
-    let mut cs = ColumnSpans::new(&mut out, r.y[lane], Style::of(r.vectors, mode), 0, COLS as u16 - 1, pops.len() as u32, 0);
+    let mut cs = ColumnSpans::new(
+        &mut out,
+        r.y[lane],
+        Style::of(r.vectors, mode),
+        0,
+        COLS as u16 - 1,
+        pops.len() as u32,
+        0,
+    );
     pops.iter().for_each(|&p| cs.push(p as u8 as i8));
     cs.finish();
     // SHADOWS? prints the COLS plot columns (SPAN_COLS = buffer width)
-    out[..COLS as usize].iter().map(|s| format!("{}/{}", s.top, s.bottom)).collect::<Vec<_>>().join(",")
+    out[..COLS as usize]
+        .iter()
+        .map(|s| format!("{}/{}", s.top, s.bottom))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// `vectors/gen_*.txt` (a generator-loop run on the device with record dumps on; conservation checked when written): per
@@ -209,13 +264,17 @@ fn own_spans(pops: &[u16], lane: usize, mode: fpgamap::window::Mode) -> String {
 fn gen_unit_vectors() {
     use fpgamap::window::Mode;
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
-        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("gen_")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("gen_"))
+        .collect();
     files.sort();
     assert!(!files.is_empty(), "no gen vectors");
     for path in files {
         let text = std::fs::read_to_string(&path).unwrap();
-        let (mut row, mut r, mut d, mut ownm, mut n, mut diffs) = (Vec::<String>::new(), Vec::new(), Vec::new(), String::new(), 0, Vec::new());
+        let (mut row, mut r, mut d, mut ownm, mut n, mut diffs) =
+            (Vec::<String>::new(), Vec::new(), Vec::new(), String::new(), 0, Vec::new());
         for line in text.lines() {
             let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
             match key {
@@ -225,7 +284,11 @@ fn gen_unit_vectors() {
                 "OWNM" => ownm = rest.to_string(),
                 "OWNS" => {
                     let k: u16 = row[3].parse().unwrap();
-                    let mode = match row[2].as_str() { "pass" => Mode::Pass, "zip" => Mode::Zip(k), _ => Mode::Interp(k) };
+                    let mode = match row[2].as_str() {
+                        "pass" => Mode::Pass,
+                        "zip" => Mode::Zip(k),
+                        _ => Mode::Interp(k),
+                    };
                     let lane = row[1].parse::<usize>().unwrap() - 1;
                     if own_measure(&r) != ownm {
                         diffs.push(format!("{} L{} measure", row[0], lane + 1));
@@ -254,8 +317,11 @@ fn gen_measure_vs_truth() {
     use fpgamap::meas_stream::{Levels, Levels2, Timing};
     use fpgamap::measure::{self, Kind, StatsRaw, Update, Value};
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
-        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("gen_")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("gen_"))
+        .collect();
     files.sort();
     let (mut judged_f, mut judged_d, mut fails) = (0, 0, Vec::new());
     for path in files {
@@ -289,7 +355,8 @@ fn gen_measure_vs_truth() {
                 pops.chunks(64).for_each(|c| t.add(c));
                 t.finish()
             });
-            let u = Update::of(levels, timing, None, StatsRaw::default()).expect("levels of a record");
+            let u =
+                Update::of(levels, timing, None, StatsRaw::default()).expect("levels of a record");
             let samples_per_period = rate as f64 / 1000.0 / f_hz as f64;
             let step_ps = 1e15 / rate as f64;
             let name = format!("{} L{}", row[0], row[1]);
@@ -304,7 +371,8 @@ fn gen_measure_vs_truth() {
                 // f within the frequency change of a 1-step period error
                 let tol_mhz = 1000.0 * (f_hz as f64 - 1e12 / (true_ps + step_ps));
                 match measure::value(&u, &setup, 0, Kind::Freq) {
-                    Some(Value::MilliHz(m)) if (m as f64 - 1000.0 * f_hz as f64).abs() <= tol_mhz => {}
+                    Some(Value::MilliHz(m))
+                        if (m as f64 - 1000.0 * f_hz as f64).abs() <= tol_mhz => {}
                     v => fails.push(format!("{name} f {v:?} truth {f_hz} Hz")),
                 }
             }
@@ -318,7 +386,10 @@ fn gen_measure_vs_truth() {
             }
         }
     }
-    assert!(judged_f >= 20 && judged_d >= 10, "too few judged rows: f/T {judged_f} duty {judged_d}");
+    assert!(
+        judged_f >= 20 && judged_d >= 10,
+        "too few judged rows: f/T {judged_f} duty {judged_d}"
+    );
     assert!(fails.is_empty(), "{} fails: {fails:#?}", fails.len());
 }
 
@@ -329,8 +400,10 @@ fn gen_measure_vs_truth() {
 // header carries the self-calibration correction (`# SCALn LO|HI` = 16 DAC codes). Test: (1) every block's FE words ==
 // `front_end(selfcal::corrected(master, header correction), the block's settings)` (the master = the calibration master file of mcu/testdata, not published);
 // (2) every row's bound re-judged from the stored raw numbers (the same bounds as the unit script's row judge).
-use scope_core::fe::{front_end, Cal, Channel, Coupling, MASTER_LEN, PX_PER_DIV, POS_SPAN, VDIV_UV};
-use scope_core::selfcal::{corrected, Correction, ZERO};
+use scope_core::fe::{
+    Cal, Channel, Coupling, MASTER_LEN, POS_SPAN, PX_PER_DIV, VDIV_UV, front_end,
+};
+use scope_core::selfcal::{Correction, ZERO, corrected};
 
 /// One block of a take: the settings and raw numbers of one on channel.
 struct FeBlock {
@@ -360,7 +433,13 @@ fn channels(setup: &str, set: &str) -> [Channel; 2] {
     core::array::from_fn(|c| {
         let name = format!("ch{}", c + 1);
         let i = t.iter().position(|w| *w == name).unwrap();
-        let cpl = set.split('|').nth(c).unwrap().split_whitespace().find_map(|w| w.strip_prefix("COUPling=")).unwrap();
+        let cpl = set
+            .split('|')
+            .nth(c)
+            .unwrap()
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix("COUPling="))
+            .unwrap();
         Channel {
             on: t[i + 1] == "on",
             coupling: match cpl {
@@ -382,7 +461,15 @@ fn fe_line(fe: &scope_core::fe::Fe) -> String {
     let q = |a: [u16; 2]| format!("{},{}", a[0], a[1]);
     format!(
         "FE FE cpl={} atten={} gcode={} ofs={} gain={} adc_ofs={} clamp_hi={} clamp_lo={} gnd={}",
-        p(fe.coupling_code), p(fe.atten), p(fe.gain_code), q(fe.offset), q(fe.gain), q(fe.adc_ofs), q(fe.clamp_hi), q(fe.clamp_lo), q(fe.gnd_pos)
+        p(fe.coupling_code),
+        p(fe.atten),
+        p(fe.gain_code),
+        q(fe.offset),
+        q(fe.gain),
+        q(fe.adc_ofs),
+        q(fe.clamp_hi),
+        q(fe.clamp_lo),
+        q(fe.gnd_pos)
     )
 }
 
@@ -413,7 +500,13 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
                     take: t[2].into(),
                     ch: t[3][2..].parse().unwrap(),
                     group: t[5].chars().next().unwrap(),
-                    chans: [Channel { on: false, coupling: Coupling::Ac, range: 4, pos: 0, invert: false }; 2],
+                    chans: [Channel {
+                        on: false,
+                        coupling: Coupling::Ac,
+                        range: 4,
+                        pos: 0,
+                        invert: false,
+                    }; 2],
                     gen_mvpp: 0.0,
                     n: 0.0,
                     min: 0,
@@ -433,10 +526,18 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
             Some("SHADOWM") => {
                 let b = cur.as_mut().unwrap();
                 let kv = |k: &str| -> f64 { tok_after(&t, k).parse().unwrap() };
-                (b.n, b.min, b.max, b.sum, b.sq) = (kv("n"), kv("min") as i64, kv("max") as i64, kv("sum"), kv("sq"));
+                (b.n, b.min, b.max, b.sum, b.sq) =
+                    (kv("n"), kv("min") as i64, kv("max") as i64, kv("sum"), kv("sq"));
             }
             Some("R") => {
-                cur.as_mut().unwrap().codes = t[1].as_bytes().chunks(2).map(|h| u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16).unwrap() as i8 as i64).collect()
+                cur.as_mut().unwrap().codes = t[1]
+                    .as_bytes()
+                    .chunks(2)
+                    .map(|h| {
+                        u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16).unwrap() as i8
+                            as i64
+                    })
+                    .collect()
             }
             Some("FE") => cur.as_mut().unwrap().fe = line.into(),
             _ => {}
@@ -473,13 +574,17 @@ fn nums(b: &FeBlock) -> Nums {
 fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
     let g = blocks[0].group;
     let row = &blocks[0].row;
-    let code_v = |b: &FeBlock, c: usize| VDIV_UV[b.chans[c].range as usize] as f64 / 1e6 / PX_PER_DIV as f64;
+    let code_v =
+        |b: &FeBlock, c: usize| VDIV_UV[b.chans[c].range as usize] as f64 / 1e6 / PX_PER_DIV as f64;
     let ensure = |ok: bool, what: String| if ok { Ok(()) } else { Err(format!("{row}: {what}")) };
     match g {
         'a' => {
             for b in blocks {
                 let (n, pos) = (nums(b), b.chans[b.ch - 1].pos as f64);
-                ensure((n.mean - pos).abs() <= 3.0, format!("ch{} mean {:.2} vs pos {pos} (<= 3)", b.ch, n.mean))?;
+                ensure(
+                    (n.mean - pos).abs() <= 3.0,
+                    format!("ch{} mean {:.2} vs pos {pos} (<= 3)", b.ch, n.mean),
+                )?;
                 if b.chans.iter().filter(|c| c.on).count() == 1 {
                     let d = (n.mean_even - n.mean_odd).abs();
                     ensure(d <= 0.5, format!("ch{} even/odd {d:.2} (<= 0.5)", b.ch))?;
@@ -493,31 +598,60 @@ fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
             for b in blocks {
                 let cv = code_v(b, b.ch - 1);
                 let v = nums(b).sine_pp * cv;
-                ensure((v - vp).abs() <= 0.06 * vp + 2.0 * cv, format!("{} ch{} {v:.4} V vs {vp:.4} V (6 % + 2 codes)", b.take, b.ch))?;
+                ensure(
+                    (v - vp).abs() <= 0.06 * vp + 2.0 * cv,
+                    format!("{} ch{} {v:.4} V vs {vp:.4} V (6 % + 2 codes)", b.take, b.ch),
+                )?;
                 volts.insert((b.take.clone(), b.ch), v);
             }
-            let takes: Vec<String> = blocks.iter().map(|b| b.take.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+            let takes: Vec<String> = blocks
+                .iter()
+                .map(|b| b.take.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect();
             assert_eq!(takes.len(), 2, "{row}: takes {takes:?}");
             for ch in 1..=2 {
                 let hi = blocks.iter().find(|b| b.take == takes[1] && b.ch == ch).unwrap();
                 let (v0, v1) = (volts[&(takes[0].clone(), ch)], volts[&(takes[1].clone(), ch)]);
                 let tol = 0.04 * v0.max(v1) + 2.0 * code_v(hi, ch - 1);
-                ensure((v0 - v1).abs() <= tol, format!("ch{ch} pair {v0:.4} V vs {v1:.4} V (tol {tol:.4})"))?;
+                ensure(
+                    (v0 - v1).abs() <= tol,
+                    format!("ch{ch} pair {v0:.4} V vs {v1:.4} V (tol {tol:.4})"),
+                )?;
             }
         }
         'c' => {
-            let by = |name: &str| blocks.iter().find(|b| b.take == name).unwrap_or_else(|| panic!("{row}: no take {name}"));
+            let by = |name: &str| {
+                blocks
+                    .iter()
+                    .find(|b| b.take == name)
+                    .unwrap_or_else(|| panic!("{row}: no take {name}"))
+            };
             let (dc, ac, gnd) = (by("dc"), by("ac"), by("gnd"));
             let d = nums(dc).mean - nums(ac).mean;
             ensure((d - 25.0).abs() <= 3.0, format!("DC - AC = {d:.2} (25 +- 3)"))?;
             let pos = gnd.chans[gnd.ch - 1].pos as i64;
-            ensure(gnd.min == pos && gnd.max == pos, format!("GND min {} max {} pos {pos}", gnd.min, gnd.max))?;
+            ensure(
+                gnd.min == pos && gnd.max == pos,
+                format!("GND min {} max {} pos {pos}", gnd.min, gnd.max),
+            )?;
         }
         'd' => {
             for b in blocks {
                 // the overdriven front end clips at fixed ADC codes about 0 at every position (the unit script's row judge)
-                ensure((b.max + b.min).abs() <= 2, format!("ch{} clip max {} min {} (|max + min| <= 2)", b.ch, b.max, b.min))?;
-                ensure(nums(b).at_max >= 0.2, format!("ch{} {:.1} % of the codes at max (>= 20)", b.ch, 100.0 * nums(b).at_max))?;
+                ensure(
+                    (b.max + b.min).abs() <= 2,
+                    format!("ch{} clip max {} min {} (|max + min| <= 2)", b.ch, b.max, b.min),
+                )?;
+                ensure(
+                    nums(b).at_max >= 0.2,
+                    format!(
+                        "ch{} {:.1} % of the codes at max (>= 20)",
+                        b.ch,
+                        100.0 * nums(b).at_max
+                    ),
+                )?;
             }
         }
         'e' => {
@@ -544,10 +678,12 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
         // rounds to the nearest code. The two differ at the half-way cases only: a recorded word is
         // accepted as the model's with the cut-off rule too, and the record is not rewritten.
         for c in 0..2 {
-            let r = b.chans[c].range.clamp(scope_core::fe::RANGE_MIN, scope_core::fe::RANGE_MAX) as usize;
+            let r = b.chans[c].range.clamp(scope_core::fe::RANGE_MIN, scope_core::fe::RANGE_MAX)
+                as usize;
             let screen = b.chans[c].pos.clamp(-POS_SPAN, POS_SPAN);
             let pos = if b.chans[c].invert { -screen } else { screen };
-            let cut = (pos + POS_SPAN) * cal.dac_span(c, r) as i32 / (2 * POS_SPAN) + cal.dac_lo[c][r] as i32;
+            let cut = (pos + POS_SPAN) * cal.dac_span(c, r) as i32 / (2 * POS_SPAN)
+                + cal.dac_lo[c][r] as i32;
             fe.offset[c] = cut as i16 as u16;
         }
         let want_cut_off = fe_line(&fe);
@@ -556,7 +692,11 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
             have = have.replacen("ofs=", "ofs=1", 1);
         }
         let have = if have == want_cut_off { want.clone() } else { have };
-        assert_eq!(have, want, "{path}: row {} take {} ch{}: FE? words != front_end(corrected master, settings)", b.row, b.take, b.ch);
+        assert_eq!(
+            have, want,
+            "{path}: row {} take {} ch{}: FE? words != front_end(corrected master, settings)",
+            b.row, b.take, b.ch
+        );
         assert!(b.chans.iter().all(|c| c.pos.abs() <= POS_SPAN), "{path}: {}", b.row);
     }
     let mut rows: Vec<&str> = Vec::new();
@@ -578,16 +718,27 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
 #[test]
 fn fe_unit_vectors() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
-        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("fe_")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("fe_"))
+        .collect();
     files.sort();
     assert!(!files.is_empty(), "no fe_*.txt front-end vector");
     // calib_master.bin = dump of the calibration page (status record, master record at +0x800)
-    let flash = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../work/testdata/calib_master.bin")).unwrap();
+    let flash = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../work/testdata/calib_master.bin"
+    ))
+    .unwrap();
     let master = Cal::parse_master(&flash[0x800..0x800 + MASTER_LEN]).unwrap();
     let (mut rows, mut blocks) = (0, 0);
     for path in files {
-        let (r, b) = check_fe_vector(&format!("{path:?}"), &std::fs::read_to_string(&path).unwrap(), &master);
+        let (r, b) = check_fe_vector(
+            &format!("{path:?}"),
+            &std::fs::read_to_string(&path).unwrap(),
+            &master,
+        );
         rows += r;
         blocks += b;
     }

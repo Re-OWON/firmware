@@ -124,7 +124,14 @@ impl DmmLink {
 
     /// Switch lines as outputs (pattern 0 levels first), USART1 + DMA receive on, PA2 TX / PA3 RX. DMM power stays as is
     /// (the start plan cycles it).
-    pub fn open(&mut self, rcu: &Rcu, port_a: &mut PortA, gpiob: &PortB, gpiod: &PortD, fpga: &mut impl fpgamap::Bus) {
+    pub fn open(
+        &mut self,
+        rcu: &Rcu,
+        port_a: &mut PortA,
+        gpiob: &PortB,
+        gpiod: &PortD,
+        fpga: &mut impl fpgamap::Bus,
+    ) {
         if self.open {
             return;
         }
@@ -258,7 +265,9 @@ impl DmmLink {
     /// The newest frame payload received since the last call, at most once per `dmm::POLL_MS`;
     /// frames in between are dropped, the newest one is kept for the next due call.
     pub fn take_newest(&mut self, ms: u32) -> Option<([u8; dmm::PAYLOAD_MAX], usize)> {
-        if self.frames == self.consumed_frames || ms.wrapping_sub(self.consumed_ms) < u32::from(dmm::POLL_MS) {
+        if self.frames == self.consumed_frames
+            || ms.wrapping_sub(self.consumed_ms) < u32::from(dmm::POLL_MS)
+        {
             return None;
         }
         self.consumed_frames = self.frames;
@@ -269,11 +278,20 @@ impl DmmLink {
 
     /// Console `DMMPWR`: DMM power line now; false = link closed.
     pub fn raw_power(&mut self, on: bool, fpga: &mut impl fpgamap::Bus) -> bool {
-        self.open && { self.set_power(on, fpga); true }
+        self.open && {
+            self.set_power(on, fpga);
+            true
+        }
     }
 
     /// Runs the due plan steps, then reads the ring up to the next chip event. Call until it returns None.
-    pub fn poll(&mut self, ms: u32, gpiob: &PortB, gpiod: &PortD, fpga: &mut impl fpgamap::Bus) -> Option<LinkEvent> {
+    pub fn poll(
+        &mut self,
+        ms: u32,
+        gpiob: &PortB,
+        gpiod: &PortD,
+        fpga: &mut impl fpgamap::Bus,
+    ) -> Option<LinkEvent> {
         if !self.open {
             return None;
         }
@@ -303,7 +321,8 @@ impl DmmLink {
         let wr = (RING - (dma().ch5cnt.read().bits() as usize & 0xFFFF)) % RING;
         while self.rd != wr {
             // SAFETY: a byte the DMA has finished writing (index before the write index).
-            let b = unsafe { core::ptr::addr_of!(RX_RING).cast::<u8>().add(self.rd).read_volatile() };
+            let b =
+                unsafe { core::ptr::addr_of!(RX_RING).cast::<u8>().add(self.rd).read_volatile() };
             self.rd = (self.rd + 1) % RING;
             self.bytes = self.bytes.wrapping_add(1);
             if let Some(e) = self.reader.push(b) {

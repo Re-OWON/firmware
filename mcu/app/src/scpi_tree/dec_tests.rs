@@ -16,8 +16,8 @@ use std::{println, vec};
 // ---- the old f64 path, verbatim apart from names ----
 
 const POW10: [f64; 23] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20,
-    1e21, 1e22,
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
 fn old_decimal_value(s: &[u8]) -> (f64, usize) {
@@ -101,19 +101,36 @@ fn old_scaled(text: &str, units: Option<&[&str]>) -> Result<f64, Error> {
         return Ok(value);
     }
     let s = suffix.as_bytes();
-    let ends = |u: &str| s.len() >= u.len() && s[s.len() - u.len()..].eq_ignore_ascii_case(u.as_bytes());
+    let ends =
+        |u: &str| s.len() >= u.len() && s[s.len() - u.len()..].eq_ignore_ascii_case(u.as_bytes());
     let unit_len = units.iter().filter(|u| ends(u)).map(|u| u.len()).max().unwrap_or(0);
     let prefix = &suffix[..s.len() - unit_len];
-    let mega_exception = unit_len > 0 && prefix.eq_ignore_ascii_case("M")
+    let mega_exception = unit_len > 0
+        && prefix.eq_ignore_ascii_case("M")
         && (suffix.eq_ignore_ascii_case("MHZ") || suffix.eq_ignore_ascii_case("MOHM"));
-    const MULT: [(&str, f64); 12] = [("EX", 1e18), ("PE", 1e15), ("T", 1e12), ("G", 1e9), ("MA", 1e6), ("K", 1e3),
-        ("M", 1e-3), ("U", 1e-6), ("N", 1e-9), ("P", 1e-12), ("F", 1e-15), ("A", 1e-18)];
+    const MULT: [(&str, f64); 12] = [
+        ("EX", 1e18),
+        ("PE", 1e15),
+        ("T", 1e12),
+        ("G", 1e9),
+        ("MA", 1e6),
+        ("K", 1e3),
+        ("M", 1e-3),
+        ("U", 1e-6),
+        ("N", 1e-9),
+        ("P", 1e-12),
+        ("F", 1e-15),
+        ("A", 1e-18),
+    ];
     let mult = if prefix.is_empty() {
         1.0
     } else if mega_exception {
         1e6
     } else {
-        MULT.iter().find(|(p, _)| prefix.eq_ignore_ascii_case(p)).map(|m| m.1).ok_or(Error::ILLEGAL_PARAMETER_VALUE)?
+        MULT.iter()
+            .find(|(p, _)| prefix.eq_ignore_ascii_case(p))
+            .map(|m| m.1)
+            .ok_or(Error::ILLEGAL_PARAMETER_VALUE)?
     };
     Ok(value * mult)
 }
@@ -206,7 +223,10 @@ macro_rules! counts {
 }
 
 fn setters() -> Vec<Setter> {
-    let tip: Vec<u64> = PROBES.iter().flat_map(|&p| (RANGE_MIN..=RANGE_MAX).map(move |r| u64::from(vdiv_uv(r)) * p)).collect();
+    let tip: Vec<u64> = PROBES
+        .iter()
+        .flat_map(|&p| (RANGE_MIN..=RANGE_MAX).map(move |r| u64::from(vdiv_uv(r)) * p))
+        .collect();
     vec![
         Setter {
             name: ":CHn:SCALe",
@@ -214,11 +234,20 @@ fn setters() -> Vec<Setter> {
             variants: PROBES.to_vec(),
             old: |v, p| {
                 let v = old_positive(v).map_err(e)?;
-                Ok(old_nearest(v, (RANGE_MIN as usize..=RANGE_MAX as usize).map(|r| (r, vdiv_uv(r as u8) as f64 * p as f64 * 1e-6))) as i64)
+                Ok(old_nearest(
+                    v,
+                    (RANGE_MIN as usize..=RANGE_MAX as usize)
+                        .map(|r| (r, vdiv_uv(r as u8) as f64 * p as f64 * 1e-6)),
+                ) as i64)
             },
             new: |d, p| {
                 let d = positive(d).map_err(e)?;
-                Ok(nearest(d, -6, (RANGE_MIN as usize..=RANGE_MAX as usize).map(|r| (r, u64::from(vdiv_uv(r as u8)) * p))) as i64)
+                Ok(nearest(
+                    d,
+                    -6,
+                    (RANGE_MIN as usize..=RANGE_MAX as usize)
+                        .map(|r| (r, u64::from(vdiv_uv(r as u8)) * p)),
+                ) as i64)
             },
             grid: Grid::Nearest { unit: -6, cands: scale_cands },
         },
@@ -226,7 +255,9 @@ fn setters() -> Vec<Setter> {
             name: ":CHn:OFFSet",
             units: None,
             variants: vec![0],
-            old: |v, _| Ok(old_round_f(v * PX_PER_DIV as f64).clamp(-POS_SPAN as i64, POS_SPAN as i64)),
+            old: |v, _| {
+                Ok(old_round_f(v * PX_PER_DIV as f64).clamp(-POS_SPAN as i64, POS_SPAN as i64))
+            },
             new: |d, _| Ok(d.ratio(PX_PER_DIV as u64, 0, 1, POS_SPAN as u64)),
             grid: Grid::Counts { k: 2, range: 400 }, // 0.01 div steps: px midpoints are 0.02 div
         },
@@ -256,7 +287,9 @@ fn setters() -> Vec<Setter> {
             name: ":TRIGger:LEVel",
             units: Some(&["V"]),
             variants: tip,
-            old: |v, uv| Ok(old_round_f((v * 1e6 * PX_PER_DIV as f64 / uv as f64).clamp(-1e6, 1e6))),
+            old: |v, uv| {
+                Ok(old_round_f((v * 1e6 * PX_PER_DIV as f64 / uv as f64).clamp(-1e6, 1e6)))
+            },
             new: |d, uv| Ok(d.ratio(PX_PER_DIV as u64, 6, uv, 1_000_000)),
             grid: Grid::Counts { k: 7, range: 2_000_000 }, // 0.1 uV
         },
@@ -271,14 +304,22 @@ fn setters() -> Vec<Setter> {
                 Ok((old_round_f(v / 10.0) - 1).clamp(0, 9))
             },
             new: |d, _| {
-                if d.cmp_value(Dec::int(5)) == Ordering::Less || d.cmp_value(Dec::int(105)) != Ordering::Less {
+                if d.cmp_value(Dec::int(5)) == Ordering::Less
+                    || d.cmp_value(Dec::int(105)) != Ordering::Less
+                {
                     return Err(e(Error::DATA_OUT_OF_RANGE));
                 }
                 Ok((d.ratio(1, -1, 1, 100) - 1).clamp(0, 9))
             },
             grid: Grid::Counts { k: 2, range: 12_000 },
         },
-        counts!(":SOURce:FREQuency (gen_set Freq, uHz)", Some(&["HZ"]), 6, 9e18, 30_000_000_000_000),
+        counts!(
+            ":SOURce:FREQuency (gen_set Freq, uHz)",
+            Some(&["HZ"]),
+            6,
+            9e18,
+            30_000_000_000_000
+        ),
         counts!(":SOURce:VOLTage etc. (gen_set V, mV)", Some(&["V"]), 3, 9e18, 30_000),
         counts!(":SOURce:PERiod etc. (gen_set S, ns)", Some(&["S"]), 9, 9e18, 10_000_000_000_000),
         counts!(":SOURce:FUNCtion:SYMMetry (0.1 %)", None, 1, 1e9, 2_000),
@@ -292,9 +333,19 @@ fn setters() -> Vec<Setter> {
             name: ":SOURce:LOAD (ohm)",
             units: None,
             variants: vec![0],
-            old: |v, _| if v >= 0.5 { Ok(old_round_f(v.min(1e9))) } else { Err(e(Error::ILLEGAL_PARAMETER_VALUE)) },
+            old: |v, _| {
+                if v >= 0.5 {
+                    Ok(old_round_f(v.min(1e9)))
+                } else {
+                    Err(e(Error::ILLEGAL_PARAMETER_VALUE))
+                }
+            },
             new: |d, _| {
-                if d.ratio(1, 0, 1, 1) == 1 { Ok(d.ratio(1, 0, 1, 1_000_000_000)) } else { Err(e(Error::ILLEGAL_PARAMETER_VALUE)) }
+                if d.ratio(1, 0, 1, 1) == 1 {
+                    Ok(d.ratio(1, 0, 1, 1_000_000_000))
+                } else {
+                    Err(e(Error::ILLEGAL_PARAMETER_VALUE))
+                }
             },
             grid: Grid::Counts { k: 0, range: 20_000 },
         },
@@ -303,7 +354,11 @@ fn setters() -> Vec<Setter> {
             units: None,
             variants: vec![0],
             old: |v, _| old_integer(v).map_err(e),
-            new: |d, _| i32::try_from(d.ratio(1, 0, 1, 1 << 32)).map(i64::from).map_err(|_| e(Error::DATA_OUT_OF_RANGE)),
+            new: |d, _| {
+                i32::try_from(d.ratio(1, 0, 1, 1 << 32))
+                    .map(i64::from)
+                    .map_err(|_| e(Error::DATA_OUT_OF_RANGE))
+            },
             grid: Grid::Counts { k: 0, range: 3_000_000_000 },
         },
         Setter {
@@ -338,7 +393,11 @@ fn text(m: i128, exp: i32, style: u32) -> String {
         _ if exp >= 0 => format!("{sign}{digits}{}", "0".repeat(exp as usize)),
         _ => {
             let f = (-exp) as usize;
-            let padded = if digits.len() <= f { format!("{}{digits}", "0".repeat(f + 1 - digits.len())) } else { digits };
+            let padded = if digits.len() <= f {
+                format!("{}{digits}", "0".repeat(f + 1 - digits.len()))
+            } else {
+                digits
+            };
             let (a, b) = padded.split_at(padded.len() - f);
             format!("{sign}{a}.{b}{}", if style == 2 { "000" } else { "" })
         }
@@ -361,8 +420,18 @@ fn forms(out: &mut Vec<String>, m: i128, exp: i32, units: Option<&[&str]>) {
 }
 
 const RANGE_TEXTS: [&str; 12] = [
-    "1E309", "1E400", "1.7976931348623157E308", "1.7976931348623158E308", "1.79769313486231581E308",
-    "2E-324", "3E-324", "1E-324", "1E-400", "4.9E-324", "-1E400", "0",
+    "1E309",
+    "1E400",
+    "1.7976931348623157E308",
+    "1.7976931348623158E308",
+    "1.79769313486231581E308",
+    "2E-324",
+    "3E-324",
+    "1E-324",
+    "1E-400",
+    "4.9E-324",
+    "-1E400",
+    "0",
 ];
 
 fn grid(s: &Setter, rng: &mut Rng) -> Vec<String> {
@@ -373,7 +442,9 @@ fn grid(s: &Setter, rng: &mut Rng) -> Vec<String> {
             let mut counts: Vec<i64> = (-2000i64..=2000).filter(|j| j.abs() <= range).collect();
             for _ in 0..3000 {
                 let r = rng.next();
-                let mag = 10f64.powf((r >> 11) as f64 / (1u64 << 53) as f64 * (range as f64).log10()) as i64;
+                let mag = 10f64
+                    .powf((r >> 11) as f64 / (1u64 << 53) as f64 * (range as f64).log10())
+                    as i64;
                 counts.push(if r & 1 == 0 { mag } else { -mag });
             }
             counts.extend([range, -range, range + 1]);
@@ -439,7 +510,8 @@ fn half_count(d: Dec, num: u64, k: i32, den: u64) -> bool {
     n % dd == 0 && (n / dd) % 2 == 1
 }
 
-const HALF: &str = "exact half-count: decimal rounds it away from zero (488.2), the f64 product fell short of it";
+const HALF: &str =
+    "exact half-count: decimal rounds it away from zero (488.2), the f64 product fell short of it";
 
 /// Class of an old/new difference (None = unexplained).
 fn classify(s: &Setter, d: Dec, variant: u64) -> Option<&'static str> {
@@ -466,7 +538,9 @@ fn classify(s: &Setter, d: Dec, variant: u64) -> Option<&'static str> {
             // within the f64 conversion error (a few ulp) of a half-count: 17+ significant digits
             let y = 2.0 * x.abs() * num as f64 * 10f64.powi(k) / den as f64;
             let odd = (y / 2.0).floor() * 2.0 + 1.0;
-            ((y - odd).abs() <= y * 1e-14).then_some("within the f64 product error of a half-count (count >= 2^51 or 17+ digits)")
+            ((y - odd).abs() <= y * 1e-14).then_some(
+                "within the f64 product error of a half-count (count >= 2^51 or 17+ digits)",
+            )
         }
         Grid::Nearest { unit, cands } => {
             let c: Vec<f64> = cands(variant).iter().map(|&c| c as f64 * 10f64.powi(unit)).collect();
@@ -500,7 +574,11 @@ fn f64_vs_decimal_every_setter() {
                     Some(c) => {
                         if c == HALF {
                             let (o, n) = (o.unwrap(), n.unwrap());
-                            assert!(n.abs() == o.abs() + 1 && (o == 0 || o.signum() == n.signum()), "{}: {row}", s.name);
+                            assert!(
+                                n.abs() == o.abs() + 1 && (o == 0 || o.signum() == n.signum()),
+                                "{}: {row}",
+                                s.name
+                            );
                         }
                         let ent = table.entry((s.name, c)).or_insert((0, row));
                         ent.0 += 1;

@@ -22,7 +22,13 @@ pub enum Status {
 impl Status {
     /// The top-bar state (main_screen): stopped -> Stop; Single armed or Normal untriggered -> Ready;
     /// triggered -> Trig; else Auto. `roll` (fpgamap Acq::roll: AUTO roll timebase) running -> Scan, stopped -> Stop.
-    pub fn of(stopped: bool, single: bool, auto_sweep: bool, triggered: bool, roll: bool) -> Status {
+    pub fn of(
+        stopped: bool,
+        single: bool,
+        auto_sweep: bool,
+        triggered: bool,
+        roll: bool,
+    ) -> Status {
         if stopped {
             Status::Stop
         } else if roll {

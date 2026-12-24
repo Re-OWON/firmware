@@ -31,24 +31,26 @@
 // Kept here on purpose: `upgrade_record` stays in settings although only fw/src/status_page.rs uses
 // it; moving it to fw would drop its host tests, and a new crate is not worth its 60 code lines.
 
-pub mod crash_count;
 pub mod calib;
+pub mod crash_count;
 pub mod nref;
 pub mod table;
 pub mod update_file;
 pub mod upgrade_record;
 
-use fat::{Disk, Entry, Sector, Volume, SECTOR};
+use fat::{Disk, Entry, SECTOR, Sector, Volume};
+use scope_core::acq::Sweep;
+use scope_core::acq::{Depth, Slope, TIMEBASES};
+use scope_core::acq::{
+    SerialValue, SerialWord, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, TrigQual,
+};
 use scope_core::crc::crc32;
+use scope_core::fe::{Channel, Coupling, POS_SPAN, RANGE_MAX, RANGE_MIN};
+pub use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
 pub use scope_core::phase::PhaseKey;
 use scope_core::phase::Stored;
-use scope_core::acq::{Depth, Slope, TIMEBASES};
-use scope_core::fe::{Channel, Coupling, POS_SPAN, RANGE_MAX, RANGE_MIN};
-use scope_core::start::Setup;
 use scope_core::selfcal::Correction;
-use scope_core::acq::Sweep;
-pub use scope_core::gen_settings::{GenSaved, GEN_SAVED_LEN};
-use scope_core::acq::{SerialValue, SerialWord, TrigKind, TrigQual, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES};
+use scope_core::start::Setup;
 
 pub const DIR: &str = "SYSTEM";
 pub const PATH: &str = "SYSTEM/NSETUP.BIN";
@@ -359,7 +361,9 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
             Coupling::Gnd => 2,
         };
         o[2] = ch.range;
-        o[3..5].copy_from_slice(&(ch.pos.clamp(i16::MIN as i32, i16::MAX as i32) as i16).to_le_bytes());
+        o[3..5].copy_from_slice(
+            &(ch.pos.clamp(i16::MIN as i32, i16::MAX as i32) as i16).to_le_bytes(),
+        );
         o[5] = s.bw_limit[i] as u8;
     }
     out[12] = s.tb;
@@ -377,7 +381,9 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
         Slope::Falling => 1,
     };
     out[16] = s.sweep as u8;
-    out[17..19].copy_from_slice(&(s.trig_level_px.clamp(i16::MIN as i32, i16::MAX as i32) as i16).to_le_bytes());
+    out[17..19].copy_from_slice(
+        &(s.trig_level_px.clamp(i16::MIN as i32, i16::MAX as i32) as i16).to_le_bytes(),
+    );
     out[19..27].copy_from_slice(&s.h_pos_ps.to_le_bytes());
     out[27] = s.trig_ac as u8;
     let q = s.trig_qual;
@@ -445,10 +451,23 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     s.h_pos_ps = i64::from_le_bytes(b[19..27].try_into().unwrap());
     s.trig_ac = flag(b[27])?;
     let serial = u16::from_le_bytes([b[33], b[34]]);
-    if b[28] > TrigKind::Serial as u8 || serial > 0xFFF || b[30] as usize >= TRIG_TIMES || b[31] as usize >= TRIG_BANDS || b[32] as usize >= TRIG_HOLDOFFS {
+    if b[28] > TrigKind::Serial as u8
+        || serial > 0xFFF
+        || b[30] as usize >= TRIG_TIMES
+        || b[31] as usize >= TRIG_BANDS
+        || b[32] as usize >= TRIG_HOLDOFFS
+    {
         return None;
     }
-    s.trig_qual = TrigQual { kind: TrigKind::from_index(b[28]), shorter: flag(b[29])?, time: b[30], band: b[31], holdoff: b[32], serial_word: SerialWord::ZERO }.with_serial(SerialValue { id: serial as u32, ..SerialValue::default() }, 0);
+    s.trig_qual = TrigQual {
+        kind: TrigKind::from_index(b[28]),
+        shorter: flag(b[29])?,
+        time: b[30],
+        band: b[31],
+        holdoff: b[32],
+        serial_word: SerialWord::ZERO,
+    }
+    .with_serial(SerialValue { id: serial as u32, ..SerialValue::default() }, 0);
     Some(s)
 }
 
@@ -505,7 +524,15 @@ fn widen_slots<const M: usize>(out: &mut Sector, old: usize, defaults: &[u8; M])
 /// One copy: the record, then 0xFF to the cluster end. A record that does not fit one cluster is a compile error.
 /// `master` = `master_crc` of this unit: the self-cal block is bound to it. `defaults` = the menu values of a factory
 /// state: kept slots of a record stored with fewer menu values (see `widen_slots`) take them for the appended values.
-pub fn encode<const M: usize>(s: &Saved<M>, op: &SlotOp<M>, keep_slots: bool, seq: u32, master: u32, defaults: &[u8; M], out: &mut Sector) {
+pub fn encode<const M: usize>(
+    s: &Saved<M>,
+    op: &SlotOp<M>,
+    keep_slots: bool,
+    seq: u32,
+    master: u32,
+    defaults: &[u8; M],
+    out: &mut Sector,
+) {
     const { assert!(record_len(M) + 4 <= CAL_AT && M <= u16::MAX as usize) }
     let n = record_len(M);
     let l = state_len(M);
@@ -575,7 +602,10 @@ pub fn check<const M: usize>(b: &Sector) -> Option<u32> {
     let l = state_len(m);
     for i in 0..1 + SLOTS {
         let used = i == 0 || b[12] & (1 << (i - 1)) != 0;
-        if used && decode_setup(b[HEADER + i * l..HEADER + i * l + SETUP_LEN].try_into().unwrap()).is_none() {
+        if used
+            && decode_setup(b[HEADER + i * l..HEADER + i * l + SETUP_LEN].try_into().unwrap())
+                .is_none()
+        {
             return None;
         }
     }
@@ -585,7 +615,12 @@ pub fn check<const M: usize>(b: &Sector) -> Option<u32> {
 /// Decode a copy into `out` (written only when the copy is valid, see `check`); returns its seq. In place: the fw
 /// stack guard allows no frame > 1 KB and a Saved is ~0.7 KB. `master` = `master_crc` of this unit (see `get_cal`).
 /// `defaults` = the menu values past the copy's stored count.
-pub fn decode_into<const M: usize>(b: &Sector, master: u32, defaults: &[u8; M], out: &mut Saved<M>) -> Option<u32> {
+pub fn decode_into<const M: usize>(
+    b: &Sector,
+    master: u32,
+    defaults: &[u8; M],
+    out: &mut Saved<M>,
+) -> Option<u32> {
     let seq = check::<M>(b)?;
     out.current = get_state(&b[HEADER..HEADER + state_len(stored_m(b))], defaults)?;
     out.selfcal = get_cal(b, master);
@@ -699,8 +734,10 @@ fn put_gn(g: &GenSaved, out: &mut [u8]) {
 /// The generator state block of a copy (None: absent, torn or foreign).
 pub fn get_gn(b: &Sector) -> Option<GenSaved> {
     let blk = &b[GN_AT..GN_AT + GN_LEN];
-    (blk[0..4] == GN_MAGIC && u32::from_le_bytes(blk[GN_PAYLOAD..].try_into().unwrap()) == crc32(0, &blk[..GN_PAYLOAD]))
-        .then(|| blk[4..GN_PAYLOAD].try_into().unwrap())
+    (blk[0..4] == GN_MAGIC
+        && u32::from_le_bytes(blk[GN_PAYLOAD..].try_into().unwrap())
+            == crc32(0, &blk[..GN_PAYLOAD]))
+    .then(|| blk[4..GN_PAYLOAD].try_into().unwrap())
 }
 
 /// The capture phases the sampling clock has: a stored phase of this value or more cannot come from a scan (the
@@ -712,16 +749,19 @@ pub const PHASE_PERIOD: u8 = 64;
 pub fn get_ph(b: &Sector) -> Option<CapPhase> {
     let blk = &b[PH_AT..PH_AT + PH_LEN];
     let u = |i: usize| u16::from_le_bytes([blk[i], blk[i + 1]]);
-    (blk[0..4] == PH_MAGIC && u32::from_le_bytes(blk[PH_PAYLOAD..].try_into().unwrap()) == crc32(0, &blk[..PH_PAYLOAD]))
-        .then(|| CapPhase { key: PhaseKey { image: u(4), build: u(6), kind: u(8) }, phase: blk[10] })
-        .filter(|p| p.phase < PHASE_PERIOD)
+    (blk[0..4] == PH_MAGIC
+        && u32::from_le_bytes(blk[PH_PAYLOAD..].try_into().unwrap())
+            == crc32(0, &blk[..PH_PAYLOAD]))
+    .then(|| CapPhase { key: PhaseKey { image: u(4), build: u(6), kind: u(8) }, phase: blk[10] })
+    .filter(|p| p.phase < PHASE_PERIOD)
 }
 
 /// The generator zero trim block of a copy (None: absent, torn or foreign).
 pub fn get_gz(b: &Sector) -> Option<i16> {
     let blk = &b[GZ_AT..GZ_AT + GZ_LEN];
-    (blk[0..4] == GZ_MAGIC && u32::from_le_bytes(blk[6..].try_into().unwrap()) == crc32(0, &blk[..6]))
-        .then(|| i16::from_le_bytes([blk[4], blk[5]]))
+    (blk[0..4] == GZ_MAGIC
+        && u32::from_le_bytes(blk[6..].try_into().unwrap()) == crc32(0, &blk[..6]))
+    .then(|| i16::from_le_bytes([blk[4], blk[5]]))
 }
 
 /// The self-cal block of a copy, with the BW and ADC halves blocks of the same copy (absent or torn: bw_on zero, see BW_AT; halves not measured, see AD_AT). None:
@@ -729,8 +769,12 @@ pub fn get_gz(b: &Sector) -> Option<i16> {
 /// unit): no correction, Self-cal must be re-run (the settings record itself is unaffected).
 pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
     let blk = &b[CAL2_AT..CAL2_AT + CAL2_LEN];
-    let crc_ok = u32::from_le_bytes(blk[CAL2_HEAD + CAL_PAYLOAD..].try_into().unwrap()) == crc32(0, &blk[..CAL2_HEAD + CAL_PAYLOAD]);
-    if blk[0..4] != CAL2_MAGIC || !crc_ok || u32::from_le_bytes(blk[4..CAL2_HEAD].try_into().unwrap()) != master {
+    let crc_ok = u32::from_le_bytes(blk[CAL2_HEAD + CAL_PAYLOAD..].try_into().unwrap())
+        == crc32(0, &blk[..CAL2_HEAD + CAL_PAYLOAD]);
+    if blk[0..4] != CAL2_MAGIC
+        || !crc_ok
+        || u32::from_le_bytes(blk[4..CAL2_HEAD].try_into().unwrap()) != master
+    {
         return None;
     }
     let mut c = scope_core::selfcal::ZERO;
@@ -740,7 +784,10 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
         o += 2;
     }
     let bw = &b[BW_AT..BW_AT + BW_LEN];
-    if bw[0..4] == BW_MAGIC && u32::from_le_bytes(bw[4 + BW_PAYLOAD..].try_into().unwrap()) == crc32(0, &bw[..4 + BW_PAYLOAD]) {
+    if bw[0..4] == BW_MAGIC
+        && u32::from_le_bytes(bw[4 + BW_PAYLOAD..].try_into().unwrap())
+            == crc32(0, &bw[..4 + BW_PAYLOAD])
+    {
         let mut o = 4;
         for v in c.bw_on.iter_mut().flatten() {
             *v = i16::from_le_bytes([bw[o], bw[o + 1]]);
@@ -748,7 +795,10 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
         }
     }
     let ad = &b[AD_AT..AD_AT + AD_LEN];
-    if ad[0..4] == AD_MAGIC && u32::from_le_bytes(ad[4 + AD_PAYLOAD..].try_into().unwrap()) == crc32(0, &ad[..4 + AD_PAYLOAD]) {
+    if ad[0..4] == AD_MAGIC
+        && u32::from_le_bytes(ad[4 + AD_PAYLOAD..].try_into().unwrap())
+            == crc32(0, &ad[..4 + AD_PAYLOAD])
+    {
         for (o, h) in ad[4..4 + AD_PAYLOAD].chunks_exact(4).zip(&mut c.halves) {
             h.gain = i16::from_le_bytes([o[0], o[1]]);
             h.trim = i16::from_le_bytes([o[2], o[3]]);
@@ -763,8 +813,20 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
 }
 
 /// By value (host tests, tools): (seq, content) of a valid copy.
-pub fn decode<const M: usize>(b: &Sector, master: u32, defaults: &[u8; M]) -> Option<(u32, Saved<M>)> {
-    let mut out = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+pub fn decode<const M: usize>(
+    b: &Sector,
+    master: u32,
+    defaults: &[u8; M],
+) -> Option<(u32, Saved<M>)> {
+    let mut out = Saved {
+        current: State { setup: Setup::default(), menu: [0; M], measures: 0 },
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     decode_into(b, master, defaults, &mut out).map(|seq| (seq, out))
 }
 
@@ -823,17 +885,22 @@ pub struct Store {
 /// with the self-cal (SCA2 + SCBW + ADHV + SCMC), gen zero, ADC halves gain, capture phase and generator state blocks (a correction-only change is written too) without their own CRCs (a CRC-32 over
 /// data + its CRC is a constant residue: every valid block would hash the same).
 fn content_crc(copy: &Sector, n: usize) -> u32 {
-    crc32(0, &copy[12..n]) ^ crc32(0, &copy[CAL2_AT..CAL2_AT + CAL2_HEAD + CAL_PAYLOAD]).rotate_left(7) ^ crc32(0, &copy[GZ_AT..GZ_AT + 6]).rotate_left(13)
-        ^ crc32(0, &copy[PH_AT..PH_AT + PH_PAYLOAD]).rotate_left(19) ^ crc32(0, &copy[BW_AT..BW_AT + 4 + BW_PAYLOAD]).rotate_left(23)
-        ^ crc32(0, &copy[GN_AT..GN_AT + GN_PAYLOAD]).rotate_left(29) ^ crc32(0, &copy[AD_AT..AD_AT + 4 + AD_PAYLOAD]).rotate_left(3)
-        ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11) ^ crc32(0, &copy[HG_AT..HG_AT + HG_PAYLOAD]).rotate_left(17)
+    crc32(0, &copy[12..n])
+        ^ crc32(0, &copy[CAL2_AT..CAL2_AT + CAL2_HEAD + CAL_PAYLOAD]).rotate_left(7)
+        ^ crc32(0, &copy[GZ_AT..GZ_AT + 6]).rotate_left(13)
+        ^ crc32(0, &copy[PH_AT..PH_AT + PH_PAYLOAD]).rotate_left(19)
+        ^ crc32(0, &copy[BW_AT..BW_AT + 4 + BW_PAYLOAD]).rotate_left(23)
+        ^ crc32(0, &copy[GN_AT..GN_AT + GN_PAYLOAD]).rotate_left(29)
+        ^ crc32(0, &copy[AD_AT..AD_AT + 4 + AD_PAYLOAD]).rotate_left(3)
+        ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11)
+        ^ crc32(0, &copy[HG_AT..HG_AT + HG_PAYLOAD]).rotate_left(17)
 }
 
 /// The fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN, CALIB.BIN, TABLE.BIN): one open (mount, find, create at boot) and one
 /// refind (the host changed the drive), shared by `Store`, `nref::RefStore`, `calib::keep` and `table::keep`.
 pub(crate) mod fixed_file {
-    use super::{Error, DIR};
-    use fat::{Disk, Entry, Sector, Volume, SECTOR};
+    use super::{DIR, Error};
+    use fat::{Disk, Entry, SECTOR, Sector, Volume};
 
     /// What `open` does with an absent file: nothing, or make it and fill it. The value is the fill byte.
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -890,7 +957,12 @@ pub(crate) mod fixed_file {
     }
 
     /// Mount again (into `vol`) and find the file (the host changed the drive over USB); never creates it.
-    pub(crate) fn refind<D: Disk>(vol: &mut Volume, disk: &mut D, path: &str, len: u32) -> Result<Entry, Error<D::Error>> {
+    pub(crate) fn refind<D: Disk>(
+        vol: &mut Volume,
+        disk: &mut D,
+        path: &str,
+        len: u32,
+    ) -> Result<Entry, Error<D::Error>> {
         *vol = Volume::mount(disk)?;
         let e = vol.lookup(disk, path)?.ok_or(Error::Fat(fat::Error::NotFound))?;
         if !usable(&e, len) {
@@ -932,7 +1004,14 @@ impl Store {
         master: u32,
         out: &mut Saved<M>,
     ) -> Result<(Store, Found), Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, COPIES * SECTOR as u32, fixed_file::Create::zeros(create))?;
+        let (vol, entry) = fixed_file::open(
+            disk,
+            buf,
+            PATH,
+            NAME,
+            COPIES * SECTOR as u32,
+            fixed_file::Create::zeros(create),
+        )?;
         let mut store = Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master };
         let found = store.scan(disk, buf, Some(out))?;
         Ok((store, found))
@@ -941,7 +1020,12 @@ impl Store {
     /// Read both copies: seq/next/last from the newest valid one (decoded into `out` when given); `Found::Loaded` = one found.
     /// Nothing valid: seq 0, next = copy A, last None.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    fn scan<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector, mut out: Option<&mut Saved<M>>) -> Result<Found, Error<D::Error>> {
+    fn scan<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        mut out: Option<&mut Saved<M>>,
+    ) -> Result<Found, Error<D::Error>> {
         (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
         let mut found = false;
         // for the result without a valid copy, bits: 0 = a copy with a nonzero first 4 bytes, 1 = a copy with the magic of
@@ -965,9 +1049,15 @@ impl Store {
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 newest(&mut raw, seq, i);
                 newest_cal(&mut cal, seq, buf, self.master);
-                if let Some(g) = get_gz(buf) { newest(&mut gz, seq, g); }
-                if let Some(g) = get_hg(buf) { newest(&mut hg, seq, g); }
-                if let Some(p) = get_ph(buf) { newest(&mut ph, seq, p); }
+                if let Some(g) = get_gz(buf) {
+                    newest(&mut gz, seq, g);
+                }
+                if let Some(g) = get_hg(buf) {
+                    newest(&mut hg, seq, g);
+                }
+                if let Some(p) = get_ph(buf) {
+                    newest(&mut ph, seq, p);
+                }
             }
             if let Some(seq) = check::<M>(buf) {
                 if !found || newer(seq, self.seq) {
@@ -1015,9 +1105,17 @@ impl Store {
     /// Every write re-checks the file on the drive (fat::Volume::write_cluster: volume, path, entry, chain); after a
     /// host change the file is found again and both headers re-read, so the record continues from the highest seq on
     /// the drive (a restored file with a higher seq must not win over this newer save).
-    pub fn save<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector, defaults: &[u8; M], s: &Saved<M>, op: &SlotOp<M>) -> Result<bool, Error<D::Error>> {
+    pub fn save<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        defaults: &[u8; M],
+        s: &Saved<M>,
+        op: &SlotOp<M>,
+    ) -> Result<bool, Error<D::Error>> {
         let keep = self.read_valid::<D, M>(disk, buf)?;
-        if !Self::encode_checked(s, op, keep, self.seq.wrapping_add(1), self.master, defaults, buf)? {
+        if !Self::encode_checked(s, op, keep, self.seq.wrapping_add(1), self.master, defaults, buf)?
+        {
             return Err(Error::Invalid);
         }
         let mut crc = content_crc(buf, record_len(M));
@@ -1029,7 +1127,15 @@ impl Store {
                 // The host changed the drive over USB: find the file again (never create it while USB runs).
                 self.refind::<D, M>(disk, buf)?;
                 let keep = self.read_valid::<D, M>(disk, buf)?;
-                Self::encode_checked(s, op, keep, self.seq.wrapping_add(1), self.master, defaults, buf)?;
+                Self::encode_checked(
+                    s,
+                    op,
+                    keep,
+                    self.seq.wrapping_add(1),
+                    self.master,
+                    defaults,
+                    buf,
+                )?;
                 crc = content_crc(buf, record_len(M));
                 if self.last == Some(crc) {
                     return Ok(false);
@@ -1048,14 +1154,26 @@ impl Store {
     /// Encode `s` with `seq` into `buf`; false when the result fails `check` (never write a record that a
     /// load would reject).
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    fn encode_checked<E, const M: usize>(s: &Saved<M>, op: &SlotOp<M>, keep: bool, seq: u32, master: u32, defaults: &[u8; M], buf: &mut Sector) -> Result<bool, Error<E>> {
+    fn encode_checked<E, const M: usize>(
+        s: &Saved<M>,
+        op: &SlotOp<M>,
+        keep: bool,
+        seq: u32,
+        master: u32,
+        defaults: &[u8; M],
+        buf: &mut Sector,
+    ) -> Result<bool, Error<E>> {
         encode(s, op, keep, seq, master, defaults, buf);
         Ok(check::<M>(buf).is_some())
     }
 
     /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan both copies.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    fn refind<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector) -> Result<(), Error<D::Error>> {
+    fn refind<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+    ) -> Result<(), Error<D::Error>> {
         self.entry = fixed_file::refind(&mut self.vol, disk, PATH, COPIES * SECTOR as u32)?;
         self.scan::<D, M>(disk, buf, None)?;
         Ok(())
@@ -1065,7 +1183,11 @@ impl Store {
     /// check any more (the host changed the file) -> find the file again and re-scan once, so a
     /// save never drops S1..S8 by mistake.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    fn read_valid<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector) -> Result<bool, Error<D::Error>> {
+    fn read_valid<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+    ) -> Result<bool, Error<D::Error>> {
         for attempt in 0..2 {
             let Some(i) = self.valid else {
                 return Ok(false);
@@ -1082,8 +1204,18 @@ impl Store {
     }
 
     /// Recall: slot i (0 = S1) from the newest valid copy on the drive; None = empty or no valid record.
-    pub fn load_slot<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector, defaults: &[u8; M], i: usize) -> Result<Option<State<M>>, Error<D::Error>> {
-        Ok(if self.read_valid::<D, M>(disk, buf)? { decode_slot::<M>(buf, defaults, i) } else { None })
+    pub fn load_slot<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        defaults: &[u8; M],
+        i: usize,
+    ) -> Result<Option<State<M>>, Error<D::Error>> {
+        Ok(if self.read_valid::<D, M>(disk, buf)? {
+            decode_slot::<M>(buf, defaults, i)
+        } else {
+            None
+        })
     }
 }
 

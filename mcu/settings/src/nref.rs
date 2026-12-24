@@ -4,10 +4,10 @@
 //! `RefStore::open(.., create = true)` at boot before USB starts (zero clusters = every slot
 //! empty); afterwards only in-place cluster rewrites, re-checked against a host change
 //! (Error::Changed -> one remount + lookup, never a create).
-use fat::{Disk, Entry, Sector, Volume, SECTOR};
-use scope_core::refwave::{self, Info, Stale, SLOTS};
+use fat::{Disk, Entry, SECTOR, Sector, Volume};
+use scope_core::refwave::{self, Info, SLOTS, Stale};
 
-use crate::{fixed_file, Error};
+use crate::{Error, fixed_file};
 
 pub const PATH: &str = "SYSTEM/NREF.BIN";
 const NAME: &str = "NREF.BIN";
@@ -24,8 +24,19 @@ impl RefStore {
     /// Mount the drive and open SYSTEM/NREF.BIN; with `create` (boot, before USB starts only) make SYSTEM and the file
     /// when absent (every cluster zeroed = every slot empty). A file of another size or a directory = BadFile (never
     /// written).
-    pub fn open<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<RefStore, Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, (SLOTS * SECTOR) as u32, fixed_file::Create::zeros(create))?;
+    pub fn open<D: Disk>(
+        disk: &mut D,
+        buf: &mut Sector,
+        create: bool,
+    ) -> Result<RefStore, Error<D::Error>> {
+        let (vol, entry) = fixed_file::open(
+            disk,
+            buf,
+            PATH,
+            NAME,
+            (SLOTS * SECTOR) as u32,
+            fixed_file::Create::zeros(create),
+        )?;
         Ok(RefStore { vol, entry })
     }
 
@@ -37,7 +48,12 @@ impl RefStore {
 
     /// Write `record` (an encoded refwave record, refwave::encode) as slot `slot` (0 = R1): one in-place cluster
     /// rewrite; a host change -> find the file again once and retry.
-    pub fn save_slot<D: Disk>(&mut self, disk: &mut D, record: &Sector, slot: usize) -> Result<(), Error<D::Error>> {
+    pub fn save_slot<D: Disk>(
+        &mut self,
+        disk: &mut D,
+        record: &Sector,
+        slot: usize,
+    ) -> Result<(), Error<D::Error>> {
         if slot >= SLOTS {
             return Err(Error::Invalid);
         }
@@ -53,7 +69,12 @@ impl RefStore {
 
     /// Read slot `slot` into `buf` and classify it: Ok(info) = a valid record (its words in `buf`, refwave::words),
     /// Err(why) = no record (`Stale`). The file is re-checked first (a host change -> find it again once).
-    pub fn load_slot<D: Disk>(&mut self, disk: &mut D, buf: &mut Sector, slot: usize) -> Result<Result<Info, Stale>, Error<D::Error>> {
+    pub fn load_slot<D: Disk>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        slot: usize,
+    ) -> Result<Result<Info, Stale>, Error<D::Error>> {
         if slot >= SLOTS {
             return Ok(Err(Stale::Empty));
         }

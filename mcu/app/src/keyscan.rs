@@ -34,7 +34,10 @@ impl Debounce {
             return None;
         }
         self.scans = self.scans.saturating_add(1);
-        if word == self.word || self.scans < MIN_SCANS || now_ms.wrapping_sub(self.first_ms) < DEBOUNCE_MS {
+        if word == self.word
+            || self.scans < MIN_SCANS
+            || now_ms.wrapping_sub(self.first_ms) < DEBOUNCE_MS
+        {
             return None;
         }
         self.word = word;
@@ -44,8 +47,8 @@ impl Debounce {
 
 /// Key word table (index = key code; 0 = idle).
 const KEY_PATTERNS: [u16; 21] = [
-    0x3FF, 0x37B, 0x3BB, 0x3DB, 0x3EB, 0x377, 0x3B7, 0x3D7, 0x3E7, 0x2FF, 0x1FF, 0x3BE, 0x3BD, 0x37E, 0x3DE, 0x3EE, 0x3ED,
-    0x37D, 0x3DD, 0x35E, 0x3BC,
+    0x3FF, 0x37B, 0x3BB, 0x3DB, 0x3EB, 0x377, 0x3B7, 0x3D7, 0x3E7, 0x2FF, 0x1FF, 0x3BE, 0x3BD,
+    0x37E, 0x3DE, 0x3EE, 0x3ED, 0x37D, 0x3DD, 0x35E, 0x3BC,
 ];
 
 /// Key word -> key code (its index in the table), None = unknown pattern.
@@ -56,14 +59,21 @@ pub fn decode(word: u16) -> Option<u8> {
 /// corrected by the user). Codes 19/20 = the two-key chords: 0x35E = Left 0x37E & Right 0x3DE, 0x3BC = Up 0x3BE & Down 0x3BD.
 fn menu_key(code: u8) -> Option<ui::menu::Key> {
     use ui::menu::Key::*;
-    const KEYS: [ui::menu::Key; 20] = [F1, F2, F3, F4, Mode, Chan, Hor, Return, System, Save, Up, Down, Left, Right, Measure, Auto, Trigger, RunStop, LeftRight, UpDown];
+    const KEYS: [ui::menu::Key; 20] = [
+        F1, F2, F3, F4, Mode, Chan, Hor, Return, System, Save, Up, Down, Left, Right, Measure,
+        Auto, Trigger, RunStop, LeftRight, UpDown,
+    ];
     KEYS.get(usize::from(code).checked_sub(1)?).copied()
 }
 /// The `Held` input of the per-pass keyrep update: the debounced scan, or while a console
 /// `KEY <name> HOLD <ms>` is active that key instead (physical keys idle). Not inlined: main's
 /// inlining budget is tight (stack-frame margin).
 #[inline(never)]
-pub fn held(code: Option<u8>, hold: &crate::keyrep::ConsoleHold, now_ms: u32) -> crate::keyrep::Held {
+pub fn held(
+    code: Option<u8>,
+    hold: &crate::keyrep::ConsoleHold,
+    now_ms: u32,
+) -> crate::keyrep::Held {
     use crate::keyrep::Held;
     let scanned = match code {
         Some(0) => Held::Idle,
@@ -102,7 +112,8 @@ mod tests {
                     }
                     _ => {
                         let cols_down = down(t);
-                        let word = (if rows_down { 0x30B } else { 0x30F }) | (if cols_down { 0x0E0 } else { 0x0F0 });
+                        let word = (if rows_down { 0x30B } else { 0x30F })
+                            | (if cols_down { 0x0E0 } else { 0x0F0 });
                         let was = d.word;
                         if d.scan(word, t) == Some(F4) && was == IDLE {
                             presses.push(t);

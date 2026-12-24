@@ -13,7 +13,10 @@ impl crate::WriteRegs for AcqRegs {
         bus.set(regs::CH_ENABLE, self.ch_enable);
         regs::SAMPLE_RELOAD.write(bus, self.v3_sample_reload());
         bus.set(regs::INTERLEAVE, self.interleave as u16);
-        bus.set(regs::PEAK, regs::peak::pack(self.mode.is_peak() as u16, self.hires_log2() as u16, self.lp as u16)); // [0] peak, [4:1] hires_log2, [7:5] acq_lp
+        bus.set(
+            regs::PEAK,
+            regs::peak::pack(self.mode.is_peak() as u16, self.hires_log2() as u16, self.lp as u16),
+        ); // [0] peak, [4:1] hires_log2, [7:5] acq_lp
         bus.set(regs::SEQUENCE, u16::from(self.seg_log2 > 0));
         bus.set(regs::RING_LOG2, u16::from(self.ring_log2()));
         bus.set(regs::PRE, self.pre);
@@ -31,13 +34,15 @@ impl crate::WriteRegs for TrigRegs {
     /// other channel as the clock with the same thresholds (DECISION: one trigger level; the clock channel has its own
     /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
     fn write<B: Bus>(&self, bus: &mut B) {
-        let serial = (regs::trig_type::TYPE.get(self.kind) == crate::serial_rows::TRIG_TYPE_SERIAL as u16)
+        let serial = (regs::trig_type::TYPE.get(self.kind)
+            == crate::serial_rows::TRIG_TYPE_SERIAL as u16)
             .then(|| crate::serial_rows::trigger_rows(self.serial.opts(), self.serial.value()));
         let source = serial.map_or(self.source, |r| r.source_ch2 as u16);
         let ch = usize::from(source == 1);
         bus.set(regs::TRIG_HI_CH[ch], self.hi);
         bus.set(regs::TRIG_LO_CH[ch], self.lo);
-        if serial.is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != crate::serial_rows::MODE_ASYNC) {
+        if serial.is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != crate::serial_rows::MODE_ASYNC)
+        {
             bus.set(regs::TRIG_HI_CH[1 - ch], self.hi);
             bus.set(regs::TRIG_LO_CH[1 - ch], self.lo);
         }
@@ -71,8 +76,12 @@ mod tests {
 
     /// The nine writes of `write_serial`: pattern and mask words from 0x40 on, then the config.
     fn serial_writes(r: &crate::serial_rows::SerialRows) -> std::vec::Vec<(u8, u16)> {
-        let words = |row: u8, value: u64| (0..4u8).map(move |k| (row + k, (value >> (16 * k)) as u16));
-        words(addr::SER_PATTERN_0, r.pattern).chain(words(addr::SER_MASK_0, r.mask)).chain([(addr::SER_CFG, r.cfg)]).collect()
+        let words =
+            |row: u8, value: u64| (0..4u8).map(move |k| (row + k, (value >> (16 * k)) as u16));
+        words(addr::SER_PATTERN_0, r.pattern)
+            .chain(words(addr::SER_MASK_0, r.mask))
+            .chain([(addr::SER_CFG, r.cfg)])
+            .collect()
     }
 
     /// Deep-depth K64 = the rule with one channel, SINGLE (INTERLEAVE 1: 250 MSa/s interleave or
@@ -84,22 +93,49 @@ mod tests {
         let mut most = 0;
         for tb in 0..TIMEBASES as u8 {
             for ch_on in [[true, false], [false, true]] {
-                let a = Acq { tb, depth: Depth::K64, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+                let a = Acq {
+                    tb,
+                    depth: Depth::K64,
+                    ch_on,
+                    mode: AcqMode::Sample,
+                    split: 0,
+                    seg_choice: 0,
+                    lp: 0,
+                };
                 let r = a.regs();
                 assert_eq!(a.rate_index(), fit_rate_index(65536, tb as usize, true), "{a:?}");
                 assert!(r.interleave && !r.mode.is_peak(), "{a:?}");
-                assert_eq!((r.samples, r.ring_log2(), r.pre, r.post), (65536, 0, 16384, 16383), "{a:?}");
+                assert_eq!(
+                    (r.samples, r.ring_log2(), r.pre, r.post),
+                    (65536, 0, 16384, 16383),
+                    "{a:?}"
+                );
                 assert_eq!(crate::window::Fmt::of(&a), crate::window::Fmt::Single, "{a:?}");
-                let on_screen = 12 * tb_ns(a.tb_index()) as u128 * a.rate_milli_sps() as u128 / 1_000_000_000_000;
+                let on_screen = 12 * tb_ns(a.tb_index()) as u128 * a.rate_milli_sps() as u128
+                    / 1_000_000_000_000;
                 assert!(on_screen <= 60_000, "{a:?}: {on_screen}");
                 most = most.max(on_screen);
             }
         }
         assert_eq!(most, 60_000);
         // 20 us/div = 250 MSa/s interleave (reload 0), 1 ms/div = 5 MSa/s packed SINGLE (reload 24)
-        let at = |tb| Acq { tb, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
-        assert_eq!((at(11).rate_milli_sps(), at(11).regs().v3_sample_reload()), (250_000_000_000, 0));
-        assert_eq!((at(16).rate_milli_sps(), at(16).regs().v3_sample_reload()), (5_000_000_000, 24));
+        let at = |tb| Acq {
+            tb,
+            depth: Depth::K64,
+            ch_on: [true, false],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
+        assert_eq!(
+            (at(11).rate_milli_sps(), at(11).regs().v3_sample_reload()),
+            (250_000_000_000, 0)
+        );
+        assert_eq!(
+            (at(16).rate_milli_sps(), at(16).regs().v3_sample_reload()),
+            (5_000_000_000, 24)
+        );
     }
 
     /// The deep predicate over every depth x Peak x channel count x timebase: a record is deep when it does not fit half
@@ -112,7 +148,15 @@ mod tests {
             for peak in [false, true] {
                 for ch_on in [[true, true], [true, false], [false, true], [false, false]] {
                     for tb in 0..TIMEBASES as u8 {
-                        let a = Acq { tb, depth, ch_on, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, split: 0, seg_choice: 0, lp: 0 };
+                        let a = Acq {
+                            tb,
+                            depth,
+                            ch_on,
+                            mode: if peak { AcqMode::Peak } else { AcqMode::Sample },
+                            split: 0,
+                            seg_choice: 0,
+                            lp: 0,
+                        };
                         let r = a.regs();
                         let want = match depth {
                             Depth::K4 | Depth::K8 | Depth::S8K | Depth::S16K => false,
@@ -134,7 +178,15 @@ mod tests {
     #[test]
     fn peak_trig_sample_is_the_sample_domain_one() {
         for depth in [Depth::K4, Depth::K8, Depth::K32] {
-            let a = Acq { tb: 15, depth, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+            let a = Acq {
+                tb: 15,
+                depth,
+                ch_on: [true, true],
+                mode: AcqMode::Peak,
+                split: 0,
+                seg_choice: 0,
+                lp: 0,
+            };
             assert!(a.peak_active(), "{a:?}");
             assert_eq!(a.sample_dom(), 2);
             assert_eq!(a.trig_sample(), depth.samples() as i32 / 2, "{a:?}");
@@ -142,12 +194,35 @@ mod tests {
             assert_eq!((s.sample_dom(), s.trig_sample()), (1, depth.samples() as i32 / 2), "{s:?}");
         }
         // Peak chosen where inactive (5 ns/div: INTERP, interleave) = the Sample record
-        let fast = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
-        assert_eq!((fast.peak_active(), fast.regs().mode.is_peak(), fast.sample_dom()), (false, false, 2));
-        let k4 = Acq { tb: 15, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+        let fast = Acq {
+            tb: 0,
+            depth: Depth::K4,
+            ch_on: [true, false],
+            mode: AcqMode::Peak,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
+        assert_eq!(
+            (fast.peak_active(), fast.regs().mode.is_peak(), fast.sample_dom()),
+            (false, false, 2)
+        );
+        let k4 = Acq {
+            tb: 15,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Peak,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         let mut bus = RegFile::default();
         k4.regs().write(&mut bus);
-        assert!(bus.writes().contains(&(0x23, 1)) && bus.writes().contains(&(0x20, 499)), "{:?}", bus.writes());
+        assert!(
+            bus.writes().contains(&(0x23, 1)) && bus.writes().contains(&(0x20, 499)),
+            "{:?}",
+            bus.writes()
+        );
     }
 
     /// The low-pass k goes to row 0x23 [7:5] with every mode (Sample, Peak, HiRes; the other fields
@@ -156,14 +231,31 @@ mod tests {
     fn low_pass_k_is_written_to_bits_7_5() {
         for tb in [3u8, 15, 22] {
             for mode in [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes] {
-                let base = Acq { tb, depth: Depth::K4, ch_on: [true, true], mode, split: 0, seg_choice: 0, lp: 0 };
+                let base = Acq {
+                    tb,
+                    depth: Depth::K4,
+                    ch_on: [true, true],
+                    mode,
+                    split: 0,
+                    seg_choice: 0,
+                    lp: 0,
+                };
                 let word = |a: Acq| {
                     let mut bus = RegFile::default();
                     a.regs().write(&mut bus);
-                    bus.writes().iter().rev().find(|w| w.0 == 0x23).map(|w| w.1).expect("row 0x23 written")
+                    bus.writes()
+                        .iter()
+                        .rev()
+                        .find(|w| w.0 == 0x23)
+                        .map(|w| w.1)
+                        .expect("row 0x23 written")
                 };
                 for k in 0..=4u8 {
-                    assert_eq!(word(Acq { lp: k, ..base }), word(base) | (k as u16) << 5, "tb {tb} {mode:?} k {k}");
+                    assert_eq!(
+                        word(Acq { lp: k, ..base }),
+                        word(base) | (k as u16) << 5,
+                        "tb {tb} {mode:?} k {k}"
+                    );
                 }
             }
         }
@@ -178,18 +270,32 @@ mod tests {
         for tb in 0..TIMEBASES as u8 {
             for ch_on in [[true, false], [true, true]] {
                 for mode in [AcqMode::HiRes, AcqMode::Peak] {
-                    let a = Acq { tb, depth: Depth::K4, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
+                    let a =
+                        Acq { tb, depth: Depth::K4, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
                     let r = a.regs();
                     let interval = r.v3_sample_reload() as u64 + 1;
                     let k = r.hires_log2();
                     assert!(1u64 << k <= interval, "{a:?}: 2^{k} > {interval}");
-                    assert!(mode == AcqMode::Peak || k == 15 || 1u64 << (k + 1) > interval, "{a:?}: k {k} is not the floor of log2 {interval}");
+                    assert!(
+                        mode == AcqMode::Peak || k == 15 || 1u64 << (k + 1) > interval,
+                        "{a:?}: k {k} is not the floor of log2 {interval}"
+                    );
                     assert!(mode == AcqMode::HiRes || k == 0, "{a:?}: Peak writes no HiRes k");
-                    formats[if r.mode.is_peak() { 2 } else if r.interleave { 1 } else { 0 }] = true;
+                    formats[if r.mode.is_peak() {
+                        2
+                    } else if r.interleave {
+                        1
+                    } else {
+                        0
+                    }] = true;
                     nonzero += (k > 0) as u32;
                     let mut bus = RegFile::default();
                     r.write(&mut bus);
-                    assert!(bus.writes().contains(&(0x23, r.mode.is_peak() as u16 | (k as u16) << 1)), "{a:?}: {:?}", bus.writes());
+                    assert!(
+                        bus.writes().contains(&(0x23, r.mode.is_peak() as u16 | (k as u16) << 1)),
+                        "{a:?}: {:?}",
+                        bus.writes()
+                    );
                     // off: row 0x23 = peak alone
                     let off = Acq { mode: AcqMode::Sample, ..a }.regs();
                     assert_eq!(off.hires_log2(), 0, "{a:?}");
@@ -198,36 +304,105 @@ mod tests {
         }
         assert!(formats == [true; 3] && nonzero > 10, "{formats:?} {nonzero}");
         // 125 MSa/s x 2 s/div: the interval is huge, k saturates at 15
-        let slow = Acq { tb: TIMEBASES as u8 - 1, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::HiRes, split: 0, seg_choice: 0, lp: 0 };
+        let slow = Acq {
+            tb: TIMEBASES as u8 - 1,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::HiRes,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         assert_eq!(slow.regs().hires_log2(), 15);
     }
 
     #[test]
     fn acq_write_order() {
         let mut bus = RegFile::default();
-        Acq { tb: 34, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs().write(&mut bus);
+        Acq {
+            tb: 34,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .regs()
+        .write(&mut bus);
         // The record contract: a normal record has two rings in turn (ring_log2 1), whatever its
         // length; the trigger element is one of the 4000: 2000 before it, 1999 after it. reload =
         // 500_000_000 - 1 = 0x1DCD_64FF (low word first, the high word commits), PEAK 0.
         assert_eq!(
             bus.writes(),
-            [(addr::CH_ENABLE, 3), (addr::SAMPLE_RELOAD_LO, 0x64FF), (addr::SAMPLE_RELOAD_HI, 0x1DCD), (addr::INTERLEAVE, 0),
-             (addr::PEAK, 0), (addr::SEQUENCE, 0), (addr::RING_LOG2, 1), (addr::PRE, 2000), (addr::POST, 1999)]
+            [
+                (addr::CH_ENABLE, 3),
+                (addr::SAMPLE_RELOAD_LO, 0x64FF),
+                (addr::SAMPLE_RELOAD_HI, 0x1DCD),
+                (addr::INTERLEAVE, 0),
+                (addr::PEAK, 0),
+                (addr::SEQUENCE, 0),
+                (addr::RING_LOG2, 1),
+                (addr::PRE, 2000),
+                (addr::POST, 1999)
+            ]
         );
     }
 
     #[test]
     fn trig_write_order() {
         let mut bus = RegFile::default();
-        Trig { source: 1, slope: Slope::Rising, sweep: Sweep::Auto, relative: false, level: 0, qual: TrigQual::EDGE }.regs().write(&mut bus);
+        Trig {
+            source: 1,
+            slope: Slope::Rising,
+            sweep: Sweep::Auto,
+            relative: false,
+            level: 0,
+            qual: TrigQual::EDGE,
+        }
+        .regs()
+        .write(&mut bus);
         // edge default: time index 0 = 20 ns = 3 clocks, holdoff off, type 0 last
-        assert_eq!(bus.writes(), [(0x37, 0), (0x38, (-12i16) as u16), (0x34, 0), (0x31, 1), (0x32, 0), (0x33, 0),
-                                  (0x39, 3), (0x3A, 0), (0x3B, 0), (0x3C, 0), (0x3F, 0)]);
+        assert_eq!(
+            bus.writes(),
+            [
+                (0x37, 0),
+                (0x38, (-12i16) as u16),
+                (0x34, 0),
+                (0x31, 1),
+                (0x32, 0),
+                (0x33, 0),
+                (0x39, 3),
+                (0x3A, 0),
+                (0x3B, 0),
+                (0x3C, 0),
+                (0x3F, 0)
+            ]
+        );
         // Pulse width shorter than 20 s (2.5e9 clocks = 0x9502_F900), holdoff 1 us (125 clocks)
         let mut bus = RegFile::default();
-        let qual = TrigQual { kind: TrigKind::Pulse, shorter: true, time: TRIG_TIMES as u8 - 1, band: 0, holdoff: 6, ..TrigQual::EDGE };
-        Trig { source: 0, slope: Slope::Falling, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
-        assert_eq!(bus.writes()[6..], [(0x39, 0xF900), (0x3A, 0x9502), (0x3B, 125), (0x3C, 0), (0x3F, 1 | 8)]);
+        let qual = TrigQual {
+            kind: TrigKind::Pulse,
+            shorter: true,
+            time: TRIG_TIMES as u8 - 1,
+            band: 0,
+            holdoff: 6,
+            ..TrigQual::EDGE
+        };
+        Trig {
+            source: 0,
+            slope: Slope::Falling,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 0,
+            qual,
+        }
+        .regs()
+        .write(&mut bus);
+        assert_eq!(
+            bus.writes()[6..],
+            [(0x39, 0xF900), (0x3A, 0x9502), (0x3B, 125), (0x3C, 0), (0x3F, 1 | 8)]
+        );
     }
 
     /// The serial type writes the decode setup's rows before the type word; the one-lane source / slope /
@@ -249,9 +424,19 @@ mod tests {
         }
         let uart = dm::DEFAULT;
         let sv = |id: u32| crate::serial_rows::SerialValue { id, ..Default::default() };
-        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(sv(0xA7), uart);
+        let qual =
+            TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(sv(0xA7), uart);
         let mut bus = Rec::default();
-        Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
+        Trig {
+            source: 0,
+            slope: Slope::Rising,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 0,
+            qual,
+        }
+        .regs()
+        .write(&mut bus);
         let r = serial_rows(uart, 0xA7);
         let w = &bus.0;
         // a one-frame value: pattern / mask [63:16] are written as 0; the type word follows
@@ -261,22 +446,56 @@ mod tests {
         assert!(w.contains(&(0x39, r.period as u16)) && w.contains(&(0x32, 1))); // falling start edge
         assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4); // one lane: one channel's rows
         let i2c = dm::with_protocol(uart, Protocol::I2c);
-        let qual = qual.with_serial(crate::serial_rows::SerialValue { id: 0x28, rw: Some(false), ..Default::default() }, i2c);
+        let qual = qual.with_serial(
+            crate::serial_rows::SerialValue { id: 0x28, rw: Some(false), ..Default::default() },
+            i2c,
+        );
         let mut bus = Rec::default();
-        Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
-        assert_eq!(bus.0.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 6, "{:?}", bus.0);
+        Trig {
+            source: 0,
+            slope: Slope::Rising,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 0,
+            qual,
+        }
+        .regs()
+        .write(&mut bus);
+        assert_eq!(
+            bus.0.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(),
+            6,
+            "{:?}",
+            bus.0
+        );
         // every other type writes none of the serial rows
         let mut bus = Rec::default();
-        Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual: TrigQual::EDGE }.regs().write(&mut bus);
+        Trig {
+            source: 0,
+            slope: Slope::Rising,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 0,
+            qual: TrigQual::EDGE,
+        }
+        .regs()
+        .write(&mut bus);
         assert!(bus.0.iter().all(|x| !matches!(x.0, addr::SER_PATTERN_0..=addr::SER_CFG)));
         // a long frame: every word carries bits
         let can = dm::with_protocol(uart, Protocol::Can);
-        let v = crate::serial_rows::SerialValue { id: 0x0F83_E0F5, ext: true, data: Some(0x5A), rw: None };
+        let v = crate::serial_rows::SerialValue {
+            id: 0x0F83_E0F5,
+            ext: true,
+            data: Some(0x5A),
+            rw: None,
+        };
         let r = crate::serial_rows::trigger_rows(can, v);
         let mut bus = Rec::default();
         write_serial(&mut bus, &r);
         assert_eq!(bus.0, serial_writes(&r));
-        assert_eq!((r.samples(), regs::ser_cfg::FRAMING.get(r.cfg)), (47, crate::serial_rows::FRAMING_CAN));
+        assert_eq!(
+            (r.samples(), regs::ser_cfg::FRAMING.get(r.cfg)),
+            (47, crate::serial_rows::FRAMING_CAN)
+        );
     }
 
     /// A CAN standard ID writes the CAN framing (0x48 [14:13] = 1).
@@ -297,8 +516,18 @@ mod tests {
         let v = crate::serial_rows::SerialValue { id: 0x100, ..Default::default() };
         let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, can);
         let mut bus = Rec::default();
-        Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
-        let cfg = bus.0.iter().find(|x| x.0 == addr::SER_CFG).expect("a serial start writes ser_cfg").1;
+        Trig {
+            source: 0,
+            slope: Slope::Rising,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 0,
+            qual,
+        }
+        .regs()
+        .write(&mut bus);
+        let cfg =
+            bus.0.iter().find(|x| x.0 == addr::SER_CFG).expect("a serial start writes ser_cfg").1;
         assert_eq!(regs::ser_cfg::FRAMING.get(cfg), crate::serial_rows::FRAMING_CAN);
     }
 
@@ -308,18 +537,43 @@ mod tests {
     fn trig_rows_drive_the_trigger_model() {
         use fpga_model::trigger::{TrigModel, TrigSettings};
         for (shorter, want) in [(false, Some(30)), (true, None)] {
-            let qual = TrigQual { kind: TrigKind::Pulse, shorter, time: 1, band: 0, holdoff: 0, ..TrigQual::EDGE };
+            let qual = TrigQual {
+                kind: TrigKind::Pulse,
+                shorter,
+                time: 1,
+                band: 0,
+                holdoff: 0,
+                ..TrigQual::EDGE
+            };
             let mut bus = RegFile::default();
-            Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
+            Trig {
+                source: 0,
+                slope: Slope::Rising,
+                sweep: Sweep::Normal,
+                relative: false,
+                level: 0,
+                qual,
+            }
+            .regs()
+            .write(&mut bus);
             let w = |a: u8| bus.writes().iter().rev().find(|x| x.0 == a).map(|x| x.1).unwrap_or(0);
-            let s = TrigSettings::from_rows(w(0x3F), (w(0x3A) as u32) << 16 | w(0x39) as u32, (w(0x3C) as u32) << 16 | w(0x3B) as u32,
-                                            w(0x31), w(0x32), [w(0x35), w(0x37)], [w(0x36), w(0x38)], false);
+            let s = TrigSettings::from_rows(
+                w(0x3F),
+                (w(0x3A) as u32) << 16 | w(0x39) as u32,
+                (w(0x3C) as u32) << 16 | w(0x3B) as u32,
+                w(0x31),
+                w(0x32),
+                [w(0x35), w(0x37)],
+                [w(0x36), w(0x38)],
+                false,
+            );
             assert_eq!((s.time, s.kind, s.shorter), (6, 1, shorter));
             let mut m = TrigModel::new();
             let mut ev = None;
             for t in 0..60 {
                 let x = if (20..30).contains(&t) { 50 } else { -50 };
-                if let Some(e) = m.clock(&s, x, x, t >= 10, false, t == 0) { // arm after the settings settle (start: rows, then arm)
+                if let Some(e) = m.clock(&s, x, x, t >= 10, false, t == 0) {
+                    // arm after the settings settle (start: rows, then arm)
                     assert!(ev.is_none() && !e.forced, "{e:?}");
                     ev = Some(e.idx);
                 }

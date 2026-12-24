@@ -32,7 +32,7 @@
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
-use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_VOLUME, ENTRY, FAT12_EOC_MIN, SECTOR};
+use crate::{ATTR_DIR, ATTR_VOLUME, Disk, ENTRY, Error, FAT12_EOC_MIN, SECTOR, Sector, Volume};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
 pub const TABLE_BYTES: u32 = 2156;
@@ -74,7 +74,13 @@ impl TableGuard {
         if !first || !whole || volume.fat_next(disk, dir.cluster).ok()? < 2 {
             return None;
         }
-        Some(TableGuard { volume, dir_entry: dir.at, file_entry: file.at, dir_cluster: dir.cluster, file_cluster: file.cluster })
+        Some(TableGuard {
+            volume,
+            dir_entry: dir.at,
+            file_entry: file.at,
+            dir_cluster: dir.cluster,
+            file_cluster: file.cluster,
+        })
     }
 
     /// Judges `new`, the PC's content for drive block `block`, which differs from the flash, before
@@ -82,14 +88,20 @@ impl TableGuard {
     /// block is refused then.
     #[inline(never)] // its buffers must not lie on the caller's stack
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn check(&self, block: u32, new: &Sector, read: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Verdict {
+    pub fn check(
+        &self,
+        block: u32,
+        new: &Sector,
+        read: &mut dyn FnMut(u32, &mut [u8]) -> bool,
+    ) -> Verdict {
         let v = &self.volume;
         let addr = block * SECTOR as u32;
         let is_fat = addr >= v.fat && addr < v.root && (addr - v.fat) % v.fat_stride() == 0;
         // Cluster number of the block; no 16-bit number in front of the first cluster.
         let cluster = (addr.wrapping_sub(v.data) / v.cluster_bytes()).wrapping_add(2);
         // The directory blocks that a lookup of the file reads.
-        let on_path = (addr >= v.root && addr <= self.dir_entry) || (cluster == self.dir_cluster as u32 && addr <= self.file_entry);
+        let on_path = (addr >= v.root && addr <= self.dir_entry)
+            || (cluster == self.dir_cluster as u32 && addr <= self.file_entry);
         if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head)) {
             return Verdict::Refused;
         }
@@ -97,14 +109,23 @@ impl TableGuard {
             return self.check_fat(new);
         }
         // Entries in front of the one `lookup` looks for: none may end the directory.
-        let before = if cluster == self.dir_cluster as u32 { self.file_entry } else if addr >= v.root { self.dir_entry } else { 0 };
+        let before = if cluster == self.dir_cluster as u32 {
+            self.file_entry
+        } else if addr >= v.root {
+            self.dir_entry
+        } else {
+            0
+        };
         for (at, new) in new.iter().enumerate() {
             let here = addr + at as u32;
             if *new == 0 && here % ENTRY as u32 == 0 && here < before {
                 return Verdict::Refused;
             }
             // Place in the entry of `SYSTEM` (root) or of the file (`SYSTEM`) that holds this byte.
-            let entry = [self.dir_entry, self.file_entry].iter().map(|e| here.wrapping_sub(*e)).find(|i| *i < ENTRY as u32);
+            let entry = [self.dir_entry, self.file_entry]
+                .iter()
+                .map(|e| here.wrapping_sub(*e))
+                .find(|i| *i < ENTRY as u32);
             // The bits of the byte that stay. The file's data: all. Block 0: the partition table.
             // Boot sector: geometry and signature; byte 37 is free, a PC marks a mounted volume
             // there. Entries: name, cluster and size, and the kind (not the other attributes).
@@ -129,7 +150,9 @@ impl TableGuard {
     fn check_fat(&self, fat: &Sector) -> Verdict {
         for c in 2..self.volume.clusters as u16 + 2 {
             // Two bytes hold the 12 bits of an entry, from bit 0 or bit 4 on.
-            let Some(pair) = fat.get(c as usize * 3 / 2..).and_then(|f| f.first_chunk()) else { break };
+            let Some(pair) = fat.get(c as usize * 3 / 2..).and_then(|f| f.first_chunk()) else {
+                break;
+            };
             let next = u16::from_le_bytes(*pair) >> (c & 1) * 4 & 0xFFF;
             // The file is one cluster; `SYSTEM` is in use; no chain leads to either.
             if [self.dir_cluster, self.file_cluster].contains(&next)

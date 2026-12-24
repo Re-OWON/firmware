@@ -138,7 +138,9 @@ mod tests {
     #[test]
     fn rtl_vectors_bit_exact() {
         let txt = include_str!("testdata/interp_vec.txt");
-        let hex = |l: &str| -> Vec<i8> { l.split_whitespace().skip(1).map(|h| u8::from_str_radix(h, 16).unwrap() as i8).collect() };
+        let hex = |l: &str| -> Vec<i8> {
+            l.split_whitespace().skip(1).map(|h| u8::from_str_radix(h, 16).unwrap() as i8).collect()
+        };
         let mut lines = txt.lines();
         let (mut runs, mut points) = (0, 0);
         while let Some(head) = lines.next() {
@@ -153,7 +155,13 @@ mod tests {
             run(&x, ratio, |v| own.push(v));
             assert_eq!(own.len(), o.len(), "ratio {ratio}");
             for (j, (a, b)) in own.iter().zip(&o).enumerate() {
-                assert_eq!(a, b, "ratio {ratio} output {j} (input {}, k {})", j / ratio as usize + 7, j % ratio as usize);
+                assert_eq!(
+                    a,
+                    b,
+                    "ratio {ratio} output {j} (input {}, k {})",
+                    j / ratio as usize + 7,
+                    j % ratio as usize
+                );
             }
             runs += 1;
             points += o.len();
@@ -179,7 +187,13 @@ mod tests {
             let (mut ph, mut err) = (0u32, 0u32);
             for k in 0..r {
                 assert_eq!(phase(k, r), ph as usize, "r {r} k {k}");
-                if err + rem >= r as u32 { ph += q + 1; err = err + rem - r as u32 } else { ph += q; err += rem }
+                if err + rem >= r as u32 {
+                    ph += q + 1;
+                    err = err + rem - r as u32
+                } else {
+                    ph += q;
+                    err += rem
+                }
             }
         }
     }
@@ -211,7 +225,9 @@ mod tests {
             let (mut ra, mut rb) = (Vec::new(), Vec::new());
             run(&xa, ratio, |v| ra.push(v));
             run(&xb, ratio, |v| rb.push(v));
-            for len in [0u16, 1, ratio, ratio + 1, 5 * ratio - 1, ra.len() as u16, ra.len() as u16 + 9] {
+            for len in
+                [0u16, 1, ratio, ratio + 1, 5 * ratio - 1, ra.len() as u16, ra.len() as u16 + 9]
+            {
                 let (mut one, mut two) = (Shift::<1>::new(ratio, len), Shift::<2>::new(ratio, len));
                 let (mut o1, mut o2) = (Vec::new(), Vec::new());
                 for (&a, &b) in xa.iter().zip(&xb) {
@@ -220,7 +236,8 @@ mod tests {
                 }
                 let m = (len as usize).min(ra.len());
                 assert_eq!(o1, ra[..m], "ratio {ratio} len {len}");
-                let pairs: Vec<[i8; 2]> = ra[..m].iter().zip(&rb[..m]).map(|(&a, &b)| [a, b]).collect();
+                let pairs: Vec<[i8; 2]> =
+                    ra[..m].iter().zip(&rb[..m]).map(|(&a, &b)| [a, b]).collect();
                 assert_eq!(o2, pairs, "ratio {ratio} len {len}");
             }
         }

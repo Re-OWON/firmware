@@ -15,8 +15,8 @@
 //! rate / first sample differ from the request's), no page for `PAGE_WAIT_MS`, or `fpgamap::csv::SAVE_DEADLINE_MS` ends
 //! the save early (file removed, note), as the CSV save. The list holds at most `PAGES` x MAX_ENTRIES entries; the rest
 //! of a longer record are counted, not exported.
-use crate::export::{fill_lines, step, Export, Line};
-use crate::{FileResult, Lend, Outcome, Source, SECTOR};
+use crate::export::{Export, Line, fill_lines, step};
+use crate::{FileResult, Lend, Outcome, SECTOR, Source};
 use core::fmt::Write;
 use fat::Sector;
 use fpgamap::decode_job::DecodeJob;
@@ -79,7 +79,17 @@ fn header_line(out: &mut [u8]) {
 /// left-padded with spaces. A row longer than `ROW` (no real entry: the longest is ~57 bytes) is cut and CRLF ended.
 fn entry_line(out: &mut [u8], number: u16, e: &Entry, h: &Head) {
     let mut l = Line::new(ROW);
-    if ui::event_list::csv_entry(&mut l, number, e, h.offset, h.format, h.trig_sample, h.sample_rate).is_ok() {
+    if ui::event_list::csv_entry(
+        &mut l,
+        number,
+        e,
+        h.offset,
+        h.format,
+        h.trig_sample,
+        h.sample_rate,
+    )
+    .is_ok()
+    {
         l.n -= 2; // the CRLF of the row text: `finish` adds it after the spaces
     }
     l.finish(true, out);
@@ -125,14 +135,27 @@ impl Source for Text<'_> {
 
 impl DecodeCsvIo {
     pub const fn new() -> Self {
-        let head = Head { listed: 0, total: 0, sample_rate: 0, offset: 0, trig_sample: 0, format: Format::Hex };
+        let head = Head {
+            listed: 0,
+            total: 0,
+            sample_rate: 0,
+            offset: 0,
+            trig_sample: 0,
+            format: Format::Hex,
+        };
         Export::with_head(NAME, State { head, carry: [0; ROW], at: 0, at_ms: 0 })
     }
 
     /// Start the export of the list `job` shows (its page is done) in the Format of `options`; `setup` = the shown
     /// acquisition (time zero). The outcome at once when it cannot start: "Busy" (an export runs), "No list" (no done
     /// list or no entries), "No data" (nothing started).
-    pub fn request(&mut self, job: &DecodeJob, options: DecodeOptions, setup: Option<&Setup>, ms: u32) -> Option<Outcome> {
+    pub fn request(
+        &mut self,
+        job: &DecodeJob,
+        options: DecodeOptions,
+        setup: Option<&Setup>,
+        ms: u32,
+    ) -> Option<Outcome> {
         let refuse = if !self.idle() {
             Some(FileResult::Busy)
         } else if let Some(setup) = setup {
@@ -159,7 +182,12 @@ impl DecodeCsvIo {
 
     /// One pass: the page of the cluster the skeleton writes next asked of the job and awaited (the skeleton polls only
     /// with it loaded), then one skeleton step. Some = the export ended.
-    pub fn poll<D: Lend>(&mut self, drive: &mut D, job: &mut DecodeJob, ms: u32) -> Option<Outcome> {
+    pub fn poll<D: Lend>(
+        &mut self,
+        drive: &mut D,
+        job: &mut DecodeJob,
+        ms: u32,
+    ) -> Option<Outcome> {
         if self.idle() {
             return None;
         }
@@ -196,7 +224,8 @@ impl DecodeCsvIo {
         }
         match job.page() {
             Some(p) if p.first as usize == c as usize * MAX_ENTRIES => {
-                if (p.total, p.sample_rate, p.offset) == (head.total, head.sample_rate, head.offset) {
+                if (p.total, p.sample_rate, p.offset) == (head.total, head.sample_rate, head.offset)
+                {
                     Page::Ready
                 } else {
                     Page::Changed

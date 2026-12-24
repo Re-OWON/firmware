@@ -16,7 +16,7 @@
 //!
 //! `RegFile<B>` dereferences to its behaviour, so a test reads and sets the scenario state as
 //! fields of the model (`eye.records`, `eye.zone_a = false`).
-use regs::{Bus, Kind, KEYED_WRITES, ROW_KIND};
+use regs::{Bus, KEYED_WRITES, Kind, ROW_KIND};
 use std::ops::{Deref, DerefMut};
 
 mod burst;
@@ -24,7 +24,7 @@ mod shared;
 mod take;
 pub mod trigger;
 pub use shared::Shared;
-pub use take::{Fmt, Request, Record, Take, Window};
+pub use take::{Fmt, Record, Request, Take, Window};
 
 /// One logged bus access: `'w'` / `'r'`, the row address, the value written / the value the read returned.
 pub type Access = (char, u8, u16);
@@ -85,7 +85,10 @@ impl<A: Behaviour, B: Behaviour, C: Behaviour> Behaviour for (A, B, C) {
         self.2.write(reg, value, written);
     }
     fn read(&mut self, reg: u8, written: &Written) -> Option<u16> {
-        self.0.read(reg, written).or_else(|| self.1.read(reg, written)).or_else(|| self.2.read(reg, written))
+        self.0
+            .read(reg, written)
+            .or_else(|| self.1.read(reg, written))
+            .or_else(|| self.2.read(reg, written))
     }
 }
 
@@ -205,7 +208,9 @@ impl Default for RegFile<()> {
 
 /// The row at `reg`: (name, kind); an address without a row fails.
 fn row(reg: u8, access: &str) -> (&'static str, Kind) {
-    ROW_KIND[reg as usize].unwrap_or_else(|| panic!("fpga-model: {access} of 0x{reg:02X}: no row at this address (docs/46)"))
+    ROW_KIND[reg as usize].unwrap_or_else(|| {
+        panic!("fpga-model: {access} of 0x{reg:02X}: no row at this address (docs/46)")
+    })
 }
 
 impl<B: Behaviour> RegFile<B> {
@@ -258,7 +263,9 @@ impl<B: Behaviour> Bus for RegFile<B> {
     fn write_raw(&mut self, reg: u8, value: u16) {
         let (name, kind) = row(reg, "write");
         if !kind.writable() && !KEYED_WRITES.iter().any(|k| k.0 == reg) {
-            panic!("fpga-model: write 0x{value:04X} to 0x{reg:02X} {name}: a {kind:?} row takes no write");
+            panic!(
+                "fpga-model: write 0x{value:04X} to 0x{reg:02X} {name}: a {kind:?} row takes no write"
+            );
         }
         self.written.0[reg as usize] = Some(value);
         self.log.push(('w', reg, value));
@@ -267,7 +274,9 @@ impl<B: Behaviour> Bus for RegFile<B> {
     fn read_raw(&mut self, reg: u8) -> u16 {
         let (name, kind) = row(reg, "read");
         if !kind.readable() {
-            panic!("fpga-model: read of 0x{reg:02X} {name}: a {kind:?} row is write-only (reads 0 on the FPGA)");
+            panic!(
+                "fpga-model: read of 0x{reg:02X} {name}: a {kind:?} row is write-only (reads 0 on the FPGA)"
+            );
         }
         let value = self.rows.read(reg, &self.written).unwrap_or(0);
         self.log.push(('r', reg, value));
@@ -317,7 +326,10 @@ mod tests {
     /// values, `written` the last write per row.
     #[test]
     fn typed_access_logged() {
-        let mut b = RegFile::with((Answers::new(&[(addr::IMAGE_ID, 0x53C3)]), Status::after(1, regs::status::TAKE_READY)));
+        let mut b = RegFile::with((
+            Answers::new(&[(addr::IMAGE_ID, 0x53C3)]),
+            Status::after(1, regs::status::TAKE_READY),
+        ));
         b.strobe(regs::CMD_ARM);
         b.set(regs::FE_CH1, 7);
         b.write_reload(regs::RELOAD_KEY);
@@ -328,9 +340,16 @@ mod tests {
         assert_eq!(b.pop(regs::RECORD_FIFO), 0);
         assert_eq!(
             b.log(),
-            [('w', addr::CMD_ARM, 0), ('w', addr::FE_CH1, 7), ('w', addr::IMAGE_ID, regs::RELOAD_KEY), ('w', addr::IMAGE_ID, 0),
-             ('r', addr::IMAGE_ID, 0x53C3), ('r', addr::STATUS, 0), ('r', addr::STATUS, regs::status::TAKE_READY),
-             ('r', addr::RECORD_FIFO, 0)]
+            [
+                ('w', addr::CMD_ARM, 0),
+                ('w', addr::FE_CH1, 7),
+                ('w', addr::IMAGE_ID, regs::RELOAD_KEY),
+                ('w', addr::IMAGE_ID, 0),
+                ('r', addr::IMAGE_ID, 0x53C3),
+                ('r', addr::STATUS, 0),
+                ('r', addr::STATUS, regs::status::TAKE_READY),
+                ('r', addr::RECORD_FIFO, 0)
+            ]
         );
         assert_eq!((b.written().get(addr::FE_CH1), b.written().get(addr::FE_CH2)), (Some(7), None));
         assert_eq!(b.1.polls, 2);
@@ -342,7 +361,10 @@ mod tests {
         let mut b = RegFile::with((Answers::new(&[(addr::STATUS, 0)]), Events { pending: 0b1011 }));
         b.0.answer(addr::STATUS, regs::status::STOPPED);
         b.0.answer(addr::MAP_REV, 5);
-        assert_eq!((b.read_row(regs::STATUS), b.read_row(regs::MAP_REV)), (regs::status::STOPPED, 5));
+        assert_eq!(
+            (b.read_row(regs::STATUS), b.read_row(regs::MAP_REV)),
+            (regs::status::STOPPED, 5)
+        );
         assert_eq!(b.read_events(regs::EVENTS), 0b1011);
         b.1.pending |= 1 << 4;
         b.clear_events(regs::EVENTS, 0b1011);

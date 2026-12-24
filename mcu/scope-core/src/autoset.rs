@@ -7,10 +7,10 @@
 //! The timebase shows at least `MIN_PERIODS` periods; without a period the search goes slower.
 //! Done when a pass changes nothing or after `MAX_PASSES`.
 
-use crate::acq::{tb_ns, Slope, TIMEBASES};
-use crate::fe::{vdiv_uv, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN};
-use crate::start::Setup;
 use crate::acq::Sweep;
+use crate::acq::{Slope, TIMEBASES, tb_ns};
+use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use crate::start::Setup;
 
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
 pub const TARGET_DIV: u64 = 5;
@@ -122,12 +122,17 @@ impl Autoset {
             }
             let vdiv = old_vdiv(c);
             // The range also keeps the offset on screen (else small AC on a large DC oscillates).
-            let mean_uv = (cm.level.mean_milli_code as i64).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
+            let mean_uv =
+                (cm.level.mean_milli_code as i64).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
             let vpp_uv = cm.level.p2p as u64 * vdiv / PX_PER_DIV as u64;
             // A flat channel at GND keeps its range (noise only); a flat one with an offset zooms in to the offset's
             // range (a small ripple on a rail shows up there and is fitted next pass).
             let at_gnd = (cm.level.mean_milli_code as i64).abs() < 2 * FLAT_CODES as i64 * 1000;
-            let new_range = if cm.level.flat() && at_gnd && fits(0, mean_uv, range) { range } else { fit_range(vpp_uv, mean_uv) };
+            let new_range = if cm.level.flat() && at_gnd && fits(0, mean_uv, range) {
+                range
+            } else {
+                fit_range(vpp_uv, mean_uv)
+            };
             n.ch[c].range = new_range;
             n.ch[c].pos = centre_pos(cm.level.mean_milli_code, vdiv, vdiv_uv(new_range) as u64);
             again |= new_range != range;
@@ -136,7 +141,10 @@ impl Autoset {
         // a tie keeps CH1.
         let rank = |c: usize| {
             m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
-                (cm.period_ps.is_some(), cm.level.p2p as u64 * old_vdiv(c) / vdiv_uv(n.ch[c].range) as u64)
+                (
+                    cm.period_ps.is_some(),
+                    cm.level.p2p as u64 * old_vdiv(c) / vdiv_uv(n.ch[c].range) as u64,
+                )
             })
         };
         let src = match (rank(0), rank(1)) {
@@ -157,7 +165,8 @@ impl Autoset {
         // Level = the source's mean, relative to its (new) GND marker: mean px at the new range = -pos (centred).
         n.trig_level_px = match m[src] {
             Some(cm) if s.ch[src].on => {
-                mean_px(cm.level.mean_milli_code, old_vdiv(src), vdiv_uv(n.ch[src].range) as u64) as i32
+                mean_px(cm.level.mean_milli_code, old_vdiv(src), vdiv_uv(n.ch[src].range) as u64)
+                    as i32
             }
             _ => 0,
         };
@@ -167,24 +176,25 @@ impl Autoset {
                 // `moves` = the timebase is fitted or still searching: a changed one measures again
                 let (tb, moves) = match cm.period_ps {
                     Some(p) => (fit_tb(p), true),
-                    None if self.pass == 1 && cm.level.flat() && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&s.tb) => {
+                    None if self.pass == 1
+                        && cm.level.flat()
+                        && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&s.tb) =>
+                    {
                         self.resume_tb = s.tb;
                         (TB_FAST, true)
                     }
                     // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
                     // square at 10 us/div shows one level), so flat and edge-less records both search slower.
-                    None if s.tb + 3 <= TB_NO_EDGE_MAX => (s.tb.max(core::mem::take(&mut self.resume_tb)) + 3, true),
+                    None if s.tb + 3 <= TB_NO_EDGE_MAX => {
+                        (s.tb.max(core::mem::take(&mut self.resume_tb)) + 3, true)
+                    }
                     None => (TB_DEFAULT, false),
                 };
                 again = moves && tb != s.tb;
                 n.tb = tb;
             }
         }
-        if again && self.pass < MAX_PASSES {
-            Step::Again(n)
-        } else {
-            Step::Done(n)
-        }
+        if again && self.pass < MAX_PASSES { Step::Again(n) } else { Step::Done(n) }
     }
 }
 
@@ -229,7 +239,8 @@ pub const AUTO_TIMEOUT_MS: u64 = 550;
 /// Time (ms) a pass waits after applying `s` before it reads the measure results.
 pub fn settle_ms(s: &Setup) -> u32 {
     let record_ms = s.acq().record_ms();
-    (SETTLE_RECORDS * record_ms.max(SETTLE_UPDATE_MS) + SETTLE_UPDATE_MS).min(u32::MAX as u64) as u32
+    (SETTLE_RECORDS * record_ms.max(SETTLE_UPDATE_MS) + SETTLE_UPDATE_MS).min(u32::MAX as u64)
+        as u32
 }
 
 /// Time (ms) after applying `s` until the measure results come from a record of `s` even on an edge-less input: the
@@ -245,10 +256,16 @@ pub fn fresh_ms(s: &Setup) -> u32 {
 pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
     let l = &u.levels;
     let record = u.period_ps(s.acq().rate_milli_sps());
-    let counter = crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
+    let counter =
+        crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
     let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c));
     ChMeas {
-        level: LevelSample { mean_milli_code: u.mean_gnd_milli_code(s, ch), p2p: l.pkpk(), top: l.top, base: l.base },
+        level: LevelSample {
+            mean_milli_code: u.mean_gnd_milli_code(s, ch),
+            p2p: l.pkpk(),
+            top: l.top,
+            base: l.base,
+        },
         period_ps: if hidden { counter } else { record },
         hidden,
     }
@@ -259,7 +276,9 @@ const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;
 
 /// Fastest timebase whose 12 divisions hold at least MIN_PERIODS periods of `period_ps`.
 pub fn fit_tb(period_ps: u64) -> u8 {
-    (0..TIMEBASES).find(|&tb| crate::window::DIVS as u64 * tb_ns(tb) * 1000 >= MIN_PERIODS * period_ps).unwrap_or(TIMEBASES - 1) as u8
+    (0..TIMEBASES)
+        .find(|&tb| crate::window::DIVS as u64 * tb_ns(tb) * 1000 >= MIN_PERIODS * period_ps)
+        .unwrap_or(TIMEBASES - 1) as u8
 }
 
 #[cfg(test)]
@@ -270,7 +289,11 @@ mod tests {
 
     fn sine(p2p: u8, mean_mc: i32, period_ps: Option<u64>) -> ChMeas {
         let half = (p2p / 2) as i8;
-        ChMeas { level: LevelSample { p2p, top: half, base: -half, mean_milli_code: mean_mc }, period_ps, hidden: false }
+        ChMeas {
+            level: LevelSample { p2p, top: half, base: -half, mean_milli_code: mean_mc },
+            period_ps,
+            hidden: false,
+        }
     }
 
     /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure levels saturate at the
@@ -299,7 +322,11 @@ mod tests {
         // pos 0 (top at the +119 rail: was not 'clipped' with CLIP_CODE 120 -> ended at 200 mV/div off screen).
         let r200 = VDIV_UV.iter().position(|&v| v == 200_000).unwrap() as u8;
         let def = Setup::default().ch[0].range;
-        for (dc, vpp, r0) in [(2_000_000i64, 400_000i64, def), (5_000_000, 1_000_000, def), (1_000_000, 1_000_000, r200)] {
+        for (dc, vpp, r0) in [
+            (2_000_000i64, 400_000i64, def),
+            (5_000_000, 1_000_000, def),
+            (1_000_000, 1_000_000, r200),
+        ] {
             let mut a = Autoset::new();
             let mut u = Setup::default();
             u.ch[0].range = r0;
@@ -320,8 +347,18 @@ mod tests {
             let (n, passes) = done.expect("bounded");
             assert!(passes < MAX_PASSES, "dc {} hit MAX_PASSES", dc);
             let v = adc_view(&n, dc, vpp, 1_000_000_000);
-            assert!(v.level.top < CLIP_CODE && v.level.base > -CLIP_CODE, "dc {} clipped {:?}", dc, v);
-            assert!(v.level.top <= 4 * PX_PER_DIV as i8 && v.level.base >= -4 * PX_PER_DIV as i8, "dc {} off screen {:?}", dc, v);
+            assert!(
+                v.level.top < CLIP_CODE && v.level.base > -CLIP_CODE,
+                "dc {} clipped {:?}",
+                dc,
+                v
+            );
+            assert!(
+                v.level.top <= 4 * PX_PER_DIV as i8 && v.level.base >= -4 * PX_PER_DIV as i8,
+                "dc {} off screen {:?}",
+                dc,
+                v
+            );
             assert_eq!(n.tb, fit_tb(1_000_000_000), "dc {} passes {} {:?}", dc, passes, n.ch[0]);
         }
     }
@@ -331,10 +368,27 @@ mod tests {
         // mean relative to the GND marker: record mean 30 codes, trace at +10 -> 20 codes above GND; p2p = max - min.
         let mut s = Setup::default();
         s.ch[0].pos = 10;
-        let l = crate::meas_stream::LevelResult { n: 600, min: 10, max: 50, top: 50, base: 10, sum: 600 * 30, sq: 0, tone: None };
-        let u = crate::measure::Update { levels: l, timing: None, run_mean: None, stats: Default::default() };
+        let l = crate::meas_stream::LevelResult {
+            n: 600,
+            min: 10,
+            max: 50,
+            top: 50,
+            base: 10,
+            sum: 600 * 30,
+            sq: 0,
+            tone: None,
+        };
+        let u = crate::measure::Update {
+            levels: l,
+            timing: None,
+            run_mean: None,
+            stats: Default::default(),
+        };
         let c = ch_meas(&u, &s, 0);
-        assert_eq!((c.level.p2p, c.level.top, c.level.base, c.level.mean_milli_code, c.period_ps), (40, 50, 10, 20_000, None));
+        assert_eq!(
+            (c.level.p2p, c.level.top, c.level.base, c.level.mean_milli_code, c.period_ps),
+            (40, 50, 10, 20_000, None)
+        );
         // settle: never below 3 updates + 1, grows with the record time at slow timebases.
         s.tb = 0;
         assert_eq!(settle_ms(&s), 400);
@@ -353,7 +407,15 @@ mod tests {
     #[test]
     fn begin_keeps_the_users_peak() {
         for peak in [false, true] {
-            let user = Setup { mode: if peak { crate::start::AcqMode::Peak } else { crate::start::AcqMode::Sample }, tb: 30, ..Setup::default() };
+            let user = Setup {
+                mode: if peak {
+                    crate::start::AcqMode::Peak
+                } else {
+                    crate::start::AcqMode::Sample
+                },
+                tb: 30,
+                ..Setup::default()
+            };
             let s = Autoset::begin(&user);
             assert_eq!(s.mode.is_peak(), peak);
             let mut a = Autoset::new();
@@ -384,15 +446,24 @@ mod tests {
         let mut s = Autoset::begin(&Setup::default());
         s.ch[1].on = false;
         // Pass 1 at 1 V/div: 2 Vpp = 50 codes, 1 kHz.
-        let Step::Again(n) = a.step(&s, [Some(sine(50, 0, Some(1_000_000_000))), None]) else { panic!("range changes") };
+        let Step::Again(n) = a.step(&s, [Some(sine(50, 0, Some(1_000_000_000))), None]) else {
+            panic!("range changes")
+        };
         assert_eq!(VDIV_UV[n.ch[0].range as usize], 500_000);
         assert_eq!(n.tb, s.tb, "timebase waits for the final range");
         // Pass 2 at 500 mV/div: 100 codes.
-        let Step::Again(n2) = a.step(&n, [Some(sine(100, 0, Some(1_000_000_000))), None]) else { panic!("tb changes") };
+        let Step::Again(n2) = a.step(&n, [Some(sine(100, 0, Some(1_000_000_000))), None]) else {
+            panic!("tb changes")
+        };
         assert_eq!(crate::acq::TB_LABEL[n2.tb as usize], "200us");
         // Pass 3: nothing changes -> Done.
-        let Step::Done(f) = a.step(&n2, [Some(sine(100, 0, Some(1_000_000_000))), None]) else { panic!("done") };
-        assert_eq!((f.trig_source, f.slope, f.sweep, f.trig_level_px, f.h_pos_ps), (0, Slope::Rising, Sweep::Auto, 0, 0));
+        let Step::Done(f) = a.step(&n2, [Some(sine(100, 0, Some(1_000_000_000))), None]) else {
+            panic!("done")
+        };
+        assert_eq!(
+            (f.trig_source, f.slope, f.sweep, f.trig_level_px, f.h_pos_ps),
+            (0, Slope::Rising, Sweep::Auto, 0, 0)
+        );
         assert_eq!(f, n2);
     }
 
@@ -401,13 +472,22 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[0].range = 6; // 50 mV/div
-        let clip = ChMeas { level: LevelSample { p2p: 250, top: 127, base: -128, mean_milli_code: 0 }, period_ps: None, hidden: false };
+        let clip = ChMeas {
+            level: LevelSample { p2p: 250, top: 127, base: -128, mean_milli_code: 0 },
+            period_ps: None,
+            hidden: false,
+        };
         let Step::Again(n) = a.step(&s, [Some(clip), None]) else { panic!() };
         assert_eq!(n.ch[0].range, 8, "x4 up");
         // At 200 mV/div (8 mV/code): 40 codes p2p = 320 mV with a +20-code mean (+160 mV).
-        let Step::Again(n2) = a.step(&n, [Some(sine(40, 20_000, Some(10_000_000))), None]) else { panic!() };
+        let Step::Again(n2) = a.step(&n, [Some(sine(40, 20_000, Some(10_000_000))), None]) else {
+            panic!()
+        };
         // 320 mVpp -> 100 mV/div (3.2 div); mean 160 mV = 40 px at 100 mV/div -> pos -40, level +40.
-        assert_eq!((VDIV_UV[n2.ch[0].range as usize], n2.ch[0].pos, n2.trig_level_px), (100_000, -40, 40));
+        assert_eq!(
+            (VDIV_UV[n2.ch[0].range as usize], n2.ch[0].pos, n2.trig_level_px),
+            (100_000, -40, 40)
+        );
     }
 
     #[test]
@@ -421,7 +501,9 @@ mod tests {
         assert_eq!(n.tb, 19);
         let Step::Again(n) = a.step(&n, [Some(slow), None]) else { panic!() };
         assert_eq!(n.tb, 22);
-        let Step::Done(f) = a.step(&n, [Some(slow), None]) else { panic!("search ends at TB_NO_EDGE_MAX") };
+        let Step::Done(f) = a.step(&n, [Some(slow), None]) else {
+            panic!("search ends at TB_NO_EDGE_MAX")
+        };
         assert_eq!(f.tb, TB_DEFAULT);
     }
 
@@ -433,18 +515,29 @@ mod tests {
         let mut s = Setup::default();
         s.ch[1].on = false;
         s.tb = 9;
-        let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else { panic!("flat searches") };
+        let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else {
+            panic!("flat searches")
+        };
         assert_eq!(n.tb, 12);
         let Step::Again(n) = a.step(&n, [Some(sine(0, -5_000, None)), None]) else { panic!() };
         assert_eq!(n.tb, 15);
-        let Step::Again(n) = a.step(&n, [Some(sine(10, 0, Some(5_000_000_000))), None]) else { panic!("edges: zoom") };
-        assert_eq!((n.tb, n.ch[0].range < s.ch[0].range), (15, true), "range first, timebase waits");
-        let (Step::Again(f) | Step::Done(f)) = a.step(&n, [Some(sine(100, 0, Some(5_000_000_000))), None]);
+        let Step::Again(n) = a.step(&n, [Some(sine(10, 0, Some(5_000_000_000))), None]) else {
+            panic!("edges: zoom")
+        };
+        assert_eq!(
+            (n.tb, n.ch[0].range < s.ch[0].range),
+            (15, true),
+            "range first, timebase waits"
+        );
+        let (Step::Again(f) | Step::Done(f)) =
+            a.step(&n, [Some(sine(100, 0, Some(5_000_000_000))), None]);
         assert_eq!(f.tb, fit_tb(5_000_000_000), "edges found -> period fit");
         let mut b = Autoset::new();
         let mut g = s;
         g.tb = TB_NO_EDGE_MAX;
-        let Step::Done(d) = b.step(&g, [Some(sine(0, 0, None)), None]) else { panic!("flat at the search end = done") };
+        let Step::Done(d) = b.step(&g, [Some(sine(0, 0, None)), None]) else {
+            panic!("flat at the search end = done")
+        };
         assert_eq!(d.tb, TB_DEFAULT);
     }
 
@@ -453,8 +546,13 @@ mod tests {
         let mut a = Autoset::new();
         let s = Setup::default();
         let flat = sine(2, -1_000, None);
-        let (Step::Again(f) | Step::Done(f)) = a.step(&s, [Some(flat), Some(sine(100, 0, Some(1_000_000_000)))]);
-        assert_eq!((f.ch[0].range, f.ch[0].pos, f.trig_source), (s.ch[0].range, 1, 1), "flat CH1: range kept, mean centred");
+        let (Step::Again(f) | Step::Done(f)) =
+            a.step(&s, [Some(flat), Some(sine(100, 0, Some(1_000_000_000)))]);
+        assert_eq!(
+            (f.ch[0].range, f.ch[0].pos, f.trig_source),
+            (s.ch[0].range, 1, 1),
+            "flat CH1: range kept, mean centred"
+        );
     }
 
     #[test]
@@ -464,7 +562,11 @@ mod tests {
         let r = a.step(&s, [Some(sine(20, 0, None)), Some(sine(100, 0, Some(1_000_000)))]);
         let (Step::Again(n) | Step::Done(n)) = r;
         assert_eq!(n.trig_source, 1);
-        assert_eq!(n.ch[0].range, s.ch[0].range - 2, "20 codes = 800 mV at 1 V/div -> 200 mV/div (4 div)");
+        assert_eq!(
+            n.ch[0].range,
+            s.ch[0].range - 2,
+            "20 codes = 800 mV at 1 V/div -> 200 mV/div (4 div)"
+        );
     }
 
     #[test]
@@ -473,9 +575,12 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup { tb: 9, trig_source: 1, ..Setup::default() };
         s.ch[1].on = false;
-        let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else { panic!("flat CH1 ends without a search") };
+        let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else {
+            panic!("flat CH1 ends without a search")
+        };
         assert_eq!((n.trig_source, n.tb), (0, 12));
-        let (Step::Again(n) | Step::Done(n)) = Autoset::new().step(&Setup { trig_source: 1, ..Setup::default() }, [Some(sine(0, 0, None)); 2]);
+        let (Step::Again(n) | Step::Done(n)) = Autoset::new()
+            .step(&Setup { trig_source: 1, ..Setup::default() }, [Some(sine(0, 0, None)); 2]);
         assert_eq!(n.trig_source, 1, "both on and flat: the user's source stays");
     }
 
@@ -486,8 +591,13 @@ mod tests {
         use crate::meas_stream::{Levels, Levels2, Timing};
         let amp = vpp_uv / 2.0 * PX_PER_DIV as f64 / VDIV_UV[s.ch[ch].range as usize] as f64;
         let step = f_hz * 1000.0 / s.acq().rate_milli_sps() as f64;
-        let code = |n: u32| (amp * (core::f64::consts::TAU * (step * n as f64 + 0.05)).sin() + s.ch[ch].pos as f64).round().clamp(-120.0, 119.0);
-        let pops: std::vec::Vec<u16> = (0..s.depth.samples()).map(|n| code(n) as i16 as u16).collect();
+        let code = |n: u32| {
+            (amp * (core::f64::consts::TAU * (step * n as f64 + 0.05)).sin() + s.ch[ch].pos as f64)
+                .round()
+                .clamp(-120.0, 119.0)
+        };
+        let pops: std::vec::Vec<u16> =
+            (0..s.depth.samples()).map(|n| code(n) as i16 as u16).collect();
         let mut l = Levels::default();
         l.add(&pops);
         let l = l.finish().unwrap();
@@ -496,8 +606,13 @@ mod tests {
             t.add(&pops);
             t.finish()
         });
-        let events = if 2.0 * amp >= 16.0 { ((1u32 << 23) as f64 / 125e6 * f_hz).max(1.0) as u32 } else { 0 };
-        let stats = crate::measure::StatsRaw { events, ticks: (events as f64 * 125e6 / f_hz) as u32 };
+        let events = if 2.0 * amp >= 16.0 {
+            ((1u32 << 23) as f64 / 125e6 * f_hz).max(1.0) as u32
+        } else {
+            0
+        };
+        let stats =
+            crate::measure::StatsRaw { events, ticks: (events as f64 * 125e6 / f_hz) as u32 };
         ch_meas(&crate::measure::Update::of(Some(l), t, None, stats).unwrap(), s, ch)
     }
 
@@ -522,11 +637,27 @@ mod tests {
     /// on its own period and height. 500 us/div samples at 500 kSa/s.
     #[test]
     fn a_tone_above_the_sample_rate_is_found() {
-        for (f, vpp) in [(1e6, 2e6), (1e7, 2e6), (1.000_1e6, 2e6), (1e6, 4e5), (1e7, 4e5), (1.000_1e6, 4e5), (3e7, 6e6)] {
+        for (f, vpp) in [
+            (1e6, 2e6),
+            (1e7, 2e6),
+            (1.000_1e6, 2e6),
+            (1e6, 4e5),
+            (1e7, 4e5),
+            (1.000_1e6, 4e5),
+            (3e7, 6e6),
+        ] {
             for tb in [TB_DEFAULT, 15, 12, 5] {
                 let (n, passes) = auto_on(tb, [(f, vpp), (0.0, 0.0)]);
-                let at = std::format!("{f} Hz {vpp} uV from tb {tb}: tb {} range {} passes {passes}", n.tb, n.ch[0].range);
-                assert_eq!((n.tb, n.ch[0].range), (fit_tb((1e12 / f) as u64), fit_range(vpp as u64, 0)), "{at}");
+                let at = std::format!(
+                    "{f} Hz {vpp} uV from tb {tb}: tb {} range {} passes {passes}",
+                    n.tb,
+                    n.ch[0].range
+                );
+                assert_eq!(
+                    (n.tb, n.ch[0].range),
+                    (fit_tb((1e12 / f) as u64), fit_range(vpp as u64, 0)),
+                    "{at}"
+                );
                 let p = sine_meas(&n, 0, f, vpp).period_ps.expect("a period") as f64;
                 assert!((p * f / 1e12 - 1.0).abs() < 0.01 && passes <= 5, "{at}: period {p} ps");
             }
@@ -539,13 +670,22 @@ mod tests {
         for f in [5.0, 200.0, 1e3, 2e4] {
             for tb in [15, 9, 2] {
                 let (n, passes) = auto_on(tb, [(f, 2e6), (0.0, 0.0)]);
-                assert_eq!((n.tb, n.ch[0].range), (fit_tb((1e12 / f) as u64), fit_range(2_000_000, 0)), "{f} Hz from tb {tb}, {passes} passes");
+                assert_eq!(
+                    (n.tb, n.ch[0].range),
+                    (fit_tb((1e12 / f) as u64), fit_range(2_000_000, 0)),
+                    "{f} Hz from tb {tb}, {passes} passes"
+                );
                 assert!(passes <= 6, "{f} Hz from tb {tb}: {passes} passes");
             }
         }
         for tb in [15, 9] {
             let (n, passes) = auto_on(tb, [(1e6, 2e6), (100.0, 2e6)]);
-            assert!(passes < MAX_PASSES && [1e6, 100.0].map(|f| fit_tb((1e12 / f) as u64)).contains(&n.tb), "tb {} {passes} passes", n.tb);
+            assert!(
+                passes < MAX_PASSES
+                    && [1e6, 100.0].map(|f| fit_tb((1e12 / f) as u64)).contains(&n.tb),
+                "tb {} {passes} passes",
+                n.tb
+            );
         }
     }
 

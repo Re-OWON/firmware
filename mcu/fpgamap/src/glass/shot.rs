@@ -8,8 +8,8 @@
 //! covering its rows, in order; one cluster per `poll`, so USB, keys and the watchdog are served.
 
 use crate::Bus;
-use crate::glass::readback::{ReadBack, Window, PIXELS, WINDOW_PIXELS};
 pub use crate::glass::readback::SETTLE_MS;
+use crate::glass::readback::{PIXELS, ReadBack, WINDOW_PIXELS, Window};
 use crate::glass::{HEIGHT, WIDTH};
 
 pub const SECTOR: usize = 4096;
@@ -18,12 +18,17 @@ pub const HEADER_BYTES: usize = 66;
 pub const FILE_BYTES: u32 = (HEADER_BYTES + WIDTH * HEIGHT * 2) as u32;
 pub const FILE_CLUSTERS: u32 = FILE_BYTES.div_ceil(SECTOR as u32);
 // Pixel data starts on a pixel boundary in every cluster; a cluster's rows (<= 8) fit in two windows.
-const _: () = assert!(HEADER_BYTES % 2 == 0 && SECTOR % 2 == 0 && (SECTOR / (WIDTH * 2) + 2) * WIDTH <= 2 * WINDOW_PIXELS);
+const _: () = assert!(
+    HEADER_BYTES % 2 == 0
+        && SECTOR % 2 == 0
+        && (SECTOR / (WIDTH * 2) + 2) * WIDTH <= 2 * WINDOW_PIXELS
+);
 
 /// BMP file + info header + RGB565 masks.
 pub fn header(out: &mut [u8]) {
     let mut h = [0u8; HEADER_BYTES];
-    let mut put = |at: usize, v: u32, n: usize| h[at..at + n].copy_from_slice(&v.to_le_bytes()[..n]);
+    let mut put =
+        |at: usize, v: u32, n: usize| h[at..at + n].copy_from_slice(&v.to_le_bytes()[..n]);
     put(0, u32::from(u16::from_le_bytes(*b"BM")), 2);
     put(2, FILE_BYTES, 4);
     put(10, HEADER_BYTES as u32, 4); // pixel data offset
@@ -140,7 +145,14 @@ impl Shot {
 
     /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). `wait_us` busy-waits; `ready_timeout_us`
     /// bounds one window's 0x64 wait. On a timeout the shot has failed.
-    pub fn fill(&mut self, bus: &mut impl Bus, n: u32, out: &mut Sector, wait_us: impl Fn(u32), ready_timeout_us: u32) -> Result<(), Error> {
+    pub fn fill(
+        &mut self,
+        bus: &mut impl Bus,
+        n: u32,
+        out: &mut Sector,
+        wait_us: impl Fn(u32),
+        ready_timeout_us: u32,
+    ) -> Result<(), Error> {
         out.fill(0);
         let base = n as usize * SECTOR;
         if n == 0 {
@@ -166,7 +178,8 @@ impl Shot {
                 }
                 true
             };
-            if self.readback.window(bus, start, &wait_us, ready_timeout_us, scatter) != Window::Read {
+            if self.readback.window(bus, start, &wait_us, ready_timeout_us, scatter) != Window::Read
+            {
                 self.state = State::Failed(Error::Timeout(n as u8));
                 return Err(Error::Timeout(n as u8));
             }

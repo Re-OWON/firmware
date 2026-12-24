@@ -11,7 +11,7 @@
 
 mod model;
 
-use model::fw::{allocator, Fw, DEVICE_DESCRIPTOR_LENGTH, GET_DEVICE_DESCRIPTOR, PASS_US};
+use model::fw::{DEVICE_DESCRIPTOR_LENGTH, Fw, GET_DEVICE_DESCRIPTOR, PASS_US, allocator};
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 use usb_device::class::UsbClass;
 use usb_device::endpoint::EndpointAddress;
@@ -19,8 +19,10 @@ use usb_device::{UsbError, endpoint::EndpointOut};
 
 use model::fw::Bus;
 
-const VERIFIED_HARDWARE: Variant =
-    Variant { setup: SetupWhileRxPending::AcceptUnflagged, blocked_when: SetupBlockedWhen::RxPending };
+const VERIFIED_HARDWARE: Variant = Variant {
+    setup: SetupWhileRxPending::AcceptUnflagged,
+    blocked_when: SetupBlockedWhen::RxPending,
+};
 
 /// A class with one Bulk-OUT endpoint that reads only when the test says so.
 struct HeldBulkOut {

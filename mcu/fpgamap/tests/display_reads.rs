@@ -3,11 +3,11 @@
 //! holds one sample of each channel, in SINGLE two samples of the one channel, with zip the (max,
 //! min) pair of a group; the window counts from the trigger sample.
 use fpga_model::{Fmt, Record, RegFile, Request, Take};
-use fpgamap::acq::{Acq, AcqMode, Depth, Sweep, ROLL_FROM_TB, TIMEBASES};
+use fpgamap::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
+use fpgamap::chan_math::{Lane, Math, Op, display_read};
 use fpgamap::readout::{Holder, ReadOut};
-use fpgamap::regs::{self, addr, Bus};
-use fpgamap::chan_math::{display_read, Lane, Math, Op};
-use fpgamap::spans::{display_lanes, display_math_at, display_math_piece, Span, EMPTY, SPAN_COLS};
+use fpgamap::regs::{self, Bus, addr};
+use fpgamap::spans::{EMPTY, SPAN_COLS, Span, display_lanes, display_math_at, display_math_piece};
 use fpgamap::take::Partial;
 use fpgamap::trig_align::{Align, Edge};
 use fpgamap::window::{self, ChanY, Mode, Place, Window};
@@ -38,7 +38,14 @@ fn draw(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2]) -> (Lane
 }
 
 /// `draw_style` in the style Vectors.
-fn draw_aligned(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], align: &mut Align) -> (Lanes, RegFile<Take>) {
+fn draw_aligned(
+    acq: &Acq,
+    roll: bool,
+    take: Take,
+    win: &Window,
+    on: [bool; 2],
+    align: &mut Align,
+) -> (Lanes, RegFile<Take>) {
     draw_style(acq, roll, take, win, on, true, align)
 }
 
@@ -69,10 +76,31 @@ fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Pla
 
 /// `taken`, then one read of the lanes `on` in the style
 /// Vectors or Join (vectors off).
-fn draw_style(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], vectors: bool, align: &mut Align) -> (Lanes, RegFile<Take>) {
+fn draw_style(
+    acq: &Acq,
+    roll: bool,
+    take: Take,
+    win: &Window,
+    on: [bool; 2],
+    vectors: bool,
+    align: &mut Align,
+) -> (Lanes, RegFile<Take>) {
     let (mut b, at, part) = taken(acq, roll, take, win);
     let mut out = [[OLD; SPAN_COLS]; 2];
-    display_lanes(&mut b, at.single, on, &mut out, [ChanY::default(); 2], vectors, win, acq, part, window::take_pops(win), align, None);
+    display_lanes(
+        &mut b,
+        at.single,
+        on,
+        &mut out,
+        [ChanY::default(); 2],
+        vectors,
+        win,
+        acq,
+        part,
+        window::take_pops(win),
+        align,
+        None,
+    );
     (out, b)
 }
 
@@ -88,10 +116,12 @@ fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
 
 /// The same window in the style Join: column k is joined to the first point of the next column, not to the one before.
 fn joined_to_next(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
-    std::array::from_fn(|k| match (point(k), Some(k + 1).filter(|&n| n < SPAN_COLS).and_then(&point)) {
-        (Some(p), Some(q)) => Span { top: p.max(q), bottom: p.min(q) },
-        (Some(p), None) => Span { top: p, bottom: p },
-        _ => EMPTY,
+    std::array::from_fn(|k| {
+        match (point(k), Some(k + 1).filter(|&n| n < SPAN_COLS).and_then(&point)) {
+            (Some(p), Some(q)) => Span { top: p.max(q), bottom: p.min(q) },
+            (Some(p), None) => Span { top: p, bottom: p },
+            _ => EMPTY,
+        }
     })
 }
 
@@ -118,12 +148,26 @@ fn both_lanes_of_a_dual_record_in_one_pass() {
     let record = Record::new(Fmt::Dual, 0, 32700, [&ch[0], &ch[1]], Some((16384, 0)));
     for on in [[true, true], [true, false], [false, true]] {
         // the window begins 200 samples before the trigger, sample 16384 of the record
-        let (out, b) = draw(&a, false, Take::held(vec![record.clone()], HELD), &pass(a.trig_sample() - 200), on);
+        let (out, b) = draw(
+            &a,
+            false,
+            Take::held(vec![record.clone()], HELD),
+            &pass(a.trig_sample() - 200),
+            on,
+        );
         for l in 0..2 {
-            let want = if on[l] { joined(|k| Some(ch[l][16384 - 200 + k])) } else { [OLD; SPAN_COLS] };
+            let want =
+                if on[l] { joined(|k| Some(ch[l][16384 - 200 + k])) } else { [OLD; SPAN_COLS] };
             check(&format!("lane {l} of {on:?}"), &out[l], &want);
         }
-        assert_eq!((b.reads_of(addr::RECORD_FIFO), b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (300, 1, 0));
+        assert_eq!(
+            (
+                b.reads_of(addr::RECORD_FIFO),
+                b.writes_to(addr::CMD_TAKE),
+                b.writes_to(addr::CMD_REWINDOW)
+            ),
+            (300, 1, 0)
+        );
     }
 }
 
@@ -137,7 +181,13 @@ fn single_record_in_either_lane() {
         for lane in [0u8, 1] {
             let record = Record::new(Fmt::Single, 0, 777, [&x, &[]], Some((16384, lane)));
             let trigger = 32768 + lane as usize;
-            let (out, b) = draw(&a, false, Take::held(vec![record.clone()], HELD), &pass(a.trig_sample() - 101), on);
+            let (out, b) = draw(
+                &a,
+                false,
+                Take::held(vec![record.clone()], HELD),
+                &pass(a.trig_sample() - 101),
+                on,
+            );
             check("SINGLE", &out[l], &joined(|k| Some(x[trigger - 101 + k])));
             check("the other lane", &out[1 - l], &[OLD; SPAN_COLS]);
             assert_eq!(b.reads_of(addr::RECORD_FIFO), 150);
@@ -159,9 +209,13 @@ fn single_record_in_either_lane() {
 /// maxima and a word of minima per group, SINGLE one word per group.
 #[test]
 fn zip_window_draws_the_extremes_of_each_group() {
-    let zip = |a: &Acq| Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 450, win_len: 600 };
+    let zip =
+        |a: &Acq| Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 450, win_len: 600 };
     let groups = |x: &[i8]| -> [Span; SPAN_COLS] {
-        std::array::from_fn(|k| Span { top: *x[3 * k..][..3].iter().max().unwrap(), bottom: *x[3 * k..][..3].iter().min().unwrap() })
+        std::array::from_fn(|k| Span {
+            top: *x[3 * k..][..3].iter().max().unwrap(),
+            bottom: *x[3 * k..][..3].iter().min().unwrap(),
+        })
     };
     let a = deep(Depth::K32, [true, true]);
     let ch = [wave(32768, 3), wave(32768, 7)];
@@ -187,7 +241,8 @@ fn window_that_begins_before_the_record() {
     let a = deep(Depth::K32, [true, true]);
     let ch = [wave(16434, 3), wave(16434, 7)];
     let record = Record::new(Fmt::Dual, 0, 20000, [&ch[0], &ch[1]], Some((50, 0)));
-    let (out, _) = draw(&a, false, Take::held(vec![record], HELD), &pass(a.trig_sample() - 150), [true, true]);
+    let (out, _) =
+        draw(&a, false, Take::held(vec![record], HELD), &pass(a.trig_sample() - 150), [true, true]);
     for l in 0..2 {
         check("head", &out[l], &joined(|k| k.checked_sub(100).map(|s| ch[l][s])));
     }
@@ -202,11 +257,28 @@ fn record_stopped_before_its_trigger() {
     let ch = [wave(20000, 3), wave(20000, 7)];
     let record = Record::new(Fmt::Dual, 0, 30000, [&ch[0], &ch[1]], None);
     for first in [16234usize, 12668] {
-        let (out, b) = draw(&a, false, Take::held(vec![record.clone()], HELD), &pass(first as i32), [true, true]);
+        let (out, b) = draw(
+            &a,
+            false,
+            Take::held(vec![record.clone()], HELD),
+            &pass(first as i32),
+            [true, true],
+        );
         for l in 0..2 {
-            check(&format!("from {first}, lane {l}"), &out[l], &joined(|k| (first + k).checked_sub(12768).map(|s| ch[l][s])));
+            check(
+                &format!("from {first}, lane {l}"),
+                &out[l],
+                &joined(|k| (first + k).checked_sub(12768).map(|s| ch[l][s])),
+            );
         }
-        assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW), b.reads_of(addr::RECORD_FIFO)), (1, 1, 300));
+        assert_eq!(
+            (
+                b.writes_to(addr::CMD_TAKE),
+                b.writes_to(addr::CMD_REWINDOW),
+                b.reads_of(addr::RECORD_FIFO)
+            ),
+            (1, 1, 300)
+        );
     }
 }
 
@@ -214,9 +286,19 @@ fn record_stopped_before_its_trigger() {
 /// sample. The first 100 columns of the last 300 samples lie before the record, the others show samples 0 .. 200.
 #[test]
 fn filling_roll_record_grows_from_the_right() {
-    for (depth, on) in [(Depth::K8, [true, true]), (Depth::K64, [true, false]), (Depth::K64, [false, true])] {
+    for (depth, on) in
+        [(Depth::K8, [true, true]), (Depth::K64, [true, false]), (Depth::K64, [false, true])]
+    {
         let a = (0..TIMEBASES as u8)
-            .map(|tb| Acq { tb, depth, ch_on: on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+            .map(|tb| Acq {
+                tb,
+                depth,
+                ch_on: on,
+                mode: AcqMode::Sample,
+                split: 0,
+                seg_choice: 0,
+                lp: 0,
+            })
             .find(|a| a.roll(Sweep::Auto, false))
             .expect("a roll setting");
         let single = a.regs().single();
@@ -232,11 +314,18 @@ fn filling_roll_record_grows_from_the_right() {
         take.live = Some(record);
         let (out, b) = draw(&a, true, take, &pass(n - 300), on);
         for l in 0..2 {
-            let want = if on[l] { joined(|k| k.checked_sub(100).map(|s| of(l)[s])) } else { [OLD; SPAN_COLS] };
+            let want = if on[l] {
+                joined(|k| k.checked_sub(100).map(|s| of(l)[s]))
+            } else {
+                [OLD; SPAN_COLS]
+            };
             check(&format!("roll {on:?}, lane {l}"), &out[l], &want);
         }
         assert_eq!(b.kind, Request::Live);
-        assert_eq!((b.window.offset, b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (-300, 1, 0));
+        assert_eq!(
+            (b.window.offset, b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)),
+            (-300, 1, 0)
+        );
     }
 }
 
@@ -246,8 +335,10 @@ fn filling_roll_record_grows_from_the_right() {
 #[test]
 fn filling_roll_record_in_a_zip_window() {
     for (depth, on, mode, format) in [
-        (Depth::K4, [true, true], AcqMode::Sample, Fmt::Dual), (Depth::K32, [true, true], AcqMode::Sample, Fmt::Dual),
-        (Depth::K64, [true, false], AcqMode::Sample, Fmt::Single), (Depth::K4, [true, true], AcqMode::Peak, Fmt::Peak),
+        (Depth::K4, [true, true], AcqMode::Sample, Fmt::Dual),
+        (Depth::K32, [true, true], AcqMode::Sample, Fmt::Dual),
+        (Depth::K64, [true, false], AcqMode::Sample, Fmt::Single),
+        (Depth::K4, [true, true], AcqMode::Peak, Fmt::Peak),
         (Depth::K32, [true, true], AcqMode::Peak, Fmt::Peak),
     ] {
         let a = Acq { tb: ROLL_FROM_TB, depth, ch_on: on, mode, split: 0, seg_choice: 0, lp: 0 };
@@ -266,14 +357,18 @@ fn filling_roll_record_in_a_zip_window() {
             let (out, b) = draw(&a, true, take, &win, on);
             for l in 0..2 {
                 // the window and the record end together: group k begins 300 zip - k zip samples before the end
-                let want: [Span; SPAN_COLS] = std::array::from_fn(|k| match filled.checked_sub((300 - k) * zip) {
-                    _ if !on[l] => OLD,
-                    Some(first) => extremes(&ch[l][first..][..zip]),
-                    None => EMPTY,
-                });
+                let want: [Span; SPAN_COLS] =
+                    std::array::from_fn(|k| match filled.checked_sub((300 - k) * zip) {
+                        _ if !on[l] => OLD,
+                        Some(first) => extremes(&ch[l][first..][..zip]),
+                        None => EMPTY,
+                    });
                 check(&format!("{format:?} {depth:?}, {filled} samples, lane {l}"), &out[l], &want);
             }
-            assert_eq!(b.reads_of(addr::RECORD_FIFO), if format == Fmt::Single { 300 } else { 600 });
+            assert_eq!(
+                b.reads_of(addr::RECORD_FIFO),
+                if format == Fmt::Single { 300 } else { 600 }
+            );
         }
     }
 }
@@ -286,38 +381,70 @@ fn filling_roll_record_in_a_zip_window() {
 fn record_stopped_shortly_after_its_trigger() {
     const POST: usize = 40;
     let peak = (0..TIMEBASES as u8)
-        .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 })
+        .map(|tb| Acq {
+            tb,
+            depth: Depth::K32,
+            ch_on: [true, true],
+            mode: AcqMode::Peak,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        })
         .find(|a| a.deep() && a.peak_active())
         .expect("a deep PEAK record");
     for (a, format, lane) in [
-        (deep(Depth::K32, [true, true]), Fmt::Dual, 0), (peak, Fmt::Peak, 0),
-        (deep(Depth::K64, [true, false]), Fmt::Single, 0), (deep(Depth::K64, [true, false]), Fmt::Single, 1),
+        (deep(Depth::K32, [true, true]), Fmt::Dual, 0),
+        (peak, Fmt::Peak, 0),
+        (deep(Depth::K64, [true, false]), Fmt::Single, 0),
+        (deep(Depth::K64, [true, false]), Fmt::Single, 1),
     ] {
         let (dom, single) = (if format == Fmt::Dual { 1 } else { 2 }, format == Fmt::Single);
         // the first half of a K32 PEAK record is 8192 elements
         let pre = a.trig_sample() as usize / dom;
         let ch = [wave((pre + 1 + POST) * dom, 3), wave((pre + 1 + POST) * dom, 7)];
         let samples: [&[i8]; 2] = [&ch[0], if single { &[] } else { &ch[1] }];
-        let record = Record::new(format, 0, 30000 % Record::capacity(format, 0), samples, Some((pre, lane)));
+        let record =
+            Record::new(format, 0, 30000 % Record::capacity(format, 0), samples, Some((pre, lane)));
         let trigger = pre * dom + lane as usize;
         // samples from the trigger sample on that are certain
         let after = (1 + POST) * dom - single as usize;
         for vectors in [true, false] {
             for before in [200, 201] {
-                let what = |l| format!("{format:?} lane bit {lane}, vectors {vectors}, from -{before}: lane {l}");
+                let what = |l| {
+                    format!(
+                        "{format:?} lane bit {lane}, vectors {vectors}, from -{before}: lane {l}"
+                    )
+                };
                 let drawn = |win: &Window| {
-                    draw_style(&a, false, Take::held(vec![record.clone()], HELD), win, a.ch_on, vectors, &mut Align::default())
+                    draw_style(
+                        &a,
+                        false,
+                        Take::held(vec![record.clone()], HELD),
+                        win,
+                        a.ch_on,
+                        vectors,
+                        &mut Align::default(),
+                    )
                 };
                 let shown = |l: usize| a.ch_on[l];
                 // PASS: column k = point k
                 let (out, b) = drawn(&pass(a.trig_sample() - before as i32));
                 for l in (0..2).filter(|&l| shown(l)) {
-                    let point = |k: usize| (k < before + after).then(|| ch[l][trigger - before + k]);
-                    check(&what(l), &out[l], &if vectors { joined(point) } else { joined_to_next(point) });
+                    let point =
+                        |k: usize| (k < before + after).then(|| ch[l][trigger - before + k]);
+                    check(
+                        &what(l),
+                        &out[l],
+                        &if vectors { joined(point) } else { joined_to_next(point) },
+                    );
                 }
                 assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (1, 0));
                 // ZIP 3: column k = the samples 3 k .. 3 k + 3, the same in both styles
-                let (out, _) = drawn(&Window { mode: Mode::Zip(3), win_start: a.trig_sample() - before as i32, win_len: 600 });
+                let (out, _) = drawn(&Window {
+                    mode: Mode::Zip(3),
+                    win_start: a.trig_sample() - before as i32,
+                    win_len: 600,
+                });
                 for l in (0..2).filter(|&l| shown(l)) {
                     let want = std::array::from_fn(|k| match 3 * k + 3 <= before + after {
                         true => extremes(&ch[l][trigger - before + 3 * k..][..3]),
@@ -333,7 +460,9 @@ fn record_stopped_shortly_after_its_trigger() {
 /// An edge that rises by `slope` codes per sample and crosses code 0 half a sample before the trigger sample, held at
 /// +-100 far from it.
 fn edge_at(trigger: usize, n: usize, slope: i32) -> Vec<i8> {
-    (0..n as i32).map(|k| ((k - trigger as i32) * slope + slope / 2).clamp(-100, 100) as i8).collect()
+    (0..n as i32)
+        .map(|k| ((k - trigger as i32) * slope + slope / 2).clamp(-100, 100) as i8)
+        .collect()
 }
 
 /// The middle of the drawn column (the trace itself; a column is joined to the one before it).
@@ -353,7 +482,15 @@ fn check_line(what: &str, lane: &[Span; SPAN_COLS], cross: f64, slope: f64) {
 /// The fastest settings of a depth draw an INTERP window; `ratio` columns are one sample.
 fn interp(ch_on: [bool; 2]) -> (Acq, Window, usize) {
     (0..TIMEBASES as u8)
-        .map(|tb| Acq { tb, depth: Depth::K8, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+        .map(|tb| Acq {
+            tb,
+            depth: Depth::K8,
+            ch_on,
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        })
         .find_map(|a| {
             let win = Window::of(&a);
             let (_, ratio) = win.interp_source()?;
@@ -373,15 +510,29 @@ fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
     for trigger_lane in [0u8, 1] {
         let mut ch = [edge_at(t, n, 4), edge_at(t, n, 4)];
         // the other lane: falling and half as steep, code 0 at the same time
-        ch[1 - trigger_lane as usize] = (0..n as i32).map(|k| ((t as i32 - k) * 2 - 1).clamp(-100, 100) as i8).collect();
+        ch[1 - trigger_lane as usize] =
+            (0..n as i32).map(|k| ((t as i32 - k) * 2 - 1).clamp(-100, 100) as i8).collect();
         let slopes = if trigger_lane == 0 { [4.0, -2.0] } else { [-2.0, 4.0] };
-        let record = Record::new(Fmt::Dual, a.regs().ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
+        let record =
+            Record::new(Fmt::Dual, a.regs().ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
         for edge in [Some(Edge { level: 0, falling: false }), None] {
             let mut align = Align { edge, lane: trigger_lane, skip: None };
-            let (out, b) = draw_aligned(&a, false, Take::held(vec![record.clone()], HELD), &win, [true, true], &mut align);
+            let (out, b) = draw_aligned(
+                &a,
+                false,
+                Take::held(vec![record.clone()], HELD),
+                &win,
+                [true, true],
+                &mut align,
+            );
             let cross = if edge.is_some() { 150.0 } else { 150.0 - ratio as f64 / 2.0 };
             for l in 0..2 {
-                check_line(&format!("ratio {ratio}, edge {edge:?} on {trigger_lane}, lane {l}"), &out[l], cross, slopes[l] / ratio as f64);
+                check_line(
+                    &format!("ratio {ratio}, edge {edge:?} on {trigger_lane}, lane {l}"),
+                    &out[l],
+                    cross,
+                    slopes[l] / ratio as f64,
+                );
             }
             // the points of the window, 7 for the filter and 4 spare on each side
             assert_eq!(b.reads_of(addr::RECORD_FIFO), 300usize.div_ceil(ratio) + 7 + 8);
@@ -399,10 +550,23 @@ fn interpolated_single_window_keeps_the_edge_in_the_centre() {
         for second in [0u8, 1] {
             // the element holds samples t and t + 1: with `second` the record begins one sample earlier
             let x = edge_at(t + second as usize, n, 4);
-            let record = Record::new(Fmt::Single, a.regs().ring_log2(), 98, [&x, &[]], Some((t / 2, second)));
-            let mut align = Align { edge: Some(Edge { level: 0, falling: false }), lane: l, skip: None };
-            let (out, _) = draw_aligned(&a, false, Take::held(vec![record], HELD), &win, on, &mut align);
-            check_line(&format!("SINGLE {on:?}, sample {second}"), &out[l as usize], 150.0, 4.0 / ratio as f64);
+            let record = Record::new(
+                Fmt::Single,
+                a.regs().ring_log2(),
+                98,
+                [&x, &[]],
+                Some((t / 2, second)),
+            );
+            let mut align =
+                Align { edge: Some(Edge { level: 0, falling: false }), lane: l, skip: None };
+            let (out, _) =
+                draw_aligned(&a, false, Take::held(vec![record], HELD), &win, on, &mut align);
+            check_line(
+                &format!("SINGLE {on:?}, sample {second}"),
+                &out[l as usize],
+                150.0,
+                4.0 / ratio as f64,
+            );
             check("the other lane", &out[1 - l as usize], &[OLD; SPAN_COLS]);
         }
     }
@@ -414,7 +578,14 @@ fn sum() -> Math {
 }
 
 /// Take, READY and the Math read of `win` in pieces of `piece` points (0 = one call); (CH1, CH2, Math).
-fn draw_math(a: &Acq, take: Take, win: &Window, math: Math, piece: u16, align: &mut Align) -> ([[Span; SPAN_COLS]; 3], RegFile<Take>) {
+fn draw_math(
+    a: &Acq,
+    take: Take,
+    win: &Window,
+    math: Math,
+    piece: u16,
+    align: &mut Align,
+) -> ([[Span; SPAN_COLS]; 3], RegFile<Take>) {
     let mut b = RegFile::with(take);
     let readout = ReadOut::new();
     let mut claim = readout.claim(Holder::Shadow).unwrap();
@@ -434,13 +605,40 @@ fn draw_math(a: &Acq, take: Take, win: &Window, math: Math, piece: u16, align: &
     let count = taken.win_len;
     // display_math_piece: lane 0 = CH1, out[1] = CH2 (with its ChanY), the last lane = Math
     if piece == 0 {
-        display_math_at(&mut b, &mut out, (y, &mut lane2), y, math, true, win, a, part, count, align).unwrap();
+        display_math_at(
+            &mut b,
+            &mut out,
+            (y, &mut lane2),
+            y,
+            math,
+            true,
+            win,
+            a,
+            part,
+            count,
+            align,
+        )
+        .unwrap();
     } else {
         let mut resume = None;
         let mut first = 0;
         while first < count {
             let k = piece.min(count - first);
-            display_math_piece(&mut b, &mut out, (y, &mut lane2), y, math, true, win, a, part, (first, k), Some(&mut resume), align).unwrap();
+            display_math_piece(
+                &mut b,
+                &mut out,
+                (y, &mut lane2),
+                y,
+                math,
+                true,
+                win,
+                a,
+                part,
+                (first, k),
+                Some(&mut resume),
+                align,
+            )
+            .unwrap();
             first += k;
         }
         assert!(resume.is_none(), "the last piece finishes the lanes");
@@ -459,7 +657,14 @@ fn math_adds_the_two_samples_of_a_word() {
     let first = 16384 - 200;
     for piece in [0, 300, 128, 58] {
         let mut align = Align::default();
-        let (out, b) = draw_math(&a, Take::held(vec![record.clone()], HELD), &pass(a.trig_sample() - 200), sum(), piece, &mut align);
+        let (out, b) = draw_math(
+            &a,
+            Take::held(vec![record.clone()], HELD),
+            &pass(a.trig_sample() - 200),
+            sum(),
+            piece,
+            &mut align,
+        );
         check("CH1", &out[0], &joined(|k| Some(ch[0][first + k])));
         check("CH2", &out[1], &joined(|k| Some(ch[1][first + k])));
         check("CH1 + CH2", &out[2], &joined(|k| Some(ch[0][first + k] + ch[1][first + k])));
@@ -481,11 +686,16 @@ fn math_of_a_zip_window_spans_the_sums_of_the_extremes() {
     };
     for piece in [0, 128] {
         let mut align = Align::default();
-        let (out, _) = draw_math(&a, Take::held(vec![record.clone()], HELD), &win, sum(), piece, &mut align);
-        let lane = |l: usize| std::array::from_fn(|k| Span { top: group(l, k).0, bottom: group(l, k).1 });
+        let (out, _) =
+            draw_math(&a, Take::held(vec![record.clone()], HELD), &win, sum(), piece, &mut align);
+        let lane =
+            |l: usize| std::array::from_fn(|k| Span { top: group(l, k).0, bottom: group(l, k).1 });
         check("CH1", &out[0], &lane(0));
         check("CH2", &out[1], &lane(1));
-        let math = std::array::from_fn(|k| Span { top: group(0, k).0 + group(1, k).0, bottom: group(0, k).1 + group(1, k).1 });
+        let math = std::array::from_fn(|k| Span {
+            top: group(0, k).0 + group(1, k).0,
+            bottom: group(0, k).1 + group(1, k).1,
+        });
         check("CH1 + CH2", &out[2], &math);
     }
 }
@@ -497,15 +707,32 @@ fn math_ends_where_a_stopped_record_ends() {
     let a = deep(Depth::K32, [true, true]);
     let n = 16384 + 1 + 40;
     let half = |step| wave(n, step).iter().map(|v| v / 2).collect::<Vec<i8>>();
-    let filter = Math::new(Op::Lpf1, Lane { pos: 0, vdiv_uv: 100_000 }, Lane { pos: 0, vdiv_uv: 100_000 });
+    let filter =
+        Math::new(Op::Lpf1, Lane { pos: 0, vdiv_uv: 100_000 }, Lane { pos: 0, vdiv_uv: 100_000 });
     let first = 16384 - 200;
-    let windows = [pass(a.trig_sample() - 200), Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 200, win_len: 600 }];
+    let windows = [
+        pass(a.trig_sample() - 200),
+        Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 200, win_len: 600 },
+    ];
     for (ch, math) in [([half(3), half(7)], sum()), ([vec![40; n], half(7)], filter)] {
         let record = Record::new(Fmt::Dual, 0, 30000, [&ch[0], &ch[1]], Some((16384, 0)));
-        let result: Vec<i8> = if math.op() == Op::Add { (0..n).map(|k| ch[0][k] + ch[1][k]).collect() } else { ch[0].clone() };
+        let result: Vec<i8> = if math.op() == Op::Add {
+            (0..n).map(|k| ch[0][k] + ch[1][k]).collect()
+        } else {
+            ch[0].clone()
+        };
         for (win, piece) in windows.iter().flat_map(|w| [(w, 0), (w, 128)]) {
-            let (out, _) = draw_math(&a, Take::held(vec![record.clone()], HELD), win, math, piece, &mut Align::default());
-            let group = |x: &[i8], k: usize| (first + 3 * k + 3 <= n).then(|| extremes(&x[first + 3 * k..][..3]));
+            let (out, _) = draw_math(
+                &a,
+                Take::held(vec![record.clone()], HELD),
+                win,
+                math,
+                piece,
+                &mut Align::default(),
+            );
+            let group = |x: &[i8], k: usize| {
+                (first + 3 * k + 3 <= n).then(|| extremes(&x[first + 3 * k..][..3]))
+            };
             let trace = |x: &[i8]| match win.mode {
                 Mode::Pass => joined(|k| x.get(first + k).copied()),
                 _ => std::array::from_fn(|k| group(x, k).unwrap_or(EMPTY)),
@@ -536,13 +763,32 @@ fn filter_starts_at_the_first_sample_of_the_record() {
         let filter = Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff);
         // ZIP is read sample by sample for the filter: column 33 = samples 99 .. 102 of the window, two of them written
         // from 10 samples after the first one: the samples that are only filtered begin before the record
-        for (mode, win_len, before, empty) in [(Mode::Pass, 300, 150, 100), (Mode::Zip(3), 600, 150, 33), (Mode::Pass, 300, 40, 0)] {
+        for (mode, win_len, before, empty) in
+            [(Mode::Pass, 300, 150, 100), (Mode::Zip(3), 600, 150, 33), (Mode::Pass, 300, 40, 0)]
+        {
             let win = Window { mode, win_start: a.trig_sample() - before, win_len };
             for piece in [0, 128, 58] {
-                let (out, _) = draw_math(&a, Take::held(vec![record.clone()], HELD), &win, filter, piece, &mut Align::default());
-                let want = std::array::from_fn(|k| if k < empty { EMPTY } else { Span { top: -40, bottom: -40 } });
-                check(&format!("CH1, {mode:?} -{before}, cutoff {cutoff}, pieces of {piece}"), &out[0], &want);
-                check(&format!("LPF, {mode:?} -{before}, cutoff {cutoff}, pieces of {piece}"), &out[2], &want);
+                let (out, _) = draw_math(
+                    &a,
+                    Take::held(vec![record.clone()], HELD),
+                    &win,
+                    filter,
+                    piece,
+                    &mut Align::default(),
+                );
+                let want = std::array::from_fn(|k| {
+                    if k < empty { EMPTY } else { Span { top: -40, bottom: -40 } }
+                });
+                check(
+                    &format!("CH1, {mode:?} -{before}, cutoff {cutoff}, pieces of {piece}"),
+                    &out[0],
+                    &want,
+                );
+                check(
+                    &format!("LPF, {mode:?} -{before}, cutoff {cutoff}, pieces of {piece}"),
+                    &out[2],
+                    &want,
+                );
             }
         }
     }
@@ -587,7 +833,15 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     let dom = 1 + single as i32;
     let fast = |depth| {
         (0..TIMEBASES as u8)
-            .map(|tb| Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+            .map(|tb| Acq {
+                tb,
+                depth,
+                ch_on,
+                mode: AcqMode::Sample,
+                split: 0,
+                seg_choice: 0,
+                lp: 0,
+            })
             .find(|a| matches!(Window::of(a).interp_source(), Some((_, 4..=20))))
             .expect("an INTERP window")
     };
@@ -597,7 +851,13 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     let make = |start, len: i32, trigger: Option<i32>| {
         let ch = codes.map(|v| vec![v; len as usize]);
         let start = start % Record::capacity(format, deep.regs().ring_log2());
-        Record::new(format, deep.regs().ring_log2(), start, [&ch[0], if single { &[] } else { &ch[1] }], trigger.map(|t| ((t / dom) as usize, 0)))
+        Record::new(
+            format,
+            deep.regs().ring_log2(),
+            start,
+            [&ch[0], if single { &[] } else { &ch[1] }],
+            trigger.map(|t| ((t / dom) as usize, 0)),
+        )
     };
     let (t, n) = (deep.trig_sample(), deep.depth.samples() as i32);
     let mid = Window::of(&deep);
@@ -607,24 +867,61 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     // stopped 4 elements after the trigger element; a SINGLE record does not count its last sample
     let end = t + 5 * dom;
     let post = make(30000, end, Some(t));
-    for (what, first) in [("end in the window", mid.win_start), ("window ends at the end", end - span - dom), ("1 sample over the end", end - span + 1 - dom)] {
-        out.push(Border { what, acq: deep, win: at(first), record: post.clone(), codes, written: 0..end - single as i32 });
+    for (what, first) in [
+        ("end in the window", mid.win_start),
+        ("window ends at the end", end - span - dom),
+        ("1 sample over the end", end - span + 1 - dom),
+    ] {
+        out.push(Border {
+            what,
+            acq: deep,
+            win: at(first),
+            record: post.clone(),
+            codes,
+            written: 0..end - single as i32,
+        });
     }
     // stopped before its trigger, 20000 samples: they are the last ones of the record
     let begin = n - 20000;
     let pre = make(30000, 20000, None);
-    for (what, first) in [("start in the window", begin - 4), ("window starts at the start", begin), ("window starts 2 samples after the start", begin + 2)] {
-        out.push(Border { what, acq: deep, win: at(first), record: pre.clone(), codes, written: begin..n });
+    for (what, first) in [
+        ("start in the window", begin - 4),
+        ("window starts at the start", begin),
+        ("window starts 2 samples after the start", begin + 2),
+    ] {
+        out.push(Border {
+            what,
+            acq: deep,
+            win: at(first),
+            record: pre.clone(),
+            codes,
+            written: begin..n,
+        });
     }
     // a whole record, its two halves differ
     let whole = fast(Depth::K8);
     let n = whole.depth.samples() as i32;
-    let halves = codes.map(|v| (0..n + dom).map(|k| if k < n / 2 { v } else { v / 2 + 50 }).collect::<Vec<i8>>());
-    let record = Record::new(format, whole.regs().ring_log2(), 99, [&halves[0][..n as usize], if single { &[] } else { &halves[1][..n as usize] }],
-                             Some(((whole.trig_sample() / dom) as usize, 0)));
+    let halves = codes
+        .map(|v| (0..n + dom).map(|k| if k < n / 2 { v } else { v / 2 + 50 }).collect::<Vec<i8>>());
+    let record = Record::new(
+        format,
+        whole.regs().ring_log2(),
+        99,
+        [&halves[0][..n as usize], if single { &[] } else { &halves[1][..n as usize] }],
+        Some(((whole.trig_sample() / dom) as usize, 0)),
+    );
     let (lo, hi) = Window::pan_range_ps(&whole);
-    for (what, h_pos, codes) in [("whole, start", hi, codes), ("whole, end", lo, codes.map(|v| v / 2 + 50))] {
-        out.push(Border { what, acq: whole, win: Window::at(&whole, h_pos), record: record.clone(), codes, written: 0..n });
+    for (what, h_pos, codes) in
+        [("whole, start", hi, codes), ("whole, end", lo, codes.map(|v| v / 2 + 50))]
+    {
+        out.push(Border {
+            what,
+            acq: whole,
+            win: Window::at(&whole, h_pos),
+            record: record.clone(),
+            codes,
+            written: 0..n,
+        });
     }
     out
 }
@@ -643,7 +940,11 @@ fn check_border(b: &Border, trace: &str, lane: &[Span; SPAN_COLS], code: i8) {
     let (from, to) = b.columns();
     for (k, s) in lane.iter().enumerate() {
         let want = if (from..to).contains(&k) { Span { top: code, bottom: code } } else { EMPTY };
-        assert_eq!(*s, want, "{}, {:?}, {trace}: column {k}, {from} .. {to} are in the record {:?}", b.what, b.win, b.written);
+        assert_eq!(
+            *s, want,
+            "{}, {:?}, {trace}: column {k}, {from} .. {to} are in the record {:?}",
+            b.what, b.win, b.written
+        );
     }
 }
 
@@ -663,11 +964,20 @@ const RISING: Option<Edge> = Some(Edge { level: 0, falling: false });
 /// CH1 and CH2 of a DUAL record.
 #[test]
 fn interpolated_lanes_use_only_samples_of_the_record() {
-    every_border([true, true], |b| for l in 0..2 {
-        for edge in [None, RISING] {
-            let mut align = Align { edge, lane: 0, skip: None };
-            let (out, _) = draw_aligned(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win, [true, true], &mut align);
-            check_border(b, ["CH1", "CH2"][l], &out[l], b.codes[l]);
+    every_border([true, true], |b| {
+        for l in 0..2 {
+            for edge in [None, RISING] {
+                let mut align = Align { edge, lane: 0, skip: None };
+                let (out, _) = draw_aligned(
+                    &b.acq,
+                    false,
+                    Take::held(vec![b.record.clone()], HELD),
+                    &b.win,
+                    [true, true],
+                    &mut align,
+                );
+                check_border(b, ["CH1", "CH2"][l], &out[l], b.codes[l]);
+            }
         }
     });
 }
@@ -677,7 +987,8 @@ fn interpolated_lanes_use_only_samples_of_the_record() {
 fn interpolated_single_lane_uses_only_samples_of_the_record() {
     for (l, on) in [[true, false], [false, true]].into_iter().enumerate() {
         every_border(on, |b| {
-            let (out, _) = draw(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win, on);
+            let (out, _) =
+                draw(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win, on);
             check_border(b, "SINGLE", &out[l], b.codes[0]);
         });
     }
@@ -687,9 +998,20 @@ fn interpolated_single_lane_uses_only_samples_of_the_record() {
 fn math_border(b: &Border, math: Math) {
     for edge in [None, RISING] {
         let mut align = Align { edge, lane: 0, skip: None };
-        let (out, _) = draw_math(&b.acq, Take::held(vec![b.record.clone()], HELD), &b.win, math, 0, &mut align);
+        let (out, _) = draw_math(
+            &b.acq,
+            Take::held(vec![b.record.clone()], HELD),
+            &b.win,
+            math,
+            0,
+            &mut align,
+        );
         let sum = b.codes[0] + b.codes[1];
-        for (l, code) in [b.codes[0], b.codes[1], if math.op() == Op::Add { sum } else { b.codes[0] }].into_iter().enumerate() {
+        for (l, code) in
+            [b.codes[0], b.codes[1], if math.op() == Op::Add { sum } else { b.codes[0] }]
+                .into_iter()
+                .enumerate()
+        {
             check_border(b, ["CH1", "CH2", "Math"][l], &out[l], code);
         }
     }
@@ -706,7 +1028,9 @@ fn interpolated_math_uses_only_samples_of_the_record() {
 fn interpolated_filter_uses_only_samples_of_the_record() {
     let lane = Lane { pos: 0, vdiv_uv: 100_000 };
     for cutoff in [0, 4] {
-        every_border([true, true], |b| math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff)));
+        every_border([true, true], |b| {
+            math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff))
+        });
     }
 }
 
@@ -714,23 +1038,55 @@ fn interpolated_filter_uses_only_samples_of_the_record() {
 #[test]
 fn screen_readout_uses_only_samples_of_the_record() {
     for on in [[true, true], [true, false], [false, true]] {
-        every_border(on, |b| for ch in 0..2 {
-            let (mut bus, at, part) = taken(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win);
-            let (skip, tail) = match part {
-                Partial::Cut { lo, hi, .. } => b.win.screen_cut((lo, hi), window::SCREEN_POINTS),
-                _ => (0, 0),
-            };
-            let mut got = Vec::new();
-            window::screen_points_cut(&mut bus, ch, at.single, &b.win, part.samples(&b.acq), window::SCREEN_POINTS, skip, tail, |c| got.push(c));
-            let code = if at.single { b.codes[0] } else { b.codes[ch] };
-            assert_eq!(got.len(), window::SCREEN_POINTS - skip - tail);
-            // two points per column; a whole record always gives its 600 points
-            if matches!(part, Partial::Cut { .. }) {
-                let (from, to) = b.columns();
-                assert_eq!((skip, window::SCREEN_POINTS - tail), (2 * from, 2 * to), "{on:?}, {}", b.what);
+        every_border(on, |b| {
+            for ch in 0..2 {
+                let (mut bus, at, part) =
+                    taken(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win);
+                let (skip, tail) = match part {
+                    Partial::Cut { lo, hi, .. } => {
+                        b.win.screen_cut((lo, hi), window::SCREEN_POINTS)
+                    }
+                    _ => (0, 0),
+                };
+                let mut got = Vec::new();
+                window::screen_points_cut(
+                    &mut bus,
+                    ch,
+                    at.single,
+                    &b.win,
+                    part.samples(&b.acq),
+                    window::SCREEN_POINTS,
+                    skip,
+                    tail,
+                    |c| got.push(c),
+                );
+                let code = if at.single { b.codes[0] } else { b.codes[ch] };
+                assert_eq!(got.len(), window::SCREEN_POINTS - skip - tail);
+                // two points per column; a whole record always gives its 600 points
+                if matches!(part, Partial::Cut { .. }) {
+                    let (from, to) = b.columns();
+                    assert_eq!(
+                        (skip, window::SCREEN_POINTS - tail),
+                        (2 * from, 2 * to),
+                        "{on:?}, {}",
+                        b.what
+                    );
+                }
+                let bad: Vec<_> = got
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, c)| *c != code)
+                    .map(|(k, c)| (skip + k, *c))
+                    .collect();
+                assert!(
+                    bad.is_empty(),
+                    "{on:?}, CH{}, {}: {} points not {code}: {:?} ..",
+                    ch + 1,
+                    b.what,
+                    bad.len(),
+                    &bad[..bad.len().min(4)]
+                );
             }
-            let bad: Vec<_> = got.iter().enumerate().filter(|&(_, c)| *c != code).map(|(k, c)| (skip + k, *c)).collect();
-            assert!(bad.is_empty(), "{on:?}, CH{}, {}: {} points not {code}: {:?} ..", ch + 1, b.what, bad.len(), &bad[..bad.len().min(4)]);
         });
     }
 }
@@ -746,7 +1102,12 @@ fn drawn(what: &str, lane: &[Span; SPAN_COLS]) -> (usize, usize) {
 /// The columns whose point lies between two samples of the record [lo, hi), or on one: column k lies
 /// (k + skip) / ratio samples after the first sample drawn without a skip, 4 before the window (the spare samples).
 /// Without an edge the trigger sample, which the window counts from, is at column 150.
-fn between_samples(win: &Window, trigger: i32, skip: Option<u16>, record: &std::ops::Range<i32>) -> (usize, usize) {
+fn between_samples(
+    win: &Window,
+    trigger: i32,
+    skip: Option<u16>,
+    record: &std::ops::Range<i32>,
+) -> (usize, usize) {
     let ratio = win.interp_source().unwrap().1 as i32;
     let trigger_out = (trigger - (win.win_start - 4)) * ratio;
     let first = match skip {
@@ -769,7 +1130,15 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
     let mut bad = Vec::new();
     let mut shifts = std::collections::BTreeSet::new();
     let deep = (0..TIMEBASES as u8)
-        .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+        .map(|tb| Acq {
+            tb,
+            depth: Depth::K32,
+            ch_on: [true; 2],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        })
         .filter(|a| matches!(Window::of(a).interp_source(), Some((_, 2..))));
     for a in deep {
         assert!(a.deep());
@@ -780,12 +1149,29 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                 // 20 codes per sample, code 0 at half_samples / 2 from the trigger sample; the lane runs on to the end
                 let code = |k: i32| ((k - t) * 20 - half_samples * 10).clamp(-100, 100) as i8;
                 let ch: Vec<i8> = (0..t + after).map(code).collect();
-                let record = Record::new(Fmt::Dual, a.regs().ring_log2(), 30000, [&ch, &ch], Some((t as usize, 0)));
+                let record = Record::new(
+                    Fmt::Dual,
+                    a.regs().ring_log2(),
+                    30000,
+                    [&ch, &ch],
+                    Some((t as usize, 0)),
+                );
                 for edge in [None, RISING] {
                     for (style, vectors) in [("vectors", true), ("join", false)] {
-                        let what = format!("ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, {style}", edge.is_some());
+                        let what = format!(
+                            "ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, {style}",
+                            edge.is_some()
+                        );
                         let mut align = Align { edge, lane: 0, skip: None };
-                        let (out, _) = draw_style(&a, false, Take::held(vec![record.clone()], HELD), &win, [true; 2], vectors, &mut align);
+                        let (out, _) = draw_style(
+                            &a,
+                            false,
+                            Take::held(vec![record.clone()], HELD),
+                            &win,
+                            [true; 2],
+                            vectors,
+                            &mut align,
+                        );
                         let want = between_samples(&win, t, align.skip, &(0..t + after));
                         if let Some(s) = align.skip {
                             shifts.insert(s as i32 - 4 * ratio as i32);
@@ -793,18 +1179,32 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                         for l in 0..2 {
                             let got = drawn(&what, &out[l]);
                             if got != want {
-                                bad.push(format!("{what}, lane {l}: columns {got:?} instead of {want:?}"));
+                                bad.push(format!(
+                                    "{what}, lane {l}: columns {got:?} instead of {want:?}"
+                                ));
                             }
                         }
                     }
-                    let what = format!("ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, math", edge.is_some());
+                    let what = format!(
+                        "ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, math",
+                        edge.is_some()
+                    );
                     let mut align = Align { edge, lane: 0, skip: None };
-                    let (out, _) = draw_math(&a, Take::held(vec![record.clone()], HELD), &win, sum(), 0, &mut align);
+                    let (out, _) = draw_math(
+                        &a,
+                        Take::held(vec![record.clone()], HELD),
+                        &win,
+                        sum(),
+                        0,
+                        &mut align,
+                    );
                     let want = between_samples(&win, t, align.skip, &(0..t + after));
                     for (l, lane) in out.iter().enumerate() {
                         let got = drawn(&what, lane);
                         if got != want {
-                            bad.push(format!("{what}, lane {l}: columns {got:?} instead of {want:?}"));
+                            bad.push(format!(
+                                "{what}, lane {l}: columns {got:?} instead of {want:?}"
+                            ));
                         }
                     }
                 }
@@ -840,23 +1240,61 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
         for &(before, after) in cases_of_record {
             for eighth in -12..=8i32 {
                 // 20 codes per sample, the level crossing `eighth` / 8 samples after the trigger sample
-                let code = |k: i32| (((k - t) * 20) as f32 - eighth as f32 * 2.5).round().clamp(-100.0, 100.0) as i8;
+                let code = |k: i32| {
+                    (((k - t) * 20) as f32 - eighth as f32 * 2.5).round().clamp(-100.0, 100.0) as i8
+                };
                 let ch: Vec<i8> = (t - before..t + after).map(code).collect();
-                let record = Record::new(Fmt::Dual, a.regs().ring_log2(), 30000, [&ch, &ch], Some((before as usize, 0)));
-                let what = format!("ratio {ratio}, record {before} before / {after} after the trigger, crossing {eighth}/8");
+                let record = Record::new(
+                    Fmt::Dual,
+                    a.regs().ring_log2(),
+                    30000,
+                    [&ch, &ch],
+                    Some((before as usize, 0)),
+                );
+                let what = format!(
+                    "ratio {ratio}, record {before} before / {after} after the trigger, crossing {eighth}/8"
+                );
                 let (mut b, at, part) = taken(&a, false, Take::held(vec![record], HELD), &win);
                 let (lo, hi) = part.samples(&a);
-                assert_eq!((lo as i32, hi as i32), (t - before, t + after), "{what}: the samples of the record");
+                assert_eq!(
+                    (lo as i32, hi as i32),
+                    (t - before, t + after),
+                    "{what}: the samples of the record"
+                );
                 // the source as the record gives it, then the phase the display places it with
                 let first = window::take_window(&win).win_start;
-                let x: Vec<i8> = (0..src.win_len as i32).map(|k| code((first + k).clamp(t - before, t + after - 1))).collect();
+                let x: Vec<i8> = (0..src.win_len as i32)
+                    .map(|k| code((first + k).clamp(t - before, t + after - 1)))
+                    .collect();
                 let edge = Edge { level: 0, falling: false };
-                let phase = fpgamap::trig_align::with_place(fpgamap::trig_align::phase_of(&x, &win, &a, ratio, edge, true), &x, &win, &a, ratio, edge, true, 1024);
+                let phase = fpgamap::trig_align::with_place(
+                    fpgamap::trig_align::phase_of(&x, &win, &a, ratio, edge, true),
+                    &x,
+                    &win,
+                    &a,
+                    ratio,
+                    edge,
+                    true,
+                    1024,
+                );
                 let mut hold = Hold::new();
                 hold.set_ets(true);
                 let mut out = [[OLD; SPAN_COLS]; 2];
                 let mut align = Align { edge: RISING, lane: 0, skip: None };
-                display_lanes(&mut b, at.single, [true; 2], &mut out, [ChanY::default(); 2], true, &win, &a, part, window::take_pops(&win), &mut align, Some((&mut hold, run)));
+                display_lanes(
+                    &mut b,
+                    at.single,
+                    [true; 2],
+                    &mut out,
+                    [ChanY::default(); 2],
+                    true,
+                    &win,
+                    &a,
+                    part,
+                    window::take_pops(&win),
+                    &mut align,
+                    Some((&mut hold, run)),
+                );
                 let report = hold.ets_report();
                 if !phase.ok {
                     assert_eq!(report.fed, 0, "{what}: not fed");
@@ -867,20 +1305,35 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 let mut want = std::collections::BTreeSet::new();
                 for s in 0..src.win_len as i32 {
                     let c = (s - 3) * ratio as i32 - phase.place as i32;
-                    if (0..SPAN_COLS as i32).contains(&c) && (lo as i32..hi as i32).contains(&(first + s)) {
+                    if (0..SPAN_COLS as i32).contains(&c)
+                        && (lo as i32..hi as i32).contains(&(first + s))
+                    {
                         want.insert(c as usize / width);
                     }
                 }
                 partial_bins += (want.len() < SPAN_COLS / width) as u32;
                 if report.filled as usize != want.len() {
-                    bad.push(format!("{what}: {} bins filled instead of {} (place {})", report.filled, want.len(), phase.place));
+                    bad.push(format!(
+                        "{what}: {} bins filled instead of {} (place {})",
+                        report.filled,
+                        want.len(),
+                        phase.place
+                    ));
                 }
                 assert_ne!(report.state, EtsState::Lock, "{what}: one record");
             }
         }
     }
-    assert!(cases > 100 && partial_bins > 100, "{cases} cases, {partial_bins} with a part of the bins");
-    assert!(bad.is_empty(), "{} faults\n{}", bad.len(), bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(
+        cases > 100 && partial_bins > 100,
+        "{cases} cases, {partial_bins} with a part of the bins"
+    );
+    assert!(
+        bad.is_empty(),
+        "{} faults\n{}",
+        bad.len(),
+        bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
+    );
 }
 
 /// The record ends a few samples after the trigger (a SINGLE / deep record stopped early): `ets_bins_at_the_border`.

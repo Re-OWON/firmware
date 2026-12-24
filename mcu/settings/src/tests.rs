@@ -17,7 +17,13 @@ const MASTER: u32 = 0x4D41_5354;
 const DEF_V: u8 = 0xDE;
 const DEF: [u8; M] = [DEF_V; M];
 
-fn encode<const N: usize>(s: &Saved<N>, op: &SlotOp<N>, keep_slots: bool, seq: u32, out: &mut Sector) {
+fn encode<const N: usize>(
+    s: &Saved<N>,
+    op: &SlotOp<N>,
+    keep_slots: bool,
+    seq: u32,
+    out: &mut Sector,
+) {
     super::encode(s, op, keep_slots, seq, MASTER, &[DEF_V; N], out)
 }
 
@@ -64,13 +70,21 @@ pub(super) fn fsck_clean(name: &str, vol: &[u8]) {
     let p = tmp(name, vol);
     let out = Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat missing");
     std::fs::remove_file(&p).unwrap();
-    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "fsck.fat {name}: {text}");
 }
 
 fn mtype(name: &str, vol: &[u8], path: &str) -> Vec<u8> {
     let p = tmp(name, vol);
-    let out = Command::new("mcopy").arg("-n").arg("-i").arg(&p).arg(format!("::{path}")).arg("-").output().expect("mtools missing");
+    let out = Command::new("mcopy")
+        .arg("-n")
+        .arg("-i")
+        .arg(&p)
+        .arg(format!("::{path}"))
+        .arg("-")
+        .output()
+        .expect("mtools missing");
     std::fs::remove_file(&p).unwrap();
     assert!(out.status.success(), "mcopy {path}: {}", String::from_utf8_lossy(&out.stderr));
     out.stdout
@@ -78,7 +92,13 @@ fn mtype(name: &str, vol: &[u8], path: &str) -> Vec<u8> {
 
 fn state(k: u8) -> State<M> {
     let mut s = Setup::default();
-    s.ch[1] = Channel { on: k & 1 == 0, coupling: Coupling::Gnd, range: RANGE_MIN + k % 10, pos: -(k as i32 % POS_SPAN), invert: false };
+    s.ch[1] = Channel {
+        on: k & 1 == 0,
+        coupling: Coupling::Gnd,
+        range: RANGE_MIN + k % 10,
+        pos: -(k as i32 % POS_SPAN),
+        invert: false,
+    };
     s.bw_limit = [true, k & 2 != 0];
     s.tb = k % TIMEBASES as u8;
     s.depth = Depth::K8;
@@ -96,13 +116,33 @@ fn state(k: u8) -> State<M> {
 }
 
 fn saved(k: u8) -> Saved<M> {
-    Saved { current: state(k), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None }
+    Saved {
+        current: state(k),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    }
 }
 
 /// The by-value shape over the in-place API: (store, Some(content) | None); checks `out` is untouched without a
 /// valid copy.
-fn open_<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<(Store, Option<Saved<M>>), Error<D::Error>> {
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+fn open_<D: Disk>(
+    disk: &mut D,
+    buf: &mut Sector,
+    create: bool,
+) -> Result<(Store, Option<Saved<M>>), Error<D::Error>> {
+    let mut out = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let untouched = out;
     let (st, found) = Store::open(disk, buf, create, MASTER, &mut out)?;
     let mut cmp = out;
@@ -120,13 +160,24 @@ fn codec_round_trip_and_rejects() {
         assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(k as u32), s)));
         assert!(b[record_len(M) + 4..].iter().all(|&x| x == 0xFF));
     }
-    let d = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let d = Saved {
+        current: State { setup: Setup::default(), menu: [0; M], measures: 0 },
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     encode(&d, &SlotOp::Keep, false, 1, &mut b);
     assert_eq!(decode::<M>(&b), Some((1, d)));
     // Other M: more menu values than the record holds loads (the rest = defaults), fewer is rejected; erased, torn,
     // one flipped bit, out-of-range field with a valid CRC.
     let wide = decode::<{ M + 1 }>(&b).unwrap();
-    assert_eq!((wide.0, wide.1.current.menu[..M] == d.current.menu, wide.1.current.menu[M]), (1, true, DEF_V));
+    assert_eq!(
+        (wide.0, wide.1.current.menu[..M] == d.current.menu, wide.1.current.menu[M]),
+        (1, true, DEF_V)
+    );
     assert_eq!(decode::<{ M - 1 }>(&b), None);
     assert_eq!(decode::<M>(&[0xFF; SECTOR]), None);
     assert_eq!(decode::<M>(&[0; SECTOR]), None);
@@ -139,7 +190,12 @@ fn codec_round_trip_and_rejects() {
         assert_eq!(decode::<M>(&f), None, "bit {bit}");
     }
     let n = record_len(M);
-    for (at, v) in [(HEADER + 2, RANGE_MAX + 1), (HEADER + 1, 3), (HEADER + 12, TIMEBASES as u8), (HEADER + 16, 3)] {
+    for (at, v) in [
+        (HEADER + 2, RANGE_MAX + 1),
+        (HEADER + 1, 3),
+        (HEADER + 12, TIMEBASES as u8),
+        (HEADER + 16, 3),
+    ] {
         let mut f = b;
         f[at] = v;
         let crc = crc32(0, &f[..n]);
@@ -182,7 +238,10 @@ fn create_save_reopen_on_the_unit_drive() {
         assert_eq!((st2.seq(), l2), (k as u32 + 1, Some(saved(k))));
     }
     assert_eq!(m.writes.len(), created + 5, "one sector per save");
-    assert!(copies[0] != copies[1] && copies[0] == copies[2] && copies[1] == copies[3], "A/B alternate: {copies:x?}");
+    assert!(
+        copies[0] != copies[1] && copies[0] == copies[2] && copies[1] == copies[3],
+        "A/B alternate: {copies:x?}"
+    );
     let vol = &m.d[0x3F000..];
     fsck_clean("unit", vol);
     let file = mtype("unit_f", vol, "SYSTEM/NSETUP.BIN");
@@ -204,7 +263,10 @@ fn power_cut_keeps_the_old_copy() {
             st.save(&mut m, &mut buf, &DEF, &saved(k), &SlotOp::Keep).unwrap();
         }
         m.cut = Some((m.writes.len(), torn));
-        assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(9), &SlotOp::Keep), Err(Error::Fat(fat::Error::Disk(()))));
+        assert_eq!(
+            st.save(&mut m, &mut buf, &DEF, &saved(9), &SlotOp::Keep),
+            Err(Error::Fat(fat::Error::Disk(())))
+        );
         // Record incomplete -> the old copy; complete (CRC programmed) -> the new one.
         let want = if torn >= n { (4, Some(saved(9))) } else { (3, Some(saved(2))) };
         let (mut st2, l) = open_(&mut m, &mut buf, true).unwrap();
@@ -238,11 +300,15 @@ fn superfloppy_and_host_changes() {
     s[(e.at - sec) as usize] = 0xE5;
     m.write_sector(sec, &s).unwrap();
     let n = m.writes.len();
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep), Err(Error::Fat(fat::Error::NotFound)));
+    assert_eq!(
+        st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep),
+        Err(Error::Fat(fat::Error::NotFound))
+    );
     assert_eq!(m.writes.len(), n);
     // Undelete with a wrong size: BadFile, nothing written.
     s[(e.at - sec) as usize] = ent[0];
-    s[(e.at - sec) as usize + 28..(e.at - sec) as usize + 32].copy_from_slice(&(3 * SECTOR as u32).to_le_bytes());
+    s[(e.at - sec) as usize + 28..(e.at - sec) as usize + 32]
+        .copy_from_slice(&(3 * SECTOR as u32).to_le_bytes());
     m.write_sector(sec, &s).unwrap();
     let n = m.writes.len();
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep), Err(Error::BadFile));
@@ -270,7 +336,18 @@ fn reset_actions() {
     s.current = d;
     assert_eq!(s.current, d);
     s.factory(d);
-    assert_eq!(s, Saved { current: d, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None });
+    assert_eq!(
+        s,
+        Saved {
+            current: d,
+            selfcal: None,
+            selfcal_on: None,
+            gen_zero: None,
+            half_gain: [0; 2],
+            phase: None,
+            gen: None
+        }
+    );
 }
 
 /// A record that a load would reject (timebase index out of range) is never written.
@@ -302,7 +379,10 @@ fn quick_format_save_writes_nothing() {
     m.d[v.root as usize..v.data as usize].fill(0);
     let before = m.d.clone();
     let n = m.writes.len();
-    assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep), Err(Error::Fat(fat::Error::NotFound)));
+    assert_eq!(
+        st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep),
+        Err(Error::Fat(fat::Error::NotFound))
+    );
     assert_eq!(m.writes.len(), n);
     assert!(m.d == before, "no byte changed");
 }
@@ -374,7 +454,15 @@ fn selfcal_block_survives_version_change_and_factory() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut out = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let (mut st3, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_ne!(found, Found::Loaded);
     assert_eq!((out.current, out.selfcal), (state(99), s2.selfcal));
@@ -415,7 +503,15 @@ fn cal_on_is_restored_from_the_copy_of_the_correction() {
         assert_eq!(m.d[at..at + 2], VERSION.to_le_bytes());
         m.d[at..at + 2].copy_from_slice(&(VERSION + 1).to_le_bytes());
     }
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut out = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let (_, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_ne!(found, Found::Loaded);
     assert_eq!((out.current, out.selfcal, out.selfcal_on), (state(99), Some(c), Some(ON)));
@@ -426,7 +522,10 @@ fn cal_on_is_restored_from_the_copy_of_the_correction() {
 /// reads the same, and the SCAL block stays the layout before the bandwidth cell (GZER / PHA3 offsets unchanged).
 #[test]
 fn old_selfcal_block_loads_without_bw_cell() {
-    assert_eq!((CAL_AT, GZ_AT, PH_AT, BW_AT, CAL2_AT), (3072, 3072 + 136, 3072 + 136 + 10, 3072 + 136 + 10 + 15, 3072 + 136 + 10 + 15 + 72));
+    assert_eq!(
+        (CAL_AT, GZ_AT, PH_AT, BW_AT, CAL2_AT),
+        (3072, 3072 + 136, 3072 + 136 + 10, 3072 + 136 + 10 + 15, 3072 + 136 + 10 + 15 + 72)
+    );
     let mut c = scope_core::selfcal::ZERO;
     c[0][4] = [-12, 5];
     c[1][13][1] = 300;
@@ -511,7 +610,11 @@ fn selfcal_is_bound_to_its_master() {
     changed.dac_hi[0][15] += 1;
     let other = master_crc(&changed);
     assert_ne!(master, other, "one table cell changes the master crc");
-    assert_ne!(master_crc(&scope_core::fe::Cal { dac_lo: cal.dac_hi, dac_hi: cal.dac_lo, ..cal.clone() }), master, "lo and hi are not interchangeable");
+    assert_ne!(
+        master_crc(&scope_core::fe::Cal { dac_lo: cal.dac_hi, dac_hi: cal.dac_lo, ..cal.clone() }),
+        master,
+        "lo and hi are not interchangeable"
+    );
 
     let mut c = scope_core::selfcal::ZERO;
     c[0][4] = [-12, 5];
@@ -550,14 +653,38 @@ fn selfcal_is_bound_to_its_master() {
     // the record
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut out = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let (mut st, _) = Store::open(&mut m, &mut buf, true, master, &mut out).unwrap();
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let mut img = m.copy_image();
-    let mut same = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut same = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let (_, found) = Store::open(&mut img, &mut buf, false, master, &mut same).unwrap();
     assert_eq!((found == Found::Loaded, same.selfcal, same.current), (true, Some(c), s.current));
-    let mut foreign = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut foreign = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let (_, found) = Store::open(&mut img, &mut buf, false, other, &mut foreign).unwrap();
     assert_eq!((found == Found::Loaded, foreign.selfcal, foreign.current), (true, None, s.current));
 }
@@ -584,7 +711,15 @@ fn gen_zero_block_saved_loaded_and_kept() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut out = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.gen_zero, out.selfcal), (Some(-15), s.selfcal));
     let mut b = [0u8; SECTOR];
@@ -621,7 +756,15 @@ fn cap_phase_block_saved_loaded_and_kept() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut out = Saved {
+        current: state(99),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.phase, out.gen_zero), (Some(p), Some(7)));
     let mut b = [0u8; SECTOR];
@@ -635,7 +778,9 @@ fn cap_phase_block_saved_loaded_and_kept() {
 /// last valid one stays.
 #[test]
 fn stored_phase_of_the_period_or_more_is_absent() {
-    for (phase, want) in [(0, true), (PHASE_PERIOD - 1, true), (PHASE_PERIOD, false), (70, false), (255, false)] {
+    for (phase, want) in
+        [(0, true), (PHASE_PERIOD - 1, true), (PHASE_PERIOD, false), (70, false), (255, false)]
+    {
         let mut s = saved(1);
         s.phase = Some(CapPhase { key: KEY, phase });
         let mut b = [0u8; SECTOR];
@@ -696,7 +841,11 @@ fn cap_phase_old_format_block_scans_and_keeps_the_settings() {
     let l = l.expect("the settings record of the old file loads");
     assert_eq!(l.phase, None, "a format-1 block is no stored phase");
     assert_eq!(stored_phase_for(l.phase, KEY), Stored::NoneStored);
-    assert_eq!((l.current, l.gen_zero, l.selfcal), (s.current, s.gen_zero, s.selfcal), "other settings kept");
+    assert_eq!(
+        (l.current, l.gen_zero, l.selfcal),
+        (s.current, s.gen_zero, s.selfcal),
+        "other settings kept"
+    );
     // by value as well (decode = the copy alone)
     let mut b = [0u8; SECTOR];
     b.copy_from_slice(&m.d[at - PH_AT..at - PH_AT + SECTOR]);
@@ -765,11 +914,21 @@ fn slots_live_on_the_drive() {
     assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0), Ok(Some(state(14))));
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(3), &SlotOp::ClearAll), Ok(true));
     for i in 0..SLOTS {
-        assert_eq!(st.load_slot::<_, M>(&mut m, &mut buf, &DEF, i), Ok(None), "slot {i} after factory");
+        assert_eq!(
+            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, i),
+            Ok(None),
+            "slot {i} after factory"
+        );
     }
     // A Put after Factory starts from the empty slot set.
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(3), &SlotOp::Put(2, state(15))), Ok(true));
-    assert_eq!((st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 2), st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0)), (Ok(Some(state(15))), Ok(None)));
+    assert_eq!(
+        (
+            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 2),
+            st.load_slot::<_, M>(&mut m, &mut buf, &DEF, 0)
+        ),
+        (Ok(Some(state(15))), Ok(None))
+    );
     fsck_clean("slots", &m.d);
 }
 
@@ -790,7 +949,13 @@ fn clear_one_slot_keeps_the_others() {
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Clear(0)), Ok(true));
     let mut m2 = m.copy_image();
     let (mut st2, _) = open_(&mut m2, &mut buf, false).unwrap();
-    assert_eq!((st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, 0), st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, 7)), (Ok(None), Ok(Some(state(13)))));
+    assert_eq!(
+        (
+            st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, 0),
+            st2.load_slot::<_, M>(&mut m2, &mut buf, &DEF, 7)
+        ),
+        (Ok(None), Ok(Some(state(13))))
+    );
     fsck_clean("clear one", &m.d);
 }
 
@@ -852,12 +1017,17 @@ fn setup_k64_one_channel_only() {
 
 mod nref_store {
     use super::*;
-    use crate::nref::{RefStore, PATH as REF_PATH};
+    use crate::nref::{PATH as REF_PATH, RefStore};
     use scope_core::refwave::{self, Info};
     use scope_core::spans::Span;
 
     fn info(k: u8) -> Info {
-        Info { source: k & 1, range: RANGE_MIN + k % 10, tb: k % TIMEBASES as u8, probe: (k >> 1) & 1 }
+        Info {
+            source: k & 1,
+            range: RANGE_MIN + k % 10,
+            tb: k % TIMEBASES as u8,
+            probe: (k >> 1) & 1,
+        }
     }
 
     fn spans(k: u8) -> Vec<Span> {
@@ -878,7 +1048,10 @@ mod nref_store {
     /// (info, words) of a slot, None = empty.
     fn load(st: &mut RefStore, disk: &mut Mem, slot: usize) -> Option<(Info, Vec<u16>)> {
         let mut buf = [0u8; SECTOR];
-        st.load_slot(disk, &mut buf, slot).unwrap().ok().map(|i| (i, refwave::words(&buf).collect()))
+        st.load_slot(disk, &mut buf, slot)
+            .unwrap()
+            .ok()
+            .map(|i| (i, refwave::words(&buf).collect()))
     }
 
     fn want(k: u8) -> Option<(Info, Vec<u16>)> {
@@ -893,7 +1066,10 @@ mod nref_store {
         let mut m = drive();
         let table0 = mtype("rt0", &m.d[0x3F000..], "SYSTEM/TABLE.BIN");
         let mut buf = [0u8; SECTOR];
-        assert_eq!(RefStore::open(&mut m, &mut buf, false).unwrap_err(), Error::Fat(fat::Error::NotFound));
+        assert_eq!(
+            RefStore::open(&mut m, &mut buf, false).unwrap_err(),
+            Error::Fat(fat::Error::NotFound)
+        );
         let mut st = RefStore::open(&mut m, &mut buf, true).unwrap();
         for slot in 0..4 {
             assert_eq!(load(&mut st, &mut m, slot), None, "fresh file: R{} empty", slot + 1);
@@ -906,7 +1082,11 @@ mod nref_store {
         assert_eq!(load(&mut st2, &mut m, 0), want(1));
         assert_eq!(load(&mut st2, &mut m, 3), want(4));
         assert_eq!((load(&mut st2, &mut m, 1), load(&mut st2, &mut m, 2)), (None, None));
-        assert_eq!(st2.save_slot(&mut m, &record(2), 4), Err(Error::Invalid), "slot 5 does not exist");
+        assert_eq!(
+            st2.save_slot(&mut m, &record(2), 4),
+            Err(Error::Invalid),
+            "slot 5 does not exist"
+        );
         let vol = &m.d[0x3F000..];
         fsck_clean("ref_unit", vol);
         let file = mtype("ref_unit_f", vol, REF_PATH);
@@ -979,7 +1159,15 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))).unwrap());
     assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))).unwrap());
     // the build with M + 3 menu values
-    let mut out: Saved<N> = Saved { current: wide(state(0)), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut out: Saved<N> = Saved {
+        current: wide(state(0)),
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let (mut st, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!(found, Found::Loaded);
     assert_eq!(out.current, wide(state(1)));
@@ -1076,7 +1264,11 @@ fn record_without_generator_block_loads_with_slots() {
 fn record_without_generator_loads(b: Sector) {
     let mut want = saved(3);
     want.gen_zero = Some(-12);
-    assert_eq!(decode::<M>(&b), Some((7, want)), "the record before the block loads: no generator block = None");
+    assert_eq!(
+        decode::<M>(&b),
+        Some((7, want)),
+        "the record before the block loads: no generator block = None"
+    );
     let slots = |c: &Sector| [0, 1, 2].map(|i| decode_slot::<M>(c, &DEF, i));
     assert_eq!(slots(&b), [Some(state(1)), None, Some(state(5))]);
     // this build's next save (slots kept) adds the block after the record, the slots stay
@@ -1084,13 +1276,18 @@ fn record_without_generator_loads(b: Sector) {
     (with.gen_zero, with.gen) = (Some(-12), Some(gen_square()));
     let mut n = b;
     encode(&with, &SlotOp::Keep, true, 8, &mut n);
-    assert_eq!((decode::<M>(&n), slots(&n)), (Some((8, with)), [Some(state(1)), None, Some(state(5))]));
+    assert_eq!(
+        (decode::<M>(&n), slots(&n)),
+        (Some((8, with)), [Some(state(1)), None, Some(state(5))])
+    );
     // VERSION unchanged: every byte before the block equals the save without it (what a build without the block
     // validates and loads), the block region alone differs
     let mut old = b;
     encode(&want, &SlotOp::Keep, true, 8, &mut old);
     assert_eq!((old[..GN_AT] == n[..GN_AT], u16::from_le_bytes([n[4], n[5]])), (true, 6));
-    assert!(old[GN_AT..].iter().all(|&x| x == 0xFF) && n[GN_AT + GN_LEN..].iter().all(|&x| x == 0xFF));
+    assert!(
+        old[GN_AT..].iter().all(|&x| x == 0xFF) && n[GN_AT + GN_LEN..].iter().all(|&x| x == 0xFF)
+    );
 }
 
 #[test]
@@ -1102,7 +1299,11 @@ fn gen_block_round_trip_torn_and_content() {
     assert_eq!(decode::<M>(&b), Some((3, s)));
     let mut torn = b;
     torn[GN_AT + 9] ^= 1;
-    assert_eq!(decode::<M>(&torn), Some((3, Saved { gen: None, ..s })), "torn block = power-up generator; the record loads");
+    assert_eq!(
+        decode::<M>(&torn),
+        Some((3, Saved { gen: None, ..s })),
+        "torn block = power-up generator; the record loads"
+    );
     // a generator-only difference is content: the save it rides writes it (not skipped as an equal record)
     let mut g = gen_square();
     g[3] ^= 1;
@@ -1188,7 +1389,14 @@ fn selfcal_check_table() {
         ("match", true, Some(ON), CalCheck::Fits, true, false),
         ("other build", true, Some(CalOn { build: 0xC1C2, ..ON }), CalCheck::Repeat, true, true),
         ("other image", true, Some(CalOn { image: 0x53C3, ..ON }), CalCheck::Repeat, true, true),
-        ("other arithmetic", true, Some(CalOn { rev: ON.rev + 1, ..ON }), CalCheck::Repeat, true, true),
+        (
+            "other arithmetic",
+            true,
+            Some(CalOn { rev: ON.rev + 1, ..ON }),
+            CalCheck::Repeat,
+            true,
+            true,
+        ),
         ("old record without the fields", true, None, CalCheck::Repeat, true, true),
         ("no Self-cal stored", false, None, CalCheck::NoneStored, false, false),
     ];
@@ -1210,7 +1418,10 @@ fn half_gain_block_saved_loaded_and_kept() {
     (s.selfcal, s.selfcal_on) = (Some(scope_core::selfcal::ZERO), Some(ON));
     let mut b = [0xFFu8; SECTOR];
     encode(&s, &SlotOp::Keep, false, 7, &mut b);
-    assert!(b[HG_AT..].iter().all(|&v| v == 0xFF), "not measured = the record of a build before the block");
+    assert!(
+        b[HG_AT..].iter().all(|&v| v == 0xFF),
+        "not measured = the record of a build before the block"
+    );
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     s.half_gain = [16_094, 0];
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
@@ -1287,7 +1498,10 @@ fn half_trim_replaces_the_trim_of_one_channel_only() {
     let mut want = before;
     want.halves[1].trim = -2;
     assert_eq!(s.selfcal, Some(want));
-    assert_eq!((want.halves[1].gain, want.halves[0], want.ends, want.mid, want.bw_on), (16_063, before.halves[0], before.ends, before.mid, before.bw_on));
+    assert_eq!(
+        (want.halves[1].gain, want.halves[0], want.ends, want.mid, want.bw_on),
+        (16_063, before.halves[0], before.ends, before.mid, before.bw_on)
+    );
     assert_eq!(s.half_gain, [16_094, 16_063]);
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let (_, l) = open_(&mut m, &mut buf, false).unwrap();

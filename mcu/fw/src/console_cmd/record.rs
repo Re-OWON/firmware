@@ -1,20 +1,25 @@
 //! Console domain handler: record takes and RDUMP? (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::record` (plain values in, text pinned by the host tests there).
-use crate::acquire::RecordView;
 use crate::Hw;
-use crate::uptime::Uptime;
-use console::{Action, RecordCmd};
+use crate::acquire::RecordView;
 use crate::pass::state::{AcqState, Pending, time};
+use crate::uptime::Uptime;
+use console::reply::record as reply;
+use console::{Action, RecordCmd};
+use fpgamap::Bus;
 use fpgamap::start::Setup;
 use fpgamap::take::{self, TakeStats};
 use fpgamap::window::{self, Window};
-use fpgamap::Bus;
-use console::reply::record as reply;
 
 /// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and display pages).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(super) fn console_record(cmd: RecordCmd, hw: &mut Hw, acq: &mut AcqState, pending: &mut Pending) -> Action {
+pub(super) fn console_record(
+    cmd: RecordCmd,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    pending: &mut Pending,
+) -> Action {
     match cmd {
         RecordCmd::RecordTakes { lanes, reps } => record_takes(lanes, reps, hw, acq, pending),
         RecordCmd::RecordDump { lane, what } => record_dump(lane, what, hw, acq, pending),
@@ -26,7 +31,10 @@ pub(super) fn console_record(cmd: RecordCmd, hw: &mut Hw, acq: &mut AcqState, pe
 /// one ended, so a refusal kept every console read-out busy while the loop ran), not counted (LoopRunner::preempted);
 /// Err(the first holder in the way, named in the busy reply: readout::claim_preempting).
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(super) fn console_claim(fpga: &mut crate::Fpga, acq: &mut AcqState) -> Result<fpgamap::readout::Claim<'static>, fpgamap::readout::Holder> {
+pub(super) fn console_claim(
+    fpga: &mut crate::Fpga,
+    acq: &mut AcqState,
+) -> Result<fpgamap::readout::Claim<'static>, fpgamap::readout::Holder> {
     crate::readout::get().claim_preempting(fpgamap::readout::Holder::Console, |_| {
         acq.shadow.abort(&mut *fpga);
         acq.shadow_loop.preempted();
@@ -36,12 +44,24 @@ pub(super) fn console_claim(fpga: &mut crate::Fpga, acq: &mut AcqState) -> Resul
 /// RTAKE?: the held record re-taken `reps` times per lane.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-fn record_takes(lanes: [bool; 2], reps: u8, hw: &mut Hw, acq: &mut AcqState, pending: &mut Pending) -> Action {
+fn record_takes(
+    lanes: [bool; 2],
+    reps: u8,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    pending: &mut Pending,
+) -> Action {
     let mut kick = time!(hw).kick();
-    let held = acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
+    let held =
+        acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
     let mut claim = match console_claim(&mut hw.fpga, acq) {
         Ok(c) => c,
-        Err(h) => return reply::err("RTAKE", &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize])),
+        Err(h) => {
+            return reply::err(
+                "RTAKE",
+                &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize]),
+            );
+        }
     };
     match acq.app.acq_setup().as_ref() {
         None => reply::err("RTAKE", &"no acquisition"),
@@ -50,9 +70,21 @@ fn record_takes(lanes: [bool; 2], reps: u8, hw: &mut Hw, acq: &mut AcqState, pen
             pending.loop_exempt = true;
             match retake_record(&mut hw.fpga, s, lanes, reps, hw.clock, &mut kick, &mut claim) {
                 Err(e) => reply::err("RTAKE", &e),
-                Ok(t) => reply::rtake(t.depth, t.reps, t.max_us, &t.lanes.map(|l| {
-                    l.map(|(st, same)| reply::TakeLane { n: st.n, crc: st.crc, same, min: st.min, max: st.max, jumps: st.jumps })
-                })),
+                Ok(t) => reply::rtake(
+                    t.depth,
+                    t.reps,
+                    t.max_us,
+                    &t.lanes.map(|l| {
+                        l.map(|(st, same)| reply::TakeLane {
+                            n: st.n,
+                            crc: st.crc,
+                            same,
+                            min: st.min,
+                            max: st.max,
+                            jumps: st.jumps,
+                        })
+                    }),
+                ),
             }
         }
     }
@@ -61,14 +93,26 @@ fn record_takes(lanes: [bool; 2], reps: u8, hw: &mut Hw, acq: &mut AcqState, pen
 /// RDUMP?: header, record or display page of one lane of the held record.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-fn record_dump(lane: u8, what: console::Dump, hw: &mut Hw, acq: &mut AcqState, pending: &mut Pending) -> Action {
+fn record_dump(
+    lane: u8,
+    what: console::Dump,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    pending: &mut Pending,
+) -> Action {
     let mut kick = time!(hw).kick();
     // host test vectors from the held record (a re-take per query; re-takes are identical);
     // the host joins the pages, CRC == the H reply (conservation)
-    let held = acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
+    let held =
+        acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
     let mut claim = match console_claim(&mut hw.fpga, acq) {
         Ok(c) => c,
-        Err(h) => return reply::err("RDUMP", &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize])),
+        Err(h) => {
+            return reply::err(
+                "RDUMP",
+                &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize]),
+            );
+        }
     };
     match acq.app.acq_setup().as_ref() {
         None => reply::err("RDUMP", &"no acquisition"),
@@ -76,21 +120,44 @@ fn record_dump(lane: u8, what: console::Dump, hw: &mut Hw, acq: &mut AcqState, p
         Some(s) => {
             pending.loop_exempt = true;
             match what {
-                console::Dump::Header => rdump_header(&mut hw.fpga, s, lane, hw.clock, &mut kick, acq.acquire.engine.record(), &mut claim),
-                console::Dump::Written => match written_take(&mut hw.fpga, s, hw.clock, &mut kick, &mut claim) {
-                    Err(e) => reply::err("RDUMP", &e),
-                    Ok(part) => {
-                        let ((lo, hi), kind) = (part.samples(&s.acq()), match part {
-                            take::Partial::Whole => "whole",
-                            take::Partial::Cut { .. } => "cut",
-                            take::Partial::Roll { .. } => "roll",
-                        });
-                        reply::dump_written(&reply::DumpWritten { lane, lo, hi, part: kind })
+                console::Dump::Header => rdump_header(
+                    &mut hw.fpga,
+                    s,
+                    lane,
+                    hw.clock,
+                    &mut kick,
+                    acq.acquire.engine.record(),
+                    &mut claim,
+                ),
+                console::Dump::Written => {
+                    match written_take(&mut hw.fpga, s, hw.clock, &mut kick, &mut claim) {
+                        Err(e) => reply::err("RDUMP", &e),
+                        Ok(part) => {
+                            let ((lo, hi), kind) = (
+                                part.samples(&s.acq()),
+                                match part {
+                                    take::Partial::Whole => "whole",
+                                    take::Partial::Cut { .. } => "cut",
+                                    take::Partial::Roll { .. } => "roll",
+                                },
+                            );
+                            reply::dump_written(&reply::DumpWritten { lane, lo, hi, part: kind })
+                        }
                     }
-                },
+                }
                 console::Dump::Record(p) | console::Dump::Display(p) => {
                     let display = matches!(what, console::Dump::Display(_));
-                    match dump_take(&mut hw.fpga, s, lane, display, p, hw.clock, &mut kick, acq.acquire.engine.record(), &mut claim) {
+                    match dump_take(
+                        &mut hw.fpga,
+                        s,
+                        lane,
+                        display,
+                        p,
+                        hw.clock,
+                        &mut kick,
+                        acq.acquire.engine.record(),
+                        &mut claim,
+                    ) {
                         Err(e) => reply::err("RDUMP", &e),
                         Ok(t) => reply::dump_page(lane, display, p, t.got, t.crc, &t.page[..t.got]),
                     }
@@ -104,8 +171,19 @@ fn record_dump(lane: u8, what: console::Dump, hw: &mut Hw, acq: &mut AcqState, p
 /// RecordDump results stay out of record_dump's.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-fn rdump_header(fpga: &mut crate::Fpga, s: &fpgamap::start::Setup, lane: u8, clock: crate::clock::Clock, kick: &mut dyn FnMut(), rec: crate::acquire::RecordView, claim: &mut fpgamap::readout::Claim<'_>) -> Action {
-    match (dump_take(fpga, s, lane, false, 0, clock, kick, rec, &mut *claim), dump_take(fpga, s, lane, true, 0, clock, kick, rec, &mut *claim)) {
+fn rdump_header(
+    fpga: &mut crate::Fpga,
+    s: &fpgamap::start::Setup,
+    lane: u8,
+    clock: crate::clock::Clock,
+    kick: &mut dyn FnMut(),
+    rec: crate::acquire::RecordView,
+    claim: &mut fpgamap::readout::Claim<'_>,
+) -> Action {
+    match (
+        dump_take(fpga, s, lane, false, 0, clock, kick, rec, &mut *claim),
+        dump_take(fpga, s, lane, true, 0, clock, kick, rec, &mut *claim),
+    ) {
         (Ok(r), Ok(d)) => {
             let (mode, k) = match d.shown.mode {
                 fpgamap::window::Mode::Pass => ("pass", 1),
@@ -113,8 +191,16 @@ fn rdump_header(fpga: &mut crate::Fpga, s: &fpgamap::start::Setup, lane: u8, clo
                 fpgamap::window::Mode::Interp(i) => ("interp", i),
             };
             reply::dump_header(&reply::DumpHeader {
-                lane, depth: r.depth, mode, factor: k, win_start: d.shown.win_start, win_len: d.shown.win_len,
-                rec_n: r.n, rec_crc: r.crc, disp_n: d.n, disp_crc: d.crc,
+                lane,
+                depth: r.depth,
+                mode,
+                factor: k,
+                win_start: d.shown.win_start,
+                win_len: d.shown.win_len,
+                rec_n: r.n,
+                rec_crc: r.crc,
+                disp_n: d.n,
+                disp_crc: d.crc,
             })
         }
         (Err(e), _) | (_, Err(e)) => reply::err("RDUMP", &e),
@@ -127,9 +213,22 @@ fn rdump_header(fpga: &mut crate::Fpga, s: &fpgamap::start::Setup, lane: u8, clo
 /// judged such a tail as a sample skip).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-fn written_take(fpga: &mut impl Bus, setup: &Setup, clock: crate::clock::Clock, kick: &mut dyn FnMut(), claim: &mut fpgamap::readout::Claim<'_>) -> Result<take::Partial, &'static str> {
+fn written_take(
+    fpga: &mut impl Bus,
+    setup: &Setup,
+    clock: crate::clock::Clock,
+    kick: &mut dyn FnMut(),
+    claim: &mut fpgamap::readout::Claim<'_>,
+) -> Result<take::Partial, &'static str> {
     let bus = &mut *fpga;
-    let result = take_ready(bus, setup, &take::record_window(setup.acq().depth.samples()), clock, kick, claim);
+    let result = take_ready(
+        bus,
+        setup,
+        &take::record_window(setup.acq().depth.samples()),
+        clock,
+        kick,
+        claim,
+    );
     window::release(bus);
     kick();
     result
@@ -139,7 +238,14 @@ fn written_take(fpga: &mut impl Bus, setup: &Setup, clock: crate::clock::Clock, 
 /// has its window placed again from the end (`take::placed_part`): READY once more. Err past the READY deadline; the
 /// caller releases the take.
 #[cfg_attr(target_os = "none", optimize(size))]
-fn take_ready(bus: &mut impl Bus, setup: &Setup, win: &Window, clock: crate::clock::Clock, kick: &mut dyn FnMut(), claim: &mut fpgamap::readout::Claim<'_>) -> Result<take::Partial, &'static str> {
+fn take_ready(
+    bus: &mut impl Bus,
+    setup: &Setup,
+    win: &Window,
+    clock: crate::clock::Clock,
+    kick: &mut dyn FnMut(),
+    claim: &mut fpgamap::readout::Claim<'_>,
+) -> Result<take::Partial, &'static str> {
     let (acq, roll) = (setup.acq(), setup.roll());
     let mut at = setup.place();
     window::write(bus, win, at);
@@ -156,7 +262,13 @@ fn take_ready(bus: &mut impl Bus, setup: &Setup, win: &Window, clock: crate::clo
 /// Wait for the take's READY (`window::ready`) with the kick; Err past `deadline_ms` (the caller releases the take).
 /// `waited` counts from the take in 64 bit: the deadline can be 60 s, the cycle counter wraps every 35.8 s.
 #[cfg_attr(target_os = "none", optimize(size))]
-fn wait_ready(bus: &mut impl Bus, clock: crate::clock::Clock, kick: &mut dyn FnMut(), waited: &Uptime, deadline_ms: u32) -> Result<(), &'static str> {
+fn wait_ready(
+    bus: &mut impl Bus,
+    clock: crate::clock::Clock,
+    kick: &mut dyn FnMut(),
+    waited: &Uptime,
+    deadline_ms: u32,
+) -> Result<(), &'static str> {
     while !window::ready(bus) {
         kick();
         waited.update(clock.now_cycles());
@@ -195,7 +307,17 @@ pub(super) struct RecordDump {
 /// else the record window (full depth from the record start). Keeps codes
 /// DUMP_PAGE * page.. of it.
 #[cfg_attr(target_os = "none", optimize(size))]
-fn dump_take(fpga: &mut impl Bus, setup: &Setup, lane: u8, display: bool, page: u16, clock: crate::clock::Clock, kick: &mut dyn FnMut(), rec: RecordView, claim: &mut fpgamap::readout::Claim<'_>) -> Result<RecordDump, &'static str> {
+fn dump_take(
+    fpga: &mut impl Bus,
+    setup: &Setup,
+    lane: u8,
+    display: bool,
+    page: u16,
+    clock: crate::clock::Clock,
+    kick: &mut dyn FnMut(),
+    rec: RecordView,
+    claim: &mut fpgamap::readout::Claim<'_>,
+) -> Result<RecordDump, &'static str> {
     let bus = &mut *fpga;
     let acq = setup.acq();
     let shown = fpgamap::start::display_window(setup, &rec);
@@ -203,7 +325,14 @@ fn dump_take(fpga: &mut impl Bus, setup: &Setup, lane: u8, display: bool, page: 
     // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of a 64K record).
     let points = if display { shown.win_len as usize } else { acq.depth.samples() as usize };
     let result = take_ready(bus, setup, &win, clock, kick, claim);
-    let mut out = RecordDump { depth: acq.depth.samples(), shown, n: 0, crc: 0, page: [0; console::DUMP_PAGE], got: 0 };
+    let mut out = RecordDump {
+        depth: acq.depth.samples(),
+        shown,
+        n: 0,
+        crc: 0,
+        page: [0; console::DUMP_PAGE],
+        got: 0,
+    };
     if result.is_ok() {
         let first = page as usize * console::DUMP_PAGE;
         let ch = lane as usize & 1;
@@ -238,7 +367,15 @@ pub(super) struct RecordTakes {
 /// own window, so no display window is written back). Blocking (a test command, the caller marks
 /// the pass exempt); the caller checks held / no shadow / no other read-out.
 #[cfg_attr(target_os = "none", optimize(size))]
-fn retake_record(fpga: &mut impl Bus, setup: &Setup, lanes: [bool; 2], reps: u8, clock: crate::clock::Clock, kick: &mut dyn FnMut(), claim: &mut fpgamap::readout::Claim<'_>) -> Result<RecordTakes, &'static str> {
+fn retake_record(
+    fpga: &mut impl Bus,
+    setup: &Setup,
+    lanes: [bool; 2],
+    reps: u8,
+    clock: crate::clock::Clock,
+    kick: &mut dyn FnMut(),
+    claim: &mut fpgamap::readout::Claim<'_>,
+) -> Result<RecordTakes, &'static str> {
     let bus = &mut *fpga;
     let acq = setup.acq();
     let depth = acq.depth.samples(); // samples, not the 0x1A word (64K = word 0, deep-depth)

@@ -8,8 +8,8 @@
 //! The unit does not start after a power cut in one of two spans: from an erase of page 0 until its reset vector is
 //! written, once for the interim and once for the final content.
 
-use crate::layout::{FLASH_BASE, PAGE, ORIGINAL_BOOTLOADER_END};
-use crate::{u32_at, Chip, FlashFault};
+use crate::layout::{FLASH_BASE, ORIGINAL_BOOTLOADER_END, PAGE};
+use crate::{Chip, FlashFault, u32_at};
 
 const PAGE_WORDS: u32 = PAGE / 4;
 /// Attempts per page. A page 0 without vectors is worth more than one, a worn cell does not get better by many.
@@ -65,7 +65,11 @@ fn interim(program: [u32; 2], word: u32) -> u32 {
     program.get(word as usize).copied().unwrap_or(u32::MAX)
 }
 
-fn write_page(chip: &mut impl Chip, index: u32, content: impl Fn(u32) -> u32) -> Result<(), FlashFault> {
+fn write_page(
+    chip: &mut impl Chip,
+    index: u32,
+    content: impl Fn(u32) -> u32,
+) -> Result<(), FlashFault> {
     let page = FLASH_BASE + index * PAGE;
     for _ in 0..TRIES {
         if holds(chip, page, &content) {
@@ -81,7 +85,11 @@ fn holds(chip: &impl Chip, page: u32, content: &impl Fn(u32) -> u32) -> bool {
     (0..PAGE_WORDS).all(|word| chip.word(page + word * 4) == content(word))
 }
 
-fn erase_and_program(chip: &mut impl Chip, page: u32, content: &impl Fn(u32) -> u32) -> Result<(), FlashFault> {
+fn erase_and_program(
+    chip: &mut impl Chip,
+    page: u32,
+    content: &impl Fn(u32) -> u32,
+) -> Result<(), FlashFault> {
     chip.erase(page)?;
     for word in (2..PAGE_WORDS).chain(0..2) {
         let value = content(word);

@@ -7,8 +7,11 @@ use crate::command::{App, Command, Ports, Start};
 use fpgamap::gen::Gen;
 use fpgamap::gen_settings::Kind;
 use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
+use fpgamap::selfcal::{
+    Acc, Correction, Fail, HalfReading, Probe, Progress, SWEEP_POINTS, Sample, SelfCal, SweepPoint,
+    SweepStep, ZERO,
+};
 pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
-use fpgamap::selfcal::{Acc, Correction, Fail, HalfReading, Probe, Progress, Sample, SelfCal, SweepPoint, SweepStep, SWEEP_POINTS, ZERO};
 
 /// A running Self-cal: the model, the ms from which measure updates count and their average.
 pub struct SelfCalRun {
@@ -318,7 +321,9 @@ impl App {
         let meas = &self.meas_last;
         let settled = |due_ms: u32| ms.wrapping_sub(due_ms) < 0x8000_0000;
         match &mut self.selfcal {
-            SelfCalState::Run(r) if settled(r.due_ms) => r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::of(&u)))),
+            SelfCalState::Run(r) if settled(r.due_ms) => {
+                r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::of(&u))))
+            }
             SelfCalState::Gain(g) if settled(g.due_ms) && g.step == GainStep::More => {
                 g.step = g.run.push(meas[g.run.channel() as usize].as_ref());
             }
@@ -328,7 +333,11 @@ impl App {
 
     /// One step once the averaged updates are in; Some((note, Done)) when the run ended (`selfcal().last()` = how it
     /// ended, its model's correction = the one to store on Done). The caller ends it with `selfcal_end`.
-    pub fn selfcal_step<P: Ports>(&mut self, ports: &mut P, ms: u32) -> Option<(&'static str, bool)> {
+    pub fn selfcal_step<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        ms: u32,
+    ) -> Option<(&'static str, bool)> {
         if self.selfcal.gain().is_some() {
             self.gain_step(ports, ms);
             return None;
@@ -355,7 +364,11 @@ impl App {
     }
 
     /// After a run: the stored correction (`stored`, None = none) in force and the user's acquisition back.
-    pub fn selfcal_end<P: Ports>(&mut self, ports: &mut P, stored: &Option<Correction>) -> P::Outcome {
+    pub fn selfcal_end<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        stored: &Option<Correction>,
+    ) -> P::Outcome {
         ports.set_correction(&stored.unwrap_or(ZERO));
         self.start(Start::SelfCalEnd, ports)
     }
@@ -374,7 +387,11 @@ impl App {
 
     /// Any key (panel, console KEY, remote) cancels a running Self-cal: its snapshot stays, the stored correction comes
     /// back and the user's acquisition restarts (`selfcal_end`). true = a run was cancelled (note Cancel).
-    pub fn selfcal_key_cancel<P: Ports>(&mut self, ports: &mut P, stored: &Option<Correction>) -> bool {
+    pub fn selfcal_key_cancel<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        stored: &Option<Correction>,
+    ) -> bool {
         if !self.selfcal.active() {
             return false;
         }
@@ -396,9 +413,20 @@ impl App {
     /// acquisition back (`half_step`); a key or a console restart cancels it like a Self-cal (`selfcal_cancel`).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn half_probe<P: Ports>(&mut self, ports: &mut P, ms: u32, ch: u8, range: u8, in_force: &Correction) -> HalfAnswer {
+    pub fn half_probe<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        ms: u32,
+        ch: u8,
+        range: u8,
+        in_force: &Correction,
+    ) -> HalfAnswer {
         if let Some(r) = self.selfcal.run() {
-            return if r.probe_of() == Some((ch, range)) && !r.model.is_sweep() { HalfAnswer::Run } else { HalfAnswer::Busy };
+            return if r.probe_of() == Some((ch, range)) && !r.model.is_sweep() {
+                HalfAnswer::Run
+            } else {
+                HalfAnswer::Busy
+            };
         }
         if let SelfCalState::Half(h) = self.selfcal {
             if (h.ch, h.range) == (ch, range) {
@@ -419,7 +447,12 @@ impl App {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn probe_start<P: Ports>(
-        &mut self, ports: &mut P, ms: u32, model: fn(&Correction, u8, u8) -> SelfCal, of: (u8, u8), in_force: &Correction,
+        &mut self,
+        ports: &mut P,
+        ms: u32,
+        model: fn(&Correction, u8, u8) -> SelfCal,
+        of: (u8, u8),
+        in_force: &Correction,
     ) -> Result<(), NoStart> {
         if self.autoset.is_some() || self.selfcal.gain().is_some() {
             return Err(NoStart::Busy);
@@ -480,7 +513,13 @@ impl App {
     /// user's acquisition back; a key or a console restart cancels it (`selfcal_cancel`). Storing is the caller's.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn half_gain<P: Ports>(&mut self, ports: &mut P, ms: u32, ch: u8, in_force: &Correction) -> GainAnswer {
+    pub fn half_gain<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        ms: u32,
+        ch: u8,
+        in_force: &Correction,
+    ) -> GainAnswer {
         if self.selfcal.gain().is_some_and(|g| g.run.channel() == ch) {
             return GainAnswer::Run;
         }
@@ -500,7 +539,13 @@ impl App {
             Ok(g) => g,
             Err(refused) => return refused,
         };
-        self.selfcal = SelfCalState::Gain(GainMeas { run: GainRun::new(ch), due_ms: 0, step: GainStep::More, back: *in_force, gen });
+        self.selfcal = SelfCalState::Gain(GainMeas {
+            run: GainRun::new(ch),
+            due_ms: 0,
+            step: GainStep::More,
+            back: *in_force,
+            gen,
+        });
         // the first record waits for the Auto timeout like the first step of a Self-cal point
         let first = fpgamap::autoset::AUTO_TIMEOUT_MS + fpgamap::autoset::SETTLE_UPDATE_MS;
         if self.gain_apply(ports, ms, first as u32) {
@@ -582,7 +627,14 @@ impl App {
     /// key / console restart (`selfcal_cancel`). Nothing is stored; refused while a Self-cal, probe or autoset runs.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn half_sweep<P: Ports>(&mut self, ports: &mut P, ms: u32, ch: u8, range: u8, in_force: &Correction) -> SweepAnswer {
+    pub fn half_sweep<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        ms: u32,
+        ch: u8,
+        range: u8,
+        in_force: &Correction,
+    ) -> SweepAnswer {
         if let Some(r) = self.selfcal.run_mut() {
             if !r.model.is_sweep() || r.probe_of() != Some((ch, range)) {
                 return SweepAnswer::Busy;
@@ -599,7 +651,11 @@ impl App {
                 ports.set_correction(&c);
             }
             let _ = self.start(Start::SelfCalEnd, ports);
-            return if ev.idx() + 1 < SWEEP_POINTS { SweepAnswer::NoAcq } else { SweepAnswer::Event(ev) };
+            return if ev.idx() + 1 < SWEEP_POINTS {
+                SweepAnswer::NoAcq
+            } else {
+                SweepAnswer::Event(ev)
+            };
         }
         match self.probe_start(ports, ms, SelfCal::sweep, (ch, range), in_force) {
             Ok(()) => SweepAnswer::Run,

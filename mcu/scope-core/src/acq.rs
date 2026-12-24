@@ -6,16 +6,15 @@
 //! The trigger thresholds are the level and, `TRIG_HYST` before it, the re-arm level. They saturate
 //! to the signed 8-bit range of the ADC: a wrapped one would trigger at the wrong level.
 
-
-
 /// Number of timebase steps.
 pub const TIMEBASES: usize = 35;
 
 /// s/div labels as the screen and the SCPI header show them, one per timebase index.
 pub const TB_LABEL: [&str; TIMEBASES] = [
-    "5.0ns", "10ns", "20ns", "50ns", "100ns", "200ns", "500ns", "1.0us", "2.0us", "5.0us", "10us", "20us", "50us",
-    "100us", "200us", "500us", "1.0ms", "2.0ms", "5.0ms", "10ms", "20ms", "50ms", "100ms", "200ms", "500ms", "1.0s",
-    "2.0s", "5.0s", "10s", "20s", "50s", "100s", "200s", "500s", "1000s",
+    "5.0ns", "10ns", "20ns", "50ns", "100ns", "200ns", "500ns", "1.0us", "2.0us", "5.0us", "10us",
+    "20us", "50us", "100us", "200us", "500us", "1.0ms", "2.0ms", "5.0ms", "10ms", "20ms", "50ms",
+    "100ms", "200ms", "500ms", "1.0s", "2.0s", "5.0s", "10s", "20s", "50s", "100s", "200s", "500s",
+    "1000s",
 ];
 
 /// Time per division of timebase `tb` in ns (1-2-5 sequence from 5 ns: 5, 10, 20, 50, ...).
@@ -37,21 +36,70 @@ pub const fn one_two_five(i: usize, unit: u64) -> u64 {
 /// Rate index (`RATE_DIV`) per timebase with both channels on, [`Depth::K4`, `Depth::K8`];
 /// `ROW_ONE_CH`: with one or no channel on.
 const ROW_TWO_CH: [[u8; TIMEBASES]; 2] = [
-    [3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20, 22, 23, 24, 26, 27, 28, 30, 31, 32, 34, 35, 36, 38, 39],
-    [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 7, 8, 10, 11, 13, 14, 15, 17, 18, 19, 21, 22, 23, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 38],
+    [
+        3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20, 22, 23, 24, 26, 27,
+        28, 30, 31, 32, 34, 35, 36, 38, 39,
+    ],
+    [
+        3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 7, 8, 10, 11, 13, 14, 15, 17, 18, 19, 21, 22, 23, 25, 26,
+        27, 29, 30, 31, 33, 34, 35, 37, 38,
+    ],
 ];
 
 const ROW_ONE_CH: [[u8; TIMEBASES]; 2] = [
-    [2, 2, 2, 2, 2, 2, 2, 2, 3, 5, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20, 22, 23, 24, 26, 27, 28, 30, 31, 32, 34, 35, 36, 38, 39],
-    [2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 5, 7, 8, 10, 11, 13, 14, 15, 17, 18, 19, 21, 22, 23, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 38],
+    [
+        2, 2, 2, 2, 2, 2, 2, 2, 3, 5, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20, 22, 23, 24, 26, 27,
+        28, 30, 31, 32, 34, 35, 36, 38, 39,
+    ],
+    [
+        2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 5, 7, 8, 10, 11, 13, 14, 15, 17, 18, 19, 21, 22, 23, 25, 26,
+        27, 29, 30, 31, 33, 34, 35, 37, 38,
+    ],
 ];
 
 /// 125 MHz clocks per element for rate index 3..39 (exact 125 MHz / nominal rate); 0 = index not used on the HDS307S
 /// (0/1: 1 GSa/s, 500 MSa/s need 8/4 samples per clock; 4, 6, 9: 100/50/10 MSa/s are no integer divider; 2 = interleave).
 pub const RATE_DIV: [u32; 40] = [
-    0, 0, 1, 1, 0, 2, 0, 5, 10, 0, 25, 50, 100, 125, 250, 500, 1_000, 1_250, 2_500, 5_000, 10_000, 12_500, 25_000,
-    50_000, 100_000, 125_000, 250_000, 500_000, 1_000_000, 1_250_000, 2_500_000, 5_000_000, 10_000_000, 12_500_000,
-    25_000_000, 50_000_000, 100_000_000, 125_000_000, 250_000_000, 500_000_000,
+    0,
+    0,
+    1,
+    1,
+    0,
+    2,
+    0,
+    5,
+    10,
+    0,
+    25,
+    50,
+    100,
+    125,
+    250,
+    500,
+    1_000,
+    1_250,
+    2_500,
+    5_000,
+    10_000,
+    12_500,
+    25_000,
+    50_000,
+    100_000,
+    125_000,
+    250_000,
+    500_000,
+    1_000_000,
+    1_250_000,
+    2_500_000,
+    5_000_000,
+    10_000_000,
+    12_500_000,
+    25_000_000,
+    50_000_000,
+    100_000_000,
+    125_000_000,
+    250_000_000,
+    500_000_000,
 ];
 
 /// Rate index 2 = both ADCs on one channel (INTERLEAVE = 1, 250 MSa/s).
@@ -81,7 +129,8 @@ pub enum Depth {
 
 impl Depth {
     /// Every depth (host tests iterate it).
-    pub const ALL: [Depth; 6] = [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
+    pub const ALL: [Depth; 6] =
+        [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
 
     /// Samples per channel in a record.
     pub const fn samples(self) -> u32 {
@@ -364,7 +413,13 @@ impl Acq {
         let n = self.depth.samples();
         let split_bounds = split_bounds_of(n, centred.sample_dom());
         let trig_sample = (n / 2) as i32 + self.split.clamp(split_bounds.0, split_bounds.1);
-        AcqDerived { rate_index, centred, split_bounds, regs: centred.with_trigger(trig_sample as u32), trig_sample }
+        AcqDerived {
+            rate_index,
+            centred,
+            split_bounds,
+            regs: centred.with_trigger(trig_sample as u32),
+            trig_sample,
+        }
     }
 
     /// Register values of the centred record (split 0).
@@ -382,7 +437,11 @@ impl Acq {
             samples: n,
             pre: 0,
             post: 0,
-            mode: if self.mode.is_peak() && !self.peak_fits_at(i) { AcqMode::Sample } else { self.mode },
+            mode: if self.mode.is_peak() && !self.peak_fits_at(i) {
+                AcqMode::Sample
+            } else {
+                self.mode
+            },
             seg_log2: 0,
             lp: self.lp,
         };
@@ -650,7 +709,11 @@ impl SerialWord {
             Some(true) => 2,
         };
         Self(
-            ((v.id as u64 & 0x1FFF_FFFF) | (v.ext as u64) << SW_EXT | data | rw << SW_RW | (opts as u64) << SW_OPTS)
+            ((v.id as u64 & 0x1FFF_FFFF)
+                | (v.ext as u64) << SW_EXT
+                | data
+                | rw << SW_RW
+                | (opts as u64) << SW_OPTS)
                 .to_le_bytes(),
         )
     }
@@ -675,7 +738,14 @@ impl SerialWord {
 }
 
 impl TrigQual {
-    pub const EDGE: Self = Self { kind: TrigKind::Edge, shorter: false, time: 0, band: 0, holdoff: 0, serial_word: SerialWord::ZERO };
+    pub const EDGE: Self = Self {
+        kind: TrigKind::Edge,
+        shorter: false,
+        time: 0,
+        band: 0,
+        holdoff: 0,
+        serial_word: SerialWord::ZERO,
+    };
 
     /// The low 12 bits of the ID / first byte (the saved setup bytes 33..35).
     pub const fn serial(&self) -> u16 {
@@ -773,7 +843,8 @@ impl Trig {
             lo: lo.clamp(-128, 127) as u16,
             time: time_clocks(q.time),
             holdoff: holdoff_clocks(q.holdoff),
-            kind: q.kind as u16 | ((q.shorter && matches!(q.kind, TrigKind::Pulse | TrigKind::Slope)) as u16) << 3,
+            kind: q.kind as u16
+                | ((q.shorter && matches!(q.kind, TrigKind::Pulse | TrigKind::Slope)) as u16) << 3,
             serial: q.serial_word,
         }
     }
@@ -810,7 +881,6 @@ pub fn trig_level(pos: i32, level: i32) -> i16 {
 mod tests {
     use super::*;
 
-
     /// The READY deadline = base + one record time, capped. AUTO non-roll (up to 20 ms/div) stays within
     /// a record of at most 0.4 s; the slow Normal / Single timebases get their record time (up to the cap); never above the cap
     /// nor below the base.
@@ -827,7 +897,10 @@ mod tests {
             let old = [1u64, 2, 5][n % 3] * 10 * 10u64.pow((n / 3) as u32);
             assert_eq!(trig_time_ns(i), old, "i {i}");
         }
-        assert_eq!((tb_ns(0), tb_ns(3), trig_time_ns(0), trig_time_ns(27), one_two_five(0, 7)), (5, 50, 20, 20_000_000_000, 7));
+        assert_eq!(
+            (tb_ns(0), tb_ns(3), trig_time_ns(0), trig_time_ns(27), one_two_five(0, 7)),
+            (5, 50, 20, 20_000_000_000, 7)
+        );
     }
 
     /// `deep` = `record_bytes() > SLOT_BYTES` equals the per-format slot capacity rule it replaced, for every depth word
@@ -839,10 +912,30 @@ mod tests {
                 if depth == 0 && !(peak || interleave) {
                     continue;
                 }
-                let r = AcqRegs { ch_enable: 3, sample_div: 1, interleave, samples: if depth == 0 { 65536 } else { depth as u32 }, pre: 0, post: 0, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, seg_log2: 0, lp: 0 };
+                let r = AcqRegs {
+                    ch_enable: 3,
+                    sample_div: 1,
+                    interleave,
+                    samples: if depth == 0 { 65536 } else { depth as u32 },
+                    pre: 0,
+                    post: 0,
+                    mode: if peak { AcqMode::Peak } else { AcqMode::Sample },
+                    seg_log2: 0,
+                    lp: 0,
+                };
                 let words = if depth == 0 { 65536 } else { depth as u32 };
-                let holds = if peak { SLOT_BYTES / 2 } else if interleave { SLOT_BYTES } else { SLOT_BYTES / 2 };
-                assert_eq!(r.deep(), words > holds, "peak {peak} interleave {interleave} depth {depth}");
+                let holds = if peak {
+                    SLOT_BYTES / 2
+                } else if interleave {
+                    SLOT_BYTES
+                } else {
+                    SLOT_BYTES / 2
+                };
+                assert_eq!(
+                    r.deep(),
+                    words > holds,
+                    "peak {peak} interleave {interleave} depth {depth}"
+                );
             }
         }
     }
@@ -853,7 +946,11 @@ mod tests {
         for a in all_acq() {
             let d = a.ready_deadline_ms();
             assert!((READY_BASE_MS..=READY_MAX_MS).contains(&d), "{a:?} {d}");
-            assert_eq!(d as u64, (READY_BASE_MS as u64 + a.record_ms()).min(READY_MAX_MS as u64), "{a:?}");
+            assert_eq!(
+                d as u64,
+                (READY_BASE_MS as u64 + a.record_ms()).min(READY_MAX_MS as u64),
+                "{a:?}"
+            );
             if a.tb_index() < ROLL_FROM_TB as usize {
                 slowest_below_roll = slowest_below_roll.max(a.record_ms());
                 // S16K: the shadow FFT depth on K8's rate row = two screens (16384 samples, ~0.66 s at 20 ms/div)
@@ -862,24 +959,67 @@ mod tests {
                 }
             }
         }
-        assert!(slowest_below_roll > 300, "a slow non-roll timebase waits longer than the base: {slowest_below_roll}");
-        let slow = Acq { tb: TIMEBASES as u8 - 1, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert!(
+            slowest_below_roll > 300,
+            "a slow non-roll timebase waits longer than the base: {slowest_below_roll}"
+        );
+        let slow = Acq {
+            tb: TIMEBASES as u8 - 1,
+            depth: Depth::K64,
+            ch_on: [true, false],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         assert_eq!(slow.ready_deadline_ms(), READY_MAX_MS);
     }
 
     /// Roll_filled = domain x take_len capped at the depth (0xFFFF saturates).
     #[test]
     fn roll_filled_is_capped_at_the_depth() {
-        let a = Acq { tb: ROLL_FROM_TB, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
-        assert_eq!([0u16, 100, 32768u32 as u16, 0xFFFF].map(|t| a.roll_filled(t)), [0, 100, 32768, 32768]);
-        let single = Acq { tb: ROLL_FROM_TB, depth: Depth::K64, ch_on: [false, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
-        assert_eq!([0u16, 100, 0x8000, 0xFFFF].map(|t| single.roll_filled(t)), [0, 200, 65536, 65536]);
+        let a = Acq {
+            tb: ROLL_FROM_TB,
+            depth: Depth::K32,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
+        assert_eq!(
+            [0u16, 100, 32768u32 as u16, 0xFFFF].map(|t| a.roll_filled(t)),
+            [0, 100, 32768, 32768]
+        );
+        let single = Acq {
+            tb: ROLL_FROM_TB,
+            depth: Depth::K64,
+            ch_on: [false, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
+        assert_eq!(
+            [0u16, 100, 0x8000, 0xFFFF].map(|t| single.roll_filled(t)),
+            [0, 200, 65536, 65536]
+        );
     }
 
     fn all_acq() -> impl Iterator<Item = Acq> {
         (0..TIMEBASES as u8).flat_map(|tb| {
             Depth::ALL.into_iter().flat_map(move |depth| {
-                [[true, false], [false, true], [true, true], [false, false]].into_iter().map(move |ch_on| Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+                [[true, false], [false, true], [true, true], [false, false]].into_iter().map(
+                    move |ch_on| Acq {
+                        tb,
+                        depth,
+                        ch_on,
+                        mode: AcqMode::Sample,
+                        split: 0,
+                        seg_choice: 0,
+                        lp: 0,
+                    },
+                )
             })
         })
     }
@@ -895,7 +1035,15 @@ mod tests {
             }
             assert!(!a.roll(Sweep::Auto, true), "{a:?} xy");
         }
-        let at = |tb: u8| Acq { tb, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let at = |tb: u8| Acq {
+            tb,
+            depth: Depth::K4,
+            ch_on: [true, false],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         assert!(!at(20).roll(Sweep::Auto, false), "20 ms/div triggered");
         assert!(at(21).roll(Sweep::Auto, false), "50 ms/div roll");
         assert!(at(TIMEBASES as u8 - 1).roll(Sweep::Auto, false), "1000 s/div roll");
@@ -912,7 +1060,11 @@ mod tests {
                 "s" => 1e9,
                 _ => panic!("{l}"),
             };
-            assert_eq!((num.parse::<f64>().unwrap() * scale).round() as u64, tb_ns(tb), "tb {tb} {l}");
+            assert_eq!(
+                (num.parse::<f64>().unwrap() * scale).round() as u64,
+                tb_ns(tb),
+                "tb {tb} {l}"
+            );
         }
         assert_eq!(tb_ns(0), 5);
         assert_eq!(tb_ns(TIMEBASES - 1), 1_000_000_000_000);
@@ -945,10 +1097,16 @@ mod tests {
                     3 => 1,
                     4 => 1,
                     5 => 2,
-                    _ => (125_000_000u64 * (1u64 << ((i - 5) % 4)) / 10u64.pow(8 - ((i - 5) / 4) as u32)) as u32,
+                    _ => {
+                        (125_000_000u64 * (1u64 << ((i - 5) % 4))
+                            / 10u64.pow(8 - ((i - 5) / 4) as u32)) as u32
+                    }
                 };
                 let float = (125.0f32 / nominal_msps(i) as f32) as u32;
-                assert!(float == exact || ((25..=28).contains(&i) && float + 1 == exact), "index {i}: f32 {float} exact {exact}");
+                assert!(
+                    float == exact || ((25..=28).contains(&i) && float + 1 == exact),
+                    "index {i}: f32 {float} exact {exact}"
+                );
                 assert_eq!(d, exact, "index {i}");
             }
         }
@@ -963,12 +1121,21 @@ mod tests {
             assert_eq!(fit_rate_index(4000, tb, true), ROW_ONE_CH[0][tb], "one ch tb {tb}");
         }
         for a in all_acq().filter(|a| a.depth == Depth::K32) {
-            let on_screen = 12 * tb_ns(a.tb_index()) as u128 * a.rate_milli_sps() as u128 / 1_000_000_000_000;
+            let on_screen =
+                12 * tb_ns(a.tb_index()) as u128 * a.rate_milli_sps() as u128 / 1_000_000_000_000;
             assert!(on_screen <= 30_000, "{a:?}: {on_screen}");
             assert!(a.rate_index() != RATE_INTERLEAVE || !(a.ch_on[0] && a.ch_on[1]), "{a:?}");
         }
         // 1 ms/div two channels: 2.5 MSa/s (K4: 250 kSa/s), 30000 on screen
-        let k32 = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let k32 = Acq {
+            tb: 16,
+            depth: Depth::K32,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         assert_eq!(k32.rate_milli_sps(), 2_500_000_000);
         assert_eq!(Acq { depth: Depth::K4, ..k32 }.rate_milli_sps(), 250_000_000);
     }
@@ -976,7 +1143,16 @@ mod tests {
     /// Deep-depth K32 keeps the centred pre/post rule and the register word 0x8000.
     #[test]
     fn k32_regs_centred() {
-        let r = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
+        let r = Acq {
+            tb: 16,
+            depth: Depth::K32,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .regs();
         assert_eq!((r.samples, r.pre, r.post), (32768, 16384, 16383));
     }
 
@@ -1010,24 +1186,53 @@ mod tests {
             for ch_on in [[true, true], [true, false], [false, true], [false, false]] {
                 let mut active = Vec::new();
                 for tb in 0..TIMEBASES as u8 {
-                    let a = Acq { tb, depth, ch_on, mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+                    let a = Acq {
+                        tb,
+                        depth,
+                        ch_on,
+                        mode: AcqMode::Peak,
+                        split: 0,
+                        seg_choice: 0,
+                        lp: 0,
+                    };
                     let r = a.regs();
                     assert_eq!(r.mode.is_peak(), a.peak_active(), "{a:?}");
-                    assert!(!Acq { mode: AcqMode::Sample, ..a }.peak_active() && !Acq { mode: AcqMode::Sample, ..a }.regs().mode.is_peak(), "{a:?}");
+                    assert!(
+                        !Acq { mode: AcqMode::Sample, ..a }.peak_active()
+                            && !Acq { mode: AcqMode::Sample, ..a }.regs().mode.is_peak(),
+                        "{a:?}"
+                    );
                     if a.peak_active() {
-                        assert!(matches!(Window::of(&a).mode, Mode::Zip(_)), "{a:?} {:?}", Window::of(&a));
-                        assert!(!r.interleave && r.sample_div >= 2 && depth != Depth::K64, "{a:?} {r:?}");
+                        assert!(
+                            matches!(Window::of(&a).mode, Mode::Zip(_)),
+                            "{a:?} {:?}",
+                            Window::of(&a)
+                        );
+                        assert!(
+                            !r.interleave && r.sample_div >= 2 && depth != Depth::K64,
+                            "{a:?} {r:?}"
+                        );
                         // the reload interval = 2 x div: one (min, max) pair per 2 x div clocks, the nominal rate
                         assert_eq!(r.v3_sample_reload(), 2 * r.sample_div - 1, "{a:?}");
                         active.push(tb);
                     } else if matches!(Window::of(&a).mode, Mode::Zip(_)) {
-                        assert!(r.interleave || r.sample_div < 2, "{a:?}: ZIP DUAL div >= 2 but not active");
+                        assert!(
+                            r.interleave || r.sample_div < 2,
+                            "{a:?}: ZIP DUAL div >= 2 but not active"
+                        );
                     }
                 }
                 let range = match (active.first(), active.last()) {
                     (Some(&lo), Some(&hi)) => {
-                        assert_eq!(active.len(), (hi - lo + 1) as usize, "{depth:?} {ch_on:?}: one contiguous range");
-                        format!("tb {lo}..={hi} ({} .. {})", TB_LABEL[lo as usize], TB_LABEL[hi as usize])
+                        assert_eq!(
+                            active.len(),
+                            (hi - lo + 1) as usize,
+                            "{depth:?} {ch_on:?}: one contiguous range"
+                        );
+                        format!(
+                            "tb {lo}..={hi} ({} .. {})",
+                            TB_LABEL[lo as usize], TB_LABEL[hi as usize]
+                        )
                     }
                     _ => "none".into(),
                 };
@@ -1036,29 +1241,94 @@ mod tests {
         }
     }
 
-
-
     #[test]
     fn regs_examples() {
-        let fast = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
-        assert_eq!(fast, AcqRegs { ch_enable: 1, sample_div: 1, interleave: true, samples: 4000, pre: 1000, post: 1000, mode: AcqMode::Sample, seg_log2: 0, lp: 0 });
-        let both = Acq { tb: 0, depth: Depth::K8, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
-        assert_eq!((both.ch_enable, both.sample_div, both.interleave, both.pre, both.post), (3, 1, false, 4000, 3999));
-        let slow = Acq { tb: 34, depth: Depth::K8, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
-        assert_eq!((slow.rate_index(), slow.regs().sample_div, slow.rate_milli_sps()), (38, 250_000_000, 500));
-        let ch2 = Acq { tb: 3, depth: Depth::K4, ch_on: [false, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
+        let fast = Acq {
+            tb: 0,
+            depth: Depth::K4,
+            ch_on: [true, false],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .regs();
+        assert_eq!(
+            fast,
+            AcqRegs {
+                ch_enable: 1,
+                sample_div: 1,
+                interleave: true,
+                samples: 4000,
+                pre: 1000,
+                post: 1000,
+                mode: AcqMode::Sample,
+                seg_log2: 0,
+                lp: 0
+            }
+        );
+        let both = Acq {
+            tb: 0,
+            depth: Depth::K8,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .regs();
+        assert_eq!(
+            (both.ch_enable, both.sample_div, both.interleave, both.pre, both.post),
+            (3, 1, false, 4000, 3999)
+        );
+        let slow = Acq {
+            tb: 34,
+            depth: Depth::K8,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
+        assert_eq!(
+            (slow.rate_index(), slow.regs().sample_div, slow.rate_milli_sps()),
+            (38, 250_000_000, 500)
+        );
+        let ch2 = Acq {
+            tb: 3,
+            depth: Depth::K4,
+            ch_on: [false, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .regs();
         assert_eq!((ch2.ch_enable, ch2.interleave), (2, true));
         assert_eq!(Acq { tb: 200, ..slow }.tb_index(), TIMEBASES - 1);
     }
 
-
     #[test]
     fn trigger_thresholds() {
-        let t = Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 10, qual: TrigQual::EDGE };
+        let t = Trig {
+            source: 0,
+            slope: Slope::Rising,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 10,
+            qual: TrigQual::EDGE,
+        };
         let r = t.regs();
         assert_eq!((r.hi, r.lo), (10, (-2i16) as u16));
         assert_eq!((r.source, r.slope, r.sweep, r.level_mode), (0, 0, 1, 0));
-        let ft = Trig { source: 1, slope: Slope::Falling, sweep: Sweep::Single, relative: true, level: -20, qual: TrigQual::EDGE };
+        let ft = Trig {
+            source: 1,
+            slope: Slope::Falling,
+            sweep: Sweep::Single,
+            relative: true,
+            level: -20,
+            qual: TrigQual::EDGE,
+        };
         let f = ft.regs();
         assert_eq!((f.hi, f.lo), ((-8i16) as u16, (-20i16) as u16));
         assert_eq!((f.source, f.slope, f.sweep, f.level_mode), (1, 1, 2, 1));
@@ -1069,34 +1339,72 @@ mod tests {
         assert_eq!((bottom.hi, bottom.lo), ((-120i16) as u16, (-128i16) as u16));
     }
 
-
     /// The 1-2-5 table 20 ns.. 20 s in 8 ns clocks (rounded half up, at least 2); holdoff 0 = off.
     #[test]
     fn trig_time_and_holdoff_clocks() {
-        assert_eq!([trig_time_ns(0), trig_time_ns(1), trig_time_ns(2), trig_time_ns(TRIG_TIMES - 1)], [20, 50, 100, 20_000_000_000]);
+        assert_eq!(
+            [trig_time_ns(0), trig_time_ns(1), trig_time_ns(2), trig_time_ns(TRIG_TIMES - 1)],
+            [20, 50, 100, 20_000_000_000]
+        );
         // 20 ns = 2.5 clocks -> 3; 50 ns = 6.25 -> 6; 100 ns = 12.5 -> 13; 1 us = 125; 20 s = 2.5e9 (fits u32)
-        assert_eq!([time_clocks(0), time_clocks(1), time_clocks(2), time_clocks(5)], [3, 6, 13, 125]);
+        assert_eq!(
+            [time_clocks(0), time_clocks(1), time_clocks(2), time_clocks(5)],
+            [3, 6, 13, 125]
+        );
         assert_eq!(time_clocks(TRIG_TIMES as u8 - 1), 2_500_000_000);
         assert_eq!(time_clocks(200), 2_500_000_000, "clamped to the table end");
-        assert_eq!([ns_to_clocks(0), ns_to_clocks(8), ns_to_clocks(16), ns_to_clocks(19), ns_to_clocks(20)], [2, 2, 2, 2, 3]);
+        assert_eq!(
+            [
+                ns_to_clocks(0),
+                ns_to_clocks(8),
+                ns_to_clocks(16),
+                ns_to_clocks(19),
+                ns_to_clocks(20)
+            ],
+            [2, 2, 2, 2, 3]
+        );
         assert!(TRIG_TIME_CLOCKS.windows(2).all(|w| w[0] < w[1]));
         for (i, w) in TRIG_TIME_CLOCKS.iter().enumerate() {
             let m = trig_time_ns(i) / 10u64.pow((i as u32 + 1) / 3 + 1);
             assert!([1, 2, 5].contains(&m), "{i} {}", trig_time_ns(i));
             assert_eq!(*w as u64, (trig_time_ns(i) + 4) / 8);
         }
-        assert_eq!([holdoff_clocks(0), holdoff_clocks(1), holdoff_clocks(TRIG_HOLDOFFS as u8 - 1), holdoff_clocks(255)], [0, 3, 2_500_000_000, 2_500_000_000]);
+        assert_eq!(
+            [
+                holdoff_clocks(0),
+                holdoff_clocks(1),
+                holdoff_clocks(TRIG_HOLDOFFS as u8 - 1),
+                holdoff_clocks(255)
+            ],
+            [0, 3, 2_500_000_000, 2_500_000_000]
+        );
     }
 
     /// Band types put hi / lo at level +- half band (0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes),
     /// saturated; edge / pulse / timeout keep the hysteresis; type word with the condition for pulse width / slope only.
     #[test]
     fn trigger_band_and_type_words() {
-        assert_eq!([band_codes(0), band_codes(1), band_codes(2), band_codes(3), band_codes(9)], [13, 25, 50, 100, 100]);
-        let base = Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 10, qual: TrigQual::EDGE };
+        assert_eq!(
+            [band_codes(0), band_codes(1), band_codes(2), band_codes(3), band_codes(9)],
+            [13, 25, 50, 100, 100]
+        );
+        let base = Trig {
+            source: 0,
+            slope: Slope::Rising,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 10,
+            qual: TrigQual::EDGE,
+        };
         let r = base.regs();
         assert_eq!((r.time, r.holdoff, r.kind), (3, 0, 0), "edge default");
-        let q = |kind, band, shorter| Trig { qual: TrigQual { kind, shorter, time: 5, band, holdoff: 2, ..TrigQual::EDGE }, ..base }.regs();
+        let q = |kind, band, shorter| {
+            Trig {
+                qual: TrigQual { kind, shorter, time: 5, band, holdoff: 2, ..TrigQual::EDGE },
+                ..base
+            }
+            .regs()
+        };
         for kind in [TrigKind::Runt, TrigKind::Slope, TrigKind::Window] {
             let r = q(kind, 1, false);
             assert_eq!((r.hi as i16, r.lo as i16), (23, -2), "{kind:?}");
@@ -1106,9 +1414,13 @@ mod tests {
             assert_eq!((r.hi as i16, r.lo as i16), (60, -40), "{kind:?}");
             let r = Trig { level: 100, ..base }.regs();
             assert_eq!(r.hi as i16, 100);
-            let top = Trig { level: 100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }.regs();
+            let top =
+                Trig { level: 100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
+                    .regs();
             assert_eq!((top.hi as i16, top.lo as i16), (127, 50), "saturated");
-            let bot = Trig { level: -100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }.regs();
+            let bot =
+                Trig { level: -100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
+                    .regs();
             assert_eq!((bot.hi as i16, bot.lo as i16), (-50, -128), "saturated");
         }
         for kind in [TrigKind::Pulse, TrigKind::Timeout] {
@@ -1119,14 +1431,34 @@ mod tests {
         assert_eq!((r.kind, r.time, r.holdoff), (1 | 8, 125, 6));
         assert_eq!(q(TrigKind::Slope, 0, true).kind, 4 | 8);
         assert_eq!(q(TrigKind::Slope, 0, false).kind, 4);
-        assert_eq!([q(TrigKind::Timeout, 0, true).kind, q(TrigKind::Runt, 0, true).kind, q(TrigKind::Window, 0, true).kind], [2, 3, 5]);
-        assert_eq!([0u8, 1, 2, 3, 4, 5, 6, 7].map(|v| TrigKind::from_index(v) as u8), [0, 1, 2, 3, 4, 5, 6, 0]);
+        assert_eq!(
+            [
+                q(TrigKind::Timeout, 0, true).kind,
+                q(TrigKind::Runt, 0, true).kind,
+                q(TrigKind::Window, 0, true).kind
+            ],
+            [2, 3, 5]
+        );
+        assert_eq!(
+            [0u8, 1, 2, 3, 4, 5, 6, 7].map(|v| TrigKind::from_index(v) as u8),
+            [0, 1, 2, 3, 4, 5, 6, 0]
+        );
     }
 
     #[test]
     fn trig_level_oracle() {
         // Rising: hi = pos + level, lo = 12 codes (`TRIG_HYST`) below it.
-        let t = |pos, level| Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Auto, relative: false, level: trig_level(pos, level), qual: TrigQual::EDGE }.regs();
+        let t = |pos, level| {
+            Trig {
+                source: 0,
+                slope: Slope::Rising,
+                sweep: Sweep::Auto,
+                relative: false,
+                level: trig_level(pos, level),
+                qual: TrigQual::EDGE,
+            }
+            .regs()
+        };
         assert_eq!((t(0, 84).hi, t(0, 84).lo), (0x54, 0x48));
         assert_eq!((t(10, 84).hi, t(10, 84).lo), (0x5E, 0x52));
         assert_eq!(trig_level(100, 100), 127);
@@ -1152,8 +1484,22 @@ mod k3_tests {
         divs.extend(RATE_DIV.iter().copied());
         for &div in &divs {
             for (peak, single) in [(false, false), (false, true), (true, false), (true, true)] {
-                let r = AcqRegs { ch_enable: 3, sample_div: div, interleave: single, samples: 0, pre: 0, post: 0, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, seg_log2: 0, lp: 0 };
-                assert_eq!(r.v3_sample_reload() as u64, earlier_reload(div, peak, single), "div {div} peak {peak} single {single}");
+                let r = AcqRegs {
+                    ch_enable: 3,
+                    sample_div: div,
+                    interleave: single,
+                    samples: 0,
+                    pre: 0,
+                    post: 0,
+                    mode: if peak { AcqMode::Peak } else { AcqMode::Sample },
+                    seg_log2: 0,
+                    lp: 0,
+                };
+                assert_eq!(
+                    r.v3_sample_reload() as u64,
+                    earlier_reload(div, peak, single),
+                    "div {div} peak {peak} single {single}"
+                );
             }
         }
         // every fw rate fits the 32-bit row (acq.rs: div <= 250e6)

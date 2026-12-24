@@ -14,7 +14,17 @@ pub const STATE_S: u32 = 60;
 /// Longest delay accepted (s).
 pub const MAX_DELAY_S: u32 = 600;
 /// The state line text: 0 = waiting for the start, 1..=6 = the state, then the two end texts (`DONE`, `ABORTED`).
-pub const LABELS: [&str; 9] = ["STARTS IN", "1/6 AWAKE", "2/6 ADC SLEEP", "3/6 AWAKE", "4/6 DAC SLEEP", "5/6 AWAKE", "6/6 BOTH SLEEP", "SLEEPTEST DONE", "SLEEPTEST ABORTED"];
+pub const LABELS: [&str; 9] = [
+    "STARTS IN",
+    "1/6 AWAKE",
+    "2/6 ADC SLEEP",
+    "3/6 AWAKE",
+    "4/6 DAC SLEEP",
+    "5/6 AWAKE",
+    "6/6 BOTH SLEEP",
+    "SLEEPTEST DONE",
+    "SLEEPTEST ABORTED",
+];
 /// The row 0xB9 value of each of the six states.
 /// `LABELS` index of the end texts.
 pub const DONE: u8 = 7;
@@ -108,7 +118,11 @@ impl SleepTest {
 
     /// The state line now, None = idle.
     pub fn panel(&self, now_ms: u32) -> Option<Panel> {
-                self.active().then(|| Panel { label: LABELS[usize::from(self.step) - 1], step: self.step - 1, left_s: self.left_s(now_ms) })
+        self.active().then(|| Panel {
+            label: LABELS[usize::from(self.step) - 1],
+            step: self.step - 1,
+            left_s: self.left_s(now_ms),
+        })
     }
 
     /// One main-loop pass at `now_ms` (any call rate; a pass that finds several boundaries passed moves one at a time).
@@ -163,8 +177,11 @@ mod tests {
     #[test]
     fn six_states_in_order_with_60_s_each_after_the_delay() {
         let (t, w, done) = run(15, 15_000 + 360_000 + 1000);
-        let want: std::vec::Vec<(u32, u16)> = [(15, 0), (75, 1), (135, 0), (195, 2), (255, 0), (315, 3), (375, 0)]
-            .iter().map(|&(s, v)| (s * 1000, v)).collect();
+        let want: std::vec::Vec<(u32, u16)> =
+            [(15, 0), (75, 1), (135, 0), (195, 2), (255, 0), (315, 3), (375, 0)]
+                .iter()
+                .map(|&(s, v)| (s * 1000, v))
+                .collect();
         assert_eq!(w, want);
         assert_eq!(done, Some(375_000));
         assert!(!t.active());

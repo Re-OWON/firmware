@@ -24,7 +24,9 @@ fn ink_of(f: &PFont, ch: char) -> Option<(i32, Vec<(i32, i32)>)> {
 /// True when the ink of `l` (pen 0) is 8-adjacent to or overlaps the ink of `r` (pen at the advance of `l`).
 fn touches(f: &PFont, l: char, r: char) -> bool {
     let (Some((adv, a)), Some((_, b))) = (ink_of(f, l), ink_of(f, r)) else { return false };
-    a.iter().any(|&(ax, ay)| b.iter().any(|&(bx, by)| (ax - (bx + adv)).abs() <= 1 && (ay - by).abs() <= 1))
+    a.iter().any(|&(ax, ay)| {
+        b.iter().any(|&(bx, by)| (ax - (bx + adv)).abs() <= 1 && (ay - by).abs() <= 1)
+    })
 }
 
 std::thread_local! {
@@ -50,7 +52,13 @@ pub fn assert_text(f: &PFont, text: &str) {
         assert!(f.glyph_ink(c, |_, _| {}).is_some(), "glyphless char {c:?} in {text:?}");
     }
     for w in cs.windows(2) {
-        assert!(!touches_memo(f, w[0], w[1]), "touching pair {:?}{:?} in {text:?} (face cap {})", w[0], w[1], f.cap);
+        assert!(
+            !touches_memo(f, w[0], w[1]),
+            "touching pair {:?}{:?} in {text:?} (face cap {})",
+            w[0],
+            w[1],
+            f.cap
+        );
     }
 }
 
@@ -61,7 +69,8 @@ fn same(v: Vec<i32>) -> Option<i32> {
 
 /// The most frequent horizontal ink-run length over all rows of the glyph (a tie goes to the smaller length).
 fn stem_of(f: &PFont, ch: char) -> i32 {
-    let ink: BTreeSet<(i32, i32)> = ink_of(f, ch).map(|g| g.1).unwrap_or_default().into_iter().collect();
+    let ink: BTreeSet<(i32, i32)> =
+        ink_of(f, ch).map(|g| g.1).unwrap_or_default().into_iter().collect();
     let mut count = BTreeMap::<i32, usize>::new();
     let g = f.glyph(ch).unwrap();
     for y in g.dy as i32..g.dy as i32 + g.h as i32 {
@@ -102,7 +111,8 @@ fn enclosed(f: &PFont, ch: char) -> usize {
         while let Some(i) = stack.pop() {
             let (x, y) = (i % w, i / w);
             edge |= x == 0 || y == 0 || x == w - 1 || y == h - 1;
-            for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+            for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)]
+            {
                 if nx < w && ny < h && !ink[ny * w + nx] && !seen[ny * w + nx] {
                     seen[ny * w + nx] = true;
                     stack.push(ny * w + nx);
@@ -117,7 +127,10 @@ fn enclosed(f: &PFont, ch: char) -> usize {
 /// Glyph-set measures of one face; each of the first four must hold exactly (stem / xh / digadv one value, no lost counter).
 fn metrics(f: &PFont) -> (Option<i32>, Option<i32>, Option<i32>, usize) {
     let per = |set: &str, m: &dyn Fn(char) -> i32| same(set.chars().map(m).collect());
-    let lost = [('e', 1), ('a', 1), ('o', 1), ('0', 1), ('8', 2), ('B', 2)].iter().filter(|&&(c, want)| enclosed(f, c) < want).count();
+    let lost = [('e', 1), ('a', 1), ('o', 1), ('0', 1), ('8', 2), ('B', 2)]
+        .iter()
+        .filter(|&&(c, want)| enclosed(f, c) < want)
+        .count();
     (
         per("lIHn1", &|c| stem_of(f, c)),
         per("acemnorsuvwxz", &|c| top_of(f, c)),
@@ -172,7 +185,11 @@ fn menu_strings() -> BTreeSet<String> {
                 v.insert(t.into());
             }
             if let Item::Choice { setting, options, .. } = item {
-                let entries: Vec<&str> = if *setting == Setting::FileNumber { FILE_NAMES.iter().flatten().copied().collect() } else { options.to_vec() };
+                let entries: Vec<&str> = if *setting == Setting::FileNumber {
+                    FILE_NAMES.iter().flatten().copied().collect()
+                } else {
+                    options.to_vec()
+                };
                 for e in entries {
                     v.insert(e.into());
                 }
@@ -204,9 +221,21 @@ fn face_clean() {
         }
         let (r2_hit, all_hit) = (touching_pairs(f, &r2), touching_pairs(f, &charset_pairs(f)));
         let m = metrics(f);
-        std::println!("FACE-CLEAN {name} touching R2 set {} all-pairs {} stem/xh/digadv/lost {m:?} R2 pairs {r2_hit:?}", r2_hit.len(), all_hit.len());
-        if !r2_hit.is_empty() || !all_hit.is_empty() || m.0.is_none() || m.1.is_none() || m.2.is_none() || m.3 != 0 {
-            bad.push(std::format!("{name}: touching R2 {r2_hit:?} all-pairs {all_hit:?} metrics {m:?}"));
+        std::println!(
+            "FACE-CLEAN {name} touching R2 set {} all-pairs {} stem/xh/digadv/lost {m:?} R2 pairs {r2_hit:?}",
+            r2_hit.len(),
+            all_hit.len()
+        );
+        if !r2_hit.is_empty()
+            || !all_hit.is_empty()
+            || m.0.is_none()
+            || m.1.is_none()
+            || m.2.is_none()
+            || m.3 != 0
+        {
+            bad.push(std::format!(
+                "{name}: touching R2 {r2_hit:?} all-pairs {all_hit:?} metrics {m:?}"
+            ));
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
@@ -216,16 +245,20 @@ fn face_clean() {
 /// `face::text` no two ink pixels touch and every row both glyphs ink has at least 4 empty columns between them.
 #[test]
 fn xl_shared_row_gap() {
-    let glyphs: Vec<(char, i32, Vec<(i32, i32)>)> = "-.0123456789LO".chars().map(|c| {
-        let (adv, ink) = ink_of(T2.xl, c).unwrap_or_else(|| panic!("XL glyphless {c:?}"));
-        (c, adv, ink)
-    }).collect();
+    let glyphs: Vec<(char, i32, Vec<(i32, i32)>)> = "-.0123456789LO"
+        .chars()
+        .map(|c| {
+            let (adv, ink) = ink_of(T2.xl, c).unwrap_or_else(|| panic!("XL glyphless {c:?}"));
+            (c, adv, ink)
+        })
+        .collect();
     assert_eq!(glyphs.len(), 14);
     let mut min_gap = i32::MAX;
     for (l, adv, a) in &glyphs {
         for (r, _, b) in &glyphs {
             assert!(!touches(T2.xl, *l, *r), "XL touching pair {l:?}{r:?}");
-            let rows: BTreeSet<i32> = a.iter().map(|p| p.1).filter(|y| b.iter().any(|q| q.1 == *y)).collect();
+            let rows: BTreeSet<i32> =
+                a.iter().map(|p| p.1).filter(|y| b.iter().any(|q| q.1 == *y)).collect();
             for y in rows {
                 let right_edge = a.iter().filter(|p| p.1 == y).map(|p| p.0).max().unwrap();
                 let left_edge = b.iter().filter(|q| q.1 == y).map(|q| q.0 + adv).min().unwrap();

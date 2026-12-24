@@ -1,50 +1,65 @@
 //! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per domain, cold: memory.x slow block).
+use crate::pass::state::{
+    AcqState, DiagState, FileState, Pass, Pending, PowerState, UiState, UsbState,
+};
 use crate::{Hw, spi_flash};
 use app::frame_hold::FrameHoldStep;
 use console::{Action, ScreenCmd};
-use crate::pass::state::{AcqState, DiagState, FileState, Pass, Pending, PowerState, UiState, UsbState};
 
 // debug-cmds (console/Cargo.toml: the debug set and the rescue set every build keeps): the domains below the rescue
 // handlers exist only in the on build; device, probe and flash drop their debug arms.
 mod device;
-mod probe;
-pub(crate) mod flash;
 pub(crate) mod dset;
+pub(crate) mod flash;
+#[cfg(test)]
+pub(crate) mod host_harness;
+#[cfg(feature = "debug-cmds")]
+mod keys;
 #[cfg(feature = "debug-cmds")]
 mod loop_stat;
 #[cfg(feature = "debug-cmds")]
-mod screen;
+mod pages;
+mod probe;
 #[cfg(feature = "debug-cmds")]
-mod keys;
-#[cfg(test)]
-pub(crate) mod host_harness;
+mod record;
 #[cfg(test)]
 mod save_cut_tests;
+#[cfg(feature = "debug-cmds")]
+mod scpi;
+#[cfg(feature = "debug-cmds")]
+mod screen;
+#[cfg(feature = "debug-cmds")]
+mod selfcal;
 #[cfg(test)]
 mod settings_note_tests;
 #[cfg(feature = "debug-cmds")]
-mod selfcal;
-#[cfg(feature = "debug-cmds")]
 mod shadow;
+use {device::console_device, flash::console_flash, probe::console_probe};
 #[cfg(feature = "debug-cmds")]
-mod record;
-#[cfg(feature = "debug-cmds")]
-mod pages;
-#[cfg(feature = "debug-cmds")]
-mod scpi;
-use {device::console_device, probe::console_probe, flash::console_flash};
-#[cfg(feature = "debug-cmds")]
-use {loop_stat::console_loop, screen::console_screen, keys::console_keys, selfcal::console_selfcal, shadow::console_shadow, record::console_record, pages::console_pages, scpi::console_scpi};
+use {
+    keys::console_keys, loop_stat::console_loop, pages::console_pages, record::console_record,
+    scpi::console_scpi, screen::console_screen, selfcal::console_selfcal, shadow::console_shadow,
+};
 
 /// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame complete or when its wait ran
 /// out. Own frame (its reply line kept console_dispatch above 1024 B at opt-level z).
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-fn frame_hold_serve(hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
-                    power: &mut PowerState, pending: &mut Pending, t: Pass) {
+fn frame_hold_serve(
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    power: &mut PowerState,
+    pending: &mut Pending,
+    t: Pass,
+) {
     if pending.frame_hold.step(t.ms, acq.shadow.shown_all_valid()) == FrameHoldStep::Serve {
-        if let Action::Reply(line) = console_screen(ScreenCmd::Frame, hw, acq, ui, usb, files, power, pending) {
+        if let Action::Reply(line) =
+            console_screen(ScreenCmd::Frame, hw, acq, ui, usb, files, power, pending)
+        {
             let _ = usb.cdc_tx.push(line.as_bytes());
         }
     }
@@ -56,8 +71,15 @@ fn frame_hold_serve(hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn console_dispatch(
-    hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
-    power: &mut PowerState, diag: &mut DiagState, pending: &mut Pending, t: Pass,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    power: &mut PowerState,
+    diag: &mut DiagState,
+    pending: &mut Pending,
+    t: Pass,
 ) {
     // A held FRAME? is served at the first pass that sees the shown frame complete (the shadow pass ran after
     // the last console pass, so this is right after a run's upload), or when its wait ran out (answered with lanes 0).
@@ -76,10 +98,14 @@ pub(crate) fn console_dispatch(
             #[cfg(feature = "debug-cmds")]
             Action::Loop(c) => console_loop(c, acq, ui, diag),
             #[cfg(feature = "debug-cmds")]
-            Action::Screen(ScreenCmd::Frame) => match pending.frame_hold.request(t.ms, acq.shadow.shown_all_valid()) {
-                FrameHoldStep::Serve => console_screen(ScreenCmd::Frame, hw, acq, ui, usb, files, power, pending),
-                FrameHoldStep::Idle => Action::None, // held: other lines go on, the dump follows (step above)
-            },
+            Action::Screen(ScreenCmd::Frame) => {
+                match pending.frame_hold.request(t.ms, acq.shadow.shown_all_valid()) {
+                    FrameHoldStep::Serve => {
+                        console_screen(ScreenCmd::Frame, hw, acq, ui, usb, files, power, pending)
+                    }
+                    FrameHoldStep::Idle => Action::None, // held: other lines go on, the dump follows (step above)
+                }
+            }
             #[cfg(feature = "debug-cmds")]
             Action::Screen(c) => console_screen(c, hw, acq, ui, usb, files, power, pending),
             #[cfg(feature = "debug-cmds")]
@@ -111,20 +137,35 @@ fn console_feed(hw: &Hw, usb: &mut UsbState, files: &FileState, ui: &mut UiState
     let byte = usb.buffer[usb.cdc_pos];
     usb.cdc_pos += 1;
     let stat = |out: &mut console::Line| {
-        use console::reply::device::{stat, SpiState, Stat};
+        use console::reply::device::{SpiState, Stat, stat};
         let spi = match &hw.flash {
             Ok(chip) => SpiState::Id(chip.id()),
             Err(spi_flash::FlashError::WrongId(id)) => SpiState::WrongId(*id),
             Err(_) => SpiState::InitFailed,
         };
-        stat(out, &Stat {
-            written: usb.disk.blocks_written, skipped: usb.disk.blocks_skipped, errors: usb.disk.errors, spi,
-            set: files.saver.opened.name(), seq: files.saver.seq(), saves: files.saver.writes, save_errors: files.saver.errors,
-            table_refused: usb.disk.table_refused, pc_writes_stopped: usb.disk.pc_writes_stopped(),
-            prevent: usb.disk.mount.prevent, allow: usb.disk.mount.allow, suspend: usb.disk.mount.suspend,
-            session: usb.disk.mount.session(), stale: usb.disk.mount.stale(), stale_refused: usb.disk.mount.refused, ua_opcode: usb.disk.mount.ua_opcode,
-            table: files.calib.table.name(),
-        });
+        stat(
+            out,
+            &Stat {
+                written: usb.disk.blocks_written,
+                skipped: usb.disk.blocks_skipped,
+                errors: usb.disk.errors,
+                spi,
+                set: files.saver.opened.name(),
+                seq: files.saver.seq(),
+                saves: files.saver.writes,
+                save_errors: files.saver.errors,
+                table_refused: usb.disk.table_refused,
+                pc_writes_stopped: usb.disk.pc_writes_stopped(),
+                prevent: usb.disk.mount.prevent,
+                allow: usb.disk.mount.allow,
+                suspend: usb.disk.mount.suspend,
+                session: usb.disk.mount.session(),
+                stale: usb.disk.mount.stale(),
+                stale_refused: usb.disk.mount.refused,
+                ua_opcode: usb.disk.mount.ua_opcode,
+                table: files.calib.table.name(),
+            },
+        );
     };
     ui.remote_use = true; // timers: console use = activity
     usb.console.feed(byte, &stat)

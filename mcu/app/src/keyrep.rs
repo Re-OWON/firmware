@@ -8,8 +8,8 @@
 //! Only the four arrows repeat (never F-keys: their 400 ms confirm, or the other one-shot keys).
 //! `step_mult(repeat)` is the held-key acceleration of the consumers (cursor lines, ...).
 
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use ui::menu::Key;
-use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 /// First repeat after this hold time.
 pub const REPEAT_DELAY_MS: u32 = 500;
@@ -40,7 +40,11 @@ pub struct Press {
 enum State {
     Idle,
     /// `key` pressed; the next repeat is due at `next_ms` (arrows only).
-    Down { key: Key, next_ms: u32, repeat: u16 },
+    Down {
+        key: Key,
+        next_ms: u32,
+        repeat: u16,
+    },
     /// No event until idle.
     Blocked,
 }
@@ -84,7 +88,11 @@ impl Repeater {
         };
         match self.state {
             State::Idle => {
-                self.state = State::Down { key: k, next_ms: now_ms.wrapping_add(REPEAT_DELAY_MS), repeat: 0 };
+                self.state = State::Down {
+                    key: k,
+                    next_ms: now_ms.wrapping_add(REPEAT_DELAY_MS),
+                    repeat: 0,
+                };
                 Some(Press { key: k, repeat: 0 })
             }
             State::Down { key, next_ms, repeat } if key == k => {
@@ -93,7 +101,8 @@ impl Repeater {
                     return None;
                 }
                 let repeat = repeat.saturating_add(1);
-                self.state = State::Down { key: k, next_ms: next_ms.wrapping_add(REPEAT_PERIOD_MS), repeat };
+                self.state =
+                    State::Down { key: k, next_ms: next_ms.wrapping_add(REPEAT_PERIOD_MS), repeat };
                 Some(Press { key: k, repeat })
             }
             State::Down { key, .. } if !is_chord(key) && is_chord(k) => {
@@ -198,13 +207,19 @@ mod tests {
     fn chord_from_single_and_release_one_by_one() {
         let mut r = Repeater::new();
         assert_eq!(r.update(Held::Key(Key::Left), 0), Some(Press { key: Key::Left, repeat: 0 }));
-        assert_eq!(r.update(Held::Key(Key::LeftRight), 40), Some(Press { key: Key::LeftRight, repeat: 0 }));
+        assert_eq!(
+            r.update(Held::Key(Key::LeftRight), 40),
+            Some(Press { key: Key::LeftRight, repeat: 0 })
+        );
         // chord held: no repeat; one key released: no press of the other; idle re-arms.
         assert!(feed(&mut r, Held::Key(Key::LeftRight), 41, 2000).is_empty());
         assert_eq!(r.update(Held::Key(Key::Right), 2000), None);
         assert!(feed(&mut r, Held::Key(Key::Right), 2001, 3000).is_empty());
         assert_eq!(r.update(Held::Idle, 3000), None);
-        assert_eq!(r.update(Held::Key(Key::UpDown), 3001), Some(Press { key: Key::UpDown, repeat: 0 }));
+        assert_eq!(
+            r.update(Held::Key(Key::UpDown), 3001),
+            Some(Press { key: Key::UpDown, repeat: 0 })
+        );
     }
 
     #[test]
@@ -232,7 +247,8 @@ mod tests {
 
     #[test]
     fn step_mult_table() {
-        let m: Vec<i32> = [0u16, 1, 5, 6, 15, 16, 17, 1000, u16::MAX].iter().map(|&r| step_mult(r)).collect();
+        let m: Vec<i32> =
+            [0u16, 1, 5, 6, 15, 16, 17, 1000, u16::MAX].iter().map(|&r| step_mult(r)).collect();
         assert_eq!(m, vec![1, 1, 1, 5, 5, 25, 25, 25, 25]);
     }
 
@@ -242,14 +258,20 @@ mod tests {
         let mut r = Repeater::new();
         let ev = feed(&mut r, Held::Key(Key::Right), 0, 2200);
         let at = |t: u32| ev.iter().find(|e| e.0 >= t).map(|e| step_mult(e.1.repeat)).unwrap();
-        assert_eq!((at(0), at(501), at(900), at(1000), at(1900), at(2000), at(2100)), (1, 1, 1, 5, 5, 25, 25));
+        assert_eq!(
+            (at(0), at(501), at(900), at(1000), at(1900), at(2000), at(2100)),
+            (1, 1, 1, 5, 5, 25, 25)
+        );
     }
 
     /// Drive a Repeater like the fw main loop (polls every 3 ms, scan idle) with a console hold; returns the events.
     fn hold_events(key: Key, ms: u32, until: u32) -> Vec<(u32, Press)> {
         let (mut r, h) = (Repeater::new(), ConsoleHold::new());
         assert!(h.start(key, ms, 0));
-        (0..until).step_by(3).filter_map(|t| r.update(h.held(Held::Idle, t), t).map(|p| (t, p))).collect()
+        (0..until)
+            .step_by(3)
+            .filter_map(|t| r.update(h.held(Held::Idle, t), t).map(|p| (t, p)))
+            .collect()
     }
 
     fn mults(ev: &[(u32, Press)]) -> Vec<i32> {
@@ -275,8 +297,15 @@ mod tests {
     fn hold_releases_and_a_new_press_works_again() {
         let (mut r, h) = (Repeater::new(), ConsoleHold::new());
         assert!(h.start(Key::Left, 100, 1000));
-        assert_eq!(r.update(h.held(Held::Idle, 1000), 1000), Some(Press { key: Key::Left, repeat: 0 }));
-        assert_eq!(h.held(Held::Key(Key::F1), 1050), Held::Key(Key::Left), "physical keys idle while held");
+        assert_eq!(
+            r.update(h.held(Held::Idle, 1000), 1000),
+            Some(Press { key: Key::Left, repeat: 0 })
+        );
+        assert_eq!(
+            h.held(Held::Key(Key::F1), 1050),
+            Held::Key(Key::Left),
+            "physical keys idle while held"
+        );
         assert_eq!(h.held(Held::Key(Key::F1), 1100), Held::Idle, "release pass");
         assert_eq!(h.held(Held::Key(Key::F1), 1103), Held::Key(Key::F1), "scan again");
         assert_eq!(r.update(Held::Idle, 1100), None);

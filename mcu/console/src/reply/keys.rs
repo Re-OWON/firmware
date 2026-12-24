@@ -1,7 +1,7 @@
 //! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`.
+use super::names::write_event;
 use super::{line, raw};
 use crate::{Action, Line};
-use super::names::write_event;
 use core::fmt::{self, Write};
 use fpgamap::start::Setup;
 use ui::menu::Event;
@@ -17,7 +17,13 @@ pub fn key_cancel(name: &str) -> Action {
 /// `KEY <name> HOLD <ms> started|refused`.
 pub fn key_hold(name: &str, hold_ms: u32, started: bool) -> Action {
     line(|out| {
-        let _ = write!(out, "KEY {} HOLD {} {}", name, hold_ms, if started { "started" } else { "refused" });
+        let _ = write!(
+            out,
+            "KEY {} HOLD {} {}",
+            name,
+            hold_ms,
+            if started { "started" } else { "refused" }
+        );
     })
 }
 
@@ -36,10 +42,17 @@ pub fn key(name: &str, event: Event, done: &str, note: &str) -> Action {
 
 /// How a `GEN` command ended (fw acquire set_gen: `Ok(Some(regs))`, `Ok(None)`, `Err(image id)`; id 0 = no master).
 pub enum GenOutcome {
-    On { band_word: u16, band_ref: u16, gain: u16, phase: u64 },
+    On {
+        band_word: u16,
+        band_ref: u16,
+        gain: u16,
+        phase: u64,
+    },
     Off,
     NoMaster,
-    NotClean { id: u16 },
+    NotClean {
+        id: u16,
+    },
     /// An arbitrary-wave file load runs; a setting that only writes settings waits (nothing written).
     Busy,
 }
@@ -49,7 +62,14 @@ pub fn gen(o: GenOutcome) -> Action {
     line(|out| {
         let _ = match o {
             GenOutcome::On { band_word, band_ref, gain, phase } => {
-                write!(out, "GEN on band {:04x} ref {} gain {} phase {:012x}", band_word, u32::from(band_ref), u32::from(gain), phase)
+                write!(
+                    out,
+                    "GEN on band {:04x} ref {} gain {} phase {:012x}",
+                    band_word,
+                    u32::from(band_ref),
+                    u32::from(gain),
+                    phase
+                )
             }
             GenOutcome::Off => write!(out, "GEN off"),
             GenOutcome::NoMaster => write!(out, "GEN no master"),
@@ -62,7 +82,8 @@ pub fn gen(o: GenOutcome) -> Action {
 /// `NOTE <tag|-> <text|->` (`tag` empty = none).
 pub fn note(tag: &str, text: Option<&str>) -> Action {
     line(|out| {
-        let _ = write!(out, "NOTE {} {}", if tag.is_empty() { "-" } else { tag }, text.unwrap_or("-"));
+        let _ =
+            write!(out, "NOTE {} {}", if tag.is_empty() { "-" } else { tag }, text.unwrap_or("-"));
     })
 }
 
@@ -78,12 +99,26 @@ pub fn focus(name: &str) -> Action {
 /// (`dg` in `Field` order Freq .. HighZ; `nt` last: the note has spaces, it runs to the line end).
 pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> Action {
     line(|out| {
-        let _ = write!(out, "GENUI sel {} alt {} sc {} dg ", u32::from(st.sel), u32::from(st.alt), u32::from(st.scroll));
+        let _ = write!(
+            out,
+            "GENUI sel {} alt {} sc {} dg ",
+            u32::from(st.sel),
+            u32::from(st.alt),
+            u32::from(st.scroll)
+        );
         for (i, d) in st.digit.iter().enumerate() {
             let _ = write!(out, "{}{}", if i == 0 { "" } else { "," }, i32::from(*d));
         }
         let m = st.mdig;
-        let _ = write!(out, " md {:02x},{:02x},{:02x},{:02x} nt {}", m[0], m[1], m[2], m[3], if st.note.is_empty() { "-" } else { st.note });
+        let _ = write!(
+            out,
+            " md {:02x},{:02x},{:02x},{:02x} nt {}",
+            m[0],
+            m[1],
+            m[2],
+            m[3],
+            if st.note.is_empty() { "-" } else { st.note }
+        );
     })
 }
 
@@ -99,7 +134,9 @@ pub fn acq(o: AcqOutcome) -> Action {
         let _ = match o {
             AcqOutcome::Started { tb } => write!(out, "ACQ started tb {}", u32::from(tb)),
             AcqOutcome::NoCal => write!(out, "ACQ ERR calibration record"),
-            AcqOutcome::NotClean { id, map_rev } => write!(out, "ACQ ERR image id {:04x} map_rev {}", id, u32::from(map_rev)),
+            AcqOutcome::NotClean { id, map_rev } => {
+                write!(out, "ACQ ERR image id {:04x} map_rev {}", id, u32::from(map_rev))
+            }
         };
     })
 }
@@ -240,8 +277,19 @@ pub fn setup2(s: &Setup2) -> Action {
         w[11] = why as u32;
     }
     let h = &s.held;
-    w[12..23].copy_from_slice(&[u32::from(s.mask), u32::from(s.invert[0]), u32::from(s.invert[1]), u32::from(s.hold), u32::from(s.refresh),
-                                u32::from(h.menu), u32::from(h.list), u32::from(h.seg), u32::from(h.overlay), u32::from(h.selfcal), u32::from(h.note)]);
+    w[12..23].copy_from_slice(&[
+        u32::from(s.mask),
+        u32::from(s.invert[0]),
+        u32::from(s.invert[1]),
+        u32::from(s.hold),
+        u32::from(s.refresh),
+        u32::from(h.menu),
+        u32::from(h.list),
+        u32::from(h.seg),
+        u32::from(h.overlay),
+        u32::from(h.selfcal),
+        u32::from(h.note),
+    ]);
     if let Some((failed, tested)) = s.mask_counts {
         has |= 1 << 6;
         w[23] = failed;
@@ -312,8 +360,19 @@ pub fn setup3(s: &Setup3) -> Action {
         w[1 + k] = u32::from(*p);
     }
     let g = s.seg;
-    w[7..18].copy_from_slice(&[s.on_ms as u32, (s.on_ms >> 32) as u32, u32::from(s.upgrade),
-                               u32::from(g.0), u32::from(g.1), u32::from(g.2), u32::from(g.3), u32::from(g.4), g.5 as u32, (g.5 >> 32) as u32, 0]);
+    w[7..18].copy_from_slice(&[
+        s.on_ms as u32,
+        (s.on_ms >> 32) as u32,
+        u32::from(s.upgrade),
+        u32::from(g.0),
+        u32::from(g.1),
+        u32::from(g.2),
+        u32::from(g.3),
+        u32::from(g.4),
+        g.5 as u32,
+        (g.5 >> 32) as u32,
+        0,
+    ]);
     if let Some((sn, f, id, v3, ms)) = s.about {
         has |= 1;
         serial = sn;
@@ -329,7 +388,14 @@ pub fn setup3(s: &Setup3) -> Action {
     }
     if let Some((missing, ready, id, rev, exp_id, exp_rev, kind)) = s.image {
         has |= 4;
-        w[22..28].copy_from_slice(&[u32::from(missing), u32::from(ready), u32::from(id), u32::from(rev), u32::from(exp_id), u32::from(exp_rev)]);
+        w[22..28].copy_from_slice(&[
+            u32::from(missing),
+            u32::from(ready),
+            u32::from(id),
+            u32::from(rev),
+            u32::from(exp_id),
+            u32::from(exp_rev),
+        ]);
         if let Some(kind) = kind {
             has |= 64;
             w[31] = u32::from(kind);
@@ -372,12 +438,44 @@ pub fn setup(s: &Setup, running: bool, more: &SetupMore) -> Action {
     let o = &more.overlay;
     let [c1, c2] = &s.ch;
     let p = &o.cursor_pos;
-    let w = [u32::from(s.tb), u32::from(running), s.sweep as u32, u32::from(s.trig_source), s.trig_level_px as u32,
-             u32::from(c1.on), u32::from(c1.range), c1.pos as u32, u32::from(c2.on), u32::from(c2.range), c2.pos as u32,
-             s.depth as u32, s.h_pos_ps as u32, (s.h_pos_ps >> 32) as u32, s.slope as u32, u32::from(s.xy), s.mode as u32,
-             u32::from(more.trig_ac), u32::from(more.math), c1.coupling as u32, c2.coupling as u32, u32::from(more.probe[0]), u32::from(more.probe[1]),
-             u32::from(o.decode), u32::from(o.show), u32::from(o.measures), u32::from(o.measure_source), u32::from(o.counter),
-             u32::from(o.cursor[0]), u32::from(o.cursor[1]), p[0] as u32, p[1] as u32, p[2] as u32, p[3] as u32, u32::from(o.trend), u32::from(o.seg)];
+    let w = [
+        u32::from(s.tb),
+        u32::from(running),
+        s.sweep as u32,
+        u32::from(s.trig_source),
+        s.trig_level_px as u32,
+        u32::from(c1.on),
+        u32::from(c1.range),
+        c1.pos as u32,
+        u32::from(c2.on),
+        u32::from(c2.range),
+        c2.pos as u32,
+        s.depth as u32,
+        s.h_pos_ps as u32,
+        (s.h_pos_ps >> 32) as u32,
+        s.slope as u32,
+        u32::from(s.xy),
+        s.mode as u32,
+        u32::from(more.trig_ac),
+        u32::from(more.math),
+        c1.coupling as u32,
+        c2.coupling as u32,
+        u32::from(more.probe[0]),
+        u32::from(more.probe[1]),
+        u32::from(o.decode),
+        u32::from(o.show),
+        u32::from(o.measures),
+        u32::from(o.measure_source),
+        u32::from(o.counter),
+        u32::from(o.cursor[0]),
+        u32::from(o.cursor[1]),
+        p[0] as u32,
+        p[1] as u32,
+        p[2] as u32,
+        p[3] as u32,
+        u32::from(o.trend),
+        u32::from(o.seg),
+    ];
     raw::rec("SETUP", |r| {
         r.tok(o.decode_why);
         r.ws(&w);
@@ -416,8 +514,8 @@ pub fn slot_clear(slot: u8, ok: bool) -> Action {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reply::text;
     use crate::LINE_CAP;
+    use crate::reply::text;
     use fpgamap::acq::{Depth, Slope, Sweep};
     use fpgamap::fe::{Channel, Coupling};
     use fpgamap::start::AcqMode;
@@ -440,8 +538,14 @@ mod tests {
         assert_eq!(text(key_hold("UP", 1500, true)), "KEY UP HOLD 1500 started\r\n");
         assert_eq!(text(key_hold("UP", u32::MAX, false)), "KEY UP HOLD 4294967295 refused\r\n");
         assert_eq!(text(key("F1", Event::Ignored, "", " Wake")), "KEY F1 Ignored Wake\r\n");
-        assert_eq!(text(key("F1", Event::Set(fpgamap::user::Setting::Ch1Coupling, 2), "", "")), "KEY F1 Set(Ch1Coupling, 2)\r\n");
-        assert_eq!(text(key("F1", Event::Do(ui::menu::Act::SaveFile), "", "")), "KEY F1 Do(SaveFile)\r\n");
+        assert_eq!(
+            text(key("F1", Event::Set(fpgamap::user::Setting::Ch1Coupling, 2), "", "")),
+            "KEY F1 Set(Ch1Coupling, 2)\r\n"
+        );
+        assert_eq!(
+            text(key("F1", Event::Do(ui::menu::Act::SaveFile), "", "")),
+            "KEY F1 Do(SaveFile)\r\n"
+        );
         assert_eq!(text(key("RUN", Event::Ignored, "RunStop", "")), "KEY RUN RunStop\r\n");
     }
 
@@ -453,7 +557,12 @@ mod tests {
         assert_eq!(text(gen(GenOutcome::NoMaster)), "GEN no master\r\n");
         assert_eq!(text(gen(GenOutcome::Busy)), "GEN busy\r\n");
         assert_eq!(text(gen(GenOutcome::NotClean { id: 0xab })), "GEN not clean image 00ab\r\n");
-        text(gen(GenOutcome::On { band_word: u16::MAX, band_ref: u16::MAX, gain: u16::MAX, phase: u64::MAX }));
+        text(gen(GenOutcome::On {
+            band_word: u16::MAX,
+            band_ref: u16::MAX,
+            gain: u16::MAX,
+            phase: u64::MAX,
+        }));
         assert_eq!(text(note("", None)), "NOTE - -\r\n");
         assert_eq!(text(note("T1", Some("hello"))), "NOTE T1 hello\r\n");
         text(note("TAGTAGTAG", Some(&"x".repeat(44)))); // ui::note::MAX_CHARS = 44
@@ -465,13 +574,26 @@ mod tests {
     #[test]
     fn gen_ui_text_and_worst_case() {
         let g = ui::gen_screen::GenUi::new();
-        assert_eq!(text(gen_ui(&g.state())), "GENUI sel 0 alt 0 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt -\r\n");
+        assert_eq!(
+            text(gen_ui(&g.state())),
+            "GENUI sel 0 alt 0 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt -\r\n"
+        );
         let mut st = g.state();
         st.sel = 3;
         st.alt = 0x05;
         st.note = "No gen cal";
-        assert_eq!(text(gen_ui(&st)), "GENUI sel 3 alt 5 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt No gen cal\r\n");
-        let worst = ui::gen_screen::GenUiState { sel: 255, alt: 255, scroll: 255, digit: [i8::MIN; fpgamap::gen_settings::FIELDS], mdig: [255; 4], note: "Not clean image xxxx" };
+        assert_eq!(
+            text(gen_ui(&st)),
+            "GENUI sel 3 alt 5 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt No gen cal\r\n"
+        );
+        let worst = ui::gen_screen::GenUiState {
+            sel: 255,
+            alt: 255,
+            scroll: 255,
+            digit: [i8::MIN; fpgamap::gen_settings::FIELDS],
+            mdig: [255; 4],
+            note: "Not clean image xxxx",
+        };
         let t = text(gen_ui(&worst));
         assert!(t.len() < LINE_CAP && !t.contains('~'), "{t}");
     }
@@ -480,7 +602,10 @@ mod tests {
     fn acq_texts() {
         assert_eq!(text(acq(AcqOutcome::Started { tb: 15 })), "ACQ started tb 15\r\n");
         assert_eq!(text(acq(AcqOutcome::NoCal)), "ACQ ERR calibration record\r\n");
-        assert_eq!(text(acq(AcqOutcome::NotClean { id: 0xab, map_rev: 3 })), "ACQ ERR image id 00ab map_rev 3\r\n");
+        assert_eq!(
+            text(acq(AcqOutcome::NotClean { id: 0xab, map_rev: 3 })),
+            "ACQ ERR image id 00ab map_rev 3\r\n"
+        );
     }
 
     #[test]
@@ -498,69 +623,252 @@ mod tests {
     #[test]
     fn setup_records_and_worst_case() {
         let chan = |on, coupling, range, pos| Channel { on, coupling, range, pos, invert: false };
-        let user = Setup { tb: 15, sweep: Sweep::Auto, trig_source: 0, trig_level_px: -33, ch: [chan(true, Coupling::Ac, 9, -12), chan(false, Coupling::Dc, 0, 0)],
-                           depth: Depth::K8, h_pos_ps: -2_500_000, slope: Slope::Falling, xy: false, mode: AcqMode::Peak, ..Setup::default() };
-        let more = SetupMore { trig_ac: true, math: 2, probe: [10, 1],
-                                overlay: SetupOverlay { decode: 0x0123, decode_why: "peak", show: 2, measures: 0x0805, measure_source: 2, counter: true, cursor: [3, 2], cursor_pos: [60, 150, 100, 220], trend: true, seg: 3 } };
-        assert_eq!(text(setup(&user, true, &more)),
-                   "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3\r\n");
-        let worst = Setup { tb: u8::MAX, sweep: Sweep::Normal, trig_source: u8::MAX - 1, trig_level_px: i32::MIN, ch: [chan(true, Coupling::Gnd, u8::MAX, i32::MIN); 2],
-                            depth: Depth::S16K, h_pos_ps: i64::MIN, slope: Slope::Falling, xy: true, mode: AcqMode::HiRes, ..Setup::default() };
-        let wm = SetupMore { trig_ac: true, math: u8::MAX, probe: [u16::MAX; 2],
-                                // the overlay fields at their menu maxima (Show 3, 12 measure kinds, source CH1 / CH2 / Math, cursor type 3 / active 2 and positions on the 320 x 240 screen, Segments choice 4)
-                                overlay: SetupOverlay { decode: u16::MAX, decode_why: "inputoff", show: 3, measures: 0x0fff, measure_source: 2, counter: true, cursor: [3, 2], cursor_pos: [-100, 239, 319, -100], trend: true, seg: 4 } };
+        let user = Setup {
+            tb: 15,
+            sweep: Sweep::Auto,
+            trig_source: 0,
+            trig_level_px: -33,
+            ch: [chan(true, Coupling::Ac, 9, -12), chan(false, Coupling::Dc, 0, 0)],
+            depth: Depth::K8,
+            h_pos_ps: -2_500_000,
+            slope: Slope::Falling,
+            xy: false,
+            mode: AcqMode::Peak,
+            ..Setup::default()
+        };
+        let more = SetupMore {
+            trig_ac: true,
+            math: 2,
+            probe: [10, 1],
+            overlay: SetupOverlay {
+                decode: 0x0123,
+                decode_why: "peak",
+                show: 2,
+                measures: 0x0805,
+                measure_source: 2,
+                counter: true,
+                cursor: [3, 2],
+                cursor_pos: [60, 150, 100, 220],
+                trend: true,
+                seg: 3,
+            },
+        };
+        assert_eq!(
+            text(setup(&user, true, &more)),
+            "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3\r\n"
+        );
+        let worst = Setup {
+            tb: u8::MAX,
+            sweep: Sweep::Normal,
+            trig_source: u8::MAX - 1,
+            trig_level_px: i32::MIN,
+            ch: [chan(true, Coupling::Gnd, u8::MAX, i32::MIN); 2],
+            depth: Depth::S16K,
+            h_pos_ps: i64::MIN,
+            slope: Slope::Falling,
+            xy: true,
+            mode: AcqMode::HiRes,
+            ..Setup::default()
+        };
+        let wm = SetupMore {
+            trig_ac: true,
+            math: u8::MAX,
+            probe: [u16::MAX; 2],
+            // the overlay fields at their menu maxima (Show 3, 12 measure kinds, source CH1 / CH2 / Math, cursor type 3 / active 2 and positions on the 320 x 240 screen, Segments choice 4)
+            overlay: SetupOverlay {
+                decode: u16::MAX,
+                decode_why: "inputoff",
+                show: 3,
+                measures: 0x0fff,
+                measure_source: 2,
+                counter: true,
+                cursor: [3, 2],
+                cursor_pos: [-100, 239, 319, -100],
+                trend: true,
+                seg: 4,
+            },
+        };
         // the enum fields are their variant index (Sweep Normal 1, Depth S16K 3, Slope Falling 1, AcqMode HiRes 2, Coupling Gnd 2)
-        assert_eq!(text(setup(&worst, true, &wm)),
-                   "%SETUP inputoff ff 1 1 fe -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4\r\n");
+        assert_eq!(
+            text(setup(&worst, true, &wm)),
+            "%SETUP inputoff ff 1 1 fe -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4\r\n"
+        );
     }
 
     #[test]
     fn setup2_records_and_worst_case() {
-        let s = Setup2 { fft: Some([3, 2, 3, 3, 4095]), refs: [Some([0, 9, 15, 1]), None, Some([1, 3, 7, 0]), None], missing: Some((3, Missing::Empty)), mask: true, invert: [1, 0], hold: 4, refresh: 1,
-                       held: Held { menu: true, list: false, seg: true, overlay: 2, selfcal: false, note: true },
-                       mask_counts: Some((3, 40)), fft_peak: Some(((1234, -57), true)), fft_lanes: [Some((10, -3)), None], counter: (1, Some(1_000_500)) };
-        assert_eq!(text(setup2(&s)), "%SETUP2 5eb 3 2 3 3 fff 10f0900 0 70301 0 3 0 1 1 0 4 1 1 0 1 2 0 1 3 28 4d2 -39 1 a -3 0 0 1 f4434 0\r\n");
-        let n = Setup2 { fft: None, refs: [None; 4], missing: None, mask: false, invert: [0, 0], hold: 0, refresh: 0, held: Held::default(),
-                       mask_counts: None, fft_peak: None, fft_lanes: [None; 2], counter: (0, None) };
-        assert_eq!(text(setup2(&n)), "%SETUP2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n");
+        let s = Setup2 {
+            fft: Some([3, 2, 3, 3, 4095]),
+            refs: [Some([0, 9, 15, 1]), None, Some([1, 3, 7, 0]), None],
+            missing: Some((3, Missing::Empty)),
+            mask: true,
+            invert: [1, 0],
+            hold: 4,
+            refresh: 1,
+            held: Held {
+                menu: true,
+                list: false,
+                seg: true,
+                overlay: 2,
+                selfcal: false,
+                note: true,
+            },
+            mask_counts: Some((3, 40)),
+            fft_peak: Some(((1234, -57), true)),
+            fft_lanes: [Some((10, -3)), None],
+            counter: (1, Some(1_000_500)),
+        };
+        assert_eq!(
+            text(setup2(&s)),
+            "%SETUP2 5eb 3 2 3 3 fff 10f0900 0 70301 0 3 0 1 1 0 4 1 1 0 1 2 0 1 3 28 4d2 -39 1 a -3 0 0 1 f4434 0\r\n"
+        );
+        let n = Setup2 {
+            fft: None,
+            refs: [None; 4],
+            missing: None,
+            mask: false,
+            invert: [0, 0],
+            hold: 0,
+            refresh: 0,
+            held: Held::default(),
+            mask_counts: None,
+            fft_peak: None,
+            fft_lanes: [None; 2],
+            counter: (0, None),
+        };
+        assert_eq!(
+            text(setup2(&n)),
+            "%SETUP2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
+        );
         // the worst case (all four REF slots shown at their menu maxima, the longest Missing text, FFT at its maxima) is far below LINE_CAP
-        let w = Setup2 { fft: Some([u16::MAX; 5]), refs: [Some([u8::MAX; 4]); 4], missing: Some((u8::MAX, Missing::ReadError)), mask: true, invert: [u8::MAX; 2], hold: u8::MAX, refresh: u8::MAX,
-                       held: Held { menu: true, list: true, seg: true, overlay: u8::MAX, selfcal: true, note: true },
-                       mask_counts: Some((u32::MAX, u32::MAX)), fft_peak: Some(((u16::MAX, i16::MIN), true)), fft_lanes: [Some((u16::MAX, i16::MIN)); 2], counter: (u32::MAX as usize, Some(u64::MAX)) };
-        assert_eq!(text(setup2(&w)), "%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1\r\n");
+        let w = Setup2 {
+            fft: Some([u16::MAX; 5]),
+            refs: [Some([u8::MAX; 4]); 4],
+            missing: Some((u8::MAX, Missing::ReadError)),
+            mask: true,
+            invert: [u8::MAX; 2],
+            hold: u8::MAX,
+            refresh: u8::MAX,
+            held: Held {
+                menu: true,
+                list: true,
+                seg: true,
+                overlay: u8::MAX,
+                selfcal: true,
+                note: true,
+            },
+            mask_counts: Some((u32::MAX, u32::MAX)),
+            fft_peak: Some(((u16::MAX, i16::MIN), true)),
+            fft_lanes: [Some((u16::MAX, i16::MIN)); 2],
+            counter: (u32::MAX as usize, Some(u64::MAX)),
+        };
+        assert_eq!(
+            text(setup2(&w)),
+            "%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1\r\n"
+        );
         // the wire code of a Missing is its position: the first five keep their values, new causes follow
-        let all = [Missing::Empty, Missing::NoDrive, Missing::UsbBusy, Missing::ReadError, Missing::NoLayer, Missing::OtherFormat,
-                   Missing::Lost, Missing::DriveError, Missing::DriveFull, Missing::BadFile];
+        let all = [
+            Missing::Empty,
+            Missing::NoDrive,
+            Missing::UsbBusy,
+            Missing::ReadError,
+            Missing::NoLayer,
+            Missing::OtherFormat,
+            Missing::Lost,
+            Missing::DriveError,
+            Missing::DriveFull,
+            Missing::BadFile,
+        ];
         for (i, m) in all.into_iter().enumerate() {
             assert_eq!(m as usize, i, "{m:?}");
         }
     }
 
     fn n_setup() -> Setup3<'static> {
-        Setup3 { path: [0, 0, 255, 0, 255, 0], on_ms: 0, upgrade: 0, seg: (1, 1, false, 0, 0, 0), about: None, image: None, note: None, armed: None, item_note: None }
+        Setup3 {
+            path: [0, 0, 255, 0, 255, 0],
+            on_ms: 0,
+            upgrade: 0,
+            seg: (1, 1, false, 0, 0, 0),
+            about: None,
+            image: None,
+            note: None,
+            armed: None,
+            item_note: None,
+        }
     }
 
     #[test]
     fn setup3_records_and_worst_case() {
-        let s = Setup3 { path: [4, 1, 2, 0, 255, 0], on_ms: 65_000, upgrade: 1, seg: (8, 16, true, 5, 2, 123_456), about: Some(("12345", "product", 0x1234, Some((1, 2)), 65_000)),
-                         image: Some((false, 1, 0x55, 3, 0x1234, 4, Some(4))), note: Some((true, "Saved \"x\"")), armed: Some(2), item_note: Some((11, "Run\\ning")) };
-        assert_eq!(text(setup3(&s)), "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4\r\n");
-        assert_eq!(text(setup3(&n_setup())), "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n");
+        let s = Setup3 {
+            path: [4, 1, 2, 0, 255, 0],
+            on_ms: 65_000,
+            upgrade: 1,
+            seg: (8, 16, true, 5, 2, 123_456),
+            about: Some(("12345", "product", 0x1234, Some((1, 2)), 65_000)),
+            image: Some((false, 1, 0x55, 3, 0x1234, 4, Some(4))),
+            note: Some((true, "Saved \"x\"")),
+            armed: Some(2),
+            item_note: Some((11, "Run\\ning")),
+        };
+        assert_eq!(
+            text(setup3(&s)),
+            "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4\r\n"
+        );
+        assert_eq!(
+            text(setup3(&n_setup())),
+            "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
+        );
         // the worst case: every field at its maximum, the note at ui::note::MAX_CHARS (44), the box note longer than the host's 32-character cut
-        let w = Setup3 { path: [u8::MAX; 6], on_ms: u64::MAX, upgrade: u8::MAX, seg: (u8::MAX, u8::MAX, true, u8::MAX, u8::MAX, u64::MAX),
-                         about: Some(("123456789012", "0.0.0-product", u16::MAX, Some((u16::MAX, u16::MAX)), u64::MAX)), image: Some((true, u16::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX, Some(u16::MAX))),
-                         note: Some((true, &"\"".repeat(44))), armed: Some(u8::MAX), item_note: Some((u8::MAX, &"\"".repeat(40))) };
+        let w = Setup3 {
+            path: [u8::MAX; 6],
+            on_ms: u64::MAX,
+            upgrade: u8::MAX,
+            seg: (u8::MAX, u8::MAX, true, u8::MAX, u8::MAX, u64::MAX),
+            about: Some((
+                "123456789012",
+                "0.0.0-product",
+                u16::MAX,
+                Some((u16::MAX, u16::MAX)),
+                u64::MAX,
+            )),
+            image: Some((true, u16::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX, Some(u16::MAX))),
+            note: Some((true, &"\"".repeat(44))),
+            armed: Some(u8::MAX),
+            item_note: Some((u8::MAX, &"\"".repeat(40))),
+        };
         let l = text(setup3(&w));
         assert!(l.len() < LINE_CAP && !l.contains('~'), "{}", l.len());
-        assert_eq!(l, format!("%SETUP3 c 123456789012 d 0.0.0-product 2c {} 28 {} 7f ff ff ff ff ff ff -1 -1 ff ff ff 1 ff ff -1 -1 ffff ffff ffff -1 -1 1 ffff ffff ffff ffff ffff 1 ff ff ffff\r\n",
-                              "\"".repeat(44), "\"".repeat(40)));
+        assert_eq!(
+            l,
+            format!(
+                "%SETUP3 c 123456789012 d 0.0.0-product 2c {} 28 {} 7f ff ff ff ff ff ff -1 -1 ff ff ff 1 ff ff -1 -1 ffff ffff ffff -1 -1 1 ffff ffff ffff ffff ffff 1 ff ff ffff\r\n",
+                "\"".repeat(44),
+                "\"".repeat(40)
+            )
+        );
         // texts with spaces (also doubled), quotes and backslashes go raw; the host quotes and cuts them
-        let c = Setup3 { item_note: Some((1, "ab\"\"c")), note: Some((false, "a  b \\ c")), ..n_setup() };
-        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n");
-        let c = Setup3 { item_note: Some((1, &format!("{}\"{}", "a".repeat(31), "b"))), ..n_setup() };
-        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n");
+        let c = Setup3 {
+            item_note: Some((1, "ab\"\"c")),
+            note: Some((false, "a  b \\ c")),
+            ..n_setup()
+        };
+        assert_eq!(
+            text(setup3(&c)),
+            "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+        );
+        let c =
+            Setup3 { item_note: Some((1, &format!("{}\"{}", "a".repeat(31), "b"))), ..n_setup() };
+        assert_eq!(
+            text(setup3(&c)),
+            "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+        );
         // a control character never breaks the record line (sent as `?`, Rec::text)
-        let c = Setup3 { item_note: Some((1, "a\r\nb\tc")), note: Some((false, "x\ny")), ..n_setup() };
-        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n");
+        let c =
+            Setup3 { item_note: Some((1, "a\r\nb\tc")), note: Some((false, "x\ny")), ..n_setup() };
+        assert_eq!(
+            text(setup3(&c)),
+            "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+        );
     }
 }

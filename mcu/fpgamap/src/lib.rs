@@ -13,7 +13,12 @@
 
 pub use regs::{self, Burst, Bus};
 // modules of scope-core without a bus part (their old fpgamap paths stay valid)
-pub use scope_core::{autoset, bode, crc, decode_can, decode_i2c, decode_job, decode_lin, decode_list, decode_menu, decode_table, decode_spi, decode_uart, chan_math, fft, fft_mcu, fft_peaks, fft_view, focus, half_gain, hold, instrument, interp, key, meas_stream, measure, num, numfmt, readout, selfcal, serial_rows, shadow_args, trig_align, user, wave_math, gen_settings, tone};
+pub use scope_core::{
+    autoset, bode, chan_math, crc, decode_can, decode_i2c, decode_job, decode_lin, decode_list,
+    decode_menu, decode_spi, decode_table, decode_uart, fft, fft_mcu, fft_peaks, fft_view, focus,
+    gen_settings, half_gain, hold, instrument, interp, key, meas_stream, measure, num, numfmt,
+    readout, selfcal, serial_rows, shadow_args, tone, trig_align, user, wave_math,
+};
 pub mod acq;
 pub mod acquire;
 pub mod csv;
@@ -27,17 +32,17 @@ pub mod lock;
 pub mod phase;
 pub mod refwave;
 pub mod shadow;
-pub mod spans;
-pub mod start;
-pub mod stats_regs;
-pub mod take;
-pub mod window;
-/// SPI1 bus gate (0x49 / quiet bus) before any configuration flash write.
-pub mod spi1bus;
 /// Slot-A write window (S1E .. S1CRC?): the app refuses the power key and the auto power-off while it is open.
 /// Test model of the compositor's span port (fpgamap tests; ui tests via the `span-port-model` feature).
 #[cfg(any(test, feature = "span-port-model"))]
 pub mod span_port;
+pub mod spans;
+/// SPI1 bus gate (0x49 / quiet bus) before any configuration flash write.
+pub mod spi1bus;
+pub mod start;
+pub mod stats_regs;
+pub mod take;
+pub mod window;
 
 #[cfg(test)]
 mod tests;

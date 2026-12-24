@@ -58,8 +58,8 @@ pub fn read_lock_lost<B: Bus>(bus: &mut B) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fpga_model::{Answers, RegFile};
     use LockAction::{Nothing, Reload, Report};
+    use fpga_model::{Answers, RegFile};
 
     /// One poll of an image whose 0x4A reads `value`.
     fn poll(watch: &mut LockWatch, value: u16) -> LockAction {
@@ -79,8 +79,15 @@ mod tests {
     #[test]
     fn lost_again_is_reported_once_per_loss() {
         let mut w = LockWatch::new();
-        assert_eq!([1, 0, 1, 1, 1].map(|v| poll(&mut w, v)), [Reload, Nothing, Report, Nothing, Nothing]);
-        assert_eq!([0, 1, 1].map(|v| poll(&mut w, v)), [Nothing, Report, Nothing], "reloaded by hand, lost once more");
+        assert_eq!(
+            [1, 0, 1, 1, 1].map(|v| poll(&mut w, v)),
+            [Reload, Nothing, Report, Nothing, Nothing]
+        );
+        assert_eq!(
+            [0, 1, 1].map(|v| poll(&mut w, v)),
+            [Nothing, Report, Nothing],
+            "reloaded by hand, lost once more"
+        );
         let mut w = LockWatch::new();
         assert_eq!([1, 1, 1].map(|v| poll(&mut w, v)), [Reload, Report, Nothing]);
     }
@@ -103,6 +110,9 @@ mod tests {
     #[test]
     fn a_reload_put_off_is_not_used_up() {
         let mut w = LockWatch::new();
-        assert_eq!([w.step(true, false), w.step(true, false), w.step(true, true)], [Nothing, Nothing, Reload]);
+        assert_eq!(
+            [w.step(true, false), w.step(true, false), w.step(true, true)],
+            [Nothing, Nothing, Reload]
+        );
     }
 }

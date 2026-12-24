@@ -71,7 +71,8 @@ pub const PEEK_MS: u32 = 1500;
 const HOLD_REFUSED: &str = "FFT CH1+2";
 
 /// The F keys (cell k of the scope's status cells: CH1, CH2, HOR, TRIG) and the TOP key of each cell.
-const CELL_KEYS: [(Key, Key); 4] = [(Key::F1, Key::Ch1), (Key::F2, Key::Ch2), (Key::F3, Key::Hor), (Key::F4, Key::Trigger)];
+const CELL_KEYS: [(Key, Key); 4] =
+    [(Key::F1, Key::Ch1), (Key::F2, Key::Ch2), (Key::F3, Key::Hor), (Key::F4, Key::Trigger)];
 
 /// What the menu and the readout show of a segmented record, packed in 7 bytes of alignment 1 (RAM, the
 /// menu is copied into the drawn state; 7 bytes fit the Menu's padding, 8 grew Menu and screen::Drawn by 8 each).
@@ -148,7 +149,6 @@ pub struct SegShown {
     /// Held: ts[k] in recorder clocks (`SEG_CLOCK_NS` each).
     pub ts_clocks: u64,
 }
-
 
 /// How the drawing of a menu differs from an earlier one (`Menu::drawn_change`, ui::screen::dirty).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,19 +341,29 @@ impl Menu {
     /// menu (GEN: the Save key the `SAVE_GEN` menu); the same key closes it, Return goes up one level, F1..F4 act on the
     /// shown items. While an overlay is open the key is swallowed otherwise (`Ignored`: the mode screen gets no key, no
     /// scope menu opens).
-    pub fn overlay_key(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, key: Key, now_ms: u32, gen_screen: bool) -> Event {
+    pub fn overlay_key(
+        &mut self,
+        u: &mut UserSettings,
+        fft: fpgamap::fft::MenuOptions,
+        key: Key,
+        now_ms: u32,
+        gen_screen: bool,
+    ) -> Event {
         match key {
             Key::Save if gen_screen => {
                 self.last_key_ms = now_ms;
                 self.note = None;
-                let same = matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &SAVE_GEN));
+                let same =
+                    matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &SAVE_GEN));
                 self.close();
                 if !same {
                     self.path = open_top(&SAVE_GEN);
                 }
                 Event::Redraw
             }
-            Key::System | Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::Return if self.is_open() || key == Key::System => {
+            Key::System | Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::Return
+                if self.is_open() || key == Key::System =>
+            {
                 self.key(u, fft, key, now_ms)
             }
             _ => Event::Ignored,
@@ -371,7 +381,14 @@ impl Menu {
             out[2 * l + 1] = page;
             let Some((next, _)) = self.path.get(l + 1).copied().flatten() else { break };
             let slot = shown_page_for(def, page, u).iter().position(|i| match *i {
-                Item::Sub { menu, .. } => core::ptr::eq(next, if core::ptr::eq(menu, &MEASURE_DECODE) { decode_def(u.decode()) } else { menu }),
+                Item::Sub { menu, .. } => core::ptr::eq(
+                    next,
+                    if core::ptr::eq(menu, &MEASURE_DECODE) {
+                        decode_def(u.decode())
+                    } else {
+                        menu
+                    },
+                ),
                 _ => false,
             });
             out[2 * l + 2] = slot.map_or(PATH_END, |s| s as u8);
@@ -381,7 +398,12 @@ impl Menu {
 
     /// The menu `path_code` describes, reached the way the keys reach it (top key, then the Sub slot's F key) on a copy of the settings `u`; None = a code
     /// no menu has. `list` = the Type list popup is open.
-    pub fn from_path_code(code: [u8; 6], u: &UserSettings, fft: fpgamap::fft::MenuOptions, list: bool) -> Option<Menu> {
+    pub fn from_path_code(
+        code: [u8; 6],
+        u: &UserSettings,
+        fft: fpgamap::fft::MenuOptions,
+        list: bool,
+    ) -> Option<Menu> {
         let mut m = Menu::new();
         if code[0] == 0 {
             return Some(m);
@@ -395,7 +417,8 @@ impl Menu {
             }
             m.path[l] = Some((def, code[2 * l + 1]));
             if l + 1 < DEPTH && code[2 * l + 2] != PATH_END {
-                let key = [Key::F1, Key::F2, Key::F3, Key::F4].get(code[2 * l + 2] as usize).copied()?;
+                let key =
+                    [Key::F1, Key::F2, Key::F3, Key::F4].get(code[2 * l + 2] as usize).copied()?;
                 m.key(&mut scratch, fft, key, 0);
                 m.path[l + 1]?;
             } else {
@@ -467,14 +490,24 @@ impl Menu {
 
     /// A key press at `now_ms` on the model `u` (the option values it sets) with the FFT view's options `fft` (what the
     /// Measure > FFT items show; an FFT item press reports `Event::Fft`, the owner of the view applies it).
-    pub fn key(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, key: Key, now_ms: u32) -> Event {
+    pub fn key(
+        &mut self,
+        u: &mut UserSettings,
+        fft: fpgamap::fft::MenuOptions,
+        key: Key,
+        now_ms: u32,
+    ) -> Event {
         self.last_key_ms = now_ms;
         self.note = None;
         let key = match key {
             // CH1/2 rule: an open channel menu switches to the other one; with no
             // channel menu open the first press reopens the last selected channel (from power-up CH1, as before).
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH1)) => Key::Ch2,
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH2)) => Key::Ch1,
+            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH1)) => {
+                Key::Ch2
+            }
+            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH2)) => {
+                Key::Ch1
+            }
             Key::Chan if self.channel == 1 => Key::Ch2,
             Key::Chan => Key::Ch1,
             k => k,
@@ -510,7 +543,9 @@ impl Menu {
             } else if core::ptr::eq(def, &CH2) {
                 self.channel = 1;
             }
-            if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, def)) && self.level() == 1 {
+            if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, def))
+                && self.level() == 1
+            {
                 self.path = [None; DEPTH]; // same key closes: the focus stays
             } else {
                 self.path = open_top(def);
@@ -520,7 +555,8 @@ impl Menu {
         }
         // The decode event list (List On) takes the arrows, menu open or closed (not while the Type popup or a peek list
         // has them): the fw moves its selection / jumps (menu_act_run)
-        let peek_up = matches!(self.armed, Some(Armed::Peek(_, at)) if now_ms.wrapping_sub(at) < PEEK_MS);
+        let peek_up =
+            matches!(self.armed, Some(Armed::Peek(_, at)) if now_ms.wrapping_sub(at) < PEEK_MS);
         if let Some(a) = list_act(u, key).filter(|_| !self.list_open && !peek_up) {
             self.cancelled |= self.disarm();
             return Event::Do(a);
@@ -567,7 +603,9 @@ impl Menu {
                     Event::Ignored
                 }
             }
-            Item::Choice { setting, options, .. } => self.choice_step(u, setting, options.len(), slot, false, now_ms),
+            Item::Choice { setting, options, .. } => {
+                self.choice_step(u, setting, options.len(), slot, false, now_ms)
+            }
             Item::Radio { setting, value, .. } => {
                 u.set(setting, value);
                 Event::Set(setting, value)
@@ -584,10 +622,16 @@ impl Menu {
                 event
             }
             // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm below).
-            Item::Action { act: Act::Upgrade, .. } if self.upgrade == UpgradeState::Armed => Event::Do(Act::UpgradeDisarm),
+            Item::Action { act: Act::Upgrade, .. } if self.upgrade == UpgradeState::Armed => {
+                Event::Do(Act::UpgradeDisarm)
+            }
             // Go: the run bit, and the Trend lane for the plot (as a Trend press: Math / the FFT view off)
             Item::Action { act: Act::BodeGo, .. } => {
-                let event = if u.trend() { Event::Redraw } else { self.field_step(u, fft, Field::Trend, false) };
+                let event = if u.trend() {
+                    Event::Redraw
+                } else {
+                    self.field_step(u, fft, Field::Trend, false)
+                };
                 u.set_bode_running(true);
                 event
             }
@@ -598,7 +642,9 @@ impl Menu {
             Item::Action { act, confirm, .. } => {
                 match armed {
                     _ if !confirm => Event::Do(act),
-                    Some((s, at)) if s == slot && now_ms.wrapping_sub(at) >= CONFIRM_MIN_MS => Event::Do(act),
+                    Some((s, at)) if s == slot && now_ms.wrapping_sub(at) >= CONFIRM_MIN_MS => {
+                        Event::Do(act)
+                    }
                     Some((s, at)) if s == slot => {
                         self.armed = Some(Armed::Confirm(s, at)); // too soon: bounce / double tap, the prompt stays
                         Event::Ignored
@@ -612,17 +658,24 @@ impl Menu {
             Item::Sub { menu, .. } => {
                 let l = self.level();
                 // the Measure menu's Decode slot opens the menu of the protocol in use
-                let menu = if core::ptr::eq(menu, &MEASURE_DECODE) { decode_def(u.decode()) } else { menu };
+                let menu = if core::ptr::eq(menu, &MEASURE_DECODE) {
+                    decode_def(u.decode())
+                } else {
+                    menu
+                };
                 if l < DEPTH {
                     self.path[l] = Some((menu, 0));
                 }
                 if core::ptr::eq(menu, &CURSOR) {
                     let type_on = u.get(Setting::CursorType) != 0;
-                    self.focus = self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
+                    self.focus =
+                        self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
                 }
                 if core::ptr::eq(menu, &MEASURE_FFT) {
                     // Measure > FFT opened while FFT is On -> focus FFT
-                    self.focus = self.focus.after(fpgamap::focus::FocusEvent::FftMenuOpened { fft_on: fft_on(fft) });
+                    self.focus = self
+                        .focus
+                        .after(fpgamap::focus::FocusEvent::FftMenuOpened { fft_on: fft_on(fft) });
                 }
                 Event::Redraw
             }
@@ -648,7 +701,13 @@ impl Menu {
     /// for that value, the two-option items toggle (Up = Down), and an Up key on a Field of the
     /// original would show it wrong.
     #[inline(never)]
-    fn field_step(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, item: Field, back: bool) -> Event {
+    fn field_step(
+        &mut self,
+        u: &mut UserSettings,
+        fft: fpgamap::fft::MenuOptions,
+        item: Field,
+        back: bool,
+    ) -> Event {
         // the next (previous) of `n` options cycling from `v`
         let step = |v: u8, n: u8| if back { (v + n - 1) % n } else { (v + 1) % n };
         match item {
@@ -662,7 +721,10 @@ impl Menu {
                 self.fft_item_press(fft, item, back)
             }
             Field::Bode(i) => {
-                u.set_bode(i as usize, step(u.bode(i as usize), fpgamap::bode::OPTION_COUNTS[(i as usize).min(2)]));
+                u.set_bode(
+                    i as usize,
+                    step(u.bode(i as usize), fpgamap::bode::OPTION_COUNTS[(i as usize).min(2)]),
+                );
                 Event::Redraw
             }
             Field::DecodeList => {
@@ -700,7 +762,10 @@ impl Menu {
                 Event::Reapply
             }
             Field::MathCutoff => {
-                u.set_math_cutoff(step(u.math_cutoff(), fpgamap::chan_math::CUTOFF_OPTIONS.len() as u8));
+                u.set_math_cutoff(step(
+                    u.math_cutoff(),
+                    fpgamap::chan_math::CUTOFF_OPTIONS.len() as u8,
+                ));
                 Event::Reapply // the shadow reads `math_packed()` again at its next start
             }
             Field::Invert(c) => {
@@ -739,7 +804,11 @@ impl Menu {
                 Event::Do(Act::Segments)
             }
             Field::Segment => {
-                if self.seg.held() && self.seg.finished() > 1 { Event::Do(Act::SegmentNext) } else { Event::Redraw }
+                if self.seg.held() && self.seg.finished() > 1 {
+                    Event::Do(Act::SegmentNext)
+                } else {
+                    Event::Redraw
+                }
             }
             Field::Show => {
                 let next = step(u.show(), 4);
@@ -749,7 +818,9 @@ impl Menu {
             Field::Decode(item) => {
                 // the drawing and the decoder read `decode()` themselves; a serial trigger holds the options in its Setup
                 let serial_trigger = u.get(Setting::TriggerType) == TrigKind::Serial as u8;
-                u.set_decode(item.put(u.decode(), step(item.get(u.decode()), item.options_in(u.decode()))));
+                u.set_decode(
+                    item.put(u.decode(), step(item.get(u.decode()), item.options_in(u.decode()))),
+                );
                 if item == DecodeItem::OnOff {
                     // another protocol = another Input item and Setup
                     let l = self.level();
@@ -773,7 +844,12 @@ impl Menu {
 
     /// `owner` takes span lane 1 (`UserSettings::take_lane1`), what went off is noted on its item.
     /// true = the FFT view is on and must be pressed off (the caller's event).
-    fn lane1_owner(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, owner: LaneOwner) -> bool {
+    fn lane1_owner(
+        &mut self,
+        u: &mut UserSettings,
+        fft: fpgamap::fft::MenuOptions,
+        owner: LaneOwner,
+    ) -> bool {
         let taken = u.take_lane1(owner, fft);
         let text = match taken.off {
             Some(LaneOwner::Trend) => "Trend off",
@@ -804,7 +880,12 @@ impl Menu {
     /// fpgamap::fft::MenuItem). Switching On / Off moves the focus. `back` (peek Up): the
     /// previous option, `Event::FftBack` (a two-option item toggles: `Event::Fft` as the press).
     #[inline(never)]
-    fn fft_item_press(&mut self, fft: fpgamap::fft::MenuOptions, item: fpgamap::fft::MenuItem, back: bool) -> Event {
+    fn fft_item_press(
+        &mut self,
+        fft: fpgamap::fft::MenuOptions,
+        item: fpgamap::fft::MenuItem,
+        back: bool,
+    ) -> Event {
         let next = (item.get(fft) + 1) % item.options();
         if item == fpgamap::fft::MenuItem::OnOff {
             self.fft_switched(next == 1); // focus table: FFT On -> FFT, Off -> the focus before
@@ -817,7 +898,13 @@ impl Menu {
     /// (None: the caller handles the key as without a popup). The first check sets Measure On; a 7th check is
     /// refused with the "Max 6" note.
     #[inline(never)]
-    fn list_key(&mut self, u: &mut UserSettings, key: Key, def: &'static MenuDef, page: u8) -> Option<Event> {
+    fn list_key(
+        &mut self,
+        u: &mut UserSettings,
+        key: Key,
+        def: &'static MenuDef,
+        page: u8,
+    ) -> Option<Event> {
         let n = MEASURE_LIST.len() as u8;
         let at = (u.get(Setting::MeasureType)).min(n - 1);
         let slot = match key {
@@ -874,8 +961,16 @@ impl Menu {
     /// (the caller's path closes the list, then the key acts as today). On the DMM / GEN overlays Up / Down never come
     /// here (`overlay_key` swallows them). Inlined into `key` (the cold `Menu3key` section, fw memory.x).
     #[inline(always)]
-    fn peek_key(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, key: Key, now_ms: u32) -> Option<Event> {
-        let (Some(Armed::Peek(slot, at)), Some((def, page))) = (self.armed, self.current()) else { return None };
+    fn peek_key(
+        &mut self,
+        u: &mut UserSettings,
+        fft: fpgamap::fft::MenuOptions,
+        key: Key,
+        now_ms: u32,
+    ) -> Option<Event> {
+        let (Some(Armed::Peek(slot, at)), Some((def, page))) = (self.armed, self.current()) else {
+            return None;
+        };
         if !matches!(key, Key::Up | Key::Down) || now_ms.wrapping_sub(at) >= PEEK_MS {
             return None;
         }
@@ -896,7 +991,15 @@ impl Menu {
     /// `back` (Up); `Event::Set` of the new value. The F key and the peek list share it, so both skip alike.
     /// Inlined into `key` (the cold `Menu3key` section, fw memory.x).
     #[inline(always)]
-    fn choice_step(&mut self, u: &mut UserSettings, setting: Setting, n: usize, slot: u8, back: bool, now_ms: u32) -> Event {
+    fn choice_step(
+        &mut self,
+        u: &mut UserSettings,
+        setting: Setting,
+        n: usize,
+        slot: u8,
+        back: bool,
+        now_ms: u32,
+    ) -> Event {
         let step = if back { n - 1 } else { 1 };
         let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
         // The step skips a refused entry (`UserSettings::allowed`) in the travel direction.
@@ -910,7 +1013,8 @@ impl Menu {
         }
         let v = v as u8;
         if setting == Setting::CursorType {
-            self.focus = self.focus.after(fpgamap::focus::FocusEvent::CursorTypeSet { type_on: v != 0 });
+            self.focus =
+                self.focus.after(fpgamap::focus::FocusEvent::CursorTypeSet { type_on: v != 0 });
         }
         // a channel switch that leaves 64K with two (or no) channels stores 32K; the one Set event makes the fw
         // apply both (one restart)
@@ -974,8 +1078,11 @@ pub trait Effects {
 /// A written flag sets the Upgrade state at once (Armed / Idle: the box follows the flag without the fw's poll); a
 /// failed write leaves the state and notes "ERR".
 pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> &'static str {
-    use crate::power_floor::{flash_floor, Low};
-    let written = |menu: &mut Menu, result: Result<(), &'static str>, state: UpgradeState, ok: &'static str| match result {
+    use crate::power_floor::{Low, flash_floor};
+    let written = |menu: &mut Menu,
+                   result: Result<(), &'static str>,
+                   state: UpgradeState,
+                   ok: &'static str| match result {
         Ok(()) => {
             menu.set_upgrade(state);
             ok
@@ -992,7 +1099,10 @@ pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> &'static
         }
         Event::Do(Act::Upgrade) => match flash_floor(fx.battery_mv()) {
             Err(low) => {
-                menu.set_note(Act::Upgrade, if low == Low::NoReading { "Bat ?" } else { "Low bat" });
+                menu.set_note(
+                    Act::Upgrade,
+                    if low == Low::NoReading { "Bat ?" } else { "Low bat" },
+                );
                 " ERR low battery"
             }
             Ok(()) => {
@@ -1058,7 +1168,11 @@ mod tests {
         }
         assert_eq!(base.drawn_change(&base.clone()), MenuChange::Same);
         // the Turned-on minute: a new minute redraws the bar rows, the same minute nothing
-        for (from, to, want) in [(59_000, 60_000, MenuChange::Bar), (61_000, 62_000, MenuChange::Same), (0, 119_999, MenuChange::Bar)] {
+        for (from, to, want) in [
+            (59_000, 60_000, MenuChange::Bar),
+            (61_000, 62_000, MenuChange::Same),
+            (0, 119_999, MenuChange::Bar),
+        ] {
             let (mut old, mut new) = (base.clone(), base.clone());
             old.set_on_ms(from);
             new.set_on_ms(to);
@@ -1082,11 +1196,15 @@ mod tests {
         std::thread::spawn(move || {
             let _ = tx.send(body());
         });
-        rx.recv_timeout(std::time::Duration::from_secs(secs)).expect("Next did not end within the time")
+        rx.recv_timeout(std::time::Duration::from_secs(secs))
+            .expect("Next did not end within the time")
     }
 
     /// Every (menu, page) of the tree with its open path: the Sub items below the deepest level would need path[DEPTH].
-    fn walk(path: &mut std::vec::Vec<&'static MenuDef>, out: &mut std::vec::Vec<(std::vec::Vec<&'static MenuDef>, u8)>) {
+    fn walk(
+        path: &mut std::vec::Vec<&'static MenuDef>,
+        out: &mut std::vec::Vec<(std::vec::Vec<&'static MenuDef>, u8)>,
+    ) {
         let def = *path.last().unwrap();
         for (page, items) in def.pages.iter().enumerate() {
             out.push((path.clone(), page as u8));
@@ -1126,11 +1244,22 @@ mod tests {
                         m.path[l] = Some((*d, if l + 1 == path.len() { *page } else { 0 }));
                     }
                     let n = def.pages.len() as u8;
-                    let want = (1..=n).map(|k| (page + k) % n).find(|&p| page_reachable(def, p, &u)).unwrap_or(*page);
-                    m.key(&mut u, fpgamap::fft::MenuItem::options_of(&fpgamap::fft::Fft::DEFAULT), Key::F4, 0);
+                    let want = (1..=n)
+                        .map(|k| (page + k) % n)
+                        .find(|&p| page_reachable(def, p, &u))
+                        .unwrap_or(*page);
+                    m.key(
+                        &mut u,
+                        fpgamap::fft::MenuItem::options_of(&fpgamap::fft::Fft::DEFAULT),
+                        Key::F4,
+                        0,
+                    );
                     let got = m.current().map(|(d, p)| (d.name, p));
                     if got != Some((def.name, want)) {
-                        bad.push(std::format!("{} page {page} serial {serial}: {got:?}, want page {want}", def.name));
+                        bad.push(std::format!(
+                            "{} page {page} serial {serial}: {got:?}, want page {want}",
+                            def.name
+                        ));
                     }
                 }
             }

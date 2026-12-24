@@ -9,15 +9,16 @@
 
 #![no_std]
 
-use embedded_graphics::pixelcolor::raw::RawU4;
 use embedded_graphics::pixelcolor::PixelColor;
-use embedded_graphics::primitives::Rectangle;
+use embedded_graphics::pixelcolor::raw::RawU4;
 use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::Rectangle;
 
 // The screen / band geometry, the palettes and the code -> colour map live with the register code
 // (fpgamap::glass).
 pub use fpgamap::glass::{
-    BANDS, BAND_BYTES, BAND_ROWS, BAND_WORDS, CARBON_PALETTE, FRAME_BYTES, FRAME_WORDS, HEIGHT, DEFAULT_PALETTE, UI_PALETTE, WIDTH,
+    BAND_BYTES, BAND_ROWS, BAND_WORDS, BANDS, CARBON_PALETTE, DEFAULT_PALETTE, FRAME_BYTES,
+    FRAME_WORDS, HEIGHT, UI_PALETTE, WIDTH,
 };
 
 /// One 4-bit pixel code of the overlay.
@@ -170,7 +171,12 @@ impl fpgamap::glass::BandFrame for Frame {
 impl Frame {
     /// Band 0, all pixels = the colour key (only the FPGA layers visible).
     pub const fn new() -> Frame {
-        Frame { bytes: [0; BAND_BYTES], y0: 0, text_clock: None, text: TextStats { cycles: 0, calls: 0, glyphs: 0 } }
+        Frame {
+            bytes: [0; BAND_BYTES],
+            y0: 0,
+            text_clock: None,
+            text: TextStats { cycles: 0, calls: 0, glyphs: 0 },
+        }
     }
 
     /// Start band `band` (< BANDS): rows BAND_ROWS * band.., all key.
@@ -243,7 +249,13 @@ impl Frame {
     /// the band (`band_text::BandGlyphs`: the glyph's font-image `sub_image` of those rows,; no unit gain by
     /// itself). Pixels written equal the full
     /// `t.draw(frame)` (differential host test `text_band_tests`, every font / baseline / alignment / colour mode).
-    pub fn text(&mut self, t: &embedded_graphics::text::Text<'_, embedded_graphics::mono_font::MonoTextStyle<'_, Code>>) {
+    pub fn text(
+        &mut self,
+        t: &embedded_graphics::text::Text<
+            '_,
+            embedded_graphics::mono_font::MonoTextStyle<'_, Code>,
+        >,
+    ) {
         let bb = t.bounding_box();
         let Some(br) = bb.bottom_right() else { return };
         if !self.rows_hit(bb.top_left.y, br.y) {
@@ -254,7 +266,11 @@ impl Frame {
         let clipped = embedded_graphics::text::Text {
             text: t.text,
             position: t.position,
-            character_style: band_text::BandGlyphs::new(t.character_style, band_top, band_top + BAND_ROWS as i32),
+            character_style: band_text::BandGlyphs::new(
+                t.character_style,
+                band_top,
+                band_top + BAND_ROWS as i32,
+            ),
             text_style: t.text_style,
         };
         let _ = clipped.draw(self);
@@ -350,7 +366,10 @@ impl DrawTarget for Frame {
 
     /// Rectangle fill by rows (clipped to the band): odd edge pixels by nibble, the even-aligned middle as whole bytes.
     fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
-        let band = Rectangle::new(Point::new(0, self.y0 as i32), Size::new(WIDTH as u32, BAND_ROWS as u32));
+        let band = Rectangle::new(
+            Point::new(0, self.y0 as i32),
+            Size::new(WIDTH as u32, BAND_ROWS as u32),
+        );
         let area = area.intersection(&band);
         let Some(bottom_right) = area.bottom_right() else { return Ok(()) };
         let (x0, x1) = (area.top_left.x as usize, bottom_right.x as usize + 1); // columns x0..x1
@@ -467,23 +486,23 @@ pub fn rgb565_to_888(v: u16) -> [u8; 3] {
 
 pub mod about;
 mod band_text;
-pub mod fpga_image;
 pub mod cursor;
-pub mod power_floor;
-pub mod dmm_screen;
 pub mod decode_view;
-pub mod event_list;
+pub mod dmm_screen;
 pub mod draw;
+pub mod event_list;
 pub mod face;
 pub mod face_tables;
 pub mod fft_label;
 #[cfg(any(test, feature = "host-fixture"))]
 pub mod fixture;
+pub mod fpga_image;
 pub mod gen_screen;
+#[path = "fresh_look/main_chrome.rs"]
+mod main_chrome;
 pub mod main_screen;
-#[path = "fresh_look/main_chrome.rs"] mod main_chrome;
+pub mod power_floor;
 // The tray (tray B); public: the host bar reader (mcu/host read_bar) uses its geometry.
-#[path = "fresh_look/tray.rs"] pub mod tray;
 pub mod measure_view;
 pub mod menu;
 pub mod note;
@@ -491,6 +510,8 @@ pub mod refs;
 pub mod screen;
 pub mod screens;
 pub mod softkeys;
+#[path = "fresh_look/tray.rs"]
+pub mod tray;
 // The layout rects / constants the host unit checkers read (`uirender --rects`): host-only, never in the firmware.
 #[cfg(feature = "host-fixture")]
 pub mod rects;
@@ -499,37 +520,43 @@ pub mod text;
 pub mod update_page;
 
 #[cfg(test)]
-mod tests;
+mod decode_view_tests;
+#[cfg(test)]
+mod dmm_tests;
+#[cfg(test)]
+mod event_list_tests;
 #[cfg(test)]
 mod fill_tests;
 #[cfg(test)]
-mod text_band_tests;
-#[cfg(test)]
 mod frame_dump_tests;
 #[cfg(test)]
-mod screen_tests;
+#[path = "fresh_look/menu_bar_tests.rs"]
+mod fresh_menu_bar_tests;
 #[cfg(test)]
-mod pixel_golden_tests;
+mod gen_tests;
 #[cfg(test)]
 mod menu_harness;
 #[cfg(test)]
 mod menu_tests;
-#[cfg(test)] #[path = "fresh_look/menu_bar_tests.rs"] mod fresh_menu_bar_tests;
-#[cfg(test)]
-mod segments_tests;
-#[cfg(test)]
-mod decode_view_tests;
-#[cfg(test)]
-mod event_list_tests;
 #[cfg(test)]
 mod note_tests;
 #[cfg(test)]
-mod gen_tests;
-#[cfg(test)]
-mod dmm_tests;
-#[cfg(test)]
 mod numfmt_tests;
+#[cfg(test)]
+mod pixel_golden_tests;
+#[cfg(test)]
+mod screen_tests;
+#[cfg(test)]
+mod segments_tests;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod text_band_tests;
 // Tests pinning one look's geometry / colours (test rule), one cfg line each.
-#[cfg(test)] #[path = "fresh_look/chrome_tests.rs"] mod fresh_chrome_tests;
+#[cfg(test)]
+#[path = "fresh_look/chrome_tests.rs"]
+mod fresh_chrome_tests;
 // The device-face metric (`assert_text` is called from the page recorders' `put`).
-#[cfg(test)] #[path = "fresh_look/face_clean.rs"] mod face_clean;
+#[cfg(test)]
+#[path = "fresh_look/face_clean.rs"]
+mod face_clean;

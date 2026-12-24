@@ -16,8 +16,8 @@ pub use settings::upgrade_record::{PAGE_BYTES, PAGE_WORDS};
 /// the flash map table in toolchain/flash (flashmap) by the flash map test); no write of this
 /// module can reach them.
 const _: () = assert!(STATUS_PAGE as usize + PAGE_BYTES <= fpgamap::fe::MASTER_ADDR as usize);
-use settings::upgrade_record::Plan;
 pub use settings::upgrade_record::Flag;
+use settings::upgrade_record::Plan;
 
 const FMC_UNLOCK_KEY_1: u32 = 0x4567_0123;
 const FMC_UNLOCK_KEY_2: u32 = 0xCDEF_89AB;
@@ -103,7 +103,12 @@ pub fn reported_word() -> u32 {
 /// PAGE_BYTES of the MSC block lent by `Disk::lend_keep`; `held` = the block still holds the copy of a failed rewrite
 /// (the flash page may be erased: the copy stays the source). Returns the result and the new `held` (true after a
 /// failed rewrite: the Disk keeps the block, SCSI answers no medium). `kick` = watchdog kick.
-pub fn set_update_flag(block: &mut [u8], held: bool, armed: bool, kick: &mut dyn FnMut()) -> (Result<(), StatusError>, bool) {
+pub fn set_update_flag(
+    block: &mut [u8],
+    held: bool,
+    armed: bool,
+    kick: &mut dyn FnMut(),
+) -> (Result<(), StatusError>, bool) {
     let page = &mut block[..PAGE_BYTES];
     match settings::upgrade_record::plan(page, held, armed, word) {
         Err(flag) => (Err(StatusError::UnknownFlag(flag)), held),
@@ -153,7 +158,12 @@ fn open(fmc: &pac::fmc::RegisterBlock, kick: &mut dyn FnMut()) -> Result<(), Sta
 }
 
 /// Program one word of the status page (PG set by the caller).
-fn program_word(fmc: &pac::fmc::RegisterBlock, index: usize, value: u32, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
+fn program_word(
+    fmc: &pac::fmc::RegisterBlock,
+    index: usize,
+    value: u32,
+    kick: &mut dyn FnMut(),
+) -> Result<(), StatusError> {
     // SAFETY: STATUS_PAGE + index word is inside the status page (index < PAGE_WORDS from the plan or the copy); the FMC is unlocked and in programming mode (PG set), one aligned word per store.
     unsafe { core::ptr::write_volatile((STATUS_PAGE as *mut u32).add(index), value) };
     if wait_idle(fmc, kick).is_err() {
@@ -165,7 +175,8 @@ fn program_word(fmc: &pac::fmc::RegisterBlock, index: usize, value: u32, kick: &
 /// Host double: a program only clears bits.
 #[cfg(test)]
 fn append(writes: &[(usize, u32)], _kick: &mut dyn FnMut()) -> Result<(), StatusError> {
-    host::PAGE.with_borrow_mut(|page| writes.iter().for_each(|&(index, value)| page[index] &= value));
+    host::PAGE
+        .with_borrow_mut(|page| writes.iter().for_each(|&(index, value)| page[index] &= value));
     Ok(())
 }
 

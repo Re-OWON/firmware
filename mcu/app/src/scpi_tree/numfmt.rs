@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 // ---- number formats (integer arithmetic: no float formatting code in the fw) ----
 
 fn ndigits(mut a: u64) -> u32 {
@@ -58,20 +57,36 @@ pub(crate) fn eng3(out: &mut dyn Write, v: i64, exp10: i32, unit: &str) -> fmt::
 /// `keep` (2 or 3) significant digits (rounded half up) + SI prefix + unit; `none` stands for the
 /// empty prefix (HEAD JSON '1.00 V'). Digits by the shared engine `fpgamap::numfmt::si_split` (the
 /// screen labels use it too).
-pub(crate) fn eng_sig(out: &mut dyn Write, v: i64, exp10: i32, keep: u32, none: &str, unit: &str) -> fmt::Result {
+pub(crate) fn eng_sig(
+    out: &mut dyn Write,
+    v: i64,
+    exp10: i32,
+    keep: u32,
+    none: &str,
+    unit: &str,
+) -> fmt::Result {
     if v == 0 {
         return write!(out, "0.{:0w$}{}", 0, unit, w = (keep - 1) as usize);
     }
     let cut = fpgamap::numfmt::Cut { digits: keep as u8, round: true, full_int: 0, lo: -5, hi: 3 };
     let n = fpgamap::numfmt::si_split(v, exp10, cut);
     let prefix = ["f", "p", "n", "u", "m", none, "k", "M", "G"][(n.group + 5) as usize];
-    fpgamap::csv::fixed(out, if n.neg { -(n.q as i64) } else { n.q as i64 }, n.decimals, n.decimals)?;
+    fpgamap::csv::fixed(
+        out,
+        if n.neg { -(n.q as i64) } else { n.q as i64 },
+        n.decimals,
+        n.decimals,
+    )?;
     write!(out, "{}{}", prefix, unit)
 }
 
 /// Index of the candidate nearest to `target` (> 0) on a log scale; candidates are integers in units of 10^`unit`
 /// (> 0). Exact (no f64): a tie keeps the earlier candidate.
-pub(super) fn nearest(target: Dec, unit: i32, candidates: impl Iterator<Item = (usize, u64)>) -> usize {
+pub(super) fn nearest(
+    target: Dec,
+    unit: i32,
+    candidates: impl Iterator<Item = (usize, u64)>,
+) -> usize {
     let mut best: Option<(usize, u64)> = None;
     for (i, c) in candidates {
         if best.is_none_or(|(_, b)| log_closer(target, unit, c, b)) {
@@ -86,7 +101,11 @@ fn log_closer(t: Dec, unit: i32, c: u64, b: u64) -> bool {
     let e = t.exp.saturating_sub(unit);
     let at_or_above = |x: u64| cmp_pow10(t.mant.into(), e, x.into()) != Ordering::Greater;
     // t^2 against c x b, both in units of 10^(2 unit)
-    let sq = cmp_pow10(u128::from(t.mant) * u128::from(t.mant), e.saturating_mul(2), u128::from(c) * u128::from(b));
+    let sq = cmp_pow10(
+        u128::from(t.mant) * u128::from(t.mant),
+        e.saturating_mul(2),
+        u128::from(c) * u128::from(b),
+    );
     match (at_or_above(c), at_or_above(b)) {
         (true, true) => c < b,
         (false, false) => c > b,
@@ -98,7 +117,10 @@ fn log_closer(t: Dec, unit: i32, c: u64, b: u64) -> bool {
 /// `v` if 0 < v < f64::MAX (the range the f64 parser had: larger was infinite, smaller than 1e-324 zero), else -222.
 pub(super) fn positive(v: Dec) -> Result<Dec, Error> {
     let m = v.magnitude();
-    if !v.neg && (-323..=309).contains(&m) && !(m == 309 && v.cmp_value(F64_MAX) == Ordering::Greater) {
+    if !v.neg
+        && (-323..=309).contains(&m)
+        && !(m == 309 && v.cmp_value(F64_MAX) == Ordering::Greater)
+    {
         Ok(v)
     } else {
         Err(Error::DATA_OUT_OF_RANGE)

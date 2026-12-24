@@ -5,7 +5,7 @@
 
 use crate::fft::{Fft, Mode};
 use crate::fft_mcu::COLUMNS;
-use crate::spans::{Span, EMPTY};
+use crate::spans::{EMPTY, Span};
 
 /// Power code bits of the FPGA core (CODE = 12 for 18-bit data): column codes are clamped to
 /// 0..CODE_MAX.
@@ -102,7 +102,9 @@ impl Trace {
             let c4 = ((c as i32).clamp(0, CODE_MAX) as u16) << FRAC_BITS;
             *s = match mode {
                 _ if first => c4,
-                Mode::Average => (*s as i32 + ((c4 as i32 - *s as i32) >> avg_k.min(AVG_K_MAX))) as u16,
+                Mode::Average => {
+                    (*s as i32 + ((c4 as i32 - *s as i32) >> avg_k.min(AVG_K_MAX))) as u16
+                }
                 Mode::MaxHold => (*s).max(c4),
                 Mode::Normal => c4,
             };
@@ -164,7 +166,11 @@ pub fn spans(y: &[i8; COLUMNS]) -> [(i8, i8); COLUMNS] {
 
 /// Peak marker: the column of the largest y (first wins) and its tick span (min(top + 8, 99),
 /// bottom), replacing that column's span; None with the marker off.
-pub fn marker(y: &[i8; COLUMNS], spans: &[(i8, i8); COLUMNS], f: &Fft) -> Option<(usize, (i8, i8))> {
+pub fn marker(
+    y: &[i8; COLUMNS],
+    spans: &[(i8, i8); COLUMNS],
+    f: &Fft,
+) -> Option<(usize, (i8, i8))> {
     if !f.marker {
         return None;
     }
@@ -178,8 +184,18 @@ pub fn marker(y: &[i8; COLUMNS], spans: &[(i8, i8); COLUMNS], f: &Fft) -> Option
 /// gain do not.
 pub fn restarts(a: &Fft, b: &Fft) -> bool {
     // with CH1+CH2 the channel bit is the alternating turn, not a setting (`Source::setting`)
-    let key = |f: &Fft| (f.on, f.window, f.source.setting(), f.size, f.zoom.min(3),
-                         f.mode, f.avg_k.min(AVG_K_MAX), f.start_bin);
+    let key = |f: &Fft| {
+        (
+            f.on,
+            f.window,
+            f.source.setting(),
+            f.size,
+            f.zoom.min(3),
+            f.mode,
+            f.avg_k.min(AVG_K_MAX),
+            f.start_bin,
+        )
+    };
     key(a) != key(b)
 }
 
@@ -206,7 +222,13 @@ pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
 /// frame without a new FFT (none of them restarts the trace, `restarts`). `current` None or off = `captured`.
 pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
     match current.filter(|c| c.on) {
-        Some(c) => Fft { marker: c.marker, linear: c.linear, ref_code: c.ref_code, gain: c.gain, ..*captured },
+        Some(c) => Fft {
+            marker: c.marker,
+            linear: c.linear,
+            ref_code: c.ref_code,
+            gain: c.gain,
+            ..*captured
+        },
         None => *captured,
     }
 }
@@ -220,8 +242,14 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
     let f = drawn_cfg(captured, current);
-    let trace = f.window as u32 | (f.source.option() as u32) << 2 | (f.size as u32) << 4 | (f.zoom.min(3) as u32) << 7
-        | (f.mode as u32) << 9 | (f.avg_k.min(AVG_K_MAX) as u32) << 11 | (f.linear as u32) << 14 | (f.marker as u32) << 15
+    let trace = f.window as u32
+        | (f.source.option() as u32) << 2
+        | (f.size as u32) << 4
+        | (f.zoom.min(3) as u32) << 7
+        | (f.mode as u32) << 9
+        | (f.avg_k.min(AVG_K_MAX) as u32) << 11
+        | (f.linear as u32) << 14
+        | (f.marker as u32) << 15
         | (f.start_bin as u32) << 16;
     let level = f.ref_code as u32 | (f.gain & 0x1_FFFF) << 12;
     (trace.wrapping_mul(0x9E37_79B1).rotate_left(16) ^ level).wrapping_mul(0x9E37_79B1) | 1
@@ -230,7 +258,12 @@ pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
 /// The composite's lanes 0 and 1 of a CH1+CH2 view: lane i = the spectrum of trace i in its own channel colour, EMPTY
 /// while that channel is off or its trace has no run yet The peak marker (one marker) is on the first shown lane.
 /// Returns the marker column.
-pub fn view_spans_both(traces: &[Trace; 2], f: &Fft, ch_on: [bool; 2], out: &mut [[Span; crate::spans::SPAN_COLS]; 2]) -> Option<usize> {
+pub fn view_spans_both(
+    traces: &[Trace; 2],
+    f: &Fft,
+    ch_on: [bool; 2],
+    out: &mut [[Span; crate::spans::SPAN_COLS]; 2],
+) -> Option<usize> {
     let shown = [0, 1].map(|i| ch_on[i] && traces[i].is_valid());
     let first = if shown[0] { 0 } else { 1 };
     let mut marker = None;
@@ -264,7 +297,9 @@ mod tests {
     /// dB rows vs the f64 map: floor((code - ref) x gain / 2^16) clamped, the same reference in every window.
     #[test]
     fn db_rows() {
-        for (win, gain) in [(Window::Rect, 1u32 << 16), (Window::Hann, 0x0_8000), (Window::FlatTop, 0x1_4CCD)] {
+        for (win, gain) in
+            [(Window::Rect, 1u32 << 16), (Window::Hann, 0x0_8000), (Window::FlatTop, 0x1_4CCD)]
+        {
             let f = fft(win, 3000, gain, false);
             let r = 3000;
             for code in (0..=CODE_MAX).step_by(7) {
@@ -285,7 +320,11 @@ mod tests {
             let e = (2500 - code) as f64;
             let lin = if e < 0.0 { 4096.0 } else { 4096.0 * 2f64.powf(-e / 128.0) };
             let want = (lin * gain as f64 / 65536.0).floor().min(199.0) - 100.0; // >> 16 floors, as the FPGA
-            assert!((row(code, &f) as f64 - want).abs() <= 1.0, "code {code}: {} vs {want:.2}", row(code, &f));
+            assert!(
+                (row(code, &f) as f64 - want).abs() <= 1.0,
+                "code {code}: {} vs {want:.2}",
+                row(code, &f)
+            );
         }
         assert_eq!(row(2500, &f), 99);
         assert_eq!(row(2500 - 13 * 128, &f), -100);
@@ -309,7 +348,10 @@ mod tests {
                 t.update(&cols(c), Mode::Average, k);
                 want += (c as f64 - want) / 2f64.powi(k as i32);
                 let got = t.s[5] as f64 / 16.0;
-                assert!((got - want).abs() <= (i + 1) as f64 / 16.0 + 1e-9, "k {k} step {i}: {got} vs {want}");
+                assert!(
+                    (got - want).abs() <= (i + 1) as f64 / 16.0 + 1e-9,
+                    "k {k} step {i}: {got} vs {want}"
+                );
             }
             t.restart();
             t.update(&cols(300), Mode::Average, k);
@@ -338,13 +380,21 @@ mod tests {
             let m = v.iter().sum::<f64>() / v.len() as f64;
             (v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len() as f64).sqrt()
         };
-        assert!(spread(&avg) < spread(&norm) / 2.0, "average {} normal {}", spread(&avg), spread(&norm));
+        assert!(
+            spread(&avg) < spread(&norm) / 2.0,
+            "average {} normal {}",
+            spread(&avg),
+            spread(&norm)
+        );
         // a k above the fraction bits acts as AVG_K_MAX: the same inputs give the same state
         let (mut k4, mut k7) = (Trace::new(), Trace::new());
         let mut x = 777u32;
         for _ in 0..8 {
             let mut c = [0i16; COLUMNS];
-            c.iter_mut().for_each(|v| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); *v = 1000 + ((x >> 16) % 201) as i16; });
+            c.iter_mut().for_each(|v| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *v = 1000 + ((x >> 16) % 201) as i16;
+            });
             k4.update(&c, Mode::Average, AVG_K_MAX);
             k7.update(&c, Mode::Average, 7);
         }
@@ -401,9 +451,16 @@ mod tests {
     fn turn_is_no_trace_setting() {
         let a = Fft { source: Source::Both { next_ch2: false }, ..Fft::default() };
         let b = a.next_turn();
-        assert!(b.source == Source::Both { next_ch2: true } && !restarts(&a, &b) && !restarts(&b, &b.next_turn()));
+        assert!(
+            b.source == Source::Both { next_ch2: true }
+                && !restarts(&a, &b)
+                && !restarts(&b, &b.next_turn())
+        );
         assert!(restarts(&a, &Fft { source: Source::Ch1, ..a }));
-        assert!(restarts(&Fft { source: Source::Ch1, ..Fft::default() }, &Fft { source: Source::Ch2, ..Fft::default() }));
+        assert!(restarts(
+            &Fft { source: Source::Ch1, ..Fft::default() },
+            &Fft { source: Source::Ch2, ..Fft::default() }
+        ));
     }
 
     /// Two sources that do not restart the trace (`restarts` false) draw the same finished takes (the
@@ -411,11 +468,18 @@ mod tests {
     #[test]
     fn no_restart_means_same_draws() {
         use crate::take::FftSource;
-        let all = [Source::Ch1, Source::Ch2, Source::Math, Source::Both { next_ch2: false }, Source::Both { next_ch2: true }];
+        let all = [
+            Source::Ch1,
+            Source::Ch2,
+            Source::Math,
+            Source::Both { next_ch2: false },
+            Source::Both { next_ch2: true },
+        ];
         let mut quiet = 0;
         for a in all {
             for b in all {
-                let (fa, fb) = (Fft { source: a, ..Fft::default() }, Fft { source: b, ..Fft::default() });
+                let (fa, fb) =
+                    (Fft { source: a, ..Fft::default() }, Fft { source: b, ..Fft::default() });
                 if !restarts(&fa, &fb) {
                     quiet += 1;
                     for t in [FftSource::Ch1, FftSource::Ch2, FftSource::Math] {
@@ -476,15 +540,35 @@ mod tests {
         let mut out = [EMPTY; 320];
         assert_eq!(view_spans(&t, &f, &mut out), Some(7));
         assert_eq!((out[0], out[6]), (Span { top: 0, bottom: 0 }, Span { top: 0, bottom: 0 }));
-        assert_eq!((out[7], out[8], out[9]), (Span { top: 58, bottom: 0 }, Span { top: 50, bottom: 20 }, Span { top: 20, bottom: 0 }));
+        assert_eq!(
+            (out[7], out[8], out[9]),
+            (
+                Span { top: 58, bottom: 0 },
+                Span { top: 50, bottom: 20 },
+                Span { top: 20, bottom: 0 }
+            )
+        );
         assert!(out[300..].iter().all(|s| *s == EMPTY));
         assert_eq!(view_spans(&t, &Fft { marker: false, ..f }, &mut out), None);
         assert_eq!(out[7], Span { top: 50, bottom: 0 });
-        for g in [Fft { marker: false, ..f }, Fft { linear: true, ..f }, Fft { ref_code: 9, gain: 5, ..f }] {
+        for g in [
+            Fft { marker: false, ..f },
+            Fft { linear: true, ..f },
+            Fft { ref_code: 9, gain: 5, ..f },
+        ] {
             assert!(!restarts(&f, &g), "{g:?}");
         }
-        for g in [Fft { on: true, ..f }, Fft { window: Window::Rect, ..f }, Fft { source: Source::Ch2, ..f }, Fft { size: crate::fft::Size::K4, ..f }, Fft { size: crate::fft::Size::K8, ..f },
-                  Fft { zoom: 1, ..f }, Fft { mode: Mode::Average, ..f }, Fft { avg_k: 2, ..f }, Fft { start_bin: 1, ..f }] {
+        for g in [
+            Fft { on: true, ..f },
+            Fft { window: Window::Rect, ..f },
+            Fft { source: Source::Ch2, ..f },
+            Fft { size: crate::fft::Size::K4, ..f },
+            Fft { size: crate::fft::Size::K8, ..f },
+            Fft { zoom: 1, ..f },
+            Fft { mode: Mode::Average, ..f },
+            Fft { avg_k: 2, ..f },
+            Fft { start_bin: 1, ..f },
+        ] {
             assert!(restarts(&f, &g), "{g:?}");
         }
     }
@@ -503,7 +587,15 @@ mod tests {
     }
 
     fn base_cfg() -> Fft {
-        Fft { on: true, window: Window::Hann, marker: true, linear: false, ref_code: 2500, gain: 0x1_0000, ..Fft::default() }
+        Fft {
+            on: true,
+            window: Window::Hann,
+            marker: true,
+            linear: false,
+            ref_code: 2500,
+            gain: 0x1_0000,
+            ..Fft::default()
+        }
     }
 
     /// Draw `captured` with `current` and compare with a fresh draw by the current config (what a new FFT would show).
@@ -517,7 +609,10 @@ mod tests {
         // the premise: the capture's own draw differs (the test can fail)
         let mut old = [EMPTY; 320];
         let m_old = view_spans(&t, &captured, &mut old);
-        assert!(m_old != m_fresh || old != fresh, "capture and current draw equal: the field has no visible effect");
+        assert!(
+            m_old != m_fresh || old != fresh,
+            "capture and current draw equal: the field has no visible effect"
+        );
     }
 
     #[test]
@@ -550,9 +645,20 @@ mod tests {
     #[test]
     fn kept_draw_keeps_capture_for_the_rest() {
         let a = base_cfg();
-        let cur = Fft { window: Window::FlatTop, mode: Mode::MaxHold, avg_k: 3, zoom: 2, start_bin: 40, marker: false, ..a };
+        let cur = Fft {
+            window: Window::FlatTop,
+            mode: Mode::MaxHold,
+            avg_k: 3,
+            zoom: 2,
+            start_bin: 40,
+            marker: false,
+            ..a
+        };
         let d = drawn_cfg(&a, Some(&cur));
-        assert_eq!((d.window, d.mode, d.avg_k, d.zoom, d.start_bin, d.marker), (a.window, a.mode, a.avg_k, a.zoom, a.start_bin, false));
+        assert_eq!(
+            (d.window, d.mode, d.avg_k, d.zoom, d.start_bin, d.marker),
+            (a.window, a.mode, a.avg_k, a.zoom, a.start_bin, false)
+        );
         assert_eq!(drawn_cfg(&a, None), a);
     }
 }

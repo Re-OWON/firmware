@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 // ---- generator ----
 
 pub(super) fn function_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
@@ -55,7 +54,12 @@ fn gen_set(i: &mut Remote, call: &mut Call, field: Field) -> Result<(), Error> {
 
 /// Shared query body of every `gen_node!` instance (the stub passes the field).
 #[inline(never)]
-fn gen_query(i: &mut Remote, call: &mut Call, out: &mut Response, field: Field) -> Result<(), Error> {
+fn gen_query(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+    field: Field,
+) -> Result<(), Error> {
     let (_, exp) = gen_scale(field);
     call.params.done()?;
     sci(out, i.gen().get(field), exp, 6)?;
@@ -143,13 +147,11 @@ fn load_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         _ => return Err(Error::DATA_TYPE),
     };
     call.params.done()?;
-    i.edit_gen(|g| {
-        match ohm {
-            None => g.set_high_z(true),
-            Some(v) => {
-                g.set(Field::Ohm, v);
-                g.set_high_z(false);
-            }
+    i.edit_gen(|g| match ohm {
+        None => g.set_high_z(true),
+        Some(v) => {
+            g.set(Field::Ohm, v);
+            g.set_high_z(false);
         }
     })
 }
@@ -186,7 +188,11 @@ fn modulation_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 
 /// Shared set body of every `mod_node!` instance (one body in flash, the stubs only pass the setter).
 #[inline(never)]
-fn mod_set(i: &mut Remote, call: &mut Call, f: fn(&mut GenSettings, &mut Call) -> Result<(), Error>) -> Result<(), Error> {
+fn mod_set(
+    i: &mut Remote,
+    call: &mut Call,
+    f: fn(&mut GenSettings, &mut Call) -> Result<(), Error>,
+) -> Result<(), Error> {
     let mut g = i.gen();
     f(&mut g, call)?;
     call.params.done()?;
@@ -195,7 +201,12 @@ fn mod_set(i: &mut Remote, call: &mut Call, f: fn(&mut GenSettings, &mut Call) -
 
 /// Shared query body of every `mod_node!` instance (the stubs only pass the printer).
 #[inline(never)]
-fn mod_query(i: &mut Remote, call: &mut Call, out: &mut Response, f: fn(&GenSettings, &mut Response) -> fmt::Result) -> Result<(), Error> {
+fn mod_query(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+    f: fn(&GenSettings, &mut Response) -> fmt::Result,
+) -> Result<(), Error> {
     call.params.done()?;
     f(&i.gen(), out)?;
     Ok(())

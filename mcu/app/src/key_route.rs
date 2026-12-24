@@ -82,7 +82,13 @@ impl App {
     /// the DMM and GEN screens take the other keys. The generator output stays as set in every mode
     /// (manual p25: watch it on the scope input). Save (GEN only; DMM Save = the data log) and
     /// System open a menu over the DMM / GEN soft-key rows.
-    pub fn key_route<P: Ports>(&mut self, ports: &mut P, ui: &mut KeyUi<'_>, key: Key, ms: u32) -> KeyStep {
+    pub fn key_route<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        ui: &mut KeyUi<'_>,
+        key: Key,
+        ms: u32,
+    ) -> KeyStep {
         note_key_clears(ui.note); // any key clears the note line and still does its job
         self.centre_clear(); // a chord below sets it again
         let route = key_route(key, ui.about_open, self.mode, ui.menu.is_open());
@@ -104,7 +110,11 @@ impl App {
                 // The Save key starts / stops the DMM data log (fw menu_act_run -> log_act)
                 if key == Key::Save {
                     // a stop writes no file of its own: save_refusal does not hold it back at a low battery
-                    *ui.act = Some(if self.settings().log_running() { Act::LogStop } else { Act::LogStart });
+                    *ui.act = Some(if self.settings().log_running() {
+                        Act::LogStop
+                    } else {
+                        Act::LogStart
+                    });
                     return KeyStep::Done(Event::Redraw);
                 }
                 let event = ui::dmm_screen::key(ui.dmm, key);

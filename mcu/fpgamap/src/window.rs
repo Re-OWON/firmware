@@ -1,7 +1,7 @@
 //! The bus sequences of `scope_core::window` (the model and the pure parts are there; re-exported here).
 pub use scope_core::window::*;
 
-use crate::{regs, Bus};
+use crate::{Bus, regs};
 
 /// One read-out record, cooperative (the main loop keeps serving keys, USB and the watchdog): `take`
 /// once, `ready` polled once per pass up to the fw's deadline, then `screen_points` (pops + release), or `release`
@@ -81,7 +81,14 @@ pub fn record_pops(win: &Window, (lo, hi): (u32, u32), count: u16) -> (i32, i32)
 /// the points outside the record. Without any sample of the record in the source the points come as read (none is shown).
 /// The one place of this rule: the display (spans) and the screen read-out (`window_points`).
 #[inline(always)]
-pub fn pop_source<B: Bus>(bus: &mut B, single: bool, win: &Window, record: (u32, u32), count: u16, mut f: impl FnMut([i8; 2])) {
+pub fn pop_source<B: Bus>(
+    bus: &mut B,
+    single: bool,
+    win: &Window,
+    record: (u32, u32),
+    count: u16,
+    mut f: impl FnMut([i8; 2]),
+) {
     let (from, to) = record_pops(win, record, count);
     let (mut k, mut held) = (0, [0; 2]);
     pop_points(bus, single, count, |v| {
@@ -89,7 +96,13 @@ pub fn pop_source<B: Bus>(bus: &mut B, single: bool, win: &Window, record: (u32,
             held = v;
         }
         // the first sample of the record also gives the points before it
-        let times = if k < from { 0 } else if k == from { from + 1 } else { 1 };
+        let times = if k < from {
+            0
+        } else if k == from {
+            from + 1
+        } else {
+            1
+        };
         for _ in 0..times {
             f(held);
         }
@@ -104,11 +117,22 @@ pub fn pop_source<B: Bus>(bus: &mut B, single: bool, win: &Window, record: (u32,
 /// take_pops(win) exactly win_len points. One implementation for the display (spans) and the screen read-out
 /// (`screen_points_cut`); inlined into each caller (its own section: the display's hot, the screen's cold).
 #[inline(always)]
-pub fn window_points<B: Bus>(bus: &mut B, single: bool, win: &Window, record: (u32, u32), count: u16, mut f: impl FnMut([i8; 2])) {
+pub fn window_points<B: Bus>(
+    bus: &mut B,
+    single: bool,
+    win: &Window,
+    record: (u32, u32),
+    count: u16,
+    mut f: impl FnMut([i8; 2]),
+) {
     match win.interp_source() {
         None => pop_points(bus, single, count, f),
         Some((_, ratio)) => {
-            let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, crate::trig_align::nominal_skip(win, ratio));
+            let mut sh = crate::interp::Shift::<2>::with_skip(
+                ratio,
+                win.win_len,
+                crate::trig_align::nominal_skip(win, ratio),
+            );
             pop_source(bus, single, win, record, count, |v| sh.push(v, &mut f));
         }
     }
@@ -131,8 +155,17 @@ pub fn window_points<B: Bus>(bus: &mut B, single: bool, win: &Window, record: (u
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, single: bool, display: &Window, record: (u32, u32), points: usize, skip: usize, tail: usize,
-                                 mut emit: impl FnMut(i8)) {
+pub fn screen_points_cut<B: Bus>(
+    bus: &mut B,
+    ch: usize,
+    single: bool,
+    display: &Window,
+    record: (u32, u32),
+    points: usize,
+    skip: usize,
+    tail: usize,
+    mut emit: impl FnMut(i8),
+) {
     let n = (display.win_len as usize).clamp(1, WIN_MAX as usize);
     let end = points.saturating_sub(tail);
     let (mut j, mut k) = (0usize, 0usize);
@@ -160,7 +193,13 @@ pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, single: bool, display: 
 /// False = no take (no record held).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn screen_take<B: Bus>(bus: &mut B, win: &Window, at: Place, roll: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
+pub fn screen_take<B: Bus>(
+    bus: &mut B,
+    win: &Window,
+    at: Place,
+    roll: bool,
+    claim: &mut crate::readout::Claim<'_>,
+) -> bool {
     write(bus, win, at);
     take_record(bus, roll, claim)
 }
@@ -187,19 +226,43 @@ mod tests {
         let mut b = RegFile::default();
         // The record contract: zip_m1 = ratio - 1, win_offset = first sample - trigger sample,
         // win_words = FIFO words
-        write(&mut b, &Window { mode: Mode::Zip(10), win_start: 1997, win_len: 600 }, Place { zero: 2000, single: false });
-        assert_eq!(b.writes(), vec![(addr::ZIP_M1, 9), (addr::WIN_OFFSET, 0xFFFD), (addr::WIN_WORDS, 600)]);
+        write(
+            &mut b,
+            &Window { mode: Mode::Zip(10), win_start: 1997, win_len: 600 },
+            Place { zero: 2000, single: false },
+        );
+        assert_eq!(
+            b.writes(),
+            vec![(addr::ZIP_M1, 9), (addr::WIN_OFFSET, 0xFFFD), (addr::WIN_WORDS, 600)]
+        );
         // SINGLE: two points in a word
         let mut b = RegFile::default();
-        write(&mut b, &Window { mode: Mode::Pass, win_start: 2005, win_len: 301 }, Place { zero: 2000, single: true });
-        assert_eq!(b.writes(), vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, 5), (addr::WIN_WORDS, 151)]);
+        write(
+            &mut b,
+            &Window { mode: Mode::Pass, win_start: 2005, win_len: 301 },
+            Place { zero: 2000, single: true },
+        );
+        assert_eq!(
+            b.writes(),
+            vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, 5), (addr::WIN_WORDS, 151)]
+        );
         // record takes read from the record start: measure / FFT / T1 read the record from its first element
         assert_eq!(crate::take::record_window(4000).first(), 0);
         let mut b = RegFile::default();
         Render::default().write(&mut b);
         // XY block rows: ch1 off/scale/pos, ch2, XY_ON last.
-        assert_eq!(b.writes(), vec![(addr::XY_OFF_CH1, 0), (addr::XY_SCALE_CH1, 0x400), (addr::XY_POS_CH1, 0), (addr::XY_OFF_CH2, 0),
-                                    (addr::XY_SCALE_CH2, 0x400), (addr::XY_POS_CH2, 0), (addr::XY_ON, 0)]);
+        assert_eq!(
+            b.writes(),
+            vec![
+                (addr::XY_OFF_CH1, 0),
+                (addr::XY_SCALE_CH1, 0x400),
+                (addr::XY_POS_CH1, 0),
+                (addr::XY_OFF_CH2, 0),
+                (addr::XY_SCALE_CH2, 0x400),
+                (addr::XY_POS_CH2, 0),
+                (addr::XY_ON, 0)
+            ]
+        );
     }
 
     /// A screen take writes the window it is given, then takes; nothing is written back. The display window INTERP 4 has
@@ -210,12 +273,19 @@ mod tests {
         use regs::status::{DONE_ANY, STOPPED};
         let at = Place { zero: 2000, single: false };
         let interp = Window { mode: Mode::Interp(4), win_start: 2010, win_len: 600 };
-        let rows = |offset, words| vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, offset), (addr::WIN_WORDS, words)];
-        for (display, want) in [(interp, rows(3, 165)), (Window { mode: Mode::Pass, ..interp }, rows(10, 600))] {
+        let rows = |offset, words| {
+            vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, offset), (addr::WIN_WORDS, words)]
+        };
+        for (display, want) in
+            [(interp, rows(3, 165)), (Window { mode: Mode::Pass, ..interp }, rows(10, 600))]
+        {
             for (status, takes) in [(STOPPED, false), (STOPPED | DONE_ANY, true)] {
                 let mut b = RegFile::with(Status::ready(status));
                 let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
-                assert_eq!(screen_take(&mut b, &take_window(&display), at, false, &mut claim), takes);
+                assert_eq!(
+                    screen_take(&mut b, &take_window(&display), at, false, &mut claim),
+                    takes
+                );
                 let mut want = want.clone();
                 want.extend(takes.then_some((addr::CMD_TAKE, 1)));
                 assert_eq!(b.writes(), want, "{display:?} {status:#x}");
@@ -237,10 +307,21 @@ mod tests {
         ];
         for (status, scan, took, what) in cases {
             let mut b = RegFile::with(Status::ready(status));
-            assert_eq!(take_record(&mut b, scan, &mut crate::readout::test_claim(crate::readout::Holder::Console)), took, "{what}");
+            assert_eq!(
+                take_record(
+                    &mut b,
+                    scan,
+                    &mut crate::readout::test_claim(crate::readout::Holder::Console)
+                ),
+                took,
+                "{what}"
+            );
             let want: Vec<(u8, u16)> = if took { vec![(regs::addr::CMD_TAKE, 1)] } else { vec![] };
             assert_eq!(b.writes(), want, "{what}");
-            assert!(b.log().iter().all(|a| a.0 == 'w' || a.1 == regs::addr::STATUS), "only STATUS is read before a take");
+            assert!(
+                b.log().iter().all(|a| a.0 == 'w' || a.1 == regs::addr::STATUS),
+                "only STATUS is read before a take"
+            );
         }
     }
 }

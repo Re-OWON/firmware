@@ -3,7 +3,10 @@
 //! screen the unit shows for the same values.
 
 use crate::Frame;
-use crate::{about, cursor, decode_view, event_list, dmm_screen, fft_label, fpga_image, gen_screen, main_screen, measure_view, menu, note, refs, screens};
+use crate::{
+    about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
+    main_screen, measure_view, menu, note, refs, screens,
+};
 use fpgamap::start::Setup;
 
 /// Which screen the pass shows.
@@ -51,7 +54,10 @@ pub enum OverlayKind {
 /// THE overlay rule (fw `pass::screen::with_screen` and the `SETUP2?` / `SETUP3?` code `pass::image::overlay_code`):
 /// the About page (key) beats the image-mismatch panel. `image` (the panel of the last image load, None = the app's
 /// image) is not asked while About is open.
-pub fn overlay_kind(about_open: bool, image: impl FnOnce() -> Option<fpga_image::ImageNote>) -> OverlayKind {
+pub fn overlay_kind(
+    about_open: bool,
+    image: impl FnOnce() -> Option<fpga_image::ImageNote>,
+) -> OverlayKind {
     if about_open {
         OverlayKind::About
     } else {
@@ -144,26 +150,34 @@ pub struct Decoded<'a> {
 }
 
 impl Decoded<'_> {
-    pub const NONE: Decoded<'static> = Decoded { entries: &[], per_px_q8: 256, stamp: 0, idle: None, page: None };
+    pub const NONE: Decoded<'static> =
+        Decoded { entries: &[], per_px_q8: 256, stamp: 0, idle: None, page: None };
 }
 
 // Each widget view is built on its own frame, so screen::draw stays <= 1024 B (fw stack-frame check)
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_dmm(frame: &mut Frame, v: &Screen<'_>) {
-    dmm_screen::draw(frame, &dmm_screen::view(v.dmm_ui).with_power(main_screen::PowerShown::of(v.power)));
+    dmm_screen::draw(
+        frame,
+        &dmm_screen::view(v.dmm_ui).with_power(main_screen::PowerShown::of(v.power)),
+    );
 }
 
 #[inline(never)] // own stack frame (fw stack-frame check); cold flash (fw memory.x cold block)
 fn draw_gen(frame: &mut Frame, v: &Screen<'_>) {
     // Only the rows of this band are formatted
     // the preview curve from the cache (no gen::Sampler::at in the band draw)
-    let view = gen_screen::view_in(v.gen, v.gen_ui, frame, v.menu.is_open()).with_power(main_screen::PowerShown::of(v.power));
+    let view = gen_screen::view_in(v.gen, v.gen_ui, frame, v.menu.is_open())
+        .with_power(main_screen::PowerShown::of(v.power));
     gen_screen::draw_cached(frame, &view, v.arb_table, v.gen_preview);
 }
 
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool) {
-    decode_view::draw(frame, &decode_view::view(v.menu, v.user, v.decode.entries, v.decode.idle, v.decode.per_px_q8));
+    decode_view::draw(
+        frame,
+        &decode_view::view(v.menu, v.user, v.decode.entries, v.decode.idle, v.decode.per_px_q8),
+    );
     if let Some(l) = list_view(v, held) {
         event_list::draw(frame, &l);
     }
@@ -173,14 +187,22 @@ fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool) {
 /// `draw`'s run-and-held state (no table in RUN: event_list::view).
 fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>> {
     let trig_sample = if held && v.user.decode_list() { v.shown.acq().trig_sample() } else { 0 };
-    event_list::view(v.user, held, v.menu.list_cursor(), v.decode.page, v.decode.idle == Some(fpgamap::decode_job::Idle::Rate), trig_sample)
+    event_list::view(
+        v.user,
+        held,
+        v.menu.list_cursor(),
+        v.decode.page,
+        v.decode.idle == Some(fpgamap::decode_job::Idle::Rate),
+        trig_sample,
+    )
 }
 
 /// The bus row's and the table's redraw key in one word (Drawn::decode): the bus row's entry count (<= MAX_ENTRIES), and
 /// with the table shown its selection + 1 and whether its page is done (the job's stamp covers the page's content); 0 = no
 /// table (RUN <-> STOP changes the key: the panel bands redraw). `held` = `draw`'s run-and-held state.
 fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
-    let list = event_list::drawn_key(&list_view(v, held)).map_or(0, |(sel, done)| ((sel as usize + 1) << 1) | done.is_some() as usize);
+    let list = event_list::drawn_key(&list_view(v, held))
+        .map_or(0, |(sel, done)| ((sel as usize + 1) << 1) | done.is_some() as usize);
     v.decode.entries.len() | (list << 8)
 }
 
@@ -191,14 +213,18 @@ fn draw_menu(frame: &mut Frame, v: &Screen<'_>) {
 
 /// The texts of the status cells (the bottom-bar group, whatever rows the cells are drawn on; `TextBlocks::in_band` keys it
 /// on the closed-menu rows 223..238).
-const CELL_TEXTS: main_screen::TextBlocks = main_screen::TextBlocks { top_bar: false, bottom_bar: true };
+const CELL_TEXTS: main_screen::TextBlocks =
+    main_screen::TextBlocks { top_bar: false, bottom_bar: true };
 
 /// The look's status cells of an open menu (`main_screen::menu_cells`, `MENU_CELLS`) from the same
 /// live view as the main screen, rebuilt here so `draw` keeps no MainView over its later stages (stack frame). `held` =
 /// `draw`'s run-and-held state.
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool) {
-    if !main_screen::MENU_CELLS || !v.menu.is_open() || !frame.rows_hit(menu::BAR_TOP, crate::HEIGHT as i32 - 1) {
+    if !main_screen::MENU_CELLS
+        || !v.menu.is_open()
+        || !frame.rows_hit(menu::BAR_TOP, crate::HEIGHT as i32 - 1)
+    {
         return;
     }
     let mut text = main_screen::LiveText::new();
@@ -208,8 +234,14 @@ fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool) {
 
 /// The live view of the scope screen `v` (`live_input` + `main_screen::live`) with the texts of `blocks` into `text`.
 #[inline(always)]
-fn scope_live<'a>(v: &Screen<'_>, held: bool, text: &'a mut main_screen::LiveText, blocks: main_screen::TextBlocks) -> main_screen::MainView<'a> {
-    let mut inp = live_input(v.menu, v.user, v.shown, v.running, held, v.power, v.triggered, v.trig_means);
+fn scope_live<'a>(
+    v: &Screen<'_>,
+    held: bool,
+    text: &'a mut main_screen::LiveText,
+    blocks: main_screen::TextBlocks,
+) -> main_screen::MainView<'a> {
+    let mut inp =
+        live_input(v.menu, v.user, v.shown, v.running, held, v.power, v.triggered, v.trig_means);
     // ETS chosen: the shadow's state (Off = not yet started: filling)
     if inp.ets != fpgamap::hold::EtsState::Off && v.ets != fpgamap::hold::EtsState::Off {
         inp.ets = v.ets;
@@ -240,11 +272,18 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             let cursor_kind = cursor::Kind::from_menu(user);
             // The FFT label (rows 33..56, 33..68 with both spectra; top right) + the range text under M:, before the cursors (drawn last)
             // the range text and the REF info lines stack below the readout box
-            let (range_top, ref_top) = left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
-            let label = fft_label_of(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(user), v.fft_table);
+            let (range_top, ref_top) =
+                left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
+            let label =
+                fft_label_of(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(user), v.fft_table);
             fft_label::draw(frame, label.as_ref(), range_top);
             let math_label = math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
-            fft_label::draw_math(frame, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math_label, user.probe_amp(0) && user.probe_amp(1));
+            fft_label::draw_math(
+                frame,
+                fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
+                math_label,
+                user.probe_amp(0) && user.probe_amp(1),
+            );
             // A readout box dodged to the top right starts below the label block's last row
             // the active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
@@ -277,7 +316,12 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                 _ => measure_view::draw(frame, &view, meas_bottom(menu)),
             }
             if user.trend() {
-                measure_view::draw_trend_labels(frame, user.measures(), v.meas_stats, user.measure_probe());
+                measure_view::draw_trend_labels(
+                    frame,
+                    user.measures(),
+                    v.meas_stats,
+                    user.measure_probe(),
+                );
             }
             if let Some((failed, tested)) = v.mask {
                 measure_view::draw_mask(frame, failed, tested);
@@ -382,7 +426,10 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
     let h = key_mix(0, u64::from(s.on));
     match s.values() {
         None => h,
-        Some((min, max, avg)) => key_mix(key_mix(key_mix(key_mix(h, 1), min as u32 as u64), max as u32 as u64), avg as u32 as u64),
+        Some((min, max, avg)) => key_mix(
+            key_mix(key_mix(key_mix(h, 1), min as u32 as u64), max as u32 as u64),
+            avg as u32 as u64,
+        ),
     }
 }
 
@@ -437,7 +484,12 @@ const MEMO_VALID: u32 = 1 << 4;
 ///   label tests it), the probe factors (dBV level offset), the table's lane (0 = no table; the lane is 0 or 1,
 ///   `fft_table`) and the table (`PeakTable::words`; zero without one).
 #[inline(never)] // one body of plain loads and stores into `out` (inlined into `FftMemo::key`, opt-level z spills the loads)
-fn memo_inputs(v: &Screen<'_>, cfg: &fpgamap::fft::Fft, probe: [u16; 2], out: &mut [u32; MEMO_WORDS]) {
+fn memo_inputs(
+    v: &Screen<'_>,
+    cfg: &fpgamap::fft::Fft,
+    probe: [u16; 2],
+    out: &mut [u32; MEMO_WORDS],
+) {
     use fpgamap::fft::Source;
     let (s, b) = (v.shown, |x: bool| x as u32);
     let source = match cfg.source {
@@ -458,11 +510,23 @@ fn memo_inputs(v: &Screen<'_>, cfg: &fpgamap::fft::Fft, probe: [u16; 2], out: &m
         }
         None => 0,
     };
-    out[0] = s.tb as u32 | (s.depth as u32) << 8 | (s.ch[0].range as u32) << 16 | (s.ch[1].range as u32) << 24;
-    out[1] = b(s.ch[0].on) | b(s.ch[1].on) << 1 | b(cfg.on) << 2 | b(cfg.dbv) << 3 | MEMO_VALID | (cfg.window as u32) << 8 | source << 12
+    out[0] = s.tb as u32
+        | (s.depth as u32) << 8
+        | (s.ch[0].range as u32) << 16
+        | (s.ch[1].range as u32) << 24;
+    out[1] = b(s.ch[0].on)
+        | b(s.ch[1].on) << 1
+        | b(cfg.on) << 2
+        | b(cfg.dbv) << 3
+        | MEMO_VALID
+        | (cfg.window as u32) << 8
+        | source << 12
         | (cfg.size as u32) << 16
         | (cfg.zoom as u32) << 24;
-    out[2] = cfg.start_bin as u32 | table << 16 | b(v.fft_lanes[0].is_some()) << 24 | b(v.fft_lanes[1].is_some()) << 25;
+    out[2] = cfg.start_bin as u32
+        | table << 16
+        | b(v.fft_lanes[0].is_some()) << 24
+        | b(v.fft_lanes[1].is_some()) << 25;
     out[3] = pair(peak_bin, peak_code);
     out[4] = lane(v.fft_lanes[0]);
     out[5] = lane(v.fft_lanes[1]);
@@ -485,7 +549,8 @@ impl FftMemo {
         let m = self.0.get_or_insert(MemoState { inputs: [0; MEMO_WORDS], key: None });
         if inputs != m.inputs {
             m.inputs = inputs;
-            m.key = fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table).map(|l| l.key());
+            m.key = fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table)
+                .map(|l| l.key());
         }
         m.key
     }
@@ -536,9 +601,14 @@ impl Drawn {
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,
             ets: v.ets,
-            trig_mean: (user.get(menu::Setting::TriggerCoupling) == 1).then_some(v.trig_means[v.shown.trig_channel()]),
+            trig_mean: (user.get(menu::Setting::TriggerCoupling) == 1)
+                .then_some(v.trig_means[v.shown.trig_channel()]),
             fft,
-            decode: (v.decode.stamp, decode_len_key(v, v.running && held), decode_view::idle_text(v.decode.idle)),
+            decode: (
+                v.decode.stamp,
+                decode_len_key(v, v.running && held),
+                decode_view::idle_text(v.decode.idle),
+            ),
             refs: v.refs,
             overlay: match v.overlay {
                 Overlay::None => OverlayDrawn::None,
@@ -576,7 +646,7 @@ impl Drawn {
 /// power symbol and Run / Stop / Trig'd marks, About panel, the menu bar's uptime / update items); any other change marks every band (the chrome
 /// spans the screen: channel / trigger markers, cursors, REF lines, a page or panel change).
 pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
-    use crate::{band_mask, ALL_BANDS};
+    use crate::{ALL_BANDS, band_mask};
     let rows = |r: (i32, i32)| band_mask(r.0, r.1);
     let mut m = 0;
     if old.note != new.note {
@@ -599,11 +669,17 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     }
     m |= match (old.overlay, new.overlay) {
         (a, b) if a == b => 0,
-        (OverlayDrawn::About { .. }, OverlayDrawn::About { .. }) => band_mask(about::PANEL.y0, about::PANEL.y1),
+        (OverlayDrawn::About { .. }, OverlayDrawn::About { .. }) => {
+            band_mask(about::PANEL.y0, about::PANEL.y1)
+        }
         _ => return ALL_BANDS,
     };
     if let Page::Dmm | Page::Gen = new.page {
-        let page_changed = if new.page == Page::Dmm { old.dmm_ui != new.dmm_ui || old.dmm_stats != new.dmm_stats } else { old.gen != new.gen || old.gen_ui != new.gen_ui };
+        let page_changed = if new.page == Page::Dmm {
+            old.dmm_ui != new.dmm_ui || old.dmm_stats != new.dmm_stats
+        } else {
+            old.gen != new.gen || old.gen_ui != new.gen_ui
+        };
         let overlay_user = (old.menu.is_open() || new.menu.is_open()) && old.user != new.user;
         return if page_changed || overlay_user { ALL_BANDS } else { m };
     }
@@ -671,20 +747,39 @@ pub fn meas_bottom(menu: &menu::Menu) -> i32 {
 
 /// (first row of the FFT range box, first row of the first REF info line) of a screen (main_screen::left_stack of the
 /// cursor readout rows, FFT on, the REF lines shown).
-pub fn left_tops(user: &menu::UserSettings, cursors: &cursor::Cursors, fft_on: bool, refs: &crate::refs::RefShown) -> (i32, i32) {
-    main_screen::left_stack(cursor::readout_rows(cursors, cursor::Kind::from_menu(user)), fft_on, main_screen::ref_info_lines(refs))
+pub fn left_tops(
+    user: &menu::UserSettings,
+    cursors: &cursor::Cursors,
+    fft_on: bool,
+    refs: &crate::refs::RefShown,
+) -> (i32, i32) {
+    main_screen::left_stack(
+        cursor::readout_rows(cursors, cursor::Kind::from_menu(user)),
+        fft_on,
+        main_screen::ref_info_lines(refs),
+    )
 }
 
 /// The Math label's unit: Math on (the trace on span lane 2), the FFT view off (its label
 /// holds those rows); None = no label.
-pub fn math_label(user: &menu::UserSettings, shown: &Setup, fft_on: bool) -> Option<fpgamap::chan_math::Unit> {
+pub fn math_label(
+    user: &menu::UserSettings,
+    shown: &Setup,
+    fft_on: bool,
+) -> Option<fpgamap::chan_math::Unit> {
     if fft_on { None } else { user.math_unit(shown) }
 }
 
 /// The FFT label values (screen label, range text and `FFT?`) of the FFT view config and the last
 /// finished FFT run's peak at the shown setup's sample rate; None = FFT off or never set. No finished run of the shown
 /// view = no peak (fft_label::shown_peak).
-pub fn fft_label(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u16, i16), bool)>, lanes: [Option<(u16, i16)>; 2], probe: [u16; 2]) -> Option<fft_label::FftLabel> {
+pub fn fft_label(
+    shown: &Setup,
+    cfg: Option<fpgamap::fft::Fft>,
+    peak: Option<((u16, i16), bool)>,
+    lanes: [Option<(u16, i16)>; 2],
+    probe: [u16; 2],
+) -> Option<fft_label::FftLabel> {
     #[cfg(test)]
     fft_label_calls::bump();
     let cfg = cfg?;
@@ -732,7 +827,11 @@ fn probes(user: &menu::UserSettings) -> [u16; 2] {
 /// a CH1+CH2 view; `fft_label::FftLabel::table_lane`) at the shown setup's sample rate. Own frame (fw: built once per
 /// pass by `screen_view!`).
 #[inline(never)]
-pub fn fft_table(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, traces: &[fpgamap::fft_view::Trace; 2]) -> Option<(usize, fpgamap::fft_peaks::PeakTable)> {
+pub fn fft_table(
+    shown: &Setup,
+    cfg: Option<fpgamap::fft::Fft>,
+    traces: &[fpgamap::fft_view::Trace; 2],
+) -> Option<(usize, fpgamap::fft_peaks::PeakTable)> {
     let c = cfg.filter(|c| c.on && c.peaks)?;
     let lane = fft_label::FftLabel::table_lane(&c, [shown.ch[0].on, shown.ch[1].on], traces);
     Some((lane, fpgamap::fft_peaks::build(&traces[lane], &c, shown.acq().rate_milli_sps())))
@@ -741,13 +840,31 @@ pub fn fft_table(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, traces: &[fpgama
 /// The label of a pass: `fft_label`, with the peak table only when `fft_table` built one (the hot path never enters the cold
 /// `fft_label_table`).
 #[inline]
-pub fn fft_label_of(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u16, i16), bool)>, lanes: [Option<(u16, i16)>; 2], probe: [u16; 2], table: Option<(usize, fpgamap::fft_peaks::PeakTable)>) -> Option<fft_label::FftLabel> {
-    if table.is_some() { fft_label_table(shown, cfg, peak, lanes, probe, table) } else { fft_label(shown, cfg, peak, lanes, probe) }
+pub fn fft_label_of(
+    shown: &Setup,
+    cfg: Option<fpgamap::fft::Fft>,
+    peak: Option<((u16, i16), bool)>,
+    lanes: [Option<(u16, i16)>; 2],
+    probe: [u16; 2],
+    table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
+) -> Option<fft_label::FftLabel> {
+    if table.is_some() {
+        fft_label_table(shown, cfg, peak, lanes, probe, table)
+    } else {
+        fft_label(shown, cfg, peak, lanes, probe)
+    }
 }
 
 /// `fft_label` with the peak table `fft_table` built.
 #[inline(never)] // cold block (memory.x): the caller's hot part is the plain `fft_label`
-pub fn fft_label_table(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u16, i16), bool)>, lanes: [Option<(u16, i16)>; 2], probe: [u16; 2], table: Option<(usize, fpgamap::fft_peaks::PeakTable)>) -> Option<fft_label::FftLabel> {
+pub fn fft_label_table(
+    shown: &Setup,
+    cfg: Option<fpgamap::fft::Fft>,
+    peak: Option<((u16, i16), bool)>,
+    lanes: [Option<(u16, i16)>; 2],
+    probe: [u16; 2],
+    table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
+) -> Option<fft_label::FftLabel> {
     let mut l = fft_label(shown, cfg, peak, lanes, probe)?;
     if let (Some(c), Some((lane, t))) = (cfg, table) {
         l.set_table(&c, lane, t);
@@ -756,12 +873,25 @@ pub fn fft_label_table(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Opti
 }
 
 /// Main-screen chrome from the shown setup (running, else the user's) + menu; started = run marker.
-pub fn live_input(menu: &menu::Menu, user: &menu::UserSettings, s: &Setup, started: bool, held: bool, power: main_screen::PowerInput, triggered: bool, trig_means: [i32; 2]) -> main_screen::LiveInput {
+pub fn live_input(
+    menu: &menu::Menu,
+    user: &menu::UserSettings,
+    s: &Setup,
+    started: bool,
+    held: bool,
+    power: main_screen::PowerInput,
+    triggered: bool,
+    trig_means: [i32; 2],
+) -> main_screen::LiveInput {
     use main_screen::LiveChannel;
     let acq = s.acq();
     let win = fpgamap::window::Window::at(&acq, s.h_pos_ps);
-    let channel = |c: usize| {
-        LiveChannel { on: s.ch[c].on, coupling: s.ch[c].coupling, vdiv_uv: tip_vdiv_uv(user, s, c), amp: user.probe_amp(c), pos_px: s.ch[c].pos }
+    let channel = |c: usize| LiveChannel {
+        on: s.ch[c].on,
+        coupling: s.ch[c].coupling,
+        vdiv_uv: tip_vdiv_uv(user, s, c),
+        amp: user.probe_amp(c),
+        pos_px: s.ch[c].pos,
     };
     main_screen::LiveInput {
         acq_mode: s.mode,

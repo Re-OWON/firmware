@@ -82,7 +82,10 @@ fn valid_copy(rng: &mut garbage::Lcg) -> Sector {
         selfcal_on: Some(CalOn { image: rng.u16(), build: rng.u16(), rev: 1 + rng.u16() % 7 }),
         gen_zero: Some(rng.u16() as i16),
         half_gain: [rng.u16() as i16, rng.u16() as i16],
-        phase: Some(CapPhase { key: PhaseKey { image: rng.u16(), build: rng.u16(), kind: rng.u16() }, phase: rng.byte() }),
+        phase: Some(CapPhase {
+            key: PhaseKey { image: rng.u16(), build: rng.u16(), kind: rng.u16() },
+            phase: rng.byte(),
+        }),
         gen: Some(gen),
     };
     let mut b = [0u8; SECTOR];
@@ -99,7 +102,30 @@ fn valid_copy(rng: &mut garbage::Lcg) -> Sector {
 /// Values a byte of a record is mutated to: the bounds of the ranges the decode checks, else any byte.
 fn mutated_byte(rng: &mut garbage::Lcg) -> u8 {
     if rng.chance(2) {
-        *rng.pick(&[0, 1, 2, 3, 4, 13, 14, 15, 16, 27, 28, 29, 63, 64, 0x7F, 0x80, 0xFE, 0xFF, RANGE_MIN, RANGE_MAX, RANGE_MIN - 1, RANGE_MAX + 1])
+        *rng.pick(&[
+            0,
+            1,
+            2,
+            3,
+            4,
+            13,
+            14,
+            15,
+            16,
+            27,
+            28,
+            29,
+            63,
+            64,
+            0x7F,
+            0x80,
+            0xFE,
+            0xFF,
+            RANGE_MIN,
+            RANGE_MAX,
+            RANGE_MIN - 1,
+            RANGE_MAX + 1,
+        ])
     } else {
         rng.byte()
     }
@@ -113,7 +139,11 @@ fn mutate(rng: &mut garbage::Lcg, b: &mut Sector) {
         let at = match rng.below(8) {
             0 => rng.below(HEADER as u32) as usize,
             1..=3 => HEADER + rng.below(SETUP_LEN as u32) as usize,
-            4 => HEADER + (1 + rng.below(SLOTS as u32) as usize) * l + rng.below(SETUP_LEN as u32) as usize,
+            4 => {
+                HEADER
+                    + (1 + rng.below(SLOTS as u32) as usize) * l
+                    + rng.below(SETUP_LEN as u32) as usize
+            }
             5 => HEADER + rng.below(((1 + SLOTS) * l) as u32) as usize,
             6 => CAL_AT + rng.below((HG_AT + HG_LEN - CAL_AT) as u32) as usize,
             _ => rng.below(SECTOR as u32) as usize,
@@ -136,9 +166,18 @@ fn in_range(s: &Setup) {
     }
     assert!((s.tb as usize) < TIMEBASES);
     assert!(s.trig_source <= 1);
-    assert!((s.trig_qual.time as usize) < TRIG_TIMES && (s.trig_qual.band as usize) < TRIG_BANDS && (s.trig_qual.holdoff as usize) < TRIG_HOLDOFFS);
+    assert!(
+        (s.trig_qual.time as usize) < TRIG_TIMES
+            && (s.trig_qual.band as usize) < TRIG_BANDS
+            && (s.trig_qual.holdoff as usize) < TRIG_HOLDOFFS
+    );
     let on = [s.ch[0].on, s.ch[1].on];
-    assert_eq!(scope_core::focus::coerce_depth(on, s.depth, false), s.depth, "depth {:?} with channels {on:?}", s.depth);
+    assert_eq!(
+        scope_core::focus::coerce_depth(on, s.depth, false),
+        s.depth,
+        "depth {:?} with channels {on:?}",
+        s.depth
+    );
     // the record a load accepted encodes and decodes to itself
     let mut e = [0u8; SETUP_LEN];
     encode_setup(s, &mut e);
@@ -160,7 +199,15 @@ struct Reached {
 fn load_all(b: &Sector, reached: &mut Reached) -> Option<Saved<M>> {
     let master = u32::from_le_bytes(b[CAL2_AT + 4..CAL2_AT + 8].try_into().unwrap());
     // the blocks are read one by one as the scan does, valid copy or not
-    let _ = (get_cal(b, master), get_cal_on(b), get_gn(b), get_ph(b), get_gz(b), get_hg(b), mc_block(b));
+    let _ = (
+        get_cal(b, master),
+        get_cal_on(b),
+        get_gn(b),
+        get_ph(b),
+        get_gz(b),
+        get_hg(b),
+        mc_block(b),
+    );
     let mut slots = 0;
     for i in 0..SLOTS + 1 {
         if let Some(st) = decode_slot::<M>(b, &DEF, i) {
@@ -174,7 +221,9 @@ fn load_all(b: &Sector, reached: &mut Reached) -> Option<Saved<M>> {
             in_range(&s.current.setup);
             reached.accepted += 1;
             reached.slots += slots;
-            reached.blocks += (s.selfcal.is_some() as u32) + (s.gen.is_some() as u32) + (s.phase.is_some() as u32);
+            reached.blocks += (s.selfcal.is_some() as u32)
+                + (s.gen.is_some() as u32)
+                + (s.phase.is_some() as u32);
             Some(s)
         }
         None => {
@@ -196,7 +245,9 @@ fn settings_record_survives_mutated_and_random_sectors() {
             b.iter_mut().for_each(|v| *v = rng.byte());
             b[0..4].copy_from_slice(&MAGIC);
             b[4..6].copy_from_slice(&VERSION.to_le_bytes());
-            b[6..8].copy_from_slice(&((MENU_MIN + rng.below((M - MENU_MIN) as u32 + 1) as usize) as u16).to_le_bytes());
+            b[6..8].copy_from_slice(
+                &((MENU_MIN + rng.below((M - MENU_MIN) as u32 + 1) as usize) as u16).to_le_bytes(),
+            );
             b[12] = rng.byte();
             seal_all(&mut b);
             b
@@ -231,7 +282,15 @@ fn copy_offsets(m: &Mem) -> Vec<usize> {
 fn settings_store_survives_mutated_copies_on_the_drive() {
     let mut m = Mem::new(crate::test_drive::drive());
     let mut buf = [0u8; SECTOR];
-    let mut out = Saved { current: State { setup: Setup::default(), menu: DEF, measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+    let mut out = Saved {
+        current: State { setup: Setup::default(), menu: DEF, measures: 0 },
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    };
     let (mut st, _) = Store::open(&mut m, &mut buf, true, MASTER, &mut out).unwrap();
     let mut rng0 = garbage::Lcg::new(1);
     for k in 0..2 {
@@ -244,7 +303,11 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
     garbage::run("settings store", 0x5E71_0002, garbage::ROUNDS / 4, |rng, _| {
         // state kept across rounds: the drive keeps what the last round's open / save left
         for &a in &at {
-            let mut copy = if rng.chance(3) { m.d[a..a + SECTOR].try_into().unwrap() } else { valid_copy(rng) };
+            let mut copy = if rng.chance(3) {
+                m.d[a..a + SECTOR].try_into().unwrap()
+            } else {
+                valid_copy(rng)
+            };
             if rng.chance(4) {
                 copy.iter_mut().for_each(|v| *v = rng.byte());
             } else {
@@ -253,7 +316,15 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
             m.d[a..a + SECTOR].copy_from_slice(&copy);
         }
         m.writes.clear();
-        let mut out = Saved { current: State { setup: Setup::default(), menu: DEF, measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
+        let mut out = Saved {
+            current: State { setup: Setup::default(), menu: DEF, measures: 0 },
+            selfcal: None,
+            selfcal_on: None,
+            gen_zero: None,
+            half_gain: [0; 2],
+            phase: None,
+            gen: None,
+        };
         let opened = Store::open(&mut m, &mut buf, false, MASTER, &mut out);
         let Ok((mut st, found)) = opened else { return };
         if found == Found::Loaded {
@@ -267,8 +338,18 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
             }
         }
         // a save over what is found: writes only the two copies, one sector each
-        let _ = st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Put(rng.below(SLOTS as u32) as usize, out.current));
-        assert!(m.writes.len() <= 2 && m.writes.iter().all(|&w| at.contains(&(w as usize))), "writes {:x?}", m.writes);
+        let _ = st.save(
+            &mut m,
+            &mut buf,
+            &DEF,
+            &out,
+            &SlotOp::Put(rng.below(SLOTS as u32) as usize, out.current),
+        );
+        assert!(
+            m.writes.len() <= 2 && m.writes.iter().all(|&w| at.contains(&(w as usize))),
+            "writes {:x?}",
+            m.writes
+        );
     });
     std::eprintln!("settings store: {reached:?}");
     assert!(reached.opened > 100 && reached.slots > 100, "{reached:?}");
@@ -283,7 +364,9 @@ fn reference_store_survives_mutated_clusters() {
     let mut buf = [0u8; SECTOR];
     let mut st = RefStore::open(&mut m, &mut buf, true).unwrap();
     let info = refwave::Info { source: 0, range: RANGE_MIN, tb: 3, probe: 0 };
-    let spans: Vec<Span> = (0..refwave::COLS).map(|c| Span { top: (c % 50) as i8, bottom: -((c % 40) as i8) }).collect();
+    let spans: Vec<Span> = (0..refwave::COLS)
+        .map(|c| Span { top: (c % 50) as i8, bottom: -((c % 40) as i8) })
+        .collect();
     let mut rec = [0u8; SECTOR];
     assert!(refwave::encode(&info, &spans, &mut rec));
     let mut at = Vec::new();
@@ -301,7 +384,11 @@ fn reference_store_survives_mutated_clusters() {
             _ => {
                 for _ in 0..1 + rng.below(4) {
                     // header, scales, words or anywhere; 0xFF = the erased state of an unwritten cluster
-                    let i = if rng.chance(3) { rng.below(10) } else { rng.below(refwave::RECORD_LEN as u32) } as usize;
+                    let i = if rng.chance(3) {
+                        rng.below(10)
+                    } else {
+                        rng.below(refwave::RECORD_LEN as u32)
+                    } as usize;
                     c[i] = mutated_byte(rng);
                 }
                 if !rng.chance(8) {
@@ -316,11 +403,18 @@ fn reference_store_survives_mutated_clusters() {
         match st.load_slot(&mut m, &mut buf, slot).unwrap().ok() {
             Some(i) => {
                 reached.0 += 1;
-                assert!(i.source <= 1 && (RANGE_MIN..=RANGE_MAX).contains(&i.range) && (i.tb as usize) < TIMEBASES);
+                assert!(
+                    i.source <= 1
+                        && (RANGE_MIN..=RANGE_MAX).contains(&i.range)
+                        && (i.tb as usize) < TIMEBASES
+                );
                 assert!((i.probe as usize) < scope_core::user::PROBE_FACTOR.len());
                 for w in refwave::words(&buf) {
                     let (bottom, top) = ((w & 0xFF) as i32 - 128, (w >> 8) as i32 - 128);
-                    assert!(w == refwave::EMPTY_WORD || (-100 <= bottom && bottom <= top && top <= 99), "word {w:#x}");
+                    assert!(
+                        w == refwave::EMPTY_WORD || (-100 <= bottom && bottom <= top && top <= 99),
+                        "word {w:#x}"
+                    );
                 }
             }
             None => reached.1 += 1,
@@ -335,10 +429,13 @@ fn reference_store_survives_mutated_clusters() {
 /// words 0 to 3 outside a rewrite, programs only erased words, reaches the wanted flag, and refuses an unknown flag.
 #[test]
 fn upgrade_record_plan_on_random_pages() {
-    use crate::upgrade_record::{holds, plan, state, word, Flag, Plan, LOG_PAIRS, PAGE_BYTES, PAGE_WORDS};
+    use crate::upgrade_record::{
+        Flag, LOG_PAIRS, PAGE_BYTES, PAGE_WORDS, Plan, holds, plan, state, word,
+    };
     let mut seen = [0u32; 5];
     garbage::run("upgrade record", 0x5E71_0004, garbage::ROUNDS, |rng, _| {
-        let mut flash: Vec<u32> = (0..PAGE_WORDS).map(|_| if rng.chance(2) { 0xFFFF_FFFF } else { rng.u32() }).collect();
+        let mut flash: Vec<u32> =
+            (0..PAGE_WORDS).map(|_| if rng.chance(2) { 0xFFFF_FFFF } else { rng.u32() }).collect();
         let any = rng.u32();
         flash[2] = *rng.pick(&[0, 1, 0xFFFF_FFFF, 2, any, 0x8000_0000]);
         // a log of random length: marks, torn words and erased words in random places
@@ -354,7 +451,14 @@ fn upgrade_record_plan_on_random_pages() {
                     0xFFFF_FFFF
                 } else {
                     let any = rng.u32();
-                    *rng.pick(&[0xA5A5_A5A5, 0x5A5A_5A5A, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xA5A5_A5A5 | 0xF00, any])
+                    *rng.pick(&[
+                        0xA5A5_A5A5,
+                        0x5A5A_5A5A,
+                        0xFFFF_FFFF,
+                        0xFFFF_FFFF,
+                        0xA5A5_A5A5 | 0xF00,
+                        any,
+                    ])
                 };
             }
         }

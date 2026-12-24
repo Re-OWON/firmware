@@ -1,7 +1,7 @@
 //! SCPI link: `scpi_sync` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
-use crate::{acquire, instrument, ref_io, shadow};
 use crate::pass::selfcal::key_cancels_selfcal;
-use crate::pass::state::{AcqState, app_view, UiState};
+use crate::pass::state::{AcqState, UiState, app_view};
+use crate::{acquire, instrument, ref_io, shadow};
 
 /// The fw-only facts of the message about to execute / resume (scpi_apply follows each execute, so no op is pending
 /// here), borrowed by the run's `Remote` next to the App: the App state (menu values, user Setup,
@@ -61,7 +61,8 @@ pub(crate) fn scpi_sync<'a>(
         fft_size: mc.fft_size,
         depth_override: shadow.depth(),
         seg: {
-            let (count, index, time_clocks) = app.acq_setup().map_or((0, 0, 0), |s| ac.engine.segment_view(fpga, &s));
+            let (count, index, time_clocks) =
+                app.acq_setup().map_or((0, 0, 0), |s| ac.engine.segment_view(fpga, &s));
             instrument::SegFacts { count, index, time_clocks }
         },
         decode,
@@ -87,7 +88,9 @@ pub(crate) fn scpi_after(
     acq.app.set_pair_asked(i.pair_asked);
     // a `:DECode:DATA? p` of another list page: the event list's table moves to it (the job re-decodes; the query is asked again)
     if let Some(p) = i.decode_page.take() {
-        ui.menu.set_list_cursor(fpgamap::decode_table::Cursor { sel: u16::from(p) * fpgamap::decode_list::MAX_ENTRIES as u16 });
+        ui.menu.set_list_cursor(fpgamap::decode_table::Cursor {
+            sel: u16::from(p) * fpgamap::decode_list::MAX_ENTRIES as u16,
+        });
     }
 }
 
@@ -122,7 +125,13 @@ pub(crate) fn scpi_apply(
     // on; the tree checked the mode, an output off here starts nothing)
     for _ in 0..done.gen_trigs {
         let fw = &mut acq.acquire.fw;
-        fw.modrun.trigger(&mut *fpga, fw.gen_live.as_ref(), fw.arb.running(), &acq.app.gen_settings().modulation, ms);
+        fw.modrun.trigger(
+            &mut *fpga,
+            fw.gen_live.as_ref(),
+            fw.arb.running(),
+            &acq.app.gen_settings().modulation,
+            ms,
+        );
     }
     if done.selfcal {
         // a key act of this pass is not overwritten; the remote start then reports -200.

@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 // ---- DMM ----
 
 /// The chip takes keys (sets and queries): a frame since the DMM entry (`Session::chip_up`).
@@ -38,8 +37,12 @@ fn dmm_to(i: &mut Remote, t: Target) {
     dmm_run(i, p);
 }
 
-const CONF_SET: [(&str, Func); 4] =
-    [("RESistance", Func::Ohm), ("DIODe", Func::Diode), ("CONTinuity", Func::Cont), ("CAPacitance", Func::Cap)];
+const CONF_SET: [(&str, Func); 4] = [
+    ("RESistance", Func::Ohm),
+    ("DIODe", Func::Diode),
+    ("CONTinuity", Func::Cont),
+    ("CAPacitance", Func::Cap),
+];
 
 pub(super) fn dmm_conf_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.choice(&CONF_SET.map(|(n, _)| n))?;
@@ -86,12 +89,21 @@ fn dmm_conf_group_set(curr: bool, i: &mut Remote, call: &mut Call) -> Result<(),
     Ok(())
 }
 
-fn dmm_conf_group_q<const CURR: bool>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn dmm_conf_group_q<const CURR: bool>(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     dmm_conf_group_query(CURR, i, call, out)
 }
 
 #[inline(never)]
-fn dmm_conf_group_query(curr: bool, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn dmm_conf_group_query(
+    curr: bool,
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     call.params.done()?;
     let f = dmm_reading(i)?.func.ok_or(Error::HARDWARE_MISSING)?;
     if f.group() != if curr { Group::Curr } else { Group::Volt } {

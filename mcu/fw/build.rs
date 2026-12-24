@@ -21,7 +21,8 @@ fn main() {
     // HEAD move (reflog) and index write (git add); an unstaged edit without either keeps the previous stamp.
     let id = match git(&["rev-parse", "--short=9", "HEAD"]) {
         Some(h) => {
-            let dirty = git(&["status", "--porcelain", "--", ".."]).map_or(false, |s| !s.is_empty());
+            let dirty =
+                git(&["status", "--porcelain", "--", ".."]).map_or(false, |s| !s.is_empty());
             if dirty { format!("{h}.dirty") } else { h }
         }
         None => "nogit".to_string(),
@@ -32,7 +33,10 @@ fn main() {
     println!("cargo:rerun-if-env-changed=HDS_APP_TAG");
     let id = match env::var("HDS_APP_TAG") {
         Ok(tag) if !tag.is_empty() => {
-            assert!(tag.bytes().all(|b| b.is_ascii_alphanumeric()), "HDS_APP_TAG: letters and digits only");
+            assert!(
+                tag.bytes().all(|b| b.is_ascii_alphanumeric()),
+                "HDS_APP_TAG: letters and digits only"
+            );
             format!("{id}.{tag}")
         }
         _ => id,

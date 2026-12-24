@@ -10,12 +10,13 @@
 //! The crash is recorded in `FAULT_RECORD` (.preserved RAM 0x2000FF00, memory.x: not touched by the bootloader, survives
 //! a system reset, lost at power-off; the debugger reads it by its symbol address).
 
+use app::diag::{
+    FAULT_RECORD_WORDS, FaultStatus, KIND_HARDFAULT, KIND_UNHANDLED_IRQ, frame_record, panic_calls,
+    panic_record, plain_record,
+};
 use core::panic::PanicInfo;
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
-use app::diag::{
-    frame_record, panic_calls, panic_record, plain_record, FaultStatus, FAULT_RECORD_WORDS, KIND_HARDFAULT, KIND_UNHANDLED_IRQ,
-};
-use cortex_m_rt::{exception, ExceptionFrame};
+use cortex_m_rt::{ExceptionFrame, exception};
 #[cfg(not(test))]
 use gd32f3::gd32f303 as pac;
 #[cfg(not(test))]
@@ -99,7 +100,10 @@ pub(crate) fn clear_restart_count() {
 pub(crate) fn restart_into_rescue() -> ! {
     // SAFETY: as in `clear_restart_count`; FWDGT: documented key sequence, then no more reloads.
     unsafe {
-        write_volatile(crash_count::ADDRESS as *mut [u32; 2], crash_count::words(crash_count::RESCUE_AT - 1));
+        write_volatile(
+            crash_count::ADDRESS as *mut [u32; 2],
+            crash_count::words(crash_count::RESCUE_AT - 1),
+        );
         let fwdgt = &*pac::FWDGT::ptr();
         fwdgt.ctl.write(|w| w.cmd().bits(0x5555));
         fwdgt.rld.write(|w| w.bits(0));
@@ -126,14 +130,24 @@ pub fn stop_here() -> ! {
 #[exception]
 unsafe fn HardFault(frame: &ExceptionFrame) -> ! {
     let frame_sp = frame as *const ExceptionFrame as u32;
-    record(frame_record(KIND_HARDFAULT, [frame.pc(), frame.lr(), frame.xpsr()], frame_sp, fault_status()));
+    record(frame_record(
+        KIND_HARDFAULT,
+        [frame.pc(), frame.lr(), frame.xpsr()],
+        frame_sp,
+        fault_status(),
+    ));
     stop_here()
 }
 
 #[cfg(not(test))]
 #[exception]
 unsafe fn DefaultHandler(irqn: i16) {
-    record(plain_record(KIND_UNHANDLED_IRQ, irqn as u32, cortex_m::register::msp::read(), fault_status()));
+    record(plain_record(
+        KIND_UNHANDLED_IRQ,
+        irqn as u32,
+        cortex_m::register::msp::read(),
+        fault_status(),
+    ));
     stop_here()
 }
 
@@ -146,10 +160,14 @@ fn panic(_: &PanicInfo) -> ! {
     let frame: u32;
     // SAFETY: copies r7 and touches nothing else. r7 is the frame pointer: the target keeps frame
     // pointers in every function that makes calls.
-    unsafe { core::arch::asm!("mov {}, r7", out(reg) frame, options(nomem, nostack, preserves_flags)) };
+    unsafe {
+        core::arch::asm!("mov {}, r7", out(reg) frame, options(nomem, nostack, preserves_flags))
+    };
     // SAFETY: `panic_calls` asks only for aligned words from the stack pointer up to the stack top:
     // mapped RAM above the guard. The reads are volatile, no reference to the stack is made.
-    let calls = panic_calls(frame, sp..crate::stack_guard::stack_top(), |addr| unsafe { read_volatile(addr as *const u32) });
+    let calls = panic_calls(frame, sp..crate::stack_guard::stack_top(), |addr| unsafe {
+        read_volatile(addr as *const u32)
+    });
     record(panic_record(calls, sp, fault_status()));
     stop_here()
 }

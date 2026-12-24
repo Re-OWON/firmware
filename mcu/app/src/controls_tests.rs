@@ -1,11 +1,11 @@
 //! Host tests of the key policy (app/src/controls.rs; a child module of it, so the private helpers are in reach).
 
 use super::*;
-use std::{vec, vec::Vec};
+use fpgamap::acq::Sweep;
 use fpgamap::acq::{AcqMode, Depth, Slope};
 use fpgamap::fe::Coupling;
 use fpgamap::take::FftSize;
-use fpgamap::acq::Sweep;
+use std::{vec, vec::Vec};
 
 fn menu_of(s: &Setup) -> MenuChoices {
     MenuChoices {
@@ -42,10 +42,22 @@ fn fft_view_record_is_never_deep() {
                         for tb in 0..TIMEBASES as u8 {
                             let mut s = Setup { tb, ..Setup::default() };
                             let mut m = menu_of(&s);
-                            (m.on, m.depth, m.mode, m.xy, m.sweep, m.fft_on, m.fft_size) = (on, depth, if peak { AcqMode::Peak } else { AcqMode::Sample }, xy, sweep, true, size);
+                            (m.on, m.depth, m.mode, m.xy, m.sweep, m.fft_on, m.fft_size) = (
+                                on,
+                                depth,
+                                if peak { AcqMode::Peak } else { AcqMode::Sample },
+                                xy,
+                                sweep,
+                                true,
+                                size,
+                            );
                             apply_menu(&mut s, &m, NO_MEANS);
                             assert_eq!(s.depth, fft_depth(size));
-                            assert!(!s.acq().deep() && !s.mode.is_peak(), "{m:?} tb {tb}: {:?}", s.acq().regs());
+                            assert!(
+                                !s.acq().deep() && !s.mode.is_peak(),
+                                "{m:?} tb {tb}: {:?}",
+                                s.acq().regs()
+                            );
                             m.fft_on = false;
                             apply_menu(&mut s, &m, NO_MEANS);
                             assert_eq!(s.depth, coerce_depth(on, depth, peak), "{m:?}");
@@ -57,7 +69,14 @@ fn fft_view_record_is_never_deep() {
         }
     }
     assert!(n > 0);
-    assert_eq!((fpgamap::take::fft_take_size(1024), fpgamap::take::fft_take_size(8192), fpgamap::take::fft_take_size(16384)), (FftSize::K8, FftSize::K8, FftSize::K16));
+    assert_eq!(
+        (
+            fpgamap::take::fft_take_size(1024),
+            fpgamap::take::fft_take_size(8192),
+            fpgamap::take::fft_take_size(16384)
+        ),
+        (FftSize::K8, FftSize::K8, FftSize::K16)
+    );
 }
 
 #[test]
@@ -98,11 +117,21 @@ fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
     assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Wait);
     assert_eq!(s.trig_level_px, stepped, "nothing changes before the record");
     // a tick without a record: still pending
-    assert_eq!(centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS), CentreTick::Idle);
+    assert_eq!(
+        centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS),
+        CentreTick::Idle
+    );
     // the record arrives
     meas = Some((min, max));
-    assert_eq!(centre_pending_tick(&mut s, meas, deadline, deadline - 1, NO_MEANS), CentreTick::Centred(true));
-    assert_eq!(s.trig_level_px + level_ref(&s, NO_MEANS), (min as i32 + max as i32) / 2, "level = (min+max)/2");
+    assert_eq!(
+        centre_pending_tick(&mut s, meas, deadline, deadline - 1, NO_MEANS),
+        CentreTick::Centred(true)
+    );
+    assert_eq!(
+        s.trig_level_px + level_ref(&s, NO_MEANS),
+        (min as i32 + max as i32) / 2,
+        "level = (min+max)/2"
+    );
     s.trig_level_px += 3;
     // a record at hand: centred at once, nothing pending
     assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Centred(true));
@@ -119,21 +148,36 @@ fn pending_trigger_centre_without_a_record_for_1000_ms_is_no_signal() {
     let level = s.trig_level_px;
     let deadline = 5_000u32 + 1000;
     // inside the wait: still pending, nothing changes
-    assert_eq!(centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS), CentreTick::Idle);
+    assert_eq!(
+        centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS),
+        CentreTick::Idle
+    );
     // at the deadline, no update: the red note, pending cleared
-    assert_eq!(centre_pending_tick(&mut s, None, deadline, deadline, NO_MEANS), CentreTick::NoSignal);
+    assert_eq!(
+        centre_pending_tick(&mut s, None, deadline, deadline, NO_MEANS),
+        CentreTick::NoSignal
+    );
     assert_eq!(s.trig_level_px, level);
     // the record arrives in time: centred, no note
-    assert_eq!(centre_pending_tick(&mut s, Some((-30, 70)), deadline, deadline - 500, NO_MEANS), CentreTick::Centred(true));
+    assert_eq!(
+        centre_pending_tick(&mut s, Some((-30, 70)), deadline, deadline - 500, NO_MEANS),
+        CentreTick::Centred(true)
+    );
     // a record at hand wins over an expired deadline
-    assert_eq!(centre_pending_tick(&mut s, Some((-10, 90)), deadline, deadline + 500, NO_MEANS), CentreTick::Centred(true));
+    assert_eq!(
+        centre_pending_tick(&mut s, Some((-10, 90)), deadline, deadline + 500, NO_MEANS),
+        CentreTick::Centred(true)
+    );
     // wrapping ms counter: chord at u32::MAX - 100, deadline = chord + 1000 wraps past u32::MAX to 899
     let wrapped = (u32::MAX - 100).wrapping_add(1000);
     assert_eq!(wrapped, 899);
     assert_eq!(centre_pending_tick(&mut s, None, wrapped, 898, NO_MEANS), CentreTick::Idle);
     assert_eq!(centre_pending_tick(&mut s, None, wrapped, 899, NO_MEANS), CentreTick::NoSignal);
     // before the counter wraps the deadline is still ahead: waiting
-    assert_eq!(centre_pending_tick(&mut s, None, wrapped, u32::MAX - 100, NO_MEANS), CentreTick::Idle);
+    assert_eq!(
+        centre_pending_tick(&mut s, None, wrapped, u32::MAX - 100, NO_MEANS),
+        CentreTick::Idle
+    );
 }
 
 /// (next-block): a chord is pending, a console / SCPI stop (or a setup change) clears it, and
@@ -147,7 +191,10 @@ fn chord_pending_scpi_stop_3_s_later_note_is_empty() {
     assert_eq!(centre_chord(&mut s, None, true, NO_MEANS), CentreChord::Wait);
     let mut pending = true;
     // the old behaviour (no clear): 3 s later the note appears
-    assert_eq!(centre_pending_tick(&mut s, None, deadline, chord + 3000, NO_MEANS), CentreTick::NoSignal);
+    assert_eq!(
+        centre_pending_tick(&mut s, None, deadline, chord + 3000, NO_MEANS),
+        CentreTick::NoSignal
+    );
     // SCPI stop: cleared, 3 s later nothing
     pending = centre_pending_after_remote(pending, RemoteEvent::Stop);
     assert!(!pending);
@@ -179,9 +226,18 @@ fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
     let chord = 20_000u32;
     let wait = centre_wait_ms(&s);
     let deadline = chord.wrapping_add(wait);
-    assert_eq!(centre_pending_tick(&mut s, None, deadline, chord + 1000, NO_MEANS), CentreTick::Idle);
-    assert_eq!(centre_pending_tick(&mut s, Some((-30, 70)), deadline, chord + 1400, NO_MEANS), CentreTick::Centred(true));
-    assert_eq!(centre_pending_tick(&mut s, None, deadline, chord + wait, NO_MEANS), CentreTick::NoSignal);
+    assert_eq!(
+        centre_pending_tick(&mut s, None, deadline, chord + 1000, NO_MEANS),
+        CentreTick::Idle
+    );
+    assert_eq!(
+        centre_pending_tick(&mut s, Some((-30, 70)), deadline, chord + 1400, NO_MEANS),
+        CentreTick::Centred(true)
+    );
+    assert_eq!(
+        centre_pending_tick(&mut s, None, deadline, chord + wait, NO_MEANS),
+        CentreTick::NoSignal
+    );
 }
 
 /// The wait is 1000 ms + two records, capped at READY_MAX_MS.
@@ -191,7 +247,11 @@ fn centre_wait_is_one_second_plus_two_records_capped() {
     let one = at("1.0ms", Sweep::Normal);
     assert_eq!(centre_wait_ms(&one), 1000 + 2 * one.acq().record_ms() as u32); // 1032: the 16 ms record counts
     assert_eq!(centre_wait_ms(&at("1.0us", Sweep::Normal)), 1000);
-    assert!(centre_wait_ms(&at("20ms", Sweep::Auto)) <= 1700, /* 1640: the plan said 1600, the record is 320 ms */ "{}", centre_wait_ms(&at("20ms", Sweep::Auto)));
+    assert!(
+        centre_wait_ms(&at("20ms", Sweep::Auto)) <= 1700,
+        /* 1640: the plan said 1600, the record is 320 ms */ "{}",
+        centre_wait_ms(&at("20ms", Sweep::Auto))
+    );
     let s = at("100ms", Sweep::Normal);
     assert!(centre_wait_ms(&s) as u64 >= 2 * s.acq().record_ms() + 1000, "{}", centre_wait_ms(&s));
     assert_eq!(centre_wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
@@ -203,7 +263,10 @@ fn xy_menu_choice_changes_the_setup() {
     let mut m = menu_of(&s);
     assert!(!apply_menu(&mut s, &m, NO_MEANS));
     m.xy = true;
-    assert!(apply_menu(&mut s, &m, NO_MEANS), "XY on restarts the acquisition (start writes xy_on)");
+    assert!(
+        apply_menu(&mut s, &m, NO_MEANS),
+        "XY on restarts the acquisition (start writes xy_on)"
+    );
     assert!(s.xy);
     assert!(!apply_menu(&mut s, &m, NO_MEANS));
 }
@@ -216,7 +279,10 @@ fn peak_choice_follows_xy_and_fft() {
     let mut m = menu_of(&s);
     m.mode = AcqMode::Peak;
     assert!(apply_menu(&mut s, &m, NO_MEANS), "peak on restarts");
-    assert!(s.mode.is_peak() && s.acq().mode.is_peak() && s.acq().peak_active(), "500 us/div 4K: PEAK row on");
+    assert!(
+        s.mode.is_peak() && s.acq().mode.is_peak() && s.acq().peak_active(),
+        "500 us/div 4K: PEAK row on"
+    );
     assert!(!apply_menu(&mut s, &m, NO_MEANS));
     m.xy = true;
     assert!(apply_menu(&mut s, &m, NO_MEANS), "XY on: peak off = a change");
@@ -246,7 +312,10 @@ fn peak_choice_follows_xy_and_fft() {
     assert_eq!((one.depth, one.mode.is_peak()), (Depth::K32, false));
     assert_eq!(coerce_depth([true, false], Depth::K64, false), Depth::K64);
     assert_eq!(coerce_depth([true, false], Depth::K64, true), Depth::K32);
-    assert!(!depth_allowed([false, true], Depth::K64, true) && depth_allowed([false, true], Depth::K32, true));
+    assert!(
+        !depth_allowed([false, true], Depth::K64, true)
+            && depth_allowed([false, true], Depth::K32, true)
+    );
 }
 
 /// A held Right (repeat 31+) steps 1000x the single step; Up+Down centres the channel position.
@@ -257,8 +326,16 @@ fn held_key_acceleration_and_pos_centre() {
     let one = s.h_pos_ps;
     let mut t = Setup::default();
     assert!(arrow(&mut t, Focus::Horizontal, Arrow::Right, NO_MEANS, 31));
-    assert!(t.h_pos_ps == 1000 * one || t.h_pos_ps == Window::h_range_ps(&t.acq()).1, "{} {}", one, t.h_pos_ps);
-    assert_eq!([h_step_mult(10), h_step_mult(11), h_step_mult(21), h_step_mult(u16::MAX)], [1, 10, 100, 1000]);
+    assert!(
+        t.h_pos_ps == 1000 * one || t.h_pos_ps == Window::h_range_ps(&t.acq()).1,
+        "{} {}",
+        one,
+        t.h_pos_ps
+    );
+    assert_eq!(
+        [h_step_mult(10), h_step_mult(11), h_step_mult(21), h_step_mult(u16::MAX)],
+        [1, 10, 100, 1000]
+    );
     s.ch[1].pos = 40;
     assert!(pos_centre(&mut s, 1));
     assert_eq!(s.ch[1].pos, 0);
@@ -276,24 +353,52 @@ fn trigger_type_change_restarts() {
         let mut s = Setup { sweep, ..Setup::default() };
         let mut u = UserSettings::new();
         u.set(Setting::TriggerMode, sweep as u8);
-        assert!(!apply_menu(&mut s, &u.choices(), NO_MEANS), "{sweep:?}: edge default = no restart");
+        assert!(
+            !apply_menu(&mut s, &u.choices(), NO_MEANS),
+            "{sweep:?}: edge default = no restart"
+        );
         assert_eq!(s.trig_qual, TrigQual::EDGE);
-        for (set, v) in [(Setting::TriggerType, 1u8), (Setting::TriggerCondition, 1), (Setting::TriggerTime, 7),
-                         (Setting::TriggerBand, 2), (Setting::TriggerHoldoff, 9), (Setting::TriggerType, 5)] {
+        for (set, v) in [
+            (Setting::TriggerType, 1u8),
+            (Setting::TriggerCondition, 1),
+            (Setting::TriggerTime, 7),
+            (Setting::TriggerBand, 2),
+            (Setting::TriggerHoldoff, 9),
+            (Setting::TriggerType, 5),
+        ] {
             u.set(set, v);
             assert!(apply_menu(&mut s, &u.choices(), NO_MEANS), "{sweep:?} {set:?} = {v}: restart");
-            assert!(!apply_menu(&mut s, &u.choices(), NO_MEANS), "{sweep:?} {set:?}: same again = none");
+            assert!(
+                !apply_menu(&mut s, &u.choices(), NO_MEANS),
+                "{sweep:?} {set:?}: same again = none"
+            );
         }
-        assert_eq!(s.trig_qual, TrigQual { kind: TrigKind::Window, shorter: true, time: 7, band: 2, holdoff: 9, ..TrigQual::EDGE });
+        assert_eq!(
+            s.trig_qual,
+            TrigQual {
+                kind: TrigKind::Window,
+                shorter: true,
+                time: 7,
+                band: 2,
+                holdoff: 9,
+                ..TrigQual::EDGE
+            }
+        );
         let r = s.trig().regs();
-        assert_eq!((r.kind, r.time, r.holdoff), (5, fpgamap::acq::time_clocks(7), fpgamap::acq::time_clocks(8)));
+        assert_eq!(
+            (r.kind, r.time, r.holdoff),
+            (5, fpgamap::acq::time_clocks(7), fpgamap::acq::time_clocks(8))
+        );
     }
 }
 
 #[test]
 fn menu_choices_reach_the_setup() {
     let mut s = Setup::default();
-    assert!(!apply_menu(&mut s, &menu_of(&Setup::default()), NO_MEANS), "same choices = no restart");
+    assert!(
+        !apply_menu(&mut s, &menu_of(&Setup::default()), NO_MEANS),
+        "same choices = no restart"
+    );
     let mut m = menu_of(&s);
     m.sweep = Sweep::Normal; // seen on the device: Trigger Mode Normal, screen still 'Auto'
     assert!(apply_menu(&mut s, &m, NO_MEANS));
@@ -331,7 +436,11 @@ fn held_channel_position_accelerates_and_clamps() {
     let mut s = Setup::default();
     s.ch[0].pos = -POS_SPAN;
     arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, *reps.last().unwrap());
-    assert_eq!(s.ch[0].pos, -POS_SPAN + STEP_PX * 25, "held 2.5 s: x25 (one step is more than a division)");
+    assert_eq!(
+        s.ch[0].pos,
+        -POS_SPAN + STEP_PX * 25,
+        "held 2.5 s: x25 (one step is more than a division)"
+    );
     s.ch[0].pos = POS_SPAN - 3;
     assert!(arrow(&mut s, Focus::Channel(0), Arrow::Up, NO_MEANS, 30));
     assert_eq!(s.ch[0].pos, POS_SPAN, "clamped at the range end");
@@ -362,10 +471,7 @@ fn held_trigger_level_accelerates_and_clamps() {
 fn step_mult_table_and_h_table_unchanged() {
     let m: Vec<i32> = [0u16, 1, 5, 6, 15, 16, 17, u16::MAX].iter().map(|&r| step_mult(r)).collect();
     assert_eq!(m, vec![1, 1, 1, 5, 5, 25, 25, 25]);
-    assert_eq!(
-        [0u16, 10, 11, 20, 21, 30, 31].map(h_step_mult),
-        [1, 1, 10, 10, 100, 100, 1000]
-    );
+    assert_eq!([0u16, 10, 11, 20, 21, 30, 31].map(h_step_mult), [1, 1, 10, 10, 100, 100, 1000]);
 }
 
 #[test]
@@ -380,7 +486,10 @@ fn channel_arrows_move_position_and_vdiv_within_range() {
         arrow(&mut s, Focus::Channel(1), Arrow::Down, NO_MEANS, 0);
     }
     assert_eq!(s.ch[1].pos, -POS_SPAN);
-    assert!(!arrow(&mut s, Focus::Channel(1), Arrow::Down, NO_MEANS, 0), "at the end: no change, no restart");
+    assert!(
+        !arrow(&mut s, Focus::Channel(1), Arrow::Down, NO_MEANS, 0),
+        "at the end: no change, no restart"
+    );
     assert!(arrow(&mut s, Focus::Channel(0), Arrow::Right, NO_MEANS, 0));
     assert_eq!(s.ch[0].range, 11, "Right = larger V/div (2 V)");
     assert!(arrow(&mut s, Focus::Channel(0), Arrow::Left, NO_MEANS, 0));
@@ -542,8 +651,22 @@ fn serial_level_reference_is_the_engine_lane() {
     assert_eq!(level_ref(&s, [50, -7]), -7, "AC: the data lane's mean");
     let mut meas = [None, None];
     let ext = |lo: i8, hi: i8| {
-        let l = fpgamap::meas_stream::LevelResult { n: 100, min: lo, max: hi, top: hi, base: lo, sum: 0, sq: 0, tone: None };
-        fpgamap::measure::Update::of(Some(l), None, None, fpgamap::measure::StatsRaw { events: 0, ticks: 0 })
+        let l = fpgamap::meas_stream::LevelResult {
+            n: 100,
+            min: lo,
+            max: hi,
+            top: hi,
+            base: lo,
+            sum: 0,
+            sq: 0,
+            tone: None,
+        };
+        fpgamap::measure::Update::of(
+            Some(l),
+            None,
+            None,
+            fpgamap::measure::StatsRaw { events: 0, ticks: 0 },
+        )
     };
     meas[0] = ext(1, 2);
     meas[1] = ext(-20, 30);
@@ -576,7 +699,9 @@ fn trigger_level_stays_on_screen() {
 fn chord_routing() {
     assert_eq!(chord(Focus::Channel(1), ChordKey::UpDown), Chord::PosCentre(1));
     assert_eq!(chord(Focus::Channel(0), ChordKey::UpDown), Chord::PosCentre(0));
-    for f in [Focus::Channel(0), Focus::Channel(1), Focus::Horizontal, Focus::Trigger, Focus::Cursor] {
+    for f in
+        [Focus::Channel(0), Focus::Channel(1), Focus::Horizontal, Focus::Trigger, Focus::Cursor]
+    {
         assert_eq!(chord(f, ChordKey::LeftRight), Chord::HorCentre, "Left+Right in {f:?}");
     }
     // Chords: Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
@@ -589,7 +714,11 @@ fn chord_routing() {
 
 #[test]
 fn up_down_in_trigger_focus_is_trig_centre() {
-    assert_eq!(chord(Focus::Trigger, ChordKey::UpDown), Chord::TrigCentre, "Up+Down in Trigger focus = TrigCentre");
+    assert_eq!(
+        chord(Focus::Trigger, ChordKey::UpDown),
+        Chord::TrigCentre,
+        "Up+Down in Trigger focus = TrigCentre"
+    );
 }
 
 #[test]
@@ -599,7 +728,10 @@ fn trigger_focus_left_changes_h_position_equal_to_hor_focus_for_repeats_0_11_21(
             let mut h = Setup::default();
             let mut t = Setup::default();
             assert!(arrow(&mut h, Focus::Horizontal, key, NO_MEANS, repeat));
-            assert!(arrow(&mut t, Focus::Trigger, key, NO_MEANS, repeat), "{key:?} repeat {repeat} changes h_pos");
+            assert!(
+                arrow(&mut t, Focus::Trigger, key, NO_MEANS, repeat),
+                "{key:?} repeat {repeat} changes h_pos"
+            );
             assert_ne!(t.h_pos_ps, 0);
             assert_eq!(t.h_pos_ps, h.h_pos_ps, "{key:?} repeat {repeat}");
             assert_eq!(t, h);
@@ -636,22 +768,38 @@ fn focus_row_power_up_is_ch1() {
 #[test]
 fn focus_row_channel_key() {
     for from in [Focus::Horizontal, Focus::Trigger, Focus::Cursor, Focus::Fft, Focus::Channel(1)] {
-        assert_eq!(fs(from).after(FocusEvent::ChannelKey(0)).focus(), Focus::Channel(0), "CH1 from {from:?}");
-        assert_eq!(fs(from).after(FocusEvent::ChannelKey(1)).focus(), Focus::Channel(1), "CH2 from {from:?}");
+        assert_eq!(
+            fs(from).after(FocusEvent::ChannelKey(0)).focus(),
+            Focus::Channel(0),
+            "CH1 from {from:?}"
+        );
+        assert_eq!(
+            fs(from).after(FocusEvent::ChannelKey(1)).focus(),
+            Focus::Channel(1),
+            "CH2 from {from:?}"
+        );
     }
 }
 
 #[test]
 fn focus_row_hor_key() {
     for from in [Focus::Channel(1), Focus::Trigger, Focus::Cursor, Focus::Fft] {
-        assert_eq!(fs(from).after(FocusEvent::HorKey).focus(), Focus::Horizontal, "HOR from {from:?}");
+        assert_eq!(
+            fs(from).after(FocusEvent::HorKey).focus(),
+            Focus::Horizontal,
+            "HOR from {from:?}"
+        );
     }
 }
 
 #[test]
 fn focus_row_trig_key() {
     for from in [Focus::Channel(1), Focus::Horizontal, Focus::Cursor, Focus::Fft] {
-        assert_eq!(fs(from).after(FocusEvent::TrigKey).focus(), Focus::Trigger, "TRIG from {from:?}");
+        assert_eq!(
+            fs(from).after(FocusEvent::TrigKey).focus(),
+            Focus::Trigger,
+            "TRIG from {from:?}"
+        );
     }
 }
 
@@ -668,23 +816,40 @@ fn focus_row_cursor_menu_opened_with_type_not_none() {
 fn focus_row_cursor_type_set_not_none() {
     let s = fs(Focus::Horizontal).after(FocusEvent::CursorTypeSet { type_on: true });
     assert_eq!(s.focus(), Focus::Cursor);
-    assert_eq!(s.after(FocusEvent::CursorTypeSet { type_on: true }), s, "Type CH1 V -> Time: stays CURSOR, same before");
+    assert_eq!(
+        s.after(FocusEvent::CursorTypeSet { type_on: true }),
+        s,
+        "Type CH1 V -> Time: stays CURSOR, same before"
+    );
 }
 
 #[test]
 fn focus_row_cursor_type_none_returns_to_the_focus_before() {
     for before in [Focus::Channel(1), Focus::Horizontal, Focus::Trigger] {
         let s = fs(before).after(FocusEvent::CursorTypeSet { type_on: true });
-        assert_eq!(s.after(FocusEvent::CursorTypeSet { type_on: false }).focus(), before, "before {before:?}");
+        assert_eq!(
+            s.after(FocusEvent::CursorTypeSet { type_on: false }).focus(),
+            before,
+            "before {before:?}"
+        );
     }
     // Type None while the focus is not CURSOR: unchanged
-    assert_eq!(fs(Focus::Trigger).after(FocusEvent::CursorTypeSet { type_on: false }).focus(), Focus::Trigger);
+    assert_eq!(
+        fs(Focus::Trigger).after(FocusEvent::CursorTypeSet { type_on: false }).focus(),
+        Focus::Trigger
+    );
 }
 
 #[test]
 fn focus_row_fft_menu_opened_while_fft_on() {
-    assert_eq!(fs(Focus::Channel(0)).after(FocusEvent::FftMenuOpened { fft_on: true }).focus(), Focus::Fft);
-    assert_eq!(fs(Focus::Channel(0)).after(FocusEvent::FftMenuOpened { fft_on: false }).focus(), Focus::Channel(0));
+    assert_eq!(
+        fs(Focus::Channel(0)).after(FocusEvent::FftMenuOpened { fft_on: true }).focus(),
+        Focus::Fft
+    );
+    assert_eq!(
+        fs(Focus::Channel(0)).after(FocusEvent::FftMenuOpened { fft_on: false }).focus(),
+        Focus::Channel(0)
+    );
 }
 
 #[test]
@@ -698,7 +863,11 @@ fn focus_row_fft_off_returns_to_the_focus_before() {
         let s = fs(before).after(FocusEvent::FftSwitched(true));
         assert_eq!(s.after(FocusEvent::FftSwitched(false)).focus(), before, "before {before:?}");
     }
-    assert_eq!(fs(Focus::Trigger).after(FocusEvent::FftSwitched(false)).focus(), Focus::Trigger, "Off while not FFT");
+    assert_eq!(
+        fs(Focus::Trigger).after(FocusEvent::FftSwitched(false)).focus(),
+        Focus::Trigger,
+        "Off while not FFT"
+    );
 }
 
 /// FFT on, Cursor Type on (before = FFT), FFT off, Type None must not return to the FFT focus.
@@ -812,7 +981,9 @@ fn fft_16k_view_gives_depth_s16k_and_sample_mode() {
             None
         }
     }
-    for (size, depth) in [(fpgamap::fft::Size::K16, Depth::S16K), (fpgamap::fft::Size::K8, Depth::S8K)] {
+    for (size, depth) in
+        [(fpgamap::fft::Size::K16, Depth::S16K), (fpgamap::fft::Size::K8, Depth::S8K)]
+    {
         let view = View(Some(Fft { on: true, size, ..Fft::default() }));
         let mut c = menu_choices(&fpgamap::user::UserSettings::new(), &view);
         c.mode = AcqMode::Peak;
@@ -843,7 +1014,11 @@ fn fft_up_down_chord_in_linear_leaves_a_trace() {
         assert!(fft_arrow(&mut f, Arrow::Up, 0));
         assert!(fft_ref_to_default(&mut f));
         assert_eq!(f.ref_code, f.default_ref(), "{win:?}");
-        assert_eq!(f.ref_code, Fft { window: win, ..Fft::default() }.with_unit(true).ref_code, "{win:?}: the with_unit default");
+        assert_eq!(
+            f.ref_code,
+            Fft { window: win, ..Fft::default() }.with_unit(true).ref_code,
+            "{win:?}: the with_unit default"
+        );
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");
         let zero = fft::ZERO_DBFS_CODE as i32;
         let (tone, floor) = (row(zero - 64 * 2, &f), row(zero - 64 * 12, &f)); // -6 dBFS tone, -36 dBFS floor

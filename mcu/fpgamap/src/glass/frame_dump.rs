@@ -19,15 +19,15 @@
 //!   `FRAME abort <row>`  the host took no bytes (fw: 500 ms, 3 s summed); row = the F row being sent
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
-use crate::spans::{Span, SPAN_COLS};
+use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::lines::{self, dec3, hex_value, trim_end, Out, HEX};
+use crate::glass::lines::{self, HEX, Out, dec3, hex_value, trim_end};
 #[cfg(any(test, feature = "host-collect"))]
 mod collect;
+use crate::glass::WIDTH;
+pub use crate::glass::lines::END_MAX;
 #[cfg(any(test, feature = "host-collect"))]
 pub use collect::*;
-pub use crate::glass::lines::END_MAX;
-use crate::glass::WIDTH;
 
 /// Bytes of one `F` line: "F yyy " + 320 digits + CR LF.
 pub const ROW_MAX: usize = 6 + WIDTH + 2;
@@ -57,13 +57,23 @@ pub fn row(code_at: &dyn Fn(usize) -> u8, y: usize, out: &mut [u8; ROW_MAX]) -> 
 /// Format `S` line `part` (0..SPAN_LINES) of channel `ch` (0 = CH1, 1 = CH2; printed 1-based) into `out`; returns the
 /// line length (always `SPAN_MAX`).
 #[inline(never)]
-pub fn span_line(spans: &[[Span; SPAN_COLS]; 2], ch: usize, part: usize, out: &mut [u8; SPAN_MAX]) -> usize {
+pub fn span_line(
+    spans: &[[Span; SPAN_COLS]; 2],
+    ch: usize,
+    part: usize,
+    out: &mut [u8; SPAN_MAX],
+) -> usize {
     lane_line(&spans[ch], ch, part, out)
 }
 
 /// `S` line `part` of span lane `lane` (0..=2, printed 1-based: `S 3` = lane 2) from that
 /// lane's spans; the format of `span_line`.
-pub fn lane_line(spans: &[Span; SPAN_COLS], lane: usize, part: usize, out: &mut [u8; SPAN_MAX]) -> usize {
+pub fn lane_line(
+    spans: &[Span; SPAN_COLS],
+    lane: usize,
+    part: usize,
+    out: &mut [u8; SPAN_MAX],
+) -> usize {
     let col0 = part * SPAN_LINE_COLS;
     out[..2].copy_from_slice(b"S ");
     out[2] = b'1' + lane as u8;
@@ -73,7 +83,12 @@ pub fn lane_line(spans: &[Span; SPAN_COLS], lane: usize, part: usize, out: &mut 
     for (k, s) in spans[col0..col0 + SPAN_LINE_COLS].iter().enumerate() {
         let o = &mut out[8 + 4 * k..12 + 4 * k];
         let (t, b) = (s.top as u8, s.bottom as u8);
-        o.copy_from_slice(&[HEX[(t >> 4) as usize], HEX[(t & 15) as usize], HEX[(b >> 4) as usize], HEX[(b & 15) as usize]]);
+        o.copy_from_slice(&[
+            HEX[(t >> 4) as usize],
+            HEX[(t & 15) as usize],
+            HEX[(b >> 4) as usize],
+            HEX[(b & 15) as usize],
+        ]);
     }
     out[SPAN_MAX - 2..].copy_from_slice(b"\r\n");
     SPAN_MAX

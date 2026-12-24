@@ -2,8 +2,8 @@
 //! wins), reads a numeric argument of a DEC row itself and hands the command code to `build`, one arm per code.
 //! The command forms and replies are documented on the `Action` variants in lib.rs.
 
-use super::*;
 use super::args::*;
+use super::*;
 
 mod table;
 use table::*;
@@ -38,7 +38,10 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
             err = &g[at + 1..at + 1 + elen];
             at += 1 + elen;
             if kind == DEC {
-                range = (u32::from_le_bytes([g[at], g[at + 1], 0, 0]), u32::from_le_bytes([g[at + 2], g[at + 3], g[at + 4], 0]));
+                range = (
+                    u32::from_le_bytes([g[at], g[at + 1], 0, 0]),
+                    u32::from_le_bytes([g[at + 2], g[at + 3], g[at + 4], 0]),
+                );
                 at += 5;
             }
         }
@@ -73,7 +76,10 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
 fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Action) -> Step {
     *out = match code {
         ID => Action::reply_with(|l| {
-            let _ = l.put(lit!(b"ID Re:OWON HDS307S ")).and_then(|_| l.write_str(VERSION)).and_then(|_| l.put(lit!(b"\r\n")));
+            let _ = l
+                .put(lit!(b"ID Re:OWON HDS307S "))
+                .and_then(|_| l.write_str(VERSION))
+                .and_then(|_| l.put(lit!(b"\r\n")));
         }),
         STAT => Action::reply_with(|l| stat(l)),
         FLAG => Action::Device(DeviceCmd::Flag),
@@ -99,7 +105,12 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             let Some(i) = arg.iter().position(|&b| b == b' ') else { return Step::Refuse };
             let data = &arg[i + 1..];
             match hex(&arg[..i]) {
-                Some(a) if !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * S1W_MAX && data.iter().all(u8::is_ascii_hexdigit) => {
+                Some(a)
+                    if !data.is_empty()
+                        && data.len() % 2 == 0
+                        && data.len() <= 2 * S1W_MAX
+                        && data.iter().all(u8::is_ascii_hexdigit) =>
+                {
                     Action::Flash(FlashCmd::Spi1Write(a))
                 }
                 _ => return Step::Refuse,
@@ -149,7 +160,9 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         REG => {
             let mut w = Words::strict(arg);
             match (w.next().and_then(dec), w.tail().and_then(dec)) {
-                (Some(r), Some(v)) if r < 256 && v < 65536 => Action::Probe(ProbeCmd::RegWrite(r as u8, v as u16)),
+                (Some(r), Some(v)) if r < 256 && v < 65536 => {
+                    Action::Probe(ProbeCmd::RegWrite(r as u8, v as u16))
+                }
                 _ => return Step::Refuse,
             }
         }
@@ -268,10 +281,15 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         #[cfg(feature = "debug-deep")]
         SCAL_HALF => {
             let mut w = Words::strict(arg);
-            match (w.next().and_then(channel), w.num(scope_core::fe::RANGE_MIN as u32, scope_core::fe::RANGE_MAX as u32)) {
+            match (
+                w.next().and_then(channel),
+                w.num(scope_core::fe::RANGE_MIN as u32, scope_core::fe::RANGE_MAX as u32),
+            ) {
                 (Some(ch), Some(range)) => match w.next() {
                     None => Action::Selfcal(SelfcalCmd::HalfProbe { ch, range: range as u8 }),
-                    Some(t) if t.eq_ignore_ascii_case(SWEEP_WORD) && w.end() => Action::Selfcal(SelfcalCmd::HalfSweep { ch, range: range as u8 }),
+                    Some(t) if t.eq_ignore_ascii_case(SWEEP_WORD) && w.end() => {
+                        Action::Selfcal(SelfcalCmd::HalfSweep { ch, range: range as u8 })
+                    }
                     _ => return Step::Refuse,
                 },
                 _ => return Step::Refuse,
@@ -322,7 +340,9 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             let mut w = Words::strict(arg);
             match (w.next().and_then(channel), w.next(), w.next(), w.next()) {
                 (Some(c), None, ..) => Action::Shadow(ShadowCmd::ShadowMeas(c)),
-                (Some(c), Some(st), Some([p @ (b'0' | b'1')]), None) if st == lit!(b"stats") => Action::Shadow(ShadowCmd::ShadowMeasStats(c, p - b'0')),
+                (Some(c), Some(st), Some([p @ (b'0' | b'1')]), None) if st == lit!(b"stats") => {
+                    Action::Shadow(ShadowCmd::ShadowMeasStats(c, p - b'0'))
+                }
                 _ => return Step::Next,
             }
         }
@@ -333,12 +353,18 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             let what = match (it.next(), it.next().map(dec)) {
                 (Some(h), None) if h == lit!(b"H") => Some(Dump::Header),
                 (Some(w), None) if w == lit!(b"W") => Some(Dump::Written),
-                (Some(r), Some(Some(p @ 0..=DUMP_PAGES_MAX))) if r == lit!(b"R") => Some(Dump::Record(p as u16)),
-                (Some(d), Some(Some(p @ 0..=DUMP_PAGES_MAX))) if d == lit!(b"D") => Some(Dump::Display(p as u16)),
+                (Some(r), Some(Some(p @ 0..=DUMP_PAGES_MAX))) if r == lit!(b"R") => {
+                    Some(Dump::Record(p as u16))
+                }
+                (Some(d), Some(Some(p @ 0..=DUMP_PAGES_MAX))) if d == lit!(b"D") => {
+                    Some(Dump::Display(p as u16))
+                }
                 _ => None,
             };
             match (lane, what, it.end()) {
-                (Some(lane), Some(what), true) => Action::Record(RecordCmd::RecordDump { lane, what }),
+                (Some(lane), Some(what), true) => {
+                    Action::Record(RecordCmd::RecordDump { lane, what })
+                }
                 _ => return Step::Refuse,
             }
         }
@@ -353,7 +379,9 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             };
             let reps = it.next().and_then(dec);
             match (lanes, reps, it.end()) {
-                (Some(lanes), Some(r @ 1..=4), true) => Action::Record(RecordCmd::RecordTakes { lanes, reps: r as u8 }),
+                (Some(lanes), Some(r @ 1..=4), true) => {
+                    Action::Record(RecordCmd::RecordTakes { lanes, reps: r as u8 })
+                }
                 _ => return Step::Refuse,
             }
         }
@@ -363,7 +391,9 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             let sector = it.next().and_then(dec);
             let page = it.next().and_then(dec);
             match (sector, page, it.end()) {
-                (Some(s), Some(p), true) if s < SREAD_SECTORS && p < SREAD_PAGES => Action::Flash(FlashCmd::SectorRead { sector: s as u16, page: p as u8 }),
+                (Some(s), Some(p), true) if s < SREAD_SECTORS && p < SREAD_PAGES => {
+                    Action::Flash(FlashCmd::SectorRead { sector: s as u16, page: p as u8 })
+                }
                 _ => return Step::Refuse,
             }
         }
@@ -419,7 +449,9 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
 
 /// `KEY <name> HOLD <ms>` -> (name, ms text); `rest` = the line after `KEY `.
 pub(crate) fn hold_split(rest: &[u8]) -> Option<(&[u8], &[u8])> {
-    let at = rest.windows(6).position(|w| w[0] == b' ' && w[1..5].eq_ignore_ascii_case(lit!(b"HOLD")) && w[5] == b' ')?;
+    let at = rest.windows(6).position(|w| {
+        w[0] == b' ' && w[1..5].eq_ignore_ascii_case(lit!(b"HOLD")) && w[5] == b' '
+    })?;
     Some((&rest[..at], &rest[at + 6..]))
 }
 

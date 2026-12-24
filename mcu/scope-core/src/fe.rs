@@ -6,7 +6,6 @@
 //! other group's gain and trim come from `Cal::halves`, or from the record's skew and trims.
 //! Otherwise each group has its own channel's values; with GND coupling its gain is 1.0.
 
-
 /// Screen pixels per vertical division.
 pub const PX_PER_DIV: i32 = 25;
 
@@ -23,8 +22,8 @@ pub const RANGES: usize = (RANGE_MAX - RANGE_MIN + 1) as usize;
 
 /// V/div in uV per range index.
 pub const VDIV_UV: [u32; 16] = [
-    5_000, 5_000, 5_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000,
-    10_000_000, 10_000_000, 10_000_000,
+    5_000, 5_000, 5_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000,
+    2_000_000, 5_000_000, 10_000_000, 10_000_000, 10_000_000,
 ];
 
 /// V/div in uV at the BNC of `range` (an index past the table clamps to the last entry).
@@ -50,8 +49,21 @@ const fn rb(atten: u8, gain_code: u8, trig_hyst: u8) -> RangeBits {
 
 /// Indexed by range 0..=14.
 pub const RANGE_BITS: [RangeBits; 15] = [
-    rb(0, 3, 100), rb(0, 3, 50), rb(0, 3, 20), rb(0, 3, 6), rb(0, 3, 6), rb(0, 0, 6), rb(0, 2, 6), rb(0, 6, 6),
-    rb(0, 4, 6), rb(1, 3, 6), rb(1, 0, 6), rb(1, 1, 6), rb(1, 6, 6), rb(1, 4, 6), rb(1, 1, 6),
+    rb(0, 3, 100),
+    rb(0, 3, 50),
+    rb(0, 3, 20),
+    rb(0, 3, 6),
+    rb(0, 3, 6),
+    rb(0, 0, 6),
+    rb(0, 2, 6),
+    rb(0, 6, 6),
+    rb(0, 4, 6),
+    rb(1, 3, 6),
+    rb(1, 0, 6),
+    rb(1, 1, 6),
+    rb(1, 6, 6),
+    rb(1, 4, 6),
+    rb(1, 1, 6),
 ];
 
 /// Input coupling; `from_setting` takes the value of the channel setting.
@@ -236,7 +248,14 @@ impl Cal {
             return None;
         }
         let u = |o: usize| u16::from_le_bytes([rec[o - shift], rec[o - shift + 1]]);
-        let i = |o: usize| i32::from_le_bytes([rec[o - shift], rec[o - shift + 1], rec[o - shift + 2], rec[o - shift + 3]]);
+        let i = |o: usize| {
+            i32::from_le_bytes([
+                rec[o - shift],
+                rec[o - shift + 1],
+                rec[o - shift + 2],
+                rec[o - shift + 3],
+            ])
+        };
         let table = |base: usize| {
             let mut t = [[0u16; 16]; 2];
             for (ch, row) in t.iter_mut().enumerate() {
@@ -254,7 +273,8 @@ impl Cal {
         if !pwm.contains(&f4) || !pwm.contains(&fc) {
             return None; // a band ref outside the PWM period (erased flash reads -1)
         }
-        let zero = (-GenOff::F0_MV).wrapping_mul(fc.wrapping_sub(f4)) / (GenOff::F8_MV - GenOff::F0_MV);
+        let zero =
+            (-GenOff::F0_MV).wrapping_mul(fc.wrapping_sub(f4)) / (GenOff::F8_MV - GenOff::F0_MV);
         let cal = Cal {
             dac_lo: table(OFS_DAC_LO),
             dac_hi: table(OFS_DAC_HI),
@@ -286,7 +306,10 @@ impl Cal {
         (0..2).all(|c| {
             (RANGE_MIN as usize..=RANGE_MAX as usize).all(|r| {
                 let (lo, hi, g) = (self.dac_lo[c][r], self.dac_hi[c][r], self.gain[c][r]);
-                lo <= OFFSET_DAC_MAX && hi <= OFFSET_DAC_MAX && lo != hi && (1..=0x7FFF).contains(&g)
+                lo <= OFFSET_DAC_MAX
+                    && hi <= OFFSET_DAC_MAX
+                    && lo != hi
+                    && (1..=0x7FFF).contains(&g)
             })
         })
     }
@@ -333,11 +356,7 @@ fn sext(v: u32, bits: u32) -> i32 {
 
 /// Symmetric clamp pair: the smaller magnitude wins for both signs.
 fn symmetric(hi: i32, lo: i32) -> (i32, i32) {
-    if hi.abs() > lo.abs() {
-        (-lo, lo)
-    } else {
-        (hi, -hi)
-    }
+    if hi.abs() > lo.abs() { (-lo, lo) } else { (hi, -hi) }
 }
 
 /// Signed 16-bit wrap.
@@ -365,7 +384,9 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
         // division is exact and the centre term 0, so the end points lo / hi are unchanged.
         let mid = 2 * (POS_SPAN - pos(c).abs()) * cal.mid[c][r - RANGE_MIN as usize] as i32;
-        let step = crate::num::div_round(((pos(c) + POS_SPAN) * span + mid) as i64, (2 * POS_SPAN) as i64) as i32;
+        let step =
+            crate::num::div_round(((pos(c) + POS_SPAN) * span + mid) as i64, (2 * POS_SPAN) as i64)
+                as i32;
         fe.offset[c] = s16(step + lo) as u16;
         // Both groups follow the single active channel; otherwise each group its own channel.
         let src = solo.unwrap_or(c);
@@ -422,7 +443,8 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         }
         None => {
             for c in 0..2 {
-                fe.gain[c] = if ch[c].coupling == Coupling::Gnd { 0x400 } else { cal.gain[c][range(c)] };
+                fe.gain[c] =
+                    if ch[c].coupling == Coupling::Gnd { 0x400 } else { cal.gain[c][range(c)] };
             }
         }
     }
@@ -439,7 +461,12 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
 impl Fe {
     /// Clean FE_CHn word (FrontEnd); bandwidth limit = the caller's setting.
     pub fn front_end_word(&self, c: usize, bw_limit: bool) -> FrontEnd {
-        FrontEnd { coupling: self.coupling_code[c], atten: self.atten[c] == 1, bw_limit, gain: self.gain_code[c] }
+        FrontEnd {
+            coupling: self.coupling_code[c],
+            atten: self.atten[c] == 1,
+            bw_limit,
+            gain: self.gain_code[c],
+        }
     }
 
     /// Clamp rows of the FPGA: the clamp precomputed in the pad domain, per ADC group: over_thr =
@@ -454,7 +481,8 @@ impl Fe {
             let (hi, lo) = (sext(self.clamp_hi[g] as u32, 9), sext(self.clamp_lo[g] as u32, 9));
             r.over_thr[g] = ((hi.min(127) - ofs) as u16) & 0x3FF;
             r.under_thr[g] = ((lo.max(-128) - ofs) as u16) & 0x3FF;
-            r.clamp_vals[g] = ((hi.clamp(-128, 127) as u8 as u16) << 8) | lo.clamp(-128, 127) as u8 as u16;
+            r.clamp_vals[g] =
+                ((hi.clamp(-128, 127) as u8 as u16) << 8) | lo.clamp(-128, 127) as u8 as u16;
         }
         r
     }
@@ -464,13 +492,14 @@ impl Fe {
 mod tests {
     use super::*;
 
-    use crate::test_record::{device_table, TABLE};
+    use crate::test_record::{TABLE, device_table};
     use recorded::recorded;
 
     #[test]
     fn pos_zero_is_mid_dac_and_ends_hit_lo_hi() {
         let cal = Cal::parse(TABLE).unwrap();
-        let mut ch = [Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false }; 2];
+        let mut ch =
+            [Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false }; 2];
         ch[1].on = false;
         let (lo, hi) = (cal.dac_lo[0][10] as i32, cal.dac_hi[0][10] as i32);
         assert_eq!(front_end(&cal, &ch).offset[0] as i32, lo + (hi - lo) / 2);
@@ -490,9 +519,16 @@ mod tests {
             let cal = Cal::parse(rec).unwrap();
             for r in RANGE_MIN..=RANGE_MAX {
                 for c in 0..2 {
-                    let (lo, span) = (cal.dac_lo[c][r as usize] as i64, cal.dac_span(c, r as usize));
+                    let (lo, span) =
+                        (cal.dac_lo[c][r as usize] as i64, cal.dac_span(c, r as usize));
                     let word = |pos: i32, invert: bool| {
-                        let mut ch = [Channel { on: false, coupling: Coupling::Dc, range: r, pos: 0, invert: false }; 2];
+                        let mut ch = [Channel {
+                            on: false,
+                            coupling: Coupling::Dc,
+                            range: r,
+                            pos: 0,
+                            invert: false,
+                        }; 2];
                         ch[c] = Channel { on: true, pos, invert, ..ch[c] };
                         front_end(&cal, &ch).offset[c] as i64
                     };
@@ -503,7 +539,11 @@ mod tests {
                         let (n, d) = ((pos + POS_SPAN) as i64 * span, 2 * POS_SPAN as i64);
                         let want = ((2 * n + n.signum() * d) / (2 * d) + lo) as i16 as u16 as i64;
                         assert_eq!(word(pos, false), want, "r {r} c {c} pos {pos}");
-                        assert_eq!(word(pos, true), word(-pos, false), "inverted at pos = plain at -pos");
+                        assert_eq!(
+                            word(pos, true),
+                            word(-pos, false),
+                            "inverted at pos = plain at -pos"
+                        );
                         halves += (2 * n.abs() % (2 * d) == d) as u32;
                         off_by_one += ((n / d + lo) as i16 as u16 as i64 != want) as u32;
                     }
@@ -522,7 +562,10 @@ mod tests {
         let hi = u16::from_le_bytes([rec[at], rec[at + 1]]);
         rec[at..at + 2].copy_from_slice(&(hi + 1).to_le_bytes());
         let (halves, off_by_one) = check_offset_words(&rec);
-        assert!(halves > 0 && off_by_one > 0, "halves {halves} off_by_one {off_by_one}: the test sees the rounding");
+        assert!(
+            halves > 0 && off_by_one > 0,
+            "halves {halves} off_by_one {off_by_one}: the test sees the rounding"
+        );
     }
 
     /// The same on the instrument's record.
@@ -530,7 +573,10 @@ mod tests {
     #[test]
     fn offset_word_is_the_nearest_dac_code_on_the_instruments_record() {
         let (halves, off_by_one) = check_offset_words(&device_table());
-        assert!(halves > 0 && off_by_one > 0, "halves {halves} off_by_one {off_by_one}: the test sees the rounding");
+        assert!(
+            halves > 0 && off_by_one > 0,
+            "halves {halves} off_by_one {off_by_one}: the test sees the rounding"
+        );
     }
 
     /// Position 0 with an odd span: the nearest code (the half-way case rounds away from zero, so up for a rising
@@ -557,7 +603,6 @@ mod tests {
         let at = |pos| front_end(&cal, &[Channel { pos, ..ch[0] }, ch[1]]).offset[0];
         assert_eq!((at(-30), at(-20), at(-16), at(0)), (1, 1, 2, 2));
     }
-
 
     /// The instrument's two copies of its record agree.
     #[recorded("../../work/testdata/calib_master.bin", "testdata/TABLE.BIN")]
@@ -586,7 +631,8 @@ mod tests {
         let master = |t: &[u8]| Cal::parse_master(&t[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]);
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
         let (r10, r4, r13) = (2 * 10, 2 * 4, 2 * 13);
-        let mut bad: Vec<(&str, Vec<u8>)> = vec![("all 0xFF", vec![0xFF; TABLE.len()]), ("all 0x00", vec![0; TABLE.len()])];
+        let mut bad: Vec<(&str, Vec<u8>)> =
+            vec![("all 0xFF", vec![0xFF; TABLE.len()]), ("all 0x00", vec![0; TABLE.len()])];
         for (what, ofs, v) in [
             ("gain 0xFFFF", OFS_GAIN + r10, 0xFFFF),
             ("gain 0", OFS_GAIN + 32 + r4, 0),
@@ -604,9 +650,12 @@ mod tests {
             }
             bad.push((what, t));
         }
-        for (what, ofs) in [("gen F4 0xFFFFFFFF", OFS_GEN_F4), ("gen FC above the PWM period", OFS_GEN_FC)] {
+        for (what, ofs) in
+            [("gen F4 0xFFFFFFFF", OFS_GEN_F4), ("gen FC above the PWM period", OFS_GEN_FC)]
+        {
             let mut t = TABLE.to_vec();
-            t[ofs..ofs + 4].copy_from_slice(&(if ofs == OFS_GEN_F4 { -1i32 } else { 12500 }).to_le_bytes());
+            t[ofs..ofs + 4]
+                .copy_from_slice(&(if ofs == OFS_GEN_F4 { -1i32 } else { 12500 }).to_le_bytes());
             bad.push((what, t));
         }
         for (what, t) in &bad {
@@ -635,7 +684,10 @@ mod tests {
         assert_eq!(VDIV_UV[10], 1_000_000);
         assert_eq!(VDIV_UV[RANGE_MAX as usize], 10_000_000);
         assert_eq!(RANGE_BITS[10], rb(1, 0, 6));
-        assert_eq!((RANGE_MIN..=RANGE_MAX).filter(|&r| RANGE_BITS[r as usize].atten == 1).count(), 5);
+        assert_eq!(
+            (RANGE_MIN..=RANGE_MAX).filter(|&r| RANGE_BITS[r as usize].atten == 1).count(),
+            5
+        );
     }
 
     /// The measured match of the other ADC group replaces the record's skew and trims (CH1 solo: group B, CH2 solo: group A),
@@ -651,18 +703,46 @@ mod tests {
         for pos in [-75, 0, 75] {
             for invert in [false, true] {
                 let sign = if invert { -1 } else { 1 };
-                let ch = |c: usize| Channel { on: true, coupling: Coupling::Dc, range: 10, pos: if c == 0 { pos } else { -pos }, invert };
+                let ch = |c: usize| Channel {
+                    on: true,
+                    coupling: Coupling::Dc,
+                    range: 10,
+                    pos: if c == 0 { pos } else { -pos },
+                    invert,
+                };
                 let off = |c: usize| Channel { on: false, ..ch(c) };
                 let fe = front_end(&cal, &[ch(0), off(1)]);
-                assert_eq!((fe.gain, fe.adc_ofs), (w([768 * sign, 754 * sign]), w([0, 2])), "CH1 {pos} {invert}");
-                assert_eq!((fe.clamp_hi, fe.clamp_lo), (w([123, 125]), w([-123, -125])), "CH1 {pos} {invert}");
+                assert_eq!(
+                    (fe.gain, fe.adc_ofs),
+                    (w([768 * sign, 754 * sign]), w([0, 2])),
+                    "CH1 {pos} {invert}"
+                );
+                assert_eq!(
+                    (fe.clamp_hi, fe.clamp_lo),
+                    (w([123, 125]), w([-123, -125])),
+                    "CH1 {pos} {invert}"
+                );
                 let fe = front_end(&cal, &[off(0), ch(1)]);
-                assert_eq!((fe.gain, fe.adc_ofs), (w([652 * sign, 640 * sign]), w([-3, 0])), "CH2 {pos} {invert}");
-                assert_eq!((fe.clamp_hi, fe.clamp_lo), (w([122, 124]), w([-122, -124])), "CH2 {pos} {invert}");
+                assert_eq!(
+                    (fe.gain, fe.adc_ofs),
+                    (w([652 * sign, 640 * sign]), w([-3, 0])),
+                    "CH2 {pos} {invert}"
+                );
+                assert_eq!(
+                    (fe.clamp_hi, fe.clamp_lo),
+                    (w([122, 124]), w([-122, -124])),
+                    "CH2 {pos} {invert}"
+                );
             }
         }
         // Two channels on: each group its own channel, the match is not used.
-        let both = [0, 1].map(|_| Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 20, invert: false });
+        let both = [0, 1].map(|_| Channel {
+            on: true,
+            coupling: Coupling::Dc,
+            range: 10,
+            pos: 20,
+            invert: false,
+        });
         let plain = Cal { halves: [HalfMatch::NOT_MEASURED; 2], ..cal.clone() };
         assert_eq!(front_end(&cal, &both), front_end(&plain, &both));
     }
@@ -671,12 +751,24 @@ mod tests {
     #[test]
     fn probe_and_sum_words() {
         let mut cal = Cal::parse(TABLE).unwrap();
-        for (halves, other) in [(HalfMatch::PROBE, -0x400_i32), (HalfMatch::SUM, 0x400), (HalfMatch::SKEW, -922)] {
+        for (halves, other) in
+            [(HalfMatch::PROBE, -0x400_i32), (HalfMatch::SUM, 0x400), (HalfMatch::SKEW, -922)]
+        {
             cal.halves = [halves; 2];
             for s in 0..2 {
-                let ch = |c: usize| Channel { on: c == s, coupling: Coupling::Dc, range: 10, pos: 10, invert: false };
+                let ch = |c: usize| Channel {
+                    on: c == s,
+                    coupling: Coupling::Dc,
+                    range: 10,
+                    pos: 10,
+                    invert: false,
+                };
                 let fe = front_end(&cal, &[ch(0), ch(1)]);
-                assert_eq!((fe.gain[s], fe.gain[1 - s]), (0x400, other as u16), "{halves:?} ch {s}");
+                assert_eq!(
+                    (fe.gain[s], fe.gain[1 - s]),
+                    (0x400, other as u16),
+                    "{halves:?} ch {s}"
+                );
             }
         }
     }
@@ -704,14 +796,14 @@ mod tests {
         let rows: [(usize, i32, [i16; 2], i16, [i16; 2]); 8] = [
             // CH1 solo: gain [768, 768 + 5]
             (0, -75, [0, -3], 124, [768, 773]), // |0| -> t = -3 = c0; hi 130 -> 127, lo -124 -> pair 124
-            (0, 75, [0, 9], 118, [768, 773]),   // 150 x 12 / 2 / 75 = 12 -> t = 9 = c8; hi 118, lo -136 -> -127 -> 118
-            (0, 0, [0, 3], 124, [768, 773]),    // 75 x 12 / 2 / 75 = 6 -> t = 3 = midpoint; hi 124, lo -130 -> -127 -> 124
+            (0, 75, [0, 9], 118, [768, 773]), // 150 x 12 / 2 / 75 = 12 -> t = 9 = c8; hi 118, lo -136 -> -127 -> 118
+            (0, 0, [0, 3], 124, [768, 773]), // 75 x 12 / 2 / 75 = 6 -> t = 3 = midpoint; hi 124, lo -130 -> -127 -> 124
             (0, -50, [0, -1], 126, [768, 773]), // 25 x 12 / 2 / 75 = 2 -> t = -1; hi 128 -> 127, lo -126 -> 126
-            (0, 50, [0, 7], 120, [768, 773]),   // 125 x 12 / 2 / 75 = 10 -> t = 7; hi 120, lo -134 -> -127 -> 120
+            (0, 50, [0, 7], 120, [768, 773]), // 125 x 12 / 2 / 75 = 10 -> t = 7; hi 120, lo -134 -> -127 -> 120
             // CH2 solo: gain [640 - 5, 640]
-            (1, -75, [3, 0], 124, [635, 640]),  // t = -3 -> adc_ofs A = 3; hi 124, lo -130 -> -127 -> 124
-            (1, 75, [-9, 0], 118, [635, 640]),  // t = 9 -> A = -9; hi 136 -> 127, lo -118 -> 118
-            (1, 0, [-3, 0], 124, [635, 640]),   // t = 3 -> A = -3; hi 130 -> 127, lo -124 -> 124
+            (1, -75, [3, 0], 124, [635, 640]), // t = -3 -> adc_ofs A = 3; hi 124, lo -130 -> -127 -> 124
+            (1, 75, [-9, 0], 118, [635, 640]), // t = 9 -> A = -9; hi 136 -> 127, lo -118 -> 118
+            (1, 0, [-3, 0], 124, [635, 640]),  // t = 3 -> A = -3; hi 130 -> 127, lo -124 -> 124
         ];
         for (solo, pos, adc_ofs, clamp, gain) in rows {
             let ch: [Channel; 2] = core::array::from_fn(|c| Channel {
@@ -747,7 +839,10 @@ mod tests {
     /// `trimmed` = the code of `want` moved by -15.
     fn gen_off(table: &[u8], want: GenOff, trimmed: u16) {
         assert_eq!(Cal::parse(table).unwrap().gen_off, want);
-        assert_eq!(Cal::parse_master(&table[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off, want);
+        assert_eq!(
+            Cal::parse_master(&table[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off,
+            want
+        );
         // Another line (F4 9000, FC 4000): 1000 * -5000 / 2000 + 9000 = 6500; odd span truncates like C (toward 0).
         let mut r = table.to_vec();
         r[OFS_GEN_F4..OFS_GEN_F4 + 4].copy_from_slice(&9000i32.to_le_bytes());
@@ -766,7 +861,6 @@ mod tests {
         assert_eq!(want.trimmed(-0x10000).band_ref, 0);
         assert_eq!(want.trimmed(0x10000).band_ref, 0xFFFF);
     }
-
 }
 
 #[cfg(test)]
@@ -793,7 +887,8 @@ mod k5_tests {
     /// Every pad and ofs, hi/lo over the 9-bit row range edges + a stride (lo <= hi: the only fw values): v3 == two-step.
     #[test]
     fn v3_rows_match_two_step_clamp() {
-        let mut lim: Vec<i32> = vec![-256, -255, -200, -129, -128, -127, -126, -1, 0, 1, 126, 127, 128, 129, 200, 255];
+        let mut lim: Vec<i32> =
+            vec![-256, -255, -200, -129, -128, -127, -126, -1, 0, 1, 126, 127, 128, 129, 200, 255];
         lim.extend((-256..256).step_by(17));
         let mut n = 0u64;
         for ofs in -128..=127 {
@@ -809,7 +904,11 @@ mod k5_tests {
                     for pad in -128..=127 {
                         let want = two_step_clamp(pad, ofs, hi, lo);
                         for g in 0..2 {
-                            assert_eq!(v3_clamp(pad, ofs, &r, g), want, "pad {pad} ofs {ofs} hi {hi} lo {lo} g {g}");
+                            assert_eq!(
+                                v3_clamp(pad, ofs, &r, g),
+                                want,
+                                "pad {pad} ofs {ofs} hi {hi} lo {lo} g {g}"
+                            );
                         }
                         n += 1;
                     }
@@ -822,7 +921,12 @@ mod k5_tests {
     /// The rows the fw computes for real channel settings fit their fields (10-bit thresholds, lo <= hi).
     #[test]
     fn v3_rows_of_compute_fit() {
-        let fe = Fe { adc_ofs: [0x0F, 0xF1], clamp_hi: [0x70, 0x7F], clamp_lo: [0x190, 0x181], ..Fe::default() };
+        let fe = Fe {
+            adc_ofs: [0x0F, 0xF1],
+            clamp_hi: [0x70, 0x7F],
+            clamp_lo: [0x190, 0x181],
+            ..Fe::default()
+        };
         let r = fe.v3_clamp_rows();
         assert_eq!(r.over_thr, [0x70 - 0x0F, 0x7F + 0x0F]);
         assert_eq!(r.under_thr, [((-0x70 - 0x0F) as u16) & 0x3FF, ((-0x7F + 0x0F) as u16) & 0x3FF]);
@@ -853,7 +957,11 @@ mod invert_tests {
         };
         let product = clamped * sext(fe.gain[g] as u32 & 0xFFF, 12);
         let saturated = ((product + 512) >> 10).clamp(-128, 127);
-        if fe.coupling_code[g] == Coupling::Gnd.code() { sext(fe.gnd_pos[g] as u32 & 0xFF, 8) } else { saturated }
+        if fe.coupling_code[g] == Coupling::Gnd.code() {
+            sext(fe.gnd_pos[g] as u32 & 0xFF, 8)
+        } else {
+            saturated
+        }
     }
 
     /// For every range, position and channel combination (one channel on = both groups, both on = own group), the
@@ -869,12 +977,21 @@ mod invert_tests {
             for inv in [[true, false], [false, true], [true, true]] {
                 for range in RANGE_MIN..=RANGE_MAX {
                     for pos in -POS_SPAN..=POS_SPAN {
-                        let ch = |c: usize, pos: i32, invert: bool| Channel { on: on[c], coupling: Coupling::Dc, range, pos, invert };
+                        let ch = |c: usize, pos: i32, invert: bool| Channel {
+                            on: on[c],
+                            coupling: Coupling::Dc,
+                            range,
+                            pos,
+                            invert,
+                        };
                         let pos2 = -pos / 3;
                         let inverted = front_end(&cal, &[ch(0, pos, inv[0]), ch(1, pos2, inv[1])]);
                         let plain = front_end(&cal, &[ch(0, pos, false), ch(1, pos2, false)]);
                         let mirror_pos = |c: usize, p: i32| if inv[c] { -p } else { p };
-                        let mirrored = front_end(&cal, &[ch(0, mirror_pos(0, pos), false), ch(1, mirror_pos(1, pos2), false)]);
+                        let mirrored = front_end(
+                            &cal,
+                            &[ch(0, mirror_pos(0, pos), false), ch(1, mirror_pos(1, pos2), false)],
+                        );
                         assert_eq!(inverted.offset, mirrored.offset);
                         assert_eq!(
                             (inverted.adc_ofs, inverted.clamp_hi, inverted.clamp_lo),
@@ -892,8 +1009,14 @@ mod invert_tests {
                             for pad in -128..=127 {
                                 let (i, m) = (sample(&inverted, g, pad), sample(&mirrored, g, pad));
                                 let want = if inv[src] { -m } else { m };
-                                assert!((i - want).abs() <= 1, "on {on:?} inv {inv:?} r {range} pos {pos} g {g} pad {pad}: {i} vs {want}");
-                                let (over, under) = (sext(k5.over_thr[g] as u32, 10), sext(k5.under_thr[g] as u32, 10));
+                                assert!(
+                                    (i - want).abs() <= 1,
+                                    "on {on:?} inv {inv:?} r {range} pos {pos} g {g} pad {pad}: {i} vs {want}"
+                                );
+                                let (over, under) = (
+                                    sext(k5.over_thr[g] as u32, 10),
+                                    sext(k5.under_thr[g] as u32, 10),
+                                );
                                 inside += (under..=over).contains(&pad) as u64;
                                 checked += 1;
                             }
@@ -905,7 +1028,8 @@ mod invert_tests {
         assert!(inside > checked / 2, "inside {inside} of {checked}");
         // GND coupling: the sample is the zero marker row with Invert too
         let ch = |invert| Channel { on: true, coupling: Coupling::Gnd, range: 10, pos: 30, invert };
-        let (fi, fp) = (front_end(&cal, &[ch(true), ch(false)]), front_end(&cal, &[ch(false), ch(false)]));
+        let (fi, fp) =
+            (front_end(&cal, &[ch(true), ch(false)]), front_end(&cal, &[ch(false), ch(false)]));
         assert_eq!((sample(&fi, 0, 77), sample(&fp, 0, 77)), (30, 30));
     }
 
@@ -917,12 +1041,17 @@ mod invert_tests {
         let mut zeros = 0;
         for pos in [-POS_SPAN, -40, 0, 25, POS_SPAN] {
             let ch = |pos, invert| {
-                let off = Channel { on: false, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
+                let off =
+                    Channel { on: false, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
                 [Channel { on: true, pos, invert, ..off }, off]
             };
-            let (inverted, mirrored) = (front_end(&cal, &ch(pos, true)), front_end(&cal, &ch(-pos, false)));
+            let (inverted, mirrored) =
+                (front_end(&cal, &ch(pos, true)), front_end(&cal, &ch(-pos, false)));
             for g in 0..2 {
-                assert_eq!(sext(inverted.gain[g] as u32 & 0xFFF, 12), -(mirrored.gain[g] as i16 as i32));
+                assert_eq!(
+                    sext(inverted.gain[g] as u32 & 0xFFF, 12),
+                    -(mirrored.gain[g] as i16 as i32)
+                );
                 if let Some(zero_pad) = (-128..=127).find(|&p| sample(&mirrored, g, p) == -pos) {
                     assert!((sample(&inverted, g, zero_pad) - pos).abs() <= 1, "pos {pos} g {g}");
                     zeros += 1;
@@ -950,6 +1079,11 @@ pub struct FrontEnd {
 impl FrontEnd {
     /// The packed word (generated packer `regs::fe_ch::pack`: each field masked to its width).
     pub const fn word(&self) -> u16 {
-        regs::fe_ch::pack(self.coupling as u16, self.atten as u16, self.bw_limit as u16, self.gain as u16)
+        regs::fe_ch::pack(
+            self.coupling as u16,
+            self.atten as u16,
+            self.bw_limit as u16,
+            self.gain as u16,
+        )
     }
 }

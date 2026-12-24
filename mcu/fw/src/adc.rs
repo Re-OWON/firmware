@@ -49,18 +49,27 @@ pub struct BatteryAdc {
 }
 
 impl BatteryAdc {
-    pub fn new(adc: pac::ADC0, rcu: &pac::RCU, gpiob: &PortB, gpioc: &PortC) -> Result<Self, AdcError> {
+    pub fn new(
+        adc: pac::ADC0,
+        rcu: &pac::RCU,
+        gpiob: &PortB,
+        gpioc: &PortC,
+    ) -> Result<Self, AdcError> {
         rcu.apb2en.modify(|_, w| w.pben().set_bit().pcen().set_bit().adc0en().set_bit());
         rcu.cfg1.modify(|_, w| w.adcpsc_3().clear_bit());
-        rcu.cfg0.modify(|_, w| unsafe { w.adcpsc_2().set_bit().adcpsc_1_0().bits(ADCPSC_LOW_DIV16) });
+        rcu.cfg0
+            .modify(|_, w| unsafe { w.adcpsc_2().set_bit().adcpsc_1_0().bits(ADCPSC_LOW_DIV16) });
         // PC5 analog input (CTL0 nibble 5 = 0b0000; PC3, the removed drift sensor, stays at its reset mode).
         gpioc.set_pin_config(5, 0b0000);
         // PB0 input with pull-up: nibble 0 = 0b1000, OCTL bit 0 = 1 (pull-up) via BOP (atomic, PB1 = USB pull-up untouched).
         gpiob.set_pins(1);
         gpiob.set_pin_config(0, 0b1000);
 
-        adc.ctl1.modify(|_, w| unsafe { w.tsvren().set_bit().eterc().set_bit().etsrc().bits(ETSRC_SWRCST) });
-        adc.sampt0.modify(|_, w| unsafe { w.spt15().bits(SAMPLE_239_5).spt17().bits(SAMPLE_239_5) });
+        adc.ctl1.modify(|_, w| unsafe {
+            w.tsvren().set_bit().eterc().set_bit().etsrc().bits(ETSRC_SWRCST)
+        });
+        adc.sampt0
+            .modify(|_, w| unsafe { w.spt15().bits(SAMPLE_239_5).spt17().bits(SAMPLE_239_5) });
         adc.rsq0.modify(|_, w| unsafe { w.rl().bits(0) });
         adc.ctl1.modify(|_, w| w.adcon().set_bit());
         // >= 14 ADC clocks after ADCON before calibration (~2 us) and VREFINT startup after TSVREN (<= 10 us): 100 us here.
@@ -98,11 +107,19 @@ impl BatteryAdc {
     pub fn read(&self, gpiob: &PortB) -> Result<Reading, AdcError> {
         let (vrefint_raw, vrefint_min, vrefint_max) = self.average(CHANNEL_VREFINT)?;
         let (battery_raw, _, _) = self.average(CHANNEL_BATTERY)?;
-        let (vdda_mv, battery_mv) = millivolts(battery_raw, vrefint_raw).ok_or(AdcError::Reference)?;
+        let (vdda_mv, battery_mv) =
+            millivolts(battery_raw, vrefint_raw).ok_or(AdcError::Reference)?;
         let external_power = gpiob.levels() & 1 == 0;
-        Ok(Reading { battery_raw, vrefint_raw, vrefint_min, vrefint_max, vdda_mv, battery_mv, external_power })
+        Ok(Reading {
+            battery_raw,
+            vrefint_raw,
+            vrefint_min,
+            vrefint_max,
+            vdda_mv,
+            battery_mv,
+            external_power,
+        })
     }
-
 }
 
 fn wait(done: impl Fn() -> bool) -> Result<(), ()> {

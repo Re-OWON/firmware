@@ -116,7 +116,12 @@ impl Plan {
 /// What to write to bring the flag to `armed`. `page` (>= PAGE_BYTES) is the scratch of a `Rewrite`; `held` = `page`
 /// still holds the image of a failed rewrite (the flash page may be erased or damaged): it stays the source, the flash
 /// is not read. Err(word 2) = empty log and word 2 is not 0, 1 or erased: unknown bootloader state, nothing to write.
-pub fn plan(page: &mut [u8], held: bool, armed: bool, word: impl Fn(usize) -> u32) -> Result<Plan, u32> {
+pub fn plan(
+    page: &mut [u8],
+    held: bool,
+    armed: bool,
+    word: impl Fn(usize) -> u32,
+) -> Result<Plan, u32> {
     let page = &mut page[..PAGE_BYTES];
     let wanted = if armed { FLAG_ARMED } else { FLAG_IDLE };
     if !held {
@@ -192,7 +197,10 @@ mod tests {
                             }
                             _ => {}
                         }
-                        assert_eq!(self.words[index], FLAG_ERASED, "program of a word that is not erased");
+                        assert_eq!(
+                            self.words[index], FLAG_ERASED,
+                            "program of a word that is not erased"
+                        );
                         self.words[index] = value;
                     }
                     true
@@ -219,7 +227,9 @@ mod tests {
 
     #[test]
     fn every_old_page_flag_is_classified_and_unknown_is_refused() {
-        for (w2, flag) in [(0, Flag::Idle), (1, Flag::Armed), (FLAG_ERASED, Flag::Idle), (7, Flag::Unknown)] {
+        for (w2, flag) in
+            [(0, Flag::Idle), (1, Flag::Armed), (FLAG_ERASED, Flag::Idle), (7, Flag::Unknown)]
+        {
             let flash = Flash::old(w2);
             assert_eq!(flash.state(), flag, "word 2 = {w2:#x}");
             assert_eq!(reported_word(|i| flash.words[i]), w2);
@@ -233,7 +243,12 @@ mod tests {
     #[test]
     fn old_page_changes_append_and_keep_words_0_to_3() {
         for (w2, armed, writes) in [
-            (0, true, 1), (FLAG_ERASED, true, 1), (1, true, 0), (0, false, 0), (FLAG_ERASED, false, 0), (1, false, 2),
+            (0, true, 1),
+            (FLAG_ERASED, true, 1),
+            (1, true, 0),
+            (0, false, 0),
+            (FLAG_ERASED, false, 0),
+            (1, false, 2),
         ] {
             let mut flash = Flash::old(w2);
             let head = flash.head();
@@ -251,7 +266,10 @@ mod tests {
         assert!(flash.apply(false, Cut::None)); // legacy armed -> pair {arm, disarm}
         assert_eq!(reported_word(|i| flash.words[i]), 0);
         assert!(flash.apply(true, Cut::None));
-        assert_eq!((flash.state(), reported_word(|i| flash.words[i]), flash.words[2]), (Flag::Armed, 1, 1));
+        assert_eq!(
+            (flash.state(), reported_word(|i| flash.words[i]), flash.words[2]),
+            (Flag::Armed, 1, 1)
+        );
         assert!(flash.apply(false, Cut::None));
         assert_eq!(flash.state(), Flag::Idle);
     }
@@ -271,14 +289,21 @@ mod tests {
                             continue; // the change has fewer words than the cut position
                         }
                         let state = flash.state();
-                        assert!(state == old || state == want(armed), "{w2} {armed} {prior} {cut:?}: {state:?}");
+                        assert!(
+                            state == old || state == want(armed),
+                            "{w2} {armed} {prior} {cut:?}: {state:?}"
+                        );
                         // a torn arm word is not armed, a torn disarm word is disarmed
                         if matches!(cut, Cut::Torn(_)) {
                             assert_eq!(state, Flag::Idle);
                         }
                         assert_eq!(flash.head(), head, "{w2} {armed} {prior} {cut:?}");
                         assert!(flash.apply(armed, Cut::None));
-                        assert_eq!(flash.state(), want(armed), "retry {w2} {armed} {prior} {cut:?}");
+                        assert_eq!(
+                            flash.state(),
+                            want(armed),
+                            "retry {w2} {armed} {prior} {cut:?}"
+                        );
                         assert_eq!((flash.head(), flash.erases), (head, 0));
                     }
                 }
@@ -336,7 +361,10 @@ mod tests {
         assert!(flash.apply(false, Cut::None));
         assert!(flash.apply(true, Cut::None));
         assert_eq!((flash.erases, flash.state()), (1, Flag::Armed));
-        assert_eq!((flash.words[0], flash.words[1], flash.words[3]), (0xC0DE_0000, FLAG_ERASED, 0x80));
+        assert_eq!(
+            (flash.words[0], flash.words[1], flash.words[3]),
+            (0xC0DE_0000, FLAG_ERASED, 0x80)
+        );
         // armed on the last pair: disarm fills its disarm word
         let mut flash = Flash::old(0);
         for _ in 0..LOG_PAIRS - 1 {
@@ -361,7 +389,10 @@ mod tests {
         assert_eq!(plan(&mut block, false, true, |i| flash.words[i]), Ok(Plan::Rewrite));
         let damaged = |_: usize| -> u32 { panic!("flash read while held") };
         assert_eq!(plan(&mut block, true, true, damaged), Ok(Plan::Rewrite));
-        assert_eq!((word(&block, 0), word(&block, 2), word(&block, 3), word(&block, 4)), (0xC0DE_0000, 1, 0x80, FLAG_ERASED));
+        assert_eq!(
+            (word(&block, 0), word(&block, 2), word(&block, 3), word(&block, 4)),
+            (0xC0DE_0000, 1, 0x80, FLAG_ERASED)
+        );
         assert_eq!(plan(&mut block, true, false, damaged), Ok(Plan::Rewrite));
         assert_eq!(word(&block, 2), 0);
     }
@@ -385,7 +416,10 @@ mod tests {
     fn plan_keeps_the_block_past_the_page() {
         let mut block = [0xA5u8; 4096];
         let flash = Flash::old(0);
-        assert!(matches!(plan(&mut block, false, true, |i| flash.words[i]), Ok(Plan::Append { .. })));
+        assert!(matches!(
+            plan(&mut block, false, true, |i| flash.words[i]),
+            Ok(Plan::Append { .. })
+        ));
         assert!(block.iter().all(|&b| b == 0xA5), "an append touches no block byte");
         let mut full = Flash::old(0);
         full.words[4..].fill(DISARM_MARK);

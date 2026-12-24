@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::{fs, path::Path};
 use ui::face::{PFont, T2};
 use ui::softkeys::{self, box_cols};
-use ui::{carbon, tray, Code};
+use ui::{Code, carbon, tray};
 
 const W: usize = 320;
 const H: usize = 240;
@@ -55,17 +55,30 @@ impl Bar {
     }
 
     pub fn json(&self) -> String {
-        let list = |v: &[String]| format!("[{}]", v.iter().map(|t| quote(t)).collect::<Vec<_>>().join(","));
+        let list = |v: &[String]| {
+            format!("[{}]", v.iter().map(|t| quote(t)).collect::<Vec<_>>().join(","))
+        };
         let slots: Vec<String> = self
             .slots
             .iter()
-            .map(|s| format!("{{\"titles\":{},\"values\":{},\"unexplained\":{}}}", list(&s.titles), list(&s.values), s.unexplained))
+            .map(|s| {
+                format!(
+                    "{{\"titles\":{},\"values\":{},\"unexplained\":{}}}",
+                    list(&s.titles),
+                    list(&s.values),
+                    s.unexplained
+                )
+            })
             .collect();
         let look = match self.look {
             Look::Fresh => "fresh",
             Look::None => "none",
         };
-        format!("{{\"look\":\"{look}\",\"slots\":[{}],\"page\":{}}}", slots.join(","), self.page().map_or("null".to_string(), |p| quote(&p)))
+        format!(
+            "{{\"look\":\"{look}\",\"slots\":[{}],\"page\":{}}}",
+            slots.join(","),
+            self.page().map_or("null".to_string(), |p| quote(&p))
+        )
     }
 }
 
@@ -97,12 +110,16 @@ pub fn parse(text: &str) -> Result<Rows, String> {
         if w.next() != Some("F") {
             continue;
         }
-        let (Some(y), Some(hex)) = (w.next().and_then(|y| y.parse::<usize>().ok()), w.next()) else { continue };
+        let (Some(y), Some(hex)) = (w.next().and_then(|y| y.parse::<usize>().ok()), w.next())
+        else {
+            continue;
+        };
         if y >= H || hex.len() != W {
             return Err(format!("F row {y}: {} hex digits, want {W}", hex.len()));
         }
         for (x, c) in hex.chars().enumerate() {
-            rows[y][x] = c.to_digit(16).ok_or_else(|| format!("F row {y}: bad hex digit {c:?}"))? as u8;
+            rows[y][x] =
+                c.to_digit(16).ok_or_else(|| format!("F row {y}: bad hex digit {c:?}"))? as u8;
         }
         seen[y] = true;
     }
@@ -121,7 +138,10 @@ fn at(r: &Rows, x: i32, y: i32) -> Option<u8> {
 pub fn detect(r: &Rows) -> Look {
     let gaps = (0..4).flat_map(|k| [box_cols(k).0 - 1, box_cols(k).1 + 1]);
     let all = |y: i32, c: Code| gaps.clone().all(|x| at(r, x, y) == Some(c.value()));
-    let any_box = |y: i32, fills: &[Code]| (0..4).any(|k| at(r, box_cols(k).0, y).is_some_and(|v| fills.iter().any(|c| c.value() == v)));
+    let any_box = |y: i32, fills: &[Code]| {
+        (0..4)
+            .any(|k| at(r, box_cols(k).0, y).is_some_and(|v| fills.iter().any(|c| c.value() == v)))
+    };
     let ty = tray::TOP + 12;
     if all(ty, carbon::GROUND) && any_box(ty, &[carbon::SURFACE, Code::WHITE]) {
         return Look::Fresh;
@@ -197,7 +217,13 @@ impl Search<'_> {
         if self.text.len() > 24 {
             return;
         }
-        let left = self.ink.iter().filter(|p| self.covered.get(*p).copied().unwrap_or(0) == 0).map(|p| p.0).min().unwrap();
+        let left = self
+            .ink
+            .iter()
+            .filter(|p| self.covered.get(*p).copied().unwrap_or(0) == 0)
+            .map(|p| p.0)
+            .min()
+            .unwrap();
         if left < pen + self.fg.dx_min {
             return; // no later glyph reaches back to it
         }
@@ -211,10 +237,19 @@ impl Search<'_> {
                 }
                 continue;
             }
-            if !px.iter().all(|&(dx, dy)| self.ink.contains(&(pen + dx, self.base + dy)) || self.hidden.contains(&(pen + dx, self.base + dy))) {
+            if !px.iter().all(|&(dx, dy)| {
+                self.ink.contains(&(pen + dx, self.base + dy))
+                    || self.hidden.contains(&(pen + dx, self.base + dy))
+            }) {
                 continue;
             }
-            let fresh = px.iter().filter(|&&(dx, dy)| self.ink.contains(&(pen + dx, self.base + dy)) && self.covered.get(&(pen + dx, self.base + dy)).copied().unwrap_or(0) == 0).count();
+            let fresh = px
+                .iter()
+                .filter(|&&(dx, dy)| {
+                    self.ink.contains(&(pen + dx, self.base + dy))
+                        && self.covered.get(&(pen + dx, self.base + dy)).copied().unwrap_or(0) == 0
+                })
+                .count();
             if fresh == 0 {
                 continue;
             }
@@ -239,7 +274,14 @@ impl Search<'_> {
 
 /// The one string whose glyphs, centred in x0..=x1 on `base`, draw exactly `ink`; None = no string, several strings, or too
 /// much search (the line is rejected). Empty ink = Some("").
-fn explain(fg: &FaceGlyphs, ink: &HashSet<Px>, hidden: &HashSet<Px>, base: i32, x0: i32, x1: i32) -> Option<String> {
+fn explain(
+    fg: &FaceGlyphs,
+    ink: &HashSet<Px>,
+    hidden: &HashSet<Px>,
+    base: i32,
+    x0: i32,
+    x1: i32,
+) -> Option<String> {
     if ink.is_empty() {
         return Some(String::new());
     }
@@ -287,11 +329,15 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
     let mut slot = Slot::default();
     if !selected && fill != carbon::SURFACE.value() {
         // not a tray cell: whatever is there is not read
-        slot.unexplained = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y))).filter(|&(x, y)| at(r, x, y) != Some(fill)).count();
+        slot.unexplained = (y0..=y1)
+            .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| at(r, x, y) != Some(fill))
+            .count();
         return slot;
     }
     // ink classes of the cell: unselected GREY2 = title, WHITE = value; selected BLACK = title and / or value
-    let (title_ink, value_ink) = if selected { (Code::BLACK, Code::BLACK) } else { (carbon::GREY2, Code::WHITE) };
+    let (title_ink, value_ink) =
+        if selected { (Code::BLACK, Code::BLACK) } else { (carbon::GREY2, Code::WHITE) };
     let mut class: HashMap<u8, HashSet<Px>> = HashMap::new();
     for y in y0..=y1 {
         for x in x0..=x1 {
@@ -310,7 +356,12 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
     let mut chevron_seen = false;
     let (tb, vb) = (tray::TITLE_BASE, tray::VALUE_BASE);
     let none = HashSet::new();
-    let read_line = |ink: &HashSet<Px>, hidden: &HashSet<Px>, base: i32, into_title: bool, slot: &mut Slot| -> bool {
+    let read_line = |ink: &HashSet<Px>,
+                     hidden: &HashSet<Px>,
+                     base: i32,
+                     into_title: bool,
+                     slot: &mut Slot|
+     -> bool {
         match explain(&fg, ink, hidden, base, x0, x1) {
             Some(t) => {
                 if !t.is_empty() {
@@ -359,7 +410,10 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
                 chevron_seen = true;
             }
         }
-        if title.is_empty() && !value_px.is_empty() && explain(&fg, &value_px, &none, tray::TITLE_ONLY_BASE, x0, x1).is_some() {
+        if title.is_empty()
+            && !value_px.is_empty()
+            && explain(&fg, &value_px, &none, tray::TITLE_ONLY_BASE, x0, x1).is_some()
+        {
             // a title-only cell: WHITE ink alone at the centred baseline (the GREY2 / TITLE_BASE path above stays for the
             // recorded dumps and the two-line cells)
             read_line(&value_px, &none, tray::TITLE_ONLY_BASE, true, &mut slot);
@@ -421,7 +475,10 @@ mod tests {
 
     /// (title, value) of slot k, "" when the line is absent; the chevron / page value of the looks are not compared here.
     fn tv(b: &Bar, k: usize) -> (String, String) {
-        (b.slots[k].titles.first().cloned().unwrap_or_default(), b.slots[k].values.first().cloned().unwrap_or_default())
+        (
+            b.slots[k].titles.first().cloned().unwrap_or_default(),
+            b.slots[k].values.first().cloned().unwrap_or_default(),
+        )
     }
 
     /// The product's own Trigger page 1 and the Save > File page read back as drawn, in the look this binary is built for.
@@ -429,15 +486,24 @@ mod tests {
     fn product_menus_read_back() {
         let b = read(&menu_rows(&[Key::Trigger]));
         assert_eq!(b.look, want());
-        assert_eq!([tv(&b, 0), tv(&b, 1), tv(&b, 2)], [("Source", "CH1"), ("Coupling", "DC"), ("Type", "Auto")].map(|(t, v)| (t.to_string(), v.to_string())));
+        assert_eq!(
+            [tv(&b, 0), tv(&b, 1), tv(&b, 2)],
+            [("Source", "CH1"), ("Coupling", "DC"), ("Type", "Auto")]
+                .map(|(t, v)| (t.to_string(), v.to_string()))
+        );
         assert_eq!(b.page().as_deref(), Some("1/4"));
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
         let b = read(&menu_rows(&[Key::Save, Key::F3]));
-        assert_eq!([tv(&b, 0).0, tv(&b, 1).0, tv(&b, 3).0], ["Type", "File no.", "Save"].map(String::from));
+        assert_eq!(
+            [tv(&b, 0).0, tv(&b, 1).0, tv(&b, 3).0],
+            ["Type", "File no.", "Save"].map(String::from)
+        );
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
         assert_eq!(b.page(), None);
         // A time option with the micro "μ" of the menu face; Edge = Holdoff alone on page 4
-        let t200us = (0..fpgamap::acq::TRIG_TIMES).position(|i| fpgamap::acq::trig_time_ns(i) == 200_000).unwrap();
+        let t200us = (0..fpgamap::acq::TRIG_TIMES)
+            .position(|i| fpgamap::acq::trig_time_ns(i) == 200_000)
+            .unwrap();
         let holdoff_200us = |u: &mut UserSettings| u.set(Setting::TriggerHoldoff, t200us as u8 + 1); // index 0 = Off, then every Time option
         let b = read(&menu_rows_set(&[Key::Trigger, Key::F4, Key::F4, Key::F4], holdoff_200us));
         assert_eq!(tv(&b, 0), ("Holdoff".to_string(), "200μs".to_string()));
@@ -451,12 +517,23 @@ mod tests {
     fn selected_two_line_cell_reads_back() {
         let img = crate::render(|b| {
             tray::ground(b);
-            tray::cell(b, 0, &tray::Item { title: "Volt", value: "DC", selected: true, chevron: false });
-            tray::cell(b, 1, &tray::Item { title: "Input", value: "V", selected: false, chevron: false });
+            tray::cell(
+                b,
+                0,
+                &tray::Item { title: "Volt", value: "DC", selected: true, chevron: false },
+            );
+            tray::cell(
+                b,
+                1,
+                &tray::Item { title: "Input", value: "V", selected: false, chevron: false },
+            );
         });
         let rows: Rows = (0..H).map(|y| std::array::from_fn(|x| img.get(x, y).value())).collect();
         let b = read(&rows);
-        assert_eq!((tv(&b, 0), tv(&b, 1)), (("Volt".to_string(), "DC".to_string()), ("Input".to_string(), "V".to_string())));
+        assert_eq!(
+            (tv(&b, 0), tv(&b, 1)),
+            (("Volt".to_string(), "DC".to_string()), ("Input".to_string(), "V".to_string()))
+        );
         assert!(b.slots.iter().take(2).all(|s| s.unexplained == 0), "{b:?}");
     }
 
@@ -470,16 +547,26 @@ mod tests {
             let mut ink = HashSet::new();
             let mut pen = x0 + (x1 - x0 + 1 - T2.s.width(text)) / 2;
             for c in text.chars() {
-                pen += T2.s.glyph_ink(c, |dx, dy| { ink.insert((pen + dx, base + dy)); }).unwrap();
+                pen +=
+                    T2.s.glyph_ink(c, |dx, dy| {
+                        ink.insert((pen + dx, base + dy));
+                    })
+                    .unwrap();
             }
             ink
         };
         for text in ["Invert", "Input", "Interval", "Image bmp", "IMAGE3"] {
-            assert_eq!(explain(&fg, &ink_of(text), &HashSet::new(), base, x0, x1).as_deref(), Some(text));
+            assert_eq!(
+                explain(&fg, &ink_of(text), &HashSet::new(), base, x0, x1).as_deref(),
+                Some(text)
+            );
         }
         // the cause: `l` is `I` one pixel to the left with one less advance
         let (mut i, mut l) = (Vec::new(), Vec::new());
-        let (ai, al) = (T2.s.glyph_ink('I', |dx, dy| i.push((dx - 1, dy))).unwrap(), T2.s.glyph_ink('l', |dx, dy| l.push((dx, dy))).unwrap());
+        let (ai, al) = (
+            T2.s.glyph_ink('I', |dx, dy| i.push((dx - 1, dy))).unwrap(),
+            T2.s.glyph_ink('l', |dx, dy| l.push((dx, dy))).unwrap(),
+        );
         assert_eq!((i, ai), (l, al + 1));
     }
 
@@ -513,7 +600,14 @@ mod tests {
     #[test]
     fn parse_needs_the_bar_rows() {
         let r = menu_rows(&[Key::Trigger]);
-        let dump: String = (0..H).map(|y| format!("F {y:03} {}\r\n", r[y].iter().map(|v| format!("{v:x}")).collect::<String>())).collect();
+        let dump: String = (0..H)
+            .map(|y| {
+                format!(
+                    "F {y:03} {}\r\n",
+                    r[y].iter().map(|v| format!("{v:x}")).collect::<String>()
+                )
+            })
+            .collect();
         assert_eq!(parse(&dump).unwrap(), r);
         assert!(parse(&dump.replace("F 230 ", "X 230 ")).is_err());
     }

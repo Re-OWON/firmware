@@ -77,7 +77,16 @@ pub struct LogWriter {
     pending: [u8; PENDING],
 }
 
-const NO_VOLUME: Volume = Volume { base: 0, fat: 0, fats: 0, cluster_sectors: 0, root: 0, root_entries: 0, data: 0, clusters: 0 };
+const NO_VOLUME: Volume = Volume {
+    base: 0,
+    fat: 0,
+    fats: 0,
+    cluster_sectors: 0,
+    root: 0,
+    root_entries: 0,
+    data: 0,
+    clusters: 0,
+};
 const NO_ENTRY: Entry = Entry { at: 0, name: [b' '; 11], attr: 0, cluster: 0, size: 0 };
 
 impl Default for LogWriter {
@@ -188,7 +197,10 @@ impl LogWriter {
         let name = fat::name83_text(&self.entry.name, &mut text);
         let r = drive.lend(|d, sector| -> Result<(Volume, Entry), FileResult> {
             let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
-            volume.create_log(d, sector, "", name, LOG_CLUSTERS).map(|e| (volume, e)).map_err(crate::open_error)
+            volume
+                .create_log(d, sector, "", name, LOG_CLUSTERS)
+                .map(|e| (volume, e))
+                .map_err(crate::open_error)
         });
         match self.deadline.settle(r, ms) {
             Ok(Ok((volume, entry))) => {
@@ -239,7 +251,9 @@ impl LogWriter {
         });
         let r = match self.deadline.settle(r, ms) {
             Ok(r) => r,
-            Err(overdue) => return if overdue { self.ended(FileResult::LogStopped) } else { LogPass::Pending },
+            Err(overdue) => {
+                return if overdue { self.ended(FileResult::LogStopped) } else { LogPass::Pending };
+            }
         };
         drive.medium_changed();
         match r {

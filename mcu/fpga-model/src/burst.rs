@@ -2,11 +2,16 @@
 //! and logged like register pops), then `during` runs (fw dma.rs Dma::read_while: the transfer fills `buf` while
 //! `during` overlaps it, the end awaited; `during` does not run when the start fails).
 use crate::{RegFile, Take};
-use regs::{Bus, Burst, Fifo};
+use regs::{Burst, Bus, Fifo};
 
 impl Burst for RegFile<Take> {
     type Error = ();
-    fn read_while<R>(&mut self, fifo: Fifo, buf: &mut [u16], during: impl FnOnce() -> R) -> Result<R, ()> {
+    fn read_while<R>(
+        &mut self,
+        fifo: Fifo,
+        buf: &mut [u16],
+        during: impl FnOnce() -> R,
+    ) -> Result<R, ()> {
         let row = fifo.dma_source();
         self.rows.bursts += 1;
         if self.rows.fail_after.is_some_and(|n| self.rows.bursts > n) {
@@ -24,7 +29,12 @@ impl Burst for RegFile<Take> {
 /// through `read_raw` (counted in `Words::pops`), then `during`; never fails.
 impl<F: FnMut(usize) -> u16> Burst for RegFile<crate::Words<F>> {
     type Error = ();
-    fn read_while<R>(&mut self, fifo: Fifo, buf: &mut [u16], during: impl FnOnce() -> R) -> Result<R, ()> {
+    fn read_while<R>(
+        &mut self,
+        fifo: Fifo,
+        buf: &mut [u16],
+        during: impl FnOnce() -> R,
+    ) -> Result<R, ()> {
         let row = fifo.dma_source();
         for w in buf.iter_mut() {
             *w = self.read_raw(row);
@@ -49,7 +59,10 @@ mod tests {
         assert_eq!(b.read_row(regs::STATUS), regs::status::TAKE_READY);
         let mut buf = [0u16; 3];
         assert_eq!(b.read_while(regs::RECORD_FIFO, &mut buf, || 7), Ok(7));
-        assert_eq!((buf, b.reads_of(regs::addr::RECORD_FIFO), b.burst_pops, b.pops), ([0, 0x0101, 0x0202], 3, 3, 3));
+        assert_eq!(
+            (buf, b.reads_of(regs::addr::RECORD_FIFO), b.burst_pops, b.pops),
+            ([0, 0x0101, 0x0202], 3, 3, 3)
+        );
         b.fail_after = Some(1);
         let mut ran = false;
         assert_eq!(b.read_while(regs::RECORD_FIFO, &mut buf, || ran = true), Err(()));

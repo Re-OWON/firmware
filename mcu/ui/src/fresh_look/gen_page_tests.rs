@@ -6,7 +6,8 @@ use super::*;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
 use crate::face::{self, T2};
 use crate::gen_screen::page::{
-    value_split, row_rows, MARK_X, NOTE_END, OUT_PILL, ROW_COLS, TITLE_AT, TRAY_ALTERNATE_TITLE, TRAY_NEXT_ROW, TRAY_PREV_ROW, VALUE_X,
+    MARK_X, NOTE_END, OUT_PILL, ROW_COLS, TITLE_AT, TRAY_ALTERNATE_TITLE, TRAY_NEXT_ROW,
+    TRAY_PREV_ROW, VALUE_X, row_rows, value_split,
 };
 use crate::main_screen::PowerShown;
 use std::boxed::Box;
@@ -17,7 +18,10 @@ fn img(g: &Rig) -> Box<crate::Image> {
 
 /// Pixels of colour `c` in x0..x1, y0..y1 (half-open).
 fn count(f: &crate::Image, (x0, x1): (i32, i32), (y0, y1): (i32, i32), c: Code) -> usize {
-    (x0..x1).flat_map(|x| (y0..y1).map(move |y| (x, y))).filter(|&(x, y)| f.get(x as usize, y as usize) == c).count()
+    (x0..x1)
+        .flat_map(|x| (y0..y1).map(move |y| (x, y)))
+        .filter(|&(x, y)| f.get(x as usize, y as usize) == c)
+        .count()
 }
 
 fn pulse() -> Rig {
@@ -32,7 +36,10 @@ fn output_pill_on_and_title() {
     let mut g = Rig::new();
     g.on = true;
     let f = img(&g);
-    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), GREEN) > 400, "OUT ON pill x 46..101 rows 2..16");
+    assert!(
+        count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), GREEN) > 400,
+        "OUT ON pill x 46..101 rows 2..16"
+    );
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), Code::BLACK) > 20, "pill text");
     assert!(count(&f, (TITLE_AT.0, 200), (3, 15), Code::WHITE) > 20, "Sine in the M face");
     assert_eq!(f.get(0, 100), GROUND);
@@ -41,7 +48,10 @@ fn output_pill_on_and_title() {
 #[test]
 fn invented_output_off_pill() {
     let f = img(&Rig::new());
-    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), SURFACE) > 400, "OUT OFF: SURFACE pill");
+    assert!(
+        count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), SURFACE) > 400,
+        "OUT OFF: SURFACE pill"
+    );
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), GREY2) > 20, "GREY2 text");
 }
 
@@ -52,7 +62,12 @@ fn invented_output_note() {
     let f = img(&g);
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), RED) > 400, "RED pill");
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), Code::WHITE) > 20, "OUT OFF in WHITE");
-    assert!(count(&f, (OUT_PILL.1 + 1, NOTE_END.0), (2, 13), RED) > 30, "note right-aligned to x {}, baseline {} (STRIP_BASE)", NOTE_END.0, NOTE_END.1);
+    assert!(
+        count(&f, (OUT_PILL.1 + 1, NOTE_END.0), (2, 13), RED) > 30,
+        "note right-aligned to x {}, baseline {} (STRIP_BASE)",
+        NOTE_END.0,
+        NOTE_END.1
+    );
 }
 
 /// The Mod row (row 4, y 172..188, as the mock r1_6) with a modulation mode on: label "Mod" GREY2 in the S face at x 16, the
@@ -68,15 +83,27 @@ fn mod_row_shows_the_mode_when_modulation_is_on() {
     assert_eq!(vw(&off).row(4), ("Mod", ModMode::Off.name()));
     let (f_on, f_off) = (img(&on), img(&off));
     assert!(count(&f_on, (16, 120), (y0, y1), GREY2) > 10, "label Mod in GREY2 left of x 120");
-    assert!(count(&f_on, (VALUE_X, 300), (y0, y1 + 1), Code::WHITE) > 20, "mode name in WHITE from x 120");
-    let differs = (VALUE_X..300).any(|x| (y0..=y1).any(|y| f_on.get(x as usize, y as usize) != f_off.get(x as usize, y as usize)));
+    assert!(
+        count(&f_on, (VALUE_X, 300), (y0, y1 + 1), Code::WHITE) > 20,
+        "mode name in WHITE from x 120"
+    );
+    let differs = (VALUE_X..300).any(|x| {
+        (y0..=y1).any(|y| f_on.get(x as usize, y as usize) != f_off.get(x as usize, y as usize))
+    });
     assert!(differs, "the mode name replaces Off in the value column");
     // the value split: a number row draws the number in M and prefix + unit in S at the M pen end, a text value whole in M
     // (the WHITE mask of x 120..300, rows y..=y + 14 equals a reference drawn with `face::text`)
     let mask = |f: &crate::Image, y: i32| -> std::vec::Vec<bool> {
-        (VALUE_X..300).flat_map(|x| (y..=y + 14).map(move |y| (x, y))).map(|(x, y)| f.get(x as usize, y as usize) == Code::WHITE).collect()
+        (VALUE_X..300)
+            .flat_map(|x| (y..=y + 14).map(move |y| (x, y)))
+            .map(|(x, y)| f.get(x as usize, y as usize) == Code::WHITE)
+            .collect()
     };
-    for (i, whole, number, unit) in [(0, "1.0000kHz", "1.0000", "kHz"), (3, "50\u{3a9}", "50", "\u{3a9}"), (4, "Off", "Off", "")] {
+    for (i, whole, number, unit) in [
+        (0, "1.0000kHz", "1.0000", "kHz"),
+        (3, "50\u{3a9}", "50", "\u{3a9}"),
+        (4, "Off", "Off", ""),
+    ] {
         assert_eq!(vw(&off).row(i).1, whole, "row {i}");
         assert_eq!(value_split(whole), (number, unit), "row {i}");
         let (y, _) = row_rows(i);
@@ -94,7 +121,10 @@ fn invented_scroll_marks() {
     let marks = |g: &Rig| {
         let f = img(g);
         let (a, b) = (row_rows(0), row_rows(5));
-        (count(&f, (MARK_X, 310), (a.0, a.1 + 1), GREY2) > 0, count(&f, (MARK_X, 310), (b.0, b.1 + 1), GREY2) > 0)
+        (
+            count(&f, (MARK_X, 310), (a.0, a.1 + 1), GREY2) > 0,
+            count(&f, (MARK_X, 310), (b.0, b.1 + 1), GREY2) > 0,
+        )
     };
     assert_eq!(vw(&g).more(), (false, true));
     assert_eq!(marks(&g), (false, true), "v at x 300 in the last row");
@@ -109,8 +139,15 @@ fn invented_no_table_note() {
     g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
     let none = fpgamap::gen::TablePreview::new();
     let f = crate::tests::image(|b| draw_with(b, &view(&g.s, &g.ui), &none));
-    assert!(count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 30, "note on the midline");
-    assert_eq!(count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREEN), 0, "no curve");
+    assert!(
+        count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 30,
+        "note on the midline"
+    );
+    assert_eq!(
+        count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREEN),
+        0,
+        "no curve"
+    );
 }
 
 /// No FPGA layer shows through the GEN page: every pixel is drawn (no colour key).
@@ -128,15 +165,21 @@ fn page_is_opaque() {
 /// periods), and the note "No table loaded" while the table holds another slot or none.
 #[test]
 fn file_preview_draws_the_loaded_table_or_a_note() {
-    use fpgamap::gen::{TablePreview, FULL, TABLE_LEN};
+    use fpgamap::gen::{FULL, TABLE_LEN, TablePreview};
     let mut g = Rig::new();
     g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
     let v = view(&g.s, &g.ui);
-    let curve = |img: &crate::Image, x: i32| (PREVIEW.y0..=PREVIEW.y1).filter(|&y| img.get(x as usize, y as usize) == GREEN).collect::<std::vec::Vec<_>>();
+    let curve = |img: &crate::Image, x: i32| {
+        (PREVIEW.y0..=PREVIEW.y1)
+            .filter(|&y| img.get(x as usize, y as usize) == GREEN)
+            .collect::<std::vec::Vec<_>>()
+    };
     let none = TablePreview::new();
     let img = crate::tests::image(|f| draw_with(f, &v, &none));
     assert!((PREVIEW.x0..=PREVIEW.x1).all(|x| curve(&img, x).is_empty()), "no table: no curve");
-    let note_ink = |img: &crate::Image| count(img, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 0;
+    let note_ink = |img: &crate::Image| {
+        count(img, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 0
+    };
     assert!(note_ink(&img), "no table: the note");
     let mut t = TablePreview::new();
     for i in 0..TABLE_LEN {
@@ -144,30 +187,48 @@ fn file_preview_draws_the_loaded_table_or_a_note() {
     }
     t.done(2);
     let img = crate::tests::image(|f| draw_with(f, &v, &t));
-    assert!((PREVIEW.x0..=PREVIEW.x1).all(|x| curve(&img, x).is_empty()), "another slot's table: no curve");
+    assert!(
+        (PREVIEW.x0..=PREVIEW.x1).all(|x| curve(&img, x).is_empty()),
+        "another slot's table: no curve"
+    );
     t.done(3);
     let img = crate::tests::image(|f| draw_with(f, &v, &t));
     assert!(!note_ink(&img), "the table of slot 3: no note");
     let top = |x: i32| *curve(&img, x).first().unwrap();
     let (a, b) = (PREVIEW.x0, PREVIEW.x0 + 149);
-    assert!(top(a) > top(PREVIEW.x0 + 75) && top(PREVIEW.x0 + 75) > top(b), "the ramp climbs over one period");
+    assert!(
+        top(a) > top(PREVIEW.x0 + 75) && top(PREVIEW.x0 + 75) > top(b),
+        "the ramp climbs over one period"
+    );
     assert!(top(PREVIEW.x0 + 152) > top(PREVIEW.x0 + 225), "and again over the second");
-    let curve_top = crate::gen_screen::page::CURVE_BOTTOM - crate::gen_screen::page::PREVIEW_H as i32;
-    assert!(top(a) >= crate::gen_screen::page::CURVE_BOTTOM - 4 && top(b) <= curve_top + 6, "from the bottom to the top of the curve rows");
+    let curve_top =
+        crate::gen_screen::page::CURVE_BOTTOM - crate::gen_screen::page::PREVIEW_H as i32;
+    assert!(
+        top(a) >= crate::gen_screen::page::CURVE_BOTTOM - 4 && top(b) <= curve_top + 6,
+        "from the bottom to the top of the curve rows"
+    );
     // a built-in shape ignores the table
     g.take(Some(&Gen::default()));
     let v = view(&g.s, &g.ui);
     let img = crate::tests::image(|f| draw_with(f, &v, &none));
-    assert!(!note_ink(&img) && !curve(&img, PREVIEW.x0 + 10).is_empty(), "Sine draws the sine, no note");
+    assert!(
+        !note_ink(&img) && !curve(&img, PREVIEW.x0 + 10).is_empty(),
+        "Sine draws the sine, no note"
+    );
 }
 
 #[test]
 fn preview_curve_in_the_box() {
     let f = img(&Rig::new());
     assert_eq!(f.get(PREVIEW.x0 as usize, PREVIEW.y0 as usize), SURFACE);
-    let rows: std::vec::Vec<i32> = (PREVIEW.y0..=PREVIEW.y1).filter(|&y| count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (y, y + 1), GREEN) > 0).collect();
+    let rows: std::vec::Vec<i32> = (PREVIEW.y0..=PREVIEW.y1)
+        .filter(|&y| count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (y, y + 1), GREEN) > 0)
+        .collect();
     let (top, bottom) = (*rows.first().unwrap(), *rows.last().unwrap());
-    assert!(top >= 30 && top <= 31 && bottom == 91, "sine rows 30..=90 (+1 below): {top}..={bottom}");
+    assert!(
+        top >= 30 && top <= 31 && bottom == 91,
+        "sine rows 30..=90 (+1 below): {top}..={bottom}"
+    );
 }
 
 /// Six rows (Pulse: 6 shape rows + Mod), each selected in turn: the SURFACE_HI row with the GREEN bar, and the digit
@@ -181,7 +242,11 @@ fn six_rows_with_the_underline_at_cursor_k() {
         assert_eq!(v.sel(), i);
         let (y, _) = row_rows(i);
         let f = img(&g);
-        assert_eq!((f.get(ROW_COLS.1 as usize, y as usize), f.get(11, y as usize)), (SURFACE_HI, GREEN), "row {i}");
+        assert_eq!(
+            (f.get(ROW_COLS.1 as usize, y as usize), f.get(11, y as usize)),
+            (SURFACE_HI, GREEN),
+            "row {i}"
+        );
         let field = g.field();
         let mut seen = std::vec::Vec::new();
         for _ in 0..12 {
@@ -195,7 +260,10 @@ fn six_rows_with_the_underline_at_cursor_k() {
             let x = VALUE_X + T2.m.width(&s[..k]);
             let w = T2.m.width(&s[k..k + 1]);
             let f = img(&g);
-            let ul = |x: i32| f.get(x as usize, (y + 15) as usize) == Code::WHITE && f.get(x as usize, (y + 16) as usize) == Code::WHITE;
+            let ul = |x: i32| {
+                f.get(x as usize, (y + 15) as usize) == Code::WHITE
+                    && f.get(x as usize, (y + 16) as usize) == Code::WHITE
+            };
             assert!(ul(x) && ul(x + w - 1), "row {i} {s:?} k {k}: underline x {x}..{}", x + w - 1);
             assert!(!ul(x - 1) && !ul(x + w), "row {i} {s:?} k {k}: one glyph wide");
             g.key(Key::Left);
@@ -250,7 +318,10 @@ struct FitSlot {
     name: &'static str,
     face: &'static crate::face::PFont,
     room: i32,
-    shapes: std::collections::BTreeMap<std::string::String, (i32, std::string::String, std::string::String)>,
+    shapes: std::collections::BTreeMap<
+        std::string::String,
+        (i32, std::string::String, std::string::String),
+    >,
 }
 
 struct FitSlots {
@@ -261,7 +332,10 @@ struct FitSlots {
 impl FitSlots {
     fn new(list: &[(&'static str, &'static crate::face::PFont, i32)]) -> FitSlots {
         FitSlots {
-            s: list.iter().map(|&(name, face, room)| FitSlot { name, face, room, shapes: Default::default() }).collect(),
+            s: list
+                .iter()
+                .map(|&(name, face, room)| FitSlot { name, face, room, shapes: Default::default() })
+                .collect(),
             n: 0,
         }
     }
@@ -285,8 +359,13 @@ impl FitSlots {
     }
     fn record(&mut self, k: usize, text: &str, w: i32, ctx: &dyn Fn() -> std::string::String) {
         self.n += 1;
-        let shape: std::string::String = text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
-        let e = self.s[k].shapes.entry(shape).or_insert((-1, std::string::String::new(), std::string::String::new()));
+        let shape: std::string::String =
+            text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
+        let e = self.s[k].shapes.entry(shape).or_insert((
+            -1,
+            std::string::String::new(),
+            std::string::String::new(),
+        ));
         if w > e.0 {
             *e = (w, text.into(), ctx());
         }
@@ -296,16 +375,35 @@ impl FitSlots {
         let mut n = 0;
         for s in &self.s {
             let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);
-            std::println!("SLOT-FIT {tag} {} room {} widest {} shapes {}", s.name, s.room, widest, s.shapes.len());
+            std::println!(
+                "SLOT-FIT {tag} {} room {} widest {} shapes {}",
+                s.name,
+                s.room,
+                widest,
+                s.shapes.len()
+            );
             for (shape, (w, text, ctx)) in &s.shapes {
                 if *w > s.room {
                     n += 1;
-                    std::println!("SLOT-FIT overflow {} text {:?} shape {} width {} room {} over {} at {}", s.name, text, shape, w, s.room, w - s.room, ctx);
+                    std::println!(
+                        "SLOT-FIT overflow {} text {:?} shape {} width {} room {} over {} at {}",
+                        s.name,
+                        text,
+                        shape,
+                        w,
+                        s.room,
+                        w - s.room,
+                        ctx
+                    );
                 }
             }
         }
         std::println!("SLOT-FIT overflows {n}");
-        std::println!("SLOT-FIT {tag} instances {} elapsed {} ms", self.n, t0.elapsed().as_millis());
+        std::println!(
+            "SLOT-FIT {tag} instances {} elapsed {} ms",
+            self.n,
+            t0.elapsed().as_millis()
+        );
         n
     }
 }
@@ -428,7 +526,7 @@ impl FitM {
 #[test]
 fn slot_fit_list() {
     use crate::face::T2;
-    use fpgamap::gen_settings::{type_name, TYPE_COUNT};
+    use fpgamap::gen_settings::{TYPE_COUNT, type_name};
     let t0 = std::time::Instant::now();
     let mut sl = FitSlots::new(&[
         ("gen label x16..119", T2.s, 104),
@@ -498,7 +596,9 @@ fn slot_fit_list() {
                     if oc != 5000 && !mv {
                         continue;
                     }
-                    let ctx = |extra: &str| std::format!("{} {:?} alt {} oc {} {}", k.name(), row, alt != 0, oc, extra);
+                    let ctx = |extra: &str| {
+                        std::format!("{} {:?} alt {} oc {} {}", k.name(), row, alt != 0, oc, extra)
+                    };
                     let (label, _) = fit_cell(&g);
                     sl.put(0, &label, &|| ctx("label"));
                     let v = vw(&g);
@@ -539,7 +639,9 @@ fn slot_fit_list() {
                             if cur.last() != Some(&c) {
                                 cur.push(c);
                                 let (_, val) = fit_cell(&h);
-                                sl.put_value(1, &val, &|| ctx(&std::format!("{:?} v {got} cursor 1e{c}", f)));
+                                sl.put_value(1, &val, &|| {
+                                    ctx(&std::format!("{:?} v {got} cursor 1e{c}", f))
+                                });
                             }
                         }
                     }
@@ -561,12 +663,14 @@ fn slot_fit_list() {
         sl.put(0, &l, &|| "High Z load label".into());
         sl.put_value(1, &val, &|| "High Z".into());
     }
-    let notes: [(&str, &str); 3] = [("No gen cal", "real"), ("Not clean image", "real"), ("Busy", "real")];
+    let notes: [(&str, &str); 3] =
+        [("No gen cal", "real"), ("Not clean image", "real"), ("Busy", "real")];
     for (n, kind) in notes {
         sl.put(4, n, &|| std::format!("{kind} note"));
     }
     // The title (longest per shape: every Arb type, the others) + each note + the gap against the shared span.
-    let mut titles: std::vec::Vec<std::string::String> = Kind::ALL.iter().map(|k| k.name().into()).collect();
+    let mut titles: std::vec::Vec<std::string::String> =
+        Kind::ALL.iter().map(|k| k.name().into()).collect();
     for t in 0..TYPE_COUNT as u8 {
         titles.push(std::format!("{} {}", Kind::Arb.name(), type_name(t)));
     }
@@ -578,8 +682,16 @@ fn slot_fit_list() {
     }
 
     // 3. Modulation rows: every mode with Sine and the lowest-limit shape (the Dev cap, the burst minimum period move with it).
-    let low = Kind::ALL.iter().copied().min_by_key(|&k| base(k, ModMode::Off, 5000).s.shape().max_uhz()).unwrap();
-    std::println!("SLOT-FIT gen modulation low-limit shape {} top {} uHz", low.name(), base(low, ModMode::Off, 5000).s.shape().max_uhz());
+    let low = Kind::ALL
+        .iter()
+        .copied()
+        .min_by_key(|&k| base(k, ModMode::Off, 5000).s.shape().max_uhz())
+        .unwrap();
+    std::println!(
+        "SLOT-FIT gen modulation low-limit shape {} top {} uHz",
+        low.name(),
+        base(low, ModMode::Off, 5000).s.shape().max_uhz()
+    );
     for k in [Kind::Sine, low] {
         for mode in ModMode::ALL {
             for alt in [0u8, 0xFF] {
@@ -590,7 +702,16 @@ fn slot_fit_list() {
                     let mut g = g0;
                     fit_at(&mut g, sel, alt);
                     let row = g.ui.row(&g.s);
-                    let ctx = |extra: &str| std::format!("{} {} {:?} alt {} {}", k.name(), mode.name(), row, alt != 0, extra);
+                    let ctx = |extra: &str| {
+                        std::format!(
+                            "{} {} {:?} alt {} {}",
+                            k.name(),
+                            mode.name(),
+                            row,
+                            alt != 0,
+                            extra
+                        )
+                    };
                     let (label, val) = fit_cell(&g);
                     sl.put(0, &label, &|| ctx("label"));
                     let v = vw(&g);
@@ -629,7 +750,9 @@ fn slot_fit_list() {
                             let sh = if m.range().2 { 4 } else { 0 };
                             st.mdig[b] = st.mdig[b] & !(15 << sh) | n << sh;
                             h.ui.set_state(&st);
-                            sl.put_value(1, &fit_cell(&h).1, &|| ctx(&std::format!("{:?} v {got} nibble {n}", m)));
+                            sl.put_value(1, &fit_cell(&h).1, &|| {
+                                ctx(&std::format!("{:?} v {got} nibble {n}", m))
+                            });
                         }
                     }
                     // Burst Period "Manual".
@@ -642,7 +765,11 @@ fn slot_fit_list() {
             }
         }
     }
-    assert_eq!(sl.report("gen", t0), 0, "every GEN slot text fits its room (title + real notes in x 108..284)");
+    assert_eq!(
+        sl.report("gen", t0),
+        0,
+        "every GEN slot text fits its room (title + real notes in x 108..284)"
+    );
 }
 
 /// While a menu is open over the GEN page no row is drawn under the tab chip (rows 184..195,
@@ -666,32 +793,69 @@ fn open_menu_draws_no_gen_row_under_the_tab() {
                     press(&mut g, Key::F3, 1); // previous row from the first wraps to the last
                 }
                 let ctx = std::format!("{kind:?} {mode:?} last row {last}");
-                let (fx, mut m) = (Fixture { gen: g.s, gen_ui: g.ui, ..Fixture::default() }, crate::menu_harness::Menu::default());
-                let shot = |m: &crate::menu_harness::Menu| crate::tests::image(|b| screen::draw(b, &fx.screen(Page::Gen, &m.menu, &m.user, Overlay::None), false));
+                let (fx, mut m) = (
+                    Fixture { gen: g.s, gen_ui: g.ui, ..Fixture::default() },
+                    crate::menu_harness::Menu::default(),
+                );
+                let shot = |m: &crate::menu_harness::Menu| {
+                    crate::tests::image(|b| {
+                        screen::draw(
+                            b,
+                            &fx.screen(Page::Gen, &m.menu, &m.user, Overlay::None),
+                            false,
+                        )
+                    })
+                };
                 let closed = shot(&m);
-                assert_eq!(m.overlay_key(crate::menu::Key::System, 0, true), crate::menu::Event::Redraw, "{ctx}");
+                assert_eq!(
+                    m.overlay_key(crate::menu::Key::System, 0, true),
+                    crate::menu::Event::Redraw,
+                    "{ctx}"
+                );
                 assert!(m.is_open(), "{ctx}");
                 let open = shot(&m);
                 assert!(closed.as_bytes() != open.as_bytes(), "{ctx}: the menu changes the frame");
                 // the chip box: from x 11 along its top row (SURFACE fill, contiguous) to its right edge
-                let tab_end = (11..crate::WIDTH as i32).take_while(|&x| open.get(x as usize, 184) != GROUND).last().expect("tab chip");
+                let tab_end = (11..crate::WIDTH as i32)
+                    .take_while(|&x| open.get(x as usize, 184) != GROUND)
+                    .last()
+                    .expect("tab chip");
                 assert!((40..120).contains(&tab_end), "{ctx}: chip box right edge {tab_end}");
                 for y in from..=214 {
                     for x in 0..crate::WIDTH as i32 {
                         let under_chip = (184..=195).contains(&y) && (11..=tab_end).contains(&x);
                         if !under_chip {
-                            assert_eq!(open.get(x as usize, y as usize), GROUND, "{ctx}: ({x}, {y}) is not GROUND");
+                            assert_eq!(
+                                open.get(x as usize, y as usize),
+                                GROUND,
+                                "{ctx}: ({x}, {y}) is not GROUND"
+                            );
                         }
                     }
                 }
                 // DC has two rows (Offset, Load): its last row is row 1, and no row hides below the window
-                let sel = row_rows(if last { if kind == Kind::Dc { 1 } else { page::MENU_ROWS - 1 } } else { 0 });
-                assert!(count(&open, (ROW_COLS.0, ROW_COLS.1 + 1), (sel.0, sel.1 + 1), SURFACE_HI) > 1000, "{ctx}: the selected row is drawn");
+                let sel = row_rows(if last {
+                    if kind == Kind::Dc { 1 } else { page::MENU_ROWS - 1 }
+                } else {
+                    0
+                });
+                assert!(
+                    count(&open, (ROW_COLS.0, ROW_COLS.1 + 1), (sel.0, sel.1 + 1), SURFACE_HI)
+                        > 1000,
+                    "{ctx}: the selected row is drawn"
+                );
                 let mark = row_rows(page::MENU_ROWS - 1);
-                assert_eq!(count(&open, (MARK_X, 310), (mark.0, mark.1 + 1), GREY2) > 0, !last && kind != Kind::Dc, "{ctx}: v on the last visible row");
+                assert_eq!(
+                    count(&open, (MARK_X, 310), (mark.0, mark.1 + 1), GREY2) > 0,
+                    !last && kind != Kind::Dc,
+                    "{ctx}: v on the last visible row"
+                );
                 m.menu.close();
                 let back = shot(&m);
-                assert!(closed.as_bytes() == back.as_bytes(), "{ctx}: the closed frame is restored");
+                assert!(
+                    closed.as_bytes() == back.as_bytes(),
+                    "{ctx}: the closed frame is restored"
+                );
             }
         }
     }

@@ -12,9 +12,9 @@
 //! Columns: "#" the entry number from 1, Time from the trigger (cursor::eng, ps base), Type (decode_table::kind_name),
 //! Data (decode_menu::entry_text in the menu's Format, cut to its column), Error (decode_table::fault_name).
 use crate::cursor::{COL_MAX, COL_MIN};
-use crate::draw::{hline, outline, rect, text, text_width, Area, CELL_H};
+use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::Text24;
-use crate::{palette, Code, Frame};
+use crate::{Code, Frame, palette};
 use core::fmt::Write;
 use fpgamap::decode_job::Page;
 use fpgamap::decode_list::{Entry, Fault, MAX_ENTRIES};
@@ -25,12 +25,23 @@ use fpgamap::decode_table::{self, Cursor};
 /// the entry moved to its record sample (`offset` + start), its data text in the screens' sink (`entry_text`, ASCII written
 /// as hex: a comma or quote byte would break the row), `decode_table::csv_row`.
 #[inline(never)]
-pub fn csv_entry(w: &mut dyn Write, number: u16, e: &Entry, offset: u32, format: decode_menu::Format, trig_sample: i32,
-                 sample_rate: u32) -> core::fmt::Result {
+pub fn csv_entry(
+    w: &mut dyn Write,
+    number: u16,
+    e: &Entry,
+    offset: u32,
+    format: decode_menu::Format,
+    trig_sample: i32,
+    sample_rate: u32,
+) -> core::fmt::Result {
     let mut e = *e;
     e.start = e.start.saturating_add(offset);
     let mut data = Text24::new();
-    let _ = decode_menu::entry_text(&mut data, &e, if format == decode_menu::Format::Ascii { decode_menu::Format::Hex } else { format });
+    let _ = decode_menu::entry_text(
+        &mut data,
+        &e,
+        if format == decode_menu::Format::Ascii { decode_menu::Format::Hex } else { format },
+    );
     decode_table::csv_row(w, number, &e, trig_sample, sample_rate as u64 * 1000, data.as_str())
 }
 
@@ -39,7 +50,8 @@ pub const ROWS: usize = 8;
 const _: () = assert!(MAX_ENTRIES % ROWS == 0);
 
 /// The table panel (outline included).
-pub const PANEL: Area = Area { x0: COL_MIN + 2, x1: COL_MAX - 2, y0: 24, y1: 24 + 2 + (2 + ROWS as i32) * CELL_H + 2 };
+pub const PANEL: Area =
+    Area { x0: COL_MIN + 2, x1: COL_MAX - 2, y0: 24, y1: 24 + 2 + (2 + ROWS as i32) * CELL_H + 2 };
 /// Top row of the title cell, the header cell and the first entry row.
 const TITLE_TOP: i32 = PANEL.y0 + 2;
 const HEAD_TOP: i32 = TITLE_TOP + CELL_H;
@@ -71,7 +83,14 @@ pub struct ListView<'a> {
 /// STOP marker: Run/Stop pressed or a finished Single). In RUN there is no table, the bus row shows the live decode (the
 /// job's list key is a held key only: decode_job::Key::listing_part); the cursor is kept for the next held record.
 #[inline(never)]
-pub fn view<'a>(u: &crate::menu::UserSettings, held: bool, cursor: Cursor, page: Option<Page<'a>>, slow: bool, trig_sample: i32) -> Option<ListView<'a>> {
+pub fn view<'a>(
+    u: &crate::menu::UserSettings,
+    held: bool,
+    cursor: Cursor,
+    page: Option<Page<'a>>,
+    slow: bool,
+    trig_sample: i32,
+) -> Option<ListView<'a>> {
     let o = u.decode();
     (held && decode_menu::is_on(o) && u.decode_list()).then(|| ListView {
         options: o,
@@ -110,14 +129,28 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
         let _ = crate::text::write_dec(&mut t, v.cursor.page() as u64 + 1, 0);
         let _ = core::fmt::Write::write_char(&mut t, '/');
         let _ = crate::text::write_dec(&mut t, p.pages().min(decode_table::PAGES) as u64, 0);
-        text(f, t.as_str(), PANEL.x1 - 3 - text_width(t.as_str()), TITLE_TOP + BASE, palette::LIGHT_GREY);
+        text(
+            f,
+            t.as_str(),
+            PANEL.x1 - 3 - text_width(t.as_str()),
+            TITLE_TOP + BASE,
+            palette::LIGHT_GREY,
+        );
     }
-    for (x, h) in [(X_NUM, "#"), (X_TIME, "Time"), (X_TYPE, "Type"), (X_DATA, "Data"), (X_ERR, "Error")] {
+    for (x, h) in
+        [(X_NUM, "#"), (X_TIME, "Time"), (X_TYPE, "Type"), (X_DATA, "Data"), (X_ERR, "Error")]
+    {
         text(f, h, x, HEAD_TOP + BASE, palette::LIGHT_GREY);
     }
     hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, palette::GREY);
     let Some(p) = v.page else {
-        text(f, if v.slow { "Timebase too slow" } else { "Decoding..." }, X_NUM, ROW0_TOP + BASE, palette::ORANGE);
+        text(
+            f,
+            if v.slow { "Timebase too slow" } else { "Decoding..." },
+            X_NUM,
+            ROW0_TOP + BASE,
+            palette::ORANGE,
+        );
         return;
     };
     if p.total == 0 {
@@ -133,7 +166,11 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
         let selected = n == v.cursor.sel;
         let faulty = e.fault != Fault::None;
         if selected {
-            rect(f, Area { x0: PANEL.x0 + 1, x1: PANEL.x1 - 1, y0: y, y1: y + CELL_H - 1 }, Code::WHITE);
+            rect(
+                f,
+                Area { x0: PANEL.x0 + 1, x1: PANEL.x1 - 1, y0: y, y1: y + CELL_H - 1 },
+                Code::WHITE,
+            );
         }
         let ink = match (faulty, selected) {
             (true, _) => palette::RED,

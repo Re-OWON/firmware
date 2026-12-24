@@ -3,15 +3,16 @@
 //! the D+ pull-up is switched by PB1 (push-pull out, set before USBD init, cleared after; low =
 //! connected; confirmed on the device: enumerated with this polarity).
 
-use gd32f3::gd32f303 as pac;
 use crate::ports::{PortB, Rcu};
+use gd32f3::gd32f303 as pac;
 use pac::interrupt;
 
 /// The USBD block: shared by the bus (main) and the USBD_LP interrupt entry. Packet RAM 512 B,
 /// Word16x1 (address = 0x40006000 + offset*2, ldrh with a 4-byte step).
 // static: ISR-shared: the USB peripheral handle used by the USB interrupt and the main loop
 #[cfg(not(test))]
-pub static USBD: usbd::Peripheral<UsbHw> = usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
+pub static USBD: usbd::Peripheral<UsbHw> =
+    usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
 /// The register access of the USBD block (`USBD`, state.rs `UsbBusT`).
 #[cfg(not(test))]
 pub(crate) type UsbHw = usbd::Mmio;
@@ -26,14 +27,20 @@ pub(crate) struct HostUsbd;
 #[cfg(test)]
 impl usbd::Hardware for HostUsbd {
     fn read_register(&self, offset: usize) -> u16 {
-        if offset == usbd::registers::INTERRUPT_FLAGS { host::FLAGS.load(core::sync::atomic::Ordering::Relaxed) } else { 0 }
+        if offset == usbd::registers::INTERRUPT_FLAGS {
+            host::FLAGS.load(core::sync::atomic::Ordering::Relaxed)
+        } else {
+            0
+        }
     }
     fn write_register(&self, offset: usize, value: u16) {
         if offset == usbd::registers::DEVICE_ADDRESS && value == usbd::registers::DEVICE_ENABLE {
             host::RESETS_ANSWERED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         }
     }
-    fn read_packet_ram(&self, _address: usize) -> u16 { 0 }
+    fn read_packet_ram(&self, _address: usize) -> u16 {
+        0
+    }
     fn write_packet_ram(&self, _address: usize, _value: u16) {}
     fn enable_clock(&self) {}
     fn startup_delay(&self) {}

@@ -7,7 +7,7 @@
 
 use core::cmp::Ordering;
 
-use crate::{keyword_matches, Error};
+use crate::{Error, keyword_matches};
 
 /// Decimal numeric value `(-1)^neg x mant x 10^exp`, exact: the parameter path has no binary floating point (the f64
 /// soft-float routines it pulled in cost 3.5 KB of flash). Up to 19 significant digits (`decimal_value`).
@@ -59,7 +59,15 @@ impl Dec {
 
     /// Exact numeric order (-0 = 0).
     pub fn cmp_value(self, o: Dec) -> Ordering {
-        let sign = |d: Dec| if d.mant == 0 { 0 } else if d.neg { -1 } else { 1 };
+        let sign = |d: Dec| {
+            if d.mant == 0 {
+                0
+            } else if d.neg {
+                -1
+            } else {
+                1
+            }
+        };
         let (sa, sb) = (sign(self), sign(o));
         if sa != sb || sa == 0 {
             return sa.cmp(&sb);
@@ -95,7 +103,11 @@ impl Dec {
             }
             steps -= 1;
         }
-        let q = if u128::from(cap).checked_mul(d).is_some_and(|lim| n >= lim) { cap } else { div_round(n, d) as u64 };
+        let q = if u128::from(cap).checked_mul(d).is_some_and(|lim| n >= lim) {
+            cap
+        } else {
+            div_round(n, d) as u64
+        };
         if self.neg { -(q as i64) } else { q as i64 }
     }
 
@@ -211,7 +223,11 @@ impl<'a> Params<'a> {
     /// whitespace before it allowed) or no suffix; any other suffix = -224. `""` = no unit (`number`).
     pub fn number_unit(&mut self, unit: &str) -> Result<Dec, Error> {
         match self.required()? {
-            Param::Number { value, suffix } if suffix.is_empty() || suffix.eq_ignore_ascii_case(unit) => Ok(value),
+            Param::Number { value, suffix }
+                if suffix.is_empty() || suffix.eq_ignore_ascii_case(unit) =>
+            {
+                Ok(value)
+            }
             Param::Number { .. } => Err(Error::ILLEGAL_PARAMETER_VALUE),
             _ => Err(Error::DATA_TYPE),
         }
@@ -231,24 +247,45 @@ impl<'a> Params<'a> {
             return Ok(value);
         }
         let s = suffix.as_bytes();
-        let ends = |u: &str| s.len() >= u.len() && s[s.len() - u.len()..].eq_ignore_ascii_case(u.as_bytes());
+        let ends = |u: &str| {
+            s.len() >= u.len() && s[s.len() - u.len()..].eq_ignore_ascii_case(u.as_bytes())
+        };
         let unit_len = units.iter().filter(|u| ends(u)).map(|u| u.len()).max().unwrap_or(0);
         let prefix = &suffix[..s.len() - unit_len];
-        let mega_exception = unit_len > 0 && prefix.eq_ignore_ascii_case("M")
+        let mega_exception = unit_len > 0
+            && prefix.eq_ignore_ascii_case("M")
             && (suffix.eq_ignore_ascii_case("MHZ") || suffix.eq_ignore_ascii_case("MOHM"));
         // `A` / `MA` is the ampere (milliampere): a list without it refuses it rather than read atto / mega
-        if unit_len == 0 && !units.is_empty() && (prefix.eq_ignore_ascii_case("A") || prefix.eq_ignore_ascii_case("MA")) {
+        if unit_len == 0
+            && !units.is_empty()
+            && (prefix.eq_ignore_ascii_case("A") || prefix.eq_ignore_ascii_case("MA"))
+        {
             return Err(Error::ILLEGAL_PARAMETER_VALUE);
         }
         // power-of-ten exponent of each multiplier
-        const MULT: [(&str, i8); 12] = [("EX", 18), ("PE", 15), ("T", 12), ("G", 9), ("MA", 6), ("K", 3),
-            ("M", -3), ("U", -6), ("N", -9), ("P", -12), ("F", -15), ("A", -18)];
+        const MULT: [(&str, i8); 12] = [
+            ("EX", 18),
+            ("PE", 15),
+            ("T", 12),
+            ("G", 9),
+            ("MA", 6),
+            ("K", 3),
+            ("M", -3),
+            ("U", -6),
+            ("N", -9),
+            ("P", -12),
+            ("F", -15),
+            ("A", -18),
+        ];
         let shift = if prefix.is_empty() {
             0
         } else if mega_exception {
             6
         } else {
-            MULT.iter().find(|(p, _)| prefix.eq_ignore_ascii_case(p)).map(|m| m.1).ok_or(Error::ILLEGAL_PARAMETER_VALUE)?
+            MULT.iter()
+                .find(|(p, _)| prefix.eq_ignore_ascii_case(p))
+                .map(|m| m.1)
+                .ok_or(Error::ILLEGAL_PARAMETER_VALUE)?
         };
         Ok(Dec { exp: value.exp.saturating_add(i32::from(shift)), ..value })
     }
@@ -277,7 +314,10 @@ impl<'a> Params<'a> {
         if matches!(p, Param::Str { .. } | Param::Block(_)) {
             return Err(Error::DATA_TYPE);
         }
-        choices.iter().position(|c| c.eq_ignore_ascii_case(text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
+        choices
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(text))
+            .ok_or(Error::ILLEGAL_PARAMETER_VALUE)
     }
 
     /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding = true).
@@ -302,11 +342,7 @@ impl<'a> Params<'a> {
 
     /// Handlers call this after taking their items and before acting: items left over = -108.
     pub fn done(&self) -> Result<(), Error> {
-        if self.taken < self.count {
-            Err(Error::PARAMETER_NOT_ALLOWED)
-        } else {
-            Ok(())
-        }
+        if self.taken < self.count { Err(Error::PARAMETER_NOT_ALLOWED) } else { Ok(()) }
     }
 }
 
@@ -346,7 +382,10 @@ fn item(s: &[u8]) -> Result<(Param<'_>, usize, &[u8]), Error> {
         b'#' => hash(s)?,
         b'0'..=b'9' | b'+' | b'-' | b'.' => decimal(s)?,
         b if b.is_ascii_alphabetic() => {
-            let end = s.iter().position(|b| !(b.is_ascii_alphanumeric() || *b == b'_')).unwrap_or(s.len());
+            let end = s
+                .iter()
+                .position(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
+                .unwrap_or(s.len());
             (Param::Mnemonic(ascii(&s[..end])), end)
         }
         _ => return Err(Error::SYNTAX),

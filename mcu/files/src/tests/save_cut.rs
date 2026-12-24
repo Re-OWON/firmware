@@ -1,7 +1,7 @@
 //! Host tests of a save cut by a power-off or a restart (`FileSave::cut`), at every step of the save.
-use super::{file, fsck_clean, ram, readout, Ram};
+use super::{Ram, file, fsck_clean, ram, readout};
 use crate::shot::ShotIo;
-use crate::{FileResult, FileSave, Pass, Source, SECTOR};
+use crate::{FileResult, FileSave, Pass, SECTOR, Source};
 use fat::Volume;
 extern crate std;
 use std::vec::Vec;
@@ -57,11 +57,16 @@ fn a_save_cut_at_any_step_leaves_no_partial_file() {
         fsck_clean("cut save", &d);
         match file(&mut d, "WAVE1.CSV") {
             Some(b) if steps == 0 => assert_eq!(b, [b'o'; 3 * SECTOR as usize]),
-            Some(b) => assert!(done && b == [b'5'; LEN as usize - 50], "step {steps}: {} bytes", b.len()),
+            Some(b) => {
+                assert!(done && b == [b'5'; LEN as usize - 50], "step {steps}: {} bytes", b.len())
+            }
             None => {
                 removed += 1;
                 let end = save.poll(&mut d, 100, &mut text);
-                assert!(matches!(end, Pass::End { note: FileResult::WriteError, .. }), "step {steps}: {end:?}");
+                assert!(
+                    matches!(end, Pass::End { note: FileResult::WriteError, .. }),
+                    "step {steps}: {end:?}"
+                );
                 assert!(file(&mut d, "WAVE1.CSV").is_none());
                 fsck_clean("cut save, scope runs on", &d);
             }

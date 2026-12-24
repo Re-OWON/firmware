@@ -63,7 +63,11 @@ fn peek_column(f: &mut Frame, x0: i32, x1: i32, top: i32) {
 #[inline(always)]
 fn peek_row(f: &mut Frame, x0: i32, x1: i32, y: i32, last: bool, on: bool) -> Code {
     if on {
-        rect(f, Area { x0: x0 + 1, x1: x1 - 1, y0: y, y1: y + PEEK_ROW - 1 - last as i32 }, Code::WHITE);
+        rect(
+            f,
+            Area { x0: x0 + 1, x1: x1 - 1, y0: y, y1: y + PEEK_ROW - 1 - last as i32 },
+            Code::WHITE,
+        );
         Code::BLACK
     } else {
         GREY2
@@ -164,12 +168,16 @@ fn item(s: &SlotView) -> tray::Item<'_> {
     let it = |title, value| tray::Item { title, value, selected: false, chevron: false };
     match s {
         SlotView::Empty => it("", ""),
-        SlotView::Highlighted { title, value } | SlotView::Plain { title, value } => it(title, value),
+        SlotView::Highlighted { title, value } | SlotView::Plain { title, value } => {
+            it(title, value)
+        }
         SlotView::Sub { title } => tray::Item { chevron: true, ..it(title, "") },
         SlotView::TitleOnly { title } => it(title, ""),
         SlotView::Radio { title, selected } => tray::Item { selected: *selected, ..it(title, "") },
         SlotView::Page { label } => it("Page", label),
-        SlotView::HighlightedText { title, value } | SlotView::Clock { title, value } => it(title, value.as_str()),
+        SlotView::HighlightedText { title, value } | SlotView::Clock { title, value } => {
+            it(title, value.as_str())
+        }
     }
 }
 
@@ -187,7 +195,11 @@ fn tab_draw(f: &mut Frame, t: &TabView) {
     }
     let name = core::str::from_utf8(&buf[..n]).unwrap_or("");
     let w = T2.s.width(name);
-    rect(f, Area { x0: TAB_X0, x1: tab_box_x1(w, i32::from(t.pages)), y0: TAB_Y.0, y1: TAB_Y.1 }, SURFACE);
+    rect(
+        f,
+        Area { x0: TAB_X0, x1: tab_box_x1(w, i32::from(t.pages)), y0: TAB_Y.0, y1: TAB_Y.1 },
+        SURFACE,
+    );
     let ink = match t.ch {
         Some(0) => CH1,
         Some(_) => CH2,
@@ -196,6 +208,10 @@ fn tab_draw(f: &mut Frame, t: &TabView) {
     face::text(f, T2.s, name, TAB_TEXT.0, TAB_TEXT.1, ink);
     for p in 0..i32::from(t.pages) {
         let x = tab_dot_x(w, p);
-        rect(f, Area { x0: x, x1: x + 2, y0: DOT_Y.0, y1: DOT_Y.1 }, if p == i32::from(t.at) { Code::WHITE } else { GREY1 });
+        rect(
+            f,
+            Area { x0: x, x1: x + 2, y0: DOT_Y.0, y1: DOT_Y.1 },
+            if p == i32::from(t.at) { Code::WHITE } else { GREY1 },
+        );
     }
 }

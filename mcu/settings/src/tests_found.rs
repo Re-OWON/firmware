@@ -7,7 +7,15 @@ const MASTER: u32 = 0x4D41_5354;
 const DEF: [u8; M] = [0xDE; M];
 
 fn blank() -> Saved<M> {
-    Saved { current: State { setup: Setup::default(), menu: DEF, measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None }
+    Saved {
+        current: State { setup: Setup::default(), menu: DEF, measures: 0 },
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        phase: None,
+        gen: None,
+    }
 }
 
 fn open(m: &mut Mem, create: bool) -> Result<Found, Error<()>> {
@@ -26,7 +34,8 @@ fn saved_twice() -> (Mem, [usize; 2]) {
         out.current.menu[0] = k;
         assert_eq!(st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Keep), Ok(true));
     }
-    let at: Vec<usize> = (0..m.d.len() / SECTOR).map(|i| i * SECTOR).filter(|&a| m.d[a..a + 4] == MAGIC).collect();
+    let at: Vec<usize> =
+        (0..m.d.len() / SECTOR).map(|i| i * SECTOR).filter(|&a| m.d[a..a + 4] == MAGIC).collect();
     assert_eq!(open(&mut m, false), Ok(Found::Loaded));
     (m, at.try_into().expect("both copies written"))
 }
@@ -43,7 +52,11 @@ fn after(which: &[usize], edit: impl Fn(&mut [u8])) -> Result<Found, Error<()>> 
 #[test]
 fn file_made_at_this_start_is_fresh() {
     let mut m = Mem::new(crate::test_drive::drive());
-    assert_eq!(open(&mut m, false), Err(Error::Fat(fat::Error::NotFound)), "absent and not created: no store");
+    assert_eq!(
+        open(&mut m, false),
+        Err(Error::Fat(fat::Error::NotFound)),
+        "absent and not created: no store"
+    );
     assert_eq!(open(&mut m, true), Ok(Found::Fresh));
     assert_eq!(open(&mut m, false), Ok(Found::Fresh), "still all zero at the next start");
 }
@@ -51,7 +64,11 @@ fn file_made_at_this_start_is_fresh() {
 #[test]
 fn zeroed_copies_are_fresh() {
     assert_eq!(after(&[0, 1], |c| c.fill(0)), Ok(Found::Fresh));
-    assert_eq!(after(&[0, 1], |c| c[..4].fill(0)), Ok(Found::Fresh), "only the first 4 bytes decide");
+    assert_eq!(
+        after(&[0, 1], |c| c[..4].fill(0)),
+        Ok(Found::Fresh),
+        "only the first 4 bytes decide"
+    );
 }
 
 #[test]
@@ -59,7 +76,11 @@ fn one_bad_copy_still_loads() {
     for bad in 0..2 {
         assert_eq!(after(&[bad], |c| c[40] ^= 0xFF), Ok(Found::Loaded), "bad CRC in copy {bad}");
         assert_eq!(after(&[bad], |c| c.fill(0)), Ok(Found::Loaded), "zeroed copy {bad}");
-        assert_eq!(after(&[bad], |c| c[..16].fill(0xFF)), Ok(Found::Loaded), "torn header of copy {bad}");
+        assert_eq!(
+            after(&[bad], |c| c[..16].fill(0xFF)),
+            Ok(Found::Loaded),
+            "torn header of copy {bad}"
+        );
     }
 }
 
@@ -75,7 +96,11 @@ fn both_copies_bad_is_damaged() {
 
 #[test]
 fn torn_header_is_damaged() {
-    assert_eq!(after(&[0, 1], |c| c[..16].fill(0xFF)), Ok(Found::Damaged), "erased bytes, no magic");
+    assert_eq!(
+        after(&[0, 1], |c| c[..16].fill(0xFF)),
+        Ok(Found::Damaged),
+        "erased bytes, no magic"
+    );
     assert_eq!(after(&[0, 1], |c| c[..4].fill(0xFF)), Ok(Found::Damaged));
     let (mut m, at) = saved_twice();
     m.d[at[0]..at[0] + 16].fill(0xFF);
@@ -87,7 +112,10 @@ fn torn_header_is_damaged() {
 fn other_version_is_a_planned_reset() {
     let bump = |c: &mut [u8]| c[4..6].copy_from_slice(&(VERSION + 1).to_le_bytes());
     assert_eq!(after(&[0, 1], bump), Ok(Found::OtherVersion));
-    assert_eq!(after(&[0, 1], |c| c[4..6].copy_from_slice(&(VERSION - 1).to_le_bytes())), Ok(Found::OtherVersion));
+    assert_eq!(
+        after(&[0, 1], |c| c[4..6].copy_from_slice(&(VERSION - 1).to_le_bytes())),
+        Ok(Found::OtherVersion)
+    );
     // the other copy zero (never written): still a format change
     let (mut m, at) = saved_twice();
     bump(&mut m.d[at[0]..at[0] + SECTOR]);
@@ -104,8 +132,15 @@ fn other_version_is_a_planned_reset() {
 
 #[test]
 fn more_menu_values_than_this_build_is_a_planned_reset() {
-    assert_eq!(after(&[0, 1], |c| c[6..8].copy_from_slice(&(M as u16 + 1).to_le_bytes())), Ok(Found::OtherVersion));
-    assert_eq!(after(&[0, 1], |c| c[6..8].copy_from_slice(&(MENU_MIN as u16 - 1).to_le_bytes())), Ok(Found::Damaged), "fewer than any release stored");
+    assert_eq!(
+        after(&[0, 1], |c| c[6..8].copy_from_slice(&(M as u16 + 1).to_le_bytes())),
+        Ok(Found::OtherVersion)
+    );
+    assert_eq!(
+        after(&[0, 1], |c| c[6..8].copy_from_slice(&(MENU_MIN as u16 - 1).to_le_bytes())),
+        Ok(Found::Damaged),
+        "fewer than any release stored"
+    );
 }
 
 #[test]

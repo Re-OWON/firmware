@@ -72,9 +72,18 @@ impl Header {
         }
         let mut commit = [0; 20];
         commit.copy_from_slice(&bytes[COMMIT_AT..APP_AT]);
-        let app = App { load_address: word(bytes, APP_AT), len: word(bytes, APP_AT + 4), crc: word(bytes, APP_AT + 8) };
+        let app = App {
+            load_address: word(bytes, APP_AT),
+            len: word(bytes, APP_AT + 4),
+            crc: word(bytes, APP_AT + 8),
+        };
         let ids = word(bytes, FPGA_AT + 8);
-        let fpga = Fpga { len: word(bytes, FPGA_AT), crc: word(bytes, FPGA_AT + 4), image_id: ids as u16, map_rev: (ids >> 16) as u16 };
+        let fpga = Fpga {
+            len: word(bytes, FPGA_AT),
+            crc: word(bytes, FPGA_AT + 4),
+            image_id: ids as u16,
+            map_rev: (ids >> 16) as u16,
+        };
         Ok(Header { commit, app, fpga: (fpga.len != 0).then_some(fpga) })
     }
 
@@ -116,7 +125,10 @@ mod tests {
         assert_eq!(header.commit, core::array::from_fn(|i| i as u8 * 11));
         assert_eq!(header.app.len, 600);
         // the image is linked for its load address: the reset vector lies just above it
-        assert_eq!(word(&FILE[HEADER..][..HEADER].try_into().unwrap(), 4), header.app.load_address + 0x201);
+        assert_eq!(
+            word(&FILE[HEADER..][..HEADER].try_into().unwrap(), 4),
+            header.app.load_address + 0x201
+        );
         let fpga = header.fpga.unwrap();
         assert_eq!((fpga.len, fpga.image_id, fpga.map_rev), (100, 0x53C3, 0x0102));
         assert_eq!(header.file_len() as usize, FILE.len());

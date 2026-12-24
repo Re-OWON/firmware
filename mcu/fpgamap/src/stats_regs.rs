@@ -2,9 +2,9 @@
 //! `Bus`: snap, read the events / ticks pair of a channel. Split from `measure` so that module
 //! (pure measurement math) names no bus; it re-exports `snap_stats`, `read_freq_pair`,
 //! `read_stats`.
-use crate::measure::{StatsRaw, COUNTER_CLOCK_HZ};
-use crate::regs;
 use crate::Bus;
+use crate::measure::{COUNTER_CLOCK_HZ, StatsRaw};
+use crate::regs;
 
 // Interface v3 stats rows of one channel (the register map, 0xF2-0xF5 CH1, 0xF6-0xF9 CH2): the
 // counter pair (events, ticks), each a generated `Read32` (regs::EVENTS_CH / TICKS_CH, low row
@@ -12,7 +12,8 @@ use crate::Bus;
 // max).
 
 // counter_milli_hz multiplies the events by the clock in mHz: the widest count of the register table must fit u64
-const _: () = assert!((regs::EVENTS_CH[0].mask() as u64).checked_mul(COUNTER_CLOCK_HZ * 1000).is_some());
+const _: () =
+    assert!((regs::EVENTS_CH[0].mask() as u64).checked_mul(COUNTER_CLOCK_HZ * 1000).is_some());
 
 /// Latch every stats row of both channels at once: events and ticks of one read belong
 /// to one counter window (two rows read apart could otherwise pair two windows).
@@ -52,7 +53,18 @@ mod tests {
         let s = read_stats(&mut b, 1);
         assert_eq!(b.log()[0], ('w', regs::addr::CMD_STATS_SNAP, 0), "snap before any stats read");
         let reads: Vec<u8> = b.log().iter().filter(|e| e.0 == 'r').map(|e| e.1).collect();
-        assert_eq!(reads, [regs::addr::EVENTS_LO_CH2, regs::addr::EVENTS_HI_CH2, regs::addr::TICKS_LO_CH2, regs::addr::TICKS_HI_CH2]);
-        assert_eq!((s.events, s.ticks), (regs::EVENTS_CH2.mask() & 0xFFFF_0042, regs::TICKS_CH2.mask()));
+        assert_eq!(
+            reads,
+            [
+                regs::addr::EVENTS_LO_CH2,
+                regs::addr::EVENTS_HI_CH2,
+                regs::addr::TICKS_LO_CH2,
+                regs::addr::TICKS_HI_CH2
+            ]
+        );
+        assert_eq!(
+            (s.events, s.ticks),
+            (regs::EVENTS_CH2.mask() & 0xFFFF_0042, regs::TICKS_CH2.mask())
+        );
     }
 }

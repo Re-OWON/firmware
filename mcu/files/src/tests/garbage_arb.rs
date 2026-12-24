@@ -1,13 +1,44 @@
 //! Random-input test: the arb CSV parser (files::arb::Parser, samples_of) on random text; never a panic, one value
 //! at most per line, `samples_of` ends (Ok or Bad file) and hands the sink only table points (index < TABLE_LEN), at most TABLE_LEN of them on Ok.
-use super::{garbage, Vec};
-use crate::arb::{samples_of, Parser};
+use super::{Vec, garbage};
+use crate::arb::{Parser, samples_of};
 use fpgamap::gen::TABLE_LEN;
 
 const FIELDS: &[&str] = &[
-    "0", "1", "-1", "127", "-128", "32767", "-32768", "65535", "1e3", "1E-3", "-.5e+2", "+.", ".", "e", "E+", "1e999999",
-    "-1e-999999", "123456789012345678901234567890", "0.000000000000000000000001", "1,5", "x", "NaN", "inf", "-", "+", "--1",
-    "1..2", "1e", "0x10", "\"7\"", "# c", "Time", "CH1", "",
+    "0",
+    "1",
+    "-1",
+    "127",
+    "-128",
+    "32767",
+    "-32768",
+    "65535",
+    "1e3",
+    "1E-3",
+    "-.5e+2",
+    "+.",
+    ".",
+    "e",
+    "E+",
+    "1e999999",
+    "-1e-999999",
+    "123456789012345678901234567890",
+    "0.000000000000000000000001",
+    "1,5",
+    "x",
+    "NaN",
+    "inf",
+    "-",
+    "+",
+    "--1",
+    "1..2",
+    "1e",
+    "0x10",
+    "\"7\"",
+    "# c",
+    "Time",
+    "CH1",
+    "",
 ];
 const SEPS: &[&str] = &[",", ",", ";", "\t", " ", ",,", "\r\n", "\n", "\n", "\r", "\"", "#"];
 

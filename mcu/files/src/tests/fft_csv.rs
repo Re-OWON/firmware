@@ -1,12 +1,12 @@
 //! Host tests of the FFT export (fft_csv::FftCsvIo): a held view (synthetic column codes with a 10 kHz line at 1 MS/s,
 //! 16K points), the file against the columns and the peak table, a CH1+CH2 view, refusals and a trace that changes.
 use super::*;
-use std::string::{String, ToString};
-use std::println;
 use crate::fft_csv::{FftCsvIo, NAME, ROW};
 use fpgamap::fft::{Fft, Source as FftSource};
 use fpgamap::fft_mcu::COLUMNS;
 use fpgamap::fft_view::Trace;
+use std::println;
+use std::string::{String, ToString};
 
 /// 1 MS/s.
 const RATE_MILLI: u64 = 1_000_000_000;
@@ -69,15 +69,26 @@ fn export_writes_the_columns_and_the_peak_table() {
         })
         .collect();
     assert!(col.windows(2).all(|w| w[0].0 < w[1].0), "frequency rises");
-    let (best, lvl) = col.iter().enumerate().fold((0, f64::MIN), |b, (i, &(_, v))| if v > b.1 { (i, v) } else { b });
+    let (best, lvl) = col
+        .iter()
+        .enumerate()
+        .fold((0, f64::MIN), |b, (i, &(_, v))| if v > b.1 { (i, v) } else { b });
     assert_eq!(best, 100);
     assert_eq!(l[COLUMNS + 1].trim(), "Peak,Hz,dBFS");
     let p: Vec<&str> = l[COLUMNS + 2].trim().split(',').collect();
     assert_eq!(p[0], "1");
     let (pf, pl): (f64, f64) = (p[1].parse().unwrap(), p[2].parse().unwrap());
     assert!((pl - lvl).abs() <= 0.2, "peak row {pl} vs column {lvl}");
-    assert!((pf - col[best].0).abs() < 600.0 * 1000.0 / COLUMNS as f64, "peak frequency {pf} in the column {}", col[best].0);
-    assert_eq!(l.len(), 1 + COLUMNS + 2, "header, columns, peak header, one peak (a lone line has no harmonic: no THD)");
+    assert!(
+        (pf - col[best].0).abs() < 600.0 * 1000.0 / COLUMNS as f64,
+        "peak frequency {pf} in the column {}",
+        col[best].0
+    );
+    assert_eq!(
+        l.len(),
+        1 + COLUMNS + 2,
+        "header, columns, peak header, one peak (a lone line has no harmonic: no THD)"
+    );
     println!("{}", l[..4].concat().replace("\r\n", "\n"));
     println!("{}", l[COLUMNS + 1..].concat().replace("\r\n", "\n"));
 }
@@ -96,10 +107,35 @@ fn both_lanes_and_refusals() {
     let l = lines(&mut d);
     assert_eq!(l[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");
     assert_eq!(l[1 + 200].trim().split(',').count(), 3);
-    assert_eq!(io.request(None, RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, FileResult::NoData);
-    assert_eq!(io.request(Some(Fft { on: false, ..f }), RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, FileResult::NoData);
-    assert_eq!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, FileResult::NoData);
-    assert_eq!(io.request(Some(view()), RATE_MILLI, [true, false], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, FileResult::NoData);
+    assert_eq!(
+        io.request(None, RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note,
+        FileResult::NoData
+    );
+    assert_eq!(
+        io.request(Some(Fft { on: false, ..f }), RATE_MILLI, [true, true], [0, 0], &traces, 0)
+            .unwrap()
+            .note,
+        FileResult::NoData
+    );
+    assert_eq!(
+        io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &[Trace::new(), Trace::new()], 0)
+            .unwrap()
+            .note,
+        FileResult::NoData
+    );
+    assert_eq!(
+        io.request(
+            Some(view()),
+            RATE_MILLI,
+            [true, false],
+            [0, 0],
+            &[Trace::new(), Trace::new()],
+            0
+        )
+        .unwrap()
+        .note,
+        FileResult::NoData
+    );
 }
 
 /// A new FFT run while the file is written (the columns differ from the request's) ends the export "No data".
@@ -138,7 +174,8 @@ fn dbv_unit_writes_dbv_levels() {
     let num = |s: &str| s.trim().parse::<f64>().unwrap();
     let mut seen = [0; 2];
     for r in 1..=COLUMNS {
-        let (a, b): (Vec<&str>, Vec<&str>) = (fs[r].trim().split(',').collect(), v[r].trim().split(',').collect());
+        let (a, b): (Vec<&str>, Vec<&str>) =
+            (fs[r].trim().split(',').collect(), v[r].trim().split(',').collect());
         for k in 0..2 {
             assert_eq!(a[1 + k].is_empty(), b[1 + k].is_empty(), "the code floor stays empty");
             if !a[1 + k].is_empty() {
@@ -149,7 +186,8 @@ fn dbv_unit_writes_dbv_levels() {
         }
     }
     assert!(seen[0] > 0 && seen[1] > 0);
-    let (pa, pv): (Vec<&str>, Vec<&str>) = (fs[COLUMNS + 2].trim().split(',').collect(), v[COLUMNS + 2].trim().split(',').collect());
+    let (pa, pv): (Vec<&str>, Vec<&str>) =
+        (fs[COLUMNS + 2].trim().split(',').collect(), v[COLUMNS + 2].trim().split(',').collect());
     assert!((num(pv[2]) - num(pa[2]) - 11.2).abs() < 0.11, "the peak row is the first lane's");
     // Math has no volt scale: dBFS
     let m = export(Fft { dbv: true, source: FftSource::Math, ..view() }, [112, 52], [true, false]);

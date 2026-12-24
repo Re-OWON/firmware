@@ -50,7 +50,13 @@ impl<D: Device> ScpiSession<D> {
     /// Executes a message of `from`. None = refused, nothing ran: a message (either transport's) is suspended.
     /// `Run::Suspended` makes `from` the owner; an overflow ends the message (`end`).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn execute(&mut self, from: Transport, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Reply) -> Option<Run> {
+    pub fn execute(
+        &mut self,
+        from: Transport,
+        device: &mut D::Run<'_>,
+        message: &[u8],
+        out: &mut dyn Reply,
+    ) -> Option<Run> {
         if self.busy() {
             return None;
         }

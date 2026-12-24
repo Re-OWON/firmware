@@ -48,7 +48,14 @@ pub fn abort_tail(text: &[u8]) -> Action {
 /// image that is not this app's).
 pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> Action {
     line(|out| {
-        let _ = write!(out, "ERR {command} needs the fpga image {:04x} map_rev {}, read {:04x} map_rev {}", need.0, u32::from(need.1), read.0, u32::from(read.1));
+        let _ = write!(
+            out,
+            "ERR {command} needs the fpga image {:04x} map_rev {}, read {:04x} map_rev {}",
+            need.0,
+            u32::from(need.1),
+            read.0,
+            u32::from(read.1)
+        );
     })
 }
 
@@ -90,15 +97,45 @@ pub struct XwReport {
 /// ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the text form).
 pub fn xw(r: &XwReport) -> Action {
     raw::rec("XW", |o| {
-        o.ws(&[u32::from(r.dset), r.regs.0, r.regs.1, u32::from(r.frames), r.words, r.bad_frames, r.mismatched, r.timeouts, r.shift_prev, r.shift_next,
-               r.upload_cycles]);
+        o.ws(&[
+            u32::from(r.dset),
+            r.regs.0,
+            r.regs.1,
+            u32::from(r.frames),
+            r.words,
+            r.bad_frames,
+            r.mismatched,
+            r.timeouts,
+            r.shift_prev,
+            r.shift_next,
+            r.upload_cycles,
+        ]);
         let (push, p) = match &r.dma {
             Some((push, p)) => (Some(push), p),
-            None => (None, &XwPairs { count: 0, zero: 0, q_min: 0, q_max: 0, ticks_min: 0, ticks_max: 0 }),
+            None => (
+                None,
+                &XwPairs { count: 0, zero: 0, q_min: 0, q_max: 0, ticks_min: 0, ticks_max: 0 },
+            ),
         };
-        o.ws(&[u32::from(push.is_some()), push.copied().unwrap_or(0), p.count, p.zero, p.q_min, p.q_max, p.ticks_min, p.ticks_max]);
+        o.ws(&[
+            u32::from(push.is_some()),
+            push.copied().unwrap_or(0),
+            p.count,
+            p.zero,
+            p.q_min,
+            p.q_max,
+            p.ticks_min,
+            p.ticks_max,
+        ]);
         let (f, x, y, got, exp) = r.first.unwrap_or((0, 0, 0, 0, 0));
-        o.ws(&[u32::from(r.first.is_some()), u32::from(f), u32::from(x), u32::from(y), u32::from(got), u32::from(exp)]);
+        o.ws(&[
+            u32::from(r.first.is_some()),
+            u32::from(f),
+            u32::from(x),
+            u32::from(y),
+            u32::from(got),
+            u32::from(exp),
+        ]);
     })
 }
 
@@ -124,13 +161,26 @@ pub struct ImageLoaded<'a> {
 
 /// The image tokens of a record: `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the text of `write_image`).
 pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
-    r.ws(&[u32::from(l.id), u32::from(l.map_rev), u32::from(l.build.is_some()), u32::from(l.build.unwrap_or(0)), u32::from(l.expect.0), u32::from(l.expect.1)]);
+    r.ws(&[
+        u32::from(l.id),
+        u32::from(l.map_rev),
+        u32::from(l.build.is_some()),
+        u32::from(l.build.unwrap_or(0)),
+        u32::from(l.expect.0),
+        u32::from(l.expect.1),
+    ]);
     r.tok(l.state);
 }
 
 /// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> image_kind <hex|->`; kind None = not this fw's image. The record `%FPGA <reg> <ready> <image tokens>
 /// <ctl> <wt> <has kind> <kind>`.
-pub fn fpga(ready_reg: u8, ready: u16, l: &ImageLoaded, bus: (u32, u32), kind: Option<u32>) -> Action {
+pub fn fpga(
+    ready_reg: u8,
+    ready: u16,
+    l: &ImageLoaded,
+    bus: (u32, u32),
+    kind: Option<u32>,
+) -> Action {
     raw::rec("FPGA", |r| {
         r.ws(&[u32::from(ready_reg), u32::from(ready)]);
         image_tokens(r, l);
@@ -170,8 +220,15 @@ mod tests {
     use crate::reply::text;
 
     fn compare(m: u32) -> fpgamap::glass::display::ShotCompare {
-        fpgamap::glass::display::ShotCompare { matched: m, mismatched: m, key: m, ready_timeouts: m, shift_prev: m, shift_next: m,
-                                   first: Some((u16::MAX, u16::MAX, u16::MAX, u16::MAX)) }
+        fpgamap::glass::display::ShotCompare {
+            matched: m,
+            mismatched: m,
+            key: m,
+            ready_timeouts: m,
+            shift_prev: m,
+            shift_next: m,
+            first: Some((u16::MAX, u16::MAX, u16::MAX, u16::MAX)),
+        }
     }
 
     #[test]
@@ -180,9 +237,18 @@ mod tests {
         assert_eq!(text(screenshot_flash(0)), "SCREENSHOT flash IMAGE1.BMP\r\n");
         assert_eq!(text(abort_tail(b"FRAME ERR row 3")), "\r\nFRAME ERR row 3");
         assert_eq!(text(abort_tail(&[0xff, 0xfe])), "\r\n");
-        assert_eq!(text(xw_wrong_image((0x30e1, 4), (0xffff, 0))), "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n");
-        assert_eq!(text(pix(12, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0xffff], true)), "%PIX c 1 1 2 3 4 5 6 7 8 9 a b c d e f ffff\r\n");
-        assert_eq!(text(pix(u32::MAX, &[0xffff; 16], false)), "%PIX -1 0 ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff\r\n"); // the host decoder: ` timeout` tail
+        assert_eq!(
+            text(xw_wrong_image((0x30e1, 4), (0xffff, 0))),
+            "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n"
+        );
+        assert_eq!(
+            text(pix(12, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0xffff], true)),
+            "%PIX c 1 1 2 3 4 5 6 7 8 9 a b c d e f ffff\r\n"
+        );
+        assert_eq!(
+            text(pix(u32::MAX, &[0xffff; 16], false)),
+            "%PIX -1 0 ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff\r\n"
+        ); // the host decoder: ` timeout` tail
     }
 
     #[test]
@@ -198,28 +264,90 @@ mod tests {
     #[test]
     fn xw_text_and_worst_case() {
         let m = u32::MAX;
-        let mut r = XwReport { dset: 8, regs: (0x1234, 0xabcd), frames: 3, words: 57_600, bad_frames: 0, mismatched: 0, timeouts: 0,
-                               shift_prev: 0, shift_next: 0, upload_cycles: 99, dma: None, first: None };
-        assert_eq!(text(xw(&r)), "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n");
-        r.dma = Some((2, XwPairs { count: 10, zero: 1, q_min: 5, q_max: 6, ticks_min: 7, ticks_max: 8 }));
+        let mut r = XwReport {
+            dset: 8,
+            regs: (0x1234, 0xabcd),
+            frames: 3,
+            words: 57_600,
+            bad_frames: 0,
+            mismatched: 0,
+            timeouts: 0,
+            shift_prev: 0,
+            shift_next: 0,
+            upload_cycles: 99,
+            dma: None,
+            first: None,
+        };
+        assert_eq!(
+            text(xw(&r)),
+            "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
+        );
+        r.dma = Some((
+            2,
+            XwPairs { count: 10, zero: 1, q_min: 5, q_max: 6, ticks_min: 7, ticks_max: 8 },
+        ));
         r.first = Some((1, 2, 3, 0xaaaa, 0xbbbb));
-        assert_eq!(text(xw(&r)), "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 1 2 a 1 5 6 7 8 1 1 2 3 aaaa bbbb\r\n");
-        let w = XwReport { dset: 15, regs: (m, m), frames: u8::MAX, words: m, bad_frames: m, mismatched: m, timeouts: m, shift_prev: m,
-                           shift_next: m, upload_cycles: m, dma: Some((m, XwPairs { count: m, zero: m, q_min: m, q_max: m, ticks_min: m, ticks_max: m })),
-                           first: Some((u8::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX)) };
+        assert_eq!(
+            text(xw(&r)),
+            "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 1 2 a 1 5 6 7 8 1 1 2 3 aaaa bbbb\r\n"
+        );
+        let w = XwReport {
+            dset: 15,
+            regs: (m, m),
+            frames: u8::MAX,
+            words: m,
+            bad_frames: m,
+            mismatched: m,
+            timeouts: m,
+            shift_prev: m,
+            shift_next: m,
+            upload_cycles: m,
+            dma: Some((
+                m,
+                XwPairs { count: m, zero: m, q_min: m, q_max: m, ticks_min: m, ticks_max: m },
+            )),
+            first: Some((u8::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX)),
+        };
         text(xw(&w));
     }
 
     #[test]
     fn image_texts() {
-        let img = || ImageLoaded { id: 0x30e1, map_rev: 4, build: Some(0xbeef), expect: (0x30e1, 4), state: "match" };
+        let img = || ImageLoaded {
+            id: 0x30e1,
+            map_rev: 4,
+            build: Some(0xbeef),
+            expect: (0x30e1, 4),
+            state: "match",
+        };
         let l = img();
-        assert_eq!(text(fpga(0x49, 1, &l, (0x1111, 0x2222), Some(0x0fff))), "%FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff\r\n");
-        let f = ImageLoaded { id: 0xffff, map_rev: 0, build: None, expect: (0x30e1, 4), state: "missing" };
-        assert_eq!(text(fpga(0x49, 0, &f, (0, 0), None)), "%FPGA 49 0 ffff 0 0 0 30e1 4 missing 0 0 0 0\r\n");
-        assert_eq!(text(reload(Ok(("B", img(), ReloadAcq::Started)))), "%RELOAD 1 B 30e1 4 1 beef 30e1 4 match 0\r\n");
-        assert_eq!(text(reload(Ok(("A", img(), ReloadAcq::NoCal)))), "%RELOAD 1 A 30e1 4 1 beef 30e1 4 match 1\r\n");
-        assert_eq!(text(reload(Ok(("A", img(), ReloadAcq::Refused)))), "%RELOAD 1 A 30e1 4 1 beef 30e1 4 match 2\r\n");
+        assert_eq!(
+            text(fpga(0x49, 1, &l, (0x1111, 0x2222), Some(0x0fff))),
+            "%FPGA 49 1 30e1 4 1 beef 30e1 4 match 1111 2222 1 fff\r\n"
+        );
+        let f = ImageLoaded {
+            id: 0xffff,
+            map_rev: 0,
+            build: None,
+            expect: (0x30e1, 4),
+            state: "missing",
+        };
+        assert_eq!(
+            text(fpga(0x49, 0, &f, (0, 0), None)),
+            "%FPGA 49 0 ffff 0 0 0 30e1 4 missing 0 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(reload(Ok(("B", img(), ReloadAcq::Started)))),
+            "%RELOAD 1 B 30e1 4 1 beef 30e1 4 match 0\r\n"
+        );
+        assert_eq!(
+            text(reload(Ok(("A", img(), ReloadAcq::NoCal)))),
+            "%RELOAD 1 A 30e1 4 1 beef 30e1 4 match 1\r\n"
+        );
+        assert_eq!(
+            text(reload(Ok(("A", img(), ReloadAcq::Refused)))),
+            "%RELOAD 1 A 30e1 4 1 beef 30e1 4 match 2\r\n"
+        );
         assert_eq!(text(reload(Err("no trigger"))), "%RELOAD 0 a no trigger\r\n");
         assert_eq!(text(reload(Err("no image answers"))), "%RELOAD 0 10 no image answers\r\n");
     }

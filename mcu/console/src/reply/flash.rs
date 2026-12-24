@@ -37,7 +37,10 @@ pub fn spi1_result(cmd: &str, r: Spi1Result) -> Action {
 /// The refusal of a flash write below the battery floor (fw app::low_battery::Low).
 pub enum LowBattery {
     /// The reading in mV and the floor it is below.
-    Below { mv: u32, floor_mv: u32 },
+    Below {
+        mv: u32,
+        floor_mv: u32,
+    },
     NoReading,
 }
 
@@ -59,7 +62,12 @@ pub enum Sread<'a> {
     DriveBusy,
     ReadFailed,
     /// The page read: `sector`, `page` and its bytes (SREAD_PAGE = 128), `crc` = CRC-32 of the bytes.
-    Page { sector: u16, page: u8, data: &'a [u8], crc: u32 },
+    Page {
+        sector: u16,
+        page: u8,
+        data: &'a [u8],
+        crc: u32,
+    },
 }
 
 /// `SREAD s <sector> p <page> n <n> <hex> crc <crc>` or `ERR SREAD <why>`.
@@ -70,7 +78,13 @@ pub fn sread(r: Sread) -> Action {
             Sread::DriveBusy => write!(out, "ERR SREAD drive busy or off, try again"),
             Sread::ReadFailed => write!(out, "ERR SREAD flash read"),
             Sread::Page { sector, page, data, crc } => {
-                let _ = write!(out, "SREAD s {} p {} n {} ", u32::from(sector), u32::from(page), data.len());
+                let _ = write!(
+                    out,
+                    "SREAD s {} p {} n {} ",
+                    u32::from(sector),
+                    u32::from(page),
+                    data.len()
+                );
                 for b in data.iter() {
                     let _ = write!(out, "{:02x}", b);
                 }
@@ -96,9 +110,18 @@ mod tests {
     #[test]
     fn spi1_result_and_battery_texts() {
         assert_eq!(text(spi1_result("S1E", Spi1Result::Ok)), "S1E ok\r\n");
-        assert_eq!(text(spi1_result("S1W", Spi1Result::BusBusy(&Busy))), "S1W ERR bus busy 49 0002 ready 3/20 us 5 n 7\r\n");
-        assert_eq!(text(spi1_result("S1W", Spi1Result::Failed("NoChip", Some(0xffffff)))), "S1W ERR NoChip(16777215)\r\n");
-        assert_eq!(text(low_battery("S1E ", LowBattery::Below { mv: 3300, floor_mv: 3400 })), "%LOWBAT 4 S1E  1 ce4 d48\r\n");
+        assert_eq!(
+            text(spi1_result("S1W", Spi1Result::BusBusy(&Busy))),
+            "S1W ERR bus busy 49 0002 ready 3/20 us 5 n 7\r\n"
+        );
+        assert_eq!(
+            text(spi1_result("S1W", Spi1Result::Failed("NoChip", Some(0xffffff)))),
+            "S1W ERR NoChip(16777215)\r\n"
+        );
+        assert_eq!(
+            text(low_battery("S1E ", LowBattery::Below { mv: 3300, floor_mv: 3400 })),
+            "%LOWBAT 4 S1E  1 ce4 d48\r\n"
+        );
         assert_eq!(text(low_battery("", LowBattery::NoReading)), "%LOWBAT 0  0 0 0\r\n");
         text(low_battery("S1E ", LowBattery::Below { mv: u32::MAX, floor_mv: u32::MAX }));
     }
@@ -108,10 +131,16 @@ mod tests {
         assert_eq!(text(sread(Sread::NoFlash)), "ERR SREAD no flash\r\n");
         assert_eq!(text(sread(Sread::DriveBusy)), "ERR SREAD drive busy or off, try again\r\n");
         assert_eq!(text(sread(Sread::ReadFailed)), "ERR SREAD flash read\r\n");
-        assert_eq!(text(sread(Sread::Page { sector: 3, page: 1, data: &[0, 0xab, 0xff], crc: 0x1234 })), "SREAD s 3 p 1 n 3 00abff crc 00001234\r\n");
+        assert_eq!(
+            text(sread(Sread::Page { sector: 3, page: 1, data: &[0, 0xab, 0xff], crc: 0x1234 })),
+            "SREAD s 3 p 1 n 3 00abff crc 00001234\r\n"
+        );
         let d = [0xffu8; crate::SREAD_PAGE];
-        let t = text(sread(Sread::Page { sector: u16::MAX, page: u8::MAX, data: &d, crc: u32::MAX }));
-        assert!(t.starts_with("SREAD s 65535 p 255 n 128 ffff") && t.ends_with(" crc ffffffff\r\n"));
+        let t =
+            text(sread(Sread::Page { sector: u16::MAX, page: u8::MAX, data: &d, crc: u32::MAX }));
+        assert!(
+            t.starts_with("SREAD s 65535 p 255 n 128 ffff") && t.ends_with(" crc ffffffff\r\n")
+        );
     }
 
     #[test]

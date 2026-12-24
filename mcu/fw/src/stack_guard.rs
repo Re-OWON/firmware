@@ -39,13 +39,13 @@ pub static STACK_GUARD: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "C" {
     /// memory.x `.stack`: lowest address the stack may use = the RAM base = the guard base.
-// static: debugger-read: linker symbol, a bound of the stack the guard reports
+    // static: debugger-read: linker symbol, a bound of the stack the guard reports
     static _stack_end: u32;
     /// memory.x `.stack`: initial stack pointer = start of the statics.
-// static: debugger-read: linker symbol, a bound of the stack the guard reports
+    // static: debugger-read: linker symbol, a bound of the stack the guard reports
     static _stack_start: u32;
     /// memory.x: guard size in bytes (the symbol's address; power of two >= 32, linker-asserted).
-// static: debugger-read: linker symbol, the guard size the guard reports
+    // static: debugger-read: linker symbol, the guard size the guard reports
     static _stack_guard_size: u8;
 }
 

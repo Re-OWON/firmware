@@ -13,13 +13,15 @@
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use crate::Bus;
-use crate::glass::lines::{self, dec3, Out, END_MAX, HEX};
+use crate::glass::lines::{self, END_MAX, HEX, Out, dec3};
 #[cfg(any(test, feature = "host-collect"))]
 mod collect;
+use crate::glass::readback::{
+    READY_TIMEOUT_US, ReadBack, SETTLE_MS, WINDOW_PIXELS, WINDOWS, Window,
+};
+use crate::glass::{HEIGHT, WIDTH};
 #[cfg(any(test, feature = "host-collect"))]
 pub use collect::*;
-use crate::glass::readback::{ReadBack, Window, READY_TIMEOUT_US, SETTLE_MS, WINDOWS, WINDOW_PIXELS};
-use crate::glass::{HEIGHT, WIDTH};
 
 /// Bytes the encoder collects before it calls the sink (one CDC packet).
 pub const CHUNK: usize = 64;
@@ -171,7 +173,11 @@ pub trait Port {
 
 /// The usb screenshot: SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window), the
 /// end line. Err = (the P row in flight, why); the caller sends the abort line.
-pub fn capture(bus: &mut impl Bus, wait_us: &dyn Fn(u32), port: &mut dyn Port) -> Result<(), (usize, Abort)> {
+pub fn capture(
+    bus: &mut impl Bus,
+    wait_us: &dyn Fn(u32),
+    port: &mut dyn Port,
+) -> Result<(), (usize, Abort)> {
     port.kick();
     wait_us(SETTLE_MS * 1000);
     let mut rb = ReadBack::new();

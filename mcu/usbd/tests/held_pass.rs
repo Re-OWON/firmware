@@ -6,13 +6,18 @@
 
 mod model;
 
-use model::fw::{allocator, is_device_descriptor, Bus, Fw, DEVICE_DESCRIPTOR_LENGTH, GET_DEVICE_DESCRIPTOR};
+use model::fw::{
+    Bus, DEVICE_DESCRIPTOR_LENGTH, Fw, GET_DEVICE_DESCRIPTOR, allocator, is_device_descriptor,
+};
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 use usbd::ToggleReset;
 use usbd_storage::subclass::scsi::Scsi;
 use usbd_storage::transport::bbb::BulkOnly;
 
-const VARIANT: Variant = Variant { setup: SetupWhileRxPending::AcceptUnflagged, blocked_when: SetupBlockedWhen::RxPending };
+const VARIANT: Variant = Variant {
+    setup: SetupWhileRxPending::AcceptUnflagged,
+    blocked_when: SetupBlockedWhen::RxPending,
+};
 type Drive = Scsi<BulkOnly<'static, Bus, &'static mut [u8]>>;
 
 const EP: usize = 1;
@@ -130,5 +135,9 @@ fn a_port_reset_is_answered_only_by_a_poll() {
     unit.poll();
     let acked = unit.fw.host_setup(GET_DEVICE_DESCRIPTOR) == Handshake::Ack;
     assert!(acked);
-    assert!(is_device_descriptor(&unit.fw.finish_control_in(GET_DEVICE_DESCRIPTOR, acked, DEVICE_DESCRIPTOR_LENGTH)));
+    assert!(is_device_descriptor(&unit.fw.finish_control_in(
+        GET_DEVICE_DESCRIPTOR,
+        acked,
+        DEVICE_DESCRIPTOR_LENGTH
+    )));
 }

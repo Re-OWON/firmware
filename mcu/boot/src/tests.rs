@@ -2,13 +2,13 @@
 //! FAT drive image. The first block has one test per required behaviour, named after it.
 
 use crate::layout::*;
-use crate::package::{check, check_vectors, Refused};
-use crate::update::{boot, host_brought_package, update, valid_app, Failure};
-use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
+use crate::package::{Refused, check, check_vectors};
+use crate::update::{Failure, boot, host_brought_package, update, valid_app};
+use crate::{Chip, FlashFault, ReadOnly, Source, crc, u32_at};
 use fat::test_support::MemDisk;
-use fat::{Volume, SECTOR};
+use fat::{SECTOR, Volume};
 use settings::crash_count;
-use settings::update_file::{HeaderError, HEADER};
+use settings::update_file::{HEADER, HeaderError};
 use settings::upgrade_record as status;
 use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::Vec};
 
@@ -116,7 +116,12 @@ impl Chip for Model {
 
 /// CRC-32 written down a second time, bit by bit over bytes (zlib form).
 fn zlib(bytes: &[u8]) -> u32 {
-    !bytes.iter().fold(u32::MAX, |crc, &byte| (0..8).fold(crc ^ u32::from(byte), |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }))
+    !bytes.iter().fold(u32::MAX, |crc, &byte| {
+        (0..8).fold(
+            crc ^ u32::from(byte),
+            |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 },
+        )
+    })
 }
 
 fn image(len: usize, seed: u8) -> Vec<u8> {
@@ -133,7 +138,13 @@ fn file(app: &[u8]) -> Vec<u8> {
 
 fn file_with(app: &[u8], fpga: &[u8]) -> Vec<u8> {
     let mut p = PACKED[..HEADER].to_vec();
-    for (field, value) in [(0x20, APP_BASE), (0x24, app.len() as u32), (0x28, zlib(app)), (0x2C, fpga.len() as u32), (0x30, zlib(fpga))] {
+    for (field, value) in [
+        (0x20, APP_BASE),
+        (0x24, app.len() as u32),
+        (0x28, zlib(app)),
+        (0x2C, fpga.len() as u32),
+        (0x30, zlib(fpga)),
+    ] {
         p[field..field + 4].copy_from_slice(&value.to_le_bytes());
     }
     p.extend(app);
@@ -165,7 +176,9 @@ fn drive(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut disk = MemDisk::new(d);
     let volume = Volume::mount(&mut disk).unwrap();
     for (name, data) in files {
-        let entry = volume.create_len(&mut disk, &mut [0; SECTOR], "", name, data.len().max(1) as u32).unwrap();
+        let entry = volume
+            .create_len(&mut disk, &mut [0; SECTOR], "", name, data.len().max(1) as u32)
+            .unwrap();
         disk.d[entry.at as usize + 28..][..4].copy_from_slice(&(data.len() as u32).to_le_bytes());
         let at = volume.data as usize + (entry.cluster as usize - 2) * SECTOR;
         disk.d[at..at + data.len()].copy_from_slice(data);
@@ -219,7 +232,10 @@ fn assert_refused(package: Vec<u8>, why: Refused) {
     let before = model.mem.clone();
     let drive = Drive::new(drive(&[("REOWON.UPP", package.clone())]));
     assert_eq!(check(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]).unwrap_err(), why);
-    assert_eq!(update(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]), Err(Failure::Refused(why)));
+    assert_eq!(
+        update(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]),
+        Err(Failure::Refused(why))
+    );
     assert!(start(&mut model, &drive), "the old app still starts");
     assert!(model.ops.is_empty() && model.mem == before);
 }
@@ -238,7 +254,8 @@ fn reads_reowon_upp_only_never_scope_upp() {
     let data = Volume::mount(&mut MemDisk::new(only_vendor_file.data.to_vec())).unwrap().data;
     assert!(only_vendor_file.reads.borrow().iter().all(|read| read.end <= data));
     // both files: only the clusters of REOWON.UPP are read
-    let both = Drive::new(drive(&[("SCOPE.UPP", file(&image(9000, 3))), ("REOWON.UPP", file(&new))]));
+    let both =
+        Drive::new(drive(&[("SCOPE.UPP", file(&image(9000, 3))), ("REOWON.UPP", file(&new))]));
     assert!(start(&mut model, &both));
     assert_eq!(model.app(new.len()), new);
     let own = data + 3 * SECTOR as u32; // SCOPE.UPP = 9060 bytes = the first 3 clusters
@@ -279,7 +296,20 @@ fn refuses_a_file_cut_at_any_boundary_and_one_with_bytes_added() {
     let app = image(9000, 2);
     for whole in [file(&app), file_with(&app, &[7; 5000])] {
         let end = HEADER + app.len();
-        for len in [0, 1, 8, HEADER - 1, HEADER, HEADER + 1, 4096, 8192, end - 1, end, end + 1, whole.len() - 1] {
+        for len in [
+            0,
+            1,
+            8,
+            HEADER - 1,
+            HEADER,
+            HEADER + 1,
+            4096,
+            8192,
+            end - 1,
+            end,
+            end + 1,
+            whole.len() - 1,
+        ] {
             if len < whole.len() {
                 assert_refused(whole[..len].to_vec(), Refused::CutShort);
             }
@@ -293,14 +323,24 @@ fn refuses_a_file_cut_at_any_boundary_and_one_with_bytes_added() {
 #[test]
 fn refuses_a_newer_header_version_and_the_vendor_container() {
     for version in [2, u32::MAX] {
-        assert_refused(edited(file(&image(9000, 2)), &[(8, version)]), Refused::Header(HeaderError::NewerVersion));
+        assert_refused(
+            edited(file(&image(9000, 2)), &[(8, version)]),
+            Refused::Header(HeaderError::NewerVersion),
+        );
     }
     // plain and with the byte code of the original firmware's packages
     let key = [0x94u8, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
     let app = image(9000, 2);
     let mut old = vec![0u8; 0xC8];
     old[0x14..0x1F].copy_from_slice(b"UpgradePack");
-    for (field, value) in [(0x24, 0xC8), (0x60, 1), (0x64, 0xC8), (0x68, app.len() as u32), (0x6C, zlib(&app)), (0x70, APP_BASE)] {
+    for (field, value) in [
+        (0x24, 0xC8),
+        (0x60, 1),
+        (0x64, 0xC8),
+        (0x68, app.len() as u32),
+        (0x6C, zlib(&app)),
+        (0x70, APP_BASE),
+    ] {
         old[field..field + 4].copy_from_slice(&value.to_le_bytes());
     }
     old.extend(&app);
@@ -325,7 +365,9 @@ fn the_fpga_part_is_never_read_and_never_stops_the_app() {
         assert_eq!(model.app(app.len()), app);
         let data = Volume::mount(&mut MemDisk::new(drive.data.to_vec())).unwrap().data;
         let end = data + (HEADER + app.len()) as u32;
-        assert!(drive.reads.borrow().iter().all(|read| read.end <= end.next_multiple_of(SECTOR as u32)));
+        assert!(
+            drive.reads.borrow().iter().all(|read| read.end <= end.next_multiple_of(SECTOR as u32))
+        );
     }
 }
 
@@ -351,7 +393,16 @@ fn refuses_before_any_erase_when_the_initial_sp_is_outside_ram() {
 #[test]
 fn refuses_before_any_erase_when_the_reset_vector_is_outside_the_app_range() {
     let len = 9000;
-    for reset in [0, 0x0800_0145, APP_BASE - 1, APP_BASE + 1, APP_BASE + len + 1, APP_END + 1, 0x2000_0101, APP_BASE + 0x200] {
+    for reset in [
+        0,
+        0x0800_0145,
+        APP_BASE - 1,
+        APP_BASE + 1,
+        APP_BASE + len + 1,
+        APP_END + 1,
+        0x2000_0101,
+        APP_BASE + 0x200,
+    ] {
         let mut app = image(len as usize, 2);
         app[4..8].copy_from_slice(&reset.to_le_bytes());
         assert_refused(file(&app), Refused::ResetVector);
@@ -366,7 +417,11 @@ fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vector
     let len = 0x7000;
     let mut app = image(len, 2);
     app[4..8].copy_from_slice(&(ORIGINAL_BASE + 0x145).to_le_bytes());
-    assert_eq!(check_vectors(u32_at(&app, 0), u32_at(&app, 4), len as u32), Ok(()), "the vector check alone accepts this image");
+    assert_eq!(
+        check_vectors(u32_at(&app, 0), u32_at(&app, 4), len as u32),
+        Ok(()),
+        "the vector check alone accepts this image"
+    );
     for load in [ORIGINAL_BASE, 0, u32::MAX, APP_BASE + 4, APP_BASE - 0x800] {
         assert_refused(edited(file(&app), &[(0x20, load)]), Refused::LoadAddress);
     }
@@ -375,14 +430,23 @@ fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vector
 }
 
 #[test]
-fn disarms_the_status_record_only_after_the_read_back_crc_equals_the_package_and_without_an_erase() {
+fn disarms_the_status_record_only_after_the_read_back_crc_equals_the_package_and_without_an_erase()
+{
     let new = image(9001, 2);
     let mut model = unit(&image(3000, 1));
     model.arm(true);
     let status = model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize].to_vec();
     assert!(start(&mut model, &with_package(&new)));
-    let flag = model.ops.iter().position(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE)).unwrap();
-    let last_app = model.ops.iter().rposition(|op| matches!(op, Op::Erase(a) | Op::Program(a, _) if *a < STATUS_PAGE)).unwrap();
+    let flag = model
+        .ops
+        .iter()
+        .position(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE))
+        .unwrap();
+    let last_app = model
+        .ops
+        .iter()
+        .rposition(|op| matches!(op, Op::Erase(a) | Op::Program(a, _) if *a < STATUS_PAGE))
+        .unwrap();
     assert!(last_app < flag, "the status page is touched after the last app write");
     assert!(!model.ops.contains(&Op::Erase(STATUS_PAGE)), "the status page is never erased");
     assert!(!model.armed());
@@ -390,7 +454,11 @@ fn disarms_the_status_record_only_after_the_read_back_crc_equals_the_package_and
     let mut expected = status;
     expected[16..20].copy_from_slice(&0xA5A5_A5A5u32.to_le_bytes());
     expected[20..24].copy_from_slice(&0x5A5A_5A5Au32.to_le_bytes());
-    assert_eq!(&model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize], expected, "words 0 to 3 and the rest kept");
+    assert_eq!(
+        &model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize],
+        expected,
+        "words 0 to 3 and the rest kept"
+    );
 
     // a flash cell that does not take the data: read-back CRC wrong, flag kept, no jump
     let mut model = unit(&image(3000, 1));
@@ -398,7 +466,12 @@ fn disarms_the_status_record_only_after_the_read_back_crc_equals_the_package_and
     model.bad_cell = Some(APP_BASE + 0x1000);
     assert!(!start(&mut model, &with_package(&new)));
     assert!(model.armed());
-    assert!(model.ops.iter().all(|op| !matches!(op, Op::Erase(a) | Op::Program(a, _) if *a >= STATUS_PAGE)));
+    assert!(
+        model
+            .ops
+            .iter()
+            .all(|op| !matches!(op, Op::Erase(a) | Op::Program(a, _) if *a >= STATUS_PAGE))
+    );
 }
 
 /// A status page whose log holds `pairs` finished pairs and, when `armed`, one more arm word.
@@ -429,7 +502,14 @@ fn a_page_with_a_log_is_decided_by_the_log_and_the_disarm_is_one_word() {
         assert_eq!(model.app(new.len()), new);
         assert!(!model.armed());
         let disarm = STATUS_PAGE + 16 + 8 * pairs as u32 + 4;
-        assert_eq!(model.ops.iter().filter(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE)).collect::<Vec<_>>(), [&Op::Program(disarm, 0x5A5A_5A5A)]);
+        assert_eq!(
+            model
+                .ops
+                .iter()
+                .filter(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE))
+                .collect::<Vec<_>>(),
+            [&Op::Program(disarm, 0x5A5A_5A5A)]
+        );
         let mut expected = page;
         expected[16 + 8 * pairs + 4..][..4].copy_from_slice(&0x5A5A_5A5Au32.to_le_bytes());
         assert_eq!(&model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize], expected);
@@ -451,7 +531,11 @@ fn a_restart_between_arm_and_disarm_word_of_an_armed_old_page_updates_again_and_
     let drive = with_package(&new);
     let mut whole = armed.clone();
     assert!(start(&mut whole, &drive));
-    let first = whole.ops.iter().position(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE)).unwrap();
+    let first = whole
+        .ops
+        .iter()
+        .position(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE))
+        .unwrap();
     // cut before the arm word, in the arm word, before the disarm word, in the disarm word
     for cut in first..whole.ops.len() {
         let mut model = armed.clone();
@@ -462,16 +546,25 @@ fn a_restart_between_arm_and_disarm_word_of_an_armed_old_page_updates_again_and_
         model.ops.clear();
         assert!(start(&mut model, &drive), "cut {cut}");
         assert!(!model.armed(), "cut {cut}: state after the cut was armed = {}", mid.0);
-        assert_eq!(model.mem[(STATUS_PAGE - FLASH) as usize..][..16], mid.1[..], "cut {cut}: words 0 to 3");
+        assert_eq!(
+            model.mem[(STATUS_PAGE - FLASH) as usize..][..16],
+            mid.1[..],
+            "cut {cut}: words 0 to 3"
+        );
         assert_eq!(model.app(new.len()), new);
     }
 }
 
-
 #[test]
 fn an_app_whose_length_and_crc_do_not_match_is_reflashed_from_the_file_without_the_flag() {
     let (old, new) = (image(9000, 1), image(7000, 2));
-    let damage: [(&str, u32); 5] = [("code", APP_BASE + 0x900), ("last byte", APP_BASE + 8999), ("magic", RECORD), ("length", RECORD + 4), ("crc", RECORD + 8)];
+    let damage: [(&str, u32); 5] = [
+        ("code", APP_BASE + 0x900),
+        ("last byte", APP_BASE + 8999),
+        ("magic", RECORD),
+        ("length", RECORD + 4),
+        ("crc", RECORD + 8),
+    ];
     for (what, address) in damage {
         let mut model = unit(&old);
         model.mem[(address - FLASH) as usize] ^= 1;
@@ -486,7 +579,10 @@ fn an_app_whose_length_and_crc_do_not_match_is_reflashed_from_the_file_without_t
     }
     // a valid app without the flag: the drive is not even opened
     let mut model = unit(&old);
-    assert!(boot(&mut model, 0, || -> Option<Drive> { panic!("drive opened") }, &mut [0; SECTOR]).is_some());
+    assert!(
+        boot(&mut model, 0, || -> Option<Drive> { panic!("drive opened") }, &mut [0; SECTOR])
+            .is_some()
+    );
 }
 
 #[test]
@@ -514,12 +610,26 @@ fn no_erase_outside_the_app_region_and_the_status_page() {
     assert_eq!(model.app(app.len()), app);
     for op in &model.ops {
         let (Op::Erase(address) | Op::Program(address, _)) = *op;
-        assert!((APP_BASE..=0x0807_CFFF).contains(&address) || (0x0807_D000..=0x0807_D7FF).contains(&address), "{op:x?}");
+        assert!(
+            (APP_BASE..=0x0807_CFFF).contains(&address)
+                || (0x0807_D000..=0x0807_D7FF).contains(&address),
+            "{op:x?}"
+        );
     }
-    let same = |range: Range<u32>| before[(range.start - FLASH) as usize..(range.end - FLASH) as usize] == model.mem[(range.start - FLASH) as usize..(range.end - FLASH) as usize];
+    let same = |range: Range<u32>| {
+        before[(range.start - FLASH) as usize..(range.end - FLASH) as usize]
+            == model.mem[(range.start - FLASH) as usize..(range.end - FLASH) as usize]
+    };
     assert!(same(FLASH..APP_BASE) && same(CALIBRATION), "bootloader or calibration changed");
     // the guard the hardware side applies again; the calibration pages are proved at compile time (layout.rs CALIBRATION)
-    for (address, allowed) in [(APP_BASE - 4, false), (APP_BASE, true), (0x0807_CFFC, true), (0x0807_D000, true), (0x0807_D7FC, true), (FLASH, false)] {
+    for (address, allowed) in [
+        (APP_BASE - 4, false),
+        (APP_BASE, true),
+        (0x0807_CFFC, true),
+        (0x0807_D000, true),
+        (0x0807_D7FC, true),
+        (FLASH, false),
+    ] {
         assert_eq!(writable(address), allowed, "{address:#x}");
     }
 }
@@ -530,7 +640,10 @@ fn no_erase_outside_the_app_region_and_the_status_page() {
 fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
     let link = include_str!("../link.x");
     assert!(link.contains("RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00"));
-    assert!(link.contains("_boot_stack_top = ORIGIN(RAM) + LENGTH(RAM);"), "the stack grows down from the end of RAM");
+    assert!(
+        link.contains("_boot_stack_top = ORIGIN(RAM) + LENGTH(RAM);"),
+        "the stack grows down from the end of RAM"
+    );
     assert_eq!(RAM_START + 0xFF00, PRESERVED);
     // the one exception: the 8 bytes of the restart count, above the app's fault record. Only run.rs
     // names an address up there: one read at the start, one write before the jump or the rescue
@@ -538,20 +651,49 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
     for (name, text) in sources() {
         let count = |what: &str| text.matches(what).count();
         let run = usize::from(name == "run.rs");
-        assert_eq!((count("crash_count::ADDRESS"), count("RESTARTS.read_volatile()"), count("RESTARTS.write_volatile(")), (run, run, run), "{name}");
+        assert_eq!(
+            (
+                count("crash_count::ADDRESS"),
+                count("RESTARTS.read_volatile()"),
+                count("RESTARTS.write_volatile(")
+            ),
+            (run, run, run),
+            "{name}"
+        );
         assert_eq!(count("PRESERVED"), usize::from(name == "layout.rs"), "{name}");
-        assert_eq!(count("0x2000_FF") + count("0x2000FF"), usize::from(name == "layout.rs"), "{name}");
+        assert_eq!(
+            count("0x2000_FF") + count("0x2000FF"),
+            usize::from(name == "layout.rs"),
+            "{name}"
+        );
     }
     // the stub: no backup-domain address, no PMU, in the part before the Save decision no SysTick or GPIOB either, and the
     // Save decision ends in `boot_start` (the not-held branch: no wait, nothing but what is put back)
     let stub = include_str!("reset_stub.S");
-    let code: String = stub.lines().map(|line| format!("{}\n", line.split('@').next().unwrap())).collect();
-    assert!(!code.contains("BKP") && !code.contains("PMU") && !code.contains("0x40006C") && !code.contains("0x40007000"), "backup domain in the stub");
+    let code: String =
+        stub.lines().map(|line| format!("{}\n", line.split('@').next().unwrap())).collect();
+    assert!(
+        !code.contains("BKP")
+            && !code.contains("PMU")
+            && !code.contains("0x40006C")
+            && !code.contains("0x40007000"),
+        "backup domain in the stub"
+    );
     let not_held = &code[code.find("\nreset_hold:").unwrap()..code.find("\nsave_held:").unwrap()];
-    assert!(not_held.contains("b.w   boot_start") && !not_held.contains("SYST") && !not_held.contains("GPIOB"));
-    assert!(!not_held.contains("cpsid") && !not_held.contains("GLITCH"), "the not-held branch waits or pulses");
+    assert!(
+        not_held.contains("b.w   boot_start")
+            && !not_held.contains("SYST")
+            && !not_held.contains("GPIOB")
+    );
+    assert!(
+        !not_held.contains("cpsid") && !not_held.contains("GLITCH"),
+        "the not-held branch waits or pulses"
+    );
     // no address of the original bootloader (0x0800xxxx, its reset or FWDGT code) and no other stub
-    assert!(!code.contains("0x0800") && !code.contains("ORIGINAL") && !code.contains("0xE000EDF0"), "original address in the stub");
+    assert!(
+        !code.contains("0x0800") && !code.contains("ORIGINAL") && !code.contains("0xE000EDF0"),
+        "original address in the stub"
+    );
     // and nothing after it names the backup registers or their write enable
     for (name, text) in sources() {
         assert!(!text.to_lowercase().contains("bkp"), "{name}");
@@ -588,13 +730,16 @@ fn a_power_on_or_a_cleared_count_ends_the_row_of_watchdog_starts() {
     let empty = Drive::new(drive(&[]));
     let mut model = unit(&image(9000, 1));
     for (ram, by_watchdog, count) in [
-        (JUNK, OTHER_RESET, 0),                                // power-on
-        (crash_count::words(2), OTHER_RESET, 0),               // software reset, or a debugger attached
-        (crash_count::words(0), WATCHDOG, 1),                  // cleared by the app
-        ([crash_count::words(2)[0], JUNK[1]], WATCHDOG, 1),    // damaged check value
+        (JUNK, OTHER_RESET, 0),                             // power-on
+        (crash_count::words(2), OTHER_RESET, 0), // software reset, or a debugger attached
+        (crash_count::words(0), WATCHDOG, 1),    // cleared by the app
+        ([crash_count::words(2)[0], JUNK[1]], WATCHDOG, 1), // damaged check value
     ] {
         let mut words = JUNK;
-        assert!(restart(&mut model, &empty, &mut words, WATCHDOG) && restart(&mut model, &empty, &mut words, WATCHDOG));
+        assert!(
+            restart(&mut model, &empty, &mut words, WATCHDOG)
+                && restart(&mut model, &empty, &mut words, WATCHDOG)
+        );
         assert_eq!(words, crash_count::words(2));
         words = ram;
         assert!(restart(&mut model, &empty, &mut words, by_watchdog), "{ram:x?}");
@@ -609,7 +754,10 @@ fn an_armed_good_file_is_installed_at_the_third_watchdog_start() {
     model.arm(true);
     let mut words = crash_count::words(2);
     assert!(restart(&mut model, &with_package(&new), &mut words, WATCHDOG));
-    assert_eq!((model.app(new.len()), model.armed(), words), (&new[..], false, crash_count::words(0)));
+    assert_eq!(
+        (model.app(new.len()), model.armed(), words),
+        (&new[..], false, crash_count::words(0))
+    );
 
     // a file that is refused, and the package that is installed already, leave the same app: rescue
     let mut broken = file(&new);
@@ -642,7 +790,10 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
     let slow_words = u64::from(RECORD - 0x0804_0000) / 4;
     let fast_clock = ms(zero_wait + slow_words * 20, 120_000_000);
     let crystal_failed = ms(zero_wait, 8_000_000);
-    println!("app check of {} B: {fast_clock:.1} ms at 120 MHz, {crystal_failed:.1} ms at 8 MHz", APP_MAX);
+    println!(
+        "app check of {} B: {fast_clock:.1} ms at 120 MHz, {crystal_failed:.1} ms at 8 MHz",
+        APP_MAX
+    );
     assert!(fast_clock <= 150.0 && crystal_failed <= 150.0);
 }
 
@@ -651,12 +802,28 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
 /// Source lines without comments: the crate's own files (tests apart) and the app drivers the image includes, except
 /// the mass-storage side, which exists to write the drive for the USB host.
 fn sources() -> Vec<(String, String)> {
-    let own = ["chip.rs", "crc.rs", "layout.rs", "lib.rs", "package.rs", "run.rs", "start.rs", "update.rs", "rescue.rs", "main.rs"];
+    let own = [
+        "chip.rs",
+        "crc.rs",
+        "layout.rs",
+        "lib.rs",
+        "package.rs",
+        "run.rs",
+        "start.rs",
+        "update.rs",
+        "rescue.rs",
+        "main.rs",
+    ];
     let root = env!("CARGO_MANIFEST_DIR");
     own.iter()
         .map(|name| {
             let text = std::fs::read_to_string(format!("{root}/src/{name}")).unwrap();
-            (String::from(*name), text.lines().map(|line| format!("{}\n", line.split("//").next().unwrap())).collect())
+            (
+                String::from(*name),
+                text.lines()
+                    .map(|line| format!("{}\n", line.split("//").next().unwrap()))
+                    .collect(),
+            )
         })
         .collect()
 }
@@ -690,7 +857,12 @@ fn a_cut_between_record_and_flag_does_not_flash_twice() {
     model.arm(true);
     assert!(start(&mut model, &with_package(&app)));
     assert!(!model.armed());
-    assert!(model.ops.iter().all(|op| matches!(op, Op::Erase(a) | Op::Program(a, _) if *a >= STATUS_PAGE)));
+    assert!(
+        model
+            .ops
+            .iter()
+            .all(|op| matches!(op, Op::Erase(a) | Op::Program(a, _) if *a >= STATUS_PAGE))
+    );
 }
 
 #[test]
@@ -794,7 +966,15 @@ fn rescue_flashes_the_package_the_host_brings() {
     // deleted, looked at, then copied to the same place
     let mut seen = check(&mut model, &mut ReadOnly(with_package(&old)), &mut [0; SECTOR]).ok();
     for (drive, flash) in [(&empty, false), (&with_package(&old), true)] {
-        assert_eq!(host_brought_package(&mut model, &mut ReadOnly(drive.clone()), &mut seen, &mut [0; SECTOR]), flash);
+        assert_eq!(
+            host_brought_package(
+                &mut model,
+                &mut ReadOnly(drive.clone()),
+                &mut seen,
+                &mut [0; SECTOR]
+            ),
+            flash
+        );
     }
     // no good package: nothing to flash
     let mut broken = file(&new);

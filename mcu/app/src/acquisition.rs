@@ -60,7 +60,10 @@ impl App {
     /// The user Setup differs from the shown one in more than h_pos (a change `restart_with` kept for RUN on a held
     /// record, or one not yet started).
     pub(crate) fn changed_in_stop(&self) -> bool {
-        self.acq_setup.is_some_and(|a| Setup { h_pos_ps: self.user.h_pos_ps, rec_split: fpgamap::start::RecSplit::NONE, ..a } != self.user)
+        self.acq_setup.is_some_and(|a| {
+            Setup { h_pos_ps: self.user.h_pos_ps, rec_split: fpgamap::start::RecSplit::NONE, ..a }
+                != self.user
+        })
     }
 
     /// RUN/STOP on the started acquisition (none started: false). A held record with a user Setup changed in STOP
@@ -116,7 +119,7 @@ mod tests {
         start_ok: bool,
         held: bool,
         starts: u32,
-    bus: RegFile,
+        bus: RegFile,
     }
     /// The other ports are not reached by these tests (restart / pan only).
     impl crate::command::FftView for EngineModel {
@@ -161,7 +164,10 @@ mod tests {
         fn gen_cal(&self) -> Option<fpgamap::gen::GenCal> {
             unimplemented!()
         }
-        fn set_gen(&mut self, _g: Option<&fpgamap::gen::Gen>) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
+        fn set_gen(
+            &mut self,
+            _g: Option<&fpgamap::gen::Gen>,
+        ) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
             unimplemented!()
         }
         fn retune_gen(&mut self, _g: &fpgamap::gen::Gen) -> Result<(), u16> {
@@ -179,7 +185,8 @@ mod tests {
     fn restart_follows_the_outcome_and_clears_the_last_measure_results() {
         let s = Setup::default();
         for ok in [true, false] {
-            let mut ac = EngineModel { start_ok: ok, held: false, starts: 0, bus: RegFile::default() };
+            let mut ac =
+                EngineModel { start_ok: ok, held: false, starts: 0, bus: RegFile::default() };
             let mut app = App::new(s, UserSettings::new());
             app.acq_setup = Some(s);
             assert_eq!(app.restart(&mut ac, s), ok);
@@ -201,7 +208,8 @@ mod tests {
         app.restart_with(&mut ac);
         assert_eq!((ac.starts, app.acq_setup.map(|a| a.h_pos_ps)), (0, Some(user.h_pos_ps)));
         // running: a restart with the user's setup
-        let mut ac = EngineModel { start_ok: true, held: false, starts: 0, bus: RegFile::default() };
+        let mut ac =
+            EngineModel { start_ok: true, held: false, starts: 0, bus: RegFile::default() };
         app.acq_setup = Some(shown);
         app.restart_with(&mut ac);
         assert_eq!((ac.starts, app.acq_setup), (1, Some(user)));
@@ -252,7 +260,8 @@ mod tests {
     fn autoset_begin_runs_only_on_a_started_acquisition() {
         let user = Setup::default();
         for ok in [true, false] {
-            let mut ac = EngineModel { start_ok: ok, held: false, starts: 0, bus: RegFile::default() };
+            let mut ac =
+                EngineModel { start_ok: ok, held: false, starts: 0, bus: RegFile::default() };
             let mut app = App::new(user, UserSettings::new());
             app.acq_setup = Some(user);
             app.autoset_begin(&mut ac, 100);

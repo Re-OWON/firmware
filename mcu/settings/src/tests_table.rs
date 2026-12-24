@@ -1,12 +1,12 @@
 //! Host tests of SYSTEM/TABLE.BIN (`table::keep`): what it says and does with a missing, equal, differing, foreign or
 //! unusable file, with a drive that is no volume, with a calibration that is not sound, and a power cut at every flash
 //! operation of the restore. The file is the original firmware's: its own settings, this unit's calibration, a check value.
-use super::calib::{self, sound, LEN};
-use super::table::{keep, State, PATH};
-use super::tests_calib::{area, file, Chip};
+use super::calib::{self, LEN, sound};
+use super::table::{PATH, State, keep};
+use super::tests_calib::{Chip, area, file};
 use super::*;
-use fat::test_support::{MemDisk, Unlocked};
 use fat::TABLE_BYTES;
+use fat::test_support::{MemDisk, Unlocked};
 use recorded::recorded;
 use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
 
@@ -50,7 +50,9 @@ fn sealed(mut f: std::vec::Vec<u8>) -> std::vec::Vec<u8> {
 
 /// A file as `keep` must leave it: this unit's calibration `flash`, a right check value.
 fn is_restored(f: &[u8], flash: &[u8; LEN]) -> bool {
-    f.len() == SIZE && f[MASTER_SHIFT..CAL_END] == flash[..MASTER_LEN] && f[CHECK..] == check_value(&f[..CHECK])
+    f.len() == SIZE
+        && f[MASTER_SHIFT..CAL_END] == flash[..MASTER_LEN]
+        && f[CHECK..] == check_value(&f[..CHECK])
 }
 
 /// The made-up drive without TABLE.BIN, as after `mkfs.fat` and a SYSTEM directory the PC made.
@@ -95,11 +97,19 @@ fn put_file<D: Disk<Error = ()>>(d: &mut D, bytes: &[u8]) {
 fn host_file(d: &mut MemDisk, dest: &str, len: usize) {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = |what: &str| std::env::temp_dir().join(format!("settings_table_{}_{n}_{what}", std::process::id()));
+    let tmp = |what: &str| {
+        std::env::temp_dir().join(format!("settings_table_{}_{n}_{what}", std::process::id()))
+    };
     let (img, src) = (tmp("volume.img"), tmp("source.bin"));
     std::fs::write(&img, &d.d[VOLUME..]).unwrap();
     std::fs::write(&src, std::vec![b'z'; len]).unwrap();
-    let out = std::process::Command::new("mcopy").arg("-i").arg(&img).arg(&src).arg(dest).output().expect("mtools missing");
+    let out = std::process::Command::new("mcopy")
+        .arg("-i")
+        .arg(&img)
+        .arg(&src)
+        .arg(dest)
+        .output()
+        .expect("mtools missing");
     assert!(out.status.success(), "mcopy: {}", std::string::String::from_utf8_lossy(&out.stderr));
     let volume = std::fs::read(&img).unwrap();
     std::fs::remove_file(&img).unwrap();
@@ -110,7 +120,12 @@ fn host_file(d: &mut MemDisk, dest: &str, len: usize) {
 
 /// Long-name entries in the directory SYSTEM.
 fn long_names(d: &MemDisk) -> usize {
-    (0..SYSTEM_CLUSTER.len() / 32).filter(|i| d.d[SYSTEM_CLUSTER.start + i * 32] != 0xE5 && d.d[SYSTEM_CLUSTER.start + i * 32 + 11] == 0x0F).count()
+    (0..SYSTEM_CLUSTER.len() / 32)
+        .filter(|i| {
+            d.d[SYSTEM_CLUSTER.start + i * 32] != 0xE5
+                && d.d[SYSTEM_CLUSTER.start + i * 32 + 11] == 0x0F
+        })
+        .count()
 }
 
 /// The two files beside TABLE.BIN that no restore may touch: SYSTEM/CALIB.BIN (made by the boot) and KEEP.TXT in the root.
@@ -180,7 +195,9 @@ fn missing_is_made_and_then_left_alone() {
 fn a_wrong_check_value_differs() {
     let (mut d, flash) = (drive(), area());
     let f = file(&mut d, PATH).unwrap();
-    assert!(f[MASTER_SHIFT..CAL_END] == flash[..MASTER_LEN] && f[CHECK..] != check_value(&f[..CHECK]));
+    assert!(
+        f[MASTER_SHIFT..CAL_END] == flash[..MASTER_LEN] && f[CHECK..] != check_value(&f[..CHECK])
+    );
     assert_eq!(query(&mut d, &flash), State::Differs);
     assert!(d.writes.is_empty());
     assert_eq!(restore(&mut d, &flash), State::Equal);
@@ -196,7 +213,12 @@ fn every_difference_ends_equal() {
     let cases: [(&str, fn(&mut std::vec::Vec<u8>)); 7] = [
         ("first calibration byte", |f| f[MASTER_SHIFT] ^= 0x10),
         ("last calibration byte", |f| f[CAL_END - 1] ^= 1),
-        ("calibration byte, check value made again", |f| *f = sealed({ f[MASTER_SHIFT + 100] ^= 0x80; f.clone() })),
+        ("calibration byte, check value made again", |f| {
+            *f = sealed({
+                f[MASTER_SHIFT + 100] ^= 0x80;
+                f.clone()
+            })
+        }),
         ("check value, first byte", |f| f[CHECK] ^= 1),
         ("check value, last byte", |f| f[SIZE - 1] ^= 0x80),
         ("setting byte, old check value", |f| f[3] ^= 1),
@@ -263,7 +285,15 @@ fn a_file_of_another_size_is_replaced() {
     // free clusters: the FAT12 entries 2..1981 of the made-up drive that are 0
     let free = |d: &MemDisk| {
         let fat = &d.d[0x40000..];
-        (2..1981).filter(|&n| (if n % 2 == 0 { fat[n * 3 / 2] as usize | (fat[n * 3 / 2 + 1] as usize & 0xF) << 8 } else { fat[n * 3 / 2] as usize >> 4 | (fat[n * 3 / 2 + 1] as usize) << 4 }) == 0).count()
+        (2..1981)
+            .filter(|&n| {
+                (if n % 2 == 0 {
+                    fat[n * 3 / 2] as usize | (fat[n * 3 / 2 + 1] as usize & 0xF) << 8
+                } else {
+                    fat[n * 3 / 2] as usize >> 4 | (fat[n * 3 / 2 + 1] as usize) << 4
+                }) == 0
+            })
+            .count()
     };
     let mut base = with_other_files(without_file());
     restore(&mut base, &flash);
@@ -370,7 +400,10 @@ fn a_garbage_drive_writes_nothing() {
     let noise: std::vec::Vec<u8> = (0..0x80_0000).map(|_| random() as u8).collect();
     for image in [std::vec![0xFF; 0x80_0000], std::vec![0; 0x80_0000], noise] {
         let mut d = MemDisk::new(image.clone());
-        assert_eq!((query(&mut d, &flash), restore(&mut d, &flash)), (State::NoVolume, State::NoVolume));
+        assert_eq!(
+            (query(&mut d, &flash), restore(&mut d, &flash)),
+            (State::NoVolume, State::NoVolume)
+        );
         assert!(d.writes.is_empty() && d.d == image);
     }
     for round in 0..300 {
@@ -383,7 +416,10 @@ fn a_garbage_drive_writes_nothing() {
         let _ = query(&mut d, &flash);
         assert!(d.writes.is_empty() && d.d == image, "round {round}: the query writes nothing");
         let _ = restore(&mut d, &flash);
-        assert!(d.writes.iter().all(|&a| a as usize >= VOLUME), "round {round}: only the volume is written");
+        assert!(
+            d.writes.iter().all(|&a| a as usize >= VOLUME),
+            "round {round}: only the volume is written"
+        );
         assert!(d.writes.len() < 20, "round {round}: {} sector writes", d.writes.len());
     }
 }
@@ -405,9 +441,15 @@ fn cut_everywhere(name: &str, image: std::vec::Vec<u8>, flash: &[u8; LEN], least
         (c.cut, c.dead) = (None, false);
         let _ = fat::recover(&mut c, &mut [0; SECTOR]);
         let state = query(&mut c, flash);
-        assert!(matches!(state, State::Equal | State::Differs | State::Missing), "{name}: cut {cut:?} leaves {state:?}");
+        assert!(
+            matches!(state, State::Equal | State::Differs | State::Missing),
+            "{name}: cut {cut:?} leaves {state:?}"
+        );
         if let Some(f) = file(&mut c, PATH) {
-            assert!(f.len() != SIZE || f[..CHECK].iter().any(|&b| b != 0), "{name}: cut {cut:?} leaves zeros the original firmware takes");
+            assert!(
+                f.len() != SIZE || f[..CHECK].iter().any(|&b| b != 0),
+                "{name}: cut {cut:?} leaves zeros the original firmware takes"
+            );
         }
         assert_eq!(others(&mut c), other, "{name}: cut {cut:?}");
         assert_eq!(restore(&mut c, flash), State::Equal, "{name}: cut {cut:?}, second run");

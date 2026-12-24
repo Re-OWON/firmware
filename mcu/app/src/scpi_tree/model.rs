@@ -4,8 +4,6 @@ use super::*;
 use fpgamap::decode_menu::{DecodeItem, DecodeOptions};
 use ui::menu::UserSettings;
 
-
-
 /// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument), old paths kept.
 pub use fpgamap::instrument::{Mode, Status};
 
@@ -140,7 +138,10 @@ impl Pending {
 
     /// The staged choices, None = the message changed none.
     fn settings(&self) -> Option<&UserSettings> {
-        self.ops().iter().any(|o| matches!(o, Op::Menu | Op::User | Op::Decode)).then_some(&self.settings)
+        self.ops()
+            .iter()
+            .any(|o| matches!(o, Op::Menu | Op::User | Op::Decode))
+            .then_some(&self.settings)
     }
 
     /// The staged user Setup (valid while an `Op::User` is queued).
@@ -200,7 +201,12 @@ impl Pending {
 
     /// Queue `tags` with the choices and the user Setup they carry; a queue without room for all of
     /// them takes none.
-    fn stage(&mut self, tags: [Option<Op>; 3], settings: &UserSettings, user: &Setup) -> Result<(), Error> {
+    fn stage(
+        &mut self,
+        tags: [Option<Op>; 3],
+        settings: &UserSettings,
+        user: &Setup,
+    ) -> Result<(), Error> {
         let before = self.len;
         for op in tags.into_iter().flatten() {
             if let Err(e) = self.push(op) {
@@ -463,13 +469,19 @@ impl<'v> Remote<'v> {
     /// The run's device: `inst` with read borrows of the App and this message's fw facts; the screen read-out is
     /// `Idle` / `Unavailable` (`Facts::screen_available`).
     pub fn new(inst: &'v mut Instrument, app: &'v App, facts: &'v Facts<'v>) -> Self {
-        let screen = if facts.screen_available { ScreenRead::Idle } else { ScreenRead::Unavailable };
+        let screen =
+            if facts.screen_available { ScreenRead::Idle } else { ScreenRead::Unavailable };
         Remote { inst, app, facts, screen }
     }
 
     /// The resumed run of a message a CHn? query suspended: `read` = the fw's read-out outcome (`Ready` codes stay
     /// in the fw's buffer while this run lives).
-    pub fn resumed(inst: &'v mut Instrument, app: &'v App, facts: &'v Facts<'v>, read: ScreenRead<'v>) -> Self {
+    pub fn resumed(
+        inst: &'v mut Instrument,
+        app: &'v App,
+        facts: &'v Facts<'v>,
+        read: ScreenRead<'v>,
+    ) -> Self {
         Remote { inst, app, facts, screen: read }
     }
 
@@ -595,7 +607,11 @@ impl<'v> Remote<'v> {
     /// FFT view.
     fn setup_of(&self, next: &UserSettings, mut u: Setup) -> Setup {
         let f = self.facts;
-        controls::apply_menu(&mut u, &controls::choices_under(next, f.depth_override, f.fft_on.then_some(f.fft_size)), f.means);
+        controls::apply_menu(
+            &mut u,
+            &controls::choices_under(next, f.depth_override, f.fft_on.then_some(f.fft_size)),
+            f.means,
+        );
         u
     }
 
@@ -638,7 +654,10 @@ impl<'v> Remote<'v> {
 
     pub(super) fn probe(&self, c: usize) -> u64 {
         let s = [Setting::Ch1Probe, Setting::Ch2Probe][c & 1];
-        u64::from(user::PROBE_FACTOR[(self.menu()[s as usize] as usize).min(user::PROBE_FACTOR.len() - 1)])
+        u64::from(
+            user::PROBE_FACTOR
+                [(self.menu()[s as usize] as usize).min(user::PROBE_FACTOR.len() - 1)],
+        )
     }
 
     /// V/div at the probe tip in uV.
@@ -651,13 +670,25 @@ impl<'v> Remote<'v> {
         vdiv_uv(setup.ch[c & 1].range) as u64 * self.probe(c)
     }
 
-    pub(super) fn menu_query(&self, s: Setting, vocab: &[&str], call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    pub(super) fn menu_query(
+        &self,
+        s: Setting,
+        vocab: &[&str],
+        call: &mut Call,
+        out: &mut Response,
+    ) -> Result<(), Error> {
         call.params.done()?;
         out.write_str(vocab_word(&self.menu(), s, vocab))?;
         Ok(())
     }
 
-    pub(super) fn menu_set(&mut self, s: Setting, vocab: &[&str], flag: bool, call: &mut Call) -> Result<(), Error> {
+    pub(super) fn menu_set(
+        &mut self,
+        s: Setting,
+        vocab: &[&str],
+        flag: bool,
+        call: &mut Call,
+    ) -> Result<(), Error> {
         let v = if flag {
             // a two-word ON / OFF vocabulary: a boolean parameter, the index = whether the word order puts ON second
             let on = call.params.boolean()?;
@@ -668,7 +699,11 @@ impl<'v> Remote<'v> {
         // refused where the menu skips it: 64K as an invalid token, Mode Serial as a conflict, the
         // value unchanged
         if !self.settings().allowed(s, v) {
-            return Err(if s == Setting::RecordLength { Error::ILLEGAL_PARAMETER_VALUE } else { Error::SETTINGS_CONFLICT });
+            return Err(if s == Setting::RecordLength {
+                Error::ILLEGAL_PARAMETER_VALUE
+            } else {
+                Error::SETTINGS_CONFLICT
+            });
         }
         call.params.done()?;
         self.set_menu(s, v)

@@ -1,5 +1,5 @@
 //! Host tests of the main-loop diagnostics and gates moved from console/src/tests.rs, assertions unchanged.
-use crate::scangate::{scan_gate, ScanBusy, ScanEntry, ScanGate};
+use crate::scangate::{ScanBusy, ScanEntry, ScanGate, scan_gate};
 
 // loopstat: bins, exempt passes, conservative percentile, painted run
 #[test]
@@ -29,9 +29,9 @@ fn loopstat_record_exempt_and_percentile() {
     s.record(250_000, true);
     assert_eq!((s.count, s.max_us, s.exempt, s.exempt_max_us), (1000, 12_000, 1, 250_000));
     assert_eq!(s.bins[bin_of(400)], 990);
-    assert_eq!(s.percentile_bound_us(990), Some(500));     // rank 990 = the last 400 us pass
-    assert_eq!(s.percentile_bound_us(991), Some(20_000));  // rank 991 = the first 12 ms pass
-    s.record(150_000, false);                              // one pass in the open bin
+    assert_eq!(s.percentile_bound_us(990), Some(500)); // rank 990 = the last 400 us pass
+    assert_eq!(s.percentile_bound_us(991), Some(20_000)); // rank 991 = the first 12 ms pass
+    s.record(150_000, false); // one pass in the open bin
     assert_eq!(s.percentile_bound_us(1000), None);
     assert_eq!(s.max_us, 150_000);
     // over5ms: passes of 5000 us or more (exempt ones excluded); 10 x 12 ms + 1 x 150 ms
@@ -89,7 +89,11 @@ fn loop_hold_edges_follow_the_screen() {
         ((false, false, false), Same, false),
     ];
     for ((dmm, gen, cal), step, held) in passes {
-        assert_eq!((h.step(dmm, gen, cal), h.held()), (step, held), "dmm {dmm} gen {gen} selfcal {cal}");
+        assert_eq!(
+            (h.step(dmm, gen, cal), h.held()),
+            (step, held),
+            "dmm {dmm} gen {gen} selfcal {cal}"
+        );
     }
 }
 
@@ -118,7 +122,6 @@ fn loop_pause_adds_nothing_to_the_run_gaps() {
     assert_eq!((unpaused.max_ms, unpaused.long), (20_050, 1));
 }
 
-
 /// The scan entry gate, every row of 3 entries x 16 busy combinations (index bits: screen_wait 8,
 /// csv 4, shot 2, held 1). Reason order: read-out, screenshot, held. RELOAD has no held row (the reload discards the
 /// record anyway); Self-cal Done skips under read-out / screenshot and goes over a held record.
@@ -131,31 +134,60 @@ fn scan_gate_truth_table() {
     const RL_RO: &str = "ERR RELOAD read-out busy";
     const RL_SHOT: &str = "ERR RELOAD busy";
     let phase_scan = [
-        Go, Refuse(PS_HELD), Refuse(PS_SHOT), Refuse(PS_SHOT), // idle, held, shot, shot+held
-        Refuse(PS_RO), Refuse(PS_RO), Refuse(PS_RO), Refuse(PS_RO), // csv x {held, shot}
-        Refuse(PS_RO), Refuse(PS_RO), Refuse(PS_RO), Refuse(PS_RO), // screen_wait
-        Refuse(PS_RO), Refuse(PS_RO), Refuse(PS_RO), Refuse(PS_RO), // screen_wait + csv
+        Go,
+        Refuse(PS_HELD),
+        Refuse(PS_SHOT),
+        Refuse(PS_SHOT), // idle, held, shot, shot+held
+        Refuse(PS_RO),
+        Refuse(PS_RO),
+        Refuse(PS_RO),
+        Refuse(PS_RO), // csv x {held, shot}
+        Refuse(PS_RO),
+        Refuse(PS_RO),
+        Refuse(PS_RO),
+        Refuse(PS_RO), // screen_wait
+        Refuse(PS_RO),
+        Refuse(PS_RO),
+        Refuse(PS_RO),
+        Refuse(PS_RO), // screen_wait + csv
     ];
     let reload = [
-        Go, Go, Refuse(RL_SHOT), Refuse(RL_SHOT),
-        Refuse(RL_RO), Refuse(RL_RO), Refuse(RL_RO), Refuse(RL_RO),
-        Refuse(RL_RO), Refuse(RL_RO), Refuse(RL_RO), Refuse(RL_RO),
-        Refuse(RL_RO), Refuse(RL_RO), Refuse(RL_RO), Refuse(RL_RO),
+        Go,
+        Go,
+        Refuse(RL_SHOT),
+        Refuse(RL_SHOT),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
+        Refuse(RL_RO),
     ];
     let selfcal_done = [
-        Go, Go, Skip, Skip,
-        Skip, Skip, Skip, Skip,
-        Skip, Skip, Skip, Skip,
-        Skip, Skip, Skip, Skip,
+        Go, Go, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip,
     ];
-    for (entry, table) in [(ScanEntry::PhaseScan, phase_scan), (ScanEntry::Reload, reload), (ScanEntry::SelfCalDone, selfcal_done)] {
+    for (entry, table) in [
+        (ScanEntry::PhaseScan, phase_scan),
+        (ScanEntry::Reload, reload),
+        (ScanEntry::SelfCalDone, selfcal_done),
+    ] {
         for (i, want) in table.into_iter().enumerate() {
-            let busy = ScanBusy { screen_wait: i & 8 != 0, csv: i & 4 != 0, shot: i & 2 != 0, held: i & 1 != 0 };
+            let busy = ScanBusy {
+                screen_wait: i & 8 != 0,
+                csv: i & 4 != 0,
+                shot: i & 2 != 0,
+                held: i & 1 != 0,
+            };
             assert_eq!(scan_gate(entry, busy), want, "{:?} row {:#06b} {:?}", entry, i, busy);
         }
     }
 }
-
 
 // The decode predicate reads the real LoopHold, not a test-chosen bool (want() had the hold inverted
 // and its own tests encoded the inversion): scope screen (no hold) -> a key; DMM / GEN screen (hold) -> Idle::LoopHold.
@@ -164,17 +196,26 @@ fn decode_want_follows_the_real_loop_hold() {
     use crate::loophold::LoopHold;
     use fpgamap::acq::Depth;
     use fpgamap::acquire::RecordView;
-    use fpgamap::decode_job::{want, Idle};
-    use fpgamap::decode_menu::{DecodeItem, DEFAULT};
+    use fpgamap::decode_job::{Idle, want};
+    use fpgamap::decode_menu::{DEFAULT, DecodeItem};
     use fpgamap::start::Setup;
     let on = DecodeItem::OnOff.put(DEFAULT, 1);
     let mut s = Setup { tb: 16, depth: Depth::K8, ..Setup::default() };
     s.ch[0].on = true;
     let mut hold = LoopHold::new();
     hold.step(false, false, false); // scope screen
-    assert!(want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true).is_ok(), "scope screen: decode runs");
+    assert!(
+        want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true).is_ok(),
+        "scope screen: decode runs"
+    );
     hold.step(true, false, false); // DMM screen
-    assert_eq!(want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true), Err(Idle::LoopHold));
+    assert_eq!(
+        want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true),
+        Err(Idle::LoopHold)
+    );
     hold.step(false, true, false); // GEN screen
-    assert_eq!(want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true), Err(Idle::LoopHold));
+    assert_eq!(
+        want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true),
+        Err(Idle::LoopHold)
+    );
 }

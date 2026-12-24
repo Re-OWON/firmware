@@ -6,15 +6,15 @@
 //! around the centre; the active line is solid, the other dashed (2 on, 2 off).
 //! Colour (`colour`): voltage lines in their channel's colour, time lines in `look::CURSOR_TIME`
 //! (no trace, trigger or REF layer uses it). Lines are named "A" / "B"; readouts: ΔT, ΔV, 1/ΔT.
-use crate::draw::{hline, rect, vline, Area, KEY_AREA};
-use crate::text::{SiStyle, Text24};
-use fpgamap::numfmt::Cut;
+use crate::draw::{Area, KEY_AREA, hline, rect, vline};
 use crate::menu::{Key, Setting};
-use crate::{palette, Code, Frame};
+use crate::text::{SiStyle, Text24};
+use crate::{Code, Frame, palette};
 use core::fmt::Write;
-use embedded_graphics::mono_font::{ascii::FONT_5X8, MonoTextStyleBuilder};
+use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_5X8};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
+use fpgamap::numfmt::Cut;
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame lines).
 pub const PX_PER_DIV: i32 = 25;
@@ -94,7 +94,11 @@ impl Cursors {
             _ => &[0, 1],
         };
         // Room to the range end in the key's direction, over all moved lines (AB keeps the distance).
-        let room = which.iter().map(|&i| if dir < 0 { pos[i] - lo } else { hi - pos[i] }).min().unwrap_or(0);
+        let room = which
+            .iter()
+            .map(|&i| if dir < 0 { pos[i] - lo } else { hi - pos[i] })
+            .min()
+            .unwrap_or(0);
         let step = fpgamap::focus::step_mult(repeat).min(room);
         if step <= 0 {
             return false;
@@ -128,8 +132,12 @@ impl Cursors {
         let px = PX_PER_DIV as i64;
         match kind {
             Kind::None => None,
-            Kind::Time => Some(self.cols.map(|c| (c as i64 - s.trig_col).saturating_mul(s.tb_ps as i64) / px)),
-            Kind::Volt(ch) => Some(self.rows.map(|r| (s.zero_row[ch & 1] - r) as i64 * s.vdiv_uv[ch & 1] as i64 / px)),
+            Kind::Time => {
+                Some(self.cols.map(|c| (c as i64 - s.trig_col).saturating_mul(s.tb_ps as i64) / px))
+            }
+            Kind::Volt(ch) => Some(
+                self.rows.map(|r| (s.zero_row[ch & 1] - r) as i64 * s.vdiv_uv[ch & 1] as i64 / px),
+            ),
         }
     }
 }
@@ -204,11 +212,16 @@ pub(crate) fn readout_top(c: &Cursors, kind: Kind, h: i32) -> i32 {
     if !matches!(kind, Kind::Volt(_)) {
         return top;
     }
-    let clear = |y0: i32| c.rows.iter().all(|&p| y0 + h - 1 < p - LINE_CLEAR_ROWS || y0 > p + LINE_CLEAR_ROWS);
+    let clear = |y0: i32| {
+        c.rows.iter().all(|&p| y0 + h - 1 < p - LINE_CLEAR_ROWS || y0 > p + LINE_CLEAR_ROWS)
+    };
     let inside = |y0: i32| y0 >= top && y0 + h - 1 <= ROW_MAX - 1;
     let below = |i: usize| c.rows[i] + LINE_CLEAR_ROWS + 1;
     let above = |i: usize| c.rows[i] - LINE_CLEAR_ROWS - h;
-    [top, ROW_MAX - h, below(0), below(1), above(0), above(1)].into_iter().find(|&y| inside(y) && clear(y)).unwrap_or(top)
+    [top, ROW_MAX - h, below(0), below(1), above(0), above(1)]
+        .into_iter()
+        .find(|&y| inside(y) && clear(y))
+        .unwrap_or(top)
 }
 
 /// First and last row of the readout box at its top-left place (`readout_top`, `readout_lines`): from the kind alone, no
@@ -233,13 +246,21 @@ fn right_top_below(label_last_row: Option<i32>) -> Option<i32> {
 /// right is shown and ends on that row; None = no label block) puts a box at the top right right below the block
 /// instead of at the top of the trace area. The top-left place is the same with or without a label (the range text and
 /// the REF lines stack below it, main_screen::left_stack).
-pub fn readout_area(c: &Cursors, kind: Kind, s: &Scale, right: bool, label_last_row: Option<i32>) -> Option<Area> {
+pub fn readout_area(
+    c: &Cursors,
+    kind: Kind,
+    s: &Scale,
+    right: bool,
+    label_last_row: Option<i32>,
+) -> Option<Area> {
     let lines = readouts(c, kind, s);
     let n = lines.iter().filter(|l| !l.as_str().is_empty()).count() as i32;
     let w = lines.iter().map(|l| crate::draw::text_width(l.as_str())).max().unwrap_or(0);
     (n > 0).then(|| {
         let x0 = if right { COL_MAX - 1 - w } else { COL_MIN + 2 };
-        let y0 = right_top_below(label_last_row).filter(|_| right).unwrap_or_else(|| readout_top(c, kind, 12 * n));
+        let y0 = right_top_below(label_last_row)
+            .filter(|_| right)
+            .unwrap_or_else(|| readout_top(c, kind, 12 * n));
         Area { x0, x1: x0 + w - 1, y0, y1: y0 + 12 * n - 1 }
     })
 }
@@ -263,7 +284,10 @@ fn is_active(active: u8, i: usize) -> bool {
 /// instead (`readout_top`), never sideways.
 pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: u8) -> bool {
     let Some(a) = readout_area(c, kind, s, false, None) else { return false };
-    kind == Kind::Time && (0..2).filter(|&i| is_active(active, i)).any(|i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
+    kind == Kind::Time
+        && (0..2)
+            .filter(|&i| is_active(active, i))
+            .any(|i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
 }
 
 /// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
@@ -274,7 +298,15 @@ pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: u8) -> bool {
 /// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block shown at the top
 /// right (fft_label::last_row; None = no label block): a readout box dodged to the top right sits right below that
 /// block.
-pub fn draw_stacked(f: &mut Frame, c: &Cursors, kind: Kind, s: &Scale, active: u8, focused: bool, label_last_row: Option<i32>) {
+pub fn draw_stacked(
+    f: &mut Frame,
+    c: &Cursors,
+    kind: Kind,
+    s: &Scale,
+    active: u8,
+    focused: bool,
+    label_last_row: Option<i32>,
+) {
     if kind == Kind::None {
         return;
     }
@@ -282,13 +314,21 @@ pub fn draw_stacked(f: &mut Frame, c: &Cursors, kind: Kind, s: &Scale, active: u
     let time = kind == Kind::Time;
     let pos = if time { c.cols } else { c.rows };
     let (lo, hi) = if time { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
-    let label = MonoTextStyleBuilder::new().font(&FONT_5X8).text_color(code).background_color(palette::PANEL).build();
+    let label = MonoTextStyleBuilder::new()
+        .font(&FONT_5X8)
+        .text_color(code)
+        .background_color(palette::PANEL)
+        .build();
     for (i, p) in pos.into_iter().enumerate() {
         if is_active(active, i) {
             if time { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
         } else {
             for q in (lo..=hi).filter(|&q| q & 3 < 2) {
-                if time { f.set(p as usize, q as usize, code) } else { f.set(q as usize, p as usize, code) }
+                if time {
+                    f.set(p as usize, q as usize, code)
+                } else {
+                    f.set(q as usize, p as usize, code)
+                }
             }
         }
         // end label: right of the line's top end (left of it at the right frame), above the line's left end (below it
@@ -307,18 +347,30 @@ pub fn draw_stacked(f: &mut Frame, c: &Cursors, kind: Kind, s: &Scale, active: u
     // the box may sit under the label block instead (dodged to the top right, time lines only): that decision needs the
     // texts, so the band guard takes both places
     let below_label = right_top_below(label_last_row).filter(|_| kind == Kind::Time);
-    if !f.rows_hit(box_top, box_top + box_rows - 1) && !below_label.is_some_and(|top| f.rows_hit(top, top + box_rows - 1)) {
+    if !f.rows_hit(box_top, box_top + box_rows - 1)
+        && !below_label.is_some_and(|top| f.rows_hit(top, top + box_rows - 1))
+    {
         return;
     }
-    let (fill, ink) = if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (palette::PANEL, code) };
+    let (fill, ink) =
+        if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (palette::PANEL, code) };
     let right = readout_dodges(c, kind, s, active);
     let Some(area) = readout_area(c, kind, s, right, label_last_row) else { return };
     if focused {
         rect(f, area, fill);
     }
-    for (i, line) in readouts(c, kind, s).iter().enumerate().filter(|(_, l)| !l.as_str().is_empty()) {
+    for (i, line) in readouts(c, kind, s).iter().enumerate().filter(|(_, l)| !l.as_str().is_empty())
+    {
         // fresh look: each line fills the box width, its value ends at the box's right edge (draw::slot_cell)
-        crate::draw::slot_cell(f, line.as_str(), area.x0, area.x1 + 1, area.y0 + 12 * i as i32, ink, fill);
+        crate::draw::slot_cell(
+            f,
+            line.as_str(),
+            area.x0,
+            area.x1 + 1,
+            area.y0 + 12 * i as i32,
+            ink,
+            fill,
+        );
     }
 }
 
@@ -359,7 +411,16 @@ pub(crate) mod tests {
     /// The guard of `draw_stacked` assumes `readout_area` covers `readout_lines` rows from `readout_top`.
     #[test]
     fn readout_rows_follow_from_the_kind() {
-        let (c, sc) = (Cursors::default(), Scale { tb_ps: 1_000_000, trig_col: 160, vdiv_uv: [1_000_000; 2], zero_row: [69, 169], amp: [false; 2] });
+        let (c, sc) = (
+            Cursors::default(),
+            Scale {
+                tb_ps: 1_000_000,
+                trig_col: 160,
+                vdiv_uv: [1_000_000; 2],
+                zero_row: [69, 169],
+                amp: [false; 2],
+            },
+        );
         for kind in [Kind::Volt(0), Kind::Volt(1), Kind::Time] {
             let a = readout_area(&c, kind, &sc, false, None).unwrap();
             let h = 12 * readout_lines(kind);
@@ -399,14 +460,21 @@ pub(crate) mod tests {
         let d0 = c.rows[1] - c.rows[0];
         assert!(c.key_repeat(Kind::Volt(0), 0, Key::Up, 0));
         assert_eq!(c.rows[0], Cursors::default().rows[0] - 1);
-        assert!(!c.key_repeat(Kind::Volt(0), 0, Key::Left, 0), "time keys do not move voltage lines");
+        assert!(
+            !c.key_repeat(Kind::Volt(0), 0, Key::Left, 0),
+            "time keys do not move voltage lines"
+        );
         assert!(!c.key_repeat(Kind::None, 2, Key::Up, 0));
         assert!(c.key_repeat(Kind::Time, 1, Key::Right, 0));
         assert_eq!(c.cols[1], Cursors::default().cols[1] + 1);
         assert_eq!(c.cols[0], Cursors::default().cols[0], "line B active: line A stays");
         let mut b = Cursors::default();
         assert!(b.key_repeat(Kind::Volt(0), 1, Key::Up, 0));
-        assert_eq!(b.rows, [Cursors::default().rows[0], Cursors::default().rows[1] - 1], "line B active: line A stays");
+        assert_eq!(
+            b.rows,
+            [Cursors::default().rows[0], Cursors::default().rows[1] - 1],
+            "line B active: line A stays"
+        );
         // AB: both move until the first one hits the frame, then nothing moves.
         let mut moves = 0;
         while c.key_repeat(Kind::Volt(1), 2, Key::Down, 0) {
@@ -420,7 +488,13 @@ pub(crate) mod tests {
     #[test]
     fn volt_readouts_of_a_current_probe_are_amperes() {
         let c = Cursors::default();
-        let scale = Scale { tb_ps: 1, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false, true] };
+        let scale = Scale {
+            tb_ps: 1,
+            trig_col: COL_CENTRE as i64,
+            vdiv_uv: [1_000_000, 500_000],
+            zero_row: [ROW_CENTRE, ROW_CENTRE],
+            amp: [false, true],
+        };
         let v = readouts(&c, Kind::Volt(1), &scale);
         let v: std::vec::Vec<&str> = v.iter().map(|t| t.as_str()).collect();
         let delta = "\u{394}A:-2.000A";
@@ -433,7 +507,13 @@ pub(crate) mod tests {
     #[test]
     fn readouts_from_the_scale() {
         let c = Cursors::default();
-        let scale = Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] };
+        let scale = Scale {
+            tb_ps: 1_000_000_000,
+            trig_col: COL_CENTRE as i64,
+            vdiv_uv: [1_000_000, 500_000],
+            zero_row: [ROW_CENTRE, ROW_CENTRE],
+            amp: [false; 2],
+        };
         let r = readouts(&c, Kind::Time, &scale);
         let r: std::vec::Vec<&str> = r.iter().map(|t| t.as_str()).collect();
         let time = ["A:-2.000ms", "B:2.000ms", "\u{394}T:4.000ms", "1/\u{394}T:250.0Hz"];
@@ -448,7 +528,11 @@ pub(crate) mod tests {
     #[test]
     fn inverse_time_keeps_its_digits_above_one_second() {
         let micro = crate::text::PREFIX_READOUT[2];
-        for (dt_s, want) in [(3u64, std::string::String::from("333.3mHz")), (300, "3.333mHz".into()), (4000, std::format!("250.0{micro}Hz"))] {
+        for (dt_s, want) in [
+            (3u64, std::string::String::from("333.3mHz")),
+            (300, "3.333mHz".into()),
+            (4000, std::format!("250.0{micro}Hz")),
+        ] {
             // the default lines are 4 divisions apart
             let s = Scale { tb_ps: dt_s * 250_000_000_000, ..scale() };
             let r = readouts(&Cursors::default(), Kind::Time, &s);
@@ -460,7 +544,8 @@ pub(crate) mod tests {
     fn draw_stays_inside_the_trace_area() {
         let mut c = Cursors::default();
         while c.key_repeat(Kind::Time, 0, Key::Left, 0) {}
-        let scale = Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1, 1], zero_row: [0, 0], amp: [false; 2] };
+        let scale =
+            Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1, 1], zero_row: [0, 0], amp: [false; 2] };
         let f = crate::tests::image(|b| draw_stacked(b, &c, Kind::Time, &scale, 2, false, None));
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
@@ -487,7 +572,13 @@ pub(crate) mod tests {
     // ---- active solid / inactive dashed, "A"/"B" ends, the readout box dodges ----
 
     fn scale() -> Scale {
-        Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] }
+        Scale {
+            tb_ps: 1_000_000_000,
+            trig_col: COL_CENTRE as i64,
+            vdiv_uv: [1_000_000, 500_000],
+            zero_row: [ROW_CENTRE, ROW_CENTRE],
+            amp: [false; 2],
+        }
     }
 
     fn render(c: &Cursors, kind: Kind, active: u8) -> std::boxed::Box<crate::Image> {
@@ -498,7 +589,13 @@ pub(crate) mod tests {
     /// those with q & 3 < 2 have it. The first 12 px (label cells) and, for time lines, the box rows are skipped.
     fn line_look(img: &crate::Image, kind: Kind, p: i32) -> (bool, bool) {
         let (lo, hi) = if kind == Kind::Time { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
-        let at = |q: i32| if kind == Kind::Time { img.get(p as usize, q as usize) } else { img.get(q as usize, p as usize) };
+        let at = |q: i32| {
+            if kind == Kind::Time {
+                img.get(p as usize, q as usize)
+            } else {
+                img.get(q as usize, p as usize)
+            }
+        };
         let first = if kind == Kind::Time { ROW_MIN + 72 } else { lo + 12 };
         let qs: std::vec::Vec<i32> = (first..=hi).collect();
         let solid = qs.iter().all(|&q| at(q) == colour(kind));
@@ -534,12 +631,21 @@ pub(crate) mod tests {
 
     /// The 5 x 8 glyph `name` drawn at `at` as the label style draws it: the expected picture of a line end.
     fn glyph(kind: Kind, name: &str, at: Point) -> std::boxed::Box<crate::Image> {
-        let style = MonoTextStyleBuilder::new().font(&FONT_5X8).text_color(colour(kind)).background_color(palette::PANEL).build();
+        let style = MonoTextStyleBuilder::new()
+            .font(&FONT_5X8)
+            .text_color(colour(kind))
+            .background_color(palette::PANEL)
+            .build();
         crate::tests::image(|b| b.text(&Text::with_baseline(name, at, style, Baseline::Top)))
     }
 
     fn same_cell(a: &crate::Image, b: &crate::Image, at: Point) -> bool {
-        (0..8).all(|dy| (0..5).all(|dx| a.get((at.x + dx) as usize, (at.y + dy) as usize) == b.get((at.x + dx) as usize, (at.y + dy) as usize)))
+        (0..8).all(|dy| {
+            (0..5).all(|dx| {
+                a.get((at.x + dx) as usize, (at.y + dy) as usize)
+                    == b.get((at.x + dx) as usize, (at.y + dy) as usize)
+            })
+        })
     }
 
     #[test]
@@ -551,7 +657,10 @@ pub(crate) mod tests {
             let at = Point::new(COL_MIN + 1, c.rows[i] - 9);
             assert!(same_cell(&img, &glyph(Kind::Volt(0), name, at), at), "voltage label {name}");
             let other = if name == "A" { "B" } else { "A" };
-            assert!(!same_cell(&img, &glyph(Kind::Volt(0), other, at), at), "{name} is not {other}");
+            assert!(
+                !same_cell(&img, &glyph(Kind::Volt(0), other, at), at),
+                "{name} is not {other}"
+            );
         }
         // time lines: the same names, right of the line's top end
         let img = render(&c, Kind::Time, 0);
@@ -571,7 +680,10 @@ pub(crate) mod tests {
             let mut v = c;
             v.rows[0] = row;
             let at = Point::new(COL_MIN + 1, label_row);
-            assert!(same_cell(&render(&v, Kind::Volt(0), 0), &glyph(Kind::Volt(0), "A", at), at), "row {row}");
+            assert!(
+                same_cell(&render(&v, Kind::Volt(0), 0), &glyph(Kind::Volt(0), "A", at), at),
+                "row {row}"
+            );
         }
         // time lines: the label is right of the line while its 5 px fit left of the right frame (line col <= 303), else left of it
         for p in [303, 304, 307, 310] {
@@ -579,21 +691,30 @@ pub(crate) mod tests {
             t.cols[0] = p;
             let at = Point::new(if p <= 303 { p + 2 } else { p - 6 }, ROW_MIN);
             assert!(at.x + 4 <= COL_MAX, "col {p}: the label stays inside the trace area");
-            assert!(same_cell(&render(&t, Kind::Time, 0), &glyph(Kind::Time, "A", at), at), "col {p}");
+            assert!(
+                same_cell(&render(&t, Kind::Time, 0), &glyph(Kind::Time, "A", at), at),
+                "col {p}"
+            );
         }
     }
 
     /// The readout background (PANEL) fills the box area, top left or top right.
     fn box_at(img: &crate::Image, c: &Cursors, kind: Kind, right: bool) -> bool {
         let a = readout_area(c, kind, &scale(), right, None).unwrap();
-        let n = (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y))).filter(|&(x, y)| img.get(x as usize, y as usize) == palette::PANEL).count();
+        let n = (a.y0..=a.y1)
+            .flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y)))
+            .filter(|&(x, y)| img.get(x as usize, y as usize) == palette::PANEL)
+            .count();
         n > 100
     }
 
     #[test]
     fn readout_box_moves_top_right_while_the_active_time_line_is_inside_its_columns() {
         let c = Cursors::default();
-        assert!(box_at(&render(&c, Kind::Volt(0), 0), &c, Kind::Volt(0), false), "lines clear of the box: top left");
+        assert!(
+            box_at(&render(&c, Kind::Volt(0), 0), &c, Kind::Volt(0), false),
+            "lines clear of the box: top left"
+        );
         // voltage lines are full width: the box never moves sideways, whatever the line row
         for row in [ROW_MIN, ROW_MIN + 20, ROW_CENTRE, ROW_MAX] {
             let mut v = Cursors::default();
@@ -614,9 +735,19 @@ pub(crate) mod tests {
             t.cols[1] = col;
             let a = readout_area(&t, Kind::Time, &scale(), false, None).unwrap();
             if (a.x0..=a.x1).contains(&col) {
-                assert!(readout_dodges(&t, Kind::Time, &scale(), 1), "line on col {col} inside the box {}..={}", a.x0, a.x1);
+                assert!(
+                    readout_dodges(&t, Kind::Time, &scale(), 1),
+                    "line on col {col} inside the box {}..={}",
+                    a.x0,
+                    a.x1
+                );
             } else if col < a.x0 - 1 || col > a.x1 + 1 {
-                assert!(!readout_dodges(&t, Kind::Time, &scale(), 1), "line on col {col} beside the box {}..={}", a.x0, a.x1);
+                assert!(
+                    !readout_dodges(&t, Kind::Time, &scale(), 1),
+                    "line on col {col} beside the box {}..={}",
+                    a.x0,
+                    a.x1
+                );
             }
         }
     }
@@ -637,17 +768,27 @@ pub(crate) mod tests {
                     let a = readout_area(&c, Kind::Volt(0), &scale(), false, None).unwrap();
                     assert!(a.y0 >= ROW_MIN && a.y1 <= ROW_MAX, "{a:?} inside the trace area");
                     for p in c.rows {
-                        assert!(!(a.y0..=a.y1).contains(&p), "line {p} crosses the box {a:?} (lines {:?})", c.rows);
+                        assert!(
+                            !(a.y0..=a.y1).contains(&p),
+                            "line {p} crosses the box {a:?} (lines {:?})",
+                            c.rows
+                        );
                     }
                     for active in [0u8, 1, 2] {
-                        let img = crate::tests::image(|b| draw_stacked(b, &c, Kind::Volt(0), &scale(), active, true, None));
+                        let img = crate::tests::image(|b| {
+                            draw_stacked(b, &c, Kind::Volt(0), &scale(), active, true, None)
+                        });
                         for (i, p) in c.rows.into_iter().enumerate() {
                             let look = line_look(&img, Kind::Volt(0), p);
                             let solid = active == 2 || active as usize == i;
                             if same && !solid {
                                 continue; // the active line's solid pixels cover the dashed one on the same row
                             }
-                            assert!(if solid { look.0 } else { look.1 }, "line {i} at {p} whole (active {active}, lines {:?})", c.rows);
+                            assert!(
+                                if solid { look.0 } else { look.1 },
+                                "line {i} at {p} whole (active {active}, lines {:?})",
+                                c.rows
+                            );
                         }
                     }
                 }
@@ -660,9 +801,18 @@ pub(crate) mod tests {
     fn focused_readout_box_is_light_grey_with_black_text() {
         let c = Cursors::default();
         let a = readout_area(&c, Kind::Volt(0), &scale(), false, None).unwrap();
-        let count = |img: &crate::Image, code: Code| (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y))).filter(|&(x, y)| img.get(x as usize, y as usize) == code).count();
-        let on = crate::tests::image(|b| draw_stacked(b, &c, Kind::Volt(0), &scale(), 0, true, None));
-        assert!(count(&on, crate::look::SELECT_FILL) > 100 && count(&on, Code::BLACK) > 20, "light grey box, black text");
+        let count = |img: &crate::Image, code: Code| {
+            (a.y0..=a.y1)
+                .flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y)))
+                .filter(|&(x, y)| img.get(x as usize, y as usize) == code)
+                .count()
+        };
+        let on =
+            crate::tests::image(|b| draw_stacked(b, &c, Kind::Volt(0), &scale(), 0, true, None));
+        assert!(
+            count(&on, crate::look::SELECT_FILL) > 100 && count(&on, Code::BLACK) > 20,
+            "light grey box, black text"
+        );
         assert_eq!(count(&on, colour(Kind::Volt(0))), 0, "no channel-colour text in the lit box");
         let off = render(&c, Kind::Volt(0), 0);
         assert_eq!(count(&off, crate::look::SELECT_FILL), 0, "no highlight without the focus");
@@ -699,16 +849,26 @@ pub(crate) mod tests {
         while c.key_repeat(Kind::Volt(0), 0, Key::Up, 0) {}
         while c.key_repeat(Kind::Volt(0), 1, Key::Down, 0) {}
         assert_eq!((c.cols, c.rows), ([11, 310], [20, 219]));
-        for (kind, line_px) in [(Kind::Time, [(11, 100), (310, 100)]), (Kind::Volt(0), [(100, 20), (100, 219)])] {
+        for (kind, line_px) in
+            [(Kind::Time, [(11, 100), (310, 100)]), (Kind::Volt(0), [(100, 20), (100, 219)])]
+        {
             let img = render(&c, kind, 2);
             for (x, y) in line_px {
                 assert_eq!(img.get(x, y), colour(kind), "{kind:?}: the line at the range end");
             }
             for y in 19..=220usize {
-                assert_eq!((img.get(10, y), img.get(311, y)), (Code::KEY, Code::KEY), "{kind:?}: side frame at row {y}");
+                assert_eq!(
+                    (img.get(10, y), img.get(311, y)),
+                    (Code::KEY, Code::KEY),
+                    "{kind:?}: side frame at row {y}"
+                );
             }
             for x in 10..=311usize {
-                assert_eq!((img.get(x, 19), img.get(x, 220)), (Code::KEY, Code::KEY), "{kind:?}: top / bottom frame at col {x}");
+                assert_eq!(
+                    (img.get(x, 19), img.get(x, 220)),
+                    (Code::KEY, Code::KEY),
+                    "{kind:?}: top / bottom frame at col {x}"
+                );
             }
         }
     }
@@ -716,7 +876,8 @@ pub(crate) mod tests {
     #[test]
     fn menu_type_and_colours_are_fixed() {
         let mut user = crate::menu::UserSettings::new();
-        for (v, kind) in [(0, Kind::None), (1, Kind::Volt(0)), (2, Kind::Volt(1)), (3, Kind::Time)] {
+        for (v, kind) in [(0, Kind::None), (1, Kind::Volt(0)), (2, Kind::Volt(1)), (3, Kind::Time)]
+        {
             user.set(Setting::CursorType, v);
             assert_eq!(Kind::from_menu(&user), kind, "Cursor type {v}");
         }
@@ -730,13 +891,23 @@ pub(crate) mod tests {
         for (kind, got, want) in on_line {
             assert_eq!((colour(kind), got), (want, want), "{kind:?}");
         }
-        assert!(palette::CH1 != palette::CH2 && palette::CH2 != crate::look::CURSOR_TIME && palette::CH1 != crate::look::CURSOR_TIME);
+        assert!(
+            palette::CH1 != palette::CH2
+                && palette::CH2 != crate::look::CURSOR_TIME
+                && palette::CH1 != crate::look::CURSOR_TIME
+        );
     }
 
     /// Rule: value = (zero row - line row) px x V/div / 25 px per division, of the line's own channel.
     #[test]
     fn voltage_values_use_their_own_channel() {
-        let s = Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1_000_000, 500_000], zero_row: [60, 180], amp: [false; 2] };
+        let s = Scale {
+            tb_ps: 1,
+            trig_col: 0,
+            vdiv_uv: [1_000_000, 500_000],
+            zero_row: [60, 180],
+            amp: [false; 2],
+        };
         let c = Cursors::default();
         assert_eq!(c.values(Kind::Volt(0), &s), Some([-360_000, -4_360_000]));
         assert_eq!(c.values(Kind::Volt(1), &s), Some([2_220_000, 220_000]));
@@ -756,10 +927,10 @@ pub(crate) mod tests {
             ([60, 172], 183), // box starts 11 rows below the line at 172
             ([60, 173], 71),  // 10 rows: the bottom place fails, just below line A (60 + 11)
             ([60, 180], 71),
-            ([173, 60], 71),  // below line A would end on row 219: line B
+            ([173, 60], 71), // below line A would end on row 219: line B
             ([180, 60], 71),
-            ([67, 173], 78),  // top and bottom fail: just below line A (67 + 11)
-            ([173, 67], 78),  // line A's place ends on row 219: just below line B
+            ([67, 173], 78), // top and bottom fail: just below line A (67 + 11)
+            ([173, 67], 78), // line A's place ends on row 219: just below line B
         ] {
             let c = Cursors { rows, ..Cursors::default() };
             assert_eq!(readout_top(&c, Kind::Volt(0), 36), want, "lines {rows:?}");
@@ -772,10 +943,21 @@ pub(crate) mod tests {
     fn readout_box_sits_2px_from_both_frames() {
         let c = Cursors::default();
         for kind in [Kind::Volt(0), Kind::Volt(1), Kind::Time] {
-            let (l, r) = (readout_area(&c, kind, &scale(), false, None).unwrap(), readout_area(&c, kind, &scale(), true, None).unwrap());
+            let (l, r) = (
+                readout_area(&c, kind, &scale(), false, None).unwrap(),
+                readout_area(&c, kind, &scale(), true, None).unwrap(),
+            );
             assert_eq!((l.x0, r.x1), (13, 308), "{kind:?}: frames at cols 10 and 311");
-            let widest = readouts(&c, kind, &scale()).iter().map(|t| crate::draw::text_width(t.as_str())).max().unwrap();
-            assert_eq!((l.x1 - l.x0 + 1, r.x1 - r.x0 + 1), (widest, widest), "{kind:?}: as wide as the widest line");
+            let widest = readouts(&c, kind, &scale())
+                .iter()
+                .map(|t| crate::draw::text_width(t.as_str()))
+                .max()
+                .unwrap();
+            assert_eq!(
+                (l.x1 - l.x0 + 1, r.x1 - r.x0 + 1),
+                (widest, widest),
+                "{kind:?}: as wide as the widest line"
+            );
         }
     }
 

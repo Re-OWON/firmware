@@ -11,7 +11,12 @@ pub(crate) fn formatted(name: &str, whole: bool, args: &[&str]) -> Vec<u8> {
     let mut d = crate::test_drive::drive();
     let at = if whole { 0 } else { VOL };
     let p = tmp(name, &vec![0; d.len() - at]);
-    let out = Command::new("mkfs.fat").args(["-S", "4096"]).args(args).arg(&p).output().expect("mkfs.fat (dosfstools) missing");
+    let out = Command::new("mkfs.fat")
+        .args(["-S", "4096"])
+        .args(args)
+        .arg(&p)
+        .output()
+        .expect("mkfs.fat (dosfstools) missing");
     assert!(out.status.success(), "mkfs.fat {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     d.splice(at.., std::fs::read(&p).unwrap());
     std::fs::remove_file(&p).unwrap();
@@ -78,7 +83,11 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
             let (file, data) = (format!("F{i}.BIN"), content(i as u8, len));
             let before = free_runs(&mut m, &v).0;
             let e = v.create_len(&mut m, &mut buf, "", &file, len as u32).unwrap();
-            assert_eq!(before - free_runs(&mut m, &v).0, len.div_ceil(cluster) as u32, "{file}: clusters taken");
+            assert_eq!(
+                before - free_runs(&mut m, &v).0,
+                len.div_ceil(cluster) as u32,
+                "{file}: clusters taken"
+            );
             write_all(&mut m, &v, &file, &e, &data);
         }
         for (i, &len) in lens.iter().enumerate() {
@@ -93,7 +102,13 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         v.remove(&mut m, &mut buf, "F3.BIN").unwrap();
         let data = content(77, 5 * cluster + 9);
         let (img, src) = (tmp(&name, &m.d[vol..]), tmp(&format!("{name}_src"), &data));
-        let out = Command::new("mcopy").arg("-i").arg(&img).arg(&src).arg("::a file of the PC.txt").output().expect("mtools missing");
+        let out = Command::new("mcopy")
+            .arg("-i")
+            .arg(&img)
+            .arg(&src)
+            .arg("::a file of the PC.txt")
+            .output()
+            .expect("mtools missing");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         m.d.splice(vol.., std::fs::read(&img).unwrap());
         std::fs::remove_file(&img).unwrap();
@@ -211,7 +226,9 @@ fn any_cluster_and_fat_size_is_mounted_or_refused() {
                             assert!(spc.is_power_of_two() && fat_sectors > 0 && v.clusters > 0);
                             assert!(v.cluster_addr(v.clusters as u16 + 1) >= v.data);
                         }
-                        Err(e) => assert!(matches!(e, Error::Unsupported | Error::NoVolume), "{e:?}"),
+                        Err(e) => {
+                            assert!(matches!(e, Error::Unsupported | Error::NoVolume), "{e:?}")
+                        }
                     }
                 }
             }

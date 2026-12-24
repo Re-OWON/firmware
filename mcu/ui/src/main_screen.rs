@@ -7,7 +7,7 @@
 //! Values arrive preformatted.
 
 use crate::draw::{Area, KEY_AREA};
-use crate::{palette, Code, Frame};
+use crate::{Code, Frame, palette};
 use embedded_graphics::prelude::*;
 use fpgamap::focus::Focus;
 
@@ -125,7 +125,12 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     trig_delay: "0.000ps",
     window: (122, 198),
     trig_col_bar: 160,
-    power: PowerShown { external: true, battery_bars: 4, low_battery_off: false, low_battery_warn: false },
+    power: PowerShown {
+        external: true,
+        battery_bars: 4,
+        low_battery_off: false,
+        low_battery_warn: false,
+    },
     ch: [
         ChannelView { on: true, tag: "1", scale: "1.00 V", coupling: Coupling::Dc, zero_row: 69 },
         ChannelView { on: true, tag: "2", scale: "1.00 V", coupling: Coupling::Dc, zero_row: 169 },
@@ -152,7 +157,9 @@ pub(crate) fn px(f: &mut Frame, x: i32, y: i32, c: Code) {
 }
 
 // The chrome drawing (boxes, icons, markers, `draw`) is the look module `crate::main_chrome`.
-pub use crate::main_chrome::{draw, menu_cells, LEVEL_MARKER_COLS, MENU_CELLS, POWER_ICONS, STATE_PILL};
+pub use crate::main_chrome::{
+    LEVEL_MARKER_COLS, MENU_CELLS, POWER_ICONS, STATE_PILL, draw, menu_cells,
+};
 
 /// First row of the REF info lines (top of the cell, Baseline::Top): inside the plot below the top bar (rows 0..=18)
 /// and the frame row 19 + its 2-pixel ticks, as the cursor readout (cursor.rs ROW_MIN + 2).
@@ -190,13 +197,18 @@ pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (
 
 /// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing" line.
 pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
-    (0..fpgamap::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count() + refs.missing().is_some() as usize
+    (0..fpgamap::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count()
+        + refs.missing().is_some() as usize
 }
 
 /// The REF info line of shown slot `slot`: "R<n> CH<s> <V/div at the probe tip> <time/div>", e.g.
 /// "R1 CH1 1.00V 500μs" (the chrome V/div format `chrome3` and the time/div text `timebase_text`,
 /// as the bottom and top bars).
-pub fn ref_info_line<W: core::fmt::Write>(w: &mut W, slot: usize, info: &fpgamap::refwave::Info) -> core::fmt::Result {
+pub fn ref_info_line<W: core::fmt::Write>(
+    w: &mut W,
+    slot: usize,
+    info: &fpgamap::refwave::Info,
+) -> core::fmt::Result {
     let range = (info.range as usize).min(fpgamap::fe::VDIV_UV.len() - 1);
     let opt = (info.probe as usize).min(fpgamap::user::PROBE_FACTOR.len() - 1);
     let probe = i64::from(fpgamap::user::PROBE_FACTOR[opt]);
@@ -206,7 +218,12 @@ pub fn ref_info_line<W: core::fmt::Write>(w: &mut W, slot: usize, info: &fpgamap
     w.write_str(" CH")?;
     write_dec(w, info.source as u64 + 1, 0)?;
     w.write_char(' ')?;
-    chrome3(w, fpgamap::fe::VDIV_UV[range] as i64 * probe, -6, amp_unit(opt >= fpgamap::user::PROBE_AMP_FIRST as usize))?;
+    chrome3(
+        w,
+        fpgamap::fe::VDIV_UV[range] as i64 * probe,
+        -6,
+        amp_unit(opt >= fpgamap::user::PROBE_AMP_FIRST as usize),
+    )?;
     let tb = fpgamap::acq::TB_LABEL[(info.tb as usize).min(fpgamap::acq::TB_LABEL.len() - 1)];
     w.write_char(' ')?;
     timebase_text(w, tb)
@@ -275,7 +292,10 @@ pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
         trig_delay: t.delay.as_str(),
         trig_level: t.level.as_str(),
         sample_rate: t.rate.as_str(),
-        ch: [ChannelView { scale: t.scale[0].as_str(), ..ch1 }, ChannelView { scale: t.scale[1].as_str(), ..ch2 }],
+        ch: [
+            ChannelView { scale: t.scale[0].as_str(), ..ch1 },
+            ChannelView { scale: t.scale[1].as_str(), ..ch2 },
+        ],
         ..REFERENCE_VIEW
     }
 }
@@ -423,7 +443,15 @@ pub struct LiveText {
 impl LiveText {
     pub const fn new() -> LiveText {
         use crate::text::Text24;
-        LiveText { timebase: Text24::new(), scale: [Text24::new(), Text24::new()], rate: Text24::new(), trig_label: Text24::new(), level: Text24::new(), delay: Text24::new(), record: Text24::new() }
+        LiveText {
+            timebase: Text24::new(),
+            scale: [Text24::new(), Text24::new()],
+            rate: Text24::new(),
+            trig_label: Text24::new(),
+            level: Text24::new(),
+            delay: Text24::new(),
+            record: Text24::new(),
+        }
     }
 }
 
@@ -434,17 +462,39 @@ impl Default for LiveText {
 }
 
 /// `chrome` with 4 significant digits: the live trigger delay ("0.000s" / "500.0μs").
-pub(crate) fn look_eng4<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
+pub(crate) fn look_eng4<W: core::fmt::Write>(
+    w: &mut W,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+) -> core::fmt::Result {
     chrome(w, v, base_exp, unit, 4)
 }
 
 /// `v` x 10^`base_exp` `unit` truncated to `digits` with the look's prefix table and zero text (`main_chrome::CHROME_PREFIX`,
 /// `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi 0).
-fn chrome<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str, digits: u8) -> core::fmt::Result {
-    use crate::text::{si, SiStyle};
+fn chrome<W: core::fmt::Write>(
+    w: &mut W,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+    digits: u8,
+) -> core::fmt::Result {
+    use crate::text::{SiStyle, si};
     use fpgamap::numfmt::Cut;
-    let cut = Cut { digits, round: false, full_int: 0, lo: -4, hi: if unit == "s" { 0 } else { 3 } };
-    si(w, v, base_exp, unit, &SiStyle { cut, prefix: &crate::main_chrome::CHROME_PREFIX, zero: crate::main_chrome::CHROME_ZERO })
+    let cut =
+        Cut { digits, round: false, full_int: 0, lo: -4, hi: if unit == "s" { 0 } else { 3 } };
+    si(
+        w,
+        v,
+        base_exp,
+        unit,
+        &SiStyle {
+            cut,
+            prefix: &crate::main_chrome::CHROME_PREFIX,
+            zero: crate::main_chrome::CHROME_ZERO,
+        },
+    )
 }
 
 /// The time/div label of the look: `label` (`fpgamap::acq::TB_LABEL`, "500us") with its micro "u" written as the look's
@@ -465,7 +515,12 @@ pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core
 /// A live() chrome text (rate, V/div scale, trigger level, Math scale): the prefix table is the look's
 /// `main_chrome::CHROME_PREFIX` ("250kSa/s"). 3 digits truncated, kilo group allowed (not for seconds,
 /// see `chrome`). A zero value prints as the look's `CHROME_ZERO`.
-pub fn chrome3<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
+pub fn chrome3<W: core::fmt::Write>(
+    w: &mut W,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+) -> core::fmt::Result {
     chrome(w, v, base_exp, unit, 3)
 }
 
@@ -476,7 +531,11 @@ fn amp_unit(amp: bool) -> &'static str {
 
 /// The Math scale text ("10.0kV^2"): V for Add / Sub, V^2 for Mul, A / A^2 with two current-probe channels (`amp`), through `chrome3`.
 /// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) = 1e4 V^2, not (kV)^2.
-pub fn math_scale_text<W: core::fmt::Write>(w: &mut W, u: fpgamap::chan_math::Unit, amp: bool) -> core::fmt::Result {
+pub fn math_scale_text<W: core::fmt::Write>(
+    w: &mut W,
+    u: fpgamap::chan_math::Unit,
+    amp: bool,
+) -> core::fmt::Result {
     let (v, exp, unit) = match u {
         fpgamap::chan_math::Unit::Uv(v) => (v as i64, -6, amp_unit(amp)),
         fpgamap::chan_math::Unit::Uv2(v) => {
@@ -547,7 +606,9 @@ pub fn trig_col(h_pos_ps: i64, tb_ps: u64) -> i64 {
 
 /// Column of the trigger-time marker: `trig_col` kept on screen (clamped like `marker_row`).
 pub fn trig_time_col(h_pos_ps: i64, tb_ps: u64) -> i32 {
-    trig_col(h_pos_ps, tb_ps).clamp(i64::from(crate::cursor::COL_MIN + 4), i64::from(crate::cursor::COL_MAX - 4)) as i32
+    trig_col(h_pos_ps, tb_ps)
+        .clamp(i64::from(crate::cursor::COL_MIN + 4), i64::from(crate::cursor::COL_MAX - 4))
+        as i32
 }
 
 /// Rows the top bar texts (M: box, trigger delay) can reach, and the bottom bar texts (scales, rate, trigger label and
@@ -598,8 +659,14 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
             let _ = chrome3(&mut t.scale[c], inp.ch[c].vdiv_uv as i64, -6, amp_unit(inp.ch[c].amp));
         }
         let coupling = if inp.trig_ac { "AC" } else { "DC" };
-        let _ = t.trig_label.write_str("CH").and_then(|_| t.trig_label.write_char(['1', '2'][src])).and_then(|_| t.trig_label.write_char(':')).and_then(|_| t.trig_label.write_str(coupling));
-        let level_uv = inp.trig_level_px as i64 * inp.ch[src].vdiv_uv as i64 / crate::cursor::PX_PER_DIV as i64;
+        let _ = t
+            .trig_label
+            .write_str("CH")
+            .and_then(|_| t.trig_label.write_char(['1', '2'][src]))
+            .and_then(|_| t.trig_label.write_char(':'))
+            .and_then(|_| t.trig_label.write_str(coupling));
+        let level_uv = inp.trig_level_px as i64 * inp.ch[src].vdiv_uv as i64
+            / crate::cursor::PX_PER_DIV as i64;
         let _ = chrome3(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp));
     }
     let trig_time_col = trig_time_col(inp.h_pos_ps, inp.tb_ps);
@@ -640,7 +707,10 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         rising: inp.rising,
         trig_level: t.level.as_str(),
         trig_coupling: if inp.trig_ac { Coupling::Ac } else { Coupling::Dc },
-        trig_level_row: marker_row(if inp.trig_ac { inp.trig_mean_px } else { inp.ch[src].pos_px } + inp.trig_level_px, crate::main_chrome::LEVEL_MARKER_HALF),
+        trig_level_row: marker_row(
+            if inp.trig_ac { inp.trig_mean_px } else { inp.ch[src].pos_px } + inp.trig_level_px,
+            crate::main_chrome::LEVEL_MARKER_HALF,
+        ),
         focus: inp.focus,
         trig_delay: t.delay.as_str(),
         trig_time_col,
@@ -667,7 +737,13 @@ mod low_battery_warn_tests {
     const BODY: Area = Area { x0: 297, x1: 312, y0: 6, y1: 13 };
 
     fn live_view(text: &mut LiveText, power: PowerInput) -> MainView<'_> {
-        let ch = LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
+        let ch = LiveChannel {
+            on: true,
+            coupling: Coupling::Dc,
+            vdiv_uv: 1_000_000,
+            amp: false,
+            pos_px: 0,
+        };
         let inp = LiveInput {
             acq_mode: fpgamap::start::AcqMode::Sample,
             acq_lp: false,
@@ -742,8 +818,13 @@ mod low_battery_warn_tests {
             assert_eq!(v.power.low_battery_warn, warn, "{power:?}");
             // the rendered body carries the red '!' exactly when the warning shows (the single red bar of the 3.50 V
             // reading sits left of the mark's columns)
-            let red_mark: Vec<(i32, i32)> = red_in_body(&v).into_iter().filter(|&(x, _)| x >= 304).collect();
-            assert_eq!(!red_mark.is_empty(), warn, "{power:?}: red pixels right of the first bar {red_mark:?}");
+            let red_mark: Vec<(i32, i32)> =
+                red_in_body(&v).into_iter().filter(|&(x, _)| x >= 304).collect();
+            assert_eq!(
+                !red_mark.is_empty(),
+                warn,
+                "{power:?}: red pixels right of the first bar {red_mark:?}"
+            );
         }
     }
 
@@ -754,9 +835,13 @@ mod low_battery_warn_tests {
         assert_eq!(v.power.battery_bars, 0);
         let quiet = MainView { power: PowerShown { low_battery_warn: false, ..v.power }, ..v };
         // a 2 px wide stroke (rows 7..=10), a gap row 11 and a dot (row 12)
-        let mark: Vec<(usize, usize)> = [7, 8, 9, 10, 12].iter().flat_map(|&y| [(304, y), (305, y)]).collect();
+        let mark: Vec<(usize, usize)> =
+            [7, 8, 9, 10, 12].iter().flat_map(|&y| [(304, y), (305, y)]).collect();
         assert_eq!(differing_pixels(&v, &quiet), mark);
-        assert_eq!(red_in_body(&v), mark.iter().map(|&(x, y)| (x as i32, y as i32)).collect::<Vec<_>>());
+        assert_eq!(
+            red_in_body(&v),
+            mark.iter().map(|&(x, y)| (x as i32, y as i32)).collect::<Vec<_>>()
+        );
         let img = image(|f| draw(f, &v));
         assert_ne!(img.get(304, 11), palette::RED);
     }
@@ -766,15 +851,20 @@ mod low_battery_warn_tests {
         let mut text = LiveText::new();
         let off_power = PowerInput { low_battery_off: true, ..on_battery(Some(3300)) };
         let off = live_view(&mut text, off_power);
-        assert!(off.power.low_battery_off && off.power.low_battery_warn, "both apply at 3300 mV on battery");
+        assert!(
+            off.power.low_battery_off && off.power.low_battery_warn,
+            "both apply at 3300 mV on battery"
+        );
         let whole_body: Vec<(i32, i32)> =
             (BODY.y0..=BODY.y1).flat_map(|y| (BODY.x0..=BODY.x1).map(move |x| (x, y))).collect();
         assert_eq!(red_in_body(&off), whole_body, "the power-off note fills the whole body red");
         // with the warning off, the render is the same: the note wins, the '!' adds nothing
-        let note_only = MainView { power: PowerShown { low_battery_warn: false, ..off.power }, ..off };
+        let note_only =
+            MainView { power: PowerShown { low_battery_warn: false, ..off.power }, ..off };
         assert_eq!(differing_pixels(&off, &note_only), Vec::<(usize, usize)>::new());
         // the warning alone (no note) is a different, smaller picture
-        let warn_only = MainView { power: PowerShown { low_battery_off: false, ..off.power }, ..off };
+        let warn_only =
+            MainView { power: PowerShown { low_battery_off: false, ..off.power }, ..off };
         assert_ne!(red_in_body(&warn_only), whole_body);
     }
 
@@ -791,7 +881,8 @@ mod low_battery_warn_tests {
 /// The main screen with the arrow focus `focus`: CH2 at +2 div, trigger level +1 div, 500 us/div;
 /// the demo scene of `uirender --focus`.
 pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
-    let ch = LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
+    let ch =
+        LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
         acq_mode: fpgamap::start::AcqMode::Sample,
         acq_lp: false,
@@ -820,7 +911,6 @@ pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
     draw(f, &live(&inp, &mut t, TextBlocks::ALL));
 }
 
-
 /// Acquisition state as the status bar shows it (model type, scope_core::instrument).
 pub use fpgamap::instrument::Status;
 
@@ -835,12 +925,26 @@ mod eng_tests {
         let tb = tb_ps.max(1) as i128;
         let h = h_pos_ps as i128 * crate::cursor::PX_PER_DIV as i128;
         let h_px = if h >= 0 { (h + tb / 2) / tb } else { -((-h + tb / 2) / tb) };
-        (crate::cursor::TRIG_COL + h_px.clamp(-1000, 1000) as i32).clamp(crate::cursor::COL_MIN + 4, crate::cursor::COL_MAX - 4)
+        (crate::cursor::TRIG_COL + h_px.clamp(-1000, 1000) as i32)
+            .clamp(crate::cursor::COL_MIN + 4, crate::cursor::COL_MAX - 4)
     }
 
     #[test]
     fn trig_time_col_equals_the_i128_version() {
-        let tbs = [0u64, 1, 2, 3, 7, 1000, 2_000_000, 500_000_000, 1_000_000_000_000_000, u64::MAX / 25, u64::MAX / 2, u64::MAX];
+        let tbs = [
+            0u64,
+            1,
+            2,
+            3,
+            7,
+            1000,
+            2_000_000,
+            500_000_000,
+            1_000_000_000_000_000,
+            u64::MAX / 25,
+            u64::MAX / 2,
+            u64::MAX,
+        ];
         let mut hs = crate::cursor::tests::edge_values();
         hs.extend([123_456_789, -123_456_789, 12_500_000, -12_500_000, 1_000_000_000_000]);
         for &tb in &tbs {
@@ -851,7 +955,11 @@ mod eng_tests {
             for k in -60i64..=60 {
                 let h = (k as i128 * tb.max(1) as i128 / 50) as i64;
                 for dh in [-1, 0, 1] {
-                    assert_eq!(trig_time_col(h.saturating_add(dh), tb), old_trig_time_col(h.saturating_add(dh), tb), "h {h}+{dh} tb {tb}");
+                    assert_eq!(
+                        trig_time_col(h.saturating_add(dh), tb),
+                        old_trig_time_col(h.saturating_add(dh), tb),
+                        "h {h}+{dh} tb {tb}"
+                    );
                 }
             }
         }
@@ -867,7 +975,8 @@ mod reference_view_tests {
     fn reference_texts_follow_the_look() {
         let mut text = LiveText::new();
         let v = reference_view(&mut text);
-        let texts = [v.trig_delay, v.trig_level, v.sample_rate, v.ch[0].scale, v.ch[1].scale, v.timebase];
+        let texts =
+            [v.trig_delay, v.trig_level, v.sample_rate, v.ch[0].scale, v.ch[1].scale, v.timebase];
         let mut tb = crate::text::Text24::new();
         timebase_text(&mut tb, "500us").unwrap();
         // No gap, micro = U+03BC (the reference timebase "1.0ms" holds no micro)

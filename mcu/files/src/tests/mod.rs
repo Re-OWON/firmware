@@ -3,7 +3,7 @@
 //! at once, STATUS TAKE_READY, RECORD_FIFO words of the window rows the save wrote).
 extern crate std;
 use crate::csv::CsvIo;
-use crate::{FileResult, Lend, NotLent, Outcome, LEND_DEADLINE_MS, SECTOR};
+use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, Outcome, SECTOR};
 use fat::{Sector, Volume};
 use fpgamap::acquire::RecordView;
 use fpgamap::readout::ReadOut;
@@ -12,9 +12,6 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{boxed::Box, vec, vec::Vec};
 
-#[path = "../../../testdata/garbage.rs"]
-mod garbage;
-mod garbage_arb;
 mod arb;
 mod bode_csv;
 mod calib;
@@ -22,15 +19,17 @@ mod csv;
 mod csv_record;
 mod decode_csv;
 mod fft_csv;
-mod log;
 mod fpga_update;
+#[path = "../../../testdata/garbage.rs"]
+mod garbage;
+mod garbage_arb;
+mod log;
 mod logger;
 mod package;
 mod refs;
 mod save;
 mod save_cut;
 mod shot;
-
 
 /// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend` answers it: no flash
 /// = NoDrive, a host transfer = Busy (`refuse`), else the closure with a block of its own.
@@ -93,7 +92,15 @@ impl Lend for Ram {
 }
 
 fn ram() -> Ram {
-    Ram { d: crate::test_drive::drive(), present: true, refuse: false, grants: None, changed: 0, writes: 0, fail_after: None }
+    Ram {
+        d: crate::test_drive::drive(),
+        present: true,
+        refuse: false,
+        grants: None,
+        changed: 0,
+        writes: 0,
+        fail_after: None,
+    }
 }
 
 /// The file's bytes on the image (None: no such file).
@@ -120,14 +127,22 @@ type Bus = fpga_model::RegFile<fpga_model::Take>;
 fn bus() -> Bus {
     let acq = Setup::default().acq();
     let codes = codes();
-    let record = fpga_model::Record::new(fpga_model::Fmt::Dual, acq.regs().ring_log2(), 0, [&codes, &codes], Some((acq.trig_sample() as usize, 0)));
+    let record = fpga_model::Record::new(
+        fpga_model::Fmt::Dual,
+        acq.regs().ring_log2(),
+        0,
+        [&codes, &codes],
+        Some((acq.trig_sample() as usize, 0)),
+    );
     fpga_model::RegFile::with(fpga_model::Take::held(vec![record], 0))
 }
 
 /// The samples of the ring of the default setup.
 fn codes() -> Vec<i8> {
     let acq = Setup::default().acq();
-    (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, acq.regs().ring_log2()) as i32).map(|i| ((i * 37) % 201 - 100) as i8).collect()
+    (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, acq.regs().ring_log2()) as i32)
+        .map(|i| ((i * 37) % 201 - 100) as i8)
+        .collect()
 }
 
 /// The rows the window save of `setup` holds of channel 0 when the record is `codes()` (the first
@@ -160,7 +175,15 @@ fn readout() -> &'static ReadOut {
 }
 
 /// Polls every `step_ms` from `ms` until the save answers (`each`: the test's drive script before each pass).
-fn run(io: &mut CsvIo, b: &mut Bus, d: &mut Ram, setup: &Setup, mut ms: u32, step_ms: u32, mut each: impl FnMut(&CsvIo, &mut Ram)) -> (Outcome, u32) {
+fn run(
+    io: &mut CsvIo,
+    b: &mut Bus,
+    d: &mut Ram,
+    setup: &Setup,
+    mut ms: u32,
+    step_ms: u32,
+    mut each: impl FnMut(&CsvIo, &mut Ram),
+) -> (Outcome, u32) {
     for _ in 0..10_000 {
         each(io, d);
         if let Some(o) = io.poll(b, ms, d, Some(setup), REC) {
@@ -191,11 +214,17 @@ static TMP: AtomicU32 = AtomicU32::new(0);
 
 /// fsck.fat -n of the volume inside the drive image.
 fn fsck_clean(what: &str, d: &Ram) {
-    let p = std::env::temp_dir().join(std::format!("files_gaps_{}_{}.img", std::process::id(), TMP.fetch_add(1, Ordering::Relaxed)));
+    let p = std::env::temp_dir().join(std::format!(
+        "files_gaps_{}_{}.img",
+        std::process::id(),
+        TMP.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&p, &d.d[VOL..]).unwrap();
-    let out = Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
+    let out =
+        Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
     std::fs::remove_file(&p).unwrap();
-    let text = std::string::String::from_utf8_lossy(&out.stdout).into_owned() + &std::string::String::from_utf8_lossy(&out.stderr);
+    let text = std::string::String::from_utf8_lossy(&out.stdout).into_owned()
+        + &std::string::String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "fsck.fat {what}: {text}");
 }
 
@@ -204,7 +233,9 @@ fn fsck_clean(what: &str, d: &Ram) {
 /// 43f683f31 without the `SAVE ` prefix and CRLF).
 fn save_fields(o: &Outcome) -> std::string::String {
     match o.tail {
-        crate::SaveTail::Bytes(len) => std::format!("{} {} ms {} bytes {}", o.name, o.note.word(), o.ms, len),
+        crate::SaveTail::Bytes(len) => {
+            std::format!("{} {} ms {} bytes {}", o.name, o.note.word(), o.ms, len)
+        }
         crate::SaveTail::None => std::format!("{} {} ms {}", o.name, o.note.word(), o.ms),
     }
 }

@@ -1,8 +1,8 @@
 //! Host tests of the MCU FFT (scope-core/src/fft_mcu.rs; a child module of it: the private items are in reach).
 
 use super::*;
+use crate::fft_ref::{self, DB_PER_CODE, bin_db};
 use crate::take::FFT_COMPUTE_STEPS;
-use crate::fft_ref::{self, bin_db, DB_PER_CODE};
 use std::f64::consts::PI;
 
 /// The take plan's order: per read the pops in chunks of 2048, then the compute steps.
@@ -32,7 +32,8 @@ fn run_view(size: FftSize, win: Window, fold: Fold, fpga: bool, pops: &[u16]) ->
 fn sine(n: usize, amp: f64, bins: &[(f64, f64)]) -> Vec<i8> {
     (0..n)
         .map(|i| {
-            let v: f64 = bins.iter().map(|&(b, a)| a * (2.0 * PI * b * i as f64 / n as f64).sin()).sum();
+            let v: f64 =
+                bins.iter().map(|&(b, a)| a * (2.0 * PI * b * i as f64 / n as f64).sin()).sum();
             (amp * v).round().clamp(-128.0, 127.0) as i8
         })
         .collect()
@@ -65,13 +66,23 @@ fn check_columns(size: FftSize, win: Window, codes: &[i8], above: f64, tol: f64)
     check_columns_by(size, win, codes, above, |_| tol)
 }
 
-fn check_columns_by(size: FftSize, win: Window, codes: &[i8], above: f64, tol: impl Fn(f64) -> f64) -> Spectrum {
+fn check_columns_by(
+    size: FftSize,
+    win: Window,
+    codes: &[i8],
+    above: f64,
+    tol: impl Fn(f64) -> f64,
+) -> Spectrum {
     let got = run(size, win, codes);
     let want = fft_ref::fold(&bin_db(codes, win), 0, 0);
     for (c, (&g, &w)) in got.cols.iter().zip(&want).enumerate() {
         if w > above {
             let d = g as f64 * DB_PER_CODE - w;
-            assert!(d.abs() <= tol(w), "{size:?} {win:?} col {c}: got {:.2} want {w:.2}", g as f64 * DB_PER_CODE);
+            assert!(
+                d.abs() <= tol(w),
+                "{size:?} {win:?} col {c}: got {:.2} want {w:.2}",
+                g as f64 * DB_PER_CODE
+            );
         }
     }
     got
@@ -104,7 +115,8 @@ fn q31_mul_within_one_of_exact() {
     let edge = (1 << 30) - 1;
     for t in 0..QN {
         let w = Twiddle::of(t);
-        let mut zs = vec![[edge, edge], [-edge, edge], [edge, -edge], [-edge, -edge], [0, 0], [1, -1]];
+        let mut zs =
+            vec![[edge, edge], [-edge, edge], [edge, -edge], [-edge, -edge], [0, 0], [1, -1]];
         zs.extend((0..40).map(|_| [next(), next()]));
         for z in zs {
             let (q, e) = (w.mul(z), w.mul_exact(z));
@@ -123,11 +135,19 @@ fn q31_mul_within_one_of_exact() {
 fn row_twiddles_equal_runtime() {
     for m in 1..16 {
         let ta = (m << FUSED) * (QN / M);
-        assert_eq!(ROW_TW[m], [Twiddle::of(ta), Twiddle::of(2 * ta % QN), Twiddle::of(3 * ta % QN)], "m {m}");
+        assert_eq!(
+            ROW_TW[m],
+            [Twiddle::of(ta), Twiddle::of(2 * ta % QN), Twiddle::of(3 * ta % QN)],
+            "m {m}"
+        );
     }
     for m in 1..4 {
         let ta = (m << (FUSED + 2)) * (QN / M);
-        assert_eq!(ROW_TW[16 + m], [Twiddle::of(ta), Twiddle::of(2 * ta % QN), Twiddle::of(3 * ta % QN)], "m {m}");
+        assert_eq!(
+            ROW_TW[16 + m],
+            [Twiddle::of(ta), Twiddle::of(2 * ta % QN), Twiddle::of(3 * ta % QN)],
+            "m {m}"
+        );
     }
 }
 
@@ -219,7 +239,8 @@ fn row_load_equals_per_element_shift() {
 /// - k (conjugate symmetry of the real record), a second ascending pass.
 fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M]) {
     // (off, log2_b) of the level base: the arena scale of the read
-    let (scale, bins, bin_of): ((i64, u32), usize, fn(usize, u8) -> usize) = match (run.size, read) {
+    let (scale, bins, bin_of): ((i64, u32), usize, fn(usize, u8) -> usize) = match (run.size, read)
+    {
         (FftSize::K8, _) => ((2 * (8 - 6), 12), M, |k, _| k),
         (FftSize::K16, 0) => ((2 * (8 - 6), 13), M, |k, _| 2 * k),
         (FftSize::K16, _) => ((2 * (10 - 6), 13), M / 2, |k, r| 4 * k + r as usize),
@@ -282,7 +303,10 @@ fn flush_equals_full_log2() {
     }
     assert!(ended_early > 100_000);
     // the parts of a real pseudo-float = log2_q16's of the decoded power
-    for p in (1..1u64 << 26).step_by(977).chain((26..64).flat_map(|b| [1u64 << b, (1u64 << b) + 12345, u64::MAX >> (63 - b)])) {
+    for p in (1..1u64 << 26)
+        .step_by(977)
+        .chain((26..64).flat_map(|b| [1u64 << b, (1u64 << b) + 12345, u64::MAX >> (63 - b)]))
+    {
         let (msb, m) = pf_log2_parts(pf_enc(p));
         let q = pf_dec(pf_enc(p));
         assert_eq!(msb, 63 - q.leading_zeros());
@@ -314,7 +338,12 @@ fn load_16k_overwrites_the_arena() {
 }
 
 /// One ascending pass over (bin, output index) pairs.
-fn post_per_bin_bins(run: &mut Run, arena: &[[i16; 2]; M], bins: &[(usize, usize)], (off, log2_b): (i64, u32)) {
+fn post_per_bin_bins(
+    run: &mut Run,
+    arena: &[[i16; 2]; M],
+    bins: &[(usize, usize)],
+    (off, log2_b): (i64, u32),
+) {
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
     let (start, log2_span) = run.fold.span(log2_b);
     let dc = dc_bins(run.win);
@@ -368,11 +397,17 @@ fn post_equals_per_bin_post() {
         let fold = Fold { start: (next() % 9000) as u16, zoom: (next() % 6) as u8 };
         let n = size.n() as usize;
         // noise, plus (so the DC lobe decides the peak) a DC offset or a tone in the lowest bins
-        let (offset, tone_bin) = (if t % 3 == 0 { 60.0 } else { 0.0 }, if t % 3 == 1 { 1 + (t / 3) % 6 } else { 0 });
+        let (offset, tone_bin) =
+            (if t % 3 == 0 { 60.0 } else { 0.0 }, if t % 3 == 1 { 1 + (t / 3) % 6 } else { 0 });
         let pops: Vec<u16> = (0..n)
             .map(|i| {
-                let tone = if tone_bin == 0 { 0.0 } else { 50.0 * (2.0 * PI * tone_bin as f64 * i as f64 / n as f64).sin() };
-                (((next() as i8) as f64 / 8.0 + offset + tone).round().clamp(-128.0, 127.0) as i8 as i16) as u16
+                let tone = if tone_bin == 0 {
+                    0.0
+                } else {
+                    50.0 * (2.0 * PI * tone_bin as f64 * i as f64 / n as f64).sin()
+                };
+                (((next() as i8) as f64 / 8.0 + offset + tone).round().clamp(-128.0, 127.0) as i8
+                    as i16) as u16
             })
             .collect();
         let mut arena = Box::new([[0i16; 2]; M]);
@@ -387,7 +422,11 @@ fn post_equals_per_bin_post() {
             let mut old = run.clone();
             post_per_bin(&mut old, read, &arena);
             run.compute(read, FFT_COMPUTE_STEPS - 1, &mut arena);
-            assert_eq!(run.spectrum(), old.spectrum(), "t {t} {size:?} {win:?} {fold:?} read {read}");
+            assert_eq!(
+                run.spectrum(),
+                old.spectrum(),
+                "t {t} {size:?} {win:?} {fold:?} read {read}"
+            );
         }
     }
 }
@@ -417,7 +456,10 @@ fn assert_pair_close(z: [i32; 2], zm: [i32; 2], k: usize) {
     for (new, old) in [(n, o), (nc, oc)] {
         let (a_new, a_old) = (2.0 * (pf_dec(new) as f64).sqrt(), (old as f64).sqrt());
         // the pseudo-float keeps 25 mantissa bits of the power: 2^-26 relative on the amplitude
-        assert!((a_new - a_old).abs() <= PAIR_LSB + a_old / (1u64 << 25) as f64, "z {z:?} zm {zm:?} k {k}: |2X| {a_new} vs {a_old}");
+        assert!(
+            (a_new - a_old).abs() <= PAIR_LSB + a_old / (1u64 << 25) as f64,
+            "z {z:?} zm {zm:?} k {k}: |2X| {a_new} vs {a_old}"
+        );
     }
 }
 /// Bound of `pair_pf` in scratch LSB of 2X: two floor halvings (E, O: <= 1 each on 2X per component), the twiddle
@@ -442,7 +484,8 @@ fn pair_pf_within_lsbs_of_exact() {
         assert_pair_close(z, zm, k);
     }
     for k in 0..M {
-        for z in [[0, 0], [1, -1], [16384, 16383], [-16384, -16385], [bound as i32, -bound as i32]] {
+        for z in [[0, 0], [1, -1], [16384, 16383], [-16384, -16385], [bound as i32, -bound as i32]]
+        {
             for zm in [[0, 0], [-1, 1], [16383, 16384], [-bound as i32, bound as i32]] {
                 assert_pair_close(z, zm, k);
             }
@@ -469,7 +512,9 @@ fn pair_rows_equals_pair_pf() {
     for r in 1..GROUP {
         let mut row = || -> [[i32; 2]; GROUP] {
             core::array::from_fn(|_| {
-                let mut comp = || (((next() as i64).rem_euclid(2 * bound + 1) - bound) >> (next() % 3 * 8)) as i32;
+                let mut comp = || {
+                    (((next() as i64).rem_euclid(2 * bound + 1) - bound) >> (next() % 3 * 8)) as i32
+                };
                 [comp(), comp()]
             })
         };
@@ -479,7 +524,11 @@ fn pair_rows_equals_pair_pf() {
         for m in 0..GROUP {
             let k = GROUP * rev6(m) + r;
             let (p, pc) = pair_pf(g[m], gc[GROUP - 1 - m], Twiddle::of(2 * k));
-            assert_eq!((slot_get(&out[m]), slot_get(&out_c[GROUP - 1 - m])), (p, pc), "r {r} m {m}");
+            assert_eq!(
+                (slot_get(&out[m]), slot_get(&out_c[GROUP - 1 - m])),
+                (p, pc),
+                "r {r} m {m}"
+            );
         }
     }
 }
@@ -572,10 +621,14 @@ fn sine_on_bin() {
             let codes = sine(n, 127.0, &[(1000.0, 1.0)]);
             let s = check_columns_by(size, win, &codes, -60.0, floor_tol);
             assert_eq!(s.peak_bin, 1000, "{size:?} {win:?}");
-            let floor = s.cols.iter().map(|&c| c as f64 * DB_PER_CODE).sum::<f64>() / COLUMNS as f64;
+            let floor =
+                s.cols.iter().map(|&c| c as f64 * DB_PER_CODE).sum::<f64>() / COLUMNS as f64;
             assert!(floor <= -73.5, "{size:?} {win:?} floor {floor:.2}");
             let want = bin_db(&codes, win)[1000];
-            assert!((s.peak_code as f64 * DB_PER_CODE - want).abs() <= 0.05, "{size:?} {win:?} peak");
+            assert!(
+                (s.peak_code as f64 * DB_PER_CODE - want).abs() <= 0.05,
+                "{size:?} {win:?} peak"
+            );
         }
     }
 }
@@ -647,12 +700,15 @@ fn ramp_floor_exact() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/testdata/ramp_1210.hex");
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let h = text.trim();
-    let codes: Vec<i8> = (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap() as i8).collect();
+    let codes: Vec<i8> = (0..h.len() / 2)
+        .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap() as i8)
+        .collect();
     assert_eq!(codes.len(), 8192);
     for (win, lim) in [(Window::Rect, 0.2), (Window::Hann, 0.25), (Window::FlatTop, 0.45)] {
         let got = run(FftSize::K8, win, &codes);
         let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
-        let d: Vec<f64> = (0..COLUMNS).map(|c| got.cols[c] as f64 * DB_PER_CODE - want[c]).collect();
+        let d: Vec<f64> =
+            (0..COLUMNS).map(|c| got.cols[c] as f64 * DB_PER_CODE - want[c]).collect();
         let mean = d.iter().sum::<f64>() / d.len() as f64;
         let max = d.iter().fold(0f64, |m, v| m.max(v.abs()));
         assert!(mean.abs() <= 0.03 && max <= lim, "{win:?}: mean {mean:.3} max {max:.3}");
@@ -663,7 +719,10 @@ fn ramp_floor_exact() {
 #[test]
 fn pf_round_trip() {
     let mut last = 0u32;
-    for p in (0..1u64 << 26).step_by(997).chain((26..64).flat_map(|b| [1u64 << b, (1u64 << b) + 12345, u64::MAX >> (63 - b)])) {
+    for p in (0..1u64 << 26)
+        .step_by(997)
+        .chain((26..64).flat_map(|b| [1u64 << b, (1u64 << b) + 12345, u64::MAX >> (63 - b)]))
+    {
         let e = pf_enc(p);
         assert!(e >= last, "monotone at {p}");
         last = e;
@@ -692,12 +751,22 @@ fn pf_enc_point_equals_pf_enc() {
         };
         (if r & 64 != 0 { -v } else { v }).clamp(i32::MIN as i64, i32::MAX as i64) as i32
     };
-    let power = |z: [i32; 2]| (z[0] as i64 * z[0] as i64) as u64 + (z[1] as i64 * z[1] as i64) as u64;
+    let power =
+        |z: [i32; 2]| (z[0] as i64 * z[0] as i64) as u64 + (z[1] as i64 * z[1] as i64) as u64;
     for _ in 0..400_000 {
         let z = [part(next(), (next() % 32) as u32), part(next(), (next() % 32) as u32)];
         assert_eq!(pf_enc_point(z), pf_enc(power(z)), "point {z:?}");
     }
-    for z in [[0, 0], [-1, 0], [0, -1], [-1, -1], [1, -1], [i32::MIN, i32::MIN], [i32::MIN, 0], [i32::MAX, i32::MIN]] {
+    for z in [
+        [0, 0],
+        [-1, 0],
+        [0, -1],
+        [-1, -1],
+        [1, -1],
+        [i32::MIN, i32::MIN],
+        [i32::MIN, 0],
+        [i32::MAX, i32::MIN],
+    ] {
         assert_eq!(pf_enc_point(z), pf_enc(power(z)), "point {z:?}");
     }
 }
@@ -709,13 +778,22 @@ fn small_tone_floor() {
             let n = size.n() as usize;
             let s = sine(n, 60.0, &[(41.3 * (n / 8192) as f64, 1.0)]);
             let z = noise(n, 11, 1);
-            let codes: Vec<i8> = s.iter().zip(&z).enumerate().map(|(i, (&a, &b))| if i % 3 == 0 { a.saturating_add(b) } else { a }).collect();
+            let codes: Vec<i8> = s
+                .iter()
+                .zip(&z)
+                .enumerate()
+                .map(|(i, (&a, &b))| if i % 3 == 0 { a.saturating_add(b) } else { a })
+                .collect();
             let got = run(size, win, &codes);
             let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
-            let d: Vec<f64> = (20..COLUMNS).map(|c| got.cols[c] as f64 * DB_PER_CODE - want[c]).collect();
+            let d: Vec<f64> =
+                (20..COLUMNS).map(|c| got.cols[c] as f64 * DB_PER_CODE - want[c]).collect();
             let mean = d.iter().sum::<f64>() / d.len() as f64;
             let max = d.iter().cloned().fold(f64::MIN, f64::max);
-            assert!(mean.abs() <= 0.3 && max <= 2.0, "{size:?} {win:?}: mean {mean:.2} max {max:.2}");
+            assert!(
+                mean.abs() <= 0.3 && max <= 2.0,
+                "{size:?} {win:?}: mean {mean:.2} max {max:.2}"
+            );
         }
     }
 }
@@ -747,7 +825,8 @@ fn dif4_matches_dft() {
         for k in 0..MM {
             let (mut re, mut im) = (0.0, 0.0);
             for (m, v) in y.iter().enumerate() {
-                let a = -2.0 * PI * (m * r as usize) as f64 / N as f64 - 2.0 * PI * (m * k) as f64 / MM as f64;
+                let a = -2.0 * PI * (m * r as usize) as f64 / N as f64
+                    - 2.0 * PI * (m * k) as f64 / MM as f64;
                 re += v[0] as f64 * a.cos() - v[1] as f64 * a.sin();
                 im += v[0] as f64 * a.sin() + v[1] as f64 * a.cos();
             }
@@ -770,7 +849,11 @@ fn fold_clamped_start() {
     assert_eq!(Fold { start: 1000, zoom: 2 }.clamped_start(8192), 1000);
     assert_eq!(Fold { start: 4095, zoom: 0 }.clamped_start(8192), 0, "full span: start 0");
     assert_eq!(Fold { start: 4095, zoom: 3 }.clamped_start(8192), 4096 - 512);
-    assert_eq!(Fold { start: 9000, zoom: 9 }.clamped_start(16384), 8192 - 512, "zoom clamped to span 512");
+    assert_eq!(
+        Fold { start: 9000, zoom: 9 }.clamped_start(16384),
+        8192 - 512,
+        "zoom clamped to span 512"
+    );
 }
 
 #[test]
@@ -779,17 +862,31 @@ fn fold_columns_and_peak() {
         let n = size.n() as usize;
         let b = n / 2;
         // a tone in every tested span (the top one at B - 300 for the clamped start), else the peak is floor noise
-        let codes = sine(n, 120.0, &[(300.5, 0.9), (2345.25, 0.001), (1700.0, 0.05), (3001.0, 0.02), ((b - 300) as f64, 0.01)]);
+        let codes = sine(
+            n,
+            120.0,
+            &[
+                (300.5, 0.9),
+                (2345.25, 0.001),
+                (1700.0, 0.05),
+                (3001.0, 0.02),
+                ((b - 300) as f64, 0.01),
+            ],
+        );
         for win in WINDOWS {
             let db = bin_db(&codes, win);
-            for (start, zoom) in [(0u16, 1u8), (1000, 2), (2900, 3), (60000, 3), (0, 9), (1650, 15)] {
+            for (start, zoom) in [(0u16, 1u8), (1000, 2), (2900, 3), (60000, 3), (0, 9), (1650, 15)]
+            {
                 let fold = Fold { start, zoom };
                 let got = run_view(size, win, fold, false, &pops_of(&codes));
                 let want = fft_ref::fold(&db, start as usize, zoom as u32);
                 for (c, (&g, &w)) in got.cols.iter().zip(&want).enumerate() {
                     if w > -60.0 {
                         let d = g as f64 * DB_PER_CODE - w;
-                        assert!(d.abs() <= floor_tol(w), "{size:?} {win:?} {fold:?} col {c}: {d:.2}");
+                        assert!(
+                            d.abs() <= floor_tol(w),
+                            "{size:?} {win:?} {fold:?} col {c}: {d:.2}"
+                        );
                     }
                 }
                 let mut span = b;
@@ -804,7 +901,10 @@ fn fold_columns_and_peak() {
                 // near-ties (300.5 between bins 300 / 301) resolve by the computation: the chosen bin is in the
                 // search range and within floor_tol of the f64 maximum
                 let g = got.peak_bin as usize;
-                assert!(g >= lo && g < s0 + span && db[pk] - db[g] <= floor_tol(db[pk]), "{size:?} {win:?} {fold:?} peak {g} vs {pk}");
+                assert!(
+                    g >= lo && g < s0 + span && db[pk] - db[g] <= floor_tol(db[pk]),
+                    "{size:?} {win:?} {fold:?} peak {g} vs {pk}"
+                );
             }
         }
     }
@@ -819,7 +919,10 @@ fn peak_skips_dc_lobe() {
         // first bin past the lobe from the spec, not from dc_bins
         for (win, k) in [(Window::Rect, 1usize), (Window::Hann, 2), (Window::FlatTop, 5)] {
             let codes: Vec<i8> = (0..n)
-                .map(|i| (60.0 + 30.0 * (i as f64 * core::f64::consts::TAU * k as f64 / n as f64).sin()).round() as i8)
+                .map(|i| {
+                    (60.0 + 30.0 * (i as f64 * core::f64::consts::TAU * k as f64 / n as f64).sin())
+                        .round() as i8
+                })
                 .collect();
             let s = run(size, win, &codes);
             assert_eq!(s.peak_bin as usize, k, "{size:?} {win:?}");
@@ -844,7 +947,8 @@ fn small_n_view_peak_bin() {
                     let pops = pops_of(&codes);
                     let full = run_view(FftSize::K8, win, Fold::default(), false, &pops);
                     let mut arena = Box::new([[0i16; 2]; M]);
-                    let mut r = Run::view(FftSize::K8, win, Fold::default(), false).with_size_shift(shift);
+                    let mut r =
+                        Run::view(FftSize::K8, win, Fold::default(), false).with_size_shift(shift);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
@@ -856,11 +960,14 @@ fn small_n_view_peak_bin() {
                     assert_eq!(s.peak_bin as usize, full.peak_bin as usize >> shift);
                     assert_eq!(s.peak_code, full.peak_code, "level is the 8K one");
                     let col = v * COLUMNS / b;
-                    let top = (0..COLUMNS).fold(0, |m, c| if s.cols[c] > s.cols[m] { c } else { m });
+                    let top =
+                        (0..COLUMNS).fold(0, |m, c| if s.cols[c] > s.cols[m] { c } else { m });
                     assert!(top.abs_diff(col) <= 1, "{shift} {win:?} v {v}: column {top} vs {col}");
                     // zoomed: a span of 512 view bins around the tone puts it in column (v - start) 300 / 512
                     let start = v.saturating_sub(100).min(b - 512);
-                    let mut r = Run::view(FftSize::K8, win, Fold { start: start as u16, zoom: 3 }, false).with_size_shift(shift);
+                    let mut r =
+                        Run::view(FftSize::K8, win, Fold { start: start as u16, zoom: 3 }, false)
+                            .with_size_shift(shift);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
@@ -869,9 +976,13 @@ fn small_n_view_peak_bin() {
                     }
                     let z = r.spectrum();
                     let zcol = (v - start) * COLUMNS >> 9;
-                    let ztop = (0..COLUMNS).fold(0, |m, c| if z.cols[c] > z.cols[m] { c } else { m });
+                    let ztop =
+                        (0..COLUMNS).fold(0, |m, c| if z.cols[c] > z.cols[m] { c } else { m });
                     assert_eq!(z.peak_bin as usize, v);
-                    assert!(ztop.abs_diff(zcol) <= 1, "{shift} {win:?} v {v} zoomed: column {ztop} vs {zcol}");
+                    assert!(
+                        ztop.abs_diff(zcol) <= 1,
+                        "{shift} {win:?} v {v} zoomed: column {ztop} vs {zcol}"
+                    );
                 }
             }
         }
@@ -890,7 +1001,11 @@ fn fpga_units_offset() {
             let fp = run_view(size, win, Fold::default(), true, &pops_of(&codes));
             for (c, (&d, &f)) in db.cols.iter().zip(&fp.cols).enumerate() {
                 if d > FLOOR_CODE {
-                    assert!((f as f64 - d as f64 - k).abs() <= 1.0, "{size:?} {win:?} col {c}: {} vs {k}", f - d);
+                    assert!(
+                        (f as f64 - d as f64 - k).abs() <= 1.0,
+                        "{size:?} {win:?} col {c}: {} vs {k}",
+                        f - d
+                    );
                 }
             }
             assert_eq!(db.peak_bin, fp.peak_bin);
@@ -923,7 +1038,10 @@ fn zero_dbfs_code_is_the_peak_dbfs_offset() {
             let r = run_whole(size, win, Fold::default(), &pops_of(&codes));
             let off = r.fpga_offset as f64 / 1024.0;
             let zero = crate::fft::ZERO_DBFS_CODE as f64;
-            assert!((off - zero).abs() <= 0.5, "{size:?} {win:?}: offset {off} vs zero_dbfs_code {zero}");
+            assert!(
+                (off - zero).abs() <= 0.5,
+                "{size:?} {win:?}: offset {off} vs zero_dbfs_code {zero}"
+            );
         }
     }
 }
@@ -943,7 +1061,10 @@ fn linear_row_is_the_dbfs_amplitude() {
             for amp in [127.0, 90.0, 45.0, 20.0, 8.0, 3.0] {
                 let pops = pops_of(&sine(size.n() as usize, amp, &[(301.0, 1.0)]));
                 let mut top_code = None;
-                for (fold, mode, runs) in [(Fold::default(), Mode::Normal, 1), (Fold { start: 0, zoom: 1 }, Mode::Average, 5)] {
+                for (fold, mode, runs) in [
+                    (Fold::default(), Mode::Normal, 1),
+                    (Fold { start: 0, zoom: 1 }, Mode::Average, 5),
+                ] {
                     let r = run_whole(size, win, fold, &pops);
                     let x_db = r.peak_dbfs().1 as f64 * DB_PER_CODE;
                     let mut t = Trace::new();
@@ -959,9 +1080,17 @@ fn linear_row_is_the_dbfs_amplitude() {
                     }
                     let want = 199.0 * 10f64.powf(x_db / 20.0);
                     let got = rows[c] as f64 + 100.0;
-                    assert!((got - want).abs() <= 2.0, "{size:?} {win:?} amp {amp} zoom {}: {x_db:.2} dBFS row {got} vs {want:.1}", fold.zoom);
+                    assert!(
+                        (got - want).abs() <= 2.0,
+                        "{size:?} {win:?} amp {amp} zoom {}: {x_db:.2} dBFS row {got} vs {want:.1}",
+                        fold.zoom
+                    );
                     let code = t.code(c);
-                    assert_eq!(*top_code.get_or_insert(code), code, "{size:?} {win:?} amp {amp}: zoom x2 peak code");
+                    assert_eq!(
+                        *top_code.get_or_insert(code),
+                        code,
+                        "{size:?} {win:?} amp {amp}: zoom x2 peak code"
+                    );
                 }
             }
         }
@@ -981,7 +1110,8 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
             let pops = pops_of(&sine(size.n() as usize, amp, &[(301.0, 1.0)]));
             let mut seen = std::vec::Vec::new();
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
-                let f = Fft { on: true, window: win, linear: false, ref_code: 1000, ..Fft::default() };
+                let f =
+                    Fft { on: true, window: win, linear: false, ref_code: 1000, ..Fft::default() };
                 let r = run_whole(size, win, Fold::default(), &pops);
                 let mut t = Trace::new();
                 t.update(r.cols(), crate::fft::Mode::Normal, 2);
@@ -991,11 +1121,22 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
                 let (_, peak_dbfs) = r.peak_dbfs();
                 seen.push((win, t.code(c), rows[c], peak_dbfs, t.dbfs_code(c).unwrap()));
             }
-            std::println!("{size:?} amp {amp}: (window, column code, row, label code, cursor code) {seen:?}");
+            std::println!(
+                "{size:?} amp {amp}: (window, column code, row, label code, cursor code) {seen:?}"
+            );
             for w in &seen[1..] {
-                assert!((w.2 as i32 - seen[0].2 as i32).abs() <= 1, "{size:?} amp {amp}: row {seen:?}");
-                assert!((w.3 as i32 - seen[0].3 as i32).abs() <= 1, "{size:?} amp {amp}: label {seen:?}");
-                assert!((w.4 as i32 - seen[0].4 as i32).abs() <= 1, "{size:?} amp {amp}: cursor {seen:?}");
+                assert!(
+                    (w.2 as i32 - seen[0].2 as i32).abs() <= 1,
+                    "{size:?} amp {amp}: row {seen:?}"
+                );
+                assert!(
+                    (w.3 as i32 - seen[0].3 as i32).abs() <= 1,
+                    "{size:?} amp {amp}: label {seen:?}"
+                );
+                assert!(
+                    (w.4 as i32 - seen[0].4 as i32).abs() <= 1,
+                    "{size:?} amp {amp}: cursor {seen:?}"
+                );
             }
         }
     }
@@ -1006,16 +1147,28 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
 #[test]
 fn full_scale_tone_is_inside_the_default_view() {
     use crate::fft::Fft;
-    use crate::fft_view::{row, Trace};
+    use crate::fft_view::{Trace, row};
     for win in [Window::Hann, Window::Rect, Window::FlatTop] {
         let f = Fft { on: true, window: win, ..Fft::default() };
-        let r = run_whole(FftSize::K16, win, Fold::default(), &pops_of(&sine(16384, 127.0, &[(301.0, 1.0)])));
+        let r = run_whole(
+            FftSize::K16,
+            win,
+            Fold::default(),
+            &pops_of(&sine(16384, 127.0, &[(301.0, 1.0)])),
+        );
         let mut t = Trace::new();
         t.update(r.cols(), crate::fft::Mode::Normal, 0);
         let code = (0..COLUMNS).map(|c| t.code(c)).max().unwrap();
-        assert!((code - crate::fft::ZERO_DBFS_CODE as i32).abs() <= 2, "premise: 0 dBFS, code {code}");
+        assert!(
+            (code - crate::fft::ZERO_DBFS_CODE as i32).abs() <= 2,
+            "premise: 0 dBFS, code {code}"
+        );
         let unclamped = ((code - f.ref_code as i32) * f.gain as i32) >> 16;
-        assert!((0..=99).contains(&unclamped), "{win:?}: a 0 dBFS tone is at row {unclamped}, drawn at {}", row(code, &f));
+        assert!(
+            (0..=99).contains(&unclamped),
+            "{win:?}: a 0 dBFS tone is at row {unclamped}, drawn at {}",
+            row(code, &f)
+        );
         assert!(row(0, &f) > -100, "{win:?}: the code floor is on the plot");
     }
 }
@@ -1031,7 +1184,11 @@ fn flattop_i32_matches_i64() {
                 let t = a * cos_q(k * j) as i64;
                 acc += if k % 2 == 0 { t } else { -t };
             }
-            assert_eq!(weight(Window::FlatTop, n, n_len), ((acc + (1 << 15)) >> 16) as i32, "{n_len} {n}");
+            assert_eq!(
+                weight(Window::FlatTop, n, n_len),
+                ((acc + (1 << 15)) >> 16) as i32,
+                "{n_len} {n}"
+            );
         }
     }
 }
@@ -1042,7 +1199,11 @@ fn window_symmetric() {
     for n_len in [4usize, 64, 8192, 16384] {
         for win in WINDOWS {
             for n in 1..n_len {
-                assert_eq!(weight(win, n, n_len), weight(win, n_len - n, n_len), "{win:?} {n_len} {n}");
+                assert_eq!(
+                    weight(win, n, n_len),
+                    weight(win, n_len - n, n_len),
+                    "{win:?} {n_len} {n}"
+                );
             }
         }
     }
@@ -1084,7 +1245,9 @@ fn log2_q16_equals_u64_form() {
         }
     }
     for b in 0..64 {
-        for p in [1u64 << b, (1u64 << b) + 1, (1u64 << b).wrapping_sub(1), (2u64 << b).wrapping_sub(1)] {
+        for p in
+            [1u64 << b, (1u64 << b) + 1, (1u64 << b).wrapping_sub(1), (2u64 << b).wrapping_sub(1)]
+        {
             if p != 0 {
                 assert_eq!(log2_q16(p), log2_q16_u64(p), "p {p}");
             }
@@ -1117,7 +1280,14 @@ fn pf_enc_equals_branch_form() {
 }
 
 /// The reference pass 2 pair: one power per bin of both rows (8K: its own product set per bin).
-fn pass2_pair_per_bin(run: &Run, g: &[[i32; 2]; GROUP], b: usize, bc: usize, real: bool, arena: &mut [[i16; 2]; M]) {
+fn pass2_pair_per_bin(
+    run: &Run,
+    g: &[[i32; 2]; GROUP],
+    b: usize,
+    bc: usize,
+    real: bool,
+    arena: &mut [[i16; 2]; M],
+) {
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
     let mut gc = [[0i32; 2]; GROUP];
     if bc != b {
@@ -1186,8 +1356,14 @@ fn pair_power_equals_per_bin_power() {
                     for row in [b, bc] {
                         for m in 0..GROUP {
                             let i = GROUP * row + m;
-                            let (a_new, a_old) = (2.0 * (pf_dec(slot_get(&new[i])) as f64).sqrt(), (pf_dec(slot_get(&old[i])) as f64).sqrt());
-                            assert!((a_new - a_old).abs() <= PAIR_LSB + a_old / (1u64 << 24) as f64, "r {r} row {row} m {m}: |2X| {a_new} vs {a_old}");
+                            let (a_new, a_old) = (
+                                2.0 * (pf_dec(slot_get(&new[i])) as f64).sqrt(),
+                                (pf_dec(slot_get(&old[i])) as f64).sqrt(),
+                            );
+                            assert!(
+                                (a_new - a_old).abs() <= PAIR_LSB + a_old / (1u64 << 24) as f64,
+                                "r {r} row {row} m {m}: |2X| {a_new} vs {a_old}"
+                            );
                         }
                     }
                 }
@@ -1204,7 +1380,8 @@ fn rotate_packed_equals_plain() {
     let edge = 23170i16; // 16384 sqrt 2
     for j in 0..QN {
         let (c, s) = (cos_q(j), sin_q(j));
-        let mut ys = vec![[edge, edge], [-edge, edge], [edge, -edge], [-edge, -edge], [0, 0], [1, -1]];
+        let mut ys =
+            vec![[edge, edge], [-edge, edge], [edge, -edge], [-edge, -edge], [0, 0], [1, -1]];
         ys.extend((0..8).map(|_| [(next() as i16) % edge, (next() as i16) % edge]));
         for y in ys {
             let (yr, yi) = (y[0] as i32, y[1] as i32);
@@ -1295,10 +1472,18 @@ fn pre_twiddles_equal_cos_sin() {
         assert_eq!(cos_first_half(j), cos_q(j), "j {j}");
     }
     for n in 0..=M {
-        assert_eq!((32768 - cos_first_half(n * (QN / (2 * M)))) >> 1, weight(Window::Hann, n, 2 * M), "n {n}");
+        assert_eq!(
+            (32768 - cos_first_half(n * (QN / (2 * M)))) >> 1,
+            weight(Window::Hann, n, 2 * M),
+            "n {n}"
+        );
     }
     for m in 0..M {
-        assert_eq!((SIN_Q[QUARTER - m] as i32, SIN_Q[m] as i32), (cos_q(m), sin_q(m)), "read 1 m {m}");
+        assert_eq!(
+            (SIN_Q[QUARTER - m] as i32, SIN_Q[m] as i32),
+            (cos_q(m), sin_q(m)),
+            "read 1 m {m}"
+        );
     }
 }
 
@@ -1328,11 +1513,16 @@ fn apply_window_equals_old() {
             let n_len = 1usize << log2_n;
             let mut new: Vec<i16> = (0..n_len).map(|_| next() as i8 as i16).collect();
             let mut old = new.clone();
-            let (sn, so) = (apply_window(&mut new, |n| weight(win, n, n_len)), apply_window_old(&mut old, |n| weight(win, n, n_len)));
+            let (sn, so) = (
+                apply_window(&mut new, |n| weight(win, n, n_len)),
+                apply_window_old(&mut old, |n| weight(win, n, n_len)),
+            );
             assert!(new == old && sn == so, "{win:?} N {n_len}");
             // the per-window forms of `pre` (FlatTop: flattop_weights_equal_weight), on any i16 too
             for any in [false, true] {
-                let mut new: Vec<i16> = (0..n_len).map(|_| if any { next() as i16 } else { next() as i8 as i16 }).collect();
+                let mut new: Vec<i16> = (0..n_len)
+                    .map(|_| if any { next() as i16 } else { next() as i8 as i16 })
+                    .collect();
                 let mut old = new.clone();
                 let sn = match win {
                     Window::Rect => apply_window_rect(&mut new),
@@ -1368,7 +1558,10 @@ fn flattop_weights_equal_weight() {
         }
         let mut new: Vec<i16> = (0..n_len).map(|_| next() as i8 as i16).collect();
         let mut old = new.clone();
-        let (sn, so) = (apply_window_flattop(&mut new), apply_window_old(&mut old, |n| weight(Window::FlatTop, n, n_len)));
+        let (sn, so) = (
+            apply_window_flattop(&mut new),
+            apply_window_old(&mut old, |n| weight(Window::FlatTop, n, n_len)),
+        );
         assert!(new == old && sn == so, "apply N {n_len}");
     }
 }
@@ -1430,7 +1623,11 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                         step(&arena);
                     }
                 }
-                let f64_cols = if size == FftSize::K16 { fft_ref::fold(&bin_db(codes, win), 0, 0) } else { Vec::new() };
+                let f64_cols = if size == FftSize::K16 {
+                    fft_ref::fold(&bin_db(codes, win), 0, 0)
+                } else {
+                    Vec::new()
+                };
                 let mut sp = r.spectrum();
                 let offset = if si % 2 == 1 { RECORDED_ZERO_DBFS[win as usize] } else { 0 };
                 if offset != 0 {
@@ -1468,7 +1665,10 @@ pub(crate) fn assert_s2(key: &str, got: &Spectrum, want: &str, visible: i16) -> 
             assert!(d <= S2_CODES, "{key}: column {c} {d} codes off: {g} vs {w} (S2: {S2_CODES})");
             d_col = d_col.max(d);
         } else {
-            assert!((g as i32) < visible as i32 + S2_CODES, "{key}: column {c} rose into view: {g} vs {w}");
+            assert!(
+                (g as i32) < visible as i32 + S2_CODES,
+                "{key}: column {c} rose into view: {g} vs {w}"
+            );
             d_below = d_below.max(d);
         }
     }
@@ -1485,7 +1685,8 @@ const ARITH_FLOOR_DBFS: f64 = -105.0;
 /// of either phase (ARITH_FLOOR_DBFS; -80 dBFS: +10 codes, -90: +38, -99: +107).
 fn s2_f64_tol(f: f64) -> i32 {
     let a = 10f64.powf((ARITH_FLOOR_DBFS - f) / 20.0).min(0.999);
-    S2_CODES + ((-(1.0 - a).log10() * 20.0).max((1.0 + a).log10() * 20.0) / DB_PER_CODE).ceil() as i32
+    S2_CODES
+        + ((-(1.0 - a).log10() * 20.0).max((1.0 + a).log10() * 20.0) / DB_PER_CODE).ceil() as i32
 }
 
 /// PLAN S2 of a spectrum against the f64 reference `f64_cols` (dBFS; `offset` = the FPGA-unit offset of `got` in
@@ -1495,11 +1696,22 @@ fn s2_f64_tol(f: f64) -> i32 {
 /// farther from it than the recorded arithmetic (the 16K read 1 bins kept its arithmetic: its columns may sit where
 /// the recorded ones did, e.g. FlatTop -78 dBFS 1 dB low in d7f case 35); a column below `visible_db` stays below it or no higher than the recorded arithmetic's own floor (+ S2_CODES). Returns the
 /// largest code deviation (peak code vs the vector, judged columns vs f64).
-pub(crate) fn assert_s2_f64(key: &str, got: &Spectrum, offset: i32, want: &str, f64_cols: &[f64], visible_db: f64) -> (i32, i32) {
+pub(crate) fn assert_s2_f64(
+    key: &str,
+    got: &Spectrum,
+    offset: i32,
+    want: &str,
+    f64_cols: &[f64],
+    visible_db: f64,
+) -> (i32, i32) {
     let (k, v) = want.split_once(" | ").unwrap_or_else(|| panic!("vector line of {key}"));
     assert_eq!(k, key, "vector key");
     let v: Vec<i32> = v.split_whitespace().map(|t| t.parse().unwrap()).collect();
-    assert_eq!((v.len(), f64_cols.len()), (2 + COLUMNS, COLUMNS), "{key}: vector / reference length");
+    assert_eq!(
+        (v.len(), f64_cols.len()),
+        (2 + COLUMNS, COLUMNS),
+        "{key}: vector / reference length"
+    );
     assert_eq!(got.peak_bin as i32, v[0], "{key}: peak bin");
     let d_peak = (got.peak_code as i32 - v[1]).abs();
     assert!(d_peak <= S2_CODES, "{key}: peak code {d_peak} off (S2: {S2_CODES})");
@@ -1510,10 +1722,16 @@ pub(crate) fn assert_s2_f64(key: &str, got: &Spectrum, offset: i32, want: &str, 
         if f >= visible_db {
             let d = (g - f_code).abs();
             let tol = s2_f64_tol(f).max((o - f_code).abs());
-            assert!(d <= tol, "{key}: column {c} {d} codes off f64: {g} vs {f_code} (recorded {o}, tolerance {tol})");
+            assert!(
+                d <= tol,
+                "{key}: column {c} {d} codes off f64: {g} vs {f_code} (recorded {o}, tolerance {tol})"
+            );
             d_col = d_col.max(d);
         } else {
-            assert!(g < visible.max(o) + S2_CODES, "{key}: column {c} rose into view: {g} vs f64 {f_code} (recorded {o})");
+            assert!(
+                g < visible.max(o) + S2_CODES,
+                "{key}: column {c} rose into view: {g} vs f64 {f_code} (recorded {o})"
+            );
         }
     }
     (d_peak, d_col)
@@ -1534,15 +1752,22 @@ fn golden_within_s2() {
     let mut worst = (0, 0);
     for ((key, s, offset, f64_cols), want) in cases.iter().zip(vec.lines()) {
         // 16K: S2 against the f64 reference on the columns >= -100 dBFS (assert_s2_f64)
-        let (dp, dc) = if f64_cols.is_empty() { let (dp, dc, _) = assert_s2(key, s, want, FLOOR_CODE); (dp, dc) } else { assert_s2_f64(key, s, *offset, want, f64_cols, -100.0) };
-        eprintln!("golden_within_s2: {key}: peak bin equal, peak code {dp} off, columns max {dc} codes off");
+        let (dp, dc) = if f64_cols.is_empty() {
+            let (dp, dc, _) = assert_s2(key, s, want, FLOOR_CODE);
+            (dp, dc)
+        } else {
+            assert_s2_f64(key, s, *offset, want, f64_cols, -100.0)
+        };
+        eprintln!(
+            "golden_within_s2: {key}: peak bin equal, peak code {dp} off, columns max {dc} codes off"
+        );
         worst = (worst.0.max(dp), worst.1.max(dc));
     }
-    eprintln!("golden_within_s2: worst peak code {} / column {} codes off the bit-exact reference", worst.0, worst.1);
+    eprintln!(
+        "golden_within_s2: worst peak code {} / column {} codes off the bit-exact reference",
+        worst.0, worst.1
+    );
 }
-
-
-
 
 /// ARITH_FLOOR_DBFS holds for the 8K spectra (the arithmetic the 16K read 0 shares): every K8 golden case passes
 /// assert_s2_f64 at -100 dBFS.
@@ -1551,11 +1776,21 @@ fn golden_within_s2() {
 fn s2_f64_k8_floor() {
     let vec = std::fs::read_to_string(format!("{VECTORS}/fft_golden_spectra.txt")).unwrap();
     let mut worst = 0;
-    for ((key, s, offset, _), want) in golden_cases(|_| {}).iter().zip(vec.lines()).filter(|((k, ..), _)| k.starts_with("K8")) {
+    for ((key, s, offset, _), want) in
+        golden_cases(|_| {}).iter().zip(vec.lines()).filter(|((k, ..), _)| k.starts_with("K8"))
+    {
         let n = FftSize::K8.n() as usize;
         let square: Vec<i8> = (0..n).map(|i| if (i / 37) % 2 == 0 { 127 } else { -128 }).collect();
-        let signals = [sine(n, 127.0, &[(1000.0, 1.0)]), sine(n, 90.0, &[(333.3, 1.0), (2047.6, 0.01)]), noise(n, 7, 40), square];
-        let (win, si) = (WINDOWS.iter().find(|w| key.contains(&format!(" {w:?} "))).unwrap(), key.rsplit(' ').next().unwrap().parse::<usize>().unwrap());
+        let signals = [
+            sine(n, 127.0, &[(1000.0, 1.0)]),
+            sine(n, 90.0, &[(333.3, 1.0), (2047.6, 0.01)]),
+            noise(n, 7, 40),
+            square,
+        ];
+        let (win, si) = (
+            WINDOWS.iter().find(|w| key.contains(&format!(" {w:?} "))).unwrap(),
+            key.rsplit(' ').next().unwrap().parse::<usize>().unwrap(),
+        );
         let f64_cols = fft_ref::fold(&bin_db(&signals[si], *win), 0, 0);
         worst = worst.max(assert_s2_f64(key, s, *offset, want, &f64_cols, -100.0).1);
     }
@@ -1572,7 +1807,15 @@ fn s2_f64_k8_floor() {
 fn compute_any_step_order_is_defined() {
     let codes = sine(8192, 120.0, &[(333.0, 1.0), (1200.0, 0.7)]);
     let pops = pops_of(&codes);
-    let mut orders: Vec<Vec<u8>> = vec![vec![1, 3], vec![3, 1], vec![2, 3], vec![1, 3, 4, 5, 6, 2], vec![6, 5, 4, 3, 2, 1, 0], vec![2, 1, 3, 4, 5, 6], vec![1, 1, 3, 2, 2, 4]];
+    let mut orders: Vec<Vec<u8>> = vec![
+        vec![1, 3],
+        vec![3, 1],
+        vec![2, 3],
+        vec![1, 3, 4, 5, 6, 2],
+        vec![6, 5, 4, 3, 2, 1, 0],
+        vec![2, 1, 3, 4, 5, 6],
+        vec![1, 1, 3, 2, 2, 4],
+    ];
     let mut seed = 0x2545_f491u32;
     for _ in 0..12 {
         orders.push(

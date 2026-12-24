@@ -1,13 +1,13 @@
 //! Console domain handler: SPI0 / SPI1 flash and FPGA reload (cold: memory.x slow block by module pattern).
-use crate::{Hw, acquire, fpga_reload, gpio, msc, spi1_flash, spi_flash};
-use console::{Action, FlashCmd};
-use crate::pass::acq::image_loaded_start;
 use crate::console_cmd::probe::image_loaded;
+use crate::pass::acq::image_loaded_start;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::{image_features, load_image};
 use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
-use crate::pass::state::{AcqState, FileState, Pending, PowerState, time, UiState, UsbState};
+use crate::pass::state::{AcqState, FileState, Pending, PowerState, UiState, UsbState, time};
+use crate::{Hw, acquire, fpga_reload, gpio, msc, spi_flash, spi1_flash};
+use console::{Action, FlashCmd};
 
 /// What follows the reload sequence: the image that answers is read, which sets the write gate of the bus, and the
 /// state that lives in the FPGA is written again. On an image that is not this fw's the bus drops every write but those of
@@ -15,8 +15,13 @@ use crate::pass::state::{AcqState, FileState, Pending, PowerState, time, UiState
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn after_reload(
-    fpga: &mut crate::Fpga, dmm: &mut crate::dmm_link::DmmLink, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState,
-    reloaded: fpgamap::image::Reloaded, ms: u32,
+    fpga: &mut crate::Fpga,
+    dmm: &mut crate::dmm_link::DmmLink,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    files: &mut FileState,
+    reloaded: fpgamap::image::Reloaded,
+    ms: u32,
 ) -> acquire::Outcome {
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
@@ -27,7 +32,11 @@ pub(crate) fn after_reload(
         acq.acquire.engine.forget_phase();
         // the chip lost its power with the image: an open DMM starts again with the function and range it had (the
         // image is not this fw's: the gate drops the power write, the DMM stays as it is)
-        let restart = if dmm.is_open() && acquire::scope_image(fpga) { ui.dmm_ui.restart_after_reload() } else { None };
+        let restart = if dmm.is_open() && acquire::scope_image(fpga) {
+            ui.dmm_ui.restart_after_reload()
+        } else {
+            None
+        };
         dmm.image_loaded(fpga, restart, ms);
         // a running arbitrary-wave file load ends like an abort (the table restarts with the image)
         crate::pass::files::arb_reload_end(fpga, acq, ui, files, ms);
@@ -46,7 +55,11 @@ pub(crate) fn after_reload(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn reload_image(
-    hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, target: fpgamap::image::Target,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    files: &mut FileState,
+    target: fpgamap::image::Target,
 ) -> (fpgamap::image::Reloaded, acquire::Outcome) {
     // the shadow run ends before acq_setup is replaced by the restart below (its restore needs the setup and the old image)
     scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
@@ -57,8 +70,10 @@ pub(crate) fn reload_image(
         crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
     }
     // the last measure results and a running autoset go with the image (after_reload)
-    let reloaded = fpga_reload::reload(&mut hw.fpga, &hw.gpiob, &mut hw.dma, target, &mut time!(hw).kick());
-    let outcome = after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
+    let reloaded =
+        fpga_reload::reload(&mut hw.fpga, &hw.gpiob, &mut hw.dma, target, &mut time!(hw).kick());
+    let outcome =
+        after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
     (reloaded, outcome)
 }
 
@@ -66,16 +81,26 @@ pub(crate) fn reload_image(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_flash(
-    cmd: FlashCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
-    power: &mut PowerState, pending: &mut Pending
+    cmd: FlashCmd,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    power: &mut PowerState,
+    pending: &mut Pending,
 ) -> Action {
     let mut kick = time!(hw).kick();
     match cmd {
         #[cfg(feature = "debug-cmds")]
         // Read-only 128 B of the USB drive flash (host fsck copy over the console)
-        FlashCmd::SectorRead { sector, page } => sread_reply(&mut usb.disk, hw.flash.as_ref().ok(), &hw.port_a, sector, page),
+        FlashCmd::SectorRead { sector, page } => {
+            sread_reply(&mut usb.disk, hw.flash.as_ref().ok(), &hw.port_a, sector, page)
+        }
         FlashCmd::Spi1Id => console::reply::flash::s1id(hw.spi1.read_id(&hw.gpiob)),
-        FlashCmd::Spi1Crc(_, len) if len > 0x40_0000 => console::reply_lit(console::lit!(b"ERR len > 400000")),
+        FlashCmd::Spi1Crc(_, len) if len > 0x40_0000 => {
+            console::reply_lit(console::lit!(b"ERR len > 400000"))
+        }
         FlashCmd::Spi1Crc(address, len) => {
             let crc = hw.spi1.read_crc32(&hw.gpiob, address, len, &mut kick);
             // recovery the covering CRC closes the slot-A window when the slot has its header
@@ -89,14 +114,27 @@ pub(super) fn console_flash(
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;
             // The image write is gated at its erases (before any SPI1 access), see Spi1Write.
-            let floor = app::low_battery::flash_floor(BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }.mv());
+            let floor = app::low_battery::flash_floor(
+                BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }
+                    .mv(),
+            );
             match floor {
                 Err(low) => low_battery_reply("S1E ", low),
                 // recovery refused (`bus busy`) unless 0x49 == 1 x20 or the floating bus is quiet
                 Ok(()) => {
-                    let r = hw.spi1.erase_block(&hw.gpiob, address, &mut || fpgamap::image::read_ready(&mut hw.fpga), &mut kick);
+                    let r = hw.spi1.erase_block(
+                        &hw.gpiob,
+                        address,
+                        &mut || fpgamap::image::read_ready(&mut hw.fpga),
+                        &mut kick,
+                    );
                     // recovery an erase that reached the flash opens the slot-A window (refusals before the bus did not)
-                    if !matches!(r, Err(spi1_flash::Spi1Error::Refused | spi1_flash::Spi1Error::NoChip(_) | spi1_flash::Spi1Error::BusBusy(_))) {
+                    if !matches!(
+                        r,
+                        Err(spi1_flash::Spi1Error::Refused
+                            | spi1_flash::Spi1Error::NoChip(_)
+                            | spi1_flash::Spi1Error::BusBusy(_))
+                    ) {
                         power.slot_a_window.erase(address, hw.uptime.ms() as u32);
                     }
                     spi1_result_reply("S1E", r)
@@ -112,7 +150,13 @@ pub(super) fn console_flash(
             let mut data = [0u8; console::S1W_MAX];
             let n = usb.console.payload(&mut data);
             // recovery the same bus gate as S1E, per page line
-            let r = hw.spi1.program(&hw.gpiob, address, &data[..n], &mut || fpgamap::image::read_ready(&mut hw.fpga), &mut kick);
+            let r = hw.spi1.program(
+                &hw.gpiob,
+                address,
+                &data[..n],
+                &mut || fpgamap::image::read_ready(&mut hw.fpga),
+                &mut kick,
+            );
             if r.is_ok() {
                 power.slot_a_window.program(hw.uptime.ms() as u32); // recovery activity keeps the open window alive
             }
@@ -122,7 +166,12 @@ pub(super) fn console_flash(
             pending.loop_exempt = true;
             // the gate first: a refusal writes no register and changes nothing; RELOAD under STOP runs
             // (the reload ends the held record, the restart is running)
-            if let app::scangate::ScanGate::Refuse(why) = scan_gate_now(app::scangate::ScanEntry::Reload, &acq.app.acq_setup(), acq.acquire.engine.record(), &mut hw.fpga) {
+            if let app::scangate::ScanGate::Refuse(why) = scan_gate_now(
+                app::scangate::ScanEntry::Reload,
+                &acq.app.acq_setup(),
+                acq.acquire.engine.record(),
+                &mut hw.fpga,
+            ) {
                 break 'reload console::reply(why);
             }
             let target = if slot_b { fpgamap::image::Target::B } else { fpgamap::image::Target::A };
@@ -131,11 +180,17 @@ pub(super) fn console_flash(
             console::reply::screen::reload(match reloaded {
                 fpgamap::image::Reloaded::NoTrigger => Err("no trigger"),
                 fpgamap::image::Reloaded::Dead => Err("no image answers"),
-                fpgamap::image::Reloaded::Loaded => Ok((target.name(), image_loaded(&fpgamap::image::Loaded::read(&mut hw.fpga)), match outcome {
-                    acquire::Outcome::Started => console::reply::screen::ReloadAcq::Started,
-                    acquire::Outcome::NoCal => console::reply::screen::ReloadAcq::NoCal,
-                    acquire::Outcome::NotClean(..) => console::reply::screen::ReloadAcq::Refused,
-                })),
+                fpgamap::image::Reloaded::Loaded => Ok((
+                    target.name(),
+                    image_loaded(&fpgamap::image::Loaded::read(&mut hw.fpga)),
+                    match outcome {
+                        acquire::Outcome::Started => console::reply::screen::ReloadAcq::Started,
+                        acquire::Outcome::NoCal => console::reply::screen::ReloadAcq::NoCal,
+                        acquire::Outcome::NotClean(..) => {
+                            console::reply::screen::ReloadAcq::Refused
+                        }
+                    },
+                )),
             })
         }
         #[cfg(not(feature = "debug-cmds"))]
@@ -148,31 +203,50 @@ pub(super) fn console_flash(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn spi1_result_reply(cmd: &str, r: Result<(), spi1_flash::Spi1Error>) -> Action {
-    use console::reply::flash::{spi1_result, Spi1Result};
+    use console::reply::flash::{Spi1Result, spi1_result};
     match r {
         Ok(()) => spi1_result(cmd, Spi1Result::Ok),
         Err(spi1_flash::Spi1Error::BusBusy(b)) => spi1_result(cmd, Spi1Result::BusBusy(&b)),
-        Err(spi1_flash::Spi1Error::Refused) => spi1_result(cmd, Spi1Result::Failed("Refused", None)),
-        Err(spi1_flash::Spi1Error::NoChip(id)) => spi1_result(cmd, Spi1Result::Failed("NoChip", Some(id))),
-        Err(spi1_flash::Spi1Error::WriteEnable) => spi1_result(cmd, Spi1Result::Failed("WriteEnable", None)),
-        Err(spi1_flash::Spi1Error::Timeout) => spi1_result(cmd, Spi1Result::Failed("Timeout", None)),
+        Err(spi1_flash::Spi1Error::Refused) => {
+            spi1_result(cmd, Spi1Result::Failed("Refused", None))
+        }
+        Err(spi1_flash::Spi1Error::NoChip(id)) => {
+            spi1_result(cmd, Spi1Result::Failed("NoChip", Some(id)))
+        }
+        Err(spi1_flash::Spi1Error::WriteEnable) => {
+            spi1_result(cmd, Spi1Result::Failed("WriteEnable", None))
+        }
+        Err(spi1_flash::Spi1Error::Timeout) => {
+            spi1_result(cmd, Spi1Result::Failed("Timeout", None))
+        }
     }
 }
 
-const _: () = assert!(console::SREAD_SECTORS as usize * spi_flash::SECTOR_SIZE == spi_flash::CAPACITY as usize);
+const _: () = assert!(
+    console::SREAD_SECTORS as usize * spi_flash::SECTOR_SIZE == spi_flash::CAPACITY as usize
+);
 
 /// `SREAD? <sector> <page>` reply: 128 B of the SPI0 flash read through the msc block lend (refused while
 /// a drive transfer runs or the drive is off), `SREAD s <sector> p <page> n 128 <hex> crc <crc32 of the 128 B>`. Read only.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn sread_reply(disk: &mut msc::Disk, flash: Option<&spi_flash::SpiFlash>, port: &gpio::PortA, sector: u16, page: u8) -> Action {
-    use console::reply::flash::{sread, Sread};
-    let address = sector as u32 * spi_flash::SECTOR_SIZE as u32 + page as u32 * console::SREAD_PAGE as u32;
+pub(crate) fn sread_reply(
+    disk: &mut msc::Disk,
+    flash: Option<&spi_flash::SpiFlash>,
+    port: &gpio::PortA,
+    sector: u16,
+    page: u8,
+) -> Action {
+    use console::reply::flash::{Sread, sread};
+    let address =
+        sector as u32 * spi_flash::SECTOR_SIZE as u32 + page as u32 * console::SREAD_PAGE as u32;
     match flash {
         None => sread(Sread::NoFlash),
         Some(flash) => match disk.lend(|block| {
             let data = &mut block[..console::SREAD_PAGE];
-            flash.read(port, address, data).map(|()| sread(Sread::Page { sector, page, data, crc: fpgamap::crc::crc32(0, data) }))
+            flash.read(port, address, data).map(|()| {
+                sread(Sread::Page { sector, page, data, crc: fpgamap::crc::crc32(0, data) })
+            })
         }) {
             None => sread(Sread::DriveBusy),
             Some(Err(_)) => sread(Sread::ReadFailed),
@@ -188,8 +262,13 @@ pub(crate) fn sread_reply(disk: &mut msc::Disk, flash: Option<&spi_flash::SpiFla
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn low_battery_reply(prefix: &str, low: app::low_battery::Low) -> Action {
     use console::reply::flash::LowBattery;
-    console::reply::flash::low_battery(prefix, match low {
-        app::low_battery::Low::Below(mv) => LowBattery::Below { mv, floor_mv: app::low_battery::FLASH_MIN_READING_MV },
-        app::low_battery::Low::NoReading => LowBattery::NoReading,
-    })
+    console::reply::flash::low_battery(
+        prefix,
+        match low {
+            app::low_battery::Low::Below(mv) => {
+                LowBattery::Below { mv, floor_mv: app::low_battery::FLASH_MIN_READING_MV }
+            }
+            app::low_battery::Low::NoReading => LowBattery::NoReading,
+        },
+    )
 }

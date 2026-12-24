@@ -1,17 +1,17 @@
 //! Host tests of the screenshot save (files::shot) and the reference slot save / load (files::refs) on the RAM drive
 //! of tests/mod.rs (refused lends, no drive) and fpga-model register files.
-use super::{file, ram, readout, without, Ram};
+use super::{Ram, file, ram, readout, without};
 use crate::refs::{RefIo, ShadowRun};
 use crate::shot::ShotIo;
-use ui::refs::{Missing, RefSaved};
-use crate::{FileResult, Outcome, LEND_DEADLINE_MS, SECTOR};
+use crate::{FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
 use fat::Volume;
-use fpgamap::glass::shot::{Shot, FILE_BYTES};
+use fpgamap::glass::shot::{FILE_BYTES, Shot};
 use fpgamap::refwave::{self, COLS, SLOTS};
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
-use fpgamap::spans::{Span, SPAN_COLS};
+use fpgamap::spans::{SPAN_COLS, Span};
 use fpgamap::start::Setup;
 use fpgamap::user::{Setting, UserSettings};
+use ui::refs::{Missing, RefSaved};
 extern crate std;
 use std::vec::Vec;
 
@@ -67,7 +67,13 @@ fn bmp() -> Vec<u8> {
     out
 }
 
-fn run_shot(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram, mut ms: u32, step_ms: u32) -> (Outcome, u32) {
+fn run_shot(
+    io: &mut ShotIo,
+    b: &mut GlassBus,
+    d: &mut Ram,
+    mut ms: u32,
+    step_ms: u32,
+) -> (Outcome, u32) {
     for _ in 0..10_000 {
         if let Some(o) = io.poll(b, ms, |_| {}, d) {
             assert!(!io.active());
@@ -236,7 +242,10 @@ fn ref_save_no_drive_busy_no_wave() {
     d.present = false;
     let mut io = ref_io(&mut d);
     io.request_save(&u, 0, readout());
-    assert_eq!(io.poll_save(&run, Some(&setup), &u, 0, &mut d, &mut f).map(|e| e.note), Some(RefSaved::Missing(Missing::NoDrive)));
+    assert_eq!(
+        io.poll_save(&run, Some(&setup), &u, 0, &mut d, &mut f).map(|e| e.note),
+        Some(RefSaved::Missing(Missing::NoDrive))
+    );
     // a host transfer holds the block: next pass until SAVE_WAIT_MS (1000 ms), then "USB busy", nothing written
     d.present = true;
     let mut io = ref_io(&mut d);
@@ -244,7 +253,10 @@ fn ref_save_no_drive_busy_no_wave() {
     d.refuse = true;
     io.request_save(&u, 0, readout());
     assert_eq!(io.poll_save(&run, Some(&setup), &u, 999, &mut d, &mut f).map(|e| e.note), None);
-    assert_eq!(io.poll_save(&run, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note), Some(RefSaved::Missing(Missing::UsbBusy)));
+    assert_eq!(
+        io.poll_save(&run, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note),
+        Some(RefSaved::Missing(Missing::UsbBusy))
+    );
     assert!(d.d == image);
     d.refuse = false;
     assert_eq!(slot_words(&mut d, 0), None);
@@ -252,11 +264,17 @@ fn ref_save_no_drive_busy_no_wave() {
     let mut other = setup;
     other.ch[0].on = false;
     io.request_save(&u, 0, readout());
-    assert_eq!(io.poll_save(&run, Some(&other), &u, 0, &mut d, &mut f).map(|e| e.note), Some(RefSaved::NoWave));
+    assert_eq!(
+        io.poll_save(&run, Some(&other), &u, 0, &mut d, &mut f).map(|e| e.note),
+        Some(RefSaved::NoWave)
+    );
     // a run in flight past SAVE_WAIT_MS: "No wave"
     io.request_save(&u, 0, readout());
     let busy = Run { active: true, ..run_of(&setup) };
-    assert_eq!(io.poll_save(&busy, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note), Some(RefSaved::NoWave));
+    assert_eq!(
+        io.poll_save(&busy, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note),
+        Some(RefSaved::NoWave)
+    );
     assert_eq!(slot_words(&mut d, 0), None);
 }
 
@@ -271,10 +289,22 @@ fn the_lend_deadline_holds_at_the_counter_wrap() {
         let refused = |dl: &mut LendDeadline, ms: u32| dl.settle(Err::<(), _>(NotLent::Busy), ms);
         assert_eq!(refused(&mut dl, first), Err(false), "first = {first}: not at once");
         assert_eq!(refused(&mut dl, first.wrapping_add(1)), Err(false), "first = {first}");
-        assert_eq!(refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS - 1)), Err(false), "first = {first}");
-        assert_eq!(refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS + 1)), Err(true), "first = {first}");
+        assert_eq!(
+            refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS - 1)),
+            Err(false),
+            "first = {first}"
+        );
+        assert_eq!(
+            refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS + 1)),
+            Err(true),
+            "first = {first}"
+        );
         // the deadline restarted: a new refusal series
-        assert_eq!(refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS + 2)), Err(false), "first = {first}");
+        assert_eq!(
+            refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS + 2)),
+            Err(false),
+            "first = {first}"
+        );
     }
 }
 
@@ -302,13 +332,17 @@ fn unmountable_drive_is_not_called_no_drive() {
     let mut save = crate::FileSave::new("WAVE1.CSV");
     save.begin("WAVE1.CSV", 0);
     save.open();
-    let crate::Pass::End { note, len } = save.poll(&mut d, 20, &mut Text) else { panic!("the save goes on") };
+    let crate::Pass::End { note, len } = save.poll(&mut d, 20, &mut Text) else {
+        panic!("the save goes on")
+    };
     let o = save.outcome(note, 20, crate::SaveTail::Bytes(len));
     assert_eq!(super::save_fields(&o), "WAVE1.CSV Drive not usable ms 20 bytes 1");
 
     let mut log = crate::log::LogWriter::new();
     log.start("LOG1.CSV").unwrap();
-    let crate::log::LogPass::End { note, written } = log.poll(&mut d, 0) else { panic!("the log goes on") };
+    let crate::log::LogPass::End { note, written } = log.poll(&mut d, 0) else {
+        panic!("the log goes on")
+    };
     let o = Outcome::new(note, "LOG1.CSV", 0, 0, crate::SaveTail::Bytes(written));
     assert_eq!(super::save_fields(&o), "LOG1.CSV Drive not usable ms 0 bytes 0");
     assert!(d.d.iter().all(|b| *b == 0), "nothing written");

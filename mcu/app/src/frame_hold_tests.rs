@@ -1,5 +1,5 @@
 //! Host tests of the FRAME? hold (frame_hold.rs): valid at once, becomes valid, timeout, ordering, wrap.
-use crate::frame_hold::{FrameHold, FrameHoldStep::*, FRAME_HOLD_TIMEOUT_MS as T};
+use crate::frame_hold::{FRAME_HOLD_TIMEOUT_MS as T, FrameHold, FrameHoldStep::*};
 
 #[test]
 fn valid_at_once_serves_without_holding() {

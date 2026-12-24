@@ -99,7 +99,10 @@ fn reader_short_frame_is_not_ended_early() {
 fn decode_voltage() {
     let r = decode(&pl(3, 2, 1234, 0x10, 0x01, 0x20, 0)).unwrap();
     assert_eq!((r.func, r.input, r.unit), (Some(Func::Dcv), Some(Input::V), Unit::V));
-    assert_eq!((r.count, r.exp, r.negative, r.auto, r.rel, r.range), (1234, 3, false, true, false, 2));
+    assert_eq!(
+        (r.count, r.exp, r.negative, r.auto, r.rel, r.range),
+        (1234, 3, false, true, false, 2)
+    );
     let r = decode(&pl(1, 0, 500, 0x03, 0x02, 0, 0x40)).unwrap();
     assert_eq!((r.func, r.input, r.unit), (Some(Func::Acv), Some(Input::MilliV), Unit::MilliV));
     assert_eq!((r.exp, r.negative, r.auto, r.rel), (1, true, false, true));
@@ -111,14 +114,27 @@ fn decode_voltage() {
 
 #[test]
 fn decode_exp_bits() {
-    for (b4, exp) in [(0x08, 4), (0x10, 3), (0x20, 2), (0x00, 1), (0x18, 4), (0x30, 3), (0x0c, 4), (0x14, 3), (0x24, 2), (0x44, 1)] {
+    for (b4, exp) in [
+        (0x08, 4),
+        (0x10, 3),
+        (0x20, 2),
+        (0x00, 1),
+        (0x18, 4),
+        (0x30, 3),
+        (0x0c, 4),
+        (0x14, 3),
+        (0x24, 2),
+        (0x44, 1),
+    ] {
         assert_eq!(decode(&pl(3, 0, 1, b4, 1, 0, 0)).unwrap().exp, exp, "b4 {b4:#x}");
     }
 }
 
 #[test]
 fn decode_current() {
-    for (code, input, unit) in [(5, Input::A, Unit::A), (7, Input::MilliA, Unit::MilliA), (9, Input::MicroA, Unit::MicroA)] {
+    for (code, input, unit) in
+        [(5, Input::A, Unit::A), (7, Input::MilliA, Unit::MilliA), (9, Input::MicroA, Unit::MicroA)]
+    {
         let r = decode(&pl(code, 0, 1, 0, 0x02, 0, 0)).unwrap();
         assert_eq!((r.func, r.input, r.unit), (Some(Func::Aca), Some(input), unit));
         assert_eq!(decode(&pl(code, 0, 1, 0, 0x01, 0, 0)).unwrap().func, Some(Func::Dca));
@@ -142,13 +158,18 @@ fn decode_res_group() {
     assert_eq!(d(0, 0x40, 0x10), (Func::Ohm, Unit::Ohm));
     // open-lead frame measured on the device b1 20 97 26 01 20 00 (b4 bit1 set, b7 = 0): not mV; unit from the range
     let r = decode(&[0xB1, 0x20, 0x97, 0x26, 0x01, 0x20, 0x00, 0xAA, 0x55]).unwrap();
-    assert_eq!((r.func, r.unit, r.range, r.count, r.exp), (Some(Func::Ohm), Unit::KOhm, 1, 8343, 2));
+    assert_eq!(
+        (r.func, r.unit, r.range, r.count, r.exp),
+        (Some(Func::Ohm), Unit::KOhm, 1, 8343, 2)
+    );
     assert!(r.overload(Variant::default()));
     assert_eq!(d(0, 0, 0x00), (Func::Ohm, Unit::Ohm));
     // c3: b7 = 0 -> unit from the range; b7 unit bits win over the range
     let u = |range, b7| decode(&pl(0xB, range, 1, 0, 0, 0, b7)).unwrap().unit;
-    assert_eq!([u(0, 0), u(1, 0), u(3, 0), u(4, 0), u(6, 0), u(7, 0)],
-        [Unit::Ohm, Unit::KOhm, Unit::KOhm, Unit::MOhm, Unit::MOhm, Unit::None]);
+    assert_eq!(
+        [u(0, 0), u(1, 0), u(3, 0), u(4, 0), u(6, 0), u(7, 0)],
+        [Unit::Ohm, Unit::KOhm, Unit::KOhm, Unit::MOhm, Unit::MOhm, Unit::None]
+    );
     assert_eq!(u(4, 0x10), Unit::Ohm);
     // diode / continuity keep their own units (no range fallback)
     assert_eq!(decode(&pl(0xB, 2, 1, 0, 0, 0, 0x02)).unwrap().unit, Unit::V);
@@ -165,7 +186,10 @@ fn decode_res_group() {
 fn decode_cap() {
     let d = |b6, b7| decode(&pl(0xE, 3, 1, 0, 0, b6, b7)).unwrap();
     let r = d(0x80, 0);
-    assert_eq!((r.func, r.input, r.unit, r.auto), (Some(Func::Cap), Some(Input::Cap), Unit::NanoF, true));
+    assert_eq!(
+        (r.func, r.input, r.unit, r.auto),
+        (Some(Func::Cap), Some(Input::Cap), Unit::NanoF, true)
+    );
     assert_eq!(d(0x40, 0).unit, Unit::MicroF);
     assert_eq!(d(0, 0x80).unit, Unit::MilliF);
     assert_eq!(d(0xC0, 0x80).unit, Unit::MicroF);
@@ -273,7 +297,11 @@ fn overload_limits() {
     assert!(t(11001) && !t(11000));
     // cap range 7
     assert!(decode(&pl(0xE, 7, 1, 0, 0, 0x80, 0)).unwrap().overload(v));
-    assert!(!decode(&pl(0xE, 7, 1, 0, 0, 0x80, 0)).unwrap().overload(Variant { count2400: false, cap_20mf: true }));
+    assert!(
+        !decode(&pl(0xE, 7, 1, 0, 0, 0x80, 0))
+            .unwrap()
+            .overload(Variant { count2400: false, cap_20mf: true })
+    );
     assert!(!decode(&pl(0xE, 6, 1, 0, 0, 0x80, 0)).unwrap().overload(v));
 }
 
@@ -283,11 +311,27 @@ fn overload_limits() {
 fn pattern_lines() {
     assert_eq!(
         lines(0),
-        Lines { pb7: true, pb6: true, pd6: false, pb5: false, aux_bit1: false, pb8: true, pd3: false }
+        Lines {
+            pb7: true,
+            pb6: true,
+            pd6: false,
+            pb5: false,
+            aux_bit1: false,
+            pb8: true,
+            pd3: false
+        }
     );
     assert_eq!(
         lines(6),
-        Lines { pb7: false, pb6: false, pd6: false, pb5: true, aux_bit1: true, pb8: true, pd3: false }
+        Lines {
+            pb7: false,
+            pb6: false,
+            pd6: false,
+            pb5: true,
+            aux_bit1: true,
+            pb8: true,
+            pd3: false
+        }
     );
     for a in 0..8 {
         for b in 0..a {
@@ -368,7 +412,8 @@ fn all_targets() -> Vec<Target> {
 }
 
 fn reached(c: State, t: Target) -> bool {
-    c.func == t.func && (!matches!(t.func.group(), Group::Volt | Group::Curr) || c.input.is_low() == t.low)
+    c.func == t.func
+        && (!matches!(t.func.group(), Group::Volt | Group::Curr) || c.input.is_low() == t.low)
 }
 
 fn gaps_ok(p: &Plan) {
@@ -403,13 +448,25 @@ fn plan_reaches_every_target_from_every_state() {
 #[test]
 fn plan_same_input_no_pattern() {
     // ACV on the mV input -> DCV on the mV input: one SELECT, no pattern (the pattern would reset the relay path)
-    let p = plan_to(Some(State { func: Func::Acv, input: Input::MilliV }), Target { func: Func::Dcv, low: true });
+    let p = plan_to(
+        Some(State { func: Func::Acv, input: Input::MilliV }),
+        Target { func: Func::Dcv, low: true },
+    );
     assert_eq!(p.steps(), &[Step::Key(ChipKey::Select)]);
     // Cont -> Ohm: two SELECT along the cycle
-    let p = plan_to(Some(State { func: Func::Cont, input: Input::Res }), Target { func: Func::Ohm, low: false });
-    assert_eq!(p.steps(), &[Step::Key(ChipKey::Select), Step::WaitMs(STEP_GAP_MS), Step::Key(ChipKey::Select)]);
+    let p = plan_to(
+        Some(State { func: Func::Cont, input: Input::Res }),
+        Target { func: Func::Ohm, low: false },
+    );
+    assert_eq!(
+        p.steps(),
+        &[Step::Key(ChipKey::Select), Step::WaitMs(STEP_GAP_MS), Step::Key(ChipKey::Select)]
+    );
     // Cap -> Diode: pattern 5 + two SELECT
-    let p = plan_to(Some(State { func: Func::Cap, input: Input::Cap }), Target { func: Func::Diode, low: false });
+    let p = plan_to(
+        Some(State { func: Func::Cap, input: Input::Cap }),
+        Target { func: Func::Diode, low: false },
+    );
     assert_eq!(p.steps().iter().filter(|s| matches!(s, Step::Key(ChipKey::Select))).count(), 2);
     assert_eq!(p.steps()[0], Step::Pattern(PAT_OHM));
 }
@@ -436,12 +493,21 @@ fn key_plans_and_refusals() {
     let st = |func, input| Some(State { func, input });
     assert_eq!(range_plan(st(Func::Dcv, Input::MilliV)), None);
     assert_eq!(range_plan(st(Func::Dca, Input::MilliA)), None);
-    assert_eq!(range_plan(st(Func::Dca, Input::MicroA)).unwrap().steps(), &[Step::Key(ChipKey::Range)]);
-    assert_eq!(range_plan(st(Func::Ohm, Input::Res)).unwrap().steps(), &[Step::Key(ChipKey::Range)]);
+    assert_eq!(
+        range_plan(st(Func::Dca, Input::MicroA)).unwrap().steps(),
+        &[Step::Key(ChipKey::Range)]
+    );
+    assert_eq!(
+        range_plan(st(Func::Ohm, Input::Res)).unwrap().steps(),
+        &[Step::Key(ChipKey::Range)]
+    );
     assert_eq!(rel_plan(st(Func::Acv, Input::V), false), None);
     assert_eq!(rel_plan(st(Func::Aca, Input::A), false), None);
     assert_eq!(rel_plan(st(Func::Dcv, Input::V), true), None);
-    assert_eq!(rel_plan(st(Func::Cap, Input::Cap), false).unwrap().steps(), &[Step::Key(ChipKey::Rel)]);
+    assert_eq!(
+        rel_plan(st(Func::Cap, Input::Cap), false).unwrap().steps(),
+        &[Step::Key(ChipKey::Rel)]
+    );
     assert_eq!(auto_plan().steps(), &[Step::Key(ChipKey::Auto), Step::WaitMs(AUTO_WAIT_MS)]);
     assert_eq!(kick_plan().steps(), &[Step::Key(ChipKey::Range), Step::WaitMs(KICK_WAIT_MS)]);
 }
@@ -481,7 +547,10 @@ fn unit_texts() {
 fn reader_never_emits_short_payloads() {
     let mut r = Reader::new();
     let ev = feed(&mut r, &frame(&[1, 2, 3, 4, 5, 6]));
-    assert!(ev.iter().all(|e| !matches!(e, Event::Frame(f) if f.bytes().len() < PAYLOAD_MIN)), "{ev:?}");
+    assert!(
+        ev.iter().all(|e| !matches!(e, Event::Frame(f) if f.bytes().len() < PAYLOAD_MIN)),
+        "{ev:?}"
+    );
 }
 
 /// Open leads in continuity / diode = frame b0 ff ff (count 0xFFFF) was shown 655.35 Ohm /

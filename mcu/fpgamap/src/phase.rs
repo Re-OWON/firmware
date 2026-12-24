@@ -7,7 +7,7 @@
 //! +60..+64), CH2 at +-32, every other phase clean; the pattern repeats every `PERIOD` steps (one 8
 //! ns clock period, so a step is ~125 ps). Method and window choice: below the imports.
 use crate::readout::Claim;
-use crate::{regs, Bus};
+use crate::{Bus, regs};
 
 mod choice;
 pub use choice::*;
@@ -74,11 +74,7 @@ pub fn scan_setup(user: &crate::start::Setup) -> crate::start::Setup {
 /// CAP_PHASE register value for a phase 0..PERIOD-1: the shorter walk (|value| <= PERIOD / 2).
 pub fn encode(phase: u8) -> u16 {
     let p = phase % PERIOD;
-    if p <= PERIOD / 2 {
-        p as u16
-    } else {
-        0x100 | (PERIOD - p) as u16
-    }
+    if p <= PERIOD / 2 { p as u16 } else { 0x100 | (PERIOD - p) as u16 }
 }
 
 /// Move the capture clock to `phase`.
@@ -99,7 +95,10 @@ pub struct ScanWindow {
 impl ScanWindow {
     /// The window for the running setup `scan` (`scan_setup`).
     pub fn of(scan: &crate::start::Setup) -> ScanWindow {
-        ScanWindow { window: crate::start::display_window(scan, &crate::acquire::RecordView::RUNNING), at: scan.place() }
+        ScanWindow {
+            window: crate::start::display_window(scan, &crate::acquire::RecordView::RUNNING),
+            at: scan.place(),
+        }
     }
 }
 
@@ -188,7 +187,13 @@ pub struct Record {
 
 /// One read-out record (`window` written, take, READY, `WORDS` pops, release), or None when READY did not come within
 /// `polls` calls of `wait`. `claim`: the read-out claim (readout `Holder::Scan`) held around the phase choice (`window::take`).
-pub fn measure<B: Bus>(bus: &mut B, claim: &mut Claim, window: &ScanWindow, polls: u32, mut wait: impl FnMut()) -> Option<Record> {
+pub fn measure<B: Bus>(
+    bus: &mut B,
+    claim: &mut Claim,
+    window: &ScanWindow,
+    polls: u32,
+    mut wait: impl FnMut(),
+) -> Option<Record> {
     crate::window::write(bus, &window.window, window.at);
     crate::window::take(bus, claim);
     let mut ready = false;
@@ -282,7 +287,12 @@ struct Polls<'a, 'c> {
 
 /// `measure` within the budget (`wait` dyn: one instance per bus, not per caller closure type): the polls it waited are taken from `p.left`.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn take<B: Bus>(bus: &mut B, p: &mut Polls, wait: &mut dyn FnMut(), trace: &mut Trace) -> Option<Record> {
+fn take<B: Bus>(
+    bus: &mut B,
+    p: &mut Polls,
+    wait: &mut dyn FnMut(),
+    trace: &mut Trace,
+) -> Option<Record> {
     if p.left == 0 {
         trace.budget_out = true;
         return None;
@@ -304,7 +314,12 @@ fn take<B: Bus>(bus: &mut B, p: &mut Polls, wait: &mut dyn FnMut(), trace: &mut 
 
 /// Wait at the current phase until `SETTLED_RUN` records in a row flip on both lanes (`SETTLE_SIGN`); false after `SETTLE_RECORDS` or without READY.
 /// `trace.settle_records` / `no_ready` say which.
-fn settle<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: &mut Trace) -> bool {
+fn settle<B: Bus>(
+    bus: &mut B,
+    polls: &mut Polls,
+    mut wait: impl FnMut(),
+    trace: &mut Trace,
+) -> bool {
     let mut run = 0;
     trace.settle_records = 0;
     trace.no_ready = false;
@@ -331,7 +346,13 @@ fn settle<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace:
 /// Move each lane's GND onto the code flip (centring): judge a record after CENTRE_SETTLE records; a lane whose rarer sign is
 /// under CENTRED steps its offset toward the rare sign (half a code, halved on each direction change), at most
 /// CENTRE_STEPS times. Ends at FALLBACK with the trim written; the scan judges on whatever centring was reached.
-fn centre<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: &mut Trace, ofs: &Offsets) {
+fn centre<B: Bus>(
+    bus: &mut B,
+    polls: &mut Polls,
+    mut wait: impl FnMut(),
+    trace: &mut Trace,
+    ofs: &Offsets,
+) {
     apply(bus, FALLBACK);
     polls.phase = FALLBACK;
     let mut step = [CENTRE_STEP_MILLI; 2];
@@ -371,13 +392,25 @@ fn centre<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace:
 /// Judge phase `p` (moved there, one record discarded): Some(false) = a record glitched, Some(true) = clean once both lanes
 /// flipped `MIN_SIGN` times each way over at most `RETRIES` records, None = no verdict (the lanes did not flip enough or
 /// READY did not come: the bad zone may be invisible).
-fn judge<B: Bus>(bus: &mut B, polls: &mut Polls, wait: impl FnMut(), trace: &mut Trace, p: u8) -> Option<bool> {
+fn judge<B: Bus>(
+    bus: &mut B,
+    polls: &mut Polls,
+    wait: impl FnMut(),
+    trace: &mut Trace,
+    p: u8,
+) -> Option<bool> {
     judge_lanes(bus, polls, wait, trace, p).map(|bad| !(bad[0] || bad[1]))
 }
 
 /// `judge` with the lanes that glitched: Some([false; 2]) = clean, Some([a, b]) = the first glitched record had glitches on
 /// lane a (CH1) and / or lane b (CH2): no further record is taken for it, so the scan costs what it did.
-fn judge_lanes<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: &mut Trace, p: u8) -> Option<[bool; 2]> {
+fn judge_lanes<B: Bus>(
+    bus: &mut B,
+    polls: &mut Polls,
+    mut wait: impl FnMut(),
+    trace: &mut Trace,
+    p: u8,
+) -> Option<[bool; 2]> {
     apply(bus, p);
     polls.phase = p;
     let _ = take(bus, polls, &mut wait, trace); // record from before or during the move
@@ -402,7 +435,12 @@ fn judge_lanes<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), t
 
 /// One attempt: settle at FALLBACK, then one discarded and one judged record per phase (`search`); a phase whose records
 /// stay clean without `MIN_SIGN` of each sign on both lanes over `RETRIES` records, or no READY, voids the attempt (the remaining phases are not measured).
-fn attempt<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: &mut Trace) -> Scan {
+fn attempt<B: Bus>(
+    bus: &mut B,
+    polls: &mut Polls,
+    mut wait: impl FnMut(),
+    trace: &mut Trace,
+) -> Scan {
     apply(bus, FALLBACK);
     polls.phase = FALLBACK;
     trace.void_phase = None;
@@ -442,9 +480,27 @@ pub fn calibrate<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, wait: impl 
 /// `calibrate` with a total poll budget (`budget`: all records of all attempts; out of budget = Unsettled), also filling
 /// `trace` (attempts run, the last attempt's settle records / no READY / void phase, budget out).
 #[cfg(test)]
-pub fn calibrate_traced<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, budget: u32, wait: impl FnMut(), trace: &mut Trace)
-                               -> Scan {
-    calibrate_logged(bus, claim, budget, wait, ScanCtx { window: ScanWindow::of(&scan_setup(&Default::default())), polls, trace, log: &mut |_, _| {}, ofs: None })
+pub fn calibrate_traced<B: Bus>(
+    bus: &mut B,
+    claim: &mut Claim,
+    polls: u32,
+    budget: u32,
+    wait: impl FnMut(),
+    trace: &mut Trace,
+) -> Scan {
+    calibrate_logged(
+        bus,
+        claim,
+        budget,
+        wait,
+        ScanCtx {
+            window: ScanWindow::of(&scan_setup(&Default::default())),
+            polls,
+            trace,
+            log: &mut |_, _| {},
+            ofs: None,
+        },
+    )
 }
 
 /// What a scan or a check carries besides the bus, the claim and the budget: `window` = the read-out window of every
@@ -460,7 +516,13 @@ pub struct ScanCtx<'a> {
 }
 
 /// `calibrate` with a total poll budget `budget` that hands every record to `cx.log` and, with `cx.ofs`, centres first.
-pub fn calibrate_logged<B: Bus>(bus: &mut B, claim: &mut Claim, budget: u32, mut wait: impl FnMut(), cx: ScanCtx) -> Scan {
+pub fn calibrate_logged<B: Bus>(
+    bus: &mut B,
+    claim: &mut Claim,
+    budget: u32,
+    mut wait: impl FnMut(),
+    cx: ScanCtx,
+) -> Scan {
     let ScanCtx { window, polls: per_record, trace, log, ofs } = cx;
     let mut last = Scan::Unsettled;
     *trace = Trace::default();
@@ -502,8 +564,14 @@ pub struct CheckBudget {
 /// `budget.verdict`): a glitch at any = Glitch, all clean = Clean, the first without a verdict ends the check as
 /// Unproven (trace.void_phase = that phase). trace.attempts = 1. The phase applied at return is the last judged one
 /// (FALLBACK when unsettled): the caller applies the phase it keeps.
-pub fn check_logged<B: Bus>(bus: &mut B, claim: &mut Claim, budget: CheckBudget, mut wait: impl FnMut(), cx: ScanCtx,
-                            phase: u8) -> Check {
+pub fn check_logged<B: Bus>(
+    bus: &mut B,
+    claim: &mut Claim,
+    budget: CheckBudget,
+    mut wait: impl FnMut(),
+    cx: ScanCtx,
+    phase: u8,
+) -> Check {
     let ScanCtx { window, polls: per_record, trace, log, ofs } = cx;
     *trace = Trace::default();
     trace.attempts = 1;

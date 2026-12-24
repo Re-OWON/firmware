@@ -77,7 +77,13 @@ impl Record {
     /// the record, lane) when the trigger element was written. `ref` is then `start + element`;
     /// else the position after the newest element. The elements
     /// fit the ring.
-    pub fn new(fmt: Fmt, n: u8, start: usize, ch: [&[i8]; 2], trigger: Option<(usize, u8)>) -> Record {
+    pub fn new(
+        fmt: Fmt,
+        n: u8,
+        start: usize,
+        ch: [&[i8]; 2],
+        trigger: Option<(usize, u8)>,
+    ) -> Record {
         let per = fmt.per_elem();
         assert!(ch[0].len() % per == 0 && ch[0].len() > 0, "samples of a record: whole elements");
         if fmt != Fmt::Single {
@@ -99,12 +105,22 @@ impl Record {
             }
             None => (false, 0, length),
         };
-        Record { fmt, n, start: start as u16, length: length as u16, ref_pos: ((start + at) % cap) as u16, triggered, lane, bytes }
+        Record {
+            fmt,
+            n,
+            start: start as u16,
+            length: length as u16,
+            ref_pos: ((start + at) % cap) as u16,
+            triggered,
+            lane,
+            bytes,
+        }
     }
 
     /// Sample `s` of channel `ch` (ring position, per channel, modulo the ring).
     fn sample(&self, s: usize, ch: usize) -> i8 {
-        self.bytes[Self::byte_of(self.fmt, self.n, s, if self.fmt == Fmt::Single { 0 } else { ch })] as i8
+        self.bytes[Self::byte_of(self.fmt, self.n, s, if self.fmt == Fmt::Single { 0 } else { ch })]
+            as i8
     }
 }
 
@@ -288,7 +304,8 @@ impl Take {
             self.status &= !regs::status::STOPPED;
         }
         let runs = self.run != Some(false) && self.stop != Some(true);
-        self.starting = runs.then(|| (written.or(addr::SEQUENCE, 0) & 1 == 1, written.get(addr::RING_LOG2)));
+        self.starting =
+            runs.then(|| (written.or(addr::SEQUENCE, 0) & 1 == 1, written.get(addr::RING_LOG2)));
         if !self.claimed {
             self.start_records();
         }
@@ -318,7 +335,11 @@ impl Take {
             words: written.or(addr::WIN_WORDS, 1),
             zip_m1: written.or(addr::ZIP_M1, 0),
         };
-        assert!((1..=32768).contains(&w.words), "win_words {} outside 1..=32768 (docs/47 7.3)", w.words);
+        assert!(
+            (1..=32768).contains(&w.words),
+            "win_words {} outside 1..=32768 (docs/47 7.3)",
+            w.words
+        );
         self.window = w;
         self.cursor = 0;
     }
@@ -332,15 +353,15 @@ impl Take {
     fn choose(&self, written: &Written) -> Option<Record> {
         match self.kind {
             Request::Live => self.live.clone(),
-            Request::Next if self.no_finish_comes() => {
-                if self.sequence {
-                    self.records.get(written.or(addr::SEG_SEL, 0) as usize)
-                } else {
-                    self.records.last()
-                }
-                .cloned()
+            Request::Next if self.no_finish_comes() => if self.sequence {
+                self.records.get(written.or(addr::SEG_SEL, 0) as usize)
+            } else {
+                self.records.last()
             }
-            Request::Next => (self.records.len() > self.read_upto).then(|| self.records.last().cloned()).flatten(),
+            .cloned(),
+            Request::Next => (self.records.len() > self.read_upto)
+                .then(|| self.records.last().cloned())
+                .flatten(),
         }
     }
 
@@ -354,7 +375,8 @@ impl Take {
             Fmt::Peak => 2 * r.ref_pos as usize,
             Fmt::Single => {
                 let full = 2 * self.window.words as usize >= ring;
-                2 * r.ref_pos as usize + if full && !self.short_full_window { 1 } else { r.lane as usize }
+                2 * r.ref_pos as usize
+                    + if full && !self.short_full_window { 1 } else { r.lane as usize }
             }
         };
         self.first = (trigger as i64 + self.window.offset as i64).rem_euclid(ring as i64) as usize;
@@ -366,7 +388,8 @@ impl Take {
         if self.kind == Request::Next {
             self.read_upto = self.records.len();
         }
-        (self.pending, self.claimed, self.filling, self.granted) = (false, true, true, Some(record));
+        (self.pending, self.claimed, self.filling, self.granted) =
+            (false, true, true, Some(record));
         self.place();
     }
 
@@ -392,7 +415,11 @@ impl Take {
         let at = |s: usize, ch: usize| r.sample((self.first + s) % ring, ch) as u8 as u16;
         let single = r.fmt == Fmt::Single;
         if self.window.zip_m1 == 0 {
-            return if single { at(2 * k, 0) | at(2 * k + 1, 0) << 8 } else { at(k, 0) | at(k, 1) << 8 };
+            return if single {
+                at(2 * k, 0) | at(2 * k + 1, 0) << 8
+            } else {
+                at(k, 0) | at(k, 1) << 8
+            };
         }
         // each group of zip_m1 + 1 samples from the first window sample: maximum, then minimum
         // (signed)
@@ -402,7 +429,11 @@ impl Take {
             let v = (group * ratio..(group + 1) * ratio).map(|s| at(s, ch) as u8 as i8);
             (if min { v.min() } else { v.max() }).expect("a group") as u8 as u16
         };
-        if single { extreme(0, false) | extreme(0, true) << 8 } else { extreme(0, minimum) | extreme(1, minimum) << 8 }
+        if single {
+            extreme(0, false) | extreme(0, true) << 8
+        } else {
+            extreme(0, minimum) | extreme(1, minimum) << 8
+        }
     }
 }
 
@@ -460,7 +491,10 @@ impl Behaviour for Take {
             addr::TAKE_START => granted.map_or(0, |r| r.start),
             addr::TAKE_REF => granted.map_or(0, |r| r.ref_pos | (r.triggered as u16) << 15),
             addr::RECORD_FIFO => {
-                assert!(self.ready && self.claimed, "pop before take_ready on a taken record (docs/47 7.3)");
+                assert!(
+                    self.ready && self.claimed,
+                    "pop before take_ready on a taken record (docs/47 7.3)"
+                );
                 if self.fetched.is_some_and(|n| self.cursor >= n) {
                     self.events |= regs::events::FIFO_UNDERRUN;
                     return Some(Self::NO_WORD);
@@ -479,7 +513,7 @@ impl Behaviour for Take {
 mod tests {
     use super::*;
     use crate::RegFile;
-    use regs::{status, Bus};
+    use regs::{Bus, status};
 
     /// DUAL record of 10 elements, CH1 = -5..4, CH2 = 10 * CH1, trigger element 5, in ring 0 of n =
     /// 1 from element 0.
@@ -500,9 +534,17 @@ mod tests {
         assert_eq!(b.read_row(regs::STATUS), status::STOPPED | status::TAKE_READY);
         let w: Vec<u16> = (0..4).map(|_| b.pop(regs::RECORD_FIFO)).collect();
         // trigger sample 5 -> first sample 3: CH1 -2, -1, 0, 1; CH2 -20, -10, 0, 10
-        let expect = [(-2i8, -20i8), (-1, -10), (0, 0), (1, 10)].map(|(x, y)| x as u8 as u16 | (y as u8 as u16) << 8);
+        let expect = [(-2i8, -20i8), (-1, -10), (0, 0), (1, 10)]
+            .map(|(x, y)| x as u8 as u16 | (y as u8 as u16) << 8);
         assert_eq!(w, expect);
-        assert_eq!((b.read_row(regs::TAKE_LEN), b.read_row(regs::TAKE_START), b.read_raw(regs::addr::TAKE_REF)), (10, 0, 5 | 1 << 15));
+        assert_eq!(
+            (
+                b.read_row(regs::TAKE_LEN),
+                b.read_row(regs::TAKE_START),
+                b.read_raw(regs::addr::TAKE_REF)
+            ),
+            (10, 0, 5 | 1 << 15)
+        );
         b.strobe(regs::CMD_RELEASE);
         assert_eq!(b.read_row(regs::STATUS), status::STOPPED);
         assert_eq!(b.read_row(regs::TAKE_LEN), 10, "keeps its value after the release");
@@ -535,7 +577,7 @@ mod tests {
 mod contract {
     use super::*;
     use crate::RegFile;
-    use regs::{events, status, Bus};
+    use regs::{Bus, events, status};
 
     /// FIFO word of two bytes, first item low.
     fn w(low: i8, high: i8) -> u16 {
@@ -545,7 +587,11 @@ mod contract {
     /// A held file with `records`, window rows set, the take given and status read.
     fn taken(records: Vec<Record>, offset: i16, words: u16, zip_m1: u16) -> RegFile<Take> {
         let mut b = RegFile::with(Take::held(records, 0));
-        (b.set(regs::WIN_OFFSET, offset as u16), b.set(regs::WIN_WORDS, words), b.set(regs::ZIP_M1, zip_m1));
+        (
+            b.set(regs::WIN_OFFSET, offset as u16),
+            b.set(regs::WIN_WORDS, words),
+            b.set(regs::ZIP_M1, zip_m1),
+        );
         b.strobe(regs::CMD_TAKE);
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
         b
@@ -572,7 +618,13 @@ mod contract {
     /// / (7,7,-7): max (9, 7), min (-5, -7).
     #[test]
     fn zip_groups_give_maximum_then_minimum() {
-        let r = Record::new(Fmt::Dual, 1, 0, [&[3, -1, 4, 1, -5, 9], &[0, 2, -2, 7, 7, -7]], Some((0, 0)));
+        let r = Record::new(
+            Fmt::Dual,
+            1,
+            0,
+            [&[3, -1, 4, 1, -5, 9], &[0, 2, -2, 7, 7, -7]],
+            Some((0, 0)),
+        );
         let mut b = taken(vec![r], 0, 4, 2);
         assert_eq!(pops(&mut b, 4), [w(4, 2), w(-1, -2), w(9, 7), w(-5, -7)]);
     }
@@ -584,7 +636,14 @@ mod contract {
     fn no_trigger_counts_from_the_position_after_the_last_element() {
         let r = Record::new(Fmt::Dual, 1, 10, [&[7, 8, 9], &[17, 18, 19]], None);
         let mut b = taken(vec![r], -3, 3, 0);
-        assert_eq!((b.read_raw(regs::addr::TAKE_REF), b.read_row(regs::TAKE_START), b.read_row(regs::TAKE_LEN)), (13, 10, 3));
+        assert_eq!(
+            (
+                b.read_raw(regs::addr::TAKE_REF),
+                b.read_row(regs::TAKE_START),
+                b.read_row(regs::TAKE_LEN)
+            ),
+            (13, 10, 3)
+        );
         assert_eq!(pops(&mut b, 3), [w(7, 17), w(8, 18), w(9, 19)]);
     }
 
@@ -596,7 +655,11 @@ mod contract {
     fn single_with_an_odd_point_count_and_an_odd_start() {
         let mk = || Record::new(Fmt::Single, 1, 0, [&[10, 11, 12, 13, 14, 15], &[]], Some((1, 1)));
         let mut b = taken(vec![mk()], -3, 3, 0);
-        assert_eq!(pops(&mut b, 3), [w(10, 11), w(12, 13), w(14, 15)], "w = 5 would drop the 15 of the last word");
+        assert_eq!(
+            pops(&mut b, 3),
+            [w(10, 11), w(12, 13), w(14, 15)],
+            "w = 5 would drop the 15 of the last word"
+        );
         let mut b = taken(vec![mk()], -2, 3, 0);
         assert_eq!(pops(&mut b, 3), [w(11, 12), w(13, 14), w(15, FILL)]);
     }
@@ -622,7 +685,11 @@ mod contract {
         for lane in [0u8, 1] {
             let mut b = taken(vec![rec(lane)], -4074, 2048, 0);
             let first = pops(&mut b, 1)[0];
-            assert_eq!(first, w(lane as i8, lane as i8 + 1), "lane {lane}: window sample 0 is record sample {lane}");
+            assert_eq!(
+                first,
+                w(lane as i8, lane as i8 + 1),
+                "lane {lane}: window sample 0 is record sample {lane}"
+            );
         }
         for lane in [0u8, 1] {
             let mut t = Take::held(vec![rec(lane)], 0);
@@ -631,7 +698,11 @@ mod contract {
             (b.set(regs::WIN_OFFSET, -4075i16 as u16), b.set(regs::WIN_WORDS, 2048));
             b.strobe(regs::CMD_TAKE);
             b.read_row(regs::STATUS);
-            assert_eq!(pops(&mut b, 1)[0], w(0, 1), "lane {lane}: switch off, first sample 0 whatever the lane");
+            assert_eq!(
+                pops(&mut b, 1)[0],
+                w(0, 1),
+                "lane {lane}: switch off, first sample 0 whatever the lane"
+            );
         }
     }
 
@@ -641,9 +712,16 @@ mod contract {
     /// 1) at the trigger sample.
     #[test]
     fn sequence_record_follows_seg_sel() {
-        let ring = |k: i8| Record::new(Fmt::Dual, 2, 0, [&[10 * k + 1, 5], &[-10 * k - 1, 5]], Some((0, 0)));
+        let ring = |k: i8| {
+            Record::new(Fmt::Dual, 2, 0, [&[10 * k + 1, 5], &[-10 * k - 1, 5]], Some((0, 0)))
+        };
         let mut b = RegFile::with(Take::running());
-        (b.set(regs::SEQUENCE, 1), b.strobe(regs::CMD_ARM), b.set(regs::WIN_WORDS, 1), b.set(regs::SEG_SEL, 3));
+        (
+            b.set(regs::SEQUENCE, 1),
+            b.strobe(regs::CMD_ARM),
+            b.set(regs::WIN_WORDS, 1),
+            b.set(regs::SEG_SEL, 3),
+        );
         (0..3).for_each(|k| b.finish(ring(k)));
         b.held = true;
         b.strobe(regs::CMD_TAKE);
@@ -671,7 +749,7 @@ mod contract {
         b.clear_events(regs::EVENTS, 0xFFFF);
         b.strobe(regs::CMD_TAKE);
         // the grant is only seen at a read: the take is still in WAIT, so this re-window
-                // does nothing
+        // does nothing
         (b.set(regs::WIN_OFFSET, 2), b.strobe(regs::CMD_REWINDOW));
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
         assert_eq!(b.read_events(regs::EVENTS), events::RECORD_READY, "set after the clear");
@@ -679,8 +757,16 @@ mod contract {
         b.set(regs::WIN_OFFSET, 3);
         b.strobe(regs::CMD_REWINDOW);
         b.clear_events(regs::EVENTS, events::RECORD_READY);
-        assert_eq!(b.read_events(regs::EVENTS), events::RECORD_READY, "the re-window's ready sets bit 1 again");
-        assert_eq!(pops(&mut b, 1), [w(4, 14)], "rows of the re-window: offset 3, from the start of the window again");
+        assert_eq!(
+            b.read_events(regs::EVENTS),
+            events::RECORD_READY,
+            "the re-window's ready sets bit 1 again"
+        );
+        assert_eq!(
+            pops(&mut b, 1),
+            [w(4, 14)],
+            "rows of the re-window: offset 3, from the start of the window again"
+        );
     }
 
     /// 7.1: release, arm and run/hold end the take: ready 0, a pop fails; a take then waits for the
@@ -712,12 +798,20 @@ mod contract {
     #[test]
     fn roll_take_waits_for_the_live_record() {
         let mut b = RegFile::with(Take::running());
-        (b.set(regs::ROLL, 1), b.strobe(regs::CMD_ARM), b.set(regs::WIN_OFFSET, -2i16 as u16), b.set(regs::WIN_WORDS, 2));
+        (
+            b.set(regs::ROLL, 1),
+            b.strobe(regs::CMD_ARM),
+            b.set(regs::WIN_OFFSET, -2i16 as u16),
+            b.set(regs::WIN_WORDS, 2),
+        );
         b.strobe(regs::CMD_TAKE);
         assert_eq!(b.read_row(regs::STATUS), 0);
         b.live = Some(Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], None));
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
-        assert_eq!((b.read_raw(regs::addr::TAKE_REF), pops(&mut b, 2)), (3, vec![w(2, 5), w(3, 6)]));
+        assert_eq!(
+            (b.read_raw(regs::addr::TAKE_REF), pops(&mut b, 2)),
+            (3, vec![w(2, 5), w(3, 6)])
+        );
     }
 
     /// One DUAL element with the trigger: CH1 = `v`, CH2 = `-v`.
@@ -731,7 +825,10 @@ mod contract {
     fn sequence_written_without_an_arm_selects_no_ring() {
         let mut b = RegFile::with(Take::held(vec![one(1), one(2)], 0));
         (b.set(regs::SEQUENCE, 1), b.set(regs::SEG_SEL, 0), b.strobe(regs::CMD_TAKE));
-        assert_eq!((b.read_row(regs::STATUS), b.pop(regs::RECORD_FIFO)), (status::TAKE_READY, w(2, -2)));
+        assert_eq!(
+            (b.read_row(regs::STATUS), b.pop(regs::RECORD_FIFO)),
+            (status::TAKE_READY, w(2, -2))
+        );
     }
 
     /// Every record start (arm, run 0 to 1, stop request 1 to 0) ends `held` and makes the finished
@@ -739,7 +836,8 @@ mod contract {
     /// starts nothing.
     #[test]
     fn a_record_start_leaves_no_old_record_to_take() {
-        let starts: [&[(regs::Setting, u16)]; 2] = [&[(regs::RUN, 0), (regs::RUN, 1)], &[(regs::STOP_REQ, 1), (regs::STOP_REQ, 0)]];
+        let starts: [&[(regs::Setting, u16)]; 2] =
+            [&[(regs::RUN, 0), (regs::RUN, 1)], &[(regs::STOP_REQ, 1), (regs::STOP_REQ, 0)]];
         for start in [None, Some(starts[0]), Some(starts[1])] {
             let mut b = RegFile::with(Take::held(vec![one(1)], status::STOPPED));
             match start {
@@ -749,19 +847,30 @@ mod contract {
             b.strobe(regs::CMD_TAKE);
             assert_eq!(b.read_row(regs::STATUS), 0, "{start:?}");
             b.finish(one(2));
-            assert_eq!((b.read_row(regs::STATUS), b.pop(regs::RECORD_FIFO)), (status::TAKE_READY, w(2, -2)), "{start:?}");
+            assert_eq!(
+                (b.read_row(regs::STATUS), b.pop(regs::RECORD_FIFO)),
+                (status::TAKE_READY, w(2, -2)),
+                "{start:?}"
+            );
         }
         let mut b = RegFile::with(Take::running());
         (b.set(regs::RUN, 1), b.finish(one(3)));
         (b.set(regs::RUN, 1), b.set(regs::STOP_REQ, 0), b.strobe(regs::CMD_TAKE));
-        assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY, "no edge: the record is still unread");
+        assert_eq!(
+            b.read_row(regs::STATUS),
+            status::TAKE_READY,
+            "no edge: the record is still unread"
+        );
     }
 
     /// A read that outruns the fetch: event bit 3, and the word is still there when the fetch has
     /// delivered it.
     #[test]
     fn a_pop_of_the_empty_fifo_is_an_underrun() {
-        let mut t = Take::held(vec![Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], Some((0, 0)))], 0);
+        let mut t = Take::held(
+            vec![Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], Some((0, 0)))],
+            0,
+        );
         t.fetched = Some(1);
         let mut b = RegFile::with(t);
         (b.set(regs::WIN_WORDS, 2), b.strobe(regs::CMD_TAKE));
@@ -801,7 +910,7 @@ mod contract {
 mod replay {
     use super::*;
     use crate::RegFile;
-    use regs::{events, status, Bus};
+    use regs::{Bus, events, status};
     use std::string::String;
 
     /// Byte of lane `lane` of the element with index `idx`, as the script's `value`.
@@ -821,11 +930,19 @@ mod replay {
             (0..length).flat_map(|k| (0..per).map(move |i| value(elem(k), ch * per + i))).collect()
         };
         let second = if fmt == Fmt::Single { Vec::new() } else { channel(1) };
-        Record::new(fmt, n as u8, first as usize % Record::capacity(fmt, n as u8), [&channel(0), &second], trigger)
+        Record::new(
+            fmt,
+            n as u8,
+            first as usize % Record::capacity(fmt, n as u8),
+            [&channel(0), &second],
+            trigger,
+        )
     }
 
     fn address(row: &str) -> u8 {
-        (0..=255).find(|&a| regs::ROW_KIND[a as usize].is_some_and(|(name, _)| name == row)).expect("a row of the register map")
+        (0..=255)
+            .find(|&a| regs::ROW_KIND[a as usize].is_some_and(|(name, _)| name == row))
+            .expect("a row of the register map")
     }
 
     /// Replays the file; the first difference ends a case. Returns the number of cases and the
@@ -843,7 +960,8 @@ mod replay {
             if skip {
                 continue;
             }
-            let numbers = || rest.split(' ').map(|v| v.parse::<i64>().expect("a number")).collect::<Vec<_>>();
+            let numbers =
+                || rest.split(' ').map(|v| v.parse::<i64>().expect("a number")).collect::<Vec<_>>();
             let difference = match word {
                 "w" => {
                     let (row, v) = rest.split_once(' ').expect("row and value");
@@ -852,7 +970,13 @@ mod replay {
                 }
                 "finish" => {
                     let v = numbers();
-                    b.finish(record(v[0], v[1], v[2], v[3], (v[4] >= 0).then_some((v[4] as usize, v[5] as u8))));
+                    b.finish(record(
+                        v[0],
+                        v[1],
+                        v[2],
+                        v[3],
+                        (v[4] >= 0).then_some((v[4] as usize, v[5] as u8)),
+                    ));
                     None
                 }
                 "live" => {
@@ -874,9 +998,11 @@ mod replay {
                 }
                 "=" => {
                     let ready = b.read_row(regs::STATUS) & status::TAKE_READY != 0;
-                    let seen = b.read_events(regs::EVENTS) & (events::RECORD_READY | events::FIFO_UNDERRUN);
+                    let seen = b.read_events(regs::EVENTS)
+                        & (events::RECORD_READY | events::FIFO_UNDERRUN);
                     b.clear_events(regs::EVENTS, seen);
-                    let rows = [addr::TAKE_LEN, addr::TAKE_START, addr::TAKE_REF].map(|row| b.read_raw(row) as i64);
+                    let rows = [addr::TAKE_LEN, addr::TAKE_START, addr::TAKE_REF]
+                        .map(|row| b.read_raw(row) as i64);
                     let read = [ready as i64, seen as i64, rows[0], rows[1], rows[2]];
                     (read[..] != numbers()[..]).then(|| format!("read {read:?}"))
                 }
@@ -906,6 +1032,11 @@ mod replay {
     #[test]
     fn the_take_model_reads_what_the_record_model_reads() {
         let (cases, bad) = replay(include_str!("../../testdata/take_vectors.txt"));
-        assert!(cases > 0 && bad.is_empty(), "{} of {cases} cases differ:\n{}", bad.len(), bad.join("\n"));
+        assert!(
+            cases > 0 && bad.is_empty(),
+            "{} of {cases} cases differ:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
     }
 }

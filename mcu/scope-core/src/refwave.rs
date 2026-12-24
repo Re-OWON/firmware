@@ -23,7 +23,6 @@ use crate::fe::{RANGE_MAX, RANGE_MIN};
 
 use crate::spans::{Span, Y_BOTTOM, Y_TOP};
 
-
 /// REF slots R1..R4.
 pub const SLOTS: usize = 4;
 
@@ -74,7 +73,9 @@ pub struct Info {
 
 impl Info {
     fn valid(&self) -> bool {
-        self.source <= 1 && (RANGE_MIN..=RANGE_MAX).contains(&self.range) && (self.tb as usize) < crate::acq::TIMEBASES
+        self.source <= 1
+            && (RANGE_MIN..=RANGE_MAX).contains(&self.range)
+            && (self.tb as usize) < crate::acq::TIMEBASES
             && self.probe < PROBES
     }
 }
@@ -116,7 +117,8 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     out.fill(0xFF);
     out[0..4].copy_from_slice(&MAGIC);
     out[4..6].copy_from_slice(&VERSION.to_le_bytes());
-    (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) = (info.source, info.range, info.tb, info.probe);
+    (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
+        (info.source, info.range, info.tb, info.probe);
     for c in 0..COLS {
         let w = spans.get(c).map_or(EMPTY_WORD, |&s| word(s));
         out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
@@ -155,7 +157,8 @@ pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
         return Err(Stale::OtherFormat);
     }
     let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb: b[TB_AT], probe: b[PROBE_AT] };
-    let ok = u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]]) == crc(&b[..CRC_AT])
+    let ok = u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]])
+        == crc(&b[..CRC_AT])
         && info.valid()
         && words(b).all(word_ok);
     if ok { Ok(info) } else { Err(Stale::Lost) }
@@ -185,7 +188,13 @@ mod tests {
 
     fn spans() -> Vec<Span> {
         (0..COLS)
-            .map(|c| if c % 7 == 0 { EMPTY } else { Span { top: (c % 100) as i8, bottom: (c % 100) as i8 - 100 } })
+            .map(|c| {
+                if c % 7 == 0 {
+                    EMPTY
+                } else {
+                    Span { top: (c % 100) as i8, bottom: (c % 100) as i8 - 100 }
+                }
+            })
             .collect()
     }
 
@@ -242,7 +251,11 @@ mod tests {
         assert_eq!(resealed(&|b| b[PROBE_AT] = 6), None, "probe");
         // a word below the plot (bottom -101), above it (top 100), upside down (bottom > top, not EMPTY)
         for bad in [(27u16 << 8) | 27, (228 << 8) | 100, (100 << 8) | 101] {
-            assert_eq!(resealed(&|b| b[WORDS_AT + 20..WORDS_AT + 22].copy_from_slice(&bad.to_le_bytes())), None, "word {bad:04x}");
+            assert_eq!(
+                resealed(&|b| b[WORDS_AT + 20..WORDS_AT + 22].copy_from_slice(&bad.to_le_bytes())),
+                None,
+                "word {bad:04x}"
+            );
         }
         assert_eq!(resealed(&|_| {}), Some(info()), "resealing alone keeps it valid");
         let mut b = good;
@@ -265,5 +278,4 @@ mod tests {
         assert!(!encode(&Info { tb: 200, ..info() }, &spans(), &mut b));
         assert!(!encode(&info(), &[Span { top: 100, bottom: 0 }], &mut b));
     }
-
 }

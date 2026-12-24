@@ -1,15 +1,15 @@
 //! The bus sequences of `scope_core::start` (the model and the pure parts are there; re-exported here).
 pub use scope_core::start::*;
 
-use crate::fe::WriteFe;
 use crate::WriteRegs;
+use crate::fe::WriteFe;
 use crate::fe::{self, Cal};
 
-use crate::window::{take_window, Place, Window};
+use crate::window::{Place, Window, take_window};
 
 use crate::acquire::RecordView;
 
-use crate::{regs, Bus};
+use crate::{Bus, regs};
 
 /// A held record (roll review): stopped by the RUN/STOP key (`stopped`), or a finished Single or
 /// segment sequence (`stops_by_itself`, the recorder holds after the last segment), and the FPGA
@@ -25,21 +25,41 @@ pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
 /// Take the shown record for a read-out (SCPI CHn?, CSV save; the caller wrote the window): the roll flag comes from
 /// `setup` as `start` writes it. A held roll record is taken; a triggered hold with no finished record answers false at
 /// once.
-pub fn take_record<B: Bus>(bus: &mut B, setup: &Setup, claim: &mut crate::readout::Claim<'_>) -> bool {
+pub fn take_record<B: Bus>(
+    bus: &mut B,
+    setup: &Setup,
+    claim: &mut crate::readout::Claim<'_>,
+) -> bool {
     crate::window::take_record(bus, setup.roll(), claim)
 }
 
 /// Screen read-out take (SCPI `:DATa:WAVe:SCReen:CHn?`, fw instrument.rs) of the shown record of `setup` (`stopped` =
 /// RUN/STOP held): the take window of its display window (`display_window`: h-pos and roll included; INTERP = the
 /// PASS source), placed at `Setup::place`, then `take_record`. False = no take.
-pub fn screen_take<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, claim: &mut crate::readout::Claim<'_>) -> bool {
-    crate::window::screen_take(bus, &take_window(&display_window(setup, rec)), setup.place(), setup.roll(), claim)
+pub fn screen_take<B: Bus>(
+    bus: &mut B,
+    setup: &Setup,
+    rec: &RecordView,
+    claim: &mut crate::readout::Claim<'_>,
+) -> bool {
+    crate::window::screen_take(
+        bus,
+        &take_window(&display_window(setup, rec)),
+        setup.place(),
+        setup.roll(),
+        claim,
+    )
 }
 
 /// The written part of the READY screen take (a held roll record: all 600 points, nothing read). None = the record has
 /// no trigger and its window was placed again (`take::placed_part`): wait for READY once more. `at` = `Setup::place`
 /// at the take.
-pub fn screen_part<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, at: &mut Place) -> Option<Partial> {
+pub fn screen_part<B: Bus>(
+    bus: &mut B,
+    setup: &Setup,
+    rec: &RecordView,
+    at: &mut Place,
+) -> Option<Partial> {
     let roll = setup.roll();
     if roll && rec.stopped {
         return Some(Partial::Whole);
@@ -52,11 +72,29 @@ pub fn screen_part<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, at: &mu
 /// SCPI length header is known before the data; `emit` gets the codes (`window::screen_points_cut`), then the record is
 /// released.
 #[allow(clippy::too_many_arguments)]
-pub fn screen_readout<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, part: Partial, ch: usize, begin: impl FnOnce(usize), emit: impl FnMut(i8)) {
+pub fn screen_readout<B: Bus>(
+    bus: &mut B,
+    setup: &Setup,
+    rec: &RecordView,
+    part: Partial,
+    ch: usize,
+    begin: impl FnOnce(usize),
+    emit: impl FnMut(i8),
+) {
     let (skip, tail) = screen_cut(setup, rec, part);
     begin(crate::window::SCREEN_POINTS - skip - tail);
     let (single, record) = (setup.place().single, part.samples(&setup.acq()));
-    crate::window::screen_points_cut(bus, ch, single, &display_window(setup, rec), record, crate::window::SCREEN_POINTS, skip, tail, emit);
+    crate::window::screen_points_cut(
+        bus,
+        ch,
+        single,
+        &display_window(setup, rec),
+        record,
+        crate::window::SCREEN_POINTS,
+        skip,
+        tail,
+        emit,
+    );
 }
 
 /// Write `setup` (calibrated by `cal`) and start the acquisition.
@@ -206,7 +244,8 @@ pub fn pan(shown: &Setup, user: &mut Setup, held: bool, rec: &RecordView) -> Opt
         let (lo, hi) = Window::pan_range_ps(&acq);
         user.h_pos_ps = user.h_pos_ps.clamp(lo, hi);
     }
-    let next = Setup { rec_split: (user.acq().split != acq.split).then_some(acq.split).into(), ..*user };
+    let next =
+        Setup { rec_split: (user.acq().split != acq.split).then_some(acq.split).into(), ..*user };
     Some(next)
 }
 
@@ -232,7 +271,15 @@ impl<'r> ScreenWait<'r> {
     /// the PASS source the MCU interpolates; h-pos and roll as displayed) for the query of channel `ch`. None running, or
     /// a hold with no record (FPGA stopped and no DONE record): nothing taken (the display window back),
     /// the next `poll` ends with NoRecord at once, no READY deadline.
-    pub fn start<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>, rec: RecordView, ms: u32, ch: usize, readout: &'r crate::readout::ReadOut) {
+    pub fn start<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        setup: Option<&Setup>,
+        rec: RecordView,
+        ms: u32,
+        ch: usize,
+        readout: &'r crate::readout::ReadOut,
+    ) {
         self.abort(bus);
         if let (Some(s), Some(mut claim)) = (setup, readout.claim(crate::readout::Holder::Screen)) {
             if screen_take(bus, s, &rec, &mut claim) {
@@ -250,7 +297,13 @@ impl<'r> ScreenWait<'r> {
     /// Wait). None = still waiting.
     /// The codes borrow the Screen claim's buffer (`self.claim`) until the reply is written
     /// (`reply_done`).
-    pub fn poll<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>, rec: RecordView, ms: u32) -> Option<Option<&[i8]>> {
+    pub fn poll<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        setup: Option<&Setup>,
+        rec: RecordView,
+        ms: u32,
+    ) -> Option<Option<&[i8]>> {
         let Some((s, gen, since, ch)) = self.taken else { return Some(None) };
         let same = same_record(&s, gen, setup, rec.gen);
         if same && crate::window::ready(bus) {
@@ -284,13 +337,28 @@ impl<'r> ScreenWait<'r> {
 
 /// The READY record of channel `ch` of the shown acquisition `setup` as its screen codes into the claim's window-code
 /// buffer, released (`screen_readout`); returns their count.
-fn pop_codes<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, part: Partial, ch: usize, claim: &mut crate::readout::Claim<'_>) -> usize {
+fn pop_codes<B: Bus>(
+    bus: &mut B,
+    setup: &Setup,
+    rec: &RecordView,
+    part: Partial,
+    ch: usize,
+    claim: &mut crate::readout::Claim<'_>,
+) -> usize {
     let codes = claim.codes();
     let mut count = 0;
-    screen_readout(bus, setup, rec, part, ch, |_| {}, |code| {
-        codes[count] = code;
-        count += 1;
-    });
+    screen_readout(
+        bus,
+        setup,
+        rec,
+        part,
+        ch,
+        |_| {},
+        |code| {
+            codes[count] = code;
+            count += 1;
+        },
+    );
     count
 }
 
@@ -307,7 +375,11 @@ mod tests {
         fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
             assert_eq!(reg, regs::addr::RECORD_FIFO, "the read-out pops the FIFO only");
             let code = |p: usize| if self.stale_point[p] { 100u16 } else { 1 };
-            let word = if self.single { code(2 * self.pops) | code(2 * self.pops + 1) << 8 } else { code(self.pops) };
+            let word = if self.single {
+                code(2 * self.pops) | code(2 * self.pops + 1) << 8
+            } else {
+                code(self.pops)
+            };
             self.pops += 1;
             Some(word)
         }
@@ -346,7 +418,11 @@ mod tests {
         /// finish; a roll record never finishes, so it does not hold `stopped` back.
         fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
             assert_eq!(reg, regs::addr::STATUS);
-            let stopped = if self.stop_req && (!self.filling || self.roll) { regs::status::STOPPED } else { 0 };
+            let stopped = if self.stop_req && (!self.filling || self.roll) {
+                regs::status::STOPPED
+            } else {
+                0
+            };
             Some(stopped | if self.done_any { regs::status::DONE_ANY } else { 0 })
         }
     }
@@ -357,7 +433,15 @@ mod tests {
         let roll = Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
         for (setup, taken) in [(roll, true), (Setup { tb: acq::ROLL_FROM_TB - 1, ..roll }, false)] {
             let mut bus = RegFile::with(Status::ready(regs::status::STOPPED));
-            assert_eq!(take_record(&mut bus, &setup, &mut crate::readout::test_claim(crate::readout::Holder::Console)), taken, "{setup:?}");
+            assert_eq!(
+                take_record(
+                    &mut bus,
+                    &setup,
+                    &mut crate::readout::test_claim(crate::readout::Holder::Console)
+                ),
+                taken,
+                "{setup:?}"
+            );
             assert_eq!(bus.writes_to(regs::addr::CMD_TAKE) > 0, taken, "{setup:?}");
         }
     }
@@ -374,7 +458,9 @@ mod tests {
         assert!(!slot.acq().deep() && !slot.roll());
         assert!(deep.acq().deep() && !deep.roll());
         assert!(roll.roll());
-        for (setup, abandons, held_first_read) in [(slot, true, true), (deep, false, true), (roll, false, true)] {
+        for (setup, abandons, held_first_read) in
+            [(slot, true, true), (deep, false, true), (roll, false, true)]
+        {
             let mut bus = RegFile::with(Recorder::new());
             bus.deep = setup.acq().deep();
             start(&mut bus, &cal, &setup);
@@ -383,20 +469,32 @@ mod tests {
             } else {
                 bus.fill_triggered();
             }
-            assert!(!held(&RecordView::RUNNING, &setup, bus.read_row(regs::STATUS)), "{setup:?}: running");
+            assert!(
+                !held(&RecordView::RUNNING, &setup, bus.read_row(regs::STATUS)),
+                "{setup:?}: running"
+            );
             assert_eq!(stop_abandons(&setup), abandons, "{setup:?}");
             stop(&mut bus, &setup);
             // one display pass = one status read
             let status = bus.read_row(regs::STATUS);
             assert_eq!(held(&RecordView::STOPPED, &setup, status), held_first_read, "{setup:?}");
             if bus.deep {
-                assert!(status & regs::status::DONE_ANY != 0, "deep: the cut record is DONE on the first status read");
+                assert!(
+                    status & regs::status::DONE_ANY != 0,
+                    "deep: the cut record is DONE on the first status read"
+                );
                 assert!(!bus.filling, "deep: the record in flight ended at the stop request");
             }
             bus.filling = false; // the record in flight ended
-            assert!(held(&RecordView::STOPPED, &setup, bus.read_row(regs::STATUS)), "{setup:?}: idle");
+            assert!(
+                held(&RecordView::STOPPED, &setup, bus.read_row(regs::STATUS)),
+                "{setup:?}: idle"
+            );
             // without the key (AUTO / Normal) a stopped status alone is no hold
-            assert!(!held(&RecordView::RUNNING, &setup, bus.read_row(regs::STATUS)), "{setup:?}: key not pressed");
+            assert!(
+                !held(&RecordView::RUNNING, &setup, bus.read_row(regs::STATUS)),
+                "{setup:?}: key not pressed"
+            );
         }
         // the roll keeps its frozen scan record through the stop (the abandon form would lose it)
         let mut bus = RegFile::with(Recorder::new());
@@ -434,10 +532,17 @@ mod tests {
             (regs::addr::XY_OFF_CH1, regs::addr::XY_SCALE_CH1, regs::addr::XY_POS_CH1),
             (regs::addr::XY_OFF_CH2, regs::addr::XY_SCALE_CH2, regs::addr::XY_POS_CH2),
         ] {
-            assert_eq!((last(&bus, off), last(&bus, scale), last(&bus, pos)), (Some(0), Some(0x400), Some(0)));
+            assert_eq!(
+                (last(&bus, off), last(&bus, scale), last(&bus, pos)),
+                (Some(0), Some(0x400), Some(0))
+            );
         }
         let at = |r: u8| bus.writes().iter().position(|w| w.0 == r).unwrap();
-        assert!(at(regs::addr::XY_POS_CH2) < at(regs::addr::XY_ON) && at(regs::addr::XY_ON) < at(regs::addr::RUN), "rows, then xy_on, then run");
+        assert!(
+            at(regs::addr::XY_POS_CH2) < at(regs::addr::XY_ON)
+                && at(regs::addr::XY_ON) < at(regs::addr::RUN),
+            "rows, then xy_on, then run"
+        );
     }
 
     #[test]
@@ -446,25 +551,63 @@ mod tests {
         let setup = Setup::default();
         let mut bus = RegFile::default();
         start(&mut bus, &cal, &setup);
-        let pos = |r: u8| bus.writes().iter().position(|w| w.0 == r).unwrap_or_else(|| panic!("reg {r:#04x} not written"));
+        let pos = |r: u8| {
+            bus.writes()
+                .iter()
+                .position(|w| w.0 == r)
+                .unwrap_or_else(|| panic!("reg {r:#04x} not written"))
+        };
         // Every block written, in block order.
-        let order = [regs::addr::FE_CH1, regs::addr::GAIN_A, regs::addr::CH_ENABLE, regs::addr::RING_LOG2, regs::addr::PRE, regs::addr::POST,
-            regs::addr::TRIG_HI_CH1, regs::addr::TRIG_SWEEP, regs::addr::XY_SCALE_CH1, regs::addr::XY_ON];
+        let order = [
+            regs::addr::FE_CH1,
+            regs::addr::GAIN_A,
+            regs::addr::CH_ENABLE,
+            regs::addr::RING_LOG2,
+            regs::addr::PRE,
+            regs::addr::POST,
+            regs::addr::TRIG_HI_CH1,
+            regs::addr::TRIG_SWEEP,
+            regs::addr::XY_SCALE_CH1,
+            regs::addr::XY_ON,
+        ];
         for w in order.windows(2) {
             assert!(pos(w[0]) < pos(w[1]), "{:#04x} before {:#04x}", w[0], w[1]);
         }
         // No generator register touched: a restart keeps the output (generator block 0x80..0x8F).
         for (r, _) in bus.writes() {
-            assert!(!(regs::addr::GEN_ON..=regs::addr::GEN_OFFSET).contains(&r), "start wrote gen reg {:#04x}", r);
+            assert!(
+                !(regs::addr::GEN_ON..=regs::addr::GEN_OFFSET).contains(&r),
+                "start wrote gen reg {:#04x}",
+                r
+            );
         }
         // No window: every take writes its own (window::write); a start writes no window row and takes nothing.
-        for r in [regs::addr::ZIP_M1, regs::addr::WIN_OFFSET, regs::addr::WIN_WORDS, regs::addr::CMD_TAKE, regs::addr::CMD_REWINDOW] {
-            assert_eq!(bus.writes().iter().filter(|w| w.0 == r).count(), 0, "start wrote row {r:#04x}");
+        for r in [
+            regs::addr::ZIP_M1,
+            regs::addr::WIN_OFFSET,
+            regs::addr::WIN_WORDS,
+            regs::addr::CMD_TAKE,
+            regs::addr::CMD_REWINDOW,
+        ] {
+            assert_eq!(
+                bus.writes().iter().filter(|w| w.0 == r).count(),
+                0,
+                "start wrote row {r:#04x}"
+            );
         }
         // Run sequence last: ROLL 0, STOP_REQ 0, RUN 1, the run/hold strobe, CMD_ARM.
         let w = bus.writes();
         let n = w.len();
-        assert_eq!(w[n - 5..], [(regs::addr::ROLL, 0), (regs::addr::STOP_REQ, 0), (regs::addr::RUN, 1), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::CMD_ARM, 0)]);
+        assert_eq!(
+            w[n - 5..],
+            [
+                (regs::addr::ROLL, 0),
+                (regs::addr::STOP_REQ, 0),
+                (regs::addr::RUN, 1),
+                (regs::addr::CMD_RUN_HOLD, 0),
+                (regs::addr::CMD_ARM, 0)
+            ]
+        );
         // Each register of the run sequence only there.
         for r in [regs::addr::RUN, regs::addr::CMD_ARM, regs::addr::STOP_REQ] {
             assert_eq!(bus.writes().iter().filter(|w| w.0 == r).count(), 1);
@@ -485,10 +628,19 @@ mod tests {
         // display_window: stopped roll at h_pos 0 = the running picture (no jump at STOP); h_pos pans to older samples.
         let acq = roll.acq();
         assert_eq!(display_window(&roll, &RecordView::STOPPED), Window::roll(&acq));
-        let older = display_window(&Setup { h_pos_ps: 3_000_000_000, ..roll }, &RecordView::STOPPED);
+        let older =
+            display_window(&Setup { h_pos_ps: 3_000_000_000, ..roll }, &RecordView::STOPPED);
         assert!(older.win_start < Window::roll(&acq).win_start && older.first() >= 0, "{older:?}");
-        assert_eq!(display_window(&Setup { h_pos_ps: -3_000_000_000, ..roll }, &RecordView::STOPPED), Window::roll(&acq), "no newer than newest");
-        assert_eq!(display_window(&setup, &RecordView::STOPPED), Window::at(&setup.acq(), setup.h_pos_ps), "triggered unchanged");
+        assert_eq!(
+            display_window(&Setup { h_pos_ps: -3_000_000_000, ..roll }, &RecordView::STOPPED),
+            Window::roll(&acq),
+            "no newer than newest"
+        );
+        assert_eq!(
+            display_window(&setup, &RecordView::STOPPED),
+            Window::at(&setup.acq(), setup.h_pos_ps),
+            "triggered unchanged"
+        );
         // Image save in roll writes no STOP_REQ (the fw stops only when shot_stops); triggered still stops.
         for (s, stops) in [(roll, false), (setup, true)] {
             let mut bus = RegFile::default();
@@ -523,7 +675,11 @@ mod tests {
                         if shot_stops(&s) {
                             stop(&mut bus, &s);
                         }
-                        assert_eq!(bus.writes().iter().any(|w| w.0 == regs::addr::STOP_REQ), want, "{s:?}");
+                        assert_eq!(
+                            bus.writes().iter().any(|w| w.0 == regs::addr::STOP_REQ),
+                            want,
+                            "{s:?}"
+                        );
                         deep_seen += a.deep() as u32;
                     }
                 }
@@ -537,16 +693,36 @@ mod tests {
         // slot mode, triggered: the abandon form
         let mut bus = RegFile::default();
         stop(&mut bus, &Setup::default());
-        assert_eq!(bus.writes(), [(regs::addr::RUN, 0), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::STOP_REQ, 1)], "hold first, then the stop request");
+        assert_eq!(
+            bus.writes(),
+            [(regs::addr::RUN, 0), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::STOP_REQ, 1)],
+            "hold first, then the stop request"
+        );
         // deep mode and roll: the stop request first (the deep record is cut as far as written / the scan record freezes)
-        for setup in [Setup { depth: Depth::K32, ..Setup::default() }, Setup { tb: acq::ROLL_FROM_TB, ..Setup::default() }] {
+        for setup in [
+            Setup { depth: Depth::K32, ..Setup::default() },
+            Setup { tb: acq::ROLL_FROM_TB, ..Setup::default() },
+        ] {
             let mut bus = RegFile::default();
             stop(&mut bus, &setup);
-            assert_eq!(bus.writes(), [(regs::addr::STOP_REQ, 1), (regs::addr::RUN, 0), (regs::addr::CMD_RUN_HOLD, 0)], "stop request before the hold: {setup:?}");
+            assert_eq!(
+                bus.writes(),
+                [(regs::addr::STOP_REQ, 1), (regs::addr::RUN, 0), (regs::addr::CMD_RUN_HOLD, 0)],
+                "stop request before the hold: {setup:?}"
+            );
         }
         let mut bus = RegFile::default();
         resume(&mut bus);
-        assert_eq!(bus.writes(), [(regs::addr::RUN, 1), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::STOP_REQ, 0), (regs::addr::CMD_ARM, 0)], "run, release, arm");
+        assert_eq!(
+            bus.writes(),
+            [
+                (regs::addr::RUN, 1),
+                (regs::addr::CMD_RUN_HOLD, 0),
+                (regs::addr::STOP_REQ, 0),
+                (regs::addr::CMD_ARM, 0)
+            ],
+            "run, release, arm"
+        );
     }
 
     /// K4 (200 us/div, both channels, 250 samples/div, 12 divisions = 3000 samples = ZIP 10 over 300 columns; pan range +-2 div). STOP with the trigger at
@@ -567,7 +743,8 @@ mod tests {
         assert_eq!((rec.split, rec.trig_sample(), r.pre, r.post), (750, 2750, 2750, 1249));
         let mut bus = RegFile::default();
         start(&mut bus, &cal, &user0);
-        let pre_row = |bus: &RegFile| bus.writes().iter().rev().find(|w| w.0 == regs::addr::PRE).map(|w| w.1);
+        let pre_row =
+            |bus: &RegFile| bus.writes().iter().rev().find(|w| w.0 == regs::addr::PRE).map(|w| w.1);
         assert_eq!(pre_row(&bus), Some(2750), "start writes the record shape of the split");
         stop(&mut bus, &user0);
         // h_pos across the pan limit on the held record
@@ -576,24 +753,57 @@ mod tests {
         assert_eq!(user.h_pos_ps, div, "h_pos clamps to the held record's range (+1 div)");
         assert_eq!(Window::pan_range_ps(&rec), (div, 5 * div));
         assert_eq!((shown.rec_split.get(), shown.h_pos_ps), (Some(750), div));
-        assert_eq!(shown.acq().trig_sample(), rec.trig_sample(), "the held record's trigger sample");
+        assert_eq!(
+            shown.acq().trig_sample(),
+            rec.trig_sample(),
+            "the held record's trigger sample"
+        );
         let w = display_window(&shown, &RecordView::STOPPED);
         assert!(w.first() >= 0 && w.first() + w.span() as i32 <= 4000, "{w:?}");
-        assert_eq!(rec.trig_sample() - w.first() - w.half_span() as i32, 250, "trigger 1 div right of the centre");
+        assert_eq!(
+            rec.trig_sample() - w.first() - w.half_span() as i32,
+            250,
+            "trigger 1 div right of the centre"
+        );
         // RUN: the new split, the record shape rows before CMD_ARM
         let mut shown = shown;
         let mut bus = RegFile::default();
         resume_setup(&mut bus, &mut shown);
         assert_eq!(shown, user, "the shown setup = the user's (no held split)");
-        assert_eq!((user.acq().split, user.acq().regs().pre, user.acq().regs().post), (0, 2000, 1999));
-        let at = |r: u8, v: u16| bus.writes().iter().position(|&w| w == (r, v)).unwrap_or_else(|| panic!("{r:#04x} = {v}: {:?}", bus.writes()));
-        let order = [at(regs::addr::PRE, 2000), at(regs::addr::POST, 1999), at(regs::addr::CMD_ARM, 0)];
+        assert_eq!(
+            (user.acq().split, user.acq().regs().pre, user.acq().regs().post),
+            (0, 2000, 1999)
+        );
+        let at = |r: u8, v: u16| {
+            bus.writes()
+                .iter()
+                .position(|&w| w == (r, v))
+                .unwrap_or_else(|| panic!("{r:#04x} = {v}: {:?}", bus.writes()))
+        };
+        let order =
+            [at(regs::addr::PRE, 2000), at(regs::addr::POST, 1999), at(regs::addr::CMD_ARM, 0)];
         assert!(order.windows(2).all(|p| p[0] < p[1]), "{order:?}");
-        assert_eq!(bus.writes()[bus.writes().len() - 4..], [(regs::addr::RUN, 1), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::STOP_REQ, 0), (regs::addr::CMD_ARM, 0)]);
+        assert_eq!(
+            bus.writes()[bus.writes().len() - 4..],
+            [
+                (regs::addr::RUN, 1),
+                (regs::addr::CMD_RUN_HOLD, 0),
+                (regs::addr::STOP_REQ, 0),
+                (regs::addr::CMD_ARM, 0)
+            ]
+        );
         // RUN without a held split = resume
         let mut bus = RegFile::default();
         resume_setup(&mut bus, &mut shown);
-        assert_eq!(bus.writes(), [(regs::addr::RUN, 1), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::STOP_REQ, 0), (regs::addr::CMD_ARM, 0)]);
+        assert_eq!(
+            bus.writes(),
+            [
+                (regs::addr::RUN, 1),
+                (regs::addr::CMD_RUN_HOLD, 0),
+                (regs::addr::STOP_REQ, 0),
+                (regs::addr::CMD_ARM, 0)
+            ]
+        );
         // running: the caller restarts (the split follows h_pos); a running roll ignores h_pos
         let mut moved = Setup { h_pos_ps: 5 * div, ..user };
         assert_eq!(pan(&user, &mut moved, false, &RecordView::RUNNING), None);
@@ -626,12 +836,24 @@ mod tests {
     fn screen_readout_of_a_running_roll_is_the_written_part() {
         use crate::acq::{Depth, ROLL_FROM_TB};
         let readout = |setup: &Setup, rec: &RecordView, take_len: u16, stale: &[bool]| {
-            let mut bus = RegFile::with(RollRecord { stale_point: stale.to_vec(), single: setup.place().single, pops: 0 });
-            let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());
-            screen_readout(&mut bus, setup, rec, crate::take::Partial::Roll { take_len }, 0, |n| announced.set(Some(n)), |c| {
-                assert!(announced.get().is_some(), "the count comes before the first code");
-                codes.push(c)
+            let mut bus = RegFile::with(RollRecord {
+                stale_point: stale.to_vec(),
+                single: setup.place().single,
+                pops: 0,
             });
+            let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());
+            screen_readout(
+                &mut bus,
+                setup,
+                rec,
+                crate::take::Partial::Roll { take_len },
+                0,
+                |n| announced.set(Some(n)),
+                |c| {
+                    assert!(announced.get().is_some(), "the count comes before the first code");
+                    codes.push(c)
+                },
+            );
             (announced.get().expect("count announced"), codes)
         };
         for depth in [Depth::K4, Depth::K32, Depth::K64] {
@@ -646,16 +868,22 @@ mod tests {
             for take_len in [0u16, 1, 100, 1000, 0x4000, 0xFFFF] {
                 let stale = full - acq.roll_filled(take_len) as i64 - win.first() as i64;
                 // a SINGLE word holds two points: one more word than points when the count is odd
-                let stale_point: std::vec::Vec<bool> = (0..n as i64 + 1).map(|p| p * span < stale.clamp(0, span) * n as i64).collect();
+                let stale_point: std::vec::Vec<bool> =
+                    (0..n as i64 + 1).map(|p| p * span < stale.clamp(0, span) * n as i64).collect();
                 let (count, codes) = readout(&setup, &RecordView::RUNNING, take_len, &stale_point);
                 assert_eq!(codes.len(), count, "{depth:?} take_len {take_len}");
                 assert!(!codes.contains(&100), "{depth:?} take_len {take_len}: stale code emitted");
                 assert!(codes.iter().all(|&c| c == 1), "{depth:?} take_len {take_len}");
                 let part = crate::take::Partial::Roll { take_len };
-                assert_eq!(screen_cut(&setup, &RecordView::RUNNING, part), (crate::window::SCREEN_POINTS - count, 0));
+                assert_eq!(
+                    screen_cut(&setup, &RecordView::RUNNING, part),
+                    (crate::window::SCREEN_POINTS - count, 0)
+                );
                 match take_len {
                     0 => assert_eq!(count, 0),
-                    0xFFFF if depth != Depth::K64 => assert_eq!(count, crate::window::SCREEN_POINTS),
+                    0xFFFF if depth != Depth::K64 => {
+                        assert_eq!(count, crate::window::SCREEN_POINTS)
+                    }
                     _ => {}
                 }
                 partial += (count > 0 && count < crate::window::SCREEN_POINTS) as u32;
@@ -664,8 +892,18 @@ mod tests {
             // held roll: all 600 (stale points included, as the display of a held record), not roll: 600
             let all_written = std::vec![false; n];
             for take_len in [0u16, 100] {
-                assert_eq!(readout(&setup, &RecordView::STOPPED, take_len, &all_written).0, crate::window::SCREEN_POINTS);
-                assert_eq!(screen_cut(&setup, &RecordView::STOPPED, crate::take::Partial::Roll { take_len }), (0, 0));
+                assert_eq!(
+                    readout(&setup, &RecordView::STOPPED, take_len, &all_written).0,
+                    crate::window::SCREEN_POINTS
+                );
+                assert_eq!(
+                    screen_cut(
+                        &setup,
+                        &RecordView::STOPPED,
+                        crate::take::Partial::Roll { take_len }
+                    ),
+                    (0, 0)
+                );
             }
             let triggered = Setup { tb: 0, ..setup };
             assert!(!triggered.roll());
@@ -673,7 +911,12 @@ mod tests {
             // the middle) leaves nothing out
             let a = triggered.acq().regs();
             let elems = (a.samples / a.sample_dom()) as u16;
-            let complete = crate::window::TakenRecord { len: elems, start: 0, reference: elems / 2, triggered: true };
+            let complete = crate::window::TakenRecord {
+                len: elems,
+                start: 0,
+                reference: elems / 2,
+                triggered: true,
+            };
             let part = crate::take::Partial::of(&triggered.acq(), triggered.roll(), || complete);
             assert!(!matches!(part, crate::take::Partial::Roll { .. }), "{part:?}");
             assert_eq!(screen_cut(&triggered, &RecordView::RUNNING, part), (0, 0));
@@ -716,7 +959,15 @@ mod tests {
 
     impl Recorder {
         fn new() -> Self {
-            Recorder { run: false, stop_req: false, roll: false, filling: false, trig_got: false, deep: false, done_any: false }
+            Recorder {
+                run: false,
+                stop_req: false,
+                roll: false,
+                filling: false,
+                trig_got: false,
+                deep: false,
+                done_any: false,
+            }
         }
         /// A record in flight with the trigger seen (the post-trigger part still filling).
         fn fill_triggered(&mut self) {

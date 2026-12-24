@@ -15,7 +15,8 @@ fn get_descriptor(fw: &mut Fw, kind: u8, index: u8, lang: u16, length: u8) -> Ve
 
 #[test]
 fn enumeration_descriptors_byte_equal() {
-    let v = Variant { setup: SetupWhileRxPending::Discard, blocked_when: SetupBlockedWhen::RxPending };
+    let v =
+        Variant { setup: SetupWhileRxPending::Discard, blocked_when: SetupBlockedWhen::RxPending };
     let (peripheral, bus) = model::fw::allocator(v);
     let mut fw = Fw::build_three_strings(peripheral, bus);
     fw.bus_reset();
@@ -26,7 +27,11 @@ fn enumeration_descriptors_byte_equal() {
     let manufacturer = get_descriptor(&mut fw, 3, 1, 0x0409, 255);
     let product = get_descriptor(&mut fw, 3, 2, 0x0409, 255);
     let serial = get_descriptor(&mut fw, 3, 3, 0x0409, 255);
-    assert_eq!(device, [18, 1, 16, 2, 239, 2, 1, 8, 69, 83, 52, 18, 16, 0, 1, 2, 3, 1], "device descriptor");
+    assert_eq!(
+        device,
+        [18, 1, 16, 2, 239, 2, 1, 8, 69, 83, 52, 18, 16, 0, 1, 2, 3, 1],
+        "device descriptor"
+    );
     assert_eq!(config, [9, 2, 9, 0, 0, 1, 0, 128, 50], "configuration descriptor");
     assert_eq!(lang, [4, 3, 9, 4], "string 0 (language list)");
     assert_eq!(manufacturer, utf16_descriptor("Re:OWON"), "string 1");
@@ -72,9 +77,15 @@ fn newest_in_index_cache(cache: &str) -> Option<Version> {
 }
 
 fn vendored_version() -> Version {
-    let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/usb-device/Cargo.toml")).unwrap();
-    let line = manifest.lines().find(|line| line.starts_with("version = \"")).expect("package version");
-    parse_version(line.trim_start_matches("version = \"").trim_end_matches('"')).expect("version x.y.z")
+    let manifest = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/usb-device/Cargo.toml"
+    ))
+    .unwrap();
+    let line =
+        manifest.lines().find(|line| line.starts_with("version = \"")).expect("package version");
+    parse_version(line.trim_start_matches("version = \"").trim_end_matches('"'))
+        .expect("version x.y.z")
 }
 
 #[test]
@@ -91,19 +102,36 @@ fn index_cache_parser() {
 #[test]
 fn vendored_usb_device_is_the_registry_version() {
     let vendored = vendored_version();
-    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.lock")).unwrap();
-    for package in lock.split("[[package]]").filter(|package| package.contains("\nname = \"usb-device\"\n")) {
+    let lock =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.lock")).unwrap();
+    for package in
+        lock.split("[[package]]").filter(|package| package.contains("\nname = \"usb-device\"\n"))
+    {
         if package.contains("\nsource = \"registry+") {
-            let version = package.lines().find_map(|line| line.strip_prefix("version = \"")).and_then(|v| parse_version(v.trim_end_matches('"')));
-            assert_eq!(version, Some(vendored), "Cargo.lock holds a registry usb-device that is not the vendored copy");
+            let version = package
+                .lines()
+                .find_map(|line| line.strip_prefix("version = \""))
+                .and_then(|v| parse_version(v.trim_end_matches('"')));
+            assert_eq!(
+                version,
+                Some(vendored),
+                "Cargo.lock holds a registry usb-device that is not the vendored copy"
+            );
         }
     }
-    let cargo_home = std::env::var_os("CARGO_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".cargo")));
-    let Some(registry) = cargo_home.map(|home| home.join("registry/index")).and_then(|dir| std::fs::read_dir(dir).ok()) else { return };
+    let cargo_home = std::env::var_os("CARGO_HOME").map(std::path::PathBuf::from).or_else(|| {
+        std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".cargo"))
+    });
+    let Some(registry) = cargo_home
+        .map(|home| home.join("registry/index"))
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+    else {
+        return;
+    };
     for index in registry.flatten() {
-        let Ok(cache) = std::fs::read(index.path().join(".cache/us/b-/usb-device")) else { continue };
+        let Ok(cache) = std::fs::read(index.path().join(".cache/us/b-/usb-device")) else {
+            continue;
+        };
         let newest = newest_in_index_cache(&String::from_utf8_lossy(&cache));
         assert_eq!(
             newest,

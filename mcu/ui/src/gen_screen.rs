@@ -7,21 +7,22 @@
 //! (F2: Ohm / High Z, 1..10000 ohm). Levels are AT THE LOAD (gen.rs): amplitude >= 10 mVpp, every
 //! level within +-peak, peak = half the record's largest open-circuit amplitude (default 5 Vpp).
 
-use crate::text::{fixed, write_dec, Text24};
-use crate::menu::Key;
-use crate::main_screen::PowerShown;
 use crate::Frame;
+use crate::main_screen::PowerShown;
+use crate::menu::Key;
+use crate::text::{Text24, fixed, write_dec};
 use core::fmt::Write;
 use fpgamap::gen::{self, Gen};
-pub use fpgamap::gen_settings::{Field, GenSettings, Kind, AMPL_MIN_MV, DEFAULT_MAX_OC_MV};
-use fpgamap::gen_settings::{type_name, GenMod, ModMode, FIELDS, NOISE_MAX};
+pub use fpgamap::gen_settings::{AMPL_MIN_MV, DEFAULT_MAX_OC_MV, Field, GenSettings, Kind};
+use fpgamap::gen_settings::{FIELDS, GenMod, ModMode, NOISE_MAX, type_name};
 use fpgamap::num::div_round_u;
 
 // The page drawing: a child module, so its symbols stay under `gen_screen::` (fw memory.x cold block);
 // pub(crate) for the test files (row geometry).
-#[path = "fresh_look/gen_page.rs"] pub(crate) mod page;
-pub use page::{draw_cached, PREVIEW};
+#[path = "fresh_look/gen_page.rs"]
+pub(crate) mod page;
 use page::row_rows;
+pub use page::{PREVIEW, draw_cached};
 
 fn pow10(e: i32) -> i64 {
     10i64.pow(e.max(0) as u32)
@@ -49,7 +50,6 @@ fn rows(kind: Kind) -> &'static [Row] {
         Kind::Dc => &[Offset, Load],
     }
 }
-
 
 /// One parameter row; F2 switches it between its two fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,11 +90,7 @@ impl Row {
 const MOD_ALT: u8 = 1 << Row::Type as u8;
 /// The `GenUi::alt` bit of a row.
 fn alt_mask(r: Row) -> u8 {
-    if r.is_mod() {
-        MOD_ALT
-    } else {
-        1 << r as u8
-    }
+    if r.is_mod() { MOD_ALT } else { 1 << r as u8 }
 }
 
 /// A numeric modulation parameter (the F2 pairs of the modulation rows).
@@ -143,7 +139,14 @@ impl MField {
         MField::of(r, !alt).map(MField::label)
     }
     fn spec(self) -> Spec {
-        let s = |base, min_e, max_e, unit, prefix| Spec { base, min_e, max_e, unit, prefix, fixed: false };
+        let s = |base, min_e, max_e, unit, prefix| Spec {
+            base,
+            min_e,
+            max_e,
+            unit,
+            prefix,
+            fixed: false,
+        };
         match self {
             // 1 Hz .. 30 MHz (the carrier clamps it further, `GenMod::dev_limit_hz`).
             MField::Stop | MField::Dev => s(0, 0, 7, "Hz", true),
@@ -216,14 +219,20 @@ struct Spec {
     fixed: bool,
 }
 fn spec(f: Field) -> Option<Spec> {
-    let s = |base, min_e, max_e, unit, prefix| Some(Spec { base, min_e, max_e, unit, prefix, fixed: false });
+    let s = |base, min_e, max_e, unit, prefix| {
+        Some(Spec { base, min_e, max_e, unit, prefix, fixed: false })
+    };
     match f {
         // 0.1 Hz .. 10 MHz digits (spec 0.1 Hz .. 30 MHz).
         Field::Freq => s(-6, -1, 7, "Hz", true),
         // 1 ns .. 10 s digits (10 s = 0.1 Hz).
         Field::Period => s(-9, -9, 1, "s", true),
-        Field::Ampl => Some(Spec { base: -3, min_e: -3, max_e: 0, unit: "Vpp", prefix: true, fixed: true }),
-        Field::High | Field::Offset | Field::Low => Some(Spec { base: -3, min_e: -3, max_e: 0, unit: "V", prefix: true, fixed: true }),
+        Field::Ampl => {
+            Some(Spec { base: -3, min_e: -3, max_e: 0, unit: "Vpp", prefix: true, fixed: true })
+        }
+        Field::High | Field::Offset | Field::Low => {
+            Some(Spec { base: -3, min_e: -3, max_e: 0, unit: "V", prefix: true, fixed: true })
+        }
         // Permille = 0.1 % steps.
         Field::Symmetry | Field::Duty => s(-1, -1, 1, "%", false),
         Field::Width | Field::Rise | Field::Fall => s(-9, -9, 0, "s", true),
@@ -368,12 +377,27 @@ impl GenUi {
     /// selection, the alternate-field bits, the window, the digit cursors and the output note. The limit notes of
     /// the last key (`limit_refused`, `refused`) are not in it: the fw shows them on the note line (`NOTE?`), not on this page.
     pub fn state(&self) -> GenUiState {
-        GenUiState { sel: self.sel, alt: self.alt, scroll: self.scroll, digit: self.digit, mdig: self.mdig, note: self.note }
+        GenUiState {
+            sel: self.sel,
+            alt: self.alt,
+            scroll: self.scroll,
+            digit: self.digit,
+            mdig: self.mdig,
+            note: self.note,
+        }
     }
 
     /// The state `st` (a host render of a read-back `GENUI?` reply); the limit notes of the last key are cleared.
     pub fn set_state(&mut self, st: &GenUiState) {
-        *self = GenUi { note: st.note, sel: st.sel, alt: st.alt, digit: st.digit, scroll: st.scroll, mdig: st.mdig, ..GenUi::new() };
+        *self = GenUi {
+            note: st.note,
+            sel: st.sel,
+            alt: st.alt,
+            digit: st.digit,
+            scroll: st.scroll,
+            mdig: st.mdig,
+            ..GenUi::new()
+        };
     }
 
     /// The row cursor stays in the menu of the settings' shape (after `GenSettings::set_kind` / a remote shape change).
@@ -388,7 +412,11 @@ impl GenUi {
         let mut l = RowList { r: [Row::Freq; MAX_LIST], n: 0 };
         let extra = mod_rows(s.modulation.mode);
         let dc = s.kind == Kind::Dc;
-        for &r in rows(s.kind).iter().chain(if dc { &[][..] } else { &[Row::Mod][..] }).chain(if dc { &[][..] } else { extra }) {
+        for &r in rows(s.kind)
+            .iter()
+            .chain(if dc { &[][..] } else { &[Row::Mod][..] })
+            .chain(if dc { &[][..] } else { extra })
+        {
             l.r[usize::from(l.n)] = r;
             l.n += 1;
         }
@@ -442,7 +470,16 @@ impl GenUi {
             (Row::Load, _) if s.high_z() => Field::HighZ,
             (Row::Load, _) => Field::Ohm,
             // No `Field` (see `MField`): the key / view paths branch on `Row::is_mod` first.
-            (Row::Mod | Row::Stop | Row::Spacing | Row::Depth | Row::Deviation | Row::Cycles | Row::Noise, _) => Field::Type,
+            (
+                Row::Mod
+                | Row::Stop
+                | Row::Spacing
+                | Row::Depth
+                | Row::Deviation
+                | Row::Cycles
+                | Row::Noise,
+                _,
+            ) => Field::Type,
         }
     }
     pub fn field(&self, s: &GenSettings) -> Field {
@@ -537,7 +574,9 @@ impl GenUi {
         self.refused = Clip::None;
         let rows = self.list(s).n;
         self.sel = self.sel.min(rows - 1);
-        let ev = if self.row(s).is_mod() && matches!(key, Key::F2 | Key::Up | Key::Down | Key::Left | Key::Right) {
+        let ev = if self.row(s).is_mod()
+            && matches!(key, Key::F2 | Key::Up | Key::Down | Key::Left | Key::Right)
+        {
             self.mod_key(s, key)
         } else {
             let ev = self.shape_key(s, key, rows);
@@ -715,11 +754,7 @@ impl GenUi {
                 if clipped {
                     self.note_clipped(s, key == Key::Up);
                 }
-                if changed {
-                    GenEvent::Changed
-                } else {
-                    GenEvent::Redraw
-                }
+                if changed { GenEvent::Changed } else { GenEvent::Redraw }
             }
             Key::Left | Key::Right => {
                 let f = self.field(s);
@@ -792,7 +827,11 @@ fn format(t: &mut Text24, v: i64, s: &Spec, cur: i32, lo_e: i32) -> usize {
     let mut top = lead.max(cur).max(if s.fixed { s.max_e } else { cur });
     // The prefix follows the value (not the cursor), so the digits stay put while the cursor moves.
     // (not below the lowest digit: 0.1 Hz is not "100mHz").
-    let p = if s.prefix { (3 * (if s.fixed { top } else { lead }).div_euclid(3)).max(-3 * (-lo_e).div_euclid(3)) } else { 0 };
+    let p = if s.prefix {
+        (3 * (if s.fixed { top } else { lead }).div_euclid(3)).max(-3 * (-lo_e).div_euclid(3))
+    } else {
+        0
+    };
     let lowest = cur.min((top - 7).max(lo_e));
     let q = div_round_u(a, pow10(lowest - s.base) as u64);
     // Rounding carried into a new leading digit.
@@ -930,11 +969,18 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
         let (label, value, idx) = if r.is_mod() {
             let m = MField::of(r, g.alt & MOD_ALT != 0);
             let (value, idx) = g.mod_value(s, r);
-            (m.map_or(match r {
-                Row::Mod => "Mod",
-                Row::Noise => "Noise",
-                _ => "Spacing",
-            }, MField::label), value, idx)
+            (
+                m.map_or(
+                    match r {
+                        Row::Mod => "Mod",
+                        Row::Noise => "Noise",
+                        _ => "Spacing",
+                    },
+                    MField::label,
+                ),
+                value,
+                idx,
+            )
         } else {
             let field = g.field_of(s, r);
             let (value, idx) = g.value_text(s, field);
@@ -983,7 +1029,14 @@ fn table_missing(shape: gen::Shape, table: &gen::TablePreview) -> bool {
 /// The preview curve, two periods over the `PREVIEW` columns: `put(f, px, lo, hi)` draws column `px` from row `lo` to
 /// row `hi` (the rows between the last column's sample and this one's; the first column lo = hi). A sample's row offset
 /// (sample x PREVIEW_H / full) counts up from the page's `CURVE_BOTTOM`. The caller checks the band and the note.
-fn curve(f: &mut Frame, shape: gen::Shape, f_uhz: u64, table: &gen::TablePreview, cache: &PreviewCache, mut put: impl FnMut(&mut Frame, i32, i32, i32)) {
+fn curve(
+    f: &mut Frame,
+    shape: gen::Shape,
+    f_uhz: u64,
+    table: &gen::TablePreview,
+    cache: &PreviewCache,
+    mut put: impl FnMut(&mut Frame, i32, i32, i32),
+) {
     let a = PREVIEW;
     let h = page::PREVIEW_H;
     let w = (a.x1 - a.x0 + 1) as usize;
@@ -991,7 +1044,11 @@ fn curve(f: &mut Frame, shape: gen::Shape, f_uhz: u64, table: &gen::TablePreview
     // The cached period of this setting; else (no or another setting cached: `draw`, a band draw
     // before `update`) this draw fills its own, so a curve is sampled only by `PreviewCache::fill`
     let mut own = PreviewCache::EMPTY;
-    let vals = if file { None } else { Some(cache.get(shape, f_uhz).unwrap_or_else(|| own.fill(shape, f_uhz))) };
+    let vals = if file {
+        None
+    } else {
+        Some(cache.get(shape, f_uhz).unwrap_or_else(|| own.fill(shape, f_uhz)))
+    };
     let mut last: Option<i32> = None;
     for x in 0..w {
         // the row offset of the column's sample above the bottom row (s x h / full)
@@ -1147,7 +1204,14 @@ mod preview_tests {
         let mut spans = std::vec::Vec::new();
         crate::tests::image(|f| {
             spans.clear();
-            curve(f, gen::Shape::File(1), 1_000_000_000, &t, &PreviewCache::EMPTY, |_, px, lo, hi| spans.push((px, lo, hi)));
+            curve(
+                f,
+                gen::Shape::File(1),
+                1_000_000_000,
+                &t,
+                &PreviewCache::EMPTY,
+                |_, px, lo, hi| spans.push((px, lo, hi)),
+            );
         });
         assert_eq!(spans.len(), 2 * gen::PREVIEW_COLS);
         for &(px, lo, hi) in &spans {

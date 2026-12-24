@@ -2,21 +2,23 @@
 //! by the single-threaded main loop through `State`); the static buffers live here too, taken with `OWNERS` (`take_owners`); the drivers (`Hw`) and `State` are defined in `main.rs`.
 //! Field visibility: `pub(in crate::pass)` = only the pass functions and boot's `init_*` use it; `pub(crate)` = the
 //! console handlers (console_cmd/), `main` or a driver module use it too.
-use crate::{acquire, csv_io, display, gpio, instrument, msc, ref_io, settings_io, shadow, shot_io, spi_flash, tmc, uptime};
-use console::{Console};
-use usb_device::prelude::{UsbDevice};
+use crate::pass::screen::Sweep;
+use crate::{
+    acquire, csv_io, display, gpio, instrument, msc, ref_io, settings_io, shadow, shot_io,
+    spi_flash, tmc, uptime,
+};
+use console::Console;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr::addr_of_mut;
+use core::sync::atomic::{AtomicBool, Ordering};
+use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 use usbd_storage::subclass::scsi::Scsi;
-use core::ptr::addr_of_mut;
-use crate::pass::screen::Sweep;
-use core::mem::{size_of, MaybeUninit};
-use core::sync::atomic::{AtomicBool, Ordering};
 
 /// The USB bus driver type (usbd crate over the USBD registers).
 pub(crate) type UsbBusT = usbd::UsbBus<crate::usb::UsbHw>;
 /// CDC console read and write store: one 64 B bulk packet each (usbd-serial default 128 B each).
 pub(crate) const CDC_STORE: usize = 64;
-
 
 /// The watchdog kick of the loop: every kick also extends the uptime counter (a pass with long kicked waits must not
 /// lose a DWT wrap). Borrows only these two drivers, the pass keeps the others.
@@ -68,7 +70,11 @@ pub(crate) use store;
 
 impl<'a> Store<'a> {
     /// The Drive of one file access (`drive::Drive`): these drivers + the watchdog kick + the MSC block (`usb.disk`).
-    pub(crate) fn drive<'b>(self, kick: &'a mut dyn FnMut(), disk: &'a mut msc::Disk<'b>) -> crate::drive::Drive<'a, 'b> {
+    pub(crate) fn drive<'b>(
+        self,
+        kick: &'a mut dyn FnMut(),
+        disk: &'a mut msc::Disk<'b>,
+    ) -> crate::drive::Drive<'a, 'b> {
         crate::drive::Drive::new(self.flash, self.port_a, kick, disk)
     }
 }
@@ -168,7 +174,8 @@ pub(crate) struct UiState {
 }
 
 /// The mass-storage class of `UsbState`.
-pub(crate) type ScsiT = Scsi<usbd_storage::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
+pub(crate) type ScsiT =
+    Scsi<usbd_storage::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
 
 /// USB owner: device + classes, CDC console feed, SCPI engine, mass-storage disk, pending reboot.
 pub(crate) struct UsbState {
@@ -239,7 +246,12 @@ impl FileState {
     pub(crate) fn flush_now(&mut self, drive: &mut crate::drive::Drive) {
         drive.abort();
         self.log.finish(drive, 0);
-        for save in [self.csv.file_save(), self.decode_csv.file_save(), self.bode_csv.file_save(), self.fft_csv.file_save()] {
+        for save in [
+            self.csv.file_save(),
+            self.decode_csv.file_save(),
+            self.bode_csv.file_save(),
+            self.fft_csv.file_save(),
+        ] {
             save.cut(drive);
         }
         self.shot.cut(drive);
@@ -298,7 +310,11 @@ const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSet
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]
-const _: () = assert!(size_of::<FileState>() < 4096 && size_of::<PowerState>() < 4096 && size_of::<DiagState>() < 4096);
+const _: () = assert!(
+    size_of::<FileState>() < 4096
+        && size_of::<PowerState>() < 4096
+        && size_of::<DiagState>() < 4096
+);
 
 /// The six owner slots + the decode job in one static (each installed once by `boot::init_*`; `size_of::<Owners>()` is the buffer-size
 /// reason of the static below).
@@ -404,7 +420,10 @@ pub(crate) fn take_owners() -> (&'static mut Owners, Buffers) {
             },
             frame: &mut *addr_of_mut!(FRAME),
             frame_back: &mut *addr_of_mut!(FRAME_BACK),
-            shadow: shadow::Mem { arena: &mut *addr_of_mut!(ARENA), bufs: &mut *addr_of_mut!(SHADOW_BUFS) },
+            shadow: shadow::Mem {
+                arena: &mut *addr_of_mut!(ARENA),
+                bufs: &mut *addr_of_mut!(SHADOW_BUFS),
+            },
         };
         (&mut *addr_of_mut!(OWNERS), bufs)
     }
@@ -472,7 +491,11 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
         matches!(outcome, acquire::Outcome::Started)
     }
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-    fn pan(&mut self, shown: &fpgamap::start::Setup, user: &mut fpgamap::start::Setup) -> Option<fpgamap::start::Setup> {
+    fn pan(
+        &mut self,
+        shown: &fpgamap::start::Setup,
+        user: &mut fpgamap::start::Setup,
+    ) -> Option<fpgamap::start::Setup> {
         self.ac.engine.pan(&mut *self.bus, shown, user)
     }
     fn force(&mut self) {
@@ -491,7 +514,9 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     /// the step would end that run anyway), then `Acquire::select_segment`.
     fn select_segment(&mut self, shown: &fpgamap::start::Setup, k: u8) -> bool {
         let (shadow, fpga) = (&mut *self.shadow, &mut *self.bus);
-        match crate::readout::get().claim_preempting(fpgamap::readout::Holder::Console, |_| shadow.abort(&mut *fpga)) {
+        match crate::readout::get()
+            .claim_preempting(fpgamap::readout::Holder::Console, |_| shadow.abort(&mut *fpga))
+        {
             Ok(mut claim) => self.ac.engine.select_segment(fpga, shown, k, &mut claim),
             Err(_) => false,
         }
@@ -499,7 +524,10 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     fn gen_cal(&self) -> Option<fpgamap::gen::GenCal> {
         self.ac.gen_cal()
     }
-    fn set_gen(&mut self, g: Option<&fpgamap::gen::Gen>) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
+    fn set_gen(
+        &mut self,
+        g: Option<&fpgamap::gen::Gen>,
+    ) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
         self.ac.set_gen(&mut *self.bus, g)
     }
     fn retune_gen(&mut self, g: &fpgamap::gen::Gen) -> Result<(), u16> {
@@ -520,7 +548,14 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
 /// free for the caller; `$bus` is the bus the port writes through.
 macro_rules! app_view {
     ($acq:ident, $bus:expr) => {
-        (&mut $acq.app, $crate::pass::state::AppPorts { ac: &mut $acq.acquire, shadow: &mut $acq.shadow, bus: $bus })
+        (
+            &mut $acq.app,
+            $crate::pass::state::AppPorts {
+                ac: &mut $acq.acquire,
+                shadow: &mut $acq.shadow,
+                bus: $bus,
+            },
+        )
     };
 }
 pub(crate) use app_view;

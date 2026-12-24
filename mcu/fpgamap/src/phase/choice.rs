@@ -5,12 +5,15 @@
 //! scan log ring are the caller's (`ScanHost`: the fw's DWT + static ring). The configuration key (scope_core::phase::PhaseKey)
 //! and the stored phase stay with the caller: it hands in the lookup result (`Stored`) and stores a clean
 //! scan (`Choice::take_scanned`). Host tests: tests/phase_choice.rs (bus model `Eye`).
-use super::{calibrate_logged, check_logged, scan_offsets, scan_setup, Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace};
+use super::{
+    Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace, calibrate_logged, check_logged,
+    scan_offsets, scan_setup,
+};
 use super::{FALLBACK, PERIOD};
+use crate::Bus;
 use crate::fe::Cal;
 use crate::readout::Claim;
 use crate::start::Setup;
-use crate::Bus;
 
 /// What a choice needs besides the bus and the claim: the calibration, the user setup (the scan setup derives from it),
 /// the watchdog kick (every SCAN_KICK_POLLS waits) and the host's time base and scan log.
@@ -83,7 +86,9 @@ pub trait ScanHost {
 
 /// Scan log entry: phase | glitches > 0 << 6 | lane a negative << 7 | lane b negative << 18 (11 bits each).
 pub fn log_entry(p: u8, r: &Record) -> u32 {
-    u32::from(p & 0x3F) | u32::from(r.glitches > 0) << 6 | u32::from(r.negative[0] & 0x7FF) << 7
+    u32::from(p & 0x3F)
+        | u32::from(r.glitches > 0) << 6
+        | u32::from(r.negative[0] & 0x7FF) << 7
         | u32::from(r.negative[1] & 0x7FF) << 18
 }
 
@@ -126,8 +131,19 @@ impl Default for Choice {
 
 impl Choice {
     pub const fn new() -> Self {
-        Choice { phase: UNSET, how: How::None, key_use: KeyUse::None, check: 0, force_scan: false, scanned: None, trace: 0,
-                 scan_ms: 0, trim: [0; 2], centre_steps: 0, log_count: 0 }
+        Choice {
+            phase: UNSET,
+            how: How::None,
+            key_use: KeyUse::None,
+            check: 0,
+            force_scan: false,
+            scanned: None,
+            trace: 0,
+            scan_ms: 0,
+            trim: [0; 2],
+            centre_steps: 0,
+            log_count: 0,
+        }
     }
 
     /// (phase, how) of the loaded configuration; None before the first choice.
@@ -154,8 +170,16 @@ impl Choice {
     pub fn trace(&self) -> Option<(u8, u32, bool, bool, Option<u8>, u32)> {
         let t = self.trace;
         let void = (t >> 16) as u8;
-        (t != 0).then(|| ((t >> 24) as u8, t & 0x3FFF, t & 0x8000 != 0, t & 0x4000 != 0, (void != 0xFF).then_some(void),
-                          self.scan_ms))
+        (t != 0).then(|| {
+            (
+                (t >> 24) as u8,
+                t & 0x3FFF,
+                t & 0x8000 != 0,
+                t & 0x4000 != 0,
+                (void != 0xFF).then_some(void),
+                self.scan_ms,
+            )
+        })
     }
 
     /// (trim milli-codes lane a, lane b, centring steps, the centring's own budget ran out) of the last scan.
@@ -200,8 +224,13 @@ impl Choice {
     }
 
     /// The phase of the loaded configuration: the chosen one, or `establish` when none is (UNSET).
-    pub fn chosen<B: Bus>(&mut self, bus: &mut B, claim: &mut Claim, env: &mut ScanEnv, stored: impl FnOnce(&mut B) -> Stored)
-                          -> u8 {
+    pub fn chosen<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        claim: &mut Claim,
+        env: &mut ScanEnv,
+        stored: impl FnOnce(&mut B) -> Stored,
+    ) -> u8 {
         match self.phase {
             UNSET => {
                 let s = stored(bus);
@@ -214,7 +243,13 @@ impl Choice {
     /// Phase of a fresh configuration: the stored phase of its key after a check (Clean / Unproven keep it), else a
     /// scan (`calibrate`). The scan setup is written; the caller writes the user setup and applies the phase afterwards.
     #[inline(never)]
-    pub fn establish<B: Bus>(&mut self, bus: &mut B, claim: &mut Claim, env: &mut ScanEnv, stored: Stored) -> u8 {
+    pub fn establish<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        claim: &mut Claim,
+        env: &mut ScanEnv,
+        stored: Stored,
+    ) -> u8 {
         let force = core::mem::take(&mut self.force_scan);
         self.check = 0;
         // Only a stored phase of this key is used (a mismatch scans, nothing kept)
@@ -247,8 +282,16 @@ impl Choice {
     /// ~5.5 s settle after an offset step / RELOAD; at most SCAN_BUDGET_POLLS (~10 s) in all. A clean result waits in
     /// take_scanned. `keep` = the stored phase of this key (a Glitch check's rescan or a forced scan): kept when the
     /// scan finds no clean run (a large input crossing GND glitches every phase) or does not settle, else FALLBACK.
-    fn calibrate<B: Bus>(&mut self, bus: &mut B, claim: &mut Claim, env: &mut ScanEnv, keep: Option<u8>) -> u8 {
-        let scan = self.traced(bus, env, |bus, wait, cx| calibrate_logged(bus, claim, SCAN_BUDGET_POLLS, wait, cx));
+    fn calibrate<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        claim: &mut Claim,
+        env: &mut ScanEnv,
+        keep: Option<u8>,
+    ) -> u8 {
+        let scan = self.traced(bus, env, |bus, wait, cx| {
+            calibrate_logged(bus, claim, SCAN_BUDGET_POLLS, wait, cx)
+        });
         let (p, how) = match (scan, keep) {
             (Scan::Centre(p), _) => {
                 self.scanned = Some(p);
@@ -266,7 +309,10 @@ impl Choice {
     /// Check stored phase `p` with the scan setup (check_logged, CHECK_*_BUDGET_POLLS).
     fn check<B: Bus>(&mut self, bus: &mut B, claim: &mut Claim, env: &mut ScanEnv, p: u8) -> Check {
         self.traced(bus, env, |bus, wait, cx| {
-            let budget = CheckBudget { centre: CHECK_CENTRE_BUDGET_POLLS, verdict: CHECK_VERDICT_BUDGET_POLLS };
+            let budget = CheckBudget {
+                centre: CHECK_CENTRE_BUDGET_POLLS,
+                verdict: CHECK_VERDICT_BUDGET_POLLS,
+            };
             check_logged(bus, claim, budget, wait, cx, p)
         })
     }
@@ -275,18 +321,29 @@ impl Choice {
     /// ScanHost::poll each, `kick` every SCAN_KICK_POLLS) and the trace / log / duration for PHASE? and PHASE LOG?.
     #[inline]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn traced<B: Bus, R>(&mut self, bus: &mut B, env: &mut ScanEnv, run: impl FnOnce(&mut B, &mut dyn FnMut(), ScanCtx) -> R)
-                         -> R {
+    fn traced<B: Bus, R>(
+        &mut self,
+        bus: &mut B,
+        env: &mut ScanEnv,
+        run: impl FnOnce(&mut B, &mut dyn FnMut(), ScanCtx) -> R,
+    ) -> R {
         // `run` goes through a dyn call that stores its result: one traced instance per bus, not per result type.
         let mut run = Some(run);
         let mut result = None;
-        self.traced_dyn(bus, env, &mut |bus, wait, cx| result = Some((run.take().unwrap())(bus, wait, cx)));
+        self.traced_dyn(bus, env, &mut |bus, wait, cx| {
+            result = Some((run.take().unwrap())(bus, wait, cx))
+        });
         result.unwrap()
     }
 
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn traced_dyn<B: Bus>(&mut self, bus: &mut B, env: &mut ScanEnv, run: &mut dyn FnMut(&mut B, &mut dyn FnMut(), ScanCtx)) {
+    fn traced_dyn<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        env: &mut ScanEnv,
+        run: &mut dyn FnMut(&mut B, &mut dyn FnMut(), ScanCtx),
+    ) {
         let (cal, setup, host) = (env.cal, env.setup, env.host);
         let kick = &mut *env.kick;
         let scan = scan_setup(setup);
@@ -308,13 +365,26 @@ impl Choice {
             n += 1;
         };
         let ofs = scan_offsets(cal, &scan);
-        run(bus, &mut wait, ScanCtx { window: ScanWindow::of(&scan), polls: SCAN_RECORD_POLLS, trace: &mut trace, log: &mut log, ofs: Some(&ofs) });
+        run(
+            bus,
+            &mut wait,
+            ScanCtx {
+                window: ScanWindow::of(&scan),
+                polls: SCAN_RECORD_POLLS,
+                trace: &mut trace,
+                log: &mut log,
+                ofs: Some(&ofs),
+            },
+        );
         self.log_count = n;
         self.scan_ms = host.ms_since(t0);
         self.trim = trace.trim_milli;
         self.centre_steps = u32::from(trace.centre_steps) | u32::from(trace.centre_budget_out) << 8;
-        self.trace = u32::from(trace.attempts) << 24 | u32::from(trace.void_phase.unwrap_or(0xFF)) << 16
-            | u32::from(trace.no_ready) << 15 | u32::from(trace.budget_out) << 14 | trace.settle_records.min(0x3FFF);
+        self.trace = u32::from(trace.attempts) << 24
+            | u32::from(trace.void_phase.unwrap_or(0xFF)) << 16
+            | u32::from(trace.no_ready) << 15
+            | u32::from(trace.budget_out) << 14
+            | trace.settle_records.min(0x3FFF);
     }
 }
 

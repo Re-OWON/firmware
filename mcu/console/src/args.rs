@@ -137,7 +137,9 @@ pub(crate) fn dec_uhz(s: &[u8]) -> Option<u64> {
     if frac.len() > 6 || (s.len() != int.len() && frac.is_empty()) {
         return None;
     }
-    let f = frac.iter().try_fold(0u64, |v, &d| d.is_ascii_digit().then(|| v * 10 + u64::from(d - b'0')))?;
+    let f = frac
+        .iter()
+        .try_fold(0u64, |v, &d| d.is_ascii_digit().then(|| v * 10 + u64::from(d - b'0')))?;
     Some(u64::from(dec(int)?) * 1_000_000 + f * 10u64.pow(6 - frac.len() as u32))
 }
 
@@ -146,13 +148,26 @@ pub(crate) fn dec_uhz(s: &[u8]) -> Option<u64> {
 pub enum GenModCmd {
     Off,
     /// `SWEEP <stop Hz 1..30000000> <time ms 100..100000> [LIN|LOG]`.
-    Sweep { stop_hz: u32, time_ms: u32, log: bool },
+    Sweep {
+        stop_hz: u32,
+        time_ms: u32,
+        log: bool,
+    },
     /// `AM <depth 0..1000 (0.1 %)> <rate 1..100 (0.1 Hz)>`.
-    Am { depth_pm: u16, rate_dhz: u16 },
+    Am {
+        depth_pm: u16,
+        rate_dhz: u16,
+    },
     /// `FM <deviation Hz 1..30000000> <rate 1..100 (0.1 Hz)>`.
-    Fm { dev_hz: u32, rate_dhz: u16 },
+    Fm {
+        dev_hz: u32,
+        rate_dhz: u16,
+    },
     /// `BURST <cycles 1..65535> <period us | MANUAL>`: `period_us` None = manual start (`GEN TRIG` / `*TRG`).
-    Burst { cycles: u16, period_us: Option<u32> },
+    Burst {
+        cycles: u16,
+        period_us: Option<u32>,
+    },
 }
 
 impl GenModCmd {
@@ -194,7 +209,9 @@ impl GenModCmd {
 pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
     use fpgamap::gen_settings as gs;
     let mut a = Words::strict(s);
-    let rate = |a: &mut Words| a.num(u32::from(gs::RATE_DHZ_MIN), u32::from(gs::RATE_DHZ_MAX)).map(|r| r as u16);
+    let rate = |a: &mut Words| {
+        a.num(u32::from(gs::RATE_DHZ_MIN), u32::from(gs::RATE_DHZ_MAX)).map(|r| r as u16)
+    };
     let cmd = match a.next()? {
         l if l == lit!(b"OFF") => GenModCmd::Off,
         l if l == lit!(b"SWEEP") => {
@@ -238,8 +255,13 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<GenArgs> {
         l if l == lit!(b"RAMP") => 2,
         l if l == lit!(b"PULS") => 3,
         [b'A', b'R', b'B', d @ ..] => 4 + dec(d).filter(|&k| k < 16)? as u8,
-        [b'F', b'I', b'L', b'E', d @ ..] => GEN_FILE_BASE - 1 + dec(d).filter(|&k| (1..=8).contains(&k))? as u8,
-        [b'B', b'I', b'T', b'S', d @ ..] => 20 + dec(d).filter(|&k| (k as usize) < scope_core::decode_patterns::PATTERNS.len())? as u8,
+        [b'F', b'I', b'L', b'E', d @ ..] => {
+            GEN_FILE_BASE - 1 + dec(d).filter(|&k| (1..=8).contains(&k))? as u8
+        }
+        [b'B', b'I', b'T', b'S', d @ ..] => {
+            20 + dec(d).filter(|&k| (k as usize) < scope_core::decode_patterns::PATTERNS.len())?
+                as u8
+        }
         _ => return None,
     };
     let f_uhz = dec_uhz(a.next()?).filter(|f| (1_000_000..=30_000_000_000_000).contains(f))?;
@@ -261,7 +283,11 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<GenArgs> {
             if offset_mv.is_none() {
                 offset_mv = Some(signed(w, 20_000)?);
             } else if load_ohm.is_none() {
-                load_ohm = Some(if w == lit!(b"HZ") { 0 } else { dec(w).filter(|&r| (1..=10_000).contains(&r))? as u16 });
+                load_ohm = Some(if w == lit!(b"HZ") {
+                    0
+                } else {
+                    dec(w).filter(|&r| (1..=10_000).contains(&r))? as u16
+                });
             } else {
                 return None;
             }
@@ -344,7 +370,9 @@ pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
         match w {
             l if l == lit!(b"N") && mode == XwMode::Plain => mode = XwMode::Neighbours,
             l if l == lit!(b"D") && mode == XwMode::Plain => mode = XwMode::Dma,
-            w if mode == XwMode::Plain && seed.is_none() => seed = Some(dec(w).filter(|&s| s <= 99_999)?),
+            w if mode == XwMode::Plain && seed.is_none() => {
+                seed = Some(dec(w).filter(|&s| s <= 99_999)?)
+            }
             _ => return None,
         }
     }
@@ -389,7 +417,11 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
         3 => Source::Math,
         _ => Source::Both { next_ch2: false },
     };
-    let (size, zoom, start) = (scope_core::fft::Size::from_code(it.num(0, 4)? as u8)?, it.num(0, 3)? as u8, it.num(0, 8191)? as u16);
+    let (size, zoom, start) = (
+        scope_core::fft::Size::from_code(it.num(0, 4)? as u8)?,
+        it.num(0, 3)? as u8,
+        it.num(0, 8191)? as u16,
+    );
     let mode = match it.next()? {
         l if l == lit!(b"N") => Mode::Normal,
         l if l == lit!(b"A") => Mode::Average,
@@ -398,7 +430,22 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     };
     let (avg_k, linear, marker) = (it.num(0, 7)? as u8, it.num(0, 1)? == 1, it.num(0, 1)? == 1);
     let (ref_code, gain) = (it.num(0, 4095)? as u16, it.num(0, 0x1_FFFF)?);
-    it.end().then_some(Fft { on: true, window, source, size, zoom, marker, mode, avg_k, linear, start_bin: start, ref_code, gain, peaks: false, dbv: false })
+    it.end().then_some(Fft {
+        on: true,
+        window,
+        source,
+        size,
+        zoom,
+        marker,
+        mode,
+        avg_k,
+        linear,
+        start_bin: start,
+        ref_code,
+        gain,
+        peaks: false,
+        dbv: false,
+    })
 }
 
 /// The one number parser of the grammar: unsigned decimal of 1..=10 digits that fits a u32, else None (checked, no
@@ -442,11 +489,21 @@ pub(crate) fn window(w: &[u8]) -> Option<Window> {
 
 #[cfg(test)]
 mod gen_tests {
-    use super::{GenArgs, GEN_FILE_BASE};
+    use super::{GEN_FILE_BASE, GenArgs};
     use fpgamap::gen::{Arb, Gen, Load, Shape};
 
     fn args(shape: u8) -> GenArgs {
-        GenArgs { shape, f_uhz: 1_500_000, mvpp: 2000, offset_mv: -300, load_ohm: 50, symmetry: 250, duty: 100, rise_ns: 40, fall_ns: 70 }
+        GenArgs {
+            shape,
+            f_uhz: 1_500_000,
+            mvpp: 2000,
+            offset_mv: -300,
+            load_ohm: 50,
+            symmetry: 250,
+            duty: 100,
+            rise_ns: 40,
+            fall_ns: 70,
+        }
     }
 
     /// The one mapping the fw `console_gen` and `uirender --gen` share, per shape, keyword field and load.
@@ -454,16 +511,25 @@ mod gen_tests {
     fn gen_maps_each_shape_and_keyword() {
         let shape = |k: u8| args(k).gen().shape;
         assert_eq!(shape(0), Shape::Sine);
-        assert_eq!(shape(1), Shape::Square { duty: 500 });  // SQU has no duty argument
-        assert_eq!(shape(2), Shape::Ramp { symmetry: 250 });  // SYM
-        assert_eq!(shape(3), Shape::Pulse { duty: 100, rise_ns: 40, fall_ns: 70 });  // DUTY / RISE / FALL
+        assert_eq!(shape(1), Shape::Square { duty: 500 }); // SQU has no duty argument
+        assert_eq!(shape(2), Shape::Ramp { symmetry: 250 }); // SYM
+        assert_eq!(shape(3), Shape::Pulse { duty: 100, rise_ns: 40, fall_ns: 70 }); // DUTY / RISE / FALL
         assert_eq!(shape(4), Shape::Arb(Arb::ALL[0]));
         assert_eq!(shape(19), Shape::Arb(Arb::ALL[15]));
         assert_eq!(shape(20), Shape::Bits(0));
         assert_eq!(shape(GEN_FILE_BASE), Shape::File(1));
         assert_eq!(shape(GEN_FILE_BASE + 7), Shape::File(8));
         let g = args(0).gen();
-        assert_eq!(g, Gen { shape: Shape::Sine, f_uhz: 1_500_000, ampl_mv: 2000, offset_mv: -300, load: Load::Ohm(50) });
+        assert_eq!(
+            g,
+            Gen {
+                shape: Shape::Sine,
+                f_uhz: 1_500_000,
+                ampl_mv: 2000,
+                offset_mv: -300,
+                load: Load::Ohm(50)
+            }
+        );
         assert_eq!(GenArgs { load_ohm: 0, ..args(0) }.gen().load, Load::HighZ);
     }
 }

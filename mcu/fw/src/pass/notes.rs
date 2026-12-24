@@ -31,7 +31,11 @@ pub(crate) fn shot_mark(slot: &mut bool, from_key: bool) {
 }
 
 #[inline(never)]
-pub(crate) fn shot_advance(slot: &mut bool, app: &mut app::command::App, result: files::FileResult) {
+pub(crate) fn shot_advance(
+    slot: &mut bool,
+    app: &mut app::command::App,
+    result: files::FileResult,
+) {
     if core::mem::take(slot) && result == files::FileResult::Saved {
         app.advance_file_number();
     }
@@ -53,7 +57,8 @@ pub(crate) struct ShownNote<'a> {
 /// the shared line answers. None = no note drawn.
 #[inline(never)]
 pub(crate) fn shown_note<'a>(ui: &'a UiState, acq: &'a AcqState) -> Option<ShownNote<'a>> {
-    let page_note = match ui::screen::page(ui.redraw.test_screen().map(usize::from), acq.app.mode()) {
+    let page_note = match ui::screen::page(ui.redraw.test_screen().map(usize::from), acq.app.mode())
+    {
         Page::Dmm => ui.dmm_ui.note,
         Page::Gen if !acq.app.gen_settings().on => acq.app.gen_ui().note,
         Page::Gen | Page::Scope | Page::Test(_) => "",
@@ -61,5 +66,9 @@ pub(crate) fn shown_note<'a>(ui: &'a UiState, acq: &'a AcqState) -> Option<Shown
     if !page_note.is_empty() {
         return Some(ShownNote { tag: "", text: page_note, error: true });
     }
-    ui.note.text().map(|text| ShownNote { tag: ui.note.tag(), text, error: ui.note.tone() == ui::note::Tone::Error })
+    ui.note.text().map(|text| ShownNote {
+        tag: ui.note.tag(),
+        text,
+        error: ui.note.tone() == ui::note::Tone::Error,
+    })
 }

@@ -1,12 +1,14 @@
 //! Fresh-look DMM page drawing tests (default build only): the mock r1_5 geometry (`dmm_screen::page`
 //! consts) and the states the mock lacks, each named `invented_*` (REL chip, meter state texts, note line, OL in RED).
 use super::*;
-use crate::carbon::{CH1, GREEN, GREY2, GROUND, RED};
-use crate::main_screen::PowerShown;
 use crate::Code;
-use crate::dmm_screen::page::{FUNC_AT, HOLD_NO_READING, METER_FAILED, METER_OFF, METER_STARTING, NO_READING, RANGE_END};
+use crate::carbon::{CH1, GREEN, GREY2, GROUND, RED};
+use crate::dmm_screen::page::{
+    FUNC_AT, HOLD_NO_READING, METER_FAILED, METER_OFF, METER_STARTING, NO_READING, RANGE_END,
+};
 use crate::dmm_screen::page::{NOTE_AT, NOTE_ROWS, READING_ROWS, VALUE_BASE};
 use crate::face::T2;
+use crate::main_screen::PowerShown;
 use dmm::Meter;
 use std::boxed::Box;
 
@@ -78,7 +80,10 @@ fn fresh_no_reading_with_hold_names_the_hold_without_chip() {
     assert_eq!(s.meter(), Meter::Streaming);
     assert_eq!(count(&f, (270, 312), (34, 49), RED), 0, "no HOLD chip without a value");
     assert!(count(&f, (60, 248), VALUE_ROWS, GREY2) > 50, "----");
-    assert!(count(&f, (100, 200), (2, 13), GREY2) > 10, "'Hold - no reading' is wider than 'No reading'");
+    assert!(
+        count(&f, (100, 200), (2, 13), GREY2) > 10,
+        "'Hold - no reading' is wider than 'No reading'"
+    );
 }
 
 #[test]
@@ -100,7 +105,11 @@ fn invented_rel_chip() {
     assert_ne!(img(&d).get(230, 40), CH1);
     assert!(matches!(key(&mut d, Key::Trigger), DmmEvent::Run(_)));
     let _ = d.frame(&DCV);
-    assert_ne!(img(&d).get(230, 40), CH1, "a Trigger press alone draws no chip: the frame flag decides");
+    assert_ne!(
+        img(&d).get(230, 40),
+        CH1,
+        "a Trigger press alone draws no chip: the frame flag decides"
+    );
     let _ = d.frame(&pl(3, 2, 0, 0x10, 0x01, 0x20, 0x40));
     let f = img(&d);
     assert_eq!(f.get(230, 40), CH1, "REL chip x 228..267 rows 34..48");
@@ -144,7 +153,11 @@ fn band_draw_equals_full_draw() {
     let _ = d.frame(&DCV);
     d.hold = true;
     d.note = "No range steps on this input";
-    let v = view(&d).with_power(PowerShown { external: true, battery_bars: 2, ..PowerShown::default() });
+    let v = view(&d).with_power(PowerShown {
+        external: true,
+        battery_bars: 2,
+        ..PowerShown::default()
+    });
     let full = crate::tests::image(|b| draw(b, &v));
     for b in 0..crate::BANDS {
         let mut f = Box::new(crate::Frame::new());
@@ -169,7 +182,10 @@ struct FitSlot {
     name: &'static str,
     face: &'static crate::face::PFont,
     room: i32,
-    shapes: std::collections::BTreeMap<std::string::String, (i32, std::string::String, std::string::String)>,
+    shapes: std::collections::BTreeMap<
+        std::string::String,
+        (i32, std::string::String, std::string::String),
+    >,
 }
 
 struct FitSlots {
@@ -183,8 +199,13 @@ impl FitSlots {
         // A glyphless character or a touching pair panics (width stays record-only)
         crate::face_clean::assert_text(self.s[k].face, text);
         let w = self.s[k].face.width(text);
-        let shape: std::string::String = text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
-        let e = self.s[k].shapes.entry(shape).or_insert((-1, std::string::String::new(), std::string::String::new()));
+        let shape: std::string::String =
+            text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
+        let e = self.s[k].shapes.entry(shape).or_insert((
+            -1,
+            std::string::String::new(),
+            std::string::String::new(),
+        ));
         if w > e.0 {
             *e = (w, text.into(), ctx());
         }
@@ -224,8 +245,16 @@ fn slot_fit_list() {
         n: 0,
     };
     let v = Variant::default();
-    let funcs = [Func::Dcv, Func::Acv, Func::Dca, Func::Aca, Func::Ohm, Func::Cont, Func::Diode, Func::Cap];
-    let inputs = [None, Some(Input::MilliV), Some(Input::V), Some(Input::A), Some(Input::MilliA), Some(Input::MicroA)];
+    let funcs =
+        [Func::Dcv, Func::Acv, Func::Dca, Func::Aca, Func::Ohm, Func::Cont, Func::Diode, Func::Cap];
+    let inputs = [
+        None,
+        Some(Input::MilliV),
+        Some(Input::V),
+        Some(Input::A),
+        Some(Input::MilliA),
+        Some(Input::MicroA),
+    ];
     for f in funcs {
         for i in inputs {
             sl.put(0, func_name(f, i), &|| std::format!("{f:?} {i:?}"));
@@ -279,7 +308,15 @@ fn slot_fit_list() {
                         for b7 in bit_subsets(m7) {
                             for range in 0..16u8 {
                                 for (count, k) in counts {
-                                    let frame = [code << 4 | range, (count >> 8) as u8, count as u8, b4 | e, b5, b6, b7];
+                                    let frame = [
+                                        code << 4 | range,
+                                        (count >> 8) as u8,
+                                        count as u8,
+                                        b4 | e,
+                                        b5,
+                                        b6,
+                                        b7,
+                                    ];
                                     let Some(r) = dmm::decode(&frame) else { continue };
                                     let ctx = || std::format!("frame {frame:02x?}");
                                     sl.put(k, value_text(&r, v).as_str(), &ctx);
@@ -302,7 +339,22 @@ fn slot_fit_list() {
         for (_, l, _) in soft_key_labels(&d) {
             sl.put(9, l, &|| "no state".into());
         }
-        for (code, b5, b7) in [(1u8, 1u8, 0u8), (1, 2, 0), (3, 1, 0), (3, 2, 0), (5, 1, 0), (5, 2, 0), (7, 1, 0), (7, 2, 0), (9, 1, 0), (9, 2, 0), (0xB, 0, 0), (0xB, 0, 0x08), (0xB, 0, 0x02), (0xE, 0, 0)] {
+        for (code, b5, b7) in [
+            (1u8, 1u8, 0u8),
+            (1, 2, 0),
+            (3, 1, 0),
+            (3, 2, 0),
+            (5, 1, 0),
+            (5, 2, 0),
+            (7, 1, 0),
+            (7, 2, 0),
+            (9, 1, 0),
+            (9, 2, 0),
+            (0xB, 0, 0),
+            (0xB, 0, 0x08),
+            (0xB, 0, 0x02),
+            (0xE, 0, 0),
+        ] {
             let mut d = running();
             let _ = d.frame(&pl(code, 2, 1234, 0x10, b5, 0x20, b7));
             for (_, l, _) in soft_key_labels(&d) {
@@ -313,11 +365,26 @@ fn slot_fit_list() {
     let mut n = 0;
     for s in &sl.s {
         let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);
-        std::println!("SLOT-FIT {} room {} widest {} shapes {}", s.name, s.room, widest, s.shapes.len());
+        std::println!(
+            "SLOT-FIT {} room {} widest {} shapes {}",
+            s.name,
+            s.room,
+            widest,
+            s.shapes.len()
+        );
         for (shape, (w, text, ctx)) in &s.shapes {
             if *w > s.room {
                 n += 1;
-                std::println!("SLOT-FIT overflow {} text {:?} shape {} width {} room {} over {} at {}", s.name, text, shape, w, s.room, w - s.room, ctx);
+                std::println!(
+                    "SLOT-FIT overflow {} text {:?} shape {} width {} room {} over {} at {}",
+                    s.name,
+                    text,
+                    shape,
+                    w,
+                    s.room,
+                    w - s.room,
+                    ctx
+                );
             }
         }
     }
@@ -330,8 +397,14 @@ fn slot_fit_list() {
 const ZERO_V: [u8; 7] = [0x30, 0, 0, 0, 0, 0x20, 0];
 
 /// First and last column in x0..x1 with a pixel of colour `c` in rows y0..y1.
-fn ink_cols(f: &crate::Image, (x0, x1): (usize, usize), (y0, y1): (usize, usize), c: Code) -> Option<(usize, usize)> {
-    let cols: std::vec::Vec<usize> = (x0..x1).filter(|&x| count(f, (x, x + 1), (y0, y1), c) > 0).collect();
+fn ink_cols(
+    f: &crate::Image,
+    (x0, x1): (usize, usize),
+    (y0, y1): (usize, usize),
+    c: Code,
+) -> Option<(usize, usize)> {
+    let cols: std::vec::Vec<usize> =
+        (x0..x1).filter(|&x| count(f, (x, x + 1), (y0, y1), c) > 0).collect();
     Some((*cols.first()?, *cols.last()?))
 }
 
@@ -357,7 +430,10 @@ fn invented_last_function_named_on_a_page_without_reading() {
     let name = ink_cols(&f, (44, 285), (2, 17), Code::WHITE).expect("function name");
     assert!(name.0 >= 48 && name.1 < 90, "DC V on the name's pen: {name:?}");
     let text = ink_cols(&f, (44, 285), (2, 13), GREY2).expect("state text");
-    assert!(text.1 <= 284 && text.1 > 270 && text.0 > name.1 + 4, "No reading right-aligned to RANGE_END: {text:?}");
+    assert!(
+        text.1 <= 284 && text.1 > 270 && text.0 > name.1 + 4,
+        "No reading right-aligned to RANGE_END: {text:?}"
+    );
     assert!(count(&f, (254, 312), (100, 130), GREY2) > 20, "unit V with the dashes");
     assert!(count(&f, (60, 248), VALUE_ROWS, GREY2) > 50, "----");
     assert_eq!(count(&f, (0, 320), VALUE_ROWS, Code::WHITE), 0);
@@ -368,7 +444,10 @@ fn invented_last_function_state_text_never_meets_the_widest_name() {
     use crate::face::T2;
     let name_end = FUNC_AT.0 + T2.m.width("Capacitance");
     let text_start = RANGE_END.0 - T2.s.width(HOLD_NO_READING);
-    assert!(name_end + 4 < text_start, "Capacitance ends {name_end}, 'Hold - no reading' starts {text_start}");
+    assert!(
+        name_end + 4 < text_start,
+        "Capacitance ends {name_end}, 'Hold - no reading' starts {text_start}"
+    );
     // drawn: DC mV (the widest name a non-measuring frame can carry) with the longest text
     let mut d = running();
     let _ = d.frame(&pl(1, 2, 1234, 0x10, 0x01, 0x20, 0));
@@ -390,7 +469,11 @@ fn last_function_other_pages_unchanged() {
     assert_eq!(count(&off, (44, 285), (2, 17), Code::WHITE), 0, "Off page names no function");
     let _ = d.enter();
     let starting = img(&d);
-    assert_eq!(count(&starting, (44, 285), (2, 17), Code::WHITE), 0, "Starting page names no function");
+    assert_eq!(
+        count(&starting, (44, 285), (2, 17), Code::WHITE),
+        0,
+        "Starting page names no function"
+    );
     assert_eq!(count(&starting, (254, 312), (100, 130), GREY2), 0);
 }
 
@@ -403,7 +486,10 @@ fn value_rows_cover_every_xl_glyph() {
     for ch in xl.chars() {
         xl.glyph_ink(ch, |_, dy| {
             let y = VALUE_BASE + dy;
-            assert!((READING_ROWS.0..=READING_ROWS.1).contains(&y), "XL glyph {ch:?} ink row {y} outside READING_ROWS");
+            assert!(
+                (READING_ROWS.0..=READING_ROWS.1).contains(&y),
+                "XL glyph {ch:?} ink row {y} outside READING_ROWS"
+            );
             top = top.min(y);
         });
     }
@@ -422,7 +508,11 @@ fn note_rows_cover_the_note_line() {
             bottom = bottom.max(NOTE_AT.1 + dy);
         });
     }
-    assert_eq!((top.max(NOTE_ROWS.0), bottom.min(NOTE_ROWS.1)), (top, bottom), "S ink rows {top}..={bottom} vs NOTE_ROWS {NOTE_ROWS:?}");
+    assert_eq!(
+        (top.max(NOTE_ROWS.0), bottom.min(NOTE_ROWS.1)),
+        (top, bottom),
+        "S ink rows {top}..={bottom} vs NOTE_ROWS {NOTE_ROWS:?}"
+    );
     assert_eq!(bottom, NOTE_ROWS.1, "NOTE_ROWS ends at the deepest S descender");
 }
 
@@ -432,9 +522,18 @@ fn state_ink(s: &str, ink: Code, last: Option<&dmm::Reading>) -> (i32, i32, i32,
         b.clear(GROUND);
         crate::dmm_screen::page::no_reading(b, s, ink, last);
     });
-    let px: std::vec::Vec<(i32, i32)> = (0..crate::WIDTH).flat_map(|x| (0..40).map(move |y| (x, y))).filter(|&(x, y)| f.get(x, y) == ink).map(|(x, y)| (x as i32, y as i32)).collect();
+    let px: std::vec::Vec<(i32, i32)> = (0..crate::WIDTH)
+        .flat_map(|x| (0..40).map(move |y| (x, y)))
+        .filter(|&(x, y)| f.get(x, y) == ink)
+        .map(|(x, y)| (x as i32, y as i32))
+        .collect();
     let (xs, ys) = (px.iter().map(|p| p.0), px.iter().map(|p| p.1));
-    (xs.clone().min().expect("ink"), xs.max().unwrap(), ys.clone().min().unwrap(), ys.max().unwrap())
+    (
+        xs.clone().min().expect("ink"),
+        xs.max().unwrap(),
+        ys.clone().min().unwrap(),
+        ys.max().unwrap(),
+    )
 }
 
 /// Every state text the page can show without a last function (on the name's pen, `STATE_LEFT`) and with one (right-aligned to `RANGE_END`) lies inside the
@@ -448,11 +547,21 @@ fn state_texts_lie_inside_the_range_state_rect() {
     let mut d = running();
     let _ = d.frame(&DCV);
     let v = d.last_function().expect("last function");
-    for (s, ink) in [(NO_READING, GREY2), (HOLD_NO_READING, GREY2), (METER_STARTING, GREY2), (METER_OFF, GREY2), (METER_FAILED, RED)] {
+    for (s, ink) in [
+        (NO_READING, GREY2),
+        (HOLD_NO_READING, GREY2),
+        (METER_STARTING, GREY2),
+        (METER_OFF, GREY2),
+        (METER_FAILED, RED),
+    ] {
         for l in [None, Some(&mv), Some(&v)] {
             let (x0, x1, y0, y1) = state_ink(s, ink, l);
             let r = range_state_rect();
-            assert!(r.0 <= x0 && x1 <= r.1 && r.2 <= y0 && y1 <= r.3, "{s:?} last={} ink x {x0}..={x1} y {y0}..={y1} vs rect {r:?}", l.is_some());
+            assert!(
+                r.0 <= x0 && x1 <= r.1 && r.2 <= y0 && y1 <= r.3,
+                "{s:?} last={} ink x {x0}..={x1} y {y0}..={y1} vs rect {r:?}",
+                l.is_some()
+            );
         }
     }
 }

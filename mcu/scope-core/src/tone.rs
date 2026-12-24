@@ -13,7 +13,7 @@
 //! Nyquist, no alias of the tone itself); else no bin ('-'). A peak-detect record (min / max pairs) has no sample
 //! rate in the DFT sense: the caller passes no tone.
 
-use crate::fft_mcu::{cos_q, sin_q, QN};
+use crate::fft_mcu::{QN, cos_q, sin_q};
 
 /// Fewest whole periods a bin is computed over.
 pub const MIN_CYCLES: u64 = 2;
@@ -179,13 +179,24 @@ mod tests {
     use super::*;
 
     /// Codes of A cos(2 pi f n / rate + phi) + dc + a small deterministic noise (+-`noise` codes), as FIFO pops.
-    fn sine(n: usize, f_hz: f64, rate: f64, amp: f64, phi_deg: f64, dc: f64, noise: i32) -> Vec<u16> {
+    fn sine(
+        n: usize,
+        f_hz: f64,
+        rate: f64,
+        amp: f64,
+        phi_deg: f64,
+        dc: f64,
+        noise: i32,
+    ) -> Vec<u16> {
         let mut seed = 12345u32;
         (0..n)
             .map(|k| {
                 seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
                 let nz = if noise > 0 { (seed >> 16) as i32 % (2 * noise + 1) - noise } else { 0 };
-                let v = amp * (2.0 * core::f64::consts::PI * f_hz * k as f64 / rate + phi_deg.to_radians()).cos() + dc;
+                let v = amp
+                    * (2.0 * core::f64::consts::PI * f_hz * k as f64 / rate + phi_deg.to_radians())
+                        .cos()
+                    + dc;
                 (v.round() as i32 + nz).clamp(-128, 127) as i8 as u8 as u16
             })
             .collect()
@@ -220,7 +231,10 @@ mod tests {
             let (b1, b2) = (bin(&c1, f, rate), bin(&c2, f, rate));
             let want_mdb = 20.0 * (a2 / a1).log10() * 1000.0;
             let g = gain_mdb(b1, b2, [1, 1]).unwrap();
-            assert!((g as f64 - want_mdb).abs() <= 100.0, "n {n} f {f}: gain {g} mdB, want {want_mdb:.0}");
+            assert!(
+                (g as f64 - want_mdb).abs() <= 100.0,
+                "n {n} f {f}: gain {g} mdB, want {want_mdb:.0}"
+            );
             let p = phase_mdeg(b1, b2).unwrap();
             let mut err = (p as f64 - dphi * 1000.0).rem_euclid(360_000.0);
             if err > 180_000.0 {
@@ -264,7 +278,11 @@ mod tests {
     /// No bin: too few periods, above 0.4 cycles / sample, a short read; no ratio from a flat lane or mixed tones.
     #[test]
     fn limits() {
-        assert_eq!(Cfg::of(1_000_000, 1_000_000_000, 1000), None, "1 Hz at 1 MSa/s in 1000 samples: < 2 periods");
+        assert_eq!(
+            Cfg::of(1_000_000, 1_000_000_000, 1000),
+            None,
+            "1 Hz at 1 MSa/s in 1000 samples: < 2 periods"
+        );
         assert_eq!(Cfg::of(450_000_000_000, 1_000_000_000, 1000), None, "0.45 cycles / sample");
         let cfg = Cfg::of(10_000_000_000, 1_000_000_000, 600).unwrap();
         assert_eq!(cfg.len, 600, "6 whole periods of 100 samples");

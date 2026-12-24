@@ -3,12 +3,17 @@
 extern crate std;
 use crate::{Code, Frame, HEIGHT, WIDTH};
 use fpgamap::glass::frame_dump::*;
-use fpgamap::spans::{Span, EMPTY, SPAN_COLS};
+use fpgamap::spans::{EMPTY, SPAN_COLS, Span};
 use std::string::String;
 use std::vec::Vec;
 
 /// `dump_lanes` with lane 2 EMPTY (Math and Trend off).
-fn dump(draw: fn(&mut Frame), spans: &[[Span; SPAN_COLS]; 2], progress: Option<u8>, refs: u8) -> Vec<u8> {
+fn dump(
+    draw: fn(&mut Frame),
+    spans: &[[Span; SPAN_COLS]; 2],
+    progress: Option<u8>,
+    refs: u8,
+) -> Vec<u8> {
     dump_lanes(draw, spans, &[EMPTY; SPAN_COLS], progress, refs)
 }
 
@@ -69,7 +74,11 @@ fn pattern() -> [[Span; SPAN_COLS]; 2] {
     for c in 0..SPAN_COLS {
         let v = ((c as i32 * 7) % 160) - 80;
         s[0][c] = Span { top: (v + 3) as i8, bottom: v as i8 };
-        s[1][c] = if c % 37 == 5 { EMPTY } else { Span { top: (40 - v / 2) as i8, bottom: (30 - v / 2) as i8 } };
+        s[1][c] = if c % 37 == 5 {
+            EMPTY
+        } else {
+            Span { top: (40 - v / 2) as i8, bottom: (30 - v / 2) as i8 }
+        };
     }
     s[0][0] = Span { top: 127, bottom: -128 };
     s[0][299] = EMPTY;
@@ -80,7 +89,10 @@ fn pattern() -> [[Span; SPAN_COLS]; 2] {
 fn lane2_pattern() -> [Span; SPAN_COLS] {
     let mut l = [EMPTY; SPAN_COLS];
     for (c, s) in l.iter_mut().enumerate().filter(|(c, _)| c % 41 != 7) {
-        *s = Span { top: ((c as i32 * 5) % 150 - 60) as i8 + 4, bottom: ((c as i32 * 5) % 150 - 60) as i8 };
+        *s = Span {
+            top: ((c as i32 * 5) % 150 - 60) as i8 + 4,
+            bottom: ((c as i32 * 5) % 150 - 60) as i8,
+        };
     }
     l
 }
@@ -98,14 +110,23 @@ fn three_lane_dump_collects_lane_2() {
 
     // no S 3 line, the end line's sum that of the 12 lines sent: refused for the missing lines, not for the sum
     let (mut two, mut sum) = (Vec::new(), 0u32);
-    for l in text.split_inclusive(|&b| b == b'\n').filter(|l| !l.starts_with(b"S 3") && !l.starts_with(b"FRAME end")) {
+    for l in text
+        .split_inclusive(|&b| b == b'\n')
+        .filter(|l| !l.starts_with(b"S 3") && !l.starts_with(b"FRAME end"))
+    {
         sum = sum.wrapping_add(line_sum(l));
         two.extend_from_slice(l);
     }
     let mut e = [0u8; END_MAX];
-    let n = end_line(&End { rows: HEIGHT as u32, sum, progress: None, refs: 0, lanes_valid: true }, &mut e);
+    let n = end_line(
+        &End { rows: HEIGHT as u32, sum, progress: None, refs: 0, lanes_valid: true },
+        &mut e,
+    );
     two.extend_from_slice(&e[..n]);
-    assert_eq!(collect(&two).verdict(), Err(Error::Rows { rows: 240, span_lines: 12, end_rows: 240, bad: 0 }));
+    assert_eq!(
+        collect(&two).verdict(),
+        Err(Error::Rows { rows: 240, span_lines: 12, end_rows: 240, bad: 0 })
+    );
 
     // one S 3 line missing: not whole (Rows)
     let at = text.windows(8).position(|w| w == b"S 3 100 ").unwrap();
@@ -198,7 +219,10 @@ fn span_lines_round_trip() {
         for part in 0..SPAN_LINES {
             let n = span_line(&s, ch, part, &mut buf);
             assert_eq!(n, SPAN_MAX);
-            assert_eq!(decode_span_line(&buf[..n], &mut got, &mut got2), Some((ch, part * SPAN_LINE_COLS)));
+            assert_eq!(
+                decode_span_line(&buf[..n], &mut got, &mut got2),
+                Some((ch, part * SPAN_LINE_COLS))
+            );
         }
     }
     assert_eq!(got, s);
@@ -207,7 +231,10 @@ fn span_lines_round_trip() {
     let l2 = lane2_pattern();
     for part in 0..SPAN_LINES {
         let n = lane_line(&l2, 2, part, &mut buf);
-        assert_eq!(decode_span_line(&buf[..n], &mut got, &mut got2), Some((2, part * SPAN_LINE_COLS)));
+        assert_eq!(
+            decode_span_line(&buf[..n], &mut got, &mut got2),
+            Some((2, part * SPAN_LINE_COLS))
+        );
     }
     assert_eq!(got2, l2);
     assert_eq!(got, s);
@@ -241,7 +268,10 @@ fn end_line_and_sum() {
         let n = end_line(&end, &mut e);
         assert_eq!(parse_end(&e[..n]), Some(end));
     }
-    let n = end_line(&End { rows: 240, sum: 0x12ab, progress: Some(42), refs: 0x5, lanes_valid: false }, &mut e);
+    let n = end_line(
+        &End { rows: 240, sum: 0x12ab, progress: Some(42), refs: 0x5, lanes_valid: false },
+        &mut e,
+    );
     assert_eq!(&e[..n], b"FRAME end rows 240 sum 12ab progress 42 refs 5 lanes 0\r\n");
     assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress 101 refs 0 lanes 1"), None);
     assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress - refs 0 lanes 1 x"), None);
@@ -294,7 +324,11 @@ fn screen0_fixture() {
         std::fs::write(path, &text).unwrap();
     }
     let have = std::fs::read(path).expect("fixture (FRAME_FIXTURE_WRITE=1 writes it)");
-    assert!(have == text, "fixture differs: {}", String::from_utf8_lossy(&have[..80.min(have.len())]));
+    assert!(
+        have == text,
+        "fixture differs: {}",
+        String::from_utf8_lossy(&have[..80.min(have.len())])
+    );
 }
 
 /// Frame-spans (the 15:41 FRAME? failure as a regression test, spans review(d)), form: frame A
@@ -334,8 +368,8 @@ fn dump_of_the_shown_buffer_after_a_run_start_shows_the_last_uploaded_frame() {
 /// under key pixels; DMM/GEN screens cover the plot).
 #[test]
 fn opaque_plot_hides_the_spans() {
-    use fpgamap::glass::compose::{Layers, NO_REFS};
     use fpgamap::glass::code_rgb565;
+    use fpgamap::glass::compose::{Layers, NO_REFS};
     fn opaque(f: &mut Frame) {
         for y in f.y0()..f.y0() + crate::BAND_ROWS {
             for x in 0..WIDTH {

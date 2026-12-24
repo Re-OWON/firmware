@@ -47,9 +47,23 @@ pub fn stat(out: &mut Line, s: &Stat) {
         SpiState::WrongId(id) => write!(out, " spi err-id-{:06x}", id),
         SpiState::InitFailed => write!(out, " spi err-init"),
     };
-    let _ = write!(out, " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {} prevent {} allow {} suspend {} session {} stale {} refused {} ua {:02x}",
-        s.set, s.seq, s.saves, s.save_errors, s.table_refused, u8::from(s.pc_writes_stopped),
-        s.prevent, s.allow, s.suspend, u8::from(s.session), u8::from(s.stale), s.stale_refused, s.ua_opcode);
+    let _ = write!(
+        out,
+        " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {} prevent {} allow {} suspend {} session {} stale {} refused {} ua {:02x}",
+        s.set,
+        s.seq,
+        s.saves,
+        s.save_errors,
+        s.table_refused,
+        u8::from(s.pc_writes_stopped),
+        s.prevent,
+        s.allow,
+        s.suspend,
+        u8::from(s.session),
+        u8::from(s.stale),
+        s.stale_refused,
+        s.ua_opcode
+    );
     // no `write!` and no loop: both would add to the fast flash
     let _ = out.write_str(" table=");
     let _ = out.write_str(s.table);
@@ -75,7 +89,9 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
             ModMode::Sweep => r.ws(&[m.f2_hz, m.sweep_time_ms(), u32::from(m.log())]),
             ModMode::Am => r.ws(&[u32::from(m.depth), u32::from(m.rate_dhz())]),
             ModMode::Fm => r.ws(&[m.f2_hz, u32::from(m.rate_dhz())]),
-            ModMode::Burst => r.ws(&[u32::from(m.count), m.burst_period_us(), u32::from(m.manual())]),
+            ModMode::Burst => {
+                r.ws(&[u32::from(m.count), m.burst_period_us(), u32::from(m.manual())])
+            }
         }
     })
 }
@@ -96,14 +112,26 @@ pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> Action {
             Shape::Square { .. } => (1, 0, 0, 0, 0),
             Shape::Ramp { symmetry } => (2, 0, u32::from(symmetry), 0, 0),
             Shape::Pulse { duty, rise_ns, fall_ns } => (3, 0, u32::from(duty), rise_ns, fall_ns),
-            Shape::Arb(a) => (4, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as u32, 0, 0, 0),
+            Shape::Arb(a) => {
+                (4, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as u32, 0, 0, 0)
+            }
             Shape::File(n) => (5, u32::from(n), 0, 0, 0),
             Shape::Bits(p) => (6, u32::from(p), 0, 0, 0),
             Shape::Dc => (7, 0, 0, 0, 0),
         };
         r.ws(&[kind, n, u32::from(on)]);
         r.w64(g.f_uhz);
-        r.ws(&[g.ampl_mv, g.offset_mv as u32, match g.load { Load::HighZ => 0, Load::Ohm(o) => u32::from(o) }, a, rise, fall]);
+        r.ws(&[
+            g.ampl_mv,
+            g.offset_mv as u32,
+            match g.load {
+                Load::HighZ => 0,
+                Load::Ohm(o) => u32::from(o),
+            },
+            a,
+            rise,
+            fall,
+        ]);
     })
 }
 
@@ -134,7 +162,16 @@ pub fn dmm(d: &DmmLink, raw: &[(u32, &[u8])]) -> Action {
     raw::rec("DMM", |r| {
         r.ws(&[u32::from(d.open), u32::from(d.power)]);
         r.tok(d.link);
-        r.ws(&[u32::from(d.busy), d.bytes, d.frames, d.start_answers, d.ms, u32::from(d.rx_prio), u32::from(d.rx_overrun), u32::from(d.tx_bytes)]);
+        r.ws(&[
+            u32::from(d.busy),
+            d.bytes,
+            d.frames,
+            d.start_answers,
+            d.ms,
+            u32::from(d.rx_prio),
+            u32::from(d.rx_overrun),
+            u32::from(d.tx_bytes),
+        ]);
         for (ms, bytes) in raw {
             r.ws(&[*ms, bytes.len() as u32]);
             for &b in *bytes {
@@ -221,7 +258,14 @@ pub fn hang_survived() -> Action {
 /// `GENZ <counts> ref <r>` (`reference` = the 0x56 band ref the trim was set against) or `GENZ <counts> no master`; the record
 /// `%GENZ <counts> <has ref> <ref>`.
 pub fn gen_trim(counts: i16, reference: Option<u16>) -> Action {
-    raw::words("GENZ", &[i32::from(counts) as u32, u32::from(reference.is_some()), u32::from(reference.unwrap_or(0))])
+    raw::words(
+        "GENZ",
+        &[
+            i32::from(counts) as u32,
+            u32::from(reference.is_some()),
+            u32::from(reference.unwrap_or(0)),
+        ],
+    )
 }
 
 /// `BL <duty>` (the duty set).
@@ -240,7 +284,16 @@ pub fn sleeptest(delay_s: u16) -> Action {
 
 /// `KEY word <hex3> code <n|?> presses <n> last <n>` as the record `%KEYW <word> <has code> <code> <presses> <last>`.
 pub fn keys(word: u16, code: Option<u8>, presses: u32, last_code: u8) -> Action {
-    raw::words("KEYW", &[u32::from(word), u32::from(code.is_some()), u32::from(code.unwrap_or(0)), presses, u32::from(last_code)])
+    raw::words(
+        "KEYW",
+        &[
+            u32::from(word),
+            u32::from(code.is_some()),
+            u32::from(code.unwrap_or(0)),
+            presses,
+            u32::from(last_code),
+        ],
+    )
 }
 
 /// `BAT FORCE <mV>` (0 = the ADC again).
@@ -265,7 +318,16 @@ pub struct Battery {
 /// <vdda> <ext>` or `%BAT 0 <error: text>`.
 pub fn battery(r: Result<Battery, &'static str>) -> Action {
     raw::rec("BAT", |o| match r {
-        Ok(r) => o.ws(&[1, r.mv, r.raw, r.vref, r.vref_min, r.vref_max, r.vdda_mv, u32::from(r.external_power)]),
+        Ok(r) => o.ws(&[
+            1,
+            r.mv,
+            r.raw,
+            r.vref,
+            r.vref_min,
+            r.vref_max,
+            r.vdda_mv,
+            u32::from(r.external_power),
+        ]),
         Err(e) => {
             o.w(0);
             o.text(e);
@@ -288,12 +350,50 @@ mod tests {
             assert!(l.as_bytes().len() <= crate::LINE_CAP);
             l
         };
-        let s = |spi| Stat { written: 3, skipped: 4, errors: 0, spi, set: "Loaded", seq: 7, saves: 2, save_errors: 1, table_refused: 5, pc_writes_stopped: true, prevent: 1, allow: 2, suspend: 3, session: true, stale: false, stale_refused: 4, ua_opcode: 0x28, table: "equal" };
+        let s = |spi| Stat {
+            written: 3,
+            skipped: 4,
+            errors: 0,
+            spi,
+            set: "Loaded",
+            seq: 7,
+            saves: 2,
+            save_errors: 1,
+            table_refused: 5,
+            pc_writes_stopped: true,
+            prevent: 1,
+            allow: 2,
+            suspend: 3,
+            session: true,
+            stale: false,
+            stale_refused: 4,
+            ua_opcode: 0x28,
+            table: "equal",
+        };
         assert_eq!(run(&s(SpiState::Id(0xef4018))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi ef4018 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 prevent 1 allow 2 suspend 3 session 1 stale 0 refused 4 ua 28 table=equal\r\n");
         assert_eq!(run(&s(SpiState::WrongId(0x12))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-id-000012 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 prevent 1 allow 2 suspend 3 session 1 stale 0 refused 4 ua 28 table=equal\r\n");
         assert_eq!(run(&s(SpiState::InitFailed)).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-init set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 prevent 1 allow 2 suspend 3 session 1 stale 0 refused 4 ua 28 table=equal\r\n");
         let m = u32::MAX;
-        run(&Stat { written: m, skipped: m, errors: m, spi: SpiState::WrongId(m), set: "Defaults", seq: m, saves: m, save_errors: m, table_refused: m, pc_writes_stopped: true, prevent: m, allow: m, suspend: m, session: true, stale: true, stale_refused: m, ua_opcode: 0xFF, table: "no_volume" });
+        run(&Stat {
+            written: m,
+            skipped: m,
+            errors: m,
+            spi: SpiState::WrongId(m),
+            set: "Defaults",
+            seq: m,
+            saves: m,
+            save_errors: m,
+            table_refused: m,
+            pc_writes_stopped: true,
+            prevent: m,
+            allow: m,
+            suspend: m,
+            session: true,
+            stale: true,
+            stale_refused: m,
+            ua_opcode: 0xFF,
+            table: "no_volume",
+        });
     }
 
     #[test]
@@ -312,12 +412,19 @@ mod tests {
     #[test]
     fn crash_text() {
         assert_eq!(text(crash_none()), "CRASH none\r\n");
-        assert_eq!(text(crash_panic(&[0x0801_0000, 0x0802_0002, 0, 0, 0])), "CRASH panic 0x08010000 0x08020002\r\n");
+        assert_eq!(
+            text(crash_panic(&[0x0801_0000, 0x0802_0002, 0, 0, 0])),
+            "CRASH panic 0x08010000 0x08020002\r\n"
+        );
         assert_eq!(text(crash_panic(&[0; 5])), "CRASH panic\r\n");
-        assert_eq!(text(crash_fault("HFLT", None, 0x0800_1234, 0x0800_2001, 0x82)),
-                   "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n");
-        assert_eq!(text(crash_fault("IRQ?", Some(-1), 0, 0, 0)),
-                   "CRASH IRQ? irq -1 pc 0x00000000 lr 0x00000000 cfsr 0x00000000\r\n");
+        assert_eq!(
+            text(crash_fault("HFLT", None, 0x0800_1234, 0x0800_2001, 0x82)),
+            "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n"
+        );
+        assert_eq!(
+            text(crash_fault("IRQ?", Some(-1), 0, 0, 0)),
+            "CRASH IRQ? irq -1 pc 0x00000000 lr 0x00000000 cfsr 0x00000000\r\n"
+        );
     }
 
     /// Record -> reply line per kind, as the fw handler does it (`crash_reply`).
@@ -331,25 +438,40 @@ mod tests {
             Crash::Fault { kind, pc, lr, cfsr, irq } => crash_fault(kind, irq, pc, lr, cfsr),
         };
         let calls = [0x0801_0000, 0x0802_0000, 0x0803_0000, 0x0804_0000, 0x0805_0000];
-        assert_eq!(text(reply(&panic_record(calls, 0x2000_1000, st))),
-                   "CRASH panic 0x08010000 0x08020000 0x08030000 0x08040000 0x08050000\r\n");
-        assert_eq!(text(reply(&frame_record(KIND_HARDFAULT, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, st))),
-                   "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n");
-        assert_eq!(text(reply(&plain_record(KIND_UNHANDLED_IRQ, 5, 0x2000_1000, st))),
-                   "CRASH IRQ? irq 5 pc 0x00000000 lr 0x00000000 cfsr 0x00000082\r\n");
+        assert_eq!(
+            text(reply(&panic_record(calls, 0x2000_1000, st))),
+            "CRASH panic 0x08010000 0x08020000 0x08030000 0x08040000 0x08050000\r\n"
+        );
+        assert_eq!(
+            text(reply(&frame_record(
+                KIND_HARDFAULT,
+                [0x0800_1234, 0x0800_2001, 0x6100_0000],
+                0x2000_05a0,
+                st
+            ))),
+            "CRASH HFLT pc 0x08001234 lr 0x08002001 cfsr 0x00000082\r\n"
+        );
+        assert_eq!(
+            text(reply(&plain_record(KIND_UNHANDLED_IRQ, 5, 0x2000_1000, st))),
+            "CRASH IRQ? irq 5 pc 0x00000000 lr 0x00000000 cfsr 0x00000082\r\n"
+        );
         assert_eq!(text(reply(&[0xdead_beef; FAULT_RECORD_WORDS])), "CRASH none\r\n");
     }
 
     #[test]
     fn dmm_ui_text() {
         assert_eq!(text(dmm_ui(false, "")), "DMMUI hold 0 note \"\"\r\n");
-        assert_eq!(text(dmm_ui(true, "Range not reached")), "DMMUI hold 1 note \"Range not reached\"\r\n");
+        assert_eq!(
+            text(dmm_ui(true, "Range not reached")),
+            "DMMUI hold 1 note \"Range not reached\"\r\n"
+        );
         // a quote and a backslash in the note are escaped (host parser train2_unit dmm_ui_state unescapes)
         assert_eq!(text(dmm_ui(true, "a\"b\\c")), "DMMUI hold 1 note \"a\\\"b\\\\c\"\r\n");
         // round trip: the host parser's rule (a backslash takes the next char literally, an unescaped quote ends the note)
         let note = "say \"hi\" \\ then \\\"x\\\\";
         let reply = text(dmm_ui(false, note));
-        let body = reply.strip_prefix("DMMUI hold 0 note \"").unwrap().strip_suffix("\"\r\n").unwrap();
+        let body =
+            reply.strip_prefix("DMMUI hold 0 note \"").unwrap().strip_suffix("\"\r\n").unwrap();
         let (mut back, mut n, mut chars) = ([0u8; 64], 0, body.chars());
         while let Some(c) = chars.next() {
             assert_ne!(c, '"', "an unescaped quote inside the note: {}", reply);
@@ -371,42 +493,139 @@ mod tests {
         assert_eq!(text(hang_started()), "HANG no kick 25000 ms\r\n");
         assert_eq!(text(hang_survived()), "HANG SURVIVED\r\n");
         assert!(hang_refusal(false, false).is_none());
-        assert_eq!(text(hang_refusal(true, false).unwrap()), "ERR HANG debugger attached (C_DEBUGEN)\r\n");
-        assert_eq!(text(hang_refusal(false, true).unwrap()), "ERR HANG debugger used since power-on (FWDGT_HOLD)\r\n");
+        assert_eq!(
+            text(hang_refusal(true, false).unwrap()),
+            "ERR HANG debugger attached (C_DEBUGEN)\r\n"
+        );
+        assert_eq!(
+            text(hang_refusal(false, true).unwrap()),
+            "ERR HANG debugger used since power-on (FWDGT_HOLD)\r\n"
+        );
         // attached wins: the stronger state is named
-        assert_eq!(text(hang_refusal(true, true).unwrap()), "ERR HANG debugger attached (C_DEBUGEN)\r\n");
+        assert_eq!(
+            text(hang_refusal(true, true).unwrap()),
+            "ERR HANG debugger attached (C_DEBUGEN)\r\n"
+        );
     }
 
     #[test]
     fn battery_text() {
-        let r = Battery { mv: 3900, raw: 2100, vref: 1500, vref_min: 1490, vref_max: 1510, vdda_mv: 3300, external_power: true };
+        let r = Battery {
+            mv: 3900,
+            raw: 2100,
+            vref: 1500,
+            vref_min: 1490,
+            vref_max: 1510,
+            vdda_mv: 3300,
+            external_power: true,
+        };
         assert_eq!(text(battery(Ok(r))), "%BAT 1 f3c 834 5dc 5d2 5e6 ce4 1\r\n");
         assert_eq!(text(battery(Err("Up"))), "%BAT 0 2 Up\r\n");
-        let w = Battery { mv: u32::MAX, raw: u32::MAX, vref: u32::MAX, vref_min: u32::MAX, vref_max: u32::MAX, vdda_mv: u32::MAX,
-                          external_power: true };
+        let w = Battery {
+            mv: u32::MAX,
+            raw: u32::MAX,
+            vref: u32::MAX,
+            vref_min: u32::MAX,
+            vref_max: u32::MAX,
+            vdda_mv: u32::MAX,
+            external_power: true,
+        };
         text(battery(Ok(w)));
     }
 
     #[test]
     fn gen_query_text() {
         use fpgamap::gen::{Arb, Gen, Load, Shape};
-        let g = |shape, f_uhz, ampl_mv, offset_mv, load| Gen { shape, f_uhz, ampl_mv, offset_mv, load };
-        assert_eq!(text(gen_query(&g(Shape::Sine, 1_000_000_000, 1000, 0, Load::HighZ), false)), "%GEN 0 0 0 3b9aca00 0 3e8 0 0 0 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Pulse { duty: 500, rise_ns: 0, fall_ns: 0 }, 1_500_000, 20_000, -250, Load::Ohm(50)), true)), "%GEN 3 0 1 16e360 0 4e20 -fa 32 1f4 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Arb(Arb::ALL[9]), 30_000_000_000_000, 1, 20_000, Load::Ohm(10_000)), true)), "%GEN 4 9 1 -14a82000 1b48 1 4e20 2710 0 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::File(8), 5_000_000, 100, 0, Load::Ohm(50)), false)), "%GEN 5 8 0 4c4b40 0 64 0 32 0 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Square { duty: 500 }, 5_000_000, 100, 0, Load::Ohm(50)), true)), "%GEN 1 0 1 4c4b40 0 64 0 32 0 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Ramp { symmetry: 500 }, 5_000_000, 100, 0, Load::Ohm(50)), true)), "%GEN 2 0 1 4c4b40 0 64 0 32 1f4 0 0\r\n");
+        let g =
+            |shape, f_uhz, ampl_mv, offset_mv, load| Gen { shape, f_uhz, ampl_mv, offset_mv, load };
+        assert_eq!(
+            text(gen_query(&g(Shape::Sine, 1_000_000_000, 1000, 0, Load::HighZ), false)),
+            "%GEN 0 0 0 3b9aca00 0 3e8 0 0 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(
+                &g(
+                    Shape::Pulse { duty: 500, rise_ns: 0, fall_ns: 0 },
+                    1_500_000,
+                    20_000,
+                    -250,
+                    Load::Ohm(50)
+                ),
+                true
+            )),
+            "%GEN 3 0 1 16e360 0 4e20 -fa 32 1f4 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(
+                &g(Shape::Arb(Arb::ALL[9]), 30_000_000_000_000, 1, 20_000, Load::Ohm(10_000)),
+                true
+            )),
+            "%GEN 4 9 1 -14a82000 1b48 1 4e20 2710 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(&g(Shape::File(8), 5_000_000, 100, 0, Load::Ohm(50)), false)),
+            "%GEN 5 8 0 4c4b40 0 64 0 32 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(
+                &g(Shape::Square { duty: 500 }, 5_000_000, 100, 0, Load::Ohm(50)),
+                true
+            )),
+            "%GEN 1 0 1 4c4b40 0 64 0 32 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(
+                &g(Shape::Ramp { symmetry: 500 }, 5_000_000, 100, 0, Load::Ohm(50)),
+                true
+            )),
+            "%GEN 2 0 1 4c4b40 0 64 0 32 1f4 0 0\r\n"
+        );
         // fractional Hz exact (6 decimals, trailing zeros left out), the pulse parameters, the ramp symmetry
-        assert_eq!(text(gen_query(&g(Shape::Ramp { symmetry: 250 }, 1_000_001, 100, 0, Load::HighZ), true)), "%GEN 2 0 1 f4241 0 64 0 0 fa 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Sine, 12_340_000, 100, 0, Load::HighZ), true)), "%GEN 0 0 1 bc4b20 0 64 0 0 0 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Sine, 30_000_000_000_001, 100, 0, Load::HighZ), true)), "%GEN 0 0 1 -14a81fff 1b48 64 0 0 0 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 }, 1_000_000, 20, 0, Load::HighZ), false)), "%GEN 3 0 0 f4240 0 14 0 0 12c 28 64\r\n");
+        assert_eq!(
+            text(gen_query(
+                &g(Shape::Ramp { symmetry: 250 }, 1_000_001, 100, 0, Load::HighZ),
+                true
+            )),
+            "%GEN 2 0 1 f4241 0 64 0 0 fa 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(&g(Shape::Sine, 12_340_000, 100, 0, Load::HighZ), true)),
+            "%GEN 0 0 1 bc4b20 0 64 0 0 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(&g(Shape::Sine, 30_000_000_000_001, 100, 0, Load::HighZ), true)),
+            "%GEN 0 0 1 -14a81fff 1b48 64 0 0 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(
+                &g(
+                    Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 },
+                    1_000_000,
+                    20,
+                    0,
+                    Load::HighZ
+                ),
+                false
+            )),
+            "%GEN 3 0 0 f4240 0 14 0 0 12c 28 64\r\n"
+        );
         // BITS<p> (decode test pattern p; Types UART / LIN / CAN = BITS0 / BITS1 / BITS3) reads back as BITS<p>
-        assert_eq!(text(gen_query(&g(Shape::Bits(2), 1_000_000, 20, 0, Load::HighZ), true)), "%GEN 6 2 1 f4240 0 14 0 0 0 0 0\r\n");
-        assert_eq!(text(gen_query(&g(Shape::Bits(0), 9_600_000_000, 3300, 0, Load::HighZ), true)), "%GEN 6 0 1 3c346000 2 ce4 0 0 0 0 0\r\n");
+        assert_eq!(
+            text(gen_query(&g(Shape::Bits(2), 1_000_000, 20, 0, Load::HighZ), true)),
+            "%GEN 6 2 1 f4240 0 14 0 0 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(gen_query(&g(Shape::Bits(0), 9_600_000_000, 3300, 0, Load::HighZ), true)),
+            "%GEN 6 0 1 3c346000 2 ce4 0 0 0 0 0\r\n"
+        );
         // worst case fits one line (LINE_CAP, no cut tail)
-        let w = g(Shape::Pulse { duty: 1000, rise_ns: u32::MAX, fall_ns: u32::MAX }, 30_000_000_999_999, u32::MAX, i32::MIN, Load::Ohm(u16::MAX));
+        let w = g(
+            Shape::Pulse { duty: 1000, rise_ns: u32::MAX, fall_ns: u32::MAX },
+            30_000_000_999_999,
+            u32::MAX,
+            i32::MIN,
+            Load::Ohm(u16::MAX),
+        );
         assert!(!text(gen_query(&w, true)).contains('~'));
     }
 
@@ -442,22 +661,64 @@ mod tests {
 
     #[test]
     fn dmm_text_and_worst_case() {
-        let d = DmmLink { open: true, power: false, link: "Up", busy: true, bytes: 10, frames: 2, start_answers: 1, ms: 5000,
-                          rx_prio: 3, rx_overrun: false, tx_bytes: 3 };
-        assert_eq!(text(dmm(&d, &[(4990, &[0x55, 0x0a]), (4000, &[])])), "%DMM 1 0 Up 1 a 2 1 1388 3 0 3 137e 2 55 a fa0 0\r\n");
+        let d = DmmLink {
+            open: true,
+            power: false,
+            link: "Up",
+            busy: true,
+            bytes: 10,
+            frames: 2,
+            start_answers: 1,
+            ms: 5000,
+            rx_prio: 3,
+            rx_overrun: false,
+            tx_bytes: 3,
+        };
+        assert_eq!(
+            text(dmm(&d, &[(4990, &[0x55, 0x0a]), (4000, &[])])),
+            "%DMM 1 0 Up 1 a 2 1 1388 3 0 3 137e 2 55 a fa0 0\r\n"
+        );
         const PAYLOAD_MAX: usize = 12; // dmm::PAYLOAD_MAX
         let big = [0xffu8; PAYLOAD_MAX];
-        let w = DmmLink { open: true, power: true, link: "Up", busy: true, bytes: u32::MAX, frames: u32::MAX, start_answers: u32::MAX,
-                          ms: u32::MAX, rx_prio: 3, rx_overrun: true, tx_bytes: u8::MAX };
+        let w = DmmLink {
+            open: true,
+            power: true,
+            link: "Up",
+            busy: true,
+            bytes: u32::MAX,
+            frames: u32::MAX,
+            start_answers: u32::MAX,
+            ms: u32::MAX,
+            rx_prio: 3,
+            rx_overrun: true,
+            tx_bytes: u8::MAX,
+        };
         // rx_prio = the 2-bit DMA PRIO field (max 3); 4 kept raw frames (dmm_link::RAW_KEEP) of up to dmm::PAYLOAD_MAX bytes
         let frames = [(u32::MAX, &big[..PAYLOAD_MAX]); 4];
         let t = text(dmm(&w, &frames)); // worst case: `last` dropped, the reply still whole
-        assert_eq!(t, "%DMM 1 1 Up 1 -1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"); // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5 lines)
+        assert_eq!(
+            t,
+            "%DMM 1 1 Up 1 -1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"
+        ); // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5 lines)
         // real frames (9 bytes, minutes of uptime): `last` on the first line and all four F lines
         let good = [0x31u8, 0, 0x12, 0x0c, 1, 0x20, 0, 0xaa, 0x55];
-        let d2 = DmmLink { open: true, power: true, link: "Up", busy: false, bytes: 123456, frames: 4000, start_answers: 0,
-                           ms: 600000, rx_prio: 3, rx_overrun: false, tx_bytes: 200 };
+        let d2 = DmmLink {
+            open: true,
+            power: true,
+            link: "Up",
+            busy: false,
+            bytes: 123456,
+            frames: 4000,
+            start_answers: 0,
+            ms: 600000,
+            rx_prio: 3,
+            rx_overrun: false,
+            tx_bytes: 200,
+        };
         let t = text(dmm(&d2, &[(599900, &good[..]); 4]));
-        assert_eq!(t, "%DMM 1 1 Up 0 1e240 fa0 0 927c0 3 0 c8 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55\r\n");
+        assert_eq!(
+            t,
+            "%DMM 1 1 Up 0 1e240 fa0 0 927c0 3 0 c8 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55\r\n"
+        );
     }
 }

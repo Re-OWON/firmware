@@ -16,7 +16,8 @@ fn pc_writes(c: &mut Chip, addr: u32, data: Sector) {
 
 /// The PC puts the whole volume of `want` on the drive (a repair or its own cached copy).
 fn pc_restores(c: &mut Chip, want: &Chip) {
-    let addrs: Vec<u32> = c.changed.keys().chain(want.changed.keys()).copied().filter(|&a| a >= VOLUME).collect();
+    let addrs: Vec<u32> =
+        c.changed.keys().chain(want.changed.keys()).copied().filter(|&a| a >= VOLUME).collect();
     for a in addrs {
         pc_writes(c, a, want.sector(a));
     }
@@ -56,13 +57,21 @@ const EDITS: [(&str, Edit); 8] = [
         (d[at + 27], d[at + 28]) = (0x07, 1); // cluster 0x700 = bytes 0xA80, 0xA81
         (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F);
     }),
-    ("a file in the last entry", |d, _| d[SECTOR - 32..SECTOR - 20].copy_from_slice(b"PC      TXT ")),
+    ("a file in the last entry", |d, _| {
+        d[SECTOR - 32..SECTOR - 20].copy_from_slice(b"PC      TXT ")
+    }),
     ("the FAT only", |_, fat| (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F)),
 ];
 
 /// After `c` was left with an open record: the PC leaves the volume of before or after the operation plus each edit, then
 /// the app starts. Returns (cases, cases whose sectors the start changed).
-fn pc_then_start(what: &str, c: &Chip, whole: [&Chip; 2], v: &Volume, path: &str) -> (usize, Vec<String>) {
+fn pc_then_start(
+    what: &str,
+    c: &Chip,
+    whole: [&Chip; 2],
+    v: &Volume,
+    path: &str,
+) -> (usize, Vec<String>) {
     let mut lost = Vec::new();
     for (base, want) in ["old", "new"].iter().zip(whole) {
         let dir = dir_of(want, v, path);
@@ -87,7 +96,12 @@ fn pc_then_start(what: &str, c: &Chip, whole: [&Chip; 2], v: &Volume, path: &str
 
 fn assert_kept(cases: usize, lost: Vec<String>) {
     println!("{cases} cases, {} overwritten", lost.len());
-    assert!(cases > 0 && lost.is_empty(), "{} of {cases} overwritten, the first: {}", lost.len(), lost[0]);
+    assert!(
+        cases > 0 && lost.is_empty(),
+        "{} of {cases} overwritten, the first: {}",
+        lost.len(),
+        lost[0]
+    );
 }
 
 /// Rescue: a power cut at every flash operation, no app code until the PC is done, then the app starts.
@@ -106,7 +120,13 @@ fn what_the_pc_wrote_in_the_rescue_stays() {
                 c.cut = Some((k, torn));
                 let _ = op(&mut c, &v, &mut buf);
                 c.power_on();
-                let (n, mut l) = pc_then_start(&format!("{name}: cut {k} {torn:?}"), &c, [&start, &done], &v, path);
+                let (n, mut l) = pc_then_start(
+                    &format!("{name}: cut {k} {torn:?}"),
+                    &c,
+                    [&start, &done],
+                    &v,
+                    path,
+                );
                 cases += n;
                 lost.append(&mut l);
             }
@@ -151,8 +171,12 @@ fn what_the_pc_wrote_after_a_refused_write_stays() {
     type Refused = fn(&mut Refusing, &Volume, &mut Sector) -> Result<(), Error<()>>;
     const OPS: [(&str, &str, Refused); 4] = [
         ("create", "NEW.CSV", |c, v, b| v.create_len(c, b, "", "NEW.CSV", 9000).map(drop)),
-        ("create in SYSTEM", "SYSTEM/NEW.BIN", |c, v, b| v.create(c, b, "SYSTEM", "NEW.BIN", 1).map(drop)),
-        ("replace", "OLD.CSV", |c, v, b| v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32).map(drop)),
+        ("create in SYSTEM", "SYSTEM/NEW.BIN", |c, v, b| {
+            v.create(c, b, "SYSTEM", "NEW.BIN", 1).map(drop)
+        }),
+        ("replace", "OLD.CSV", |c, v, b| {
+            v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32).map(drop)
+        }),
         ("remove", "OLD.CSV", |c, v, b| v.remove(c, b, "OLD.CSV")),
     ];
     let mut buf = [0u8; SECTOR];
@@ -225,7 +249,10 @@ fn a_broken_sector_is_repeated_beside_a_change_of_the_pc() {
             let _ = op(&mut c, &v, &mut buf);
             c.power_on();
             let root = c.sector(v.root);
-            if c.sector(v.fat) != done.sector(v.fat) || root == start.sector(v.root) || root == done.sector(v.root) {
+            if c.sector(v.fat) != done.sector(v.fat)
+                || root == start.sector(v.root)
+                || root == done.sector(v.root)
+            {
                 continue;
             }
             let mut d = c.sector(system);
@@ -233,7 +260,10 @@ fn a_broken_sector_is_repeated_beside_a_change_of_the_pc() {
             pc_writes(&mut c, system, d);
             boot(&mut c);
             assert!(c.sector(v.root) == done.sector(v.root), "cut {k} {torn:?}: not repeated");
-            assert!(c.sector(system) == d && c.sector(v.fat) == done.sector(v.fat), "cut {k} {torn:?}");
+            assert!(
+                c.sector(system) == d && c.sector(v.fat) == done.sector(v.fat),
+                "cut {k} {torn:?}"
+            );
             repeated += 1;
         }
     }
@@ -251,7 +281,8 @@ fn a_target_outside_the_volume_is_never_written() {
     v.mkdir(&mut c, &mut buf, "", "NEWDIR").unwrap();
     let mut log = c.sector(0x1000);
     let last = log.iter().rposition(|&b| b != 0xFF).unwrap() / 16 * 16;
-    let slot = 0x2000 + SECTOR as u32 * u32::from_le_bytes(log[last + 4..last + 8].try_into().unwrap());
+    let slot =
+        0x2000 + SECTOR as u32 * u32::from_le_bytes(log[last + 4..last + 8].try_into().unwrap());
     let mut results = Vec::new();
     for target in [v.root, 0, v.base, v.data + v.clusters * SECTOR as u32] {
         log[last..last + 4].copy_from_slice(&target.to_le_bytes());
@@ -263,9 +294,17 @@ fn a_target_outside_the_volume_is_never_written() {
         c.power_on();
         c.changed.insert(0x1000, Rc::new(log));
         let before = c.image();
-        results.push((recover(&mut c, &mut buf).unwrap(), c.ops, recover(&mut c, &mut buf).unwrap()));
+        results.push((
+            recover(&mut c, &mut buf).unwrap(),
+            c.ops,
+            recover(&mut c, &mut buf).unwrap(),
+        ));
         log[last + 12..last + 16].fill(0);
-        assert!(c.sector(0x1000) == log && c.image()[0x2000..] == before[0x2000..] && c.image()[..0x1000] == before[..0x1000]);
+        assert!(
+            c.sector(0x1000) == log
+                && c.image()[0x2000..] == before[0x2000..]
+                && c.image()[..0x1000] == before[..0x1000]
+        );
     }
     assert_eq!(results, [(true, 1, false); 4]); // the first: whole
 }

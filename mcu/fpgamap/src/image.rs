@@ -193,7 +193,11 @@ impl Loaded {
 /// this register map.
 pub const fn written_on_any_image(reg: u8) -> bool {
     use crate::regs::addr;
-    matches!(reg, addr::OVERLAY_DATA | addr::OVERLAY_PTR | addr::PALETTE_0..=addr::PALETTE_13 | addr::BACKLIGHT | addr::IMAGE_ID)
+    matches!(
+        reg,
+        addr::OVERLAY_DATA | addr::OVERLAY_PTR | addr::PALETTE_0
+            ..=addr::PALETTE_13 | addr::BACKLIGHT | addr::IMAGE_ID
+    )
 }
 
 /// The register bus with the write gate of the loaded image, the one place that decides which writes reach the FPGA:
@@ -261,7 +265,10 @@ impl<B: Bus> Bus for Gated<B> {
 /// The row `reg` exists on an image of kind `kind`: a unit test row only in the images it names
 /// (regs::test_rows::ROWS), every other row in every image. An absent row reads 0 and ignores writes.
 pub fn has_row(kind: u16, reg: u8) -> bool {
-    crate::regs::test_rows::ROWS.iter().find(|r| r.0 == reg).is_none_or(|r| r.1.checked_shr(kind.into()).unwrap_or(0) & 1 != 0)
+    crate::regs::test_rows::ROWS
+        .iter()
+        .find(|r| r.0 == reg)
+        .is_none_or(|r| r.1.checked_shr(kind.into()).unwrap_or(0) & 1 != 0)
 }
 
 /// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the one image at 0;
@@ -272,7 +279,12 @@ pub const fn erase_ok(addr: u32) -> bool {
 
 /// `len` bytes from `addr` lie in [lo, hi) and inside one page.
 const fn page_in(addr: u32, len: u32, lo: u32, hi: u32) -> bool {
-    len > 0 && len <= PAGE && addr >= lo && addr < hi && hi - addr >= len && addr % PAGE + len <= PAGE
+    len > 0
+        && len <= PAGE
+        && addr >= lo
+        && addr < hi
+        && hi - addr >= len
+        && addr % PAGE + len <= PAGE
 }
 
 /// A program of `len` bytes at `addr` stays inside one page of slot A [0, SLOT_A_END) or slot B [SLOT_B, SLOT_B_END);
@@ -288,7 +300,9 @@ pub const HEADER_BYTES: usize = 0x40;
 /// configuration word 0xC3. The images of this project have the trigger, the factory image has
 /// none.
 pub fn is_own_image(head: &[u8; HEADER_BYTES]) -> bool {
-    head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33] && head[0x38..0x3C] == [0xC3, 0, 0, 6] && head[0x3F] & 1 != 0
+    head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33]
+        && head[0x38..0x3C] == [0xC3, 0, 0, 6]
+        && head[0x3F] & 1 != 0
 }
 
 /// No image starts here: the header is erased. True for no whole image, own or factory.
@@ -330,9 +344,15 @@ mod tests {
         for a in (0..SPI1_SIZE).step_by(BLOCK as usize) {
             assert!(erase_ok(a), "erase {a:#x}");
         }
-        assert!(erase_ok(0) && erase_ok(0x0D_0000) && erase_ok(SLOT_B) && erase_ok(SPI1_SIZE - BLOCK));
+        assert!(
+            erase_ok(0) && erase_ok(0x0D_0000) && erase_ok(SLOT_B) && erase_ok(SPI1_SIZE - BLOCK)
+        );
         assert!(!erase_ok(SPI1_SIZE));
-        assert_eq!((SLOT_B, SLOT_B_END), (0x10_0000, SPI1_SIZE), "slot B = the old bounds, ends at the chip end");
+        assert_eq!(
+            (SLOT_B, SLOT_B_END),
+            (0x10_0000, SPI1_SIZE),
+            "slot B = the old bounds, ends at the chip end"
+        );
         assert!(!erase_ok(0x1000), "not block aligned");
         assert!(!erase_ok(SLOT_B + 0x8000));
         assert!(!erase_ok(u32::MAX - BLOCK + 1));
@@ -353,10 +373,19 @@ mod tests {
         assert!(!program_ok(SLOT_A_END, 1));
         assert!(!program_ok(0x0D_0000, 1), "jump record never written");
         assert!(!program_ok(SLOT_B - 1, 2) && !program_ok(SLOT_B - 128, 128));
-        assert!(program_ok(SLOT_B, PAGE) && program_ok(SLOT_B_END - PAGE, PAGE) && program_ok(SLOT_B + 0x10, 0xF0));
+        assert!(
+            program_ok(SLOT_B, PAGE)
+                && program_ok(SLOT_B_END - PAGE, PAGE)
+                && program_ok(SLOT_B + 0x10, 0xF0)
+        );
         assert!(!program_ok(SLOT_B + 0x10, 0xF1));
         assert!(!program_ok(SLOT_B_END - 1, 2) && !program_ok(SLOT_B_END, 1));
-        assert!(!program_ok(0, 0) && !program_ok(0, PAGE + 1) && !program_ok(SLOT_B, 0) && !program_ok(SLOT_B, PAGE + 1));
+        assert!(
+            !program_ok(0, 0)
+                && !program_ok(0, PAGE + 1)
+                && !program_ok(SLOT_B, 0)
+                && !program_ok(SLOT_B, PAGE + 1)
+        );
         assert!(!program_ok(u32::MAX, 1) && !program_ok(u32::MAX - 255, 256));
     }
 
@@ -407,9 +436,20 @@ mod tests {
 
     /// `run` with the trigger of the image selecting slot B (`slot_b`) or A before the sequence; also returns the
     /// slots of the reloads the trigger started.
-    fn run_from(target: Target, slot_b: bool, ready: impl Fn(u32) -> u16) -> (Reloaded, u32, Vec<(u8, u16)>, Vec<bool>) {
+    fn run_from(
+        target: Target,
+        slot_b: bool,
+        ready: impl Fn(u32) -> u16,
+    ) -> (Reloaded, u32, Vec<(u8, u16)>, Vec<bool>) {
         let clock = core::cell::Cell::new(0u32);
-        let mut s = RegFile::with(Sim { ready, clock: &clock, released: None, slot_b, low: false, fired: Vec::new() });
+        let mut s = RegFile::with(Sim {
+            ready,
+            clock: &clock,
+            released: None,
+            slot_b,
+            low: false,
+            fired: Vec::new(),
+        });
         let r = reload(&mut s, target, &mut || clock.set(clock.get() + 1));
         let fired = s.rows.fired.clone();
         (r, clock.get(), s.writes(), fired)
@@ -421,10 +461,17 @@ mod tests {
     fn reload_fires_the_asked_slot_from_either_selected_slot() {
         for (target, want_b) in [(Target::A, false), (Target::B, true)] {
             for selected_b in [false, true] {
-                let (r, _, w, fired) = run_from(target, selected_b, |t| if (5..300).contains(&t) { 0 } else { 1 });
+                let (r, _, w, fired) =
+                    run_from(target, selected_b, |t| if (5..300).contains(&t) { 0 } else { 1 });
                 assert_eq!(r, Reloaded::Loaded);
                 assert_eq!(w, [(0xBE, target.key()), (0xBE, target.key()), (0xBE, 0)]);
-                assert_eq!(fired, [want_b], "target {} with slot_b {} selected", target.name(), selected_b);
+                assert_eq!(
+                    fired,
+                    [want_b],
+                    "target {} with slot_b {} selected",
+                    target.name(),
+                    selected_b
+                );
             }
         }
     }
@@ -436,7 +483,11 @@ mod tests {
         let (r, ms, w) = run(Target::A, |t| if (5..300).contains(&t) { 0 } else { 1 });
         assert_eq!(r, Reloaded::Loaded);
         assert_eq!(w, [(0xBE, 0xD007), (0xBE, 0xD007), (0xBE, 0)]);
-        assert_eq!(ms, 1 + 299 + STABLE, "1 ms pulse, ready again 300 ms after the release, STABLE reads");
+        assert_eq!(
+            ms,
+            1 + 299 + STABLE,
+            "1 ms pulse, ready again 300 ms after the release, STABLE reads"
+        );
         let (r, ms, w) = run(Target::B, |_| 1);
         assert_eq!((r, ms), (Reloaded::NoTrigger, LEAVE_MS));
         assert_eq!(w, [(0xBE, 0xD00B), (0xBE, 0xD00B), (0xBE, 0)]);
@@ -448,7 +499,8 @@ mod tests {
         let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { (t % 10 != 0) as u16 });
         assert_eq!((r, ms), (Reloaded::Dead, RETURN_MS));
         // a late return just inside the bound loads
-        let (r, ms, _) = run(Target::A, |t| if (3..RETURN_MS - STABLE).contains(&t) { 0 } else { 1 });
+        let (r, ms, _) =
+            run(Target::A, |t| if (3..RETURN_MS - STABLE).contains(&t) { 0 } else { 1 });
         assert_eq!((r, ms), (Reloaded::Loaded, RETURN_MS));
     }
 
@@ -464,7 +516,11 @@ mod tests {
         let pads = |v: u16| (v & !0x6000) | (v >> 1 & 0x2000) | (v << 1 & 0x4000);
         assert_eq!(pads(RELOAD_KEY), 0xB007);
         assert_eq!(pads(RELOAD_KEY_B), 0xB00B);
-        assert!(RELOAD_KEY_B != RELOAD_KEY && pads(RELOAD_KEY_B) != pads(RELOAD_KEY) && RELOAD_KEY_B != 0);
+        assert!(
+            RELOAD_KEY_B != RELOAD_KEY
+                && pads(RELOAD_KEY_B) != pads(RELOAD_KEY)
+                && RELOAD_KEY_B != 0
+        );
         assert_eq!((Target::A.key(), Target::B.key()), (RELOAD_KEY, RELOAD_KEY_B));
     }
 
@@ -473,22 +529,43 @@ mod tests {
     #[test]
     fn loaded_state_match_mismatch_missing() {
         use crate::regs::{IMAGE_ID_V3, MAP_REV_V3};
-        let l = |ready, id, map_rev| Loaded { ready, id, map_rev, build: None, kind: Some(crate::regs::image_kind::PRODUCT) };
+        let l = |ready, id, map_rev| Loaded {
+            ready,
+            id,
+            map_rev,
+            build: None,
+            kind: Some(crate::regs::image_kind::PRODUCT),
+        };
         assert_eq!(EXPECTED, (IMAGE_ID_V3, MAP_REV_V3));
         assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3).state(), ImageState::Match);
         assert!(l(1, IMAGE_ID_V3, MAP_REV_V3).is_match());
-        assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3 - 1).state(), ImageState::Mismatch, "older map_rev");
-        assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3 + 1).state(), ImageState::Mismatch, "newer map_rev");
+        assert_eq!(
+            l(1, IMAGE_ID_V3, MAP_REV_V3 - 1).state(),
+            ImageState::Mismatch,
+            "older map_rev"
+        );
+        assert_eq!(
+            l(1, IMAGE_ID_V3, MAP_REV_V3 + 1).state(),
+            ImageState::Mismatch,
+            "newer map_rev"
+        );
         assert_eq!(l(1, 0x5307, 0).state(), ImageState::Mismatch, "stock golden");
         assert_eq!(l(1, 0x53C2, 0).state(), ImageState::Mismatch, "older layout");
         assert!(!l(1, 0x5307, 0).is_match());
         for ready in [0u16, 2, 0xFFFF] {
-            assert_eq!(l(ready, IMAGE_ID_V3, MAP_REV_V3).state(), ImageState::Missing, "0x49 = {ready:#x}");
+            assert_eq!(
+                l(ready, IMAGE_ID_V3, MAP_REV_V3).state(),
+                ImageState::Missing,
+                "0x49 = {ready:#x}"
+            );
             assert_eq!(l(ready, 0xFFFF, 0).state(), ImageState::Missing);
             assert!(!l(ready, IMAGE_ID_V3, MAP_REV_V3).is_match());
         }
         assert_eq!(Loaded::NONE.state(), ImageState::Missing, "boot value before the first read");
-        assert_eq!([ImageState::Match, ImageState::Mismatch, ImageState::Missing].map(ImageState::name), ["match", "mismatch", "missing"]);
+        assert_eq!(
+            [ImageState::Match, ImageState::Mismatch, ImageState::Missing].map(ImageState::name),
+            ["match", "mismatch", "missing"]
+        );
     }
 
     /// `Loaded::read` is the one reader: map_rev and build on the v3 image ID only, the kind only on a ready image of
@@ -497,15 +574,22 @@ mod tests {
     #[test]
     fn loaded_read_rows_and_kind() {
         use crate::regs::addr::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_KIND, MAP_REV, RUN};
-        use crate::regs::{image_kind, IMAGE_ID_V3, MAP_REV_V3};
+        use crate::regs::{IMAGE_ID_V3, MAP_REV_V3, image_kind};
         // every row the reader should not read answers 0xDEAD
         let regs_of = |ready, id, map_rev, kind| {
             RegFile::with((
-                Answers::new(&[(FPGA_READY, ready), (IMAGE_ID, id), (MAP_REV, map_rev), (BUILD, 0x1a2b), (IMAGE_KIND, kind)]),
+                Answers::new(&[
+                    (FPGA_READY, ready),
+                    (IMAGE_ID, id),
+                    (MAP_REV, map_rev),
+                    (BUILD, 0x1a2b),
+                    (IMAGE_KIND, kind),
+                ]),
                 Otherwise(0xDEAD),
             ))
         };
-        let read_rows = |b: &RegFile<(Answers, Otherwise)>| b.log().iter().map(|a| a.1).collect::<Vec<u8>>();
+        let read_rows =
+            |b: &RegFile<(Answers, Otherwise)>| b.log().iter().map(|a| a.1).collect::<Vec<u8>>();
         for (kind, want) in [
             (image_kind::PRODUCT, ImageState::Match),
             (image_kind::DEBUG, ImageState::Match),
@@ -517,14 +601,34 @@ mod tests {
         ] {
             let mut bus = Gated::new(regs_of(1, IMAGE_ID_V3, MAP_REV_V3, kind));
             let got = bus.load();
-            assert_eq!(got, Loaded { ready: 1, id: IMAGE_ID_V3, map_rev: MAP_REV_V3, build: Some(0x1a2b), kind: Some(kind) });
-            assert_eq!(read_rows(bus.ungated()), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND]);
+            assert_eq!(
+                got,
+                Loaded {
+                    ready: 1,
+                    id: IMAGE_ID_V3,
+                    map_rev: MAP_REV_V3,
+                    build: Some(0x1a2b),
+                    kind: Some(kind)
+                }
+            );
+            assert_eq!(
+                read_rows(bus.ungated()),
+                [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND]
+            );
             assert_eq!(got.state(), want, "kind {kind:#x}");
             bus.write_raw(RUN, 1);
-            assert_eq!(bus.ungated().writes().len(), usize::from(want == ImageState::Match), "write gate, kind {kind:#x}");
+            assert_eq!(
+                bus.ungated().writes().len(),
+                usize::from(want == ImageState::Match),
+                "write gate, kind {kind:#x}"
+            );
             // a block of stream words has the same gate
             bus.push_all(crate::regs::SPAN_DATA, 0..3);
-            assert_eq!(bus.ungated().writes().len(), 4 * usize::from(want == ImageState::Match), "block gate, kind {kind:#x}");
+            assert_eq!(
+                bus.ungated().writes().len(),
+                4 * usize::from(want == ImageState::Match),
+                "block gate, kind {kind:#x}"
+            );
         }
         // another map revision: Mismatch, build read, kind not; the original firmware's image: only
         // 0x49 and 0xBE read
@@ -535,7 +639,10 @@ mod tests {
         let mut stock = regs_of(1, 0x5307, 7, 1);
         let got = Loaded::read(&mut stock);
         assert_eq!(got, Loaded { ready: 1, id: 0x5307, map_rev: 0, build: None, kind: None });
-        assert_eq!((got.state(), read_rows(&stock)), (ImageState::Mismatch, [FPGA_READY, IMAGE_ID].to_vec()));
+        assert_eq!(
+            (got.state(), read_rows(&stock)),
+            (ImageState::Mismatch, [FPGA_READY, IMAGE_ID].to_vec())
+        );
         // no image answers (0x49 != 1) on this app's id: Missing, no kind read
         let mut dead = regs_of(0, IMAGE_ID_V3, MAP_REV_V3, 1);
         let got = Loaded::read(&mut dead);
@@ -549,10 +656,16 @@ mod tests {
     fn unit_test_rows_by_kind() {
         use crate::regs::addr::{GEN_MODE, SHOT_READY, SLEEP, STATUS};
         use crate::regs::image_kind::{DEBUG, PRODUCT, UNIT};
-        assert_eq!([PRODUCT, DEBUG, UNIT, 0, 0xFFFF].map(|k| has_row(k, 0x92)), [false, true, true, false, false]);
+        assert_eq!(
+            [PRODUCT, DEBUG, UNIT, 0, 0xFFFF].map(|k| has_row(k, 0x92)),
+            [false, true, true, false, false]
+        );
         assert_eq!([PRODUCT, DEBUG, UNIT].map(|k| has_row(k, 0x90)), [false, false, true]);
         for r in [STATUS, SHOT_READY, GEN_MODE, SLEEP] {
-            assert!([PRODUCT, DEBUG, UNIT].iter().all(|&k| has_row(k, r)), "0x{r:02X} in every image");
+            assert!(
+                [PRODUCT, DEBUG, UNIT].iter().all(|&k| has_row(k, r)),
+                "0x{r:02X} in every image"
+            );
         }
     }
 }

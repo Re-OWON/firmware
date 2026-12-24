@@ -17,11 +17,8 @@ fn docs46_tables_current() {
         .args(["-I", "-B", "fpga/hds307s/regmap_v3.py"])
         .output()
         .expect("run python3 regmap_v3.py");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let text =
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(
         out.status.success(),
         "regmap_v3.py failed ({:?}); rewrite docs/46 with `python3 -I fpga/hds307s/regmap_v3.py --write-docs`:\n{}",

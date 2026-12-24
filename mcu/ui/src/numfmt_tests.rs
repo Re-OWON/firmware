@@ -4,8 +4,8 @@
 //! `dmm_screen::value_text`, `menu` `TRIG_TIME_TEXT` / `time_txt` (menu_tests), `cursor::write_dec`.
 extern crate std;
 use crate::cursor::eng;
-use crate::text::{write_dec, Text24};
 use crate::main_screen::{chrome3, look_eng4};
+use crate::text::{Text24, write_dec};
 use std::string::String;
 
 fn txt(f: impl FnOnce(&mut Text24) -> core::fmt::Result) -> String {

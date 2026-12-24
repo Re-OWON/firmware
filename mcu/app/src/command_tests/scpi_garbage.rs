@@ -9,7 +9,11 @@ use scpi::Node;
 mod garbage;
 
 /// Every keyword path of the tree (the keywords of a node and of all its ancestors) and every single keyword.
-fn paths(nodes: &'static [Node<Instrument>], prefix: &mut Vec<&'static str>, out: &mut Vec<Vec<&'static str>>) {
+fn paths(
+    nodes: &'static [Node<Instrument>],
+    prefix: &mut Vec<&'static str>,
+    out: &mut Vec<Vec<&'static str>>,
+) {
     for n in nodes {
         prefix.push(n.keyword);
         out.push(prefix.clone());
@@ -32,28 +36,109 @@ fn keyword(rng: &mut garbage::Lcg, k: &str) -> String {
 /// Numbers at and past the limits an argument can have: 0, signs, the integer widths, the decades a unit spans,
 /// the f64 range, and text that is no number.
 const NUMBERS: &[&str] = &[
-    "0", "-0", "1", "-1", "2", "3", "7", "8", "9", "15", "16", "31", "32", "63", "64", "127", "128", "255", "256", "1000",
-    "1023", "1024", "4095", "4096", "32767", "32768", "65535", "65536", "8191", "8192", "16383", "16384", "1048576",
-    "2147483647", "2147483648", "-2147483648", "-2147483649", "4294967295", "4294967296", "9007199254740993",
-    "18446744073709551616", "1e-12", "1e-9", "1e-6", "1e-3", "0.001", "0.5", "1e3", "1e6", "1e9", "1e12", "1e15",
-    "1e30", "1e100", "1e308", "1.7976931348623157e308", "1e309", "-1e309", "4.9e-324", "1e-400", "NAN", "INF", "-INF",
-    "+.", ".", "-", "+", "e", "1e", "1e+", "1.2.3", "0x10", "1,5", "--1", "00000000000000000000000001", "1e99999999999",
+    "0",
+    "-0",
+    "1",
+    "-1",
+    "2",
+    "3",
+    "7",
+    "8",
+    "9",
+    "15",
+    "16",
+    "31",
+    "32",
+    "63",
+    "64",
+    "127",
+    "128",
+    "255",
+    "256",
+    "1000",
+    "1023",
+    "1024",
+    "4095",
+    "4096",
+    "32767",
+    "32768",
+    "65535",
+    "65536",
+    "8191",
+    "8192",
+    "16383",
+    "16384",
+    "1048576",
+    "2147483647",
+    "2147483648",
+    "-2147483648",
+    "-2147483649",
+    "4294967295",
+    "4294967296",
+    "9007199254740993",
+    "18446744073709551616",
+    "1e-12",
+    "1e-9",
+    "1e-6",
+    "1e-3",
+    "0.001",
+    "0.5",
+    "1e3",
+    "1e6",
+    "1e9",
+    "1e12",
+    "1e15",
+    "1e30",
+    "1e100",
+    "1e308",
+    "1.7976931348623157e308",
+    "1e309",
+    "-1e309",
+    "4.9e-324",
+    "1e-400",
+    "NAN",
+    "INF",
+    "-INF",
+    "+.",
+    ".",
+    "-",
+    "+",
+    "e",
+    "1e",
+    "1e+",
+    "1.2.3",
+    "0x10",
+    "1,5",
+    "--1",
+    "00000000000000000000000001",
+    "1e99999999999",
 ];
-const UNITS: &[&str] = &["", "", "", "V", "mV", "uV", "KV", "S", "s", "ms", "us", "ns", "ps", "Hz", "KHz", "MHz", "GHz", "%", "DEG", "X", "K", "M", "dB"];
+const UNITS: &[&str] = &[
+    "", "", "", "V", "mV", "uV", "KV", "S", "s", "ms", "us", "ns", "ps", "Hz", "KHz", "MHz", "GHz",
+    "%", "DEG", "X", "K", "M", "dB",
+];
 const CHOICES: &[&str] = &[
-    "ON", "OFF", "AUTO", "NORMal", "SINGle", "AC", "DC", "GND", "RISE", "FALL", "SINE", "SQUare", "RAMP", "PULSe", "DC",
-    "1X", "10X", "100X", "1000X", "20M", "FULL", "SAMPle", "PEAK", "AVERage", "OSC", "DMM", "AG", "CH1", "CH2", "EXT",
-    "1K", "4K", "8K", "16K", "32K", "64K", "RUN", "STOP", "SCOPe", "NEXT", "ALL", "MAX", "MIN", "DEF",
+    "ON", "OFF", "AUTO", "NORMal", "SINGle", "AC", "DC", "GND", "RISE", "FALL", "SINE", "SQUare",
+    "RAMP", "PULSe", "DC", "1X", "10X", "100X", "1000X", "20M", "FULL", "SAMPle", "PEAK",
+    "AVERage", "OSC", "DMM", "AG", "CH1", "CH2", "EXT", "1K", "4K", "8K", "16K", "32K", "64K",
+    "RUN", "STOP", "SCOPe", "NEXT", "ALL", "MAX", "MIN", "DEF",
 ];
 
 /// Values inside the usual limits, so that a share of the sets is accepted and reaches the handlers' state.
-const PLAUSIBLE: &[&str] = &["0", "1", "2", "5", "10", "50", "100", "0.5", "200mV", "1V", "2V", "10us", "1ms", "500us", "100Hz", "1KHz", "10%", "-1", "-0.5", "3"];
+const PLAUSIBLE: &[&str] = &[
+    "0", "1", "2", "5", "10", "50", "100", "0.5", "200mV", "1V", "2V", "10us", "1ms", "500us",
+    "100Hz", "1KHz", "10%", "-1", "-0.5", "3",
+];
 
 fn number(rng: &mut garbage::Lcg) -> String {
     if rng.chance(2) {
         return (*rng.pick(PLAUSIBLE)).into();
     }
-    let n = if rng.chance(6) { std::format!("{}", rng.u32() as i32 as i64 * rng.below(1 << 20) as i64) } else { (*rng.pick(NUMBERS)).into() };
+    let n = if rng.chance(6) {
+        std::format!("{}", rng.u32() as i32 as i64 * rng.below(1 << 20) as i64)
+    } else {
+        (*rng.pick(NUMBERS)).into()
+    };
     std::format!("{n}{}", rng.pick(UNITS))
 }
 
@@ -106,7 +191,10 @@ fn message(rng: &mut garbage::Lcg, all: &[Vec<&'static str>], words: &[&'static 
             m.push(';');
         }
         match rng.below(14) {
-            0 => m.push_str(rng.pick(&["*IDN?", "*RST", "*CLS", "*ESR?", "*STB?", "*ESE 255", "*SRE 255", "*ESE?", "*OPC", "*OPC?", "*WAI", "*TRG", "*TST?"])),
+            0 => m.push_str(rng.pick(&[
+                "*IDN?", "*RST", "*CLS", "*ESR?", "*STB?", "*ESE 255", "*SRE 255", "*ESE?", "*OPC",
+                "*OPC?", "*WAI", "*TRG", "*TST?",
+            ])),
             _ => {
                 let p = rng.pick(all);
                 let from = if rng.chance(6) { rng.below(p.len() as u32) as usize } else { 0 };
@@ -126,7 +214,11 @@ fn message(rng: &mut garbage::Lcg, all: &[Vec<&'static str>], words: &[&'static 
                             m.push('?');
                         }
                         for a in 0..rng.below(4) {
-                            m.push_str(if a == 0 { " " } else { rng.pick(&[",", ", ", " ,", ";"]) });
+                            m.push_str(if a == 0 {
+                                " "
+                            } else {
+                                rng.pick(&[",", ", ", " ,", ";"])
+                            });
                             m.push_str(&argument(rng, words));
                         }
                     }
@@ -182,7 +274,11 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     facts.stopped = rng.chance(3);
     facts.fft_on = rng.chance(5);
     facts.screen_len = rng.below(facts.screen_len as u32 + 1) as usize;
-    facts.seg = SegFacts { count: rng.below(256) as u8, index: rng.below(256) as u8, time_clocks: rng.u32() as u64 * rng.u32() as u64 };
+    facts.seg = SegFacts {
+        count: rng.below(256) as u8,
+        index: rng.below(256) as u8,
+        time_clocks: rng.u32() as u64 * rng.u32() as u64,
+    };
     let mut out = if rng.chance(6) { Sink::with_cap(rng.below(300) as usize) } else { Sink::new() };
     let mut steps = garbage::Budget::new(40);
     let mut run = u.scpi.execute(&mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out);
@@ -200,8 +296,14 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
                 0 => ScreenRead::NoRecord,
                 1 => ScreenRead::Idle,
                 _ => {
-                    let codes: Vec<i8> = (0..rng.below(facts.screen_len as u32 + 1)).map(|_| rng.byte() as i8).collect();
-                    let r = u.scpi.resume(&mut Remote::resumed(&mut u.i, &u.app, &facts, ScreenRead::Ready(&codes)), msg, &mut out);
+                    let codes: Vec<i8> = (0..rng.below(facts.screen_len as u32 + 1))
+                        .map(|_| rng.byte() as i8)
+                        .collect();
+                    let r = u.scpi.resume(
+                        &mut Remote::resumed(&mut u.i, &u.app, &facts, ScreenRead::Ready(&codes)),
+                        msg,
+                        &mut out,
+                    );
                     run = r;
                     continue;
                 }
@@ -222,7 +324,13 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     }
     if u.i.has_pending() {
         reached.queued += 1;
-        let _ = crate::scpi_link::scpi_apply(&mut u.app, &mut u.engine, &mut u.i, |_| ui::refs::RefMenuWrite { display: 0 }, rng.u32());
+        let _ = crate::scpi_link::scpi_apply(
+            &mut u.app,
+            &mut u.engine,
+            &mut u.i,
+            |_| ui::refs::RefMenuWrite { display: 0 },
+            rng.u32(),
+        );
         reached.applied += 1;
     }
     let mut user = u.app.user;
@@ -252,7 +360,11 @@ fn real_tree_survives_random_messages() {
                 steps.tick();
                 let mut out = Sink::new();
                 let facts = u.sync();
-                let _ = u.scpi.execute(&mut Remote::new(&mut u.i, &u.app, &facts), b":SYSTem:ERRor?", &mut out);
+                let _ = u.scpi.execute(
+                    &mut Remote::new(&mut u.i, &u.app, &facts),
+                    b":SYSTem:ERRor?",
+                    &mut out,
+                );
                 if out.0.starts_with(b"0,") {
                     break;
                 }

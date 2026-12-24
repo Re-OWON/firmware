@@ -1,7 +1,7 @@
 //! In-memory disk for host tests: `fat`'s own tests and, through the `test-support` feature
 //! (dev-dependencies only, never the firmware), the tests of the crates that sit on a `Disk` (settings).
 extern crate std;
-use crate::{Disk, Sector, SECTOR};
+use crate::{Disk, SECTOR, Sector};
 use std::vec::Vec;
 
 /// A RAM image behind `Disk`: every written sector address is logged; `cut` models a power cut.

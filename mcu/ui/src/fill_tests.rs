@@ -3,8 +3,8 @@
 extern crate std;
 use super::*;
 use embedded_graphics::mono_font::{
-    ascii::{FONT_10X20, FONT_6X12, FONT_7X14},
     MonoFont, MonoTextStyleBuilder,
+    ascii::{FONT_6X12, FONT_7X14, FONT_10X20},
 };
 use embedded_graphics::text::{Baseline, Text};
 use std::boxed::Box;
@@ -23,7 +23,10 @@ impl DrawTarget for Reference<'_> {
     type Color = Code;
     type Error = core::convert::Infallible;
 
-    fn draw_iter<I: IntoIterator<Item = Pixel<Code>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+    fn draw_iter<I: IntoIterator<Item = Pixel<Code>>>(
+        &mut self,
+        pixels: I,
+    ) -> Result<(), Self::Error> {
         self.0.draw_iter(pixels)
     }
 }
@@ -47,13 +50,22 @@ fn fill_contiguous_text_equals_the_draw_iter_default_in_all_bands() {
     let ys = [-30, -13, -1, 0, 5, 7, 8, 13, 100, 117, 118, 227, 235, 239, 240, 251];
     let mut drawn = 0usize;
     for font in fonts {
-        let style = MonoTextStyleBuilder::new().font(font).text_color(Code::new(9)).background_color(Code::new(4)).build();
+        let style = MonoTextStyleBuilder::new()
+            .font(font)
+            .text_color(Code::new(9))
+            .background_color(Code::new(4))
+            .build();
         for b in 0..BANDS {
             let (mut fast, mut slow) = (patterned(b), patterned(b));
             for (i, &y) in ys.iter().enumerate() {
                 // all texts of the corpus go into the same pair of frames, in order; the pair is compared after each row of y
                 for &x in &xs {
-                    let t = Text::with_baseline(if i % 2 == 0 { "Ag-12.5 Hz:8" } else { "n:1234 avg" }, Point::new(x, y), style, Baseline::Top);
+                    let t = Text::with_baseline(
+                        if i % 2 == 0 { "Ag-12.5 Hz:8" } else { "n:1234 avg" },
+                        Point::new(x, y),
+                        style,
+                        Baseline::Top,
+                    );
                     t.draw(&mut *fast).unwrap();
                     t.draw(&mut Reference(&mut slow)).unwrap();
                     drawn += 1;
@@ -91,8 +103,14 @@ fn fill_contiguous_areas_and_short_colour_lists_equal_the_default() {
                 let colours: Vec<Code> = (0..n).map(|i| Code::new((i % 13) as u8 + 1)).collect();
                 let (mut fast, mut slow) = (patterned(b), patterned(b));
                 fast.fill_contiguous(area, colours[..take].iter().copied()).unwrap();
-                Reference(&mut slow).fill_contiguous(area, colours[..take].iter().copied()).unwrap();
-                assert_eq!(fast.as_bytes(), slow.as_bytes(), "band {b} area {area:?} take {take}/{n}");
+                Reference(&mut slow)
+                    .fill_contiguous(area, colours[..take].iter().copied())
+                    .unwrap();
+                assert_eq!(
+                    fast.as_bytes(),
+                    slow.as_bytes(),
+                    "band {b} area {area:?} take {take}/{n}"
+                );
             }
         }
     }

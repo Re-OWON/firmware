@@ -5,14 +5,15 @@
 //! Run/Stop = local hold (the chip also gets its byte 1), Return = Min/Max/Average on / off,
 //! Down = restart them (`dmm::Stats`, own feature).
 
-use crate::text::Text24;
 use crate::main_screen::PowerShown;
 use crate::menu::Key;
+use crate::text::Text24;
 use core::fmt::Write;
 use dmm::{Func, Group, Input, Meter, Plan, Reading, Session, Variant};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
-#[path = "fresh_look/dmm_page.rs"] pub(crate) mod page;
+#[path = "fresh_look/dmm_page.rs"]
+pub(crate) mod page;
 pub use page::draw;
 
 /// What a key or a chip event asks the firmware to do.
@@ -31,7 +32,11 @@ pub enum DmmEvent {
 pub fn key(d: &mut Session, key: Key) -> DmmEvent {
     if !d.chip_up() {
         // the scope-key note shows in every link state; every other key waits for the chip
-        return if crate::note::scope_key_refused(key) { DmmEvent::Redraw } else { DmmEvent::Ignored };
+        return if crate::note::scope_key_refused(key) {
+            DmmEvent::Redraw
+        } else {
+            DmmEvent::Ignored
+        };
     }
     d.note = "";
     d.range_goal = None; // a key ends an SCPI range goal
@@ -183,7 +188,18 @@ impl DmmView {
 
 /// The DMM screen's view of the session `d`.
 pub fn view(d: &Session) -> DmmView {
-    DmmView { meter: d.meter(), reading: d.shown(), last_function: d.last_function(), variant: d.variant, hold: d.hold, rel: d.rel_active(), stats: d.stats.on.then(|| d.stats.values()), note: d.note, boxes: soft_key_labels(d), power: PowerShown::default() }
+    DmmView {
+        meter: d.meter(),
+        reading: d.shown(),
+        last_function: d.last_function(),
+        variant: d.variant,
+        hold: d.hold,
+        rel: d.rel_active(),
+        stats: d.stats.on.then(|| d.stats.values()),
+        note: d.note,
+        boxes: soft_key_labels(d),
+        power: PowerShown::default(),
+    }
 }
 
 /// The Min / Max / Average texts of the view (None: the statistics are off): "Min 1.234 V" with the decimals and the unit
@@ -229,15 +245,36 @@ pub fn soft_key_labels(d: &Session) -> [(&'static str, &'static str, bool); 4] {
     };
     // F3 acts only in voltage / current (dmm::fkey_target): no input label in the Ohm / cap group (seen on the device)
     let input = match group {
-        Some(Group::Curr) => if micro { "uA" } else if low { "mA" } else { "A" },
-        Some(Group::Volt) => if low { "mV" } else { "V" },
+        Some(Group::Curr) => {
+            if micro {
+                "uA"
+            } else if low {
+                "mA"
+            } else {
+                "A"
+            }
+        }
+        Some(Group::Volt) => {
+            if low {
+                "mV"
+            } else {
+                "V"
+            }
+        }
         _ => "-",
     };
     [
-        ("Volt", if ac && group == Some(Group::Volt) { "AC" } else { "DC" }, group == Some(Group::Volt)),
-        ("Amp", if ac && group == Some(Group::Curr) { "AC" } else { "DC" }, group == Some(Group::Curr)),
+        (
+            "Volt",
+            if ac && group == Some(Group::Volt) { "AC" } else { "DC" },
+            group == Some(Group::Volt),
+        ),
+        (
+            "Amp",
+            if ac && group == Some(Group::Curr) { "AC" } else { "DC" },
+            group == Some(Group::Curr),
+        ),
         ("Input", input, false),
         ("R/C", res, matches!(group, Some(Group::Res) | Some(Group::Cap))),
     ]
 }
-

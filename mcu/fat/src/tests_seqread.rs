@@ -42,7 +42,13 @@ fn with_file(name: &str, sectors: &str, clusters: usize) -> (Counting, Volume, E
 }
 
 /// The file in pieces of `piece` bytes; the FAT reads it took. `kept` = one Cursor over the whole read.
-fn read_pieces(d: &mut Counting, v: &Volume, e: &Entry, piece: usize, kept: bool) -> (Vec<u8>, u32) {
+fn read_pieces(
+    d: &mut Counting,
+    v: &Volume,
+    e: &Entry,
+    piece: usize,
+    kept: bool,
+) -> (Vec<u8>, u32) {
     d.fat_reads = 0;
     let (mut back, mut cur, mut part) = (Vec::new(), Cursor::default(), vec![0u8; piece]);
     loop {
@@ -64,12 +70,17 @@ fn sequential_read_takes_one_fat_step_per_cluster() {
         for piece in [256, SECTOR, 5001] {
             let (back, steps) = read_pieces(&mut d, &v, &e, piece, true);
             assert!(back == bytes, "{sectors} sectors, piece {piece}: bytes");
-            assert!(steps <= 256, "{sectors} sectors, piece {piece}: {steps} FAT reads for 256 clusters");
+            assert!(
+                steps <= 256,
+                "{sectors} sectors, piece {piece}: {steps} FAT reads for 256 clusters"
+            );
         }
         // the code before: every sector walks from the first cluster
         let (back, before) = read_pieces(&mut d, &v, &e, SECTOR, false);
         assert!(back == bytes);
-        eprintln!("{sectors} sectors per cluster, 256 clusters: {before} FAT reads without a cursor (sector pieces)");
+        eprintln!(
+            "{sectors} sectors per cluster, 256 clusters: {before} FAT reads without a cursor (sector pieces)"
+        );
         assert!(before > 256 * 100);
     }
 }

@@ -6,21 +6,23 @@
 //! `App` owns the application state (the fw keeps one value in its owners): the user Setup, the
 //! shown Setup, the last measure results, the autoset run, the Trigger Center wait, the screen mode, the DMM link
 //! request and the generator screen state.
-use crate::acquisition::{AutosetRun, AUTOSET_UPDATES};
+use crate::acquisition::{AUTOSET_UPDATES, AutosetRun};
 use crate::controls::{
-    self, arrow_of, chord_of_key, fft_item_store, fft_key, fft_math_guard, focus, menu_choices, source_extremes, trigger_center, Chord, ChordKey, Focus,
-    Means, RemoteEvent,
+    self, Chord, ChordKey, Focus, Means, RemoteEvent, arrow_of, chord_of_key, fft_item_store,
+    fft_key, fft_math_guard, focus, menu_choices, source_extremes, trigger_center,
 };
 use crate::scpi_tree::Mode;
+use core::fmt;
 use fpgamap::acq::Depth;
 use fpgamap::fft::Fft;
 use fpgamap::gen::Gen;
+use fpgamap::gen_settings::{
+    GenSettings, LoadGate, TYPE_COUNT, TYPE_PAIR_ARB0, load_gate, type_fallback,
+};
 use fpgamap::measure::Update;
 use fpgamap::start::Setup;
-use fpgamap::gen_settings::{load_gate, type_fallback, GenSettings, LoadGate, TYPE_COUNT, TYPE_PAIR_ARB0};
 use ui::gen_screen::GenUi;
 use ui::menu::{Act, Event, Key, Menu, UserSettings};
-use core::fmt;
 use ui::note::Note;
 use ui::refs::RefMenuWrite;
 
@@ -283,7 +285,11 @@ pub struct App {
 pub type SavedState = settings::State<{ ui::menu::SETTINGS }>;
 
 /// `App::load_state` on the choices alone: the boot builds them before the App exists.
-pub fn load_settings(u: &mut UserSettings, st: &SavedState, sync: impl FnOnce(&UserSettings) -> RefMenuWrite) {
+pub fn load_settings(
+    u: &mut UserSettings,
+    st: &SavedState,
+    sync: impl FnOnce(&UserSettings) -> RefMenuWrite,
+) {
     u.load_decode(&st.menu);
     ui::menu::load_values(u, &st.menu);
     sync(u).apply(u);
@@ -323,14 +329,19 @@ impl App {
     }
 
     /// `Command::GenTake`: the screen state takes the console's setting; a file load that runs refuses a settings edit.
-    fn gen_take<P: Ports>(&mut self, ports: &mut P, next: Option<Gen>) -> Result<bool, scpi::Error> {
+    fn gen_take<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        next: Option<Gen>,
+    ) -> Result<bool, scpi::Error> {
         if let Some(c) = ports.gen_cal() {
             self.gen.set_cal(&c); // the screen limits are the record's, also outside the GEN mode
         }
         let (before, ui_before) = (self.gen, self.gen_ui);
         self.gen_ui.take(&mut self.gen, next.as_ref());
         // GEN OFF always goes through (it ends a running load); a setting that only writes settings waits
-        if next.is_some() && load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
+        if next.is_some() && load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse
+        {
             (self.gen, self.gen_ui) = (before, ui_before);
             return Err(scpi::Error::SETTINGS_CONFLICT);
         }
@@ -358,13 +369,21 @@ impl App {
 
     /// The state the saver records: the user Setup, the menu choices and the chosen measures.
     pub fn saved_state(&self) -> SavedState {
-        SavedState { setup: self.user, menu: self.settings.values(), measures: self.settings.measures() }
+        SavedState {
+            setup: self.user,
+            menu: self.settings.values(),
+            measures: self.settings.measures(),
+        }
     }
 
     /// Replaces the menu choices and measures by those of `st` (a recalled or loaded state; the Setup is the caller's:
     /// recall_setup); `sync` runs after the values load and returns the Reference > Display write (= what is shown,
     /// ui::refs sync_menu), applied here.
-    pub fn load_state(&mut self, st: &SavedState, sync: impl FnOnce(&UserSettings) -> RefMenuWrite) {
+    pub fn load_state(
+        &mut self,
+        st: &SavedState,
+        sync: impl FnOnce(&UserSettings) -> RefMenuWrite,
+    ) {
         load_settings(&mut self.settings, st, sync);
     }
 
@@ -375,12 +394,25 @@ impl App {
     }
 
     /// A key on the open menu (fw pass keys): the menu edits the choices (`Menu::key`).
-    pub fn menu_key(&mut self, menu: &mut Menu, fft: fpgamap::fft::MenuOptions, key: Key, ms: u32) -> Event {
+    pub fn menu_key(
+        &mut self,
+        menu: &mut Menu,
+        fft: fpgamap::fft::MenuOptions,
+        key: Key,
+        ms: u32,
+    ) -> Event {
         menu.key(&mut self.settings, fft, key, ms)
     }
 
     /// A key on the menu overlay (fw pass keys; `gen_screen` = the GEN screen is shown): `Menu::overlay_key`.
-    pub fn menu_overlay_key(&mut self, menu: &mut Menu, fft: fpgamap::fft::MenuOptions, key: Key, ms: u32, gen_screen: bool) -> Event {
+    pub fn menu_overlay_key(
+        &mut self,
+        menu: &mut Menu,
+        fft: fpgamap::fft::MenuOptions,
+        key: Key,
+        ms: u32,
+        gen_screen: bool,
+    ) -> Event {
         menu.overlay_key(&mut self.settings, fft, key, ms, gen_screen)
     }
 
@@ -418,7 +450,8 @@ impl App {
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
         let acq = shown.acq();
-        self.user.h_pos_ps = fpgamap::decode_table::centre_h_pos_ps(sample, acq.trig_sample(), acq.rate_milli_sps());
+        self.user.h_pos_ps =
+            fpgamap::decode_table::centre_h_pos_ps(sample, acq.trig_sample(), acq.rate_milli_sps());
         controls::clamp_ranges(&mut self.user, ports.trig_means());
         let _ = self.apply(Command::UserChanged, ports);
         true
@@ -520,7 +553,11 @@ fn gen_write<P: Ports>(ports: &mut P, before: &GenSettings, now: &GenSettings) -
 
 /// A failed generator write: output off + the screen note; the SCPI error for a remote set (-200 no generator
 /// calibration, -241 an image without the generator).
-pub fn gen_result(s: &mut GenSettings, g: &mut GenUi, result: Result<(), u16>) -> Option<scpi::Error> {
+pub fn gen_result(
+    s: &mut GenSettings,
+    g: &mut GenUi,
+    result: Result<(), u16>,
+) -> Option<scpi::Error> {
     let id = result.err()?;
     s.on = false;
     g.note = if id == 0 { "No gen cal" } else { "Not clean image" };
@@ -590,7 +627,9 @@ impl App {
             }
             Command::AutosetEndKey { changed } => {
                 // back to the user's setup unless the key already restarted with it
-                let cancelled = self.autoset.take().is_some() && !changed && self.acq_setup.is_some_and(|a| a != self.user);
+                let cancelled = self.autoset.take().is_some()
+                    && !changed
+                    && self.acq_setup.is_some_and(|a| a != self.user);
                 if cancelled {
                     self.restart_user(ports);
                 }
@@ -614,7 +653,8 @@ impl App {
                 _ => Err(scpi::Error::SETTINGS_CONFLICT),
             },
             Command::Remote(event) => {
-                self.centre.pending = controls::centre_pending_after_remote(self.centre.pending, event);
+                self.centre.pending =
+                    controls::centre_pending_after_remote(self.centre.pending, event);
                 Ok(false)
             }
             Command::Gen(next) => {
@@ -756,7 +796,11 @@ impl App {
             return false;
         }
         let meas_last = &self.meas_last;
-        let m = [0, 1].map(|c| meas_last[c].filter(|_| setup.ch[c].on).map(|u| fpgamap::autoset::ch_meas(&u, &setup, c)));
+        let m = [0, 1].map(|c| {
+            meas_last[c]
+                .filter(|_| setup.ch[c].on)
+                .map(|u| fpgamap::autoset::ch_meas(&u, &setup, c))
+        });
         if m == [None, None] {
             // nothing measured (no channel on): end without touching the user's setup.
             self.autoset = None;
@@ -787,7 +831,8 @@ impl App {
         let before = self.mode;
         self.mode = next;
         if (next == Mode::Dmm) != (before == Mode::Dmm) {
-            self.dmm_request = Some(if next == Mode::Dmm { DmmRequest::Enter } else { DmmRequest::Leave });
+            self.dmm_request =
+                Some(if next == Mode::Dmm { DmmRequest::Enter } else { DmmRequest::Leave });
         }
         if next == Mode::Gen {
             if before != Mode::Gen {
@@ -810,7 +855,14 @@ impl App {
     }
 
     /// The Left+Right / Up+Down chord of `key` in the current focus (controls::chord); true = the Setup changed.
-    fn chord_key<P: Ports>(&mut self, ports: &mut P, menu: &Menu, key: Key, note: &mut Note, ms: u32) -> bool {
+    fn chord_key<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        menu: &Menu,
+        key: Key,
+        note: &mut Note,
+        ms: u32,
+    ) -> bool {
         let k = if key == Key::UpDown { ChordKey::UpDown } else { ChordKey::LeftRight };
         match controls::chord(focus(menu, &self.settings), k) {
             Chord::HorCentre => controls::hor_centre(&mut self.user),
@@ -824,11 +876,21 @@ impl App {
     /// The Up+Down chord in the Trigger focus: the level to the middle of the source's record now; none yet
     /// while the acquisition runs (the single Up / Down just before restarted it) = centre on the next record
     /// (`CentreWait::pending`); source off / nothing running = red "No signal" on the note line.
-    pub(crate) fn trigger_centre_chord<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
-        use controls::{centre_chord, CentreChord};
+    pub(crate) fn trigger_centre_chord<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        note: &mut Note,
+        ms: u32,
+    ) -> bool {
+        use controls::{CentreChord, centre_chord};
         let running = self.acq_setup.is_some();
         let live = running && self.user.ch[self.user.trig_channel()].on;
-        let ext = source_extremes(&self.user, &self.acq_setup.unwrap_or(self.user), &self.meas_last, ports.trig_means());
+        let ext = source_extremes(
+            &self.user,
+            &self.acq_setup.unwrap_or(self.user),
+            &self.meas_last,
+            ports.trig_means(),
+        );
         let out = centre_chord(&mut self.user, ext, live, ports.trig_means());
         self.centre.pending = out == CentreChord::Wait;
         self.centre.deadline_ms = ms.wrapping_add(controls::centre_wait_ms(&self.user));
@@ -845,8 +907,13 @@ impl App {
     /// Main loop, `CentreWait::pending` set: the source's record arrived -> the pending chord centres the level now; none by
     /// `CentreWait::deadline_ms` -> red "No signal" note, flag cleared. true = restarted (redraw).
     pub fn centre_tick<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
-        use controls::{centre_pending_tick, CentreTick};
-        let ext = source_extremes(&self.user, &self.acq_setup.unwrap_or(self.user), &self.meas_last, ports.trig_means());
+        use controls::{CentreTick, centre_pending_tick};
+        let ext = source_extremes(
+            &self.user,
+            &self.acq_setup.unwrap_or(self.user),
+            &self.meas_last,
+            ports.trig_means(),
+        );
         let deadline = self.centre.deadline_ms;
         let mut restarted = false;
         let tick = centre_pending_tick(&mut self.user, ext, deadline, ms, ports.trig_means());
@@ -888,14 +955,17 @@ impl App {
         let cursor_menu = focus_now == Focus::Cursor;
         let cursor_kind = ui::cursor::Kind::from_menu(&self.settings);
         let cursor_active = self.settings.get(ui::menu::Setting::CursorActive);
-        let chord_now = chord_of_key(key).filter(|_| event == Event::Ignored).map(|k| controls::chord(focus_now, k));
+        let chord_now = chord_of_key(key)
+            .filter(|_| event == Event::Ignored)
+            .map(|k| controls::chord(focus_now, k));
         let moved = event == Event::Ignored
             && cursor_menu
             && (cursors.key_repeat(cursor_kind, cursor_active, key, repeat)
                 // Up+Down in the Cursor focus = the active line(s) to the centre (Left+Right = Hor center below)
                 || (chord_now == Some(Chord::CursorCentre) && cursors.centre(cursor_kind, cursor_active)));
         // The FFT focus keys change the FFT view config (not the Setup: no acquisition restart)
-        let fft_moved = event == Event::Ignored && fft_key(focus_now, key, chord_now, repeat, ports);
+        let fft_moved =
+            event == Event::Ignored && fft_key(focus_now, key, chord_now, repeat, ports);
         let means = ports.trig_means();
         let changed = match event {
             Event::Set(..) | Event::Reapply => {
@@ -905,7 +975,12 @@ impl App {
             // Measure > FFT item: the same config path as the console FFT command (set_fft_view), then the menu apply
             // (Peak -> Sample while the view is on)
             Event::Fft(item) | Event::FftBack(item) => {
-                fft_item_store(item, matches!(event, Event::FftBack(_)), self.settings.math() != 0, ports);
+                fft_item_store(
+                    item,
+                    matches!(event, Event::FftBack(_)),
+                    self.settings.math() != 0,
+                    ports,
+                );
                 fft_math_guard(self.settings.math() != 0, ports);
                 self.menu_apply(ports, means)
             }
@@ -933,7 +1008,8 @@ impl App {
             Event::Ignored if !cursor_menu || chord_now == Some(Chord::HorCentre) => match key {
                 // chords (HDS300 manual p12/p13): controls::chord
                 Key::LeftRight | Key::UpDown => self.chord_key(ports, menu, key, note, ms),
-                _ => arrow_of(key).is_some_and(|a| controls::arrow(&mut self.user, focus_now, a, means, repeat)),
+                _ => arrow_of(key)
+                    .is_some_and(|a| controls::arrow(&mut self.user, focus_now, a, means, repeat)),
             },
             _ => false,
         };
@@ -946,9 +1022,18 @@ impl App {
         }
         let cancelled = !auto && self.apply(Command::AutosetEndKey { changed }, ports).acted;
         // RUN/STOP (scope mode) holds / resumes a started acquisition; label + marker follow the engine's stopped state.
-        let toggled = key == Key::RunStop && event == Event::Ignored && self.apply(Command::RunStopToggle, ports).acted;
+        let toggled = key == Key::RunStop
+            && event == Event::Ignored
+            && self.apply(Command::RunStopToggle, ports).acted;
         // A key that cancelled a confirm panel and then changed nothing visible still clears the panel.
-        let redraw = event != Event::Ignored || moved || fft_moved || changed || toggled || auto || cancelled || menu.panel_cancelled();
+        let redraw = event != Event::Ignored
+            || moved
+            || fft_moved
+            || changed
+            || toggled
+            || auto
+            || cancelled
+            || menu.panel_cancelled();
         // arrows / chords the menu ignored keep the reply `Ignored` (they act on the focus; console users read it as
         // "no menu event"); the two keys with a function of their own are named
         let did = if toggled {
@@ -968,7 +1053,12 @@ impl App {
     /// choices now carry fft_on, so Peak gives Sample while the view is on. true = the user Setup
     /// changed on a started acquisition (the caller ends a running self-cal, then
     /// `Command::UserChanged`).
-    pub fn console_fft_view<P: Ports>(&mut self, ports: &mut P, menu: &mut Menu, view: &Fft) -> bool {
+    pub fn console_fft_view<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        menu: &mut Menu,
+        view: &Fft,
+    ) -> bool {
         controls::fft_view_store(menu, &mut self.settings, view, ports);
         let means = ports.trig_means();
         let changed = self.menu_apply(ports, means);

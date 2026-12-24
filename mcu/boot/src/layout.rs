@@ -44,24 +44,32 @@ pub const fn writable(address: u32) -> bool {
 
 /// The pages the installer may erase or program: the bootloader below the app, and the status page.
 pub const fn installer_writable(address: u32) -> bool {
-    (address >= FLASH_BASE && address < APP_BASE) || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
+    (address >= FLASH_BASE && address < APP_BASE)
+        || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
 }
 
 /// The pages the restorer may erase or program: those of the original bootloader, all below its own
 /// code, and the status page.
 pub const fn restorer_writable(address: u32) -> bool {
-    (address >= FLASH_BASE && address < ORIGINAL_BOOTLOADER_END) || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
+    (address >= FLASH_BASE && address < ORIGINAL_BOOTLOADER_END)
+        || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
 }
 
 // Compile-time proof: no page start and no last word of the calibration range is writable by the
 // bootloader, the installer or the restorer.
 const _: () = {
-    assert!(CALIBRATION.start % PAGE == 0 && CALIBRATION.end % PAGE == 0 && CALIBRATION.start == STATUS_PAGE + PAGE);
+    assert!(
+        CALIBRATION.start % PAGE == 0
+            && CALIBRATION.end % PAGE == 0
+            && CALIBRATION.start == STATUS_PAGE + PAGE
+    );
     let mut address = CALIBRATION.start;
     while address < CALIBRATION.end {
         assert!(!writable(address) && !installer_writable(address) && !restorer_writable(address));
         address += PAGE;
     }
     let last_word = CALIBRATION.end - 4;
-    assert!(!writable(last_word) && !installer_writable(last_word) && !restorer_writable(last_word));
+    assert!(
+        !writable(last_word) && !installer_writable(last_word) && !restorer_writable(last_word)
+    );
 };

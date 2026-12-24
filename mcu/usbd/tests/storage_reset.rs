@@ -7,13 +7,16 @@
 
 mod model;
 
-use model::fw::{allocator, Bus, Fw};
+use model::fw::{Bus, Fw, allocator};
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 use usbd::ToggleReset;
 use usbd_storage::subclass::scsi::Scsi;
 use usbd_storage::transport::bbb::BulkOnly;
 
-const VARIANT: Variant = Variant { setup: SetupWhileRxPending::AcceptUnflagged, blocked_when: SetupBlockedWhen::RxPending };
+const VARIANT: Variant = Variant {
+    setup: SetupWhileRxPending::AcceptUnflagged,
+    blocked_when: SetupBlockedWhen::RxPending,
+};
 
 type Drive = Scsi<BulkOnly<'static, Bus, &'static mut [u8]>>;
 
@@ -54,7 +57,12 @@ fn invalid_block() -> Vec<u8> {
 }
 
 /// Send `cbw` as one OUT packet of at most 64 bytes and run the drive's command (TEST UNIT READY: pass).
-fn command(fw: &mut Fw, drive: &mut Drive, toggles: &mut ToggleReset<'static, model::UsbdModel>, cbw: &[u8]) -> Handshake {
+fn command(
+    fw: &mut Fw,
+    drive: &mut Drive,
+    toggles: &mut ToggleReset<'static, model::UsbdModel>,
+    cbw: &[u8],
+) -> Handshake {
     let handshake = fw.host_out(EP, cbw);
     fw.pass_with(&mut [toggles, drive], 1000);
     let _ = drive.poll_command(|command| {
@@ -71,7 +79,10 @@ fn status_block(fw: &mut Fw) -> Handshake {
 
 fn is_csw_passed(handshake: &Handshake, tag: u32) -> bool {
     let Handshake::Data(csw) = handshake else { return false };
-    csw.len() == 13 && csw[..4] == 0x53425355u32.to_le_bytes() && csw[4..8] == tag.to_le_bytes() && csw[12] == 0
+    csw.len() == 13
+        && csw[..4] == 0x53425355u32.to_le_bytes()
+        && csw[4..8] == tag.to_le_bytes()
+        && csw[12] == 0
 }
 
 #[test]
@@ -80,7 +91,10 @@ fn a_command_runs_and_the_next_one_too() {
     assert_eq!(command(&mut fw, &mut drive, &mut toggles, &test_unit_ready(7)), Handshake::Ack);
     assert!(is_csw_passed(&status_block(&mut fw), 7));
     assert_eq!(command(&mut fw, &mut drive, &mut toggles, &test_unit_ready(8)), Handshake::Ack);
-    assert!(is_csw_passed(&status_block(&mut fw), 8), "the unstall after each status leaves the toggles alone");
+    assert!(
+        is_csw_passed(&status_block(&mut fw), 8),
+        "the unstall after each status leaves the toggles alone"
+    );
 }
 
 #[test]
@@ -89,12 +103,19 @@ fn storage_reset_and_two_clear_halts_bring_the_drive_back() {
     assert_eq!(command(&mut fw, &mut drive, &mut toggles, &invalid_block()), Handshake::Ack);
     assert_eq!(fw.host_out(EP, &test_unit_ready(2)), Handshake::Stall, "OUT halted");
     assert_eq!(fw.host_in(EP), Handshake::Stall, "IN halted");
-    assert!(fw.control_no_data(&mut [&mut toggles, &mut drive], BOMSR), "storage reset request answered");
+    assert!(
+        fw.control_no_data(&mut [&mut toggles, &mut drive], BOMSR),
+        "storage reset request answered"
+    );
     for (index, direction_in) in [(0x01u8, false), (0x81, true)] {
         assert!(fw.control_no_data(&mut [&mut toggles, &mut drive], clear_halt(index)));
         fw.model().host_clear_halt(EP, direction_in);
     }
-    assert_eq!(command(&mut fw, &mut drive, &mut toggles, &test_unit_ready(3)), Handshake::Ack, "command after the reset is kept");
+    assert_eq!(
+        command(&mut fw, &mut drive, &mut toggles, &test_unit_ready(3)),
+        Handshake::Ack,
+        "command after the reset is kept"
+    );
     assert!(is_csw_passed(&status_block(&mut fw), 3), "and answered");
 }
 

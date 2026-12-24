@@ -38,8 +38,8 @@ pub mod arb;
 pub mod bode_csv;
 pub mod calib;
 pub mod csv;
-pub mod export;
 pub mod decode_csv;
+pub mod export;
 pub mod fft_csv;
 pub mod fpga_update;
 pub mod log;
@@ -104,7 +104,9 @@ impl LendDeadline {
             self.granted();
             return lent.map_err(|_| false);
         };
-        let first = self.refused_since.get_or_insert(core::num::NonZeroU32::new(ms.wrapping_add(1)).unwrap_or(core::num::NonZeroU32::MIN));
+        let first = self.refused_since.get_or_insert(
+            core::num::NonZeroU32::new(ms.wrapping_add(1)).unwrap_or(core::num::NonZeroU32::MIN),
+        );
         // the one tick ms = u32::MAX is stored as 1 (ms 0): that elapsed reads as "just before the start", not as a deadline
         let elapsed = ms.wrapping_sub(first.get().wrapping_sub(1));
         let overdue = (LEND_DEADLINE_MS..=u32::MAX / 2).contains(&elapsed);
@@ -148,7 +150,13 @@ pub struct Outcome {
 
 impl Outcome {
     /// The outcome of a save started at `started_ms` and ended at `ms`; `tail` is the kind's part of the SAVE line.
-    pub fn new(note: FileResult, name: &'static str, started_ms: u32, ms: u32, tail: SaveTail) -> Outcome {
+    pub fn new(
+        note: FileResult,
+        name: &'static str,
+        started_ms: u32,
+        ms: u32,
+        tail: SaveTail,
+    ) -> Outcome {
         Outcome { note, name, ms: ms.wrapping_sub(started_ms), tail }
     }
 }
@@ -175,13 +183,28 @@ enum Step {
     /// Data in: the file is (re)created in the next lend.
     Open,
     /// Old chain (first cluster) of the replaced file, freed in the next lend.
-    Free { volume: Volume, entry: Entry, old: u16 },
-    Write { volume: Volume, entry: Entry, cluster: u32 },
+    Free {
+        volume: Volume,
+        entry: Entry,
+        old: u16,
+    },
+    Write {
+        volume: Volume,
+        entry: Entry,
+        cluster: u32,
+    },
     /// Every byte is written and the file is longer than its `len` bytes: cut in the next lend.
-    Close { volume: Volume, entry: Entry, len: u32 },
+    Close {
+        volume: Volume,
+        entry: Entry,
+        len: u32,
+    },
     /// The save ended early with its file partly written: the file (and a replaced file's old chain) removed in the
     /// next granted lend, retried every pass, then the outcome `note`.
-    Remove { file: fat::Partial, note: FileResult },
+    Remove {
+        file: fat::Partial,
+        note: FileResult,
+    },
 }
 
 /// What one `FileSave::poll` pass did.
@@ -283,7 +306,9 @@ impl FileSave {
     pub fn percent(&self) -> Option<u8> {
         match &self.step {
             Step::Idle | Step::Remove { .. } => None,
-            Step::Write { entry, cluster, .. } => Some(fpgamap::glass::display::percent_of(cluster * SECTOR, entry.size)),
+            Step::Write { entry, cluster, .. } => {
+                Some(fpgamap::glass::display::percent_of(cluster * SECTOR, entry.size))
+            }
             Step::Source | Step::Open | Step::Free { .. } => Some(0),
             Step::Close { .. } => Some(100),
         }
@@ -295,7 +320,9 @@ impl FileSave {
     pub(crate) fn unfinished(&self) -> Option<fat::Partial> {
         let (volume, entry, old) = match self.step {
             Step::Free { volume, entry, old } => (volume, entry, old),
-            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => (volume, entry, 0),
+            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => {
+                (volume, entry, 0)
+            }
             Step::Remove { file, .. } => return Some(file),
             Step::Idle | Step::Source | Step::Open => return None,
         };
@@ -354,7 +381,10 @@ impl FileSave {
                 let r = drive.lend(|d, sector| -> Result<(Volume, Entry, u16), FileResult> {
                     let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
                     // Exists: a directory / read-only file, never replaced; Full: the old export is kept
-                    volume.replace_len(d, sector, name, len).map(|(e, old)| (volume, e, old)).map_err(open_error)
+                    volume
+                        .replace_len(d, sector, name, len)
+                        .map(|(e, old)| (volume, e, old))
+                        .map_err(open_error)
                 });
                 let r = match self.deadline.settle(r, ms) {
                     Ok(r) => r,
@@ -365,7 +395,11 @@ impl FileSave {
                 drive.medium_changed();
                 match r {
                     Ok((volume, entry, old)) => {
-                        self.step = if old >= 2 { Step::Free { volume, entry, old } } else { Step::Write { volume, entry, cluster: 0 } };
+                        self.step = if old >= 2 {
+                            Step::Free { volume, entry, old }
+                        } else {
+                            Step::Write { volume, entry, cluster: 0 }
+                        };
                         Pass::Pending
                     }
                     Err(note) => self.ended(note, len),
@@ -375,7 +409,9 @@ impl FileSave {
                 let r = drive.lend(|d, sector: &mut Sector| {
                     // the host may have written to the drive since the open: `old` is freed only while this save's file
                     // is still the one on the drive (same volume, entry and chain), else it could hold live clusters
-                    let r = volume.check_file(d, name, &entry).and_then(|()| volume.free_chain(d, sector, old));
+                    let r = volume
+                        .check_file(d, name, &entry)
+                        .and_then(|()| volume.free_chain(d, sector, old));
                     if r.is_err() {
                         // no full-size file of stale clusters: this save's own file only (a file the host put under the name stays)
                         let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
@@ -427,7 +463,8 @@ impl FileSave {
                     if r.is_err() {
                         // this save's own file only, with the size before or after the cut
                         for size in [entry.size, len] {
-                            let own = fat::Partial { volume, entry: Entry { size, ..entry }, old: 0 };
+                            let own =
+                                fat::Partial { volume, entry: Entry { size, ..entry }, old: 0 };
                             let _ = own.remove(d, sector, name);
                         }
                     }

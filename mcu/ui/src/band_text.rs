@@ -15,8 +15,8 @@ use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
-use embedded_graphics::text::renderer::{TextMetrics, TextRenderer};
 use embedded_graphics::text::Baseline;
+use embedded_graphics::text::renderer::{TextMetrics, TextRenderer};
 
 use crate::Code;
 
@@ -57,14 +57,22 @@ impl<'f> BandGlyphs<'f> {
         let per_row = image.width / cell.width;
         let index = font.glyph_mapping.index(c) as u32;
         let (gx, gy) = ((index % per_row) * cell.width, (index / per_row) * cell.height);
-        (gx + cell.width <= image.width && gy + cell.height <= image.height).then(|| Point::new(gx as i32, gy as i32))
+        (gx + cell.width <= image.width && gy + cell.height <= image.height)
+            .then(|| Point::new(gx as i32, gy as i32))
     }
 
     /// Glyphs and inter-character gaps of one line with the cell top at `top` (the loop of mono_text_style.rs
     /// `draw_string_binary` / `line_elements`): each glyph draws only cell rows `first..end`; the gap fill (background
     /// set, character_spacing > 0) goes through the target's `fill_solid`, which `Frame` clips to its band. Returns
     /// the position after the last glyph, as `draw_string_binary` does.
-    fn draw_glyph_rows<D: DrawTarget<Color = BinaryColor>>(&self, text: &str, top: Point, first: u32, end: u32, target: &mut D) -> Result<Point, D::Error> {
+    fn draw_glyph_rows<D: DrawTarget<Color = BinaryColor>>(
+        &self,
+        text: &str,
+        top: Point,
+        first: u32,
+        end: u32,
+        target: &mut D,
+    ) -> Result<Point, D::Error> {
         let font = self.style.font;
         let (cell, spacing) = (font.character_size, font.character_spacing);
         let mut p = top;
@@ -72,14 +80,21 @@ impl<'f> BandGlyphs<'f> {
         while let Some(c) = chars.next() {
             if first < end {
                 if let Some(origin) = self.glyph_origin(c) {
-                    let rows = Rectangle::new(origin + Point::new(0, first as i32), Size::new(cell.width, end - first));
-                    Image::new(&font.image.sub_image(&rows), p + Point::new(0, first as i32)).draw(target)?;
+                    let rows = Rectangle::new(
+                        origin + Point::new(0, first as i32),
+                        Size::new(cell.width, end - first),
+                    );
+                    Image::new(&font.image.sub_image(&rows), p + Point::new(0, first as i32))
+                        .draw(target)?;
                 }
             }
             p.x += cell.width as i32;
             if chars.peek().is_some() {
                 if spacing > 0 && self.style.background_color.is_some() {
-                    target.fill_solid(&Rectangle::new(p, Size::new(spacing, cell.height)), BinaryColor::Off)?;
+                    target.fill_solid(
+                        &Rectangle::new(p, Size::new(spacing, cell.height)),
+                        BinaryColor::Off,
+                    )?;
                 }
                 p.x += spacing as i32;
             }
@@ -94,7 +109,13 @@ impl TextRenderer for BandGlyphs<'_> {
     /// `MonoTextStyle::draw_string` (mono_text_style.rs) with the glyph cells cut to this renderer's rows. A
     /// style with underline or strikethrough takes the full `MonoTextStyle` draw (no UI text uses decorations;
     /// correct, not clipped).
-    fn draw_string<D: DrawTarget<Color = Code>>(&self, text: &str, position: Point, baseline: Baseline, target: &mut D) -> Result<Point, D::Error> {
+    fn draw_string<D: DrawTarget<Color = Code>>(
+        &self,
+        text: &str,
+        position: Point,
+        baseline: Baseline,
+        target: &mut D,
+    ) -> Result<Point, D::Error> {
         let s = &self.style;
         if !s.underline_color.is_none() || !s.strikethrough_color.is_none() {
             return s.draw_string(text, position, baseline, target);
@@ -109,12 +130,24 @@ impl TextRenderer for BandGlyphs<'_> {
             let advance = s.font.character_size.width + s.font.character_spacing;
             top + Size::new(advance * text.chars().count() as u32, 0)
         } else {
-            self.draw_glyph_rows(text, top, first, end, &mut Colours { target, ink: s.text_color, paper: s.background_color })?
+            self.draw_glyph_rows(
+                text,
+                top,
+                first,
+                end,
+                &mut Colours { target, ink: s.text_color, paper: s.background_color },
+            )?
         };
         Ok(next + Point::new(0, offset))
     }
 
-    fn draw_whitespace<D: DrawTarget<Color = Code>>(&self, width: u32, position: Point, baseline: Baseline, target: &mut D) -> Result<Point, D::Error> {
+    fn draw_whitespace<D: DrawTarget<Color = Code>>(
+        &self,
+        width: u32,
+        position: Point,
+        baseline: Baseline,
+        target: &mut D,
+    ) -> Result<Point, D::Error> {
         self.style.draw_whitespace(width, position, baseline, target)
     }
 
@@ -146,14 +179,26 @@ impl<D: DrawTarget<Color = Code>> DrawTarget for Colours<'_, D> {
     type Color = BinaryColor;
     type Error = D::Error;
 
-    fn draw_iter<I: IntoIterator<Item = Pixel<BinaryColor>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+    fn draw_iter<I: IntoIterator<Item = Pixel<BinaryColor>>>(
+        &mut self,
+        pixels: I,
+    ) -> Result<(), Self::Error> {
         let (ink, paper) = (self.ink, self.paper);
-        self.target.draw_iter(pixels.into_iter().filter_map(|Pixel(p, c)| if c.is_on() { ink } else { paper }.map(|code| Pixel(p, code))))
+        self.target.draw_iter(pixels.into_iter().filter_map(|Pixel(p, c)| {
+            if c.is_on() { ink } else { paper }.map(|code| Pixel(p, code))
+        }))
     }
 
-    fn fill_contiguous<I: IntoIterator<Item = BinaryColor>>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error> {
+    fn fill_contiguous<I: IntoIterator<Item = BinaryColor>>(
+        &mut self,
+        area: &Rectangle,
+        colors: I,
+    ) -> Result<(), Self::Error> {
         match (self.ink, self.paper) {
-            (Some(ink), Some(paper)) => self.target.fill_contiguous(area, colors.into_iter().map(|c| if c.is_on() { ink } else { paper })),
+            (Some(ink), Some(paper)) => self.target.fill_contiguous(
+                area,
+                colors.into_iter().map(|c| if c.is_on() { ink } else { paper }),
+            ),
             _ => self.draw_iter(area.points().zip(colors).map(|(p, c)| Pixel(p, c))),
         }
     }

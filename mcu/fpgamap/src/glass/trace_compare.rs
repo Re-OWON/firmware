@@ -19,9 +19,9 @@
 //! counts (SHADOWC?, diagnosis). A CH2 row under the CH1 span shows CH1 there (layer order), so the
 //! CH2 extent is the visible part only.
 
-use crate::spans::{Span, SPAN_COLS};
+use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::{code_rgb565, CODE_CH1, CODE_CH2};
+use crate::glass::{CODE_CH1, CODE_CH2, code_rgb565};
 
 // One plot geometry, compose's (the drawn rows are the judged rows)
 use crate::glass::compose::span_hit as inside;
@@ -74,11 +74,21 @@ fn near_edge(s: &Span, y: i32) -> bool {
 impl<'a> TraceCompare<'a> {
     pub fn new(spans: &'a [[Span; SPAN_COLS]; 2]) -> Self {
         let colour = [code_rgb565(CODE_CH1).unwrap_or(0), code_rgb565(CODE_CH2).unwrap_or(0)];
-        TraceCompare { spans, refs: crate::glass::compose::NO_REFS, lane2: None, colour, seen: None, r: TraceResult::default() }
+        TraceCompare {
+            spans,
+            refs: crate::glass::compose::NO_REFS,
+            lane2: None,
+            colour,
+            seen: None,
+            r: TraceResult::default(),
+        }
     }
 
     /// The composed count with these REF slots shown (default none).
-    pub fn with_refs(self, refs: [Option<&'a [u16; crate::refwave::COLS]>; crate::refwave::SLOTS]) -> Self {
+    pub fn with_refs(
+        self,
+        refs: [Option<&'a [u16; crate::refwave::COLS]>; crate::refwave::SLOTS],
+    ) -> Self {
         TraceCompare { refs, ..self }
     }
 
@@ -88,7 +98,10 @@ impl<'a> TraceCompare<'a> {
     }
 
     /// As `new`, and records the observed extents into `seen` (cleared to EMPTY here).
-    pub fn with_seen(spans: &'a [[Span; SPAN_COLS]; 2], seen: &'a mut [[Span; SPAN_COLS]; 2]) -> Self {
+    pub fn with_seen(
+        spans: &'a [[Span; SPAN_COLS]; 2],
+        seen: &'a mut [[Span; SPAN_COLS]; 2],
+    ) -> Self {
         // in place (no 1200 B array temporary in the caller's frame: fw main-loop frame guard)
         for lane in seen.iter_mut() {
             lane.fill(crate::spans::EMPTY);
@@ -99,7 +112,9 @@ impl<'a> TraceCompare<'a> {
     /// One read-back pixel at screen (x, y) where the overlay is key; the span counts ignore pixels outside the plot
     /// area, the composed counts take every pixel.
     pub fn pixel(&mut self, x: usize, y: usize, got: u16) {
-        let want = crate::glass::compose::Layers { spans: self.spans, refs: self.refs, lane2: self.lane2 }.under(x, y);
+        let want =
+            crate::glass::compose::Layers { spans: self.spans, refs: self.refs, lane2: self.lane2 }
+                .under(x, y);
         if got == want {
             self.r.composed[0] += 1;
         } else {
@@ -108,7 +123,8 @@ impl<'a> TraceCompare<'a> {
                 self.r.composed_first = Some((x as u16, y as u16, got, want));
             }
         }
-        if !(PLOT_COL0..PLOT_COL0 + PLOT_COLS).contains(&x) || !(FIRST_ROW..=LAST_ROW).contains(&y) {
+        if !(PLOT_COL0..PLOT_COL0 + PLOT_COLS).contains(&x) || !(FIRST_ROW..=LAST_ROW).contains(&y)
+        {
             return;
         }
         let c = x - PLOT_COL0;
@@ -237,7 +253,10 @@ mod tests {
             }
         }
         // CH1 5..=10 drawn over CH2 -20..=7: CH2 visible = -20..=4
-        assert_eq!((seen[0][0], seen[1][0]), (Span { top: 10, bottom: 5 }, Span { top: 4, bottom: -20 }));
+        assert_eq!(
+            (seen[0][0], seen[1][0]),
+            (Span { top: 10, bottom: 5 }, Span { top: 4, bottom: -20 })
+        );
         assert_eq!(seen[1][100], Span { top: 4, bottom: -10 });
         assert_eq!((seen[0][200], seen[1][200]), (EMPTY, Span { top: 7, bottom: -20 }));
         assert_eq!(seen[1][299], EMPTY); // undrawn column (SPAN_COLS = the 300 plot columns: none past the plot)
@@ -251,7 +270,10 @@ mod tests {
             t.pixel(x, y, C1);
         }
         assert_eq!(t.r.composed, [0, 4]); // frame pixels, read as CH1
-        assert_eq!(TraceResult { composed: [0, 0], composed_first: None, ..t.r }, TraceResult::default());
+        assert_eq!(
+            TraceResult { composed: [0, 0], composed_first: None, ..t.r },
+            TraceResult::default()
+        );
     }
 
     #[test]
@@ -267,7 +289,11 @@ mod tests {
     #[test]
     fn composed_whole_screen() {
         let s = spans();
-        let l = crate::glass::compose::Layers { spans: &s, refs: crate::glass::compose::NO_REFS, lane2: None };
+        let l = crate::glass::compose::Layers {
+            spans: &s,
+            refs: crate::glass::compose::NO_REFS,
+            lane2: None,
+        };
         let mut t = TraceCompare::new(&s);
         for y in 0..crate::glass::HEIGHT {
             for x in 0..crate::glass::WIDTH {

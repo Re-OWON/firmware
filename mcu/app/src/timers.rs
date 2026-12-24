@@ -14,7 +14,8 @@ pub const DIM_MS: [Option<u32>; 4] = [None, Some(15_000), Some(30_000), Some(60_
 /// The dimmed backlight duty (per mille, the scale of `Brightness`: 20 %); never above the chosen Brightness.
 pub const DIM_DUTY: u16 = 200;
 /// Shutdown-time options in ms (index = `Setting::ShutdownTime`; None = Unlimited).
-pub const SHUTDOWN_MS: [Option<u32>; 4] = [Some(10 * 60_000), Some(30 * 60_000), Some(60 * 60_000), None];
+pub const SHUTDOWN_MS: [Option<u32>; 4] =
+    [Some(10 * 60_000), Some(30 * 60_000), Some(60 * 60_000), None];
 
 /// What `tick` asks the fw to do now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,7 +64,13 @@ fn passed(now_ms: u32, since_ms: u32, limit: Option<u32>) -> bool {
 
 impl Timers {
     pub const fn new(now_ms: u32) -> Timers {
-        Timers { last_key_ms: now_ms, last_activity_ms: now_ms, dark: false, dimmed: false, waking_hold: false }
+        Timers {
+            last_key_ms: now_ms,
+            last_activity_ms: now_ms,
+            dark: false,
+            dimmed: false,
+            waking_hold: false,
+        }
     }
 
     pub fn dark(&self) -> bool {
@@ -105,7 +112,15 @@ impl Timers {
     /// The fw's periodic poll: `active` (remote use, or a busy task of the fw's task list: a running Self-cal, CSV save,
     /// data log, ARB load or drive transfer) counts as activity at `now_ms`, so the auto power-off stays off while it
     /// lasts and counts from its end; then `tick`.
-    pub fn poll(&mut self, now_ms: u32, active: bool, backlight: u8, shutdown: u8, dim: u8, on_battery: bool) -> Due {
+    pub fn poll(
+        &mut self,
+        now_ms: u32,
+        active: bool,
+        backlight: u8,
+        shutdown: u8,
+        dim: u8,
+        on_battery: bool,
+    ) -> Due {
         if active {
             self.activity(now_ms);
         }
@@ -164,7 +179,11 @@ mod tests {
         assert_eq!(t.tick(1000 + 29_999, 0, UNLIMITED), Due::Nothing);
         assert_eq!(t.tick(1000 + 30_000, 0, UNLIMITED), Due::BacklightOff);
         assert!(t.dark());
-        assert_eq!(t.tick(1000 + 90_000, 0, UNLIMITED), Due::Nothing, "reported once per dark period");
+        assert_eq!(
+            t.tick(1000 + 90_000, 0, UNLIMITED),
+            Due::Nothing,
+            "reported once per dark period"
+        );
         // 120 s option, index past the options = Unlimited
         let mut t = Timers::new(0);
         assert_eq!(t.tick(119_999, 2, UNLIMITED), Due::Nothing);
@@ -207,7 +226,11 @@ mod tests {
         let mut t = Timers::new(0);
         t.activity(20 * 60_000);
         assert_eq!(t.tick(30 * 60_000, 0, 1), Due::BacklightOff, "dark: no key for 30 min");
-        assert_eq!(t.tick(30 * 60_000 + 1, 0, 1), Due::Nothing, "shutdown counts from the activity");
+        assert_eq!(
+            t.tick(30 * 60_000 + 1, 0, 1),
+            Due::Nothing,
+            "shutdown counts from the activity"
+        );
         assert_eq!(t.tick(50 * 60_000, 0, 1), Due::PowerOff);
         // a key restarts both
         let mut t = Timers::new(0);
@@ -227,7 +250,8 @@ mod tests {
         let mut first_off = None;
         let mut ms = 0;
         while ms <= 200 * MIN {
-            if t.poll(ms, busy(ms), UNLIMITED, 1, 0, false) == Due::PowerOff && first_off.is_none() {
+            if t.poll(ms, busy(ms), UNLIMITED, 1, 0, false) == Due::PowerOff && first_off.is_none()
+            {
                 first_off = Some(ms);
             }
             ms += POLL_MS;
@@ -282,20 +306,36 @@ mod tests {
         assert_eq!(t.poll(1000 + 14_999, false, UNLIMITED, UNLIMITED, 1, true), Due::Nothing);
         assert_eq!(t.poll(1000 + 15_000, false, UNLIMITED, UNLIMITED, 1, true), Due::Dim);
         assert!(t.dimmed());
-        assert_eq!(t.poll(1000 + 20_000, false, UNLIMITED, UNLIMITED, 1, true), Due::Nothing, "once per period");
+        assert_eq!(
+            t.poll(1000 + 20_000, false, UNLIMITED, UNLIMITED, 1, true),
+            Due::Nothing,
+            "once per period"
+        );
         // a key restores and acts (the screen is visible): KeyUse::Act, dimmed cleared
         assert_eq!(t.key(40_000, 0), KeyUse::Act);
         assert!(!t.dimmed());
         assert_eq!(t.poll(40_000 + 14_999, false, UNLIMITED, UNLIMITED, 1, true), Due::Nothing);
-        assert_eq!(t.poll(40_000 + 15_000, false, UNLIMITED, UNLIMITED, 1, true), Due::Dim, "dims again after the next idle time");
+        assert_eq!(
+            t.poll(40_000 + 15_000, false, UNLIMITED, UNLIMITED, 1, true),
+            Due::Dim,
+            "dims again after the next idle time"
+        );
     }
 
     #[test]
     fn auto_dim_never_on_external_power_and_undims_when_it_appears() {
         let mut t = Timers::new(0);
-        assert_eq!(t.poll(60_000, false, UNLIMITED, UNLIMITED, 3, false), Due::Nothing, "external power: no dim");
+        assert_eq!(
+            t.poll(60_000, false, UNLIMITED, UNLIMITED, 3, false),
+            Due::Nothing,
+            "external power: no dim"
+        );
         assert_eq!(t.poll(60_000, false, UNLIMITED, UNLIMITED, 3, true), Due::Dim);
-        assert_eq!(t.poll(62_000, false, UNLIMITED, UNLIMITED, 3, false), Due::Undim, "charger plugged in");
+        assert_eq!(
+            t.poll(62_000, false, UNLIMITED, UNLIMITED, 3, false),
+            Due::Undim,
+            "charger plugged in"
+        );
         assert!(!t.dimmed());
         assert_eq!(t.poll(64_000, false, UNLIMITED, UNLIMITED, 3, false), Due::Nothing);
     }
@@ -305,7 +345,11 @@ mod tests {
         let mut t = Timers::new(0);
         assert_eq!(t.poll(10 * 60_000, false, UNLIMITED, UNLIMITED, 0, true), Due::Nothing, "Off");
         assert_eq!(t.poll(10 * 60_000, false, UNLIMITED, UNLIMITED, 2, true), Due::Dim, "30 s");
-        assert_eq!(t.poll(10 * 60_000 + 2000, false, UNLIMITED, UNLIMITED, 0, true), Due::Undim, "set to Off");
+        assert_eq!(
+            t.poll(10 * 60_000 + 2000, false, UNLIMITED, UNLIMITED, 0, true),
+            Due::Undim,
+            "set to Off"
+        );
     }
 
     #[test]
@@ -314,7 +358,11 @@ mod tests {
         // Backlight 30 s (option 0), Auto dim 15 s: dim first, dark later
         assert_eq!(t.poll(15_000, false, 0, UNLIMITED, 1, true), Due::Dim);
         assert_eq!(t.poll(30_000, false, 0, UNLIMITED, 1, true), Due::BacklightOff);
-        assert_eq!(t.poll(31_000, false, 0, UNLIMITED, 1, true), Due::Nothing, "dark: no dim change");
+        assert_eq!(
+            t.poll(31_000, false, 0, UNLIMITED, 1, true),
+            Due::Nothing,
+            "dark: no dim change"
+        );
         assert_eq!(t.key(40_000, 0), KeyUse::Wake);
         assert!(!t.dimmed() && !t.dark());
     }
@@ -324,7 +372,10 @@ mod tests {
         let mut t = Timers::new(0);
         for k in 1..=10u32 {
             assert_eq!(t.key(k * 10_000, 0), KeyUse::Act);
-            assert_eq!(t.poll(k * 10_000 + 9_000, false, UNLIMITED, UNLIMITED, 1, true), Due::Nothing);
+            assert_eq!(
+                t.poll(k * 10_000 + 9_000, false, UNLIMITED, UNLIMITED, 1, true),
+                Due::Nothing
+            );
         }
     }
 }
