@@ -10,8 +10,8 @@ use crate::scpi_tree::{
 };
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
-use scpi::Run;
 use scpi::test_support::Sink;
+use scpi::{Run, Transport};
 use ui::gen_screen::{Field, Kind};
 use ui::menu::Setting;
 
@@ -1080,7 +1080,7 @@ fn fw_facts_are_read_on_demand_and_once_per_run() {
         let end = match read {
             None => {
                 let mut remote = Remote::new(&mut b.i, &b.app, &facts);
-                b.engine.execute(&mut remote, msg.as_bytes(), &mut out)
+                b.engine.execute(Transport::Usbtmc, &mut remote, msg.as_bytes(), &mut out)
             }
             Some(read) => {
                 let mut remote = Remote::resumed(&mut b.i, &b.app, &facts, read);
@@ -2176,7 +2176,8 @@ fn a_dropped_decode_wait_does_not_reach_the_next_message() {
         b.facts.screen_available = true;
         b.i.suspended = old;
         let mut remote = Remote::new(&mut b.i, &b.app, &b.facts);
-        let run = b.engine.execute(&mut remote, msg.as_bytes(), &mut Sink::new());
+        let run =
+            b.engine.execute(Transport::Usbtmc, &mut remote, msg.as_bytes(), &mut Sink::new());
         assert_eq!(run, Ok(Run::Suspended), "{msg}");
         assert_eq!(b.i.suspended, wait, "{msg}");
     }

@@ -65,8 +65,12 @@ fn job(page: u8) -> &'static DecodeJob {
 fn parts(b: &mut Bench, msg: &str, mut fw: impl FnMut(&mut Bench, Need) -> bool) -> Vec<String> {
     let mut out = Sink::with_cap(CAP);
     let mut sent = Vec::new();
-    let mut run =
-        b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
+    let mut run = b.engine.execute(
+        Transport::Usbtmc,
+        &mut Remote::new(&mut b.i, &b.app, &b.facts),
+        msg.as_bytes(),
+        &mut out,
+    );
     while run == Ok(Run::Suspended) {
         assert!(sent.len() < 8, "{msg}: still suspended");
         let need = need(&mut b.i);

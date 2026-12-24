@@ -10,7 +10,7 @@ use crate::command_tests::Engine;
 use crate::scpi_tree::{Facts, Instrument, Need, Op, Remote, ScreenRead, TREE};
 use fpgamap::start::Setup;
 use scpi::test_support::Sink;
-use scpi::{Run, Scpi};
+use scpi::{Run, Scpi, Transport};
 use ui::menu::Setting;
 
 /// Kinds of pending `Op`s as bits (`change_bit`; `Bench::take_changes`, a digest of a message).
@@ -186,6 +186,7 @@ impl Bench {
         let mut r = self
             .engine
             .execute(
+                Transport::Usbtmc,
                 &mut Remote::new(&mut self.i, &self.app, &self.facts),
                 msg.as_bytes(),
                 &mut *out,
@@ -266,6 +267,7 @@ impl Bench {
         let r = self
             .engine
             .execute(
+                Transport::Usbtmc,
                 &mut Remote::new(&mut self.i, &self.app, &self.facts),
                 msg.as_bytes(),
                 &mut out,

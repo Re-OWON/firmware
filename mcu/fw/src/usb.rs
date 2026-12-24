@@ -81,6 +81,16 @@ pub(crate) mod host {
     pub(crate) fn send(ep: usize, packet: &[u8]) -> Handshake {
         event(|usbd| usbd.host_out(ep, packet))
     }
+    /// One OUT packet the PC repeats until the endpoint takes it.
+    pub(crate) fn send_repeated(ep: usize, packet: &[u8]) {
+        USBD.hardware().host_out_repeated(ep, packet);
+    }
+    /// CLEAR_FEATURE(ENDPOINT_HALT) of an OUT endpoint: its SETUP packet; the status stage is
+    /// `receive(0)`.
+    pub(crate) fn clear_out_halt(ep: usize) -> Handshake {
+        USBD.hardware().host_clear_halt(ep, false);
+        event(|usbd| usbd.host_setup(0, [0x02, 0x01, 0, 0, ep as u8, 0, 0, 0]))
+    }
     /// One IN packet asked for by the PC.
     pub(crate) fn receive(ep: usize) -> Handshake {
         event(|usbd| usbd.host_in(ep))

@@ -97,6 +97,8 @@ pub struct UsbdModel {
     state: Mutex<State>,
     variant: Variant,
     during_copy: Mutex<Option<DuringCopy>>,
+    /// An OUT packet the host repeats while the endpoint answers NAK.
+    repeated_out: Mutex<Option<(usize, Vec<u8>)>>,
 }
 
 const fn reg(offset: usize) -> usize {
@@ -165,6 +167,7 @@ impl UsbdModel {
             }),
             variant,
             during_copy: Mutex::new(None),
+            repeated_out: Mutex::new(None),
         }
     }
 
@@ -322,6 +325,21 @@ impl UsbdModel {
         }
     }
 
+    /// The host repeats `data` while `ep` answers NAK: it is stored at once when the device arms
+    /// the endpoint, before the device's next step.
+    pub fn host_out_repeated(&self, ep: usize, data: &[u8]) {
+        *self.repeated_out.lock().unwrap() = Some((ep, data.to_vec()));
+    }
+
+    /// The register write armed the endpoint of the repeated packet: the packet arrives.
+    fn deliver_repeated(&self) {
+        let armed = |ep: usize| status_rx(self.endpoint_register(ep)) == EndpointStatus::Valid;
+        let packet = self.repeated_out.lock().unwrap().take_if(|(ep, _)| armed(*ep));
+        if let Some((ep, data)) = packet {
+            self.host_out(ep, &data);
+        }
+    }
+
     /// IN transaction: the loaded packet (host ACKs it), or the endpoint's handshake.
     pub fn host_in(&self, ep: usize) -> Handshake {
         let mut s = self.state.lock().unwrap();
@@ -388,6 +406,8 @@ impl Hardware for UsbdModel {
         } else {
             value
         };
+        drop(s);
+        self.deliver_repeated();
     }
 
     fn read_packet_ram(&self, address: usize) -> u16 {

@@ -25,7 +25,34 @@ struct Dev {
 
 impl Device for Dev {
     type Run<'v> = Dev;
-    type Item = Handlers<Dev>;
+    type Item = DevItem;
+}
+
+enum DevItem {
+    Own(Handlers<Dev>),
+    /// `SLOW?`, the query that suspends.
+    Slow,
+}
+
+impl Item<Dev> for DevItem {
+    fn has(&self, query: bool) -> bool {
+        match self {
+            DevItem::Own(own) => own.has(query),
+            DevItem::Slow => query,
+        }
+    }
+    fn set(&self, d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+        match self {
+            DevItem::Own(own) => own.set(d, c),
+            DevItem::Slow => Err(Error::UNDEFINED_HEADER),
+        }
+    }
+    fn query(&self, d: &mut Dev, c: &mut Call, out: &mut Response) -> Result<(), Stop> {
+        match self {
+            DevItem::Own(own) => own.query(d, c, out),
+            DevItem::Slow => get_slow(d, out),
+        }
+    }
 }
 
 impl Common for Dev {
@@ -98,13 +125,13 @@ fn get_wave(_: &mut Dev, _: &mut Call, out: &mut Response) -> Result<(), Error> 
     out.bytes(&[4, 0, 0, 0])?;
     out.bytes(&[0x80, 0xff, b'\n', 0])
 }
-fn get_slow(d: &mut Dev, _: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn get_slow(d: &mut Dev, out: &mut Response) -> Result<(), Stop> {
     if !core::mem::take(&mut d.ready) {
         d.waits += 1;
-        return Err(Error::SUSPEND);
+        return Err(Stop::Suspended);
     }
     out.raw();
-    out.bytes(&[2, 0, 0, 0, 7, 9])
+    Ok(out.bytes(&[2, 0, 0, 0, 7, 9])?)
 }
 fn get_freq(_: &mut Dev, c: &mut Call, out: &mut Response) -> Result<(), Error> {
     let ch = c.params.choice(&["CH1", "CH2"])?;
@@ -115,61 +142,104 @@ fn get_freq(_: &mut Dev, c: &mut Call, out: &mut Response) -> Result<(), Error> 
 static CH1: [Node<Dev>; 2] = [
     Node {
         keyword: "SCALe",
-        item: Handlers { set: Some(set_scale), query: Some(get_scale) },
+        item: DevItem::Own(Handlers { set: Some(set_scale), query: Some(get_scale) }),
         children: &[],
     },
     Node {
         keyword: "DISPlay",
-        item: Handlers { set: Some(set_disp), query: Some(get_disp) },
+        item: DevItem::Own(Handlers { set: Some(set_disp), query: Some(get_disp) }),
         children: &[],
     },
 ];
 static ERR: [Node<Dev>; 1] = [Node {
     keyword: "NEXT",
-    item: Handlers { set: None, query: Some(system_error_next::<Dev>) },
+    item: DevItem::Own(Handlers { set: None, query: Some(system_error_next::<Dev>) }),
     children: &[],
 }];
 static SYST: [Node<Dev>; 1] = [Node {
     keyword: "ERRor",
-    item: Handlers { set: None, query: Some(system_error_next::<Dev>) },
+    item: DevItem::Own(Handlers { set: None, query: Some(system_error_next::<Dev>) }),
     children: &ERR,
 }];
 static DATA: [Node<Dev>; 8] = [
     Node {
         keyword: "NUMBer",
-        item: Handlers { set: Some(set_number), query: None },
+        item: DevItem::Own(Handlers { set: Some(set_number), query: None }),
         children: &[],
     },
-    Node { keyword: "PCT", item: Handlers { set: Some(set_pct), query: None }, children: &[] },
-    Node { keyword: "OHM", item: Handlers { set: Some(set_ohm), query: None }, children: &[] },
-    Node { keyword: "SLOW", item: Handlers { set: None, query: Some(get_slow) }, children: &[] },
+    Node {
+        keyword: "PCT",
+        item: DevItem::Own(Handlers { set: Some(set_pct), query: None }),
+        children: &[],
+    },
+    Node {
+        keyword: "OHM",
+        item: DevItem::Own(Handlers { set: Some(set_ohm), query: None }),
+        children: &[],
+    },
+    Node { keyword: "SLOW", item: DevItem::Slow, children: &[] },
     Node {
         keyword: "UPLoad",
-        item: Handlers { set: Some(set_upload), query: None },
+        item: DevItem::Own(Handlers { set: Some(set_upload), query: None }),
         children: &[],
     },
-    Node { keyword: "COUNt", item: Handlers { set: Some(set_count), query: None }, children: &[] },
+    Node {
+        keyword: "COUNt",
+        item: DevItem::Own(Handlers { set: Some(set_count), query: None }),
+        children: &[],
+    },
     Node {
         keyword: "DEPMem",
-        item: Handlers { set: Some(set_depmem), query: None },
+        item: DevItem::Own(Handlers { set: Some(set_depmem), query: None }),
         children: &[],
     },
-    Node { keyword: "WAVE", item: Handlers { set: None, query: Some(get_wave) }, children: &[] },
+    Node {
+        keyword: "WAVE",
+        item: DevItem::Own(Handlers { set: None, query: Some(get_wave) }),
+        children: &[],
+    },
 ];
 static MEAS: [Node<Dev>; 1] = [Node {
     keyword: "FREQuency",
-    item: Handlers { set: None, query: Some(get_freq) },
+    item: DevItem::Own(Handlers { set: None, query: Some(get_freq) }),
     children: &[],
 }];
-static DISP: [Node<Dev>; 1] =
-    [Node { keyword: "TEXT", item: Handlers { set: Some(set_text), query: None }, children: &[] }];
+static DISP: [Node<Dev>; 1] = [Node {
+    keyword: "TEXT",
+    item: DevItem::Own(Handlers { set: Some(set_text), query: None }),
+    children: &[],
+}];
 static TREE: [Node<Dev>; 6] = [
-    Node { keyword: "CH1", item: Handlers { set: None, query: None }, children: &CH1 },
-    Node { keyword: "SYSTem", item: Handlers { set: None, query: None }, children: &SYST },
-    Node { keyword: "DATA", item: Handlers { set: None, query: None }, children: &DATA },
-    Node { keyword: "MEASurement", item: Handlers { set: None, query: None }, children: &MEAS },
-    Node { keyword: "DISPlay", item: Handlers { set: None, query: None }, children: &DISP },
-    Node { keyword: "ROOTonly", item: Handlers { set: None, query: None }, children: &[] },
+    Node {
+        keyword: "CH1",
+        item: DevItem::Own(Handlers { set: None, query: None }),
+        children: &CH1,
+    },
+    Node {
+        keyword: "SYSTem",
+        item: DevItem::Own(Handlers { set: None, query: None }),
+        children: &SYST,
+    },
+    Node {
+        keyword: "DATA",
+        item: DevItem::Own(Handlers { set: None, query: None }),
+        children: &DATA,
+    },
+    Node {
+        keyword: "MEASurement",
+        item: DevItem::Own(Handlers { set: None, query: None }),
+        children: &MEAS,
+    },
+    Node {
+        keyword: "DISPlay",
+        item: DevItem::Own(Handlers { set: None, query: None }),
+        children: &DISP,
+    },
+    Node {
+        keyword: "ROOTonly",
+        item: DevItem::Own(Handlers { set: None, query: None }),
+        children: &[],
+    },
 ];
 
 struct T {
@@ -183,7 +253,7 @@ impl T {
     }
     fn run(&mut self, msg: &str) -> String {
         let mut out = Sink::new();
-        self.s.execute(&mut self.d, msg.as_bytes(), &mut out).unwrap();
+        self.s.execute(Transport::Usbtmc, &mut self.d, msg.as_bytes(), &mut out).unwrap();
         String::from_utf8(out.0).unwrap()
     }
     /// Pops every queued error code.
@@ -205,6 +275,7 @@ fn idn_and_common() {
     assert_eq!(t.run("*RST"), "");
     assert_eq!(t.d.resets, 1);
     assert_eq!(t.d.scale, 1.0);
+    assert_eq!(t.run("*ESR?"), "128\n", "PON");
     assert_eq!(t.run("*OPC;*ESR?"), "1\n");
     assert_eq!(t.run("*ESR?"), "0\n", "ESR? clears");
     assert!(t.errors().is_empty());
@@ -241,12 +312,61 @@ fn compound_paths() {
     assert_eq!(t.run("*IDN?;:CH1:SCAL?;*OPC?"), "OWON,HDS307S,0,1.0;7;1\n");
 }
 
+/// A program sees from the first `*ESR?` that the instrument started since it last looked.
+#[test]
+fn first_esr_query_reports_power_on() {
+    let mut t = T::new();
+    assert_eq!(t.run("*ESR?"), "128\n", "PON");
+    assert_eq!(t.run("*ESR?"), "0\n", "read once");
+    let mut t = T::new();
+    t.run("*ESE 128");
+    assert_eq!(t.run("*STB?"), "32\n", "ESB: the enabled PON is in the status byte");
+    t.run("*RST");
+    assert_eq!(t.run("*STB?"), "32\n", "*RST leaves the status registers");
+    t.run("*CLS");
+    assert_eq!(t.run("*STB?;*ESR?"), "0;0\n");
+}
+
+/// The queue holds numbers only; a program reads each with its own text.
+#[test]
+fn queued_errors_answer_with_their_text() {
+    assert_eq!((size_of::<Error>(), size_of::<[Error; 16]>()), (2, 32), "a number, no text");
+    let mut t = T::new();
+    for (e, want) in [
+        (Error::SYNTAX, "-102,\"Syntax error\"\n"),
+        (Error::DATA_TYPE, "-104,\"Data type error\"\n"),
+        (Error::PARAMETER_NOT_ALLOWED, "-108,\"Parameter not allowed\"\n"),
+        (Error::MISSING_PARAMETER, "-109,\"Missing parameter\"\n"),
+        (Error::COMMAND_HEADER, "-110,\"Command header error\"\n"),
+        (Error::UNDEFINED_HEADER, "-113,\"Undefined header\"\n"),
+        (Error::NUMERIC_DATA, "-120,\"Numeric data error\"\n"),
+        (Error::STRING_DATA, "-150,\"String data error\"\n"),
+        (Error::INVALID_BLOCK_DATA, "-161,\"Invalid block data\"\n"),
+        (Error::EXECUTION, "-200,\"Execution error\"\n"),
+        (Error::SETTINGS_CONFLICT, "-221,\"Settings conflict\"\n"),
+        (Error::DATA_OUT_OF_RANGE, "-222,\"Data out of range\"\n"),
+        (Error::TOO_MUCH_DATA, "-223,\"Too much data\"\n"),
+        (Error::ILLEGAL_PARAMETER_VALUE, "-224,\"Illegal parameter value\"\n"),
+        (Error::DATA_STALE, "-230,\"Data corrupt or stale\"\n"),
+        (Error::HARDWARE_MISSING, "-241,\"Hardware missing\"\n"),
+        (Error::QUEUE_OVERFLOW, "-350,\"Queue overflow\"\n"),
+        (Error::INPUT_BUFFER_OVERRUN, "-363,\"Input buffer overrun\"\n"),
+        (Error::QUERY, "-400,\"Query error\"\n"),
+        (Error::QUERY_INTERRUPTED, "-410,\"Query INTERRUPTED\"\n"),
+        (Error::QUERY_UNTERMINATED, "-420,\"Query UNTERMINATED\"\n"),
+    ] {
+        t.s.push_error(e);
+        assert_eq!(t.run(":SYST:ERR?"), want);
+    }
+    assert_eq!(t.run(":SYST:ERR?"), "0,\"No error\"\n");
+}
+
 #[test]
 fn error_queue_and_esr() {
     let mut t = T::new();
     assert_eq!(t.run(":SYST:ERR?"), "0,\"No error\"\n");
     t.run(":FOO:BAR");
-    assert_eq!(t.run("*ESR?"), "32\n", "CME");
+    assert_eq!(t.run("*ESR?"), "160\n", "PON, CME");
     assert_eq!(
         t.run(":SYSTem:ERRor:NEXT?;:SYST:ERR?"),
         "-113,\"Undefined header\";0,\"No error\"\n"
@@ -498,7 +618,7 @@ fn output_overflow() {
         [(&b"*IDN?"[..], 4), (b":SYST:ERR?", 4), (b":CH1:SCAL?;SCAL?", 3), (b"*STB?", 1)]
     {
         let mut out = Sink::with_cap(cap);
-        assert_eq!(t.s.execute(&mut t.d, msg, &mut out), Err(Full), "{msg:?}");
+        assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, msg, &mut out), Err(Full), "{msg:?}");
     }
     assert!(t.errors().is_empty(), "overflow is not an SCPI error");
     assert_eq!(t.run("*IDN?"), "OWON,HDS307S,0,1.0\n");
@@ -508,8 +628,8 @@ fn output_overflow() {
 fn non_ascii_header() {
     let mut t = T::new();
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b":CH\xff:SCAL 1", &mut out).unwrap();
-    t.s.execute(&mut t.d, b"\x00", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b":CH\xff:SCAL 1", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b"\x00", &mut out).unwrap();
     assert!(out.0.is_empty());
     assert_eq!(t.errors(), [-102, -110]);
 }
@@ -533,17 +653,17 @@ fn path_set_on_handler_error() {
 fn raw_binary_response() {
     let mut t = T::new();
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b":DATA:WAVE?", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b":DATA:WAVE?", &mut out).unwrap();
     assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0]);
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b"*OPC?;:DATA:WAVE?", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b"*OPC?;:DATA:WAVE?", &mut out).unwrap();
     assert_eq!(
         out.0,
         [b'1', 4, 0, 0, 0, 0x80, 0xff, b'\n', 0],
         "text then raw: no ';', no final '\\n'"
     );
     let mut out = Sink::new();
-    t.s.execute(&mut t.d, b":DATA:WAVE?;*OPC?", &mut out).unwrap();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b":DATA:WAVE?;*OPC?", &mut out).unwrap();
     assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0, b'1', b'\n'], "raw then text");
 }
 
@@ -742,8 +862,8 @@ fn suspend_resume_keeps_order_and_base() {
     let mut t = T::new();
     let mut out = Sink::new();
     let msg = b":CH1:SCAL?;:DATA:SLOW?;WAVE?;:CH1:SCAL 3;SCAL?";
-    assert_eq!(t.s.execute(&mut t.d, msg, &mut out), Ok(Run::Suspended));
-    assert!(t.s.suspended());
+    assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, msg, &mut out), Ok(Run::Suspended));
+    assert!(t.s.owner().is_some());
     assert_eq!((t.d.waits, t.d.scale), (1, 0.0));
     let before = out.0.clone();
     // not ready yet: suspends again, nothing written
@@ -751,7 +871,7 @@ fn suspend_resume_keeps_order_and_base() {
     assert_eq!((t.d.waits, out.0.len()), (2, before.len()));
     t.d.ready = true;
     assert_eq!(t.s.resume(&mut t.d, msg, &mut out), Ok(Run::Complete));
-    assert!(!t.s.suspended());
+    assert!(!t.s.owner().is_some());
     assert_eq!((t.d.waits, t.d.scale), (2, 3.0));
     let mut want = before.clone();
     want.extend_from_slice(&[2, 0, 0, 0, 7, 9, 4, 0, 0, 0, 0x80, 0xff, b'\n', 0]);
@@ -761,7 +881,10 @@ fn suspend_resume_keeps_order_and_base() {
     assert_eq!(t.errors(), Vec::<i16>::new());
     // the same unit again in a new message suspends again (no stale ready)
     let mut out = Sink::new();
-    assert_eq!(t.s.execute(&mut t.d, b"DATA:SLOW?", &mut out), Ok(Run::Suspended));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out),
+        Ok(Run::Suspended)
+    );
 }
 
 /// Device clear drops a suspended message; resume then completes with nothing written.
@@ -769,9 +892,12 @@ fn suspend_resume_keeps_order_and_base() {
 fn device_clear_drops_suspension() {
     let mut t = T::new();
     let mut out = Sink::new();
-    assert_eq!(t.s.execute(&mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Ok(Run::Suspended));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out),
+        Ok(Run::Suspended)
+    );
     t.s.device_clear();
-    assert!(!t.s.suspended());
+    assert!(!t.s.owner().is_some());
     t.d.ready = true;
     assert_eq!(t.s.resume(&mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Ok(Run::Complete));
     assert_eq!((out.0.len(), t.d.scale), (0, 0.0));
