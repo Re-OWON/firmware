@@ -357,7 +357,7 @@ macro_rules! dir_opt {
     };
 }
 
-const OPTIONS: [Opt; 14] = [
+const OPTIONS: [Opt; 15] = [
     dir_opt!("--product", product_render),
     // uirender --hor-tag <out_dir>: the HOR cell's acquisition tag, low-pass off / on x unfocused / focused x Sa / Pk / HR x
     // dual / single channel, as `<name>_1x.png` and `<name>_4x.png` (the 4x picture is the nearest-neighbour enlargement).
@@ -427,7 +427,41 @@ const OPTIONS: [Opt; 14] = [
     // (30h review): the ui crate's layout rects / rows / columns as one JSON object on stdout
     // (`{"look": ..., "rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows / uic_unit.
     Opt { flag: "--rects", operands: "", required: 0, run: |_| rects_json() },
+    // uirender --model-bar <spec.txt>: the four tray cells of a spec drawn by ui::tray (the product's cell primitive), as a
+    // `F <y> <320 hex codes>` dump on stdout; the host fakes of the unit scripts draw their menu bar with it.
+    Opt { flag: "--model-bar", operands: "<spec.txt>", required: 1, run: |a| model_bar(Path::new(&a[0])) },
 ];
+
+/// `--model-bar`: the spec has one line per cell, `title<TAB>value<TAB>selected<TAB>chevron` (`selected`, `chevron` = 0 / 1;
+/// at most four lines, a missing or empty line is the empty cell). The cells are drawn through `ui::tray::ground` and
+/// `ui::tray::cell` over an empty frame; the output is every row of the picture as `F <y> <hex digit per column>`.
+fn model_bar(spec: &Path) -> i32 {
+    let text = match fs::read_to_string(spec) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("model-bar: {}: {e}", spec.display());
+            return 1;
+        }
+    };
+    let mut cells: Vec<(String, String, bool, bool)> = Vec::new();
+    for line in text.lines().take(4) {
+        let f: Vec<&str> = line.split('\t').collect();
+        let at = |i: usize| f.get(i).copied().unwrap_or("");
+        cells.push((at(0).to_string(), at(1).to_string(), at(2) == "1", at(3) == "1"));
+    }
+    cells.resize(4, (String::new(), String::new(), false, false));
+    let img = render(|b| {
+        ui::tray::ground(b);
+        for (k, (title, value, selected, chevron)) in cells.iter().enumerate() {
+            ui::tray::cell(b, k as i32, &ui::tray::Item { title, value, selected: *selected, chevron: *chevron });
+        }
+    });
+    for y in 0..HEIGHT {
+        let row: String = (0..WIDTH).map(|x| char::from_digit(u32::from(img.get(x, y).value()), 16).unwrap_or('?')).collect();
+        println!("F {y:03} {row}");
+    }
+    0
+}
 
 /// `--rects`: `ui::rects::entries` as JSON (names are `module.item`, values integer lists; the key order is the emit order).
 fn rects_json() -> i32 {
