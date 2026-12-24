@@ -12,6 +12,9 @@ boot	fat	dep
 boot	fat	dev
 boot	settings	dep
 boot	usbd	dep
+boot	usbd	dev
+boot	vendor/usbd-storage-prevent	dep
+boot	vendor/usbd-storage-prevent	dev
 console	app	dev
 console	fpga-model	dev
 console	fpgamap	dep
@@ -65,3 +68,4 @@ ui	fpga-model	dev
 ui	fpgamap	dep
 ui	fpgamap	dev
 ui	testdata/recorded	dev
+usbd	vendor/usbd-storage-prevent	dev
