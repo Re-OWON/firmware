@@ -103,6 +103,24 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
     }
 }
 
+/// UIA-46: no menu item opens a submenu whose items are all empty (the Decode Setup of I2C, DMX, 1-Wire and NEC had an
+/// arrow and four empty boxes).
+#[test]
+fn no_submenu_is_all_empty() {
+    each_menu(&mut |def| {
+        for item in def.pages.iter().flatten() {
+            if let Item::Sub { menu, title } = item {
+                assert!(
+                    menu.pages.iter().flatten().any(|i| !matches!(i, Item::Empty)),
+                    "{} > {title} opens {} with nothing in it",
+                    def.name,
+                    menu.name
+                );
+            }
+        }
+    });
+}
+
 /// The draw-time items of `shown_page_for` as test-only one-page menus, slot as shown: "On fail" in F1 (Hold = Mask, HOR
 /// page 2), Interval in F3 and Start / Stop in F4 (Type Log csv, Save > File).
 static SWAPPED_IN: [MenuDef; 2] = [
@@ -2998,7 +3016,12 @@ fn decode_off_uart_off_round_trip_by_keys() {
     for _ in 0..Protocol::DECODE.len() {
         press(&mut m, &[Key::F1]);
         seen.push(protocol_of(&m));
-        assert_eq!(open_titles(&m).len(), 3, "on menu");
+        // Decode, Input, and Setup when the protocol has something to set up
+        let setup = !matches!(
+            protocol_of(&m),
+            Protocol::I2c | Protocol::Dmx | Protocol::OneWire | Protocol::Nec
+        );
+        assert_eq!(open_titles(&m).len(), 2 + usize::from(setup), "on menu");
     }
     assert_eq!(seen, Protocol::DECODE);
     press(&mut m, &[Key::F1]);

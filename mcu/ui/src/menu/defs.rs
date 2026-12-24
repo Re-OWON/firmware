@@ -311,13 +311,9 @@ pub enum MenuId {
     DecodeModbus,
     DecodeOff,
     DecodeSetup,
-    DecodeSetupI2c,
     DecodeSetupSpi,
     DecodeSetupCan,
     DecodeSetupLin,
-    DecodeSetupDmx,
-    DecodeSetupOnewire,
-    DecodeSetupNec,
     DecodeSetupModbus,
     MeasureAuto,
     MeasureFft,
@@ -524,10 +520,11 @@ pub static HOR: MenuDef = MenuDef {
     ],
 };
 
-/// The two pages of a Decode menu: the protocol item, the input item, Setup >; Format, List (the event list table),
+/// The two pages of a Decode menu: the protocol item, the input item, the Setup item (`setup_item`: a Sub, or `Item::Empty` for
+/// a protocol with nothing to set up); Format, List (the event list table),
 /// Export (DECODE.CSV).
 macro_rules! decode_menu_pages {
-    ($input:expr, $input_options:expr, $setup:expr) => {
+    ($input:expr, $input_options:expr, $setup_item:expr) => {
         [
             [
                 Item::Field {
@@ -542,7 +539,7 @@ macro_rules! decode_menu_pages {
                     item: Field::Decode(DecodeItem::Input),
                     options: $input_options,
                 },
-                Item::Sub { title: "Setup", menu: $setup },
+                $setup_item,
                 Item::Next,
             ],
             // page 2: the display and the output of the decoded frames (event list)
@@ -566,11 +563,11 @@ macro_rules! decode_menu_pages {
 }
 
 macro_rules! decode_menu {
-    ($id:ident, $input:expr, $input_options:expr, $setup:expr) => {
+    ($id:ident, $input:expr, $input_options:expr, $setup_item:expr) => {
         MenuDef {
             id: MenuId::$id,
             name: "Decode",
-            pages: &decode_menu_pages!($input, $input_options, $setup),
+            pages: &decode_menu_pages!($input, $input_options, $setup_item),
         }
     };
 }
@@ -601,25 +598,31 @@ pub static MEASURE: MenuDef = MenuDef {
 /// One menu per protocol (the Input item and the Setup differ): `MEASURE_DECODE` is the UART one and the target of the
 /// Measure menu's Decode slot; opening it and every press on the Decode item swap in `decode_def` of the chosen
 /// protocol (`DECODE_MENUS`, indexed by `Protocol`).
-pub static MEASURE_DECODE: MenuDef = decode_menu!(MeasureDecode, "Input", CH_SRC, &DECODE_SETUP);
+pub static MEASURE_DECODE: MenuDef =
+    decode_menu!(MeasureDecode, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP });
 static DECODE_I2C: MenuDef =
-    decode_menu!(DecodeI2c, "Inputs", &["SCL1 SDA2", "SCL2 SDA1"], &DECODE_SETUP_I2C);
-static DECODE_SPI: MenuDef =
-    decode_menu!(DecodeSpi, "Inputs", &["CLK1 DATA2", "CLK2 DATA1"], &DECODE_SETUP_SPI);
-static DECODE_CAN: MenuDef = decode_menu!(DecodeCan, "Input", CH_SRC, &DECODE_SETUP_CAN);
-static DECODE_LIN: MenuDef = decode_menu!(DecodeLin, "Input", CH_SRC, &DECODE_SETUP_LIN);
-static S7_DEC_DMX_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_DMX);
+    decode_menu!(DecodeI2c, "Inputs", &["SCL1 SDA2", "SCL2 SDA1"], Item::Empty);
+static DECODE_SPI: MenuDef = decode_menu!(
+    DecodeSpi,
+    "Inputs",
+    &["CLK1 DATA2", "CLK2 DATA1"],
+    Item::Sub { title: "Setup", menu: &DECODE_SETUP_SPI }
+);
+static DECODE_CAN: MenuDef =
+    decode_menu!(DecodeCan, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_CAN });
+static DECODE_LIN: MenuDef =
+    decode_menu!(DecodeLin, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_LIN });
+static S7_DEC_DMX_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
 static DECODE_DMX: MenuDef =
     MenuDef { id: MenuId::DecodeDmx, name: "Decode", pages: &S7_DEC_DMX_PAGES };
-static S7_DEC_ONEWIRE_PAGES: [[Item; 4]; 2] =
-    decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_ONEWIRE);
+static S7_DEC_ONEWIRE_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
 static DECODE_ONEWIRE: MenuDef =
     MenuDef { id: MenuId::DecodeOnewire, name: "Decode", pages: &S7_DEC_ONEWIRE_PAGES };
-static S7_DEC_NEC_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_NEC);
+static S7_DEC_NEC_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
 static DECODE_NEC: MenuDef =
     MenuDef { id: MenuId::DecodeNec, name: "Decode", pages: &S7_DEC_NEC_PAGES };
 static S7_DEC_MODBUS_PAGES: [[Item; 4]; 2] =
-    decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_MODBUS);
+    decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_MODBUS });
 static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &S7_DEC_MODBUS_PAGES };
 /// The Decode menus by protocol (`fpgamap::decode_menu::Protocol` discriminant).
@@ -689,14 +692,6 @@ pub static DECODE_SETUP: MenuDef = MenuDef {
     ]],
 };
 
-/// The one page of a Setup menu with nothing to set up. The name keeps the `S7_DEC_` pattern: fw/memory.x
-/// places these page statics.
-static S7_DEC_EMPTY_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
-
-/// I2C has nothing to set up (its Setup item shows "-").
-static DECODE_SETUP_I2C: MenuDef =
-    MenuDef { id: MenuId::DecodeSetupI2c, name: "I2C setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
-
 static DECODE_SETUP_SPI: MenuDef = MenuDef {
     id: MenuId::DecodeSetupSpi,
     name: "SPI setup",
@@ -745,21 +740,6 @@ static DECODE_SETUP_LIN: MenuDef = MenuDef {
         Item::Empty,
     ]],
 };
-
-/// DMX512 has nothing to set up (250 kbit/s, 8N2 fixed).
-static DECODE_SETUP_DMX: MenuDef =
-    MenuDef { id: MenuId::DecodeSetupDmx, name: "DMX setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
-
-/// 1-Wire has nothing to set up (standard speed timing).
-static DECODE_SETUP_ONEWIRE: MenuDef = MenuDef {
-    id: MenuId::DecodeSetupOnewire,
-    name: "1-Wire setup",
-    pages: &S7_DEC_EMPTY_SETUP_PAGES,
-};
-
-/// NEC IR has nothing to set up (562 us timing, idle-high receiver output).
-static DECODE_SETUP_NEC: MenuDef =
-    MenuDef { id: MenuId::DecodeSetupNec, name: "NEC setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
 
 /// Modbus RTU: the UART's baud and parity (8 data bits fixed).
 static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
