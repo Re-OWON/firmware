@@ -22,12 +22,12 @@ pub enum LaneOwner {
 }
 
 impl LaneOwner {
-    /// The owner of lane 1 from the FFT view's switch and the Math option (0 = Off); both on = the
-    /// FFT view of the Math stream (`UserSettings::take_lane1` ends every other pair).
-    pub const fn of(fft_on: bool, math: u8) -> LaneOwner {
+    /// The owner of lane 1 from the FFT view's switch and a chosen Math option; both on = the FFT
+    /// view of the Math stream (`UserSettings::take_lane1` ends every other pair).
+    pub const fn of(fft_on: bool, math_on: bool) -> LaneOwner {
         if fft_on {
             LaneOwner::Fft
-        } else if math != 0 {
+        } else if math_on {
             LaneOwner::Math
         } else {
             LaneOwner::Ch2

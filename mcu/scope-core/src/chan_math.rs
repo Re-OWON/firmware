@@ -511,14 +511,33 @@ pub const fn op_of(index: u8) -> Option<Op> {
     }
 }
 
-/// The math of the packed Math choice `index` (`pack`) over the lanes of `setup` (ground = channel position, V/div at the probe tip:
-/// the BNC V/div x `probe`, the menu factor as ui::screen::tip_vdiv_uv); None = Off.
+/// A chosen Math option: its op and the LPF cutoff option (0 for the two-lane ops).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpChoice {
+    op: Op,
+    cutoff: u8,
+}
+
+impl OpChoice {
+    /// The choice `pack` packed; None = Off.
+    pub fn of(packed: u8) -> Option<OpChoice> {
+        op_of(packed).map(|op| OpChoice { op, cutoff: packed >> 4 })
+    }
+
+    /// The math of the choice over the lanes of `setup`: ground = channel position, V/div at the
+    /// probe tip (the BNC V/div x `probe`, the menu factor as ui::screen::tip_vdiv_uv).
+    pub fn math(self, setup: &crate::start::Setup, probe: [u16; 2]) -> Math {
+        let lane = |c: usize| Lane {
+            pos: setup.ch[c].pos,
+            vdiv_uv: u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].max(1)),
+        };
+        Math::new(self.op, lane(0), lane(1)).with_cutoff(self.cutoff)
+    }
+}
+
+/// `OpChoice::math` of the packed Math choice `index` (`pack`); None = Off.
 pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Option<Math> {
-    let lane = |c: usize| Lane {
-        pos: setup.ch[c].pos,
-        vdiv_uv: u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].max(1)),
-    };
-    op_of(index).map(|op| Math::new(op, lane(0), lane(1)).with_cutoff(index >> 4))
+    OpChoice::of(index).map(|c| c.math(setup, probe))
 }
 
 /// The display take of window `display` with the Math trace `math` on: (the window the display take
@@ -1325,5 +1344,19 @@ mod tests {
         assert_eq!(op_of(pack(5, 4)), Some(Op::Lpf2));
         assert_eq!(MATH_OPTIONS.len(), 6);
         assert_eq!(CUTOFF_OPTIONS.len(), CUTOFF_SHIFTS.len());
+    }
+
+    /// `OpChoice::of` reads back what `pack` packed, for every option and cutoff.
+    #[test]
+    fn op_choice_round_trip() {
+        let ops =
+            [None, Some(Op::Add), Some(Op::Sub), Some(Op::Mul), Some(Op::Lpf1), Some(Op::Lpf2)];
+        for (option, op) in ops.into_iter().enumerate() {
+            for cutoff in 0..CUTOFF_OPTIONS.len() as u8 {
+                let kept = if matches!(op, Some(Op::Lpf1 | Op::Lpf2)) { cutoff } else { 0 };
+                let want = op.map(|op| OpChoice { op, cutoff: kept });
+                assert_eq!(OpChoice::of(pack(option as u8, cutoff)), want);
+            }
+        }
     }
 }
