@@ -32,12 +32,12 @@ struct UiBus {
     words: Vec<u16>,
     ptr: usize,
     pops: usize,
-    ready_reads: u32,
+    ready_reads: Option<u32>,
 }
 
 impl UiBus {
     fn new(log: Log) -> Self {
-        UiBus { log, words: vec![0; FRAME_WORDS], ptr: 0, pops: 0, ready_reads: 0 }
+        UiBus { log, words: vec![0; FRAME_WORDS], ptr: 0, pops: 0, ready_reads: None }
     }
     fn flush_pops(&mut self) {
         if self.pops > 0 {
@@ -57,7 +57,7 @@ impl Bus for UiBus {
                 self.words[self.ptr] = value;
                 self.ptr = (self.ptr + 1) % FRAME_WORDS;
             }
-            addr::SHOT_STROBE => self.ready_reads = 0,
+            addr::SHOT_STROBE => self.ready_reads = Some(0),
             _ => {}
         }
         self.log.borrow_mut().push(format!("W {reg:02x} {value:04x}"));
@@ -71,8 +71,10 @@ impl Bus for UiBus {
         if reg == addr::SHOT_READY {
             // the fw loop: a 0 first (the stale done gone), then ready; the replay polls once for
             // the ready
-            self.ready_reads += 1;
-            if self.ready_reads == 1 {
+            // before the first strobe and after a ready no request is open: not in the log
+            let Some(reads) = &mut self.ready_reads else { return 1 };
+            *reads += 1;
+            if *reads == 1 {
                 self.log.borrow_mut().push(format!(
                     "Q {:02x} ffff {}",
                     addr::SHOT_READY,
@@ -80,6 +82,7 @@ impl Bus for UiBus {
                 ));
                 return 0;
             }
+            self.ready_reads = None;
             return 1;
         }
         0

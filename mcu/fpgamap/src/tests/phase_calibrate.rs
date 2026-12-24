@@ -515,13 +515,10 @@ fn phase_calibrate_no_clean_and_all_clean() {
     );
     assert_eq!((t.attempts, t.void_phase), (1, None));
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));
-    // no zone visible in either lane: every phase clean, the fallback phase
+    // no zone visible in either lane: every phase clean, no centre
     let mut e = eye(0, 0);
     e.zone_a = false;
     e.zone_b = 100..=100;
-    assert_eq!(
-        calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}),
-        phase::Scan::Centre(phase::FALLBACK)
-    );
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::AllClean);
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));
 }

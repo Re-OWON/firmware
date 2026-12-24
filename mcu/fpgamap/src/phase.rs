@@ -249,8 +249,10 @@ pub enum Check {
 /// Result of `calibrate`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scan {
-    /// Centre of the clean run (or FALLBACK when every phase is clean).
+    /// Centre of the clean run.
     Centre(u8),
+    /// No phase had a glitch: the scan did not see the bad zones, so there is no centre to name.
+    AllClean,
     /// Every phase had glitches (large input).
     NoClean,
     /// A lane did not flip at GND (one sign only) or READY did not come, in every attempt.
@@ -464,11 +466,7 @@ fn attempt<B: Bus>(
         })
     });
     trace.void_phase = void_phase;
-    match (void_phase, found) {
-        (Some(_), _) => Scan::Unsettled,
-        (None, Some(p)) => Scan::Centre(p),
-        (None, None) => Scan::NoClean,
-    }
+    if void_phase.is_some() { Scan::Unsettled } else { found }
 }
 
 /// What a scan or a check carries besides the bus, the claim and the budget: `window` = the read-out window of every
@@ -581,8 +579,8 @@ pub fn check_logged<B: Bus>(
 /// 3. else (no bad phase, or every bad phase bad on both lanes): the longest circular run (ties: the first run after the
 ///    first failing phase).
 ///
-/// The centre of that run; None if no phase is clean; FALLBACK if all are.
-pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Option<u8> {
+/// `Scan::Centre` of that run, `NoClean` or `AllClean`.
+pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Scan {
     let n = PERIOD as usize;
     // bit p = phase p is bad on lane a / lane b (PERIOD is 64: one u64 each)
     let (mut lane_a, mut lane_b) = (0u64, 0u64);
@@ -595,10 +593,10 @@ pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Option<u8> {
     let any_bad = lane_a | lane_b;
     let ok = |p: usize| !bit(any_bad, p);
     if any_bad == u64::MAX {
-        return None;
+        return Scan::NoClean;
     }
     if any_bad == 0 {
-        return Some(FALLBACK);
+        return Scan::AllClean;
     }
     let a_only = |p: usize| bit(lane_a & !lane_b, p);
     let b_only = |p: usize| bit(lane_b & !lane_a, p);
@@ -648,5 +646,5 @@ pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Option<u8> {
     } else {
         None
     };
-    rule.or_else(|| pick(&|_, _| true))
+    rule.or_else(|| pick(&|_, _| true)).map_or(Scan::NoClean, Scan::Centre)
 }

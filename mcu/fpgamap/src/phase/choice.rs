@@ -269,10 +269,10 @@ impl Choice {
     }
 
     /// Scan every phase with the scan setup (calibrate) and keep the centre of the clean run (FALLBACK if no
-    /// phase is clean or the lanes never flip at GND). ~1 s after a settled offset (settle + 2 records per phase); up to
+    /// phase or every phase is clean or the lanes never flip at GND). ~1 s after a settled offset (settle + 2 records per phase); up to
     /// ~5.5 s settle after an offset step / RELOAD; at most SCAN_BUDGET_POLLS (~10 s) in all. A clean result waits in
     /// take_scanned. `keep` = the stored phase of this key (a Glitch check's rescan or a forced scan): kept when the
-    /// scan finds no clean run (a large input crossing GND glitches every phase) or does not settle, else FALLBACK.
+    /// scan finds no clean run (a large input crossing GND glitches every phase), no bad phase or does not settle, else FALLBACK.
     fn calibrate<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -289,7 +289,7 @@ impl Choice {
                 (p, How::Scan)
             }
             (_, Some(p)) => (p, How::Stored),
-            (Scan::NoClean, None) => (FALLBACK, How::Fallback),
+            (Scan::NoClean | Scan::AllClean, None) => (FALLBACK, How::Fallback),
             (Scan::Unsettled, None) => (FALLBACK, How::Unsettled),
         };
         self.chosen = Some((p, how));

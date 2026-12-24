@@ -242,6 +242,22 @@ fn acquire_run_stop_during_a_shot_hold() {
     assert_eq!(a.run_state(), RunState::Running);
 }
 
+/// RUN/STOP during the screenshot of an armed Single stops it: the recorder reports stopped by the
+/// screenshot's own stop, not by a finished record. The release leaves it stopped.
+#[test]
+fn run_stop_during_the_screenshot_of_an_armed_single_stops_it() {
+    let mut setup = Setup { sweep: scope_core::acq::Sweep::Single, ..shot_setup() };
+    let (mut a, mut bus) = (Acquire::new(), fpga());
+    a.shot_hold(&mut bus, Some(&setup));
+    assert_eq!(a.run_state(), RunState::ShotHold);
+    bus.answer(regs::addr::STATUS, regs::status::STOPPED);
+    assert!(a.run_stop(&mut bus, &mut setup), "the key stops the armed Single");
+    assert_eq!(a.run_state(), RunState::Stopped { shot: true });
+    bus.take();
+    a.shot_release(&mut bus);
+    assert!(bus.take().is_empty() && a.is_stopped());
+}
+
 /// The screenshot's stop and its resume bump the record generation (as RUN/STOP), so a shadow run
 /// in flight across them aborts ("record changed") instead of popping a window whose CMD_REWINDOW
 /// the FPGA ignored (the claim dropped by CMD_RUN_HOLD / CMD_ARM, readout); a hold / release that
@@ -342,14 +358,40 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     assert!(!a.select_segment(&mut bus, &setup, 3, &mut claim), "segment 3 was abandoned");
 }
 
-/// The segment time is the 40-bit SEG_TIME (lo, mid, hi[7:0]) in core clocks.
+/// The FPGA's segment time: 40 bits, the rows keep the moment of the last SEG_SEL write
+/// (`fpga/hds307s` module `facade`, `_segment_time`); 0 for a segment that is not finished.
+#[derive(Default)]
+struct SegTimes {
+    finished: u16,
+    held: u64,
+}
+
+impl fpga_model::Behaviour for SegTimes {
+    fn write(&mut self, reg: u8, value: u16, _: &fpga_model::Written) {
+        if reg == regs::addr::SEG_SEL {
+            let time = 0xBC_9A12_3400 + u64::from(value);
+            self.held = if value < self.finished { time } else { 0 };
+        }
+    }
+    fn read(&mut self, reg: u8, _: &fpga_model::Written) -> Option<u16> {
+        match reg {
+            regs::addr::SEG_COUNT => Some(self.finished),
+            regs::addr::SEG_TIME_LO..=regs::addr::SEG_TIME_HI => {
+                Some((self.held >> (16 * (reg - regs::addr::SEG_TIME_LO))) as u16)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A sequence that finished by itself: the newest segment's time is read (40 bits), not the 0 the
+/// rows took at the SEG_SEL write of the start, when no segment was finished.
 #[test]
-fn segment_time_reads_40_bits() {
-    let mut bus = fpga();
-    bus.answer(regs::addr::SEG_TIME_LO, 0x3456);
-    bus.answer(regs::addr::SEG_TIME_MID, 0x9A12);
-    bus.answer(regs::addr::SEG_TIME_HI, 0xBC);
-    assert_eq!(crate::start::segment_time_clocks(&mut bus), 0xBC_9A12_3456);
+fn the_time_of_a_sequence_that_finished_by_itself_is_read() {
+    let mut bus = fpga_model::RegFile::with(SegTimes::default());
+    bus.set(regs::SEG_SEL, 3);
+    bus.rows.finished = 4;
+    assert_eq!(Acquire::new().segment_view_held(&mut bus, |_| true), (4, 3, 0xBC_9A12_3403));
 }
 
 /// `segment_view` (the SCPI COUNt / INDex / TIME facts). Not segmented: all 0. Filling: the newest finished

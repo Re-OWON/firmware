@@ -87,6 +87,7 @@ impl Encoder {
         n == 0 || sink(&self.buf[..n])
     }
 
+    /// `b` = CHUNK bytes at most.
     fn put(&mut self, b: &[u8], sink: &mut dyn FnMut(&[u8]) -> bool) -> bool {
         if self.len + b.len() > CHUNK && !self.flush(sink) {
             return false;
@@ -138,7 +139,8 @@ impl Encoder {
     pub fn end(&mut self, sink: &mut dyn FnMut(&[u8]) -> bool) -> bool {
         let mut b = [0u8; END_MAX];
         let n = end_line(&End { rows: self.y as u32, sum: self.sum }, &mut b);
-        self.put(&b[..n], sink) && self.flush(sink)
+        // the line buffer is longer than a chunk
+        b[..n].chunks(CHUNK).all(|part| self.put(part, sink)) && self.flush(sink)
     }
 }
 

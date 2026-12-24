@@ -50,24 +50,41 @@ pub enum Window {
     Stopped,
 }
 
+/// Wait until no request is open; false after READY_TIMEOUT_US.
+fn wait_ready<W: Waiter + ?Sized>(bus: &mut impl Bus, waiter: &mut W) -> bool {
+    let mut waited = 0;
+    while bus.read_row(SHOT_READY) == 0 {
+        if waited >= READY_TIMEOUT_US {
+            return false;
+        }
+        waiter.wait_us(1);
+        waited += 1;
+    }
+    true
+}
+
 /// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words
 /// in order to `reader(waiter, i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop.
-/// READY_TIMEOUT_US bounds the 0x64 wait. No kick here: the reader or the caller does it.
+/// A request that a timeout left open ends first: the FPGA ignores a strobe while one is open and
+/// would then give the old window's words (`fpga/hds307s` module `compose`, `accept`).
+/// READY_TIMEOUT_US bounds each 0x64 wait. No kick here: the reader or the caller does it.
+/// A window that reaches past the last pixel goes on with the first pixels of the next picture (the
+/// capture counts picture pixels, `fpga/hds307s` module `compose`, `_screenshot`): valid words, no
+/// overrun.
+/// A `start` past the last pixel is ignored by the FPGA and must not be asked for.
 pub fn read_window<W: Waiter + ?Sized>(
     bus: &mut impl Bus,
     start: usize,
     waiter: &mut W,
     mut reader: impl FnMut(&mut W, usize, u16) -> bool,
 ) -> Window {
+    if !wait_ready(bus, waiter) {
+        return Window::Timeout;
+    }
     SHOT_ADDR.write(bus, start as u32);
     bus.strobe_word(SHOT_STROBE, 1);
-    let mut waited = 0;
-    while bus.read_row(SHOT_READY) == 0 {
-        if waited >= READY_TIMEOUT_US {
-            return Window::Timeout;
-        }
-        waiter.wait_us(1);
-        waited += 1;
+    if !wait_ready(bus, waiter) {
+        return Window::Timeout;
     }
     for i in 0..WINDOW_PIXELS {
         if !reader(waiter, i, bus.pop(SHOT_FIFO)) {

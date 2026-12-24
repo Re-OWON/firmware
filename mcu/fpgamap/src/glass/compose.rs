@@ -23,8 +23,10 @@
 use crate::refwave::{self, SLOTS};
 use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::{DEFAULT_PALETTE, WIDTH, code_rgb565};
+use crate::glass::{UI_PALETTE, WIDTH, code_rgb565};
 
+/// The FPGA draws the frame in a fixed colour of its own, not from a palette register
+/// (`fpga/hds307s` module `compose`, `COLOURS`).
 const FRAME_COLOUR: u16 = 0x4A69;
 const BLACK: u16 = 0x0000;
 
@@ -71,14 +73,14 @@ pub(crate) fn graticule(x: usize, y: usize) -> Option<u16> {
     if on_frame || frame_tick {
         Some(FRAME_COLOUR)
     } else if axis_tick || grid_dot {
-        Some(DEFAULT_PALETTE[13])
+        Some(UI_PALETTE[13])
     } else {
         None
     }
 }
 
-/// The REF layer colour (compose REF_COLOUR = palette 12).
-pub const REF_COLOUR: u16 = DEFAULT_PALETTE[12];
+/// The REF layer colour, fixed in the FPGA like the frame colour (`COLOURS`).
+pub const REF_COLOUR: u16 = 0xB9F7;
 
 /// The FPGA layers under the overlay key, as the fw set them.
 pub struct Layers<'a> {
@@ -104,13 +106,13 @@ impl Layers<'_> {
         if within(x, (PLOT_COL0, PLOT_COL0 + PLOT_COLS - 1)) && within(y, PLOT_ROWS) {
             let (c, trace_y) = (x - PLOT_COL0, CENTRE_ROW as i32 - y as i32);
             if span_hit(&self.spans[0][c], trace_y) {
-                return DEFAULT_PALETTE[2];
+                return UI_PALETTE[2];
             }
             if span_hit(&self.spans[1][c], trace_y) {
-                return DEFAULT_PALETTE[3];
+                return UI_PALETTE[3];
             }
             if self.lane2.is_some_and(|l| span_hit(&l[c], trace_y)) {
-                return DEFAULT_PALETTE[10];
+                return UI_PALETTE[10];
             }
             if self.refs.iter().flatten().any(|w| refwave::word_hit(w[c], trace_y)) {
                 return REF_COLOUR;
@@ -153,13 +155,13 @@ mod tests {
         assert_eq!(g(15, 218), Some(FRAME_COLOUR)); // bottom frame tick
         assert_eq!(g(11, 24), Some(FRAME_COLOUR)); // left frame tick
         assert_eq!(g(309, 24), Some(FRAME_COLOUR)); // right frame tick
-        assert_eq!(g(35, 44), Some(DEFAULT_PALETTE[13])); // grid crossing = dot
-        assert_eq!(g(35, 49), Some(DEFAULT_PALETTE[13])); // v line x y tick
+        assert_eq!(g(35, 44), Some(UI_PALETTE[13])); // grid crossing = dot
+        assert_eq!(g(35, 49), Some(UI_PALETTE[13])); // v line x y tick
         assert_eq!(g(35, 46), None); // no line between ticks
-        assert_eq!(g(40, 119), Some(DEFAULT_PALETTE[13])); // centre axis tick
-        assert_eq!(g(40, 118), Some(DEFAULT_PALETTE[13]));
+        assert_eq!(g(40, 119), Some(UI_PALETTE[13])); // centre axis tick
+        assert_eq!(g(40, 118), Some(UI_PALETTE[13]));
         assert_eq!(g(40, 121), None);
-        assert_eq!(g(159, 24), Some(DEFAULT_PALETTE[13]));
+        assert_eq!(g(159, 24), Some(UI_PALETTE[13]));
         assert_eq!(g(160, 26), None);
     }
 
@@ -169,11 +171,11 @@ mod tests {
         s[0][24] = Span { top: 0, bottom: 0 }; // x 35, y 119
         s[1][24] = Span { top: 5, bottom: -5 };
         let l = Layers { spans: &s, refs: NO_REFS, lane2: None };
-        assert_eq!(l.under(35, 119), DEFAULT_PALETTE[2]); // CH1 over CH2 + axis tick
-        assert_eq!(l.under(35, 114), DEFAULT_PALETTE[3]); // CH2 over the grid dot
-        assert_eq!(l.under(35, 115), DEFAULT_PALETTE[3]);
+        assert_eq!(l.under(35, 119), UI_PALETTE[2]); // CH1 over CH2 + axis tick
+        assert_eq!(l.under(35, 114), UI_PALETTE[3]); // CH2 over the grid dot
+        assert_eq!(l.under(35, 115), UI_PALETTE[3]);
         assert_eq!(l.under(35, 125), BLACK);
-        assert_eq!(l.pixel(0, 35, 119), DEFAULT_PALETTE[2]);
+        assert_eq!(l.pixel(0, 35, 119), UI_PALETTE[2]);
         assert_eq!(l.pixel(1, 35, 119), 0xFFFF); // overlay over everything
         assert_eq!(l.pixel(2, 35, 119), 0x0000);
     }
@@ -183,8 +185,8 @@ mod tests {
         let mut s = none();
         s[0] = [Span { top: 127, bottom: -128 }; SPAN_COLS];
         let l = Layers { spans: &s, refs: NO_REFS, lane2: None };
-        assert_eq!(l.under(11, 19), DEFAULT_PALETTE[2]); // plot rows 19..219 (row 19 = y 100)
-        assert_eq!(l.under(310, 219), DEFAULT_PALETTE[2]);
+        assert_eq!(l.under(11, 19), UI_PALETTE[2]); // plot rows 19..219 (row 19 = y 100)
+        assert_eq!(l.under(310, 219), UI_PALETTE[2]);
         assert_eq!(l.under(10, 100), FRAME_COLOUR); // col 10 = frame, not plot
         assert_eq!(l.under(311, 100), FRAME_COLOUR);
         assert_eq!(l.under(100, 220), FRAME_COLOUR);
@@ -221,20 +223,20 @@ mod tests {
         r[0] = refwave::word(Span { top: 99, bottom: -100 });
         r[299] = refwave::word(Span { top: 99, bottom: -100 });
         let l = Layers { spans: &s, refs: [None, Some(&r), None, None], lane2: None };
-        assert_eq!(l.under(35, 119), DEFAULT_PALETTE[2], "CH1 over REF");
+        assert_eq!(l.under(35, 119), UI_PALETTE[2], "CH1 over REF");
         assert_eq!(l.under(35, 118), REF_COLOUR, "REF over the axis tick");
-        assert_eq!(graticule(35, 118), Some(DEFAULT_PALETTE[13]));
+        assert_eq!(graticule(35, 118), Some(UI_PALETTE[13]));
         assert_eq!(l.under(35, 121), REF_COLOUR);
         assert_eq!(l.under(35, 122), BLACK);
         let mut s2 = none();
         s2[1][24] = Span { top: 1, bottom: 1 };
         let l2 = Layers { spans: &s2, refs: [None, Some(&r), None, None], lane2: None };
-        assert_eq!(l2.under(35, 118), DEFAULT_PALETTE[3], "CH2 over REF");
+        assert_eq!(l2.under(35, 118), UI_PALETTE[3], "CH2 over REF");
         assert_eq!(l.under(11, 20), REF_COLOUR, "column 0, y 99");
         assert_eq!(l.under(310, 219), REF_COLOUR, "column 299, y -100");
         assert_eq!(l.under(11, 19), FRAME_COLOUR, "row 19 = y 100: not in the word");
         let hidden = Layers { spans: &s, refs: NO_REFS, lane2: None };
-        assert_eq!(hidden.under(35, 118), DEFAULT_PALETTE[13]);
+        assert_eq!(hidden.under(35, 118), UI_PALETTE[13]);
         let empty = [refwave::EMPTY_WORD; refwave::COLS];
         let zero = [0u16; refwave::COLS];
         let n = none();
@@ -281,14 +283,10 @@ mod tests {
         let row = |y: i8| (CENTRE_ROW as i32 - i32::from(y)) as usize;
         for c in [0, 150, 299] {
             let x = PLOT_COL0 + c;
-            assert_eq!(
-                uploaded.under(x, row(own[0][c].top)),
-                DEFAULT_PALETTE[2],
-                "CH1 at column {c}"
-            );
+            assert_eq!(uploaded.under(x, row(own[0][c].top)), UI_PALETTE[2], "CH1 at column {c}");
             assert_eq!(
                 uploaded.under(x, row(own[1][c].bottom)),
-                DEFAULT_PALETTE[3],
+                UI_PALETTE[3],
                 "CH2 at column {c}"
             );
         }
