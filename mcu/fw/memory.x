@@ -342,7 +342,6 @@ SECTIONS
    <dmm::stats::Stats>::values
    <scope_core::decode_job::DecodeJob>::page
    <ui::gen_screen::PreviewCache>::fill
-   hds307s_fw::acquire::scope_check::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>
    hds307s_fw::pass::screen::seg_sync::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>
    scope_core::decode_menu::entry_text_s7::<ui::text::Text<24: usize>>
    scope_core::decode_menu::label_s7::<ui::text::Text<24: usize>>
