@@ -7,7 +7,7 @@
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::refwave::{self, Info, SLOTS, Stale};
 
-use crate::{Error, fixed_file};
+use crate::{DIR, Error, fixed_file};
 
 const NAME: &str = "NREF.BIN";
 pub const PATH: &str = "SYSTEM/NREF.BIN";
@@ -59,10 +59,10 @@ impl RefStore {
         if slot >= SLOTS {
             return Err(Error::Invalid);
         }
-        match self.vol.write_cluster(disk, PATH, &self.entry, slot as u32, record) {
+        match self.vol.write_block(disk, DIR, &self.entry, slot as u32, record) {
             Err(fat::Error::Changed) => {
                 self.refind(disk)?;
-                self.vol.write_cluster(disk, PATH, &self.entry, slot as u32, record)?;
+                self.vol.write_block(disk, DIR, &self.entry, slot as u32, record)?;
                 Ok(())
             }
             r => Ok(r?),
@@ -80,7 +80,7 @@ impl RefStore {
         if slot >= SLOTS {
             return Ok(Err(Stale::Empty));
         }
-        match self.vol.check_file(disk, PATH, &self.entry) {
+        match self.vol.check_entry(disk, DIR, &self.entry) {
             Err(fat::Error::Changed) => self.refind(disk)?,
             r => r?,
         }

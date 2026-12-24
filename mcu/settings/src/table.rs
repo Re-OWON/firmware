@@ -6,9 +6,9 @@
 //! differs, or none, and the next restore writes it again. Nothing here writes the internal flash.
 //! Broken or shared FAT chain: the file first moves, bytes included, to a new cluster; no cluster
 //! of the old chain is written or freed, it may be another file's (`Volume::own_table_chain`).
-use super::Error;
 use super::calib::{LEN, sound};
 use super::fixed_file::{self, Create};
+use super::{DIR, Error};
 use fat::{Disk, SECTOR, Sector, TABLE_BYTES, Volume};
 use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
 
@@ -84,7 +84,7 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
                 defaults(buf);
                 buf[MASTER_SHIFT..CAL_END].copy_from_slice(&flash[..MASTER_LEN]);
                 seal(buf);
-                let _ = vol.write_cluster(disk, PATH, &entry, 0, buf); // the next round tells
+                let _ = vol.write_block(disk, DIR, &entry, 0, buf); // the next round tells
             }
             // Another size: made anew in the next round. A directory is not removed.
             Err(Error::BadFile) if write => {

@@ -215,7 +215,7 @@ const OPS: [(&str, &str, Op, Option<Op>); 8] = [
         "OLD.CSV",
         |c, v, b| {
             let e = v.lookup(c, "OLD.CSV")?.ok_or(Error::NotFound)?;
-            v.shrink_file(c, b, "OLD.CSV", &e, 4100).map(drop)
+            v.shrink_file(c, b, "", &e, 4100).map(drop)
         },
         None,
     ),
@@ -225,7 +225,7 @@ const OPS: [(&str, &str, Op, Option<Op>); 8] = [
         |c, v, b| {
             let (e, old) = v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32)?;
             v.free_chain(c, b, old)?;
-            v.shrink_file(c, b, "OLD.CSV", &e, 2 * SECTOR as u32 + 1).map(drop)
+            v.shrink_file(c, b, "", &e, 2 * SECTOR as u32 + 1).map(drop)
         },
         Some(|c, v, b| v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32).map(drop)),
     ),

@@ -29,6 +29,7 @@ mod package;
 mod refs;
 mod save;
 mod save_cut;
+mod save_reads;
 mod shot;
 
 /// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend` answers it: no flash
@@ -42,6 +43,8 @@ struct Ram {
     changed: u32,
     /// Sector writes done so far.
     writes: u32,
+    /// Reads done so far: address, length.
+    reads: Vec<(u32, usize)>,
     /// Sector writes that succeed before one fails (once; None = none fails).
     fail_after: Option<u32>,
 }
@@ -50,6 +53,7 @@ impl fat::Disk for Ram {
     type Error = ();
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
         let a = addr as usize;
+        self.reads.push((addr, buf.len()));
         buf.copy_from_slice(self.d.get(a..a + buf.len()).ok_or(())?);
         Ok(())
     }
@@ -99,6 +103,7 @@ fn ram() -> Ram {
         grants: None,
         changed: 0,
         writes: 0,
+        reads: Vec::new(),
         fail_after: None,
     }
 }

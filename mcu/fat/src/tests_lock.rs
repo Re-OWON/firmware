@@ -46,8 +46,9 @@ fn untouched(what: &str, m: &Mem, v: &Volume, op: impl Fn(&Volume, &mut Mem, &mu
 fn entry_of_the_file_is_refused_by_every_changing_function() {
     let (m, v, t, _) = linked();
     refused("write_cluster", &m, &v, |v, m, _| v.write_cluster(m, TABLE_PATH, &t, 0, &data()));
-    refused("append", &m, &v, |v, m, b| v.append(m, b, TABLE_PATH, &t, 0, &[1, 2, 3]));
-    refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, TABLE_PATH, &t, 100).map(|_| ()));
+    refused("write_block", &m, &v, |v, m, _| v.write_block(m, "SYSTEM", &t, 0, &data()));
+    refused("append", &m, &v, |v, m, b| v.append(m, b, "SYSTEM", &t, 0, &[1, 2, 3]));
+    refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, "SYSTEM", &t, 100).map(|_| ()));
     refused("free_chain", &m, &v, |v, m, b| v.free_chain(m, b, t.cluster));
 }
 
@@ -63,8 +64,9 @@ fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
     });
     refused("free_chain", &m, &v, |v, m, b| v.free_chain(m, b, l.cluster));
     refused("write_cluster", &m, &v, |v, m, _| v.write_cluster(m, "LINK.BIN", &l, 0, &data()));
-    refused("append", &m, &v, |v, m, b| v.append(m, b, "LINK.BIN", &l, 0, &[1, 2, 3]));
-    refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, "LINK.BIN", &l, 0).map(|_| ()));
+    refused("write_block", &m, &v, |v, m, _| v.write_block(m, "", &l, 0, &data()));
+    refused("append", &m, &v, |v, m, b| v.append(m, b, "", &l, 0, &[1, 2, 3]));
+    refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, "", &l, 0).map(|_| ()));
     refused("Partial::remove", &m, &v, |v, m, b| {
         Partial { volume: *v, entry: l, old: 0 }.remove(m, b, "LINK.BIN")
     });
@@ -134,7 +136,7 @@ fn other_places_are_normal() {
     v.mkdir(&mut m, &mut buf, "", "OTHER").unwrap();
     let o = v.create_len(&mut m, &mut buf, "OTHER", "TABLE.BIN", SECTOR as u32).unwrap();
     v.write_cluster(&mut m, "OTHER/TABLE.BIN", &o, 0, &data()).unwrap();
-    v.shrink_file(&mut m, &mut buf, "OTHER/TABLE.BIN", &o, 100).unwrap();
+    v.shrink_file(&mut m, &mut buf, "OTHER", &o, 100).unwrap();
     v.create_len(&mut m, &mut buf, "", "TABLE.BIN", 100).unwrap();
     v.remove(&mut m, &mut buf, "TABLE.BIN").unwrap();
     // a disk read that fails while the lock looks: refused, not passed
@@ -262,7 +264,7 @@ type Change = fn(&Volume, &mut Mem, &mut Sector, &str, &Entry) -> R;
 /// would overwrite or free the directory, and the table would be hidden.
 #[test]
 fn a_file_linked_to_the_directory_of_the_table_is_never_changed() {
-    let changes: [(&str, Change); 7] = [
+    let changes: [(&str, Change); 8] = [
         ("remove", |v, m, b, n, _| v.remove(m, b, n)),
         ("replace_len same", |v, m, b, n, e| v.replace_len(m, b, n, e.size).map(|_| ())),
         ("replace_len grown", |v, m, b, n, _| v.replace_len(m, b, n, 0x5000).map(|_| ())),
@@ -270,8 +272,11 @@ fn a_file_linked_to_the_directory_of_the_table_is_never_changed() {
         ("write_cluster", |v, m, _, n, e| {
             v.write_cluster(m, n, e, (e.size - 1) / SECTOR as u32, &data())
         }),
-        ("append", |v, m, b, n, e| v.append(m, b, n, e, e.size - 3, &[1, 2, 3])),
-        ("shrink_file", |v, m, b, n, e| v.shrink_file(m, b, n, e, 1).map(|_| ())),
+        ("write_block", |v, m, _, _, e| {
+            v.write_block(m, "", e, (e.size - 1) / SECTOR as u32, &data())
+        }),
+        ("append", |v, m, b, _, e| v.append(m, b, "", e, e.size - 3, &[1, 2, 3])),
+        ("shrink_file", |v, m, b, _, e| v.shrink_file(m, b, "", e, 1).map(|_| ())),
     ];
     // The directory has one or two clusters; the file starts at its last one, or leads there; the
     // directory holds TABLE.BIN or only other files.

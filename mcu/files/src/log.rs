@@ -7,8 +7,8 @@
 //!    nothing written;
 //!  - `push(row)`: the row waits in RAM (`PENDING` bytes at most; the only state between flushes: the lent block is
 //!    the MSC block and cannot hold a half-filled cluster between passes);
-//!  - `poll` with rows waiting: one flush = fat `append` (read-modify-write of the current cluster, through
-//!    `write_cluster`'s host-change re-check); the FAT and the directory are not written;
+//!  - `poll` with rows waiting: one flush = fat `append` (read-modify-write of the current cluster after
+//!    a host-change re-check); the FAT and the directory are not written;
 //!  - `stop()`: the next `poll` flushes the rows still waiting, then fat `shrink_file` (entry length = bytes
 //!    written, then the unused chain freed).
 //!
@@ -219,10 +219,8 @@ impl LogWriter {
     /// The waiting rows appended at `written` (in the lent block).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn append<D: Lend>(&self, d: &mut D, sector: &mut Sector) -> Result<(), fat::Error<D::Error>> {
-        let mut text = [0u8; 12];
-        let name = fat::name83_text(&self.entry.name, &mut text);
         let rows = &self.pending[..self.pending_len as usize];
-        self.volume.append(d, sector, name, &self.entry, self.written, rows)
+        self.volume.append(d, sector, "", &self.entry, self.written, rows)
     }
 
     fn flush<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
@@ -245,9 +243,7 @@ impl LogWriter {
                 self.append(d, sector).map_err(|_| ())?;
                 written += u32::from(self.pending_len);
             }
-            let mut text = [0u8; 12];
-            let name = fat::name83_text(&self.entry.name, &mut text);
-            self.volume.shrink_file(d, sector, name, &self.entry, written).map_err(|_| ())?;
+            self.volume.shrink_file(d, sector, "", &self.entry, written).map_err(|_| ())?;
             Ok(written)
         });
         let r = match self.deadline.settle(r, ms) {
