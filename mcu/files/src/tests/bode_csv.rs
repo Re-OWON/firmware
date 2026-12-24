@@ -15,7 +15,7 @@ fn swept(points_opt: u8, stop_after: Option<u16>) -> (Sweep, Box<Hold>) {
     let mut hold = Box::new(Hold::new());
     hold.set_trend_owner(true);
     let mut sw = Sweep::new();
-    assert!(sw.start([1, 2, points_opt], 5_000_000).is_some());
+    sw.start((100, 100_000), points_opt, 5_000_000);
     let mut k = 0u16;
     while sw.active() {
         if stop_after == Some(k) {
@@ -93,7 +93,7 @@ fn every_measured_gain_is_written_and_only_a_gap_is_empty() {
     let mut hold = Box::new(Hold::new());
     hold.set_trend_owner(true);
     let mut sw = Sweep::new();
-    sw.start([1, 2, 0], 0).unwrap(); // 100 Hz .. 100 kHz, 50 points
+    sw.start((100, 100_000), 0, 0); // 50 points
     for gain in gains {
         let want = Some(bode::step_of(sw.point_uhz(), RATE_MILLI));
         let steps = if gain.is_some() { [want, want] } else { [None, None] };
@@ -158,7 +158,7 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     let (none, h0) = (Sweep::new(), Box::new(Hold::new()));
     assert_eq!(io.request(&none, &h0, 200).unwrap().note, FileResult::NoData);
     let mut running = Sweep::new();
-    running.start([1, 2, 0], 0);
+    running.start((100, 100_000), 0, 0);
     assert_eq!(io.request(&running, &hold, 201).unwrap().note, FileResult::NoData);
     // a new Go while the export runs
     assert!(io.request(&sw, &hold, 300).is_none());

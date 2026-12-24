@@ -1,7 +1,7 @@
 //! Frequency response ("Bode"): the generator steps over log-spaced frequencies; at each the measure read 0
 //! of CH1 and CH2 bins the tone (tone.rs) and the gain CH2 / CH1 goes into the Trend lane at a fixed range (no
-//! autoscale). Ratio only: the plot is CH2 against CH1, whatever the generator's own level; the generator clamps
-//! at MAX_HZ. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this module is
+//! autoscale). Ratio only: the plot is CH2 against CH1, whatever the generator's own level; a point above the
+//! generator shape's limit (`gen::Shape::max_uhz`) ends the sweep. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this module is
 //! the plan.
 //!
 //! A point counts after SETTLE fresh measure updates whose two bins are at the point's tone (`tone::Bin::step` = the
@@ -43,6 +43,13 @@ const COLS: u16 = {
     assert!(crate::window::COLS <= u16::MAX as u32);
     crate::window::COLS as u16
 };
+
+/// Start and Stop (Hz) of the menu's option indices; None = Stop not above Start: no sweep.
+pub fn range(start: u8, stop: u8) -> Option<(u32, u32)> {
+    let start_hz = START_HZ[usize::from(start).min(START_HZ.len() - 1)];
+    let stop_hz = STOP_HZ[usize::from(stop).min(STOP_HZ.len() - 1)];
+    (stop_hz > start_hz).then_some((start_hz, stop_hz))
+}
 
 /// Frequency of point `i` of `n` (uHz): start x (stop / start)^(i / (n - 1)), as start x exp(t ln(stop / start)): the
 /// exp / log pair is shared with the GEN arb math, so the sweep pulls no powf (and with it no software sqrt) into the image.
@@ -125,15 +132,10 @@ impl Sweep {
         }
     }
 
-    /// Go with the menu's option indices (Start, Stop, Points) and the generator's frequency now: the first point's
-    /// frequency (uHz). None = Stop not above Start (nothing starts).
-    pub fn start(&mut self, opts: [u8; 3], gen_uhz: u64) -> Option<u64> {
-        let start_hz = START_HZ[(opts[0] as usize).min(START_HZ.len() - 1)];
-        let stop_hz = STOP_HZ[(opts[1] as usize).min(STOP_HZ.len() - 1)];
-        if stop_hz <= start_hz {
-            return None;
-        }
-        let n = POINTS[(opts[2] as usize).min(POINTS.len() - 1)];
+    /// Go over `range` (Start, Stop in Hz: `range`) with the menu's Points option and the generator's frequency now: the
+    /// first point's frequency (uHz).
+    pub fn start(&mut self, (start_hz, stop_hz): (u32, u32), points: u8, gen_uhz: u64) -> u64 {
+        let n = POINTS[usize::from(points).min(POINTS.len() - 1)];
         *self = Sweep {
             start_hz,
             stop_hz,
@@ -145,7 +147,7 @@ impl Sweep {
             active: true,
             plot: true,
         };
-        Some(self.point_uhz())
+        self.point_uhz()
     }
 
     /// The sweep runs.
@@ -294,8 +296,8 @@ mod tests {
     fn sweep_steps() {
         let rate = 1_000_000_000; // 1 MSa/s
         let mut s = Sweep::new();
-        assert_eq!(s.start([2, 0, 0], 7_000_000), None, "Stop 1 kHz <= Start 1 kHz");
-        let f0 = s.start([1, 1, 3], 7_000_000).unwrap(); // 100 Hz .. 10 kHz, 300 points
+        assert_eq!(range(2, 0), None, "Stop 1 kHz <= Start 1 kHz");
+        let f0 = s.start(range(1, 1).unwrap(), 3, 7_000_000); // 100 Hz .. 10 kHz, 300 points
         assert_eq!(f0, 100_000_000);
         let st = |f| Some(step_of(f, rate));
         // the previous tone's bins: no count

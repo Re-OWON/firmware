@@ -104,6 +104,15 @@ pub enum FpgaUpdate {
     Refused,
 }
 
+/// Why the frequency sweep (Measure > Bode) did not start or ended early.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BodeRefused {
+    /// Stop is not above Start.
+    Range,
+    /// The generator write failed; the GEN screen shows the same text.
+    Generator(crate::gen_screen::GenNote),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Span {
     /// Tone's time (`INFO_MS` / `ERROR_MS`) or the next key.
@@ -426,6 +435,19 @@ impl Note {
             "",
             format_args!("Max {mhz}.{khz:03}{UNIT_GAP}MHz for {shape}"),
         );
+    }
+
+    /// Measure > Bode did not start, or ended before its last point.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: the end of a sweep
+    pub fn bode_refused(&mut self, now_ms: u32, why: BodeRefused) {
+        let (text, tone) = match why {
+            BodeRefused::Range => {
+                (crate::menu::slow_str!("Bode: Stop must be above Start"), Tone::Hint)
+            }
+            BodeRefused::Generator(why) => (why.text(), Tone::Error),
+        };
+        self.put(now_ms, tone, Span::Timed, "", format_args!("{text}"));
     }
 
     /// A Freq/Period step clamped at the lowest frequency: "Min 0.1Hz".

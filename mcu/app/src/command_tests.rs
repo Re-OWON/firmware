@@ -42,19 +42,19 @@ pub(crate) struct Engine {
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
     correction: fpgamap::selfcal::Correction,
     /// the file-load side
-    arb: ArbModel,
+    pub(crate) arb: ArbModel,
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
     pub(crate) bus: RegFile,
 }
 /// The fw's file-load mirror (files::arb `Link::running`) and the generator writes the engine saw (fw
 /// Acquire::set_gen / retune_gen: a file slot is only requested there, never rendered).
 #[derive(Default)]
-struct ArbModel {
-    loading: bool,
-    sets: Vec<Option<Gen>>,
+pub(crate) struct ArbModel {
+    pub(crate) loading: bool,
+    pub(crate) sets: Vec<Option<Gen>>,
     retunes: usize,
-    /// `set_gen` answers this refusal
-    refuse: Option<GenError>,
+    /// `set_gen` and `retune_gen` answer this refusal (fw Acquire: `scope_check`, `gen_cal`)
+    pub(crate) refuse: Option<GenError>,
 }
 impl Engine {
     /// An Engine with no FFT view yet (the shape the FFT view tests and the SCPI bench use).
@@ -144,6 +144,9 @@ impl Ports for Engine {
     }
     fn retune_gen(&mut self, _g: &Gen) -> Result<(), GenError> {
         self.arb.retunes += 1;
+        if let Some(why) = self.arb.refuse {
+            return Err(why);
+        }
         self.bus.write_raw(GEN_ON, 1);
         Ok(())
     }
