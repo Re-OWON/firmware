@@ -1179,7 +1179,9 @@ pub(crate) mod tests {
     /// The bit pattern shape: table word i = level of bit floor(i x nbits / 8192), FULL high / 0 low, every pattern.
     #[test]
     fn bits_tables() {
-        for (p, pat) in decode_patterns::PATTERNS.iter().enumerate() {
+        for (p, (pat, pm)) in
+            decode_patterns::PATTERNS.iter().zip(&decode_patterns::MEANINGS).enumerate()
+        {
             let mut edges = 0;
             for i in 0..TABLE_LEN {
                 let want = pat.level(i * usize::from(pat.nbits) / TABLE_LEN);
@@ -1187,7 +1189,7 @@ pub(crate) mod tests {
                     sample(Shape::Bits(p as u8), 100_000_000, i),
                     if want { FULL } else { 0 },
                     "{} word {i}",
-                    pat.name
+                    pm.name
                 );
                 edges += usize::from(
                     i > 0
@@ -1195,7 +1197,7 @@ pub(crate) mod tests {
                             != sample(Shape::Bits(p as u8), 0, i - 1),
                 );
             }
-            assert!(edges >= 10, "{} has {edges} edges", pat.name);
+            assert!(edges >= 10, "{} has {edges} edges", pm.name);
         }
         // CAN pattern 3: idle low, SOF (bit 8) high from word 525
         assert_eq!((sample(Shape::Bits(3), 0, 524), sample(Shape::Bits(3), 0, 525)), (0, FULL));
