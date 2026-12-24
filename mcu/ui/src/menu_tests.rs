@@ -1156,7 +1156,8 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
 /// One flag write per confirmed press, none for a prompt, a bounce or a refusal.
 #[test]
 fn upgrade_presses_write_the_flag_once_or_not_at_all() {
-    // confirmed arm above the floor (the value is `app::low_battery`'s): exactly one write; the first and a too-soon press: none
+    // confirmed arm above the floor (the value is `app::low_battery`'s):
+    // exactly one write; the first and a too-soon press: none
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
     let mut fx = CountingFx::new(Ok(()));
