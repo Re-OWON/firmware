@@ -477,7 +477,8 @@ impl Reading {
     /// device: 8343 / exp 2 on the 2 kOhm range = 83.43 kOhm).
     pub fn overload(&self, v: Variant) -> bool {
         // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in continuity / diode with
-        // open leads, menu walk). No range of a 2000 / 2400-count chip reaches it, so it is OL in every function.
+        // open leads, menu walk). It is OL in every function; the chip's count ceiling below it is not measured, so the
+        // limits below stay (they are the stock ones, the DMM reference C10).
         if self.count == OVERLOAD_COUNT {
             return true;
         }

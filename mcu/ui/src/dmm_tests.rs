@@ -43,6 +43,24 @@ fn start_and_fail() {
     assert_eq!(d.link, Link::Off);
 }
 
+/// DMM-TOP-RANGE: the recorded DC V frames of ranges 1 to 4 (work/main/logs/dmm_frames_1224.log) send b4 = 0c, 14, 24, 44
+/// (bit 2 always set, not decoded) = 4, 3, 2, 1 decimals; range 4 shows 1000.0 V at count 10000 and OL one count above.
+/// The count ceiling of the chip is not measured, the overload limits stay.
+#[test]
+fn dcv_decimals_per_range_and_top_limit() {
+    let v = Variant::default();
+    for (range, b4, text) in [(1, 0x0c, "0.9876"), (2, 0x14, "9.876"), (3, 0x24, "98.76"), (4, 0x44, "987.6")] {
+        let mut d = running();
+        let _ = d.frame(&pl(3, range, 9876, b4, 0x01, 0, 0));
+        assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), text, "range {range}");
+    }
+    let mut d = running();
+    let _ = d.frame(&pl(3, 4, 10000, 0x44, 0x01, 0, 0));
+    assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), "1000.0");
+    let _ = d.frame(&pl(3, 4, 10001, 0x44, 0x01, 0, 0));
+    assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), "OL");
+}
+
 #[test]
 fn value_unit_range_text() {
     let mut d = running();
