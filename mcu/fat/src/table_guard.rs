@@ -12,7 +12,7 @@
 //!
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
 //! cluster, and the FAT is taken as one block per copy (the drive's format).
-use crate::{Disk, Sector, Volume, ATTR_DIR, ATTR_VOLUME, ENTRY, FAT12_EOC_MIN, SECTOR};
+use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_VOLUME, ENTRY, FAT12_EOC_MIN, SECTOR};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
 pub const TABLE_BYTES: u32 = 2156;
@@ -109,5 +109,69 @@ impl TableGuard {
             }
         }
         Verdict::Pass
+    }
+}
+
+/// Path of the file that the firmware's own writes must not change.
+const TABLE_PATH: &str = "SYSTEM/TABLE.BIN";
+
+impl Volume {
+    /// True = refuse: a change of the chain that starts at `first` (an entry's first cluster) would
+    /// touch `SYSTEM/TABLE.BIN`: the chain is the file's own or holds its cluster (a cross-link),
+    /// or the drive could not tell. Every changing function of `Volume` calls this before its first
+    /// write and returns `Error::Protected`. The entry is identified by that cluster: a file of 0
+    /// bytes has none and nothing to keep. A volume without the file (no SYSTEM, the file in another
+    /// directory) is not protected; the file is found by name now, whatever the PC did to the drive.
+    /// Only an `Unlocked` disk passes.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub(crate) fn locked<D: Disk>(&self, disk: &mut D, first: u16) -> bool {
+        if disk.table_open() {
+            return false;
+        }
+        let table = match self.lookup(disk, TABLE_PATH) {
+            Ok(Some(t)) => t,
+            Ok(None) => return false,
+            Err(e) => return !matches!(e, Error::NotADirectory),
+        };
+        let mut c = first;
+        for _ in 0..self.clusters {
+            if !self.valid_cluster(c) {
+                break;
+            }
+            if c == table.cluster {
+                return true;
+            }
+            // a failed read counts as the file's cluster: the next round refuses
+            c = self.fat_next(disk, c).unwrap_or(table.cluster);
+        }
+        false
+    }
+}
+
+/// The one way past the lock: a disk handed to `Volume` through this wrapper may change
+/// `SYSTEM/TABLE.BIN`. Only the restore of the factory table uses it; every other caller passes its
+/// plain disk, so no other code path reaches the file by accident.
+pub struct Unlocked<'a, D: Disk>(&'a mut D);
+
+impl<'a, D: Disk> Unlocked<'a, D> {
+    /// The named entry point of the exemption (the restore of TABLE.BIN).
+    pub fn for_table_restore(disk: &'a mut D) -> Self {
+        Unlocked(disk)
+    }
+}
+
+impl<D: Disk> Disk for Unlocked<'_, D> {
+    type Error = D::Error;
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), D::Error> {
+        self.0.read(addr, buf)
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), D::Error> {
+        self.0.write_sector(addr, data)
+    }
+    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, D::Error> {
+        self.0.program(addr, data)
+    }
+    fn table_open(&self) -> bool {
+        true
     }
 }
