@@ -158,11 +158,11 @@ pub struct Fft {
     pub zoom: u8,
     pub marker: bool,
     pub mode: Mode,
-    /// Average weight k: alpha = 2^-k (0 = 1), 0..=7.
+    /// Average weight k: alpha = 2^-k (0 = 1); the trace clamps it to 0..=`fft_view::FRAC_BITS`.
     pub avg_k: u8,
     /// true = linear magnitude, false = dB (power code).
     pub linear: bool,
-    /// First bin of the 300-column span (12 bit).
+    /// First bin of the 300-column span (13 bit, below N / 2; shown clamped to N / 2 - span).
     pub start_bin: u16,
     /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the top row (fft_view::row).
     pub ref_code: u16,
@@ -202,7 +202,7 @@ impl Default for Fft {
     }
 }
 
-/// The six view fields the Measure > FFT menu shows: the keypad writes the same `Fft` fields the console
+/// The seven view fields the Measure > FFT menu shows: the keypad writes the same `Fft` fields the console
 /// `FFT` command writes (one config path, no take command: `view_take` follows the view). Option order = the menu's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuItem {
@@ -222,7 +222,7 @@ pub enum MenuItem {
     Peaks,
 }
 
-/// What the menu keeps of a view: the option index of each `MenuItem`, packed 1 / 2 / 2 / 2 / 2 / 1 / 1 bits (11 bits, `MenuItem::shift`).
+/// What the menu keeps of a view: the option index of each `MenuItem`, packed 1 / 2 / 2 / 2 / 2 / 2 / 1 bits (12 bits, `MenuItem::shift`).
 /// The menu is small (the fw main loop holds it on its stack: a bigger one shifts the stack layout and grows the hot
 /// main loop code); every other field (size, start, reference, gain) stays the view's own.
 pub type MenuOptions = u16;
@@ -489,8 +489,9 @@ pub fn view_take(
 
 /// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10 x 3.0103 / 64.
 pub fn code_db_tenths(code: i16) -> i32 {
-    let v = i64::from(code) * 30_103;
-    ((v + if v < 0 { -32_000 } else { 32_000 }) / 64_000) as i32
+    // |code x 30103| < 2^30: fits i32
+    let v = i32::from(code) * 30_103;
+    (v + if v < 0 { -32_000 } else { 32_000 }) / 64_000
 }
 
 #[cfg(test)]

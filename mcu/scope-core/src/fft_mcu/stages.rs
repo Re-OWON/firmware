@@ -1,9 +1,7 @@
 //! The butterfly stages of the FFT: the fused radix-4 passes over 64 points, the Q31 twiddles and
 //! the per-column block shifts.
 
-use super::{LOG2_M, M, QN, QUARTER, SIN_Q, sin_table};
-#[cfg(test)]
-use super::{cos_q, sin_q};
+use super::{LOG2_M, M, QN, QUARTER, SIN_Q, cos_q, sin_q};
 
 /// v / 2^sh rounded, halves away from zero (sign-symmetric: round-half-up would add a DC bias per
 /// shift that the stages carry into bins 0, M/2, M/4, ...).
@@ -27,10 +25,10 @@ pub(super) fn shr64(v: i64, sh: u32) -> i64 {
 pub(super) const FUSED: u32 = 6;
 pub(super) const GROUP: usize = 1 << FUSED;
 const _: () = assert!(2 * FUSED == LOG2_M);
-/// Fraction bits of the fused scratch: |component| <= 32767 sqrt 2 2^FUSED 2^FRAC < 2^30 (pass 2
-/// input = full i16; pass 1 input = the pre arena, <= 16384 sqrt 2).
+/// Fraction bits of the fused scratch: |component| <= 32768 sqrt 2 2^FUSED 2^FRAC < 2^30 (both
+/// passes take the full i16 range; the 16K read 0 fold sum reaches 32768).
 pub(super) const FRAC: u32 = 8;
-// Twiddle::mul doubles z, so |z| < 2^30; 46341 = ceil(32767 sqrt 2) (pass 2 full-i16 input).
+// Twiddle::mul doubles z, so |z| < 2^30; 46341 = ceil(32768 sqrt 2) (the full input range).
 const _: () = assert!(46341u64 << (FUSED + FRAC) < 1 << 30);
 
 /// Six DIF stages s0..s0 + FUSED on the 64 points j_off + stride m (m = 0..63) held in `g` (same
@@ -129,22 +127,12 @@ const _: () = assert!(FUSED == 6);
 pub(super) static ROW_TW: [[Twiddle; 3]; 20] = row_twiddles();
 
 const fn row_twiddles() -> [[Twiddle; 3]; 20] {
-    const T: [u16; QUARTER + 1] = sin_table();
-    // = sin_q / cos_q at compile time (test row_twiddles_equal_runtime)
-    const fn sq(j: usize) -> i32 {
-        let (q, i) = ((j / QUARTER) & 3, j % QUARTER);
-        let v = T[if q & 1 == 0 { i } else { QUARTER - i }] as i32;
-        if q >> 1 == 0 { v } else { -v }
-    }
-    const fn of(t: usize) -> Twiddle {
-        Twiddle { c: q31(sq(t + QUARTER)), sn: q31(sq(t)) }
-    }
     let mut w = [[Twiddle { c: 0, sn: 0 }; 3]; 20];
     let mut k = 0;
     while k < 20 {
         let ta =
             if k < 16 { (k << FUSED) * (QN / M) } else { ((k - 16) << (FUSED + 2)) * (QN / M) };
-        w[k] = [of(ta), of(2 * ta % QN), of(3 * ta % QN)];
+        w[k] = [Twiddle::of(ta), Twiddle::of(2 * ta % QN), Twiddle::of(3 * ta % QN)];
         k += 1;
     }
     w
@@ -276,11 +264,10 @@ fn smmlar(acc: i32, a: i32, b: i32) -> i32 {
 }
 
 impl Twiddle {
-    /// The reference twiddle of angle `t` (the host tests compare the table forms below to it; the
-    /// firmware uses those).
-    #[cfg(test)]
+    /// The twiddle of any angle `t`: `ROW_TW` is built with it, and the host tests compare the
+    /// quadrant forms below to it.
     #[inline(always)]
-    pub(super) fn of(t: usize) -> Twiddle {
+    pub(super) const fn of(t: usize) -> Twiddle {
         Twiddle { c: q31(cos_q(t)), sn: q31(sin_q(t)) }
     }
 
@@ -339,7 +326,8 @@ impl Twiddle {
         self.mul2([z[0] << 1, z[1] << 1])
     }
 
-    /// `mul` of a point given doubled (`z2` = 2z, any i32): z W^t = `mul2(2z)`, with the same two
+    /// `mul` of a point given doubled (`z2` = 2z, no component i32::MIN: its
+    /// negation wraps; |z2| < 2^31 in the callers): z W^t = `mul2(2z)`, with the same two
     /// roundings per component and no bit of z lost to a halving first (`pair_pf` hands in a sum of
     /// two points as it is).
     #[inline(always)]

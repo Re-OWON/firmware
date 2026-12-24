@@ -5,8 +5,9 @@
 //! sin(90 x); Bessel x <= 16.7), so a three-part Cody-Waite reduction is exact enough and the frames stay small.
 //! Host tests compare against f64 std/libm (`tests` below).
 
-/// pi/2 in three f32 parts (FreeBSD e_rem_pio2f.c pio2_1/2/3): the low 7 bits of P1 and P2 are 0, so k * P1 and
-/// k * P2 are exact for |k| < 128, i.e. |x| < ~200 rad.
+/// pi/2 in three f32 parts (Cody-Waite reduction; test `pio2_parts_are_half_pi` derives them):
+/// the low 7 bits of P1 and P2 are 0, so k * P1 and k * P2 are exact for |k| < 128, i.e.
+/// |x| < ~200 rad.
 const PIO2_1: f32 = 1.570_785_5; // 0x3fc90f80
 const PIO2_2: f32 = 1.080_427_3e-5; // 0x37354400
 const PIO2_3: f32 = 6.077_094_4e-11; // 0x2e85a300
@@ -118,6 +119,20 @@ pub fn bessel_y1(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The three parts are pi/2 cut into 24-bit pieces with 7 zero low bits in the first two (the
+    /// reduction's exactness); the first two plus the third reach pi/2 to the f32 rounding of the
+    /// third.
+    #[test]
+    fn pio2_parts_are_half_pi() {
+        assert_eq!(PIO2_1.to_bits() & 0x7f, 0);
+        assert_eq!(PIO2_2.to_bits() & 0x7f, 0);
+        let half_pi = core::f64::consts::FRAC_PI_2;
+        let rest_1 = half_pi - f64::from(PIO2_1);
+        let rest_2 = rest_1 - f64::from(PIO2_2);
+        assert!(rest_2.abs() < 1e-10, "P2 is the rest after P1 to P3's size");
+        assert!((rest_2 / f64::from(PIO2_3) - 1.0).abs() < 1e-5, "P3 is the rest after P2");
+    }
 
     #[test]
     fn sin_cos_vs_f64() {

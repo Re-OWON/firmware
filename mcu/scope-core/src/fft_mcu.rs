@@ -32,7 +32,7 @@
 //!
 //! Post converts the bins to power codes (1/64 octave of power, 0 = full-scale sine on a bin centre
 //! = 0 dBFS as the float reference model, FLOOR_CODE = its -200 dB floor) and folds them into the
-//! 300 view columns (column c = max of bins floor(c B / 300) .. floor((c + 1) B / 300) - 1, as the
+//! 300 view columns (column c = max of bins ceil(c B / 300) .. ceil((c + 1) B / 300) - 1, as the
 //! reference model) and the peak (bins >= 1). Only the column / peak maxima take a logarithm
 //! (monotone), so post costs one log2 per column per read.
 //! The compute functions carry `#[optimize(speed)]` on the device build (`target_os = "none"`; the
@@ -116,17 +116,17 @@ static SIN_Q: [u16; QUARTER + 1] = sin_table();
 /// sin(2 pi j / QN) in Q15, any j. Inlined: an out-of-line call per butterfly / window sample cost ~70 cycles
 /// on the device.
 #[inline(always)]
-pub(crate) fn sin_q(j: usize) -> i32 {
+pub(crate) const fn sin_q(j: usize) -> i32 {
     // Branch-free (a quadrant match compiles to a jump table per lookup): odd quadrants mirror the
     // index (QUARTER - i, 1..=QUARTER), quadrants 2 / 3 negate.
     let (q, i) = ((j / QUARTER) & 3, j % QUARTER);
-    let v = i32::from(SIN_Q[if q & 1 == 0 { i } else { QUARTER - i }]);
+    let v = SIN_Q[if q & 1 == 0 { i } else { QUARTER - i }] as i32; // Q15 <= 32768
     let neg = -((q >> 1) as i32); // 0 or -1
     (v ^ neg) - neg
 }
 
 #[inline(always)]
-pub(crate) fn cos_q(j: usize) -> i32 {
+pub(crate) const fn cos_q(j: usize) -> i32 {
     sin_q(j + QUARTER)
 }
 
@@ -212,9 +212,22 @@ pub struct Spectrum {
     pub peak_code: i16,
 }
 
+/// Left shift of the load into the scratch for the 8K path's bins (the 8K take, the 16K read 0).
+const LOAD_SHIFT_8K: i32 = 8;
+/// The same for the 16K read 1 (its y sums are 2 bits coarser, `dif4_add`).
+const LOAD_SHIFT_16K_READ1: i32 = 10;
+/// log2 of the half amplitude 64 of a full-scale sine in the loaded record (the 0 dBFS bin).
+const HALF_AMPLITUDE_LOG2: i32 = 6;
+
+/// Level offset (octaves of power) of a record loaded with `load_shift` left shift bits: the
+/// power scales as the amplitude squared, and a full-scale sine's half amplitude is 2^6.
+const fn level_offset(load_shift: i32) -> i32 {
+    2 * (load_shift - HALF_AMPLITUDE_LOG2)
+}
+
 /// `ZERO_DBFS_CODE` as a Q16 log2 level (1 code = 2^10): the fold adds it to the columns and the
 /// peak, `Run::peak_dbfs` removes it again.
-const ZERO_DBFS_Q16: i64 = (crate::fft::ZERO_DBFS_CODE as i64) << 10;
+const ZERO_DBFS_Q16: i32 = (crate::fft::ZERO_DBFS_CODE as i32) << 10;
 
 /// One shadow FFT run on one held record: `load` the pops of each read, then `compute(read, 0..FFT_COMPUTE_STEPS)`.
 #[cfg_attr(test, derive(Clone))]
@@ -238,7 +251,7 @@ pub struct Run {
     aligned: bool,
     cols: [i16; COLUMNS],
     /// Peak bin and its Q16 level; None until a non-empty bin of the search range.
-    peak: Option<(u16, i64)>,
+    peak: Option<(u16, i32)>,
     fold: Fold,
     /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K bins into
     /// one view bin (maximum power), so the columns and the peak bin are the view's N / 2 bins; 0 = N is the take's.
@@ -558,19 +571,20 @@ impl Run {
     fn fold_bins(&mut self, arena: &[[i16; 2]; M], phase: usize, slot_flip: usize) {
         let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
         let (bins, off, log2_b, stride_log2) = match (self.size, phase) {
-            (FftSize::K8, _) => (M, 2 * (8 - 6), 12, 0),
+            (FftSize::K8, _) => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
             // read 0: the 8K real path on the folded record (arena = 128 w code as 8K), bins 2k of the 16K sum_w
-            (FftSize::K16, 0) => (M, 2 * (8 - 6), 13, 1),
-            (FftSize::K16, _) => (M / 2, 2 * (10 - 6), 13, 2),
+            (FftSize::K16, 0) => (M, level_offset(LOAD_SHIFT_8K), 13, 1),
+            (FftSize::K16, _) => (M / 2, level_offset(LOAD_SHIFT_16K_READ1), 13, 2),
         };
         let shift = u32::from(self.fold_shift);
         let (start, log2_span) = self.fold.span(log2_b - shift);
         let dc = dc_bins(self.win);
-        let log2_sum_w = i64::from(log2_q16(self.sum_w.max(1) as u64));
-        let base = ((2 * i64::from(self.exp) + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
-        let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
-        // the column codes in i32 (`flush`): |log2| < 2^22, so an offset beyond +-2^29 clamps the code as +-2^29 does
-        let base_code = base.clamp(-(1 << 29), 1 << 29) as i32 + 512;
+        // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
+        // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
+        let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
+        let base = ((2 * self.exp + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
+        let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
+        let base_code = base + 512;
         let first_bin = |c: usize| start + (c << log2_span).div_ceil(COLUMNS);
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins`
         // (a view bin is 2^shift 8K bins; shift 0 for 16K)
@@ -625,11 +639,10 @@ impl Run {
     }
 
     /// cols[col] = max(cols[col], code_of(log2_q16(pf_dec(e)) + level offset)) for the column's strongest bin power `e`
-    /// (pseudo-float; 0 = no bin: unchanged); `base` = the level offset + 512 (the rounding of `code_of`), clamped to
-    /// +-2^29 (`fold_bins`). The 16 fraction bits of the log2 come out top down (`log2_q16`'s squaring loop); with the
+    /// (pseudo-float; 0 = no bin: unchanged); `base` = the level offset + 512 (the rounding of `code_of`). The 16 fraction bits of the log2 come out top down (`log2_q16`'s squaring loop); with the
     /// bits b - 1..0 still open the level is t..t + 2^b - 1, and the loop ends as soon as that range cannot change
     /// the result: all of it rounds to one code (no carry out of the code's 10 fraction bits) or to no more than the
-    /// column already holds (a 16K column gets four folds). Cycle proxy: the full 16 squarings per column were 47 % of
+    /// column already holds (a 16K column gets three folds: read 0 one, read 1 two). Cycle proxy: the full 16 squarings per column were 47 % of
     /// post; the offset is a multiple of one code, so seven bits decide every column. Equal to the full computation for every e and base (test flush_equals_full_log2).
     #[inline(always)]
     fn flush(&mut self, col: usize, e: u32, base: i32) {
