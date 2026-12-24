@@ -7,11 +7,6 @@
 //! only while the state machine can take a packet (else the endpoint NAKs), a complete message
 //! executes at once, then the Bulk-IN packet is queued and a READ_STATUS_BYTE of this pass is
 //! answered on Interrupt-IN with the status after that message.
-//!
-//! stm32-usbd `set_stalled(false)` leaves the data toggle as it is, USB 2.0 9.4.5 wants DATA0
-//! after a CLEAR_FEATURE(ENDPOINT_HALT): control_out resets DTOG of the addressed endpoint (any
-//! but EP0: usbd-storage stalls its bulk endpoints too; this class is polled first) and leaves the
-//! request to usb-device (unstall).
 
 use scpi::{Full, Output, Reply, Run, ScpiSession, Transport};
 use usb_device::class_prelude::*;
@@ -95,14 +90,7 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         scpi: &mut ScpiSession<Instrument>,
         run: impl FnOnce(&mut ScpiSession<Instrument>, &[u8], &mut dyn Reply) -> Option<Run>,
     ) {
-        let mut packet = [0u8; PACKET];
-        while self.state.can_receive() {
-            let Ok(n) = self.bulk_out.read(&mut packet) else { break };
-            if self.state.bulk_out(&packet[..n]) == OutResult::Stall {
-                self.bulk_out.stall();
-                break;
-            }
-        }
+        self.receive();
         // A device clear (INITIATE_CLEAR in this pass's poll): the loop above read every packet that was waiting in
         // Bulk-OUT and the state machine dropped them (sent before the clear); the clear is taken here, before
         // `respond`, so a command sent after it runs on the cleared engine and is not cleared again.
@@ -122,6 +110,7 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         if start == MessageStart::DroppedUnread {
             scpi.push_error(scpi::Error::QUERY_INTERRUPTED);
         }
+        let mut packet = [0u8; PACKET];
         // the endpoint is asked first: a packet is built only when it can be loaded
         if self.state.in_due() && !crate::usb::USBD.in_packet_waiting(self.bulk_in.address()) {
             if let Some(n) = self.state.in_packet(&mut packet) {
@@ -139,6 +128,18 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         if let Some(notification) = self.state.interrupt_packet() {
             if self.interrupt_in.write(&notification).is_ok() {
                 self.state.interrupt_sent();
+            }
+        }
+    }
+
+    /// The packets waiting in Bulk-OUT go to the state machine; one it refuses halts the endpoint.
+    fn receive(&mut self) {
+        let mut packet = [0u8; PACKET];
+        while self.state.can_receive() {
+            let Ok(n) = self.bulk_out.read(&mut packet) else { break };
+            if self.state.bulk_out(&packet[..n]) == OutResult::Stall {
+                self.bulk_out.stall();
+                break;
             }
         }
     }
@@ -206,6 +207,20 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
 
     fn reset(&mut self) {
         self.state.reset();
+    }
+
+    /// `read` arms Bulk-OUT before the state machine refuses its packet: the next packet of a
+    /// refused transfer may wait behind the halt. It is taken here, before usb-device ends the
+    /// halt; read later it would halt the endpoint again.
+    fn control_out(&mut self, xfer: ControlOut<B>) {
+        let req = xfer.request();
+        if req.request_type == RequestType::Standard
+            && req.request == Request::CLEAR_FEATURE
+            && req.value == Request::FEATURE_ENDPOINT_HALT
+            && self.target(req) == Some(Target::BulkOut)
+        {
+            self.receive();
+        }
     }
 
     fn control_in(&mut self, xfer: ControlIn<B>) {

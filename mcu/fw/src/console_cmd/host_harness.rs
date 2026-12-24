@@ -1048,13 +1048,13 @@ mod tests {
         assert!(!h.s.hw.dmm.is_open(), "the leave plan has ended");
     }
 
-    /// One USBTMC query over the passes: the message out, the request for the reply, the reply in.
-    #[test]
-    fn fwhost_a_usbtmc_query_is_answered() {
-        /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).
-        const TMC_ENDPOINT: usize = 1;
+    /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).
+    const TMC_ENDPOINT: usize = 1;
+
+    /// `*IDN?` as the PC sends it: the message out, the request for the reply, the reply in. It
+    /// equals the console's answer.
+    fn usbtmc_identification(h: &mut Harness) {
         const HEADER: usize = 12;
-        let mut h = Harness::boot(drive_with(&[]));
         // USBTMC 1.0 table 1 to 4: MsgID, bTag, its inverse, 0, TransferSize, EOM
         let mut query = Vec::from([1, 1, !1, 0, 6, 0, 0, 0, 1, 0, 0, 0]);
         query.extend(b"*IDN?\n\0\0");
@@ -1074,6 +1074,30 @@ mod tests {
         let length = u32::from_le_bytes([reply[4], reply[5], reply[6], reply[7]]) as usize;
         let text = core::str::from_utf8(&reply[HEADER..HEADER + length]).unwrap();
         assert!(!text.trim().is_empty() && text.trim() == console.trim(), "{text:?} {console:?}");
+    }
+
+    #[test]
+    fn fwhost_a_usbtmc_query_is_answered() {
+        usbtmc_identification(&mut Harness::boot(drive_with(&[])));
+    }
+
+    /// The second packet of a refused transfer arrives while the scope still reads the first one:
+    /// it goes with its transfer, however soon the PC clears the halt.
+    #[test]
+    fn fwhost_a_query_after_a_refused_usbtmc_transfer_is_answered() {
+        for passes_before_clear in [0, 1, 3] {
+            let mut h = Harness::boot(drive_with(&[]));
+            assert_eq!(usb::host::send(TMC_ENDPOINT, &[0xFF; 64]), Handshake::Ack);
+            usb::host::send_repeated(TMC_ENDPOINT, &[0xFF; 64]);
+            h.pass();
+            assert_eq!(usb::host::send(TMC_ENDPOINT, &[0xFF; 64]), Handshake::Stall);
+            h.passes(passes_before_clear);
+            assert_eq!(usb::host::clear_out_halt(TMC_ENDPOINT), Handshake::Ack);
+            h.pass();
+            assert_eq!(usb::host::receive(0), Handshake::Data(Vec::new()));
+            h.pass();
+            usbtmc_identification(&mut h);
+        }
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
