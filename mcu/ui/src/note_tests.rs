@@ -92,15 +92,15 @@ fn tone_table_every_put_site() {
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
-        ("No drive", |n| n.no_drive(0), Tone::Error, Some(ERROR_MS)),
-        ("Saved WAVE3.CSV", |n| assert!(n.file_result(0, "Saved", "WAVE3.CSV")), Tone::Info, Some(INFO_MS)),
-        ("Full", |n| assert!(n.file_result(0, "Full", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
-        ("No drive", |n| assert!(n.file_result(0, "No drive", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
-        ("Busy - retry", |n| assert!(n.file_result(0, "Busy", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
-        ("Write error - not saved", |n| assert!(n.file_result(0, "Error", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
-        ("WAVE3.CSV exists", |n| assert!(n.file_result(0, "Exists", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
-        ("No file", |n| assert!(n.file_result(0, "No file", "ARB3.CSV")), Tone::Hint, Some(ERROR_MS)),
-        ("ARB3.CSV: bad file", |n| assert!(n.file_result(0, "Bad file", "ARB3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("Drive not usable", |n| assert!(n.file_result(0, FileResult::NotUsable, "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("Saved WAVE3.CSV", |n| assert!(n.file_result(0, FileResult::Saved, "WAVE3.CSV")), Tone::Info, Some(INFO_MS)),
+        ("Full", |n| assert!(n.file_result(0, FileResult::Full, "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("No drive", |n| assert!(n.file_result(0, FileResult::NoDrive, "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("Busy - retry", |n| assert!(n.file_result(0, FileResult::Busy, "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("Write error - not saved", |n| assert!(n.file_result(0, FileResult::WriteError, "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("WAVE3.CSV exists", |n| assert!(n.file_result(0, FileResult::Exists, "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("No file", |n| assert!(n.file_result(0, FileResult::NoFile, "ARB3.CSV")), Tone::Hint, Some(ERROR_MS)),
+        ("ARB3.CSV: bad file", |n| assert!(n.file_result(0, FileResult::BadFile, "ARB3.CSV")), Tone::Error, Some(ERROR_MS)),
         ("Battery low - not saved", |n| n.battery_low(0), Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", |n| n.usb_host_writing(0), Tone::Error, Some(ERROR_MS)),
         ("Self-cal needed", |n| n.selfcal_needed(0), Tone::Hint, Some(ERROR_MS)),
@@ -190,9 +190,9 @@ fn setting_s3_is_empty() {
 #[test]
 fn file_saved_wave3_csv_and_image() {
     let mut n = Note::new();
-    assert!(n.file_result(0, "Saved", "WAVE3.CSV"));
+    assert!(n.file_result(0, FileResult::Saved, "WAVE3.CSV"));
     check(&n, "Saved WAVE3.CSV", Tone::Info);
-    assert!(n.file_result(0, "Saved", "IMAGE3.BMP"));
+    assert!(n.file_result(0, FileResult::Saved, "IMAGE3.BMP"));
     check(&n, "Saved IMAGE3.BMP", Tone::Info);
 }
 
@@ -234,18 +234,47 @@ fn stopped_applies_at_run_hint() {
 #[test]
 fn file_full_and_no_drive() {
     let mut n = Note::new();
-    assert!(n.file_result(0, "Full", "WAVE3.CSV"));
+    assert!(n.file_result(0, FileResult::Full, "WAVE3.CSV"));
     check(&n, "Full", Tone::Error);
-    assert!(n.file_result(0, "No drive", "WAVE3.CSV"));
+    assert!(n.file_result(0, FileResult::NoDrive, "WAVE3.CSV"));
     check(&n, "No drive", Tone::Error);
 }
 
 #[test]
 fn file_results_without_a_design_text_are_not_routed() {
     let mut n = Note::new();
-    for r in ["No data", "Running"] {
-        assert!(!n.file_result(0, r, "WAVE3.CSV"), "{r}");
-        assert_eq!(n.text(), None, "{r}");
+    for r in [FileResult::NoData, FileResult::NoList, FileResult::ChannelOff, FileResult::LogFull, FileResult::LogStopped, FileResult::BadName] {
+        assert!(!n.file_result(0, r, "WAVE3.CSV"), "{r:?}");
+        assert_eq!(n.text(), None, "{r:?}");
+    }
+}
+
+/// The word of every result, as host scripts read it in the `SAVE` line. The menu item box shows it too
+/// (fw `log_step`), all but NotUsable, which is too wide for it and goes to the note line.
+#[test]
+fn file_result_words() {
+    let words = [
+        (FileResult::Saved, "Saved"),
+        (FileResult::Full, "Full"),
+        (FileResult::Exists, "Exists"),
+        (FileResult::WriteError, "Error"),
+        (FileResult::NoDrive, "No drive"),
+        (FileResult::NotUsable, "Drive not usable"),
+        (FileResult::Busy, "Busy"),
+        (FileResult::NoFile, "No file"),
+        (FileResult::BadFile, "Bad file"),
+        (FileResult::NoData, "No data"),
+        (FileResult::NoList, "No list"),
+        (FileResult::ChannelOff, "CH off"),
+        (FileResult::LogFull, "Log full"),
+        (FileResult::LogStopped, "Log stopped"),
+        (FileResult::BadName, "Bad name"),
+    ];
+    let (x0, x1) = crate::softkeys::box_cols(1);
+    for (r, word) in words {
+        assert_eq!(r.word(), word);
+        let w = crate::face::T2.s.width(word);
+        assert_eq!(w <= x1 - x0 + 1, r != FileResult::NotUsable, "{word}: {w} px in a {} px box", x1 - x0 + 1);
     }
 }
 
@@ -253,28 +282,28 @@ fn file_results_without_a_design_text_are_not_routed() {
 #[test]
 fn file_no_file() {
     let mut n = Note::new();
-    assert!(n.file_result(0, "No file", "ARB3.CSV"));
+    assert!(n.file_result(0, FileResult::NoFile, "ARB3.CSV"));
     check(&n, "No file", Tone::Hint);
 }
 
 #[test]
 fn file_busy_retry() {
     let mut n = Note::new();
-    assert!(n.file_result(0, "Busy", "WAVE3.CSV"));
+    assert!(n.file_result(0, FileResult::Busy, "WAVE3.CSV"));
     check(&n, "Busy - retry", Tone::Error);
 }
 
 #[test]
 fn file_write_error_not_saved() {
     let mut n = Note::new();
-    assert!(n.file_result(0, "Error", "WAVE3.CSV"));
+    assert!(n.file_result(0, FileResult::WriteError, "WAVE3.CSV"));
     check(&n, "Write error - not saved", Tone::Error);
 }
 
 #[test]
 fn file_exists() {
     let mut n = Note::new();
-    assert!(n.file_result(0, "Exists", "IMAGE3.BMP"));
+    assert!(n.file_result(0, FileResult::Exists, "IMAGE3.BMP"));
     check(&n, "IMAGE3.BMP exists", Tone::Error);
 }
 

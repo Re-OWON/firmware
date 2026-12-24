@@ -3,7 +3,7 @@
 //!
 //! Life of a log (one lend of the MSC block per step, each refused at most `LEND_DEADLINE_MS`):
 //!  - `start(name)`: the next `poll` creates the file (fat `create_log`): min(largest free run, `LOG_CLUSTERS`)
-//!    contiguous clusters, entry full length; no free cluster = note "Full", nothing written;
+//!    contiguous clusters, entry full length; no free cluster = end Full, nothing written;
 //!  - `push(row)`: the row waits in RAM (`PENDING` bytes at most; the only state between flushes: the lent block is
 //!    the MSC block and cannot hold a half-filled cluster between passes);
 //!  - `poll` with rows waiting: one flush = fat `append` (read-modify-write of the current cluster, through
@@ -12,7 +12,7 @@
 //!    written, then the unused chain freed).
 //!
 //! A failed re-check (the host changed the drive over USB) or a lend refused for `LEND_DEADLINE_MS` ends the log with
-//! note "Log stopped" and no further write: the file stays full length (its unwritten part = old drive contents).
+//! end LogStopped and no further write: the file stays full length (its unwritten part = old drive contents).
 //!
 //! Power-loss order (each step one 4 KB sector write; a cut between two steps):
 //!  1 FAT (chain allocated)      -> cut: lost clusters only (fsck reclaims them), no file;
@@ -21,7 +21,7 @@
 //!  n-1 directory (length = bytes written) -> cut: the chain longer than the entry (fsck truncates: lost clusters);
 //!  n FAT (chain cut, tail freed) -> clean.
 //! Never an entry pointing at free clusters or past its chain.
-use crate::{Lend, LendDeadline};
+use crate::{FileResult, Lend, LendDeadline};
 use fat::{Entry, Sector, Volume};
 
 /// Pending row buffer (bytes): rows wait here between flushes.
@@ -58,10 +58,10 @@ pub enum LogPass {
     Pending,
     /// The file was created: `capacity` bytes.
     Started { capacity: u32 },
-    /// The log ended (writer idle): "Saved" (stopped, length set), "Full" (no free cluster / directory slot),
-    /// "Exists" (the name is taken), "No drive", "Busy" (start lend refused for the deadline), "Error",
-    /// "Log stopped" (a failed re-check / write, or a lend refused for the deadline while logging).
-    End { note: &'static str, written: u32 },
+    /// The log ended (writer idle): Saved (stopped, length set), Full, Exists, NoDrive, NotUsable, WriteError,
+    /// Busy (start lend refused for the deadline), LogStopped (a failed re-check / write, or a lend refused for the
+    /// deadline while logging).
+    End { note: FileResult, written: u32 },
 }
 
 /// The log writer (one static in the fw: `size_of` <= 320 B, host-tested).
@@ -99,12 +99,12 @@ impl LogWriter {
         }
     }
 
-    /// Request a log to root file `name` (8.3): created by the next `poll`. Err: "Busy" (a log runs), "Bad name".
-    pub fn start(&mut self, name: &str) -> Result<(), &'static str> {
+    /// Request a log to root file `name` (8.3): created by the next `poll`. Err: Busy (a log runs), BadName.
+    pub fn start(&mut self, name: &str) -> Result<(), FileResult> {
         if self.state != State::Idle {
-            return Err("Busy");
+            return Err(FileResult::Busy);
         }
-        let n = fat::name83(name).ok_or("Bad name")?;
+        let n = fat::name83(name).ok_or(FileResult::BadName)?;
         *self = LogWriter::new();
         self.entry.name = n;
         self.state = State::Starting;
@@ -182,13 +182,13 @@ impl LogWriter {
 
     fn create<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
         if !drive.present() {
-            return self.ended("No drive");
+            return self.ended(FileResult::NoDrive);
         }
         let mut text = [0u8; 12];
         let name = fat::name83_text(&self.entry.name, &mut text);
-        let r = drive.lend(|d, sector| -> Result<(Volume, Entry), &'static str> {
-            let volume = Volume::mount(d).map_err(|_| "No drive")?;
-            volume.create_log(d, sector, "", name, LOG_CLUSTERS).map(|e| (volume, e)).map_err(crate::note)
+        let r = drive.lend(|d, sector| -> Result<(Volume, Entry), FileResult> {
+            let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
+            volume.create_log(d, sector, "", name, LOG_CLUSTERS).map(|e| (volume, e)).map_err(crate::open_error)
         });
         match self.deadline.settle(r, ms) {
             Ok(Ok((volume, entry))) => {
@@ -198,7 +198,7 @@ impl LogWriter {
                 LogPass::Started { capacity: entry.size }
             }
             Ok(Err(note)) => self.ended(note),
-            Err(true) => self.ended("Busy"),
+            Err(true) => self.ended(FileResult::Busy),
             Err(false) => LogPass::Pending,
         }
     }
@@ -220,7 +220,7 @@ impl LogWriter {
                 self.pending_len = 0;
                 LogPass::Pending
             }
-            Ok(Err(_)) | Err(true) => self.ended("Log stopped"),
+            Ok(Err(_)) | Err(true) => self.ended(FileResult::LogStopped),
             Err(false) => LogPass::Pending,
         }
     }
@@ -239,19 +239,19 @@ impl LogWriter {
         });
         let r = match self.deadline.settle(r, ms) {
             Ok(r) => r,
-            Err(overdue) => return if overdue { self.ended("Log stopped") } else { LogPass::Pending },
+            Err(overdue) => return if overdue { self.ended(FileResult::LogStopped) } else { LogPass::Pending },
         };
         drive.medium_changed();
         match r {
             Ok(written) => {
                 (self.written, self.pending_len) = (written, 0);
-                self.ended("Saved")
+                self.ended(FileResult::Saved)
             }
-            Err(()) => self.ended("Log stopped"),
+            Err(()) => self.ended(FileResult::LogStopped),
         }
     }
 
-    fn ended(&mut self, note: &'static str) -> LogPass {
+    fn ended(&mut self, note: FileResult) -> LogPass {
         self.state = State::Idle;
         self.deadline.granted();
         self.pending_len = 0;

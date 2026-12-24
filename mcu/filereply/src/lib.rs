@@ -15,8 +15,8 @@ pub enum FileReply<'a> {
 pub fn file_reply(r: FileReply<'_>) -> console::Action {
     match r {
         FileReply::Save(o) => match o.tail {
-            files::SaveTail::Bytes(len) => console::reply::save::bytes(o.name, o.note, o.ms, len),
-            files::SaveTail::None => console::reply::save::plain(o.name, o.note, o.ms),
+            files::SaveTail::Bytes(len) => console::reply::save::bytes(o.name, o.note.word(), o.ms, len),
+            files::SaveTail::None => console::reply::save::plain(o.name, o.note.word(), o.ms),
         },
         FileReply::Ref(q) => {
             use console::reply::refs::Slot;

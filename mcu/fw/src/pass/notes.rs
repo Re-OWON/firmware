@@ -10,20 +10,19 @@ pub(crate) fn note_expire(note: &mut ui::note::Note, ms: u32) {
     note.expire(ms);
 }
 
-/// A finished file save on the note line (routed by `Note::file_result`): "Saved WAVE3.CSV", "Full",
-/// "No drive", "Busy - retry", "Write error - not saved", "<NAME> exists". Only a result the note line does not take
-/// ("No data", ...) stays in the Save item box. Saving onto an existing image file
-/// replaces it silently (shot_io `open_len`); "Exists" (CSV: another file under the name) stays the red "<NAME> exists" note.
+/// A finished file save on the note line (routed by `Note::file_result`): only a result it has no text for
+/// (NoData, ...) stays in the Save item box. Saving onto an existing image file
+/// replaces it silently (shot_io `open_len`); Exists (CSV: another file under the name) is a red note.
 #[inline(never)]
-pub(crate) fn file_result_note(ui: &mut UiState, ms: u32, result: &'static str, name: &str) {
+pub(crate) fn file_result_note(ui: &mut UiState, ms: u32, result: files::FileResult, name: &str) {
     let mut routed = false;
     note_show(&mut ui.note, |n| routed = n.file_result(ms, result, name));
     if !routed {
-        ui.menu.set_note(ui::menu::Act::SaveFile, result);
+        ui.menu.set_note(ui::menu::Act::SaveFile, result.word());
     }
 }
 
-/// A Shot-key image save that ended "Saved" advances File no. (8 wraps to 1); the settings saver
+/// A Shot-key image save that ended Saved advances File no. (8 wraps to 1); the settings saver
 /// writes it with the next debounced record.
 /// `FileState::shot_from_key`: the running screenshot came from the Shot key (set at the start, taken at its end).
 #[inline(never)]
@@ -32,8 +31,8 @@ pub(crate) fn shot_mark(slot: &mut bool, from_key: bool) {
 }
 
 #[inline(never)]
-pub(crate) fn shot_advance(slot: &mut bool, app: &mut app::command::App, note: &str) {
-    if core::mem::take(slot) && note == "Saved" {
+pub(crate) fn shot_advance(slot: &mut bool, app: &mut app::command::App, result: files::FileResult) {
+    if core::mem::take(slot) && result == files::FileResult::Saved {
         app.advance_file_number();
     }
 }

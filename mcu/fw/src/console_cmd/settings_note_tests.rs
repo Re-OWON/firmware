@@ -109,6 +109,7 @@ fn no_flash_and_foreign_file_are_no_store() {
     let mut saver = crate::settings_io::Saver::new();
     saver.open(&mut crate::drive::Drive::boot(None, &h.s.hw.port_a, &mut kick), &mut buf, 0);
     assert_eq!((saver.opened, saver.has_store()), (Opened::NoDrive, false));
+    assert_eq!(saver.no_store(), ui::note::FileResult::NoDrive, "Save > Setting says why");
     core::mem::swap(&mut h.s.files.saver, &mut saver);
     crate::pass::selfcal::boot_notes(&mut *h.s.ui, &mut *h.s.acq, &*h.s.files, 0);
     core::mem::swap(&mut h.s.files.saver, &mut saver);
@@ -137,6 +138,7 @@ fn no_flash_and_foreign_file_are_no_store() {
     }
     let h2 = Harness::boot_bare(foreign);
     assert_eq!((h2.s.files.saver.opened, h2.s.files.saver.has_store()), (Opened::NoStore, false));
+    assert_eq!(h2.s.files.saver.no_store(), ui::note::FileResult::NotUsable, "the reason of the boot note");
     assert_eq!(h2.s.ui.note.text(), Some("Drive not usable: System > System > Unsafe"));
     assert_eq!(h2.s.ui.note.tone(), ui::note::Tone::Error);
 }

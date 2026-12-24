@@ -3,7 +3,7 @@
 //! at once, STATUS TAKE_READY, RECORD_FIFO words of the window rows the save wrote).
 extern crate std;
 use crate::csv::CsvIo;
-use crate::{Lend, NotLent, Outcome, LEND_DEADLINE_MS, SECTOR};
+use crate::{FileResult, Lend, NotLent, Outcome, LEND_DEADLINE_MS, SECTOR};
 use fat::{Sector, Volume};
 use fpgamap::acquire::RecordView;
 use fpgamap::readout::ReadOut;
@@ -203,7 +203,7 @@ fn fsck_clean(what: &str, d: &Ram) {
 /// 43f683f31 without the `SAVE ` prefix and CRLF).
 fn save_fields(o: &Outcome) -> std::string::String {
     match o.tail {
-        crate::SaveTail::Bytes(len) => std::format!("{} {} ms {} bytes {}", o.name, o.note, o.ms, len),
-        crate::SaveTail::None => std::format!("{} {} ms {}", o.name, o.note, o.ms),
+        crate::SaveTail::Bytes(len) => std::format!("{} {} ms {} bytes {}", o.name, o.note.word(), o.ms, len),
+        crate::SaveTail::None => std::format!("{} {} ms {}", o.name, o.note.word(), o.ms),
     }
 }

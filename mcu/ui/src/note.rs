@@ -75,6 +75,64 @@ pub enum SettingsFallback {
     NoStore,
 }
 
+/// How a file action ended: a save, an export, a data log, a Gen > Type ARB<n> load. The one type between the crate that
+/// does it (files) and what shows it; the texts are here only: `Note::file_result` (note line), `word` (menu item box,
+/// DMM note line, console `SAVE` line).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FileResult {
+    Saved,
+    /// No free cluster or directory slot.
+    Full,
+    /// The name is taken by something that is never replaced (a directory, a read-only file, for a log any file).
+    Exists,
+    /// A read or write failed after the file was opened, or the directory could not be read.
+    WriteError,
+    /// The scope has no flash drive.
+    NoDrive,
+    /// The drive is there but holds no volume the scope can mount.
+    NotUsable,
+    /// Another save runs, or a PC held the drive too long.
+    Busy,
+    /// Nothing to load.
+    NoFile,
+    /// The file is no wave.
+    BadFile,
+    NoData,
+    /// Decode export: no done event list or no entry in it.
+    NoList,
+    ChannelOff,
+    /// The log ended because its file ran full (its rows are saved).
+    LogFull,
+    /// The log ended on a failed write: the file stays as it is.
+    LogStopped,
+    BadName,
+}
+
+impl FileResult {
+    /// The short word. Host scripts read it in the `SAVE` line.
+    #[inline(never)]
+    pub fn word(self) -> &'static str {
+        use crate::menu::slow_str;
+        match self {
+            FileResult::Saved => slow_str!("Saved"),
+            FileResult::Full => slow_str!("Full"),
+            FileResult::Exists => slow_str!("Exists"),
+            FileResult::WriteError => slow_str!("Error"),
+            FileResult::NoDrive => slow_str!("No drive"),
+            FileResult::NotUsable => slow_str!("Drive not usable"),
+            FileResult::Busy => slow_str!("Busy"),
+            FileResult::NoFile => slow_str!("No file"),
+            FileResult::BadFile => slow_str!("Bad file"),
+            FileResult::NoData => slow_str!("No data"),
+            FileResult::NoList => slow_str!("No list"),
+            FileResult::ChannelOff => slow_str!("CH off"),
+            FileResult::LogFull => slow_str!("Log full"),
+            FileResult::LogStopped => slow_str!("Log stopped"),
+            FileResult::BadName => slow_str!("Bad name"),
+        }
+    }
+}
+
 /// How the FPGA part of the update file ended at this start.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FpgaUpdate {
@@ -200,34 +258,28 @@ impl Note {
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("S{} is empty", slot + 1));
     }
 
-    /// A drive refusal of Setting Save / Call / a file save (the fw's "No drive").
-    #[inline(never)]
-    pub fn no_drive(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("No drive"));
-    }
-
     // ---- File save ----
 
-    /// A finished file save (`result` = the saver's short result): "Saved" -> "Saved WAVE3.CSV", "Full" -> "Full",
-    /// "No drive" -> "No drive", "Busy" -> "Busy - retry", "Error" -> "Write error - not saved", "Exists" ->
-    /// "<name> exists": a save that did not happen is an `Error`; "No file" (nothing to load) is a
-    /// `Hint`. Other results ("No data", ...) have no note text: false, the caller
-    /// keeps them in the item box.
+    /// The end of a file action on `name`: a file that was not saved is an `Error`, nothing to load a `Hint`. False = the
+    /// result has no note text: the caller keeps its `word` in the item box.
     #[inline(never)]
-    pub fn file_result(&mut self, now_ms: u32, result: &str, name: &str) -> bool {
-        match result {
-            "Saved" => self.put(now_ms, Tone::Info, Span::Timed, "", format_args!("Saved {name}")),
-            "Full" => self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("Full")),
-            "No drive" => self.no_drive(now_ms),
-            "Busy" => self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("Busy - retry")),
-            "Error" => self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("Write error - not saved")),
-            "Exists" => self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{name} exists")),
-            // Gen > Type ARB<n> with no ARB<n>.CSV (the previous shape keeps playing)
-            "No file" => self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("No file")),
-            // A file that cannot be read as a wave (the previous shape keeps playing)
-            "Bad file" => self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{name}: bad file")),
-            _ => return false,
-        }
+    pub fn file_result(&mut self, now_ms: u32, result: FileResult, name: &str) -> bool {
+        let tone = match result {
+            FileResult::Saved => Tone::Info,
+            FileResult::NoFile => Tone::Hint,
+            _ => Tone::Error,
+        };
+        let (before, name, after) = match result {
+            FileResult::Saved => ("Saved ", name, ""),
+            FileResult::Exists => ("", name, " exists"),
+            FileResult::BadFile => ("", name, ": bad file"),
+            FileResult::Busy => ("Busy - retry", "", ""),
+            FileResult::WriteError => ("Write error - not saved", "", ""),
+            FileResult::Full | FileResult::NoDrive | FileResult::NotUsable | FileResult::NoFile => (result.word(), "", ""),
+            FileResult::NoData | FileResult::NoList | FileResult::ChannelOff | FileResult::LogFull | FileResult::LogStopped
+            | FileResult::BadName => return false,
+        };
+        self.put(now_ms, tone, Span::Timed, "", format_args!("{before}{name}{after}"));
         true
     }
 

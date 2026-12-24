@@ -217,7 +217,7 @@ pub(crate) struct FileState {
     pub(crate) log: files::logger::Logger,
     /// The arbitrary-wave file load (Gen > Type ARB<n>: pass files.rs `arb_start` / `arb_step`).
     pub(crate) arb: files::arb::ArbLoad,
-    /// The running screenshot came from the Shot key (`shot_mark` / `shot_advance`: File no. advances on "Saved").
+    /// The running screenshot came from the Shot key (`shot_mark` / `shot_advance`: File no. advances on Saved).
     pub(in crate::pass) shot_from_key: bool,
 }
 

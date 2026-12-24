@@ -4,7 +4,7 @@
 extern crate std;
 use super::{ram, Ram};
 use crate::log::{LogPass, LogWriter, Push, LOG_CLUSTERS, PENDING};
-use crate::{Lend, NotLent, LEND_DEADLINE_MS, SECTOR};
+use crate::{FileResult, Lend, NotLent, LEND_DEADLINE_MS, SECTOR};
 use fat::{Sector, Volume};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -174,7 +174,7 @@ fn log_start_flush_stop_fsck_clean() {
     assert!(push(&mut w, &mut d, i, &mut log));
     assert!(w.stop());
     let before = d.writes.len();
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: "Saved", written: log.len() as u32 });
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Saved, written: log.len() as u32 });
     assert!(!w.active());
     // data cluster, then the directory, then the FAT
     let tail: Vec<u32> = d.writes[before..].iter().map(|w| w.0).collect();
@@ -205,7 +205,7 @@ fn log_cut_at_every_write_step_fsck() {
     }
     assert!(push(&mut w, &mut d, i, &mut log));
     assert!(w.stop());
-    assert!(matches!(w.poll(&mut d, 0), LogPass::End { note: "Saved", .. }));
+    assert!(matches!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Saved, .. }));
     let n = d.writes.len();
     let v = Volume::mount(&mut d.ram).unwrap();
     // the image after a cut following write k (k = 0: before the start's FAT write)
@@ -269,7 +269,7 @@ fn log_on_a_full_drive_notes_full_and_writes_nothing() {
     let before = d.ram.d.clone();
     let mut w = LogWriter::new();
     w.start("LOG1.CSV").unwrap();
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: "Full", written: 0 });
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Full, written: 0 });
     assert!(d.writes.is_empty() && d.ram.d == before);
     assert_eq!(w.push(b"x\r\n"), Push::Refused);
     fsck_clean("full", &d.ram.d);
@@ -292,7 +292,7 @@ fn log_takes_the_largest_free_run_and_ends_full() {
     }
     assert!(log.len() as u32 > 10 * SECTOR - 64 - PENDING as u32);
     assert!(w.stop());
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: "Saved", written: log.len() as u32 });
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Saved, written: log.len() as u32 });
     fsck_clean("run", &d.ram.d);
     assert_eq!(mtype(&d.ram.d, "LOG1.CSV"), log);
 }
@@ -311,7 +311,7 @@ fn log_host_change_ends_log_stopped() {
     v.remove(&mut d.ram, &mut s, "LOG1.CSV").unwrap();
     let before = d.ram.d.clone();
     assert!(push(&mut w, &mut d, 1, &mut log));
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: "Log stopped", written: row(0).len() as u32 });
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::LogStopped, written: row(0).len() as u32 });
     assert!(d.ram.d == before, "written after a failed re-check");
     fsck_clean("changed", &d.ram.d);
 }
@@ -334,7 +334,7 @@ fn log_lend_refused_for_the_deadline_ends_log_stopped() {
     d.ram.refuse = true;
     pending(&mut w, &mut d, 5000);
     pending(&mut w, &mut d, 5000 + LEND_DEADLINE_MS - 1);
-    assert_eq!(w.poll(&mut d, 5000 + LEND_DEADLINE_MS), LogPass::End { note: "Log stopped", written: row(0).len() as u32 });
+    assert_eq!(w.poll(&mut d, 5000 + LEND_DEADLINE_MS), LogPass::End { note: FileResult::LogStopped, written: row(0).len() as u32 });
     // the file stays full length, clean
     assert_eq!(super::file(&mut d.ram, "LOG1.CSV").unwrap().len() as u32, cap);
     fsck_clean("deadline", &d.ram.d);
@@ -345,7 +345,7 @@ fn log_lend_refused_for_the_deadline_ends_log_stopped() {
     d.ram.refuse = true;
     assert!(w.stop());
     pending(&mut w, &mut d, 0);
-    assert_eq!(w.poll(&mut d, LEND_DEADLINE_MS), LogPass::End { note: "Log stopped", written: 0 });
+    assert_eq!(w.poll(&mut d, LEND_DEADLINE_MS), LogPass::End { note: FileResult::LogStopped, written: 0 });
 }
 
 #[test]
@@ -355,7 +355,7 @@ fn log_stop_without_rows_leaves_an_empty_file() {
     let mut w = LogWriter::new();
     start(&mut w, &mut d);
     assert!(w.stop());
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: "Saved", written: 0 });
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Saved, written: 0 });
     let v = Volume::mount(&mut d.ram).unwrap();
     let e = v.lookup(&mut d.ram, "LOG1.CSV").unwrap().unwrap();
     assert_eq!((e.cluster, e.size), (0, 0));
@@ -367,15 +367,15 @@ fn log_stop_without_rows_leaves_an_empty_file() {
 fn log_start_requests() {
     let mut d = rec();
     let mut w = LogWriter::new();
-    assert_eq!(w.start("a long name.csv"), Err("Bad name"));
+    assert_eq!(w.start("a long name.csv"), Err(FileResult::BadName));
     start(&mut w, &mut d);
-    assert_eq!(w.start("LOG2.CSV"), Err("Busy"));
+    assert_eq!(w.start("LOG2.CSV"), Err(FileResult::Busy));
     assert!(w.stop());
-    assert!(matches!(w.poll(&mut d, 0), LogPass::End { note: "Saved", .. }));
+    assert!(matches!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Saved, .. }));
     // the name is taken now: Exists, nothing written
     let n = d.writes.len();
     w.start("LOG1.CSV").unwrap();
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: "Exists", written: 0 });
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Exists, written: 0 });
     assert_eq!(d.writes.len(), n);
     // a stop before the file exists: idle at once, nothing written
     w.start("LOG2.CSV").unwrap();
@@ -385,5 +385,5 @@ fn log_start_requests() {
     // no drive
     d.ram.present = false;
     w.start("LOG2.CSV").unwrap();
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: "No drive", written: 0 });
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::NoDrive, written: 0 });
 }

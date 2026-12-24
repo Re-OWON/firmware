@@ -107,7 +107,7 @@ fn a_whole_record_save_pops_each_written_sample_once() {
         let (mut d, mut io) = (ram(), CsvIo::new());
         let header = r.request(&mut io);
         let o = r.finish(&mut io, &mut d, 0);
-        assert_eq!(o.note, "Saved", "{}", r.what);
+        assert_eq!(o.note, FileResult::Saved, "{}", r.what);
         assert!(file(&mut d, "WAVE1.CSV").unwrap() == r.want(header), "{}: file text", r.what);
         popped.push((r.what, r.bus.pops));
         written.push((r.what, r.words));
@@ -250,7 +250,7 @@ fn course(i: usize, older: Older) -> Course {
         writes.push(d.writes);
         plain(pass)
     });
-    assert_eq!(s.outcome.note, "Saved", "{}", r.what);
+    assert_eq!(s.outcome.note, FileResult::Saved, "{}", r.what);
     let want = r.want(s.header);
     assert!((want.len() as u32) < bound, "{}: the file is cut in Close", r.what);
     let course = Course {
@@ -280,7 +280,7 @@ fn grid(c: &Course) -> Vec<usize> {
 /// The file `r` saved: its size, its chain, its text and the drive around it.
 fn assert_saved(r: &Held, d: &mut Ram, o: &Outcome, want: &[u8], free_before: u32, older_clusters: u32) {
     let what = std::format!("{}: {o:?}", r.what);
-    assert_eq!(o.note, "Saved", "{what}");
+    assert_eq!(o.note, FileResult::Saved, "{what}");
     assert!(matches!(o.tail, crate::SaveTail::Bytes(n) if n as usize == want.len()), "{what}: tail");
     let v = Volume::mount(d).unwrap();
     let e = v.lookup(d, NAME).unwrap().expect("the file");
@@ -293,7 +293,7 @@ fn assert_saved(r: &Held, d: &mut Ram, o: &Outcome, want: &[u8], free_before: u3
 }
 
 /// The save ended early: no WAVE1.CSV (the older one replaced is gone too), its clusters free, the take released once.
-fn assert_removed(r: &Held, d: &mut Ram, o: &Outcome, note: &str, free_before: u32, older_clusters: u32) {
+fn assert_removed(r: &Held, d: &mut Ram, o: &Outcome, note: FileResult, free_before: u32, older_clusters: u32) {
     let what = std::format!("{}: {o:?}", r.what);
     assert_eq!(o.note, note, "{what}");
     assert!(file(d, NAME).is_none(), "{what}: no file");
@@ -303,7 +303,7 @@ fn assert_removed(r: &Held, d: &mut Ram, o: &Outcome, note: &str, free_before: u
 }
 
 /// The drive as the save found it, and the take released once.
-fn assert_untouched(r: &Held, d: &Ram, o: &Outcome, note: &str, before: &[u8]) {
+fn assert_untouched(r: &Held, d: &Ram, o: &Outcome, note: FileResult, before: &[u8]) {
     let what = std::format!("{}: {o:?}", r.what);
     assert_eq!(o.note, note, "{what}");
     assert!(d.d == before, "{what}: the image is unchanged");
@@ -330,7 +330,7 @@ fn a_whole_record_save_leaves_the_file_of_its_text_length_and_a_clean_drive() {
 
 /// The record changes (or the save runs past its deadline) from pass `m` on: the save ends at once, except in Close,
 /// where its take is released and the finished file stays.
-fn early_end(late: impl Fn() -> RecordView, past: u32, note: &str) {
+fn early_end(late: impl Fn() -> RecordView, past: u32, note: FileResult) {
     for i in 0..RECORDS {
         for older in OLDER {
             let c = course(i, older);
@@ -359,12 +359,12 @@ fn early_end(late: impl Fn() -> RecordView, past: u32, note: &str) {
 
 #[test]
 fn a_changed_record_ends_the_save_with_no_file_in_every_step_but_close() {
-    early_end(|| RecordView { gen: 1, ..HELD }, 0, "No data");
+    early_end(|| RecordView { gen: 1, ..HELD }, 0, FileResult::NoData);
 }
 
 #[test]
 fn a_save_past_its_deadline_ends_busy_with_no_file_in_every_step_but_close() {
-    early_end(|| HELD, fpgamap::csv::SAVE_DEADLINE_MS, "Busy");
+    early_end(|| HELD, fpgamap::csv::SAVE_DEADLINE_MS, FileResult::Busy);
 }
 
 /// A RUN press (the record is not held, a new generation) in Close leaves the finished file.
@@ -404,9 +404,9 @@ fn a_lend_refused_for_its_deadline_ends_busy_with_no_file_in_every_step() {
                 });
                 let what = std::format!("{} {older:?} refused from lend {n} of {}", r.what, c.lends);
                 if n == 0 {
-                    assert_untouched(&r, &d, &s.outcome, "Busy", &before);
+                    assert_untouched(&r, &d, &s.outcome, FileResult::Busy, &before);
                 } else {
-                    assert_removed(&r, &mut d, &s.outcome, "Busy", free_before, older.clusters(c.bound));
+                    assert_removed(&r, &mut d, &s.outcome, FileResult::Busy, free_before, older.clusters(c.bound));
                 }
                 assert!(file(&mut d, NAME).is_none() == (n != 0 || older == Older::None), "{what}");
             }
@@ -429,7 +429,7 @@ fn a_write_error_in_the_cut_ends_the_save_with_no_file() {
                 }
                 plain(pass)
             });
-            assert_removed(&r, &mut d, &s.outcome, "Error", free_before, 0);
+            assert_removed(&r, &mut d, &s.outcome, FileResult::WriteError, free_before, 0);
         }
     }
 }
@@ -451,7 +451,7 @@ fn a_drive_too_full_for_the_bound_ends_full_with_the_image_unchanged() {
             assert_eq!(free_clusters(&mut d), left);
             let before = d.d.clone();
             let s = run_save(&mut r, &mut d, |pass, _, _, _| plain(pass));
-            assert_untouched(&r, &d, &s.outcome, "Full", &before);
+            assert_untouched(&r, &d, &s.outcome, FileResult::Full, &before);
         }
     }
 }

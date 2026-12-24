@@ -77,6 +77,29 @@ impl Missing {
     }
 }
 
+/// How a Save -> Reference ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefSaved {
+    /// Written and shown.
+    Shown,
+    /// No finished waveform of the running setup.
+    NoWave,
+    WriteError,
+    /// Not written, or written and not shown.
+    Missing(Missing),
+}
+
+impl RefSaved {
+    pub const fn text(self) -> &'static str {
+        match self {
+            RefSaved::Shown => "Saved",
+            RefSaved::NoWave => "No wave",
+            RefSaved::WriteError => "Write error",
+            RefSaved::Missing(why) => why.text(),
+        }
+    }
+}
+
 /// The shown REF slots: `mask` = the FPGA ref_show value the fw wrote last, `info` = the scales of each shown slot (None
 /// = not shown), `missing` = the last Display On that found nothing (slot, why) until the next REF change, a Target
 /// change or the menu bar leaving Save > Reference (the info line answers that Display press).

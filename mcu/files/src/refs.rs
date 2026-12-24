@@ -23,7 +23,7 @@ use fpgamap::refwave::{self, Info, Stale, COLS, SLOTS};
 use settings::nref::RefStore;
 use settings::Error;
 use ui::menu::{Menu, Setting, UserSettings};
-use ui::refs::{Band, Missing, RefMenuWrite, RefShown, BAND_SLOT};
+use ui::refs::{Band, Missing, RefMenuWrite, RefSaved, RefShown, BAND_SLOT};
 
 use crate::Lend;
 use fpgamap::readout::{Claim, Holder, ReadOut};
@@ -41,16 +41,16 @@ pub struct KeyEvent {
     pub menu: Option<RefMenuWrite>,
 }
 
-/// What `RefIo::poll_save` hands back when a Save ended: the menu note and the Display write when the slot was shown.
+/// What `RefIo::poll_save` hands back when a Save ended: how, and the Display write when the slot was shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SaveEnd {
-    pub note: &'static str,
+    pub note: RefSaved,
     pub menu: Option<RefMenuWrite>,
 }
 
 impl SaveEnd {
     /// A Save that ended without showing a slot (no menu write).
-    const fn note(note: &'static str) -> SaveEnd {
+    const fn note(note: RefSaved) -> SaveEnd {
         SaveEnd { note, menu: None }
     }
 }
@@ -421,7 +421,7 @@ impl RefIo {
     /// Every pass: a pending Save once no shadow run is in flight. Source = Shadow::spans[Source] of the
     /// newest finished run of the running setup (refused "No wave" when the channel is off, no acquisition runs or
     /// no run finished since the last setup change); one NREF.BIN cluster, then the Display On path of that slot.
-    /// Returns the menu note when the save ended (None = still waiting or none pending; Some: the caller redraws),
+    /// Returns how the save ended (None = still waiting or none pending; Some: the caller redraws),
     /// with the Display write when the saved slot was shown (the caller applies it).
     #[unsafe(link_section = ".text.slow.ref_poll_save")]
     #[inline(never)]
@@ -432,12 +432,12 @@ impl RefIo {
         if !scope_image(fpga) {
             // not this map's image: no REF layer to show the record on, so it is not written either
             // (the Display On path after a write would only end in "Read error")
-            return Some(SaveEnd::note(Missing::NoLayer.text()));
+            return Some(SaveEnd::note(RefSaved::Missing(Missing::NoLayer)));
         }
         let waited = ms.wrapping_sub(p.since_ms) >= SAVE_WAIT_MS;
         if shadow.active() {
             if waited {
-                return Some(SaveEnd::note("No wave"));
+                return Some(SaveEnd::note(RefSaved::NoWave));
             }
             self.save = Some(p);
             return None;
@@ -447,20 +447,20 @@ impl RefIo {
             s.ch[ch].on && shadow.finished().is_some_and(|setup| setup == *s)
         });
         let Some(s) = source else {
-            return Some(SaveEnd::note("No wave"));
+            return Some(SaveEnd::note(RefSaved::NoWave));
         };
         let probe = u.get([Setting::Ch1Probe, Setting::Ch2Probe][ch]); // the menu option (user::PROBE_FACTOR index)
         let info = Info { source: ch as u8, range: s.ch[ch].range, tb: s.tb, probe };
         let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
-            return Some(SaveEnd::note(unavailable.text()));
+            return Some(SaveEnd::note(RefSaved::Missing(unavailable)));
         };
         let slot = p.slot as usize;
         let written = drive.lend(|d, buf| {
             if !refwave::encode(&info, &shadow.spans()[ch], buf) {
-                return Err("No wave"); // a span out of the plot rows: never write a record a load rejects
+                return Err(RefSaved::NoWave); // a span out of the plot rows: never write a record a load rejects
             }
-            store.save_slot(d, buf, slot).map_err(|_| "Write error")
+            store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)
         }).ok();
         let mut menu = None;
         let note = match written {
@@ -468,13 +468,13 @@ impl RefIo {
                 self.save = Some(p); // a host transfer holds the buffer: next pass
                 return None;
             }
-            None => "USB busy",
+            None => RefSaved::Missing(Missing::UsbBusy),
             Some(Err(e)) => e,
             Some(Ok(())) => {
                 // The recall path shows it (Display On of this slot, read back from the file)
                 self.show_slot(slot, drive, fpga);
                 menu = Some(self.sync_menu(u));
-                if self.shown.info(slot).is_some() { "Saved" } else { "Read error" }
+                if self.shown.info(slot).is_some() { RefSaved::Shown } else { RefSaved::Missing(Missing::ReadError) }
             }
         };
         Some(SaveEnd { note, menu })

@@ -7,7 +7,7 @@ use fpgamap::regs::addr::REF_SHOW;
 use fpgamap::spans::{Span, SPAN_COLS};
 use fpgamap::user::{Setting, UserSettings};
 use ui::menu::{Event, Menu};
-use ui::refs::Missing;
+use ui::refs::{Missing, RefSaved};
 use ui::sweep::Redraw;
 
 
@@ -63,7 +63,7 @@ fn saved(d: &mut Ram, f: &mut RefBus, u: &mut UserSettings, slot: u8) -> RefIo {
     let setup = Setup::default();
     io.request_save(u, 0, readout());
     let end = io.poll_save(&run_of(&setup), Some(&setup), u, 10, d, f).expect("the save ended");
-    assert_eq!(end.note, "Saved");
+    assert_eq!(end.note, RefSaved::Shown);
     end.menu.expect("the saved slot is shown").apply(u);
     assert_eq!(io.shown().mask(), 1 << slot);
     io
@@ -252,7 +252,7 @@ fn assert_no_store_names(d: &mut Ram, writes_before_open: u32, text: &str, cause
     let setup = Setup::default();
     io.request_save(&u, 0, readout());
     let end = io.poll_save(&run_of(&setup), Some(&setup), &u, 10, d, &mut f).expect("the save ended");
-    assert_eq!((end.note, end.menu.is_none()), (text, true), "the Save item box");
+    assert_eq!((end.note.text(), end.menu.is_none()), (text, true), "the Save item box");
     assert_eq!(ref_fields(io.query(d)), std::format!("mask 0 ERR {text}"));
     assert_eq!(d.writes, writes_before_open, "open, Display On, Save and REF? wrote nothing");
     assert!(d.d == image, "the volume is byte for byte as found");
@@ -350,7 +350,7 @@ fn ref_lost_slot_is_named_and_a_save_into_it_shows_it_again() {
     let setup = Setup::default();
     io.request_save(&u, 0, readout());
     let end = io.poll_save(&run_of(&setup), Some(&setup), &u, 10, &mut d, &mut f).expect("the save ended");
-    assert_eq!(end.note, "Saved");
+    assert_eq!(end.note, RefSaved::Shown);
     end.menu.expect("the saved slot is shown").apply(&mut u);
     assert_eq!((io.shown().mask(), u.get(Setting::RefDisplay), io.shown().missing()), (1, 1, None));
 }

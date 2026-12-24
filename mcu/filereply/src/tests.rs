@@ -4,7 +4,7 @@ extern crate std;
 use super::*;
 use files::refs::{RefQuery, SlotInfo};
 use fpgamap::refwave::Stale;
-use files::{Outcome, SaveTail};
+use files::{FileResult, Outcome, SaveTail};
 
 fn text(a: console::Action) -> std::string::String {
     match a {
@@ -13,23 +13,24 @@ fn text(a: console::Action) -> std::string::String {
     }
 }
 
-fn save(name: &'static str, note: &'static str, ms: u32, tail: SaveTail) -> std::string::String {
+fn save(name: &'static str, note: FileResult, ms: u32, tail: SaveTail) -> std::string::String {
     text(file_reply(FileReply::Save(&Outcome { note, name, ms, tail })))
 }
 
 #[test]
 fn save_bytes_lines() {
-    assert_eq!(save("WAVE6.CSV", "Busy", 0, SaveTail::Bytes(0)), "SAVE WAVE6.CSV Busy ms 0 bytes 0\r\n");
-    assert_eq!(save("WAVE2.CSV", "Saved", 30, SaveTail::Bytes(3434)), "SAVE WAVE2.CSV Saved ms 30 bytes 3434\r\n");
-    assert_eq!(save("WAVE1.CSV", "No drive", 20, SaveTail::Bytes(0)), "SAVE WAVE1.CSV No drive ms 20 bytes 0\r\n");
-    assert_eq!(save("WAVE8.CSV", "CH off", 0, SaveTail::Bytes(u32::MAX)), "SAVE WAVE8.CSV CH off ms 0 bytes 4294967295\r\n");
+    assert_eq!(save("WAVE6.CSV", FileResult::Busy, 0, SaveTail::Bytes(0)), "SAVE WAVE6.CSV Busy ms 0 bytes 0\r\n");
+    assert_eq!(save("WAVE2.CSV", FileResult::Saved, 30, SaveTail::Bytes(3434)), "SAVE WAVE2.CSV Saved ms 30 bytes 3434\r\n");
+    assert_eq!(save("WAVE1.CSV", FileResult::NoDrive, 20, SaveTail::Bytes(0)), "SAVE WAVE1.CSV No drive ms 20 bytes 0\r\n");
+    assert_eq!(save("WAVE1.CSV", FileResult::NotUsable, 20, SaveTail::Bytes(0)), "SAVE WAVE1.CSV Drive not usable ms 20 bytes 0\r\n");
+    assert_eq!(save("WAVE8.CSV", FileResult::ChannelOff, 0, SaveTail::Bytes(u32::MAX)), "SAVE WAVE8.CSV CH off ms 0 bytes 4294967295\r\n");
 }
 
 #[test]
 fn save_screenshot_lines() {
-    assert_eq!(save("IMAGE7.BMP", "Saved", 490, SaveTail::None), "SAVE IMAGE7.BMP Saved ms 490\r\n");
-    assert_eq!(save("IMAGE7.BMP", "Error", 490, SaveTail::None), "SAVE IMAGE7.BMP Error ms 490\r\n");
-    assert_eq!(save("IMAGE3.BMP", "Busy", 3300, SaveTail::None), "SAVE IMAGE3.BMP Busy ms 3300\r\n");
+    assert_eq!(save("IMAGE7.BMP", FileResult::Saved, 490, SaveTail::None), "SAVE IMAGE7.BMP Saved ms 490\r\n");
+    assert_eq!(save("IMAGE7.BMP", FileResult::WriteError, 490, SaveTail::None), "SAVE IMAGE7.BMP Error ms 490\r\n");
+    assert_eq!(save("IMAGE3.BMP", FileResult::Busy, 3300, SaveTail::None), "SAVE IMAGE3.BMP Busy ms 3300\r\n");
 }
 
 fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Result<SlotInfo, Stale> {

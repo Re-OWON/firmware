@@ -56,7 +56,7 @@ fn export_writes_the_columns_and_the_peak_table() {
     assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 5).is_none());
     assert_eq!(io.percent(), Some(0));
     let o = run(&mut io, &mut d, &traces);
-    assert_eq!((o.note, o.name), ("Saved", NAME));
+    assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     assert!(io.idle() && io.percent().is_none());
     let l = lines(&mut d);
     assert!(l.iter().all(|x| x.len() == ROW && x.ends_with("\r\n")), "fixed width, CRLF ended");
@@ -91,15 +91,15 @@ fn both_lanes_and_refusals() {
     without(&mut d, NAME);
     assert!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &traces, 0).is_none());
     let busy = io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &traces, 1).unwrap();
-    assert_eq!((busy.note, busy.name), ("Busy", NAME));
-    assert_eq!(run(&mut io, &mut d, &traces).note, "Saved");
+    assert_eq!((busy.note, busy.name), (FileResult::Busy, NAME));
+    assert_eq!(run(&mut io, &mut d, &traces).note, FileResult::Saved);
     let l = lines(&mut d);
     assert_eq!(l[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");
     assert_eq!(l[1 + 200].trim().split(',').count(), 3);
-    assert_eq!(io.request(None, RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, "No data");
-    assert_eq!(io.request(Some(Fft { on: false, ..f }), RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, "No data");
-    assert_eq!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, "No data");
-    assert_eq!(io.request(Some(view()), RATE_MILLI, [true, false], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, "No data");
+    assert_eq!(io.request(None, RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, FileResult::NoData);
+    assert_eq!(io.request(Some(Fft { on: false, ..f }), RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, FileResult::NoData);
+    assert_eq!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, FileResult::NoData);
+    assert_eq!(io.request(Some(view()), RATE_MILLI, [true, false], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, FileResult::NoData);
 }
 
 /// A new FFT run while the file is written (the columns differ from the request's) ends the export "No data".
@@ -112,7 +112,7 @@ fn a_changed_trace_ends_the_export() {
     without(&mut d, NAME);
     assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 0).is_none());
     assert!(io.poll(&mut d, &traces, 1).is_none());
-    assert_eq!(run(&mut io, &mut d, &other).note, "No data");
+    assert_eq!(run(&mut io, &mut d, &other).note, FileResult::NoData);
     assert!(file(&mut d, NAME).is_none(), "the partial file is removed");
 }
 
@@ -126,7 +126,7 @@ fn dbv_unit_writes_dbv_levels() {
         let (mut d, mut io) = (ram(), FftCsvIo::new());
         without(&mut d, NAME);
         assert!(io.request(Some(f), RATE_MILLI, ch_on, off, &traces, 0).is_none());
-        assert_eq!(run(&mut io, &mut d, &traces).note, "Saved");
+        assert_eq!(run(&mut io, &mut d, &traces).note, FileResult::Saved);
         lines(&mut d)
     };
     let fs = export(both, [112, 52], [true, true]);

@@ -171,6 +171,11 @@ impl Saver {
         self.store.is_some()
     }
 
+    /// Why there is no store, the same reason as the boot note (`Opened::fallback`).
+    pub fn no_store(&self) -> ui::note::FileResult {
+        if self.opened == Opened::NoStore { ui::note::FileResult::NotUsable } else { ui::note::FileResult::NoDrive }
+    }
+
     pub fn seq(&self) -> u32 {
         self.store.map_or(0, |s| s.seq())
     }

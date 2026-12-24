@@ -51,7 +51,7 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     without(&mut d, NAME);
     assert!(io.request(&sw, &hold, 100).is_none());
     let o = export(&mut io, &mut d, &sw, &hold, 110);
-    assert_eq!((o.note, o.name), ("Saved", NAME));
+    assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     let f = file(&mut d, NAME).unwrap();
     assert_eq!(f.len(), 51 * ROW);
     let text = std::str::from_utf8(&f).unwrap();
@@ -80,24 +80,24 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     let (sw, hold) = swept(0, Some(20));
     assert_eq!(sw.done_points(), 20);
     assert!(io.request(&sw, &hold, 0).is_none());
-    assert_eq!(io.request(&sw, &hold, 1).unwrap().note, "Busy");
-    assert_eq!(export(&mut io, &mut d, &sw, &hold, 5).note, "Saved");
+    assert_eq!(io.request(&sw, &hold, 1).unwrap().note, FileResult::Busy);
+    assert_eq!(export(&mut io, &mut d, &sw, &hold, 5).note, FileResult::Saved);
     assert_eq!(file(&mut d, NAME).unwrap().len(), 21 * ROW);
     let (sw, hold) = swept(3, None);
     assert!(io.request(&sw, &hold, 100).is_none());
-    assert_eq!(export(&mut io, &mut d, &sw, &hold, 110).note, "Saved");
+    assert_eq!(export(&mut io, &mut d, &sw, &hold, 110).note, FileResult::Saved);
     assert_eq!(file(&mut d, NAME).unwrap().len(), 301 * ROW);
     assert!(std::str::from_utf8(&file(&mut d, NAME).unwrap()).unwrap().lines().last().unwrap().starts_with("  100000.000,"));
     // no sweep yet / running
     let (none, h0) = (Sweep::new(), Box::new(Hold::new()));
-    assert_eq!(io.request(&none, &h0, 200).unwrap().note, "No data");
+    assert_eq!(io.request(&none, &h0, 200).unwrap().note, FileResult::NoData);
     let mut running = Sweep::new();
     running.start([1, 2, 0], 0);
-    assert_eq!(io.request(&running, &hold, 201).unwrap().note, "No data");
+    assert_eq!(io.request(&running, &hold, 201).unwrap().note, FileResult::NoData);
     // a new Go while the export runs
     assert!(io.request(&sw, &hold, 300).is_none());
     assert!(io.poll(&mut d, &hold, &sw, 301).is_none());
-    assert_eq!(export(&mut io, &mut d, &running, &hold, 302).note, "No data");
+    assert_eq!(export(&mut io, &mut d, &running, &hold, 302).note, FileResult::NoData);
     assert!(io.idle() && io.percent().is_none());
 }
 
@@ -111,7 +111,7 @@ fn host_changes_mid_save(passes: usize, host: impl FnOnce(&mut Ram, u16)) {
     let (mut d, mut io) = (ram(), BodeCsvIo::new());
     without(&mut d, NAME);
     assert!(io.request(&sw0, &hold0, 0).is_none());
-    assert_eq!(export(&mut io, &mut d, &sw0, &hold0, 1).note, "Saved");
+    assert_eq!(export(&mut io, &mut d, &sw0, &hold0, 1).note, FileResult::Saved);
     let old = Volume::mount(&mut d).unwrap().lookup(&mut d, NAME).unwrap().unwrap().cluster;
     assert!(io.request(&sw, &hold, 100).is_none());
     for k in 0..passes {
@@ -120,7 +120,7 @@ fn host_changes_mid_save(passes: usize, host: impl FnOnce(&mut Ram, u16)) {
     host(&mut d, old);
     let image = d.d.clone();
     let o = export(&mut io, &mut d, &sw, &hold, 200);
-    assert_eq!((o.note, o.name), ("Error", NAME));
+    assert_eq!((o.note, o.name), (FileResult::WriteError, NAME));
     assert!(io.idle());
     assert!(d.d == image, "the save wrote to the host's drive");
 }
@@ -178,19 +178,19 @@ fn a_refused_request_leaves_the_running_export_as_it_was() {
     assert!(io.request(&sw, &hold, 100).is_none());
     assert!(io.poll(&mut d, &hold, &sw, 110).is_none());
     let r = io.request(&sw, &hold, 2_000).unwrap();
-    assert_eq!((r.note, r.name, r.ms), ("Busy", NAME, 0));
+    assert_eq!((r.note, r.name, r.ms), (FileResult::Busy, NAME, 0));
     assert!(io.poll(&mut d, &hold, &sw, 3_109).is_none());
     let o = io.poll(&mut d, &hold, &sw, 110 + LEND_DEADLINE_MS).unwrap();
-    assert_eq!((o.note, o.name, o.ms), ("Busy", NAME, 110 + LEND_DEADLINE_MS - 100), "the first request's start time");
+    assert_eq!((o.note, o.name, o.ms), (FileResult::Busy, NAME, 110 + LEND_DEADLINE_MS - 100), "the first request's start time");
     // the save deadline: a request just before it must not restart it
     let (mut d, mut io) = (ram(), BodeCsvIo::new());
     assert!(io.request(&sw, &hold, 100).is_none());
     assert!(io.poll(&mut d, &hold, &sw, 101).is_none());
     assert!(io.poll(&mut d, &hold, &sw, 102).is_none());
     let late = 100 + fpgamap::csv::SAVE_DEADLINE_MS;
-    assert_eq!(io.request(&sw, &hold, late - 1).unwrap().note, "Busy");
+    assert_eq!(io.request(&sw, &hold, late - 1).unwrap().note, FileResult::Busy);
     assert!(!io.idle());
     let o = io.poll(&mut d, &hold, &sw, late).expect("the save deadline of the first request");
-    assert_eq!((o.note, o.ms), ("Busy", fpgamap::csv::SAVE_DEADLINE_MS));
+    assert_eq!((o.note, o.ms), (FileResult::Busy, fpgamap::csv::SAVE_DEADLINE_MS));
     assert!(io.idle());
 }

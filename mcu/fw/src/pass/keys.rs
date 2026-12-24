@@ -362,7 +362,7 @@ pub(crate) fn restore_act(time: Time<'_>, store: Store<'_>, acq: &mut AcqState, 
             note_show(&mut ui.note, |n| n.table_restored(ms, state == settings::table::State::Equal));
         }
         Err(_) => note_show(&mut ui.note, |n| {
-            n.file_result(ms, "Busy", "");
+            n.file_result(ms, ui::note::FileResult::Busy, "");
         }),
     }
     ui.redraw.request();
@@ -505,7 +505,9 @@ pub(crate) fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: S
                 ui.menu.set_note(a, "Busy, retry"); // no fixed note text yet
                 ui.redraw.request();
             } else {
-                note_show(&mut ui.note, |n| n.no_drive(ms));
+                note_show(&mut ui.note, |n| {
+                    n.file_result(ms, files.saver.no_store(), "");
+                });
             }
             None
         }
@@ -516,7 +518,9 @@ pub(crate) fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: S
                 None
             }
             Err(settings_io::LoadError::NoDrive) => {
-                note_show(&mut ui.note, |n| n.no_drive(ms));
+                note_show(&mut ui.note, |n| {
+                    n.file_result(ms, files.saver.no_store(), "");
+                });
                 None
             }
             Err(e) => {
@@ -596,7 +600,7 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
                 acq.app.set_log_running(true);
                 "Logging"
             }
-            Some(Err(e)) => e,
+            Some(Err(e)) => e.word(),
             None => "No log here",
         }
     };
