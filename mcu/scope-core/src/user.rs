@@ -9,7 +9,7 @@ use crate::acq::{Slope, Sweep};
 use crate::channel::ChannelId;
 use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::fft::{MenuItem, MenuOptions, Source};
-use crate::focus::MenuChoices;
+use crate::focus::{AcqChoices, MenuChoices, RuntimeChoices};
 use crate::hold::HoldMode;
 use crate::serial_rows::ReadWrite;
 use crate::spans::LaneOwner;
@@ -679,8 +679,20 @@ impl UserSettings {
         crate::chan_math::ch_on_with_math(on, self.math() != 0)
     }
 
-    /// The acquisition choices: the values (`choices`), the serial trigger's rows, Invert, Segments
-    /// and Math (on = both channels on, the stream reads both lanes: chan_math::ch_on_with_math).
+    /// The menu's acquisition choices with the choices only this session holds; no FFT view.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold as `choices`
+    pub fn acq_choices(&self) -> AcqChoices {
+        let runtime = RuntimeChoices {
+            invert: [self.invert(0) == 1, self.invert(1) == 1],
+            segments: self.seg_choice(),
+            fft: None,
+        };
+        AcqChoices { menu: self.choices(), runtime }
+    }
+
+    /// The menu's acquisition choices: the values (`choices`), the serial trigger's rows and
+    /// Math (on = both channels on, the stream reads both lanes: chan_math::ch_on_with_math).
+    #[inline(never)] // `acq_choices` stays small beside it
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub fn choices(&self) -> MenuChoices {
         let (values, decode) = (&self.values, self.decode());
@@ -715,8 +727,6 @@ impl UserSettings {
             };
             c.trig_qual = c.trig_qual.with_serial(v, decode);
         }
-        c.invert = [self.invert(0) == 1, self.invert(1) == 1];
-        c.segments = self.seg_choice();
         if self.math() != 0 {
             c.on = crate::chan_math::ch_on_with_math(c.on, true); // `coerce_length` keeps 64K out of the values
         }

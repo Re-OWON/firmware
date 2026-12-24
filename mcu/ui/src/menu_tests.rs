@@ -950,10 +950,10 @@ fn acquisition_hires_choice_and_cycle() {
 #[test]
 fn acquisition_peak_choice_and_64k_cap() {
     let mut m = Menu::new();
-    assert!(!choices(&m.values()).mode.is_peak() && !choices(&m.values()).fft_on);
+    assert!(!choices(&m.values()).mode.is_peak() && m.user.acq_choices().runtime.fft.is_none());
     m.set(Setting::Acquisition, 1);
     assert!(choices(&m.values()).mode.is_peak(), "Acquisition 1 = Peak");
-    assert!(!choices(&m.values()).fft_on, "the menu has no FFT view");
+    assert!(m.user.acq_choices().runtime.fft.is_none(), "the menu has no FFT view");
     m.set(Setting::Ch2Switch, 1); // one channel: 64K would be offered with Sample
     m.key(Key::Hor, 0);
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| m.key(Key::F2, 10 * t)).collect();
@@ -1940,7 +1940,7 @@ fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     assert_eq!(m.key(Key::F3, 0), Event::Reapply, "re-apply");
     assert_eq!((m.user.invert(0), m.user.invert(1)), (0, 1));
     let mut s = fpgamap::start::Setup::default();
-    fpgamap::user::put_choices(&mut s, &m.user.choices());
+    fpgamap::user::put_choices(&mut s, &m.user.acq_choices());
     assert_eq!((s.ch[0].invert, s.ch[1].invert), (false, true));
     assert_eq!(m.values(), saved, "not in the saved record");
     m.key(Key::F3, 0);
@@ -3613,15 +3613,20 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     let want = [1, 2, 3, 4, 0].map(|v| Event::Set(Setting::AcqLowPass, v));
     assert_eq!(seen, want);
     m.set(Setting::AcqLowPass, 3);
+    use fpgamap::focus::{AcqChoices, MenuChoices, RuntimeChoices};
     let c = choices(&m.values());
     assert_eq!(c.lp, 3);
     // XY and the FFT view keep the filter (it sits before every view); the Setup carries it
     let mut s = fpgamap::start::Setup::default();
+    let c = AcqChoices { menu: c, runtime: RuntimeChoices::default() };
     fpgamap::user::put_choices(&mut s, &c);
     assert_eq!(s.lp(), 3);
     fpgamap::user::put_choices(
         &mut s,
-        &fpgamap::focus::MenuChoices { xy: true, fft_on: true, ..c },
+        &AcqChoices {
+            menu: MenuChoices { xy: true, ..c.menu },
+            runtime: RuntimeChoices { fft: Some(fpgamap::take::FftSize::K8), ..c.runtime },
+        },
     );
     assert_eq!((s.lp(), s.mode), (3, fpgamap::acq::AcqMode::Sample));
     assert_eq!(s.acq().regs().lp, 3);

@@ -588,7 +588,7 @@ pub(crate) mod tests {
         let scale =
             Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1, 1], zero_row: [0, 0], amp: [false; 2] };
         let f = crate::tests::image(|b| {
-            draw_stacked(b, &c, Kind::Time, &scale, Active::Both, false, None)
+            draw_stacked(b, &c, Kind::Time, &scale, Active::Both, false, None);
         });
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {

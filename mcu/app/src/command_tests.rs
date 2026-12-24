@@ -262,8 +262,8 @@ impl Unit {
             screen_available: true,
             stopped: self.app.acq_setup.is_some() && self.engine.stopped,
             means: NO_MEANS,
-            fft_on: mc.fft_on,
-            fft_size: mc.fft_size,
+            fft_on: mc.runtime.fft.is_some(),
+            fft_size: mc.runtime.fft.unwrap_or(fpgamap::take::FftSize::K8),
             depth_override: self.engine.depth(),
             seg: SegFacts {
                 count: self.engine.seg_count,
@@ -821,7 +821,7 @@ fn saved_record_loads_into_user_settings() {
 
     // the Setup's menu fields as the old boot derived them: put_choices + clamp_ranges on the saved Setup
     let mut old = back.current.setup;
-    fpgamap::user::put_choices(&mut old, &want.choices());
+    fpgamap::user::put_choices(&mut old, &want.acq_choices());
     crate::controls::clamp_ranges(&mut old, NO_MEANS);
     assert_eq!(*app.user(), old);
     assert_ne!(
@@ -2324,7 +2324,10 @@ fn reset_clears_invert_in_the_menu_choices() {
     u.scpi("*RST");
     assert!(!u.app.user.ch[0].invert);
     assert_eq!((u.app.settings.invert(0), u.app.settings.invert(1)), (0, 0));
-    assert_eq!(u.app.settings.choices().invert, [u.app.user.ch[0].invert, u.app.user.ch[1].invert]);
+    assert_eq!(
+        u.app.settings.acq_choices().runtime.invert,
+        [u.app.user.ch[0].invert, u.app.user.ch[1].invert]
+    );
 }
 
 /// A recall of a stored Setup (Invert is not in the record: Off) with Invert On: the menu choice ends Off with the Setup.
@@ -2335,7 +2338,7 @@ fn recall_clears_invert_in_the_menu_choices() {
     let mut s = u.app.user;
     s.ch[1].invert = false;
     let _ = u.app.apply(Command::Recall(s), &mut u.engine);
-    assert_eq!(u.app.settings.choices().invert, [false, false]);
+    assert_eq!(u.app.settings.acq_choices().runtime.invert, [false, false]);
 }
 
 /// A record the parser accepts with every calibration word the same in all ranges (the parser refuses a zeroed record):

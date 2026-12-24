@@ -191,7 +191,7 @@ impl App {
     /// The boot state: `settings` = the user's choices (loaded or default), `user` = the user Setup (loaded or default)
     /// with its menu-derived fields from `settings` (`put_choices`), nothing running, scope screen, no request.
     pub fn new(mut user: Setup, settings: UserSettings) -> App {
-        fpgamap::user::put_choices(&mut user, &settings.choices());
+        fpgamap::user::put_choices(&mut user, &settings.acq_choices());
         App {
             settings,
             user,

@@ -56,8 +56,8 @@ pub(crate) fn scpi_sync<'a>(
                 0
             },
         means: ac.engine.trig_means(),
-        fft_on: mc.fft_on,
-        fft_size: mc.fft_size,
+        fft_on: mc.runtime.fft.is_some(),
+        fft_size: mc.runtime.fft.unwrap_or(fpgamap::take::FftSize::K8),
         depth_override: shadow.depth(),
         seg: {
             let (count, index, time_clocks) =

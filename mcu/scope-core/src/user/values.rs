@@ -7,7 +7,7 @@ use super::{
 };
 use crate::channel::ChannelId;
 use crate::decode_menu::{self, DecodeOptions, PackedOptions};
-use crate::focus::{MenuChoices, coerce_depth, fft_depth};
+use crate::focus::{AcqChoices, coerce_depth, fft_depth};
 use crate::start::Setup;
 
 // The option indices of the items `choices` reads, in the order of each item's option list (the
@@ -49,8 +49,6 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             get(S::Ch1Bandwidth) == BANDWIDTH_20MHZ,
             get(S::Ch2Bandwidth) == BANDWIDTH_20MHZ,
         ],
-        // runtime only: UserSettings::choices sets it
-        invert: [false; 2],
         depth: match get(S::RecordLength) {
             LENGTH_8K => Depth::K8,
             LENGTH_32K => Depth::K32, // deep record (deep-depth review)
@@ -86,11 +84,6 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             ACQ_HIRES => crate::acq::AcqMode::HiRes,
             _ => crate::acq::AcqMode::Sample,
         },
-        // the fw sets it from the FFT view (main.rs menu_choices); the menu holds only its option
-        // bits
-        fft_on: false,
-        fft_size: crate::take::FftSize::K8, // the fw sets it with fft_on
-        segments: 0,                        // runtime only: UserSettings::choices sets it
     }
 }
 
@@ -196,22 +189,22 @@ pub fn saved_form(mut values: [u8; SETTINGS]) -> [u8; SETTINGS] {
     values
 }
 
-/// The menu choices into the acquisition Setup: the one place the Setup's menu fields come from
+/// The choices into the acquisition Setup: the one place the Setup's menu fields come from
 /// (the record depth is the FFT size while the FFT view is on; the menu's depth comes back when the
 /// view is off). Positions, levels and the timebase are untouched (app::controls::apply_menu clamps
 /// them after this).
-pub fn put_choices(s: &mut Setup, m: &MenuChoices) {
-    for c in 0..2 {
-        s.ch[c].on = m.on[c];
-        s.ch[c].coupling = m.coupling[c];
-        s.bw_limit[c] = m.bw_limit[c];
-        s.ch[c].invert = m.invert[c];
+pub fn put_choices(s: &mut Setup, c: &AcqChoices) {
+    let AcqChoices { menu: m, runtime } = c;
+    for ch in 0..2 {
+        s.ch[ch].on = m.on[ch];
+        s.ch[ch].coupling = m.coupling[ch];
+        s.bw_limit[ch] = m.bw_limit[ch];
+        s.ch[ch].invert = runtime.invert[ch];
     }
-    s.depth = if m.fft_on {
-        fft_depth(m.fft_size)
-    } else {
+    s.depth = match runtime.fft {
+        Some(size) => fft_depth(size),
         // the menu layers coerce their value first; a guard for any other path
-        coerce_depth(m.on, m.depth, m.mode.is_peak())
+        None => coerce_depth(m.on, m.depth, m.mode.is_peak()),
     };
     s.trig_source = m.trig_source;
     s.slope = m.slope;
@@ -221,7 +214,7 @@ pub fn put_choices(s: &mut Setup, m: &MenuChoices) {
     s.xy = m.xy;
     // XY plots the whole record and the FFT view transforms it, both as samples: Sample acquisition
     // Peak and HiRes are Sample for those views too
-    s.mode = if m.xy || m.fft_on { crate::acq::AcqMode::Sample } else { m.mode };
-    s.set_segments(m.segments);
+    s.mode = if m.xy || runtime.fft.is_some() { crate::acq::AcqMode::Sample } else { m.mode };
+    s.set_segments(runtime.segments);
     s.set_lp(m.lp); // the low-pass sits before every view: XY and FFT keep it
 }
