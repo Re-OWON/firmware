@@ -2,6 +2,13 @@
 //! list.
 use super::*;
 
+// The refusal note says the limit: it must follow `SHOWN_MAX` (the model's limit and the drawn one are the same 6).
+const MAX_NOTE: &str = "Max 6";
+const _: () = assert!(
+    crate::measure_view::SHOWN_MAX == 6 && fpgamap::user::SHOWN_MAX == 6,
+    "the \"Max 6\" note names SHOWN_MAX"
+);
+
 /// The event list act of an arrow key while the list is shown (decode and List on): None = not a
 /// list key.
 pub(super) fn list_act(u: &UserSettings, key: Key) -> Option<Act> {
@@ -34,7 +41,7 @@ impl Menu {
     /// A key while the Type list popup is open: Up / Down move the highlight, the list's F key
     /// checks the highlighted type and moves to the next one, Return closes the popup only; any
     /// other key closes it and acts (None: the caller handles the key as without a popup). The
-    /// first check sets Measure On; a 7th check is refused with the "Max 6" note.
+    /// first check sets Measure On; a 7th check is refused with the "Max 6" note (the assert below keeps text and limit).
     #[inline(never)]
     pub(super) fn list_key(
         &mut self,
@@ -83,7 +90,7 @@ impl Menu {
                 event = Event::Set(Setting::MeasureOn, 1);
             }
         } else {
-            self.set_note(Act::MeasureTypes, "Max 6");
+            self.set_note(Act::MeasureTypes, MAX_NOTE);
             return Some(Event::Redraw);
         }
         self.type_at = (at + 1) % n;

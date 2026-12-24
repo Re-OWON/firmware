@@ -4,6 +4,8 @@ use super::*;
 use fpgamap::chan_math::LaneOwner;
 
 const MENU_TIME_MS: [u32; 5] = [5_000, 10_000, 20_000, 30_000, 60_000];
+// One time per option of the "Menu time" item (`Menu::tick` clamps an index past them).
+const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.len());
 
 /// A confirming second press counts only this long after the first (key bounce / a nervous double tap
 /// must not turn one press into arm + confirm; the keypad debounce is ~9 ms).
@@ -539,7 +541,7 @@ impl Menu {
                 }
             }
             Field::Show => {
-                let next = step(u.show(), 4);
+                let next = step(u.show(), defs::SHOW_TEXT.len() as u8);
                 u.set_show(next);
                 Event::Set(Setting::MeasureOn, u8::from(next != 0))
             }
