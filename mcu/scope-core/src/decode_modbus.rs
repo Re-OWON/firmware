@@ -4,9 +4,8 @@
 //!
 //! The bytes are the UART's (`decode_uart::ByteSampler`, shared) at the Baud and Parity items, 8 data bits, 1 stop bit.
 //! A frame is the bytes between two silences of at least max(`SILENCE_BITS_X2` / 2 bit times (38.5 = 3.5 characters of
-//! 11 bits), `SILENCE_MIN_US`) on the line (the line standard fixes t3.5 at 1.75 ms and t1.5 at 750 us above 19200 Bd;
-//! the 750 us floor keeps a frame whole through the gap the standard allows inside it, and a quick reply 1 ms after a
-//! request still starts a new frame):
+//! 11 bits), `SILENCE_MIN_US`) on the line (the line standard fixes this time t3.5 at 1.75 ms above 19200 Bd). Silence is
+//! an idle (high) line: a line held low starts it anew.
 //! station address, function code, data, CRC-16 (poly 0xA001, init 0xFFFF, low byte first). The frame has no length
 //! field the decoder could use: every byte is listed as data, and when the silence ends the frame its last two bytes are
 //! folded into the one `Check` entry (the list's `pop`): the CRC shows when its silence has been seen. A running CRC over
@@ -26,9 +25,8 @@ use crate::meas_stream::Sample;
 /// Silence that separates two frames, in bit times x 2 (3.5 characters of 11 bits = 38.5 bits).
 pub const SILENCE_BITS_X2: u64 = 77;
 
-/// Floor of the frame-end silence, us: the standard's t1.5 (inter-character gap limit above 19200 Bd; below it 38.5
-/// bit times are longer anyway, 4 ms at 9600 Bd).
-pub const SILENCE_MIN_US: u64 = 750;
+/// Floor of the frame-end silence, us: the standard's fixed t3.5 above 19200 Bd (up to there 38.5 bit times are longer).
+pub const SILENCE_MIN_US: u64 = 1750;
 
 /// CRC-16/MODBUS of `bytes` on top of `crc` (init 0xFFFF).
 pub const fn crc16(mut crc: u16, bytes: &[u8]) -> u16 {
@@ -62,7 +60,8 @@ pub struct Modbus {
     s: ByteSampler,
     /// Samples of silence that end a frame (max of 38.5 bit times and `SILENCE_MIN_US`), computed once in `new`.
     silence_samples: u32,
-    /// Last sample of the last byte (or sample 0): the silence counts from here while the line is idle.
+    /// Last sample of the last byte, or of the low line that follows its low stop bit (or sample 0): the silence counts
+    /// from here.
     quiet_from: u32,
     /// CRC of every byte of the frame so far (address through the last byte): 0 once the received CRC is in.
     crc: u16,
@@ -107,6 +106,8 @@ impl Modbus {
             if let Some(f) = frame {
                 self.quiet_from = f.end;
                 self.byte(list, f);
+            } else if !self.s.in_frame() && self.s.level() == Some(false) {
+                self.quiet_from = self.quiet_from.max(idx);
             } else if !self.s.in_frame()
                 && self.st != St::Ready
                 && idx.saturating_sub(self.quiet_from) >= self.silence_samples
@@ -337,21 +338,44 @@ mod tests {
     }
 
     #[test]
-    fn frame_end_silence_is_38_5_bits_but_at_least_750_us() {
-        // 115200 Bd: 1 bit = 8.68 us, 38.5 bits = 334 us < 750 us. 700 us = 80.6 bits stays inside the frame (the
-        // standard's t1.5 = 750 us may lie between two bytes), 1.75 ms = 201.6 bits ends it.
-        assert_eq!(devices(115_200, 80), vec![2], "700 us: one frame (the second frame's bytes belong to it)");
+    fn frame_end_silence_is_38_5_bits_but_at_least_1750_us() {
+        // 115200 Bd: 1 bit = 8.68 us, 38.5 bits = 334 us; 1 ms = 115 bits, 1.75 ms = 201.6 bits
+        assert_eq!(devices(115_200, 115), vec![2], "1 ms: one frame (the second frame's bytes belong to it)");
         assert_eq!(devices(115_200, 202), vec![2, 3], "1.75 ms: two frames");
-        // 9600 Bd: 38.5 bits = 4.01 ms (the floor is not reached): the old limit
+        // 9600 Bd: 38.5 bits = 4.01 ms, over the floor
         assert_eq!(devices(9600, 36), vec![2]);
         assert_eq!(devices(9600, 40), vec![2, 3]);
+    }
+
+    #[test]
+    fn low_line_is_no_silence() {
+        // low from the record's start (a released or broken line), then bytes with no idle line before them: the bytes
+        // may be the middle of a frame, so nothing is listed until the first real silence
+        let mut bits = vec![false; 200];
+        bits.push(true);
+        frame(&mut bits, &[0x02, 0x04, 0x00, 0x08], 60);
+        assert_eq!(vals(&run(&bits, 64)), vec![]);
+        frame(&mut bits, &[0x03, 0x01], 60);
+        assert_eq!(run(&bits, 64).iter().filter(|e| e.kind == Kind::Device).map(|e| e.value).collect::<Vec<_>>(), vec![3]);
+        // low after a frame whose silence was not complete: the frame does not end while the line is low, and its Check
+        // ends with the low line (its last byte is a break)
+        let mut bits = vec![true; 50];
+        frame(&mut bits, &[0x02, 0x04, 0x00, 0x08], 0);
+        bits.extend(vec![false; 200]);
+        let end = bits.len() * SPB;
+        assert!(run(&bits, 64).iter().all(|e| e.kind != Kind::Check));
+        bits.extend(vec![true; 60]);
+        let e = run(&bits, 64);
+        let check = e.last().unwrap();
+        assert_eq!((check.kind, check.fault), (Kind::Check, Fault::Framing));
+        assert!(check.end().abs_diff(end as u32) <= 1, "{} {end}", check.end());
     }
 
     #[test]
     fn silence_samples_computed_once() {
         let th = Threshold { lo2: -20, hi2: 20 };
         let m = |baud: u32, rate: u32| Modbus::new(baud, Parity::Even, rate, th).unwrap().silence_samples;
-        assert_eq!(m(115_200, 921_600), 692, "750 us at 921.6 kSa/s = 691.2, rounded up");
+        assert_eq!(m(115_200, 921_600), 1613, "1.75 ms at 921.6 kSa/s = 1612.8, rounded up");
         assert_eq!(m(9600, 76_800), 308, "38.5 bits x 8 samples");
     }
 
