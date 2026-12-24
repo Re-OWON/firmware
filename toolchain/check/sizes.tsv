@@ -12,7 +12,6 @@ params	fpga/verify/trigger/ref_model.py	bound_vec	8
 params	fpga/verify/trigger/ref_model.py	literal	10
 params	fpga/verify/trigger/ref_model.py	pair	8
 params	mcu/app/src/shadow_loop.rs	compute_again	8
-params	mcu/files/src/csv.rs	request	9
 params	mcu/files/src/tests/csv_record.rs	held	8
 params	mcu/fpga-model/src/trigger.rs	from_rows	8
 params	mcu/fpgamap/src/glass/display.rs	capture_compare	8
@@ -81,7 +80,6 @@ fnlines	fpga/verify/v3stim/truth.py	none_rows	117
 fnlines	mcu/app/src/command.rs	apply_inner	167
 fnlines	mcu/app/src/command.rs	key_after_menu	111
 fnlines	mcu/app/src/loop_runner_tests.rs	compute_in_ready_waits_shortens_the_cycle	106
-fnlines	mcu/app/src/scpi_tree/dec_tests.rs	setters	150
 fnlines	mcu/boot/src/tests_garbage.rs	update_package_mutated_and_random	143
 fnlines	mcu/console/src/parse.rs	build	373
 fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	935
@@ -89,7 +87,6 @@ fnlines	mcu/console/src/tests.rs	replies_fit_a_line	122
 fnlines	mcu/dmm/src/lib.rs	decode	104
 fnlines	mcu/fat/src/tests_clusters.rs	works	102
 fnlines	mcu/fat/src/tests_garbage_journal.rs	journal_replay_mutated_and_random	187
-fnlines	mcu/files/src/lib.rs	poll	125
 fnlines	mcu/fpga-model/src/trigger.rs	clock	139
 fnlines	mcu/fpgamap/src/csv.rs	cut_deep_record_exports_written_rows_only	159
 fnlines	mcu/fpgamap/src/shadow/mod.rs	start	162
@@ -133,7 +130,7 @@ fnlines	mcu/ui/src/fresh_look/dmm_page_tests.rs	slot_fit_list	168
 fnlines	mcu/ui/src/fresh_look/gen_page_tests.rs	slot_fit_list	247
 fnlines	mcu/ui/src/fresh_look/menu_bar_tests.rs	slot_fit_list_has_no_overflow	125
 fnlines	mcu/ui/src/menu/draw.rs	view	140
-fnlines	mcu/ui/src/menu/state.rs	field_step	129
+fnlines	mcu/ui/src/menu/state.rs	field_step	128
 fnlines	mcu/ui/src/menu/state.rs	key	176
 fnlines	mcu/ui/src/menu_tests.rs	every_shown_item_changes_a_console_readable_setting	140
 fnlines	mcu/ui/src/note_tests.rs	tone_table_every_put_site	187
@@ -167,7 +164,6 @@ filelines	fpga/verify/v3stim/truth.py	-	1851
 filelines	fpga/verify/v3stim/truth_selftest.py	-	829
 filelines	mcu/app/src/command.rs	-	1071
 filelines	mcu/console/src/lib.rs	-	894
-filelines	mcu/fat/src/lib.rs	-	1054
 filelines	mcu/fpgamap/src/shadow/mod.rs	-	934
 filelines	mcu/host/src/main.rs	-	1812
 filelines	mcu/scope-core/src/acq.rs	-	890
@@ -177,10 +173,9 @@ filelines	mcu/scope-core/src/hold.rs	-	811
 filelines	mcu/scope-core/src/meas_stream.rs	-	881
 filelines	mcu/scope-core/src/selfcal.rs	-	1069
 filelines	mcu/scope-core/src/take.rs	-	1090
-filelines	mcu/scope-core/src/user.rs	-	904
-filelines	mcu/settings/src/lib.rs	-	957
+filelines	mcu/scope-core/src/user.rs	-	903
 filelines	mcu/ui/src/gen_screen.rs	-	1170
-filelines	mcu/ui/src/menu/state.rs	-	974
+filelines	mcu/ui/src/menu/state.rs	-	973
 filelines	mcu/ui/src/screen.rs	-	945
 filelines	toolchain/bitstream/eg4_netlist.py	-	810
 filelines	toolchain/flash/boot_own_emu.py	-	1128
