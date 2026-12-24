@@ -1,4 +1,5 @@
-//! Reference waveforms R1 to R4 (Save -> Reference): the fw glue of Save -> Reference. Record +
+//! Reference waveforms R1 to R4 (Save -> Reference), host-testable: the slots' state machine over a
+//! lent drive and an FPGA bus, no hardware access of its own. Record +
 //! upload = fpgamap::refwave, the file SYSTEM/NREF.BIN = settings::nref, the shown state =
 //! scope_core::ref_shown (`RefIo::shown`, read by draw_screen), its FPGA-writing changes =
 //! `ShownWrite`.

@@ -75,6 +75,10 @@ impl Dec {
             return 0;
         }
         let sh = i32::from(self.e) - t;
+        // `scaling` takes t from the larger exponent, so sh <= FIXED_DIGITS - DIGITS = 5 for every
+        // value of the file (m < 10^9, |mag| < 10^14); the `min` only keeps a value outside the
+        // file in range. The number of values (more than 8192 too) is `Count`'s, not the scale's.
+        debug_assert!(sh <= FIXED_DIGITS - i32::from(DIGITS));
         let mag = if sh >= 0 {
             i64::from(self.m) * 10i64.pow(sh.min(5) as u32)
         } else if sh < -9 {
@@ -347,11 +351,11 @@ impl Feed {
         if self.j >= count.n {
             return false;
         }
-        let c = code(v, scale);
+        let mut c = None;
         while usize::from(self.i) < TABLE_LEN
             && u32::from(self.i) * count.n / TABLE_LEN as u32 == self.j
         {
-            sink(usize::from(self.i), c);
+            sink(usize::from(self.i), *c.get_or_insert_with(|| code(v, scale)));
             self.i += 1;
         }
         self.j += 1;
@@ -364,6 +368,7 @@ impl Feed {
 }
 
 /// The virtual table samples of a whole text in memory, in order (host tests, the oracle comparison); Err = Bad file.
+#[cfg(test)]
 pub fn samples_of(text: &[u8], mut sink: impl FnMut(usize, u16)) -> Result<(), FileResult> {
     let mut count = Count::default();
     Parser::new().run(text, true, |v| {
@@ -643,8 +648,8 @@ impl ArbLoad {
     }
 }
 
-/// What the generator write (fw `Acquire::set_gen`, called from a key / SCPI / console handler, which have no
-/// drive) hands to the main-loop pass (which has it): a file slot to load and / or "the table was written again". Plus
+/// What a generator write (made by a key, SCPI or console handler: they have no drive) hands to the
+/// main-loop pass (which has it): a file slot to load and / or "the table was written again". Plus
 /// the mirror of `ArbLoad::active` the handlers read (`running`, for the Busy refusal). One byte: bits 0..3 the slot
 /// asked for (0 = none), bit 4 touched, bit 5 running, bit 6 a built-in table to render, bit 7 stale (`Take::stale`).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
