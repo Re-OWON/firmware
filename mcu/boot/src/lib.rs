@@ -44,6 +44,10 @@ pub struct FlashFault;
 
 /// The user drive, read only: there is no write in this trait, so the update path cannot change the drive.
 pub trait Source {
+    #[expect(
+        clippy::result_unit_err,
+        reason = "the only failure is 'not accepted / read failed'; the caller reacts the same for every cause, so an error type would add code and no information"
+    )]
     fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()>;
 }
 

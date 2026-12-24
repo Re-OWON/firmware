@@ -32,7 +32,7 @@ pub struct Si {
 /// group `c.lo` with `digits - 1` decimals ("0.00pV"); a caller with another zero text checks for 0 first.
 pub fn si_split(v: i64, base_exp: i32, c: Cut) -> Si {
     let a = v.unsigned_abs();
-    let lead = if a == 0 { 3 * c.lo as i32 } else { base_exp + a.ilog10() as i32 };
+    let lead = if a == 0 { 3 * i32::from(c.lo) } else { base_exp + a.ilog10() as i32 };
     let s = cut_at(a, base_exp, lead, c);
     // half-up rounding can carry into one more digit (999.6m -> 1000m): cut again one exponent up (1.00)
     let s = if s.1 { cut_at(a, base_exp, lead + 1, c) } else { s };
@@ -41,11 +41,11 @@ pub fn si_split(v: i64, base_exp: i32, c: Cut) -> Si {
 
 /// One cut with the leading digit at exponent `lead`; the flag = rounding carried into one more digit.
 fn cut_at(a: u64, base_exp: i32, lead: i32, c: Cut) -> (Si, bool) {
-    let group = lead.div_euclid(3).clamp(c.lo as i32, c.hi as i32);
+    let group = lead.div_euclid(3).clamp(i32::from(c.lo), i32::from(c.hi));
     let int_digits = (lead - 3 * group + 1).max(1) as u32;
-    let digits = c.digits as u32;
+    let digits = u32::from(c.digits);
     let (keep, decimals) = if c.full_int > 0 {
-        let decimals = digits.saturating_sub(int_digits.min(c.full_int as u32));
+        let decimals = digits.saturating_sub(int_digits.min(u32::from(c.full_int)));
         (int_digits + decimals, decimals)
     } else {
         (digits, digits.saturating_sub(int_digits))
@@ -56,7 +56,7 @@ fn cut_at(a: u64, base_exp: i32, lead: i32, c: Cut) -> (Si, bool) {
         10u64.checked_pow(shift as u32).map_or(u64::MAX, |p| a.saturating_mul(p))
     } else {
         match 10u64.checked_pow(shift.unsigned_abs()) {
-            Some(p) => a / p + (c.round && a % p >= p - p / 2) as u64,
+            Some(p) => a / p + u64::from(c.round && a % p >= p - p / 2),
             None => 0,
         }
     };

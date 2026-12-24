@@ -99,8 +99,8 @@ impl LowBattery {
         if self.count < WINDOW {
             return None;
         }
-        let sum: u64 = self.readings.iter().map(|&r| r as u64).sum();
-        Some((sum * 1000 / (WINDOW as u64 * READING_HIGH_PERMILLE as u64)) as u32)
+        let sum: u64 = self.readings.iter().map(|&r| u64::from(r)).sum();
+        Some((sum * 1000 / (WINDOW as u64 * u64::from(READING_HIGH_PERMILLE))) as u32)
     }
 
     /// One poll: `reading_mv` = the ADC battery reading (None = no reading).

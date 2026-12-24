@@ -15,6 +15,10 @@ impl Crc {
         Crc { state: None }
     }
 
+    #[expect(
+        clippy::chunks_exact_to_as_chunks,
+        reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
+    )]
     pub fn feed(&mut self, chip: &mut impl Chip, bytes: &[u8]) {
         let words = bytes.chunks_exact(4);
         let tail = words.remainder();

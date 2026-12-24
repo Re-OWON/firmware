@@ -14,3 +14,6 @@ ui = { path = "../ui" }
 
 [dev-dependencies]
 fpga-model = { path = "../fpga-model" }
+
+[lints]
+workspace = true

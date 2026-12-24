@@ -42,12 +42,12 @@ pub fn csv_entry(
         &e,
         if format == decode_menu::Format::Ascii { decode_menu::Format::Hex } else { format },
     );
-    decode_table::csv_row(w, number, &e, trig_sample, sample_rate as u64 * 1000, data.as_str())
+    decode_table::csv_row(w, number, &e, trig_sample, u64::from(sample_rate) * 1000, data.as_str())
 }
 
 /// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
 pub const ROWS: usize = 8;
-const _: () = assert!(MAX_ENTRIES % ROWS == 0);
+const _: () = assert!(MAX_ENTRIES.is_multiple_of(ROWS));
 
 /// The table panel (outline included).
 pub const PANEL: Area =
@@ -98,7 +98,7 @@ pub fn view<'a>(
         page,
         slow,
         trig_sample,
-        rate_milli_sps: page.map_or(1, |p| p.sample_rate as u64 * 1000),
+        rate_milli_sps: page.map_or(1, |p| u64::from(p.sample_rate) * 1000),
     })
 }
 
@@ -121,14 +121,14 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
     if let Some(p) = v.page {
         // "12/873  Page 1/14" (0 entries: "0/0  Page 1/1"), right-aligned
         let total = p.total;
-        let sel = if total == 0 { 0 } else { v.cursor.sel as u64 + 1 };
+        let sel = if total == 0 { 0 } else { u64::from(v.cursor.sel) + 1 };
         let _ = crate::text::write_dec(&mut t, sel, 0);
         let _ = core::fmt::Write::write_char(&mut t, '/');
-        let _ = crate::text::write_dec(&mut t, total as u64, 0);
+        let _ = crate::text::write_dec(&mut t, u64::from(total), 0);
         let _ = core::fmt::Write::write_str(&mut t, "  Page ");
-        let _ = crate::text::write_dec(&mut t, v.cursor.page() as u64 + 1, 0);
+        let _ = crate::text::write_dec(&mut t, u64::from(v.cursor.page()) + 1, 0);
         let _ = core::fmt::Write::write_char(&mut t, '/');
-        let _ = crate::text::write_dec(&mut t, p.pages().min(decode_table::PAGES) as u64, 0);
+        let _ = crate::text::write_dec(&mut t, u64::from(p.pages().min(decode_table::PAGES)), 0);
         text(
             f,
             t.as_str(),
@@ -162,7 +162,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
     for r in 0..ROWS as u16 {
         let n = top + r;
         let Some(e) = (Cursor { sel: n }).entry(p.first, p.entries) else { break };
-        let y = ROW0_TOP + r as i32 * CELL_H;
+        let y = ROW0_TOP + i32::from(r) * CELL_H;
         let selected = n == v.cursor.sel;
         let faulty = e.fault != Fault::None;
         if selected {
@@ -178,7 +178,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
             (false, false) => Code::WHITE,
         };
         let mut t = Text24::new();
-        let _ = crate::text::write_dec(&mut t, n as u64 + 1, 0);
+        let _ = crate::text::write_dec(&mut t, u64::from(n) + 1, 0);
         text(f, t.as_str(), X_NUM, y + BASE, ink);
         let mut t = Text24::new();
         let ps = decode_table::time_ps(p.offset + e.start, v.trig_sample, v.rate_milli_sps);

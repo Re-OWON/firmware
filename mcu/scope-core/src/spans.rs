@@ -74,7 +74,8 @@ pub type Frame = [[Span; SPAN_COLS]; 2];
 impl ChanY {
     /// Screen row of sample code `s` (`>>` on i32 = the RTL's arithmetic >>> 10).
     pub fn y(&self, s: i8) -> i8 {
-        let v = (((s as i32 + self.off as i32) * self.scale as i32) >> 10) + self.pos as i32;
+        let v = (((i32::from(s) + i32::from(self.off)) * i32::from(self.scale)) >> 10)
+            + i32::from(self.pos);
         v.clamp(Y_BOTTOM, Y_TOP) as i8
     }
 }
@@ -201,7 +202,7 @@ impl<'a> ColumnSpans<'a> {
     /// The position after the points pushed so far (a window of <= u16::MAX points).
     pub fn pos(&self) -> ColumnPos {
         debug_assert!(
-            self.npts <= u16::MAX as u32 && self.pend.is_none_or(|(c, _)| c + 1 == self.col),
+            self.npts <= u32::from(u16::MAX) && self.pend.is_none_or(|(c, _)| c + 1 == self.col),
             "{} {:?}",
             self.npts,
             self.pend
@@ -220,7 +221,7 @@ impl<'a> ColumnSpans<'a> {
 
     /// Continues at `pos` (`pos` of the same window's earlier part; after `kept` + `tail` with its arguments).
     pub fn at(mut self, pos: ColumnPos) -> Self {
-        (self.acc, self.n, self.col) = (pos.acc as u32, pos.n as u32, pos.col as usize);
+        (self.acc, self.n, self.col) = (u32::from(pos.acc), u32::from(pos.n), pos.col as usize);
         (self.top, self.bottom, self.y_prev, self.open) =
             (pos.top, pos.bottom, pos.y_prev, pos.open);
         self.pend = pos.pend.map(|s| (self.col.wrapping_sub(1), s));
@@ -235,7 +236,7 @@ impl<'a> ColumnSpans<'a> {
 
     /// Next window point (sample code as popped). Points beyond `npts` are ignored (the RTL's points_left).
     pub fn push(&mut self, code: i8) {
-        self.push_inline(code)
+        self.push_inline(code);
     }
 
     /// `push` inlined into the caller (fpgamap spans::display_math draws 2-3 lanes per popped index;
@@ -333,7 +334,7 @@ mod tests {
     ) -> [Span; SPAN_COLS] {
         let (npts, ncol) = (c.len(), x1 - x0 + 1);
         let col_of = |n: usize| if npts >= ncol { n * ncol / npts } else { n };
-        let ys: Vec<i32> = c.iter().map(|&v| y.y(v) as i32).collect();
+        let ys: Vec<i32> = c.iter().map(|&v| i32::from(y.y(v))).collect();
         let mut out = [EMPTY; SPAN_COLS];
         let last_col = col_of(npts - 1);
         for k in 0..=last_col {
@@ -385,7 +386,7 @@ mod tests {
             (100, 0, 299),
             (7, 3, 9),
         ] {
-            let c = codes(npts, npts as u32 + x0 as u32);
+            let c = codes(npts, npts as u32 + u32::from(x0));
             for &st in &STYLES {
                 assert_eq!(
                     run(&c, y, st, x0, x1, 0),

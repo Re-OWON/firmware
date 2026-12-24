@@ -31,9 +31,9 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
             frac /= 10;
             digits -= 1;
         }
-        write!(out, ".{:0w$}", frac, w = digits)?;
+        write!(out, ".{frac:0digits$}")?;
     }
-    write!(out, "{}Sa/s", prefix)
+    write!(out, "{prefix}Sa/s")
 }
 
 /// The status JSON of the HEAD reply (key order and value kinds as the original firmware sends
@@ -59,7 +59,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     write!(
         w,
         "\",\"HOFFSET\":{}}},",
-        div_round(setup.h_pos_ps.saturating_mul(PX_PER_DIV as i64), tb_ns_now * 1000)
+        div_round(setup.h_pos_ps.saturating_mul(i64::from(PX_PER_DIV)), tb_ns_now * 1000)
     )?;
     write!(
         w,

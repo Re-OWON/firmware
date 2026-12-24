@@ -66,7 +66,10 @@ impl Chip for Flash {
         u32_at(&self.mem, (address - FLASH) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        assert!(page % PAGE == 0 && writable(page), "erase of {page:#x} outside the writable area");
+        assert!(
+            page.is_multiple_of(PAGE) && writable(page),
+            "erase of {page:#x} outside the writable area"
+        );
         if self.failing() {
             return Err(FlashFault);
         }

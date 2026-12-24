@@ -58,7 +58,7 @@ fn a_save_cut_at_any_step_leaves_no_partial_file() {
         match file(&mut d, "WAVE1.CSV") {
             Some(b) if steps == 0 => assert_eq!(b, [b'o'; 3 * SECTOR as usize]),
             Some(b) => {
-                assert!(done && b == [b'5'; LEN as usize - 50], "step {steps}: {} bytes", b.len())
+                assert!(done && b == [b'5'; LEN as usize - 50], "step {steps}: {} bytes", b.len());
             }
             None => {
                 removed += 1;

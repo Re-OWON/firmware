@@ -36,3 +36,6 @@ required-features = ["cycle-proxy"]
 # the host UART decoder on a sample record (the UART CSV unit script's self-test)
 [[example]]
 name = "uart_dec"
+
+[lints]
+workspace = true

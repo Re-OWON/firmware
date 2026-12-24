@@ -58,7 +58,7 @@ const EDITS: [(&str, Edit); 8] = [
         (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F);
     }),
     ("a file in the last entry", |d, _| {
-        d[SECTOR - 32..SECTOR - 20].copy_from_slice(b"PC      TXT ")
+        d[SECTOR - 32..SECTOR - 20].copy_from_slice(b"PC      TXT ");
     }),
     ("the FAT only", |_, fat| (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F)),
 ];
@@ -81,7 +81,7 @@ fn pc_then_start(
             let (mut d, mut fat) = (c.sector(dir), c.sector(v.fat));
             f(&mut d, &mut fat);
             pc_writes(&mut c, dir, d);
-            for k in 0..v.fats as u32 {
+            for k in 0..u32::from(v.fats) {
                 pc_writes(&mut c, v.fat + k * SECTOR as u32, fat);
             }
             let pc = volume_state(&c);

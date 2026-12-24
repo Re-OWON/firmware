@@ -68,7 +68,7 @@ pub struct TraceCompare<'a> {
 }
 
 fn near_edge(s: &Span, y: i32) -> bool {
-    !s.is_empty() && ((y - s.top as i32).abs() <= 1 || (y - s.bottom as i32).abs() <= 1)
+    !s.is_empty() && ((y - i32::from(s.top)).abs() <= 1 || (y - i32::from(s.bottom)).abs() <= 1)
 }
 
 impl<'a> TraceCompare<'a> {
@@ -325,7 +325,7 @@ mod tests {
         for y in 0..crate::glass::HEIGHT {
             for x in 0..crate::glass::WIDTH {
                 let got = l.under(x, y);
-                ref_px += (got == crate::glass::compose::REF_COLOUR) as u32;
+                ref_px += u32::from(got == crate::glass::compose::REF_COLOUR);
                 with.pixel(x, y, got);
                 without.pixel(x, y, got);
             }

@@ -197,7 +197,7 @@ pub(crate) trait ShownWrite {
 
 /// The ref_show value the FPGA has: the user's mask plus the band's R4 bit.
 fn fpga_mask(s: &RefShown) -> u8 {
-    s.mask | ((s.band == Band::On) as u8) << BAND_SLOT
+    s.mask | u8::from(s.band == Band::On) << BAND_SLOT
 }
 
 /// The user's mask after a write of `slot` that returned the FPGA's `written`: the band's bit is not the user's,
@@ -393,7 +393,7 @@ impl RefIo {
             _ if !scope_image(fpga) => Err(Missing::NoLayer),
             (Some(store), true) => {
                 match load_slot(store, drive, slot, |info, buf| {
-                    shown.show(&mut *fpga, slot, info, refwave::words(buf))
+                    shown.show(&mut *fpga, slot, info, refwave::words(buf));
                 }) {
                     Ok(Ok(())) => Ok(()),
                     Ok(Err(stale)) => Err(Missing::from(stale)),
@@ -603,5 +603,11 @@ impl RefIo {
             _ => q.err = Some(unavailable.text()),
         }
         q
+    }
+}
+
+impl Default for RefIo {
+    fn default() -> Self {
+        Self::new()
     }
 }

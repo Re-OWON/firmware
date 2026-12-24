@@ -154,7 +154,7 @@ mod tests {
     /// Contact bounce (2 ms on / 2 ms off for 20 ms) is no press until the contact is stable for DEBOUNCE_MS.
     #[test]
     fn bounce_is_not_a_press() {
-        let p = run(1, 200, |t| (t >= 10 && t < 30 && (t / 2) % 2 == 0) || t >= 30);
+        let p = run(1, 200, |t| ((10..30).contains(&t) && (t / 2) % 2 == 0) || t >= 30);
         assert_eq!(p.len(), 1);
         assert!(p[0] >= 30 + DEBOUNCE_MS, "accepted at {} ms", p[0]);
         // A single scan is never accepted, however long the pass.

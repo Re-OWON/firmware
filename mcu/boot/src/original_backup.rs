@@ -149,7 +149,7 @@ pub fn write<D: Disk>(
         volume.replace_len(disk, buf, FILE_NAME, FILE_LEN).map_err(create_fault)?;
     for index in 0..FILE_LEN.div_ceil(SECTOR as u32) {
         chip.kick();
-        for (word, bytes) in buf.chunks_exact_mut(4).enumerate() {
+        for (word, bytes) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let at = index * SECTOR as u32 + word as u32 * 4;
             let content = match at.checked_sub(HEADER) {
                 None => u32_at(&header, at as usize),

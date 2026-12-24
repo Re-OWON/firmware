@@ -221,7 +221,7 @@ pub(super) fn console_selfcal(
             // the gate first: a refusal changes nothing (PHASE?, Self-cal, acq_setup, STOPPED)
             if let app::scangate::ScanGate::Refuse(why) = scan_gate_now(
                 app::scangate::ScanEntry::PhaseScan,
-                &acq.app.acq_setup(),
+                acq.app.acq_setup(),
                 acq.acquire.engine.record(),
                 &mut hw.fpga,
             ) {

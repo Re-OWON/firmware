@@ -214,7 +214,7 @@ fn composed_picture_with_ref() {
                 without.pixel(image.get(x, y).value(), x, y),
             );
             let is_ref = image.get(x, y) == ui::Code::KEY && with.under(x, y) == REF_COLOUR;
-            ref_pixels += is_ref as u32;
+            ref_pixels += u32::from(is_ref);
             assert_eq!(pa != pb, is_ref, "pixel {x},{y}");
             if is_ref {
                 assert_eq!(pa, REF_COLOUR);
@@ -262,7 +262,7 @@ fn ref_info_lines() {
                         KEY_AREA.contains(x as i32, y as i32) && y as i32 >= REF_INFO_ROW,
                         "pixel {x},{y} outside the plot"
                     );
-                    magenta += (img.get(x, y) == ui::palette::MAGENTA) as u32;
+                    magenta += u32::from(img.get(x, y) == ui::palette::MAGENTA);
                 }
             }
         }
@@ -362,16 +362,16 @@ fn assert_bar(m: &Mock) -> Vec<u8> {
         .map(|w| w.1)
         .collect();
     let (last, shown) = words.split_last().expect("bar written");
-    assert_eq!(*last, 0, "last write hides the bar: {:?}", words);
+    assert_eq!(*last, 0, "last write hides the bar: {words:?}");
     let percents: Vec<u8> = shown
         .iter()
         .map(|&w| {
-            assert_eq!(w & 1, 1, "shown: {:?}", words);
-            assert!(w >> 1 <= 100, "percent: {:?}", words);
+            assert_eq!(w & 1, 1, "shown: {words:?}");
+            assert!(w >> 1 <= 100, "percent: {words:?}");
             (w >> 1) as u8
         })
         .collect();
-    assert!(percents.windows(2).all(|p| p[0] <= p[1]), "monotonic: {:?}", percents);
+    assert!(percents.windows(2).all(|p| p[0] <= p[1]), "monotonic: {percents:?}");
     percents
 }
 
@@ -451,19 +451,18 @@ fn selfcal_bar(
 #[test]
 fn progress_selfcal_done_failed_cancelled() {
     let (done, end) = selfcal_bar(2, None);
-    assert!(matches!(end, Some(fpgamap::selfcal::Progress::Done(_))), "{:?}", end);
+    assert!(matches!(end, Some(fpgamap::selfcal::Progress::Done(_))), "{end:?}");
     assert_eq!(done.first(), Some(&0));
-    assert!(*done.last().unwrap() >= 90, "{:?}", done);
+    assert!(*done.last().unwrap() >= 90, "{done:?}");
     let (failed, end) = selfcal_bar(40, None);
     assert!(
         matches!(end, Some(fpgamap::selfcal::Progress::Failed(fpgamap::selfcal::Fail::Signal, _))),
-        "{:?}",
-        end
+        "{end:?}"
     );
     assert_eq!(failed, [0]);
     let (cancelled, end) = selfcal_bar(2, Some(10));
     assert_eq!(end, None);
-    assert!(cancelled.len() > 1 && *cancelled.last().unwrap() < 100, "{:?}", cancelled);
+    assert!(cancelled.len() > 1 && *cancelled.last().unwrap() < 100, "{cancelled:?}");
 }
 
 /// CSV save as fw csv_io (CsvIo::percent) steps it: 0 while the record is taken and the file opened, then file
@@ -488,7 +487,7 @@ fn progress_csv_done_and_stopped() {
     };
     let len = csv.len();
     let clusters = len.div_ceil(SECTOR);
-    assert!(clusters >= 3, "{} B", len);
+    assert!(clusters >= 3, "{len} B");
     for stop_at in [None, Some(1)] {
         let m = mock(&Image::new());
         let mut bar = ProgressBar::new();
@@ -507,7 +506,7 @@ fn progress_csv_done_and_stopped() {
         let shown = assert_bar(&m);
         assert_eq!(shown[0], 0);
         match stop_at {
-            None => assert_eq!(shown.len(), clusters as usize, "{:?}", shown),
+            None => assert_eq!(shown.len(), clusters as usize, "{shown:?}"),
             Some(c) => assert_eq!(shown.last(), Some(&percent_of(c * SECTOR, len))),
         }
     }

@@ -127,7 +127,7 @@ fn model_one_source() {
     use crate::scpi_tree::{MODEL, dmm_session};
     let mut b = Bench::new();
     assert_eq!(b.run(":MODel?"), MODEL);
-    assert_eq!(b.run("*IDN?"), std::format!("OWON,{},0001,newmcu-v1", MODEL));
+    assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,newmcu-v1"));
     assert_eq!(b.i.dmm.variant, ::dmm::Variant::from_model(MODEL));
     assert_eq!(dmm_session().variant, ::dmm::Variant::from_model(MODEL));
     // HDS307S: no behaviour change (neither 2400-count nor 20 mF).
@@ -280,6 +280,10 @@ fn measurement_nodes() {
 /// formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds. CH2 at 2 V/div and 10X reads 20 times
 /// the level items of CH1, the same time items, and the pair items follow both channels' scale.
 #[test]
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn measurement_items_answer_in_si_units() {
     use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
     use fpgamap::measure::{StatsRaw, Update};
@@ -835,7 +839,7 @@ fn dmm_nodes() {
     b.run(":DMM:RANG 1000V");
     let mut presses = 0;
     for _ in 0..100 {
-        presses += b.i.dmm.goal_step(&dcv).is_some() as u32;
+        presses += u32::from(b.i.dmm.goal_step(&dcv).is_some());
     }
     assert_eq!((presses, b.i.dmm.range_goal, b.i.dmm.note), (10, None, "Range not reached"));
     b.run(":DMM:RANG 200");
@@ -1442,7 +1446,7 @@ fn serial_trigger_nodes_round_trip() {
     // I2C: the 7-bit address 0..127 (the saved address byte reads as its low 7 bits)
     use fpgamap::decode_menu::{Protocol, with_protocol};
     let set_proto = |b: &mut Bench, p: Protocol| {
-        b.app.settings.set_decode(with_protocol(b.app.settings.decode(), p))
+        b.app.settings.set_decode(with_protocol(b.app.settings.decode(), p));
     };
     set_proto(&mut b, Protocol::I2c);
     b.run(":TRIG:SER:DATA 127");
@@ -2013,7 +2017,7 @@ fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
         bits.extend([true; 5]);
     }
     (0..n)
-        .map(|i| (if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as i16 as u16)
+        .map(|i| i16::from(if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as u16)
         .collect()
 }
 
@@ -2089,7 +2093,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let page0 = b.run(":DEC:DATA? 0");
     assert_eq!(page0.matches("\r\n").count(), 64);
     assert!(
-        page0.len() + 1 <= 4080,
+        page0.len() < 4080,
         "a page reply (with the final LF) fits one 4080 B tx buffer: {}",
         page0.len() + 1
     );
@@ -2191,8 +2195,8 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     }
     let rec: Vec<u16> = (0..32768u64)
         .map(|s| {
-            (if *bits.get((s * 9600 / RATE as u64) as usize).unwrap_or(&true) { 50i8 } else { -50 })
-                as i16 as u16
+            let level = *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true);
+            i16::from(if level { 50i8 } else { -50 }) as u16
         })
         .collect();
     let on = DecodeItem::OnOff.put(DEFAULT, 1);

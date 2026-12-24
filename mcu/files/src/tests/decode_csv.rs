@@ -13,14 +13,14 @@ use std::string::ToString;
 const RATE: u32 = 1_000_000;
 
 fn lvl(b: bool) -> u16 {
-    (if b { 50i8 } else { -50 }) as i16 as u16
+    i16::from(if b { 50i8 } else { -50 }) as u16
 }
 
 /// A 64K UART record (115200 8N1 at 1 MS/s, byte k = k as u8 back to back, one idle bit between): the record and the
 /// frames' bytes (as decode_job's uart_64k test record).
 fn uart_64k() -> (Vec<u16>, usize) {
     const BAUD: u64 = 115_200;
-    let (rate, n) = (RATE as u64, 65_536u64);
+    let (rate, n) = (u64::from(RATE), 65_536u64);
     let mut bits = vec![true; 20];
     let mut frames = 0;
     for k in 0usize.. {

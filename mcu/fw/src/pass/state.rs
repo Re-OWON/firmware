@@ -473,7 +473,7 @@ impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, B> {
         self.shadow.fft_view_cfg()
     }
     fn set_fft_view(&mut self, view: &fpgamap::fft::Fft) {
-        self.shadow.set_fft_view(view)
+        self.shadow.set_fft_view(view);
     }
     fn depth(&self) -> Option<fpgamap::acq::Depth> {
         self.shadow.depth()

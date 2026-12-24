@@ -127,11 +127,7 @@ fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
         centre_pending_tick(&mut s, meas, deadline, deadline - 1, NO_MEANS),
         CentreTick::Centred(true)
     );
-    assert_eq!(
-        s.trig_level_px + level_ref(&s, NO_MEANS),
-        (min as i32 + max as i32) / 2,
-        "level = (min+max)/2"
-    );
+    assert_eq!(s.trig_level_px + level_ref(&s, NO_MEANS), (min + max) / 2, "level = (min+max)/2");
     s.trig_level_px += 3;
     // a record at hand: centred at once, nothing pending
     assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Centred(true));
@@ -253,7 +249,11 @@ fn centre_wait_is_one_second_plus_two_records_capped() {
         centre_wait_ms(&at("20ms", Sweep::Auto))
     );
     let s = at("100ms", Sweep::Normal);
-    assert!(centre_wait_ms(&s) as u64 >= 2 * s.acq().record_ms() + 1000, "{}", centre_wait_ms(&s));
+    assert!(
+        u64::from(centre_wait_ms(&s)) >= 2 * s.acq().record_ms() + 1000,
+        "{}",
+        centre_wait_ms(&s)
+    );
     assert_eq!(centre_wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
 }
 
@@ -417,7 +417,7 @@ fn menu_choices_reach_the_setup() {
 
 /// Repeat numbers a key held for `ms` produces (first at 500 ms, then every 100 ms).
 fn repeats_until(ms: u32) -> Vec<u16> {
-    (1..).take_while(|&n| 500 + (n as u32 - 1) * 100 <= ms).collect()
+    (1..).take_while(|&n| 500 + (u32::from(n) - 1) * 100 <= ms).collect()
 }
 
 #[test]
@@ -451,6 +451,10 @@ fn held_channel_position_accelerates_and_clamps() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn held_trigger_level_accelerates_and_clamps() {
     let mut s = Setup::default();
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
@@ -564,6 +568,10 @@ fn horizontal_left_right_move_the_trigger_within_the_record() {
 /// The timebase change re-clamps to the range (beyond the old pan range, not to it): the range end
 /// at one timebase is kept in time at a slower one and cut to the new end at a faster one.
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn timebase_change_reclamps_to_the_h_range() {
     let mut s = Setup::default();
     s.tb = 14; // 200 us/div, 4K: the range reaches +9.968 / -10 div, far beyond the pan range
@@ -587,6 +595,10 @@ fn timebase_change_reclamps_to_the_h_range() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn horizontal_step_is_whole_samples_at_fast_timebases() {
     let mut s = Setup::default();
     s.tb = 0; // fastest: a 5-column step is below one sample
@@ -600,6 +612,10 @@ fn horizontal_step_is_whole_samples_at_fast_timebases() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn trigger_level_follows_a_position_change() {
     let mut s = Setup::default();
     s.trig_level_px = LEVEL_SPAN_PX;
@@ -608,6 +624,10 @@ fn trigger_level_follows_a_position_change() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn ac_trigger_level_counts_from_the_running_mean() {
     // AC threshold = mean + level; the clamp keeps mean + level on screen, not pos + level.
     let mut s = Setup::default();
@@ -677,6 +697,10 @@ fn serial_level_reference_is_the_engine_lane() {
 }
 
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn trigger_level_stays_on_screen() {
     let mut s = Setup::default();
     s.trig_source = 1;
@@ -1020,7 +1044,7 @@ fn fft_up_down_chord_in_linear_leaves_a_trace() {
             "{win:?}: the with_unit default"
         );
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");
-        let zero = fft::ZERO_DBFS_CODE as i32;
+        let zero = i32::from(fft::ZERO_DBFS_CODE);
         let (tone, floor) = (row(zero - 64 * 2, &f), row(zero - 64 * 12, &f)); // -6 dBFS tone, -36 dBFS floor
         assert!(tone > floor + 50, "{win:?}: tone row {tone} vs floor row {floor}");
         assert!(tone < 99, "{win:?}: the tone below the top row");

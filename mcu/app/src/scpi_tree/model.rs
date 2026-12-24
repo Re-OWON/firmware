@@ -7,33 +7,6 @@ use ui::menu::UserSettings;
 /// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument), old paths kept.
 pub use fpgamap::instrument::{Mode, Status};
 
-/// Kinds of pending `Op`s as bits (`Op::change_bit`; `Instrument::take_changes`, a host-test digest of a message).
-#[cfg(test)]
-pub mod change {
-    /// `menu` values changed (fw: Menu::set_values; redraw).
-    pub const MENU: u16 = 1 << 0;
-    /// `user` Setup changed (fw: restart a running acquisition, as a menu change does).
-    pub const SETUP: u16 = 1 << 1;
-    /// `gen` changed (fw: generator output as after a generator key).
-    pub const GEN: u16 = 1 << 2;
-    /// `mode` changed (fw: as the Mode key).
-    pub const MODE: u16 = 1 << 3;
-    /// `stopped` changed (fw: Run/Stop toggle).
-    pub const RUN: u16 = 1 << 4;
-    /// AUToseton (fw: as the Auto key).
-    pub const AUTOSET: u16 = 1 << 5;
-    /// Selfcorrec (fw: self-calibration, as the System menu action).
-    pub const SELFCAL: u16 = 1 << 6;
-    /// `dmm` changed (hold, range goal, note, its queued chip plan) (fw: `dmm::Session::remote_apply`).
-    pub const DMM: u16 = 1 << 7;
-    /// A manual burst trigger (fw: one gen_mode[3] toggle; scpi_link `Applied::gen_trigs`).
-    pub const GEN_TRIG: u16 = 1 << 8;
-    /// A segment of the held segmented record was selected (`:ACQuire:SEGMents:INDex`; fw: playback).
-    pub const SEGMENT: u16 = 1 << 9;
-    /// The Measure > Decode options changed (`:DECode:TYPE` / `:BAUD` / `:INPut`; fw: `Command::SetDecode`).
-    pub const DECODE: u16 = 1 << 10;
-}
-
 /// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user Setup, generator) are
 /// staged once per kind in `Pending`. The fw applies the tags after the message in message order
 /// (app::scpi_link::scpi_apply walks them in place).
@@ -234,6 +207,12 @@ impl Pending {
     }
 }
 
+impl Default for Pending {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The model the tree reads and changes (one copy of the fw state per program message).
 /// The SCPI state the fw keeps between messages (fw: UsbState::instrument): this message's ops, the DMM screen state
 /// and the record read-out. Handlers get it inside a `Remote` (one engine run).
@@ -337,6 +316,12 @@ impl Facts<'static> {
             seg: SegFacts { count: 0, index: 0, time_clocks: 0 },
             decode: &NO_DECODE,
         }
+    }
+}
+
+impl Default for Facts<'static> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -667,7 +652,7 @@ impl<'v> Remote<'v> {
 
     /// V/div at the probe tip in uV of `setup`'s channel `c` (the header reports the shown Setup, not the user's).
     pub(super) fn tip_vdiv_uv_of(&self, setup: &Setup, c: usize) -> u64 {
-        vdiv_uv(setup.ch[c & 1].range) as u64 * self.probe(c)
+        u64::from(vdiv_uv(setup.ch[c & 1].range)) * self.probe(c)
     }
 
     pub(super) fn menu_query(
@@ -692,7 +677,7 @@ impl<'v> Remote<'v> {
         let v = if flag {
             // a two-word ON / OFF vocabulary: a boolean parameter, the index = whether the word order puts ON second
             let on = call.params.boolean()?;
-            (on == (vocab[1] == "ON")) as u8
+            u8::from(on == (vocab[1] == "ON"))
         } else {
             call.params.choice(vocab)? as u8
         };
@@ -757,4 +742,31 @@ impl Common for Remote<'_> {
         self.decode_drain = false;
         self.pair_asked = false;
     }
+}
+
+/// Kinds of pending `Op`s as bits (`Op::change_bit`; `Instrument::take_changes`, a host-test digest of a message).
+#[cfg(test)]
+pub mod change {
+    /// `menu` values changed (fw: Menu::set_values; redraw).
+    pub const MENU: u16 = 1 << 0;
+    /// `user` Setup changed (fw: restart a running acquisition, as a menu change does).
+    pub const SETUP: u16 = 1 << 1;
+    /// `gen` changed (fw: generator output as after a generator key).
+    pub const GEN: u16 = 1 << 2;
+    /// `mode` changed (fw: as the Mode key).
+    pub const MODE: u16 = 1 << 3;
+    /// `stopped` changed (fw: Run/Stop toggle).
+    pub const RUN: u16 = 1 << 4;
+    /// AUToseton (fw: as the Auto key).
+    pub const AUTOSET: u16 = 1 << 5;
+    /// Selfcorrec (fw: self-calibration, as the System menu action).
+    pub const SELFCAL: u16 = 1 << 6;
+    /// `dmm` changed (hold, range goal, note, its queued chip plan) (fw: `dmm::Session::remote_apply`).
+    pub const DMM: u16 = 1 << 7;
+    /// A manual burst trigger (fw: one gen_mode[3] toggle; scpi_link `Applied::gen_trigs`).
+    pub const GEN_TRIG: u16 = 1 << 8;
+    /// A segment of the held segmented record was selected (`:ACQuire:SEGMents:INDex`; fw: playback).
+    pub const SEGMENT: u16 = 1 << 9;
+    /// The Measure > Decode options changed (`:DECode:TYPE` / `:BAUD` / `:INPut`; fw: `Command::SetDecode`).
+    pub const DECODE: u16 = 1 << 10;
 }

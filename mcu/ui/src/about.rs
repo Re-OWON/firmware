@@ -129,6 +129,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn page_stays_inside_its_panel_and_the_text_fits() {
         let f = crate::tests::image(|b| draw(b, &A));
         let mut ink = 0;
@@ -136,7 +140,7 @@ mod tests {
             for x in 0..crate::WIDTH {
                 let inside = PANEL.contains(x as i32, y as i32);
                 assert!(inside || f.get(x, y) == Code::KEY, "pixel {x},{y} outside the panel");
-                ink += (f.get(x, y) == Code::WHITE) as u32;
+                ink += u32::from(f.get(x, y) == Code::WHITE);
             }
         }
         assert!(ink > 100, "values drawn");

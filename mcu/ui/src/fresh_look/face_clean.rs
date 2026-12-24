@@ -73,9 +73,9 @@ fn stem_of(f: &PFont, ch: char) -> i32 {
         ink_of(f, ch).map(|g| g.1).unwrap_or_default().into_iter().collect();
     let mut count = BTreeMap::<i32, usize>::new();
     let g = f.glyph(ch).unwrap();
-    for y in g.dy as i32..g.dy as i32 + g.h as i32 {
+    for y in i32::from(g.dy)..i32::from(g.dy) + i32::from(g.h) {
         let mut run = 0;
-        for x in g.dx as i32..=g.dx as i32 + g.w as i32 {
+        for x in i32::from(g.dx)..=i32::from(g.dx) + i32::from(g.w) {
             if ink.contains(&(x, y)) {
                 run += 1;
             } else if run > 0 {
@@ -98,7 +98,7 @@ fn enclosed(f: &PFont, ch: char) -> usize {
     let (w, h) = (g.w as usize, g.h as usize);
     let mut ink = std::vec![false; w * h];
     for (x, y) in ink_of(f, ch).map(|g| g.1).unwrap_or_default() {
-        ink[(y - g.dy as i32) as usize * w + (x - g.dx as i32) as usize] = true;
+        ink[(y - i32::from(g.dy)) as usize * w + (x - i32::from(g.dx)) as usize] = true;
     }
     let mut seen = std::vec![false; w * h];
     let mut regions = 0;
@@ -119,7 +119,7 @@ fn enclosed(f: &PFont, ch: char) -> usize {
                 }
             }
         }
-        regions += !edge as usize;
+        regions += usize::from(!edge);
     }
     regions
 }
@@ -134,7 +134,7 @@ fn metrics(f: &PFont) -> (Option<i32>, Option<i32>, Option<i32>, usize) {
     (
         per("lIHn1", &|c| stem_of(f, c)),
         per("acemnorsuvwxz", &|c| top_of(f, c)),
-        per("0123456789", &|c| f.glyph(c).map_or(0, |g| g.adv as i32)),
+        per("0123456789", &|c| f.glyph(c).map_or(0, |g| i32::from(g.adv))),
         lost,
     )
 }
@@ -244,6 +244,10 @@ fn face_clean() {
 /// XL: over all ordered pairs of the 14 inked XL glyphs, at the pen positions of
 /// `face::text` no two ink pixels touch and every row both glyphs ink has at least 4 empty columns between them.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn xl_shared_row_gap() {
     let glyphs: Vec<(char, i32, Vec<(i32, i32)>)> = "-.0123456789LO"
         .chars()

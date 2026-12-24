@@ -16,6 +16,7 @@
 //!
 //! `RegFile<B>` dereferences to its behaviour, so a test reads and sets the scenario state as
 //! fields of the model (`eye.records`, `eye.zone_a = false`).
+#![forbid(unsafe_code)]
 use regs::{Bus, KEYED_WRITES, Kind, ROW_KIND};
 use std::ops::{Deref, DerefMut};
 

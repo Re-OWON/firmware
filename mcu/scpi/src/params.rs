@@ -321,6 +321,10 @@ impl<'a> Params<'a> {
     }
 
     /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding = true).
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+    )]
     pub fn boolean(&mut self) -> Result<bool, Error> {
         match self.required()? {
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("ON") => Ok(true),

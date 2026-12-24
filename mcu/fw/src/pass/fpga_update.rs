@@ -79,7 +79,7 @@ impl ConfigFlash for Board<'_> {
         self.spi1.read_crc32(self.gpiob, address, len, self.kick)
     }
     fn read(&mut self, address: u32, buf: &mut [u8]) {
-        self.spi1.read(self.gpiob, address, buf)
+        self.spi1.read(self.gpiob, address, buf);
     }
     fn erase(&mut self, address: u32) -> Result<(), WriteError> {
         result(self.spi1.erase_block(self.gpiob, address, &mut || read_ready(self.fpga), self.kick))

@@ -70,6 +70,10 @@ pub enum Rule {
 }
 
 /// The preempt table (module doc): what `req` does to `held`.
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 pub const fn rule(req: Holder, held: Holder) -> Rule {
     use Holder::*;
     use Rule::*;

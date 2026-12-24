@@ -56,7 +56,7 @@ fn reply_text(a: Action) -> Vec<u8> {
 #[test]
 fn every_command_maps_to_its_action() {
     let mut c = Console::new();
-    for end in [b'\r', b'\n'] {
+    for end in *b"\r\n" {
         assert!(matches!(line(&mut c, b"FLAG?", end), Action::Device(DeviceCmd::Flag)));
         assert!(matches!(line(&mut c, b"FPGA?", end), Action::Probe(ProbeCmd::FpgaRead)));
         assert!(matches!(line(&mut c, b"BAT?", end), Action::Device(DeviceCmd::Battery)));
@@ -81,8 +81,7 @@ fn every_command_maps_to_its_action() {
         for other in [&b"HANG 5"[..], b"HANG?", b"HANGX", b"hang", b" HANG"] {
             assert!(
                 !matches!(line(&mut c, other, end), Action::Device(DeviceCmd::Hang)),
-                "{:?} parsed as HANG",
-                other
+                "{other:?} parsed as HANG"
             );
         }
         assert!(matches!(line(&mut c, b"LOOP?", end), Action::Loop(LoopCmd::LoopStat)));
@@ -1099,6 +1098,10 @@ fn tx_queue_scpi_reply_overflow_drops_only_this_run() {
 }
 
 trait ReplyStart {
+    #[expect(
+        clippy::wrong_self_convention,
+        reason = "the test-only helper trait is a predicate on the reply bytes and consumes the reference it is implemented for; it is not a std conversion method"
+    )]
     fn is_reply_starting(self, prefix: &[u8]) -> bool;
 }
 
@@ -1166,19 +1169,15 @@ fn replies_fit_a_line() {
         .is_ok()
     );
     assert!(
-        write!(
-            a,
-            " sweep us {} passes {} bands {} band max {} push errors {} last {}",
-            m, m, m, m, m, "timeout"
-        )
-        .is_ok()
+        write!(a, " sweep us {m} passes {m} bands {m} band max {m} push errors {m} last timeout")
+            .is_ok()
     );
     assert!(write!(a, " shmax {} tag {} maxsh {}", m, 255u8, m).is_ok());
-    assert!(write!(a, " ep0 zlp {} setup {} out {} over5ms {}", m, m, m, m).is_ok());
+    assert!(write!(a, " ep0 zlp {m} setup {m} out {m} over5ms {m}").is_ok());
     let shown = fpgamap::events::SHOWN_MAX;
     // over5ms (19 B at u32::MAX) pushed the all-u32::MAX line from 321 to 340 B: its `ev` tail is cut here, over5ms stays whole
     // (it is the DONE-4 gate and sits before ev); the realistic worst case below keeps ev whole.
-    assert!(write!(a, " ev {}/{}", shown, shown).is_err() && a.is_cut());
+    assert!(write!(a, " ev {shown}/{shown}").is_err() && a.is_cut());
     // The ` by <name>:<n>` tail (nonzero slots only) does not fit behind the all-u32::MAX line. The guard is the realistic worst
     // case: every other counter at 4 digits (below; the same line at 5 digits is 334 B and still fits), every holder + none at BY_SHOWN_MAX (99).
     let k = 9_999u32;
@@ -1192,12 +1191,8 @@ fn replies_fit_a_line() {
         .is_ok()
     );
     assert!(
-        write!(
-            e,
-            " sweep us {} passes {} bands {} band max {} push errors {} last {}",
-            k, k, k, k, k, "timeout"
-        )
-        .is_ok()
+        write!(e, " sweep us {k} passes {k} bands {k} band max {k} push errors {k} last timeout")
+            .is_ok()
     );
     assert!(
         write!(
@@ -1216,24 +1211,22 @@ fn replies_fit_a_line() {
     let mut s = Line::new();
     assert!(
         write!(s, "STEPS").is_ok()
-            && (0..20).all(|_| write!(s, " {}", m).is_ok())
+            && (0..20).all(|_| write!(s, " {m}").is_ok())
             && write!(s, "\r\n").is_ok()
     );
     let mut n = Line::new();
     assert!(
         write!(n, "NS").is_ok()
-            && (0..20).all(|_| write!(n, " {}", m).is_ok())
+            && (0..20).all(|_| write!(n, " {m}").is_ok())
             && write!(n, "\r\n").is_ok()
     );
     let mut u = Line::new();
     assert!(write!(u, "SUMS").is_ok() && (0..20).all(|_| write!(u, " {}", m / 1000).is_ok()));
-    assert!(write!(u, " | rd {} cons {}\r\n", m, m).is_ok());
+    assert!(write!(u, " | rd {m} cons {m}\r\n").is_ok());
     let mut x = Line::new();
     assert!(write!(x, "XW dset {} snctl0 {:08x} snwtcfg0 {:08x} frames {} words {} bad_frames {} mismatch {} timeouts {} prev {} next {} upload_cyc {}",
                    15u8, m, m, XW_MAX_FRAMES, w, XW_MAX_FRAMES, w, m, w, w, m).is_ok());
-    assert!(
-        write!(x, " push_err {} pairs {} zero {} q {} {} ticks {} {}", m, m, m, m, m, m, m).is_ok()
-    );
+    assert!(write!(x, " push_err {m} pairs {m} zero {m} q {m} {m} ticks {m} {m}").is_ok());
     assert!(
         write!(
             x,
@@ -1247,10 +1240,9 @@ fn replies_fit_a_line() {
     assert!(
         write!(
             h,
-            "RDUMP L{} depth {} mode {} {} start {} len {} R n {} crc {:08x} D n {} crc {:08x}\r\n",
+            "RDUMP L{} depth {} mode interp {} start {} len {} R n {} crc {:08x} D n {} crc {:08x}\r\n",
             2,
             u16::MAX,
-            "interp",
             u16::MAX,
             i16::MIN,
             u16::MAX,
@@ -1263,8 +1255,7 @@ fn replies_fit_a_line() {
     );
     let mut d = Line::new();
     assert!(
-        write!(d, "RDUMP L{} {} p {} n {} crc {:08x} ", 2, "D", DUMP_PAGES_MAX, DUMP_PAGE, m)
-            .is_ok()
+        write!(d, "RDUMP L{} D p {} n {} crc {:08x} ", 2, DUMP_PAGES_MAX, DUMP_PAGE, m).is_ok()
     );
     assert!(
         (0..DUMP_PAGE).all(|_| write!(d, "{:02x}", 0x80u8).is_ok()) && write!(d, "\r\n").is_ok()
@@ -1276,7 +1267,7 @@ fn replies_fit_a_line() {
     );
     assert!(
         (0..SREAD_PAGE).all(|_| write!(r, "{:02x}", 0xA5u8).is_ok())
-            && write!(r, " crc {:08x}\r\n", m).is_ok()
+            && write!(r, " crc {m:08x}\r\n").is_ok()
     );
     let mut b = Line::new();
     assert!(write!(b, "BINS").is_ok());
@@ -1591,7 +1582,7 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
                 }
             }
         }
-        refusers += (rule(Holder::Shot, held) == Rule::Refuse) as usize;
+        refusers += usize::from(rule(Holder::Shot, held) == Rule::Refuse);
     }
     assert_eq!(refusers, 2, "the table: Shot is refused by Shot and Csv");
     // the claim is held for the handler only: released on drop, the next command runs; the others claim nothing
@@ -1660,9 +1651,12 @@ fn parse_and_args_literals_are_all_lit() {
         }
         for (n, l) in rest.lines().enumerate() {
             let item = l.trim_start().trim_start_matches("pub(crate) ").trim_start_matches("pub ");
-            // an attribute (`#[cfg(feature = "debug-cmds")]`) is no rodata
-            let named =
-                item.starts_with("static ") || item.starts_with("const ") || item.starts_with("#[");
+            // an attribute (`#[cfg(feature = "debug-cmds")]`, or the `reason` line of a multi-line
+            // `#[expect(..)]`) is no rodata
+            let named = item.starts_with("static ")
+                || item.starts_with("const ")
+                || item.starts_with("#[")
+                || item.starts_with("reason = \"");
             assert!(
                 named || !l.contains('"'),
                 "{name}:{}: bare string literal outside lit! (use lit!/reply_lit): {}",

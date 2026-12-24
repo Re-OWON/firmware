@@ -8,8 +8,8 @@ fn levels(n: u32) -> LevelResult {
         max: 30,
         top: 30,
         base: -10,
-        sum: 5 * n as i64,
-        sq: 100 * n as u64,
+        sum: 5 * i64::from(n),
+        sq: 100 * u64::from(n),
         tone: None,
     }
 }
@@ -109,7 +109,7 @@ fn stats_push_only_on_fresh_with_all_kinds() {
         let k = kind.index();
         assert_eq!(
             sh.meas_stats.kind(k).count,
-            measure::source_value(0, ml[0].as_ref(), &s, None, kind).is_some() as u32,
+            u32::from(measure::source_value(0, ml[0].as_ref(), &s, None, kind).is_some()),
             "kind {k}"
         );
     }

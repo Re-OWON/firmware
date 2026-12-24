@@ -14,7 +14,7 @@ struct Counting {
 impl Disk for Counting {
     type Error = ();
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
-        self.fat_reads += self.fat.contains(&addr) as u32;
+        self.fat_reads += u32::from(self.fat.contains(&addr));
         self.m.read(addr, buf)
     }
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {

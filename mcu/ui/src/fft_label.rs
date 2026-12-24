@@ -230,7 +230,7 @@ impl FftLabel {
 
     /// The trace the peak table reads: CH1's, CH2's only in a CH1+CH2 view with CH1 off or without a run.
     pub fn table_lane(f: &Fft, ch_on: [bool; 2], traces: &[fpgamap::fft_view::Trace; 2]) -> usize {
-        (f.source.is_both() && !(ch_on[0] && traces[0].is_valid())) as usize
+        usize::from(f.source.is_both() && !(ch_on[0] && traces[0].is_valid()))
     }
 
     /// The label with the peak table `table` of lane `lane` (`table_lane`): `Block::FftPeaks`; the title names that
@@ -305,7 +305,7 @@ impl FftLabel {
             w,
             if self.both { "Pk1 " } else { "Pk " },
             self.peak,
-            self.off[self.ch2 as usize],
+            self.off[usize::from(self.ch2)],
             self.dbv,
         )
     }
@@ -322,8 +322,8 @@ impl FftLabel {
         let row = t.row(n, self.start_milli, self.stop_milli);
         Some(
             w.write_char((b'1' + n as u8) as char)
-                .and_then(|_| w.write_char(' '))
-                .and_then(|_| pk_line(w, "", row, self.off[self.ch2 as usize], self.dbv)),
+                .and_then(|()| w.write_char(' '))
+                .and_then(|()| pk_line(w, "", row, self.off[usize::from(self.ch2)], self.dbv)),
         )
     }
 
@@ -353,7 +353,7 @@ impl FftLabel {
         milli(w, self.start_milli)?;
         w.write_str(" stop_hz ")?;
         milli(w, self.stop_milli)?;
-        peak_fields(w, "peak", self.peak, self.off[self.ch2 as usize])?;
+        peak_fields(w, "peak", self.peak, self.off[usize::from(self.ch2)])?;
         if self.both {
             peak_fields(w, "peak2", self.peak2, self.off[1])?;
         }
@@ -389,9 +389,9 @@ fn thd_text<W: Write>(w: &mut W, centi: Option<u32>) -> core::fmt::Result {
     w.write_str("THD ")?;
     let Some(c) = centi else { return w.write_char('-') };
     if c < 1000 {
-        crate::text::fixed(w, false, c as u64, 2)?;
+        crate::text::fixed(w, false, u64::from(c), 2)?;
     } else {
-        crate::text::fixed(w, false, (c as u64 + 5) / 10, 1)?;
+        crate::text::fixed(w, false, (u64::from(c) + 5) / 10, 1)?;
     }
     w.write_char('%')
 }
@@ -434,7 +434,7 @@ fn milli<W: Write>(w: &mut W, v: u64) -> core::fmt::Result {
 
 /// Tenths as "-6.0".
 fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
-    crate::text::fixed(w, v < 0, v.unsigned_abs() as u64, 1)
+    crate::text::fixed(w, v < 0, u64::from(v.unsigned_abs()), 1)
 }
 
 /// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2; `amp` = both channels have a current probe): one line
@@ -448,7 +448,7 @@ pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>
         return;
     }
     let mut a = Text24::new();
-    let _ = a.write_str("Math ").and_then(|_| a.write_str(op)).and_then(|_| a.write_char(' '));
+    let _ = a.write_str("Math ").and_then(|()| a.write_str(op)).and_then(|()| a.write_char(' '));
     let _ = crate::main_screen::math_scale_text(&mut a, u, amp);
     let w = text_width(a.as_str());
     rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
@@ -500,6 +500,10 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
 
 /// The table block: the title, one row per peak, the THD line; right-aligned in one panel (`Block::FftPeaks`).
 #[inline(never)] // cold block (memory.x): only with the Peaks item On
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32) {
     let mut title = Line::new();
     let _ = l.line1(&mut title);
@@ -754,7 +758,7 @@ mod tests {
         // the panel spans RIGHT - w - 1 ..= RIGHT; it stays right of the left screen edge with room for the trace area
         std::println!("longest label text {longest} px");
         assert!(
-            RIGHT - longest - 1 >= KEY_AREA.x0 + 100,
+            RIGHT - longest > KEY_AREA.x0 + 100,
             "label {longest} px too wide for the trace area"
         );
     }
@@ -782,8 +786,10 @@ mod tests {
             let n = size.n() as usize;
             let pops: Vec<u16> = (0..n)
                 .map(|i| {
-                    ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * 127.0).round()
-                        as i8 as i16 as u16
+                    i16::from(
+                        ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * 127.0)
+                            .round() as i8,
+                    ) as u16
                 })
                 .collect();
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
@@ -812,7 +818,7 @@ mod tests {
                 assert!(
                     db_tenths.abs() <= 2,
                     "{size:?} {win:?} peak {} dB (code {code}, FPGA-unit code {})",
-                    db_tenths as f64 / 10.0,
+                    f64::from(db_tenths) / 10.0,
                     sp.peak_code
                 );
             }
@@ -833,8 +839,10 @@ mod tests {
         for (range, amp_codes) in [(10u8, 12.5f64), (9, 25.0)] {
             let pops: Vec<u16> = (0..n)
                 .map(|i| {
-                    ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * amp_codes)
-                        .round() as i8 as i16 as u16
+                    i16::from(
+                        ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * amp_codes)
+                            .round() as i8,
+                    ) as u16
                 })
                 .collect();
             let mut arena = Box::new([[0i16; 2]; M]);
@@ -865,7 +873,7 @@ mod tests {
                 assert!(
                     (db - shift + 90).abs() <= 5,
                     "range {range} probe {probe}: {} dBV",
-                    db as f64 / 10.0
+                    f64::from(db) / 10.0
                 );
                 let (mut s, mut q) = (String::new(), String::new());
                 d.line2(&mut s).unwrap();

@@ -18,6 +18,10 @@ use crate::acq::Sweep;
 
 /// Instrument state as the user sets it (the subset the first trace needs).
 #[derive(Clone, Copy, Debug, Eq, Hash)]
+#[expect(
+    clippy::derived_hash_with_manual_eq,
+    reason = "Hash is derived over all fields; the manual PartialEq (kept out of line, see its doc) compares the same fields, destructured so a new field does not compile until it is compared"
+)]
 pub struct Setup {
     pub ch: [Channel; 2],
     pub bw_limit: [bool; 2],
@@ -223,7 +227,7 @@ impl Setup {
     /// data lane), which `TrigRegs::write` also sets as the source row, whatever the edge Source item says.
     pub fn trig_channel(&self) -> usize {
         if self.trig_qual.kind == TrigKind::Serial {
-            crate::serial_rows::source_ch2(self.trig_qual.serial_opts()) as usize
+            usize::from(crate::serial_rows::source_ch2(self.trig_qual.serial_opts()))
         } else {
             (self.trig_source & 1) as usize
         }
@@ -518,6 +522,10 @@ mod tests {
     /// its arming need stays below that ring at both split ends, it ends by itself (held like a finished Single) and a
     /// STOP abandons the segment in flight. Roll is 1 at every choice.
     #[test]
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+    )]
     fn effective_segments_per_depth_format_and_choice() {
         // most segments (log2) per (depth, format): format 0 DUAL, 1 SINGLE (interleave), 2 PEAK; deep = 0
         let most = |d: Depth, fmt: usize| -> u8 {
@@ -603,8 +611,8 @@ mod tests {
                             for split in [lo, 0, hi] {
                                 let e = acq::Acq { split, ..a }.regs();
                                 assert!(
-                                    e.pre as u32 + e.post as u32 + 1 <= e.ring_elems()
-                                        && dom * e.pre as u32 <= e.samples,
+                                    u32::from(e.pre) + u32::from(e.post) < e.ring_elems()
+                                        && dom * u32::from(e.pre) <= e.samples,
                                     "{depth:?} split {split}"
                                 );
                             }

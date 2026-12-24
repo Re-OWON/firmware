@@ -55,6 +55,10 @@ pub const SCAN_TB: u8 = 15;
 /// holdoff, no XY, whatever the user has set: segments would judge all 64 phases on one record, a low-pass would shrink the
 /// glitch codes below LIMIT, a long holdoff would outlast the record wait). Only the bandwidth limit is the user's: the scan
 /// calibrates on that front end path (`ScanHost::cal(bw_limit)`).
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 pub fn scan_setup(user: &crate::start::Setup) -> crate::start::Setup {
     let mut s = crate::start::Setup::default();
     s.bw_limit = user.bw_limit;
@@ -74,7 +78,7 @@ pub fn scan_setup(user: &crate::start::Setup) -> crate::start::Setup {
 /// CAP_PHASE register value for a phase 0..PERIOD-1: the shorter walk (|value| <= PERIOD / 2).
 pub fn encode(phase: u8) -> u16 {
     let p = phase % PERIOD;
-    if p <= PERIOD / 2 { p as u16 } else { 0x100 | (PERIOD - p) as u16 }
+    if p <= PERIOD / 2 { u16::from(p) } else { 0x100 | u16::from(PERIOD - p) }
 }
 
 /// Move the capture clock to `phase`.
@@ -105,7 +109,7 @@ impl ScanWindow {
 /// Samples (both bytes of a read-out word {CH2, CH1}, signed) further than `LIMIT` from 0.
 pub fn glitches(words: impl IntoIterator<Item = u16>) -> u32 {
     let far = |b: u8| (b as i8).unsigned_abs() > LIMIT as u8;
-    words.into_iter().map(|w| far(w as u8) as u32 + far((w >> 8) as u8) as u32).sum()
+    words.into_iter().map(|w| u32::from(far(w as u8)) + u32::from(far((w >> 8) as u8))).sum()
 }
 
 /// Samples of each sign (< 0, >= 0) each lane must show over a phase's judged records before a clean phase counts: the
@@ -157,15 +161,16 @@ pub struct Offsets {
 impl Offsets {
     /// OFFSET_CHn value for a trim of `milli` codes of trace on channel `c`.
     pub fn trimmed(&self, c: usize, milli: i32) -> u16 {
-        let d = milli as i64 * self.span[c] as i64 / (2 * crate::fe::POS_SPAN as i64 * 1000);
-        (self.dac[c] as i64 + d).clamp(0, 0xFFFF) as u16
+        let d = i64::from(milli) * i64::from(self.span[c])
+            / (2 * i64::from(crate::fe::POS_SPAN) * 1000);
+        (i64::from(self.dac[c]) + d).clamp(0, 0xFFFF) as u16
     }
 }
 
 /// The `Offsets` of `scan` (a `scan_setup`) as start::start writes them (fe::front_end).
 pub fn scan_offsets(cal: &crate::fe::Cal, scan: &crate::start::Setup) -> Offsets {
     let r = |c: usize| scan.ch[c].range.clamp(crate::fe::RANGE_MIN, crate::fe::RANGE_MAX) as usize;
-    let span = |c: usize| cal.dac_hi[c][r(c)] as i32 - cal.dac_lo[c][r(c)] as i32;
+    let span = |c: usize| i32::from(cal.dac_hi[c][r(c)]) - i32::from(cal.dac_lo[c][r(c)]);
     Offsets { dac: crate::fe::front_end(cal, &scan.ch).offset, span: [span(0), span(1)] }
 }
 
@@ -210,10 +215,10 @@ pub fn measure<B: Bus>(
             let word = bus.pop(regs::RECORD_FIFO);
             rec.glitches += glitches([word]);
             for (n, sample) in rec.lane_glitches.iter_mut().zip(word.to_le_bytes()) {
-                *n += glitches([sample as u16]);
+                *n += glitches([u16::from(sample)]);
             }
             for (negative, sample) in rec.negative.iter_mut().zip(word.to_le_bytes()) {
-                *negative += (sample >> 7) as u16;
+                *negative += u16::from(sample >> 7);
             }
         }
     }
@@ -224,7 +229,7 @@ pub fn measure<B: Bus>(
 impl Record {
     /// Samples per lane of the rarer sign (min of negative, other).
     pub fn rarer(&self) -> [u32; 2] {
-        self.negative.map(|n| (n as u32).min(WORDS as u32 - n as u32))
+        self.negative.map(|n| u32::from(n).min(WORDS as u32 - u32::from(n)))
     }
 }
 
@@ -300,7 +305,7 @@ fn take<B: Bus>(
     let mut used = 0u32;
     let r = measure(bus, p.claim, &p.window, p.per_record.min(p.left), || {
         used += 1;
-        wait()
+        wait();
     });
     p.left -= used.min(p.left);
     if r.is_none() && p.left == 0 {
@@ -423,8 +428,8 @@ fn judge_lanes<B: Bus>(
             return Some(r.lane_glitches.map(|n| n > 0));
         }
         for (lane, &n) in signs.iter_mut().zip(&r.negative) {
-            lane[0] += n as u32;
-            lane[1] += WORDS as u32 - n as u32;
+            lane[0] += u32::from(n);
+            lane[1] += WORDS as u32 - u32::from(n);
         }
         if signs.iter().flatten().all(|&n| n >= MIN_SIGN) {
             return Some([false; 2]);

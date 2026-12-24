@@ -151,7 +151,7 @@ const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024;
 /// source lane over the save's own header, many clusters.
 fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, number: u8) {
     use fpgamap::regs::status::{DONE_ANY, STOPPED};
-    let mut setup = Setup { depth, tb: tb.into(), ..Setup::default() };
+    let mut setup = Setup { depth, tb, ..Setup::default() };
     setup.ch[1].on = dual;
     let n = setup.acq().depth.samples() as usize;
     let (a, b) = (ramp(n, 3), ramp(n, 101));

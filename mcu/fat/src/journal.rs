@@ -166,14 +166,14 @@ impl Volume {
     #[inline(never)] // as records_used
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn is_target<D: Disk>(&self, disk: &mut D, target: u32) -> Result<bool, Error<D::Error>> {
-        if target % SECTOR as u32 != 0 {
+        if !target.is_multiple_of(SECTOR as u32) {
             return Ok(false);
         }
         if target == self.fat || (self.root..self.data).contains(&target) {
             return Ok(true);
         }
         // An address before the data wraps past every cluster.
-        let cluster = (target.wrapping_sub(self.data) / SECTOR as u32
+        let cluster = ((target.wrapping_sub(self.data) / SECTOR as u32)
             >> self.cluster_sectors.trailing_zeros())
             + 2;
         // A cluster is in one chain: the walks of all directories together end after `clusters` steps, on a drive whose
@@ -183,7 +183,7 @@ impl Volume {
         let mut c = 0; // the present cluster of the present directory
         loop {
             if self.valid_cluster(c) {
-                if c as u32 == cluster {
+                if u32::from(c) == cluster {
                     return Ok(!self.locked(disk, c));
                 }
                 if steps == 0 {
@@ -209,7 +209,7 @@ impl Volume {
 
     /// Bytes from one FAT copy to the next.
     pub(crate) fn fat_stride(&self) -> u32 {
-        (self.root - self.fat) / self.fats as u32
+        (self.root - self.fat) / u32::from(self.fats)
     }
 
     /// Write `image` to the metadata sector `target` with an open record: strike, erase + program, last byte (the rule
@@ -223,7 +223,7 @@ impl Volume {
         image: &mut Sector,
     ) -> Result<(), D::Error> {
         let (strike, len, last, copies) =
-            if target == self.fat { (0, 3, 0, self.fats as u32) } else { (1, 11, 11, 1) };
+            if target == self.fat { (0, 3, 0, u32::from(self.fats)) } else { (1, 11, 11, 1) };
         // A strike that failed does not stop the write: the erase that follows is what counts.
         let _ = disk.program(target + strike, &STRIKE[..len]);
         for k in 1..copies {
@@ -242,7 +242,7 @@ impl Volume {
         target: u32,
         image: &Sector,
     ) -> Result<(), D::Error> {
-        let copies = if target == self.fat { self.fats as u32 } else { 1 };
+        let copies = if target == self.fat { u32::from(self.fats) } else { 1 };
         for k in 0..copies {
             disk.write_sector(target + k * self.fat_stride(), image)?;
         }
@@ -264,7 +264,7 @@ impl Volume {
             let slot = n % SLOT_COUNT;
             let done = if disk.write_sector(slot_at(slot), image).is_ok() { NOT_DONE } else { 0 };
             let mut record = [0u8; RECORD as usize];
-            for (to, word) in record.chunks_exact_mut(4).zip([
+            for (to, word) in record.as_chunks_mut::<4>().0.iter_mut().zip([
                 target,
                 slot,
                 record_crc(fat, target, slot, image),

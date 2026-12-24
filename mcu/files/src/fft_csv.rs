@@ -32,7 +32,7 @@ use fpgamap::fft_view::Trace;
 pub const NAME: &str = "FFT.CSV";
 /// Bytes of every line of the file.
 pub const ROW: usize = 32;
-const _: () = assert!(SECTOR as usize % ROW == 0);
+const _: () = assert!((SECTOR as usize).is_multiple_of(ROW));
 
 /// What the lines are made from: copied from the view at the request, the columns checked against every pass.
 #[derive(Clone, Copy)]
@@ -156,7 +156,7 @@ fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
             for (k, &i) in lanes.iter().enumerate() {
                 l.write_str(",")?;
                 if let Some(t) = level(&traces[i as usize], r - 1) {
-                    fixed(&mut l, (t + h.off[k]) as i64, 1, 1)?;
+                    fixed(&mut l, i64::from(t + h.off[k]), 1, 1)?;
                 }
             }
         } else if r == COLUMNS + 1 {
@@ -167,7 +167,7 @@ fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
             l.write_str(",")?;
             fixed(&mut l, mhz as i64, 3, 3)?;
             l.write_str(",")?;
-            fixed(&mut l, (t + h.off[0]) as i64, 1, 1)?;
+            fixed(&mut l, i64::from(t + h.off[0]), 1, 1)?;
         }
         Ok(())
     })();

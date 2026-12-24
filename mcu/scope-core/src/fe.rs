@@ -186,7 +186,7 @@ impl GenOff {
 
     /// band_ref moved by `counts` (zero trim: console GENZ, stored in NSETUP.BIN), clamped to the 16-bit PWM word.
     pub fn trimmed(self, counts: i32) -> GenOff {
-        GenOff { band_ref: (self.band_ref as i32 + counts).clamp(0, 0xFFFF) as u16, ..self }
+        GenOff { band_ref: (i32::from(self.band_ref) + counts).clamp(0, 0xFFFF) as u16, ..self }
     }
 }
 
@@ -228,7 +228,7 @@ impl Cal {
     /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the end points may be in
     /// either order).
     pub fn dac_span(&self, ch: usize, r: usize) -> i64 {
-        self.dac_hi[ch][r] as i64 - self.dac_lo[ch][r] as i64
+        i64::from(self.dac_hi[ch][r]) - i64::from(self.dac_lo[ch][r])
     }
 
     /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is unusable (`usable`).
@@ -361,7 +361,7 @@ fn symmetric(hi: i32, lo: i32) -> (i32, i32) {
 
 /// Signed 16-bit wrap.
 fn s16(v: i32) -> i32 {
-    v as i16 as i32
+    i32::from(v as i16)
 }
 
 /// Compute every front-end word from the settings.
@@ -379,14 +379,15 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         let r = range(c);
         fe.atten[c] = RANGE_BITS[r].atten;
         fe.gain_code[c] = RANGE_BITS[r].gain_code;
-        let lo = cal.dac_lo[c][r] as i32;
+        let lo = i32::from(cal.dac_lo[c][r]);
         let span = cal.dac_span(c, r) as i32;
         // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
         // division is exact and the centre term 0, so the end points lo / hi are unchanged.
-        let mid = 2 * (POS_SPAN - pos(c).abs()) * cal.mid[c][r - RANGE_MIN as usize] as i32;
-        let step =
-            crate::num::div_round(((pos(c) + POS_SPAN) * span + mid) as i64, (2 * POS_SPAN) as i64)
-                as i32;
+        let mid = 2 * (POS_SPAN - pos(c).abs()) * i32::from(cal.mid[c][r - RANGE_MIN as usize]);
+        let step = crate::num::div_round(
+            i64::from((pos(c) + POS_SPAN) * span + mid),
+            i64::from(2 * POS_SPAN),
+        ) as i32;
         fe.offset[c] = s16(step + lo) as u16;
         // Both groups follow the single active channel; otherwise each group its own channel.
         let src = solo.unwrap_or(c);
@@ -407,28 +408,28 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             fe.gain[1 - s] = (-HalfMatch::SKEW_WORD) as u16;
         }
         Some(s) if cal.halves[s] != HalfMatch::NOT_MEASURED => {
-            let (g, m) = (cal.gain[s][range(s)] as i32, cal.halves[s]);
-            let other = (g * m.gain as i32 + HalfMatch::ONE / 2) >> 14;
+            let (g, m) = (i32::from(cal.gain[s][range(s)]), cal.halves[s]);
+            let other = (g * i32::from(m.gain) + HalfMatch::ONE / 2) >> 14;
             fe.gain[s] = g as u16;
             fe.gain[1 - s] = other as u16;
             fe.adc_ofs[1 - s] = m.trim as u16;
             // Symmetric clamps, the ADC trim inside them. Both groups end at the same code after their gains (a clipped
             // signal shows no zigzag): the group with the larger gain is clamped earlier.
-            let mag = 0x7F - (m.trim as i32).abs();
+            let mag = 0x7F - i32::from(m.trim).abs();
             let low = g.min(other);
             for c in 0..2 {
-                let gain = (fe.gain[c] as i32).max(1);
+                let gain = i32::from(fe.gain[c]).max(1);
                 let hi = (mag * low + gain / 2) / gain;
                 fe.clamp_hi[c] = hi as u16;
                 fe.clamp_lo[c] = (-hi) as u16;
             }
         }
         Some(s) => {
-            let g = cal.gain[s][range(s)] as i32;
-            let skew = cal.gain_skew as i32;
+            let g = i32::from(cal.gain[s][range(s)]);
+            let skew = i32::from(cal.gain_skew);
             fe.gain[s] = g as u16;
             fe.gain[1 - s] = (if s == 0 { g + skew } else { g - skew }) as u16;
-            let (c0, c8) = (cal.adc_ofs_lo as i32, cal.adc_ofs_hi as i32);
+            let (c0, c8) = (i32::from(cal.adc_ofs_lo), i32::from(cal.adc_ofs_hi));
             let t = s16(c0 + ((pos(s) + POS_SPAN).abs() * (c8 - c0) / 2) / POS_SPAN);
             let (hi, lo) = if s == 0 {
                 fe.adc_ofs = [0, t as u16];
@@ -477,12 +478,13 @@ impl Fe {
     pub fn v3_clamp_rows(&self) -> V3Clamp {
         let mut r = V3Clamp::default();
         for g in 0..2 {
-            let ofs = sext(self.adc_ofs[g] as u32, 8);
-            let (hi, lo) = (sext(self.clamp_hi[g] as u32, 9), sext(self.clamp_lo[g] as u32, 9));
+            let ofs = sext(u32::from(self.adc_ofs[g]), 8);
+            let (hi, lo) =
+                (sext(u32::from(self.clamp_hi[g]), 9), sext(u32::from(self.clamp_lo[g]), 9));
             r.over_thr[g] = ((hi.min(127) - ofs) as u16) & 0x3FF;
             r.under_thr[g] = ((lo.max(-128) - ofs) as u16) & 0x3FF;
             r.clamp_vals[g] =
-                ((hi.clamp(-128, 127) as u8 as u16) << 8) | lo.clamp(-128, 127) as u8 as u16;
+                (u16::from(hi.clamp(-128, 127) as u8) << 8) | u16::from(lo.clamp(-128, 127) as u8);
         }
         r
     }
@@ -501,12 +503,12 @@ mod tests {
         let mut ch =
             [Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false }; 2];
         ch[1].on = false;
-        let (lo, hi) = (cal.dac_lo[0][10] as i32, cal.dac_hi[0][10] as i32);
-        assert_eq!(front_end(&cal, &ch).offset[0] as i32, lo + (hi - lo) / 2);
+        let (lo, hi) = (i32::from(cal.dac_lo[0][10]), i32::from(cal.dac_hi[0][10]));
+        assert_eq!(i32::from(front_end(&cal, &ch).offset[0]), lo + (hi - lo) / 2);
         ch[0].pos = -POS_SPAN;
-        assert_eq!(front_end(&cal, &ch).offset[0] as i32, lo);
+        assert_eq!(i32::from(front_end(&cal, &ch).offset[0]), lo);
         ch[0].pos = POS_SPAN + 40; // clamped
-        assert_eq!(front_end(&cal, &ch).offset[0] as i32, hi);
+        assert_eq!(i32::from(front_end(&cal, &ch).offset[0]), hi);
     }
 
     /// The offset word is the nearest DAC code of lo + (pos + POS_SPAN) * span / (2 POS_SPAN) (half away from zero,
@@ -520,7 +522,7 @@ mod tests {
             for r in RANGE_MIN..=RANGE_MAX {
                 for c in 0..2 {
                     let (lo, span) =
-                        (cal.dac_lo[c][r as usize] as i64, cal.dac_span(c, r as usize));
+                        (i64::from(cal.dac_lo[c][r as usize]), cal.dac_span(c, r as usize));
                     let word = |pos: i32, invert: bool| {
                         let mut ch = [Channel {
                             on: false,
@@ -530,22 +532,23 @@ mod tests {
                             invert: false,
                         }; 2];
                         ch[c] = Channel { on: true, pos, invert, ..ch[c] };
-                        front_end(&cal, &ch).offset[c] as i64
+                        i64::from(front_end(&cal, &ch).offset[c])
                     };
                     assert_eq!(word(-POS_SPAN, false), lo);
                     assert_eq!(word(POS_SPAN, false), lo + span);
                     for pos in -POS_SPAN..=POS_SPAN {
                         // reference: round half away from zero as (2n + sgn(n) d) / 2d truncated, d = 2 POS_SPAN
-                        let (n, d) = ((pos + POS_SPAN) as i64 * span, 2 * POS_SPAN as i64);
-                        let want = ((2 * n + n.signum() * d) / (2 * d) + lo) as i16 as u16 as i64;
+                        let (n, d) = (i64::from(pos + POS_SPAN) * span, 2 * i64::from(POS_SPAN));
+                        let want =
+                            i64::from(((2 * n + n.signum() * d) / (2 * d) + lo) as i16 as u16);
                         assert_eq!(word(pos, false), want, "r {r} c {c} pos {pos}");
                         assert_eq!(
                             word(pos, true),
                             word(-pos, false),
                             "inverted at pos = plain at -pos"
                         );
-                        halves += (2 * n.abs() % (2 * d) == d) as u32;
-                        off_by_one += ((n / d + lo) as i16 as u16 as i64 != want) as u32;
+                        halves += u32::from(2 * n.abs() % (2 * d) == d);
+                        off_by_one += u32::from(i64::from((n / d + lo) as i16 as u16) != want);
                     }
                 }
             }
@@ -785,6 +788,10 @@ mod tests {
     /// c0 = -3, c8 = 9 (c8 - c0 = 12), skew = 5, CH1 g = 768, CH2 g = 640, both channels at range
     /// 10.
     #[test]
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn trim_and_skew_arithmetic() {
         let mut cal = Cal::parse(TABLE).unwrap();
         cal.adc_ofs_lo = -3;
@@ -874,13 +881,14 @@ mod k5_tests {
 
     /// FPGA clamp: two compares against the precomputed rows.
     fn v3_clamp(pad: i32, ofs: i32, r: &V3Clamp, g: usize) -> i32 {
-        let (over, under) = (sext(r.over_thr[g] as u32, 10), sext(r.under_thr[g] as u32, 10));
+        let (over, under) =
+            (sext(u32::from(r.over_thr[g]), 10), sext(u32::from(r.under_thr[g]), 10));
         if pad > over {
-            (r.clamp_vals[g] >> 8) as u8 as i8 as i32
+            i32::from((r.clamp_vals[g] >> 8) as u8 as i8)
         } else if pad < under {
-            r.clamp_vals[g] as u8 as i8 as i32
+            i32::from(r.clamp_vals[g] as u8 as i8)
         } else {
-            (((pad + ofs) as u8) as i8) as i32
+            i32::from(((pad + ofs) as u8) as i8)
         }
     }
 
@@ -946,19 +954,20 @@ mod invert_tests {
     /// coupling = the gnd_pos row.
     fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
         let k5 = fe.v3_clamp_rows();
-        let ofs = sext(fe.adc_ofs[g] as u32 & 0xFF, 8);
-        let (over, under) = (sext(k5.over_thr[g] as u32, 10), sext(k5.under_thr[g] as u32, 10));
+        let ofs = sext(u32::from(fe.adc_ofs[g]) & 0xFF, 8);
+        let (over, under) =
+            (sext(u32::from(k5.over_thr[g]), 10), sext(u32::from(k5.under_thr[g]), 10));
         let clamped = if pad > over {
-            (k5.clamp_vals[g] >> 8) as u8 as i8 as i32
+            i32::from((k5.clamp_vals[g] >> 8) as u8 as i8)
         } else if pad < under {
-            k5.clamp_vals[g] as u8 as i8 as i32
+            i32::from(k5.clamp_vals[g] as u8 as i8)
         } else {
-            (pad + ofs) as u8 as i8 as i32
+            i32::from((pad + ofs) as u8 as i8)
         };
-        let product = clamped * sext(fe.gain[g] as u32 & 0xFFF, 12);
+        let product = clamped * sext(u32::from(fe.gain[g]) & 0xFFF, 12);
         let saturated = ((product + 512) >> 10).clamp(-128, 127);
         if fe.coupling_code[g] == Coupling::Gnd.code() {
-            sext(fe.gnd_pos[g] as u32 & 0xFF, 8)
+            sext(u32::from(fe.gnd_pos[g]) & 0xFF, 8)
         } else {
             saturated
         }
@@ -1014,10 +1023,10 @@ mod invert_tests {
                                     "on {on:?} inv {inv:?} r {range} pos {pos} g {g} pad {pad}: {i} vs {want}"
                                 );
                                 let (over, under) = (
-                                    sext(k5.over_thr[g] as u32, 10),
-                                    sext(k5.under_thr[g] as u32, 10),
+                                    sext(u32::from(k5.over_thr[g]), 10),
+                                    sext(u32::from(k5.under_thr[g]), 10),
                                 );
-                                inside += (under..=over).contains(&pad) as u64;
+                                inside += u64::from((under..=over).contains(&pad));
                                 checked += 1;
                             }
                         }
@@ -1049,8 +1058,8 @@ mod invert_tests {
                 (front_end(&cal, &ch(pos, true)), front_end(&cal, &ch(-pos, false)));
             for g in 0..2 {
                 assert_eq!(
-                    sext(inverted.gain[g] as u32 & 0xFFF, 12),
-                    -(mirrored.gain[g] as i16 as i32)
+                    sext(u32::from(inverted.gain[g]) & 0xFFF, 12),
+                    -i32::from(mirrored.gain[g] as i16)
                 );
                 if let Some(zero_pad) = (-128..=127).find(|&p| sample(&mirrored, g, p) == -pos) {
                     assert!((sample(&inverted, g, zero_pad) - pos).abs() <= 1, "pos {pos} g {g}");

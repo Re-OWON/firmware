@@ -24,7 +24,7 @@ impl<B: Behaviour> Deref for Shared<B> {
 /// Each access borrows the register file for itself only (a test's borrow held across a bus call panics: a test bug).
 impl<B: Behaviour> Bus for &Shared<B> {
     fn write_raw(&mut self, reg: u8, value: u16) {
-        self.0.borrow_mut().write_raw(reg, value)
+        self.0.borrow_mut().write_raw(reg, value);
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
         self.0.borrow_mut().read_raw(reg)

@@ -21,6 +21,12 @@ impl<const N: usize> Text<N> {
     }
 }
 
+impl<const N: usize> Default for Text<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const N: usize> Write for Text<N> {
     // Always inline, down to one `append` call: as symbols of their own the trait functions would be
     // placed in slow flash (their `core::fmt` path matches the cold section of fw/memory.x), and the

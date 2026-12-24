@@ -96,12 +96,13 @@ impl TableGuard {
     ) -> Verdict {
         let v = &self.volume;
         let addr = block * SECTOR as u32;
-        let is_fat = addr >= v.fat && addr < v.root && (addr - v.fat) % v.fat_stride() == 0;
+        let is_fat =
+            addr >= v.fat && addr < v.root && (addr - v.fat).is_multiple_of(v.fat_stride());
         // Cluster number of the block; no 16-bit number in front of the first cluster.
         let cluster = (addr.wrapping_sub(v.data) / v.cluster_bytes()).wrapping_add(2);
         // The directory blocks that a lookup of the file reads.
         let on_path = (addr >= v.root && addr <= self.dir_entry)
-            || (cluster == self.dir_cluster as u32 && addr <= self.file_entry);
+            || (cluster == u32::from(self.dir_cluster) && addr <= self.file_entry);
         if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head)) {
             return Verdict::Refused;
         }
@@ -109,7 +110,7 @@ impl TableGuard {
             return self.check_fat(new);
         }
         // Entries in front of the one `lookup` looks for: none may end the directory.
-        let before = if cluster == self.dir_cluster as u32 {
+        let before = if cluster == u32::from(self.dir_cluster) {
             self.file_entry
         } else if addr >= v.root {
             self.dir_entry
@@ -118,7 +119,7 @@ impl TableGuard {
         };
         for (at, new) in new.iter().enumerate() {
             let here = addr + at as u32;
-            if *new == 0 && here % ENTRY as u32 == 0 && here < before {
+            if *new == 0 && here.is_multiple_of(ENTRY as u32) && here < before {
                 return Verdict::Refused;
             }
             // Place in the entry of `SYSTEM` (root) or of the file (`SYSTEM`) that holds this byte.
@@ -130,7 +131,7 @@ impl TableGuard {
             // Boot sector: geometry and signature; byte 37 is free, a PC marks a mounted volume
             // there. Entries: name, cluster and size, and the kind (not the other attributes).
             let mask = match entry {
-                _ if cluster == self.file_cluster as u32 => 0xFF,
+                _ if cluster == u32::from(self.file_cluster) => 0xFF,
                 _ if addr == 0 && (446..512).contains(&at) => 0xFF,
                 _ if addr == v.base && ((11..36).contains(&at) || (510..512).contains(&at)) => 0xFF,
                 Some(11) => ATTR_DIR | ATTR_VOLUME,
@@ -153,7 +154,7 @@ impl TableGuard {
             let Some(pair) = fat.get(c as usize * 3 / 2..).and_then(|f| f.first_chunk()) else {
                 break;
             };
-            let next = u16::from_le_bytes(*pair) >> (c & 1) * 4 & 0xFFF;
+            let next = u16::from_le_bytes(*pair) >> ((c & 1) * 4) & 0xFFF;
             // The file is one cluster; `SYSTEM` is in use; no chain leads to either.
             if [self.dir_cluster, self.file_cluster].contains(&next)
                 || (c == self.dir_cluster && next < 2)

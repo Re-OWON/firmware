@@ -40,16 +40,16 @@ const COLS: u16 = 300;
 #[inline(never)]
 pub fn freq_uhz(start_hz: u32, stop_hz: u32, n: u16, i: u16) -> u64 {
     if n < 2 || i == 0 {
-        return start_hz as u64 * 1_000_000;
+        return u64::from(start_hz) * 1_000_000;
     }
     if i + 1 >= n {
-        return stop_hz as u64 * 1_000_000;
+        return u64::from(stop_hz) * 1_000_000;
     }
     let ratio = stop_hz as f32 / start_hz as f32;
     // f32 (no double arithmetic in the image): whole Hz and the fraction in uHz
-    let hz = start_hz as f32 * libm::expf(i as f32 / (n - 1) as f32 * libm::logf(ratio));
+    let hz = start_hz as f32 * libm::expf(f32::from(i) / f32::from(n - 1) * libm::logf(ratio));
     let whole = hz as u32;
-    whole as u64 * 1_000_000 + ((hz - whole as f32) * 1e6) as u32 as u64
+    u64::from(whole) * 1_000_000 + u64::from(((hz - whole as f32) * 1e6) as u32)
 }
 
 /// The tone's Q32 phase step at `rate_milli_sps` (tone::Cfg::of's step).
@@ -237,17 +237,17 @@ mod tests {
     #[test]
     fn exp_log_form_matches_powf() {
         let pow_form = |start: u32, stop: u32, n: u16, i: u16| -> f64 {
-            let hz =
-                start as f32 * libm::powf(stop as f32 / start as f32, i as f32 / (n - 1) as f32);
+            let hz = start as f32
+                * libm::powf(stop as f32 / start as f32, f32::from(i) / f32::from(n - 1));
             let whole = hz as u32;
-            whole as f64 * 1e6 + ((hz - whole as f32) * 1e6) as u32 as f64
+            f64::from(whole) * 1e6 + f64::from(((hz - whole as f32) * 1e6) as u32)
         };
         let (mut worst, mut points) = (0.0f64, 0u32);
         for start in START_HZ {
             for stop in STOP_HZ.into_iter().filter(|&f| f > start) {
                 for n in POINTS {
-                    assert_eq!(freq_uhz(start, stop, n, 0), start as u64 * 1_000_000);
-                    assert_eq!(freq_uhz(start, stop, n, n - 1), stop as u64 * 1_000_000);
+                    assert_eq!(freq_uhz(start, stop, n, 0), u64::from(start) * 1_000_000);
+                    assert_eq!(freq_uhz(start, stop, n, n - 1), u64::from(stop) * 1_000_000);
                     for i in 1..n - 1 {
                         let (got, want) =
                             (freq_uhz(start, stop, n, i) as f64, pow_form(start, stop, n, i));
@@ -271,7 +271,10 @@ mod tests {
         let f1 = freq_uhz(100, 100_000, 4, 1);
         assert!((f1 as i64 - 1_000_000_000).abs() < 1_000_000, "{f1}");
         assert_eq!(freq_uhz(100, 100_000, 4, 3), 100_000_000_000);
-        assert!(POINTS.iter().all(|&n| COLS % n == 0), "every Points option divides the columns");
+        assert!(
+            POINTS.iter().all(|&n| COLS.is_multiple_of(n)),
+            "every Points option divides the columns"
+        );
         assert!(STOP_HZ.iter().all(|&f| f <= MAX_HZ));
     }
 

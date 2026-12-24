@@ -46,7 +46,7 @@ impl Dec {
             m *= 10;
             e -= 1;
         }
-        Dec { m, e: e.clamp(i16::MIN as i32, i16::MAX as i32) as i16, neg }
+        Dec { m, e: e.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16, neg }
     }
 
     /// Signed order.
@@ -214,6 +214,10 @@ impl Parser {
     }
 
     /// One byte; Some = the value of the line it ended.
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+    )]
     pub fn byte(&mut self, b: u8) -> Option<Dec> {
         match b {
             b'\n' => return self.line_end(),

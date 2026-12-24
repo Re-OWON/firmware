@@ -198,7 +198,7 @@ pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (
 /// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing" line.
 pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
     (0..fpgamap::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count()
-        + refs.missing().is_some() as usize
+        + usize::from(refs.missing().is_some())
 }
 
 /// The REF info line of shown slot `slot`: "R<n> CH<s> <V/div at the probe tip> <time/div>", e.g.
@@ -216,11 +216,11 @@ pub fn ref_info_line<W: core::fmt::Write>(
     w.write_char('R')?;
     write_dec(w, slot as u64 + 1, 0)?;
     w.write_str(" CH")?;
-    write_dec(w, info.source as u64 + 1, 0)?;
+    write_dec(w, u64::from(info.source) + 1, 0)?;
     w.write_char(' ')?;
     chrome3(
         w,
-        fpgamap::fe::VDIV_UV[range] as i64 * probe,
+        i64::from(fpgamap::fe::VDIV_UV[range]) * probe,
         -6,
         amp_unit(opt >= fpgamap::user::PROBE_AMP_FIRST as usize),
     )?;
@@ -260,7 +260,7 @@ pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
         put(&mut |t| {
             // Plain writes, no write!: core::fmt::write sits in slow flash.
             let _ = t.write_char('R');
-            let _ = crate::text::write_dec(t, slot as u64 + 1, 1);
+            let _ = crate::text::write_dec(t, u64::from(slot) + 1, 1);
             let _ = t.write_str(": ");
             let _ = t.write_str(why.text());
         });
@@ -555,13 +555,13 @@ pub fn math_scale_text<W: core::fmt::Write>(
 fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
     if len >= 1024 && len % 1024 == 0 {
-        crate::text::write_dec(w, (len / 1024) as u64, 1)?;
+        crate::text::write_dec(w, u64::from(len / 1024), 1)?;
         w.write_char('K')
     } else if len >= 1000 {
-        crate::text::write_dec(w, (len / 1000) as u64, 1)?;
+        crate::text::write_dec(w, u64::from(len / 1000), 1)?;
         w.write_char('K')
     } else {
-        crate::text::write_dec(w, len as u64, 1)
+        crate::text::write_dec(w, u64::from(len), 1)
     }
 }
 
@@ -569,8 +569,8 @@ fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
 /// (`main_chrome::MEMORY_LINE` = the whole record).
 fn bar_col(x: i64, len: u32) -> i32 {
     let (c0, c1) = crate::main_chrome::MEMORY_LINE;
-    let len = len.max(1) as i64;
-    (c0 as i64 + ((c1 - c0) as i64 * x.clamp(0, len) + len / 2) / len) as i32
+    let len = i64::from(len.max(1));
+    (i64::from(c0) + (i64::from(c1 - c0) * x.clamp(0, len) + len / 2) / len) as i32
 }
 
 /// Screen row of a GND/level marker `px` pixels above the trace-area centre, kept inside the trace
@@ -662,11 +662,11 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         let _ = t
             .trig_label
             .write_str("CH")
-            .and_then(|_| t.trig_label.write_char(['1', '2'][src]))
-            .and_then(|_| t.trig_label.write_char(':'))
-            .and_then(|_| t.trig_label.write_str(coupling));
-        let level_uv = inp.trig_level_px as i64 * inp.ch[src].vdiv_uv as i64
-            / crate::cursor::PX_PER_DIV as i64;
+            .and_then(|()| t.trig_label.write_char(['1', '2'][src]))
+            .and_then(|()| t.trig_label.write_char(':'))
+            .and_then(|()| t.trig_label.write_str(coupling));
+        let level_uv = i64::from(inp.trig_level_px) * inp.ch[src].vdiv_uv as i64
+            / i64::from(crate::cursor::PX_PER_DIV);
         let _ = chrome3(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp));
     }
     let trig_time_col = trig_time_col(inp.h_pos_ps, inp.tb_ps);
@@ -714,8 +714,8 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         focus: inp.focus,
         trig_delay: t.delay.as_str(),
         trig_time_col,
-        window: (bar_col(first as i64, len), bar_col(first as i64 + span as i64, len)),
-        trig_col_bar: bar_col(len as i64 / 2, len),
+        window: (bar_col(i64::from(first), len), bar_col(i64::from(first) + i64::from(span), len)),
+        trig_col_bar: bar_col(i64::from(len) / 2, len),
         trig_pos_shown: !inp.roll,
         menu_open: false,
         power: PowerShown::of(inp.power),
@@ -922,8 +922,8 @@ mod eng_tests {
 
     /// The old marker column computation, i128 (as `live` had it inline).
     fn old_trig_time_col(h_pos_ps: i64, tb_ps: u64) -> i32 {
-        let tb = tb_ps.max(1) as i128;
-        let h = h_pos_ps as i128 * crate::cursor::PX_PER_DIV as i128;
+        let tb = i128::from(tb_ps.max(1));
+        let h = i128::from(h_pos_ps) * i128::from(crate::cursor::PX_PER_DIV);
         let h_px = if h >= 0 { (h + tb / 2) / tb } else { -((-h + tb / 2) / tb) };
         (crate::cursor::TRIG_COL + h_px.clamp(-1000, 1000) as i32)
             .clamp(crate::cursor::COL_MIN + 4, crate::cursor::COL_MAX - 4)
@@ -953,7 +953,7 @@ mod eng_tests {
             }
             // half-pixel rounding ties either side: h = k * tb / 50 +- 1
             for k in -60i64..=60 {
-                let h = (k as i128 * tb.max(1) as i128 / 50) as i64;
+                let h = (i128::from(k) * i128::from(tb.max(1)) / 50) as i64;
                 for dh in [-1, 0, 1] {
                     assert_eq!(
                         trig_time_col(h.saturating_add(dh), tb),

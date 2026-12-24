@@ -164,13 +164,13 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
 
     fn target(&self, req: &Request) -> Option<Target> {
         match req.recipient {
-            Recipient::Interface if req.index == u8::from(self.interface) as u16 => {
+            Recipient::Interface if req.index == u16::from(u8::from(self.interface)) => {
                 Some(Target::Interface)
             }
-            Recipient::Endpoint if req.index == u8::from(self.bulk_out.address()) as u16 => {
+            Recipient::Endpoint if req.index == u16::from(u8::from(self.bulk_out.address())) => {
                 Some(Target::BulkOut)
             }
-            Recipient::Endpoint if req.index == u8::from(self.bulk_in.address()) as u16 => {
+            Recipient::Endpoint if req.index == u16::from(u8::from(self.bulk_in.address())) => {
                 Some(Target::BulkIn)
             }
             _ => None,

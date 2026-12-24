@@ -76,7 +76,7 @@ impl<D: Device> ScpiSession<D> {
     /// Device clear of `from` (USBTMC INITIATE_CLEAR, or the transport dropped the owner's message: USB reset).
     /// Drops the suspension only if `from` owns it: another transport's suspended message is not this one's to drop.
     pub fn device_clear(&mut self, from: Transport) {
-        if self.owner.map_or(true, |o| o == from) {
+        if self.owner.is_none_or(|o| o == from) {
             self.engine.device_clear();
             self.owner = None;
         }

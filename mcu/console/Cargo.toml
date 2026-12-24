@@ -37,3 +37,6 @@ debug-cmds = []
 # LOOP FFT ETS?. A word a script starts to name moves to debug-cmds.
 # Implies debug-cmds; hds307s-fw forwards its own debug-deep.
 debug-deep = ["debug-cmds"]
+
+[lints]
+workspace = true

@@ -9,7 +9,7 @@ pub type SpanCols = (i8, i8, i8, i8);
 /// `<label> -` (no finished run of the shown record), label `SHADOWS` / `SHADOWC` / `SHADOWR` / `SHADOWF`.
 pub fn none(label: &str) -> Action {
     line(|out| {
-        let _ = write!(out, "{} -", label);
+        let _ = write!(out, "{label} -");
     })
 }
 

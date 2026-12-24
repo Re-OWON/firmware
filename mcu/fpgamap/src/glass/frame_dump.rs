@@ -103,7 +103,9 @@ pub fn line_sum(line: &[u8]) -> u32 {
         line[6..].iter().filter_map(|&d| hex_value(d)).map(u32::from).fold(0u32, u32::wrapping_add)
     } else if line.starts_with(b"S ") && line.len() > 8 {
         line[8..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .filter_map(|p| Some(hex_value(p[0])? << 4 | hex_value(p[1])?))
             .map(u32::from)
             .fold(0u32, u32::wrapping_add)
@@ -163,7 +165,7 @@ mod lane2_line_tests {
         assert_eq!(n, SPAN_MAX);
         let line = core::str::from_utf8(&out).unwrap();
         assert!(line.starts_with("S 3 "), "{line}");
-        assert_eq!(&line[4..16], &std::format!("{:03} 12fe807f", SPAN_LINE_COLS));
+        assert_eq!(&line[4..16], &std::format!("{SPAN_LINE_COLS:03} 12fe807f"));
         // lanes 0 / 1 unchanged through span_line
         let mut two = [[crate::spans::EMPTY; SPAN_COLS]; 2];
         two[1] = l;

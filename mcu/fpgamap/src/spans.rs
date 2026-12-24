@@ -317,7 +317,6 @@ impl FrameUpload {
 /// Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold state and the record's facts. An aligned read hands its
 /// source samples and skip to `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
 /// (`Hold::ets_points`) instead of the interpolation.
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_lanes<B: crate::Bus>(
     bus: &mut B,
@@ -340,9 +339,9 @@ pub fn display_lanes<B: crate::Bus>(
         let (miss, tail) = part.mask(acq, win);
         let [o0, o1] = out;
         let mut ca =
-            on[0].then(|| ColumnSpans::new(o0, y[0], style, 0, x1, n as u32, miss).tail(tail));
+            on[0].then(|| ColumnSpans::new(o0, y[0], style, 0, x1, u32::from(n), miss).tail(tail));
         let mut cb =
-            on[1].then(|| ColumnSpans::new(o1, y[1], style, 0, x1, n as u32, miss).tail(tail));
+            on[1].then(|| ColumnSpans::new(o1, y[1], style, 0, x1, u32::from(n), miss).tail(tail));
         crate::window::window_points(bus, single, win, part.samples(acq), count, |[a, b]| {
             if let Some(c) = ca.as_mut() {
                 c.push(a);
@@ -375,10 +374,10 @@ pub fn display_lanes<B: crate::Bus>(
         // the columns outside the record move with the trace
         let (miss, tail) = part.mask_at(acq, win, phase.skip);
         let mut cs =
-            ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, n as u32, miss).tail(tail);
+            ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, u32::from(n), miss).tail(tail);
         // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
         let from_bins = match ets.as_mut() {
-            Some((hold, run)) if n as u32 == crate::window::COLS => ets_lane(
+            Some((hold, run)) if u32::from(n) == crate::window::COLS => ets_lane(
                 &mut cs,
                 (x, fed),
                 phase,
@@ -426,7 +425,6 @@ fn read_source<B: crate::Bus>(
 /// never inlined: the fw's one display read (`display_lanes`, speed) carries only this call, and the ETS code
 /// builds once at the crate's size level (flash growth).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
 fn ets_lane(
     cs: &mut ColumnSpans<'_>,
@@ -504,7 +502,6 @@ fn lane_phase(
 /// - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
 /// aborts the run). INTERP windows are popped word by word.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub fn display_math<B: crate::Bus + crate::Burst>(
     bus: &mut B,
     out: &mut [[Span; SPAN_COLS]; 2],
@@ -523,7 +520,6 @@ pub fn display_math<B: crate::Bus + crate::Burst>(
 /// `display_math` with the sub-sample trigger alignment (`display_lanes`): both lanes and the Math trace start `skip`
 /// outputs late.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub fn display_math_at<B: crate::Bus + crate::Burst>(
     bus: &mut B,
     out: &mut [[Span; SPAN_COLS]; 2],
@@ -562,7 +558,6 @@ impl MathResume {
 /// The INTERP source read of `display_math_piece` (one piece: take::DISPLAY_CHUNK_POPS, an INTERP read is one Pop), in its
 /// own frame so its sample buffer and interpolators do not add to the chunked read's stack frame.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 fn display_math_interp<B: crate::Bus + crate::Burst>(
     bus: &mut B,
@@ -581,8 +576,8 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(
     // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the record on); then the INTERP
     // source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
-    let start = crate::window::take_window(win).win_start - lead as i32;
-    let unwritten = (part.samples(acq).0 as i32 - start).clamp(0, lead as i32) as u16;
+    let start = crate::window::take_window(win).win_start - i32::from(lead);
+    let unwritten = (part.samples(acq).0 as i32 - start).clamp(0, i32::from(lead)) as u16;
     crate::window::pop_points(bus, false, unwritten, |_| {});
     crate::window::pop_points(bus, false, lead - unwritten, |[a, b]| {
         if let Some(f) = lpf.as_mut() {
@@ -626,8 +621,8 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(
         });
         if let Some(f) = lpf.as_mut() {
             let pos = f.pos();
-            let c = (f.step(v[0], v[1]) + pos).clamp(i8::MIN as i32, i8::MAX as i32) as i8;
-            shf.push([c], |[y]| cm.push(span_code((y as i32 - pos) as i16)));
+            let c = (f.step(v[0], v[1]) + pos).clamp(i32::from(i8::MIN), i32::from(i8::MAX)) as i8;
+            shf.push([c], |[y]| cm.push(span_code((i32::from(y) - pos) as i16)));
         }
     };
     for i in 0..count as usize {
@@ -643,7 +638,6 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(
 /// A PASS / ZIP window only: an INTERP window's read is one piece (`resume` stays None). The pops, filter and drawn
 /// points equal one call over the whole read (test lpf_zip_display_read_through_the_plan).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_math_piece<B: crate::Bus + crate::Burst>(
     bus: &mut B,
@@ -667,13 +661,13 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(
     let drawn = match (win.mode, read.mode) {
         (Mode::Zip(_), Mode::Pass) => Window {
             mode: Mode::Pass,
-            win_start: read.win_start + lead as i32,
+            win_start: read.win_start + i32::from(lead),
             win_len: read.win_len - lead,
         },
         _ => *win,
     };
     let (miss, tail) = part.mask(acq, &drawn);
-    let n = drawn.win_len as u32;
+    let n = u32::from(drawn.win_len);
     let x1 = crate::window::COLS as u16 - 1;
     let style = Style::of(vectors, win.mode);
     let [o0, o1] = out;
@@ -700,7 +694,7 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(
     let mut cb = lane(o1, y2, style, x1, w, st.map(|r| r.pos[1]));
     let mut cm = lane(o2, ChanY::default(), style, x1, w, st.map(|r| r.pos[2]));
     // one call (`resume` None, display_math_at: `count` may end early) or the read's last piece: the lanes finish
-    let last = resume.is_none() || first as u32 + count as u32 >= read.win_len as u32;
+    let last = resume.is_none() || u32::from(first) + u32::from(count) >= u32::from(read.win_len);
     match win.interp_source() {
         None => {
             let peak = matches!(read.mode, Mode::Zip(_));
@@ -957,6 +951,10 @@ mod tests {
         /// frame costs exactly 1 + 903 bus accesses (the refused try's STATUS read; STATUS, 902 writes), the writes in
         /// address order with lane 2 EMPTY; nothing is dropped.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn pending_frame_is_retried_next_pass() {
             let (a, b) = (random_spans(21), random_spans(22));
             let (mut p, mut f) = pending_port(&a);
@@ -992,6 +990,10 @@ mod tests {
         /// A frame finished during a pending swap stays owed and unchanged while the next run
         /// starts and fills the other buffer; it is uploaded on the first pass after the swap clears.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn frame_finished_during_pending_swap_uploads_after_it_clears() {
             let (a, b) = (random_spans(41), random_spans(42));
             let (mut p, mut f) = pending_port(&a);
@@ -1026,6 +1028,10 @@ mod tests {
 
         /// Two frames finished within one pending swap: only the newer is uploaded, drop count 1.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn two_frames_in_one_pending_swap_upload_only_the_newer() {
             let (a, b, c) = (random_spans(43), random_spans(44), random_spans(45));
             let (mut p, mut f) = pending_port(&a);
@@ -1096,6 +1102,10 @@ mod tests {
         /// Retry rule (c): pending, then the acquisition setup is gone: the owed frame is dropped (+1) and never
         /// shown; the clear upload (retried while pending) is the last upload: front all EMPTY.
         #[test]
+        #[expect(
+            clippy::needless_range_loop,
+            reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+        )]
         fn setup_gone_clears_after_pending() {
             let (a, b) = (random_spans(25), random_spans(26));
             let (mut p, mut f) = pending_port(&a);
@@ -1430,7 +1440,7 @@ mod lane2_tests {
         let win = Window::of(&acq);
         let (src, ratio) = win.interp_source().expect("tb 0 is INTERP");
         assert!(ratio >= trig_align::MIN_RATIO, "{win:?}");
-        let ti = trig_align::trig_index(&win, &acq) as f64;
+        let ti = f64::from(trig_align::trig_index(&win, &acq));
         let count = src.win_len;
         // source point k = record sample src.win_start + k; rising zero crossing at ti - 0.37
         let edge_fifo = |flat: bool| {
@@ -1443,7 +1453,7 @@ mod lane2_tests {
         let edge = trig_align::Edge { level: 0, falling: false };
         // + 1: drawn with vectors (column o = outputs o - 1 and o), the drawn edge is one column right of the outputs
         let want =
-            trig_align::nominal_skip(&win, ratio) - ((0.37 * ratio as f64).round() as u16) + 1;
+            trig_align::nominal_skip(&win, ratio) - ((0.37 * f64::from(ratio)).round() as u16) + 1;
         let nominal = lanes(&mut edge_fifo(false), &acq, &win, [y; 2], true, &mut Align::default());
         let math = Math::new(
             Op::Add,
@@ -1524,7 +1534,7 @@ mod lane2_tests {
         use scope_core::chan_math::Op;
         let (acq, win, math, count, lead) = interp_math(Op::Add, 0);
         assert_eq!(lead, 0, "Add has no filter lead");
-        let ti = trig_align::trig_index(&win, &acq) as f64;
+        let ti = f64::from(trig_align::trig_index(&win, &acq));
         // CH1 crosses zero 0.37 sample before the trigger sample, CH2 0.81 sample before it
         let fifo2 = || {
             fifo(false, move |ch, k| {
@@ -1608,9 +1618,9 @@ mod lane2_tests {
         use scope_core::chan_math::Op;
         let (acq, win, math, count, lead) = interp_math(Op::Lpf1, 20);
         assert!(lead >= 8, "lead {lead}");
-        let start = crate::window::take_window(&win).win_start - lead as i32;
+        let start = crate::window::take_window(&win).win_start - i32::from(lead);
         let part = Partial::Cut {
-            lo: start + lead as i32 / 2,
+            lo: start + i32::from(lead) / 2,
             hi: acq.depth.samples() as i32,
             triggered: true,
         };
@@ -1670,9 +1680,9 @@ mod lane2_tests {
                     let win = Window::of(&acq);
                     let Some((_, ratio)) = win.interp_source() else { continue };
                     // the trigger lane = the first shown one
-                    let lane = !ch_on[0] as usize;
+                    let lane = usize::from(!ch_on[0]);
                     settings += 1;
-                    let ti = trig_align::trig_index(&win, &acq) as f64;
+                    let ti = f64::from(trig_align::trig_index(&win, &acq));
                     let mut cols = std::vec::Vec::new();
                     for j in 0..PHASES {
                         let tc = ti - j as f64 / PHASES as f64;
@@ -1735,10 +1745,12 @@ mod lane2_tests {
             .iter()
             .enumerate()
             .filter(|(_, s)| !s.is_empty())
-            .map(|(c, s)| (c as f64, (s.top as f64 + s.bottom as f64) / 2.0))
+            .map(|(c, s)| (c as f64, (f64::from(s.top) + f64::from(s.bottom)) / 2.0))
             .collect();
-        let hi = out.iter().filter(|s| !s.is_empty()).map(|s| s.top.max(s.bottom)).max()? as f64;
-        let lo = out.iter().filter(|s| !s.is_empty()).map(|s| s.top.min(s.bottom)).min()? as f64;
+        let hi =
+            f64::from(out.iter().filter(|s| !s.is_empty()).map(|s| s.top.max(s.bottom)).max()?);
+        let lo =
+            f64::from(out.iter().filter(|s| !s.is_empty()).map(|s| s.top.min(s.bottom)).min()?);
         let band = 0.25 * (hi - lo);
         let pts: std::vec::Vec<(f64, f64)> =
             cols.into_iter().filter(|&(_, y)| (y - level).abs() <= band).collect();
@@ -1777,7 +1789,7 @@ mod lane2_tests {
         let mut a = 0;
         for c in 1..=edge.len() {
             if c == edge.len() || edge[c] != edge[a] {
-                steps.push(((a + c - 1) as f64 / 2.0, edge[a] as f64));
+                steps.push(((a + c - 1) as f64 / 2.0, f64::from(edge[a])));
                 a = c;
             }
         }
@@ -1792,7 +1804,7 @@ mod lane2_tests {
             }
         };
         let c0 = (1..2400)
-            .map(|i| 100.0 + i as f64 / 24.0)
+            .map(|i| 100.0 + f64::from(i) / 24.0)
             .find(|&c| f(c) >= 0.0)
             .expect("recorded edge crosses 0");
         (f, c0)
@@ -1827,9 +1839,9 @@ mod lane2_tests {
                     let win = Window::of(&acq);
                     let Some((_, ratio)) = win.interp_source() else { continue };
                     // the trigger lane = the first shown one
-                    let lane = !ch_on[0] as usize;
+                    let lane = usize::from(!ch_on[0]);
                     settings += 1;
-                    let ti = trig_align::trig_index(&win, &acq) as f64;
+                    let ti = f64::from(trig_align::trig_index(&win, &acq));
                     let mut cols = std::vec::Vec::new();
                     for j in 0..PHASES {
                         let tc = ti - j as f64 / PHASES as f64;
@@ -1916,7 +1928,7 @@ mod lane2_tests {
             lp: 0,
         };
         let win = Window::of(&acq);
-        let ti = trig_align::trig_index(&win, &acq) as f64;
+        let ti = f64::from(trig_align::trig_index(&win, &acq));
         let edge = trig_align::Edge { level: 0, falling: false };
         let mut st = 0x9e3779b97f4a7c15u64;
         let mut uni = move || {
@@ -1987,7 +1999,7 @@ mod lane2_tests {
     ) -> [Span; SPAN_COLS] {
         use crate::window::Mode;
         use scope_core::interp::{COEF, TAPS};
-        let n = win.win_len as i32;
+        let n = i32::from(win.win_len);
         let point = |i: i32| match win.mode {
             Mode::Pass => a(i) + b(i),
             Mode::Zip(_) => {
@@ -1999,12 +2011,13 @@ mod lane2_tests {
                 }
             }
             Mode::Interp(ratio) => {
-                let r = ratio as i32;
-                let at = (trig_align::SPARE as i32 + win.half_span() as i32) * r + i - n / 2;
+                let r = i32::from(ratio);
+                let at = (i32::from(trig_align::SPARE) + win.half_span() as i32) * r + i - n / 2;
                 let (first, taps) = (at / r, &COEF[(16 * (at % r) / r) as usize]);
                 let lane = |x: &dyn Fn(i32) -> i32| {
-                    let sum: i32 = (0..TAPS).map(|t| taps[t] as i32 * x(first + t as i32)).sum();
-                    (sum as f64 / 16384.0 + 0.5).floor().clamp(-128.0, 127.0) as i32
+                    let sum: i32 =
+                        (0..TAPS).map(|t| i32::from(taps[t]) * x(first + t as i32)).sum();
+                    (f64::from(sum) / 16384.0 + 0.5).floor().clamp(-128.0, 127.0) as i32
                 };
                 lane(&a) + lane(&b)
             }
@@ -2014,7 +2027,7 @@ mod lane2_tests {
         core::array::from_fn(|col| {
             let mut own = (0..n).filter(|i| i * SPAN_COLS as i32 / n == col as i32);
             let Some(first) = own.next() else { return EMPTY };
-            let last = own.last().unwrap_or(first);
+            let last = own.next_back().unwrap_or(first);
             let (lo, hi) = match (zip, vectors) {
                 (true, _) => (first, last),
                 (false, true) => ((first - 1).max(0), last),
@@ -2146,14 +2159,14 @@ mod lane2_tests {
         let pp = |l: &[Span; SPAN_COLS]| {
             let d: Vec<&Span> = l[30..].iter().filter(|s| !s.is_empty()).collect();
             assert!(d.len() >= 250, "drawn columns {}", d.len());
-            d.iter().map(|s| s.top as i32).max().unwrap()
-                - d.iter().map(|s| s.bottom as i32).min().unwrap()
+            d.iter().map(|s| i32::from(s.top)).max().unwrap()
+                - d.iter().map(|s| i32::from(s.bottom)).min().unwrap()
         };
         for tb in [zip_tb, pass_tb, interp_tb] {
             for cutoff in [0u8, 4] {
                 let acq = acq_of(tb);
                 let win = Window::of(&acq);
-                let k = CUTOFF_SHIFTS[cutoff as usize] as i32;
+                let k = i32::from(CUTOFF_SHIFTS[cutoff as usize]);
                 // the INTERP screen holds ~150 samples: one period of 100 (|H| 0.24) fits right of column 30
                 let period = match (cutoff, win.mode) {
                     (0, _) => 11.0,
@@ -2162,7 +2175,7 @@ mod lane2_tests {
                 };
                 let w = 2.0 * core::f64::consts::PI / period;
                 let x: Vec<i8> = (0..acq.depth.samples())
-                    .map(|s| (60.0 * (w * s as f64).sin()).round() as i8)
+                    .map(|s| (60.0 * (w * f64::from(s)).sin()).round() as i8)
                     .collect();
                 let math = Math::new(
                     Op::Lpf1,
@@ -2192,22 +2205,22 @@ mod lane2_tests {
                 out[1] = l2; // the Math trace is the lane judged below
                 assert_eq!(
                     (bus.window.words, bus.pops),
-                    (count, count as u32),
+                    (count, u32::from(count)),
                     "tb {tb}: the read = its window"
                 );
-                let a = 1.0 / (1 << k) as f64;
+                let a = 1.0 / f64::from(1 << k);
                 let h = a / (1.0 - 2.0 * (1.0 - a) * w.cos() + (1.0 - a) * (1.0 - a)).sqrt();
-                let ratio = pp(&out[1]) as f64 / pp(&out[0]) as f64;
+                let ratio = f64::from(pp(&out[1])) / f64::from(pp(&out[0]));
                 assert!(
                     (ratio / h - 1.0).abs() <= 0.10,
                     "tb {tb} {win:?} k {k}: ripple ratio {ratio:.3} vs |H| {h:.3}"
                 );
                 // The reference IIR from the record start, drawn from the display window's samples
-                let mut yr = x[0] as f64;
+                let mut yr = f64::from(x[0]);
                 let r: Vec<i8> = x
                     .iter()
                     .map(|&v| {
-                        yr += (v as f64 - yr) * a;
+                        yr += (f64::from(v) - yr) * a;
                         yr.round() as i8
                     })
                     .collect();
@@ -2228,7 +2241,7 @@ mod lane2_tests {
                     Style::of(true, win.mode),
                     0,
                     299,
-                    rw.win_len as u32,
+                    u32::from(rw.win_len),
                     0,
                 );
                 window::window_points(
@@ -2243,8 +2256,8 @@ mod lane2_tests {
                 for c in 0..30 {
                     let (g, e) = (out[1][c], want[c]);
                     assert!(
-                        (g.top as i32 - e.top as i32).abs() <= 2
-                            && (g.bottom as i32 - e.bottom as i32).abs() <= 2,
+                        (i32::from(g.top) - i32::from(e.top)).abs() <= 2
+                            && (i32::from(g.bottom) - i32::from(e.bottom)).abs() <= 2,
                         "tb {tb} k {k} column {c}: {g:?} vs reference {e:?}"
                     );
                 }
@@ -2254,7 +2267,6 @@ mod lane2_tests {
 
     /// The PASS / ZIP lanes of `display_math` before the burst read (per-pop chunks of 64, PairStream),
     /// kept as the oracle of `display_math_bursts_match_per_pop_read`.
-    #[allow(clippy::too_many_arguments)]
     fn display_math_per_pop<B: crate::Bus>(
         bus: &mut B,
         out: &mut [[Span; SPAN_COLS]; 2],
@@ -2266,7 +2278,7 @@ mod lane2_tests {
         count: u16,
     ) {
         use scope_core::chan_math::{PairStream, STAGE_POPS, span_code};
-        let n = win.win_len as u32;
+        let n = u32::from(win.win_len);
         let x1 = crate::window::COLS as u16 - 1;
         let style = Style::of(vectors, win.mode);
         let [o0, o1] = out;

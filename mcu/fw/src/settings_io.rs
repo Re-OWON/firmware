@@ -315,7 +315,7 @@ impl Saver {
             Some(Ok(wrote)) => {
                 self.dirty_at = None;
                 self.pending = SlotOp::Keep;
-                self.writes += wrote as u32;
+                self.writes += u32::from(wrote);
                 if wrote {
                     self.written_at = Some(ms);
                 }

@@ -452,6 +452,10 @@ impl GenUi {
         let l = self.list(s);
         l.r[usize::from(self.sel).min(usize::from(l.n) - 1)]
     }
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+    )]
     pub fn field_of(&self, s: &GenSettings, r: Row) -> Field {
         let alt = self.alt & alt_mask(r) != 0;
         match (r, alt) {

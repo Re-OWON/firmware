@@ -173,7 +173,7 @@ fn other_pages_draw_their_own_screen() {
             f,
             &gen_screen::view(&o.gen, &o.gen_ui)
                 .with_power(crate::main_screen::PowerShown::of(gv.power)),
-        )
+        );
     });
     assert!(gen.as_bytes() == render(|f| screen::draw(f, &gv, false)).as_bytes());
     let dv = view(&o, Page::Dmm, Overlay::None);
@@ -181,7 +181,7 @@ fn other_pages_draw_their_own_screen() {
         dmm_screen::draw(
             f,
             &dmm_screen::view(&o.dmm_ui).with_power(crate::main_screen::PowerShown::of(dv.power)),
-        )
+        );
     });
     assert!(dmm.as_bytes() == render(|f| screen::draw(f, &dv, false)).as_bytes());
     let test = render(|f| (screens::ALL[0].1)(f));
@@ -224,12 +224,16 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
 /// A time cursor on the trigger marker's column reads 0 at every horizontal position and timebase, the
 /// next column reads one pixel of time, the largest positions at the fastest timebase do not overflow.
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn time_cursor_on_the_trigger_marker_reads_zero() {
     fn cursor_scale_at(m: &crate::menu_harness::Menu, s: &Setup, h: i64) -> cursor::Scale {
         screen::cursor_scale(&m.user, &Setup { h_pos_ps: h, ..*s })
     }
     let m = crate::menu_harness::Menu::default();
-    let px = cursor::PX_PER_DIV as i64;
+    let px = i64::from(cursor::PX_PER_DIV);
     for tb in 0..fpgamap::acq::TB_LABEL.len() {
         let mut s = Setup::default();
         s.tb = tb as _;
@@ -251,7 +255,7 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
             let d0 = c.values(cursor::Kind::Time, &cursor_scale_at(&m, &s, 0)).unwrap();
             if h.unsigned_abs() < 1 << 50 {
                 for i in 0..2 {
-                    let exact = (c.cols[i] - cursor::TRIG_COL) as i64 * tb_ps / px - h;
+                    let exact = i64::from(c.cols[i] - cursor::TRIG_COL) * tb_ps / px - h;
                     assert!(
                         (v[i] - exact).abs() <= tb_ps / px + 1,
                         "tb {tb} h {h} line {i}: {} vs {exact}",
@@ -648,6 +652,10 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
 }
 
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn dirty_covers_every_changed_band_on_status_flips() {
     for (name, o) in status_contexts() {
         let base = Screen { running: true, triggered: true, ..ctx_view(name, &o) };
@@ -728,7 +736,7 @@ fn held_decode_entries_draw_boxes_at_their_span_columns() {
     let dec =
         screen::Decoded { entries: &es, per_px_q8: 4 * 256, stamp: 1, idle: None, page: None };
     let with = render(|f| {
-        screen::draw(f, &Screen { decode: dec, ..view(&o, Page::Scope, Overlay::None) }, true)
+        screen::draw(f, &Screen { decode: dec, ..view(&o, Page::Scope, Overlay::None) }, true);
     });
     let without = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::None), true));
     let px = |img: &Image, x: i32, y: i32| img.get(x as usize, y as usize);
@@ -936,7 +944,9 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
     for (b, h) in out.iter_mut().enumerate() {
         *h = img.as_bytes()[b * BAND_BYTES..(b + 1) * BAND_BYTES]
             .iter()
-            .fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3));
+            .fold(0xcbf2_9ce4_8422_2325u64, |a, &x| {
+                (a ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3)
+            });
     }
     out
 }
@@ -1401,6 +1411,10 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
 
 /// The corpus: every GEN shape (Sine, Square, Ramp, Pulse with edges and the row window scrolled, a built-in Arb,
 /// a file ARB with its table loaded and without) and the open Save / System menus over the GEN page.
+#[expect(
+    clippy::vec_init_then_push,
+    reason = "the test appends the cases one by one, each with its own helper call; a vec! literal would lose that"
+)]
 fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
     use fpgamap::gen::{self, Arb, Gen, Shape};
     let with = |shape: Shape, f_uhz: u64| {
@@ -1494,9 +1508,9 @@ fn gen_preview_cache_takes_no_sample_per_band() {
     use crate::gen_screen::sample_count;
     use fpgamap::gen::{Gen, PREVIEW_COLS, Shape};
     let fnv = |img: &Image| {
-        img.as_bytes()
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3))
+        img.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| {
+            (a ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3)
+        })
     };
     let bands = |o: &Own, name: &str| {
         let v = view(o, Page::Gen, Overlay::None);

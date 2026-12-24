@@ -67,7 +67,7 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
 /// Also the bound of the ETS bins' feed (`spans::display_lanes`): a held copy fills no bin.
 #[inline(always)]
 pub fn record_pops(win: &Window, (lo, hi): (u32, u32), count: u16) -> (i32, i32) {
-    let (first, count_i) = (take_window(win).win_start, count as i32);
+    let (first, count_i) = (take_window(win).win_start, i32::from(count));
     let (from, to) = ((lo as i32 - first).clamp(0, count_i), (hi as i32 - first).clamp(0, count_i));
     if from >= to { (0, count_i) } else { (from, to) }
 }
@@ -153,7 +153,6 @@ pub fn window_points<B: Bus>(
 // Cold (SCPI read-out only): own section, kept out of the fast-flash hot patterns (see
 // fw/memory.x).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn screen_points_cut<B: Bus>(
     bus: &mut B,
@@ -212,6 +211,23 @@ pub fn write<B: Bus>(bus: &mut B, win: &Window, at: Place) {
     bus.set(regs::ZIP_M1, zip_m1);
     bus.set(regs::WIN_OFFSET, offset);
     bus.set(regs::WIN_WORDS, words);
+}
+
+impl crate::WriteRegs for Render {
+    fn write<B: Bus>(&self, bus: &mut B) {
+        // no FPGA trace render in interface v3; its Y rows are the XY block rows 0xD0..0xD6,
+        // COL_* / TRACE_STYLE have no register (the MCU draws; `vectors` stays a UI setting).
+        let rows = [
+            (regs::XY_OFF_CH1, regs::XY_SCALE_CH1, regs::XY_POS_CH1),
+            (regs::XY_OFF_CH2, regs::XY_SCALE_CH2, regs::XY_POS_CH2),
+        ];
+        for (c, &(off, scale, pos)) in self.y.iter().zip(rows.iter()) {
+            bus.set(off, c.off as u16);
+            bus.set(scale, c.scale);
+            bus.set(pos, c.pos as u16);
+        }
+        bus.set(regs::XY_ON, u16::from(self.xy));
+    }
 }
 
 #[cfg(test)]
@@ -323,22 +339,5 @@ mod tests {
                 "only STATUS is read before a take"
             );
         }
-    }
-}
-
-impl crate::WriteRegs for Render {
-    fn write<B: Bus>(&self, bus: &mut B) {
-        // no FPGA trace render in interface v3; its Y rows are the XY block rows 0xD0..0xD6,
-        // COL_* / TRACE_STYLE have no register (the MCU draws; `vectors` stays a UI setting).
-        let rows = [
-            (regs::XY_OFF_CH1, regs::XY_SCALE_CH1, regs::XY_POS_CH1),
-            (regs::XY_OFF_CH2, regs::XY_SCALE_CH2, regs::XY_POS_CH2),
-        ];
-        for (c, &(off, scale, pos)) in self.y.iter().zip(rows.iter()) {
-            bus.set(off, c.off as u16);
-            bus.set(scale, c.scale);
-            bus.set(pos, c.pos as u16);
-        }
-        bus.set(regs::XY_ON, self.xy as u16);
     }
 }

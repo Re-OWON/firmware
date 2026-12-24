@@ -98,9 +98,9 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             peek: None,
         };
     };
-    let ch = if core::ptr::eq(def, &CH1) {
+    let ch = if core::ptr::eq(def, &raw const CH1) {
         Some(0)
-    } else if core::ptr::eq(def, &CH2) {
+    } else if core::ptr::eq(def, &raw const CH2) {
         Some(1)
     } else {
         None
@@ -119,7 +119,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 let entries: &'static [&'static str] = if setting == Setting::FileNumber {
                     // The number shows the file name, WAVE<n> / IMAGE<n> by Type.
                     // The GEN Save overlay saves images only
-                    let kind = if core::ptr::eq(def, &SAVE_GEN) {
+                    let kind = if core::ptr::eq(def, &raw const SAVE_GEN) {
                         1
                     } else {
                         u.get(Setting::FileKind) as usize
@@ -154,12 +154,12 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                     Field::MathCutoff => u.math_cutoff(),
                     Field::Invert(c) => u.invert(c as usize),
                     Field::Hold => u.hold(),
-                    Field::OnFail => u.on_fail_stop() as u8,
+                    Field::OnFail => u8::from(u.on_fail_stop()),
                     Field::Segments => m.seg_option(u),
                     Field::Segment => 0, // drawn by the arm above
-                    Field::Trend => u.trend() as u8,
+                    Field::Trend => u8::from(u.trend()),
                     Field::Bode(i) => u.bode(i as usize),
-                    Field::DecodeList => u.decode_list() as u8,
+                    Field::DecodeList => u8::from(u.decode_list()),
                 };
                 // The peek list of a Field (Menu::field_peek arms it only with two or more options): its
                 // options, the shown one current (a note replaces the slot's value text only, not the list)
@@ -401,7 +401,7 @@ mod fresh_panel_tests {
     #[test]
     fn confirm_panel_text_inside_and_key_line_joined() {
         let img = crate::tests::image(|f| {
-            panel_draw(f, &PanelView { slot: 0, act: Act::DefaultSetting })
+            panel_draw(f, &PanelView { slot: 0, act: Act::DefaultSetting });
         });
         let p = PANEL_AREA;
         let inner = Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 };

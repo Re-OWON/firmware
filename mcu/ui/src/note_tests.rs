@@ -11,6 +11,10 @@ use crate::{Code, Frame, HEIGHT, WIDTH, palette};
 use std::vec::Vec;
 
 /// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
     [
         ("scope", std::boxed::Box::new(crate::main_screen::reference)),
@@ -20,13 +24,13 @@ fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
                 crate::gen_screen::draw(
                     f,
                     &crate::gen_screen::view(&crate::gen_screen::GenSettings::new(), &GenUi::new()),
-                )
+                );
             }),
         ),
         (
             "dmm",
             std::boxed::Box::new(|f: &mut Frame| {
-                crate::dmm_screen::draw(f, &crate::dmm_screen::view(&dmm::Session::new()))
+                crate::dmm_screen::draw(f, &crate::dmm_screen::view(&dmm::Session::new()));
             }),
         ),
     ]
@@ -40,6 +44,10 @@ fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
 const GAP: &str = "";
 const OHM: &str = "\u{3a9}";
 
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+)]
 fn check(note: &Note, want: &str, tone: Tone) {
     assert_eq!(note.text(), Some(want));
     assert_eq!(note.tone(), tone);
@@ -651,8 +659,7 @@ fn settings_fallback_notes_text_tag_and_picture() {
         assert!(!n.expire(1_000_000), "{text}: stays until a key");
         let area = n.area().unwrap();
         assert!(
-            area.x1 - area.x0 + 1 <= text_width_of(text) + 2 * PAD + 2
-                && area.x1 - area.x0 + 1 <= 264 + 2,
+            area.x1 - area.x0 < text_width_of(text) + 2 * PAD + 2 && area.x1 - area.x0 < 264 + 2,
             "{text}: box wider than its text"
         );
         if let Ok(dir) = std::env::var("NOTE_PPM_DIR") {

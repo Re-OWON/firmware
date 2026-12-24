@@ -6,3 +6,6 @@ publish = false
 description = "USBTMC 1.0 + USB488 1.0 device protocol state machine for the HDS307S app; no_std, no alloc, no USB stack. Host tests: cargo test -p usbtmc --target x86_64-unknown-linux-gnu"
 
 [dependencies]
+
+[lints]
+workspace = true

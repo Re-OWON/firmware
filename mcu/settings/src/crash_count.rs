@@ -49,6 +49,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn the_app_counts_as_running_only_after_the_longest_watchdog_period() {
         assert!(GOOD_RUN_MS > 3000 * 256 / 30);
     }

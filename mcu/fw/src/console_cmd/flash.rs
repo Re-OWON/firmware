@@ -168,7 +168,7 @@ pub(super) fn console_flash(
             // (the reload ends the held record, the restart is running)
             if let app::scangate::ScanGate::Refuse(why) = scan_gate_now(
                 app::scangate::ScanEntry::Reload,
-                &acq.app.acq_setup(),
+                acq.app.acq_setup(),
                 acq.acquire.engine.record(),
                 &mut hw.fpga,
             ) {
@@ -238,8 +238,8 @@ pub(crate) fn sread_reply(
     page: u8,
 ) -> Action {
     use console::reply::flash::{Sread, sread};
-    let address =
-        sector as u32 * spi_flash::SECTOR_SIZE as u32 + page as u32 * console::SREAD_PAGE as u32;
+    let address = u32::from(sector) * spi_flash::SECTOR_SIZE as u32
+        + u32::from(page) * console::SREAD_PAGE as u32;
     match flash {
         None => sread(Sread::NoFlash),
         Some(flash) => match disk.lend(|block| {

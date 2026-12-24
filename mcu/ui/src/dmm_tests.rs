@@ -305,7 +305,7 @@ fn views_differ_by_rel_only() {
     let mut plain = running();
     let _ = plain.frame(&DCV);
     plain.hold = true;
-    let mut rel = plain.clone();
+    let mut rel = plain;
     let _ = plain.frame(&DCV);
     let _ = rel.frame(&[DCV[0], DCV[1], DCV[2], DCV[3], DCV[4], DCV[5], 0x40]);
     assert_eq!(plain.shown(), rel.shown(), "held: the same reading on show");

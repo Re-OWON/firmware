@@ -95,7 +95,7 @@ fn put_value(t: &mut Text24, v: Option<Value>, probe: u16) {
         Some(Value::MilliHz(f)) => (f.min(i64::MAX as u64) as i64, -3, "Hz"),
         Some(Value::Ps(p)) => (p.min(i64::MAX as u64) as i64, -12, "s"),
         Some(Value::Uv(u)) => {
-            (u.saturating_mul(user::tag_factor(probe) as i64), -6, user::tag_unit(probe))
+            (u.saturating_mul(i64::from(user::tag_factor(probe))), -6, user::tag_unit(probe))
         }
         Some(Value::MilliDb(m)) => {
             let _ = fixed(t, m, 2, "dB");
@@ -321,7 +321,7 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
         if hit1 {
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
             let mut c = Text24::new();
-            let _ = c.write_str("n:").and_then(|_| write_dec(&mut c, s.count as u64, 1));
+            let _ = c.write_str("n:").and_then(|()| write_dec(&mut c, u64::from(s.count), 1));
             put(1, 0, c);
         }
         if hit2 {
@@ -383,9 +383,9 @@ pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>) {
 pub fn mask_line(failed: u32, tested: u32) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str("Mask ");
-    let _ = write_dec(&mut t, failed as u64, 0);
+    let _ = write_dec(&mut t, u64::from(failed), 0);
     let _ = t.write_str("/");
-    let _ = write_dec(&mut t, tested as u64, 0);
+    let _ = write_dec(&mut t, u64::from(tested), 0);
     t
 }
 
@@ -401,9 +401,9 @@ pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32) {
 /// "k/N" of the segment with 0-based index `sel` of `count` (the Segment item's value and the readout's head).
 pub fn seg_of(sel: u8, count: u8) -> Text24 {
     let mut t = Text24::new();
-    let _ = write_dec(&mut t, sel as u64 + 1, 0);
+    let _ = write_dec(&mut t, u64::from(sel) + 1, 0);
     let _ = t.write_str("/");
-    let _ = write_dec(&mut t, count as u64, 0);
+    let _ = write_dec(&mut t, u64::from(count), 0);
     t
 }
 
@@ -442,8 +442,9 @@ pub fn seg_plan(
     user: &fpgamap::start::Setup,
     running: Option<fpgamap::start::Setup>,
 ) -> Option<SegPlan> {
-    let page3 =
-        menu.current().is_some_and(|(m, page)| core::ptr::eq(m, &crate::menu::HOR) && page == 2);
+    let page3 = menu
+        .current()
+        .is_some_and(|(m, page)| core::ptr::eq(m, &raw const crate::menu::HOR) && page == 2);
     let shown = running.unwrap_or(*user);
     let last = menu.segments();
     if shown.segments() == 0 && !page3 && last.count <= 1 {
@@ -494,7 +495,7 @@ pub fn seg_line(s: crate::menu::SegShown) -> Option<Text24> {
     } else {
         let _ = t
             .write_str("Seg ")
-            .and_then(|_| t.write_str(seg_of(s.finished.min(s.count - 1), s.count).as_str()));
+            .and_then(|()| t.write_str(seg_of(s.finished.min(s.count - 1), s.count).as_str()));
     }
     Some(t)
 }
@@ -661,6 +662,10 @@ mod tests {
     /// Every list entry fits the list's text room (x0 + 16..= x1 - 1 of the popup column) and every readout
     /// "<label>:<widest value>" fits a Stats cell (`STAT_SLOT_W`, narrower than `LINE_SLOT_W`).
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn names_fit_the_list_and_the_readout_slots() {
         let (x0, x1) = crate::softkeys::box_cols(0);
         let room = (x1 - 1) - (x0 + 16) + 1;
@@ -740,7 +745,7 @@ mod tests {
             };
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
             let mut c = Text24::new();
-            let _ = c.write_str("n:").and_then(|_| write_dec(&mut c, s.count as u64, 1));
+            let _ = c.write_str("n:").and_then(|()| write_dec(&mut c, u64::from(s.count), 1));
             put(1, 0, c);
             put(0, 1, stat_text("avg", k, s.mean(), v.probe));
             put(1, 1, stat_text("min", k, (s.count > 0).then_some(s.min), v.probe));
@@ -854,7 +859,7 @@ mod tests {
             let mut cols = (0..crate::WIDTH as i32)
                 .filter(|&x| (0..crate::HEIGHT).any(|y| g.get(x as usize, y) != crate::Code::KEY));
             let first = cols.next();
-            let last = cols.last();
+            let last = cols.next_back();
             assert_eq!(
                 first,
                 Some(c0 + 3),
@@ -975,7 +980,7 @@ mod tests {
     fn band_images_are_unchanged_by_the_row_guard() {
         let fnv = |img: &crate::Image| {
             img.as_bytes().iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| {
-                (h ^ b as u64).wrapping_mul(0x100_0000_01B3)
+                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
             })
         };
         let mut vals = [Some(Value::Uv(1_234_567)); Kind::COUNT];

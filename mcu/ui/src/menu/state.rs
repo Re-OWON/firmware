@@ -218,10 +218,10 @@ impl Menu {
         let (max, count) = (log2(v.max), log2(v.count).min(log2(v.max)));
         let (finished, k) = (v.finished.min(1 << count), v.k.min((1 << count) - 1));
         let word = if v.held { SegState::HELD } else { 0 }
-            | (count as u16) << SegState::COUNT_SHIFT
-            | (max as u16) << SegState::MAX_SHIFT
-            | (finished as u16) << SegState::FINISHED_SHIFT
-            | k as u16;
+            | u16::from(count) << SegState::COUNT_SHIFT
+            | u16::from(max) << SegState::MAX_SHIFT
+            | u16::from(finished) << SegState::FINISHED_SHIFT
+            | u16::from(k);
         let ts = (v.ts_clocks & 0xFF_FFFF_FFFF).to_le_bytes();
         let new = SegState { bits: word.to_le_bytes(), ts: [ts[0], ts[1], ts[2], ts[3], ts[4]] };
         let changed = new != self.seg;
@@ -353,8 +353,7 @@ impl Menu {
             Key::Save if gen_screen => {
                 self.last_key_ms = now_ms;
                 self.note = None;
-                let same =
-                    matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &SAVE_GEN));
+                let same = matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const SAVE_GEN));
                 self.close();
                 if !same {
                     self.path = open_top(&SAVE_GEN);
@@ -383,7 +382,7 @@ impl Menu {
             let slot = shown_page_for(def, page, u).iter().position(|i| match *i {
                 Item::Sub { menu, .. } => core::ptr::eq(
                     next,
-                    if core::ptr::eq(menu, &MEASURE_DECODE) {
+                    if core::ptr::eq(menu, &raw const MEASURE_DECODE) {
                         decode_def(u.decode())
                     } else {
                         menu
@@ -408,7 +407,7 @@ impl Menu {
         if code[0] == 0 {
             return Some(m);
         }
-        let mut scratch = u.clone();
+        let mut scratch = *u;
         m.key(&mut scratch, fft, TOP.get(code[0] as usize - 1)?.0, 0);
         for l in 0..DEPTH {
             let (def, _) = m.path[l]?;
@@ -502,10 +501,10 @@ impl Menu {
         let key = match key {
             // CH1/2 rule: an open channel menu switches to the other one; with no
             // channel menu open the first press reopens the last selected channel (from power-up CH1, as before).
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH1)) => {
+            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const CH1)) => {
                 Key::Ch2
             }
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH2)) => {
+            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const CH2)) => {
                 Key::Ch1
             }
             Key::Chan if self.channel == 1 => Key::Ch2,
@@ -526,7 +525,7 @@ impl Menu {
                 if self.focus(u) != cell {
                     let def = TOP.iter().find(|(k, _)| *k == top).map_or(&TRIGGER, |t| t.1);
                     if top == Key::Ch1 || top == Key::Ch2 {
-                        self.channel = (top == Key::Ch2) as u8;
+                        self.channel = u8::from(top == Key::Ch2);
                     }
                     self.focus_key(def);
                     return Event::Redraw;
@@ -538,9 +537,9 @@ impl Menu {
         if let Some(&(_, def)) = TOP.iter().find(|(k, _)| *k == key) {
             self.disarm();
             self.list_open = false;
-            if core::ptr::eq(def, &CH1) {
+            if core::ptr::eq(def, &raw const CH1) {
                 self.channel = 0;
-            } else if core::ptr::eq(def, &CH2) {
+            } else if core::ptr::eq(def, &raw const CH2) {
                 self.channel = 1;
             }
             if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, def))
@@ -658,7 +657,7 @@ impl Menu {
             Item::Sub { menu, .. } => {
                 let l = self.level();
                 // the Measure menu's Decode slot opens the menu of the protocol in use
-                let menu = if core::ptr::eq(menu, &MEASURE_DECODE) {
+                let menu = if core::ptr::eq(menu, &raw const MEASURE_DECODE) {
                     decode_def(u.decode())
                 } else {
                     menu
@@ -666,12 +665,12 @@ impl Menu {
                 if l < DEPTH {
                     self.path[l] = Some((menu, 0));
                 }
-                if core::ptr::eq(menu, &CURSOR) {
+                if core::ptr::eq(menu, &raw const CURSOR) {
                     let type_on = u.get(Setting::CursorType) != 0;
                     self.focus =
                         self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
                 }
-                if core::ptr::eq(menu, &MEASURE_FFT) {
+                if core::ptr::eq(menu, &raw const MEASURE_FFT) {
                     // Measure > FFT opened while FFT is On -> focus FFT
                     self.focus = self
                         .focus
@@ -813,7 +812,7 @@ impl Menu {
             Field::Show => {
                 let next = step(u.show(), 4);
                 u.set_show(next);
-                Event::Set(Setting::MeasureOn, (next != 0) as u8)
+                Event::Set(Setting::MeasureOn, u8::from(next != 0))
             }
             Field::Decode(item) => {
                 // the drawing and the decoder read `decode()` themselves; a serial trigger holds the options in its Setup
@@ -1028,13 +1027,13 @@ impl Menu {
     /// The menu key `def` was opened (not closed): the focus table rows CH1/2, HOR, Trig key.
     fn focus_key(&mut self, def: &'static MenuDef) {
         use fpgamap::focus::FocusEvent;
-        let ev = if core::ptr::eq(def, &CH1) {
+        let ev = if core::ptr::eq(def, &raw const CH1) {
             Some(FocusEvent::ChannelKey(0))
-        } else if core::ptr::eq(def, &CH2) {
+        } else if core::ptr::eq(def, &raw const CH2) {
             Some(FocusEvent::ChannelKey(1))
-        } else if core::ptr::eq(def, &HOR) {
+        } else if core::ptr::eq(def, &raw const HOR) {
             Some(FocusEvent::HorKey)
-        } else if core::ptr::eq(def, &TRIGGER) {
+        } else if core::ptr::eq(def, &raw const TRIGGER) {
             Some(FocusEvent::TrigKey)
         } else {
             None
@@ -1145,6 +1144,10 @@ mod tests {
     /// `drawn_change` answers All for a change of any one drawn field, Bar for a new Turned-on minute or the upgrade state,
     /// Same otherwise (the path compares the page too).
     #[test]
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn drawn_change_answers_for_each_drawn_field() {
         let mut base = Menu::new();
         base.path[0] = Some((&SYSTEM_DISPLAY, 1)); // the page with the Turned-on item

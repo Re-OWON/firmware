@@ -190,15 +190,15 @@ fn every_setting_reachable_once_and_defaults_in_range() {
     let m = Menu::new();
     for i in 0..SETTINGS {
         if RETIRED.iter().any(|(s, _)| *s as usize == i) {
-            assert_eq!(seen[i], 0, "retired setting {} is shown", i);
+            assert_eq!(seen[i], 0, "retired setting {i} is shown");
             continue;
         }
         if RECORD_ONLY.iter().any(|s| *s as usize == i) {
-            assert_eq!(seen[i], 0, "record value {} is shown", i);
+            assert_eq!(seen[i], 0, "record value {i} is shown");
             continue;
         }
         assert_eq!(seen[i], 1, "setting {} shown {} times", i, seen[i]);
-        assert!((m.values_for_test(i) as usize) < len[i], "default of setting {} out of range", i);
+        assert!((m.values_for_test(i) as usize) < len[i], "default of setting {i} out of range");
     }
 }
 
@@ -287,13 +287,13 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
     shown.push(Setting::LogInterval); // shown by `shown_page_for` (Type Log csv), not a static page item
     shown.push(Setting::TriggerRw); // shown by `serial_page` (I2C, in ID's slot), not a static page item
     for s in &shown {
-        assert!(reviewed.contains(s), "{:?} is shown but not in the reviewed reader list", s);
+        assert!(reviewed.contains(s), "{s:?} is shown but not in the reviewed reader list");
     }
     for s in reviewed {
-        assert!(shown.contains(&s), "{:?} is in the reviewed list but no menu item shows it", s);
+        assert!(shown.contains(&s), "{s:?} is in the reviewed list but no menu item shows it");
     }
     for (s, _) in RETIRED {
-        assert!(!shown.contains(&s), "{:?} is retired but shown", s);
+        assert!(!shown.contains(&s), "{s:?} is retired but shown");
     }
 }
 
@@ -312,7 +312,7 @@ fn submenu_confirm_and_upgrade_entry() {
     let mut m = Menu::new();
     m.key(Key::System, 0);
     m.key(Key::F2, 0);
-    assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM_SYSTEM));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM_SYSTEM));
     assert_eq!(m.key(Key::F3, 0), Event::Redraw, "Upgrade: first press arms");
     assert_eq!(m.armed(), Some(2));
     assert_eq!(
@@ -330,7 +330,7 @@ fn submenu_confirm_and_upgrade_entry() {
     assert_eq!(m.key(Key::F2, 600), Event::Do(Act::About), "another key disarms and acts");
     assert_eq!(m.armed(), None);
     assert_eq!(m.key(Key::Return, 0), Event::Redraw);
-    assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM), "Return = one level up");
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM), "Return = one level up");
     m.key(Key::F3, 0);
     assert_eq!(
         m.key(Key::Up, 0),
@@ -377,7 +377,7 @@ fn review_8_3_n5_n6_n8_n10() {
     assert_eq!(m.armed(), Some(2), "Default setting asks for confirmation");
     assert_eq!(m.key(Key::Return, 10), Event::Redraw);
     assert_eq!(m.armed(), None);
-    assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM), "the System menu stays open");
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM), "the System menu stays open");
     // Self-cal (System p2 F2) needs a confirming press.
     m.key(Key::F4, 20);
     assert_eq!(m.key(Key::F2, 30), Event::Redraw, "Self-cal: first press arms");
@@ -643,6 +643,10 @@ fn measure_f3_opens_the_fft_menu() {
 /// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (the console FFT
 /// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn fft_menu_items_write_the_view_fields() {
     use Key::*;
     use fpgamap::fft::{Fft, Mode, Window, view_take};
@@ -758,7 +762,7 @@ fn set_measures_keeps_known_types_up_to_six() {
     let all = ((1u32 << MEASURE_TYPES.len()) - 1) as u16;
     m.set_measures(0b10_0101);
     assert_eq!(m.measures(), 0b10_0101, "a saved mask comes back as is");
-    m.set_measures(!all & 0xFFFF);
+    m.set_measures(!all);
     assert_eq!(m.measures(), 0, "bits past the known types dropped");
     m.set_measures(0xFFFF);
     assert_eq!(m.measures(), 0b11_1111, "at most 6, lowest first (as Add/Delete allows)");
@@ -770,7 +774,7 @@ fn note_shows_in_the_save_file_box_until_the_next_key() {
     let mut m = Menu::new();
     m.key(Key::Save, 0);
     m.key(Key::F3, 0);
-    assert!(core::ptr::eq(m.current().unwrap().0, &SAVE_FILE));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const SAVE_FILE));
     assert_eq!(m.key(Key::F4, 0), Event::Do(Act::SaveFile));
     let plain = crate::tests::image(|b| draw(b, &bar_view(&m)));
     m.set_note(Act::SaveFile, "Saved");
@@ -820,7 +824,7 @@ fn display_menu_shows_the_turned_on_time() {
     m.key(Key::System, 0);
     assert!(!m.shows_turned_on(), "System top page");
     m.key(Key::F1, 10); // Display
-    assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM_DISPLAY));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM_DISPLAY));
     assert!(!m.shows_turned_on(), "Display page 1");
     assert_eq!(SYSTEM_DISPLAY.pages[1][1], Item::Info { title: "Turned on", info: Info::TurnedOn });
     m.key(Key::F4, 15); // page 2
@@ -938,7 +942,10 @@ fn acquisition_peak_choice_and_64k_cap() {
 pub(crate) fn open_upgrade_page(m: &mut Menu, t: u32) {
     m.key(Key::System, t);
     m.key(Key::F2, t + 10);
-    assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM_SYSTEM) && m.current().unwrap().1 == 0);
+    assert!(
+        core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM_SYSTEM)
+            && m.current().unwrap().1 == 0
+    );
 }
 
 pub(crate) fn bar(m: &Menu) -> std::boxed::Box<crate::Image> {
@@ -1178,7 +1185,7 @@ fn menu_time_choice_changes_the_close_time() {
     let mut m = Menu::new();
     m.key(Key::System, 0);
     m.key(Key::F1, 10); // Display
-    assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM_DISPLAY));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM_DISPLAY));
     // 10 s (default) -> 20 s -> 30 s -> 60 s
     for want in [2, 3, 4] {
         assert_eq!(m.key(Key::F3, 1_000), Event::Set(Setting::MenuTime, want));
@@ -1235,7 +1242,7 @@ fn visible_if_cursor_ab_hidden_while_type_none() {
     m.key(Key::F2, 10);
     assert_eq!(m.get(Setting::CursorType), 0, "power-on Type None");
     for (i, k) in [Key::F2, Key::F3, Key::F4].into_iter().enumerate() {
-        assert_eq!(m.key(k, 1000 + i as u32), Event::Ignored, "{:?} acts on a hidden A/B/AB", k);
+        assert_eq!(m.key(k, 1000 + i as u32), Event::Ignored, "{k:?} acts on a hidden A/B/AB");
     }
     assert_eq!(m.get(Setting::CursorActive), 0);
     assert_eq!(m.key(Key::F1, 2000), Event::Set(Setting::CursorType, 1));
@@ -1321,7 +1328,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
                 let mut path = std::vec![top];
                 path.extend((0..page).map(|_| Key::F4));
                 // The TRIG page 5 packs by the decode protocol (CAN: three nibbles), so it comes from `shown_page_for`
-                let page_items = if core::ptr::eq(def, &TRIGGER) {
+                let page_items = if core::ptr::eq(def, &raw const TRIGGER) {
                     shown_page_for(def, page, &user_of(&values, proto).user)
                 } else {
                     shown_page(def, page, &values)
@@ -1402,7 +1409,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     checked += 1;
                 }
                 Item::Action { act, .. } => {
-                    assert!(act_has_fw_handler(act), "{act:?} has no fw handler")
+                    assert!(act_has_fw_handler(act), "{act:?} has no fw handler");
                 }
                 _ => {}
             }
@@ -1550,7 +1557,7 @@ fn confirm_panel_other_key_cancels_and_acts() {
     // a top key opens its menu (it cancels, then acts)
     let mut m = armed_default();
     assert_eq!(m.key(Key::Ch1, 1_000), Event::Redraw);
-    assert!(core::ptr::eq(m.current().unwrap().0, &CH1), "the CH1 menu opens");
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const CH1), "the CH1 menu opens");
     assert!(!panel_shown(&m));
 }
 
@@ -2395,7 +2402,7 @@ fn protocol_press_applies_a_serial_trigger() {
             m.key(Key::F4, 10);
         }
         m.key(Key::F1, 15);
-        assert!(core::ptr::eq(m.current().unwrap().0, &TRIG_SERIAL));
+        assert!(core::ptr::eq(m.current().unwrap().0, &raw const TRIG_SERIAL));
         m
     };
     let mut m = on_protocol_item();
@@ -2540,7 +2547,7 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         );
     }
     m.key(Key::F1, 15);
-    assert!(core::ptr::eq(m.current().unwrap().0, &TRIG_SERIAL), "F1 opens Serial");
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const TRIG_SERIAL), "F1 opens Serial");
     m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), Protocol::Uart));
     // decode Off: the protocol changes, the on bit stays clear, the Decode menu is the Off one
     assert!(!is_on(m.user.decode()));
@@ -2588,7 +2595,7 @@ fn system_overlay_opens_acts_and_closes() {
         assert_eq!(m.overlay_key(Key::F1, 20, gen_screen), Event::Redraw, "F1 = Display submenu");
         assert!(
             overlay_is(&m, &SYSTEM_DISPLAY)
-                || matches!(m.current(), Some((d, _)) if core::ptr::eq(d, &SYSTEM_DISPLAY))
+                || matches!(m.current(), Some((d, _)) if core::ptr::eq(d, &raw const SYSTEM_DISPLAY))
         );
         let before = m.user.get(Setting::Brightness);
         assert!(
@@ -2697,7 +2704,7 @@ fn path_code_round_trips_every_menu_path() {
     }
     let mut seen = std::vec::Vec::new();
     // decode Off (default) and On (the on Decode menus have the Setup third level; Off has none)
-    let mut u_on = u.clone();
+    let mut u_on = u;
     u_on.set_decode(fpgamap::decode_menu::DecodeItem::OnOff.put(u.decode(), 1));
     for u in [&u, &u_on] {
         // one `seen` per setting: the same path code draws differently with decode Off and On
@@ -2915,12 +2922,12 @@ fn keys_open_switch_close() {
     assert!(!m.is_open(), "no menu opens");
     assert_eq!(m.focus(), Focus::Horizontal);
     assert_eq!(m.key(Key::Ch1, 0), Event::Redraw);
-    assert!(core::ptr::eq(m.current().unwrap().0, &CH1));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const CH1));
     assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::Ch1Coupling, 1));
     assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::Ch1Coupling, 2));
     assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::Ch1Coupling, 0), "wraps");
     assert_eq!(m.key(Key::Ch2, 0), Event::Redraw, "other menu key switches");
-    assert!(core::ptr::eq(m.current().unwrap().0, &CH2));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const CH2));
     assert_eq!(m.key(Key::Ch2, 0), Event::Redraw, "same key closes");
     assert!(!m.is_open());
     assert_eq!(m.key(Key::Up, 0), Event::Ignored);
@@ -2943,7 +2950,7 @@ fn f_keys_focus_the_status_cells_with_no_menu() {
     use fpgamap::focus::Focus;
     let mut m = Menu::new();
     assert_eq!(m.key(Key::F1, 0), Event::Redraw, "power-up focus CH1: F1 = the Ch1 key");
-    assert!(core::ptr::eq(m.current().unwrap().0, &CH1));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const CH1));
     m.key(Key::Return, 10);
     for (f, top, want, ch) in [
         (Key::F4, &TRIGGER, Focus::Trigger, 0),
@@ -3035,7 +3042,7 @@ fn peek_closes_on_other_keys() {
     assert!(matches!(m.key(Key::F1, 20), Event::Set(Setting::Brightness, _)));
     assert_eq!(m.peek_slot(), Some(0));
     assert_eq!(m.key(Key::Return, 30), Event::Redraw);
-    assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM), "up one level");
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const SYSTEM), "up one level");
     assert_eq!(m.peek_slot(), None);
     // the menu time-out closes it with the menu
     let mut m = open();
@@ -3081,7 +3088,7 @@ fn cursor_type_f1_then_up_within_1500_ms_steps_the_type_after_1500_ms_moves_the_
     let mut m = Menu::new();
     m.key(Key::Measure, 0);
     m.key(Key::F2, 10);
-    assert!(core::ptr::eq(m.current().unwrap().0, &CURSOR));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const CURSOR));
     assert_eq!(m.key(Key::F1, 20), Event::Set(Setting::CursorType, 1));
     assert_eq!(
         m.key(Key::Down, 100),
@@ -3113,7 +3120,10 @@ fn field_menu(path: &[Key]) -> Menu {
 
 /// What a Field step leaves (the step's event, the user model, the FFT options, the note, the open menu and
 /// page, the peek shown): two menus that compare equal here draw and apply the same.
-#[allow(clippy::type_complexity)]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn field_after(
     m: &Menu,
     e: Event,
@@ -3138,12 +3148,16 @@ fn field_after(
 /// Task 1: a press on a Field slot with a list acts as before (same Event) and opens the peek list over the
 /// slot: entries = the item's options, current = the option the slot shows; Segment (no list) opens none.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn field_press_opens_the_peek_with_its_options() {
     use Key::*;
     let seg = SegShown { count: 1, max: 16, held: false, finished: 0, k: 0, ts_clocks: 0 };
     // (menu path, F key, event, slot, current, entries)
     let cases: [(&[Key], Key, Event, u8, u8, &[&str]); 7] = [
-        (&[Ch1, F4], F2, Event::Reapply, 1, 1, &fpgamap::chan_math::MATH_OPTIONS),
+        (&[Ch1, F4], F2, Event::Reapply, 1, 1, fpgamap::chan_math::MATH_OPTIONS),
         (&[Ch1, F4], F3, Event::Reapply, 2, 1, &["Off", "On"]),
         (&[Hor, F4], F3, Event::Redraw, 2, 1, &fpgamap::hold::HOLD_OPTIONS),
         (&[Hor, F4, F4], F1, Event::Do(Act::Segments), 0, 1, &SEGMENTS_OPTIONS),
@@ -3182,7 +3196,10 @@ fn field_press_opens_the_peek_with_its_options() {
         assert_eq!(bar_view(&m).peek_shown(), Some((slot, current, entries)), "{path:?} {f:?}");
     }
     assert!(
-        core::ptr::eq(field_menu(&[Measure, F4, F1, F1]).current().unwrap().0, &MEASURE_DECODE),
+        core::ptr::eq(
+            field_menu(&[Measure, F4, F1, F1]).current().unwrap().0,
+            &raw const MEASURE_DECODE
+        ),
         "Decode: the UART menu"
     );
     // Segment: no list, no peek (and a Segment press closes the Segments peek)
@@ -3258,7 +3275,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(m.key(Up, 30), Event::Reapply);
     assert_eq!((m.user.math(), m.note(Act::Lane1)), (0, Some("FFT CH1")), "Up 1 -> Off");
     assert_eq!(MenuItem::Source.get(m.options()), 0, "fft_math_guard: Source CH1");
-    assert_eq!(bar_view(&m).peek_shown(), Some((1, 0, &fpgamap::chan_math::MATH_OPTIONS[..])));
+    assert_eq!(bar_view(&m).peek_shown(), Some((1, 0, fpgamap::chan_math::MATH_OPTIONS)));
     // Math Up Off -> the last option with Trend on: Trend off (noted), one step (no Off / A+B / A-B in between)
     m.store_view(&Fft::DEFAULT); // FFT off (with it on, Math on also presses it off: `Event::Fft(OnOff)`, as F2)
     m.user.set_trend(true);
@@ -3283,7 +3300,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     // Decode Up UART -> Off: the Off menu, the peek stays on slot 0
     let mut m = field_menu(&[Measure, F4, F1]);
     m.key(F1, 10);
-    assert!(core::ptr::eq(m.current().unwrap().0, &MEASURE_DECODE));
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const MEASURE_DECODE));
     assert_eq!(m.key(Up, 20), Event::Redraw);
     assert_eq!(fpgamap::decode_menu::DecodeItem::OnOff.get(m.decode()), 0);
     assert_eq!(m.current().unwrap().0.name, "Decode");
@@ -3400,9 +3417,9 @@ fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
             assert_eq!(f.focus(), t.focus(), "{fk:?} fft={fft}: same as {top:?}");
             // leaving CURSOR / FFT afterwards changes nothing (the focus is not CURSOR / FFT any more)
             if fft {
-                f.fft_switched(false)
+                f.fft_switched(false);
             } else {
-                f.set(Setting::CursorType, 0)
+                f.set(Setting::CursorType, 0);
             }
             assert_eq!(f.focus(), cell, "{fk:?} fft={fft}: kept after leave");
         }
@@ -3437,7 +3454,7 @@ fn math_lpf_options_and_the_cutoff_item() {
         assert_eq!(m.user.math(), want);
     }
     assert_eq!(fpgamap::chan_math::MATH_OPTIONS[m.user.math() as usize], "LPF2");
-    assert_eq!(m.user.math_packed(), 5 | 0 << 4);
+    assert_eq!(m.user.math_packed(), 5);
     assert_eq!(m.key(Key::F4, 30), Event::Redraw, "page 3");
     for want in [1u8, 2, 3, 4, 0] {
         assert_eq!(m.key(Key::F1, 40), Event::Reapply);
@@ -3458,7 +3475,7 @@ fn math_lpf_options_and_the_cutoff_item() {
 fn measure_bode_menu_items_go_and_stop_swap() {
     let m = field_menu(&[Key::Measure, Key::F4, Key::F2]);
     let saved = m.values();
-    assert!(core::ptr::eq(m.current().unwrap().0, &BODE), "Measure F4 (next) F2 = Bode");
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const BODE), "Measure F4 (next) F2 = Bode");
     assert!(!m.user.bode_running() && !m.user.trend());
     // the three items step their byte once per press, wrapping at the option count
     for (key, item, count) in [(Key::F1, 0usize, 5u8), (Key::F2, 1, 6), (Key::F3, 2, 4)] {

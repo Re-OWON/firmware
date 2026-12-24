@@ -35,6 +35,10 @@ core::arch::global_asm!(
 /// Stop everything the bootloader may have left running that can raise interrupts or move data.
 /// GPIO ports and AFIO are NOT reset: PA1 holds the power, and other pins may drive the FPGA or charger.
 /// The backup domain (BKPI, PMU) and the watchdogs are left alone.
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is the word number written to the handover record (also its address offset), so the iterator form would hide the pairing the loop states"
+)]
 pub fn quiesce_bootloader_state(
     rcu: &pac::RCU,
     dma0: &pac::DMA0,
@@ -44,7 +48,7 @@ pub fn quiesce_bootloader_state(
     // What the bootloader left pending, for the debugger (HANDOVER_PENDING): ICSR before any clear.
     // SAFETY: a read of the always-readable SCB ICSR and a plain volatile store into a static only this function writes; main has not started yet.
     unsafe {
-        write_volatile(addr_of_mut!(HANDOVER_PENDING[0]), read_volatile(crate::fault::SCB_ICSR))
+        write_volatile(addr_of_mut!(HANDOVER_PENDING[0]), read_volatile(crate::fault::SCB_ICSR));
     };
     // SysTick off and every NVIC line disabled (GD32F303: 68 lines); the pending flags are cleared at the end.
     cp.SYST.disable_counter();
@@ -207,7 +211,7 @@ pub fn quiesce_bootloader_state(
     for word in 0..3 {
         // SAFETY: volatile reads of NVIC ISPR into the debugger record (see above).
         unsafe {
-            write_volatile(addr_of_mut!(HANDOVER_PENDING[word + 1]), cp.NVIC.ispr[word].read())
+            write_volatile(addr_of_mut!(HANDOVER_PENDING[word + 1]), cp.NVIC.ispr[word].read());
         };
     }
     for word in 0..3 {

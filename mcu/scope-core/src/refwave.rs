@@ -100,7 +100,7 @@ pub const fn port_word(word: u16) -> u16 {
 
 /// A word a saved record may hold: EMPTY_WORD or a span inside the plot rows (bottom <= top, both -100..=99).
 fn word_ok(w: u16) -> bool {
-    let (bottom, top) = ((w & 0xFF) as i32 - 128, (w >> 8) as i32 - 128);
+    let (bottom, top) = (i32::from(w & 0xFF) - 128, i32::from(w >> 8) - 128);
     w == EMPTY_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
 }
 
@@ -166,7 +166,7 @@ pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
 
 /// The 300 column words of a record (valid after `decode`).
 pub fn words(b: &[u8; CLUSTER]) -> impl Iterator<Item = u16> + '_ {
-    b[WORDS_AT..CRC_AT].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]]))
+    b[WORDS_AT..CRC_AT].as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes([p[0], p[1]]))
 }
 
 /// CRC-32 of the 600 word bytes of a record (console REF?: the trace stored, scales excluded).

@@ -39,12 +39,12 @@ pub struct PFont {
 impl PFont {
     /// The glyph of code point `c` in the dense range (O(1)) or the extras list.
     fn lookup(&self, c: u32) -> Option<&Glyph> {
-        if let Some(i) = c.checked_sub(self.first as u32) {
+        if let Some(i) = c.checked_sub(u32::from(self.first)) {
             if let Some(g) = self.glyphs.get(i as usize) {
                 return (g.adv != 0).then_some(g);
             }
         }
-        self.extras.iter().find(|(e, _)| *e as u32 == c).map(|(_, g)| g)
+        self.extras.iter().find(|(e, _)| u32::from(*e) == c).map(|(_, g)| g)
     }
 
     /// The glyph of `ch`; a character the face lacks draws as its space (as the mock canvas does).
@@ -53,12 +53,12 @@ impl PFont {
     }
 
     fn glyph_space(&self) -> Option<&Glyph> {
-        self.lookup(b' ' as u32)
+        self.lookup(u32::from(b' '))
     }
 
     /// Pen advance of `s` in pixels (the sum of the glyph advances).
     pub fn width(&self, s: &str) -> i32 {
-        s.chars().map(|c| self.glyph(c).map_or(0, |g| g.adv as i32)).sum()
+        s.chars().map(|c| self.glyph(c).map_or(0, |g| i32::from(g.adv))).sum()
     }
 
     /// Every character the face has a glyph record for (host decoders match a dump against these, `read_bar`).
@@ -68,8 +68,8 @@ impl PFont {
             .iter()
             .enumerate()
             .filter(|(_, g)| g.adv != 0)
-            .map(|(i, _)| self.first as u32 + i as u32);
-        dense.chain(self.extras.iter().map(|(c, _)| *c as u32)).filter_map(char::from_u32)
+            .map(|(i, _)| u32::from(self.first) + i as u32);
+        dense.chain(self.extras.iter().map(|(c, _)| u32::from(*c))).filter_map(char::from_u32)
     }
 
     /// Advance and ink of `ch` exactly as `text` draws it: the pen advance, and `ink` called with (dx, dy) of every set
@@ -79,19 +79,17 @@ impl PFont {
         for i in 0..g.w as usize * g.h as usize {
             if self.ink(g, i) {
                 ink(
-                    g.dx as i32 + (i % g.w as usize) as i32,
-                    g.dy as i32 + (i / g.w as usize) as i32,
+                    i32::from(g.dx) + (i % g.w as usize) as i32,
+                    i32::from(g.dy) + (i / g.w as usize) as i32,
                 );
             }
         }
-        Some(g.adv as i32)
+        Some(i32::from(g.adv))
     }
 
     /// Flash bytes of the table: the bits + the dense records + the extras entries.
     pub const fn table_bytes(&self) -> usize {
-        self.bits.len()
-            + self.glyphs.len() * core::mem::size_of::<Glyph>()
-            + self.extras.len() * core::mem::size_of::<(u16, Glyph)>()
+        self.bits.len() + core::mem::size_of_val(self.glyphs) + core::mem::size_of_val(self.extras)
     }
 
     /// Bit `i` (row-major inside the glyph's w x h box) of glyph `g` set.
@@ -123,7 +121,8 @@ pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) ->
     let mut pen = x;
     for ch in s.chars() {
         let Some(g) = face.glyph(ch) else { continue };
-        let (gx, gy, w, h) = (pen + g.dx as i32, base + g.dy as i32, g.w as i32, g.h as i32);
+        let (gx, gy, w, h) =
+            (pen + i32::from(g.dx), base + i32::from(g.dy), i32::from(g.w), i32::from(g.h));
         for r in gy.max(band0)..(gy + h).min(band1) {
             for col in 0..w {
                 if face.ink(g, ((r - gy) * w + col) as usize) && gx + col >= 0 {
@@ -131,7 +130,7 @@ pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) ->
                 }
             }
         }
-        pen += g.adv as i32;
+        pen += i32::from(g.adv);
     }
     pen - x
 }
@@ -186,6 +185,10 @@ mod tests {
     }
     /// One glyph of a BDF text: (code, advance, ink pixels from the pen at the baseline). The device record's `dx` / `dy` =
     /// BBX xoff / -(yoff + h), so the ink compares without the table's own packing (the generator reads the same files).
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn bdf_glyphs(text: &str) -> Vec<(u32, i32, Vec<(i32, i32)>)> {
         let mut out = Vec::new();
         let (mut enc, mut adv, mut bbx, mut rows, mut in_bitmap) =

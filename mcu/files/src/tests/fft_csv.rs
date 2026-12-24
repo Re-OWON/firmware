@@ -25,7 +25,7 @@ fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
     t.set_offset(3000);
     let (start, stop) = fpgamap::fft::range_milli_hz(f, RATE_MILLI);
     let mhz = fpgamap::fft_peaks::centre(at as u16, start, stop);
-    let bin = (mhz * f.points() as u64 / RATE_MILLI) as u16;
+    let bin = (mhz * u64::from(f.points()) / RATE_MILLI) as u16;
     t.set_peak((bin, top - 3000));
     t
 }

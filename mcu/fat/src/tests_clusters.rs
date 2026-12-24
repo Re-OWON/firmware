@@ -214,7 +214,7 @@ fn any_cluster_and_fat_size_is_mounted_or_refused() {
     let image = crate::test_drive::drive()[..VOL + SECTOR].to_vec();
     for spc in 0..=255u8 {
         for fat_sectors in [0, 1, 2, 3, 300, u16::MAX] {
-            for total in [0, 1, 7, 1985, u16::MAX as u32, 0x10_0000, u32::MAX] {
+            for total in [0, 1, 7, 1985, u32::from(u16::MAX), 0x10_0000, u32::MAX] {
                 for fats in [0, 1, 2, 255] {
                     let mut m = Mem::new(image.clone());
                     let b = &mut m.d[VOL..];
@@ -227,7 +227,7 @@ fn any_cluster_and_fat_size_is_mounted_or_refused() {
                             assert!(v.cluster_addr(v.clusters as u16 + 1) >= v.data);
                         }
                         Err(e) => {
-                            assert!(matches!(e, Error::Unsupported | Error::NoVolume), "{e:?}")
+                            assert!(matches!(e, Error::Unsupported | Error::NoVolume), "{e:?}");
                         }
                     }
                 }

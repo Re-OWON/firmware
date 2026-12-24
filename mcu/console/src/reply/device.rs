@@ -43,8 +43,8 @@ pub struct Stat {
 pub fn stat(out: &mut Line, s: &Stat) {
     let _ = write!(out, "STAT written {} skipped {} errors {}", s.written, s.skipped, s.errors);
     let _ = match s.spi {
-        SpiState::Id(id) => write!(out, " spi {:06x}", id),
-        SpiState::WrongId(id) => write!(out, " spi err-id-{:06x}", id),
+        SpiState::Id(id) => write!(out, " spi {id:06x}"),
+        SpiState::WrongId(id) => write!(out, " spi err-id-{id:06x}"),
         SpiState::InitFailed => write!(out, " spi err-init"),
     };
     let _ = write!(
@@ -90,7 +90,7 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
             ModMode::Am => r.ws(&[u32::from(m.depth), u32::from(m.rate_dhz())]),
             ModMode::Fm => r.ws(&[m.f2_hz, u32::from(m.rate_dhz())]),
             ModMode::Burst => {
-                r.ws(&[u32::from(m.count), m.burst_period_us(), u32::from(m.manual())])
+                r.ws(&[u32::from(m.count), m.burst_period_us(), u32::from(m.manual())]);
             }
         }
     })
@@ -199,7 +199,7 @@ pub fn dmm_ui(hold: bool, note: &str) -> Action {
 /// `UP ms <n> reset <cause>` (cause: RCU_RSTSCK word, `resetcause::write_cause`).
 pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> Action {
     line(|out| {
-        let _ = write!(out, "UP ms {} reset ", ms);
+        let _ = write!(out, "UP ms {ms} reset ");
         let _ = crate::resetcause::write_cause(out, reset_flags);
         let _ = write!(out, " dbg {}", u32::from(debugger_seen));
     })
@@ -215,7 +215,7 @@ pub fn crash_panic(calls: &[u32]) -> Action {
     line(|out| {
         let _ = out.write_str("CRASH panic");
         for call in calls.iter().filter(|&&call| call != 0) {
-            let _ = write!(out, " {:#010x}", call);
+            let _ = write!(out, " {call:#010x}");
         }
     })
 }
@@ -223,11 +223,11 @@ pub fn crash_panic(calls: &[u32]) -> Action {
 /// `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>`: a fault record (`irq` only for `IRQ?`).
 pub fn crash_fault(kind: &str, irq: Option<i32>, pc: u32, lr: u32, cfsr: u32) -> Action {
     line(|out| {
-        let _ = write!(out, "CRASH {} ", kind);
+        let _ = write!(out, "CRASH {kind} ");
         if let Some(n) = irq {
-            let _ = write!(out, "irq {} ", n);
+            let _ = write!(out, "irq {n} ");
         }
-        let _ = write!(out, "pc {:#010x} lr {:#010x} cfsr {:#010x}", pc, lr, cfsr);
+        let _ = write!(out, "pc {pc:#010x} lr {lr:#010x} cfsr {cfsr:#010x}");
     })
 }
 
@@ -474,7 +474,7 @@ mod tests {
             reply.strip_prefix("DMMUI hold 0 note \"").unwrap().strip_suffix("\"\r\n").unwrap();
         let (mut back, mut n, mut chars) = ([0u8; 64], 0, body.chars());
         while let Some(c) = chars.next() {
-            assert_ne!(c, '"', "an unescaped quote inside the note: {}", reply);
+            assert_ne!(c, '"', "an unescaped quote inside the note: {reply}");
             back[n] = if c == '\\' { chars.next().unwrap() } else { c } as u8;
             n += 1;
         }

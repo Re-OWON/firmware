@@ -8,6 +8,7 @@
 //! x86_64-unknown-linux-gnu` (need dosfstools + mtools). File format and load / save rules: below
 //! the attributes.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 // File = 2 clusters (copy A = cluster 0, copy B = cluster 1). Each copy is one whole record:
 //   0..4 magic "NSET", 4..6 format version (LE), 6..8 menu value count M, 8..12 seq (LE), 12 slot
@@ -272,6 +273,10 @@ impl<const M: usize> Saved<M> {
     }
 
     /// Stores a Self-cal result; a gain of the halves measured with a signal replaces the one of its sweep.
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     pub fn set_selfcal(&mut self, mut c: Correction, on: Option<CalOn>) {
         for ch in 0..2 {
             put_half_gain(&mut c, ch, self.half_gain[ch]);
@@ -354,7 +359,7 @@ impl<E> From<fat::Error<E>> for Error<E> {
 pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
     for (i, ch) in s.ch.iter().enumerate() {
         let o = &mut out[6 * i..6 * i + 6];
-        o[0] = ch.on as u8;
+        o[0] = u8::from(ch.on);
         o[1] = match ch.coupling {
             Coupling::Dc => 0,
             Coupling::Ac => 1,
@@ -362,9 +367,9 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
         };
         o[2] = ch.range;
         o[3..5].copy_from_slice(
-            &(ch.pos.clamp(i16::MIN as i32, i16::MAX as i32) as i16).to_le_bytes(),
+            &(ch.pos.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16).to_le_bytes(),
         );
-        o[5] = s.bw_limit[i] as u8;
+        o[5] = u8::from(s.bw_limit[i]);
     }
     out[12] = s.tb;
     out[13] = match s.depth {
@@ -382,13 +387,13 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
     };
     out[16] = s.sweep as u8;
     out[17..19].copy_from_slice(
-        &(s.trig_level_px.clamp(i16::MIN as i32, i16::MAX as i32) as i16).to_le_bytes(),
+        &(s.trig_level_px.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16).to_le_bytes(),
     );
     out[19..27].copy_from_slice(&s.h_pos_ps.to_le_bytes());
-    out[27] = s.trig_ac as u8;
+    out[27] = u8::from(s.trig_ac);
     let q = s.trig_qual;
     out[28] = q.kind as u8;
-    out[29] = q.shorter as u8;
+    out[29] = u8::from(q.shorter);
     out[30] = q.time;
     out[31] = q.band;
     out[32] = q.holdoff;
@@ -408,7 +413,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     let mut s = Setup::default();
     for i in 0..2 {
         let o = &b[6 * i..6 * i + 6];
-        let pos = i16::from_le_bytes([o[3], o[4]]) as i32;
+        let pos = i32::from(i16::from_le_bytes([o[3], o[4]]));
         if !(RANGE_MIN..=RANGE_MAX).contains(&o[2]) || !(-POS_SPAN..=POS_SPAN).contains(&pos) {
             return None;
         }
@@ -446,7 +451,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         2 => Sweep::Single,
         _ => return None,
     };
-    s.trig_level_px = i16::from_le_bytes([b[17], b[18]]) as i32;
+    s.trig_level_px = i32::from(i16::from_le_bytes([b[17], b[18]]));
     // Any value: the controls re-clamp it to the record at the next change, Window::at at every start.
     s.h_pos_ps = i64::from_le_bytes(b[19..27].try_into().unwrap());
     s.trig_ac = flag(b[27])?;
@@ -467,7 +472,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         holdoff: b[32],
         serial_word: SerialWord::ZERO,
     }
-    .with_serial(SerialValue { id: serial as u32, ..SerialValue::default() }, 0);
+    .with_serial(SerialValue { id: u32::from(serial), ..SerialValue::default() }, 0);
     Some(s)
 }
 
@@ -657,7 +662,7 @@ fn put_bw(c: &Correction, out: &mut [u8]) {
 
 fn put_ad(c: &Correction, out: &mut [u8]) {
     out[0..4].copy_from_slice(&AD_MAGIC);
-    for (o, h) in out[4..4 + AD_PAYLOAD].chunks_exact_mut(4).zip(&c.halves) {
+    for (o, h) in out[4..4 + AD_PAYLOAD].as_chunks_mut::<4>().0.iter_mut().zip(&c.halves) {
         o[..2].copy_from_slice(&h.gain.to_le_bytes());
         o[2..].copy_from_slice(&h.trim.to_le_bytes());
     }
@@ -799,7 +804,7 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
         && u32::from_le_bytes(ad[4 + AD_PAYLOAD..].try_into().unwrap())
             == crc32(0, &ad[..4 + AD_PAYLOAD])
     {
-        for (o, h) in ad[4..4 + AD_PAYLOAD].chunks_exact(4).zip(&mut c.halves) {
+        for (o, h) in ad[4..4 + AD_PAYLOAD].as_chunks::<4>().0.iter().zip(&mut c.halves) {
             h.gain = i16::from_le_bytes([o[0], o[1]]);
             h.trim = i16::from_le_bytes([o[2], o[3]]);
         }
@@ -1043,9 +1048,9 @@ impl Store {
         let defaults = out.as_deref().map_or([0; M], |o| o.current.menu);
         for i in 0..COPIES {
             self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
-            seen |= (buf[0..4] != [0; 4]) as u8;
+            seen |= u8::from(buf[0..4] != [0; 4]);
             if buf[0..4] == MAGIC {
-                seen |= 2 << !other_format::<M>(buf) as u8;
+                seen |= 2 << u8::from(!other_format::<M>(buf));
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 newest(&mut raw, seq, i);
                 newest_cal(&mut cal, seq, buf, self.master);

@@ -256,13 +256,13 @@ fn boot_reads_a_valid_copy_once() {
 
 /// FAT12 entry `c` of the (first) FAT of the drive image.
 fn fat_entry(d: &[u8], fat: u32, c: u16) -> u16 {
-    let at = (fat + c as u32 * 3 / 2) as usize;
+    let at = (fat + u32::from(c) * 3 / 2) as usize;
     let word = u16::from_le_bytes([d[at], d[at + 1]]);
     if c & 1 == 1 { word >> 4 } else { word & 0xFFF }
 }
 
 fn set_fat_entry(d: &mut [u8], fat: u32, c: u16, value: u16) {
-    let at = (fat + c as u32 * 3 / 2) as usize;
+    let at = (fat + u32::from(c) * 3 / 2) as usize;
     let word = u16::from_le_bytes([d[at], d[at + 1]]);
     let word = if c & 1 == 1 { (word & 0x000F) | (value << 4) } else { (word & 0xF000) | value };
     d[at..at + 2].copy_from_slice(&word.to_le_bytes());
@@ -276,8 +276,8 @@ fn break_chain(d: &mut MemDisk) {
     let second = fat_entry(&d.d, v.fat, e.cluster);
     let third = fat_entry(&d.d, v.fat, second);
     assert!(third < 0xFF8 && fat_entry(&d.d, v.fat, third) >= 0xFF8, "three clusters");
-    for copy in 0..v.fats as u32 {
-        let fat = v.fat + copy * (v.root - v.fat) / v.fats as u32;
+    for copy in 0..u32::from(v.fats) {
+        let fat = v.fat + copy * (v.root - v.fat) / u32::from(v.fats);
         set_fat_entry(&mut d.d, fat, second, 0xFFF);
         set_fat_entry(&mut d.d, fat, third, 0);
     }

@@ -10,7 +10,7 @@ use ui::refs::Missing;
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
 pub fn key_cancel(name: &str) -> Action {
     line(|out| {
-        let _ = write!(out, "KEY {} Cancel(SelfCal)", name);
+        let _ = write!(out, "KEY {name} Cancel(SelfCal)");
     })
 }
 
@@ -30,7 +30,7 @@ pub fn key_hold(name: &str, hold_ms: u32, started: bool) -> Action {
 /// `KEY <name> <menu event><note>` (event = the `ui::menu::Event` text, or `done` = `RunStop` / `Autoset` (`app::command::KeyReply::done`) for a key the app handled outside the menu, `` = none; note `` or ` Wake`).
 pub fn key(name: &str, event: Event, done: &str, note: &str) -> Action {
     line(|out| {
-        let _ = write!(out, "KEY {} ", name);
+        let _ = write!(out, "KEY {name} ");
         if done.is_empty() || event != Event::Ignored {
             let _ = write_event(out, event);
         } else {
@@ -73,7 +73,7 @@ pub fn gen(o: GenOutcome) -> Action {
             }
             GenOutcome::Off => write!(out, "GEN off"),
             GenOutcome::NoMaster => write!(out, "GEN no master"),
-            GenOutcome::NotClean { id } => write!(out, "GEN not clean image {:04x}", id),
+            GenOutcome::NotClean { id } => write!(out, "GEN not clean image {id:04x}"),
             GenOutcome::Busy => write!(out, "GEN busy"),
         };
     })
@@ -90,7 +90,7 @@ pub fn note(tag: &str, text: Option<&str>) -> Action {
 /// `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>`.
 pub fn focus(name: &str) -> Action {
     line(|out| {
-        let _ = write!(out, "FOCUS {}", name);
+        let _ = write!(out, "FOCUS {name}");
     })
 }
 
@@ -319,6 +319,10 @@ pub fn setup2(s: &Setup2) -> Action {
 }
 
 /// What `SETUP3?` reads back, the detail of the held states `SETUP2?` flags (each is its default while the state is not up).
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 pub struct Setup3<'a> {
     /// `ui::menu::Menu::path_code`.
     pub path: [u8; 6],

@@ -6,7 +6,7 @@ use core::fmt::{Display, Write};
 /// `ERR <cmd> <why>` (cmd `RTAKE` / `RDUMP`; why = the refusal text or the fw error).
 pub fn err(cmd: &str, why: &dyn Display) -> Action {
     line(|out| {
-        let _ = write!(out, "ERR {} {}", cmd, why);
+        let _ = write!(out, "ERR {cmd} {why}");
     })
 }
 

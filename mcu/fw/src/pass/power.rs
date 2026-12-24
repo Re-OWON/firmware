@@ -11,7 +11,6 @@ use core::sync::atomic::Ordering;
 pub(crate) const POWER_POLL_MS: u32 = 2000;
 /// The pass top: returns the time of this pass (`Pass`) for the later passes.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // per-pass loop timing, hot (fw crate at "z")
 pub(crate) fn pass_power(
     fpga: &mut impl fpgamap::Bus,
@@ -88,8 +87,8 @@ pub(crate) fn pass_power(
         {
             power.low_battery_off_at = Some(ms.wrapping_add(app::low_battery::NOTE_MS));
         }
-        let p = reading.map_or(0, |(mv, ext)| 1 << 31 | (ext as u32) << 30 | mv.min(0xFFFF))
-            | (power.low_battery_off_at.is_some() as u32) << 29;
+        let p = reading.map_or(0, |(mv, ext)| 1 << 31 | u32::from(ext) << 30 | mv.min(0xFFFF))
+            | u32::from(power.low_battery_off_at.is_some()) << 29;
         power.reading = p; // a shown change redraws the top bar: ui::screen::dirty
         let busy = crate::task::list(acq.app.selfcal(), files, disk).busy();
         power.auto_off_due = timers_poll(

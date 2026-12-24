@@ -53,7 +53,7 @@ fn draw_aligned(
 fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Place, Partial) {
     let live = take.live.clone();
     let mut b = RegFile::with(take);
-    b.set(regs::ROLL, roll as u16);
+    b.set(regs::ROLL, u16::from(roll));
     if roll {
         // ROLL acts at a record start, which drops the record in flight: the filling record comes after the arm
         b.strobe(regs::CMD_ARM);
@@ -407,7 +407,7 @@ fn record_stopped_shortly_after_its_trigger() {
             Record::new(format, 0, 30000 % Record::capacity(format, 0), samples, Some((pre, lane)));
         let trigger = pre * dom + lane as usize;
         // samples from the trigger sample on that are certain
-        let after = (1 + POST) * dom - single as usize;
+        let after = (1 + POST) * dom - usize::from(single);
         for vectors in [true, false] {
             for before in [200, 201] {
                 let what = |l| {
@@ -467,11 +467,15 @@ fn edge_at(trigger: usize, n: usize, slope: i32) -> Vec<i8> {
 
 /// The middle of the drawn column (the trace itself; a column is joined to the one before it).
 fn middle(s: &Span) -> f64 {
-    (s.top as f64 + s.bottom as f64) / 2.0
+    (f64::from(s.top) + f64::from(s.bottom)) / 2.0
 }
 
 /// The columns 100 ..= 200 follow the line of `slope` codes per column through code 0 at column `cross`, to 1.5 codes: the
 /// rounding of a point, half a column of the joined trace and half an output of the skip.
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn check_line(what: &str, lane: &[Span; SPAN_COLS], cross: f64, slope: f64) {
     for k in 100..=200 {
         let (got, want) = (middle(&lane[k]), (k as f64 - cross) * slope);
@@ -830,7 +834,7 @@ struct Border {
 fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     let single = ch_on != [true; 2];
     let format = if single { Fmt::Single } else { Fmt::Dual };
-    let dom = 1 + single as i32;
+    let dom = 1 + i32::from(single);
     let fast = |depth| {
         (0..TIMEBASES as u8)
             .map(|tb| Acq {
@@ -878,7 +882,7 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
             win: at(first),
             record: post.clone(),
             codes,
-            written: 0..end - single as i32,
+            written: 0..end - i32::from(single),
         });
     }
     // stopped before its trigger, 20000 samples: they are the last ones of the record
@@ -1029,7 +1033,7 @@ fn interpolated_filter_uses_only_samples_of_the_record() {
     let lane = Lane { pos: 0, vdiv_uv: 100_000 };
     for cutoff in [0, 4] {
         every_border([true, true], |b| {
-            math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff))
+            math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff));
         });
     }
 }
@@ -1108,10 +1112,10 @@ fn between_samples(
     skip: Option<u16>,
     record: &std::ops::Range<i32>,
 ) -> (usize, usize) {
-    let ratio = win.interp_source().unwrap().1 as i32;
+    let ratio = i32::from(win.interp_source().unwrap().1);
     let trigger_out = (trigger - (win.win_start - 4)) * ratio;
     let first = match skip {
-        Some(s) => s as i32,
+        Some(s) => i32::from(s),
         None => trigger_out - 150,
     };
     let inside = |k: &usize| {
@@ -1126,6 +1130,10 @@ fn between_samples(
 /// level up to 1.5 samples before its trigger sample or 1 after it, the record ends `after` samples after the trigger.
 /// Lanes in both styles and Math.
 #[test]
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+)]
 fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
     let mut bad = Vec::new();
     let mut shifts = std::collections::BTreeSet::new();
@@ -1174,7 +1182,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                         );
                         let want = between_samples(&win, t, align.skip, &(0..t + after));
                         if let Some(s) = align.skip {
-                            shifts.insert(s as i32 - 4 * ratio as i32);
+                            shifts.insert(i32::from(s) - 4 * i32::from(ratio));
                         }
                         for l in 0..2 {
                             let got = drawn(&what, &out[l]);
@@ -1230,7 +1238,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
         .filter(|a| {
             let win = Window::of(a);
             matches!(win.interp_source(), Some((src, r)) if r >= fpgamap::hold::ETS_MIN_RATIO && src.win_len as usize <= fpgamap::trig_align::SRC_MAX)
-                && win.win_len as u32 == window::COLS
+                && u32::from(win.win_len) == window::COLS
         });
     for a in deep {
         let (t, win) = (a.trig_sample(), Window::of(&a));
@@ -1263,7 +1271,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 );
                 // the source as the record gives it, then the phase the display places it with
                 let first = window::take_window(&win).win_start;
-                let x: Vec<i8> = (0..src.win_len as i32)
+                let x: Vec<i8> = (0..i32::from(src.win_len))
                     .map(|k| code((first + k).clamp(t - before, t + after - 1)))
                     .collect();
                 let edge = Edge { level: 0, falling: false };
@@ -1303,15 +1311,15 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 cases += 1;
                 assert_eq!(report.fed, 1, "{what}: fed once");
                 let mut want = std::collections::BTreeSet::new();
-                for s in 0..src.win_len as i32 {
-                    let c = (s - 3) * ratio as i32 - phase.place as i32;
+                for s in 0..i32::from(src.win_len) {
+                    let c = (s - 3) * i32::from(ratio) - i32::from(phase.place);
                     if (0..SPAN_COLS as i32).contains(&c)
                         && (lo as i32..hi as i32).contains(&(first + s))
                     {
                         want.insert(c as usize / width);
                     }
                 }
-                partial_bins += (want.len() < SPAN_COLS / width) as u32;
+                partial_bins += u32::from(want.len() < SPAN_COLS / width);
                 if report.filled as usize != want.len() {
                     bad.push(format!(
                         "{what}: {} bins filled instead of {} (place {})",

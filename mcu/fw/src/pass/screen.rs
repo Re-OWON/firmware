@@ -181,7 +181,7 @@ pub(crate) fn screenshot_flash(
         return None;
     }
     shot_hold_scope(ac, fpga, s.view.mode, s.view.setup); // one record over the whole read-back
-    Some(console::reply::screen::screenshot_flash(number as u32))
+    Some(console::reply::screen::screenshot_flash(u32::from(number)))
 }
 
 /// Stop the running recorder for a screenshot read-back (acquire::shot_hold) on the scope screen only: the DMM and GEN
@@ -284,7 +284,7 @@ fn with_screen<R>(v: &ScreenView<'_>, f: impl FnOnce(&ui::screen::Screen<'_>) ->
 
 /// The whole screen into `frame` (one band of the sweep).
 pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool) {
-    with_screen(v, |s| ui::screen::draw(frame, s, held))
+    with_screen(v, |s| ui::screen::draw(frame, s, held));
 }
 
 /// The segmented record into the menu (`Menu::set_segments`: the "Seg k/N" readout, HOR page 3), on the draw

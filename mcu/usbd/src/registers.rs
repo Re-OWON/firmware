@@ -36,7 +36,7 @@ pub const FLAG_TRANSFER: u16 = 1 << 15;
 pub const FLAG_ENDPOINT_ID: u16 = 0x000F;
 /// Value that clears exactly `flag` in INTERRUPT_FLAGS.
 pub const fn clear_flag(flag: u16) -> u16 {
-    0xFFFF & !flag
+    !flag
 }
 
 // DEVICE_ADDRESS bits

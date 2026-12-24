@@ -36,7 +36,7 @@ impl Rig {
         self.ui.key(&mut self.s, key)
     }
     pub(crate) fn take(&mut self, g: Option<&Gen>) {
-        self.ui.take(&mut self.s, g)
+        self.ui.take(&mut self.s, g);
     }
     pub(crate) fn value_text(&self, f: Field) -> (crate::text::Text24, Option<usize>) {
         self.ui.value_text(&self.s, f)
@@ -57,10 +57,10 @@ impl Rig {
         self.ui.freq_limit_refused(&self.s)
     }
     pub(crate) fn sel_for_test(&mut self, i: u8) {
-        self.ui.sel_for_test(i)
+        self.ui.sel_for_test(i);
     }
     pub(crate) fn draw(&self, f: &mut crate::Frame) {
-        draw(f, &view(&self.s, &self.ui))
+        draw(f, &view(&self.s, &self.ui));
     }
 }
 
@@ -1029,7 +1029,7 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     g.s.modulation.set_burst_period_us(0, g.f_uhz());
     let min = g.modulation.burst_min_us(g.f_uhz());
     assert_eq!(g.modulation.burst_period_us(), min);
-    assert!(min >= 1000 && min < 1100, "{min}");
+    assert!((1000..1100).contains(&min), "{min}");
     assert_eq!(g.key(Key::Down), GenEvent::Changed);
     assert!(g.modulation.manual());
     assert_eq!(rowv(&g, sel), ("Period".into(), "Manual".into()));

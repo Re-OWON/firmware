@@ -820,8 +820,7 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
     let fast_clock = ms(zero_wait + slow_words * 20, 120_000_000);
     let crystal_failed = ms(zero_wait, 8_000_000);
     println!(
-        "app check of {} B: {fast_clock:.1} ms at 120 MHz, {crystal_failed:.1} ms at 8 MHz",
-        APP_MAX
+        "app check of {APP_MAX} B: {fast_clock:.1} ms at 120 MHz, {crystal_failed:.1} ms at 8 MHz"
     );
     assert!(fast_clock <= 150.0 && crystal_failed <= 150.0);
 }

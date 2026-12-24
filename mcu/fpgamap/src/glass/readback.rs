@@ -23,7 +23,7 @@ pub const WINDOW_PIXELS: usize = 1920;
 pub const PIXELS: usize = WIDTH * HEIGHT;
 /// Windows of a whole screen (window n starts at pixel n x WINDOW_PIXELS).
 pub const WINDOWS: usize = PIXELS / WINDOW_PIXELS;
-const _: () = assert!(WINDOWS * WINDOW_PIXELS == PIXELS && WINDOW_PIXELS % WIDTH == 0);
+const _: () = assert!(WINDOWS * WINDOW_PIXELS == PIXELS && WINDOW_PIXELS.is_multiple_of(WIDTH));
 /// The start pixel is the 17-bit shot_start setting (0x61 low word, 0x62 bit 16).
 const _: () = assert!(PIXELS <= 1 << 17);
 /// Settle time before the first window (~100 ms).

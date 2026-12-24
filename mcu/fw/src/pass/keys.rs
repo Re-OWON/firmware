@@ -172,7 +172,6 @@ pub(crate) fn trigger_centre_pending(
 /// Reference > Target / Display (8.x-REF). Returns the event, the console note and whether a file read / REF upload
 /// ran (the LOOP? exempt flag), and what the app did beyond the menu (`KeyDid`, for the console reply).
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn key_press(
     ui: &mut UiState,
@@ -213,7 +212,6 @@ pub(crate) fn key_press(
 }
 
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn pass_keys(
     fpga: &mut impl fpgamap::Bus,
     time: Time<'_>,
@@ -257,7 +255,6 @@ pub(crate) fn pass_keys(
 /// (mcu/fw/memory.x, runs once per press and repeat) and check 6 of the architecture gate keeps
 /// every main-loop pass_* hot.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 fn keys_press_run(
     fpga: &mut impl fpgamap::Bus,
     time: Time<'_>,
@@ -293,7 +290,6 @@ fn keys_press_run(
 }
 
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn pass_menu_act(
     fpga: &mut impl fpgamap::Bus,
     dma: &mut dma::Dma,
@@ -328,7 +324,6 @@ pub(crate) fn pass_menu_act(
 /// (mcu/fw/memory.x, runs once per action) and check 6 of the architecture gate keeps every
 /// main-loop pass_* hot.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn menu_act_run(
     fpga: &mut impl fpgamap::Bus,
@@ -431,7 +426,7 @@ pub(crate) fn restore_act(
             files.calib.table = state;
             table_state_set(acq, state);
             note_show(&mut ui.note, |n| {
-                n.table_restored(ms, state == settings::table::State::Equal)
+                n.table_restored(ms, state == settings::table::State::Equal);
             });
         }
         Err(_) => note_show(&mut ui.note, |n| {
@@ -445,7 +440,6 @@ pub(crate) fn restore_act(
 /// screen view and the CSV request) so that menu_act_run stays under the 1024 B non-main frame
 /// limit of the stack-frame budget check.
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn file_act(
     fpga: &mut impl fpgamap::Bus,
@@ -559,6 +553,10 @@ fn fft_export(
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 fn list_act(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,

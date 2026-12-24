@@ -6,6 +6,7 @@
 //! `low_battery`, `loophold`, `scangate`, `frame_hold`); the fw main loop feeds it readings and does the I/O.
 //! Host tests (cwd `mcu/`): `cargo test -p app --target x86_64-unknown-linux-gnu`.
 #![no_std]
+#![forbid(unsafe_code)]
 
 pub mod acquisition;
 pub mod bode;

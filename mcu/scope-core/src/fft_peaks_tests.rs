@@ -10,9 +10,9 @@ fn fft() -> Fft {
 
 /// A trace with the dBFS codes `lines` (column, code) over a flat floor, offset OFF as the fw's run gives it.
 fn trace(lines: &[(usize, i32)], floor: i32) -> Trace {
-    let mut cols = [(floor + OFF as i32) as i16; COLUMNS];
+    let mut cols = [(floor + i32::from(OFF)) as i16; COLUMNS];
     for &(c, l) in lines {
-        cols[c] = (l + OFF as i32) as i16;
+        cols[c] = (l + i32::from(OFF)) as i16;
     }
     let mut t = Trace::new();
     t.update(&cols, Mode::Normal, 0);
@@ -113,7 +113,7 @@ fn ratio_table_and_isqrt() {
     assert_eq!(ratio_q32(64 * 40), 0);
     for n in [0u64, 1, 2, 3, 99, 100, 1 << 40, u64::MAX] {
         let r = isqrt(n);
-        assert!(r * r <= n && (r as u128 + 1) * (r as u128 + 1) > n as u128, "{n}");
+        assert!(r * r <= n && (u128::from(r) + 1) * (u128::from(r) + 1) > u128::from(n), "{n}");
     }
 }
 

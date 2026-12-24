@@ -47,7 +47,7 @@ pub struct Rec<'a>(&'a mut Line);
 impl Rec<'_> {
     /// One word token.
     pub fn w(&mut self, v: u32) {
-        put_word(self.0, v)
+        put_word(self.0, v);
     }
     /// A 64-bit value as two word tokens: the low word, then the high word.
     pub fn w64(&mut self, v: u64) {
@@ -127,7 +127,7 @@ mod tests {
                 r.text("a b");
                 r.tok("x");
                 r.text("");
-                r.w(2)
+                r.w(2);
             })),
             "%N 3 a b x 0  2\r\n"
         );

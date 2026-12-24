@@ -157,6 +157,12 @@ impl ReadoutShown {
     }
 }
 
+impl Default for ReadoutShown {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on and both channels
 /// are; a channel reads its `meas_last` while it is on; else None ('-' for every value).
 fn source_update(

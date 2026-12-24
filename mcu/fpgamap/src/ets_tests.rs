@@ -30,7 +30,7 @@ fn setting(ratio: u16, ch_on: [bool; 2]) -> Option<(Acq, Window)> {
             let (src, r) = win.interp_source()?;
             (r == ratio
                 && src.win_len as usize <= trig_align::SRC_MAX
-                && win.win_len as u32 == crate::window::COLS)
+                && u32::from(win.win_len) == crate::window::COLS)
                 .then_some((acq, win))
         })
 }
@@ -43,7 +43,7 @@ impl Rng {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
-        self.0 as f64 / 4_294_967_296.0
+        f64::from(self.0) / 4_294_967_296.0
     }
 }
 
@@ -59,12 +59,12 @@ struct Rec<'a> {
 impl Rec<'_> {
     /// The crossing in source pops (pop k = record sample src.win_start + k).
     fn t0(&self) -> f64 {
-        trig_align::trig_index(self.win, self.acq) as f64 - self.frac
+        f64::from(trig_align::trig_index(self.win, self.acq)) - self.frac
     }
 
     /// The first shown lane.
     fn trigger_lane(&self) -> usize {
-        !self.acq.ch_on[0] as usize
+        usize::from(!self.acq.ch_on[0])
     }
 
     fn code(&self, lane: usize, k: usize) -> i8 {
@@ -86,7 +86,8 @@ impl Rec<'_> {
         let (single, trigger, count) =
             (self.acq.regs().single(), self.trigger_lane(), self.count());
         // SINGLE: the one channel is the trigger lane
-        let mut bus = fifo(single, |ch, k| self.code(if single { trigger } else { ch }, k) as i32);
+        let mut bus =
+            fifo(single, |ch, k| i32::from(self.code(if single { trigger } else { ch }, k)));
         let mut out = [[EMPTY; SPAN_COLS]; 2];
         let mut al = Align { edge: Some(EDGE), lane: trigger as u8, skip: None };
         display_lanes(
@@ -133,7 +134,7 @@ fn bins_frame(hold: &Hold, lane: usize, acq: &Acq, win: &Window) -> [Span; SPAN_
         Style::of(true, win.mode),
         0,
         crate::window::COLS as u16 - 1,
-        win.win_len as u32,
+        u32::from(win.win_len),
         miss,
     )
     .tail(tail);
@@ -197,8 +198,8 @@ fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
             .collect();
         assert!(!settings.is_empty(), "no INTERP setting of ratio {ratio}");
         for (acq, win) in settings {
-            singles += acq.regs().single() as u32;
-            let mut rng = Rng(0x2545_f491 ^ ratio as u32);
+            singles += u32::from(acq.regs().single());
+            let mut rng = Rng(0x2545_f491 ^ u32::from(ratio));
             let (hold, states) = feed(&acq, &win, &sig, 400, |_| rng.next());
             let first = states.iter().position(|&s| s == EtsState::Lock).unwrap_or_else(|| {
                 panic!("ratio {ratio}: no lock in 400 records ({:?})", hold.ets_report())
@@ -224,7 +225,7 @@ fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
 
 /// The error of `pts` against `truth(c)` (codes), max over the columns.
 fn max_err(pts: &[i8], truth: impl Fn(usize) -> f64) -> f64 {
-    pts.iter().enumerate().map(|(c, &v)| (v as f64 - truth(c)).abs()).fold(0.0, f64::max)
+    pts.iter().enumerate().map(|(c, &v)| (f64::from(v) - truth(c)).abs()).fold(0.0, f64::max)
 }
 
 /// Case a: a 50 MHz sine (+-60 codes) at 125 MSa/s (0.4 cycle per sample; CH1 + CH2, ratio 40 = 5 ns/div),
@@ -246,12 +247,12 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
     for i in 0..1200 {
         let rec = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() };
         let (_, skip, _) = rec.read(Some((&mut hold, RUN)));
-        let place = skip as f64 / ratio as f64 + 3.0 - rec.t0();
+        let place = f64::from(skip) / f64::from(ratio) + 3.0 - rec.t0();
         // the real-time frame against its own record (phase-0 outputs = the samples: the placement convention)
         let rt = rec.realtime(0, skip);
-        let truth_rt = |c: usize| sig(c as f64 / ratio as f64 + place);
+        let truth_rt = |c: usize| sig(c as f64 / f64::from(ratio) + place);
         for (c, &v) in rt.iter().enumerate() {
-            if (c as i32 + skip as i32) % ratio as i32 == 0 {
+            if (c as i32 + i32::from(skip)) % i32::from(ratio) == 0 {
                 let s = (c + skip as usize) / ratio as usize + 3;
                 assert_eq!(v, rec.code(0, s), "record {i} column {c}: phase-0 output = sample {s}");
             }
@@ -269,17 +270,17 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
     assert_eq!(hold.ets_state(), EtsState::Lock);
     // the exact placement (`trig_align::ets_place` without its errors): the crossing at the trigger column 150 (+ 1
     // with vectors), i.e. column c = u x ratio - nominal - 1 + (3 - trig) x ratio... solved for u
-    let k = (trig_align::nominal_skip(&win, ratio) + 1) as f64 / ratio as f64 + 3.0
-        - trig_align::trig_index(&win, &acq) as f64;
+    let k = f64::from(trig_align::nominal_skip(&win, ratio) + 1) / f64::from(ratio) + 3.0
+        - f64::from(trig_align::trig_index(&win, &acq));
     for (lane, amp) in [(0, 1.0), (1, 0.5)] {
         let mut pts = Vec::new();
         hold.ets_points(lane, |v| pts.push(v));
-        let e = max_err(&pts, |c| amp * sig(c as f64 / ratio as f64 + k));
+        let e = max_err(&pts, |c| amp * sig(c as f64 / f64::from(ratio) + k));
         worst_ets = worst_ets.max(e);
         let errs: Vec<f64> = pts
             .iter()
             .enumerate()
-            .map(|(c, &v)| v as f64 - amp * sig(c as f64 / ratio as f64 + k))
+            .map(|(c, &v)| f64::from(v) - amp * sig(c as f64 / f64::from(ratio) + k))
             .collect();
         let rms = (errs.iter().map(|e| e * e).sum::<f64>() / errs.len() as f64).sqrt();
         std::println!("lane {lane}: ETS max error {e:.2} codes, rms {rms:.2}");
@@ -313,7 +314,7 @@ fn lock_by_coverage() {
         let mut locked = 0;
         for seed in 0..100u32 {
             let mut rng =
-                Rng(0x9e37_79b9 ^ seed.wrapping_mul(0x85eb_ca6b).wrapping_add(ratio as u32));
+                Rng(0x9e37_79b9 ^ seed.wrapping_mul(0x85eb_ca6b).wrapping_add(u32::from(ratio)));
             let mut hold = ets_on();
             for _ in 0..40 {
                 let rec = Rec { acq: &acq, win: &win, sig: &sine, frac: rng.next() };
@@ -331,8 +332,8 @@ fn lock_by_coverage() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * 0.4;
     let sig = move |u: f64| 60.0 * (w * u).sin();
-    let k = (trig_align::nominal_skip(&win, 40) + 1) as f64 / 40.0 + 3.0
-        - trig_align::trig_index(&win, &acq) as f64;
+    let k = f64::from(trig_align::nominal_skip(&win, 40) + 1) / 40.0 + 3.0
+        - f64::from(trig_align::trig_index(&win, &acq));
     let mut worst = 0.0f64;
     for seed in 0..20u32 {
         let mut rng = Rng(0x7f4a_7c15 ^ seed.wrapping_mul(0x85eb_ca6b));
@@ -355,8 +356,8 @@ fn lock_by_coverage() {
             let e = max_err(&pts, |c| amp * sig(c as f64 / 40.0 + k));
             let col = (0..pts.len())
                 .max_by(|&a, &b| {
-                    ((pts[a] as f64 - amp * sig(a as f64 / 40.0 + k)).abs())
-                        .total_cmp(&(pts[b] as f64 - amp * sig(b as f64 / 40.0 + k)).abs())
+                    ((f64::from(pts[a]) - amp * sig(a as f64 / 40.0 + k)).abs())
+                        .total_cmp(&(f64::from(pts[b]) - amp * sig(b as f64 / 40.0 + k)).abs())
                 })
                 .unwrap();
             std::println!(
@@ -426,7 +427,7 @@ fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
             let r = hold.ets_report();
             if i % 200 == 199 {
                 for (a, b) in hist.iter_mut().zip(r.hist) {
-                    *a += b as u32;
+                    *a += u32::from(b);
                 }
                 hold = ets_on();
             }
@@ -448,7 +449,7 @@ fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
         .enumerate()
         .map(|(c, s)| {
             let a = 2.0 * core::f64::consts::PI * c as f64 / period;
-            ([1.0, a.sin(), a.cos()], (s.top as f64 + s.bottom as f64) / 2.0)
+            ([1.0, a.sin(), a.cos()], (f64::from(s.top) + f64::from(s.bottom)) / 2.0)
         })
         .collect();
     // normal equations [3 x 3 | 1], Gauss-Jordan (well conditioned: 1.6 periods)
@@ -490,11 +491,11 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
     // `read` = the gain row the read-out is told (`EtsRun::gain`; 1024 = identity, the stored codes read as they are)
     let residual = |gain: i32, half: i32, read: i16| {
         let run = EtsRun { gain: [read; 2], ..RUN };
-        let amp = 25.5 * 1024.0 / gain as f64;
+        let amp = 25.5 * 1024.0 / f64::from(gain);
         let sig = move |u: f64| {
             let adc =
                 (-0.41 + amp * (2.0 * core::f64::consts::PI * cycles * u).sin()).round() as i32;
-            ((adc * gain + half) >> 10) as f64
+            f64::from((adc * gain + half) >> 10)
         };
         let mut sum = 0.0;
         for seed in 1..=8 {

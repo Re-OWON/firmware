@@ -103,8 +103,9 @@ impl GainRun {
 
     /// Records done of all kinds, percent.
     pub fn percent(&self) -> u8 {
-        let total = RECORDS as u32 * KINDS.len() as u32;
-        ((self.kind as u32 * RECORDS as u32 + self.n as u32) * 100 / total).min(100) as u8
+        let total = u32::from(RECORDS) * KINDS.len() as u32;
+        ((u32::from(self.kind) * u32::from(RECORDS) + u32::from(self.n)) * 100 / total).min(100)
+            as u8
     }
 
     /// The acquisition: that channel alone, position 0, 250 MSa/s, forced records.
@@ -124,10 +125,10 @@ impl GainRun {
         let Some((bin, s)) = u.and_then(|u| Some((u.levels.tone?, Sample::of(u)))) else {
             return GainStep::Failed(GainFail::NoSignal);
         };
-        let (re, im) = (bin.re as i64, bin.im as i64);
+        let (re, im) = (i64::from(bin.re), i64::from(bin.im));
         let mag = ((re * re + im * im) as u64).isqrt() as u32; // <= 128 x 32768 x 2, RECORDS of them < 2^27
         if self.kind == 0 {
-            if let Err(f) = usable((mag as u64 * 1000 >> 14) as i32, &s) {
+            if let Err(f) = usable(((u64::from(mag) * 1000) >> 14) as i32, &s) {
                 return GainStep::Failed(f);
             }
         }
@@ -156,7 +157,7 @@ fn usable(amp: i32, s: &Sample) -> Result<(), GainFail> {
     if amp < NO_SIGNAL_MC {
         return Err(GainFail::NoSignal);
     }
-    if (s.p2p as i32 * 500 - amp).abs() > amp / 100 * SINE_PCT {
+    if (i32::from(s.p2p) * 500 - amp).abs() > amp / 100 * SINE_PCT {
         return Err(GainFail::NotSine);
     }
     if !AMP_MC.contains(&amp) {
@@ -167,22 +168,24 @@ fn usable(amp: i32, s: &Sample) -> Result<(), GainFail> {
 
 /// The ratio from the summed magnitudes S, P, K (module header); None = off by more than HALF_GAIN_MAX.
 fn ratio([s, p, k]: [u32; 3]) -> Option<HalfGain> {
-    let (s, p, k) = (s as i64, p as i64, k as i64);
-    let e5 =
-        |num: i64, den: i64| if den > 0 { div_round(num * 100_000, den) } else { i32::MAX as i64 };
+    let (s, p, k) = (i64::from(s), i64::from(p), i64::from(k));
+    let e5 = |num: i64, den: i64| {
+        if den > 0 { div_round(num * 100_000, den) } else { i64::from(i32::MAX) }
+    };
     // from the skewed words: which half is the larger one
-    let near = e5((s - k) * 1024, HalfMatch::SKEW_WORD as i64 * s + 1024 * k);
+    let near = e5((s - k) * 1024, i64::from(HalfMatch::SKEW_WORD) * s + 1024 * k);
     let (below, above) = (e5(s - p, s + p), e5(s + p, s - p));
     let (ratio, own, other) = if (below - near).abs() <= (above - near).abs() {
         (below, s + p, s - p)
     } else {
         (above, s - p, s + p)
     };
-    let gain = if other > 0 { div_round(HalfMatch::ONE as i64 * own, other) } else { return None };
-    ((gain - HalfMatch::ONE as i64).abs() <= HALF_GAIN_MAX).then(|| HalfGain {
+    let gain =
+        if other > 0 { div_round(i64::from(HalfMatch::ONE) * own, other) } else { return None };
+    ((gain - i64::from(HalfMatch::ONE)).abs() <= HALF_GAIN_MAX).then(|| HalfGain {
         gain: gain as i16,
         ratio_e5: ratio as i32,
-        amp_mc: (s * 1000 / RECORDS as i64 >> 14) as i32,
+        amp_mc: ((s * 1000 / i64::from(RECORDS)) >> 14) as i32,
     })
 }
 
@@ -228,8 +231,8 @@ pub(crate) mod model {
         let n = 100_000;
         (0..n)
             .map(|i| {
-                let s = (std::f64::consts::TAU * (i as f64 + 0.5) / n as f64).sin();
-                2.0 * other_of(d, c, amp * s) * s / n as f64
+                let s = (std::f64::consts::TAU * (f64::from(i) + 0.5) / f64::from(n)).sin();
+                2.0 * other_of(d, c, amp * s) * s / f64::from(n)
             })
             .sum::<f64>()
             / amp
@@ -258,11 +261,11 @@ pub(crate) mod model {
         let r = s.ch[c].range as usize;
         let fe = front_end(cal, &s.ch);
         let rows = fe.v3_clamp_rows();
-        let x = (fe.offset[c] as f64 - cal.dac_lo[c][r] as f64) / cal.dac_span(c, r) as f64;
-        let level = (2.0 * x - 1.0) * POS_SPAN as f64 * 1024.0 / cal.gain[c][r] as f64;
+        let x = (f64::from(fe.offset[c]) - f64::from(cal.dac_lo[c][r])) / cal.dac_span(c, r) as f64;
+        let level = (2.0 * x - 1.0) * f64::from(POS_SPAN) * 1024.0 / f64::from(cal.gain[c][r]);
         let rate = s.acq().rate_milli_sps();
         let mut acc = tone::Acc::new(tone::Cfg::of(TONE_UHZ, rate, N as u32).unwrap());
-        let ten = |v: u16| ((v << 6) as i16 >> 6) as i32;
+        let ten = |v: u16| i32::from((v << 6) as i16 >> 6);
         let (mut sum, mut lo, mut hi) = ([0i64; 2], 127, -128);
         for i in 0..N {
             let g = i % 2;
@@ -270,15 +273,15 @@ pub(crate) mod model {
             let pad = if g == c { own } else { other_of(d, c, own) };
             let pad = (pad + noise(seed)).round().clamp(-128.0, 127.0) as i32;
             let v = if pad > ten(rows.over_thr[g]) {
-                (rows.clamp_vals[g] >> 8) as i8 as i32
+                i32::from((rows.clamp_vals[g] >> 8) as i8)
             } else if pad < ten(rows.under_thr[g]) {
-                rows.clamp_vals[g] as i8 as i32
+                i32::from(rows.clamp_vals[g] as i8)
             } else {
-                pad + fe.adc_ofs[g] as i8 as i32
+                pad + i32::from(fe.adc_ofs[g] as i8)
             };
-            let out = ((v * fe.gain[g] as i16 as i32 + 512) >> 10).clamp(-128, 127);
-            acc.add(&[out as i8 as u8 as u16]);
-            sum[g] += out as i64;
+            let out = ((v * i32::from(fe.gain[g] as i16) + 512) >> 10).clamp(-128, 127);
+            acc.add(&[u16::from(out as i8 as u8)]);
+            sum[g] += i64::from(out);
             (lo, hi) = (lo.min(out), hi.max(out));
         }
         let (min, max) = (lo as i8, hi as i8);
@@ -323,7 +326,7 @@ mod tests {
             let s = g.setup();
             assert!(s.ch[ch as usize].on && !s.ch[1 - ch as usize].on && s.acq().regs().interleave);
             cal.halves[ch as usize] = g.halves();
-            let amp = amp * (1.0 + 0.004 * (n as f64 * 2.4).sin());
+            let amp = amp * (1.0 + 0.004 * (f64::from(n) * 2.4).sin());
             let u = record(&cal, &s, d, sine(amp, seed), seed).1;
             match g.push(Some(&u)) {
                 GainStep::More | GainStep::Next => {}
@@ -346,13 +349,14 @@ mod tests {
                     let (GainStep::Done(h), _) = run(ch, &d, amp, &mut seed) else {
                         panic!("{ch} {slope} {amp}")
                     };
-                    let (r, g) = (h.ratio_e5 as f64 / 1e5, h.gain as f64 / 16384.0);
+                    let (r, g) = (f64::from(h.ratio_e5) / 1e5, f64::from(h.gain) / 16384.0);
                     assert!(
                         (r / want - 1.0).abs() < 5e-4 && (r * g - 1.0).abs() < 1e-4,
                         "{ch} {slope} {amp}: {r} want {want}, gain {g}"
                     );
                     assert!(
-                        (h.amp_mc as f64 / 1000.0 / (amp * (1.0 + want) / 2.0) - 1.0).abs() < 0.01,
+                        (f64::from(h.amp_mc) / 1000.0 / (amp * (1.0 + want) / 2.0) - 1.0).abs()
+                            < 0.01,
                         "{h:?}"
                     );
                 }
@@ -369,9 +373,9 @@ mod tests {
         for amp in [57.0, 60.0, 62.0, 66.0, 70.0, 72.0] {
             let want = sine_ratio(&d, 0, amp);
             let (GainStep::Done(h), [s, _, k]) = run(0, &d, amp, &mut seed) else { panic!() };
-            let r = k as f64 / s as f64;
+            let r = f64::from(k) / f64::from(s);
             skew = skew.max(((1.0 - r) / (922.0 / 1024.0 + r) / want - 1.0).abs());
-            probe = probe.max((h.ratio_e5 as f64 / 1e5 / want - 1.0).abs());
+            probe = probe.max((f64::from(h.ratio_e5) / 1e5 / want - 1.0).abs());
         }
         assert!(skew > 8e-4 && probe < 4e-4, "skew {skew} probe {probe}");
     }

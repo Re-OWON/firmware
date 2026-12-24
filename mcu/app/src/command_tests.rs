@@ -121,7 +121,7 @@ impl Ports for Engine {
         if shown.acq().segments() <= 1 || !self.stopped || k >= self.seg_count {
             return false;
         }
-        fpgamap::Bus::set(&mut self.bus, fpgamap::regs::SEG_SEL, k as u16);
+        fpgamap::Bus::set(&mut self.bus, fpgamap::regs::SEG_SEL, u16::from(k));
         self.picked.push(k);
         true
     }
@@ -638,13 +638,15 @@ fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
     let mut u = held_with_record(-20, 80);
     let shown = u.app.acq_setup().unwrap().ch[0];
     u.app.user.ch[0].range = shown.range + 1;
-    let (a, b) =
-        (fpgamap::fe::vdiv_uv(shown.range) as i64, fpgamap::fe::vdiv_uv(shown.range + 1) as i64);
+    let (a, b) = (
+        i64::from(fpgamap::fe::vdiv_uv(shown.range)),
+        i64::from(fpgamap::fe::vdiv_uv(shown.range + 1)),
+    );
     assert_ne!(a, b);
     let v = &mut u;
     let _ = v.app.trigger_centre_chord(&mut v.engine, &mut v.note, 1000);
-    let want = (30 - shown.pos) as i64 * a / b;
-    assert_eq!(u.app.user.trig_level_px as i64, want, "px of the new V/div");
+    let want = i64::from(30 - shown.pos) * a / b;
+    assert_eq!(i64::from(u.app.user.trig_level_px), want, "px of the new V/div");
 }
 
 // The named sequences the fw runs through App (were fw restart / start_shown / autoset_pass /
@@ -653,7 +655,7 @@ fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
 /// A booted unit with a running autoset (AUTO key path); the log starts empty.
 fn with_autoset() -> Unit {
     let mut u = Unit::boot();
-    assert_eq!(u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine).acted, true);
+    assert!(u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine).acted);
     assert!(u.app.autoset().is_some());
     u.engine.bus.clear_log();
     u
@@ -711,7 +713,7 @@ fn image_loaded_turns_the_generator_off_on_a_fresh_configuration_then_starts() {
 fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
     let mut u = with_autoset();
     u.app.gen.on = true;
-    assert_eq!(u.app.apply(Command::SelfCalStart, &mut u.engine).acted, true);
+    assert!(u.app.apply(Command::SelfCalStart, &mut u.engine).acted);
     assert_eq!(
         (u.app.autoset().is_none(), u.app.gen.on, u.engine.bus.writes()),
         (true, false, Vec::from([(GEN_ON, 0)]))
@@ -727,12 +729,12 @@ fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
 fn recall_restarts_only_a_running_acquisition() {
     let mut u = with_autoset();
     let s = Setup { tb: u.app.user().tb + 1, ..*u.app.user() };
-    assert_eq!(u.app.apply(Command::Recall(s), &mut u.engine).acted, true);
+    assert!(u.app.apply(Command::Recall(s), &mut u.engine).acted);
     assert_eq!((*u.app.user(), *u.app.acq_setup(), u.app.autoset().is_none()), (s, Some(s), true));
     // nothing started: the user Setup only, no write
     let mut app = App::new(Setup::default(), UserSettings::new());
     let mut fresh = Engine::default_for_fft_test();
-    assert_eq!(app.apply(Command::Recall(s), &mut fresh).acted, false);
+    assert!(!app.apply(Command::Recall(s), &mut fresh).acted);
     let bus = &fresh.bus;
     assert_eq!((*app.user(), *app.acq_setup(), bus.writes().len()), (s, None, 0));
 }
@@ -931,6 +933,10 @@ fn selfcal_running() -> (Unit, u32) {
 }
 
 #[test]
+#[expect(
+    clippy::unnecessary_literal_unwrap,
+    reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
+)]
 fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     let (mut u, due) = selfcal_running();
     // updates before the settle time do not count
@@ -979,6 +985,10 @@ fn selfcal_without_master_ends_no_cal() {
 }
 
 #[test]
+#[expect(
+    clippy::unnecessary_literal_unwrap,
+    reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
+)]
 fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_setup() {
     let stored = Some(fpgamap::selfcal::Correction {
         ends: [[[5; 2]; 16]; 2],
@@ -1048,7 +1058,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
                 u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored),
                 HalfAnswer::Busy
             );
-            for spot in 0..fpgamap::selfcal::HALF_SPOTS as i32 {
+            for spot in 0..i32::from(fpgamap::selfcal::HALF_SPOTS) {
                 assert!(u.app.selfcal().run().is_some(), "position {spot} follows");
                 let pos = u.app.acq_setup().unwrap().ch[ch as usize].pos;
                 assert_eq!(pos, -60 + 5 * spot);
@@ -1156,7 +1166,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
             // ready, and the next position waits for the console: more feeding changes nothing
             assert_eq!(
                 u.app.acq_setup().map(|s| (s.ch[ch as usize].pos, s.trig_level_px)),
-                Some((-70 + 5 * idx as i32, 100 - (-70 + 5 * idx as i32)))
+                Some((-70 + 5 * i32::from(idx), 100 - (-70 + 5 * i32::from(idx))))
             );
             probe_feed(&mut u, 5000);
             assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
@@ -1887,7 +1897,7 @@ fn gen_console_command_equals_the_old_direct_path() {
         assert_eq!(*n.app.gen_settings(), *o.app.gen_settings());
         match next {
             Some(Gen { shape: Shape::Bits(_), .. }) => {
-                assert_eq!(n.engine.arb.sets[0].map(|g| g.shape), Some(Shape::Bits(3)))
+                assert_eq!(n.engine.arb.sets[0].map(|g| g.shape), Some(Shape::Bits(3)));
             }
             Some(_) => assert_eq!(n.engine.arb.sets, [Some(n.app.gen_settings().gen())]),
             None => assert_eq!(n.engine.arb.sets, [None]),
@@ -1926,7 +1936,7 @@ fn menu_values_command_loads_the_values() {
     let mut values = u.app.settings().values();
     values[Setting::Ch1Probe as usize] = 1;
     values[Setting::MeasureOn as usize] = 1;
-    let mut want = u.app.settings().clone();
+    let mut want = *u.app.settings();
     load_values(&mut want, &values);
     let o = u.app.apply(Command::MenuValues(&values), &mut u.engine);
     assert_eq!(o, Outcome { acted: true, redraw: true, error: None });
@@ -2113,7 +2123,7 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
 fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, mut ms: u32) {
     use fpgamap::fe::HalfMatch;
     let s = 66.0;
-    let skew = 1.0 - k * HalfMatch::SKEW_WORD as f64 / 1024.0;
+    let skew = 1.0 - k * f64::from(HalfMatch::SKEW_WORD) / 1024.0;
     let kinds = [
         (HalfMatch::SUM, s, 650),
         (HalfMatch::PROBE, s * (k - 1.0).abs() / (1.0 + k), 400),
@@ -2178,8 +2188,8 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         };
         let h = r.expect("measured");
         assert!(
-            (h.gain as f64 * k / 16384.0 - 1.0).abs() < 2e-4
-                && (h.ratio_e5 as f64 / 1e5 - k).abs() < 2e-4,
+            (f64::from(h.gain) * k / 16384.0 - 1.0).abs() < 2e-4
+                && (f64::from(h.ratio_e5) / 1e5 - k).abs() < 2e-4,
             "{h:?} for {k}"
         );
         assert!((h.amp_mc - 66_000).abs() < 10);
@@ -2192,6 +2202,10 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
 }
 
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
     use crate::selfcal::GainAnswer;
     use fpgamap::gen_settings::{Field, Kind};

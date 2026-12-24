@@ -56,7 +56,7 @@ impl FftView for fpgamap::shadow::Shadow<'_> {
         self.fft_view_cfg()
     }
     fn set_fft_view(&mut self, view: &Fft) {
-        fpgamap::shadow::Shadow::set_fft_view(self, view)
+        fpgamap::shadow::Shadow::set_fft_view(self, view);
     }
     fn depth(&self) -> Option<Depth> {
         fpgamap::shadow::Shadow::depth(self)
@@ -936,7 +936,6 @@ impl App {
     /// acquisition, as a settings recall does), Force, AUTO (starts the autoset passes; any other key ends a running
     /// autoset and goes back to the user's setup unless that key already restarted with it), RUN/STOP. `redraw` = the main
     /// screen needs a redraw; `did` = which of the keys the menu ignored acted here (the console KEY reply, `KeyReply`).
-    #[allow(clippy::too_many_arguments)]
     pub fn key_after_menu<P: Ports>(
         &mut self,
         ports: &mut P,

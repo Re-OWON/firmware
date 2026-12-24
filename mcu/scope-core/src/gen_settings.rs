@@ -371,10 +371,10 @@ impl GenSettings {
                 self.set(Field::Fall, i64::from(fall_ns));
             }
             Shape::Arb(a) => {
-                self.set(Field::Type, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as i64)
+                self.set(Field::Type, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as i64);
             }
             Shape::File(n) => {
-                self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1)
+                self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1);
             }
             // the frequency is the caller's (the Type row's selection sets table_hz, a console GEN keeps its own)
             Shape::Bits(p) => {
@@ -590,7 +590,7 @@ impl GenSettings {
         b[30..34].copy_from_slice(&self.rise_ns.to_le_bytes());
         b[34..38].copy_from_slice(&self.fall_ns.to_le_bytes());
         b[38..40].copy_from_slice(&self.ohm.to_le_bytes());
-        b[40] = self.high_z as u8;
+        b[40] = u8::from(self.high_z);
         b
     }
 
@@ -703,11 +703,11 @@ impl GenSettings {
             }
             Field::Rise => {
                 self.rise_ns =
-                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32
+                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32;
             }
             Field::Fall => {
                 self.fall_ns =
-                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32
+                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32;
             }
             Field::Type => {
                 self.arb = v.rem_euclid(TYPE_COUNT as i64) as u8;
@@ -917,7 +917,7 @@ mod tests {
         let f = s.f_uhz();
         s.modulation.set_count(100, f);
         let n = s.modulation.count;
-        assert!(n < 100 && n >= 30, "count {n}");
+        assert!((30..100).contains(&n), "count {n}");
         assert!(s.modulation.burst_min_us(f) <= BURST_US_MAX);
         let (bm, g) = (s.modulation, s.gen());
         let r = crate::gen_mod::burst_regs(&g, &bm);

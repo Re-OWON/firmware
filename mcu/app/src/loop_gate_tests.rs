@@ -184,7 +184,7 @@ fn scan_gate_truth_table() {
                 shot: i & 2 != 0,
                 held: i & 1 != 0,
             };
-            assert_eq!(scan_gate(entry, busy), want, "{:?} row {:#06b} {:?}", entry, i, busy);
+            assert_eq!(scan_gate(entry, busy), want, "{entry:?} row {i:#06b} {busy:?}");
         }
     }
 }

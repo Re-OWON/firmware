@@ -166,6 +166,10 @@ fn lane_2_draws_in_palette_10_under_the_channels() {
 
 /// Every test screen, dumped row by row from the band renderer, decodes to the codes of `Image::render`.
 #[test]
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+)]
 fn rows_decode_to_the_rendered_codes() {
     let mut buf = [0u8; ROW_MAX];
     assert!(ROW_MAX <= 328);

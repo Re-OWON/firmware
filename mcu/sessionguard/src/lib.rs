@@ -8,6 +8,7 @@
 //!   disk and dropped its cache), USB Suspend (a pulled cable sends no ALLOW). A bus reset clears nothing.
 //! - While `stale`, every host WRITE is refused.
 #![no_std]
+#![forbid(unsafe_code)]
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SessionGuard {

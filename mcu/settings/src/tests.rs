@@ -24,7 +24,7 @@ fn encode<const N: usize>(
     seq: u32,
     out: &mut Sector,
 ) {
-    super::encode(s, op, keep_slots, seq, MASTER, &[DEF_V; N], out)
+    super::encode(s, op, keep_slots, seq, MASTER, &[DEF_V; N], out);
 }
 
 fn decode<const N: usize>(b: &Sector) -> Option<(u32, Saved<N>)> {
@@ -96,7 +96,7 @@ fn state(k: u8) -> State<M> {
         on: k & 1 == 0,
         coupling: Coupling::Gnd,
         range: RANGE_MIN + k % 10,
-        pos: -(k as i32 % POS_SPAN),
+        pos: -(i32::from(k) % POS_SPAN),
         invert: false,
     };
     s.bw_limit = [true, k & 2 != 0];
@@ -105,14 +105,14 @@ fn state(k: u8) -> State<M> {
     s.trig_source = 1;
     s.slope = Slope::Falling;
     s.sweep = Sweep::Single;
-    s.trig_level_px = -300 + k as i32;
-    s.h_pos_ps = -1_000_000_007 * k as i64;
+    s.trig_level_px = -300 + i32::from(k);
+    s.h_pos_ps = -1_000_000_007 * i64::from(k);
     s.trig_ac = k % 2 == 1;
     let mut menu = [0u8; M];
     for (i, v) in menu.iter_mut().enumerate() {
         *v = (i as u8).wrapping_mul(7).wrapping_add(k);
     }
-    State { setup: s, menu, measures: 0x5A00 | k as u16 }
+    State { setup: s, menu, measures: 0x5A00 | u16::from(k) }
 }
 
 fn saved(k: u8) -> Saved<M> {
@@ -156,8 +156,8 @@ fn codec_round_trip_and_rejects() {
     let mut b = [0u8; SECTOR];
     for k in [0u8, 5, 200] {
         let s = saved(k);
-        encode(&s, &SlotOp::Keep, false, 0xFFFF_FFF0u32.wrapping_add(k as u32), &mut b);
-        assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(k as u32), s)));
+        encode(&s, &SlotOp::Keep, false, 0xFFFF_FFF0u32.wrapping_add(u32::from(k)), &mut b);
+        assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(u32::from(k)), s)));
         assert!(b[record_len(M) + 4..].iter().all(|&x| x == 0xFF));
     }
     let d = Saved {
@@ -235,7 +235,7 @@ fn create_save_reopen_on_the_unit_drive() {
         assert!(!st.save(&mut m, &mut buf, &DEF, &saved(k), &SlotOp::Keep).unwrap());
         assert_eq!(m.writes.len(), n);
         let (st2, l2) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
-        assert_eq!((st2.seq(), l2), (k as u32 + 1, Some(saved(k))));
+        assert_eq!((st2.seq(), l2), (u32::from(k) + 1, Some(saved(k))));
     }
     assert_eq!(m.writes.len(), created + 5, "one sector per save");
     assert!(
@@ -641,7 +641,7 @@ fn selfcal_is_bound_to_its_master() {
     let mut old = [0xFFu8; SECTOR];
     super::encode(&saved(1), &SlotOp::Keep, false, 9, master, &DEF, &mut old);
     old[CAL_AT..CAL_AT + 4].copy_from_slice(&CAL_MAGIC_V1);
-    for v in old[CAL_AT + 4..CAL_AT + 4 + CAL_PAYLOAD].chunks_exact_mut(2) {
+    for v in old[CAL_AT + 4..CAL_AT + 4 + CAL_PAYLOAD].as_chunks_mut::<2>().0 {
         v.copy_from_slice(&7i16.to_le_bytes());
     }
     let crc = crc32(0, &old[CAL_AT..CAL_AT + 4 + CAL_PAYLOAD]);
@@ -990,6 +990,10 @@ fn slots_survive_a_host_rewrite_of_the_newest_copy() {
 
 /// Deep-depth settings byte 13 value 2 = K32, round trip.
 #[test]
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 fn setup_k32_round_trip() {
     let mut s = Setup::default();
     s.depth = Depth::K32;
@@ -1033,7 +1037,7 @@ mod nref_store {
     fn spans(k: u8) -> Vec<Span> {
         (0..refwave::COLS)
             .map(|c| {
-                let y = ((c as i32 * (k as i32 + 1)) % 150 - 75) as i8;
+                let y = ((c as i32 * (i32::from(k) + 1)) % 150 - 75) as i8;
                 Span { top: y + 10, bottom: y }
             })
             .collect()
@@ -1459,17 +1463,17 @@ fn half_gain_replaces_the_gain_of_a_measured_match_only() {
     let mut run = scope_core::selfcal::ZERO;
     run.halves = halves(16_140, 16_550);
     let mut s = saved(1);
-    assert_eq!(s.set_half_gain(0, 16_094), false, "no stored correction");
+    assert!(!s.set_half_gain(0, 16_094), "no stored correction");
     assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], None));
     s.set_selfcal(run, Some(ON));
     assert_eq!(s.selfcal.unwrap().halves, halves(16_094, 16_550));
     assert_eq!((s.half_gain, s.selfcal_on), ([16_094, 0], Some(ON)));
-    assert_eq!(s.set_half_gain(1, 16_063), true);
+    assert!(s.set_half_gain(1, 16_063));
     assert_eq!(s.selfcal.unwrap().halves, halves(16_094, 16_063));
 
     let mut s = saved(1);
     s.set_selfcal(scope_core::selfcal::ZERO, None);
-    assert_eq!(s.set_half_gain(0, 16_094), false, "a record without the block of the halves");
+    assert!(!s.set_half_gain(0, 16_094), "a record without the block of the halves");
     assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], Some(scope_core::selfcal::ZERO)));
 }
 

@@ -226,7 +226,7 @@ fn preview_curve_in_the_box() {
         .collect();
     let (top, bottom) = (*rows.first().unwrap(), *rows.last().unwrap());
     assert!(
-        top >= 30 && top <= 31 && bottom == 91,
+        (30..=31).contains(&top) && bottom == 91,
         "sine rows 30..=90 (+1 below): {top}..={bottom}"
     );
 }
@@ -524,6 +524,10 @@ impl FitM {
 /// and the lowest-limit shape) with F2 alt on / off shows every value (repdigits 1..9 of each digit count, both signs, the
 /// limits) at every cursor digit; plus the non-numeric texts. Run with `--nocapture` to read the list.
 #[test]
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 fn slot_fit_list() {
     use crate::face::T2;
     use fpgamap::gen_settings::{TYPE_COUNT, type_name};
@@ -640,7 +644,7 @@ fn slot_fit_list() {
                                 cur.push(c);
                                 let (_, val) = fit_cell(&h);
                                 sl.put_value(1, &val, &|| {
-                                    ctx(&std::format!("{:?} v {got} cursor 1e{c}", f))
+                                    ctx(&std::format!("{f:?} v {got} cursor 1e{c}"))
                                 });
                             }
                         }
@@ -751,7 +755,7 @@ fn slot_fit_list() {
                             st.mdig[b] = st.mdig[b] & !(15 << sh) | n << sh;
                             h.ui.set_state(&st);
                             sl.put_value(1, &fit_cell(&h).1, &|| {
-                                ctx(&std::format!("{:?} v {got} nibble {n}", m))
+                                ctx(&std::format!("{m:?} v {got} nibble {n}"))
                             });
                         }
                     }
@@ -803,7 +807,7 @@ fn open_menu_draws_no_gen_row_under_the_tab() {
                             b,
                             &fx.screen(Page::Gen, &m.menu, &m.user, Overlay::None),
                             false,
-                        )
+                        );
                     })
                 };
                 let closed = shot(&m);

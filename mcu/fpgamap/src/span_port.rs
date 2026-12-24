@@ -153,10 +153,8 @@ impl Behaviour for SpanPort {
                     self.col = (self.col + 1) & (RAM_COLS - 1);
                 }
             }
-            regs::addr::CMD_SPAN_SWAP => {
-                if !self.pending() {
-                    self.filled ^= 1;
-                }
+            regs::addr::CMD_SPAN_SWAP if !self.pending() => {
+                self.filled ^= 1;
             }
             _ => {}
         }

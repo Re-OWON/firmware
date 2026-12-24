@@ -166,7 +166,7 @@ fn endpoint_zero_keeps_its_toggle() {
     let epr = hardware.endpoint_register(0);
     hardware.write_register(endpoint_register(0), epr_unchanged(epr) | EP_TOGGLE_TX);
     let before = fw.model().device_toggles(0);
-    assert_eq!(before.1, true);
+    assert!(before.1);
     for request in [clear_halt(0x00), clear_halt(0x80), SET_CONFIGURATION_1] {
         assert!(fw.control_no_data(&mut [&mut toggles, &mut class], request), "{request:?}");
         assert_eq!(fw.model().device_toggles(0), before, "{request:?}");

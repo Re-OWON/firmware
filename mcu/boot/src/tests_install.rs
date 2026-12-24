@@ -135,7 +135,7 @@ impl Chip for Flash {
         crate::u32_at(&self.0.borrow().flash, (address - FLASH_BASE) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        assert!(page % PAGE == 0 && (self.0.borrow().writable)(page), "{page:#x}");
+        assert!(page.is_multiple_of(PAGE) && (self.0.borrow().writable)(page), "{page:#x}");
         let mut state = self.0.borrow_mut();
         if page < state.protected_below {
             return Err(FlashFault);

@@ -65,7 +65,7 @@ impl Edge {
         if t.qual.kind != TrigKind::Edge {
             return None;
         }
-        let level = if t.relative { mean? as i16 + t.level } else { t.level };
+        let level = if t.relative { i16::from(mean?) + t.level } else { t.level };
         Some(Edge { level: level.clamp(-128, 127), falling: t.slope == Slope::Falling })
     }
 }
@@ -109,7 +109,7 @@ pub fn crossing_out(x: &[i8], trig: i32, e: Edge, ratio: u16, vectors: bool) -> 
 #[inline(never)]
 fn drawn_point(x: &[i8], falling: bool, m: i32, ratio: u16, o: i32) -> Option<i32> {
     use crate::interp::{TAPS, phase, point};
-    let r = ratio as i32;
+    let r = i32::from(ratio);
     let s = m - 1 + o.div_euclid(r);
     if s < 3 || s + 4 >= x.len() as i32 {
         return None;
@@ -118,7 +118,7 @@ fn drawn_point(x: &[i8], falling: bool, m: i32, ratio: u16, o: i32) -> Option<i3
     if falling {
         w = w.map(i8::saturating_neg);
     }
-    Some(point(&w, phase(o.rem_euclid(r) as u16, ratio)) as i32)
+    Some(i32::from(point(&w, phase(o.rem_euclid(r) as u16, ratio))))
 }
 
 /// `crossing_out` from its sample bracket `m` (`bracket`): `phase_of` finds the bracket once for the crossing and
@@ -129,18 +129,19 @@ fn drawn_point(x: &[i8], falling: bool, m: i32, ratio: u16, o: i32) -> Option<i3
 #[cfg_attr(target_os = "none", optimize(size))]
 fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) -> i32 {
     let sg = |v: i8| if e.falling { v.saturating_neg() } else { v };
-    let l = (if e.falling { -e.level } else { e.level }) as i32;
-    let r = ratio as i32;
+    let l = i32::from(if e.falling { -e.level } else { e.level });
+    let r = i32::from(ratio);
     let y = |o: i32| drawn_point(x, e.falling, m, ratio, o);
     // the column of output o draws outputs o - v and o + 1 - v (v = 1: vectors, 0: join): drawn(j) = y(j - v), its mid
     // point 2 x = drawn(o) + drawn(o + 1)
-    let v = vectors as i32;
+    let v = i32::from(vectors);
     let drawn = |j: i32| y(j - v);
     // the column whose span reaches the first output at or above the level (output ratio = sample m is) from the one
     // before it: the fit's reference column
     let k = (1..r).find(|&k| y(k).is_some_and(|v| v >= l)).unwrap_or(r) + v;
     let (lo, hi) = x.iter().fold((i8::MAX, i8::MIN), |(lo, hi), &v| (lo.min(sg(v)), hi.max(sg(v))));
-    let band = ((hi as i32 - lo as i32) / 4).min((hi as i32 - l).min(l - lo as i32) / 2);
+    let band =
+        ((i32::from(hi) - i32::from(lo)) / 4).min((i32::from(hi) - l).min(l - i32::from(lo)) / 2);
     // sums of the fit: n, x, y, xx, xy (x = output - k, y = 2 x the mid point)
     // (i32: n <= 2 ratio + 2 columns, |dx| <= ratio + 1, |dy| <= 256: the sums stay below 2^31 up to ratio 600, the
     // window's 300 outputs bound it; the products below are formed in i64)
@@ -161,7 +162,7 @@ fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) 
     let mut shared = c0;
     loop {
         let step = 1 - 2 * side as i32;
-        if let (Some(p), Some(q)) = (shared, drawn(o + (step > 0) as i32)) {
+        if let (Some(p), Some(q)) = (shared, drawn(o + i32::from(step > 0))) {
             let v = p + q;
             let back = last.is_some_and(|p: i32| (v - p) * step < 0);
             if (o == k || o == k - 1)
@@ -182,7 +183,7 @@ fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) 
     let (b_num, b_den) = (n * sxy - sx * sy, n * sxx - sx * sx);
     // crossing - k = (sx + (n l - sy) b_den / b_num) / n, rounded; a flat fit (b_num <= 0: ringing) = the first output
     let d = if b_num > 0 {
-        let (num, den) = (sx * b_num + (n * 2 * l as i64 - sy) * b_den, n * b_num);
+        let (num, den) = (sx * b_num + (n * 2 * i64::from(l) - sy) * b_den, n * b_num);
         ((2 * num + den).div_euclid(2 * den) as i32).clamp(ends[1] - k, ends[0] - k)
     } else {
         0
@@ -194,15 +195,18 @@ fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) 
 /// +-SPARE samples of it and the take's full windows.
 pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
     let sg = |v: i8| if e.falling { v.saturating_neg() } else { v };
-    let l = (if e.falling { -e.level } else { e.level }) as i32;
+    let l = i32::from(if e.falling { -e.level } else { e.level });
     let (lo, hi) =
-        ((trig - SPARE as i32 + 1).max(4), (trig + SPARE as i32).min(x.len() as i32 - 4));
+        ((trig - i32::from(SPARE) + 1).max(4), (trig + i32::from(SPARE)).min(x.len() as i32 - 4));
     let at = |m: i32| {
-        lo <= m && m <= hi && (sg(x[m as usize - 1]) as i32) < l && sg(x[m as usize]) as i32 >= l
+        lo <= m
+            && m <= hi
+            && i32::from(sg(x[m as usize - 1])) < l
+            && i32::from(sg(x[m as usize])) >= l
     };
     // outward from `trig`, the earlier sample first at equal distance (the nearest, ties to the earlier: as a
     // min-by-distance over the ascending range); a plain loop, not an iterator chain (flash growth)
-    for d in 0..=SPARE as i32 {
+    for d in 0..=i32::from(SPARE) {
         for m in [trig - d, trig + d] {
             if at(m) {
                 return Some(m);
@@ -226,10 +230,10 @@ pub fn phase_of(
     let m = bracket(x, trig, edge);
     let pos = m.map(|m| crossing_at(x, trig, m, edge, ratio, vectors));
     // `skip(pos, win, ratio)` with its unclamped value kept for `ok`
-    let raw = nominal_skip(win, ratio) as i32 + pos.unwrap_or(0);
-    let max = 2 * SPARE as i32 * ratio as i32;
+    let raw = i32::from(nominal_skip(win, ratio)) + pos.unwrap_or(0);
+    let max = 2 * i32::from(SPARE) * i32::from(ratio);
     let step_ok = m.is_some_and(|m| {
-        (x[m as usize] as i16 - x[m as usize - 1] as i16).abs() >= crate::hold::ETS_MIN_STEP
+        (i16::from(x[m as usize]) - i16::from(x[m as usize - 1])).abs() >= crate::hold::ETS_MIN_STEP
     });
     let ok = pos.is_some() && (0..=max).contains(&raw) && step_ok;
     let skip = raw.clamp(0, max) as u16;
@@ -272,12 +276,12 @@ pub fn with_place(
 /// are not of this form), gain 0, no such n, and the saturated codes -128 / 127. Pure, two or three
 /// divides, no table. The n x gain are exact in i32 (|n x gain| < 2^18).
 pub fn code64(code: i8, gain: i16) -> i16 {
-    let plain = (code as i16) << 6;
+    let plain = i16::from(code) << 6;
     if gain == 1024 || gain == 0 || code == -128 || code == 127 {
         return plain;
     }
     // stored == code <=> 1024 code - 512 <= n x gain < 1024 code + 512
-    let (lo, hi, g) = (1024 * code as i32 - 512, 1024 * code as i32 + 512, gain as i32);
+    let (lo, hi, g) = (1024 * i32::from(code) - 512, 1024 * i32::from(code) + 512, i32::from(gain));
     let up = |a: i32, b: i32| -(-a).div_euclid(b); // ceil(a / b), b > 0
     let (n0, n1) = if g > 0 {
         (up(lo, g), up(hi, g) - 1)
@@ -317,14 +321,14 @@ pub fn ets_place(
     vectors: bool,
     gain: i16,
 ) -> Option<u16> {
-    let l = if e.falling { -e.level as f32 } else { e.level as f32 };
+    let l = if e.falling { f32::from(-e.level) } else { f32::from(e.level) };
     // the 16 taps in code, once (`code64` / 64: the mean of the ADC codes the stored code stands for), NAN = no sample
     let mut taps = [f32::NAN; 2 * ETS_TAPS as usize];
     for (i, tap) in taps.iter_mut().enumerate() {
         let Some(&v) = usize::try_from(m - ETS_TAPS + i as i32).ok().and_then(|j| x.get(j)) else {
             continue;
         };
-        let c = code64(v, gain) as f32 / 64.0;
+        let c = f32::from(code64(v, gain)) / 64.0;
         *tap = if e.falling { -c } else { c };
     }
     let g = |t: f32| {
@@ -347,27 +351,27 @@ pub fn ets_place(
         if g(t) < 0.0 { lo = t } else { hi = t }
     }
     let before = trig as f32 - (m - 1) as f32 - 0.5 * (lo + hi);
-    let v = (nominal_skip(win, ratio) + vectors as u16) as f32 - before * ratio as f32;
-    (v > -0.5 && v < (2 * SPARE * ratio) as f32 + 0.5).then(|| (v + 0.5) as u16)
+    let v = f32::from(nominal_skip(win, ratio) + u16::from(vectors)) - before * f32::from(ratio);
+    (v > -0.5 && v < f32::from(2 * SPARE * ratio) + 0.5).then_some((v + 0.5) as u16)
 }
 
 /// Leading interpolated outputs to drop: the nominal start (`nominal_skip`) + the crossing's offset in outputs (`crossing_out`), within [0, 2 x SPARE x ratio] (the outputs the spare samples give).
 pub fn skip(pos: Option<i32>, win: &Window, ratio: u16) -> u16 {
-    (nominal_skip(win, ratio) as i32 + pos.unwrap_or(0)).clamp(0, 2 * SPARE as i32 * ratio as i32)
-        as u16
+    (i32::from(nominal_skip(win, ratio)) + pos.unwrap_or(0))
+        .clamp(0, 2 * i32::from(SPARE) * i32::from(ratio)) as u16
 }
 
 /// The nominal skip (no crossing found): the window starts SPARE x ratio outputs into the source (the first window
 /// sample `win_start`) + the lead `half_span x ratio - win_len / 2` (< ratio) that puts the trigger sample at column 150
 /// (`Window::half_span` rounds the first half's samples up, so the trigger sample alone would sit up to a sample right of it).
 pub fn nominal_skip(win: &Window, ratio: u16) -> u16 {
-    let r = ratio as u32;
-    (SPARE as u32 * r + win.half_span() * r - win.win_len as u32 / 2) as u16
+    let r = u32::from(ratio);
+    (u32::from(SPARE) * r + win.half_span() * r - u32::from(win.win_len) / 2) as u16
 }
 
 /// Index of the trigger sample (`Acq::trig_sample`) in the INTERP source take of `win` (may lie outside it).
 pub fn trig_index(win: &Window, acq: &Acq) -> i32 {
-    acq.trig_sample() - (win.win_start - 3 - SPARE as i32)
+    acq.trig_sample() - (win.win_start - 3 - i32::from(SPARE))
 }
 
 /// The skip of one buffered source take `x` of `win` (`count` = its pops) drawn in the trace style `vectors`: aligned
@@ -393,9 +397,9 @@ mod tests {
             let (mut sum, mut cnt) = ([0i64; 256], [0i64; 256]);
             for n in -128i32..=127 {
                 // floor(n x gain / 1024 + 1/2) of the 10 bit `scaled`, the stored code only where it is not saturated
-                let c = (n * gain as i32 + 512).div_euclid(1024);
+                let c = (n * i32::from(gain) + 512).div_euclid(1024);
                 if (-128..=127).contains(&c) {
-                    sum[(c + 128) as usize] += n as i64 * gain as i64;
+                    sum[(c + 128) as usize] += i64::from(n) * i64::from(gain);
                     cnt[(c + 128) as usize] += 1;
                 }
             }
@@ -410,8 +414,8 @@ mod tests {
                 };
                 let got = code64(code as i8, gain);
                 assert_eq!(got, want, "gain {gain} code {code}");
-                mapped += (k > 0) as u32;
-                shifted += (got != plain) as u32;
+                mapped += u32::from(k > 0);
+                shifted += u32::from(got != plain);
             }
         }
         assert!(
@@ -423,13 +427,13 @@ mod tests {
     #[test]
     fn d1_code64_identity_cases_and_calibrated_gains() {
         for c in [-128i8, -1, 0, 5, 126, 127] {
-            assert_eq!([code64(c, 1024), code64(c, 0)], [(c as i16) << 6; 2]);
+            assert_eq!([code64(c, 1024), code64(c, 0)], [i16::from(c) << 6; 2]);
         }
         assert_eq!([code64(-128, 963), code64(127, 963), code64(127, -963)], [-8192, 8128, 8128]);
         // gain 963: codes 10 and 11 stand for several n; the mean lies within half a code of the stored code
         for g in [963i16, 955, -963] {
             for c in -126i8..=125 {
-                let d = (code64(c, g) - ((c as i16) << 6)).abs();
+                let d = (code64(c, g) - (i16::from(c) << 6)).abs();
                 assert!(d <= 64 * 3 / 2, "gain {g} code {c}: {d}/64");
             }
         }
@@ -464,7 +468,7 @@ mod tests {
         let mut worst = 0f64;
         for ratio in [3u16, 10, 40] {
             for step in 0..200 {
-                let ph = step as f64 * 12.5 / 200.0;
+                let ph = f64::from(step) * 12.5 / 200.0;
                 for level in [-40i16, -15, 0, 20, 45] {
                     for late in [false, true] {
                         let x = sine(80, ph);
@@ -477,12 +481,12 @@ mod tests {
                             false,
                         )
                         .expect("crossing");
-                        let got = t as f64 + p as f64 / ratio as f64;
-                        let err = (got - true_crossing(ph, level as f64, t as f64)).abs();
-                        worst = worst.max(err - 1.0 / ratio as f64);
+                        let got = t as f64 + f64::from(p) / f64::from(ratio);
+                        let err = (got - true_crossing(ph, f64::from(level), t as f64)).abs();
+                        worst = worst.max(err - 1.0 / f64::from(ratio));
                         // falling: the mirrored record
                         let xf: Vec<i8> =
-                            x.iter().map(|&v| (-(v as i16)).clamp(-128, 127) as i8).collect();
+                            x.iter().map(|&v| (-i16::from(v)).clamp(-128, 127) as i8).collect();
                         let pf = crossing_out(
                             &xf,
                             t as i32,
@@ -546,13 +550,13 @@ mod tests {
         let win = Window::of(&acq);
         let (src, ratio) = win.interp_source().expect("tb 0 is INTERP");
         assert_eq!(ratio, 40);
-        let ti = trig_index(&win, &acq) as f64;
+        let ti = f64::from(trig_index(&win, &acq));
         let n = src.win_len as usize;
         let (mut worst, mut worst_drawn) = (0.0f64, 0.0f64);
         for falling in [false, true] {
             let e = Edge { level: 0, falling };
             for i in 0..100 {
-                let frac = (i as f64 + 0.5) / 100.0;
+                let frac = (f64::from(i) + 0.5) / 100.0;
                 let sg = if falling { -1.0 } else { 1.0 };
                 let x: Vec<i8> = (0..n)
                     .map(|k| {
@@ -565,9 +569,9 @@ mod tests {
                 assert!(p.ok, "frac {frac}");
                 let q = with_place(p, &x, &win, &acq, ratio, e, true, 1024);
                 assert!(q.ok && q.skip == p.skip);
-                let exact = (nominal_skip(&win, ratio) + 1) as f64 - frac * ratio as f64;
-                worst = worst.max((q.place as f64 - exact).abs());
-                worst_drawn = worst_drawn.max((p.skip as f64 - exact).abs());
+                let exact = f64::from(nominal_skip(&win, ratio) + 1) - frac * f64::from(ratio);
+                worst = worst.max((f64::from(q.place) - exact).abs());
+                worst_drawn = worst_drawn.max((f64::from(p.skip) - exact).abs());
             }
         }
         std::println!("placement error <= {worst:.2} columns, drawn skip <= {worst_drawn:.2}");
@@ -611,7 +615,7 @@ mod tests {
         let win = Window::of(&acq);
         let (src, ratio) = win.interp_source().expect("tb 0 is INTERP");
         assert_eq!(ratio, 40);
-        let (ti, n) = (trig_index(&win, &acq) as f64, src.win_len as usize);
+        let (ti, n) = (f64::from(trig_index(&win, &acq)), src.win_len as usize);
         let cyc = 1.0 / (4.0 + 2.0 / (1.0 + 5f64.sqrt()));
         let mut seed = 0x5eed_u64;
         let mut gauss = || {
@@ -652,8 +656,10 @@ mod tests {
                 h[(q.place % ratio) as usize * 20 / ratio as usize] += 1;
             }
             let mean = np as f64 / 20.0;
-            let (mn, mx) =
-                (*h.iter().min().unwrap() as f64 / mean, *h.iter().max().unwrap() as f64 / mean);
+            let (mn, mx) = (
+                f64::from(*h.iter().min().unwrap()) / mean,
+                f64::from(*h.iter().max().unwrap()) / mean,
+            );
             std::println!("amp {amp} noise {sig}: min/mean {mn:.2} max/mean {mx:.2} hist {h:?}");
             assert!(mn >= lo && mx <= hi, "amp {amp} noise {sig}: {mn:.2} .. {mx:.2}");
         }
@@ -682,7 +688,7 @@ mod tests {
         let rec = |slope: f64, at: f64| -> Vec<i8> {
             (0..n).map(|k| (slope * (k as f64 - at)).round().clamp(-100.0, 100.0) as i8).collect()
         };
-        let good = rec(30.0, ti as f64 - 0.4);
+        let good = rec(30.0, f64::from(ti) - 0.4);
         let p = phase_of(&good, &win, &acq, ratio, e, true);
         assert!(p.ok, "steep crossing near the trigger");
         assert_eq!(p.skip, skip_of(&good, &win, &acq, ratio, e, true));
@@ -690,14 +696,14 @@ mod tests {
         let flat = std::vec![10i8; n];
         assert!(!phase_of(&flat, &win, &acq, ratio, e, true).ok, "no crossing");
         // shallow slope: bracket step < 8 codes
-        let shallow = rec(5.0, ti as f64 - 0.4);
+        let shallow = rec(5.0, f64::from(ti) - 0.4);
         assert!(crossing_out(&shallow, ti, e, ratio, true).is_some());
         assert!(!phase_of(&shallow, &win, &acq, ratio, e, true).ok, "bracket step 5 codes");
         // a crossing at the far end of the spare range: the skip clamps
-        let late = rec(30.0, ti as f64 + SPARE as f64 - 0.05);
+        let late = rec(30.0, f64::from(ti) + f64::from(SPARE) - 0.05);
         let pos = crossing_out(&late, ti, e, ratio, true).expect("crossing within +-SPARE");
         assert!(
-            nominal_skip(&win, ratio) as i32 + pos > 2 * SPARE as i32 * ratio as i32,
+            i32::from(nominal_skip(&win, ratio)) + pos > 2 * i32::from(SPARE) * i32::from(ratio),
             "clamped case: pos {pos}"
         );
         assert!(!phase_of(&late, &win, &acq, ratio, e, true).ok, "clamped skip");
@@ -710,9 +716,12 @@ mod tests {
     fn d8_bracket_loop_matches_the_range_min_by_distance() {
         let old = |x: &[i8], trig: i32, e: Edge| -> Option<i32> {
             let sg = |v: i8| if e.falling { v.saturating_neg() } else { v };
-            let l = (if e.falling { -e.level } else { e.level }) as i32;
-            ((trig - SPARE as i32 + 1).max(4)..=(trig + SPARE as i32).min(x.len() as i32 - 4))
-                .filter(|&m| (sg(x[m as usize - 1]) as i32) < l && sg(x[m as usize]) as i32 >= l)
+            let l = i32::from(if e.falling { -e.level } else { e.level });
+            ((trig - i32::from(SPARE) + 1).max(4)
+                ..=(trig + i32::from(SPARE)).min(x.len() as i32 - 4))
+                .filter(|&m| {
+                    i32::from(sg(x[m as usize - 1])) < l && i32::from(sg(x[m as usize])) >= l
+                })
                 .min_by_key(|&m| (m - trig).abs())
         };
         let mut seed = 0x1234_5678u32;
@@ -729,7 +738,7 @@ mod tests {
             let e = Edge { level: (rnd() % 5) as i16 - 2, falling: rnd() & 1 == 1 };
             let trig = (rnd() % 30) as i32 - 3;
             let want = old(&x, trig, e);
-            found += want.is_some() as u32;
+            found += u32::from(want.is_some());
             assert_eq!(bracket(&x, trig, e), want, "x {x:?} trig {trig} {e:?}");
         }
         assert!(found > 3000, "{found}");

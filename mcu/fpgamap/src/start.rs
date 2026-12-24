@@ -71,7 +71,6 @@ pub fn screen_part<B: Bus>(
 /// points only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut` points) once before the first code, so the
 /// SCPI length header is known before the data; `emit` gets the codes (`window::screen_points_cut`), then the record is
 /// released.
-#[allow(clippy::too_many_arguments)]
 pub fn screen_readout<B: Bus>(
     bus: &mut B,
     setup: &Setup,
@@ -114,7 +113,7 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
     // No window: every take writes its own (window::write).
     render(setup).write(bus);
     // Roll (acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a trigger
-    bus.set(regs::ROLL, setup.roll() as u16);
+    bus.set(regs::ROLL, u16::from(setup.roll()));
     bus.set(regs::STOP_REQ, 0);
     bus.set(regs::RUN, 1);
     bus.strobe(regs::CMD_RUN_HOLD); // RUN is a level, the strobe is the run/hold event
@@ -149,7 +148,7 @@ pub fn stop<B: Bus>(bus: &mut B, setup: &Setup) {
         bus.set(regs::STOP_REQ, 1);
         if setup.acq().segments() > 1 {
             let finished = segment_count(bus);
-            bus.set(regs::SEG_SEL, newest_segment(finished as u32));
+            bus.set(regs::SEG_SEL, newest_segment(u32::from(finished)));
         }
     } else {
         bus.set(regs::STOP_REQ, 1);
@@ -219,7 +218,7 @@ pub fn select_segment<B: Bus>(bus: &mut B, k: u8, claim: &mut crate::readout::Cl
     if k >= segment_count(bus) {
         return false;
     }
-    bus.set(regs::SEG_SEL, k as u16);
+    bus.set(regs::SEG_SEL, u16::from(k));
     crate::window::release(bus);
     crate::window::take(bus, claim);
     true
@@ -332,6 +331,12 @@ impl<'r> ScreenWait<'r> {
     /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and its buffer are free.
     pub fn reply_done(&mut self) {
         self.claim = None;
+    }
+}
+
+impl<'r> Default for ScreenWait<'r> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -577,8 +582,7 @@ mod tests {
         for (r, _) in bus.writes() {
             assert!(
                 !(regs::addr::GEN_ON..=regs::addr::GEN_OFFSET).contains(&r),
-                "start wrote gen reg {:#04x}",
-                r
+                "start wrote gen reg {r:#04x}"
             );
         }
         // No window: every take writes its own (window::write); a start writes no window row and takes nothing.
@@ -680,7 +684,7 @@ mod tests {
                             want,
                             "{s:?}"
                         );
-                        deep_seen += a.deep() as u32;
+                        deep_seen += u32::from(a.deep());
                     }
                 }
             }
@@ -851,7 +855,7 @@ mod tests {
                 |n| announced.set(Some(n)),
                 |c| {
                     assert!(announced.get().is_some(), "the count comes before the first code");
-                    codes.push(c)
+                    codes.push(c);
                 },
             );
             (announced.get().expect("count announced"), codes)
@@ -862,11 +866,11 @@ mod tests {
             let acq = setup.acq();
             assert!(setup.roll());
             let win = display_window(&setup, &RecordView::RUNNING);
-            let (span, n) = (win.span() as i64, win.win_len as usize);
-            let full = acq.depth.samples() as i64;
+            let (span, n) = (i64::from(win.span()), win.win_len as usize);
+            let full = i64::from(acq.depth.samples());
             let mut partial = 0;
             for take_len in [0u16, 1, 100, 1000, 0x4000, 0xFFFF] {
-                let stale = full - acq.roll_filled(take_len) as i64 - win.first() as i64;
+                let stale = full - i64::from(acq.roll_filled(take_len)) - i64::from(win.first());
                 // a SINGLE word holds two points: one more word than points when the count is odd
                 let stale_point: std::vec::Vec<bool> =
                     (0..n as i64 + 1).map(|p| p * span < stale.clamp(0, span) * n as i64).collect();
@@ -882,11 +886,11 @@ mod tests {
                 match take_len {
                     0 => assert_eq!(count, 0),
                     0xFFFF if depth != Depth::K64 => {
-                        assert_eq!(count, crate::window::SCREEN_POINTS)
+                        assert_eq!(count, crate::window::SCREEN_POINTS);
                     }
                     _ => {}
                 }
-                partial += (count > 0 && count < crate::window::SCREEN_POINTS) as u32;
+                partial += u32::from(count > 0 && count < crate::window::SCREEN_POINTS);
             }
             assert!(partial > 0, "{depth:?}: no partial case covered");
             // held roll: all 600 (stale points included, as the display of a held record), not roll: 600

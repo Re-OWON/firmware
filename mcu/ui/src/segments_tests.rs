@@ -109,7 +109,7 @@ fn ink_in(img: &crate::Image, rows: (i32, i32), code: Code) -> usize {
     let mut n = 0;
     for y in rows.0..=rows.1 {
         for x in 150..crate::WIDTH {
-            n += (img.get(x, y as usize) == code) as usize;
+            n += usize::from(img.get(x, y as usize) == code);
         }
     }
     n

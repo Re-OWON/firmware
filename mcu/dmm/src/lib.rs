@@ -7,6 +7,7 @@
 //! are "f " + payload + "\r\n"; a pattern change resets the chip to the first function of the new
 //! input group.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 /// USART1 baud rate (8N1; C1).
 pub const BAUD: u32 = 9600;
@@ -454,12 +455,12 @@ impl Reading {
 
     /// |value| > limit, exact: count > limit * 10^exp.
     fn above(&self, limit: u32) -> bool {
-        self.count as u64 > limit as u64 * 10u64.pow(self.exp as u32)
+        u64::from(self.count) > u64::from(limit) * 10u64.pow(u32::from(self.exp))
     }
 
     /// |value| > limit_milli / 1000, exact.
     fn above_milli(&self, limit_milli: u32) -> bool {
-        self.count as u64 * 1000 > limit_milli as u64 * 10u64.pow(self.exp as u32)
+        u64::from(self.count) * 1000 > u64::from(limit_milli) * 10u64.pow(u32::from(self.exp))
     }
     /// Ohm full scale of the frame range in its unit, x1000 (range 6 = the 110 MOhm limit).
     fn ohm_full_scale_milli(&self, v: Variant) -> Option<u32> {
@@ -658,7 +659,7 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
 /// -> Cont -> Diode -> Cap -> Ohm. None = the key does nothing in this state.
 pub fn fkey_target(fkey: u8, cur: Option<State>) -> Option<Target> {
     let group = cur.map(|c| c.func.group());
-    let low = cur.map_or(false, |c| c.input.is_low());
+    let low = cur.is_some_and(|c| c.input.is_low());
     match fkey {
         1 => Some(match cur {
             Some(c) if group == Some(Group::Volt) => {

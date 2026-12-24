@@ -8,6 +8,7 @@
 //! palette registers 0xC0..0xCC (RGB565, written at boot from `UI_PALETTE`).
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 use embedded_graphics::pixelcolor::PixelColor;
 use embedded_graphics::pixelcolor::raw::RawU4;
@@ -152,7 +153,7 @@ pub struct TextStats {
 
 impl fpgamap::glass::BandFrame for Frame {
     fn begin(&mut self, band: usize) {
-        Frame::begin(self, band)
+        Frame::begin(self, band);
     }
 
     fn band(&self) -> usize {
@@ -319,6 +320,10 @@ impl DrawTarget for Frame {
     /// order. Rows outside this band are skipped (consumed, not written), in-band pixels are written by direct nibble
     /// index (no `Frame::set` per pixel). Same result as the default (`draw_iter` over `points().zip(colors)`): pixels left
     /// of 0 or right of WIDTH are dropped, a short colour iterator ends the fill.
+    #[expect(
+        clippy::explicit_counter_loop,
+        reason = "the loop variable is unused (the colour iterator ends the loop); p is the nibble index of the frame and starts at an offset, so it is not a loop counter"
+    )]
     fn fill_contiguous<I>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error>
     where
         I: IntoIterator<Item = Self::Color>,
@@ -410,7 +415,7 @@ fn nib_get(bytes: &[u8], p: usize) -> Code {
 
 /// The register-0x01 words of `bytes` (little-endian halfwords).
 fn words(bytes: &[u8]) -> impl Iterator<Item = u16> + '_ {
-    bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+    bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]]))
 }
 
 /// A whole screen for host tests and host renders (never in the firmware: 38,400 B): `render` sweeps the bands.
@@ -478,9 +483,9 @@ pub fn code_rgb(code: Code, key_rgb: [u8; 3]) -> [u8; 3] {
 }
 
 pub fn rgb565_to_888(v: u16) -> [u8; 3] {
-    let r = (v >> 11) as u32;
-    let g = ((v >> 5) & 0x3F) as u32;
-    let b = (v & 0x1F) as u32;
+    let r = u32::from(v >> 11);
+    let g = u32::from((v >> 5) & 0x3F);
+    let b = u32::from(v & 0x1F);
     [(r * 255 / 31) as u8, (g * 255 / 63) as u8, (b * 255 / 31) as u8]
 }
 

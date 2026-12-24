@@ -21,8 +21,7 @@ pub const MIDLINE: i32 = 60;
 /// The curve: 60 rows high, centred on the midline (rows 30..=90; each column one row thicker below, as the mock).
 pub(crate) const PREVIEW_H: i64 = 60;
 pub(crate) const CURVE_BOTTOM: i32 = MIDLINE + PREVIEW_H as i32 / 2;
-const _: () =
-    assert!(CURVE_BOTTOM + 1 <= PREVIEW.y1 && CURVE_BOTTOM - (PREVIEW_H as i32) > PREVIEW.y0);
+const _: () = assert!(CURVE_BOTTOM < PREVIEW.y1 && CURVE_BOTTOM - (PREVIEW_H as i32) > PREVIEW.y0);
 /// First row top and row pitch (rows y .. y + 16); label / value columns and baselines (y + 12 / y + 14).
 pub const ROW_Y0: i32 = 104;
 pub const ROW_PITCH: i32 = 17;

@@ -66,7 +66,7 @@ const SWEEP_FAILS: [Fail; 5] =
 
 /// The trace position (pixels) of sweep position `idx`.
 pub fn sweep_pos(idx: u8) -> i32 {
-    SWEEP_FIRST + SWEEP_STEP * idx as i32
+    SWEEP_FIRST + SWEEP_STEP * i32::from(idx)
 }
 
 /// Steps of the ADC halves after the last range, as points POINTS..: CH1 alone, then CH2 alone, HALF_SPOTS positions each.
@@ -120,7 +120,7 @@ pub fn point_cell(point: u8) -> u8 {
 }
 
 fn sat32(v: i64) -> i32 {
-    v.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 /// The trace position (pixels) a point of a range is measured at (the halves steps: `SelfCal::half_pos`).
@@ -134,6 +134,10 @@ fn point_pos(point: u8) -> i32 {
 
 /// The acquisition the ADC halves are measured with: channel `c` alone at `range` and trace position `pos`, 20 MHz limit
 /// off, records forced by the Auto timeout (no level reaches HALF_TRIG_CODE).
+#[expect(
+    clippy::field_reassign_with_default,
+    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+)]
 pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
     let mut s = Setup::default();
     s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false }; 2];
@@ -169,9 +173,9 @@ impl Correction {
             (BW_CELL, _) => self.bw_on[ch][range],
             (HALF_CELL, 0) => self.halves[ch].gain,
             (HALF_CELL, 1) => self.halves[ch].trim,
-            (MID_CELL, _) => {
-                self.mid[ch].get(range.wrapping_sub(RANGE_MIN as usize)).map_or(0, |&v| v as i16)
-            }
+            (MID_CELL, _) => self.mid[ch]
+                .get(range.wrapping_sub(RANGE_MIN as usize))
+                .map_or(0, |&v| i16::from(v)),
             _ => 0,
         }
     }
@@ -187,7 +191,8 @@ impl Correction {
 
     /// DAC codes added at end `end` of channel `ch`, range `range`, with that channel's 20 MHz limit `bw_limit`.
     pub fn applied(&self, ch: usize, range: usize, end: usize, bw_limit: bool) -> i32 {
-        self.ends[ch][range][end] as i32 + if bw_limit { self.bw_on[ch][range] as i32 } else { 0 }
+        i32::from(self.ends[ch][range][end])
+            + if bw_limit { i32::from(self.bw_on[ch][range]) } else { 0 }
     }
 }
 
@@ -203,7 +208,7 @@ pub fn tolerance_mc(span: i64) -> i64 {
 
 /// Half a DAC step in milli-codes.
 fn half_step_mc(span: i64) -> i64 {
-    POS_SPAN as i64 * 1000 / span.abs()
+    i64::from(POS_SPAN) * 1000 / span.abs()
 }
 
 /// The centre points (MID_POINT, BW_POINT) leave a first reading as it is only within this distance of their target (or
@@ -217,7 +222,7 @@ const CENTRE_TOL_MC: i64 = TOL_MARGIN_MC;
 /// three. Limited so that a reading within half a DAC step of it is within `tolerance_mc` at the centre (the default
 /// position) in any case.
 fn bw_target_mc(left: [i16; 3], span: i64) -> i64 {
-    let [lo, hi, centre] = left.map(|v| v as i64);
+    let [lo, hi, centre] = left.map(i64::from);
     let middle = (lo.min(hi).min(centre) + lo.max(hi).max(centre)) / 2;
     let limit = tolerance_mc(span) - CENTRE_TOL_MC.max(half_step_mc(span));
     (centre - middle).clamp(-limit, limit)
@@ -259,9 +264,9 @@ pub fn corrected(master: &Cal, c: &Correction, bw_limit: [bool; 2]) -> Cal {
     cal.mid = c.mid;
     for ch in 0..2 {
         for r in 0..16 {
-            cal.dac_lo[ch][r] = (cal.dac_lo[ch][r] as i32 + c.applied(ch, r, 0, bw_limit[ch]))
+            cal.dac_lo[ch][r] = (i32::from(cal.dac_lo[ch][r]) + c.applied(ch, r, 0, bw_limit[ch]))
                 .clamp(0, 0xFFFF) as u16;
-            cal.dac_hi[ch][r] = (cal.dac_hi[ch][r] as i32 + c.applied(ch, r, 1, bw_limit[ch]))
+            cal.dac_hi[ch][r] = (i32::from(cal.dac_hi[ch][r]) + c.applied(ch, r, 1, bw_limit[ch]))
                 .clamp(0, 0xFFFF) as u16;
         }
     }
@@ -273,13 +278,13 @@ pub fn corrected(master: &Cal, c: &Correction, bw_limit: [bool; 2]) -> Cal {
 /// override (`with_cell`) refuses beyond it.
 #[inline(always)]
 pub fn corr_limit_codes(span: i64) -> i64 {
-    CORR_MAX_CODES * span.abs() / (2 * POS_SPAN as i64)
+    CORR_MAX_CODES * span.abs() / (2 * i64::from(POS_SPAN))
 }
 
 /// `corr_limit_codes` of one cell: the centre cell also stays within its i8.
 fn cell_limit(cell: u8, span: i64) -> i64 {
     let limit = corr_limit_codes(span);
-    if cell == MID_CELL { limit.min(i8::MAX as i64) } else { limit }
+    if cell == MID_CELL { limit.min(i64::from(i8::MAX)) } else { limit }
 }
 
 /// One cell of a Correction: channel 0..=1, range, `end` = the cell number: 0 = dac_lo (LO), 1 = dac_hi (HI), BW_CELL
@@ -325,8 +330,8 @@ pub fn with_cell(
         return Err(CellRefusal::NoSpan);
     }
     let limit = cell_limit(cell.end, span);
-    if (code as i64).abs() > limit {
-        return Err(CellRefusal::Code { limit: limit.min(i16::MAX as i64) as i16 });
+    if i64::from(code).abs() > limit {
+        return Err(CellRefusal::Code { limit: limit.min(i64::from(i16::MAX)) as i16 });
     }
     let mut out = *c;
     out.set_cell(ch, r, cell.end, code);
@@ -400,7 +405,7 @@ impl Acc {
     pub fn result(&self) -> [Option<Sample>; 2] {
         [0, 1].map(|c| {
             (self.n > 0 && !self.missing[c]).then(|| Sample {
-                mean_milli_code: div_round(self.sum[c] as i64, self.n as i64) as i32,
+                mean_milli_code: div_round(i64::from(self.sum[c]), i64::from(self.n)) as i32,
                 p2p: self.p2p[c],
                 top: self.top[c],
                 base: self.base[c],
@@ -437,6 +442,10 @@ pub enum Fail {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the value is returned by value once per self-cal step; a Box needs an allocator (no_std, none) and the large variant carries the Correction result itself"
+)]
 pub enum Progress {
     /// Apply `setup()` with `corrected(master, &current())`, let it settle, call `step` again.
     Again,
@@ -466,7 +475,7 @@ impl HalfSums {
     fn add(&mut self, pos: i32, d_mc: i64) {
         let w = half_weight(pos) * d_mc;
         self.level += w;
-        self.slope += w * pos as i64;
+        self.slope += w * i64::from(pos);
     }
 
     /// other = k own + b, weighted: b = the mean of other - own = -2 D, trim -b; k - 1 = sum(w x (other - own)) /
@@ -476,7 +485,7 @@ impl HalfSums {
         for i in 0..HALF_SPOTS {
             let pos = sweep_pos(HALF_FIRST_IDX + i);
             norm += half_weight(pos);
-            square += half_weight(pos) * (pos * pos) as i64;
+            square += half_weight(pos) * i64::from(pos * pos);
         }
         let one = square * 1000 * 1024;
         let k = one - 2 * self.slope * g;
@@ -485,14 +494,14 @@ impl HalfSums {
         }
         Some(HalfReading {
             centre_mc: sat32(div_round(-2 * self.level, norm)),
-            gain: sat32(div_round(HalfMatch::ONE as i64 * one, k)),
+            gain: sat32(div_round(i64::from(HalfMatch::ONE) * one, k)),
             trim: sat32(div_round(2 * self.level, norm * 1000)),
         })
     }
 }
 
 fn half_weight(pos: i32) -> i64 {
-    HALF_WEIGHTS[(pos.abs() / SWEEP_STEP) as usize] as i64
+    i64::from(HALF_WEIGHTS[(pos.abs() / SWEEP_STEP) as usize])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -592,9 +601,11 @@ impl SelfCal {
     pub fn progress(&self) -> (u16, u16) {
         let total = PROGRESS_TOTAL;
         let done = if self.point < POINTS {
-            (self.range - RANGE_MIN) as u16 * POINTS as u16 + self.point as u16
+            u16::from(self.range - RANGE_MIN) * u16::from(POINTS) + u16::from(self.point)
         } else {
-            RANGE_STEPS + (self.point - POINTS) as u16 * HALF_SPOTS as u16 + self.half_spot() as u16
+            RANGE_STEPS
+                + u16::from(self.point - POINTS) * u16::from(HALF_SPOTS)
+                + u16::from(self.half_spot())
         };
         (done, total)
     }
@@ -602,7 +613,7 @@ impl SelfCal {
     /// Progress 0..=100 % (ranges x points done).
     pub fn percent(&self) -> u8 {
         let (done, total) = self.progress();
-        (done as u32 * 100 / total as u32) as u8
+        (u32::from(done) * 100 / u32::from(total)) as u8
     }
 
     /// Time (ms) a step waits after applying `setup()`, by step kind. / - First step at an end
@@ -678,6 +689,10 @@ impl SelfCal {
     #[inline(never)]
     // Cold (Self-cal only, once per measurement update): own section, out of the fast-flash hot patterns (fw/memory.x).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     pub fn step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
         if self.point >= POINTS {
             return self.half_step(master, m);
@@ -787,8 +802,8 @@ impl SelfCal {
         let Some(h) = self.half_measure(master, c, m)? else {
             return Ok(None);
         };
-        if (h.gain as i64 - HalfMatch::ONE as i64).abs() > HALF_GAIN_MAX
-            || (h.trim as i64).abs() > HALF_TRIM_MAX
+        if (i64::from(h.gain) - i64::from(HalfMatch::ONE)).abs() > HALF_GAIN_MAX
+            || i64::from(h.trim).abs() > HALF_TRIM_MAX
         {
             return Err(Fail::Range);
         }
@@ -810,7 +825,7 @@ impl SelfCal {
             self.iter[0] += 1;
             return Ok(None);
         }
-        sums.reading(master.gain[c][self.range as usize] as i64).ok_or(Fail::Range).map(Some)
+        sums.reading(i64::from(master.gain[c][self.range as usize])).ok_or(Fail::Range).map(Some)
     }
 
     /// A probe run (console `SCAL HALF?`): the halves step of channel `ch` at `range` on the correction in force
@@ -911,8 +926,8 @@ impl SelfCal {
         let (c, idx) = (self.half_channel(), self.iter[0]);
         self.iter = [idx + 1, SWEEP_DIFF];
         self.corr.halves = [HalfMatch::PROBE; 2];
-        self.below[c] = Some(Reading { corr: idx as i16, err_mc: even as i64 });
-        self.above[c] = Some(Reading { corr: kind, err_mc: odd as i64 });
+        self.below[c] = Some(Reading { corr: i16::from(idx), err_mc: i64::from(even) });
+        self.above[c] = Some(Reading { corr: kind, err_mc: i64::from(odd) });
     }
 
     /// The position fails with `f` (no usable record): kept like a result.
@@ -946,25 +961,27 @@ impl SelfCal {
     /// The record's mean (milli-codes) of a halves or sweep step, or why it is no flat level.
     fn sweep_read(&self, master: &Cal, c: usize, m: Option<Sample>) -> Result<i64, Fail> {
         let s = m.ok_or(Fail::NoData)?;
-        let g = master.gain[c][self.range as usize] as i64;
+        let g = i64::from(master.gain[c][self.range as usize]);
         if g == 0 {
             return Err(Fail::Range);
         }
-        let swing_codes = 2 * self.half_pos().abs() as i64 * 1024 / g;
-        if s.p2p as i64 > swing_codes + swing_codes / 10 + 2 * crate::autoset::FLAT_CODES as i64 {
+        let swing_codes = 2 * i64::from(self.half_pos().abs()) * 1024 / g;
+        if i64::from(s.p2p)
+            > swing_codes + swing_codes / 10 + 2 * i64::from(crate::autoset::FLAT_CODES)
+        {
             return Err(Fail::Signal);
         }
         if s.clipped() {
             return Err(Fail::Clipped);
         }
-        Ok(s.mean_milli_code as i64)
+        Ok(i64::from(s.mean_milli_code))
     }
 
     /// Channel `c` is done at this point, its cell leaving the deviation `err_mc`.
     fn finish(&mut self, c: usize, err_mc: i64) {
         self.done[c] = true;
         if let Some(left) = self.left_mc[c].get_mut(self.point as usize) {
-            *left = err_mc.clamp(i16::MIN as i64, i16::MAX as i64) as i16;
+            *left = err_mc.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
         }
     }
 
@@ -986,11 +1003,11 @@ impl SelfCal {
             return Ok(());
         }
         // Error vs the GND marker (BW_POINT: vs its target) in milli-codes; 1 code of trace = span / (2 POS_SPAN) DAC codes.
-        let pos = point_pos(self.point) as i64;
+        let pos = i64::from(point_pos(self.point));
         let target = if self.point == BW_POINT { bw_target_mc(self.left_mc[c], span) } else { 0 };
-        let err = s.mean_milli_code as i64 - pos * 1000 - target;
-        let model_delta = div_round(-err * span, 2 * POS_SPAN as i64 * 1000);
-        let cur = self.corr.cell(c, r, p) as i64;
+        let err = i64::from(s.mean_milli_code) - pos * 1000 - target;
+        let model_delta = div_round(-err * span, 2 * i64::from(POS_SPAN) * 1000);
+        let cur = i64::from(self.corr.cell(c, r, p));
         let first_at_centre =
             self.point == MID_POINT && self.below[c].is_none() && self.above[c].is_none();
         let tolerance = if first_at_centre || self.point == BW_POINT {
@@ -1016,7 +1033,7 @@ impl SelfCal {
             // no bracket yet: the model step (the record's slope).
             None => cur + model_delta,
             Some(other) => {
-                let (lo, hi) = (cur.min(other.corr as i64), cur.max(other.corr as i64));
+                let (lo, hi) = (cur.min(i64::from(other.corr)), cur.max(i64::from(other.corr)));
                 if hi - lo <= 1 {
                     // Adjacent codes (or one code read on both sides): terminal, the better of the
                     // two, accepted whatever its error. No code lies between them, so further steps
@@ -1033,7 +1050,8 @@ impl SelfCal {
                 // kept strictly inside the bracket. The errors have opposite signs: the fraction is within 0..1.
                 // (Not the record's model step: off by the local slope it can land on or past an end; on the
                 // monotone property board, 5000 runs, it needed up to 16 moves, bisection 6, this 5 = MAX_ITER.)
-                let crossing = cur + div_round((other.corr as i64 - cur) * err, err - other.err_mc);
+                let crossing =
+                    cur + div_round((i64::from(other.corr) - cur) * err, err - other.err_mc);
                 crossing.clamp(lo + 1, hi - 1)
             }
         };
@@ -1081,6 +1099,10 @@ mod tests {
     /// -0.80 px, as the unit's r9 p0) must be corrected; judged on the drifting level (fresh_ms alone) the run accepted
     /// it uncorrected. With RELAY_SETTLE_MS every end point ends within the tolerance of its settled level.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn relay_transient_is_not_judged() {
         let master = Cal::parse(TABLE).unwrap();
         let mut b = Noisy::new(master.clone());
@@ -1088,7 +1110,7 @@ mod tests {
         b.relay_mc = [2400.0, 3900.0];
         b.noise_mc = [60.0, 60.0];
         let (p, _) = b.run();
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, POS_SPAN] {
                 let mut s = Setup::default();
@@ -1096,9 +1118,9 @@ mod tests {
                     [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
                 for (ch, m) in b.clean(&s, &c).iter().enumerate() {
                     let span = master.dac_span(ch, r as usize);
-                    let err = m - pos as f64 * 1000.0;
+                    let err = m - f64::from(pos) * 1000.0;
                     let tol = tolerance_mc(span) as f64;
-                    assert!(err.abs() <= tol, "r{} pos {} ch{} settled err {:.0}", r, pos, ch, err);
+                    assert!(err.abs() <= tol, "r{r} pos {pos} ch{ch} settled err {err:.0}");
                 }
             }
         }
@@ -1119,7 +1141,7 @@ mod tests {
         };
         let (p0, _) = board([0.0; 2]).run();
         let (p1, _) = board([600.0, -600.0]).run();
-        assert!(matches!(p0, Progress::Done(_)), "{:?}", p0);
+        assert!(matches!(p0, Progress::Done(_)), "{p0:?}");
         assert_eq!(p0, p1, "final codes with the step transient");
     }
 
@@ -1162,12 +1184,10 @@ mod tests {
                 assert_eq!(
                     waits(&sc),
                     point == 0 && relay_ranges.contains(&range),
-                    "r{} p{}",
-                    range,
-                    point
+                    "r{range} p{point}"
                 );
                 if !waits(&sc) {
-                    assert_eq!(sc.settle_ms(), fresh(&sc), "r{} p{}", range, point);
+                    assert_eq!(sc.settle_ms(), fresh(&sc), "r{range} p{point}");
                 }
             }
         }
@@ -1213,20 +1233,23 @@ mod tests {
             let fe = front_end(&cal, &s.ch);
             [0, 1].map(|c| {
                 let r = s.ch[c].range as usize;
-                let (lo, hi) = (self.master.dac_lo[c][r] as i64, self.master.dac_hi[c][r] as i64);
+                let (lo, hi) =
+                    (i64::from(self.master.dac_lo[c][r]), i64::from(self.master.dac_hi[c][r]));
                 let span = hi - lo;
                 // True DAC word that puts 0 V at the marker of `pos`: the master line shifted by the error (linear
                 // between the two ends).
-                let pos = s.ch[c].pos as i64;
-                let (x, s2) = (pos + POS_SPAN as i64, 2 * POS_SPAN as i64);
-                let shift = if s.bw_limit[c] { self.bw_shift[c][r] as i64 } else { 0 };
-                let (e0, e1) =
-                    (self.err_codes[c][0] as i64 + shift, self.err_codes[c][1] as i64 + shift);
+                let pos = i64::from(s.ch[c].pos);
+                let (x, s2) = (pos + i64::from(POS_SPAN), 2 * i64::from(POS_SPAN));
+                let shift = if s.bw_limit[c] { i64::from(self.bw_shift[c][r]) } else { 0 };
+                let (e0, e1) = (
+                    i64::from(self.err_codes[c][0]) + shift,
+                    i64::from(self.err_codes[c][1]) + shift,
+                );
                 // The true word keeps its fraction (in 1 / s2^2 words): cut to whole words the limit's shift would differ
                 // between the ends and the centre by up to 2 words, which no single bw_on cell can correct.
                 let true_word = lo * s2 * s2 + x * span * s2 + (e0 * (s2 - x) + e1 * x) * span;
                 let code_mc = pos * 1000
-                    + div_round((fe.offset[c] as i64 * s2 * s2 - true_word) * 1000, span * s2);
+                    + div_round((i64::from(fe.offset[c]) * s2 * s2 - true_word) * 1000, span * s2);
                 let code = (code_mc / 1000) as i8;
                 Some(Sample {
                     mean_milli_code: code_mc as i32,
@@ -1262,7 +1285,7 @@ mod tests {
         };
         let (p, steps) = run(&b);
         assert_eq!(p, Progress::Done(EQUAL));
-        assert_eq!(steps, PROGRESS_TOTAL as u32);
+        assert_eq!(steps, u32::from(PROGRESS_TOTAL));
     }
 
     /// The `SCAL?` `prog=n/N` cell: 0/N at the start, never falling during a run, N = PROGRESS_TOTAL, percent from it.
@@ -1283,8 +1306,8 @@ mod tests {
             let end = !matches!(sc.step(&b.master, m), Progress::Again);
             let (done, total) = sc.progress();
             assert_eq!(total, PROGRESS_TOTAL);
-            assert!(done >= last && done <= total, "progress {} after {}", done, last);
-            assert_eq!(sc.percent() as u32, done as u32 * 100 / total as u32);
+            assert!(done >= last && done <= total, "progress {done} after {last}");
+            assert_eq!(u32::from(sc.percent()), u32::from(done) * 100 / u32::from(total));
             if done > last {
                 n += 1;
             }
@@ -1293,10 +1316,14 @@ mod tests {
                 break;
             }
         }
-        assert!(n >= 5, "progress moved only {} times", n);
+        assert!(n >= 5, "progress moved only {n} times");
     }
 
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn offset_error_is_corrected_on_every_range() {
         let master = Cal::parse(TABLE).unwrap();
         let b = Board {
@@ -1306,8 +1333,11 @@ mod tests {
             p2p: 2,
         };
         let (p, steps) = run(&b);
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
-        assert!(steps <= (RANGE_MAX - RANGE_MIN + 1) as u32 * POINTS as u32 * 3, "steps {}", steps);
+        let Progress::Done(c) = p else { panic!("{p:?}") };
+        assert!(
+            steps <= u32::from(RANGE_MAX - RANGE_MIN + 1) * u32::from(POINTS) * 3,
+            "steps {steps}"
+        );
         // With the correction every range reads 0 V on its marker within the tolerance at pos -SPAN, 0, +SPAN.
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, 0, POS_SPAN] {
@@ -1316,9 +1346,9 @@ mod tests {
                     [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
                 for (c, m) in b.measure(&s, &c).iter().enumerate() {
                     let span = (master.dac_span(c, r as usize)).abs();
-                    let tol = TOL_MC.max(2 * POS_SPAN as i64 * 1000 / span) + 1;
-                    let err = m.unwrap().mean_milli_code as i64 - pos as i64 * 1000;
-                    assert!(err.abs() <= tol, "range {} pos {} ch {} err {}", r, pos, c, err);
+                    let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / span) + 1;
+                    let err = i64::from(m.unwrap().mean_milli_code) - i64::from(pos) * 1000;
+                    assert!(err.abs() <= tol, "range {r} pos {pos} ch {c} err {err}");
                 }
             }
         }
@@ -1357,11 +1387,14 @@ mod tests {
         let mut sum = [0.0; 4]; // weight, weight x (B - A), weight x pos x (B - A), weight x pos x (A + B) / 2
         for pos in -62..=62i32 {
             s.ch[c] = Channel { pos, invert, ..s.ch[c] };
-            let w = HALF_WEIGHTS[(pos.abs() as usize + 2) / 5] as f64;
+            let w = f64::from(HALF_WEIGHTS[(pos.unsigned_abs() as usize + 2) / 5]);
             let [a, b] = idle_record(&cal, &s, d, seed).0;
-            for (sum, v) in
-                sum.iter_mut().zip([1.0, b - a, pos as f64 * (b - a), pos as f64 * (a + b) / 2.0])
-            {
+            for (sum, v) in sum.iter_mut().zip([
+                1.0,
+                b - a,
+                f64::from(pos) * (b - a),
+                f64::from(pos) * (a + b) / 2.0,
+            ]) {
                 *sum += w * v;
             }
         }
@@ -1382,7 +1415,7 @@ mod tests {
             let s = sc.setup();
             assert!(!sc.is_probe());
             assert_eq!(sc.progress().0, RANGE_STEPS + n);
-            assert_eq!(s.ch[n as usize / 25].pos, -60 + 5 * (n as i32 % 25));
+            assert_eq!(s.ch[n as usize / 25].pos, -60 + 5 * (i32::from(n) % 25));
             assert_eq!(
                 sc.settle_ms() > crate::autoset::settle_ms(&s),
                 n % 25 == 0,
@@ -1455,8 +1488,9 @@ mod tests {
         let mut sum = 0;
         for i in 0..HALF_SPOTS {
             let pos = sweep_pos(HALF_FIRST_IDX + i);
-            let want =
-                (pad(pos as f64 + 2.5) - pad(pos as f64 - 2.5)) / core::f64::consts::PI * 32768.0;
+            let want = (pad(f64::from(pos) + 2.5) - pad(f64::from(pos) - 2.5))
+                / core::f64::consts::PI
+                * 32768.0;
             assert_eq!(half_weight(pos), want.round() as i64, "{pos} px");
             sum += half_weight(pos);
         }
@@ -1488,17 +1522,17 @@ mod tests {
             let mut s = HalfSums::default();
             for (i, b_a) in RECORDED[c].iter().enumerate() {
                 let own_other = if c == 0 { -b_a } else { *b_a };
-                s.add(sweep_pos(HALF_FIRST_IDX + i as u8), own_other as i64 * 5); // (own - other) / 2, milli-codes
+                s.add(sweep_pos(HALF_FIRST_IDX + i as u8), i64::from(own_other) * 5); // (own - other) / 2, milli-codes
             }
             let r = s.reading([963, 951][c]).unwrap();
-            eprintln!("ch {c}: {r:?} k {:.4}", 16384.0 / r.gain as f64);
-            assert!((r.centre_mc as f64 / 1000.0 - centre).abs() < 0.02, "{r:?}");
-            assert!((16384.0 / r.gain as f64 - k).abs() < 0.0003, "{r:?}");
+            eprintln!("ch {c}: {r:?} k {:.4}", 16384.0 / f64::from(r.gain));
+            assert!((f64::from(r.centre_mc) / 1000.0 - centre).abs() < 0.02, "{r:?}");
+            assert!((16384.0 / f64::from(r.gain) - k).abs() < 0.0003, "{r:?}");
             assert_eq!(r.trim, trim);
         }
         // the chord between +-50 px of the same curve: CH1 1.2 % off the weighted slope
         let chord =
-            1.0 + (RECORDED[0][22] - RECORDED[0][2]) as f64 / 100.0 / (100.0 * 1024.0 / 963.0);
+            1.0 + f64::from(RECORDED[0][22] - RECORDED[0][2]) / 100.0 / (100.0 * 1024.0 / 963.0);
         assert!((chord - 1.0152).abs() > 0.01, "{chord}");
     }
 
@@ -1507,6 +1541,10 @@ mod tests {
     /// +-35 px 1.1 %. True for this model only: on the unit the ratio also depends on the frequency (module header), so
     /// the stored gain of `half_gain` replaces the slope.
     #[test]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
+    )]
     fn sweep_meets_the_sine_ratio_where_a_chord_depends_on_its_ends() {
         let (master, d) = (unit_like_master(), stairs());
         let Progress::Done(corr) = halves_run(&master, &d, &mut 11) else { panic!() };
@@ -1516,7 +1554,7 @@ mod tests {
                 let p = px * 1024.0 / 957.0;
                 (other_of(&d, c, p) - other_of(&d, c, -p)) / (2.0 * p)
             };
-            let sweep = HalfMatch::ONE as f64 / corr.halves[c].gain as f64;
+            let sweep = f64::from(HalfMatch::ONE) / f64::from(corr.halves[c].gain);
             eprintln!(
                 "ch {c}: sine {sine:.5} chord 35 {:.5} 50 {:.5} sweep {sweep:.5}",
                 chord(35.0),
@@ -1585,7 +1623,7 @@ mod tests {
                 (s.trig_source, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
                 (ch, range, false)
             );
-            assert_eq!(s.ch[ch as usize].pos, -60 + 5 * n as i32);
+            assert_eq!(s.ch[ch as usize].pos, -60 + 5 * i32::from(n));
             let mut m = [None; 2];
             m[ch as usize] =
                 Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
@@ -1618,8 +1656,8 @@ mod tests {
                 // the full run's own result (same board, flat master gains: any range) for this channel
                 let want = run_halves[ch as usize];
                 assert!(
-                    (h.gain - want.gain as i32).abs() <= 30
-                        && (h.trim - want.trim as i32).abs() <= 1,
+                    (h.gain - i32::from(want.gain)).abs() <= 30
+                        && (h.trim - i32::from(want.trim)).abs() <= 1,
                     "range {range} ch {ch}: {h:?} run {want:?}"
                 );
                 assert_eq!(stored, before);
@@ -1660,7 +1698,7 @@ mod tests {
                     (s.trig_source, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
                     (ch, range, false)
                 );
-                assert_eq!(s.ch[ch as usize].pos, -70 + 5 * idx as i32);
+                assert_eq!(s.ch[ch as usize].pos, -70 + 5 * i32::from(idx));
                 assert_eq!(
                     sc.current().halves,
                     [if rec == 0 { HalfMatch::PROBE } else { HalfMatch::SUM }; 2]
@@ -1704,9 +1742,9 @@ mod tests {
             for (i, p) in pts.iter().enumerate() {
                 let SweepStep::Point(p) = p else { panic!("{ch} {range} {i}: {p:?}") };
                 assert_eq!(p.idx as usize, i);
-                let (even, odd) = (p.even_mc as f64 / 1000.0, p.odd_mc as f64 / 1000.0);
-                let pad = (-70 + 5 * i as i32) as f64 * 1024.0
-                    / master.gain[ch as usize][range as usize] as f64;
+                let (even, odd) = (f64::from(p.even_mc) / 1000.0, f64::from(p.odd_mc) / 1000.0);
+                let pad = f64::from(-70 + 5 * i as i32) * 1024.0
+                    / f64::from(master.gain[ch as usize][range as usize]);
                 let a = if ch == 0 { pad } else { (pad + 1.7) / 1.018 }; // half A at that level
                 assert!(
                     (even - a).abs() < 2.0, // the offset DAC step and the ADC rounding
@@ -1717,7 +1755,7 @@ mod tests {
                 assert!((diff - want).abs() < 0.2, "{ch} {range} {i}: B - A {diff} want {want}");
             }
             let diff = |i: usize| match pts[i] {
-                SweepStep::Point(p) => (p.odd_mc - p.even_mc) as f64 / 1000.0,
+                SweepStep::Point(p) => f64::from(p.odd_mc - p.even_mc) / 1000.0,
                 _ => unreachable!(),
             };
             assert!(
@@ -1767,8 +1805,8 @@ mod tests {
         c.bw_on[1][4] = -7;
         let at = |cal: &Cal, ch: usize| {
             (
-                cal.dac_lo[ch][4] as i32 - master.dac_lo[ch][4] as i32,
-                cal.dac_hi[ch][4] as i32 - master.dac_hi[ch][4] as i32,
+                i32::from(cal.dac_lo[ch][4]) - i32::from(master.dac_lo[ch][4]),
+                i32::from(cal.dac_hi[ch][4]) - i32::from(master.dac_hi[ch][4]),
             )
         };
         let off = corrected(&master, &c, [false; 2]);
@@ -1794,6 +1832,10 @@ mod tests {
     /// marker is within the tolerance at -SPAN, 0 and +SPAN in BOTH limit states, while the ends alone (the cal from before the bandwidth cell,
     /// applied in both states) leave the r4 shift with the limit on.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn bw_limit_shift_is_corrected_in_both_states() {
         let master = Cal::parse(TABLE).unwrap();
         let mut bw_shift = NO_SHIFT;
@@ -1803,7 +1845,7 @@ mod tests {
         bw_shift[1][5] = -2;
         let b = Board { master: master.clone(), err_codes: [[4, -2], [-3, 1]], bw_shift, p2p: 2 };
         let (p, _) = run(&b);
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         let miss = |corr: &Correction, bw: bool| {
             let mut worst = (0i64, 0u8, 0i32, 0usize);
             for r in RANGE_MIN..=RANGE_MAX {
@@ -1819,9 +1861,10 @@ mod tests {
                     s.bw_limit = [bw; 2];
                     for (ch, m) in b.measure(&s, corr).iter().enumerate() {
                         let span = (master.dac_span(ch, r as usize)).abs();
-                        let tol = TOL_MC.max(2 * POS_SPAN as i64 * 1000 / span) + 1;
-                        let over =
-                            (m.unwrap().mean_milli_code as i64 - pos as i64 * 1000).abs() - tol;
+                        let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / span) + 1;
+                        let over = (i64::from(m.unwrap().mean_milli_code) - i64::from(pos) * 1000)
+                            .abs()
+                            - tol;
                         if over > worst.0 {
                             worst = (over, r, pos, ch);
                         }
@@ -1932,16 +1975,17 @@ mod tests {
             let fe = front_end(&corrected(&self.master, corr, s.bw_limit), &s.ch);
             [0, 1].map(|c| {
                 let r = s.ch[c].range as usize;
-                let (lo, hi) = (self.master.dac_lo[c][r] as f64, self.master.dac_hi[c][r] as f64);
+                let (lo, hi) =
+                    (f64::from(self.master.dac_lo[c][r]), f64::from(self.master.dac_hi[c][r]));
                 let span = hi - lo;
-                let s2 = 2.0 * POS_SPAN as f64;
-                let pos = s.ch[c].pos as f64;
-                let x = pos + POS_SPAN as f64;
-                let (e0, e1) = (self.err_codes[c][0] as f64, self.err_codes[c][1] as f64);
+                let s2 = 2.0 * f64::from(POS_SPAN);
+                let pos = f64::from(s.ch[c].pos);
+                let x = pos + f64::from(POS_SPAN);
+                let (e0, e1) = (f64::from(self.err_codes[c][0]), f64::from(self.err_codes[c][1]));
                 let true_word = lo + x * span / s2 + (e0 * (s2 - x) + e1 * x) * span / (s2 * s2);
                 // mc per DAC word (signed like the span); uneven: pairs of words keep the nominal slope.
                 let nom = s2 * 1000.0 / span;
-                let w = fe.offset[c] as f64;
+                let w = f64::from(fe.offset[c]);
                 let pair = (w / 2.0).floor();
                 let uneven = nom * (2.0 * pair + if w as i64 % 2 == 1 { self.even } else { 0.0 });
                 pos * 1000.0 + self.gain[c] * (uneven - nom * true_word) + self.bias_mc[c]
@@ -1963,7 +2007,7 @@ mod tests {
                 // a transient follows every step that applies a correction (all but the run's first)
                 let step_after = if n > 1 { 1.0 } else { 0.0 };
                 let clean = self.clean(&sc.setup(), sc.current());
-                let target = [0, 1].map(|c| clean[c] + self.drift_mc[c] * n as f64);
+                let target = [0, 1].map(|c| clean[c] + self.drift_mc[c] * f64::from(n));
                 let from = old.unwrap_or(target);
                 if atten(sc.range) != relay {
                     (relay, since_relay_ms) = (atten(sc.range), 0.0);
@@ -1973,14 +2017,14 @@ mod tests {
                 while !acc.full() {
                     t += 100;
                     let mut m = [None; 2];
-                    let relay_decay = (-(since_relay_ms + t as f64) / RELAY_TAU_MS).exp();
-                    let step_decay = (1.0 - t as f64 / STEP_TRANSIENT_MS).max(0.0);
+                    let relay_decay = (-(since_relay_ms + f64::from(t)) / RELAY_TAU_MS).exp();
+                    let step_decay = (1.0 - f64::from(t) / STEP_TRANSIENT_MS).max(0.0);
                     for c in 0..2 {
                         noise[c] = 0.8 * noise[c] + self.noise_mc[c] * self.rand();
                         let lvl = if k == 0 {
                             from[c]
                         } else {
-                            target[c] + (from[c] - target[c]) * (-(t as f64) / 90.0).exp()
+                            target[c] + (from[c] - target[c]) * (-f64::from(t) / 90.0).exp()
                         };
                         let mc = (lvl
                             + self.relay_mc[c] * relay_decay
@@ -2000,7 +2044,7 @@ mod tests {
                     }
                 }
                 old = Some(target);
-                since_relay_ms += t as f64;
+                since_relay_ms += f64::from(t);
                 match sc.step(&self.master, equal_halves(&sc.setup()).unwrap_or(acc.result())) {
                     Progress::Again => {}
                     p => return (p, sc),
@@ -2015,6 +2059,10 @@ mod tests {
     /// stored correction puts every range's marker within the tolerance or half the longer code step, plus
     /// TOL_MARGIN_MC for the averaged-mean noise (noise-free check).
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn noisy_uneven_board_converges() {
         let master = Cal::parse(TABLE).unwrap();
         let (mut worst, mut worst_over) = (0f64, 0f64);
@@ -2026,7 +2074,7 @@ mod tests {
             b.noise_mc = [130.0, 200.0];
             b.seed = seed;
             let (p, _) = b.run();
-            let Progress::Done(c) = p else { panic!("seed {} {:?}", seed, p) };
+            let Progress::Done(c) = p else { panic!("seed {seed} {p:?}") };
             for r in RANGE_MIN..=RANGE_MAX {
                 for pos in [-POS_SPAN, POS_SPAN] {
                     let mut s = Setup::default();
@@ -2038,30 +2086,23 @@ mod tests {
                         invert: false,
                     }; 2];
                     for (ch, m) in b.clean(&s, &c).iter().enumerate() {
-                        let err = m - pos as f64 * 1000.0;
+                        let err = m - f64::from(pos) * 1000.0;
                         worst = worst.max(err.abs());
                         // The accepted measured error (tolerance, or the better end of a 1-code bracket over the
                         // longer step) plus the averaged-mean noise (seeds 1..=24: worst 151 mc over the accepted).
                         let span = master.dac_span(ch, r as usize);
-                        let nominal_step_mc = 2.0 * POS_SPAN as f64 * 1000.0 / span.abs() as f64;
+                        let nominal_step_mc =
+                            2.0 * f64::from(POS_SPAN) * 1000.0 / span.abs() as f64;
                         let longer_step_mc = b.even.max(2.0 - b.even) * nominal_step_mc;
                         let accepted = (tolerance_mc(span) as f64).max(longer_step_mc / 2.0);
                         worst_over = worst_over.max(err.abs() - accepted);
                         let lim = accepted + 2.0 * TOL_MARGIN_MC as f64;
-                        assert!(
-                            err.abs() <= lim,
-                            "seed {} r{} pos {} ch{} err {}",
-                            seed,
-                            r,
-                            pos,
-                            ch,
-                            err
-                        );
+                        assert!(err.abs() <= lim, "seed {seed} r{r} pos {pos} ch{ch} err {err}");
                     }
                 }
             }
         }
-        eprintln!("worst residual {:.0} mc, {:.0} mc over the accepted", worst, worst_over);
+        eprintln!("worst residual {worst:.0} mc, {worst_over:.0} mc over the accepted");
     }
 
     /// Noise-free limit cycle on CH2 (the marker in the middle of a long DAC step) ends in a bracket.
@@ -2072,7 +2113,7 @@ mod tests {
         b.even = 0.6;
         b.bias_mc = [0.0, -470.0];
         let (p, sc) = b.run();
-        assert!(matches!(p, Progress::Done(_)), "{:?}", p);
+        assert!(matches!(p, Progress::Done(_)), "{p:?}");
         assert!(sc.trace().count() == TRACE_LEN);
     }
 
@@ -2081,13 +2122,17 @@ mod tests {
     /// error keeps its sign) fails NoConverge naming that channel; the trace holds its iterations with the corrections
     /// before / after.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn no_converge_names_the_channel() {
         let master = Cal::parse(TABLE).unwrap();
         let mut b = Noisy::new(master.clone());
         b.err_codes = [[0, 0], [4, 0]];
         b.gain = [1.0, 2.0];
         let (p, _) = b.run();
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, POS_SPAN] {
                 let mut s = Setup::default();
@@ -2095,9 +2140,10 @@ mod tests {
                     [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
                 let span = master.dac_span(1, r as usize);
                 // the better end of a 1-code bracket is within half of the doubled step.
-                let lim = tolerance_mc(span).max(2 * POS_SPAN as i64 * 1000 / span.abs()) as f64;
-                let err = b.clean(&s, &c)[1] - pos as f64 * 1000.0;
-                assert!(err.abs() <= lim, "r{} pos {} err {}", r, pos, err);
+                let lim =
+                    tolerance_mc(span).max(2 * i64::from(POS_SPAN) * 1000 / span.abs()) as f64;
+                let err = b.clean(&s, &c)[1] - f64::from(pos) * 1000.0;
+                assert!(err.abs() <= lim, "r{r} pos {pos} err {err}");
             }
         }
 
@@ -2141,7 +2187,7 @@ mod tests {
 
     fn r9_p1_two_steps(table: &[u8], span: i32, ch1_first: i32) -> (Cal, SelfCal) {
         let master = Cal::parse(table).unwrap();
-        assert_eq!(master.dac_hi[0][9] as i32 - master.dac_lo[0][9] as i32, span);
+        assert_eq!(i32::from(master.dac_hi[0][9]) - i32::from(master.dac_lo[0][9]), span);
         let mut sc = SelfCal { range: 9, point: 1, ..SelfCal::new() };
         assert_eq!(sc.step(&master, [flat(ch1_first), flat(74504)]), Progress::Again);
         assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-2, -1));
@@ -2249,18 +2295,12 @@ mod tests {
         for ch1_at_minus_1 in [74300, 75700] {
             let (master, mut sc) = two_steps();
             assert_eq!(sc.step(&master, [flat(ch1_at_minus_1), flat(74700)]), Progress::Again);
-            assert_eq!(sc.position(), (9, MID_POINT, [0, 0]), "{}", ch1_at_minus_1);
-            assert_eq!(
-                (sc.current()[0][9][1], sc.current()[1][9][1]),
-                (-1, 0),
-                "{}",
-                ch1_at_minus_1
-            );
+            assert_eq!(sc.position(), (9, MID_POINT, [0, 0]), "{ch1_at_minus_1}");
+            assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0), "{ch1_at_minus_1}");
             assert_eq!(
                 sc.trace().last().unwrap().iter,
                 [2, 1],
-                "{}: no iteration added",
-                ch1_at_minus_1
+                "{ch1_at_minus_1}: no iteration added"
             );
         }
     }
@@ -2283,9 +2323,9 @@ mod tests {
             for c in 0..2 {
                 for r in RANGE_MIN..=RANGE_MAX {
                     let span = master.dac_span(c, r as usize);
-                    let nominal_mc = 2.0 * POS_SPAN as f64 * 1000.0 / span as f64; // signed, per DAC code
+                    let nominal_mc = 2.0 * f64::from(POS_SPAN) * 1000.0 / span as f64; // signed, per DAC code
                     // Fail::Range bound in DAC codes; the crossing stays where a first overshoot of 2.5x stays inside.
-                    let bound = (CORR_MAX_CODES * span.abs()) as f64 / (2 * POS_SPAN) as f64;
+                    let bound = (CORR_MAX_CODES * span.abs()) as f64 / f64::from(2 * POS_SPAN);
                     let reach = bound.ceil() as i64 + 2;
                     for p in 0..POINTS {
                         let mut level = vec![0.0; 2 * reach as usize + 1];
@@ -2332,10 +2372,14 @@ mod tests {
                     (at, steps) = ((r, p), 0);
                 }
                 steps += 1;
-                let pos = point_pos(p) as f64;
+                let pos = f64::from(point_pos(p));
                 let m = [0, 1].map(|c| {
-                    let rel =
-                        board.rel(c, r, p, sc.current().cell(c, r as usize, point_cell(p)) as i64);
+                    let rel = board.rel(
+                        c,
+                        r,
+                        p,
+                        i64::from(sc.current().cell(c, r as usize, point_cell(p))),
+                    );
                     flat((pos * 1000.0 + rel).round() as i32)
                 });
                 match sc.step(&master, equal_halves(&sc.setup()).unwrap_or(m)) {
@@ -2354,7 +2398,7 @@ mod tests {
             for c in 0..2 {
                 for r in RANGE_MIN..=RANGE_MAX {
                     let span = master.dac_span(c, r as usize);
-                    let code = |p: u8| corr.cell(c, r as usize, point_cell(p)) as i64;
+                    let code = |p: u8| i64::from(corr.cell(c, r as usize, point_cell(p)));
                     let left =
                         [0, 1, MID_POINT].map(|p| board.rel(c, r, p, code(p)).round() as i16);
                     for p in 0..POINTS {
@@ -2369,13 +2413,7 @@ mod tests {
                         let best_of_neighbours = no_worse(k - 1) && no_worse(k + 1);
                         assert!(
                             err <= tolerance_mc(span) as f64 + 0.5 || best_of_neighbours,
-                            "run {} ch{} r{} p{} code {} err {}",
-                            run,
-                            c,
-                            r,
-                            p,
-                            k,
-                            err
+                            "run {run} ch{c} r{r} p{p} code {k} err {err}"
                         );
                     }
                 }
@@ -2384,7 +2422,7 @@ mod tests {
         eprintln!(
             "steps per end point: most {} mean {:.2}",
             most_steps,
-            steps_sum as f64 / points as f64
+            f64::from(steps_sum) / f64::from(points)
         );
     }
 
@@ -2410,8 +2448,8 @@ mod tests {
         c[0][10][0] = 5;
         c[1][10][1] = -7;
         let k = corrected(&master, &c, [false; 2]);
-        assert_eq!(k.dac_lo[0][10] as i32, master.dac_lo[0][10] as i32 + 5);
-        assert_eq!(k.dac_hi[1][10] as i32, master.dac_hi[1][10] as i32 - 7);
+        assert_eq!(i32::from(k.dac_lo[0][10]), i32::from(master.dac_lo[0][10]) + 5);
+        assert_eq!(i32::from(k.dac_hi[1][10]), i32::from(master.dac_hi[1][10]) - 7);
         assert_eq!(k.dac_lo[1][10], master.dac_lo[1][10]);
         c[0][4][1] = i16::MIN;
         assert_eq!(corrected(&master, &c, [false; 2]).dac_hi[0][4], 0);
@@ -2431,7 +2469,7 @@ mod tests {
         let cell = Cell { ch: 0, range: 9, end: 1 };
         let span = master.dac_span(0, 9);
         let limit = corr_limit_codes(span);
-        assert!(limit >= 4, "D7 sweeps -4..+4 at CH1 r9 HI (limit {})", limit);
+        assert!(limit >= 4, "D7 sweeps -4..+4 at CH1 r9 HI (limit {limit})");
         for code in -4..=4i16 {
             let c = with_cell(&master, &stored, cell, code).unwrap();
             assert_eq!(end_codes(&c, 0, 1)[9], code);
@@ -2439,8 +2477,8 @@ mod tests {
             expect[0][9][1] = code;
             assert_eq!(c, expect, "only the one cell changes");
             assert_eq!(
-                corrected(&master, &c, [false; 2]).dac_hi[0][9] as i32,
-                master.dac_hi[0][9] as i32 + code as i32
+                i32::from(corrected(&master, &c, [false; 2]).dac_hi[0][9]),
+                i32::from(master.dac_hi[0][9]) + i32::from(code)
             );
         }
         assert_eq!(stored, stored_before, "the stored correction is not written");
@@ -2466,8 +2504,7 @@ mod tests {
             assert_eq!(
                 with_cell(&master, &stored, bad, 0),
                 Err(CellRefusal::NoSuchCell),
-                "{:?}",
-                bad
+                "{bad:?}"
             );
         }
         let mut flat = master.clone();
@@ -2484,7 +2521,7 @@ mod tests {
         let mut m = b.measure(s, corr);
         if s.ch[0].on && s.ch[1].on {
             for (c, m) in m.iter_mut().enumerate() {
-                let bow = bow_mc * (POS_SPAN - s.ch[c].pos.abs()) as i64 / POS_SPAN as i64;
+                let bow = bow_mc * i64::from(POS_SPAN - s.ch[c].pos.abs()) / i64::from(POS_SPAN);
                 m.as_mut().unwrap().mean_milli_code += bow as i32;
             }
         }
@@ -2498,7 +2535,7 @@ mod tests {
             match sc.step(&b.master, m) {
                 Progress::Again => {}
                 Progress::Done(c) => return c,
-                p => panic!("{:?}", p),
+                p => panic!("{p:?}"),
             }
         }
         panic!("no end")
@@ -2508,6 +2545,10 @@ mod tests {
     /// on every range; the words at both ends are those of the same front end without the deviation. Without the centre
     /// cell (a stored correction from before it) the centre misses.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn centre_below_the_line_of_the_ends_is_corrected() {
         let master = Cal::parse(TABLE).unwrap();
         let mut bw_shift = NO_SHIFT;
@@ -2528,14 +2569,14 @@ mod tests {
                         front_end(&corrected(&master, k, s.bw_limit), &s.ch).offset
                     };
                     if pos != 0 {
-                        assert_eq!(words(&c), words(&straight), "r{} pos {}", range, pos);
-                        assert_eq!(words(&c), words(&old), "r{} pos {}", range, pos);
+                        assert_eq!(words(&c), words(&straight), "r{range} pos {pos}");
+                        assert_eq!(words(&c), words(&old), "r{range} pos {pos}");
                     }
                     for ch in 0..2 {
                         let tol = tolerance_mc(master.dac_span(ch, range as usize));
                         let err = |k: &Correction| {
-                            bowed(&b, BOW_MC, &s, k)[ch].unwrap().mean_milli_code as i64
-                                - pos as i64 * 1000
+                            i64::from(bowed(&b, BOW_MC, &s, k)[ch].unwrap().mean_milli_code)
+                                - i64::from(pos) * 1000
                         };
                         assert!(
                             err(&c).abs() <= tol,
@@ -2547,14 +2588,13 @@ mod tests {
                             err(&c),
                             tol
                         );
-                        old_misses += (pos == 0 && !bw && err(&old).abs() > tol) as u32;
+                        old_misses += u32::from(pos == 0 && !bw && err(&old).abs() > tol);
                     }
                 }
             }
             assert!(
                 old_misses >= 3,
-                "the front end shows the fault without the cell: {}",
-                old_misses
+                "the front end shows the fault without the cell: {old_misses}"
             );
         }
     }
@@ -2575,7 +2615,7 @@ mod tests {
             let word = |k: &Correction, pos: i32, bw: bool| {
                 let on =
                     Channel { on: true, coupling: Coupling::Dc, range: 10, pos, invert: false };
-                front_end(&corrected(&master, k, [bw; 2]), &[on; 2]).offset[0] as i32
+                i32::from(front_end(&corrected(&master, k, [bw; 2]), &[on; 2]).offset[0])
             };
             for bw in [false, true] {
                 let added = [-75, 0, 75].map(|pos| word(&c, pos, bw) - word(&ZERO, pos, bw));

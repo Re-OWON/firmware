@@ -90,6 +90,10 @@ const SCPI_PREFIX: &[u8] = b"SCPI ";
 
 /// One parsed console line: nothing, a finished reply, or a command of one domain (the fw main loop has ONE match over
 /// the domain, one handler per domain: fw console_cmd/).
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the enum is the parsed line, built and matched once per console line on the stack; boxing needs an allocator (no_std, none) and the size difference is the data of the large domain command"
+)]
 pub enum Action {
     None,
     /// `ID?` -> `ID Re:OWON HDS307S <version>`
@@ -763,6 +767,12 @@ impl Line {
     }
 }
 
+impl Default for Line {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Write for Line {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         self.put(s.as_bytes())
@@ -824,6 +834,12 @@ impl Console {
     }
 }
 
+impl Default for Console {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The `FFT?` reply: `FFT off`, or `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->` printed
 /// by ui::fft_label::FftLabel::query, the same values the screen label and range text show.
 /// `label` = `FftLabel::new(fft, Acq::rate_milli_sps, shown_peak(..))` (bin, dBFS code; no view = no peak).
@@ -839,7 +855,7 @@ pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> Action {
 
 pub fn reply(text: &str) -> Action {
     Action::reply_with(|out| {
-        let _ = write!(out, "{}\r\n", text);
+        let _ = write!(out, "{text}\r\n");
     })
 }
 

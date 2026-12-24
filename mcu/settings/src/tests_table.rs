@@ -34,7 +34,7 @@ fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> State {
 fn check_value(b: &[u8]) -> [u8; 4] {
     let mut c = 0i32;
     for &x in b {
-        c ^= (x as i8 as i32) << 8;
+        c ^= i32::from(x as i8) << 8;
         for _ in 0..8 {
             c = if c & 0x8000 != 0 { c << 1 ^ 0x1021 } else { c << 1 };
         }
@@ -205,6 +205,10 @@ fn a_wrong_check_value_differs() {
 }
 
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn every_difference_ends_equal() {
     let flash = area();
     let mut good = without_file();
@@ -217,7 +221,7 @@ fn every_difference_ends_equal() {
             *f = sealed({
                 f[MASTER_SHIFT + 100] ^= 0x80;
                 f.clone()
-            })
+            });
         }),
         ("check value, first byte", |f| f[CHECK] ^= 1),
         ("check value, last byte", |f| f[SIZE - 1] ^= 0x80),
@@ -364,6 +368,10 @@ fn a_broken_cluster_chain_stays_differs() {
 
 /// A restore that finds the file and the calibration unsound writes nothing: an erased or torn master is never copied.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn an_unsound_calibration_writes_nothing() {
     let mut torn = area();
     torn[..2048].fill(0xFF);

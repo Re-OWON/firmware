@@ -42,7 +42,7 @@ fn random_setup(rng: &mut garbage::Lcg) -> Setup {
         s.ch[i] = Channel {
             on: rng.chance(2),
             coupling: *rng.pick(&[Coupling::Dc, Coupling::Ac, Coupling::Gnd]),
-            range: RANGE_MIN + rng.below((RANGE_MAX - RANGE_MIN + 1) as u32) as u8,
+            range: RANGE_MIN + rng.below(u32::from(RANGE_MAX - RANGE_MIN + 1)) as u8,
             pos: rng.below(2 * POS_SPAN as u32 + 1) as i32 - POS_SPAN,
             invert: false,
         };
@@ -53,8 +53,8 @@ fn random_setup(rng: &mut garbage::Lcg) -> Setup {
     s.trig_source = rng.below(2) as u8;
     s.slope = *rng.pick(&[Slope::Rising, Slope::Falling]);
     s.sweep = *rng.pick(&[Sweep::Auto, Sweep::Normal, Sweep::Single]);
-    s.trig_level_px = rng.u16() as i16 as i32;
-    s.h_pos_ps = (rng.u32() as i64) << 20 ^ rng.u32() as i64;
+    s.trig_level_px = i32::from(rng.u16() as i16);
+    s.h_pos_ps = i64::from(rng.u32()) << 20 ^ i64::from(rng.u32());
     s.trig_ac = rng.chance(2);
     s
 }
@@ -221,9 +221,9 @@ fn load_all(b: &Sector, reached: &mut Reached) -> Option<Saved<M>> {
             in_range(&s.current.setup);
             reached.accepted += 1;
             reached.slots += slots;
-            reached.blocks += (s.selfcal.is_some() as u32)
-                + (s.gen.is_some() as u32)
-                + (s.phase.is_some() as u32);
+            reached.blocks += u32::from(s.selfcal.is_some())
+                + u32::from(s.gen.is_some())
+                + u32::from(s.phase.is_some());
             Some(s)
         }
         None => {
@@ -261,7 +261,7 @@ fn settings_record_survives_mutated_and_random_sectors() {
             let first = decode::<M>(&b, MASTER, &DEF).unwrap().1.current.setup;
             mutate(rng, &mut b);
             if let Some(s) = load_all(&b, &mut reached) {
-                reached.changed += (s.current.setup != first) as u32;
+                reached.changed += u32::from(s.current.setup != first);
             }
             return;
         };
@@ -410,7 +410,7 @@ fn reference_store_survives_mutated_clusters() {
                 );
                 assert!((i.probe as usize) < scope_core::user::PROBE_FACTOR.len());
                 for w in refwave::words(&buf) {
-                    let (bottom, top) = ((w & 0xFF) as i32 - 128, (w >> 8) as i32 - 128);
+                    let (bottom, top) = (i32::from(w & 0xFF) - 128, i32::from(w >> 8) - 128);
                     assert!(
                         w == refwave::EMPTY_WORD || (-100 <= bottom && bottom <= top && top <= 99),
                         "word {w:#x}"

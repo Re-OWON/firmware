@@ -232,7 +232,7 @@ impl<B: Bus> Gated<B> {
     #[inline(never)]
     fn write_matching(&mut self, reg: u8, value: u16) {
         if self.matching {
-            self.bus.write_raw(reg, value)
+            self.bus.write_raw(reg, value);
         }
     }
 }
@@ -242,9 +242,9 @@ impl<B: Bus> Bus for Gated<B> {
     #[inline(always)]
     fn write_raw(&mut self, reg: u8, value: u16) {
         if written_on_any_image(reg) {
-            self.bus.write_raw(reg, value)
+            self.bus.write_raw(reg, value);
         } else {
-            self.write_matching(reg, value)
+            self.write_matching(reg, value);
         }
     }
 
@@ -252,7 +252,7 @@ impl<B: Bus> Bus for Gated<B> {
     #[inline(always)]
     fn push_all(&mut self, row: crate::regs::Stream, words: impl Iterator<Item = u16>) {
         if written_on_any_image(row.addr()) || self.matching {
-            self.bus.push_all(row, words)
+            self.bus.push_all(row, words);
         }
     }
 
@@ -274,7 +274,7 @@ pub fn has_row(kind: u16, reg: u8) -> bool {
 /// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the one image at 0;
 /// the jump-record block 0x0D0000 is erased, never written).
 pub const fn erase_ok(addr: u32) -> bool {
-    addr % BLOCK == 0 && addr < SPI1_SIZE
+    addr.is_multiple_of(BLOCK) && addr < SPI1_SIZE
 }
 
 /// `len` bytes from `addr` lie in [lo, hi) and inside one page.
@@ -496,7 +496,7 @@ mod tests {
         let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { 0xFFFF });
         assert_eq!((r, ms), (Reloaded::Dead, RETURN_MS), "bus idle word = not ready");
         // flickering ready (never STABLE in a row) = Dead, still bounded
-        let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { (t % 10 != 0) as u16 });
+        let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { u16::from(t % 10 != 0) });
         assert_eq!((r, ms), (Reloaded::Dead, RETURN_MS));
         // a late return just inside the bound loads
         let (r, ms, _) =

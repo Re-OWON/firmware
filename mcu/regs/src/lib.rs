@@ -10,6 +10,7 @@
 //! fpgamap; the model and the pure analysis (no bus access, no row address; register values and the
 //! generated field packers only) in scope-core.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 // the generated table (it names the row kinds defined below), re-exported at the crate root
 mod table {
@@ -282,15 +283,15 @@ pub trait Bus {
 
     /// Write a settings row.
     fn set(&mut self, row: Setting, value: u16) {
-        self.write_raw(row.addr, value)
+        self.write_raw(row.addr, value);
     }
     /// Fire a strobe (data 0).
     fn strobe(&mut self, row: Strobe) {
-        self.write_raw(row.0, 0)
+        self.write_raw(row.0, 0);
     }
     /// Fire a strobe with data `word` (the FPGA reads bit 0 of CMD_GEN_APPLY = restart the phase; every other strobe ignores the word).
     fn strobe_word(&mut self, row: Strobe, word: u16) {
-        self.write_raw(row.0, word)
+        self.write_raw(row.0, word);
     }
     /// Read a read row (the raw 16-bit word; `ReadRow::mask` / `signed` describe the value).
     fn read_row(&mut self, row: ReadRow) -> u16 {
@@ -298,9 +299,9 @@ pub trait Bus {
     }
     /// A read row as a number: the value bits, sign-extended from `width` when the row is signed.
     fn read_signed(&mut self, row: ReadRow) -> i32 {
-        let value = (self.read_row(row) & row.mask()) as i32;
+        let value = i32::from(self.read_row(row) & row.mask());
         if row.signed {
-            let shift = 32 - row.width as u32;
+            let shift = 32 - u32::from(row.width);
             (value << shift) >> shift
         } else {
             value
@@ -316,15 +317,15 @@ pub trait Bus {
     }
     /// Clear the event bits set in `bits` (write 1 clears).
     fn clear_events(&mut self, row: Events, bits: u16) {
-        self.write_raw(row.0, bits)
+        self.write_raw(row.0, bits);
     }
     /// Set a stream pointer.
     fn set_ptr(&mut self, row: Pointer, value: u16) {
-        self.write_raw(row.0, value)
+        self.write_raw(row.0, value);
     }
     /// Write one stream word (at the pointer, then the pointer +1).
     fn push(&mut self, row: Stream, value: u16) {
-        self.write_raw(row.0, value)
+        self.write_raw(row.0, value);
     }
     /// `push` of every word of `words` (a bus with a write gate asks it once for the block).
     #[inline(always)]
@@ -339,19 +340,19 @@ pub trait Bus {
     /// The 0xBE reload trigger (an image-ID row write, regmap_v3.STROBE_PATH): `key` = RELOAD_KEY (or a slot's key)
     /// starts the reload, 0 ends the pulse.
     fn write_reload(&mut self, key: u16) {
-        self.write_raw(addr::IMAGE_ID, key)
+        self.write_raw(addr::IMAGE_ID, key);
     }
     /// A two-row value: low row, then high row (the order of every multi-row value); masked to its width. The two reads
     /// see one value because the block holds it: the stats rows change only at the `CMD_STATS_SNAP` strobe.
     fn read32(&mut self, row: Read32) -> u32 {
-        let low = self.read_raw(row.lo) as u32;
-        ((self.read_raw(row.hi) as u32) << 16 | low) & low_bits(row.width)
+        let low = u32::from(self.read_raw(row.lo));
+        (u32::from(self.read_raw(row.hi)) << 16 | low) & low_bits(row.width)
     }
     /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width.
     fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
         let mut value = 0u64;
         for (k, reg) in row.rows.into_iter().enumerate() {
-            value |= (self.read_raw(reg) as u64) << (16 * k);
+            value |= u64::from(self.read_raw(reg)) << (16 * k);
         }
         value & row.mask()
     }
@@ -360,14 +361,14 @@ pub trait Bus {
 /// A borrowed bus is a bus (generic helpers that take a `B: Bus` by value get `&mut bus`).
 impl<T: Bus> Bus for &mut T {
     fn write_raw(&mut self, reg: u8, value: u16) {
-        (**self).write_raw(reg, value)
+        (**self).write_raw(reg, value);
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
         (**self).read_raw(reg)
     }
     #[inline(always)]
     fn push_all(&mut self, row: Stream, words: impl Iterator<Item = u16>) {
-        (**self).push_all(row, words)
+        (**self).push_all(row, words);
     }
 }
 
@@ -425,6 +426,10 @@ mod tests {
 
     /// The generated N-row read, 3-word write, pairs, image kinds and SPI1 map.
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn wide_rows_pairs_and_constants() {
         let mut b = Log::default();
         GEN_PHASE.write(&mut b, 0x0001_2345_6789_ABCDu64);

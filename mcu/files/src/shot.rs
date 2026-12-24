@@ -81,7 +81,8 @@ impl ShotIo {
     pub(crate) fn unfinished(&self) -> Option<(fat::Partial, &'static str)> {
         let o = match &self.phase {
             Phase::Open(o)
-                if (!o.created as u32..FILE_CLUSTERS).contains(&self.shot.clusters_written()) =>
+                if (u32::from(!o.created)..FILE_CLUSTERS)
+                    .contains(&self.shot.clusters_written()) =>
             {
                 o
             }

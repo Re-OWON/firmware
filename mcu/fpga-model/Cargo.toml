@@ -10,3 +10,6 @@ regs = { path = "../regs" }
 
 [dev-dependencies]
 recorded = { path = "../testdata/recorded" }
+
+[lints]
+workspace = true

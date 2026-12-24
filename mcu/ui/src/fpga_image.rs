@@ -127,6 +127,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::assertions_on_constants,
+        reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+    )]
     fn panel_stays_inside_its_area_and_the_text_fits() {
         let kind = ImageNote { id: 0x53C4, map_rev: 0x0200, kind: Some(0xFFFF), ..MISMATCH };
         for n in [
@@ -149,7 +153,7 @@ mod tests {
                         PANEL.contains(x as i32, y as i32) || f.get(x, y) == Code::KEY,
                         "pixel {x},{y} outside the panel"
                     );
-                    ink += (f.get(x, y) == palette::RED) as u32;
+                    ink += u32::from(f.get(x, y) == palette::RED);
                 }
             }
             assert!(ink > 100, "title + border drawn");

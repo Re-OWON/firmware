@@ -18,7 +18,7 @@ use fpgamap::hold::Hold;
 pub const NAME: &str = "BODE.CSV";
 /// Bytes of one line (the header and the point lines).
 pub const ROW: usize = 32;
-const _: () = assert!(SECTOR as usize % ROW == 0);
+const _: () = assert!((SECTOR as usize).is_multiple_of(ROW));
 const HEADER: &str = "Frequency_Hz,Gain_dB";
 
 /// The export: its head is the points exported (Sweep::done_points at the request).
@@ -39,7 +39,7 @@ fn point_line(out: &mut [u8], milli: u64, mdb: Option<i32>) {
         l.align_right(0, 12);
         l.write_str(",")?;
         if let Some(v) = mdb.filter(|&v| v != GAP) {
-            fixed(&mut l, v as i64, 3, 3)?;
+            fixed(&mut l, i64::from(v), 3, 3)?;
             l.align_right(13, 9);
         }
         Ok::<(), core::fmt::Error>(())

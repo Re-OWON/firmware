@@ -228,7 +228,7 @@ impl LogWriter {
         let r = drive.lend(|d, sector| self.append(d, sector));
         match self.deadline.settle(r, ms) {
             Ok(Ok(())) => {
-                self.written += self.pending_len as u32;
+                self.written += u32::from(self.pending_len);
                 self.pending_len = 0;
                 LogPass::Pending
             }
@@ -242,7 +242,7 @@ impl LogWriter {
             let mut written = self.written;
             if self.pending_len > 0 {
                 self.append(d, sector).map_err(|_| ())?;
-                written += self.pending_len as u32;
+                written += u32::from(self.pending_len);
             }
             let mut text = [0u8; 12];
             let name = fat::name83_text(&self.entry.name, &mut text);

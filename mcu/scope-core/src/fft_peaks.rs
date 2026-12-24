@@ -43,7 +43,7 @@ pub struct PeakTable {
 /// Centre of column `c` in the span `start_mhz..stop_mhz`.
 #[inline(never)] // one copy: the table rows and the FFT.CSV columns (files::fft_csv)
 pub fn centre(c: u16, start_mhz: u64, stop_mhz: u64) -> u64 {
-    start_mhz + (2 * c as u64 + 1) * (stop_mhz - start_mhz) / (2 * COLUMNS as u64)
+    start_mhz + (2 * u64::from(c) + 1) * (stop_mhz - start_mhz) / (2 * COLUMNS as u64)
 }
 
 impl PeakTable {
@@ -62,6 +62,10 @@ impl PeakTable {
     }
 
     /// Rows in use.
+    #[expect(
+        clippy::len_without_is_empty,
+        reason = "len is the number of rows in use of the fixed peak table; the table is never asked for emptiness, so an is_empty would be dead code in the image"
+    )]
     pub const fn len(&self) -> u8 {
         self.n
     }
@@ -159,10 +163,10 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         return out;
     }
     let (start_mhz, stop_mhz) = fft::range_milli_hz(f, rate_milli_sps);
-    let (start, span) = (fft::shown_start_bin(f) as u64, fft::span_bins(f) as u64);
+    let (start, span) = (u64::from(fft::shown_start_bin(f)), u64::from(fft::span_bins(f)));
     let dc = dc_bins(f.window) as u64;
     // first bin of column c (fft_mcu::fold_bins first_bin): columns holding a bin of the DC lobe are no peaks
-    let first_bin = |c: usize| start + (c as u64 * span + COLUMNS as u64 - 1) / COLUMNS as u64;
+    let first_bin = |c: usize| start + (c as u64 * span).div_ceil(COLUMNS as u64);
     let lvl = |c: usize| t.dbfs_code(c);
     let min_code = (0..COLUMNS).map(|c| t.code(c)).min().unwrap_or(0);
     let top = (0..COLUMNS).filter(|&c| first_bin(c) >= dc).filter_map(lvl).max();
@@ -173,8 +177,8 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         let Some(v) = lvl(c) else { return false };
         first_bin(c) >= dc
             && v >= floor
-            && (c == 0 || lvl(c - 1).map_or(true, |l| v > l))
-            && (c + 1 == COLUMNS || lvl(c + 1).map_or(true, |l| v >= l))
+            && (c == 0 || lvl(c - 1).is_none_or(|l| v > l))
+            && (c + 1 == COLUMNS || lvl(c + 1).is_none_or(|l| v >= l))
     };
     let mut cols = [usize::MAX; ROWS];
     for n in 0..ROWS {
@@ -188,8 +192,8 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         let mhz = match t.peak() {
             Some((bin, _))
                 if n == 0
-                    && bin as u64 >= start
-                    && (bin as u64 - start) * COLUMNS as u64 / span == c as u64 =>
+                    && u64::from(bin) >= start
+                    && (u64::from(bin) - start) * COLUMNS as u64 / span == c as u64 =>
             {
                 fft::bin_milli_hz(bin, rate_milli_sps, f.points())
             }

@@ -24,7 +24,7 @@ fn swept(points_opt: u8, stop_after: Option<u16>) -> (Sweep, Box<Hold>) {
         let (steps, gain) = if k == 10 {
             ([None, None], None)
         } else {
-            ([want, want], Some(if k < 10 { 500 } else { -(k as i32) * 100 }))
+            ([want, want], Some(if k < 10 { 500 } else { -i32::from(k) * 100 }))
         };
         if let Step::Point { point, .. } = sw.measured(steps, RATE_MILLI, gain) {
             for c in 0..point.cols {

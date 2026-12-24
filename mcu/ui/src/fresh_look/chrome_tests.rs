@@ -98,6 +98,10 @@ fn focus_fills_exactly_its_cell() {
 /// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
 #[test]
+#[expect(
+    clippy::manual_checked_ops,
+    reason = "the test mirrors the production branch on a zero divisor to compute the expected value; checked_div would restate the code under test with the same operation"
+)]
 fn slot_fit_records_overflows() {
     use crate::face::T2;
     use crate::main_screen::{chrome3, look_eng4, timebase_text};
@@ -167,7 +171,7 @@ fn slot_fit_records_overflows() {
         let _ = chrome3(&mut t, v, exp, unit);
         String::from(t.as_str())
     };
-    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| v as u64).collect();
+    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     // scale: the probe-tip V/div (1X, 10X)
     for &v in &vdivs {
         for p in [1u64, 10] {
@@ -185,7 +189,7 @@ fn slot_fit_records_overflows() {
     }
     // sample rate: every used rate divider (the interleave index at twice the clock rate)
     for i in 0..fpgamap::acq::RATE_DIV.len() {
-        let div = fpgamap::acq::RATE_DIV[i] as u64;
+        let div = u64::from(fpgamap::acq::RATE_DIV[i]);
         if div != 0 {
             let per_clk = if i as u8 == fpgamap::acq::RATE_INTERLEAVE { 2 } else { 1 };
             let mut t = Text24::new();
@@ -420,6 +424,10 @@ fn zero_marker_tag_ink_inside_the_tab() {
 /// prefix + unit in the S face on the same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV").
 /// The "Auto" ink in the 2..=41 state pill has as many blank columns left as right.
 #[test]
+#[expect(
+    clippy::type_complexity,
+    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+)]
 fn fresh_chrome_unit_rule() {
     use crate::main_screen::{LiveText, MainView, Pill, TextBlocks, draw, live};
     let mut inp = marker_input([0, 0], 0, 25);
@@ -512,7 +520,7 @@ fn fresh_chrome_unit_rule() {
                     white(&reference),
                     "{text:?} unit pixel ({x}, {y}) is not the S face"
                 );
-                ink += white(&reference) as usize;
+                ink += usize::from(white(&reference));
                 m_differs |= white(&as_m) != white(&reference);
             }
         }
@@ -523,7 +531,7 @@ fn fresh_chrome_unit_rule() {
     }
     // "Auto" in the TRIG pill (GREEN fill, cols 2..=41): blank pill columns left and right of the ink are equal (8 / 8 with the H1 S face)
     let img = image(|b| {
-        draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::REFERENCE_VIEW })
+        draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::REFERENCE_VIEW });
     });
     let ink: std::vec::Vec<i32> = (2..=41)
         .filter(|&x| (3..=15).any(|y| img.get(x as usize, y as usize) != carbon::GREEN))
@@ -577,7 +585,7 @@ fn power_icons_rect_covers_every_power_state() {
                     power: PowerShown { external, battery_bars, low_battery_warn, ..base.power },
                     ..base
                 },
-            )
+            );
         })
     };
     let imgs = [at(false, 0, false), at(true, 4, false), at(true, 2, false), at(false, 1, true)];
@@ -619,7 +627,7 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
         7,
         "right margin like the channel cells (icon at x0+64)"
     );
-    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| v as u64).collect();
+    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     let (mut min_gap, mut widest_split, mut whole_s_texts) = (i32::MAX, 0, 0);
     for &v in &vdivs {
         for p in [1i64, 10] {
@@ -691,7 +699,7 @@ fn zero_tag_ink(v: crate::main_screen::MainView<'static>, k: usize) -> usize {
     let mut ink = 0;
     for x in 0..=9usize {
         for y in ROW_MIN as usize..=ROW_MAX as usize {
-            ink += (img.get(x, y) != reference.get(x, y)) as usize;
+            ink += usize::from(img.get(x, y) != reference.get(x, y));
         }
     }
     ink
@@ -722,7 +730,7 @@ fn near_zero_markers_stack_both_tabs() {
             let v = zero_pair_view(a, b, tag2, [true, true]);
             let img = image(|f| draw(f, &v));
             let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
-            for x in 0..crate::WIDTH as usize {
+            for x in 0..crate::WIDTH {
                 for y in ROW_MIN as usize..=ROW_MAX as usize {
                     if img.get(x, y) != none.get(x, y) {
                         assert!(
@@ -779,7 +787,7 @@ fn distant_zero_markers_unchanged() {
             let two = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, true])));
             let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
             for x in 0..=9usize {
-                for y in 0..crate::HEIGHT as usize {
+                for y in 0..crate::HEIGHT {
                     let today =
                         if two.get(x, y) != none.get(x, y) { two.get(x, y) } else { one.get(x, y) };
                     assert_eq!(both.get(x, y), today, "rows {a},{b} tag {tag2:?}: col {x} row {y}");

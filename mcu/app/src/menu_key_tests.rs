@@ -42,7 +42,7 @@ impl Menu {
     }
 
     fn set(&mut self, s: Setting, v: u8) {
-        self.user.set(s, v)
+        self.user.set(s, v);
     }
 
     fn values(&self) -> [u8; SETTINGS] {
@@ -50,7 +50,7 @@ impl Menu {
     }
 
     fn set_values(&mut self, values: &[u8; SETTINGS]) {
-        load_values(&mut self.user, values)
+        load_values(&mut self.user, values);
     }
 
     fn focus(&self) -> crate::controls::Focus {
@@ -76,8 +76,8 @@ fn second_channel_at_64k_stores_32k() {
         let ev = m.key(Key::F1, 10); // Switch: Off -> On, then On -> Off
         m.key(Key::Ch2, 20);
         assert!(matches!(ev, Event::Set(Setting::Ch2Switch, _)), "{ev:?}");
-        let restarts = apply_menu(&mut s, &choices(&m.values()), NO_MEANS) as u32
-            + apply_menu(&mut s, &choices(&m.values()), NO_MEANS) as u32;
+        let restarts = u32::from(apply_menu(&mut s, &choices(&m.values()), NO_MEANS))
+            + u32::from(apply_menu(&mut s, &choices(&m.values()), NO_MEANS));
         assert_eq!(restarts, 1, "one restart per change");
         depths.push(s.depth);
     }

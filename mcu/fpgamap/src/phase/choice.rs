@@ -62,7 +62,7 @@ pub const SCAN_KICK_POLLS: u32 = 100_000;
 /// `settle 20 budget void 46 ms 1581`), so the stored phase stayed unchecked.
 /// Centring: CENTRE_RECORDS_MAX (96) records. Cold records cost up to ~2_200 polls each (150_000 polls spent by
 /// >= 69 / >= 81 records; warm ~720 polls, PHASE LOG? 8.4 ms apart), the first after the scan setup up to ~54_000
-/// (forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 = 211_200 -> 2.2 s.
+/// > (forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 = 211_200 -> 2.2 s.
 pub const CHECK_CENTRE_BUDGET_POLLS: u32 = 250_000;
 /// Settle + 3 judged phases: 26..47 records when settled (~0.7 s cold); 1.5 s. Out of budget = Unproven = the stored
 /// phase is kept, so a RELOAD does not block for the post-RELOAD settle tail.
@@ -331,13 +331,17 @@ impl Choice {
         let mut run = Some(run);
         let mut result = None;
         self.traced_dyn(bus, env, &mut |bus, wait, cx| {
-            result = Some((run.take().unwrap())(bus, wait, cx))
+            result = Some((run.take().unwrap())(bus, wait, cx));
         });
         result.unwrap()
     }
 
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
+    )]
     fn traced_dyn<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -352,7 +356,7 @@ impl Choice {
         let mut wait = || {
             host.poll();
             polls = polls.wrapping_add(1);
-            if polls % SCAN_KICK_POLLS == 0 {
+            if polls.is_multiple_of(SCAN_KICK_POLLS) {
                 kick();
             }
         };

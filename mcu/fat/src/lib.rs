@@ -6,6 +6,7 @@
 //! --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from dosfstools and `mcopy`
 //! from mtools). Geometry, scope and power-loss notes: below the attributes.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 // Geometry of the device's drive, kept as the original firmware formats it so a host sees the same
 // volume (4096-byte sectors, read from SPI0 flash dumps): MBR, partition 0 at LBA 63 (0x3F000, LBA
@@ -217,7 +218,7 @@ pub fn name83(s: &str) -> Option<[u8; 11]> {
 }
 
 fn le16(b: &[u8], o: usize) -> u32 {
-    u16::from_le_bytes([b[o], b[o + 1]]) as u32
+    u32::from(u16::from_le_bytes([b[o], b[o + 1]]))
 }
 
 /// FAT12 entry `c` of a FAT sector image.
@@ -267,9 +268,9 @@ impl Volume {
 
     fn from_bpb<E>(b: &[u8], base: u32) -> Result<Volume, Error<E>> {
         let bps = le16(b, 11);
-        let spc = b[13] as u32;
+        let spc = u32::from(b[13]);
         let reserved = le16(b, 14);
-        let fats = b[16] as u32;
+        let fats = u32::from(b[16]);
         let root_entries = le16(b, 17);
         let total = match le16(b, 19) {
             0 => u32::from_le_bytes([b[32], b[33], b[34], b[35]]),
@@ -319,11 +320,11 @@ impl Volume {
     }
 
     pub(crate) fn cluster_bytes(&self) -> u32 {
-        self.cluster_sectors as u32 * SECTOR as u32
+        u32::from(self.cluster_sectors) * SECTOR as u32
     }
 
     fn cluster_addr(&self, c: u16) -> u32 {
-        self.data + (c as u32 - 2) * self.cluster_bytes()
+        self.data + (u32::from(c) - 2) * self.cluster_bytes()
     }
 
     /// The clusters a file of `len` bytes takes.
@@ -332,13 +333,13 @@ impl Volume {
     }
 
     fn valid_cluster(&self, c: u16) -> bool {
-        c >= 2 && (c as u32) < self.clusters + 2
+        c >= 2 && u32::from(c) < self.clusters + 2
     }
 
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fat_next<D: Disk>(&self, disk: &mut D, c: u16) -> Result<u16, Error<D::Error>> {
         let mut b = [0u8; 2];
-        disk.read(self.fat + c as u32 * 3 / 2, &mut b)?;
+        disk.read(self.fat + u32::from(c) * 3 / 2, &mut b)?;
         let v = u16::from_le_bytes(b);
         Ok(if c & 1 == 1 { v >> 4 } else { v & 0xFFF })
     }
@@ -643,7 +644,7 @@ impl Volume {
         // Walk back over this file's long-name entries: the root is one contiguous area, a directory ends at its cluster.
         let mut first = e.at;
         while first > self.root
-            && (first < self.data || (first - self.data) % self.cluster_bytes() != 0)
+            && (first < self.data || !(first - self.data).is_multiple_of(self.cluster_bytes()))
         {
             let mut b = [0u8; ENTRY];
             disk.read(first - ENTRY as u32, &mut b)?;
@@ -682,7 +683,7 @@ impl Volume {
         disk.read(self.fat, buf)?;
         let mut c = first;
         for _ in 0..self.clusters {
-            if c < 2 || c as u32 >= self.clusters + 2 {
+            if c < 2 || u32::from(c) >= self.clusters + 2 {
                 break;
             }
             let next = fat12_get(buf, c);
@@ -857,7 +858,7 @@ impl Volume {
                 run = 0;
             }
         }
-        Ok((best.0, best.1 * self.cluster_sectors as u32))
+        Ok((best.0, best.1 * u32::from(self.cluster_sectors)))
     }
 
     /// Create the file of a data log in `parent`: min(largest free run, `max_blocks`) blocks of 4096 bytes in

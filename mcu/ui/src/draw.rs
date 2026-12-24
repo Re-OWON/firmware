@@ -150,7 +150,7 @@ mod fresh_view_tests {
     #[test]
     fn slot_cell_fills_the_slot_and_ends_the_value_there() {
         let img = crate::tests::image(|f| {
-            slot_cell(f, "F:1.000kHz", 20, 110, 100, palette::CH1, palette::PANEL)
+            slot_cell(f, "F:1.000kHz", 20, 110, 100, palette::CH1, palette::PANEL);
         });
         only_inside(&img, palette::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
         only_inside(&img, palette::PANEL, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
@@ -246,7 +246,7 @@ mod fresh_view_tests {
         );
         for focused in [false, true] {
             let img = crate::tests::image(|f| {
-                cursor::draw_stacked(f, &c, Kind::Time, &sc, 2, focused, None)
+                cursor::draw_stacked(f, &c, Kind::Time, &sc, 2, focused, None);
             });
             let right = cursor::readout_dodges(&c, Kind::Time, &sc, 2);
             let a = cursor::readout_area(&c, Kind::Time, &sc, right, None).unwrap();

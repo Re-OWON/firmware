@@ -19,3 +19,6 @@ recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
 # the span port model for the compose test of the uploaded trace
 fpgamap = { path = "../fpgamap", features = ["span-port-model", "host-collect"] }
+
+[lints]
+workspace = true

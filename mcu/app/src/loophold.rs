@@ -69,7 +69,7 @@ impl RunGaps {
         if let Some(e) = self.end_ms {
             let gap = ms.wrapping_sub(e);
             self.max_ms = self.max_ms.max(gap);
-            self.long += (gap > long_ms) as u32;
+            self.long += u32::from(gap > long_ms);
         }
         self.end_ms = Some(ms);
     }

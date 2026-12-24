@@ -129,14 +129,15 @@ impl Cursors {
 
     /// Line values in base units (Time: ps from the trigger; Volt: uV from the channel's zero level), A then B.
     pub fn values(&self, kind: Kind, s: &Scale) -> Option<[i64; 2]> {
-        let px = PX_PER_DIV as i64;
+        let px = i64::from(PX_PER_DIV);
         match kind {
             Kind::None => None,
-            Kind::Time => {
-                Some(self.cols.map(|c| (c as i64 - s.trig_col).saturating_mul(s.tb_ps as i64) / px))
-            }
+            Kind::Time => Some(
+                self.cols.map(|c| (i64::from(c) - s.trig_col).saturating_mul(s.tb_ps as i64) / px),
+            ),
             Kind::Volt(ch) => Some(
-                self.rows.map(|r| (s.zero_row[ch & 1] - r) as i64 * s.vdiv_uv[ch & 1] as i64 / px),
+                self.rows
+                    .map(|r| i64::from(s.zero_row[ch & 1] - r) * s.vdiv_uv[ch & 1] as i64 / px),
             ),
         }
     }
@@ -174,7 +175,7 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
         _ => ([LINE_LABELS[0], LINE_LABELS[1], DELTA_V], -6, "V"),
     };
     for (i, v) in [a, b, d].into_iter().enumerate() {
-        let _ = out[i].write_str(names[i]).and_then(|_| eng(&mut out[i], v, exp, unit));
+        let _ = out[i].write_str(names[i]).and_then(|()| eng(&mut out[i], v, exp, unit));
     }
     if kind == Kind::Time {
         let _ = out[3].write_str(INV_DELTA_T);
@@ -215,7 +216,7 @@ pub(crate) fn readout_top(c: &Cursors, kind: Kind, h: i32) -> i32 {
     let clear = |y0: i32| {
         c.rows.iter().all(|&p| y0 + h - 1 < p - LINE_CLEAR_ROWS || y0 > p + LINE_CLEAR_ROWS)
     };
-    let inside = |y0: i32| y0 >= top && y0 + h - 1 <= ROW_MAX - 1;
+    let inside = |y0: i32| y0 >= top && y0 + h - 1 < ROW_MAX;
     let below = |i: usize| c.rows[i] + LINE_CLEAR_ROWS + 1;
     let above = |i: usize| c.rows[i] - LINE_CLEAR_ROWS - h;
     [top, ROW_MAX - h, below(0), below(1), above(0), above(1)]
@@ -325,9 +326,9 @@ pub fn draw_stacked(
         } else {
             for q in (lo..=hi).filter(|&q| q & 3 < 2) {
                 if time {
-                    f.set(p as usize, q as usize, code)
+                    f.set(p as usize, q as usize, code);
                 } else {
-                    f.set(q as usize, p as usize, code)
+                    f.set(q as usize, p as usize, code);
                 }
             }
         }
@@ -490,7 +491,7 @@ pub(crate) mod tests {
         let c = Cursors::default();
         let scale = Scale {
             tb_ps: 1,
-            trig_col: COL_CENTRE as i64,
+            trig_col: i64::from(COL_CENTRE),
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false, true],
@@ -509,7 +510,7 @@ pub(crate) mod tests {
         let c = Cursors::default();
         let scale = Scale {
             tb_ps: 1_000_000_000,
-            trig_col: COL_CENTRE as i64,
+            trig_col: i64::from(COL_CENTRE),
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false; 2],
@@ -558,6 +559,10 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn a_fast_step_stops_at_the_range_end_and_ab_keeps_its_distance() {
         let mut c = Cursors::default();
         c.cols = [COL_MAX - 10, COL_MAX - 3];
@@ -574,7 +579,7 @@ pub(crate) mod tests {
     fn scale() -> Scale {
         Scale {
             tb_ps: 1_000_000_000,
-            trig_col: COL_CENTRE as i64,
+            trig_col: i64::from(COL_CENTRE),
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false; 2],
@@ -776,7 +781,7 @@ pub(crate) mod tests {
                     }
                     for active in [0u8, 1, 2] {
                         let img = crate::tests::image(|b| {
-                            draw_stacked(b, &c, Kind::Volt(0), &scale(), active, true, None)
+                            draw_stacked(b, &c, Kind::Volt(0), &scale(), active, true, None);
                         });
                         for (i, p) in c.rows.into_iter().enumerate() {
                             let look = line_look(&img, Kind::Volt(0), p);

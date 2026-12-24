@@ -41,7 +41,7 @@ impl fpga_model::Behaviour for Glass {
     fn read(&mut self, reg: u8, _: &fpga_model::Written) -> Option<u16> {
         if reg == SHOT_READY {
             self.ready_reads += 1;
-            return Some((self.ready_reads > 1) as u16);
+            return Some(u16::from(self.ready_reads > 1));
         }
         (reg == SHOT_FIFO).then(|| {
             self.popped += 1;

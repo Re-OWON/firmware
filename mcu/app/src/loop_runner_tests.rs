@@ -251,7 +251,7 @@ fn every_run_of_an_fft_view_carries_the_take() {
                 l.started(ms, Ok(!may_keep));
                 run = Some((0, !may_keep));
                 starts += 1;
-                carriers += !may_keep as u32;
+                carriers += u32::from(!may_keep);
             }
             // a run is active: the fw's read-out claim refuses the start
             LoopAction::Start { .. } => {}
@@ -293,6 +293,10 @@ fn compute_pending_does_not_hold_the_start() {
 /// `compute_in_wait`: only with a compute pending, the run at a READY wait, no compute step yet in this pass and at
 /// most WAIT_COMPUTE_US of shadow time so far.
 #[test]
+#[expect(
+    clippy::assertions_on_constants,
+    reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
+)]
 fn compute_in_wait_truth_table() {
     use crate::shadow_loop::{WAIT_COMPUTE_US, compute_in_wait};
     use fpgamap::shadow::{DEFER_TAG, TAKE_TAG};
@@ -348,7 +352,7 @@ fn compute_in_ready_waits_shortens_the_cycle() {
             let pass_t0 = t;
             let pop_waits = left > 0 && take == 2 && ready_at.is_none() && work == WORK_US[2];
             // Shadow::compute_pending: not the publish step of the carrier's own take before its Done
-            let pending = |left: u32, own: bool| left > own as u32;
+            let pending = |left: u32, own: bool| left > u32::from(own);
             let mut tag = 3;
             if l.begin(true, true, 2, pending(left, own), !pop_waits, run_us, 4_500) {
                 (t, left, tag, run_us) = (t + STEP_US, left - 1, fpgamap::shadow::DEFER_TAG, 0);
@@ -389,7 +393,8 @@ fn compute_in_ready_waits_shortens_the_cycle() {
             {
                 (t, left, run_us) = (t + STEP_US, left - 1, 0);
                 if dones >= 1 {
-                    (wait_steps, wait4_steps) = (wait_steps + 1, wait4_steps + (take == 3) as u32);
+                    (wait_steps, wait4_steps) =
+                        (wait_steps + 1, wait4_steps + u32::from(take == 3));
                 }
             }
             max_pass = max_pass.max(t - pass_t0);
@@ -403,15 +408,15 @@ fn compute_in_ready_waits_shortens_the_cycle() {
             cycle_us(true, false, period),
             cycle_us(true, true, period),
         );
-        let rate = |c: u32| 1e6 / c as f64;
+        let rate = |c: u32| 1e6 / f64::from(c);
         std::eprintln!(
             "8K cycle model T={:.1} ms: own passes {:.2} ms ({:.1} FFT/s), 3 READY waits {:.2} ms ({:.1} FFT/s, {n3} steps / 20 cycles), 4 READY waits {:.2} ms ({:.1} FFT/s, {n4} steps / 20 cycles, {in4_early} in the measure-1 wait)",
-            period as f64 / 1e3,
-            own as f64 / 1e3,
+            f64::from(period) / 1e3,
+            f64::from(own) / 1e3,
             rate(own),
-            waits as f64 / 1e3,
+            f64::from(waits) / 1e3,
             rate(waits),
-            waits4 as f64 / 1e3,
+            f64::from(waits4) / 1e3,
             rate(waits4)
         );
         assert_eq!(in4, 0, "a compute step in the measure-1 wait without the early load");
@@ -672,11 +677,11 @@ fn step_stats_record() {
 #[test]
 fn step_mean_past_u32_sum() {
     let mut s = StepStats::new();
-    s.step_sum_us[9] = u32::MAX as u64;
+    s.step_sum_us[9] = u64::from(u32::MAX);
     s.step_n[9] = 4_000_000;
     s.record(9, 1_000);
-    assert_eq!(s.step_sum_us[9], u32::MAX as u64 + 1_000);
-    assert_eq!(s.mean_us(9), ((u32::MAX as u64 + 1_000) / 4_000_001) as u32);
+    assert_eq!(s.step_sum_us[9], u64::from(u32::MAX) + 1_000);
+    assert_eq!(s.mean_us(9), ((u64::from(u32::MAX) + 1_000) / 4_000_001) as u32);
 }
 
 /// run-rate: the busy part of an idle 500 us/div 4K AUTO run (READY.. Done, step means of LOOP SUMS? / NS?
@@ -992,10 +997,10 @@ fn k16_loop_time_model_record_period() {
         };
         let mut p = Plan::new(c).unwrap();
         let lanes = [p.measured(Lane::Ch1), p.measured(Lane::Ch2)];
-        let deferred = p.deferred_read().map_or(0, |_| fpgamap::take::FFT_COMPUTE_STEPS as u32);
+        let deferred = p.deferred_read().map_or(0, |_| u32::from(fpgamap::take::FFT_COMPUTE_STEPS));
         let mut inline = 0;
         while p.current() != Step::Done {
-            inline += matches!(p.current(), Step::Compute { .. }) as u32;
+            inline += u32::from(matches!(p.current(), Step::Compute { .. }));
             p.done();
         }
         let meas = if lanes.iter().any(|&l| l) { MEAS_US } else { 0 };
@@ -1023,8 +1028,8 @@ fn k16_loop_time_model_record_period() {
             runs += 1;
             let periods = ((t - t0) as f32 / P_US as f32).round() as u32;
             let measured = lanes.iter().any(|&l| l);
-            plain3 += (!measured && periods == 3) as u32;
-            meas5 += (measured && periods == 5) as u32;
+            plain3 += u32::from(!measured && periods == 3);
+            meas5 += u32::from(measured && periods == 5);
             for l in 0..2 {
                 if lanes[l] {
                     renewed[l] = Some(t / 1000);

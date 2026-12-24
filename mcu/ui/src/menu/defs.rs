@@ -1286,7 +1286,7 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
             TrigKind::from_index(values[Setting::TriggerType as usize]).banded()
         }
         // TRIG page 5 "Serial" (Mode Serial only); its items follow the protocol (`serial_page`).
-        Item::Sub { menu, .. } if core::ptr::eq(menu, &TRIG_SERIAL) => {
+        Item::Sub { menu, .. } if core::ptr::eq(menu, &raw const TRIG_SERIAL) => {
             TrigKind::from_index(values[Setting::TriggerType as usize]) == TrigKind::Serial
         }
         _ => true,
@@ -1296,9 +1296,13 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
 /// The four slots of `page` of `def` as the bar shows and the F keys act (a hidden item draws as Empty;
 /// the page re-packs, so the shown items follow each other from F1 with no empty F-key between them). Empty
 /// slots of the static page go to the end; the page switch stays on F4.
+#[expect(
+    clippy::explicit_counter_loop,
+    reason = "n counts only the items kept by the filter and indexes the fixed four-item output; enumerate would count the skipped ones too"
+)]
 pub fn shown_page(def: &MenuDef, page: u8, values: &[u8; SETTINGS]) -> [Item; 4] {
     let src = &def.pages[page as usize];
-    if core::ptr::eq(def, &SAVE_GEN) {
+    if core::ptr::eq(def, &raw const SAVE_GEN) {
         return *src; // the hidden items keep F3 / F4 where the scope Save menu has File
     }
     let mut out = [Item::Empty; 4];
@@ -1334,7 +1338,7 @@ pub const LOG_STOP: Item =
 /// `shown_page` of the user's state: also the settings that are not `Setting` values (Hold = Mask puts
 /// "On fail" in F1 of HOR page 2, in place of Hor Center, which is not shown meanwhile).
 pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
-    if core::ptr::eq(def, &TRIG_SERIAL) {
+    if core::ptr::eq(def, &raw const TRIG_SERIAL) {
         return serial_page(page, u);
     }
     let mut out = shown_page(def, page, &u.values());
@@ -1357,7 +1361,11 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
         }
     }
     // System page 2: F3 = Restore while TABLE.BIN differs or is missing
-    if u.table_restore() && core::ptr::eq(def, &SYSTEM) && page == 1 && out[2] == Item::Empty {
+    if u.table_restore()
+        && core::ptr::eq(def, &raw const SYSTEM)
+        && page == 1
+        && out[2] == Item::Empty
+    {
         out[2] = TABLE_RESTORE;
     }
     // Bode (page 2): F1 = Go, Stop while the sweep runs
@@ -1370,6 +1378,10 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
 /// A TRIG > Serial page as shown: ID Std/Ext = CAN; R/W (in ID's slot) =
 /// I2C; Data = CAN / UART / I2C; Digit 7..3 = CAN Ext; Digit 2 = CAN; Data hi / lo =
 /// Data On and shown. Re-packed from F1, F4 = Next.
+#[expect(
+    clippy::match_same_arms,
+    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
+)]
 fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {
     use fpgamap::decode_menu::Protocol as P;
     let p = fpgamap::decode_menu::protocol(u.decode());

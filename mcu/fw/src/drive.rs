@@ -160,7 +160,7 @@ impl files::Lend for Drive<'_, '_> {
         Drive::lend(self, f)
     }
     fn medium_changed(&mut self) {
-        Drive::medium_changed(self)
+        Drive::medium_changed(self);
     }
 }
 

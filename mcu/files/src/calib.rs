@@ -17,7 +17,10 @@ pub struct CalibIo {
 pub type CalibText = (&'static str, &'static str);
 
 impl CalibIo {
-    #[allow(clippy::new_without_default)]
+    #[expect(
+        clippy::new_without_default,
+        reason = "the constructor is const and the value is built once into a static; no caller needs Default, and the impl would be dead code in the image"
+    )]
     pub const fn new() -> CalibIo {
         CalibIo { refused: None, table: table::State::NoVolume }
     }
