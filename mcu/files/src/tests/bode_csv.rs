@@ -72,6 +72,52 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     }
 }
 
+/// The whole BODE.CSV of a sweep stopped after 6 points: a gap is an empty gain field, the gains outside the plot's
+/// range (-60 .. +20 dB) and on its bottom are written as measured; the plot shows them at its edges, the gap at the bottom.
+#[test]
+fn every_measured_gain_is_written_and_only_a_gap_is_empty() {
+    let gains = [Some(-60_000), Some(-73_250), None, Some(34_125), Some(20_000), Some(-59_999)];
+    let mut hold = Box::new(Hold::new());
+    hold.set_trend_owner(true);
+    let mut sw = Sweep::new();
+    sw.start([1, 2, 0], 0).unwrap(); // 100 Hz .. 100 kHz, 50 points
+    for gain in gains {
+        let want = Some(bode::step_of(sw.point_uhz(), RATE_MILLI));
+        let steps = if gain.is_some() { [want, want] } else { [None, None] };
+        let point = (0..bode::GIVE_UP).find_map(|_| match sw.measured(steps, RATE_MILLI, gain) {
+            Step::Point { point, .. } => Some(point),
+            Step::Wait => None,
+        });
+        let point = point.expect("a point or a gap");
+        for c in 0..point.cols {
+            hold.trend_push(TREND_KIND, point.value, point.first && c == 0);
+        }
+    }
+    hold.set_trend_range(Some(bode::PLOT_MDB));
+    sw.stop();
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&sw, &hold, 0).is_none());
+    assert_eq!(export(&mut io, &mut d, &sw, &hold, 1).note, FileResult::Saved);
+    // 30 columns and CRLF a line; Hz = 100 x 1000^(k / 49), cut to mHz
+    let want = "\
+Frequency_Hz,Gain_dB          \r
+     100.000,  -60.000        \r
+     115.139,  -73.250        \r
+     132.571,                 \r
+     152.641,   34.125        \r
+     175.751,   20.000        \r
+     202.358,  -59.999        \r
+";
+    assert_eq!(std::str::from_utf8(&file(&mut d, NAME).unwrap()).unwrap(), want);
+    // the plot: 6 columns a point, the rows of the gains clamped to the plot's range
+    let mut lane = [fpgamap::spans::Span { top: 0, bottom: 0 }; fpgamap::spans::SPAN_COLS];
+    hold.draw_trend(&mut lane);
+    let first = lane.len() - 6 * gains.len();
+    let rows: Vec<i8> = (0..gains.len()).map(|k| lane[first + 6 * k + 1].top).collect();
+    assert_eq!(rows, [-90, -90, -90, 90, 90, -90]);
+}
+
 /// A stopped sweep exports the points it has; 300 points = 301 lines (several clusters); no sweep / a running one /
 /// a new Go during the export end with "No data"; a second request while it runs is "Busy".
 #[test]

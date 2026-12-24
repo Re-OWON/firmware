@@ -4,14 +4,14 @@
 //! Every line is exactly `ROW` bytes (right-padded with spaces before the CRLF, so a reader's number parse trims them):
 //! the file length is known before the first cluster (`Source::len`) and one cluster holds `LINES` lines. The gains are
 //! read from the Trend ring (hold::Hold::trend_points, oldest first; point k is the word k x `Sweep::cols`, every point
-//! fills that many columns) at each cluster, 0 B of copy. A gap point (the plot's bottom value, bode::PLOT_MDB.0: no
-//! tone found; a true gain at or below -60 dB reads the same, the plot clamps both) is a line with an empty gain field.
+//! fills that many columns) at each cluster, 0 B of copy. A gap point (bode::GAP: no tone found) is a line with an
+//! empty gain field; every measured gain is written, also one outside the plot's range.
 //! A new Go during the export (the ring is rewritten), a released plot, or `fpgamap::csv::SAVE_DEADLINE_MS` ends the
 //! save early (file removed, note).
 use crate::export::{step, Export, Line, Rows};
 use crate::{FileResult, Lend, Outcome, SECTOR};
 use core::fmt::Write;
-use fpgamap::bode::{Sweep, PLOT_MDB};
+use fpgamap::bode::{Sweep, GAP};
 use fpgamap::csv::fixed;
 use fpgamap::hold::Hold;
 
@@ -31,14 +31,14 @@ impl Default for BodeCsvIo {
 }
 
 /// The line of point `k`: `milli` = its frequency (mHz), `mdb` = its ring value (None = no point in the ring). Hz
-/// right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `-0.500` .. `-59.999`, ` 20.000`.
+/// right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `   -0.500`, ` -120.250`; empty for GAP.
 fn point_line(out: &mut [u8], milli: u64, mdb: Option<i32>) {
     let mut l = Line::new(ROW);
     let _ = (|| {
         fixed(&mut l, milli as i64, 3, 3)?;
         l.align_right(0, 12);
         l.write_str(",")?;
-        if let Some(v) = mdb.filter(|&v| v > PLOT_MDB.0) {
+        if let Some(v) = mdb.filter(|&v| v != GAP) {
             fixed(&mut l, v as i64, 3, 3)?;
             l.align_right(13, 9);
         }

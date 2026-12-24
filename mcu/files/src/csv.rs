@@ -1,9 +1,10 @@
 //! Save -> File -> Wave csv: WAVE<n>.CSV in the drive root (names wave1..8, kept compatible with
 //! the original firmware), text = fpgamap::csv of one read-out record of the source channel. Two
 //! paths, one text format (fpgamap::csv::Csv): whole record (depth K32 / K64, record held and
-//! taken: every written sample of the source lane, 32768 / 65536 rows, PEAK one per pair; a cut
-//! deep / held roll record its written part; streamed by fpgamap::csv::RecordExport) and display
-//! window (every other save: <= WIN_MAX read-out points). The steps follow the imports.
+//! taken: every written sample of the source lane, 32768 / 65536 rows; a cut deep / held roll record
+//! its written part; streamed by fpgamap::csv::RecordExport) and display window (every other save:
+//! <= WIN_MAX read-out points). A Peak-detect record gives two rows per (min, max) pair in both
+//! paths: the minimum, then the maximum half the pair's time later. The steps follow the imports.
 
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
 use fat::Sector;
@@ -62,7 +63,7 @@ pub struct CsvIo {
     /// The acquisition setup the header and `rows` come from (another setup before READY = 'No
     /// data').
     setup: Option<Setup>,
-    /// Points / rows of the read-out window (zip: the record holds (max, min) pairs, one row per pair).
+    /// Points / rows of the read-out window (zip: the points are (max, min) pairs; one row per pair, two with Peak detect).
     rows: fpgamap::csv::WindowRows,
     /// The display window of this save (start::display_window) and whether it is roll: the window a partly written
     /// record is read through (stale part: fpgamap::csv::WindowRows::mask), and the one the take writes.
@@ -131,7 +132,7 @@ impl CsvIo {
             taken_ms: 0,
             claim: None,
             setup: None,
-            rows: fpgamap::csv::WindowRows { n: 0, zip: false, rows: 0, interval_ps: 0 },
+            rows: fpgamap::csv::WindowRows { n: 0, zip: false, peak: false, rows: 0, interval_ps: 0 },
             mask_window: None,
             at: fpgamap::window::Place { zero: 0, single: false },
             csv,
@@ -220,7 +221,7 @@ impl CsvIo {
         self.record = (matches!(acq.depth, fpgamap::acq::Depth::K32 | fpgamap::acq::Depth::K64) && held)
             .then(|| RecordExport::new(&acq, roll, ch));
         if self.record.is_some() {
-            self.csv.interval_ps = fpgamap::csv::record_interval_ps(&acq); // one row = one sample (PEAK: one pair)
+            self.csv.interval_ps = fpgamap::csv::record_interval_ps(&acq); // one row = one sample (PEAK: the minimum or maximum of a pair)
         }
         // a triggered hold with no record (FPGA stopped, no DONE record): 'No data' at once, no take and no READY
         // deadline; a held roll record (scan = roll of the setup, as start.rs writes SCAN) is taken
@@ -383,8 +384,13 @@ impl CsvIo {
             k += 1;
         });
         fpgamap::window::release(&mut *fpga);
-        if self.rows.zip {
-            // Zip = (max, min) per group; one row per group = the pair's mean (rounded half up).
+        if self.rows.peak {
+            // Zip = (max, min) per group; the rows are (min, max), as a whole PEAK record holds them.
+            for pair in s[..self.rows.rows].chunks_exact_mut(2) {
+                pair.swap(0, 1);
+            }
+        } else if self.rows.zip {
+            // one row per group = the pair's mean (rounded half up).
             for i in 0..self.rows.rows {
                 s[i] = ((s[2 * i] as i16 + s[2 * i + 1] as i16 + 1).div_euclid(2)) as i8;
             }

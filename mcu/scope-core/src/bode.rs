@@ -8,6 +8,8 @@
 //! point's phase step at the record's rate: a record of the previous tone, or one bined with the previous tone, does
 //! not count); after GIVE_UP fresh updates without that it is a gap (too few periods in the record, above 0.4 x the
 //! sample rate, a channel off or flat), drawn at the bottom edge of the plot.
+//! The ring holds the gains as measured; the plot (hold::Hold::draw_trend) shows those outside PLOT_MDB at its edge,
+//! BODE.CSV (files::bode_csv) writes them all.
 
 /// The Start options (Hz; the menu's Start item).
 pub const START_HZ: [u32; 5] = [10, 100, 1_000, 10_000, 100_000];
@@ -21,6 +23,8 @@ pub const OPTION_COUNTS: [u8; 3] = [START_HZ.len() as u8, STOP_HZ.len() as u8, P
 pub const MAX_HZ: u32 = 25_000_000;
 /// The plot's fixed range (milli-dB): +20 dB at the top, -60 dB at the bottom = 10 dB per division.
 pub const PLOT_MDB: (i32, i32) = (-60_000, 20_000);
+/// The value of a point without a gain (`Point::value`): far below any gain, so the plot draws it at its bottom.
+pub const GAP: i32 = i32::MIN;
 /// The Trend ring's kind tag of the sweep's points (hold::Hold::trend_push; not a measure kind index).
 pub const TREND_KIND: u8 = 0xB0;
 /// Fresh updates at the point's tone before one counts (the first may hold a record begun before the step).
@@ -53,7 +57,7 @@ pub fn step_of(f_uhz: u64, rate_milli_sps: u64) -> u32 {
     u32::try_from(crate::tone::step_q32(f_uhz, rate_milli_sps.saturating_mul(1000))).unwrap_or(u32::MAX)
 }
 
-/// One plotted point: `value` milli-dB clamped to PLOT_MDB (a gap = the bottom), repeated over `cols` columns;
+/// One plotted point: `value` = the measured gain in milli-dB, not clamped to PLOT_MDB, or GAP; repeated over `cols` columns;
 /// `first` = the plot restarts with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Point {
@@ -183,8 +187,8 @@ impl Sweep {
             self.matched += 1;
         }
         let value = match gain_mdb.filter(|_| at_tone && self.matched >= SETTLE) {
-            Some(g) => g.clamp(PLOT_MDB.0, PLOT_MDB.1),
-            None if self.seen >= GIVE_UP => PLOT_MDB.0,
+            Some(gain) => gain,
+            None if self.seen >= GIVE_UP => GAP,
             None => return Step::Wait,
         };
         let point = Point { value, cols: COLS / self.n, first: self.i == 0 };
@@ -266,13 +270,13 @@ mod tests {
             assert_eq!(s.measured([None, None], rate, None), Step::Wait);
         }
         let Step::Point { point, .. } = s.measured([None, None], rate, None) else { panic!() };
-        assert_eq!((point.value, point.first), (PLOT_MDB.0, false));
-        // clamp to the range, run to the end
+        assert_eq!((point.value, point.first), (GAP, false));
+        // a gain above the plot stays as measured, run to the end
         let mut last = None;
         while s.active() {
             let f = s.point_uhz();
             if let Step::Point { point, next } = s.measured([st(f), st(f)], rate, Some(99_000)) {
-                assert_eq!(point.value, PLOT_MDB.1);
+                assert_eq!(point.value, 99_000);
                 last = Some(next);
             }
         }

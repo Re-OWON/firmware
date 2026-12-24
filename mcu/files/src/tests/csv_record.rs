@@ -14,7 +14,7 @@ struct Held {
     setup: Setup,
     bus: Bus,
     ch: usize,
-    /// The row codes of the file: the written samples of the source channel (PEAK: the mean of each pair).
+    /// The row codes of the file: the written samples of the source channel (PEAK: minimum, maximum of each pair).
     rows: Vec<i8>,
     /// FIFO words that hold the rows.
     words: u32,
@@ -50,10 +50,7 @@ fn held(what: &'static str, depth: Depth, tb: u8, on: [bool; 2], mode: AcqMode, 
     if single && n / per_elem == fpga_model::Record::capacity(fmt, ring) {
         rows.pop(); // a SINGLE window over the whole ring: its last sample would be the oldest one again
     }
-    if acq.peak_active() {
-        rows = rows.chunks(2).map(|p| (p[0] as i16 + p[1] as i16 + 1).div_euclid(2) as i8).collect();
-    }
-    let words = if single { rows.len().div_ceil(2) } else { rows.len() * if acq.peak_active() { 2 } else { 1 } } as u32;
+    let words = if single { rows.len().div_ceil(2) } else { rows.len() } as u32;
     Held { what, setup, bus: fpga_model::RegFile::with(fpga_model::Take::held(vec![record], STOPPED | DONE_ANY)), ch, rows, words }
 }
 
@@ -113,6 +110,67 @@ fn a_whole_record_save_pops_each_written_sample_once() {
         written.push((r.what, r.words));
     }
     assert_eq!(popped, written, "FIFO words");
+}
+
+/// WAVE1.CSV of a save of `r`, as text.
+fn saved(r: &mut Held) -> std::string::String {
+    let (mut d, mut io) = (ram(), CsvIo::new());
+    r.request(&mut io);
+    assert_eq!(r.finish(&mut io, &mut d, 0).note, FileResult::Saved, "{}", r.what);
+    std::string::String::from_utf8(file(&mut d, "WAVE1.CSV").unwrap()).unwrap()
+}
+
+/// The whole text of a Peak CSV of CH1 at the default 1 V/div with a 10X probe (0.4 V per code): `interval` = its
+/// 'Time interval', then the minimum and the maximum of every pair as two rows. Own text, not fpgamap::csv.
+fn peak_text(interval: &str, pairs: impl Iterator<Item = (i8, i8)>) -> std::string::String {
+    let mut want = std::format!(
+        "Channel\t\t\t  :,CH1\r\nFrequency\t\t\t  :,?\r\nPeriod \t\t\t  :,?\r\nPK-PK\t\t\t\t  :,?\r\nAverage\t\t\t  :,?\r\n\
+         Vertical pos\t\t  :,0.00V\r\nProbe attenuation\t  :,10X\r\nVoltage per ADC value:,0.400000V/A\r\n\
+         Time interval\t\t  :,{interval}\r\n\r\nindex,CH1_Voltage(V)\r\n"
+    );
+    for (i, code) in pairs.flat_map(|(min, max)| [min, max]).enumerate() {
+        let tenths = code as i32 * 4;
+        let sign = if tenths < 0 { "-" } else { "" };
+        want += &std::format!("{i},{sign}{}.{}0\r\n", tenths.abs() / 10, tenths.abs() % 10);
+    }
+    want
+}
+
+/// The samples of a PEAK record: pair k = (minimum, maximum), a one-pair glitch of code 100 every 500 pairs.
+fn peak_code(i: usize) -> i8 {
+    let k = i / 2;
+    let max = if k % 500 == 7 { 100 } else { (k % 37) as i8 };
+    if i % 2 == 0 { -((k % 23) as i8) - 1 } else { max }
+}
+
+/// Peak detect, display window: the record's groups of `ratio` samples come as (maximum, minimum); the file holds the
+/// minimum, then the maximum of each, at half the group's time.
+#[test]
+fn a_peak_window_save_holds_min_and_max_of_every_pair() {
+    let mut r = held("16K PEAK", Depth::S16K, 16, [true, true], AcqMode::Peak, 0, peak_code, None);
+    let win = fpgamap::window::take_window(&fpgamap::start::display_window(&r.setup, &HELD));
+    let fpgamap::window::Mode::Zip(ratio) = win.mode else { panic!("{win:?}") };
+    let (first, ratio) = (win.first() as usize, ratio as usize);
+    let pairs = (0..win.win_len as usize / 2).map(|g| {
+        let group = (first + g * ratio..first + (g + 1) * ratio).map(peak_code);
+        (group.clone().min().unwrap(), group.max().unwrap())
+    });
+    let want = peak_text("20.00uS", pairs);
+    assert!(want.contains(",40.00\r\n"), "the glitch is in the window");
+    let got = saved(&mut r);
+    let at = got.bytes().zip(want.bytes()).position(|(a, b)| a != b);
+    assert!(got == want, "{} bytes, want {}, first difference at {at:?}: {:?}", got.len(), want.len(), &got[at.unwrap_or(0)..][..40]);
+}
+
+/// Peak detect, whole record: every sample of the record is a row (minimum first, as the record holds them) at the
+/// record's sample interval.
+#[test]
+fn a_peak_whole_record_save_holds_min_and_max_of_every_pair() {
+    let mut r = held("32K PEAK", Depth::K32, 16, [true, true], AcqMode::Peak, 0, peak_code, None);
+    let want = peak_text("400.00nS", (0..16_384).map(|k| (peak_code(2 * k), peak_code(2 * k + 1))));
+    let got = saved(&mut r);
+    let at = got.bytes().zip(want.bytes()).position(|(a, b)| a != b);
+    assert!(got == want, "{} bytes, want {}, first difference at {at:?}: {:?}", got.len(), want.len(), &got[at.unwrap_or(0)..][..40]);
 }
 
 const NAME: &str = "WAVE1.CSV";
