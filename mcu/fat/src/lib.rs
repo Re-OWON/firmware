@@ -54,7 +54,9 @@
 #[path = "../../scope-core/src/crc.rs"]
 mod crc;
 mod journal;
+mod table_guard;
 pub use journal::recover;
+pub use table_guard::{TableGuard, Verdict, TABLE_BYTES};
 
 pub const SECTOR: usize = 4096;
 pub type Sector = [u8; SECTOR];
@@ -821,6 +823,8 @@ mod tests_garbage;
 mod tests_garbage_journal;
 #[cfg(test)]
 mod tests_powercut;
+#[cfg(test)]
+mod tests_table_guard;
 
 #[cfg(test)]
 #[path = "../../testdata/drive.rs"]
