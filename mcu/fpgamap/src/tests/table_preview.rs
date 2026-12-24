@@ -1,8 +1,7 @@
 //! Host tests of fpgamap: `TablePreview` of the generator table.
 
 /// `TablePreview` keeps 150 columns of the table (the first sample at or after c x TABLE_LEN / 150,
-/// >> 6),
-/// the slot only once done, and clear drops both.
+/// shifted right by 6), the slot only once done, and clear drops both.
 #[test]
 fn table_preview_keeps_columns_and_slot() {
     use crate::gen::{FULL, PREVIEW_COLS, TABLE_LEN, TablePreview};

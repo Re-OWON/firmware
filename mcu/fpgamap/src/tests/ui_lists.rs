@@ -267,7 +267,7 @@ pub fn lists() -> Vec<UiList> {
 /// period), the empty span frame the fw shows in XY, two display frames, a capture. '# ramp bofs
 /// 64': CH2 = CH1 + 64
 /// codes, so exchanged axes show. The expected frame file holds the screen without the dots;
-/// truth.py adds them (docs/38-render.md
+/// the truth script adds them (docs/38-render.md
 /// section 1) from the list's own rows.
 fn xy() -> UiList {
     use crate::start::{Setup, start};

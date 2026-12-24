@@ -427,7 +427,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             // window, falling: the inside set = the first sample in [lo + 4, hi - 4] on the rising
             // ramp
             (5, true, false) => (hi - lo >= 8).then_some((c(lo + 4), c(lo + 4))),
-            _ => panic!("no docs/33 rule derived for type {kind} falling {falling} binv {binv}"),
+            _ => panic!(
+                "no trigger rule (docs/33-trigger.md) derived for type {kind} falling {falling} \
+                 binv {binv}"
+            ),
         }
     };
     let tq = |name: &'static str, s: Setup, sh: u32, binv: bool| -> (&'static str, Vec<String>) {
@@ -442,7 +445,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         assert_eq!(segments, 4, "{name}");
         let period = 256u32 << sh; // ramp period in clocks
         let (w0, w1) = tq_window(&r, sh, binv)
-            .unwrap_or_else(|| panic!("{name}: does not fire by docs/33 §2.1"));
+            .unwrap_or_else(|| panic!("{name}: does not fire by docs/33-trigger.md §2.1"));
         // the fpga trigger model on the same rows and stimulus agrees (holdoff 0: one event per
         // period; then the holdoff)
         let ramp = |t: u32| (((t >> sh) & 0xFF) as i32 - 128) as i8;
@@ -997,8 +1000,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         ser("ser_uart2", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5A]], true);
     let ser_uart2_miss =
         ser("ser_uart2_miss", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5B]], false);
-    // Functions no other list switches on (the expected values: docs/32 section 2, docs/33 section
-    // 2.2, docs/46 rows
+    // Functions no other list switches on (the expected values: docs/32-frontend.md section 2,
+    // docs/33-trigger.md section 2.2, docs/46-register-map.md rows
     // 0x23, 0x48, 0x87).
     // acq_hires / acq_lowpass (truth HIRES / LOWPASS): K4 DUAL raw record windows on '# ramp sh 0'
     // (one code per clock,
