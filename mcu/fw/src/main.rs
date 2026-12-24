@@ -357,87 +357,76 @@ pub(crate) fn boot<'a>(
     State { hw, acq, ui, usb, files, power, diag, pending }
 }
 
-/// One main-loop pass: the schedule of the module doc (the order must stay). Each pass takes only the owners it uses
-/// (disjoint borrows of `s`'s fields; shared where it only reads); `pending` carries the cross-pass hand-offs (state.rs
+/// One main-loop pass: the schedule of the module doc (the order must stay). Each pass takes `Work` or the owners it
+/// uses (disjoint borrows of `s`'s fields); `pending` carries the cross-pass hand-offs (state.rs
 /// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this function; a pass marked
 /// `host: no double` is not built there (its driver has no host double; the harness writes the console bytes into
 /// `UsbState::buffer` and reads the CDC queue in place of the USB passes).
 #[inline(always)] // main's loop body, inlined into main (main frame gate of the stack-frame check)
 pub(crate) fn main_pass(s: &mut State) {
+    let (hw, mut work, power, diag) = s.split();
+    let w = &mut work;
     // LOOP STAGES?: one cycle-counter read per stage boundary, each stage's span summed per stage
     // (app::diag::StageStats); a stage built out of the host harness keeps 0
-    let mut lap = s.hw.clock.now_cycles();
+    let mut lap = hw.clock.now_cycles();
     macro_rules! lap {
         ($stage:ident) => {
-            s.diag.stages.lap(app::diag::Stage::$stage, &mut lap, s.hw.clock.now_cycles())
+            diag.stages.lap(app::diag::Stage::$stage, &mut lap, hw.clock.now_cycles())
         };
     }
-    let t = {
-        let (hw, mut work, power, diag) = s.split();
-        pass_power(hw, &mut work, power, diag)
-    };
+    let t = pass_power(hw, w, power, diag);
     // before the passes that use the FPGA
-    if t.ms.wrapping_sub(s.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
-        lock_poll(s.hw, s.acq, s.ui, s.files, s.power, s.pending, t.ms);
+    if t.ms.wrapping_sub(w.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
+        lock_poll(hw, w.acq, w.ui, w.files, power, w.pending, t.ms);
     }
     lap!(Power);
     #[cfg(not(test))] // host: no double (keypad scan, DMM USART)
     {
-        let (hw, mut work, power, _) = s.split();
-        pass_keys(hw, &mut work, power.battery_force, t);
+        pass_keys(hw, w, power.battery_force, t);
         lap!(Keys);
     }
-    pass_timed(&mut s.hw.fpga, s.acq, s.ui, &mut s.files.ref_io, t.ms);
+    pass_timed(&mut hw.fpga, w.acq, w.ui, &mut w.files.ref_io, t.ms);
     lap!(Timed);
-    pass_measure(&mut s.hw.fpga, s.acq, s.ui, t.ms);
+    pass_measure(&mut hw.fpga, w.acq, w.ui, t.ms);
     lap!(Measure);
-    pass_events(&mut s.hw.fpga, s.ui, s.diag);
+    pass_events(&mut hw.fpga, w.ui, diag);
     lap!(Events);
-    {
-        let (hw, mut work, ..) = s.split();
-        pass_tasks(hw, &mut work, t);
-    }
+    pass_tasks(hw, w, t);
     lap!(Tasks);
     #[cfg(not(test))] // host: no double (USB device)
     {
-        pass_usb_poll(s.usb);
+        pass_usb_poll(w.usb);
         lap!(UsbPoll);
     }
-    console_dispatch(s.hw, s.acq, s.ui, s.usb, s.files, s.power, s.diag, s.pending, t);
+    console_dispatch(hw, w.acq, w.ui, w.usb, w.files, power, diag, w.pending, t);
     lap!(Console);
     #[cfg(not(test))] // host: no double (USB device)
     {
-        pass_usb_service(&mut s.hw.fpga, s.acq, s.ui, s.usb, s.files, t.ms);
+        pass_usb_service(&mut hw.fpga, w.acq, w.ui, w.usb, w.files, t.ms);
         lap!(UsbService);
     }
     // a page change's redraw has the pass (no shadow steps) unless a screenshot holds the sweep (pass_draw)
     #[cfg(not(test))] // host: no double (DMA)
     {
-        let page_sweep = s.ui.sweep.page_sweep() && !s.files.shot.active();
-        pass_shadow(s.hw, s.acq, s.diag, t.ms, page_sweep);
+        let page_sweep = w.ui.sweep.page_sweep() && !w.files.shot.active();
+        pass_shadow(hw, w.acq, diag, t.ms, page_sweep);
         lap!(Shadow);
     }
     #[cfg(not(test))] // host: no double (USB device)
     {
-        let (hw, mut work, ..) = s.split();
-        pass_usb_resume(hw, &mut work, t.ms);
+        pass_usb_resume(hw, w, t.ms);
         lap!(UsbResume);
     }
     #[cfg(not(test))] // host: no double (DMA)
     {
-        let (hw, mut work, power, _) = s.split();
-        pass_menu_act(hw, &mut work, power, t.ms);
+        pass_menu_act(hw, w, power, t.ms);
         lap!(MenuAct);
     }
-    {
-        let (hw, mut work, ..) = s.split();
-        pass_files(hw, &mut work, t.ms);
-    }
+    pass_files(hw, w, t.ms);
     lap!(Files);
     #[cfg(not(test))] // host: no double (LCD band upload over DMA)
     {
-        let (hw, mut work, power, diag) = s.split();
-        pass_draw(hw, &mut work, power, diag);
+        pass_draw(hw, w, power, diag);
         lap!(Draw);
     }
 }
