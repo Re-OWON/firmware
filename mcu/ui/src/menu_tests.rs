@@ -771,8 +771,8 @@ fn acquisition_peak_choice_and_64k_cap() {
     k.set(Setting::RecordLength, LENGTH_64K);
     let mut v = k.values();
     v[Setting::Acquisition as usize] = 1;
-    assert!(coerce_length(&mut v) && v[Setting::RecordLength as usize] == LENGTH_32K);
-    assert!(!length_64k_allowed(&v));
+    assert!(coerce_length(&mut v, false) && v[Setting::RecordLength as usize] == LENGTH_32K);
+    assert!(!length_64k_allowed(&v, false));
 }
 
 /// System > System, the one page (Shutdown F1, About F2, Upgrade F3) at `t`..`t + 10`.
@@ -2021,6 +2021,44 @@ fn every_save_and_export_act_writes_the_drive() {
         let n = a.name();
         let saves = n.starts_with("Save") || n.ends_with("Export") || matches!(a, Act::LogStart | Act::FactorySetting);
         assert_eq!(a.writes_drive(), saves, "{n}");
+    }
+}
+
+/// A step of Length, Acquisition, Mode or a channel Switch names the stored value in its event, whatever the other choices
+/// refuse, and never stays on the entry it left.
+#[test]
+fn step_event_carries_the_stored_value() {
+    use fpgamap::decode_menu::{with_protocol, Protocol};
+    let steps: [(Setting, &[Key]); 5] = [
+        (Setting::Ch1Switch, &[Key::Ch1, Key::F1]),
+        (Setting::Ch2Switch, &[Key::Ch2, Key::F1]),
+        (Setting::Acquisition, &[Key::Hor, Key::F1]),
+        (Setting::RecordLength, &[Key::Hor, Key::F2]),
+        (Setting::TriggerType, &[Key::Trigger, Key::F4, Key::F4, Key::F1]),
+    ];
+    for case in 0..64u8 {
+        let bit = |n: u8| case >> n & 1;
+        for (setting, keys) in steps {
+            let mut m = Menu::new();
+            m.user.set_decode(with_protocol(m.user.decode(), if bit(0) == 1 { Protocol::I2c } else { Protocol::Uart }));
+            m.set(Setting::Ch1Switch, bit(1));
+            m.set(Setting::Ch2Switch, bit(2));
+            m.set(Setting::Acquisition, bit(3));
+            m.user.set_math(bit(4));
+            m.user.set_hold(bit(5));
+            for &k in &keys[..keys.len() - 1] {
+                m.key(k, 0);
+            }
+            for t in 0..18 {
+                let before = m.user.get(setting);
+                // both directions past every entry (the peek list takes Up)
+                let key = if t >= 9 && !cfg!(feature = "ui-stock") { Key::Up } else { keys[keys.len() - 1] };
+                let ev = m.key(key, 10 + t);
+                let stored = m.user.get(setting);
+                assert_eq!(ev, Event::Set(setting, stored), "case {case} step {t}");
+                assert_ne!(stored, before, "case {case} step {t}: {setting:?} moves");
+            }
+        }
     }
 }
 

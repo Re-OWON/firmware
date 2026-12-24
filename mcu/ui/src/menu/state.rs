@@ -898,16 +898,11 @@ impl Menu {
     fn choice_step(&mut self, u: &mut UserSettings, setting: Setting, n: usize, slot: u8, back: bool, now_ms: u32) -> Event {
         let step = if back { n - 1 } else { 1 };
         let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
-        // 64K only with exactly one channel on and Acquisition Sample, Mode Serial only when it can run: the step skips a refused entry in the travel direction.
+        // The step skips a refused entry (`UserSettings::allowed`) in the travel direction.
         // HYPOTHESIS: a refused entry stays in the peek list (shown) (no mock shows a refused entry)
         for _ in 0..n {
             v = (v + step) % n;
-            let off = match setting {
-                Setting::RecordLength => v as u8 == LENGTH_64K && !length_64k_allowed(&u.values()),
-                Setting::TriggerType => v as u8 == TrigKind::Serial as u8 && !u.serial_allowed(),
-                _ => false,
-            };
-            if !off {
+            if u.allowed(setting, v as u8) {
                 break;
             }
         }
@@ -923,7 +918,7 @@ impl Menu {
             // another Choice slot moves the list there)
             self.armed = Some(Armed::Peek(slot, now_ms));
         }
-        Event::Set(setting, v)
+        Event::Set(setting, u.get(setting)) // the stored value: `set` may refuse one
     }
 
     /// The menu key `def` was opened (not closed): the focus table rows CH1/2, HOR, Trig key.

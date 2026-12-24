@@ -526,6 +526,11 @@ impl<'v> Remote<'v> {
         }
     }
 
+    /// A Math option is on (no command changes it, so it is never staged).
+    fn math_on(&self) -> bool {
+        self.app().settings.math() != 0
+    }
+
     /// The Measure > Decode options: this message's staged ones, else the App's.
     pub(super) fn decode_opts(&self) -> DecodeOptions {
         if self.pending.has(Op::Decode) {
@@ -599,8 +604,8 @@ impl<'v> Remote<'v> {
         let mut values = self.menu();
         let mut changed = values[s as usize] != v;
         values[s as usize] = v;
-        // a channel switched on at 64K stores 32K (deep-depth)
-        changed |= menu::coerce_length(&mut values);
+        // a channel switched on at 64K stores 32K
+        changed |= menu::coerce_length(&mut values, self.math_on());
         if changed {
             self.pending.stage_menu(&values)?;
         }
@@ -679,9 +684,8 @@ impl<'v> Remote<'v> {
         } else {
             call.params.choice(vocab)? as u8
         };
-        // 64K only with exactly one channel on and Acquisition Sample (deep-depth): refused as an
-        // invalid token, value unchanged
-        if s == Setting::RecordLength && v == menu::LENGTH_64K && !menu::length_64k_allowed(&self.menu()) {
+        // a 64K that is not offered is refused as an invalid token, value unchanged
+        if s == Setting::RecordLength && v == menu::LENGTH_64K && !menu::length_64k_allowed(&self.menu(), self.math_on()) {
             return Err(Error::ILLEGAL_PARAMETER_VALUE);
         }
         // refused where the menu skips it
