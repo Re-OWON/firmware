@@ -138,7 +138,7 @@ pub const GEN_SAVED_LEN: usize = 41;
 /// The saved form of a `GenSettings` (`saved_bytes` / `restore`).
 pub type GenSaved = [u8; GEN_SAVED_LEN];
 /// Largest level magnitude a saved form may hold (mV): a larger one is not a record this code wrote.
-const SAVED_LEVEL_MAX: i32 = 100_000;
+const SAVED_LEVEL_MAX: u32 = 100_000;
 
 /// Generator settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -638,8 +638,8 @@ impl GenSettings {
         };
         let (hi, lo) = (i32_at(18), i32_at(22));
         if b[40] > 1
-            || hi.abs() > SAVED_LEVEL_MAX
-            || lo.abs() > SAVED_LEVEL_MAX
+            || hi.unsigned_abs() > SAVED_LEVEL_MAX
+            || lo.unsigned_abs() > SAVED_LEVEL_MAX
             || hi - lo < AMPL_MIN_MV
         {
             return false;
@@ -1244,6 +1244,9 @@ mod tests {
             assert!(!r.restore(&b));
             assert_eq!(r, GenSettings::new());
         }
+        let mut b = g.saved_bytes();
+        b[22..26].copy_from_slice(&i32::MIN.to_le_bytes());
+        assert!(!GenSettings::new().restore(&b), "a low level without a magnitude in i32");
         // out-of-limit levels are clamped like a key edit (default 5 Vpp open circuit, 50 ohm: +-1.25 V at the load)
         let mut b = g.saved_bytes();
         b[18..22].copy_from_slice(&9000i32.to_le_bytes());
