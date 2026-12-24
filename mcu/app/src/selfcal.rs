@@ -379,15 +379,9 @@ impl App {
         self.start(Start::SelfCalEnd, ports)
     }
 
-    /// A probe, sweep or gain measurement ends with `state` in the slot: the correction in force
-    /// before it back (`back`, None = left as it is), then the user's acquisition restarts.
-    fn probe_end<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        state: SelfCalState,
-        back: Option<Correction>,
-    ) {
-        self.selfcal = state;
+    /// A probe, sweep or gain measurement ended (its slot is set): the correction in force before
+    /// it back (`back`, None = left as it is), then the user's acquisition restarts.
+    fn probe_end<P: Ports>(&mut self, ports: &mut P, back: Option<Correction>) {
         if let Some(c) = back {
             ports.set_correction(&c);
         }
@@ -418,7 +412,8 @@ impl App {
         }
         if let Some(back) = self.selfcal.back() {
             // a probe or a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
-            self.probe_end(ports, SelfCalState::Idle, Some(back));
+            self.selfcal = SelfCalState::Idle;
+            self.probe_end(ports, Some(back));
             return true;
         }
         self.selfcal.end(None);
@@ -520,7 +515,8 @@ impl App {
             },
         };
         let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
-        self.probe_end(ports, SelfCalState::Half(HalfResult { ch, range, out }), back);
+        self.selfcal = SelfCalState::Half(HalfResult { ch, range, out });
+        self.probe_end(ports, back);
     }
 
     /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
@@ -631,7 +627,8 @@ impl App {
                 GainStep::Failed(f) => Err(GainStop::Signal(f)),
             }
         };
-        self.probe_end(ports, SelfCalState::GainEnd(ch, out), Some(back));
+        self.selfcal = SelfCalState::GainEnd(ch, out);
+        self.probe_end(ports, Some(back));
     }
 
     /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Run` until the next position is
@@ -660,7 +657,8 @@ impl App {
                 return SweepAnswer::Event(ev);
             }
             let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
-            self.probe_end(ports, SelfCalState::Idle, back);
+            self.selfcal = SelfCalState::Idle;
+            self.probe_end(ports, back);
             return if ev.idx() + 1 < SWEEP_POINTS {
                 SweepAnswer::NoAcq
             } else {
