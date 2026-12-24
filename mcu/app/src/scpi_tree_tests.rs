@@ -1969,3 +1969,27 @@ fn decode_set_same_value_stages_nothing() {
     assert_eq!(b.run(":DEC:BAUD 38400"), "");
     assert_eq!(b.take_changes(), 0);
 }
+
+/// With a current probe the unit of `CHn:SCALe` and `TRIGger:EDGe:LEVel` is A: "1A" is one ampere, "500MA" half an
+/// ampere (not atto / mega), and a V suffix is refused there; a voltage probe keeps V.
+#[test]
+fn current_probe_takes_ampere_suffix() {
+    let mut b = Bench::new();
+    b.set_menu(Setting::Ch1Probe, 0);
+    b.run(":CH1:PROB:UNIT A;:CH1:SCAL 1A");
+    assert_eq!(b.run(":CH1:SCAL?"), "1e+00", "1000MVA = 1 V per A: 1 A/div is the 1 V/div range");
+    assert_eq!(b.app.user.ch[0].range, 10);
+    b.run(":CH1:SCAL 500MA");
+    assert_eq!(b.run(":CH1:SCAL?"), "5e-01");
+    b.run(":CH1:SCAL 2");
+    assert_eq!(b.run(":CH1:SCAL?"), "2e+00", "no suffix stays the unit of the probe");
+    b.no_error();
+    b.run(":CH1:SCAL 1V");
+    assert!(b.err().starts_with("-224,"), "V on a current probe");
+    // level: 1 A at 1 A/div = 25 px (the reply keeps its V text)
+    b.run(":CH1:SCAL 1;:TRIG:EDGE:SOUR CH1;:TRIG:EDGE:LEV 1A");
+    assert_eq!(b.run(":TRIG:EDGE:LEV?"), "1.00V");
+    b.no_error();
+    b.run(":CH1:PROB:UNIT V;:CH1:SCAL 1V");
+    b.no_error();
+}

@@ -21,6 +21,11 @@ fn probe_is_amp(i: &Remote, c: usize) -> bool {
     i.menu()[[Setting::Ch1Probe, Setting::Ch2Probe][c & 1] as usize] >= user::PROBE_AMP_FIRST
 }
 
+/// The unit suffix of a value at the probe tip of channel `c`: A on a current probe, else V.
+fn tip_unit(i: &Remote, c: usize) -> &'static str {
+    if probe_is_amp(i, c) { "A" } else { "V" }
+}
+
 /// V = a voltage probe (1X when the channel had a current probe), A = a current probe (1 V/A when it had a voltage probe);
 /// the scale is the PROBe option.
 fn probe_unit_s<const C: usize>(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
@@ -55,7 +60,7 @@ fn scale_s<const C: usize>(i: &mut Remote, call: &mut Call) -> Result<(), Error>
 
 #[inline(never)]
 fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let volts = positive(call.params.scaled(&["V"])?)?;
+    let volts = positive(call.params.scaled(&[tip_unit(i, c)])?)?;
     call.params.done()?;
     let probe = i.probe(c);
     let r = nearest(volts, -6, (RANGE_MIN as usize..=RANGE_MAX as usize).map(|r| (r, u64::from(vdiv_uv(r as u8)) * probe)));
@@ -252,7 +257,7 @@ fn level_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Er
 
 /// Volts at the probe tip -> pixels (nearest); clamped to the level span as the arrows are.
 fn level_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let volts = call.params.scaled(&["V"])?;
+    let volts = call.params.scaled(&[tip_unit(i, i.user().trig_channel())])?;
     call.params.done()?;
     let uv = i.tip_vdiv_uv(i.user().trig_channel());
     i.edit_user(|u| u.trig_level_px = volts.ratio(PX_PER_DIV as u64, 6, uv, 1_000_000) as i32)
