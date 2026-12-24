@@ -78,16 +78,17 @@ fn lpf_step(acc: &mut Option<i32>, x: i32, shift: u32) -> i32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lane {
     pub pos: i32,
-    pub vdiv_uv: u32,
+    /// u64: the tip V/div reaches 10 V x 1000 = 1e10 uV (`of_setup`).
+    pub vdiv_uv: u64,
 }
 
 /// The unit of one math division (`fe::PX_PER_DIV` math codes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
     /// Add / Sub: uV per division (the coarser source V/div).
-    Uv(u32),
-    /// Mul: uV^2 per division (vdivA x vdivB).
-    Uv2(u64),
+    Uv(u64),
+    /// Mul: uV^2 per division (vdivA x vdivB, up to 1e20: beyond u64).
+    Uv2(u128),
 }
 
 /// Round half away from zero of n / d, d > 0. Inlined: a constant `d` (Mul) needs no division instruction.
@@ -99,7 +100,7 @@ fn div_round(n: i32, d: i32) -> i32 {
     if n >= 0 { r } else { -r }
 }
 
-fn gcd(mut a: u32, mut b: u32) -> u32 {
+fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -111,7 +112,7 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
 pub struct Math {
     op: Op,
     pos: [i32; 2],
-    vdiv_uv: [u32; 2],
+    vdiv_uv: [u64; 2],
     ka: i32,
     kb: i32,
     q: i32,
@@ -127,7 +128,7 @@ impl Math {
         let (va, vb) = (a.vdiv_uv.max(1), b.vdiv_uv.max(1));
         let g = gcd(va, vb);
         let (mut ka, mut kb) = (va / g, vb / g);
-        while ka.max(kb) > Q_MAX {
+        while ka.max(kb) > Q_MAX as u64 {
             ka = (ka + 1) / 2;
             kb = (kb + 1) / 2;
         }
@@ -165,7 +166,7 @@ impl Math {
     pub fn unit(&self) -> Unit {
         match self.op {
             Op::Add | Op::Sub => Unit::Uv(self.vdiv_uv[0].max(self.vdiv_uv[1])),
-            Op::Mul => Unit::Uv2(self.vdiv_uv[0] as u64 * self.vdiv_uv[1] as u64),
+            Op::Mul => Unit::Uv2(self.vdiv_uv[0] as u128 * self.vdiv_uv[1] as u128),
             Op::Lpf1 => Unit::Uv(self.vdiv_uv[0]),
             Op::Lpf2 => Unit::Uv(self.vdiv_uv[1]),
         }
@@ -444,7 +445,7 @@ pub const fn op_of(index: u8) -> Option<Op> {
 /// the BNC V/div x `probe`, the menu factor as ui::screen::tip_vdiv_uv); None = Off.
 pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Option<Math> {
     let lane = |c: usize| {
-        Lane { pos: setup.ch[c].pos, vdiv_uv: crate::fe::vdiv_uv(setup.ch[c].range).saturating_mul(probe[c].max(1) as u32) }
+        Lane { pos: setup.ch[c].pos, vdiv_uv: crate::fe::vdiv_uv(setup.ch[c].range) as u64 * probe[c].max(1) as u64 }
     };
     op_of(index).map(|op| Math::new(op, lane(0), lane(1)).with_cutoff(index >> 4))
 }
@@ -517,12 +518,12 @@ mod tests {
 
     const POS: [(i32, i32); 4] = [(0, 0), (-75, 75), (75, -75), (12, -3)];
 
-    fn lane(pos: i32, vdiv_uv: u32) -> Lane {
+    fn lane(pos: i32, vdiv_uv: u64) -> Lane {
         Lane { pos, vdiv_uv }
     }
 
     /// Independent reference: exact rational value in f64 (all magnitudes < 2^40, exact), rounded half away from 0.
-    fn reference(op: Op, a: i32, b: i32, va: u32, vb: u32) -> i32 {
+    fn reference(op: Op, a: i32, b: i32, va: u64, vb: u64) -> i32 {
         let (va, vb) = (va as f64, vb as f64);
         let vc = va.max(vb);
         let v = match op {
@@ -562,10 +563,10 @@ mod tests {
     /// Every V/div ratio of the HDS307S ranges (both orders), exhaustive codes, against the f64 reference.
     #[test]
     fn every_vdiv_ratio_exhaustive() {
-        let mut ratios: Vec<(u32, u32)> = Vec::new();
+        let mut ratios: Vec<(u64, u64)> = Vec::new();
         for ra in RANGE_MIN..=RANGE_MAX {
             for rb in RANGE_MIN..=RANGE_MAX {
-                let (va, vb) = (VDIV_UV[ra as usize], VDIV_UV[rb as usize]);
+                let (va, vb) = (VDIV_UV[ra as usize] as u64, VDIV_UV[rb as usize] as u64);
                 let g = gcd(va, vb);
                 if !ratios.contains(&(va / g, vb / g)) {
                     ratios.push((va / g, vb / g));
@@ -590,7 +591,7 @@ mod tests {
     #[test]
     fn ratio_rows() {
         // (vB uV, Add, Sub), vA = 1 V; vB finer: Add = round(100 + 37 vB / 1 V)
-        let rows: [(u32, i16, i16); 10] = [
+        let rows: [(u64, i16, i16); 10] = [
             (1_000_000, 137, 63),
             (500_000, 119, 82),  // 118.5 -> 119; 81.5 -> 82
             (200_000, 107, 93),  // 107.4, 92.6
@@ -609,8 +610,49 @@ mod tests {
             assert_eq!(Math::new(Op::Add, a, lane(0, vb)).unit(), Unit::Uv(vb.max(1_000_000)));
             let mul = Math::new(Op::Mul, a, lane(0, vb));
             assert_eq!(mul.code(100, 37), 148, "Mul vB {vb}: 3700 / 25");
-            assert_eq!(mul.unit(), Unit::Uv2(1_000_000 * vb as u64));
+            assert_eq!(mul.unit(), Unit::Uv2(1_000_000 * vb as u128));
         }
+    }
+
+    /// MATH-VDIV-1000X: the tip V/div of `of_setup` is the exact range x probe product for every range and every menu
+    /// probe factor (up to 10 V x 1000 = 1e10 uV, beyond u32), and the unit and the Add / Sub ratio follow it.
+    #[test]
+    fn tip_vdiv_exact_for_every_range_and_probe() {
+        let probes = crate::user::PROBE_FACTOR;
+        for ra in crate::fe::RANGE_MIN..=crate::fe::RANGE_MAX {
+            for rb in crate::fe::RANGE_MIN..=crate::fe::RANGE_MAX {
+                for &pa in &probes {
+                    for &pb in &probes {
+                        let mut s = crate::start::Setup::default();
+                        (s.ch[0].range, s.ch[1].range) = (ra, rb);
+                        let (va, vb) = (crate::fe::vdiv_uv(ra) as u64 * pa as u64, crate::fe::vdiv_uv(rb) as u64 * pb as u64);
+                        let tip = |op, p| of_setup(op, &s, p).unwrap();
+                        let m = tip(1, [pa, pb]);
+                        assert_eq!(m.vdiv_uv, [va, vb], "ranges {ra} {rb} probes {pa} {pb}");
+                        assert_eq!(m.unit(), Unit::Uv(va.max(vb)), "Add unit {ra} {rb} {pa} {pb}");
+                        assert_eq!(tip(3, [pa, pb]).unit(), Unit::Uv2(va as u128 * vb as u128), "Mul unit {ra} {rb} {pa} {pb}");
+                        assert_eq!(tip(4, [pa, pb]).unit(), Unit::Uv(va), "Lpf1 unit");
+                        assert_eq!(tip(5, [pa, pb]).unit(), Unit::Uv(vb), "Lpf2 unit");
+                        // Add / Sub ratio: the finer lane's weight is vfine / vcoarse within the Q_MAX rounding, the coarser one's 1
+                        let (ka, kb) = (m.ka as f64 / m.q as f64, m.kb as f64 / m.q as f64);
+                        let (ea, eb) = (va as f64 / va.max(vb) as f64, vb as f64 / va.max(vb) as f64);
+                        assert!((ka - ea).abs() <= 2.0 / Q_MAX as f64 && (kb - eb).abs() <= 2.0 / Q_MAX as f64,
+                            "ratio {ra} {rb} {pa} {pb}: {ka} {kb} vs {ea} {eb}");
+                        let coarse_is_a = va >= vb;
+                        assert_eq!(if coarse_is_a { m.ka } else { m.kb }, m.q, "the coarser lane's weight stays 1");
+                    }
+                }
+            }
+        }
+        // 10 V/div x 1000 = 10_000 V/div: 1e10 uV, the text of the unit as the screen prints it (uV -> V)
+        let mut s = crate::start::Setup::default();
+        s.ch[0].range = crate::fe::RANGE_MAX;
+        s.ch[1].range = crate::fe::RANGE_MAX;
+        let m = of_setup(1, &s, [1000, 1000]).unwrap();
+        assert_eq!(m.unit(), Unit::Uv(10_000_000_000));
+        assert_eq!(format!("{} V/div", match m.unit() { Unit::Uv(v) => v / 1_000_000, Unit::Uv2(_) => 0 }), "10000 V/div");
+        // both lanes: Add code at the equal 1e10 V/div is a + b
+        assert_eq!(m.code(100, 37), 137);
     }
 
     /// A ratio beyond Q_MAX (probe factors): within 0.5 + 2/Q_MAX x 203 codes of the exact value.

@@ -226,7 +226,7 @@ pub fn value(u: &Update, setup: &crate::start::Setup, ch: usize, k: Kind) -> Opt
 /// the level kinds are None, the time kinds are as for a channel.
 pub fn math_value(u: &Update, setup: &crate::start::Setup, unit: crate::chan_math::Unit, k: Kind) -> Option<Value> {
     let vdiv = match unit {
-        crate::chan_math::Unit::Uv(v) => Some(v as u64),
+        crate::chan_math::Unit::Uv(v) => Some(v),
         crate::chan_math::Unit::Uv2(_) => None,
     };
     value_scaled(u, setup.acq().rate_milli_sps(), 0, vdiv, k)
@@ -630,7 +630,7 @@ mod tests {
         let t = TimingResult { rising: 5, first_rise: 0, last_rise: 400 * 256, high: st(40, 4), low: st(60, 4), rise: st(2, 4),
                                fall: st(2, 4) };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
-        let vdiv = 2_000_000u32; // the unit: 2 V per math division (Add / Sub at the probe tip)
+        let vdiv = 2_000_000u64; // the unit: 2 V per math division (Add / Sub at the probe tip)
         let m = |k| math_value(&u, &s, Unit::Uv(vdiv), k);
         assert_eq!(m(Kind::Amp), Some(Value::Uv(2 * vdiv as i64)));
         assert_eq!(m(Kind::Max), Some(Value::Uv(27 * vdiv as i64 / 25)), "ground 0: no position offset");

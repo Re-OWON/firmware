@@ -506,7 +506,7 @@ fn amp_unit(amp: bool) -> &'static str {
 pub fn math_scale_text<W: core::fmt::Write>(w: &mut W, u: fpgamap::chan_math::Unit, amp: bool) -> core::fmt::Result {
     let (v, exp, unit) = match u {
         fpgamap::chan_math::Unit::Uv(v) => (v as i64, -6, amp_unit(amp)),
-        fpgamap::chan_math::Unit::Uv2(v) => (v.min(i64::MAX as u64) as i64, -12, if amp { "A^2" } else { "V^2" }),
+        fpgamap::chan_math::Unit::Uv2(v) => (v.min(i64::MAX as u128) as i64, -12, if amp { "A^2" } else { "V^2" }),
     };
     chrome3(w, v, exp, unit)
 }

@@ -608,7 +608,7 @@ fn math_measure_source_follows_the_math_item() {
     assert_eq!(m.user.measure_probe(), 1);
     m.user.set_math(1); // A+B
     assert!(m.user.measure_math());
-    let tip = |c| screen::tip_vdiv_uv(&m.user, &s, c) as u32;
+    let tip = |c| screen::tip_vdiv_uv(&m.user, &s, c);
     assert_eq!(m.user.math_unit(&s), Some(fpgamap::chan_math::Unit::Uv(tip(0).max(tip(1)))), "coarser tip V/div");
     m.user.set(menu::Setting::MeasureSource, 0);
     assert_eq!((m.user.measure_source(), m.user.measure_probe()), (0, 10), "CH1 keeps its own probe factor");
