@@ -144,15 +144,15 @@ SECTIONS
     /* app::flashwin */
     *(.text.*_3app8flashwin*3crc* .text.*_3app8flashwin*5erase* .text.*_3app8flashwin*17power_off_blocked* .text.*_3app8flashwin*7program*);
     /* fpgamap::glass */
-    *(.text.*_7fpgamap5glass*10abort_line* .text.*_7fpgamap5glass*5bytes* .text.*_7fpgamap5glass*9end_start* .text.*_7fpgamap5glass*8end_line* .text.*_7fpgamap5glass*5flush* .text.*_7fpgamap5glass*8line_sum* .text.*_7fpgamap5glass*3num* .text.*_7fpgamap5glass*4pair* .text.*_7fpgamap5glass*3put* .text.*_7fpgamap5glass*3row* .text.*_7fpgamap5glass*9span_line*);
+    *(.text.*_7fpgamap5glass*10abort_line* .text.*_7fpgamap5glass*5bytes* .text.*_7fpgamap5glass*9end_start* .text.*_7fpgamap5glass*8end_line* .text.*_7fpgamap5glass*5flush* .text.*_7fpgamap5glass*8line_sum* .text.*_7fpgamap5glass*3num* .text.*_7fpgamap5glass*4pair* .text.*_7fpgamap5glass*3put* .text.*_7fpgamap5glass*3row*);
     /* fpgamap::shadow (compare_bufs: the SHADOW? console compare only; split over the arena, +88 B; timing_state in
        shadow::pops, raw_store in shadow::debug_reads: the `*` after `6shadow` spans the submodule; fft_peak left this list: pass_draw's
        screen_view! calls it every pass, so it takes the hot `_7fpgamap` pattern below) */
     *(.text.*_7fpgamap6shadow*8raw_page* .text.*_7fpgamap6shadow*9raw_store* .text.*_7fpgamap6shadow*12timing_state*
       .text.*_7fpgamap6shadow*12compare_bufs*);
-    /* fpgamap::screen_wait::ScreenWait start / abort: once per SCPI CHn? query / device clear (pass::usb_io);
-       its per-pass poll stays hot. Were cold by default placement in fw::instrument until they were moved here (+344 B fast) */
-    *(.text.*_7fpgamap11screen_wait*10ScreenWait5start* .text.*_7fpgamap11screen_wait*10ScreenWait5abort*);
+    /* fpgamap::screen_wait::ScreenWait abort: once per device clear (pass::usb_io); its per-pass poll stays hot.
+       Was cold by default placement in fw::instrument until it was moved here */
+    *(.text.*_7fpgamap11screen_wait*10ScreenWait5abort*);
     /* fpgamap::spi1bus */
     *(.text.*_7fpgamap7spi1bus*5quiet*);
     /* fpgamap::phase (fast-flash margin): the acquisition-start clock-phase calibration (Choice traced / establish, take, centre,
@@ -198,9 +198,10 @@ SECTIONS
     *(.text.*_8settings5calib* .text.*_5files5calib* .text.*10scope_core2fe*3Cal12parse_master*);
     /* the cold bodies of the hot pass_* stubs, each runs only on its own event: keys_press_run (one accepted
        key press), tasks_store_phase (a clean phase scan to store), tasks_reboot (a due REBOOT), usb_resume_read (a message is
-       suspended: the screen read-out resumes). tasks_steps and loop_start left this list for the hot block (per pass / per take) */
+       suspended: the screen read-out resumes), screen_start (a CHn? query
+       starts its read-out). tasks_steps and loop_start left this list for the hot block (per pass / per take) */
     *(.text.*4pass4keys14keys_press_run* .text.*4pass3acq17tasks_store_phase* .text.*4pass3acq12tasks_reboot*
-      .text.*4pass6usb_io15usb_resume_read*);
+      .text.*4pass6usb_io15usb_resume_read* .text.*4pass6usb_io12screen_start*);
     /* the per-press bodies below keys_press_run, each runs once per accepted key press or menu action, never every pass:
        key_press (panel + console key), file_act (Save -> File / Shot), setting_act (Save -> Setting / Call / Default / Factory) */
     *(.text.*4pass4keys9key_press* .text.*4pass4keys8file_act* .text.*4pass4keys11setting_act*);

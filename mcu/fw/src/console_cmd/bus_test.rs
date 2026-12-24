@@ -122,6 +122,19 @@ impl PairReads {
 /// pixel shift in the read-back.
 pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 
+/// Fills the band with the xorshift32 codes of (seed, frame `n`, band).
+fn draw_random_codes(f: &mut ui::Frame, seed: u32, n: u8) {
+    let mut x = seed ^ (u32::from(n) << 24) ^ ((f.band() as u32 + 1).wrapping_mul(0x9E37_79B9));
+    for y in f.y0()..f.y0() + ui::BAND_ROWS {
+        for px in 0..ui::WIDTH {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            f.set(px, y, ui::Code::new(x as u8));
+        }
+    }
+}
+
 /// Per frame, random overlay codes (xorshift32 per (seed, frame, band), so the compare re-renders
 /// the same pixels) uploaded at `t.dset`, then read back by display::capture_compare at the normal
 /// write timing; ends on the normal timing.
@@ -149,18 +162,7 @@ pub(crate) fn bus_write_test(
         pairs: PairReads::default(),
     };
     for n in 0..t.frames {
-        let mut draw = |f: &mut ui::Frame| {
-            let mut x =
-                t.seed ^ (u32::from(n) << 24) ^ ((f.band() as u32 + 1).wrapping_mul(0x9E37_79B9));
-            for y in f.y0()..f.y0() + ui::BAND_ROWS {
-                for px in 0..ui::WIDTH {
-                    x ^= x << 13;
-                    x ^= x >> 17;
-                    x ^= x << 5;
-                    f.set(px, y, ui::Code::new(x as u8));
-                }
-            }
-        };
+        let mut draw = |f: &mut ui::Frame| draw_random_codes(f, t.seed, n);
         {
             // the guard holds the bus at the test timing for the upload; its drop restores the
             // normal timing before the compare

@@ -99,14 +99,7 @@ pub(super) fn console_screen(
         ScreenCmd::BusWriteTest(t) => {
             super::bus_test::bus_write_test_cmd(out, &t, hw, acq, ui, power, files);
         }
-        ScreenCmd::Pixels(start) => {
-            let clock = hw.clock;
-            let wait_us = |us: u32| clock.wait_us(us);
-            let mut words = [0u16; 16];
-            let ready =
-                display::read_pixels(&mut hw.fpga, start, &mut words, wait_us, READY_TIMEOUT_US);
-            out.say(reply::pix(start, &words, ready));
-        }
+        ScreenCmd::Pixels(start) => pixels_query(out, hw, start),
         ScreenCmd::NoteQuery => note_query(out, crate::pass::notes::shown_note(ui, acq)),
         ScreenCmd::FocusQuery => focus_query(out, &ui.menu, acq.app.settings()),
         ScreenCmd::GenUiQuery => out.say(console::reply::keys::gen_ui(&acq.app.gen_ui().state())),
@@ -125,6 +118,15 @@ pub(super) fn console_screen(
             out.say(reply::calib(q));
         }
     }
+}
+
+/// PIX?: 16 pixels of the glass read back from `start`.
+fn pixels_query(out: &mut Line, hw: &mut Hw, start: u32) {
+    let clock = hw.clock;
+    let wait_us = |us: u32| clock.wait_us(us);
+    let mut words = [0u16; 16];
+    let ready = display::read_pixels(&mut hw.fpga, start, &mut words, wait_us, READY_TIMEOUT_US);
+    out.say(reply::pix(start, &words, ready));
 }
 
 /// SHOT?: finish the running sweep, then the read-back compare of the glass.
