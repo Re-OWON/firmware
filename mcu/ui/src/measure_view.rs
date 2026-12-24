@@ -4,7 +4,7 @@
 //! `bottom`. A label is the type's name in the Measure > Type list (`TYPE_NAMES`, one name per type
 //! on list and readout).
 
-use crate::draw::{KEY_AREA, slot_cell, slot_text, text_cell, text_width};
+use crate::draw::{KEY_AREA, slot_cell, text_cell, text_width};
 use crate::text::eng;
 use crate::text::{Text24, write_dec};
 use crate::{Frame, palette};
@@ -55,21 +55,28 @@ fn source_colour(ch: usize) -> crate::Code {
     }
 }
 
-/// The Math source's tag "Math" at the panel's right edge on the row `y` (the first readout line): the lines are
-/// <= 14 characters (84 px) from the left edge and the Stats panel's third cell ends at column 238 of 301, so the right
-/// 28 px are free in every panel.
-fn draw_math_tag(f: &mut Frame, v: &MeasureView, y: i32) {
-    if v.ch != fpgamap::measure::SOURCE_MATH {
-        return;
+/// Pixels the Math tag (text and gap) takes at the panel's right edge (`text_width(MATH_TAG)`
+/// is below it).
+const MATH_TAG_PX: i32 = 28;
+// every panel (the widest is the Stats panel) ends left of the tag
+const _: () = assert!(panel_cols(2).1 + MATH_TAG_PX <= KEY_AREA.x1 - 2);
+
+/// The top row of a panel of `lines` text lines ending at `bottom` (clipped to the key area);
+/// the Source tag "Math" sits at the panel's right edge on that row (the first readout line)
+/// when the source is Math.
+fn panel_top(f: &mut Frame, v: &MeasureView, bottom: i32, lines: i32) -> i32 {
+    let top = (bottom + 1 - lines * LINE_H).max(KEY_AREA.y0 + 1);
+    if v.ch == fpgamap::measure::SOURCE_MATH {
+        text_cell(
+            f,
+            MATH_TAG,
+            KEY_AREA.x1 - 2 - text_width(MATH_TAG),
+            top,
+            palette::GREEN,
+            palette::PANEL,
+        );
     }
-    text_cell(
-        f,
-        MATH_TAG,
-        KEY_AREA.x1 - 2 - text_width(MATH_TAG),
-        y,
-        palette::GREEN,
-        palette::PANEL,
-    );
+    top
 }
 
 /// The Source tag of the Math stream in the readout panels.
@@ -138,18 +145,9 @@ mod amp_tests {
 
 /// `milli` / 1000 with `decimals` (1 or 2) fraction digits, rounded half away from zero, e.g. "-6.02dB", "45.0\u{b0}".
 fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Result {
-    let div = 10i64.pow(3 - decimals);
-    let q = (milli.unsigned_abs() as i64 + div / 2) / div;
-    let one = 10i64.pow(decimals);
-    let sign = if milli < 0 && q != 0 { "-" } else { "" };
-    t.write_str(sign)?;
-    write_dec(t, (q / one) as u64, 1)?;
-    t.write_char('.')?;
-    // the fraction: one or two digits by hand (a second write_dec would inline its digit loop again)
-    if decimals == 2 {
-        t.write_char((b'0' + (q % one / 10) as u8) as char)?;
-    }
-    t.write_char((b'0' + (q % 10) as u8) as char)?;
+    let div = 10u64.pow(3 - decimals);
+    let q = (milli.unsigned_abs() + div / 2) / div;
+    crate::text::fixed(t, milli < 0 && q != 0, q, decimals)?;
     t.write_str(unit)
 }
 
@@ -207,8 +205,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32) {
         return;
     }
     let code = source_colour(v.ch);
-    let top = (bottom + 1 - n * LINE_H).max(KEY_AREA.y0 + 1);
-    draw_math_tag(f, v, top);
+    let top = panel_top(f, v, bottom, n);
     let x = READOUT_X;
     for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
         let y = top + LINE_H * i as i32;
@@ -246,15 +243,14 @@ pub fn draw_trend_labels(f: &mut Frame, mask: u16, st: &fpgamap::measure::Stats,
         return;
     }
     let Some((hi, lo)) = trend_labels(mask.trailing_zeros() as usize, st, probe) else { return };
-    let right = KEY_AREA.x1 - 3;
-    let w = text_width(hi.as_str()).max(text_width(lo.as_str()));
-    crate::draw::rect(
+    crate::draw::label_block(
         f,
-        crate::draw::Area { x0: right - w - 1, x1: right + 1, y0: TREND_ROWS.0, y1: TREND_ROWS.1 },
-        palette::PANEL,
+        KEY_AREA.x1 - 3,
+        TREND_ROWS,
+        TREND_TOP + crate::draw::CELL_BASE,
+        &[hi.as_str(), lo.as_str()],
+        palette::CH2,
     );
-    slot_text(f, hi.as_str(), right - w, right, TREND_TOP + 9, palette::CH2);
-    slot_text(f, lo.as_str(), right - w, right, TREND_TOP + LINE_H + 9, palette::CH2);
 }
 
 /// Columns (x0, x1 inclusive) the measure panel's cells reach for `Show` 1 On / 2 Stats / 3 All (cells `slot_cell` x..x + slot width - 1 from the panel's left edge
@@ -286,8 +282,7 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
         return;
     }
     let code = source_colour(v.ch);
-    let top = (bottom + 1 - 2 * n * LINE_H).max(KEY_AREA.y0 + 1);
-    draw_math_tag(f, v, top);
+    let top = panel_top(f, v, bottom, 2 * n);
     let x0 = READOUT_X;
     for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
         let y = top + 2 * LINE_H * i as i32;
@@ -323,8 +318,7 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
 #[inline(never)]
 pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32) {
     let code = source_colour(v.ch);
-    let top = (bottom + 1 - SHOWN_MAX as i32 * LINE_H).max(KEY_AREA.y0 + 1);
-    draw_math_tag(f, v, top);
+    let top = panel_top(f, v, bottom, SHOWN_MAX as i32);
     for k in 0..12usize {
         let (x, y) = (READOUT_X + ALL_COL2 * (k / 6) as i32, top + LINE_H * (k % 6) as i32);
         if !f.rows_hit(y, y + LINE_H - 1) {
@@ -505,6 +499,11 @@ pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown) {
 mod tests {
     extern crate std;
     use super::*;
+
+    #[test]
+    fn math_tag_fits_its_reserved_pixels() {
+        assert!(text_width(MATH_TAG) < MATH_TAG_PX);
+    }
 
     #[test]
     fn mask_line_text_and_place() {
@@ -706,8 +705,7 @@ mod tests {
             return;
         }
         let code = source_colour(v.ch);
-        let top = (bottom + 1 - 2 * n * LINE_H).max(KEY_AREA.y0 + 1);
-        draw_math_tag(f, v, top);
+        let top = panel_top(f, v, bottom, 2 * n);
         let x0 = KEY_AREA.x0 + 3;
         for (i, (k, _)) in chosen(v.mask).take(SHOWN_MAX as usize).enumerate() {
             let y = top + 2 * LINE_H * i as i32;

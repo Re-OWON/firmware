@@ -90,7 +90,7 @@ SECTIONS
        Peaks item On, once per FFT screen update) and the DMM Min / Max / Average statistics (dmm::stats: DMM mode only) */
     *(.text.*10scope_core9fft_peaks* .text.*2ui6screen9fft_table* .text.*3dmm5stats*);
     /* the label side of the peak table, each runs only with the Peaks item On (the hot passes call `fft_label_table` /
-       `draw_table` only when `fft_table` built a table): ui::screen::fft_label_table and fft_label::draw_table (FftLabel::with_table
+       `draw_table` only when `fft_table` built a table): ui::screen::fft_label_table and fft_label::draw_table (FftLabel::set_table
        and the table row / THD text writers inline into these two; their `FftLabel::line1` title call stays the hot symbol) */
     *(.text.*2ui6screen15fft_label_table* .text.*2ui9fft_label10draw_table*);
     /* The fresh-look DMM value face (FACE_XL, ~2.2 KB): its only user is the DMM page (ui::dmm_screen, cold above),
