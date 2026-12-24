@@ -1,6 +1,7 @@
-//! A made-up image of the 8 MB user drive for the host tests, in the layout the stock firmware formats: partition table in
-//! sector 0, one FAT12 volume at 0x3F000 with 4096-byte sectors, one FAT, directory `SYSTEM` with `TABLE.BIN` (the
-//! made-up record of `record.rs`). Used as `#[cfg(test)] #[path = "../../testdata/drive.rs"] mod test_drive;`.
+//! A made-up image of the 8 MB user drive for the host tests, in the layout of the device's drive
+//! (the original firmware's format): partition table in sector 0, one FAT12 volume at 0x3F000 with
+//! 4096-byte sectors, one FAT, directory `SYSTEM` with `TABLE.BIN` (the made-up record of
+//! `record.rs`). Used as `#[cfg(test)] #[path = "../../testdata/drive.rs"] mod test_drive;`.
 #![allow(dead_code)] // each crate uses its part
 
 #[path = "record.rs"]
