@@ -323,7 +323,6 @@ fn phase_measure_record() {
     assert_eq!(
         phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || waits += 1),
         Some(phase::Record {
-            glitches: phase::WORDS as u32,
             lane_glitches: [phase::WORDS as u32, 0],
             negative: [phase::WORDS as u16, 0]
         })
@@ -411,14 +410,14 @@ fn phase_measure_mixed_needs_both_signs_on_both_lanes() {
     phase::apply(&mut f, phase::FALLBACK);
     assert_eq!(
         phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}),
-        Some(phase::Record { glitches: 0, lane_glitches: [0; 2], negative: [256, 256] })
+        Some(phase::Record { lane_glitches: [0; 2], negative: [256, 256] })
     );
     // lane b all 0000 (not flipping): not mixed, even without glitches
     let mut f = eye(0, u32::MAX);
     phase::apply(&mut f, phase::FALLBACK);
     assert_eq!(
         phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}),
-        Some(phase::Record { glitches: 0, lane_glitches: [0; 2], negative: [256, 0] })
+        Some(phase::Record { lane_glitches: [0; 2], negative: [256, 0] })
     );
 }
 
@@ -531,11 +530,40 @@ impl Behaviour for EyeScene {
     }
 }
 
+/// `phase::calibrate` over the scan setup's window with `polls` per record, no budget limit.
+fn calibrate_short<B: Bus>(
+    bus: &mut B,
+    claim: &mut crate::readout::Claim,
+    polls: u32,
+    wait: impl FnMut(),
+) -> phase::Scan {
+    calibrate_traced(bus, claim, polls, u32::MAX, wait, &mut phase::Trace::default())
+}
+
+/// `calibrate_short` with a total poll budget, filling `trace`.
+fn calibrate_traced<B: Bus>(
+    bus: &mut B,
+    claim: &mut crate::readout::Claim,
+    polls: u32,
+    budget: u32,
+    wait: impl FnMut(),
+    trace: &mut phase::Trace,
+) -> phase::Scan {
+    let cx = phase::ScanCtx {
+        window: phase::ScanWindow::of(&phase::scan_setup(&Default::default())),
+        polls,
+        trace,
+        log: &mut |_, _| {},
+        ofs: None,
+    };
+    phase::calibrate(bus, claim, budget, wait, cx)
+}
+
 #[test]
 fn phase_calibrate_settled() {
     // clean runs 2..29 (28) and 35..59 (25): centre 15
     let mut e = eye(0, 0);
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
     // settle (3 records) + 2 per phase
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));
 }
@@ -547,12 +575,12 @@ fn phase_calibrate_takes_the_window_after_lane_a_when_it_is_the_shorter() {
     // the records of the default scan: the lanes' side costs no record
     let mut e = eye(0, 0);
     e.zone_b = 24..=26;
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(12));
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(12));
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));
     // lane b's zone not visible at all: the run after lane a's zone (2..59), centre 30
     let mut e = eye(0, 0);
     e.zone_b = 100..=100;
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(30));
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(30));
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));
 }
 
@@ -561,11 +589,11 @@ fn phase_calibrate_waits_for_the_lanes_to_flip() {
     // seen on the device after SLOT: CH2 not flipping for a while. Without the settle wait its zone 30..34 stays invisible and
     // the run 2..59 gives 30, next to it.
     let mut e = eye(0, 50);
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
     assert_eq!(e.records, 50 + phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));
     // a short dropout during the scan is retried
     let mut e = eye(40, 42);
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
 }
 
 #[test]
@@ -672,13 +700,13 @@ fn phase_check_void_phase_wraps_past_the_period() {
 fn phase_calibrate_unsettled_is_bounded() {
     // never flips: one attempt ends after SETTLE_RECORDS; a settle timeout is not retried (it would repeat)
     let mut e = eye(0, u32::MAX);
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Unsettled);
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Unsettled);
     assert_eq!(e.records, phase::SETTLE_RECORDS);
     // stops flipping mid-scan: the attempt is void after RETRIES, the rest of its phases are not measured; the retry
     // then times out in its settle wait
     let stop = phase::SETTLED_RUN + 2 * 8 + 1; // records 0..SETTLED_RUN-1 settle, phase p = SR + 2p (discarded), SR + 2p + 1 judged
     let mut e = eye(stop, u32::MAX);
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Unsettled);
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Unsettled);
     assert_eq!(e.records, stop + phase::RETRIES + phase::SETTLE_RECORDS);
 }
 
@@ -688,7 +716,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     let mut t = phase::Trace::default();
     let mut e = eye(0, 50);
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
         phase::Scan::Centre(15)
     );
     assert_eq!(
@@ -707,7 +735,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     // never flips: both attempts time out in the settle wait
     let mut e = eye(0, u32::MAX);
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
         phase::Scan::Unsettled
     );
     assert_eq!(
@@ -726,7 +754,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     // stops flipping at phase 8's judged record: attempt 1 void at phase 8, attempt 2 times out in the settle wait
     let mut e = eye(phase::SETTLED_RUN + 2 * 8 + 1, u32::MAX);
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
         phase::Scan::Unsettled
     );
     assert_eq!(
@@ -746,7 +774,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     let mut e =
         eye(phase::SETTLED_RUN + 2 * 8 + 1, phase::SETTLED_RUN + 2 * 8 + 1 + phase::RETRIES + 5);
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
         phase::Scan::Centre(15)
     );
     assert_eq!(t.attempts, 2);
@@ -756,7 +784,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     e.ready = false;
     let mut waits = 0;
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || waits += 1, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || waits += 1, &mut t),
         phase::Scan::Unsettled
     );
     assert_eq!((e.records, waits), (1, 10));
@@ -779,7 +807,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     e.ready_after = 7;
     let mut waits = 0u32;
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, 100, || waits += 1, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, 100, || waits += 1, &mut t),
         phase::Scan::Unsettled
     );
     assert_eq!(waits, 100);
@@ -795,7 +823,7 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
     e.b_flips = Some(|r| if r % 2 == 0 { 20 } else { 40 });
     let mut t = phase::Trace::default();
     let mut log: Vec<(u8, [u16; 2])> = Vec::new();
-    let scan = phase::calibrate_logged(
+    let scan = phase::calibrate(
         &mut e,
         &mut test_claim(Scan),
         u32::MAX,
@@ -815,7 +843,7 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 1);
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
         phase::Scan::Unsettled
     );
     assert_eq!(t.settle_records, phase::SETTLE_RECORDS);
@@ -832,7 +860,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     e.b_flips = Some(|_| 2);
     e.b_by_dac = Some(|d| (2 + 20 * u32::from(1000 - d.min(1000))).min(256));
     let mut t = phase::Trace::default();
-    let scan = phase::calibrate_logged(
+    let scan = phase::calibrate(
         &mut e,
         &mut test_claim(Scan),
         u32::MAX,
@@ -854,7 +882,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 1);
     assert_eq!(
-        phase::calibrate_logged(
+        phase::calibrate(
             &mut e,
             &mut test_claim(Scan),
             u32::MAX,
@@ -873,7 +901,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     let mut e = eye(0, 0);
     e.b_by_dac = Some(|d| if d >= 1010 { 256 } else { 512 });
     e.ofs_b = Some(1000);
-    let scan = phase::calibrate_logged(
+    let scan = phase::calibrate(
         &mut e,
         &mut test_claim(Scan),
         u32::MAX,
@@ -903,7 +931,7 @@ fn phase_centre_halves_the_step_after_an_overshoot() {
         _ => 512,
     });
     let mut t = phase::Trace::default();
-    let scan = phase::calibrate_logged(
+    let scan = phase::calibrate(
         &mut e,
         &mut test_claim(Scan),
         u32::MAX,
@@ -927,7 +955,7 @@ fn phase_calibrate_logs_every_record_with_its_phase() {
     let mut t = phase::Trace::default();
     let mut e = eye(0, 50);
     let mut log: Vec<(u8, [u16; 2])> = Vec::new();
-    let scan = phase::calibrate_logged(
+    let scan = phase::calibrate(
         &mut e,
         &mut test_claim(Scan),
         u32::MAX,
@@ -1076,13 +1104,13 @@ fn phase_calibrate_no_clean_and_all_clean() {
     let mut e = eye(0, 0);
     e.zone_a = false;
     // CH2 zone only: run 35..29 (59 long, wraps) -> centre 35 + 29 = 64 -> 0
-    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(0));
+    assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(0));
     // every phase bad after the settle: no clean phase, the scan is complete and not void
     let mut e = eye(0, 0);
     e.all_bad_from = Some(phase::SETTLED_RUN);
     let mut t = phase::Trace::default();
     assert_eq!(
-        phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
         phase::Scan::NoClean
     );
     assert_eq!((t.attempts, t.void_phase), (1, None));
@@ -1092,7 +1120,7 @@ fn phase_calibrate_no_clean_and_all_clean() {
     e.zone_a = false;
     e.zone_b = 100..=100;
     assert_eq!(
-        phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}),
+        calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}),
         phase::Scan::Centre(phase::FALLBACK)
     );
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));

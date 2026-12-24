@@ -18,8 +18,9 @@ pub use choice::*;
 // where both lanes flip at GND). The scanned phase is stored per FPGA image id (settings); a
 // configuration starts at the stored phase after a `check_logged` (no scan; a Glitch rescans); the
 // scan runs when nothing is stored, in Self-cal (inputs open) and on PHASE SCAN.
-// HYPOTHESIS: the eye is a property of image + board; no per-boot temperature tracking (window ~31
-// steps wide).
+// HYPOTHESIS: the eye is a property of image + board; scans of a cold and a warm unit with one
+// image that differ by more than the window (~31 steps wide) prove it wrong, so no per-boot
+// temperature tracking is kept.
 //
 // Which clean window pairs the channels (measured on the device, one sine on both inputs): the two
 // clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
@@ -45,7 +46,7 @@ pub const WORDS: usize = 512;
 /// there (eye scan eye). In the least sensitive range (RANGE_MAX) CH1 did not flip and its bad zone
 /// stayed invisible: scan -> 63, inside it. Offset calibration puts GND at 0.
 /// HYPOTHESIS: the flip holds on every unit at this range; a unit with GND off code 0 shows it
-///     wrong.
+///     wrong (its scan reports Unsettled).
 pub const SCAN_RANGE: u8 = 10;
 /// Timebase of the scan (500 us/div, as in the eye scan).
 pub const SCAN_TB: u8 = 15;
@@ -112,13 +113,12 @@ pub fn glitches(words: impl IntoIterator<Item = u16>) -> u32 {
     words.into_iter().map(|w| u32::from(far(w as u8)) + u32::from(far((w >> 8) as u8))).sum()
 }
 
-/// Samples of each sign (< 0, >= 0) each lane must show over a phase's judged records before a clean phase counts: the
-/// scan only sees a bad phase where the GND code flips mid-scale (-1/0 = raw 0x7F/0x80, all bits). Settled records on the device
-/// (1024 samples per lane): 516/508, 512/512, 802/222 negative/other. After a SLOT the scan ran before CH2
-/// flipped, its zone stayed invisible and the centre landed next to it (30). The read-out of that time counted every
-/// sample twice (its high byte was the sign): the constants here are half the counts of 1024. Summed over the phase's records, not
-/// per record: on the device (PHASE LOG?, 5 scans) CH2 sits at 14..160 negative of 1024 per record at every phase (lane a
-/// ~512), so a per-record 64 of 1024 voided 6 of 10 attempts on single dips while the lane kept flipping.
+/// Samples of each sign (< 0, >= 0) each lane must show, summed over a phase's judged records, before a clean phase
+/// counts: the scan only sees a bad phase where the GND code flips mid-scale (-1/0 = raw 0x7F/0x80, all bits). Settled
+/// records on the device (`WORDS` = 512 samples per lane): 258/254, 256/256, 401/111 negative/other. A lane that has not
+/// flipped yet (CH2 after a SLOT) hides its bad zone and the centre lands next to it. The sum, not a per-record count:
+/// CH2 sits at 7..80 negative of 512 per record at every phase (lane a ~256), so a per-record 32 voided 6 of 10
+/// attempts on single dips while the lane kept flipping.
 pub const MIN_SIGN: u32 = 32;
 /// Samples of each sign per lane that make a record count as flipping in the settle wait: a lane whose offset has not
 /// reached GND shows one sign only (0); the low-duty CH2 (>= 7 of 512) passes.
@@ -161,9 +161,8 @@ pub struct Offsets {
 impl Offsets {
     /// OFFSET_CHn value for a trim of `milli` codes of trace on channel `c`.
     pub fn trimmed(&self, c: usize, milli: i32) -> u16 {
-        let d = i64::from(milli) * i64::from(self.span[c])
-            / (2 * i64::from(crate::fe::POS_SPAN) * 1000);
-        (i64::from(self.dac[c]) + d).clamp(0, 0xFFFF) as u16
+        let d = milli * self.span[c] / (2 * i32::from(crate::fe::POS_SPAN) * 1000);
+        (i32::from(self.dac[c]) + d).clamp(0, 0xFFFF) as u16
     }
 }
 
@@ -175,15 +174,13 @@ pub fn scan_offsets(cal: &crate::fe::Cal, scan: &crate::start::Setup) -> Offsets
 }
 
 /// Scan attempts (settle + all phases) before `Scan::Unsettled`; only a voided scan is retried (a settle timeout means the
-/// lanes do not flip at this input: a 2nd wait would time out too). The caller's total poll budget (calibrate_traced)
+/// lanes do not flip at this input: a 2nd wait would time out too). The caller's total poll budget (calibrate)
 /// bounds the time (the free watchdog is ~19 s, handover.rs).
 pub const ATTEMPTS: u32 = 2;
 
 /// One read-out record of both lanes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Record {
-    /// `glitches` over both lanes.
-    pub glitches: u32,
     /// `glitches` per lane (lane a = CH1, lane b = CH2): which lane's bad zone the phase is in.
     pub lane_glitches: [u32; 2],
     /// Negative samples per lane (lane a, lane b; 0..=WORDS): the offset's side of GND (scan log).
@@ -209,11 +206,10 @@ pub fn measure<B: Bus>(
         }
         wait();
     }
-    let mut rec = Record { glitches: 0, lane_glitches: [0; 2], negative: [0; 2] };
+    let mut rec = Record { lane_glitches: [0; 2], negative: [0; 2] };
     if ready {
         for _ in 0..WORDS {
             let word = bus.pop(regs::RECORD_FIFO);
-            rec.glitches += glitches([word]);
             for (n, sample) in rec.lane_glitches.iter_mut().zip(word.to_le_bytes()) {
                 *n += glitches([u16::from(sample)]);
             }
@@ -227,6 +223,11 @@ pub fn measure<B: Bus>(
 }
 
 impl Record {
+    /// `glitches` over both lanes.
+    pub fn glitches(&self) -> u32 {
+        self.lane_glitches.iter().sum()
+    }
+
     /// Samples per lane of the rarer sign (min of negative, other).
     pub fn rarer(&self) -> [u32; 2] {
         self.negative.map(|n| u32::from(n).min(WORDS as u32 - u32::from(n)))
@@ -268,7 +269,7 @@ pub struct Trace {
     pub no_ready: bool,
     /// Phase that voided the last attempt (records stayed clean without `MIN_SIGN` of each sign over `RETRIES` records, or no READY); None = none.
     pub void_phase: Option<u8>,
-    /// The poll budget ran out: calibrate_traced's total `budget`, or check_logged's `CheckBudget::verdict` (settle + judge).
+    /// The poll budget ran out: calibrate's total `budget`, or check_logged's `CheckBudget::verdict` (settle + judge).
     pub budget_out: bool,
     /// check_logged only: the centring's own budget (`CheckBudget::centre`) ran out; the check went on from the trim reached.
     pub centre_budget_out: bool,
@@ -424,7 +425,7 @@ fn judge_lanes<B: Bus>(
     for _ in 0..RETRIES {
         let r = take(bus, polls, &mut wait, trace)?;
         // glitches prove the bad zone is visible; clean counts only once both lanes flipped MIN_SIGN times each way
-        if r.glitches > 0 {
+        if r.glitches() > 0 {
             return Some(r.lane_glitches.map(|n| n > 0));
         }
         for (lane, &n) in signs.iter_mut().zip(&r.negative) {
@@ -453,59 +454,21 @@ fn attempt<B: Bus>(
         return Scan::Unsettled;
     }
     let mut void_phase = None;
-    let mut void = false;
     let found = search(|p| {
-        if void {
+        if void_phase.is_some() {
             return [true; 2];
         }
-        match judge_lanes(bus, polls, &mut wait, trace, p) {
-            Some(bad) => bad,
-            None => {
-                void = true;
-                void_phase = Some(p);
-                [true; 2]
-            }
-        }
+        judge_lanes(bus, polls, &mut wait, trace, p).unwrap_or_else(|| {
+            void_phase = Some(p);
+            [true; 2]
+        })
     });
     trace.void_phase = void_phase;
-    match (void, found) {
-        (true, _) => Scan::Unsettled,
-        (false, Some(p)) => Scan::Centre(p),
-        (false, None) => Scan::NoClean,
+    match (void_phase, found) {
+        (Some(_), _) => Scan::Unsettled,
+        (None, Some(p)) => Scan::Centre(p),
+        (None, None) => Scan::NoClean,
     }
-}
-
-/// Capture phase scan with the scan setup already running (`scan_setup`): up to `ATTEMPTS` attempts while a scan is
-/// voided (Unsettled with a void phase). The phase applied at return is undefined: the caller applies the result (or FALLBACK).
-#[cfg(test)]
-pub fn calibrate<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, wait: impl FnMut()) -> Scan {
-    calibrate_traced(bus, claim, polls, u32::MAX, wait, &mut Trace::default())
-}
-
-/// `calibrate` with a total poll budget (`budget`: all records of all attempts; out of budget = Unsettled), also filling
-/// `trace` (attempts run, the last attempt's settle records / no READY / void phase, budget out).
-#[cfg(test)]
-pub fn calibrate_traced<B: Bus>(
-    bus: &mut B,
-    claim: &mut Claim,
-    polls: u32,
-    budget: u32,
-    wait: impl FnMut(),
-    trace: &mut Trace,
-) -> Scan {
-    calibrate_logged(
-        bus,
-        claim,
-        budget,
-        wait,
-        ScanCtx {
-            window: ScanWindow::of(&scan_setup(&Default::default())),
-            polls,
-            trace,
-            log: &mut |_, _| {},
-            ofs: None,
-        },
-    )
 }
 
 /// What a scan or a check carries besides the bus, the claim and the budget: `window` = the read-out window of every
@@ -520,8 +483,12 @@ pub struct ScanCtx<'a> {
     pub ofs: Option<&'a Offsets>,
 }
 
-/// `calibrate` with a total poll budget `budget` that hands every record to `cx.log` and, with `cx.ofs`, centres first.
-pub fn calibrate_logged<B: Bus>(
+/// Capture phase scan with the scan setup already running (`scan_setup`): up to `ATTEMPTS` attempts while a scan is
+/// voided (Unsettled with a void phase), within the total poll budget `budget` (all records of all attempts; out of
+/// budget = Unsettled). Hands every record to `cx.log` and, with `cx.ofs`, centres first; fills `cx.trace` (attempts
+/// run, the last attempt's settle records / no READY / void phase, budget out). The phase applied at return is
+/// undefined: the caller applies the result (or FALLBACK).
+pub fn calibrate<B: Bus>(
     bus: &mut B,
     claim: &mut Claim,
     budget: u32,
@@ -564,7 +531,7 @@ pub struct CheckBudget {
 }
 
 /// Check a stored phase instead of scanning (the scan setup is
-/// written): centre the lanes on GND (as `calibrate_logged`, within `budget.centre`), settle at FALLBACK, then judge
+/// written): centre the lanes on GND (as `calibrate`, within `budget.centre`), settle at FALLBACK, then judge
 /// `phase`, `phase - CHECK_MARGIN` and `phase + CHECK_MARGIN` as scan phases (`judge`; settle + judge within
 /// `budget.verdict`): a glitch at any = Glitch, all clean = Clean, the first without a verdict ends the check as
 /// Unproven (trace.void_phase = that phase). trace.attempts = 1. The phase applied at return is the last judged one
@@ -617,21 +584,26 @@ pub fn check_logged<B: Bus>(
 /// The centre of that run; None if no phase is clean; FALLBACK if all are.
 pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Option<u8> {
     let n = PERIOD as usize;
-    let mut lanes = [[false; 2]; PERIOD as usize];
-    for (p, l) in lanes.iter_mut().enumerate() {
-        *l = bad(p as u8);
+    // bit p = phase p is bad on lane a / lane b (PERIOD is 64: one u64 each)
+    let (mut lane_a, mut lane_b) = (0u64, 0u64);
+    for p in 0..PERIOD {
+        let [a, b] = bad(p);
+        lane_a |= u64::from(a) << p;
+        lane_b |= u64::from(b) << p;
     }
-    let ok = |p: usize| !(lanes[p][0] || lanes[p][1]);
-    if !(0..n).any(ok) {
+    let bit = |mask: u64, p: usize| mask >> p & 1 != 0;
+    let any_bad = lane_a | lane_b;
+    let ok = |p: usize| !bit(any_bad, p);
+    if any_bad == u64::MAX {
         return None;
     }
-    if (0..n).all(ok) {
+    if any_bad == 0 {
         return Some(FALLBACK);
     }
-    let a_only = |p: usize| lanes[p][0] && !lanes[p][1];
-    let b_only = |p: usize| lanes[p][1] && !lanes[p][0];
-    let a_named = (0..n).any(a_only);
-    let b_named = (0..n).any(b_only);
+    let a_only = |p: usize| bit(lane_a & !lane_b, p);
+    let b_only = |p: usize| bit(lane_b & !lane_a, p);
+    let a_named = lane_a & !lane_b != 0;
+    let b_named = lane_b & !lane_a != 0;
     // Walk from a failing phase so every run is contiguous. Per run: its length and whether the bad stretch before it
     // holds a phase bad on lane a alone / the bad stretch after it a phase bad on lane b alone.
     let fail = (0..n).find(|&p| !ok(p)).unwrap();

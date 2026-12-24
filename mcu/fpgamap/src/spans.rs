@@ -18,14 +18,19 @@ pub(crate) fn push_lanes<B: Bus>(bus: &mut B, lane: usize, words: impl Iterator<
     bus.push_all(regs::SPAN_DATA, words);
 }
 
-/// The port writes of one frame (no status check): the 300 words of lane 0, of lane 1 and of lane 2 (as `push_lanes`),
-/// cmd_span_swap. 902 writes; the spans are read in place.
+/// The port writes of one frame (no status check): the 300 words of lane 0, of lane 1 and of
+/// lane 2 in one `push_lanes` chain (the port wraps lane 0 -> 1 -> 2), cmd_span_swap. 902 writes;
+/// the spans are read in place.
 fn push_frame<B: Bus>(bus: &mut B, frame: &Frame, lane2: &[Span; SPAN_COLS]) {
-    bus.set_ptr(regs::SPAN_PTR, 0);
-    for lane in [&frame[0], &frame[1], lane2] {
-        bus.push_all(regs::SPAN_DATA, lane.iter().map(|s| s.port_word()));
-    }
+    let chain = frame[0].iter().chain(&frame[1]).chain(lane2).map(|s| s.port_word());
+    push_lanes(bus, 0, chain);
     bus.strobe(regs::CMD_SPAN_SWAP);
+}
+
+/// Every span of `frame` EMPTY. Filled in place: an array literal is a 1200 B stack temporary
+/// (stack_frames limit 1024 B per frame).
+fn clear_frame(frame: &mut Frame) {
+    frame.iter_mut().for_each(|lane| lane.fill(EMPTY));
 }
 
 /// STATUS [6] SPAN_PENDING: a swap of the span port's buffers is pending (the back buffer is the one about to be shown);
@@ -118,7 +123,8 @@ impl FrameUpload {
         }
     }
 
-    /// `new()` written field by field into `p` (the fw's .bss static: no 2.4 KB temp on the boot stack); the same values.
+    /// `new()` written field by field into `p` (the fw's .bss static: no whole-struct temp on the
+    /// boot stack); the same values.
     ///
     /// # Safety
     /// `p` is valid for writes of a `FrameUpload` and aligned; it is fully initialized afterwards.
@@ -186,7 +192,7 @@ impl FrameUpload {
             self.claimed = true;
             self.cur = 1 - self.owed.unwrap_or(self.shown);
             self.shown_ok &= self.cur != self.shown;
-            self.bufs[self.cur as usize] = [[EMPTY; SPAN_COLS]; 2];
+            clear_frame(&mut self.bufs[self.cur as usize]);
         }
     }
 
@@ -230,6 +236,8 @@ impl FrameUpload {
 
     /// The finished frame is changed again (deferred FFT publish: lane 1): if `cur` is the shown buffer it moves to
     /// the other one (copy), so the S lines keep the uploaded frame. Returns the buffer to change; `finished` follows.
+    /// Only with no run between its `start` and its first write: `claim` clears the frame of a run
+    /// that has not written yet (the deferred FFT publish runs with no run active).
     pub fn redraw(&mut self) -> &mut Frame {
         self.claim();
         if self.cur == self.shown {
@@ -266,8 +274,7 @@ impl FrameUpload {
             return false;
         }
         let dst = 1 - self.cur;
-        // filled in place: an array literal here is a 1200 B stack temporary (stack_frames limit 1024 B per frame)
-        self.bufs[dst as usize].iter_mut().for_each(|lane| lane.fill(EMPTY));
+        clear_frame(&mut self.bufs[dst as usize]);
         self.lane2.fill(EMPTY);
         self.lane2_shown_ok = true;
         push_frame(bus, &self.bufs[dst as usize], &self.lane2);
