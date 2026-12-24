@@ -45,14 +45,24 @@ pub(crate) fn pass_power(
         (diag.loop_prev, diag.loop_saves, diag.loop_cal, pending.loop_exempt) = (now, saves, cal, false);
     }
     let low_battery_due = power.low_battery_off_at.is_some_and(|t| (time.uptime.ms() as u32).wrapping_sub(t) < 1 << 31);
-    let key_or_auto_off = power_key.poll(store.port_a, now) | power.auto_off_due;
+    let key = power_key.poll(store.port_a, now);
     // the window is only asked when a power-off is due (cold path); the low-battery power-off is never refused
-    if low_battery_due || (key_or_auto_off && !power.slot_a_window.power_off_blocked(time.uptime.ms() as u32)) {
+    let verdict = if key | power.auto_off_due {
+        power.slot_a_window.power_off(time.uptime.ms() as u32, key, disk.busy())
+    } else {
+        app::flashwin::PowerOff::Refused
+    };
+    if low_battery_due || verdict != app::flashwin::PowerOff::Refused {
         // the log, a running save and the settings are ended before the power drops
         files.flush_now(&mut store.drive(&mut kick, disk));
-        store.port_a.release_power_hold();
-        // the unit runs on while the key is held: no file step until the power is gone (pass_files)
-        files.power_off_ms = Some(time.uptime.ms() as u32);
+        if verdict == app::flashwin::PowerOff::Restart && !low_battery_due {
+            // slot A without an image: the power key restarts the update step (`pass::fpga_update::finish`)
+            pending.reboot_at = Some(now);
+        } else {
+            store.port_a.release_power_hold();
+            // the unit runs on while the key is held: no file step until the power is gone (pass_files)
+            files.power_off_ms = Some(time.uptime.ms() as u32);
+        }
     }
     time.uptime.update(now);
     let ms = time.uptime.ms() as u32;

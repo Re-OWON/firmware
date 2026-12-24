@@ -129,8 +129,8 @@ pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static
 }
 
 /// The note of `finish`. With slot A open after a restart the power key and the auto power-off are
-/// refused, without a time limit, until the slot is repaired (`app::flashwin`): the running FPGA is
-/// the way to repair it. After a power-on they work (`last_image_runs`). The low-battery switch-off
+/// refused, without a time limit, until the slot is repaired (`app::flashwin`): the power KEY then restarts the unit
+/// (the update step runs again), the auto power-off stays refused. The running FPGA is the way to repair it. After a power-on they work (`last_image_runs`). The low-battery switch-off
 /// is not refused.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]

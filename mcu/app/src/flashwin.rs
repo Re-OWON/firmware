@@ -22,6 +22,10 @@
 //!   running FPGA is the last image (`last_image_runs`): no tool is at work that could have died. It stays open until a
 //!   tool has repaired the slot, also across idle times of that tool. When the FPGA has nothing to lose the window opens
 //!   too, but the power-off is allowed;
+//! - with the lock from `image_missing` held, the power KEY restarts the unit instead (`power_off`: `PowerOff::Restart`),
+//!   so the start runs the update step again (`finish_update`); the press bounds the number of tries. The auto power-off
+//!   never restarts. A running drive transfer, the console tool's own window (no `image_missing`) and a power-off that
+//!   is allowed anyway keep today's rule;
 //! - erases outside slot A (slot B, the gap 0C0000..0FFFFF) never open it: the image at 0 stays
 //!   intact there.
 //! Not covered on purpose: the low-battery power-off (a collapsing supply ends the write anyway)
@@ -130,6 +134,33 @@ impl SlotAWindow {
             self.idle = true;
         }
         self.erased != 0 && (self.held || !self.idle)
+    }
+}
+
+/// What a due power key / auto power-off does (`SlotAWindow::power_off`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
+pub enum PowerOff {
+    /// Nothing: not due, or refused.
+    Refused,
+    /// Release the power hold.
+    Off,
+    /// Slot A has no image and the power KEY was pressed: end the files and reset, the start runs the update step.
+    Restart,
+}
+
+impl SlotAWindow {
+    /// The verdict for a due power key (`key`) or auto power-off (`key` false). Asked only when one is due.
+    /// `drive_busy`: a USB drive transfer runs (no reset then, as for the console REBOOT).
+    #[inline]
+    pub fn power_off(&mut self, now_ms: u32, key: bool, drive_busy: bool) -> PowerOff {
+        if !self.power_off_blocked(now_ms) {
+            PowerOff::Off
+        } else if key && self.held && !drive_busy {
+            PowerOff::Restart
+        } else {
+            PowerOff::Refused
+        }
     }
 }
 
@@ -261,5 +292,31 @@ mod tests {
         w.crc(0, SLOT_A_END, || unreachable!());
         w.erase(BLOCK, 0);
         w.crc(0, BLOCK, || unreachable!());
+    }
+
+    #[test]
+    fn missing_image_lock_restarts_on_key_only() {
+        let mut w = SlotAWindow::new();
+        w.image_missing(true);
+        assert_eq!(w.power_off(1_000, true, false), PowerOff::Restart);
+        assert_eq!(w.power_off(1_000, false, false), PowerOff::Refused); // auto power-off: nothing
+        assert_eq!(w.power_off(1_000, true, true), PowerOff::Refused); // drive transfer running
+        assert_eq!(w.power_off(2 * TIMEOUT_MS, true, false), PowerOff::Restart); // no idle limit
+        w.crc(0, SLOT_A_END, || false); // repaired
+        assert_eq!(w.power_off(3_000, true, false), PowerOff::Off);
+    }
+
+    #[test]
+    fn tool_window_and_unlocked_cases_keep_the_rule() {
+        let mut w = SlotAWindow::new();
+        w.erase(0, 100); // the console tool's own window: refused, not a restart
+        assert_eq!(w.power_off(200, true, false), PowerOff::Refused);
+        assert_eq!(w.power_off(200, false, false), PowerOff::Refused);
+        assert_eq!(w.power_off(100 + TIMEOUT_MS, true, false), PowerOff::Off);
+        let mut w = SlotAWindow::new();
+        assert_eq!(w.power_off(5, true, false), PowerOff::Off); // no window
+        w.image_missing(false); // the FPGA has nothing to lose: the power-off is allowed
+        assert_eq!(w.power_off(5, true, false), PowerOff::Off);
+        assert_eq!(w.power_off(5, false, false), PowerOff::Off);
     }
 }

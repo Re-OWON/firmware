@@ -115,7 +115,7 @@ fn tone_table_every_put_site() {
         ("FPGA clock fault: restarted", |n| n.fpga_restarted(0, false), Tone::Error, UNTIL_KEY),
         ("FPGA clock fault: restarted, generator off", |n| n.fpga_restarted(0, true), Tone::Error, UNTIL_KEY),
         ("FPGA clock fault: switch off and on", |n| n.fpga_clock_fault(0), Tone::Error, UNTIL_KEY),
-        ("No FPGA image: charge, DO NOT SWITCH OFF", |n| n.fpga_update(0, FpgaUpdate::Broken), Tone::Error, UNTIL_KEY),
+        ("FPGA image missing: charge, press Power", |n| n.fpga_update(0, FpgaUpdate::Broken), Tone::Error, UNTIL_KEY),
         ("No FPGA image: charge, switch off and on", |n| n.fpga_update(0, FpgaUpdate::Missing), Tone::Error, UNTIL_KEY),
         ("Settings lost - factory settings loaded", |n| n.settings_fallback(0, SettingsFallback::Damaged), Tone::Error, UNTIL_KEY),
         ("Settings format changed - factory settings", |n| n.settings_fallback(0, SettingsFallback::OtherVersion), Tone::Hint, UNTIL_KEY),

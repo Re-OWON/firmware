@@ -477,7 +477,7 @@ impl Note {
             FpgaUpdate::Damaged => crate::menu::slow_str!("Update file damaged: copy it again"),
             FpgaUpdate::BatteryLow => crate::menu::slow_str!("FPGA update waits: charge, switch off and on"),
             FpgaUpdate::NotWritten => crate::menu::slow_str!("FPGA update failed: old image kept"),
-            FpgaUpdate::Broken => crate::menu::slow_str!("No FPGA image: charge, DO NOT SWITCH OFF"),
+            FpgaUpdate::Broken => crate::menu::slow_str!("FPGA image missing: charge, press Power"),
             FpgaUpdate::Missing => crate::menu::slow_str!("No FPGA image: charge, switch off and on"),
             FpgaUpdate::NoFile => crate::menu::slow_str!("No update: no REOWON.UPP on the drive"),
             FpgaUpdate::Refused => crate::menu::slow_str!("Update refused: file wrong or damaged"),
