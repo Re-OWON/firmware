@@ -763,7 +763,7 @@ def bus_rows_cases():
         out.append(good("SERBUS", name + " wanted message at the trigger", case(name)))
         out.append(damaged("SERBUS", name + " trigger 5 samples late", case(name, move=5)))
         out.append(damaged("SERBUS", name + " trigger on a near miss",
-                           case(name, move={"ser_can": -430, "ser_i2c": -430, "ser_spi": -480}[name])))
+                           case(name, move={"ser_can": -330, "ser_i2c": -261, "ser_spi": -384}[name])))
         out.append(damaged("SERBUS", name + " pattern bit 1 wrong", case(name, text_fix=lambda t: "\n".join(
             "W 40 %04x" % (int(x.split()[2], 16) ^ 2) if x.startswith("W 40 ") else x for x in t.splitlines()))))
         out.append(damaged("SERBUS", name + " flat line", case(name, flat=True)))
