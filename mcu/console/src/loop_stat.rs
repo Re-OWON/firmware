@@ -1,8 +1,9 @@
-//! The main-loop time histogram that `LOOP?` and `LOOP BINS?` print: the fw records each pass, `reply`
-//! formats it. Targets it checks: pass p99 <= 5 ms, max <= 30 ms outside the exception set (save,
-//! self-cal, slot write).
+//! The main-loop time histogram that `LOOP?` and `LOOP BINS?` print: the fw records each pass,
+//! `reply` formats it. Targets it checks: pass p99 <= 5 ms, max <= 30 ms outside the exception set
+//! (save, self-cal, slot write).
 
-/// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge); the last bin = the rest.
+/// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge);
+/// the last bin = the rest.
 pub const EDGES_US: [u32; 11] =
     [100, 250, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 100_000];
 pub const BINS: usize = EDGES_US.len() + 1;
@@ -39,14 +40,16 @@ impl LoopStat {
         }
     }
 
-    /// Passes (exempt ones excluded) that took 5000 us or more since the start / LOOP CLEAR: the bins from the one holding 5000 us on
-    /// (LOOP? `over5ms`: over5ms / n <= 1 % is the same quantity as p99 <= 5000 without the bin-edge rounding).
+    /// Passes (exempt ones excluded) that took 5000 us or more since the start / LOOP CLEAR: the
+    /// bins from the one holding 5000 us on (LOOP? `over5ms`: over5ms / n <= 1 % is the same
+    /// quantity as p99 <= 5000 without the bin-edge rounding).
     pub fn over5ms(&self) -> u32 {
         self.bins[bin_of(5_000)..].iter().fold(0u32, |a, &n| a.saturating_add(n))
     }
 
-    /// Conservative p-th percentile (per mille, 990 = p99): the upper edge of the bin holding it, so the true value is
-    /// below the result; the last (open) bin and an empty histogram give None (no bound).
+    /// Conservative p-th percentile (per mille, 990 = p99): the upper edge of the bin holding it,
+    /// so the true value is below the result; the last (open) bin and an empty histogram give None
+    /// (no bound).
     pub fn percentile_bound_us(&self, per_mille: u32) -> Option<u32> {
         if self.count == 0 {
             return None;
