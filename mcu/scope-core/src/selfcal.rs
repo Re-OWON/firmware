@@ -2638,6 +2638,45 @@ mod tests {
         assert_eq!(sc.position(), (8, BW_POINT, [0, 0]), "a later reading ends at tolerance_mc");
     }
 
+    /// The whole correction of a run whose ends stay off their markers: the bandwidth limit cells
+    /// follow the deviations each range was left with, so the digest over every cell pins them.
+    #[test]
+    fn run_result_with_deviations_left_at_every_range() {
+        let mut bw_shift = NO_SHIFT;
+        for r in RANGE_MIN as usize..=RANGE_MAX as usize {
+            bw_shift[0][r] = 3 - r as i32 % 7;
+            bw_shift[1][r] = r as i32 % 5 - 2;
+        }
+        let master = Cal::parse(TABLE).unwrap();
+        let b = Board { master, err_codes: [[4, -2], [-3, 1]], bw_shift, p2p: 2 };
+        let (p, _) = run(&b);
+        let Progress::Done(c) = p else { panic!("{p:?}") };
+        let bw = c.bw_on.iter().flatten().fold(0i64, |d, &v| d * 31 % 1_000_003 + i64::from(v));
+        let ends =
+            c.ends.iter().flatten().flatten().fold(0i64, |d, &v| d * 31 % 1_000_003 + i64::from(v));
+        assert_eq!((bw, ends), (823_057, -922_725));
+    }
+
+    /// A probe gives back the halves it replaced, whatever they were; a Self-cal has none.
+    #[test]
+    fn probe_gives_back_any_halves() {
+        let h = |gain, trim| HalfMatch { gain, trim };
+        for halves in [
+            [HalfMatch::PROBE; 2],
+            [h(0, 0); 2],
+            [h(i16::MIN, i16::MAX), h(i16::MAX, i16::MIN)],
+            [h(16_089, 2), h(16_679, -2)],
+        ] {
+            let stored = Correction { halves, ..ZERO };
+            for sc in [SelfCal::probe(&stored, 1, 9), SelfCal::sweep(&stored, 0, 3)] {
+                assert!(sc.is_probe());
+                assert_eq!(sc.current().halves, [HalfMatch::PROBE; 2]);
+                assert_eq!(sc.probe_back(), Some(stored));
+            }
+        }
+        assert_eq!((SelfCal::new().is_probe(), SelfCal::new().probe_back()), (false, None));
+    }
+
     /// The bw_on target: the middle of the three deviations goes to 0, so ends left on one side of their markers pull the
     /// centre to the other side, but never beyond the centre's own tolerance.
     #[test]
