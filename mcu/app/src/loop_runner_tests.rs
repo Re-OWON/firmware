@@ -4,11 +4,13 @@ use crate::diag::{STEP_TAGS, StepStats};
 use crate::shadow_loop::{
     GAP_LONG_MS, LOOP_RETRY_MS, LoopAction, LoopInputs, LoopRunner, PassStart, RunEnd, step_again,
 };
+use fpgamap::fft::{FftRequest, Window};
 use fpgamap::shadow::StepTag;
-use fpgamap::shadow_args::{ShadowFft, ShadowLoop};
-use fpgamap::take::{DeferMode, FFT_COMPUTE_STEPS};
+use fpgamap::shadow_args::ShadowLoop;
+use fpgamap::take::{DeferMode, FFT_COMPUTE_STEPS, FftSize, FftSource, FftTake};
 
-const FFT: ShadowFft = ShadowFft { k16: false, ch2: false, window: 1, raw: false };
+const FFT: FftRequest =
+    FftRequest::new(FftTake { size: FftSize::K8, source: FftSource::Ch1 }, Window::Hann);
 
 /// `LoopRunner::begin` with its inputs in one line; `fft` = an FFT take was on, is on.
 fn begin(

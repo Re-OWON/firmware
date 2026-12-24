@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 #[cfg(feature = "debug-cmds")]
-use fpgamap::take::DeferMode;
+use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
 use scope_core::fft::{Mode, Source, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::selfcal::Cell;
@@ -563,28 +563,25 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 2 FLAT", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(ShadowFft {
-                k16: true,
-                ch2: true,
-                window: 2,
+            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+                take: FftTake { size: FftSize::K16, source: FftSource::Ch2 },
+                window: Window::FlatTop,
                 raw: false
             })))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 8 1 HANN", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(ShadowFft {
-                k16: false,
-                ch2: false,
-                window: 1,
+            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+                take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
+                window: Window::Hann,
                 raw: false
             })))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 8 2 RECT RAW", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(ShadowFft {
-                k16: false,
-                ch2: true,
-                window: 0,
+            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+                take: FftTake { size: FftSize::K8, source: FftSource::Ch2 },
+                window: Window::Rect,
                 raw: true
             })))
         ));
@@ -613,10 +610,9 @@ fn every_command_maps_to_its_action() {
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP FFT 8 1 FLAT", end),
-            Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(ShadowFft {
-                k16: false,
-                ch2: false,
-                window: 2,
+            Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(FftRequest {
+                take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
+                window: Window::FlatTop,
                 raw: false
             }))))
         ));
@@ -636,10 +632,9 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SHADOWR? 128", end), Action::Reply(_)));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 1 HANN RAW", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(ShadowFft {
-                k16: true,
-                ch2: false,
-                window: 1,
+            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+                take: FftTake { size: FftSize::K16, source: FftSource::Ch1 },
+                window: Window::Hann,
                 raw: true
             })))
         ));

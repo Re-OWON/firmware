@@ -4,6 +4,8 @@
 use super::*;
 #[cfg(feature = "debug-cmds")]
 use scope_core::fft::{Mode, Source, Window};
+#[cfg(feature = "debug-cmds")]
+use scope_core::take::{FftSize, FftSource, FftTake};
 
 pub(crate) fn nibble(d: u8) -> u8 {
     match d {
@@ -274,21 +276,21 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<fpgamap::gen::Gen> {
 
 /// `<8|16> <1|2> <RECT|HANN|FLAT> [RAW]`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn shadow_fft(s: &[u8]) -> Option<ShadowFft> {
+pub(crate) fn shadow_fft(s: &[u8]) -> Option<FftRequest> {
     let mut it = Words::loose(s);
-    let k16 = match it.next()? {
-        l if l == lit!(b"8") => false,
-        l if l == lit!(b"16") => true,
+    let size = match it.next()? {
+        l if l == lit!(b"8") => FftSize::K8,
+        l if l == lit!(b"16") => FftSize::K16,
         _ => return None,
     };
-    let ch2 = channel(it.next()?)? == 1;
+    let source = FftSource::channel(channel(it.next()?)? == 1);
     let window = window(it.next()?)?;
     let raw = match it.next() {
         None => false,
         Some(l) if l == lit!(b"RAW") => true,
         Some(_) => return None,
     };
-    it.end().then_some(ShadowFft { k16, ch2, window: window as u8, raw })
+    it.end().then_some(FftRequest { take: FftTake { size, source }, window, raw })
 }
 
 /// Arguments of `XW` (bus write timing test).

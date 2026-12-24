@@ -456,18 +456,31 @@ pub fn range_milli_hz(f: &Fft, rate_milli_sps: u64) -> (u64, u64) {
     )
 }
 
+/// The FFT a shadow run is asked for (console `SHADOW FFT`, the FFT view: `view_take`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FftRequest {
+    pub take: crate::take::FftTake,
+    pub window: Window,
+    /// No compute steps: the record's codes stay in the arena (`SHADOWR?`).
+    pub raw: bool,
+}
+
+impl FftRequest {
+    /// The computed FFT of `take`.
+    pub const fn new(take: crate::take::FftTake, window: Window) -> FftRequest {
+        FftRequest { take, window, raw: false }
+    }
+}
+
 /// The shadow loop's FFT take of an FFT view: a view that is on gives the take of its N
-/// (take::fft_take_size), its source and window, RAW off; a view that is off, unset (None) or whose source channel
+/// (take::fft_take_size), its source and window; a view that is off, unset (None) or whose source channel
 /// is off (`ch_on`: a take of an off channel fails every loop run, take::Error::FftSourceOff) gives None. The loop uses
 /// it when its mode carries no explicit take (console `SHADOW LOOP FFT ..` wins).
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
-pub fn view_take(
-    view: Option<Fft>,
-    ch_on: [bool; 2],
-) -> Option<(crate::take::FftTake, Window, bool)> {
+pub fn view_take(view: Option<Fft>, ch_on: [bool; 2]) -> Option<FftRequest> {
     let v = view.filter(|v| v.on)?;
     // CH1+CH2 takes the channel whose turn it is (`Source::Both::next_ch2`) when both are on, else the one channel that
     // is on; both off = no take. Math needs both channels.
@@ -484,7 +497,7 @@ pub fn view_take(
         (Source::Ch2, _) => T::Ch2,
     };
     let take = crate::take::FftTake { size: crate::take::fft_take_size(v.points()), source };
-    Some((take, v.window, false))
+    Some(FftRequest::new(take, v.window))
 }
 
 /// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10 x 3.0103 / 64.
@@ -508,7 +521,7 @@ mod tests {
         assert!(core::mem::size_of::<Fft>() <= 20, "{}", core::mem::size_of::<Fft>());
         assert!(core::mem::size_of::<FftTake>() <= 3, "{}", core::mem::size_of::<FftTake>());
         let math = Fft { on: true, source: Source::Math, ..Fft::DEFAULT };
-        let take = view_take(Some(math), [true, true]).unwrap().0;
+        let take = view_take(Some(math), [true, true]).unwrap().take;
         assert!(take.source == FftSource::Math && take.lane() == Lane::Math);
         assert!(
             view_take(Some(math), [true, false]).is_none()
@@ -546,13 +559,13 @@ mod tests {
         let mut view = Some(v);
         let mut seq = vec![];
         for _ in 0..4 {
-            seq.push(view_take(view, [true, true]).unwrap().0.source.ch2());
+            seq.push(view_take(view, [true, true]).unwrap().take.source.ch2());
             view = view.map(|v| v.next_turn());
         }
         assert_eq!(seq, [false, true, false, true]);
         for (ch_on, want) in [([true, false], false), ([false, true], true)] {
             for _ in 0..3 {
-                assert_eq!(view_take(view, ch_on).unwrap().0.source.ch2(), want);
+                assert_eq!(view_take(view, ch_on).unwrap().take.source.ch2(), want);
                 view = view.map(|v| v.next_turn());
             }
         }
@@ -570,16 +583,22 @@ mod tests {
         let both = [true, true];
         assert_eq!(
             view_take(Some(on), both),
-            Some((FftTake { size: FftSize::K8, source: FftSource::Ch1 }, Window::Hann, false))
+            Some(FftRequest::new(
+                FftTake { size: FftSize::K8, source: FftSource::Ch1 },
+                Window::Hann
+            ))
         );
         let ch2_flat = Fft { source: Source::Ch2, window: Window::FlatTop, ..on };
         assert_eq!(
             view_take(Some(ch2_flat), both),
-            Some((FftTake { size: FftSize::K8, source: FftSource::Ch2 }, Window::FlatTop, false))
+            Some(FftRequest::new(
+                FftTake { size: FftSize::K8, source: FftSource::Ch2 },
+                Window::FlatTop
+            ))
         );
         // the take size follows the view's N (take::fft_take_size; every view N <= 8192 is K8, 16384 is K16)
         assert_eq!(
-            view_take(Some(on), both).map(|t| t.0.size),
+            view_take(Some(on), both).map(|t| t.take.size),
             Some(crate::take::fft_take_size(on.points()))
         );
         assert_eq!(view_take(Some(Fft { on: false, ..on }), both), None);
@@ -654,7 +673,7 @@ mod tests {
         ] {
             let f = Fft { size: Size::from_code(code).unwrap(), ..on };
             assert_eq!(
-                (f.points(), view_take(Some(f), both).map(|t| t.0.size)),
+                (f.points(), view_take(Some(f), both).map(|t| t.take.size)),
                 (n, Some(take)),
                 "code {code}"
             );

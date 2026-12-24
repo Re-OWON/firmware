@@ -33,7 +33,8 @@
 //! script names.
 
 use scope_core::fft::Fft;
-use scope_core::shadow_args::{ShadowFft, ShadowLoop};
+use scope_core::fft::FftRequest;
+use scope_core::shadow_args::ShadowLoop;
 
 use core::fmt::Write;
 
@@ -502,7 +503,7 @@ pub enum ShadowCmd {
     ///     spectrum; with SHADOW LOOP on (the boot default) the loop starts its next run in the pass this one ends,
     ///     so SHADOW? answers that run (`running`): a tool sends SHADOW LOOP 0 first; SHADOWM? keeps the newest
     ///     result)
-    ShadowStart(Option<ShadowFft>),
+    ShadowStart(Option<FftRequest>),
     /// `SHADOW LOOP <0|1>` / `SHADOW LOOP FFT ..`: back-to-back shadow runs, RUN or held.
     ///
     /// `SHADOW LOOP <0|1> | SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>` -> `SHADOW LOOP on|off` (the main loop
