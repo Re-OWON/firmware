@@ -446,6 +446,7 @@ impl SelfCal {
     }
 
     /// Records one step (the readings `m` and the cell before / after) in the trace ring.
+    #[inline(always)]
     fn note_step(&mut self, m: [Option<Sample>; 2], before: [i16; 2], after: [i16; 2]) {
         self.trace[self.trace_next as usize] = Some(Trace {
             range: self.range,
