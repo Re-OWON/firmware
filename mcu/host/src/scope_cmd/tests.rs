@@ -2,6 +2,8 @@ use super::*;
 use crate::gen_render::genmod_of_reply;
 use crate::raw_record;
 use crate::setup_reply_tests::{setup_of_reply, setup3_of_reply};
+use std::fs;
+use ui::{HEIGHT, WIDTH};
 
 /// The picture of the text `reply`; 1 = refused.
 fn scope_render(
