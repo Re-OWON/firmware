@@ -1733,3 +1733,14 @@ fn reset_clears_invert_in_the_menu_choices() {
     assert_eq!((u.app.settings.invert(0), u.app.settings.invert(1)), (0, 0));
     assert_eq!(u.app.settings.choices().invert, [u.app.user.ch[0].invert, u.app.user.ch[1].invert]);
 }
+
+/// A recall of a stored Setup (Invert is not in the record: Off) with Invert On: the menu choice ends Off with the Setup.
+#[test]
+fn recall_clears_invert_in_the_menu_choices() {
+    let mut u = Unit::boot();
+    u.app.settings.set_invert(1, true);
+    let mut s = u.app.user;
+    s.ch[1].invert = false;
+    let _ = u.app.apply(Command::Recall(s), &mut u.engine);
+    assert_eq!(u.app.settings.choices().invert, [false, false]);
+}

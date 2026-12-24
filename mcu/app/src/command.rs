@@ -689,7 +689,9 @@ impl App {
             }
             Command::Recall(s) => {
                 self.user = s;
-                self.settings.set_seg_choice(s.segments()); // not in the record (Off), as SetUser
+                // not in the record (Off), as SetUser
+                self.settings.set_seg_choice(s.segments());
+                (0..2).for_each(|c| self.settings.set_invert(c, s.ch[c].invert));
                 let running = self.acq_setup.is_some();
                 if running {
                     let _ = self.start(Start::Restart, ports);
