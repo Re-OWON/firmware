@@ -130,7 +130,7 @@ impl ReadoutShown {
         self.meas_stats.track(setup, src);
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
-        let probe = [0, 1].map(|c| u64::from(s.probe_factor(c)));
+        let probe = [0, 1].map(|c| s.probe(c));
         // Gain / Phase / Delay: CH2 against CH1 whatever the Source
         let value = |kind: Kind| match kind.is_pair() {
             true => measure::pair_value(meas_last, setup, probe, kind),

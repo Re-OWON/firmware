@@ -21,17 +21,46 @@ use crate::start::Setup;
 pub const PROBE_FACTOR: [u16; 6] = [1, 10, 1000, 100, 10, 1];
 /// The first PROBE option of a current probe.
 pub const PROBE_AMP_FIRST: u8 = 2;
-/// Bit 15 of a tagged probe factor (`UserSettings::probe_tag`): the readout unit is A, not V.
-pub const AMP: u16 = 0x8000;
 
-/// The factor of a tagged probe (`AMP` removed, at least 1).
-pub fn tag_factor(tag: u16) -> u16 {
-    (tag & !AMP).max(1)
+/// The unit the levels of a channel read in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ProbeUnit {
+    V,
+    /// A current probe.
+    A,
 }
 
-/// The unit letter of a tagged probe.
-pub fn tag_unit(tag: u16) -> &'static str {
-    if tag & AMP != 0 { "A" } else { "V" }
+impl ProbeUnit {
+    pub fn text(self) -> &'static str {
+        match self {
+            ProbeUnit::V => "V",
+            ProbeUnit::A => "A",
+        }
+    }
+}
+
+/// The probe of a channel, one of the menu PROBE options: BNC micro-volts x `factor` =
+/// micro-`unit` at the probe tip.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Probe(u8); // < PROBE_FACTOR.len(): `of_option` is the only way in
+
+impl Probe {
+    pub const X1: Probe = Probe::of_option(0);
+    pub const X10: Probe = Probe::of_option(1);
+
+    /// The probe of menu PROBE option `opt` (`PROBE_FACTOR` order); past the end = the last one.
+    pub const fn of_option(opt: u8) -> Probe {
+        let last = PROBE_FACTOR.len() as u8 - 1;
+        Probe(if opt < last { opt } else { last })
+    }
+
+    pub fn factor(self) -> u16 {
+        PROBE_FACTOR[usize::from(self.0)]
+    }
+
+    pub fn unit(self) -> ProbeUnit {
+        if self.0 >= PROBE_AMP_FIRST { ProbeUnit::A } else { ProbeUnit::V }
+    }
 }
 
 /// Menu-visible settings; the value is the option index of the item that shows it.
@@ -300,12 +329,12 @@ impl UserSettings {
             .map_or(measure::Source::Math, measure::Source::Channel)
     }
 
-    /// The probe factor the readout applies to the Source's levels (tagged, `probe_tag`): the channel's menu factor; 1 for Math
-    /// (its unit is at the probe tip already, `math_unit`).
-    pub fn measure_probe(&self) -> u16 {
+    /// The probe the readout applies to the Source's levels: the channel's menu probe; factor 1 for
+    /// Math (its unit is at the probe tip already, `math_unit`).
+    pub fn measure_probe(&self) -> Probe {
         match self.measure_source() {
-            measure::Source::Math => 1,
-            measure::Source::Channel(ch) => self.probe_tag(ch.index()),
+            measure::Source::Math => Probe::X1,
+            measure::Source::Channel(ch) => self.probe(ch.index()),
         }
     }
 
@@ -649,23 +678,19 @@ impl UserSettings {
     /// scale) x this = probe-tip volts (amperes); the readouts' micro-unit counts follow the same product.
     #[inline(never)] // called from many screen sites (size: one copy)
     pub fn probe_factor(&self, ch: usize) -> u16 {
-        PROBE_FACTOR[(self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1]) as usize)
-            .min(PROBE_FACTOR.len() - 1)]
+        self.probe(ch).factor()
     }
 
     /// Channel `ch` has a current probe (menu PROBE options 1 mV/A .. 1 V/A): its levels read in amperes.
     #[inline(never)] // called from many screen sites (size: one copy)
     pub fn probe_amp(&self, ch: usize) -> bool {
-        self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1]) >= PROBE_AMP_FIRST
+        self.probe(ch).unit() == ProbeUnit::A
     }
 
-    /// The probe factor of `ch` tagged with its unit (`AMP` set for a current probe): the readout paths' form.
+    /// The menu PROBE of channel `ch`: its factor and the unit of its levels.
     #[inline(never)] // called from many screen sites (size: one copy)
-    pub fn probe_tag(&self, ch: usize) -> u16 {
-        let opt = self
-            .get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1])
-            .min(PROBE_FACTOR.len() as u8 - 1);
-        PROBE_FACTOR[opt as usize] | if opt >= PROBE_AMP_FIRST { AMP } else { 0 }
+    pub fn probe(&self, ch: usize) -> Probe {
+        Probe::of_option(self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1]))
     }
 
     /// The acquired channels of `choices` (`MenuChoices::on`: the Switch values, both with Math on) without building
@@ -762,13 +787,13 @@ mod probe_tests {
     #[test]
     fn probe_options_map_to_factor_and_unit() {
         let mut u = UserSettings::new();
-        assert_eq!((u.probe_factor(0), u.probe_amp(0), u.probe_tag(0)), (10, false, 10));
+        assert_eq!((u.probe_factor(0), u.probe_amp(0), u.probe(0)), (10, false, Probe::X10));
         let want = [(1, false), (10, false), (1000, true), (100, true), (10, true), (1, true)];
         for (opt, (f, amp)) in want.into_iter().enumerate() {
             u.values[Setting::Ch2Probe as usize] = opt as u8;
             assert_eq!((u.probe_factor(1), u.probe_amp(1)), (f, amp), "option {opt}");
-            assert_eq!(tag_factor(u.probe_tag(1)), f);
-            assert_eq!(tag_unit(u.probe_tag(1)), if amp { "A" } else { "V" });
+            assert_eq!(u.probe(1).factor(), f);
+            assert_eq!(u.probe(1).unit().text(), if amp { "A" } else { "V" });
         }
         u.values[Setting::Ch2Probe as usize] = 200; // a corrupt record value reads as the last option
         assert_eq!(u.probe_factor(1), 1);

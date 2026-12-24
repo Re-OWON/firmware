@@ -626,12 +626,9 @@ impl<'v> Remote<'v> {
         self.stage(&next, &u, false)
     }
 
-    pub(super) fn probe(&self, c: usize) -> u64 {
+    pub(super) fn probe(&self, c: usize) -> user::Probe {
         let s = [Setting::Ch1Probe, Setting::Ch2Probe][c & 1];
-        u64::from(
-            user::PROBE_FACTOR
-                [(self.menu()[s as usize] as usize).min(user::PROBE_FACTOR.len() - 1)],
-        )
+        user::Probe::of_option(self.menu()[s as usize])
     }
 
     /// V/div at the probe tip in uV.
@@ -641,7 +638,7 @@ impl<'v> Remote<'v> {
 
     /// V/div at the probe tip in uV of `setup`'s channel `c` (the header reports the shown Setup, not the user's).
     pub(super) fn tip_vdiv_uv_of(&self, setup: &Setup, c: usize) -> u64 {
-        u64::from(vdiv_uv(setup.ch[c & 1].range)) * self.probe(c)
+        u64::from(vdiv_uv(setup.ch[c & 1].range)) * u64::from(self.probe(c).factor())
     }
 
     pub(super) fn menu_query(

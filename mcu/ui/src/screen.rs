@@ -9,6 +9,7 @@ use crate::{
 };
 use fpgamap::fft::Unit;
 use fpgamap::start::Setup;
+use fpgamap::user::Probe;
 
 mod drawn;
 pub use drawn::{Drawn, FftMemo, OverlayDrawn, dirty};
@@ -436,9 +437,9 @@ pub struct LabelInputs {
     tb: u8,
     depth: fpgamap::acq::Depth,
     ch_on: [bool; 2],
-    /// The channels' ranges and probe factors: the dBV level offset.
+    /// The channels' ranges and probes: the dBV level offset.
     range: [u8; 2],
-    probe: [u16; 2],
+    probe: [Probe; 2],
     /// `fft_label::shown_peak` of the last finished run.
     peak: (u16, i16),
     /// The peak of each CH1+CH2 view trace.
@@ -454,7 +455,7 @@ impl LabelInputs {
         cfg: Option<fpgamap::fft::Fft>,
         peak: Option<((u16, i16), bool)>,
         lanes: [Option<(u16, i16)>; 2],
-        probe: [u16; 2],
+        probe: [Probe; 2],
         table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
     ) -> Option<LabelInputs> {
         use fpgamap::fft::Source;
@@ -504,7 +505,7 @@ pub fn fft_label(
     cfg: Option<fpgamap::fft::Fft>,
     peak: Option<((u16, i16), bool)>,
     lanes: [Option<(u16, i16)>; 2],
-    probe: [u16; 2],
+    probe: [Probe; 2],
 ) -> Option<fft_label::FftLabel> {
     fft_label_plain(&LabelInputs::new(shown, cfg, peak, lanes, probe, None)?)
 }
@@ -532,10 +533,10 @@ fn dbv_label(l: &mut fft_label::FftLabel, i: &LabelInputs) {
     l.set_dbv([off(0), off(1)]);
 }
 
-/// The probe factors of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
+/// The probes of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
 #[inline(never)]
-fn probes(user: &menu::UserSettings) -> [u16; 2] {
-    [user.probe_factor(0), user.probe_factor(1)]
+fn probes(user: &menu::UserSettings) -> [Probe; 2] {
+    [user.probe(0), user.probe(1)]
 }
 
 /// The label's peak table: the view's Peaks item on -> (lane, table) of the first shown spectrum's trace (CH1's, else CH2's of

@@ -417,7 +417,7 @@ fn file_act(
     } else {
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);
-        let probe = acq.app.settings().probe_tag(ch);
+        let probe = acq.app.settings().probe(ch);
         if acq.acquire.readout().refusing(fpgamap::readout::Holder::Csv)
             == Some(fpgamap::readout::Holder::Screen)
         {
@@ -461,7 +461,7 @@ fn fft_export(
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
     let (rate, ch_on) = (shown.acq().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
     let off = [0, 1].map(|c| {
-        ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe_factor(c))
+        ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe(c))
     });
     let o = files.exports.fft_csv.request(
         acq.shadow.fft_view_cfg(),

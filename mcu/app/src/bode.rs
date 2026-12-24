@@ -86,7 +86,7 @@ impl App {
                 .and_then(|u| u.levels.tone)
                 .map(|b| b.step.get())
         });
-        let probe = [0, 1].map(|c| u64::from(self.settings.probe_factor(c)));
+        let probe = [0, 1].map(|c| self.settings.probe(c));
         let gain = match measure::pair_value(&self.meas_last, &setup, probe, Kind::Gain) {
             Some(Value::MilliDb(m)) => Some(m as i32),
             _ => None,

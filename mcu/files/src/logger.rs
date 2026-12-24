@@ -9,7 +9,7 @@ use dmm::text::{range_text, unit_text, value_text};
 use dmm::{Reading, Variant};
 use fpgamap::csv::fixed;
 use fpgamap::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
-use fpgamap::user::{tag_factor, tag_unit};
+use fpgamap::user::Probe;
 
 /// Row interval choices (Save > File > Interval option index): option text, interval in ms.
 pub const INTERVALS: [(&str, u32); 3] = [("1 s", 1_000), ("10 s", 10_000), ("60 s", 60_000)];
@@ -22,7 +22,7 @@ pub const FLUSH_MS: u32 = 10_000;
 
 /// Unit of measure type `k` (`TYPE_NAMES` order): Freq Hz, Period / Rise / Fall / +PW / -PW s, levels in
 /// the unit of `probe` (V, or A for a current probe).
-fn type_unit(k: Kind, probe: u16) -> &'static str {
+fn type_unit(k: Kind, probe: Probe) -> &'static str {
     match k {
         Kind::Freq => "Hz",
         Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth | Kind::Delay => {
@@ -31,16 +31,18 @@ fn type_unit(k: Kind, probe: u16) -> &'static str {
         Kind::Gain => "dB",
         Kind::Phase => "deg",
         Kind::Duty => "%",
-        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => tag_unit(probe),
+        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => {
+            probe.unit().text()
+        }
     }
 }
 
 /// What a log records.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LogSource {
-    /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`; `probe` = its probe tag at
+    /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`; `probe` = its probe at
     /// the start (`UserSettings::measure_probe`: the header's level unit).
-    Scope { mask: u16, ch: Source, probe: u16 },
+    Scope { mask: u16, ch: Source, probe: Probe },
     /// The DMM reading.
     Dmm,
 }
@@ -102,12 +104,12 @@ pub fn header(src: LogSource, interval: usize) -> Row {
 }
 
 /// `v` as a plain number in the header's unit (`type_unit`), so a spreadsheet reads it.
-fn number(r: &mut Row, v: Value, probe: u16) {
+fn number(r: &mut Row, v: Value, probe: Probe) {
     let (n, scale, decimals) = match v {
         Value::MilliHz(f) => (f as i64, 3, 3),
         Value::Ps(p) => (p as i64, 12, 12),
         Value::SignedPs(p) => (p, 12, 12),
-        Value::Uv(u) => (u.saturating_mul(i64::from(tag_factor(probe))), 6, 6),
+        Value::Uv(u) => (u.saturating_mul(i64::from(probe.factor())), 6, 6),
         Value::MilliDb(m) => (m, 3, 2),
         Value::MilliDeg(m) => (m, 3, 1),
         Value::Permille(m) => (m, 1, 1),
@@ -116,14 +118,14 @@ fn number(r: &mut Row, v: Value, probe: u16) {
 }
 
 /// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of the logged channel
-/// on hand: all fields empty), levels at the probe tip with the factor of `probe` (the tag now). A level in another
+/// on hand: all fields empty), levels at the probe tip with the factor of `probe` (the one set now). A level in another
 /// unit than the header's (`start_probe`: the probe went from V to A during the log) is an empty field.
 pub fn scope_row(
     elapsed_ms: u32,
     mask: u16,
     values: Option<&[Option<Value>; fpgamap::measure::Kind::COUNT]>,
-    start_probe: u16,
-    probe: u16,
+    start_probe: Probe,
+    probe: Probe,
 ) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);

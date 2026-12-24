@@ -14,6 +14,7 @@ use fpgamap::channel::ChannelId;
 use fpgamap::csv::{Csv, RecordExport};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::start::Setup;
+use fpgamap::user::{Probe, ProbeUnit};
 use fpgamap::{Bus, measure};
 
 // HYPOTHESIS: popping one lane and releasing is enough; RDUMP? (first / last page, CRC)
@@ -36,8 +37,8 @@ pub struct Wanted<'a> {
     pub number: u8,
     /// The source channel (0/1).
     pub ch: usize,
-    /// The channel's tagged probe factor (`UserSettings::probe_tag`).
-    pub probe: u16,
+    /// The channel's probe.
+    pub probe: Probe,
     /// The setup of the running acquisition; None: no clean-image acquisition.
     pub setup: Option<&'a Setup>,
     /// The last measure step of the channel (header values).
@@ -187,8 +188,7 @@ impl CsvIo {
             at: setup.place(),
         });
         // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe attenuation').
-        let amp = wanted.probe & fpgamap::user::AMP != 0;
-        let probe = fpgamap::user::tag_factor(wanted.probe);
+        let probe = wanted.probe.factor();
         let vdiv = u64::from(fpgamap::fe::vdiv_uv(setup.ch[ch].range)) * u64::from(probe);
         let px = fpgamap::fe::PX_PER_DIV as u64;
         let rate = acq.rate_milli_sps();
@@ -208,7 +208,7 @@ impl CsvIo {
             }),
             pos_uv: i64::from(setup.ch[ch].pos) * vdiv as i64 / px as i64,
             probe,
-            amp,
+            amp: wanted.probe.unit() == ProbeUnit::A,
             uv_per_code: vdiv / px,
             interval_ps: rows.interval_ps,
             samples: &[],

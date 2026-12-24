@@ -12,7 +12,7 @@ use crate::{Frame, palette};
 use core::fmt::Write as _;
 use fpgamap::channel::ChannelId;
 use fpgamap::measure::{Kind, Source, Value};
-use fpgamap::user;
+use fpgamap::user::Probe;
 
 /// At most this many types are chosen (manual: up to 6 shown at the lower left).
 pub const SHOWN_MAX: u32 = 6;
@@ -37,14 +37,13 @@ pub struct MeasureView<'a> {
     pub ch: Source,
     /// The source's last values per type (None = '-': no edges / no complete interval / channel off); None = all '-'.
     pub values: Option<&'a [Option<Value>; Kind::COUNT]>,
-    /// Probe factor of the source (`user::PROBE_FACTOR`, tagged `user::AMP` for a current probe = unit A): levels are
-    /// measured at the BNC, shown at the probe tip.
-    pub probe: u16,
+    /// The probe of the source: levels are measured at the BNC, shown at the probe tip.
+    pub probe: Probe,
 }
 
 impl MeasureView<'_> {
     pub const OFF: MeasureView<'static> =
-        MeasureView { mask: 0, ch: Source::CH1, values: None, probe: 1 };
+        MeasureView { mask: 0, ch: Source::CH1, values: None, probe: Probe::X1 };
 }
 
 /// The readout ink of Source `source`: CH1 yellow, CH2 light blue, Math green (the channel colours stay the channels').
@@ -84,7 +83,7 @@ fn panel_top(f: &mut Frame, v: &MeasureView, bottom: i32, lines: i32) -> i32 {
 pub const MATH_TAG: &str = "Math";
 
 /// One value as text ("1.000kHz", "-"): levels at the probe tip.
-pub(crate) fn put_value(t: &mut Text24, v: Option<Value>, probe: u16) {
+pub(crate) fn put_value(t: &mut Text24, v: Option<Value>, probe: Probe) {
     let (n, exp, unit) = match v {
         None => {
             let _ = t.write_str("-");
@@ -93,7 +92,7 @@ pub(crate) fn put_value(t: &mut Text24, v: Option<Value>, probe: u16) {
         Some(Value::MilliHz(f)) => (f.min(i64::MAX as u64) as i64, -3, "Hz"),
         Some(Value::Ps(p)) => (p.min(i64::MAX as u64) as i64, -12, "s"),
         Some(Value::Uv(u)) => {
-            (u.saturating_mul(i64::from(user::tag_factor(probe))), -6, user::tag_unit(probe))
+            (u.saturating_mul(i64::from(probe.factor())), -6, probe.unit().text())
         }
         Some(Value::MilliDb(m)) => {
             let _ = fixed(t, m, 2, "dB");
@@ -120,26 +119,26 @@ mod amp_tests {
     #[test]
     fn duty_reads_in_percent() {
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::Permille(250)), 10);
+        put_value(&mut t, Some(Value::Permille(250)), Probe::X10);
         assert_eq!(t.as_str(), "25.0%");
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::Permille(1000)), 10);
+        put_value(&mut t, Some(Value::Permille(1000)), Probe::X10);
         assert_eq!(t.as_str(), "100.0%");
         assert_eq!(as_value(15, 750), Value::Permille(750));
     }
 
     #[test]
     fn current_probe_levels_read_in_amperes() {
-        // 2.5 mV at the BNC of a 10 mV/A probe (factor 100): 250 mA; the tag carries the unit, not the scale
-        let tag = user::PROBE_FACTOR[3] | user::AMP;
+        // 2.5 mV at the BNC of a 10 mV/A probe (factor 100): 250 mA
+        let amps = Probe::of_option(3);
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::Uv(2_500)), tag);
+        put_value(&mut t, Some(Value::Uv(2_500)), amps);
         assert_eq!(t.as_str(), "250.0mA");
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::Uv(2_500)), 10);
+        put_value(&mut t, Some(Value::Uv(2_500)), Probe::X10);
         assert_eq!(t.as_str(), "25.00mV");
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::MilliHz(1000)), tag);
+        put_value(&mut t, Some(Value::MilliHz(1000)), amps);
         assert_eq!(t.as_str(), "1.000Hz", "non-level values keep their unit");
     }
 }
@@ -153,12 +152,12 @@ fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Re
 }
 
 /// One readout line, e.g. "Freq:1.000kHz", "Pk-pk:2.000V", "Rise:-".
-pub fn line(k: usize, v: Option<Value>, probe: u16) -> LabelBuf {
+pub fn line(k: usize, v: Option<Value>, probe: Probe) -> LabelBuf {
     labelled(LABELS[k.min(LABELS.len() - 1)], v, probe)
 }
 
 /// `label` + ':' and the value, apart.
-fn labelled(label: &str, v: Option<Value>, probe: u16) -> LabelBuf {
+fn labelled(label: &str, v: Option<Value>, probe: Probe) -> LabelBuf {
     let mut t = LabelBuf::new();
     // Plain writes, no write!: core::fmt::write sits in slow flash.
     let _ = t.label_colon(label);
@@ -184,7 +183,7 @@ fn as_value(k: usize, x: i64) -> Value {
 /// A Stats-panel cell, e.g. "avg:1.000kHz" (`x` None = "-").
 // Cold (Stats panel only).
 #[inline(never)]
-fn stat_text(label: &str, k: usize, x: Option<i64>, probe: u16) -> LabelBuf {
+fn stat_text(label: &str, k: usize, x: Option<i64>, probe: Probe) -> LabelBuf {
     labelled(label, x.map(|x| as_value(k, x)), probe)
 }
 
@@ -225,7 +224,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32) {
 pub fn trend_labels(
     k: usize,
     st: &fpgamap::measure::Stats,
-    probe: u16,
+    probe: Probe,
 ) -> Option<(LabelBuf, LabelBuf)> {
     let s = st.kind(k);
     (s.count > 0)
@@ -239,7 +238,7 @@ const TREND_TOP: i32 = 33;
 /// Draws the Trend labels of the first chosen type of `mask` (nothing for mask 0 or no statistics).
 // Cold (Trend only).
 #[inline(never)]
-pub fn draw_trend_labels(f: &mut Frame, mask: u16, st: &fpgamap::measure::Stats, probe: u16) {
+pub fn draw_trend_labels(f: &mut Frame, mask: u16, st: &fpgamap::measure::Stats, probe: Probe) {
     if mask == 0 {
         return;
     }
@@ -343,15 +342,15 @@ mod tests {
     #[test]
     fn lines_use_the_manual_abbreviations_and_the_probe() {
         let want = ["Freq:1.000kHz", "Period:1.000ms", "Pk-pk:2.000V", "Mean:-50.00mV", "Rise:-"];
-        assert_eq!(line(0, Some(Value::MilliHz(1_000_000)), 10).as_str(), want[0]);
-        assert_eq!(line(1, Some(Value::Ps(1_000_000_000)), 10).as_str(), want[1]);
+        assert_eq!(line(0, Some(Value::MilliHz(1_000_000)), Probe::X10).as_str(), want[0]);
+        assert_eq!(line(1, Some(Value::Ps(1_000_000_000)), Probe::X10).as_str(), want[1]);
         assert_eq!(
-            line(5, Some(Value::Uv(200_000)), 10).as_str(),
+            line(5, Some(Value::Uv(200_000)), Probe::X10).as_str(),
             want[2],
             "BNC 200 mV x 10X probe"
         );
-        assert_eq!(line(6, Some(Value::Uv(-50_000)), 1).as_str(), want[3]);
-        assert_eq!(line(8, None, 1).as_str(), want[4]);
+        assert_eq!(line(6, Some(Value::Uv(-50_000)), Probe::X1).as_str(), want[3]);
+        assert_eq!(line(8, None, Probe::X1).as_str(), want[4]);
         let all: [Kind; Kind::COUNT] = Kind::ALL;
         assert_eq!(crate::menu::MEASURE_TYPES.len(), Kind::COUNT);
         assert_eq!(all.len(), LABELS.len());
@@ -363,7 +362,7 @@ mod tests {
     fn list_name_is_the_readout_name() {
         assert_eq!(crate::menu::MEASURE_TYPES, &TYPE_NAMES[..]);
         for (k, name) in TYPE_NAMES.iter().enumerate() {
-            let label = line(k, None, 1);
+            let label = line(k, None, Probe::X1);
             assert_eq!(label.as_str().strip_suffix(":-"), Some(*name), "type {k}");
         }
     }
@@ -395,7 +394,7 @@ mod tests {
                 Value::Permille(_) => Value::Permille(1000),
                 Value::SignedPs(_) => Value::SignedPs(-999_900_000_000),
             };
-            let t = line(k, Some(widest), 1);
+            let t = line(k, Some(widest), Probe::X1);
             let value = t.as_str().split_once(':').unwrap().1;
             assert!(
                 [
@@ -474,7 +473,7 @@ mod tests {
             for ch in [Source::CH1, Source::CH2, Source::Math] {
                 for bottom in [208, 200, 218] {
                     for s in [&st, &empty] {
-                        let v = MeasureView { mask, ch, values: Some(&vals), probe: 10 };
+                        let v = MeasureView { mask, ch, values: Some(&vals), probe: Probe::X10 };
                         let old = crate::tests::image(|b| draw_stats_pair_guard(b, &v, s, bottom));
                         let new = crate::tests::image(|b| draw_stats(b, &v, s, bottom));
                         assert!(
@@ -495,7 +494,8 @@ mod tests {
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
         st.push(&a);
-        let view = MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: 1 };
+        let view =
+            MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: Probe::X1 };
         let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208));
         let (r0, r1) = rows_lines(208, STATS_LINES);
         assert_eq!(r1 - r0 + 1, STATS_LINES * LINE_H, "six types x two lines");
@@ -531,10 +531,10 @@ mod tests {
                 .any(|x| (a0..=a1).any(|y| g.get(x as usize, y as usize) == palette::CH1)),
             "second column"
         );
-        assert_eq!(stat_text("avg", 0, Some(1_000_000), 1).as_str(), "avg:1.000kHz");
-        assert_eq!(stat_text("min", 6, None, 1).as_str(), "min:-");
+        assert_eq!(stat_text("avg", 0, Some(1_000_000), Probe::X1).as_str(), "avg:1.000kHz");
+        assert_eq!(stat_text("min", 6, None, Probe::X1).as_str(), "min:-");
         assert_eq!(
-            stat_text("max", 5, Some(200_000), 10).as_str(),
+            stat_text("max", 5, Some(200_000), Probe::X10).as_str(),
             "max:2.000V",
             "probe factor at display"
         );
@@ -547,7 +547,8 @@ mod tests {
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
         st.push(&a);
-        let view = MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: 1 };
+        let view =
+            MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: Probe::X1 };
         let all = MeasureView { mask: 0xFFF, ..view };
         let panels = [
             (1u8, crate::tests::image(|b| draw(b, &view, 208))),
@@ -593,7 +594,7 @@ mod tests {
             ),
             ("all", |f: &mut Frame, v: &MeasureView| draw_all(f, v, 208)),
         ] {
-            let v = MeasureView { mask: 1 << 0 | 1 << 5, ch: math, values: None, probe: 1 };
+            let v = MeasureView { mask: 1 << 0 | 1 << 5, ch: math, values: None, probe: Probe::X1 };
             let f = crate::tests::image(|b| draw_panel(b, &v));
             let first_row =
                 if name == "lines" { 209 - 2 * LINE_H } else { 209 - SHOWN_MAX as i32 * LINE_H };
@@ -613,14 +614,15 @@ mod tests {
                 "{name}: CH1 untagged"
             );
         }
-        let v = MeasureView { mask: 1 << 0, ch: math, values: None, probe: 1 };
+        let v = MeasureView { mask: 1 << 0, ch: math, values: None, probe: Probe::X1 };
         let f = crate::tests::image(|b| draw_stats(b, &v, &st, 208));
         assert!(tag_ink(&f, 209 - 2 * LINE_H), "stats: Math tag on the first line");
     }
 
     #[test]
     fn draws_one_line_per_chosen_type_above_bottom() {
-        let v = MeasureView { mask: 1 << 0 | 1 << 5, ch: Source::CH2, values: None, probe: 1 };
+        let v =
+            MeasureView { mask: 1 << 0 | 1 << 5, ch: Source::CH2, values: None, probe: Probe::X1 };
         let f = crate::tests::image(|b| draw(b, &v, 208));
         let ink = |y0: i32, y1: i32| {
             (y0..=y1).any(|y| {
@@ -630,7 +632,7 @@ mod tests {
         };
         assert!(ink(185, 196) && ink(197, 208), "two lines in CH2 colour ending at row 208");
         assert!(!ink(170, 184) && !ink(209, 219), "nothing outside");
-        let all = MeasureView { mask: 0xFFF, ch: Source::CH2, values: None, probe: 1 };
+        let all = MeasureView { mask: 0xFFF, ch: Source::CH2, values: None, probe: Probe::X1 };
         let full = crate::tests::image(|b| draw(b, &all, 208));
         let (r0, r1) = rows(208);
         assert!(r1 - r0 + 1 >= SHOWN_MAX as i32 * LINE_H);
@@ -654,20 +656,20 @@ mod tests {
     #[test]
     fn trend_labels_show_stats_max_and_min() {
         let mut st = fpgamap::measure::Stats::new();
-        assert!(trend_labels(5, &st, 1).is_none());
+        assert!(trend_labels(5, &st, Probe::X1).is_none());
         let mut all = [None; Kind::COUNT];
         for uv in [200_000, 1_000_000, -300_000] {
             all[5] = Some(Value::Uv(uv));
             st.push(&all);
         }
-        let (hi, lo) = trend_labels(5, &st, 10).unwrap();
+        let (hi, lo) = trend_labels(5, &st, Probe::X10).unwrap();
         assert_eq!((hi.as_str(), lo.as_str()), ("Mx:10.00V", "Mn:-3.000V"));
-        let f = crate::tests::image(|b| draw_trend_labels(b, 1 << 5 | 1 << 7, &st, 10));
+        let f = crate::tests::image(|b| draw_trend_labels(b, 1 << 5 | 1 << 7, &st, Probe::X10));
         assert!(
             (TREND_ROWS.0..=TREND_ROWS.1)
                 .any(|y| (200..KEY_AREA.x1).any(|x| f.get(x as usize, y as usize) == palette::CH2))
         );
-        let g = crate::tests::image(|b| draw_trend_labels(b, 0, &st, 10));
+        let g = crate::tests::image(|b| draw_trend_labels(b, 0, &st, Probe::X10));
         assert!(
             !(0..240).any(|y| (0..320).any(|x| g.get(x, y) == palette::CH2)),
             "mask 0 draws nothing"
@@ -691,7 +693,7 @@ mod tests {
             st.push(&vals);
         }
         let mask = 1 << 0 | 1 << 3 | 1 << 5;
-        let v = MeasureView { mask, ch: Source::CH2, values: Some(&vals), probe: 10 };
+        let v = MeasureView { mask, ch: Source::CH2, values: Some(&vals), probe: Probe::X10 };
         let h = [
             fnv(&crate::tests::image(|b| draw(b, &v, 200))),
             fnv(&crate::tests::image(|b| draw_stats(b, &v, &st, 200))),

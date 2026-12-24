@@ -70,7 +70,7 @@ pub(super) fn scale_query(
 pub(super) fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let volts = positive(call.params.scaled(&[tip_unit(i, c)])?)?;
     call.params.done()?;
-    let probe = i.probe(c);
+    let probe = u64::from(i.probe(c).factor());
     let r = nearest(
         volts,
         -6,
@@ -426,7 +426,7 @@ pub(super) fn meas_query(
             .and_then(|u| measure::value(u, &setup, ChannelId::of(c == 1), kind)),
     };
     match v {
-        Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c) as i64), -6, 4)?,
+        Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c).factor().into()), -6, 4)?,
         Some(Value::Ps(ps)) => sci(out, ps.min(i64::MAX as u64) as i64, -12, 4)?,
         Some(Value::MilliHz(mhz)) => sci(out, mhz.min(i64::MAX as u64) as i64, -3, 4)?,
         Some(Value::MilliDb(m) | Value::MilliDeg(m)) => sci(out, m, -3, 4)?,

@@ -7,6 +7,7 @@
 //! The arithmetic is integer with rounding.
 use crate::channel::ChannelId;
 use crate::meas_stream::{LevelResult, SUB, Sums, TimingResult};
+use crate::user::Probe;
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
 /// (period_ps = PS_MILLI_SPS / rate_milli_sps).
@@ -340,15 +341,16 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
 pub fn pair_value(
     meas: &[Option<Update>; 2],
     setup: &crate::start::Setup,
-    probe: [u64; 2],
+    probe: [Probe; 2],
     k: Kind,
 ) -> Option<Value> {
     let bin = |c: usize| meas[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone);
     let (a, b) = (bin(0), bin(1));
     match k {
         Kind::Gain => {
-            let scale =
-                [0, 1].map(|c| u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * probe[c].max(1));
+            let scale = [0, 1].map(|c| {
+                u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].factor())
+            });
             Some(Value::MilliDb(i64::from(crate::tone::gain_mdb(a, b, scale)?)))
         }
         Kind::Phase => Some(Value::MilliDeg(i64::from(crate::tone::phase_mdeg(a, b)?))),
@@ -363,7 +365,7 @@ pub fn pair_value(
 }
 
 /// Console report of one update (fw `MEAS? <1|2>`, one line <= 158 bytes): f = frequency mHz, T = period ps, d = duty
-/// permille, m / r = mean / RMS in uV at the probe tip (channel V/div x `probe`, the menu PROBE factor 1 / 10), lv = top /
+/// permille, m / r = mean / RMS in uV at the probe tip (channel V/div x the factor of `probe`), lv = top /
 /// base, mm = record min / max (codes), pp = max - min (codes), n = rising edges, ev / tk = counter events / ticks,
 /// rm = the running mean captured with the take (codes, screen-centre relative), g = the GND marker (position, codes):
 /// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period.
@@ -374,10 +376,11 @@ pub fn report<W: core::fmt::Write>(
     ch: ChannelId,
     u: &Update,
     setup: &crate::start::Setup,
-    probe: u64,
+    probe: Probe,
 ) -> core::fmt::Result {
     let rate = setup.acq().rate_milli_sps();
-    let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[ch.index()].range)) * probe;
+    let vdiv =
+        u64::from(crate::fe::vdiv_uv(setup.ch[ch.index()].range)) * u64::from(probe.factor());
     let opt = |w: &mut W, key: &str, v: Option<u64>| match v {
         Some(v) => write!(w, " {key}={v}"),
         None => write!(w, " {key}=-"),
@@ -730,7 +733,7 @@ mod tests {
                     setup.tb = tb;
                     setup.ch[1].range = range;
                     setup.ch[1].pos = pos;
-                    for probe in [1, 10] {
+                    for probe in [Probe::X1, Probe::X10] {
                         let mut b = Buf(std::string::String::new());
                         report(&mut b, ChannelId::Ch2, &u, &setup, probe).unwrap();
                         worst = worst.max(b.0.len());
@@ -746,18 +749,18 @@ mod tests {
             stats: StatsRaw::default(),
         };
         let mut b = Buf(std::string::String::new());
-        report(&mut b, ChannelId::Ch1, &flat, &crate::start::Setup::default(), 1).unwrap();
+        report(&mut b, ChannelId::Ch1, &flat, &crate::start::Setup::default(), Probe::X1).unwrap();
         assert_eq!(b.0, "MEAS1 f=- T=- d=- m=0 r=0 lv=0/0 mm=0/0 pp=0 n=0 ev=0 tk=0 rm=- g=0");
         // GND marker 1 div below centre, record mean at centre -> m = +1 div (GND-relative).
         let mut s = crate::start::Setup::default();
         s.ch[0].pos = -crate::fe::PX_PER_DIV;
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[0].range as usize]);
         let mut b = Buf(std::string::String::new());
-        report(&mut b, ChannelId::Ch1, &flat, &s, 1).unwrap();
+        report(&mut b, ChannelId::Ch1, &flat, &s, Probe::X1).unwrap();
         assert!(b.0.contains(&std::format!(" m={vdiv} ")), "{}", b.0);
         // menu PROBE 10X -> m at the probe tip = 10 x the BNC value.
         let mut b = Buf(std::string::String::new());
-        report(&mut b, ChannelId::Ch1, &flat, &s, 10).unwrap();
+        report(&mut b, ChannelId::Ch1, &flat, &s, Probe::X10).unwrap();
         assert!(b.0.contains(&std::format!(" m={} ", 10 * vdiv)), "{}", b.0);
     }
 
@@ -1155,22 +1158,28 @@ mod tests {
         };
         let meas = [upd(16384, 0), upd(0, 8192)];
         let at =
-            |meas: &[Option<Update>; 2], probe: [u64; 2], k| pair_value(meas, &setup, probe, k);
-        let Some(Value::MilliDb(g)) = at(&meas, [1, 1], Kind::Gain) else { panic!() };
+            |meas: &[Option<Update>; 2], probe: [Probe; 2], k| pair_value(meas, &setup, probe, k);
+        let Some(Value::MilliDb(g)) = at(&meas, [Probe::X1; 2], Kind::Gain) else { panic!() };
         assert!((g + 6021).abs() <= 2, "{g}");
-        let Some(Value::MilliDeg(p)) = at(&meas, [1, 1], Kind::Phase) else { panic!() };
+        let Some(Value::MilliDeg(p)) = at(&meas, [Probe::X1; 2], Kind::Phase) else { panic!() };
         assert!((p - 90_000).abs() <= 10, "{p}");
-        let Some(Value::SignedPs(d)) = at(&meas, [1, 1], Kind::Delay) else { panic!() };
+        let Some(Value::SignedPs(d)) = at(&meas, [Probe::X1; 2], Kind::Delay) else { panic!() };
         assert!((d + 250_000_000).abs() <= 250_000, "{d} ps");
-        let Some(Value::MilliDb(g10)) = at(&meas, [1, 10], Kind::Gain) else { panic!() };
+        let Some(Value::MilliDb(g10)) = at(&meas, [Probe::X1, Probe::X10], Kind::Gain) else {
+            panic!()
+        };
         assert!((g10 - g - 20_000).abs() <= 2, "CH2 x10 probe: +20 dB");
-        assert_eq!(at(&[meas[0], None], [1, 1], Kind::Gain), None, "no CH2 update");
-        assert_eq!(at(&meas, [1, 1], Kind::Freq), None, "not a pair kind");
+        assert_eq!(at(&[meas[0], None], [Probe::X1; 2], Kind::Gain), None, "no CH2 update");
+        assert_eq!(at(&meas, [Probe::X1; 2], Kind::Freq), None, "not a pair kind");
         let mut weak = meas;
         weak[1] = upd(0, 1);
-        assert_eq!(at(&weak, [1, 1], Kind::Phase), None, "tone below the minimum amplitude");
+        assert_eq!(
+            at(&weak, [Probe::X1; 2], Kind::Phase),
+            None,
+            "tone below the minimum amplitude"
+        );
         setup.ch[1].on = false;
-        assert_eq!(pair_value(&meas, &setup, [1, 1], Kind::Gain), None, "CH2 off");
+        assert_eq!(pair_value(&meas, &setup, [Probe::X1; 2], Kind::Gain), None, "CH2 off");
     }
 
     /// The delay of a quarter period at the slowest tone: 10 Hz at 250 Sa/s, CH2 90 degrees ahead = -1 / (4 x 10 Hz)
@@ -1192,7 +1201,8 @@ mod tests {
             Some(Update { levels: l, timing: None, run_mean: None, stats: StatsRaw::default() })
         };
         let meas = [upd(16384, 0), upd(0, 16384)];
-        let Some(Value::SignedPs(d)) = pair_value(&meas, &setup, [1, 1], Kind::Delay) else {
+        let Some(Value::SignedPs(d)) = pair_value(&meas, &setup, [Probe::X1; 2], Kind::Delay)
+        else {
             panic!()
         };
         let want = -25_000_000_000i64;
@@ -1221,7 +1231,7 @@ mod tests {
         };
         let field = |ch: ChannelId, key: &str| -> i64 {
             let mut b = Buf(std::string::String::new());
-            report(&mut b, ch, &u, &setup, 1).unwrap();
+            report(&mut b, ch, &u, &setup, Probe::X1).unwrap();
             let text =
                 b.0.split(' ')
                     .find_map(|f| f.strip_prefix(key))

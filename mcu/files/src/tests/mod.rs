@@ -185,7 +185,7 @@ const REC: RecordView = RecordView { stopped: false, gen: 0, gain: [1024; 2] };
 
 /// The CSV save of channel `ch` as file `number` (0-based), probe factor 10, no measure step yet.
 fn wanted(number: u8, ch: usize, setup: Option<&Setup>) -> Wanted<'_> {
-    Wanted { number, ch, probe: 10, setup, meas: None }
+    Wanted { number, ch, probe: fpgamap::user::Probe::X10, setup, meas: None }
 }
 
 pub(crate) fn readout() -> &'static ReadOut {
