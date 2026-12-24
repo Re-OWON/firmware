@@ -48,7 +48,7 @@ pub(super) struct FftState {
     pub(super) take: FftTake,
     pub(super) window: fft::Window,
     pub(super) run: fft_mcu::Run,
-    /// FFT view (../docs/30-take-plan §6): the view config of the run (on, same source / window / N at the start; the
+    /// FFT view: the view config of the run (on, same source / window / N at the start; the
     /// run's fold = its start + zoom), and the marker column of the finished view.
     pub(super) view: Option<fft::Fft>,
     pub(super) view_marker: Option<usize>,
@@ -122,17 +122,17 @@ pub(super) struct FftWait {
     pub(super) view: Option<fft::Fft>,
 }
 
-/// The FftState of a new take: `view` = the FFT view of this record (../docs/30-take-plan §6; the caller filtered it
-/// by source / window / size); columns always in the docs/45 power-code units (SHADOWF? codes), fold = start + zoom
-/// (start clamped by Fold).
+/// The FftState of a new take: `view` = the FFT view of this record (the take plan; the caller
+/// filtered it by source / window / size); columns always in power-code units
+/// (SHADOWF? codes), fold = start + zoom (start clamped by Fold).
 pub(super) fn fft_state(take: FftTake, window: fft::Window, view: Option<fft::Fft>, raw: bool, s: &Setup, gen: u32) -> FftState {
     let fold = view.map_or(fft_mcu::Fold::default(), |c| fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) });
     FftState { take, window, run: fft_mcu::Run::view(take.size, window, fold, true).with_size_shift(view.map_or(0, |c| c.size.shift())), view,
                view_marker: None, raw, done: false, setup: *s, gen, kept: false }
 }
 
-/// `slot` (FFT or FFT_NEXT) = a new FftState, built in this own frame: `Shadow::start` stays <= 1 KB (stack_frames.sh;
-/// two inlined `fft_state` temporaries made it 1060 B at e44d13658).
+/// `slot` (FFT or FFT_NEXT) = a new FftState, built in this own frame: `Shadow::start` stays <= 1
+/// KB (stack_frames; two inlined `fft_state` temporaries made it 1060 B at e44d13658).
 #[inline(never)]
 pub(super) fn install_state(slot: &mut Option<FftState>, take: FftTake, window: fft::Window, view: Option<fft::Fft>, raw: bool, s: &Setup, gen: u32) {
     *slot = Some(fft_state(take, window, view, raw, s, gen));
@@ -167,7 +167,7 @@ pub struct FftShadow {
     pub take: FftTake,
     pub window: fft::Window,
     pub spectrum: Spectrum,
-    /// FFT view of the run (../docs/30-take-plan §6): the view config + the marker column; its spans = CH2 of `spans()`.
+    /// FFT view of the run: the view config + the marker column; its spans = CH2 of `spans()`.
     pub view: Option<(fft::Fft, Option<usize>)>,
 }
 
@@ -300,7 +300,7 @@ pub(super) fn next_turn(live: &mut Option<fft::Fft>, ran: &fft::Fft) {
     }
 }
 
-/// The FFT view into the finished frame: lane 1 = the trace (docs/45 §5); with CH1+CH2 lane 0 = the
+/// The FFT view into the finished frame: lane 1 = the trace; with CH1+CH2 lane 0 = the
 /// CH1 trace and lane 1 the CH2 trace, an off channel's lane EMPTY. Returns the marker column.
 #[inline(never)]
 pub(super) fn draw_view(traces: &[Trace; 2], frame: &mut crate::spans::Frame, cfg: &fft::Fft, live: Option<&fft::Fft>, s: &Setup) -> Option<usize> {

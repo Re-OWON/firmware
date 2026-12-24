@@ -49,9 +49,10 @@ pub enum KeyUse {
 /// first record after the scan setup came later than 0.3 s on the device), the whole scan SCAN_BUDGET_POLLS.
 pub const SCAN_RECORD_POLLS: u32 = 80_000;
 pub const SCAN_BUDGET_POLLS: u32 = 1_000_000;
-/// Watchdog reload period inside the scan waits: 1 s of polls, far below the ~19 s FWDGT. the length of
-/// a check + Glitch rescan (~14.8 s worst, record read-outs outside the polls not counted) no longer races the FWDGT; the
-/// budgets still bound every scan, so a hung FPGA ends the scan, not the kicks.
+/// Watchdog reload period inside the scan waits: 1 s of polls, far below the ~19 s FWDGT, so the
+/// length of a check + Glitch rescan (~14.8 s worst, record read-outs outside the polls not
+/// counted) does not race the FWDGT; the budgets still bound every scan, so a hung FPGA ends the
+/// scan, not the kicks.
 pub const SCAN_KICK_POLLS: u32 = 100_000;
 /// Check of a stored phase, one budget per stage (CheckBudget). Until one 1.5 s budget covered all: on a cold
 /// power-on the centring took 3-4 trim steps (48 / 60 records) and the budget ran out at the first judged phase (PHASE?

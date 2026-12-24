@@ -41,9 +41,11 @@ pub const FALLBACK: u8 = 16;
 pub const LIMIT: i8 = 12;
 /// Read-out words per record: one sample of each lane per word.
 pub const WORDS: usize = 512;
-/// Range of the scan (1 V/div): at GND the code flips -1/0 (raw 0x7F/0x80, all bits) on both lanes there (eye scan
-/// eye). In the least sensitive range (RANGE_MAX) CH1 did not flip and its bad zone stayed invisible: scan -> 63,
-/// inside it. HYPOTHESIS: the flip holds on every unit at this range (offset calibration puts GND at 0).
+/// Range of the scan (1 V/div): at GND the code flips -1/0 (raw 0x7F/0x80, all bits) on both lanes
+/// there (eye scan eye). In the least sensitive range (RANGE_MAX) CH1 did not flip and its bad zone
+/// stayed invisible: scan -> 63, inside it. Offset calibration puts GND at 0.
+/// HYPOTHESIS: the flip holds on every unit at this range; a unit with GND off code 0 shows it
+///     wrong.
 pub const SCAN_RANGE: u8 = 10;
 /// Timebase of the scan (500 us/div, as in the eye scan).
 pub const SCAN_TB: u8 = 15;
@@ -118,13 +120,17 @@ pub const MIN_SIGN: u32 = 32;
 /// Samples of each sign per lane that make a record count as flipping in the settle wait: a lane whose offset has not
 /// reached GND shows one sign only (0); the low-duty CH2 (>= 7 of 512) passes.
 pub const SETTLE_SIGN: u32 = 2;
-/// Records at FALLBACK before the scan, at most, until `SETTLED_RUN` in a row flip (~8.4 ms each: ~8.4 s, inside the
-/// caller's budget). The lanes flip only once the channel offset DACs (PWM regs 0x50/0x51, docs/09 out46/out47, board RC
-/// filter; HYPOTHESIS: RC time constant, no schematic) have settled after the scan setup's offset step. Measured: CH2
-/// stationary from 4 s after a SLOT on (the first records after a SLOT were not logged).
+/// Records at FALLBACK before the scan, at most, until `SETTLED_RUN` in a row flip (~8.4 ms each:
+/// ~8.4 s, inside the caller's budget). The lanes flip only once the channel offset DACs (PWM regs
+/// 0x50/0x51, the FPGA pinout out46/out47, board RC filter) have settled after the scan setup's
+/// offset step. Measured: CH2 stationary from 4 s after a SLOT on (the first records after a SLOT
+/// were not logged).
+/// HYPOTHESIS: the settle time is the RC time constant of that filter; the board schematic shows
+///     it.
 pub const SETTLE_RECORDS: u32 = 1000;
-/// Flipping records in a row that end the settle wait (~170 ms). HYPOTHESIS: 20 is long enough for an offset still on
-/// its way to GND to show one sign again.
+/// Flipping records in a row that end the settle wait (~170 ms).
+/// HYPOTHESIS: 20 covers an offset still moving to GND; a sign missing after the wait shows it
+///     wrong.
 pub const SETTLED_RUN: u32 = 20;
 /// Records a phase may take (after its discarded one) to collect `MIN_SIGN` of each sign on both lanes before the
 /// scan is void (measured: CH2 ~30 of 512 negative per record, so 1..2 records as a rule).

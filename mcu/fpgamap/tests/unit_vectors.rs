@@ -540,9 +540,9 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
     for b in &blocks {
         let mut fe = front_end(&cal, &b.chans);
         let want = fe_line(&fe);
-        // The unit that recorded these words cut the offset DAC word off (toward zero); the model now rounds to the
-        // nearest code (ZERO-DACROUND). The two differ at the half-way cases only: a recorded word is accepted as
-        // the model's with the cut-off rule too, and the record is not rewritten.
+        // The unit that recorded these words cut the offset DAC word off (toward zero); the model
+        // rounds to the nearest code. The two differ at the half-way cases only: a recorded word is
+        // accepted as the model's with the cut-off rule too, and the record is not rewritten.
         for c in 0..2 {
             let r = b.chans[c].range.clamp(scope_core::fe::RANGE_MIN, scope_core::fe::RANGE_MAX) as usize;
             let screen = b.chans[c].pos.clamp(-POS_SPAN, POS_SPAN);

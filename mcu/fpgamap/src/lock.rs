@@ -92,7 +92,7 @@ mod tests {
         assert_eq!(w, LockWatch::new());
     }
 
-    /// An absent row reads 0 (docs/46); bits above bit 0 have no meaning.
+    /// An absent row reads 0; bits above bit 0 have no meaning.
     #[test]
     fn image_without_the_row_does_nothing() {
         let mut bus = RegFile::with(());

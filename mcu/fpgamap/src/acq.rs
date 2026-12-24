@@ -6,7 +6,9 @@ use crate::regs;
 use crate::Bus;
 
 impl crate::WriteRegs for AcqRegs {
-    /// Write order: channels, rate, then the record shape (docs/47 section 3; the FPGA takes it over at the next arm). The reload interval is written instead of SAMPLE_DIV (v3_sample_reload).
+    /// Write order: channels, rate, then the record shape (the record contract; the FPGA takes it
+    /// over at the next arm). The reload interval is written instead of SAMPLE_DIV
+    /// (v3_sample_reload).
     fn write<B: Bus>(&self, bus: &mut B) {
         bus.set(regs::CH_ENABLE, self.ch_enable);
         regs::SAMPLE_RELOAD.write(bus, self.v3_sample_reload());
@@ -73,9 +75,10 @@ mod tests {
         words(addr::SER_PATTERN_0, r.pattern).chain(words(addr::SER_MASK_0, r.mask)).chain([(addr::SER_CFG, r.cfg)]).collect()
     }
 
-    /// Deep-depth K64 = the rule with one channel, SINGLE (INTERLEAVE 1: 250 MSa/s interleave or packed
-    /// SINGLE) at every timebase; 32768 elements round the whole ring (ring_log2 0), the trigger element in the middle:
-    /// 16384 before it, 16383 after it (docs/47 section 3); at most 60000 samples on screen (12 div).
+    /// Deep-depth K64 = the rule with one channel, SINGLE (INTERLEAVE 1: 250 MSa/s interleave or
+    /// packed SINGLE) at every timebase; 32768 elements round the whole ring (ring_log2 0), the
+    /// trigger element in the middle: 16384 before it, 16383 after it; at most 60000 samples on
+    /// screen (12 div).
     #[test]
     fn k64_single_at_every_timebase() {
         let mut most = 0;
@@ -147,8 +150,8 @@ mod tests {
         assert!(bus.writes().contains(&(0x23, 1)) && bus.writes().contains(&(0x20, 499)), "{:?}", bus.writes());
     }
 
-    /// The low-pass k goes to row 0x23 [7:5] with every mode (Sample, Peak, HiRes; the other fields as without it); 0 = off
-    /// writes the word without the filter (docs/32 acq_lp item).
+    /// The low-pass k goes to row 0x23 [7:5] with every mode (Sample, Peak, HiRes; the other fields
+    /// as without it); 0 = off writes the word without the filter.
     #[test]
     fn low_pass_k_is_written_to_bits_7_5() {
         for tb in [3u8, 15, 22] {
@@ -166,9 +169,9 @@ mod tests {
         }
     }
 
-    /// HiRes writes k = min(floor(log2(interval in clocks)), 15) into row 0x23 [4:1] and 0 otherwise; 2^k
-    /// never exceeds the interval, over every timebase x DUAL / SINGLE; Peak (the PEAK format) writes k = 0, as Peak and
-    /// HiRes are one `AcqMode` (docs/46 0x23).
+    /// HiRes writes k = min(floor(log2(interval in clocks)), 15) into row 0x23 [4:1] and 0
+    /// otherwise; 2^k never exceeds the interval, over every timebase x DUAL / SINGLE; Peak (the
+    /// PEAK format) writes k = 0, as Peak and HiRes are one `AcqMode` (the register map 0x23).
     #[test]
     fn hires_k_never_exceeds_the_interval() {
         let (mut formats, mut nonzero) = ([false; 3], 0);
@@ -203,9 +206,9 @@ mod tests {
     fn acq_write_order() {
         let mut bus = RegFile::default();
         Acq { tb: 34, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs().write(&mut bus);
-        // docs/47 section 2: a normal record has two rings in turn (ring_log2 1), whatever its length; the trigger element
-        // is one of the 4000: 2000 before it, 1999 after it.
-        // reload = 500_000_000 - 1 = 0x1DCD_64FF (low word first, the high word commits), PEAK 0.
+        // The record contract: a normal record has two rings in turn (ring_log2 1), whatever its
+        // length; the trigger element is one of the 4000: 2000 before it, 1999 after it. reload =
+        // 500_000_000 - 1 = 0x1DCD_64FF (low word first, the high word commits), PEAK 0.
         assert_eq!(
             bus.writes(),
             [(addr::CH_ENABLE, 3), (addr::SAMPLE_RELOAD_LO, 0x64FF), (addr::SAMPLE_RELOAD_HI, 0x1DCD), (addr::INTERLEAVE, 0),

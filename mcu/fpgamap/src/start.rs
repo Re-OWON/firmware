@@ -11,12 +11,13 @@ use crate::acquire::RecordView;
 
 use crate::{regs, Bus};
 
-/// A held record (roll review): stopped by the RUN/STOP key (`stopped`), or a finished Single or segment sequence
-/// (`stops_by_itself`, the recorder holds after the last segment), and the FPGA status
-/// says stopped (`status` = register STATUS, docs/46 status [0]): no record is in flight any more (docs/47 sections 3
-/// and 4, the stop rules). `stop` drops the record in flight of a normal record or a sequence. A deep record ends at the
-/// stop request with what was written (`TakenRecord`, `Window::cut_mask`), in roll no more elements are written. So all
-/// of them are held on the next status read. Until then the record counts as running.
+/// A held record (roll review): stopped by the RUN/STOP key (`stopped`), or a finished Single or
+/// segment sequence (`stops_by_itself`, the recorder holds after the last segment), and the FPGA
+/// status says stopped (`status` = register STATUS, the register map status [0]): no record is in
+/// flight any more (the record contract's stop rules). `stop` drops the record in flight
+/// of a normal record or a sequence. A deep record ends at the stop request with what was written
+/// (`TakenRecord`, `Window::cut_mask`), in roll no more elements are written. So all of them are
+/// held on the next status read. Until then the record counts as running.
 pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
     (rec.stopped || stops_by_itself(setup)) && status & regs::status::STOPPED != 0
 }
@@ -89,18 +90,20 @@ pub fn force<B: Bus>(bus: &mut B) {
     bus.strobe(regs::CMD_FORCE);
 }
 
-/// RUN/STOP key, scope running -> stopped (manual 'Stop: stop collecting waveform data'): the read-out keeps serving the
-/// newest finished record (checked on the device with a register script).
+/// RUN/STOP key, scope running -> stopped (manual 'Stop: stop collecting waveform data'): the
+/// read-out keeps serving the newest finished record (checked on the device with a register
+/// script).
 ///
-/// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1 (docs/47 section 4, checked on the device):
-/// `run` falls while there is no stop request, so the record in flight is dropped, also one that has its trigger; the
-/// STOP_REQ 1 write then finds no record in flight and the status says stopped. The read-out serves the last finished
-/// record without a wait for the elements after the trigger. Not CMD_ARM: that applies the pending settings and clears
-/// the Single hold.
-/// Otherwise (deep, roll): STOP_REQ 1 first, then RUN 0, CMD_RUN_HOLD: only the stop rules govern (a deep record ends
-/// at once with what was written, without an element there is no record; the live record of a roll stays readable).
-/// Segmented: the abandon form, then the hold shows the newest finished segment (SEG_SEL = SEG_COUNT - 1,
-/// read after the abandon: the count is final; a hold take of SEG_SEL >= SEG_COUNT would give no record).
+/// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1: `run` falls while there is no
+/// stop request, so the record in flight is dropped, also one that has its trigger; the STOP_REQ 1
+/// write then finds no record in flight and the status says stopped. The read-out serves the last
+/// finished record without a wait for the elements after the trigger. Not CMD_ARM: that applies the
+/// pending settings and clears the Single hold. Otherwise (deep, roll): STOP_REQ 1 first, then RUN
+/// 0, CMD_RUN_HOLD: only the stop rules govern (a deep record ends at once with what was written,
+/// without an element there is no record; the live record of a roll stays readable). Segmented: the
+/// abandon form, then the hold shows the newest finished segment (SEG_SEL = SEG_COUNT - 1, read
+/// after the abandon: the count is final; a hold take of SEG_SEL >= SEG_COUNT would give no
+/// record).
 pub fn stop<B: Bus>(bus: &mut B, setup: &Setup) {
     if stop_abandons(setup) {
         bus.set(regs::RUN, 0);
@@ -168,11 +171,12 @@ pub fn segment_time_clocks<B: Bus>(bus: &mut B) -> u64 {
     bus.read_wide(regs::SEG_TIME)
 }
 
-/// Select segment `k` of a held segmented record (playback through the held-record path): SEG_SEL = k, the
-/// read-out's claim released, a hold take (it reads the ring SEG_SEL, docs/47 section 5), and the caller bumps the
-/// record generation once (`Acquire::select_segment`), so the shadow run in flight aborts and spans, measure, FFT,
-/// decode and CSV take segment k with no new buffer. No CMD_ARM: the held sequence stays. False (nothing written) when
-/// `k` is not a finished segment (>= SEG_COUNT). `held` = `held` of the shown setup, checked by the caller.
+/// Select segment `k` of a held segmented record (playback through the held-record path): SEG_SEL =
+/// k, the read-out's claim released, a hold take (it reads the ring SEG_SEL), and the caller bumps
+/// the record generation once (`Acquire::select_segment`), so the shadow run in flight aborts and
+/// spans, measure, FFT, decode and CSV take segment k with no new buffer. No CMD_ARM: the held
+/// sequence stays. False (nothing written) when `k` is not a finished segment (>= SEG_COUNT).
+/// `held` = `held` of the shown setup, checked by the caller.
 pub fn select_segment<B: Bus>(bus: &mut B, k: u8, claim: &mut crate::readout::Claim<'_>) -> bool {
     if k >= segment_count(bus) {
         return false;
@@ -297,8 +301,9 @@ mod tests {
     use fpga_model::{Behaviour, RegFile, Status, Written};
 
     impl Behaviour for RollRecord {
-        /// docs/47 section 7.3: a FIFO word holds one sample of each channel, in SINGLE two samples of the one channel, the
-        /// low byte first; the window point p of the test is stale (`stale_point`) or written.
+        /// The record contract: a FIFO word holds one sample of each channel, in SINGLE two samples
+        /// of the one channel, the low byte first; the window point p of the test is stale
+        /// (`stale_point`) or written.
         fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
             assert_eq!(reg, regs::addr::RECORD_FIFO, "the read-out pops the FIFO only");
             let code = |p: usize| if self.stale_point[p] { 100u16 } else { 1 };
@@ -309,10 +314,11 @@ mod tests {
     }
 
     impl Behaviour for Recorder {
-        /// The stop rules of docs/47 section 4 (commands table, stop rule normal mode): run 1 -> 0 without a stop request
-        /// drops the record in flight; a stop request cuts a deep record at once (done_any), leaves a roll record
-        /// alone, finishes a triggered normal record (it stays in flight until its FINISH, the test ends it) and
-        /// drops a normal record without its trigger, AUTO included.
+        /// The stop rules of the record contract (normal mode): run 1 ->
+        /// 0 without a stop request drops the record in flight; a stop request cuts a deep record
+        /// at once (done_any), leaves a roll record alone, finishes a triggered normal record (it
+        /// stays in flight until its FINISH, the test ends it) and drops a normal record without
+        /// its trigger, AUTO included.
         fn write(&mut self, reg: u8, value: u16, _: &Written) {
             match reg {
                 regs::addr::RUN => {
@@ -336,8 +342,8 @@ mod tests {
                 _ => {}
             }
         }
-        /// docs/47 section 4 `stopped` = a stop request and no record in flight that can still finish; a roll record
-        /// never finishes, so it does not hold `stopped` back.
+        /// `stopped` (record contract) = a stop request and no record in flight that can still
+        /// finish; a roll record never finishes, so it does not hold `stopped` back.
         fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
             assert_eq!(reg, regs::addr::STATUS);
             let stopped = if self.stop_req && (!self.filling || self.roll) { regs::status::STOPPED } else { 0 };
@@ -663,8 +669,8 @@ mod tests {
             }
             let triggered = Setup { tb: 0, ..setup };
             assert!(!triggered.roll());
-            // not roll: never a roll part; a complete record (all elements, the trigger element in the middle: docs/47
-            // section 3) leaves nothing out
+            // not roll: never a roll part; a complete record (all elements, the trigger element in
+            // the middle) leaves nothing out
             let a = triggered.acq().regs();
             let elems = (a.samples / a.sample_dom()) as u16;
             let complete = crate::window::TakenRecord { len: elems, start: 0, reference: elems / 2, triggered: true };
@@ -694,8 +700,9 @@ mod tests {
 
     use crate::test_record::TABLE;
 
-    /// The recorder's stop rules as a bus (docs/47 section 4, evaluated after every write: the writes are clocks apart).
-    /// `filling` = a record in flight (triggered, `trig_got`, Normal sweep), set by the test.
+    /// The recorder's stop rules as a bus (the record contract, evaluated after every write: the
+    /// writes are clocks apart). `filling` = a record in flight (triggered, `trig_got`, Normal
+    /// sweep), set by the test.
     struct Recorder {
         run: bool,
         stop_req: bool,

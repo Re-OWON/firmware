@@ -442,14 +442,15 @@ fn lane_phase(x: &[i8], win: &crate::window::Window, acq: &crate::acq::Acq, rati
     }
 }
 
-/// Lane 0 (CH1, `y`), lane 1 (CH2) and the Math trace into lane 2 from one paired read of the display window: chunks of
-/// <= MATH_CHUNK words, combined by chan_math::PairStream. Math needs both channels, so the record is never SINGLE and
-/// a FIFO word is {CH2, CH1}. The math lane's mapping: 1 div = the math unit,
-/// zero at the screen centre (ChanY identity); ZIP windows = (max, min) pairs (docs/47 section 7.3, Zip and FIFO) -> interval
-/// bounds (chan_math PEAK). INTERP: both lanes interpolated alike (interp::Shift over both lanes), the points combined.
-/// Same roll / cut masks for both lanes (same record indices). `lane2` = (CH2's ChanY, lane 2).
-/// PASS / ZIP windows pop by FIFO bursts (`Burst::read_while`, the fw's DMA) into two chunk slots: while chunk i is
-/// transferred, chunk i - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
+/// Lane 0 (CH1, `y`), lane 1 (CH2) and the Math trace into lane 2 from one paired read of the
+/// display window: chunks of <= MATH_CHUNK words, combined by chan_math::PairStream. Math needs
+/// both channels, so the record is never SINGLE and a FIFO word is {CH2, CH1}. The math lane's
+/// mapping: 1 div = the math unit, zero at the screen centre (ChanY identity); ZIP windows = (max,
+/// min) pairs -> interval bounds (chan_math PEAK). INTERP: both lanes interpolated alike
+/// (interp::Shift over both lanes), the points combined. Same roll / cut masks for both lanes (same
+/// record indices). `lane2` = (CH2's ChanY, lane 2). PASS / ZIP windows pop by FIFO bursts
+/// (`Burst::read_while`, the fw's DMA) into two chunk slots: while chunk i is transferred, chunk i
+/// - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
 /// aborts the run). INTERP windows are popped word by word.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
@@ -682,7 +683,7 @@ mod tests {
         assert!(a.lane2 == b.lane2 && a.lane2_claimed == b.lane2_claimed && a.lane2_shown_ok == b.lane2_shown_ok);
     }
 
-    /// `FrameUpload::pass` against the port model (span_port.rs, from compose.py:211-246).
+    /// `FrameUpload::pass` against the port model (span_port.rs, from compose).
     mod port {
         use super::super::*;
         use crate::span_port::SpanPort;
@@ -1069,7 +1070,7 @@ mod tests {
 }
 
 /// Span lane 2 against the port model (span_port.rs, from regmap_v3 row
-/// 0x68 / compose.py lane wrap) and the Math read's lane split.
+/// 0x68 / compose lane wrap) and the Math read's lane split.
 #[cfg(test)]
 mod lane2_tests {
     use super::*;
@@ -1080,8 +1081,9 @@ mod lane2_tests {
     use fpga_model::{RegFile, Words};
     use std::vec::Vec;
 
-    /// The record FIFO of a window whose point k is `point(channel, k)`, no record behind it. docs/47 section 7.3: a word
-    /// holds one point of CH1 (low byte) and of CH2, in SINGLE two points of the one channel.
+    /// The record FIFO of a window whose point k is `point(channel, k)`, no record behind it. The
+    /// Record contract: a word holds one point of CH1 (low byte) and of CH2, in SINGLE two points
+    /// of the one channel.
     pub(super) fn fifo(single: bool, point: impl Fn(usize, usize) -> i32) -> RegFile<Words<impl FnMut(usize) -> u16>> {
         RegFile::with(Words::new(move |k| {
             let [lo, hi] = if single { [point(0, 2 * k), point(0, 2 * k + 1)] } else { [point(0, k), point(1, k)] };

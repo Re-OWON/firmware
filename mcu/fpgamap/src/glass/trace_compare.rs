@@ -1,19 +1,23 @@
-//! Span shadow check, compare half: the fw compares its own (ymin, ymax) per column with the composite
-//! read-back (SHOT?-style counts ...), equal at pass/zip, <= 1 row interpolated. The own spans come from
-//! crate::spans (the MCU's model of the render); the composite is the 0x63 read-back that `capture_compare` walks.
+//! Span shadow check, compare half: the fw compares its own (ymin, ymax) per column with the
+//! composite read-back (SHOT?-style counts ...), equal at pass/zip, <= 1 row interpolated. The own
+//! spans come from crate::spans (the MCU's model of the render); the composite is the 0x63
+//! read-back that `capture_compare` walks.
 //!
-//! Geometry (docs/39-compose 'live spans' + layers): plot column c = screen column 11 + c (c < 300), a
-//! span row y = screen row 119 - y (y = -100 ..= 100 -> rows 19 ..= 219, compose's PLOT_ROWS), the span covers bottom ..= top; layers:
-//! overlay (non-key) > CH1 span (palette 2) > CH2 span (palette 3) > REF > graticule > black. Only pixels where the
-//! overlay is key are judged (the caller feeds exactly those).
+//! Geometry (the compose notes + layers): plot column c = screen column 11 + c (c < 300), a span
+//! row y = screen row 119 - y (y = -100 ..= 100 -> rows 19 ..= 219, compose's PLOT_ROWS), the span
+//! covers bottom ..= top; layers: overlay (non-key) > CH1 span (palette 2) > CH2 span (palette 3) >
+//! REF > graticule > black. Only pixels where the overlay is key are judged (the caller feeds
+//! exactly those).
 //!
-//! Per judged pixel: expected = CH1 colour inside the CH1 span, else CH2 colour inside the CH2 span, else "no trace
-//! colour". A mismatch is `near` when its row is within 1 of an edge (top / bottom) of a drawn span of either channel
-//! in that column (the interpolated tolerance), else `far`.
+//! Per judged pixel: expected = CH1 colour inside the CH1 span, else CH2 colour inside the CH2
+//! span, else "no trace colour". A mismatch is `near` when its row is within 1 of an edge (top /
+//! bottom) of a drawn span of either channel in that column (the interpolated tolerance), else
+//! `far`.
 //!
-//! Optional `seen` (with_seen): the observed extent per plot column and trace colour (top = highest, bottom = lowest
-//! row shown in that colour; EMPTY = none), the per-column view of the counts (SHADOWC?, diagnosis). A CH2 row
-//! under the CH1 span shows CH1 there (layer order), so the CH2 extent is the visible part only.
+//! Optional `seen` (with_seen): the observed extent per plot column and trace colour (top =
+//! highest, bottom = lowest row shown in that colour; EMPTY = none), the per-column view of the
+//! counts (SHADOWC?, diagnosis). A CH2 row under the CH1 span shows CH1 there (layer order), so the
+//! CH2 extent is the visible part only.
 
 use crate::spans::{Span, SPAN_COLS};
 
@@ -73,7 +77,7 @@ impl<'a> TraceCompare<'a> {
         TraceCompare { spans, refs: crate::glass::compose::NO_REFS, lane2: None, colour, seen: None, r: TraceResult::default() }
     }
 
-    /// The composed count with these REF slots shown (8.x-REF; default none).
+    /// The composed count with these REF slots shown (default none).
     pub fn with_refs(self, refs: [Option<&'a [u16; crate::refwave::COLS]>; crate::refwave::SLOTS]) -> Self {
         TraceCompare { refs, ..self }
     }
@@ -277,8 +281,8 @@ mod tests {
         assert_eq!(t.r.mismatched(), 0); // the grid dot is not a trace pixel
     }
 
-    /// 8.x-REF with a REF slot shown the composed count expects its pixels (REF colour); without, they mismatch;
-    /// the span counts ignore them either way.
+    /// With a REF slot shown the composed count expects its pixels (REF colour); without, they
+    /// mismatch; the span counts ignore them either way.
     #[test]
     fn composed_with_ref() {
         use crate::refwave;

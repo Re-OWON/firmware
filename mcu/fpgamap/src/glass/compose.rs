@@ -1,19 +1,23 @@
-//! The MCU's own model of the FPGA composite picture (no progress bar), used by FRAME? and the SHOT? compare;
-//! the screenshot BMP itself comes from the FPGA read-back through 0x60-0x64 (5aa773521). Rules = fpga/hds307s/compose.py (graticule stage 0, layers stage 4 `picture`) and
-//! docs/39-compose rows 'layers under the key', 'graticule', 'live spans':
+//! The MCU's own model of the FPGA composite picture (no progress bar), used by FRAME? and the
+//! SHOT? compare; the screenshot BMP itself comes from the FPGA read-back through 0x60-0x64.
+//! Rules = fpga/hds307s/compose (graticule stage 0, layers stage 4 `picture`) and
+//! the compose rows 'layers under the key', 'graticule', 'live spans':
 //!
-//! overlay code != key -> its palette colour; key -> XY dot > CH1 span (palette 2, 0xC2) > CH2 span (palette 3, 0xC3;
-//! the FFT view is drawn in CH2) > REF > graticule > black.
+//! overlay code != key -> its palette colour; key -> XY dot > CH1 span (palette 2, 0xC2) > CH2 span
+//! (palette 3, 0xC3; the FFT view is drawn in CH2) > REF > graticule > black.
 //!
-//! Graticule: frame cols 10/311 x rows 19..220 and rows 19/220 x cols 10..311 (0x4A69), 2-pixel frame ticks inside
-//! at 5-pixel pitch (cols 15..305, rows 24..214); grid lines every 25 (cols 35..285, rows 44..194), drawn as
-//! dots in palette 13 (0xCD) where a grid line meets a tick; centre axes 3 px wide
-//! (cols 159..161 / rows 118..120) with tick dots in palette 13. Priority: frame (+ frame ticks) > axis tick / dot.
+//! Graticule: frame cols 10/311 x rows 19..220 and rows 19/220 x cols 10..311 (0x4A69), 2-pixel
+//! frame ticks inside at 5-pixel pitch (cols 15..305, rows 24..214); grid lines every 25 (cols
+//! 35..285, rows 44..194), drawn as dots in palette 13 (0xCD) where a grid line meets a tick;
+//! centre axes 3 px wide (cols 159..161 / rows 118..120) with tick dots in palette 13. Priority:
+//! frame (+ frame ticks) > axis tick / dot.
 //!
-//! REF (8.x-REF): record words of the slots (crate::refwave; the upload converts them to the layer's signed words), one colour for all slots (palette 12 = 0xB9F7, compose.py
-//! REF_COLOUR), every column 0..299 (an empty word never hits), hit rule refwave::word_hit.
-//! Not drawn here: the XY plane (fw sets XY_ON, crate::window::Render::write); the FPGA composes it under the overlay and its
-//! screenshot read-back captures it (fpga/hds307s/compose.py:3-4,447), so a host re-render lacks it (TODO_later).
+//! REF: record words of the slots (crate::refwave; the upload converts them to the
+//! layer's signed words), one colour for all slots (palette 12 = 0xB9F7, compose REF_COLOUR), every
+//! column 0..299 (an empty word never hits), hit rule refwave::word_hit. Not drawn here: the XY
+//! plane (fw sets XY_ON, crate::window::Render::write); the FPGA composes it under the overlay and
+//! its screenshot read-back captures it (fpga/hds307s/compose), so a host re-render lacks it
+//! (TODO_later).
 
 use crate::refwave::{self, SLOTS};
 use crate::spans::{Span, SPAN_COLS};
@@ -68,7 +72,7 @@ pub fn graticule(x: usize, y: usize) -> Option<u16> {
     }
 }
 
-/// The REF layer colour (compose.py REF_COLOUR = palette 12).
+/// The REF layer colour (compose REF_COLOUR = palette 12).
 pub const REF_COLOUR: u16 = DEFAULT_PALETTE[12];
 
 /// The FPGA layers under the overlay key, as the fw set them.
@@ -77,8 +81,8 @@ pub struct Layers<'a> {
     pub spans: &'a [[Span; SPAN_COLS]; 2],
     /// The REF words per slot and plot column as uploaded (None = slot not shown; fw ref_io::ref_words_into_arena).
     pub refs: [Option<&'a [u16; refwave::COLS]>; SLOTS],
-    /// Span lane 2 (the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10 (compose.py
-    /// stage 4: hit3[2]); None = not given (nothing drawn).
+    /// Span lane 2 (the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10
+    /// (compose stage 4: hit3[2]); None = not given (nothing drawn).
     pub lane2: Option<&'a [Span; SPAN_COLS]>,
 }
 
@@ -182,8 +186,8 @@ mod tests {
         assert_eq!(l.under(100, 18), BLACK);
     }
 
-    /// The FPGA REF hit of a span's word (compose.py, refwave::word_hit) == the CH span hit of that span, for
-    /// every span (all top / bottom pairs, EMPTY included) and every plot row.
+    /// The FPGA REF hit of a span's word (compose, refwave::word_hit) == the CH span hit of that
+    /// span, for every span (all top / bottom pairs, EMPTY included) and every plot row.
     #[test]
     fn ref_word_hit_equals_span_hit() {
         for top in i8::MIN..=i8::MAX {

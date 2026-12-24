@@ -1,6 +1,7 @@
-//! The display read of the shown lanes (spans::display_lanes) on the model of the read-out (fpga_model::Take). The
-//! expected columns are worked out from docs/47 section 7.3: a FIFO word holds one sample of each channel, in SINGLE two
-//! samples of the one channel, with zip the (max, min) pair of a group; the window counts from the trigger sample.
+//! The display read of the shown lanes (spans::display_lanes) on the model of the read-out
+//! (fpga_model::Take). The expected columns are worked out from the record contract: a FIFO word
+//! holds one sample of each channel, in SINGLE two samples of the one channel, with zip the (max,
+//! min) pair of a group; the window counts from the trigger sample.
 use fpga_model::{Fmt, Record, RegFile, Request, Take};
 use fpgamap::acq::{Acq, AcqMode, Depth, Sweep, ROLL_FROM_TB, TIMEBASES};
 use fpgamap::readout::{Holder, ReadOut};

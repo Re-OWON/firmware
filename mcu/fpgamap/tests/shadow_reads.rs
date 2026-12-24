@@ -1,5 +1,6 @@
-//! One run of the shadow step machine (display + measure) on the model of the read-out (fpga_model::Take). The expected
-//! numbers come from the samples of the record (docs/47 section 7.3), not from another reader.
+//! One run of the shadow step machine (display + measure) on the model of the read-out
+//! (fpga_model::Take). The expected numbers come from the samples of the record, not from another
+//! reader.
 use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::acq::{Depth, TIMEBASES};
 use fpgamap::readout::{Holder, ReadOut};

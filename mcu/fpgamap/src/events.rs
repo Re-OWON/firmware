@@ -1,10 +1,11 @@
-//! The FPGA events register (0x0F, docs/46 §3): read once per main-loop pass, the read bits cleared (write 1 clears a
-//! bit), the error events counted..
+//! The FPGA events register (0x0F): read once per main-loop pass, the read bits cleared (write 1
+//! clears a bit), the error events counted..
 //!
-//! Bits 0 and 2 (record done, span swap taken) are no errors: they are read and cleared with the rest so the
-//! register stays a rolling 'since the last pass' word, and only the two error bits are counted. The clear writes
-//! back exactly the bits that were read: an event that sets a bit between the read and the write is kept for the next
-//! pass (a write of 1 to a bit that is 0 changes nothing).
+//! Bits 0 and 2 (record done, span swap taken) are no errors: they are read and cleared with the
+//! rest so the register stays a rolling 'since the last pass' word, and only the two error bits are
+//! counted. The clear writes back exactly the bits that were read: an event that sets a bit between
+//! the read and the write is kept for the next pass (a write of 1 to a bit that is 0 changes
+//! nothing).
 use crate::readout::{ReadOut, HOLDERS};
 use crate::{regs, Bus};
 
@@ -97,7 +98,7 @@ mod tests {
     use crate::readout::Holder;
     use fpga_model::{Events, RegFile};
 
-    /// Events register model of docs/46 §3: set by the block, a write of 1 clears the bit.
+    /// Events register model of the register map: set by the block, a write of 1 clears the bit.
     fn model(events: u16) -> RegFile<Events> {
         RegFile::with(Events { pending: events })
     }
@@ -115,7 +116,7 @@ mod tests {
     #[test]
     fn bits_match_docs_46() {
         assert_eq!((regs::events::FIFO_UNDERRUN, regs::events::STREAM_OVERRUN), (1 << 3, 1 << 4));
-        // [1] record_ready: one event per take (docs/46 section 3)
+        // [1] record_ready: one event per take
         assert_eq!(regs::events::RECORD_READY, 1 << 1);
         assert_eq!(DEFINED, 0x1F);
     }

@@ -1,8 +1,9 @@
 //! Consumer check: every FPGA read item - each R / E / Q row and each status / events bit of
-//! `regs::READ_ITEMS` (generated from fpga/hds307s/regmap_v3.py read_items) - has a non-test MCU reader.
-//! Reader = a use of the generated constant (`regs::NAME`, `addr::NAME`, `status::NAME`, `events::NAME`, or the bare
-//! name in a file that imports from that module with `::{`) in an MCU crate's src/ outside tests: files tests.rs /
-//! *_tests.rs and everything from a file's first `#[cfg(test)]` on are skipped; mcu/host (host tools) is not MCU code.
+//! `regs::READ_ITEMS` (generated from fpga/hds307s/regmap_v3 read_items) - has a non-test MCU
+//! reader. Reader = a use of the generated constant (`regs::NAME`, `addr::NAME`, `status::NAME`,
+//! `events::NAME`, or the bare name in a file that imports from that module with `::{`) in an MCU
+//! crate's src/ outside tests: files tests.rs / *_tests.rs and everything from a file's first
+//! `#[cfg(test)]` on are skipped; mcu/host (host tools) is not MCU code.
 use std::fs;
 use std::path::{Path, PathBuf};
 

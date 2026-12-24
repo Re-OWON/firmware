@@ -29,9 +29,9 @@ pub fn begin_band(bus: &mut impl Bus, band: usize) {
 /// The register address of the overlay data port (a DMA push target, the overlay words of `upload_band`).
 pub const OVERLAY_DATA_ADDR: u8 = OVERLAY_DATA.addr();
 
-/// Upload one band (band renderer): overlay_ptr (0x03) = band x BAND_WORDS, then the band's words (compose.py `ovl_addr`
-/// + 1 per word), so bands upload in any order or alone; other register traffic between bands does not move the address.
-/// Returns the words written (BAND_WORDS).
+/// Upload one band (band renderer): overlay_ptr (0x03) = band x BAND_WORDS, then the band's words
+/// (compose `ovl_addr` + 1 per word), so bands upload in any order or alone; other register traffic
+/// between bands does not move the address. Returns the words written (BAND_WORDS).
 pub fn upload_band(bus: &mut impl Bus, frame: &impl BandFrame) -> usize {
     begin_band(bus, frame.band());
     let mut n = 0;
@@ -61,9 +61,9 @@ pub fn set_backlight(bus: &mut impl Bus, duty: u16) -> u16 {
     duty
 }
 
-/// Progress bar word (compose register 0x7D, fpga compose.py `bar_show` / `bar_percent`): bit 0 = shown,
-/// bits 7:1 = percent (the FPGA fills at most 100); 0 = hidden. The bar is drawn on the LCD only, not in the
-/// screenshot read-back.
+/// Progress bar word (compose register 0x7D, fpga compose `bar_show` / `bar_percent`): bit 0 =
+/// shown, bits 7:1 = percent (the FPGA fills at most 100); 0 = hidden. The bar is drawn on the LCD
+/// only, not in the screenshot read-back.
 pub fn progress_word(percent: Option<u8>) -> u16 {
     percent.map_or(0, |p| u16::from(p.min(100)) << 1 | 1)
 }
@@ -151,10 +151,10 @@ pub const MAX_PACE_US: u32 = 10;
 /// `pace_us` (<= MAX_PACE_US) waits between two 0x63 reads; `kick` feeds the watchdog once per block.
 /// The expected overlay comes from `draw` band by band (no full frame in RAM); the caller uploaded the same
 /// state first (`upload_all`). `trace` (span shadow check) gets every key pixel (x, y, read colour).
-// Cold (SCREEN / trace compare test commands): own section, kept out of the fast-flash hot patterns (fw/memory.x).
-// FLASH-DUP: a thin generic shim; the body (`shared`, nested so its symbol keeps the capture_compare prefix of the
-// memory.x cold pattern) takes `wait_us` and `kick` as trait objects: one instance per (frame, bus) pair instead of one
-// per caller closure (3 in the fw).
+// Cold (SCREEN / trace compare test commands): own section, kept out of the fast-flash hot patterns
+// (fw/memory.x). A thin generic shim; the body (`shared`, nested so its symbol keeps the
+// capture_compare prefix of the memory.x cold pattern) takes `wait_us` and `kick` as trait objects:
+// one instance per (frame, bus) pair instead of one per caller closure (3 in the fw).
 pub fn capture_compare<F: BandFrame>(
     bus: &mut impl Bus,
     frame: &mut F,

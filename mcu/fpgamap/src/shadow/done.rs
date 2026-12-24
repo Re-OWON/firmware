@@ -36,9 +36,11 @@ pub(super) fn poll_done(outcome: &mut Outcome, plan: &Plan, s: &Setup, win: &Win
         }
         let latest = res.latest_meas.insert(LatestMeas { setup: *s, gen, seq: res.meas_seq, ch: res.meas_out });
         if plan.measures_math() {
-            // the FPGA running means are those of the channels, not of the Math stream: no mean bound (HYPOTHESIS: the
-            // bound only corrects a sample-clock alias of a periodic input; the take mean of the math stream is exact).
-            // Edited in place: a copy of `meas_out` here put poll_done at 1636 B (> 1 KB frame limit).
+            // the FPGA running means are those of the channels, not of the Math stream: no mean
+            // bound. Edited in place: a copy of `meas_out` here would put poll_done at 1636 B (> 1
+            // KB frame limit).
+            // HYPOTHESIS: the bound only fixes a clock alias; a Math mean off the take mean shows
+            //     it wrong.
             for m in latest.ch.iter_mut() { m.run_mean = None; }
             latest.ch[0].math = true;
         }
@@ -48,8 +50,9 @@ pub(super) fn poll_done(outcome: &mut Outcome, plan: &Plan, s: &Setup, win: &Win
                 // FFT pacing: the kept FFT trace replaces this run's CH2 spans again (no trace update)
                 f.view_marker = draw_view(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, res.fft_view.as_ref(), s);
             } else if let Some(cfg) = f.view {
-                // FFT view: trace state update (a trace-settings change restarts it), then the composite's
-                // CH2 spans = the FFT trace (docs/45 §5: FFT on replaces the CH2 trace).
+                // FFT view: trace state update (a trace-settings change restarts it), then the
+                // composite's CH2 spans = the FFT trace (the FFT notes: FFT on replaces the CH2
+                // trace).
                 update_view_trace(&mut bufs.view_trace, &mut res.view_last, &mut res.view_restart, &mut res.fft_view, &cfg, f);
                 f.view_marker = draw_view(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, res.fft_view.as_ref(), s);
             }
