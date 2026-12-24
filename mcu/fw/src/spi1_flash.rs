@@ -53,7 +53,8 @@ impl Spi1Flash {
         Spi1Flash { spi, clock }
     }
 
-    /// FWHOST host double of `new` (console_cmd/host_harness.rs `Hw`): no register write; no harness line reaches SPI1.
+    /// FWHOST host double of `new` (console_cmd/host_harness.rs `Hw`): no register write; a start only calls `read`,
+    /// no harness line reaches SPI1.
     #[cfg(test)]
     pub(crate) fn host(spi: pac::SPI1, clock: Clock) -> Self {
         Spi1Flash { spi, clock }
@@ -64,7 +65,15 @@ impl Spi1Flash {
         self.with_bus(gpiob, || self.nor(gpiob).read_id())
     }
 
+    /// Host double of `read`, for the look at the header of slot A at every start: programmed cells, so the slot holds an
+    /// image.
+    #[cfg(test)]
+    pub fn read(&self, _: &PortB, _: u32, buf: &mut [u8]) {
+        buf.fill(0)
+    }
+
     /// Read any address (reading never changes the flash).
+    #[cfg(not(test))]
     pub fn read(&self, gpiob: &PortB, address: u32, buf: &mut [u8]) {
         self.with_bus(gpiob, || self.nor(gpiob).read(address, buf))
     }
