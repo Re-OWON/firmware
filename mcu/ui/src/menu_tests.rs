@@ -1137,7 +1137,7 @@ fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
     );
 }
 
-/// UI-SMALL-REST: only the F key that armed the Upgrade makes a press a bounce; a press within
+/// Only the F key that armed the Upgrade makes a press a bounce; a press within
 /// `CONFIRM_MIN_MS` of an unrelated key, but later than that after the arming press, disarms.
 #[test]
 fn upgrade_bounce_guard_counts_the_arming_key_only() {
@@ -2103,7 +2103,7 @@ fn fft_source_leaving_math_switches_math_off() {
     }
 }
 
-/// UIA-74: the On press of FFT CH1+CH2 with Math and Hold on ends both: one Lane1 note names both,
+/// The On press of FFT CH1+CH2 with Math and Hold on ends both: one Lane1 note names both,
 /// it shows on the On item of Measure > FFT and fits the box.
 #[test]
 fn fft_both_on_ends_math_and_hold_with_one_visible_note() {
@@ -4001,7 +4001,7 @@ fn write_restore_renders_when_asked() {
     crate::tests::write_ppm(&img, &std::format!("{dir}/nostore_note.ppm"));
 }
 
-/// UIA-76: a protocol set from the console while the Decode menu (or its Setup) is open: the menu
+/// A protocol set from the console while the Decode menu (or its Setup) is open: the menu
 /// follows to the Input item and the Setup of the new protocol; Off gives the Off menu.
 #[test]
 fn console_protocol_change_reaches_the_open_decode_menu() {

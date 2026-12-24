@@ -10,6 +10,11 @@ const LANE_HOLD_TREND: &str = "Trnd+Hld off";
 const _: () = assert!(LANE_HOLD_MATH.len() <= crate::softkeys::BOX_CHARS);
 const _: () = assert!(LANE_HOLD_TREND.len() <= crate::softkeys::BOX_CHARS);
 
+// `follow_decode` tells the Decode menus by the id range: the nine protocols and the Off menu.
+const _: () = assert!(
+    MenuId::DecodeOff as usize - MenuId::MeasureDecode as usize + 1 == DECODE_MENUS.len() + 1
+);
+
 const MENU_TIME_MS: [u32; 5] = [5_000, 10_000, 20_000, 30_000, 60_000];
 // One time per option of the "Menu time" item (`Menu::tick` clamps an index past them).
 const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.len());
@@ -77,10 +82,10 @@ pub struct Menu {
     pub(super) inputs: MenuInputs,
 }
 
-/// What `Menu::armed` holds: a confirm prompt, or the peek list of a Choice slot (fresh look only), or
-/// the F key that armed the Upgrade; the slot (0..3) and the time of the first press (Confirm) / of
-/// the last step (Peek) / of the confirming press (Upgrade: a press on it within `CONFIRM_MIN_MS` is a
-/// bounce; any other key forgets it).
+/// What `Menu::armed` holds: a confirm prompt, the peek list of a Choice slot (fresh look only), or
+/// the F key that armed the Upgrade. The slot (0..3) and the time of the first press (Confirm), of
+/// the last step (Peek) or of the confirming press (Upgrade: a press on it within
+/// `CONFIRM_MIN_MS` is a bounce; any other key forgets it).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Armed {
     Confirm(u8, u32),
@@ -582,20 +587,19 @@ impl Menu {
         let taken = u.take_lane1(owner, fft);
         // One press ends lane 1 and a Hold mode (FFT of CH1+CH2): one note names both, on the
         // item that shows the lane note (the Hold note shows on Hold only and would replace it).
-        let text = match (taken.off, taken.hold_off) {
-            (Some(LaneOwner::Trend), false) => "Trend off",
-            (Some(LaneOwner::Math), false) => "Math off",
-            (Some(LaneOwner::Trend), true) => LANE_HOLD_TREND,
-            (Some(LaneOwner::Math), true) => LANE_HOLD_MATH,
-            (Some(LaneOwner::Fft), _) => "FFT off",
-            (Some(LaneOwner::Ch2) | None, _) => "",
+        let both = usize::from(taken.hold_off);
+        let text = match taken.off {
+            Some(LaneOwner::Trend) => ["Trend off", LANE_HOLD_TREND][both],
+            Some(LaneOwner::Math) => ["Math off", LANE_HOLD_MATH][both],
+            Some(LaneOwner::Fft) => "FFT off",
+            Some(LaneOwner::Ch2) | None => {
+                if taken.hold_off {
+                    self.set_note(Act::Hold, "Normal");
+                }
+                return false;
+            }
         };
-        if !text.is_empty() {
-            self.set_note(Act::Lane1, text);
-        }
-        if taken.hold_off && !matches!(taken.off, Some(LaneOwner::Trend | LaneOwner::Math)) {
-            self.set_note(Act::Hold, "Normal");
-        }
+        self.set_note(Act::Lane1, text);
         taken.off == Some(LaneOwner::Fft)
     }
 
@@ -651,19 +655,18 @@ impl Menu {
     /// The decode menu in the open path is the one of the protocol in use (a protocol change from
     /// the console, SCPI, while the Decode menu or its Setup is open): the new protocol's Input
     /// item and Setup, on page 0, as after the Decode item's own press.
+    #[inline(never)] // pass_timed runs it every pass: one copy, a call
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn follow_decode(&mut self, u: &UserSettings) {
+        // Measure > Decode: the Decode menu is always the second level
+        let Some((d, _)) = self.path[1] else { return };
         let want = decode_def(u.decode());
-        let Some(i) = self.path.iter().position(|p| {
-            p.is_some_and(|(d, _)| {
-                core::ptr::eq(d, &DECODE_OFF) || DECODE_MENUS.iter().any(|&m| core::ptr::eq(d, m))
-            })
-        }) else {
-            return;
-        };
-        if self.path[i].is_some_and(|(d, _)| !core::ptr::eq(d, want)) {
-            self.path[i] = Some((want, 0));
-            self.path[i + 1..].fill(None); // the Setup of the old protocol goes
-            self.disarm();
+        if (MenuId::MeasureDecode as u8..=MenuId::DecodeOff as u8).contains(&(d.id as u8))
+            && !core::ptr::eq(d, want)
+        {
+            self.path[1] = Some((want, 0));
+            self.path[2] = None; // the Setup of the old protocol goes
+            self.armed = None;
         }
     }
 

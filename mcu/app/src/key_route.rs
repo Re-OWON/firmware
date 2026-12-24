@@ -189,7 +189,7 @@ pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
             FreqLimit::Min => note_show(note, |n| n.gen_freq_min(ms)),
         }
     } else if g.edge_refused() {
-        note_show(note, |n| n.gen_edge(ms));
+        note.gen_edge(ms);
     }
 }
 

@@ -407,7 +407,6 @@ impl Note {
 
     /// An Up / Down step that did not move at the field's limit (High, Low, the smallest
     /// Amplitude, the modulation rows ...): "At limit".
-    #[inline(never)]
     pub fn gen_edge(&mut self, now_ms: u32) {
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("At limit"));
     }

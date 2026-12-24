@@ -120,7 +120,7 @@ fn tone_ink(tone: Tone) -> Code {
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 45] = [
+    let table: [(&str, Put, Tone, Option<u32>); 44] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -287,7 +287,6 @@ fn tone_table_every_put_site() {
             Some(ERROR_MS),
         ),
         ("Min 0.1", |n| n.gen_freq_min(0), Tone::Hint, Some(ERROR_MS)),
-        ("At limit", |n| n.gen_edge(0), Tone::Hint, Some(ERROR_MS)),
         ("Scope key - Mode to the scope", |n| n.scope_key(0, Key::Ch1), Tone::Hint, Some(ERROR_MS)),
         ("No signal", |n| n.no_signal(0), Tone::Hint, Some(ERROR_MS)),
         ("Upgrade armed", |n| n.upgrade_armed(0), Tone::Info, Some(INFO_MS)),
@@ -501,6 +500,13 @@ fn gen_freq_min() {
     let mut n = Note::new();
     n.gen_freq_min(0);
     check(&n, &std::format!("Min 0.1{GAP}Hz"), Tone::Hint);
+}
+
+#[test]
+fn gen_edge() {
+    let mut n = Note::new();
+    n.gen_edge(0);
+    check(&n, "At limit", Tone::Hint);
 }
 
 #[test]
