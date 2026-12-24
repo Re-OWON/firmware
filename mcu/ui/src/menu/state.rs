@@ -1026,3 +1026,120 @@ fn list_act(u: &UserSettings, key: Key) -> Option<Act> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    extern crate std;
+
+    fn seg(count: u8) -> SegShown {
+        SegShown { count, max: 4, held: false, finished: 1, k: 0, ts_clocks: 0 }
+    }
+
+    /// `drawn_change` answers All for a change of any one drawn field, Bar for a new Turned-on minute or the upgrade state,
+    /// Same otherwise (the path compares the page too).
+    #[test]
+    fn drawn_change_answers_for_each_drawn_field() {
+        let mut base = Menu::new();
+        base.path[0] = Some((&SYSTEM_DISPLAY, 1)); // the page with the Turned-on item
+        assert!(base.shows_turned_on());
+        let one_field: [(&str, fn(&mut Menu)); 7] = [
+            ("page", |m| m.path[0] = Some((&SYSTEM_DISPLAY, 0))),
+            ("channel", |m| m.channel = 1),
+            ("focus", |m| m.set_focus(fpgamap::focus::Focus::Horizontal)),
+            ("list_open", |m| m.list_open = true),
+            ("armed", |m| m.armed = Some(Armed::Confirm(0, 0))),
+            ("note", |m| m.set_note(Act::Lane1, "x")),
+            ("seg", |m| {
+                m.set_segments(seg(4));
+            }),
+        ];
+        for (what, change) in one_field {
+            let mut new = base.clone();
+            change(&mut new);
+            assert_eq!(new.drawn_change(&base), MenuChange::All, "{what}");
+            assert_eq!(base.drawn_change(&new), MenuChange::All, "{what}, reversed");
+        }
+        assert_eq!(base.drawn_change(&base.clone()), MenuChange::Same);
+        // the Turned-on minute: a new minute redraws the bar rows, the same minute nothing
+        for (from, to, want) in [(59_000, 60_000, MenuChange::Bar), (61_000, 62_000, MenuChange::Same), (0, 119_999, MenuChange::Bar)] {
+            let (mut old, mut new) = (base.clone(), base.clone());
+            old.set_on_ms(from);
+            new.set_on_ms(to);
+            assert_eq!(new.drawn_change(&old), want, "{from} -> {to} ms");
+        }
+        // a page without the item shows no minute
+        let (mut old, mut new) = (Menu::new(), Menu::new());
+        old.path[0] = Some((&SYSTEM_DISPLAY, 0));
+        new.path[0] = old.path[0];
+        new.set_on_ms(60_000);
+        assert_eq!(new.drawn_change(&old), MenuChange::Same);
+        let mut up = base.clone();
+        up.set_upgrade(UpgradeState::Armed);
+        assert_eq!(up.drawn_change(&base), MenuChange::Bar);
+    }
+
+    /// Calls `body` in a thread and fails when it does not finish in time: a `Next` that never ends must fail the test
+    /// instead of hanging it (the spinning thread dies with the test process).
+    fn within_secs<T: Send + 'static>(secs: u64, body: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(body());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(secs)).expect("Next did not end within the time")
+    }
+
+    /// Every (menu, page) of the tree with its open path: the Sub items below the deepest level would need path[DEPTH].
+    fn walk(path: &mut std::vec::Vec<&'static MenuDef>, out: &mut std::vec::Vec<(std::vec::Vec<&'static MenuDef>, u8)>) {
+        let def = *path.last().unwrap();
+        for (page, items) in def.pages.iter().enumerate() {
+            out.push((path.clone(), page as u8));
+            for item in items {
+                if let Item::Sub { menu, .. } = *item {
+                    assert!(path.len() < DEPTH, "{} has a Sub item at the deepest level", def.name);
+                    path.push(menu);
+                    walk(path, out);
+                    path.pop();
+                }
+            }
+        }
+    }
+
+    /// Next goes to the first page after this one with a shown item (cyclic), or stays when there is none; the tree has no
+    /// Sub item at level DEPTH.
+    #[test]
+    fn next_reaches_the_first_reachable_page_and_ends() {
+        let result = within_secs(20, || {
+            let mut all = std::vec::Vec::new();
+            for (_, def) in TOP {
+                walk(&mut std::vec![def], &mut all);
+            }
+            let mut bad = std::vec::Vec::new();
+            for serial in [false, true] {
+                let mut u = UserSettings::new();
+                if serial {
+                    u.set(Setting::TriggerType, 6);
+                }
+                for (path, page) in &all {
+                    let def = *path.last().unwrap();
+                    if shown_page_for(def, *page, &u)[3] != Item::Next {
+                        continue;
+                    }
+                    let mut m = Menu::new();
+                    for (l, d) in path.iter().enumerate() {
+                        m.path[l] = Some((*d, if l + 1 == path.len() { *page } else { 0 }));
+                    }
+                    let n = def.pages.len() as u8;
+                    let want = (1..=n).map(|k| (page + k) % n).find(|&p| page_reachable(def, p, &u)).unwrap_or(*page);
+                    m.key(&mut u, fpgamap::fft::MenuItem::options_of(&fpgamap::fft::Fft::DEFAULT), Key::F4, 0);
+                    let got = m.current().map(|(d, p)| (d.name, p));
+                    if got != Some((def.name, want)) {
+                        bad.push(std::format!("{} page {page} serial {serial}: {got:?}, want page {want}", def.name));
+                    }
+                }
+            }
+            bad
+        });
+        assert!(result.is_empty(), "{result:#?}");
+    }
+}
