@@ -64,6 +64,8 @@ arm-none-eabi-nm "$ELF" | awk -v min=$STACKMIN '$3=="_stack_end"{e=strtonum("0x"
         printf "%s stack: guard base _stack_end 0x%08x + %d B, _stack_start 0x%08x, stack total %d B (limit >= %d B, margin %d B)\n", (ok ? "PASS" : "FAIL"), e, g, t, tot, min, tot - min; exit (ok ? 0 : 1) }' || rc=1
 # Hot path: no slow-flash callee reachable from screen::draw / Sweep::step outside the allow-list
 python3 toolchain/flash/hot_calls.py "$ELF" --memx mcu/fw/memory.x || rc=1   # + HOT-ALLOWLIST: the memory.x allow-list block must equal the walk
+# Per-sample / per-pass helpers (MUST_INLINE) called out of line on the hot path
+python3 toolchain/flash/hot_calls.py "$ELF" --inline || rc=1
 # MCU arch gate incl. check 6 (placement on this fresh release ELF; the host test skips check 6)
 sh toolchain/check/mcu_arch.sh || rc=1
 exit $rc
