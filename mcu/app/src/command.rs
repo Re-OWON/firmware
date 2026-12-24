@@ -8,8 +8,8 @@
 //! request and the generator screen state.
 use crate::acquisition::{AUTOSET_UPDATES, AutosetRun};
 use crate::controls::{
-    self, Chord, ChordKey, Focus, Means, RemoteEvent, arrow_of, chord_of_key, fft_item_store,
-    fft_key, fft_math_guard, focus, menu_choices, source_extremes, trigger_center,
+    self, Chord, Focus, Means, RemoteEvent, arrow_of, chord_of_key, fft_item_store, fft_key,
+    fft_math_guard, focus, menu_choices, source_extremes, trigger_center,
 };
 use crate::scpi_tree::Mode;
 use core::fmt;
@@ -215,6 +215,16 @@ pub struct AfterMenu {
     pub did: KeyDid,
 }
 
+/// One scope-mode key after the menu took it: the press, the menu's `event`, and the focus and the
+/// chord (None = no chord, or the menu took the key) as they are before the key acts.
+struct ScopeKey {
+    press: crate::keyrep::Press,
+    event: Event,
+    focus: Focus,
+    chord: Option<Chord>,
+    ms: u32,
+}
+
 /// The console `KEY <name> <this>` text: the menu event, except that a key the menu ignored (`Event::Ignored`) which the
 /// app then acted on is named by what it did (`RunStop`, `Autoset`), so `Ignored` keeps meaning "nothing happened /
 /// no redraw" for those keys.
@@ -329,11 +339,7 @@ impl App {
     }
 
     /// `Command::GenTake`: the screen state takes the console's setting; a file load that runs refuses a settings edit.
-    fn gen_take<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        next: Option<Gen>,
-    ) -> Result<bool, scpi::Error> {
+    fn gen_take<P: Ports>(&mut self, ports: &mut P, next: Option<Gen>) -> Result<(), scpi::Error> {
         if let Some(c) = ports.gen_cal() {
             self.gen.set_cal(&c); // the screen limits are the record's, also outside the GEN mode
         }
@@ -346,7 +352,99 @@ impl App {
             return Err(scpi::Error::SETTINGS_CONFLICT);
         }
         self.note_type(&before, false);
-        Ok(true)
+        Ok(())
+    }
+
+    /// `Command::GenConsole`: `gen_take`, then the write with what the screen holds.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
+    fn gen_console_write<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        next: Option<Gen>,
+    ) -> Result<(), scpi::Error> {
+        self.gen_take(ports, next)?;
+        let mut shown = self.gen.gen();
+        if let Some(Gen { shape: bits @ fpgamap::gen::Shape::Bits(_), .. }) = next {
+            shown.shape = bits; // the screen state holds a sine for it; the output plays the pattern
+        }
+        self.gen_console = ports.set_gen(next.as_ref().map(|_| &shown));
+        if let Err(id) = self.gen_console {
+            // the output is off on the screen too
+            let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(id));
+        }
+        Ok(())
+    }
+
+    /// `Command::Gen`: the settings become `next` and the generator follows; the SCPI error of a
+    /// refused edit or a failed write.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command
+    fn gen_change<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        next: GenSettings,
+    ) -> Result<(), scpi::Error> {
+        let before = self.gen;
+        if load_gate(ports.arb_loading(), &before, &next) == LoadGate::Refuse {
+            return Err(scpi::Error::SETTINGS_CONFLICT); // a file load runs: settings-only writes wait
+        }
+        self.gen = next;
+        // a changed mode / sweep stop / FM deviation moves the amplitude limit
+        self.gen.reclamp_levels();
+        self.note_type(&before, false);
+        self.gen_ui.clamp_sel(&self.gen);
+        let result = gen_write(ports, &before, &self.gen);
+        match gen_result(&mut self.gen, &mut self.gen_ui, result) {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// `Command::GenKey`: one key on the GEN screen, with its generator write; the screen note is
+    /// the report of a refused one. true = a GEN key.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a key press
+    fn gen_screen_key<P: Ports>(&mut self, ports: &mut P, key: Key) -> bool {
+        use ui::gen_screen::GenEvent;
+        let before = self.gen;
+        if self.gen.type_pair() != self.arb_prev {
+            // the Type changed since the failed file selection's revert
+            self.gen_ui.type_from_end();
+        }
+        let result = match self.gen_ui.key(&mut self.gen, key) {
+            GenEvent::Ignored => return false,
+            GenEvent::Redraw => Ok(()),
+            GenEvent::Changed | GenEvent::Output(_) => {
+                if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
+                    self.gen = before; // a file load runs: nothing written, the note says so
+                    self.gen_ui.note = "Busy";
+                    return true;
+                }
+                self.note_type(&before, true);
+                gen_write(ports, &before, &self.gen)
+            }
+        };
+        let _ = gen_result(&mut self.gen, &mut self.gen_ui, result);
+        true
+    }
+
+    /// `Command::GenArbRevert`: the Type goes back to the one before the failed file selection.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a failed file selection
+    fn gen_type_revert(&mut self) {
+        let failed = self.gen.type_pair();
+        if failed != self.arb_prev && self.arb_by_key {
+            // the next Type key steps on from the failed slot (no trap); a revert of a revert (the
+            // landing fails on its replay: failed = arb_prev) keeps the user's first failed slot
+            self.gen_ui.type_failed(self.gen.arb());
+        }
+        let mut to = type_fallback(self.arb_prev, failed);
+        if to < TYPE_PAIR_ARB0 {
+            // a shape without a Type row: its remembered Type value (a failed file slot) would be
+            // the next F1's landing on Arb (the same failure again); the next F1 lands on built-in
+            // 0. Arb is the last kind: every pair below its first is another shape
+            to -= to % TYPE_COUNT as u8;
+        }
+        self.gen.set_type_pair(to);
+        self.arb_prev = to; // a second failure lands on built-in 0
+        self.gen_ui.clamp_sel(&self.gen);
     }
 
     /// The (kind, Type) the last change left (a file selection that fails goes back to it); `by_key` = a generator key made
@@ -633,16 +731,7 @@ impl App {
                 self.autoset_begin(ports, ms);
                 Ok(true)
             }
-            Command::AutosetEndKey { changed } => {
-                // back to the user's setup unless the key already restarted with it
-                let cancelled = self.autoset.take().is_some()
-                    && !changed
-                    && self.acq_setup.is_some_and(|a| a != self.user);
-                if cancelled {
-                    self.restart_user(ports);
-                }
-                Ok(cancelled)
-            }
+            Command::AutosetEndKey { changed } => Ok(self.autoset_end_key(ports, changed)),
             Command::AutosetEndRemote { setup } => {
                 let ended = self.autoset.take().is_some() && !setup;
                 if ended {
@@ -665,72 +754,12 @@ impl App {
                     controls::centre_pending_after_remote(self.centre.pending, event);
                 Ok(false)
             }
-            Command::Gen(next) => {
-                let before = self.gen;
-                if load_gate(ports.arb_loading(), &before, &next) == LoadGate::Refuse {
-                    return Err(scpi::Error::SETTINGS_CONFLICT); // a file load runs: settings-only writes wait
-                }
-                self.gen = next;
-                self.gen.reclamp_levels(); // a changed mode / sweep stop / FM deviation moves the amplitude limit
-                self.note_type(&before, false);
-                self.gen_ui.clamp_sel(&self.gen);
-                let result = gen_write(ports, &before, &self.gen);
-                match gen_result(&mut self.gen, &mut self.gen_ui, result) {
-                    Some(e) => Err(e),
-                    None => Ok(true),
-                }
-            }
-            Command::GenKey(key) => {
-                use ui::gen_screen::GenEvent;
-                let before = self.gen;
-                if self.gen.type_pair() != self.arb_prev {
-                    self.gen_ui.type_from_end(); // the Type changed since the failed file selection's revert
-                }
-                let result = match self.gen_ui.key(&mut self.gen, key) {
-                    GenEvent::Ignored => return Ok(false),
-                    GenEvent::Redraw => Ok(()),
-                    GenEvent::Changed | GenEvent::Output(_) => {
-                        if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
-                            self.gen = before; // a file load runs: nothing written, the note says so
-                            self.gen_ui.note = "Busy";
-                            return Ok(true);
-                        }
-                        self.note_type(&before, true);
-                        gen_write(ports, &before, &self.gen)
-                    }
-                };
-                let _ = gen_result(&mut self.gen, &mut self.gen_ui, result); // a key: the screen note is the report
-                Ok(true)
-            }
-            Command::GenTake(next) => self.gen_take(ports, next),
-            Command::GenConsole(next) => {
-                self.gen_take(ports, next)?;
-                let mut shown = self.gen.gen();
-                if let Some(Gen { shape: bits @ fpgamap::gen::Shape::Bits(_), .. }) = next {
-                    shown.shape = bits; // the screen state holds a sine for it; the output plays the pattern
-                }
-                self.gen_console = ports.set_gen(next.as_ref().map(|_| &shown));
-                if let Err(id) = self.gen_console {
-                    let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(id)); // the output is off on the screen too
-                }
-                Ok(true)
-            }
+            Command::Gen(next) => self.gen_change(ports, next).map(|()| true),
+            Command::GenKey(key) => Ok(self.gen_screen_key(ports, key)),
+            Command::GenTake(next) => self.gen_take(ports, next).map(|()| true),
+            Command::GenConsole(next) => self.gen_console_write(ports, next).map(|()| true),
             Command::GenArbRevert => {
-                let failed = self.gen.type_pair();
-                if failed != self.arb_prev && self.arb_by_key {
-                    // the next Type key steps on from the failed slot (no trap); a revert of a revert (the landing
-                    // fails on its replay: failed = arb_prev) keeps the user's first failed slot
-                    self.gen_ui.type_failed(self.gen.arb());
-                }
-                let mut to = type_fallback(self.arb_prev, failed);
-                if to < TYPE_PAIR_ARB0 {
-                    // a shape without a Type row: its remembered Type value (a failed file slot) would be the next F1's
-                    // landing on Arb (the same failure again); the next F1 lands on built-in 0
-                    to -= to % TYPE_COUNT as u8; // Arb is the last kind: every pair below its first is another shape
-                }
-                self.gen.set_type_pair(to);
-                self.arb_prev = to; // a second failure lands on built-in 0
-                self.gen_ui.clamp_sel(&self.gen);
+                self.gen_type_revert();
                 Ok(true)
             }
             Command::GenRefused(id) => {
@@ -748,16 +777,32 @@ impl App {
                 self.bode_end(ports); // a running frequency sweep ends (the output is off already)
                 acted
             }
-            Command::Recall(s) => {
-                self.user = s;
-                self.settings.follow_setup(&s);
-                let running = self.acq_setup.is_some();
-                if running {
-                    let _ = self.start(Start::Restart, ports);
-                }
-                Ok(running)
-            }
+            Command::Recall(s) => Ok(self.recall(ports, s)),
         }
+    }
+
+    /// `Command::AutosetEndKey`: back to the user's Setup, unless the key already restarted with it
+    /// or it is the shown one. true = it restarted.
+    fn autoset_end_key<P: Ports>(&mut self, ports: &mut P, changed: bool) -> bool {
+        let cancelled = self.autoset.take().is_some()
+            && !changed
+            && self.acq_setup.is_some_and(|a| a != self.user);
+        if cancelled {
+            self.restart_user(ports);
+        }
+        cancelled
+    }
+
+    /// `Command::Recall`: true = an acquisition was running and restarted with `s`.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a menu item press
+    fn recall<P: Ports>(&mut self, ports: &mut P, s: Setup) -> bool {
+        self.user = s;
+        self.settings.follow_setup(&s);
+        let running = self.acq_setup.is_some();
+        if running {
+            let _ = self.start(Start::Restart, ports);
+        }
+        running
     }
 
     /// Carry out one start sequence (`Start`); the engine's outcome for the caller's reply.
@@ -862,21 +907,19 @@ impl App {
         let _ = self.apply(Command::Mode(next), ports);
     }
 
-    /// The Left+Right / Up+Down chord of `key` in the current focus (controls::chord); true = the Setup changed.
+    /// The Left+Right / Up+Down chord of the focus (`controls::chord`); true = the Setup changed.
     fn chord_key<P: Ports>(
         &mut self,
         ports: &mut P,
-        menu: &Menu,
-        key: Key,
+        chord: Chord,
         note: &mut Note,
         ms: u32,
     ) -> bool {
-        let k = if key == Key::UpDown { ChordKey::UpDown } else { ChordKey::LeftRight };
-        match controls::chord(focus(menu, &self.settings), k) {
+        match chord {
             Chord::HorCentre => controls::hor_centre(&mut self.user),
             Chord::PosCentre(c) => controls::pos_centre(&mut self.user, c),
             Chord::TrigCentre => self.trigger_centre_chord(ports, note, ms),
-            // the cursor lines and the FFT view config are not the Setup: key_after_menu / fft_key
+            // the cursor lines and the FFT view config are not the Setup: `cursor_key` / `fft_key`
             Chord::CursorCentre | Chord::FftRefDefault | Chord::FftStartZero | Chord::None => false,
         }
     }
@@ -939,11 +982,11 @@ impl App {
         restarted
     }
 
-    /// The scope-mode key after the menu took it (`event` = menu.key()): cursor lines and the FFT view (Cursor / FFT
-    /// focus), the menu choices / arrows / chords / centring into the user Setup (a change restarts a running
-    /// acquisition, as a settings recall does), Force, AUTO (starts the autoset passes; any other key ends a running
-    /// autoset and goes back to the user's setup unless that key already restarted with it), RUN/STOP. `redraw` = the main
-    /// screen needs a redraw; `did` = which of the keys the menu ignored acted here (the console KEY reply, `KeyReply`).
+    /// The scope-mode key after the menu took it (`event` = `Menu::key`), in this order: the cursor
+    /// lines or the FFT view (Cursor / FFT focus), the user Setup (a change restarts a running
+    /// acquisition, as a settings recall does), then AUTO, the end of a running autoset and
+    /// RUN/STOP. `redraw` = the main screen needs a redraw; `did` = which of the keys the menu
+    /// ignored acted here (the console KEY reply, `KeyReply`).
     pub fn key_after_menu<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -954,52 +997,82 @@ impl App {
         event: Event,
         ms: u32,
     ) -> AfterMenu {
-        let crate::keyrep::Press { key, repeat } = press;
         self.stop_note = false;
-        // arrows the menu ignores move the cursor lines while the Cursor menu is open.
-        // (the stored focus, not the open menu: the lines keep moving after the menu closes or times out)
-        let focus_now = focus(menu, &self.settings);
-        let cursor_menu = focus_now == Focus::Cursor;
-        let cursor_kind = ui::cursor::Kind::from_menu(&self.settings);
-        let cursor_active = self.settings.get(ui::menu::Setting::CursorActive);
-        let chord_now = chord_of_key(key)
-            .filter(|_| event == Event::Ignored)
-            .map(|k| controls::chord(focus_now, k));
-        let moved = event == Event::Ignored
-            && cursor_menu
-            && (cursors.key_repeat(cursor_kind, cursor_active, key, repeat)
-                // Up+Down in the Cursor focus = the active line(s) to the centre (Left+Right = Hor center below)
-                || (chord_now == Some(Chord::CursorCentre) && cursors.centre(cursor_kind, cursor_active)));
+        let focus = focus(menu, &self.settings);
+        let ignored = event == Event::Ignored;
+        let chord = chord_of_key(press.key).filter(|_| ignored).map(|k| controls::chord(focus, k));
+        let k = ScopeKey { press, event, focus, chord, ms };
+        let moved = ignored && self.cursor_key(cursors, &k);
         // The FFT focus keys change the FFT view config (not the Setup: no acquisition restart)
-        let fft_moved =
-            event == Event::Ignored && fft_key(focus_now, key, chord_now, repeat, ports);
+        let fft_moved = ignored && fft_key(focus, press.key, chord, press.repeat, ports);
+        let changed = self.setup_key(ports, menu, note, &k);
+        if changed {
+            let _ = self.apply(Command::UserChanged, ports);
+        }
+        let (did, autoset_ended) = self.run_key(ports, &k, changed);
+        // A key that cancelled a confirm panel and then changed nothing visible still clears the
+        // panel.
+        let redraw = !ignored
+            || moved
+            || fft_moved
+            || changed
+            || did != KeyDid::Nothing
+            || autoset_ended
+            || menu.panel_cancelled();
+        if self.take_stop_note() {
+            note.stopped_applies_at_run(ms);
+        }
+        AfterMenu { redraw, did }
+    }
+
+    /// A key the menu ignored, on the cursor lines: the arrows move the active line(s), Up+Down
+    /// centres them. true = a line moved. The stored focus decides, not the open menu: the lines
+    /// keep moving after the menu closes or times out.
+    fn cursor_key(&self, cursors: &mut ui::cursor::Cursors, k: &ScopeKey) -> bool {
+        if k.focus != Focus::Cursor {
+            return false;
+        }
+        let kind = ui::cursor::Kind::from_menu(&self.settings);
+        let active = self.settings.get(ui::menu::Setting::CursorActive);
+        cursors.key_repeat(kind, active, k.press.key, k.press.repeat)
+            || (k.chord == Some(Chord::CursorCentre) && cursors.centre(kind, active))
+    }
+
+    /// The key's change of the user Setup: the menu's event, or a key the menu ignored on the
+    /// focus. true = the Setup changed (the caller restarts). Force and the next segment act here
+    /// too; they change no Setup.
+    fn setup_key<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        menu: &mut Menu,
+        note: &mut Note,
+        k: &ScopeKey,
+    ) -> bool {
         let means = ports.trig_means();
-        let changed = match event {
+        let math_on = self.settings.math() != 0;
+        match k.event {
             Event::Set(..) | Event::Reapply => {
-                fft_math_guard(self.settings.math() != 0, ports); // Math off takes the FFT's Math source with it
+                fft_math_guard(math_on, ports); // Math off takes the FFT's Math source with it
                 self.menu_apply(ports, means)
             }
-            // Measure > FFT item: the same config path as the console FFT command (set_fft_view), then the menu apply
-            // (Peak -> Sample while the view is on)
+            // Measure > FFT item: the same config path as the console FFT command (set_fft_view),
+            // then the menu apply (Peak -> Sample while the view is on)
             Event::Fft(item) | Event::FftBack(item) => {
-                fft_item_store(
-                    item,
-                    matches!(event, Event::FftBack(_)),
-                    self.settings.math() != 0,
-                    ports,
-                );
-                fft_math_guard(self.settings.math() != 0, ports);
+                let back = matches!(k.event, Event::FftBack(_));
+                fft_item_store(item, back, math_on, ports);
+                fft_math_guard(math_on, ports);
                 self.menu_apply(ports, means)
             }
             Event::Do(Act::HorCenter) => controls::hor_centre(&mut self.user),
-            // HOR page 3 Segments: the choice (UserSettings::seg_choice) into the user Setup like any menu value
+            // HOR page 3 Segments: the choice (`UserSettings::seg_choice`) like any menu value
             Event::Do(Act::Segments) => self.menu_apply(ports, means),
-            // HOR page 3 Segment (held, more than one finished): the next segment, wrapping, through the
-            // `:ACQuire:SEGMents:INDex` path (Command::SelectSegment); the fw's seg sync shows the new k
+            // HOR page 3 Segment (held, more than one finished): the next segment, wrapping; the
+            // fw's seg sync shows the new k
             Event::Do(Act::SegmentNext) => {
                 let s = menu.segments();
                 if s.finished > 0 {
-                    let _ = self.apply(Command::SelectSegment { k: (s.k + 1) % s.finished }, ports);
+                    let next = (s.k + 1) % s.finished;
+                    let _ = self.apply(Command::SelectSegment { k: next }, ports);
                 }
                 false
             }
@@ -1007,53 +1080,52 @@ impl App {
                 let shown = self.acq_setup.unwrap_or(self.user);
                 trigger_center(&mut self.user, &shown, menu, &self.meas_last, means)
             }
-            // Force: one forced trigger of the running acquisition (manual: mainly Normal / Single).
+            // one forced trigger of the running acquisition (manual: mainly Normal / Single)
             Event::Do(Act::Force) => {
                 let _ = self.apply(Command::Force, ports);
                 false
             }
-            Event::Ignored if !cursor_menu || chord_now == Some(Chord::HorCentre) => match key {
-                // chords (HDS300 manual p12/p13): controls::chord
-                Key::LeftRight | Key::UpDown => self.chord_key(ports, menu, key, note, ms),
-                _ => arrow_of(key)
-                    .is_some_and(|a| controls::arrow(&mut self.user, focus_now, a, means, repeat)),
-            },
+            Event::Ignored => self.focus_key(ports, note, k, means),
             _ => false,
-        };
-        if changed {
-            let _ = self.apply(Command::UserChanged, ports);
         }
-        let auto = key == Key::Auto && event == Event::Ignored && self.acq_setup.is_some();
-        if auto {
-            let _ = self.apply(Command::Autoset { ms }, ports);
+    }
+
+    /// An arrow or chord the menu ignored, on the focus (HDS300 manual p12/p13). In the Cursor
+    /// focus the keys belong to the lines (`cursor_key`), except Left+Right = horizontal centre.
+    /// true = the user Setup changed.
+    fn focus_key<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        note: &mut Note,
+        k: &ScopeKey,
+        means: Means,
+    ) -> bool {
+        if k.focus == Focus::Cursor && k.chord != Some(Chord::HorCentre) {
+            return false;
         }
-        let cancelled = !auto && self.apply(Command::AutosetEndKey { changed }, ports).acted;
-        // RUN/STOP (scope mode) holds / resumes a started acquisition; label + marker follow the engine's stopped state.
-        let toggled = key == Key::RunStop
-            && event == Event::Ignored
+        match k.chord {
+            Some(chord) => self.chord_key(ports, chord, note, k.ms),
+            None => arrow_of(k.press.key).is_some_and(|a| {
+                controls::arrow(&mut self.user, k.focus, a, means, k.press.repeat)
+            }),
+        }
+    }
+
+    /// AUTO starts the autoset passes; any other key ends a running autoset (`AutosetEndKey`), and
+    /// RUN/STOP then holds or resumes a started acquisition. Both act only when the menu ignored
+    /// them. Returns what the key did and whether the end of an autoset restarted the acquisition.
+    #[inline(always)] // one caller, whose key path fw/memory.x puts in slow flash
+    fn run_key<P: Ports>(&mut self, ports: &mut P, k: &ScopeKey, changed: bool) -> (KeyDid, bool) {
+        let ignored = k.event == Event::Ignored;
+        if k.press.key == Key::Auto && ignored && self.acq_setup.is_some() {
+            let _ = self.apply(Command::Autoset { ms: k.ms }, ports);
+            return (KeyDid::Autoset, false);
+        }
+        let ended = self.apply(Command::AutosetEndKey { changed }, ports).acted;
+        let toggled = k.press.key == Key::RunStop
+            && ignored
             && self.apply(Command::RunStopToggle, ports).acted;
-        // A key that cancelled a confirm panel and then changed nothing visible still clears the panel.
-        let redraw = event != Event::Ignored
-            || moved
-            || fft_moved
-            || changed
-            || toggled
-            || auto
-            || cancelled
-            || menu.panel_cancelled();
-        // arrows / chords the menu ignored keep the reply `Ignored` (they act on the focus; console users read it as
-        // "no menu event"); the two keys with a function of their own are named
-        let did = if toggled {
-            KeyDid::RunStop
-        } else if auto {
-            KeyDid::Autoset
-        } else {
-            KeyDid::Nothing
-        };
-        if self.take_stop_note() {
-            note.stopped_applies_at_run(ms);
-        }
-        AfterMenu { redraw, did }
+        (if toggled { KeyDid::RunStop } else { KeyDid::Nothing }, ended)
     }
 
     /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu
