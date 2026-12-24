@@ -368,3 +368,83 @@ fn a_table_that_starts_at_its_directory_gets_a_cluster_of_its_own() {
 fn a_table_that_leads_into_its_directory_gets_a_cluster_of_its_own() {
     leaves_the_directory(true);
 }
+
+/// The unit drive with `TWIN.BIN` in `dir`, starting at the cluster of `SYSTEM/TABLE.BIN`.
+fn with_twin(dir: &str) -> (Mem, Volume, Entry, Entry) {
+    let mut m = Mem::new(crate::test_drive::drive());
+    let v = Volume::mount(&mut m).unwrap();
+    let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+    let twin = v.create_len(&mut m, &mut [0; SECTOR], dir, "TWIN.BIN", SECTOR as u32).unwrap();
+    m.d[twin.at as usize + 26..][..2].copy_from_slice(&t.cluster.to_le_bytes());
+    m.writes.clear();
+    let path = if dir.is_empty() { "TWIN.BIN".to_string() } else { format!("{dir}/TWIN.BIN") };
+    let twin = v.lookup(&mut m, &path).unwrap().unwrap();
+    assert_eq!(twin.cluster, t.cluster);
+    (m, v, t, twin)
+}
+
+/// A second entry in the root or in a folder of the root that starts where the file starts: the
+/// file gets a cluster of its own, and the other entry keeps its cluster and every byte of it.
+#[test]
+fn a_second_entry_at_the_cluster_of_the_table_leaves_it_to_that_file() {
+    for dir in ["", "SYSTEM"] {
+        let (mut m, v, t, twin) = with_twin(dir);
+        let before = m.d.clone();
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut [0; SECTOR]), "{dir}");
+        let now = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        assert!(now.cluster != t.cluster, "{dir}: the table kept the cluster");
+        assert_eq!(now, Entry { cluster: now.cluster, ..t }, "{dir}");
+        assert!(v.fat_next(&mut m, now.cluster).unwrap() >= FAT12_EOC_MIN, "{dir}");
+        let old = v.cluster_addr(t.cluster) as usize;
+        assert!(m.d[old..old + SECTOR] == before[old..old + SECTOR], "{dir}: bytes of the twin");
+        let at = twin.at as usize;
+        assert!(m.d[at..at + ENTRY] == before[at..at + ENTRY], "{dir}: entry of the twin");
+        let writes = m.writes.len();
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut [0; SECTOR]), "{dir}");
+        assert_eq!(m.writes.len(), writes, "{dir}: written again");
+    }
+}
+
+/// The drive of `Mem` whose reads of one entry slot fail.
+struct Unreadable<'a>(&'a mut Mem, u32);
+
+impl Disk for Unreadable<'_> {
+    type Error = ();
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
+        if addr.wrapping_sub(self.1) < ENTRY as u32 {
+            return Err(());
+        }
+        self.0.read(addr, buf)
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
+        self.0.write_sector(addr, data)
+    }
+    fn table_open(&self) -> bool {
+        true
+    }
+}
+
+/// A sound chain and a root slot behind `SYSTEM` that cannot be read: the search for a second entry
+/// has not finished, so the file is not declared its own; nothing is written.
+#[test]
+fn a_failed_read_in_the_search_for_a_second_entry_refuses_the_restore() {
+    let mut m = Mem::new(crate::test_drive::drive());
+    let v = Volume::mount(&mut m).unwrap();
+    let end =
+        (0..v.root_entries).map(|i| v.root + i * ENTRY as u32).find(|a| m.d[*a as usize] == 0);
+    assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut [0; SECTOR]));
+    let mut disk = Unreadable(&mut m, end.unwrap());
+    assert!(!v.own_table_chain(&mut disk, &mut [0; SECTOR]));
+    assert!(m.writes.is_empty());
+}
+
+/// A file of 0 bytes has no cluster: the entries of other files that have none are no second entry.
+#[test]
+fn an_empty_table_has_no_second_entry() {
+    let (mut m, v, t, _) = with_twin("");
+    m.d[t.at as usize + 26..][..2].fill(0);
+    m.d[t.at as usize + 28..][..4].fill(0);
+    let mut disk = Unlocked(&mut m);
+    assert!(v.own_table_chain(&mut disk, &mut [0; SECTOR]));
+    assert!(m.writes.is_empty());
+}

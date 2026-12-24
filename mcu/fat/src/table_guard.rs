@@ -36,7 +36,8 @@
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
-use crate::{ATTR_DIR, ATTR_VOLUME, Disk, ENTRY, Entry, Error, FAT12_EOC, FAT12_EOC_MIN, SECTOR};
+use crate::{ATTR_DIR, ATTR_LFN, ATTR_VOLUME, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC};
+use crate::{FAT12_EOC_MIN, FREE, SECTOR};
 use crate::{Sector, Volume, fat12_get, fat12_set, is_boot_sector};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
@@ -230,8 +231,8 @@ impl Volume {
     /// holds a cluster of the directory `SYSTEM`): a new cluster with a copy of its first block (no
     /// such block: any bytes), then the entry leads there. The old chain stays as it is: nobody can
     /// tell which of its clusters are another file's. A sound chain, or no file = no write. False =
-    /// refused or failed: the entry is as before. Not seen: a second entry that starts at the
-    /// file's cluster.
+    /// refused or failed: the entry is as before. A second entry that starts at the file's cluster
+    /// (`twin_in`) counts as sharing; one that the search does not reach stays unseen.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn own_table_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> bool {
         let e = match self.lookup(disk, TABLE_PATH) {
@@ -257,6 +258,10 @@ impl Volume {
             let next = fat12_get(buf, c);
             sound &= !self.valid_cluster(next) || fat12_get(buf, next) != 1;
         }
+        match self.twin_in(disk, Dir::Root, &e, true) {
+            Ok(twin) => sound &= !twin,
+            Err(_) => return false,
+        }
         if sound {
             return true;
         }
@@ -265,6 +270,34 @@ impl Volume {
         old.is_none_or(|at| disk.read(at, buf).is_ok())
             && disk.write_sector(self.cluster_addr(cluster), buf).is_ok()
             && self.put_entry(disk, buf, &Entry { cluster, ..e }).is_ok()
+    }
+
+    /// True = another entry starts at the first cluster of `file`: a file of the root, or a file or
+    /// folder in a folder of the root (`folders`: the folders of `dir` are searched too). No FAT
+    /// link shows it. Unseen: an entry in a folder of a folder, a long name's entry (its cluster
+    /// field is 0) and a deleted one. Err = a read failed.
+    #[inline(never)] // one copy for its callers
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn twin_in<D: Disk>(
+        &self,
+        disk: &mut D,
+        dir: Dir,
+        file: &Entry,
+        folders: bool,
+    ) -> Result<bool, Error<D::Error>> {
+        let found = self.walk_dir(disk, dir, |disk, at| {
+            let mut raw = [0; ENTRY];
+            disk.read(at, &mut raw)?;
+            let cluster = u16::from_le_bytes([raw[26], raw[27]]);
+            let kind = raw[11];
+            let listed = raw[0] != FREE && kind != ATTR_LFN && kind & ATTR_VOLUME == 0;
+            let live = listed && self.valid_cluster(cluster);
+            let twin = live && at != file.at && cluster == file.cluster;
+            let folder = live && folders && kind & ATTR_DIR != 0;
+            Ok((twin || folder && self.twin_in(disk, Dir::Cluster(cluster), file, false)?)
+                .then_some(at))
+        })?;
+        Ok(found.is_some())
     }
 
     /// True = refuse: a change of the chain that starts at `first` (an entry's first cluster) would

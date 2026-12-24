@@ -469,6 +469,30 @@ fn a_file_linked_to_its_directory_leaves_the_directory_as_it_is() {
     }
 }
 
+/// A second entry (a root file or a file of `SYSTEM`) that starts at the table's cluster keeps its
+/// bytes: the restore writes the table into a cluster of its own.
+#[test]
+fn a_second_entry_at_the_cluster_of_the_table_keeps_its_bytes() {
+    let flash = area();
+    for (dir, twin) in [("", "TWIN.BIN"), ("SYSTEM", "SYSTEM/TWIN.BIN")] {
+        let mut d = with_other_files(drive());
+        let v = Volume::mount(&mut d).unwrap();
+        let table = v.lookup(&mut d, PATH).unwrap().unwrap();
+        let at = v.create_len(&mut d, &mut [0; SECTOR], dir, "TWIN.BIN", 3000).unwrap().at as usize;
+        d.d[at + 26..at + 28].copy_from_slice(&table.cluster.to_le_bytes());
+        let before = file(&mut d, twin);
+        assert_eq!(query(&mut d, &flash), State::Differs, "{twin}");
+        assert_eq!(restore(&mut d, &flash), State::Equal, "{twin}");
+        assert!(is_restored(&file(&mut d, PATH).unwrap(), &flash), "{twin}");
+        assert_eq!(file(&mut d, twin), before, "{twin}: bytes of the other file");
+        let now = v.lookup(&mut d, PATH).unwrap().unwrap();
+        assert!(now.cluster != table.cluster, "{twin}");
+        let writes = d.writes.len();
+        assert_eq!(restore(&mut d, &flash), State::Equal, "{twin}");
+        assert_eq!(d.writes.len(), writes, "{twin}: the chain is good now");
+    }
+}
+
 /// A restore that finds the file and the calibration unsound writes nothing: an erased or torn master is never copied.
 #[test]
 #[expect(
