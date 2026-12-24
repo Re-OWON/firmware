@@ -66,6 +66,7 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
         cortex_m::peripheral::SCB::sys_reset()
     };
     let mut device = builder.build();
+    let mut toggles = usbd::ToggleReset::new(&USBD);
     let mut disk = Disk::new(block);
     let mut key = PowerKey::new();
     let mut written = None;
@@ -79,7 +80,7 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
             USBD.on_interrupt();
         };
         service();
-        device.poll(&mut [&mut scsi]);
+        device.poll(&mut [&mut toggles, &mut scsi]);
         let mut called = false;
         let _ = scsi.poll_command(|command| {
             called = true;

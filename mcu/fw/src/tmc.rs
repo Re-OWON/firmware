@@ -193,17 +193,4 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
             None => xfer.reject(),
         };
     }
-
-    fn control_out(&mut self, xfer: ControlOut<B>) {
-        let req = *xfer.request();
-        if req.request_type == RequestType::Standard
-            && req.recipient == Recipient::Endpoint
-            && req.request == Request::CLEAR_FEATURE
-            && req.value == Request::FEATURE_ENDPOINT_HALT
-            && (1..usbd::registers::ENDPOINT_COUNT as u16).contains(&(req.index & 0x0f))
-        {
-            crate::usb::USBD.reset_data_toggle(EndpointAddress::from((req.index & 0x8f) as u8));
-        }
-        // not accepted: usb-device's standard handling unstalls the endpoint and acknowledges
-    }
 }

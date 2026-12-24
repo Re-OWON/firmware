@@ -168,6 +168,32 @@ impl Fw {
         }
     }
 
+    /// A control request without data stage (SETUP, then the status IN ZLP, NAKed until the device has answered); the
+    /// classes are polled on every pass. false = no answer within the host's timeout.
+    pub fn control_no_data(&mut self, classes: &mut [&mut dyn UsbClass<Bus>], packet: [u8; 8]) -> bool {
+        let deadline = self.now_us + HOST_TIMEOUT_US;
+        while self.host_setup(packet) != Handshake::Ack {
+            if self.now_us > deadline {
+                return false;
+            }
+            self.pass_with(classes, PASS_US);
+        }
+        self.pass_with(classes, PASS_US);
+        while self.now_us <= deadline {
+            match self.host_in(0) {
+                Handshake::Data(data) if data.is_empty() => {
+                    self.pass_with(classes, PASS_US);
+                    return true;
+                }
+                Handshake::Nak => {
+                    self.pass_with(classes, PASS_US);
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// One GET_DESCRIPTOR(DEVICE) at the ordinary cadence; true = the 18-byte device descriptor came back.
     pub fn get_device_descriptor(&mut self) -> bool {
         let acked = self.host_setup(GET_DEVICE_DESCRIPTOR) == Handshake::Ack;
