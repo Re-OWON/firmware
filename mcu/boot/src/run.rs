@@ -135,6 +135,12 @@ fn restore(chip: &mut Hardware, drive: Drive, block: &mut [u8; SECTOR_SIZE]) {
     }
 }
 
+/// Opens the SPI flash once: `spi` is taken, so a chip that did not answer is not tried again.
+#[cfg(not(feature = "swap"))]
+fn open_flash(spi: &mut Option<pac::SPI0>, rcu: &pac::RCU, port: &mut PortA, clock: Clock) -> Option<SpiFlash> {
+    SpiFlash::new(spi.take()?, rcu, port, clock).ok()
+}
+
 pub extern "C" fn run() -> ! {
     // SAFETY: the only owner of the peripherals; called once, from the start-up code.
     let (p, mut core) = unsafe { (pac::Peripherals::steal(), cortex_m::Peripherals::steal()) };
@@ -159,13 +165,19 @@ pub extern "C" fn run() -> ! {
         }
         flash
     };
+    // The chip is opened at most once (SPI0 is consumed): by the update check below, or, when that
+    // did not need the drive, before the rescue, which serves the drive whatever the app state was.
     #[cfg(not(feature = "swap"))]
-    let mut flash = None;
+    let (mut flash, mut spi) = (None, Some(p.SPI0));
     #[cfg(not(feature = "swap"))]
     if !(rescue_key_held(&p.RCU, &PortC::new(p.GPIOC)) && cfg!(feature = "rescue")) {
-        let open = || {
-            flash = SpiFlash::new(p.SPI0, &p.RCU, &mut port_a, clock).ok();
-            flash.as_ref().map(|flash| Drive { flash, port: &port_a })
+        // called at most once: the closure owns the borrows, so it is FnOnce and they end with it
+        let borrows = (&mut flash, &mut spi, &mut port_a, &p.RCU);
+        let open = move || {
+            let (slot, spi, port, rcu) = borrows;
+            *slot = open_flash(spi, rcu, port, clock);
+            let (slot, port): (&Option<SpiFlash>, &PortA) = (slot, port);
+            slot.as_ref().map(|flash| Drive { flash, port })
         };
         // without the rescue there is nothing to start instead of the app: no count
         let restarts = if cfg!(feature = "rescue") { restarts(&p.RCU) } else { 0 };
@@ -175,11 +187,10 @@ pub extern "C" fn run() -> ! {
             }
             crate::start::jump();
         }
-    } else {
-        #[cfg(feature = "rescue")]
-        {
-            flash = SpiFlash::new(p.SPI0, &p.RCU, &mut port_a, clock).ok();
-        }
+    }
+    #[cfg(all(feature = "rescue", not(feature = "swap")))]
+    if flash.is_none() {
+        flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
     }
 
     // The restart after the rescue tries the app again: no count and no watchdog flag left over.
