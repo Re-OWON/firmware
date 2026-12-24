@@ -821,3 +821,55 @@ fn block_0_stays_the_kind_of_sector_it_is() {
         }
     }
 }
+
+/// `fsck.fat -a` on the drive `d`: it repairs it, and the verdict of each block it writes.
+fn fsck_repair(d: &[u8]) -> (Vec<u8>, Vec<Verdict>) {
+    let vol = on_file(&d[VOL..], |p| drop(run("fsck.fat", &["-a", p])));
+    let after = [&d[..VOL], &vol].concat();
+    let guard = TableGuard::find(&mut Mem::new(d.to_vec()));
+    let changed = (0..d.len() / SECTOR).filter(|b| {
+        let at = b * SECTOR;
+        d[at..at + SECTOR] != after[at..at + SECTOR]
+    });
+    let verdicts = changed.map(|b| guard.map_or(Pass, |g| judge(&g, d, b as u32, &after)));
+    let verdicts = verdicts.collect();
+    (after, verdicts)
+}
+
+/// TABLE.BIN starts at a cluster of its own directory: there is no table to keep, and the PC can
+/// repair the drive. Its own cluster leads into the directory: the table is kept, and a repair that
+/// frees the directory is refused; one that ends the file's chain passes. The restore leaves a
+/// drive that the PC may repair in both cases.
+#[test]
+fn a_table_linked_to_its_directory_can_be_repaired() {
+    for good in drives() {
+        let (v, system, table) = places(&good);
+        let directory = Entry::parse(system, &good[system as usize..][..ENTRY]).cluster;
+        let own = cluster_of(&good, "SYSTEM/TABLE.BIN");
+        let mut starts = good.clone();
+        starts[table as usize + 26..][..2].copy_from_slice(&directory.to_le_bytes());
+        let mut leads = good.clone();
+        for fat in (v.fat..v.root).step_by(v.fat_stride() as usize) {
+            fat12_set(&mut leads[fat as usize..][..SECTOR], own, directory);
+        }
+        let guard = TableGuard::find(&mut Mem::new(leads.clone())).unwrap();
+        assert_eq!(judge(&guard, &leads, FAT_BLOCK, &good), Pass);
+        assert!(fsck_repair(&leads).1.contains(&Refused));
+        let restored = [&starts, &leads].map(|d| {
+            let mut m = Mem::new(d.clone());
+            let mut disk = crate::test_support::Unlocked(&mut m);
+            assert!(v.own_table_chain(&mut disk, &mut [0; SECTOR]));
+            assert!(TableGuard::find(&mut m).is_some());
+            m.d
+        });
+        assert!(file(&restored[1], "SYSTEM/TABLE.BIN").as_deref() == Some(TABLE));
+        for d in [&starts, &restored[0], &restored[1]] {
+            let (after, verdicts) = fsck_repair(d);
+            assert!(verdicts.iter().all(|v| *v == Pass), "{verdicts:?}");
+            assert_eq!(findings(&after), [""; 0]);
+            for (path, bytes) in others() {
+                assert!(file(&after, path).as_ref() == Some(&bytes), "{path}");
+            }
+        }
+    }
+}

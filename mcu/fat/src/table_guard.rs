@@ -66,8 +66,10 @@ pub struct TableGuard {
 impl TableGuard {
     /// Looks the file up. A guard is stale once the app itself creates the file or formats the
     /// drive. None = nothing is protected: no volume, no file of `TABLE_BYTES`, its entry not in
-    /// the first cluster of `SYSTEM`. A FAT that marks `SYSTEM` free is no reason: the PC takes the
-    /// cluster for a new file then, and `check` refuses the bytes of that file.
+    /// the first cluster of `SYSTEM`, or the file starts at a cluster of `SYSTEM` (no table is
+    /// there, and a guard would refuse the PC's repair of the entry). A FAT that marks `SYSTEM`
+    /// free is no reason: the PC takes the cluster for a new file then, and `check` refuses the
+    /// bytes of that file.
     #[inline(never)] // its buffers must not lie on the caller's stack
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn find<D: Disk>(disk: &mut D) -> Option<TableGuard> {
@@ -76,7 +78,7 @@ impl TableGuard {
         let file = volume.lookup(disk, "SYSTEM/TABLE.BIN").ok()??;
         let first = file.at.wrapping_sub(volume.cluster_addr(dir.cluster)) < volume.cluster_bytes();
         let whole = file.size == TABLE_BYTES && file.cluster >= 2;
-        if !first || !whole {
+        if !first || !whole || volume.chain_holds(disk, dir.cluster, [file.cluster; 2]) {
             return None;
         }
         Some(TableGuard {
@@ -224,17 +226,19 @@ impl Volume {
     }
 
     /// Gives `SYSTEM/TABLE.BIN` a chain of its own if its chain is broken (another number of clusters
-    /// than its size needs, no end mark) or shared (a link of another chain leads into it): a new
-    /// cluster with a copy of its first block (no such block: any bytes), then the entry leads
-    /// there. The old chain stays as it is: nobody can tell which of its clusters are another
-    /// file's. A sound chain, or no file = no write. False = refused or failed: the entry is as
-    /// before. Not seen: a second entry that starts at the file's cluster.
+    /// than its size needs, no end mark) or shared (a link of another chain leads into it, or it
+    /// holds a cluster of the directory `SYSTEM`): a new cluster with a copy of its first block (no
+    /// such block: any bytes), then the entry leads there. The old chain stays as it is: nobody can
+    /// tell which of its clusters are another file's. A sound chain, or no file = no write. False =
+    /// refused or failed: the entry is as before. Not seen: a second entry that starts at the
+    /// file's cluster.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn own_table_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> bool {
         let e = match self.lookup(disk, TABLE_PATH) {
             Ok(Some(e)) if !e.is_dir() => e,
             other => return other.is_ok(),
         };
+        let Ok([_, dir]) = self.kept_clusters(disk) else { return false };
         if !disk.table_open() || disk.read(self.fat, buf).is_err() {
             return false;
         }
@@ -246,7 +250,9 @@ impl Volume {
             c = next;
             len += 1;
         }
-        let mut sound = len == self.clusters_for(e.size) && (len == 0 || c >= FAT12_EOC_MIN);
+        let mut sound = len == self.clusters_for(e.size)
+            && (len == 0 || c >= FAT12_EOC_MIN)
+            && !self.chain_holds(disk, e.cluster, [dir; 2]);
         for c in 2..self.clusters as u16 + 2 {
             let next = fat12_get(buf, c);
             sound &= !self.valid_cluster(next) || fat12_get(buf, next) != 1;
@@ -276,12 +282,19 @@ impl Volume {
             return false;
         }
         let Ok(kept) = self.kept_clusters(disk) else { return true };
+        self.chain_holds(disk, first, kept)
+    }
+
+    /// True = the chain that starts at `first` holds one of `wanted`, or the drive could not tell.
+    #[inline(never)] // one copy for its callers
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn chain_holds<D: Disk>(&self, disk: &mut D, first: u16, wanted: [u16; 2]) -> bool {
         let mut c = first;
         for _ in 0..self.clusters {
             if !self.valid_cluster(c) {
                 break;
             }
-            if kept.contains(&c) {
+            if wanted.contains(&c) {
                 return true;
             }
             let Ok(next) = self.fat_next(disk, c) else { return true };
