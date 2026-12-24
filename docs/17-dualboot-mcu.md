@@ -22,7 +22,7 @@ RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF0
 
 1. Reset stub: power hold PA1 high before anything else.
 2. Watchdog on (FWDGT, 19.2 s nominal), except when a debugger is attached; then the clock is set to 120 MHz.
-3. System key held: USB rescue (below).
+3. System key held: USB rescue (below; not tested, see the brick analysis).
 4. App check: the record's magic and length, the initial stack pointer, the reset vector and the CRC-32 of the whole image.
    App valid and update flag not set: jump.
 5. Otherwise `1:/REOWON.UPP` is read from the user drive (never `Scope.upp`). It is checked completely before the first
@@ -41,8 +41,19 @@ quiet for 3 s, the package is flashed and the unit restarts. The screen stays da
 - App missing or damaged: the bootloader finds that itself (update from the file, else USB rescue).
 - App valid but crashing before USB: hold System at power-on for the USB rescue, or SWD.
 - Bootloader pages damaged: SWD only.
-- Proven on the unit: install, start of the app, update from `REOWON.UPP`. Not proven on the unit: restart by the
-  watchdog, and the rescue by the System key (both only in host tests or the emulator).
+- Proven on the unit: install, start of the app, update from `REOWON.UPP`, and the restart by the watchdog behind our
+  bootloader (the app hangs, the watchdog resets it 20 s later, `UP?` reads `reset fwdgt`: process/VLOG.md V6030).
+- Not tested anywhere: the rescue by the System key. Both emulators (`toolchain/flash/boot_own_emu.py`,
+  `boot_own_app_emu.py`) hold the System key released, so the key read (`rescue_key_held` in `boot/src/run.rs`, target
+  only) never runs with the key pressed. The emulator covers the rescue only for a unit without a valid app.
+
+### Save held at power-on
+
+The reset stub (`toolchain/flash/blpatch/bl_patch.S`, linked into `boot/src/start.rs`) reads the Save key (PC13) right after the power hold
+and before the bootloader proper. Held: it watches the FPGA configuration lines PB12 (CS#) and PB13 (CCLK) for 2 s, stores the edge times in the backup
+registers and pulls PB14 low for about 4 us 385 ms after the start, which corrupts the read of FPGA image slot A, so that the FPGA
+falls back to slot B. Then the start continues as usual (`boot_start`). Not held: the stub continues at once and
+writes nothing. Not tested behind our bootloader.
 
 ## History: the stock bootloader
 

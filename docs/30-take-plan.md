@@ -6,18 +6,19 @@ interface v3 moved from the FPGA to the MCU (docs/46 §3). Note: two documents c
 (`docs/30-take-plan`) and the FPGA overview (`docs/30-amaranth-fpga`); MCU code comments that write `docs/30 §N` mean
 this one.
 
-Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one step per main-loop pass) and
-`fft_mcu.rs` (`Run`: the FFT compute steps; `dif4_add` = the windowed first stage of the 16K FFT). Host tests (cwd `mcu`):
+Code: `mcu/scope-core/src/take.rs` (`Plan`: one shadow run = a step sequence, one step per main-loop pass; `mcu/fpgamap/src/take.rs`
+re-exports it and holds the bus sequences) and `mcu/scope-core/src/fft_mcu.rs` (`Run`: the FFT compute steps; `fold2_add` and `dif4_add` = the windowed
+first stages of the 16K FFT). Host tests (cwd `mcu`):
 `cargo test -p scope-core --target x86_64-unknown-linux-gnu take::`.
 
 ## 1. Facts the plan rests on
 | Fact | Source |
 |---|---|
-| One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(len + 1, 1000) prefilled) | docs/47 section 7 |
-| CSV whole-record export (fw csv_io.rs + fpgamap csv.rs RecordExport): a host-take user: one CMD_TAKE with record_window(depth), part_window + one CMD_REWINDOW only when the written part starts after the first sample (lo > 0), pops per cluster, one CMD_RELEASE on every exit, no window written back |
+| One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(`win_words`, 1000) words in the FIFO) | docs/47 section 7 |
+| CSV whole-record export (`mcu/files/src/csv.rs` `CsvIo` + `fpgamap::csv::RecordExport`): a host-take user, the whole record in ONE read: one CMD_TAKE with `record_window(depth)`, `part_window` + one CMD_REWINDOW only when the written part starts after the first sample (lo > 0), pops per cluster (<= `PASS_POPS`), one CMD_RELEASE on every exit, no window written back | `files/src/csv.rs` module comment |
 | A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/47 section 7, `slot_manager.py` |
 | In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/47 section 7 |
-| WIN_START / ZIP / WIN_LEN are shared with the FPGA trace render and measure where those blocks exist (images of the older register layout) | (modules removed) |
+| No FPGA trace render or measure block shares the window registers (interface v3); every read writes its own window | `take.rs` module comment |
 | Lanes are independent: per-lane store pointer, resampler and FIFO space (one lane may be drained while the other waits full) | `readout.py` |
 | Pop cadence ~125 ns + BUSLAT ~17 ns (DMA from the fixed FIFO address): 8000 pops ~1.1 ms, 16384 ~2.3 ms | EXMC mode A (cadence), DMA rate JUDGEMENT |
 | Loop limits: pass p99 <= 10 ms, max <= 30 ms (listed exceptions); FFT resumable, no pass > 30 ms | main-loop budget (`mcu/fw/src/main.rs`) |
@@ -30,38 +31,43 @@ One record per run, in run and hold alike (re-window rule of docs/47 section 7):
 follows the last FIFO read. Reason: the release and the mark of a run-mode take set host_rel of
 the record, and NEWER_THAN answers only a DONE record without it, so a second CMD_TAKE per run waited for a second
 record (NORMAL + one Force: the measure take ran into the READY deadline on the unit; every run mode read display and
-measure from two records). Host test `one_record_feeds_the_whole_run` (fpgamap tests.rs).
-1. **CrossCheck**: FPGA results of the record first (measure 0xF0-0xFF both channels, FFT peak 0xDD when on), while
-   the display window is what the FPGA blocks latched.
-2. **Display take**: no register write; shown lanes, `win_len` pops each (<= 1000, one chunk) -> spans (ymin, ymax)
-   per column, compared with the composite read-back.
-2b. **Decode read** (decode on, see §2b): after the display take, a re-window of the claimed record to the shown window's
-   samples (<= 8192 in RUN), 512-pop chunks into the decode job; dropped in a run that carries the FFT take.
-3. **Measure take**: window = whole record in PASS (start 0, length = depth, <= 8191 = MEASURE_MAX_POPS),
-   lane A then lane B of the channels on, chunks of 2048 into streaming accumulators (no sample copy); two reads of
-   the held record (`meas_stream.rs`): read 0 = histogram/min/max/sums -> top, base, 10/50/90 % levels; read 1 =
-   crossings (period, widths, duty, rise/fall). Thresholds need the whole record first, and there is no RAM for a copy.
-4. **FFT take(s)** (FFT view on): the record has depth N (8192 / 16384; the FPGA FFT of docs/45 reads N from the
-   record start, so both read the same samples); source lane only.
-   - 8K: one read; DMA straight into the 16 KB arena (x[2k], x[2k+1] = re, im of point k), then 14 compute steps
-     (window x code >> 8, 12 radix-2 DIF stages with block exponent, bit-reversed read + real split + column fold).
-   - 16K: three reads r = 0..2 (re-windows of the claimed record); read r streams all 16384 samples through
-     `dif4_add` (y_r[m] = sum_q (-j)^(q r) (w x >> 10)[m + 4096 q]), then twiddle W^(m r) + 4096-point FFT -> bins 4k + r folded
-     into the view columns / peak; the arena is reused per read. Bins 4k + 3 come from read 1 (real record: |X[N - f]| = |X[f]|,
-     output 4095 - k -> bin 4(4095 - k) + 3). Host-proved vs the DFT (`dif4_matches_dft`, `post_equals_per_bin_post`).
-5. **Release** (once, after the last FIFO read), **Restore**: display window registers back (only when a read wrote one).
+measure from two records). Host test `one_record_feeds_the_whole_run` (`mcu/fpgamap/src/tests.rs`).
+The steps are `take::Step` (Take, WaitReady, Pop, Replay, Compute, Release, Done); the module comment of
+`mcu/scope-core/src/take.rs` lists the reads:
+1. **Display take**: the display window is written, then CMD_TAKE; shown lanes, `win_len` pops each (<= 1000, one chunk)
+   -> spans (ymin, ymax) per column, compared with the composite read-back.
+2. **Decode read** (decode on, see section 2b): after the display take, a re-window of the claimed record to the shown
+   window's samples (<= `LIVE_DECODE_MAX` = 8192 in RUN), `TIMING_CHUNK_POPS` (512) pops per step into the decode job;
+   dropped in a run that carries the FFT take.
+3. **Measure take**: window = whole record in PASS (`take::record_window(depth)`: start 0, length = depth; deep records
+   too), lane A then lane B of the channels on, steps of `CHUNK_POPS` (2048) into streaming accumulators (no sample
+   copy); two reads of the held record (`meas_stream.rs`): read 0 = histogram/min/max/sums -> top, base, 10/50/90 %
+   levels; read 1 = crossings (period, widths, duty, rise/fall), in steps of `TIMING_CHUNK_POPS`. Thresholds need the
+   whole record first. A record of at most `MEASURE_MAX_POPS` (8192) samples keeps its read-0 codes in the arena when
+   no FFT is configured (`Step::Replay` instead of read 1, `Plan::ram_lanes`); an 8K FFT run replays the FFT input
+   codes (`Plan::fft_codes_lane`). A run with an FFT take measures at most one lane (`Config::meas_age`).
+4. **FFT take(s)** (FFT view on): the record has depth N (8192 / 16384); N consecutive samples of the source lane from the
+   record start, source lane only. Each read has `FFT_COMPUTE_STEPS` (8) compute steps.
+   - 8K: one read; DMA straight into the 16 KB arena (x[2k], x[2k+1] = re, im of point k), then compute (window x
+     code >> 8, 12 radix-2 DIF stages with block exponent, bit-reversed read + real split + column fold).
+   - 16K: two reads of the held record (re-windows of the claimed record). Read 0 folds the windowed halves into the
+     arena (`fft_mcu::fold2_add`) and runs the 8K real path: the even bins 2k. Read 1 streams the 16384 samples through
+     `fft_mcu::dif4_add` (y[m] = sum_q (-j)^q (w x >> 10)[m + 4096 q]), then twiddle W^m + 4096-point FFT -> bins 4k + 1;
+     bins 4k + 3 follow by conjugate symmetry of a real record (|X[N - f]| = |X[f]|). The bins fold into the view columns
+     / peak. Host-proved vs the DFT (`dif4_matches_dft`, `post_equals_per_bin_post` in `fft_mcu_tests.rs`).
+5. **Release** (once, after the last FIFO read), then Done. Every read writes its own window; nothing is written back.
 
 Preemption (`Plan::abort`; CSV/SCPI readout user, setting change, run restart, READY deadline): Release if claimed,
-Restore if written, Done; the run restarts from step 1 later (host test `abort_everywhere`).
+Done; the run restarts from step 1 later (host test `abort_everywhere` in `take.rs`).
 
 ### 2.1 Paired-lane read (Math)
 Math reads lane A then the same indices of lane B of one record, in chunks of <= 64 pops (`chan_math::PairStream`, pure
 scope-core; the paired order is the window's: PEAK pairs come as (max, min) of A, then of B, docs/47 section 7.3,
-`fpgamap/src/window.rs:51,58-59`, pair order confirmed on the unit). Each pair becomes one ground-referenced i16 math code
+`fpgamap/src/window.rs` `pop_points`, pair order confirmed on the unit). Each pair becomes one ground-referenced i16 math code
 for Op {Add, Sub, Mul} in the unit of the coarser V/div (Mul: vdivA x vdivB); PEAK pairs give outer bounds. Math on forces both
 channels on. Three consumers use the same stream and do not add a take: the display (`spans::display_math` writes lane 1),
-the FFT load (`take::MATH_LANE`, paired pops written over lane B of the 16 KB arena, arena use unchanged; codes clipped to
-+-128, 1 div = 25 codes) and the measure Source = Math. The record is read once more for Math than without it; the
+the FFT load (`Lane::Math` as FFT source: the paired codes replace the pops of lane B of the staged chunk,
+`chan_math::PairStream::lane_b_pops`; arena use unchanged; codes clipped to +-128, 1 div = `fe::PX_PER_DIV` = 25 codes) and the measure Source = Math. The record is read once more for Math than without it; the
 measured step is the t4 Math step 2539 us (against a 2000 us budget per step).
 
 ## 2a. Span upload: the ping-pong pair
@@ -113,7 +119,7 @@ The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS
 - **DECODE?** (console): the existing fields, then `takes <n> live <n> age <ms|->` (`takes` = decode reads ended (`DecodeJob::takes`), `live` = finished
   live decodes, wrapping, `age` = ms since the last live finish).
 - Gates: `size_of::<DecodeJob>() <= 900`, feed functions in `.text.slow`, host test of the step list (with `Some`
-  decode: + 1 Take + 1 WaitReady + ceil(len/512) Pops, still ends Release, Restore), held lists = the two-phase lists, 16 ms
+  decode: + 1 Take + 1 WaitReady + ceil(len/512) Pops, still ends Release, Done), held lists = the two-phase lists, 16 ms
   runs -> 1 decode per 6-7 runs, 200 ms runs -> every run, FFT-carrying runs -> 0; unit rows of the decode check script (not published).
   History: the first plan (a decode fed from the Measure take's pops) was not built; the
   decode read above replaced it.
@@ -124,15 +130,13 @@ The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS
 | Pop chunk 2048 | 0.3 ms DMA + consumer ~25 cycles/sample = 0.4 ms at 120 MHz | <= 1 ms |
 | FFT radix-2 stage (2048 butterflies, i16 + block exponent) | ~30 cycles each = 0.5 ms | <= 1 ms |
 | Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms; not yet measured on the unit |
-| 16K run total | 4 x (2.3 ms pops + 14 compute steps) ~ 4 x 9 ms | spread over ~4 x 22 passes |
+| 16K run total | 2 reads x (2.3 ms pops + 8 compute steps) | spread over the passes of both reads |
 All steps stay far below p99 10 ms; a run spreads over passes (refresh unaffected: the band renderer runs between).
 Multi-step passes: `main.rs` runs further plan steps in one pass while the shadow time of the pass is < SHADOW_PASS_BUDGET_US (2 ms); a Compute step only first in a pass (before: one step per pass = ~18 Pop passes per run).
 
-## 4. Shared window registers
-On an image with the FPGA trace render / measure (older register layout only), steps 3-4 rewrite the shared window
-registers: FPGA frames drawn before the restore show the record window and the FPGA measure re-latches it; display and
-measure checks read before step 3. Interface-v3 images have neither block. The shadow runs are behind a cargo feature /
-console command.
+## 4. Window registers
+The FPGA has no trace render or measure block that reads the window registers (interface v3). Each read writes its own
+window, so nothing is restored after a run.
 
 ## 4a. Held deep record cut by a stop request
 A deep record (`Acq::deep`) stopped before it was full holds only part of the window: `window::cut_samples` = the written

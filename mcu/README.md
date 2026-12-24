@@ -157,11 +157,15 @@ Host tests (on a PC):
 
 They need `python3`, `dosfstools` (`mkfs.fat`, `fsck.fat`), `mtools` and `git` on the PC, and no instrument.
 
+In the published tree `boot` does not build: `boot/build.rs` reads the reset stub `toolchain/flash/blpatch/bl_patch.S`, which
+`toolchain/publish/paths.txt` does not list. The workspace commands above (`--workspace`) stop on it there; add
+`--exclude hds307s-boot` (not tried) or name the crates with `-p`.
+
 Left out in the published tree: 28 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
 published`. Their files are recordings of the authors' instrument, vendor data or large outputs, and they carry
 `#[recorded("FILE")]` (`testdata/recorded`). In the authors' tree they run and fail when a file is missing. The checks that
 follow the instrument's calibration record run in both trees on a made-up record as well. (Two more tests of the first command and one of the second, long
-measurements and a tool entry, are ignored in every tree.) One left-out test can be run anywhere: make its 12 MB file
+measurements and a tool entry, are ignored in every tree.) One left-out test can be run anywhere: make its 15 MB file
 with our reference model, in a new directory OUTDIR (about 15 s), then ask for the ignored test:
 
     python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trigger_vectors.txt
@@ -212,7 +216,7 @@ with `--slot B --unfreeze-b`.
 | `nsetup_v6_m37.bin` | settings file written by an earlier build | `settings` |
 | `awgu/tab_*_arb_*.hex` | the stock generator's arbitrary-waveform tables as uploaded on the unit | `scope-core/src/gen.rs` `arb_vs_stock` |
 | `frame_screen0.txt`, `shot_main.txt` | screen dumps, output of our own code | `ui` |
-| `trigger_vectors.txt` | trigger vectors of the reference model (12 MB) | `fpga-model` |
+| `trigger_vectors.txt` | trigger vectors of the reference model (15 MB) | `fpga-model` |
 
 Module-local vectors live next to their module (`mcu/scope-core/src/testdata/`).
 Generators: `fpgamap/tests/vectors/` and `scope-core/src/testdata/interp_vec.txt` come from test generators of the authors' toolchain (own design, not published; interp_vec.txt = recorded vectors of the removed FPGA INTERP Resampler, generator deleted).

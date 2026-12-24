@@ -32,7 +32,8 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 - MCU: the Rust nightly of `mcu/rust-toolchain.toml` with target `thumbv7em-none-eabihf`, Python 3 and git.
   `cargo` must be the one of rustup, which reads that file; the cargo of a Linux distribution has no such target.
   `toolchain/flash/stack_frames.sh` also needs the binutils for `arm-none-eabi` (`objdump`, `nm`, `readelf`) and gawk.
-  `cd mcu && cargo check --workspace --exclude fpga-model` checks the code (`fpga-model` runs on the host only).
+  `cd mcu && cargo check -p hds307s-fw` checks the firmware. `cargo check --workspace` fails here: the bootloader `mcu/boot`
+  does not build from this tree (its reset stub `toolchain/flash/blpatch/bl_patch.S` is not published).
 - FPGA: Python 3 with the packages of `fpga/requirements.txt`; the Amaranth fork of `toolchain/amaranth_pin.txt`; iverilog for
   the testbenches.
 
@@ -41,7 +42,8 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 - The scripts that connect the yosys, nextpnr and prjeagle forks into one flow, the script that makes the chip data from your
   vendor tool, and the packaging and flashing tools. A bitstream cannot be built from this tree: the design is published, the yosys, nextpnr and prjeagle forks are not.
 - Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
-  `reported.bin`, `calib_master.bin`, `awgu/`, recorded vectors) do not build here.
+  `calib_master.bin`, `awgu/`, recorded vectors) build here and are ignored (`ignored, needs FILE, not published`).
+  `reported.bin` is read by no test.
 
 ## Guard
 
