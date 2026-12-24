@@ -367,7 +367,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
 mod tests {
     use super::*;
     use crate::decode_menu::{BAUDS, CAN_RATES, DecodeItem, SpiEdge, SpiOrder};
-    use crate::decode_patterns::{self as pat, PATTERNS};
+    use crate::decode_patterns::{self as pat, MEANINGS, PATTERNS};
 
     fn opts(p: menu::Protocol) -> DecodeOptions {
         DecodeItem::Decode.put(menu::DEFAULT, 1 + p as u8)
@@ -389,23 +389,23 @@ mod tests {
 
     #[test]
     fn patterns_match_level_slice() {
-        for p in PATTERNS.iter() {
+        for (p, m) in PATTERNS.iter().zip(&MEANINGS) {
             match p.protocol {
                 pat::Protocol::Uart => {
                     // default options = 9600 8N1; every byte of the stimulus, its start edge at start_bit + 10 k
                     let o = opts(menu::Protocol::Uart);
-                    for (k, &b) in p.data.iter().enumerate() {
+                    for (k, &b) in m.data.iter().enumerate() {
                         let r = serial_rows(o, u16::from(b));
                         assert_eq!(r.samples(), 10);
-                        assert_slice(&r, p, p.start_bit as usize + 10 * k, "uart");
+                        assert_slice(&r, p, m.start_bit as usize + 10 * k, "uart");
                         assert!(!r.rising);
                     }
                 }
                 pat::Protocol::Lin => {
                     // break 13 + delimiter 1 + sync byte 10 after the start_bit, then the PID byte
-                    let r = serial_rows(opts(menu::Protocol::Lin), p.id);
+                    let r = serial_rows(opts(menu::Protocol::Lin), m.id);
                     assert_eq!(r.samples(), 10);
-                    assert_slice(&r, p, p.start_bit as usize + 13 + 1 + 10, p.name);
+                    assert_slice(&r, p, m.start_bit as usize + 13 + 1 + 10, m.name);
                 }
                 // CAN rows are destuffed: the stuffed PATTERNS line is checked by the engine vectors
                 pat::Protocol::Can => {}
@@ -803,13 +803,17 @@ mod tests {
         let mut cases: Vec<(String, SerialRows, Stim, bool)> = Vec::new();
         let line_of =
             |p: &pat::Pattern| (0..p.nbits as usize).map(|i| p.level(i)).collect::<Vec<bool>>();
-        let can_p =
-            PATTERNS.iter().find(|p| matches!(p.protocol, pat::Protocol::Can) && p.crc_ok).unwrap();
-        for p in PATTERNS.iter() {
+        let can_p = PATTERNS
+            .iter()
+            .zip(&MEANINGS)
+            .find(|(p, m)| matches!(p.protocol, pat::Protocol::Can) && m.crc_ok)
+            .unwrap()
+            .0;
+        for (p, m) in PATTERNS.iter().zip(&MEANINGS) {
             match p.protocol {
                 pat::Protocol::Uart => {
                     let o = opts(menu::Protocol::Uart);
-                    for &b in p.data.iter().chain([0x5Au8].iter()) {
+                    for &b in m.data.iter().chain([0x5Au8].iter()) {
                         cases.push((
                             format!("uart_{b:02x}"),
                             serial_rows(o, u16::from(b)),
@@ -818,13 +822,13 @@ mod tests {
                         ));
                     }
                 }
-                pat::Protocol::Lin if p.checksum_ok => {
+                pat::Protocol::Lin if m.checksum_ok => {
                     for id in [u16::from(pat::LIN_ID), u16::from(pat::LIN_ID) + 1] {
                         cases.push((
                             format!("lin_{id:02x}"),
                             serial_rows(opts(menu::Protocol::Lin), id),
                             Stim::Line(line_of(p), 20),
-                            id == p.id,
+                            id == m.id,
                         ));
                     }
                 }
