@@ -1,12 +1,11 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
 use crate::console_cmd::Answer;
-use crate::pass::battery::BatterySource;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::{fft_view_apply, key_name, key_press};
 use crate::pass::screen::fft_label;
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel};
 use crate::pass::state::{
-    AcqState, FileState, Pass, PowerState, UiState, UsbState, app_view, store, time,
+    AcqState, FileState, Pass, PowerState, Store, Time, UiState, UsbState, Work,
 };
 use crate::pass::timers::key_acts;
 use crate::{Hw, acquire};
@@ -44,19 +43,10 @@ pub(super) fn console_keys(
         KeyCmd::Key(key) => {
             // timers: a console key = a panel key, also for the backlight wake.
             let acts = key_acts(ui, acq.app.settings(), ms, 0, &mut hw.fpga);
-            let (event, note, exempt, did) = key_press(
-                ui,
-                acq,
-                files,
-                app::keyrep::Press { key, repeat: 0 },
-                acts,
-                ms,
-                &mut hw.fpga,
-                time!(hw),
-                store!(hw),
-                BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force },
-                &mut usb.disk,
-            );
+            let mut work = Work { acq, ui, usb, files, pending };
+            let press = app::keyrep::Press { key, repeat: 0 };
+            let (event, note, exempt, did) =
+                key_press(hw, &mut work, press, acts, power.battery_force, ms);
             pending.loop_exempt |= exempt;
             out.say(reply::key(
                 key_name(key),
@@ -74,7 +64,7 @@ pub(super) fn console_keys(
             }
             selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
             // the user Setup when it started; a running autoset ends
-            let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+            let (app, mut ports) = acq.app_view(&mut hw.fpga);
             let outcome = app.start(app::command::Start::Acquire(setup), &mut ports);
             match outcome {
                 acquire::Outcome::Started => {
@@ -117,11 +107,11 @@ pub(super) fn console_keys(
         }
         KeyCmd::Fft(on) => {
             let view = fpgamap::fft::Fft { on, ..Default::default() };
-            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &view);
+            fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &view);
             out.say(reply::fft(on));
         }
         KeyCmd::FftView(cfg) => {
-            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
+            fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
             out.say(reply::fft_view());
         }
         // The rest of the overlay `SETUP?` has no room for (the host render of `uirender --scope` takes both replies)
@@ -246,10 +236,13 @@ fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) {
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let mut slots = [reply::SlotState::Unknown; 8];
     for (i, s) in slots.iter_mut().enumerate() {
-        *s = match files.saver.load_slot(i, &mut store!(hw).drive(&mut kick, &mut usb.disk)) {
+        *s = match files
+            .saver
+            .load_slot(i, &mut Store::new(&hw.flash, &hw.port_a).drive(&mut kick, &mut usb.disk))
+        {
             Ok(Some(_)) => reply::SlotState::Used,
             Ok(None) => reply::SlotState::Empty,
             Err(_) => reply::SlotState::Unknown,

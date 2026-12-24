@@ -3,7 +3,7 @@
 //! before the main loop, so neither the host, the console, the power key nor the auto power-off can
 //! reach a half-written slot; the watchdog is served by the kick.
 use crate::pass::battery::{BatterySource, set_update_flag};
-use crate::pass::state::{PowerState, UiState, store, time};
+use crate::pass::state::{PowerState, Store, Time, UiState};
 use crate::spi1_flash::Spi1Error;
 use crate::{Hw, clock, msc, status_page};
 use app::flashwin::last_image_runs;
@@ -119,13 +119,13 @@ pub(crate) fn finish(
     ui: &mut UiState,
     disk: &mut msc::Disk<'static>,
 ) -> (Finish, bool) {
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let armed = status_page::flag() == status_page::Flag::Armed;
     if armed {
         // a flag that stays armed only repeats the check and the note at the next start
         let _ = set_update_flag(disk, false, &mut kick);
     }
-    let mut drive_kick = time!(hw).kick();
+    let mut drive_kick = Time::new(hw.clock, &hw.uptime).kick();
     let mut board = Board {
         fpga: &mut hw.fpga,
         dma: &mut hw.dma,
@@ -138,7 +138,7 @@ pub(crate) fn finish(
         shown: None,
     };
     let done = finish_update(
-        &mut store!(hw).drive(&mut drive_kick, disk),
+        &mut Store::new(&hw.flash, &hw.port_a).drive(&mut drive_kick, disk),
         status_page::app_record(),
         &mut board,
     );
@@ -179,5 +179,5 @@ pub(crate) fn report(
             if last_runs { FpgaUpdate::Broken } else { FpgaUpdate::Missing }
         }
     };
-    ui.note.fpga_update(hw.uptime.ms() as u32, why);
+    ui.note.fpga_update(hw.uptime.ms32(), why);
 }

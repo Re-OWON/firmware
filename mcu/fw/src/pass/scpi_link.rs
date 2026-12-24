@@ -1,6 +1,6 @@
 //! SCPI link: `scpi_sync` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
 use crate::pass::selfcal::key_cancels_selfcal;
-use crate::pass::state::{AcqState, UiState, app_view};
+use crate::pass::state::{AcqState, UiState};
 use crate::{acquire, instrument, ref_io, shadow};
 
 /// The fw-only facts of the message about to execute / resume (scpi_apply follows each execute, so no op is pending
@@ -107,7 +107,7 @@ pub(crate) fn scpi_apply(
     let mode_before = acq.app.mode();
     // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset (host-tested)
     let done = {
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         // 8.x-REF Display = what is shown
         app::scpi_link::scpi_apply(app, &mut ports, i, |u| ref_io.sync_menu(u), ms)
     };

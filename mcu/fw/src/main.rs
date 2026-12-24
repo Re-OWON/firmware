@@ -97,7 +97,6 @@ use drivers::{clock, gpio, msc, nor, ports, spi_flash};
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
 use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};
-use pass::battery::BatterySource;
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::diag::pass_events;
 use pass::files::pass_files;
@@ -107,8 +106,8 @@ use pass::power::pass_power;
 use pass::screen::pass_draw;
 use pass::shadow::pass_shadow;
 use pass::state::{
-    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, UiState, UsbState, store,
-    take_owners, time,
+    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, Store, Time, UiState,
+    UsbState, Work, take_owners,
 };
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
@@ -161,6 +160,22 @@ pub(crate) struct State<'a> {
     pub(crate) power: &'static mut PowerState,
     pub(crate) diag: &'static mut DiagState,
     pub(crate) pending: &'a mut Pending,
+}
+
+impl State<'_> {
+    /// The drivers, the owners a key, menu, file or power step works on, and the two owners
+    /// beside them.
+    #[inline(always)] // part of main's loop body (main frame gate of the stack-frame check)
+    pub(crate) fn split(&mut self) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState) {
+        let work = Work {
+            acq: self.acq,
+            ui: self.ui,
+            usb: self.usb,
+            files: self.files,
+            pending: self.pending,
+        };
+        (self.hw, work, self.power, self.diag)
+    }
 }
 
 /// The OWON vendor id 0x5345 with the USB488 product id of the OWON debug apps: the host udev rule
@@ -249,7 +264,7 @@ fn main() -> ! {
     let (slots, bufs) = take_owners();
     usb::pull_up_init_disconnected(&hw.rcu, &hw.gpiob);
     // Real detach: hold D+ released 100 ms so the host sees a disconnect.
-    usb::hold_detached(&mut time!(hw).kick());
+    usb::hold_detached(&mut Time::new(hw.clock, &hw.uptime).kick());
     let mut pending = Pending::default();
     // the saved settings are opened (created when absent) in `boot` while the pull-up is released: the host owns the
     // drive's metadata once it mounts it.
@@ -263,7 +278,7 @@ fn main() -> ! {
         true,
         s.hw.flash.as_ref().ok(),
         &s.hw.port_a,
-        &mut time!(s.hw).kick(),
+        &mut Time::new(s.hw.clock, &s.hw.uptime).kick(),
         &mut s.usb.disk,
     );
     usb::enable_interrupt();
@@ -286,7 +301,7 @@ pub(crate) fn boot<'a>(
 ) -> State<'a> {
     let Buffers { msc_block, usb: usb_bufs, frame, frame_back, shadow: shadow_mem } = bufs;
     let clock = hw.clock;
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let files = init_files(&mut slots.files);
     drive::recover(hw.flash.as_ref().ok(), &hw.port_a, &mut kick, msc_block); // a power cut inside a FAT / directory write
     kick();
@@ -335,7 +350,7 @@ pub(crate) fn boot<'a>(
     // event, so the boot overlay stayed up and the backlight unset until then).
     ui.redraw.request();
     hw.uptime.update(clock.now_cycles()); // the note's time counts from here
-    pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms() as u32);
+    pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms32());
     pass::fpga_update::report(updated, hw, ui, power);
     let diag = init_diag(&mut slots.diag, &files.saver, clock);
     State { hw, acq, ui, usb, files, power, diag, pending }
@@ -356,21 +371,10 @@ pub(crate) fn main_pass(s: &mut State) {
             s.diag.stages.lap(app::diag::Stage::$stage, &mut lap, s.hw.clock.now_cycles())
         };
     }
-    let t = pass_power(
-        &mut s.hw.fpga,
-        time!(s.hw),
-        store!(s.hw),
-        &mut s.hw.power_key,
-        &s.hw.battery,
-        &s.hw.gpiob,
-        s.acq,
-        s.ui,
-        &mut s.usb.disk,
-        s.files,
-        s.power,
-        s.diag,
-        s.pending,
-    );
+    let t = {
+        let (hw, mut work, power, diag) = s.split();
+        pass_power(hw, &mut work, power, diag)
+    };
     // before the passes that use the FPGA
     if t.ms.wrapping_sub(s.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
         lock_poll(s.hw, s.acq, s.ui, s.files, s.power, s.pending, t.ms);
@@ -378,26 +382,8 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Power);
     #[cfg(not(test))] // host: no double (keypad scan, DMM USART)
     {
-        pass_keys(
-            &mut s.hw.fpga,
-            time!(s.hw),
-            BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force },
-            s.hw.flash.as_ref().ok(),
-            &mut s.hw.port_a,
-            &mut s.hw.dmm,
-            &mut s.hw.keys,
-            &s.hw.gpiob,
-            &s.hw.gpioc,
-            &s.hw.gpiod,
-            &s.hw.gpioe,
-            &s.hw.rcu,
-            s.acq,
-            s.ui,
-            &mut s.usb.disk,
-            s.files,
-            s.pending,
-            t,
-        );
+        let (hw, mut work, power, _) = s.split();
+        pass_keys(hw, &mut work, power.battery_force, t);
         lap!(Keys);
     }
     pass_timed(&mut s.hw.fpga, s.acq, s.ui, &mut s.files.ref_io, t.ms);
@@ -408,8 +394,8 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Events);
     pass_tasks(
         &mut s.hw.fpga,
-        time!(s.hw),
-        store!(s.hw),
+        Time::new(s.hw.clock, &s.hw.uptime),
+        Store::new(&s.hw.flash, &s.hw.port_a),
         &s.hw.gpiob,
         s.acq,
         s.ui,
@@ -435,15 +421,15 @@ pub(crate) fn main_pass(s: &mut State) {
     #[cfg(not(test))] // host: no double (DMA)
     {
         let page_sweep = s.ui.sweep.page_sweep() && !s.files.shot.active();
-        pass_shadow(s.hw.clock, &mut s.hw.fpga, &mut s.hw.dma, s.acq, s.diag, t.ms, page_sweep);
+        pass_shadow(s.hw, s.acq, s.diag, t.ms, page_sweep);
         lap!(Shadow);
     }
     #[cfg(not(test))] // host: no double (USB device)
     {
         pass_usb_resume(
             &mut s.hw.fpga,
-            time!(s.hw),
-            store!(s.hw),
+            Time::new(s.hw.clock, &s.hw.uptime),
+            Store::new(&s.hw.flash, &s.hw.port_a),
             s.acq,
             s.ui,
             s.usb,
@@ -454,47 +440,19 @@ pub(crate) fn main_pass(s: &mut State) {
     }
     #[cfg(not(test))] // host: no double (DMA)
     {
-        pass_menu_act(
-            &mut s.hw.fpga,
-            &mut s.hw.dma,
-            time!(s.hw),
-            store!(s.hw),
-            BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force },
-            s.acq,
-            s.ui,
-            s.usb,
-            s.files,
-            s.power,
-            s.pending,
-            t.ms,
-        );
+        let (hw, mut work, power, _) = s.split();
+        pass_menu_act(hw, &mut work, power, t.ms);
         lap!(MenuAct);
     }
-    pass_files(
-        &mut s.hw.fpga,
-        time!(s.hw),
-        store!(s.hw),
-        s.acq,
-        s.ui,
-        s.usb,
-        s.files,
-        s.pending,
-        t.ms,
-    );
+    {
+        let (hw, mut work, ..) = s.split();
+        pass_files(hw, &mut work, t.ms);
+    }
     lap!(Files);
     #[cfg(not(test))] // host: no double (LCD band upload over DMA)
     {
-        pass_draw(
-            &mut s.hw.fpga,
-            &mut s.hw.dma,
-            s.hw.clock,
-            s.acq,
-            s.ui,
-            &s.usb.disk,
-            s.files,
-            s.power,
-            s.diag,
-        );
+        let (hw, mut work, power, diag) = s.split();
+        pass_draw(hw, &mut work, power, diag);
         lap!(Draw);
     }
 }

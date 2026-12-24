@@ -4,7 +4,8 @@
 //! order; the owners are pure state here, every hardware step stays in `main`.
 use crate::pass::screen::{SWEEP_CYCLES_PER_US, Sweep};
 use crate::pass::state::{
-    About, AcqState, CDC_STORE, DiagState, FileState, PowerState, UiState, UsbBufs, UsbState,
+    About, AcqState, CDC_STORE, DiagState, FileState, PowerState, ShadowTuning, UiState, UsbBufs,
+    UsbState,
 };
 use crate::{
     USB_VID_PID, acquire, csv_io, display, instrument, msc, pass::power::POWER_POLL_MS, ref_io,
@@ -22,17 +23,18 @@ use usbd_storage::subclass::scsi::Scsi;
 /// wrote in place (through `slot.as_mut_ptr()`, by an `#[inline(never)]` fn taking the field pointer: a big field value
 /// built in the caller's frame first would cost its size there); the other fields are written here. The never-called
 /// closure destructures `$ty` without `..`, placed fields too: a field left out does not compile.
+/// A `#[cfg(..)]` of a field stands before it here too.
 /// SAFETY (caller): the slot is the unique `&mut` that `take_owners()` hands out once, so it is installed once, and
 /// nothing reads it before this write.
 macro_rules! install {
-    ($slot:expr, $ty:ident { placed: [$($placed:ident),*], $($field:ident: $value:expr),* $(,)? }) => {{
+    ($slot:expr, $ty:ident { placed: [$($placed:ident),*], $($(#[$cfg:meta])* $field:ident: $value:expr),* $(,)? }) => {{
         let owner: *mut $ty = $slot.as_mut_ptr();
-        $( addr_of_mut!((*owner).$field).write($value); )*
-        let _all_fields = |v: $ty| { let $ty { $($placed: _,)* $($field: _),* } = v; };
+        $( $(#[$cfg])* { addr_of_mut!((*owner).$field).write($value); } )*
+        let _all_fields = |v: $ty| { let $ty { $($placed: _,)* $($(#[$cfg])* $field: _),* } = v; };
         &mut *owner
     }};
-    ($slot:expr, $ty:ident { $($field:ident: $value:expr),* $(,)? }) => {
-        install!($slot, $ty { placed: [], $($field: $value),* })
+    ($slot:expr, $ty:ident { $($(#[$cfg:meta])* $field:ident: $value:expr),* $(,)? }) => {
+        install!($slot, $ty { placed: [], $($(#[$cfg])* $field: $value),* })
     };
 }
 
@@ -252,9 +254,12 @@ pub(crate) fn init_acq(
                 ),
                 // The shadow loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
                 loop_hold: app::loophold::LoopHold::new(),
-                defer_spread_us: 4_500,
-                shadow_defer: 2,
-                compute_chain: true,
+                #[cfg(feature = "debug-cmds")]
+                defer_spread_us: ShadowTuning::DEFAULT.defer_spread_us,
+                #[cfg(feature = "debug-cmds")]
+                shadow_defer: ShadowTuning::DEFAULT.defer_mode,
+                #[cfg(feature = "debug-cmds")]
+                compute_chain: ShadowTuning::DEFAULT.compute_chain,
                 loop_fft_take_on: false,
             }
         );
@@ -282,7 +287,7 @@ pub(crate) fn init_power(slot: &'static mut MaybeUninit<PowerState>) -> &'static
         install!(
             slot,
             PowerState {
-                reading: 0,
+                input: ui::main_screen::PowerInput::default(),
                 power_polled_ms: 0u32.wrapping_sub(POWER_POLL_MS), // first poll in the first pass
                 // 8.x-LOWBAT: cutoff decision, console-forced reading (unit row), power-off time after the note.
                 low_battery: app::low_battery::LowBattery::new(),

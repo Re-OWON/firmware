@@ -183,10 +183,18 @@ fn table_note(h: &Harness) -> Option<String> {
 
 /// The confirmed item: `restore_act` as `menu_act_run` calls it (the harness has no DMA double, so no `pass_menu_act`).
 fn run_restore(h: &mut Harness) {
-    use crate::pass::state::{store, time};
+    use crate::pass::state::{Store, Time};
     let ms = h.ms;
     let s = &mut h.s;
-    crate::pass::keys::restore_act(time!(s.hw), store!(s.hw), s.acq, s.ui, s.usb, s.files, ms);
+    crate::pass::keys::restore_act(
+        Time::new(s.hw.clock, &s.hw.uptime),
+        Store::new(&s.hw.flash, &s.hw.port_a),
+        s.acq,
+        s.ui,
+        s.usb,
+        s.files,
+        ms,
+    );
 }
 
 /// The item of System page 2 F3 as the user sees it.

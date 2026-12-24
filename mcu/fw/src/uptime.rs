@@ -27,4 +27,9 @@ impl Uptime {
     pub fn ms(&self) -> u64 {
         self.cycles.get() / u64::from(crate::clock::CYCLES_PER_MS)
     }
+
+    /// `ms` on the wrapping 32-bit counter the passes compare with (`app::timers::reached`).
+    pub fn ms32(&self) -> u32 {
+        self.ms() as u32
+    }
 }

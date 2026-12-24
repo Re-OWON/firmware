@@ -473,22 +473,12 @@ mod tests {
     /// "Saved to S1" never shows.
     #[test]
     fn fwhost_setting_save_failure_shows_a_failure_note() {
-        use crate::pass::state::{store, time};
         let mut h = Harness::boot(drive_with(&[]));
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         spi_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
         let s = &mut h.s;
-        crate::pass::keys::setting_act(
-            &mut s.hw.fpga,
-            time!(s.hw),
-            store!(s.hw),
-            &mut *s.acq,
-            &mut *s.ui,
-            &mut *s.usb,
-            &mut *s.files,
-            h.ms,
-            ui::menu::Act::SaveSetting,
-        );
+        let (hw, mut work, ..) = s.split();
+        crate::pass::keys::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
         let mut seen = std::vec::Vec::new();
         seen.extend(s.ui.note.text().map(String::from));
         for _ in 0..100 {
@@ -535,23 +525,13 @@ mod tests {
     /// Save > Setting > Save on a good drive: "Saving" in the item box, then "Saved to S1" once the saver wrote the slot.
     #[test]
     fn fwhost_setting_save_shows_saved_after_the_write() {
-        use crate::pass::state::{store, time};
         let mut h = Harness::boot(drive_with(&[]));
         h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         let writes = h.s.files.saver.writes;
         let s = &mut h.s;
-        crate::pass::keys::setting_act(
-            &mut s.hw.fpga,
-            time!(s.hw),
-            store!(s.hw),
-            &mut *s.acq,
-            &mut *s.ui,
-            &mut *s.usb,
-            &mut *s.files,
-            h.ms,
-            ui::menu::Act::SaveSetting,
-        );
+        let (hw, mut work, ..) = s.split();
+        crate::pass::keys::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
         assert_eq!(s.ui.note.text(), None, "nothing is saved yet");
         assert_eq!(s.ui.menu.note(ui::menu::Act::SaveSetting), Some("Saving"));
         h.passes(20);

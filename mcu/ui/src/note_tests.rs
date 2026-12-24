@@ -511,6 +511,15 @@ fn selfcal_done() {
 }
 
 #[test]
+fn selfcal_not_saved() {
+    let mut n = Note::new();
+    assert!(n.selfcal_result(0, SelfCalNote::Unsaved));
+    check(&n, "Done - not saved, lost at power-off", Tone::Error);
+    assert_eq!(n.tag(), "Unsaved");
+    assert!(!n.expire(1_000_000), "stays until the next key");
+}
+
+#[test]
 fn selfcal_inputs_not_idle() {
     let mut n = Note::new();
     for end in [SelfCalNote::Failed(Fail::Signal), SelfCalNote::Failed(Fail::Clipped)] {

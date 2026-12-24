@@ -22,12 +22,13 @@ mod scan_host;
 use scan_host::ClockScanHost;
 pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages
 
+use app::command::GenError;
 pub use fpgamap::phase::{How, KeyUse};
 
-/// The BUNDLE gate (`fpgamap::image::Loaded::is_match`); Err = the read image id.
-fn scope_check(bus: &mut impl fpgamap::Bus) -> Result<(), u16> {
+/// The BUNDLE gate (`fpgamap::image::Loaded::is_match`); Err = another image, with the id read.
+fn scope_check(bus: &mut impl fpgamap::Bus) -> Result<(), GenError> {
     let image = fpgamap::image::Loaded::read(bus);
-    if image.is_match() { Ok(()) } else { Err(image.id) }
+    if image.is_match() { Ok(()) } else { Err(GenError::OtherImage { id: image.id }) }
 }
 
 /// The loaded image is the one of this fw's register map (scope_check), for writes outside the acquisition.

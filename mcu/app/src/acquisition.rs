@@ -167,10 +167,10 @@ mod tests {
         fn set_gen(
             &mut self,
             _g: Option<&fpgamap::gen::Gen>,
-        ) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
+        ) -> Result<Option<fpgamap::gen::GenRegs>, crate::command::GenError> {
             unimplemented!()
         }
-        fn retune_gen(&mut self, _g: &fpgamap::gen::Gen) -> Result<(), u16> {
+        fn retune_gen(&mut self, _g: &fpgamap::gen::Gen) -> Result<(), crate::command::GenError> {
             unimplemented!()
         }
         fn cal_master(&self) -> Option<fpgamap::fe::Cal> {

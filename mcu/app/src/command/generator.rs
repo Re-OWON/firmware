@@ -1,6 +1,6 @@
 //! The generator commands of `App`: the settings change that a key, SCPI or the console asked for,
 //! its write to the engine and the screen note of a refused write.
-use super::{App, Command, Ports};
+use super::{App, Command, GenError, Ports};
 use fpgamap::gen::Gen;
 use fpgamap::gen_settings::{
     GenSettings, LoadGate, TYPE_COUNT, TYPE_PAIR_ARB0, load_gate, type_fallback,
@@ -12,7 +12,11 @@ use ui::menu::Key;
 /// table, or a new configuration. A file slot is not rendered: the write hands it to the fw pass,
 /// which loads it (also with the output off: the table loads, the output stays off); a running file
 /// load is ended by any write of the output off or a new table.
-fn gen_write<P: Ports>(ports: &mut P, before: &GenSettings, now: &GenSettings) -> Result<(), u16> {
+fn gen_write<P: Ports>(
+    ports: &mut P,
+    before: &GenSettings,
+    now: &GenSettings,
+) -> Result<(), GenError> {
     let g = now.gen();
     let same = fpgamap::gen::same_table(&before.gen(), &g);
     if now.on {
@@ -33,18 +37,22 @@ fn gen_write<P: Ports>(ports: &mut P, before: &GenSettings, now: &GenSettings) -
 pub(super) fn gen_result(
     s: &mut GenSettings,
     g: &mut GenUi,
-    result: Result<(), u16>,
+    result: Result<(), GenError>,
 ) -> Option<scpi::Error> {
-    let id = result.err()?;
+    let why = result.err()?;
     s.on = false;
-    g.note = if id == 0 { "No gen cal" } else { "Not clean image" };
-    Some(if id == 0 { scpi::Error::EXECUTION } else { scpi::Error::HARDWARE_MISSING })
+    let (note, error) = match why {
+        GenError::NoCalibration => ("No gen cal", scpi::Error::EXECUTION),
+        GenError::OtherImage { .. } => ("Not clean image", scpi::Error::HARDWARE_MISSING),
+    };
+    g.note = note;
+    Some(error)
 }
 
 impl App {
     /// What the last `Command::GenConsole` wrote: the generator registers (None = output off) or
-    /// the reason id of the refusal (0 = no generator calibration / master record).
-    pub fn gen_console_result(&self) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
+    /// the reason of the refusal.
+    pub fn gen_console_result(&self) -> Result<Option<fpgamap::gen::GenRegs>, GenError> {
         self.gen_console
     }
 
@@ -85,9 +93,9 @@ impl App {
             shown.shape = bits;
         }
         self.gen_console = ports.set_gen(next.as_ref().map(|_| &shown));
-        if let Err(id) = self.gen_console {
+        if let Err(why) = self.gen_console {
             // the output is off on the screen too
-            let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(id));
+            let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(why));
         }
         Ok(())
     }
@@ -186,8 +194,8 @@ impl App {
     /// generator): the output goes off in the engine (`GenOff`: the write the stopped output needs,
     /// the live setting dropped) and on the screen with the note of a failed generator write
     /// (`GenRefused`). Not a `Command` variant: a new match arm grows the fast-flash switch tables.
-    pub fn gen_render_failed<P: Ports>(&mut self, id: u16, ports: &mut P) {
+    pub fn gen_render_failed<P: Ports>(&mut self, why: GenError, ports: &mut P) {
         let _ = self.apply_inner(Command::GenOff, ports);
-        let _ = self.apply_inner(Command::GenRefused(id), ports);
+        let _ = self.apply_inner(Command::GenRefused(why), ports);
     }
 }

@@ -3,12 +3,11 @@ use crate::clock::Clock;
 use crate::console_cmd::Answer;
 use crate::pass::screen::screenshot_flash;
 use crate::pass::screen::{
-    BandHw, FrameState, Sweep, draw_screen, finish_sweep, held_refresh, screen_view,
+    BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
 };
 use crate::pass::state::{
     AcqState, CDC_STORE, FileState, PowerState, ScsiT, Store, Time, UiState, UsbBusT, UsbState,
-    store, time,
 };
 use crate::pass::timers::brightness;
 use crate::pass::usb_io::pass_drive_step;
@@ -65,7 +64,7 @@ pub(super) fn console_screen(
         // with FRAME? (same inputs; the main loop's fast-flash code stays small).
         a @ (ScreenCmd::Frame | ScreenCmd::Screenshot(_)) => {
             // FRAME? / SCREENSHOT hold the pass; SCREENSHOT FLASH's request pass draws a full sweep
-            let mut kick = time!(hw).kick();
+            let mut kick = Time::new(hw.clock, &hw.uptime).kick();
             pending.loop_exempt = true; // console::holds_pass (a literal here: 48 B less fast flash)
             let target = if let ScreenCmd::Screenshot(t) = a { Some(t) } else { None };
             let state = FrameState {
@@ -111,15 +110,15 @@ pub(super) fn console_screen(
         ScreenCmd::RefQuery => {
             // 8.x-REF shown mask + the stored slots (reads NREF.BIN: a file access, LOOP? exempt)
             pending.loop_exempt = true;
-            let mut kick = time!(hw).kick();
-            let q = files.ref_io.query(&mut store!(hw).drive(&mut kick, &mut usb.disk));
+            let mut kick = hw.time().kick();
+            let q = files.ref_io.query(&mut hw.store().drive(&mut kick, &mut usb.disk));
             super::file_reply(out, super::FileReply::Ref(&q));
         }
         ScreenCmd::CalibQuery => {
             pending.loop_exempt = true; // a file access, as REF?
-            let mut kick = time!(hw).kick();
+            let mut kick = hw.time().kick();
             let cal = acquire::calibration();
-            let q = files.calib.query(&mut store!(hw).drive(&mut kick, &mut usb.disk), cal);
+            let q = files.calib.query(&mut hw.store().drive(&mut kick, &mut usb.disk), cal);
             out.say(reply::calib(q));
         }
     }
@@ -179,7 +178,7 @@ fn bus_write_test_cmd(
         // A running sweep ends first (as SHOT?), so the test frames start at band 0 and the
         // redraw afterwards restores the screen from band 0.
         finish_running_sweep(hw, acq, ui, power, files);
-        let mut kick = time!(hw).kick();
+        let mut kick = Time::new(hw.clock, &hw.uptime).kick();
         let r = bus_write_test(hw.clock, &mut hw.fpga, &mut hw.dma, ui.frame, t, &mut kick);
         ui.redraw.request();
         let p = &r.pairs;
@@ -528,21 +527,6 @@ pub(crate) fn frame_dump(
     Ok(())
 }
 
-/// The band sweep, the held flag it drew and the bus it draws over (FRAME? / SCREENSHOT finish a sweep first).
-pub(crate) struct Glass<'a, B: fpgamap::Bus> {
-    pub(crate) sweep: &'a mut Sweep,
-    /// the overlay band (UiState::frame) the dump / the finished sweep draws into
-    pub(crate) frame: &'a mut ui::Frame,
-    /// the full-screen redraw request (taken by the sweep; FRAME? requests one after its dump)
-    pub(crate) redraw: &'a mut ui::sweep::Redraw,
-    pub(crate) held_drawn: &'a mut bool,
-    pub(crate) fpga: &'a mut B,
-    pub(crate) dma: &'a mut dma::Dma,
-    pub(crate) clock: Clock,
-    /// the acquisition owner (a screenshot holds / releases the recorder)
-    pub(crate) ac: &'a mut acquire::Acquire,
-}
-
 /// USB for a console command that holds the pass (FRAME?, SCREENSHOT, SHOT?, the SHADOW? compare:
 /// up to seconds, repeated as fast as a script asks): the device with its classes, and the drive.
 /// Without `serve` a port reset stays unanswered and a drive READ stands still until the pass ends.
@@ -567,8 +551,8 @@ macro_rules! held_usb {
             serial: &mut $usb.serial,
             scsi: &mut $usb.scsi,
             disk: &mut $usb.disk,
-            store: $crate::pass::state::store!($hw),
-            time: $crate::pass::state::time!($hw),
+            store: $crate::pass::state::Store::new(&$hw.flash, &$hw.port_a),
+            time: $crate::pass::state::Time::new($hw.clock, &$hw.uptime),
         }
     };
 }
@@ -621,14 +605,14 @@ fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut console::TxQueue) -> bool
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn frame_command(
     out: &mut Line,
-    glass: Glass<'_, impl fpgamap::Bus>,
+    mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     mut usb: HeldUsb<'_>,
     cdc_tx: &mut console::TxQueue,
     kick: &mut dyn FnMut(),
 ) {
-    let Glass { sweep, frame, redraw, held_drawn, fpga, dma, clock, .. } = glass;
-    finish_sweep(sweep, frame, redraw, held_drawn, s, fpga, dma, clock);
+    finish_sweep(&mut glass, s);
+    let Glass { frame, redraw, held_drawn, clock, .. } = glass;
     let held = *held_drawn;
     let mut draw = |f: &mut ui::Frame| draw_screen(f, &s.view, held);
     let end = (s.progress, s.view.refs.mask(), s.shadow.shown_all_valid());
@@ -668,7 +652,7 @@ impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
 pub(crate) fn screenshot(
     out: &mut Line,
     flash: Option<&mut shot_io::ShotIo>,
-    glass: Glass<'_, impl fpgamap::Bus>,
+    mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     usb: HeldUsb<'_>,
     cdc_tx: &mut console::TxQueue,
@@ -685,14 +669,10 @@ pub(crate) fn screenshot(
     }
     match flash {
         None => screenshot_usb(out, glass, s, usb, cdc_tx, kick),
-        Some(shot) => {
-            let Glass { sweep, frame, redraw, held_drawn, fpga, dma, clock, ac } = glass;
-            match screenshot_flash(sweep, frame, redraw, held_drawn, ac, s, fpga, dma, clock, shot)
-            {
-                Some(number) => out.say(reply::screenshot_flash(u32::from(number))),
-                None => out.say(console::screenshot_refused()),
-            }
-        }
+        Some(shot) => match screenshot_flash(&mut glass, s, shot) {
+            Some(number) => out.say(reply::screenshot_flash(u32::from(number))),
+            None => out.say(console::screenshot_refused()),
+        },
     }
 }
 
@@ -713,14 +693,14 @@ pub(crate) fn shot_reply(out: &mut Line, r: &fpgamap::glass::display::ShotCompar
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn screenshot_usb(
     out: &mut Line,
-    glass: Glass<'_, impl fpgamap::Bus>,
+    mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     mut usb: HeldUsb<'_>,
     cdc_tx: &mut console::TxQueue,
     kick: &mut dyn FnMut(),
 ) {
-    let Glass { sweep, frame, redraw, held_drawn, fpga, dma, clock, ac } = glass;
-    finish_sweep(sweep, frame, redraw, held_drawn, s, fpga, dma, clock);
+    finish_sweep(&mut glass, s);
+    let Glass { fpga, clock, ac, .. } = glass;
     shot_hold_scope(ac, fpga, s.view.mode, s.view.setup); // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
     // Every capture end (queued replies not drained = host, ready, stale, success) leaves this block: no return
     // inside, so the one shot_release below always runs.

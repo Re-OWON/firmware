@@ -2,11 +2,10 @@
 use crate::clock::Clock;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::focus;
-use crate::pass::power::power_input;
 use crate::pass::selfcal::SelfCalState;
-use crate::pass::state::{About, AcqState, DiagState, FileState, Mode, PowerState, UiState};
+use crate::pass::state::{About, AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
 use crate::pass::timers::brightness;
-use crate::{acquire, clock, display, dma, msc, shadow, shot_io};
+use crate::{Hw, acquire, clock, display, dma, msc, shadow, shot_io};
 
 /// Band render + upload time per pass (target: pass max <= 30 ms). Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
@@ -78,11 +77,9 @@ pub(crate) struct ScreenView<'a> {
     pub(crate) meas_stats: &'a fpgamap::measure::Stats,
     /// the `SCREEN n` test screen shown instead of the live screen
     pub(crate) test_screen: Option<usize>,
-    /// PowerState::reading
-    pub(crate) power_reading: u32,
+    /// `PowerState::input`
+    pub(crate) power: ui::main_screen::PowerInput,
     pub(crate) lamp: crate::pass::timers::Lamp,
-    /// the acquisition's RUN/STOP state + record generation (Acquire::record)
-    pub(crate) rec: acquire::RecordView,
     /// FPGA trigger wait state (Acquire::triggered) and the trigger means (Acquire::trig_means)
     pub(crate) triggered: bool,
     pub(crate) trig_means: app::controls::Means,
@@ -124,9 +121,8 @@ macro_rules! screen_view {
             meas_values: &$ui.readout.meas_values,
             meas_stats: &$ui.readout.meas_stats,
             test_screen: $ui.redraw.test_screen().map(usize::from),
-            power_reading: $power.reading,
+            power: $power.input,
             lamp: $ui.lamp,
-            rec: $acq.acquire.engine.record(),
             triggered: $acq.acquire.engine.triggered(),
             trig_means: $acq.acquire.engine.trig_means(),
             ets: $acq.shadow.ets_state(),
@@ -156,6 +152,22 @@ macro_rules! screen_view {
 }
 pub(crate) use screen_view;
 
+/// The band sweep with what it draws into and the hardware it draws over: a screenshot and FRAME?
+/// finish the sweep first.
+pub(crate) struct Glass<'a, B: fpgamap::Bus> {
+    pub(crate) sweep: &'a mut Sweep,
+    /// the overlay band (UiState::frame) the dump / the finished sweep draws into
+    pub(crate) frame: &'a mut ui::Frame,
+    /// the full-screen redraw request (taken by the sweep; FRAME? requests one after its dump)
+    pub(crate) redraw: &'a mut ui::sweep::Redraw,
+    pub(crate) held_drawn: &'a mut bool,
+    pub(crate) fpga: &'a mut B,
+    pub(crate) dma: &'a mut dma::Dma,
+    pub(crate) clock: Clock,
+    /// the acquisition owner (a screenshot holds / releases the recorder)
+    pub(crate) ac: &'a mut acquire::Acquire,
+}
+
 /// Screenshot(target flash) (Save > File > Image, console SCREENSHOT FLASH): upload this pass's screen (sweep finished)
 /// before uploads are held, stop a running recorder for the read-back (acquire::shot_hold), request IMAGE<File no.>.BMP
 /// (shot_io: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file; None = the request was refused
@@ -163,23 +175,16 @@ pub(crate) use screen_view;
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn screenshot_flash(
-    sweep: &mut Sweep,
-    frame: &mut ui::Frame,
-    redraw: &mut ui::sweep::Redraw,
-    held_drawn: &mut bool,
-    ac: &mut acquire::Acquire,
+    g: &mut Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
-    fpga: &mut impl fpgamap::Bus,
-    dma: &mut dma::Dma,
-    clock: Clock,
     shot: &mut shot_io::ShotIo,
 ) -> Option<u8> {
-    finish_sweep(sweep, frame, redraw, held_drawn, s, fpga, dma, clock);
+    finish_sweep(g, s);
     let number = s.view.settings.get(ui::menu::Setting::FileNumber);
     if !shot.request(number, crate::readout::get()) {
         return None;
     }
-    shot_hold_scope(ac, fpga, s.view.mode, s.view.setup); // one record over the whole read-back
+    shot_hold_scope(g.ac, g.fpga, s.view.mode, s.view.setup); // one record over the whole read-back
     Some(number)
 }
 
@@ -196,41 +201,39 @@ pub(crate) fn shot_hold_scope(
     }
 }
 
+/// The held flag of the frame to draw, read from the FPGA (no running acquisition: not held).
+#[inline(always)] // every idle draw pass: no call from the hot block into slow flash
+fn held_now(
+    engine: &fpgamap::acquire::Acquire,
+    setup: Option<&fpgamap::start::Setup>,
+    fpga: &mut impl fpgamap::Bus,
+) -> bool {
+    setup.is_some_and(|s| engine.held(fpga, s))
+}
+
 /// The drawn frame's held flag, read again from the FPGA while no band sweep runs (a running sweep keeps the flag its
 /// bands began with); true when it was refreshed.
 pub(crate) fn held_refresh(ui: &mut UiState, acq: &AcqState, fpga: &mut impl fpgamap::Bus) -> bool {
     let idle = ui.sweep.idle();
     if idle {
-        ui.held_drawn =
-            acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(fpga, s));
+        ui.held_drawn = held_now(&acq.acquire.engine, acq.app.acq_setup().as_ref(), fpga);
     }
     idle
 }
 
 /// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot targets).
 #[inline(never)]
-pub(crate) fn finish_sweep(
-    sweep: &mut Sweep,
-    frame: &mut ui::Frame,
-    redraw: &mut ui::sweep::Redraw,
-    held_drawn: &mut bool,
-    s: &FrameState<'_>,
-    fpga: &mut impl fpgamap::Bus,
-    dma: &mut dma::Dma,
-    clock: Clock,
-) {
-    if sweep.idle() {
-        *held_drawn = s.view.setup.is_some_and(|setup| {
-            fpgamap::start::held(&s.view.rec, setup, fpga.read_row(fpgamap::regs::STATUS))
-        });
+pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) {
+    if g.sweep.idle() {
+        *g.held_drawn = held_now(&g.ac.engine, s.view.setup, g.fpga);
     }
-    let held = *held_drawn;
+    let held = *g.held_drawn;
     sweep_finish(
-        sweep,
-        redraw,
-        frame,
+        g.sweep,
+        g.redraw,
+        g.frame,
         &mut |f| draw_screen(f, &s.view, held),
-        BandHw { fpga, dma, clock },
+        BandHw { fpga: g.fpga, dma: g.dma, clock: g.clock },
         brightness(s.view.settings, s.view.lamp),
     );
 }
@@ -266,7 +269,7 @@ fn with_screen<R>(v: &ScreenView<'_>, f: impl FnOnce(&ui::screen::Screen<'_>) ->
         mask: v.mask_shown.map(|(tested, failed)| (failed, tested)),
         meas_values: v.meas_values,
         meas_stats: v.meas_stats,
-        power: power_input(v.power_reading),
+        power: v.power,
         triggered: v.triggered,
         trig_means: v.trig_means,
         ets: v.ets,
@@ -415,19 +418,14 @@ pub(crate) fn sweep_finish(
     );
 }
 
+/// The draw pass, the last of a main-loop pass: the progress bar of a running task, then the bands
+/// of a requested redraw that fit the pass target. `diag` gives the start of the pass.
 #[inline(never)]
-pub(crate) fn pass_draw(
-    fpga: &mut impl fpgamap::Bus,
-    dma: &mut dma::Dma,
-    clock: Clock,
-    acq: &AcqState,
-    ui: &mut UiState,
-    disk: &msc::Disk<'static>,
-    files: &FileState,
-    power: &PowerState,
-    diag: &DiagState,
-) {
-    let percent = task_percent(acq.app.selfcal(), files, disk);
+pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag: &DiagState) {
+    let Hw { fpga, dma, clock, .. } = hw;
+    let clock = *clock;
+    let Work { acq, ui, usb, files, .. } = w;
+    let percent = task_percent(acq.app.selfcal(), files, &usb.disk);
     if ui.progress_bar.due(percent) && acquire::scope_image(fpga) {
         ui.progress_bar.set(fpga, percent);
     }
