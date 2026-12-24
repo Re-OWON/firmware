@@ -18,17 +18,20 @@ pub struct Correction {
     /// [channel][range][0 = dac_lo end (pos -POS_SPAN), 1 = dac_hi end (pos +POS_SPAN)], measured with the 20 MHz
     /// limit off.
     pub ends: [[[i16; 2]; 16]; 2],
-    /// [channel][range]: added to both ends while that channel's 20 MHz limit is on (measured at BW_POINT).
-    /// HYPOTHESIS: the limit shifts both ends of a range alike; readings at both ends with the limit
-    /// on prove it.
+    /// [channel][range]: added to both ends while that channel's 20 MHz limit is on (measured at
+    /// BW_POINT).
+    /// HYPOTHESIS: the limit shifts both ends of a range alike; readings at both ends with the
+    /// limit on prove it.
     pub bw_on: [[i16; 16]; 2],
     /// [channel]: the match of the other ADC half while that channel is on alone.
     /// HYPOTHESIS: one match serves every range, the difference arises behind the PGA; a sweep on a
     /// second range proves it. The time difference of the halves is not corrected.
     pub halves: [HalfMatch; 2],
-    /// [channel][range - RANGE_MIN]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`), measured at MID_POINT.
-    /// i8 (RAM: three static copies): 127 DAC codes are 4 trace codes on the longest span; a larger one is a fault.
-    /// HYPOTHESIS: the centre's deviation from the line through both ends falls linearly to the ends;
+    /// [channel][range - RANGE_MIN]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`),
+    /// measured at MID_POINT.
+    /// i8 (RAM: three static copies): 127 DAC codes are 4 trace codes on the longest span; a larger
+    /// one is a fault.
+    /// HYPOTHESIS: the centre's deviation from the line through both ends falls linearly to them;
     /// readings between the three points prove it.
     pub mid: [[i8; RANGES]; 2],
 }

@@ -676,9 +676,9 @@ mod tests {
         assert_eq!((k4.regs().pre, k4.regs().post), (2000, 1999));
     }
 
-    /// Whole ratios: K4 at 20 ms/div has 250 samples per division -> zip 10, 600 points; 5 ns/div at
-    /// 250 MSa/s has 15 samples on the screen -> interp 20. The window starts half its span before
-    /// the trigger sample.
+    /// Whole ratios: K4 at 20 ms/div has 250 samples per division -> zip 10, 600 points; 5 ns/div
+    /// at 250 MSa/s has 15 samples on the screen -> interp 20. The window starts half its span
+    /// before the trigger sample.
     #[test]
     fn whole_ratio_windows() {
         let a = Acq { tb: 20, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
@@ -689,8 +689,8 @@ mod tests {
         assert_eq!(w, Window { mode: Mode::Interp(20), win_start: a.trig_sample() - 8, win_len: 300 });
     }
 
-    /// A ratio that is no integer keeps the time scale: 12.5 samples per column -> zip 12, 313 pairs
-    /// (626 points).
+    /// A ratio that is no integer keeps the time scale: 12.5 samples per column -> zip 12, 313
+    /// pairs (626 points).
     #[test]
     fn non_integer_ratio_exact() {
         let mut hits = 0;

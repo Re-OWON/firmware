@@ -678,8 +678,8 @@ mod tests {
         }
     }
 
-    /// Rows for the arithmetic the sample record cannot exercise (it has adc_ofs_lo = adc_ofs_hi = 1
-    /// and skew 0), computed by hand from the rules below:
+    /// Rows for the arithmetic the sample record cannot exercise (it has adc_ofs_lo = adc_ofs_hi =
+    /// 1 and skew 0), computed by hand from the rules below:
     /// - trim t = c0 + ((|pos + 75| x (c8 - c0)) / 2) / 75, truncating: c0 at pos -75, c8 at pos
     ///   +75, the midpoint at 0;
     /// - CH1 solo: adc_ofs = [0, t]; CH2 solo: adc_ofs = [-t, 0];
@@ -687,7 +687,8 @@ mod tests {
     ///   +-0x7F); then the pair is made symmetric about 0 by the smaller magnitude, here 127 - |t|;
     /// - gain: the solo channel's g on its own group, the other group g + skew (CH1 solo) or g -
     ///   skew (CH2 solo).
-    /// c0 = -3, c8 = 9 (c8 - c0 = 12), skew = 5, CH1 g = 768, CH2 g = 640, both channels at range 10.
+    /// c0 = -3, c8 = 9 (c8 - c0 = 12), skew = 5, CH1 g = 768, CH2 g = 640, both channels at range
+    /// 10.
     #[test]
     fn trim_and_skew_arithmetic() {
         let mut cal = Cal::parse(TABLE).unwrap();

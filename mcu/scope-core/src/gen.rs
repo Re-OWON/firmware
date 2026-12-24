@@ -33,7 +33,8 @@ const OFS_BAND_WORD: usize = 0x65C;
 const OFS_POINTS: usize = 0x666;
 const OFS_LINE: usize = 0x690;
 const MAX_BANDS: usize = 5;
-/// Flatness knots in Hz, ascending; the record holds the correction at 30 MHz first (`parse`).
+/// Flatness knots in Hz, ascending; in the record the correction at 30 MHz stands first
+/// (`GenCal::parse`).
 /// A `static`, not a `const`: fw/memory.x puts it into the cold zone by its section name, and the
 /// data of a `const` has none.
 static FLAT_HZ: [u64; 7] = [1_000_000, 5_000_000, 10_000_000, 15_000_000, 20_000_000, 25_000_000, 30_000_000];
@@ -542,8 +543,8 @@ fn share(permille: u16) -> u32 {
     u32::from(permille.min(1000)) * TABLE_LEN as u32 / 1000
 }
 
-/// Built-in arbitrary shapes in menu order: formulas in f32, fitted to tables recorded on the device
-/// (host test `arb_vs_stock`).
+/// Built-in arbitrary shapes in menu order: formulas in f32, fitted to tables recorded on the
+/// device (host test `arb_vs_stock`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arb {
     /// sin(90 x) growing as e^(4 (x - 1)) around mid-scale.
@@ -1021,8 +1022,8 @@ pub(crate) mod tests {
         assert!(Arb::BesselY.level(0.0).abs() < 1e-6);
     }
 
-    /// The formulas against the recorded tables, both min-max normalized: the RMS difference in % of
-    /// full scale is within the limit of each shape.
+    /// The formulas against the recorded tables, both min-max normalized: the RMS difference in %
+    /// of full scale is within the limit of each shape.
     #[recorded("testdata/awgu/")]
     #[test]
     fn arb_vs_stock() {

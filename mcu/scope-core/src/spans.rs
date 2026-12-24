@@ -1,8 +1,8 @@
 //! The MCU's trace spans of the display window, streamed: one `push` per window point, without a
 //! sample buffer. The compositor shows the spans the MCU writes into its span port.
 //!
-//! Point n of npts lies in column floor(n * ncol / npts); with npts < ncol each point has its own
-//! column and the rest stays empty. The span of a column runs from the lowest to the highest y
+//! Point n of npts lies in column x0 + floor(n * ncol / npts); with npts < ncol each point has
+//! its own column and the rest stays empty. A column's span runs from the lowest to the highest y
 //! (`ChanY::y`) of its points; `Style` names what it takes from its neighbours.
 //! Points n < `miss` (a roll has not written them yet) are not drawn: a column that closes with one
 //! stays empty, and none joins a span.
@@ -82,8 +82,11 @@ impl ChanY {
 /// How a column's span reaches beyond its own points (as the FPGA render).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
+    /// The previous point, when it is drawn.
     Vectors,
+    /// Dots: the first point of the next column; the last column is written alone.
     Join,
+    /// Nothing.
     Zip,
 }
 

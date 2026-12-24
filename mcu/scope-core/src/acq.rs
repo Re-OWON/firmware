@@ -797,7 +797,8 @@ pub struct TrigRegs {
 
 /// Trigger level in ADC codes from the screen level `level` (pixels above the source channel's GND
 /// marker) and that channel's position `pos` (pixels). The offset DAC moves the channel by `pos` in
-/// the analog path at one ADC code per pixel, so it is their sum, clamped to the signed 8-bit range.
+/// the analog path at one ADC code per pixel, so the result is their sum, clamped to the signed
+/// 8-bit range.
 pub fn trig_level(pos: i32, level: i32) -> i16 {
     (pos + level).clamp(-128, 127) as i16
 }
@@ -925,10 +926,10 @@ mod tests {
         }
     }
 
-    /// Every used rate index has the exact divider `floor(125 MHz / nominal rate)`, computed here in
-    /// integers from the rate formula above. The f32 quotient `(125.0f32 / rate_f32) as u32` agrees
-    /// except at the indices 25..=28 (1 kSa/s .. 125 Sa/s): there the f32 rate is slightly above
-    /// nominal and the quotient one too small.
+    /// Every used rate index has the exact divider `floor(125 MHz / nominal rate)`, computed here
+    /// in integers from the rate formula above. The f32 quotient `(125.0f32 / rate_f32) as u32`
+    /// agrees except at the indices 25..=28 (1 kSa/s .. 125 Sa/s): there the f32 rate is slightly
+    /// above nominal and the quotient one too small.
     #[test]
     fn dividers_vs_stock() {
         for a in all_acq() {

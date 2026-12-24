@@ -186,9 +186,10 @@ impl Setup {
             slope: self.slope,
             sweep: self.sweep,
             relative: self.trig_ac,
-            // AC: offset from the running mean. HYPOTHESIS: 1 px is 1 code, as in DC; the trigger point
-            // of a signal with a known mean proves it. The FPGA sum wraps modulo 256: controls keeps
-            // mean + level on the screen at each change. Both couplings share one level.
+            // AC: offset from the running mean. HYPOTHESIS: 1 px is 1 code, as in DC; the trigger
+            // point of a signal with a known mean proves it. The FPGA sum wraps modulo 256:
+            // controls keeps mean + level on the screen at each change. Both couplings share one
+            // level.
             level: if self.trig_ac {
                 acq::trig_level(0, self.trig_level_px)
             } else {
