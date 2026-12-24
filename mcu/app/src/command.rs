@@ -305,8 +305,16 @@ impl App {
     pub fn gen_settings(&self) -> &GenSettings {
         &self.gen
     }
-    /// Boot: the saved generator state (settings record, `GenSettings::restore`); false = not a saved form, unchanged.
-    pub fn restore_gen(&mut self, g: &fpgamap::gen_settings::GenSaved) -> bool {
+    /// Boot: the saved generator state (settings record, `GenSettings::restore`), its levels within
+    /// the limits of the calibration `cal`; false = not a saved form, unchanged.
+    pub fn restore_gen(
+        &mut self,
+        g: &fpgamap::gen_settings::GenSaved,
+        cal: Option<&fpgamap::gen::GenCal>,
+    ) -> bool {
+        if let Some(c) = cal {
+            self.gen.set_cal(c);
+        }
         self.gen.restore(g)
     }
     /// The GEN screen's own state.
