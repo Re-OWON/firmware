@@ -14,9 +14,10 @@ const PAIR_KINDS: u16 = 1 << Kind::Gain.index() | 1 << Kind::Phase.index() | 1 <
 
 impl App {
     /// The tone the shadow's measure reads bin (fpgamap::shadow::Shadow::set_tone): the generator frequency while its
-    /// output is on and a Gain / Phase / Delay type is chosen, a remote pair query asked or the sweep runs; else None (no per-sample cost).
+    /// output is on and a Gain / Phase / Delay type is chosen, a remote pair query asked, the sweep or the gain measurement of the ADC halves
+    /// (`half_gain`) runs; else None (no per-sample cost).
     pub fn tone_uhz(&self) -> Option<u64> {
-        (self.gen.on && (self.pair_asked || self.settings.measures() & PAIR_KINDS != 0 || self.bode.active())).then(|| self.gen.f_uhz())
+        (self.gen.on && (self.pair_asked || self.settings.measures() & PAIR_KINDS != 0 || self.bode.active() || self.selfcal.gain().is_some())).then(|| self.gen.f_uhz())
     }
 
     /// The remote pair-query flag (fw `scpi_after` copies `Instrument::pair_asked` after each message).

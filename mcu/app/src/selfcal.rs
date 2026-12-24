@@ -4,6 +4,9 @@
 //! (`Ports::cal_master`, `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
 //! pass/selfcal.rs.
 use crate::command::{App, Command, Ports, Start};
+use fpgamap::gen::Gen;
+use fpgamap::gen_settings::Kind;
+use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
 use fpgamap::selfcal::{Acc, Correction, Fail, HalfReading, Probe, Progress, Sample, SelfCal, SweepPoint, SweepStep, SWEEP_POINTS, ZERO};
 
 /// A running Self-cal: the model, the ms from which measure updates count and their average.
@@ -83,6 +86,60 @@ pub enum HalfAnswer {
     NoAcq,
 }
 
+/// The running gain measurement of the ADC halves from the generator's sine (`App::half_gain`): not a Self-cal.
+pub struct GainMeas {
+    run: GainRun,
+    /// The ms from which measure updates count.
+    due_ms: u32,
+    /// What the last update gave; until the next pass has acted on it no further update counts.
+    step: GainStep,
+    /// The correction in force before it.
+    back: Correction,
+    /// The generator output it started with.
+    gen: Gen,
+}
+
+impl GainMeas {
+    /// Records done, percent.
+    pub fn percent(&self) -> u8 {
+        self.run.percent()
+    }
+}
+
+/// Why a gain measurement gave no ratio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GainStop {
+    /// The signal does not fit.
+    Signal(GainFail),
+    /// The generator output was changed meanwhile.
+    GenChanged,
+    /// The acquisition did not start.
+    NoAcq,
+}
+
+/// The answer to `App::half_gain`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GainAnswer {
+    /// The measurement of this channel runs (started now or earlier).
+    Run,
+    /// Its result, once.
+    Done(Result<HalfGain, GainStop>),
+    /// A Self-cal, a probe, a gain measurement of the other channel, an autoset or a frequency sweep runs.
+    Busy,
+    /// No master calibration record.
+    NoCal,
+    /// The generator output is off.
+    GenOff,
+    /// It gives another waveform than a sine.
+    GenNotSine,
+    /// Its modulation is on.
+    GenModulated,
+    /// Its frequency is not TONE_UHZ.
+    GenFreq,
+    /// The acquisition did not start.
+    NoAcq,
+}
+
 impl SelfCalRun {
     fn new() -> SelfCalRun {
         SelfCalRun { model: SelfCal::new(), due_ms: 0, acc: Acc::default(), last_m: [None; 2] }
@@ -116,6 +173,10 @@ pub enum SelfCalState {
     Ended(SelfCalSnap),
     /// The last finished halves probe (`App::half_probe`): in the slot of the last end, which it replaces.
     Half(HalfResult),
+    /// The gain measurement of the ADC halves runs (`App::half_gain`).
+    Gain(GainMeas),
+    /// Its channel (0-based) and result, until the console has read it.
+    GainEnd(u8, Result<HalfGain, GainStop>),
 }
 
 impl SelfCalState {
@@ -129,6 +190,24 @@ impl SelfCalState {
         match self {
             SelfCalState::Run(r) => Some(r),
             _ => None,
+        }
+    }
+    /// The running gain measurement of the ADC halves.
+    pub fn gain(&self) -> Option<&GainMeas> {
+        match self {
+            SelfCalState::Gain(g) => Some(g),
+            _ => None,
+        }
+    }
+    /// A Self-cal, a probe or a gain measurement owns the acquisition.
+    pub fn active(&self) -> bool {
+        self.run().is_some() || self.gain().is_some()
+    }
+    /// The correction in force before a probe or a gain measurement, None for a Self-cal.
+    fn back(&self) -> Option<Correction> {
+        match self {
+            SelfCalState::Gain(g) => Some(g.back),
+            _ => self.run().and_then(SelfCalRun::probe_back),
         }
     }
     /// How the last run ended (None while running or before any run).
@@ -221,16 +300,23 @@ impl App {
     /// restart still shows the old level).
     pub fn selfcal_measured(&mut self, ms: u32) {
         let meas = &self.meas_last;
-        if let Some(r) = self.selfcal.run_mut() {
-            if ms.wrapping_sub(r.due_ms) < 0x8000_0000 {
-                r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::of(&u))));
+        let settled = |due_ms: u32| ms.wrapping_sub(due_ms) < 0x8000_0000;
+        match &mut self.selfcal {
+            SelfCalState::Run(r) if settled(r.due_ms) => r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::of(&u)))),
+            SelfCalState::Gain(g) if settled(g.due_ms) && g.step == GainStep::More => {
+                g.step = g.run.push(meas[g.run.channel() as usize].as_ref());
             }
+            _ => {}
         }
     }
 
     /// One step once the averaged updates are in; Some((note, Done)) when the run ended (`selfcal().last()` = how it
     /// ended, its model's correction = the one to store on Done). The caller ends it with `selfcal_end`.
     pub fn selfcal_step<P: Ports>(&mut self, ports: &mut P, ms: u32) -> Option<(&'static str, bool)> {
+        if self.selfcal.gain().is_some() {
+            self.gain_step(ports, ms);
+            return None;
+        }
         let r = self.selfcal.run_mut()?;
         if !r.acc.full() {
             return None;
@@ -261,10 +347,10 @@ impl App {
     /// A console / recall restart ends a running Self-cal: the stored correction back in force before the caller's
     /// restart (no snapshot). true = a run was cancelled (note Cancel); no run = no change.
     pub fn selfcal_cancel<P: Ports>(&mut self, ports: &mut P, stored: &Option<Correction>) -> bool {
-        if self.selfcal.run().is_none() {
+        if !self.selfcal.active() {
             return false;
         }
-        let back = self.selfcal.run().and_then(SelfCalRun::probe_back).unwrap_or_else(|| stored.unwrap_or(ZERO));
+        let back = self.selfcal.back().unwrap_or_else(|| stored.unwrap_or(ZERO));
         self.selfcal = SelfCalState::Idle;
         ports.set_correction(&back);
         true
@@ -273,11 +359,11 @@ impl App {
     /// Any key (panel, console KEY, remote) cancels a running Self-cal: its snapshot stays, the stored correction comes
     /// back and the user's acquisition restarts (`selfcal_end`). true = a run was cancelled (note Cancel).
     pub fn selfcal_key_cancel<P: Ports>(&mut self, ports: &mut P, stored: &Option<Correction>) -> bool {
-        if self.selfcal.run().is_none() {
+        if !self.selfcal.active() {
             return false;
         }
-        if let Some(back) = self.selfcal.run().and_then(SelfCalRun::probe_back) {
-            // a probe leaves no end: the correction in force before it back, the user's acquisition restarts
+        if let Some(back) = self.selfcal.back() {
+            // a probe or a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
             self.selfcal = SelfCalState::Idle;
             ports.set_correction(&back);
             let _ = self.start(Start::SelfCalEnd, ports);
@@ -319,7 +405,7 @@ impl App {
     fn probe_start<P: Ports>(
         &mut self, ports: &mut P, ms: u32, model: fn(&Correction, u8, u8) -> SelfCal, of: (u8, u8), in_force: &Correction,
     ) -> Result<(), NoStart> {
-        if self.autoset.is_some() {
+        if self.autoset.is_some() || self.selfcal.gain().is_some() {
             return Err(NoStart::Busy);
         }
         if ports.cal_master().is_none() {
@@ -369,6 +455,107 @@ impl App {
         if let Some(c) = back {
             ports.set_correction(&c);
         }
+        let _ = self.start(Start::SelfCalEnd, ports);
+    }
+
+    /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
+    /// channel (`fpgamap::half_gain`). The first call starts it, the same call returns `Run` until it ends, then the result
+    /// once. The generator is checked and never changed: anything but that sine is refused. It ends with `in_force` and the
+    /// user's acquisition back; a key or a console restart cancels it (`selfcal_cancel`). Storing is the caller's.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn half_gain<P: Ports>(&mut self, ports: &mut P, ms: u32, ch: u8, in_force: &Correction) -> GainAnswer {
+        if self.selfcal.gain().is_some_and(|g| g.run.channel() == ch) {
+            return GainAnswer::Run;
+        }
+        if self.selfcal.active() || self.autoset.is_some() || self.bode.active() {
+            return GainAnswer::Busy;
+        }
+        if let SelfCalState::GainEnd(c, out) = self.selfcal {
+            if c == ch {
+                self.selfcal = SelfCalState::Idle; // answered once: the next call measures again
+                return GainAnswer::Done(out);
+            }
+        }
+        if ports.cal_master().is_none() {
+            return GainAnswer::NoCal;
+        }
+        let gen = match self.gain_source() {
+            Ok(g) => g,
+            Err(refused) => return refused,
+        };
+        self.selfcal = SelfCalState::Gain(GainMeas { run: GainRun::new(ch), due_ms: 0, step: GainStep::More, back: *in_force, gen });
+        // the first record waits for the Auto timeout like the first step of a Self-cal point
+        let first = fpgamap::autoset::AUTO_TIMEOUT_MS + fpgamap::autoset::SETTLE_UPDATE_MS;
+        if self.gain_apply(ports, ms, first as u32) {
+            return GainAnswer::Run;
+        }
+        self.selfcal = SelfCalState::Idle;
+        ports.set_correction(in_force);
+        GainAnswer::NoAcq
+    }
+
+    /// The generator output if it is the sine a gain measurement needs, else the refusal.
+    fn gain_source(&self) -> Result<Gen, GainAnswer> {
+        let g = &self.gen;
+        if !g.on {
+            Err(GainAnswer::GenOff)
+        } else if g.kind != Kind::Sine {
+            Err(GainAnswer::GenNotSine)
+        } else if g.modulation.mode != fpgamap::gen_settings::ModMode::Off {
+            Err(GainAnswer::GenModulated)
+        } else if g.f_uhz() != TONE_UHZ {
+            Err(GainAnswer::GenFreq)
+        } else {
+            Ok(g.gen())
+        }
+    }
+
+    /// The words of the records due now in force and the acquisition started; updates count after `wait` ms. false = it
+    /// did not start.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn gain_apply<P: Ports>(&mut self, ports: &mut P, ms: u32, wait: u32) -> bool {
+        let SelfCalState::Gain(g) = &mut self.selfcal else {
+            return false;
+        };
+        let setup = g.run.setup();
+        let mut c = g.back;
+        c.halves = [g.run.halves(); 2];
+        ports.set_correction(&c);
+        g.due_ms = ms.wrapping_add(wait);
+        let _ = self.start(Start::SelfCalStep(setup), ports);
+        self.acq_setup.is_some()
+    }
+
+    /// One pass of a gain measurement: the next kind of record, or the end with its result kept.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn gain_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
+        let source = self.gain_source();
+        let SelfCalState::Gain(g) = &mut self.selfcal else {
+            return;
+        };
+        let (ch, back, step) = (g.run.channel(), g.back, g.step);
+        let out = if source != Ok(g.gen) {
+            Err(GainStop::GenChanged)
+        } else {
+            match step {
+                GainStep::More => return,
+                GainStep::Next => {
+                    g.step = GainStep::More;
+                    let wait = fpgamap::autoset::settle_ms(&g.run.setup());
+                    if self.gain_apply(ports, ms, wait) {
+                        return;
+                    }
+                    Err(GainStop::NoAcq)
+                }
+                GainStep::Done(h) => Ok(h),
+                GainStep::Failed(f) => Err(GainStop::Signal(f)),
+            }
+        };
+        self.selfcal = SelfCalState::GainEnd(ch, out);
+        ports.set_correction(&back);
         let _ = self.start(Start::SelfCalEnd, ports);
     }
 

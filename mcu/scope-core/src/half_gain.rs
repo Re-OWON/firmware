@@ -95,6 +95,12 @@ impl GainRun {
         self.ch
     }
 
+    /// Records done of all kinds, percent.
+    pub fn percent(&self) -> u8 {
+        let total = RECORDS as u32 * KINDS.len() as u32;
+        ((self.kind as u32 * RECORDS as u32 + self.n as u32) * 100 / total).min(100) as u8
+    }
+
     /// The acquisition: that channel alone, position 0, 250 MSa/s, forced records.
     pub fn setup(&self) -> Setup {
         half_setup(self.ch as usize, RANGE, 0)

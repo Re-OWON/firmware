@@ -1486,3 +1486,147 @@ fn gen_type_failed_slot_ends_on_a_drive_change() {
     assert!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine).acted);
     assert_eq!(u.app.gen_settings().arb(), 18, "ARB3: past the missing ARB2");
 }
+
+/// The generator as `SCAL GAIN` asks for it, on a unit with a stored correction in force.
+fn gain_unit() -> (Unit, fpgamap::selfcal::Correction) {
+    use fpgamap::fe::HalfMatch;
+    use fpgamap::gen_settings::Field;
+    let mut u = Unit::boot();
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
+    stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+    u.engine.correction = stored;
+    u.app.gen.on = true;
+    u.app.gen.set(Field::Freq, fpgamap::half_gain::TONE_UHZ as i64);
+    assert_eq!(u.app.gen.f_uhz(), fpgamap::half_gain::TONE_UHZ);
+    (u, stored)
+}
+
+/// One settled update of channel `ch` whose tone bin has `amp` codes; the levels are those of a sine of 66 codes.
+fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
+    use fpgamap::meas_stream::LevelResult;
+    let bin = fpgamap::tone::Bin { re: (amp * 16384.0) as i32, im: 0, step: core::num::NonZeroU32::new(1).unwrap() };
+    let levels = LevelResult { n: 1000, min: -66, max: 66, top: 66, base: -66, sum: 0, sq: 0, tone: Some(bin) };
+    u.app.meas_last = [None; 2];
+    u.app.meas_last[ch as usize] = Some(fpgamap::measure::Update { levels, timing: None, run_mean: None, stats: Default::default() });
+    u.app.selfcal_measured(ms);
+}
+
+/// Feeds a running gain measurement with the bins of the ratio `k` = other / own to its end, from `ms` on.
+fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, mut ms: u32) {
+    use fpgamap::fe::HalfMatch;
+    let s = 66.0;
+    let skew = 1.0 - k * HalfMatch::SKEW_WORD as f64 / 1024.0;
+    let kinds = [(HalfMatch::SUM, s, 650), (HalfMatch::PROBE, s * (k - 1.0).abs() / (1.0 + k), 400), (HalfMatch::SKEW, s * skew / (1.0 + k), 400)];
+    for (words, amp, wait) in kinds {
+        assert_eq!(u.engine.correction, fpgamap::selfcal::Correction { halves: [words; 2], ..*back });
+        let due = ms + wait;
+        for _ in 0..3 {
+            gain_feed(u, ch, 1.0, due - 1); // the records before: not counted
+        }
+        for i in 0..8 {
+            assert!(u.app.selfcal().active());
+            ms = due + 100 * i;
+            gain_feed(u, ch, amp, ms);
+            assert_eq!(u.app.selfcal_step(&mut u.engine, ms), None);
+        }
+    }
+    assert!(!u.app.selfcal().active());
+}
+
+#[test]
+fn half_gain_measures_the_ratio_and_puts_everything_back() {
+    use crate::selfcal::GainAnswer;
+    for (ch, k) in [(0u8, 1.018), (1, 1.020), (1, 0.985)] {
+        let (mut u, stored) = gain_unit();
+        let (user, gen) = (*u.app.user(), u.app.gen);
+        assert_eq!(u.app.tone_uhz(), None);
+        assert_eq!(u.app.half_gain(&mut u.engine, 1000, ch, &stored), GainAnswer::Run);
+        assert_eq!(*u.app.acq_setup(), Some(fpgamap::half_gain::GainRun::new(ch).setup()));
+        assert_eq!(u.app.tone_uhz(), Some(fpgamap::half_gain::TONE_UHZ), "the measure reads bin the tone");
+        assert!(u.app.selfcal().run().is_none(), "no Self-cal");
+        assert_eq!(u.app.half_gain(&mut u.engine, 1001, ch, &stored), GainAnswer::Run, "still running, not started again");
+        assert_eq!(u.app.half_gain(&mut u.engine, 1001, 1 - ch, &stored), GainAnswer::Busy);
+        assert_eq!(u.app.half_probe(&mut u.engine, 1001, ch, 10, &stored), crate::selfcal::HalfAnswer::Busy);
+        assert_eq!(u.app.half_sweep(&mut u.engine, 1001, ch, 10, &stored), crate::selfcal::SweepAnswer::Busy);
+        gain_run(&mut u, ch, k, &stored, 1000);
+        assert_eq!((u.engine.correction, *u.app.acq_setup(), *u.app.user(), u.app.gen), (stored, Some(user), user, gen));
+        assert_eq!(u.app.tone_uhz(), None);
+        let GainAnswer::Done(r) = u.app.half_gain(&mut u.engine, 9000, ch, &stored) else { panic!("no result") };
+        let h = r.expect("measured");
+        assert!((h.gain as f64 * k / 16384.0 - 1.0).abs() < 2e-4 && (h.ratio_e5 as f64 / 1e5 - k).abs() < 2e-4, "{h:?} for {k}");
+        assert!((h.amp_mc - 66_000).abs() < 10);
+        assert_eq!(u.app.half_gain(&mut u.engine, 9000, ch, &stored), GainAnswer::Run, "answered once, then measured again");
+    }
+}
+
+#[test]
+fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
+    use crate::selfcal::GainAnswer;
+    use fpgamap::gen_settings::{Field, Kind};
+    let spoil: [(GainAnswer, fn(&mut Unit)); 8] = [
+        (GainAnswer::GenOff, |u| u.app.gen.on = false),
+        (GainAnswer::GenNotSine, |u| u.app.gen.set_kind(Kind::Square)),
+        (GainAnswer::GenModulated, |u| u.app.gen.set_mod_mode(fpgamap::gen_settings::ModMode::Am)),
+        (GainAnswer::GenFreq, |u| u.app.gen.set(Field::Freq, 1_000_000_000_000)),
+        (GainAnswer::NoCal, |u| u.engine.master = false),
+        (GainAnswer::Busy, |u| {
+            let _ = u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine);
+        }),
+        (GainAnswer::Busy, |u| {
+            let c = u.engine.correction;
+            let _ = u.app.half_probe(&mut u.engine, 0, 0, 10, &c);
+        }),
+        (GainAnswer::Busy, |u| assert!(u.app.selfcal_begin(&mut u.engine, 0))),
+    ];
+    for (want, change) in spoil {
+        let (mut u, stored) = gain_unit();
+        change(&mut u);
+        let state = |u: &Unit| (*u.app.acq_setup(), *u.app.user(), u.app.gen, u.engine.correction, u.app.selfcal().active());
+        let before = state(&u);
+        assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), want);
+        assert_eq!(state(&u), before, "{want:?}");
+    }
+}
+
+#[test]
+fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
+    use crate::selfcal::{GainAnswer, GainStop};
+    use fpgamap::gen_settings::Field;
+    use fpgamap::half_gain::GainFail;
+    let start = || {
+        let (mut u, stored) = gain_unit();
+        assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+        assert!(u.engine.correction != stored);
+        (u, stored)
+    };
+    // the correction that was in force comes back, not the stored one (a console SCAL SET override)
+    let other = Some(fpgamap::selfcal::ZERO);
+    let (mut u, stored) = start();
+    assert!(u.app.selfcal_key_cancel(&mut u.engine, &other));
+    assert_eq!((u.engine.correction, *u.app.acq_setup(), u.app.selfcal().active()), (stored, Some(*u.app.user()), false));
+    let (mut u, stored) = start();
+    assert!(u.app.selfcal_cancel(&mut u.engine, &other));
+    assert_eq!((u.engine.correction, u.app.selfcal().active()), (stored, false));
+    // the generator changes after good records: no ratio from two different signals
+    let changes: [fn(&mut Unit); 3] = [|u| u.app.gen.on = false, |u| u.app.gen.set(Field::Ampl, 700), |u| u.app.gen.set(Field::Freq, 5_000_000)];
+    for change in changes {
+        let (mut u, stored) = start();
+        gain_feed(&mut u, 0, 66.0, 650);
+        change(&mut u);
+        assert_eq!(u.app.selfcal_step(&mut u.engine, 651), None);
+        assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(*u.app.user())));
+        assert_eq!(u.app.half_gain(&mut u.engine, 700, 0, &stored), GainAnswer::Done(Err(GainStop::GenChanged)));
+    }
+    let faulty = || {
+        let (mut u, stored) = start();
+        gain_feed(&mut u, 0, 2.0, 650);
+        assert_eq!(u.app.selfcal_step(&mut u.engine, 650), None);
+        assert_eq!(u.engine.correction, stored);
+        (u, stored)
+    };
+    let (mut u, stored) = faulty();
+    assert_eq!(u.app.half_gain(&mut u.engine, 700, 1, &stored), GainAnswer::Run, "a result of the other channel is dropped");
+    let (mut u, stored) = faulty();
+    assert_eq!(u.app.half_gain(&mut u.engine, 700, 0, &stored), GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal))));
+}
