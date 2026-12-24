@@ -57,6 +57,14 @@ impl Output for ResponseOut<'_, '_> {
     fn room(&self) -> usize {
         self.0.room()
     }
+
+    fn written(&mut self) -> &mut [u8] {
+        self.0.written()
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
 }
 
 /// Overflow: the whole reply is dropped (the response leaves only after the message ends), then the empty line.

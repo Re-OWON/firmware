@@ -7,16 +7,6 @@ use scpi::{Dec, Error, cmp_pow10};
 
 // ---- number formats (integer arithmetic: no float formatting code in the fw) ----
 
-/// Counts the bytes a formatter writes.
-pub(super) struct ByteCount(pub usize);
-
-impl Write for ByteCount {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0 += s.len();
-        Ok(())
-    }
-}
-
 /// C '%.{d}e' of v x 10^exp10, rounded half up. Digits by `fpgamap::numfmt::si_split` with no group
 /// limit (groups of 3 up to 10^±381): the digits of `q`, the exponent is that of the leading digit.
 pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Result {
