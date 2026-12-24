@@ -1,10 +1,10 @@
 //! `--dmm`: the DMM screen of hex frames.
 use crate::render;
-use crate::screens::write_png;
+use crate::screens::{path_err, write_png};
 use std::path::Path;
 
 /// The note whose text is `text`: every text the DMM page draws is one of the `Note`s.
-fn note_of_text(text: &str) -> dmm::Note {
+fn note_of_text(text: &str) -> Result<dmm::Note, String> {
     use ui::note::FileResult as F;
     let files = [
         F::Saved,
@@ -38,7 +38,7 @@ fn note_of_text(text: &str) -> dmm::Note {
         .into_iter()
         .chain(files.into_iter().map(dmm::Note::File))
         .find(|n| ui::dmm_screen::note_text(Some(*n)) == text)
-        .unwrap_or_else(|| panic!("NOTE={text}: not a text the DMM page draws"))
+        .ok_or_else(|| format!("NOTE={text}: not a text the DMM page draws"))
 }
 
 /// The DMM session after `--dmm` operands: frames of hex bytes separated by a lone "/", fed in
@@ -48,8 +48,9 @@ fn note_of_text(text: &str) -> dmm::Note {
 /// not in the chip's frames; the REL chip needs no operand: it is the frames' REL flag,
 /// `Session::rel_active`); a `NOTE=<text>` operand then sets the
 /// session note line (the fw's `dmm_ui.note` of a log start / stop, `NOTE?` reads it back with the
-/// DMM page up, the unit check also decodes it from the screenshot).
-fn dmm_session_after(operands: &[String]) -> dmm::Session {
+/// DMM page up, the unit check also decodes it from the screenshot). A byte that is not hex or a
+/// note text the page never draws is an error.
+fn dmm_session_after(operands: &[String]) -> Result<dmm::Session, String> {
     let mut d = dmm::Session::new();
     let _ = d.enter();
     let note = operands.iter().find_map(|t| t.strip_prefix("NOTE="));
@@ -57,23 +58,26 @@ fn dmm_session_after(operands: &[String]) -> dmm::Session {
     let operands: Vec<String> =
         operands.iter().filter(|t| !t.starts_with("NOTE=") && *t != "HOLD").cloned().collect();
     for frame in operands.split(|t| t == "/").filter(|f| !f.is_empty()) {
-        let p: Vec<u8> =
-            frame.iter().map(|h| u8::from_str_radix(h, 16).expect("hex byte")).collect();
+        let p = frame
+            .iter()
+            .map(|h| u8::from_str_radix(h, 16).map_err(|e| format!("hex byte {h:?}: {e}")))
+            .collect::<Result<Vec<u8>, String>>()?;
         let _ = d.frame(&p);
     }
     if hold {
         let _ = ui::dmm_screen::key(&mut d, ui::menu::Key::RunStop);
     }
     if let Some(n) = note {
-        d.set_note(note_of_text(n));
+        d.set_note(note_of_text(n)?);
     }
-    d
+    Ok(d)
 }
 
-pub(crate) fn dmm_render(prefix: &str, operands: &[String]) {
-    let d = dmm_session_after(operands);
+pub(crate) fn dmm_render(prefix: &str, operands: &[String]) -> Result<(), String> {
+    let d = dmm_session_after(operands)?;
     let f = render(|b| ui::dmm_screen::draw(b, &ui::dmm_screen::view(&d)));
-    write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
+    let png = format!("{prefix}.png");
+    write_png(&f, Path::new(&png), 1).map_err(path_err(Path::new(&png)))?;
     println!("{:?}", d.shown());
     // soft keys as drawn (c4: Input '-' outside voltage / current), one parseable line
     let labels: Vec<String> = ui::dmm_screen::soft_key_labels(&d)
@@ -81,6 +85,7 @@ pub(crate) fn dmm_render(prefix: &str, operands: &[String]) {
         .map(|(n, v, on)| format!("{}={}{}", n, v, if *on { "*" } else { "" }))
         .collect();
     println!("KEYS {}", labels.join(" "));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -96,12 +101,12 @@ mod tests {
         let ops = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         let dcv = "31 00 12 0c 01 20 00";
         let zero_v = "30 00 00 00 00 20 00";
-        let one = dmm_session_after(&ops(dcv));
+        let one = dmm_session_after(&ops(dcv)).expect("session");
         assert!(one.shown().is_some());
-        let two = dmm_session_after(&ops(&format!("{dcv} / {zero_v}")));
+        let two = dmm_session_after(&ops(&format!("{dcv} / {zero_v}"))).expect("session");
         assert_eq!(two.shown(), None);
         assert_eq!(two.last_function().map(|r| r.func), Some(Some(dmm::Func::Dcv)));
-        let leading = dmm_session_after(&ops(&format!("/ {dcv} / / {zero_v} /")));
+        let leading = dmm_session_after(&ops(&format!("/ {dcv} / / {zero_v} /"))).expect("session");
         assert_eq!(leading, two, "empty frames between separators are skipped");
     }
 
@@ -126,7 +131,7 @@ mod tests {
         let dcv = "31 00 12 0c 01 20 00";
         let rel = "31 00 12 0c 01 20 40";
         let img = |s: &str| {
-            let d = dmm_session_after(&ops(s));
+            let d = dmm_session_after(&ops(s)).expect("session");
             render(|b| ui::dmm_screen::draw(b, &ui::dmm_screen::view(&d)))
         };
         let plain = img(dcv);

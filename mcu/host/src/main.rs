@@ -37,18 +37,18 @@ pub(crate) fn leak(text: &str) -> &'static str {
 }
 
 /// One option: the flag, what it does in one line (`--help`), the operands the usage line shows (`<name>` operands are
-/// required, the rest optional), how many are required, and the run (operands after the flag -> exit code). The table
-/// `OPTIONS` is the only dispatch.
+/// required, the rest optional), how many are required, and the run (operands after the flag ->
+/// exit code). The table `OPTIONS` is the only dispatch. A run returns its own exit code or the
+/// error text: only `main` prints it.
 struct Opt {
     flag: &'static str,
     help: &'static str,
     operands: &'static str,
     required: usize,
-    run: fn(&[String]) -> i32,
+    run: fn(&[String]) -> Result<i32, String>,
 }
 
-/// A run that takes one output directory: `fn(&Path) -> Result<(), String>`; the error text goes
-/// to stderr, exit 1.
+/// A run that takes one output directory: `fn(&Path) -> Result<(), String>`; exit 0 when it ends.
 macro_rules! dir_opt {
     ($flag:expr, $help:expr, $f:path) => {
         Opt {
@@ -56,13 +56,7 @@ macro_rules! dir_opt {
             help: $help,
             operands: "<out_dir>",
             required: 1,
-            run: |a| match $f(Path::new(&a[0])) {
-                Ok(()) => 0,
-                Err(e) => {
-                    eprintln!("uirender: {e}");
-                    1
-                }
-            },
+            run: |a| $f(Path::new(&a[0])).map(|()| 0),
         }
     };
 }
@@ -92,14 +86,14 @@ const OPTIONS: [Opt; 15] = [
         help: "the picture of a FRAME? dump",
         operands: "<dump.txt> <out.png>",
         required: 2,
-        run: |a| frame_render(Path::new(&a[0]), Path::new(&a[1])),
+        run: |a| frame_render(Path::new(&a[0]), Path::new(&a[1])).map(|()| 0),
     },
     Opt {
         flag: "--read-bar",
         help: "the four bar slots of a FRAME? dump as one JSON line",
         operands: "<dump.txt>",
         required: 1,
-        run: |a| read_bar::run(Path::new(&a[0])),
+        run: |a| read_bar::run(Path::new(&a[0])).map(|()| 0),
     },
     dir_opt!(
         "--bar-dumps",
@@ -116,7 +110,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the picture of a SCREENSHOT dump",
         operands: "<dump.txt> <out.png>",
         required: 2,
-        run: |a| shot_render(Path::new(&a[0]), Path::new(&a[1])),
+        run: |a| shot_render(Path::new(&a[0]), Path::new(&a[1])).map(|()| 0),
     },
     // GEN screen check: uirender --gen <out_prefix> [KEY | GEN=<args>]... -> the GEN screen after the keys / console
     // GEN commands (in order) from the fw's power-up GenUi: <out_prefix>.png, <out_prefix>.565 (u16 LE RGB565 per pixel,
@@ -134,10 +128,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the GEN screen after keys and console GEN commands: <out_prefix>.png and .565",
         operands: "<out_prefix> [KEY | GEN=<args> | GENUI=<GENUI? reply> | GENMOD=<GEN MOD? record or text> | NOTE=<NOTE? reply>]...",
         required: 1,
-        run: |a| {
-            gen_render(&a[0], &a[1..]);
-            0
-        },
+        run: |a| gen_render(&a[0], &a[1..]).map(|()| 0),
     },
     // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu closed, no overlay) from the
     // scope state the fw reads back with the console `SETUP?`, followed by the `SETUP2?` reply (required: mres, pk, ln1, ln2, cf; FFT view, REF slots, Mask, Invert / Hold /
@@ -145,7 +136,7 @@ const OPTIONS: [Opt; 15] = [
     // either form: the raw record as the fw sends it (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the
     // text the PC decoder `rawrec` makes of it (`SETUP tb 15 ..`; the unit scripts feed that); both forms fill the same
     // `ScopeState` (`raw_record` turns a record into the text, one parser reads both). A cut record (`~` mark), a record with too few / too many
-    // words or a word out of range prints `SCOPE error ..` and ends with 1. An argument `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>` (the
+    // words or a word out of range ends with the error `SCOPE error ..` on stderr (exit 1). An argument `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>` (the
     // console `FOCUS?` reply) draws that key focus (absent = the power-up CH1):
     // <out_prefix>.png, <out_prefix>.565 (u16 LE RGB565 per pixel; 0 = key pixels = the FPGA layers, and the `mode` + `status`
     // text slots = the trigger status and the battery / USB icon, which SETUP? does not read back).
@@ -154,7 +145,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the scope page from SETUP? / SETUP2? / SETUP3? replies: <out_prefix>.png and .565",
         operands: "<out_prefix> <SETUP? reply>... [FOCUS <name>] [SET <name> <n>]... (one argument per reply: a text reply as the PC tools rebuild it (`SETUP tb ..`, a note's double space survives) or the raw record as the fw sends it (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`); words are joined by single spaces)",
         required: 2,
-        run: scope_run,
+        run: |a| scope_run(a).map(|()| 0),
     },
     // DMM screen check: uirender --dmm <out_prefix> <hex byte>... [/ <hex byte>...]... -> the DMM screen after the raw
     // frame payloads in order (a lone "/" separates frames; each as the fw's DMM? console logs it, bytes after "f "),
@@ -165,10 +156,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the DMM screen after raw frame payloads: <out_prefix>.png",
         operands: "<out_prefix> <hex byte>... [/ <hex byte>...]... [HOLD] [NOTE=<text>]",
         required: 1,
-        run: |a| {
-            dmm_render(&a[0], &a[1..]);
-            0
-        },
+        run: |a| dmm_render(&a[0], &a[1..]).map(|()| 0),
     },
     // The product screens of the `Group::Fresh` scenes (scene.rs)
     // against the saved reference pictures `ref/fresh_check/*.png` per `ui::Code` pixel, no mask; diff PNGs into <out_dir>;
@@ -186,7 +174,7 @@ const OPTIONS: [Opt; 15] = [
         help: "save today's product screens as the --fresh-check reference pictures",
         operands: "",
         required: 0,
-        run: |_| fresh_ref(),
+        run: |_| fresh_ref().map(|()| 0),
     },
     // (30h review): the ui crate's layout rects / rows / columns as one JSON object on stdout
     // (`{"look": ..., "rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows / uic_unit.
@@ -195,7 +183,10 @@ const OPTIONS: [Opt; 15] = [
         help: "the layout rects of the ui crate as one JSON object on stdout",
         operands: "",
         required: 0,
-        run: |_| rects_json(),
+        run: |_| {
+            rects_json();
+            Ok(0)
+        },
     },
     // uirender --model-bar <spec.txt>: the four tray cells of a spec drawn by ui::tray (the product's cell primitive), as a
     // `F <y> <320 hex codes>` dump on stdout; the host fakes of the unit scripts draw their menu bar with it.
@@ -204,21 +195,16 @@ const OPTIONS: [Opt; 15] = [
         help: "the four tray cells of a spec drawn by ui::tray, as an F-row dump on stdout",
         operands: "<spec.txt>",
         required: 1,
-        run: |a| model_bar(Path::new(&a[0])),
+        run: |a| model_bar(Path::new(&a[0])).map(|()| 0),
     },
 ];
 
 /// `--model-bar`: the spec has one line per cell, `title<TAB>value<TAB>selected<TAB>chevron` (`selected`, `chevron` = 0 / 1;
 /// at most four lines, a missing or empty line is the empty cell). The cells are drawn through `ui::tray::ground` and
 /// `ui::tray::cell` over an empty frame; the output is every row of the picture as `F <y> <hex digit per column>`.
-fn model_bar(spec: &Path) -> i32 {
-    let text = match fs::read_to_string(spec) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("model-bar: {}: {e}", spec.display());
-            return 1;
-        }
-    };
+fn model_bar(spec: &Path) -> Result<(), String> {
+    let text =
+        fs::read_to_string(spec).map_err(|e| format!("model-bar: {}: {e}", spec.display()))?;
     let mut cells: Vec<(String, String, bool, bool)> = Vec::new();
     for line in text.lines().take(4) {
         let f: Vec<&str> = line.split('\t').collect();
@@ -242,11 +228,11 @@ fn model_bar(spec: &Path) -> i32 {
             .collect();
         println!("F {y:03} {row}");
     }
-    0
+    Ok(())
 }
 
 /// `--rects`: `ui::rects::entries` as JSON (names are `module.item`, values integer lists; the key order is the emit order).
-fn rects_json() -> i32 {
+fn rects_json() {
     let mut out = String::from("{\"rects\": {");
     let mut first = true;
     ui::rects::entries(&mut |name, v| {
@@ -260,7 +246,6 @@ fn rects_json() -> i32 {
         first = false;
     });
     println!("{out}\n}}}}");
-    0
 }
 
 fn main() {
@@ -292,7 +277,13 @@ fn main() {
             eprintln!("usage: uirender {} {}", opt.flag, opt.operands);
             exit(2);
         }
-        exit((opt.run)(operands));
+        match (opt.run)(operands) {
+            Ok(code) => exit(code),
+            Err(e) => {
+                eprintln!("uirender: {e}");
+                exit(1);
+            }
+        }
     }
     // An option this binary does not know (stale build), or none: usage, never an output directory named after the argument.
     match args.get(1) {

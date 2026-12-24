@@ -12,7 +12,8 @@ fn scope_render(
     focus: Option<Focus>,
     sets: &[(ui::menu::Setting, u8)],
 ) -> i32 {
-    scope_state(&[reply]).map_or(1, |s| super::scope_render(prefix, s, focus, sets))
+    scope_state(&[reply])
+        .map_or(1, |s| super::scope_render(prefix, s, focus, sets).map_or(1, |()| 0))
 }
 
 /// The fw's `GEN MOD?` reply (console reply::device::gen_mod) read back reproduces the settings it
@@ -378,7 +379,7 @@ fn scope_picture(name: &str, operands: &[&str]) -> (i32, Vec<u8>) {
     let prefix = dir.join(name).to_str().unwrap().to_string();
     let a: Vec<String> =
         std::iter::once(prefix.clone()).chain(operands.iter().map(|s| s.to_string())).collect();
-    let rc = scope_run(&a);
+    let rc = scope_run(&a).map_or(1, |()| 0);
     (rc, fs::read(format!("{prefix}.565")).unwrap_or_default())
 }
 

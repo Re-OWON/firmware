@@ -15,8 +15,8 @@ const FRESH_REF_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/ref/fresh_chec
 /// `--fresh-ref`: save the `Group::Fresh` scenes as the reference pictures in `FRESH_REF_DIR` (the
 /// one way to change them: a deliberate look change = `cd mcu/host && cargo run -- --fresh-ref` +
 /// commit `ref/fresh_check/`).
-pub(crate) fn fresh_ref() -> i32 {
-    fs::create_dir_all(FRESH_REF_DIR).unwrap();
+pub(crate) fn fresh_ref() -> Result<(), String> {
+    make_dir(Path::new(FRESH_REF_DIR))?;
     for Scene { name, img, .. } in scenes(Group::Fresh) {
         let p = Path::new(FRESH_REF_DIR).join(format!("{name}.png"));
         let mut data = Vec::with_capacity(WIDTH * HEIGHT);
@@ -26,7 +26,7 @@ pub(crate) fn fresh_ref() -> i32 {
             }
         }
         let mut enc = png::Encoder::new(
-            BufWriter::new(fs::File::create(&p).unwrap()),
+            BufWriter::new(fs::File::create(&p).map_err(path_err(&p))?),
             WIDTH as u32,
             HEIGHT as u32,
         );
@@ -35,34 +35,40 @@ pub(crate) fn fresh_ref() -> i32 {
         enc.set_palette(
             (0..16u8).flat_map(|c| code_rgb(Code::new(c), [24, 24, 24])).collect::<Vec<u8>>(),
         );
-        enc.write_header().unwrap().write_image_data(&data).unwrap();
+        enc.write_header().map_err(path_err(&p))?.write_image_data(&data).map_err(path_err(&p))?;
         println!("FRESH-REF saved {}", p.display());
     }
-    0
+    Ok(())
 }
 
 /// A saved reference picture back as an `Image` (palette indices = `ui::Code` values).
-fn load_ref(name: &str) -> Box<Image> {
+fn load_ref(name: &str) -> Result<Box<Image>, String> {
     let p = Path::new(FRESH_REF_DIR).join(format!("{name}.png"));
-    let mut dec = png::Decoder::new(BufReader::new(fs::File::open(&p).unwrap_or_else(|e| {
-        panic!("reference {}: {e} (regenerate: uirender --fresh-ref)", p.display())
-    })));
+    let at = path_err(&p);
+    let file = fs::File::open(&p).map_err(|e| {
+        format!("reference {}: {e} (regenerate: uirender --fresh-ref)", p.display())
+    })?;
+    let mut dec = png::Decoder::new(BufReader::new(file));
     dec.set_transformations(png::Transformations::IDENTITY);
-    let mut rd = dec.read_info().unwrap();
-    let mut buf = vec![0u8; rd.output_buffer_size().expect("reference size")];
-    let info = rd.next_frame(&mut buf).unwrap();
-    assert_eq!(
-        (info.width as usize, info.height as usize, info.color_type, info.bit_depth),
-        (WIDTH, HEIGHT, png::ColorType::Indexed, png::BitDepth::Eight),
-        "reference {name}"
-    );
+    let mut rd = dec.read_info().map_err(&at)?;
+    let size = rd.output_buffer_size().ok_or_else(|| format!("{}: reference size", p.display()))?;
+    let mut buf = vec![0u8; size];
+    let info = rd.next_frame(&mut buf).map_err(&at)?;
+    let got = (info.width as usize, info.height as usize, info.color_type, info.bit_depth);
+    let want = (WIDTH, HEIGHT, png::ColorType::Indexed, png::BitDepth::Eight);
+    if got != want {
+        return Err(format!("reference {name}: {got:?}, want {want:?}"));
+    }
+    if buf.len() < WIDTH * HEIGHT {
+        return Err(format!("reference {name}: {} bytes of pixels", buf.len()));
+    }
     let mut img = Box::new(Image::new());
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             img.set(x, y, Code::new(buf[y * WIDTH + x]));
         }
     }
-    img
+    Ok(img)
 }
 
 /// `--fresh-check <dir>`: the product renders of the `Group::Fresh` scenes against the
@@ -71,12 +77,12 @@ fn load_ref(name: &str) -> Box<Image> {
 /// (`check_screen`), no mask. Plus `scope_markers_clamp`: `scope_trig_ch1_focus` with the zero /
 /// level markers at both clamp ends through `live`. Writes `fresh_check_<name>.png` and prints one
 /// line per unmatched pixel + a summary line with the number of mismatches; exit 0 only if every
-/// screen matches.
-pub(crate) fn fresh_check(dir: &Path) -> i32 {
-    fs::create_dir_all(dir).unwrap();
+/// screen matches (`Ok(1)`); an `Err` is a file that cannot be read or written.
+pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
+    make_dir(dir)?;
     let mut ok = true;
     for Scene { name, img: got, .. } in scenes(Group::Fresh) {
-        ok &= check_screen(dir, &name, &load_ref(&name), &got);
+        ok &= check_screen(dir, &name, &*load_ref(&name)?, &got)?;
     }
     // The view of scope_trig_ch1_focus with the markers at the clamp ends, their rows from
     // `main_screen::live` (so through `marker_row` and the look's marker half-heights): CH1 and
@@ -126,8 +132,8 @@ pub(crate) fn fresh_check(dir: &Path) -> i32 {
         clamped.ch[0].zero_row = rows.ch[0].zero_row;
         clamped.ch[1].zero_row = rows.ch[1].zero_row;
         clamped.trig_level_row = rows.trig_level_row;
-        let base = load_ref("scope_trig_ch1_focus");
-        let mut want = load_ref("scope_trig_ch1_focus");
+        let base = load_ref("scope_trig_ch1_focus")?;
+        let mut want = load_ref("scope_trig_ch1_focus")?;
         // (columns, reference centre row, clamp-end centre row): the tab spans the centre row +-5
         let moves = [(0..=9usize, 69usize, 25usize), (0..=9, 169, 214), (311..=319, 109, 25)];
         for (cols, _, _) in &moves {
@@ -144,17 +150,17 @@ pub(crate) fn fresh_check(dir: &Path) -> i32 {
                 }
             }
         }
-        ok &= check_screen(dir, "scope_markers_clamp", &want, &render(|f| draw(f, &clamped)));
+        ok &= check_screen(dir, "scope_markers_clamp", &want, &render(|f| draw(f, &clamped)))?;
     }
     println!("VERDICT fresh-check {}", if ok { "PASS" } else { "FAIL" });
-    if ok { 0 } else { 1 }
+    Ok(i32::from(!ok))
 }
 
 /// One `--fresh-check` screen: `got` against `want` per `ui::Code` pixel; writes
 /// `fresh_check_<name>.png` (agreeing
 /// pixels dimmed, mismatches magenta), prints one line per unmatched pixel and a summary line;
-/// true = no unmatched pixel.
-fn check_screen(dir: &Path, name: &str, want: &Image, got: &Image) -> bool {
+/// `Ok(true)` = no unmatched pixel.
+fn check_screen(dir: &Path, name: &str, want: &Image, got: &Image) -> Result<bool, String> {
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
     let (mut n, mut bb) = (0usize, (usize::MAX, usize::MAX, 0usize, 0usize));
     let mut lines = Vec::new();
@@ -172,14 +178,14 @@ fn check_screen(dir: &Path, name: &str, want: &Image, got: &Image) -> bool {
         }
     }
     let p = dir.join(format!("fresh_check_{name}.png"));
-    png_rgb(&p, (WIDTH, HEIGHT), &data).unwrap();
+    png_rgb(&p, (WIDTH, HEIGHT), &data).map_err(path_err(&p))?;
     for l in &lines {
         println!("{l}");
     }
     let bbox =
         if n == 0 { "-".to_string() } else { format!("x {}..{} y {}..{}", bb.0, bb.2, bb.1, bb.3) };
     println!("FRESH-CHECK {name} mismatches {n} bbox {bbox} png {}", p.display());
-    n == 0
+    Ok(n == 0)
 }
 
 /// The one RGB PNG encoder: `data` = `width` x `height` x 3 RGB bytes.
@@ -213,6 +219,11 @@ pub(crate) fn write_png(frame: &Image, path: &Path, scale: usize) -> std::io::Re
     png_rgb(path, (WIDTH * scale, HEIGHT * scale), &data)
 }
 
+/// The error text of a failed operation on `path`: `<path>: <error>`.
+pub(crate) fn path_err<E: std::fmt::Display>(path: &Path) -> impl Fn(E) -> String + '_ {
+    move |e| format!("{}: {e}", path.display())
+}
+
 /// `fs::create_dir_all(dir)` with the path in the error text.
 pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
@@ -230,7 +241,7 @@ pub(crate) fn write_565(
     prefix: &str,
     img: &Image,
     masked: impl Fn(usize, usize) -> bool,
-) -> (u32, u32) {
+) -> Result<(u32, u32), String> {
     let mut raw = Vec::with_capacity(WIDTH * HEIGHT * 2);
     let (mut keyed, mut masked_px) = (0, 0);
     for y in 0..HEIGHT {
@@ -249,8 +260,9 @@ pub(crate) fn write_565(
             raw.extend_from_slice(&w.to_le_bytes());
         }
     }
-    fs::write(format!("{prefix}.565"), raw).unwrap();
-    (keyed, masked_px)
+    let path = format!("{prefix}.565");
+    fs::write(&path, raw).map_err(path_err(Path::new(&path)))?;
+    Ok((keyed, masked_px))
 }
 
 /// Every scene of `group` as `<prefix><name>.png` into `dir`, one file per scale (a `_<n>x` suffix

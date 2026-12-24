@@ -1,7 +1,7 @@
 //! `--gen`: the generator screen from console arguments and `GEN ...?` replies.
 use crate::raw_record;
 use crate::render;
-use crate::screens::{write_565, write_png};
+use crate::screens::{path_err, write_565, write_png};
 use std::path::Path;
 
 /// What the fw console makes of one input line (`console::Console`, the parser the unit runs),
@@ -34,9 +34,14 @@ fn gen_of_args(args: &str) -> Result<Option<fpgamap::gen::Gen>, String> {
 
 /// Console `GEN` command as the GEN screen takes it (`GenUi::take`: the screen shows what the
 /// console set); see `gen_of_args`.
-fn gen_console(s: &mut ui::gen_screen::GenSettings, g: &mut ui::gen_screen::GenUi, args: &str) {
-    let gen = gen_of_args(args).unwrap_or_else(|e| panic!("{e}"));
+fn gen_console(
+    s: &mut ui::gen_screen::GenSettings,
+    g: &mut ui::gen_screen::GenUi,
+    args: &str,
+) -> Result<(), String> {
+    let gen = gen_of_args(args)?;
     g.take(s, gen.as_ref());
+    Ok(())
 }
 
 /// The console `GENUI?` reply (console reply/keys.rs gen_ui) as the state it printed.
@@ -140,29 +145,29 @@ fn apply_genmod(s: &mut ui::gen_screen::GenSettings, cmd: console::GenModCmd) {
 /// = a console GEN
 /// command, see `gen_console`; `GENUI=<reply>` = the read-back page state, see `genui_of_reply`;
 /// `GENMOD=<reply>`, see `genmod_of_reply`; `NOTE=<reply>` = the note line, see `note_of_reply`)
-/// from `GenUi::new()`.
-pub(crate) fn gen_render(prefix: &str, keys: &[String]) {
+/// from `GenUi::new()`. An operand the parsers refuse is an error.
+pub(crate) fn gen_render(prefix: &str, keys: &[String]) -> Result<(), String> {
     let (mut s, mut g) = (ui::gen_screen::GenSettings::new(), ui::gen_screen::GenUi::new());
     let mut note = None;
     for k in keys {
         if let Some(args) = k.strip_prefix("GEN=") {
-            gen_console(&mut s, &mut g, args);
+            gen_console(&mut s, &mut g, args)?;
             continue;
         }
         if let Some(reply) = k.strip_prefix("GENUI=") {
-            g.set_state(&genui_of_reply(reply).unwrap_or_else(|e| panic!("{e}")));
+            g.set_state(&genui_of_reply(reply)?);
             continue;
         }
         if let Some(reply) = k.strip_prefix("GENMOD=") {
-            apply_genmod(&mut s, genmod_of_reply(reply).unwrap_or_else(|e| panic!("{e}")));
+            apply_genmod(&mut s, genmod_of_reply(reply)?);
             continue;
         }
         if let Some(reply) = k.strip_prefix("NOTE=") {
-            note = note_of_reply(reply).unwrap_or_else(|e| panic!("{e}"));
+            note = note_of_reply(reply)?;
             continue;
         }
         let key =
-            ui::menu::Key::from_name(k.as_bytes()).unwrap_or_else(|| panic!("unknown key {k}"));
+            ui::menu::Key::from_name(k.as_bytes()).ok_or_else(|| format!("unknown key {k}"))?;
         let _ = g.key(&mut s, key);
     }
     let f = render(|b| {
@@ -171,14 +176,16 @@ pub(crate) fn gen_render(prefix: &str, keys: &[String]) {
             n.draw(b);
         }
     });
-    write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
+    let png = format!("{prefix}.png");
+    write_png(&f, Path::new(&png), 1).map_err(path_err(Path::new(&png)))?;
     // The USB plug + battery are live power state no GEN read-back carries (USB
     // plug on external power = 107 px): 0 in the .565 like the key pixels
     let (p0, p1, q0, q1) = ui::main_screen::POWER_ICONS;
     let in_power =
         |x: usize, y: usize| (p0..=p1).contains(&(x as i32)) && (q0..=q1).contains(&(y as i32));
-    let (keyed, _) = write_565(prefix, &f, in_power);
+    let (keyed, _) = write_565(prefix, &f, in_power)?;
     println!("GEN on={} keyed={} {:?}", s.on, keyed, s.gen());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -358,7 +365,7 @@ mod tests {
         // the drawn page follows the state: selection 3 differs from the power-up selection 0
         let page = |sel: u8| {
             let (mut s, mut g) = (ui::gen_screen::GenSettings::new(), ui::gen_screen::GenUi::new());
-            gen_console(&mut s, &mut g, "PULS,1000,1000,0,HZ");
+            gen_console(&mut s, &mut g, "PULS,1000,1000,0,HZ").unwrap();
             let mut st = g.state();
             st.sel = sel;
             g.set_state(&st);
