@@ -306,7 +306,26 @@ impl FrameUpload {
     }
 }
 
-/// The shown lanes `on` of one display read (fw shadow display pops) into `out`, from one pass over `count` points per
+/// What a display read of the record memory draws: the window, the record it is taken from and the trace style.
+#[derive(Clone, Copy)]
+pub struct DisplayRead<'a> {
+    pub win: &'a crate::window::Window,
+    pub acq: &'a crate::acq::Acq,
+    /// The written part of the record.
+    pub part: crate::take::Partial,
+    /// Trace style Vectors, else Join (`Style::of`).
+    pub vectors: bool,
+}
+
+/// The channel lanes a display read draws into.
+pub struct ChannelLanes<'a> {
+    /// The channels that are shown; the other lane is left as it is.
+    pub on: [bool; 2],
+    pub out: &'a mut Frame,
+    pub y: [ChanY; 2],
+}
+
+/// The shown lanes of one display read (fw shadow display pops) into `lanes`, from one pass over `count` points per
 /// lane of `win` (`single` = the record format, window::Place; the points as window::window_points gives them: PASS /
 /// ZIP as read, INTERP through the 8-tap MCU interpolation, as the screen read-out). `part` = the written part of the
 /// record (`Partial::mask`): the window points before the written part of a roll record, and before and after the
@@ -320,18 +339,15 @@ impl FrameUpload {
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_lanes<B: crate::Bus>(
     bus: &mut B,
+    read: &DisplayRead,
     single: bool,
-    on: [bool; 2],
-    out: &mut [[Span; SPAN_COLS]; 2],
-    y: [ChanY; 2],
-    vectors: bool,
-    win: &crate::window::Window,
-    acq: &crate::acq::Acq,
-    part: crate::take::Partial,
     count: u16,
+    lanes: ChannelLanes,
     align: &mut Align,
     mut ets: Option<(&mut crate::hold::Hold, crate::hold::EtsRun)>,
 ) {
+    let DisplayRead { win, acq, part, vectors } = *read;
+    let ChannelLanes { on, out, y } = lanes;
     let n = win.win_len;
     let x1 = crate::window::COLS as u16 - 1;
     let style = Style::of(vectors, win.mode);
@@ -370,24 +386,17 @@ pub fn display_lanes<B: crate::Bus>(
         }
         let edge = align.edge.filter(|_| l == src);
         let x = &buf[lane][..count as usize];
-        let phase = lane_phase(x, win, acq, ratio, vectors, edge, &mut align.skip);
+        let phase = lane_phase(x, read, ratio, edge, &mut align.skip);
         // the columns outside the record move with the trace
         let (miss, tail) = part.mask_at(acq, win, phase.skip);
         let mut cs =
             ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, u32::from(n), miss).tail(tail);
         // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
         let from_bins = match ets.as_mut() {
-            Some((hold, run)) if u32::from(n) == crate::window::COLS => ets_lane(
-                &mut cs,
-                (x, fed),
-                phase,
-                edge,
-                win,
-                acq,
-                ratio,
-                vectors,
-                (hold, lane, run.gain[lane], (l == src).then_some(*run)),
-            ),
+            Some((hold, run)) if u32::from(n) == crate::window::COLS => {
+                let aligned = AlignedLane { lane, trigger: l == src, edge, x, fed, ratio, phase };
+                ets_lane(&mut cs, read, &aligned, hold, run)
+            }
             _ => false,
         };
         if !from_bins {
@@ -418,8 +427,24 @@ fn read_source<B: crate::Bus>(
     });
 }
 
+/// One lane of an aligned display read, as the ETS bins take it.
+struct AlignedLane<'a> {
+    lane: usize,
+    /// The trigger lane: its read decides about the feed of the record.
+    trigger: bool,
+    /// The trigger edge; None on the other lane.
+    edge: Option<trig_align::Edge>,
+    /// The source points as read.
+    x: &'a [i8],
+    /// First and end index in `x` of the samples of the record.
+    fed: (usize, usize),
+    /// Drawn points per source point.
+    ratio: u16,
+    phase: crate::hold::EtsPhase,
+}
+
 /// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the trigger lane's
-/// read (`run` Some) places the record's crossing (`trig_align::with_place`, the windowed-sinc search: an ETS read only)
+/// read places the record's crossing (`trig_align::with_place`, the windowed-sinc search: an ETS read only)
 /// when the lane has the trigger edge, then `Hold::ets_read` feeds the bins; true = the lane was drawn from the bin
 /// means into `cs` (`Hold::ets_points`), false = the caller draws the real-time trace. Not generic over the bus and
 /// never inlined: the fw's one display read (`display_lanes`, speed) carries only this call, and the ETS code
@@ -428,22 +453,21 @@ fn read_source<B: crate::Bus>(
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
 fn ets_lane(
     cs: &mut ColumnSpans<'_>,
-    (x, (from, to)): (&[i8], (usize, usize)),
-    phase: crate::hold::EtsPhase,
-    edge: Option<trig_align::Edge>,
-    win: &crate::window::Window,
-    acq: &crate::acq::Acq,
-    ratio: u16,
-    vectors: bool,
-    (hold, lane, gain, run): (&mut crate::hold::Hold, usize, i16, Option<crate::hold::EtsRun>),
+    read: &DisplayRead,
+    aligned: &AlignedLane,
+    hold: &mut crate::hold::Hold,
+    run: &crate::hold::EtsRun,
 ) -> bool {
-    let trig = match (run, edge) {
-        (Some(run), Some(e)) => {
-            Some((run, trig_align::with_place(phase, x, win, acq, ratio, e, vectors, gain)))
-        }
-        (Some(run), None) => Some((run, phase)),
-        (None, _) => None,
-    };
+    let DisplayRead { win, acq, vectors, .. } = *read;
+    let AlignedLane { lane, trigger, edge, x, fed: (from, to), ratio, phase } = *aligned;
+    let gain = run.gain[lane];
+    let trig = trigger.then(|| {
+        let placed = match edge {
+            Some(e) => trig_align::with_place(phase, x, win, acq, ratio, e, vectors, gain),
+            None => phase,
+        };
+        (*run, placed)
+    });
     hold.ets_read(lane, (&x[..to], from), ratio, gain, trig) && {
         hold.ets_points(lane, |v| cs.push(v));
         true
@@ -466,26 +490,24 @@ fn aligned_ratio(win: &crate::window::Window, count: u16) -> Option<u16> {
     }
 }
 
-/// The phase of one lane of an aligned read from its source points `x`, drawn in the trace style `vectors`. The trigger
+/// The phase of one lane of the aligned `read` from its source points `x`. The trigger
 /// lane (`edge` Some) finds the crossing and stores its skip; the other lane takes the stored one.
 #[inline(always)]
 fn lane_phase(
     x: &[i8],
-    win: &crate::window::Window,
-    acq: &crate::acq::Acq,
+    read: &DisplayRead,
     ratio: u16,
-    vectors: bool,
     edge: Option<trig_align::Edge>,
     skip: &mut Option<u16>,
 ) -> crate::hold::EtsPhase {
     match edge {
         Some(e) => {
-            let p = trig_align::phase_of(x, win, acq, ratio, e, vectors);
+            let p = trig_align::phase_of(x, read.win, read.acq, ratio, e, read.vectors);
             *skip = Some(p.skip);
             p
         }
         None => {
-            let skip = skip.unwrap_or(trig_align::nominal_skip(win, ratio));
+            let skip = skip.unwrap_or_else(|| trig_align::nominal_skip(read.win, ratio));
             crate::hold::EtsPhase { skip, place: skip, ok: false }
         }
     }
@@ -591,10 +613,8 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(
         Some(r) => {
             lane_phase(
                 &buf[(align.lane & 1) as usize][..count as usize],
-                win,
-                acq,
+                &DisplayRead { win, acq, part, vectors },
                 r,
-                vectors,
                 align.edge,
                 &mut align.skip,
             )
@@ -1296,15 +1316,10 @@ mod lane2_tests {
         let count = crate::window::take_pops(win);
         display_lanes(
             bus,
+            &DisplayRead { win, acq, part: Partial::Whole, vectors },
             acq.regs().single(),
-            acq.ch_on,
-            &mut out,
-            y,
-            vectors,
-            win,
-            acq,
-            Partial::Whole,
             count,
+            ChannelLanes { on: acq.ch_on, out: &mut out, y },
             align,
             None,
         );

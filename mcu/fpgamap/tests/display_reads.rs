@@ -7,7 +7,10 @@ use fpgamap::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
 use fpgamap::chan_math::{Lane, Math, Op, display_read};
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, Bus, addr};
-use fpgamap::spans::{EMPTY, SPAN_COLS, Span, display_lanes, display_math_at, display_math_piece};
+use fpgamap::spans::{
+    ChannelLanes, DisplayRead, EMPTY, SPAN_COLS, Span, display_lanes, display_math_at,
+    display_math_piece,
+};
 use fpgamap::take::Partial;
 use fpgamap::trig_align::{Align, Edge};
 use fpgamap::window::{self, ChanY, Mode, Place, Window};
@@ -89,15 +92,10 @@ fn draw_style(
     let mut out = [[OLD; SPAN_COLS]; 2];
     display_lanes(
         &mut b,
+        &DisplayRead { win, acq, part, vectors },
         at.single,
-        on,
-        &mut out,
-        [ChanY::default(); 2],
-        vectors,
-        win,
-        acq,
-        part,
         window::take_pops(win),
+        ChannelLanes { on, out: &mut out, y: [ChanY::default(); 2] },
         align,
         None,
     );
@@ -1291,15 +1289,10 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 let mut align = Align { edge: RISING, lane: 0, skip: None };
                 display_lanes(
                     &mut b,
+                    &DisplayRead { win: &win, acq: &a, part, vectors: true },
                     at.single,
-                    [true; 2],
-                    &mut out,
-                    [ChanY::default(); 2],
-                    true,
-                    &win,
-                    &a,
-                    part,
                     window::take_pops(&win),
+                    ChannelLanes { on: [true; 2], out: &mut out, y: [ChanY::default(); 2] },
                     &mut align,
                     Some((&mut hold, run)),
                 );

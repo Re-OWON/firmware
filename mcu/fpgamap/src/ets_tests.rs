@@ -92,15 +92,10 @@ impl Rec<'_> {
         let mut al = Align { edge: Some(EDGE), lane: trigger as u8, skip: None };
         display_lanes(
             &mut bus,
+            &DisplayRead { win: self.win, acq: self.acq, part: Partial::Whole, vectors: true },
             single,
-            self.acq.ch_on,
-            &mut out,
-            [ChanY::default(); 2],
-            true,
-            self.win,
-            self.acq,
-            Partial::Whole,
             count,
+            ChannelLanes { on: self.acq.ch_on, out: &mut out, y: [ChanY::default(); 2] },
             &mut al,
             ets,
         );
