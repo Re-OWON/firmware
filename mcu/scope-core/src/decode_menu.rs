@@ -352,7 +352,8 @@ pub const fn format(o: DecodeOptions) -> Format {
 pub fn config(o: DecodeOptions, sample_rate: u32) -> Config {
     Config {
         baud: baud(o),
-        bits: if DecodeItem::Bits.get(o) == 0 { Bits::Eight } else { Bits::Seven },
+        // a Modbus RTU byte always has 8 data bits; the word may still hold the UART's 7
+        bits: if DecodeItem::Bits.get(o) == 0 || protocol(o) == Protocol::Modbus { Bits::Eight } else { Bits::Seven },
         parity: match DecodeItem::Parity.get(o) {
             0 => Parity::None,
             1 => Parity::Even,

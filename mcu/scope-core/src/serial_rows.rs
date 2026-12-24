@@ -335,6 +335,16 @@ mod tests {
         }
     }
 
+    /// Modbus RTU bytes have 8 data bits, whatever the UART's Bits item holds (the word keeps it under Modbus).
+    #[test]
+    fn modbus_byte_has_eight_data_bits() {
+        let uart7 = DecodeItem::Parity.put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), 1), 1);
+        let r = serial_rows(menu::with_protocol(uart7, menu::Protocol::Modbus), 0xA7);
+        let uart8 = DecodeItem::Bits.put(uart7, 0);
+        assert_eq!(r.samples(), 11, "start, 8 data, parity, stop");
+        assert_eq!(r, serial_rows(uart8, 0xA7));
+    }
+
     #[test]
     fn every_menu_baud_rounds_under_a_quarter_bit() {
         let mut worst = 0.0f64;
