@@ -110,7 +110,10 @@ pub(crate) fn console_dispatch(
         match usb.console.feed(byte, &stat) {
             Action::None => {}
             Action::Reply(r) => a.out.say(r),
-            Action::Device(c) => console_device(a, c, hw, acq, ui, usb, files, power, t),
+            Action::Device(c) => {
+                let mut w = Work { acq, ui, usb, files, pending: a.pending };
+                console_device(a.out, c, hw, &mut w, power, t);
+            }
             Action::Probe(c) => console_probe(a.out, c, hw, ui, usb, a.pending),
             #[cfg(feature = "debug-cmds")]
             Action::Loop(c) => console_loop(a.out, c, acq, ui, diag),

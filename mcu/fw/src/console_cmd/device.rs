@@ -1,12 +1,11 @@
 //! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG, generator trim, backlight, keypad, battery (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::device` (plain values in, text pinned by the host tests there).
-use crate::console_cmd::Answer;
 use crate::console_cmd::flash::low_battery_reply;
 #[cfg(feature = "debug-deep")]
 use crate::display;
 use crate::pass::battery::{BatterySource, set_update_flag};
 use crate::pass::state::{
-    AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState,
+    AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
 };
 use crate::pass::timers::upgrade_state;
 use crate::{Hw, dmm_link, msc};
@@ -20,31 +19,17 @@ const REBOOT_DELAY_CYCLES: u32 = 6_000_000;
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_device(
-    answer: Answer<'_>,
+    out: &mut Line,
     cmd: DeviceCmd,
     hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    usb: &mut UsbState,
-    files: &mut FileState,
+    w: &mut Work<'_>,
     power: &mut PowerState,
     t: Pass,
 ) {
-    let Answer { out, pending } = answer;
     let Pass { now, ms } = t;
-    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
+    let Work { acq, ui, usb, files, pending } = w;
     match cmd {
-        DeviceCmd::Arm(armed) => {
-            console_arm(
-                out,
-                &mut usb.disk,
-                armed,
-                &mut kick,
-                BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force },
-            );
-            // the Upgrade box follows a console ARM / DISARM at once
-            ui.menu.set_inputs(ui.menu.inputs().with_upgrade(upgrade_state()));
-        }
+        DeviceCmd::Arm(armed) => arm_reply(out, hw, ui, usb, power.battery_force, armed),
         DeviceCmd::Reboot if usb.disk.busy() => {
             out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
         }
@@ -57,31 +42,7 @@ pub(super) fn console_device(
             out.say(reply::flag(reported_word(), word(0), word(3)));
         }
         #[cfg(feature = "debug-cmds")]
-        DeviceCmd::DmmRead => {
-            let d = &ui.dmm_ui;
-            let kept = dmm_link::RAW_KEEP.min(hw.dmm.frames as usize);
-            let mut raw: [(u32, &[u8]); dmm_link::RAW_KEEP] = [(0, &[]); dmm_link::RAW_KEEP];
-            for (k, slot) in raw.iter_mut().enumerate().take(kept) {
-                let i = (hw.dmm.frames as usize + dmm_link::RAW_KEEP - 1 - k) % dmm_link::RAW_KEEP;
-                *slot = (hw.dmm.raw_ms[i], &hw.dmm.raw[i][..usize::from(hw.dmm.raw_len[i])]);
-            }
-            out.say(reply::dmm(
-                &reply::DmmLink {
-                    open: hw.dmm.is_open(),
-                    power: hw.dmm.power(),
-                    link: link_name(d.link),
-                    busy: hw.dmm.busy(),
-                    bytes: hw.dmm.bytes,
-                    frames: hw.dmm.frames,
-                    start_answers: hw.dmm.start_answers,
-                    ms,
-                    rx_prio: hw.dmm.rx_prio(),
-                    rx_overrun: hw.dmm.rx_overrun(),
-                    tx_bytes: hw.dmm.tx_bytes,
-                },
-                &raw[..kept],
-            ));
-        }
+        DeviceCmd::DmmRead => dmm_read_reply(out, hw, ui, ms),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmUi => out.say(reply::dmm_ui(ui.dmm_ui.hold, ui.dmm_ui.note)),
         #[cfg(feature = "debug-cmds")]
@@ -97,21 +58,7 @@ pub(super) fn console_device(
             out.say(reply::uptime(hw.uptime.ms(), hw.reset_flags, crate::fault::debugger_seen()));
         }
         #[cfg(feature = "debug-cmds")]
-        DeviceCmd::Hang => match reply::hang_refusal(
-            crate::fault::debugger_attached(),
-            crate::fault::debugger_used(),
-        ) {
-            Some(refusal) => out.say(refusal),
-            None if usb.disk.busy() => {
-                out.say(console::reply_lit(console::lit!(
-                    b"ERR mass storage transfer in progress"
-                )));
-            }
-            None => {
-                pending.hang_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
-                out.say(reply::hang_started());
-            }
-        },
+        DeviceCmd::Hang => hang_reply(out, usb, pending, now),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::GenTrim(counts) => {
             files.saver.update(ms, |s| s.gen_zero = Some(counts)); // stored (debounced save)
@@ -159,27 +106,104 @@ pub(super) fn console_device(
             power.battery_force = f;
             out.say(reply::battery_force(f));
         }
-        DeviceCmd::Battery => out.say(reply::battery(
-            match hw.battery.as_ref().map_err(|e| *e).and_then(|adc| adc.read(&hw.gpiob)) {
-                Ok(r) => Ok(reply::Battery {
-                    mv: r.battery_mv,
-                    raw: r.battery_raw,
-                    vref: r.vrefint_raw,
-                    vref_min: r.vrefint_min,
-                    vref_max: r.vrefint_max,
-                    vdda_mv: r.vdda_mv,
-                    external_power: r.external_power,
-                }),
-                Err(e) => Err(match e {
-                    crate::adc::AdcError::Calibration => "Calibration",
-                    crate::adc::AdcError::Conversion => "Conversion",
-                    crate::adc::AdcError::Reference => "Reference",
-                }),
-            },
-        )),
+        DeviceCmd::Battery => battery_reply(out, hw),
         #[cfg(not(feature = "debug-deep"))]
         _ => {} // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
     }
+}
+
+/// `ARM` / `DISARM`: the update flag, then the Upgrade box follows at once.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn arm_reply(
+    out: &mut Line,
+    hw: &Hw,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    battery_force: Option<u32>,
+    armed: bool,
+) {
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
+    console_arm(
+        out,
+        &mut usb.disk,
+        armed,
+        &mut kick,
+        BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: battery_force },
+    );
+    // the Upgrade box follows a console ARM / DISARM at once
+    ui.menu.set_inputs(ui.menu.inputs().with_upgrade(upgrade_state()));
+}
+
+/// `DMM?`: the link state and the last raw frames.
+#[cfg(feature = "debug-cmds")]
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
+    let d = &ui.dmm_ui;
+    let kept = dmm_link::RAW_KEEP.min(hw.dmm.frames as usize);
+    let mut raw: [(u32, &[u8]); dmm_link::RAW_KEEP] = [(0, &[]); dmm_link::RAW_KEEP];
+    for (k, slot) in raw.iter_mut().enumerate().take(kept) {
+        let i = (hw.dmm.frames as usize + dmm_link::RAW_KEEP - 1 - k) % dmm_link::RAW_KEEP;
+        *slot = (hw.dmm.raw_ms[i], &hw.dmm.raw[i][..usize::from(hw.dmm.raw_len[i])]);
+    }
+    out.say(reply::dmm(
+        &reply::DmmLink {
+            open: hw.dmm.is_open(),
+            power: hw.dmm.power(),
+            link: link_name(d.link),
+            busy: hw.dmm.busy(),
+            bytes: hw.dmm.bytes,
+            frames: hw.dmm.frames,
+            start_answers: hw.dmm.start_answers,
+            ms,
+            rx_prio: hw.dmm.rx_prio(),
+            rx_overrun: hw.dmm.rx_overrun(),
+            tx_bytes: hw.dmm.tx_bytes,
+        },
+        &raw[..kept],
+    ));
+}
+
+/// `HANG`: the no-kick hang after the reply, unless a debugger is attached or a transfer runs.
+#[cfg(feature = "debug-cmds")]
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn hang_reply(out: &mut Line, usb: &UsbState, pending: &mut Pending, now: u32) {
+    match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
+        Some(refusal) => out.say(refusal),
+        None if usb.disk.busy() => {
+            out.say(console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")));
+        }
+        None => {
+            pending.hang_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
+            out.say(reply::hang_started());
+        }
+    }
+}
+
+/// `BATTERY?`: the ADC read of the battery.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn battery_reply(out: &mut Line, hw: &Hw) {
+    out.say(reply::battery(
+        match hw.battery.as_ref().map_err(|e| *e).and_then(|adc| adc.read(&hw.gpiob)) {
+            Ok(r) => Ok(reply::Battery {
+                mv: r.battery_mv,
+                raw: r.battery_raw,
+                vref: r.vrefint_raw,
+                vref_min: r.vrefint_min,
+                vref_max: r.vrefint_max,
+                vdda_mv: r.vdda_mv,
+                external_power: r.external_power,
+            }),
+            Err(e) => Err(match e {
+                crate::adc::AdcError::Calibration => "Calibration",
+                crate::adc::AdcError::Conversion => "Conversion",
+                crate::adc::AdcError::Reference => "Reference",
+            }),
+        },
+    ));
 }
 
 /// `GEN MOD?` = the settings; `GEN MOD <mode>..` sets them as an SCPI set does (the GenMod setters'
