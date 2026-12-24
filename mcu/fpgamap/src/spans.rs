@@ -1246,6 +1246,84 @@ mod lane2_tests {
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
     }
 
+    /// An INTERP window of `acq` with the Math op `op` on a lane at position `pos`: the window, the Math, the pops of
+    /// its read (the lead included) and the lead.
+    fn interp_math(op: scope_core::chan_math::Op, pos: i32) -> (Acq, Window, scope_core::chan_math::Math, u16, u16) {
+        use scope_core::chan_math::{display_read, Lane, Math};
+        let acq = Acq { tb: 0, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let win = Window::of(&acq);
+        assert!(win.interp_source().is_some(), "tb 0 is INTERP");
+        let lane = Lane { pos, vdiv_uv: 1_000_000 };
+        let math = Math::new(op, lane, lane);
+        let (read, lead) = display_read(&math, &win, &acq);
+        (acq, win, math, read.win_len, lead)
+    }
+
+    /// Math on an INTERP window aligns on the trigger lane: with two sines of different phase and the trigger on CH1,
+    /// then on CH2, the CH1 and CH2 lanes of `display_math_at` equal those of `display_lanes` with the same alignment
+    /// (a Math read that took the wrong lane draws a trace that jitters with the trigger channel).
+    #[test]
+    fn math_interp_lanes_align_on_the_trigger_lane() {
+        use scope_core::chan_math::Op;
+        let (acq, win, math, count, lead) = interp_math(Op::Add, 0);
+        assert_eq!(lead, 0, "Add has no filter lead");
+        let ti = trig_align::trig_index(&win, &acq) as f64;
+        // CH1 crosses zero 0.37 sample before the trigger sample, CH2 0.81 sample before it
+        let fifo2 = || fifo(false, move |ch, k| {
+            let early = if ch == 0 { 0.37 } else { 0.81 };
+            (60.0 * (2.0 * core::f64::consts::PI * (k as f64 - (ti - early)) / 12.5).sin()).round() as i32
+        });
+        let y = ChanY::default();
+        let edge = trig_align::Edge { level: 0, falling: false };
+        let mut skips = [None; 2];
+        for lane in [0u8, 1] {
+            let mut al = Align { edge: Some(edge), lane, skip: None };
+            let want = lanes(&mut fifo2(), &acq, &win, [y; 2], true, &mut al);
+            skips[lane as usize] = al.skip;
+            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+            let mut am = Align { edge: Some(edge), lane, skip: None };
+            display_math_at(&mut fifo2(), &mut out, (y, &mut l2), y, math, true, &win, &acq, Partial::Whole, count, &mut am).unwrap();
+            assert_eq!(am.skip, al.skip, "trigger lane {lane}: the same skip");
+            assert_eq!(out, want, "trigger lane {lane}: lanes of the Math read = the lanes of the plain read");
+        }
+        assert!(skips[0].is_some() && skips[1].is_some() && skips[0] != skips[1], "the lanes' skips differ: {skips:?}");
+    }
+
+    /// The low-pass Math trace of a constant source code 40 at position 20 is the ground-referenced 40 - 20 = 20 in
+    /// every drawn column (the filter runs on codes above the position and the drawn code is taken back to it).
+    #[test]
+    fn lpf_interp_trace_is_referenced_to_the_source_position() {
+        use scope_core::chan_math::Op;
+        for op in [Op::Lpf1, Op::Lpf2] {
+            let (acq, win, math, count, _) = interp_math(op, 20);
+            let mut bus = fifo(false, |_, _| 40);
+            let y = ChanY::default();
+            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+            display_math_at(&mut bus, &mut out, (y, &mut l2), y, math, false, &win, &acq, Partial::Whole, count, &mut Align::default()).unwrap();
+            let drawn = l2.iter().filter(|s| !s.is_empty()).count();
+            assert!(drawn >= SPAN_COLS - 2, "{op:?}: {drawn} columns drawn");
+            assert!(l2.iter().filter(|s| !s.is_empty()).all(|s| (s.top, s.bottom) == (20, 20)), "{op:?}: {l2:?}");
+        }
+    }
+
+    /// A cut record whose first written sample lies inside the filter's lead: the lead's unwritten samples are popped
+    /// and not filtered, the read pops exactly `count` words, and the constant trace is as without the cut.
+    #[test]
+    fn lpf_interp_cut_record_inside_the_lead_pops_the_count() {
+        use scope_core::chan_math::Op;
+        let (acq, win, math, count, lead) = interp_math(Op::Lpf1, 20);
+        assert!(lead >= 8, "lead {lead}");
+        let start = crate::window::take_window(&win).win_start - lead as i32;
+        let part = Partial::Cut { lo: start + lead as i32 / 2, hi: acq.depth.samples() as i32, triggered: true };
+        let mut bus = fifo(false, |_, _| 40);
+        let y = ChanY::default();
+        let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+        display_math_at(&mut bus, &mut out, (y, &mut l2), y, math, false, &win, &acq, part, count, &mut Align::default()).unwrap();
+        assert_eq!(bus.pops, count as usize);
+        assert!(l2.iter().filter(|s| !s.is_empty()).count() >= SPAN_COLS - 2);
+        assert!(l2.iter().filter(|s| !s.is_empty()).all(|s| (s.top, s.bottom) == (20, 20)), "{l2:?}");
+    }
+
     /// Sub-sample trigger alignment end to end: every INTERP setting of the setting matrix (timebase x depth x
     /// channels) draws a 2.5-sample rising edge (amplitude +-90 codes, level 0) through `display_lanes` at 24
     /// sub-sample phases of the crossing (the trigger sample = the first sample at or above the level, as the FPGA
