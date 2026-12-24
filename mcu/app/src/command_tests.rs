@@ -664,6 +664,67 @@ fn saved_record_loads_into_user_settings() {
     assert_ne!(*app.user(), back.current.setup, "the menu fields and the clamp changed the saved Setup");
 }
 
+/// The saved state after a restart: the record written and read, then the boot's `load_settings` and `App::new`.
+fn restarted(st: crate::command::SavedState) -> App {
+    use settings::{decode, encode, Saved, SlotOp};
+    use ui::menu::SETTINGS;
+    let saved = Saved::<SETTINGS> { current: st, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], gen: None, phase: None };
+    let defaults = UserSettings::new().values();
+    let mut sector = [0u8; fat::SECTOR];
+    encode(&saved, &SlotOp::Keep, false, 1, 0, &defaults, &mut sector);
+    let (_, back) = decode::<SETTINGS>(&sector, 0, &defaults).unwrap();
+    let mut u = UserSettings::new();
+    crate::command::load_settings(&mut u, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
+    App::new(back.current.setup, u)
+}
+
+/// A saved serial trigger comes back with its protocol: CAN ID 0x123 stays CAN ID 0x123.
+#[test]
+fn can_id_trigger_survives_a_restart() {
+    use fpgamap::decode_menu::{protocol, with_protocol, Protocol};
+    use ui::menu::Setting;
+    let mut u = UserSettings::new();
+    u.set_decode(with_protocol(u.decode(), Protocol::Can));
+    u.set(Setting::TriggerType, fpgamap::acq::TrigKind::Serial as u8);
+    for (s, digit) in [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 2), (Setting::TriggerDataLo, 3)] {
+        u.set(s, digit);
+    }
+    let before = App::new(Setup::default(), u);
+    let after = restarted(before.saved_state());
+    let q = after.user().trig_qual;
+    assert_eq!((protocol(q.serial_opts()), q.serial_value().id), (Protocol::Can, 0x123));
+    assert_eq!(q, before.user().trig_qual);
+}
+
+/// A record written before the decode options were in it loads as it did: every value, and the decode options in force stay
+/// (the power-on ones at the boot, the current ones at the recall of such a slot).
+#[test]
+fn record_without_decode_options_loads_unchanged() {
+    use fpgamap::decode_menu::{with_protocol, Protocol, DEFAULT};
+    use settings::{decode, encode, Saved, SlotOp, State};
+    use ui::menu::{appended_values, saved_form, Setting, SETTINGS};
+    const OLD: usize = Setting::DecodeLo as usize;
+    let mut menu: [u8; OLD] = UserSettings::new().values()[..OLD].try_into().unwrap();
+    menu[Setting::TriggerType as usize] = fpgamap::acq::TrigKind::Serial as u8;
+    menu[Setting::TriggerDataLo as usize] = 5;
+    let current = State { setup: Setup::default(), menu, measures: 1 };
+    let old = Saved::<OLD> { current, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], gen: None, phase: None };
+    let mut sector = [0u8; fat::SECTOR];
+    encode(&old, &SlotOp::Keep, false, 1, 0, &menu, &mut sector);
+    let (_, back) = decode::<SETTINGS>(&sector, 0, &appended_values()).expect("an old record is valid");
+    assert_eq!(back.current.menu[..OLD], menu);
+    for in_force in [DEFAULT, with_protocol(DEFAULT, Protocol::Can)] {
+        let mut u = UserSettings::new();
+        u.set_decode(in_force);
+        crate::command::load_settings(&mut u, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
+        assert_eq!((&u.values()[..OLD], u.decode()), (&menu[..], in_force));
+    }
+    // the running state equals the opened record in saved form: the first pass writes nothing
+    let mut booted = UserSettings::new();
+    crate::command::load_settings(&mut booted, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
+    assert_eq!(saved_form(booted.values()), saved_form(back.current.menu));
+}
+
 /// The run the fw drives per pass (fw keys.rs Self-cal item -> selfcal_begin, fw acq.rs pass_measure ->
 /// selfcal_measured, pass_tasks -> selfcal_step + selfcal_end). Unit::boot measures nothing, so each update is [None; 2].
 fn selfcal_running() -> (Unit, u32) {
