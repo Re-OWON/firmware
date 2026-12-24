@@ -4,19 +4,19 @@
 /// A level plateau: the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half's samples
 /// (Levels::finish). Ramp ~8 %, sine ~18 %, coherent 12.5 samples per period sine ~23 % = flat
 /// (extreme); square >= 50 % even with tilt / ringing.
-pub const PLATEAU: u32 = 3;
-pub const PLATEAU_CODES: usize = 2;
+const PLATEAU: u32 = 3;
+const PLATEAU_CODES: usize = 2;
 /// ... AND the cluster is >= PLATEAU_DENSITY x as dense (samples per code) as its whole half: a
 /// slope segment or a small signal whose half spans only a few codes fills them evenly (cluster =
 /// the half), so it is no plateau.
-pub const PLATEAU_DENSITY: u32 = 2;
+const PLATEAU_DENSITY: u32 = 2;
 /// One level: the record's mode +- LEVEL_NOISE_CODES holds all but < 1/32 of the samples (noise of
 /// a DC level).
-pub const LEVEL_NOISE_CODES: usize = 1;
+const LEVEL_NOISE_CODES: usize = 1;
 /// ... AND the whole record spans fewer codes than this: noise that passes the share rule has a
 /// sigma below 0.7 codes, so its extremes stay inside; samples farther out are narrow pulses, not
 /// noise.
-pub const LEVEL_SPAN_CODES: usize = 8;
+pub(crate) const LEVEL_SPAN_CODES: usize = 8;
 
 #[derive(Clone, Debug)]
 pub struct Levels {
@@ -38,23 +38,30 @@ pub fn code(pop: u16) -> i8 {
     pop as u8 as i8
 }
 
-/// A record sample as Timing reads it: 2 x its signed code (FIFO pops (u16) or the kept read-0
-/// codes (u8) of the one-read measure replay, without a u8 -> u16 stage copy).
+/// A record sample as Timing reads it: FIFO pops (u16) or the kept read-0 codes (u8) of the one-read
+/// measure replay, without a u8 -> u16 stage copy.
 pub trait Sample: Copy {
-    fn v2(self) -> i16;
+    /// The signed code.
+    fn code(self) -> i8;
+
+    /// 2 x the code: the decoders' and Timing's threshold unit.
+    #[inline(always)]
+    fn v2(self) -> i16 {
+        i16::from(self.code()) * 2
+    }
 }
 
 impl Sample for u16 {
     #[inline(always)]
-    fn v2(self) -> i16 {
-        i16::from(code(self)) * 2
+    fn code(self) -> i8 {
+        code(self)
     }
 }
 
 impl Sample for u8 {
     #[inline(always)]
-    fn v2(self) -> i16 {
-        i16::from(self as i8) * 2
+    fn code(self) -> i8 {
+        self as i8
     }
 }
 
