@@ -12,6 +12,8 @@ extern crate std;
 pub mod clock;
 pub mod fmc;
 pub mod gpio;
+#[cfg(feature = "test-support")]
+pub mod host;
 #[cfg(feature = "mass-storage")]
 pub mod msc;
 pub mod nor;

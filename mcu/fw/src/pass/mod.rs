@@ -17,13 +17,6 @@ pub(crate) mod battery;
     )
 )]
 pub(crate) mod boot;
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 pub(crate) mod dmm;
 pub(crate) mod files;
 #[cfg_attr(

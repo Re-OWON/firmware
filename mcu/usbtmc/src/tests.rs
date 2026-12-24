@@ -35,15 +35,26 @@ fn request(tag: u8, size: u32) -> Vec<u8> {
     w
 }
 
+/// The end of a run whose writes all fitted (`fitted`) or not.
+fn ended(fitted: bool) -> MessageRun {
+    if fitted { MessageRun::Complete } else { MessageRun::Overflowed }
+}
+
+/// A run that suspends after a write that must fit.
+fn held(written: Result<(), ()>) -> MessageRun {
+    written.unwrap();
+    MessageRun::Suspended
+}
+
 /// Device main loop for one message: echo-style "engine" (a message `Q<n>` answers n bytes 'a'.., else nothing).
 /// Runs through `respond` (the fw path); the begin_response/write/end_response path is covered by the -410 test.
 fn execute(t: &mut T) {
     t.respond(|msg, sink| {
         if let Some(n) = msg.strip_prefix(b"Q") {
             let n: usize = std::str::from_utf8(n).unwrap().trim().parse().unwrap();
-            Some((0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok()))
+            ended((0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok()))
         } else {
-            Some(true)
+            MessageRun::Complete
         }
     });
 }
@@ -435,7 +446,7 @@ fn read_status_byte() {
     assert_eq!(t.interrupt_packet(), None, "built after the message ran, not at the request");
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_INTERRUPT_IN_BUSY, "one request at a time");
-    t.respond(|_, sink| Some(sink.write(b"OWON,HDS307S\n").is_ok()));
+    t.respond(|_, sink| ended(sink.write(b"OWON,HDS307S\n").is_ok()));
     t.answer_status_byte(0x00, 0x10);
     assert_eq!(t.interrupt_packet(), Some([0x85, 0x10]), "MAV of the executed query");
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
@@ -449,7 +460,7 @@ fn read_status_byte() {
     t.control_in(READ_STATUS_BYTE, 7, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_SUCCESS);
     assert_eq!(t.interrupt_packet(), None);
-    t.respond(|_, _| Some(true));
+    t.respond(|_, _| MessageRun::Complete);
     t.answer_status_byte(0x04, 0x14);
     assert_eq!(t.interrupt_packet(), Some([0x87, 0x04]), "EAV, no MAV");
     t.interrupt_sent();
@@ -538,14 +549,14 @@ fn suspended_message_resumes() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q3", true));
     t.bulk_out(&request(2, 4096));
-    assert_eq!(t.respond(|_, sink| sink.write(b"ab").ok().and(None)), Some(false));
+    assert_eq!(t.respond(|_, sink| held(sink.write(b"ab"))), MessageStart::Started);
     let mut buf = [0u8; PACKET];
     assert_eq!(t.in_packet(&mut buf), None, "held while executing");
     assert!(!t.can_receive());
-    assert_eq!(t.respond(|_, _| panic!("a second start")), None);
+    assert_eq!(t.respond(|_, _| panic!("a second start")), MessageStart::Nothing);
     assert!(t.resume(|msg, sink| {
         assert_eq!(msg, b"Q3");
-        Some(sink.write(b"c").is_ok())
+        ended(sink.write(b"c").is_ok())
     }));
     assert!(t.can_receive());
     assert_eq!(read_transfer(&mut t).2, expected(3));
@@ -559,10 +570,10 @@ fn overflowed_reply_replaced_after_resume() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q3", true));
     t.bulk_out(&request(2, 4096));
-    assert_eq!(t.respond(|_, sink| sink.write(b"ab").ok().and(None)), Some(false));
+    assert_eq!(t.respond(|_, sink| held(sink.write(b"ab"))), MessageStart::Started);
     assert!(t.resume(|_, sink| {
         sink.clear();
-        Some(sink.write(b"\n").is_ok())
+        ended(sink.write(b"\n").is_ok())
     }));
     assert_eq!(read_transfer(&mut t).2, b"\n".to_vec());
     assert!(!t.take_unterminated());
@@ -573,7 +584,7 @@ fn overflowed_reply_replaced_after_resume() {
 fn clear_drops_suspended_message() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q3", true));
-    assert_eq!(t.respond(|_, _| None), Some(false));
+    assert_eq!(t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
     let mut c = [0u8; 24];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(!t.resume(|_, _| panic!("cleared")));
@@ -589,7 +600,7 @@ const URB: usize = 4096;
 fn execute_any<const I: usize, const O: usize>(t: &mut Tmc<I, O>) {
     t.respond(|msg, sink| {
         let n: usize = std::str::from_utf8(&msg[1..]).unwrap().trim().parse().unwrap();
-        Some((0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok()))
+        ended((0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok()))
     });
 }
 
@@ -781,15 +792,15 @@ fn flushed_response_streams_past_the_output_buffer() {
     send(&mut t, out_transfer(1, b"Q700", true));
     let byte = |i: usize| b'a' + (i % 26) as u8;
     let mut written = 0;
-    // one run: write until the buffer is full, then suspend (None) or end (Some(true))
+    // one run: write until the buffer is full, then suspend or end
     let run = |sink: &mut Sink<'_>, written: &mut usize| {
         while *written < LEN && sink.room() > 0 {
             sink.write(&[byte(*written)]).unwrap();
             *written += 1;
         }
-        (*written == LEN).then_some(true)
+        if *written == LEN { MessageRun::Complete } else { MessageRun::Suspended }
     };
-    assert_eq!(t.respond(|_, sink| run(sink, &mut written)), Some(false));
+    assert_eq!(t.respond(|_, sink| run(sink, &mut written)), MessageStart::Started);
     let mut data = Vec::new();
     let mut tag = 1u8;
     let mut transfers = 0;
@@ -831,10 +842,7 @@ fn flushed_response_streams_past_the_output_buffer() {
     assert!(!t.message_available());
     // an overflow after a flush drops only the unsent part (the glue then writes its empty line)
     send(&mut t, out_transfer(1, b"Q0", true));
-    t.respond(|_, sink| {
-        sink.write(&[b'x'; 300]).unwrap();
-        None
-    });
+    t.respond(|_, sink| held(sink.write(&[b'x'; 300])));
     t.flush();
     let (d, eom) = linux_read(&mut t, 3, 4096).unwrap();
     assert_eq!((d.len(), eom), (300, false));
@@ -842,7 +850,7 @@ fn flushed_response_streams_past_the_output_buffer() {
         sink.write(&[b'y'; 10]).unwrap();
         sink.clear();
         sink.write(b"\n").unwrap();
-        Some(true)
+        MessageRun::Complete
     }));
     let (d, eom) = linux_read(&mut t, 4, 4096).unwrap();
     assert_eq!((d, eom), (b"\n".to_vec(), true));
@@ -889,23 +897,23 @@ impl FwGlue {
         self.row.repeat(self.rows)
     }
 
-    /// `decode_data_q`: Some(true) = page done; None = suspended on a full buffer (`Need::Room`).
+    /// `decode_data_q`: complete = page done; suspended on a full buffer (`Need::Room`).
     fn run(
         row: &[u8],
         rows: usize,
         written: &mut usize,
         drain: &mut bool,
         sink: &mut Sink<'_>,
-    ) -> Option<bool> {
+    ) -> MessageRun {
         while *written < rows {
             if sink.room() < row.len() {
                 *drain = true;
-                return None;
+                return MessageRun::Suspended;
             }
             sink.write(row).unwrap();
             *written += 1;
         }
-        Some(true)
+        MessageRun::Complete
     }
 
     fn decode_start(&mut self) {
@@ -925,18 +933,18 @@ impl FwGlue {
             self.busy = false;
             self.draining = false;
         }
-        let interrupted = if self.busy {
-            None
+        let start = if self.busy {
+            MessageStart::Nothing
         } else {
             let (row, rows, written, drain) =
                 (&self.row, self.rows, &mut self.written, &mut self.drain_flag);
             *written = 0;
             self.t.respond(|_, sink| Self::run(row, rows, written, drain, sink))
         };
-        if interrupted.is_some() {
+        if start != MessageStart::Nothing {
             self.busy = self.drain_flag;
         }
-        if interrupted == Some(true) {
+        if start == MessageStart::DroppedUnread {
             self.errors.push(-410);
         }
         let mut buf = [0u8; PACKET];
@@ -1071,13 +1079,7 @@ fn abort_bulk_in_drops_the_flushing_message() {
 fn abort_bulk_in_drops_a_suspended_message() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q3", true));
-    assert_eq!(
-        t.respond(|_, sink| {
-            sink.write(b"abc").unwrap();
-            None
-        }),
-        Some(false)
-    );
+    assert_eq!(t.respond(|_, sink| held(sink.write(b"abc"))), MessageStart::Started);
     t.bulk_out(&request(2, 4096));
     let mut c = [0u8; 24];
     t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
@@ -1094,7 +1096,7 @@ fn abort_bulk_in_drops_a_suspended_message() {
 fn clear_drops_the_command_waiting_in_bulk_out() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q3", true));
-    assert_eq!(t.respond(|_, _| None), Some(false));
+    assert_eq!(t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
     assert!(!t.can_receive(), "suspended: the glue leaves Bulk-OUT unread");
     let mut c = [0u8; 24];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);

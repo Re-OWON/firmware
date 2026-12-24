@@ -60,6 +60,30 @@ pub enum OutResult {
     Stall,
 }
 
+/// How one run of a message ended (the closure of `Tmc::respond` and `Tmc::resume`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageRun {
+    /// The message ended, its response goes out.
+    Complete,
+    /// The message ended, its response did not fit: the unsent part is dropped (the fw glue
+    /// instead replaces an overflowed reply through `Sink::clear` and reports `Complete`).
+    Overflowed,
+    /// The message continues in a later main-loop pass through `Tmc::resume`; the host's request
+    /// waits and Bulk-OUT NAKs meanwhile.
+    Suspended,
+}
+
+/// What `Tmc::respond` found to start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageStart {
+    /// No message waits, or one still executes.
+    Nothing,
+    /// The message ran.
+    Started,
+    /// The message ran and an unread response was dropped before it (the glue queues -410).
+    DroppedUnread,
+}
+
 /// An assembling DEV_DEP_MSG_OUT transfer.
 #[derive(Clone, Copy)]
 struct Rx {
@@ -313,26 +337,20 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.out_sent == self.out_len && self.tx.is_none() && !self.zlp_due
     }
 
-    /// Executes the waiting message (no copy of the message): `f` gets the message and the response sink and returns
-    /// Some(complete) when the message ended (false = partial response dropped; the fw glue replaces an overflowed
-    /// reply itself via Sink::clear) or None when it continues in a later main-loop pass via `resume` (the request
-    /// waits, Bulk-OUT NAKs meanwhile).
-    /// None = no message to start (none, or one still executing); Some(true) = an unread response was dropped (-410).
-    pub fn respond(
-        &mut self,
-        f: impl FnOnce(&[u8], &mut Sink<'_>) -> Option<bool>,
-    ) -> Option<bool> {
+    /// Executes the waiting message (no copy of the message): `f` gets the message and the response
+    /// sink and says how the run ended.
+    pub fn respond(&mut self, f: impl FnOnce(&[u8], &mut Sink<'_>) -> MessageRun) -> MessageStart {
         if !self.message_ready || self.overrun || self.executing {
-            return None;
+            return MessageStart::Nothing;
         }
         let unread = self.begin_response() | core::mem::take(&mut self.interrupted);
         self.resume(f);
-        Some(unread)
+        if unread { MessageStart::DroppedUnread } else { MessageStart::Started }
     }
 
     /// Continues the executing message (same contract as `respond`'s `f`). False = none executing (a device clear or
     /// USB reset dropped it: the glue drops the engine's suspension).
-    pub fn resume(&mut self, f: impl FnOnce(&[u8], &mut Sink<'_>) -> Option<bool>) -> bool {
+    pub fn resume(&mut self, f: impl FnOnce(&[u8], &mut Sink<'_>) -> MessageRun) -> bool {
         if !self.executing || !self.message_ready {
             return false;
         }
@@ -344,11 +362,14 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             self.out_sent = 0;
         }
         let start = self.out_sent + self.tx.map_or(0, |t| t.n); // a running transfer's bytes are sent already
-        if let Some(complete) = f(
+        let run = f(
             &self.input[..self.input_len],
             &mut Sink { output: &mut self.output, len: &mut self.out_len, start },
-        ) {
-            self.end_response(complete);
+        );
+        match run {
+            MessageRun::Complete => self.end_response(true),
+            MessageRun::Overflowed => self.end_response(false),
+            MessageRun::Suspended => {}
         }
         true
     }
