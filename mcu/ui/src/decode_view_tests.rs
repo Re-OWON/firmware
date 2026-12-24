@@ -9,6 +9,7 @@ use crate::menu_harness::Menu; // the menu + its choices (the fw: Menu + App::se
 use crate::{Code, palette};
 use fpgamap::decode_job::Idle;
 use fpgamap::decode_menu::{self, DecodeItem};
+use fpgamap::decode_text;
 use fpgamap::decode_uart::{Entry, Fault};
 
 /// 1 sample per column from sample 0 (column = COL_MIN + sample).
@@ -642,6 +643,6 @@ fn label_stays_readable_over_a_box_at_the_left_edge() {
 
 fn decode_menu_label(m: &Menu) -> std::string::String {
     let mut t = crate::text::Text24::new();
-    let _ = decode_menu::label(&mut t, m.decode());
+    let _ = decode_text::label(&mut t, m.decode());
     std::string::String::from(t.as_str())
 }

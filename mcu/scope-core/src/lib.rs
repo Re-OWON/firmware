@@ -38,6 +38,7 @@ mod decode_options_tests;
 pub mod decode_patterns;
 pub mod decode_spi;
 pub mod decode_table;
+pub mod decode_text;
 /// UART decode of a held record: pure, chunked input, into the job's 64-entry list.
 pub mod decode_uart;
 pub mod fe;

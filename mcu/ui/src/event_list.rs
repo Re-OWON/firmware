@@ -10,7 +10,7 @@
 //! refused the rate (`Idle::Rate`: under 3 samples per bit).
 //!
 //! Columns: "#" the entry number from 1, Time from the trigger (text::eng, ps base), Type (`Kind::name`),
-//! Data (decode_menu::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
+//! Data (decode_text::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::Text24;
@@ -19,6 +19,7 @@ use fpgamap::decode_job::Page;
 use fpgamap::decode_list::{Fault, MAX_ENTRIES};
 use fpgamap::decode_menu::{self, DecodeOptions};
 use fpgamap::decode_table::{self, Cursor};
+use fpgamap::decode_text;
 
 /// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
 pub const ROWS: usize = 8;
@@ -164,7 +165,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
         text(f, t.as_str(), X_TIME, y + BASE, ink);
         text(f, e.kind.name(), X_TYPE, y + BASE, ink);
         let mut t = Text24::new();
-        let _ = decode_menu::entry_text(&mut t, e, fmt);
+        let _ = decode_text::entry_text(&mut t, e, fmt);
         text(f, fit(t.as_str(), X_ERR - 4 - X_DATA), X_DATA, y + BASE, ink);
         text(f, e.fault.name(), X_ERR, y + BASE, ink);
     }
