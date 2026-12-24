@@ -48,7 +48,7 @@ pub struct Bar {
 }
 
 impl Bar {
-    /// The page marker "p/n": the Page cell's valueof slot 3.
+    /// The page marker "p/n": the Page cell's value of slot 3.
     pub fn page(&self) -> Option<String> {
         let s = self.slots.get(3)?;
         s.titles.iter().chain(s.values.iter()).find(|t| is_page(t)).cloned()
