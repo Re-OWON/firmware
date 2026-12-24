@@ -3,7 +3,7 @@
 
 use crate::draw::{outline, rect, text, text_width, Area};
 use crate::menu::slow_str;
-use crate::{stock, Code, Frame, WIDTH};
+use crate::{palette, Code, Frame, WIDTH};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -23,7 +23,7 @@ fn centred(f: &mut Frame, s: &str, y: i32, c: Code) {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn draw(f: &mut Frame, page: Page) {
-    rect(f, Area { x0: 0, x1: WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 }, stock::PANEL);
+    rect(f, Area { x0: 0, x1: WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 }, palette::PANEL);
     let (title, percent) = match page {
         Page::CheckFile(percent) => (slow_str!("Checking the update file"), percent),
         Page::WriteSpare(percent) => (slow_str!("Writing the FPGA image, part 1 of 2"), percent),
@@ -34,9 +34,9 @@ pub fn draw(f: &mut Frame, page: Page) {
     outline(f, BAR, Code::WHITE);
     let filled = (BAR.x1 - BAR.x0 - 3) * percent.min(100) as i32 / 100;
     if filled > 0 {
-        rect(f, Area { x0: BAR.x0 + 2, x1: BAR.x0 + 1 + filled, y0: BAR.y0 + 2, y1: BAR.y1 - 2 }, stock::GREEN);
+        rect(f, Area { x0: BAR.x0 + 2, x1: BAR.x0 + 1 + filled, y0: BAR.y0 + 2, y1: BAR.y1 - 2 }, palette::GREEN);
     }
-    centred(f, slow_str!("Do not switch off, leave the charger in"), 155, stock::RED);
+    centred(f, slow_str!("Do not switch off, leave the charger in"), 155, palette::RED);
 }
 
 #[cfg(test)]
@@ -49,10 +49,10 @@ mod tests {
             let f = crate::tests::image(|b| draw(b, page));
             for y in 0..crate::HEIGHT {
                 for x in [0, WIDTH - 1] {
-                    assert_eq!(f.get(x, y), stock::PANEL, "{page:?} reaches the edge at {y}");
+                    assert_eq!(f.get(x, y), palette::PANEL, "{page:?} reaches the edge at {y}");
                 }
             }
-            (0..WIDTH).filter(|&x| f.get(x, 124) == stock::GREEN).count()
+            (0..WIDTH).filter(|&x| f.get(x, 124) == palette::GREEN).count()
         };
         assert_eq!([0, 50, 100, 200].map(|p| green(Page::WriteMain(p))), [0, 98, 196, 196]);
         assert_eq!([Page::CheckFile(50), Page::WriteSpare(50), Page::Done].map(green), [98, 98, 0]);

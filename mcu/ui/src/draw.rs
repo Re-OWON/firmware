@@ -105,7 +105,7 @@ pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c
 #[cfg(test)]
 mod fresh_view_tests {
     use super::*;
-    use crate::{stock, Image};
+    use crate::{palette, Image};
 
     /// Columns `x0..=x1` of rows `y0..=y1` holding `c`: (first, last), None = no such pixel.
     fn ink_span(img: &Image, c: Code, x0: i32, x1: i32, y0: i32, y1: i32) -> Option<(i32, i32)> {
@@ -131,12 +131,12 @@ mod fresh_view_tests {
 
     #[test]
     fn slot_cell_fills_the_slot_and_ends_the_value_there() {
-        let img = crate::tests::image(|f| slot_cell(f, "F:1.000kHz", 20, 110, 100, stock::CH1, stock::PANEL));
-        only_inside(&img, stock::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
-        only_inside(&img, stock::PANEL, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
+        let img = crate::tests::image(|f| slot_cell(f, "F:1.000kHz", 20, 110, 100, palette::CH1, palette::PANEL));
+        only_inside(&img, palette::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
+        only_inside(&img, palette::PANEL, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
         assert!((100..=111).all(|y| img.get(20, y) != Code::KEY && img.get(109, y) != Code::KEY), "slot filled end to end");
-        ends_at_slot_end(&img, stock::CH1, 20, 110, 100, 111, "value");
-        let (first, _) = ink_span(&img, stock::CH1, 20, 109, 100, 111).unwrap();
+        ends_at_slot_end(&img, palette::CH1, 20, 110, 100, 111, "value");
+        let (first, _) = ink_span(&img, palette::CH1, 20, 109, 100, 111).unwrap();
         assert!(first <= 21, "label at the slot start: {first}");
     }
 
@@ -154,10 +154,10 @@ mod fresh_view_tests {
         // On: three lines ending at row 200
         let img = crate::tests::image(|f| mv::draw(f, &v, 200));
         let top = 201 - 3 * CELL_H;
-        only_inside(&img, stock::CH2, Area { x0, x1: x0 + mv::LINE_SLOT_W - 1, y0: top, y1: 200 }, "On");
+        only_inside(&img, palette::CH2, Area { x0, x1: x0 + mv::LINE_SLOT_W - 1, y0: top, y1: 200 }, "On");
         for i in 0..3 {
             let y = top + CELL_H * i;
-            ends_at_slot_end(&img, stock::CH2, x0, x0 + mv::LINE_SLOT_W, y, y + CELL_H - 1, "On line");
+            ends_at_slot_end(&img, palette::CH2, x0, x0 + mv::LINE_SLOT_W, y, y + CELL_H - 1, "On line");
         }
         // Stats: line 2 of each type has three cells (avg / min / max)
         let img = crate::tests::image(|f| mv::draw_stats(f, &v, &st, 200));
@@ -166,7 +166,7 @@ mod fresh_view_tests {
             let y = top + 2 * CELL_H * i + CELL_H;
             for col in mv::STAT_COLS {
                 let x = x0 + col;
-                ends_at_slot_end(&img, stock::CH2, x, x + mv::STAT_SLOT_W, y, y + CELL_H - 1, "Stats cell");
+                ends_at_slot_end(&img, palette::CH2, x, x + mv::STAT_SLOT_W, y, y + CELL_H - 1, "Stats cell");
             }
         }
         // All: two columns of six
@@ -174,7 +174,7 @@ mod fresh_view_tests {
         let top = 201 - 6 * CELL_H;
         for k in 0..12 {
             let (x, y) = (x0 + mv::ALL_COL2 * (k / 6), top + CELL_H * (k % 6));
-            ends_at_slot_end(&img, stock::CH2, x, x + mv::LINE_SLOT_W, y, y + CELL_H - 1, "All line");
+            ends_at_slot_end(&img, palette::CH2, x, x + mv::LINE_SLOT_W, y, y + CELL_H - 1, "All line");
         }
     }
 
@@ -211,7 +211,7 @@ mod fresh_view_tests {
         for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")] {
             ends_at_slot_end(&img, Code::WHITE, KEY_AREA.x0 + 120, right, y0, y0 + CELL_H - 1, what);
         }
-        only_inside(&img, stock::PANEL, Area { x0: KEY_AREA.x0, x1: right + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 }, "label panels");
+        only_inside(&img, palette::PANEL, Area { x0: KEY_AREA.x0, x1: right + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 }, "label panels");
     }
 
     #[test]
@@ -234,7 +234,7 @@ mod fresh_view_tests {
     fn selfcal_and_mismatch_panels_keep_their_ink_inside() {
         let img = crate::tests::image(|f| crate::menu::selfcal_panel(f, true));
         let p = crate::menu::PANEL_AREA;
-        for c in [Code::WHITE, stock::GREEN, crate::look::TEXT_DIM] {
+        for c in [Code::WHITE, palette::GREEN, crate::look::TEXT_DIM] {
             only_inside(&img, c, p, "selfcal");
             assert!(ink_span(&img, c, p.x0 + 1, p.x1 - 1, p.y0 + 1, p.y1 - 1).is_some(), "selfcal text drawn");
         }

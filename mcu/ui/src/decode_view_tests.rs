@@ -6,7 +6,7 @@ use crate::decode_view::*;
 use crate::draw::Area;
 use crate::menu::{Event, Key};
 use crate::menu_harness::Menu; // the menu + its choices (the fw: Menu + App::settings)
-use crate::{stock, Code};
+use crate::{palette, Code};
 use fpgamap::decode_job::Idle;
 use fpgamap::decode_menu::{self, DecodeItem};
 use fpgamap::decode_uart::{Entry, Fault};
@@ -175,7 +175,7 @@ fn render_per_format_boxes_text_and_errors() {
         let img = render(&m, &es, PX1);
         for (e, good) in es.iter().zip([true, true, false, false]) {
             let (x0, x1) = (COL_MIN + e.start as i32, COL_MIN + e.end() as i32);
-            let want = if good { stock::MAGENTA } else { stock::RED };
+            let want = if good { palette::MAGENTA } else { palette::RED };
             let at = |x: i32, dy: i32| img.get(x as usize, (ROW_TOP + dy) as usize);
             assert_eq!(at((x0 + x1) / 2, 0), want, "fmt {fmt}: top line of the box at {x0}");
             assert_eq!(at((x0 + x1) / 2, 13), want, "bottom line");
@@ -190,7 +190,7 @@ fn render_per_format_boxes_text_and_errors() {
         // 0x0A = "." in Ascii: FONT_6X12's dot has 4 pixels, FACE_S's 1
         let dot_ink = 0;
         assert!(count(&img, inside(&es[1]), Code::WHITE) > dot_ink, "fmt {fmt}: text of 0x0A");
-        assert!(count(&img, inside(&es[2]), stock::RED) > 8 && count(&img, inside(&es[3]), stock::RED) > 8, "fmt {fmt}: red text");
+        assert!(count(&img, inside(&es[2]), palette::RED) > 8 && count(&img, inside(&es[3]), palette::RED) > 8, "fmt {fmt}: red text");
         assert_eq!(count(&img, inside(&es[2]), Code::WHITE) + count(&img, inside(&es[3]), Code::WHITE), 0, "fmt {fmt}: error box has no white");
         texts.push((pixels(&img, inside(&es[0])), pixels(&img, inside(&es[1]))));
     }
@@ -210,20 +210,20 @@ fn narrow_box_is_a_bar_without_text_and_the_window_clips() {
     // a 1-sample span is widened to 3 columns, a solid bar, no text
     let img = render(&m, &[entry(150, 150, 0x41, Fault::None)], PX1);
     let bar = Area { x0: COL_MIN + 150, x1: COL_MIN + 152, y0: ROW_TOP, y1: ROW_BOTTOM };
-    assert_eq!(count(&img, bar, stock::MAGENTA), 3 * 14);
+    assert_eq!(count(&img, bar, palette::MAGENTA), 3 * 14);
     assert_eq!(count(&img, Area { x0: COL_MIN + 140, x1: COL_MIN + 170, ..ROW }, Code::WHITE), 0);
     // 2 window samples per column (entry samples count from the window's first, scope-core decode_job)
     let es = [entry(0, 300, 2, Fault::None), entry(8000, 8100, 3, Fault::None)];
     let img = render(&m, &es, 512);
     // the first starts at the window's first sample = the first plot column (behind the label panel), ends at COL_MIN + 150
-    assert_eq!(img.get(COL_MIN as usize + 100, ROW_TOP as usize), stock::MAGENTA, "crossing box");
-    assert_eq!(img.get(COL_MIN as usize + 150, ROW_TOP as usize + 6), stock::MAGENTA, "its right side");
+    assert_eq!(img.get(COL_MIN as usize + 100, ROW_TOP as usize), palette::MAGENTA, "crossing box");
+    assert_eq!(img.get(COL_MIN as usize + 150, ROW_TOP as usize + 6), palette::MAGENTA, "its right side");
     // after the window: no box (all magenta of the row lies within the first box)
-    assert_eq!(count(&img, Area { x0: COL_MIN + 152, x1: 319, ..ROW }, stock::MAGENTA), 0);
-    assert_eq!(count(&img, Area { x0: 0, x1: COL_MIN - 1, ..ROW }, stock::MAGENTA), 0);
+    assert_eq!(count(&img, Area { x0: COL_MIN + 152, x1: 319, ..ROW }, palette::MAGENTA), 0);
+    assert_eq!(count(&img, Area { x0: 0, x1: COL_MIN - 1, ..ROW }, palette::MAGENTA), 0);
     let img = render(&m, &[entry(280, 400, 4, Fault::None)], PX1);
-    assert_eq!(img.get(COL_MAX as usize, ROW_TOP as usize + 6), stock::MAGENTA, "clipped at the last plot column");
-    assert_eq!(count(&img, Area { x0: COL_MAX + 1, x1: 319, ..ROW }, stock::MAGENTA), 0);
+    assert_eq!(img.get(COL_MAX as usize, ROW_TOP as usize + 6), palette::MAGENTA, "clipped at the last plot column");
+    assert_eq!(count(&img, Area { x0: COL_MAX + 1, x1: 319, ..ROW }, palette::MAGENTA), 0);
 }
 
 /// The bus row is not drawn while any menu is open, and is back when the menu closes.
@@ -231,7 +231,7 @@ fn narrow_box_is_a_bar_without_text_and_the_window_clips() {
 fn not_drawn_while_a_menu_is_open() {
     let es = [entry(100, 140, 0x41, Fault::None)];
     let m = decoded(0);
-    assert!(count(&render(&m, &es, PX1), ROW, stock::MAGENTA) > 20);
+    assert!(count(&render(&m, &es, PX1), ROW, palette::MAGENTA) > 20);
     for k in [Key::Measure, Key::Trigger, Key::Hor, Key::Ch1, Key::Save] {
         let mut open = decoded(0);
         press(&mut open, &[k]);
@@ -239,7 +239,7 @@ fn not_drawn_while_a_menu_is_open() {
         assert_eq!(count(&render(&open, &es, PX1), ROW, Code::KEY), 320 * 14, "{k:?}: bus row absent with the menu open");
         press(&mut open, &[Key::Return, Key::Return]);
         assert!(!open.is_open());
-        assert!(count(&render(&open, &es, PX1), ROW, stock::MAGENTA) > 20, "{k:?}: back after Return");
+        assert!(count(&render(&open, &es, PX1), ROW, palette::MAGENTA) > 20, "{k:?}: back after Return");
     }
     // inside Decode itself (the menu where the user turns it on) the row is absent as well
     let mut m = Menu::new();
@@ -253,25 +253,25 @@ fn not_drawn_while_a_menu_is_open() {
 fn idle_reason_text_after_the_label() {
     let m = decoded(0);
     let after = Area { x0: COL_MIN + 15 * 6, ..ROW };
-    assert_eq!(count(&render(&m, &[], PX1), ROW, stock::ORANGE), 0, "no verdict: no text");
+    assert_eq!(count(&render(&m, &[], PX1), ROW, palette::ORANGE), 0, "no verdict: no text");
     let peak = render_idle(&m, &[], Some(Idle::Peak), PX1);
-    assert!(count(&peak, after, stock::ORANGE) > 40, "PEAK: reason text drawn");
-    assert_eq!(count(&peak, Area { x1: COL_MIN + 13 * 6, ..ROW }, stock::ORANGE), 0, "the label is not overdrawn");
+    assert!(count(&peak, after, palette::ORANGE) > 40, "PEAK: reason text drawn");
+    assert_eq!(count(&peak, Area { x1: COL_MIN + 13 * 6, ..ROW }, palette::ORANGE), 0, "the label is not overdrawn");
     assert_eq!(idle_text(Some(Idle::Peak)), Some("Sample mode only"));
     assert_eq!(idle_text(Some(Idle::Rate)), Some("Timebase too slow"));
-    assert!(count(&render_idle(&m, &[], Some(Idle::Rate), PX1), after, stock::ORANGE) > 40, "Rate: reason text drawn");
+    assert!(count(&render_idle(&m, &[], Some(Idle::Rate), PX1), after, palette::ORANGE) > 40, "Rate: reason text drawn");
     // each reason is its own text
     let (a, b, c, d) = (idle_text(Some(Idle::Peak)), idle_text(Some(Idle::InputOff)), idle_text(Some(Idle::NoSetup)), idle_text(Some(Idle::Rate)));
     assert!([a, b, c, d].iter().all(|t| t.is_some()) && a != b && b != c && a != c && a != d && b != d && c != d);
     for w in [Idle::InputOff, Idle::NoSetup] {
-        assert!(count(&render_idle(&m, &[], Some(w), PX1), after, stock::ORANGE) > 40, "{w:?}");
+        assert!(count(&render_idle(&m, &[], Some(w), PX1), after, palette::ORANGE) > 40, "{w:?}");
     }
     // the text fits the row: right end inside the trace area
     for t in [a, b, c, d] {
         assert!(COL_MIN + 1 + 6 * (13 + 2 + t.unwrap().len() as i32) <= COL_MAX, "{t:?}");
     }
     for w in [Idle::LoopHold, Idle::Off] {
-        assert_eq!(count(&render_idle(&m, &[], Some(w), PX1), ROW, stock::ORANGE), 0, "{w:?}: no text");
+        assert_eq!(count(&render_idle(&m, &[], Some(w), PX1), ROW, palette::ORANGE), 0, "{w:?}: no text");
     }
     // a menu open hides the row, the reason with it
     let mut open = decoded(0);
@@ -393,12 +393,12 @@ fn render_per_protocol_label_and_entries() {
         e(Kind::Stop, 230, 230, 0, Fault::None),
     ];
     let img = render(&i2c, &es, PX1);
-    assert_eq!(img.get(mid(&es[1]), ROW_TOP as usize), stock::MAGENTA, "address box");
-    assert_eq!(img.get(mid(&es[2]), ROW_TOP as usize), stock::RED, "NAK box is red");
+    assert_eq!(img.get(mid(&es[1]), ROW_TOP as usize), palette::MAGENTA, "address box");
+    assert_eq!(img.get(mid(&es[2]), ROW_TOP as usize), palette::RED, "NAK box is red");
     assert!(count(&img, inside(&es[1]), Code::WHITE) > 15, "address text");
-    assert!(count(&img, inside(&es[2]), stock::RED) > 15 && count(&img, inside(&es[2]), Code::WHITE) == 0, "red data text");
-    assert_eq!(count(&img, Area { x0: COL_MIN + 100, x1: COL_MIN + 102, ..ROW }, stock::MAGENTA), 3 * 14, "START bar");
-    assert_eq!(count(&img, Area { x0: COL_MIN + 230, x1: COL_MIN + 232, ..ROW }, stock::MAGENTA), 3 * 14, "STOP bar");
+    assert!(count(&img, inside(&es[2]), palette::RED) > 15 && count(&img, inside(&es[2]), Code::WHITE) == 0, "red data text");
+    assert_eq!(count(&img, Area { x0: COL_MIN + 100, x1: COL_MIN + 102, ..ROW }, palette::MAGENTA), 3 * 14, "START bar");
+    assert_eq!(count(&img, Area { x0: COL_MIN + 230, x1: COL_MIN + 232, ..ROW }, palette::MAGENTA), 3 * 14, "STOP bar");
     // the same value as an address shows another text than as a data byte (50W vs A0)
     let addr = render(&i2c, &es[1..2], PX1);
     let data = render(&i2c, &[e(Kind::Data, 110, 160, 0xA0, Fault::None)], PX1);
@@ -411,11 +411,11 @@ fn render_per_protocol_label_and_entries() {
         e(Kind::Error, 240, 270, 0, Fault::Stuff),
     ];
     let img = render(&can, &can_es, PX1);
-    for (en, want) in can_es.iter().zip([stock::MAGENTA, stock::MAGENTA, stock::RED, stock::RED]) {
+    for (en, want) in can_es.iter().zip([palette::MAGENTA, palette::MAGENTA, palette::RED, palette::RED]) {
         assert_eq!(img.get(mid(en), ROW_TOP as usize), want, "{:?}", en.kind);
     }
     assert!(count(&img, inside(&can_es[0]), Code::WHITE) > 15, "ID text");
-    assert!(count(&img, inside(&can_es[2]), stock::RED) > 20, "CRC text red");
+    assert!(count(&img, inside(&can_es[2]), palette::RED) > 20, "CRC text red");
     // LIN break / sync / id / checksum (fault = red)
     let lin_es = [
         e(Kind::Break, 60, 110, 0, Fault::None),
@@ -425,11 +425,11 @@ fn render_per_protocol_label_and_entries() {
     ];
     let img = render(&lin, &lin_es, PX1);
     assert!(count(&img, inside(&lin_es[0]), Code::WHITE) > 20, "BRK text");
-    assert!(count(&img, inside(&lin_es[3]), stock::RED) > 8 && img.get(mid(&lin_es[3]), ROW_TOP as usize) == stock::RED);
+    assert!(count(&img, inside(&lin_es[3]), palette::RED) > 8 && img.get(mid(&lin_es[3]), ROW_TOP as usize) == palette::RED);
     // SPI words (a partial word = red)
     let spi_es = [e(Kind::Data, 100, 160, 0xA5, Fault::None), e(Kind::Data, 170, 230, 0x3C, Fault::Partial)];
     let img = render(&spi, &spi_es, PX1);
-    assert!(count(&img, inside(&spi_es[0]), Code::WHITE) > 8 && count(&img, inside(&spi_es[1]), stock::RED) > 8);
+    assert!(count(&img, inside(&spi_es[0]), Code::WHITE) > 8 && count(&img, inside(&spi_es[1]), palette::RED) > 8);
 }
 
 /// A box starting anywhere from the row's left edge to past the label (cols COL_MIN..60 and beyond, the
@@ -453,7 +453,7 @@ fn label_stays_readable_over_a_box_at_the_left_edge() {
                 assert_eq!(pixels(&img, panel), want, "{label}: box from col {c} ({fault:?}) changed the label panel");
                 // a box starting under the panel and ending right of it shows there: its top line 3 columns past the panel edge (the
                 // chamfer of a box starting at the edge's column takes 2)
-                let ink = if fault == Fault::None { stock::MAGENTA } else { stock::RED };
+                let ink = if fault == Fault::None { palette::MAGENTA } else { palette::RED };
                 if c <= panel.x1 + 1 && c + 60 >= panel.x1 + 5 {
                     assert_eq!(img.get(panel.x1 as usize + 3, ROW_TOP as usize), ink, "{label}: box from col {c} visible right of the panel");
                 }

@@ -71,9 +71,9 @@ fn set_get_neighbours_and_clipping() {
 fn new_frame_is_all_key_and_clear_fills() {
     let mut f = frame();
     assert!(f.as_bytes().iter().all(|&b| b == 0));
-    f.clear(stock::CH1);
+    f.clear(palette::CH1);
     assert!(f.as_bytes().iter().all(|&b| b == 0x55));
-    assert_eq!(stock::CH1.value(), 5);
+    assert_eq!(palette::CH1.value(), 5);
 }
 
 #[test]
@@ -96,13 +96,13 @@ fn draw_target_rect_and_text_stay_in_bounds() {
 }
 
 #[test]
-fn palette_codes_map_to_stock_registers() {
+fn palette_codes_map_to_default_registers() {
     assert_eq!(Code::palette(0).value(), 3);
     assert_eq!(Code::palette(12).value(), 15);
     assert_eq!(code_rgb(Code::KEY, [1, 2, 3]), [1, 2, 3]);
     assert_eq!(code_rgb(Code::WHITE, [0; 3]), [255; 3]);
     assert_eq!(code_rgb(Code::BLACK, [9; 3]), [0; 3]);
-    assert_eq!(code_rgb(stock::CH1, [0; 3]), [255, 230, 0]);
+    assert_eq!(code_rgb(palette::CH1, [0; 3]), [255, 230, 0]);
     assert_eq!(code_rgb(Code::new(15), [0; 3]), rgb565_to_888(0xB9F7));
     assert_eq!(rgb565_to_888(0xFFFF), [255; 3]);
 }
@@ -306,7 +306,7 @@ fn live_view_follows_the_setup() {
         c0 + ((c1 - c0) * x + 2000) / 4000
     };
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    // Stock reference bar + delay at the centred window (STOCK_REFERENCE: 4K, 3000 samples on screen).
+    // Stock reference bar + delay at the centred window (REFERENCE_VIEW: 4K, 3000 samples on screen).
     // the zero T offset prints the no-prefix group (CHROME_ZERO); the unit rule: no gap, micro = U+03BC
     let zero_delay = "0.000s";
     let (ten_volt, tb_500us) = ("10.0V", "500μs");
@@ -389,10 +389,10 @@ fn look_eng4_digits() {
 #[test]
 fn power_slot_changes_stay_in_the_top_bar() {
     use crate::draw::KEY_AREA;
-    use crate::main_screen::{draw, STOCK_REFERENCE};
-    let base = image(|b| draw(b, &STOCK_REFERENCE));
+    use crate::main_screen::{draw, REFERENCE_VIEW};
+    let base = image(|b| draw(b, &REFERENCE_VIEW));
     for (bars, external) in [(0, false), (2, true), (3, true), (4, false)] {
-        let v = crate::main_screen::MainView { power: crate::main_screen::PowerShown { battery_bars: bars, external, ..STOCK_REFERENCE.power }, ..STOCK_REFERENCE };
+        let v = crate::main_screen::MainView { power: crate::main_screen::PowerShown { battery_bars: bars, external, ..REFERENCE_VIEW.power }, ..REFERENCE_VIEW };
         let other = image(|b| draw(b, &v));
         let rows: Vec<usize> = (0..HEIGHT).filter(|&y| (0..WIDTH).any(|x| base.get(x, y) != other.get(x, y))).collect();
         assert!(!rows.is_empty() || (bars, external) == (4, true), "{bars} {external} not drawn");

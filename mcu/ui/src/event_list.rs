@@ -14,7 +14,7 @@
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{hline, outline, rect, text, text_width, Area, CELL_H};
 use crate::text::Text24;
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use core::fmt::Write;
 use fpgamap::decode_job::Page;
 use fpgamap::decode_list::{Entry, Fault, MAX_ENTRIES};
@@ -95,8 +95,8 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
     if !f.rows_hit(PANEL.y0, PANEL.y1) {
         return;
     }
-    rect(f, PANEL, stock::PANEL);
-    outline(f, PANEL, stock::GREY);
+    rect(f, PANEL, palette::PANEL);
+    outline(f, PANEL, palette::GREY);
     text(f, "Event list", X_NUM, TITLE_TOP + BASE, Code::WHITE);
     let mut t = Text24::new();
     if let Some(p) = v.page {
@@ -110,18 +110,18 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
         let _ = crate::text::write_dec(&mut t, v.cursor.page() as u64 + 1, 0);
         let _ = core::fmt::Write::write_char(&mut t, '/');
         let _ = crate::text::write_dec(&mut t, p.pages().min(decode_table::PAGES) as u64, 0);
-        text(f, t.as_str(), PANEL.x1 - 3 - text_width(t.as_str()), TITLE_TOP + BASE, stock::LIGHT_GREY);
+        text(f, t.as_str(), PANEL.x1 - 3 - text_width(t.as_str()), TITLE_TOP + BASE, palette::LIGHT_GREY);
     }
     for (x, h) in [(X_NUM, "#"), (X_TIME, "Time"), (X_TYPE, "Type"), (X_DATA, "Data"), (X_ERR, "Error")] {
-        text(f, h, x, HEAD_TOP + BASE, stock::LIGHT_GREY);
+        text(f, h, x, HEAD_TOP + BASE, palette::LIGHT_GREY);
     }
-    hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, stock::GREY);
+    hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, palette::GREY);
     let Some(p) = v.page else {
-        text(f, if v.slow { "Timebase too slow" } else { "Decoding..." }, X_NUM, ROW0_TOP + BASE, stock::ORANGE);
+        text(f, if v.slow { "Timebase too slow" } else { "Decoding..." }, X_NUM, ROW0_TOP + BASE, palette::ORANGE);
         return;
     };
     if p.total == 0 {
-        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, stock::LIGHT_GREY);
+        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, palette::LIGHT_GREY);
         return;
     }
     let top = v.cursor.top(ROWS);
@@ -136,7 +136,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
             rect(f, Area { x0: PANEL.x0 + 1, x1: PANEL.x1 - 1, y0: y, y1: y + CELL_H - 1 }, Code::WHITE);
         }
         let ink = match (faulty, selected) {
-            (true, _) => stock::RED,
+            (true, _) => palette::RED,
             (false, true) => Code::BLACK,
             (false, false) => Code::WHITE,
         };

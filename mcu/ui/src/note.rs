@@ -13,7 +13,7 @@
 use crate::draw::outline;
 use crate::draw::{rect, text, text_width, Area};
 use crate::menu::Key;
-use crate::{stock, Code, Frame, WIDTH};
+use crate::{palette, Code, Frame, WIDTH};
 use core::fmt::{self, Write};
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
@@ -421,14 +421,14 @@ impl Note {
     /// Draw the note (last in the screen's draw: it covers what is under it). Nothing when none is shown.
     pub fn draw(&self, f: &mut Frame) {
         let (Some(s), Some(a)) = (self.text(), self.area()) else { return };
-        rect(f, a, stock::PANEL);
+        rect(f, a, palette::PANEL);
         {
             use crate::carbon::LINE;
             outline(f, a, LINE);
         }
         let c = match self.tone {
             Tone::Info | Tone::Hint => Code::WHITE,
-            Tone::Error => stock::RED,
+            Tone::Error => palette::RED,
         };
         text(f, s, a.x0 + PAD, BASELINE, c);
     }

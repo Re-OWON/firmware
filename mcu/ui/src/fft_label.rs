@@ -12,7 +12,7 @@ use crate::text::{Text24, Text32};
 
 /// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24 cut its "/div").
 type Line = Text32;
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use core::fmt::Write;
 use fpgamap::fft::{self, Fft, Window};
 use fpgamap::fft_mcu::FLOOR_CODE;
@@ -404,12 +404,12 @@ pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>
     let _ = a.write_str("Math ").and_then(|_| a.write_str(op)).and_then(|_| a.write_char(' '));
     let _ = crate::main_screen::math_scale_text(&mut a, u, amp);
     let w = text_width(a.as_str());
-    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, stock::PANEL);
+    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
     text(f, a.as_str(), RIGHT - w, BASE_1, MATH_INK);
 }
 
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
-pub const MATH_INK: Code = stock::ORANGE;
+pub const MATH_INK: Code = palette::ORANGE;
 
 /// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
 /// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
@@ -429,7 +429,7 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
         let _ = l.line2(&mut b);
         let third = l.line3(&mut c).is_some();
         let w = text_width(a.as_str()).max(text_width(b.as_str())).max(text_width(c.as_str()));
-        rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, stock::PANEL);
+        rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
         // fresh look: the values end at RIGHT (draw::slot_text); stock: the lines start at RIGHT - w
         slot_text(f, a.as_str(), RIGHT - w, RIGHT, BASE_1, Code::WHITE);
         slot_text(f, b.as_str(), RIGHT - w, RIGHT, BASE_2, Code::WHITE);
@@ -442,7 +442,7 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
         let mut r = Text24::new();
         let _ = l.range(&mut r);
         let rw = text_width(r.as_str());
-        rect(f, Area { x0: RANGE_X - 1, x1: RANGE_X + rw, y0: range_rows.0, y1: range_rows.1 }, stock::PANEL);
+        rect(f, Area { x0: RANGE_X - 1, x1: RANGE_X + rw, y0: range_rows.0, y1: range_rows.1 }, palette::PANEL);
         text(f, r.as_str(), RANGE_X, range_top + RANGE_BASE_OFF, Code::WHITE);
     }
 }
@@ -458,7 +458,7 @@ fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32) {
     }
     let _ = l.thd_line(&mut lines[fft_peaks::ROWS]);
     let w = lines.iter().map(|t| text_width(t.as_str())).max().unwrap_or(0).max(text_width(title.as_str()));
-    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, stock::PANEL);
+    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
     slot_text(f, title.as_str(), RIGHT - w, RIGHT, BASE_1, Code::WHITE);
     for (i, t) in lines.iter().enumerate() {
         slot_text(f, t.as_str(), RIGHT - w, RIGHT, BASE_1 + 12 * (1 + i as i32), Code::WHITE);
@@ -827,7 +827,7 @@ mod tests {
 
     fn render(l: Option<&FftLabel>) -> std::boxed::Box<crate::Image> {
         crate::tests::image(|b| {
-            b.clear(stock::BACKGROUND);
+            b.clear(palette::BACKGROUND);
             rect(b, KEY_AREA, Code::KEY);
             draw(b, l, crate::main_screen::RANGE_TOP);
         })
@@ -873,7 +873,7 @@ mod tests {
     fn write_renders_when_asked() {
         let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };
         for (name, l) in [("fft_on", Some(lab(16, Depth::K4, 0, 1024, -64))), ("fft_zoom", Some(lab(16, Depth::K32, 2, 100, -190))), ("fft_off", None)] {
-            let main = crate::main_screen::STOCK_REFERENCE;
+            let main = crate::main_screen::REFERENCE_VIEW;
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &main);
                 draw(b, l.as_ref(), crate::main_screen::RANGE_TOP);

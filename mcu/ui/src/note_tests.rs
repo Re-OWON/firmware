@@ -7,7 +7,7 @@ use crate::draw::KEY_AREA;
 use crate::menu::Key;
 use crate::note::*;
 use crate::tests::image;
-use crate::{stock, Code, Frame, HEIGHT, WIDTH};
+use crate::{palette, Code, Frame, HEIGHT, WIDTH};
 use std::vec::Vec;
 
 /// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.
@@ -66,7 +66,7 @@ fn check(note: &Note, want: &str, tone: Tone) {
                 if on_border {
                     assert_eq!(c, crate::carbon::LINE, "{name}: {want} frame pixel {x},{y}");
                 } else {
-                    assert!(c == stock::PANEL || c == ink, "{name}: {want} pixel {x},{y} = {c:?}");
+                    assert!(c == palette::PANEL || c == ink, "{name}: {want} pixel {x},{y} = {c:?}");
                 }
             }
         }
@@ -77,7 +77,7 @@ fn check(note: &Note, want: &str, tone: Tone) {
 fn tone_ink(tone: Tone) -> Code {
     match tone {
         Tone::Info | Tone::Hint => Code::WHITE,
-        Tone::Error => stock::RED,
+        Tone::Error => palette::RED,
     }
 }
 

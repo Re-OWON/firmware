@@ -1,6 +1,6 @@
 //! Test screens drawn identically by the host renderer (mcu/host) and the firmware (console `SCREEN <n>`), so
 //! a unit photo compares 1:1 with the PNG.
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use embedded_graphics::mono_font::{ascii::FONT_6X10, ascii::FONT_7X14, MonoTextStyle};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
@@ -51,14 +51,14 @@ const SKELETON_CELL: Code = crate::carbon::SURFACE;
 /// A stock-like layout: top status bar, right menu column, bottom channel bar; the trace area = key.
 pub fn skeleton(f: &mut Frame) {
     f.clear(Code::KEY);
-    fill(f, 0, 0, 320, 18, stock::PANEL);
-    fill(f, 262, 18, 58, 202, stock::BACKGROUND);
-    fill(f, 0, 220, 320, 20, stock::PANEL);
+    fill(f, 0, 0, 320, 18, palette::PANEL);
+    fill(f, 262, 18, 58, 202, palette::BACKGROUND);
+    fill(f, 0, 220, 320, 20, palette::PANEL);
     let big = |c| MonoTextStyle::new(&FONT_7X14, c);
     text(f, "RUN  AUTO  500us", 4, 13, big(Code::WHITE));
-    text(f, "CH1 1.00V", 4, 234, big(stock::CH1));
-    text(f, "CH2 1.00V", 90, 234, big(stock::CH2));
-    text(f, "T 0.00V", 200, 234, big(stock::ORANGE));
+    text(f, "CH1 1.00V", 4, 234, big(palette::CH1));
+    text(f, "CH2 1.00V", 90, 234, big(palette::CH2));
+    text(f, "T 0.00V", 200, 234, big(palette::ORANGE));
     for (i, item) in ["Coupling", "Probe", "BW limit", "Invert", "Unit"].iter().enumerate() {
         let y = 22 + 40 * i as i32;
         fill(f, 264, y, 54, 36, SKELETON_CELL);

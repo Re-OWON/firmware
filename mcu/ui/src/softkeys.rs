@@ -2,7 +2,7 @@
 //! all draw. One owner for the geometry and the box drawing; each screen decides only what the boxes say.
 
 use crate::draw::{hline, rect, text, text_width, Area};
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 
 /// First row of the bar (manual p27 figure: boxes rows 210..238 of 240; row 239 = bar ground).
 pub const MENU_Y0: i32 = 209;
@@ -32,8 +32,8 @@ pub fn clear(f: &mut Frame) {
 /// The empty box of `slot`: panel fill with the rounded top corners.
 pub fn fill(f: &mut Frame, slot: i32) {
     let (x0, x1) = box_cols(slot);
-    rect(f, Area { x0, x1, y0: BOX_TOP + 1, y1: BOX_BOTTOM }, stock::BACKGROUND);
-    hline(f, x0 + 1, x1 - 1, BOX_TOP, stock::BACKGROUND);
+    rect(f, Area { x0, x1, y0: BOX_TOP + 1, y1: BOX_BOTTOM }, palette::BACKGROUND);
+    hline(f, x0 + 1, x1 - 1, BOX_TOP, palette::BACKGROUND);
 }
 
 /// A complete title / value box (fill, title line, value line; `hl` = the value on the highlight block). Used as is by

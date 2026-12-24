@@ -7,7 +7,7 @@
 use crate::cursor::eng;
 use crate::draw::{slot_cell, slot_text, text_cell, text_width, KEY_AREA};
 use crate::text::{write_dec, Text24};
-use crate::{stock, Frame};
+use crate::{palette, Frame};
 use core::fmt::Write as _;
 use fpgamap::measure::{Kind, Value};
 use fpgamap::user;
@@ -57,9 +57,9 @@ impl MeasureView<'_> {
 /// The readout ink of Source `ch`: CH1 yellow, CH2 light blue, Math green (the channel colours stay the channels').
 fn source_colour(ch: usize) -> crate::Code {
     match ch {
-        0 => stock::CH1,
-        fpgamap::measure::SOURCE_MATH => stock::GREEN,
-        _ => stock::CH2,
+        0 => palette::CH1,
+        fpgamap::measure::SOURCE_MATH => palette::GREEN,
+        _ => palette::CH2,
     }
 }
 
@@ -70,7 +70,7 @@ fn draw_math_tag(f: &mut Frame, v: &MeasureView, y: i32) {
     if v.ch != fpgamap::measure::SOURCE_MATH {
         return;
     }
-    text_cell(f, MATH_TAG, KEY_AREA.x1 - 2 - text_width(MATH_TAG), y, stock::GREEN, stock::PANEL);
+    text_cell(f, MATH_TAG, KEY_AREA.x1 - 2 - text_width(MATH_TAG), y, palette::GREEN, palette::PANEL);
 }
 
 /// The Source tag of the Math stream in the readout panels.
@@ -220,7 +220,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32) {
             continue; // no formatting for a line outside this band
         }
         let t = line(k, v.values.and_then(|vs| vs[k]), v.probe);
-        slot_cell(f, t.as_str(), x, x + LINE_SLOT_W, y, code, stock::PANEL);
+        slot_cell(f, t.as_str(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
     }
 }
 
@@ -247,9 +247,9 @@ pub fn draw_trend_labels(f: &mut Frame, mask: u16, st: &fpgamap::measure::Stats,
     let Some((hi, lo)) = trend_labels(mask.trailing_zeros() as usize, st, probe) else { return };
     let right = KEY_AREA.x1 - 3;
     let w = text_width(hi.as_str()).max(text_width(lo.as_str()));
-    crate::draw::rect(f, crate::draw::Area { x0: right - w - 1, x1: right + 1, y0: TREND_ROWS.0, y1: TREND_ROWS.1 }, stock::PANEL);
-    slot_text(f, hi.as_str(), right - w, right, TREND_TOP + 9, stock::CH2);
-    slot_text(f, lo.as_str(), right - w, right, TREND_TOP + LINE_H + 9, stock::CH2);
+    crate::draw::rect(f, crate::draw::Area { x0: right - w - 1, x1: right + 1, y0: TREND_ROWS.0, y1: TREND_ROWS.1 }, palette::PANEL);
+    slot_text(f, hi.as_str(), right - w, right, TREND_TOP + 9, palette::CH2);
+    slot_text(f, lo.as_str(), right - w, right, TREND_TOP + LINE_H + 9, palette::CH2);
 }
 
 /// Columns (x0, x1 inclusive) the measure panel's cells reach for `Show` 1 On / 2 Stats / 3 All (cells `slot_cell` x..x + slot width - 1 from the panel's left edge
@@ -295,7 +295,7 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
         let s = st.kind(k);
         let mut put = |col: usize, row: i32, t: Text24| {
             let x = x0 + STAT_COLS[col];
-            slot_cell(f, t.as_str(), x, x + STAT_SLOT_W, y + row * LINE_H, code, stock::PANEL);
+            slot_cell(f, t.as_str(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
         };
         if hit1 {
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
@@ -325,7 +325,7 @@ pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32) {
             continue;
         }
         let t = line(k, v.values.and_then(|vs| vs[k]), v.probe);
-        slot_cell(f, t.as_str(), x, x + LINE_SLOT_W, y, code, stock::PANEL);
+        slot_cell(f, t.as_str(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
     }
 }
 
@@ -344,9 +344,9 @@ pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
 // Cold (only with Counter on, one line): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>) {
-    let code = if ch & 1 == 0 { stock::CH1 } else { stock::CH2 };
+    let code = if ch & 1 == 0 { palette::CH1 } else { palette::CH2 };
     let t = counter_line(ch, milli_hz);
-    text_cell(f, t.as_str(), KEY_AREA.x1 - 2 - text_width(t.as_str()), COUNTER_ROWS.0, code, stock::PANEL);
+    text_cell(f, t.as_str(), KEY_AREA.x1 - 2 - text_width(t.as_str()), COUNTER_ROWS.0, code, palette::PANEL);
 }
 
 /// The Hold = Mask readout "Mask <failed>/<tested>" on the counter's row (`COUNTER_ROWS`), right-aligned
@@ -364,10 +364,10 @@ pub fn mask_line(failed: u32, tested: u32) -> Text24 {
 // Cold (only while Hold = Mask, one line): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32) {
-    let code = if failed == 0 { stock::GREEN } else { stock::RED };
+    let code = if failed == 0 { palette::GREEN } else { palette::RED };
     let t = mask_line(failed, tested);
     let x = KEY_AREA.x1 - 2 - COUNTER_SLOT_W - text_width(t.as_str());
-    text_cell(f, t.as_str(), x, COUNTER_ROWS.0, code, stock::PANEL);
+    text_cell(f, t.as_str(), x, COUNTER_ROWS.0, code, palette::PANEL);
 }
 
 /// "k/N" of the segment with 0-based index `sel` of `count` (the Segment item's value and the readout's head).
@@ -451,7 +451,7 @@ pub const SEG_ROWS: (i32, i32) = (COUNTER_ROWS.0 + LINE_H, COUNTER_ROWS.1 + LINE
 #[inline(never)]
 pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown) {
     let Some(t) = seg_line(s) else { return };
-    text_cell(f, t.as_str(), KEY_AREA.x1 - 2 - text_width(t.as_str()), SEG_ROWS.0, stock::GREEN, stock::PANEL);
+    text_cell(f, t.as_str(), KEY_AREA.x1 - 2 - text_width(t.as_str()), SEG_ROWS.0, palette::GREEN, palette::PANEL);
 }
 
 #[cfg(test)]
@@ -465,10 +465,10 @@ mod tests {
         assert_eq!(mask_line(0, 0).as_str(), "Mask 0/0");
         let f = crate::tests::image(|b| draw_mask(b, 0, 7));
         let (r0, r1) = COUNTER_ROWS;
-        let ink = |x: usize, y: usize| f.get(x, y) == stock::GREEN;
+        let ink = |x: usize, y: usize| f.get(x, y) == palette::GREEN;
         assert!((r0..=r1).any(|y| (150..KEY_AREA.x1 as usize).any(|x| ink(x, y as usize))), "top right, green");
         let g = crate::tests::image(|b| draw_mask(b, 1, 7));
-        assert!((r0..=r1).any(|y| (150..KEY_AREA.x1 as usize).any(|x| g.get(x, y as usize) == stock::RED)), "red after a fail");
+        assert!((r0..=r1).any(|y| (150..KEY_AREA.x1 as usize).any(|x| g.get(x, y as usize) == palette::RED)), "red after a fail");
     }
 
     /// (count, held, finished, k, ts)
@@ -513,7 +513,7 @@ mod tests {
     fn seg_readout_places_below_the_counter_line() {
         let f = crate::tests::image(|b| draw_seg(b, shown(4, false, 1, 0, 0)));
         let (r0, r1) = SEG_ROWS;
-        assert!((r0..=r1).any(|y| (250..KEY_AREA.x1 as usize).any(|x| f.get(x, y as usize) == stock::GREEN)));
+        assert!((r0..=r1).any(|y| (250..KEY_AREA.x1 as usize).any(|x| f.get(x, y as usize) == palette::GREEN)));
         assert!(SEG_ROWS.0 > COUNTER_ROWS.1);
         let off = crate::tests::image(|b| draw_seg(b, shown(1, false, 0, 0, 0)));
         assert!((0..crate::HEIGHT).all(|y| (0..crate::WIDTH).all(|x| off.get(x, y) == crate::Code::KEY)));
@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(counter_line(1, None).as_str(), "CH2 f:-");
         let f = crate::tests::image(|b| draw_counter(b, 1, Some(123_456_789)));
         let (r0, r1) = COUNTER_ROWS;
-        let ink = |x: usize, y: usize| f.get(x, y) == stock::CH2;
+        let ink = |x: usize, y: usize| f.get(x, y) == palette::CH2;
         assert!((r0..=r1).any(|y| (250..KEY_AREA.x1 as usize).any(|x| ink(x, y as usize))), "top right, CH2 colour");
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
@@ -611,7 +611,7 @@ mod tests {
             let s = st.kind(k);
             let mut put = |col: usize, row: i32, t: Text24| {
                 let x = x0 + STAT_COLS[col];
-            slot_cell(f, t.as_str(), x, x + STAT_SLOT_W, y + row * LINE_H, code, stock::PANEL);
+            slot_cell(f, t.as_str(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
             };
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
             let mut c = Text24::new();
@@ -664,7 +664,7 @@ mod tests {
         let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208));
         let (r0, r1) = rows_lines(208, STATS_LINES);
         assert_eq!(r1 - r0 + 1, STATS_LINES * LINE_H, "six types x two lines");
-        let ink = |f: &crate::Image, y: i32| (0..320).any(|x| f.get(x, y as usize) == stock::CH1);
+        let ink = |f: &crate::Image, y: i32| (0..320).any(|x| f.get(x, y as usize) == palette::CH1);
         assert!((r0..r0 + LINE_H).any(|y| ink(&f, y)) && (r1 - LINE_H..=r1).any(|y| ink(&f, y)), "first and last line drawn");
         for y in 0..crate::HEIGHT as i32 {
             if y < r0 || y > r1 {
@@ -679,7 +679,7 @@ mod tests {
             }
         }
         assert!((a0..a0 + LINE_H).any(|y| ink(&g, y)) && (a1 - LINE_H..=a1).any(|y| ink(&g, y)), "six rows in two columns");
-        assert!((KEY_AREA.x0 + 3 + ALL_COL2..KEY_AREA.x0 + 3 + 2 * ALL_COL2).any(|x| (a0..=a1).any(|y| g.get(x as usize, y as usize) == stock::CH1)), "second column");
+        assert!((KEY_AREA.x0 + 3 + ALL_COL2..KEY_AREA.x0 + 3 + 2 * ALL_COL2).any(|x| (a0..=a1).any(|y| g.get(x as usize, y as usize) == palette::CH1)), "second column");
         assert_eq!(stat_text("avg", 0, Some(1_000_000), 1).as_str(), "avg:1.000kHz");
         assert_eq!(stat_text("min", 6, None, 1).as_str(), "min:-");
         assert_eq!(stat_text("max", 5, Some(200_000), 10).as_str(), "max:2.000V", "probe factor at display");
@@ -719,7 +719,7 @@ mod tests {
         let math = fpgamap::measure::SOURCE_MATH;
         let st = fpgamap::measure::Stats::new();
         let tag_x = KEY_AREA.x1 - 2 - 6 * MATH_TAG.len() as i32;
-        let tag_ink = |f: &crate::Image, y0: i32| (tag_x..KEY_AREA.x1).any(|x| (y0..y0 + LINE_H).any(|y| f.get(x as usize, y as usize) == stock::GREEN));
+        let tag_ink = |f: &crate::Image, y0: i32| (tag_x..KEY_AREA.x1).any(|x| (y0..y0 + LINE_H).any(|y| f.get(x as usize, y as usize) == palette::GREEN));
         let left_ink = |f: &crate::Image, colour| (KEY_AREA.x0 + 3..KEY_AREA.x0 + 40).any(|x| (19..220).any(|y| f.get(x as usize, y as usize) == colour));
         for (name, draw_panel) in [
             ("lines", (|f: &mut Frame, v: &MeasureView| draw(f, v, 208)) as fn(&mut Frame, &MeasureView)),
@@ -729,10 +729,10 @@ mod tests {
             let f = crate::tests::image(|b| draw_panel(b, &v));
             let first_row = if name == "lines" { 209 - 2 * LINE_H } else { 209 - SHOWN_MAX as i32 * LINE_H };
             assert!(tag_ink(&f, first_row), "{name}: Math tag on the first line");
-            assert!(left_ink(&f, stock::GREEN) && !left_ink(&f, stock::CH1) && !left_ink(&f, stock::CH2), "{name}: green lines");
+            assert!(left_ink(&f, palette::GREEN) && !left_ink(&f, palette::CH1) && !left_ink(&f, palette::CH2), "{name}: green lines");
             let c = MeasureView { ch: 0, ..v };
             let g = crate::tests::image(|b| draw_panel(b, &c));
-            assert!(!tag_ink(&g, first_row) && left_ink(&g, stock::CH1) && !left_ink(&g, stock::GREEN), "{name}: CH1 untagged");
+            assert!(!tag_ink(&g, first_row) && left_ink(&g, palette::CH1) && !left_ink(&g, palette::GREEN), "{name}: CH1 untagged");
         }
         let v = MeasureView { mask: 1 << 0, ch: math, values: None, probe: 1 };
         let f = crate::tests::image(|b| draw_stats(b, &v, &st, 208));
@@ -743,7 +743,7 @@ mod tests {
     fn draws_one_line_per_chosen_type_above_bottom() {
         let v = MeasureView { mask: 1 << 0 | 1 << 5, ch: 1, values: None, probe: 1 };
         let f = crate::tests::image(|b| draw(b, &v, 208));
-        let ink = |y0: i32, y1: i32| (y0..=y1).any(|y| (KEY_AREA.x0 + 3..KEY_AREA.x0 + 40).any(|x| f.get(x as usize, y as usize) == stock::CH2));
+        let ink = |y0: i32, y1: i32| (y0..=y1).any(|y| (KEY_AREA.x0 + 3..KEY_AREA.x0 + 40).any(|x| f.get(x as usize, y as usize) == palette::CH2));
         assert!(ink(185, 196) && ink(197, 208), "two lines in CH2 colour ending at row 208");
         assert!(!ink(170, 184) && !ink(209, 219), "nothing outside");
         let all = MeasureView { mask: 0xFFF, ch: 1, values: None, probe: 1 };
@@ -756,7 +756,7 @@ mod tests {
             }
         }
         let g = crate::tests::image(|b| draw(b, &MeasureView::OFF, 208));
-        assert!(!(0..240).any(|y| (0..320).any(|x| g.get(x, y) == stock::CH1)), "mask 0 draws nothing");
+        assert!(!(0..240).any(|y| (0..320).any(|x| g.get(x, y) == palette::CH1)), "mask 0 draws nothing");
     }
 
     /// The Trend labels show the first chosen type's statistics max / min (levels at the probe tip), none
@@ -773,9 +773,9 @@ mod tests {
         let (hi, lo) = trend_labels(5, &st, 10).unwrap();
         assert_eq!((hi.as_str(), lo.as_str()), ("Mx:10.00V", "Mn:-3.000V"));
         let f = crate::tests::image(|b| draw_trend_labels(b, 1 << 5 | 1 << 7, &st, 10));
-        assert!((TREND_ROWS.0..=TREND_ROWS.1).any(|y| (200..KEY_AREA.x1).any(|x| f.get(x as usize, y as usize) == stock::CH2)));
+        assert!((TREND_ROWS.0..=TREND_ROWS.1).any(|y| (200..KEY_AREA.x1).any(|x| f.get(x as usize, y as usize) == palette::CH2)));
         let g = crate::tests::image(|b| draw_trend_labels(b, 0, &st, 10));
-        assert!(!(0..240).any(|y| (0..320).any(|x| g.get(x, y) == stock::CH2)), "mask 0 draws nothing");
+        assert!(!(0..240).any(|y| (0..320).any(|x| g.get(x, y) == palette::CH2)), "mask 0 draws nothing");
     }
 
     /// Skipping the formatting of lines outside a band leaves every one of the 30 band images as before.

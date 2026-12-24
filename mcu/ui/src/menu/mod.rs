@@ -12,7 +12,7 @@
 //! its key handling), `draw` (the bar view and the panels). Every public item keeps its old `ui::menu::` path.
 use crate::draw::{rect, text, Area};
 use crate::softkeys::box_cols;
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use fpgamap::acq::{trig_time_ns, TrigKind, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES};
 use fpgamap::decode_menu::DecodeItem;
 
