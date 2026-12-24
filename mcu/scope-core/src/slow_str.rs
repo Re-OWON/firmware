@@ -1,8 +1,7 @@
-//! The `slow_str!` macro: texts that are read rarely stay out of the fast flash.
+//! The `slow_str!` macro: texts that are read rarely, as statics the linker script can name.
 
-/// A string literal whose bytes live in the slow flash region (the plain literals go to the hot
-/// `.rodata_fast`, fw memory.x: they would eat the fast-flash margin; the panel texts are only read
-/// while a prompt is up).
+/// A string literal whose bytes are a named static: `mcu/fw/memory.x` can place it by the path of
+/// the function that shows it. A plain literal has no name there.
 #[macro_export]
 macro_rules! slow_str {
     ($s:literal) => {{
@@ -15,9 +14,10 @@ macro_rules! slow_str {
             }
             a
         };
-        match core::str::from_utf8(&B) {
+        const S: &str = match core::str::from_utf8(&B) {
             Ok(s) => s,
-            Err(_) => "",
-        }
+            Err(_) => panic!("the bytes of a str are UTF-8"),
+        };
+        S
     }};
 }

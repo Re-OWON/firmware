@@ -167,10 +167,9 @@ mod options;
 mod values;
 pub use options::FileKind;
 pub use values::{
-    LENGTH_32K, LENGTH_64K, choices, coerce_length, length_64k_allowed, put_choices, saved_form,
-    serial_value,
+    LENGTH_32K, LENGTH_64K, coerce_length, length_64k_allowed, put_choices, saved_form,
 };
-use values::{OPTION_ON, SWITCH_ON, coerce_serial, serial_trigger_ok};
+use values::{OPTION_ON, SWITCH_ON, choices, coerce_serial, serial_trigger_ok, serial_value};
 
 /// The Measure Source option index of the Math stream (menu options CH1, CH2, Math).
 pub const MEASURE_SOURCE_MATH: u8 = 2;
@@ -690,7 +689,7 @@ impl UserSettings {
             use decode_menu::Protocol as P;
             let p = decode_menu::protocol(decode);
             let get = |s: Setting| values[s as usize];
-            let n = c.trig_qual.serial_value().id;
+            let n = serial_value(values);
             let ext = p == P::Can && get(Setting::TriggerIdExt) == OPTION_ON;
             let data = (get(Setting::TriggerDataOn) == OPTION_ON
                 && matches!(p, P::Can | P::Uart | P::I2c))

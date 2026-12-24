@@ -231,7 +231,7 @@ fn every_setting_reachable_once_and_defaults_in_range() {
     );
 }
 
-/// Every setting a menu item shows has a reader (fw/src, or ui: menu::choices, cursor, refs,
+/// Every setting a menu item shows has a reader (fw/src, UserSettings::choices, or ui: cursor, refs,
 /// scpi_tree). The list below is the reviewed set of shown settings (from a grep of fw/src and
 /// ui/src); a new menu item must be added here deliberately.
 #[test]
@@ -245,10 +245,10 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
         Ch2Switch,
         Ch2Coupling,
         Ch2Probe,
-        Ch2Bandwidth, // menu::choices, ref_io
+        Ch2Bandwidth, // UserSettings::choices, ref_io
         Acquisition,
         RecordLength,
-        XyMode,  // menu::choices
+        XyMode,  // UserSettings::choices
         Counter, // fw main.rs
         MeasureOn,
         MeasureSource,
@@ -257,7 +257,7 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
         TriggerSource,
         TriggerCoupling,
         TriggerMode,
-        TriggerSlope, // menu::choices, fw main.rs
+        TriggerSlope, // UserSettings::choices, fw main.rs
         TriggerType,
         TriggerCondition,
         TriggerTime,
@@ -841,12 +841,12 @@ fn selected_channel_is_the_last_channel_menu_opened() {
 #[test]
 fn hor_xy_mode_is_a_menu_choice() {
     let mut m = Menu::new();
-    assert!(!choices(&m.values()).xy, "power-on: XY off");
+    assert!(!m.user.choices().xy, "power-on: XY off");
     m.key(Key::Hor, 0);
     assert_eq!(m.key(Key::F3, 10), Event::Set(Setting::XyMode, 1));
-    assert!(choices(&m.values()).xy);
+    assert!(m.user.choices().xy);
     assert_eq!(m.key(Key::F3, 20), Event::Set(Setting::XyMode, 0));
-    assert!(!choices(&m.values()).xy);
+    assert!(!m.user.choices().xy);
 }
 
 #[test]
@@ -889,13 +889,13 @@ fn hor_length_cycles_to_32k() {
     m.key(Key::Hor, 0);
     assert_eq!(m.key(Key::F2, 10), Event::Set(Setting::RecordLength, 1));
     assert_eq!(m.key(Key::F2, 20), Event::Set(Setting::RecordLength, 2));
-    assert_eq!(choices(&m.values()).depth, fpgamap::acq::Depth::K32);
+    assert_eq!(m.user.choices().depth, fpgamap::acq::Depth::K32);
     assert_eq!(
         m.key(Key::F2, 30),
         Event::Set(Setting::RecordLength, 0),
         "three presses return to 4K"
     );
-    assert_eq!(choices(&m.values()).depth, fpgamap::acq::Depth::K4);
+    assert_eq!(m.user.choices().depth, fpgamap::acq::Depth::K4);
 }
 
 /// Deep-depth with exactly one channel on HOR "Length" cycles 4K, 8K, 32K, 64K; with two channels (the default)
@@ -911,7 +911,7 @@ fn hor_length_64k_only_with_one_channel() {
     m.key(Key::F2, 50);
     m.key(Key::F2, 60);
     assert_eq!(m.key(Key::F2, 70), Event::Set(Setting::RecordLength, LENGTH_64K));
-    assert_eq!(choices(&m.values()).depth, fpgamap::acq::Depth::K64);
+    assert_eq!(m.user.choices().depth, fpgamap::acq::Depth::K64);
     let mut two = Menu::new();
     two.key(Key::Hor, 0);
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| two.key(Key::F2, 10 * t)).collect();
@@ -923,7 +923,7 @@ fn hor_length_64k_only_with_one_channel() {
 fn acquisition_hires_choice_and_cycle() {
     let mut m = Menu::new();
     m.set(Setting::Acquisition, 2);
-    assert_eq!(choices(&m.values()).mode, fpgamap::acq::AcqMode::HiRes, "Acquisition 2 = HiRes");
+    assert_eq!(m.user.choices().mode, fpgamap::acq::AcqMode::HiRes, "Acquisition 2 = HiRes");
     m.set(Setting::Acquisition, 0);
     m.key(Key::Hor, 0);
     // The 4th option ETS (hold::ACQ_ETS) follows HiRes
@@ -950,10 +950,10 @@ fn acquisition_hires_choice_and_cycle() {
 #[test]
 fn acquisition_peak_choice_and_64k_cap() {
     let mut m = Menu::new();
-    assert!(!choices(&m.values()).mode.is_peak() && !choices(&m.values()).fft_on);
+    assert!(!m.user.choices().mode.is_peak() && !m.user.choices().fft_on);
     m.set(Setting::Acquisition, 1);
-    assert!(choices(&m.values()).mode.is_peak(), "Acquisition 1 = Peak");
-    assert!(!choices(&m.values()).fft_on, "the menu has no FFT view");
+    assert!(m.user.choices().mode.is_peak(), "Acquisition 1 = Peak");
+    assert!(!m.user.choices().fft_on, "the menu has no FFT view");
     m.set(Setting::Ch2Switch, 1); // one channel: 64K would be offered with Sample
     m.key(Key::Hor, 0);
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| m.key(Key::F2, 10 * t)).collect();
@@ -964,7 +964,7 @@ fn acquisition_peak_choice_and_64k_cap() {
     let mut s = Menu::new();
     s.set(Setting::Ch2Switch, 1);
     s.set(Setting::RecordLength, LENGTH_64K);
-    assert_eq!(choices(&s.values()).depth, fpgamap::acq::Depth::K64);
+    assert_eq!(s.user.choices().depth, fpgamap::acq::Depth::K64);
     s.set(Setting::Acquisition, 1);
     assert_eq!(s.values()[Setting::RecordLength as usize], LENGTH_32K, "Peak at 64K stores 32K");
     s.set(Setting::Acquisition, 0);
@@ -3608,7 +3608,7 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     let want = [1, 2, 3, 4, 0].map(|v| Event::Set(Setting::AcqLowPass, v));
     assert_eq!(seen, want);
     m.set(Setting::AcqLowPass, 3);
-    let c = choices(&m.values());
+    let c = m.user.choices();
     assert_eq!(c.lp, 3);
     // XY and the FFT view keep the filter (it sits before every view); the Setup carries it
     let mut s = fpgamap::start::Setup::default();

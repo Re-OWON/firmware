@@ -795,11 +795,7 @@ mod tests {
             "Hold -> Acquisition Sample"
         );
         u.set(Setting::Acquisition, ACQ_ETS);
-        assert_eq!(
-            crate::user::choices(&u.values()).mode,
-            crate::acq::AcqMode::Sample,
-            "ETS runs the bus as Sample"
-        );
+        assert_eq!(u.choices().mode, crate::acq::AcqMode::Sample, "ETS runs the bus as Sample");
     }
 
     /// One case (rise, ratio) of one `ets_meas_run`: records to Lock and to ready (1-based), the ETS and single-capture
