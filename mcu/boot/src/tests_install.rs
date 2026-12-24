@@ -5,7 +5,7 @@ use crate::install::{Payload, Stopped, install};
 use crate::layout::*;
 use crate::original_backup::{self as backup, Fault};
 use crate::vendor_package::{self, host_brought_package};
-use crate::{Chip, FlashFault, ReadOnly, Source, swap};
+use crate::{Chip, FlashFault, ReadFault, ReadOnly, Source, swap};
 use fat::{Disk, SECTOR, Sector, Volume};
 use std::{cell::RefCell, rc::Rc, sync::LazyLock, vec, vec::Vec};
 
@@ -189,8 +189,8 @@ impl Chip for Flash {
 }
 
 impl Source for Drive {
-    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()> {
-        Disk::read(self, address, buf)
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
+        Disk::read(self, address, buf).map_err(|()| ReadFault)
     }
 }
 

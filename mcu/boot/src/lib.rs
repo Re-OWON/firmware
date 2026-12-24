@@ -9,9 +9,12 @@ pub mod layout;
 pub mod original_backup;
 pub mod package;
 pub mod restore;
+mod source;
 pub mod swap;
 pub mod update;
 pub mod vendor_package;
+
+pub use source::{ReadFault, Source};
 
 #[cfg(test)]
 mod tests;
@@ -42,25 +45,16 @@ pub trait Chip {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlashFault;
 
-/// The user drive, read only: there is no write in this trait, so the update path cannot change the drive.
-pub trait Source {
-    #[expect(
-        clippy::result_unit_err,
-        reason = "the only failure is 'not accepted / read failed'; the caller reacts the same for every cause, so an error type would add code and no information"
-    )]
-    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()>;
-}
-
 /// `Source` as the `fat::Disk` the FAT layer wants; its sector write always fails.
 pub struct ReadOnly<S>(pub S);
 
 impl<S: Source> fat::Disk for ReadOnly<S> {
-    type Error = ();
-    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()> {
+    type Error = ReadFault;
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
         self.0.read(address, buf)
     }
-    fn write_sector(&mut self, _address: u32, _data: &fat::Sector) -> Result<(), ()> {
-        Err(())
+    fn write_sector(&mut self, _address: u32, _data: &fat::Sector) -> Result<(), ReadFault> {
+        Err(ReadFault)
     }
 }
 

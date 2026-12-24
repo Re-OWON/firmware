@@ -9,7 +9,7 @@ use crate::crc::Crc;
 use crate::layout::{ORIGINAL_APP_BASE, PAGE, STATUS_PAGE};
 use crate::package::Refused;
 use crate::update::Failure;
-use crate::{Chip, FlashFault, ReadOnly, Source, swap, u32_at};
+use crate::{Chip, FlashFault, ReadFault, ReadOnly, Source, swap, u32_at};
 use fat::{Cursor, Entry, Volume};
 
 const FILE_NAME: &str = "Scope.upp";
@@ -52,7 +52,7 @@ pub fn check(
         return Err(Refused::CutShort);
     }
     let mut entry = [0; 32];
-    disk.0.read(file.at, &mut entry).map_err(|()| Refused::Read)?;
+    disk.0.read(file.at, &mut entry).map_err(|ReadFault| Refused::Read)?;
     let mut crc = Crc::start(chip);
     let mut stored = 0;
     let (mut at, mut cursor) = (0, Cursor::default());
