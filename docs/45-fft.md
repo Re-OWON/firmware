@@ -73,7 +73,7 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   window, size, zoom, mode, average weight or start bin changes, or after a skipped run; marker, unit, reference, gain,
   peak table and the CH1+CH2 turn do not restart.
 - **dB rows:** y = clamp(((code - ref) x gain) >> 16, -100, 99), 200 rows (8 divisions of 25 rows). The
-  reference code is 12 bit and the same in every window; gain is 17 bit, default 3853 = 20 dB per division (17.0 codes per row). Power-up reference 0.
+  reference code is 12 bit and the same in every window; gain is 17 bit, default 3853 = 20 dB per division (17.0 codes per row). Power-up reference 108: 0 dBFS (code 1792) at the top row 99, the code floor at row -7.
 - **Linear rows:** e = ref - code; lin = T[e mod 128] >> (e div 128) with T[f] = round(4096 x 2^(-f/128)) (amplitude ratio
   2^(-e/128) x 4096; e < 0 gives 4096, a shift of 13 or more gives 0); y = min((lin x gain) >> 16, 199) - 100, default gain
   199 x 16 = 3184 (full screen), default reference = `ZERO_DBFS_CODE`. A tone read as X dBFS by the label is drawn 199 x 10^(X/20) rows above the bottom (test

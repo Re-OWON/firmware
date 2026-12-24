@@ -54,6 +54,9 @@ const GAIN_LINEAR_FULL: u32 = 199 * 16;
 /// `Run::fpga_code_offset` remove it again (test fft_mcu::tests::db_row_of_the_same_dbfs_is_the_same_in_every_window).
 pub const ZERO_DBFS_CODE: u16 = 1792;
 
+/// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99 at `GAIN_20DB_DIV`.
+const DB_REF: u16 = ZERO_DBFS_CODE - (99u32 << 16).div_ceil(GAIN_20DB_DIV) as u16;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {
     Rect = 0,
@@ -156,7 +159,7 @@ pub struct Fft {
     pub linear: bool,
     /// First bin of the 300-column span (12 bit).
     pub start_bin: u16,
-    /// Reference power code at the top row (12 bit).
+    /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the top row (fft_view::row).
     pub ref_code: u16,
     /// Row gain, 17 bit unsigned.
     pub gain: u32,
@@ -181,7 +184,7 @@ impl Fft {
         avg_k: 0,
         linear: false,
         start_bin: 0,
-        ref_code: 0,
+        ref_code: DB_REF,
         gain: GAIN_20DB_DIV,
         peaks: false,
         dbv: false,
@@ -323,7 +326,7 @@ impl MenuItem {
     }
 
     /// `v` after a press of this item (`back`: the peek Up step): the item's next (previous) option, every other field
-    /// kept; the Unit also takes its own reference + gain (`Fft::with_unit`: linear with the dB reference 0 = a flat top
+    /// kept; the Unit also takes its own reference + gain (`Fft::with_unit`: linear with the dB reference = a flat top
     /// line). No Math source while Math is off (`next_option`).
     pub fn pressed(self, v: Fft, back: bool, math_on: bool) -> Fft {
         let o = MenuItem::options_of(&v);
@@ -375,8 +378,8 @@ impl Fft {
         self
     }
 
-    /// The default reference level of this view's unit (power-up, Unit change, Up+Down chord): dB = 0 (the power-up dB
-    /// view); linear = `ZERO_DBFS_CODE`, so a tone of X dBFS (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20)
+    /// The default reference level of this view's unit (power-up, Unit change, Up+Down chord): dB = `DB_REF` (0 dBFS
+    /// at the top row); linear = `ZERO_DBFS_CODE`, so a tone of X dBFS (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20)
     /// rows above the bottom in every window (docs/45 §5; test fft_mcu::tests::linear_row_is_the_dbfs_amplitude).
     pub const fn default_ref(&self) -> u16 {
         if !self.linear {
@@ -386,7 +389,7 @@ impl Fft {
     }
 
     /// `self` switched to the linear (true) or dB (false) unit with that unit's default reference (`default_ref`) and gain:
-    /// the dB reference 0 is below every code, so a linear view keeping it clips the whole trace to the top row (docs/45
+    /// the dB reference is near the code floor, so a linear view keeping it clips the whole trace to the top row (docs/45
     /// section 13).
     pub const fn with_unit(mut self, linear: bool) -> Fft {
         self.linear = linear;
@@ -631,7 +634,7 @@ mod tests {
     fn default_ref_per_unit_and_window() {
         let db = Fft::DEFAULT;
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
-            assert_eq!(Fft { window: win, ..db }.default_ref(), 0, "{win:?} dB");
+            assert_eq!(Fft { window: win, ..db }.default_ref(), 108, "{win:?} dB: 0 dBFS (1792) at row 99");
         }
         let lin = |window| Fft { window, ..db }.with_unit(true);
         assert_eq!((lin(Window::Rect).ref_code, lin(Window::Hann).ref_code, lin(Window::FlatTop).ref_code), (1792, 1792, 1792));
