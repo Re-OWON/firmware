@@ -14,6 +14,7 @@ fn reset_cause_names() {
     assert_eq!(cause(0), "-");
     assert_eq!(cause(1 << 26 | 1 << 29), "pin+fwdgt");
     assert_eq!(cause(1 << 27 | 1 << 26), "por+pin");
+    assert_eq!(cause(app::flashwin::POWER_ON_RESET), "por");
     assert_eq!(cause(1 << 28), "sw");
     assert_eq!(cause(1 << 30), "wwdgt");
     assert_eq!(cause(1 << 31), "lp");

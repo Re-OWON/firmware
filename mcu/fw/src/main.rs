@@ -281,7 +281,7 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     ui.redraw.request();
     hw.uptime.update(clock.now_cycles()); // the note's time counts from here
     pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms() as u32);
-    pass::fpga_update::report(updated, ui, power, hw.uptime.ms() as u32);
+    pass::fpga_update::report(updated, hw, ui, power);
     let diag = init_diag(&mut slots.diag, &files.saver, clock);
     State { hw, acq, ui, usb, files, power, diag, pending }
 }
