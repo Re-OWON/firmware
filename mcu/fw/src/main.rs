@@ -248,9 +248,10 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
     image_features(acq);
-    // the update package of this image (1:/REOWON.UPP, own bootloader) is deleted once the app runs on it: one attempt per boot
-    let _ = files::package::retire(&mut store!(hw).drive(&mut kick, &mut usb.disk), status_page::app_record());
-    kick();
+    // the update file of this app (1:/REOWON.UPP): its FPGA part is written and the file deleted,
+    // one attempt per start
+    drop(kick);
+    let updated = pass::fpga_update::finish(hw, ui, &mut usb.disk);
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
     // (acquire::start keeps the gen as set) -> off.
     // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).
@@ -258,9 +259,9 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     // Boot: draw the main screen + palette + backlight from the loaded settings once (before: only on the first key/menu
     // event, so the boot overlay stayed up and the backlight unset until then).
     ui.redraw.request();
-    drop(kick);
     hw.uptime.update(clock.now_cycles()); // the note's time counts from here
     pass::selfcal::boot_notes(ui, acq, &files.saver, hw.uptime.ms() as u32);
+    pass::fpga_update::report(updated, ui, power, hw.uptime.ms() as u32);
     let diag = init_diag(&mut slots.diag, &files.saver, clock);
     State { hw, acq, ui, usb, files, power, diag, pending }
 }

@@ -75,6 +75,20 @@ pub enum SettingsFallback {
     NoStore,
 }
 
+/// How the FPGA part of the update file ended at this start.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FpgaUpdate {
+    /// Right in the flash; only power-on loads it.
+    Written,
+    OtherApp,
+    Damaged,
+    BatteryLow,
+    /// The image power-on loads is untouched.
+    NotWritten,
+    /// The image power-on loads is broken.
+    Broken,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Span {
     /// Tone's time (`INFO_MS` / `ERROR_MS`) or the next key.
@@ -374,6 +388,21 @@ impl Note {
     }
 
     // ---- Upgrade ----
+
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn fpga_update(&mut self, now_ms: u32, end: FpgaUpdate) {
+        let text = match end {
+            FpgaUpdate::Written => crate::menu::slow_str!("FPGA updated: switch off and on"),
+            FpgaUpdate::OtherApp => crate::menu::slow_str!("Update file: FPGA image of another app"),
+            FpgaUpdate::Damaged => crate::menu::slow_str!("Update file damaged: copy it again"),
+            FpgaUpdate::BatteryLow => crate::menu::slow_str!("FPGA update waits: charge, switch off and on"),
+            FpgaUpdate::NotWritten => crate::menu::slow_str!("FPGA update failed: old image kept"),
+            FpgaUpdate::Broken => crate::menu::slow_str!("FPGA update failed: DO NOT SWITCH OFF"),
+        };
+        let tone = if end == FpgaUpdate::Written { Tone::Info } else { Tone::Error };
+        self.put(now_ms, tone, Span::UntilKey, "", format_args!("{text}"));
+    }
 
     #[inline(never)]
     pub fn upgrade_armed(&mut self, now_ms: u32) {
