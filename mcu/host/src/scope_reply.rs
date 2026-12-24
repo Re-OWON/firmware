@@ -323,9 +323,15 @@ impl ScopeState {
             }
             "why" => {
                 let word = v.next()?;
-                // without `Idle::Rate`: a reply with that word is refused
-                let reasons =
-                    [Idle::Off, Idle::LoopHold, Idle::NoSetup, Idle::Peak, Idle::InputOff];
+                // every `Idle` the firmware names in `SETUP?` (decode_job.rs `Idle::word`)
+                let reasons = [
+                    Idle::Off,
+                    Idle::LoopHold,
+                    Idle::NoSetup,
+                    Idle::Peak,
+                    Idle::InputOff,
+                    Idle::Rate,
+                ];
                 let reason = reasons.into_iter().map(Some).chain([None]);
                 let mut found = reason.filter(|r| Idle::word(*r) == word);
                 self.idle = found.next().ok_or(BadWord { field: "", value: 0 })?;

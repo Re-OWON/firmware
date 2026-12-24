@@ -476,3 +476,24 @@ fn scope_cut_and_out_of_range_records_are_errors_not_panics() {
         assert!(genmod_of_reply(bad).unwrap_err().contains("GENMOD reply"), "{bad}");
     }
 }
+
+/// A decode row whose job is idle for the rate (`why rate`, scope-core `Idle::Rate`) draws its
+/// reason text "Timebase too slow" after the label: the `--scope` run takes the reply and the
+/// picture differs from those of the other reasons (`why peak`, `why off`).
+#[test]
+fn scope_why_rate_draws_the_reason_after_the_decode_label() {
+    let reply = |why: &str| {
+        format!(
+            "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 \
+            hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 \
+            dec 291 why {why} show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0"
+        )
+    };
+    let setup2 = "SETUP2 fft off r1 - r2 - r3 - r4 - miss - mask 0 inv 0 0 hold 0 rfr 0 mres - \
+        pk - ln1 - ln2 - cf 0 -";
+    let pic = |why: &str| scope_picture(&format!("why_{why}"), &[&reply(why), setup2]);
+    let (rate, peak, off) = (pic("rate"), pic("peak"), pic("off"));
+    assert_eq!(rate.0, 0, "the reply with `why rate` is read");
+    assert_ne!(rate.1, peak.1, "the text differs from `Sample mode only`");
+    assert_ne!(rate.1, off.1, "a reason is drawn where `off` draws none");
+}
