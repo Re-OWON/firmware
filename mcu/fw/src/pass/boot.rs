@@ -315,6 +315,7 @@ pub(crate) fn init_diag(
                 // slowest-pass source: shadow.poll time per pass; slowest poll + its step tag; shadow share of the
                 // slowest pass
                 pass_sh_us: 0,
+                step_costs: app::shadow_loop::StepCosts::new(),
                 // per step tag (tags 0..=19, Compute n = 10 + n, 18 deferred compute, 19 span upload) since LOOP CLEAR:
                 // slowest step (LOOP STEPS?), passes (LOOP NS?: where a shadow run's wall time goes), summed time (LOOP
                 // SUMS?, us); the slowest step overall + its tag (LOOP?)

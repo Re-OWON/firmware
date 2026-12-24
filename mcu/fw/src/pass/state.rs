@@ -267,8 +267,12 @@ pub(crate) struct PowerState {
     pub(crate) slot_a_window: app::flashwin::SlotAWindow,
 }
 
-/// Diagnostics owner: pass times (LOOP?) and shadow step times (LOOP STEPS? / SUMS?).
+/// Pass time owner: the scheduler's step costs, and the diagnostics of the pass times (LOOP?) and
+/// shadow step times (LOOP STEPS? / SUMS?).
 pub(crate) struct DiagState {
+    /// Steers which shadow step still runs in a pass; private to the passes, so no console command
+    /// (LOOP CLEAR) reaches it.
+    pub(in crate::pass) step_costs: app::shadow_loop::StepCosts,
     pub(crate) loop_stat: app::diag::LoopStat,
     pub(in crate::pass) loop_prev: u32,
     pub(in crate::pass) pass_sh_us: u32,
@@ -287,6 +291,15 @@ pub(crate) struct DiagState {
     pub(in crate::pass) loop_cal: bool,
     /// error events of the FPGA events register 0x0F counted since boot (`LOOP?` 'events ...'; LOOP CLEAR keeps them)
     pub(crate) events: fpgamap::events::EventCounts,
+}
+
+impl DiagState {
+    /// A shadow step of `tag` took `us`: the scheduler's estimate and the console statistic.
+    #[inline]
+    pub(in crate::pass) fn step_ran(&mut self, tag: u8, us: u32) {
+        self.step_costs.ran(tag, us);
+        self.steps.record(tag, us);
+    }
 }
 
 // AcqState size bound: below 4096 B + size_of UserSettings + 465 B. The user's choices
