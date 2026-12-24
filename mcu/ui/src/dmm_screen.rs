@@ -39,6 +39,23 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
             DmmEvent::Ignored
         };
     }
+    // A key without a function here leaves the note line and a running SCPI range goal alone.
+    if !matches!(
+        key,
+        Key::F1
+            | Key::F2
+            | Key::F3
+            | Key::F4
+            | Key::Measure
+            | Key::Auto
+            | Key::Trigger
+            | Key::Return
+            | Key::Down
+            | Key::RunStop
+    ) && !crate::note::scope_key_refused(key)
+    {
+        return DmmEvent::Ignored;
+    }
     d.key_pressed(); // clears the note line and ends an SCPI range goal
     let cur = d.state();
     let fkey = match key {
@@ -83,8 +100,7 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
             DmmEvent::Redraw
         }
         // scope keys: the fw shows the note line text
-        k if crate::note::scope_key_refused(k) => DmmEvent::Redraw,
-        _ => DmmEvent::Ignored,
+        _ => DmmEvent::Redraw,
     }
 }
 
@@ -105,7 +121,7 @@ pub fn note_text(note: Option<Note>) -> &'static str {
         Some(Note::StartFailed) => page::METER_FAILED,
         Some(Note::RangeNotReached) => "Range not reached",
         Some(Note::NoRangeSteps) => "No range steps on this input",
-        Some(Note::RelRefused) => "REL: DC and resistance only, not held",
+        Some(Note::RelRefused) => "REL: not on AC or while held",
         Some(Note::StatsOff) => "Min/Max/Avg is off (Return)",
         Some(Note::NoReadingToHold) => "No reading to hold",
         Some(Note::Logging) => "Logging",
@@ -178,14 +194,15 @@ pub fn view(d: &Session) -> DmmView {
 }
 
 /// The Min / Max / Average texts of the view (None: the statistics are off): "Min 1.234 V" with the decimals and the unit
-/// of the reading on show; "Min ----" before the first reading. A statistics value follows the quantity of the
-/// readings, so the reading's unit is the unit of the values.
+/// of the quantity measured now (not of a held reading); "Min ----" before the first reading. A statistics value
+/// follows the quantity of the readings, so that unit is the unit of the values.
 pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
     let v = d.stats?;
-    let reading = match d.meter {
+    // the statistics follow the live quantity: while held, the reading on show may be an older one
+    let reading = d.last_function.or(match d.meter {
         Meter::Measuring(r) => Some(r),
         _ => None,
-    };
+    });
     let exp = reading.map_or(dmm::stats::KEY_EXP, |r| r.exp);
     let unit = reading.map(|r| unit_text(&r));
     let one = |label: &str, k: Option<i32>| {
