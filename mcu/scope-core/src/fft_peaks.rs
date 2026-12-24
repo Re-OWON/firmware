@@ -128,7 +128,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     }
     let (start_milli_hz, stop_milli_hz) = fft::range_milli_hz(f, rate_milli_sps);
     let (start, span) = (u64::from(fft::shown_start_bin(f)), u64::from(fft::span_bins(f)));
-    let dc = dc_bins(f.window) as u64;
+    let dc = dc_bins(f.window, f.size.shift()) as u64;
     // columns holding a bin of the DC lobe (below `first_col`) are no peaks
     let first_col = first_peak_column(start as u32, span as u32, dc as u32);
     let lvl = |c: usize| t.dbfs_code(c);

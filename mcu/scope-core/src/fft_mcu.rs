@@ -68,7 +68,7 @@ impl Fold {
     }
 
     /// (start, log2 span) for a spectrum of 2^log2_b bins.
-    fn span(self, log2_b: u32) -> (usize, u32) {
+    pub(crate) fn span(self, log2_b: u32) -> (usize, u32) {
         let l = self.log2_span(log2_b);
         (self.start.min(((1u32 << log2_b) - (1 << l)) as u16) as usize, l)
     }
@@ -80,13 +80,16 @@ impl Fold {
     }
 }
 
-/// Bins of the DC main lobe left out of the peak search: rect 0, Hann 0-1, flat-top 0-4.
-pub fn dc_bins(win: Window) -> usize {
-    match win {
-        Window::Rect => 1,
-        Window::Hann => 2,
-        Window::FlatTop => 5,
-    }
+/// Bins of the DC main lobe left out of the peak search: rect 0, Hann 0-1, flat-top 0-4. In a view
+/// of the 8K take at N = 8192 >> `shift` the lobe keeps its width in 8K bins: the view bins it
+/// reaches into.
+pub fn dc_bins(win: Window, shift: u8) -> usize {
+    let last_bin = match win {
+        Window::Rect => 0,
+        Window::Hann => 1,
+        Window::FlatTop => 4,
+    };
+    (last_bin >> shift) + 1
 }
 
 /// Period of the sine table in index units (2 pi = QN).
@@ -584,7 +587,7 @@ impl Run {
         };
         let shift = u32::from(self.fold_shift);
         let (start, log2_span) = self.fold.span(log2_b - shift);
-        let dc = dc_bins(self.win);
+        let dc = dc_bins(self.win, self.fold_shift);
         // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
         // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
