@@ -1130,9 +1130,26 @@ fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
     assert_eq!(press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS - 1), (Event::Ignored, None));
     assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 0, true), "still armed, one write");
     assert_eq!(m.upgrade(), UpgradeState::Armed);
-    // the window runs from the last key: a press after it disarms
+    // the window runs from the arming press: a press after it disarms
     assert_eq!(
         press_fx(&mut m, &mut fx, Key::F3, t + 2 * CONFIRM_MIN_MS - 1),
+        (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
+    );
+}
+
+/// UI-SMALL-REST: only the F key that armed the Upgrade makes a press a bounce; a press within
+/// `CONFIRM_MIN_MS` of an unrelated key, but later than that after the arming press, disarms.
+#[test]
+fn upgrade_bounce_guard_counts_the_arming_key_only() {
+    let mut m = Menu::new();
+    open_upgrade_page(&mut m, 0);
+    let mut fx = CountingFx::new(Ok(()));
+    let t = 100 + CONFIRM_MIN_MS;
+    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), Some(UpgradeResult::Armed)));
+    // an unrelated key (Auto) 100 ms before the press
+    let (_, _) = press_fx(&mut m, &mut fx, Key::Auto, t + CONFIRM_MIN_MS + 100);
+    assert_eq!(
+        press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS + 150),
         (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
     );
 }

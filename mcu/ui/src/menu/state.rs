@@ -77,12 +77,15 @@ pub struct Menu {
     pub(super) inputs: MenuInputs,
 }
 
-/// What `Menu::armed` holds: a confirm prompt, or the peek list of a Choice slot (fresh look only); the slot
-/// (0..3) and the time of the first press (Confirm) / of the last step (Peek).
+/// What `Menu::armed` holds: a confirm prompt, or the peek list of a Choice slot (fresh look only), or
+/// the F key that armed the Upgrade; the slot (0..3) and the time of the first press (Confirm) / of
+/// the last step (Peek) / of the confirming press (Upgrade: a press on it within `CONFIRM_MIN_MS` is a
+/// bounce; any other key forgets it).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Armed {
     Confirm(u8, u32),
     Peek(u8, u32),
+    Upgrade(u8, u32),
 }
 
 /// How long a peek list stays up after the last step.
@@ -400,7 +403,7 @@ impl Menu {
         key: Key,
         now_ms: u32,
     ) -> KeyResult {
-        let prev_key_ms = core::mem::replace(&mut self.last_key_ms, now_ms);
+        self.last_key_ms = now_ms;
         self.note = None;
         let Some(key) = self.cell_key(u, self.channel_key(key)) else {
             return Event::Redraw.into();
@@ -429,9 +432,7 @@ impl Menu {
             return event.into();
         }
         match (key.f_slot(), key) {
-            (Some(slot), _) => {
-                self.slot_press(u, fft, (def, page), slot, (prev_key_ms, now_ms)).into()
-            }
+            (Some(slot), _) => self.slot_press(u, fft, (def, page), slot, now_ms).into(),
             (None, Key::Return) => {
                 // Manual 'otherwise press the Return key': Return on the confirm prompt only cancels it.
                 if !self.disarm() {
