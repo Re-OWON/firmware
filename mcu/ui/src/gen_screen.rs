@@ -1007,11 +1007,11 @@ fn curve(f: &mut Frame, shape: gen::Shape, f_uhz: u64, table: &gen::TablePreview
             // column x of the second period = column x - PREVIEW_COLS (`PreviewCache::fill`; it holds the offset itself)
             Some(c) => i64::from(c[x % gen::PREVIEW_COLS]),
             None => {
-                // two periods over the area; a file table keeps PREVIEW_COLS columns of one period (w = 2 x PREVIEW_COLS)
-                let i = x * 2 * gen::TABLE_LEN / w;
+                // two periods over the area; a file table keeps PREVIEW_COLS columns of one period (w = 2 x PREVIEW_COLS,
+                // `col` wraps the second period)
                 #[cfg(test)]
                 sample_count::bump();
-                i64::from(table.col(i * gen::PREVIEW_COLS / gen::TABLE_LEN)) * h / 255
+                i64::from(table.col(x)) * h / 255
             }
         };
         let y = page::CURVE_BOTTOM - off as i32;
@@ -1134,5 +1134,34 @@ impl GenView {
 impl GenUi {
     pub(crate) fn sel_for_test(&mut self, i: u8) {
         self.sel = i;
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    extern crate std;
+    use super::*;
+
+    /// Pixel column x of a file table's preview shows table column x (x mod `PREVIEW_COLS`): the curve is not one column late.
+    #[test]
+    fn file_preview_pixel_column_reads_its_own_table_column() {
+        let mut t = gen::TablePreview::new();
+        for i in 0..gen::TABLE_LEN {
+            // the column the sample belongs to, scrambled so a neighbouring column reads another height
+            let c = i * gen::PREVIEW_COLS / gen::TABLE_LEN;
+            t.sample(i, ((c * 7 % 256) as u16) << 6);
+        }
+        t.done(1);
+        let mut spans = std::vec::Vec::new();
+        crate::tests::image(|f| {
+            spans.clear();
+            curve(f, gen::Shape::File(1), 1_000_000_000, &t, &PreviewCache::EMPTY, |_, px, lo, hi| spans.push((px, lo, hi)));
+        });
+        assert_eq!(spans.len(), 2 * gen::PREVIEW_COLS);
+        for &(px, lo, hi) in &spans {
+            let x = (px - PREVIEW.x0) as usize;
+            let y = page::CURVE_BOTTOM - (i64::from(t.col(x)) * page::PREVIEW_H / 255) as i32;
+            assert!(lo <= y && y <= hi, "pixel column {x} does not reach table column {x}");
+        }
     }
 }

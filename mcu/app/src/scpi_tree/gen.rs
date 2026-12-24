@@ -25,8 +25,9 @@ pub(super) fn function_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         } else if k == FUNCTIONS.len() - 1 {
             g.set_kind(Kind::Dc);
         } else {
-            g.set_kind(Kind::Arb);
+            // the Type first: a held serial Type would put its bit rate in the frequency
             g.set(Field::Type, (k - SHAPES) as i64);
+            g.set_kind(Kind::Arb);
         }
     })
 }

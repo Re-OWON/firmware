@@ -1360,6 +1360,40 @@ fn gen_mod_sweep_time_and_burst_period_split() {
 }
 
 #[test]
+fn gen_mod_burst_count_is_cut_to_the_period_register() {
+    let mut b = Bench::new();
+    b.run(":FUNC:FREQ 1");
+    b.fold();
+    b.run(":FUNC:BURS:NCYC 100");
+    b.fold();
+    let n: u32 = b.run(":FUNC:BURS:NCYC?").parse().unwrap();
+    let per: f64 = b.run(":FUNC:BURS:PER?").parse().unwrap();
+    assert!(n < 100, "NCYC {n}");
+    assert!(per >= f64::from(n), "PER {per} holds {n} cycles of 1 s");
+}
+
+/// `:FUNC <built-in Arb>` after a serial test frame was the Type: the frequency stays, the frame's bit rate is not applied.
+#[test]
+fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
+    let mut b = Bench::new();
+    let serial = "CAN";
+    b.run(&format!(":FUNC {serial}"));
+    b.fold();
+    assert_eq!(b.run(":FUNC?"), serial);
+    b.run(":FUNC SINE");
+    b.fold();
+    b.run(":FUNC:FREQ 1234");
+    b.fold();
+    let f = b.run(":FUNC:FREQ?");
+    let builtin = "AMPalt";
+    b.run(&format!(":FUNC {builtin}"));
+    b.fold();
+    assert_eq!(b.run(":FUNC?"), builtin);
+    assert_eq!(b.run(":FUNC:FREQ?"), f);
+    b.no_error();
+}
+
+#[test]
 fn gen_mod_burst_and_trigger() {
     let mut b = Bench::new();
     b.run(":FUNC:FREQ 1000");
@@ -1373,7 +1407,7 @@ fn gen_mod_burst_and_trigger() {
     assert_eq!(b.run(":FUNC:BURS:NCYC?"), "1");
     b.run(":FUNC:BURS:NCYC 99999");
     b.fold();
-    assert_eq!(b.run(":FUNC:BURS:NCYC?"), "65535");
+    assert_eq!(b.run(":FUNC:BURS:NCYC?"), "34359"); // the most cycles of 1 kHz in BURST_US_MAX
     b.run(":FUNC:BURS:NCYC 3");
     b.run(":FUNC:BURS:PER MANual");
     b.fold();

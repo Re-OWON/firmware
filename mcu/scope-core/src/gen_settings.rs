@@ -272,7 +272,7 @@ impl GenSettings {
     /// Put the pair back (`type_fallback`); the frequency follows the shape's limit.
     pub fn set_type_pair(&mut self, p: u8) {
         self.arb = p % TYPE_COUNT as u8;
-        self.set_kind(Kind::ALL[usize::from(p) / TYPE_COUNT % Kind::ALL.len()]);
+        self.put_kind(Kind::ALL[usize::from(p) / TYPE_COUNT % Kind::ALL.len()]);
     }
 
     pub fn f_uhz(&self) -> u64 {
@@ -287,15 +287,24 @@ impl GenSettings {
         self.arb
     }
 
-    /// Select a shape (F1 / SCPI :FUNCtion): the frequency follows its limit.
+    /// Select a shape (F1 / SCPI :FUNCtion): `put_kind`, and Arb with a serial test frame Type takes the frame's bit rate.
+    pub fn set_kind(&mut self, k: Kind) {
+        self.put_kind(k);
+        self.sync_serial_rate();
+    }
+
+    /// The shape without the serial bit rate (`take` / `set_type_pair` put a state back): the frequency follows its limit.
     /// DC: the amplitude collapses to its minimum around the offset (so the offset has its full range, peak - 5 mV; the
     /// amplitude / High / Low sets are refused while DC) and the modulation goes Off with its noise.
     /// Leaving DC gives back the amplitude held before it (centred on the current offset, clamped by the limits).
-    pub fn set_kind(&mut self, k: Kind) {
+    fn put_kind(&mut self, k: Kind) {
         let was_dc = self.kind == Kind::Dc;
         let held = if was_dc { self.pre_dc_ampl } else { (self.hi_mv - self.lo_mv).min(i64::from(u16::MAX)) as u16 };
         self.kind = k;
-        self.set(Field::Freq, self.f_uhz as i64);
+        if self.f_uhz > self.shape().max_uhz() {
+            self.set(Field::Freq, self.f_uhz as i64); // the new shape's limit cuts the frequency; else the exact period stays
+        }
+        self.reclamp_levels(); // the amplitude limit depends on the shape
         if was_dc && k != Kind::Dc && held != 0 {
             self.set(Field::Ampl, i64::from(held));
             self.pre_dc_ampl = 0;
@@ -322,7 +331,7 @@ impl GenSettings {
                 self.set(Field::Ohm, i64::from(r));
             }
         }
-        self.set_kind(match g.shape {
+        self.put_kind(match g.shape {
             Shape::Sine => Kind::Sine,
             Shape::Square { .. } => Kind::Square,
             Shape::Ramp { .. } => Kind::Ramp,
@@ -477,13 +486,30 @@ impl GenSettings {
         }
     }
 
-    /// Invariant: the burst period is >= its carrier-derived minimum (`GenMod::burst_min_us`), in every mode
+    /// An Arb kind holding a serial test frame Type plays it at its bit rate when the table repeats at `table_hz`; the Freq row
+    /// stays editable afterwards. Applied when the Type is set and when the kind becomes Arb.
+    fn sync_serial_rate(&mut self) {
+        if self.kind == Kind::Arb && self.arb >= BITS_FIRST {
+            let pat = &decode_patterns::PATTERNS[usize::from(BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()])];
+            self.set(Field::Freq, i64::from(pat.table_hz()) * 1_000_000);
+        }
+    }
+
+    /// The edges are at most half a period (`Sampler::new` cuts them there); a shorter period takes them along.
+    fn reclamp_edges(&mut self) {
+        let half = (self.period_ns / 2).min(u64::from(u32::MAX)) as u32;
+        self.rise_ns = self.rise_ns.min(half);
+        self.fall_ns = self.fall_ns.min(half);
+    }
+
+    /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >= its carrier-derived
+    /// minimum (`GenMod::burst_min_us`), in every mode
     /// (it is its own field, so entering Burst finds it valid). A carrier change (the one place: `set` Freq / Period, so console
     /// `GEN`, SCPI, the keys, `set_kind` and `take` all pass here) clamps the period UP, like a Cycles step does on the screen
     /// (N cycles of a longer carrier period need a longer burst period). A Manual burst keeps its (hidden) period valid too.
     fn reclamp_burst_period(&mut self) {
         let f = self.f_uhz;
-        self.modulation.set_burst_period_us(i64::from(self.modulation.burst_period_us()), f);
+        self.modulation.fit_to_carrier(f);
     }
 
     /// The noise level 0..=`NOISE_MAX` (0 = off).
@@ -590,6 +616,7 @@ impl GenSettings {
             Field::Freq => {
                 self.f_uhz = (v.max(0) as u64).clamp(gen::MIN_UHZ, max_uhz);
                 self.period_ns = div_round_u(1_000_000_000_000_000, self.f_uhz);
+                self.reclamp_edges();
                 self.reclamp_burst_period();
                 self.reclamp_levels(); // the amplitude limit depends on the frequency
             }
@@ -597,6 +624,7 @@ impl GenSettings {
                 let min_ns = 1_000_000_000_000_000u64.div_ceil(max_uhz);
                 self.period_ns = (v.max(0) as u64).clamp(min_ns, PERIOD_MAX_NS);
                 self.f_uhz = div_round_u(1_000_000_000_000_000, self.period_ns).clamp(gen::MIN_UHZ, max_uhz);
+                self.reclamp_edges();
                 self.reclamp_burst_period();
                 self.reclamp_levels();
             }
@@ -628,11 +656,7 @@ impl GenSettings {
             Field::Fall => self.fall_ns = v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32,
             Field::Type => {
                 self.arb = v.rem_euclid(TYPE_COUNT as i64) as u8;
-                if self.kind == Kind::Arb && self.arb >= BITS_FIRST {
-                    // a serial test frame plays at its bit rate when the table repeats at table_hz; the row stays editable
-                    let pat = &decode_patterns::PATTERNS[usize::from(BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()])];
-                    self.set(Field::Freq, i64::from(pat.table_hz()) * 1_000_000);
-                }
+                self.sync_serial_rate();
             }
             Field::Ohm => {
                 self.ohm = v.clamp(1, OHM_MAX) as u16;
@@ -811,6 +835,30 @@ mod tests {
         eprintln!("size_of GenSettings = {}", core::mem::size_of::<GenSettings>());
     }
 
+    /// The burst count is cut to what the period register holds at the carrier, when set and on a carrier change.
+    #[test]
+    fn burst_count_never_needs_more_than_the_period_register() {
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Burst);
+        s.set(Field::Freq, 1_000_000); // 1 Hz
+        let f = s.f_uhz();
+        s.modulation.set_count(100, f);
+        let n = s.modulation.count;
+        assert!(n < 100 && n >= 30, "count {n}");
+        assert!(s.modulation.burst_min_us(f) <= BURST_US_MAX);
+        let (bm, g) = (s.modulation, s.gen());
+        let r = crate::gen_mod::burst_regs(&g, &bm);
+        assert!(u64::from(r.period) + 1 >= crate::gen_mod::burst_min_clocks(r.count, f), "period cut below the burst");
+        assert_eq!(r.count, n);
+        // a carrier change cuts a held count the same way
+        s.set(Field::Freq, 10_000_000_000);
+        s.modulation.set_count(65535, s.f_uhz());
+        assert_eq!(s.modulation.count, 65535);
+        s.set(Field::Freq, 1_000_000);
+        assert_eq!(s.modulation.count, n);
+        assert!(s.modulation.burst_min_us(s.f_uhz()) <= BURST_US_MAX);
+    }
+
     /// Every carrier change (console `GEN` = `take`, SCPI / key Freq and Period, a shape change) keeps the
     /// burst period >= its carrier-derived minimum, in every mode; the sweep time is untouched.
     #[test]
@@ -837,13 +885,15 @@ mod tests {
         // the lowest carrier (0.1 Hz, 10 s per cycle): 3 cycles + 1 clock
         s.set(Field::Freq, gen::MIN_UHZ as i64);
         assert_eq!(s.modulation.burst_period_us(), 30_000_001);
-        // more cycles than the longest burst period holds: clamped at that
+        // more cycles than the longest burst period holds: the count is cut to what fits
         s.modulation.set_count(4, s.f_uhz());
-        assert_eq!(s.modulation.burst_period_us(), BURST_US_MAX);
+        assert_eq!(s.modulation.count, 3);
+        assert_eq!(s.modulation.burst_period_us(), 30_000_001);
         // not in Burst mode: the burst period still follows the carrier, the sweep time stays
         s.set_mod_mode(ModMode::Sweep);
         s.modulation.set_sweep_time_ms(100);
         s.set(Field::Freq, 10_000_000_000);
+        s.modulation.set_count(4, s.f_uhz());
         s.modulation.set_burst_period_us(1, s.f_uhz());
         assert_eq!(s.modulation.burst_period_us(), 401);
         s.set(Field::Freq, 1_000_000_000);
@@ -1095,6 +1145,95 @@ mod tests {
         let mut t = GenSettings::new();
         t.take(&Gen { shape: Shape::Dc, f_uhz: 1_000_000_000, ampl_mv: 3000, offset_mv: 700, load: Load::HighZ });
         assert_eq!((t.kind, t.get(Field::Offset), t.get(Field::Ampl)), (Kind::Dc, 700, AMPL_MIN_MV));
+    }
+
+    /// An Offset step of 1 mV lands on the value asked for, whatever the parity of the amplitude (a miss reads as a limit note).
+    #[test]
+    fn offset_step_of_one_mv_lands_on_the_value() {
+        let mut s = GenSettings::new();
+        s.set_high_z(true);
+        for a in [AMPL_MIN_MV, AMPL_MIN_MV + 1, 2000, 2001] {
+            for start in -5..=5 {
+                s.set(Field::Ampl, a);
+                s.set(Field::Offset, start);
+                for sign in [-1, 1] {
+                    let want = s.get(Field::Offset) + sign;
+                    s.set(Field::Offset, want);
+                    assert_eq!(s.get(Field::Offset), want, "ampl {a} start {start} step {sign}");
+                }
+            }
+        }
+        // an odd amplitude: 0 is reached from 1 and from -1
+        s.set(Field::Ampl, 2001);
+        s.set(Field::Offset, 1);
+        for want in [0, -1, 0, 1] {
+            s.set(Field::Offset, want);
+            assert_eq!((s.get(Field::Offset), s.get(Field::Ampl)), (want, 2001));
+        }
+    }
+
+    /// A frequency or period change takes the edges along: they never exceed half the new period.
+    #[test]
+    fn frequency_change_clamps_the_edges() {
+        let mut s = GenSettings::new();
+        s.set(Field::Freq, 1_000_000_000);
+        s.set(Field::Rise, 500_000);
+        s.set(Field::Fall, 400_000);
+        s.set(Field::Freq, 5_000_000_000_000); // period 200 ns
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (100, 100));
+        s.set(Field::Freq, 1_000_000_000);
+        s.set(Field::Rise, 500_000);
+        s.set(Field::Period, 1_000);
+        assert_eq!(s.get(Field::Rise), 500);
+    }
+
+    /// Arb with a serial test frame: the bit rate follows whenever the kind becomes Arb, not only when the Type is set.
+    #[test]
+    fn serial_type_bit_rate_returns_with_the_arb_kind() {
+        let mut s = GenSettings::new();
+        s.set_kind(Kind::Arb);
+        s.set(Field::Type, i64::from(BITS_FIRST));
+        let rate = s.f_uhz();
+        s.set_kind(Kind::Sine);
+        s.set(Field::Freq, 123_000_000);
+        s.set_kind(Kind::Arb);
+        assert_eq!(s.f_uhz(), rate);
+    }
+
+    /// `take` and `set_type_pair` put a state back: the held serial Type's bit rate does not pass through the frequency
+    /// (it would cut the burst count) nor replace it.
+    #[test]
+    fn putting_a_state_back_does_not_apply_the_serial_bit_rate() {
+        let mut s = GenSettings::new();
+        s.set_kind(Kind::Arb);
+        s.set(Field::Type, i64::from(BITS_FIRST));
+        s.set(Field::Freq, 123_000_000);
+        let pair = s.type_pair();
+        s.set_type_pair(pair);
+        assert_eq!(s.f_uhz(), 123_000_000);
+
+        s.set_kind(Kind::Sine);
+        s.set(Field::Freq, 10_000_000_000);
+        s.modulation.set_count(65535, s.f_uhz());
+        let g = Gen { shape: Shape::Arb(Arb::ALL[0]), ..s.gen() };
+        s.take(&g);
+        assert_eq!((s.f_uhz(), s.modulation.count), (10_000_000_000, 65535));
+    }
+
+    /// A shape change keeps the exact period of the frequency field while the shape's limit leaves it alone.
+    #[test]
+    fn shape_change_keeps_an_exact_period() {
+        let mut s = GenSettings::new();
+        s.set(Field::Period, 7_777_777_777);
+        s.set_kind(Kind::Square);
+        s.set_kind(Kind::Ramp);
+        assert_eq!(s.get(Field::Period), 7_777_777_777);
+        // a limit below the frequency still cuts it
+        s.set_kind(Kind::Sine);
+        s.set(Field::Freq, 20_000_000_000_000);
+        s.set_kind(Kind::Square);
+        assert_eq!(s.f_uhz(), 6_000_000_000_000);
+        assert_eq!(s.get(Field::Period), 167); // 1 / 6 MHz, rounded
     }
 
     /// Leaving DC gives back the amplitude held before it, around the (possibly changed) offset.

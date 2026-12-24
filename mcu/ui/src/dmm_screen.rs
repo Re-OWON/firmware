@@ -224,6 +224,7 @@ pub fn soft_key_labels(d: &Session) -> [(&'static str, &'static str, bool); 4] {
     let st = d.state();
     let group = st.map(|s| s.func.group());
     let low = st.map(|s| s.input.is_low()).unwrap_or(false);
+    let micro = st.map(|s| s.input == Input::MicroA).unwrap_or(false);
     let ac = st.map(|s| s.func.is_ac()).unwrap_or(false);
     let res = match st.map(|s| s.func) {
         Some(Func::Cont) => "Cont",
@@ -233,7 +234,7 @@ pub fn soft_key_labels(d: &Session) -> [(&'static str, &'static str, bool); 4] {
     };
     // F3 acts only in voltage / current (dmm::fkey_target): no input label in the Ohm / cap group (seen on the device)
     let input = match group {
-        Some(Group::Curr) => if low { "mA" } else { "A" },
+        Some(Group::Curr) => if micro { "uA" } else if low { "mA" } else { "A" },
         Some(Group::Volt) => if low { "mV" } else { "V" },
         _ => "-",
     };
