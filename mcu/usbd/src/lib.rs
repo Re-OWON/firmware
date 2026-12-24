@@ -194,22 +194,28 @@ impl<H: Hardware> Peripheral<H> {
     /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);
     /// - IN complete: CTR_TX cleared, latched;
-    /// - bus RESET / SUSPEND / WAKEUP: the flag cleared, latched (WAKEUP also clears FSUSP, datasheet).
+    /// - bus RESET / SUSPEND / WAKEUP: the flag cleared, latched (WAKEUP also clears FSUSP, datasheet). RESET and
+    ///   WAKEUP end a suspend that no poll has seen, so a latched suspend is always the newest event; a suspend keeps
+    ///   a latched reset, which the bus still has to answer.
     pub fn on_interrupt(&self) {
         let hw = &self.hardware;
         let flags = hw.read_register(INTERRUPT_FLAGS);
+        // Suspend first: of a suspend and a wakeup or reset in one entry the live bus wins. A live bus taken for
+        // suspended stops the peripheral, the other mistake only leaves it running.
+        if flags & FLAG_SUSPEND != 0 {
+            hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_SUSPEND));
+            self.latches.events.fetch_or(EVENT_SUSPEND, Relaxed);
+        }
         if flags & FLAG_WAKEUP != 0 {
             hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_WAKEUP));
             hw.write_register(CONTROL, hw.read_register(CONTROL) & !CONTROL_FORCE_SUSPEND);
+            self.latches.events.fetch_and(!EVENT_SUSPEND, Relaxed);
             self.latches.events.fetch_or(EVENT_WAKEUP, Relaxed);
         }
         if flags & FLAG_RESET != 0 {
             hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_RESET));
+            self.latches.events.fetch_and(!EVENT_SUSPEND, Relaxed);
             self.latches.events.fetch_or(EVENT_RESET, Relaxed);
-        }
-        if flags & FLAG_SUSPEND != 0 {
-            hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_SUSPEND));
-            self.latches.events.fetch_or(EVENT_SUSPEND, Relaxed);
         }
         // one endpoint per step, the one ISTR EP_ID names (hardware priority order); every step clears that endpoint's
         // CTR flags, so the bound is never reached unless the hardware re-flags endpoints faster than this loop runs

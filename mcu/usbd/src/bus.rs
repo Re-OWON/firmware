@@ -217,8 +217,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         });
     }
 
-    /// Events from the interrupt entry's latches only (no register access): bus events first (wakeup, reset,
-    /// suspend: the stm32-usbd order), then endpoint data. OUT/SETUP bits stay set until `read()` consumes the packet
+    /// Events from the interrupt entry's latches only (no register access): bus events first, suspend last (a
+    /// latched suspend is the newest of them, see `Peripheral::on_interrupt`), then endpoint data. OUT/SETUP bits stay set until `read()` consumes the packet
     /// (as CTR_RX did in stm32-usbd); IN-complete bits are reported once.
     fn poll(&self) -> PollResult {
         let latches = &self.peripheral.latches;
