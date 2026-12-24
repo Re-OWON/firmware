@@ -33,7 +33,8 @@ pub(super) fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: 
             selfcal: ui.menu.selfcal_running(),
             note: crate::pass::notes::shown_note(ui, acq).is_some(),
         },
-        // The same values `pass/screen.rs` hands `ui::screen::Screen` (Mask as (failed, tested), the counter before its trigger-source filter)
+        // The same values `pass/screen.rs` hands `ui::screen::Screen` (Mask as (failed, tested),
+        // the counter before its trigger-source filter)
         mask_counts: ui.readout.mask_shown.map(|(tested, failed)| (failed, tested)),
         fft_peak: acq.shadow.fft_peak(),
         fft_lanes: acq.shadow.fft_lane_peaks(),
@@ -45,13 +46,15 @@ pub(super) fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: 
 pub(super) fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     let u = &acq.app.user();
     let st = acq.app.settings();
-    // the chrome's remaining inputs: `ui::screen::live_input` reads depth, h_pos, slope, coupling, the Trigger Coupling /
+    // the chrome's remaining inputs: `ui::screen::live_input` reads depth, h_pos, slope,
+    // coupling, the Trigger Coupling /
     // Probe / Math menu values and `xy` (roll) besides what the first fields carry
     let more = reply::SetupMore {
         trig_ac: st.get(fpgamap::user::Setting::TriggerCoupling) == 1,
         math: st.math(),
         probe: [st.probe_factor(0), st.probe_factor(1)],
-        // The overlay state `ui::screen::draw` reads from the user settings, the decode job's idle reason
+        // The overlay state `ui::screen::draw` reads from the user settings, the decode job's
+        // idle reason
         overlay: reply::SetupOverlay {
             decode: st.stored_decode().0,
             decode_why: fpgamap::decode_job::Idle::word(acq.decode.idle()),
