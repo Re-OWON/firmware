@@ -91,7 +91,7 @@ def doc_check(rm):
             assert h is not None and not isinstance(h.doc, rm.See) and h.base == r.base and h.addr < r.addr, \
                 "docs/46: row 0x%02X names no head row 0x%02X of its section" % (r.addr, r.doc)
     assert not any("|" in r.doc for r in rm.ROWS if isinstance(r.doc, str)), "'|' in a note"
-    assert {r.addr for r in rm.ROWS if isinstance(r.doc, rm.See)} == {0x0E, 0x0F}, "docs/46: prose rows = status, events"
+    assert {r.addr for r in rm.ROWS if isinstance(r.doc, rm.See)} == {rm.ADDR["status"], rm.ADDR["events"]}, "docs/46: prose rows = status, events"
     assert [i for i, *_ in DOC_IMAGES] == list(rm.IMAGE_KINDS), "docs/46 §3: one line per image kind"
     assert set(DOC_WINDOWS) == set(rm.WINDOWS), "docs/46 §2: one content per window"
     assert not any("|" in t for t in DOC_WINDOWS.values()), "'|' in a window content"

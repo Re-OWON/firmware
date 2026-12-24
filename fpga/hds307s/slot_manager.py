@@ -12,10 +12,37 @@
 #   START     restart, or run = 0, or a stop request           the next clock is a CHOOSE again
 #
 # Verification: fpga/verify/slot_manager/.
+from typing import NamedTuple
+
 from amaranth.hdl import *
 from amaranth.lib import wiring
 
 from .iface import READERS, RING_BITS, RecordMode, SlotManagerPorts, TakeKind
+
+
+class Books(NamedTuple):
+    """the state of the manager (docs/47 section 4), shared by the parts of `elaborate`"""
+    valid: Value
+    newest: Value
+    hold: Value
+    sequence_running: Value
+    unshown: Value
+    fresh: Value
+    owned: Value
+    owned_slot: Value
+    owns_flight: Value
+
+
+class Operands(NamedTuple):
+    """the operands that CHOOSE registers for APPLY"""
+    readers: Value
+    live: Value
+    by_number: Value
+    sel: Value
+    start_ring: Value
+    mode: Value
+    single: Value
+    new_layout: Value
 
 
 class SlotManager(wiring.Component):
@@ -115,6 +142,32 @@ class SlotManager(wiring.Component):
             op_mode.eq(self.mode), op_single.eq(self.single_sweep), op_new_layout.eq(new_layout),
         ]
 
+        books = Books(valid, newest, hold, sequence_running, unshown, fresh, owned, owned_slot, owns_flight)
+        op = Operands(op_readers, op_live, op_by_number, op_sel, op_start_ring, op_mode, op_single, op_new_layout)
+        grant_ring = self.apply(m, takes, want, done, books, op, grant)
+
+        # ---- commands: one clock later at the state, and stronger than an operation in the same clock ---------------
+        m.d.sync += [run_q.eq(self.run), writer.stop.eq(self.stop_req), writer.drop.eq(self.restart | run_ends)]
+        with m.If(self.restart):
+            m.d.sync += [hold.eq(0), unshown.eq(0), fresh.eq(0)]
+        with m.If(self.restart | run_ends):
+            m.d.sync += sequence_running.eq(0)
+        with m.Elif(self.stop_req & (sequence_running | (writer.start & op_mode.sequence))):
+            m.d.sync += [sequence_running.eq(0), hold.eq(1)]
+
+        # ---- status and table ---------------------------------------------------------------------------------------
+        m.d.comb += [self.table.rd_ring.eq(grant_ring), self.done_any.eq(valid.any())]
+        # status bit for the reader: one clock after the stop or hold it reports, as every command takes effect one clock later
+        m.d.sync += self.stopped.eq((hold | writer.stop) & ~will_finish)
+        return m
+
+    def apply(self, m, takes, want, done, books, op, grant):
+        """APPLY: hands the finished or running record to the readers and books the operation of CHOOSE;
+        returns the ring of a GRANT"""
+        writer, progress = self.writer, self.progress
+        valid, newest, hold, sequence_running, unshown, fresh, owned, owned_slot, owns_flight = books
+        op_readers, op_live, op_by_number, op_sel, op_start_ring, op_mode, op_single, op_new_layout = op
+
         # ---- APPLY --------------------------------------------------------------------------------------------------
         # take port: a reader that has lowered `want` meanwhile gets nothing. `want` down is the release
         given = Signal(len(takes))
@@ -169,18 +222,4 @@ class SlotManager(wiring.Component):
                     m.d.sync += valid.eq(0)
                 with m.If(op_new_layout | (op_start_ring[0] == newest[0])):
                     m.d.sync += fresh.eq(0)         # the record that was not read yet is gone
-
-        # ---- commands: one clock later at the state, and stronger than an operation in the same clock ---------------
-        m.d.sync += [run_q.eq(self.run), writer.stop.eq(self.stop_req), writer.drop.eq(self.restart | run_ends)]
-        with m.If(self.restart):
-            m.d.sync += [hold.eq(0), unshown.eq(0), fresh.eq(0)]
-        with m.If(self.restart | run_ends):
-            m.d.sync += sequence_running.eq(0)
-        with m.Elif(self.stop_req & (sequence_running | (writer.start & op_mode.sequence))):
-            m.d.sync += [sequence_running.eq(0), hold.eq(1)]
-
-        # ---- status and table ---------------------------------------------------------------------------------------
-        m.d.comb += [self.table.rd_ring.eq(grant_ring), self.done_any.eq(valid.any())]
-        # status bit for the reader: one clock after the stop or hold it reports, as every command takes effect one clock later
-        m.d.sync += self.stopped.eq((hold | writer.stop) & ~will_finish)
-        return m
+        return grant_ring

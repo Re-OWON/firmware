@@ -5,9 +5,9 @@
 # docs/GLOSSARY.md), so every one is driven.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, IOBufferInstance, Instance, Module, Mux, Signal
 from amaranth.lib import data, wiring
-from amaranth.lib.cdc import FFSynchronizer
 from amaranth.lib.wiring import In, Out
 
+from .cdc import cross_flag
 from .iface import AdcIn, Board, Exmc, GenPins, Lcd
 from .multiboot import MultibootTrigger
 from . import regmap_v3
@@ -110,10 +110,10 @@ class Pads(wiring.Component):
         # sleep (settings row 0xB9, power-up 0 = awake): 1 holds the converter clock pads low from the next edge (both ODDR data
         # inputs 0); the clocks inside the chip never stop. The bit of the ADC is synchronised into `ps`, the clock of its pads
         adc_asleep = Signal(name="adc_asleep")
-        m.submodules.adc_sleep_sync = FFSynchronizer(self.sleep.sleep_adc, adc_asleep, o_domain="ps")
+        cross_flag(m, self.sleep.sleep_adc, adc_asleep, "ps", name="adc_sleep_sync")
         adc_on = ~adc_asleep
         adc_clk0_inv = Signal(name="adc_clk0_inv")
-        m.submodules.adc_clk0_inv_sync = FFSynchronizer(self.board.adc_clk0_inv, adc_clk0_inv, o_domain="ps")
+        cross_flag(m, self.board.adc_clk0_inv, adc_clk0_inv, "ps", name="adc_clk0_inv_sync")
         oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
         oddr("pad_iol4_r_x40y35_1", "adc_clk1", "ps", adc_on, 0)
         # DAC: the data pads change at the rising edge of `core`; by the ODDR order above the clock pad rises in the middle of

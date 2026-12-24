@@ -1,5 +1,6 @@
 # Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of a 16-bit word
-# (handover_words), one-clock event to another domain (pulse_to), a register chain in a domain (delayed).
+# (handover_words), one-clock event to another domain (pulse_to), a level to another domain (cross_flag), a register
+# chain in a domain (delayed). Every synchroniser of the design is made here.
 from amaranth.hdl import *
 from amaranth.lib import data
 from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
@@ -14,6 +15,16 @@ PULSE_LOGIC_CLOCKS = 5
 # adds two core clocks
 ROUTED_CLOCKS = 2
 PULSE_CLOCKS = PULSE_LOGIC_CLOCKS + ROUTED_CLOCKS      # worst case on the routed design
+
+
+def cross_flag(m, source, copy, domain, name=None, init=0):
+    """A level that changes rarely or is only sampled (a lock, a sleep line, a frame flag) to `domain`: two flip-flops
+    (library FFSynchronizer) from `source` to `copy`, which is `init` at power-up. `name` is the submodule name."""
+    sync = FFSynchronizer(source, copy, o_domain=domain, init=init)
+    if name is None:
+        m.submodules += sync
+    else:
+        m.submodules[name] = sync
 
 
 def pulse_to(m, name, event, domain, i_domain="sync"):

@@ -5,6 +5,8 @@
 # No delay line: an element is written when it arrives, at position idx mod ring size. The event comes up to TRIG_LATENCY
 # elements late, so the trigger is armed only when the ring holds that many elements more than `pre`.
 # Clock domain: core. Verification: fpga/verify/record_writer/.
+from typing import Callable, NamedTuple
+
 from amaranth.hdl import *
 from amaranth.lib import enum, wiring
 
@@ -23,6 +25,27 @@ class State(enum.Enum, shape=3):
     ARMED = 3                       # the trigger may come
     POST = 4                        # the event has come, elements after it are missing
     ENDED = 5                       # the last element is written, the manager has to finish the record
+
+
+class Now(NamedTuple):
+    """what this clock does with the element and the event; shared by the parts of `elaborate`"""
+    take: Value         # the element belongs to the record
+    event: Value        # the trigger event belongs to the record
+    halt: Value         # a stop ends the record
+    other_fmt: Value    # an element of another format is there
+    fmt_change: Value   # that element ends the record without a result
+    settled: Value      # the front end has settled since the last change
+    waiting: Value      # the record has no element yet
+    deep: Value         # a deep-memory record
+    from_written: Value  # signed distance of the trigger element from the first one not written
+
+
+class Place(NamedTuple):
+    """position of the element in its ring"""
+    position_mask: Callable     # format -> mask of the positions in the ring
+    mask: Value         # of the element's format
+    position: Value     # of the element
+    after: Value        # of the element that will follow it
 
 
 class RecordWriter(wiring.Component):
@@ -144,6 +167,32 @@ class RecordWriter(wiring.Component):
         with m.Elif(take):
             m.d.sync += [missing.eq(missing - 1), last_missing.eq(missing == 2)]
 
+        now = Now(take, event, halt, other_fmt, fmt_change, settled, waiting, deep, from_written)
+        place = Place(position_mask, elem_mask, position, after)
+        newest_idx, event_idx, fills_ring = self.account_of_ring(m, state, extent, now, place, first_open, short_post)
+        self.next_state(m, state, now, last_missing, fills_ring, from_open)
+
+        # ---- outputs ---------------------------------------------------------------------------------------------------
+        m.d.sync += progress.event.eq(event)
+        m.d.comb += [
+            trig.arm.eq(state == State.ARMED),
+            progress.busy.eq(state != State.IDLE),
+            progress.live.eq(live),
+            progress.ended.eq(state == State.ENDED),
+            progress.extent.eq(extent),
+            progress.extent.lane.eq(extent.lane & extent.triggered),
+            self.trace.last.eq(newest_idx),
+            self.trace.trig.eq(event_idx),
+        ]
+        return m
+
+    def account_of_ring(self, m, state, extent, now, place, first_open, short_post):
+        """the extent of the record in its ring, written with every element and at the event; returns
+        the numbers of the newest element and of the event, and the flag that the next element fills the ring"""
+        control, elem, trig = self.control, self.rec.elem, self.trig
+        take, event, waiting, from_written = now.take, now.event, now.waiting, now.from_written
+        position_mask, elem_mask, position, after = place
+
         # ---- account of the ring ---------------------------------------------------------------------------------------
         # `ref` is the position after the newest element until the event, then the position of the trigger element. If
         # that element is still to come, both are the same position, so `ref` never moves after the event.
@@ -174,6 +223,13 @@ class RecordWriter(wiring.Component):
                 extent.lane.eq(trig.lane),
                 event_idx.eq(trig.idx),
             ]
+        return newest_idx, event_idx, fills_ring
+
+
+    def next_state(self, m, state, now, last_missing, fills_ring, from_open):
+        """the record state: the conditions stand in the order of their priority"""
+        control, mode, trig, valid = self.control, self.control.mode, self.trig, self.rec.valid
+        halt, other_fmt, settled, deep = now.halt, now.other_fmt, now.settled, now.deep
 
         # ---- state -----------------------------------------------------------------------------------------------------
         # The conditions stand in the order of their priority; `drop` wins over all. They are `take`, `fmt_change` and `event`
@@ -216,17 +272,3 @@ class RecordWriter(wiring.Component):
                     m.d.sync += state.eq(State.IDLE)
         with m.If(control.drop):
             m.d.sync += state.eq(State.IDLE)
-
-        # ---- outputs ---------------------------------------------------------------------------------------------------
-        m.d.sync += progress.event.eq(event)
-        m.d.comb += [
-            trig.arm.eq(state == State.ARMED),
-            progress.busy.eq(state != State.IDLE),
-            progress.live.eq(live),
-            progress.ended.eq(state == State.ENDED),
-            progress.extent.eq(extent),
-            progress.extent.lane.eq(extent.lane & extent.triggered),
-            self.trace.last.eq(newest_idx),
-            self.trace.trig.eq(event_idx),
-        ]
-        return m

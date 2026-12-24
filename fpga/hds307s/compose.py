@@ -10,12 +10,11 @@
 # Verification: fpga/verify/compose/.
 from amaranth.hdl import *
 from amaranth.lib import wiring, data
-from amaranth.lib.cdc import FFSynchronizer
 from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3
 from .iface import *
-from .cdc import handover_words
+from .cdc import cross_flag, handover_words
 from .noreset import holds, read_under
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
@@ -197,7 +196,7 @@ class Compose(wiring.Component):
         # next lane of its group (live 0 -> 1 -> 2 -> 0, REF 3 -> 4 -> 5 -> 6 -> 3). A live lane is written in its back
         # buffer (~front), a REF lane directly. Lane 7 does not exist: it drops its words and wraps to lane 0.
         front_core = Signal()
-        m.submodules += FFSynchronizer(self.front, front_core, o_domain="sync")
+        cross_flag(m, self.front, front_core, "sync")
         span_lane = Signal(3)
         span_col = Signal(9)
         span_col_last = Signal()                                 # registered: compare and lane mux do not fit one clock
@@ -283,8 +282,8 @@ class Compose(wiring.Component):
         filled_lcd = Signal()
         frame_toggle = Signal()
         frame_start_d = Signal()
-        m.submodules += [FFSynchronizer(self.filled, filled_lcd, o_domain="lcd"),
-                         FFSynchronizer(frame_toggle, self.xy_plane.frame, o_domain="sync")]
+        cross_flag(m, self.filled, filled_lcd, "lcd")
+        cross_flag(m, frame_toggle, self.xy_plane.frame, "sync")
         m.d.lcd += frame_start_d.eq(frame_start)
         with m.If(frame_start):
             m.d.lcd += self.front.eq(filled_lcd)
@@ -376,7 +375,7 @@ class Compose(wiring.Component):
 
         # XY plane: address = first bit of the row, + 1 after every second box column
         xy_on = Signal()
-        m.submodules += FFSynchronizer(self.xy_plane.xy, xy_on, o_domain="lcd")
+        cross_flag(m, self.xy_plane.xy, xy_on, "lcd")
         xy_r = read_port(self.xy_bits, "xy_read", domain="lcd")
         xy_row_addr = Signal(range(XY_PLANE + 1))
         xy_addr = Signal(range(XY_PLANE + 1))
@@ -439,7 +438,8 @@ class Compose(wiring.Component):
         ack = Signal(name="shot_ack")
         ack_core = Signal(name="shot_ack_core")
         req_lcd = Signal(name="shot_req_lcd")
-        m.submodules += [FFSynchronizer(ack, ack_core, o_domain="sync"), FFSynchronizer(req, req_lcd, o_domain="lcd")]
+        cross_flag(m, ack, ack_core, "sync")
+        cross_flag(m, req, req_lcd, "lcd")
 
         # core: request
         strobe = Signal(name="shot_strobe")

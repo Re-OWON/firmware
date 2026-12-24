@@ -7,10 +7,9 @@
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Instance, Module, Mux, Signal
 from amaranth.hdl import signed
 from amaranth.lib import wiring
-from amaranth.lib.cdc import FFSynchronizer
 from amaranth.lib.wiring import In, Out
 
-from .cdc import pulse_to
+from .cdc import cross_flag, pulse_to
 from .clock_table import DOMAIN_CLOCK, GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
 
 PS_TIMEOUT = 64                         # `ps` clocks after which the stepper stops waiting for psdone = 512 ns. The PLL answers a
@@ -88,8 +87,8 @@ class Clocks(wiring.Component):
         m.domains += ClockDomain("ref", reset_less=True)
         m.d.comb += ClockSignal("ref").eq(net["clk_in_ref"])
         pll3_locked, pll0_locked = Signal(name="pll3_locked"), Signal(name="pll0_locked")   # the locks in `ref`
-        m.submodules.pll3_lock_sync = FFSynchronizer(pll3_lock, pll3_locked, o_domain="ref")
-        m.submodules.pll0_lock_sync = FFSynchronizer(pll0_lock, pll0_locked, o_domain="ref")
+        cross_flag(m, pll3_lock, pll3_locked, "ref", name="pll3_lock_sync")
+        cross_flag(m, pll0_lock, pll0_locked, "ref", name="pll0_lock_sync")
         m.d.ref += self.ref_ran.eq(1)                                   # powers up 0: stays 0 only without a reference clock
         lock_count = Signal(range(LOCK_STABLE), name="lock_count")      # clocks in a row with the locks of this step
         running = Signal(name="running")                                # rises once
@@ -104,7 +103,7 @@ class Clocks(wiring.Component):
         # The release reaches each domain through two flip-flops on its own clock, so all its registers leave the reset
         # with the same edge. They power up 0 = reset, also while the clock stands still
         for domain, released in self.released.items():
-            m.submodules["release_" + domain] = FFSynchronizer(running, released, o_domain=domain)
+            cross_flag(m, running, released, domain, name="release_" + domain)
 
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies
@@ -119,7 +118,7 @@ class Clocks(wiring.Component):
         # psdone is high at rest and low for a moment per step, so its rising edge is the answer. The PLL gives no timing
         # against psclk, hence the synchronizer
         ps_done, ps_done_before = Signal(name="ps_done"), Signal(init=1, name="ps_done_before")
-        m.submodules.ps_done_sync = FFSynchronizer(self.pll0_psdone, ps_done, o_domain="ps", init=1)
+        cross_flag(m, self.pll0_psdone, ps_done, "ps", name="ps_done_sync", init=1)
         ps_answered = Signal(name="ps_answered")
         m.d.comb += [pll0_psclksel.eq(1), ps_answered.eq(ps_done & ~ps_done_before)]
         m.d.ps += [self.pll0_psstep.eq(0), ps_done_before.eq(ps_done),
