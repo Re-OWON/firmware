@@ -153,19 +153,19 @@ fn shot_no_drive_exists_full() {
 
 // ---- reference slots ----------------------------------------------------------------------------------------------
 
-/// A shadow loop as fpgamap::shadow::Shadow shows it to a Save (refs.rs `impl ShadowRun for Shadow`: a run in
-/// flight, the finished run's setup from Outcome::Spans, the finished spans).
+/// A shadow loop as fpgamap::shadow::Shadow shows it to a Save (refs.rs `impl ShadowRun for
+/// Shadow`: no frame owed, the setup of the newest finished run, the shown spans).
 struct Run {
-    active: bool,
+    settled: bool,
     setup: Option<Setup>,
     spans: [[Span; SPAN_COLS]; 2],
 }
 
 impl ShadowRun for Run {
-    fn active(&self) -> bool {
-        self.active
+    fn settled(&self) -> bool {
+        self.settled
     }
-    fn finished(&self) -> Option<&Setup> {
+    fn setup(&self) -> Option<&Setup> {
         self.setup.as_ref()
     }
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
@@ -178,7 +178,7 @@ fn run_of(setup: &Setup) -> Run {
     for (c, s) in spans[0].iter_mut().enumerate() {
         *s = Span { top: (c % 50) as i8, bottom: -((c % 40) as i8) };
     }
-    Run { active: false, setup: Some(*setup), spans }
+    Run { settled: true, setup: Some(*setup), spans }
 }
 
 /// The v3 image of this map (fpgamap acquire_tests.rs `fpga`): scope_image true, REF rows writable.
@@ -216,8 +216,8 @@ fn ref_save_to_a_slot_and_load_back() {
     let run = run_of(&setup);
     assert!(io.request_save(&u, 0, readout()));
     assert!(io.save_waiting());
-    // a run in flight: the save waits
-    let busy = Run { active: true, ..run_of(&setup) };
+    // a finished frame is on its way to the screen: the save waits
+    let busy = Run { settled: false, ..run_of(&setup) };
     assert_eq!(io.poll_save(&busy, Some(&setup), &u, 5, &mut d, &mut f).map(|e| e.note), None);
     let end = io.poll_save(&run, Some(&setup), &u, 10, &mut d, &mut f).expect("the save ended");
     assert_eq!(end.note, RefSaved::Shown);
@@ -260,7 +260,7 @@ fn ref_save_no_drive_busy_no_wave() {
     assert!(d.d == image);
     d.refuse = false;
     assert_eq!(slot_words(&mut d, 0), None);
-    // the finished run is of another setup / the source channel is off: "No wave"
+    // the source channel is off: "No wave"
     let mut other = setup;
     other.ch[0].on = false;
     assert!(io.request_save(&u, 0, readout()));
@@ -268,9 +268,9 @@ fn ref_save_no_drive_busy_no_wave() {
         io.poll_save(&run, Some(&other), &u, 0, &mut d, &mut f).map(|e| e.note),
         Some(RefSaved::NoWave)
     );
-    // a run in flight past SAVE_WAIT_MS: "No wave"
+    // the frame does not reach the screen within SAVE_WAIT_MS: "No wave"
     assert!(io.request_save(&u, 0, readout()));
-    let busy = Run { active: true, ..run_of(&setup) };
+    let busy = Run { settled: false, ..run_of(&setup) };
     assert_eq!(
         io.poll_save(&busy, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note),
         Some(RefSaved::NoWave)
@@ -278,7 +278,8 @@ fn ref_save_no_drive_busy_no_wave() {
     assert_eq!(slot_words(&mut d, 0), None);
 }
 
-/// Source and Probe as they were when Save was pressed: a change while the save waits does not reach the record.
+/// Source and Probe as they were when Save was pressed: a change while the save waits does not reach
+/// the record.
 #[test]
 fn ref_save_keeps_the_source_and_probe_of_the_press() {
     let (mut d, mut f) = (ram(), ref_fpga());
@@ -296,6 +297,39 @@ fn ref_save_keeps_the_source_and_probe_of_the_press() {
     assert_eq!(end.note, RefSaved::Shown);
     let saved = io.query(&mut d).slots[0].expect("a record");
     assert_eq!((saved.source, saved.probe), (0, 1));
+}
+
+/// The trace on the screen is saved with the range and time base it was taken with, also when the
+/// running setup is another one and no run of it finished yet (Normal sweep without a trigger).
+#[test]
+fn ref_save_takes_the_shown_trace_with_its_own_setup() {
+    let (mut d, mut f) = (ram(), ref_fpga());
+    let mut io = ref_io(&mut d);
+    let u = UserSettings::new();
+    let shown = Setup::default();
+    let running = Setup { tb: shown.tb + 1, ..shown };
+    assert!(io.request_save(&u, 0, readout()));
+    let end = io.poll_save(&run_of(&shown), Some(&running), &u, 5, &mut d, &mut f);
+    assert_eq!(end.expect("the save ended").note, RefSaved::Shown);
+    let saved = io.query(&mut d).slots[0].expect("a record");
+    assert_eq!((saved.tb, saved.range), (shown.tb, shown.ch[0].range));
+}
+
+/// Nothing on the screen (XY, cleared, no run finished yet): "No wave", nothing written.
+#[test]
+fn ref_save_without_a_shown_trace_is_no_wave() {
+    let setup = Setup::default();
+    let u = UserSettings::new();
+    let empty = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
+    let none = Run { setup: None, ..run_of(&setup) };
+    for run in [none, Run { spans: empty, ..run_of(&setup) }] {
+        let (mut d, mut f) = (ram(), ref_fpga());
+        let mut io = ref_io(&mut d);
+        assert!(io.request_save(&u, 0, readout()));
+        let end = io.poll_save(&run, Some(&setup), &u, 5, &mut d, &mut f);
+        assert_eq!(end.expect("the save ended").note, RefSaved::NoWave);
+        assert_eq!(slot_words(&mut d, 0), None);
+    }
 }
 
 /// The RefSave claim is taken by someone else: the save is refused with a word for the

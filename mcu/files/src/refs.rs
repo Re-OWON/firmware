@@ -8,10 +8,11 @@
 //!   menu value back to Off and the info line "R<n>: No waveform saved". Off = one ref_show write,
 //!   no file access. Every slot Off at boot and at every FPGA image load (`image_loaded`). The menu
 //!   value always = the mask bit of Target (`sync_menu`).
-//! - Save: the newest finished shadow run's spans of Source (Shadow::spans, columns 0..299) -> one
-//!   NREF.BIN cluster, then the same recall path as Display On for that slot (no second upload
-//!   path). A save waits for a shadow run in flight (the shadow loop does not start the next run
-//!   meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
+//! - Save: the trace of Source on the screen (Shadow::shown_spans, columns 0..299), with the setup
+//!   it was taken with -> one NREF.BIN cluster, then the same recall path as Display On for that
+//!   slot (no second upload path). A run in flight or without a trigger does not matter: its frame
+//!   is not on the screen. A save waits for a finished frame on its way to the screen (the shadow
+//!   loop does not start the next run meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
 //! - No static REF word copy: the file is the copy; a SHADOW? compare borrows the shadow arena for
 //!   the shown slots' words (`ref_words_into_arena`).
 //!
@@ -31,8 +32,8 @@ use crate::Lend;
 use fpgamap::Bus;
 use fpgamap::image::scope_image;
 use fpgamap::readout::{Claim, Holder, ReadOut};
-use fpgamap::shadow::{Outcome, Shadow};
-use fpgamap::spans::{SPAN_COLS, Span};
+use fpgamap::shadow::Shadow;
+use fpgamap::spans::{EMPTY, SPAN_COLS, Span};
 use fpgamap::start::Setup;
 
 /// What `RefIo::key_event` hands back: the LOOP? exempt flag, the redraw request and the menu write of the re-sync (the caller applies it).
@@ -95,30 +96,28 @@ fn load_slot<D: Lend, R>(
 
 /// What a Save reads of the shadow loop (fw: fpgamap::shadow::Shadow; host tests: a fake run).
 pub trait ShadowRun {
-    /// A shadow run is in flight (its spans are not final).
-    fn active(&self) -> bool;
-    /// The setup of the finished run whose spans `spans` holds (None: no finished run).
-    fn finished(&self) -> Option<&Setup>;
-    /// The finished run's spans per channel.
+    /// The screen shows a whole frame and no finished frame waits for its upload.
+    fn settled(&self) -> bool;
+    /// The setup the shown trace was taken with (None: no run finished yet).
+    fn setup(&self) -> Option<&Setup>;
+    /// The shown spans per channel.
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2];
 }
 
 impl ShadowRun for Shadow<'_> {
-    fn active(&self) -> bool {
-        Shadow::active(self)
+    fn settled(&self) -> bool {
+        !self.spans_owed() && self.shown_all_valid()
     }
-    fn finished(&self) -> Option<&Setup> {
-        match &self.outcome {
-            Outcome::Spans { setup, .. } => Some(setup),
-            _ => None,
-        }
+    fn setup(&self) -> Option<&Setup> {
+        self.shown_setup()
     }
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
-        Shadow::spans(self)
+        self.shown_spans()
     }
 }
 
-/// Longest wait of a Save for the shadow run in flight (a run takes ~40 ms) or a host transfer holding the drive buffer.
+/// Longest wait of a Save for a finished frame on its way to the screen (one LCD frame) or a host
+/// transfer holding the drive buffer.
 const SAVE_WAIT_MS: u32 = 1000;
 
 /// SHADOW? compare with REF shown: the mask of the slots in the model (`Ok`), or why the compare models no REF;
@@ -162,7 +161,7 @@ impl RefQuery {
     }
 }
 
-/// A Save waiting for the newest finished shadow run: the choices at the press and the request ms.
+/// A Save that waits (`RefIo::poll_save`): the choices at the press and the request ms.
 struct PendingSave {
     slot: u8,
     /// The channel to save (0 = CH1, 1 = CH2) and its Probe option (user::PROBE_FACTOR index).
@@ -436,8 +435,7 @@ impl RefIo {
     }
 
     /// Save -> Reference pressed (the low-battery and host-writing guards passed, main.rs): the save of the Target
-    /// slot waits for the newest finished shadow run (`poll_save`). false = refused (the
-    /// read-out is taken), nothing waits.
+    /// slot waits for `poll_save`. false = refused (the read-out is taken), nothing waits.
     #[unsafe(link_section = ".text.slow.ref_request_save")]
     #[inline(never)]
     #[must_use]
@@ -453,14 +451,14 @@ impl RefIo {
         true
     }
 
-    /// A Save waits: the shadow loop starts no new run (the finished run's spans must stay).
+    /// A Save waits: the shadow loop starts no new run (the shown trace must stay).
     pub fn save_waiting(&self) -> bool {
         self.save.is_some()
     }
 
-    /// Every pass: a pending Save once no shadow run is in flight. Source = Shadow::spans[Source] of the
-    /// newest finished run of the running setup (refused "No wave" when the channel is off, no acquisition runs or
-    /// no run finished since the last setup change); one NREF.BIN cluster, then the Display On path of that slot.
+    /// Every pass: a pending Save once the shown frame is settled. Refused "No wave" when no
+    /// acquisition is set up or the channel is off or shows no trace; one NREF.BIN cluster, then
+    /// the Display On path of that slot.
     /// Returns how the save ended (None = still waiting or none pending; Some: the caller redraws),
     /// with the Display write when the saved slot was shown (the caller applies it).
     #[unsafe(link_section = ".text.slow.ref_poll_save")]
@@ -482,7 +480,7 @@ impl RefIo {
             return Some(SaveEnd::note(RefSaved::Missing(Missing::NoLayer)));
         }
         let waited = ms.wrapping_sub(p.since_ms) >= SAVE_WAIT_MS;
-        if shadow.active() {
+        if !shadow.settled() {
             if waited {
                 return Some(SaveEnd::note(RefSaved::NoWave));
             }
@@ -490,11 +488,14 @@ impl RefIo {
             return None;
         }
         let ch = p.source as usize;
-        let source =
-            acq_setup.filter(|s| s.ch[ch].on && shadow.finished().is_some_and(|setup| setup == *s));
-        let Some(s) = source else {
+        let trace = &shadow.spans()[ch];
+        // the trace of an older setup keeps its own range and time base: it is what the screen shows
+        let (Some(now), Some(s)) = (acq_setup, shadow.setup()) else {
             return Some(SaveEnd::note(RefSaved::NoWave));
         };
+        if !(now.ch[ch].on && s.ch[ch].on && trace.iter().any(|c| *c != EMPTY)) {
+            return Some(SaveEnd::note(RefSaved::NoWave));
+        }
         let info = Info { source: p.source, range: s.ch[ch].range, tb: s.tb, probe: p.probe };
         let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
@@ -503,7 +504,7 @@ impl RefIo {
         let slot = p.slot as usize;
         let written = drive
             .lend(|d, buf| {
-                if !refwave::encode(&info, &shadow.spans()[ch], buf) {
+                if !refwave::encode(&info, trace, buf) {
                     return Err(RefSaved::NoWave); // a span out of the plot rows: never write a record a load rejects
                 }
                 store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)

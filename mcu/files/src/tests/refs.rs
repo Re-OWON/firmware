@@ -14,10 +14,10 @@ struct Run {
 }
 
 impl ShadowRun for Run {
-    fn active(&self) -> bool {
-        false
+    fn settled(&self) -> bool {
+        true
     }
-    fn finished(&self) -> Option<&Setup> {
+    fn setup(&self) -> Option<&Setup> {
         Some(&self.setup)
     }
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {

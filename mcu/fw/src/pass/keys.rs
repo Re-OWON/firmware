@@ -324,7 +324,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
     } else if matches!(a, ui::menu::Act::LogStart | ui::menu::Act::LogStop) {
         log_act(acq, ui, files, ms, a);
     } else if a == ui::menu::Act::SaveReference {
-        // 8.x-REF waits for the newest finished shadow run (`files_body`: RefIo::poll_save)
+        // the trace on the screen is saved by the next files pass (RefIo::poll_save)
         if !files.ref_io.request_save(acq.app.settings(), ms, acq.acquire.readout()) {
             ui.menu.set_note(a, "Busy");
         }
