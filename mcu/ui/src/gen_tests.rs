@@ -105,21 +105,95 @@ fn frequency_digits() {
     assert_eq!(val(&g, Field::Freq).0, "11.9999kHz");
 }
 
+/// The frequency limits: the shape's top (Sine 30 MHz, Square 6 MHz, Ramp 1 MHz) and the 0.1 Hz
+/// minimum cut an entry or a step (a changed setting) or refuse it, and set `freq_limit_refused`
+/// (Period: direction reversed); a step that fits and the other fields set none.
 #[test]
-fn frequency_limits_follow_the_shape() {
+fn frequency_limits_follow_the_shape_and_set_the_refused_limit() {
+    use fpgamap::gen::MIN_UHZ;
     let mut g = Rig::new();
+    assert_eq!(g.field(), Field::Freq);
+    let max = g.gen().shape.max_uhz();
+    // Sine max 30 MHz: an entry past it is cut
     g.set(Field::Freq, 30_000_000_000_000);
     assert_eq!(val(&g, Field::Freq).0, "30.000000MHz");
     g.set(Field::Freq, 40_000_000_000_000);
     assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
-    assert_eq!(g.key(Key::F1), GenEvent::Changed); // Square: 6 MHz
-    assert_eq!(g.gen().shape, Shape::Square { duty: 500 });
-    assert_eq!(g.gen().f_uhz, 6_000_000_000_000);
-    g.key(Key::F1); // Ramp: 1 MHz
-    assert_eq!(g.gen().f_uhz, 1_000_000_000_000);
+    g.set(Field::Freq, 0);
+    assert_eq!(val(&g, Field::Freq).0, "0000.1Hz");
+    // 25 MHz + 10 MHz is cut to the limit (a changed setting), the next step is refused
+    g.set(Field::Freq, 25_000_000_000_000);
+    press(&mut g, Key::Left, 4);
+    assert_eq!(g.cursor(Field::Freq), Some(7));
+    g.set(Field::Freq, 1_000_000_000);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), None, "a step that fits");
+    g.set(Field::Freq, 25_000_000_000_000);
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(max)));
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(max)), "refused outright: still set");
+    g.set(Field::Freq, max as i64 - 1);
+    g.key(Key::Up);
+    assert_eq!(g.get(Field::Freq), max as i64);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(max)));
+    // Minimum 0.1 Hz: Down is refused on the 0.1 Hz digit and on a higher one.
+    g.set(Field::Freq, MIN_UHZ as i64);
+    g.key(Key::Down);
+    assert_eq!(g.get(Field::Freq), MIN_UHZ as i64);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Min));
+    g.key(Key::Left); // the next key clears it
+    assert_eq!(g.freq_limit_refused(), None);
     g.set(Field::Freq, 0);
     assert_eq!(g.gen().f_uhz, 100_000);
-    assert_eq!(val(&g, Field::Freq).0, "0000.1Hz");
+    press(&mut g, Key::Right, 20);
+    assert_eq!(g.cursor(Field::Freq), Some(-1));
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 100_000);
+    g.key(Key::Left);
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 100_000);
+    // A step across the limit lands on it.
+    g.set(Field::Freq, 500_000);
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 100_000);
+    // The shape's own top: square 6 MHz, the shape change cuts, Up stays at the limit.
+    g.set(Field::Freq, 40_000_000_000_000);
+    assert_eq!(g.key(Key::F1), GenEvent::Changed); // Square: 6 MHz
+    assert_eq!(g.kind, Kind::Square);
+    assert_eq!(g.gen().shape, Shape::Square { duty: 500 });
+    let sq = g.gen().shape.max_uhz();
+    assert_eq!(sq, 6_000_000_000_000);
+    assert_eq!(g.gen().f_uhz, sq as i64 as u64);
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 6_000_000_000_000);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(sq)));
+    // Period (F2 on the Freq row): Up = longer = the lowest frequency, Down = shorter = the top.
+    g.key(Key::F2);
+    assert_eq!(g.field(), Field::Period);
+    g.set(Field::Freq, MIN_UHZ as i64);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Min));
+    g.set(Field::Freq, sq as i64);
+    g.key(Key::Down);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(sq)));
+    g.set(Field::Freq, 1_000_000_000);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), None);
+    // Other fields: none (Amplitude row at its limit)
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Ampl);
+    g.set(Field::Ampl, 2500);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), None);
+    assert_eq!(g.offset_limit_refused(), None);
+    // Ramp max 1 MHz
+    g.set(Field::Freq, sq as i64);
+    g.key(Key::F1);
+    assert_eq!(g.kind, Kind::Ramp);
+    assert_eq!(g.gen().f_uhz, 1_000_000_000_000);
 }
 
 #[test]
@@ -540,38 +614,6 @@ fn carry_up_and_borrow_down_across_digits() {
 }
 
 #[test]
-fn clamp_at_the_frequency_limits() {
-    let mut g = Rig::new();
-    // Sine max 30 MHz: 25 MHz + 10 MHz is cut to the limit (a changed setting), the next step is refused.
-    g.set(Field::Freq, 25_000_000_000_000);
-    press(&mut g, Key::Left, 4);
-    assert_eq!(g.cursor(Field::Freq), Some(7));
-    assert_eq!(g.key(Key::Up), GenEvent::Changed);
-    assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
-    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
-    assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
-    // Square max 6 MHz: the shape change cuts, Up stays at the limit.
-    g.key(Key::F1);
-    assert_eq!(g.gen().f_uhz, 6_000_000_000_000);
-    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
-    assert_eq!(g.gen().f_uhz, 6_000_000_000_000);
-    // Minimum 0.1 Hz: Down is refused on the 0.1 Hz digit and on a higher one.
-    g.set(Field::Freq, 0);
-    assert_eq!(g.gen().f_uhz, 100_000);
-    press(&mut g, Key::Right, 20);
-    assert_eq!(g.cursor(Field::Freq), Some(-1));
-    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
-    assert_eq!(g.gen().f_uhz, 100_000);
-    g.key(Key::Left);
-    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
-    assert_eq!(g.gen().f_uhz, 100_000);
-    // A step across the limit lands on it.
-    g.set(Field::Freq, 500_000);
-    assert_eq!(g.key(Key::Down), GenEvent::Changed);
-    assert_eq!(g.gen().f_uhz, 100_000);
-}
-
-#[test]
 fn clamp_at_the_amplitude_limit_sets_the_refused_note() {
     let mut g = Rig::new(); // 5 Vpp open circuit, 50 Ohm: 2.500 Vpp at the load
     g.key(Key::F4);
@@ -654,58 +696,6 @@ fn clamp_at_the_offset_limit_sets_the_refused_value() {
     g.key(Key::F3);
     assert_eq!(g.field(), Field::Freq);
     g.key(Key::Up);
-    assert_eq!(g.offset_limit_refused(), None);
-}
-
-/// Batch2 Freq / Period steps clamped at the shape's top frequency or at MIN_UHZ set `freq_limit_refused`
-/// (Period: direction reversed); a step that fits and the other fields set none.
-#[test]
-fn clamp_at_the_frequency_limits_sets_the_refused_limit() {
-    use fpgamap::gen::MIN_UHZ;
-    let mut g = Rig::new();
-    assert_eq!(g.field(), Field::Freq);
-    let max = g.gen().shape.max_uhz();
-    g.set(Field::Freq, 1_000_000_000);
-    g.key(Key::Up);
-    assert_eq!(g.freq_limit_refused(), None);
-    g.set(Field::Freq, max as i64 - 1);
-    g.key(Key::Up);
-    assert_eq!(g.get(Field::Freq), max as i64);
-    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(max)));
-    g.key(Key::Up); // refused outright: still set
-    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(max)));
-    g.set(Field::Freq, MIN_UHZ as i64);
-    g.key(Key::Down);
-    assert_eq!(g.get(Field::Freq), MIN_UHZ as i64);
-    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Min));
-    g.key(Key::Left); // the next key clears it
-    assert_eq!(g.freq_limit_refused(), None);
-    // The shape's own top: square 6 MHz
-    g.key(Key::F1);
-    assert_eq!(g.kind, Kind::Square);
-    let sq = g.gen().shape.max_uhz();
-    assert_eq!(sq, 6_000_000_000_000);
-    g.set(Field::Freq, sq as i64);
-    g.key(Key::Up);
-    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(sq)));
-    // Period (F2 on the Freq row): Up = longer = the lowest frequency, Down = shorter = the top.
-    g.key(Key::F2);
-    assert_eq!(g.field(), Field::Period);
-    g.set(Field::Freq, MIN_UHZ as i64);
-    g.key(Key::Up);
-    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Min));
-    g.set(Field::Freq, sq as i64);
-    g.key(Key::Down);
-    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(sq)));
-    g.set(Field::Freq, 1_000_000_000);
-    g.key(Key::Up);
-    assert_eq!(g.freq_limit_refused(), None);
-    // Other fields: none (Amplitude row at its limit)
-    g.key(Key::F4);
-    assert_eq!(g.field(), Field::Ampl);
-    g.set(Field::Ampl, 2500);
-    g.key(Key::Up);
-    assert_eq!(g.freq_limit_refused(), None);
     assert_eq!(g.offset_limit_refused(), None);
 }
 

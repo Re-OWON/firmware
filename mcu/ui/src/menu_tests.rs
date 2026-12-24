@@ -451,10 +451,14 @@ fn set_values_clamps_to_the_menu_ranges() {
 
 #[test]
 fn chan_key_reopens_the_last_channel_first() {
-    // CH1/2 rule: after working on CH2 one press reopens CH2, a second press switches
+    // the panel's single CH1/CH2 key (key map checked on the device): the first press opens CH1,
+    // the next one switches. CH1/2 rule: after working on CH2 one press reopens CH2, a second
+    // press switches
     let mut m = Menu::new();
-    m.key(Key::Chan, 0); // CH1 (power-up count unchanged)
+    assert_eq!(m.key(Key::Chan, 0), Event::Redraw);
+    assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name));
     m.key(Key::Chan, 10); // CH2
+    assert_eq!(m.current().map(|(d, _)| d.name), Some(CH2.name));
     m.key(Key::Return, 20);
     assert!(!m.is_open());
     m.key(Key::Chan, 30);
@@ -463,26 +467,13 @@ fn chan_key_reopens_the_last_channel_first() {
     m.key(Key::Chan, 40);
     assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name), "second press changes");
     m.key(Key::Return, 50);
+    assert!(!m.is_open());
     m.key(Key::Chan, 60);
     assert_eq!(
         m.current().map(|(d, _)| d.name),
         Some(CH1.name),
         "back on CH1: first press shows CH1"
     );
-}
-
-#[test]
-fn chan_key_opens_ch1_then_switches() {
-    // the panel's single CH1/CH2 key (key map checked on the device)
-    let mut m = Menu::new();
-    assert_eq!(m.key(Key::Chan, 0), Event::Redraw);
-    assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name));
-    m.key(Key::Chan, 0);
-    assert_eq!(m.current().map(|(d, _)| d.name), Some(CH2.name));
-    m.key(Key::Chan, 0);
-    assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name));
-    m.key(Key::Return, 0);
-    assert!(!m.is_open());
 }
 
 #[test]
