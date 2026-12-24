@@ -90,7 +90,7 @@ impl Op {
     }
 }
 
-/// Ops one message may queue after the state-op merge (a whole *RST = 5).
+/// Ops one message may queue after the state-op merge (a whole *RST = 6).
 pub const PENDING: usize = 12;
 
 /// A message's ops in message order (small tags) plus one staged payload per state kind (the
@@ -680,7 +680,7 @@ impl Common for Remote<'_> {
     /// Default scope + generator settings, scope mode, running; system settings (KEPT_ON_RESET) stay.
     fn reset(&mut self) {
         // the ops in the old apply order (Mode, menu values, user Setup, generator, Run); a full queue drops the rest
-        // (-223 at the message's next op; an empty queue holds a whole reset, PENDING >= 5)
+        // (-223 at the message's next op; an empty queue holds a whole reset, PENDING >= 6)
         let fresh = menu::UserSettings::new().values();
         let mut values = self.menu();
         for (s, v) in values.iter_mut().enumerate() {
@@ -696,6 +696,10 @@ impl Common for Remote<'_> {
         if self.mode() != Mode::Osc {
             let _ = self.push(Op::Mode(Mode::Osc));
         }
+        // the decode options live outside the menu values: type, input, baud and the rest return to their defaults
+        if self.decode_opts() != fpgamap::decode_menu::DEFAULT {
+            let _ = self.pending.stage_decode(fpgamap::decode_menu::DEFAULT);
+        }
         let _ = self.pending.stage_menu(&values);
         let _ = self.pending.stage_user(&Setup::default());
         // the FFT view and the depth override stay on: the Setup the next key would build from the same choices
@@ -709,6 +713,10 @@ impl Common for Remote<'_> {
         self.pending.reset = true;
         self.dmm.drop_plan();
         self.screen_request = None;
+        self.decode_page = None;
+        self.decode_wait = None;
+        self.decode_next = None;
+        self.decode_drain = false;
         self.pair_asked = false;
     }
 }

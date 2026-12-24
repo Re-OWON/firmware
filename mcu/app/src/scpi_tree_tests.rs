@@ -2011,3 +2011,26 @@ fn segments_index_query_sees_the_pending_set() {
     assert_eq!(b.run(":ACQ:SEGM:TIME?"), "1.000000008e+00");
     b.no_error();
 }
+
+/// `*RST` returns the Measure > Decode options (type, input, baud ..) to their defaults, though they live outside the
+/// menu values, and drops a pending decode page request.
+#[test]
+fn reset_restores_decode_options() {
+    let mut b = Bench::new();
+    b.run(":DEC:TYPE UART;BAUD 19200;INP CH2");
+    b.no_error();
+    b.take_changes();
+    b.i.decode_page = Some(2);
+    b.i.decode_wait = Some(2);
+    b.i.decode_next = Some((2, 5));
+    b.i.decode_drain = true;
+    b.run("*RST");
+    assert_eq!(b.app.settings.decode(), fpgamap::decode_menu::DEFAULT);
+    assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
+    assert_eq!((b.i.decode_page, b.i.decode_wait, b.i.decode_next, b.i.decode_drain), (None, None, None, false));
+    // already default: a *RST stages no decode op
+    b.take_changes();
+    b.run("*RST");
+    assert_eq!(b.take_changes() & change::DECODE, 0);
+    b.no_error();
+}
