@@ -88,8 +88,8 @@ pub(super) fn log2_q16(p: u64) -> i32 {
 }
 
 /// Q16 log2 power level (0 = full-scale sine on a bin) -> power code, Q6, FLOOR_CODE at the bottom.
-pub(super) fn code_of(level_q16: i64) -> i16 {
-    ((level_q16 + 512) >> 10).clamp(i64::from(FLOOR_CODE), i64::from(i16::MAX)) as i16
+pub(super) fn code_of(level_q16: i32) -> i16 {
+    ((level_q16 + 512) >> 10).clamp(i32::from(FLOOR_CODE), i32::from(i16::MAX)) as i16
 }
 
 /// 8K real split of the bin pair (k, M - k) from z = Z[k] and zm = Z[M - k] (i32 scratch of the two

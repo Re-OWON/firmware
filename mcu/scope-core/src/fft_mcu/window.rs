@@ -12,7 +12,8 @@ const fn q16(a: f64) -> i64 {
     (a * 65536.0 + 0.5) as i64
 }
 
-/// Matlab flattopwin coefficients (as the reference model FLATTOP) in Q16.
+/// The five flat-top coefficients (D'Antona and Ferrero 2006, as in
+/// `scipy.signal.windows.flattop`; the reference model FLATTOP) in Q16.
 pub(super) const FLATTOP_Q16: [i64; 5] =
     [q16(0.21557895), q16(0.41663158), q16(0.277263158), q16(0.083578947), q16(0.006947368)];
 /// `flattop_weight` sums its terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below

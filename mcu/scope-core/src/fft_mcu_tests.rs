@@ -253,13 +253,15 @@ fn row_load_equals_per_element_shift() {
     clippy::type_complexity,
     reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
 )]
-fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M], zero_q16: i64) {
+fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M], zero_q16: i32) {
     // (off, log2_b) of the level base: the arena scale of the read
-    let (scale, bins, bin_of): ((i64, u32), usize, fn(usize, u8) -> usize) = match (run.size, read)
+    let (scale, bins, bin_of): ((i32, u32), usize, fn(usize, u8) -> usize) = match (run.size, read)
     {
-        (FftSize::K8, _) => ((2 * (8 - 6), 12), M, |k, _| k),
-        (FftSize::K16, 0) => ((2 * (8 - 6), 13), M, |k, _| 2 * k),
-        (FftSize::K16, _) => ((2 * (10 - 6), 13), M / 2, |k, r| 4 * k + r as usize),
+        (FftSize::K8, _) => ((level_offset(LOAD_SHIFT_8K), 12), M, |k, _| k),
+        (FftSize::K16, 0) => ((level_offset(LOAD_SHIFT_8K), 13), M, |k, _| 2 * k),
+        (FftSize::K16, _) => {
+            ((level_offset(LOAD_SHIFT_16K_READ1), 13), M / 2, |k, r| 4 * k + r as usize)
+        }
     };
     let straight: Vec<(usize, usize)> = (0..bins).map(|k| (bin_of(k, read), k)).collect();
     post_per_bin_bins(run, arena, &straight, scale, zero_q16);
@@ -270,7 +272,7 @@ fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M], zero_q16: i64) {
 }
 
 /// The reference flush: the column's code from the full 16-bit log2 of the decoded power.
-fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<i64>) {
+fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<i32>) {
     if let Some(l) = level(p) {
         let c = &mut run.cols[col];
         *c = (*c).max(code_of(l));
@@ -279,7 +281,7 @@ fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<
 
 /// `Run::flush` (log2 fraction bits only until the column's code is decided) == the reference flush
 /// for random pseudo-floats (every exponent, mantissas with low bits a real pf_enc never sets for
-/// small powers too), level offsets (also beyond the i32 clamp of `fold_bins`) and column values
+/// small powers too), level offsets (also near the +-2^26 bound of `fold_bins`) and column values
 /// around the new code.
 #[test]
 fn flush_equals_full_log2() {
@@ -295,12 +297,12 @@ fn flush_equals_full_log2() {
         };
         let e = if i % 97 == 0 { 0 } else { ((msb + 1) << PF_MANT) | mant };
         let p = if e == 0 { 0 } else { pf_dec(e) };
-        let base: i64 = match i % 11 {
-            0 => (next() as i64 >> 30) % (1 << 33),
-            1 => [-(1 << 29) - 1, -(1 << 29), 1 << 29, (1 << 29) + 1][(next() % 4) as usize],
-            _ => (next() % (120 << 16)) as i64 - (90 << 16),
+        let base: i32 = match i % 11 {
+            0 => ((next() as i64 >> 30) % (1 << 26)) as i32,
+            1 => [-(1 << 26), -(1 << 26) + 1, 1 << 26, (1 << 26) - 1][(next() % 4) as usize],
+            _ => (next() % (120 << 16)) as i32 - (90 << 16),
         };
-        let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
+        let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
         let code = level(p).map_or(FLOOR_CODE, code_of);
         // the column before: around the new code (ties and one-code steps), far off, the floor, below the floor
         let before = match i % 7 {
@@ -313,7 +315,7 @@ fn flush_equals_full_log2() {
         want.cols[7] = before;
         flush_full(&mut want, 7, p, &level);
         run.cols[7] = before;
-        run.flush(7, e, base.clamp(-(1 << 29), 1 << 29) as i32 + 512);
+        run.flush(7, e, base + 512);
         assert_eq!(run.cols[7], want.cols[7], "e {e:#x} base {base} before {before}");
         ended_early += u32::from(before >= code);
     }
@@ -359,15 +361,15 @@ fn post_per_bin_bins(
     run: &mut Run,
     arena: &[[i16; 2]; M],
     bins: &[(usize, usize)],
-    (off, log2_b): (i64, u32),
-    zero_q16: i64,
+    (off, log2_b): (i32, u32),
+    zero_q16: i32,
 ) {
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
     let (start, log2_span) = run.fold.span(log2_b);
     let dc = dc_bins(run.win);
-    let log2_sum_w = i64::from(log2_q16(run.sum_w.max(1) as u64));
-    let base = ((2 * i64::from(run.exp) + off) << 16) - 2 * log2_sum_w + zero_q16;
-    let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
+    let log2_sum_w = log2_q16(run.sum_w.max(1) as u64);
+    let base = ((2 * run.exp + off) << 16) - 2 * log2_sum_w + zero_q16;
+    let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
     let (mut col, mut col_max) = (usize::MAX, 0u32);
     let (mut best_bin, mut best_p) = (0u16, 0u32); // the strongest bin outside the DC lobe; p = 0: none yet
     for &(bin, k) in bins {
