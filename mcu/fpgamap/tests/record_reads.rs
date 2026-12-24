@@ -172,7 +172,7 @@ fn phase_scan_reads_its_own_window() {
         let got = phase::measure(&mut b, &mut claim, &ScanWindow::of(&scan), 5, || {});
         assert_eq!(
             got,
-            Some(phase::Record { glitches: 1, lane_glitches: [0, 1], negative: [256, 1] }),
+            Some(phase::Record { lane_glitches: [0, 1], negative: [256, 1] }),
             "h_pos {h_pos_ps}"
         );
         assert_eq!(b.reads_of(addr::RECORD_FIFO), 512);

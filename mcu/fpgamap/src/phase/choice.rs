@@ -1,12 +1,12 @@
 //! Capture phase choice of a fresh FPGA configuration (boot, RELOAD; ex fw acquire.rs `establish` / `calibrate` /
 //! `check` / `traced`): the stored phase of the loaded configuration's key after a `check_logged`, else a
-//! scan (`calibrate_logged`), with the poll budgets, the watchdog kicks inside the waits and the trace / scan log the
+//! scan (`calibrate`), with the poll budgets, the watchdog kicks inside the waits and the trace / scan log the
 //! console reports (PHASE?, PHASE LOG?). Generic over the `Bus` and a watchdog kick callback; the time base and the
 //! scan log ring are the caller's (`ScanHost`: the fw's DWT + static ring). The configuration key (scope_core::phase::PhaseKey)
 //! and the stored phase stay with the caller: it hands in the lookup result (`Stored`) and stores a clean
 //! scan (`Choice::take_scanned`). Host tests: tests/phase_choice.rs (bus model `Eye`).
 use super::{
-    Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace, calibrate_logged, check_logged,
+    Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace, calibrate, check_logged,
     scan_offsets, scan_setup,
 };
 use super::{FALLBACK, PERIOD};
@@ -84,7 +84,7 @@ pub trait ScanHost {
 /// Scan log entry: phase | glitches > 0 << 6 | lane a negative << 7 | lane b negative << 18 (11 bits each).
 pub fn log_entry(p: u8, r: &Record) -> u32 {
     u32::from(p & 0x3F)
-        | u32::from(r.glitches > 0) << 6
+        | u32::from(r.glitches() > 0) << 6
         | u32::from(r.negative[0] & 0x7FF) << 7
         | u32::from(r.negative[1] & 0x7FF) << 18
 }
@@ -254,7 +254,7 @@ impl Choice {
         p
     }
 
-    /// Scan every phase with the scan setup (calibrate_logged) and keep the centre of the clean run (FALLBACK if no
+    /// Scan every phase with the scan setup (calibrate) and keep the centre of the clean run (FALLBACK if no
     /// phase is clean or the lanes never flip at GND). ~1 s after a settled offset (settle + 2 records per phase); up to
     /// ~5.5 s settle after an offset step / RELOAD; at most SCAN_BUDGET_POLLS (~10 s) in all. A clean result waits in
     /// take_scanned. `keep` = the stored phase of this key (a Glitch check's rescan or a forced scan): kept when the
@@ -266,9 +266,8 @@ impl Choice {
         env: &mut ScanEnv,
         keep: Option<u8>,
     ) -> u8 {
-        let scan = self.traced(bus, env, |bus, wait, cx| {
-            calibrate_logged(bus, claim, SCAN_BUDGET_POLLS, wait, cx)
-        });
+        let scan = self
+            .traced(bus, env, |bus, wait, cx| calibrate(bus, claim, SCAN_BUDGET_POLLS, wait, cx));
         let (p, how) = match (scan, keep) {
             (Scan::Centre(p), _) => {
                 self.scanned = Some(p);

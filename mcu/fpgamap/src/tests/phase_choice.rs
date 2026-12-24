@@ -191,7 +191,7 @@ fn reference(bus: &mut Eye, stored: Stored) {
                 log: &mut |_, _| {},
                 ofs: Some(ofs),
             };
-            phase::calibrate_logged(b, &mut test_claim(Scan), 1_000_000, || {}, cx);
+            phase::calibrate(b, &mut test_claim(Scan), 1_000_000, || {}, cx);
             true
         });
     };
