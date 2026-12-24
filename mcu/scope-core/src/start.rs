@@ -223,13 +223,31 @@ impl Setup {
         }
     }
 
+    /// `acq` with the centred record (split 0), and `roll`: enough for a rule that asks for the
+    /// size or the segments of the record, and without the search for the split.
+    #[inline(never)] // one copy for `acq` and the rules
+    fn centred_acq(&self) -> (Acq, bool) {
+        let a = self.base_acq();
+        let roll = a.roll(self.sweep, self.xy);
+        (Acq { seg_choice: if roll { 0 } else { self.seg_lp.segments() }, ..a }, roll)
+    }
+
+    /// The record is a sequence of segments (`AcqDerived::segments` > 1).
+    fn segmented(&self) -> bool {
+        self.centred_acq().0.derive().segments() > 1
+    }
+
+    /// This setup without the split of a held record (`rec_split`), as the user setup has it.
+    #[must_use]
+    pub fn without_rec_split(&self) -> Setup {
+        Setup { rec_split: RecSplit::NONE, ..*self }
+    }
+
     /// The acquisition setting, with the record's pre/post split (the one place it is set): the held
     /// record's (`rec_split`), else the split of h_pos_ps (`Window::split_for`: 0 inside today's pan range); a roll
     /// ignores h_pos (split 0) and the segments choice (a roll is one scan record).
     pub fn acq(&self) -> Acq {
-        let a = self.base_acq();
-        let roll = a.roll(self.sweep, self.xy);
-        let a = Acq { seg_choice: if roll { 0 } else { self.seg_lp.segments() }, ..a };
+        let (a, roll) = self.centred_acq();
         let split = match self.rec_split.get() {
             Some(e) => e,
             None if roll => 0,
@@ -314,8 +332,8 @@ pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
 /// store) keeps running the same way: a stop request would cut the record in flight, so a
 /// screenshot never cuts a deep record.
 pub fn shot_stops(setup: &Setup) -> bool {
-    let acq = setup.acq();
-    !setup.roll() && !acq.derive().deep()
+    let (acq, roll) = setup.centred_acq();
+    !roll && !acq.derive().deep()
 }
 
 /// The written part of a taken record (one classifier for the display, the SCPI screen read-out, the
@@ -424,7 +442,7 @@ pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usi
 /// fills every segment, then holds, status [0] stopped = 1). Its finished state is the finished-Single hold
 /// (`fpgamap::start::held`; RUN/STOP re-arms), and the hold modes feed a record generation once (`hold::Feed::single`).
 pub fn stops_by_itself(setup: &Setup) -> bool {
-    setup.sweep == Sweep::Single || setup.acq().derive().segments() > 1
+    setup.sweep == Sweep::Single || setup.segmented()
 }
 
 /// The hold modes feed one record generation once (`hold::Feed::single`): a Single record, and a held
@@ -438,7 +456,7 @@ pub fn fed_once(setup: &Setup, held: bool) -> bool {
 /// A held segmented record: its record generations are the stepped segments (playback), each shown alone
 /// (`hold::Feed::stepped`): Persist / Envelope restart on a segment change, also on a RUN/STOP-held sequence.
 pub fn stepped(setup: &Setup, held: bool) -> bool {
-    held && setup.acq().derive().segments() > 1
+    held && setup.segmented()
 }
 
 /// The record in flight is abandoned at a stop: slot mode with a triggered (non-roll) run. A
