@@ -18,6 +18,7 @@ mod garbage_arb;
 mod arb;
 mod bode_csv;
 mod csv;
+mod csv_record;
 mod decode_csv;
 mod fft_csv;
 mod log;
@@ -37,6 +38,10 @@ struct Ram {
     /// Lends granted before every further one is refused (None = no limit).
     grants: Option<u32>,
     changed: u32,
+    /// Sector writes done so far.
+    writes: u32,
+    /// Sector writes that succeed before one fails (once; None = none fails).
+    fail_after: Option<u32>,
 }
 
 impl fat::Disk for Ram {
@@ -48,6 +53,15 @@ impl fat::Disk for Ram {
     }
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
         assert_eq!(addr % SECTOR, 0, "unaligned sector write {addr:#x}");
+        match self.fail_after {
+            Some(0) => {
+                self.fail_after = None;
+                return Err(());
+            }
+            Some(n) => self.fail_after = Some(n - 1),
+            None => {}
+        }
+        self.writes += 1;
         self.d[addr as usize..(addr + SECTOR) as usize].copy_from_slice(data);
         Ok(())
     }
@@ -76,7 +90,7 @@ impl Lend for Ram {
 }
 
 fn ram() -> Ram {
-    Ram { d: crate::test_drive::drive(), present: true, refuse: false, grants: None, changed: 0 }
+    Ram { d: crate::test_drive::drive(), present: true, refuse: false, grants: None, changed: 0, writes: 0, fail_after: None }
 }
 
 /// The file's bytes on the image (None: no such file).
