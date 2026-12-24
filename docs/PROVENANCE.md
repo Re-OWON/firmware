@@ -120,7 +120,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | CSV files: header labels, line ends, column names, time units, two decimals | `fpgamap/src/csv.rs`, `LABELS` |
 | file names `WAVE<n>.CSV` and `IMAGE<n>.BMP`, n = 1 to 8 | `files/src/csv.rs`, `files/src/shot.rs` |
 | layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `fw/src/msc.rs` |
-| calibration file `TABLE.BIN`: its layout is read, the file is never changed | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/lib.rs`, `settings/src/tests.rs` |
+| calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |
 | original update file `Scope.upp` (title `UpgradePack`, eight key bytes), so that our firmware can be installed on an original unit and the original put back | `boot/src/vendor_package.rs`; `files/src/tests/package.rs` |
