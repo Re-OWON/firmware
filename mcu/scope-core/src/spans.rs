@@ -50,7 +50,7 @@ pub struct Span {
     pub bottom: i8,
 }
 
-/// Undrawn column: the RTL's clear word 0x807F (top -128, bottom 127).
+/// Undrawn column: the compositor's cleared word 0x807F (top -128, bottom 127; `EMPTY_WORD`).
 pub const EMPTY: Span = Span { top: -128, bottom: 127 };
 
 impl Span {
@@ -234,7 +234,7 @@ impl<'a> ColumnSpans<'a> {
         }
     }
 
-    /// Next window point (sample code as popped). Points beyond `npts` are ignored (the RTL's points_left).
+    /// Next window point (sample code as popped). Points beyond `npts` are ignored (the window's end).
     pub fn push(&mut self, code: i8) {
         self.push_inline(code);
     }

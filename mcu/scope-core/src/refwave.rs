@@ -16,7 +16,7 @@
 //! Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
 //!   0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8 time/div index
 //!   (acq timebase), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 / 100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC-32
-//!   (IEEE, = settings::crc32) of bytes 0..610; the rest of the cluster 0xFF. Anything else is a `Stale` slot: no
+//!   (IEEE, = crc::crc32) of bytes 0..610; the rest of the cluster 0xFF. Anything else is a `Stale` slot: no
 //!   magic (erased, zeroed) = Empty, another version = OtherFormat, a torn or damaged record = Lost.
 
 use crate::fe::{RANGE_MAX, RANGE_MIN};
