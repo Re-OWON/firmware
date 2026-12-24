@@ -814,12 +814,12 @@ pub fn fft_items(cfg: Option<fpgamap::fft::Fft>) -> fpgamap::fft::MenuOptions {
 
 /// Cursor readout scale from the shown setup (running, else the user's).
 pub fn cursor_scale(user: &menu::UserSettings, s: &Setup) -> cursor::Scale {
+    let tb_ps = tb_ps(s);
     let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
     cursor::Scale {
-        tb_ps: tb_ps(s),
-        // fpgamap::window: the trigger sits at trace column 150 (HYPOTHESIS: trace column 0 = the first column inside
-        // the frame line).
-        trig_col: cursor::COL_MIN + 150,
+        tb_ps,
+        // the trigger marker's column (T:0 at trace column 150, cursor::TRIG_COL), also off the screen
+        trig_col: main_screen::trig_col(s.h_pos_ps, tb_ps),
         vdiv_uv: [tip_vdiv_uv(user, s, 0), tip_vdiv_uv(user, s, 1)],
         zero_row: [centre - s.ch[0].pos, centre - s.ch[1].pos],
         amp: [user.probe_amp(0), user.probe_amp(1)],
