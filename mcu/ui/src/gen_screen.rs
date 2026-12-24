@@ -509,7 +509,7 @@ impl GenUi {
                 GenEvent::Changed
             }
             Key::F2 => match field {
-                None => GenEvent::Ignored,
+                None | Some(Field::Symmetry) => GenEvent::Ignored,
                 Some(Field::Type) => {
                     s.set(Field::Type, self.type_target(s, 1));
                     GenEvent::Changed
@@ -518,7 +518,6 @@ impl GenUi {
                     s.set_high_z(!s.high_z());
                     GenEvent::Changed
                 }
-                Some(Field::Symmetry) => GenEvent::Ignored,
                 _ => {
                     self.st.alt ^= alt_mask(row);
                     GenEvent::Redraw
