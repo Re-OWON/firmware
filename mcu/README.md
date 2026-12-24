@@ -37,7 +37,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
 | `dmm` | DMM model: frame reader / decode, range plans, OL (contract: the stock DMM reference) | - | yes | host tests vs a chip model |
-| `fat` | minimal FAT12 layer for the SPI0 user drive `1:` | - | yes | host tests on a stock drive dump and mkfs.fat images |
+| `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a stock drive dump and mkfs.fat images, a power cut at every flash operation |
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus | see `mcu/files/Cargo.toml` | yes | host tests on a RAM image of a drive |
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
 | `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`). Image: `cargo build --profile boot -p hds307s-boot` | `fat`, `settings`, `usbd`, driver files of `fw` | yes (logic) | host tests |

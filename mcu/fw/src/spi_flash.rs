@@ -139,6 +139,23 @@ impl SpiFlash {
     }
 }
 
+impl SpiFlash {
+    /// Program `data` inside one page without an erase (bits only go from 1 to 0) and read it back: the journal records
+    /// of crate `fat`. The app's only: the bootloader has no caller.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn program(&self, port: &PortA, address: u32, data: &[u8], kick: &mut dyn FnMut()) -> Result<(), FlashError> {
+        Self::check_range(address, data.len())?;
+        if address as usize % PAGE_SIZE + data.len() > PAGE_SIZE {
+            return Err(FlashError::OutOfRange);
+        }
+        #[cfg(test)]
+        return host::program(address, data);
+        let nor = self.nor(port);
+        nor.program(address, data, kick)?;
+        if nor.equals(address, data) { Ok(()) } else { Err(FlashError::Verify) }
+    }
+}
+
 impl From<NorError> for FlashError {
     fn from(error: NorError) -> Self {
         match error { NorError::WriteEnable => Self::WriteEnable, NorError::Timeout => Self::Timeout }
@@ -146,7 +163,7 @@ impl From<NorError> for FlashError {
 }
 
 /// FWHOST host test double (console_cmd/host_harness.rs): the drive is a per-thread RAM image (an SPI0 dump of the unit,
-/// not published); read / equals / write_sector work on it, nothing else is reached.
+/// not published); read / equals / write_sector / program work on it, nothing else is reached.
 #[cfg(test)]
 pub(crate) mod host {
     use std::{cell::RefCell, vec::Vec};
@@ -170,6 +187,11 @@ pub(crate) mod host {
         let a = address as usize;
         IMAGE.with(|i| i.borrow_mut()[a..a + data.len()].copy_from_slice(data));
         Ok(())
+    }
+    pub(crate) fn program(address: u32, data: &[u8]) -> Result<(), super::FlashError> {
+        let a = address as usize;
+        IMAGE.with(|i| i.borrow_mut()[a..a + data.len()].iter_mut().zip(data).for_each(|(b, d)| *b &= d));
+        if equals(address, data) { Ok(()) } else { Err(super::FlashError::Verify) }
     }
     /// The driver over the RAM image (an ID of the known list, no register touched).
     pub(crate) fn flash(clock: super::Clock) -> super::SpiFlash {

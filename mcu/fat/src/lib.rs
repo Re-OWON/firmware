@@ -18,13 +18,33 @@
 //! Supported volumes: 4096-byte sectors, 1 sector per cluster, FAT12 with a 1-sector FAT (<= 2729 clusters, covers
 //! the whole 8 MB chip); anything else = Error::Unsupported (no write ever touches an unsupported volume).
 //!
-//! Write order for power loss: FAT chain first, then cluster contents (mkdir), then the directory entry: a cut leaves
-//! at worst lost clusters (fsck fixes), never an entry pointing at free clusters.
+//! Write order for power loss: FAT chain first, then cluster contents (mkdir), then the directory entry: a cut between
+//! two sector writes leaves at worst lost clusters (fsck fixes), never an entry pointing at free clusters.
+//!
+//! A cut inside a sector write (erase 4 KB, then program: the old content is gone first):
+//! - FAT or directory sector on the stock layout (partition table, one partition at sector 63): written through the
+//!   journal (journal.rs), `recover` ends the write at the next boot. The cost of a cut stays the one above.
+//! - FAT or directory sector on any other layout (a superfloppy has no unused sectors, a second partition or another
+//!   start may use them): no journal. A cut in the FAT write can lose every file longer than one cluster and all
+//!   free space, a cut in a directory write the 128 entries of that sector.
+//! - Data cluster (`write_cluster`, `append`): no journal, that cluster of that file is lost (crate `settings` keeps two).
+//! - Sectors the PC writes over USB mass storage: no journal, as on any USB stick.
+//! `recover` writes the whole sector as it was meant before the cut. If something else changed that sector between the cut
+//! and the next start of this firmware (the PC repaired the drive in the bootloader's USB rescue mode, or another firmware
+//! ran), that change is overwritten, and the drive may need the repair again. Accepted: it needs a cut inside
+//! a write of about 100 ms and then no normal start. The same holds after a write the flash chip itself refused.
 //!
 //! Data log (`create_log` / `append` / `shrink_file`, user files crate `log`): the file is created full length over a
 //! contiguous chain, rows go in by in-place cluster rewrites only, and the stop writes the entry (size) before the
 //! FAT (tail freed): a cut at any step leaves at worst a full-length file or a chain longer than its entry.
 #![cfg_attr(not(test), no_std)]
+
+/// The app's one CRC-32. Its source file and not the crate: a dependency would reorder the bootloader image, which links
+/// this crate too (the image on the instruments must stay reproducible byte for byte).
+#[path = "../../scope-core/src/crc.rs"]
+mod crc;
+mod journal;
+pub use journal::recover;
 
 pub const SECTOR: usize = 4096;
 pub type Sector = [u8; SECTOR];
@@ -50,6 +70,11 @@ pub trait Disk {
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), Self::Error>;
     /// Replace one whole sector (`addr` sector-aligned): erase + program on NOR flash.
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), Self::Error>;
+    /// Program `data` (inside one 256-byte page) without an erase: bits only go from 1 to 0. Ok(false) = this disk has no
+    /// such write (the default), so its volumes get no journal; empty `data` only asks.
+    fn program(&mut self, _addr: u32, _data: &[u8]) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -396,7 +421,7 @@ impl Volume {
         at.ok_or(Error::NoDirSpace)
     }
 
-    /// Allocate `n` contiguous free clusters as one chain (FAT written to every copy); returns the first.
+    /// Allocate `n` contiguous free clusters as one chain (FAT written to every copy, `buf` not kept); returns the first.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn alloc<D: Disk>(&self, disk: &mut D, buf: &mut Sector, n: u32) -> Result<u16, Error<D::Error>> {
         if n == 0 {
@@ -413,9 +438,7 @@ impl Volume {
                         let next = if c + 1 == first + n { FAT12_EOC } else { (c + 1) as u16 };
                         fat12_set(buf, c as u16, next);
                     }
-                    for k in 0..self.fats {
-                        disk.write_sector(self.fat + k * SECTOR as u32, buf)?;
-                    }
+                    self.write_meta(disk, self.fat, buf)?;
                     return Ok(first as u16);
                 }
             }
@@ -430,8 +453,7 @@ impl Volume {
         disk.read(sector, buf)?;
         let o = (e.at - sector) as usize;
         buf[o..o + ENTRY].copy_from_slice(&e.encode());
-        disk.write_sector(sector, buf)?;
-        Ok(())
+        self.write_meta(disk, sector, buf)
     }
 
     /// Create file `name` of `clusters` contiguous clusters in directory `parent` (size = clusters x 4096; the
@@ -497,12 +519,12 @@ impl Volume {
                 buf[(at - sector) as usize] = FREE;
                 at += ENTRY as u32;
             }
-            disk.write_sector(sector, buf)?;
+            self.write_meta(disk, sector, buf)?;
         }
         self.free_chain(disk, buf, e.cluster)
     }
 
-    /// Free the FAT chain starting at `first` (bounded walk, every FAT copy written); `first` < 2 = no chain, no write.
+    /// Free the FAT chain starting at `first` (bounded walk, every FAT copy written, `buf` not kept); `first` < 2 = no chain, no write.
     /// Callers unlink the entry first: power loss before this leaves lost clusters only (fsck), never a cross-link.
     pub fn free_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector, first: u16) -> Result<(), Error<D::Error>> {
         if first < 2 {
@@ -521,10 +543,7 @@ impl Volume {
             }
             c = next;
         }
-        for k in 0..self.fats {
-            disk.write_sector(self.fat + k * SECTOR as u32, buf)?;
-        }
-        Ok(())
+        self.write_meta(disk, self.fat, buf)
     }
 
     /// Number of clusters in the chain of `e` when it is a well-formed chain (valid clusters, end-of-chain mark within
@@ -721,9 +740,7 @@ impl Volume {
                 }
                 c = next;
             }
-            for k in 0..self.fats {
-                disk.write_sector(self.fat + k * SECTOR as u32, buf)?;
-            }
+            self.write_meta(disk, self.fat, buf)?;
         }
         Ok(new)
     }
@@ -790,6 +807,8 @@ pub mod test_support;
 mod tests;
 #[cfg(test)]
 mod tests_garbage;
+#[cfg(test)]
+mod tests_powercut;
 
 #[cfg(test)]
 #[path = "../../testdata/drive.rs"]

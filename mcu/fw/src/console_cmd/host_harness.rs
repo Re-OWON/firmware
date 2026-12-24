@@ -323,6 +323,30 @@ mod tests {
         assert!(scan.iter().all(|a| a.1 != 0xC0), "no palette write in the boot");
     }
 
+    /// A power cut left the FAT erased and the journal record of that write open (layout: fat/src/journal.rs): the boot
+    /// writes the FAT before the settings file is opened, marks the record done, and its own files go beside the old ones.
+    #[test]
+    fn fwhost_boot_ends_an_interrupted_fat_write() {
+        const FAT: usize = 0x40000;
+        const RECORD: usize = 0x1000;
+        const SLOT: u32 = 5;
+        let mut image = drive_with(&[("ARB1.CSV", ARB1)]);
+        let whole = image[FAT..FAT + fat::SECTOR].to_vec();
+        image[0x2000 + SLOT as usize * fat::SECTOR..][..fat::SECTOR].copy_from_slice(&whole);
+        let head = [(FAT as u32).to_le_bytes(), SLOT.to_le_bytes()].concat();
+        let crc = fpgamap::crc::crc32(fpgamap::crc::crc32(0, &head), &whole);
+        image[RECORD..RECORD + 8].copy_from_slice(&head);
+        image[RECORD + 8..RECORD + 12].copy_from_slice(&crc.to_le_bytes());
+        image[FAT..FAT + fat::SECTOR].fill(0xFF);
+        let _h = Harness::boot_bare(image);
+        let after = spi_flash::host::image();
+        assert_eq!(after[RECORD + 12..RECORD + 16], [0; 4], "record done");
+        // the clusters in use before the cut are linked as before (the boot's own files take free ones)
+        let used = whole.iter().rposition(|&b| b != 0).unwrap();
+        assert_eq!(after[FAT..FAT + used], whole[..used]);
+        assert!(after[FAT + used + 8..FAT + fat::SECTOR].contains(&0), "free clusters again");
+    }
+
     /// Keep rule: with only ARB1.CSV on the drive, 27 F2 presses from ARB0 read every Type once (ARB1..15, FILE1,
     /// the missing file slots stepped past, BITS...) and never stay on FILE1 (as found on the unit before the fix).
     #[test]
