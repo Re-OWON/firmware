@@ -97,6 +97,15 @@ pub fn scenes() -> Vec<Scene> {
     let (m, u, _) = menu_after(&keys, |_| ());
     assert!(m.list_open() && u.measures() == 0);
     v.push(scope_scene("measure_type_list", &fx, &keys, Overlay::None, ""));
+    // the list shows a 13-entry window around the highlight (17 entries: ui fresh_look menu_bar peek_window): the highlight at 7..10 scrolls it
+    // by 1..4 entries (highlight on window row 6), the other highlights keep it at the ends
+    for (name, at) in [("measure_type_list_at7", 7usize), ("measure_type_list_at8", 8), ("measure_type_list_at9", 9), ("measure_type_list_at10", 10)] {
+        let mut keys = vec![Measure, F1, F3];
+        keys.extend(std::iter::repeat(Down).take(at));
+        let (m, u, _) = menu_after(&keys, |_| ());
+        assert!(m.list_open() && u.get(Setting::MeasureType) as usize == at && u.measures() == 0);
+        v.push(scope_scene(name, &fx, &keys, Overlay::None, "the Type list scrolled: highlight on window row 6"));
+    }
     // measure_mean_readout: Down x6 to Mean, F3 ticks it, Return closes the list (the menu stays); a value of -50 mV at the BNC (10X probe: -500.0mV) in the fixture
     let mut fx_mean = Fixture::default();
     fx_mean.meas.1[6] = Some(fpgamap::measure::Value::Uv(-50_000));
