@@ -698,6 +698,8 @@ impl Common for Remote<'_> {
         }
         let _ = self.pending.stage_menu(&values);
         let _ = self.pending.stage_user(&Setup::default());
+        // the FFT view and the depth override stay on: the Setup the next key would build from the same choices
+        let _ = self.derive_user(&values);
         let _ = self.pending.stage_gen(&gen);
         if stopped {
             let _ = self.push(Op::RunStop(false));

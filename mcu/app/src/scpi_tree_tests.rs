@@ -1602,6 +1602,20 @@ mod menu_write_probe {
         assert_eq!(scpi, key);
     }
 
+    /// `*RST` leaves the FFT view on: its Setup is the one the next menu key builds (no restart by a key that changes nothing).
+    #[test]
+    fn rst_with_the_fft_view_on() {
+        let mut b = Bench::new();
+        let fft = Fft { on: true, ..Default::default() };
+        b.facts.fft_on = true;
+        b.facts.fft_size = fpgamap::take::fft_take_size(fft.points());
+        b.run(":CH1:SCAL 1;*RST");
+        b.no_error();
+        let reset = b.app.user;
+        let (key, _) = both(&mut b, &View(Some(fft), None));
+        assert_eq!(reset, key);
+    }
+
     #[test]
     fn math_on() {
         let mut b = Bench::new();
