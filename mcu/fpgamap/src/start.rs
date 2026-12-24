@@ -132,10 +132,20 @@ pub fn resume<B: Bus>(bus: &mut B) {
 /// (CMD_ARM applies them). `shown` becomes that setup. Without `rec_split` = `resume`.
 /// Segmented: SEG_SEL back to the newest segment of the new sequence (a step or a STOP moved it), as `start`.
 pub fn resume_setup<B: Bus>(bus: &mut B, shown: &mut Setup) {
+    resume_prepare(bus, shown);
+    resume_segments(bus, shown.acq().segments());
+}
+
+/// The setup part of `resume_setup`: the record shape of a held record shown with its own split, written (applied by the
+/// next CMD_ARM; nothing runs yet).
+pub fn resume_prepare<B: Bus>(bus: &mut B, shown: &mut Setup) {
     if shown.rec_split.take().is_some() {
         shown.acq().regs().write(bus);
     }
-    let segments = shown.acq().segments();
+}
+
+/// `resume` of a sequence of `segments` segments: SEG_SEL to the newest one first (1 = no segments: untouched).
+pub fn resume_segments<B: Bus>(bus: &mut B, segments: u32) {
     if segments > 1 {
         bus.set(regs::SEG_SEL, newest_segment(segments));
     }

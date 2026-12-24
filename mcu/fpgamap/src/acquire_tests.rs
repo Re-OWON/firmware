@@ -330,3 +330,46 @@ fn segment_view_follows_the_pick_and_the_generation() {
     bus.answer(regs::addr::SEG_COUNT, 1);
     assert_eq!(a.segment_view(&mut bus, &setup).1, 0, "a new sequence: the newest finished");
 }
+
+/// FIX-RUNSTATE FPGAMAP-1: a screenshot in a running 16-segment sequence: the stop shows the newest finished
+/// segment (SEG_SEL = SEG_COUNT - 1); the release restarts the sequence, so SEG_SEL goes back to the newest of the
+/// new one (segments - 1, as `start` and `resume_setup`) before CMD_ARM; `segment_view` and the held sequence agree.
+#[test]
+fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
+    let setup = Setup { sweep: crate::acq::Sweep::Normal, seg_lp: 4, ..Setup::default() };
+    let newest = setup.acq().segments() as u16 - 1; // 8 on this default record (4K SINGLE gives 16: same path)
+    assert!(newest >= 7);
+    assert!(crate::start::shot_stops(&setup));
+    let (mut a, mut bus) = (Acquire::new(), fpga());
+    bus.answer(regs::addr::SEG_COUNT, 5);
+    a.shot_hold(&mut bus, Some(&setup));
+    let hold = bus.take();
+    assert!(hold.contains(&(regs::addr::SEG_SEL, 4)), "{hold:?}");
+    a.shot_release(&mut bus);
+    let release = bus.take();
+    let sel = release.iter().position(|w| *w == (regs::addr::SEG_SEL, newest)).expect("SEG_SEL = newest of the new sequence");
+    let arm = release.iter().position(|w| w.0 == regs::addr::CMD_ARM).expect("CMD_ARM");
+    assert!(sel < arm, "{release:?}");
+    assert_eq!(a.run_state(), RunState::Running);
+}
+
+/// FIX-RUNSTATE FPGAMAP-2: RUN in `Stopped { shot: true }` (the user stopped during a screenshot): the recorder stays
+/// stopped for the read-back (no RUN, no CMD_ARM), the state is ShotHold, the generation bumps once; the one resume
+/// is the release's.
+#[test]
+fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
+    let mut setup = shot_setup();
+    let (mut a, mut bus) = (Acquire::new(), fpga());
+    a.shot_hold(&mut bus, Some(&setup));
+    assert!(a.run_stop(&mut bus, &mut setup));
+    assert_eq!(a.run_state(), RunState::Stopped { shot: true });
+    bus.take();
+    let g = a.record().gen;
+    assert!(!a.run_stop(&mut bus, &mut setup), "the key resumes");
+    let w = bus.take();
+    assert!(!w.iter().any(|x| x.0 == regs::addr::RUN || x.0 == regs::addr::CMD_ARM), "{w:?}");
+    assert_eq!((a.run_state(), a.record().gen), (RunState::ShotHold, g + 1));
+    a.shot_release(&mut bus);
+    assert_eq!(bus.take(), writes(crate::start::resume));
+    assert_eq!((a.run_state(), a.record().gen), (RunState::Running, g + 2));
+}
