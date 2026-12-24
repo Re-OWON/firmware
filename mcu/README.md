@@ -157,9 +157,9 @@ Host tests (on a PC):
 
 They need `python3`, `dosfstools` (`mkfs.fat`, `fsck.fat`), `mtools` and `git` on the PC, and no instrument.
 
-In the published tree `boot` does not build: `boot/build.rs` reads the reset stub `toolchain/flash/blpatch/bl_patch.S`, which
-`toolchain/publish/paths.txt` does not list. The workspace commands above (`--workspace`) stop on it there; add
-`--exclude hds307s-boot` (not tried) or name the crates with `-p`.
+The bootloader `boot` builds in the published tree too: its reset stub is `boot/src/reset_stub.S`, own source, and no file outside
+`mcu/` is read. Checked: `cargo build --profile boot -p hds307s-boot --features rescue` on a copy of `mcu/` and `fpga/` with only the
+published `toolchain/flash` files (`link_cold.py`, `flashmap.py`, `hot_calls.py`) gave the same image as the authors' tree.
 
 Left out in the published tree: 28 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
 published`. Their files are recordings of the authors' instrument, vendor data or large outputs, and they carry

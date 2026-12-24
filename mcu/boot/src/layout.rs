@@ -1,9 +1,9 @@
 //! Flash and RAM layout as the bootloader sees it.
 //!
 //! App base: chosen from the measured images (`--profile boot`, bytes of the .bin, vector table to the end of
-//! .data; the reset stub is 892 B of it). Rule: 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
-//!   variant N (no USB)      7352 B
-//!   variant R (`rescue`)   21888 B  -> 0x08006000
+//! .data; the reset stub is 308 B of it, the 260 B before boot_start are padding). Rule: 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
+//!   variant N (no USB)      6768 B
+//!   variant R (`rescue`)   21312 B  -> 0x08006000
 
 pub const PAGE: u32 = 2048;
 pub const FLASH_BASE: u32 = 0x0800_0000;
