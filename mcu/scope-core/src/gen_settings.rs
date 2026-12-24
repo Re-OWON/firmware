@@ -1124,6 +1124,31 @@ mod tests {
     }
 
     /// Leaving DC gives back the amplitude held before it, around the (possibly changed) offset.
+    /// An Offset step of 1 mV lands on the value asked for, whatever the parity of the amplitude (a miss reads as a limit note).
+    #[test]
+    fn offset_step_of_one_mv_lands_on_the_value() {
+        let mut s = GenSettings::new();
+        s.set_high_z(true);
+        for a in [AMPL_MIN_MV, AMPL_MIN_MV + 1, 2000, 2001] {
+            for start in -5..=5 {
+                s.set(Field::Ampl, a);
+                s.set(Field::Offset, start);
+                for sign in [-1, 1] {
+                    let want = s.get(Field::Offset) + sign;
+                    s.set(Field::Offset, want);
+                    assert_eq!(s.get(Field::Offset), want, "ampl {a} start {start} step {sign}");
+                }
+            }
+        }
+        // hi 5 / lo -4 mV: Down reaches 0 from 1 and from -1 back
+        s.set(Field::Ampl, 2001);
+        s.set(Field::Offset, 1);
+        for want in [0, -1, 0, 1] {
+            s.set(Field::Offset, want);
+            assert_eq!((s.get(Field::Offset), s.get(Field::Ampl)), (want, 2001));
+        }
+    }
+
     #[test]
     fn dc_keeps_ampl() {
         let mut s = GenSettings::new();

@@ -178,6 +178,31 @@ fn levels_at_the_load() {
     assert_eq!(g.get(Field::High) - g.get(Field::Low), 10);
 }
 
+/// With an odd amplitude, Up / Down on the 1 mV digit of the Offset row crosses zero one mV at a time and shows no limit note.
+#[test]
+fn offset_row_steps_one_mv_across_zero_without_a_note() {
+    let mut g = Rig::new();
+    g.set_high_z(true);
+    g.key(Key::F4); // Amplitude row
+    g.set(Field::Ampl, 1001);
+    g.key(Key::F2); // High row
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Offset);
+    for _ in 0..6 {
+        if g.cursor(Field::Offset) == Some(-3) {
+            break;
+        }
+        g.key(Key::Right);
+    }
+    assert_eq!(g.cursor(Field::Offset), Some(-3));
+    g.set(Field::Offset, 2);
+    for want in [1, 0, -1, -2, -1, 0, 1, 2] {
+        g.key(if want < g.get(Field::Offset) { Key::Down } else { Key::Up });
+        assert_eq!(g.get(Field::Offset), want);
+        assert_eq!(g.offset_limit_refused(), None, "note at {want}");
+    }
+}
+
 #[test]
 fn load_row() {
     let mut g = Rig::new();
