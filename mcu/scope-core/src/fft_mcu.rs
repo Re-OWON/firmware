@@ -29,6 +29,7 @@
 //!   10)[m + 4096 q] (`dif4_add`, arena = 32 w code); pre = twiddle W_16384^m; 12 stages; post =
 //!   bins 4k + 1 for k < 2048 and the bins 4k + 3 (real record: X[N - n] = conj X[n]), so two reads
 //!   cover the bins.
+//!
 //! Post converts the bins to power codes (1/64 octave of power, 0 = full-scale sine on a bin centre
 //! = 0 dBFS as the float reference model, FLOOR_CODE = its -200 dB floor) and folds them into the
 //! 300 view columns (column c = max of bins floor(c B / 300) .. floor((c + 1) B / 300) - 1, as the
@@ -1088,7 +1089,7 @@ impl Twiddle {
     /// Test reference: the exact Q15 product (one rounding per component), from the Q31 twiddle.
     #[cfg(test)]
     fn mul_exact(self, z: [i32; 2]) -> [i32; 2] {
-        let q15 = |v: i32| ((i64::from(v) + (1 << 15)) >> 16);
+        let q15 = |v: i32| (i64::from(v) + (1 << 15)) >> 16;
         let (c, sn) = (q15(self.c), q15(self.sn));
         let [dr, di] = [i64::from(z[0]), i64::from(z[1])];
         [shr64(dr * c + di * sn, 15) as i32, shr64(di * c - dr * sn, 15) as i32]

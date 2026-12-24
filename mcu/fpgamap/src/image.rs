@@ -5,11 +5,11 @@
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an
 //! on-request target only (A/B tests later, default stays A): console `RELOAD B`. No jump record of
 //! ours: the app never programs the block 0x0D0000; a unit that got one from other firmware still
-//! carries it. Reload (the FPGA multiboot notes; own source fpga/hds307s/multiboot MultibootTrigger
-//! + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the
-//! edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again for STABLE reads; the whole wait ends
-//! within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY = offset 0,
-//! RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
+//! carries it. Reload (the FPGA multiboot notes; own source fpga/hds307s/multiboot
+//! MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn is a low pulse: the
+//! release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again for STABLE reads; the
+//! whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =
+//! offset 0, RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
 
 use crate::Bus;
 

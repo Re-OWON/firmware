@@ -33,6 +33,7 @@ static USBD: usbd::Peripheral<usbd::Mmio> =
 fn enable_clock() {
     // SAFETY: single-threaded, no interrupt: nothing else touches the RCU meanwhile.
     let rcu = unsafe { &*pac::RCU::ptr() };
+    // SAFETY: 0b10 fits the 2-bit USBDPSC[1:0] field (PLL / 2.5).
     rcu.cfg0.modify(|_, w| unsafe { w.usbdpsc_1_0().bits(0b10).usbdpsc_2().clear_bit() });
     rcu.apb1en.modify(|_, w| w.usbden().set_bit());
     rcu.apb1rst.modify(|_, w| w.usbdrst().set_bit());

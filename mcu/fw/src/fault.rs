@@ -7,6 +7,7 @@
 //!   power-on): keep reloading FWDGT -> the unit stays on until a debugger attaches;
 //! - no debugger since power-on: no reload -> FWDGT reset -> the bootloader's reset stub re-raises PA1 -> reboot; the
 //!   third restart in a row ends in the USB rescue of the bootloader (settings crash_count).
+//!
 //! The crash is recorded in `FAULT_RECORD` (.preserved RAM 0x2000FF00, memory.x: not touched by the bootloader, survives
 //! a system reset, lost at power-off; the debugger reads it by its symbol address).
 

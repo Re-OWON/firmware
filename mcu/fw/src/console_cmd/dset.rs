@@ -31,6 +31,9 @@ fn apply(_bus: &mut impl fpgamap::Bus, dma: &mut Dma, dset: u8) -> (u32, u32) {
     // Safety: `_bus` is the exclusive borrow of the EXMC owner (FpgaBus), so no other code touches SNWTCFG0 now.
     let exmc = unsafe { &*pac::EXMC::ptr() };
     let dset = dset.clamp(WRITE_DSET_MIN, WRITE_DSET_NORMAL);
+    // SAFETY: `dset` is clamped to WRITE_DSET_MIN..=WRITE_DSET_NORMAL above, so `snwtcfg0(dset)` is
+    // a valid SNWTCFG0 word; the exclusive `_bus` borrow (see above) keeps other code off the
+    // register.
     exmc.snwtcfg0.write(|w| unsafe { w.bits(snwtcfg0(dset)) });
     cortex_m::asm::dsb();
     (exmc.snctl0.read().bits(), exmc.snwtcfg0.read().bits())

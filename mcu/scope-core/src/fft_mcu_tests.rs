@@ -1754,8 +1754,8 @@ pub(crate) fn assert_s2_f64(
     (d_peak, d_col)
 }
 
-/// Precision guard of the FFT numerics (the FFT need not be bit-exact, only correct = the peak bin
-/// + 10 codes): every golden case against the golden spectra vector (`tests/vectors/`, not
+/// Precision guard of the FFT numerics (the FFT need not be bit-exact, only correct = the peak
+/// bin + 10 codes): every golden case against the golden spectra vector (`tests/vectors/`, not
 /// published), the spectra that the bit-exact arithmetic gave on the same cases (a hash over the
 /// arena after every step + the spectrum matched it when the vector was recorded). The hash itself
 /// cannot hold once a step rounds differently, so the cases are judged on the spectrum; the vector

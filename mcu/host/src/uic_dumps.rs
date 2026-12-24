@@ -136,7 +136,7 @@ pub fn scenes() -> Vec<Scene> {
         ("measure_type_list_at10", 10),
     ] {
         let mut keys = vec![Measure, F1, F3];
-        keys.extend(std::iter::repeat(Down).take(at));
+        keys.extend(std::iter::repeat_n(Down, at));
         let (m, u, _) = menu_after(&keys, |_| ());
         assert!(m.list_open() && u.get(Setting::MeasureType) as usize == at && u.measures() == 0);
         v.push(scope_scene(

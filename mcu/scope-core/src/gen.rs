@@ -1031,6 +1031,7 @@ pub(crate) mod tests {
     #[test]
     #[expect(
         clippy::absurd_extreme_comparisons,
+        unused_comparisons,
         reason = "c.gain returns the 16-bit gain word, so its half of the line is true by type; it states the field width next to the untyped first operand (band_gain returns i64)"
     )]
     fn max_mv_at_frequency() {

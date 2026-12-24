@@ -28,6 +28,7 @@
 //!   is allowed anyway keep today's rule;
 //! - erases outside slot A (slot B, the gap 0C0000..0FFFFF) never open it: the image at 0 stays
 //!   intact there.
+//!
 //! Not covered on purpose: the low-battery power-off (a collapsing supply ends the write anyway)
 //! and a reset.
 

@@ -3,11 +3,15 @@
 //! never changes the block and repairs nothing: the caller stops every later write of the PC after
 //! the first refusal, so one refused block never meets a later one.
 //!
-//! Refused: the file's data block; the partition table in block 0 and the geometry and signature in
-//! the boot sector; a FAT block that frees the file or `SYSTEM`, ends the file's chain or leads a
-//! chain to either; the root block and the first cluster of `SYSTEM` when the entry they hold of
-//! `SYSTEM` or of the file changes in name, kind or cluster and size. A delete, a rename, a move,
-//! a copy over the file and a format all change one of these.
+//! Refused: the file's data block; the partition table in block 0, a first byte of block 0 that
+//! turns a partition table into a boot sector for `mount` or back (a boot loader installed on the
+//! drive may do that; the volume would be hidden); the geometry and signature in the boot sector; a
+//! FAT block that frees the file or `SYSTEM`, ends the file's chain or leads a chain to either; the
+//! root block and the first cluster of `SYSTEM` when the entry they hold of `SYSTEM` or of the file
+//! changes in name, kind or cluster and size. A delete, a rename, a move, a copy over the file and
+//! a format all change one of these. A fault of these kinds that the first FAT of the drive has
+//! already passes: refused, it would stop every write of the PC, and nothing would be kept by it.
+//! The PC may repair it, and cannot make it again.
 //!
 //! Refused as well: a FAT block, or a directory block from the start of the root to the entry of
 //! `SYSTEM` or from the start of `SYSTEM` to the entry of the file, whose head `recover` would take
@@ -32,7 +36,8 @@
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
-use crate::{ATTR_DIR, ATTR_VOLUME, Disk, ENTRY, Error, FAT12_EOC_MIN, SECTOR, Sector, Volume};
+use crate::{ATTR_DIR, ATTR_VOLUME, Disk, ENTRY, Entry, Error, FAT12_EOC, FAT12_EOC_MIN, SECTOR};
+use crate::{Sector, Volume, fat12_get, fat12_set, is_boot_sector};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
 pub const TABLE_BYTES: u32 = 2156;
@@ -61,8 +66,7 @@ pub struct TableGuard {
 impl TableGuard {
     /// Looks the file up. A guard is stale once the app itself creates the file or formats the
     /// drive. None = nothing is protected: no volume, no file of `TABLE_BYTES`, its entry not in
-    /// the first cluster of `SYSTEM`, or no chain for `SYSTEM` (every FAT block of the PC would be
-    /// refused then).
+    /// the first cluster of `SYSTEM`, or no chain for `SYSTEM` (the PC must repair the directory).
     #[inline(never)] // its buffers must not lie on the caller's stack
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn find<D: Disk>(disk: &mut D) -> Option<TableGuard> {
@@ -103,11 +107,13 @@ impl TableGuard {
         // The directory blocks that a lookup of the file reads.
         let on_path = (addr >= v.root && addr <= self.dir_entry)
             || (cluster == u32::from(self.dir_cluster) && addr <= self.file_entry);
-        if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head)) {
+        if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head))
+            || addr == 0 && is_boot_sector(new[0]) != (v.base == 0)
+        {
             return Verdict::Refused;
         }
         if is_fat {
-            return self.check_fat(new);
+            return self.check_fat(new, read);
         }
         // Entries in front of the one `lookup` looks for: none may end the directory.
         let before = if cluster == u32::from(self.dir_cluster) {
@@ -148,19 +154,23 @@ impl TableGuard {
 
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn check_fat(&self, fat: &Sector) -> Verdict {
+    fn check_fat(&self, fat: &Sector, read: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Verdict {
         for c in 2..self.volume.clusters as u16 + 2 {
             // Two bytes hold the 12 bits of an entry, from bit 0 or bit 4 on.
-            let Some(pair) = fat.get(c as usize * 3 / 2..).and_then(|f| f.first_chunk()) else {
-                break;
-            };
-            let next = u16::from_le_bytes(*pair) >> ((c & 1) * 4) & 0xFFF;
+            let link = |pair| u16::from_le_bytes(pair) >> ((c & 1) * 4) & 0xFFF;
+            let at = c as usize * 3 / 2;
+            let Some(pair) = fat.get(at..).and_then(|f| f.first_chunk()) else { break };
+            let next = link(*pair);
             // The file is one cluster; `SYSTEM` is in use; no chain leads to either.
             if [self.dir_cluster, self.file_cluster].contains(&next)
                 || (c == self.dir_cluster && next < 2)
                 || (c == self.file_cluster && next < FAT12_EOC_MIN)
             {
-                return Verdict::Refused;
+                // Refused unless the drive's first FAT, the one a lookup reads, has it already.
+                let mut old = [0; 2];
+                if !read(self.volume.fat + at as u32, &mut old) || link(old) != next {
+                    return Verdict::Refused;
+                }
             }
         }
         Verdict::Pass
@@ -171,13 +181,73 @@ impl TableGuard {
 const TABLE_PATH: &str = "SYSTEM/TABLE.BIN";
 
 impl Volume {
+    /// Reads the FAT for a search of free clusters. The cluster of `SYSTEM/TABLE.BIN` is never one:
+    /// if the FAT has it free (a PC wrote the directory and was unplugged before the FAT), `fat`
+    /// holds an end mark there. The FAT write of `alloc` thus gives the file its cluster back.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub(crate) fn read_fat_in_use<D: Disk>(
+        &self,
+        disk: &mut D,
+        fat: &mut Sector,
+    ) -> Result<(), Error<D::Error>> {
+        let table = match self.lookup(disk, TABLE_PATH) {
+            Ok(Some(t)) => t.cluster,
+            Ok(None) | Err(Error::NotADirectory) => 0,
+            Err(e) => return Err(e),
+        };
+        disk.read(self.fat, fat)?;
+        if self.valid_cluster(table) && fat12_get(fat, table) == 0 {
+            fat12_set(fat, table, FAT12_EOC);
+        }
+        Ok(())
+    }
+
+    /// Gives `SYSTEM/TABLE.BIN` a chain of its own if its chain is broken (another number of clusters
+    /// than its size needs, no end mark) or shared (a link of another chain leads into it): a new
+    /// cluster with a copy of its first block (no such block: any bytes), then the entry leads
+    /// there. The old chain stays as it is: nobody can tell which of its clusters are another
+    /// file's. A sound chain, or no file = no write. False = refused or failed: the entry is as
+    /// before. Not seen: a second entry that starts at the file's cluster.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn own_table_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> bool {
+        let e = match self.lookup(disk, TABLE_PATH) {
+            Ok(Some(e)) if !e.is_dir() => e,
+            other => return other.is_ok(),
+        };
+        if !disk.table_open() || disk.read(self.fat, buf).is_err() {
+            return false;
+        }
+        // In `buf` the clusters of the chain get the value 1, which is no link: a cycle ends too.
+        let (mut c, mut len) = (e.cluster, 0);
+        while self.valid_cluster(c) {
+            let next = fat12_get(buf, c);
+            fat12_set(buf, c, 1);
+            c = next;
+            len += 1;
+        }
+        let mut sound = len == self.clusters_for(e.size) && (len == 0 || c >= FAT12_EOC_MIN);
+        for c in 2..self.clusters as u16 + 2 {
+            let next = fat12_get(buf, c);
+            sound &= !self.valid_cluster(next) || fat12_get(buf, next) != 1;
+        }
+        if sound {
+            return true;
+        }
+        let Ok(cluster) = self.alloc(disk, buf, 1) else { return false };
+        let old = self.valid_cluster(e.cluster).then(|| self.cluster_addr(e.cluster));
+        old.is_none_or(|at| disk.read(at, buf).is_ok())
+            && disk.write_sector(self.cluster_addr(cluster), buf).is_ok()
+            && self.put_entry(disk, buf, &Entry { cluster, ..e }).is_ok()
+    }
+
     /// True = refuse: a change of the chain that starts at `first` (an entry's first cluster) would
     /// touch `SYSTEM/TABLE.BIN`: the chain is the file's own or holds its cluster (a cross-link),
-    /// or the drive could not tell. Every changing function of `Volume` calls this before its first
-    /// write and returns `Error::Protected`. The entry is identified by that cluster: a file of 0
-    /// bytes has none and nothing to keep. A volume without the file (no SYSTEM, the file in another
-    /// directory) is not protected; the file is found by name now, whatever the PC did to the drive.
-    /// Only a disk that answers `table_open` with true passes.
+    /// or the drive could not tell. Every function of `Volume` that changes a file or its chain
+    /// calls this before its first write and returns `Error::Protected`; a new chain (`alloc`)
+    /// never gets the cluster (`read_fat_in_use`). The entry is identified by that cluster: a file
+    /// of 0 bytes has none and nothing to keep. A volume without the file (no SYSTEM, the file in
+    /// another directory) is not protected; the file is found by name now, whatever the PC did to
+    /// the drive. Only a disk that answers `table_open` with true passes.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn locked<D: Disk>(&self, disk: &mut D, first: u16) -> bool {
         if disk.table_open() {

@@ -21,7 +21,7 @@
 // volume, path -> same entry, exact chain; the host may have changed the drive over USB mass
 // storage meanwhile). Directories are never extended.
 // Supported volumes: 4096-byte sectors, any sectors per cluster (a power of two), FAT12 with every
-// entry in the first FAT sector (<= 2729 clusters, covers the whole 8 MB chip); anything else =
+// entry in the first FAT sector (<= 2728 clusters, covers the whole 8 MB chip); anything else =
 // Error::Unsupported (no write ever touches an unsupported volume).
 // Callers read and write files in blocks of one sector, whatever the cluster size: the `index` of
 // `write_cluster`, the counts of `create`, `create_log` and `largest_free_run` are such blocks.
@@ -239,6 +239,12 @@ fn fat12_set(fat: &mut [u8], c: u16, value: u16) {
     }
 }
 
+/// Block 0 of the drive with the first byte `first` is a boot sector (it starts with a jump), else
+/// it holds a partition table.
+fn is_boot_sector(first: u8) -> bool {
+    matches!(first, 0xEB | 0xE9)
+}
+
 impl Volume {
     /// Find the volume: MBR partition 0, else a boot sector at address 0.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -248,7 +254,7 @@ impl Volume {
         if s0[510..512] != [0x55, 0xAA] {
             return Err(Error::NoVolume);
         }
-        if matches!(s0[0], 0xEB | 0xE9) {
+        if is_boot_sector(s0[0]) {
             return Volume::from_bpb(&s0, 0);
         }
         let p = &s0[446..462];
@@ -535,7 +541,7 @@ impl Volume {
         if n == 0 {
             return Err(Error::OutOfRange);
         }
-        disk.read(self.fat, buf)?;
+        self.read_fat_in_use(disk, buf)?;
         let last = self.clusters + 2;
         let mut first = 2u32;
         while first + n <= last {
@@ -843,7 +849,7 @@ impl Volume {
         disk: &mut D,
         buf: &mut Sector,
     ) -> Result<(u16, u32), Error<D::Error>> {
-        disk.read(self.fat, buf)?;
+        self.read_fat_in_use(disk, buf)?;
         let (mut best, mut run_first, mut run) = ((0u16, 0u32), 0u16, 0u32);
         for c in 2..self.clusters + 2 {
             if fat12_get(buf, c as u16) == 0 {

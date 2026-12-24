@@ -4,6 +4,7 @@
 //!   the EXMC write time paces it);
 //! - palette: registers 0xC0..0xCD = `crate::glass::UI_PALETTE` (Carbon);
 //! - backlight = register 0xAD, PWM duty 0..1000 (0 = off).
+//!
 //! The overlay data / palette / backlight rows are base rows of every interface v3 image.
 
 //! Generic over `crate::Bus`: the firmware passes its EXMC `FpgaBus`, host tests a register mock

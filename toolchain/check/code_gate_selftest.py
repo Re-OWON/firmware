@@ -38,6 +38,15 @@ def copy_tree(dest, cg):
     subprocess.run(git + ['commit', '-q', '-m', 'copy'], check=True)
 
 
+def clippy_sample(dest, expr):
+    """A one-function crate (no dependencies, the toolchain file of mcu/) whose function is `expr` on a slice."""
+    shutil.copy2(os.path.join(os.path.dirname(HERE), '..', 'mcu', 'rust-toolchain.toml'), dest)
+    os.makedirs(os.path.join(dest, 'src'))
+    open(os.path.join(dest, 'Cargo.toml'), 'w').write('[package]\nname = "gate_sample"\nversion = "0.0.0"\nedition = "2021"\n')
+    open(os.path.join(dest, 'src', 'lib.rs'), 'w').write(f'pub fn gate_sample(v: &[u8]) -> bool {{\n    {expr}\n}}\n')
+    return dest
+
+
 def run(tree, *args):
     env = dict(os.environ, CODE_GATE_ROOT=tree, GATE_BASE='HEAD')
     return subprocess.run(['python3', '-I', os.path.join(HERE, 'code_gate.py'), *args], capture_output=True, text=True, env=env)
@@ -56,6 +65,10 @@ def selftest(cg):
         got = run(tree, '--only', check)
         open(path, 'w').write(before)
         results.append((f'{check}: damaged {rel}', got.returncode == 1))
+    sample = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.is_empty()')
+    damaged = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.len() == 0')
+    results.append(('clippy: clean sample crate', not cg.clippy_findings(sample, [])))
+    results.append(('clippy: damaged sample crate (len_zero)', len(cg.clippy_findings(damaged, [])) == 1))
     for name, ok in results:
         print(f'{"ok  " if ok else "FAIL"} {name}')
     good = sum(ok for _, ok in results)
