@@ -36,8 +36,9 @@ pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 
     ui::screen::overlay_kind(about.open, || image_note(image)).code()
 }
 
-/// Bound of the boot wait for 0x49 = 1 (the power-on configuration of the image at SPI1 offset 0; HYPOTHESIS: done
-/// well within it, the stock app waits without a bound). No answer = the "missing" state.
+/// Bound of the boot wait for 0x49 = 1 (the power-on configuration of the image at SPI1 offset 0).
+/// HYPOTHESIS: the configuration finishes well within it; the measured delay of 0x49 = 1 after
+/// power-on would prove it. No answer = the "missing" state.
 pub(crate) const BOOT_READY_MS: u32 = 1500;
 
 /// BUNDLE power-on configures the one image at SPI1 offset 0 (docs/18); the app performs no switch. It only waits

@@ -144,8 +144,9 @@ pub(crate) struct State<'a> {
     pub(crate) pending: &'a mut Pending,
 }
 
-/// The stock OWON vendor id 0x5345 with the USB488 product id of the OWON debug apps: the host udev rule for VID 5345
-/// covers /dev/usbtmc0; not 5345:1234 (stock app, class 5: the kernel binds usb_serial_simple to it).
+/// The OWON vendor id 0x5345 with the USB488 product id of the OWON debug apps: the host udev rule
+/// for VID 5345 covers /dev/usbtmc0; not 5345:1234 (the original firmware, class 5: the kernel
+/// binds usb_serial_simple to it).
 const USB_VID_PID: UsbVidPid = UsbVidPid(0x5345, 0x1235);
 
 /// Liveness counter for the SWD host scripts: +1 per main-loop pass. The host reads it over the
@@ -207,7 +208,7 @@ fn main() -> ! {
     // the owner slots and the static buffers, taken once (the sector block: lent to the file opens, then the drive's)
     let (slots, bufs) = take_owners();
     usb::pull_up_init_disconnected(&hw.rcu, &hw.gpiob);
-    // Real detach: stock leaves D+ attached; hold it released 100 ms so the host sees a disconnect.
+    // Real detach: hold D+ released 100 ms so the host sees a disconnect.
     usb::hold_detached(&mut time!(hw).kick());
     let mut pending = Pending::default();
     // the saved settings are opened (created when absent) in `boot` while the pull-up is released: the host owns the

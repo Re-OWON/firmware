@@ -1,14 +1,11 @@
-//! Acquisition owner of the interface v3 FPGA image, fw side: the engine is
-//! `fpgamap::acquire::Acquire` (image gate, start sequence with the phase choice, RUN/STOP `RunState` with the screenshot
-//! hold, record generation `RecordView`, trigger readings; host-tested there). This file adds its port
-//! (`Fw`: the internal-flash calibration record with the GENZ trim and the self-cal correction, the stored phase of the
-//! settings, the read-out arbiter static, the watchdog kick, the DWT scan time base) and the settings-typed phase key.
-//! `Acquire.engine` is that engine (a public field; no `Deref`). Submodules: `scan_host.rs` (the scan's DWT time base + log ring), `generator.rs`
-//! (calibration record, generator writes). One `Acquire` lives in `AcqState.acquire` (pass/state.rs); the application layer
-//! (crate `app`, `App::apply`) reaches it through `AppPorts` (pass/state.rs: the `Ports` and `FftView` impls), console_gen calls the generator write directly (its reply needs the register values).
-//! Gate (`fpgamap::image::Loaded::is_match`, BUNDLE): no settings write unless 0x49 = 1 (an image answers), 0xBE reads the interface v3
-//! image ID and 0x04 its map revision, so the same app runs harmlessly on a foreign image (stock map, another map
-//! revision) or a dead FPGA.
+//! Fw port of the acquisition engine `fpgamap::acquire::Acquire` (host-tested there), held in
+//! `AcqState.acquire` (pass/state.rs) and reached by crate `app` through `AppPorts`.
+//! `Fw` supplies the internal-flash calibration record (GENZ trim, self-cal correction), the stored
+//! phase, the read-out arbiter static, the watchdog kick and the DWT scan time base.
+//! `Acquire.engine` is a public field (no `Deref`). Submodules: `scan_host.rs`, `generator.rs`.
+//! Gate (`fpgamap::image::Loaded::is_match`): no settings write unless 0x49 = 1 (an image answers);
+//! 0xBE reads the interface v3 image ID and 0x04 its map revision, so the same app runs harmlessly
+//! on a foreign image or a dead FPGA.
 use fpgamap::acquire::StartPort;
 use crate::clock::Clock;
 use fpgamap::fe::Cal;

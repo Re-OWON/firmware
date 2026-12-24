@@ -1,13 +1,11 @@
-//! GPIOA owner: `PortA` is the ONLY code that touches GPIOA. It holds the PAC
-//! singleton by value, so nothing else can reach the registers; the SWD app flash script (toolchain/flash/) refuses a build that names
-//! GPIOA outside this file.
-//! Two pins are fixed for the whole run and refused by every general method:
-//! - PA1 = power hold: output high keeps the unit on; low = unit off once
-//!   the key is let go. The own bootloader's reset stub raises it (the unpatched stock one did not)
-//!   before the app. Only `take` (raise) and `release_power_hold` (power off) change it.
-//! - PA0 = power switch key (HDS300 manual front-panel key #13): pull-down input, high while pressed. Set once by `take`.
-//! Every configuration change is a read-modify-write of one 4-bit pin field (never a whole CTL0/CTL1/OCTL write, which
-//! would also rewrite PA0/PA1); level changes go through BOP/BC (single-bit, atomic).
+//! GPIOA owner: `PortA` is the ONLY code that touches GPIOA. It holds the PAC singleton by value,
+//! so nothing else can reach the registers; the SWD app flash script refuses a build that names
+//! GPIOA outside this file. Two pins are fixed for the whole run and refused by every method:
+//! - PA1 = power hold: high keeps the unit on, low = unit off once the key is let go. The own
+//!   bootloader's reset stub raises it; only `take` (raise) and `release_power_hold` change it.
+//! - PA0 = power switch key (front-panel key #13): pull-down input, high while pressed.
+//! Configuration is a read-modify-write of one 4-bit pin field (never a whole CTL0/CTL1/OCTL write,
+//! which would rewrite PA0/PA1); levels go through BOP/BC (single-bit, atomic).
 
 use gd32f3::gd32f303 as pac;
 

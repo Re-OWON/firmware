@@ -1,16 +1,11 @@
-//! The fw clock driver: the one reader of the DWT cycle counter and the one writer of the watchdog reload.
-//! The DWT counter (enabled by `start_counter`, 120 MHz, wraps every 35.8 s) is the time base of every wait, pass
-//! statistic and the uptime; the free watchdog (started by the bootloader except under a debugger, ~19 s, cannot be stopped) is reloaded by `kick`.
-//! `Clock` is a zero-size `Copy` handle: `new` consumes the FWDGT peripheral, so no other code can reload the watchdog
-//! by handle, and the passes and drivers that need time or a kick are handed a copy.
-//!
-//! `setup_120mhz` sets the 120 MHz system clock from the external crystal, same sequence as the stock app
-//! (stock SystemInit 0x0801FFC4 -> clock set-up 0x0804290C, GD32F30x firmware-library order).
-//! Stock values read from the stock V8.8.2 app image:
-//!   RCU_CFG0: PLLSEL = HXTAL, PREDV0 = /2, PLLMF = 0b10011 (x20), AHB /1, APB2 /1, APB1 /2
-//!   PMU_CTL:  LDOVS = 0b11, then high-driver mode (HDEN, HDS) before switching to the PLL
-//!   -> HXTAL / 2 x 20 = 120 MHz, so the crystal is 12 MHz (INFERRED from the PLL settings; HYPOTHESIS until
-//!      measured, e.g. by the USB clock: 48 MHz USB only works if this is right).
+//! The fw clock driver: the one reader of the DWT cycle counter (120 MHz, wraps every 35.8 s; time
+//! base of every wait, pass statistic and the uptime) and the one writer of the watchdog reload
+//! (free watchdog, started by the bootloader except under a debugger, ~19 s, cannot be stopped;
+//! `kick` reloads it). `Clock` is a zero-size `Copy` handle; `new` consumes the FWDGT peripheral.
+//! `setup_120mhz`: 120 MHz from the external crystal in GD32F30x firmware-library order (HXTAL / 2
+//! x 20 into the PLL, LDO high-driver mode before the PLL switch).
+//! HYPOTHESIS: the crystal is 12 MHz; the 48 MHz USB clock would prove it, as USB only works if
+//! this is right.
 use gd32f3::gd32f303 as pac;
 
 // Bus frequencies: used by the drivers.
@@ -90,8 +85,8 @@ const PLLMF_BIT4: bool = true;
 const PLLMF_BIT5: bool = false;
 const LDO_VOLTAGE_HIGH: u8 = 0b11;
 
-/// Bounded wait: the stock app hangs forever when the crystal does not start; we give up and stay
-/// on IRC8M instead, so the app keeps running (watchdog kicked, power held) and can report it.
+/// Bounded wait: when the crystal does not start we give up and stay on IRC8M, so the app keeps
+/// running (watchdog kicked, power held) and can report it.
 const STARTUP_POLLS: u32 = 0x1_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,9 +1,9 @@
-//! App time base: the stock app uses no TIMERx/SysTick literal (static scan of its code), so no timer
-//! peripheral is taken. The DWT cycle counter (enabled in main, 120 MHz, wraps every 35.8 s) is extended to 64 bit by
-//! polling: `update` must run at least once per wrap. It runs every main-loop pass AND from the watchdog kick closure
-//! because one pass can exceed 35.8 s (spi_flash waits, status_page), but kick() runs inside
-//! those waits at least once per FWDGT period (~19 s < 35.8 s), so no wrap is lost. `update` takes `&self` (Cell) so the
-//! kick closure and the main loop share one Uptime.
+//! App time base: no timer peripheral is taken. The DWT cycle counter (enabled in main, 120 MHz,
+//! wraps every 35.8 s) is extended to 64 bit by polling: `update` must run at least once per wrap.
+//! It runs every main-loop pass AND from the watchdog kick closure because one pass can exceed 35.8
+//! s (spi_flash waits, status_page), but kick() runs inside those waits at least once per FWDGT
+//! period (~19 s < 35.8 s), so no wrap is lost. `update` takes `&self` (Cell) so the kick closure
+//! and the main loop share one Uptime.
 //! Users: auto power-off, UI timing, key repeat (ms resolution).
 
 use core::cell::Cell;

@@ -1,10 +1,11 @@
 //! SPI0 NOR flash = the user drive `1:` (FatFs, 4096-byte sectors).
-//! Chip: 8 MB, 64 Mbit NOR; this device = JEDEC 0xC84017 (GigaDevice GD25Q64, read over SWD); the stock app expects 0xC22017 (Macronix
-//! MX25L64). Stock disk_initialize compares with 0xC22017 but returns OK either way (stock app 0x08031076), so both IDs are accepted;
-//! any other ID (dead bus 000000/ffffff) = no drive; stock: SPI0 mode 0, master, 8 bit, APB2/8 = 15 MHz, PA4 = chip
-//! select (GPIO), PA5 SCK, PA6 MISO, PA7 MOSI (default pin map, no AFIO remap).
-//! Commands used: 0x9F read ID, 0x03 read, 0x05 read status (WIP = bit 0), 0x06 write enable, 0x20 4 KB sector
-//! erase, 0x02 page program (256 B). Erase/program waits kick the watchdog through the `kick` callback.
+//! Chip: 8 MB, 64 Mbit NOR; the JEDEC IDs 0xC84017 (GigaDevice GD25Q64, read on this unit) and
+//! 0xC22017 (Macronix MX25L64) are both accepted; any other ID (dead bus 000000/ffffff) = no drive.
+//! SPI0 mode 0, master, 8 bit, APB2/8 = 15 MHz, PA4 = chip select (GPIO), PA5 SCK, PA6 MISO, PA7
+//! MOSI (default pin map, no AFIO remap).
+//! Commands used: 0x9F read ID, 0x03 read, 0x05 read status (WIP = bit 0), 0x06 write enable, 0x20
+//! 4 KB sector erase, 0x02 page program (256 B). Erase/program waits kick the watchdog through the
+//! `kick` callback.
 
 use crate::gpio::{PinMode, PortA, ReservedPin};
 use crate::clock::Clock;
@@ -23,7 +24,7 @@ const PIN_CS: u8 = 4;
 const PIN_SCK: u8 = 5;
 const PIN_MISO: u8 = 6;
 const PIN_MOSI: u8 = 7;
-/// CTL0 PSC = 0b010: PCLK2 / 8 = 15 MHz at APB2 = 120 MHz (stock rate).
+/// CTL0 PSC = 0b010: PCLK2 / 8 = 15 MHz at APB2 = 120 MHz.
 const PSC_DIV8: u8 = 0b010;
 
 const CMD_SECTOR_ERASE_4K: u8 = 0x20;
