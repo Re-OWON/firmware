@@ -33,81 +33,7 @@ pub(super) fn console_probe(
             ));
         }
         #[cfg(feature = "debug-deep")]
-        ProbeCmd::DmaRead => {
-            // 64 DMA reads of the design-up register 0x49 between two
-            // canary words (overrun); fixed source/destination proven RAM to RAM (the FPGA ignores the
-            // low address bits, so an incrementing PADDR reads the same register); first write_fixed16
-            // on the shadow-only register 0x00; 1024 reads of the varying clock counter 0x92 (v3 row ut_clk_pll0ref, a page-1
-            // row: only in the debug and unit images, so it reads 0 on a product image (kind 1) and `changes` is n/a there, reported as `row92 0`;
-            // on a page-1 image measured 125 MHz: bits 27..12, Gray, one step per 4096 clocks = 32.8 us; the burst is ~197 us = ~6 steps),
-            // burst time in DWT cycles; every change must be one Gray step (one bit).
-            const CANARY: u16 = 0xC0DE;
-            let mut words = [CANARY; 66];
-            let r49 = hw.dma.read_register(
-                &mut hw.fpga,
-                fpgamap::regs::addr::FPGA_READY,
-                &mut words[1..65],
-            );
-            let canary = words[0] == CANARY && words[65] == CANARY;
-            let src = [0x1234u16, 0x5678];
-            let mut got = [CANARY; 4];
-            // SAFETY: `src` is a live local [u16; 2] (aligned, plain RAM, read only); `got` is a local buffer.
-            let r_src = unsafe { hw.dma.read_fixed16(src.as_ptr(), &mut got[..3]) };
-            let fixed_src = got[..3].iter().all(|&w| w == 0x1234) && got[3] == CANARY;
-            let mut dst = [CANARY; 2];
-            // SAFETY: `dst` is a live local [u16; 2] (aligned, plain RAM) that nothing else uses during the transfer;
-            // all three writes land on dst[0] (fixed address), nothing beyond it.
-            let r_dst = unsafe { hw.dma.write_fixed16(&[1, 2, 3], dst.as_mut_ptr()) };
-            // SAFETY: the transfer has ended (write_fixed16 returned); plain RAM.
-            let dst_now =
-                unsafe { [core::ptr::read_volatile(&dst[0]), core::ptr::read_volatile(&dst[1])] };
-            let fixed_dst = dst_now == [3, CANARY];
-            // (a DMA write does not pass the bus gate: only on this fw's image)
-            let r_w = if ui.image.is_match() {
-                hw.dma.write_register(&mut hw.fpga, &[0, 0, 0, 0], 0x00)
-            } else {
-                Ok(())
-            };
-            // the 1024 halfwords (2 KB, over the 1 KB stack guard) land in the lent MSC block (4 KB; None while a host
-            // READ/WRITE holds it, or if the block is not 2-byte aligned): then an ERR line instead of the DMA line
-            let burst = usb.disk.lend(|block| {
-                // SAFETY: u8 -> u16 reinterpretation of plain bytes; align_to_mut gives the aligned middle part.
-                let (head, v92, _) = unsafe { block.align_to_mut::<u16>() };
-                if !head.is_empty() || v92.len() < 1024 {
-                    return None;
-                }
-                let v92 = &mut v92[..1024];
-                v92.fill(0);
-                let t92 = hw.clock.now_cycles();
-                let r92 = hw.dma.read_register(&mut hw.fpga, 0x92, v92);
-                let cyc92 = hw.clock.now_cycles().wrapping_sub(t92);
-                let distinct = 1 + v92.windows(2).filter(|p| p[0] != p[1]).count();
-                let gray_ok = v92.windows(2).all(|p| (p[0] ^ p[1]).count_ones() <= 1);
-                Some((r92, cyc92, v92[0], v92[1023], distinct, gray_ok))
-            });
-            let Some(Some((r92, cyc92, v92_first, v92_last, distinct, gray_ok))) = burst else {
-                return out.say(console::reply::record::err("DMA", &"no sector buffer"));
-            };
-            out.say(reply::dma(&reply::DmaProbe {
-                ones: words[1..65].iter().filter(|&&w| w == 1).count(),
-                first: words[1],
-                r49_ok: r49.is_ok(),
-                canary,
-                fixed_src,
-                src_ok: r_src.is_ok(),
-                fixed_dst,
-                dst_ok: r_dst.is_ok(),
-                fpga_w_ok: r_w.is_ok(),
-                v92_ok: r92.is_ok(),
-                cycles_92: cyc92,
-                v92_first,
-                v92_last,
-                changes: distinct - 1,
-                gray: gray_ok,
-                kind: ui.image.kind,
-                row_92: ui.image.kind.map(|k| fpgamap::image::has_row(k, 0x92)),
-            }))
-        }
+        ProbeCmd::DmaRead => dma_read_reply(out, hw, ui, usb),
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegRead(reg) => out.say(reply::reg(reg, hw.fpga.read_raw(reg))),
         #[cfg(feature = "debug-cmds")]
@@ -136,6 +62,82 @@ pub(super) fn console_probe(
         #[cfg(not(feature = "debug-deep"))]
         _ => {} // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
     }
+}
+
+/// `DMA?`: 64 DMA reads of the design-up register against the CPU reads, with the sector buffer lent by the drive.
+#[cfg(feature = "debug-deep")]
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState) {
+    // 64 DMA reads of the design-up register 0x49 between two
+    // canary words (overrun); fixed source/destination proven RAM to RAM (the FPGA ignores the
+    // low address bits, so an incrementing PADDR reads the same register); first write_fixed16
+    // on the shadow-only register 0x00; 1024 reads of the varying clock counter 0x92 (v3 row ut_clk_pll0ref, a page-1
+    // row: only in the debug and unit images, so it reads 0 on a product image (kind 1) and `changes` is n/a there, reported as `row92 0`;
+    // on a page-1 image measured 125 MHz: bits 27..12, Gray, one step per 4096 clocks = 32.8 us; the burst is ~197 us = ~6 steps),
+    // burst time in DWT cycles; every change must be one Gray step (one bit).
+    const CANARY: u16 = 0xC0DE;
+    let mut words = [CANARY; 66];
+    let r49 =
+        hw.dma.read_register(&mut hw.fpga, fpgamap::regs::addr::FPGA_READY, &mut words[1..65]);
+    let canary = words[0] == CANARY && words[65] == CANARY;
+    let src = [0x1234u16, 0x5678];
+    let mut got = [CANARY; 4];
+    // SAFETY: `src` is a live local [u16; 2] (aligned, plain RAM, read only); `got` is a local buffer.
+    let r_src = unsafe { hw.dma.read_fixed16(src.as_ptr(), &mut got[..3]) };
+    let fixed_src = got[..3].iter().all(|&w| w == 0x1234) && got[3] == CANARY;
+    let mut dst = [CANARY; 2];
+    // SAFETY: `dst` is a live local [u16; 2] (aligned, plain RAM) that nothing else uses during the transfer;
+    // all three writes land on dst[0] (fixed address), nothing beyond it.
+    let r_dst = unsafe { hw.dma.write_fixed16(&[1, 2, 3], dst.as_mut_ptr()) };
+    // SAFETY: the transfer has ended (write_fixed16 returned); plain RAM.
+    let dst_now = unsafe { [core::ptr::read_volatile(&dst[0]), core::ptr::read_volatile(&dst[1])] };
+    let fixed_dst = dst_now == [3, CANARY];
+    // (a DMA write does not pass the bus gate: only on this fw's image)
+    let r_w = if ui.image.is_match() {
+        hw.dma.write_register(&mut hw.fpga, &[0, 0, 0, 0], 0x00)
+    } else {
+        Ok(())
+    };
+    // the 1024 halfwords (2 KB, over the 1 KB stack guard) land in the lent MSC block (4 KB; None while a host
+    // READ/WRITE holds it, or if the block is not 2-byte aligned): then an ERR line instead of the DMA line
+    let burst = usb.disk.lend(|block| {
+        // SAFETY: u8 -> u16 reinterpretation of plain bytes; align_to_mut gives the aligned middle part.
+        let (head, v92, _) = unsafe { block.align_to_mut::<u16>() };
+        if !head.is_empty() || v92.len() < 1024 {
+            return None;
+        }
+        let v92 = &mut v92[..1024];
+        v92.fill(0);
+        let t92 = hw.clock.now_cycles();
+        let r92 = hw.dma.read_register(&mut hw.fpga, 0x92, v92);
+        let cyc92 = hw.clock.now_cycles().wrapping_sub(t92);
+        let distinct = 1 + v92.windows(2).filter(|p| p[0] != p[1]).count();
+        let gray_ok = v92.windows(2).all(|p| (p[0] ^ p[1]).count_ones() <= 1);
+        Some((r92, cyc92, v92[0], v92[1023], distinct, gray_ok))
+    });
+    let Some(Some((r92, cyc92, v92_first, v92_last, distinct, gray_ok))) = burst else {
+        return out.say(console::reply::record::err("DMA", &"no sector buffer"));
+    };
+    out.say(reply::dma(&reply::DmaProbe {
+        ones: words[1..65].iter().filter(|&&w| w == 1).count(),
+        first: words[1],
+        r49_ok: r49.is_ok(),
+        canary,
+        fixed_src,
+        src_ok: r_src.is_ok(),
+        fixed_dst,
+        dst_ok: r_dst.is_ok(),
+        fpga_w_ok: r_w.is_ok(),
+        v92_ok: r92.is_ok(),
+        cycles_92: cyc92,
+        v92_first,
+        v92_last,
+        changes: distinct - 1,
+        gray: gray_ok,
+        kind: ui.image.kind,
+        row_92: ui.image.kind.map(|k| fpgamap::image::has_row(k, 0x92)),
+    }))
 }
 
 /// `XR <n>`: n CPU reads alternating the image ID 0xBE and the build 0x06 at the bus timing set now;
