@@ -412,11 +412,6 @@ impl Stats {
         self.shown_stamp = self.stamp;
     }
 
-    /// The Source channel the statistics belong to (None before the first `track`).
-    pub fn channel(&self) -> Option<usize> {
-        self.key.map(|k| k.1 as usize)
-    }
-
     /// Reset all statistics (Clear all).
     pub fn clear(&mut self) {
         self.kinds = [KindStats::EMPTY; Kind::COUNT];
