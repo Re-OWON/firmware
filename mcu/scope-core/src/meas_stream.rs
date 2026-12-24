@@ -20,6 +20,9 @@ pub const PLATEAU_CODES: usize = 2;
 pub const PLATEAU_DENSITY: u32 = 2;
 /// One level: the record's mode +- LEVEL_NOISE_CODES holds all but < 1/32 of the samples (noise of a DC level).
 pub const LEVEL_NOISE_CODES: usize = 1;
+/// ... AND the whole record spans fewer codes than this: noise that passes the share rule has a sigma below 0.7 codes,
+/// so its extremes stay inside; samples farther out are narrow pulses, not noise.
+pub const LEVEL_SPAN_CODES: usize = 8;
 
 #[derive(Clone, Debug)]
 pub struct Levels {
@@ -189,13 +192,14 @@ impl Levels {
                 extreme
             }
         };
-        // one level (DC + noise): all but < 1/32 of the samples within the record's mode +- LEVEL_NOISE_CODES -> top =
+        // one level (DC + noise): a span under LEVEL_SPAN_CODES and all but < 1/32 of the samples within the record's
+        // mode +- LEVEL_NOISE_CODES -> top =
         // base = that mode (device record: GND CH1 -3..0, mean -1.04, sigma 0.5: the halves split at
         // the range mid put the noise peak in one half -> no plateau -> extremes 0/-3, FPGA -1/-1)
         let g = (lo..=hi).fold(lo, |b, i| if self.hist[i] > self.hist[b] { i } else { b });
         let near: u32 =
             (g.saturating_sub(LEVEL_NOISE_CODES).max(lo)..=(g + LEVEL_NOISE_CODES).min(hi)).map(|i| self.hist[i] as u32).sum();
-        let (top, base) = if near + need as u32 > self.n {
+        let (top, base) = if hi - lo < LEVEL_SPAN_CODES && near + need as u32 > self.n {
             (g, g)
         } else {
             (if hi > mid { mode(mid + 1..=hi, true, hi) } else { hi }, mode(lo..=mid, false, lo))
@@ -286,7 +290,13 @@ pub struct TimingResult {
 }
 
 impl TimingResult {
-    /// Period in 1/256 steps (>= 2 rising edges).
+    /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
+    pub fn periods(&self) -> Option<(u64, u64)> {
+        let span = self.last_rise - self.first_rise;
+        (self.rising >= 2 && span > 0).then(|| (span as u64, self.rising as u64 - 1))
+    }
+
+    /// Period in whole 1/256 steps (>= 2 rising edges).
     pub fn period(&self) -> Option<i64> {
         (self.rising >= 2).then(|| (self.last_rise - self.first_rise) / (self.rising as i64 - 1))
     }
@@ -1502,9 +1512,32 @@ mod tests {
         let l = measure(&gnd).0;
         assert!(l.min <= -3 || l.max >= 1, "noise reaches 2 codes off: {} {}", l.min, l.max);
         assert!(l.top == -1 && l.base == -1, "gnd: top {} base {}", l.top, l.base);
+        // the longest measured record at the largest sigma the share rule accepts
+        for _ in 0..20 {
+            let long: Vec<u16> = (0..Levels::MAX_N).map(|_| (0.65 * (r.g() + r.g() + r.g()) / 3f64.sqrt()).round() as i16 as u16).collect();
+            let mut l = Levels::default();
+            l.add(&long);
+            let l = l.finish().unwrap();
+            assert!(l.top == 0 && l.base == 0, "long: top {} base {} of {}..{}", l.top, l.base, l.min, l.max);
+        }
         let sq = square(100.0, 0.5, -2, 2, 0.0, false);
         let l = measure(&sq).0;
         assert!(l.top == 2 && l.base == -2, "square: top {} base {}", l.top, l.base);
+    }
+
+    /// Narrow pulses fill less than the noise share of a DC level but lie far from it: the levels are the rail and the
+    /// pulse top, and the pulses are timed.
+    #[test]
+    fn narrow_pulses_have_amplitude_and_period() {
+        for duty in [0.01, 0.02] {
+            for (duty, rail) in [(duty, -40), (1.0 - duty, 60)] {
+                let (l, t) = measure(&square(500.0, duty, -40, 60, 13.5, false));
+                assert_eq!((l.top, l.base), (60, -40), "duty {duty}, rail {rail}");
+                let t = t.expect("the pulses have edges");
+                check_period(&t, 500.0);
+                assert!((t.duty_permille().unwrap() as f64 / 1000.0 - duty).abs() <= 0.001, "duty {duty}");
+            }
+        }
     }
 
     /// Unit record shape (SQUare 100 Hz, 1 V/div = 25 codes/div, +-12.5 code levels between two codes,
