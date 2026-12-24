@@ -229,7 +229,7 @@ fn band_keeps_only_its_rows() {
 /// The chrome number format: 3 significant digits truncated, no space, lower-case k, the look's micro.
 #[test]
 fn chrome3_texts() {
-    use crate::main_screen::chrome3;
+    use crate::quantity::chrome3;
     use crate::text::Text24;
     let s = |v: i64, e: i32, u: &str| {
         let mut t = Text24::new();
@@ -258,9 +258,8 @@ fn q<'a>(number: &'a str, unit: &'a str) -> crate::main_screen::Quantity<'a> {
 /// "0.00V" / "0.000s"); a non-zero value is unchanged.
 #[test]
 fn live_zero_level_and_offset_follow_the_look() {
-    use crate::main_screen::{
-        Coupling, LiveChannel, LiveInput, LiveText, PowerInput, chrome3, live,
-    };
+    use crate::main_screen::{Coupling, LiveChannel, LiveInput, LiveText, PowerInput, live};
+    use crate::quantity::chrome3;
     let ch =
         LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
@@ -302,7 +301,8 @@ fn live_zero_level_and_offset_follow_the_look() {
 /// = 9.2e18 uV^2 = "9.22MV^2"): the value below the old clamp and the top value read as their true size.
 #[test]
 fn math_scale_text_uv2_up_to_1e20() {
-    use crate::main_screen::{chrome3, math_scale_text};
+    use crate::main_screen::math_scale_text;
+    use crate::quantity::chrome3;
     use fpgamap::chan_math::Unit;
     let text = |u: Unit, amp: bool| {
         let mut s = crate::text::Text24::new();
@@ -469,7 +469,7 @@ fn live_view_follows_the_setup() {
 fn look_eng4_digits() {
     let e = |ps: i64| {
         let mut s = crate::text::Text24::new();
-        crate::main_screen::look_eng4(&mut s, ps, -12, "s").unwrap();
+        crate::quantity::look_eng4(&mut s, ps, -12, "s").unwrap();
         std::string::String::from(s.as_str())
     };
     assert_eq!(e(1_234_567), "1.234μs");

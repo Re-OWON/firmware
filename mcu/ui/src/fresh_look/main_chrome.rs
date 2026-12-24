@@ -18,8 +18,8 @@ pub const MEMORY_LINE: (i32, i32) = (122, 221);
 /// bar (false).
 pub const TIMEBASE_IN_TOP: bool = false;
 pub const RATE_IN_TOP: bool = true;
-/// The SI prefix table of every `live()` chrome text of this look (`main_screen::chrome3`: rate, V/div scale, trigger level,
-/// Math scale; `main_screen::look_eng4`: trigger delay; `main_screen::timebase_text`: the micro of the timebase label).
+/// The SI prefix table of every `live()` chrome text of this look (`quantity::chrome3`: rate, V/div scale, trigger level,
+/// Math scale; `quantity::look_eng4`: trigger delay; `quantity::timebase_text`: the micro of the timebase label).
 /// Unit rule: number, prefix and unit with no gap, micro = the Greek mu (U+03BC): "1.00V", "400mV",
 /// "250kSa/s", "500.0μs", "500μs", "10.0kV^2"; the no-prefix group is empty ("250Sa/s").
 pub const CHROME_PREFIX: [&str; 8] = ["p", "n", "μ", "m", "", "k", "M", "G"];

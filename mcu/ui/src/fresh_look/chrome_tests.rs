@@ -111,7 +111,7 @@ fn focus_fills_exactly_its_cell() {
 )]
 fn slot_fit_records_overflows() {
     use crate::face::T2;
-    use crate::main_screen::{chrome3, look_eng4};
+    use crate::quantity::{chrome3, look_eng4};
     use crate::text::Text24;
     use std::collections::BTreeMap;
     use std::string::String;
@@ -180,7 +180,7 @@ fn slot_fit_records_overflows() {
     };
     let e3 = |v: i64, exp: i32, unit: &str| {
         let mut q = crate::main_screen::QuantityBuf::new();
-        let _ = crate::main_screen::chrome_quantity(&mut q, v, exp, unit, 3);
+        let _ = crate::quantity::chrome_quantity(&mut q, v, exp, unit, 3);
         let q = q.view();
         (String::from(q.number), String::from(q.unit))
     };
@@ -225,7 +225,7 @@ fn slot_fit_records_overflows() {
     for label in fpgamap::acq::TB_LABEL {
         // the label as `live` writes it (`timebase_text`: the look's micro)
         let mut q = crate::main_screen::QuantityBuf::new();
-        let _ = crate::main_screen::timebase_quantity(&mut q, label);
+        let _ = crate::quantity::timebase_quantity(&mut q, label);
         let crate::main_screen::Quantity { number, unit } = q.view();
         let l = std::format!("{number}{unit}");
         put(4, number, unit);
@@ -635,7 +635,7 @@ fn power_icons_rect_covers_every_power_state() {
 fn trig_level_text_keeps_gap_to_coupling_icon() {
     use crate::face::T2;
     use crate::main_chrome::{LEVEL_SLOT, TRIG_ICON_X};
-    use crate::main_screen::{QuantityBuf, chrome_quantity};
+    use crate::quantity::{QuantityBuf, chrome_quantity};
     use std::vec::Vec;
 
     let (lo, hi) = LEVEL_SLOT;

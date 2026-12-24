@@ -114,6 +114,7 @@ pub mod gen_screen;
 mod main_chrome;
 pub mod main_screen;
 pub mod power_floor;
+mod quantity;
 // The tray (tray B); public: the host bar reader (mcu/host read_bar) uses its geometry.
 pub mod measure_view;
 pub mod menu;
