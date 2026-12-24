@@ -137,7 +137,7 @@ pub struct Ep0Counters {
     /// SETUP packets latched
     pub setups: u32,
     /// CTR_RX without the SETUP flag and with a count != 0: control data-stage OUT packets (e.g. CDC SET_LINE_CODING)
-    /// and the case of a SETUP stored over a pending OUT packet without its SETUP flag (measured on a unit)
+    /// and a SETUP stored over a pending OUT packet without its SETUP flag (measured on a unit)
     pub out_without_setup: u32,
 }
 
@@ -189,8 +189,8 @@ impl<H: Hardware> Peripheral<H> {
     /// USBD_LP interrupt entry (registers + atomics only; no usb-device object). Clears every pending flag it handles
     /// so the interrupt line drops, and latches the event for `poll()`:
     /// - EP0 status ZLP: CTR_RX cleared and EP0 re-armed (STAT_RX VALID) at once, so a SETUP that follows within the
-    ///   main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is stored without its SETUP
-    ///   flag, measured on a unit);
+    ///   main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is stored without
+    ///   its SETUP flag, measured on a unit);
     /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);
     /// - IN complete: CTR_TX cleared, latched;

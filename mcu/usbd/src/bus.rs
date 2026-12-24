@@ -143,8 +143,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
             if index >= ENDPOINT_COUNT {
                 break;
             }
-            // an endpoint number carries one type for both directions; it is claimed only when a buffer was
-            // allocated, so a failed allocation leaves the number free
+            // an endpoint number carries one type for both directions; it is claimed only when
+            // a buffer was allocated, so a failed allocation leaves the number free
             if self.endpoints[index].ep_type.is_some_and(|t| t != ep_type) {
                 continue;
             }
@@ -332,8 +332,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         status == EndpointStatus::Stall
     }
 
-    /// usb-device calls this after the bus SUSPEND event: FSUSP stops the peripheral clock until a wake-up
-    /// (`on_interrupt` clears FSUSP on WAKEUP, `resume` on a remote wake-up).
+    /// usb-device calls this after the bus SUSPEND event: FSUSP stops the peripheral clock until
+    /// a wake-up (`on_interrupt` clears FSUSP on WAKEUP, `resume` on a remote wake-up).
     fn suspend(&self) {
         critical_section::with(|_| {
             let hw = self.hw();
