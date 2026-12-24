@@ -251,7 +251,7 @@ dependencies = [
  "settings",
  "usb-device",
  "usbd",
- "usbd-storage",
+ "usbd-storage 3.0.0",
 ]
 
 [[package]]
@@ -276,7 +276,7 @@ dependencies = [
  "usb-device",
  "usbd",
  "usbd-serial",
- "usbd-storage",
+ "usbd-storage 4.0.0",
  "usbtmc",
 ]
 
@@ -483,6 +483,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "usb-device",
+ "usbd-storage 4.0.0",
 ]
 
 [[package]]
@@ -502,6 +503,16 @@ name = "usbd-storage"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9596ded13538d5407d0cef1c2879d6e5d9038d6ba601aa9e90a7d08a21ba5215"
+dependencies = [
+ "num_enum",
+ "usb-device",
+]
+
+[[package]]
+name = "usbd-storage"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b49a1eb21c4723e6b9ec825c907f5da3e9e0000631d2d6a07f60f8f164984cc4"
 dependencies = [
  "num_enum",
  "usb-device",

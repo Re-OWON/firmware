@@ -22,6 +22,9 @@ cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 gd32f3 = { version = "=0.1.0-alpha.1", features = ["gd32f303"] }
 usbd = { path = "../usbd", optional = true }
 usb-device = { version = "0.3.3", optional = true }
+# 3.0.0, not the 4.0.0 of the app: 4.0.0 (handles the Bulk-Only Mass Storage Reset in control_out) costs +220 B in rescue variant R
+# on top of usbd::ToggleReset (+188 B); the link limit leaves 800 B and this change may take 300. The host recovers a stalled
+# rescue drive with a port reset, as before.
 usbd-storage = { version = "3.0.0", features = ["scsi", "bbb"], optional = true }
 
 [dev-dependencies]
