@@ -141,9 +141,9 @@ pub(crate) fn fft_view_apply(
     if changed {
         selfcal_cancel(fpga, acq, ui, stored, CancelCause::Restart);
         let (app, mut ports) = acq.app_view(&mut *fpga);
-        let _ = app.apply(app::command::Command::UserChanged, &mut ports);
+        app.restart_with(&mut ports);
         // the console FFT path ends a running autoset (no second restart: the change already restarted)
-        let _ = app.apply(app::command::Command::AutosetEndRemote { setup: true }, &mut ports);
+        app.autoset_end_remote(&mut ports, true);
     }
 }
 

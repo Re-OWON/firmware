@@ -221,7 +221,7 @@ fn console_gen_mod(
         c.apply(&mut m, next.f_uhz());
         next.set_modulation(m);
         let (app, mut ports) = acq.app_view(&mut *fpga);
-        if app.apply(app::command::Command::Gen(next), &mut ports).error.is_some() {
+        if app.apply(app::command::Command::Gen(next), &mut ports).is_err() {
             return out.say(console::reply_lit(console::lit!(
                 b"ERR GEN MOD refused (file load running or generator write failed)"
             )));

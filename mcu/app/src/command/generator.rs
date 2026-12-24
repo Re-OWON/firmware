@@ -1,6 +1,6 @@
 //! The generator commands of `App`: the settings change that a key, SCPI or the console asked for,
 //! its write to the engine and the screen note of a refused write.
-use super::{App, Command, GenError, Ports};
+use super::{App, GenError, Ports};
 use fpgamap::gen::{Gen, GenRegs};
 use fpgamap::gen_settings::{GenSettings, LoadGate, load_gate, type_fallback};
 use ui::gen_screen::{GenNote, GenUi};
@@ -32,7 +32,7 @@ fn gen_write<P: Ports>(
 
 /// A failed generator write: output off + the screen note; the SCPI error for a remote set (-200 no
 /// generator calibration, -241 an image without the generator).
-pub(super) fn gen_result(
+pub(crate) fn gen_result(
     s: &mut GenSettings,
     g: &mut GenUi,
     result: Result<(), GenError>,
@@ -48,9 +48,10 @@ pub(super) fn gen_result(
 }
 
 impl App {
-    /// `Command::GenTake`: the screen state takes the console's setting; a file load that runs
-    /// refuses a settings edit.
-    pub(super) fn gen_take<P: Ports>(
+    /// The GEN screen's state takes the console's setting (limits = the generator calibration's), so
+    /// the screen shows what was last set by any path; a file load that runs refuses a settings
+    /// edit.
+    pub(crate) fn gen_take<P: Ports>(
         &mut self,
         ports: &mut P,
         next: Option<Gen>,
@@ -71,13 +72,10 @@ impl App {
         Ok(())
     }
 
-    /// Console `GEN`: `Command::GenTake`, then the generator write of what the screen then holds
-    /// (`next` = Bits keeps its
-    /// shape: the screen has no kind for it). The registers written (None = off) or why the write
-    /// failed (the output is
-    /// then off on the screen too, with its note); Err = a file load runs, nothing taken or
-    /// written. Not a `Command`: its
-    /// result is only for this caller.
+    /// Console `GEN`: `gen_take`, then the generator write of what the screen then holds (`next` =
+    /// Bits keeps its shape: the screen has no kind for it). The registers written (None = off) or
+    /// why the write failed (the output is then off on the screen too, with its note); Err = a file
+    /// load runs, nothing taken or written. Not a `Command`: its result is only for this caller.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
     pub fn gen_console<P: Ports>(
         &mut self,
@@ -185,11 +183,20 @@ impl App {
 
     /// The last slice of a built-in table's render failed to finish (fw pass `render_step`:
     /// `arb_finish` refused with reason `id`: the calibration record is gone, the image has no
-    /// generator): the output goes off in the engine (`GenOff`: the write the stopped output needs,
+    /// generator): the output goes off in the engine (`gen_off`: the write the stopped output needs,
     /// the live setting dropped) and on the screen with the note of a failed generator write
-    /// (`GenRefused`). Not a `Command` variant: a new match arm grows the fast-flash switch tables.
+    /// (`gen_result`).
     pub fn gen_render_failed<P: Ports>(&mut self, why: GenError, ports: &mut P) {
-        let _ = self.apply_inner(Command::GenOff, ports);
-        let _ = self.apply_inner(Command::GenRefused(why), ports);
+        self.gen_off(ports);
+        let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(why));
+    }
+
+    /// The generator output goes off with the GEN screen in step (a fresh FPGA configuration powers
+    /// up with the output on; Self-cal needs idle inputs). An image without the generator: nothing
+    /// written.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: an image load, a Self-cal start
+    pub(crate) fn gen_off<P: Ports>(&mut self, ports: &mut P) {
+        let _ = ports.set_gen(None);
+        self.gen.on = false;
     }
 }

@@ -50,10 +50,10 @@ pub fn scpi_apply<P: Ports>(
     for (k, &op) in p.ops().iter().enumerate() {
         // every op ends a running autoset, also one started earlier in this message
         let setup = p.ops()[k..].contains(&Op::User);
-        let _ = app.apply(Command::AutosetEndRemote { setup }, ports);
+        app.autoset_end_remote(ports, setup);
         if matches!(op, Op::Menu | Op::User) && !setup_change_sent {
             setup_change_sent = true;
-            let _ = app.apply(Command::Remote(RemoteEvent::SetupChange), ports);
+            app.centre_remote(RemoteEvent::SetupChange);
         }
         match op {
             Op::Menu => {
@@ -66,7 +66,7 @@ pub fn scpi_apply<P: Ports>(
             Op::RunStop(stop) => {
                 let _ = app.apply(Command::RunStop { stop }, ports);
                 let event = if stop { RemoteEvent::Stop } else { RemoteEvent::Run };
-                let _ = app.apply(Command::Remote(event), ports);
+                app.centre_remote(event);
             }
             Op::Autoset => {
                 if app.mode() == Mode::Osc {
@@ -83,11 +83,11 @@ pub fn scpi_apply<P: Ports>(
                 let _ = app.apply(Command::SetDecode(p.decode()), ports);
             }
             Op::Segment(k) => {
-                let e = app.apply(Command::SelectSegment { k }, ports).error;
+                let e = app.apply(Command::SelectSegment { k }, ports).err();
                 done.failed = done.failed.or(e);
             }
             Op::Gen => {
-                let e = app.apply(Command::Gen(*p.gen()), ports).error;
+                let e = app.apply(Command::Gen(*p.gen()), ports).err();
                 done.failed = done.failed.or(e);
             }
         }
