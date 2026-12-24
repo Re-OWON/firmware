@@ -5,20 +5,10 @@
 //! `phase::measure`) require `&mut Claim`, so a reader that forgot to claim does not compile. A claim is released when
 //! it is dropped.
 //!
-//! The table (`rule`, one row per requester; "refuses" = the claim fails while that holder holds; "preempts" = the
-//! caller aborts that holder first, then claims, as the key / SCPI paths did with `Shadow::abort`; a claim made while a
-//! preempted holder still holds fails like a refusal). Derived from the ad-hoc exclusion the sites had:
-//!
-//! | requester (site)                                   | refused by                               | preempts           |
-//! |----------------------------------------------------|------------------------------------------|--------------------|
-//! | `Screen`   SCPI CHn? (usb_io, scpi_sync csv flag)  | Csv                                      | Shadow, ShadowLoop |
-//! | `Csv`      CSV save (keys.rs, csv_io::request)     | Screen, Csv                              | Shadow, ShadowLoop |
-//! | `Shot`     SHOT save (keys.rs, screen.rs)          | Shot, Csv                                | -                  |
-//! | `RefSave`  REF save waiting (ref_io)               | -                                        | -                  |
-//! | `Shadow`   console SHADOW start / key run          | Screen, Csv                              | Shadow, ShadowLoop |
-//! | `ShadowLoop` loop run (usb_io retry)               | Shadow, ShadowLoop, Screen, Csv, RefSave | -                  |
-//! | `Console`  RTAKE / RDUMP / SHADOW DEPTH            | Screen, Csv, Shadow                      | ShadowLoop         |
-//! | `Scan`     PHASE SCAN / RELOAD / Self-cal Done     | Screen, Csv, Shot                        | Shadow, ShadowLoop |
+//! The table (`ROWS`, one row per requester, the sites named in its comments; "refuses" = the claim fails while that
+//! holder holds; "preempts" = the caller aborts that holder first, then claims, as the key / SCPI paths did with
+//! `Shadow::abort`; a claim made while a preempted holder still holds fails like a refusal). Derived from the ad-hoc
+//! exclusion the sites had; host test `table_rows` writes every row out.
 //!
 //! A holder never claims twice at once (its own bit set: refused). `Scan` claims around the phase choice of a start
 //! (fw acquire.rs `Acquire::start`: the takes of `phase::measure`); its entries also query the gate (`refusing`) first
@@ -69,29 +59,66 @@ pub enum Rule {
     Preempt,
 }
 
-/// The preempt table (module doc): what `req` does to `held`.
-#[expect(
-    clippy::match_same_arms,
-    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-)]
-pub const fn rule(req: Holder, held: Holder) -> Rule {
-    use Holder::*;
-    use Rule::*;
-    match (req, held) {
-        (Screen, Csv) => Refuse,
-        (Screen, Shadow | ShadowLoop) => Preempt,
-        (Csv, Screen | Csv) => Refuse,
-        (Csv, Shadow | ShadowLoop) => Preempt,
-        (Shot, Shot | Csv) => Refuse,
-        (Shadow, Screen | Csv) => Refuse,
-        (Shadow, Shadow | ShadowLoop) => Preempt,
-        (ShadowLoop, Shadow | ShadowLoop | Screen | Csv | RefSave) => Refuse,
-        (Console, Screen | Csv | Shadow) => Refuse,
-        (Console, ShadowLoop) => Preempt,
-        (Scan, Screen | Csv | Shot) => Refuse,
-        (Scan, Shadow | ShadowLoop) => Preempt,
-        _ => Coexist,
+/// One row of the table: what `req` does to the holders in the two masks (`bit`).
+struct Row {
+    req: Holder,
+    refused_by: u16,
+    preempts: u16,
+}
+
+/// The holders of `hs` as a mask.
+const fn mask(hs: &[Holder]) -> u16 {
+    let (mut m, mut i) = (0, 0);
+    while i < hs.len() {
+        m |= bit(hs[i]);
+        i += 1;
     }
+    m
+}
+
+const fn row(req: Holder, refused_by: &[Holder], preempts: &[Holder]) -> Row {
+    Row { req, refused_by: mask(refused_by), preempts: mask(preempts) }
+}
+
+/// The table (module doc), one row per requester with its sites.
+const ROWS: [Row; 8] = {
+    use Holder::*;
+    [
+        // SCPI CHn? (usb_io, scpi_sync csv flag)
+        row(Screen, &[Csv], &[Shadow, ShadowLoop]),
+        // CSV save (keys.rs, csv_io::request)
+        row(Csv, &[Screen, Csv], &[Shadow, ShadowLoop]),
+        // SHOT save (keys.rs, screen.rs)
+        row(Shot, &[Shot, Csv], &[]),
+        // REF save waiting (ref_io)
+        row(RefSave, &[], &[]),
+        // console SHADOW start / key run
+        row(Shadow, &[Screen, Csv], &[Shadow, ShadowLoop]),
+        // loop run (usb_io retry)
+        row(ShadowLoop, &[Shadow, ShadowLoop, Screen, Csv, RefSave], &[]),
+        // RTAKE / RDUMP / SHADOW DEPTH
+        row(Console, &[Screen, Csv, Shadow], &[ShadowLoop]),
+        // PHASE SCAN / RELOAD / Self-cal Done
+        row(Scan, &[Screen, Csv, Shot], &[Shadow, ShadowLoop]),
+    ]
+};
+
+/// What `req` does to `held` (`ROWS`).
+pub const fn rule(req: Holder, held: Holder) -> Rule {
+    let mut i = 0;
+    while i < ROWS.len() {
+        if ROWS[i].req as u8 == req as u8 {
+            return if ROWS[i].refused_by & bit(held) != 0 {
+                Rule::Refuse
+            } else if ROWS[i].preempts & bit(held) != 0 {
+                Rule::Preempt
+            } else {
+                Rule::Coexist
+            };
+        }
+        i += 1;
+    }
+    Rule::Coexist
 }
 
 /// Holders that use the window-code buffer.
