@@ -2,7 +2,8 @@
 //! `fat`); `no_std`. Never TABLE.BIN: that is the original firmware's calibration working copy.
 //! Main items: `Store` (open / load / save / slot recall), `Saved` / `State` (what is stored),
 //! `encode` / `decode`, the self-cal, generator zero trim and capture phase blocks, the generator
-//! state block, and `upgrade_record` (the bootloader's status page). The fw glue is
+//! state block, `upgrade_record` (the bootloader's status page) and `crash_count` (restarts by the
+//! watchdog, shared with the bootloader). The fw glue is
 //! fw/src/settings_io.rs. Host tests (cwd `mcu/`): `cargo test -p settings --target
 //! x86_64-unknown-linux-gnu` (need dosfstools + mtools). File format and load / save rules: below
 //! the attributes.
@@ -30,6 +31,7 @@
 // Kept here on purpose: `upgrade_record` stays in settings although only fw/src/status_page.rs uses
 // it; moving it to fw would drop its host tests, and a new crate is not worth its 60 code lines.
 
+pub mod crash_count;
 pub mod nref;
 pub mod update_file;
 pub mod upgrade_record;

@@ -8,6 +8,7 @@
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RECORD, RECORD_PAGE, STATUS_PAGE};
 use crate::package::{self, Package, Refused};
 use crate::{crc, stock_package, u32_at, Chip, FlashFault, ReadOnly, Source};
+use settings::crash_count::RESCUE_AT;
 use settings::upgrade_record as status;
 
 const MAGIC: u32 = u32::from_le_bytes(*b"ReOW");
@@ -31,17 +32,21 @@ pub fn valid_app(chip: &mut impl Chip) -> Option<(u32, u32)> {
     (crc::of_flash(chip, APP_BASE, len) == stored).then_some((len, stored))
 }
 
-/// One boot: true = the app is valid, jump. `disk` is opened only when there is something to do.
-pub fn boot<S: Source>(chip: &mut impl Chip, disk: impl FnOnce() -> Option<S>, buf: &mut [u8]) -> bool {
-    let valid = valid_app(chip).is_some();
-    if valid && status::state(|index| status_word(chip, index)) != status::Flag::Armed {
-        return true;
+/// One boot. `restarts` = restarts by the watchdog in a row, this start included. Some = jump to the
+/// app, with the count to keep; None = no app to start: it is not valid or crashes at every start.
+/// `disk` is opened only when there is something to do.
+pub fn boot<S: Source>(chip: &mut impl Chip, restarts: u32, disk: impl FnOnce() -> Option<S>, buf: &mut [u8]) -> Option<u32> {
+    let app = valid_app(chip);
+    let same_app = (app.is_some() && restarts < RESCUE_AT).then_some(restarts);
+    if app.is_some() && status::state(|index| status_word(chip, index)) != status::Flag::Armed {
+        return same_app;
     }
-    let Some(source) = disk() else { return valid };
+    let Some(source) = disk() else { return same_app };
     match update(chip, &mut ReadOnly(source), buf) {
-        Ok(()) => true,
-        Err(Failure::Refused(_)) => valid,
-        Err(Failure::Write) => false,
+        // the row ends only with another app: a flag that cannot be cleared must not hide a crash
+        Ok(()) if app.map(|(_, crc)| crc) != Some(chip.word(RECORD + 8)) => Some(0),
+        Ok(()) | Err(Failure::Refused(_)) => same_app,
+        Err(Failure::Write) => None,
     }
 }
 

@@ -5,7 +5,8 @@ MEMORY
   FLASH : ORIGIN = @ORIGIN@, LENGTH = 0x5800
   /* FLASH = the 0x6000 bytes below the app base less one 2 KB page of reserve */
   /*@REGIONS@*/
-  /* 0x2000FF00-0x2000FFFF = the app's .preserved fault record and the SWD trampoline: never touched here */
+  /* 0x2000FF00-0x2000FFFF = the app's .preserved fault record, the restart count and the SWD trampoline: outside this
+     RAM; only run.rs writes there, the restart count at 0x2000FFE8 (8 bytes, settings crash_count) */
   RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
 }
 ENTRY(@RESET@)
