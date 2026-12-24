@@ -254,3 +254,56 @@ fn a_new_file_leaves_the_chain_of_the_directory_as_it_is() {
         assert_eq!(v.fat_next(&mut m, chain[0]), Ok(next));
     }
 }
+
+/// The change of a file at a path that the test asks for, on the file's entry.
+type Change = fn(&Volume, &mut Mem, &mut Sector, &str, &Entry) -> R;
+
+/// A root file that a PC linked to the directory `SYSTEM` is neither rewritten nor deleted: either
+/// would overwrite or free the directory, and the table would be hidden.
+#[test]
+fn a_file_linked_to_the_directory_of_the_table_is_never_changed() {
+    let changes: [(&str, Change); 7] = [
+        ("remove", |v, m, b, n, _| v.remove(m, b, n)),
+        ("replace_len same", |v, m, b, n, e| v.replace_len(m, b, n, e.size).map(|_| ())),
+        ("replace_len grown", |v, m, b, n, _| v.replace_len(m, b, n, 0x5000).map(|_| ())),
+        ("free_chain", |v, m, b, _, e| v.free_chain(m, b, e.cluster)),
+        ("write_cluster", |v, m, _, n, e| {
+            v.write_cluster(m, n, e, (e.size - 1) / SECTOR as u32, &data())
+        }),
+        ("append", |v, m, b, n, e| v.append(m, b, n, e, e.size - 3, &[1, 2, 3])),
+        ("shrink_file", |v, m, b, n, e| v.shrink_file(m, b, n, e, 1).map(|_| ())),
+    ];
+    // The directory has one or two clusters; the file starts at its last one, or leads there; the
+    // directory holds TABLE.BIN or only other files.
+    for case in 0..8 {
+        let (two, behind, table) = (case & 1 != 0, case & 2 != 0, case & 4 == 0);
+        let (mut m, v, chain) = system_marked_free(two);
+        let last = *chain.last().unwrap();
+        fat12_set(&mut m.d[v.fat as usize..][..SECTOR], last, FAT12_EOC);
+        let mut buf = [0; SECTOR];
+        let clusters = if behind { 2 } else { 1 };
+        let len = clusters * v.cluster_bytes();
+        let e = v.create_len(&mut m, &mut buf, "", "LINK.BIN", len).unwrap();
+        if behind {
+            fat12_set(&mut m.d[v.fat as usize..][..SECTOR], e.cluster, last);
+        } else {
+            m.d[e.at as usize + 26..][..2].copy_from_slice(&last.to_le_bytes());
+        }
+        if !table {
+            let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+            m.d[t.at as usize] = FREE;
+        }
+        m.writes.clear();
+        let e = v.lookup(&mut m, "LINK.BIN").unwrap().unwrap();
+        assert_eq!(v.check_file(&mut m, "LINK.BIN", &e), Ok(()));
+        for (what, change) in changes {
+            let what = format!("{what}, two {two}, behind {behind}, table {table}");
+            refused(&what, &m, &v, |v, m, b| change(v, m, b, "LINK.BIN", &e));
+        }
+        // Other files change as ever.
+        let e = v.create_len(&mut m, &mut buf, "", "OWN.BIN", 9000).unwrap();
+        v.write_cluster(&mut m, "OWN.BIN", &e, 2, &data()).unwrap();
+        v.replace_len(&mut m, &mut buf, "OWN.BIN", 100).unwrap();
+        v.remove(&mut m, &mut buf, "OWN.BIN").unwrap();
+    }
+}
