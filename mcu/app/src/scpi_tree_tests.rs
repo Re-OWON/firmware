@@ -2034,9 +2034,9 @@ fn current_probe_takes_ampere_suffix() {
     b.no_error();
     b.run(":CH1:SCAL 1V");
     assert!(b.err().starts_with("-224,"), "V on a current probe");
-    // level: 1 A at 1 A/div = 25 px (the reply keeps its V text)
+    // level: 1 A at 1 A/div = 25 px
     b.run(":CH1:SCAL 1;:TRIG:EDGE:SOUR CH1;:TRIG:EDGE:LEV 1A");
-    assert_eq!(b.run(":TRIG:EDGE:LEV?"), "1.00V");
+    assert_eq!(b.run(":TRIG:EDGE:LEV?"), "1.00A");
     b.no_error();
     b.run(":CH1:PROB:UNIT V;:CH1:SCAL 1V");
     b.no_error();
@@ -2194,4 +2194,17 @@ fn channel_scale_refuses_the_other_probe_unit() {
     assert_eq!(b.app.user.ch[0].range, range);
     b.run(":CH1:PROB 10MVA;:CH1:SCAL 100mA");
     b.no_error();
+}
+
+/// `:TRIGger:EDGe:LEVel?` names the unit of the trigger source's probe.
+#[test]
+fn trigger_level_unit_follows_the_source_probe() {
+    let mut b = Bench::new();
+    b.run(":CH2:PROB:UNIT A;:TRIG:EDG:SOUR CH2");
+    b.no_error();
+    let level = b.run(":TRIG:EDG:LEV?");
+    assert!(level.ends_with('A'), "{level}");
+    b.run(":TRIG:EDG:SOUR CH1");
+    let level = b.run(":TRIG:EDG:LEV?");
+    assert!(level.ends_with('V'), "{level}");
 }
