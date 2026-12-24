@@ -70,14 +70,19 @@ pub const RANGE_BITS: [RangeBits; 15] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Coupling {
     /// setting 0: DC, the power-up default.
-    Dc,
+    Dc = 0,
     /// setting 1: AC.
-    Ac,
+    Ac = 1,
     /// setting 2: input grounded (gain forced 0x400 with both channels on).
-    Gnd,
+    Gnd = 2,
 }
 
 impl Coupling {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every value, in declaration order (the host tools' name table).
     pub const ALL: [Coupling; 3] = [Coupling::Dc, Coupling::Ac, Coupling::Gnd];
 

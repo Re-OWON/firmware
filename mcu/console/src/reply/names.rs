@@ -63,3 +63,31 @@ pub fn write_event(out: &mut impl Write, e: Event) -> core::fmt::Result {
         Event::Do(a) => write!(out, "Do({})", a.name()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// The numbers the host decoder reads: a reorder or an insert in an enum of another crate fails here.
+    #[test]
+    fn every_enum_in_a_record_keeps_its_number() {
+        use scope_core::acq::{AcqMode, Depth, Slope, Sweep};
+        use scope_core::decode_list::Kind;
+        use scope_core::{fe::Coupling, fft, gen_mod::ModMode, take::DeferMode};
+        use ui::menu::UpgradeState;
+        macro_rules! codes {
+            ($t:ty: $($v:ident $n:literal),+) => { $(assert_eq!(<$t>::$v.wire_code(), $n);)+ };
+        }
+        codes!(Sweep: Auto 0, Normal 1, Single 2);
+        codes!(Depth: K4 0, K8 1, S8K 2, S16K 3, K32 4, K64 5);
+        codes!(Slope: Rising 0, Falling 1);
+        codes!(AcqMode: Sample 0, Peak 1, HiRes 2);
+        codes!(Coupling: Dc 0, Ac 1, Gnd 2);
+        codes!(ModMode: Off 0, Sweep 1, Am 2, Fm 3, Burst 4);
+        codes!(DeferMode: Off 0, Wanted 1, Overdue 2);
+        codes!(fft::Size: K8 0, K4 1, K2 2, K1 3, K16 4);
+        codes!(fft::Window: Rect 0, Hann 1, FlatTop 2);
+        codes!(fft::Mode: Normal 0, Average 1, MaxHold 2);
+        codes!(UpgradeState: Idle 0, Armed 1, Error 2);
+        codes!(Kind: Data 0, Address 1, Start 2, Stop 3, Id 4, Control 5, Check 6, Break 7);
+        codes!(Kind: Sync 8, Ack 9, Error 10, Code 11, Reset 12, Device 13, Command 14, Repeat 15);
+    }
+}

@@ -83,7 +83,7 @@ pub fn flag(word2: u32, word0: u32, word3: u32) -> impl ReplyText {
 pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
     use fpgamap::gen_settings::ModMode;
     raw::rec("GENMOD", move |r| {
-        r.ws(&[m.mode() as u32]);
+        r.ws(&[u32::from(m.mode().wire_code())]);
         match m.mode() {
             ModMode::Off => {}
             ModMode::Sweep => r.ws(&[m.f2_hz(), m.sweep_time_ms(), u32::from(m.log())]),
@@ -105,16 +105,14 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
 /// ARB 5 FILE 6 BITS 7 DC> <index> <on> <uHz lo hi> <mvpp> <offset> <ohm, 0 = HZ> <sym or duty>
 /// <rise ns> <fall ns>` (the host decoder prints the text form).
 pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> impl ReplyText + '_ {
-    use fpgamap::gen::{Arb, Load, Shape};
+    use fpgamap::gen::{Load, Shape};
     raw::rec("GEN", move |r| {
         let (kind, n, a, rise, fall) = match g.shape {
             Shape::Sine => (0, 0, 0, 0, 0),
             Shape::Square { .. } => (1, 0, 0, 0, 0),
             Shape::Ramp { symmetry } => (2, 0, u32::from(symmetry), 0, 0),
             Shape::Pulse { duty, rise_ns, fall_ns } => (3, 0, u32::from(duty), rise_ns, fall_ns),
-            Shape::Arb(a) => {
-                (4, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as u32, 0, 0, 0)
-            }
+            Shape::Arb(a) => (4, u32::from(a.index()), 0, 0, 0),
             Shape::File(n) => (5, u32::from(n), 0, 0, 0),
             Shape::Bits(p) => (6, u32::from(p), 0, 0, 0),
             Shape::Dc => (7, 0, 0, 0, 0),

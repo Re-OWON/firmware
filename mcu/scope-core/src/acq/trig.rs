@@ -6,11 +6,16 @@ use crate::channel::ChannelId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slope {
-    Rising,
-    Falling,
+    Rising = 0,
+    Falling = 1,
 }
 
 impl Slope {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every value, in declaration order (the host tools' name table).
     pub const ALL: [Slope; 2] = [Slope::Rising, Slope::Falling];
 

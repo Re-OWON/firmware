@@ -111,24 +111,29 @@ pub const TRIG_HYST: i16 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Depth {
-    K4,
-    K8,
+    K4 = 0,
+    K8 = 1,
     /// Shadow record depths 8192 / 16384; set by the console `SHADOW DEPTH`, and S16K also by
     /// menu_choices when Measure > FFT > Points is 16K (the held roll record has the 16K FFT, a
     /// running one none); K8's rate row (same sample rate, longer record).
-    S8K,
-    S16K,
+    S8K = 2,
+    S16K = 3,
     /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole store, 32768
     /// elements) in DUAL and PEAK; a SINGLE K32 record (32768 one-byte samples) fits one slot and is a slot record
     /// (`AcqRegs::deep`). Rate row derived (`fit_rate_index`).
-    K32,
+    K32 = 4,
     /// Deep record 65536 samples, one channel only: SINGLE at every timebase (INTERLEAVE = 1,
     /// packed SINGLE below 250 MSa/s), depth word 0 (0 in the sample domain = 65536, map_rev 3).
     /// Rate row derived (`fit_rate_index`, one channel). Offered only with exactly one channel on.
-    K64,
+    K64 = 5,
 }
 
 impl Depth {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every depth (host tests iterate it).
     pub const ALL: [Depth; 6] =
         [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
@@ -238,12 +243,17 @@ pub struct AcqRegs {
 /// one field, so Peak and HiRes never come together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AcqMode {
-    Sample,
-    Peak,
-    HiRes,
+    Sample = 0,
+    Peak = 1,
+    HiRes = 2,
 }
 
 impl AcqMode {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every value, in declaration order (the host tools' name table).
     pub const ALL: [AcqMode; 3] = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
 
@@ -1289,6 +1299,11 @@ pub enum Sweep {
 }
 
 impl Sweep {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every value, in declaration order (the host tools' name table).
     pub const ALL: [Sweep; 3] = [Sweep::Auto, Sweep::Normal, Sweep::Single];
 

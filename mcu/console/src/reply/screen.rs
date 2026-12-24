@@ -185,9 +185,16 @@ pub fn fpga<'a>(
 
 /// How the acquisition restart after a `RELOAD` ended.
 pub enum ReloadAcq {
-    Started,
-    NoCal,
-    Refused,
+    Started = 0,
+    NoCal = 1,
+    Refused = 2,
+}
+
+impl ReloadAcq {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    const fn wire_code(self) -> u8 {
+        self as u8
+    }
 }
 
 /// `RELOAD failed no trigger` | `RELOAD failed no image answers` | `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
@@ -205,7 +212,7 @@ pub fn reload<'a>(
             o.w(1);
             o.tok(target);
             image_tokens(o, &l);
-            o.w(acq as u32);
+            o.w(u32::from(acq.wire_code()));
         }
     })
 }

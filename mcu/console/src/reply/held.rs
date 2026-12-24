@@ -96,7 +96,8 @@ pub fn decode_status<'a>(s: &'a DecodeStatus<'a>) -> impl ReplyText + 'a {
         } else {
             for e in s.first.iter().take(8) {
                 r.ws(&[
-                    e.kind as u32 | u32::from(e.fault != fpgamap::decode_list::Fault::None) << 8,
+                    u32::from(e.kind.wire_code())
+                        | u32::from(e.fault != fpgamap::decode_list::Fault::None) << 8,
                     e.value,
                 ]);
             }

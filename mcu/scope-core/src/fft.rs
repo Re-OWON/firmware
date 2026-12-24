@@ -14,6 +14,11 @@ pub enum Size {
 }
 
 impl Size {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// The console / wire size code 0..=4 (`FFT 1 .. size ..`, SETUP2): codes 0..=3 keep their 8192 >> code meaning.
     pub const fn from_code(code: u8) -> Option<Size> {
         match code {
@@ -88,6 +93,13 @@ pub enum Window {
     FlatTop = 2,
 }
 
+impl Window {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+}
+
 /// The Window menu's options in menu order (the enum's discriminants follow the take, not the menu).
 pub const WINDOW_MENU: [Window; 3] = [Window::Hann, Window::Rect, Window::FlatTop];
 
@@ -96,6 +108,13 @@ pub enum Mode {
     Normal = 0,
     Average = 1,
     MaxHold = 2,
+}
+
+impl Mode {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
 }
 
 /// The level unit of a view, in menu order.
