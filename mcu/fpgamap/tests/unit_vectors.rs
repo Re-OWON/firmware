@@ -4,9 +4,15 @@
 //! host MCU path (fft_ref.rs mcu_spectrum cols + spans_of = fw shadow.rs) == OWN exact per row for `EXPECT same`; `EXPECT diff`
 //! = a run of an older FFT core (before the current pass 1 exponents, radix-4 stages and Q31 products), checked within
 //! a tolerance (marker equal, spans within OLD_CORE_MAX_STEP, at most OLD_CORE_FAR columns more than one step off).
-use scope_core::fft_ref;
+use scope_core::{fft::Window, fft_ref};
 
 use std::collections::HashMap;
+
+/// The recorded device runs drew a Rect column 128 codes (6 dB) above the other windows; the view now draws one level at one
+/// row in every window (`fft::ZERO_DBFS_CODE`).
+const RECT_OLD_OFFSET: i16 = 128;
+/// The recorded runs clamped a flat-top column at -77.0 dBFS, 155 codes above today's floor of -84.3 dBFS.
+const FLATTOP_OLD_FLOOR: i16 = 155;
 
 #[recorded::recorded("fpgamap/tests/vectors/fft_*.txt")]
 #[test]
@@ -56,15 +62,24 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
             }
             continue;
         }
-        let host = fft_ref::spans_of(&fft_ref::mcu_spectrum(&codes, *win, f).cols, f);
-        if (&host.0, &host.1) != (&own[name].0, &own[name].1) {
+        let mut cols = fft_ref::mcu_spectrum(&codes, *win, f).cols;
+        match win {
+            Window::Rect => cols.iter_mut().for_each(|c| *c = (*c + RECT_OLD_OFFSET).min(4095)),
+            Window::FlatTop => cols.iter_mut().for_each(|c| *c = (*c).max(FLATTOP_OLD_FLOOR)),
+            Window::Hann => {}
+        }
+        let host = fft_ref::spans_of(&cols, f);
+        let (h, o) = ((&*host.0, &*host.1), (&*own[name].0, &*own[name].1));
+        // flat top: the recorded level offset was fractional (1636.64 codes), today's is whole: one step of rounding
+        let equal = if matches!(win, Window::FlatTop) { spans_close(h, o, 0, 1).is_ok() } else { h == o };
+        if !equal {
             diff_rows.push(name.clone());
         }
         if !same {
             // an older core stays close (measured: 6 old-core files x 10 rows: max step 2, far columns <= 2 with
             // the marker tick removed; one marker move where the old core had two peaks one step apart and the
-            // first won the tie): see `old_core_close`.
-            if let Err(e) = old_core_close((&host.0, &host.1), (&own[name].0, &own[name].1)) {
+            // first won the tie): see `spans_close`.
+            if let Err(e) = spans_close(h, o, OLD_CORE_FAR, OLD_CORE_MAX_STEP) {
                 panic!("{path} {name}: old core too far: {e}");
             }
         }
@@ -106,10 +121,10 @@ const OLD_CORE_MAX_STEP: i32 = 2;
 const OLD_CORE_FAR: usize = 2;
 
 /// Host (current core) vs unit (older core) spans + marker of one row: with differing markers each tick removed (top - MARK_ROWS),
-/// no column more than OLD_CORE_MAX_STEP steps off and at most OLD_CORE_FAR columns more than one step off; the
+/// no column more than `step_max` steps off and at most `far_max` columns more than one step off; the
 /// markers equal, or a near-tie: on both sides the two marker columns' tops within one step (first-wins tie break
 /// flips on a one-step difference, fft_view::marker).
-fn old_core_close(host: (&str, &str), own: (&str, &str)) -> Result<(), String> {
+fn spans_close(host: (&str, &str), own: (&str, &str), far_max: usize, step_max: i32) -> Result<(), String> {
     let parse = |(spans, mark): (&str, &str)| -> (Vec<(i32, i32)>, Option<usize>) {
         let v = spans.split(',')
             .map(|c| { let (t, b) = c.split_once('/').unwrap(); (t.parse().unwrap(), b.parse().unwrap()) }).collect();
@@ -134,7 +149,7 @@ fn old_core_close(host: (&str, &str), own: (&str, &str)) -> Result<(), String> {
         (Some(a), Some(b)) => a == b || [&h, &o].iter().all(|s| (s[a].0 - s[b].0).abs() <= 1),
         (a, b) => a == b,
     };
-    if far <= OLD_CORE_FAR && max_step <= OLD_CORE_MAX_STEP && marker_ok {
+    if far <= far_max && max_step <= step_max && marker_ok {
         Ok(())
     } else {
         Err(format!("marker {mh:?} vs {mo:?} (tie {marker_ok}), far {far}, max step {max_step}"))
