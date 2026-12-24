@@ -21,6 +21,7 @@
 //! Reset rules: a mode change, a Setup change (`setup_key`) and the first running record after a RUN/STOP stop
 //! (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band and the counts stay, lane 1
 //! starts empty (no band: Mask does not test it until the band is taken again; a held record shows its own lane 1);
+//! another trace on lane 1 (CH2 <-> FFT, or an FFT config that draws it another way) restarts lane 1 alone the same way;
 //! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
 //! already fed) only shows the state, it never updates it (Mask: never counted).
@@ -145,6 +146,8 @@ pub struct Feed {
     pub ms: u32,
     /// The owner of span lane 1 as drawn in this frame (Mask tests lane 1 only for Ch2 / Math)
     pub lane1: LaneOwner,
+    /// How an FFT trace on lane 1 was drawn (`fft_view::drawn_key`), 0 = lane 1 is no FFT trace
+    pub fft: u32,
 }
 
 const STOP_ON_FAIL: u8 = 1;
@@ -188,8 +191,10 @@ pub struct Hold {
     /// (one byte: the Hold size budget) bit 0 = On fail Stop, bit 1 = the stop is wanted
     stop: u8,
     /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1); `Trend` = lane 1 holds nothing
-    /// (Trend left it, no frame fed since: a held record shows its own lane 1)
+    /// (Trend left it or another trace took it, no frame fed since: a held record shows its own lane 1)
     lane1_fed: LaneOwner,
+    /// `Feed::fft` of lane 1's held trace
+    fft_fed: u32,
     /// The owner of lane 1 the Mask band was taken from (lane 1 is tested only while it still owns it); `Trend` =
     /// lane 1 has no band (Trend left it since)
     mask_lane1: LaneOwner,
@@ -225,6 +230,7 @@ impl Hold {
             mask_off: false,
             stop: 0,
             lane1_fed: LaneOwner::Ch2,
+            fft_fed: 0,
             mask_lane1: LaneOwner::Ch2,
             ets: ets::Ets::new(),
         }
@@ -262,6 +268,7 @@ impl Hold {
             addr_of_mut!((*p).mask_off).write(false);
             addr_of_mut!((*p).stop).write(0);
             addr_of_mut!((*p).lane1_fed).write(LaneOwner::Ch2);
+            addr_of_mut!((*p).fft_fed).write(0);
             addr_of_mut!((*p).mask_lane1).write(LaneOwner::Ch2);
             addr_of_mut!((*p).ets).write(ets::Ets::new());
         }
@@ -272,7 +279,7 @@ impl Hold {
     fn init_fields_exhaustive(h: &Self) {
         let Hold { lane0: _, lane1: _, trend_owner: _, trend_len: _, trend_kind: _, trend_range: _, mode: _, fresh: _,
                    stopped_seen: _, frozen: _, key: _, fed_gen: _, gen_start_ms: _, last_ms: _, mask_tested: _,
-                   mask_failed: _, mask_off: _, stop: _, lane1_fed: _, mask_lane1: _, ets: _ } = h;
+                   mask_failed: _, mask_off: _, stop: _, lane1_fed: _, fft_fed: _, mask_lane1: _, ets: _ } = h;
     }
 
     pub fn mode(&self) -> HoldMode {
@@ -490,6 +497,7 @@ impl Hold {
         } else {
             feed.stopped || (feed.single && !self.fresh && feed.gen == self.fed_gen)
         };
+        self.own_lane1(feed.lane1, feed.fft);
         if !self.frozen {
             self.roll(feed.ms);
             let mode = self.mode;
@@ -505,14 +513,26 @@ impl Hold {
         }
     }
 
-    /// Lane 1 of the finished frame was redrawn (deferred FFT publish): fed as a new displayed lane (at the last
-    /// fed time) unless the state is frozen, then shown.
-    pub fn redraw_lane1(&mut self, lane: &mut [Span; SPAN_COLS]) {
+    /// Lane 1 is drawn as another trace than the held one (another owner, or the FFT trace drawn another way): its
+    /// state starts empty, also while frozen (a held record then shows its own lane 1). Lane 0 keeps its state; the Trend
+    /// ring is not the hold's.
+    fn own_lane1(&mut self, owner: LaneOwner, fft: u32) {
+        if !self.trend_owner && (owner, fft) != (self.lane1_fed, self.fft_fed) {
+            self.lane1.fill(empty_word(self.mode));
+            (self.lane1_fed, self.fft_fed) = (LaneOwner::Trend, fft);
+        }
+    }
+
+    /// Lane 1 of the finished frame was redrawn as the FFT trace (deferred FFT publish; `fft` = `Feed::fft`): fed as a new
+    /// displayed lane (at the last fed time) unless the state is frozen, then shown.
+    pub fn redraw_lane1(&mut self, lane: &mut [Span; SPAN_COLS], fft: u32) {
         if matches!(self.mode, HoldMode::Normal | HoldMode::Mask) || self.fresh {
             return;
         }
+        self.own_lane1(LaneOwner::Fft, fft);
         if !self.frozen && !self.trend_owner {
             feed_lane(self.mode, &mut self.lane1, lane);
+            self.lane1_fed = LaneOwner::Fft;
         }
         self.show_lane(1, lane);
     }
@@ -588,7 +608,7 @@ impl Hold {
     fn show_lane(&self, lane: usize, out: &mut [Span; SPAN_COLS]) {
         let Some(words) = self.words(lane) else { return };
         if lane == 1 && self.lane1_fed == LaneOwner::Trend {
-            return; // lane 1 holds nothing yet (Trend left, no frame fed since): the held record's trace stays as drawn
+            return; // lane 1 holds nothing yet (`lane1_fed`): the held record's trace stays as drawn
         }
         for (o, &w) in out.iter_mut().zip(words.iter()) {
             *o = view(self.mode, w);

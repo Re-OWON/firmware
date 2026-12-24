@@ -31,7 +31,7 @@ fn row(y: i32) -> Span {
 
 /// A running record of generation 1 at `ms`.
 fn running(ms: u32) -> Feed {
-    Feed { key: 7, gen: 1, stopped: false, single: false, stepped: false, ms, lane1: LaneOwner::Ch2 }
+    Feed { key: 7, gen: 1, stopped: false, single: false, stepped: false, ms, lane1: LaneOwner::Ch2, fft: 0 }
 }
 
 fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {

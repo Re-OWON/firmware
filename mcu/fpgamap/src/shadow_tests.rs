@@ -695,6 +695,66 @@ fn small_n_view_matches_the_8k_take() {
     }
 }
 
+/// The FFT is switched off while a run that draws it is under way: its frame is held as the FFT trace it is, so the next
+/// run's CH2 (or, after CH1+CH2, CH1 and CH2) does not join it.
+#[test]
+fn hold_takes_the_lane_owner_from_the_drawn_frame() {
+    let s = setup();
+    for source in [fft::Source::Ch1, fft::Source::Both { next_ch2: false }] {
+        let on = fft::Fft { on: true, size: fft::Size::K8, source, ..fft::Fft::DEFAULT };
+        let mut frames = [HoldMode::Normal, HoldMode::Envelope].map(|mode| {
+            let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
+            sh.set_hold(mode as u8);
+            let live = RecordView { stopped: false, ..REC };
+            for take in [Some((FFT8K, on.window, false)), None] {
+                sh.set_fft_view(&fft::Fft { on: take.is_some(), ..on });
+                let mut m = model(&s);
+                assert!(sh.start(&mut m, Some(&s), true, 0, take, false, false, live, crate::readout::Holder::Shadow, None).is_ok());
+                sh.poll(&mut m, Some(&s), 0, live, &mut ());
+                sh.set_fft_view(&fft::Fft { on: false, ..on });
+                while sh.active() {
+                    if sh.compute_pending() { sh.compute_step(Some(&s)); } else { sh.poll(&mut m, Some(&s), 0, live, &mut ()); }
+                }
+            }
+            *sh.spans()
+        });
+        let [normal, held] = &mut frames;
+        assert!(normal[0] == held[0] && normal[1] == held[1], "{source:?}: the held frame has the FFT trace in it");
+    }
+}
+
+/// The same record every run: under every Hold mode lane 1 shows what an unheld run draws, whatever owned lane 1 or
+/// however the FFT was drawn before (one-channel FFT on / off, level, zoom), running and in STOP; lane 0 keeps its hold.
+#[test]
+fn hold_never_mixes_the_owners_of_lane_1() {
+    let s = setup();
+    let on = fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT };
+    let off = fft::Fft { on: false, ..on };
+    let raised = fft::Fft { ref_code: on.ref_code + 210, ..on };
+    let seq = [(off, false), (on, true), (raised, true), (off, true), (off, false), (on, false), (raised, false), (raised, true),
+               (off, false), (on, false), (on, true), (off, true)];
+    for mode in [HoldMode::Average, HoldMode::Envelope, HoldMode::Persist] {
+        let new = || Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
+        let (mut held, mut plain) = (new(), new());
+        held.set_hold(mode as u8);
+        for (i, (view, stopped)) in seq.into_iter().enumerate() {
+            for sh in [&mut held, &mut plain] {
+                sh.set_fft_view(&view);
+                let rec = RecordView { stopped, ..REC };
+                let take = view.on.then_some((FFT8K, view.window, false));
+                let mut m = model(&s);
+                assert!(sh.start(&mut m, Some(&s), true, 0, take, false, false, rec, crate::readout::Holder::Shadow, None).is_ok());
+                while sh.active() {
+                    if sh.compute_pending() { sh.compute_step(Some(&s)); } else { sh.poll(&mut m, Some(&s), 0, rec, &mut ()); }
+                }
+            }
+            let (h, p) = (held.spans(), plain.spans());
+            assert!(h[0] == p[0], "{mode:?} step {i}: lane 0");
+            assert!(h[1] == p[1], "{mode:?} step {i}: lane 1 mixes two owners");
+        }
+    }
+}
+
 /// A CH1+CH2 FFT view takes both lanes and no hold runs over it; leaving CH1+CH2 returns lane 0 to the CH1 time trace
 /// and the hold mode feeds again within one finished run.
 #[test]

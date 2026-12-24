@@ -209,6 +209,20 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
     }
 }
 
+/// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs of one key draw the same record the
+/// same way. The peak table and dBV (label only) and the CH1+CH2 turn are not in it. Never 0 (`hold::Feed::fft`: 0 = no FFT).
+/// HYPOTHESIS: a 31-bit collision between two successive views (a missed hold restart) does not happen in practice.
+#[inline(never)] // two callers in fast flash, once per finished frame: size over speed
+#[cfg_attr(target_os = "none", optimize(size))]
+pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
+    let f = drawn_cfg(captured, current);
+    let trace = f.window as u32 | (f.source.option() as u32) << 2 | (f.size as u32) << 4 | (f.zoom.min(3) as u32) << 7
+        | (f.mode as u32) << 9 | (f.avg_k.min(AVG_K_MAX) as u32) << 11 | (f.linear as u32) << 14 | (f.marker as u32) << 15
+        | (f.start_bin as u32) << 16;
+    let level = f.ref_code as u32 | (f.gain & 0x1_FFFF) << 12;
+    (trace.wrapping_mul(0x9E37_79B1).rotate_left(16) ^ level).wrapping_mul(0x9E37_79B1) | 1
+}
+
 /// The composite's lanes 0 and 1 of a CH1+CH2 view: lane i = the spectrum of trace i in its own channel colour, EMPTY
 /// while that channel is off or its trace has no run yet The peak marker (one marker) is on the first shown lane.
 /// Returns the marker column.
