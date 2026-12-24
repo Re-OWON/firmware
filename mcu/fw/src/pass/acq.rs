@@ -106,7 +106,7 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     if w.acq.app.selfcal().active() || w.acq.app.autoset().is_some() {
         tasks_steps(w.acq, w.ui, w.files, &mut hw.fpga, ms);
     }
-    if let Some(scanned) = w.acq.acquire.take_scanned() {
+    if let Some(scanned) = w.acq.acquire.engine.take_scan() {
         tasks_store_phase(w.acq, w.files, scanned, ms);
     }
     if let Some(at) = w.pending.reboot_at {
@@ -137,7 +137,7 @@ fn tasks_steps(
             files.saver.update(ms, |s| s.set_selfcal(*l.model().current(), on));
             // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
             // selfcal_end scans the capture phase; a clean result replaces the stored one
-            // (take_scanned). Not under a read-out or a running screenshot (scan_gate: Some = the
+            // (take_scan). Not under a read-out or a running screenshot (scan_gate: Some = the
             // stored phase is kept; the correction is stored and the note as without a scan); a Go
             // preempts the shadow run.
             if scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, fpga).is_none() {

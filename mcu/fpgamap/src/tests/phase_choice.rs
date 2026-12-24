@@ -2,10 +2,12 @@
 //! bus model `Eye` (tests.rs): stored-phase match, key mismatch -> scan, Glitch -> rescan, scan fallback, the watchdog
 //! kicks in the waits, the scan log, and the register writes against the pre-move fw sequence.
 use super::{Eye, eye};
+use crate::acquire::{Acquire, Outcome, StartPort};
 use crate::fe::Cal;
 use crate::phase::{self, Choice, ScanEnv, Stored};
 use crate::readout::{Holder::Scan, test_claim};
 use crate::start::{self, Setup};
+use scope_core::phase::{CapPhase, PhaseKey};
 use std::cell::{Cell, RefCell};
 
 use crate::test_record::TABLE;
@@ -314,4 +316,59 @@ fn choice_pauses_once_before_a_scan_it_needs() {
         Some(15),
         "the pause was for the first choice only"
     );
+}
+
+/// The unit eye behind the identity rows of the product image, for a whole start.
+struct Scope(Eye);
+impl crate::Bus for Scope {
+    fn write_raw(&mut self, reg: u8, value: u16) {
+        self.0.write_raw(reg, value);
+    }
+    fn read_raw(&mut self, reg: u8) -> u16 {
+        use crate::regs::{self, addr};
+        match reg {
+            addr::FPGA_READY => 1,
+            addr::IMAGE_ID => regs::IMAGE_ID_V3,
+            addr::MAP_REV => regs::MAP_REV_V3,
+            addr::BUILD => 0x0241,
+            addr::IMAGE_KIND => regs::image_kind::PRODUCT,
+            _ => self.0.read_raw(reg),
+        }
+    }
+}
+
+/// The port of a start whose settings hold no phase.
+struct Unscanned {
+    host: Host,
+    readout: crate::readout::ReadOut,
+}
+impl StartPort for Unscanned {
+    fn cal(&self, _bw_limit: [bool; 2]) -> Option<Cal> {
+        Some(cal())
+    }
+    fn stored(&self, _key: PhaseKey) -> Stored {
+        Stored::NoneStored
+    }
+    fn readout(&self) -> &crate::readout::ReadOut {
+        &self.readout
+    }
+    fn host(&self) -> &dyn phase::ScanHost {
+        &self.host
+    }
+}
+
+/// A start that scans hands out one record for the settings: the phase with the configuration it
+/// was scanned on.
+#[test]
+fn a_clean_scan_of_a_start_is_taken_once_with_its_configuration() {
+    let port = Unscanned { host: Host::default(), readout: crate::readout::ReadOut::new() };
+    let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
+    assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::Started));
+    let key = PhaseKey {
+        image: crate::regs::IMAGE_ID_V3,
+        build: 0x0241,
+        kind: crate::regs::image_kind::PRODUCT,
+    };
+    assert_eq!(a.loaded_key(), Some(key));
+    assert_eq!((a.take_scan(), a.take_scan()), (Some(CapPhase { key, phase: 15 }), None));
 }

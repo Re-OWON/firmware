@@ -126,11 +126,6 @@ impl Acquire {
         self.fw.stored = stored.map(|p| CapPhase { phase: p.phase % phase::PERIOD, ..p });
     }
 
-    /// A clean scan's (key, phase) not yet stored; pass/acq.rs stores it in the settings (once: cleared here).
-    pub fn take_scanned(&mut self) -> Option<CapPhase> {
-        self.engine.take_scan().map(|(k, phase)| CapPhase { key: k, phase })
-    }
-
     /// (loaded key, stored-phase use) of the last phase choice (console PHASE?); None before the first.
     pub fn phase_key(&self) -> Option<(PhaseKey, KeyUse)> {
         self.engine.loaded_key().map(|k| (k, self.engine.phase().key_use()))

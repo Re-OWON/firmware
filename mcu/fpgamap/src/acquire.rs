@@ -9,7 +9,7 @@ use crate::readout::{Holder, ReadOut};
 use crate::start::Setup;
 use crate::{Bus, image, regs};
 pub use scope_core::acquire::RecordView;
-use scope_core::phase::{PhaseKey, Stored};
+use scope_core::phase::{CapPhase, PhaseKey, Stored};
 
 /// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a running recorder for the
 /// read-back; `shot_release` resumes it). Every `start` -> `Running`.
@@ -81,8 +81,8 @@ pub struct Acquire {
     choice: Choice,
     /// The configuration the current phase was chosen on (console PHASE?), None before the first choice.
     loaded: Option<PhaseKey>,
-    /// A clean scan's (configuration, phase) not yet taken for the settings (take_scan).
-    scanned: Option<(PhaseKey, u8)>,
+    /// A clean scan's phase with its configuration, not yet taken for the settings (take_scan).
+    scanned: Option<CapPhase>,
     /// The segment `select_segment` chose (SEG_SEL is write-only), None after any other bump of the
     /// record generation (start, stop, resume, shot: SEG_SEL is the newest finished segment then).
     seg_pick: Option<u8>,
@@ -160,7 +160,7 @@ impl Acquire {
             Err(paused) => return paused,
         };
         if let (Some(phase), Some(key)) = (self.choice.take_scanned(), self.loaded) {
-            self.scanned = Some((key, phase));
+            self.scanned = Some(CapPhase { key, phase });
         }
         self.last_fe = Some(write_start(bus, &gate.cal, setup));
         if let Some(p) = p {
@@ -196,8 +196,9 @@ impl Acquire {
         p.map(Some).ok_or(Outcome::ScanDue)
     }
 
-    /// A clean scan's (configuration, phase) not yet stored (once: cleared here).
-    pub fn take_scan(&mut self) -> Option<(PhaseKey, u8)> {
+    /// A clean scan's phase with its configuration, to be stored in the settings (once: cleared
+    /// here).
+    pub fn take_scan(&mut self) -> Option<CapPhase> {
         self.scanned.take()
     }
 

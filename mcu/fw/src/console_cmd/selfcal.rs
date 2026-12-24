@@ -295,7 +295,7 @@ fn phase_scan_reply(
         out.say(console::reply::record::err("PHASE SCAN", &super::scan_busy_text(busy)));
     } else {
         scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
-        acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)
+        acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scan)
         // before the restart
         selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
