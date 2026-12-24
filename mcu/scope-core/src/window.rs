@@ -68,13 +68,24 @@ pub struct Window {
 
 const PS: u128 = 1_000_000_000_000; // rate_milli_sps x tb_ns / PS = samples per div
 
-/// The centred record of `acq`, its window's shift range and its split bounds (`Window::split_for`, `h_range_ps`).
-/// The centred record is derived once (`Acq::derive`) and also returned (its rate, its sample domain).
-fn centred_ranges(acq: &Acq) -> (Acq, AcqDerived, (i32, i32), (i32, i32)) {
-    let c = acq.centred();
-    let d = c.derive();
-    let shift = Window::of_derived(&c, &d).shift_range(&c);
-    (c, d, shift, d.split_bounds)
+/// The centred record of `acq`, derived once (`Acq::derive`: its rate, its sample domain), its window's shift range
+/// and its split bounds (`Window::split_for`, `h_range_ps`).
+struct Centred {
+    acq: Acq,
+    derived: AcqDerived,
+    /// (lo, hi) of `Window::shift_range`
+    shift: (i32, i32),
+    /// (min, max) of `Acq::split_bounds`
+    split: (i32, i32),
+}
+
+impl Centred {
+    fn of(acq: &Acq) -> Centred {
+        let c = acq.centred();
+        let d = c.derive();
+        let shift = Window::of_derived(&c, &d).shift_range(&c);
+        Centred { acq: c, derived: d, shift, split: d.split_bounds }
+    }
 }
 
 /// Samples on the screen (`DIVS` divisions) x PS, exact, at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`).
@@ -174,7 +185,7 @@ impl Window {
     /// sample less, it stays inside the record), within `Acq::split_bounds`. `Window::at` of the split setting puts the
     /// trigger h_pos right of the centre: the window rests at the record start (right) / end (left).
     pub fn split_for(acq: &Acq, h_pos_ps: i64) -> i32 {
-        let (_, cd, (lo, hi), (min, max)) = centred_ranges(acq);
+        let Centred { derived: cd, shift: (lo, hi), split: (min, max), .. } = Centred::of(acq);
         let d = shift_samples_at(cd.rate_milli_sps(), h_pos_ps);
         let e = if d > i128::from(hi) {
             d - i128::from(hi)
@@ -304,7 +315,7 @@ impl Window {
     /// read-out window inside the record = today's pan range of the centred record widened by the split bounds. The
     /// record's own `split` does not enter (`pan_range_ps` is that record's range).
     pub fn h_range_ps(acq: &Acq) -> (i64, i64) {
-        let (c, _, (lo, hi), (min, max)) = centred_ranges(acq);
+        let Centred { acq: c, shift: (lo, hi), split: (min, max), .. } = Centred::of(acq);
         samples_ps(&c, lo + min, hi + max)
     }
 

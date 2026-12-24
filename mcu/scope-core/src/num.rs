@@ -2,6 +2,11 @@
 //!
 //! The i32 `div_round` of chan_math stays private there: its Math hot loop is tuned (one unsigned division, inlined).
 
+/// `v` limited to the i32 range.
+pub fn sat_i32(v: i64) -> i32 {
+    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
 /// `n / d` rounded half away from zero, any sign of `d` (`d` != 0).
 /// Inlined: the callers (self-cal, the generator maths) are cold and an out-of-line copy would be placed by the
 /// default section rule, not with them.

@@ -63,6 +63,15 @@ pub struct EtsRun {
     pub gain: [i16; 2],
 }
 
+/// The source samples of one lane read: `x` = the INTERP take, with the pops before `from` held
+/// copies of the
+/// record's first sample (`window::record_pops`).
+#[derive(Clone, Copy, Debug)]
+pub struct EtsSrc<'a> {
+    pub x: &'a [i8],
+    pub from: usize,
+}
+
 /// The trigger lane's phase of one record (`trig_align::phase_of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EtsPhase {
@@ -138,6 +147,13 @@ pub struct EtsReport {
     pub hist: [u16; ETS_HIST],
 }
 
+/// The residues r of 0..ratio with r * ETS_HIST / ratio == h (an entry of no residue has 0):
+/// h * ratio <= r * ETS_HIST < (h + 1) * ratio, so ceil((h + 1) * ratio / H) - ceil(h * ratio / H).
+fn hist_share(h: usize, ratio: u32) -> u32 {
+    let first_of = |h: u32| (h * ratio).div_ceil(ETS_HIST as u32);
+    first_of(h as u32 + 1) - first_of(h as u32)
+}
+
 /// Bins of a ratio (columns per bin 1 or 2).
 fn bin_cols(ratio: u16) -> usize {
     if ratio > ETS_WIDE_RATIO { 2 } else { 1 }
@@ -179,19 +195,11 @@ impl Hold {
         self.ets_clear(EtsState::Fill);
     }
 
-    /// The lane's words hold bins (lane 1 is the Trend ring while Trend owns it).
-    fn ets_lane_ok(&self, lane: usize) -> bool {
-        lane == 0 || !self.trend_owner
-    }
-
-    fn ets_words(&mut self, lane: usize) -> &mut [u32; SPAN_COLS] {
-        if lane == 0 { &mut self.lane0 } else { &mut self.lane1 }
-    }
-
     /// Bin `b` of `lane` holds a mean (hit within ETS_AGE fed records).
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_filled(&self, lane: usize, b: usize) -> bool {
-        let w = if lane == 0 { self.lane0[b] } else { self.lane1[b] };
+        let Some(words) = self.words(lane) else { return false };
+        let w = words[b];
         bin_mean(w) != MEAN_EMPTY && self.ets.stamp.wrapping_sub(w as u16) < ETS_AGE
     }
 
@@ -202,17 +210,10 @@ impl Hold {
     /// Source samples `x` (the INTERP take, trig_align) drawn `skip` outputs late into the bins of `lane`; the samples
     /// before `from` (held copies of the first sample of the record) feed no bin, the index of the others stays that of `x`.
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
-    fn ets_feed(
-        &mut self,
-        lane: usize,
-        (x, from): (&[i8], usize),
-        ratio: u16,
-        skip: u16,
-        gain: i16,
-    ) {
+    fn ets_feed(&mut self, lane: usize, src: EtsSrc<'_>, ratio: u16, skip: u16, gain: i16) {
         let (stamp, w) = (self.ets.stamp, bin_cols(ratio));
-        let words = self.ets_words(lane);
-        for (s, &v) in x.iter().enumerate().skip(from) {
+        let Some(words) = self.words_mut(lane) else { return };
+        for (s, &v) in src.x.iter().enumerate().skip(src.from) {
             let c = (s as i32 - 3) * i32::from(ratio) - i32::from(skip);
             if !(0..SPAN_COLS as i32).contains(&c) {
                 continue;
@@ -257,56 +258,46 @@ impl Hold {
         }
         let total: u32 = self.ets.hist.iter().map(|&h| u32::from(h)).sum();
         (0..ETS_HIST).all(|h| {
-            // residues r with r * ETS_HIST / ratio == h (an entry of no residue stays 0)
-            let share =
-                (0..ratio).filter(|r| (r * ETS_HIST as u32 / ratio) as usize == h).count() as u32;
-            u32::from(self.ets.hist[h]) * ratio <= 4 * total * share + 2 * ratio
+            u32::from(self.ets.hist[h]) * ratio <= 4 * total * hist_share(h, ratio) + 2 * ratio
         })
     }
 
-    /// One aligned display lane read (fpgamap spans::display_lane_ets) in ETS: the trigger lane's read (`phase` Some)
-    /// applies the clear rules, feeds the record when it has a phase and updates the lock; the other lane's read
-    /// feeds the same record with the same skip. true = draw this lane from the bins (`ets_points`); false = the
-    /// real-time trace. `run` = the record's facts (trigger lane only). `x` = the source samples with the pops before
-    /// index `from` held copies of the record's first sample (`window::record_pops`); `gain` = the lane's gain row in force for the record
-    /// (signed 12 bit, 1024 = identity: `trig_align::code64`, which the bins take their means from); the `x.len() < 8` guard counts them (the phase search needs 8 taps of `x`).
+    /// The trigger lane's aligned display lane read (fpgamap spans::ets_lane) in ETS: applies the
+    /// clear rules, feeds the record when it has a phase and updates the lock; the other lane's
+    /// read (`ets_read_other`) feeds the same record with the same skip. true = draw this lane
+    /// from the bins (`ets_points`); false = the real-time trace. `run` = the record's facts.
+    /// `src` = the source samples; `gain` = the lane's gain row in force for the record (signed 12
+    /// bit, 1024 = identity: `trig_align::code64`, which the bins take their means from); the
+    /// `x.len() < 8` guard counts them (the phase search needs 8 taps of `x`).
     pub fn ets_read(
         &mut self,
         lane: usize,
-        (x, from): (&[i8], usize),
+        src: EtsSrc<'_>,
         ratio: u16,
         gain: i16,
-        trig: Option<(EtsRun, EtsPhase)>,
+        (run, phase): (EtsRun, EtsPhase),
     ) -> bool {
         if self.ets.state == EtsState::Off {
             return false;
         }
-        let Some((run, phase)) = trig else {
-            let r = core::mem::take(&mut self.ets.run);
-            if r & RUN_READ == 0 || !self.ets_lane_ok(lane) || ratio != u16::from(self.ets.ratio) {
-                return false;
-            }
-            if r & RUN_FED != 0 {
-                self.ets_feed(lane, (x, from), ratio, self.ets.place, gain);
-            }
-            return self.ets.state == EtsState::Lock;
-        };
         self.ets.run = 0;
-        if !run.eligible || ratio < ETS_MIN_RATIO || x.len() < 8 || !self.ets_lane_ok(lane) {
+        if !run.eligible || ratio < ETS_MIN_RATIO || src.x.len() < 8 || self.words(lane).is_none() {
             return false;
         }
-        if run.key != self.key || ratio != u16::from(self.ets.ratio) || lane as u8 != self.ets.lane
+        if run.key != self.tags.key
+            || ratio != u16::from(self.ets.ratio)
+            || lane as u8 != self.ets.lane
         {
-            (self.key, self.ets.ratio, self.ets.lane) = (run.key, ratio as u8, lane as u8);
+            (self.tags.key, self.ets.ratio, self.ets.lane) = (run.key, ratio as u8, lane as u8);
             self.ets_clear(EtsState::Fill);
         }
         if run.stopped {
             // frozen: the shown state stays (the other lane draws from the bins too)
-            self.stopped_seen = true;
+            self.tags.stopped_seen = true;
             self.ets.run = RUN_READ;
             return self.ets.state == EtsState::Lock;
         }
-        if core::mem::take(&mut self.stopped_seen) {
+        if core::mem::take(&mut self.tags.stopped_seen) {
             self.ets_clear(EtsState::Fill);
         }
         self.ets.run = RUN_READ;
@@ -320,7 +311,7 @@ impl Hold {
             let h = ((ratio - phase.place % ratio) % ratio) as usize * ETS_HIST / ratio as usize;
             self.ets.hist[h] = self.ets.hist[h].saturating_add(1);
             self.ets.place = phase.place;
-            self.ets_feed(lane, (x, from), ratio, phase.place, gain);
+            self.ets_feed(lane, src, ratio, phase.place, gain);
             self.ets.run |= RUN_FED;
         } else {
             self.ets.rejected = self.ets.rejected.wrapping_add(1);
@@ -340,6 +331,23 @@ impl Hold {
         };
         if self.ets.unlocked >= ETS_AGE {
             self.ets_clear(EtsState::Timeout);
+        }
+        self.ets.state == EtsState::Lock
+    }
+
+    /// The other lane's read of the record the trigger lane's `ets_read` took (same ratio, same
+    /// skip). It draws from the
+    /// bins only when that read ran in ETS this run; true = draw from the bins.
+    pub fn ets_read_other(&mut self, lane: usize, src: EtsSrc<'_>, ratio: u16, gain: i16) -> bool {
+        if self.ets.state == EtsState::Off {
+            return false;
+        }
+        let r = core::mem::take(&mut self.ets.run);
+        if r & RUN_READ == 0 || self.words(lane).is_none() || ratio != u16::from(self.ets.ratio) {
+            return false;
+        }
+        if r & RUN_FED != 0 {
+            self.ets_feed(lane, src, ratio, self.ets.place, gain);
         }
         self.ets.state == EtsState::Lock
     }
@@ -399,11 +407,7 @@ impl Hold {
     pub fn ets_report(&self) -> EtsReport {
         let lane = self.ets.lane as usize;
         let total = if self.ets.ratio == 0 { 0 } else { self.ets_bins() };
-        let filled = if self.ets_lane_ok(lane) {
-            (0..total).filter(|&b| self.ets_filled(lane, b)).count()
-        } else {
-            0
-        };
+        let filled = (0..total).filter(|&b| self.ets_filled(lane, b)).count();
         EtsReport {
             state: self.ets.state,
             filled: filled as u16,
@@ -429,13 +433,31 @@ mod tests {
         h
     }
 
+    /// The residue histogram's share of an entry (closed form) = the residues counted one by one,
+    /// every ratio.
+    #[test]
+    fn hist_share_counts_residues() {
+        for ratio in 1..=255u32 {
+            for h in 0..ETS_HIST {
+                let counted = (0..ratio).filter(|r| (r * ETS_HIST as u32 / ratio) as usize == h);
+                assert_eq!(hist_share(h, ratio), counted.count() as u32, "ratio {ratio} entry {h}");
+            }
+        }
+    }
+
     /// A ramp record of `n` source samples (sample s = s - 20 codes).
     fn ramp(n: usize) -> Vec<i8> {
         (0..n).map(|s| (s as i32 - 20) as i8).collect()
     }
 
     fn feed(h: &mut Hold, x: &[i8], ratio: u16, skip: u16) -> bool {
-        h.ets_read(0, (x, 0), ratio, 1024, Some((RUN, EtsPhase { skip, place: skip, ok: true })))
+        h.ets_read(
+            0,
+            EtsSrc { x, from: 0 },
+            ratio,
+            1024,
+            (RUN, EtsPhase { skip, place: skip, ok: true }),
+        )
     }
 
     /// The lane-0 bin words (for "bins unchanged").
@@ -525,21 +547,27 @@ mod tests {
         for (what, run, r, ok) in cases {
             let mut g = on();
             feed(&mut g, &x, ratio, 5);
-            g.ets_read(0, (&x, 0), r, 1024, Some((run, EtsPhase { skip: 7, place: 7, ok })));
+            g.ets_read(
+                0,
+                EtsSrc { x: &x, from: 0 },
+                r,
+                1024,
+                (run, EtsPhase { skip: 7, place: 7, ok }),
+            );
             assert_eq!(words(&g), before, "{what}");
             // the other lane feeds only after a fed trigger-lane read of this run
-            g.ets_read(1, (&x, 0), ratio, 1024, None);
-            g.ets_read(0, (&x, 0), ratio, 1024, None);
+            g.ets_read_other(1, EtsSrc { x: &x, from: 0 }, ratio, 1024);
+            g.ets_read_other(0, EtsSrc { x: &x, from: 0 }, ratio, 1024);
             assert_eq!(words(&g), before, "{what}: other lane");
         }
         // positive control: a phased record changes the bins, the other lane follows once
         feed(&mut h, &x, ratio, 7);
         assert_ne!(words(&h), before);
         let l1 = h.lane1;
-        h.ets_read(1, (&x, 0), ratio, 1024, None);
+        h.ets_read_other(1, EtsSrc { x: &x, from: 0 }, ratio, 1024);
         assert_ne!(h.lane1, l1, "other lane fed with the trigger lane's skip");
         let l1 = h.lane1;
-        h.ets_read(1, (&x, 0), ratio, 1024, None);
+        h.ets_read_other(1, EtsSrc { x: &x, from: 0 }, ratio, 1024);
         assert_eq!(h.lane1, l1, "once per trigger-lane read");
     }
 
@@ -563,10 +591,10 @@ mod tests {
         let w = words(&h);
         assert!(h.ets_read(
             0,
-            (&x, 0),
+            EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            Some((EtsRun { stopped: true, ..RUN }, EtsPhase { skip: 3, place: 3, ok: true }))
+            (EtsRun { stopped: true, ..RUN }, EtsPhase { skip: 3, place: 3, ok: true })
         ));
         assert_eq!(words(&h), w);
         // RUN after STOP: cleared
@@ -580,10 +608,10 @@ mod tests {
         assert_eq!(h.ets_state(), EtsState::Lock);
         h.ets_read(
             0,
-            (&x, 0),
+            EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            Some((EtsRun { key: 2, ..RUN }, EtsPhase { skip: 40, place: 40, ok: false })),
+            (EtsRun { key: 2, ..RUN }, EtsPhase { skip: 40, place: 40, ok: false }),
         );
         assert_eq!((h.ets_state(), h.ets_report().filled), (EtsState::Fill, 0));
         // 256 records without lock (one residue only): Timeout, bins clear
@@ -599,10 +627,10 @@ mod tests {
         for _ in 0..ETS_AGE - 1 {
             g.ets_read(
                 0,
-                (&x, 0),
+                EtsSrc { x: &x, from: 0 },
                 ratio,
                 1024,
-                Some((RUN, EtsPhase { skip: 40, place: 40, ok: false })),
+                (RUN, EtsPhase { skip: 40, place: 40, ok: false }),
             );
         }
         assert_eq!(
@@ -615,10 +643,10 @@ mod tests {
         // the 256th record without a fed locked one (gen off): Timeout
         g.ets_read(
             0,
-            (&x, 0),
+            EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            Some((RUN, EtsPhase { skip: 40, place: 40, ok: false })),
+            (RUN, EtsPhase { skip: 40, place: 40, ok: false }),
         );
         assert_eq!((g.ets_state(), g.ets_report().filled), (EtsState::Timeout, 0));
         // off: the hold words are Normal's again
@@ -626,10 +654,10 @@ mod tests {
         assert_eq!(g.ets_state(), EtsState::Off);
         assert!(!g.ets_read(
             0,
-            (&x, 0),
+            EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            Some((RUN, EtsPhase { skip: 40, place: 40, ok: true }))
+            (RUN, EtsPhase { skip: 40, place: 40, ok: true })
         ));
     }
 
@@ -642,7 +670,13 @@ mod tests {
         for skip in [80u16, 81, 81, 119] {
             feed(&mut h, &x, 40, skip);
         }
-        h.ets_read(0, (&x, 0), 40, 1024, Some((RUN, EtsPhase { skip: 80, place: 80, ok: false })));
+        h.ets_read(
+            0,
+            EtsSrc { x: &x, from: 0 },
+            40,
+            1024,
+            (RUN, EtsPhase { skip: 80, place: 80, ok: false }),
+        );
         let r = h.ets_report();
         assert_eq!((r.state, r.total, r.fed, r.rejected), (EtsState::Fill, 150, 4, 1));
         let mut hist = [0u16; ETS_HIST];
@@ -885,7 +919,7 @@ mod tests {
                         }
                     }
                     let fed = h.ets.fed;
-                    let lk = h.ets_read(0, (x, 0), ratio, 1024, Some((RUN, q)));
+                    let lk = h.ets_read(0, EtsSrc { x, from: 0 }, ratio, 1024, (RUN, q));
                     if h.ets.state == EtsState::Timeout {
                         hits.fill(0);
                     }
