@@ -1,24 +1,24 @@
 //! Vector table, start-up code and the jump to the app. No interrupt is ever enabled here.
 
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 use boot::layout::APP_BASE;
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 use core::arch::asm;
 use core::arch::global_asm;
 
 // The reset stub: assembled unchanged, first code after reset.
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 global_asm!(include_str!("../../../toolchain/flash/blpatch/bl_patch.S"), options(raw));
 
-// The installer is entered by the stock bootloader, with its 1 ms SysTick interrupt running and PRIMASK 0, or by a reset
-// through the interim page 0. Both get the core state of a reset: a pending interrupt would end in `fault`.
-#[cfg(feature = "install")]
+// The installer and the restorer are entered by a bootloader, the stock one with its 1 ms SysTick interrupt running and
+// PRIMASK 0, or by a reset through the interim page 0. All get the core state of a reset: a pending interrupt would end in `fault`.
+#[cfg(feature = "swap")]
 global_asm!(
     ".section .text,\"ax\"",
-    ".global installer_entry",
-    ".type installer_entry,%function",
+    ".global program_entry",
+    ".type program_entry,%function",
     ".thumb_func",
-    "installer_entry:",
+    "program_entry:",
     "    cpsid i",
     "    movs r1, #0",
     "    ldr r0, =0xE000E010", // SysTick CTRL
@@ -39,6 +39,17 @@ global_asm!(
     "    isb",
     "    b.w boot_start",
     ".ltorg",
+);
+
+// Where the two bootloaders look for the first two vectors of the restorer: ours at the app base, the stock one at its own.
+#[cfg(feature = "restore")]
+global_asm!(
+    ".section .app_vectors,\"a\"",
+    ".word _boot_stack_top",
+    ".word _boot_reset",
+    ".section .stock_app_vectors,\"a\"",
+    ".word _boot_stack_top",
+    ".word _boot_reset",
 );
 
 // Vector table: SP, reset, 14 system exceptions (all end in `fault`: the watchdog resets). No interrupt vectors.
@@ -87,7 +98,7 @@ global_asm!(
     run = sym crate::run::run,
 );
 
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 /// Start the app as after a reset: its stack pointer, its reset vector, PRIMASK 0 with nothing pending of ours.
 pub fn jump() -> ! {
     // SAFETY: APP_BASE is flash, always readable and word-aligned.

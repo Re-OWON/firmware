@@ -48,6 +48,23 @@ fn write_payload(path: &Path, out: &Path) {
     fs::write(out.join("payload.rs"), text).unwrap();
 }
 
+/// The restorer: the first two vectors at our app base, the program in the erased gap behind the stock bootloader, and
+/// what does not fit there in the app region of the stock bootloader, with the vectors that one looks for. The pages in
+/// between are the ones it overwrites.
+fn restorer_script(script: &str) -> String {
+    const STOCK_APP: &str = "  STOCK_APP : ORIGIN = 0x0800C800, LENGTH = 0x10000"; // STOCK_APP_BASE
+    let regions = format!("APP : ORIGIN = 0x08006000, LENGTH = 8\n{STOCK_APP}");
+    let placed = "\
+.app_vectors ORIGIN(APP) : { KEEP(*(.app_vectors)) } > APP
+  .stock_app ORIGIN(STOCK_APP) : { KEEP(*(.stock_app_vectors)) *(.text.*usb* .text.*rescue* .text.*3msc*) } > STOCK_APP";
+    let mut text = script.to_owned();
+    for (from, to) in [(BOOTLOADER_LENGTH, "LENGTH = 0x4000"), ("/*@REGIONS@*/", &regions), ("/*@PLACED_FIRST@*/", placed)] {
+        assert!(text.contains(from), "link.x: {from}");
+        text = text.replace(from, to);
+    }
+    text
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=link.x");
@@ -64,7 +81,10 @@ fn main() {
         // room for the payload; the stock bootloader takes much more
         assert!(script.contains(BOOTLOADER_LENGTH));
         script = script.replace(BOOTLOADER_LENGTH, "LENGTH = 0x10000");
-        ("0x0800C800", "installer_entry") // STOCK_APP_BASE
+        ("0x0800C800", "program_entry") // STOCK_APP_BASE
+    } else if env::var_os("CARGO_FEATURE_RESTORE").is_some() {
+        script = restorer_script(&script);
+        ("0x08008800", "program_entry") // STOCK_BOOTLOADER_END
     } else {
         ("0x08000000", "reset_hold")
     };

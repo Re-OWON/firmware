@@ -2,7 +2,8 @@
 //! REOWON.UPP onto it; once the drive has been quiet for a moment and holds a good package that is
 //! new (`host_brought_package`), the package is flashed and the unit restarts. The copy
 //! itself is the only write to the drive.
-//! In the installer the file is a vendor `Scope.upp`, and the stock bootloader is told to install it.
+//! In the installer the file is a vendor `Scope.upp`, and the stock bootloader is told to install it. In the restorer it
+//! is a file the way back needs, or a file for the bootloader in place.
 
 use crate::chip::Hardware;
 use crate::clock::{Clock, SYSCLK_HZ};
@@ -14,7 +15,9 @@ use crate::spi_flash::{SpiFlash, SECTOR_SIZE};
 use boot::ReadOnly;
 #[cfg(feature = "install")]
 use boot::stock_package::{check, host_brought_package, update};
-#[cfg(not(feature = "install"))]
+#[cfg(feature = "restore")]
+use boot::restore::{check, host_brought_package, update};
+#[cfg(not(feature = "swap"))]
 use boot::{
     package::check,
     update::{host_brought_package, update},
@@ -101,7 +104,7 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
             }
             port_b.set_pins(1 << PULL_UP);
             // After a failed write the restart finds an app that is not valid and tries the file again;
-            // the installer starts from the top.
+            // the installer and the restorer start from the top.
             let _ = update(&mut chip, &mut source, block);
             true
         });

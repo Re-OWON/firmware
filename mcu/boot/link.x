@@ -4,6 +4,7 @@ MEMORY
 {
   FLASH : ORIGIN = @ORIGIN@, LENGTH = 0x5800
   /* FLASH = the 0x6000 bytes below the app base less one 2 KB page of reserve */
+  /*@REGIONS@*/
   /* 0x2000FF00-0x2000FFFF = the app's .preserved fault record and the SWD trampoline: never touched here */
   RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
 }
@@ -12,6 +13,7 @@ EXTERN(BOOT_VECTORS boot_start)
 _boot_stack_top = ORIGIN(RAM) + LENGTH(RAM);
 SECTIONS
 {
+  /*@PLACED_FIRST@*/
   .vectors ORIGIN(FLASH) : { KEEP(*(.boot_vectors)) } > FLASH
   /* the fixed address the reset stub continues at (its STOCK_RESET = 0x08000145): our start-up code sits there */
   .start ORIGIN(FLASH) + 0x144 : { KEEP(*(.boot_start)) } > FLASH

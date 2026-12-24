@@ -8,7 +8,7 @@
 //! The unit does not start after a power cut in one of two spans: from an erase of page 0 until its reset vector is
 //! written, once for the interim and once for the final content.
 
-use crate::layout::{FLASH_BASE, PAGE, STOCK_APP_BASE};
+use crate::layout::{FLASH_BASE, PAGE, STOCK_BOOTLOADER_END};
 use crate::{u32_at, Chip, FlashFault};
 
 const PAGE_WORDS: u32 = PAGE / 4;
@@ -22,19 +22,21 @@ pub fn begun(chip: &impl Chip, program: [u32; 2]) -> bool {
 
 /// True when a reset starts a bootloader: not a program above it, not an erased page 0.
 pub fn bootloader_starts(chip: &impl Chip) -> bool {
-    (FLASH_BASE..STOCK_APP_BASE).contains(&chip.word(FLASH_BASE + 4))
+    (FLASH_BASE..STOCK_BOOTLOADER_END).contains(&chip.word(FLASH_BASE + 4))
 }
 
 /// Write `pages` pages from `FLASH_BASE` on. `program` = the vector words of the caller, `read` fills a buffer of one
-/// page with the new content of page n. A page that holds its content already is left alone.
+/// page with the new content of page n. A page that holds its content already is left alone. `before_start` runs, with a
+/// buffer of one page, when all pages but page 0 hold their content: what the new bootloader finds at its first start.
 ///
 /// Every page is read once before the first erase, and each is in RAM before it is erased, so a failing `read` never
 /// leaves page 0 without vectors.
-pub fn replace(
-    chip: &mut impl Chip,
+pub fn replace<C: Chip>(
+    chip: &mut C,
     program: [u32; 2],
     pages: u32,
     mut read: impl FnMut(u32, &mut [u8]) -> Result<(), FlashFault>,
+    before_start: impl FnOnce(&mut C, &mut [u8]) -> Result<(), FlashFault>,
     buf: &mut [u8],
 ) -> Result<(), FlashFault> {
     let buf = &mut buf[..PAGE as usize];
@@ -49,6 +51,7 @@ pub fn replace(
         read(index, buf)?;
         write_page(chip, index, |word| u32_at(buf, word as usize * 4))?;
     }
+    before_start(chip, buf)?;
     read(0, buf)?;
     let last = write_page(chip, 0, |word| u32_at(buf, word as usize * 4));
     if last.is_err() {

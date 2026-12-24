@@ -50,7 +50,7 @@ pub fn install<D: Disk>(chip: &mut impl Chip, disk: &mut D, payload: Payload, pr
         page[count..].fill(0xFF);
         Ok(())
     };
-    swap::replace(chip, program, PAGES, read, buf).map_err(|_| Stopped::Flash)
+    swap::replace(chip, program, PAGES, read, |_, _| Ok(()), buf).map_err(|_| Stopped::Flash)
 }
 
 fn crc_of(chip: &mut impl Chip, bytes: &[u8]) -> u32 {

@@ -3,20 +3,20 @@
 use crate::chip::Hardware;
 use crate::clock::{self, Clock};
 use crate::gpio::PortA;
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 use crate::ports::PortC;
 use crate::spi_flash::{SpiFlash, SECTOR_SIZE};
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 use boot::update;
 use boot::Source;
 use gd32f3::gd32f303 as pac;
 
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 /// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset stub.
 const RESCUE_KEY: u32 = 14;
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 const CFG_INPUT_PULL: u32 = 0b1000;
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 const CFG_INPUT_FLOATING: u32 = 0b0100;
 /// FWDGT: 40 kHz / 256, 3000 counts = 19.2 s, the span the app is built for (HYPOTHESIS: the stock reload value is
 /// not read, only its measured ~19 s).
@@ -66,7 +66,7 @@ fn start_watchdog(fwdgt: &pac::FWDGT) {
     }
 }
 
-#[cfg(not(feature = "install"))]
+#[cfg(not(feature = "swap"))]
 fn rescue_key_held(rcu: &pac::RCU, port: &PortC) -> bool {
     rcu.apb2en.modify(|_, w| w.pcen().set_bit());
     port.set_pins(1 << RESCUE_KEY); // pull-up
@@ -98,10 +98,21 @@ impl PowerKey {
     }
 }
 
+/// Returns only when the way back stopped; the reset after a good one starts the stock bootloader.
+#[cfg(feature = "restore")]
+fn restore(chip: &mut Hardware, drive: Drive, block: &mut [u8; SECTOR_SIZE]) {
+    use boot::{layout::STOCK_BOOTLOADER_END, Chip};
+    // the restorer's own vector table: what the interim page 0 must hold to start it again
+    let program = [chip.word(STOCK_BOOTLOADER_END), chip.word(STOCK_BOOTLOADER_END + 4)];
+    if boot::restore::restore(chip, &mut boot::ReadOnly(drive), program, block).is_ok() {
+        cortex_m::peripheral::SCB::sys_reset();
+    }
+}
+
 pub extern "C" fn run() -> ! {
     // SAFETY: the only owner of the peripherals; called once, from the start-up code.
     let (p, mut core) = unsafe { (pac::Peripherals::steal(), cortex_m::Peripherals::steal()) };
-    let mut port_a = PortA::take(p.GPIOA, &p.RCU); // power hold first: the installer has no reset stub
+    let mut port_a = PortA::take(p.GPIOA, &p.RCU); // power hold first: the programs above the bootloader have no reset stub
     start_watchdog(&p.FWDGT);
     let clock = Clock::new(p.FWDGT);
     clock.start_counter(&mut core);
@@ -111,15 +122,20 @@ pub extern "C" fn run() -> ! {
     // SAFETY: borrowed once, here.
     let block = unsafe { &mut *core::ptr::addr_of_mut!(BLOCK) };
 
-    #[cfg(feature = "install")]
+    #[cfg(feature = "swap")]
     let flash = {
         let flash = SpiFlash::new(p.SPI0, &p.RCU, &mut port_a, clock).ok();
+        #[cfg(feature = "install")]
         crate::installer::run(&mut chip, flash.as_ref(), &port_a, clock, block);
+        #[cfg(feature = "restore")]
+        if let Some(flash) = &flash {
+            restore(&mut chip, Drive { flash, port: &port_a }, block);
+        }
         flash
     };
-    #[cfg(not(feature = "install"))]
+    #[cfg(not(feature = "swap"))]
     let mut flash = None;
-    #[cfg(not(feature = "install"))]
+    #[cfg(not(feature = "swap"))]
     if !(rescue_key_held(&p.RCU, &PortC::new(p.GPIOC)) && cfg!(feature = "rescue")) {
         let open = || {
             flash = SpiFlash::new(p.SPI0, &p.RCU, &mut port_a, clock).ok();

@@ -11,30 +11,32 @@ use std::{cell::RefCell, rc::Rc, sync::LazyLock, vec, vec::Vec};
 
 /// The first two words of the installer.
 const PROGRAM: [u32; 2] = [0x2000_FF00, STOCK_APP_BASE + 0x201];
-const STATUS: usize = (STATUS_PAGE - FLASH_BASE) as usize;
+pub(crate) const STATUS: usize = (STATUS_PAGE - FLASH_BASE) as usize;
 
 /// How far the operation gets in which the power fails.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Torn {
+pub(crate) enum Torn {
     Before,
     Half,
     After,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Op {
+pub(crate) enum Op {
     Erase(u32),
     Program(u32),
     Sector(u32),
 }
 
 #[derive(Clone)]
-struct State {
-    flash: Vec<u8>,
-    drive: Vec<u8>,
-    ops: Vec<Op>,
-    cut: Option<(usize, Torn)>,
+pub(crate) struct State {
+    pub(crate) flash: Vec<u8>,
+    pub(crate) drive: Vec<u8>,
+    pub(crate) ops: Vec<Op>,
+    pub(crate) cut: Option<(usize, Torn)>,
     dead: bool,
+    /// The pages the program under test may write.
+    pub(crate) writable: fn(u32) -> bool,
     /// Every program of this address stores a wrong word.
     bad_cell: Option<u32>,
     /// Erase and program below this address report a fault and do nothing (a write-protected range).
@@ -45,9 +47,9 @@ struct State {
 }
 
 /// One scope. `chip()` and `disk()` are handles onto the same state.
-struct Unit(Rc<RefCell<State>>);
-struct Flash(Rc<RefCell<State>>);
-struct Drive(Rc<RefCell<State>>);
+pub(crate) struct Unit(pub(crate) Rc<RefCell<State>>);
+pub(crate) struct Flash(Rc<RefCell<State>>);
+pub(crate) struct Drive(Rc<RefCell<State>>);
 
 impl Unit {
     fn new(drive: Vec<u8>) -> Unit {
@@ -64,26 +66,27 @@ impl Unit {
             ops: vec![],
             cut: None,
             dead: false,
+            writable: installer_writable,
             bad_cell: None,
             protected_below: 0,
             drive_writes_left: usize::MAX,
             crc: 0,
         })))
     }
-    fn chip(&self) -> Flash {
+    pub(crate) fn chip(&self) -> Flash {
         Flash(self.0.clone())
     }
-    fn disk(&self) -> Drive {
+    pub(crate) fn disk(&self) -> Drive {
         Drive(self.0.clone())
     }
     /// The power is back: nothing fails any more, the operation log starts again.
-    fn power_on(&self) {
+    pub(crate) fn power_on(&self) {
         let mut state = self.0.borrow_mut();
         (state.cut, state.dead) = (None, false);
         state.ops.clear();
     }
     /// The bytes of a file in the root.
-    fn file(&self, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn file(&self, name: &str) -> Option<Vec<u8>> {
         let disk = &mut self.disk();
         let volume = Volume::mount(disk).unwrap();
         let entry = volume.lookup(disk, name).unwrap()?;
@@ -132,7 +135,7 @@ impl Chip for Flash {
         crate::u32_at(&self.0.borrow().flash, (address - FLASH_BASE) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        assert!(page % PAGE == 0 && installer_writable(page), "{page:#x}");
+        assert!(page % PAGE == 0 && (self.0.borrow().writable)(page), "{page:#x}");
         let mut state = self.0.borrow_mut();
         if page < state.protected_below {
             return Err(FlashFault);
@@ -147,7 +150,7 @@ impl Chip for Flash {
         if torn.is_some() { Err(FlashFault) } else { Ok(()) }
     }
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        assert!(installer_writable(address), "{address:#x}");
+        assert!((self.0.borrow().writable)(address), "{address:#x}");
         if self.word(address) != u32::MAX {
             return Err(FlashFault); // only erased words program
         }
@@ -220,7 +223,7 @@ fn crc_register(bytes: &[u8]) -> u32 {
 }
 
 /// Made-up bytes with the CRC of the known bootloader: the last word is solved for it.
-static KNOWN_BOOTLOADER: LazyLock<Vec<u8>> = LazyLock::new(|| {
+pub(crate) static KNOWN_BOOTLOADER: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let mut code: Vec<u8> = (0..backup::CODE as usize - 4).map(|i| (i * 13 + i / 251) as u8).collect();
     code[4..8].copy_from_slice(&0x0800_0145u32.to_le_bytes()); // its reset vector
     let mut register = !0xD859_BAE6u32;
@@ -248,7 +251,7 @@ fn drive(files: &[(&str, u32)]) -> Vec<u8> {
 }
 
 /// Our bootloader: ten pages and a bit, the vectors of a real one.
-static PAYLOAD: LazyLock<Vec<u8>> = LazyLock::new(|| {
+pub(crate) static PAYLOAD: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let mut image: Vec<u8> = (0..21_612).map(|i| (i * 5 + i / 256) as u8 ^ 0x33).collect();
     image[..4].copy_from_slice(&0x2000_FF00u32.to_le_bytes());
     image[4..8].copy_from_slice(&0x0800_0201u32.to_le_bytes());
@@ -300,7 +303,7 @@ fn below_app_untouched(unit: &Unit) -> bool {
 }
 
 /// A vendor file: head as in toolchain/package/package.py `stock_package`, `len` bytes of app.
-fn vendor_file(len: u32, seed: u8) -> Vec<u8> {
+pub(crate) fn vendor_file(len: u32, seed: u8) -> Vec<u8> {
     let mut plain = vec![0; 0xC8 + len as usize];
     plain[0x14..0x1F].copy_from_slice(b"UpgradePack");
     for (at, value) in [(0x60, 1), (0x64, 0xC8), (0x68, len)] {
@@ -321,7 +324,7 @@ fn seal(mut plain: Vec<u8>) -> Vec<u8> {
 }
 
 /// The host copies a file onto the drive.
-fn copy(unit: &Unit, name: &str, bytes: &[u8]) {
+pub(crate) fn copy(unit: &Unit, name: &str, bytes: &[u8]) {
     let mut disk = fat::test_support::MemDisk::new(unit.0.borrow().drive.clone());
     let volume = Volume::mount(&mut disk).unwrap();
     let _ = volume.remove(&mut disk, &mut [0; SECTOR], name);
@@ -331,7 +334,7 @@ fn copy(unit: &Unit, name: &str, bytes: &[u8]) {
     unit.0.borrow_mut().drive = disk.d;
 }
 
-fn backup_written() -> Unit {
+pub(crate) fn backup_written() -> Unit {
     let unit = Unit::new(drive(&[]));
     backup::write(&mut unit.chip(), &mut unit.disk(), &mut [0; SECTOR]).unwrap();
     unit
@@ -428,7 +431,7 @@ fn install_saves_the_stock_bootloader_and_puts_ours_in_place() {
 
 /// The two open windows, as positions in the operation log of an undisturbed run: an erase of page 0 has begun, its
 /// reset vector is not whole.
-fn in_window(ops: &[Op], at: usize, torn: Torn) -> bool {
+pub(crate) fn in_window(ops: &[Op], at: usize, torn: Torn) -> bool {
     let begun = |erase: usize| at > erase || (at == erase && torn != Torn::Before);
     let whole = |vector: usize| at > vector || (at == vector && torn == Torn::After);
     let find = |wanted: Op| ops.iter().enumerate().filter(move |(_, op)| **op == wanted).map(|(at, _)| at);

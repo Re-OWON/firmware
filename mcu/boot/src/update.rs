@@ -7,7 +7,7 @@
 
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RECORD, RECORD_PAGE, STATUS_PAGE};
 use crate::package::{self, Package, Refused};
-use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
+use crate::{crc, stock_package, u32_at, Chip, FlashFault, ReadOnly, Source};
 use settings::upgrade_record as status;
 
 const MAGIC: u32 = u32::from_le_bytes(*b"ReOW");
@@ -72,6 +72,26 @@ pub fn host_brought_package(chip: &mut impl Chip, disk: &mut ReadOnly<impl Sourc
         Some(app) => before != *seen && app != (package.len, package.crc),
         None => true,
     }
+}
+
+/// Set the update flag for the next start; for a program that runs as the app.
+pub fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
+    let mut rewrite = false;
+    for _ in 0..3 {
+        if status::holds(true, |index| status_word(chip, index)) {
+            break;
+        }
+        let step = status::plan(buf, rewrite, true, |index| status_word(chip, index)).map_err(|_| FlashFault)?;
+        rewrite = step == status::Plan::Rewrite;
+        if rewrite {
+            // judged by what the page holds then; `buf` keeps the content for the next round
+            let _ = stock_package::write_status(chip, &|word| u32_at(buf, word as usize * 4));
+        }
+        for &(index, value) in step.writes() {
+            let _ = chip.program(STATUS_PAGE + index as u32 * 4, value);
+        }
+    }
+    if status::holds(true, |index| status_word(chip, index)) { Ok(()) } else { Err(FlashFault) }
 }
 
 fn write(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, package: &Package, buf: &mut [u8]) -> Result<(), FlashFault> {
