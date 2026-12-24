@@ -50,13 +50,14 @@ pub(crate) fn fixed(out: &mut dyn Write, num: i64, den: i64, d: u32) -> fmt::Res
     fpgamap::csv::fixed(out, div_round(num.saturating_mul(10i64.pow(d)), den), d, d)
 }
 
-/// 3 significant digits + SI prefix + unit (stock trigger level: '12.3mV').
+/// 3 significant digits + SI prefix + unit (trigger level: '12.3mV').
 pub(crate) fn eng3(out: &mut dyn Write, v: i64, exp10: i32, unit: &str) -> fmt::Result {
     eng_sig(out, v, exp10, 3, "", unit)
 }
 
-/// `keep` (2 or 3) significant digits (rounded half up) + SI prefix + unit; `none` stands for the empty prefix (stock
-/// HEAD JSON '1.00 V'). Digits by the shared engine `fpgamap::numfmt::si_split` (the screen labels use it too).
+/// `keep` (2 or 3) significant digits (rounded half up) + SI prefix + unit; `none` stands for the
+/// empty prefix (HEAD JSON '1.00 V'). Digits by the shared engine `fpgamap::numfmt::si_split` (the
+/// screen labels use it too).
 pub(crate) fn eng_sig(out: &mut dyn Write, v: i64, exp10: i32, keep: u32, none: &str, unit: &str) -> fmt::Result {
     if v == 0 {
         return write!(out, "0.{:0w$}{}", 0, unit, w = (keep - 1) as usize);

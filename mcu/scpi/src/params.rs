@@ -259,8 +259,9 @@ impl<'a> Params<'a> {
         i32::try_from(self.number()?.ratio(1, 0, 1, 1 << 32)).map_err(|_| Error::DATA_OUT_OF_RANGE)
     }
 
-    /// Required item that must be one of `choices` (SCPI notation, short or long form): its index; -224 otherwise.
-    /// Numbers with a suffix match by their text too (stock values like `4K`, `10X`); strings/blocks = -104.
+    /// Required item that must be one of `choices` (SCPI notation, short or long form): its index;
+    /// -224 otherwise. Numbers with a suffix match by their text too (values like `4K`, `10X`);
+    /// strings/blocks = -104.
     pub fn choice(&mut self, choices: &[&str]) -> Result<usize, Error> {
         let (p, text) = self.next_with_text().ok_or(Error::MISSING_PARAMETER)?;
         if matches!(p, Param::Str { .. } | Param::Block(_)) {

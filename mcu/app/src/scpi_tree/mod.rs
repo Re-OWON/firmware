@@ -1,29 +1,10 @@
-//! The SCPI instrument tree: the stock command set (the stock SCPI reference 'Command table') on an instrument
-//! instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the Instrument plus safe borrows of
-//! the App and the fw's per-message `Facts`) and push their changes as `Op` tags (state payloads staged once per
-//! kind in `Pending`) in message order; a query reads
-//! the view overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw applies the queue
-//! after the message (app::scpi_link::scpi_apply), each op the way the key path does it.
-//!
-//! Formats (tool-facing replies of the stock SCPI reference kept, the rest not an exact stock copy; C printf notation):
-//! - CHn:SCALe '%.0e' V/div at the probe tip; a set picks the nearest range (log scale). CHn:OFFSet '%.2f' divisions.
-//! - HORizontal:SCALe '%.0e' s/div, nearest timebase on a set; HORizontal:OFFSet '%.2f' divisions (trigger right of
-//!   the centre = positive, HYPOTHESIS: stock sign unchecked).
-//! - TRIGger:EDGe:LEVel = 3 significant digits + SI prefix + 'V' (stock '0.00pV' for 0; ours '0.00V').
-//! - MEASurement:CHn:<item> '%.4e' in V / s / Hz (GAIN dB, PHASe deg, DELay s, PDUTy percent; the pair items are CH2 vs CH1 under either CHn); no value = 9.9e37 (SCPI NaN, own: stock prints a stale number).
-//! - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF | ohm.
-//!   FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test stimulus bypasses it (console Action::Gen).
-//!
-//! Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload (the stock SCPI reference row);
-//! FUNCtion:BUZZer (the app has no buzzer setting).
-//! - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : stock binary framing (4-byte LE length, no '\n'); see head_json,
-//!   screen_q.
-//! - DMM (the stock DMM reference key map; DMM mode with a running link, else -221 / no frame yet -241): CONFigure
-//!   RES|DIOD|CONT|CAP (query VOLT|CURR|RES|DIOD|CONT|CAP), CONFigure:VOLTage|CURRent DC|AC, REL ON|OFF (refused on AC /
-//!   held: -221), AUTo ON|OFF (OFF = one RANGE press to manual, own: stock errors), RANGe <name> (200MV | 2V..1000V |
-//!   200MA | 10A | Ohm names 200OHM..100MOHM, 2400-count names too; MV V MA A = that input; ON = auto range; own:
-//!   closed loop on the frames, dmm::Session::goal_step), HOLD ON|OFF (local, no chip byte), MEAS? '%.4e' in V / A / ohm /
-//!   F (no reading / OL = 9.9e37).
+//! The SCPI instrument tree: the command set of the SCPI reference of the original firmware on an
+//! instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the Instrument
+//! plus safe borrows of the App and the fw's per-message `Facts`) and push their changes as `Op`
+//! tags (state payloads staged once per kind in `Pending`) in message order; a query reads the view
+//! overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw applies
+//! the queue after the message (app::scpi_link::scpi_apply), each op the way the key path does it.
+//! Reply formats: see the doc of `TREE`.
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use fpgamap::acq::{tb_ns, TB_LABEL, TIMEBASES};
@@ -66,8 +47,9 @@ const ACQ_LPASS: &[&str] = &["OFF", "1", "2", "3", "4"];
 const DEPMEM: &[&str] = &["4K", "8K", "32K", "64K"];
 const TRIG_COUPLING: &[&str] = &["DC", "AC"];
 const SWEEP: &[&str] = &["AUTo", "NORMal", "SINGle"];
-/// `:FUNCtion` shapes: Kind order, then the arbitrary waveforms in fpgamap::gen::Arb::ALL order (stock names first,
-/// own names for the 8 arbs the stock app lacks), then FILE1..FILE8 (Type 16..23), then UART, LIN, CAN (Type 24..26).
+/// `:FUNCtion` shapes: Kind order, then the arbitrary waveforms in fpgamap::gen::Arb::ALL order (the names of
+/// the original firmware first, own names for the 8 arbs it lacks), then FILE1..FILE8 (Type 16..23), then
+/// UART, LIN, CAN (Type 24..26).
 const FUNCTIONS: &[&str] = &[
     "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp", "BESSelJ", "BESSelY", "SINC",
     "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN", "X2",
@@ -150,7 +132,32 @@ use self::gen::*;
 use self::dmm::*;
 pub(crate) use self::screen::*;
 
-/// The root of the tree (the stock SCPI reference order).
+/// The root of the tree, in the order of the SCPI reference of the original firmware.
+///
+/// Reply formats (C printf notation; the tool-facing ones follow the original firmware, the rest is
+/// our own):
+/// - CHn:SCALe '%.0e' V/div at the probe tip; a set picks the nearest range (log scale). CHn:OFFSet
+///   '%.2f' divisions.
+/// - HORizontal:SCALe '%.0e' s/div, nearest timebase on a set; HORizontal:OFFSet '%.2f' divisions
+///   (trigger right of the centre = positive).
+/// - TRIGger:EDGe:LEVel = 3 significant digits + SI prefix + 'V' ('0.00V' for 0).
+/// - MEASurement:CHn:`<item>` '%.4e' in V / s / Hz (GAIN dB, PHASe deg, DELay s, PDUTy percent; the
+///   pair items are CH2 vs CH1 under either CHn); no value = 9.9e37 (SCPI NaN).
+/// - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF |
+///   ohm. FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test
+///   stimulus bypasses it (console Action::Gen).
+///
+/// Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload;
+/// FUNCtion:BUZZer (the app has no buzzer setting).
+/// - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : binary framing as the original firmware sends it
+///   (4-byte LE length, no '\n'); see head_json, screen_q.
+/// - DMM (DMM mode with a running link, else -221 / no frame yet -241): CONFigure RES|DIOD|CONT|CAP
+///   (query VOLT|CURR|RES|DIOD|CONT|CAP), CONFigure:VOLTage|CURRent DC|AC, REL ON|OFF (refused on
+///   AC / held: -221), AUTo ON|OFF (OFF = one RANGE press to manual), RANGe `<name>` (200MV |
+///   2V..1000V | 200MA | 10A | Ohm names 200OHM..100MOHM, 2400-count names too; MV V MA A = that
+///   input; ON = auto range; the range is reached by a closed loop on the frames,
+///   dmm::Session::goal_step), HOLD ON|OFF (local, no chip byte), MEAS? '%.4e' in V / A / ohm / F
+///   (no reading / OL = 9.9e37).
 pub static TREE: [Node<Instrument>; 19] = [
     branch!("CH1", &CH1),
     branch!("CH2", &CH2),

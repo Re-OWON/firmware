@@ -74,12 +74,13 @@ pub struct KeyUi<'a> {
 }
 
 impl App {
-    /// One menu key up to the menu step (fw `pass::keys::menu_key` runs the rest): any key clears the note line and the
-    /// Trigger Center wait and still does its job. `key_route` (host-tested): the Shot key saves the screen
-    /// image on every screen (the stock Shot key works in every mode); any other key closes an open About
-    /// page and does nothing else; Mode cycles SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25); the DMM and GEN
-    /// screens take the other keys. The generator output stays as set in every mode (manual p25: watch it on the scope
-    /// input). Save (GEN only; DMM Save = the data log) and System open a menu over the DMM / GEN soft-key rows.
+    /// One menu key up to the menu step (fw `pass::keys::menu_key` runs the rest): any key clears
+    /// the note line and the Trigger Center wait and still does its job. `key_route` (host-tested):
+    /// the Shot key saves the screen image on every screen; any other key closes an open About page
+    /// and does nothing else; Mode cycles SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25);
+    /// the DMM and GEN screens take the other keys. The generator output stays as set in every mode
+    /// (manual p25: watch it on the scope input). Save (GEN only; DMM Save = the data log) and
+    /// System open a menu over the DMM / GEN soft-key rows.
     pub fn key_route<P: Ports>(&mut self, ports: &mut P, ui: &mut KeyUi<'_>, key: Key, ms: u32) -> KeyStep {
         note_key_clears(ui.note); // any key clears the note line and still does its job
         self.centre_clear(); // a chord below sets it again

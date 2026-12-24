@@ -42,7 +42,7 @@ impl Debounce {
     }
 }
 
-/// Stock key table (index = key code; 0 = idle).
+/// Key word table (index = key code; 0 = idle).
 const KEY_PATTERNS: [u16; 21] = [
     0x3FF, 0x37B, 0x3BB, 0x3DB, 0x3EB, 0x377, 0x3B7, 0x3D7, 0x3E7, 0x2FF, 0x1FF, 0x3BE, 0x3BD, 0x37E, 0x3DE, 0x3EE, 0x3ED,
     0x37D, 0x3DD, 0x35E, 0x3BC,
@@ -153,8 +153,9 @@ mod tests {
         assert_eq!(d.scan(F4, 300), Some(F4));
     }
 
-    /// Every entry of the stock key table decodes to its own index (21 entries: idle, 18 keys, 2 chords); a word
-    /// outside the table is None; codes 1..=20 name a menu key (not idle, not past the table).
+    /// Every entry of the key table decodes to its own index (21 entries: idle, 18 keys, 2 chords);
+    /// a word outside the table is None; codes 1..=20 name a menu key (not idle, not past the
+    /// table).
     #[test]
     fn key_table_decodes_and_maps() {
         for (code, &word) in KEY_PATTERNS.iter().enumerate() {

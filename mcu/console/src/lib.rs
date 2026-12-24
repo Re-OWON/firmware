@@ -32,12 +32,14 @@ use core::fmt::Write;
 
 mod resetcause;
 
-/// A console literal as a named static `LIT` (`&'static [u8]`). Its rodata section carries the static's path, so the
-/// mcu/fw/memory.x cold block (`.rodata.*_7console5parse*`, `.rodata.*_7console4args*`, `.rodata.*_7console5reply*`, `.rodata.*11console_cmd*`: use it in
-/// those modules)
-/// places it above 0x08040000; a plain literal is anonymous rodata (`.rodata..Lanon.*`, no module in its name under fat
-/// LTO) and lands in the fast-flash hot zone. The grammar runs once per received line, never per pass.
-/// A reply that is one fixed text is `reply_lit(lit!(b".."))` (reply::*, fw console_cmd via `console::lit!`); `reply(&str)` is for built text.
+/// A console literal as a named static `LIT` (`&'static [u8]`). Its rodata section carries the
+/// static's path, so the mcu/fw/memory.x cold block (`.rodata.*_7console5parse*`,
+/// `.rodata.*_7console4args*`, `.rodata.*_7console5reply*`, `.rodata.*11console_cmd*`: use it in
+/// those modules) places it in the cold flash zone; a plain literal is anonymous rodata
+/// (`.rodata..Lanon.*`, no module in its name under fat LTO) and lands in the fast-flash hot zone.
+/// The grammar runs once per received line, never per pass. A reply that is one fixed text is
+/// `reply_lit(lit!(b".."))` (reply::*, fw console_cmd via `console::lit!`); `reply(&str)` is for
+/// built text.
 #[macro_export]
 macro_rules! lit {
     ($s:literal) => {{
@@ -126,7 +128,7 @@ pub enum DeviceCmd {
     /// `BAT FORCE <mV>` / `BAT FORCE OFF` (low-battery test): RAM-only battery reading that replaces the ADC in the
     /// status slot and the low-battery decision (None = the ADC again).
     BatteryForce(Option<u32>),
-    /// `KEY?` -> `KEY word <hex> code <n|?> presses <n> last <n>` (keypad.rs; word 3ff = idle, code = stock key code)
+    /// `KEY?` -> `KEY word <hex> code <n|?> presses <n> last <n>` (keypad.rs; word 3ff = idle)
     Keys,
     /// `UP?` -> `UP ms <n> reset <cause>` (uptime.rs: ms since the app start, DWT extended to 64 bit; recovery
     ///     cause = the RCU_RSTSCK flags read once at the start of main, before the hardware flags are cleared
@@ -160,7 +162,7 @@ pub enum DeviceCmd {
     ///     are checked again when the spin starts (refusal line then, no spin). Never more than `HANG_MS` without the
     ///     power key: the key works again after the reset or after the bound.
     Hang,
-    /// `DMM?`: multimeter link state + the last raw frames (open items of the stock DMM reference).
+    /// `DMM?`: multimeter link state + the last raw frames.
     DmmRead,
     /// `DMMUI?`: the DMM screen's local view state, hold flag and note line (`DMMUI hold <0|1> note "<text>"`).
     DmmUi,
@@ -334,10 +336,12 @@ pub enum ScreenCmd {
     ///     prev/next = mismatches equal to the left/right neighbour's colour); `ERR SHOT? busy` while a flash screenshot save or a CSV save
     ///     holds the read-out (readback_claim)
     Shot(u32),
-    /// `XW <dset> <frames> [<seed>] [N|D]` (bus write timing test; D = DMA push, see XwMode): `frames` random overlay frames (codes 0..15) uploaded at
-    /// the write data setup `dset` HCLK (EXMC extended mode: reads keep the SNTCFG0 word, in mode A), each read back by the SHOT? compare at
-    /// the stock write timing; N = every overlay word followed by a write to an unmapped single-bit neighbour of 0x01.
-    /// `ERR XW busy` while a flash screenshot or CSV save holds the read-out (readback_claim).
+    /// `XW <dset> <frames> [<seed>] [N|D]` (bus write timing test; D = DMA push, see XwMode):
+    /// `frames` random overlay frames (codes 0..15) uploaded at the write data setup `dset` HCLK
+    /// (EXMC extended mode: reads keep the SNTCFG0 word, in mode A), each read back by the SHOT?
+    /// compare at the normal write timing of the boot init; N = every overlay word followed by a
+    /// write to an unmapped single-bit neighbour of 0x01. `ERR XW busy` while a flash screenshot or
+    /// CSV save holds the read-out (readback_claim).
     BusWriteTest(BusWriteTest),
     /// `PIX? <p>`: 16 raw 0x63 words from pixel p (row-major) of a fresh capture (read-back diagnosis).
     ///

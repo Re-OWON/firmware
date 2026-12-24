@@ -370,7 +370,7 @@ fn strings() {
     assert_eq!(t.errors(), [-150], "longer than the handler buffer");
 }
 
-/// The stock app freezes on a bare '#': every '#' form must answer here.
+/// A bare '#' is answered with an error: every '#' form must answer here.
 #[test]
 fn hash_never_hangs() {
     let mut t = T::new();
@@ -468,7 +468,7 @@ fn path_set_on_handler_error() {
     assert_eq!(t.errors(), [-108]);
 }
 
-/// Binary replies (stock length prefix + samples) go out byte-exact, without ';' / '\n'.
+/// Binary replies (length prefix + samples) go out byte-exact, without ';' / '\n'.
 #[test]
 fn raw_binary_response() {
     let mut t = T::new();
@@ -509,7 +509,7 @@ fn block_payload_trailing_whitespace() {
     assert!(t.errors().is_empty());
 }
 
-/// Stock-style values with a suffix select a choice by their text.
+/// Values with a suffix select a choice by their text.
 #[test]
 fn choice_by_text() {
     let mut t = T::new();

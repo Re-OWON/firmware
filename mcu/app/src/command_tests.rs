@@ -334,9 +334,10 @@ fn run_stop_key_and_scpi_write_the_same() {
     assert_same(&k, &s, "run");
 }
 
-/// A user-function change in STOP keeps STOP (our design: the stock behaviour is not recorded).
-/// The held record and its shown Setup stay; `:RUNNing?` stays STOP; RUN starts with the changed user Setup. The SCPI menu
-/// write (`:CH1:COUPling AC`) and the CH1 page-1 Coupling key (KEY CH1 F2 `Set(Ch1Coupling, n)`) alike.
+/// A user-function change in STOP keeps STOP (our design).
+/// The held record and its shown Setup stay; `:RUNNing?` stays STOP; RUN starts with the changed
+/// user Setup. The SCPI menu write (`:CH1:COUPling AC`) and the CH1 page-1 Coupling key (KEY CH1 F2
+/// `Set(Ch1Coupling, n)`) alike.
 #[test]
 fn a_setting_change_in_stop_keeps_stop_and_run_starts_with_it() {
     let (mut k, mut s) = (Unit::boot(), Unit::boot());

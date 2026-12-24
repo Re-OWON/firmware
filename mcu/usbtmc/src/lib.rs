@@ -1,23 +1,10 @@
-//! USBTMC 1.0 + USB488 1.0 device protocol of the HDS307S app, without a USB stack; `no_std`, no allocation. Main types:
-//! `Tmc` (the state machine: Bulk-OUT assembly, Bulk-IN transfers, class control requests via `control_in`) and `Sink`
-//! (response writer). The fw glue (fw/src/tmc.rs) moves 64-byte packets between the USB endpoints and this state
-//! machine and runs the SCPI engine (crate `scpi`) on each complete message. Spec: the stock SCPI reference.
+//! USBTMC 1.0 + USB488 1.0 device protocol of the HDS307S app, without a USB stack; `no_std`, no
+//! allocation. Main types: `Tmc` (the state machine: Bulk-OUT assembly, Bulk-IN transfers, class
+//! control requests via `control_in`; its transfer rules are described there) and `Sink` (response
+//! writer). The fw glue (fw/src/tmc.rs) moves 64-byte packets between the USB endpoints and this
+//! state machine and runs the SCPI engine (crate `scpi`) on each complete message; the command set
+//! follows the SCPI reference of the original firmware.
 //! Host tests (cwd `mcu/`): `cargo test -p usbtmc --target x86_64-unknown-linux-gnu`.
-//!
-//! Bulk-OUT: DEV_DEP_MSG_OUT transfers are assembled into the input buffer; a transfer with EOM completes a program
-//! message (`message()`), which the main loop executes into the output buffer (`begin_response`/`write`/`end_response`).
-//! REQUEST_DEV_DEP_MSG_IN arms one Bulk-IN transfer (DEV_DEP_MSG_IN header + data + alignment). A reply is one transfer
-//! with EOM (up to the request's TransferSize): data lengths 49..52 mod 64 (header + data + alignment = a packet
-//! multiple) are not split. A transfer whose total length is a multiple of 64 bytes is terminated by a zero-length
-//! packet (USBTMC 3.3; `in_packet` returns it after the last full packet, `in_sent` arms it).
-//! A transfer whose wire length would be a multiple of 4096 (data 4081..4084 B: one Linux URB, the driver does not read the ZLP behind it
-//! unless the data fills it exactly) is cut 4 bytes short and the tail follows in the next transfer (EOM once, on the last).
-//! A request with nothing to answer (the message had no query) gets an empty EOM transfer and the glue queues -420,
-//! instead of a host timeout. A new message while a response is unread drops it (glue queues -410, 488.2 6.3.2.3).
-//!
-//! Interrupt-IN (USB488 3.4): READ_STATUS_BYTE answers on it with [0x80 | bTag, STB]; no SRQ (SR0), no REN (RL0),
-//! no TRIGGER (DT0). The request (answered inside the USB stack's poll) stores its bTag only; the glue's service builds
-//! the packet after the pass's Bulk-OUT message executed (`answer_status_byte`), so MAV / EAV belong to that message. Capabilities: TermChar not supported, 488.2 interface, SCPI device.
 #![no_std]
 
 #[cfg(test)]
@@ -93,6 +80,25 @@ struct Tx {
     sent: usize,
 }
 
+/// Bulk-OUT: DEV_DEP_MSG_OUT transfers are assembled into the input buffer; a transfer with EOM
+/// completes a program message (`message()`), which the main loop executes into the output buffer
+/// (`begin_response`/`write`/`end_response`). REQUEST_DEV_DEP_MSG_IN arms one Bulk-IN transfer
+/// (DEV_DEP_MSG_IN header + data + alignment). A reply is one transfer with EOM (up to the
+/// request's TransferSize): data lengths 49..52 mod 64 (header + data + alignment = a packet
+/// multiple) are not split. A transfer whose total length is a multiple of 64 bytes is terminated
+/// by a zero-length packet (USBTMC 3.3; `in_packet` returns it after the last full packet,
+/// `in_sent` arms it). A transfer whose wire length would be a multiple of 4096 (data 4081..4084 B:
+/// one Linux URB, the driver does not read the ZLP behind it unless the data fills it exactly) is
+/// cut 4 bytes short and the tail follows in the next transfer (EOM once, on the last). A request
+/// with nothing to answer (the message had no query) gets an empty EOM transfer and the glue queues
+/// -420, instead of a host timeout. A new message while a response is unread drops it (glue queues
+/// -410, 488.2 6.3.2.3).
+///
+/// Interrupt-IN (USB488 3.4): READ_STATUS_BYTE answers on it with [0x80 | bTag, STB]; no SRQ (SR0),
+/// no REN (RL0), no TRIGGER (DT0). The request (answered inside the USB stack's poll) stores its
+/// bTag only; the glue's service builds the packet after the pass's Bulk-OUT message executed
+/// (`answer_status_byte`), so MAV / EAV belong to that message. Capabilities: TermChar not
+/// supported, 488.2 interface, SCPI device.
 pub struct Tmc<const IN: usize, const OUT: usize> {
     input: [u8; IN],
     input_len: usize,

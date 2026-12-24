@@ -85,7 +85,7 @@ macro_rules! gen_node {
     };
 }
 
-/// Percent (stock '0.0'); GenSettings keeps permille.
+/// Percent ('0.0'); GenSettings keeps permille.
 fn symmetry_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     fixed(out, i.gen().get(Field::Symmetry), 10, 1)?;
@@ -98,7 +98,7 @@ fn symmetry_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.edit_gen(|g| g.set(Field::Symmetry, pct.ratio(1, 1, 1, 1_000_000_000)))
 }
 
-/// Permille (stock '500.000').
+/// Permille ('500.000').
 fn duty_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     fixed(out, i.gen().get(Field::Duty), 1, 3)?;

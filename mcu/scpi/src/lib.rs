@@ -1,27 +1,11 @@
-//! SCPI / IEEE 488.2 command engine of the HDS307S app; `no_std`, no allocation. Transport-independent: a transport
-//! (USBTMC, debug console) hands in one program message (the final terminator may stay or be removed) and gets the
-//! response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`), `Device` (the IEEE 488.2
-//! common commands the app implements), `Node` tables (the command tree, defined by the app in `app/src/scpi_tree/`),
-//! `Params` / `Param`, `Error` / `ErrorQueue`. No device access of its own. Spec: the stock SCPI reference.
+//! SCPI / IEEE 488.2 command engine of the HDS307S app; `no_std`, no allocation.
+//! Transport-independent: a transport (USBTMC, debug console) hands in one program message and gets
+//! the response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`;
+//! grammar, responses, parameters and errors are described there), `Device` (the IEEE 488.2 common
+//! commands the app implements), `Node` tables (the command tree, defined by the app in
+//! `app/src/scpi_tree/`), `Params` / `Param`, `Error` / `ErrorQueue`. No device access of its own.
+//! The command set follows the SCPI reference of the original firmware.
 //! Host tests (cwd `mcu/`): `cargo test -p scpi --target x86_64-unknown-linux-gnu`.
-//!
-//! Program message = units separated by ';'. A unit is a common command (`*IDN?`) or a header path of keywords separated
-//! by ':' (leading ':' = from the root; without it the path continues at the parent of the previous unit's leaf, SCPI-99
-//! 6.2.4 compound rule, set by the parsed header whatever the handler returns; common commands leave that path
-//! unchanged), optional '?', then parameters after whitespace, separated by ','. A '\n' outside a string or block ends a
-//! program message (488.2 7.5): the path returns to the root. Keyword match: the short form (leading capitals + digits
-//! of the table keyword) or the long form, case-insensitive.
-//!
-//! Responses: text responses of one message are joined by ';' and the message ends with '\n'. A handler that calls
-//! `Response::raw()` before writing (stock binary replies such as a length prefix + samples) gets no ';' before it and
-//! no '\n' after it when it is the last response. On `Err` from `execute` (transport full) the transport discards the
-//! partial output.
-//!
-//! Parameters: numbers, character data (mnemonics), strings ("..." / '...', doubled quote = one quote) and definite
-//! arbitrary blocks `#<n><len><bytes>`; an indefinite (`#0`), truncated or bare `#` block is error -161 (the stock app
-//! freezes on a bare '#'; this engine answers with an error instead).
-//! Errors go to a 16-entry queue (overflow: the newest entry becomes -350) and set the ESR bit of their class.
-//! Status byte (488.2 11.2): EAV bit 2 (error queue not empty), MAV bit 4 (from the transport), ESB bit 5, RQS bit 6.
 #![no_std]
 
 #[cfg(any(test, feature = "test-support"))]
@@ -112,6 +96,26 @@ pub trait Common {
     }
 }
 
+/// The command engine over a command tree.
+///
+/// Program message = units separated by ';'. A unit is a common command (`*IDN?`) or a header path
+/// of keywords separated by ':' (leading ':' = from the root; without it the path continues at the
+/// parent of the previous unit's leaf, SCPI-99 6.2.4 compound rule, set by the parsed header
+/// whatever the handler returns; common commands leave that path unchanged), optional '?', then
+/// parameters after whitespace, separated by ','. A '\n' outside a string or block ends a program
+/// message (488.2 7.5): the path returns to the root. Keyword match: the short form (leading
+/// capitals + digits of the table keyword) or the long form, case-insensitive.
+///
+/// Responses: text responses of one message are joined by ';' and the message ends with '\n'. A
+/// handler that calls `Response::raw()` before writing (binary replies such as a length prefix +
+/// samples) gets no ';' before it and no '\n' after it when it is the last response. On `Err` from
+/// `execute` (transport full) the transport discards the partial output.
+///
+/// Parameters: numbers, character data (mnemonics), strings ("..." / '...', doubled quote = one
+/// quote) and definite arbitrary blocks `#<n><len><bytes>`; an indefinite (`#0`), truncated or bare
+/// `#` block is error -161. Errors go to a 16-entry queue (overflow: the newest entry becomes -350)
+/// and set the ESR bit of their class. Status byte (488.2 11.2): EAV bit 2 (error queue not empty),
+/// MAV bit 4 (from the transport), ESB bit 5, RQS bit 6.
 pub struct Scpi<D: Device> {
     tree: &'static [Node<D>],
     /// The unit a handler suspended at (`Error::SUSPEND`); the transport keeps the message and the partial response.
@@ -141,7 +145,7 @@ impl Response<'_> {
         self.out.room().saturating_sub(usize::from(self.separator_due))
     }
 
-    /// Marks the current response as raw (binary, stock framing): no ';' before it, no '\n' after it.
+    /// Marks the current response as raw (binary, no ';' before it, no '\n' after it).
     /// Call before the first write.
     pub fn raw(&mut self) {
         self.separator_due = false;
