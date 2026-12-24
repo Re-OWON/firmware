@@ -50,12 +50,12 @@ impl Menu {
     /// view's item to its next option (app::controls::fft_item_store).
     pub(crate) fn key(&mut self, key: Key, now_ms: u32) -> Event {
         let e = self.menu.key(&mut self.user, MenuItem::options_of(&self.fft), key, now_ms);
-        let math_on = self.user.math() != 0;
         if let Event::Fft(item) | Event::FftBack(item) = e {
-            self.fft = item.pressed(self.fft, matches!(e, Event::FftBack(_)), math_on); // app::controls::fft_item_store
+            let math_on = self.user.math() != 0;
+            self.fft = item.pressed(self.fft, matches!(e, Event::FftBack(_)), math_on); // fft_item_store
         }
         if matches!(e, Event::Set(..) | Event::Reapply | Event::Fft(..) | Event::FftBack(..)) {
-            self.fft = MenuItem::guard_math_view(self.fft, math_on); // app::controls::fft_math_guard
+            self.guard_math_view(); // app::controls::fft_math_guard
         }
         e
     }
@@ -129,6 +129,12 @@ impl Menu {
     /// The console FFT / FFT view store (app::controls::fft_view_store writes the shadow view config; the items show it).
     pub(crate) fn store_view(&mut self, view: &Fft) {
         self.fft = *view;
+        self.guard_math_view();
+    }
+
+    /// The one place the FFT view's Source Math goes to CH1 while Math is off
+    /// (`MenuItem::guard_math_view`, as app::controls::fft_math_guard / fft_view_store do).
+    fn guard_math_view(&mut self) {
         self.fft = MenuItem::guard_math_view(self.fft, self.user.math() != 0);
     }
 }

@@ -12,6 +12,16 @@ fn frame() -> Box<Frame> {
     Box::new(Frame::new())
 }
 
+/// True when the two images differ in a pixel of the columns `x` and rows `y`.
+pub(crate) fn differs_in(
+    a: &Image,
+    b: &Image,
+    x: core::ops::Range<usize>,
+    y: core::ops::Range<usize>,
+) -> bool {
+    y.into_iter().any(|y| x.clone().any(|x| a.get(x, y) != b.get(x, y)))
+}
+
 /// The whole screen as the firmware sweeps it: `draw` runs once per band, the bands land in an `Image`.
 pub(crate) fn image(mut draw: impl FnMut(&mut Frame)) -> Box<Image> {
     let mut img = Box::new(Image::new());
