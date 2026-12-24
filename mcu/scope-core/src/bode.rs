@@ -177,7 +177,7 @@ impl Sweep {
 
     /// The current point's frequency (uHz).
     pub fn point_uhz(&self) -> u64 {
-        freq_uhz(self.start_hz, self.stop_hz, self.n, self.i)
+        self.freq_uhz_at(self.i)
     }
 
     /// Points a finished or stopped sweep put in the plot (0 = none yet / running / plot released): the rows of the
@@ -223,7 +223,7 @@ impl Sweep {
             None if self.seen >= GIVE_UP => GAP,
             None => return Step::Wait,
         };
-        let point = Point { value, cols: COLS / self.n, first: self.i == 0 };
+        let point = Point { value, cols: self.cols(), first: self.i == 0 };
         self.i += 1;
         self.seen = 0;
         self.matched = 0;
