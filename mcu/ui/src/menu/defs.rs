@@ -2,10 +2,11 @@
 use super::*;
 use crate::note::UNIT_GAP;
 
-/// Settings no menu item shows any more (nothing in the fw reads them). Their slots stay in `Setting` so the
-/// stored settings record layout is unchanged; `value_max` still clamps a loaded value to the old option count.
-pub const RETIRED: [(Setting, u8); 1] = [
-    (Setting::Refresh, 1), // High, Low
+/// Settings no menu item shows (nothing reads them): each keeps its byte of the stored record, and a loaded byte is
+/// limited to the option count it was written under.
+pub const RETIRED: [(Setting, u8); 2] = [
+    (Setting::Refresh, 1),      // High, Low
+    (Setting::MeasureType, 15), // the Type popup's highlight (`Menu` holds it)
 ];
 
 /// The acts are ONE list; the macro declares the enum, `ALL` (declaration order) and `code` (= the
@@ -184,6 +185,21 @@ pub enum Event {
     Do(Act),
 }
 
+/// What `Menu::key` gives back.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KeyResult {
+    pub event: Event,
+    /// The menu looks different: every event but `Ignored`, and an ignored key that cancelled a
+    /// confirm panel (the key itself may change nothing visible, the panel still has to go).
+    pub redraw: bool,
+}
+
+impl From<Event> for KeyResult {
+    fn from(event: Event) -> Self {
+        KeyResult { event, redraw: event != Event::Ignored }
+    }
+}
+
 /// The packed field an `Item::Field` edits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Field {
@@ -244,11 +260,10 @@ pub enum Item {
         item: Field,
         options: &'static [&'static str],
     },
-    /// A long list opened as a popup on its first press: the highlighted entry is `setting`, the checked
+    /// A long list opened as a popup on its first press: the menu holds the highlighted entry, the checked
     /// entries are `UserSettings::measures` (Measure > Auto > Type).
     Checklist {
         title: &'static str,
-        setting: Setting,
         options: &'static [&'static str],
     },
     /// `confirm` = a second press of the same key carries it out (manual: Default F3 twice, Factory F2 twice).
@@ -777,7 +792,7 @@ pub static MEASURE_AUTO: MenuDef = MenuDef {
     pages: &[[
         Item::Field { title: "Show", item: Field::Show, options: &["Off", "On", "Stats", "All"] },
         Item::Choice { title: "Source", setting: Setting::MeasureSource, options: CH_MATH_SRC },
-        Item::Checklist { title: "Type", setting: Setting::MeasureType, options: MEASURE_TYPES },
+        Item::Checklist { title: "Type", options: MEASURE_TYPES },
         Item::Field { title: "Trend", item: Field::Trend, options: OFF_ON },
     ]],
 };
@@ -950,7 +965,7 @@ pub static TRIGGER: MenuDef = MenuDef {
 
 /// TRIG > Serial P1 Protocol | ID Std/Ext (CAN; I2C: R/W in its slot) | Data Off/On;
 /// P2 Digit 7 | Digit 6; P3 Digit 5 | Digit 4 | Digit 3; P4 Digit 2 | Digit 1 | Digit 0; P5 Data hi | Data lo. What a
-/// protocol / image does not use is hidden by `serial_page` and the page re-packs; Next skips an empty page.
+/// protocol / image does not use is hidden by `shown_item` and the page re-packs; Next skips an empty page.
 pub static TRIG_SERIAL: MenuDef = MenuDef {
     id: MenuId::TrigSerial,
     name: "Serial",
@@ -995,7 +1010,7 @@ pub static TRIG_SERIAL: MenuDef = MenuDef {
 /// TRIG > Serial page 1 "Data" (CAN data byte 1, UART byte 2, I2C data byte).
 const TRIG_DATA_ON: Item =
     Item::Choice { title: "Data", setting: Setting::TriggerDataOn, options: &["Off", "On"] };
-/// TRIG > Serial page 1 slot 2 for I2C (in place of ID; `serial_page`).
+/// TRIG > Serial page 1 slot 2 for I2C (in place of ID; `shown_item`).
 pub const TRIG_RW: Item = Item::Choice {
     title: "R/W",
     setting: Setting::TriggerRw,
@@ -1280,7 +1295,7 @@ pub static SYSTEM: MenuDef = MenuDef {
             Item::Action { title: "Factory", label: "", act: Act::FactorySetting, confirm: true },
             // Manual p22 'perform automatic correction after confirming readiness'.
             Item::Action { title: "Self-cal", label: "", act: Act::SelfCal, confirm: true },
-            Item::Empty,
+            TABLE_RESTORE,
             Item::Next,
         ],
     ],
@@ -1297,43 +1312,67 @@ pub const TOP: [(Key, &MenuDef); 7] = [
     (Key::System, &SYSTEM),
 ];
 
-/// Highest valid value of each setting from the menu tree (Choice: last option; Radio: highest slot value);
-/// the `RETIRED` maximum for a retired setting, u8::MAX for any other setting no menu item shows.
-pub fn value_max() -> [u8; SETTINGS] {
-    fn walk(def: &MenuDef, max: &mut [Option<u8>; SETTINGS]) {
-        for item in def.pages.iter().flatten() {
-            let (setting, top) = match *item {
-                Item::Choice { setting, options, .. }
-                | Item::Checklist { setting, options, .. } => {
-                    (setting, options.len().saturating_sub(1) as u8)
-                }
-                Item::Radio { setting, value, .. } => (setting, value),
-                // the stored part of Show: Off / On
-                Item::Field { item: Field::Show, .. } => (Setting::MeasureOn, 1),
-                Item::Sub { menu, .. } => {
-                    walk(menu, max);
-                    continue;
-                }
-                _ => continue,
-            };
-            let m = &mut max[setting as usize];
-            *m = Some(m.map_or(top, |old| old.max(top)));
-        }
+/// Most pages of one menu (the page switch counts them in one digit).
+const PAGES_MAX: usize = 5;
+
+/// `item` raises the highest valid value of the setting it shows; a Sub item adds its whole menu.
+const fn raise_max(item: &Item, max: &mut [Option<u8>; SETTINGS]) {
+    let (setting, top) = match *item {
+        Item::Choice { setting, options, .. } => (setting, options.len() as u8 - 1),
+        Item::Radio { setting, value, .. } => (setting, value),
+        // the stored part of Show: Off / On
+        Item::Field { item: Field::Show, .. } => (Setting::MeasureOn, 1),
+        Item::Sub { menu, .. } => return raise_menu(menu, max),
+        _ => return,
+    };
+    match max[setting as usize] {
+        Some(old) if old >= top => {}
+        _ => max[setting as usize] = Some(top),
     }
+}
+
+/// `raise_max` of every item of `def`.
+const fn raise_menu(def: &MenuDef, max: &mut [Option<u8>; SETTINGS]) {
+    assert!(def.pages.len() <= PAGES_MAX, "PAGES_MAX is below a menu's page count");
+    let mut slot = 0;
+    while slot < 4 * def.pages.len() {
+        raise_max(&def.pages[slot / 4][slot % 4], max);
+        slot += 1;
+    }
+}
+
+/// Built from the menu tree by the compiler. A setting that no item, no row for unshown settings and not the
+/// record-only decode word covers stops the build: a loaded byte of it would not be limited.
+static VALUE_MAX: [u8; SETTINGS] = {
     let mut max = [None; SETTINGS];
-    for (_, def) in TOP {
-        walk(def, &mut max);
+    let mut i = 0;
+    while i < TOP.len() {
+        raise_menu(TOP[i].1, &mut max);
+        i += 1;
     }
-    for (setting, top) in RETIRED {
-        max[setting as usize].get_or_insert(top);
+    let mut i = 0;
+    while i < RETIRED.len() {
+        max[RETIRED[i].0 as usize] = Some(RETIRED[i].1);
+        i += 1;
     }
-    // Shown by `shown_page_for` only (no static page item)
-    for item in [LOG_INTERVAL, TRIG_RW] {
-        if let Item::Choice { setting, options, .. } = item {
-            max[setting as usize] = Some(options.len() as u8 - 1);
-        }
+    // Items no static page holds: `shown_item` puts them in another item's place.
+    raise_max(&LOG_INTERVAL, &mut max);
+    raise_max(&TRIG_RW, &mut max);
+    max[Setting::DecodeLo as usize] = Some(u8::MAX);
+    max[Setting::DecodeHi as usize] = Some(u8::MAX);
+    let mut out = [0; SETTINGS];
+    let mut i = 0;
+    while i < SETTINGS {
+        out[i] = max[i].expect("a setting without a highest value: see RETIRED");
+        i += 1;
     }
-    max.map(|m| m.unwrap_or(u8::MAX))
+    out
+};
+
+/// Highest valid value of each setting: the last option (Choice), the highest slot value (Radio),
+/// the `RETIRED` maximum; u8::MAX for the decode word, which only the record holds.
+pub fn value_max() -> [u8; SETTINGS] {
+    VALUE_MAX
 }
 
 /// Replace all option values of `u` (loaded or recalled settings), each clamped to its menu item's range (a record from
@@ -1348,67 +1387,6 @@ pub fn advance_file_number(u: &mut UserSettings) {
     u.set(Setting::FileNumber, ((n + 1) % SLOTS_8.len()) as u8);
 }
 
-/// Visible-if rules: false = the item is hidden in this state. One rule per hidden
-/// case; every other item is always shown (the fw acts on each of them, see the
-/// `no_menu_item_whose_setting_has_no_fw_reader` test).
-pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
-    match *item {
-        // Cursor A/B/AB hidden while Type is None (no line to select).
-        Item::Radio { setting: Setting::CursorActive, .. } => {
-            values[Setting::CursorType as usize] != 0
-        }
-        // File Source hidden for Type Image (option 1): the source applies to Wave only.
-        Item::Choice { setting: Setting::FileSource, .. } => {
-            values[Setting::FileKind as usize] == 0
-        }
-        // The trigger type's items (regmap_v3 row 0x3F, acq::TrigKind): Cond = pulse width, slope; Time =
-        // pulse width, timeout, slope (runt and window ignore it); Band = runt, slope, window; Mode, Holdoff always.
-        Item::Choice { setting: Setting::TriggerCondition, .. } => {
-            matches!(
-                TrigKind::from_index(values[Setting::TriggerType as usize]),
-                TrigKind::Pulse | TrigKind::Slope
-            )
-        }
-        Item::Choice { setting: Setting::TriggerTime, .. } => matches!(
-            TrigKind::from_index(values[Setting::TriggerType as usize]),
-            TrigKind::Pulse | TrigKind::Timeout | TrigKind::Slope
-        ),
-        Item::Choice { setting: Setting::TriggerBand, .. } => {
-            TrigKind::from_index(values[Setting::TriggerType as usize]).banded()
-        }
-        // TRIG page 5 "Serial" (Mode Serial only); its items follow the protocol (`serial_page`).
-        Item::Sub { menu, .. } if menu.id == MenuId::TrigSerial => {
-            TrigKind::from_index(values[Setting::TriggerType as usize]) == TrigKind::Serial
-        }
-        _ => true,
-    }
-}
-
-/// The four slots of `page` of `def` as the bar shows and the F keys act (a hidden item draws as Empty;
-/// the page re-packs, so the shown items follow each other from F1 with no empty F-key between them). Empty
-/// slots of the static page go to the end; the page switch stays on F4.
-#[expect(
-    clippy::explicit_counter_loop,
-    reason = "n counts only the items kept by the filter and indexes the fixed four-item output; enumerate would count the skipped ones too"
-)]
-pub fn shown_page(def: &MenuDef, page: u8, values: &[u8; SETTINGS]) -> [Item; 4] {
-    let src = &def.pages[page as usize];
-    if def.id == MenuId::SaveGen {
-        return *src; // the hidden items keep F3 / F4 where the scope Save menu has File
-    }
-    let mut out = [Item::Empty; 4];
-    let mut n = 0;
-    for item in src.iter().filter(|i| !matches!(i, Item::Empty | Item::Next) && visible(i, values))
-    {
-        out[n] = *item;
-        n += 1;
-    }
-    if src[3] == Item::Next {
-        out[3] = Item::Next;
-    }
-    out
-}
-
 /// HOR page 2's F1 item while Hold = Mask (the page has no free slot: it takes Hor Center's place there).
 pub const HOR_ON_FAIL: Item =
     Item::Field { title: "On fail", item: Field::OnFail, options: &["Count", "Stop"] };
@@ -1420,86 +1398,94 @@ pub const LOG_INTERVAL: Item =
 const LOG_INTERVAL_TEXT: [&str; 3] = ["1s", "10s", "60s"];
 pub const LOG_START: Item =
     Item::Action { title: "Start", label: "", act: Act::LogStart, confirm: false };
-/// System page 2 F3 while SYSTEM/TABLE.BIN differs or is missing (`shown_page_for`; the static page holds Empty there).
+/// System page 2 F3, shown while SYSTEM/TABLE.BIN differs or is missing.
 pub const TABLE_RESTORE: Item =
     Item::Action { title: "Restore", label: "TABLE.BIN", act: Act::Restore, confirm: true };
 pub const LOG_STOP: Item =
     Item::Action { title: "Stop", label: "", act: Act::LogStop, confirm: false };
 
-/// `shown_page` of the user's state: also the settings that are not `Setting` values (Hold = Mask puts
-/// "On fail" in F1 of HOR page 2, in place of Hor Center, which is not shown meanwhile).
-pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
-    if def.id == MenuId::TrigSerial {
-        return serial_page(page, u);
-    }
-    let mut out = shown_page(def, page, &u.values());
-    let mask = fpgamap::hold::HoldMode::of(u.hold()) == fpgamap::hold::HoldMode::Mask;
-    if mask && matches!(out[0], Item::Action { act: Act::HorCenter, .. }) {
-        out[0] = HOR_ON_FAIL;
-    }
-    // Type Log csv (the page re-packed to Type, File no., Save): F3 = Interval, F4 = Start / Stop.
-    if u.get(Setting::FileKind) == 2 && matches!(out[2], Item::Action { act: Act::SaveFile, .. }) {
-        out[2] = LOG_INTERVAL;
-        out[3] = if u.log_running() { LOG_STOP } else { LOG_START };
-    }
-    // Low-pass: the corner frequencies follow the channel count (both on = DUAL)
-    for item in out.iter_mut() {
-        if let Item::Choice { setting: Setting::AcqLowPass, title, .. } = *item {
-            if u.acq_on() == [true; 2] {
-                *item =
-                    Item::Choice { title, setting: Setting::AcqLowPass, options: &LOW_PASS_DUAL };
-            }
+/// What the slot of the static `item` shows in the user's state: the item itself, the item that
+/// takes its place, or Empty (hidden). The one place of these rules; an item without a rule is
+/// always shown (the fw acts on each of them, test `no_menu_item_whose_setting_has_no_fw_reader`).
+fn shown_item(item: &Item, u: &UserSettings) -> Item {
+    use fpgamap::decode_menu::Protocol as P;
+    let protocol = || fpgamap::decode_menu::protocol(u.decode());
+    let shown = match *item {
+        // Hold = Mask: On fail in place of Hor Center (the page has no free slot).
+        Item::Action { act: Act::HorCenter, .. }
+            if fpgamap::hold::HoldMode::of(u.hold()) == fpgamap::hold::HoldMode::Mask =>
+        {
+            return HOR_ON_FAIL;
         }
-    }
-    // System page 2: F3 = Restore while TABLE.BIN differs or is missing
-    if u.table_restore() && def.id == MenuId::System && page == 1 && out[2] == Item::Empty {
-        out[2] = TABLE_RESTORE;
-    }
-    // Bode (page 2): F1 = Go, Stop while the sweep runs
-    if u.bode_running() && matches!(out[0], Item::Action { act: Act::BodeGo, .. }) {
-        out[0] = BODE_STOP;
-    }
-    out
+        Item::Action { act: Act::SaveFile, .. } if u.file_kind() == FileKind::Log => {
+            return if u.log_running() { LOG_STOP } else { LOG_START };
+        }
+        Item::Action { act: Act::BodeGo, .. } if u.bode_running() => return BODE_STOP,
+        Item::Action { act: Act::Restore, .. } => u.table_restore(),
+        // Cursor A / B / AB: no line to select while Type is None.
+        Item::Radio { setting: Setting::CursorActive, .. } => u.cursor_type_on(),
+        // TRIG page 5 "Serial".
+        Item::Sub { menu, .. } if menu.id == MenuId::TrigSerial => {
+            u.trigger_kind() == TrigKind::Serial
+        }
+        Item::Choice { title, setting, .. } => match setting {
+            // The source applies to Wave only; Log has its Interval there.
+            Setting::FileSource => match u.file_kind() {
+                FileKind::Wave => true,
+                FileKind::Image => false,
+                FileKind::Log => return LOG_INTERVAL,
+            },
+            // The corner frequencies follow the channel count (both on = DUAL).
+            Setting::AcqLowPass if u.acq_on() == [true; 2] => {
+                return Item::Choice { title, setting, options: &LOW_PASS_DUAL };
+            }
+            // The trigger type's items (register row 0x3F): runt and window ignore the time.
+            Setting::TriggerCondition => {
+                matches!(u.trigger_kind(), TrigKind::Pulse | TrigKind::Slope)
+            }
+            Setting::TriggerTime => {
+                matches!(u.trigger_kind(), TrigKind::Pulse | TrigKind::Timeout | TrigKind::Slope)
+            }
+            Setting::TriggerBand => u.trigger_kind().banded(),
+            // TRIG > Serial follows the protocol: ID Std / Ext and Digit 7 to 2 = CAN, R/W in the
+            // place of ID = I2C, the data byte = CAN / UART / I2C.
+            Setting::TriggerIdExt => match protocol() {
+                P::I2c => return TRIG_RW,
+                p => p == P::Can,
+            },
+            Setting::TriggerDataHi => protocol() == P::Can,
+            Setting::TriggerDigit3
+            | Setting::TriggerDigit4
+            | Setting::TriggerDigit5
+            | Setting::TriggerDigit6
+            | Setting::TriggerDigit7 => protocol() == P::Can && u.trigger_id_ext(),
+            Setting::TriggerDataOn => matches!(protocol(), P::Can | P::Uart | P::I2c),
+            Setting::TriggerByteHi | Setting::TriggerByteLo => {
+                matches!(protocol(), P::Can | P::Uart | P::I2c) && u.trigger_data_on()
+            }
+            _ => true,
+        },
+        _ => true,
+    };
+    if shown { *item } else { Item::Empty }
 }
 
-/// A TRIG > Serial page as shown: ID Std/Ext = CAN; R/W (in ID's slot) =
-/// I2C; Data = CAN / UART / I2C; Digit 7..3 = CAN Ext; Digit 2 = CAN; Data hi / lo =
-/// Data On and shown. Re-packed from F1, F4 = Next.
-#[expect(
-    clippy::match_same_arms,
-    reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-)]
-fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {
-    use fpgamap::decode_menu::Protocol as P;
-    let p = fpgamap::decode_menu::protocol(u.decode());
-    let can = p == P::Can;
-    let data = matches!(p, P::Can | P::Uart | P::I2c);
-    let mut out = [Item::Empty, Item::Empty, Item::Empty, Item::Next];
+/// The four slots of `page` of `def` as the bar shows and the F keys act: what `shown_item` gives,
+/// re-packed from F1 with no empty F key between two items; the page switch stays on F4.
+pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
+    let src = &def.pages[page as usize];
+    if def.id == MenuId::SaveGen {
+        return *src; // its items stay on F3 / F4, where the scope's Save menu has File
+    }
+    let mut out = [Item::Empty; 4];
     let mut n = 0;
-    for &item in &TRIG_SERIAL.pages[page as usize][..3] {
-        let item = match item {
-            Item::Choice { setting: Setting::TriggerIdExt, .. } if p == P::I2c => TRIG_RW,
-            i => i,
-        };
-        let shown = match item {
-            Item::Choice { setting, .. } => match setting {
-                Setting::TriggerIdExt => can,
-                Setting::TriggerDataOn => data,
-                Setting::TriggerDigit3
-                | Setting::TriggerDigit4
-                | Setting::TriggerDigit5
-                | Setting::TriggerDigit6
-                | Setting::TriggerDigit7 => can && u.get(Setting::TriggerIdExt) == 1,
-                Setting::TriggerDataHi => can,
-                Setting::TriggerByteHi | Setting::TriggerByteLo => {
-                    data && u.get(Setting::TriggerDataOn) == 1
-                }
-                _ => true,
-            },
-            Item::Empty => false,
-            _ => true,
-        };
-        if shown {
+    for item in src {
+        if *item == Item::Next {
+            out[3] = Item::Next;
+            continue;
+        }
+        let item = shown_item(item, u);
+        if item != Item::Empty {
             out[n] = item;
             n += 1;
         }
@@ -1507,8 +1493,8 @@ fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {
     out
 }
 
-/// Whether `page` of `def` has an item to show in the user's state: the slots before the page switch, after
-/// `visible` and `shown_page_for` (the serial page outside Mode Serial).
+/// Whether `page` of `def` has an item to show in the user's state: the slots before the page
+/// switch, after `shown_page_for`.
 pub fn page_reachable(def: &MenuDef, page: u8, u: &UserSettings) -> bool {
     shown_page_for(def, page, u)[..3].iter().any(|i| *i != Item::Empty)
 }
@@ -1534,22 +1520,22 @@ pub fn page_pos(def: &MenuDef, page: u8, u: &UserSettings) -> (u8, u8) {
     (count, pos)
 }
 
-/// The label of a (count, position) of `page_pos`.
-pub(super) const fn label_of(count_pos: (u8, u8)) -> &'static str {
-    match count_pos {
-        (5, 0) => "1/5",
-        (5, 1) => "2/5",
-        (5, 2) => "3/5",
-        (5, 3) => "4/5",
-        (5, _) => "5/5",
-        (4, 0) => "1/4",
-        (4, 1) => "2/4",
-        (4, 2) => "3/4",
-        (4, _) => "4/4",
-        (3, 0) => "1/3",
-        (3, 1) => "2/3",
-        (3, _) => "3/3",
-        (_, 0) => "1/2",
-        _ => "2/2",
+/// "p/n" for every n up to `PAGES_MAX`, one row of `PAGES_MAX` labels per n.
+static PAGE_LABELS: [[u8; 3]; PAGES_MAX * PAGES_MAX] = {
+    let mut t = [*b"0/0"; PAGES_MAX * PAGES_MAX];
+    let mut i = 0;
+    while i < t.len() {
+        t[i][0] = b'1' + (i % PAGES_MAX) as u8;
+        t[i][2] = b'1' + (i / PAGES_MAX) as u8;
+        i += 1;
     }
+    t
+};
+
+/// The label of a (count, position) of `page_pos`.
+pub(super) fn label_of((count, pos): (u8, u8)) -> &'static str {
+    let count = usize::from(count).clamp(1, PAGES_MAX);
+    let pos = usize::from(pos).min(count - 1);
+    // ASCII by construction
+    core::str::from_utf8(&PAGE_LABELS[(count - 1) * PAGES_MAX + pos]).unwrap_or("")
 }

@@ -13,6 +13,7 @@ settings = { path = "../settings" }
 ui = { path = "../ui" }
 
 [dev-dependencies]
+ui = { path = "../ui", features = ["test-support"] }
 scpi = { path = "../scpi", features = ["test-support"] }
 fat = { path = "../fat" }
 fpga-model = { path = "../fpga-model" }

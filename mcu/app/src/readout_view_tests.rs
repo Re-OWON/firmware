@@ -4,6 +4,7 @@ use fpgamap::{
     measure::StatsRaw,
     spans::{EMPTY, SPAN_COLS},
 };
+use ui::menu::Setting;
 
 fn levels(n: u32) -> LevelResult {
     LevelResult {

@@ -8,16 +8,16 @@ use fpgamap::fft::Source;
 use fpgamap::focus::Focus;
 use fpgamap::regs::addr::SEQUENCE;
 use ui::cursor::Cursors;
-use ui::menu::{Act, Setting};
+use ui::menu::{Act, KeyResult, Setting};
 
 const REDRAW: AfterMenu = AfterMenu { redraw: true, did: KeyDid::Nothing };
 const NOTHING: AfterMenu = AfterMenu { redraw: false, did: KeyDid::Nothing };
 
 /// The second stage alone: `key` with the menu's `event`, `repeat` steps into a hold.
-fn after(u: &mut Unit, key: Key, repeat: u16, event: Event) -> AfterMenu {
+fn after(u: &mut Unit, key: Key, repeat: u16, event: impl Into<KeyResult>) -> AfterMenu {
     let press = Press { key, repeat };
     let (e, m, c, n) = (&mut u.engine, &mut u.menu, &mut u.cursors, &mut u.note);
-    u.app.key_after_menu(e, m, c, n, press, event, 1000)
+    u.app.key_after_menu(e, m, c, n, press, event.into(), 1000)
 }
 
 /// A booted unit in `focus`.
@@ -250,9 +250,10 @@ fn a_key_that_only_cancels_a_confirm_panel_redraws_once() {
     u.app.settings.set(Setting::CursorType, 1);
     u.menu.set_focus(Focus::Cursor);
     let press = |u: &mut Unit| {
-        let event = u.app.menu_key(&mut u.menu, Default::default(), Key::Left, 1000);
+        let result = u.app.menu_key(&mut u.menu, Default::default(), Key::Left, 1000);
+        let event = result.event;
         assert_eq!(event, Event::Ignored);
-        after(u, Key::Left, 0, event)
+        after(u, Key::Left, 0, result)
     };
     assert_eq!(press(&mut u), REDRAW);
     assert_eq!(press(&mut u), NOTHING);

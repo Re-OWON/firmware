@@ -35,7 +35,7 @@ pub fn menu_after(
     set(&mut u);
     let mut last = Event::Ignored;
     for (i, k) in keys.iter().enumerate() {
-        last = m.key(&mut u, fft, *k, 10 * i as u32);
+        last = m.key(&mut u, fft, *k, 10 * i as u32).event;
     }
     (m, u, last)
 }
@@ -135,7 +135,7 @@ pub fn scenes() -> Vec<Scene> {
         let mut keys = vec![Measure, F1, F3];
         keys.extend(std::iter::repeat_n(Down, at));
         let (m, u, _) = menu_after(&keys, |_| ());
-        assert!(m.list_open() && u.get(Setting::MeasureType) as usize == at && u.measures() == 0);
+        assert!(m.list_open() && m.type_highlight() as usize == at && u.measures() == 0);
         v.push(scope_scene(
             name,
             &fx,

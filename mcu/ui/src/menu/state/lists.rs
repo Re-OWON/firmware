@@ -44,8 +44,8 @@ impl Menu {
         page: u8,
     ) -> Option<Event> {
         let n = MEASURE_LIST.len() as u8;
-        let at = (u.get(Setting::MeasureType)).min(n - 1);
-        let slot = match (f_slot(key), key) {
+        let at = self.type_at.min(n - 1);
+        let slot = match (key.f_slot(), key) {
             (Some(slot), _) => slot,
             (None, Key::Return) => {
                 self.list_open = false;
@@ -53,7 +53,7 @@ impl Menu {
             }
             (None, Key::Up | Key::Down) => {
                 let next = if key == Key::Down { (at + 1) % n } else { (at + n - 1) % n };
-                u.set(Setting::MeasureType, next);
+                self.type_at = next;
                 return Some(Event::Redraw);
             }
             (None, _) => {
@@ -70,7 +70,7 @@ impl Menu {
         if at as usize == MEASURE_TYPES.len() {
             // Clear all: mask 0 (Measure stays as it is), the highlight wraps to the first type
             u.set_measures(0);
-            u.set(Setting::MeasureType, 0);
+            self.type_at = 0;
             return Some(event);
         }
         let bit = 1 << (at as usize);
@@ -86,7 +86,7 @@ impl Menu {
             self.set_note(Act::MeasureTypes, "Max 6");
             return Some(Event::Redraw);
         }
-        u.set(Setting::MeasureType, (at + 1) % n);
+        self.type_at = (at + 1) % n;
         Some(event)
     }
 

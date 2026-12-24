@@ -276,7 +276,7 @@ fn list_view(m: &Menu, u: &UserSettings, items: &[Item; 4]) -> Option<ListView> 
     }
     items.iter().position(|i| matches!(i, Item::Checklist { .. })).map(|slot| ListView {
         slot: slot as u8,
-        at: (u.get(Setting::MeasureType) as usize).min(MEASURE_LIST.len() - 1) as u8,
+        at: m.type_at.min(MEASURE_LIST.len() as u8 - 1),
         measures: u.measures(),
     })
 }
