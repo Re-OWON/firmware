@@ -870,10 +870,29 @@ pub(crate) mod fixed_file {
     }
 }
 
+/// What `Store::open` found in the two copies of the file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Found {
+    /// The newest valid copy was decoded.
+    Loaded,
+    /// No valid copy and the first 4 bytes of every copy are zero: a file made at this start.
+    Fresh,
+    /// No valid copy; every copy with the magic is of another VERSION or holds more menu values than this build: a planned
+    /// reset after an update, not damage.
+    OtherVersion,
+    /// No valid copy for any other reason (torn, bad CRC, a field out of range, stray bytes).
+    Damaged,
+}
+
+/// A copy with the magic that `check` refuses only because this build does not read its format.
+fn other_format<const M: usize>(b: &Sector) -> bool {
+    u16::from_le_bytes([b[4], b[5]]) != VERSION || stored_m(b) > M
+}
+
 impl Store {
     /// Mount the drive and open SYSTEM/NSETUP.BIN; with `create` (boot, before USB starts only) make SYSTEM and the
     /// file when absent (both copies zeroed = invalid, so stale clusters never load). The newest
-    /// valid content is decoded into `out` (true; false = no valid copy, `out` untouched = the caller's defaults).
+    /// valid content is decoded into `out` (`Found::Loaded`; any other result = no valid copy, `out` keeps the caller's settings).
     /// On Err `out` may already hold a valid record read before the error. `master` = `master_crc` of this unit: a stored
     /// self-cal measured against another master loads as no correction (`get_cal`), and every save binds the block to it.
     pub fn open<D: Disk, const M: usize>(
@@ -882,19 +901,21 @@ impl Store {
         create: bool,
         master: u32,
         out: &mut Saved<M>,
-    ) -> Result<(Store, bool), Error<D::Error>> {
+    ) -> Result<(Store, Found), Error<D::Error>> {
         let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, COPIES, create)?;
         let mut store = Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master };
         let found = store.scan(disk, buf, Some(out))?;
         Ok((store, found))
     }
 
-    /// Read both copies: seq/next/last from the newest valid one (decoded into `out` when given); true = one found.
+    /// Read both copies: seq/next/last from the newest valid one (decoded into `out` when given); `Found::Loaded` = one found.
     /// Nothing valid: seq 0, next = copy A, last None.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    fn scan<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector, mut out: Option<&mut Saved<M>>) -> Result<bool, Error<D::Error>> {
+    fn scan<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector, mut out: Option<&mut Saved<M>>) -> Result<Found, Error<D::Error>> {
         (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
         let mut found = false;
+        // copies per kind, for the result without a valid copy: zero first 4 bytes, magic, magic of another format
+        let (mut zero, mut magic, mut other) = (0u8, 0u8, 0u8);
         // The newest self-cal block by header seq, valid settings or not (another VERSION keeps the
         // calibration), with what that same copy says it was measured on; with no valid record the seq still continues
         // from the highest header so the next save is newest.
@@ -907,7 +928,10 @@ impl Store {
         let defaults = out.as_deref().map_or([0; M], |o| o.current.menu);
         for i in 0..COPIES {
             self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
+            zero += (buf[0..4] == [0; 4]) as u8;
             if buf[0..4] == MAGIC {
+                magic += 1;
+                other += other_format::<M>(buf) as u8;
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 newest(&mut raw, seq, i);
                 newest_cal(&mut cal, seq, buf, self.master);
@@ -941,7 +965,15 @@ impl Store {
             self.seq = seq;
             self.next = (i + 1) % COPIES;
         }
-        Ok(found)
+        Ok(if found {
+            Found::Loaded
+        } else if magic > 0 && magic == other {
+            Found::OtherVersion
+        } else if zero == COPIES as u8 {
+            Found::Fresh
+        } else {
+            Found::Damaged
+        })
     }
 
     /// seq of the newest record on the drive (0 before the first save of a fresh file).
@@ -1026,6 +1058,9 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_found;
 
 #[cfg(test)]
 mod tests_garbage;

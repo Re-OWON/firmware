@@ -107,8 +107,8 @@ fn open_<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<(Store
     let (st, found) = Store::open(disk, buf, create, MASTER, &mut out)?;
     let mut cmp = out;
     cmp.selfcal = None; // the self-cal block loads without a valid settings record too
-    assert!(found || cmp == untouched, "out written without a valid copy");
-    Ok((st, found.then_some(out)))
+    assert!(found == Found::Loaded || cmp == untouched, "out written without a valid copy");
+    Ok((st, (found == Found::Loaded).then_some(out)))
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn selfcal_block_survives_version_change_and_factory() {
     }
     let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (mut st3, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
-    assert!(!found);
+    assert_ne!(found, Found::Loaded);
     assert_eq!((out.current, out.selfcal), (state(99), s2.selfcal));
     assert_eq!(st3.seq(), 3);
     out.current = state(3);
@@ -417,7 +417,7 @@ fn cal_on_is_restored_from_the_copy_of_the_correction() {
     }
     let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (_, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
-    assert!(!found);
+    assert_ne!(found, Found::Loaded);
     assert_eq!((out.current, out.selfcal, out.selfcal_on), (state(99), Some(c), Some(ON)));
 }
 
@@ -556,10 +556,10 @@ fn selfcal_is_bound_to_its_master() {
     let mut img = m.copy_image();
     let mut same = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (_, found) = Store::open(&mut img, &mut buf, false, master, &mut same).unwrap();
-    assert_eq!((found, same.selfcal, same.current), (true, Some(c), s.current));
+    assert_eq!((found == Found::Loaded, same.selfcal, same.current), (true, Some(c), s.current));
     let mut foreign = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (_, found) = Store::open(&mut img, &mut buf, false, other, &mut foreign).unwrap();
-    assert_eq!((found, foreign.selfcal, foreign.current), (true, None, s.current));
+    assert_eq!((found == Found::Loaded, foreign.selfcal, foreign.current), (true, None, s.current));
 }
 
 #[test]
@@ -979,7 +979,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     // the build with M + 3 menu values
     let mut out: Saved<N> = Saved { current: wide(state(0)), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
     let (mut st, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
-    assert!(found);
+    assert_eq!(found, Found::Loaded);
     assert_eq!(out.current, wide(state(1)));
     assert_eq!(out.current.menu[M..], [DEF_V; 3]);
     assert_eq!(st.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 0), Ok(Some(wide(state(11)))));
@@ -990,7 +990,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     next.current.menu[M + 1] = 5;
     assert_eq!(st.save(&mut m, &mut buf, &DEFN, &next, &SlotOp::Keep), Ok(true));
     let (mut st2, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
-    assert!(found);
+    assert_eq!(found, Found::Loaded);
     assert_eq!(out.current, next.current);
     assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 0), Ok(Some(wide(state(11)))));
     assert_eq!(st2.load_slot::<_, N>(&mut m, &mut buf, &DEFN, 7), Ok(Some(wide(state(12)))));
@@ -999,7 +999,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     // other copy, the record of the first two saves
     let mut old = saved(0);
     let (st_old, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut old).unwrap();
-    assert!(found && st_old.seq() < st2.seq());
+    assert!(found == Found::Loaded && st_old.seq() < st2.seq());
     assert_eq!(old.current, state(1));
     // a stored count below the first VERSION 6 count: rejected even with a valid CRC
     let mut b = [0xFFu8; SECTOR];
@@ -1227,7 +1227,7 @@ fn half_gain_block_saved_loaded_and_kept() {
     }
     let mut out = Saved { half_gain: [0; 2], ..saved(99) };
     let (_, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
-    assert!(!found);
+    assert_ne!(found, Found::Loaded);
     assert_eq!(out.half_gain, [16_094, 16_063]);
 
     (s.selfcal, s.selfcal_on) = (Some(scope_core::selfcal::ZERO), Some(ON));

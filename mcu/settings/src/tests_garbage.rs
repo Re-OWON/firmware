@@ -256,7 +256,7 @@ fn settings_store_survives_mutated_copies_on_the_drive() {
         let mut out = Saved { current: State { setup: Setup::default(), menu: DEF, measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None };
         let opened = Store::open(&mut m, &mut buf, false, MASTER, &mut out);
         let Ok((mut st, found)) = opened else { return };
-        if found {
+        if found == Found::Loaded {
             reached.opened += 1;
             in_range(&out.current.setup);
         }
