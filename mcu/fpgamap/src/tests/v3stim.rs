@@ -18,7 +18,7 @@ use super::*;
 )]
 fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     use crate::acq::Depth;
-    use crate::start::{Setup, start};
+    use crate::start::{SegLp, Setup, start};
     use crate::window::Window;
     use std::slice::from_ref;
     let cal = crate::fe::Cal::parse(table).unwrap();
@@ -326,7 +326,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                sels: &[u8],
                rewin: bool|
      -> (&'static str, Vec<String>) {
-        let s = Setup { seg_lp: choice, ..s };
+        let s = Setup { seg_lp: SegLp::of_segments(choice), ..s };
         let (_, mut v) = centre(name, s, fmt, "pass", Hp::Centre, None);
         let tb: u8 = v[0].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
         let s = Setup { tb, ..s };
@@ -435,7 +435,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     };
     let tq = |name: &'static str, s: Setup, sh: u32, binv: bool| -> (&'static str, Vec<String>) {
         use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
-        let s = Setup { sweep: Sweep::Normal, depth: Depth::K4, seg_lp: 2, ..s };
+        let seg_lp = SegLp::of_segments(2);
+        let s = Setup { sweep: Sweep::Normal, depth: Depth::K4, seg_lp, ..s };
         let a = s.acq();
         let r = s.trig().regs();
         let ar = a.regs();
@@ -892,9 +893,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         v
     };
     let ser_setup = |tb: u8| {
-        let q = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
-            .with_serial(crate::serial_rows::SerialValue { id: 0xA7, ..Default::default() }, uart);
-        Setup { tb, depth: Depth::K4, sweep: Sweep::Normal, trig_qual: q, ..base }
+        let v = SerialValue { id: 0xA7, ..Default::default() };
+        serial_trigger(Setup { tb, depth: Depth::K4, ..base }, v, uart)
     };
     // tb: the fastest one with >= 4 samples per bit cell whose pre-trigger part holds more than one
     // table cycle (the
@@ -1045,7 +1045,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let k_hires = hires.acq().regs().sample_div.ilog2();
     let acq_hires = acq_list(hires, &format!("W 23 {:04x}", k_hires << 1));
     let mut lp = k4(falling);
-    lp.set_lp(4);
+    lp.seg_lp.set_lp(4);
     let acq_lowpass = acq_list(dual_tb(lp, &|i| i <= 1), "W 23 0080");
     // row_gen_noise (truth GENNOISE): plain playback of the staircase with noise level 6
     // (gen::mod_hw, mode Off): the
@@ -1091,10 +1091,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let n = cells.len();
         assert!(n.is_power_of_two() && n <= 256, "{name}: {n} cells");
         let two_lines = proto != "can";
-        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, opts);
         let level = if two_lines { 40 } else { 0 };
         let set = |tb: u8| {
-            let s = Setup { tb, trig_qual: qual, sweep: Sweep::Normal, ..k4(base) };
+            let s = serial_trigger(Setup { tb, ..k4(base) }, v, opts);
             Setup { trig_level_px: level - s.ch[usize::from(two_lines)].pos, ..s }
         };
         let s = (0..TIMEBASES as u8)
@@ -1334,6 +1333,21 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         ser_uart2,
         ser_uart2_miss,
     ]
+}
+
+/// `s` with a normal-sweep serial trigger on value `v` of the bus `opts`.
+fn serial_trigger(
+    s: crate::start::Setup,
+    v: crate::acq::SerialValue,
+    opts: crate::decode_menu::DecodeOptions,
+) -> crate::start::Setup {
+    use crate::acq::{TrigKind, TrigQual};
+    crate::start::Setup {
+        sweep: Sweep::Normal,
+        trig_qual: TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(v),
+        trig_decode: crate::decode_menu::PackedOptions::new(opts),
+        ..s
+    }
 }
 
 /// The PEAK lists come from the fw's own start (Setup peak): PEAK row, reload 2 x 250 - 1, and

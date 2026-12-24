@@ -133,7 +133,10 @@ pub struct Screen<'a> {
     /// Hold = Mask running: (failed, tested) for the readout "Mask <failed>/<tested>".
     pub mask: Option<(u32, u32)>,
     /// (source channel of the values, values of its 12 measure kinds)
-    pub meas_values: &'a (usize, [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]),
+    pub meas_values: &'a (
+        fpgamap::measure::Source,
+        [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT],
+    ),
     /// The statistics of the Source's 12 kinds (Show = Stats).
     pub meas_stats: &'a fpgamap::measure::Stats,
     pub power: main_screen::PowerInput,
@@ -597,7 +600,7 @@ pub fn live_input(
     };
     main_screen::LiveInput {
         acq_mode: s.mode,
-        acq_lp: s.lp() != 0,
+        acq_lp: s.seg_lp.lp() != 0,
         ets: if user.ets() { fpgamap::hold::EtsState::Fill } else { fpgamap::hold::EtsState::Off },
         running: run.started && !run.held,
         status: crate::main_screen::Status::of(

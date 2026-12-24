@@ -60,7 +60,7 @@ pub(super) fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
             decode_why: fpgamap::decode_job::Idle::word(acq.decode.idle()),
             show: st.show(),
             measures: st.measures(),
-            measure_source: st.measure_source() as u8,
+            measure_source: st.measure_source().index(),
             counter: st.get(fpgamap::user::Setting::Counter) == 1,
             cursor: [
                 st.get(fpgamap::user::Setting::CursorType),

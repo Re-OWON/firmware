@@ -10,7 +10,8 @@ use crate::text::eng;
 use crate::text::{Text24, write_dec};
 use crate::{Frame, palette};
 use core::fmt::Write as _;
-use fpgamap::measure::{Kind, Value};
+use fpgamap::channel::ChannelId;
+use fpgamap::measure::{Kind, Source, Value};
 use fpgamap::user;
 
 /// At most this many types are chosen (manual: up to 6 shown at the lower left).
@@ -32,8 +33,8 @@ pub(crate) const STAT_SLOT_W: i32 = 77;
 pub struct MeasureView<'a> {
     /// Chosen types, bit k = Kind::ALL[k]; 0 = readout off.
     pub mask: u16,
-    /// Source 0 = CH1, 1 = CH2, `fpgamap::measure::SOURCE_MATH` = Math (green, tagged "Math" at the right).
-    pub ch: usize,
+    /// Math is green, tagged "Math" at the right.
+    pub ch: Source,
     /// The source's last values per type (None = '-': no edges / no complete interval / channel off); None = all '-'.
     pub values: Option<&'a [Option<Value>; Kind::COUNT]>,
     /// Probe factor of the source (`user::PROBE_FACTOR`, tagged `user::AMP` for a current probe = unit A): levels are
@@ -42,15 +43,16 @@ pub struct MeasureView<'a> {
 }
 
 impl MeasureView<'_> {
-    pub const OFF: MeasureView<'static> = MeasureView { mask: 0, ch: 0, values: None, probe: 1 };
+    pub const OFF: MeasureView<'static> =
+        MeasureView { mask: 0, ch: Source::CH1, values: None, probe: 1 };
 }
 
-/// The readout ink of Source `ch`: CH1 yellow, CH2 light blue, Math green (the channel colours stay the channels').
-fn source_colour(ch: usize) -> crate::Code {
-    match ch {
-        0 => palette::CH1,
-        fpgamap::measure::SOURCE_MATH => palette::GREEN,
-        _ => palette::CH2,
+/// The readout ink of Source `source`: CH1 yellow, CH2 light blue, Math green (the channel colours stay the channels').
+fn source_colour(source: Source) -> crate::Code {
+    match source {
+        Source::Channel(ChannelId::Ch1) => palette::CH1,
+        Source::Math => palette::GREEN,
+        Source::Channel(ChannelId::Ch2) => palette::CH2,
     }
 }
 
@@ -65,7 +67,7 @@ const _: () = assert!(panel_cols(2).1 + MATH_TAG_PX <= KEY_AREA.x1 - 2);
 /// when the source is Math.
 fn panel_top(f: &mut Frame, v: &MeasureView, bottom: i32, lines: i32) -> i32 {
     let top = (bottom + 1 - lines * LINE_H).max(KEY_AREA.y0 + 1);
-    if v.ch == fpgamap::measure::SOURCE_MATH {
+    if v.ch == Source::Math {
         text_cell(
             f,
             MATH_TAG,
@@ -469,7 +471,7 @@ mod tests {
         for (mask, name) in
             [(1u16 << 0, "1 type"), (0b11_1111, "6 types"), (1 << 3 | 1 << 8, "2 types")]
         {
-            for ch in [0, 1, fpgamap::measure::SOURCE_MATH] {
+            for ch in [Source::CH1, Source::CH2, Source::Math] {
                 for bottom in [208, 200, 218] {
                     for s in [&st, &empty] {
                         let v = MeasureView { mask, ch, values: Some(&vals), probe: 10 };
@@ -477,7 +479,7 @@ mod tests {
                         let new = crate::tests::image(|b| draw_stats(b, &v, s, bottom));
                         assert!(
                             old.as_bytes() == new.as_bytes(),
-                            "{name} ch {ch} bottom {bottom}: band images differ"
+                            "{name} ch {ch:?} bottom {bottom}: band images differ"
                         );
                         cases += 1;
                     }
@@ -493,7 +495,7 @@ mod tests {
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
         st.push(&a);
-        let view = MeasureView { mask: 0b11_1111, ch: 0, values: Some(&a), probe: 1 };
+        let view = MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: 1 };
         let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208));
         let (r0, r1) = rows_lines(208, STATS_LINES);
         assert_eq!(r1 - r0 + 1, STATS_LINES * LINE_H, "six types x two lines");
@@ -545,7 +547,7 @@ mod tests {
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
         st.push(&a);
-        let view = MeasureView { mask: 0b11_1111, ch: 0, values: Some(&a), probe: 1 };
+        let view = MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: 1 };
         let all = MeasureView { mask: 0xFFF, ..view };
         let panels = [
             (1u8, crate::tests::image(|b| draw(b, &view, 208))),
@@ -573,7 +575,7 @@ mod tests {
     /// channels' panels carry no tag and keep the channel colour.
     #[test]
     fn math_source_is_green_with_a_math_tag() {
-        let math = fpgamap::measure::SOURCE_MATH;
+        let math = Source::Math;
         let st = fpgamap::measure::Stats::new();
         let tag_x = KEY_AREA.x1 - 2 - 6 * MATH_TAG.len() as i32;
         let tag_ink = |f: &crate::Image, y0: i32| {
@@ -602,7 +604,7 @@ mod tests {
                     && !left_ink(&f, palette::CH2),
                 "{name}: green lines"
             );
-            let c = MeasureView { ch: 0, ..v };
+            let c = MeasureView { ch: Source::CH1, ..v };
             let g = crate::tests::image(|b| draw_panel(b, &c));
             assert!(
                 !tag_ink(&g, first_row)
@@ -618,7 +620,7 @@ mod tests {
 
     #[test]
     fn draws_one_line_per_chosen_type_above_bottom() {
-        let v = MeasureView { mask: 1 << 0 | 1 << 5, ch: 1, values: None, probe: 1 };
+        let v = MeasureView { mask: 1 << 0 | 1 << 5, ch: Source::CH2, values: None, probe: 1 };
         let f = crate::tests::image(|b| draw(b, &v, 208));
         let ink = |y0: i32, y1: i32| {
             (y0..=y1).any(|y| {
@@ -628,7 +630,7 @@ mod tests {
         };
         assert!(ink(185, 196) && ink(197, 208), "two lines in CH2 colour ending at row 208");
         assert!(!ink(170, 184) && !ink(209, 219), "nothing outside");
-        let all = MeasureView { mask: 0xFFF, ch: 1, values: None, probe: 1 };
+        let all = MeasureView { mask: 0xFFF, ch: Source::CH2, values: None, probe: 1 };
         let full = crate::tests::image(|b| draw(b, &all, 208));
         let (r0, r1) = rows(208);
         assert!(r1 - r0 + 1 >= SHOWN_MAX as i32 * LINE_H);
@@ -689,7 +691,7 @@ mod tests {
             st.push(&vals);
         }
         let mask = 1 << 0 | 1 << 3 | 1 << 5;
-        let v = MeasureView { mask, ch: 1, values: Some(&vals), probe: 10 };
+        let v = MeasureView { mask, ch: Source::CH2, values: Some(&vals), probe: 10 };
         let h = [
             fnv(&crate::tests::image(|b| draw(b, &v, 200))),
             fnv(&crate::tests::image(|b| draw_stats(b, &v, &st, 200))),

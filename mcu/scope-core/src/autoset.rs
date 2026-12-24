@@ -268,7 +268,7 @@ pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
     let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c));
     ChMeas {
         level: LevelSample {
-            mean_milli_code: u.mean_gnd_milli_code(s, ch),
+            mean_milli_code: u.mean_gnd_milli_code(s, ChannelId::of(ch == 1)),
             p2p: l.pkpk(),
             top: l.top,
             base: l.base,

@@ -6,6 +6,7 @@ use super::{
 };
 use core::fmt::{self, Write};
 use fpgamap::acq::{TB_LABEL, tb_ns};
+use fpgamap::channel::ChannelId;
 use fpgamap::fe::PX_PER_DIV;
 use fpgamap::measure::{self, Value};
 use fpgamap::num::div_round;
@@ -101,7 +102,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         let freq = i
             .meas()
             .and_then(|m| m[c].as_ref())
-            .and_then(|u| measure::value(u, shown, c, measure::Kind::Freq));
+            .and_then(|u| measure::value(u, shown, ChannelId::of(c == 1), measure::Kind::Freq));
         let mhz = match freq {
             Some(Value::MilliHz(mhz)) => mhz.min(i64::MAX as u64) as i64,
             _ => 0,

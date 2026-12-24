@@ -1,6 +1,8 @@
 //! The segment state before the FPGA rows (fw `pass::screen::seg_sync`), beside `SegShown`, which
 //! it fills.
 use super::{Menu, MenuId, SegShown};
+use fpgamap::start::SegLp;
+use fpgamap::user::SEG_CHOICE_MAX;
 
 /// The most segments one record holds; the count and the capacity are clamped to it (`SegShown`
 /// carries both in a u8).
@@ -32,12 +34,13 @@ pub fn seg_plan(
     let page3 = menu.current().is_some_and(|(m, page)| m.id == MenuId::Hor && page == 2);
     let shown = running.unwrap_or(*user);
     let last = menu.segments();
-    if shown.segments() == 0 && !page3 && last.count <= 1 {
+    if shown.seg_lp.segments() == 0 && !page3 && last.count <= 1 {
         return None;
     }
-    let count = if shown.segments() == 0 { 1 } else { shown.acq().segments().min(SEG_CAP) as u8 };
+    let count =
+        if shown.seg_lp.segments() == 0 { 1 } else { shown.acq().segments().min(SEG_CAP) as u8 };
     let max = if page3 {
-        fpgamap::start::Setup { seg_lp: fpgamap::user::SEG_CHOICE_MAX, ..*user }
+        fpgamap::start::Setup { seg_lp: SegLp::of_segments(SEG_CHOICE_MAX), ..*user }
             .acq()
             .segments()
             .min(SEG_CAP) as u8

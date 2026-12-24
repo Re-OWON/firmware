@@ -93,6 +93,7 @@ fn recalled(b: &[u8; SECTOR], slot: usize) -> App {
     let mut u = Unit::boot();
     recall(&mut u, &st);
     assert!(u.app.acq_setup().is_some_and(|a| a.trig_qual == u.app.user().trig_qual));
+    assert!(u.app.acq_setup().is_some_and(|a| a.trig_decode == u.app.user().trig_decode));
     u.app
 }
 
@@ -138,7 +139,7 @@ fn start_and_recall_take_the_serial_trigger_of_the_menu_values() {
     for (app, path) in [(booted(&b), "start"), (recalled(&b, 7), "recall")] {
         let q = app.user().trig_qual;
         assert_eq!(
-            (q.kind, protocol(q.serial_opts())),
+            (q.kind, protocol(app.user().trig_decode.get())),
             (TrigKind::Serial, Protocol::Can),
             "{path}"
         );

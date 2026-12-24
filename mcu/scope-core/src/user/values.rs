@@ -71,6 +71,7 @@ pub(super) fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             holdoff: get(S::TriggerHoldoff),
             serial_word: crate::acq::SerialWord::ZERO, // UserSettings::choices sets it
         },
+        trig_decode: PackedOptions::ZERO, // UserSettings::choices sets it
         xy: get(S::XyMode) == XY_ON,
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: match get(S::Acquisition) {
@@ -206,10 +207,11 @@ pub fn put_choices(s: &mut Setup, c: &AcqChoices) {
     s.sweep = m.sweep;
     s.trig_ac = m.trig_ac;
     s.trig_qual = m.trig_qual;
+    s.trig_decode = m.trig_decode;
     s.xy = m.xy;
     // XY plots the whole record and the FFT view transforms it, both as samples: Sample acquisition
     // Peak and HiRes are Sample for those views too
     s.mode = if m.xy || runtime.fft.is_some() { crate::acq::AcqMode::Sample } else { m.mode };
-    s.set_segments(runtime.segments);
-    s.set_lp(m.lp); // the low-pass sits before every view: XY and FFT keep it
+    s.seg_lp.set_segments(runtime.segments);
+    s.seg_lp.set_lp(m.lp); // the low-pass sits before every view: XY and FFT keep it
 }

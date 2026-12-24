@@ -10,6 +10,7 @@
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
 use fat::Sector;
 use fpgamap::acquire::RecordView;
+use fpgamap::channel::ChannelId;
 use fpgamap::csv::{Csv, RecordExport};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::start::Setup;
@@ -200,7 +201,10 @@ impl CsvIo {
                 .map(|u| measure::milli_code_to_uv(i64::from(u.levels.pkpk()) * 1000, vdiv)),
             // codes count from the screen centre; GND sits at code `pos` (1 px = 1 code, start.rs Y_POS 0).
             mean_uv: meas.map(|u| {
-                measure::milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv)
+                measure::milli_code_to_uv(
+                    i64::from(u.mean_gnd_milli_code(setup, ChannelId::of(ch == 1))),
+                    vdiv,
+                )
             }),
             pos_uv: i64::from(setup.ch[ch].pos) * vdiv as i64 / px as i64,
             probe,

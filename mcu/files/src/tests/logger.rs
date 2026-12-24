@@ -4,6 +4,7 @@ use super::{file, ram};
 use crate::FileResult;
 use crate::logger::{FLUSH_MS, LogSource, Logger, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit, Variant};
+use fpgamap::measure::Source;
 use fpgamap::measure::Value;
 use std::{string::String, vec::Vec};
 
@@ -34,11 +35,11 @@ fn reading(count: u16, exp: u8, unit: Unit, func: Func, range: u8, auto: bool) -
 #[test]
 fn header_names_the_interval_and_the_shown_types_with_units() {
     assert_eq!(
-        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 }, 1).as_str(),
+        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: 1 }, 1).as_str(),
         std::format!("Elapsed s (interval 10 s),Freq (Hz),{PKPK} (V)\r\n")
     );
     assert_eq!(
-        header(LogSource::Scope { mask: 1 << 1 | 1 << 8, ch: 0, probe: 1 }, 0).as_str(),
+        header(LogSource::Scope { mask: 1 << 1 | 1 << 8, ch: Source::CH1, probe: 1 }, 0).as_str(),
         "Elapsed s (interval 1 s),Period (s),Rise (s)\r\n"
     );
     assert_eq!(
@@ -85,7 +86,7 @@ fn scope_row_values_of_every_unit() {
 fn scope_row_of_a_current_probe_is_in_amperes() {
     let amps = 100 | fpgamap::user::AMP;
     assert_eq!(
-        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: amps }, 0).as_str(),
+        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: amps }, 0).as_str(),
         std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (A)\r\n")
     );
     let mut v = [None; fpgamap::measure::Kind::COUNT];
@@ -104,7 +105,11 @@ fn six_types_fit_in_a_row() {
     let slow = [Some(Value::SignedPs(-1_000_000_000_000_000)); fpgamap::measure::Kind::COUNT];
     for skip in 0..11 {
         let mask = 0x3F << skip;
-        assert!(header(LogSource::Scope { mask, ch: 0, probe: 1 }, 2).as_str().ends_with(")\r\n"));
+        assert!(
+            header(LogSource::Scope { mask, ch: Source::CH1, probe: 1 }, 2)
+                .as_str()
+                .ends_with(")\r\n")
+        );
         assert!(scope_row(u32::MAX, mask, Some(&slow), 1, 1).as_str().ends_with("0\r\n"));
     }
 }
@@ -149,7 +154,7 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
 fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let mut d = ram();
     let mut l = Logger::new();
-    let src = LogSource::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 };
+    let src = LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: 1 };
     l.start("LOG1.CSV", 0, src, 100).unwrap();
     let mut v = [None; fpgamap::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(50_000));

@@ -2405,7 +2405,7 @@ fn trigger_serial_page_value_and_refusals() {
     }
     let c = m.user.choices();
     assert_eq!(
-        (c.trig_qual.kind, c.trig_qual.serial(), c.trig_qual.serial_opts()),
+        (c.trig_qual.kind, c.trig_qual.serial(), c.trig_decode.get()),
         (fpgamap::acq::TrigKind::Serial, 0x10A, m.user.decode())
     );
     for (s, v) in [
@@ -2483,13 +2483,9 @@ fn protocol_press_applies_a_serial_trigger() {
         m
     };
     let mut m = on_protocol_item();
-    let before = m.user.choices().trig_qual.serial_opts();
+    let before = m.user.choices().trig_decode.get();
     assert_eq!(m.key(Key::F1, 20), Event::Reapply);
-    assert_ne!(
-        m.user.choices().trig_qual.serial_opts(),
-        before,
-        "the Setup holds the new protocol"
-    );
+    assert_ne!(m.user.choices().trig_decode.get(), before, "the Setup holds the new protocol");
     let mut m = on_protocol_item();
     m.set(Setting::Ch2Switch, 1);
     assert_eq!(m.key(Key::F1, 20), Event::Reapply, "UART -> I2C with one channel");
@@ -3635,7 +3631,7 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     let mut s = fpgamap::start::Setup::default();
     let c = AcqChoices { menu: c, runtime: RuntimeChoices::default() };
     fpgamap::user::put_choices(&mut s, &c);
-    assert_eq!(s.lp(), 3);
+    assert_eq!(s.seg_lp.lp(), 3);
     fpgamap::user::put_choices(
         &mut s,
         &AcqChoices {
@@ -3643,7 +3639,7 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
             runtime: RuntimeChoices { fft: Some(fpgamap::take::FftSize::K8), ..c.runtime },
         },
     );
-    assert_eq!((s.lp(), s.mode), (3, fpgamap::acq::AcqMode::Sample));
+    assert_eq!((s.seg_lp.lp(), s.mode), (3, fpgamap::acq::AcqMode::Sample));
     assert_eq!(s.acq().regs().lp, 3);
     // a saved record: its k loads, clamped to the options
     let mut n = Menu::new();

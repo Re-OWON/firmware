@@ -299,7 +299,7 @@ fn recall_and_default_setting_end_invert_and_segments_off() {
             u.app.settings.set_invert(c, true);
             u.app.user.ch[c].invert = true;
         });
-        assert_eq!((u.app.user.segments(), u.app.settings.seg_choice()), (2, 2));
+        assert_eq!((u.app.user.seg_lp.segments(), u.app.settings.seg_choice()), (2, 2));
         recall(&mut u, &stored);
         let ctx = if default { "Default Setting" } else { "recall" };
         assert_eq!(
@@ -307,7 +307,7 @@ fn recall_and_default_setting_end_invert_and_segments_off() {
             (false, false),
             "{ctx}: Setup"
         );
-        assert_eq!(u.app.user.segments(), 0, "{ctx}: Setup segments");
+        assert_eq!(u.app.user.seg_lp.segments(), 0, "{ctx}: Setup segments");
         assert_eq!((u.app.settings.invert(0), u.app.settings.invert(1)), (0, 0), "{ctx}: menu");
         assert_eq!(u.app.settings.seg_choice(), 0, "{ctx}: menu segments");
         let c = u.app.settings.acq_choices().runtime;

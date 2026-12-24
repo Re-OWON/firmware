@@ -58,13 +58,14 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
             holdoff: 9,
             ..TrigQual::default()
         },
+        trig_decode: crate::decode_menu::PackedOptions::ZERO,
         xy: true,
         mode: crate::start::AcqMode::Peak,
         rec_split: start::RecSplit::some(77),
-        seg_lp: 0,
+        seg_lp: crate::start::SegLp::OFF,
     };
-    user.set_segments(4);
-    user.set_lp(4);
+    user.seg_lp.set_segments(4);
+    user.seg_lp.set_lp(4);
     assert_ne!(user, start::Setup::default());
     assert_eq!(phase::scan_setup(&user), phase::scan_setup(&start::Setup::default()));
     assert_eq!(phase::scan_setup(&start::Setup::default()).bw_limit, [false; 2]);

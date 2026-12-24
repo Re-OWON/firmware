@@ -40,7 +40,7 @@ impl crate::WriteRegs for TrigRegs {
     fn write<B: Bus>(&self, bus: &mut B) {
         let serial = (regs::trig_type::TYPE.get(self.kind)
             == u16::from(crate::serial_rows::TRIG_TYPE_SERIAL))
-        .then(|| crate::serial_rows::trigger_rows(self.serial.opts(), self.serial.value()));
+        .then(|| crate::serial_rows::trigger_rows(self.decode.get(), self.serial.value()));
         let source = serial.map_or(self.source, |r| u16::from(r.source_ch2));
         let ch = usize::from(source == 1);
         bus.set(regs::TRIG_HI_CH[ch], self.hi);
@@ -365,6 +365,7 @@ mod tests {
             relative: false,
             level: 0,
             qual: TrigQual::EDGE,
+            decode: crate::decode_menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -402,6 +403,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
+            decode: crate::decode_menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -431,7 +433,7 @@ mod tests {
         let uart = dm::DEFAULT;
         let sv = |id: u32| crate::serial_rows::SerialValue { id, ..Default::default() };
         let qual =
-            TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(sv(0xA7), uart);
+            TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(sv(0xA7));
         let mut bus = Rec::default();
         Trig {
             source: crate::channel::ChannelId::Ch1,
@@ -440,6 +442,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
+            decode: crate::decode_menu::PackedOptions::new(uart),
         }
         .regs()
         .write(&mut bus);
@@ -452,14 +455,11 @@ mod tests {
         assert!(w.contains(&(0x39, r.period as u16)) && w.contains(&(0x32, 1))); // falling start edge
         assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4); // one lane: one channel's rows
         let i2c = dm::with_protocol(uart, Protocol::I2c);
-        let qual = qual.with_serial(
-            crate::serial_rows::SerialValue {
-                id: 0x28,
-                rw: crate::acq::ReadWrite::Write,
-                ..Default::default()
-            },
-            i2c,
-        );
+        let qual = qual.with_serial_value(crate::serial_rows::SerialValue {
+            id: 0x28,
+            rw: crate::acq::ReadWrite::Write,
+            ..Default::default()
+        });
         let mut bus = Rec::default();
         Trig {
             source: crate::channel::ChannelId::Ch1,
@@ -468,6 +468,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
+            decode: crate::decode_menu::PackedOptions::new(i2c),
         }
         .regs()
         .write(&mut bus);
@@ -486,6 +487,7 @@ mod tests {
             relative: false,
             level: 0,
             qual: TrigQual::EDGE,
+            decode: crate::decode_menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -524,7 +526,7 @@ mod tests {
         }
         let can = dm::with_protocol(dm::DEFAULT, Protocol::Can);
         let v = crate::serial_rows::SerialValue { id: 0x100, ..Default::default() };
-        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, can);
+        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(v);
         let mut bus = Rec::default();
         Trig {
             source: crate::channel::ChannelId::Ch1,
@@ -533,6 +535,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
+            decode: crate::decode_menu::PackedOptions::new(can),
         }
         .regs()
         .write(&mut bus);
@@ -563,6 +566,7 @@ mod tests {
                 relative: false,
                 level: 0,
                 qual,
+                decode: crate::decode_menu::PackedOptions::ZERO,
             }
             .regs()
             .write(&mut bus);

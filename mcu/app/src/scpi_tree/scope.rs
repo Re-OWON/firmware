@@ -8,6 +8,7 @@ use super::{
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use fpgamap::acq::{TIMEBASES, tb_ns};
+use fpgamap::channel::ChannelId;
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::measure::{self, Kind, Value};
 use fpgamap::user;
@@ -160,21 +161,21 @@ pub(super) static HORIZONTAL: [Node<Instrument>; 5] = [
 
 // ---- segmented memory ----
 
-/// The user choices of `:ACQuire:SEGMents`, index = `Setup::segments` (log2 of the count).
+/// The user choices of `:ACQuire:SEGMents`, index = `SegLp::segments` (log2 of the count).
 const SEGMENTS: &[&str] = &["OFF", "2", "4", "8", "16"];
 
 /// `:ACQuire:SEGMents` = the user's choice (runtime only, not in the saved settings); the record's count follows the
 /// rule (`Acq::segments`: the depth and format cap it, deep and roll records ignore it).
 fn seg_choice_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(SEGMENTS[(i.user().segments() as usize).min(SEGMENTS.len() - 1)])?;
+    out.write_str(SEGMENTS[(i.user().seg_lp.segments() as usize).min(SEGMENTS.len() - 1)])?;
     Ok(())
 }
 
 fn seg_choice_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let choice = call.params.choice(SEGMENTS)?;
     call.params.done()?;
-    i.edit_user(|u| u.set_segments(choice as u8))
+    i.edit_user(|u| u.seg_lp.set_segments(choice as u8))
 }
 
 /// `:ACQuire:SEGMents:COUNt?` = the finished segments of the sequence (0 when the record is not segmented).
@@ -419,9 +420,10 @@ pub(super) fn meas_query(
         true => {
             i.meas().and_then(|m| measure::pair_value(m, &setup, [0, 1].map(|c| i.probe(c)), kind))
         }
-        false => {
-            i.meas().and_then(|m| m[c].as_ref()).and_then(|u| measure::value(u, &setup, c, kind))
-        }
+        false => i
+            .meas()
+            .and_then(|m| m[c].as_ref())
+            .and_then(|u| measure::value(u, &setup, ChannelId::of(c == 1), kind)),
     };
     match v {
         Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c) as i64), -6, 4)?,

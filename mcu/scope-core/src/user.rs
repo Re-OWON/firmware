@@ -11,6 +11,7 @@ use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::fft::{MenuItem, MenuOptions, Source};
 use crate::focus::{AcqChoices, MenuChoices, RuntimeChoices};
 use crate::hold::HoldMode;
+use crate::measure;
 use crate::serial_rows::ReadWrite;
 use crate::spans::LaneOwner;
 use crate::start::Setup;
@@ -206,7 +207,7 @@ pub struct UserSettings {
     /// Measure Trend On.
     trend: bool,
     /// The HOR "Segments" choice (0 = Off, n = 2^n segments, at most `SEG_CHOICE_MAX`);
-    /// `Setup::segments` takes it at a record start.
+    /// `SegLp::segments` takes it at a record start.
     segments: u8,
     /// The HOR Hold option.
     hold: HoldMode,
@@ -292,18 +293,19 @@ impl UserSettings {
         self.values[s as usize]
     }
 
-    /// The Measure Source as the readout indexes it: 0 / 1 = CH1 / CH2, 2 (`measure::SOURCE_MATH`) = Math, also
-    /// while the Math item is Off (nothing is measured then: the readout shows '-').
-    pub fn measure_source(&self) -> usize {
-        (self.get(Setting::MeasureSource) as usize).min(crate::measure::SOURCE_MATH)
+    /// The Measure Source; Math also while the Math item is Off (nothing is measured then: the
+    /// readout shows '-').
+    pub fn measure_source(&self) -> measure::Source {
+        ChannelId::from_index(self.get(Setting::MeasureSource) as usize)
+            .map_or(measure::Source::Math, measure::Source::Channel)
     }
 
     /// The probe factor the readout applies to the Source's levels (tagged, `probe_tag`): the channel's menu factor; 1 for Math
     /// (its unit is at the probe tip already, `math_unit`).
     pub fn measure_probe(&self) -> u16 {
         match self.measure_source() {
-            crate::measure::SOURCE_MATH => 1,
-            c => self.probe_tag(c),
+            measure::Source::Math => 1,
+            measure::Source::Channel(ch) => self.probe_tag(ch.index()),
         }
     }
 
@@ -376,7 +378,7 @@ impl UserSettings {
     /// The choices that a Setup from outside the menu carries (`:ACQuire:SEGMents`, `*RST`, a
     /// recall): the next menu apply keeps them.
     pub fn follow_setup(&mut self, s: &Setup) {
-        self.set_seg_choice(s.segments());
+        self.set_seg_choice(s.seg_lp.segments());
         (0..2).for_each(|c| self.set_invert(c, s.ch[c].invert));
     }
 
@@ -721,7 +723,8 @@ impl UserSettings {
                     _ => ReadWrite::Either,
                 },
             };
-            c.trig_qual = c.trig_qual.with_serial(v, decode);
+            c.trig_qual = c.trig_qual.with_serial_value(v);
+            c.trig_decode = PackedOptions::new(decode);
         }
         if self.math() != 0 {
             c.on = crate::chan_math::ch_on_with_math(c.on, true); // `coerce_length` keeps 64K out of the values

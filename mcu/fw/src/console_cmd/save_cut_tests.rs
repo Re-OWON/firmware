@@ -54,7 +54,15 @@ fn a_running_log_is_cut_to_its_rows() {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let probe = h.s.acq.app.settings().measure_probe();
-        h.s.files.log.start("LOG1.CSV", 0, LogSource::Scope { mask: 1, ch: 0, probe }, ms).unwrap();
+        h.s.files
+            .log
+            .start(
+                "LOG1.CSV",
+                0,
+                LogSource::Scope { mask: 1, ch: fpgamap::measure::Source::CH1, probe },
+                ms,
+            )
+            .unwrap();
         h.passes(3);
         assert_eq!(file("LOG1.CSV").unwrap().len(), 256 * 4096, "running: the reserved length");
         end(&mut h, how);

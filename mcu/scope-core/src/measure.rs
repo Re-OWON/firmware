@@ -5,6 +5,7 @@
 //! period is 1 / `Acq::rate_milli_sps`. Amplitudes are ADC codes (1 code = 1 screen pixel) relative
 //! to the screen centre; level values count from the channel's GND marker (`Setup::ch[c].pos`).
 //! The arithmetic is integer with rounding.
+use crate::channel::ChannelId;
 use crate::meas_stream::{LevelResult, SUB, Sums, TimingResult};
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
@@ -116,8 +117,8 @@ impl Update {
     /// mean = the take mean as is (no such bias without edges).
     // Cold (once per measure tick and reader): own section, out of the fast-flash hot patterns (see fw/memory.x).
     #[inline(never)]
-    pub fn mean_gnd_milli_code(&self, setup: &crate::start::Setup, ch: usize) -> i32 {
-        self.mean_milli_code_at(setup.acq().rate_milli_sps(), setup.ch[ch & 1].pos)
+    pub fn mean_gnd_milli_code(&self, setup: &crate::start::Setup, ch: ChannelId) -> i32 {
+        self.mean_milli_code_at(setup.acq().rate_milli_sps(), setup.ch[ch.index()].pos)
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
@@ -239,8 +240,8 @@ pub enum Value {
 /// The value of measurement `k` on channel `ch` from its last update; None = no value ('-' on the screen: no edges,
 /// no complete interval). Levels count from the channel's GND marker (codes are screen-centre relative, the offset DAC
 /// carries the position).
-pub fn value(u: &Update, setup: &crate::start::Setup, ch: usize, k: Kind) -> Option<Value> {
-    let c = ch & 1;
+pub fn value(u: &Update, setup: &crate::start::Setup, ch: ChannelId, k: Kind) -> Option<Value> {
+    let c = ch.index();
     let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[c].range));
     value_scaled(u, setup.acq().rate_milli_sps(), setup.ch[c].pos, Some(vdiv), k)
 }
@@ -261,26 +262,50 @@ pub fn math_value(
     value_scaled(u, setup.acq().rate_milli_sps(), 0, vdiv, k)
 }
 
-/// The readout value of measurement `k` of the Measure Source `source` (0 / 1 = CH1 / CH2, `SOURCE_MATH` = the
-/// Math stream; `u` = that source's update, None = nothing measured: '-' for every kind; `math_unit` = the Math item's
-/// unit, None = the Math item is Off: '-').
+/// The Measure Source: an input channel or the Math stream.
+#[derive(Clone, Copy, Debug, Eq)]
+pub enum Source {
+    Channel(ChannelId),
+    Math,
+}
+
+/// Written out: one compare of the number, where the derived one compares variant and channel in
+/// every hot caller.
+impl PartialEq for Source {
+    fn eq(&self, other: &Source) -> bool {
+        self.index() == other.index()
+    }
+}
+
+impl Source {
+    pub const CH1: Self = Self::Channel(ChannelId::Ch1);
+    pub const CH2: Self = Self::Channel(ChannelId::Ch2);
+
+    /// The number a console line shows for the source, the place of its Source menu option.
+    pub const fn index(self) -> u8 {
+        match self {
+            Self::Channel(ch) => ch as u8,
+            Self::Math => 2,
+        }
+    }
+}
+
+/// The readout value of measurement `k` of the Measure Source `source` (`u` = that source's update,
+/// None = nothing measured: '-' for every kind; `math_unit` = the Math item's unit, None = the Math
+/// item is Off: '-').
 pub fn source_value(
-    source: usize,
+    source: Source,
     u: Option<&Update>,
     setup: &crate::start::Setup,
     math_unit: Option<crate::chan_math::Unit>,
     k: Kind,
 ) -> Option<Value> {
     let u = u?;
-    if source == SOURCE_MATH {
-        math_value(u, setup, math_unit?, k)
-    } else {
-        value(u, setup, source, k)
+    match source {
+        Source::Channel(ch) => value(u, setup, ch, k),
+        Source::Math => math_value(u, setup, math_unit?, k),
     }
 }
-
-/// The Measure Source index of the Math stream (ui Source options CH1, CH2, Math).
-pub const SOURCE_MATH: usize = 2;
 
 /// The value core: ground `pos` (codes), `vdiv_uv` = uV per division (None = no level unit: the level kinds are None).
 fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) -> Option<Value> {
@@ -346,19 +371,19 @@ pub fn pair_value(
 // Cold (console MEAS? only): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn report<W: core::fmt::Write>(
     w: &mut W,
-    ch: usize,
+    ch: ChannelId,
     u: &Update,
     setup: &crate::start::Setup,
     probe: u64,
 ) -> core::fmt::Result {
     let rate = setup.acq().rate_milli_sps();
-    let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[ch & 1].range)) * probe;
+    let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[ch.index()].range)) * probe;
     let opt = |w: &mut W, key: &str, v: Option<u64>| match v {
         Some(v) => write!(w, " {key}={v}"),
         None => write!(w, " {key}=-"),
     };
     let l = &u.levels;
-    write!(w, "MEAS{}", (ch & 1) + 1)?;
+    write!(w, "MEAS{}", ch.index() + 1)?;
     opt(w, "f", u.freq_milli_hz(rate))?;
     opt(w, "T", u.period_ps(rate))?;
     opt(w, "d", u.duty_permille().map(u64::from))?;
@@ -368,7 +393,7 @@ pub fn report<W: core::fmt::Write>(
         // m and r count from the channel's GND marker, as in autoset::ch_meas
         milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv),
         // RMS in milli-codes around the GND marker
-        milli_code_to_uv(i64::from(l.rms_milli(setup.ch[ch & 1].pos)), vdiv),
+        milli_code_to_uv(i64::from(l.rms_milli(setup.ch[ch.index()].pos)), vdiv),
         i32::from(l.top),
         i32::from(l.base),
         i32::from(l.min),
@@ -382,7 +407,7 @@ pub fn report<W: core::fmt::Write>(
         Some(rm) => write!(w, " rm={}", i32::from(rm))?,
         None => write!(w, " rm=-")?,
     }
-    write!(w, " g={}", setup.ch[ch & 1].pos)
+    write!(w, " g={}", setup.ch[ch.index()].pos)
 }
 
 /// A value as one i64 for the statistics: uV at the BNC, ps, mHz (all far below i64::MAX in range).
@@ -439,7 +464,7 @@ pub struct Stats {
     /// The `stamp` the panel redraw follows: latched by `latch_shown` (a 500 ms tick) and by `clear`, so 100 ms pushes
     /// do not redraw the Stats rows each time.
     shown_stamp: u32,
-    key: Option<(crate::start::Setup, u8)>,
+    key: Option<(crate::start::Setup, Source)>,
 }
 
 impl Stats {
@@ -472,9 +497,9 @@ impl Stats {
         self.shown_stamp = self.stamp; // a reset shows at once
     }
 
-    /// Follow the shown measurement: a Setup or Source (channel) different from the last call resets; true = reset.
-    pub fn track(&mut self, setup: &crate::start::Setup, ch: usize) -> bool {
-        let key = Some((*setup, ch.min(2) as u8)); // 2 = the Math source
+    /// Follow the shown measurement: a Setup or Source different from the last call resets; true = reset.
+    pub fn track(&mut self, setup: &crate::start::Setup, source: Source) -> bool {
+        let key = Some((*setup, source));
         if self.key == key {
             return false;
         }
@@ -707,7 +732,7 @@ mod tests {
                     setup.ch[1].pos = pos;
                     for probe in [1, 10] {
                         let mut b = Buf(std::string::String::new());
-                        report(&mut b, 1, &u, &setup, probe).unwrap();
+                        report(&mut b, ChannelId::Ch2, &u, &setup, probe).unwrap();
                         worst = worst.max(b.0.len());
                     }
                 }
@@ -721,18 +746,18 @@ mod tests {
             stats: StatsRaw::default(),
         };
         let mut b = Buf(std::string::String::new());
-        report(&mut b, 0, &flat, &crate::start::Setup::default(), 1).unwrap();
+        report(&mut b, ChannelId::Ch1, &flat, &crate::start::Setup::default(), 1).unwrap();
         assert_eq!(b.0, "MEAS1 f=- T=- d=- m=0 r=0 lv=0/0 mm=0/0 pp=0 n=0 ev=0 tk=0 rm=- g=0");
         // GND marker 1 div below centre, record mean at centre -> m = +1 div (GND-relative).
         let mut s = crate::start::Setup::default();
         s.ch[0].pos = -crate::fe::PX_PER_DIV;
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[0].range as usize]);
         let mut b = Buf(std::string::String::new());
-        report(&mut b, 0, &flat, &s, 1).unwrap();
+        report(&mut b, ChannelId::Ch1, &flat, &s, 1).unwrap();
         assert!(b.0.contains(&std::format!(" m={vdiv} ")), "{}", b.0);
         // menu PROBE 10X -> m at the probe tip = 10 x the BNC value.
         let mut b = Buf(std::string::String::new());
-        report(&mut b, 0, &flat, &s, 10).unwrap();
+        report(&mut b, ChannelId::Ch1, &flat, &s, 10).unwrap();
         assert!(b.0.contains(&std::format!(" m={} ", 10 * vdiv)), "{}", b.0);
     }
 
@@ -760,7 +785,7 @@ mod tests {
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[1].range as usize]);
-        let v = |k| value(&u, &s, 1, k);
+        let v = |k| value(&u, &s, ChannelId::Ch2, k);
         assert_eq!(v(Kind::Freq), Some(Value::MilliHz(rate / 100)));
         assert_eq!(v(Kind::Period), Some(Value::Ps(100 * step_ps)));
         assert_eq!(v(Kind::Amp), Some(Value::Uv(2 * vdiv)));
@@ -788,10 +813,10 @@ mod tests {
         };
         for k in [Kind::Freq, Kind::Period, Kind::Rise, Kind::Fall, Kind::PosWidth, Kind::NegWidth]
         {
-            assert_eq!(value(&flat, &s, 0, k), None, "{k:?}");
+            assert_eq!(value(&flat, &s, ChannelId::Ch1, k), None, "{k:?}");
         }
         assert_eq!(
-            value(&flat, &s, 0, Kind::Rms),
+            value(&flat, &s, ChannelId::Ch1, Kind::Rms),
             Some(Value::Uv(milli_code_to_uv(
                 3000,
                 u64::from(crate::fe::VDIV_UV[s.ch[0].range as usize])
@@ -865,19 +890,22 @@ mod tests {
         assert_eq!(mul(Kind::PosWidth), Some(Value::Ps(40 * step_ps)));
         // the source selector: Math Off (no unit) and no update show '-', a channel source ignores the unit
         let unit = Some(Unit::Uv(vdiv));
-        assert_eq!(source_value(SOURCE_MATH, Some(&u), &s, unit, Kind::PkPk), m(Kind::PkPk));
+        assert_eq!(source_value(Source::Math, Some(&u), &s, unit, Kind::PkPk), m(Kind::PkPk));
         assert_eq!(
-            source_value(SOURCE_MATH, Some(&u), &s, None, Kind::PkPk),
+            source_value(Source::Math, Some(&u), &s, None, Kind::PkPk),
             None,
             "Math item Off"
         );
         assert_eq!(
-            source_value(SOURCE_MATH, Some(&u), &s, None, Kind::Freq),
+            source_value(Source::Math, Some(&u), &s, None, Kind::Freq),
             None,
             "Math item Off: no times either"
         );
-        assert_eq!(source_value(SOURCE_MATH, None, &s, unit, Kind::PkPk), None, "no Math run yet");
-        assert_eq!(source_value(0, Some(&u), &s, None, Kind::Max), value(&u, &s, 0, Kind::Max));
+        assert_eq!(source_value(Source::Math, None, &s, unit, Kind::PkPk), None, "no Math run yet");
+        assert_eq!(
+            source_value(Source::CH1, Some(&u), &s, None, Kind::Max),
+            value(&u, &s, ChannelId::Ch1, Kind::Max)
+        );
     }
 
     /// The update of a clipped square phase-locked to the sample clock (meas-alias-v3 review section 4): 4000 samples
@@ -910,8 +938,9 @@ mod tests {
         s.ch[0].pos = -2;
         assert_eq!(s.acq().rate_milli_sps(), 500_000_000, "500 kSa/s");
         assert_eq!(crate::fe::VDIV_UV[8], 200_000);
-        let mean_uv =
-            |u: &Update| milli_code_to_uv(i64::from(u.mean_gnd_milli_code(&s, 0)), 200_000);
+        let mean_uv = |u: &Update| {
+            milli_code_to_uv(i64::from(u.mean_gnd_milli_code(&s, ChannelId::Ch1)), 200_000)
+        };
 
         // 20 kHz: the bias reproduced unbounded (no running mean), then bounded.
         let raw = phase_locked_square(13, 12, None);
@@ -919,14 +948,14 @@ mod tests {
         assert_eq!(raw.duty_permille(), Some(520));
         assert_eq!(raw.period_ps(s.acq().rate_milli_sps()), Some(50_000_000));
         assert_eq!(raw.levels.pkpk(), 239);
-        assert_eq!(raw.mean_gnd_milli_code(&s, 0), 6280);
+        assert_eq!(raw.mean_gnd_milli_code(&s, ChannelId::Ch1), 6280);
         assert_eq!(mean_uv(&raw), 50_240);
         assert_eq!(run_mean_margin_milli(239, 50_000_000), 90);
         let k20 = phase_locked_square(13, 12, Some(-1));
-        assert_eq!(k20.mean_gnd_milli_code(&s, 0), 2090, "(rm - g + 1) code + margin");
+        assert_eq!(k20.mean_gnd_milli_code(&s, ChannelId::Ch1), 2090, "(rm - g + 1) code + margin");
         assert_eq!(mean_uv(&k20), 16_720);
         assert_eq!(
-            value(&k20, &s, 0, Kind::Mean),
+            value(&k20, &s, ChannelId::Ch1, Kind::Mean),
             Some(Value::Uv(16_720)),
             "the readout uses the same bound"
         );
@@ -934,7 +963,7 @@ mod tests {
         let k4 = phase_locked_square(62, 63, Some(-1));
         assert_eq!(k4.levels.mean_milli(0), -1456);
         assert_eq!(run_mean_margin_milli(239, 250_000_000), 446);
-        assert_eq!(k4.mean_gnd_milli_code(&s, 0), 554);
+        assert_eq!(k4.mean_gnd_milli_code(&s, ChannelId::Ch1), 554);
         assert_eq!(mean_uv(&k4), 4_432);
         // 10 kHz: 25 / 25, the take mean inside the bound.
         let k10 = phase_locked_square(25, 25, Some(-1));
@@ -949,7 +978,7 @@ mod tests {
             StatsRaw::default(),
         )
         .unwrap();
-        assert_eq!(flat.mean_gnd_milli_code(&s, 0), 32_000);
+        assert_eq!(flat.mean_gnd_milli_code(&s, ChannelId::Ch1), 32_000);
         // A 1 s period (2 edges 500 000 steps apart): a margin beyond any code, no overflow, the take mean stays.
         let slow_t = TimingResult {
             rising: 2,
@@ -960,7 +989,7 @@ mod tests {
         let slow = Update { timing: Some(slow_t), ..k20 };
         assert_eq!(slow.period_ps(s.acq().rate_milli_sps()), Some(1_000_000_000_000));
         assert_eq!(run_mean_margin_milli(239, 1_000_000_000_000), 1_780_689);
-        assert_eq!(slow.mean_gnd_milli_code(&s, 0), 6280);
+        assert_eq!(slow.mean_gnd_milli_code(&s, ChannelId::Ch1), 6280);
         assert_eq!(run_mean_margin_milli(255, u64::MAX), 1 << 28, "capped, no overflow");
     }
 
@@ -1084,16 +1113,16 @@ mod tests {
     fn stats_reset_rows() {
         let mut s = Stats::new();
         let setup = crate::start::Setup::default();
-        assert!(s.track(&setup, 0), "first call = new key");
+        assert!(s.track(&setup, Source::CH1), "first call = new key");
         s.push(&vals(Some(5), None));
-        assert!(!s.track(&setup, 0));
+        assert!(!s.track(&setup, Source::CH1));
         assert_eq!(s.kind(0).count, 1, "same setup + source keeps");
-        assert!(s.track(&setup, 1), "Source change resets");
+        assert!(s.track(&setup, Source::CH2), "Source change resets");
         assert_eq!((s.kind(0).count, s.kind(0).cur), (0, None));
         s.push(&vals(Some(5), None));
         let mut other = setup;
         other.trig_source = other.trig_source.other();
-        assert!(s.track(&other, 1), "Setup change resets");
+        assert!(s.track(&other, Source::CH2), "Setup change resets");
         assert_eq!(s.kind(0).count, 0);
         let st = s.stamp();
         s.push(&vals(Some(7), None));
@@ -1190,7 +1219,7 @@ mod tests {
             run_mean: None,
             stats: StatsRaw::default(),
         };
-        let field = |ch: usize, key: &str| -> i64 {
+        let field = |ch: ChannelId, key: &str| -> i64 {
             let mut b = Buf(std::string::String::new());
             report(&mut b, ch, &u, &setup, 1).unwrap();
             let text =
@@ -1200,7 +1229,10 @@ mod tests {
                     .to_owned();
             text.parse().unwrap()
         };
-        assert_eq!((field(0, "m="), field(1, "m=")), (400_000, 800_000));
-        assert_eq!((field(0, "r="), field(1, "r=")), (800_000, 1_600_000));
+        assert_eq!((field(ChannelId::Ch1, "m="), field(ChannelId::Ch2, "m=")), (400_000, 800_000));
+        assert_eq!(
+            (field(ChannelId::Ch1, "r="), field(ChannelId::Ch2, "r=")),
+            (800_000, 1_600_000)
+        );
     }
 }
