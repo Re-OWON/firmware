@@ -251,7 +251,6 @@ dependencies = [
  "settings",
  "usb-device",
  "usbd",
- "usbd-serial",
  "usbd-storage",
 ]
 

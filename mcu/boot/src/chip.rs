@@ -2,7 +2,11 @@
 //! watchdog.
 
 use crate::clock::Clock;
-use boot::{layout, Chip, FlashFault};
+#[cfg(feature = "install")]
+use boot::layout::installer_writable as writable;
+#[cfg(not(feature = "install"))]
+use boot::layout::writable;
+use boot::{Chip, FlashFault};
 use gd32f3::gd32f303 as pac;
 
 /// 500 ms at 120 MHz: far above the page erase maximum (HYPOTHESIS: ~100 ms).
@@ -53,12 +57,12 @@ impl Hardware {
 
 impl Chip for Hardware {
     fn word(&self, address: u32) -> u32 {
-        // SAFETY: callers read the app region and the status page: mapped flash, word aligned.
+        // SAFETY: callers read the internal flash only: mapped, word aligned.
         unsafe { core::ptr::read_volatile(address as *const u32) }
     }
 
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
-        if !layout::writable(page) {
+        if !writable(page) {
             return Err(FlashFault);
         }
         self.kick();
@@ -71,7 +75,7 @@ impl Chip for Hardware {
     }
 
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        if !layout::writable(address) {
+        if !writable(address) {
             return Err(FlashFault);
         }
         self.unlock();

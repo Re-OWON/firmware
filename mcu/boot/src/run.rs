@@ -3,14 +3,20 @@
 use crate::chip::Hardware;
 use crate::clock::{self, Clock};
 use crate::gpio::PortA;
+#[cfg(not(feature = "install"))]
 use crate::ports::PortC;
 use crate::spi_flash::{SpiFlash, SECTOR_SIZE};
-use boot::{update, Source};
+#[cfg(not(feature = "install"))]
+use boot::update;
+use boot::Source;
 use gd32f3::gd32f303 as pac;
 
+#[cfg(not(feature = "install"))]
 /// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset stub.
 const RESCUE_KEY: u32 = 14;
+#[cfg(not(feature = "install"))]
 const CFG_INPUT_PULL: u32 = 0b1000;
+#[cfg(not(feature = "install"))]
 const CFG_INPUT_FLOATING: u32 = 0b0100;
 /// FWDGT: 40 kHz / 256, 3000 counts = 19.2 s, the span the app is built for (HYPOTHESIS: the stock reload value is
 /// not read, only its measured ~19 s).
@@ -60,7 +66,9 @@ fn start_watchdog(fwdgt: &pac::FWDGT) {
     }
 }
 
-fn rescue_key_held(port: &PortC) -> bool {
+#[cfg(not(feature = "install"))]
+fn rescue_key_held(rcu: &pac::RCU, port: &PortC) -> bool {
+    rcu.apb2en.modify(|_, w| w.pcen().set_bit());
     port.set_pins(1 << RESCUE_KEY); // pull-up
     port.set_pin_config(RESCUE_KEY, CFG_INPUT_PULL);
     cortex_m::asm::delay(clock::CYCLES_PER_MS);
@@ -93,20 +101,26 @@ impl PowerKey {
 pub extern "C" fn run() -> ! {
     // SAFETY: the only owner of the peripherals; called once, from the start-up code.
     let (p, mut core) = unsafe { (pac::Peripherals::steal(), cortex_m::Peripherals::steal()) };
+    let mut port_a = PortA::take(p.GPIOA, &p.RCU); // power hold first: the installer has no reset stub
     start_watchdog(&p.FWDGT);
-    let mut port_a = PortA::take(p.GPIOA, &p.RCU);
     let clock = Clock::new(p.FWDGT);
     clock.start_counter(&mut core);
     // Without the crystal the chip stays at 8 MHz: everything works, slower (no USB).
     let _ = clock::setup_120mhz(&p.RCU, &p.PMU);
-    p.RCU.apb2en.modify(|_, w| w.pcen().set_bit());
-    let rescue = rescue_key_held(&PortC::new(p.GPIOC));
     let mut chip = Hardware::new(p.FMC, p.CRC, &p.RCU, clock);
     // SAFETY: borrowed once, here.
     let block = unsafe { &mut *core::ptr::addr_of_mut!(BLOCK) };
 
+    #[cfg(feature = "install")]
+    let flash = {
+        let flash = SpiFlash::new(p.SPI0, &p.RCU, &mut port_a, clock).ok();
+        crate::installer::run(&mut chip, flash.as_ref(), &port_a, clock, block);
+        flash
+    };
+    #[cfg(not(feature = "install"))]
     let mut flash = None;
-    if !(rescue && cfg!(feature = "rescue")) {
+    #[cfg(not(feature = "install"))]
+    if !(rescue_key_held(&p.RCU, &PortC::new(p.GPIOC)) && cfg!(feature = "rescue")) {
         let open = || {
             flash = SpiFlash::new(p.SPI0, &p.RCU, &mut port_a, clock).ok();
             flash.as_ref().map(|flash| Drive { flash, port: &port_a })

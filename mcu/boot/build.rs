@@ -5,6 +5,10 @@ use std::{env, fs, path::{Path, PathBuf}};
 /// The one file outside mcu/ that is part of the image: the reset stub, own source.
 const RESET_STUB: &str = "../../toolchain/flash/blpatch/bl_patch.S";
 
+/// Path of the bootloader image (.bin, variant R) for the feature `install`.
+const PAYLOAD: &str = "REOWON_BOOTLOADER";
+const BOOTLOADER_LENGTH: &str = "LENGTH = 0x5800";
+
 /// Every file-reading macro and `#[path]` of src/ must name an allowed file.
 fn check_inputs(dir: &Path) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -18,13 +22,30 @@ fn check_inputs(dir: &Path) {
             let at = || format!("{}:{}", path.display(), number + 1);
             assert!(!code.contains("include_bytes!") && !code.contains(".incbin"), "{}: binary input", at());
             if code.contains("include_str!") || code.contains("include!") {
-                assert!(code.contains("bl_patch.S\"") && code.contains("toolchain/flash/blpatch/"), "{}: input not on the list", at());
+                let own = code.contains("bl_patch.S\"") && code.contains("toolchain/flash/blpatch/");
+                assert!(own || code.contains("(env!(\"OUT_DIR\"), \"/payload.rs\")"), "{}: input not on the list", at());
             }
             if code.contains("#[path") {
                 assert!(code.contains("\"../../fw/src/"), "{}: module outside mcu/fw/src", at());
             }
         }
     }
+}
+
+/// The bootloader the installer carries, checked and with its CRC-32 (zlib).
+fn write_payload(path: &Path, out: &Path) {
+    println!("cargo:rerun-if-changed={}", path.display());
+    let image = fs::read(path).unwrap();
+    let vector = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap());
+    let end = 0x0800_0000 + image.len() as u32;
+    assert!(image.len() <= 0x5800 && vector(0) == 0x2000_FF00, "{}: not the bootloader image", path.display());
+    assert!(vector(4) % 2 == 1 && (0x0800_0144..end).contains(&vector(4)), "{}: linked at another base", path.display());
+    let crc = !image.iter().fold(u32::MAX, |crc, &byte| {
+        (0..8).fold(crc ^ u32::from(byte), |crc, _| if crc & 1 == 1 { crc >> 1 ^ 0xEDB8_8320 } else { crc >> 1 })
+    });
+    fs::write(out.join("bootloader.bin"), &image).unwrap();
+    let text = format!("pub static IMAGE: [u8; {}] = *include_bytes!(\"bootloader.bin\");\npub const CRC: u32 = {crc:#010x};\n", image.len());
+    fs::write(out.join("payload.rs"), text).unwrap();
 }
 
 fn main() {
@@ -35,15 +56,19 @@ fn main() {
     let stub = fs::read_to_string(RESET_STUB).unwrap();
     assert!(!stub.contains(".incbin") && !stub.contains(".include"), "the reset stub reads another file");
 
-    let feature = |name: &str| env::var_os(name).is_some();
-    let (origin, reset) = match (feature("CARGO_FEATURE_TRIAL"), feature("CARGO_FEATURE_PAYLOAD")) {
-        (false, false) => ("0x08000000", "reset_hold"),
-        (true, false) => ("0x0800C800", "trial_entry"),
-        (false, true) => ("0x08040000", "boot_start"),
-        (true, true) => panic!("trial and payload are two images"),
-    };
-    let script = fs::read_to_string("link.x").unwrap().replace("@ORIGIN@", origin).replace("@RESET@", reset);
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let mut script = fs::read_to_string("link.x").unwrap();
+    let (origin, reset) = if env::var_os("CARGO_FEATURE_INSTALL").is_some() {
+        println!("cargo:rerun-if-env-changed={PAYLOAD}");
+        write_payload(&PathBuf::from(env::var_os(PAYLOAD).unwrap_or_else(|| panic!("feature install needs {PAYLOAD}"))), &out);
+        // room for the payload; the stock bootloader takes much more
+        assert!(script.contains(BOOTLOADER_LENGTH));
+        script = script.replace(BOOTLOADER_LENGTH, "LENGTH = 0x10000");
+        ("0x0800C800", "installer_entry") // STOCK_APP_BASE
+    } else {
+        ("0x08000000", "reset_hold")
+    };
+    let script = script.replace("@ORIGIN@", origin).replace("@RESET@", reset);
     fs::write(out.join("link.x"), script).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
 }

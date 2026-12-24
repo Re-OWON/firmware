@@ -12,13 +12,6 @@ name = "boot"
 name = "hds307s-boot"
 test = false
 
-# The image the trial build flashes and starts (src/payload.rs); links for 0x08040000.
-[[bin]]
-name = "trial-payload"
-path = "src/payload.rs"
-test = false
-required-features = ["payload"]
-
 [dependencies]
 fat = { path = "../fat" }
 settings = { path = "../settings" }   # upgrade_record: the status page read-modify-write, shared with the app
@@ -29,7 +22,6 @@ cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 gd32f3 = { version = "=0.1.0-alpha.1", features = ["gd32f303"] }
 usbd = { path = "../usbd", optional = true }
 usb-device = { version = "0.3.3", optional = true }
-usbd-serial = { version = "0.2.2", optional = true }
 usbd-storage = { version = "3.0.0", features = ["scsi", "bbb"], optional = true }
 
 [dev-dependencies]
@@ -38,8 +30,6 @@ fat = { path = "../fat", features = ["test-support"] }
 [features]
 # Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
 rescue = ["dep:usbd", "dep:usb-device", "dep:usbd-storage"]
-# Unit trial as an app behind the stock bootloader: linked at 0x0800C800, app area at 0x08040000, no reset stub.
-# Built, packed and run by toolchain/flash/boot_own_trial.py.
-trial = []
-# The trial's payload (bin trial-payload only, never together with `trial`).
-payload = ["dep:usbd", "dep:usb-device", "dep:usbd-serial"]
+# The installer: an app of the stock bootloader that carries variant R (its .bin: env REOWON_BOOTLOADER) and puts it in
+# the place of that bootloader. Built and packed as Scope.upp by toolchain/package/installer.py.
+install = ["rescue"]

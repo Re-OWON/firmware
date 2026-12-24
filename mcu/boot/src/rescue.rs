@@ -1,7 +1,8 @@
 //! Rescue mode (variant R): the user drive as USB mass storage, no app needed. The host copies
 //! REOWON.UPP onto it; once the drive has been quiet for a moment and holds a good package that is
-//! new (`update::host_brought_package`), the package is flashed and the unit restarts. The copy
+//! new (`host_brought_package`), the package is flashed and the unit restarts. The copy
 //! itself is the only write to the drive.
+//! In the installer the file is a vendor `Scope.upp`, and the stock bootloader is told to install it.
 
 use crate::chip::Hardware;
 use crate::clock::{Clock, SYSCLK_HZ};
@@ -10,7 +11,14 @@ use crate::msc::Disk;
 use crate::ports::PortB;
 use crate::run::{Drive, PowerKey};
 use crate::spi_flash::{SpiFlash, SECTOR_SIZE};
-use boot::{package, update, ReadOnly};
+use boot::ReadOnly;
+#[cfg(feature = "install")]
+use boot::stock_package::{check, host_brought_package, update};
+#[cfg(not(feature = "install"))]
+use boot::{
+    package::check,
+    update::{host_brought_package, update},
+};
 use gd32f3::gd32f303 as pac;
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd_storage::subclass::scsi::Scsi;
@@ -43,7 +51,7 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
     port_b.set_pin_config(PULL_UP, CFG_OUTPUT_PUSH_PULL_50MHZ);
 
     // Before the host gets the drive: a package left on it is not one the host brings.
-    let mut seen = flash.as_ref().and_then(|flash| package::check(&mut chip, &mut ReadOnly(Drive { flash, port: port_a }), block).ok());
+    let mut seen = flash.as_ref().and_then(|flash| check(&mut chip, &mut ReadOnly(Drive { flash, port: port_a }), block).ok());
 
     let mut transport = [0u8; 512];
     let bus = usbd::UsbBus::new(&USBD);
@@ -88,12 +96,13 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
         }
         let flashed = disk.lend(|block| {
             let mut source = ReadOnly(Drive { flash, port: port_a });
-            if !update::host_brought_package(&mut chip, &mut source, &mut seen, block) {
+            if !host_brought_package(&mut chip, &mut source, &mut seen, block) {
                 return false;
             }
             port_b.set_pins(1 << PULL_UP);
-            // After a failed write the restart finds an app that is not valid and tries the file again.
-            let _ = update::update(&mut chip, &mut source, block);
+            // After a failed write the restart finds an app that is not valid and tries the file again;
+            // the installer starts from the top.
+            let _ = update(&mut chip, &mut source, block);
             true
         });
         match flashed {

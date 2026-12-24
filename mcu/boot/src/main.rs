@@ -1,5 +1,6 @@
 //! Own bootloader, hardware side. Order: reset stub (PA1 power hold, Save-held slot glitch; bl_patch.S) -> start.rs
 //! (vector table, RAM) -> `run`: watchdog, 120 MHz clock, rescue key, app check, update, jump.
+//! Feature `install`: the installer, an app of the stock bootloader; `run` installs instead of starting an app.
 //! The drivers are the app's own source files (`#[path]`), so there is one SPI0, clock, port and mass-storage driver.
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
@@ -13,6 +14,8 @@ mod clock;
 #[path = "../../fw/src/gpio.rs"]
 #[allow(dead_code)]
 mod gpio;
+#[cfg(all(target_os = "none", feature = "install"))]
+mod installer;
 #[cfg(all(target_os = "none", feature = "rescue"))]
 #[path = "../../fw/src/msc.rs"]
 #[allow(dead_code)]

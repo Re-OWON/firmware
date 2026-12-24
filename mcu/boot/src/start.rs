@@ -1,26 +1,24 @@
 //! Vector table, start-up code and the jump to the app. No interrupt is ever enabled here.
 
-#[cfg(not(feature = "payload"))]
+#[cfg(not(feature = "install"))]
 use boot::layout::APP_BASE;
-#[cfg(not(feature = "payload"))]
+#[cfg(not(feature = "install"))]
 use core::arch::asm;
 use core::arch::global_asm;
 
-// The reset stub: assembled unchanged, first code after reset (the trial build is entered by the stock bootloader,
-// whose own stub has run already; the trial payload by the trial build).
-#[cfg(not(any(feature = "trial", feature = "payload")))]
+// The reset stub: assembled unchanged, first code after reset.
+#[cfg(not(feature = "install"))]
 global_asm!(include_str!("../../../toolchain/flash/blpatch/bl_patch.S"), options(raw));
 
-// Trial build only: the core state a reset would have given. The stock bootloader jumps with its 1 ms SysTick interrupt
-// running and PRIMASK 0 (mcu/fw handover.rs `quiesce_bootloader_state`: a pending tick was taken at the app's first `cpsie`);
-// `jump` ends in `cpsie i`, so a tick left pending would end in `fault` instead of the app.
-#[cfg(feature = "trial")]
+// The installer is entered by the stock bootloader, with its 1 ms SysTick interrupt running and PRIMASK 0, or by a reset
+// through the interim page 0. Both get the core state of a reset: a pending interrupt would end in `fault`.
+#[cfg(feature = "install")]
 global_asm!(
     ".section .text,\"ax\"",
-    ".global trial_entry",
-    ".type trial_entry,%function",
+    ".global installer_entry",
+    ".type installer_entry,%function",
     ".thumb_func",
-    "trial_entry:",
+    "installer_entry:",
     "    cpsid i",
     "    movs r1, #0",
     "    ldr r0, =0xE000E010", // SysTick CTRL
@@ -89,7 +87,7 @@ global_asm!(
     run = sym crate::run::run,
 );
 
-#[cfg(not(feature = "payload"))]
+#[cfg(not(feature = "install"))]
 /// Start the app as after a reset: its stack pointer, its reset vector, PRIMASK 0 with nothing pending of ours.
 pub fn jump() -> ! {
     // SAFETY: APP_BASE is flash, always readable and word-aligned.
