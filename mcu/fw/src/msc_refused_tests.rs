@@ -340,9 +340,9 @@ fn assert_only_written(before: &[u8], lba: u32, data: &[u8], written: usize, wha
 }
 
 /// The suspend tests move `BLOCKS` blocks = `ALL` packets; `STOPS` = packets sent or received before the suspend.
-const BLOCKS: usize = 5;
+const BLOCKS: usize = 8;
 const ALL: usize = BLOCKS * PACKETS_PER_BLOCK;
-const STOPS: [usize; 8] = [
+const STOPS: [usize; 9] = [
     0,
     1,
     PACKETS_PER_BLOCK - 1,
@@ -350,6 +350,7 @@ const STOPS: [usize; 8] = [
     PACKETS_PER_BLOCK + 1,
     3 * PACKETS_PER_BLOCK,
     3 * PACKETS_PER_BLOCK + 10,
+    ALL / 2,
     ALL - 1,
 ];
 
