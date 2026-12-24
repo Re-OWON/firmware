@@ -258,3 +258,21 @@ fn ref_save_no_drive_busy_no_wave() {
     assert_eq!(io.poll_save(&busy, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note), Some("No wave"));
     assert_eq!(slot_words(&mut d, 0), None);
 }
+
+/// C27-5: a refused lend at ms = u32::MAX, u32::MAX - 1 and 0 (the stored ms + 1 is 0 / MAX / 1) ends after
+/// LEND_DEADLINE_MS, not at once; the struct stays 4 bytes. (u32::MAX is kept as ms 0: the deadline is 1 ms late.)
+#[test]
+fn the_lend_deadline_holds_at_the_counter_wrap() {
+    use crate::{LendDeadline, NotLent};
+    assert_eq!(core::mem::size_of::<LendDeadline>(), 4);
+    for first in [u32::MAX, u32::MAX - 1, 0, 1, u32::MAX / 2] {
+        let mut dl = LendDeadline::new();
+        let refused = |dl: &mut LendDeadline, ms: u32| dl.settle(Err::<(), _>(NotLent::Busy), ms);
+        assert_eq!(refused(&mut dl, first), Err(false), "first = {first}: not at once");
+        assert_eq!(refused(&mut dl, first.wrapping_add(1)), Err(false), "first = {first}");
+        assert_eq!(refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS - 1)), Err(false), "first = {first}");
+        assert_eq!(refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS + 1)), Err(true), "first = {first}");
+        // the deadline restarted: a new refusal series
+        assert_eq!(refused(&mut dl, first.wrapping_add(LEND_DEADLINE_MS + 2)), Err(false), "first = {first}");
+    }
+}

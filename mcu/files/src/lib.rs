@@ -100,7 +100,9 @@ impl LendDeadline {
             return lent.map_err(|_| false);
         };
         let first = self.refused_since.get_or_insert(core::num::NonZeroU32::new(ms.wrapping_add(1)).unwrap_or(core::num::NonZeroU32::MIN));
-        let overdue = ms.wrapping_sub(first.get().wrapping_sub(1)) >= LEND_DEADLINE_MS;
+        // the one tick ms = u32::MAX is stored as 1 (ms 0): that elapsed reads as "just before the start", not as a deadline
+        let elapsed = ms.wrapping_sub(first.get().wrapping_sub(1));
+        let overdue = (LEND_DEADLINE_MS..=u32::MAX / 2).contains(&elapsed);
         if overdue {
             self.granted();
         }
