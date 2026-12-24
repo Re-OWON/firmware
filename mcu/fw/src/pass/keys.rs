@@ -502,13 +502,15 @@ fn file_act(
             files.csv.request(
                 fpga,
                 crate::readout::get(),
-                number,
-                ch,
-                probe,
-                acq.app.acq_setup().as_ref(),
-                acq.app.meas_last()[ch],
+                &files::csv::Wanted {
+                    number,
+                    ch,
+                    probe,
+                    setup: acq.app.acq_setup().as_ref(),
+                    meas: acq.app.meas_last()[ch],
+                },
+                &acq.acquire.engine.record(),
                 ms,
-                acq.acquire.engine.record(),
             )
         } {
             crate::console_cmd::push_save_line(usb.cdc_tx, &o);
