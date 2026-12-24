@@ -710,7 +710,35 @@ fn dirty_trigger_mean_counts_only_with_ac_trigger() {
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v })), 0); // DC: not drawn
     o.menu.set(menu::Setting::TriggerCoupling, 1);
     let v = view(&o, Page::Scope, Overlay::None);
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v })), ALL_BANDS);
+    // AC: only the bands of the old and the new marker row (mean 3 -> 9 on the trigger source)
+    let moved = Screen { trig_means: [9, 9], ..v };
+    assert_eq!(
+        screen::dirty(&drawn(&v), &drawn(&moved)),
+        main_screen::level_marker_bands(3 + v.shown.trig_level_px)
+            | main_screen::level_marker_bands(9 + v.shown.trig_level_px)
+    );
+}
+
+/// UIB-103: the AC mean moves the level marker only (the one reader of `trig_mean_px`); every
+/// band that renders differently is marked, so the incremental frame equals a full redraw.
+#[test]
+fn dirty_trigger_mean_marks_the_marker_bands_and_covers_every_changed_band() {
+    let mut o = own();
+    o.menu.set(menu::Setting::TriggerCoupling, 1);
+    let v = view(&o, Page::Scope, Overlay::None);
+    let level = v.shown.trig_level_px;
+    let mut seen = 0;
+    for (from, to) in [(3, 9), (9, 3), (-200, 200), (200, 250), (0, 1), (3, 3), (-4, -60)] {
+        let (a, b) = (Screen { trig_means: [from; 2], ..v }, Screen { trig_means: [to; 2], ..v });
+        let (dirty, differ) =
+            assert_dirty_covers(&std::format!("mean {from} -> {to}"), &a, false, &b, false);
+        let want = main_screen::level_marker_bands(from + level)
+            | main_screen::level_marker_bands(to + level);
+        assert_eq!(dirty, if from == to { 0 } else { want }, "mean {from} -> {to}");
+        assert_ne!(dirty, ALL_BANDS, "mean {from} -> {to}");
+        seen |= differ;
+    }
+    assert_ne!(seen, 0, "the marker move must change some band (not a vacuous pass)");
 }
 
 #[test]

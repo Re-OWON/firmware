@@ -1,131 +1,179 @@
 #!/usr/bin/env python3
-"""Font tables of the device: `python3 mcu/ui/faces/fontgen.py --device mcu/ui/faces --out mcu/ui/src/face_tables.rs`
-writes the device tables FACE_S / FACE_M / FACE_XL of the fresh look from that directory ALONE (no system font read, no
-Pillow import): all three = face H1 (own drawing), H1_S.txt / H1_M.txt / H1_XL.txt -> glyphtxt2bdf.py -> H1_S.bdf / H1_M.bdf /
-H1_XL.bdf -> tables. Two runs give byte-identical BDFs and file. A face = one BDF + its code range (DEVICE_FACES).
-Device record = mcu/ui/src/face.rs `Glyph`: per glyph 8 B (advance, dx, dy, w, h, 16-bit bit offset) + the packed 1 bpp bits."""
-import os, subprocess, sys
+"""Font tables of the device: the glyph text files of this directory -> `src/face_tables.rs`.
+
+Regenerate (the one place of the recipe), from the repository root:
+    python3 -I hds307s/mcu/ui/faces/fontgen.py
+The faces are read from this directory alone and the file is written beside `face.rs`; `--faces` and
+`--out` name other places. Two runs give a byte-identical file.
+
+Glyph text format (one file per face, `# ` = hash and space starts a comment line):
+    FACE <name> cap=<n> xh=<n> desc=<n>
+    U+0048 H 8       code point, the character (or a name), advance in pixels
+    .#....#.         one row per pixel row, '#' = ink, '.' = empty; the row width = the advance
+    .#....#. <       a '<' after a row marks the row that sits on the baseline
+    ........         rows after the marked one are below the baseline
+A block ends at the next `U+` line, a blank line or the end of the file; every glyph of a face has
+the same row count and baseline row.
+
+Device record = `src/face.rs` `Glyph`: per glyph 8 B (advance, dx, dy, w, h, 16-bit bit offset) of
+the ink box, and the packed 1 bpp bits (row-major, MSB first) of the ink box.
+"""
+import argparse
+import os
+import sys
+from typing import NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# The product faces: the files of this directory (S/M/XL = face H1, hand-drawn .txt, own drawing).
-
 TEXT = [chr(c) for c in range(0x20, 0x7F)] + ['Ω', 'μ', 'Δ', '±', '°']
-
-
-class Bdf:
-    """A BDF face: glyphs by Unicode codepoint. adv = DWIDTH x, dx = BBX xoff, dy = -(BBX yoff + h), rows = BITMAP hex
-    (MSB left, padded to a byte)."""
-
-    def __init__(self, path):
-        self.size = None
-        self.g = {}
-        self.order = []
-        cur = None
-        for line in open(path).read().splitlines():
-            w = line.split()
-            if not w:
-                continue
-            if w[0] == 'SIZE':
-                self.size = int(w[1])
-            elif w[0] == 'STARTCHAR':
-                cur = {'rows': []}
-            elif cur is not None and w[0] == 'ENCODING':
-                cur['enc'] = int(w[1])
-            elif cur is not None and w[0] == 'DWIDTH':
-                cur['adv'] = int(w[1])
-            elif cur is not None and w[0] == 'BBX':
-                cur['w'], cur['h'], cur['xo'], cur['yo'] = map(int, w[1:5])
-            elif cur is not None and w[0] == 'BITMAP':
-                cur['in'] = True
-            elif w[0] == 'ENDCHAR':
-                if cur['enc'] >= 0:
-                    self.g[cur['enc']] = cur
-                    self.order.append(cur['enc'])
-                cur = None
-            elif cur is not None and cur.get('in'):
-                cur['rows'].append(w[0])
-
-    def glyph(self, ch):
-        g = self.g[ord(ch)]
-        px = []
-        for r in g['rows']:
-            v = int(r, 16)
-            nbits = 4 * len(r)
-            px += [(v >> (nbits - 1 - x)) & 1 for x in range(g['w'])]
-        return g['adv'], g['xo'], -(g['yo'] + g['h']), g['w'], g['h'], px
-
-
-def pack(levels, bpp):
-    out, acc, n = [], 0, 0
-    for v in levels:
-        acc = (acc << bpp) | v
-        n += bpp
-        if n == 8:
-            out.append(acc)
-            acc, n = 0, 0
-    if n:
-        out.append(acc << (8 - n))
-    return out
-
-
-# PRODUCT faces (`--device`): static name, BDF file, charset (None = every glyph of the file, in file order; the order is
-# the order of the bits), dense code range `first..=last` of the face (the rest are `extras`, mcu/ui/src/face.rs `PFont`).
-DEVICE_FACES = [
-    ('FACE_S', 'H1_S.bdf', TEXT, (0x20, 0x7E)),
-    ('FACE_M', 'H1_M.bdf', TEXT, (0x20, 0x7E)),
-    ('FACE_XL', 'H1_XL.bdf', None, (0x2D, 0x39)),
+# The faces: static name, glyph text file, charset (None = every glyph of the file, by code point;
+# the charset order is the order of the bits), dense code range `first..=last` (the rest are the
+# `extras` of `PFont`, src/face.rs).
+FACES = [
+    ('FACE_S', 'H1_S.txt', TEXT, (0x20, 0x7E)),
+    ('FACE_M', 'H1_M.txt', TEXT, (0x20, 0x7E)),
+    ('FACE_XL', 'H1_XL.txt', None, (0x2D, 0x39)),
 ]
+ABSENT = (0, 0, 0, 0, 0, 0)
+
+
+class Glyph(NamedTuple):
+    """The ink box of a glyph: advance, dx = left of the box from the pen, dy = its top from the
+    baseline (negative = above), w, h, rows = h ints of w bits (MSB = leftmost pixel)."""
+    adv: int
+    dx: int
+    dy: int
+    w: int
+    h: int
+    rows: list
+
+
+def parse_txt(path):
+    """A glyph text file -> {code point: Glyph}; exits with `file:line: reason` on a malformed one."""
+    glyphs, cur, shape = {}, None, None
+    with open(path, encoding='utf-8') as f:
+        lines = f.read().splitlines()
+
+    def close():
+        nonlocal cur, shape
+        if cur is None:
+            return
+        cp, adv, rows, ln = cur
+        cur = None
+        base = [i for i, r in enumerate(rows) if r.rstrip().endswith('<')]
+        if len(base) != 1:
+            sys.exit(f"{path}:{ln}: U+{cp:04X} needs exactly one '<' baseline row")
+        grid = [r.rstrip().rstrip('<').rstrip() for r in rows]
+        if shape is None:
+            shape = (len(grid), base[0])
+        if (len(grid), base[0]) != shape:
+            sys.exit(f"{path}:{ln}: U+{cp:04X} has {len(grid)} rows / baseline {base[0]},"
+                     f" the face uses {shape}")
+        for i, r in enumerate(grid):
+            if len(r) != adv or set(r) - set('.#'):
+                sys.exit(f"{path}:{ln}: U+{cp:04X} row {i} '{r}' is not {adv} chars of . #")
+        if cp in glyphs:
+            sys.exit(f"{path}:{ln}: U+{cp:04X} twice")
+        glyphs[cp] = box(adv, grid, base[0])
+
+    for n, line in enumerate(lines, 1):
+        s = line.strip()
+        if s == '#' or (s.startswith('# ') and s != '# <'):
+            continue
+        if not s:
+            close()
+        elif s.startswith('FACE '):
+            continue
+        elif s.startswith('U+'):
+            close()
+            w = s.split()
+            cur = (int(w[0][2:], 16), int(w[2]), [], n)
+        elif cur is None:
+            sys.exit(f'{path}:{n}: row outside a glyph block')
+        else:
+            cur[2].append(s)
+    close()
+    return glyphs
+
+
+def box(adv, grid, base):
+    """The ink box of a glyph drawn as `grid` rows (the '<' marks cut off), `base` = the index of
+    its baseline row (that row is dy -1)."""
+    inked = [(x, y) for y, r in enumerate(grid) for x, c in enumerate(r) if c == '#']
+    if not inked:
+        return Glyph(adv, 0, 0, 0, 0, [])
+    x0, x1 = min(x for x, _ in inked), max(x for x, _ in inked)
+    y0, y1 = min(y for _, y in inked), max(y for _, y in inked)
+    rows = [sum(1 << (x1 - x) for x in range(x0, x1 + 1) if grid[y][x] == '#')
+            for y in range(y0, y1 + 1)]
+    return Glyph(adv, x0, y0 - base - 1, x1 - x0 + 1, y1 - y0 + 1, rows)
+
+
+def pack_bits(rows, w):
+    """The ink rows -> 1 bpp bytes, row-major, MSB first, the last byte padded with zeros."""
+    bits = [(r >> (w - 1 - x)) & 1 for r in rows for x in range(w)]
+    bits += [0] * (-len(bits) % 8)
+    return [int(''.join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8)]
 
 
 def rust_glyph(g):
     adv, dx, dy, w, h, off = g
-    assert (0 < adv < 256 or g == (0, 0, 0, 0, 0, 0)) and -128 <= dx < 128 and -128 <= dy < 128 and w < 256 and h < 256 and off < 65536, g
+    assert (0 < adv < 256 or g == ABSENT) and -128 <= dx < 128 and -128 <= dy < 128
+    assert w < 256 and h < 256 and off < 65536, g
     return f'Glyph {{ adv: {adv}, dx: {dx}, dy: {dy}, w: {w}, h: {h}, off: {off} }}'
 
 
-def device_tables(faces_dir, out_rs):
-    """face.rs tables of DEVICE_FACES from the BDF files of `faces_dir` alone (no Pillow, no system font); deterministic.
-    S, M and XL first regenerate H1_S.bdf / H1_M.bdf / H1_XL.bdf from the hand-drawn H1_S.txt / H1_M.txt / H1_XL.txt of `faces_dir` (glyphtxt2bdf.py)."""
-    for txt in ('H1_S.txt', 'H1_M.txt', 'H1_XL.txt'):
-        subprocess.run([sys.executable, os.path.join(HERE, 'glyphtxt2bdf.py'), os.path.join(faces_dir, txt)], check=True)
-    rs = ['//! GENERATED by mcu/ui/faces/fontgen.py --device mcu/ui/faces --out mcu/ui/src/face_tables.rs',
-          '//! from mcu/ui/faces (do not edit; edit a glyph of H1_S.txt / H1_M.txt / H1_XL.txt there and rerun):',
-          '//! FACE_S / FACE_M / FACE_XL = face H1 (own drawing, licence as the project), the S / M / XL faces',
-          '//! of the fresh look, hand-drawn .txt files via BDF files,',
-          '//! one compact device record `crate::face::Glyph` per glyph, 1 bpp bits packed row-major MSB first. Per face: the dense range',
-          '//! `first..=last` (adv 0 = absent) and the extras by code point; the bits are in the order of the face charset.',
-          'use crate::face::{Glyph, PFont};', '']
-    for name, bdf, chars, (lo, hi) in DEVICE_FACES:
-        font = Bdf(os.path.join(faces_dir, bdf))
-        codes = [ord(c) for c in chars] if chars else list(font.order)
-        bits, rec = [], {}
-        for c in codes:
-            adv, dx, dy, w, h, px = font.glyph(chr(c))
-            rec[c] = (adv, dx, dy, w, h, len(bits))
-            bits += pack(px, 1)
-        dense = [rec.get(c, (0, 0, 0, 0, 0, 0)) for c in range(lo, hi + 1)]
-        extras = [(c, rec[c]) for c in codes if not lo <= c <= hi]
-        cap = -rec[ord('H') if ord('H') in rec else ord('0')][2]
-        rs.append(f'static {name}_BITS: [u8; {len(bits)}] = {bits!r};')
-        rs.append(f'static {name}_GLYPHS: [Glyph; {len(dense)}] = [   // code points {lo:#04x}..={hi:#04x}; adv 0 = absent')
-        rs += [f'    {rust_glyph(g)},' for g in dense]
-        rs.append('];')
-        rs.append(f'static {name}_EXTRAS: [(u16, Glyph); {len(extras)}] = [')
-        rs += [f'    ({c}, {rust_glyph(g)}),' for c, g in extras]
-        rs.append('];')
-        rs.append(f'pub static {name}: PFont = PFont {{ cap: {cap}, first: {lo}, glyphs: &{name}_GLYPHS, extras: &{name}_EXTRAS, bits: &{name}_BITS }};')
-        rs.append('')
-        print(name, bdf, 'glyphs', len(dense), 'extras', len(extras), 'bits', len(bits), 'bytes', len(bits) + 8 * len(dense) + 10 * len(extras))
-    open(out_rs, 'w').write('\n'.join(rs))
+def face_tables(name, glyphs, charset, lo, hi):
+    """The Rust lines of one face: bits, dense records `lo..=hi`, extras, the `PFont`."""
+    codes = [ord(c) for c in charset] if charset else sorted(glyphs)
+    missing = [f'U+{c:04X}' for c in codes if c not in glyphs]
+    if missing:
+        sys.exit(f"{name}: no glyph for {' '.join(missing)}")
+    bits, rec = [], {}
+    for c in codes:
+        g = glyphs[c]
+        rec[c] = (g.adv, g.dx, g.dy, g.w, g.h, len(bits))
+        bits += pack_bits(g.rows, g.w)
+    dense = [rec.get(c, ABSENT) for c in range(lo, hi + 1)]
+    extras = [(c, rec[c]) for c in codes if not lo <= c <= hi]
+    cap = -rec[ord('H') if ord('H') in rec else ord('0')][2]
+    out = [f'static {name}_BITS: [u8; {len(bits)}] = {bits!r};',
+           f'static {name}_GLYPHS: [Glyph; {len(dense)}] = ['
+           f'   // code points {lo:#04x}..={hi:#04x}; adv 0 = absent']
+    out += [f'    {rust_glyph(g)},' for g in dense]
+    out += ['];', f'static {name}_EXTRAS: [(u16, Glyph); {len(extras)}] = [']
+    out += [f'    ({c}, {rust_glyph(g)}),' for c, g in extras]
+    out += ['];',
+            f'pub static {name}: PFont = PFont {{ cap: {cap}, first: {lo}, glyphs: &{name}_GLYPHS,'
+            f' extras: &{name}_EXTRAS, bits: &{name}_BITS }};',
+            '']
+    size = len(bits) + 8 * len(dense) + 10 * len(extras)
+    print(name, 'glyphs', len(dense), 'extras', len(extras), 'bits', len(bits), 'bytes', size)
+    return out
+
+
+HEADER = [
+    '//! GENERATED by mcu/ui/faces/fontgen.py from the glyph text files beside it (do not edit;',
+    '//! edit a glyph of H1_S.txt / H1_M.txt / H1_XL.txt there and rerun, see mcu/ui/faces/README.md):',
+    '//! FACE_S / FACE_M / FACE_XL = the S / M / XL faces of the fresh look, one compact device',
+    '//! record `crate::face::Glyph` per glyph, 1 bpp bits packed row-major MSB first. Per face: the',
+    '//! dense range `first..=last` (adv 0 = absent) and the extras by code point; the bits are in',
+    '//! the order of the face charset.',
+    'use crate::face::{Glyph, PFont};',
+    '',
+]
 
 
 def main():
-    args = sys.argv[1:]
-    opt = lambda k: args[args.index(k) + 1] if k in args else None
-    if opt('--device'):
-        device_tables(opt('--device'), opt('--out') or sys.exit('--device needs --out FILE'))
-        return
-    sys.exit('usage: fontgen.py --device <faces_dir> --out <face_tables.rs>')
+    ap = argparse.ArgumentParser(description='Glyph text files -> the face tables of the ui crate.')
+    ap.add_argument('--faces', default=HERE, help='directory of the H1_*.txt files (default: here)')
+    ap.add_argument('--out', default=os.path.join(HERE, '..', 'src', 'face_tables.rs'),
+                    help='the Rust file to write (default: ../src/face_tables.rs)')
+    args = ap.parse_args()
+    rs = list(HEADER)
+    for name, txt, charset, (lo, hi) in FACES:
+        rs += face_tables(name, parse_txt(os.path.join(args.faces, txt)), charset, lo, hi)
+    with open(args.out, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(rs))
 
 
 if __name__ == '__main__':

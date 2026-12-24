@@ -17,8 +17,36 @@ fn dump(
     dump_lanes(draw, spans, &[EMPTY; SPAN_COLS], progress, refs)
 }
 
-/// The whole dump as the fw sends it (fw console_cmd/screen frame_dump): rows band by band (`draw` once per band), then the
-/// span lines of the two channel lanes and the six `S 3` lines of span lane 2, then the end.
+/// The band renderer and the sink of one dump (the fw side of `send_lines`: console_cmd/screen
+/// `FrameBands`, bands drawn by `draw`, the bytes kept).
+struct Bands {
+    frame: std::boxed::Box<Frame>,
+    draw: fn(&mut Frame),
+    out: Vec<u8>,
+}
+
+impl Dump for Bands {
+    fn band(&mut self, band: usize) -> Option<core::ops::Range<usize>> {
+        if band >= crate::BANDS {
+            return None;
+        }
+        self.frame.begin(band);
+        (self.draw)(&mut self.frame);
+        Some(self.frame.y0()..self.frame.y0() + crate::BAND_ROWS)
+    }
+
+    fn code(&self, x: usize, y: usize) -> u8 {
+        self.frame.get(x, y).value()
+    }
+
+    fn put(&mut self, line: &[u8]) -> bool {
+        self.out.extend_from_slice(line);
+        true
+    }
+}
+
+/// The whole dump as the fw sends it: `send_lines`, the one line sequence both use (rows band by
+/// band, the span lines of the two channel lanes and the six `S 3` lines of span lane 2, the end).
 fn dump_lanes(
     draw: fn(&mut Frame),
     spans: &[[Span; SPAN_COLS]; 2],
@@ -26,39 +54,10 @@ fn dump_lanes(
     progress: Option<u8>,
     refs: u8,
 ) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut f = std::boxed::Box::new(Frame::new());
-    let mut sum = 0u32;
-    let mut buf = [0u8; ROW_MAX];
-    for b in 0..crate::BANDS {
-        f.begin(b);
-        draw(&mut f);
-        for y in f.y0()..f.y0() + crate::BAND_ROWS {
-            let line = row(&|x| f.get(x, y).value(), y, &mut buf);
-            assert_eq!(line, line_sum(&buf));
-            sum = sum.wrapping_add(line);
-            out.extend_from_slice(&buf);
-        }
-    }
-    let mut s = [0u8; SPAN_MAX];
-    for (ch, lane) in spans.iter().enumerate() {
-        for part in 0..SPAN_LINES {
-            let line = lane_line(lane, ch, part, &mut s);
-            assert_eq!(line, line_sum(&s));
-            sum = sum.wrapping_add(line);
-            out.extend_from_slice(&s);
-        }
-    }
-    for part in 0..SPAN_LINES {
-        let line = lane_line(lane2, 2, part, &mut s);
-        assert_eq!(line, line_sum(&s));
-        sum = sum.wrapping_add(line);
-        out.extend_from_slice(&s);
-    }
-    let mut e = [0u8; END_MAX];
-    let n = end_line(&End { rows: HEIGHT as u32, sum, progress, refs, lanes_valid: true }, &mut e);
-    out.extend_from_slice(&e[..n]);
-    out
+    let mut d = Bands { frame: std::boxed::Box::new(Frame::new()), draw, out: Vec::new() };
+    let end = End { rows: 0, sum: 0, progress, refs, lanes_valid: true };
+    send_lines(&mut d, [&spans[0], &spans[1], lane2], end).expect("the sink takes every line");
+    d.out
 }
 
 fn collect(text: &[u8]) -> std::boxed::Box<Collector> {
@@ -328,11 +327,26 @@ fn screen0_fixture() {
         std::fs::write(path, &text).unwrap();
     }
     let have = std::fs::read(path).expect("fixture (FRAME_FIXTURE_WRITE=1 writes it)");
-    assert!(
-        have == text,
-        "fixture differs: {}",
-        String::from_utf8_lossy(&have[..80.min(have.len())])
-    );
+    if have != text {
+        // the first differing line (an F row, an S line or the end line), both sides
+        fn lines(t: &[u8]) -> Vec<&[u8]> {
+            t.split_inclusive(|&c| c == b'\n').collect()
+        }
+        let (a, b) = (lines(&have), lines(&text));
+        let at = a.iter().zip(&b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+        let show = |l: &[&[u8]]| {
+            l.get(at).map_or(String::from("(end of dump)"), |l| {
+                String::from_utf8_lossy(l).trim_end().into()
+            })
+        };
+        panic!(
+            "fixture differs ({} / {} B) at line {at}:\n file: {}\n dump: {}",
+            have.len(),
+            text.len(),
+            show(&a),
+            show(&b)
+        );
+    }
 }
 
 /// Frame-spans (the 15:41 FRAME? failure as a regression test, spans review(d)), form: frame A
