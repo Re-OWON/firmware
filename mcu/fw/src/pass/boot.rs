@@ -18,17 +18,19 @@ use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder};
 use usbd_serial::SerialPort;
 use usbd_storage::subclass::scsi::Scsi;
 
-/// Writes the owner slot `$slot` (a `&'static mut MaybeUninit<$ty>` out of `take_owners()`) field by field, each value
-/// built straight into its slot, and yields `&'static mut $ty`. Optional `placed: [..]` names the fields the caller already
-/// wrote in place (through `slot.as_mut_ptr()`, by an `#[inline(never)]` fn taking the field pointer: a big field value
-/// built in the caller's frame first would cost its size there); the other fields are written here. The never-called
-/// closure destructures `$ty` without `..`, placed fields too: a field left out does not compile.
+/// Writes the owner slot `$slot` (a `&'static mut MaybeUninit<$ty>` out of `take_owners()`) field
+/// by field, each value built straight into its slot, and yields `&'static mut $ty`. Optional
+/// `placed: [field: constructor, ..]`: these fields are written first, in place, each by its
+/// constructor (`place`); a big field value built in the caller's frame would cost its size there.
+/// The never-called closure destructures `$ty` without `..`, placed fields too: a field left out
+/// does not compile.
 /// A `#[cfg(..)]` of a field stands before it here too.
 /// SAFETY (caller): the slot is the unique `&mut` that `take_owners()` hands out once, so it is installed once, and
 /// nothing reads it before this write.
 macro_rules! install {
-    ($slot:expr, $ty:ident { placed: [$($placed:ident),*], $($(#[$cfg:meta])* $field:ident: $value:expr),* $(,)? }) => {{
+    ($slot:expr, $ty:ident { placed: [$($placed:ident: $constructor:expr),*], $($(#[$cfg:meta])* $field:ident: $value:expr),* $(,)? }) => {{
         let owner: *mut $ty = $slot.as_mut_ptr();
+        $( place(addr_of_mut!((*owner).$placed), $constructor); )*
         $( $(#[$cfg])* { addr_of_mut!((*owner).$field).write($value); } )*
         let _all_fields = |v: $ty| { let $ty { $($placed: _,)* $($(#[$cfg])* $field: _),* } = v; };
         &mut *owner
@@ -36,6 +38,22 @@ macro_rules! install {
     ($slot:expr, $ty:ident { $($(#[$cfg:meta])* $field:ident: $value:expr),* $(,)? }) => {
         install!($slot, $ty { placed: [], $($(#[$cfg])* $field: $value),* })
     };
+}
+
+/// Has `constructor` write the field `dst` of an owner slot in place. The `&mut T` it returns is
+/// the proof of the write: safe code gets it for the slot only from `MaybeUninit::write`, and its
+/// lifetime, open to the constructor, rejects any other `T` that is not `'static`. A constructor
+/// that leaves the slot unwritten does not compile. It is `#[inline(never)]`: the value lives in
+/// its frame, not in the caller's.
+///
+/// # Safety
+/// `dst` is valid for writes and aligned, and nothing else refers to it during the call.
+unsafe fn place<T>(
+    dst: *mut T,
+    constructor: impl for<'a> FnOnce(&'a mut MaybeUninit<T>) -> &'a mut T,
+) {
+    // SAFETY: the caller's condition; `MaybeUninit<T>` has the layout of `T` and needs no initialised value.
+    constructor(unsafe { &mut *dst.cast::<MaybeUninit<T>>() });
 }
 
 /// File owner: settings saver, reference waveform file, image and CSV saves (opened by `main` afterwards).
@@ -133,13 +151,14 @@ pub(crate) fn init_usb(
     }
 }
 
-/// Writes the empty readout caches into `dst` (a field of the UI slot): the Stats and the value
+/// Writes the empty readout caches into `slot` (a field of the UI owner): the Stats and the value
 /// array (~0.8 KB, 15 measure kinds) are copied from the constant, not built in `init_ui`'s frame
 /// (the frame limit of the stack-frame budget check).
 #[inline(never)]
-fn new_readout(dst: *mut app::readout_view::ReadoutShown) {
-    // SAFETY: `dst` is the readout field of the UI slot (init_ui), written once, nothing reads it before.
-    unsafe { dst.write(app::readout_view::ReadoutShown::NEW) }
+fn new_readout(
+    slot: &mut MaybeUninit<app::readout_view::ReadoutShown>,
+) -> &mut app::readout_view::ReadoutShown {
+    slot.write(app::readout_view::ReadoutShown::NEW)
 }
 
 /// Screen and key owner: the menu (closed), cursors, timers, the band sweep.
@@ -155,11 +174,10 @@ pub(crate) fn init_ui(
     frame_back.set_text_clock(cortex_m::peripheral::DWT::cycle_count);
     // SAFETY: see install!
     unsafe {
-        new_readout(addr_of_mut!((*slot.as_mut_ptr()).readout));
         let ui = install!(
             slot,
             UiState {
-                placed: [readout],
+                placed: [readout: new_readout],
                 key_events: app::keyrep::Repeater::new(),
                 menu: ui::menu::Menu::new(),
                 act: None,
@@ -205,15 +223,18 @@ fn loaded_settings(
     u
 }
 
-/// Writes the App (saved setup, loaded choices) into `dst`; the settings value and the App
+/// Writes the App (saved setup, loaded choices) into `slot`; the settings value and the App
 /// temporary live in this frame, not in `init_acq`'s (the frame limit of the stack-frame budget
 /// check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn new_app(dst: *mut app::command::App, saver: &settings_io::Saver, ref_io: &mut ref_io::RefIo) {
+fn new_app<'a>(
+    slot: &'a mut MaybeUninit<app::command::App>,
+    saver: &settings_io::Saver,
+    ref_io: &mut ref_io::RefIo,
+) -> &'a mut app::command::App {
     let settings = loaded_settings(saver, ref_io);
-    // SAFETY: `dst` is the App field of the owner slot (init_acq), written once, nothing reads it before.
-    unsafe { dst.write(app::command::App::new(saver.saved.current.setup, settings)) }
+    slot.write(app::command::App::new(saver.saved.current.setup, settings))
 }
 
 /// Applies the menu choices to the App's setup (menu_apply); the choices record lives in this frame, not in `init_acq`'s.
@@ -235,12 +256,11 @@ pub(crate) fn init_acq(
 ) -> &'static mut AcqState {
     // SAFETY: see install!.
     unsafe {
-        // the user's setup (loaded or default); every acquisition start uses it, the saver records it.
-        new_app(addr_of_mut!((*slot.as_mut_ptr()).app), saver, ref_io);
         let acq = install!(
             slot,
             AcqState {
-                placed: [app],
+                // the user's setup (loaded or default); every acquisition start uses it, the saver records it.
+                placed: [app: |app| new_app(app, saver, ref_io)],
                 meas_at: 0,
                 meas_seq: None,
                 acquire: acquire::Acquire::new(clock),
