@@ -40,10 +40,10 @@
 //! outer bounds: Add lo = minA+minB, hi = maxA+maxB; Sub lo = minA-maxB, hi = maxA-minB; Mul lo/hi
 //! = min/max of the four corner products. The scaling + rounding is monotone in a and b, so the
 //! bounds are the codes of the corners.
-//! HYPOTHESIS: a PEAK lane = consecutive pop pairs (2i, 2i+1) of one interval; a unit row with a
-//! pair in another order shows it wrong. The extreme order inside a pair is not known here: each
-//! pair is sorted before combining and emitted as (lo, hi).
-//! Channel rule: Math on forces both channels on (`ch_on_with_math`).
+//! A PEAK lane = consecutive pop pairs (2i, 2i+1) of one interval, (max, min) as the ZIP window
+//! holds them (window.rs); each pair is sorted before combining (so a swinging envelope with the
+//! pair in the other order gives the same result) and emitted as (lo, hi).
+//! Channel rule: Math on forces both channels on (`ch_on_with_math`), also for LPF1 / LPF2.
 
 use crate::fe::{POS_SPAN, PX_PER_DIV};
 use crate::meas_stream::code;
@@ -190,9 +190,9 @@ impl Math {
         let a = i32::from(ca) - self.pos[0];
         let b = i32::from(cb) - self.pos[1];
         let m = match self.op {
-            Op::Add => div_round(a * self.ka + b * self.kb, self.q),
-            Op::Sub => div_round(a * self.ka - b * self.kb, self.q),
-            Op::Mul => div_round(a * b, PX_PER_DIV),
+            Op::Add => self.lin(false).m(a, b),
+            Op::Sub => self.lin(true).m(a, b),
+            Op::Mul => MulK.m(a, b),
             Op::Lpf1 => a,
             Op::Lpf2 => b,
         };
@@ -304,8 +304,8 @@ impl PairStream {
 
     /// Combines lane B's chunk (the same record indices as the staged A chunk) into `out`; returns the codes
     /// written = min(staged, pops, out) (PEAK: rounded down to whole pairs). The staged chunk is consumed.
-    /// The op is chosen once per chunk (`Kernel`), every code bit-identical to `Math::code` /
-    /// `Math::peak` (tests `kernels_match_code_and_peak`).
+    /// The op is chosen once per chunk (`Kernel`), every code equal to `Math::code`, every PEAK
+    /// bound to `Math::code` of the corner pair (test `kernels_match_code_and_peak`).
     #[expect(
         clippy::chunks_exact_to_as_chunks,
         reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
@@ -385,7 +385,8 @@ impl PairStream {
 trait Kernel: Copy {
     /// `Math::code` of one pair.
     fn m(self, a: i32, b: i32) -> i32;
-    /// `Math::peak` of one PEAK pair: (lo, hi) of the sorted lane values (al <= ah, bl <= bh).
+    /// The (lo, hi) outer bounds of one PEAK pair: `m` of the corners of the sorted lane values
+    /// (al <= ah, bl <= bh).
     fn bounds(self, al: i32, ah: i32, bl: i32, bh: i32) -> (i32, i32);
 }
 
@@ -404,8 +405,8 @@ impl Kernel for LinK {
         let n = a * self.ka + b * self.kb;
         if self.q == 1 { n } else { div_round(n, self.q) }
     }
-    /// Add (kb > 0): (lo, lo), (hi, hi); Sub (kb < 0): (lo, hi), (hi, lo) (`Math::peak`; ka, kb
-    /// come from V/div ratios, > 0).
+    /// Add (kb > 0): (lo, lo), (hi, hi); Sub (kb < 0): (lo, hi), (hi, lo) (ka, kb come from V/div
+    /// ratios, > 0).
     #[inline(always)]
     fn bounds(self, al: i32, ah: i32, bl: i32, bh: i32) -> (i32, i32) {
         let (b0, b1) = if self.kb < 0 { (bh, bl) } else { (bl, bh) };
@@ -423,7 +424,8 @@ impl Kernel for MulK {
         div_round(a * b, PX_PER_DIV)
     }
     /// The min / max of the four corner products, then rounded: div_round is non-decreasing in its numerator (d > 0),
-    /// so round(min p) = min round(p) and round(max p) = max round(p) (= `Math::peak`, 2 roundings instead of 4).
+    /// so round(min p) = min round(p) and round(max p) = max round(p) (= `m` of the four corners,
+    /// 2 roundings instead of 4).
     #[inline(always)]
     fn bounds(self, al: i32, ah: i32, bl: i32, bh: i32) -> (i32, i32) {
         let (p0, p1, p2, p3) = (al * bl, al * bh, ah * bl, ah * bh);
@@ -456,7 +458,8 @@ fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) {
     }
 }
 
-/// `Math::peak` per PEAK pair (2i, 2i + 1) of `a` and `b` into out[2i] = lo, out[2i + 1] = hi; even lengths.
+/// `Kernel::bounds` per PEAK pair (2i, 2i + 1) of `a` and `b` into out[2i] = lo, out[2i + 1] = hi;
+/// even lengths.
 #[expect(
     clippy::chunks_exact_to_as_chunks,
     reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
@@ -483,7 +486,8 @@ pub fn ch_on_with_math(ch_on: [bool; 2], math_on: bool) -> [bool; 2] {
     if math_on { [true, true] } else { ch_on }
 }
 
-// LaneOwner (the span lane 1 owner policy) lives with the spans; the old path stays for the importers.
+// LaneOwner (the span lane 1 owner policy) lives with the spans; the old path stays for the importers
+// (hold.rs, start.rs, fpgamap::shadow, ui::menu::state).
 pub use crate::spans::LaneOwner;
 
 /// The Math menu options (CH menu page 2, `Item::Field`, not saved): index 0 = Off, else `op_of(index)`.
