@@ -19,7 +19,7 @@ use core::fmt::{self, Write};
 use fpgamap::selfcal::Fail;
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
-/// area, covers the trigger-time marker while shown (accepted for 3 s). Rows 20..=34 = the LINE frame
+/// area, covers the trigger-time marker while shown (`INFO_MS` / `ERROR_MS`). Rows 20..=34 = the LINE frame
 /// rows 20 and 34 around the FACE_S glyph rows 22..=32 (one PANEL row of air on each side).
 pub const BAND: Area = Area { x0: 0, x1: WIDTH as i32 - 1, y0: 20, y1: 34 };
 pub(crate) const BASELINE: i32 = 30;
@@ -431,7 +431,7 @@ impl Note {
     #[inline(never)]
     pub fn scope_key(&mut self, now_ms: u32, key: Key) {
         debug_assert!(scope_key_refused(key), "{key:?} is no scope key");
-        // slow_str: the bytes stay out of the hot.rodata_fast (fw margin, worker B: a plain literal cost 48 B hot).
+        // slow_str: the bytes stay out of the hot.rodata_fast (a plain literal here costs 48 B of it).
         let text = crate::menu::slow_str!("Scope key - Mode to the scope");
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("{text}"));
     }
