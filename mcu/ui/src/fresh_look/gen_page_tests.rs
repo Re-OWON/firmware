@@ -152,7 +152,8 @@ fn file_preview_draws_the_loaded_table_or_a_note() {
     let (a, b) = (PREVIEW.x0, PREVIEW.x0 + 149);
     assert!(top(a) > top(PREVIEW.x0 + 75) && top(PREVIEW.x0 + 75) > top(b), "the ramp climbs over one period");
     assert!(top(PREVIEW.x0 + 152) > top(PREVIEW.x0 + 225), "and again over the second");
-    assert!(top(a) >= PREVIEW.y1 - 4 && top(b) <= PREVIEW.y0 + 6, "from the bottom to the top of the area");
+    let curve_top = crate::gen_screen::page::CURVE_BOTTOM - crate::gen_screen::page::PREVIEW_H as i32;
+    assert!(top(a) >= crate::gen_screen::page::CURVE_BOTTOM - 4 && top(b) <= curve_top + 6, "from the bottom to the top of the curve rows");
     // a built-in shape ignores the table
     g.take(Some(&Gen::default()));
     let v = view(&g.s, &g.ui);

@@ -743,35 +743,6 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
     out
 }
 
-/// The screen test corpus of plain / held / voltage cursors focused / time cursors / FFT label / FFT + cursors + REF
-/// info lines / REF "missing" line only. Each entry is (name, band hashes).
-pub(crate) fn corpus_hashes() -> std::vec::Vec<(&'static str, [u64; BANDS])> {
-    use fpgamap::fft::Fft;
-    use fpgamap::refwave::Info;
-    let fft = Some(Fft { on: true, size: fpgamap::fft::Size::K8, ..Fft::default() });
-    let peak = Some(((1000u16, 100i16), true));
-    let mut refs = refs::RefShown::new();
-    refs.mask = 0b0101;
-    (refs.info[0], refs.info[2]) = (Some(Info { source: 0, range: 9, tb: 15, probe: 1 }), Some(Info { source: 1, range: 3, tb: 7, probe: 0 }));
-    let mut missing = refs::RefShown::new();
-    missing.not_shown(1, refs::Missing::Empty);
-    let mut out = std::vec::Vec::new();
-    let o = own();
-    out.push(("plain", band_hashes(&view(&o, Page::Scope, Overlay::None), false)));
-    out.push(("held", band_hashes(&view(&o, Page::Scope, Overlay::None), true)));
-    let mut volt = own();
-    volt.menu.set(menu::Setting::CursorType, 1);
-    out.push(("volt cursors focused", band_hashes(&Screen { cursor_focus: true, ..view(&volt, Page::Scope, Overlay::None) }, false)));
-    let mut time = own();
-    time.menu.set(menu::Setting::CursorType, 3);
-    out.push(("time cursors", band_hashes(&view(&time, Page::Scope, Overlay::None), false)));
-    out.push(("fft", band_hashes(&Screen { fft_cfg: fft, fft_peak: peak, ..view(&o, Page::Scope, Overlay::None) }, false)));
-    out.push(("fft + time cursors + refs", band_hashes(&Screen { fft_cfg: fft, fft_peak: peak, refs, ..view(&time, Page::Scope, Overlay::None) }, false)));
-    out.push(("volt cursors + refs", band_hashes(&Screen { refs, ..view(&volt, Page::Scope, Overlay::None) }, false)));
-    out.push(("refs missing only", band_hashes(&Screen { refs: missing, ..view(&o, Page::Scope, Overlay::None) }, false)));
-    out
-}
-
 
 /// Screen rows (inclusive) that can hold a formatted text of `v`: the top and bottom bar texts, the label block (FFT or
 /// Math label, top right) and the FFT range, the cursor readout box (also dodged below the label block), the REF info lines.
@@ -979,8 +950,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 // the pixels the draw really paints: the box fills (most of) the area the test judges, at the top right
                 let img = render(|f| cursor::draw_stacked(f, c, kind, &scale, active, false, last_row));
                 // every row of the area, in every band it spans, is the box: background or text ink, nothing of the blank
-                // frame (stock: each line is as wide as its text; fresh: each line fills the box width)
-                let cells: std::vec::Vec<(usize, usize)> = cursor::readouts(c, kind, &scale).iter().enumerate().flat_map(|(i, l)| {
+                // frame (each line fills the box width)
+                let cells: std::vec::Vec<(usize, usize)> = cursor::readouts(c, kind, &scale).iter().enumerate().flat_map(|(i, _)| {
                     let w = area.x1 - area.x0 + 1;
                     (0..12).flat_map(move |dy| (0..w).map(move |dx| ((area.x0 + dx) as usize, (area.y0 + 12 * i as i32 + dy) as usize)))
                 }).collect();

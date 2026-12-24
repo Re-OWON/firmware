@@ -218,7 +218,7 @@ fn ref_info_lines() {
     let info = Info { source: 0, range: 7, tb: 15, probe: 1 }; // 100 mV/div at the BNC x 10X
     let mut t = ui::text::Text24::new();
     ref_info_line(&mut t, 0, &info).unwrap();
-    // the look's chrome formats: stock "1.00 V" / "500us", fresh "1.00V" / "500μs"
+    // the chrome formats: "1.00V" / "500μs"
     let (one_volt, hundred_volt, micro_tb) =
         ("1.00V", "100V", "500μs");
     assert_eq!(t.as_str(), std::format!("R1 CH1 {one_volt} {micro_tb}"));
@@ -285,7 +285,7 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
     let f = main_frame();
     let m = mock(&f);
     numbered_composite(&m);
-    let (file, s) = run_shot(&m, Some(3)).expect("no failure");
+    let (file, _) = run_shot(&m, Some(3)).expect("no failure");
     if let Ok(path) = std::env::var("SHOT_BMP_OUT") {
         std::fs::write(path, &file).unwrap(); // independent decode check (PIL) by hand
     }
