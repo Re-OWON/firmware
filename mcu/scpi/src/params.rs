@@ -218,7 +218,8 @@ impl<'a> Params<'a> {
     }
 
     /// Required numeric item in one of `units` (e.g. `&["V"]`, `&["S"]`, `&["HZ"]`), the suffix's multiplier applied
-    /// (IEEE 488.2 7.7.3, case-insensitive: EX PE T G MA K M U N P F A; "MHZ" / "MOHM" = mega). No suffix = the base
+    /// (IEEE 488.2 7.7.3, case-insensitive: EX PE T G MA K M U N P F A; "MHZ" / "MOHM" = mega; a bare "A" / "MA" is an
+    /// ampere, refused unless `units` has it). No suffix = the base
     /// unit; a multiplier without a unit is allowed (`1m`); another unit = -131 is folded into -224 (no suffix error
     /// class in the queue table). -104 for another type.
     pub fn scaled(&mut self, units: &[&str]) -> Result<Dec, Error> {
@@ -235,6 +236,10 @@ impl<'a> Params<'a> {
         let prefix = &suffix[..s.len() - unit_len];
         let mega_exception = unit_len > 0 && prefix.eq_ignore_ascii_case("M")
             && (suffix.eq_ignore_ascii_case("MHZ") || suffix.eq_ignore_ascii_case("MOHM"));
+        // `A` / `MA` is the ampere (milliampere): a list without it refuses it rather than read atto / mega
+        if unit_len == 0 && !units.is_empty() && (prefix.eq_ignore_ascii_case("A") || prefix.eq_ignore_ascii_case("MA")) {
+            return Err(Error::ILLEGAL_PARAMETER_VALUE);
+        }
         // power-of-ten exponent of each multiplier
         const MULT: [(&str, i8); 12] = [("EX", 18), ("PE", 15), ("T", 12), ("G", 9), ("MA", 6), ("K", 3),
             ("M", -3), ("U", -6), ("N", -9), ("P", -12), ("F", -15), ("A", -18)];

@@ -2178,3 +2178,20 @@ fn dmm_range_query_is_ascii_and_round_trips() {
     assert_eq!(b.run(":DMM:RANG?"), "");
     assert!(b.err().starts_with("-241"));
 }
+
+/// A unit that is not the channel's is refused: `1A` on a voltage probe is no atto.
+#[test]
+fn channel_scale_refuses_the_other_probe_unit() {
+    let mut b = Bench::new();
+    b.set_menu(Setting::Ch1Probe, 0);
+    b.run(":CH1:SCAL 500mV");
+    b.no_error();
+    let range = b.app.user.ch[0].range;
+    for bad in [":CH1:SCAL 1A", ":CH1:SCAL 1mA"] {
+        b.run(bad);
+        assert_eq!(b.err(), "-224,\"Illegal parameter value\"", "{bad}");
+    }
+    assert_eq!(b.app.user.ch[0].range, range);
+    b.run(":CH1:PROB 10MVA;:CH1:SCAL 100mA");
+    b.no_error();
+}
