@@ -104,6 +104,11 @@ impl Chip for Hardware {
     }
 
     /// Eight words per pass; the time of this loop is the boot-time budget (tests.rs, boot time clause).
+    /// Hand-written because the budget needs it, in the model of that test (computed, not
+    /// measured): 54 cycles per 8 words = 6.75 per word. A one-word loop (ldr 2, rbit 1, str 4
+    /// waiting for the CRC unit, cmp 1, taken branch 3) takes 11 per word: the longest image
+    /// (APP_MAX, 121852 words) then needs 168 ms at the 8 MHz of a failed crystal, above the
+    /// 150 ms bound; this loop needs 103 ms.
     #[inline(never)]
     fn crc_flash(&mut self, address: u32, words: u32) {
         let mut from = address;

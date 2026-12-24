@@ -13,7 +13,8 @@ use settings::update_file::{FILE_NAME, HEADER, Header, HeaderError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
-    /// No readable volume or no such file.
+    /// No update file: no volume the FAT layer mounts (none, unsupported layout, unreadable drive:
+    /// docs/17-dualboot-mcu.md, section Update file) or no such file.
     NoFile,
     Read,
     /// Not an update file (the original firmware's container is none), a newer version, or a

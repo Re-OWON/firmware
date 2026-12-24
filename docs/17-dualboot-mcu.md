@@ -58,6 +58,10 @@ All CRCs are the zlib one. Magic and version stay in place in every later versio
 erase and each with its own reason: another magic (also the original update file), a newer version, a damaged
 header, another load address than the app base, an app length that does not fit, a file that is too short or too long, a
 wrong app CRC, a stack pointer or reset vector outside the RAM or the app. It never reads the FPGA part.
+The file is looked up on the user drive `1:`, a FAT12 volume with 4096-byte sectors (`mcu/fat/src/lib.rs`): the
+partition 0 of the device's layout, or a boot sector at address 0 (a PC format without partition table). Any mount
+failure (no volume, another layout, a read error) is reported as "no update file", one reason for all three. A
+format the bootloader reads: `mkfs.fat -C -F 12 -S 4096 -s 1 -f 1 -r 512 <image> 8000` (the layout of the fat tests).
 The CRCs only catch a damaged file: a package carries no signature, and the bootloader installs any file that
 passes the checks above.
 

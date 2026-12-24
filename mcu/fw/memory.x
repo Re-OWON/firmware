@@ -1,7 +1,7 @@
 /* GD32F303 (512 KB flash / 64 KB SRAM) behind the own bootloader mcu/boot (docs/17 flash layout):
    0x08000000 up to the FLASH origin below: bootloader (never written by us)
    FLASH below = app region: the bootloader erases only pages of this range and writes the app at its origin; this FLASH line is the ONLY place the
-   app base is set (flashmap.py reads it; handover.rs takes the linker symbol __vector_table; flashmap_test.py fails on any other spelling)
+   app base is set (flashmap.py and boot/build.rs read it; handover.rs takes the linker symbol __vector_table; flashmap_test.py fails on any other spelling)
    FLASH ends 16 B below the status page: 0x0807CFF0-0x0807CFFF = the own bootloader's app record (magic, length, CRC-32; status_page.rs app_record), never linked over
    0x0807D000-0x0807D7FF status page (app record + bootloader parameter block): the app writes only word 2 (updata_flag,
    rescue ARM) by a full-page RMW in status_page.rs (the only FMC writer; the SWD flash script guards the same words)

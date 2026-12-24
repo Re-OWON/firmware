@@ -14,11 +14,9 @@ pub const FLASH_BASE: u32 = 0x0800_0000;
 pub const ORIGINAL_BOOTLOADER_END: u32 = 0x0800_8800;
 /// First address of the app region of the original bootloader; the installer runs here.
 pub const ORIGINAL_APP_BASE: u32 = 0x0800_C800;
-/// First address of the app = first address after the bootloader (chosen from the measured sizes above).
-pub const APP_BASE: u32 = 0x0800_6000;
-/// End of the app region (exclusive); the status page follows, then the identity + calibration
-/// pages (never written by our code; the original app and flasher write them).
-pub const APP_END: u32 = 0x0807_D000;
+// APP_BASE and APP_END: the FLASH line of mcu/fw/memory.x, taken over by build.rs.
+include!(concat!(env!("OUT_DIR"), "/app_region.rs"));
+/// The status page follows the app region.
 pub const STATUS_PAGE: u32 = APP_END;
 /// The app record = the last 16 bytes of the app region: magic, image length, CRC-32, reserved (erased).
 pub const RECORD: u32 = APP_END - 16;
