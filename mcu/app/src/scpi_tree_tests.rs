@@ -14,6 +14,8 @@ use scpi::{Run, Scpi};
 use ui::gen_screen::{Field, Kind};
 use ui::menu::Setting;
 
+mod paged;
+
 struct Bench {
     engine: Scpi<Instrument>,
     i: Instrument,

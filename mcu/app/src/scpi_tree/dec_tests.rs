@@ -1,19 +1,20 @@
-//! Old f64 parameter path against the decimal one over every numeric setter's
-//! accepted grid: exact counts, the half-count midpoints between them (the rounding edges), SI-prefixed forms,
-//! geometric midpoints of the nearest-candidate setters, random 1..19 digit inputs and the f64 range ends. The old
-//! side is the f64 code as it was (`scpi::params` decimal_value / scaled / integer / boolean and the setter
-//! expressions of `scpi_tree::{scope, gen, numfmt}`); the new side is the decimal code the setters now run.
-//! Every difference is classified; an unclassified one fails. `--nocapture` prints the table.
+//! The state every numeric set message leaves, against an independent f64 count of its parameter:
+//! exact counts, the half-count midpoints between them (the rounding edges), SI-prefixed forms,
+//! geometric midpoints of the nearest-candidate setters, random 1..19 digit inputs and the f64 range
+//! ends. The messages run through the engine and the tree; the reference side parses and scales in
+//! f64 and stores its count by the setter of the state. Every difference is classified; an
+//! unclassified one fails. `--nocapture` prints the table.
 
 use super::*;
-use scpi::Params;
+use scpi::test_support::Sink;
+use scpi::{Params, Run, Scpi};
 use std::collections::BTreeMap;
 use std::format;
 use std::string::{String, ToString};
 use std::vec::Vec;
 use std::{println, vec};
 
-// ---- the old f64 path, verbatim apart from names ----
+// ---- the f64 reference ----
 
 const POW10: [f64; 23] = [
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
@@ -92,7 +93,7 @@ fn old_decimal_value(s: &[u8]) -> (f64, usize) {
     (if neg { -v } else { v }, i)
 }
 
-/// Old `Params::scaled` (units = None: `number()`, the suffix ignored).
+/// The value of `text` in the base unit (units = None: the suffix ignored).
 fn old_scaled(text: &str, units: Option<&[&str]>) -> Result<f64, Error> {
     let (value, i) = old_decimal_value(text.as_bytes());
     let suffix = text[i..].trim_start();
@@ -162,36 +163,85 @@ fn old_integer(v: f64) -> Result<i64, Error> {
     Ok(i64::from(r as i32))
 }
 
-// ---- the new path ----
+// ---- the setters under test ----
 
-fn new_scaled(text: &str, units: Option<&[&str]>) -> Result<Dec, Error> {
-    let mut p = Params::parse(text.as_bytes())?;
-    match units {
-        Some(u) => p.scaled(u),
-        None => p.number(),
+/// What the setters of this file change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Stored {
+    user: Setup,
+    gen: GenSettings,
+    brightness: u8,
+}
+
+impl Stored {
+    fn of(run: &Remote) -> Stored {
+        let brightness = run.menu()[Setting::Brightness as usize];
+        Stored { user: *run.user(), gen: run.gen(), brightness }
+    }
+
+    /// `change` as the arrows and every remote set apply it: positions and level clamped.
+    fn edit_user(&mut self, change: impl FnOnce(&mut Setup)) {
+        change(&mut self.user);
+        controls::clamp_ranges(&mut self.user, controls::NO_MEANS);
     }
 }
 
-// ---- setters: (name, units (None = number()), old, new), each returning the stored value or the error ----
+/// An instrument that takes `<node> <text>` messages from one start state.
+struct Rig {
+    engine: Scpi<Instrument>,
+    inst: Instrument,
+    app: App,
+}
 
-type Out = Result<i64, i16>;
-type OldFn = fn(f64, u64) -> Out;
-type NewFn = fn(Dec, u64) -> Out;
+impl Rig {
+    fn new(s: &Setter, variant: u64) -> Rig {
+        let mut app = App::new(Setup::default(), user::UserSettings::new());
+        app.user = Setup::default();
+        (s.start)(&mut app, variant as usize);
+        Rig { engine: Scpi::new(&TREE), inst: Instrument::new("v1", "0001"), app }
+    }
+
+    fn message(&mut self, msg: &str) -> (Stored, Vec<u8>) {
+        let facts = Facts::new();
+        let mut out = Sink::new();
+        let mut run = Remote::new(&mut self.inst, &self.app, &facts);
+        let end = self.engine.execute(&mut run, msg.as_bytes(), &mut out);
+        assert_eq!(end, Ok(Run::Complete), "{msg}");
+        let stored = Stored::of(&run);
+        self.inst.clear_pending();
+        (stored, out.0)
+    }
+
+    /// The state after `<node> <text>`, or the error it left.
+    fn set(&mut self, node: &str, text: &str) -> Result<Stored, i16> {
+        let (stored, _) = self.message(&format!("{node} {text}"));
+        let reply = String::from_utf8(self.message(":SYST:ERR?").1).unwrap();
+        match reply.split(',').next().unwrap().parse().unwrap() {
+            0 => Ok(stored),
+            code => Err(code),
+        }
+    }
+}
 
 struct Setter {
-    name: &'static str,
+    /// The set node its messages go to.
+    node: &'static str,
+    /// The units it takes with an SI prefix (None = a plain number).
     units: Option<&'static [&'static str]>,
-    /// Setter variants (probe x range, timebase, ...): the u64 passed to old / new.
+    /// Start states (probe, range, timebase ..): the number passed to `start`, `old` and `grid`.
     variants: Vec<u64>,
-    old: OldFn,
-    new: NewFn,
-    /// Inputs are value x 10^-scale (count grid) or candidates in 10^unit (nearest setters).
+    start: fn(&mut App, usize),
+    /// The f64 count (an index for a nearest setter) of a parameter in the base unit.
+    old: fn(f64, u64) -> Result<i64, Error>,
+    /// That count into the state, by the store the setter ends in.
+    store: fn(&mut Stored, i64),
     grid: Grid,
 }
 
 enum Grid {
-    /// Result = round(value x 10^k) over counts -range..=range.
-    Counts { k: i32, range: i64 },
+    /// count = round(value x num x 10^k / den) with (num, k, den) = `scale(variant)`; inputs are
+    /// value = j x 10^-step for j in -range..=range.
+    Counts { step: i32, range: i64, scale: fn(u64) -> (u64, i32, u64) },
     /// Nearest of candidates (variant -> list) in units of 10^unit.
     Nearest { unit: i32, cands: fn(u64) -> Vec<u64> },
 }
@@ -200,176 +250,228 @@ fn e(err: Error) -> i16 {
     err.code()
 }
 
-const PROBES: [u64; 4] = [1, 10, 100, 1000];
-fn scale_cands(probe: u64) -> Vec<u64> {
-    (RANGE_MIN..=RANGE_MAX).map(|r| u64::from(vdiv_uv(r)) * probe).collect()
+/// Tip V/div in uV of a level variant (probe option x 16 + range) or a scale variant's range.
+fn tip_uv(probe: u64, range: u8) -> u64 {
+    u64::from(vdiv_uv(range)) * u64::from(user::PROBE_FACTOR[probe as usize])
 }
+
+fn level_uv(variant: u64) -> u64 {
+    tip_uv(variant / 16, (variant % 16) as u8)
+}
+
+fn level_variants(probes: core::ops::Range<u64>) -> Vec<u64> {
+    probes.flat_map(|p| (RANGE_MIN..=RANGE_MAX).map(move |r| p * 16 + u64::from(r))).collect()
+}
+
+fn scale_cands(probe: u64) -> Vec<u64> {
+    (RANGE_MIN..=RANGE_MAX).map(|r| tip_uv(probe, r)).collect()
+}
+
 fn tb_cands(_: u64) -> Vec<u64> {
     (0..TIMEBASES).map(tb_ns).collect()
 }
 
-/// `round(v x 10^k)` saturated at +-cap: old f64 then new decimal (gen_set, symmetry, duty, hz/rate/burst/sweep/depth).
-macro_rules! counts {
-    ($name:expr, $units:expr, $k:expr, $cap:expr, $range:expr) => {
+fn old_scale(v: f64, probe: u64) -> Result<i64, Error> {
+    let v = old_positive(v)?;
+    let cands = (RANGE_MIN..=RANGE_MAX).map(|r| (usize::from(r), tip_uv(probe, r) as f64 * 1e-6));
+    Ok(old_nearest(v, cands) as i64)
+}
+
+fn old_level(v: f64, variant: u64) -> Result<i64, Error> {
+    let px = v * 1e6 * f64::from(PX_PER_DIV) / level_uv(variant) as f64;
+    Ok(old_round_f(px.clamp(-1e6, 1e6)))
+}
+
+/// The first probe option of a current probe: its channel takes amperes.
+const AMP: u64 = user::PROBE_AMP_FIRST as u64;
+const PROBES: u64 = user::PROBE_FACTOR.len() as u64;
+
+fn channel_setters() -> Vec<Setter> {
+    let scale = |ch: usize| {
+        let (node, unit, variants): (_, &[&str], _) = match ch {
+            0 => (":CH1:SCALe", &["V"], 0..AMP),
+            _ => (":CH2:SCALe", &["A"], AMP..PROBES),
+        };
         Setter {
-            name: $name,
+            node,
+            units: Some(unit),
+            variants: variants.collect(),
+            start: match ch {
+                0 => |app, p| app.settings.set(Setting::Ch1Probe, p as u8),
+                _ => |app, p| app.settings.set(Setting::Ch2Probe, p as u8),
+            },
+            old: old_scale,
+            store: match ch {
+                0 => |s, r| s.edit_user(|u| u.ch[0].range = r as u8),
+                _ => |s, r| s.edit_user(|u| u.ch[1].range = r as u8),
+            },
+            grid: Grid::Nearest { unit: -6, cands: scale_cands },
+        }
+    };
+    let level = |unit, probes| Setter {
+        node: ":TRIGger:SINGle:EDGe:LEVel",
+        units: Some(unit),
+        variants: level_variants(probes),
+        start: |app, v| {
+            app.settings.set(Setting::Ch1Probe, (v / 16) as u8);
+            app.user.ch[0].range = (v % 16) as u8;
+        },
+        old: old_level,
+        store: |s, px| s.edit_user(|u| u.trig_level_px = px as i32),
+        grid: Grid::Counts {
+            step: 7, // 0.1 uV
+            range: 2_000_000,
+            scale: |v| (PX_PER_DIV as u64, 6, level_uv(v)),
+        },
+    };
+    vec![
+        scale(0),
+        scale(1),
+        level(&["V"], 0..AMP),
+        level(&["A"], AMP..PROBES),
+        Setter {
+            node: ":CH1:OFFSet",
+            units: None,
+            variants: vec![0],
+            start: |_, _| (),
+            old: |v, _| {
+                let px = old_round_f(v * f64::from(PX_PER_DIV));
+                Ok(px.clamp(i64::from(-POS_SPAN), i64::from(POS_SPAN)))
+            },
+            store: |s, px| s.edit_user(|u| u.ch[0].pos = px as i32),
+            // 0.01 div steps: px midpoints are 0.02 div
+            grid: Grid::Counts { step: 2, range: 400, scale: |_| (PX_PER_DIV as u64, 0, 1) },
+        },
+    ]
+}
+
+fn screen_setters() -> Vec<Setter> {
+    vec![
+        Setter {
+            node: ":HORizontal:SCALe",
+            units: Some(&["S"]),
+            variants: vec![0],
+            start: |_, _| (),
+            old: |v, _| {
+                let v = old_positive(v)?;
+                Ok(old_nearest(v, (0..TIMEBASES).map(|t| (t, tb_ns(t) as f64 * 1e-9))) as i64)
+            },
+            store: |s, t| s.edit_user(|u| u.tb = t as u8),
+            grid: Grid::Nearest { unit: -9, cands: tb_cands },
+        },
+        Setter {
+            node: ":HORizontal:OFFSet",
+            units: None,
+            variants: (0..TIMEBASES as u64).collect(),
+            start: |app, t| app.user.tb = t as u8,
+            old: |v, t| Ok(old_round_f(v * (tb_ns(t as usize) * 1000) as f64)),
+            store: |s, ps| s.edit_user(|u| u.h_pos_ps = ps),
+            grid: Grid::Counts {
+                step: 4, // 1e-4 div: 0.5 ps at 5 ns/div
+                range: 200_000,
+                scale: |t| (tb_ns(t as usize) * 1000, 0, 1),
+            },
+        },
+        Setter {
+            node: ":DISPlay:BRIGhtness",
+            units: None,
+            variants: vec![0],
+            start: |_, _| (),
+            old: |v, _| {
+                if !(5.0..105.0).contains(&v) {
+                    return Err(Error::DATA_OUT_OF_RANGE);
+                }
+                Ok(old_round_f(v / 10.0))
+            },
+            store: |s, tens| s.brightness = (tens - 1).clamp(0, 9) as u8,
+            grid: Grid::Counts { step: 2, range: 12_000, scale: |_| (1, -1, 1) },
+        },
+    ]
+}
+
+/// A generator setter: count = round(value x 10^$k), saturated at $cap, then `$store`.
+macro_rules! gen_setter {
+    ($node:expr, $units:expr, $k:expr, $cap:expr, $range:expr, $store:expr) => {
+        Setter {
+            node: $node,
             units: $units,
             variants: vec![0],
+            start: |_, _| (),
             old: |v, _| Ok(old_round_f((v * POW10[$k as usize]).clamp(-$cap, $cap))),
-            new: |d, _| Ok(d.ratio(1, $k, 1, $cap as u64)),
-            grid: Grid::Counts { k: $k, range: $range },
+            store: |s, count| {
+                let store: fn(&mut GenSettings, i64) = $store;
+                store(&mut s.gen, count);
+            },
+            grid: Grid::Counts { step: $k, range: $range, scale: |_| (1, $k, 1) },
         }
     };
 }
 
-fn setters() -> Vec<Setter> {
-    let tip: Vec<u64> = PROBES
-        .iter()
-        .flat_map(|&p| (RANGE_MIN..=RANGE_MAX).map(move |r| u64::from(vdiv_uv(r)) * p))
-        .collect();
+const HZ: Option<&[&str]> = Some(&["HZ"]);
+const VOLT: Option<&[&str]> = Some(&["V"]);
+const SECOND: Option<&[&str]> = Some(&["S"]);
+
+fn generator_setters() -> Vec<Setter> {
     vec![
+        gen_setter!(":FUNCtion:FREQuency", HZ, 6, 9e18, 30_000_000_000_000, |g, uhz| {
+            g.set(Field::Freq, uhz);
+        }),
+        gen_setter!(":FUNCtion:AMPLitude", VOLT, 3, 9e18, 30_000, |g, mv| g.set(Field::Ampl, mv)),
+        gen_setter!(":FUNCtion:OFFSet", VOLT, 3, 9e18, 30_000, |g, mv| g.set(Field::Offset, mv)),
+        gen_setter!(":FUNCtion:PERiod", SECOND, 9, 9e18, 10_000_000_000_000, |g, ns| {
+            g.set(Field::Period, ns);
+        }),
+        gen_setter!(":FUNCtion:WIDTh", SECOND, 9, 9e18, 10_000_000_000_000, |g, ns| {
+            g.set(Field::Width, ns);
+        }),
+        gen_setter!(":FUNCtion:SYMMetry", None, 1, 1e9, 2_000, |g, pm| g.set(Field::Symmetry, pm)),
+        gen_setter!(":FUNCtion:DTYCycle", None, 0, 1e9, 2_000, |g, pm| g.set(Field::Duty, pm)),
+        gen_setter!(":FUNCtion:SWEep:STOP", HZ, 0, 9e18, 30_000_000, |g, hz| {
+            g.modulation.set_f2_hz(hz);
+        }),
+        gen_setter!(":FUNCtion:SWEep:TIME", SECOND, 3, 9e18, 1_000_000, |g, ms| {
+            g.modulation.set_sweep_time_ms(ms);
+        }),
+        gen_setter!(":FUNCtion:AM:DEPTh", None, 1, 9e18, 2_000, |g, pm| g.modulation.set_depth(pm)),
+        gen_setter!(":FUNCtion:AM:FREQuency", HZ, 1, 9e18, 1_000_000, |g, dhz| {
+            g.modulation.set_rate_dhz(dhz);
+        }),
+        gen_setter!(":FUNCtion:FM:DEViation", HZ, 0, 9e18, 30_000_000, |g, hz| {
+            g.modulation.set_f2_hz(hz);
+        }),
+        gen_setter!(":FUNCtion:FM:FREQuency", HZ, 1, 9e18, 1_000_000, |g, dhz| {
+            g.modulation.set_rate_dhz(dhz);
+        }),
+        gen_setter!(":FUNCtion:BURSt:PERiod", SECOND, 6, 9e18, 1_000_000_000, |g, us| {
+            g.modulation.set_manual(us <= 0);
+            if us > 0 {
+                let f = g.f_uhz();
+                g.modulation.set_burst_period_us(us, f);
+            }
+        }),
         Setter {
-            name: ":CHn:SCALe",
-            units: Some(&["V"]),
-            variants: PROBES.to_vec(),
-            old: |v, p| {
-                let v = old_positive(v).map_err(e)?;
-                Ok(old_nearest(
-                    v,
-                    (RANGE_MIN as usize..=RANGE_MAX as usize)
-                        .map(|r| (r, f64::from(vdiv_uv(r as u8)) * p as f64 * 1e-6)),
-                ) as i64)
-            },
-            new: |d, p| {
-                let d = positive(d).map_err(e)?;
-                Ok(nearest(
-                    d,
-                    -6,
-                    (RANGE_MIN as usize..=RANGE_MAX as usize)
-                        .map(|r| (r, u64::from(vdiv_uv(r as u8)) * p)),
-                ) as i64)
-            },
-            grid: Grid::Nearest { unit: -6, cands: scale_cands },
-        },
-        Setter {
-            name: ":CHn:OFFSet",
-            units: None,
-            variants: vec![0],
-            old: |v, _| {
-                Ok(old_round_f(v * f64::from(PX_PER_DIV))
-                    .clamp(i64::from(-POS_SPAN), i64::from(POS_SPAN)))
-            },
-            new: |d, _| Ok(d.ratio(PX_PER_DIV as u64, 0, 1, POS_SPAN as u64)),
-            grid: Grid::Counts { k: 2, range: 400 }, // 0.01 div steps: px midpoints are 0.02 div
-        },
-        Setter {
-            name: ":HORizontal:SCALe",
-            units: Some(&["S"]),
-            variants: vec![0],
-            old: |v, _| {
-                let v = old_positive(v).map_err(e)?;
-                Ok(old_nearest(v, (0..TIMEBASES).map(|t| (t, tb_ns(t) as f64 * 1e-9))) as i64)
-            },
-            new: |d, _| {
-                let d = positive(d).map_err(e)?;
-                Ok(nearest(d, -9, (0..TIMEBASES).map(|t| (t, tb_ns(t)))) as i64)
-            },
-            grid: Grid::Nearest { unit: -9, cands: tb_cands },
-        },
-        Setter {
-            name: ":HORizontal:OFFSet",
-            units: None,
-            variants: (0..TIMEBASES).map(|t| tb_ns(t) * 1000).collect(),
-            old: |v, ps| Ok(old_round_f(v * ps as f64)),
-            new: |d, ps| Ok(d.ratio(ps, 0, 1, i64::MAX as u64)),
-            grid: Grid::Counts { k: 4, range: 200_000 }, // 1e-4 div: 0.5 ps at 5 ns/div
-        },
-        Setter {
-            name: ":TRIGger:LEVel",
-            units: Some(&["V"]),
-            variants: tip,
-            old: |v, uv| {
-                Ok(old_round_f((v * 1e6 * f64::from(PX_PER_DIV) / uv as f64).clamp(-1e6, 1e6)))
-            },
-            new: |d, uv| Ok(d.ratio(PX_PER_DIV as u64, 6, uv, 1_000_000)),
-            grid: Grid::Counts { k: 7, range: 2_000_000 }, // 0.1 uV
-        },
-        Setter {
-            name: ":DISPlay:BRIGhtness",
-            units: None,
-            variants: vec![0],
-            old: |v, _| {
-                if !(5.0..105.0).contains(&v) {
-                    return Err(e(Error::DATA_OUT_OF_RANGE));
-                }
-                Ok((old_round_f(v / 10.0) - 1).clamp(0, 9))
-            },
-            new: |d, _| {
-                if d.cmp_value(Dec::int(5)) == Ordering::Less
-                    || d.cmp_value(Dec::int(105)) != Ordering::Less
-                {
-                    return Err(e(Error::DATA_OUT_OF_RANGE));
-                }
-                Ok((d.ratio(1, -1, 1, 100) - 1).clamp(0, 9))
-            },
-            grid: Grid::Counts { k: 2, range: 12_000 },
-        },
-        counts!(
-            ":SOURce:FREQuency (gen_set Freq, uHz)",
-            Some(&["HZ"]),
-            6,
-            9e18,
-            30_000_000_000_000
-        ),
-        counts!(":SOURce:VOLTage etc. (gen_set V, mV)", Some(&["V"]), 3, 9e18, 30_000),
-        counts!(":SOURce:PERiod etc. (gen_set S, ns)", Some(&["S"]), 9, 9e18, 10_000_000_000_000),
-        counts!(":SOURce:FUNCtion:SYMMetry (0.1 %)", None, 1, 1e9, 2_000),
-        counts!(":SOURce:FUNCtion:DUTY (permille)", None, 0, 1e9, 2_000),
-        counts!("sweep stop / FM deviation (hz_param, Hz)", Some(&["HZ"]), 0, 9e18, 30_000_000),
-        counts!("modulating frequency (rate_param, 0.1 Hz)", Some(&["HZ"]), 1, 9e18, 1_000_000),
-        counts!("burst period (us)", Some(&["S"]), 6, 9e18, 1_000_000_000),
-        counts!("sweep time (ms)", Some(&["S"]), 3, 9e18, 1_000_000),
-        counts!("AM depth (0.1 %)", None, 1, 9e18, 2_000),
-        Setter {
-            name: ":SOURce:LOAD (ohm)",
-            units: None,
-            variants: vec![0],
             old: |v, _| {
                 if v >= 0.5 {
                     Ok(old_round_f(v.min(1e9)))
                 } else {
-                    Err(e(Error::ILLEGAL_PARAMETER_VALUE))
+                    Err(Error::ILLEGAL_PARAMETER_VALUE)
                 }
             },
-            new: |d, _| {
-                if d.ratio(1, 0, 1, 1) == 1 {
-                    Ok(d.ratio(1, 0, 1, 1_000_000_000))
-                } else {
-                    Err(e(Error::ILLEGAL_PARAMETER_VALUE))
-                }
-            },
-            grid: Grid::Counts { k: 0, range: 20_000 },
+            ..gen_setter!(":FUNCtion:LOAD", None, 0, 1e9, 20_000, |g, ohm| {
+                g.set(Field::Ohm, ohm);
+                g.set_high_z(false);
+            })
         },
+        // `Params::integer`: rounds, then -222 outside i32
         Setter {
-            name: "Params::integer (*ESE, *SRE, SEGM:IND, SER:DATA, gen ints)",
-            units: None,
-            variants: vec![0],
-            old: |v, _| old_integer(v).map_err(e),
-            new: |d, _| {
-                i32::try_from(d.ratio(1, 0, 1, 1 << 32))
-                    .map(i64::from)
-                    .map_err(|_| e(Error::DATA_OUT_OF_RANGE))
-            },
-            grid: Grid::Counts { k: 0, range: 3_000_000_000 },
+            old: |v, _| old_integer(v),
+            ..gen_setter!(":FUNCtion:BURSt:NCYCles", None, 0, 9e18, 3_000_000_000, |g, n| {
+                let f = g.f_uhz();
+                g.modulation.set_count(n, f);
+            })
         },
-        Setter {
-            name: "Params::boolean",
-            units: None,
-            variants: vec![0],
-            old: |v, _| Ok(i64::from(v >= 0.5 || v <= -0.5)),
-            new: |d, _| Ok(i64::from(d.ratio(1, 0, 1, 1) != 0)),
-            grid: Grid::Counts { k: 0, range: 3 },
-        },
+        // `Params::boolean`: on = rounds to other than 0
+        gen_setter!(":CHANnel", None, 0, 9e18, 3, |g, n| g.on = n != 0),
     ]
 }
 
@@ -438,7 +540,7 @@ const RANGE_TEXTS: [&str; 12] = [
 fn grid(s: &Setter, rng: &mut Rng) -> Vec<String> {
     let mut out: Vec<String> = RANGE_TEXTS.iter().map(|t| t.to_string()).collect();
     match s.grid {
-        Grid::Counts { k, range } => {
+        Grid::Counts { step, range, .. } => {
             // every count and midpoint near 0, sampled further out (log-spread), the range end
             let mut counts: Vec<i64> = (-2000i64..=2000).filter(|j| j.abs() <= range).collect();
             for _ in 0..3000 {
@@ -450,9 +552,9 @@ fn grid(s: &Setter, rng: &mut Rng) -> Vec<String> {
             }
             counts.extend([range, -range, range + 1]);
             for j in counts {
-                forms(&mut out, i128::from(j), -k, s.units);
-                // midpoint (j + 1/2) x 10^-k = (2j + 1) x 5 x 10^-(k+1)
-                forms(&mut out, (2 * i128::from(j) + 1) * 5, -k - 1, s.units);
+                forms(&mut out, i128::from(j), -step, s.units);
+                // midpoint (j + 1/2) x 10^-step = (2j + 1) x 5 x 10^-(step + 1)
+                forms(&mut out, (2 * i128::from(j) + 1) * 5, -step - 1, s.units);
             }
         }
         Grid::Nearest { unit, cands } => {
@@ -477,7 +579,7 @@ fn grid(s: &Setter, rng: &mut Rng) -> Vec<String> {
     }
     // random 1..19 significant digits around the setter's scale
     let k = match s.grid {
-        Grid::Counts { k, .. } => -k,
+        Grid::Counts { step, .. } => -step,
         Grid::Nearest { unit, .. } => unit,
     };
     for _ in 0..3000 {
@@ -514,7 +616,7 @@ fn half_count(d: Dec, num: u64, k: i32, den: u64) -> bool {
 const HALF: &str =
     "exact half-count: decimal rounds it away from zero (488.2), the f64 product fell short of it";
 
-/// Class of an old/new difference (None = unexplained).
+/// Class of a difference (None = unexplained).
 fn classify(s: &Setter, d: Dec, variant: u64) -> Option<&'static str> {
     let m = d.magnitude();
     if m > 308 || (m != i32::MIN && m < -306) {
@@ -522,14 +624,8 @@ fn classify(s: &Setter, d: Dec, variant: u64) -> Option<&'static str> {
     }
     let x: f64 = format!("{}e{}", d.mant, d.exp).parse().unwrap();
     match s.grid {
-        Grid::Counts { k, .. } => {
-            let (num, k, den) = match s.name {
-                ":CHn:OFFSet" => (PX_PER_DIV as u64, 0, 1),
-                ":HORizontal:OFFSet" => (variant, 0, 1),
-                ":TRIGger:LEVel" => (PX_PER_DIV as u64, 6, variant),
-                ":DISPlay:BRIGhtness" => (1, -1, 1),
-                _ => (1, k, 1),
-            };
+        Grid::Counts { scale, .. } => {
+            let (num, k, den) = scale(variant);
             if d.ratio(num, k, den, 1 << 60).unsigned_abs() >= 1 << 52 {
                 return Some("count >= 2^52: f64 has no half-unit resolution there");
             }
@@ -551,47 +647,68 @@ fn classify(s: &Setter, d: Dec, variant: u64) -> Option<&'static str> {
     }
 }
 
-#[test]
-fn f64_vs_decimal_every_setter() {
-    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-    let mut table: BTreeMap<(&str, &str), (usize, String)> = BTreeMap::new();
-    let mut unexplained = Vec::new();
-    let mut checked = 0usize;
-    for s in setters() {
-        let inputs = grid(&s, &mut rng);
-        for t in &inputs {
-            let old = old_scaled(t, s.units);
-            let new = new_scaled(t, s.units);
-            for &v in &s.variants {
-                checked += 1;
-                let o = old.map_err(e).and_then(|x| (s.old)(x, v));
-                let n = new.map_err(e).and_then(|x| (s.new)(x, v));
-                if o == n {
+/// Differences of one setter's messages: (node, class) -> how many and an example, and the ones no
+/// class explains.
+#[derive(Default)]
+struct Differences {
+    checked: usize,
+    table: BTreeMap<(&'static str, &'static str), (usize, String)>,
+    unexplained: Vec<String>,
+}
+
+impl Differences {
+    fn of(s: &Setter, inputs: &[String]) -> Differences {
+        let mut all = Differences::default();
+        for &v in &s.variants {
+            let mut rig = Rig::new(s, v);
+            let start = Stored::of(&Remote::new(&mut rig.inst, &rig.app, &Facts::new()));
+            let after = |count: i64| {
+                let mut state = start;
+                (s.store)(&mut state, count);
+                state
+            };
+            for t in inputs {
+                all.checked += 1;
+                let count = old_scaled(t, s.units).and_then(|x| (s.old)(x, v)).map_err(e);
+                let new = rig.set(s.node, t);
+                if count.map(after) == new {
                     continue;
                 }
-                let d = new.unwrap();
-                let row = format!("{t} (variant {v}): old {o:?} new {n:?}");
-                match classify(&s, d, v) {
-                    Some(c) => {
-                        if c == HALF {
-                            let (o, n) = (o.unwrap(), n.unwrap());
-                            assert!(
-                                n.abs() == o.abs() + 1 && (o == 0 || o.signum() == n.signum()),
-                                "{}: {row}",
-                                s.name
-                            );
-                        }
-                        let ent = table.entry((s.name, c)).or_insert((0, row));
-                        ent.0 += 1;
-                    }
-                    None => unexplained.push(format!("{}: {row}", s.name)),
+                let row = format!("{} {t} (variant {v}): f64 count {count:?}", s.node);
+                let mut params = Params::parse(t.as_bytes()).unwrap();
+                let d = params.scaled(s.units.unwrap_or(&[])).unwrap();
+                let Some(class) = classify(s, d, v) else {
+                    all.unexplained.push(format!("{row}, stored {new:?}"));
+                    continue;
+                };
+                if class == HALF {
+                    // one count further from zero than the f64 one
+                    let next = count.unwrap() + if d.neg { -1 } else { 1 };
+                    assert_eq!(new, Ok(after(next)), "{row}");
                 }
+                all.table.entry((s.node, class)).or_insert((0, row)).0 += 1;
             }
         }
+        all
     }
-    println!("checked {checked} (input, variant) pairs");
-    for ((name, class), (n, example)) in &table {
-        println!("{name} | {class} | {n} | e.g. {example}");
+}
+
+#[test]
+fn every_numeric_setter_stores_the_f64_count_or_a_classified_neighbour() {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let setters = [channel_setters(), screen_setters(), generator_setters()].into_iter().flatten();
+    let jobs: Vec<_> = setters.map(|s| (grid(&s, &mut rng), s)).collect();
+    let results: Vec<Differences> = std::thread::scope(|scope| {
+        let runs: Vec<_> = jobs
+            .iter()
+            .map(|(inputs, s)| scope.spawn(move || Differences::of(s, inputs)))
+            .collect();
+        runs.into_iter().map(|r| r.join().unwrap()).collect()
+    });
+    println!("checked {} (input, variant) pairs", results.iter().map(|r| r.checked).sum::<usize>());
+    for ((node, class), (n, example)) in results.iter().flat_map(|r| &r.table) {
+        println!("{node} | {class} | {n} | e.g. {example}");
     }
+    let unexplained: Vec<String> = results.into_iter().flat_map(|r| r.unexplained).collect();
     assert!(unexplained.is_empty(), "unexplained differences:\n{}", unexplained.join("\n"));
 }
