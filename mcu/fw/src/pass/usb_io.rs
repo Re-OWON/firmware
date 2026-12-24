@@ -124,7 +124,7 @@ pub(crate) fn pass_drive_step(
         kick,
         disk,
     );
-    disk.bus_state(state == UsbDeviceState::Suspend);
+    disk.bus_state(state);
     let mut callback_ran = false;
     let _ = scsi.poll_command(|command| {
         callback_ran = true;

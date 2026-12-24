@@ -7,6 +7,8 @@ use crate::gpio::PortA;
 use crate::spi_flash::{CAPACITY, SECTOR_SIZE, SpiFlash};
 use usb_device::UsbError;
 use usb_device::bus::UsbBus;
+#[cfg(feature = "table-guard")]
+use usb_device::device::UsbDeviceState;
 use usbd_storage::subclass::Command;
 use usbd_storage::subclass::scsi::{Scsi, ScsiCommand};
 use usbd_storage::transport::TransportError;
@@ -54,9 +56,9 @@ const SENSE_NO_MEDIUM: Sense = Sense { key: 0x02, asc: 0x3A };
 /// PC write puts the stale FAT back and the scope's file is gone without an error). The rule that
 /// protects the file is `sessionguard::SessionGuard` (`Disk::mount`): while it is stale every PC
 /// WRITE fails with this sense, until the host lets go of the disk (PREVENT ALLOW prevent = 0 at
-/// the unmount) or the bus suspends. User-visible: after a save made while the drive was mounted,
-/// the PC's writes are refused until it unmounts and mounts the drive again, or the cable is
-/// replugged. Reads keep working and never clear the state.
+/// the unmount) or a bus reset ends a Suspend. User-visible: after a save made while the drive was
+/// mounted, the PC's writes are refused until it unmounts and mounts the drive again, or the cable
+/// is replugged. Reads and a sleep of the PC never clear the state.
 const SENSE_MEDIUM_CHANGED: Sense = Sense { key: 0x06, asc: 0x28 };
 
 pub const INQUIRY: [u8; 36] = [
@@ -144,8 +146,8 @@ pub struct Disk<'b> {
     pub table_refused: u32,
     /// The latch: after a refusal every PC write fails with SENSE_WRITE_PROTECTED until the PC's
     /// view of the drive ends: power-up (`new`), PREVENT ALLOW with prevent = 0 (`prevent_allow`)
-    /// or entering Suspend (`bus_state`), the events that clear `mount.guard`. A bus reset or a new
-    /// Configured does not (the PC keeps its half-written FAT / directory view).
+    /// or a replug (`bus_state`), the events that clear `mount.guard`. A bus reset or a new
+    /// Configured alone does not (the PC keeps its half-written FAT / directory view).
     #[cfg(feature = "table-guard")]
     stopped: bool,
     /// The bus is not Configured (`unplugged`): a held command fails once. The app: the guard is to
@@ -199,7 +201,7 @@ impl<'b> Disk<'b> {
         self.attached();
     }
 
-    /// The latch is set: every PC write fails until the PC's session ends (ALLOW, Suspend).
+    /// The latch is set: every PC write fails until the PC's session ends (ALLOW, replug).
     #[cfg(feature = "table-guard")]
     #[inline]
     pub fn pc_writes_stopped(&self) -> bool {
@@ -259,13 +261,19 @@ impl<'b> Disk<'b> {
         0
     }
 
-    /// The bus state of this pass: entering Suspend ends the host's session (a pulled cable sends
-    /// no ALLOW).
+    /// The bus state of this pass. A pulled cable sends no ALLOW: it is a Suspend that a bus reset
+    /// ends, and then the host's session is over. A Suspend that ends in Configured is a PC that
+    /// slept: it goes on with its mount and its cached FAT, so nothing is cleared.
+    /// Limit: a PC that resets the bus at its wake-up looks like a replug, so a mount it kept is
+    /// not refused then.
     #[cfg(feature = "table-guard")]
     #[inline(never)]
-    pub fn bus_state(&mut self, suspended: bool) {
+    pub fn bus_state(&mut self, state: UsbDeviceState) {
+        let suspended = state == UsbDeviceState::Suspend;
         if suspended && !self.mount.suspended {
             self.mount.suspend += 1;
+        }
+        if self.mount.suspended && !suspended && state != UsbDeviceState::Configured {
             self.mount.guard.clear();
             self.stopped = false;
         }
@@ -777,6 +785,11 @@ impl Disk<'_> {
     /// The scope saves a file: its own access to the drive, with a write of metadata.
     pub fn firmware_saves(&mut self) {
         self.mount.guard.host_io();
+        self.mount.guard.fw_meta_write();
+    }
+
+    /// The scope saves a file: a write of metadata, whether or not a host has the drive open.
+    pub fn firmware_saves_metadata(&mut self) {
         self.mount.guard.fw_meta_write();
     }
 }

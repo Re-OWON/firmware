@@ -143,7 +143,7 @@ impl Pc {
                 &mut || {},
                 disk,
             );
-            disk.bus_state(state == UsbDeviceState::Suspend);
+            disk.bus_state(state);
         }
         let mut called = false;
         let _ = drive.poll_command(|command| {
@@ -708,4 +708,45 @@ fn a_verify_with_data_to_compare_is_refused_and_one_without_passes() {
     assert!(pc.block(&[0x2F, 0, 0, 0, 0, 40, 0, 0, 1, 0], 0, false));
     assert_eq!(pc.status(), Some((PASSED, 0)));
     assert!(spi_flash::host::image() == before, "flash untouched");
+}
+
+/// The PC sleeps with the drive mounted: its view of the FAT outlives a resume, so a file the scope
+/// saved before or during the sleep stays safe from the PC's old FAT.
+#[test]
+fn a_mount_stays_stale_over_a_suspend_and_resume() {
+    for save_in_the_sleep in [false, true] {
+        let mut pc = Pc::new();
+        pc.read_block(0x40);
+        if !save_in_the_sleep {
+            pc.scope_saves_a_file();
+        }
+        pc.suspend();
+        if save_in_the_sleep {
+            pc.disk.firmware_saves_metadata();
+        }
+        pc.resume();
+        let image = spi_flash::host::image();
+        pc.refused(1000, &[0x5A; SECTOR_SIZE], SECTOR_SIZE, STALE);
+        assert!(spi_flash::host::image() == image, "flash untouched");
+    }
+}
+
+/// A pulled cable is a suspend that a bus reset ends: the PC mounts anew and writes.
+#[test]
+fn a_replug_ends_the_stale_mount() {
+    let mut pc = Pc::new();
+    pc.read_block(0x40);
+    pc.suspend();
+    pc.disk.firmware_saves_metadata();
+    pc.bus_reset();
+    assert_eq!(pc.write(1000, &[0x5A; SECTOR_SIZE]), Some((PASSED, 0)));
+}
+
+/// A bus reset without a suspend is the PC's error handling: it keeps its mount.
+#[test]
+fn a_bus_reset_alone_keeps_the_mount_stale() {
+    let mut pc = Pc::new();
+    pc.scope_saves_a_file();
+    pc.bus_reset();
+    pc.refused(1000, &[0x5A; SECTOR_SIZE], SECTOR_SIZE, STALE);
 }

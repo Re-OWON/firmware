@@ -100,7 +100,7 @@ pub fn table_guard_session(
 /// Writes SYSTEM/TABLE.BIN if it is missing or differs (`settings::table::keep`) and reports the changed drive to
 /// the PC. Returns what the drive then holds; an error = the drive was not free, nothing done.
 /// The guard is looked up and armed again before the next command of the PC. A refusal latch stays set (it ends with the
-/// PC's session: ALLOW or Suspend), the new guard takes effect after it.
+/// PC's session: ALLOW or a replug), the new guard takes effect after it.
 #[inline(never)] // cold; the drive walk must not lie on the caller's frame
 pub fn restore_table(
     flash: Option<&SpiFlash>,
