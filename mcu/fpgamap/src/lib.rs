@@ -30,7 +30,7 @@ pub mod start;
 pub mod stats_regs;
 pub mod take;
 pub mod window;
-/// SPI1 bus gate (0x49 / quiet bus) before any configuration flash write + the S1BUS? probe.
+/// SPI1 bus gate (0x49 / quiet bus) before any configuration flash write.
 pub mod spi1bus;
 /// Slot-A write window (S1E .. S1CRC?): the app refuses the power key and the auto power-off while it is open.
 /// Test model of the compositor's span port (fpgamap tests; ui tests via the `span-port-model` feature).

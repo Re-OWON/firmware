@@ -6,7 +6,7 @@
 //! Record, Flash, Pages); a row under `#[cfg]` is in the grammar of that build only (console/Cargo.toml features).
 //!
 //! Packed row: `kind, code, key length, key bytes`; a non-EXACT row adds `error length, error bytes` (the reply
-//! `<error>\r\n` of a refused argument); a DEC / HEX row adds the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
+//! `<error>\r\n` of a refused argument); a DEC row adds the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
 
 /// The line equals the key.
 pub(crate) const EXACT: u8 = 0;
@@ -14,8 +14,6 @@ pub(crate) const EXACT: u8 = 0;
 pub(crate) const REST: u8 = 1;
 /// The line starts with the key; the rest is one decimal number in `lo..=hi` (else the row's error).
 pub(crate) const DEC: u8 = 2;
-/// As DEC, the number in hex (1..=8 digits, no prefix).
-pub(crate) const HEX: u8 = 3;
 /// The line starts with the key: always the row's error (`SCREENSHOT <junk>`, `FRAME?<junk>`).
 pub(crate) const ERR: u8 = 4;
 
@@ -31,17 +29,17 @@ macro_rules! codes {
 
 codes! {
     ID STAT FLAG BAT UP ARM DISARM REBOOT
-    BAT_FORCE_OFF BAT_FORCE KEYS HANG DMM DMMUI DMMTX DMMPAT DMMPWR GENZ GEN_OFF GEN_Q GEN_MOD_Q GEN_TRIG GEN_MOD GEN BL SLEEPTEST
+    BAT_FORCE_OFF BAT_FORCE KEYS HANG DMM DMMUI DMMPWR GENZ GEN_OFF GEN_Q GEN_MOD_Q GEN_TRIG GEN_MOD GEN BL SLEEPTEST
     FPGA DMA REG_Q REG DSET XR
     LOOP_STAT LOOP_BINS LOOP_STEPS LOOP_NS LOOP_SUMS LOOP_STAGES LOOP_SWEEP LOOP_BANDS LOOP_EV LOOP_READY LOOP_CLEAR
     XE SCREEN NOTE FOCUS GENUI REF SHOT FRAME SCREENSHOT SCREENSHOT_FLASH PIX XW SHOT_PACE
     SCPI
     KEY ACQ ACQ_N MEAS FFT_Q FFT_0 FFT_1 FFT_VIEW SETUP SETUP2 SETUP3 SLOT SLOT_CLR
     SCAL_CLEAR SCAL_Q SCAL_Q_CELL SCAL_SET SCAL_HALF SCAL_GAIN SCAL_TRIM FE PHASE_Q PHASE_SCAN PHASE_LOG PHASE
-    SHADOW SHADOW_DEFER SHADOW_SPREAD SHADOW_SPREAD_N SHADOW_CHAIN SHADOW_CHAIN_N SHADOW_DEPTH SHADOW_LOOP_0 SHADOW_LOOP_1 SHADOW_LOOP_END
+    SHADOW SHADOW_DEFER SHADOW_SPREAD SHADOW_CHAIN SHADOW_CHAIN_N SHADOW_DEPTH SHADOW_LOOP_0 SHADOW_LOOP_1 SHADOW_LOOP_END
     SHADOW_LOOP_Q DECODE MASK ETS SHADOW_LOOP_FFT SHADOW_FFT SHADOW_Q SHADOWM
     RDUMP RTAKE
-    SREAD S1ID RELOAD_A RELOAD_B S1CRC S1BUS S1E S1W
+    SREAD S1ID RELOAD_A RELOAD_B S1CRC S1E S1W
     SHADOWF SHADOWF_N SHADOWS SHADOWR SHADOWC
 }
 
@@ -63,10 +61,6 @@ const fn rest(key: &'static [u8], code: u8, err: &'static [u8]) -> Row {
 }
 const fn dec(key: &'static [u8], code: u8, lo: u32, hi: u32, err: &'static [u8]) -> Row {
     Row { kind: DEC, code, key, err, lo, hi }
-}
-#[allow(dead_code)] // DMMTX only (debug-deep)
-const fn hex(key: &'static [u8], code: u8, lo: u32, hi: u32, err: &'static [u8]) -> Row {
-    Row { kind: HEX, code, key, err, lo, hi }
 }
 const fn err(key: &'static [u8], err: &'static [u8]) -> Row {
     Row { kind: ERR, code: 0, key, err, lo: 0, hi: 0 }
@@ -95,10 +89,6 @@ const ROWS: &[Row] = &[
     exact(b"DMM?", DMM),
     #[cfg(feature = "debug-cmds")]
     exact(b"DMMUI?", DMMUI),
-    #[cfg(feature = "debug-deep")]
-    hex(b"DMMTX ", DMMTX, 0, 0xFF, b"ERR DMMTX <hex byte 0..FF>"),
-    #[cfg(feature = "debug-deep")]
-    dec(b"DMMPAT ", DMMPAT, 0, 7, b"ERR DMMPAT <0..7>"),
     #[cfg(feature = "debug-cmds")]
     dec(b"DMMPWR ", DMMPWR, 0, 1, b"ERR DMMPWR <0|1>"),
     #[cfg(feature = "debug-cmds")]
@@ -252,9 +242,7 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     #[cfg(feature = "debug-deep")]
     rest(b"SHADOW DEFER", SHADOW_DEFER, b"ERR SHADOW DEFER <0|1|2>"),
     #[cfg(feature = "debug-deep")]
-    exact(b"SHADOW SPREAD", SHADOW_SPREAD),
-    #[cfg(feature = "debug-deep")]
-    dec(b"SHADOW SPREAD ", SHADOW_SPREAD_N, crate::SHADOW_SPREAD_MIN_US, 99_999, b"ERR SHADOW SPREAD [3000..99999]"),
+    dec(b"SHADOW SPREAD ", SHADOW_SPREAD, crate::SHADOW_SPREAD_MIN_US, 99_999, b"ERR SHADOW SPREAD [3000..99999]"),
     #[cfg(feature = "debug-deep")]
     exact(b"SHADOW CHAIN", SHADOW_CHAIN),
     #[cfg(feature = "debug-deep")]
@@ -298,8 +286,6 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     exact(b"RELOAD A", RELOAD_A),
     exact(b"RELOAD B", RELOAD_B),
     rest(b"S1CRC? ", S1CRC, b"ERR S1CRC? <hex addr> <hex len>"),
-    #[cfg(feature = "debug-deep")]
-    dec(b"S1BUS? ", S1BUS, 1, 2000, b"ERR S1BUS? <ms 1..2000>"),
     rest(b"S1E ", S1E, b"ERR S1E <hex addr>"),
     rest(b"S1W ", S1W, b"ERR S1W <hex addr> <2..256 hex digits>"),
     // Pages
@@ -326,7 +312,7 @@ const fn packed_len(rows: &[Row]) -> usize {
         if r.kind != EXACT {
             n += 1 + r.err.len();
         }
-        if r.kind == DEC || r.kind == HEX {
+        if r.kind == DEC {
             n += 5;
         }
         i += 1;
@@ -355,7 +341,7 @@ const fn pack<const N: usize>(rows: &[Row]) -> [u8; N] {
             at = put(&mut out, at, &[r.err.len() as u8]);
             at = put(&mut out, at, r.err);
         }
-        if r.kind == DEC || r.kind == HEX {
+        if r.kind == DEC {
             let (lo, hi) = (r.lo.to_le_bytes(), r.hi.to_le_bytes());
             at = put(&mut out, at, &[lo[0], lo[1], hi[0], hi[1], hi[2]]);
         }

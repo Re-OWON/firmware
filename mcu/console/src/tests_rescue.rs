@@ -42,9 +42,9 @@ fn rescue_set_parses() {
 fn debug_set_is_unknown() {
     let mut c = Console::new();
     for cmd in [
-        &b"BAT FORCE 3000"[..], b"BAT FORCE OFF", b"KEY?", b"DMM?", b"DMMUI?", b"DMMTX 55", b"DMMPAT 1", b"DMMPWR 1",
+        &b"BAT FORCE 3000"[..], b"BAT FORCE OFF", b"KEY?", b"DMM?", b"DMMUI?", b"DMMPWR 1",
         b"GENZ 0", b"GEN OFF", b"GEN?", b"GEN MOD?", b"GEN TRIG", b"BL 500", b"DMA?", b"REG? 1", b"REG 1 2", b"DSET 0",
-        b"XR 1", b"SREAD? 0 0", b"S1BUS? 10", b"LOOP?", b"SCREEN 0", b"FRAME?", b"SHOT? 1", b"KEY RUN", b"ACQ", b"SCAL?",
+        b"XR 1", b"SREAD? 0 0", b"LOOP?", b"SCREEN 0", b"FRAME?", b"SHOT? 1", b"KEY RUN", b"ACQ", b"SCAL?",
         b"SHADOW", b"RTAKE?", b"SHADOWF?", b"SCPI *IDN?", b"FFT?", b"SETUP?", b"HANG",
     ] {
         assert!(is_reply(&line(&mut c, cmd), b"ERR unknown command\r\n"),

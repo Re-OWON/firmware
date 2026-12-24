@@ -6,23 +6,23 @@
 //! render, measure engine or FFT; fpgamap/src/shadow/, fpgamap/src/take.rs, design: docs/30-take-plan.md).
 //! Grammar: every command is documented once, on its variant of `Action` / the domain enums below (argument forms, reply
 //! formats, refusals); `ID?` and `STAT?` have no variant (`Action::Reply`). Index by domain (rows of the one keyword table parse/table.rs; fw handler fw/src/console_cmd/<domain>.rs):
-//!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? HANG DMM? DMMUI? DMMTX DMMPAT DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
+//!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? HANG DMM? DMMUI? DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
 //!   Probe   FPGA? DMA? DSET XR REG? REG
 //!   Loop    LOOP? LOOP BINS? LOOP STEPS? LOOP NS? LOOP SUMS? LOOP SWEEP? LOOP BANDS? LOOP EV? LOOP CLEAR
 //!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF?
 //!   Keys    KEY KEY .. HOLD ACQ MEAS? FFT FFT? FFT 1 SETUP? SETUP2? SETUP3? SLOT? SLOT CLR
 //!   Selfcal SCAL CLEAR SCAL? SCAL SET SCAL HALF? SCAL GAIN SCAL TRIM FE? PHASE? PHASE PHASE SCAN PHASE LOG?
-//!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW DEFER SHADOW SPREAD SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
+//!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW DEFER SHADOW SPREAD <us> SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
 //!   Record  RTAKE? RDUMP?
 //!   Pages   SHADOWF? SHADOWR? SHADOWS? SHADOWC?
-//!   Flash   SREAD? S1ID? S1CRC? S1BUS? S1E S1W RELOAD
+//!   Flash   SREAD? S1ID? S1CRC? S1E S1W RELOAD
 //!   Scpi    SCPI
 //! Modules: parse.rs (the grammar interpreter `parse_line` + `build`, one arm per command) and parse/table.rs (the keyword table), args.rs (number and argument parsing), gate.rs (busy / hold rules), tx.rs (`TxQueue` / `ScpiReply`, the CDC
 //! transmit queue, kept in this crate on purpose); `Console` and the command types stay here.
 //! Feature debug-cmds (default on; the rule and the rescue set every build keeps: console/Cargo.toml): off = only the
 //! rescue set parses, every other line is `ERR unknown command` (the command types stay; no parser makes them).
-//! Feature debug-deep (default off; implies debug-cmds; the list and the rule: console/Cargo.toml): KEY? DMMTX DMMPAT GEN TRIG BL
-//! DSET XR LOOP BANDS? SHOT? <pace> SCREENSHOT FLASH SCAL CLEAR PHASE LOG? SHADOW DEFER SHADOW SPREAD SHADOW CHAIN S1BUS?; off = an `ERR` line.
+//! Feature debug-deep (default off; implies debug-cmds; the list and the rule: console/Cargo.toml): KEY? GEN TRIG BL
+//! DSET XR LOOP BANDS? SHOT? <pace> SCREENSHOT FLASH SCAL CLEAR PHASE LOG? SHADOW DEFER SHADOW SPREAD <us> SHADOW CHAIN; off = an `ERR` line.
 #![cfg_attr(not(feature = "debug-cmds"), allow(dead_code))]
 
 use scope_core::fft::{Fft, Mode, Source, Window};
@@ -153,10 +153,6 @@ pub enum DeviceCmd {
     DmmRead,
     /// `DMMUI?`: the DMM screen's local view state, hold flag and note line (`DMMUI hold <0|1> note "<text>"`).
     DmmUi,
-    /// `DMMTX <hex byte>`: one raw byte to the chip UART (probe the chip without the plan).
-    DmmTx(u8),
-    /// `DMMPAT <0-7>`: switch pattern lines (`dmm::lines`), DMM power unchanged.
-    DmmPat(u8),
     /// `DMMPWR <0|1>`: DMM power line (FPGA aux register bit 0).
     DmmPwr(bool),
     /// `BL <duty>`: backlight PWM duty 0..1000 (FPGA register 0xAD).
@@ -514,9 +510,9 @@ pub enum ShadowCmd {
     ///
     /// `SHADOW DEFER <0|1|2>` -> `SHADOW DEFER <0|1|2>`
     ShadowDefer(u8),
-    /// `SHADOW SPREAD [<us>]` -> `SHADOW SPREAD <us>` (run-step time between two deferred FFT compute steps, default
-    ///     4500; with a value 3000..=99999 it sets it, without it reads it)
-    ShadowSpread(Option<u32>),
+    /// `SHADOW SPREAD <us>` -> `SHADOW SPREAD <us>` (run-step time between two deferred FFT compute steps, default
+    ///     4500; the value 3000..=99999 sets it; a bare `SHADOW SPREAD` is an unknown command)
+    ShadowSpread(u32),
     /// `SHADOW CHAIN [0|1]` -> `SHADOW CHAIN <0|1>` (A/B switch: 1 = a plan FFT compute step chains one
     ///     further one in its pass when it fits, app::shadow_loop::compute_again, default; 0 = one per pass; without
     ///     a value it reads it)
@@ -604,16 +600,12 @@ pub enum FlashCmd {
     Spi1Id,
     /// `S1CRC? <addr> <len>` (hex): CRC-32 (zlib) of an SPI1 range (any address: read only).
     Spi1Crc(u32, u32),
-    /// `S1BUS? <ms> (1..2000)` -> `S1BUS us <sampled us> n <samples> PB12 <first>><last> e <edges> PB13 ... PB15 ...
-    ///     gap_us <longest stretch with PB12 high and no PB13 edge> quiet yes|no` (read-only: pins sampled as
-    ///     floating inputs, no SPI1 access, no 0x49 read; quiet = the rule; edge counts are sampled lower bounds)
-    Spi1Bus(u32),
     /// `S1E <addr>` (hex): erase the 64 KiB SPI1 block (any block, fpgamap::image::erase_ok).
     ///
     /// `S1E <addr>` -> `S1E ok` | `S1E ERR low battery <mV> mV < 3500` | `S1E ERR battery unreadable` (no SPI1
     ///     access) | `S1E ERR <flash error>` (any 64 KiB block of SPI1, fpgamap::image::erase_ok); S1W has no battery
     ///     check (the image write is gated at its erases; pages in slot A [0, 0C0000) or slot B [100000, 200000)
-    ///     only); both refuse before any SPI1 access with `S1E|S1W ERR bus busy 49 <hex4> ready <k>/20 <S1BUS body>`
+    ///     only); both refuse before any SPI1 access with `S1E|S1W ERR bus busy 49 <hex4> ready <k>/20 <bus stats>`
     ///     unless reg 0x49 == 1 for 20 reads or a 50 ms sample is quiet (PB12 high, no PB13 edge) (recovery review
     /// Fpgamap::spi1bus)
     Spi1Erase(u32),

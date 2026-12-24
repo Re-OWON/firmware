@@ -6,13 +6,14 @@ publish = false
 description = "The sequences over the FPGA register bus (`regs::Bus`, docs/46) of the HDS307S app: acquisition start / stop / take, window + front-end writes, generator, events, phase scan, SPI1 image, shadow step machine, span upload, CSV; the model and pure analysis are in scope-core (re-exported here); no_std. Host tests: cargo test -p fpgamap --target x86_64-unknown-linux-gnu"
 
 [dependencies]
-libm = "0.2.16"
 regs = { path = "../regs" }
 scope-core = { path = "../scope-core" }
 # the span port test model is a register-model behaviour (span_port.rs); only with the `span-port-model` feature
 fpga-model = { path = "../fpga-model", optional = true }
 
 [dev-dependencies]
+# only the shadow tests use it (shadow_tests.rs)
+libm = "0.2.16"
 recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
 scope-core = { path = "../scope-core", features = ["test-support"] }

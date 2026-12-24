@@ -36,14 +36,14 @@ pub const COEF: [[i16; TAPS]; PHASES as usize] = [
     [-4, 111, -345, 990, 16271, -850, 304, -93],
 ];
 
-/// Phase (0..16) of output `k` (0..ratio) of a window. `ratio` >= 1.
-#[inline]
+/// Phase (0..16) of output `k` (0..ratio) of a window. `ratio` >= 1. Inlined: one call per interpolated sample.
+#[inline(always)]
 pub fn phase(k: u16, ratio: u16) -> usize {
     (PHASES * k as u32 / ratio as u32) as usize
 }
 
-/// One interpolated point of window `w` at phase `ph` (0..16).
-#[inline]
+/// One interpolated point of window `w` at phase `ph` (0..16). Inlined: one call per interpolated sample.
+#[inline(always)]
 pub fn point(w: &[i8; TAPS], ph: usize) -> i8 {
     let c = &COEF[ph];
     let mut acc: i32 = 0;

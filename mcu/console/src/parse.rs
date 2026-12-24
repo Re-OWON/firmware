@@ -1,5 +1,5 @@
 //! The console grammar interpreter: `parse_line` walks the one keyword table (parse/table.rs, first match
-//! wins), reads a numeric argument of a DEC / HEX row itself and hands the command code to `build`, one arm per code.
+//! wins), reads a numeric argument of a DEC row itself and hands the command code to `build`, one arm per code.
 //! The command forms and replies are documented on the `Action` variants in lib.rs.
 
 use super::*;
@@ -37,7 +37,7 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
             let elen = usize::from(g[at]);
             err = &g[at + 1..at + 1 + elen];
             at += 1 + elen;
-            if kind == DEC || kind == HEX {
+            if kind == DEC {
                 range = (u32::from_le_bytes([g[at], g[at + 1], 0, 0]), u32::from_le_bytes([g[at + 2], g[at + 3], g[at + 4], 0]));
                 at += 5;
             }
@@ -50,8 +50,8 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
         if kind == ERR {
             return reply_lit(err);
         }
-        if kind == DEC || kind == HEX {
-            match if kind == DEC { dec(arg) } else { hex(arg) } {
+        if kind == DEC {
+            match dec(arg) {
                 Some(v) if v >= range.0 && v <= range.1 => n = v,
                 _ => return reply_lit(err),
             }
@@ -67,9 +67,9 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
 }
 
 /// The action of grammar row `code`: `arg` = the line after the key (empty for an EXACT row), `n` = the number of a
-/// DEC / HEX row (in the row's range).
+/// DEC row (in the row's range).
 #[inline(never)]
-#[cfg_attr(not(feature = "debug-cmds"), allow(unused_variables))] // `n`: the rescue set has no DEC / HEX row
+#[cfg_attr(not(feature = "debug-cmds"), allow(unused_variables))] // `n`: the rescue set has no DEC row
 fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Action) -> Step {
     *out = match code {
         ID => Action::reply_with(|l| {
@@ -377,10 +377,6 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         #[cfg(feature = "debug-deep")]
         KEYS => Action::Device(DeviceCmd::Keys),
         #[cfg(feature = "debug-deep")]
-        DMMTX => Action::Device(DeviceCmd::DmmTx(n as u8)),
-        #[cfg(feature = "debug-deep")]
-        DMMPAT => Action::Device(DeviceCmd::DmmPat(n as u8)),
-        #[cfg(feature = "debug-deep")]
         GEN_TRIG => Action::Device(DeviceCmd::GenTrig),
         #[cfg(feature = "debug-deep")]
         BL => Action::Device(DeviceCmd::Backlight(n as u16)),
@@ -408,15 +404,11 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             _ => return Step::Refuse,
         },
         #[cfg(feature = "debug-deep")]
-        SHADOW_SPREAD => Action::Shadow(ShadowCmd::ShadowSpread(None)),
-        #[cfg(feature = "debug-deep")]
-        SHADOW_SPREAD_N => Action::Shadow(ShadowCmd::ShadowSpread(Some(n))),
+        SHADOW_SPREAD => Action::Shadow(ShadowCmd::ShadowSpread(n)),
         #[cfg(feature = "debug-deep")]
         SHADOW_CHAIN => Action::Shadow(ShadowCmd::ShadowChain(None)),
         #[cfg(feature = "debug-deep")]
         SHADOW_CHAIN_N => Action::Shadow(ShadowCmd::ShadowChain(Some(n == 1))),
-        #[cfg(feature = "debug-deep")]
-        S1BUS => Action::Flash(FlashCmd::Spi1Bus(n)),
         _ => return Step::Next,
     };
     Step::Done

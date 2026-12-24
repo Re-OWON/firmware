@@ -8,7 +8,7 @@
 //! Bus gate (recovery review, fpgamap::spi1bus::write_gate): after the address check and before any bus access an
 //! erase/program needs reg 0x49 == 1 for 20 reads in a row, or a quiet bus over 50 ms (PB12 high, no PB13 edge) sampled
 //! with PB12-15 as floating inputs; else `BusBusy` (console `ERR bus busy ...`): an FPGA without a configured image may
-//! still drive this bus. `sample_bus` is also the read-only console probe `S1BUS? <ms>`.
+//! still drive this bus.
 //! Commands: 0x9F ID, 0x03 read, 0x05 status (WIP bit 0, WEL bit 1), 0x06 write enable, 0xD8 64 KiB block erase,
 //! 0x02 page program. Busy waits kick the watchdog and time out (a stuck chip must not hang the firmware).
 
@@ -126,7 +126,7 @@ impl Spi1Flash {
     }
 
     /// 0x49 == 1 for 20 reads, else a QUIET_MS bus sample must be quiet (fpgamap::spi1bus::write_gate).
-    // Cold (console S1E / S1W / S1BUS? only): own section, out of the fast-flash hot zone (memory.x).
+    // Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (memory.x).
     #[inline(never)]
     fn bus_gate(&self, gpiob: &PortB, ready: &mut dyn FnMut() -> u16, kick: &mut dyn FnMut()) -> Result<(), Spi1Error> {
         spi1bus::write_gate(ready, || self.sample_bus(gpiob, spi1bus::QUIET_MS, kick)).map(|_| ()).map_err(Spi1Error::BusBusy)
@@ -135,7 +135,7 @@ impl Spi1Flash {
     /// Sample PB12 / PB13 / PB15 for `ms` with PB12-15 as floating inputs (no SPI1 access, nothing driven),
     /// then put the four pins back in the mode they had (between operations: floating; an operation's `with_bus` sets
     /// the SPI alternate function again).
-    // Cold (console S1E / S1W / S1BUS? only): own section, out of the fast-flash hot zone (memory.x).
+    // Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (memory.x).
     #[inline(never)]
     pub fn sample_bus(&self, gpiob: &PortB, ms: u32, kick: &mut dyn FnMut()) -> spi1bus::BusStats {
         let before = gpiob.high_config() & CTL1_PB12_15_MASK;

@@ -13,13 +13,6 @@ pub fn s1crc(crc: u32) -> Action {
     raw::words("S1CRC", &[crc])
 }
 
-/// `S1BUS <bus stats text> quiet yes|no` (fpgamap::spi1bus::BusStats Display; pins floating, read-only).
-pub fn s1bus(stats: &dyn Display, quiet: bool) -> Action {
-    line(|out| {
-        let _ = write!(out, "S1BUS {} quiet {}", stats, if quiet { "yes" } else { "no" });
-    })
-}
-
 /// How an S1E / S1W SPI1 operation ended (fw spi1_flash::Spi1Error).
 pub enum Spi1Result<'a> {
     Ok,
@@ -101,9 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn s1bus_result_and_battery_texts() {
-        assert_eq!(text(s1bus(&Busy, true)), "S1BUS bus busy 49 0002 ready 3/20 us 5 n 7 quiet yes\r\n");
-        assert_eq!(text(s1bus(&"us 1", false)), "S1BUS us 1 quiet no\r\n");
+    fn spi1_result_and_battery_texts() {
         assert_eq!(text(spi1_result("S1E", Spi1Result::Ok)), "S1E ok\r\n");
         assert_eq!(text(spi1_result("S1W", Spi1Result::BusBusy(&Busy))), "S1W ERR bus busy 49 0002 ready 3/20 us 5 n 7\r\n");
         assert_eq!(text(spi1_result("S1W", Spi1Result::Failed("NoChip", Some(0xffffff)))), "S1W ERR NoChip(16777215)\r\n");

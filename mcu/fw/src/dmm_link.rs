@@ -268,16 +268,6 @@ impl DmmLink {
         Some((self.raw[i], usize::from(self.raw_len[i])))
     }
 
-    #[cfg(feature = "debug-deep")]
-    /// Console `DMMTX`: one raw byte now; false = link closed or transmitter busy.
-    pub fn raw_tx(&mut self, b: u8) -> bool {
-        self.open && self.tx(b)
-    }
-    #[cfg(feature = "debug-deep")]
-    /// Console `DMMPAT`: switch pattern `n` (0..=7) now; false = link closed.
-    pub fn raw_pattern(&mut self, n: u8, gpiob: &PortB, gpiod: &PortD, fpga: &mut impl fpgamap::Bus) -> bool {
-        self.open && { self.pattern(n, gpiob, gpiod, fpga); true }
-    }
     /// Console `DMMPWR`: DMM power line now; false = link closed.
     pub fn raw_power(&mut self, on: bool, fpga: &mut impl fpgamap::Bus) -> bool {
         self.open && { self.set_power(on, fpga); true }

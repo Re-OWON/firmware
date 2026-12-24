@@ -20,9 +20,9 @@ fn line(c: &mut Console, text: &[u8]) -> Action {
 fn deep_set_is_refused() {
     let mut c = Console::new();
     for cmd in [
-        &b"KEY?"[..], b"DMMTX 55", b"DMMPAT 1", b"GEN TRIG", b"BL 500", b"DSET 0", b"XR 1", b"LOOP BANDS?", b"SHOT? 1",
-        b"SCREENSHOT FLASH", b"SCAL CLEAR", b"PHASE LOG? 0", b"SHADOW DEFER 0", b"SHADOW SPREAD", b"SHADOW SPREAD 5000",
-        b"SHADOW CHAIN", b"SHADOW CHAIN 1", b"S1BUS? 10",
+        &b"KEY?"[..], b"GEN TRIG", b"BL 500", b"DSET 0", b"XR 1", b"LOOP BANDS?", b"SHOT? 1",
+        b"SCREENSHOT FLASH", b"SCAL CLEAR", b"PHASE LOG? 0", b"SHADOW DEFER 0", b"SHADOW SPREAD 5000",
+        b"SHADOW CHAIN", b"SHADOW CHAIN 1",
     ] {
         assert!(matches!(line(&mut c, cmd), Action::Reply(l) if l.as_bytes().starts_with(b"ERR ")),
                 "{} parsed in the build without debug-deep", core::str::from_utf8(cmd).unwrap());

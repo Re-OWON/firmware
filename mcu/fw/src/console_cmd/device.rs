@@ -55,14 +55,6 @@ pub(super) fn console_device(
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmUi => reply::dmm_ui(ui.dmm_ui.hold, ui.dmm_ui.note),
-        #[cfg(feature = "debug-deep")]
-        DeviceCmd::DmmTx(b) => {
-            if hw.dmm.raw_tx(b) { console::reply_lit(console::lit!(b"DMMTX OK")) } else { console::reply_lit(console::lit!(b"ERR DMMTX link closed or tx busy")) }
-        }
-        #[cfg(feature = "debug-deep")]
-        DeviceCmd::DmmPat(n) => {
-            if hw.dmm.raw_pattern(n, &hw.gpiob, &hw.gpiod, &mut hw.fpga) { console::reply_lit(console::lit!(b"DMMPAT OK")) } else { console::reply_lit(console::lit!(b"ERR DMMPAT link closed")) }
-        }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmPwr(on) => {
             if hw.dmm.raw_power(on, &mut hw.fpga) { console::reply_lit(console::lit!(b"DMMPWR OK")) } else { console::reply_lit(console::lit!(b"ERR DMMPWR link closed")) }
