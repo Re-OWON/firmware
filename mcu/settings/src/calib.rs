@@ -9,7 +9,7 @@ use scope_core::fe::{Cal, MASTER_LEN};
 
 pub const PATH: &str = "SYSTEM/CALIB.BIN";
 const NAME: &str = "CALIB.BIN";
-/// Bytes of the internal flash the copy holds: 0x0807D800-0x0807FFFF.
+/// Bytes the copy holds: the calibration area, the last 10 KiB of the internal flash.
 pub const LEN: usize = 10240;
 const HEAD: usize = 12;
 const FILE_LEN: u32 = (HEAD + LEN) as u32;

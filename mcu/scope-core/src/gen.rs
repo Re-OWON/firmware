@@ -17,7 +17,8 @@ pub const FULL: u16 = 0x3FFF;
 pub const MID: u16 = 0x2000;
 /// DAC / phase clock (clk_dac125).
 pub const DAC_HZ: u64 = 125_000_000;
-/// Band PWM period (core clocks, gen.py BAND_PWM_PERIOD): GEN_BAND_WORD / GEN_BAND_REF compare values stay below it.
+/// Band PWM period in core clocks, the same value as in the FPGA image:
+/// the compare values GEN_BAND_WORD and GEN_BAND_REF stay below it.
 pub const BAND_PWM_PERIOD: u16 = 12500;
 /// Source impedance of the output (ohm).
 pub const SOURCE_OHM: u32 = 50;
@@ -412,7 +413,7 @@ pub struct GenRegs {
     pub phase: u64,
 }
 
-/// Phase accumulator width of the FPGA generator (docs/46 0x84-0x86, fpga/hds307s/gen_core.py PHASE_BITS).
+/// Width in bits of the phase accumulator of the FPGA generator (step registers 0x84 to 0x86).
 pub const PHASE_BITS: u32 = 40;
 
 /// 125 MHz x 1e6 uHz = 2^12 x 5^15: the phase step is round(f x 2^28 / 5^15).
@@ -723,12 +724,13 @@ impl Default for TablePreview {
     }
 }
 
-/// Table points the FPGA plays (interface v3 upload, docs/46): every 8th sample, 1024 uniform
+/// Table points the FPGA plays (the uploaded table): every 8th sample, 1024 uniform
 /// segments, the last one interpolating to point 0 (the periodic signal).
 pub const POINTS: usize = TABLE_LEN / 8;
 
-/// Clean-jump rule (formerly in the FPGA capture stage, fpga/hds307s/gen_core.py Source): in one segment exactly one step >= JUMP_BIG codes
-/// and every other step < JUMP_QUIET; a fall counts one code less (the earlier one's-complement magnitude, kept: same DAC stream).
+/// Clean-jump rule: a segment has a clean jump when exactly one step is >= JUMP_BIG codes and every
+/// other step is < JUMP_QUIET. A fall counts one code less, the one's-complement magnitude: the DAC
+/// stream depends on it.
 pub const JUMP_BIG: i32 = 64;
 pub const JUMP_QUIET: i32 = 16;
 
@@ -771,8 +773,9 @@ pub(crate) mod tests {
         GenCal::parse(&device_table()).unwrap()
     }
 
-    /// An erased or damaged record is refused, by `parse` and by `parse_master` (CAL-CHECK): all 0xFF, all 0x00, a band gain word
-    /// of 0 or 0xFFFF, the offset line outside the PWM period; the made-up record parses.
+    /// An erased or damaged record is refused, by `parse` and by `parse_master`: all 0xFF, all 0x00,
+    /// a band gain word of 0 or 0xFFFF, the offset line outside the PWM period; the made-up record
+    /// parses.
     #[test]
     fn damaged_record_is_refused() {
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
@@ -1117,8 +1120,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// The earlier FPGA capture (fpga/hds307s/gen_core.py Source, pair stage) transcribed register by register: 8192 upload pairs (the last
-    /// address repeats sample 8190), 15-bit step, one's-complement magnitude, 2-bit saturating count; word per point.
+    /// A second, register-level form of the clean-jump rule, the reference for `point`: 8192 upload
+    /// pairs (the last address repeats sample 8190), 15-bit step, one's-complement magnitude, 2-bit
+    /// saturating count; one word per point.
     fn capture_v2(s: impl Fn(usize) -> u16) -> (std::vec::Vec<(u16, u8)>, (u16, u8)) {
         let mut out = std::vec![(0u16, 0u8); POINTS];
         let mut last = (0u16, 0u8);

@@ -153,7 +153,7 @@ fn load_ref(name: &str) -> Box<Image> {
 /// saved reference pictures (`FRESH_REF_DIR`, taken from the product by `--fresh-ref`), per `ui::Code` pixel
 /// (`check_screen`), no mask. Plus markers_clamp_r1_1: r1_1 with the zero / level markers at both clamp
 /// ends through `live`. Writes `fresh_check_<name>.png` and prints one line per unmatched pixel +
-/// `FRESH-CHECK <name> mismatches <n> ...`; exit 0 only if every screen matches.
+/// a summary line with the number of mismatches; exit 0 only if every screen matches.
 fn fresh_check(dir: &Path) -> i32 {
     fs::create_dir_all(dir).unwrap();
     let mut ok = true;
@@ -230,8 +230,8 @@ fn fresh_check(dir: &Path) -> i32 {
 }
 
 /// One `--fresh-check` screen: `got` against `want` per `ui::Code` pixel; writes `fresh_check_<name>.png` (agreeing
-/// pixels dimmed, mismatches magenta), prints one line per unmatched pixel and the `FRESH-CHECK <name> mismatches ...`
-/// summary; true = no unmatched pixel.
+/// pixels dimmed, mismatches magenta), prints one line per unmatched pixel and a summary line;
+/// true = no unmatched pixel.
 fn check_screen(dir: &Path, name: &str, want: &Image, got: &Image) -> bool {
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
     let (mut n, mut bb) = (0usize, (usize::MAX, usize::MAX, 0usize, 0usize));
@@ -362,7 +362,8 @@ const OPTIONS: [Opt; 15] = [
     // uirender --hor-tag <out_dir>: the HOR cell's acquisition tag, low-pass off / on x unfocused / focused x Sa / Pk / HR x
     // dual / single channel, as `<name>_1x.png` and `<name>_4x.png` (the 4x picture is the nearest-neighbour enlargement).
     dir_opt!("--hor-tag", hor_tag_render),
-    // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette, skeleton ..), one `<name>.png` each (the retired default `<out_dir>` mode's output).
+    // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette, skeleton ..),
+    // one `<name>.png` each.
     dir_opt!("--screens", screens_render),
     Opt { flag: "--frame", operands: "<dump.txt> <out.png>", required: 2, run: |a| frame_render(Path::new(&a[0]), Path::new(&a[1])) },
     Opt { flag: "--read-bar", operands: "<dump.txt>", required: 1, run: |a| read_bar::run(Path::new(&a[0])) },
@@ -392,8 +393,8 @@ const OPTIONS: [Opt; 15] = [
     // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu closed, no overlay) from the
     // scope state the fw reads back with the console `SETUP?`, optionally followed by the `SETUP2?` reply (FFT view, REF slots, Mask, Invert / Hold /
     // Refresh; fixture defaults for what the replies do not carry) and the `SETUP3?` reply (the held states' detail). Each reply is ONE argument, in
-    // either form: the raw record as the fw sends it (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the former
-    // text of it as the PC tools rebuild it (`SETUP tb 15 ..`, toolchain/unit/rawrec.py; the unit scripts feed that); both forms fill the same
+    // either form: the raw record as the fw sends it (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the
+    // text the PC decoder `rawrec` makes of it (`SETUP tb 15 ..`; the unit scripts feed that); both forms fill the same
     // `ScopeState` (`raw_record` turns a record into the text, one parser reads both). A cut record (`~` mark), a record with too few / too many
     // words or a word out of range prints `SCOPE error ..` and ends with 1. An argument `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>` (the
     // console `FOCUS?` reply) draws that key focus (absent = the power-up CH1):
@@ -1913,7 +1914,7 @@ mod tests {
         (rc, fs::read(format!("{prefix}.565")).unwrap_or_default())
     }
 
-    /// The raw records pinned in the console crate's tests (`CASES` of raw_record.rs) and the former text of the same values give the same
+    /// The raw records pinned in the console crate's tests (`CASES` of raw_record.rs) and the text form of the same values give the same
     /// scope picture; a mixed operand list (record and text) too; a cut record or a word out of range is `SCOPE error` (1), no panic.
     #[test]
     fn scope_records_and_their_text_draw_the_same_picture() {

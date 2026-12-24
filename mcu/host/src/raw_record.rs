@@ -1,11 +1,13 @@
 //! Raw console records (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`, `%GENMOD ..`, console reply/raw.rs) as the text the `--scope` / `GENMOD=` parsers read.
 //! The text parsers in main.rs stay the only readers of the values, so a record and its text fill the same structs (no second copy of the drawing).
-//! The word layouts and the former texts are those of the console crate (reply/keys.rs `setup`, `setup2`, `setup3`; reply/device.rs `gen_mod`) and
-//! of the PC decoder hds307s/toolchain/unit/rawrec.py (`_setup`, `_setup2`, `_setup3`, `_genmod`), whose pinned CASES this file's tests repeat.
+//! The word layouts are those of the console crate (reply/keys.rs `setup`, `setup2`, `setup3`;
+//! reply/device.rs `gen_mod`). The text form is the one the PC decoder `rawrec` of the unit tools
+//! writes (`_setup`, `_setup2`, `_setup3`, `_genmod`); this file's tests repeat its pinned CASES.
 //! Every malformed record (cut with `~`, too few or too many words, a word that is no hex number or out of its enum's range) is an `Err` with a message.
 use std::fmt::Write;
 
-/// The record `line` (`%<TAG> <words>`, a line end allowed) as the former reply text; `Err` = the message why it is no record of the unit.
+/// The record `line` (`%<TAG> <words>`, a line end allowed) as text; `Err` = the message why it is
+/// no record of the unit.
 pub fn text_of_record(line: &str) -> Result<String, String> {
     let line = line.trim_end_matches(['\r', '\n']);
     let bad = |what: &str| format!("record {line:?}: {what}");
@@ -93,7 +95,7 @@ const ACQ_MODE: [&str; 3] = ["Sample", "Peak", "HiRes"]; // fpgamap start::AcqMo
 const COUPLING: [&str; 3] = ["Dc", "Ac", "Gnd"]; // fpgamap fe::Coupling
 const MISSING: [&str; 10] = ["Empty", "NoDrive", "UsbBusy", "ReadError", "NoLayer", "OtherFormat", "Lost", "DriveError", "DriveFull", "BadFile"]; // ui refs::Missing
 const MOD_WORD: [&str; 5] = ["OFF", "SWEEP", "AM", "FM", "BURST"]; // fpgamap gen_settings::ModMode
-/// The note and box note text limits (characters) of the former reply (ui::note::MAX_CHARS, the box note 32).
+/// The note and box note text limits (characters) of the text form (ui::note::MAX_CHARS, the box note 32).
 const NOTE_MAX: usize = 44;
 const BOX_NOTE_MAX: usize = 32;
 
@@ -191,7 +193,8 @@ fn setup2(r: &mut Rd, o: &mut String) -> R<()> {
     Ok(())
 }
 
-/// The quoted note text of the former reply (`"` .. `"`, `"` and `\` escaped, at most `mx` written characters, a control character as `?`).
+/// The quoted note of the text form (`"` .. `"`, `"` and `\` escaped, at most `mx` written
+/// characters, a control character as `?`).
 fn quoted(o: &mut String, text: &str, mx: usize) {
     o.push('"');
     let mut used = 0;
@@ -316,8 +319,8 @@ pub fn text_of_operand(op: &str) -> Result<String, String> {
 
 #[cfg(test)]
 /// The records pinned by the console crate's tests (reply/keys.rs setup_records_and_worst_case, setup2_records_and_worst_case,
-/// setup3_records_and_worst_case; reply/device.rs gen_mod_text_and_worst_case) and the former texts of the same values (the CASES of
-/// toolchain/unit/rawrec.py; git 6e57dd662 for the console texts).
+/// setup3_records_and_worst_case; reply/device.rs gen_mod_text_and_worst_case) and the text form of
+/// the same values (the CASES of the PC decoder `rawrec`).
 pub const CASES: &[(&str, &str)] = &[
     ("%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3",
      "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r0 p0 depth K8 hpos -2500000 slope Falling xy 0 mode Peak tac 1 math 2 cpl1 Ac cpl2 Dc probe1 10 probe2 1 dec 291 why peak show 2 meas 2053 msrc 2 cnt 1 cur 3 2 60 150 100 220 trend 1 seg 3"),

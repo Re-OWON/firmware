@@ -1,11 +1,10 @@
 //! Power switch key (HDS300 manual front-panel key #13) on PA0: pull-down input, high while pressed.
-//! The stock app switches off when PA0 stays high ~1.65 s (stock app 0x08042B1C); switching off =
-//! PA1 (power hold) low. The key is still held from the switch-on press when the app starts, so a press only counts
+//! The unit switches off when PA0 stays high for 1.65 s; switching off = PA1 (power hold) low. The key is still held from the switch-on press when the app starts, so a press only counts
 //! after the key was seen released once.
 
 use crate::gpio::PortA;
 
-/// Hold time that switches the unit off (stock ~1.65 s), in core cycles at 120 MHz.
+/// Hold time that switches the unit off (1.65 s, the hold time the user knows from the original firmware), in core cycles at 120 MHz.
 const HOLD_TO_POWER_OFF_CYCLES: u32 = crate::clock::CYCLES_PER_MS * 1_650;
 /// Hold time while a debugger is attached or was used this power cycle: 5 s, so a short
 /// press during an SWD session does not drop PA1 under the debugger. Max 35 s (32-bit DWT cycle counter at 120 MHz).

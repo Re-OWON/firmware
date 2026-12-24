@@ -436,10 +436,10 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     fsck_clean("d8_frag", &m.d[0x3F000..]);
 }
 
-/// A CSV export that ends early while the drive
-/// is refused (MSC transfer: fw `disk.lend` = None) used to be abandoned there, leaving a full-size WAVE1.CSV over
-/// stale clusters (and, from the Free step, the replaced file's chain as lost clusters). The export now keeps a
-/// `Partial` and removes it in a later granted lend: refused passes write nothing, the granted one leaves no file,
+/// A CSV export can end early while the drive is refused (MSC transfer: fw `disk.lend` = None).
+/// Abandoned there, it would leave a full-size WAVE1.CSV over stale clusters (and, from the Free step,
+/// the replaced file's chain as lost clusters). So the export keeps a `Partial` and removes it in a
+/// later granted lend: refused passes write nothing, the granted one leaves no file,
 /// every cluster free again, fsck clean. A file the host put under the name meanwhile is kept; another volume is not
 /// written.
 #[test]
@@ -485,8 +485,9 @@ fn abort_with_refused_lend_leaves_no_file() {
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None));
     assert_eq!(free_runs(&mut m, &v).0, free0);
     fsck_clean("d5_write", &m.d[0x3F000..]);
-    // (c) the host replaced the partial file before the granted lend: its file stays; the old chain is not freed (it
-    // is no longer known to be unreferenced: `partial_remove_frees_old_only_with_its_own_entry...`), 3 lost clusters
+    // (c) the host replaced the partial file before the granted lend: its file stays; the old chain
+    // is not freed, because it may be referenced again
+    // (`partial_remove_frees_old_only_with_its_own_entry...`): 3 lost clusters
     let (e3, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
     let (e4, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
     assert_eq!(old, e3.cluster);
