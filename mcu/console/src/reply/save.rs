@@ -1,6 +1,6 @@
 //! The "SAVE <name> <note> ms <n> <tail>" CDC line of a finished or refused file save (CSV waveform, screenshot). The
-//! values come from the files crate's `Outcome` (plain data); the `filereply` crate
-//! (`filereply::file_reply`) maps it here.
+//! values come from the files crate's `Outcome` (plain data); fw `console_cmd::file_lines`
+//! maps it here.
 use super::line;
 use crate::ReplyText;
 use core::fmt::Write as _;

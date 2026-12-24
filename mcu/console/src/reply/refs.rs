@@ -4,7 +4,7 @@ use super::raw::Rec;
 use crate::ReplyText;
 use core::fmt::Write;
 
-/// One slot of `REF?` as printed; the files crate's `refs::SlotInfo` mapped by the `filereply` crate.
+/// One slot of `REF?` as printed; the files crate's `refs::SlotInfo` mapped by fw `console_cmd::file_lines`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlotFields {
     /// 0 = CH1, 1 = CH2.

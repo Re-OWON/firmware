@@ -23,6 +23,9 @@ mod device;
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
 pub(crate) mod dset;
+mod file_lines;
+#[cfg(test)]
+mod file_lines_tests;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
@@ -216,18 +219,17 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &crate::msc::Disk, files: &FileState
     );
 }
 
-/// What `file_reply` formats: a finished / refused file save (CSV, screenshot) or the `REF?` data.
-pub(crate) use filereply::FileReply;
+pub(crate) use file_lines::FileReply;
 
 /// The fw call of the files crate's console lines (files hands plain data and has no console
-/// dependency; the field-to-argument mapping is `filereply::file_reply`, host-tested): `SAVE <name>
+/// dependency; the field mapping is `file_lines::file_reply`, host-tested): `SAVE <name>
 /// <note> ms <ms> bytes <len>` / `SAVE <name> <note> ms <ms>` (screenshot) and `REF mask ..`. Not
 /// inlined and cold (this module): its Line is built in the caller's reply slot (`REF?`) or in
 /// `push_save_line`'s frame, never in a pass frame of the main loop (the main frame gate of the
 /// stack-frame budget check).
 #[inline(never)]
 pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
-    out.say(filereply::file_reply(r));
+    out.say(file_lines::file_reply(r));
 }
 
 /// The SAVE line of a finished / refused file save onto the CDC queue (fw pass::files): its Line lives in this cold

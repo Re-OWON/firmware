@@ -245,7 +245,7 @@ fn shot_request_reports_a_refusal_and_does_not_disturb_the_running_save() {
 }
 
 /// The outcome fields of the screenshot save (saved, busy past the lend deadline; no tail), as in the SAVE lines
-/// recorded at master 43f683f31 (filereply tests pin the lines from the same fields).
+/// recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
 #[test]
 fn shot_save_reply_lines_recorded() {
     let ro = readout();

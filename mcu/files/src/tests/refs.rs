@@ -198,7 +198,7 @@ fn ref_image_loaded_clears_the_shown_slots_and_drops_a_pending_save() {
 }
 
 /// The fields of the REF? query data as one line (a test dump of the files data, not the console line: the mapping
-/// onto console::reply::refs is tested in the filereply crate).
+/// onto console::reply::refs is tested in fw console_cmd file_lines).
 fn ref_fields(q: RefQuery) -> std::string::String {
     let mut s = std::format!("mask {:x}", q.mask);
     for (n, slot) in q.read_slots().iter().enumerate() {
@@ -259,7 +259,7 @@ fn ref_query_lists_empty_and_saved_slots_and_names_a_busy_or_missing_drive() {
 }
 
 /// The REF? query data (empty, one saved slot with its CRC, refused mid-way, refused, no drive), the fields of the
-/// lines recorded at master 43f683f31 (filereply tests pin the lines from the same fields).
+/// lines recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
 #[test]
 fn ref_query_reply_lines_recorded() {
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());

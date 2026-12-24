@@ -218,7 +218,7 @@ fn csv_k64_held_record_is_saved_whole_over_many_clusters() {
 }
 
 /// The outcome fields of the CSV save (saved, refused at once, ended without a drive), as in the SAVE lines
-/// recorded at master 43f683f31 (filereply tests pin the lines from the same fields).
+/// recorded at master 43f683f31 (fw file_lines tests pin the lines of the same fields).
 #[test]
 fn csv_save_reply_lines_recorded() {
     let setup = Setup::default();
