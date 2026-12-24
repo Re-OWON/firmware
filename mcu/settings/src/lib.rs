@@ -1022,5 +1022,8 @@ impl Store {
 mod tests;
 
 #[cfg(test)]
+mod tests_garbage;
+
+#[cfg(test)]
 #[path = "../../testdata/drive.rs"]
 mod test_drive;
