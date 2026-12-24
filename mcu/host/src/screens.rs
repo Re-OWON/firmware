@@ -335,8 +335,8 @@ pub(crate) fn write_png(frame: &Image, path: &Path, scale: usize) -> std::io::Re
     png_rgb(path, (WIDTH * scale, HEIGHT * scale), &data)
 }
 
-/// Writes `<prefix>.565`: u16 LE RGB565 per pixel, the colour key (code 0) and every pixel for which
-/// `masked(x, y)` is true as 0. Returns the counts of key pixels and of masked pixels that are not
+/// Writes `<prefix>.565`: u16 LE RGB565 per pixel, the colour key (code 0) and every pixel for
+/// which `masked(x, y)` is true as 0. Returns the counts of key pixels and of masked pixels that are not
 /// key pixels.
 pub(crate) fn write_565(
     prefix: &str,
@@ -422,21 +422,22 @@ pub(crate) fn product_render(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
     let mut fx = ui::fixture::Fixture::default();
     // CH1 values for the Show = On / Stats / All panels (the panels of the other entries are Off)
+    use fpgamap::measure::Kind;
     use fpgamap::measure::Value::{MilliHz, Ps, Uv};
     let run = |d: i64| {
         let mut a = [None; fpgamap::measure::Kind::COUNT];
-        a[0] = Some(MilliHz((1_000_000 + 1000 * d) as u64));
-        a[1] = Some(Ps((1_000_000_000 - 1000 * d) as u64));
-        a[2] = Some(Uv(2_000_000 + 1000 * d));
-        a[3] = Some(Uv(-1_000_000));
-        a[4] = Some(Uv(1_000_000 + 1000 * d));
-        a[5] = Some(Uv(2_000_000));
-        a[6] = Some(Uv(50_000 + d));
-        a[7] = Some(Uv(700_000));
-        a[8] = Some(Ps(40_000_000));
-        a[9] = (d != 2).then_some(Ps(42_000_000));
-        a[10] = Some(Ps(500_000_000));
-        a[11] = Some(Ps(500_000_000));
+        a[Kind::Freq.index()] = Some(MilliHz((1_000_000 + 1000 * d) as u64));
+        a[Kind::Period.index()] = Some(Ps((1_000_000_000 - 1000 * d) as u64));
+        a[Kind::Amp.index()] = Some(Uv(2_000_000 + 1000 * d));
+        a[Kind::Min.index()] = Some(Uv(-1_000_000));
+        a[Kind::Max.index()] = Some(Uv(1_000_000 + 1000 * d));
+        a[Kind::PkPk.index()] = Some(Uv(2_000_000));
+        a[Kind::Mean.index()] = Some(Uv(50_000 + d));
+        a[Kind::Rms.index()] = Some(Uv(700_000));
+        a[Kind::Rise.index()] = Some(Ps(40_000_000));
+        a[Kind::Fall.index()] = (d != 2).then_some(Ps(42_000_000));
+        a[Kind::PosWidth.index()] = Some(Ps(500_000_000));
+        a[Kind::NegWidth.index()] = Some(Ps(500_000_000));
         a
     };
     for d in [0, -3, 5, 2] {
@@ -450,8 +451,10 @@ pub(crate) fn product_render(dir: &Path) {
         u.set(Setting::MeasureOn, 1);
     });
     let (mut stats_u, mut all_u) = (UserSettings::new(), UserSettings::new());
-    stats_u.set_measures((1 << 0) | (1 << 1) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 9));
-    all_u.set_measures(1);
+    let mask_of = |kinds: &[Kind]| kinds.iter().fold(0u16, |m, k| m | (1 << k.index()));
+    let stats = [Kind::Freq, Kind::Period, Kind::PkPk, Kind::Mean, Kind::Rms, Kind::Fall];
+    stats_u.set_measures(mask_of(&stats));
+    all_u.set_measures(mask_of(&[Kind::Freq]));
     stats_u.set_show(2);
     all_u.set_show(3);
     let about = ui::about::About {

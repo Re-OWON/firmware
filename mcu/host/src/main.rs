@@ -135,8 +135,8 @@ const OPTIONS: [Opt; 15] = [
         },
     },
     // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu closed, no overlay) from the
-    // scope state the fw reads back with the console `SETUP?`, optionally followed by the `SETUP2?` reply (FFT view, REF slots, Mask, Invert / Hold /
-    // Refresh; fixture defaults for what the replies do not carry) and the `SETUP3?` reply (the held states' detail). Each reply is ONE argument, in
+    // scope state the fw reads back with the console `SETUP?`, followed by the `SETUP2?` reply (required: mres, pk, ln1, ln2, cf; FFT view, REF slots, Mask, Invert / Hold /
+    // Refresh; fixture defaults for what the replies do not carry) and the `SETUP3?` reply (the held states' detail; required only while a `ui` flag of the SETUP2? reply is up). Each reply is ONE argument, in
     // either form: the raw record as the fw sends it (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the
     // text the PC decoder `rawrec` makes of it (`SETUP tb 15 ..`; the unit scripts feed that); both forms fill the same
     // `ScopeState` (`raw_record` turns a record into the text, one parser reads both). A cut record (`~` mark), a record with too few / too many

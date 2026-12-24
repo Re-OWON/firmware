@@ -3,18 +3,23 @@ use crate::screens::png_rgb;
 use std::{fs, path::Path};
 use ui::{HEIGHT, WIDTH};
 
+/// Gives every line of the dump file to `line` until it returns true (the end of the dump).
+fn feed_lines(dump: &Path, mut line: impl FnMut(&[u8]) -> bool) {
+    let text = fs::read(dump).unwrap_or_else(|e| panic!("{}: {e}", dump.display()));
+    for l in text.split(|&b| b == b'\n') {
+        if line(l) {
+            break;
+        }
+    }
+}
+
 /// `--frame`: decode a FRAME? dump and write its picture; prints `FRAME png <path> progress <n|->
 /// refs <hex>`, or `FRAME error <e>` and exit 1.
 pub(crate) fn frame_render(dump: &Path, png_path: &Path) -> i32 {
     use fpgamap::glass::compose::{Layers, NO_REFS};
     use fpgamap::glass::frame_dump::Collector;
-    let text = fs::read(dump).unwrap_or_else(|e| panic!("{}: {e}", dump.display()));
     let mut c = Box::new(Collector::new());
-    for line in text.split(|&b| b == b'\n') {
-        if c.line(line) {
-            break;
-        }
-    }
+    feed_lines(dump, |line| c.line(line));
     let end = match c.verdict() {
         Ok(end) => end,
         Err(e) => {
@@ -40,13 +45,8 @@ pub(crate) fn frame_render(dump: &Path, png_path: &Path) -> i32 {
 /// error <e>` and exit 1.
 pub(crate) fn shot_render(dump: &Path, png_path: &Path) -> i32 {
     use fpgamap::glass::shot_stream::Collector;
-    let text = fs::read(dump).unwrap_or_else(|e| panic!("{}: {e}", dump.display()));
     let mut c = Box::new(Collector::new());
-    for line in text.split(|&b| b == b'\n') {
-        if c.line(line) {
-            break;
-        }
-    }
+    feed_lines(dump, |line| c.line(line));
     if let Err(e) = c.verdict() {
         println!("SHOT error {e:?}");
         return 1;
