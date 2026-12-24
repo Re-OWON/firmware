@@ -121,7 +121,7 @@ SECTIONS
     /* files::FileSave::poll (one dyn-Source instance since M2): called only from files_body (cold) */
     *(.text.*5files*8FileSave4poll*);
     /* the PC-write guard of SYSTEM/TABLE.BIN: find + arm at each attach of the drive, check only for a block that differs */
-    *(.text.*3fat11table_guard* .text.*3msc4Disk10table_pass* .text.*3msc4Disk11write_phase* .text.*5drive19table_guard_session*);
+    *(.text.*3fat11table_guard* .text.*3mscNt*4Disk11write_phase* .text.*5drive19table_guard_session*);
     *(.text.*4pass5files10files_body* .text.*4pass5files8log_step* .text.*4pass5files12arb_requests* .text.*4pass5files8arb_step* .text.*4pass5files10arb_revert* .text.*4pass5files11render_step* .text.*4pass5files13render_failed*);
     /* files::refs RefIo::mask_band_show / mask_band_end: called only from files_body (Mask band upload / take-back, once per Mask
        entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., files_body closure>) names files_body only
