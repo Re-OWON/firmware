@@ -5,6 +5,7 @@
 //! - `readback`: the 0x60..0x64 read-back of the glass (windows of 1,920 pixels, ready handshake);
 //! - `shot` (BMP file target), `shot_stream` (USB console target), `frame_dump` (FRAME? lines), both with their host collector behind the `host-collect` feature (`lines` = the framing they share);
 //! - `compose` / `trace_compare`: the MCU's own model of the composite picture and the span read-back check.
+//!
 //! Overlay pixel codes are plain `u8` 0..=15 here (0 = colour key, 1 = white, 2 = black, 3..15 = palette registers
 //! 0xC0..0xCC); `ui::Code` is the embedded-graphics colour type over the same numbers. `BandFrame` is what the
 //! display logic needs of the ui band renderer `ui::Frame`.

@@ -136,7 +136,7 @@ pub fn scenes() -> Vec<Scene> {
         ("measure_type_list_at10", 10),
     ] {
         let mut keys = vec![Measure, F1, F3];
-        keys.extend(std::iter::repeat(Down).take(at));
+        keys.extend(std::iter::repeat_n(Down, at));
         let (m, u, _) = menu_after(&keys, |_| ());
         assert!(m.list_open() && u.get(Setting::MeasureType) as usize == at && u.measures() == 0);
         v.push(scope_scene(
@@ -199,14 +199,14 @@ pub fn run(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
-    /// `--uic-dumps` writes the 10 scene dumps (each with the FRAME rows and an end line) and the index with one line per scene.
+    /// `--uic-dumps` writes a dump per scene (each with the FRAME rows and an end line) and the index with one line per scene.
     #[test]
     fn uic_dumps_write_all_scenes_and_the_index() {
         let dir = std::env::temp_dir().join(format!("uic_dumps_test_{}", std::process::id()));
         super::run(&dir);
         let index = std::fs::read_to_string(dir.join("uic_scenes.txt")).unwrap();
         let lines: Vec<&str> = index.lines().collect();
-        assert_eq!(lines.len(), 10, "{index}");
+        assert_eq!(lines.len(), super::scenes().len(), "{index}");
         for l in &lines {
             let name = l.split('\t').next().unwrap();
             let dump = std::fs::read_to_string(dir.join(format!("uic_{name}.txt"))).unwrap();

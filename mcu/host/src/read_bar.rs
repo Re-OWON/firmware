@@ -589,7 +589,7 @@ mod tests {
     /// No bar in the rows (the scope screen alone): look none, four empty slots.
     #[test]
     fn no_bar_reads_none() {
-        let img = crate::render(|b| ui::main_screen::reference(b));
+        let img = crate::render(ui::main_screen::reference);
         let r: Rows = (0..H).map(|y| std::array::from_fn(|x| img.get(x, y).value())).collect();
         let b = read(&r);
         assert_eq!(b.look, Look::None);

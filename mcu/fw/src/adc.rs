@@ -57,6 +57,9 @@ impl BatteryAdc {
     ) -> Result<Self, AdcError> {
         rcu.apb2en.modify(|_, w| w.pben().set_bit().pcen().set_bit().adc0en().set_bit());
         rcu.cfg1.modify(|_, w| w.adcpsc_3().clear_bit());
+        // SAFETY: `bits` writes a raw field value: ADCPSC_LOW_DIV16 = 0b11 is a constant of this
+        // file and fits the 2-bit ADCPSC[1:0] field; the ADC is switched on only after this setup
+        // (`adcon` below).
         rcu.cfg0
             .modify(|_, w| unsafe { w.adcpsc_2().set_bit().adcpsc_1_0().bits(ADCPSC_LOW_DIV16) });
         // PC5 analog input (CTL0 nibble 5 = 0b0000; PC3, the removed drift sensor, stays at its reset mode).
@@ -65,11 +68,15 @@ impl BatteryAdc {
         gpiob.set_pins(1);
         gpiob.set_pin_config(0, 0b1000);
 
+        // SAFETY: ETSRC_SWRCST = 0b111 is a constant of this file and fits the 3-bit ETSRC field.
         adc.ctl1.modify(|_, w| unsafe {
             w.tsvren().set_bit().eterc().set_bit().etsrc().bits(ETSRC_SWRCST)
         });
+        // SAFETY: SAMPLE_239_5 = 0b111 is a constant of this file and fits the 3-bit SPT15 / SPT17
+        // fields.
         adc.sampt0
             .modify(|_, w| unsafe { w.spt15().bits(SAMPLE_239_5).spt17().bits(SAMPLE_239_5) });
+        // SAFETY: RL = 0 (one conversion in the regular sequence) fits the 4-bit RL field.
         adc.rsq0.modify(|_, w| unsafe { w.rl().bits(0) });
         adc.ctl1.modify(|_, w| w.adcon().set_bit());
         // >= 14 ADC clocks after ADCON before calibration (~2 us) and VREFINT startup after TSVREN (<= 10 us): 100 us here.
@@ -82,6 +89,8 @@ impl BatteryAdc {
     }
 
     fn convert(&self, channel: u8) -> Result<u32, AdcError> {
+        // SAFETY: `channel` comes only from `average`, called with CHANNEL_BATTERY (15) or
+        // CHANNEL_VREFINT (17), both below 32 = the 5-bit RSQ0 field.
         self.adc.rsq2.modify(|_, w| unsafe { w.rsq0().bits(channel) });
         self.adc.stat.modify(|_, w| w.eoc().clear_bit());
         self.adc.ctl1.modify(|_, w| w.swrcst().set_bit());

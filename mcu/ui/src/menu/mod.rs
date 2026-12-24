@@ -4,7 +4,7 @@
 //! The menu owns only the menu-visible settings as option indices (`Setting`); it reports every
 //! change and every action as an `Event` for the instrument (fw) to apply. Values that are not
 //! options (levels, positions) are not here.
-//! Modules: `route` (key routing), `defs` (menu tree, item rules), `state` (the `Menu` navigation
+//! Modules: `defs` (menu tree, item rules), `state` (the `Menu` navigation
 //! state and key handling), `draw` (bar view, panels); every public item is re-exported here.
 use crate::draw::{Area, rect, text};
 use crate::softkeys::box_cols;

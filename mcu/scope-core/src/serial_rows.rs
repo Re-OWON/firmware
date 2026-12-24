@@ -26,9 +26,9 @@
 //!   idle bit also matches. Always 8 bits no parity (the LIN frame), whatever the UART Bits / Parity items say.
 //! - CAN: CAN_H levels (dominant = high), slope rising, framing CAN (the engine starts a frame after 6 idle bits, more
 //!   than the 5 recessive bits stuffing allows inside a frame); `id` = the standard or extended ID. The engine
-//!   removes the stuff bits, the samples are the logical bits: standard SOF, ID 11, RTR, IDE = 0, r0, DLC 4 (N = 19),
-//!   + data byte 1 (N = 27); extended SOF, ID 11 (`id` [28:18]), SRR = 1, IDE = 1, ID 18 ([17:0]), RTR (N = 33),
-//!   + r1, r0, DLC 4, data byte 1 (N = 47). r0 / r1 / DLC are masked; RTR is masked without a data byte and compared
+//!   removes the stuff bits, the samples are the logical bits: standard SOF, ID 11, RTR, IDE = 0, r0, DLC 4 (N = 19), +
+//!   data byte 1 (N = 27); extended SOF, ID 11 (`id` [28:18]), SRR = 1, IDE = 1, ID 18 ([17:0]), RTR (N = 33), +
+//!   r1, r0, DLC 4, data byte 1 (N = 47). r0 / r1 / DLC are masked; RTR is masked without a data byte and compared
 //!   as 0 (data frame) with one. Each
 //!   recessive-to-dominant edge of the frame restarts the bit grid, so the clock error is checked at +-3 % (about 5 % ideal).
 //! - I2C: the 7-bit address MSB first, the R/W bit (compared only when `rw` is set) at the clock rising edges (N = 8);

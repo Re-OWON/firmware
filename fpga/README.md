@@ -98,7 +98,7 @@ stepper, `testbank.py` the clocks it counts.
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | seven trigger types (edge with hysteresis, pulse width, timeout, runt, slope, window, serial pattern; docs/46 row 0x3F), auto / force, running means | docs/33 | `fpga/verify/trigger/` |
 | `trigser.py` | serial pattern trigger engine (trigger type 6: start condition, N samples, pattern and mask) used by trigger | docs/33 §2.2 | (trigger) |
-| `record_capture.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/verify/record_capture/`, `record_writer/`, `slot_manager/` |
+| `record_capture.py`, `slot_manager.py`, `record_writer.py`, `segment_table.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/verify/record_capture/`, `record_writer/`, `slot_manager/` |
 | `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader | docs/47 §2.1 | (recorder, readout) |
 | `readout.py` | host read-out: takes a record, places the window, fills the FIFO the MCU reads | docs/47 §7 | `fpga/verify/readout/` |
 | `reader.py`, `prefetch.py` | the stages of the read-out: `reader.py` fetches the store words of one record in order, `prefetch.py` turns a window position into the 1024-word FIFO (zip stage, head FIFO) | docs/47 §7.3 | `fpga/verify/prefetch/`, `readout/`, `xy/` |
@@ -114,7 +114,7 @@ stepper, `testbank.py` the clocks it counts.
 | `testbank.py` | unit test bank (on-device self-tests read over the bus) | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
 | `eg4.py` | EG4 helpers: `carry_split` (sum in two registered stages), `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `keep_reg` | - | - |
-| `cdc.py` | clock-domain crossing helpers: toggle hand-over of a 16-bit word (`handover_words`), one-clock event to another domain (`pulse_to`), register chain (`delayed`) | docs/31 §6 | (blocks that cross domains) |
+| `cdc.py` | clock-domain crossing helpers: toggle hand-over of a 16-bit word (`handover_words`), one-clock event to another domain (`pulse_to`), a level to another domain (`cross_flag`), register chain (`delayed`); every synchroniser is made here | docs/31 §6 | (blocks that cross domains) |
 | `noreset.py` | the registers that have no reset, each named in its class (the chip testbench is built from them) | docs/43 | `fpga/verify/chip/mk_held_vh.py` |
 | `flash_map.py` | the SPI1 configuration flash map and the reload slots, the one source (`regmap_v3.py` re-exports it; the MCU constants and `multiboot.py` take them from there) | docs/18 | `mcu/regs` tests, `regmap_v3.py` `check()` |
 | `regtypes.py`, `regmap_scan.py`, `regmap_doc.py` | parts of the register table (below): the `Row` type and image constants (`regtypes.py`); the reader of the block sources that works without Amaranth, which the MCU build uses (`regmap_scan.py`); the generator of the docs/46 tables (`regmap_doc.py`) | docs/46 | `regmap_v3.py` `check()` |

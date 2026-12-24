@@ -498,8 +498,8 @@ fn lane_phase(
 /// min) pairs -> interval bounds (chan_math PEAK). INTERP: both lanes interpolated alike
 /// (interp::Shift over both lanes), the points combined. Same roll / cut masks for both lanes (same
 /// record indices). `lane2` = (CH2's ChanY, lane 2). PASS / ZIP windows pop by FIFO bursts
-/// (`Burst::read_while`, the fw's DMA) into two chunk slots: while chunk i is transferred, chunk i
-/// - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
+/// (`Burst::read_while`, the fw's DMA) into two chunk slots: while chunk i is transferred, chunk
+/// i - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
 /// aborts the run). INTERP windows are popped word by word.
 #[inline(always)]
 pub fn display_math<B: crate::Bus + crate::Burst>(

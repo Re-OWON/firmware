@@ -613,6 +613,7 @@ pub fn check_logged<B: Bus>(
 /// 2. else a phase bad on lane b alone exists: the run that ends before the bad stretch holding it (longest of those);
 /// 3. else (no bad phase, or every bad phase bad on both lanes): the longest circular run (ties: the first run after the
 ///    first failing phase).
+///
 /// The centre of that run; None if no phase is clean; FALLBACK if all are.
 pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Option<u8> {
     let n = PERIOD as usize;
