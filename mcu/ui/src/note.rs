@@ -81,63 +81,7 @@ pub enum SettingsFallback {
     NoStore,
 }
 
-/// How a file action ended: a save, an export, a data log, a Gen > Type ARB<n> load. The one type between the crate that
-/// does it (files) and what shows it; the texts are here only: `Note::file_result` (note line), `word` (menu item box,
-/// DMM note line, console `SAVE` line).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FileResult {
-    Saved,
-    /// No free cluster or directory slot.
-    Full,
-    /// The name is taken by something that is never replaced (a directory, a read-only file, for a log any file).
-    Exists,
-    /// A read or write failed after the file was opened, or the directory could not be read.
-    WriteError,
-    /// The scope has no flash drive.
-    NoDrive,
-    /// The drive is there but holds no volume the scope can mount.
-    NotUsable,
-    /// Another save runs, or a PC held the drive too long.
-    Busy,
-    /// Nothing to load.
-    NoFile,
-    /// The file is no wave.
-    BadFile,
-    NoData,
-    /// Decode export: no done event list or no entry in it.
-    NoList,
-    ChannelOff,
-    /// The log ended because its file ran full (its rows are saved).
-    LogFull,
-    /// The log ended on a failed write: the file stays as it is.
-    LogStopped,
-    BadName,
-}
-
-impl FileResult {
-    /// The short word. Host scripts read it in the `SAVE` line.
-    #[inline(never)]
-    pub fn word(self) -> &'static str {
-        use crate::menu::slow_str;
-        match self {
-            FileResult::Saved => slow_str!("Saved"),
-            FileResult::Full => slow_str!("Full"),
-            FileResult::Exists => slow_str!("Exists"),
-            FileResult::WriteError => slow_str!("Error"),
-            FileResult::NoDrive => slow_str!("No drive"),
-            FileResult::NotUsable => slow_str!("Drive not usable"),
-            FileResult::Busy => slow_str!("Busy"),
-            FileResult::NoFile => slow_str!("No file"),
-            FileResult::BadFile => slow_str!("Bad file"),
-            FileResult::NoData => slow_str!("No data"),
-            FileResult::NoList => slow_str!("No list"),
-            FileResult::ChannelOff => slow_str!("CH off"),
-            FileResult::LogFull => slow_str!("Log full"),
-            FileResult::LogStopped => slow_str!("Log stopped"),
-            FileResult::BadName => slow_str!("Bad name"),
-        }
-    }
-}
+pub use fpgamap::file_result::FileResult;
 
 /// How the update file ended at this start: its FPGA part, or the whole file when the bootloader did not take it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

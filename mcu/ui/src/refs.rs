@@ -1,190 +1,21 @@
-//! Reference waveforms 1 to 4: the runtime state of what the FPGA REF layer shows.
-//! Display = runtime only: every slot Off after boot and after an FPGA image load (no saved mask); Save -> Reference
-//! writes SYSTEM/NREF.BIN (settings::nref) and then shows the slot through the same recall path as Display On.
-//! The menu's Reference > Display value always equals the mask bit of Reference > Target (`sync_menu`): the fw calls
-//! it after a Target change, after every menu value replace (recall, Default, Factory, SCPI) and at boot.
-//! The fw owns the one instance (files::refs::RefIo); the state changes that write the FPGA REF layer (show, hide, the
-//! Mask band, an image load) are files::refs::ShownWrite; this crate only reads the state (draw) and syncs the menu.
-use fpgamap::refwave::{Info, SLOTS};
+//! Reference waveforms R1 to R4 on the screen: the state is `scope_core::ref_shown`, the tests here
+//! run it against the menu.
+pub use fpgamap::ref_shown::{BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown};
 
-use crate::menu::{Menu, Setting, UserSettings};
+use crate::menu::{Event, Menu, MenuId, Setting};
 
-/// The menu write Reference I/O hands back (not applied by the I/O itself): Reference > Display = what is shown.
-/// The owner of the choices applies it (`App::apply_ref_menu`; tests: `apply`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RefMenuWrite {
-    /// The Reference > Display value (0 = Off, 1 = On).
-    pub display: u8,
-}
-
-impl RefMenuWrite {
-    /// Writes the Display value into `u`.
-    pub fn apply(self, u: &mut UserSettings) {
-        u.set(Setting::RefDisplay, self.display);
+/// The menu's `event` (the bar is `menu` after it) as `files::refs::RefIo::key_event` takes it.
+pub fn ref_key(event: Event, menu: &Menu) -> RefKey {
+    match event {
+        Event::Set(Setting::RefDisplay, on) => RefKey::Display(on != 0),
+        Event::Set(Setting::RefSlot, _) => RefKey::Target,
+        _ => RefKey::Other { on_reference: on_reference(menu) },
     }
 }
 
-/// Why a Display On or a Save showed nothing (the info line "R<n>: <text>", the Save item box, the `REF?` error).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Missing {
-    /// The slot was never saved: no record magic (erased, zeroed or foreign cluster).
-    Empty,
-    /// No flash drive.
-    NoDrive,
-    /// The host holds the drive buffer (an MSC transfer runs).
-    UsbBusy,
-    /// Flash read error or the file changed under us.
-    ReadError,
-    /// The loaded FPGA image is not this fw's map (no REF layer registers).
-    NoLayer,
-    // The wire code of a variant is its position (`SETUP2` missing field): new variants only at the end.
-    /// A record of another layout version: save the slot again.
-    OtherFormat,
-    /// A record that does not decode (CRC, field or word damaged): save the slot again.
-    Lost,
-    /// The volume cannot be mounted or read at boot (not a FAT volume the fw handles, an I/O error).
-    DriveError,
-    /// No room to create SYSTEM/NREF.BIN at boot.
-    DriveFull,
-    /// SYSTEM/NREF.BIN exists with another size or as a directory; it is never written or deleted.
-    BadFile,
-}
-
-impl From<fpgamap::refwave::Stale> for Missing {
-    fn from(s: fpgamap::refwave::Stale) -> Missing {
-        match s {
-            fpgamap::refwave::Stale::Empty => Missing::Empty,
-            fpgamap::refwave::Stale::OtherFormat => Missing::OtherFormat,
-            fpgamap::refwave::Stale::Lost => Missing::Lost,
-        }
-    }
-}
-
-impl Missing {
-    pub const fn text(self) -> &'static str {
-        match self {
-            Missing::Empty => "No waveform saved",
-            Missing::OtherFormat => "Other format",
-            Missing::Lost => "Waveform lost",
-            Missing::NoDrive => "No drive",
-            Missing::DriveError => "Drive error",
-            Missing::DriveFull => "Drive full",
-            Missing::BadFile => "Bad NREF.BIN",
-            Missing::UsbBusy => "USB busy",
-            Missing::ReadError => "Read error",
-            Missing::NoLayer => "No REF layer",
-        }
-    }
-}
-
-/// How a Save -> Reference ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RefSaved {
-    /// Written and shown.
-    Shown,
-    /// No finished waveform of the running setup.
-    NoWave,
-    WriteError,
-    /// Not written, or written and not shown.
-    Missing(Missing),
-}
-
-impl RefSaved {
-    pub const fn text(self) -> &'static str {
-        match self {
-            RefSaved::Shown => "Saved",
-            RefSaved::NoWave => "No wave",
-            RefSaved::WriteError => "Write error",
-            RefSaved::Missing(why) => why.text(),
-        }
-    }
-}
-
-/// The shown REF slots: `mask` = the FPGA ref_show value the fw wrote last, `info` = the scales of each shown slot (None
-/// = not shown), `missing` = the last Display On that found nothing (slot, why) until the next REF change, a Target
-/// change or the menu bar leaving Save > Reference (the info line answers that Display press).
-/// Written by files::refs::ShownWrite (fw) or filled directly (host render, tests).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RefShown {
-    pub mask: u8,
-    pub info: [Option<Info>; SLOTS],
-    pub missing: Option<(u8, Missing)>,
-    /// The Mask band on slot R4 (`Band`): the FPGA's ref_show has bit 3 set for it, `mask` / `info` stay the
-    /// user's (what Display shows, what returns at Mask off)
-    pub band: Band,
-}
-
-/// The state of the Hold = Mask band in REF slot R4.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Band {
-    /// not drawn (not in Mask, or no band yet)
-    None,
-    /// R4 holds the band (one upload per Mask entry)
-    On,
-    /// the user's Display / Save of R4 replaced the band: no new band until Mask is left
-    Replaced,
-}
-
-/// The R4 slot (index 3) of the band.
-pub const BAND_SLOT: usize = 3;
-
-impl Default for RefShown {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl RefShown {
-    /// Nothing shown (boot).
-    pub const fn new() -> RefShown {
-        RefShown { mask: 0, info: [None; SLOTS], missing: None, band: Band::None }
-    }
-
-    /// The ref_show value (bit n = R(n+1) shown).
-    pub fn mask(&self) -> u8 {
-        self.mask
-    }
-
-    /// Slot `slot` is shown: its scales.
-    pub fn info(&self, slot: usize) -> Option<Info> {
-        self.info.get(slot).copied().flatten()
-    }
-
-    pub fn missing(&self) -> Option<(u8, Missing)> {
-        self.missing
-    }
-
-    /// The band state (Mask in R4).
-    pub fn band(&self) -> Band {
-        self.band
-    }
-
-    /// Display On found nothing in slot `slot`: its bit stays 0 (no FPGA write: it was never set by a show), the info
-    /// line names the slot and why.
-    pub fn not_shown(&mut self, slot: usize, why: Missing) {
-        let slot = slot % SLOTS;
-        self.missing = Some((slot as u8, why));
-    }
-
-    /// Reference > Display = the mask bit of Reference > Target. A `missing` of another slot than Target is dropped:
-    /// Target changed (by its key, a recall, SCPI), and "R<n>: No waveform saved" would name a slot that is not selected any more.
-    /// Returns the Display value to write (the choices are only read here).
-    pub fn sync_menu(&mut self, menu: &UserSettings) -> RefMenuWrite {
-        let slot = (menu.get(Setting::RefSlot) as usize).min(SLOTS - 1);
-        if self.missing.is_some_and(|(s, _)| s as usize != slot) {
-            self.missing = None;
-        }
-        RefMenuWrite { display: (self.mask >> slot) & 1 }
-    }
-
-    /// After a menu key or the menu time: `missing` is dropped once the bar does not show Save > Reference (closed by
-    /// a key or the menu time, another menu opened), so the info line does not stay over the plot. true = dropped now
-    /// (redraw).
-    pub fn menu_seen(&mut self, menu: &Menu) -> bool {
-        let on_reference =
-            menu.current().is_some_and(|(def, _)| def.id == crate::menu::MenuId::SaveReference);
-        !on_reference && self.missing.take().is_some()
-    }
+/// The bar shows Save > Reference.
+pub fn on_reference(menu: &Menu) -> bool {
+    menu.current().is_some_and(|(def, _)| def.id == MenuId::SaveReference)
 }
 
 #[cfg(test)]
@@ -192,7 +23,8 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::menu::{Event, Key, Setting};
-    use crate::menu_harness::Menu; // the menu + its choices (the fw: Menu + App::settings)
+    use crate::menu_harness::Menu;
+    use fpgamap::refwave::Info; // the menu + its choices (the fw: Menu + App::settings)
 
     const INFO: Info = Info { source: 0, range: 9, tb: 15, probe: 1 };
 
@@ -203,6 +35,18 @@ mod tests {
         m.key(Key::F2, 0);
         assert_eq!(m.current().map(|(d, _)| d.name), Some("Reference"));
         m
+    }
+
+    /// Each Reference key names its meaning; every other event says whether the bar is still there.
+    #[test]
+    fn a_menu_event_becomes_its_reference_key() {
+        let on = reference_menu();
+        let key = |e, m: &Menu| ref_key(e, m);
+        assert_eq!(key(Event::Set(Setting::RefDisplay, 0), &on), RefKey::Display(false));
+        assert_eq!(key(Event::Set(Setting::RefDisplay, 1), &on), RefKey::Display(true));
+        assert_eq!(key(Event::Set(Setting::RefSlot, 3), &on), RefKey::Target);
+        assert_eq!(key(Event::Redraw, &on), RefKey::Other { on_reference: true });
+        assert_eq!(key(Event::Ignored, &Menu::new()), RefKey::Other { on_reference: false });
     }
 
     /// Display follows the mask bit of Target after a Target change, after a menu value replace and at boot.
@@ -251,7 +95,7 @@ mod tests {
         r.not_shown(1, Missing::Empty);
         r.sync_menu(&m.user).apply(&mut m.user);
         assert_eq!((m.get(Setting::RefDisplay), r.missing()), (0, Some((1, Missing::Empty))));
-        assert!(!r.menu_seen(&m)); // still on Save > Reference: the line stays
+        assert!(!r.menu_seen(on_reference(&m))); // still on Save > Reference: the line stays
         assert_eq!(r.missing(), Some((1, Missing::Empty)));
         // Target -> R3
         assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::RefSlot, 2));
@@ -261,14 +105,14 @@ mod tests {
         r.not_shown(2, Missing::Empty);
         r.sync_menu(&m.user).apply(&mut m.user);
         assert!(m.tick(60_000));
-        assert!(r.menu_seen(&m));
+        assert!(r.menu_seen(on_reference(&m)));
         assert_eq!(r.missing(), None);
         // and a key that leaves the Reference menu (Return goes up to the Save menu)
         let mut m = reference_menu();
         r.not_shown(0, Missing::Empty);
         r.sync_menu(&m.user).apply(&mut m.user);
         m.key(Key::Return, 0);
-        assert!(r.menu_seen(&m));
+        assert!(r.menu_seen(on_reference(&m)));
         assert_eq!(r.missing(), None);
     }
 

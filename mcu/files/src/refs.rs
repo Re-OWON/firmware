@@ -1,6 +1,6 @@
 //! Reference waveforms R1 to R4 (Save -> Reference): the fw glue of Save -> Reference. Record +
 //! upload = fpgamap::refwave, the file SYSTEM/NREF.BIN = settings::nref, the shown state =
-//! ui::refs::RefShown (`RefIo::shown`, read by draw_screen), its FPGA-writing changes =
+//! scope_core::ref_shown (`RefIo::shown`, read by draw_screen), its FPGA-writing changes =
 //! `ShownWrite`.
 //! - Display (Reference > Display): runtime only. On = load the Target slot from NREF.BIN and
 //!   upload it into the FPGA REF RAM (`show_slot`); an empty / invalid slot leaves the bit 0, the
@@ -17,14 +17,14 @@
 //! File access only through the lent MSC block (msc::Disk::lend: no host transfer in flight), as
 //! settings_io. Generic over the drive (`Lend`), the FPGA bus and the shadow run (`ShadowRun`)
 //! (host tests tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw Shadow, the
-//! read-out arbiter and the redraw request (UiState::redraw).
+//! read-out arbiter.
 use fat::Sector;
 
+use fpgamap::ref_shown::{BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown};
 use fpgamap::refwave::{self, COLS, Info, SLOTS, Stale};
+use fpgamap::user::{Setting, UserSettings};
 use settings::Error;
 use settings::nref::RefStore;
-use ui::menu::{Menu, Setting, UserSettings};
-use ui::refs::{BAND_SLOT, Band, Missing, RefMenuWrite, RefSaved, RefShown};
 
 use crate::Lend;
 use fpgamap::Bus;
@@ -33,11 +33,13 @@ use fpgamap::shadow::{Outcome, Shadow};
 use fpgamap::spans::{SPAN_COLS, Span};
 use fpgamap::start::Setup;
 
-/// What `RefIo::key_event` hands back: the LOOP? exempt flag and the menu write of the re-sync (the caller applies it).
+/// What `RefIo::key_event` hands back: the LOOP? exempt flag, the redraw request and the menu write of the re-sync (the caller applies it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyEvent {
     /// The drive or the FPGA REF layer was accessed.
     pub io: bool,
+    /// The screen changed: the caller asks for a redraw.
+    pub redraw: bool,
     /// Reference > Display write (None = the key left the menu values alone).
     pub menu: Option<RefMenuWrite>,
 }
@@ -171,7 +173,7 @@ struct PendingSave {
     _claim: Option<Claim<'static>>,
 }
 
-/// The writer of the shown REF state: every ui::refs::RefShown change that writes the FPGA REF layer
+/// The writer of the shown REF state: every ref_shown::RefShown change that writes the FPGA REF layer
 /// (fpgamap::refwave); ui reads the state only. Called by `RefIo` (main loop).
 pub(crate) trait ShownWrite {
     /// Display On / the end of a Save: upload slot `slot` (refwave::upload) and show it with `info`.
@@ -322,8 +324,8 @@ impl RefIo {
     /// review; a key that leaves the Reference menu goes through `RefIo::key_event`).
     #[unsafe(link_section = ".text.slow.ref_menu_closed")]
     #[inline(never)]
-    pub fn menu_closed(&mut self, menu: &Menu) {
-        self.shown.menu_seen(menu); // the caller redraws (the bar closed)
+    pub fn menu_closed(&mut self) {
+        self.shown.menu_seen(false); // the caller redraws (the bar closed)
     }
 
     /// After every FPGA image load (RELOAD) and at boot: nothing shown, ref_show = 0 written once (only on
@@ -339,46 +341,41 @@ impl RefIo {
         self.sync_menu(u)
     }
 
-    /// A menu event of Reference > Target / Display: Target -> re-sync Display; Display On -> `show_slot`,
-    /// Off -> one ref_show write. true = the drive or the FPGA REF layer was accessed (LOOP? exempt pass). `redraw`:
-    /// the screen changed (requested on `redraw`, fw `UiState::redraw`). The result carries the Display write of the
-    /// re-sync (the caller applies it).
+    /// A menu key: Target -> re-sync Display; Display On -> `show_slot`, Off -> one ref_show write.
+    /// The result says whether the drive or the FPGA REF layer was accessed (LOOP? exempt pass),
+    /// whether the screen changed, and carries the Display write of the re-sync (the caller applies
+    /// it).
     #[unsafe(link_section = ".text.slow.ref_key_event")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn key_event(
         &mut self,
-        event: ui::menu::Event,
-        menu: &Menu,
+        key: RefKey,
         u: &UserSettings,
         drive: &mut impl Lend,
         fpga: &mut impl Bus,
-        redraw: &mut ui::sweep::Redraw,
     ) -> KeyEvent {
         let slot = (u.get(Setting::RefSlot) as usize).min(SLOTS - 1);
-        let io = match event {
-            ui::menu::Event::Set(Setting::RefDisplay, 0) => {
+        let io = match key {
+            RefKey::Display(false) => {
                 if scope_image(fpga) {
                     self.shown.hide(&mut *fpga, slot);
                 }
                 true
             }
-            ui::menu::Event::Set(Setting::RefDisplay, _) => {
+            RefKey::Display(true) => {
                 self.show_slot(slot, drive, fpga);
                 true
             }
-            ui::menu::Event::Set(Setting::RefSlot, _) => false, // sync_menu below drops a missing of the old Target
-            _ => {
-                // any other menu key: the info line of a failed Display On ends when the bar leaves Save > Reference
-                if self.shown.menu_seen(menu) {
-                    redraw.request();
-                }
-                return KeyEvent { io: false, menu: None };
+            RefKey::Target => false, // sync_menu below drops a missing of the old Target
+            RefKey::Other { on_reference } => {
+                // the info line of a failed Display On ends when the bar leaves Save > Reference
+                let redraw = self.shown.menu_seen(on_reference);
+                return KeyEvent { io: false, redraw, menu: None };
             }
         };
         let menu = Some(self.sync_menu(u));
-        redraw.request();
-        KeyEvent { io, menu }
+        KeyEvent { io, redraw: true, menu }
     }
 
     /// Display On of `slot` (also the end of a Save): load the slot from NREF.BIN into the lent block, upload

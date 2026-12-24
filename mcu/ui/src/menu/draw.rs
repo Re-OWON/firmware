@@ -271,26 +271,7 @@ pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
     text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, palette::GREEN);
 }
 
-/// A string literal whose bytes live in the slow flash region (the plain literals go to the hot `.rodata_fast`, fw
-/// memory.x: they would eat the fast-flash margin; the panel texts are only read while a prompt is up).
-macro_rules! slow_str {
-    ($s:literal) => {{
-        static B: [u8; $s.len()] = {
-            let mut a = [0u8; $s.len()];
-            let mut i = 0;
-            while i < a.len() {
-                a[i] = $s.as_bytes()[i];
-                i += 1;
-            }
-            a
-        };
-        match core::str::from_utf8(&B) {
-            Ok(s) => s,
-            Err(_) => "",
-        }
-    }};
-}
-pub(crate) use slow_str;
+pub(crate) use fpgamap::slow_str;
 
 /// The armed key of the open page asks: title, consequence lines and "Fn: confirm   Return: cancel".
 // Cold (a prompt is up): own section, kept out of the fast-flash hot patterns (fw memory.x T4).

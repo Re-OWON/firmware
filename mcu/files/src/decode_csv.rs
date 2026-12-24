@@ -79,7 +79,7 @@ fn header_line(out: &mut [u8]) {
 /// left-padded with spaces. A row longer than `ROW` (no real entry: the longest is ~57 bytes) is cut and CRLF ended.
 fn entry_line(out: &mut [u8], number: u16, e: &Entry, h: &Head) {
     let mut l = Line::new(ROW);
-    if ui::event_list::csv_entry(
+    if fpgamap::decode_table::csv_entry(
         &mut l,
         number,
         e,

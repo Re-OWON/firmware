@@ -60,6 +60,9 @@ dependencies = [
 [[package]]
 name = "dmm"
 version = "0.1.0"
+dependencies = [
+ "scope-core",
+]
 
 [[package]]
 name = "embedded-graphics"

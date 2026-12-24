@@ -14,17 +14,7 @@ use fpgamap::user;
 
 /// At most this many types are chosen (manual: up to 6 shown at the lower left).
 pub const SHOWN_MAX: u32 = 6;
-/// The measurement type names, fpgamap Kind::ALL order: the Measure > Type list entries (ui::menu::MEASURE_TYPES and
-/// MEASURE_LIST read this table) and the readout labels.
-/// List entry and readout label of a type are one name. Peak-to-peak is "Pk-pk" ("Pk" as the FFT
-/// peak; "Pk-Pk:-999.9mV" is 1 px wider than the 77-column Stats cell, so no "Pk-Pk" spelling and no "Vpp" name; the
-/// GEN "Vpp" is a unit); amplitude is "Ampl" as the GEN field ("Amp" is the DMM's current function). Every
-/// "<name>:<widest value>" fits a Stats cell (`STAT_SLOT_W`) and every name the list's text room
-/// (`names_fit_the_list_and_the_readout_slots`).
-pub const TYPE_NAMES: [&str; Kind::COUNT] = [
-    "Freq", "Period", "Ampl", "Min", "Max", "Pk-pk", "Mean", "RMS", "Rise", "Fall", "+PW", "-PW",
-    "Gain", "Phase", "Delay", "Duty",
-];
+pub use fpgamap::measure::{TYPE_NAMES, chosen};
 /// The readout label per measurement type (Kind::ALL order): the type's name.
 pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
@@ -197,11 +187,6 @@ fn stat_text(label: &str, k: usize, x: Option<i64>, probe: u16) -> Text24 {
     let _ = t.write_char(':');
     put_value(&mut t, x.map(|x| as_value(k, x)), probe);
     t
-}
-
-/// The chosen types' kinds, in order.
-pub fn chosen(mask: u16) -> impl Iterator<Item = (usize, Kind)> {
-    Kind::ALL.into_iter().enumerate().filter(move |(k, _)| mask & 1 << k != 0)
 }
 
 /// Screen rows any readout ending at `bottom` can touch (SHOWN_MAX lines): the dirty range of a value change.

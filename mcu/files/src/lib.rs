@@ -15,7 +15,8 @@
 //! - `calib::CalibIo`: SYSTEM/CALIB.BIN, the copy of the factory calibration, written once at boot;
 //! - `refs::RefIo`: Save -> Reference (SYSTEM/NREF.BIN slots, settings::nref) and its Display On / REF? reads.
 //!
-//! Kept on purpose: files depends on ui (the logger and refs import the value formatters and menu / reference types from ui; no second crate for them).
+//! No path to `ui`: what a file shares with the screen is in `scope-core` (`file_result`, `ref_shown`,
+//! `measure::TYPE_NAMES`, `decode_table::csv_entry`) and in `dmm::text`.
 #![no_std]
 
 /// The file names of File no. 1..8 of one kind: `numbered_names!("WAVE", "CSV")` = ["WAVE1.CSV", ..., "WAVE8.CSV"].
@@ -51,7 +52,7 @@ pub mod shot;
 mod tests;
 
 use fat::{Entry, Sector, Volume};
-pub use ui::note::FileResult;
+pub use fpgamap::file_result::FileResult;
 
 /// Bytes per FAT cluster / MSC block (one cluster per pass).
 pub const SECTOR: u32 = fat::SECTOR as u32;
