@@ -57,8 +57,8 @@ pub(super) fn fused_stages(g: &mut [[i32; 2]; GROUP], s0: u32, stride: usize, j_
 
 /// Pass 1 column j = fused_stages(g, 0, GROUP, j) bit for bit (test column_equals_generic). Stage
 /// pairs (s, s + 1) as one radix-4 DIF butterfly on the 4 points o + m + {0, h/2, h, 3h/2} (radix-4
-/// stage pairs). Radix-2 pair: stage s twiddles wa = W^ta (points 0/2) and wb (points 1/3), stage s
-/// + 1 twiddle wc; here wb = wa (-j) and wc = wa^2 (the index of point m + h/2 is ta + QN/4 since
+/// stage pairs). Radix-2 pair: stage s twiddles wa = W^ta (points 0/2) and wb (points 1/3), stage
+/// s + 1 twiddle wc; here wb = wa (-j) and wc = wa^2 (the index of point m + h/2 is ta + QN/4 since
 /// stride h/2 << s = M/4, and stage s + 1 doubles the index), so with A = a0 + a2, B = a1 + a3, C =
 /// a0 - a2, D = (a1 - a3)(-j): y0 = A + B, y1 = (A - B) wa^2, y2 = (C + D) wa, y3 = (C - D) wa^3 =
 /// 3 twiddle products instead of 4, each output through at most one product (the radix-2 pair took
@@ -119,7 +119,8 @@ pub(super) fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROU
     );
 }
 
-const _: () = assert!(FUSED == 6); // = the three radix4_layer calls in fused_stages_column / fused_stages_row
+// The three radix4_layer calls in fused_stages_column / fused_stages_row.
+const _: () = assert!(FUSED == 6);
 
 /// Pass-2 Q31 twiddles [W^ta, W^2ta, W^3ta] (s0 = FUSED, stride 1, j_off 0: the same for every
 /// row): [0..16] stage pair 6/7 (ta = 256 m, m = 0..16), [16..20] stage pair 8/9 (ta = 1024 m, m =
