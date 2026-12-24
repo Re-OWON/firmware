@@ -94,7 +94,7 @@ pub(crate) struct AcqState {
     pub(in crate::pass) loop_hold: app::loophold::LoopHold,
     /// Deferred FFT compute: run-step time (us) after which a deferred FFT compute step runs; besides, a step runs in
     /// every pass whose run does not step (no run, or its FFT pops wait for the pending compute: compute overlap) and
-    /// in a READY wait (app::shadow_loop::compute_in_wait); default 4500, console `SHADOW SPREAD [us]` (>= 3000).
+    /// in a READY wait (app::shadow_loop::compute_in_wait); default 4500, console `SHADOW SPREAD <us>` (>= 3000).
     pub(crate) defer_spread_us: u32,
     /// SHADOW DEFER (A/B switch): 0 = loop runs compute the 8K FFT in their plan; 1 = deferred (shadow::Shadow::start
     /// `defer`), a compute step every pass while the pacer wants the next FFT; 2 = deferred, every pass only when the

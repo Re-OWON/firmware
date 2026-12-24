@@ -1,11 +1,11 @@
-//! SPI1 bus gate and probe: the MCU cannot
+//! SPI1 bus gate: the MCU cannot
 //! reset, hold or tri-state the FPGA, and an FPGA without a configured image (reg 0x49 != 1) may still drive the
 //! configuration flash bus (PB12 CS, PB13 SCK, PB15 MOSI). So no erase/program starts unless
 //! - reg 0x49 reads 1 for READY_READS (= image::STABLE = 20) reads in a row (a configured image leaves SPI1 alone), or
 //! - the bus, sampled with the pins as floating inputs for at least QUIET_MS, shows PB12 high on every sample (no
 //!   PB12 edge) and zero PB13 edges.
 //! Otherwise `write_gate` returns `Busy` (console `S1E ERR bus busy ...` / `S1W ERR bus busy ...`).
-//! The same sampler serves the read-only console probe `S1BUS? <ms>`. Pure logic: the fw (spi1_flash.rs) supplies
+//! Pure logic: the fw (spi1_flash.rs) supplies
 //! the time source (DWT cycles), the pin levels (GPIOB ISTAT) and the 0x49 reads.
 //! Sampled counts are lower bounds: an SCK faster than half the sample rate aliases, but a running clock still shows
 //! edges (n = samples, so the rate is n / ms).
@@ -22,8 +22,6 @@ pub const PIN_NAMES: [&str; 3] = ["PB12", "PB13", "PB15"];
 pub const READY_READS: u32 = crate::image::STABLE;
 /// Shortest quiet sample that clears a write when 0x49 is not 1.
 pub const QUIET_MS: u32 = 50;
-/// Longest `S1BUS?` probe (the main loop is blocked meanwhile, the watchdog is kicked every ms).
-pub const PROBE_MS_MAX: u32 = 2000;
 
 /// One pin over a sample run. (Debug only in tests: a derived Debug landed in the fast-flash zone of the fw.)
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -52,7 +50,7 @@ pub struct BusStats {
 
 impl BusStats {
     /// Quiet verdict: sampled >= QUIET_MS, PB12 high on every sample, no PB13 edge.
-    // Cold (console S1E / S1W / S1BUS? only): own section, out of the fast-flash hot zone (fw memory.x).
+    // Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn quiet(&self) -> bool {
         let cs = self.pins[CS];
@@ -69,7 +67,7 @@ impl BusStats {
     }
 }
 
-/// `us <n> n <samples> PB12 <first>><last> e <edges> PB13 ... PB15 ... gap_us <n>` (the S1BUS? body).
+/// `us <n> n <samples> PB12 <first>><last> e <edges> PB13 ... PB15 ... gap_us <n>` (the body of the `bus busy` reply).
 impl fmt::Display for BusStats {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -85,7 +83,7 @@ impl fmt::Display for BusStats {
 /// Sample the levels for `ms` milliseconds. `now` = a free-running u32 tick counter (wraps; `ticks_per_ms` ticks per
 /// ms), `levels` = the level word (bit CS / SCK / MOSI), `kick` is called about once per ms (watchdog). At least one
 /// sample is taken; the run ends at the first sample at or after `ms`.
-// Cold (console S1E / S1W / S1BUS? only): own section, out of the fast-flash hot zone (fw memory.x).
+// Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn sample(
@@ -176,7 +174,7 @@ impl fmt::Debug for Busy {
 
 /// May an erase/program start? `read_ready` reads reg 0x49 once per call; `sample_quiet` samples the bus for
 /// QUIET_MS (called only when 0x49 was not 1 READY_READS times in a row).
-// Cold (console S1E / S1W / S1BUS? only): own section, out of the fast-flash hot zone (fw memory.x).
+// Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
 #[inline(never)]
 pub fn write_gate(mut read_ready: impl FnMut() -> u16, sample_quiet: impl FnOnce() -> BusStats) -> Result<Clear, Busy> {
     let mut ready_reads = 0;
@@ -322,11 +320,10 @@ mod tests {
         let p = PinStats { first: true, last: true, edges: u32::MAX };
         let s = BusStats { pins: [p; 3], samples: u32::MAX, ticks: u32::MAX, gap: u32::MAX, ticks_per_ms: 1000 };
         let b = Busy { ready_reads: READY_READS - 1, ready_word: 0xFFFF, bus: s };
-        assert!(std::format!("S1BUS {} quiet yes\r\n", s).len() <= 320);
         assert!(std::format!("S1W ERR {}\r\n", b).len() <= 320);
     }
 
-    /// The reply bodies (S1BUS? and `bus busy`), exact text.
+    /// The reply body of `bus busy`, exact text.
     #[test]
     fn reply_text() {
         let s = BusStats {

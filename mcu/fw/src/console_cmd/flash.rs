@@ -81,12 +81,6 @@ pub(super) fn console_flash(
             power.slot_a_window.crc(address, len); // recovery the covering CRC closes the slot-A window
             console::reply::flash::s1crc(crc)
         }
-        #[cfg(feature = "debug-deep")]
-        // recovery read-only probe, pins floating (no SPI1 access, no 0x49 read)
-        FlashCmd::Spi1Bus(ms) => {
-            pending.loop_exempt = true;
-            spi1_bus_reply(&hw.spi1, &hw.gpiob, ms, &mut kick)
-        }
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;
             // The image write is gated at its erases (before any SPI1 access), see Spi1Write.
@@ -142,16 +136,6 @@ pub(super) fn console_flash(
         #[cfg(not(feature = "debug-deep"))]
         _ => Action::None, // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
     }
-}
-
-#[cfg(feature = "debug-deep")]
-/// Recovery review `S1BUS? <ms>` reply, `S1BUS <fpgamap::spi1bus::BusStats> quiet yes|no` (pins floating, read-only).
-// Cold (console path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn spi1_bus_reply(spi1: &spi1_flash::Spi1Flash, gpiob: &crate::ports::PortB, ms: u32, kick: &mut dyn FnMut()) -> Action {
-    let stats = spi1.sample_bus(gpiob, ms, kick);
-    console::reply::flash::s1bus(&stats, stats.quiet())
 }
 
 /// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) | `<cmd> ERR <error>`.

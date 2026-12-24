@@ -123,7 +123,7 @@ SECTIONS
        entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., files_body closure>) names files_body only
        in its type arguments, and the old `.text.slow.ref_*` link_section names matched no statement here (placed in hot .text) */
     *(.text.*5files4refs*5RefIo14mask_band_show* .text.*5files4refs*5RefIo13mask_band_end*);
-    /* fw console-only fns (RELOAD; S1E / S1W / S1BUS?) and the settings saver's per-pass note (C20, ex `.text.slow.*`
+    /* fw console-only fns (RELOAD; S1E / S1W) and the settings saver's per-pass note (C20, ex `.text.slow.*`
        attributes). Saver::note (200 B: one compare of the saved form) runs once per pass from the hot pass_files stub;
        kept cold: a few us of slow-flash fetch in a 4.5 ms pass target (HYPOTHESIS, not measured) vs 200 B fast flash */
     *(.text.*11fpga_reload6reload* .text.*10spi1_flash*9Spi1Flash8bus_gate* .text.*10spi1_flash*9Spi1Flash10sample_bus*

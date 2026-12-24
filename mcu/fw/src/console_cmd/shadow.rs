@@ -89,9 +89,7 @@ pub(super) fn console_shadow(
         }
         #[cfg(feature = "debug-deep")]
         ShadowCmd::ShadowSpread(us) => {
-            if let Some(us) = us {
-                acq.defer_spread_us = us;
-            }
+            acq.defer_spread_us = us;
             shadow_setting_reply("SPREAD", acq.defer_spread_us)
         }
         #[cfg(feature = "debug-deep")]

@@ -22,7 +22,7 @@ pub const BAUD: u32 = 9600;
 /// tx: the stock special start (power cycle, pattern 5, 0xCC, then a progress bar until 0xBB / 0xEE).
 /// Stock sends it only from a menu soft key and an SCPI handler, never from
 /// the DMM key or at boot; HYPOTHESIS: a chip calibration / self-test mode (unit > 60 s of zero frames
-/// `30 00 00 00 00 20 00`, then `30 ee ..`, no 0xBB). Our app does not send it (console `DMMTX CC` only).
+/// `30 00 00 00 00 20 00`, then `30 ee ..`, no 0xBB). Our app does not send it.
 pub const TX_START: u8 = 0xCC;
 /// tx: the byte the stock DMM mode entry / leave sends after the 500 ms power wait (`mode_plan`, C1).
 /// HYPOTHESIS: the chip's "normal measuring" command (it also cancels a pending 0xCC start in the stock app).

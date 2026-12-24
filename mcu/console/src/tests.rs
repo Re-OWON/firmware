@@ -206,11 +206,9 @@ fn every_command_maps_to_its_action() {
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"SHADOW SPREAD", end), Action::Shadow(ShadowCmd::ShadowSpread(None))));
+        assert!(matches!(line(&mut c, b"SHADOW SPREAD 3000", end), Action::Shadow(ShadowCmd::ShadowSpread(3000))));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"SHADOW SPREAD 3000", end), Action::Shadow(ShadowCmd::ShadowSpread(Some(3000)))));
-        #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"SHADOW SPREAD 12000", end), Action::Shadow(ShadowCmd::ShadowSpread(Some(12000)))));
+        assert!(matches!(line(&mut c, b"SHADOW SPREAD 12000", end), Action::Shadow(ShadowCmd::ShadowSpread(12000))));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SHADOW CHAIN", end), Action::Shadow(ShadowCmd::ShadowChain(None))));
         #[cfg(feature = "debug-deep")]
@@ -387,16 +385,6 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"S1CRC? 100000 B5425", end), Action::Flash(FlashCmd::Spi1Crc(0x100000, 0xB5425))));
         assert!(matches!(line(&mut c, b"S1CRC? 100000", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"S1E 1f0000", end), Action::Flash(FlashCmd::Spi1Erase(0x1F0000))));
-        // recovery review S1BUS? <ms 1..2000> (decimal)
-        #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"S1BUS? 500", end), Action::Flash(FlashCmd::Spi1Bus(500))));
-        #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"S1BUS? 1", end), Action::Flash(FlashCmd::Spi1Bus(1))));
-        #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"S1BUS? 2000", end), Action::Flash(FlashCmd::Spi1Bus(2000))));
-        for bad in [&b"S1BUS? 0"[..], b"S1BUS? 2001", b"S1BUS? 1f4", b"S1BUS?", b"S1BUS? "].into_iter().filter(|_| DEEP) {
-            assert!(matches!(line(&mut c, bad, end), Action::Reply(_)), "{}", core::str::from_utf8(bad).unwrap());
-        }
         assert!(matches!(line(&mut c, b"S1E 123456789", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"S1W 100000 0", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"S1W 100000 zz", end), Action::Reply(_)));
@@ -419,18 +407,10 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMM?", b'\r'), Action::Device(DeviceCmd::DmmRead)));
     assert!(matches!(line(&mut c, b"DMMUI?", b'\r'), Action::Device(DeviceCmd::DmmUi)));
     assert!(!matches!(line(&mut c, b"DMMUI", b'\r'), Action::Device(DeviceCmd::DmmUi)));
-    #[cfg(feature = "debug-deep")]
-    assert!(matches!(line(&mut c, b"DMMTX cc", b'\r'), Action::Device(DeviceCmd::DmmTx(0xCC))));
-    #[cfg(feature = "debug-deep")]
-    assert!(matches!(line(&mut c, b"DMMTX 5", b'\r'), Action::Device(DeviceCmd::DmmTx(5))));
-    #[cfg(feature = "debug-deep")]
-    assert!(line(&mut c, b"DMMTX 100", b'\r').is_reply_starting(b"ERR DMMTX"));
-    #[cfg(feature = "debug-deep")]
-    assert!(line(&mut c, b"DMMTX", b'\r').is_reply_starting(b"ERR "));
-    #[cfg(feature = "debug-deep")]
-    assert!(matches!(line(&mut c, b"DMMPAT 7", b'\r'), Action::Device(DeviceCmd::DmmPat(7))));
-    #[cfg(feature = "debug-deep")]
-    assert!(line(&mut c, b"DMMPAT 8", b'\r').is_reply_starting(b"ERR DMMPAT"));
+    // DMMTX, DMMPAT, S1BUS? and the query form of SHADOW SPREAD had no user and are gone: unknown in every build
+    for gone in [&b"DMMTX cc"[..], b"DMMTX 5", b"DMMTX", b"DMMPAT 7", b"DMMPAT", b"S1BUS? 500", b"S1BUS?", b"SHADOW SPREAD"] {
+        assert_eq!(reply_text(line(&mut c, gone, b'\r')), b"ERR unknown command\r\n", "{}", core::str::from_utf8(gone).unwrap());
+    }
     assert!(matches!(line(&mut c, b"DMMPWR 1", b'\r'), Action::Device(DeviceCmd::DmmPwr(true))));
     assert!(matches!(line(&mut c, b"DMMPWR 0", b'\r'), Action::Device(DeviceCmd::DmmPwr(false))));
     assert!(line(&mut c, b"DMMPWR 2", b'\r').is_reply_starting(b"ERR DMMPWR"));
