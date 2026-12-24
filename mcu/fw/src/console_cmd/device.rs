@@ -136,11 +136,12 @@ fn arm_reply(
 #[cfg(feature = "debug-cmds")]
 fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
     let d = &ui.dmm_ui;
-    let kept = dmm_link::RAW_KEEP.min(hw.dmm.frames as usize);
+    let dd = &hw.dmm.diag;
+    let kept = dmm_link::RAW_KEEP.min(dd.frames as usize);
     let mut raw: [(u32, &[u8]); dmm_link::RAW_KEEP] = [(0, &[]); dmm_link::RAW_KEEP];
     for (k, slot) in raw.iter_mut().enumerate().take(kept) {
-        let i = (hw.dmm.frames as usize + dmm_link::RAW_KEEP - 1 - k) % dmm_link::RAW_KEEP;
-        *slot = (hw.dmm.raw_ms[i], &hw.dmm.raw[i][..usize::from(hw.dmm.raw_len[i])]);
+        let i = (dd.frames as usize + dmm_link::RAW_KEEP - 1 - k) % dmm_link::RAW_KEEP;
+        *slot = (dd.raw_ms[i], &dd.raw[i][..usize::from(dd.raw_len[i])]);
     }
     out.say(reply::dmm(
         &reply::DmmLink {
@@ -148,13 +149,13 @@ fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
             power: hw.dmm.power(),
             link: link_name(d.link),
             busy: hw.dmm.busy(),
-            bytes: hw.dmm.bytes,
-            frames: hw.dmm.frames,
-            start_answers: hw.dmm.start_answers,
+            bytes: dd.bytes,
+            frames: dd.frames,
+            start_answers: dd.start_answers,
             ms,
             rx_prio: hw.dmm.rx_prio(),
             rx_overrun: hw.dmm.rx_overrun(),
-            tx_bytes: hw.dmm.tx_bytes,
+            tx_bytes: dd.tx_bytes,
         },
         &raw[..kept],
     ));
