@@ -55,6 +55,7 @@ pub mod fft_peaks;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fft_ref;
 pub mod fft_view;
+pub mod file_result;
 pub mod focus;
 pub mod half_gain;
 pub mod hold;
@@ -71,6 +72,7 @@ pub mod refwave;
 pub mod selfcal;
 /// The console `SHADOW` argument types `ShadowLoop` / `ShadowFft` (parsed by console, acted on by app + fw).
 pub mod shadow_args;
+mod slow_str;
 pub mod spans;
 pub mod start;
 pub mod take;

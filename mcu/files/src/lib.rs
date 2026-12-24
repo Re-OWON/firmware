@@ -51,7 +51,7 @@ pub mod shot;
 mod tests;
 
 use fat::{Entry, Sector, Volume};
-pub use ui::note::FileResult;
+pub use fpgamap::file_result::FileResult;
 
 /// Bytes per FAT cluster / MSC block (one cluster per pass).
 pub const SECTOR: u32 = fat::SECTOR as u32;
