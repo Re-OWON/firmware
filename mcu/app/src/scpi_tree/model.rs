@@ -533,7 +533,7 @@ impl<'v> Remote<'v> {
         if self.pending.has(Op::Gen) {
             return self.pending.gen;
         }
-        let mut g = self.app().gen;
+        let mut g = *self.app().gen;
         if let Some(c) = &self.facts().gen_cal {
             g.set_cal(c);
         }

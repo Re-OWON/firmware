@@ -5,6 +5,7 @@
 //! block write meanwhile), at most one debounced write per MIN_INTERVAL_MS, and at once on power-off (the key path,
 //! before PA1 drops) and before a reboot. Every sector write is read back.
 use crate::drive::Drive;
+use app::command::App;
 use fat::Sector;
 use files::Lend as _;
 use fpgamap::start::Setup;
@@ -115,6 +116,8 @@ pub struct Saver {
     pub saved: Saved,
     /// A Save Setting / Factory slot change not written yet (rides the next save, no debounce).
     pending: SlotOp,
+    /// `saved` changed since the last note: the next pass notes the running state again.
+    stale: bool,
     /// ms of the last change not yet written.
     dirty_at: Option<u32>,
     /// A flash error on the last write: the change stays pending but is retried only at power-off/reboot or after
@@ -147,6 +150,7 @@ impl Saver {
                 gen: None,
             },
             pending: SlotOp::Keep,
+            stale: true,
             dirty_at: None,
             hold: false,
             written_at: None,
@@ -204,17 +208,27 @@ impl Saver {
         self.store.as_ref().map_or(0, |s| s.seq())
     }
 
-    /// Record the running state (called every pass; a difference restarts the debounce) and the generator state
-    /// (`gen`: taken silently, a generator change alone arms no write (flash wear); it rides the next save).
+    /// Every pass: records the running state when it may have changed since the last note.
+    #[inline(always)] // the check is part of the hot stub
+    pub fn follow(&mut self, app: &mut App, ms: u32) {
+        if app.take_saved_change() | self.stale {
+            self.note(app, ms);
+        }
+    }
+
+    /// Record the running state (a difference restarts the debounce) and the generator state (taken
+    /// silently: a generator change alone arms no write (flash wear), it rides the next save).
     #[inline(never)]
-    pub fn note(&mut self, now: State, gen: &fpgamap::gen_settings::GenSettings, ms: u32) {
-        if self.saved.take(saved_form(now), gen.saved_bytes()) {
+    fn note(&mut self, app: &App, ms: u32) {
+        if self.saved.take(saved_form(app.saved_state()), app.gen_settings().saved_bytes()) {
             self.touch(ms);
         }
+        self.stale = false;
     }
 
     /// Mark a slot/reset change (S1..S8 or the whole content replaced) for the next write.
     pub fn touch(&mut self, ms: u32) {
+        self.stale = true;
         self.dirty_at = Some(ms);
         self.hold = false;
     }
@@ -333,5 +347,34 @@ impl Saver {
                 self.errors += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_is_noted_once_and_a_replaced_content_is_noted_again() {
+        let mut app = App::new(Setup::default(), ui::menu::UserSettings::new());
+        let mut saver = Saver::new();
+        saver.follow(&mut app, 5);
+        let start = saver.saved.current;
+        assert_eq!(start.menu, ui::menu::saved_form(app.saved_state().menu));
+
+        app.advance_file_number();
+        saver.dirty_at = None;
+        saver.follow(&mut app, 10);
+        assert_eq!(saver.dirty_at, Some(10));
+        assert_ne!(saver.saved.current.menu, start.menu);
+        saver.follow(&mut app, 20);
+        assert_eq!(saver.dirty_at, Some(10), "the debounce runs from the change");
+
+        // the stored content replaced behind the App (Factory Setting): the running state comes back
+        let running = saver.saved.current;
+        saver.saved.factory(defaults());
+        saver.touch(30);
+        saver.follow(&mut app, 40);
+        assert_eq!((saver.saved.current, saver.dirty_at), (running, Some(40)));
     }
 }

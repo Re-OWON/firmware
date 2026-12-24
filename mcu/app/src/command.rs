@@ -19,9 +19,11 @@ use ui::refs::RefMenuWrite;
 pub(crate) mod generator;
 mod ports;
 mod scope_key;
+mod tracked;
 
 pub use ports::{FftView, GenError, Ports};
 pub use scope_key::{AfterMenu, KeyDid, KeyReply};
+use tracked::Tracked;
 
 /// The DMM link follows a mode change: the fw's DMM service consumes the request.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -112,8 +114,8 @@ pub enum Start {
 pub struct App {
     /// The user's saved choices (menu option values, measures, decode): the one stored truth of the Setup's
     /// menu-derived fields (`fpgamap::user::put_choices` derives them).
-    pub(crate) settings: UserSettings,
-    pub(crate) user: Setup,
+    pub(crate) settings: Tracked<UserSettings>,
+    pub(crate) user: Tracked<Setup>,
     pub(crate) acq_setup: Option<Setup>,
     pub(crate) meas_last: [Option<Update>; 2],
     pub(crate) autoset: Option<AutosetRun>,
@@ -124,7 +126,7 @@ pub struct App {
     /// "Stopped: applies at Run" (`take_stop_note`; key_after_menu and scpi_apply clear it first).
     pub(crate) stop_note: bool,
     /// The generator settings: the GEN screen, SCPI and the console read and change these.
-    pub(crate) gen: GenSettings,
+    pub(crate) gen: Tracked<GenSettings>,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,
     /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either (`type_fallback`).
@@ -160,8 +162,8 @@ impl App {
     pub fn new(mut user: Setup, settings: UserSettings) -> App {
         fpgamap::user::put_choices(&mut user, &settings.acq_choices());
         App {
-            settings,
-            user,
+            settings: Tracked::new(settings),
+            user: Tracked::new(user),
             acq_setup: None,
             meas_last: [None; 2],
             autoset: None,
@@ -169,7 +171,7 @@ impl App {
             mode: Mode::Osc,
             dmm_request: None,
             stop_note: false,
-            gen: GenSettings::new(),
+            gen: Tracked::new(GenSettings::new()),
             gen_ui: GenUi::new(),
             arb_prev: GenSettings::new().type_pair(),
             arb_by_key: false,
@@ -181,10 +183,16 @@ impl App {
     /// The state the saver records: the user Setup, the menu choices and the chosen measures.
     pub fn saved_state(&self) -> SavedState {
         SavedState {
-            setup: self.user,
+            setup: *self.user,
             menu: self.settings.values(),
             measures: self.settings.measures(),
         }
+    }
+
+    /// Something the settings record holds may have changed since the last call (the user Setup,
+    /// the menu choices and measures, the generator settings). One reader: the settings saver.
+    pub fn take_saved_change(&mut self) -> bool {
+        self.user.take_changed() | self.settings.take_changed() | self.gen.take_changed()
     }
 
     /// Replaces the menu choices and measures by those of `st` (a recalled state) and returns its
@@ -338,7 +346,7 @@ impl App {
     }
     /// Restart the acquisition with the user's Setup; the engine's outcome.
     pub(crate) fn restart_user<P: Ports>(&mut self, ports: &mut P) -> P::Outcome {
-        self.restart(ports, self.user)
+        self.restart(ports, *self.user)
     }
 
     /// The menu choices (settings + the view's depth and FFT view) into the user Setup; true = it changed. No restart
@@ -356,7 +364,7 @@ impl App {
     pub fn apply<P: Ports>(&mut self, cmd: Command, ports: &mut P) -> Result<bool, AppError> {
         match cmd {
             Command::SetUser(s) => {
-                self.user = s;
+                *self.user = s;
                 self.settings.follow_setup(&s); // the next menu apply (`menu_choices`) keeps its Segments and Invert
                 self.restart_with(ports);
                 Ok(true)
@@ -415,7 +423,7 @@ impl App {
     pub(crate) fn autoset_end_key<P: Ports>(&mut self, ports: &mut P, changed: bool) -> bool {
         let cancelled = self.autoset.take().is_some()
             && !changed
-            && self.acq_setup.is_some_and(|a| a != self.user);
+            && self.acq_setup.is_some_and(|a| a != *self.user);
         if cancelled {
             self.restart_user(ports);
         }
@@ -447,7 +455,7 @@ impl App {
     /// `Command::Recall`: true = an acquisition was running and restarted with `s`.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a menu item press
     fn recall<P: Ports>(&mut self, ports: &mut P, s: Setup) -> bool {
-        self.user = s;
+        *self.user = s;
         self.settings.follow_setup(&s);
         let running = self.acq_setup.is_some();
         if running {
@@ -468,7 +476,7 @@ impl App {
                 self.autoset = None;
                 let outcome = self.restart(ports, s);
                 if self.acq_setup.is_some() {
-                    self.user = s;
+                    *self.user = s;
                 }
                 outcome
             }
@@ -479,7 +487,7 @@ impl App {
                     self.gen_off(ports);
                 }
                 self.bode_end(ports); // a running frequency sweep ends with the generator frequency back
-                self.start_shown(ports, self.user)
+                self.start_shown(ports, *self.user)
             }
             Start::SelfCalStep(s) => self.restart(ports, s),
             Start::SelfCalEnd => self.restart_user(ports),

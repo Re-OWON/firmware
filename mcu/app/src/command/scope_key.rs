@@ -97,7 +97,7 @@ impl App {
         let live = running && self.user.ch[self.user.trig_channel()].on;
         let ext = source_extremes(
             &self.user,
-            &self.acq_setup.unwrap_or(self.user),
+            &self.acq_setup.unwrap_or(*self.user),
             &self.meas_last,
             ports.trig_means(),
         );
@@ -121,7 +121,7 @@ impl App {
         use controls::{CentreTick, centre_pending_tick};
         let ext = source_extremes(
             &self.user,
-            &self.acq_setup.unwrap_or(self.user),
+            &self.acq_setup.unwrap_or(*self.user),
             &self.meas_last,
             ports.trig_means(),
         );
@@ -231,7 +231,7 @@ impl App {
                 false
             }
             Event::Do(Act::TriggerCenter) => {
-                let shown = self.acq_setup.unwrap_or(self.user);
+                let shown = self.acq_setup.unwrap_or(*self.user);
                 trigger_center(&mut self.user, &shown, menu, &self.meas_last, means)
             }
             // one forced trigger of the running acquisition (manual: mainly Normal / Single)

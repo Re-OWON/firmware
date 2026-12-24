@@ -9,7 +9,7 @@ use crate::pass::state::{AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbStat
 /// shown); the body (`files_body`, cold flash with the helpers below) runs only then.
 #[inline(never)]
 pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
-    w.files.saver.note(w.acq.app.saved_state(), w.acq.app.gen_settings(), ms);
+    w.files.saver.follow(&mut w.acq.app, ms);
     if w.usb.disk.take_host_write() {
         w.acq.app.drive_changed(); // a copied ARB<n>.CSV: the Type keys step from the shown slot again, also while idle
     }

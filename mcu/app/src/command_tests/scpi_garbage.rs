@@ -334,7 +334,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
         );
         reached.applied += 1;
     }
-    let mut user = u.app.user;
+    let mut user = *u.app.user;
     apply_menu(&mut user, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);
 }
 

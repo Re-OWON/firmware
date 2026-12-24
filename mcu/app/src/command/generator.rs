@@ -60,13 +60,13 @@ impl App {
         if let Some(c) = ports.gen_cal() {
             self.gen.set_cal(&c); // the screen limits are the record's, also outside the GEN mode
         }
-        let (before, ui_before) = (self.gen, self.gen_ui);
+        let (before, ui_before) = (*self.gen, self.gen_ui);
         self.gen_ui.take(&mut self.gen, next.as_ref());
         // GEN OFF always goes through (it ends a running load); a setting that only writes settings
         // waits
         if next.is_some() && load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse
         {
-            (self.gen, self.gen_ui) = (before, ui_before);
+            (*self.gen, self.gen_ui) = (before, ui_before);
             return Err(scpi::Error::SETTINGS_CONFLICT);
         }
         self.note_type(&before, false);
@@ -104,12 +104,12 @@ impl App {
         ports: &mut P,
         next: GenSettings,
     ) -> Result<(), scpi::Error> {
-        let before = self.gen;
+        let before = *self.gen;
         if load_gate(ports.arb_loading(), &before, &next) == LoadGate::Refuse {
             // a file load runs: settings-only writes wait
             return Err(scpi::Error::SETTINGS_CONFLICT);
         }
-        self.gen = next;
+        *self.gen = next;
         // a changed mode / sweep stop / FM deviation moves the amplitude limit
         self.gen.reclamp_levels();
         self.note_type(&before, false);
@@ -126,7 +126,7 @@ impl App {
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a key press
     pub(super) fn gen_screen_key<P: Ports>(&mut self, ports: &mut P, key: Key) -> bool {
         use ui::gen_screen::GenEvent;
-        let before = self.gen;
+        let before = *self.gen;
         if self.gen.type_pair() != self.arb_prev {
             // the Type changed since the failed file selection's revert
             self.gen_ui.type_from_end();
@@ -136,7 +136,7 @@ impl App {
             GenEvent::Redraw => Ok(()),
             GenEvent::Changed | GenEvent::Output(_) => {
                 if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
-                    self.gen = before; // a file load runs: nothing written, the note says so
+                    *self.gen = before; // a file load runs: nothing written, the note says so
                     self.gen_ui.set_note(GenNote::Busy);
                     return true;
                 }

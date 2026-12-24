@@ -128,7 +128,7 @@ impl App {
 
     /// The generator at `f_uhz` (output on with `on`, else as it is); false = refused (a file load runs, write failed).
     fn bode_gen<P: Ports>(&mut self, ports: &mut P, f_uhz: u64, on: bool) -> bool {
-        let mut next = self.gen;
+        let mut next = *self.gen;
         next.set(Field::Freq, f_uhz as i64);
         next.on |= on;
         self.apply(Command::Gen(next), ports).is_ok()
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn output_off_mid_sweep_ends_it() {
         ends_with(|u| {
-            let mut off = u.app.gen;
+            let mut off = *u.app.gen;
             off.on = false;
             assert!(u.app.apply(Command::Gen(off), &mut u.engine).is_ok());
         });

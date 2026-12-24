@@ -90,7 +90,7 @@ pub(super) struct Bench {
 impl Bench {
     pub(super) fn new() -> Self {
         let mut app = App::new(Setup::default(), ui::menu::UserSettings::new());
-        app.user = Setup::default();
+        *app.user = Setup::default();
         app.acq_setup = Some(Setup::default()); // an acquisition runs (fw: FPGA up)
         Bench {
             engine: Scpi::new(&TREE),
@@ -122,12 +122,12 @@ impl Bench {
                 }
                 // a SetUser restarts a running acquisition: the next message's shown Setup
                 Op::User => {
-                    self.app.user = *p.user();
+                    *self.app.user = *p.user();
                     if self.app.acq_setup.is_some() {
                         self.app.acq_setup = Some(*p.user());
                     }
                 }
-                Op::Gen => self.app.gen = *p.gen(),
+                Op::Gen => *self.app.gen = *p.gen(),
                 Op::Mode(m) => self.app.mode = m,
                 Op::RunStop(stop) => self.facts.stopped = stop,
                 Op::GenTrig => self.trigs += 1,

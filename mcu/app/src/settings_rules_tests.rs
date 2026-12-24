@@ -204,11 +204,11 @@ fn every_path_keeps_the_exclusions() {
 fn a_menu_apply_after_any_step_changes_nothing() {
     for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03] {
         random_steps(20_000, seed, |u, at| {
-            let before = u.app.user;
+            let before = *u.app.user;
             assert!(
                 !u.app.menu_apply(&u.engine, NO_MEANS),
                 "{at}:\n{before:?}\nmenu apply gives\n{:?}",
-                u.app.user
+                *u.app.user
             );
         });
     }
@@ -274,7 +274,7 @@ fn rst_sets_the_runtime_options_to_their_defaults() {
     want.set(Setting::LogInterval, 2);
     want.set_log_running(true);
     u.scpi_between("*RST", |app| app.set_log_running(true));
-    assert_eq!(u.app.settings, want);
+    assert_eq!(*u.app.settings, want);
     assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "the Setup is the reset choices'");
 }
 
