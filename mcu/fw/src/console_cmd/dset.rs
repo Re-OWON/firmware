@@ -38,14 +38,8 @@ fn apply(_bus: &mut impl fpgamap::Bus, _dma: &mut Dma, dset: u8) -> (u32, u32) {
     (exmc.snctl0.read().bits(), exmc.snwtcfg0.read().bits())
 }
 
-/// Restore the normal write timing (SNWTCFG0_WRITE); returns the read-back. For paths that only restore
-/// (flash / image load: the loaded image is unknown; `DSET 0`).
-pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut Dma) -> (u32, u32) {
-    apply(bus, dma, WRITE_DSET_NORMAL)
-}
-
 /// The console `DSET <d>` command: switch the write timing and LEAVE it in force across later console commands (the
-/// measurement runs are separate commands, so no guard can span them); the next `DSET 0` / `restore_normal` (also every
+/// measurement runs are separate commands, so no guard can span them); the next `DSET 0` / `pass::image::restore_normal` (also every
 /// flash / image-load path and the test's guard) restores the normal timing. Returns (SNCTL0, SNWTCFG0) read back.
 pub(crate) fn hold(bus: &mut impl fpgamap::Bus, dma: &mut Dma, dset: u8) -> (u32, u32) {
     apply(bus, dma, dset)
