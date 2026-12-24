@@ -151,6 +151,53 @@ pub fn abort_line(row: usize, out: &mut [u8; END_MAX]) -> usize {
     lines::abort_line(b"FRAME", row, None, out)
 }
 
+/// The caller's side of `send_lines`: the band renderer and the byte sink (fw: the console writer).
+pub trait Dump {
+    /// Draw band `band` (the fw also feeds the watchdog); its screen rows, None = no such band.
+    fn band(&mut self, band: usize) -> Option<core::ops::Range<usize>>;
+    /// Overlay code (0..=15) of pixel (x, y), in the band `band` drew last.
+    fn code(&self, x: usize, y: usize) -> u8;
+    /// Send `line` whole; false = the host took no bytes for too long (the dump ends).
+    fn put(&mut self, line: &[u8]) -> bool;
+}
+
+/// The whole dump in line order: the `F` rows band by band, the `S` lines of the three span lanes,
+/// then the end line (`end`'s rows and sum are set here). Err = the row in flight (`HEIGHT` =
+/// during the S / end lines), for the caller's abort line. One buffer for every line: the frame
+/// stays below the 1 KB stack limit under the band draw.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn send_lines(d: &mut dyn Dump, lanes: [&[Span; SPAN_COLS]; 3], end: End) -> Result<(), usize> {
+    const _: () = assert!(SPAN_MAX <= ROW_MAX && END_MAX <= ROW_MAX);
+    use crate::glass::HEIGHT;
+    let mut sum = 0u32;
+    let mut line = [0u8; ROW_MAX];
+    let mut band = 0;
+    while let Some(rows) = d.band(band) {
+        for y in rows {
+            let n = row(&|x| d.code(x, y), y, &mut line);
+            sum = sum.wrapping_add(line_sum(&line[..n]));
+            if !d.put(&line[..n]) {
+                return Err(y);
+            }
+        }
+        band += 1;
+    }
+    for (lane, spans) in lanes.into_iter().enumerate() {
+        for part in 0..SPAN_LINES {
+            let Some(s) = line.first_chunk_mut::<SPAN_MAX>() else { return Err(HEIGHT) };
+            let n = lane_line(spans, lane, part, s);
+            sum = sum.wrapping_add(line_sum(&line[..n]));
+            if !d.put(&line[..n]) {
+                return Err(HEIGHT);
+            }
+        }
+    }
+    let Some(e) = line.first_chunk_mut::<END_MAX>() else { return Err(HEIGHT) };
+    let n = end_line(&End { rows: HEIGHT as u32, sum, ..end }, e);
+    if d.put(&line[..n]) { Ok(()) } else { Err(HEIGHT) }
+}
+
 /// FRAME? `S 3` lines (span lane 2).
 #[cfg(test)]
 mod lane2_line_tests {
