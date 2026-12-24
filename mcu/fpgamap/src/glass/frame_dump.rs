@@ -163,7 +163,7 @@ mod lane2_line_tests {
         assert_eq!(n, SPAN_MAX);
         let line = core::str::from_utf8(&out).unwrap();
         assert!(line.starts_with("S 3 "), "{line}");
-        assert_eq!(&line[4..16], &std::format!("{:03} 12fe807f", SPAN_LINE_COLS));
+        assert_eq!(&line[4..16], &std::format!("{SPAN_LINE_COLS:03} 12fe807f"));
         // lanes 0 / 1 unchanged through span_line
         let mut two = [[crate::spans::EMPTY; SPAN_COLS]; 2];
         two[1] = l;

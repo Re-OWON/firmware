@@ -21,10 +21,9 @@ fn mcu_arch_gate_passes() {
     assert!(out.status.success(), "architecture gate failed ({:?}):\n{}", out.status.code(), text);
     // check 6 (placement on the release ELF) is skipped here and runs in the stack-frame check
     // after the fw build
-    assert!(text.matches(": PASS").count() == 4, "expected 4 PASS lines:\n{}", text);
+    assert!(text.matches(": PASS").count() == 4, "expected 4 PASS lines:\n{text}");
     assert!(
         text.contains("CHECK 6 placement on the release ELF: SKIP"),
-        "expected the check 6 SKIP line:\n{}",
-        text
+        "expected the check 6 SKIP line:\n{text}"
     );
 }

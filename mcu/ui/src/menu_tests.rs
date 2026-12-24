@@ -190,15 +190,15 @@ fn every_setting_reachable_once_and_defaults_in_range() {
     let m = Menu::new();
     for i in 0..SETTINGS {
         if RETIRED.iter().any(|(s, _)| *s as usize == i) {
-            assert_eq!(seen[i], 0, "retired setting {} is shown", i);
+            assert_eq!(seen[i], 0, "retired setting {i} is shown");
             continue;
         }
         if RECORD_ONLY.iter().any(|s| *s as usize == i) {
-            assert_eq!(seen[i], 0, "record value {} is shown", i);
+            assert_eq!(seen[i], 0, "record value {i} is shown");
             continue;
         }
         assert_eq!(seen[i], 1, "setting {} shown {} times", i, seen[i]);
-        assert!((m.values_for_test(i) as usize) < len[i], "default of setting {} out of range", i);
+        assert!((m.values_for_test(i) as usize) < len[i], "default of setting {i} out of range");
     }
 }
 
@@ -287,13 +287,13 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
     shown.push(Setting::LogInterval); // shown by `shown_page_for` (Type Log csv), not a static page item
     shown.push(Setting::TriggerRw); // shown by `serial_page` (I2C, in ID's slot), not a static page item
     for s in &shown {
-        assert!(reviewed.contains(s), "{:?} is shown but not in the reviewed reader list", s);
+        assert!(reviewed.contains(s), "{s:?} is shown but not in the reviewed reader list");
     }
     for s in reviewed {
-        assert!(shown.contains(&s), "{:?} is in the reviewed list but no menu item shows it", s);
+        assert!(shown.contains(&s), "{s:?} is in the reviewed list but no menu item shows it");
     }
     for (s, _) in RETIRED {
-        assert!(!shown.contains(&s), "{:?} is retired but shown", s);
+        assert!(!shown.contains(&s), "{s:?} is retired but shown");
     }
 }
 
@@ -1235,7 +1235,7 @@ fn visible_if_cursor_ab_hidden_while_type_none() {
     m.key(Key::F2, 10);
     assert_eq!(m.get(Setting::CursorType), 0, "power-on Type None");
     for (i, k) in [Key::F2, Key::F3, Key::F4].into_iter().enumerate() {
-        assert_eq!(m.key(k, 1000 + i as u32), Event::Ignored, "{:?} acts on a hidden A/B/AB", k);
+        assert_eq!(m.key(k, 1000 + i as u32), Event::Ignored, "{k:?} acts on a hidden A/B/AB");
     }
     assert_eq!(m.get(Setting::CursorActive), 0);
     assert_eq!(m.key(Key::F1, 2000), Event::Set(Setting::CursorType, 1));

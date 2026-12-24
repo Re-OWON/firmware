@@ -1884,7 +1884,7 @@ mod tests {
             "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 25625, count: 125 }, fall: Sums { sum: 25625, count: 125 } }",
         ];
         if got.len() != EXPECT.len() || got.iter().zip(EXPECT).any(|(g, e)| g != e) {
-            panic!("RECORD {:#?}", got);
+            panic!("RECORD {got:#?}");
         }
     }
 

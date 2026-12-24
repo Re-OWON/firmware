@@ -31,9 +31,9 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
             frac /= 10;
             digits -= 1;
         }
-        write!(out, ".{:0w$}", frac, w = digits)?;
+        write!(out, ".{frac:0digits$}")?;
     }
-    write!(out, "{}Sa/s", prefix)
+    write!(out, "{prefix}Sa/s")
 }
 
 /// The status JSON of the HEAD reply (key order and value kinds as the original firmware sends

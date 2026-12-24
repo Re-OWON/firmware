@@ -77,7 +77,7 @@ pub(crate) fn eng_sig(
         n.decimals,
         n.decimals,
     )?;
-    write!(out, "{}{}", prefix, unit)
+    write!(out, "{prefix}{unit}")
 }
 
 /// Index of the candidate nearest to `target` (> 0) on a log scale; candidates are integers in units of 10^`unit`

@@ -839,9 +839,9 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     );
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.void_phase, t.trim_milli[0]), (1, None, 0));
-    assert!(t.trim_milli[1] <= -500 && t.centre_steps >= 1, "{:?}", t);
+    assert!(t.trim_milli[1] <= -500 && t.centre_steps >= 1, "{t:?}");
     let d = ofs.trimmed(1, t.trim_milli[1]);
-    assert!((2 + 20 * u32::from(1000 - d)) >= phase::CENTRED, "dac {}", d);
+    assert!((2 + 20 * u32::from(1000 - d)) >= phase::CENTRED, "dac {d}");
     // without centring the same lane never settles (1 negative sample per record < SETTLE_SIGN)
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 1);
@@ -878,7 +878,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
             ofs: Some(&ofs),
         },
     );
-    assert!(t.trim_milli[1] >= 500, "{:?} {:?}", t, scan);
+    assert!(t.trim_milli[1] >= 500, "{t:?} {scan:?}");
 }
 
 /// Overshoot of the centring: DAC 1000 reads all positive, 990 all negative, 995 half and half. The first step (-500
@@ -981,12 +981,12 @@ fn phase_check_cold_centring_keeps_the_verdict_budget() {
         },
         12,
     );
-    assert_eq!(c, phase::Check::Clean, "{:?}", t);
+    assert_eq!(c, phase::Check::Clean, "{t:?}");
     assert_eq!(
         (t.centre_steps, t.trim_milli, t.settle_records),
         (4, [0, -2000], phase::SETTLED_RUN)
     );
-    assert!(!t.budget_out && !t.centre_budget_out && t.void_phase.is_none(), "{:?}", t);
+    assert!(!t.budget_out && !t.centre_budget_out && t.void_phase.is_none(), "{t:?}");
     assert_eq!((e.records, waits), (86, 860));
 }
 
@@ -1014,8 +1014,8 @@ fn phase_check_out_of_budget_stays_unproven() {
         },
         12,
     );
-    assert_eq!(c, phase::Check::Unproven, "{:?}", t);
-    assert!(t.budget_out && !t.centre_budget_out && t.void_phase == Some(20), "{:?}", t);
+    assert_eq!(c, phase::Check::Unproven, "{t:?}");
+    assert!(t.budget_out && !t.centre_budget_out && t.void_phase == Some(20), "{t:?}");
     // the settle wait cannot finish: Unproven, budget, no phase judged
     let (mut e, ofs) = cold_eye();
     let budget = phase::CheckBudget {
@@ -1036,8 +1036,8 @@ fn phase_check_out_of_budget_stays_unproven() {
         },
         12,
     );
-    assert_eq!(c, phase::Check::Unproven, "{:?}", t);
-    assert!(t.budget_out && t.void_phase.is_none(), "{:?}", t);
+    assert_eq!(c, phase::Check::Unproven, "{t:?}");
+    assert!(t.budget_out && t.void_phase.is_none(), "{t:?}");
     // the centring's budget runs out after 2 of its 4 steps: reported apart (centrebudget); lane b, still off the
     // flip, never settles and the verdict budget ends the check: Unproven, bounded by centre + verdict polls
     let (mut e, ofs) = cold_eye();
@@ -1058,8 +1058,8 @@ fn phase_check_out_of_budget_stays_unproven() {
         },
         12,
     );
-    assert_eq!(c, phase::Check::Unproven, "{:?}", t);
-    assert!(t.centre_budget_out && t.budget_out && t.centre_steps == 2, "{:?}", t);
+    assert_eq!(c, phase::Check::Unproven, "{t:?}");
+    assert!(t.centre_budget_out && t.budget_out && t.centre_steps == 2, "{t:?}");
     assert_eq!(waits, budget.centre + budget.verdict);
 }
 
@@ -1684,7 +1684,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         );
         let has = |v: &[String], l: String| v.iter().any(|x| *x == l);
         assert!(
-            has(&v[..], format!("W {:02x} {choice:04x}", RING_LOG2))
+            has(&v[..], format!("W {RING_LOG2:02x} {choice:04x}"))
                 && has(&v[..], format!("W {SEQUENCE:02x} 0001")),
             "{name}: a sequence of 2^choice rings"
         );

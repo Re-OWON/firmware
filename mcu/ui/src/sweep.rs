@@ -847,7 +847,7 @@ mod tests {
             }
             assert!(passes <= BANDS * limit, "the sweep is still running after {passes} passes");
         }
-        assert!(passes <= BANDS * limit, "{passes} passes > {} bands x {limit}", BANDS);
+        assert!(passes <= BANDS * limit, "{passes} passes > {BANDS} bands x {limit}");
         assert_eq!(sink.pushes.len(), BANDS);
         assert!(
             sweep.deferred_total > 0,

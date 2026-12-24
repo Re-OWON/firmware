@@ -127,7 +127,7 @@ fn model_one_source() {
     use crate::scpi_tree::{MODEL, dmm_session};
     let mut b = Bench::new();
     assert_eq!(b.run(":MODel?"), MODEL);
-    assert_eq!(b.run("*IDN?"), std::format!("OWON,{},0001,newmcu-v1", MODEL));
+    assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,newmcu-v1"));
     assert_eq!(b.i.dmm.variant, ::dmm::Variant::from_model(MODEL));
     assert_eq!(dmm_session().variant, ::dmm::Variant::from_model(MODEL));
     // HDS307S: no behaviour change (neither 2400-count nor 20 mF).

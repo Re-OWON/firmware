@@ -348,19 +348,12 @@ mod tests {
                 }
             }
             let (n, passes) = done.expect("bounded");
-            assert!(passes < MAX_PASSES, "dc {} hit MAX_PASSES", dc);
+            assert!(passes < MAX_PASSES, "dc {dc} hit MAX_PASSES");
             let v = adc_view(&n, dc, vpp, 1_000_000_000);
-            assert!(
-                v.level.top < CLIP_CODE && v.level.base > -CLIP_CODE,
-                "dc {} clipped {:?}",
-                dc,
-                v
-            );
+            assert!(v.level.top < CLIP_CODE && v.level.base > -CLIP_CODE, "dc {dc} clipped {v:?}");
             assert!(
                 v.level.top <= 4 * PX_PER_DIV as i8 && v.level.base >= -4 * PX_PER_DIV as i8,
-                "dc {} off screen {:?}",
-                dc,
-                v
+                "dc {dc} off screen {v:?}"
             );
             assert_eq!(n.tb, fit_tb(1_000_000_000), "dc {} passes {} {:?}", dc, passes, n.ch[0]);
         }

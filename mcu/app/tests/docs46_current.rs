@@ -25,5 +25,5 @@ fn docs46_tables_current() {
         out.status.code(),
         text
     );
-    assert!(text.contains("DOCS docs/46 tables current"), "docs/46 not compared:\n{}", text);
+    assert!(text.contains("DOCS docs/46 tables current"), "docs/46 not compared:\n{text}");
 }

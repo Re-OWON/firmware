@@ -640,7 +640,7 @@ fn slot_fit_list() {
                                 cur.push(c);
                                 let (_, val) = fit_cell(&h);
                                 sl.put_value(1, &val, &|| {
-                                    ctx(&std::format!("{:?} v {got} cursor 1e{c}", f))
+                                    ctx(&std::format!("{f:?} v {got} cursor 1e{c}"))
                                 });
                             }
                         }
@@ -751,7 +751,7 @@ fn slot_fit_list() {
                             st.mdig[b] = st.mdig[b] & !(15 << sh) | n << sh;
                             h.ui.set_state(&st);
                             sl.put_value(1, &fit_cell(&h).1, &|| {
-                                ctx(&std::format!("{:?} v {got} nibble {n}", m))
+                                ctx(&std::format!("{m:?} v {got} nibble {n}"))
                             });
                         }
                     }

@@ -223,7 +223,7 @@ fn ref_fields(q: RefQuery) -> std::string::String {
         }
     }
     if let Some(e) = q.err {
-        s += &std::format!(" ERR {}", e);
+        s += &std::format!(" ERR {e}");
     }
     s
 }

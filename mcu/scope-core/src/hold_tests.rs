@@ -99,7 +99,7 @@ fn average_tracks_f64_recursion() {
         }
     }
     let mean = sum / f64::from(n);
-    std::println!("Average vs f64: worst {:.4} row, mean over noise {:.4} row", worst, mean);
+    std::println!("Average vs f64: worst {worst:.4} row, mean over noise {mean:.4} row");
     assert!(worst <= 8.0 / 64.0, "worst {worst}");
     assert!(mean <= 1.0 / 64.0, "mean {mean}");
 }
@@ -187,7 +187,7 @@ fn persist_drops_old_span() {
             }
             assert_eq!(fr[0][0].bottom, 0, "the newer rows stay");
         }
-        std::println!("start {start}: span gone at age {:?} ms", gone_at);
+        std::println!("start {start}: span gone at age {gone_at:?} ms");
     }
 }
 

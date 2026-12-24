@@ -81,8 +81,7 @@ fn every_command_maps_to_its_action() {
         for other in [&b"HANG 5"[..], b"HANG?", b"HANGX", b"hang", b" HANG"] {
             assert!(
                 !matches!(line(&mut c, other, end), Action::Device(DeviceCmd::Hang)),
-                "{:?} parsed as HANG",
-                other
+                "{other:?} parsed as HANG"
             );
         }
         assert!(matches!(line(&mut c, b"LOOP?", end), Action::Loop(LoopCmd::LoopStat)));
@@ -1174,11 +1173,11 @@ fn replies_fit_a_line() {
         .is_ok()
     );
     assert!(write!(a, " shmax {} tag {} maxsh {}", m, 255u8, m).is_ok());
-    assert!(write!(a, " ep0 zlp {} setup {} out {} over5ms {}", m, m, m, m).is_ok());
+    assert!(write!(a, " ep0 zlp {m} setup {m} out {m} over5ms {m}").is_ok());
     let shown = fpgamap::events::SHOWN_MAX;
     // over5ms (19 B at u32::MAX) pushed the all-u32::MAX line from 321 to 340 B: its `ev` tail is cut here, over5ms stays whole
     // (it is the DONE-4 gate and sits before ev); the realistic worst case below keeps ev whole.
-    assert!(write!(a, " ev {}/{}", shown, shown).is_err() && a.is_cut());
+    assert!(write!(a, " ev {shown}/{shown}").is_err() && a.is_cut());
     // The ` by <name>:<n>` tail (nonzero slots only) does not fit behind the all-u32::MAX line. The guard is the realistic worst
     // case: every other counter at 4 digits (below; the same line at 5 digits is 334 B and still fits), every holder + none at BY_SHOWN_MAX (99).
     let k = 9_999u32;
@@ -1216,24 +1215,22 @@ fn replies_fit_a_line() {
     let mut s = Line::new();
     assert!(
         write!(s, "STEPS").is_ok()
-            && (0..20).all(|_| write!(s, " {}", m).is_ok())
+            && (0..20).all(|_| write!(s, " {m}").is_ok())
             && write!(s, "\r\n").is_ok()
     );
     let mut n = Line::new();
     assert!(
         write!(n, "NS").is_ok()
-            && (0..20).all(|_| write!(n, " {}", m).is_ok())
+            && (0..20).all(|_| write!(n, " {m}").is_ok())
             && write!(n, "\r\n").is_ok()
     );
     let mut u = Line::new();
     assert!(write!(u, "SUMS").is_ok() && (0..20).all(|_| write!(u, " {}", m / 1000).is_ok()));
-    assert!(write!(u, " | rd {} cons {}\r\n", m, m).is_ok());
+    assert!(write!(u, " | rd {m} cons {m}\r\n").is_ok());
     let mut x = Line::new();
     assert!(write!(x, "XW dset {} snctl0 {:08x} snwtcfg0 {:08x} frames {} words {} bad_frames {} mismatch {} timeouts {} prev {} next {} upload_cyc {}",
                    15u8, m, m, XW_MAX_FRAMES, w, XW_MAX_FRAMES, w, m, w, w, m).is_ok());
-    assert!(
-        write!(x, " push_err {} pairs {} zero {} q {} {} ticks {} {}", m, m, m, m, m, m, m).is_ok()
-    );
+    assert!(write!(x, " push_err {m} pairs {m} zero {m} q {m} {m} ticks {m} {m}").is_ok());
     assert!(
         write!(
             x,
@@ -1276,7 +1273,7 @@ fn replies_fit_a_line() {
     );
     assert!(
         (0..SREAD_PAGE).all(|_| write!(r, "{:02x}", 0xA5u8).is_ok())
-            && write!(r, " crc {:08x}\r\n", m).is_ok()
+            && write!(r, " crc {m:08x}\r\n").is_ok()
     );
     let mut b = Line::new();
     assert!(write!(b, "BINS").is_ok());

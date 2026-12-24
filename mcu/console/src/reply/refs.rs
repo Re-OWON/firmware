@@ -38,7 +38,7 @@ pub fn compare_tail(out: &mut Rec, shown: u8, refs: Result<u8, &str>) {
 /// before the first failure, `err` = that failure or the reason there is no store (`ui::refs::Missing::text`).
 pub fn query(mask: u8, slots: &[Slot], err: Option<&str>) -> Action {
     line(|out| {
-        let _ = write!(out, "REF mask {:x}", mask);
+        let _ = write!(out, "REF mask {mask:x}");
         for (n, s) in slots.iter().enumerate() {
             let _ = match s {
                 Slot::Saved((source, range, tb, probe, crc)) => {
@@ -59,7 +59,7 @@ pub fn query(mask: u8, slots: &[Slot], err: Option<&str>) -> Action {
             };
         }
         if let Some(e) = err {
-            let _ = write!(out, " ERR {}", e);
+            let _ = write!(out, " ERR {e}");
         }
     })
 }

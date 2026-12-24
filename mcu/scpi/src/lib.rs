@@ -457,7 +457,7 @@ impl<D: Device> Scpi<D> {
                 return Err(Error::UNDEFINED_HEADER.into());
             };
             responses.begin();
-            let r = write!(responses, "{}", value);
+            let r = write!(responses, "{value}");
             responses.end();
             return r.map_err(|_| UnitError::Out);
         }

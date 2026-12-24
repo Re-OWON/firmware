@@ -406,7 +406,7 @@ mod tests {
             let r = serial_rows(o, 0x55);
             let ideal = f64::from(CLOCK_HZ) / f64::from(baud);
             let err_bits = f64::from(r.samples()) * (f64::from(r.period) - ideal).abs() / ideal;
-            assert!(err_bits < 0.25, "{:?} {baud} baud: {err_bits} bit", p);
+            assert!(err_bits < 0.25, "{p:?} {baud} baud: {err_bits} bit");
             assert!(r.period > 0 && (f64::from(r.period) - ideal).abs() <= 0.5);
             worst = worst.max(err_bits);
         };

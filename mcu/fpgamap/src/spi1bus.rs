@@ -329,7 +329,7 @@ mod tests {
             ticks_per_ms: 1000,
         };
         let b = Busy { ready_reads: READY_READS - 1, ready_word: 0xFFFF, bus: s };
-        assert!(std::format!("S1W ERR {}\r\n", b).len() <= 320);
+        assert!(std::format!("S1W ERR {b}\r\n").len() <= 320);
     }
 
     /// The reply body of `bus busy`, exact text.

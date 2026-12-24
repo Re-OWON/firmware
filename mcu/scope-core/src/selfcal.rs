@@ -1094,7 +1094,7 @@ mod tests {
         b.relay_mc = [2400.0, 3900.0];
         b.noise_mc = [60.0, 60.0];
         let (p, _) = b.run();
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, POS_SPAN] {
                 let mut s = Setup::default();
@@ -1104,7 +1104,7 @@ mod tests {
                     let span = master.dac_span(ch, r as usize);
                     let err = m - f64::from(pos) * 1000.0;
                     let tol = tolerance_mc(span) as f64;
-                    assert!(err.abs() <= tol, "r{} pos {} ch{} settled err {:.0}", r, pos, ch, err);
+                    assert!(err.abs() <= tol, "r{r} pos {pos} ch{ch} settled err {err:.0}");
                 }
             }
         }
@@ -1125,7 +1125,7 @@ mod tests {
         };
         let (p0, _) = board([0.0; 2]).run();
         let (p1, _) = board([600.0, -600.0]).run();
-        assert!(matches!(p0, Progress::Done(_)), "{:?}", p0);
+        assert!(matches!(p0, Progress::Done(_)), "{p0:?}");
         assert_eq!(p0, p1, "final codes with the step transient");
     }
 
@@ -1168,12 +1168,10 @@ mod tests {
                 assert_eq!(
                     waits(&sc),
                     point == 0 && relay_ranges.contains(&range),
-                    "r{} p{}",
-                    range,
-                    point
+                    "r{range} p{point}"
                 );
                 if !waits(&sc) {
-                    assert_eq!(sc.settle_ms(), fresh(&sc), "r{} p{}", range, point);
+                    assert_eq!(sc.settle_ms(), fresh(&sc), "r{range} p{point}");
                 }
             }
         }
@@ -1292,7 +1290,7 @@ mod tests {
             let end = !matches!(sc.step(&b.master, m), Progress::Again);
             let (done, total) = sc.progress();
             assert_eq!(total, PROGRESS_TOTAL);
-            assert!(done >= last && done <= total, "progress {} after {}", done, last);
+            assert!(done >= last && done <= total, "progress {done} after {last}");
             assert_eq!(u32::from(sc.percent()), u32::from(done) * 100 / u32::from(total));
             if done > last {
                 n += 1;
@@ -1302,7 +1300,7 @@ mod tests {
                 break;
             }
         }
-        assert!(n >= 5, "progress moved only {} times", n);
+        assert!(n >= 5, "progress moved only {n} times");
     }
 
     #[test]
@@ -1315,11 +1313,10 @@ mod tests {
             p2p: 2,
         };
         let (p, steps) = run(&b);
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         assert!(
             steps <= u32::from(RANGE_MAX - RANGE_MIN + 1) * u32::from(POINTS) * 3,
-            "steps {}",
-            steps
+            "steps {steps}"
         );
         // With the correction every range reads 0 V on its marker within the tolerance at pos -SPAN, 0, +SPAN.
         for r in RANGE_MIN..=RANGE_MAX {
@@ -1331,7 +1328,7 @@ mod tests {
                     let span = (master.dac_span(c, r as usize)).abs();
                     let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / span) + 1;
                     let err = i64::from(m.unwrap().mean_milli_code) - i64::from(pos) * 1000;
-                    assert!(err.abs() <= tol, "range {} pos {} ch {} err {}", r, pos, c, err);
+                    assert!(err.abs() <= tol, "range {r} pos {pos} ch {c} err {err}");
                 }
             }
         }
@@ -1820,7 +1817,7 @@ mod tests {
         bw_shift[1][5] = -2;
         let b = Board { master: master.clone(), err_codes: [[4, -2], [-3, 1]], bw_shift, p2p: 2 };
         let (p, _) = run(&b);
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         let miss = |corr: &Correction, bw: bool| {
             let mut worst = (0i64, 0u8, 0i32, 0usize);
             for r in RANGE_MIN..=RANGE_MAX {
@@ -2045,7 +2042,7 @@ mod tests {
             b.noise_mc = [130.0, 200.0];
             b.seed = seed;
             let (p, _) = b.run();
-            let Progress::Done(c) = p else { panic!("seed {} {:?}", seed, p) };
+            let Progress::Done(c) = p else { panic!("seed {seed} {p:?}") };
             for r in RANGE_MIN..=RANGE_MAX {
                 for pos in [-POS_SPAN, POS_SPAN] {
                     let mut s = Setup::default();
@@ -2068,20 +2065,12 @@ mod tests {
                         let accepted = (tolerance_mc(span) as f64).max(longer_step_mc / 2.0);
                         worst_over = worst_over.max(err.abs() - accepted);
                         let lim = accepted + 2.0 * TOL_MARGIN_MC as f64;
-                        assert!(
-                            err.abs() <= lim,
-                            "seed {} r{} pos {} ch{} err {}",
-                            seed,
-                            r,
-                            pos,
-                            ch,
-                            err
-                        );
+                        assert!(err.abs() <= lim, "seed {seed} r{r} pos {pos} ch{ch} err {err}");
                     }
                 }
             }
         }
-        eprintln!("worst residual {:.0} mc, {:.0} mc over the accepted", worst, worst_over);
+        eprintln!("worst residual {worst:.0} mc, {worst_over:.0} mc over the accepted");
     }
 
     /// Noise-free limit cycle on CH2 (the marker in the middle of a long DAC step) ends in a bracket.
@@ -2092,7 +2081,7 @@ mod tests {
         b.even = 0.6;
         b.bias_mc = [0.0, -470.0];
         let (p, sc) = b.run();
-        assert!(matches!(p, Progress::Done(_)), "{:?}", p);
+        assert!(matches!(p, Progress::Done(_)), "{p:?}");
         assert!(sc.trace().count() == TRACE_LEN);
     }
 
@@ -2107,7 +2096,7 @@ mod tests {
         b.err_codes = [[0, 0], [4, 0]];
         b.gain = [1.0, 2.0];
         let (p, _) = b.run();
-        let Progress::Done(c) = p else { panic!("{:?}", p) };
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         for r in RANGE_MIN..=RANGE_MAX {
             for pos in [-POS_SPAN, POS_SPAN] {
                 let mut s = Setup::default();
@@ -2118,7 +2107,7 @@ mod tests {
                 let lim =
                     tolerance_mc(span).max(2 * i64::from(POS_SPAN) * 1000 / span.abs()) as f64;
                 let err = b.clean(&s, &c)[1] - f64::from(pos) * 1000.0;
-                assert!(err.abs() <= lim, "r{} pos {} err {}", r, pos, err);
+                assert!(err.abs() <= lim, "r{r} pos {pos} err {err}");
             }
         }
 
@@ -2270,18 +2259,12 @@ mod tests {
         for ch1_at_minus_1 in [74300, 75700] {
             let (master, mut sc) = two_steps();
             assert_eq!(sc.step(&master, [flat(ch1_at_minus_1), flat(74700)]), Progress::Again);
-            assert_eq!(sc.position(), (9, MID_POINT, [0, 0]), "{}", ch1_at_minus_1);
-            assert_eq!(
-                (sc.current()[0][9][1], sc.current()[1][9][1]),
-                (-1, 0),
-                "{}",
-                ch1_at_minus_1
-            );
+            assert_eq!(sc.position(), (9, MID_POINT, [0, 0]), "{ch1_at_minus_1}");
+            assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0), "{ch1_at_minus_1}");
             assert_eq!(
                 sc.trace().last().unwrap().iter,
                 [2, 1],
-                "{}: no iteration added",
-                ch1_at_minus_1
+                "{ch1_at_minus_1}: no iteration added"
             );
         }
     }
@@ -2394,13 +2377,7 @@ mod tests {
                         let best_of_neighbours = no_worse(k - 1) && no_worse(k + 1);
                         assert!(
                             err <= tolerance_mc(span) as f64 + 0.5 || best_of_neighbours,
-                            "run {} ch{} r{} p{} code {} err {}",
-                            run,
-                            c,
-                            r,
-                            p,
-                            k,
-                            err
+                            "run {run} ch{c} r{r} p{p} code {k} err {err}"
                         );
                     }
                 }
@@ -2456,7 +2433,7 @@ mod tests {
         let cell = Cell { ch: 0, range: 9, end: 1 };
         let span = master.dac_span(0, 9);
         let limit = corr_limit_codes(span);
-        assert!(limit >= 4, "D7 sweeps -4..+4 at CH1 r9 HI (limit {})", limit);
+        assert!(limit >= 4, "D7 sweeps -4..+4 at CH1 r9 HI (limit {limit})");
         for code in -4..=4i16 {
             let c = with_cell(&master, &stored, cell, code).unwrap();
             assert_eq!(end_codes(&c, 0, 1)[9], code);
@@ -2491,8 +2468,7 @@ mod tests {
             assert_eq!(
                 with_cell(&master, &stored, bad, 0),
                 Err(CellRefusal::NoSuchCell),
-                "{:?}",
-                bad
+                "{bad:?}"
             );
         }
         let mut flat = master.clone();
@@ -2523,7 +2499,7 @@ mod tests {
             match sc.step(&b.master, m) {
                 Progress::Again => {}
                 Progress::Done(c) => return c,
-                p => panic!("{:?}", p),
+                p => panic!("{p:?}"),
             }
         }
         panic!("no end")
@@ -2553,8 +2529,8 @@ mod tests {
                         front_end(&corrected(&master, k, s.bw_limit), &s.ch).offset
                     };
                     if pos != 0 {
-                        assert_eq!(words(&c), words(&straight), "r{} pos {}", range, pos);
-                        assert_eq!(words(&c), words(&old), "r{} pos {}", range, pos);
+                        assert_eq!(words(&c), words(&straight), "r{range} pos {pos}");
+                        assert_eq!(words(&c), words(&old), "r{range} pos {pos}");
                     }
                     for ch in 0..2 {
                         let tol = tolerance_mc(master.dac_span(ch, range as usize));
@@ -2578,8 +2554,7 @@ mod tests {
             }
             assert!(
                 old_misses >= 3,
-                "the front end shows the fault without the cell: {}",
-                old_misses
+                "the front end shows the fault without the cell: {old_misses}"
             );
         }
     }

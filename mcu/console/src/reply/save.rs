@@ -7,14 +7,14 @@ use core::fmt::Write as _;
 /// `SAVE <name> <note> ms <ms> bytes <len>` (CSV: bytes written).
 pub fn bytes(name: &str, note: &str, ms: u32, len: u32) -> Action {
     line(|out| {
-        let _ = write!(out, "SAVE {} {} ms {} bytes {}", name, note, ms, len);
+        let _ = write!(out, "SAVE {name} {note} ms {ms} bytes {len}");
     })
 }
 
 /// `SAVE <name> <note> ms <ms>` (screenshot: nothing besides the note).
 pub fn plain(name: &str, note: &str, ms: u32) -> Action {
     line(|out| {
-        let _ = write!(out, "SAVE {} {} ms {}", name, note, ms);
+        let _ = write!(out, "SAVE {name} {note} ms {ms}");
     })
 }
 

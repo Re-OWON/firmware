@@ -342,8 +342,8 @@ pub fn report<W: core::fmt::Write>(
     let rate = setup.acq().rate_milli_sps();
     let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[ch & 1].range)) * probe;
     let opt = |w: &mut W, key: &str, v: Option<u64>| match v {
-        Some(v) => write!(w, " {}={}", key, v),
-        None => write!(w, " {}=-", key),
+        Some(v) => write!(w, " {key}={v}"),
+        None => write!(w, " {key}=-"),
     };
     let l = &u.levels;
     write!(w, "MEAS{}", (ch & 1) + 1)?;
@@ -692,7 +692,7 @@ mod tests {
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[0].range as usize]);
         let mut b = Buf(std::string::String::new());
         report(&mut b, 0, &flat, &s, 1).unwrap();
-        assert!(b.0.contains(&std::format!(" m={} ", vdiv)), "{}", b.0);
+        assert!(b.0.contains(&std::format!(" m={vdiv} ")), "{}", b.0);
         // menu PROBE 10X -> m at the probe tip = 10 x the BNC value.
         let mut b = Buf(std::string::String::new());
         report(&mut b, 0, &flat, &s, 10).unwrap();

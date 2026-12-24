@@ -210,7 +210,7 @@ impl Note {
     /// A note showing `text` in `tone` (the host render of what `SETUP3?` read back; the time of showing is not part of the picture).
     pub fn showing(text: &str, tone: Tone) -> Note {
         let mut n = Note::new();
-        n.put(0, tone, Span::UntilKey, "", format_args!("{}", text));
+        n.put(0, tone, Span::UntilKey, "", format_args!("{text}"));
         n
     }
 

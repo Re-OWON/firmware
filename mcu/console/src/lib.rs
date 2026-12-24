@@ -839,7 +839,7 @@ pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> Action {
 
 pub fn reply(text: &str) -> Action {
     Action::reply_with(|out| {
-        let _ = write!(out, "{}\r\n", text);
+        let _ = write!(out, "{text}\r\n");
     })
 }
 

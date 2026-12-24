@@ -26,10 +26,10 @@ pub enum Spi1Result<'a> {
 pub fn spi1_result(cmd: &str, r: Spi1Result) -> Action {
     line(|out| {
         let _ = match r {
-            Spi1Result::Ok => write!(out, "{} ok", cmd),
-            Spi1Result::BusBusy(b) => write!(out, "{} ERR {}", cmd, b),
-            Spi1Result::Failed(e, None) => write!(out, "{} ERR {}", cmd, e),
-            Spi1Result::Failed(e, Some(n)) => write!(out, "{} ERR {}({})", cmd, e, n),
+            Spi1Result::Ok => write!(out, "{cmd} ok"),
+            Spi1Result::BusBusy(b) => write!(out, "{cmd} ERR {b}"),
+            Spi1Result::Failed(e, None) => write!(out, "{cmd} ERR {e}"),
+            Spi1Result::Failed(e, Some(n)) => write!(out, "{cmd} ERR {e}({n})"),
         };
     })
 }
@@ -86,9 +86,9 @@ pub fn sread(r: Sread) -> Action {
                     data.len()
                 );
                 for b in data.iter() {
-                    let _ = write!(out, "{:02x}", b);
+                    let _ = write!(out, "{b:02x}");
                 }
-                write!(out, " crc {:08x}", crc)
+                write!(out, " crc {crc:08x}")
             }
         };
     })

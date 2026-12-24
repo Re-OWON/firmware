@@ -577,8 +577,7 @@ mod tests {
         for (r, _) in bus.writes() {
             assert!(
                 !(regs::addr::GEN_ON..=regs::addr::GEN_OFFSET).contains(&r),
-                "start wrote gen reg {:#04x}",
-                r
+                "start wrote gen reg {r:#04x}"
             );
         }
         // No window: every take writes its own (window::write); a start writes no window row and takes nothing.
