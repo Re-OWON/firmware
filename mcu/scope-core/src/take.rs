@@ -25,8 +25,6 @@ pub const CHUNK_POPS: u16 = 2048;
 /// step to ~1.2 ms (the fw pass budget SHADOW_PASS_BUDGET_US chains ~6 of them per pass: same Timing work per run).
 pub const TIMING_CHUNK_POPS: u16 = 512;
 
-/// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the replay), else
-/// CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of TIMING_CHUNK_POPS (u16 up to K64).
 /// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one step reads both lanes and
 /// draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of a ZIP window is its
 /// whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms on the unit = ~3.3 us per index),
@@ -37,6 +35,8 @@ pub const TIMING_CHUNK_POPS: u16 = 512;
 pub const DISPLAY_CHUNK_POPS: u16 = TIMING_CHUNK_POPS;
 const _: () = assert!(DISPLAY_CHUNK_POPS % 2 == 0);
 
+/// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the replay), else
+/// CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of TIMING_CHUNK_POPS (u16 up to K64).
 const fn chunk_pops(purpose: Purpose, read: Read) -> u32 {
     // The decoders cost like Timing per sample (a feed per sample), so decode steps are Timing-sized too
     let timing = matches!(

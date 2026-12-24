@@ -8,9 +8,11 @@
 //! MIN_SEP columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB)
 //! above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio) of the
 //! harmonics that lie inside the shown span and clear the same threshold (a harmonic in a neighbouring column of the
-//! fundamental cannot be resolved: no THD). The harmonic's level is the strongest of its column and the two next to it.
+//! fundamental cannot be resolved: no THD). The harmonic's level is the strongest of its column and the two next to it;
+//! without the exact bin the fundamental lies anywhere in its column, so harmonic h is searched h / 2 columns to each
+//! side, and harmonics too close for that give no THD.
 
-use crate::fft::{self, Fft, Peak, PeakLevel};
+use crate::fft::{self, Fft, PeakLevel};
 use crate::fft_mcu::{COLUMNS, dc_bins};
 use crate::fft_view::Trace;
 use crate::num::isqrt;
@@ -127,38 +129,33 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         return out;
     }
     let (start_milli_hz, stop_milli_hz) = fft::range_milli_hz(f, rate_milli_sps);
-    let (start, span) = (u64::from(fft::shown_start_bin(f)), u64::from(fft::span_bins(f)));
-    let dc = dc_bins(f.window) as u64;
+    let dc = dc_bins(f.window, f.size.shift());
     // columns holding a bin of the DC lobe (below `first_col`) are no peaks
-    let first_col = first_peak_column(start as u32, span as u32, dc as u32);
-    let lvl = |c: usize| t.dbfs_code(c);
-    let min_code = (0..COLUMNS).map(|c| t.code(c)).min().unwrap_or(0);
-    let top = (first_col..COLUMNS).filter_map(lvl).max();
-    let Some(top) = top else { return out };
-    // the threshold in dBFS codes
-    let floor = (top - WINDOW_CODES).max(min_code - i32::from(fft::ZERO_DBFS_CODE) + NOISE_CODES);
+    let first_col = first_peak_column(fft::shown_start_bin(f), fft::span_bins(f), dc as u32);
+    let code = |c: usize| t.code(c);
+    let min_code = (0..COLUMNS).map(code).min().unwrap_or(0);
+    let top = (first_col..COLUMNS).map(code).max().unwrap_or(0);
+    // the threshold; above the code floor 0 (a column without a level)
+    let floor = (top - WINDOW_CODES).max(min_code + NOISE_CODES);
     let is_max = |c: usize| {
-        let Some(v) = lvl(c) else { return false };
-        c >= first_col
-            && v >= floor
-            && (c == 0 || lvl(c - 1).is_none_or(|l| v > l))
-            && (c + 1 == COLUMNS || lvl(c + 1).is_none_or(|l| v >= l))
+        let v = code(c);
+        v >= floor
+            && (c == 0 || v > code(c - 1))
+            // equal columns are one top or, with a higher one after them, a shoulder
+            && (c + 1..COLUMNS).map(code).find(|&l| l != v).is_none_or(|l| v > l)
     };
+    // the exact bin of the run's peak counts when it lies in the strongest peak's column
+    let exact = t.peak_column(f);
     let mut cols = [usize::MAX; ROWS];
     for n in 0..ROWS {
-        let best = (0..COLUMNS)
+        let best = (first_col..COLUMNS)
             .filter(|&c| is_max(c) && cols[..n].iter().all(|&p| p.abs_diff(c) >= MIN_SEP))
-            .max_by_key(|&c| (lvl(c), core::cmp::Reverse(c)));
+            .max_by_key(|&c| (code(c), core::cmp::Reverse(c)));
         let Some(c) = best else { break };
         cols[n] = c;
         let mid = centre(c as u16, start_milli_hz, stop_milli_hz);
-        // the exact bin of the run's peak when it lies in the strongest peak's column
-        let milli_hz = match t.peak() {
-            Some(Peak { bin, .. })
-                if n == 0
-                    && u64::from(bin) >= start
-                    && (u64::from(bin) - start) * COLUMNS as u64 / span == c as u64 =>
-            {
+        let milli_hz = match exact {
+            Some((bin, col)) if n == 0 && col == c => {
                 fft::bin_milli_hz(bin, rate_milli_sps, f.points())
             }
             _ => mid,
@@ -166,26 +163,29 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         out.push(
             c,
             (milli_hz as i64 - mid as i64) as i32,
-            fft::code_db_tenths(lvl(c).unwrap_or(0) as i16),
+            fft::code_db_tenths((code(c) - i32::from(fft::ZERO_DBFS_CODE)) as i16),
         );
     }
+    let is_exact = exact.is_some_and(|(_, col)| col == cols[0]);
     if let (Some(p), c0) = (out.row(0, start_milli_hz, stop_milli_hz), cols[0]) {
-        out.thd1 = thd(t, c0, p.milli_hz, start_milli_hz, stop_milli_hz, floor)
+        out.thd1 = thd(t, c0, p.milli_hz, is_exact, start_milli_hz, stop_milli_hz, floor)
             .map_or(0, |v| v.saturating_add(1));
     }
     out
 }
 
-/// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz: harmonics 2..=HARMONICS inside the span.
+/// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz (of its exact bin, else of the
+/// column centre): harmonics 2..=HARMONICS inside the span.
 fn thd(
     t: &Trace,
     c0: usize,
     f0: u64,
+    is_exact: bool,
     start_milli_hz: u64,
     stop_milli_hz: u64,
     floor: i32,
 ) -> Option<u32> {
-    let l1 = t.dbfs_code(c0)?;
+    let l1 = t.code(c0);
     let (mut sum, mut seen) = (0u64, false);
     for h in 2..=HARMONICS {
         let fh = f0 * h;
@@ -197,11 +197,13 @@ fn thd(
         }
         let ch =
             ((fh - start_milli_hz) * COLUMNS as u64 / (stop_milli_hz - start_milli_hz)) as usize;
-        if ch.abs_diff(c0) <= 1 {
+        let (reach, nearest) =
+            if is_exact { (1, 2) } else { (h.div_ceil(2) as usize, HARMONICS as usize + 1) };
+        if ch.abs_diff(c0) < nearest {
             return None;
         }
         seen = true;
-        let lh = (ch.saturating_sub(1)..(ch + 2).min(COLUMNS)).filter_map(|c| t.dbfs_code(c)).max();
+        let lh = (ch.saturating_sub(reach)..(ch + reach + 1).min(COLUMNS)).map(|c| t.code(c)).max();
         if let Some(lh) = lh.filter(|&l| l >= floor) {
             sum += ratio_q32(l1 - lh);
         }
