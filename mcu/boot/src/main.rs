@@ -1,4 +1,4 @@
-//! Own bootloader, hardware side. Order: reset stub (PA1 power hold, Save-held slot glitch; bl_patch.S) -> start.rs
+//! Own bootloader, hardware side. Order: reset stub (PA1 power hold, Save-held slot failsafe; reset_stub.S) -> start.rs
 //! (vector table, RAM) -> `run`: watchdog, 120 MHz clock, rescue key, app check, update, jump.
 //! Feature `install`: the installer, an app of the stock bootloader; `run` installs instead of starting an app.
 //! Feature `restore`: the restorer, an app of ours; `run` puts the stock bootloader back.

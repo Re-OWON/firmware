@@ -2,8 +2,8 @@
 //! and refuses any build input that is not project source: the bootloader is built without stock bootloader bytes.
 use std::{env, fs, path::{Path, PathBuf}};
 
-/// The one file outside mcu/ that is part of the image: the reset stub, own source.
-const RESET_STUB: &str = "../../toolchain/flash/blpatch/bl_patch.S";
+/// The reset stub: own source in src/, the only file besides the payload that the image reads by name.
+const RESET_STUB: &str = "src/reset_stub.S";
 
 /// Path of the bootloader image (.bin, variant R) for the feature `install`.
 const PAYLOAD: &str = "REOWON_BOOTLOADER";
@@ -22,7 +22,7 @@ fn check_inputs(dir: &Path) {
             let at = || format!("{}:{}", path.display(), number + 1);
             assert!(!code.contains("include_bytes!") && !code.contains(".incbin"), "{}: binary input", at());
             if code.contains("include_str!") || code.contains("include!") {
-                let own = code.contains("bl_patch.S\"") && code.contains("toolchain/flash/blpatch/");
+                let own = code.contains("include_str!(\"reset_stub.S\")");
                 assert!(own || code.contains("(env!(\"OUT_DIR\"), \"/payload.rs\")"), "{}: input not on the list", at());
             }
             if code.contains("#[path") {

@@ -540,11 +540,16 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
         assert_eq!(count("PRESERVED"), usize::from(name == "layout.rs"), "{name}");
         assert_eq!(count("0x2000_FF") + count("0x2000FF"), usize::from(name == "layout.rs"), "{name}");
     }
-    // the stub up to the Save decision: no backup-domain address
-    let stub = include_str!("../../../toolchain/flash/blpatch/bl_patch.S");
-    let not_held = &stub[stub.find("\nreset_hold:").unwrap()..stub.find("\nsave_held:").unwrap()];
-    let code: String = not_held.lines().map(|line| format!("{}\n", line.split('@').next().unwrap())).collect();
-    assert!(code.contains("STOCK_RESET") && !code.contains("BKP") && !code.contains("PMU"));
+    // the stub: no backup-domain address, no PMU, in the part before the Save decision no SysTick or GPIOB either, and the
+    // Save decision ends in `boot_start` (the not-held branch: no wait, nothing but what is put back)
+    let stub = include_str!("reset_stub.S");
+    let code: String = stub.lines().map(|line| format!("{}\n", line.split('@').next().unwrap())).collect();
+    assert!(!code.contains("BKP") && !code.contains("PMU") && !code.contains("0x40006C") && !code.contains("0x40007000"), "backup domain in the stub");
+    let not_held = &code[code.find("\nreset_hold:").unwrap()..code.find("\nsave_held:").unwrap()];
+    assert!(not_held.contains("b.w   boot_start") && !not_held.contains("SYST") && !not_held.contains("GPIOB"));
+    assert!(!not_held.contains("cpsid") && !not_held.contains("GLITCH"), "the not-held branch waits or pulses");
+    // no address of the stock bootloader (0x0800xxxx, its reset or FWDGT code) and no other stub
+    assert!(!code.contains("0x0800") && !code.contains("STOCK") && !code.contains("0xE000EDF0"), "stock address in the stub");
     // and nothing after it names the backup registers or their write enable
     for (name, text) in sources() {
         assert!(!text.to_lowercase().contains("bkp"), "{name}");
