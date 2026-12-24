@@ -1651,9 +1651,12 @@ fn parse_and_args_literals_are_all_lit() {
         }
         for (n, l) in rest.lines().enumerate() {
             let item = l.trim_start().trim_start_matches("pub(crate) ").trim_start_matches("pub ");
-            // an attribute (`#[cfg(feature = "debug-cmds")]`) is no rodata
-            let named =
-                item.starts_with("static ") || item.starts_with("const ") || item.starts_with("#[");
+            // an attribute (`#[cfg(feature = "debug-cmds")]`, or the `reason` line of a multi-line
+            // `#[expect(..)]`) is no rodata
+            let named = item.starts_with("static ")
+                || item.starts_with("const ")
+                || item.starts_with("#[")
+                || item.starts_with("reason = \"");
             assert!(
                 named || !l.contains('"'),
                 "{name}:{}: bare string literal outside lit! (use lit!/reply_lit): {}",
