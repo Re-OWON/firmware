@@ -1432,6 +1432,32 @@ fn segments_scpi_end_to_end() {
     assert_eq!(out.error, Some(scpi::Error::SETTINGS_CONFLICT));
 }
 
+/// An FFT view that is on sets the record depth (scope-core user.rs `fft_depth`), so two channels hold 2 segments of the
+/// 8 asked for: `:RUNNing?` STOP with `:ACQuire:SEGMents:COUNt?` 2 is a complete sequence, while DEPMem? and SEGMents?
+/// still answer the user's choices. The recorder holds after 1 << ring_log2 segments (fpga slot_manager.py APPLY of a
+/// FINISH: `rings_done == (1 << writer.mode.n)`); the counts here come from the rows the start wrote.
+#[test]
+fn segments_scpi_with_the_fft_view_on() {
+    use fpgamap::regs::addr;
+    for (fft, count) in [(false, "8"), (true, "2")] {
+        let mut u = Unit::boot();
+        for m in [":CH1:DISP ON", ":CH2:DISP ON", ":HOR:SCAL 1e-3"] {
+            u.scpi(m);
+        }
+        u.console_fft(fft);
+        u.engine.bus.clear_log();
+        for m in [":ACQ:DEPM 4K", ":ACQ:SEGM 8", ":TRIG:SWE SING", ":RUNN RUN"] {
+            u.scpi(m);
+        }
+        let last = |row: u8| u.engine.bus.writes().iter().rev().find(|w| w.0 == row).unwrap().1;
+        assert_eq!(last(addr::SEQUENCE), 1, "FFT {fft}");
+        let rings = 1u8 << last(addr::RING_LOG2);
+        (u.engine.seg_count, u.engine.stopped) = (rings, true);
+        assert_eq!((u.scpi(":RUNN?"), u.scpi(":ACQ:SEGM:COUN?")), ("STOP".into(), count.into()), "FFT {fft}");
+        assert_eq!((u.scpi(":ACQ:DEPM?"), u.scpi(":ACQ:SEGM?")), ("4K".into(), "8".into()), "FFT {fft}");
+    }
+}
+
 /// One Segments choice: `:ACQuire:SEGMents` shows on HOR page 3 (UserSettings::seg_choice, SetUser) and the
 /// page 3 Segments press goes on from it into the user Setup (Act::Segments: the menu apply, a restart); a recall (not
 /// in the record) shows Off. The Segment press while held selects the next segment through the INDex path
