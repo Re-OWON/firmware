@@ -364,7 +364,7 @@ fn unread_response_interrupted() {
 #[test]
 fn abort_bulk_in_mid_transfer() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     assert_eq!(t.control_in(INITIATE_ABORT_BULK_IN, 5, Target::BulkIn, false, &mut c), Some(2));
     assert_eq!(c[0], STATUS_FAILED, "nothing in progress");
     send(&mut t, out_transfer(1, b"Q200", true));
@@ -397,7 +397,7 @@ fn abort_bulk_in_mid_transfer() {
 #[test]
 fn abort_bulk_out_mid_transfer() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     let p = out_transfer(4, &[b' '; 100], true);
     t.bulk_out(&p[0]);
     t.control_in(INITIATE_ABORT_BULK_OUT, 9, Target::BulkOut, false, &mut c);
@@ -418,7 +418,7 @@ fn abort_bulk_out_mid_transfer() {
 #[test]
 fn clear() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     send(&mut t, out_transfer(1, b"Q200", true));
     execute(&mut t);
     t.bulk_out(&request(2, 4096));
@@ -477,7 +477,7 @@ fn capabilities() {
 #[test]
 fn read_status_byte() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     // *IDN? received, not yet executed (same pass): the request answers SUCCESS, no packet yet.
     send(&mut t, out_transfer(1, b"*IDN?\n", true));
     assert_eq!(t.control_in(READ_STATUS_BYTE, 5, Target::Interface, false, &mut c), Some(3));
@@ -537,12 +537,12 @@ fn garbage_bulk_out() {
             steps.tick();
             t.in_sent();
         }
-        let mut c = [0u8; 24];
+        let mut c = [0u8; CONTROL_REPLY_MAX];
         let pick = rng.u32();
         let _ =
             t.control_in((pick % 8) as u8, (pick >> 8) as u16, Target::Interface, false, &mut c);
     });
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(t.take_cleared());
     let mut buf = [0u8; PACKET];
@@ -559,7 +559,7 @@ fn garbage_bulk_out() {
 #[test]
 fn loaded_short_packet_pending_while_in_fifo() {
     let mut t = T::new();
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     let mut buf = [0u8; PACKET];
     send(&mut t, out_transfer(1, b"Q2", true));
     execute(&mut t);
@@ -624,7 +624,7 @@ fn clear_drops_suspended_message() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q3", true));
     assert_eq!(t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(!t.resume(|_, _| panic!("cleared")));
     assert!(t.can_receive());
@@ -1097,7 +1097,7 @@ fn abort_bulk_in_drops_the_flushing_message() {
         g.pass();
     }
     assert!(g.in_fifo.take().is_some());
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
     assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
     for _ in 0..8 {
@@ -1120,7 +1120,7 @@ fn abort_bulk_in_drops_a_suspended_message() {
     send(&mut t, out_transfer(1, b"Q3", true));
     assert_eq!(t.respond(|_, sink| held(sink.write(b"abc"))), MessageStart::Started);
     t.bulk_out(&request(2, 4096));
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
     assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
     assert!(!t.resume(|_, _| panic!("aborted")), "the message is gone");
@@ -1137,7 +1137,7 @@ fn clear_drops_the_command_waiting_in_bulk_out() {
     send(&mut t, out_transfer(1, b"Q3", true));
     assert_eq!(t.respond(|_, _| MessageRun::Suspended), MessageStart::Started);
     assert!(!t.can_receive(), "suspended: the glue leaves Bulk-OUT unread");
-    let mut c = [0u8; 24];
+    let mut c = [0u8; CONTROL_REPLY_MAX];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
     assert!(t.can_receive());
     // the glue's receive loop in the pass that handled the clear: the old command, a transfer of two packets

@@ -16,7 +16,7 @@
 use scpi::{Full, Output, Reply, Run, ScpiSession, Transport};
 use usb_device::class_prelude::*;
 use usb_device::control::{Recipient, Request, RequestType};
-use usbtmc::{MessageRun, MessageStart, OutResult, PACKET, Sink, Target, Tmc};
+use usbtmc::{CONTROL_REPLY_MAX, MessageRun, MessageStart, OutResult, PACKET, Sink, Target, Tmc};
 
 use crate::instrument::Instrument;
 
@@ -214,7 +214,7 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
             return;
         }
         let Some(target) = self.target(&req) else { return };
-        let mut buf = [0u8; 24];
+        let mut buf = [0u8; CONTROL_REPLY_MAX];
         // a Bulk-IN packet waiting in the FIFO now (the endpoint register, not an IN-complete flag: usb-device
         // handles this SETUP before the IN-complete of the same poll, B)
         let in_fifo_loaded = crate::usb::USBD.in_packet_waiting(self.bulk_in.address());

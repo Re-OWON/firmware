@@ -44,6 +44,9 @@ pub const PROTOCOL_USB488: u8 = 0x01;
 /// Interrupt-IN wMaxPacketSize (USB488 3.4: 2-byte notifications).
 pub const INTERRUPT_PACKET: u16 = 2;
 
+/// Length of the GET_CAPABILITIES reply (USBTMC Table 37), the longest one of `Tmc::control_in`.
+pub const CONTROL_REPLY_MAX: usize = 24;
+
 /// Recipient of a class control request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -560,7 +563,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         value: u16,
         target: Target,
         in_fifo_loaded: bool,
-        buf: &mut [u8; 24],
+        buf: &mut [u8; CONTROL_REPLY_MAX],
     ) -> Option<usize> {
         let tag = value as u8;
         match (request, target) {
@@ -633,7 +636,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                 buf[12..14].copy_from_slice(&0x0100u16.to_le_bytes()); // bcdUSB488 1.00
                 buf[14] = 1 << 2; // USB488.2 interface (mandatory 488.2 commands); no REN_CONTROL, no TRIGGER
                 buf[15] = 1 << 3; // SCPI; SR0, RL0, DT0
-                Some(24)
+                Some(CONTROL_REPLY_MAX)
             }
             (READ_STATUS_BYTE, Target::Interface) => {
                 buf[1] = tag;
@@ -697,7 +700,7 @@ impl Sink<'_> {
 
 /// INITIATE_ABORT_BULK_OUT/IN reply (status, tag) into `buf[0..2]`; true = the transfer with `tag` is in progress and
 /// is aborted now (SUCCESS); another tag in progress answers NOT_IN_PROGRESS with that tag, none FAILED.
-fn abort_reply(buf: &mut [u8; 24], current_tag: Option<u8>, tag: u8) -> bool {
+fn abort_reply(buf: &mut [u8; CONTROL_REPLY_MAX], current_tag: Option<u8>, tag: u8) -> bool {
     let (status, shown) = match current_tag {
         Some(t) if t != tag => (STATUS_TRANSFER_NOT_IN_PROGRESS, t),
         Some(_) => (STATUS_SUCCESS, tag),
