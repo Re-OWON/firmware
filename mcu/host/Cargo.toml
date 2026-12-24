@@ -14,7 +14,3 @@ console = { path = "../console" }
 ui = { path = "../ui", features = ["host-fixture"] }
 fpgamap = { path = "../fpgamap", features = ["host-collect"] }
 embedded-graphics = "0.8.2"
-
-[features]
-# Build with the stock-look UI (ui/ui-stock).
-ui-stock = ["ui/ui-stock"]

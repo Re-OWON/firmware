@@ -1,11 +1,11 @@
 //! Golden strings of every number formatter in ui: recorded from the code as it stands, byte for
 //! byte, so a later shared digit engine cannot change a screen label unseen. Formatters: `cursor::eng`,
-//! `main_screen::eng3/eng4`, `fft_label::freq/milli/tenths` (tests there), `measure_view::seg_time` (tests there),
+//! `main_screen::chrome3/look_eng4`, `fft_label::freq/milli/tenths` (tests there), `measure_view::seg_time` (tests there),
 //! `dmm_screen::value_text`, `menu` `TRIG_TIME_TEXT` / `time_txt` (menu_tests), `cursor::write_dec`.
 extern crate std;
 use crate::cursor::eng;
 use crate::text::{write_dec, Text24};
-use crate::main_screen::{eng3, eng4};
+use crate::main_screen::{chrome3, look_eng4};
 use std::string::String;
 
 fn txt(f: impl FnOnce(&mut Text24) -> core::fmt::Result) -> String {
@@ -28,7 +28,7 @@ fn write_dec_golden() {
 fn cursor_eng_golden() {
     let e = |v: i64, b: i32, u: &str| txt(|t| eng(t, v, b, u));
     // the look's micro: stock "u", fresh "μ"
-    let mu = if cfg!(feature = "ui-stock") { "u" } else { "μ" };
+    let mu = "μ";
     assert_eq!(e(0, -12, "s"), "0s");
     assert_eq!(e(0, -6, "V"), "0V");
     assert_eq!(e(1, -12, "s"), "1.000ps");
@@ -50,39 +50,39 @@ fn cursor_eng_golden() {
 }
 
 #[test]
-fn main_screen_eng3_golden() {
-    let e = |v: i64, b: i32, u: &str| txt(|t| eng3(t, v, b, u));
-    assert_eq!(e(0, -6, "V"), "0.00pV");
-    assert_eq!(e(0, -3, "Sa/s"), "0.00pSa/s");
-    assert_eq!(e(1_000_000, -6, "V"), "1.00 V");
-    assert_eq!(e(10_000_000, -6, "V"), "10.0 V");
-    assert_eq!(e(100_000_000, -6, "V"), "100 V");
+fn chrome3_golden() {
+    let e = |v: i64, b: i32, u: &str| txt(|t| chrome3(t, v, b, u));
+    assert_eq!(e(0, -6, "V"), "0.00V");
+    assert_eq!(e(0, -3, "Sa/s"), "0.00Sa/s");
+    assert_eq!(e(1_000_000, -6, "V"), "1.00V");
+    assert_eq!(e(10_000_000, -6, "V"), "10.0V");
+    assert_eq!(e(100_000_000, -6, "V"), "100V");
     assert_eq!(e(100_000, -6, "V"), "100mV");
-    assert_eq!(e(1, -6, "V"), "1.00uV");
-    assert_eq!(e(999, -6, "V"), "999uV");
-    assert_eq!(e(-125, -6, "V"), "-125uV");
-    assert_eq!(e(12_345_678, -6, "V"), "12.3 V");
-    assert_eq!(e(250_000_000, -3, "Sa/s"), "250KSa/s");
+    assert_eq!(e(1, -6, "V"), "1.00μV");
+    assert_eq!(e(999, -6, "V"), "999μV");
+    assert_eq!(e(-125, -6, "V"), "-125μV");
+    assert_eq!(e(12_345_678, -6, "V"), "12.3V");
+    assert_eq!(e(250_000_000, -3, "Sa/s"), "250kSa/s");
     assert_eq!(e(1_250_000_000, -3, "Sa/s"), "1.25MSa/s");
-    assert_eq!(e(1_000_000, -12, "s"), "1.00us");
+    assert_eq!(e(1_000_000, -12, "s"), "1.00μs");
     assert_eq!(e(20_000, -12, "s"), "20.0ns");
-    assert_eq!(e(1_000_000_000_000, -12, "s"), "1.00 s");
-    assert_eq!(e(50_000_000_000_000, -12, "s"), "50.0 s");
-    assert_eq!(e(1_000_000_000_000_000, -12, "s"), "1000 s");
+    assert_eq!(e(1_000_000_000_000, -12, "s"), "1.00s");
+    assert_eq!(e(50_000_000_000_000, -12, "s"), "50.0s");
+    assert_eq!(e(1_000_000_000_000_000, -12, "s"), "1000s");
 }
 
 #[test]
-fn main_screen_eng4_golden() {
-    let e = |v: i64, b: i32, u: &str| txt(|t| eng4(t, v, b, u));
-    assert_eq!(e(0, -12, "s"), "0.000ps");
-    assert_eq!(e(1_234_567, -12, "s"), "1.234us");
+fn look_eng4_golden() {
+    let e = |v: i64, b: i32, u: &str| txt(|t| look_eng4(t, v, b, u));
+    assert_eq!(e(0, -12, "s"), "0.000s");
+    assert_eq!(e(1_234_567, -12, "s"), "1.234μs");
     assert_eq!(e(-999_999, -12, "s"), "-999.9ns");
-    assert_eq!(e(1_000_000_000_000, -12, "s"), "1.000 s");
-    assert_eq!(e(2_500_000_000_000, -12, "s"), "2.500 s");
-    assert_eq!(e(-2_500_000_000_000, -12, "s"), "-2.500 s");
-    assert_eq!(e(1_972_000_000_000_000, -12, "s"), "1972 s");
-    assert_eq!(e(999_900_000_000_000, -12, "s"), "999.9 s");
-    assert_eq!(e(500_000_000, -12, "s"), "500.0us");
+    assert_eq!(e(1_000_000_000_000, -12, "s"), "1.000s");
+    assert_eq!(e(2_500_000_000_000, -12, "s"), "2.500s");
+    assert_eq!(e(-2_500_000_000_000, -12, "s"), "-2.500s");
+    assert_eq!(e(1_972_000_000_000_000, -12, "s"), "1972s");
+    assert_eq!(e(999_900_000_000_000, -12, "s"), "999.9s");
+    assert_eq!(e(500_000_000, -12, "s"), "500.0μs");
     assert_eq!(e(1, -12, "s"), "1.000ps");
 }
 

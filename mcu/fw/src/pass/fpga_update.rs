@@ -1,0 +1,145 @@
+//! The end of an update at start (`files::package::finish_update`) on the scope's hardware: the
+//! configuration flash, the battery floor, the page on the screen. It runs before USB attaches and
+//! before the main loop, so neither the host, the console, the power key nor the auto power-off can
+//! reach a half-written slot; the watchdog is served by the kick.
+use crate::pass::battery::BatterySource;
+use crate::pass::state::{store, time, PowerState, UiState};
+use crate::spi1_flash::Spi1Error;
+use crate::{clock, msc, status_page, Hw};
+use files::fpga_update::{ConfigFlash, Step, Update, WriteError};
+use files::package::{finish_update, Finish};
+use fpgamap::image::{read_ready, BLOCK, SLOT_A_END};
+use ui::update_page::Page;
+
+/// The page stays this long before the power hold is released, and the power has as long to go.
+const DONE_MS: u32 = 3000;
+/// The page changes in steps of this many percent: a sweep takes longer than the sector it reports.
+const PERCENT_STEP: u32 = 5;
+
+struct Board<'a> {
+    fpga: &'a mut crate::Fpga,
+    #[cfg_attr(test, allow(dead_code))] // host: no double (LCD band upload over DMA)
+    dma: &'a mut crate::dma::Dma,
+    spi1: &'a crate::spi1_flash::Spi1Flash,
+    gpiob: &'a crate::ports::PortB,
+    battery: BatterySource<'a>,
+    #[cfg_attr(test, allow(dead_code))]
+    ui: &'a mut UiState,
+    clock: clock::Clock,
+    kick: &'a mut dyn FnMut(),
+    shown: Option<Page>,
+}
+
+impl Board<'_> {
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn page(&mut self, page: Page) {
+        if self.shown.replace(page) == Some(page) {
+            return;
+        }
+        #[cfg(not(test))]
+        {
+            let mut redraw = ui::sweep::Redraw::default();
+            redraw.request();
+            let io = crate::pass::screen::BandHw { fpga: &mut *self.fpga, dma: &mut *self.dma, clock: self.clock };
+            crate::pass::screen::sweep_finish(
+                &mut self.ui.sweep, &mut redraw, self.ui.frame, &mut |f| ui::update_page::draw(f, page), io, crate::display::BACKLIGHT_MAX / 2,
+            );
+        }
+        (self.kick)();
+    }
+
+    fn wait(&mut self, ms: u32) {
+        for _ in 0..ms {
+            cortex_m::asm::delay(clock::CYCLES_PER_MS);
+            (self.kick)();
+        }
+    }
+}
+
+fn result(done: Result<(), Spi1Error>) -> Result<(), WriteError> {
+    done.map_err(|e| match e {
+        Spi1Error::Refused | Spi1Error::NoChip(_) | Spi1Error::BusBusy(_) => WriteError::NotStarted,
+        Spi1Error::WriteEnable | Spi1Error::Timeout => WriteError::Failed,
+    })
+}
+
+impl ConfigFlash for Board<'_> {
+    fn crc(&mut self, address: u32, len: u32) -> u32 {
+        self.spi1.read_crc32(self.gpiob, address, len, self.kick)
+    }
+    fn read(&mut self, address: u32, buf: &mut [u8]) {
+        self.spi1.read(self.gpiob, address, buf)
+    }
+    fn erase(&mut self, address: u32) -> Result<(), WriteError> {
+        result(self.spi1.erase_block(self.gpiob, address, &mut || read_ready(self.fpga), self.kick))
+    }
+    fn program(&mut self, address: u32, data: &[u8]) -> Result<(), WriteError> {
+        result(self.spi1.program(self.gpiob, address, data, &mut || read_ready(self.fpga), self.kick))
+    }
+    fn battery_ok(&mut self) -> bool {
+        let BatterySource { adc, gpiob, force } = self.battery;
+        app::low_battery::flash_floor(BatterySource { adc, gpiob, force }.mv()).is_ok()
+    }
+    fn show(&mut self, step: Step, percent: u32) {
+        let percent = percent / PERCENT_STEP * PERCENT_STEP;
+        self.page(match step {
+            Step::CheckFile => Page::CheckFile(percent),
+            Step::WriteB => Page::WriteSpare(percent),
+            Step::WriteA => Page::WriteMain(percent),
+        });
+    }
+}
+
+/// Write the FPGA part of the update file when this app came from it. After a write the scope
+/// switches off, because power-on loads the new image; it returns when the power stays or nothing
+/// was written. The result is for `report`.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static>) -> Finish {
+    let mut kick = time!(hw).kick();
+    let mut drive_kick = time!(hw).kick();
+    let mut board = Board {
+        fpga: &mut hw.fpga,
+        dma: &mut hw.dma,
+        spi1: &hw.spi1,
+        gpiob: &hw.gpiob,
+        battery: BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: None },
+        ui,
+        clock: hw.clock,
+        kick: &mut kick,
+        shown: None,
+    };
+    let done = finish_update(&mut store!(hw).drive(&mut drive_kick, disk), status_page::app_record(), &mut board);
+    if done == Finish::Ours(Update::Written) {
+        board.page(Page::Done);
+        board.wait(DONE_MS);
+        hw.port_a.release_power_hold();
+        board.wait(DONE_MS);
+    }
+    done
+}
+
+/// The note of `finish`. With slot A open the power key and the auto power-off are refused as after
+/// a console erase (`app::flashwin`): the running FPGA is the way to repair the slot.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn report(done: Finish, ui: &mut UiState, power: &mut PowerState, ms: u32) {
+    use ui::note::FpgaUpdate;
+    let Finish::Ours(done) = done else { return };
+    let why = match done {
+        Update::Equal => return,
+        Update::Written => FpgaUpdate::Written,
+        Update::WrongImage => FpgaUpdate::OtherApp,
+        Update::Damaged => FpgaUpdate::Damaged,
+        Update::BatteryLow => FpgaUpdate::BatteryLow,
+        Update::Failed => FpgaUpdate::NotWritten,
+        Update::SlotAOpen => {
+            for block in (0..SLOT_A_END).step_by(BLOCK as usize) {
+                power.slot_a_window.erase(block, ms);
+            }
+            FpgaUpdate::Broken
+        }
+    };
+    ui.note.fpga_update(ms, why);
+}

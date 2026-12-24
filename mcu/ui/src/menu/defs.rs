@@ -595,15 +595,9 @@ pub static BODE: MenuDef = MenuDef {
     ],
 };
 
-/// The Start / Stop options (fpgamap::bode::START_HZ / STOP_HZ): no gap in the fresh look, a space in the stock look.
-#[cfg(not(feature = "ui-stock"))]
+/// The Start / Stop options (fpgamap::bode::START_HZ / STOP_HZ): no gap.
 const BODE_START_TEXT: [&str; 5] = ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz"];
-#[cfg(feature = "ui-stock")]
-const BODE_START_TEXT: [&str; 5] = ["10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz"];
-#[cfg(not(feature = "ui-stock"))]
 const BODE_STOP_TEXT: [&str; 6] = ["1kHz", "10kHz", "100kHz", "1MHz", "10MHz", "25MHz"];
-#[cfg(feature = "ui-stock")]
-const BODE_STOP_TEXT: [&str; 6] = ["1 kHz", "10 kHz", "100 kHz", "1 MHz", "10 MHz", "25 MHz"];
 const _: () = assert!(BODE_START_TEXT.len() == fpgamap::bode::START_HZ.len() && BODE_STOP_TEXT.len() == fpgamap::bode::STOP_HZ.len());
 pub const BODE_GO: Item = Item::Action { title: "Go", label: "", act: Act::BodeGo, confirm: false };
 pub const BODE_STOP: Item = Item::Action { title: "Stop", label: "", act: Act::BodeStop, confirm: false };
@@ -739,10 +733,9 @@ const fn put_str(t: &mut Txt, s: &[u8]) {
     t.1 += s.len();
 }
 
-/// "20ns" .. "500ms", "1s", "20s" of a time in ns (the 1-2-5 table is whole in its unit); the stock look has a space
-/// between number and unit ("20 ns"), the fresh look none (`note::UNIT_GAP`). The micro prefix is the look's own
-/// (`main_chrome::CHROME_PREFIX`, as in the header readouts): "500μs" fresh (U+03BC, a glyph of the menu face), "500 us"
-/// stock (its fonts are ASCII).
+/// "20ns" .. "500ms", "1s", "20s" of a time in ns (the 1-2-5 table is whole in its unit); no space between number and
+/// unit (`note::UNIT_GAP`). The micro prefix is `main_chrome::CHROME_PREFIX`, as in the header readouts: "500μs"
+/// (U+03BC, a glyph of the menu face).
 const fn time_txt(ns: u64) -> Txt {
     const MICRO: &[u8] = crate::main_chrome::CHROME_PREFIX[2].as_bytes();
     let (div, prefix): (u64, &[u8]) = if ns < 1_000 {
@@ -762,8 +755,8 @@ const fn time_txt(ns: u64) -> Txt {
     t
 }
 
-/// "0.5div", "1div", "2div", "4div": band index b is 2^b half divisions (`acq::band_codes`); "div" is a unit, so the
-/// stock look has the space ("0.5 div"), the fresh look none (`note::UNIT_GAP`).
+/// "0.5div", "1div", "2div", "4div": band index b is 2^b half divisions (`acq::band_codes`); "div" is a unit, so it
+/// follows the number without a space (`note::UNIT_GAP`).
 const fn band_txt(b: usize) -> Txt {
     let mut t = ([0u8; 8], 0);
     if b == 0 {
@@ -1048,11 +1041,8 @@ pub const HOR_ON_FAIL: Item = Item::Field { title: "On fail", item: Field::OnFai
 
 /// The Save > File items of Type Log csv (`shown_page_for`).
 pub const LOG_INTERVAL: Item = Item::Choice { title: "Interval", setting: Setting::LogInterval, options: &LOG_INTERVAL_TEXT };
-/// The Interval options of Log csv: number + unit with no gap in the fresh look, a space in the stock look (`note::UNIT_GAP`).
-#[cfg(not(feature = "ui-stock"))]
+/// The Interval options of Log csv: number + unit, no gap (`note::UNIT_GAP`).
 const LOG_INTERVAL_TEXT: [&str; 3] = ["1s", "10s", "60s"];
-#[cfg(feature = "ui-stock")]
-const LOG_INTERVAL_TEXT: [&str; 3] = ["1 s", "10 s", "60 s"];
 pub const LOG_START: Item = Item::Action { title: "Start", label: "", act: Act::LogStart, confirm: false };
 pub const LOG_STOP: Item = Item::Action { title: "Stop", label: "", act: Act::LogStop, confirm: false };
 

@@ -6,9 +6,8 @@ use crate::menu::Key;
 use crate::Code;
 use fpgamap::gen::{Arb, Gen, Load, Shape};
 
-// GEN page drawing tests of one look (test rule): stock pixels `ui-stock` only, the fresh look's by name.
-#[cfg(feature = "ui-stock")] #[path = "stock_look/gen_draw_tests.rs"] mod stock_draw;
-#[cfg(not(feature = "ui-stock"))] #[path = "fresh_look/gen_page_tests.rs"] mod fresh_page;
+// GEN page drawing tests.
+#[path = "fresh_look/gen_page_tests.rs"] mod fresh_page;
 
 /// The tests' pair of the app's generator settings (`App::gen`) and the screen state (`App::gen_ui`); the settings
 /// methods are reached through Deref, the screen's take the settings from the pair.
@@ -284,7 +283,7 @@ fn pulse_rows() {
         g.key(Key::Right);
     }
     assert_eq!(g.cursor(Field::Width), Some(-6));
-    assert_eq!(val(&g, Field::Width), (if cfg!(feature = "ui-stock") { "500us" } else { "500μs" }.into(), Some(2)));
+    assert_eq!(val(&g, Field::Width), ("500μs".into(), Some(2)));
     g.key(Key::Up);
     assert_eq!(g.gen().shape, Shape::Pulse { duty: 501, rise_ns: 0, fall_ns: 0 });
     g.key(Key::F2);
@@ -1020,7 +1019,7 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     let _ = crate::tests::image(|b| g.draw(b));
 }
 
-// ---- the file preview from the loaded table (stock look: stock_look/gen_draw_tests.rs) ----
+// ---- the file preview from the loaded table ----
 
 
 /// A key edit of the carrier (frequency Down = longer carrier period) keeps the burst period >= its

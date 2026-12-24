@@ -2,7 +2,7 @@
 //!
 //! The app is valid when its record (last 16 bytes of the app region) holds a length and the CRC-32 of the flash
 //! matches it. The write order makes a power cut at any point repairable: the record page is erased first, the record
-//! is written last (its magic last of all), the update flag is cleared after that. A cut before the record leaves an
+//! is written last (its magic last of all), the update flag is cleared after that (one word programmed, no erase). A cut before the record leaves an
 //! app that is not valid, and that alone starts the update again from the file, with or without the flag.
 
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RECORD, RECORD_PAGE, STATUS_PAGE};
@@ -11,7 +11,6 @@ use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
 use settings::upgrade_record as status;
 
 const MAGIC: u32 = u32::from_le_bytes(*b"ReOW");
-const STATUS_FLAG: u32 = STATUS_PAGE + 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
@@ -35,7 +34,7 @@ pub fn valid_app(chip: &mut impl Chip) -> Option<(u32, u32)> {
 /// One boot: true = the app is valid, jump. `disk` is opened only when there is something to do.
 pub fn boot<S: Source>(chip: &mut impl Chip, disk: impl FnOnce() -> Option<S>, buf: &mut [u8]) -> bool {
     let valid = valid_app(chip).is_some();
-    if valid && status::flag(chip.word(STATUS_FLAG)) != status::Flag::Armed {
+    if valid && status::state(|index| status_word(chip, index)) != status::Flag::Armed {
         return true;
     }
     let Some(source) = disk() else { return valid };
@@ -112,21 +111,24 @@ fn program(chip: &mut impl Chip, address: u32, bytes: &[u8]) -> Result<(), Flash
     Ok(())
 }
 
-/// Status word 2 to 0, every other byte of the page kept. An unknown flag value is left alone.
+/// Word `index` of the status page.
+fn status_word(chip: &impl Chip, index: usize) -> u32 {
+    chip.word(STATUS_PAGE + index as u32 * 4)
+}
+
+/// Disarm the status page record by programming its disarm word(s); no erase, words 0 to 3 untouched. A record that
+/// is not armed or holds an unknown flag is left alone. A word that failed counts as written once it is not erased
+/// (settings upgrade_record), so the second round plans behind it.
 fn clear_flag(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
-    let page = &mut buf[..status::PAGE_BYTES];
-    match status::plan(page, false, false, |index| chip.word(STATUS_PAGE + index as u32 * 4)) {
-        Ok(status::Plan::Write) => {}
-        _ => return Ok(()),
-    }
-    let mut result = Err(FlashFault);
     for _ in 0..2 {
-        result = chip.erase(STATUS_PAGE).and_then(|()| program(chip, STATUS_PAGE, page));
-        let same = (0..status::PAGE_WORDS).all(|index| chip.word(STATUS_PAGE + index as u32 * 4) == status::word(page, index));
-        if result.is_ok() && same {
-            break;
+        let Ok(step @ status::Plan::Append { .. }) = status::plan(buf, false, false, |index| status_word(chip, index)) else {
+            return Ok(());
+        };
+        for &(index, value) in step.writes() {
+            if chip.program(STATUS_PAGE + index as u32 * 4, value).is_err() {
+                break;
+            }
         }
-        result = Err(FlashFault);
     }
-    result
+    if status::holds(false, |index| status_word(chip, index)) { Ok(()) } else { Err(FlashFault) }
 }

@@ -3,9 +3,7 @@
 //! rate, trigger), the trace-area side strips with the level markers, and the trigger-time marker. The graticule,
 //! grid and traces are FPGA layers under the colour key (cols 10..=311, rows 19..=220).
 //!
-//! Text goes through `draw::text`: FACE_S on the fresh look, the ASCII FONT_6X12 on the stock look (6X10 has
-//! plus-shaped "." and ":"). Stock shows "us" for micro;
-//! deg/Ohm glyphs come with the screens that need them. Values arrive preformatted.
+//! Text goes through `draw::text`: FACE_S; deg/Ohm glyphs come with the screens that need them. Values arrive preformatted.
 
 use crate::draw::{Area, KEY_AREA};
 use crate::{stock, Code, Frame};
@@ -56,7 +54,7 @@ pub enum Pill {
 pub struct MainView<'a> {
     /// "Auto" / "Trig" / "Stop" ...
     pub mode: &'a str,
-    /// The state pill colour of the fresh look: running and triggered, waiting, stopped.
+    /// The state pill colour: running and triggered, waiting, stopped.
     pub pill: Pill,
     /// Acquisition mode tag of the fresh HOR cell: "Sa" / "Pk" / "HR", with one trailing space while the low-pass is on (`acq_tag`, `acq_tag_lp`, Setup.mode in effect).
     pub acq_tag: &'a str,
@@ -66,9 +64,9 @@ pub struct MainView<'a> {
     /// Record length text of the fresh top strip, e.g. "8K".
     pub record_len: &'a str,
     pub running: bool,
-    /// e.g. "1.0ms" (the stock look draws its "M:" prefix itself).
+    /// e.g. "1.0ms".
     pub timebase: &'a str,
-    /// e.g. "0.000ps" (the stock look draws its "T:" prefix itself).
+    /// e.g. "0.000ps".
     pub trig_delay: &'a str,
     /// Trigger-position bar: displayed window [start, end] columns and the trigger column (centre of its marker).
     pub window: (i32, i32),
@@ -97,8 +95,8 @@ pub struct MainView<'a> {
     /// Trigger position markers (time pentagon, top-bar record triangle) drawn; false in roll (roll review an
     /// untriggered roll record has no trigger position).
     pub trig_pos_shown: bool,
-    /// A menu is open (the fresh look then draws its status cells above the menu tray, `menu_cells`, and
-    /// leaves row 221 to the tray; the stock look ignores it). `live` sets false, `screen::draw` the menu's state.
+    /// A menu is open (the status cells then draw above the menu tray, `menu_cells`, and
+    /// leave row 221 to the tray). `live` sets false, `screen::draw` the menu's state.
     pub menu_open: bool,
 }
 
@@ -160,7 +158,7 @@ pub use crate::main_chrome::{draw, menu_cells, LEVEL_MARKER_COLS, MENU_CELLS, PO
 pub const REF_INFO_ROW: i32 = KEY_AREA.y0 + 3;
 /// Left column of the REF info lines (cursor readout column, cursor.rs COL_MIN + 2).
 pub const REF_INFO_COL: i32 = KEY_AREA.x0 + 3;
-/// Line pitch of the info lines (the 12-row text cell of `draw::text`, both looks).
+/// Line pitch of the info lines (the 12-row text cell of `draw::text`).
 pub const REF_INFO_PITCH: i32 = 12;
 /// First row and height of the FFT range text's box (under the `M:` box of the top bar) when nothing is above it.
 pub const RANGE_TOP: i32 = KEY_AREA.y0 + 1;
@@ -259,7 +257,7 @@ pub fn reference(f: &mut Frame) {
 
 /// `STOCK_REFERENCE` with the five formatted texts (trigger delay, timebase, trigger level, sample rate, V/div scales)
 /// written by the live formatters from the reference values (0 ps, "1.0ms", 0 uV, 250 kSa/s, 1 V): the look's own prefix
-/// table and zero text (`main_chrome::CHROME_PREFIX`, `CHROME_ZERO`). In the stock look these equal the STOCK_REFERENCE literals.
+/// table and zero text (`main_chrome::CHROME_PREFIX`, `CHROME_ZERO`).
 pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
     *t = LiveText::new();
     let _ = look_eng4(&mut t.delay, 0, -12, "s");
@@ -433,40 +431,13 @@ impl Default for LiveText {
     }
 }
 
-/// `v` x 10^`base_exp` `unit` with 3 significant digits (truncated) and an SI prefix, the stock chrome format:
-/// "1.00 V" (space = no prefix), "100mV", "10.0 V", "250KSa/s" (upper-case K as in the stock shot); 0 -> "0.00p<unit>"
-/// (stock "0.00pV" trigger level at 0).
-#[cfg(test)]
-pub fn eng3<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
-    eng(w, v, base_exp, unit, 3, &crate::text::PREFIX_STOCK, crate::text::ZeroStyle::Engine)
-}
-
-/// As `eng3` with 4 significant digits: the stock trigger delay "T:0.000ps" (HYPOTHESIS for non-zero values: same
-/// prefix rule, no stock shot of one yet).
-#[cfg(test)]
-pub fn eng4<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
-    eng(w, v, base_exp, unit, 4, &crate::text::PREFIX_STOCK, crate::text::ZeroStyle::Engine)
-}
-
-/// `eng4` with the prefix table and the zero text of the look (`main_chrome::CHROME_PREFIX`, `CHROME_ZERO`): the live
-/// trigger delay (stock "0.000ps", fresh "0.000s" / "500.0μs").
+/// `chrome` with 4 significant digits: the live trigger delay ("0.000s" / "500.0μs").
 pub(crate) fn look_eng4<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
     chrome(w, v, base_exp, unit, 4)
 }
 
-/// Truncated to `digits`, the prefix table `prefix`, 0 -> `zero` ("0.00p<unit>" for `ZeroStyle::Engine`); seconds end at the
-/// no-prefix group (no "Ks"/"Ms": stock s/div strings end at "1000s", acq.rs), digits past `digits` as zeros ("1970 s").
-#[cfg(test)]
-fn eng<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str, digits: u32, prefix: &'static [&'static str; 8], zero: crate::text::ZeroStyle) -> core::fmt::Result {
-    use crate::text::{si, SiStyle};
-    use fpgamap::numfmt::Cut;
-    let hi = if unit == "s" { 0 } else { 3 };
-    let cut = Cut { digits: digits as u8, round: false, full_int: 0, lo: -4, hi };
-    si(w, v, base_exp, unit, &SiStyle { cut, prefix, zero })
-}
-
 /// `v` x 10^`base_exp` `unit` truncated to `digits` with the look's prefix table and zero text (`main_chrome::CHROME_PREFIX`,
-/// `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi 0, as in `eng`).
+/// `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi 0).
 fn chrome<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str, digits: u8) -> core::fmt::Result {
     use crate::text::{si, SiStyle};
     use fpgamap::numfmt::Cut;
@@ -475,7 +446,7 @@ fn chrome<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str, dig
 }
 
 /// The time/div label of the look: `label` (`fpgamap::acq::TB_LABEL`, "500us") with its micro "u" written as the look's
-/// micro (`main_chrome::CHROME_PREFIX`; stock "500us", fresh "500μs"). Plain writes, no write! (hot_calls.py).
+/// micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write! (hot_calls.py).
 pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core::fmt::Result {
     let micro = crate::main_chrome::CHROME_PREFIX[2];
     let mut start = 0;
@@ -489,8 +460,8 @@ pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core
     w.write_str(&label[start..])
 }
 
-/// A live() chrome text (rate, V/div scale, trigger level, Math scale): as `eng3` but the prefix table is the look's
-/// `main_chrome::CHROME_PREFIX` ("250KSa/s" or "250kSa/s"). 3 digits truncated, kilo group allowed (not for seconds,
+/// A live() chrome text (rate, V/div scale, trigger level, Math scale): the prefix table is the look's
+/// `main_chrome::CHROME_PREFIX` ("250kSa/s"). 3 digits truncated, kilo group allowed (not for seconds,
 /// see `chrome`). A zero value prints as the look's `CHROME_ZERO`.
 pub fn chrome3<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
     chrome(w, v, base_exp, unit, 3)
@@ -816,16 +787,6 @@ mod low_battery_warn_tests {
     }
 }
 
-/// Every focus value with its file name stem (`uirender --focus`).
-pub const FOCUS_ALL: [(&str, fpgamap::focus::Focus); 6] = [
-    ("focus_ch1", fpgamap::focus::Focus::Channel(0)),
-    ("focus_ch2", fpgamap::focus::Focus::Channel(1)),
-    ("focus_hor", fpgamap::focus::Focus::Horizontal),
-    ("focus_trig", fpgamap::focus::Focus::Trigger),
-    ("focus_cursor", fpgamap::focus::Focus::Cursor),
-    ("focus_fft", fpgamap::focus::Focus::Fft),
-];
-
 /// The main screen with the arrow focus `focus`: CH2 at +2 div, trigger level +1 div, 500 us/div;
 /// the demo scene of `uirender --focus`.
 pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
@@ -908,15 +869,9 @@ mod reference_view_tests {
         let texts = [v.trig_delay, v.trig_level, v.sample_rate, v.ch[0].scale, v.ch[1].scale, v.timebase];
         let mut tb = crate::text::Text24::new();
         timebase_text(&mut tb, "500us").unwrap();
-        if cfg!(feature = "ui-stock") {
-            let s = &STOCK_REFERENCE;
-            assert_eq!(texts, [s.trig_delay, s.trig_level, s.sample_rate, s.ch[0].scale, s.ch[1].scale, s.timebase]);
-            assert_eq!(tb.as_str(), "500us");
-        } else {
-            // No gap, micro = U+03BC (the reference timebase "1.0ms" holds no micro)
-            assert_eq!(texts, ["0.000s", "0.00V", "250kSa/s", "1.00V", "1.00V", "1.0ms"]);
-            assert_eq!(tb.as_str(), "500μs");
-        }
+        // No gap, micro = U+03BC (the reference timebase "1.0ms" holds no micro)
+        assert_eq!(texts, ["0.000s", "0.00V", "250kSa/s", "1.00V", "1.00V", "1.0ms"]);
+        assert_eq!(tb.as_str(), "500μs");
     }
 }
 

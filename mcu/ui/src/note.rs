@@ -7,11 +7,9 @@
 //! every screen (`draw`).
 //!
 //! The texts are the fixed ones below only; a result with no text here stays where it was (the menu item
-//! box, `menu::Menu::set_note`) and its method here returns false (the caller keeps the old path). The fresh look writes
-//! a number touching its unit and the Ohm sign as the Greek capital omega (the fresh faces carry it): "2.500Vpp at
-//! 50Ω"; the stock look keeps "2.500 Vpp at 50 Ohm" (its font is ASCII).
+//! box, `menu::Menu::set_note`) and its method here returns false (the caller keeps the old path). A number touches its unit and the Ohm sign as the Greek capital omega (the faces carry it): "2.500Vpp at
+//! 50Ω".
 
-#[cfg(not(feature = "ui-stock"))]
 use crate::draw::outline;
 use crate::draw::{rect, text, text_width, Area};
 use crate::menu::Key;
@@ -19,13 +17,9 @@ use crate::{stock, Code, Frame, WIDTH};
 use core::fmt::{self, Write};
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
-/// area, covers the trigger-time marker while shown (accepted for 3 s). Fresh: rows 20..=34 = the LINE frame
-/// rows 20 and 34 around the FACE_S glyph rows 22..=32 (one PANEL row of air on each side); stock: the FONT_6X12 cell
-/// rows 21..=32, no frame.
-#[cfg(not(feature = "ui-stock"))]
+/// area, covers the trigger-time marker while shown (accepted for 3 s). Rows 20..=34 = the LINE frame
+/// rows 20 and 34 around the FACE_S glyph rows 22..=32 (one PANEL row of air on each side).
 pub const BAND: Area = Area { x0: 0, x1: WIDTH as i32 - 1, y0: 20, y1: 34 };
-#[cfg(feature = "ui-stock")]
-pub const BAND: Area = Area { x0: 0, x1: WIDTH as i32 - 1, y0: 21, y1: 32 };
 pub(crate) const BASELINE: i32 = 30;
 /// Longest note text. The longest text, "Upgrade armed: switch off and on to update",
 /// is 42 characters, so the slot takes 44 (264 px, inside the trace area x 10..=311).
@@ -41,16 +35,10 @@ pub const UPGRADE_ARMED: &str = "Upgrade armed: switch off and on to update";
 pub const BATTERY_LOW: &str = "Battery low - not saved";
 pub const USB_HOST_WRITING: &str = "USB host writing - retry";
 
-/// The gap between a number and its unit in the GEN limit notes: none in the fresh look, a space in the stock look.
-#[cfg(not(feature = "ui-stock"))]
+/// The gap between a number and its unit in the GEN limit notes: none.
 pub(crate) const UNIT_GAP: &str = "";
-#[cfg(feature = "ui-stock")]
-pub(crate) const UNIT_GAP: &str = " ";
-/// The Ohm text of the GEN limit note (the Greek capital omega in the fresh faces, "Ohm" in the ASCII stock font).
-#[cfg(not(feature = "ui-stock"))]
+/// The Ohm text of the GEN limit note (the Greek capital omega).
 const OHM_TEXT: &str = "\u{3a9}";
-#[cfg(feature = "ui-stock")]
-const OHM_TEXT: &str = "Ohm";
 
 /// Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note.
 /// Save and System are not in the set (their overlays are).
@@ -85,6 +73,20 @@ pub enum SettingsFallback {
     NoDrive,
     /// The drive is there but the settings file cannot be used (unsupported volume, foreign file, full, read error).
     NoStore,
+}
+
+/// How the FPGA part of the update file ended at this start.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FpgaUpdate {
+    /// Right in the flash; only power-on loads it.
+    Written,
+    OtherApp,
+    Damaged,
+    BatteryLow,
+    /// The image power-on loads is untouched.
+    NotWritten,
+    /// The image power-on loads is broken.
+    Broken,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -304,8 +306,8 @@ impl Note {
 
     // ---- GEN limit ----
 
-    /// An amplitude step refused by the limit (a `Hint`, as every GEN limit note): "Max 2.500Vpp at 50Ω" (stock: "Max 2.500 Vpp at 50 Ohm", the stock font
-    /// has no omega). `ohm` None = High Z (same pattern).
+    /// An amplitude step refused by the limit (a `Hint`, as every GEN limit note): "Max 2.500Vpp at 50Ω".
+    /// `ohm` None = High Z (same pattern).
     #[inline(never)]
     pub fn gen_limit(&mut self, now_ms: u32, max_mv: i64, ohm: Option<u16>) {
         let (v, mv) = (max_mv / 1000, max_mv % 1000);
@@ -388,6 +390,21 @@ impl Note {
     // ---- Upgrade ----
 
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn fpga_update(&mut self, now_ms: u32, end: FpgaUpdate) {
+        let text = match end {
+            FpgaUpdate::Written => crate::menu::slow_str!("FPGA updated: switch off and on"),
+            FpgaUpdate::OtherApp => crate::menu::slow_str!("Update file: FPGA image of another app"),
+            FpgaUpdate::Damaged => crate::menu::slow_str!("Update file damaged: copy it again"),
+            FpgaUpdate::BatteryLow => crate::menu::slow_str!("FPGA update waits: charge, switch off and on"),
+            FpgaUpdate::NotWritten => crate::menu::slow_str!("FPGA update failed: old image kept"),
+            FpgaUpdate::Broken => crate::menu::slow_str!("FPGA update failed: DO NOT SWITCH OFF"),
+        };
+        let tone = if end == FpgaUpdate::Written { Tone::Info } else { Tone::Error };
+        self.put(now_ms, tone, Span::UntilKey, "", format_args!("{text}"));
+    }
+
+    #[inline(never)]
     pub fn upgrade_armed(&mut self, now_ms: u32) {
         self.put(now_ms, Tone::Info, Span::Timed, "", format_args!("{UPGRADE_ARMED}"));
     }
@@ -405,7 +422,6 @@ impl Note {
     pub fn draw(&self, f: &mut Frame) {
         let (Some(s), Some(a)) = (self.text(), self.area()) else { return };
         rect(f, a, stock::PANEL);
-        #[cfg(not(feature = "ui-stock"))]
         {
             use crate::carbon::LINE;
             outline(f, a, LINE);

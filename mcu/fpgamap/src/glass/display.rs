@@ -1,7 +1,7 @@
 //! Display overlay over the FPGA bus (behaviour taken from the stock firmware, its boot emulated):
 //! - frame upload (interface v3, docs/46 0x01/0x03): per band, overlay_ptr (0x03) = the band's first word, then the
 //!   band's halfword writes to register 0x01 in order (one `strh` per word, no extra delay: the EXMC write time paces it);
-//! - palette = stock 0x0802FD38: registers 0xC0..0xCD = `crate::glass::UI_PALETTE` (stock / Carbon by feature ui-stock; the stock boot writes it right after its
+//! - palette = stock 0x0802FD38: registers 0xC0..0xCD = `crate::glass::UI_PALETTE` (Carbon; the stock boot writes it right after its
 //!   first frame upload);
 //! - backlight = register 0xAD, PWM duty 0..1000 (0 = off; stock writes it every main-loop pass, the stock SCPI reference 'Backlight').
 //! The overlay data / palette / backlight rows are base rows of every interface v3 image (docs/46 §1, fpga compose).

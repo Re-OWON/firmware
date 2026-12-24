@@ -12,8 +12,8 @@
 //! packs k ^ 1, the interface v3 overlay register does not).
 //!
 //! Pixel codes (docs/39-compose.md 'palette'): 0 = colour key (the FPGA layers show through), 1 = white,
-//! 2 = black (both hardwired), 3..15 = palette registers 0xC0..0xCC (RGB565, written at boot, see `UI_PALETTE`:
-//! `STOCK_PALETTE` with feature ui-stock, else `CARBON_PALETTE`).
+//! 2 = black (both hardwired), 3..15 = palette registers 0xC0..0xCC (RGB565, written at boot, see `UI_PALETTE` =
+//! `CARBON_PALETTE`).
 
 #![no_std]
 
@@ -68,8 +68,6 @@ pub mod stock {
     pub const LIGHT_GREY: Code = Code::palette(5); // 0xCE9B
     pub const RED: Code = Code::palette(6); // 0xF8E0
     pub const GREY: Code = Code::palette(7); // 0x4A69
-    pub const DARK_SLATE: Code = Code::palette(8); // 0x2187
-    pub const SLATE: Code = Code::palette(9); // 0x7431
     pub const ORANGE: Code = Code::palette(10); // 0xFBE4
     pub const CYAN: Code = Code::palette(11); // 0x17DE
     pub const MAGENTA: Code = Code::palette(12); // 0xB9F7
@@ -94,25 +92,19 @@ pub mod carbon {
     pub const MAGENTA: Code = Code::palette(12);
 }
 
-/// Look roles shared by the modules that draw in both looks: one name per meaning, the colour of the active look
-/// (stock = today's palette codes, fresh = the Carbon set, where palette index 5 is the dark SURFACE_HI and no longer a
-/// light grey).
+/// Look roles shared by the modules: one name per meaning, the colour in the Carbon set (where palette index 5 is the
+/// dark SURFACE_HI and no longer a light grey).
 pub mod look {
     use super::Code;
-    /// Secondary text (key hints, About labels, the note line): the stock light grey / the fresh GREY2 text grey.
-    #[cfg(feature = "ui-stock")] pub const TEXT_DIM: Code = super::stock::LIGHT_GREY;
-    #[cfg(not(feature = "ui-stock"))] pub const TEXT_DIM: Code = super::carbon::GREY2;
+    /// Secondary text (key hints, About labels, the note line): the GREY2 text grey.
+    pub const TEXT_DIM: Code = super::carbon::GREY2;
     /// Fill of the selected row / highlighted value / focused readout.
-    #[cfg(feature = "ui-stock")] pub const SELECT_FILL: Code = super::stock::LIGHT_GREY;
-    #[cfg(not(feature = "ui-stock"))] pub const SELECT_FILL: Code = Code::WHITE;
+    pub const SELECT_FILL: Code = Code::WHITE;
     /// Ink on `SELECT_FILL`.
-    #[cfg(feature = "ui-stock")] pub const SELECT_INK: Code = super::stock::BACKGROUND;
-    #[cfg(not(feature = "ui-stock"))] pub const SELECT_INK: Code = Code::BLACK;
-    /// Time cursor lines, their end labels and readout (crate::cursor::colour): stock ORANGE (as the stock build draws
-    /// them); fresh CYAN, palette 11 (register 0xCB, docs/46-register-map.md), which no FPGA layer uses (traces CH1 / CH2,
+    pub const SELECT_INK: Code = Code::BLACK;
+    /// Time cursor lines, their end labels and readout (crate::cursor::colour): CYAN, palette 11 (register 0xCB, docs/46-register-map.md), which no FPGA layer uses (traces CH1 / CH2,
     /// span lane 2 = ORANGE, REF = MAGENTA, grid = palette 13), so the lines never read as the trigger or a trace.
-    #[cfg(feature = "ui-stock")] pub const CURSOR_TIME: Code = super::stock::ORANGE;
-    #[cfg(not(feature = "ui-stock"))] pub const CURSOR_TIME: Code = super::carbon::CYAN;
+    pub const CURSOR_TIME: Code = super::carbon::CYAN;
 }
 
 /// Dirty-band mask: bit b = band b.
@@ -487,19 +479,14 @@ pub mod decode_view;
 pub mod event_list;
 pub mod draw;
 pub mod face;
-// The fresh-look faces: not in the stock-look firmware (no face table symbol); host `uirender` and tests have them in both looks.
-#[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 pub mod face_tables;
 pub mod fft_label;
 #[cfg(any(test, feature = "host-fixture"))]
 pub mod fixture;
 pub mod gen_screen;
 pub mod main_screen;
-// The scope chrome of one look (one cfg line each): default = fresh, `ui-stock` = today's stock look.
-#[cfg(feature = "ui-stock")] #[path = "stock_look/main_chrome.rs"] mod main_chrome;
-#[cfg(not(feature = "ui-stock"))] #[path = "fresh_look/main_chrome.rs"] mod main_chrome;
-// The fresh tray (tray B). Compiled in both looks and public: the host bar reader (mcu/host read_bar) decodes either
-// look in one binary; only the fresh screens draw it.
+#[path = "fresh_look/main_chrome.rs"] mod main_chrome;
+// The tray (tray B); public: the host bar reader (mcu/host read_bar) uses its geometry.
 #[path = "fresh_look/tray.rs"] pub mod tray;
 pub mod measure_view;
 pub mod menu;
@@ -513,6 +500,7 @@ pub mod softkeys;
 pub mod rects;
 pub mod sweep;
 pub mod text;
+pub mod update_page;
 
 #[cfg(test)]
 mod tests;
@@ -525,12 +513,12 @@ mod frame_dump_tests;
 #[cfg(test)]
 mod screen_tests;
 #[cfg(test)]
+mod pixel_golden_tests;
+#[cfg(test)]
 mod menu_harness;
 #[cfg(test)]
 mod menu_tests;
-// Menu-bar tests of one look: stock pixels in the stock build, the fresh tab / tray / status cells in the fresh one.
-#[cfg(all(test, feature = "ui-stock"))] #[path = "stock_look/menu_bar_tests.rs"] mod stock_menu_bar_tests;
-#[cfg(all(test, not(feature = "ui-stock")))] #[path = "fresh_look/menu_bar_tests.rs"] mod fresh_menu_bar_tests;
+#[cfg(test)] #[path = "fresh_look/menu_bar_tests.rs"] mod fresh_menu_bar_tests;
 #[cfg(test)]
 mod segments_tests;
 #[cfg(test)]
@@ -546,7 +534,6 @@ mod dmm_tests;
 #[cfg(test)]
 mod numfmt_tests;
 // Tests pinning one look's geometry / colours (test rule), one cfg line each.
-#[cfg(all(test, feature = "ui-stock"))] #[path = "stock_look/chrome_tests.rs"] mod stock_chrome_tests;
-#[cfg(all(test, not(feature = "ui-stock")))] #[path = "fresh_look/chrome_tests.rs"] mod fresh_chrome_tests;
+#[cfg(test)] #[path = "fresh_look/chrome_tests.rs"] mod fresh_chrome_tests;
 // The device-face metric (`assert_text` is called from the page recorders' `put`).
-#[cfg(all(test, not(feature = "ui-stock")))] #[path = "fresh_look/face_clean.rs"] mod face_clean;
+#[cfg(test)] #[path = "fresh_look/face_clean.rs"] mod face_clean;

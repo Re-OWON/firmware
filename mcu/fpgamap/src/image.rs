@@ -277,10 +277,41 @@ pub const fn program_ok(addr: u32, len: u32) -> bool {
     page_in(addr, len, 0, SLOT_A_END) || page_in(addr, len, SLOT_B, SLOT_B_END)
 }
 
+/// The bytes `is_own_image` judges.
+pub const HEADER_BYTES: usize = 0x40;
+
+/// `head` starts a bitstream with a multiboot trigger: the preamble, then bit 0 of the
+/// configuration word 0xC3. The images of this project have the trigger, the factory image has
+/// none.
+pub fn is_own_image(head: &[u8; HEADER_BYTES]) -> bool {
+    head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33] && head[0x38..0x3C] == [0xC3, 0, 0, 6] && head[0x3F] & 1 != 0
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
+
+    #[test]
+    fn the_multiboot_bit_tells_an_own_image_from_the_factory_image() {
+        // the configuration words of the two images differ in the settings and in the trigger bit
+        let head = |settings: [u8; 4]| {
+            let mut head = [0xFF; HEADER_BYTES];
+            head[0x20..0x24].copy_from_slice(&[0xCC, 0x55, 0xAA, 0x33]);
+            head[0x38..0x3C].copy_from_slice(&[0xC3, 0, 0, 6]);
+            head[0x3C..].copy_from_slice(&settings);
+            head
+        };
+        let own = head([0xD2, 0xB0, 0x4B, 0xB1]);
+        assert!(is_own_image(&own));
+        assert!(!is_own_image(&head([0xD4, 0xB0, 0x4B, 0xB0])), "factory");
+        assert!(!is_own_image(&[0xFF; HEADER_BYTES]) && !is_own_image(&[0; HEADER_BYTES]));
+        for at in (0x20..0x24).chain(0x38..0x3C) {
+            let mut bad = own;
+            bad[at] ^= 0x10;
+            assert!(!is_own_image(&bad), "byte {at:#x}");
+        }
+    }
     use fpga_model::{Answers, Behaviour, Otherwise, RegFile, Written};
     use std::vec::Vec;
 

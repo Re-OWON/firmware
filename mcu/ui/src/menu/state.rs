@@ -27,8 +27,8 @@ pub const PATH_END: u8 = 0xFF;
 #[derive(Clone)]
 pub struct Menu {
     path: [Option<(&'static MenuDef, u8)>; DEPTH],
-    /// Slot (0..3) waiting for its confirming second press, and the time of the first press; or (fresh look,
-    /// `PEEK_LIST`) the Choice slot whose peek list is up and the time of its last step (one storage: the Menu size guard
+    /// Slot (0..3) waiting for its confirming second press, and the time of the first press; or (the peek
+    /// list) the Choice slot whose peek list is up and the time of its last step (one storage: the Menu size guard
     /// below has no slack, review).
     pub(super) armed: Option<Armed>,
     last_key_ms: u32,
@@ -440,7 +440,7 @@ impl Menu {
         }
     }
 
-    /// Host tests: the slot whose peek list is up (never one in the stock look).
+    /// Host tests: the slot whose peek list is up (`None` while no peek is open).
     #[cfg(test)]
     pub(crate) fn peek_slot(&self) -> Option<u8> {
         match self.armed {
@@ -479,12 +479,11 @@ impl Menu {
             Key::Chan => Key::Ch1,
             k => k,
         };
-        // Step 3 (fresh look, `F_KEY_FOCUS`): with no menu open, Fk acts on the status cell k (CH1, CH2, HOR,
+        // With no menu open, Fk acts on the status cell k (CH1, CH2, HOR,
         // TRIG): the first press moves the arrow focus to that cell (as its TOP key would, without the menu); a press
         // on the cell that already has the focus is its TOP key (opens that menu).
-        // HYPOTHESIS: stock does nothing on F1..F4 without a menu (not checked on stock).
         let key = match CELL_KEYS.iter().find(|(f, _)| *f == key) {
-            Some(&(_, top)) if F_KEY_FOCUS && self.path[0].is_none() => {
+            Some(&(_, top)) if self.path[0].is_none() => {
                 let cell = match top {
                     Key::Ch1 => fpgamap::focus::Focus::Channel(0),
                     Key::Ch2 => fpgamap::focus::Focus::Channel(1),
@@ -532,10 +531,8 @@ impl Menu {
                 return event;
             }
         }
-        if PEEK_LIST {
-            if let Some(event) = self.peek_key(u, fft, key, now_ms) {
-                return event;
-            }
+        if let Some(event) = self.peek_key(u, fft, key, now_ms) {
+            return event;
         }
         let slot = match key {
             Key::F1 => 0u8,
@@ -582,10 +579,8 @@ impl Menu {
             }
             Item::Field { item, .. } => {
                 let event = self.field_step(u, fft, item, false);
-                if PEEK_LIST {
-                    // A Field with a list peeks as a Choice does (the press acts exactly as without it)
-                    self.field_peek(u, slot, item, now_ms);
-                }
+                // A Field with a list peeks as a Choice does (the press acts exactly as without it)
+                self.field_peek(u, slot, item, now_ms);
                 event
             }
             // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm below).
@@ -917,11 +912,9 @@ impl Menu {
         // a channel switch that leaves 64K with two (or no) channels stores 32K; the one Set event makes the fw
         // apply both (one restart)
         u.set(setting, v);
-        if PEEK_LIST {
-            // The options show over this cell for PEEK_MS after each step (the same slot = the next entry,
-            // another Choice slot moves the list there)
-            self.armed = Some(Armed::Peek(slot, now_ms));
-        }
+        // The options show over this cell for PEEK_MS after each step (the same slot = the next entry,
+        // another Choice slot moves the list there)
+        self.armed = Some(Armed::Peek(slot, now_ms));
         Event::Set(setting, u.get(setting)) // the stored value: `set` may refuse one
     }
 

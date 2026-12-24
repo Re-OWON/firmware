@@ -5,6 +5,7 @@ pub(crate) mod battery;
 pub(crate) mod boot;
 pub(crate) mod diag;
 pub(crate) mod files;
+pub(crate) mod fpga_update;
 pub(crate) mod image;
 pub(crate) mod keys;
 pub(crate) mod modes;

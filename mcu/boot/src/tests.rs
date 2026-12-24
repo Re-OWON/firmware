@@ -8,6 +8,7 @@ use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
 use fat::test_support::MemDisk;
 use fat::{Volume, SECTOR};
 use settings::update_file::{HeaderError, HEADER};
+use settings::upgrade_record as status;
 use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::Vec};
 
 const FLASH: u32 = 0x0800_0000;
@@ -39,8 +40,9 @@ impl Model {
         let mut mem = vec![0xFF; 0x80000];
         // stand-ins for the bootloader, the status page and the calibration pages: any change shows
         mem[..(APP_BASE - FLASH) as usize].fill(0xB0);
+        // words 0 to 3 of the status page and the pages behind it; the log words are erased
         for (index, byte) in mem[(STATUS_PAGE - FLASH) as usize..].iter_mut().enumerate() {
-            *byte = index as u8 ^ 0x5A;
+            *byte = if (16..PAGE as usize).contains(&index) { 0xFF } else { index as u8 ^ 0x5A };
         }
         let mut model = Model { mem, ops: vec![], cut: None, bad_cell: None, crc: 0, crc_words: 0 };
         model.arm(false);
@@ -50,7 +52,7 @@ impl Model {
         self.mem[FLAG..FLAG + 4].copy_from_slice(&u32::from(armed).to_le_bytes());
     }
     fn armed(&self) -> bool {
-        self.word(STATUS_PAGE + 8) == 1
+        status::state(|index| self.word(STATUS_PAGE + index as u32 * 4)) == status::Flag::Armed
     }
     fn app(&self, len: usize) -> &[u8] {
         &self.mem[(APP_BASE - FLASH) as usize..][..len]
@@ -371,19 +373,22 @@ fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vector
 }
 
 #[test]
-fn clears_status_word_2_only_after_the_read_back_crc_equals_the_package() {
+fn disarms_the_status_record_only_after_the_read_back_crc_equals_the_package_and_without_an_erase() {
     let new = image(9001, 2);
     let mut model = unit(&image(3000, 1));
     model.arm(true);
     let status = model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize].to_vec();
     assert!(start(&mut model, &with_package(&new)));
-    let flag = model.ops.iter().position(|op| *op == Op::Erase(STATUS_PAGE)).unwrap();
+    let flag = model.ops.iter().position(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE)).unwrap();
     let last_app = model.ops.iter().rposition(|op| matches!(op, Op::Erase(a) | Op::Program(a, _) if *a < STATUS_PAGE)).unwrap();
     assert!(last_app < flag, "the status page is touched after the last app write");
+    assert!(!model.ops.contains(&Op::Erase(STATUS_PAGE)), "the status page is never erased");
     assert!(!model.armed());
+    // the page was armed in word 2: the disarm programs one pair {arm, disarm} and nothing else
     let mut expected = status;
-    expected[8..12].fill(0);
-    assert_eq!(&model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize], expected, "every other status byte kept");
+    expected[16..20].copy_from_slice(&0xA5A5_A5A5u32.to_le_bytes());
+    expected[20..24].copy_from_slice(&0x5A5A_5A5Au32.to_le_bytes());
+    assert_eq!(&model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize], expected, "words 0 to 3 and the rest kept");
 
     // a flash cell that does not take the data: read-back CRC wrong, flag kept, no jump
     let mut model = unit(&image(3000, 1));
@@ -391,8 +396,75 @@ fn clears_status_word_2_only_after_the_read_back_crc_equals_the_package() {
     model.bad_cell = Some(APP_BASE + 0x1000);
     assert!(!start(&mut model, &with_package(&new)));
     assert!(model.armed());
-    assert!(!model.ops.contains(&Op::Erase(STATUS_PAGE)));
+    assert!(model.ops.iter().all(|op| !matches!(op, Op::Erase(a) | Op::Program(a, _) if *a >= STATUS_PAGE)));
 }
+
+/// A status page whose log holds `pairs` finished pairs and, when `armed`, one more arm word.
+fn log_page(model: &mut Model, pairs: usize, armed: bool) {
+    for pair in 0..pairs {
+        for (half, value) in [(0, 0xA5A5_A5A5u32), (1, 0x5A5A_5A5A)] {
+            let at = (STATUS_PAGE - FLASH) as usize + 16 + 8 * pair + 4 * half;
+            model.mem[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    if armed {
+        let at = (STATUS_PAGE - FLASH) as usize + 16 + 8 * pairs;
+        model.mem[at..at + 4].copy_from_slice(&0xA5A5_A5A5u32.to_le_bytes());
+    }
+}
+
+#[test]
+fn a_page_with_a_log_is_decided_by_the_log_and_the_disarm_is_one_word() {
+    let new = image(4000, 2);
+    for pairs in [0, 5, status::LOG_PAIRS - 1] {
+        // word 2 = 1 is stale once the log has an entry: armed in the log decides
+        let mut model = unit(&image(3000, 1));
+        model.arm(pairs == 0);
+        log_page(&mut model, pairs, true);
+        assert!(model.armed());
+        let page = model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize].to_vec();
+        assert!(start(&mut model, &with_package(&new)));
+        assert_eq!(model.app(new.len()), new);
+        assert!(!model.armed());
+        let disarm = STATUS_PAGE + 16 + 8 * pairs as u32 + 4;
+        assert_eq!(model.ops.iter().filter(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE)).collect::<Vec<_>>(), [&Op::Program(disarm, 0x5A5A_5A5A)]);
+        let mut expected = page;
+        expected[16 + 8 * pairs + 4..][..4].copy_from_slice(&0x5A5A_5A5Au32.to_le_bytes());
+        assert_eq!(&model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize], expected);
+        // disarmed in the log although word 2 reads 1: no update, the drive is not opened
+        let mut model = unit(&image(3000, 1));
+        model.arm(true);
+        log_page(&mut model, pairs + 1, false);
+        assert!(!model.armed());
+        assert!(boot(&mut model, || None::<Drive>, &mut [0; SECTOR]));
+        assert!(model.ops.is_empty());
+    }
+}
+
+#[test]
+fn a_restart_between_arm_and_disarm_word_of_an_armed_old_page_updates_again_and_ends_disarmed() {
+    let new = image(4000, 2);
+    let mut armed = unit(&image(3000, 1));
+    armed.arm(true);
+    let drive = with_package(&new);
+    let mut whole = armed.clone();
+    assert!(start(&mut whole, &drive));
+    let first = whole.ops.iter().position(|op| matches!(op, Op::Program(a, _) if *a >= STATUS_PAGE)).unwrap();
+    // cut before the arm word, in the arm word, before the disarm word, in the disarm word
+    for cut in first..whole.ops.len() {
+        let mut model = armed.clone();
+        model.cut = Some(cut);
+        start(&mut model, &drive);
+        let mid = (model.armed(), model.mem[(STATUS_PAGE - FLASH) as usize..][..16].to_vec());
+        model.cut = None;
+        model.ops.clear();
+        assert!(start(&mut model, &drive), "cut {cut}");
+        assert!(!model.armed(), "cut {cut}: state after the cut was armed = {}", mid.0);
+        assert_eq!(model.mem[(STATUS_PAGE - FLASH) as usize..][..16], mid.1[..], "cut {cut}: words 0 to 3");
+        assert_eq!(model.app(new.len()), new);
+    }
+}
+
 
 #[test]
 fn an_app_whose_length_and_crc_do_not_match_is_reflashed_from_the_file_without_the_flag() {
@@ -514,7 +586,7 @@ fn a_power_cut_in_any_flash_operation_ends_in_the_new_app() {
     let mut whole = armed.clone();
     assert!(start(&mut whole, &drive));
     let total = whole.ops.len();
-    assert!(total > 1000);
+    assert!(total > 500);
     for cut in 0..total {
         let mut model = armed.clone();
         model.cut = Some(cut);

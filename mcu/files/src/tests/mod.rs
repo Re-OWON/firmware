@@ -22,6 +22,7 @@ mod csv_record;
 mod decode_csv;
 mod fft_csv;
 mod log;
+mod fpga_update;
 mod logger;
 mod package;
 mod refs;

@@ -10,6 +10,7 @@ use crate::{u32_at, Chip, FlashFault, ReadOnly, Source};
 use fat::test_support::MemDisk;
 use fat::{Volume, SECTOR};
 use settings::update_file::{HeaderError, HEADER, MAGIC, VERSION};
+use settings::upgrade_record as status;
 use std::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 
 #[path = "../../testdata/garbage.rs"]
@@ -37,8 +38,9 @@ impl Flash {
     fn new() -> Flash {
         let mut mem = vec![0xFF; 0x80000];
         mem[..(APP_BASE - FLASH) as usize].fill(0xB0);
+        // stand-ins for words 0 to 3 of the status page (the log words after them are erased) and the pages behind it
         for (index, byte) in mem[(STATUS_PAGE - FLASH) as usize..].iter_mut().enumerate() {
-            *byte = index as u8 ^ 0x5A;
+            *byte = if (16..PAGE as usize).contains(&index) { 0xFF } else { index as u8 ^ 0x5A };
         }
         // status word 2 = 0: not armed
         let flag = (STATUS_PAGE - FLASH) as usize + 8;
@@ -305,7 +307,7 @@ fn update_package_mutated_and_random() {
                     assert_eq!(zlib(app), crc);
                     assert_eq!(len, u32_at(&p, 0x24));
                     assert_eq!(app, &p[HEADER..HEADER + len as usize], "flash differs from the package's app");
-                    tally.cleared += u32::from(!fail_flash && flash.mem[(STATUS_PAGE - FLASH) as usize + 8..][..4] == [0; 4]);
+                    tally.cleared += u32::from(!fail_flash && status::state(|i| flash.word(STATUS_PAGE + i as u32 * 4)) == status::Flag::Idle);
                 }
                 Err(Failure::Refused(why)) => {
                     tally.refuse(why);

@@ -193,7 +193,7 @@ fn draw_menu(frame: &mut Frame, v: &Screen<'_>) {
 /// on the closed-menu rows 223..238).
 const CELL_TEXTS: main_screen::TextBlocks = main_screen::TextBlocks { top_bar: false, bottom_bar: true };
 
-/// The look's status cells of an open menu (`main_screen::menu_cells`; the fresh look only, `MENU_CELLS`) from the same
+/// The look's status cells of an open menu (`main_screen::menu_cells`, `MENU_CELLS`) from the same
 /// live view as the main screen, rebuilt here so `draw` keeps no MainView over its later stages (stack frame). `held` =
 /// `draw`'s run-and-held state.
 #[inline(never)] // own stack frame (fw stack_frames.sh)

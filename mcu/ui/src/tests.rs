@@ -156,12 +156,6 @@ fn fill_solid_equals_pixel_by_pixel_fill() {
     }
 }
 
-/// CRC-32 of the golden frames (the one `crc32` of scope-core).
-#[cfg_attr(not(feature = "ui-stock"), allow(dead_code))] // its golden-frame users pin stock pixels (stock_look/menu_bar_tests.rs)
-pub(crate) fn frame_crc(bytes: &[u8]) -> u32 {
-    fpgamap::crc::crc32(0, bytes)
-}
-
 
 /// A band keeps only its BAND_ROWS rows (writes outside dropped, reads outside = key), begin() clears and moves it,
 /// rows_hit is the band overlap test.
@@ -199,31 +193,31 @@ fn band_keeps_only_its_rows() {
     assert_eq!(BANDS * BAND_ROWS, HEIGHT);
 }
 
-/// The stock chrome number format (3 significant digits, space = no prefix, upper-case K).
+/// The chrome number format: 3 significant digits truncated, no space, lower-case k, the look's micro.
 #[test]
-fn eng3_matches_the_stock_chrome_texts() {
+fn chrome3_texts() {
     use crate::text::Text24;
-    use crate::main_screen::eng3;
+    use crate::main_screen::chrome3;
     let s = |v: i64, e: i32, u: &str| {
         let mut t = Text24::new();
-        eng3(&mut t, v, e, u).unwrap();
+        chrome3(&mut t, v, e, u).unwrap();
         std::string::String::from(t.as_str())
     };
-    assert_eq!(s(1_000_000, -6, "V"), "1.00 V");
+    assert_eq!(s(1_000_000, -6, "V"), "1.00V");
     assert_eq!(s(100_000, -6, "V"), "100mV");
-    assert_eq!(s(10_000_000, -6, "V"), "10.0 V");
-    assert_eq!(s(100_000_000, -6, "V"), "100 V");
-    assert_eq!(s(250_000_000, -3, "Sa/s"), "250KSa/s");
+    assert_eq!(s(10_000_000, -6, "V"), "10.0V");
+    assert_eq!(s(100_000_000, -6, "V"), "100V");
+    assert_eq!(s(250_000_000, -3, "Sa/s"), "250kSa/s");
     assert_eq!(s(1_000_000_000_000, -3, "Sa/s"), "1.00GSa/s");
     assert_eq!(s(250, -3, "Sa/s"), "250mSa/s");
-    assert_eq!(s(0, -6, "V"), "0.00pV");
-    assert_eq!(s(-1_234_567, -6, "V"), "-1.23 V");
+    assert_eq!(s(0, -6, "V"), "0.00V");
+    assert_eq!(s(-1_234_567, -6, "V"), "-1.23V");
     assert_eq!(s(5_000, -6, "V"), "5.00mV");
 }
 
 /// Live markers (device shot: GND trace at the centre, static markers at +-2 div): markers follow the position.
-/// The zero trigger level and zero T offset of `live()` print the look's zero (fresh: no-prefix group
-/// "0.00V" / "0.000s"; stock: the engine's "0.00pV" / "0.000ps"); a non-zero value is unchanged.
+/// The zero trigger level and zero T offset of `live()` print the look's zero (no-prefix group
+/// "0.00V" / "0.000s"); a non-zero value is unchanged.
 #[test]
 fn live_zero_level_and_offset_follow_the_look() {
     use crate::main_screen::{chrome3, live, Coupling, LiveChannel, LiveInput, LiveText, PowerInput};
@@ -238,13 +232,13 @@ fn live_zero_level_and_offset_follow_the_look() {
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
-    let (level, delay) = if cfg!(feature = "ui-stock") { ("0.00pV", "0.000ps") } else { ("0.00V", "0.000s") };
+    let (level, delay) = ("0.00V", "0.000s");
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!((v.trig_level, v.trig_delay), (level, delay));
     let mut t = LiveText::new();
     let nonzero = LiveInput { trig_level_px: 25, h_pos_ps: 1_000_000_000, ..inp };
     let v = live(&nonzero, &mut t, TextBlocks::ALL);
-    let one_volt = if cfg!(feature = "ui-stock") { "1.00 V" } else { "1.00V" };
+    let one_volt = "1.00V";
     assert_eq!((v.trig_level, v.trig_delay), (one_volt, "1.000ms"));
     let mut s = crate::text::Text24::new();
     chrome3(&mut s, 0, -6, "V").unwrap();
@@ -313,11 +307,9 @@ fn live_view_follows_the_setup() {
     };
     let v = live(&inp, &mut t, TextBlocks::ALL);
     // Stock reference bar + delay at the centred window (STOCK_REFERENCE: 4K, 3000 samples on screen).
-    // the zero T offset: the stock look keeps the engine zero, the fresh look prints the no-prefix group (CHROME_ZERO)
-    let zero_delay = if cfg!(feature = "ui-stock") { "0.000ps" } else { "0.000s" };
-    // the look's unit rule (fresh:, no gap, micro = U+03BC)
-    let stock = cfg!(feature = "ui-stock");
-    let (ten_volt, tb_500us) = if stock { ("10.0 V", "500us") } else { ("10.0V", "500μs") };
+    // the zero T offset prints the no-prefix group (CHROME_ZERO); the unit rule: no gap, micro = U+03BC
+    let zero_delay = "0.000s";
+    let (ten_volt, tb_500us) = ("10.0V", "500μs");
     assert_eq!((v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay), ((bar(499), bar(3499)), bar(2000), crate::cursor::TRIG_COL, zero_delay));
     assert_eq!((v.ch[0].zero_row, v.ch[1].zero_row), (119, 69));
     assert_eq!((v.ch[0].scale, v.ch[1].scale), (ten_volt, "500mV"));
@@ -363,7 +355,7 @@ fn live_view_follows_the_setup() {
     inp.h_pos_ps = 40_000_000;
     inp.record = (4000, 479, 3000);
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    assert_eq!((v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window), (if stock { "40.00us" } else { "40.00μs" }, crate::cursor::TRIG_COL + 2, bar(2000), (bar(479), bar(3479))));
+    assert_eq!((v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window), ("40.00μs", crate::cursor::TRIG_COL + 2, bar(2000), (bar(479), bar(3479))));
     inp.h_pos_ps = -2_500_000_000_000; // far left: marker kept on screen
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_time_col, crate::cursor::COL_MIN + 4);
     // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar triangle row 9)
@@ -375,22 +367,21 @@ fn live_view_follows_the_setup() {
     assert!(!v.trig_pos_shown);
     inp.roll = false;
     inp.h_pos_ps = -2_500_000_000_000;
-    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_delay, if stock { "-2.500 s" } else { "-2.500s" });
+    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_delay, "-2.500s");
 }
 
 #[test]
-fn eng4_digits() {
-    let mut s = crate::text::Text24::new();
-    crate::main_screen::eng4(&mut s, 1_234_567, -12, "s").unwrap();
-    assert_eq!(s.as_str(), "1.234us");
-    let mut s = crate::text::Text24::new();
-    crate::main_screen::eng4(&mut s, -999_999, -12, "s").unwrap();
-    assert_eq!(s.as_str(), "-999.9ns");
-    // slow timebases: whole seconds, never "1.972Ks"
-    for (ps, text) in [(1_972_000_000_000_000i64, "1972 s"), (-19_725_000_000_000_000, "-19720 s"), (999_900_000_000_000, "999.9 s")] {
+fn look_eng4_digits() {
+    let e = |ps: i64| {
         let mut s = crate::text::Text24::new();
-        crate::main_screen::eng4(&mut s, ps, -12, "s").unwrap();
-        assert_eq!(s.as_str(), text);
+        crate::main_screen::look_eng4(&mut s, ps, -12, "s").unwrap();
+        std::string::String::from(s.as_str())
+    };
+    assert_eq!(e(1_234_567), "1.234μs");
+    assert_eq!(e(-999_999), "-999.9ns");
+    // slow timebases: whole seconds, never "1.972ks"
+    for (ps, text) in [(1_972_000_000_000_000i64, "1972s"), (-19_725_000_000_000_000, "-19720s"), (999_900_000_000_000, "999.9s")] {
+        assert_eq!(e(ps), text);
     }
 }
 

@@ -331,40 +331,77 @@ fn reference_store_survives_mutated_clusters() {
     assert!(reached.0 > 100 && reached.1 > 100);
 }
 
-/// The upgrade record: `plan` on random flash pages and flags never panics, writes only word 2 of the page image and
-/// refuses an unknown flag.
+/// The upgrade record: `plan` on random flash pages (random log, torn words, any word 2) never panics, never writes
+/// words 0 to 3 outside a rewrite, programs only erased words, reaches the wanted flag, and refuses an unknown flag.
 #[test]
 fn upgrade_record_plan_on_random_pages() {
-    use crate::upgrade_record::{flag, plan, word, Flag, Plan, PAGE_BYTES, PAGE_WORDS};
-    let mut seen = [0u32; 3];
+    use crate::upgrade_record::{holds, plan, state, word, Flag, Plan, LOG_PAIRS, PAGE_BYTES, PAGE_WORDS};
+    let mut seen = [0u32; 5];
     garbage::run("upgrade record", 0x5E71_0004, garbage::ROUNDS, |rng, _| {
-        let mut flash: Vec<u32> = (0..PAGE_WORDS).map(|_| rng.u32()).collect();
+        let mut flash: Vec<u32> = (0..PAGE_WORDS).map(|_| if rng.chance(2) { 0xFFFF_FFFF } else { rng.u32() }).collect();
         let any = rng.u32();
         flash[2] = *rng.pick(&[0, 1, 0xFFFF_FFFF, 2, any, 0x8000_0000]);
+        // a log of random length: marks, torn words and erased words in random places
+        let used = match rng.below(6) {
+            0 => 0,
+            1 => LOG_PAIRS,
+            _ => rng.below(LOG_PAIRS as u32 + 1) as usize,
+        };
+        for pair in 0..LOG_PAIRS {
+            for half in 0..2 {
+                let at = 4 + 2 * pair + half;
+                flash[at] = if pair >= used {
+                    0xFFFF_FFFF
+                } else {
+                    let any = rng.u32();
+                    *rng.pick(&[0xA5A5_A5A5, 0x5A5A_5A5A, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xA5A5_A5A5 | 0xF00, any])
+                };
+            }
+        }
         let len = PAGE_BYTES + rng.below(2048) as usize;
         let mut page: Vec<u8> = rng.bytes(len);
         let before = page.clone();
         let (held, armed) = (rng.chance(3), rng.chance(2));
         match plan(&mut page, held, armed, |i| flash[i]) {
-            Ok(Plan::Write) => {
-                assert_eq!(word(&page, 2), if armed { 1 } else { 0 });
-                for i in 0..PAGE_WORDS {
-                    if i != 2 {
-                        assert_eq!(word(&page, i), if held { word(&before, i) } else { flash[i] }, "word {i}");
-                    }
+            Ok(Plan::Append { .. }) => {
+                assert!(!held);
+                assert_eq!(page, before, "an append leaves the block alone");
+                let writes = plan(&mut page, false, armed, |i| flash[i]).unwrap().writes().to_vec();
+                assert!(!writes.is_empty());
+                for (index, _) in &writes {
+                    assert!(*index >= 4, "word {index} of the fixed head");
+                    assert_eq!(flash[*index], 0xFFFF_FFFF, "program of a word that is not erased");
                 }
-                assert_eq!(page[PAGE_BYTES..], before[PAGE_BYTES..], "the block past the page");
+                let mut after = flash.clone();
+                for (index, value) in writes {
+                    after[index] = value;
+                }
+                assert!(holds(armed, |i| after[i]), "the writes do not reach the flag");
                 seen[0] += 1;
             }
+            Ok(Plan::Rewrite) => {
+                assert_eq!(word(&page, 2), u32::from(armed));
+                for i in (0..PAGE_WORDS).filter(|&i| i != 2) {
+                    let want = match (held, i) {
+                        (true, _) => word(&before, i),
+                        (false, 0 | 1 | 3) => flash[i],
+                        _ => 0xFFFF_FFFF,
+                    };
+                    assert_eq!(word(&page, i), want, "word {i}");
+                }
+                assert_eq!(page[PAGE_BYTES..], before[PAGE_BYTES..], "the block past the page");
+                seen[1] += u32::from(!held);
+                seen[2] += u32::from(held);
+            }
             Ok(Plan::Done) => {
-                assert!(!held);
-                seen[1] += 1;
+                assert!(!held && holds(armed, |i| flash[i]));
+                seen[3] += 1;
             }
             Err(w) => {
-                assert!(!held && flag(w) == Flag::Unknown && w == flash[2]);
-                seen[2] += 1;
+                assert!(!held && state(|i| flash[i]) == Flag::Unknown && w == flash[2]);
+                seen[4] += 1;
             }
         }
     });
-    assert!(seen.iter().all(|&n| n > 50), "{seen:?}");
+    assert!(seen.iter().all(|&n| n > 20), "{seen:?}");
 }
