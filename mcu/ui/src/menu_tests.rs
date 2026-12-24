@@ -2105,7 +2105,7 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     assert!(matches!(shown(&m), [Item::Sub { title: "Serial", .. }, Item::Empty, Item::Empty, Item::Next]));
     let p4 = shown_page_for(&TRIGGER, TRIG_SERIAL_PAGE - 1, &m.user);
     assert!(matches!(p4, [Item::Choice { title: "Holdoff", .. }, Item::Empty, Item::Empty, Item::Next]), "{p4:?}");
-    for pr in [Protocol::Uart, Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin] {
+    for pr in Protocol::ALL {
         m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), pr));
         assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[0], TRIG_PROTOCOL, "{pr:?}");
         for page in 0..TRIG_SERIAL.pages.len() as u8 {
@@ -2119,13 +2119,16 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), Protocol::Uart));
     // decode Off: the protocol changes, the on bit stays clear, the Decode menu is the Off one
     assert!(!is_on(m.user.decode()));
-    for want in [Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Uart] {
+    for want in [Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Dmx, Protocol::Uart] {
         m.key(Key::F1, 20);
         assert_eq!(protocol(m.user.decode()), want);
         assert!(!is_on(m.user.decode()), "Decode still Off");
         assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0);
         assert!(core::ptr::eq(decode_def(m.user.decode()), decode_def(fpgamap::decode_menu::DEFAULT)), "Off menu");
     }
+    // the option names are the protocols' own
+    let Item::Field { options, .. } = TRIG_PROTOCOL else { panic!("Protocol is a field") };
+    assert_eq!(options, Protocol::ALL.map(Protocol::name));
     // decode On: the Decode menu follows the protocol
     m.user.set_decode(DecodeItem::OnOff.put(m.user.decode(), 1));
     m.key(Key::F1, 30);

@@ -107,7 +107,7 @@ impl DecodeItem {
     pub const fn options(self) -> u8 {
         match self {
             DecodeItem::OnOff => Protocol::DECODE.len() as u8 + 1,
-            DecodeItem::Protocol => 5,
+            DecodeItem::Protocol => Protocol::ALL.len() as u8,
             DecodeItem::Input | DecodeItem::Bits | DecodeItem::SpiEdge | DecodeItem::SpiOrder => 2,
             DecodeItem::Baud => 8,
             DecodeItem::Parity | DecodeItem::Format => 3,
@@ -185,7 +185,7 @@ const PROTOCOL_MASK: u16 = 7;
 
 impl Protocol {
     /// The protocols the serial trigger knows (the TRIG page's Protocol item).
-    pub const ALL: [Protocol; 5] = [Protocol::Uart, Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin];
+    pub const ALL: [Protocol; 6] = [Protocol::Uart, Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Dmx];
     /// The protocols of the Decode item, in menu order (after Off).
     pub const DECODE: [Protocol; 9] = [
         Protocol::Uart,
@@ -618,7 +618,7 @@ mod tests {
                 assert_eq!(o, with_protocol(DEFAULT | on, p), "same bits as OnOff");
             }
         }
-        assert_eq!(DecodeItem::Protocol.get(5 << 10), 0, "an unused field value reads as UART");
+        assert_eq!(DecodeItem::Protocol.get(6 << 10), 0, "a decode-only protocol reads as UART");
     }
 
     #[test]

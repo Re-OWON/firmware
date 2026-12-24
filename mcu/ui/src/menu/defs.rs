@@ -700,7 +700,7 @@ pub const TRIG_RW: Item = Item::Choice { title: "R/W", setting: Setting::Trigger
 pub const TRIG_PROTOCOL: Item = Item::Field {
     title: "Protocol",
     item: Field::Decode(DecodeItem::Protocol),
-    options: &["UART", "I2C", "SPI", "CAN", "LIN"],
+    options: &["UART", "I2C", "SPI", "CAN", "LIN", "DMX"],
 };
 
 /// Index of the TRIG page with the "Serial" sub menu (Mode Serial only).
