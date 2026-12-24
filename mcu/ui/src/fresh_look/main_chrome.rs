@@ -89,7 +89,7 @@ fn edge_icon(f: &mut Frame, x: i32, y: i32, rising: bool, ink: Code) {
 
 /// The pill shape: x0..=x1, rows 2..=16 filled with `c`, the 4 corner pixels cut (GROUND).
 fn cut_corner_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
-    let (y0, y1) = (STATE_PILL.2, STATE_PILL.3);
+    let (y0, y1) = (STATE_PILL.y0, STATE_PILL.y1);
     rect(f, Area { x0, x1, y0, y1 }, c);
     for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
         px(f, x, y, GROUND);
@@ -120,9 +120,9 @@ const TIME_MARKER_Y: i32 = 20;
 /// Top strip rows 0..=18.
 fn top_strip(f: &mut Frame, v: &MainView) {
     match v.pill {
-        Pill::Trig => pill(f, STATE_PILL.0, STATE_PILL.1, GREEN, v.mode, BLACK_INK),
-        Pill::Wait => outlined_pill(f, STATE_PILL.0, STATE_PILL.1, ORANGE, v.mode),
-        Pill::Stop => pill(f, STATE_PILL.0, STATE_PILL.1, RED, v.mode, WHITE),
+        Pill::Trig => pill(f, STATE_PILL.x0, STATE_PILL.x1, GREEN, v.mode, BLACK_INK),
+        Pill::Wait => outlined_pill(f, STATE_PILL.x0, STATE_PILL.x1, ORANGE, v.mode),
+        Pill::Stop => pill(f, STATE_PILL.x0, STATE_PILL.x1, RED, v.mode, WHITE),
     }
     // record length at x 98, or 3 px after a wider rate text ("5.00MSa/s" ends at 98)
     let rate_end = 46 + face::text(f, T2.s, v.sample_rate, 46, STRIP_BASE, GREY2);
@@ -253,10 +253,10 @@ pub(crate) fn tab_tag_pen(face: &face::PFont, s: &str, tab: (i32, i32)) -> i32 {
 const LEVEL_TAB: (i32, i32) = (312, 319);
 /// Every column the trigger level marker draws: pointer col 311 + `LEVEL_TAB` (host AC-coupling mask).
 pub const LEVEL_MARKER_COLS: (i32, i32) = (311, LEVEL_TAB.1);
-/// The trigger-state pill (x0, x1, y0, y1) in every state; the host scope check masks this live state.
-pub const STATE_PILL: (i32, i32, i32, i32) = (2, 41, 2, 16);
-/// The USB plug + battery icons (x0, x1, y0, y1) of `power_icons`; the host GEN page check masks this live state.
-pub const POWER_ICONS: (i32, i32, i32, i32) = (287, 315, 4, 15);
+/// The trigger-state pill in every state; the host scope check masks this live state.
+pub const STATE_PILL: Area = Area { x0: 2, x1: 41, y0: 2, y1: 16 };
+/// The USB plug + battery icons of `power_icons`; the host GEN page check masks this live state.
+pub const POWER_ICONS: Area = Area { x0: 287, x1: 315, y0: 4, y1: 15 };
 
 /// A channel zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black, the pointer col 9
 /// on the zero row (run on to the tab's bevel rows when stacked) inside `place.arrow_rows`.

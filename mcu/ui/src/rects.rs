@@ -68,7 +68,7 @@ fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("geom.fresh", &[b, tray]);
     // power icons: USB plug + battery bars (the live pixels of every fresh page's top bar)
     let p = crate::main_chrome::POWER_ICONS;
-    emit("main_chrome.POWER_ICONS", &[p.0, p.1, p.2, p.3]);
+    emit("main_chrome.POWER_ICONS", &[p.x0, p.x1, p.y0, p.y1]);
     // DMM page: the reading follows the live meter between the DMM? read-back and the screenshot (value digits to the unit's left
     // neighbour column, rows READING_ROWS; the 8 is the value box's left edge), the range / state text on the top strip
     // (RANGE_END right end, STATE_LEFT = the left edge of the state text on the name's pen, rows the strip's cap above STRIP_BASE .. its descender)

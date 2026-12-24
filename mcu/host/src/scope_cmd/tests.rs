@@ -3,6 +3,7 @@ use crate::gen_render::genmod_of_reply;
 use crate::raw_record;
 use crate::setup_reply_tests::{setup_of_reply, setup3_of_reply};
 use fpgamap::fft::{Peak, RunPeak};
+use fpgamap::hold::MaskCounts;
 use std::fs;
 use ui::{HEIGHT, WIDTH};
 
@@ -121,7 +122,7 @@ fn setup2_value_fields_round_trip() {
     assert_eq!(
         (s.mask_counts, s.fft_peak, s.fft_lanes, s.counter),
         (
-            Some((3, 40)),
+            Some(MaskCounts { failed: 3, tested: 40 }),
             Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
             [Some(Peak { bin: 10, code: -3 }), None],
             (1, Some(1_000_500))

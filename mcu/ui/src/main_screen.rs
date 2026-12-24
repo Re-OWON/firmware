@@ -380,6 +380,18 @@ pub fn battery_bars(mv: u32) -> u8 {
     [3500, 3700, 3850, 4000].iter().filter(|&&t| mv >= t).count() as u8
 }
 
+/// The record and its displayed window in samples; the trigger sits at half the record
+/// (`fpgamap::acq` pre / post lengths).
+#[derive(Clone, Copy, Debug)]
+pub struct RecordWindow {
+    /// The record length.
+    pub samples: u32,
+    /// The first shown sample.
+    pub first: i32,
+    /// The number of shown samples.
+    pub shown: u32,
+}
+
 /// The live main-screen state that the app derives from its acquisition setup and menu (fw fills it).
 #[derive(Clone, Copy, Debug)]
 pub struct LiveInput {
@@ -418,9 +430,7 @@ pub struct LiveInput {
     pub h_pos_ps: i64,
     /// Timebase in ps per division.
     pub tb_ps: u64,
-    /// Record and displayed window in samples: (record length, first window sample, window samples); the trigger sits
-    /// at record length / 2 (fpgamap acq pre/post lengths).
-    pub record: (u32, i32, u32),
+    pub record: RecordWindow,
     pub power: PowerInput,
 }
 
@@ -592,7 +602,7 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
     }
     if blocks.top_bar {
         let _ = look_eng4(&mut t.delay, inp.h_pos_ps, -12, "s");
-        let _ = record_len(&mut t.record, inp.record.0);
+        let _ = record_len(&mut t.record, inp.record.samples);
     }
     if blocks.bottom_bar {
         for c in 0..2 {
@@ -616,7 +626,7 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         let _ = chrome_quantity(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp), 3);
     }
     let trig_time_col = trig_time_col(inp.h_pos_ps, inp.tb_ps);
-    let (len, first, span) = inp.record;
+    let RecordWindow { samples: len, first, shown: span } = inp.record;
     let t: &'a LiveText = t;
     let channel = |c: usize, scale: Quantity<'a>| ChannelView {
         on: inp.ch[c].on,
@@ -709,7 +719,7 @@ mod low_battery_warn_tests {
             focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 1_000_000_000,
-            record: (4000, 499, 3000),
+            record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
             power,
         };
         live(&inp, text, TextBlocks::ALL)

@@ -6,6 +6,7 @@ use super::{line, raw};
 use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
 use fpgamap::fft::{Peak, RunPeak};
+use fpgamap::hold::MaskCounts;
 use fpgamap::refwave::Info;
 use fpgamap::start::Setup;
 use scope_core::slow_str;
@@ -262,7 +263,7 @@ pub struct Setup2 {
     pub refresh: u8 => "rfr",
     pub held: Held => "ui",
     /// The Mask readout (failed, tested), None = not running.
-    pub mask_counts: Option<(u32, u32)> => "mres",
+    pub mask_counts: Option<MaskCounts> => "mres",
     /// The last finished FFT run's peak.
     pub fft_peak: Option<RunPeak> => "pk",
     /// The peak of each CH1+CH2 trace.
@@ -705,7 +706,7 @@ mod tests {
                 selfcal: false,
                 note: true,
             },
-            mask_counts: Some((3, 40)),
+            mask_counts: Some(MaskCounts { failed: 3, tested: 40 }),
             fft_peak: Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
             fft_lanes: [Some(Peak { bin: 10, code: -3 }), None],
             counter: (1, Some(1_000_500)),
@@ -755,7 +756,7 @@ mod tests {
                 selfcal: true,
                 note: true,
             },
-            mask_counts: Some((u32::MAX, u32::MAX)),
+            mask_counts: Some(MaskCounts { failed: u32::MAX, tested: u32::MAX }),
             fft_peak: Some(RunPeak { peak: Peak { bin: u16::MAX, code: i16::MIN }, of_view: true }),
             fft_lanes: [Some(Peak { bin: u16::MAX, code: i16::MIN }); 2],
             counter: (u32::MAX as usize, Some(u64::MAX)),
@@ -919,7 +920,7 @@ mod tests {
                 selfcal: false,
                 note: true,
             },
-            mask_counts: Some((37, 4100)),
+            mask_counts: Some(MaskCounts { failed: 37, tested: 4100 }),
             fft_peak: Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
             fft_lanes: [Some(Peak { bin: 10, code: -3 }), Some(Peak { bin: 700, code: -99 })],
             counter: (1, Some(0x1_2a05_f200)),

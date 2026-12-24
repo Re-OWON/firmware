@@ -95,7 +95,7 @@ macro_rules! screen_view {
                 gen_preview: &$ui.gen_preview,
                 dmm_ui: &$ui.dmm_ui,
                 counter_freq: ui::screen::counter_freq(&$ui.readout.counter_shown, running),
-                mask: $ui.readout.mask_shown.map(|(tested, failed)| (failed, tested)),
+                mask: $ui.readout.mask_shown,
                 meas_values: &$ui.readout.meas_values,
                 meas_stats: &$ui.readout.meas_stats,
                 power: $power.input,

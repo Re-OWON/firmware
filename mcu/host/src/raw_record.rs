@@ -248,7 +248,7 @@ mod table_text {
         let [menu, list, seg, selfcal, note] =
             [h.menu, h.list, h.seg, h.selfcal, h.note].map(u8::from);
         let _ = write!(o, " ui {menu} {list} {seg} {} {selfcal} {note}", h.overlay);
-        opt(o, "mres", s.mask_counts.map(|(failed, tested)| format!("{failed} {tested}")));
+        opt(o, "mres", s.mask_counts.map(|m| format!("{} {}", m.failed, m.tested)));
         let peak =
             s.fft_peak.map(|r| format!("{} {} {}", r.peak.bin, r.peak.code, u8::from(r.of_view)));
         opt(o, "pk", peak);

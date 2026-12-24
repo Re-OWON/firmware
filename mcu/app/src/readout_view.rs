@@ -3,17 +3,16 @@
 //! keeps the stats snap and the bus reads. Cold, own frames (fw memory.x T4).
 use fpgamap::{
     fe::Channel,
-    hold::{Hold, trend_scaled},
-    measure::{self, Kind, Stats, StatsRaw, Update, Value},
+    hold::{Hold, MaskCounts, trend_scaled},
+    measure::{self, Kind, Stats, StatsRaw, Update},
     shadow::MeasShadow,
     start::Setup,
 };
 use ui::menu::UserSettings;
+use ui::screen::MeasValues;
 
 /// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
 pub const MEAS_SHOW_MS: u32 = 500;
-/// The readout's stored values: (Source, one value per kind; None = no value).
-pub type Values = (usize, [Option<Value>; Kind::COUNT]);
 
 /// No counter value for this long after a change of the channel's front end: the FPGA edge levels
 /// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
@@ -83,10 +82,10 @@ pub struct ReadoutShown {
     /// The shown frequency counter reading (time of the last refresh ms, trigger source, mHz).
     pub counter_shown: (u32, usize, Option<u64>),
     pub counter_hold: CounterHold,
-    /// Hold = Mask: the counts (tested, failed) the readout shows; None = not in Mask.
-    pub mask_shown: Option<(u32, u32)>,
-    /// Last measurement values of the readout's source channel (channel, values; None = no value).
-    pub meas_values: Values,
+    /// Hold = Mask: the counts the readout shows; None = not in Mask.
+    pub mask_shown: Option<MaskCounts>,
+    /// Last measurement values of the readout's Source.
+    pub meas_values: MeasValues,
     /// Statistics of the readout source's kinds over the finished runs.
     pub meas_stats: Stats,
     /// Kinds (bit = `Kind::index`) a running data log writes; they are refreshed whether shown or not (0 = no log).
@@ -104,7 +103,7 @@ impl ReadoutShown {
         counter_shown: (0, 0, None),
         counter_hold: CounterHold::NEW,
         mask_shown: None,
-        meas_values: (0, [None; Kind::COUNT]),
+        meas_values: MeasValues::none(0),
         meas_stats: Stats::new(),
         log_mask: 0,
     };
@@ -146,11 +145,11 @@ impl ReadoutShown {
             self.meas_shown_at = ms;
             self.meas_stats.latch_shown();
             if keep != 0 {
-                if self.meas_values.0 != src {
-                    self.meas_values = (src, [None; Kind::COUNT]);
+                if self.meas_values.source != src {
+                    self.meas_values = MeasValues::none(src);
                 }
                 Kind::ALL.iter().filter(|k| keep & 1 << k.index() != 0).for_each(|&k| {
-                    self.meas_values.1[k.index()] = match &fresh_values {
+                    self.meas_values.values[k.index()] = match &fresh_values {
                         Some(values) => values[k.index()],
                         None => value(k),
                     }

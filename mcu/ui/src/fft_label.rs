@@ -705,6 +705,11 @@ mod tests {
         // drawn: the panel covers the block rows, the pixel above the block is untouched
         let mut img = std::boxed::Box::new(crate::Image::new());
         img.render(&mut Frame::new(), |f| draw(f, Some(&l), 20, &Cell::new(None)));
+        // the bands of a frame share the measured width: the same picture as measured in every band
+        let (mut kept, width) = (std::boxed::Box::new(crate::Image::new()), Cell::new(None));
+        kept.render(&mut Frame::new(), |f| draw(f, Some(&l), 20, &width));
+        assert!(width.get().is_some());
+        assert!((0..240).all(|y| (0..320).all(|x| kept.get(x, y) == img.get(x, y))));
         let mut bare = std::boxed::Box::new(crate::Image::new());
         bare.render(&mut Frame::new(), |f| draw(f, None, 20, &Cell::new(None)));
         let ink = |y: i32| (160..320).any(|x| img.get(x, y as usize) != bare.get(x, y as usize));
@@ -891,7 +896,11 @@ mod tests {
         use std::vec::Vec;
         let size = FftSize::K16;
         let n = size.n() as usize;
-        for (range, amp_codes) in [(10u8, 12.5f64), (9, 25.0)] {
+        // 0.5 V / sqrt 2 = 0.354 Vrms = -9.03 dBV, 20 dB more at the tip of a 10X probe; whole ADC
+        // codes round the 12.5-code sine 0.1 dB down
+        for (range, amp_codes, shown) in
+            [(10u8, 12.5f64, ["-9.1", "10.9"]), (9, 25.0, ["-9.0", "11.0"])]
+        {
             let pops: Vec<u16> = (0..n)
                 .map(|i| {
                     i16::from(
@@ -922,7 +931,7 @@ mod tests {
             let l = FftLabel::new(&f, 250_000_000_000, peak).unwrap();
             let Body::Peak(_, Some(level)) = l.body else { panic!("{l:?}") };
             let dbfs = level.tenth_db;
-            for (probe, shift) in [(1u16, 0), (10, 200)] {
+            for (probe, shift, shown) in [(1u16, 0, shown[0]), (10, 200, shown[1])] {
                 let d = l.with_dbv(&f, off(probe));
                 assert_eq!(d.body, l.body);
                 let db = dbfs + d.dbv.unwrap()[0];
@@ -943,6 +952,8 @@ mod tests {
                     db.abs() % 10
                 );
                 assert!(q.ends_with(&want), "{q} vs {want}");
+                assert!(q.ends_with(&std::format!(" peak_db {shown}")), "{q} vs {shown}");
+                assert!(s.ends_with(&std::format!(" {shown}dBV")), "{s} vs {shown}");
             }
             // dBFS (Unit dB / Linear): unchanged
             let f_db = Fft { unit: Unit::Db, ..f };

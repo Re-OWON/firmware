@@ -244,7 +244,7 @@ fn draw_scope(
     s.decode.idle = state.idle;
     s.fft.cfg = state.fft;
     s.refs = state.refs;
-    s.mask = state.mask.then(|| state.mask_counts.unwrap_or((0, 0)));
+    s.mask = state.mask.then(|| state.mask_counts.unwrap_or_default());
     s.fft.peak = state.fft_peak;
     s.fft.lanes = state.fft_lanes;
     // the counter as the fw hands it to the screen (pass/screen.rs: only the trigger source's
@@ -305,7 +305,8 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
     }
     // The look's trigger-state box (the whole pill incl. its rim): Trig / Wait / Stop is live state
     // SETUP? does not read back (Wait rim 148 px)
-    boxes.push(ui::main_screen::STATE_PILL);
+    let pill = ui::main_screen::STATE_PILL;
+    boxes.push((pill.x0, pill.x1, pill.y0, pill.y1));
     if user.seg_choice() != 0 {
         boxes.push((right.0, right.1, ui::readouts::SEG_ROWS.0, ui::readouts::SEG_ROWS.1));
     }

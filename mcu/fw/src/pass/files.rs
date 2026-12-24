@@ -219,8 +219,7 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         let t = files.log.elapsed_ms(ms);
         let row = match source {
             LogSource::Scope { mask, ch, probe } => {
-                let values =
-                    (ui.readout.meas_values.0 == ch as usize).then_some(&ui.readout.meas_values.1);
+                let values = ui.readout.meas_values.of(ch as usize);
                 scope_row(t, mask, values, probe, acq.app.settings().measure_probe())
             }
             LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant()),

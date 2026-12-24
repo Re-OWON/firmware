@@ -35,7 +35,7 @@ pub(super) fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: 
         },
         // The same values `pass/screen.rs` hands `ui::screen::Screen` (Mask as (failed, tested),
         // the counter before its trigger-source filter)
-        mask_counts: ui.readout.mask_shown.map(|(tested, failed)| (failed, tested)),
+        mask_counts: ui.readout.mask_shown,
         fft_peak: acq.shadow.fft_peak(),
         fft_lanes: acq.shadow.fft_lane_peaks(),
         counter: (ui.readout.counter_shown.1, ui.readout.counter_shown.2),

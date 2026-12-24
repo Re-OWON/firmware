@@ -1,4 +1,5 @@
 use super::*;
+use fpgamap::measure::Value;
 use fpgamap::{
     meas_stream::LevelResult,
     measure::StatsRaw,
@@ -55,7 +56,10 @@ const MEAN: u16 = mask(&[Kind::Mean]);
 
 /// A readout whose stored values are all a marker, so a refreshed kind shows.
 fn shown() -> ReadoutShown {
-    ReadoutShown { meas_values: (0, [Some(Value::Uv(7)); Kind::COUNT]), ..ReadoutShown::new() }
+    ReadoutShown {
+        meas_values: MeasValues { source: 0, values: [Some(Value::Uv(7)); Kind::COUNT] },
+        ..ReadoutShown::new()
+    }
 }
 
 #[test]
@@ -126,9 +130,13 @@ fn math_source_values_follow_the_math_item() {
         0,
         "Math item Off: every value '-'"
     );
-    assert_eq!((with.meas_values.0, without.meas_values.0), (2, 2), "the Source stays Math");
-    assert_eq!(without.meas_values.1[Kind::Max.index()], None);
-    assert!(with.meas_values.1[Kind::Max.index()].is_some());
+    assert_eq!(
+        (with.meas_values.source, without.meas_values.source),
+        (2, 2),
+        "the Source stays Math"
+    );
+    assert_eq!(without.meas_values.values[Kind::Max.index()], None);
+    assert!(with.meas_values.values[Kind::Max.index()].is_some());
 }
 
 #[test]
@@ -169,7 +177,7 @@ fn chosen_kinds_only_are_stored() {
     let st = settings(MAX | MEAN, 0, 0);
     let mut sh = shown();
     sh.readout(&st, &ml, None, &s, 500, false);
-    assert_eq!(sh.meas_values.0, 0);
+    assert_eq!(sh.meas_values.source, 0);
     for kind in Kind::ALL {
         let k = kind.index();
         let want = if (MAX | MEAN) & 1 << k != 0 {
@@ -177,18 +185,18 @@ fn chosen_kinds_only_are_stored() {
         } else {
             Some(Value::Uv(7))
         };
-        assert_eq!(sh.meas_values.1[k], want, "kind {k}");
+        assert_eq!(sh.meas_values.values[k], want, "kind {k}");
     }
     // literals (1 V/div = 40 mV per code): max 30 codes, mean 5 codes
-    assert_eq!(sh.meas_values.1[Kind::Max.index()], Some(Value::Uv(1_200_000)));
-    assert_eq!(sh.meas_values.1[Kind::Mean.index()], Some(Value::Uv(200_000)));
+    assert_eq!(sh.meas_values.values[Kind::Max.index()], Some(Value::Uv(1_200_000)));
+    assert_eq!(sh.meas_values.values[Kind::Mean.index()], Some(Value::Uv(200_000)));
     sh.readout(&settings(MAX, 0, 0), &[None, None], None, &s, 1000, false);
     assert_eq!(
-        sh.meas_values.1[Kind::Max.index()],
+        sh.meas_values.values[Kind::Max.index()],
         None,
         "a chosen kind without an update shows '-'"
     );
-    assert_ne!(sh.meas_values.1[Kind::Mean.index()], None, "an unchosen kind stays");
+    assert_ne!(sh.meas_values.values[Kind::Mean.index()], None, "an unchosen kind stays");
 }
 
 #[test]
@@ -198,23 +206,23 @@ fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
     sh.log_mask = MAX | MEAN;
     sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
     assert_eq!(
-        sh.meas_values.1[Kind::Mean.index()],
+        sh.meas_values.values[Kind::Mean.index()],
         measure::source_value(0, ml[0].as_ref(), &s, None, Kind::Mean),
         "logged kind"
     );
     assert_eq!(
-        sh.meas_values.1[Kind::Mean.index()],
+        sh.meas_values.values[Kind::Mean.index()],
         Some(Value::Uv(200_000)),
         "logged kind, literal"
     );
     sh.readout(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, false);
     assert_eq!(
-        sh.meas_values.1[Kind::Max.index()],
+        sh.meas_values.values[Kind::Max.index()],
         measure::source_value(0, update(20, 0).as_ref(), &s, None, Kind::Max),
         "readout Off"
     );
     assert_eq!(
-        sh.meas_values.1[Kind::Max.index()],
+        sh.meas_values.values[Kind::Max.index()],
         Some(Value::Uv(1_200_000)),
         "readout Off, literal"
     );
@@ -225,15 +233,15 @@ fn a_source_change_drops_the_values_of_the_old_source() {
     let (s, ml) = (setup(true, true), [update(10, 0), update(30, 0)]);
     let mut sh = shown();
     sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
-    assert!(sh.meas_values.1[Kind::Max.index()].is_some());
+    assert!(sh.meas_values.values[Kind::Max.index()].is_some());
     sh.readout(&settings(MEAN, 1, 0), &ml, None, &s, 1000, false);
-    assert_eq!(sh.meas_values.0, 1);
+    assert_eq!(sh.meas_values.source, 1);
     assert_eq!(
-        sh.meas_values.1[Kind::Max.index()],
+        sh.meas_values.values[Kind::Max.index()],
         None,
         "not chosen now: no value of the other channel"
     );
-    assert!(sh.meas_values.1[Kind::Mean.index()].is_some());
+    assert!(sh.meas_values.values[Kind::Mean.index()].is_some());
 }
 
 fn trend_hold() -> std::boxed::Box<Hold> {

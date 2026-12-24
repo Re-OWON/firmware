@@ -39,8 +39,7 @@ pub struct Drawn {
     dmm_stats: u64,
     /// The counter's value while Counter is on (its channel is the trigger source, in `shown`).
     counter: Option<Option<u64>>,
-    /// The Mask readout's (failed, tested).
-    mask: Option<(u32, u32)>,
+    mask: Option<MaskCounts>,
     /// Change key of the measure readout's values (None = the other channel's, drawn as '-').
     meas: Option<u64>,
     /// The statistics' change stamp: read while Show = Stats (the readout) or Trend is on (its min
@@ -181,7 +180,7 @@ impl Drawn {
             dmm_stats: dmm_stats_key(v.dmm_ui.stats()),
             counter: super::counter_on(user).then_some(v.counter_freq),
             mask: v.mask,
-            meas: (v.meas_values.0 == src).then(|| meas_key(&v.meas_values.1)),
+            meas: v.meas_values.of(src).map(meas_key),
             stamp: v.meas_stats.shown_stamp(),
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,

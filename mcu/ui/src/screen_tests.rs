@@ -3,12 +3,21 @@
 //! byte equal.
 
 use crate::fixture::run_peak;
-use crate::screen::{self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen};
+use crate::screen::{
+    self, FftShown, LabelInputs, LaneTable, MeasValues, Overlay, Page, RunMarks, Screen,
+};
 use crate::*;
 use fpgamap::channel::ChannelId;
+use fpgamap::fft::Peak;
 use fpgamap::start::Setup;
 extern crate std;
 use std::boxed::Box;
+
+/// `milli_hz` in every kind of Source `source`.
+fn of_all(source: usize, milli_hz: u64) -> MeasValues {
+    let value = Some(fpgamap::measure::Value::MilliHz(milli_hz));
+    MeasValues { source, values: [value; fpgamap::measure::Kind::COUNT] }
+}
 
 /// A running acquisition, not triggered.
 const RUN: RunMarks = RunMarks { started: true, held: false, triggered: false };
@@ -79,11 +88,10 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         main_screen::ref_info(frame, refs, ref_top);
     }
     let src = user.measure_source();
-    let (values_ch, values) = v.meas_values;
     let mv = measure_view::MeasureView {
         mask: user.measures_shown(),
         ch: src,
-        values: (*values_ch == src).then_some(values),
+        values: v.meas_values.of(src),
         probe: user.measure_probe(),
     };
     measure_view::draw(frame, &mv, screen::meas_bottom(menu));
@@ -429,7 +437,7 @@ fn dirty_measure_values_mark_the_readout_rows() {
     o.menu.user.set_show(1); // statsband the rows of the lines shown (two types = two lines)
     o.menu.user.set_measures(0b11);
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
-    o.meas.0 = 1; // the other channel's values = '-'
+    o.meas.source = 1; // the other channel's values = '-'
     let want = rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2));
     assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))), want);
 }
@@ -782,7 +790,7 @@ fn dirty_other_pages_ignore_scope_values() {
     for page in [Page::Dmm, Page::Gen, Page::Test(0)] {
         let a = drawn(&view(&o, page, Overlay::None));
         o.shown.trig_level_px += 1;
-        o.meas.0 ^= 1;
+        o.meas.source ^= 1;
         assert_eq!(screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))), 0, "{page:?}");
     }
 }
@@ -903,18 +911,16 @@ fn math_measure_source_follows_the_math_item() {
     o.menu.user.set(menu::Setting::MeasureSource, 2);
     o.menu.user.set_show(1); // a type is shown (nothing shown = nothing marked)
     o.menu.user.set_measures(0b1);
-    o.meas =
-        (0, [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT]);
+    o.meas = of_all(0, 1_000_000);
     let v = view(&o, Page::Scope, Overlay::None);
-    let other =
-        (0, [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT]);
+    let other = of_all(0, 2_000_000);
     let w = Screen { meas_values: &other, ..v.clone() };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&w)),
         0,
         "values of another source are not drawn: '-' either way"
     );
-    let math = (fpgamap::measure::SOURCE_MATH, other.1);
+    let math = MeasValues { source: fpgamap::measure::SOURCE_MATH, ..other };
     let x = Screen { meas_values: &math, ..v.clone() };
     assert_ne!(screen::dirty(&drawn(&v), &drawn(&x)), 0, "values of the Math source are drawn");
 }
@@ -990,8 +996,7 @@ fn dirty_stats_marks_only_the_shown_lines() {
     // a value change of the On readout (Show = On) marks one line per type
     o.menu.user.set_show(1);
     let on0 = drawn(&view(&o, Page::Scope, Overlay::None));
-    let other =
-        (0, [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT]);
+    let other = of_all(0, 2_000_000);
     let w = Screen { meas_values: &other, ..view(&o, Page::Scope, Overlay::None) };
     assert_eq!(
         screen::dirty(&on0, &drawn(&w)),
@@ -1179,7 +1184,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                     );
                     // the range text alone: the label's own block at the top right is not part of the left stack
                     let range = changed(&render(|f| {
-                        fft_label::draw(f, label.as_ref(), range_top, &Default::default())
+                        fft_label::draw(f, label.as_ref(), range_top, &Default::default());
                     }))
                     .into_iter()
                     .filter(|&(x, _)| x < 160)
@@ -1279,16 +1284,12 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 o.menu.user.set_math(1);
             }
             // A CH1+CH2 view with both channels on and a run of each lane shows both spectra (three lines)
-            use fpgamap::fft::Peak;
             let mut fft = fpgamap::fft::Fft { on: true, ..Default::default() };
             if case == Label::FftBoth {
                 fft.source = fpgamap::fft::Source::Both { next_ch2: false };
             }
-            let lanes = if case == Label::FftBoth {
-                [Some(Peak { bin: 100, code: -64 }), Some(Peak { bin: 200, code: -128 })]
-            } else {
-                [None; 2]
-            };
+            let lanes = [(100, -64), (200, -128)]
+                .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
             let fft_on = matches!(case, Label::Fft | Label::FftBoth);
             // both lines inside the top-left box columns (an inactive line outside them does not dodge: see readout_dodges)
             o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
@@ -1875,7 +1876,7 @@ fn update_memoizes_the_fft_label_key() {
     let o = own();
     let cfg = Fft { on: true, ..Default::default() };
     let at = |cfg, peak| Screen {
-        fft: FftShown { cfg: Some(cfg), peak: peak, ..FftShown::default() },
+        fft: FftShown { cfg: Some(cfg), peak, ..FftShown::default() },
         ..view(&o, Page::Scope, Overlay::None)
     };
     let (v0, mut memo) = (at(cfg, run_peak(100, 3000)), screen::FftMemo::new());
@@ -1979,7 +1980,7 @@ fn counter_shows_only_the_running_trigger_source() {
 /// peak, which the label shows, does.
 #[test]
 fn memo_ignores_the_turn_of_a_two_channel_view() {
-    use fpgamap::fft::{Fft, Peak, Source};
+    use fpgamap::fft::{Fft, Source};
     let o = own();
     let at = |next_ch2, lanes| Screen {
         fft: FftShown {

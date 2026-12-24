@@ -9,6 +9,8 @@ use crate::{
 };
 use core::cell::Cell;
 use fpgamap::fft::{Peak, RunPeak, Unit};
+use fpgamap::hold::MaskCounts;
+use fpgamap::measure;
 use fpgamap::start::Setup;
 
 mod drawn;
@@ -131,10 +133,9 @@ pub struct Screen<'a> {
     pub dmm_ui: &'a dmm::Session,
     /// Frequency counter of the trigger source (None = '-': not yet measured, other source, or no acquisition).
     pub counter_freq: Option<u64>,
-    /// Hold = Mask running: (failed, tested) for the readout "Mask <failed>/<tested>".
-    pub mask: Option<(u32, u32)>,
-    /// (source channel of the values, values of its 12 measure kinds)
-    pub meas_values: &'a (usize, [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]),
+    /// Hold = Mask running: the readout "Mask <failed>/<tested>".
+    pub mask: Option<MaskCounts>,
+    pub meas_values: &'a MeasValues,
     /// The statistics of the Source's 12 kinds (Show = Stats).
     pub meas_stats: &'a fpgamap::measure::Stats,
     pub power: main_screen::PowerInput,
@@ -150,6 +151,27 @@ pub struct Screen<'a> {
     /// The held record's decoded bytes of the shown window, their window samples per plot column x 256
     /// (fpgamap::decode_job::DecodeJob::entries) and the job's change stamp (the bus row's redraw).
     pub decode: Decoded<'a>,
+}
+
+/// The last value of every measure kind of one Source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeasValues {
+    /// The Source (`fpgamap::measure::source_value`: a channel index or `SOURCE_MATH`).
+    pub source: usize,
+    /// By `Kind::index`; None = no value.
+    pub values: [Option<measure::Value>; measure::Kind::COUNT],
+}
+
+impl MeasValues {
+    /// No value yet of `source`.
+    pub const fn none(source: usize) -> MeasValues {
+        MeasValues { source, values: [None; measure::Kind::COUNT] }
+    }
+
+    /// The values if they are of `source`.
+    pub fn of(&self, source: usize) -> Option<&[Option<measure::Value>; measure::Kind::COUNT]> {
+        (self.source == source).then_some(&self.values)
+    }
 }
 
 /// The FFT view and what its label is made from.
@@ -350,12 +372,11 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             }
             // automatic measurement readout, lower left, above the menu bar while it is open.
             let src = user.measure_source();
-            let (values_ch, values) = v.meas_values;
             let view = measure_view::MeasureView {
                 mask: user.measures_shown(),
                 ch: src,
                 // Values of the other channel (Source just changed) = '-' until the next refresh.
-                values: (*values_ch == src).then_some(values),
+                values: v.meas_values.of(src),
                 probe: user.measure_probe(),
             };
             match user.show() {
@@ -371,8 +392,8 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                     user.measure_probe(),
                 );
             }
-            if let Some((failed, tested)) = v.mask {
-                readouts::draw_mask(frame, failed, tested);
+            if let Some(counts) = v.mask {
+                readouts::draw_mask(frame, counts.failed, counts.tested);
             }
             // "Seg k/N" while filling, "k/N +t" while held (nothing with one segment)
             readouts::draw_seg(frame, menu.segments());
@@ -541,9 +562,9 @@ fn probes(user: &menu::UserSettings) -> [u16; 2] {
     [user.probe_factor(0), user.probe_factor(1)]
 }
 
-/// The label's peak table: the view's Peaks item on -> the table of the first shown spectrum's trace (CH1's, else CH2's of
-/// a CH1+CH2 view; `fft_label::FftLabel::table_lane`) at the shown setup's sample rate. Own frame (fw: built once per
-/// pass by `screen_view!`).
+/// The label's peak table while the view's Peaks item is on: of the first shown spectrum's trace
+/// (CH1's, else CH2's of a CH1+CH2 view; `fft_label::FftLabel::table_lane`) at the shown setup's
+/// sample rate. Own frame (fw: built once per pass by `screen_view!`).
 #[inline(never)]
 pub fn fft_table(
     shown: &Setup,
@@ -556,8 +577,8 @@ pub fn fft_table(
     Some(LaneTable { lane, table: fpgamap::fft_peaks::build(&traces[lane], &c, rate) })
 }
 
-/// The FFT label of a pass (label, range text and `FFT?`); None = FFT off: the plain one, or with the peak table when `fft_table` built one (the hot
-/// path never enters the cold `fft_label_table`).
+/// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with the
+/// peak table when `fft_table` built one (the hot path never enters the cold `fft_label_table`).
 #[inline]
 pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     if i.table.is_some() { fft_label_table(i) } else { fft_label_plain(i) }
@@ -626,7 +647,11 @@ pub fn live_input(
         focus: menu.focus(user),
         h_pos_ps: s.h_pos_ps,
         tb_ps: tb_ps(s),
-        record: (s.depth.samples(), win.first(), win.span()),
+        record: main_screen::RecordWindow {
+            samples: s.depth.samples(),
+            first: win.first(),
+            shown: win.span(),
+        },
         power,
     }
 }

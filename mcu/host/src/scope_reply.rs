@@ -70,7 +70,7 @@ pub struct ScopeState {
     pub mask: bool,
     /// The Mask readout (failed, tested), the FFT run's peak, each CH1+CH2 lane's peak, the counter
     /// (channel it measured, mHz).
-    pub mask_counts: Option<(u32, u32)>,
+    pub mask_counts: Option<fpgamap::hold::MaskCounts>,
     pub fft_peak: Option<RunPeak>,
     pub fft_lanes: [Option<Peak>; 2],
     pub counter: (usize, Option<u64>),

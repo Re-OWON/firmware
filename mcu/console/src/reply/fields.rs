@@ -9,6 +9,7 @@
 use super::raw;
 use crate::ReplyText;
 use fpgamap::fft::{Peak, RunPeak};
+use fpgamap::hold::MaskCounts;
 use fpgamap::refwave::Info;
 use ui::refs::Missing;
 
@@ -270,6 +271,19 @@ impl<'a, A: Fields<'a>, B: Fields<'a>> Fields<'a> for (A, B) {
     }
     fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
         Ok((A::take(s)?, B::take(s)?))
+    }
+}
+
+/// The mask counts: failed, then tested.
+impl<'a> Fields<'a> for MaskCounts {
+    const WORDS: usize = <(u32, u32)>::WORDS;
+    const BITS: u32 = <(u32, u32)>::BITS;
+    #[inline(always)]
+    fn put(&self, p: &mut Put<'_, 'a>) {
+        (self.failed, self.tested).put(p);
+    }
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        <(u32, u32)>::take(s).map(|(failed, tested)| MaskCounts { tested, failed })
     }
 }
 
