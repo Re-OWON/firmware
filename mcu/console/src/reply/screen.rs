@@ -1,11 +1,11 @@
 //! Screen and image replies: `SCREEN`, `SHOT?`, `XW`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` / `RELOAD` image text.
 use super::{line, line_bare, raw};
-use crate::Action;
+use crate::ReplyText;
 use core::fmt::Write;
 
 /// `SCREEN <n> <name> words <n> us <us>` as the record `%SCREEN <n> <name> <words> <us>`.
-pub fn screen(n: usize, name: &str, words: usize, us: u32) -> Action {
-    raw::rec("SCREEN", |r| {
+pub fn screen(n: usize, name: &str, words: usize, us: u32) -> impl ReplyText + '_ {
+    raw::rec("SCREEN", move |r| {
         r.w(n as u32);
         r.tok(name);
         r.ws(&[words as u32, us]);
@@ -14,23 +14,23 @@ pub fn screen(n: usize, name: &str, words: usize, us: u32) -> Action {
 
 /// `SHOT match .. first ..` (fpgamap::glass::display::ShotCompare) as the record `%SHOT <match> <mismatch> <key> <timeouts> <prev> <next>
 /// <first: 0|1 x y got exp>`.
-pub fn shot(r: &fpgamap::glass::display::ShotCompare) -> Action {
-    raw::rec("SHOT", |o| {
+pub fn shot(r: &fpgamap::glass::display::ShotCompare) -> impl ReplyText + '_ {
+    raw::rec("SHOT", move |o| {
         o.ws(&[r.matched, r.mismatched, r.key, r.ready_timeouts, r.shift_prev, r.shift_next]);
         o.first4(r.first);
     })
 }
 
 /// `SCREENSHOT flash IMAGE<n>.BMP`.
-pub fn screenshot_flash(file_number: u32) -> Action {
-    line(|out| {
+pub fn screenshot_flash(file_number: u32) -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "SCREENSHOT flash IMAGE{}.BMP", file_number + 1);
     })
 }
 
 /// `CALIB <state>[: <why>]` (files::calib::CalibText).
-pub fn calib((state, why): (&str, &str)) -> Action {
-    line(|out| {
+pub fn calib<'a>((state, why): (&'a str, &'a str)) -> impl ReplyText + 'a {
+    line(move |out| {
         for part in ["CALIB ", state, if why.is_empty() { "" } else { ": " }, why] {
             let _ = out.write_str(part);
         }
@@ -38,16 +38,16 @@ pub fn calib((state, why): (&str, &str)) -> Action {
 }
 
 /// The abort line of a cut FRAME? / SCREENSHOT dump (`fpgamap::glass::frame_dump::abort_line` text), on its own line.
-pub fn abort_tail(text: &[u8]) -> Action {
-    line_bare(|out| {
+pub fn abort_tail(text: &[u8]) -> impl ReplyText + '_ {
+    line_bare(move |out| {
         let _ = write!(out, "\r\n{}", core::str::from_utf8(text).unwrap_or(""));
     })
 }
 
 /// `ERR <command> needs the fpga image <id> map_rev <n>, read <id> map_rev <n>` (a command that reads the screenshot rows on an
 /// image that is not this app's).
-pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> Action {
-    line(|out| {
+pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(
             out,
             "ERR {command} needs the fpga image {:04x} map_rev {}, read {:04x} map_rev {}",
@@ -60,7 +60,7 @@ pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> Action 
 }
 
 /// `ERR XW needs the fpga image <id> map_rev <n>, read <id> map_rev <n>`.
-pub fn xw_wrong_image(need: (u16, u16), read: (u16, u16)) -> Action {
+pub fn xw_wrong_image(need: (u16, u16), read: (u16, u16)) -> impl ReplyText {
     wrong_image("XW", need, read)
 }
 
@@ -95,8 +95,8 @@ pub struct XwReport {
 /// The record `%XW <dset> <snctl0> <snwtcfg0> <frames> <words> <bad_frames> <mismatch> <timeouts>
 /// <prev> <next> <upload_cyc> <dma 0|1> <push_err> <pairs count zero q_min q_max ticks_min
 /// ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the text form).
-pub fn xw(r: &XwReport) -> Action {
-    raw::rec("XW", |o| {
+pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
+    raw::rec("XW", move |o| {
         o.ws(&[
             u32::from(r.dset),
             r.regs.0,
@@ -140,8 +140,8 @@ pub fn xw(r: &XwReport) -> Action {
 }
 
 /// `PIX <p> <16 hex words>[ timeout]` as the record `%PIX <p> <ready 0|1> <16 words>`.
-pub fn pix(start: u32, words: &[u16; 16], ready: bool) -> Action {
-    raw::rec("PIX", |r| {
+pub fn pix<'a>(start: u32, words: &'a [u16; 16], ready: bool) -> impl ReplyText + 'a {
+    raw::rec("PIX", move |r| {
         r.ws(&[start, u32::from(ready)]);
         for &w in words {
             r.w(u32::from(w));
@@ -174,14 +174,14 @@ pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
 
 /// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> image_kind <hex|->`; kind None = not this fw's image. The record `%FPGA <reg> <ready> <image tokens>
 /// <ctl> <wt> <has kind> <kind>`.
-pub fn fpga(
+pub fn fpga<'a>(
     ready_reg: u8,
     ready: u16,
-    l: &ImageLoaded,
+    l: &'a ImageLoaded<'a>,
     bus: (u32, u32),
     kind: Option<u32>,
-) -> Action {
-    raw::rec("FPGA", |r| {
+) -> impl ReplyText + 'a {
+    raw::rec("FPGA", move |r| {
         r.ws(&[u32::from(ready_reg), u32::from(ready)]);
         image_tokens(r, l);
         r.ws(&[bus.0, bus.1, u32::from(kind.is_some()), kind.unwrap_or(0)]);
@@ -198,8 +198,10 @@ pub enum ReloadAcq {
 /// `RELOAD failed no trigger` | `RELOAD failed no image answers` | `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
 /// `%RELOAD 1 <target> <image tokens> <acq 0 started 1 no calibration 2 refused>`; the image text is `id <hex4> map_rev <n> build <hex4|->
 /// expect <hex4> <n> <state>` (the host decoder `_image`).
-pub fn reload(r: Result<(&str, ImageLoaded, ReloadAcq), &str>) -> Action {
-    raw::rec("RELOAD", |o| match r {
+pub fn reload<'a>(
+    r: Result<(&'a str, ImageLoaded<'a>, ReloadAcq), &'a str>,
+) -> impl ReplyText + 'a {
+    raw::rec("RELOAD", move |o| match r {
         Err(why) => {
             o.w(0);
             o.text(why);

@@ -18,9 +18,9 @@ pub mod selfcal;
 pub mod shadow;
 
 #[cfg(test)]
-extern crate std;
+pub(crate) extern crate std;
 
-use crate::{Action, Line};
+use crate::{Line, ReplyText};
 use core::fmt::Write;
 
 /// A value or, when it is None, the fixed text `.1` (`-` for an absent field, `?` / `open` where a reply says so);
@@ -41,32 +41,29 @@ macro_rules! dash_fmt {
 }
 dash_fmt!(Display, LowerHex);
 
-/// A `Line` filled by `f` and ended with the line end `\r\n` (the formatters write no line end themselves); a write that
-/// does not fit leaves the line cut (`Line::is_cut`), as the handlers always did.
-pub(crate) fn line(f: impl FnOnce(&mut Line)) -> Action {
-    Action::reply_with(|out| {
+/// The reply written by `f` and ended with the line end `\r\n` (the formatters write no line end themselves); a write
+/// that does not fit leaves the line cut (`Line::is_cut`), as the handlers always did.
+pub(crate) fn line<'a>(f: impl FnOnce(&mut Line) + 'a) -> impl ReplyText + 'a {
+    move |out: &mut Line| {
         f(out);
         let _ = out.write_str("\r\n");
-    })
+    }
 }
 
-/// A `Line` filled by `f` with no line end added: the abort tail of a cut dump (the
+/// The reply written by `f` with no line end added: the abort tail of a cut dump (the
 /// dump's own line end comes first, `screen::abort_tail`).
-pub(crate) fn line_bare(f: impl FnOnce(&mut Line)) -> Action {
-    Action::reply_with(f)
+pub(crate) fn line_bare<'a>(f: impl FnOnce(&mut Line) + 'a) -> impl ReplyText + 'a {
+    f
 }
 
 /// Test helper: the reply's text; fails when the line was cut or is longer than `LINE_CAP`.
 #[cfg(test)]
-pub(crate) fn text(a: Action) -> std::string::String {
-    match a {
-        Action::Reply(l) => {
-            assert!(!l.is_cut(), "reply cut");
-            assert!(l.as_bytes().len() <= crate::LINE_CAP);
-            std::string::String::from_utf8(l.as_bytes().to_vec()).unwrap()
-        }
-        _ => panic!("not a reply"),
-    }
+pub(crate) fn text(r: impl ReplyText) -> std::string::String {
+    let mut l = Line::new();
+    l.say(r);
+    assert!(!l.is_cut(), "reply cut");
+    assert!(l.as_bytes().len() <= crate::LINE_CAP);
+    std::string::String::from_utf8(l.as_bytes().to_vec()).unwrap()
 }
 
 /// Five console replies byte-equal to the ones the unit answered (two recorded console logs of a restore; the log

@@ -1,21 +1,21 @@
 //! Paged shadow dumps: `SHADOWS?`, `SHADOWC?` (span pages), `SHADOWR?` (raw FFT input), `SHADOWF?` (FFT summary / columns).
 use super::{Dash, line};
-use crate::Action;
+use crate::ReplyText;
 use core::fmt::Write;
 
 /// One plot column of the span pages: lane A top / bottom, lane B top / bottom.
 pub type SpanCols = (i8, i8, i8, i8);
 
 /// `<label> -` (no finished run of the shown record), label `SHADOWS` / `SHADOWC` / `SHADOWR` / `SHADOWF`.
-pub fn none(label: &str) -> Action {
-    line(|out| {
+pub fn none(label: &str) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(out, "{label} -");
     })
 }
 
 /// `<label> gen <g> <page> <top>/<bottom>,<top>/<bottom> ..` (label `SHADOWS` / `SHADOWC`; 10 columns per page).
-pub fn spans(label: &str, gen: u32, page: u8, cols: &[SpanCols]) -> Action {
-    line(|out| {
+pub fn spans<'a>(label: &'a str, gen: u32, page: u8, cols: &'a [SpanCols]) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(out, "{} gen {} {}", label, gen, u32::from(page));
         for c in cols {
             let _ = write!(
@@ -31,8 +31,8 @@ pub fn spans(label: &str, gen: u32, page: u8, cols: &[SpanCols]) -> Action {
 }
 
 /// `SHADOWR gen <g> <page> <codes as 2 hex digits each>`.
-pub fn raw(gen: u32, page: u8, codes: &[i8]) -> Action {
-    line(|out| {
+pub fn raw(gen: u32, page: u8, codes: &[i8]) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(out, "SHADOWR gen {} {} ", gen, u32::from(page));
         for c in codes {
             let _ = write!(out, "{:02x}", *c as u8);
@@ -67,8 +67,8 @@ pub struct FftSummary {
     pub view: Option<FftView>,
 }
 
-pub fn fft_summary(f: &FftSummary) -> Action {
-    line(|out| {
+pub fn fft_summary(f: &FftSummary) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(
             out,
             "SHADOWF gen {} n {} src {} win {} peak {} {}",
@@ -108,8 +108,8 @@ pub fn fft_summary(f: &FftSummary) -> Action {
 }
 
 /// `SHADOWF <p> <30 power codes>` (columns 30p..30p+29).
-pub fn fft_columns(page: u8, cols: impl Iterator<Item = i16>) -> Action {
-    line(|out| {
+pub fn fft_columns<'a>(page: u8, cols: impl Iterator<Item = i16> + 'a) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(out, "SHADOWF {}", u32::from(page));
         for c in cols {
             let _ = write!(out, " {}", i32::from(c));

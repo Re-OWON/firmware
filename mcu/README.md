@@ -86,8 +86,9 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    statics of other crates are not scanned).
 6. The pure analysis modules (`measure`, `meas_stream`, `fft_mcu`, `interp`, `decode_uart`, `wave_math`, `chan_math`, `hold`) do not name `Bus`
    (script check 3).
-7. Console reply text is built in `console` (host-tested): the fw handlers return `console::Action` / `Line` values and
-   format nothing themselves.
+7. Console reply text is built in `console` (host-tested): a reply builder takes plain values and
+   returns a `ReplyText`, not written yet. `console_dispatch` owns the one `Line`; the fw handlers get it by reference,
+   write a builder's reply into it (`Line::say`) and format nothing themselves.
 8. No `<file>.rs:<line>` reference in a comment (script check 4).
 9. Placement by the `memory.x` module pattern, not by attribute: no `link_section` in `fpgamap`, `ui`, `scope-core`, `console`,
    `scpi`, `fw/src/pass`, `fw/src/console_cmd` (script check 6; see "Hot / cold flash placement"). `memory.x` has no `.text.slow.*`

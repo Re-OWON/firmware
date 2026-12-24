@@ -7,7 +7,7 @@ fn no_stat(out: &mut Line) {
     let _ = write!(out, "STAT test\r\n");
 }
 
-fn line(c: &mut Console, text: &[u8]) -> Action {
+fn line(c: &mut Console, text: &[u8]) -> Action<'static> {
     for &b in text {
         assert!(
             matches!(c.feed(b, &no_stat), Action::None),

@@ -36,7 +36,7 @@ fn no_stat(out: &mut Line) {
 }
 
 /// Feed one line (terminated by `end`) and return the action of its terminator; bytes before it must return None.
-fn line(c: &mut Console, text: &[u8], end: u8) -> Action {
+fn line(c: &mut Console, text: &[u8], end: u8) -> Action<'static> {
     for &b in text {
         assert!(
             matches!(c.feed(b, &no_stat), Action::None),
@@ -46,11 +46,19 @@ fn line(c: &mut Console, text: &[u8], end: u8) -> Action {
     c.feed(end, &no_stat)
 }
 
-fn reply_text(a: Action) -> Vec<u8> {
-    match a {
-        Action::Reply(l) => l.as_bytes().to_vec(),
-        _ => panic!("not a reply"),
+impl ReplyText for Action<'_> {
+    fn write(self, out: &mut Line) {
+        match self {
+            Action::Reply(l) => out.say(l),
+            _ => panic!("not a reply"),
+        }
     }
+}
+
+fn reply_text(r: impl ReplyText) -> Vec<u8> {
+    let mut l = Line::new();
+    l.say(r);
+    l.as_bytes().to_vec()
 }
 
 #[test]
@@ -1105,7 +1113,7 @@ trait ReplyStart {
     fn is_reply_starting(self, prefix: &[u8]) -> bool;
 }
 
-impl ReplyStart for Action {
+impl ReplyStart for Action<'_> {
     fn is_reply_starting(self, prefix: &[u8]) -> bool {
         matches!(self, Action::Reply(l) if l.as_bytes().starts_with(prefix))
     }
@@ -1612,7 +1620,7 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         build: None,
         kind: Some(fpgamap::regs::image_kind::PRODUCT),
     };
-    let text = |a: Action| reply_text(a);
+    use reply_text as text;
     assert!(
         text(shadow_readback_claim(&ro, &fpgamap::image::Loaded::NONE).err().unwrap())
             .starts_with(b"ERR")

@@ -70,12 +70,12 @@ macro_rules! grammar {
             not(feature = "debug-cmds"),
             expect(unused_variables, reason = "the rescue set has no NUMBER row")
         )]
-        pub(super) fn action(
+        pub(super) fn action<'a>(
             row: u8,
             $arg: &[u8],
             $n: u32,
-            $stat: &dyn Fn(&mut Line),
-            out: &mut Action,
+            $stat: &'a dyn Fn(&mut Line),
+            out: &mut Action<'a>,
         ) -> Option<()> {
             $($(#[$cfg])* const $name: u8 = RowNumber::$name as u8;)*
             *out = match row {
@@ -90,9 +90,9 @@ macro_rules! grammar {
 grammar! {
     arg, n, stat;
     // Device (rescue set)
-    ID: exact(b"ID?") => Action::reply_with(id_line),
+    ID: exact(b"ID?") => Action::Reply(Reply::Id),
     FLAG: exact(b"FLAG?") => Action::Device(DeviceCmd::Flag),
-    STAT: exact(b"STAT?") => Action::reply_with(|l| stat(l)),
+    STAT: exact(b"STAT?") => Action::Reply(Reply::Stat(stat)),
     BAT: exact(b"BAT?") => Action::Device(DeviceCmd::Battery),
     UP: exact(b"UP?") => Action::Device(DeviceCmd::Uptime),
     CRASH: exact(b"CRASH?") => Action::Device(DeviceCmd::Crash),
@@ -232,7 +232,7 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     KEY: rest(b"KEY ", b"ERR HOLD <1..10000 ms>") => match key_press(arg) {
         Ok(cmd) => Action::Keys(cmd),
-        Err(KeyError::Name) => reply_lit(lit!(b"ERR key name")),
+        Err(KeyError::Name) => Action::Reply(Reply::Text(lit!(b"ERR key name"))),
         Err(KeyError::Hold) => return None,
     },
     #[cfg(feature = "debug-cmds")]

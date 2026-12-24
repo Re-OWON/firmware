@@ -1,11 +1,11 @@
 //! Record replies: `RTAKE?`, `RDUMP?` (header, record / display pages) and their `ERR` lines.
 use super::line;
-use crate::Action;
+use crate::ReplyText;
 use core::fmt::{Display, Write};
 
 /// `ERR <cmd> <why>` (cmd `RTAKE` / `RDUMP`; why = the refusal text or the fw error).
-pub fn err(cmd: &str, why: &dyn Display) -> Action {
-    line(|out| {
+pub fn err<'a>(cmd: &'a str, why: &'a dyn Display) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(out, "ERR {cmd} {why}");
     })
 }
@@ -21,8 +21,13 @@ pub struct TakeLane {
 }
 
 /// `RTAKE depth <n> reps <n> us <us> [L1 ..] [L2 ..]`.
-pub fn rtake(depth: u32, reps: u8, max_us: u32, lanes: &[Option<TakeLane>; 2]) -> Action {
-    line(|out| {
+pub fn rtake<'a>(
+    depth: u32,
+    reps: u8,
+    max_us: u32,
+    lanes: &'a [Option<TakeLane>; 2],
+) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(out, "RTAKE depth {} reps {} us {}", depth, u32::from(reps), max_us);
         for (ch, l) in lanes.iter().enumerate() {
             if let Some(l) = l {
@@ -58,8 +63,8 @@ pub struct DumpHeader<'a> {
     pub disp_crc: u32,
 }
 
-pub fn dump_header(h: &DumpHeader) -> Action {
-    line(|out| {
+pub fn dump_header<'a>(h: &'a DumpHeader<'a>) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(
             out,
             "RDUMP L{} depth {} mode {} {} start {} len {} R n {} crc {:08x} D n {} crc {:08x}",
@@ -88,8 +93,8 @@ pub struct DumpWritten<'a> {
 }
 
 /// `RDUMP L<lane> W lo <lo> hi <hi> part <part>`.
-pub fn dump_written(w: &DumpWritten) -> Action {
-    line(|out| {
+pub fn dump_written<'a>(w: &'a DumpWritten<'a>) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(
             out,
             "RDUMP L{} W lo {} hi {} part {}",
@@ -102,8 +107,15 @@ pub fn dump_written(w: &DumpWritten) -> Action {
 }
 
 /// `RDUMP L<lane> R|D p <p> n <n> crc <crc> <codes as 2 hex digits each>` (lane 0-based, `display` = D).
-pub fn dump_page(lane: u8, display: bool, p: u16, n: usize, crc: u32, codes: &[i8]) -> Action {
-    line(|out| {
+pub fn dump_page(
+    lane: u8,
+    display: bool,
+    p: u16,
+    n: usize,
+    crc: u32,
+    codes: &[i8],
+) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(
             out,
             "RDUMP L{} {} p {} n {} crc {:08x} ",

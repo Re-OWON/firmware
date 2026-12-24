@@ -1,16 +1,16 @@
 //! SPI1 flash replies: `S1ID?`, `S1CRC?` (read-only probes of the on-board flash).
 use super::{line, raw};
-use crate::Action;
+use crate::{Line, ReplyText};
 use core::fmt::{Display, Write};
 
 /// `S1ID <JEDEC id as 6 hex digits>` as the record `%S1ID <id>`.
-pub fn s1id(id: u32) -> Action {
-    raw::words("S1ID", &[id])
+pub fn s1id(id: u32) -> impl ReplyText {
+    move |out: &mut Line| raw::put_words(out, "S1ID", &[id])
 }
 
 /// `S1CRC <CRC-32 as 8 hex digits>` as the record `%S1CRC <crc>`.
-pub fn s1crc(crc: u32) -> Action {
-    raw::words("S1CRC", &[crc])
+pub fn s1crc(crc: u32) -> impl ReplyText {
+    move |out: &mut Line| raw::put_words(out, "S1CRC", &[crc])
 }
 
 /// How an S1E / S1W SPI1 operation ended (fw spi1_flash::Spi1Error).
@@ -23,8 +23,8 @@ pub enum Spi1Result<'a> {
 }
 
 /// `<cmd> ok` | `<cmd> ERR bus busy ...` | `<cmd> ERR <error>` (cmd `S1E` / `S1W`).
-pub fn spi1_result(cmd: &str, r: Spi1Result) -> Action {
-    line(|out| {
+pub fn spi1_result<'a>(cmd: &'a str, r: Spi1Result<'a>) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = match r {
             Spi1Result::Ok => write!(out, "{cmd} ok"),
             Spi1Result::BusBusy(b) => write!(out, "{cmd} ERR {b}"),
@@ -46,8 +46,8 @@ pub enum LowBattery {
 
 /// `<prefix>ERR low battery <mV> mV < <floor>` or `<prefix>ERR battery unreadable` (prefix `` for ARM, `S1E `) as the record
 /// `%LOWBAT <prefix: text> <below 0|1> <mV> <floor>`.
-pub fn low_battery(prefix: &str, low: LowBattery) -> Action {
-    raw::rec("LOWBAT", |r| {
+pub fn low_battery(prefix: &str, low: LowBattery) -> impl ReplyText + '_ {
+    raw::rec("LOWBAT", move |r| {
         r.text(prefix); // first: a trailing blank of the last text field would be stripped with the line end
         match low {
             LowBattery::Below { mv, floor_mv } => r.ws(&[1, mv, floor_mv]),
@@ -71,8 +71,8 @@ pub enum Sread<'a> {
 }
 
 /// `SREAD s <sector> p <page> n <n> <hex> crc <crc>` or `ERR SREAD <why>`.
-pub fn sread(r: Sread) -> Action {
-    line(|out| {
+pub fn sread(r: Sread<'_>) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = match r {
             Sread::NoFlash => write!(out, "ERR SREAD no flash"),
             Sread::DriveBusy => write!(out, "ERR SREAD drive busy or off, try again"),
