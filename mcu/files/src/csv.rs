@@ -1,37 +1,9 @@
-//! Save -> File -> Wave csv: WAVE<n>.CSV in the drive root (stock file names wave1..8, stock app 0x08077224 +
-//! '1:/%s.csv' 0x080240D8; the manual prints 'weve'), text = fpgamap::csv of one read-out record of the source channel.
-//! Two paths, one text format (fpgamap::csv::Csv):
-//!  - whole record: depth K32 / K64 and the record held (RUN/STOP stopped or a finished Single, acquire::held) and taken:
-//!    every written sample of the source lane (32768 / 65536 rows, PEAK one row per pair; a cut deep / held roll
-//!    record its written part), streamed by fpgamap::csv::RecordExport (steps W below);
-//!  - display window: every other save (8K and below, RUN at any depth): <= WIN_MAX read-out points (steps 2-4).
-//! One step per main-loop pass (USB, keys and the watchdog are served in between):
-//!  1 request: header values from the running acquisition + the last measure step, CMD_TAKE (a hold with no record:
-//!    no take, 'No data' at once, fpgamap::window::take_record; whole record: the record window first);
-//!  W whole record: the take is held to the last row: READY (a record without its first samples:
-//!    the written part re-windowed, CMD_REWINDOW, READY); steps 3 / 3b with an upper bound of the
-//!    file length; step 4 formatting one cluster per pass (row cursor, <= 1000 pops); step 5; every
-//!    pass up to the last row first checks start::same_record (a changed record ends the save: 'No
-//!    data', the partial file removed, step R); every exit = one CMD_RELEASE;
-//!  2 READY polled once per pass (deadline Acq::ready_deadline_ms), then WIN_LEN pops of the source lane into SAMPLES,
-//!    release; a roll record keeps only the rows TAKE_LEN says are written, a held deep record cut by a
-//!    stop request only the rows TAKE_LEN / TAKE_START / TAKE_REF say are written (WindowRows::mask);
-//!  3 replace the file (fat replace_len: same cluster count = entry + chain reused, one directory write;
-//!    else a new chain first, so a full drive keeps the old export; FAT + root change -> msc UNIT ATTENTION);
-//!  3b a replaced file's old chain is freed in the next lend (metadata work split over passes);
-//!  4 one cluster per pass, formatted into the lent MSC block (fpgamap::csv::Csv::fill; whole record:
-//!    RecordExport::fill), then UNIT ATTENTION again (the host drops a view it read during the save).
-//!  5 whole record: the file cut to its real length, the clusters after it freed (fat shrink_file);
-//!  R early end with a file (record changed, lend deadline in steps 3b / 4 / 5, total-save deadline
-//!    fpgamap::csv::SAVE_DEADLINE_MS from the request at any step): the take released at once; the partly written file
-//!    (+ a replaced file's old chain) removed in the first granted lend, retried every pass; then the outcome.
-//! Steps 1, W, 2 are this file's read-in (FileSave in Source); 3 / 3b / 4 / 5 / R are the FileSave
-//! skeleton.
-//! HYPOTHESIS (to check on the device): the read-out record of a running acquisition = the screen window (docs/46 0x50-0x52,
-//! window.rs), popping one lane only and releasing is enough (phase.rs pops both lanes of 512 words).
-//! A whole-record take pops the source lane alone for the whole record (the other lane's FIFO full and stalled, as the
-//! shadow's per-lane measure reads), and K64 reads its 65536 samples through the 0xFFFF win_len row (docs/47 section 7.3: the fetch
-//! does not stop at the end of the window; take::record_window); the file = the record `RDUMP?` reads (first / last page, CRC).
+//! Save -> File -> Wave csv: WAVE<n>.CSV in the drive root (names wave1..8, kept compatible with
+//! the original firmware), text = fpgamap::csv of one read-out record of the source channel. Two
+//! paths, one text format (fpgamap::csv::Csv): whole record (depth K32 / K64, record held and
+//! taken: every written sample of the source lane, 32768 / 65536 rows, PEAK one per pair; a cut
+//! deep / held roll record its written part; streamed by fpgamap::csv::RecordExport) and display
+//! window (every other save: <= WIN_MAX read-out points). The steps follow the imports.
 
 use crate::{FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
 use fat::Sector;
@@ -40,6 +12,40 @@ use fpgamap::csv::{Csv, RecordExport};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::start::Setup;
 use fpgamap::{measure, Bus};
+
+// One step per main-loop pass (USB, keys and the watchdog are served in between):
+//  1 request: header values from the running acquisition + the last measure step, CMD_TAKE (a hold
+//     with no record: no take, 'No data' at once, fpgamap::window::take_record; whole record: the
+//     record window first);
+//  W whole record: the take is held to the last row: READY (a record without its first samples: the
+//     written part re-windowed, CMD_REWINDOW, READY); steps 3 / 3b with an upper bound of the file
+//     length; step 4 formatting one cluster per pass (row cursor, <= 1000 pops); step 5; every pass
+//     up to the last row first checks start::same_record (a changed record ends the save: 'No
+//     data', the partial file removed, step R); every exit = one CMD_RELEASE;
+//  2 READY polled once per pass (deadline Acq::ready_deadline_ms), then WIN_LEN pops of the source
+//     lane into SAMPLES, release; a roll record keeps only the rows TAKE_LEN says are written, a
+//     held deep record cut by a stop request only the rows TAKE_LEN / TAKE_START / TAKE_REF say are
+//     written (WindowRows::mask);
+//  3 replace the file (fat replace_len: same cluster count = entry + chain reused, one directory
+//     write; else a new chain first, so a full drive keeps the old export; FAT + root change -> msc
+//     UNIT ATTENTION);
+//  3b a replaced file's old chain is freed in the next lend (metadata work split over passes);
+//  4 one cluster per pass, formatted into the lent MSC block (fpgamap::csv::Csv::fill; whole
+//     record: RecordExport::fill), then UNIT ATTENTION again (the host drops a view it read during
+//     the save).
+//  5 whole record: the file cut to its real length, the clusters after it freed (fat shrink_file);
+//  R early end with a file (record changed, lend deadline in steps 3b / 4 / 5, total-save deadline
+//     fpgamap::csv::SAVE_DEADLINE_MS from the request at any step): the take released at once; the
+//     partly written file (+ a replaced file's old chain) removed in the first granted lend,
+//     retried every pass; then the outcome.
+// Steps 1, W, 2 are this file's read-in (FileSave in Source); 3 / 3b / 4 / 5 / R are the FileSave
+// skeleton.
+// HYPOTHESIS: the read-out record of a running acquisition = the screen window (window.rs); popping
+// one lane only and releasing is enough (phase.rs pops both lanes of 512 words).
+// A whole-record take pops the source lane alone for the whole record (the other lane's FIFO full
+// and stalled, as the shadow's per-lane measure reads), and K64 reads its 65536 samples through the
+// 0xFFFF win_len row (the fetch does not stop at the end of the window; take::record_window); the
+// file = the record `RDUMP?` reads (first / last page, CRC).
 
 const NAMES: [&str; 8] = numbered_names!("WAVE", "CSV");
 // READY deadline of the save: the setup's Acq::ready_deadline_ms (3 s + one record time, at most 60 s). The slowest
