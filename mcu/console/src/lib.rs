@@ -78,8 +78,9 @@ pub const HANG_MS: u32 = 25_000;
 /// Smallest `SHADOW SPREAD` value (us): shorter than the slowest non-compute step the loop pass limits would break.
 pub const SHADOW_SPREAD_MIN_US: u32 = 3_000;
 
-/// Room for a 256-byte SCPI program message (`SCPI <msg>`, 261 B) and `S1W <8 hex addr> <256 hex digits>` (269 B).
-/// Reduced to 288 to save RAM: the buffer lives in main's stack frame; S1W carries half a page per line.
+/// Room for the longest accepted line: `S1W <8 hex addr> <256 hex digits>` is 269 B (a 256-byte
+/// SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer lives in main's
+/// stack frame: S1W carries half a page per line.
 const LINE_MAX: usize = 288;
 
 /// Largest S1W payload (bytes per line, inside one 256-byte page).
@@ -92,8 +93,11 @@ const SCPI_PREFIX: &[u8] = b"SCPI ";
 pub enum Action<'a> {
     None,
     /// `ID?` -> `ID Re:OWON HDS307S <version>`
-    /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init` (mass storage
-    ///     blocks since start; SPI0 flash init result)
+    /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init
+    /// set .. seq .. w .. e .. ..`
+    ///     (mass storage blocks since start; SPI0 flash init result; settings store, table and
+    ///     session fields: the
+    ///     whole line in reply/device.rs `stat`)
     Reply(Reply<'a>),
     /// Device, power and generator commands (fw console_cmd/device.rs).
     Device(DeviceCmd),
@@ -122,7 +126,7 @@ pub enum Action<'a> {
 /// Device, power and generator commands (fw console_cmd/device.rs).
 pub enum DeviceCmd {
     /// `ARM` -> `ARMED` | `ERR low battery <mV> mV < 3500` | `ERR battery unreadable` | `ERR ...`: updata_flag = 1
-    ///     (the bootloader flashes 1:/Scope.upp at the next boot); refused below
+    ///     (the bootloader flashes 1:/REOWON.UPP at the next boot); refused below
     ///     app::low_battery::FLASH_MIN_READING_MV (reading with `BAT FORCE` applied; nothing written)
     /// `DISARM` -> `DISARMED` | `ERR ...` (never refused on the battery)
     Arm(bool),
@@ -147,7 +151,8 @@ pub enum DeviceCmd {
     ///     e.g. `UP ms 402417 reset pin+fwdgt`; `-` = no flag set (the bootloader may have cleared them before the
     ///     app). The kept boot cause is reported on every `UP?` (it does not turn into `-` after the first read; the
     ///     flags in hardware are cleared at boot, so the next reset shows only its own cause). The prefix `UP ms <n>`
-    ///     is unchanged; host parsers must not anchor at the line end (resetcause.rs). Then ` dbg <0|1>` (cleanup2):
+    ///     is unchanged; host parsers must not anchor at the line end (resetcause.rs). Then ` dbg
+    ///     <0|1>`:
     ///     1 = a debugger is attached (DHCSR C_DEBUGEN) or was used since power-on (DBGMCU_CR FWDGT_HOLD, reset only at
     ///     power-on), read live (fw fault.rs `debugger_seen`); `HANG` runs only at `dbg 0`. E.g. `UP ms 812 reset fwdgt dbg 0`
     Uptime,
@@ -162,7 +167,7 @@ pub enum DeviceCmd {
     ///     by zero reads `panic_already_borrowed`); line `?` = several panics of that function share
     ///     one call. `0xfffffff6` or `0xffffffe6` = an interrupt came in there.
     Crash,
-    /// `HANG` (debug set; #5 watchdog test, cleanup2) -> `HANG no kick <HANG_MS> ms` |
+    /// `HANG` (debug set; watchdog test) -> `HANG no kick <HANG_MS> ms` |
     ///     `ERR HANG debugger attached (C_DEBUGEN)` | `ERR HANG debugger used since power-on (FWDGT_HOLD)` |
     ///     `ERR mass storage transfer in progress`. Accepted: ~50 ms later (the reply goes out first) the main loop
     ///     writes a pending settings save, then spins `HANG_MS` without a watchdog reload (DWT cycle-counted; an
@@ -222,12 +227,14 @@ pub enum ProbeCmd {
     FpgaRead,
     /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> image_kind <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
     DmaRead,
-    /// `DSET <0|6..10>`: EXMC write data setup now (row `dset`, b7_mcu): 6..10 = that setting, 0 = the
+    /// `DSET <0|6..10>`: EXMC write data setup now (table row `dset`): 6..10 = that setting, 0 =
+    /// the
     /// boot init value again (10: 00005091/00000914); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).
     ///
     /// `DSET <0|6..10>` -> `DSET <d> bus <SNCTL0>/<SNWTCFG0>`
     WriteDset(u8),
-    /// `XR <n>` (1..=XR_MAX_READS): bus read test, n CPU reads alternating 0xBE / 0x06 (row `busread`)
+    /// `XR <n>` (1..=XR_MAX_READS): bus read test, n CPU reads alternating 0xBE / 0x06 (table row
+    /// `busread`)
     /// at the bus timing set now; reply `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]`
     /// (expected = the first read of each register).
     ///
@@ -248,26 +255,27 @@ pub enum LoopCmd {
     ///     FPGA reload, not binned; stack free = never-written bytes above the MPU guard; ... `ep0 zlp <n> setup <n>
     ///     out <n>` = USBD interrupt EP0 counters since boot: status ZLPs acked in the interrupt, SETUPs, OUT packets
     ///     without the SETUP flag and count != 0; usbd Ep0Counters; `over5ms <n>` = passes of 5000 us or more since
-    ///     the start / LOOP CLEAR (app LoopStat::over5ms; DONE-4: over5ms / n <= 1 %); `ev <u>/<o>` = FPGA events 0x0F error bits
+    ///     the start / LOOP CLEAR (app LoopStat::over5ms; the loop-time gate is over5ms / n <= 1
+    ///     %); `ev <u>/<o>` = FPGA events 0x0F error bits
     ///     counted since boot (LOOP CLEAR keeps them): <u> FIFO underrun, <o> stream overrun; each
     ///     up to 99999; fpgamap::events, v3 image only; then ` by <h>:<n> ...` = the underrun sightings by read-out
     ///     holder at the poll (scr csv shot ref shd shl con scan dec, none = nobody held; nonzero only, `by -` = none
     ///     seen; each up to 99; holders that coexist each count))
     LoopStat,
     /// `LOOP BINS?` -> `BINS <12 x n>` (pass counts below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms, rest;
-    ///     160-byte reply line: split from LOOP?)
+    ///     a line of its own, split from LOOP? to stay within LINE_CAP)
     LoopBins,
     /// `LOOP STEPS?`: slowest shadow poll per step tag (shadow.rs step_tag), for the per-pass time budget
     ///
     /// `LOOP STEPS?` -> `STEPS <20 x us>` (slowest shadow poll per step tag, fw shadow.rs step_tag; 18 = deferred FFT
     ///     compute, 19 = trace span upload); LOOP NS? -> `NS <20 x n>` (passes per tag since LOOP CLEAR; split from
-    ///     LOOP STEPS?, whose worst case 451 B exceeds the 320-byte line)
+    ///     LOOP STEPS?, whose worst case 451 B exceeds LINE_CAP)
     LoopSteps,
     /// `LOOP NS?`: shadow passes per step tag since LOOP CLEAR (split from LOOP STEPS?: 20 + 20 u32 = 451 B > LINE_CAP)
     LoopNs,
     /// `LOOP SUMS?` -> `SUMS <20 x ms> | rd <ms> cons <ms>` (shadow step time summed per step tag since LOOP CLEAR;
     ///     rd / cons = Measure pops: FIFO read time vs Levels/Timing consumer time; split from LOOP STEPS? for the
-    ///     320-byte line)
+    ///     LINE_CAP)
     LoopSums,
     /// `LOOP STAGES?` -> `STAGES <name> <us>/<n> ...` (host text; raw record `%STAGES <us> <n>` per stage): the main-loop
     ///     pass split by stage (fw main.rs `main_pass`, app::diag::Stage order: power keys timed meas events tasks upoll
@@ -408,7 +416,8 @@ pub enum KeyCmd {
     Fft(bool),
     /// `FFT?`: main replies with `fft_query_reply` of the current FFT settings, sample rate and peak.
     FftQuery,
-    /// `FFT 1 <RECT|HANN|FLAT> <src 1|2|3=Math> <size code 0..3 = 8192 >> code, 4 = 16K> <zoom
+    /// `FFT 1 <RECT|HANN|FLAT> <src 1|2|3=Math|4=CH1+CH2> <size code 0..3 = 8192 >> code, 4 = 16K>
+    /// <zoom
     /// 0..3> <start 0..8191> <N|A|M> <avg k 0..7> <linear 0|1> <marker 0|1> <ref 0..4095> <gain
     /// 0..131071>`: FFT view on with these settings (every fpgamap::fft::Fft field; the FFT view
     /// tests).
@@ -677,9 +686,11 @@ pub enum ScpiCmd {
     Line,
 }
 
-/// Reply line capacity incl. "\r\n". 336: the LOOP? worst case (every field u32::MAX, with the 'ev'
-/// field) is 327 B; a larger Line pushes pass_menu_act and others over the 1024 B stack-frame gate
-/// of the build checks. MEAS? worst case 128 B. Worst cases: tests.rs `replies_fit_a_line`.
+/// Reply line capacity incl. "\r\n", the one place that states it. The longest reply is `LOOP?`
+/// with every field at its
+/// maximum and the `ev` field: 327 B (tests.rs `replies_fit_a_line`); a larger `Line` pushes the
+/// stack frames of its users over the 1 KB frame gate of the build checks. A longer reply is
+/// split into several queries.
 pub const LINE_CAP: usize = 336;
 
 /// RDUMP? page size (codes) and the last page of the deepest record (64K single, deep-depth).
@@ -710,8 +721,7 @@ pub const CUT_TAIL: &[u8] = b"~\r\n";
 
 /// One reply line (fixed capacity, no allocation). Content up to LINE_CAP; a write past it ends the
 /// line with CUT_TAIL (over the last content bytes if needed) and every later write is refused. The
-/// array stays LINE_CAP: a 323 B array grew the main loop by 1.7 KB of Line moves (fast-flash
-/// budget, stack-frame gate).
+/// array is LINE_CAP bytes: its size is the stack frame of every function that holds a `Line`.
 pub struct Line {
     /// Written up to `len` (no zero-fill: a reply line is built per command, its unwritten tail is never read).
     bytes: [core::mem::MaybeUninit<u8>; LINE_CAP],
@@ -920,7 +930,9 @@ pub enum ShotTarget {
     Flash,
 }
 
-/// Most reads per `XR` command (~0.15 us per read: well inside one pass; the host sends 4 for 10^6).
+/// Most reads per `XR` command: 250000 reads at ~0.15 us take ~37.5 ms, longer than one main-loop
+/// pass (the host sends
+/// 4 commands for 10^6 reads).
 pub const XR_MAX_READS: u32 = 250_000;
 
 #[cfg(all(test, feature = "debug-cmds"))]

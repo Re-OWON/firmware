@@ -10,7 +10,8 @@ pub fn err<'a>(cmd: &'a str, why: &'a dyn Display) -> impl ReplyText + 'a {
     })
 }
 
-/// One lane of an `RTAKE?` result: the take statistics and whether it equals the first take.
+/// One lane of an `RTAKE?` result: the take statistics and `same`, the number of takes that equal
+/// the first take.
 pub struct TakeLane {
     pub n: u32,
     pub crc: u32,

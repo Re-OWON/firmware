@@ -380,7 +380,7 @@ pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
     it.end().then_some(SelfcalCmd::SelfCalSet { ch, range, end, code })
 }
 
-/// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math (prep) / 4 CH1+CH2
+/// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math / 4 CH1+CH2
 /// (CH1 takes the first turn), size code 0..4 (4 = 16K), zoom, start bin 0..8191, mode N / A / M, avg_k, linear, marker, ref_code, gain.
 #[inline(never)]
 pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {

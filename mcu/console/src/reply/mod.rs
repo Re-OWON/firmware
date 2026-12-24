@@ -1,7 +1,9 @@
 //! Console replies as formatters over plain values: the fw handlers in `fw/src/console_cmd/` read the
 //! hardware / app state and hand plain values to these functions; the text is pinned by the host tests in each file
 //! (exact bytes copied from the pre-change fw format strings, worst case <= `LINE_CAP`).
-//! One file per command domain.
+//! One file per command domain of the table in lib.rs; the generator replies have no file of their
+//! own: `GEN?`,
+//! `GEN MOD` and `GEN TRIM` are in device.rs, `GEN` and `GENUI?` in keys.rs.
 pub mod bus;
 pub mod device;
 pub mod fields;

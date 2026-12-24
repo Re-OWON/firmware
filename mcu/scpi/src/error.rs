@@ -41,6 +41,11 @@ impl Error {
         self.1
     }
 
+    /// A command error (-199..=-100): IEEE 488.2 6.1.6.1.3 skips the rest of the message after one.
+    pub const fn is_command_error(&self) -> bool {
+        self.0 >= -199 && self.0 <= -100
+    }
+
     /// ESR bit of the error class (0 for 'No error' and device-specific positive codes).
     pub const fn esr_bit(&self) -> u8 {
         match self.0 {

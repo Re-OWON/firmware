@@ -5,7 +5,7 @@ use crate::ReplyText;
 use core::fmt::Write;
 
 /// One slot of `REF?` as printed: (source 0 = CH1 / 1 = CH2, range, tb, probe, crc of the slot's words); the files
-/// crate's `refs::SlotInfo` mapped by the fw (fw `file_reply`).
+/// crate's `refs::SlotInfo` mapped by the `filereply` crate.
 pub type SlotFields = (u8, u8, u8, u8, u32);
 
 /// One slot of `REF?`: what its cluster holds.

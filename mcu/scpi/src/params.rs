@@ -169,22 +169,18 @@ impl<'a> Param<'a> {
 #[derive(Clone, Copy)]
 pub struct Params<'a> {
     rest: &'a [u8],
-    count: usize,
-    taken: usize,
 }
 
 impl<'a> Params<'a> {
     /// Checks the syntax of the whole list (whitespace around items and commas allowed).
     pub fn parse(text: &'a [u8]) -> Result<Self, Error> {
-        let text = trim_start(text);
-        let mut count = 0;
+        let text = text.trim_ascii_start();
         let mut rest = text;
         while !rest.is_empty() {
             let (_, _, after) = item(rest)?;
-            count += 1;
             rest = after;
         }
-        Ok(Params { rest: text, count, taken: 0 })
+        Ok(Params { rest: text })
     }
 
     /// Next item, or None at the end of the list.
@@ -204,7 +200,6 @@ impl<'a> Params<'a> {
         let (p, used, after) = item(self.rest).ok()?;
         let text = core::str::from_utf8(&self.rest[..used]).unwrap_or("");
         self.rest = after;
-        self.taken += 1;
         Some((p, text))
     }
 
@@ -300,24 +295,22 @@ impl<'a> Params<'a> {
     /// -224 otherwise. Numbers with a suffix match by their text too (values like `4K`, `10X`);
     /// strings/blocks = -104.
     pub fn choice(&mut self, choices: &[&str]) -> Result<usize, Error> {
-        let (p, text) = self.next_with_text().ok_or(Error::MISSING_PARAMETER)?;
-        if matches!(p, Param::Str { .. } | Param::Block(_)) {
-            return Err(Error::DATA_TYPE);
-        }
-        choices.iter().position(|c| keyword_matches(c, text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
+        self.pick(choices, keyword_matches)
     }
 
     /// As `choice`, but whole words only (case-insensitive, no short form): for value tables whose words are not SCPI
     /// keywords ('2.4V' would have the short form '2').
     pub fn choice_exact(&mut self, choices: &[&str]) -> Result<usize, Error> {
+        self.pick(choices, str::eq_ignore_ascii_case)
+    }
+
+    /// The item of `choice` / `choice_exact`; `same(choice, item text)` is their one difference.
+    fn pick(&mut self, choices: &[&str], same: fn(&str, &str) -> bool) -> Result<usize, Error> {
         let (p, text) = self.next_with_text().ok_or(Error::MISSING_PARAMETER)?;
         if matches!(p, Param::Str { .. } | Param::Block(_)) {
             return Err(Error::DATA_TYPE);
         }
-        choices
-            .iter()
-            .position(|c| c.eq_ignore_ascii_case(text))
-            .ok_or(Error::ILLEGAL_PARAMETER_VALUE)
+        choices.iter().position(|c| same(c, text)).ok_or(Error::ILLEGAL_PARAMETER_VALUE)
     }
 
     /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding = true).
@@ -336,7 +329,8 @@ impl<'a> Params<'a> {
         }
     }
 
-    /// Required block item; -104 for another type.
+    /// Required block item; -104 for another type. Test helper (the product reads `next_param`).
+    #[cfg(test)]
     pub fn block(&mut self) -> Result<&'a [u8], Error> {
         match self.required()? {
             Param::Block(b) => Ok(b),
@@ -346,7 +340,7 @@ impl<'a> Params<'a> {
 
     /// Handlers call this after taking their items and before acting: items left over = -108.
     pub fn done(&self) -> Result<(), Error> {
-        if self.taken < self.count { Err(Error::PARAMETER_NOT_ALLOWED) } else { Ok(()) }
+        if self.rest.is_empty() { Ok(()) } else { Err(Error::PARAMETER_NOT_ALLOWED) }
     }
 }
 
@@ -372,11 +366,6 @@ pub fn definite_block_len(s: &[u8]) -> Option<usize> {
     (total <= s.len()).then_some(total)
 }
 
-pub(crate) fn trim_start(s: &[u8]) -> &[u8] {
-    let start = s.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(s.len());
-    &s[start..]
-}
-
 /// Parses one item at the start of `s` (no leading whitespace) and the separator after it.
 /// Returns the item, its length in `s`, and the text after the ',' (leading whitespace removed), or an empty slice
 /// at the end.
@@ -394,11 +383,11 @@ fn item(s: &[u8]) -> Result<(Param<'_>, usize, &[u8]), Error> {
         }
         _ => return Err(Error::SYNTAX),
     };
-    let after = trim_start(&s[used..]);
+    let after = s[used..].trim_ascii_start();
     match after.split_first() {
         None => Ok((p, used, after)),
         Some((b',', more)) => {
-            let more = trim_start(more);
+            let more = more.trim_ascii_start();
             // "1," and "1,,2": an empty item is a syntax error.
             if more.is_empty() || more[0] == b',' {
                 return Err(Error::SYNTAX);

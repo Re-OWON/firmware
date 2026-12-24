@@ -196,7 +196,9 @@ pub fn dmm_ui(hold: bool, note: &str) -> impl ReplyText + '_ {
     })
 }
 
-/// `UP ms <n> reset <cause>` (cause: RCU_RSTSCK word, `resetcause::write_cause`).
+/// `UP ms <n> reset <cause> dbg <0|1>` (cause: RCU_RSTSCK word, `resetcause::write_cause`; dbg 1 =
+/// a debugger is or was
+/// attached).
 pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> impl ReplyText {
     line(move |out| {
         let _ = write!(out, "UP ms {ms} reset ");

@@ -7,8 +7,9 @@
 //! set, lowercase, no leading zeros: u32::MAX = `-1`); the host knows each field's type and masks
 //! unsigned ones back. A string token (`Rec::tok`, names without spaces) is ` ` + the bytes; a text
 //! field (`Rec::text`, may hold spaces) is its byte length as a word token, then ` ` + the bytes.
-//! The host turns the record back into the reply text (the host decoder, called by the unit
-//! scripts' `Cdc.ask`), so the unit scripts read text lines. The field layout of each tag is in the
+//! The host turns the record back into the reply text (the host decoder
+//! toolchain/unit/rawrec, called by the unit scripts' `Cdc.ask`), so the unit scripts read text
+//! lines. The field layout of each tag is in the
 //! doc of the function that writes it (console reply::selfcal / loop_stat). A record cut at
 //! LINE_CAP ends with the `~` cut tail like every reply; the host drops the partial token.
 use super::line;

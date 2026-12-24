@@ -8,7 +8,8 @@ pub struct LoopStatus<'a> {
     pub count: u32,
     /// p99 upper bound in us (`LoopStat::percentile_bound_us(990)`); None = the open last bin.
     pub p99_us: Option<u32>,
-    /// Passes of 5000 us or more since the start / LOOP CLEAR (`LoopStat::over5ms`); the DONE-4 gate is over5ms / count <= 1 %.
+    /// Passes of 5000 us or more since the start / LOOP CLEAR (`LoopStat::over5ms`); the loop-time
+    /// gate is over5ms / count <= 1 %.
     pub over5ms: u32,
     pub max_us: u32,
     pub exempt: u32,

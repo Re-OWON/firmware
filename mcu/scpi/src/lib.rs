@@ -1,9 +1,11 @@
 //! SCPI / IEEE 488.2 command engine of the HDS307S app; `no_std`, no allocation.
 //! Transport-independent: a transport (USBTMC, debug console) hands in one program message and gets
 //! the response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`;
-//! grammar, responses, parameters and errors are described there), `Device` (the IEEE 488.2 common
-//! commands the app implements), `Node` tables (the command tree, defined by the app in
-//! `app/src/scpi_tree/`), `Params` / `Param`, `Error` / `ErrorQueue`. No device access of its own.
+//! grammar, responses, parameters and errors are described there), `ScpiSession` (the engine
+//! plus the transport that owns a suspended message), `Device` (the instrument the command tree
+//! runs on; its IEEE 488.2 common commands are the trait `Common`), `Node` tables (the command
+//! tree, defined by the app in `app/src/scpi_tree/`), `Params` / `Param`, `Error` / `ErrorQueue`.
+//! No device access of its own.
 //! The command set follows the SCPI reference of the original firmware.
 //! Host tests (cwd `mcu/`): `cargo test -p scpi --target x86_64-unknown-linux-gnu`.
 #![no_std]
@@ -49,7 +51,18 @@ pub struct Full;
 /// What a handler gets besides the device: its parameters and the error queue (`:SYSTem:ERRor?`).
 pub struct Call<'a> {
     pub params: Params<'a>,
-    pub errors: &'a mut ErrorQueue,
+    pub errors: ErrorPop<'a>,
+}
+
+/// The pop-only view of the error queue a handler gets: errors enter through `Scpi::push_error`,
+/// which also sets the ESR bit of their class.
+pub struct ErrorPop<'a>(&'a mut ErrorQueue);
+
+impl ErrorPop<'_> {
+    /// Oldest error, or 'No error'.
+    pub fn pop(&mut self) -> Error {
+        self.0.pop()
+    }
 }
 
 /// Handler of a command (set) form. Take every parameter (or call `params.done()`) before changing the device:
@@ -126,7 +139,7 @@ pub struct Scpi<D: Device> {
     tree: &'static [Node<D>],
     /// The unit a handler suspended at (`Error::SUSPEND`); the transport keeps the message and the partial response.
     resume: Option<ResumeAt<D>>,
-    pub errors: ErrorQueue,
+    pub(crate) errors: ErrorQueue,
     esr: u8,
     ese: u8,
     sre: u8,
@@ -283,7 +296,7 @@ impl<D: Device> Scpi<D> {
         }
     }
 
-    // Cold (setting change / SCPI / test path): own section, kept out of the fast-flash region (see fw/memory.x).
+    // Cold (setting change / SCPI / test path): compiled for size (`optimize(size)` below).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size (its z callees in app shrink with it: net -222 B)
     fn run(
         &mut self,
@@ -306,7 +319,7 @@ impl<D: Device> Scpi<D> {
         let mut skip_to_terminator = false;
         loop {
             let (unit, next, terminator) = split_unit(rest);
-            let unit = params::trim_start(unit);
+            let unit = unit.trim_ascii_start();
             if !unit.is_empty() && !skip_to_terminator {
                 // a suspending handler that wrote nothing re-runs as if it came first; one that wrote part of its
                 // reply (the transport sends it meanwhile) continues it without a second ';'
@@ -325,7 +338,7 @@ impl<D: Device> Scpi<D> {
                     Err(UnitError::Scpi(e)) => {
                         self.push_error(e);
                         // IEEE 488.2 6.1.6.1.3: after a command error the rest of the message is not executed.
-                        if e.code() >= -199 && e.code() <= -100 {
+                        if e.is_command_error() {
                             skip_to_terminator = true;
                         }
                     }
@@ -405,7 +418,7 @@ impl<D: Device> Scpi<D> {
             if query { Some(node.query.ok_or(Error::UNDEFINED_HEADER)?) } else { None };
         // SCPI-99 6.2.4: the next relative header starts here, whatever the handler returns.
         *base = parent_list;
-        let mut call = Call { params, errors: &mut self.errors };
+        let mut call = Call { params, errors: ErrorPop(&mut self.errors) };
         if let Some(handler) = handler_query {
             responses.begin();
             let r = handler(device, &mut call, responses);
