@@ -1,6 +1,6 @@
 //! Main-loop pass of the files owner.
 use crate::pass::keys::{log_mode, log_note};
-use crate::pass::notes::{file_result_note, note_expire, shot_advance};
+use crate::pass::notes::{file_result_note, note_expire, note_show, shot_advance};
 use crate::pass::state::{AcqState, app_view, FileState, Pending, Store, Time, UiState, UsbState};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
@@ -19,6 +19,9 @@ pub(crate) fn pass_files(
     ms: u32,
 ) {
     files.saver.note(acq.app.saved_state(), acq.app.gen_settings(), ms);
+    if usb.disk.take_host_write() {
+        acq.app.drive_changed(); // a copied ARB<n>.CSV: the Type keys step from the shown slot again, also while idle
+    }
     let in_mask = acq.shadow.hold().mode() == fpgamap::hold::HoldMode::Mask;
     let band_shown = files.ref_io.shown().band() != ui::refs::Band::None;
     let idle = !acq.acquire.arb_link().pending()
@@ -39,6 +42,24 @@ pub(crate) fn pass_files(
     note_expire(&mut ui.note, ms); // a timed note line goes after its 3 s / 5 s
 }
 
+/// The note of a finished Save Setting: "Saved to S<n>" only when the saver wrote the slot, else the write error
+/// (the setting is not on the drive; the item box's "Saving" goes either way).
+#[inline(never)]
+fn setting_put_end(ui: &mut UiState, files: &mut FileState, ms: u32) {
+    let Some((slot, written)) = files.saver.take_put_end() else {
+        return;
+    };
+    ui.menu.clear_note(ui::menu::Act::SaveSetting);
+    note_show(&mut ui.note, |n| {
+        if written {
+            n.setting_saved(ms, slot);
+        } else {
+            n.file_result(ms, "Error", "");
+        }
+    });
+    ui.redraw.request();
+}
+
 /// The cold body of `pass_files` (the placement rule: mcu/fw/memory.x header). Same work as the pass before the split,
 /// less the settings note and the two per-pass tails that stay in the hot part.
 #[inline(never)]
@@ -55,9 +76,6 @@ fn files_body(
     ms: u32,
 ) {
     arb_requests(fpga, time, store, acq, ui, usb, files, ms);
-    if usb.disk.take_host_write() {
-        acq.app.drive_changed(); // a copied ARB<n>.CSV: the Type keys step from the shown slot again
-    }
     let mut kick = time.kick();
     let clock = time.clock;
     if files.ref_io.save_waiting() {
@@ -91,6 +109,7 @@ fn files_body(
         }
     }
     files.saver.poll(ms, false, &mut store.drive(&mut kick, &mut usb.disk));
+    setting_put_end(ui, files, ms);
     // passes of a running screenshot / CSV file save = in the LOOP? exception set 'save' (the settings saver
     // is counted by its write/error counters above)
     if crate::task::list(acq.app.selfcal(), files, &usb.disk).exempt() {

@@ -97,6 +97,8 @@ pub struct Saver {
     written_at: Option<u32>,
     /// msc::Disk::blocks_written as last seen: a host write restarts the debounce.
     host_blocks: u32,
+    /// How the last Save Setting (slot, written) ended in `poll`, until the pass takes it (`take_put_end`).
+    put_end: Option<(usize, bool)>,
     pub opened: Opened,
     pub writes: u32,
     pub errors: u32,
@@ -114,6 +116,7 @@ impl Saver {
             hold: false,
             written_at: None,
             host_blocks: 0,
+            put_end: None,
             opened: Opened::NoStore,
             writes: 0,
             errors: 0,
@@ -188,6 +191,12 @@ impl Saver {
         true
     }
 
+    /// The end of a Save Setting since the last call: (slot, true = on the drive, false = the write failed and the
+    /// setting is not on the drive); None = no Save Setting ended.
+    pub fn take_put_end(&mut self) -> Option<(usize, bool)> {
+        self.put_end.take()
+    }
+
     /// Recall Setting: slot i from the drive (a slot change not written yet wins). Err = why not (`LoadError::note`).
     pub fn load_slot(&mut self, i: usize, drive: &mut Drive) -> Result<Option<State>, LoadError> {
         match self.pending {
@@ -240,7 +249,11 @@ impl Saver {
             }
         }
         let (saved, op) = (&self.saved, &self.pending);
+        let put_slot = if let SlotOp::Put(i, _) = op { Some(*i) } else { None };
         let r = drive.lend(|d, buf| store.save(d, buf, &default_menu(), saved, op)).ok();
+        if let (Some(i), Some(done)) = (put_slot, r.as_ref().map(|r| r.is_ok())) {
+            self.put_end = Some((i, done));
+        }
         match r {
             None => {} // MSC transfer in progress: next pass
             Some(Ok(wrote)) => {

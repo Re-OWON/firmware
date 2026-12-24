@@ -52,7 +52,7 @@ mod parse;
 mod tx;
 
 pub use args::{BusWriteTest, GenArgs, GenModCmd, XwMode, GEN_FILE_BASE, XW_MAX_FRAMES};
-pub use gate::{holds_pass, image_refusal, readback_claim, screenshot_busy, screenshot_refused};
+pub use gate::{holds_pass, image_refusal, readback_claim, screenshot_busy, screenshot_refused, shadow_readback_claim};
 pub use parse::reply_lit;
 pub use tx::{ScpiReply, TxQueue};
 use args::*;
