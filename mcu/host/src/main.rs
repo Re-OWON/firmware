@@ -46,7 +46,7 @@ struct Opt {
     run: fn(&[String]) -> i32,
 }
 
-/// A run that takes one output directory.
+/// A run that takes one output directory: `fn(&Path) -> Result<(), String>`; the error text goes to stderr, exit 1.
 macro_rules! dir_opt {
     ($flag:expr, $help:expr, $f:path) => {
         Opt {
@@ -54,9 +54,12 @@ macro_rules! dir_opt {
             help: $help,
             operands: "<out_dir>",
             required: 1,
-            run: |a| {
-                $f(Path::new(&a[0]));
-                0
+            run: |a| match $f(Path::new(&a[0])) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("uirender: {e}");
+                    1
+                }
             },
         }
     };
