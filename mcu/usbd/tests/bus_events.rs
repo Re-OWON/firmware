@@ -55,7 +55,7 @@ fn suspend_then_resume_before_one_poll_ends_live() {
     assert_live(&mut fw);
 }
 
-/// The interrupt entry was late (or, in the rescue, called from the loop): one entry finds both flags.
+/// The interrupt entry was late (the rescue calls it from its loop): one entry finds both flags.
 #[test]
 fn suspend_and_reset_in_one_interrupt_entry_end_live() {
     let mut fw = boot();

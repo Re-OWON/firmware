@@ -25,7 +25,7 @@ pub mod fw;
 use std::sync::Mutex;
 
 use usbd::registers::*;
-use usbd::{Hardware, Peripheral};
+use usbd::{Hardware, Peripheral, RegisterModel};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SetupWhileRxPending {
@@ -390,6 +390,8 @@ impl Hardware for UsbdModel {
 
     fn startup_delay(&self) {}
 }
+
+impl RegisterModel for UsbdModel {}
 
 /// A peripheral that lives for the whole test (the fw keeps it in a static).
 pub fn leaked_peripheral(variant: Variant) -> &'static Peripheral<UsbdModel> {

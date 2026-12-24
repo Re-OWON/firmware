@@ -58,7 +58,7 @@ impl<H: Hardware> UsbBus<H> {
     /// Clock on and the bus allocator for usb-device.
     #[inline(never)]
     pub fn new(peripheral: &'static Peripheral<H>) -> UsbBusAllocator<Self> {
-        peripheral.hardware().enable_clock();
+        peripheral.hardware.enable_clock();
         UsbBusAllocator::new(UsbBus {
             peripheral,
             endpoints: [Endpoint::default(); ENDPOINT_COUNT],
@@ -67,7 +67,7 @@ impl<H: Hardware> UsbBus<H> {
     }
 
     fn hw(&self) -> &H {
-        self.peripheral.hardware()
+        &self.peripheral.hardware
     }
 
     fn epr(&self, index: usize) -> u16 {
@@ -217,9 +217,10 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         });
     }
 
-    /// Events from the interrupt entry's latches only (no register access): bus events first, suspend last (a
-    /// latched suspend is the newest of them, see `Peripheral::on_interrupt`), then endpoint data. OUT/SETUP bits stay set until `read()` consumes the packet
-    /// (as CTR_RX did in stm32-usbd); IN-complete bits are reported once.
+    /// Events from the interrupt entry's latches only (no register access): bus events first, suspend
+    /// last (a latched suspend is the newest of them, see `Peripheral::on_interrupt`), then endpoint
+    /// data. OUT/SETUP bits stay set until `read()` consumes the packet (as CTR_RX did in
+    /// stm32-usbd); IN-complete bits are reported once.
     fn poll(&self) -> PollResult {
         let latches = &self.peripheral.latches;
         let events = latches.events.load(Relaxed);

@@ -24,13 +24,14 @@
 //! half-word per 32-bit word = stm32-usbd `MemoryAccess::Word16x1`; 8 endpoint registers). Derived from stm32-usbd
 //! 0.8.0, kept as our own crate.
 //!
-//! Register and packet-RAM access goes through the [`Hardware`] trait: [`Mmio`] on the chip, a hardware model in the
+//! Register and packet-RAM access goes through the [`Hardware`] trait: [`ChipHardware`] on the chip, a hardware model in the
 //! host tests (`tests/`). [`Peripheral`] is the one static object per USBD block, shared by the interrupt entry and
 //! the [`UsbBus`] (`usb-device` side).
 
 #![no_std]
 
 mod bus;
+mod mmio;
 pub mod registers;
 mod toggle;
 
@@ -44,6 +45,9 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32};
 use registers::*;
 
 pub use bus::UsbBus;
+/// The registers of this chip as `H`. A program only names the type: `Peripheral::on_chip` builds it
+/// and nothing hands it out again, so no address comes from outside this crate.
+pub type ChipHardware = mmio::Mmio;
 pub use toggle::ToggleReset;
 
 /// Register and packet-RAM access of one USBD block.
@@ -60,54 +64,11 @@ pub trait Hardware: Sync {
     fn startup_delay(&self);
 }
 
+/// A register model of the host tests: the one kind of [`Hardware`] a [`Peripheral`] hands out.
+pub trait RegisterModel: Hardware {}
+
 /// Packet RAM size in bytes (USB-local address space).
 pub const PACKET_RAM_SIZE: usize = 512;
-
-/// The USBD block in the GD32F303 memory map. Clock bring-up and the start-up delay are chip-glue functions of the fw.
-pub struct Mmio {
-    enable_clock: fn(),
-    startup_delay: fn(),
-}
-
-impl Mmio {
-    /// USBD register block and packet RAM (GD32F30x manual memory map).
-    pub const REGISTERS: usize = 0x4000_5C00;
-    pub const PACKET_RAM: usize = 0x4000_6000;
-
-    pub const fn new(enable_clock: fn(), startup_delay: fn()) -> Self {
-        Mmio { enable_clock, startup_delay }
-    }
-}
-
-impl Hardware for Mmio {
-    fn read_register(&self, offset: usize) -> u16 {
-        // SAFETY: a USBD register address of this chip; volatile 32-bit access as the block requires.
-        unsafe { ((Self::REGISTERS + offset) as *const u32).read_volatile() as u16 }
-    }
-
-    fn write_register(&self, offset: usize, value: u16) {
-        // SAFETY: as read_register.
-        unsafe { ((Self::REGISTERS + offset) as *mut u32).write_volatile(u32::from(value)) }
-    }
-
-    fn read_packet_ram(&self, address: usize) -> u16 {
-        // SAFETY: Word16x1: the half-word at local address a sits at CPU address PACKET_RAM + 2 * a.
-        unsafe { ((Self::PACKET_RAM + 2 * address) as *const u16).read_volatile() }
-    }
-
-    fn write_packet_ram(&self, address: usize, value: u16) {
-        // SAFETY: as read_packet_ram.
-        unsafe { ((Self::PACKET_RAM + 2 * address) as *mut u16).write_volatile(value) }
-    }
-
-    fn enable_clock(&self) {
-        (self.enable_clock)();
-    }
-
-    fn startup_delay(&self) {
-        (self.startup_delay)();
-    }
-}
 
 /// Transfer and bus events captured by the interrupt entry, consumed by the bus (`poll()`, `read()`, `reset()`).
 /// Endpoint masks: bit n = endpoint n.
@@ -155,6 +116,13 @@ pub struct Peripheral<H> {
     counters: Counters,
 }
 
+impl Peripheral<ChipHardware> {
+    /// The USBD block of this chip; the clock bring-up and the start-up delay are the program's.
+    pub const fn on_chip(enable_clock: fn(), startup_delay: fn()) -> Self {
+        Self::new(mmio::Mmio::new(enable_clock, startup_delay))
+    }
+}
+
 impl<H: Hardware> Peripheral<H> {
     pub const fn new(hardware: H) -> Self {
         Peripheral {
@@ -174,7 +142,15 @@ impl<H: Hardware> Peripheral<H> {
         }
     }
 
-    pub fn hardware(&self) -> &H {
+    /// The register model, driven by a host test. The chip's registers stay in this crate:
+    /// ```compile_fail,E0277
+    /// static USBD: usbd::Peripheral<usbd::ChipHardware> = usbd::Peripheral::on_chip(|| {}, || {});
+    /// USBD.hardware();
+    /// ```
+    pub fn hardware(&self) -> &H
+    where
+        H: RegisterModel,
+    {
         &self.hardware
     }
 
@@ -194,14 +170,14 @@ impl<H: Hardware> Peripheral<H> {
     /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);
     /// - IN complete: CTR_TX cleared, latched;
-    /// - bus RESET / SUSPEND / WAKEUP: the flag cleared, latched (WAKEUP also clears FSUSP, datasheet). RESET and
-    ///   WAKEUP end a suspend that no poll has seen, so a latched suspend is always the newest event; a suspend keeps
-    ///   a latched reset, which the bus still has to answer.
+    /// - bus RESET / SUSPEND / WAKEUP: the flag cleared, latched (WAKEUP also clears FSUSP,
+    ///   datasheet). RESET and WAKEUP end a suspend that no poll has seen, so a latched suspend is
+    ///   always the newest event; it keeps a latched reset, which the bus still has to answer.
     pub fn on_interrupt(&self) {
         let hw = &self.hardware;
         let flags = hw.read_register(INTERRUPT_FLAGS);
-        // Suspend first: of a suspend and a wakeup or reset in one entry the live bus wins. A live bus taken for
-        // suspended stops the peripheral, the other mistake only leaves it running.
+        // Suspend first: of a suspend and a wakeup or reset in one entry the live bus wins. A live
+        // bus taken for suspended stops the peripheral, the other mistake only leaves it running.
         if flags & FLAG_SUSPEND != 0 {
             hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_SUSPEND));
             self.latches.events.fetch_or(EVENT_SUSPEND, Relaxed);
