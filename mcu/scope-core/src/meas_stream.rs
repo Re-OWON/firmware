@@ -8,6 +8,8 @@
 
 /// 1/256 step units per step.
 pub const SUB: i64 = 256;
+/// `SUB` for the 32-bit times of `Timing` (a read has at most 65535 samples: k x 256 < 2^24).
+const SUB32: i32 = SUB as i32;
 /// Read 0: sample codes, level histogram, sums and thresholds (see `levels.rs`).
 mod levels;
 pub use levels::*;
@@ -69,59 +71,63 @@ const FIT_MIN: i64 = 4;
 /// In-band sample sums with absolute x = k: both edges' fits collect exactly the same in-band
 /// samples (mid - fit < v < mid + fit), so one set of sums gets every push and each edge keeps only
 /// its episode start + a snapshot (Episode); its Fit = the difference re-based to k0
-/// (Episode::fit), exact integers = the per-edge relative sums. Range: k, n <= 2^20 (take.rs
-/// MEASURE_MAX_POPS assert): sxx <= 2^60, |sxy| <= 2^48.
+/// (Episode::fit), exact integers = the per-edge relative sums. Range: a read has at most 65535
+/// samples (take.rs MEASURE_MAX_POPS is a u16): k, n < 2^16, so n, sx (< 2^32) are u32, sy
+/// (|y| <= 256) i32, and only sxx (< 2^48) and sxy go to 64 bits; times (k x 256 < 2^24) are i32
+/// (widened in `Fit`, the fit products).
 #[derive(Clone, Copy, Debug, Default)]
 struct Acc {
-    n: i64,
-    sx: i64,
-    sy: i64,
-    sxx: i64,
+    n: u32,
+    sx: u32,
+    sy: i32,
+    sxx: u64,
     sxy: i64,
 }
 
 impl Acc {
     /// Products as 32x32->64 (one SMULL on the M4): x = k < 2^20, y = a code.
-    fn push(&mut self, k: i64, v: i16) {
-        let (x, y) = (k as i32, i32::from(v));
+    fn push(&mut self, k: i32, v: i16) {
+        let y = i32::from(v);
         self.n += 1;
-        self.sx += i64::from(x);
-        self.sy += i64::from(y);
-        self.sxx += i64::from(x) * i64::from(x);
-        self.sxy += i64::from(x) * i64::from(y);
+        self.sx += k as u32;
+        self.sy += y;
+        self.sxx += i64::from(k).pow(2) as u64;
+        self.sxy += i64::from(k) * i64::from(y);
     }
 
     /// `push` of m consecutive samples k .. k + m - 1 (sv = sum of y, sjv = sum of j * y, j = 0 .. m - 1) in closed
     /// form: x = k + j, so sx = m k + S1, sxx = m k^2 + 2 k S1 + S2 (S1 = sum j, S2 = sum j^2) and sxy = k sv + sjv;
-    /// all exact integers = the same sums as m `push` calls (acc_push_run_equals_push). m <= 2^20: S2 < 2^61.
+    /// all exact integers = the same sums as m `push` calls (acc_push_run_equals_push).
+    /// k + m <= 2^16: S2 < 2^46.
     /// S1 / S2 of a run below 1024 samples in i32 ((m - 1) m (2 m - 1) < 2^31): the i64 `/ 6` is a library divide on the
     /// M4 (~150 cycles per run; a PEAK record's in-band runs are 1..2 samples, one per pair).
-    fn push_run(&mut self, k: i64, m: i64, sv: i64, sjv: i64) {
-        let (s1, s2) = if (m as u64) < 1024 {
-            let m = m as i32;
+    fn push_run(&mut self, k: i32, m: i32, sv: i32, sjv: i64) {
+        let (s1, s2) = if m < 1024 {
             (i64::from(m * (m - 1) / 2), i64::from((m - 1) * m * (2 * m - 1) / 6))
         } else {
+            let m = i64::from(m);
             (m * (m - 1) / 2, (m - 1) * m * (2 * m - 1) / 6)
         };
-        self.n += m;
-        self.sx += m * k + s1;
+        let (k, m) = (i64::from(k), i64::from(m));
+        self.n += m as u32;
+        self.sx += (m * k + s1) as u32;
         self.sy += sv;
-        self.sxx += m * k * k + 2 * k * s1 + s2;
-        self.sxy += k * sv + sjv;
+        self.sxx += (m * k * k + 2 * k * s1 + s2) as u64;
+        self.sxy += k * i64::from(sv) + sjv;
     }
 }
 
 /// One edge's fit episode: start k0 (last far-side sample) and the Acc sums at that point.
 #[derive(Clone, Copy, Debug, Default)]
 struct Episode {
-    k0: i64,
+    k0: i32,
     at: Acc,
 }
 
 impl Episode {
     /// Restart at k (a far-side sample). The snapshot is copied only when samples were pushed since the last one
     /// (equal n = no push since = equal sums; this runs on every far-side sample).
-    fn reset(&mut self, k: i64, acc: &Acc) {
+    fn reset(&mut self, k: i32, acc: &Acc) {
         if self.at.n != acc.n {
             self.at = *acc;
         }
@@ -131,9 +137,13 @@ impl Episode {
     /// The episode's sums relative to k0 (x = k - k0): n = dN, sx = dSX - k0 dN, sxx = dSXX - 2 k0 dSX + k0^2 dN,
     /// sxy = dSXY - k0 dSY.
     fn fit(&self, acc: &Acc) -> Fit {
-        let k0 = self.k0;
-        let (n, sx, sy) = (acc.n - self.at.n, acc.sx - self.at.sx, acc.sy - self.at.sy);
-        let (sxx, sxy) = (acc.sxx - self.at.sxx, acc.sxy - self.at.sxy);
+        let k0 = i64::from(self.k0);
+        let (n, sx, sy) = (
+            i64::from(acc.n - self.at.n),
+            i64::from(acc.sx - self.at.sx),
+            i64::from(acc.sy - self.at.sy),
+        );
+        let (sxx, sxy) = ((acc.sxx - self.at.sxx) as i64, acc.sxy - self.at.sxy);
         Fit { k0, n, sx: sx - k0 * n, sy, sxx: sxx - 2 * k0 * sx + k0 * k0 * n, sxy: sxy - k0 * sy }
     }
 }
@@ -206,13 +216,13 @@ impl Fit {
 #[derive(Clone, Copy, Debug, Default)]
 struct Dir {
     /// Last mid crossing in this direction (1/256 steps).
-    mid: Option<i64>,
+    mid: Option<i32>,
     /// Last start-level crossing (10 % rising, 90 % falling), cleared when the opposite state is entered.
-    start: Option<i64>,
+    start: Option<i32>,
     /// This edge's fit episode start (Acc snapshot).
     ep: Episode,
     /// Confirmed edge waiting for the end of its fit episode: the mid-crossing fallback time (1/256 steps).
-    pend: Option<i64>,
+    pend: Option<i32>,
 }
 
 /// `v` as seen by one edge direction: rising as is, falling negated.
@@ -224,11 +234,11 @@ fn toward(rising: bool, v: i16) -> i16 {
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
     lv: Levels2,
-    k: i64,
+    k: i32,
     prev: i16,
     /// None until the first sample; true = high (above mid + hyst seen last), false = low.
     high: Option<bool>,
-    last_edge: Option<(bool, i64)>,
+    last_edge: Option<(bool, i32)>,
     /// In-band sums of both edges' fits (Acc); per-direction crossings, episode start and pending edge (Dir).
     acc: Acc,
     dirs: [Dir; 2],
@@ -326,8 +336,8 @@ impl Timing {
     }
 
     /// Crossing of `level` between samples k-1 (a) and k (b), 1/256 steps.
-    fn cross(&self, a: i16, b: i16, level: i16) -> i64 {
-        (self.k - 1) * SUB + i64::from(level - a) * SUB / i64::from(b - a)
+    fn cross(&self, a: i16, b: i16, level: i16) -> i32 {
+        (self.k - 1) * SUB32 + i32::from(level - a) * SUB32 / i32::from(b - a)
     }
 
     pub fn add<T: Sample>(&mut self, pops: &[T]) {
@@ -402,7 +412,8 @@ impl Timing {
                 let out = |p: T| (i32::from(p.v2()) - lo32) as u32 > span;
                 let m = if push {
                     // inside the band both fits get the same samples: run-local sums, added once (Acc::push_run);
-                    // |v| <= 256 and m <= 2^20 (take.rs MEASURE_MAX_POPS assert) keep sv in i32; j * v = i32 x i32 -> i64 (SMLAL)
+                    // |v| <= 256 and m < 2^16 (take.rs MEASURE_MAX_POPS is a u16) keep sv in i32;
+                    // j * v = i32 x i32 -> i64 (SMLAL)
                     let (mut m, mut sv, mut sjv) = (0i32, 0i32, 0i64);
                     for &p in rest {
                         let v = i32::from(p.v2());
@@ -414,14 +425,14 @@ impl Timing {
                         m += 1;
                     }
                     if m > 0 {
-                        self.acc.push_run(self.k, i64::from(m), i64::from(sv), sjv);
+                        self.acc.push_run(self.k, m, sv, sjv);
                     }
                     m as usize
                 } else {
                     run_len(rest, lo32, span)
                 };
                 if m > 0 {
-                    let k = self.k + m as i64;
+                    let k = self.k + m as i32;
                     if far_up {
                         self.dirs[1].ep.reset(k - 1, &self.acc);
                     }
@@ -532,7 +543,7 @@ impl Timing {
                 if let Some(t0) = self.dirs[i].start.take() {
                     let t1 = self.cross(a, x, l.hi90);
                     let sums = if R { &mut self.r.rise } else { &mut self.r.fall };
-                    sums.push(t1 - t0);
+                    sums.push(i64::from(t1 - t0));
                 }
             }
         }
@@ -555,26 +566,27 @@ impl Timing {
         let (pend, ep) = (d.pend.take(), d.ep);
         let fit = ep.fit(&self.acc);
         if let Some(t) = pend {
-            let t = fit.cross(self.lv.mid, rising, self.k).unwrap_or(t);
+            // the crossing lies in [k0, k] x SUB (clamped): it fits i32
+            let t = fit.cross(self.lv.mid, rising, i64::from(self.k)).map_or(t, |t| t as i32);
             self.edge(rising, t);
         }
     }
 
-    fn edge(&mut self, rising: bool, t: i64) {
+    fn edge(&mut self, rising: bool, t: i32) {
         if let Some((was_rising, t0)) = self.last_edge {
             if was_rising != rising {
                 if was_rising {
-                    self.r.high.push(t - t0);
+                    self.r.high.push(i64::from(t - t0));
                 } else {
-                    self.r.low.push(t - t0);
+                    self.r.low.push(i64::from(t - t0));
                 }
             }
         }
         if rising {
             if self.r.rising == 0 {
-                self.r.first_rise = t;
+                self.r.first_rise = i64::from(t);
             }
-            self.r.last_rise = t;
+            self.r.last_rise = i64::from(t);
             self.r.rising += 1;
         }
         self.last_edge = Some((rising, t));
@@ -850,17 +862,17 @@ mod tests {
         for case in 0..400 {
             let mut f = Acc::default();
             for _ in 0..rnd(50) {
-                f.push(i64::from(rnd(4000)), rnd(256) as i16 * 2 - 256);
+                f.push(rnd(4000) as i32, rnd(256) as i16 * 2 - 256);
             }
             let (mut a, mut b) = (f, f);
-            let k = i64::from(rnd(9000));
-            let m = i64::from(if case % 4 == 0 { rnd(3) } else { rnd(9000) });
-            let (mut sv, mut sjv) = (0i64, 0i64);
+            let k = rnd(9000) as i32;
+            let m = (if case % 4 == 0 { rnd(3) } else { rnd(9000) }) as i32;
+            let (mut sv, mut sjv) = (0i32, 0i64);
             for j in 0..m {
                 let v = rnd(256) as i16 * 2 - 256;
                 a.push(k + j, v);
-                sv += i64::from(v);
-                sjv += j * i64::from(v);
+                sv += i32::from(v);
+                sjv += i64::from(j) * i64::from(v);
             }
             b.push_run(k, m, sv, sjv);
             assert_eq!(format!("{a:?}"), format!("{b:?}"), "case {case} m {m}");
@@ -888,18 +900,18 @@ mod tests {
         for case in 0..200 {
             let (mut acc, mut eps) = (Acc::default(), [Episode::default(); 2]);
             let mut refs = [Fit::default(); 2];
-            let mut k = i64::from(rnd(100));
-            while k < i64::from(crate::take::MEASURE_MAX_POPS) {
+            let mut k = rnd(100) as i32;
+            while k < i32::from(crate::take::MEASURE_MAX_POPS) {
                 match rnd(8) {
                     0 | 1 => {
                         let e = rnd(2) as usize;
                         eps[e].reset(k, &acc);
-                        refs[e] = Fit { k0: k, ..Fit::default() };
+                        refs[e] = Fit { k0: i64::from(k), ..Fit::default() };
                     }
                     _ => {
                         let v = rnd(256) as i16 * 2 - 256;
                         acc.push(k, v);
-                        refs.iter_mut().for_each(|f| rel_push(f, k, v));
+                        refs.iter_mut().for_each(|f| rel_push(f, i64::from(k), v));
                     }
                 }
                 for e in 0..2 {
@@ -909,7 +921,7 @@ mod tests {
                         "case {case} k {k}"
                     );
                 }
-                k += 1 + i64::from(rnd(if case % 2 == 0 { 3 } else { 200 }));
+                k += 1 + rnd(if case % 2 == 0 { 3 } else { 200 }) as i32;
             }
         }
     }
@@ -1085,21 +1097,25 @@ mod tests {
         }
     }
 
-    /// `Acc::push_run` at the edge of its i32 form (m = 1023 / 1024) and at the ends of the range = the closed form
-    /// in i64 (the i32 product (m - 1) m (2 m - 1) stays below 2^31: the test profile panics on an overflow).
+    /// `Acc::push_run` at the edge of its i32 form (m = 1023 / 1024) and at the ends of the range
+    /// (k + m <= 2^16, the samples of a read: `Acc` keeps n, sx in u32) = the closed form in i64
+    /// (the i32 product (m - 1) m (2 m - 1) stays below 2^31: the test profile panics on an overflow).
     #[test]
     fn push_run_narrow_equals_wide() {
-        for m in [0i64, 1, 2, 3, 100, 1022, 1023, 1024, 1025, 4096, 1 << 20] {
-            for k in [0i64, 1, 777, (1 << 20) - 1] {
+        for m in [0i64, 1, 2, 3, 100, 1022, 1023, 1024, 1025, 4096, 1 << 16] {
+            for k in [0i64, 1, 777, (1 << 16) - 1] {
+                if k + m > 1 << 16 {
+                    continue;
+                }
                 let (sv, sjv) = (-3 * m, 5 * m * m);
                 let mut a = Acc { n: 9, sx: 100, sy: -50, sxx: 4000, sxy: -700 };
-                a.push_run(k, m, sv, sjv);
+                a.push_run(k as i32, m as i32, sv as i32, sjv);
                 let (s1, s2) = (m * (m - 1) / 2, (m - 1) * m * (2 * m - 1) / 6);
                 let want = Acc {
-                    n: 9 + m,
-                    sx: 100 + m * k + s1,
-                    sy: -50 + sv,
-                    sxx: 4000 + m * k * k + 2 * k * s1 + s2,
+                    n: (9 + m) as u32,
+                    sx: (100 + m * k + s1) as u32,
+                    sy: (-50 + sv) as i32,
+                    sxx: (4000 + m * k * k + 2 * k * s1 + s2) as u64,
                     sxy: -700 + k * sv + sjv,
                 };
                 assert_eq!(format!("{a:?}"), format!("{want:?}"), "m {m} k {k}");
@@ -1113,7 +1129,7 @@ mod tests {
         let mut vals: Vec<i16> = (-40..=40).collect();
         vals.extend([-256, -255, -254, -129, -128, 127, 128, 253, 254, 255, 256]);
         let mut n = 0u32;
-        for k in [1i64, 2, 1000, 1 << 20] {
+        for k in [1i32, 2, 1000, 1 << 20] {
             t.k = k;
             for &a in &vals {
                 for &b in &vals {
