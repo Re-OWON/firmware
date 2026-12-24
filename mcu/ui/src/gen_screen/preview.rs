@@ -26,11 +26,14 @@ pub(super) fn curve(
     let file = matches!(shape, gen::Shape::File(_));
     // The cached period of this setting; else (no or another setting cached: `draw`, a band draw
     // before `update`) this draw fills its own, so a curve is sampled only by `PreviewCache::fill`
-    let mut own = PreviewCache::EMPTY;
+    let mut own;
     let vals = if file {
         None
+    } else if let Some(held) = cache.get(shape, f_uhz) {
+        Some(held)
     } else {
-        Some(cache.get(shape, f_uhz).unwrap_or_else(|| own.fill(shape, f_uhz)))
+        own = PreviewCache::EMPTY;
+        Some(own.fill(shape, f_uhz))
     };
     let mut last: Option<i32> = None;
     for x in 0..w {
