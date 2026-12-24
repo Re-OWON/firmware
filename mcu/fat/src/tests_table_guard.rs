@@ -94,7 +94,8 @@ fn drive_moved() -> Vec<u8> {
     let (head, tail) = d.split_at_mut(last);
     head[entry..entry + ENTRY].swap_with_slice(&mut tail[..ENTRY]);
     let table = d[0x45040..0x45060].to_vec();
-    d.copy_within(0x45060..0x45100, 0x45040); // the long name's two parts, its entry, NSETUP.BIN, end
+    // The entries behind it (long name, NSETUP.BIN, the end) move one slot to the front.
+    d.copy_within(0x45060..0x45100, 0x45040);
     let at = (0x45040..0x46000).step_by(ENTRY).find(|&a| d[a] == 0).unwrap();
     d[at..at + ENTRY].copy_from_slice(&table);
     d[at + 26..at + 28].copy_from_slice(&513u16.to_le_bytes());
@@ -113,11 +114,9 @@ fn judge(guard: &TableGuard, d: &[u8], block: u32, after: &[u8]) -> (Verdict, Ve
     let mut new: Sector = after[at..at + SECTOR].try_into().unwrap();
     let verdict = guard
         .check(block, &mut new, &mut |a, b: &mut [u8]| {
-            assert!(b.len() <= 66);
             b.copy_from_slice(&d[a as usize..a as usize + b.len()]);
-            Ok::<(), ()>(())
-        })
-        .unwrap();
+            true
+        });
     let kept = if verdict == Refused { d[at..at + SECTOR].to_vec() } else { new.to_vec() };
     (verdict, kept)
 }
@@ -147,7 +146,7 @@ fn write_blocks(d: &[u8], after: &[u8]) -> (Vec<u8>, Vec<(u32, Verdict)>) {
                     assert_eq!(judge(&guard, &m.d, blocks[i], after), first[i], "block {} after set {written:#b}", blocks[i]);
                 }
             }
-            assert_eq!(TableGuard::find(&mut m), Ok(guard), "set {written:#b}");
+            assert_eq!(TableGuard::find(&mut m), Some(guard), "set {written:#b}");
             let v = Volume::mount(&mut m).unwrap();
             let e = v.lookup(&mut m, "SYSTEM/TABLE.BIN").unwrap().unwrap();
             let mut b = [0u8; TABLE_BYTES as usize];
@@ -236,11 +235,14 @@ fn a_removed_or_renamed_system_directory_stays() {
     }
 }
 
+/// SYSTEM moved into another directory: it comes back whole, its ".." entry is not repaired.
 #[test]
 fn a_system_directory_moved_into_another_one_stays() {
     for d in both() {
-        let (now, v) = guarded(&d, &mtools(&d, "mmove", &["::SYSTEM", "::SHOTS"]));
-        assert_eq!((count(&v, Repaired), v.len()), (3, 3), "{v:?}");
+        let (now, v) = write_blocks(&d, &mtools(&d, "mmove", &["::SYSTEM", "::SHOTS"]));
+        assert_eq!((count(&v, Repaired), v.len()), (2, 3), "{v:?}");
+        let found = findings(&now);
+        assert!(found.len() == 2 && found[1].starts_with("Invalid '..' entry"), "{found:?}");
         others_intact(&now);
     }
 }
@@ -252,6 +254,48 @@ fn the_long_name_behind_a_repaired_entry_stays() {
     assert_eq!((d[0x45060], d[0x45060 + 11]), (0x42, ATTR_LFN));
     let (now, _) = guarded(&d, &mtools(&d, "mdel", &["::SYSTEM/TABLE.BIN"]));
     assert_eq!(now[0x45060..0x450C0], d[0x45060..0x450C0]);
+}
+
+/// TABLE.BIN deleted and written new in another slot and cluster: one entry stays, the old one.
+#[test]
+fn a_second_entry_of_the_same_name_is_dropped() {
+    let d = drive();
+    let mut after = mtools(&d, "mdel", &["::SYSTEM/TABLE.BIN"]);
+    let slot = end_slot(&after, 0x45000);
+    put_entry(&mut after, 0x45000, slot, b"TABLE   BIN", 700, 2156);
+    fat12_set(&mut after[0x40000..0x41000], 700, FAT12_EOC);
+    let (now, v) = guarded(&d, &after);
+    assert_eq!(count(&v, Repaired), 2, "{v:?}");
+    others_intact(&now);
+}
+
+/// An entry of the right name, cluster and size that is no directory or no file any more.
+#[test]
+fn the_kind_of_a_protected_entry_is_kept() {
+    let d = drive();
+    for (at, kind) in [(0x41000, 0x20), (0x41000, 0x18), (0x45040, 0x30), (0x45040, 0x28)] {
+        let mut after = d.clone();
+        after[at + 11] = kind;
+        assert!(guarded(&d, &after).0 == d);
+    }
+    // Read-only, hidden, system, archive and the times are free.
+    for at in [0x41000, 0x45040] {
+        let mut after = d.clone();
+        after[at + 11] ^= 0x27;
+        after[at + 12..at + 26].fill(1);
+        assert_eq!(write_blocks(&d, &after).1, [((at / SECTOR) as u32, Pass)]);
+    }
+}
+
+#[test]
+fn a_volume_label_of_the_same_name_passes() {
+    let d = drive();
+    let after = mtools(&d, "mlabel", &["::SYSTEM"]);
+    let label = after[0x41000..0x45000].chunks(ENTRY).filter(|e| e.starts_with(b"SYSTEM") && e[11] & ATTR_VOLUME != 0);
+    assert_eq!(label.count(), 1);
+    let (now, v) = write_blocks(&d, &after);
+    assert_eq!(count(&v, Pass), v.len(), "{v:?}");
+    others_intact(&now);
 }
 
 /// mkfs.fat with `args` on the volume (`offset` = VOL) or on the whole drive.
@@ -343,15 +387,16 @@ fn geometry_changes_are_refused() {
         judge(&guard, &d, (at / SECTOR) as u32, &after).0
     };
     for at in 0..SECTOR {
-        assert_eq!(verdict(at), if (446..512).contains(&at) { Refused } else { Pass }, "block 0 byte {at}");
+        // Byte 0: boot code with a jump would hide the partition table.
+        let fixed = at == 0 || (446..512).contains(&at);
+        assert_eq!(verdict(at), if fixed { Refused } else { Pass }, "block 0 byte {at}");
         let fixed = (11..36).contains(&at) || (510..512).contains(&at);
         assert_eq!(verdict(VOL + at), if fixed { Refused } else { Pass }, "boot sector byte {at}");
         assert_eq!(verdict(0x46000 + at), Refused, "data byte {at}");
     }
-    // Boot code with a jump would hide the partition table.
-    let mut after = d.clone();
-    after[0] = 0xEB;
-    assert_eq!(judge(&guard, &d, 0, &after).0, Refused);
+    // A block that cannot be compared is refused.
+    let mut new = [0; SECTOR];
+    assert_eq!(guard.check(0, &mut new, &mut |_, _| false), Refused);
 }
 
 #[test]
@@ -373,13 +418,13 @@ fn a_volume_without_a_partition_table_is_guarded() {
 fn no_guard_without_a_complete_table() {
     let find = |d: Vec<u8>| TableGuard::find(&mut Mem::new(d));
     let d = drive();
-    assert_eq!(find(mtools(&d, "mdel", &["::SYSTEM/TABLE.BIN"])), Err(Error::NotFound));
-    assert_eq!(find(mcopy(&d, "SYSTEM/TABLE.BIN", &TABLE[1..])), Err(Error::NotFound));
-    assert_eq!(find(mtools(&d, "mdeltree", &["::SYSTEM"])), Err(Error::NotFound));
+    assert_eq!(find(mtools(&d, "mdel", &["::SYSTEM/TABLE.BIN"])), None);
+    assert_eq!(find(mcopy(&d, "SYSTEM/TABLE.BIN", &TABLE[1..])), None);
+    assert_eq!(find(mtools(&d, "mdeltree", &["::SYSTEM"])), None);
     let mut freed = d.clone();
     fat12_set(&mut freed[0x40000..0x41000], 2, 0);
-    assert_eq!(find(freed), Err(Error::Unsupported));
-    assert_eq!(find(vec![0xFF; 0x80_0000]), Err(Error::NoVolume));
+    assert_eq!(find(freed), None);
+    assert_eq!(find(vec![0xFF; 0x80_0000]), None);
 }
 
 // Another file is damaged: one test for each way.
@@ -439,6 +484,33 @@ fn a_new_file_in_the_freed_slot_is_lost() {
     assert_eq!(count(&v, Refused), 0, "{v:?}");
     assert_eq!(file(&now, "SYSTEM/NEW.BIN"), None);
     others_intact(&now);
+}
+
+/// TABLE.BIN deleted, then a new file with a long name whose first part takes the free slot: the
+/// new file keeps its short name only.
+#[test]
+fn a_new_long_name_over_the_freed_slot_is_cut() {
+    let d = drive_moved();
+    let slot = end_slot(&d, 0x45000) - 1;
+    let after = mtools(&d, "mdel", &["::SYSTEM/TABLE.BIN"]);
+    let after = mcopy(&after, "SYSTEM/New file with a long name.txt", &content(7, 300));
+    assert_eq!(after[0x45000 + slot * ENTRY + 11], ATTR_LFN);
+    let (now, v) = guarded(&d, &after);
+    assert_eq!(count(&v, Refused), 0, "{v:?}");
+    assert_eq!(file(&now, "SYSTEM/NEWFIL~1.TXT").unwrap(), content(7, 300));
+    others_intact(&now);
+}
+
+/// SYSTEM removed, then a new file with its cluster in the middle: that FAT is not taken.
+#[test]
+fn a_chain_through_the_cluster_of_system_is_refused() {
+    let d = drive();
+    let mut after = mtools(&d, "mdeltree", &["::SYSTEM"]);
+    for (c, next) in [(700, 2), (2, FAT12_EOC)] {
+        fat12_set(&mut after[0x40000..0x41000], c, next);
+    }
+    let (_, v) = guarded(&d, &after);
+    assert_eq!(v.iter().find(|x| x.0 == FAT_BLOCK).unwrap().1, Refused);
 }
 
 /// SYSTEM removed, then other work in the same session: the FAT of the PC is not taken, so a new
