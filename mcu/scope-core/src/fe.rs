@@ -132,10 +132,14 @@ pub struct HalfMatch {
 impl HalfMatch {
     pub const ONE: i32 = 1 << 14;
     const PROBE_GAIN: i16 = i16::MIN;
+    const SUM_GAIN: i16 = i16::MIN + 1;
     pub const NOT_MEASURED: HalfMatch = HalfMatch { gain: 0, trim: 0 };
     /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the difference of the two pads, in
     /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift enters it.
     pub const PROBE: HalfMatch = HalfMatch { gain: Self::PROBE_GAIN, trim: 0 };
+    /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads (with `PROBE` taken at the
+    /// same level the means of each half follow: own = sum + difference, other = sum - difference; `SelfCal::sweep`).
+    pub const SUM: HalfMatch = HalfMatch { gain: Self::SUM_GAIN, trim: 0 };
 }
 
 /// Front-end calibration (from the settings/calibration record).
@@ -355,6 +359,10 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             fe.gain[s] = 0x400;
             fe.gain[1 - s] = (-0x400_i32) as u16;
         }
+        Some(s) if cal.halves[s] == HalfMatch::SUM => {
+            fe.gain[s] = 0x400;
+            fe.gain[1 - s] = 0x400;
+        }
         Some(s) if cal.halves[s] != HalfMatch::NOT_MEASURED => {
             let (g, m) = (cal.gain[s][range(s)] as i32, cal.halves[s]);
             let other = (g * m.gain as i32 + HalfMatch::ONE / 2) >> 14;
@@ -564,6 +572,20 @@ mod tests {
         let both = [0, 1].map(|_| Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 20, invert: false });
         let plain = Cal { halves: [HalfMatch::NOT_MEASURED; 2], ..cal.clone() };
         assert_eq!(front_end(&cal, &both), front_end(&plain, &both));
+    }
+
+    /// The sweep's sum words: both groups +1.0 (0x400), the probe words' other group -1.0, whichever channel is on alone.
+    #[test]
+    fn probe_and_sum_words() {
+        let mut cal = Cal::parse(TABLE).unwrap();
+        for (halves, other) in [(HalfMatch::PROBE, -0x400_i32), (HalfMatch::SUM, 0x400)] {
+            cal.halves = [halves; 2];
+            for s in 0..2 {
+                let ch = |c: usize| Channel { on: c == s, coupling: Coupling::Dc, range: 10, pos: 10, invert: false };
+                let fe = front_end(&cal, &[ch(0), ch(1)]);
+                assert_eq!((fe.gain[s], fe.gain[1 - s]), (0x400, other as u16), "{halves:?} ch {s}");
+            }
+        }
     }
 
     /// Own-spec rows for the arithmetic the sample record cannot exercise (it has adc_ofs_lo = adc_ofs_hi = 1,

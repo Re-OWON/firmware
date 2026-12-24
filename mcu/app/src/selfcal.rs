@@ -4,7 +4,7 @@
 //! (`Ports::cal_master`, `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
 //! pass/selfcal.rs.
 use crate::command::{App, Command, Ports, Start};
-use fpgamap::selfcal::{Acc, Correction, Fail, HalfReading, Probe, Progress, Sample, SelfCal, ZERO};
+use fpgamap::selfcal::{Acc, Correction, Fail, HalfReading, Probe, Progress, Sample, SelfCal, SweepPoint, SweepStep, SWEEP_POINTS, ZERO};
 
 /// A running Self-cal: the model, the ms from which measure updates count and their average.
 pub struct SelfCalRun {
@@ -13,6 +13,44 @@ pub struct SelfCalRun {
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
     pub(crate) last_m: [Option<Sample>; 2],
+}
+
+/// One position of a halves sweep as the console gets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SweepEvent {
+    /// The means of the even and of the odd samples (milli-codes).
+    Point(SweepPoint),
+    /// No flat signal there (position index, why).
+    Failed(u8, Fail),
+}
+
+impl SweepEvent {
+    fn of(s: SweepStep) -> Option<SweepEvent> {
+        match s {
+            SweepStep::Point(p) => Some(SweepEvent::Point(p)),
+            SweepStep::Failed(i, f) => Some(SweepEvent::Failed(i, f)),
+            SweepStep::Again => None,
+        }
+    }
+
+    pub fn idx(&self) -> u8 {
+        match self {
+            SweepEvent::Point(p) => p.idx,
+            SweepEvent::Failed(i, _) => *i,
+        }
+    }
+}
+
+/// The answer to `App::half_sweep`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SweepAnswer {
+    /// The sweep of these arguments runs, its next position is not ready.
+    Run,
+    /// The next position (the last one, idx SWEEP_POINTS - 1, ends the sweep).
+    Event(SweepEvent),
+    Busy,
+    NoCal,
+    NoAcq,
 }
 
 /// A finished halves probe: its channel (0-based), range and the measured values or the failure.
@@ -251,7 +289,7 @@ impl App {
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn half_probe<P: Ports>(&mut self, ports: &mut P, ms: u32, ch: u8, range: u8, in_force: &Correction) -> HalfAnswer {
         if let Some(r) = self.selfcal.run() {
-            return if r.probe_of() == Some((ch, range)) { HalfAnswer::Run } else { HalfAnswer::Busy };
+            return if r.probe_of() == Some((ch, range)) && !r.model.is_sweep() { HalfAnswer::Run } else { HalfAnswer::Busy };
         }
         if let SelfCalState::Half(h) = self.selfcal {
             if (h.ch, h.range) == (ch, range) {
@@ -285,6 +323,10 @@ impl App {
         let Some((ch, range)) = r.probe_of() else {
             return;
         };
+        if r.model.is_sweep() {
+            self.sweep_step(ports, ms);
+            return;
+        }
         r.last_m = r.acc.result();
         let out = match ports.cal_master() {
             None => Err(Fail::NoData),
@@ -305,5 +347,75 @@ impl App {
             ports.set_correction(&c);
         }
         let _ = self.start(Start::SelfCalEnd, ports);
+    }
+
+    /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Run` until the next position is
+    /// measured, then that position once (its index, the means of the even and of the odd samples or the failure); the
+    /// following position is measured after that reply. So nothing is kept beyond one position, and the sweep waits for
+    /// the console. It ends after the position SWEEP_POINTS - 1 with `in_force` and the user's acquisition back, or at a
+    /// key / console restart (`selfcal_cancel`). Nothing is stored; refused while a Self-cal, probe or autoset runs.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn half_sweep<P: Ports>(&mut self, ports: &mut P, ms: u32, ch: u8, range: u8, in_force: &Correction) -> SweepAnswer {
+        if let Some(r) = self.selfcal.run_mut() {
+            if !r.model.is_sweep() || r.probe_of() != Some((ch, range)) {
+                return SweepAnswer::Busy;
+            }
+            let Some(ev) = r.model.sweep_take().and_then(SweepEvent::of) else {
+                return SweepAnswer::Run;
+            };
+            if ev.idx() + 1 < SWEEP_POINTS && self.selfcal_apply(ports, ms) {
+                return SweepAnswer::Event(ev);
+            }
+            let back = self.selfcal.run().and_then(SelfCalRun::probe_back);
+            self.selfcal = SelfCalState::Idle;
+            if let Some(c) = back {
+                ports.set_correction(&c);
+            }
+            let _ = self.start(Start::SelfCalEnd, ports);
+            return if ev.idx() + 1 < SWEEP_POINTS { SweepAnswer::NoAcq } else { SweepAnswer::Event(ev) };
+        }
+        if self.autoset.is_some() {
+            return SweepAnswer::Busy;
+        }
+        if ports.cal_master().is_none() {
+            return SweepAnswer::NoCal;
+        }
+        let mut run = SelfCalRun::new();
+        run.model = SelfCal::sweep(in_force, ch, range);
+        self.selfcal = SelfCalState::Run(run);
+        if self.selfcal_apply(ports, ms) {
+            return SweepAnswer::Run;
+        }
+        self.selfcal = SelfCalState::Idle;
+        ports.set_correction(in_force);
+        SweepAnswer::NoAcq
+    }
+
+    /// A sweep's step on the averaged samples: the next record of the position, or the position's result kept in the
+    /// model until the console reads it.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn sweep_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
+        let Some(r) = self.selfcal.run_mut() else {
+            return;
+        };
+        if r.model.sweep_pending() {
+            return;
+        }
+        r.last_m = r.acc.result();
+        let again = match ports.cal_master() {
+            None => {
+                r.model.sweep_fail(Fail::NoData);
+                false
+            }
+            Some(master) => r.model.sweep_step(&master, r.last_m) == SweepStep::Again,
+        };
+        // no acquisition: the position fails, the console's next call goes on or ends the sweep
+        if again && !self.selfcal_apply(ports, ms) {
+            if let Some(r) = self.selfcal.run_mut() {
+                r.model.sweep_fail(Fail::NoData);
+            }
+        }
     }
 }

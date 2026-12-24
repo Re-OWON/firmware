@@ -70,6 +70,22 @@ pub(super) fn console_selfcal(
                 selfcal_set_cell(cell, code, acq, &mut hw.fpga) // a running acquisition restarts: a running autoset ends
             }
         }
+        SelfcalCmd::HalfSweep { ch, range } => {
+            use app::selfcal::{SweepAnswer, SweepEvent};
+            let in_force = acq.acquire.correction();
+            let answer = {
+                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                app.half_sweep(&mut ports, ms, ch, range, &in_force)
+            };
+            match answer {
+                SweepAnswer::Run => console::reply::selfcal::sweep(ch, range, None),
+                SweepAnswer::Event(SweepEvent::Point(p)) => console::reply::selfcal::sweep(ch, range, Some(Ok((p.idx, p.even_mc, p.odd_mc)))),
+                SweepAnswer::Event(SweepEvent::Failed(i, f)) => console::reply::selfcal::sweep(ch, range, Some(Err((i, f)))),
+                SweepAnswer::Busy => console::reply_lit(console::lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running")),
+                SweepAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no cal")),
+                SweepAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no acq")),
+            }
+        }
         SelfcalCmd::HalfProbe { ch, range } => {
             use app::selfcal::HalfAnswer;
             let in_force = acq.acquire.correction();

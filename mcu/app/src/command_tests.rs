@@ -780,6 +780,59 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
 }
 
 #[test]
+fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
+    use crate::selfcal::{SweepAnswer, SweepEvent};
+    use fpgamap::fe::HalfMatch;
+    use fpgamap::selfcal::{SelfCal, SWEEP_POINTS};
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
+    stored.bw_on = [[1; 16]; 2];
+    stored.mid = [[2; fpgamap::fe::RANGES]; 2];
+    stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+    for ch in 0..2u8 {
+        let mut u = with_autoset();
+        u.app.autoset = None;
+        u.engine.cal.gain = [[963; 16], [951; 16]];
+        u.engine.correction = stored;
+        let user = *u.app.user();
+        let sweep = SelfCal::sweep(&stored, ch, 10);
+        assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Run);
+        assert_eq!(*u.app.acq_setup(), Some(sweep.setup()));
+        // the plain probe and other arguments are refused while it runs
+        assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, 10, &stored), crate::selfcal::HalfAnswer::Busy);
+        assert_eq!(u.app.half_sweep(&mut u.engine, 100, 1 - ch, 10, &stored), SweepAnswer::Busy);
+        for idx in 0..SWEEP_POINTS {
+            // probe words first (mean D = -3000), then the sum words (mean S = 1000): own = -2000, other = 4000
+            assert_eq!(u.engine.correction.halves, [HalfMatch::PROBE; 2], "idx {idx}");
+            for mean in [-3000, 1000] {
+                assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Run, "no position before its records");
+                let due = u.app.selfcal().run().unwrap().due_ms();
+                probe_feed(&mut u, mean);
+                assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+            }
+            // ready, and the next position waits for the console: more feeding changes nothing
+            assert_eq!(u.app.acq_setup().map(|s| (s.ch[ch as usize].pos, s.trig_level_px)), Some((-70 + 5 * idx as i32, 100 - (-70 + 5 * idx as i32))));
+            probe_feed(&mut u, 5000);
+            assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
+            let (even, odd) = if ch == 0 { (-2000, 4000) } else { (4000, -2000) };
+            let want = SweepEvent::Point(fpgamap::selfcal::SweepPoint { idx, even_mc: even, odd_mc: odd });
+            assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Event(want));
+        }
+        // ended with the last position: nothing stored, the correction in force and the user's acquisition back
+        assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored, true, true));
+        assert_eq!(*u.app.acq_setup(), Some(user));
+        assert_eq!(*u.app.user(), user);
+    }
+    // a key ends it with the correction back
+    let mut u = with_autoset();
+    u.app.autoset = None;
+    u.engine.correction = stored;
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
+    assert_eq!((u.engine.correction, u.app.selfcal().run().is_none()), (stored, true));
+}
+
+#[test]
 fn half_probe_cancel_and_busy() {
     use crate::selfcal::HalfAnswer;
     let mut stored = fpgamap::selfcal::ZERO;

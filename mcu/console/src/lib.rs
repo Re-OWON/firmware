@@ -419,6 +419,11 @@ pub enum SelfcalCmd {
     /// call with the same arguments returns `run` until it ends, then the result (reply::selfcal::half). Refused
     /// while a Self-cal, another probe or an autoset runs.
     HalfProbe { ch: u8, range: u8 },
+    /// `SCAL HALF? <1|2> <range 4..13> SWEEP` (ch 0-based): the halves at SWEEP_POINTS trace positions, nothing stored
+    /// (selfcal::SelfCal::sweep). The first call starts it; a call with the same arguments returns `run` until the next
+    /// position is measured, then that position once (reply::selfcal::sweep), the next one is measured after that reply:
+    /// one position per line (29 positions of two values would not fit a line). The reply of the last position ends it.
+    HalfSweep { ch: u8, range: u8 },
     /// `FE?` -> `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
     ///     clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal; the Fe words of the last front_end() write, the
     ///     start, from fw state, no FPGA read; per channel cpl = coupling_code, atten, gcode = gain_code, ofs =

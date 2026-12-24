@@ -147,6 +147,30 @@ pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReadi
     }
 }
 
+/// `%SCALSWEEP <kind> <ch> <range> ...` of a halves sweep (ch 0-based, range as asked): kind 0 = `run` (no position ready),
+/// kind 1 = a position `<idx 0..28> <even> <odd>` (the means of the even and of the odd samples, signed milli-codes of
+/// the pad level), kind 2 = a position without a flat signal `<idx> <reason>` (as `half`). Position idx is at
+/// -70 + 5 idx px; the reply of idx 28 is the last. Host text `SCAL SWEEP ch <ch+1> range <r> run` | `.. pos <idx> even <i>
+/// odd <i>` | `.. pos <idx> fail <reason>`.
+pub fn sweep(ch: u8, range: u8, out: Option<Result<(u8, i32, i32), (u8, scope_core::selfcal::Fail)>>) -> Action {
+    use scope_core::selfcal::Fail;
+    let (ch, range) = (u32::from(ch), u32::from(range));
+    match out {
+        None => words("SCALSWEEP", &[0, ch, range]),
+        Some(Ok((idx, even_mc, odd_mc))) => words("SCALSWEEP", &[1, ch, range, u32::from(idx), sw(even_mc), sw(odd_mc)]),
+        Some(Err((idx, f))) => {
+            let why = match f {
+                Fail::NoData => 0,
+                Fail::Signal => 1,
+                Fail::Clipped => 2,
+                Fail::Range => 3,
+                Fail::NoConverge => 4,
+            };
+            words("SCALSWEEP", &[2, ch, range, u32::from(idx), why])
+        }
+    }
+}
+
 /// `%FE <cpl 1> <cpl 2> <atten ..> <gcode ..> <ofs ..> <gain A> <B> <adc_ofs ..> <clamp_hi ..> <clamp_lo ..> <gnd ..>` or `%FE`
 /// (no write yet); host text `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
 /// clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal Fe words: per channel cpl / atten / gcode / ofs, per ADC group the rest), or `FE ERR no write yet`.
@@ -305,6 +329,9 @@ mod tests {
         let h = HalfReading { d0: -3000, d1: 1234, gain: 16675, trim: -2 };
         assert_eq!(text(half(1, 13, Some(Ok(h)))), "%SCALHALF 1 1 d -bb8 4d2 4123 -2\r\n");
         assert_eq!(text(half(1, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
+        assert_eq!(text(sweep(0, 10, None)), "%SCALSWEEP 0 0 a\r\n");
+        assert_eq!(text(sweep(1, 10, Some(Ok((28, 1234, -3000))))), "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n");
+        assert_eq!(text(sweep(0, 10, Some(Err((3, Fail::Signal))))), "%SCALSWEEP 2 0 a 3 1\r\n");
         assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
         assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
         assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: 0 })), "%SCALSET 4 5 0\r\n");

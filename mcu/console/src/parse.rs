@@ -8,6 +8,10 @@ use super::args::*;
 mod table;
 use table::*;
 
+/// The word after the arguments of `SCAL HALF?` that asks for the sweep.
+#[cfg(feature = "debug-cmds")]
+const SWEEP_WORD: &[u8] = b"SWEEP";
+
 /// What `build` made of a matched row.
 enum Step {
     /// `out` holds the action.
@@ -258,7 +262,11 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         SCAL_HALF => {
             let mut w = Words::strict(arg);
             match (w.next().and_then(channel), w.num(scope_core::fe::RANGE_MIN as u32, scope_core::fe::RANGE_MAX as u32)) {
-                (Some(ch), Some(range)) if w.end() => Action::Selfcal(SelfcalCmd::HalfProbe { ch, range: range as u8 }),
+                (Some(ch), Some(range)) => match w.next() {
+                    None => Action::Selfcal(SelfcalCmd::HalfProbe { ch, range: range as u8 }),
+                    Some(t) if t.eq_ignore_ascii_case(SWEEP_WORD) && w.end() => Action::Selfcal(SelfcalCmd::HalfSweep { ch, range: range as u8 }),
+                    _ => return Step::Refuse,
+                },
                 _ => return Step::Refuse,
             }
         }
