@@ -51,8 +51,8 @@ item. `--full`: `cargo fmt --check` is clean and `cargo clippy` gives no warning
 `mcu/Cargo.toml`, repeated in `mcu/host/Cargo.toml`; host target, thumb target of fw and boot with and without
 `--features rescue`, mcu/host).
 
-R2 `[gate]` Hardware crates (`gd32f3*`, `cortex_m*`) only in `fw` and the chip modules of
-`boot`; everything else gets `&mut impl Bus` or a port. Front-ends (keys, SCPI, console) produce
+R2 `[gate]` Hardware crates (`gd32f3*`, `cortex_m*`) only in `fw`, in `drivers` and in the chip
+modules of `boot`; everything else gets `&mut impl Bus` or a port. Front-ends (keys, SCPI, console) produce
 `Command`s and write no register (exceptions: `mcu/README.md`). Product code shared by two
 crates is a crate: a `#[path]` leaves its crate only in test code.
 
