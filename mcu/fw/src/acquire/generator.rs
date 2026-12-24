@@ -48,8 +48,8 @@ const HOST_AREA: [u8; CALIB_LEN] = {
 };
 
 /// Generator calibration from the internal-flash master record with the GENZ trim `trim`.
-fn gen_cal(trim: i32) -> Option<gen::GenCal> {
-    gen::GenCal::parse_master(master_bytes()).map(|c| c.trimmed(trim))
+fn gen_cal(trim: i16) -> Option<gen::GenCal> {
+    gen::GenCal::parse_master(master_bytes()).map(|c| c.trimmed(i32::from(trim)))
 }
 
 /// The identity of this unit's calibration master (`settings::master_crc` of its offset DAC tables) that the
@@ -58,10 +58,35 @@ pub fn master_settings_crc() -> u32 {
     master_record().map_or(0, |c| settings::master_crc(&c))
 }
 
+/// The signal generator's state in the acquisition owner (`Fw::generator`).
+pub(crate) struct Generator {
+    /// Zero trim in band-ref counts, on the gen-off value and the gen-on offset line (console
+    /// GENZ; stored in the settings file, set at boot by `load_gen_trim` before the first generator
+    /// write).
+    trim: i16,
+    /// The running setting (None = off), so a trim change reaches the live output.
+    live: Option<gen::Gen>,
+    /// The file slot a write asked for and the load mirror (the main-loop pass loads it).
+    arb: files::arb::Link,
+    /// The modulation run (sweep / AM / FM time origin, armed / dirty / trigger-toggle bits).
+    pub(crate) modrun: gen::ModRun,
+}
+
+impl Generator {
+    pub(super) fn new() -> Self {
+        Generator {
+            trim: 0,
+            live: None,
+            arb: files::arb::Link::new(),
+            modrun: gen::ModRun::default(),
+        }
+    }
+}
+
 impl Fw {
     /// The calibration master record (None if it does not parse).
     pub(super) fn master(&self) -> Option<Cal> {
-        let trim = self.gen_trim;
+        let trim = i32::from(self.generator.trim);
         master_record().map(|mut c| {
             c.gen_off = c.gen_off.trimmed(trim);
             c
@@ -77,14 +102,14 @@ impl Acquire {
 
     /// Boot: the stored trim, nothing written (gen_all_off writes the gen-off value next).
     pub fn load_gen_trim(&mut self, counts: i16) {
-        self.fw.gen_trim = i32::from(counts);
+        self.fw.generator.trim = counts;
     }
 
     /// Set the generator zero trim and apply it at once: gen off -> the trimmed gen-off band ref, gen on -> the live setting
     /// retuned (same table, settings only). Returns the band ref written (None: no master record / not this map's image).
     pub fn set_gen_trim(&mut self, fpga: &mut impl fpgamap::Bus, counts: i16) -> Option<u16> {
-        self.fw.gen_trim = i32::from(counts);
-        match self.fw.gen_live {
+        self.fw.generator.trim = counts;
+        match self.fw.generator.live {
             Some(g) => self.retune_gen(fpga, &g).ok().map(|r| r.band_ref),
             None => {
                 scope_check(&mut *fpga).ok()?;
@@ -97,7 +122,7 @@ impl Acquire {
 
     /// Generator calibration from the internal-flash master record.
     pub fn gen_cal(&self) -> Option<gen::GenCal> {
-        gen_cal(self.fw.gen_trim)
+        gen_cal(self.fw.generator.trim)
     }
 
     /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values
@@ -107,24 +132,25 @@ impl Acquire {
         fpga: &mut impl fpgamap::Bus,
         g: Option<&gen::Gen>,
     ) -> Result<Option<gen::GenRegs>, GenError> {
-        self.fw.modrun.dirty(); // the pass syncs the modulation rows to the new output state
+        // the pass syncs the modulation rows to the new output state
+        self.fw.generator.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;
         // A file slot is never rendered here (`gen::apply` builds built-in tables only): the pass loads the file
         // (`arb_link`); the live setting and the output stay until the load ends. The registers are the settings' own.
         if let Some(g) = g.filter(|g| g.shape.file_slot().is_some()) {
             let regs = gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
-            self.fw.arb.request(g.shape.file_slot().unwrap_or(1));
+            self.fw.generator.arb.request(g.shape.file_slot().unwrap_or(1));
             return Ok(Some(regs));
         }
-        self.fw.arb.rendered(); // a running load or render ends (the pass aborts it)
-        self.fw.gen_live = g.copied();
+        self.fw.generator.arb.rendered(); // a running load or render ends (the pass aborts it)
+        self.fw.generator.live = g.copied();
         match g {
             // A built-in table is fed over the next passes (`arb_requests`: `ArbLoad::render_start`,
             // `render_poll` slices, then `arb_finish` = the end of `gen::apply`), not written in one blocking call
             Some(g) => {
                 let regs = gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
-                self.fw.arb.render();
+                self.fw.generator.arb.render();
                 Ok(Some(regs))
             }
             None => {
@@ -141,17 +167,17 @@ impl Acquire {
         fpga: &mut impl fpgamap::Bus,
         g: &gen::Gen,
     ) -> Result<gen::GenRegs, GenError> {
-        self.fw.modrun.dirty(); // a modulation edit arrives as a retune (app gen_write)
+        self.fw.generator.modrun.dirty(); // a modulation edit arrives as a retune (app gen_write)
         let mut bus = fpga;
         scope_check(&mut bus)?;
         // a retune is the same table (`same_table`): the live shape stays (the console's Bits pattern plays under a
         // screen state holding a sine; a built-in table render in progress feeds the live shape)
-        self.fw.gen_live = Some(match self.fw.gen_live {
+        self.fw.generator.live = Some(match self.fw.generator.live {
             Some(live) => gen::Gen { shape: live.shape, ..*g },
             None => *g,
         });
         let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
-        Ok(gen::retune(&mut bus, &cal, g, &mut self.fw.modrun.applied))
+        Ok(gen::retune(&mut bus, &cal, g, &mut self.fw.generator.modrun.applied))
     }
 
     /// An arbitrary-wave file load is ready (files::arb `ArbPass::Ready`): point 0, the settings of `g` and the
@@ -165,14 +191,14 @@ impl Acquire {
         g: &gen::Gen,
         on: bool,
     ) -> Result<gen::GenRegs, GenError> {
-        self.fw.modrun.dirty();
+        self.fw.generator.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;
         let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
         let r = job
-            .finish(&mut bus, &cal, g, on, &mut self.fw.modrun.applied)
+            .finish(&mut bus, &cal, g, on, &mut self.fw.generator.modrun.applied)
             .ok_or(GenError::NoCalibration)?;
-        self.fw.gen_live = Some(*g);
+        self.fw.generator.live = Some(*g);
         Ok(r)
     }
 
@@ -185,9 +211,8 @@ impl Acquire {
         m: &gen::GenMod,
         ms: u32,
     ) {
-        let fw = &mut self.fw;
-        let trim = fw.gen_trim;
-        fw.modrun.pass(fpga, fw.gen_live.as_ref(), || gen_cal(trim), fw.arb.running(), m, ms);
+        let Generator { trim, live, arb, modrun } = &mut self.fw.generator;
+        modrun.pass(fpga, live.as_ref(), || gen_cal(*trim), arb.running(), m, ms);
     }
 
     /// A manual burst trigger; false = nothing started (Burst + manual not running, output off).
@@ -197,23 +222,23 @@ impl Acquire {
         m: &gen::GenMod,
         ms: u32,
     ) -> bool {
-        let fw = &mut self.fw;
-        fw.modrun.trigger(fpga, fw.gen_live.as_ref(), fw.arb.running(), m, ms)
+        let Generator { live, arb, modrun, .. } = &mut self.fw.generator;
+        modrun.trigger(fpga, live.as_ref(), arb.running(), m, ms)
     }
 
     /// The live generator setting (the table a running render feeds).
     pub fn gen_live(&self) -> Option<gen::Gen> {
-        self.fw.gen_live
+        self.fw.generator.live
     }
 
     /// The link to the main-loop pass (the file slot a write asked for, the running-load mirror).
     pub fn arb_link(&mut self) -> &mut files::arb::Link {
-        &mut self.fw.arb
+        &mut self.fw.generator.arb
     }
 
     /// A file load runs (generator edits that only write settings wait; a built-in table render does not).
     pub fn arb_loading(&self) -> bool {
-        self.fw.arb.running()
+        self.fw.generator.arb.running()
     }
 
     pub fn set_correction(&mut self, c: &Correction) {

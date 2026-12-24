@@ -205,7 +205,7 @@ pub(crate) fn lock_poll(
 // Cold (image load): own section.
 #[inline(never)]
 pub(crate) fn image_features(acq: &mut crate::pass::state::AcqState) {
-    acq.acquire.fw.modrun.image_loaded();
+    acq.acquire.fw.generator.modrun.image_loaded();
 }
 
 /// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04, build 0x06).

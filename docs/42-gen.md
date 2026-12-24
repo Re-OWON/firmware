@@ -113,8 +113,8 @@ generator settings, not part of the saved record).
   a manual trigger = `cmd_gen_burst`; every other mode = 0 plus the noise level. A burst starts at phase 0; Sweep /
   AM / FM apply without a restart.
 - Limits are the pass rate: modulating frequency <= 10 Hz, sweep time >= 100 ms; the UI / SCPI clamp and say so. The
-  firmware runner is `ModRun` (`mcu/fpgamap/src/gen.rs`, a field of `acquire::Fw` in `mcu/fw/src/acquire.rs`; `gen::modulate`: GEN_GAIN and / or the phase commit, then the apply command;
-  `gen_live` untouched; skipped when Off / output off / arb load running);
+  firmware runner is `ModRun` (`mcu/fpgamap/src/gen.rs`, a field of `Generator` in `mcu/fw/src/acquire/generator.rs`; `gen::modulate`: GEN_GAIN and / or the phase commit, then the apply command;
+  `Generator::live` untouched; skipped when Off / output off / arb load running);
   the ui / SCPI / console (docs in the UX design "GEN Mod") set `GenMod`.
 
 ## 6. Known risks

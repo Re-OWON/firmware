@@ -168,7 +168,7 @@ fn boot_saves_the_calibration_once() {
     let image = spi_flash::host::image();
     let at =
         (0..image.len() / 512).map(|i| i * 512).find(|&a| image[a..a + 4] == *b"CALB").unwrap();
-    assert_eq!(image[at + 12..at + 4096], crate::acquire::calibration()[..4084]);
+    assert_eq!(image[at + 12..at + 4096], crate::acquire::generator::calibration()[..4084]);
     let mut other = image.clone();
     other[at + 12 + 8000] ^= 1; // one bit of the data: damaged, so written again
     Harness::boot(other);
@@ -275,7 +275,7 @@ fn restore_action_writes_the_file_and_the_item_goes() {
         settings::table::keep(
             &mut MemDisk(image),
             &mut [0; fat::SECTOR],
-            crate::acquire::calibration(),
+            crate::acquire::generator::calibration(),
             false
         ),
         settings::table::State::Equal

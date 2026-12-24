@@ -430,7 +430,7 @@ pub(crate) fn boot<'a>(
     files.saver.open(
         &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),
         msc_block,
-        acquire::master_settings_crc(),
+        acquire::generator::master_settings_crc(),
     );
     kick();
     // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent block
@@ -442,7 +442,7 @@ pub(crate) fn boot<'a>(
     files.calib.open(
         &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),
         msc_block,
-        acquire::calibration(),
+        acquire::generator::calibration(),
     );
     kick();
     let usb = init_usb(&mut slots.usb, usb_bufs, msc_block);

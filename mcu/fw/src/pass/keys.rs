@@ -356,7 +356,7 @@ pub(crate) fn restore_act(
         store.port_a,
         &mut kick,
         &mut usb.disk,
-        crate::acquire::calibration(),
+        crate::acquire::generator::calibration(),
     ) {
         Ok(state) => {
             files.calib.table = state;

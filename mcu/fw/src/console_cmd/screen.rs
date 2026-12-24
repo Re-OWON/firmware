@@ -114,7 +114,7 @@ pub(super) fn console_screen(
         ScreenCmd::CalibQuery => {
             pending.loop_exempt = true; // a file access, as REF?
             let mut kick = hw.time().kick();
-            let cal = acquire::calibration();
+            let cal = acquire::generator::calibration();
             let q = files.calib.query(&mut hw.store().drive(&mut kick, &mut usb.disk), cal);
             out.say(reply::calib(q));
         }
