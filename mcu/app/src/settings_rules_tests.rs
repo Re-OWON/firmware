@@ -10,7 +10,7 @@ use crate::controls::{apply_menu, menu_choices, NO_MEANS};
 use fpgamap::acq::{Depth, TrigKind};
 use fpgamap::decode_menu::DecodeItem;
 use fpgamap::fft::{Fft, Source};
-use ui::menu::{Key, Setting};
+use ui::menu::{Key, Setting, UserSettings};
 use ui::refs::RefMenuWrite;
 
 /// The console `SHADOW DEPTH`: the override, the menu apply, the restart when the Setup changed.
@@ -31,7 +31,7 @@ fn recall(u: &mut Unit, st: &crate::command::SavedState) {
 
 const COMMANDS: [&str; 24] = [
     ":CH1:DISPlay OFF", ":CH1:DISPlay ON", ":CH2:DISPlay OFF", ":CH2:DISPlay ON", ":CH1:COUPling AC", ":CH2:SCALe 1",
-    ":ACQuire:DEPMem 4K", ":ACQuire:DEPMem 32K", ":ACQuire:DEPMem 64K", ":ACQuire:MODe PEAK", ":ACQuire:MODe SAMPle",
+    ":ACQuire:DEPMem 4K", ":ACQuire:DEPMem 32K", ":ACQuire:DEPMem 64K", ":ACQuire:MODe PEAK", ":ACQuire:MODe ETS",
     ":ACQuire:SEGMents 4", ":ACQuire:SEGMents OFF", ":TRIGger:TYPE SERial", ":TRIGger:TYPE EDGE", ":DECode:TYPE I2C",
     ":DECode:TYPE UART", ":DECode:TYPE NEC", ":DECode:TYPE OFF", ":HORizontal:SCALe 1ms", ":RUNNing STOP", ":RUNNing RUN",
     "*RST", "*RST",
@@ -41,6 +41,19 @@ const KEYS: [Key; 13] = [
     Key::Ch1, Key::Ch2, Key::Hor, Key::Trigger, Key::Measure, Key::F1, Key::F2, Key::F3, Key::F4, Key::Up, Key::Down, Key::Return,
     Key::RunStop,
 ];
+
+/// The walk's messages are commands the tree takes (a refused word would leave its rule untested).
+#[test]
+fn the_random_messages_are_accepted() {
+    for msg in COMMANDS {
+        let mut u = Unit::boot();
+        if msg.ends_with("64K") {
+            u.scpi(":CH2:DISPlay OFF");
+        }
+        u.scpi(msg);
+        assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"), "{msg}");
+    }
+}
 
 /// `steps` random changes; `check` sees the unit after each one, with the last steps as text.
 fn random_steps(steps: u32, seed: u64, mut check: impl FnMut(&mut Unit, &str)) {
@@ -147,4 +160,87 @@ fn a_menu_apply_after_any_step_changes_nothing() {
             assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "{at}:\n{before:?}\nmenu apply gives\n{:?}", u.app.user);
         });
     }
+}
+
+/// The staged record is a copy of the whole choices: a data log, a Bode sweep, a Hold mode and Math that start or end
+/// between the message and its apply stay as they are then.
+#[test]
+fn a_staged_message_writes_no_old_runtime_option_back() {
+    for on in [true, false] {
+        let set = |s: &mut UserSettings, on: bool| {
+            s.set_log_running(on);
+            s.set_bode_running(on);
+            s.set_on_fail_stop(on);
+            s.set_decode_list(on);
+            s.set_hold(u8::from(on));
+            s.set_math(u8::from(on));
+            s.set_show(if on { 3 } else { 1 });
+            s.set_bode(0, u8::from(on));
+        };
+        for msg in [":CH1:COUPling AC", ":DECode:TYPE I2C", ":CH1:SCALe 1", ":CH1:COUPling AC;:DECode:TYPE I2C;:CH1:SCALe 1"] {
+            let mut u = Unit::boot();
+            set(&mut u.app.settings, !on);
+            u.scpi_between(msg, |app| set(&mut app.settings, on));
+            let s = &u.app.settings;
+            let now = (s.log_running(), s.bode_running(), s.on_fail_stop(), s.decode_list(), s.hold(), s.math(), s.bode(0));
+            assert_eq!(now, (on, on, on, on, u8::from(on), u8::from(on), u8::from(on)), "{msg}");
+        }
+    }
+}
+
+/// `*RST`: Math, Hold, Trend, Show and Invert at their power-on state, the display preferences kept; a running data log
+/// goes on (the file side ends it), also one that started after the message staged its changes.
+#[test]
+fn rst_sets_the_runtime_options_to_their_defaults() {
+    let mut u = Unit::boot();
+    let s = &mut u.app.settings;
+    s.set_math(2);
+    s.set_hold(1);
+    s.set_trend(true);
+    s.set_measures(5);
+    s.set_show(3);
+    s.set_invert(1, true);
+    s.set_seg_choice(2);
+    s.set(Setting::Brightness, 3);
+    s.set(Setting::LogInterval, 2);
+    let mut want = UserSettings::new();
+    want.set(Setting::Brightness, 3);
+    want.set(Setting::LogInterval, 2);
+    want.set_log_running(true);
+    u.scpi_between("*RST", |app| app.set_log_running(true));
+    assert_eq!(u.app.settings, want);
+    assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "the Setup is the reset choices'");
+}
+
+/// Math acquires both channels and refuses 64K; `*RST` ends it, so the same message may ask for 64K.
+#[test]
+fn rst_makes_64k_available_after_math() {
+    let mut u = Unit::boot();
+    u.app.settings.set_math(1);
+    u.scpi("*RST;:CH2:DISPlay OFF;:ACQuire:DEPMem 64K");
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"));
+    assert_eq!((u.scpi(":ACQuire:DEPMem?").as_str(), u.app.user.depth), ("64K", Depth::K64));
+}
+
+/// `*RST` leaves the FFT view on; its Source Math goes to CH1, as Math is off then.
+#[test]
+fn rst_keeps_the_fft_view_without_its_math_source() {
+    let mut u = Unit::boot();
+    u.app.settings.set_math(1);
+    u.console_fft_view(&Fft { on: true, source: Source::Math, zoom: 2, ..Default::default() });
+    assert_eq!(u.app.settings.math(), 1, "one owner with Math");
+    u.scpi("*RST");
+    let view = u.engine.fft_view().unwrap();
+    assert_eq!((view.on, view.source, view.zoom), (true, Source::Ch1, 2));
+    assert_eq!((u.app.settings.math(), lane1_owners(&u)), (0, 1));
+}
+
+/// A message with more changes than the queue holds takes none of the refused command: choices and Setup stay in step.
+#[test]
+fn a_refused_command_stages_nothing() {
+    let mut u = Unit::boot();
+    let fill = [":RUNNing STOP;:RUNNing RUN"; crate::scpi_tree::PENDING / 2].join(";");
+    u.scpi(&format!("{fill};:CH2:DISPlay OFF"));
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("-223,"));
+    assert!(u.app.settings.acq_on()[1] && u.app.user.ch[1].on);
 }

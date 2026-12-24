@@ -169,7 +169,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
     }
 }
 
-/// The serial trigger value of the menu values (`UserSettings::choices_of` gives it its protocol meaning): digits 0..2,
+/// The serial trigger value of the menu values (`UserSettings::choices` gives it its protocol meaning): digits 0..2,
 /// with ID Ext also digits 3..7 (29 bits); 0 unless the Mode is Serial (the Setup keeps one
 /// Edge-identical trigger for every other mode, so a changed nibble restarts nothing there).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
@@ -306,6 +306,16 @@ const CUTOFF_MASK: u8 = 0x7 << CUTOFF_SHIFT;
 /// Bit 6 of `UserSettings::math_bits` = the Decode menu's event list is shown (List On, decode_table); runtime only.
 const LIST_BIT: u8 = 1 << 6;
 
+/// System settings `*RST` leaves as they are (SCPI-99 `*RST`: no communication / display preferences).
+const KEPT_ON_RESET: [Setting; 6] = [
+    Setting::Brightness,
+    Setting::BacklightTime,
+    Setting::MenuTime,
+    Setting::LogInterval,
+    Setting::ShutdownTime,
+    Setting::AutoDim,
+];
+
 /// The Acquisition option index of HiRes (options Sample, Peak, HiRes).
 pub const ACQ_HIRES: u8 = 2;
 /// Largest Low-pass option index = k of the FPGA 0x23 row's `acq_lp` field (0 = Off).
@@ -415,6 +425,30 @@ impl UserSettings {
     /// All values (index = Setting as usize): the saved-settings record.
     pub fn values(&self) -> [u8; SETTINGS] {
         self.values
+    }
+
+    /// `values` by reference.
+    pub fn values_ref(&self) -> &[u8; SETTINGS] {
+        &self.values
+    }
+
+    /// `*RST`: every choice at its power-on state except the system settings `KEPT_ON_RESET`. The data log and the Bode
+    /// sweep end through their own owners, so their run bits stay (the sweep ends as Trend is off).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per *RST
+    pub fn reset(&mut self) {
+        let mut next = Self::new();
+        for s in KEPT_ON_RESET {
+            next.values[s as usize] = self.values[s as usize];
+        }
+        next.run_bits |= self.run_bits & (LOG_BIT | BODE_RUN_BIT);
+        *self = next;
+    }
+
+    /// The choices that a Setup from outside the menu carries (`:ACQuire:SEGMents`, `*RST`, a recall): the next
+    /// menu apply keeps them.
+    pub fn follow_setup(&mut self, s: &Setup) {
+        self.set_seg_choice(s.segments());
+        (0..2).for_each(|c| self.set_invert(c, s.ch[c].invert));
     }
 
     /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from another build never
@@ -667,24 +701,18 @@ impl UserSettings {
         PROBE_FACTOR[opt as usize] | if opt >= PROBE_AMP_FIRST { AMP } else { 0 }
     }
 
-    /// The acquisition choices of the values (`choices`).
-    /// Math on forces both channels on (chan_math::ch_on_with_math: the stream reads both lanes).
-    pub fn choices(&self) -> MenuChoices {
-        self.choices_of(&self.values, self.decode)
-    }
-
     /// The acquired channels of `choices` (`MenuChoices::on`: the Switch values, both with Math on) without building
-    /// the whole choice set: the menu draw path reads it every pass (Low-pass corner labels), `choices_of` is cold.
+    /// the whole choice set: the menu draw path reads it every pass (Low-pass corner labels), `choices` is cold.
     pub fn acq_on(&self) -> [bool; 2] {
         let on = [self.get(Setting::Ch1Switch) == 0, self.get(Setting::Ch2Switch) == 0]; // On, Off
         crate::chan_math::ch_on_with_math(on, self.math() != 0)
     }
 
-    /// `choices` of other menu values and decode options under this record's runtime options (invert, segments, Math): the one
-    /// builder of the acquisition choices, the key path (`choices`) and the SCPI menu write (values staged in the
-    /// message, not yet in the record) both use it, so the Math coercion applies on both.
+    /// The acquisition choices: the values (`choices`), the serial trigger's rows, Invert, Segments and Math (on = both
+    /// channels on, the stream reads both lanes: chan_math::ch_on_with_math).
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-    pub fn choices_of(&self, values: &[u8; SETTINGS], decode: DecodeOptions) -> MenuChoices {
+    pub fn choices(&self) -> MenuChoices {
+        let (values, decode) = (&self.values, self.decode);
         let mut c = choices(values);
         if c.trig_qual.kind == crate::acq::TrigKind::Serial {
             // the serial rows follow the decode options (0 for every mode but Serial)

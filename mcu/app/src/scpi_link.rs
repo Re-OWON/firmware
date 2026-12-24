@@ -43,6 +43,9 @@ pub fn scpi_apply<P: Ports>(
     if p.ops().is_empty() {
         return done;
     }
+    if p.choices_reset() {
+        let _ = app.apply(Command::ResetChoices, ports);
+    }
     let mut setup_change_sent = false;
     for (k, &op) in p.ops().iter().enumerate() {
         // every op ends a running autoset, also one started earlier in this message

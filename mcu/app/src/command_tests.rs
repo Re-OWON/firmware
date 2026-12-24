@@ -235,11 +235,17 @@ impl Unit {
 
     /// One SCPI message as the fw runs it (scpi_sync, execute, scpi_apply); the reply without '\n'.
     pub(crate) fn scpi(&mut self, msg: &str) -> String {
+        self.scpi_between(msg, |_| ())
+    }
+
+    /// `scpi` with `between` run after the message staged its changes and before they are applied.
+    pub(crate) fn scpi_between(&mut self, msg: &str, between: impl FnOnce(&mut App)) -> String {
         let facts = self.sync();
         let mut out = Sink::new();
         let run = self.scpi.execute(&mut Remote::new(&mut self.i, &self.app, &facts), msg.as_bytes(), &mut out).unwrap();
         assert_eq!(run, Run::Complete);
         let u = self;
+        between(&mut u.app);
         if u.i.has_pending() {
             let done = crate::scpi_link::scpi_apply(&mut u.app, &mut u.engine, &mut u.i, |_| ui::refs::RefMenuWrite { display: 0 }, 1000);
             assert_eq!(done.failed, None);

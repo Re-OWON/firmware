@@ -364,13 +364,20 @@ pub fn chord_of_key(key: Key) -> Option<ChordKey> {
 /// record depth = the FFT size (apply_menu), so the record is never deep.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> MenuChoices {
+    let fft = view.fft_view().filter(|f| f.on).map(|f| fpgamap::take::fft_take_size(f.points()));
+    choices_under(settings, view.depth(), fft)
+}
+
+/// The choices under a record depth override and an FFT view that is on (`fft` = its take size): the key path reads both
+/// from the shadow (`menu_choices`), a SCPI message from its facts.
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn choices_under(settings: &UserSettings, depth: Option<fpgamap::acq::Depth>, fft: Option<fpgamap::take::FftSize>) -> MenuChoices {
     let mut c = settings.choices();
-    if let Some(d) = view.depth() {
+    if let Some(d) = depth {
         c.depth = d;
     }
-    if let Some(f) = view.fft_view().filter(|f| f.on) {
-        c.fft_on = true;
-        c.fft_size = fpgamap::take::fft_take_size(f.points());
+    if let Some(size) = fft {
+        (c.fft_on, c.fft_size) = (true, size);
     }
     c
 }
