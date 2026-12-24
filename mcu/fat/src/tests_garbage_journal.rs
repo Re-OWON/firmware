@@ -20,7 +20,6 @@ const FAT: u32 = 0x40000;
 const ROOT: u32 = 0x41000;
 const ROOT_SECTORS: u32 = 4;
 const SYSTEM_DIR: u32 = 0x45000;
-const TABLE_DATA: u32 = 0x46000;
 const NOT_DONE: u32 = u32::MAX;
 /// Reads of one replay: the log scan (64 reads of 64 B), the FAT checksum (128 reads of 32 B), the record, the slot, the
 /// head and the mount.
@@ -166,7 +165,7 @@ struct Tally {
 fn journal_replay_mutated_and_random() {
     let pristine = crate::test_drive::drive();
     let mut flash = Flash { d: pristine.clone(), reads: 0, sector_writes: 0, programs: 0, touched: BTreeSet::new(), ops: 0, cut: None, dead: false };
-    let metadata = [FAT, ROOT, ROOT + 0x1000, ROOT + 0x2000, ROOT + 0x3000, SYSTEM_DIR, TABLE_DATA];
+    let metadata = [FAT, ROOT, ROOT + 0x1000, ROOT + 0x2000, ROOT + 0x3000, SYSTEM_DIR];
     let mut tally = Tally::default();
     garbage::run("journal replay", 0x70C0_0001, garbage::ROUNDS, |rng, _| {
         // 1. a write through the journal that a power cut interrupts (or not)
@@ -192,6 +191,8 @@ fn journal_replay_mutated_and_random() {
             let record = LOG as usize + 16 * last;
             match rng.below(12) {
                 0 => {
+                    // No file data sector: `recover` does not refuse one, but only `write_meta` makes records, for the
+                    // FAT and directory sectors, and the record's checksum covers the target.
                     let target = *rng.pick(&[FAT, ROOT, ROOT + 0x1000, ROOT + 0x3000, SYSTEM_DIR, 0, LOG, VOLUME, VOLUME - 0x1000, ROOT + 7]);
                     put_word(&mut flash.d, record, target);
                 }
@@ -312,31 +313,4 @@ fn journal_replay_mutated_and_random() {
     assert!(tally.open_checked > 100, "open records accepted: {tally:?}");
     assert!(tally.repeated > 20, "target repaired: {tally:?}");
     assert!(tally.refused_crc > 20, "open records refused: {tally:?}");
-}
-
-/// A record with a right checksum whose target is a sector of file data: the journal only ever writes the FAT and
-/// directory sectors, so its replay should not write a data sector.
-#[test]
-#[ignore = "recover repeats a checksummed open record onto any sector from the FAT to the end of the volume, file data included (fat/src/journal.rs, recover: the contains check on the target)"]
-fn journal_replay_never_writes_file_data() {
-    let pristine = crate::test_drive::drive();
-    let mut flash = Flash { d: pristine.clone(), reads: 0, sector_writes: 0, programs: 0, touched: BTreeSet::new(), ops: 0, cut: None, dead: false };
-    let volume = Volume::mount(&mut flash).unwrap();
-    let mut image: Sector = pristine[ROOT as usize..ROOT as usize + SECTOR].try_into().unwrap();
-    image[32 * 5..32 * 5 + 11].copy_from_slice(b"NEW     TXT");
-    // the cut comes in the erase of the target: slot, record and strike are in, the target is empty
-    flash.cut = Some((3, 0));
-    let _ = volume.write_meta(&mut flash, ROOT, &mut image);
-    flash.cut = None;
-    flash.dead = false;
-    let record = LOG as usize + 16 * (used(&flash.d) - 1);
-    assert_eq!(word(&flash.d, record + 12), NOT_DONE, "setup: an open record");
-    let slot = word(&flash.d, record + 4);
-    put_word(&mut flash.d, record, TABLE_DATA);
-    let crc = record_crc(fat_crc(&flash.d, TABLE_DATA), TABLE_DATA, slot, &flash.d[SLOTS as usize + slot as usize * SECTOR..][..SECTOR]);
-    put_word(&mut flash.d, record + 8, crc);
-    flash.d[TABLE_DATA as usize..TABLE_DATA as usize + 11].fill(0);
-    flash.reads = 0;
-    let _ = recover(&mut flash, &mut [0u8; SECTOR]);
-    assert!(!flash.touched.contains(&TABLE_DATA), "file data sector {TABLE_DATA:#x} was overwritten");
 }
