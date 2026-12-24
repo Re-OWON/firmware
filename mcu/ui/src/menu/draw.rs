@@ -72,28 +72,26 @@ pub(crate) struct TabView {
     at: u8,
 }
 
-/// What the menu bar shows: built by `view` from the menu, the settings and the FFT options, read by `draw`.
-/// `slots` is `None` while the menu is closed (the main screen owns the rows then).
+/// What the open menu bar shows: the four boxes, the tab and what is up over them.
 #[derive(Clone, Copy)]
-pub struct MenuView {
-    slots: Option<[SlotView; 4]>,
+struct OpenView {
+    slots: [SlotView; 4],
     tab: TabView,
     panel: Option<PanelView>,
     list: Option<ListView>,
     peek: Option<PeekView>,
 }
 
+/// What the menu bar shows: built by `view` from the menu, the settings and the FFT options, read by
+/// `draw`. `open` is `None` while the menu is closed (the main screen owns the rows then).
+#[derive(Clone, Copy)]
+pub struct MenuView {
+    open: Option<OpenView>,
+}
+
 /// The menu bar's view of the menu `m` with the settings `u` and the FFT menu options `fft`.
 pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuView {
-    let Some((def, page)) = m.current() else {
-        return MenuView {
-            slots: None,
-            tab: TabView { name: "", ch: None, pages: 0, at: 0 },
-            panel: None,
-            list: None,
-            peek: None,
-        };
-    };
+    let Some((def, page)) = m.current() else { return MenuView { open: None } };
     let ch = match def.id {
         MenuId::Ch1 => Some(0),
         MenuId::Ch2 => Some(1),
@@ -104,61 +102,104 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
     let items = shown_page_for(def, page, u);
     let mut slots = [SlotView::Empty; 4];
     let mut peek = None;
+    let shown = Shown { m, u, fft, def, page: (pages, at) };
     for (slot, &item) in items.iter().enumerate() {
-        slots[slot] = match item {
-            Item::Empty => SlotView::Empty,
-            Item::Choice { title, setting, options } => {
-                let entries = choice_entries(def, u, setting, options);
-                let v = (u.get(setting) as usize).min(entries.len() - 1);
-                if m.peeks(slot) {
-                    peek = Some(PeekView { slot: slot as u8, current: v as u8, entries });
-                }
-                SlotView::Value { title, value: entries[v] }
-            }
-            Item::Field { title, item: Field::Segment, .. } => segment_slot(m, title),
-            Item::Field { title, item, options } => {
-                let v = (field_value(m, u, fft, item) as usize).min(options.len() - 1);
-                // The peek list of a Field (Menu::field_peek arms it only with two or more options): its
-                // options, the shown one current (a note replaces the slot's value text only, not the list)
-                if options.len() >= 2 && m.peeks(slot) {
-                    peek = Some(PeekView { slot: slot as u8, current: v as u8, entries: options });
-                }
-                let value = field_note(m, item).unwrap_or(options[v]);
-                SlotView::Value { title, value }
-            }
-            Item::Checklist { title, .. } => match m.note(Act::MeasureTypes) {
-                Some(note) => SlotView::Value { title, value: note },
-                None => SlotView::Sub { title },
-            },
-            Item::Radio { title, setting, value } => {
-                SlotView::Radio { title, selected: u.get(setting) == value }
-            }
-            Item::Action { title, label, act, .. } => {
-                let value = if m.confirm_slot() == Some(slot as u8) {
-                    Some("Again?")
-                } else {
-                    m.note(act).or(upgrade_state(m, act))
-                };
-                match value {
-                    Some(value) => SlotView::Value { title, value },
-                    None if label.is_empty() => SlotView::TitleOnly { title },
-                    None => SlotView::Value { title, value: label },
-                }
-            }
-            Item::Sub { title, .. } => SlotView::Sub { title },
-            Item::Next => SlotView::Page { label: label_of((pages, at)) },
-            Item::Info { title, info: Info::TurnedOn } => {
-                let mut t = crate::text::Text24::new();
-                let _ = crate::about::turned_on(&mut t, m.on_ms());
-                SlotView::Computed { title, value: t }
-            }
-        };
+        slots[slot] = slot_view(&shown, slot, item, &mut peek);
     }
     let panel = m.confirm_slot().and_then(|slot| match items[slot as usize] {
         Item::Action { act, .. } => Some(PanelView { slot, act }),
         _ => None,
     });
-    MenuView { slots: Some(slots), tab, panel, list: list_view(m, u, &items), peek }
+    MenuView { open: Some(OpenView { slots, tab, panel, list: list_view(m, u, &items), peek }) }
+}
+
+/// What the boxes of the shown page are resolved from: the menu, the settings, the FFT options, the
+/// menu `def` and its reachable pages with the shown position (the Next box).
+struct Shown<'a> {
+    m: &'a Menu,
+    u: &'a UserSettings,
+    fft: fpgamap::fft::MenuOptions,
+    def: &'a MenuDef,
+    page: (u8, u8),
+}
+
+/// The box of `item` in `slot` of the shown page; a Choice / Field box with its peek list up sets
+/// `peek`.
+#[inline(always)]
+fn slot_view(sh: &Shown, slot: usize, item: Item, peek: &mut Option<PeekView>) -> SlotView {
+    let Shown { m, u, fft, def, page } = *sh;
+    match item {
+        Item::Empty => SlotView::Empty,
+        Item::Choice { title, setting, options } => {
+            let entries = choice_entries(def, u, setting, options);
+            let v = shown_entry(m, slot, u.get(setting) as usize, entries, 0, peek);
+            SlotView::Value { title, value: entries[v] }
+        }
+        Item::Field { title, item: Field::Segment, .. } => segment_slot(m, title),
+        Item::Field { title, item, options } => {
+            // The peek list of a Field (Menu::field_peek arms it only with two or more options):
+            // its options, the shown one current (a note replaces the slot's value text only)
+            let raw = field_value(m, u, fft, item) as usize;
+            let v = shown_entry(m, slot, raw, options, 2, peek);
+            let value = field_note(m, item).unwrap_or(options[v]);
+            SlotView::Value { title, value }
+        }
+        Item::Checklist { title, .. } => match m.note(Act::MeasureTypes) {
+            Some(note) => SlotView::Value { title, value: note },
+            None => SlotView::Sub { title },
+        },
+        Item::Radio { title, setting, value } => {
+            SlotView::Radio { title, selected: u.get(setting) == value }
+        }
+        Item::Action { title, label, act, .. } => action_slot(m, slot, title, label, act),
+        Item::Sub { title, .. } => SlotView::Sub { title },
+        Item::Next => SlotView::Page { label: label_of(page) },
+        Item::Info { title, info: Info::TurnedOn } => {
+            let mut t = crate::text::Text24::new();
+            let _ = crate::about::turned_on(&mut t, m.on_ms());
+            SlotView::Computed { title, value: t }
+        }
+    }
+}
+
+/// The entry of `entries` the raw value `raw` shows (clamped to the last); sets `peek` when the
+/// peek list of the box `slot` is up and `entries` has at least `min_peek` of them.
+#[inline(always)]
+fn shown_entry(
+    m: &Menu,
+    slot: usize,
+    raw: usize,
+    entries: &'static [&'static str],
+    min_peek: usize,
+    peek: &mut Option<PeekView>,
+) -> usize {
+    let v = raw.min(entries.len() - 1);
+    if entries.len() >= min_peek && m.peeks(slot) {
+        *peek = Some(PeekView { slot: slot as u8, current: v as u8, entries });
+    }
+    v
+}
+
+/// An action's box: the confirm word, a note or the Upgrade flag state, else its label (none: the
+/// title alone).
+#[inline(always)]
+fn action_slot(
+    m: &Menu,
+    slot: usize,
+    title: &'static str,
+    label: &'static str,
+    act: Act,
+) -> SlotView {
+    let value = if m.confirm_slot() == Some(slot as u8) {
+        Some("Again?")
+    } else {
+        m.note(act).or(upgrade_state(m, act))
+    };
+    match value {
+        Some(value) => SlotView::Value { title, value },
+        None if label.is_empty() => SlotView::TitleOnly { title },
+        None => SlotView::Value { title, value: label },
+    }
 }
 
 /// The value texts of the Choice `setting` in the menu `def`: its `options`, but the file number
@@ -244,22 +285,22 @@ impl MenuView {
     /// Host tests: the peek list shown (slot, current entry, entries).
     #[cfg(test)]
     pub(crate) fn peek_shown(&self) -> Option<(u8, u8, &'static [&'static str])> {
-        self.peek.map(|p| (p.slot, p.current, p.entries))
+        self.open?.peek.map(|p| (p.slot, p.current, p.entries))
     }
 }
 
 /// Draw the open menu (nothing when closed: the main screen owns these rows then): the look's bar
 /// (`bar::draw`), the armed key's confirm panel, the look's Type list (`bar::list`) and peek list.
 pub fn draw(f: &mut Frame, v: &MenuView) {
-    let Some(slots) = &v.slots else { return };
-    bar::draw(f, slots, &v.tab);
-    if let Some(p) = &v.panel {
+    let Some(o) = &v.open else { return };
+    bar::draw(f, &o.slots, &o.tab);
+    if let Some(p) = &o.panel {
         panel_draw(f, p);
     }
-    if let Some(l) = &v.list {
+    if let Some(l) = &o.list {
         bar::list(f, l);
     }
-    if let Some(p) = &v.peek {
+    if let Some(p) = &o.peek {
         bar::peek(f, p);
     }
 }
