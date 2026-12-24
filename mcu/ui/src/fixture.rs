@@ -1,6 +1,7 @@
 //! One `Screen` fixture: the owned values a `screen::Screen` borrows, with the defaults the host
 //! renders and the ui screen tests share (the instrument's power-up state, battery 3.9 V, triggered, no overlay). Built
-//! only for ui's own tests and for the host `uirender` (feature `host-fixture`), never in the firmware.
+//! only for ui's own tests and for the host `uirender`
+//! (feature `test-support`), never in the firmware.
 use crate::main_screen::{
     Coupling, LiveChannel, LiveInput, LiveText, PowerInput, Status, TextBlocks, draw, live,
 };

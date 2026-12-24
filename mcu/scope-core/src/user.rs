@@ -165,7 +165,7 @@ pub const SHOWN_MAX: u32 = 6;
 mod options;
 /// The pure functions of the stored value bytes (see `values.rs`).
 mod values;
-pub use options::FileKind;
+pub use options::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, FileKind, SHUTDOWN_UNLIMITED};
 pub use values::{
     LENGTH_32K, LENGTH_64K, coerce_length, length_64k_allowed, put_choices, saved_form,
 };
@@ -261,9 +261,9 @@ impl UserSettings {
     pub const fn new() -> Self {
         let mut values = [0u8; SETTINGS];
         values[Setting::Brightness as usize] = 9; // 100 %
-        values[Setting::BacklightTime as usize] = 3; // Unlimited
+        values[Setting::BacklightTime as usize] = BACKLIGHT_UNLIMITED;
         values[Setting::MenuTime as usize] = 1; // 10 s
-        values[Setting::ShutdownTime as usize] = 3; // Unlimited (memory auto-power-off)
+        values[Setting::ShutdownTime as usize] = SHUTDOWN_UNLIMITED;
         values[Setting::Ch1Probe as usize] = 1; // 10X (manual p11: default probe attenuation 10X)
         values[Setting::Ch2Probe as usize] = 1;
         put_decode(&mut values, Some(PackedOptions::DEFAULT));

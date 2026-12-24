@@ -61,7 +61,7 @@ impl PFont {
     }
 
     /// Every character the face has a glyph record for (host decoders match a dump against these, `read_bar`).
-    #[cfg(any(test, feature = "host-fixture"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn chars(&self) -> impl Iterator<Item = char> + '_ {
         let dense = self
             .glyphs
@@ -74,7 +74,7 @@ impl PFont {
 
     /// Advance and ink of `ch` exactly as `text` draws it: the pen advance, and `ink` called with (dx, dy) of every set
     /// pixel from the pen x and the baseline row. None when the face has no record of `ch` itself (no space fallback).
-    #[cfg(any(test, feature = "host-fixture"))]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn glyph_ink(&self, ch: char, mut ink: impl FnMut(i32, i32)) -> Option<i32> {
         let g = self.lookup(ch as u32)?;
         for i in 0..g.w as usize * g.h as usize {

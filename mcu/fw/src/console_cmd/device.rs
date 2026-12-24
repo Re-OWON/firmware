@@ -346,7 +346,7 @@ pub(crate) fn console_arm(
     match set_update_flag(disk, armed, kick) {
         Ok(()) if armed => out.say(console::reply_lit(console::lit!(b"ARMED"))),
         Ok(()) => out.say(console::reply_lit(console::lit!(b"DISARMED"))),
-        Err(e) => out.say(console::reply(e.trim_ascii_start())),
+        Err(e) => out.say(console::reply(console::reply::flash::flag_error(e))),
     }
 }
 

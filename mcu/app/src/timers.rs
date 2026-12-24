@@ -7,6 +7,8 @@
 //! - Shutdown time (10 / 30 / 60 min / Unlimited, default Unlimited): power-off that long after the
 //!   last activity: a key press or remote use (SCPI / console, mass-storage transfer, Self-cal).
 
+use fpgamap::user::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, SHUTDOWN_UNLIMITED};
+
 /// Backlight-time options in ms (index = `Setting::BacklightTime`; None = Unlimited).
 pub const BACKLIGHT_MS: [Option<u32>; 4] = [Some(30_000), Some(60_000), Some(120_000), None];
 /// Auto-dim options in ms (index = `Setting::AutoDim`; None = Off).
@@ -16,6 +18,12 @@ pub const DIM_DUTY: u16 = 200;
 /// Shutdown-time options in ms (index = `Setting::ShutdownTime`; None = Unlimited).
 pub const SHUTDOWN_MS: [Option<u32>; 4] =
     [Some(10 * 60_000), Some(30 * 60_000), Some(60 * 60_000), None];
+
+const _: () = assert!(
+    BACKLIGHT_MS[BACKLIGHT_UNLIMITED as usize].is_none()
+        && SHUTDOWN_MS[SHUTDOWN_UNLIMITED as usize].is_none()
+        && DIM_MS[AUTO_DIM_OFF as usize].is_none()
+);
 
 /// What `tick` asks the fw to do now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

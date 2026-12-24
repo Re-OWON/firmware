@@ -11,7 +11,7 @@ publish = false
 png = "0.18.1"
 dmm = { path = "../dmm" }
 console = { path = "../console" }
-ui = { path = "../ui", features = ["host-fixture", "test-support"] }
+ui = { path = "../ui", features = ["test-support"] }
 fpgamap = { path = "../fpgamap", features = ["host-collect"] }
 embedded-graphics = "0.8.2"
 

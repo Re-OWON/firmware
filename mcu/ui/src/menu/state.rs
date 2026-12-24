@@ -17,7 +17,7 @@ mod field;
 mod lists;
 mod press;
 
-pub use effects::{Effects, effects};
+pub use effects::{Effects, FlagError, UpgradeResult, effects};
 use lists::list_act;
 
 /// The path with only the top menu `def` open.

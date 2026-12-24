@@ -11,10 +11,9 @@ fpgamap = { path = "../fpgamap" }
 embedded-graphics = "0.8.2"
 
 [features]
-# One `Screen` fixture and the face readers (`PFont::chars` / `glyph_ink`) for the host `uirender`
-# (the tests have them without); never enabled for the firmware.
-host-fixture = []
-# `Menu` states set directly (focus, a menu by its path code): the host renderer and tests of other crates
+# For the host renderer (`uirender`) and the tests of other crates, never for the firmware; ui's own
+# tests have it without: the `Screen` fixture, the face readers (`PFont::chars` / `glyph_ink`), the
+# layout rects, `Menu` states set directly (focus, a menu by its path code).
 test-support = []
 
 [dev-dependencies]

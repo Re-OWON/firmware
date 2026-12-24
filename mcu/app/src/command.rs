@@ -280,9 +280,9 @@ impl App {
         self.settings.set_table_restore(on);
     }
 
-    /// The menu's Hold value (fw: a Setup change left Mask -> 0 = Normal).
-    pub fn set_hold(&mut self, v: u8) {
-        self.settings.set_hold(v);
+    /// The menu's Hold value (fw: a Setup change left Mask -> Normal).
+    pub fn set_hold(&mut self, mode: fpgamap::hold::HoldMode) {
+        self.settings.set_hold(mode as u8);
     }
 
     /// File no. advances (fw: a screenshot from the Shot key was saved).

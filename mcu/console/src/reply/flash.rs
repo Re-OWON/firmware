@@ -2,6 +2,8 @@
 use super::{line, raw};
 use crate::{Line, ReplyText};
 use core::fmt::{Display, Write};
+use scope_core::slow_str;
+use ui::menu::FlagError;
 
 /// `S1ID <JEDEC id>` as the record `%S1ID <id>` (one word token: signed hex without leading zeros,
 /// see raw.rs).
@@ -56,6 +58,19 @@ pub fn low_battery(prefix: &str, low: LowBattery) -> impl ReplyText + '_ {
             LowBattery::NoReading => r.ws(&[0, 0, 0]),
         }
     })
+}
+
+/// Why the update flag was not written, as `ARM`, `DISARM` and `KEY` say it.
+pub fn flag_error(e: FlagError) -> &'static str {
+    match e {
+        FlagError::DriveBusy => slow_str!("ERR mass storage transfer in progress, try again"),
+        FlagError::UnknownFlag => slow_str!("ERR flag word not 0/1/erased, nothing written"),
+        FlagError::Program => slow_str!("ERR program (USB drive off until a write succeeds)"),
+        FlagError::Verify => slow_str!("ERR verify (USB drive off until a write succeeds)"),
+        FlagError::Timeout => {
+            slow_str!("ERR flash busy timeout (USB drive off until a write succeeds)")
+        }
+    }
 }
 
 /// How an `SREAD?` ended.

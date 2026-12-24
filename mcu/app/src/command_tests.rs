@@ -1996,7 +1996,7 @@ fn settings_setters_match_the_direct_writes() {
     let mut want = UserSettings::new();
     app.set_log_running(true);
     want.set_log_running(true);
-    app.set_hold(0);
+    app.set_hold(fpgamap::hold::HoldMode::Normal);
     want.set_hold(0);
     app.advance_file_number();
     ui::menu::advance_file_number(&mut want);

@@ -1,61 +1,73 @@
 //! The menu actions the instrument carries out at once (About, Upgrade) and the notes they leave.
 use super::*;
 
+/// Why the bootloader's update flag was not written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FlagError {
+    /// A mass-storage transfer runs.
+    DriveBusy,
+    /// The flag word holds no value a flag has; nothing written.
+    UnknownFlag,
+    /// The USB drive is off until a write succeeds (as for the errors below).
+    Program,
+    Verify,
+    Timeout,
+}
+
+/// How a confirmed Upgrade press ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum UpgradeResult {
+    Armed,
+    Disarmed,
+    /// Refused below the flash floor or without a battery reading, nothing written.
+    LowBattery,
+    Failed(FlagError),
+}
+
 /// The instrument side of the two menu actions that act at once (About, Upgrade): the fw implements
 /// it, host tests count the calls. Kept small on purpose: every other menu event stays in the fw's
 /// `menu_key`.
 pub trait Effects {
     fn about_open(&mut self);
-    /// The battery reading every flash floor uses (mV as `BAT?` shows it, `BAT FORCE` applied; None
-    /// = no reading).
+    /// The battery reading every flash floor uses in mV (None = no reading).
     fn battery_mv(&mut self) -> Option<u32>;
-    /// Set (true) or clear the bootloader's update flag; Err = the reply text with a leading space.
-    fn set_update_flag(&mut self, armed: bool) -> Result<(), &'static str>;
+    /// Set (true) or clear the bootloader's update flag.
+    fn set_update_flag(&mut self, armed: bool) -> Result<(), FlagError>;
 }
 
-/// Carry out `event` (the result of `Menu::key`) through `fx`. Returns the console note the `KEY`
-/// reply appends (leading space; empty for every event without an effect). Upgrade (confirmed):
-/// refused below the flash floor (`power_floor::flash_floor`, also when unreadable), else one flag
-/// write. Disarm: one flag write, never refused on the battery (it only makes the next boot safer).
+/// Carry out `event` (the result of `Menu::key`) through `fx`; None = not an Upgrade event.
+/// Upgrade (confirmed): refused below the flash floor (`power_floor::flash_floor`, also when
+/// unreadable), else one flag write. Disarm: one flag write, never refused on the battery (it only
+/// makes the next boot safer).
 /// A written flag sets the Upgrade state at once (Armed / Idle: the box follows the flag without
 /// the fw's poll); a failed write leaves the state and notes "ERR".
-pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> &'static str {
+pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> Option<UpgradeResult> {
     use crate::power_floor::{Low, flash_floor};
-    let written = |menu: &mut Menu,
-                   result: Result<(), &'static str>,
-                   state: UpgradeState,
-                   ok: &'static str| match result {
-        Ok(()) => {
-            menu.set_inputs(menu.inputs().with_upgrade(state));
-            ok
-        }
-        Err(e) => {
-            menu.set_note(Act::Upgrade, "ERR");
-            e
-        }
-    };
-    match event {
+    let armed = match event {
         Event::Do(Act::About) => {
             fx.about_open();
-            ""
+            return None;
         }
-        Event::Do(Act::Upgrade) => match flash_floor(fx.battery_mv()) {
-            Err(low) => {
-                menu.set_note(
-                    Act::Upgrade,
-                    if low == Low::NoReading { "Bat ?" } else { "Low bat" },
-                );
-                " ERR low battery"
+        Event::Do(Act::Upgrade) => {
+            if let Err(low) = flash_floor(fx.battery_mv()) {
+                let note = if low == Low::NoReading { "Bat ?" } else { "Low bat" };
+                menu.set_note(Act::Upgrade, note);
+                return Some(UpgradeResult::LowBattery);
             }
-            Ok(()) => {
-                let result = fx.set_update_flag(true);
-                written(menu, result, UpgradeState::Armed, " ARMED")
-            }
-        },
-        Event::Do(Act::UpgradeDisarm) => {
-            let result = fx.set_update_flag(false);
-            written(menu, result, UpgradeState::Idle, " DISARMED")
+            true
         }
-        _ => "",
+        Event::Do(Act::UpgradeDisarm) => false,
+        _ => return None,
+    };
+    if let Err(e) = fx.set_update_flag(armed) {
+        menu.set_note(Act::Upgrade, "ERR");
+        return Some(UpgradeResult::Failed(e));
     }
+    let (state, result) = if armed {
+        (UpgradeState::Armed, UpgradeResult::Armed)
+    } else {
+        (UpgradeState::Idle, UpgradeResult::Disarmed)
+    };
+    menu.set_inputs(menu.inputs().with_upgrade(state));
+    Some(result)
 }

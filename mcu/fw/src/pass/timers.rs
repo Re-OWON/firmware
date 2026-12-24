@@ -1,6 +1,7 @@
 //! Timers pass helpers: backlight duty, key wake rule, the 2 s timers poll, Upgrade box sync.
 use crate::pass::state::UiState;
 use crate::{display, status_page};
+use fpgamap::user::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED};
 
 /// The backlight state the duty follows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -81,14 +82,14 @@ pub(crate) fn timers_poll(
     // activity (no auto power-off); the key abort path ends it
     let test = sleeptest.active();
     let (bl, off) = if test {
-        (3, settings.get(ui::menu::Setting::ShutdownTime))
+        (BACKLIGHT_UNLIMITED, settings.get(ui::menu::Setting::ShutdownTime))
     } else {
         (
             settings.get(ui::menu::Setting::BacklightTime),
             settings.get(ui::menu::Setting::ShutdownTime),
         )
     };
-    let dim = if test { 0 } else { settings.get(ui::menu::Setting::AutoDim) };
+    let dim = if test { AUTO_DIM_OFF } else { settings.get(ui::menu::Setting::AutoDim) };
     if test && *lamp != Lamp::Lit {
         *lamp = Lamp::Lit;
         display::set_backlight(&mut *fpga, brightness(settings, Lamp::Lit));

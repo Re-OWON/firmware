@@ -65,7 +65,7 @@ pub mod event_list;
 pub mod face;
 pub mod face_tables;
 pub mod fft_label;
-#[cfg(any(test, feature = "host-fixture"))]
+#[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 pub mod fpga_image;
 pub mod gen_screen;
@@ -85,7 +85,7 @@ pub mod softkeys;
 #[path = "fresh_look/tray.rs"]
 pub mod tray;
 // The layout rects / constants the host unit checkers read (`uirender --rects`): host-only, never in the firmware.
-#[cfg(feature = "host-fixture")]
+#[cfg(any(test, feature = "test-support"))]
 pub mod rects;
 pub mod sweep;
 pub mod text;

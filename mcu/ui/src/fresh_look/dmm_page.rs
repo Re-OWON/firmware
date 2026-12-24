@@ -43,7 +43,7 @@ pub const UNIT_X: i32 = 254;
 pub const VALUE_BASE: i32 = 128;
 /// The reading's rows (y0, y1): the XL digits reach `VALUE_BASE - 46` (the face cap) and the unit / value ink ends by row 134. The host DMM check skips these rows
 /// (the reading follows the live meter between the `DMM?` read-back and the screenshot); a row range from 84 missed the digit tops (29 px).
-#[cfg(any(test, feature = "host-fixture"))] // host checker rects only (rects.rs), not firmware
+#[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const READING_ROWS: (i32, i32) = (VALUE_BASE - 46, 134);
 /// HOLD chip and (invented) REL chip: x0, x1; rows CHIP_ROWS; text baseline CHIP_BASE.
 pub const HOLD_COLS: (i32, i32) = (272, 311);
@@ -58,7 +58,7 @@ pub const STATS_AT: ([i32; 3], i32) = ([14, 112, 210], 166);
 pub const NOTE_AT: (i32, i32) = (20, 182);
 /// The notes line's rows (y0, y1): the S face cap above `NOTE_AT.1` to its deepest descender below. The host DMM check decodes the note text from the screenshot over
 /// these rows (the session note is also read back: `NOTE?` answers the note the DMM page draws).
-#[cfg(any(test, feature = "host-fixture"))] // host checker rects only (rects.rs), not firmware
+#[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const NOTE_ROWS: (i32, i32) = (NOTE_AT.1 - 8, NOTE_AT.1 + 1);
 
 fn chip(f: &mut Frame, (x0, x1): (i32, i32), c: Code, s: &str, ink: Code) {
