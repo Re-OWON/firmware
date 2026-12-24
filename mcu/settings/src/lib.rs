@@ -25,6 +25,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod nref;
+pub mod update_file;
 pub mod upgrade_record;
 
 use fat::{Disk, Entry, Sector, Volume, SECTOR};

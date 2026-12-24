@@ -1,25 +1,14 @@
-//! The update package `1:/REOWON.UPP` after the update: the own bootloader (mcu/boot package.rs, update.rs) flashes it and
-//! leaves the file; the app deletes it once it runs on exactly that image, so the next boot does not look at it again.
+//! The update file `1:/REOWON.UPP` after the update: the bootloader (`mcu/boot`) flashes it and
+//! leaves it there; the app deletes it once it runs on exactly that image.
 //!
-//! The file is the stock package container (toolchain/package/upp.py): plain = byte - KEY[position % 8]; "UpgradePack" at
-//! 0x14; two table entries of 0x40 bytes from 0x20 (type, offset, length, CRC-32, load address). The app entry (type 1)
-//! length + CRC-32 are compared with the bootloader's app record (`status_page::app_record`: magic "ReOW", length, CRC-32 of
-//! the flashed image, which the bootloader verified against the file). Equal = this image came from this file: delete.
-//! Anything else = kept: another package, a stale file, no record (the stock bootloader writes none), a file that does not
-//! decode. Scope.upp (the stock name) is never touched. No write when the file is absent. The whole step runs in one lend:
-//! a host that holds the MSC block (a transfer in progress) = `Busy`, nothing deleted.
+//! Length and CRC-32 of the app in the file's header (`settings::update_file`) are compared with
+//! the bootloader's app record. Equal = this image came from this file: delete. Anything else is
+//! kept: another image, no record, no update file. `Scope.upp` is never touched. The whole step
+//! runs in one lend: while the host holds the drive nothing is deleted (`Busy`).
 use crate::{Lend, NotLent};
 use fat::{Sector, Volume};
-
-pub const FILE_NAME: &str = "REOWON.UPP";
-const KEY: [u8; 8] = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
-const MAGIC_AT: usize = 0x14;
-const MAGIC: &[u8] = b"UpgradePack";
-const TABLE: usize = 0x20;
-const ENTRY: usize = 0x40;
-/// Table end (two entries); the container's data starts at 0xC8.
-const HEADER: usize = TABLE + 2 * ENTRY;
-const TYPE_APP: u32 = 1;
+use settings::update_file::{Header, HEADER};
+pub use settings::update_file::FILE_NAME;
 
 /// What `retire` did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -34,18 +23,6 @@ pub enum Retire {
     Busy,
 }
 
-fn word(plain: &[u8; HEADER], at: usize) -> u32 {
-    u32::from_le_bytes([plain[at], plain[at + 1], plain[at + 2], plain[at + 3]])
-}
-
-/// (length, CRC-32) of the container's app entry, None if the header is not a package with an app entry.
-fn app_entry(plain: &[u8; HEADER]) -> Option<(u32, u32)> {
-    if &plain[MAGIC_AT..MAGIC_AT + MAGIC.len()] != MAGIC {
-        return None;
-    }
-    [TABLE, TABLE + ENTRY].into_iter().find(|&e| word(plain, e) == TYPE_APP).map(|e| (word(plain, e + 8), word(plain, e + 12)))
-}
-
 /// Delete `1:/REOWON.UPP` if it is the package of the running image (`record` = the bootloader's app record: length and
 /// CRC-32 of the flashed image; None = no record).
 pub fn retire<L: Lend>(drive: &mut L, record: Option<(u32, u32)>) -> Retire {
@@ -56,16 +33,13 @@ pub fn retire<L: Lend>(drive: &mut L, record: Option<(u32, u32)>) -> Retire {
             Ok(Some(file)) if !file.is_dir() => file,
             _ => return Retire::Kept,
         };
-        let mut plain = [0u8; HEADER];
-        match volume.read(d, &file, 0, &mut plain) {
-            Ok(count) if count == HEADER => {}
-            _ => return Retire::Kept,
-        }
-        for (at, byte) in plain.iter_mut().enumerate() {
-            *byte = byte.wrapping_sub(KEY[at % 8]);
-        }
-        if record.is_none() || app_entry(&plain) != record {
+        let mut bytes = [0u8; HEADER];
+        if !matches!(volume.read(d, &file, 0, &mut bytes), Ok(HEADER)) {
             return Retire::Kept;
+        }
+        match Header::parse(&bytes) {
+            Ok(header) if record == Some((header.app.len, header.app.crc)) => {}
+            _ => return Retire::Kept,
         }
         match volume.remove(d, sector, FILE_NAME) {
             Ok(()) => Retire::Deleted,

@@ -35,6 +35,30 @@ the drive has been quiet for 3 s, the package is flashed and the unit restarts. 
 that is installed already, is left alone while the app is valid. To flash the file that is there: move it off the drive,
 wait 3 s after the write, copy it back. The screen stays dark. The power key switches the unit off.
 
+## Update file `REOWON.UPP`
+
+Own format, plain bytes, little endian. The one definition is `mcu/settings/src/update_file.rs`, read by the bootloader and
+by the app; `toolchain/package/package.py` writes it. Header (0x3C bytes), app image, FPGA image, nothing after it.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | 8 | magic `REOWONUP` |
+| 0x08 | 4 | header version, 1 |
+| 0x0C | 20 | commit (SHA-1) of the tree the app was built from |
+| 0x20 | 4 | app load address |
+| 0x24 | 4 | app length |
+| 0x28 | 4 | app CRC-32 |
+| 0x2C | 4 | FPGA length; 0 = no FPGA part, the next three fields are 0 |
+| 0x30 | 4 | FPGA CRC-32 |
+| 0x34 | 2 | FPGA image id |
+| 0x36 | 2 | FPGA map rev |
+| 0x38 | 4 | CRC-32 of the bytes 0x00..0x37 |
+
+All CRCs are the zlib one. Magic and version stay in place in every later version. The bootloader refuses, before any
+erase and each with its own reason: another magic (also the container of the stock packages), a newer version, a damaged
+header, another load address than the app base, an app length that does not fit, a file that is too short or too long, a
+wrong app CRC, a stack pointer or reset vector outside the RAM or the app. It never reads the FPGA part.
+
 ## Brick analysis (own bootloader)
 
 - A power cut during an update leaves an app without a valid record. The next start repeats the update from the file, with
@@ -45,7 +69,7 @@ wait 3 s after the write, copy it back. The screen stays dark. The power key swi
 - Bootloader pages damaged: SWD only.
 - Proven on the unit: install, start of the app, update from `REOWON.UPP`, and the restart by the watchdog behind our
   bootloader (the app hangs, the watchdog resets it 20 s later, `UP?` reads `reset fwdgt`: process/VLOG.md V6030).
-- The rescue by the System key, emulator (`toolchain/flash/boot_own_emu.py`, cases 12-15 of 612, both builds, RESCUE-KEY-TEST):
+- The rescue by the System key, emulator (`toolchain/flash/boot_own_emu.py`, cases 8-11 of 625, both builds, RESCUE-KEY-TEST):
   with PC14 low the real boot ELF runs `rescue_key_held` (`boot/src/run.rs`). Build with `rescue`: a valid app with the key
   held (no file; a good file with the flag set; a file with no flag) does not jump, no FMC operation happens, the flash stays
   as it was, and the USB rescue attaches (PB1 low, `rescue.rs`). Build without `rescue`: the key is read and ignored; the boot

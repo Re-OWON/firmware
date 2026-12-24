@@ -1,5 +1,5 @@
 //! Update package on mutated and random input: valid packages whose header fields, sizes and bytes are changed and
-//! whose two checksums (file and app section) are then made right again, so the checks behind them run. The flash
+//! whose two checksums (header and app) are then made right again, so the checks behind them run. The flash
 //! model persists across rounds (the app of one round is the "old app" of the next). Per update: a refusal erased and
 //! programmed nothing, every erase / program lies in `layout::writable`, the bytes outside it are unchanged, the
 //! reads of one update stay below `READ_BUDGET`, and an accepted update leaves exactly the package's app in flash.
@@ -9,17 +9,19 @@ use crate::update::{boot, update, valid_app, Failure};
 use crate::{u32_at, Chip, FlashFault, ReadOnly, Source};
 use fat::test_support::MemDisk;
 use fat::{Volume, SECTOR};
-use std::{vec, vec::Vec};
+use settings::update_file::{HeaderError, HEADER, MAGIC, VERSION};
+use std::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 
 #[path = "../../testdata/garbage.rs"]
 mod garbage;
 
 const FLASH: u32 = 0x0800_0000;
-const KEY: [u8; 8] = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
-/// Passes over the file in one update: header page, whole file, app section, write.
-const PASSES: u32 = 4;
-/// Clusters of the package file on the drive: room for the longest package (APP_MAX + header).
-const CHAIN: u32 = (APP_MAX + 0xC8).div_ceil(SECTOR as u32);
+/// Longest FPGA part of a round.
+const FPGA_MAX: u32 = 3000;
+/// Passes over the app in one update: check, write, write again after a fault.
+const PASSES: u32 = 3;
+/// Clusters of the package file on the drive: room for the longest package.
+const CHAIN: u32 = (HEADER as u32 + APP_MAX + FPGA_MAX).div_ceil(SECTOR as u32);
 
 /// Flash of the GD32F303 as the bootloader may use it (2 KB pages, a word programs only when erased) with the CRC
 /// unit; every write is checked against `writable`, and a write can be made to fail.
@@ -127,35 +129,36 @@ fn put(p: &mut [u8], at: usize, value: u32) {
     }
 }
 
-/// The container before the byte code, as the packer writes it; the checksums are right.
-fn package(app: &[u8]) -> Vec<u8> {
-    let mut p = vec![0u8; 0xC8];
-    p[0x14..0x1F].copy_from_slice(b"UpgradePack");
-    for (field, value) in [(0x24, 0xC8), (0x60, 1), (0x64, 0xC8), (0x68, app.len() as u32), (0x6C, zlib(app)), (0x70, APP_BASE)] {
+/// The update file as the packer writes it.
+fn package(app: &[u8], fpga: &[u8]) -> Vec<u8> {
+    let mut p = MAGIC.to_vec();
+    p.resize(HEADER, 0);
+    for (field, value) in [(8, VERSION), (0x20, APP_BASE), (0x24, app.len() as u32), (0x2C, fpga.len() as u32), (0x30, zlib(fpga))] {
         put(&mut p, field, value);
     }
     p.extend(app);
-    seal_whole(&mut p);
+    p.extend(fpga);
+    seal_app(&mut p);
+    seal_header(&mut p);
     p
 }
 
-fn seal_whole(p: &mut [u8]) {
-    if p.len() >= 4 {
-        let crc = zlib(&p[4..]);
-        put(p, 0, crc);
+fn seal_header(p: &mut [u8]) {
+    if p.len() >= HEADER {
+        let crc = zlib(&p[..HEADER - 4]);
+        put(p, HEADER - 4, crc);
     }
 }
 
-/// App-section CRC of entry `entry` made right for the bytes it points at (left alone when it points outside the file).
-fn seal_app(p: &mut [u8], entry: usize) {
-    let base = 0x20 + entry * 0x40;
-    if p.len() < base + 16 {
+/// The app CRC made right for the length in the header (left alone when that is longer than the file).
+fn seal_app(p: &mut [u8]) {
+    if p.len() < HEADER {
         return;
     }
-    let (offset, len) = (u32_at(p, base + 4) as usize, u32_at(p, base + 8) as usize);
-    if let Some(app) = offset.checked_add(len).and_then(|end| p.get(offset..end)) {
+    let len = u32_at(p, 0x24) as usize;
+    if let Some(app) = p[HEADER..].get(..len) {
         let crc = zlib(app);
-        put(p, base + 12, crc);
+        put(p, 0x28, crc);
     }
 }
 
@@ -165,13 +168,16 @@ fn image(rng: &mut garbage::Lcg, len: usize, vectors: bool) -> Vec<u8> {
     if vectors && len >= 8 {
         app[..4].copy_from_slice(&(RAM_START + 4 * (1 + rng.below(0x3FFF))).to_le_bytes());
         app[4..8].copy_from_slice(&((APP_BASE + 8 + rng.below(len as u32 - 7).min(len as u32 - 8)) | 1).to_le_bytes());
+        if rng.chance(8) {
+            app[4..8].copy_from_slice(&rng.u32().to_le_bytes());
+        }
     }
     app
 }
 
 /// A 32-bit value at or beside a limit of the package fields, or random.
 fn edge(rng: &mut garbage::Lcg, size: u32) -> u32 {
-    let edges = [0, 1, 7, 8, 9, 0xC7, 0xC8, 0xC9, size.wrapping_sub(1), size, size + 1, APP_MAX - 1, APP_MAX, APP_MAX + 1, APP_BASE, u32::MAX, u32::MAX - 3];
+    let edges = [0, 1, 7, 8, 9, size.saturating_sub(HEADER as u32), size.wrapping_sub(1), size, size + 1, APP_MAX - 1, APP_MAX, APP_MAX + 1, APP_BASE, u32::MAX, u32::MAX - 3];
     if rng.chance(4) {
         rng.u32()
     } else {
@@ -181,20 +187,19 @@ fn edge(rng: &mut garbage::Lcg, size: u32) -> u32 {
 
 fn mutate(rng: &mut garbage::Lcg, p: &mut Vec<u8>) {
     for _ in 0..rng.below(4) {
-        let entry = 0x20 + 0x40 * rng.below(2) as usize;
         match rng.below(8) {
             0..=2 => {
-                // one field of a table entry: type, offset, length, CRC, load address
-                let field = *rng.pick(&[0, 4, 8, 12, 16]);
+                // version, load address, length and CRC of the app, length and CRC of the FPGA image
+                let field = *rng.pick(&[8, 0x20, 0x24, 0x28, 0x2C, 0x30]);
                 let value = edge(rng, p.len() as u32);
-                put(p, entry + field, value);
+                put(p, field, value);
             }
             3 => {
-                let at = rng.below(0xC8.min(p.len() as u32)) as usize;
+                let at = rng.below((HEADER as u32).min(p.len() as u32)) as usize;
                 p[at] ^= 1 << rng.below(8);
             }
-            4 if p.len() > 0xC8 => {
-                let at = 0xC8 + rng.below(p.len() as u32 - 0xC8) as usize;
+            4 if p.len() > HEADER => {
+                let at = HEADER + rng.below((p.len() - HEADER) as u32) as usize;
                 p[at] ^= 1 << rng.below(8);
             }
             5 => {
@@ -206,7 +211,7 @@ fn mutate(rng: &mut garbage::Lcg, p: &mut Vec<u8>) {
                 p.extend(rng.bytes(extra));
             }
             _ => {
-                let at = 4 * rng.below(0xC8 / 4) as usize;
+                let at = 4 * rng.below(HEADER as u32 / 4) as usize;
                 put(p, at, rng.u32());
             }
         }
@@ -217,19 +222,13 @@ fn mutate(rng: &mut garbage::Lcg, p: &mut Vec<u8>) {
 struct Tally {
     ok: u32,
     cleared: u32,
-    refused: [u32; 7],
+    refused: BTreeMap<String, u32>,
     write_failed: u32,
 }
 
-fn kind(why: Refused) -> usize {
-    match why {
-        Refused::NoFile => 0,
-        Refused::Read => 1,
-        Refused::Format => 2,
-        Refused::PackageCrc => 3,
-        Refused::StackPointer => 4,
-        Refused::ResetVector => 5,
-        Refused::LoadAddress => 6,
+impl Tally {
+    fn refuse(&mut self, why: Refused) {
+        *self.refused.entry(format!("{why:?}")).or_default() += 1;
     }
 }
 
@@ -257,28 +256,26 @@ fn update_package_mutated_and_random() {
         let len = if rng.chance(150) { APP_MAX as usize - rng.below(3000) as usize } else { 8 + rng.below(5000) as usize };
         let vectors = !rng.chance(4);
         let app = image(rng, len, vectors);
-        let mut p = package(&app);
+        let fpga_len = if rng.chance(2) { rng.below(FPGA_MAX) as usize } else { 0 };
+        let mut p = package(&app, &rng.bytes(fpga_len));
         mutate(rng, &mut p);
-        for entry in 0..2 {
-            if !rng.chance(4) {
-                seal_app(&mut p, entry);
-            }
+        if !rng.chance(4) {
+            seal_app(&mut p);
         }
         if !rng.chance(5) {
-            seal_whole(&mut p);
+            seal_header(&mut p);
         }
-        let coded: Vec<u8> = p.iter().enumerate().map(|(i, b)| b.wrapping_add(KEY[i % 8])).collect();
-        let stored = if rng.chance(8) { rng.u32() % (CHAIN * SECTOR as u32 + 8192) } else { coded.len() as u32 };
+        let stored = if rng.chance(8) { rng.u32() % (CHAIN * SECTOR as u32 + 8192) } else { p.len() as u32 };
         disk.d[data..data + dirty].fill(0);
-        disk.d[data..data + coded.len()].copy_from_slice(&coded);
+        disk.d[data..data + p.len()].copy_from_slice(&p);
         disk.d[size_at..size_at + 4].copy_from_slice(&stored.to_le_bytes());
-        dirty = coded.len();
+        dirty = p.len();
 
         flash.ops = 0;
         flash.fail_from = rng.chance(6).then(|| rng.below(30));
         flash.arm(rng.chance(2));
         // a page read walks the FAT chain from the file's first cluster (Volume::nth_cluster): one read per cluster before it
-        let bytes = stored.max(coded.len() as u32);
+        let bytes = stored.max(p.len() as u32);
         let limit = 100 + PASSES * (bytes / PAGE + 2) * (bytes / SECTOR as u32 + 4);
         let source = Drive { disk: &mut disk, reads: 0, limit, fail_from: rng.chance(6).then(|| rng.below(40)) };
         let mut buf = [0u8; SECTOR];
@@ -295,7 +292,7 @@ fn update_package_mutated_and_random() {
             assert_eq!(flash.mem, before, "check changed the flash");
             tally.ok += u32::from(verdict.is_ok());
             if let Err(why) = verdict {
-                tally.refused[kind(why)] += 1;
+                tally.refuse(why);
             }
             None
         };
@@ -306,14 +303,12 @@ fn update_package_mutated_and_random() {
                     let (len, crc) = valid_app(&mut flash).expect("accepted update leaves a valid app");
                     let app = &flash.mem[(APP_BASE - FLASH) as usize..][..len as usize];
                     assert_eq!(zlib(app), crc);
-                    // the flash holds the bytes of the package's app entry
-                    let entry = [0x20, 0x60].into_iter().find(|&at| u32_at(&p, at) == 1 && u32_at(&p, at + 8) == len).expect("an app entry of that length");
-                    let offset = u32_at(&p, entry + 4) as usize;
-                    assert_eq!(app, &p[offset..offset + len as usize], "flash differs from the package's app");
+                    assert_eq!(len, u32_at(&p, 0x24));
+                    assert_eq!(app, &p[HEADER..HEADER + len as usize], "flash differs from the package's app");
                     tally.cleared += u32::from(!fail_flash && flash.mem[(STATUS_PAGE - FLASH) as usize + 8..][..4] == [0; 4]);
                 }
                 Err(Failure::Refused(why)) => {
-                    tally.refused[kind(why)] += 1;
+                    tally.refuse(why);
                     assert_eq!(flash.mem, before, "a refusal changed the flash");
                     assert_eq!(flash.ops, 0, "a refusal erased or programmed");
                 }
@@ -327,9 +322,22 @@ fn update_package_mutated_and_random() {
         assert_eq!(flash.mem[(STATUS_PAGE + PAGE - FLASH) as usize..], outside[1][..], "bytes above the status page changed");
     });
     std::eprintln!("update package tally: {tally:?}");
-    // reach: past the file checksum (vector refusals only come after it) and through a whole update
+    // reach: through a whole update, and every refusal of a file that is there
     assert!(tally.ok > 20, "accepted updates {}", tally.ok);
-    assert!(tally.refused[kind(Refused::StackPointer)] > 0 && tally.refused[kind(Refused::ResetVector)] > 0, "{tally:?}");
-    assert!(tally.refused[kind(Refused::LoadAddress)] > 0 && tally.refused[kind(Refused::PackageCrc)] > 0 && tally.refused[kind(Refused::Format)] > 0, "{tally:?}");
+    for why in [
+        Refused::Read,
+        Refused::Header(HeaderError::NotUpdateFile),
+        Refused::Header(HeaderError::NewerVersion),
+        Refused::Header(HeaderError::Damaged),
+        Refused::LoadAddress,
+        Refused::AppLength,
+        Refused::CutShort,
+        Refused::TooLong,
+        Refused::AppCrc,
+        Refused::StackPointer,
+        Refused::ResetVector,
+    ] {
+        assert!(tally.refused.contains_key(&format!("{why:?}")), "never reached: {why:?}");
+    }
     assert!(tally.write_failed > 0 && tally.cleared > 0, "{tally:?}");
 }
