@@ -90,43 +90,44 @@ fn menu_after(keys: &[Key]) -> Menu {
     m
 }
 
-/// Every page of every menu level, the menu open over the scope screen. Reached with the path code
-/// (`[top + 1, page, slot, page, slot, page]`, the way the keys reach it).
-fn menu_page_cases() -> Vec<Case> {
-    use crate::menu::{shown_page_for, Item, PATH_END, TOP};
-    let u = crate::menu::UserSettings::new();
-    let mut out = Vec::new();
-    // (code so far, def at this level, name so far)
-    fn walk(code: [u8; 6], level: usize, def: &'static crate::menu::MenuDef, name: String, out: &mut Vec<Case>) {
-        let u = crate::menu::UserSettings::new();
+/// Every page of every menu level under `user`'s choices, the menu open over the scope screen. Reached with the path
+/// code (`[top + 1, page, slot, page, slot, page]`, the way the keys reach it). `only` keeps the states whose name has it.
+fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -> Vec<Case> {
+    use crate::menu::{shown_page_for, Item, MenuDef, PATH_END, TOP};
+    fn walk(code: [u8; 6], level: usize, def: &'static MenuDef, name: String, user: &crate::menu::UserSettings, out: &mut Vec<(String, Menu)>) {
         for page in 0..def.pages.len() as u8 {
             let mut c = code;
             c[2 * level + 1] = page;
             let label = format!("{name}/p{page}");
-            let mut case = Case::new(format!("menu {label}"));
+            let mut m = Menu::default();
+            m.user = user.clone();
             // The Decode item opens the menu of the chosen protocol; its sub-menus are not under the Off menu.
-            let Some(m) = crate::menu::Menu::from_path_code(c, &case.menu.user, fpgamap::fft::MenuItem::options_of(&case.menu.fft), false) else {
+            let Some(open) = crate::menu::Menu::from_path_code(c, &m.user, fpgamap::fft::MenuItem::options_of(&m.fft), false) else {
                 continue;
             };
-            case.menu.menu = m;
-            out.push(case);
+            m.menu = open;
+            out.push((label.clone(), m));
             if level + 1 >= 3 {
                 continue;
             }
-            for (slot, item) in shown_page_for(def, page, &u).iter().enumerate() {
+            for (slot, item) in shown_page_for(def, page, user).iter().enumerate() {
                 if let Item::Sub { menu, .. } = *item {
                     let mut d = c;
                     d[2 * level + 2] = slot as u8;
-                    walk(d, level + 1, menu, format!("{label}>{}", menu.name), out);
+                    walk(d, level + 1, menu, format!("{label}>{}", menu.name), user, out);
                 }
             }
         }
     }
-    let _ = (&u, PATH_END);
+    let mut pages = Vec::new();
     for (i, (_, def)) in TOP.iter().enumerate() {
-        walk([i as u8 + 1, 0, PATH_END, 0, PATH_END, 0], 0, def, def.name.into(), &mut out);
+        walk([i as u8 + 1, 0, PATH_END, 0, PATH_END, 0], 0, def, def.name.into(), user, &mut pages);
     }
-    out
+    pages
+        .into_iter()
+        .filter(|(label, _)| label.contains(only))
+        .map(|(label, menu)| Case { menu, ..Case::new(format!("{prefix}{label}")) })
+        .collect()
 }
 
 fn scope_cases() -> Vec<Case> {
@@ -256,10 +257,74 @@ fn scope_cases() -> Vec<Case> {
     out
 }
 
+/// Popups, prompts and the Upgrade box of the open menu over the scope screen, and the decode bus row.
+fn popup_cases() -> Vec<Case> {
+    use crate::menu::{Act, UpgradeState};
+    let mut out = Vec::new();
+    let mut c = Case::new("popup Type list, first item");
+    c.menu = menu_after(&[Key::Measure, Key::F1, Key::F3]);
+    assert!(c.menu.list_open());
+    out.push(c);
+    let mut c = Case::new("popup Type list, three checked, highlight moved");
+    c.menu = menu_after(&[Key::Measure, Key::F1, Key::F3, Key::F3, Key::F3, Key::F3, Key::Down, Key::Down]);
+    assert!(c.menu.list_open());
+    out.push(c);
+    let mut c = Case::new("popup measure cursor page, radio B");
+    c.menu = menu_after(&[Key::Measure, Key::F2, Key::F1, Key::F3]);
+    out.push(c);
+    let mut c = Case::new("popup Save File note Saved");
+    c.menu = menu_after(&[Key::Save, Key::F3]);
+    c.menu.set_note(Act::SaveFile, "Saved");
+    out.push(c);
+    let mut c = Case::new("popup Save File note error");
+    c.menu = menu_after(&[Key::Save, Key::F3]);
+    c.menu.set_note(Act::SaveFile, "No drive");
+    out.push(c);
+    let open_upgrade = || menu_after(&[Key::System, Key::F2]);
+    let mut c = Case::new("upgrade Again? prompt");
+    c.menu = open_upgrade();
+    c.menu.key(Key::F3, 1000);
+    out.push(c);
+    let mut c = Case::new("upgrade armed");
+    c.menu = open_upgrade();
+    c.menu.set_upgrade(UpgradeState::Armed);
+    out.push(c);
+    let mut c = Case::new("upgrade error");
+    c.menu = open_upgrade();
+    c.menu.set_upgrade(UpgradeState::Error);
+    out.push(c);
+    let mut c = Case::new("upgrade armed, note shown");
+    c.menu = open_upgrade();
+    c.menu.set_upgrade(UpgradeState::Armed);
+    c.fx.note = crate::note::Note::showing("Upgrade armed", crate::note::Tone::Info);
+    out.push(c);
+    // Measure > Decode > UART, on: the bus row (menu closed), with and without entries
+    let decode_on = || menu_after(&[Key::Measure, Key::F4, Key::F1, Key::F1, Key::Return, Key::Return]);
+    let mut c = Case::new("decode UART on, empty bus row");
+    c.menu = decode_on();
+    assert!(fpgamap::decode_menu::is_on(c.menu.decode()) && !c.menu.is_open());
+    out.push(c);
+    let mut c = Case::new("decode UART held with entries");
+    c.menu = decode_on();
+    c.held = true;
+    c.edit = |v| {
+        use fpgamap::decode_uart::{Entry, Fault};
+        static ENTRIES: [Entry; 2] = [Entry::uart(400, 800, 0x41, Fault::None), Entry::uart(900, 1100, 0x42, Fault::Parity)];
+        Screen { decode: screen::Decoded { entries: &ENTRIES, per_px_q8: 4 * 256, stamp: 1, idle: None, page: None }, ..v }
+    };
+    out.push(c);
+    out
+}
+
 fn corpus() -> Vec<Case> {
-    let mut out = scope_cases();
-    out.extend(menu_page_cases());
-    let _ = menu_after;
+    let mut out = popup_cases();
+    out.extend(scope_cases());
+    out.extend(menu_page_cases(&crate::menu::UserSettings::new(), "menu ", ""));
+    for p in fpgamap::decode_menu::Protocol::DECODE {
+        let mut u = crate::menu::UserSettings::new();
+        u.set_decode(fpgamap::decode_menu::with_protocol(fpgamap::decode_menu::DEFAULT | 1, p));
+        out.extend(menu_page_cases(&u, &format!("menu decode {} ", p.name()), ">Decode"));
+    }
     out
 }
 
@@ -289,7 +354,8 @@ fn the_screens_keep_their_pixels() {
     ];
     for (i, (a, ha)) in got.iter().enumerate() {
         for (b, hb) in &got[i + 1..] {
-            let allowed = ALIKE.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a));
+            // a Decode page that holds no protocol item is the same page of every protocol
+            let allowed = (a.starts_with("menu decode ") && b.starts_with("menu decode ")) || ALIKE.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a));
             assert!(ha != hb || allowed, "'{a}' and '{b}' draw the same picture: the state does not show what it is named for");
         }
     }
