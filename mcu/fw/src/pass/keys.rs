@@ -49,14 +49,15 @@ fn menu_key(
         let (app, mut ports) = acq.app_view(&mut *fpga);
         app.key(&mut ports, &mut k, press.key, ms)
     };
-    let (event, overlay_key) = match step {
+    let (result, overlay_key) = match step {
         KeyStep::Done(event) => return (event, "", NOT_DID),
         KeyStep::AboutClose => {
             about_close(&mut ui.about, &mut ui.redraw);
             return (ui::menu::Event::Redraw, "", NOT_DID);
         }
-        KeyStep::Menu { event, overlay } => (event, overlay),
+        KeyStep::Menu { result, overlay } => (result, overlay),
     };
+    let event = result.event;
     // About, Upgrade arm (battery floor) and disarm: ui::menu::effects (host-tested call counts)
     let note = menu_effects(
         &mut ui.menu,
@@ -77,7 +78,7 @@ fn menu_key(
     }
     if overlay_key {
         // the DMM / GEN screen has no scope controls: no key_after_menu (it would apply the scope setup)
-        if event != ui::menu::Event::Ignored || ui.menu.panel_cancelled() {
+        if result.redraw {
             ui.redraw.request();
         }
         return (event, note, NOT_DID);
@@ -90,7 +91,7 @@ fn menu_key(
         &mut ui.cursors,
         &mut ui.note,
         press,
-        event,
+        result,
         ms,
     );
     if after.redraw {
@@ -383,7 +384,7 @@ fn file_act(
     let Work { acq, ui, usb, files, pending } = w;
     // a file save (its request pass draws a full sweep) = in the LOOP? exception set 'save'
     pending.loop_exempt = true;
-    let image = shot_key || acq.app.settings().get(ui::menu::Setting::FileKind) == 1;
+    let image = shot_key || acq.app.settings().file_kind() == ui::menu::FileKind::Image;
     if image && crate::readout::get().refusing(fpgamap::readout::Holder::Shot).is_some() {
         // a save already runs: it owns the read-back and the flash write
         ui.menu.set_note(a, "Busy");
@@ -663,8 +664,4 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
     };
     log_note(ui, mode == Mode::Dmm, a, note);
     ui.redraw.request();
-}
-
-pub(crate) fn key_name(key: ui::menu::Key) -> &'static str {
-    key.name()
 }

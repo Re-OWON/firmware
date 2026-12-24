@@ -7,6 +7,7 @@
 //! script, toolchain/flash/): one page, one address range, word program + page erase of that page.
 //! Never mass erase, never option bytes, never any other page (project flash safety rule).
 
+use drivers::fmc::{BUSY_TIMEOUT_CYCLES, Fmc};
 use gd32f3::gd32f303 as pac;
 
 pub const STATUS_PAGE: u32 = 0x0807_D000;
@@ -18,12 +19,6 @@ pub use settings::upgrade_record::{PAGE_BYTES, PAGE_WORDS};
 const _: () = assert!(STATUS_PAGE as usize + PAGE_BYTES <= fpgamap::fe::MASTER_ADDR as usize);
 pub use settings::upgrade_record::Flag;
 use settings::upgrade_record::Plan;
-
-const FMC_UNLOCK_KEY_1: u32 = 0x4567_0123;
-const FMC_UNLOCK_KEY_2: u32 = 0xCDEF_89AB;
-/// 500 ms in DWT cycles, above the page erase and word program maxima.
-/// HYPOTHESIS: the page erase maximum is about 100 ms; the data sheet figure would prove it.
-const BUSY_TIMEOUT_CYCLES: u32 = crate::clock::SYSCLK_HZ / 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusError {
@@ -147,31 +142,38 @@ pub fn set_update_flag(
     }
 }
 
+/// The FMC; this module is its one user in the app (module header).
+fn fmc() -> Fmc<'static> {
+    // SAFETY: a fixed peripheral address; `Fmc` accesses it through the volatile register API.
+    Fmc(unsafe { &*pac::FMC::ptr() })
+}
+
 /// Unlock the FMC with the BUSY wait before it; Err = the FMC stayed busy or locked (LK is set again then).
-fn open(fmc: &pac::fmc::RegisterBlock, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
+fn open(fmc: &Fmc, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     kick();
     if wait_idle(fmc, kick).is_err() {
-        lock(fmc);
+        fmc.lock();
         return Err(StatusError::Timeout);
     }
-    unlock(fmc);
+    fmc.unlock();
     // a failed unlock leaves LK set; never touch the flash then.
-    if fmc.ctl0.read().lk().bit_is_set() {
+    if fmc.locked() {
         return Err(StatusError::Locked);
     }
-    clear_flags(fmc);
+    fmc.clear_flags();
     Ok(())
 }
 
-/// Program one word of the status page (PG set by the caller).
+/// Program one word of the status page (program mode on by the caller).
 fn program_word(
-    fmc: &pac::fmc::RegisterBlock,
+    fmc: &Fmc,
     index: usize,
     value: u32,
     kick: &mut dyn FnMut(),
 ) -> Result<(), StatusError> {
-    // SAFETY: STATUS_PAGE + index word is inside the status page (index < PAGE_WORDS from the plan or the copy); the FMC is unlocked and in programming mode (PG set), one aligned word per store.
-    unsafe { core::ptr::write_volatile((STATUS_PAGE as *mut u32).add(index), value) };
+    // SAFETY: STATUS_PAGE + index word is inside the status page (index < PAGE_WORDS from the
+    // plan or the copy); the FMC is unlocked and in program mode, one aligned word.
+    unsafe { fmc.program(STATUS_PAGE + index as u32 * 4, value) };
     if wait_idle(fmc, kick).is_err() {
         return Err(StatusError::Timeout);
     }
@@ -189,10 +191,9 @@ fn append(writes: &[(usize, u32)], _kick: &mut dyn FnMut()) -> Result<(), Status
 /// Program the planned log words (each erased) and lock again.
 #[cfg(not(test))]
 fn append(writes: &[(usize, u32)], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
-    // SAFETY: the FMC register block is a fixed peripheral address; every access below goes through its volatile register API.
-    let fmc = unsafe { &*pac::FMC::ptr() };
+    let fmc = &fmc();
     open(fmc, kick)?;
-    fmc.ctl0.modify(|_, w| w.pg().set_bit());
+    fmc.begin_program();
     let mut result = Ok(());
     for &(index, value) in writes {
         result = program_word(fmc, index, value, kick);
@@ -200,8 +201,8 @@ fn append(writes: &[(usize, u32)], kick: &mut dyn FnMut()) -> Result<(), StatusE
             break;
         }
     }
-    fmc.ctl0.modify(|_, w| w.pg().clear_bit());
-    lock(fmc);
+    fmc.end_program();
+    fmc.lock();
     result?;
     if writes.iter().any(|&(index, value)| word(index) != value) {
         return Err(StatusError::Verify);
@@ -211,22 +212,18 @@ fn append(writes: &[(usize, u32)], kick: &mut dyn FnMut()) -> Result<(), StatusE
 
 /// Erase the status page and program the image `copy` (a full log: words 0 to 3 only).
 fn write_page(copy: &[u8], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
-    // SAFETY: the FMC register block is a fixed peripheral address; every access below goes through its volatile register API.
-    let fmc = unsafe { &*pac::FMC::ptr() };
+    let fmc = &fmc();
     open(fmc, kick)?;
     // Page erase of STATUS_PAGE only.
-    fmc.ctl0.modify(|_, w| w.per().set_bit());
-    // SAFETY: STATUS_PAGE is a valid page-aligned flash address for the ADDR0 erase target (erase only runs after unlock + clear_flags).
-    fmc.addr0.write(|w| unsafe { w.addr().bits(STATUS_PAGE) });
-    fmc.ctl0.modify(|_, w| w.start().set_bit());
+    fmc.start_erase(STATUS_PAGE);
     let mut result = if wait_idle(fmc, kick).is_err() { Err(StatusError::Timeout) } else { Ok(()) };
-    fmc.ctl0.modify(|_, w| w.per().clear_bit());
+    fmc.end_erase();
     if result.is_ok() && !check_errors(fmc) {
         result = Err(StatusError::Program);
     }
     // Word program; erased words (0xFFFFFFFF) are skipped.
     if result.is_ok() {
-        fmc.ctl0.modify(|_, w| w.pg().set_bit());
+        fmc.begin_program();
         for index in 0..PAGE_WORDS {
             let value = settings::upgrade_record::word(copy, index);
             if value == 0xFFFF_FFFF {
@@ -237,10 +234,10 @@ fn write_page(copy: &[u8], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
                 break;
             }
         }
-        fmc.ctl0.modify(|_, w| w.pg().clear_bit());
+        fmc.end_program();
     }
     // Lock again (LK = 1) whatever happened (also on a BUSY timeout).
-    lock(fmc);
+    fmc.lock();
     result?;
     if (0..PAGE_WORDS).any(|index| word(index) != settings::upgrade_record::word(copy, index)) {
         return Err(StatusError::Verify);
@@ -248,35 +245,17 @@ fn write_page(copy: &[u8], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     Ok(())
 }
 
-fn unlock(fmc: &pac::fmc::RegisterBlock) {
-    if fmc.ctl0.read().lk().bit_is_set() {
-        // SAFETY: FMC key register: the documented two-word unlock sequence; the bit pattern is the key, any value is a valid register write.
-        fmc.key.write(|w| unsafe { w.key().bits(FMC_UNLOCK_KEY_1) });
-        // SAFETY: second key word of the same sequence.
-        fmc.key.write(|w| unsafe { w.key().bits(FMC_UNLOCK_KEY_2) });
-    }
-}
-
-/// STAT0 END / PGERR / WPERR are write-1-to-clear.
-fn clear_flags(fmc: &pac::fmc::RegisterBlock) {
-    fmc.stat0.write(|w| w.end().set_bit().pgerr().set_bit().wperr().set_bit());
-}
-
-fn check_errors(fmc: &pac::fmc::RegisterBlock) -> bool {
-    let stat = fmc.stat0.read();
-    let ok = stat.pgerr().bit_is_clear() && stat.wperr().bit_is_clear();
-    clear_flags(fmc);
+/// No program error since the last `clear_flags`; clears the flags.
+fn check_errors(fmc: &Fmc) -> bool {
+    let ok = !fmc.status().failed();
+    fmc.clear_flags();
     ok
 }
 
-fn lock(fmc: &pac::fmc::RegisterBlock) {
-    fmc.ctl0.modify(|_, w| w.lk().set_bit());
-}
-
 /// Waits for STAT0 BUSY to clear; Err = still busy after `BUSY_TIMEOUT_CYCLES` (same DWT counter as `Clock::now_cycles`, which has no public constructor here).
-fn wait_idle(fmc: &pac::fmc::RegisterBlock, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
+fn wait_idle(fmc: &Fmc, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     let start = cortex_m::peripheral::DWT::cycle_count();
-    while fmc.stat0.read().busy().bit_is_set() {
+    while fmc.status().busy() {
         if cortex_m::peripheral::DWT::cycle_count().wrapping_sub(start) > BUSY_TIMEOUT_CYCLES {
             return Err(StatusError::Timeout);
         }

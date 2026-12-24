@@ -107,7 +107,7 @@ impl MainView<'_> {
     /// The channel the vertical controls act on (light box; FFT = its CH2 source); None = neither.
     pub fn selected(&self) -> Option<usize> {
         match self.focus {
-            Focus::Channel(c) => Some(c.min(1)),
+            Focus::Channel(c) => Some(c.index()),
             Focus::Fft => Some(1),
             Focus::Horizontal | Focus::Trigger | Focus::Cursor => None,
         }
@@ -138,7 +138,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
         ChannelView { on: true, tag: "1", scale: "1.00 V", coupling: Coupling::Dc, zero_row: 69 },
         ChannelView { on: true, tag: "2", scale: "1.00 V", coupling: Coupling::Dc, zero_row: 169 },
     ],
-    focus: Focus::Channel(0),
+    focus: Focus::Channel(fpgamap::channel::ChannelId::Ch1),
     sample_rate: "250KSa/s",
     trig_source: 0,
     trig_label: "CH1:DC",
@@ -748,7 +748,7 @@ mod low_battery_warn_tests {
             trig_level_px: 0,
             trig_ac: false,
             trig_mean_px: 0,
-            focus: fpgamap::focus::Focus::Channel(0),
+            focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 1_000_000_000,
             record: (4000, 499, 3000),

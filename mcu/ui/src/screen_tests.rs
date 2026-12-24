@@ -70,7 +70,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         cursors,
         cursor_kind,
         &screen::cursor_scale(user, shown),
-        user.get(menu::Setting::CursorActive),
+        cursor::Active::from_menu(user),
         v.cursor_focus,
         last_row,
     );
@@ -1112,9 +1112,11 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
             .collect()
     };
     let mut checked = 0;
-    for (ctype, kind) in
-        [(0, cursor::Kind::None), (1, cursor::Kind::Volt(0)), (3, cursor::Kind::Time)]
-    {
+    for (ctype, kind) in [
+        (0, cursor::Kind::None),
+        (1, cursor::Kind::Volt(fpgamap::channel::ChannelId::Ch1)),
+        (3, cursor::Kind::Time),
+    ] {
         // voltage line pairs: default (upper / lower), both at the top, around the middle, both at the bottom
         for rows in [None, Some([30, 40]), Some([100, 110]), Some([200, 210]), Some([30, 210])] {
             let mut o = own();
@@ -1249,7 +1251,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             let scale = screen::cursor_scale(user, &o.shown);
             let kind = cursor::Kind::Time;
             assert!(
-                cursor::readout_dodges(c, kind, &scale, active),
+                cursor::readout_dodges(c, kind, &scale, cursor::Active::from_menu(&o.menu.user)),
                 "active {active}: the test case must dodge"
             );
             let label = screen::fft_label(
@@ -1290,8 +1292,17 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 );
                 assert_eq!(block.is_empty(), case == Label::None, "{ctx}: label block ink");
                 // the pixels the draw really paints: the box fills (most of) the area the test judges, at the top right
-                let img =
-                    render(|f| cursor::draw_stacked(f, c, kind, &scale, active, false, last_row));
+                let img = render(|f| {
+                    cursor::draw_stacked(
+                        f,
+                        c,
+                        kind,
+                        &scale,
+                        cursor::Active::from_menu(&o.menu.user),
+                        false,
+                        last_row,
+                    )
+                });
                 // every row of the area, in every band it spans, is the box: background or text ink, nothing of the blank
                 // frame (each line fills the box width)
                 let cells: std::vec::Vec<(usize, usize)> = cursor::readouts(c, kind, &scale)

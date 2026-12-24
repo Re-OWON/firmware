@@ -4,6 +4,7 @@
 //! chords -> Setup) is `app::controls`.
 use crate::acq::Sweep;
 use crate::acq::{Depth, Slope};
+use crate::channel::ChannelId;
 use crate::fe::Coupling;
 use crate::take::FftSize;
 
@@ -19,7 +20,7 @@ pub enum Arrow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     /// 0 = CH1, 1 = CH2.
-    Channel(usize),
+    Channel(ChannelId),
     Horizontal,
     Trigger,
     /// The cursor lines: moved by `ui::cursor`, not by `arrow` (no Setup change).
@@ -32,8 +33,8 @@ pub enum Focus {
 /// key and every other key are no event).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusEvent {
-    /// CH1 / CH2 key (0 / 1) opened its menu.
-    ChannelKey(usize),
+    /// CH1 / CH2 key opened its menu.
+    ChannelKey(ChannelId),
     /// HOR key opened its menu.
     HorKey,
     /// Trig key opened its menu.
@@ -61,7 +62,7 @@ impl FocusState {
 
     const fn code(f: Focus) -> u8 {
         match f {
-            Focus::Channel(c) => (c & 1) as u8,
+            Focus::Channel(c) => c as u8,
             Focus::Horizontal => 2,
             Focus::Trigger => 3,
             Focus::Cursor => Self::CURSOR,
@@ -84,12 +85,12 @@ impl FocusState {
 
     const fn decode(c: u8) -> Focus {
         match c {
-            1 => Focus::Channel(1),
+            1 => Focus::Channel(ChannelId::Ch2),
             2 => Focus::Horizontal,
             3 => Focus::Trigger,
             Self::CURSOR => Focus::Cursor,
             Self::FFT => Focus::Fft,
-            _ => Focus::Channel(0),
+            _ => Focus::Channel(ChannelId::Ch1),
         }
     }
 

@@ -8,7 +8,7 @@ use crate::controls::{
 use core::fmt;
 use fpgamap::fft::Fft;
 use fpgamap::focus::Focus;
-use ui::menu::{Act, Event, Key, Menu};
+use ui::menu::{Act, Event, Key, KeyResult, Menu};
 use ui::note::Note;
 
 /// What a scope-mode key did beyond the menu (`App::key_after_menu`): RUN/STOP toggled the
@@ -142,11 +142,11 @@ impl App {
         restarted
     }
 
-    /// The scope-mode key after the menu took it (`event` = `Menu::key`), in this order: the cursor
-    /// lines or the FFT view (Cursor / FFT focus), the user Setup (a change restarts a running
-    /// acquisition, as a settings recall does), then AUTO, the end of a running autoset and
-    /// RUN/STOP. `redraw` = the main screen needs a redraw; `did` = which of the keys the menu
-    /// ignored acted here (the console KEY reply, `KeyReply`).
+    /// The scope-mode key after the menu took it (`result` = `Menu::key`), in this order:
+    /// the cursor lines or the FFT view (Cursor / FFT focus), the user Setup (a change
+    /// restarts a running acquisition, as a settings recall does), then AUTO, the end of a
+    /// running autoset and RUN/STOP. `redraw` = the main screen needs a redraw; `did` =
+    /// which of the keys the menu ignored acted here (the console KEY reply, `KeyReply`).
     pub fn key_after_menu<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -154,9 +154,10 @@ impl App {
         cursors: &mut ui::cursor::Cursors,
         note: &mut Note,
         press: crate::keyrep::Press,
-        event: Event,
+        result: KeyResult,
         ms: u32,
     ) -> AfterMenu {
+        let KeyResult { event, redraw: menu_redraw } = result;
         self.stop_note = false;
         let focus = focus(menu, &self.settings);
         let ignored = event == Event::Ignored;
@@ -170,15 +171,8 @@ impl App {
             let _ = self.apply(Command::UserChanged, ports);
         }
         let (did, autoset_ended) = self.run_key(ports, &k, changed);
-        // A key that cancelled a confirm panel and then changed nothing visible still clears the
-        // panel.
-        let redraw = !ignored
-            || moved
-            || fft_moved
-            || changed
-            || did != KeyDid::Nothing
-            || autoset_ended
-            || menu.panel_cancelled();
+        let redraw =
+            menu_redraw || moved || fft_moved || changed || did != KeyDid::Nothing || autoset_ended;
         if self.take_stop_note() {
             note.stopped_applies_at_run(ms);
         }
@@ -193,7 +187,7 @@ impl App {
             return false;
         }
         let kind = ui::cursor::Kind::from_menu(&self.settings);
-        let active = self.settings.get(ui::menu::Setting::CursorActive);
+        let active = ui::cursor::Active::from_menu(&self.settings);
         cursors.key_repeat(kind, active, k.press.key, k.press.repeat)
             || (k.chord == Some(Chord::CursorCentre) && cursors.centre(kind, active))
     }

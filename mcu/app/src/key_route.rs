@@ -7,7 +7,7 @@ use crate::command::{App, Command, Ports};
 use crate::controls::fft_options;
 use crate::scpi_tree::Mode;
 use ui::gen_screen::{GenSettings, GenUi};
-use ui::menu::{Act, Event, Key, Menu};
+use ui::menu::{Act, Event, Key, KeyResult, Menu};
 use ui::note::Note;
 
 /// Where `App::key` sends a key; the first matching row wins. The Shot key is the screenshot
@@ -58,7 +58,7 @@ pub enum KeyStep {
     AboutClose,
     /// The menu took the key (`overlay` = the menu over the DMM / GEN soft-key rows, which has no scope step after it):
     /// the fw runs the menu effects, then for a scope key `App::key_after_menu`.
-    Menu { event: Event, overlay: bool },
+    Menu { result: KeyResult, overlay: bool },
 }
 
 /// The fw screen state a key route reads and writes (fw `UiState` fields).
@@ -138,12 +138,12 @@ impl App {
             KeyRoute::Scope => false,
         };
         let fft = fft_options(ports);
-        let event = if overlay {
+        let result = if overlay {
             self.menu_overlay_key(ui.menu, fft, key, ms, self.mode == Mode::Gen)
         } else {
             self.menu_key(ui.menu, fft, key, ms)
         };
-        KeyStep::Menu { event, overlay }
+        KeyStep::Menu { result, overlay }
     }
 
     /// One key on the GEN screen; output changes go to the FPGA (digit edits with the same table: retune, no

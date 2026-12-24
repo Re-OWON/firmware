@@ -8,16 +8,16 @@ use fpgamap::fft::Source;
 use fpgamap::focus::Focus;
 use fpgamap::regs::addr::SEQUENCE;
 use ui::cursor::Cursors;
-use ui::menu::{Act, Setting};
+use ui::menu::{Act, KeyResult, Setting};
 
 const REDRAW: AfterMenu = AfterMenu { redraw: true, did: KeyDid::Nothing };
 const NOTHING: AfterMenu = AfterMenu { redraw: false, did: KeyDid::Nothing };
 
 /// The second stage alone: `key` with the menu's `event`, `repeat` steps into a hold.
-fn after(u: &mut Unit, key: Key, repeat: u16, event: Event) -> AfterMenu {
+fn after(u: &mut Unit, key: Key, repeat: u16, event: impl Into<KeyResult>) -> AfterMenu {
     let press = Press { key, repeat };
     let (e, m, c, n) = (&mut u.engine, &mut u.menu, &mut u.cursors, &mut u.note);
-    u.app.key_after_menu(e, m, c, n, press, event, 1000)
+    u.app.key_after_menu(e, m, c, n, press, event.into(), 1000)
 }
 
 /// A booted unit in `focus`.
@@ -77,7 +77,7 @@ fn chords_in_the_cursor_focus_centre_the_active_line_or_the_trigger_time() {
 
 #[test]
 fn arrows_and_chords_in_the_channel_focus_move_the_position() {
-    let mut u = focused(Focus::Channel(0));
+    let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
     let was = u.app.user.ch[0].pos;
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.user.ch[0].pos > was);
@@ -93,7 +93,7 @@ fn arrows_and_chords_in_the_channel_focus_move_the_position() {
 #[test]
 fn a_held_arrow_moves_further_than_a_press() {
     let moved = |repeat| {
-        let mut u = focused(Focus::Channel(0));
+        let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
         let was = u.app.user.ch[0].pos;
         let _ = after(&mut u, Key::Down, repeat, Event::Ignored);
         was - u.app.user.ch[0].pos
@@ -220,12 +220,12 @@ fn auto_and_run_stop_without_an_acquisition_do_nothing() {
 #[test]
 fn a_key_that_changes_the_setup_ends_an_autoset_with_one_start() {
     let one_start = {
-        let mut u = focused(Focus::Channel(0));
+        let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
         let _ = after(&mut u, Key::Up, 0, Event::Ignored);
         starts(&u)
     };
     let mut u = with_autoset();
-    u.menu.set_focus(Focus::Channel(0));
+    u.menu.set_focus(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.autoset().is_none());
     assert_eq!(starts(&u), one_start);
@@ -250,9 +250,10 @@ fn a_key_that_only_cancels_a_confirm_panel_redraws_once() {
     u.app.settings.set(Setting::CursorType, 1);
     u.menu.set_focus(Focus::Cursor);
     let press = |u: &mut Unit| {
-        let event = u.app.menu_key(&mut u.menu, Default::default(), Key::Left, 1000);
+        let result = u.app.menu_key(&mut u.menu, Default::default(), Key::Left, 1000);
+        let event = result.event;
         assert_eq!(event, Event::Ignored);
-        after(u, Key::Left, 0, event)
+        after(u, Key::Left, 0, result)
     };
     assert_eq!(press(&mut u), REDRAW);
     assert_eq!(press(&mut u), NOTHING);

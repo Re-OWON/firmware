@@ -57,7 +57,10 @@ pub(crate) fn pass_measure(
         ui.readout.held_shown = held;
         ui.redraw.request();
     }
-    let trig_mean = (acq.app.settings().get(ui::menu::Setting::TriggerCoupling) == 1)
+    let trig_mean = acq
+        .app
+        .settings()
+        .trigger_ac()
         .then(|| acq.acquire.engine.trig_means()[(setup.trig_source & 1) as usize]);
     if trig_mean != ui.readout.trig_mean_shown {
         // DC -> AC / AC -> DC: the coupling key already requested a redraw; a second one is

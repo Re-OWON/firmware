@@ -7,7 +7,7 @@
 
 use crate::chip::Hardware;
 use crate::clock::{Clock, SYSCLK_HZ};
-use crate::gpio::PortA;
+use crate::gpio::{PinMode, PortA};
 use crate::ports::PortB;
 use crate::run::{Drive, PowerKey};
 use crate::spi_flash::{SECTOR_SIZE, SpiFlash};
@@ -32,8 +32,7 @@ static USBD: usbd::Peripheral<usbd::Mmio> = usbd::Peripheral::new(usbd::Mmio::ne
 ));
 
 /// D+ pull-up switch PB1: high = off, low = attached.
-const PULL_UP: u32 = 1;
-const CFG_OUTPUT_PUSH_PULL_50MHZ: u32 = 0b0011;
+const PULL_UP: u8 = 1;
 /// The host has written and then left the drive alone this long: look for a package.
 const QUIET_CYCLES: u32 = 3 * SYSCLK_HZ;
 
@@ -48,7 +47,7 @@ pub fn run(
 ) -> ! {
     rcu.apb2en.modify(|_, w| w.pben().set_bit());
     port_b.set_pins(1 << PULL_UP);
-    port_b.set_pin_config(PULL_UP, CFG_OUTPUT_PUSH_PULL_50MHZ);
+    port_b.set_mode(PULL_UP, PinMode::OutputPushPull50MHz);
 
     // Before the host gets the drive: a package left on it is not one the host brings.
     let mut seen = flash.as_ref().and_then(|flash| {

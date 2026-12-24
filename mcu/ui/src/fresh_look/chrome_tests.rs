@@ -50,8 +50,14 @@ fn focus_fills_exactly_its_cell() {
         ([1usize, 81, 161, 241].map(|x0| img.get(x0 + 76, 238)), img.get(227, 3))
     };
     let g = carbon::GROUND;
-    assert_eq!(probe(Focus::Channel(0)), ([carbon::CH1, g, g, g], g));
-    assert_eq!(probe(Focus::Channel(1)), ([g, carbon::CH2, g, g], g));
+    assert_eq!(
+        probe(Focus::Channel(fpgamap::channel::ChannelId::Ch1)),
+        ([carbon::CH1, g, g, g], g)
+    );
+    assert_eq!(
+        probe(Focus::Channel(fpgamap::channel::ChannelId::Ch2)),
+        ([g, carbon::CH2, g, g], g)
+    );
     assert_eq!(probe(Focus::Fft), ([g, carbon::CH2, g, g], g));
     assert_eq!(probe(Focus::Horizontal), ([g, g, carbon::GREY2, g], carbon::GREY2));
     assert_eq!(probe(Focus::Trigger), ([g, g, g, carbon::ORANGE], carbon::ORANGE));
@@ -64,7 +70,7 @@ fn focus_fills_exactly_its_cell() {
     // The focused CH cell keeps its tag in the identity colour on a GROUND box (cols x0+2..=x0+10,
     // rows y0+4..=y0+16, x0 = 1, y0 = 221), the value stays black; the tag ink of "1" / "2" / "M" is centred inside the
     // box with one blank box column each side (cols x0+3..=x0+9)
-    let img = image(|b| focus_demo(b, Focus::Channel(0)));
+    let img = image(|b| focus_demo(b, Focus::Channel(fpgamap::channel::ChannelId::Ch1)));
     assert_eq!(img.get(1 + 2, 221 + 4), g, "tag box corner");
     let tag_ink = (1 + 2..=1 + 10)
         .flat_map(|x| (221 + 4..=221 + 16).map(move |y| (x, y)))
@@ -274,7 +280,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         trig_level_px: level,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(0),
+        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: (4000, 499, 3000),

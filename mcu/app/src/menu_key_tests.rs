@@ -30,7 +30,7 @@ impl Menu {
 
     /// A key as the instrument runs it: an `Event::Fft(item)` moves the view's item to its next option.
     fn key(&mut self, key: Key, now_ms: u32) -> Event {
-        let e = self.menu.key(&mut self.user, self.fft, key, now_ms);
+        let e = self.menu.key(&mut self.user, self.fft, key, now_ms).event;
         if let Event::Fft(item) = e {
             self.fft = item.put(self.fft, (item.get(self.fft) + 1) % item.options());
         }

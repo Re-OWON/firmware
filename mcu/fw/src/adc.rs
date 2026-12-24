@@ -7,6 +7,7 @@
 //! VREFINT. TSVREN is set before calibration and left to settle (>= 10 us; 100 us here); the first
 //! conversion after a channel switch is discarded; every wait is bounded.
 
+use crate::gpio::PinMode;
 use crate::ports::{PortB, PortC};
 use app::low_battery::millivolts;
 use gd32f3::gd32f303 as pac;
@@ -66,11 +67,11 @@ impl BatteryAdc {
         // (`adcon` below).
         rcu.cfg0
             .modify(|_, w| unsafe { w.adcpsc_2().set_bit().adcpsc_1_0().bits(ADCPSC_LOW_DIV16) });
-        // PC5 analog input (CTL0 nibble 5 = 0b0000; PC3, the removed drift sensor, stays at its reset mode).
-        gpioc.set_pin_config(5, 0b0000);
-        // PB0 input with pull-up: nibble 0 = 0b1000, OCTL bit 0 = 1 (pull-up) via BOP (atomic, PB1 = USB pull-up untouched).
+        // PC5 analog input (PC3, the removed drift sensor, stays at its reset mode).
+        gpioc.set_mode(5, PinMode::InputAnalog);
+        // PB0 input with pull-up (level high selects it; atomic, PB1 = USB pull-up untouched).
         gpiob.set_pins(1);
-        gpiob.set_pin_config(0, 0b1000);
+        gpiob.set_mode(0, PinMode::InputPull);
 
         // SAFETY: ETSRC_SWRCST = 0b111 is a constant of this file and fits the 3-bit ETSRC field.
         adc.ctl1.modify(|_, w| unsafe {
