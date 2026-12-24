@@ -25,7 +25,7 @@ pub(crate) fn pass_files(
         && !files.ref_io.save_waiting()
         && in_mask == band_shown
         && files.saver.quiet(usb.disk.blocks_written)
-        && !files.shot.active()
+        && files.shot.idle() // also a failed new file still to remove
         && files.csv.idle()
         && files.decode_csv.idle()
         && files.bode_csv.idle()
