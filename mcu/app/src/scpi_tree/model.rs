@@ -354,6 +354,7 @@ impl core::ops::DerefMut for Remote<'_> {
 
 impl Device for Instrument {
     type Run<'v> = Remote<'v>;
+    type Item = super::TreeItem;
 }
 
 /// The record read-out behind `:DATa:WAVe:SCReen:CHn?`. The query never waits: with `Idle` it sets

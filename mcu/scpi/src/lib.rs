@@ -92,15 +92,53 @@ pub fn system_error_next<D: Device>(
 /// One keyword of the command tree. `keyword` uses SCPI notation: the capital letters (and digits) form the short form.
 pub struct Node<D: Device> {
     pub keyword: &'static str,
+    pub item: D::Item,
+    pub children: &'static [Node<D>],
+}
+
+/// What a node does: the forms it has and their handlers. A device whose nodes differ only in a
+/// value (a channel, a setting) keeps that value here and gives those nodes one handler.
+pub trait Item<D: Device>: Sync {
+    /// The node has this form; a header in a form its node does not have is undefined (-113).
+    fn has(&self, query: bool) -> bool;
+    /// Runs the command form, as a `SetFn`; called only if the node has it.
+    fn set(&self, run: &mut D::Run<'_>, call: &mut Call) -> Result<(), Error>;
+    /// Runs the query form, as a `QueryFn`; called only if the node has it.
+    fn query(&self, run: &mut D::Run<'_>, call: &mut Call, out: &mut Response)
+    -> Result<(), Error>;
+}
+
+/// A node with handlers of its own; neither = a branch.
+pub struct Handlers<D: Device> {
     pub set: Option<SetFn<D>>,
     pub query: Option<QueryFn<D>>,
-    pub children: &'static [Node<D>],
+}
+
+impl<D: Device> Item<D> for Handlers<D> {
+    fn has(&self, query: bool) -> bool {
+        if query { self.query.is_some() } else { self.set.is_some() }
+    }
+
+    fn set(&self, run: &mut D::Run<'_>, call: &mut Call) -> Result<(), Error> {
+        self.set.ok_or(Error::UNDEFINED_HEADER)?(run, call)
+    }
+
+    fn query(
+        &self,
+        run: &mut D::Run<'_>,
+        call: &mut Call,
+        out: &mut Response,
+    ) -> Result<(), Error> {
+        self.query.ok_or(Error::UNDEFINED_HEADER)?(run, call, out)
+    }
 }
 
 /// A command tree's device. `Run<'v>` = what the handlers (and the common commands) get for one engine run (execute /
 /// resume): built by the caller around the run, it may borrow the caller's state for that run only (a safe read view). A device without borrows: `type Run<'v> = Self`.
-pub trait Device: 'static {
+pub trait Device: Sized + 'static {
     type Run<'v>: Common;
+    /// What its nodes do (`Handlers<Self>` when every node has its own handlers).
+    type Item: Item<Self>;
 }
 
 /// The instrument side of the IEEE 488.2 common commands (on a run's device, `Device::Run`).
@@ -452,22 +490,22 @@ impl<D: Device> Scpi<D> {
             node = Some(found);
         }
         let node = node.ok_or(Error::UNDEFINED_HEADER)?;
-        let handler_set = if query { None } else { Some(node.set.ok_or(Error::UNDEFINED_HEADER)?) };
-        let handler_query =
-            if query { Some(node.query.ok_or(Error::UNDEFINED_HEADER)?) } else { None };
+        if !node.item.has(query) {
+            return Err(Error::UNDEFINED_HEADER.into());
+        }
         // SCPI-99 6.2.4: the next relative header starts here, whatever the handler returns.
         *base = parent_list;
         let mut call = Call { params, errors: ErrorPop(&mut self.errors) };
-        if let Some(handler) = handler_query {
+        if query {
             responses.begin();
-            let r = handler(device, &mut call, responses);
+            let r = node.item.query(device, &mut call, responses);
             responses.end();
             if responses.failed {
                 return Err(UnitError::Out);
             }
             r?;
-        } else if let Some(handler) = handler_set {
-            handler(device, &mut call)?;
+        } else {
+            node.item.set(device, &mut call)?;
         }
         call.params.done()?;
         Ok(())

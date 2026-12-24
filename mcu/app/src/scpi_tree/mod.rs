@@ -6,8 +6,11 @@
 //! applies the queue after the message (app::scpi_link::scpi_apply), each op the way the key path
 //! does it.
 //! Reply formats: see the doc of `TREE`.
+use ::dmm::Group;
 use core::fmt::Write;
-use scpi::{Error, Node, Response};
+use fpgamap::gen_settings::Field;
+use fpgamap::measure::Kind;
+use scpi::{Call, Error, Handlers, Item, Node, Response};
 use ui::menu::{SETTINGS, Setting};
 
 // ---- vocabularies (index = menu option order) ----
@@ -58,29 +61,11 @@ const SHAPES: usize = 4;
 
 /// A node for one menu setting: query = its vocabulary word, set = a word; `menu_flag!` = a boolean for ON/OFF.
 macro_rules! menu_node {
-    (@ $flag:expr, $kw:expr, $s:ident, $vocab:expr, $children:expr) => {
-        Node {
-            keyword: $kw,
-            set: Some({
-                fn set(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-                    i.menu_set(Setting::$s, $vocab, $flag, call)
-                }
-                set
-            }),
-            query: Some({
-                fn query(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
-                    i.menu_query(Setting::$s, $vocab, call, out)
-                }
-                query
-            }),
-            children: $children,
-        }
-    };
     ($kw:expr, $s:ident, $vocab:expr, $children:expr) => {
-        menu_node!(@ None, $kw, $s, $vocab, $children)
+        Node { keyword: $kw, item: TreeItem::Menu(Setting::$s, None, $vocab), children: $children }
     };
     ($kw:expr, $s:ident, $vocab:expr) => {
-        menu_node!(@ None, $kw, $s, $vocab, &[])
+        menu_node!($kw, $s, $vocab, &[])
     };
 }
 
@@ -88,26 +73,38 @@ macro_rules! menu_node {
 /// boolean; the flag is the option index of ON.
 macro_rules! menu_flag {
     ($kw:expr, $s:ident, ON_OFF) => {
-        menu_node!(@ Some(0), $kw, $s, ON_OFF, &[])
+        item!($kw, TreeItem::Menu(Setting::$s, Some(0), ON_OFF))
     };
     ($kw:expr, $s:ident, OFF_ON) => {
-        menu_node!(@ Some(1), $kw, $s, OFF_ON, &[])
+        item!($kw, TreeItem::Menu(Setting::$s, Some(1), OFF_ON))
     };
 }
 
+/// A leaf whose handlers get a value: the `TreeItem` says which.
+macro_rules! item {
+    ($kw:expr, $item:expr) => {
+        Node { keyword: $kw, item: $item, children: &[] }
+    };
+}
+
+/// A node with a set and a query of its own.
 macro_rules! node {
     ($kw:expr, $set:expr, $query:expr) => {
-        Node { keyword: $kw, set: $set, query: $query, children: &[] }
+        node!($kw, $set, $query, &[])
     };
     ($kw:expr, $set:expr, $query:expr, $children:expr) => {
-        Node { keyword: $kw, set: $set, query: $query, children: $children }
+        Node {
+            keyword: $kw,
+            item: TreeItem::Own(scpi::Handlers { set: $set, query: $query }),
+            children: $children,
+        }
     };
 }
 
 /// A pure branch node: no set, no query, only children.
 macro_rules! branch {
     ($kw:expr, $children:expr) => {
-        Node { keyword: $kw, set: None, query: None, children: $children }
+        node!($kw, None, None, $children)
     };
 }
 
@@ -128,6 +125,69 @@ use self::scope::*;
 pub(crate) use self::screen::*;
 pub use decode_reply::{DecodeReply, Need};
 pub use model::*;
+
+/// What a node of the tree does: the nodes that differ only in a value share one pair of handlers.
+/// A channel is its index. The shared handlers are `inline(never)`: inlined into the engine's run,
+/// their stack frames would lie under every other handler too.
+pub enum TreeItem {
+    /// The node's own handlers.
+    Own(Handlers<Instrument>),
+    /// A menu setting by its vocabulary; an option index = a boolean, the option that is ON.
+    Menu(Setting, Option<u8>, &'static [&'static str]),
+    /// A value of the generator screen.
+    Gen(Field),
+    /// A modulation value.
+    Modulation(ModValue),
+    /// `:CHn:SCALe`, `:CHn:OFFSet`, `:CHn:PROBe:UNIT`.
+    Scale(usize),
+    Offset(usize),
+    ProbeUnit(usize),
+    /// `:MEASurement:CHn:<item>?`
+    Measure(usize, Kind),
+    /// `:DATa:WAVe:SCReen:CHn?`
+    Screen(usize),
+    /// `:DMM:CONFigure:VOLTage`, `:CURRent`.
+    DmmGroup(Group),
+}
+
+impl Item<Instrument> for TreeItem {
+    fn has(&self, query: bool) -> bool {
+        match self {
+            TreeItem::Own(own) => own.has(query),
+            TreeItem::Measure(..) | TreeItem::Screen(_) => query,
+            _ => true,
+        }
+    }
+
+    fn set(&self, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+        match *self {
+            TreeItem::Own(ref own) => own.set(i, call),
+            TreeItem::Menu(s, on_option, vocab) => i.menu_set(s, vocab, on_option, call),
+            TreeItem::Gen(field) => gen_set(field, i, call),
+            TreeItem::Modulation(ref value) => modulation_value_set(value, i, call),
+            TreeItem::Scale(c) => scale_set(c, i, call),
+            TreeItem::Offset(c) => offset_set(c, i, call),
+            TreeItem::ProbeUnit(c) => probe_unit_set(c, i, call),
+            TreeItem::DmmGroup(group) => dmm_conf_group_set(group, i, call),
+            TreeItem::Measure(..) | TreeItem::Screen(_) => Err(Error::UNDEFINED_HEADER),
+        }
+    }
+
+    fn query(&self, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+        match *self {
+            TreeItem::Own(ref own) => own.query(i, call, out),
+            TreeItem::Menu(s, _, vocab) => i.menu_query(s, vocab, call, out),
+            TreeItem::Gen(field) => gen_query(field, i, call, out),
+            TreeItem::Modulation(ref value) => modulation_value_query(value, i, call, out),
+            TreeItem::Scale(c) => scale_query(c, i, call, out),
+            TreeItem::Offset(c) => offset_query(c, i, call, out),
+            TreeItem::ProbeUnit(c) => probe_unit_query(c, i, call, out),
+            TreeItem::Measure(c, kind) => meas_query(c, kind, i, call, out),
+            TreeItem::Screen(c) => screen_query(c, i, call, out),
+            TreeItem::DmmGroup(group) => dmm_conf_group_query(group, i, call, out),
+        }
+    }
+}
 
 /// The root of the tree, in the order of the SCPI reference of the original firmware.
 ///

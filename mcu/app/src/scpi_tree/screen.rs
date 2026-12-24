@@ -1,7 +1,8 @@
 //! The :DATa:WAVe:SCReen nodes: the screen data frames and the header JSON.
 use super::{
     ACQ_TYPE, CH_SRC, COUPLING, DEPMEM, DecodeReply, Instrument, ON_OFF, PROBE, Remote, SLOPE,
-    SWEEP, ScreenRead, TRIG_COUPLING, eng_sig, fixed, level_text, status_word, vocab_word,
+    SWEEP, ScreenRead, TRIG_COUPLING, TreeItem, eng_sig, fixed, level_text, status_word,
+    vocab_word,
 };
 use core::fmt::{self, Write};
 use fpgamap::acq::{TB_LABEL, tb_ns};
@@ -134,6 +135,9 @@ fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
     out.counted(|out| Ok(head_json(i, out)?))
 }
 
+/// Screen codes written at once.
+const CODES_PART: usize = 32;
+
 /// 4-byte little-endian length + the signed screen bytes (the record format of the original
 /// firmware: 25 per division, 0 = the screen centre, the trace position included): 600 of them, a
 /// running roll record only its written points (the length header = their count, 0 = no data
@@ -142,20 +146,8 @@ fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
 /// cooperative (ScreenRead): the first run suspends the message, the resumed run answers; no record
 /// (no source, no READY, e.g. at the slowest timebases, or the acquisition changed meanwhile) =
 /// -230 and no reply.
-pub(super) fn screen_q<const C: usize>(
-    i: &mut Remote,
-    call: &mut Call,
-    out: &mut Response,
-) -> Result<(), Error> {
-    screen_query(C, i, call, out)
-}
-
-/// Screen codes written at once.
-const CODES_PART: usize = 32;
-
-/// Shared body of the `screen_q` instances (one body in flash, the stubs only pass the channel).
 #[inline(never)]
-fn screen_query(
+pub(super) fn screen_query(
     c: usize,
     i: &mut Remote,
     call: &mut Call,
@@ -191,9 +183,10 @@ fn screen_query(
 
 static SCREEN_CHILDREN: [Node<Instrument>; 3] = [
     node!("HEAD", None, Some(head_q)),
-    node!("CH1", None, Some(screen_q::<0>)),
-    node!("CH2", None, Some(screen_q::<1>)),
+    item!("CH1", TreeItem::Screen(0)),
+    item!("CH2", TreeItem::Screen(1)),
 ];
 /// `:DATa:WAVe:SCReen?` = CH1.
-static WAVE: [Node<Instrument>; 1] = [node!("SCReen", None, Some(screen_q::<0>), &SCREEN_CHILDREN)];
+static WAVE: [Node<Instrument>; 1] =
+    [Node { keyword: "SCReen", item: TreeItem::Screen(0), children: &SCREEN_CHILDREN }];
 pub(super) static DATA: [Node<Instrument>; 1] = [branch!("WAVe", &WAVE)];

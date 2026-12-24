@@ -1,6 +1,6 @@
 //! DMM nodes (DMM mode with a running link).
 
-use super::{DmmAsk, Instrument, Mode, Remote, on_off, sci};
+use super::{DmmAsk, Instrument, Mode, Remote, TreeItem, on_off, sci};
 use ::dmm::{
     Func, GOAL_PRESSES, Group, Plan, RangeGoal, Reading, SWITCH_SETTLE_FRAMES, State, Target,
 };
@@ -71,20 +71,19 @@ pub(super) fn dmm_conf_q(i: &mut Remote, call: &mut Call, out: &mut Response) ->
     Ok(())
 }
 
-/// `CONFigure:VOLTage|CURRent DC|AC`: the group's DC / AC function; the low input (mV / mA) stays when already there.
-/// The VOLTage / CURRent nodes are thin stubs over one body each (shared body in flash, the instances only pass CURR).
-fn dmm_conf_group_s<const CURR: bool>(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    dmm_conf_group_set(CURR, i, call)
-}
-
+/// `CONFigure:VOLTage|CURRent DC|AC`: the group's DC / AC function; the low input (mV / mA) stays
+/// when already there.
 #[inline(never)]
-fn dmm_conf_group_set(curr: bool, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+pub(super) fn dmm_conf_group_set(
+    group: Group,
+    i: &mut Remote,
+    call: &mut Call,
+) -> Result<(), Error> {
     let ac = call.params.choice(&["DC", "AC"])? == 1;
     call.params.done()?;
     dmm_ready(i)?;
-    let group = if curr { Group::Curr } else { Group::Volt };
     let low = i.dmm.state().is_some_and(|c| c.func.group() == group && c.input.is_low());
-    let func = match (curr, ac) {
+    let func = match (group == Group::Curr, ac) {
         (false, false) => Func::Dcv,
         (false, true) => Func::Acv,
         (true, false) => Func::Dca,
@@ -94,24 +93,16 @@ fn dmm_conf_group_set(curr: bool, i: &mut Remote, call: &mut Call) -> Result<(),
     Ok(())
 }
 
-fn dmm_conf_group_q<const CURR: bool>(
-    i: &mut Remote,
-    call: &mut Call,
-    out: &mut Response,
-) -> Result<(), Error> {
-    dmm_conf_group_query(CURR, i, call, out)
-}
-
 #[inline(never)]
-fn dmm_conf_group_query(
-    curr: bool,
+pub(super) fn dmm_conf_group_query(
+    group: Group,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
 ) -> Result<(), Error> {
     call.params.done()?;
     let f = dmm_reading(i)?.func.ok_or(Error::HARDWARE_MISSING)?;
-    if f.group() != if curr { Group::Curr } else { Group::Volt } {
+    if f.group() != group {
         return Err(Error::SETTINGS_CONFLICT);
     }
     out.write_str(if f.is_ac() { "AC" } else { "DC" })?;
@@ -321,8 +312,8 @@ fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 }
 
 static DMM_CONF: [Node<Instrument>; 2] = [
-    node!("VOLTage", Some(dmm_conf_group_s::<false>), Some(dmm_conf_group_q::<false>)),
-    node!("CURRent", Some(dmm_conf_group_s::<true>), Some(dmm_conf_group_q::<true>)),
+    item!("VOLTage", TreeItem::DmmGroup(Group::Volt)),
+    item!("CURRent", TreeItem::DmmGroup(Group::Curr)),
 ];
 pub(super) static DMM_NODES: [Node<Instrument>; 6] = [
     node!("CONFigure", Some(dmm_conf_s), Some(dmm_conf_q), &DMM_CONF),
