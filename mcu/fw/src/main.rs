@@ -108,8 +108,8 @@ use pass::power::pass_power;
 use pass::screen::pass_draw;
 use pass::shadow::pass_shadow;
 use pass::state::{
-    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, UiState, UsbState, store,
-    take_owners, time,
+    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, UiState, UsbState, Work,
+    store, take_owners, time,
 };
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
@@ -162,6 +162,21 @@ pub(crate) struct State<'a> {
     pub(crate) power: &'static mut PowerState,
     pub(crate) diag: &'static mut DiagState,
     pub(crate) pending: &'a mut Pending,
+}
+
+impl State<'_> {
+    /// The drivers, the owners a key, menu, file or power step works on, and the two owners beside them.
+    #[inline(always)] // part of main's loop body (main frame gate of the stack-frame check)
+    fn split(&mut self) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState) {
+        let work = Work {
+            acq: self.acq,
+            ui: self.ui,
+            usb: self.usb,
+            files: self.files,
+            pending: self.pending,
+        };
+        (self.hw, work, self.power, self.diag)
+    }
 }
 
 /// The OWON vendor id 0x5345 with the USB488 product id of the OWON debug apps: the host udev rule
@@ -336,7 +351,7 @@ pub(crate) fn boot<'a>(
     // event, so the boot overlay stayed up and the backlight unset until then).
     ui.redraw.request();
     hw.uptime.update(clock.now_cycles()); // the note's time counts from here
-    pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms() as u32);
+    pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms32());
     pass::fpga_update::report(updated, hw, ui, power);
     let diag = init_diag(&mut slots.diag, &files.saver, clock);
     State { hw, acq, ui, usb, files, power, diag, pending }
@@ -357,21 +372,10 @@ pub(crate) fn main_pass(s: &mut State) {
             s.diag.stages.lap(app::diag::Stage::$stage, &mut lap, s.hw.clock.now_cycles())
         };
     }
-    let t = pass_power(
-        &mut s.hw.fpga,
-        time!(s.hw),
-        store!(s.hw),
-        &mut s.hw.power_key,
-        &s.hw.battery,
-        &s.hw.gpiob,
-        s.acq,
-        s.ui,
-        &mut s.usb.disk,
-        s.files,
-        s.power,
-        s.diag,
-        s.pending,
-    );
+    let t = {
+        let (hw, mut work, power, diag) = s.split();
+        pass_power(hw, &mut work, power, diag)
+    };
     // before the passes that use the FPGA
     if t.ms.wrapping_sub(s.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
         lock_poll(s.hw, s.acq, s.ui, s.files, s.power, s.pending, t.ms);

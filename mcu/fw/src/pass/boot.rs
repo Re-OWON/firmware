@@ -282,7 +282,7 @@ pub(crate) fn init_power(slot: &'static mut MaybeUninit<PowerState>) -> &'static
         install!(
             slot,
             PowerState {
-                reading: 0,
+                input: ui::main_screen::PowerInput::default(),
                 power_polled_ms: 0u32.wrapping_sub(POWER_POLL_MS), // first poll in the first pass
                 // 8.x-LOWBAT: cutoff decision, console-forced reading (unit row), power-off time after the note.
                 low_battery: app::low_battery::LowBattery::new(),

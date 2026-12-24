@@ -2,7 +2,6 @@
 use crate::clock::Clock;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::focus;
-use crate::pass::power::power_input;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{About, AcqState, DiagState, FileState, Mode, PowerState, UiState};
 use crate::pass::timers::brightness;
@@ -78,8 +77,8 @@ pub(crate) struct ScreenView<'a> {
     pub(crate) meas_stats: &'a fpgamap::measure::Stats,
     /// the `SCREEN n` test screen shown instead of the live screen
     pub(crate) test_screen: Option<usize>,
-    /// PowerState::reading
-    pub(crate) power_reading: u32,
+    /// `PowerState::input`
+    pub(crate) power: ui::main_screen::PowerInput,
     pub(crate) lamp: crate::pass::timers::Lamp,
     /// the acquisition's RUN/STOP state + record generation (Acquire::record)
     pub(crate) rec: acquire::RecordView,
@@ -124,7 +123,7 @@ macro_rules! screen_view {
             meas_values: &$ui.readout.meas_values,
             meas_stats: &$ui.readout.meas_stats,
             test_screen: $ui.redraw.test_screen().map(usize::from),
-            power_reading: $power.reading,
+            power: $power.input,
             lamp: $ui.lamp,
             rec: $acq.acquire.engine.record(),
             triggered: $acq.acquire.engine.triggered(),
@@ -266,7 +265,7 @@ fn with_screen<R>(v: &ScreenView<'_>, f: impl FnOnce(&ui::screen::Screen<'_>) ->
         mask: v.mask_shown.map(|(tested, failed)| (failed, tested)),
         meas_values: v.meas_values,
         meas_stats: v.meas_stats,
-        power: power_input(v.power_reading),
+        power: v.power,
         triggered: v.triggered,
         trig_means: v.trig_means,
         ets: v.ets,

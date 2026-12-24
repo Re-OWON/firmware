@@ -179,5 +179,5 @@ pub(crate) fn report(
             if last_runs { FpgaUpdate::Broken } else { FpgaUpdate::Missing }
         }
     };
-    ui.note.fpga_update(hw.uptime.ms() as u32, why);
+    ui.note.fpga_update(hw.uptime.ms32(), why);
 }

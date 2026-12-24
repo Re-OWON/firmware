@@ -61,7 +61,7 @@ fn option(table: &[Option<u32>; 4], index: u8) -> Option<u32> {
 /// `now_ms` is at or past `due_ms` on the wrapping ms counter; a due time counts as ahead for up
 /// to 2^31 ms.
 #[inline]
-pub(crate) const fn reached(now_ms: u32, due_ms: u32) -> bool {
+pub const fn reached(now_ms: u32, due_ms: u32) -> bool {
     now_ms.wrapping_sub(due_ms) < 0x8000_0000
 }
 

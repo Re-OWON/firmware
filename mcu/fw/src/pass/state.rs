@@ -2,6 +2,7 @@
 //! by the single-threaded main loop through `State`); the static buffers live here too, taken with `OWNERS` (`take_owners`); the drivers (`Hw`) and `State` are defined in `main.rs`.
 //! Field visibility: `pub(in crate::pass)` = only the pass functions and boot's `init_*` use it; `pub(crate)` = the
 //! console handlers (console_cmd/), `main` or a driver module use it too.
+use crate::pass::battery::BatterySource;
 use crate::pass::screen::Sweep;
 use crate::{
     acquire, csv_io, display, gpio, instrument, msc, ref_io, settings_io, shadow, shot_io,
@@ -77,6 +78,45 @@ impl<'a> Store<'a> {
     ) -> crate::drive::Drive<'a, 'b> {
         crate::drive::Drive::new(self.flash, self.port_a, kick, disk)
     }
+}
+
+/// The FPGA bus, the timebase and the storage drivers of one call: disjoint borrows of `Hw` (`Hw::io`).
+pub(crate) struct Io<'a> {
+    pub(crate) fpga: &'a mut crate::Fpga,
+    pub(crate) time: Time<'a>,
+    pub(crate) store: Store<'a>,
+}
+
+impl crate::Hw {
+    /// What a pass that touches the FPGA and the drive works with.
+    #[inline]
+    pub(crate) fn io(&mut self) -> Io<'_> {
+        Io {
+            fpga: &mut self.fpga,
+            time: Time { clock: self.clock, uptime: &self.uptime },
+            store: Store { flash: self.flash.as_ref().ok(), port_a: &self.port_a },
+        }
+    }
+    /// The timebase alone (`Time::kick` is the watchdog kick).
+    #[inline]
+    pub(crate) fn time(&self) -> Time<'_> {
+        Time { clock: self.clock, uptime: &self.uptime }
+    }
+    /// The source of a battery reading; `force` = `PowerState::battery_force`.
+    #[inline]
+    pub(crate) fn battery_source(&self, force: Option<u32>) -> BatterySource<'_> {
+        BatterySource { adc: &self.battery, gpiob: &self.gpiob, force }
+    }
+}
+
+/// The owners a key, a menu action, a file step or a power-off works on, borrowed from `State` for
+/// one pass. A pass that needs fewer owners takes them one by one.
+pub(crate) struct Work<'a> {
+    pub(crate) acq: &'a mut AcqState,
+    pub(crate) ui: &'a mut UiState,
+    pub(crate) usb: &'a mut UsbState,
+    pub(crate) files: &'a mut FileState,
+    pub(crate) pending: &'a mut Pending,
 }
 
 /// Acquisition owner: the user's setup, the running acquisition, measurements, autoset, self-cal, shadow loop.
@@ -256,9 +296,8 @@ impl FileState {
 
 /// Power owner: battery poll, low-battery cutoff, auto power-off, slot-A flash window.
 pub(crate) struct PowerState {
-    /// Last battery reading for the status slot (bit 31 = valid, bit 30 = external power, bit 29 = low-battery power-off
-    /// pending, bits 0..16 = mV; 0 = none yet).
-    pub(crate) reading: u32,
+    /// What the status slot shows of the power: the last battery reading (`battery_poll`; none yet: no value).
+    pub(crate) input: ui::main_screen::PowerInput,
     pub(in crate::pass) power_polled_ms: u32,
     pub(in crate::pass) low_battery: app::low_battery::LowBattery,
     pub(crate) battery_force: Option<u32>,
