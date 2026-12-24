@@ -88,6 +88,14 @@ impl<H: Hardware> UsbBus<H> {
         self.write_epr(index, epr_set_status_tx(epr, status));
     }
 
+    /// The OUT buffer of the endpoint holds a packet, latched or not yet seen by the interrupt entry.
+    fn packet_unread(&self, index: usize) -> bool {
+        let latches = &self.peripheral.latches;
+        let latched = u32::from(latches.out_received.load(Relaxed)) & (1 << index) != 0;
+        let status_packet = index == 0 && latches.ep0_zlp_rearmed.load(Relaxed);
+        self.epr(index) & EP_TRANSFER_RX != 0 || latched && !status_packet
+    }
+
     fn allocate_buffer(&mut self, size: usize) -> Result<Buffer> {
         let address = self.next_free_packet_ram;
         if address + size > PACKET_RAM_SIZE {
@@ -256,10 +264,11 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                 return Err(UsbError::BufferOverflow);
             }
             match status_tx(self.epr(index)) {
-                EndpointStatus::Valid | EndpointStatus::Disabled => {
-                    return Err(UsbError::WouldBlock);
-                }
-                _ => {}
+                EndpointStatus::Nak => {}
+                // EP0: usb-device halts it to refuse a request and writes again only for the next
+                // SETUP, which ends that halt (USB 2.0 8.5.3.4)
+                EndpointStatus::Stall if index == 0 => {}
+                _ => return Err(UsbError::WouldBlock),
             }
             self.copy_to_packet_ram(buffer.address, buf);
             self.hw().write_packet_ram(descriptor_count_tx(index), buf.len() as u16);
@@ -304,7 +313,10 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                 // SETUP once this critical section ends
                 return Err(UsbError::WouldBlock);
             }
-            self.set_status_rx(index, EndpointStatus::Valid);
+            // a halt set since the packet came in stays: its end arms the endpoint
+            if status_rx(self.epr(index)) == EndpointStatus::Nak {
+                self.set_status_rx(index, EndpointStatus::Valid);
+            }
             Ok(count)
         })
     }
@@ -319,6 +331,10 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                 (true, UsbDirection::In) => self.set_status_tx(index, EndpointStatus::Stall),
                 (true, UsbDirection::Out) => self.set_status_rx(index, EndpointStatus::Stall),
                 (false, UsbDirection::In) => self.set_status_tx(index, EndpointStatus::Nak),
+                // an unread packet keeps its buffer: `read` arms the endpoint
+                (false, UsbDirection::Out) if self.packet_unread(index) => {
+                    self.set_status_rx(index, EndpointStatus::Nak);
+                }
                 (false, UsbDirection::Out) => self.set_status_rx(index, EndpointStatus::Valid),
             }
         });
