@@ -514,6 +514,15 @@ impl UserSettings {
         self.panel_bits = (self.panel_bits & !SEG_MASK) | (n.min(SEG_CHOICE_MAX) << SEG_SHIFT);
     }
 
+    /// `set` would store `v` for `s` as it is (a refused 64K or Mode Serial becomes another value).
+    pub fn allowed(&self, s: Setting, v: u8) -> bool {
+        match s {
+            Setting::RecordLength => v != LENGTH_64K || length_64k_allowed(&self.values, self.math() != 0),
+            Setting::TriggerType => v != crate::acq::TrigKind::Serial as u8 || self.serial_allowed(),
+            _ => true,
+        }
+    }
+
     /// Mode Serial can run now: for I2C / SPI (two lanes) both channels are on.
     pub fn serial_allowed(&self) -> bool {
         serial_lanes_ok(&self.values, self.decode)
