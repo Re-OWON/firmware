@@ -341,6 +341,7 @@ pub struct ChannelLanes<'a> {
 /// state and the record's facts. An aligned read hands its source samples and skip to
 /// `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
 /// (`Hold::ets_points`) instead of the interpolation.
+#[inline(never)] // own frame: its buffers and those of `Shadow::poll` are above 1 KB together
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_lanes<B: crate::Bus>(
     bus: &mut B,
