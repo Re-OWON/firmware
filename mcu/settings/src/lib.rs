@@ -1,8 +1,8 @@
 //! Saved settings of the HDS307S app: SYSTEM/NSETUP.BIN on the SPI0 user drive `1:` (through crate
 //! `fat`); `no_std`. Never TABLE.BIN: that is the original firmware's calibration working copy.
 //! Main items: `Store` (open / load / save / slot recall), `Saved` / `State` (what is stored),
-//! `encode` / `decode`, the self-cal, generator zero trim and capture phase blocks, the generator
-//! state block, `upgrade_record` (the bootloader's status page) and `crash_count` (restarts by the
+//! `encode` / `decode`, `blocks` (the calibration values and the generator state behind the
+//! record), `upgrade_record` (the bootloader's status page) and `crash_count` (restarts by the
 //! watchdog, shared with the bootloader). The fw glue is
 //! fw/src/settings_io.rs. Host tests (cwd `mcu/`): `cargo test -p settings --target
 //! x86_64-unknown-linux-gnu` (need dosfstools + mtools). File format and load / save rules: below
@@ -15,12 +15,14 @@
 //   bitmap (bit i = S(i+1) saved), 13.. current state, then S1..S8 (an empty slot = zero bytes),
 //   then CRC-32 (IEEE, LE) of bytes 0..that point.
 //   State = Setup (SETUP_LEN bytes, see `encode_setup`) + the M menu option indices.
-// Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every field in range) with
-// the newest seq (wrapping compare) wins; none valid = defaults. A record of another VERSION or
-// with more menu values than this build knows is rejected (= defaults). A record with fewer menu
-// values (a build before settings were appended) loads: the current state and every saved slot are
-// read at the stored count, the menu values past it take the caller's defaults, and the next save
-// writes the whole record at M (the slots re-laid out, their appended values at the defaults).
+//   From CAL_AT on: the blocks (module `blocks`), each with its own CRC.
+// Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every setup field in range;
+// a menu value is not judged) with the newest seq (wrapping compare) wins; none valid = defaults.
+// A record of another VERSION or with more menu values than this build knows is rejected (=
+// defaults). A record with fewer menu values (a build before settings were appended) loads: the
+// current state and every saved slot are read at the stored count, the menu values past it take
+// the caller's defaults, and the next save writes the whole record at M (the slots re-laid out,
+// their appended values at the defaults).
 // Save: writes the copy that does NOT hold the newest record, seq + 1, so a power cut during the
 // write leaves the other copy intact (the cut copy fails its CRC). A record equal to the last
 // loaded/saved one is not written again (flash wear).
@@ -29,9 +31,10 @@
 // in-place cluster rewrites, which fat re-checks against a host change (Error::Changed -> remount +
 // lookup + re-read both headers once, never a create).
 // The saved reference waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
-// Kept here on purpose: `upgrade_record` stays in settings although only fw/src/status_page.rs uses
-// it; moving it to fw would drop its host tests, and a new crate is not worth its 60 code lines.
+// `upgrade_record` is here because the app (fw/src/status_page.rs) and the bootloader
+// (boot/src/update.rs) share it.
 
+mod blocks;
 pub mod calib;
 pub mod crash_count;
 pub mod nref;
@@ -39,6 +42,7 @@ pub mod table;
 pub mod update_file;
 pub mod upgrade_record;
 
+use blocks::{get_cal, get_cal_on, get_gz, get_hg, get_ph};
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::acq::Sweep;
 use scope_core::acq::{Depth, Slope, TIMEBASES};
@@ -70,95 +74,9 @@ const VERSION: u16 = 6; // 2 = h_pos_ps (horizontal position), 3 = trig_ac (trig
 const MENU_MIN: usize = 37;
 const HEADER: usize = 13;
 pub const SETUP_LEN: usize = 35;
-/// The format 1 self-cal correction block of a copy (magic "SCAL": the ends only, no record of the
-/// master they were measured against). Not written and never read (a copy from another unit or a
-/// changed master would apply a foreign correction): a file holding one reads as no correction, so
-/// Self-cal is re-run. The region stays reserved so GZ_AT, PH_AT and BW_AT keep their offsets.
-/// Offset in the copy; the record must end before it.
-pub const CAL_AT: usize = 3072;
-/// Format 1 block magic: recognised only to be ignored (tests build one).
-#[cfg(test)]
-const CAL_MAGIC_V1: [u8; 4] = *b"SCAL";
-const CAL_PAYLOAD: usize = 2 * 16 * 2 * 2;
-const CAL_LEN: usize = 4 + CAL_PAYLOAD + 4;
-/// The generator zero trim block (signed counts on the band ref, console GENZ), right after the self-cal
-/// block, same rules (own magic + CRC, kept by a format change and a factory reset).
-pub const GZ_AT: usize = CAL_AT + CAL_LEN;
-const GZ_MAGIC: [u8; 4] = *b"GZER";
-const GZ_LEN: usize = 4 + 2 + 4;
-/// The stored capture phase block (configuration key + phase, console PHASE?), right after the gen
-/// zero block, same rules (own magic + CRC, kept by a format change and a factory reset: it belongs to the hardware).
-/// Block format 3 (magic "PHA3"): magic, image id, build, image kind (u16 LE each), phase, CRC-32 of the bytes before it.
-/// Format 2 ("PHA2", the same layout) holds a phase the scan chose by the longest clean run: on the unit that run was
-/// the one that draws CH2 one ADC sample ahead of CH1 (phase 46), so such a phase must not be used again. Format 1
-/// ("PHAS", image id + phase only, the first layout) has a key that cannot tell two builds of one image id apart.
-/// Both read as no stored phase (`get_ph` None), so the next start() scans once and stores the new choice; the
-/// settings record itself (VERSION) is untouched by this block, so every other setting of such a file loads as before.
-pub const PH_AT: usize = GZ_AT + GZ_LEN;
-const PH_MAGIC: [u8; 4] = *b"PHA3";
-/// Format 1 magic (id-only key): recognised only to be ignored (tests build one).
-#[cfg(test)]
-const PH_MAGIC_V1: [u8; 4] = *b"PHAS";
-/// Format 2 magic (same layout, phase chosen by the longest clean run): recognised only to be ignored (tests build one).
-#[cfg(test)]
-const PH_MAGIC_V2: [u8; 4] = *b"PHA2";
-const PH_PAYLOAD: usize = 4 + 2 + 2 + 2 + 1;
-const PH_LEN: usize = PH_PAYLOAD + 4;
-/// The self-cal 20 MHz limit block (Correction::bw_on, [channel][range] i16 LE), right after the phase
-/// block, same rules (own magic + CRC, kept by a format change and a factory reset). Written with the SCAL block and
-/// read only with it (`get_cal`, same copy): absent (a copy of an older layout) or torn = no BW cell, the SCAL
-/// ends apply in both limit states as before, so an existing calibration loads unchanged (no forced re-cal).
-pub const BW_AT: usize = PH_AT + PH_LEN;
-const BW_MAGIC: [u8; 4] = *b"SCBW";
-const BW_PAYLOAD: usize = 2 * 16 * 2;
-const BW_LEN: usize = 4 + BW_PAYLOAD + 4;
-/// The self-cal correction block, format 2 (magic "SCA2"), right after the BW block, same rules
-/// (own magic + CRC, kept by a format change and a factory reset): magic, the CRC-32 of the master
-/// dac_lo + dac_hi tables the correction was measured against (`master_crc`), the correction ends
-/// (CAL_PAYLOAD), CRC-32 of the bytes before it. `get_cal` uses it (and the BW block of the same
-/// copy) only when that master CRC equals the one of the unit's current master: a file copied from
-/// another unit or a changed master reads as no correction.
-pub const CAL2_AT: usize = BW_AT + BW_LEN;
-const CAL2_MAGIC: [u8; 4] = *b"SCA2";
-const CAL2_HEAD: usize = 4 + 4;
-const CAL2_LEN: usize = CAL2_HEAD + CAL_PAYLOAD + 4;
-/// The generator state block (`scope_core::gen_settings::GenSettings::saved_bytes`: shape, frequency, levels, load),
-/// right after the self-cal format 2 block: magic "GENS", the saved form, CRC-32 of the bytes before it. Unlike the
-/// blocks above it belongs to the settings record: read only from the copy that loads (`decode_into`), absent in a
-/// record of a build before it (= the generator's power-up state), written with every save of the record. VERSION
-/// stays: a build without it validates the record as before (the block is past the record's CRC) and drops the block
-/// at its next save (0xFF fill). A generator change alone arms no save (fw settings_io `Saver::note`): it rides the
-/// next save of the record.
-pub const GN_AT: usize = CAL2_AT + CAL2_LEN;
-const GN_MAGIC: [u8; 4] = *b"GENS";
-const GN_PAYLOAD: usize = 4 + GEN_SAVED_LEN;
-const GN_LEN: usize = GN_PAYLOAD + 4;
-/// The match of the ADC halves (Correction::halves, per channel gain, trim, i16 LE), right after the generator block,
-/// same rules as the BW block: written with the self-cal block, read only with it (`get_cal`, same copy). Absent (a copy
-/// of an older layout) or torn = not measured: the rest of the stored calibration loads unchanged and the master record's
-/// words apply as before, until Self-cal runs again.
-pub const AD_AT: usize = GN_AT + GN_LEN;
-const AD_MAGIC: [u8; 4] = *b"ADHV";
-const AD_PAYLOAD: usize = 2 * 2 * 2;
-const AD_LEN: usize = 4 + AD_PAYLOAD + 4;
-/// The self-cal centre cells (Correction::mid, [channel][range - RANGE_MIN] i8) and what the correction was measured on
-/// (`CalOn`: FPGA image id, build, arithmetic revision, u16 LE; revision 0 = not known), right after the ADC halves
-/// block, same rules as the BW block. Absent (a copy of an older layout) or torn = no centre cell and `CalOn` not known:
-/// the rest of the stored calibration loads unchanged.
-pub const MC_AT: usize = AD_AT + AD_LEN;
-const MC_MAGIC: [u8; 4] = *b"SCMC";
-const MC_HEAD: usize = 4 + 3 * 2;
-const MC_PAYLOAD: usize = MC_HEAD + 2 * scope_core::fe::RANGES;
-const MC_LEN: usize = MC_PAYLOAD + 4;
-/// The gain ratio of the ADC halves measured with a signal (`Saved::half_gain`, per channel i16 LE), right after the
-/// centre block, own magic + CRC. It belongs to the hardware like the generator zero: kept by a format change, a factory
-/// reset and a cleared correction. Absent (nothing measured, or a copy of an older layout) or torn = not measured. Not in
-/// the ADC halves block: a longer one would move the centre block of stored records.
-pub const HG_AT: usize = MC_AT + MC_LEN;
-const HG_MAGIC: [u8; 4] = *b"HGSG";
-const HG_PAYLOAD: usize = 4 + 2 * 2;
-const HG_LEN: usize = HG_PAYLOAD + 4;
-const _: () = assert!(HG_AT + HG_LEN <= SECTOR);
+/// First byte of the blocks behind the record in a copy (module `blocks`); the record must end before
+/// it.
+const CAL_AT: usize = 3072;
 
 /// What a self-cal correction was measured on: the FPGA image (id 0xBE, build 0x06) and the revision of the fw's
 /// arithmetic (`scope_core::selfcal::ARITH_REV`).
@@ -553,24 +471,7 @@ pub fn encode<const M: usize>(
     }
     out[..slots.start].fill(0xFF);
     out[slots.end..].fill(0xFF);
-    if let Some(c) = &s.selfcal {
-        put_cal(c, master, &mut out[CAL2_AT..CAL2_AT + CAL2_LEN]);
-        put_bw(c, &mut out[BW_AT..BW_AT + BW_LEN]);
-        put_ad(c, &mut out[AD_AT..AD_AT + AD_LEN]);
-        put_mc(c, s.selfcal_on, &mut out[MC_AT..MC_AT + MC_LEN]);
-    }
-    if let Some(g) = s.gen_zero {
-        put_gz(g, &mut out[GZ_AT..GZ_AT + GZ_LEN]);
-    }
-    if s.half_gain != [0; 2] {
-        put_hg(s.half_gain, &mut out[HG_AT..HG_AT + HG_LEN]);
-    }
-    if let Some(p) = s.phase {
-        put_ph(p, &mut out[PH_AT..PH_AT + PH_LEN]);
-    }
-    if let Some(g) = &s.gen {
-        put_gn(g, &mut out[GN_AT..GN_AT + GN_LEN]);
-    }
+    blocks::put_all(s, master, out);
     out[0..4].copy_from_slice(&MAGIC);
     out[4..6].copy_from_slice(&VERSION.to_le_bytes());
     out[6..8].copy_from_slice(&(M as u16).to_le_bytes());
@@ -589,8 +490,9 @@ pub fn encode<const M: usize>(
     out[n..n + 4].copy_from_slice(&crc.to_le_bytes());
 }
 
-/// seq of a valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC and every field in range); None for anything
-/// else (erased, torn, other version, more menu values than M, out-of-range field).
+/// seq of a valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every setup field of the
+/// current state and the used slots in range); None for anything else (erased, torn, other version,
+/// more menu values than M). Menu values and measures are not judged: their readers clamp them.
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 pub fn check<const M: usize>(b: &Sector) -> Option<u32> {
     if b[0..4] != MAGIC {
@@ -628,193 +530,8 @@ pub fn decode_into<const M: usize>(
 ) -> Option<u32> {
     let seq = check::<M>(b)?;
     out.current = get_state(&b[HEADER..HEADER + state_len(stored_m(b))], defaults)?;
-    out.selfcal = get_cal(b, master);
-    out.selfcal_on = out.selfcal.and_then(|_| get_cal_on(b));
-    out.gen_zero = get_gz(b);
-    out.half_gain = get_hg(b).unwrap_or([0; 2]);
-    out.phase = get_ph(b);
-    out.gen = get_gn(b);
+    blocks::get_all(b, master, out);
     Some(seq)
-}
-
-fn put_cal(c: &Correction, master: u32, out: &mut [u8]) {
-    out[0..4].copy_from_slice(&CAL2_MAGIC);
-    out[4..CAL2_HEAD].copy_from_slice(&master.to_le_bytes());
-    let mut o = CAL2_HEAD;
-    for v in c.ends.iter().flatten().flatten() {
-        out[o..o + 2].copy_from_slice(&v.to_le_bytes());
-        o += 2;
-    }
-    let crc = crc32(0, &out[..CAL2_HEAD + CAL_PAYLOAD]);
-    out[CAL2_HEAD + CAL_PAYLOAD..CAL2_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-fn put_bw(c: &Correction, out: &mut [u8]) {
-    out[0..4].copy_from_slice(&BW_MAGIC);
-    let mut o = 4;
-    for v in c.bw_on.iter().flatten() {
-        out[o..o + 2].copy_from_slice(&v.to_le_bytes());
-        o += 2;
-    }
-    let crc = crc32(0, &out[..4 + BW_PAYLOAD]);
-    out[4 + BW_PAYLOAD..BW_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-fn put_ad(c: &Correction, out: &mut [u8]) {
-    out[0..4].copy_from_slice(&AD_MAGIC);
-    for (o, h) in out[4..4 + AD_PAYLOAD].as_chunks_mut::<4>().0.iter_mut().zip(&c.halves) {
-        o[..2].copy_from_slice(&h.gain.to_le_bytes());
-        o[2..].copy_from_slice(&h.trim.to_le_bytes());
-    }
-    let crc = crc32(0, &out[..4 + AD_PAYLOAD]);
-    out[4 + AD_PAYLOAD..AD_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-fn put_mc(c: &Correction, on: Option<CalOn>, out: &mut [u8]) {
-    let on = on.unwrap_or(CalOn { image: 0, build: 0, rev: 0 });
-    out[0..4].copy_from_slice(&MC_MAGIC);
-    out[4..6].copy_from_slice(&on.image.to_le_bytes());
-    out[6..8].copy_from_slice(&on.build.to_le_bytes());
-    out[8..MC_HEAD].copy_from_slice(&on.rev.to_le_bytes());
-    for (o, v) in out[MC_HEAD..MC_PAYLOAD].iter_mut().zip(c.mid.iter().flatten()) {
-        *o = *v as u8;
-    }
-    let crc = crc32(0, &out[..MC_PAYLOAD]);
-    out[MC_PAYLOAD..MC_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-/// The valid centre block of a copy (magic + CRC).
-fn mc_block(b: &Sector) -> Option<&[u8]> {
-    let blk = &b[MC_AT..MC_AT + MC_LEN];
-    let crc = u32::from_le_bytes(blk[MC_PAYLOAD..].try_into().unwrap());
-    (blk[0..4] == MC_MAGIC && crc == crc32(0, &blk[..MC_PAYLOAD])).then_some(blk)
-}
-
-fn get_cal_on(b: &Sector) -> Option<CalOn> {
-    let blk = mc_block(b)?;
-    let u = |o: usize| u16::from_le_bytes([blk[o], blk[o + 1]]);
-    let on = CalOn { image: u(4), build: u(6), rev: u(8) };
-    (on.rev != 0).then_some(on)
-}
-
-fn put_hg(v: [i16; 2], out: &mut [u8]) {
-    out[0..4].copy_from_slice(&HG_MAGIC);
-    out[4..6].copy_from_slice(&v[0].to_le_bytes());
-    out[6..HG_PAYLOAD].copy_from_slice(&v[1].to_le_bytes());
-    let crc = crc32(0, &out[..HG_PAYLOAD]);
-    out[HG_PAYLOAD..HG_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-fn get_hg(b: &Sector) -> Option<[i16; 2]> {
-    let blk = &b[HG_AT..HG_AT + HG_LEN];
-    let crc = u32::from_le_bytes(blk[HG_PAYLOAD..].try_into().unwrap());
-    let v = |o: usize| i16::from_le_bytes([blk[o], blk[o + 1]]);
-    (blk[0..4] == HG_MAGIC && crc == crc32(0, &blk[..HG_PAYLOAD])).then(|| [v(4), v(6)])
-}
-
-fn put_gz(v: i16, out: &mut [u8]) {
-    out[0..4].copy_from_slice(&GZ_MAGIC);
-    out[4..6].copy_from_slice(&v.to_le_bytes());
-    let crc = crc32(0, &out[..6]);
-    out[6..GZ_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-fn put_ph(p: CapPhase, out: &mut [u8]) {
-    out[0..4].copy_from_slice(&PH_MAGIC);
-    out[4..6].copy_from_slice(&p.key.image.to_le_bytes());
-    out[6..8].copy_from_slice(&p.key.build.to_le_bytes());
-    out[8..10].copy_from_slice(&p.key.kind.to_le_bytes());
-    out[10] = p.phase;
-    let crc = crc32(0, &out[..PH_PAYLOAD]);
-    out[PH_PAYLOAD..PH_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-fn put_gn(g: &GenSaved, out: &mut [u8]) {
-    out[0..4].copy_from_slice(&GN_MAGIC);
-    out[4..GN_PAYLOAD].copy_from_slice(g);
-    let crc = crc32(0, &out[..GN_PAYLOAD]);
-    out[GN_PAYLOAD..GN_LEN].copy_from_slice(&crc.to_le_bytes());
-}
-
-/// The generator state block of a copy (None: absent, torn or foreign).
-pub fn get_gn(b: &Sector) -> Option<GenSaved> {
-    let blk = &b[GN_AT..GN_AT + GN_LEN];
-    (blk[0..4] == GN_MAGIC
-        && u32::from_le_bytes(blk[GN_PAYLOAD..].try_into().unwrap())
-            == crc32(0, &blk[..GN_PAYLOAD]))
-    .then(|| blk[4..GN_PAYLOAD].try_into().unwrap())
-}
-
-/// The capture phases the sampling clock has: a stored phase of this value or more cannot come from a scan (the
-/// same number as `fpgamap::phase::PERIOD`; this crate does not depend on fpgamap).
-pub const PHASE_PERIOD: u8 = 64;
-
-/// The stored capture phase block of a copy (None: absent, torn, foreign, format 1 / 2 (see PH_AT) or a phase of
-/// `PHASE_PERIOD` or more).
-pub fn get_ph(b: &Sector) -> Option<CapPhase> {
-    let blk = &b[PH_AT..PH_AT + PH_LEN];
-    let u = |i: usize| u16::from_le_bytes([blk[i], blk[i + 1]]);
-    (blk[0..4] == PH_MAGIC
-        && u32::from_le_bytes(blk[PH_PAYLOAD..].try_into().unwrap())
-            == crc32(0, &blk[..PH_PAYLOAD]))
-    .then(|| CapPhase { key: PhaseKey { image: u(4), build: u(6), kind: u(8) }, phase: blk[10] })
-    .filter(|p| p.phase < PHASE_PERIOD)
-}
-
-/// The generator zero trim block of a copy (None: absent, torn or foreign).
-pub fn get_gz(b: &Sector) -> Option<i16> {
-    let blk = &b[GZ_AT..GZ_AT + GZ_LEN];
-    (blk[0..4] == GZ_MAGIC
-        && u32::from_le_bytes(blk[6..].try_into().unwrap()) == crc32(0, &blk[..6]))
-    .then(|| i16::from_le_bytes([blk[4], blk[5]]))
-}
-
-/// The self-cal block of a copy, with the BW and ADC halves blocks of the same copy (absent or torn: bw_on zero, see BW_AT; halves not measured, see AD_AT). None:
-/// absent, torn, a format 1 "SCAL" block, or measured against another master than `master` (`master_crc` of this
-/// unit): no correction, Self-cal must be re-run (the settings record itself is unaffected).
-pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
-    let blk = &b[CAL2_AT..CAL2_AT + CAL2_LEN];
-    let crc_ok = u32::from_le_bytes(blk[CAL2_HEAD + CAL_PAYLOAD..].try_into().unwrap())
-        == crc32(0, &blk[..CAL2_HEAD + CAL_PAYLOAD]);
-    if blk[0..4] != CAL2_MAGIC
-        || !crc_ok
-        || u32::from_le_bytes(blk[4..CAL2_HEAD].try_into().unwrap()) != master
-    {
-        return None;
-    }
-    let mut c = scope_core::selfcal::ZERO;
-    let mut o = CAL2_HEAD;
-    for v in c.ends.iter_mut().flatten().flatten() {
-        *v = i16::from_le_bytes([blk[o], blk[o + 1]]);
-        o += 2;
-    }
-    let bw = &b[BW_AT..BW_AT + BW_LEN];
-    if bw[0..4] == BW_MAGIC
-        && u32::from_le_bytes(bw[4 + BW_PAYLOAD..].try_into().unwrap())
-            == crc32(0, &bw[..4 + BW_PAYLOAD])
-    {
-        let mut o = 4;
-        for v in c.bw_on.iter_mut().flatten() {
-            *v = i16::from_le_bytes([bw[o], bw[o + 1]]);
-            o += 2;
-        }
-    }
-    let ad = &b[AD_AT..AD_AT + AD_LEN];
-    if ad[0..4] == AD_MAGIC
-        && u32::from_le_bytes(ad[4 + AD_PAYLOAD..].try_into().unwrap())
-            == crc32(0, &ad[..4 + AD_PAYLOAD])
-    {
-        for (o, h) in ad[4..4 + AD_PAYLOAD].as_chunks::<4>().0.iter().zip(&mut c.halves) {
-            h.gain = i16::from_le_bytes([o[0], o[1]]);
-            h.trim = i16::from_le_bytes([o[2], o[3]]);
-        }
-    }
-    if let Some(blk) = mc_block(b) {
-        for (v, o) in c.mid.iter_mut().flatten().zip(&blk[MC_HEAD..MC_PAYLOAD]) {
-            *v = *o as i8;
-        }
-    }
-    Some(c)
 }
 
 /// By value (host tests, tools): (seq, content) of a valid copy.
@@ -845,8 +562,15 @@ pub fn decode_slot<const M: usize>(b: &Sector, defaults: &[u8; M], i: usize) -> 
     get_state(&b[HEADER + (1 + i) * l..HEADER + (2 + i) * l], defaults)
 }
 
-/// `slot` takes `v` when `seq` is newer than the seq it holds (or it holds none).
-fn newest<T>(slot: &mut Option<(u32, T)>, seq: u32, v: T) {
+/// `slot` takes the value of a copy, if it has one, when `seq` is newer than the seq it holds (or it
+/// holds none).
+fn newest<T>(slot: &mut Option<(u32, T)>, seq: u32, v: Option<T>) {
+    if let Some(v) = v {
+        take_newest(slot, seq, v);
+    }
+}
+
+fn take_newest<T>(slot: &mut Option<(u32, T)>, seq: u32, v: T) {
     if slot.as_ref().is_none_or(|&(s, _)| newer(seq, s)) {
         *slot = Some((seq, v));
     }
@@ -860,7 +584,7 @@ type CalBlock = (Correction, Option<CalOn>);
 #[cfg_attr(target_os = "none", optimize(size))] // cold as its caller
 fn newest_cal(slot: &mut Option<(u32, CalBlock)>, seq: u32, b: &Sector, master: u32) {
     if let Some(c) = get_cal(b, master) {
-        newest(slot, seq, (c, get_cal_on(b)));
+        take_newest(slot, seq, (c, get_cal_on(b)));
     }
 }
 
@@ -886,19 +610,11 @@ pub struct Store {
     master: u32,
 }
 
-/// CRC of the content of an encoded copy: slot bitmap + states (magic, version and M are fixed; seq excluded), mixed
-/// with the self-cal (SCA2 + SCBW + ADHV + SCMC), gen zero, ADC halves gain, capture phase and generator state blocks (a correction-only change is written too) without their own CRCs (a CRC-32 over
-/// data + its CRC is a constant residue: every valid block would hash the same).
+/// CRC of the content of an encoded copy: slot bitmap + states (magic, version and M are fixed; seq
+/// excluded), mixed with every block (a change of a block alone is written too), each without its own
+/// CRC: a CRC-32 over data and its CRC is a constant, every sound block would look the same.
 fn content_crc(copy: &Sector, n: usize) -> u32 {
-    crc32(0, &copy[12..n])
-        ^ crc32(0, &copy[CAL2_AT..CAL2_AT + CAL2_HEAD + CAL_PAYLOAD]).rotate_left(7)
-        ^ crc32(0, &copy[GZ_AT..GZ_AT + 6]).rotate_left(13)
-        ^ crc32(0, &copy[PH_AT..PH_AT + PH_PAYLOAD]).rotate_left(19)
-        ^ crc32(0, &copy[BW_AT..BW_AT + 4 + BW_PAYLOAD]).rotate_left(23)
-        ^ crc32(0, &copy[GN_AT..GN_AT + GN_PAYLOAD]).rotate_left(29)
-        ^ crc32(0, &copy[AD_AT..AD_AT + 4 + AD_PAYLOAD]).rotate_left(3)
-        ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11)
-        ^ crc32(0, &copy[HG_AT..HG_AT + HG_PAYLOAD]).rotate_left(17)
+    blocks::BLOCKS.iter().fold(crc32(0, &copy[12..n]), |h, b| h.rotate_left(3) ^ b.crc(copy))
 }
 
 /// The fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN, CALIB.BIN, TABLE.BIN): one open (mount, find, create at boot) and one
@@ -1052,17 +768,11 @@ impl Store {
             if buf[0..4] == MAGIC {
                 seen |= 2 << u8::from(!other_format::<M>(buf));
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
-                newest(&mut raw, seq, i);
+                take_newest(&mut raw, seq, i);
                 newest_cal(&mut cal, seq, buf, self.master);
-                if let Some(g) = get_gz(buf) {
-                    newest(&mut gz, seq, g);
-                }
-                if let Some(g) = get_hg(buf) {
-                    newest(&mut hg, seq, g);
-                }
-                if let Some(p) = get_ph(buf) {
-                    newest(&mut ph, seq, p);
-                }
+                newest(&mut gz, seq, get_gz(buf));
+                newest(&mut hg, seq, get_hg(buf));
+                newest(&mut ph, seq, get_ph(buf));
             }
             if let Some(seq) = check::<M>(buf) {
                 if !found || newer(seq, self.seq) {

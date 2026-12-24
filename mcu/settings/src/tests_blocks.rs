@@ -1,6 +1,7 @@
 //! Host tests of the blocks behind the settings record in the stored form: their recorded bytes and
 //! places, and the answer to a missing, damaged or foreign block. The places are written as numbers
 //! on purpose: a copy on a user's drive has them, whatever the code calls them.
+use super::blocks::PHASE_PERIOD;
 use super::*;
 use fat::test_support::MemDisk;
 use std::string::String;
@@ -265,7 +266,7 @@ fn a_sound_block_with_unusable_values() {
     assert!(copy_of(&want, 7) == unknown, "not known is stored as three zeroes");
 }
 
-/// The newest copy lost one block: what belongs to the hardware comes from the older copy, the parts
+/// The newest copy lost one block: what belongs to the hardware comes from the older copy, a part
 /// of a correction only from the copy of its ends, the generator state only from the record that
 /// loads.
 #[test]
