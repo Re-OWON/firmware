@@ -34,7 +34,7 @@ impl Size {
         }
     }
 
-    /// The 8K take's view shift (`fft_mcu::Run::with_size_shift`): 0..=3 for K8..K1, 0 for K16.
+    /// The 8K take's view shift (`fft_mcu::Run::view_shifted`): 0..=3 for K8..K1, 0 for K16.
     pub const fn shift(self) -> u8 {
         match self {
             Size::K16 => 0,

@@ -259,8 +259,17 @@ pub struct Run {
 }
 
 impl Run {
-    /// The view run over the span `fold`.
+    /// The view run over the span `fold`, N = the take's.
     pub fn view(size: FftSize, win: Window, fold: Fold) -> Self {
+        Self::view_shifted(size, win, fold, 0)
+    }
+
+    /// The view run of the 8K take as an N = 8192 >> `shift` (0..=3) view: view bin v = the 8K bins
+    /// v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count view bins. The level
+    /// stays the 8K one (the coherent gain sum_w / N is the same at every N). No effect on a 16K take.
+    /// The shift is an argument, not a step on a finished Run: a Run moved by value costs its caller a
+    /// second copy of `cols` on the stack.
+    pub fn view_shifted(size: FftSize, win: Window, fold: Fold, shift: u8) -> Self {
         Run {
             size,
             win,
@@ -273,18 +282,8 @@ impl Run {
             cols: [FLOOR_CODE; COLUMNS],
             peak: None,
             fold,
-            fold_shift: 0,
+            fold_shift: if size == FftSize::K8 { shift.min(3) } else { 0 },
         }
-    }
-
-    /// Show the 8K take as an N = 8192 >> `shift` (0..=3) view: view bin v = the 8K bins
-    /// v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count view bins. The level
-    /// stays the 8K one (the coherent gain sum_w / N is the same at every N). No effect on a 16K take.
-    pub fn with_size_shift(mut self, shift: u8) -> Self {
-        if self.size == FftSize::K8 {
-            self.fold_shift = shift.min(3);
-        }
-        self
     }
 
     /// Pops `first..first + pops.len()` of read `read`. 8K: what the DMA does (sample 2k / 2k + 1

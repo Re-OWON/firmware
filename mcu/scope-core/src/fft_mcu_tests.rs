@@ -956,7 +956,7 @@ fn peak_skips_dc_lobe() {
     }
 }
 
-/// The 8K take shown as an N = 4096 / 2048 / 1024 view (`with_size_shift`): a sine at view bin v
+/// The 8K take shown as an N = 4096 / 2048 / 1024 view (`view_shifted`): a sine at view bin v
 /// (8K bin v 2^shift, and an off-bin tone half a view bin up) peaks at view bin v,
 /// with the 8K level; its column is the one of view bin v in the N / 2-bin span (column = ((v - start) 300) >> log2
 /// span) and is the highest column; zoom / start count view bins.
@@ -973,7 +973,7 @@ fn small_n_view_peak_bin() {
                     let pops = pops_of(&codes);
                     let full = run_view(FftSize::K8, win, Fold::default(), &pops);
                     let mut arena = Box::new([[0i16; 2]; M]);
-                    let mut r = Run::view(FftSize::K8, win, Fold::default()).with_size_shift(shift);
+                    let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shift);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
@@ -990,8 +990,8 @@ fn small_n_view_peak_bin() {
                     assert!(top.abs_diff(col) <= 1, "{shift} {win:?} v {v}: column {top} vs {col}");
                     // zoomed: a span of 512 view bins around the tone puts it in column (v - start) 300 / 512
                     let start = v.saturating_sub(100).min(b - 512);
-                    let mut r = Run::view(FftSize::K8, win, Fold { start: start as u16, zoom: 3 })
-                        .with_size_shift(shift);
+                    let fold = Fold { start: start as u16, zoom: 3 };
+                    let mut r = Run::view_shifted(FftSize::K8, win, fold, shift);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
