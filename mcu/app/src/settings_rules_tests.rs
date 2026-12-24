@@ -6,7 +6,7 @@ use std::string::String;
 
 use crate::command::{Command, FftView, Start};
 use crate::command_tests::Unit;
-use crate::controls::{NO_MEANS, apply_menu, menu_choices};
+use crate::controls::NO_MEANS;
 use fpgamap::acq::{Depth, TrigKind};
 use fpgamap::decode_menu::DecodeItem;
 use fpgamap::fft::{Fft, Source};
@@ -21,11 +21,9 @@ fn console_depth(u: &mut Unit, depth: Option<Depth>) {
     }
 }
 
-/// A recalled setting as the fw runs it: the choices, their Setup, then `Command::Recall`.
+/// A recalled setting as the fw runs it: the choices and their Setup, then `Command::Recall`.
 pub(crate) fn recall(u: &mut Unit, st: &crate::command::SavedState) {
-    u.app.load_state(st, |_| RefMenuWrite { display: 0 });
-    let mut setup = st.setup;
-    apply_menu(&mut setup, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);
+    let setup = u.app.load_state(st, |_| RefMenuWrite { display: 0 }, &u.engine, NO_MEANS);
     let _ = u.app.apply(Command::Recall(setup), &mut u.engine);
 }
 

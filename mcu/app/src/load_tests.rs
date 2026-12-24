@@ -12,8 +12,8 @@ use settings::{SLOTS, Saved, SlotOp, State, decode, decode_slot, encode};
 use ui::menu::{SETTINGS, Setting, UserSettings, appended_values};
 use ui::refs::RefMenuWrite;
 
-/// The menu values of the shortest record of the current format version: up to the last digit of the
-/// 11-bit serial value, without the wider value and the decode options.
+/// The menu values of the shortest record of the current format version: up to the last digit of
+/// the 11-bit serial value, without the wider value and the decode options.
 const FEWEST: usize = Setting::TriggerDataLo as usize + 1;
 
 fn with_values(mut u: UserSettings, values: &[(Setting, u8)]) -> UserSettings {
