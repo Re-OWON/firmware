@@ -48,7 +48,7 @@ fn scope_scene(
     name: &'static str,
     fx: &Fixture,
     keys: &[Key],
-    overlay: Overlay<'_>,
+    overlay: Overlay<ui::about::About<'_>>,
     why: &'static str,
 ) -> Scene {
     let (m, u, _) = menu_after(keys, |_| ());

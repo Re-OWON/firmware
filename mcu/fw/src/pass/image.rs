@@ -138,16 +138,16 @@ pub(crate) fn pass_overlay(
     about: &About,
     image: &fpgamap::image::Loaded,
     menu: &ui::menu::Menu,
-) -> ui::screen::Overlay<'static> {
-    ui::screen::overlay_kind(about.open, || image_note(image))
-        .overlay(|| about_input(about, menu.on_ms()))
+) -> ui::screen::Overlay<ui::about::About<'static>> {
+    ui::screen::overlay_choice(about.open, || image_note(image))
+        .map(|()| about_input(about, menu.on_ms()))
 }
 
 /// The panel of `pass_overlay` as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
 // Cold (console): own section.
 #[inline(never)]
 pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 {
-    ui::screen::overlay_kind(about.open, || image_note(image)).code()
+    ui::screen::overlay_choice(about.open, || image_note(image)).code()
 }
 
 /// Bound of the boot wait for 0x49 = 1 (the power-on configuration of the image at SPI1 offset 0).
