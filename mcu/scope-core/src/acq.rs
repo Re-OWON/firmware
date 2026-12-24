@@ -241,15 +241,15 @@ pub const SEG_LOG2_MAX: u8 = 4;
 /// Bytes of the recorder store (two slots; segments split it into 2^n parts of `STORE_BYTES >> n`).
 pub const STORE_BYTES: u32 = 2 * SLOT_BYTES;
 
-///  (the one rule of the effective segment count): the segments setting a record of `regs` (its `seg_log2`
+/// The one rule of the effective segment count: the segments setting a record of `regs` (its `seg_log2`
 /// ignored) runs with for the user choice `choice` (log2, `Acq::seg_choice`): the largest n <= min(choice, 4) whose
 /// segment (`STORE_BYTES >> n`: segment k at byte k x (65536 >> n)) holds the whole record
 /// (`AcqRegs::record_bytes`); 0 for a deep record (`AcqRegs::deep`: one record over the whole store, the FPGA ignores
 /// 0x1B there) and for choice 0. Roll is 0 by its choice (`start::Setup::acq`). Gives the review table (section 2):
 /// 4K DUAL / PEAK 8, 4K SINGLE 16, 8K DUAL 4, 8K SINGLE 8, S8K SINGLE 8, S16K SINGLE 4, 32K SINGLE 2, deep and
 /// 64K 1 (count = 1 << n). S8K / S16K / 32K run with depth = segment capacity (zero element margin, safe: the window
-/// is then the whole ring); with segments on, S8K / S16K lose 81 samples at the right h-pos end (`split_max`: S8K
-/// 4032 vs 4113, S16K 8128 vs 8209; item 2).
+/// is then the whole ring); with segments on, S8K / S16K lose 81 samples at the right h-pos end (S8K 4032 vs 4113,
+/// S16K 8128 vs 8209).
 pub const fn seg_log2_of(regs: &AcqRegs, choice: u8) -> u8 {
     if regs.deep() {
         return 0;

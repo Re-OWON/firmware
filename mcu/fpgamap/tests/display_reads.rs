@@ -1263,14 +1263,17 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     .map(|k| code((first + k).clamp(t - before, t + after - 1)))
                     .collect();
                 let edge = Edge { level: 0, falling: false };
-                let phase = fpgamap::trig_align::with_place(
-                    fpgamap::trig_align::phase_of(&x, &win, &a, ratio, edge, true),
-                    &x,
-                    &win,
-                    &a,
+                let take = fpgamap::trig_align::Take {
+                    x: &x,
+                    win: &win,
+                    acq: &a,
                     ratio,
                     edge,
-                    true,
+                    vectors: true,
+                };
+                let phase = fpgamap::trig_align::with_place(
+                    fpgamap::trig_align::phase_of(&take),
+                    &take,
                     1024,
                 );
                 let mut hold = Hold::new();

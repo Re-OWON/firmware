@@ -2581,11 +2581,20 @@ mod tests {
                                     if pos == set_at {
                                         let before = p.take_list().to_vec();
                                         match set {
-                                            0 => p.set_partial(&a, crate::start::Partial::Roll { take_len: 0 }),
-                                            1 => p.set_partial(&a, crate::start::Partial::Roll { take_len: 3000 }),
+                                            0 => p.set_partial(
+                                                &a,
+                                                crate::start::Partial::Roll { take_len: 0 },
+                                            ),
+                                            1 => p.set_partial(
+                                                &a,
+                                                crate::start::Partial::Roll { take_len: 3000 },
+                                            ),
                                             2 => p.set_partial(&a, cut_part(&a, 100, 7)),
                                             3 => p.set_partial(&a, cut_part(&a, 0xFFFF, 0)),
-                                            _ => p.set_partial(&a, crate::start::Partial::Roll { take_len: 0xFFFF }),
+                                            _ => p.set_partial(
+                                                &a,
+                                                crate::start::Partial::Roll { take_len: 0xFFFF },
+                                            ),
                                         }
                                         changed += u32::from(p.take_list() != &before[..]);
                                         same(&p);
