@@ -1,6 +1,6 @@
 //! Self-cal run state and passes.
 use crate::pass::notes::{note_key_clears, note_show};
-use crate::pass::state::{AcqState, UiState, app_view};
+use crate::pass::state::{AcqState, UiState};
 use ui::selfcal_note::SelfCalNote;
 
 /// The run state lives in the app (app::selfcal); the fw keeps the hardware side (AppPorts), the
@@ -30,7 +30,7 @@ pub(crate) fn key_cancels_selfcal(
     fpga: &mut impl fpgamap::Bus,
 ) -> bool {
     note_key_clears(&mut ui.note);
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     if !app.selfcal_key_cancel(&mut ports, stored) {
         return false;
     }
@@ -48,7 +48,7 @@ pub(crate) fn selfcal_cancel(
     ui: &mut UiState,
     stored: &Option<fpgamap::selfcal::Correction>,
 ) {
-    let (app, mut ports) = app_view!(acq, &mut *bus);
+    let (app, mut ports) = acq.app_view(&mut *bus);
     if app.selfcal_cancel(&mut ports, stored) {
         selfcal_note(ui, SelfCalNote::Cancelled);
     }
@@ -63,7 +63,7 @@ pub(crate) fn selfcal_end(
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
 ) {
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     let _ = app.selfcal_end(&mut ports, stored);
     selfcal_note(ui, end);
 }

@@ -1,7 +1,7 @@
 //! Console domain handler: Self-cal and generator calibration (cold: memory.x slow block by module pattern).
 use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
-use crate::pass::state::{AcqState, FileState, Pass, UiState, app_view};
+use crate::pass::state::{AcqState, FileState, Pass, UiState};
 use crate::{Hw, acquire};
 use console::{Line, SelfcalCmd, lit, reply_lit};
 
@@ -27,7 +27,7 @@ pub(super) fn console_selfcal(
             files.saver.update(ms, |s| (s.selfcal, s.selfcal_on) = (None, None));
             acq.acquire.set_correction(&fpgamap::selfcal::ZERO);
             if acq.app.acq_setup().is_some() {
-                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let (app, mut ports) = acq.app_view(&mut hw.fpga);
                 let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
             }
             out.say(console::reply::selfcal::cleared(files.saver.has_store()))
@@ -109,7 +109,7 @@ pub(super) fn console_selfcal(
             use app::selfcal::{SweepAnswer, SweepEvent};
             let in_force = acq.acquire.correction();
             let answer = {
-                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let (app, mut ports) = acq.app_view(&mut hw.fpga);
                 app.half_sweep(&mut ports, ms, ch, range, &in_force)
             };
             match answer {
@@ -136,7 +136,7 @@ pub(super) fn console_selfcal(
             use console::reply::selfcal::{Gain, gain};
             let in_force = acq.acquire.correction();
             let answer = {
-                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let (app, mut ports) = acq.app_view(&mut hw.fpga);
                 app.half_gain(&mut ports, ms, ch, &in_force)
             };
             match answer {
@@ -148,7 +148,7 @@ pub(super) fn console_selfcal(
                     if let (true, Some(c)) = (in_force, &files.saver.saved.selfcal) {
                         acq.acquire.set_correction(c);
                         if acq.app.acq_setup().is_some() {
-                            let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                            let (app, mut ports) = acq.app_view(&mut hw.fpga);
                             let _ = app.start(app::command::Start::Restart, &mut ports);
                         }
                     }
@@ -179,7 +179,7 @@ pub(super) fn console_selfcal(
             use app::selfcal::{HALF_RANGE, HalfAnswer};
             let in_force = acq.acquire.correction();
             let answer = {
-                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let (app, mut ports) = acq.app_view(&mut hw.fpga);
                 app.half_probe(&mut ports, ms, ch, HALF_RANGE, &in_force)
             };
             match answer {
@@ -200,7 +200,7 @@ pub(super) fn console_selfcal(
             use app::selfcal::HalfAnswer;
             let in_force = acq.acquire.correction();
             let answer = {
-                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let (app, mut ports) = acq.app_view(&mut hw.fpga);
                 app.half_probe(&mut ports, ms, ch, range, &in_force)
             };
             match answer {
@@ -239,7 +239,7 @@ pub(super) fn console_selfcal(
                 scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
                 acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)
                 selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
-                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let (app, mut ports) = acq.app_view(&mut hw.fpga);
                 let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
                 match outcome {
                     acquire::Outcome::Started => phase_reply(out, &acq.acquire),
@@ -273,7 +273,7 @@ fn store_trim(
     if let (true, Some(c)) = (stored, &files.saver.saved.selfcal) {
         acq.acquire.set_correction(c);
         if acq.app.acq_setup().is_some() {
-            let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+            let (app, mut ports) = acq.app_view(&mut hw.fpga);
             let _ = app.start(app::command::Start::Restart, &mut ports);
         }
     }
@@ -388,7 +388,7 @@ pub(crate) fn selfcal_set_cell(
         Ok(c) => {
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
-                let (app, mut ports) = app_view!(acq, &mut *fpga);
+                let (app, mut ports) = acq.app_view(&mut *fpga);
                 let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends too
             }
             out.say(set(SetOutcome::Applied {

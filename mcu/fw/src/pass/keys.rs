@@ -6,7 +6,7 @@ use crate::pass::notes::{file_result_note, note_show, shot_mark};
 use crate::pass::screen::{FrameState, screen_view, screenshot_flash, task_percent};
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{
-    AcqState, FileState, Io, Mode, Pass, PowerState, Store, Time, UiState, UsbState, Work, app_view,
+    AcqState, FileState, Io, Mode, Pass, PowerState, Store, Time, UiState, UsbState, Work,
 };
 use crate::pass::timers::key_acts;
 use crate::{Hw, settings_io};
@@ -46,7 +46,7 @@ fn menu_key(
             redraw: &mut ui.redraw,
             about_open: ui.about.open,
         };
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         app.key_route(&mut ports, &mut k, press.key, ms)
     };
     let (event, overlay_key) = match step {
@@ -83,7 +83,7 @@ fn menu_key(
         return (event, note, NOT_DID);
     }
     // the rest of a scope-mode key: app::command::App::key_after_menu (host-tested)
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     let after = app.key_after_menu(
         &mut ports,
         &mut ui.menu,
@@ -116,7 +116,7 @@ fn recall_setup(
     if acq.app.acq_setup().is_some() {
         selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
     }
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     let _ = app.apply(app::command::Command::Recall(user), &mut ports); // restarts a running acquisition
 }
 
@@ -134,12 +134,12 @@ pub(crate) fn fft_view_apply(
     view: &fpgamap::fft::Fft,
 ) {
     let changed = {
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         app.console_fft_view(&mut ports, &mut ui.menu, view)
     };
     if changed {
         selfcal_cancel(fpga, acq, ui, stored);
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         let _ = app.apply(app::command::Command::UserChanged, &mut ports);
         // the console FFT path ends a running autoset (no second restart: the change already restarted)
         let _ = app.apply(app::command::Command::AutosetEndRemote { setup: true }, &mut ports);
@@ -155,7 +155,7 @@ pub(crate) fn trigger_centre_pending(
     fpga: &mut impl fpgamap::Bus,
     ms: u32,
 ) {
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     if app.centre_tick(&mut ports, &mut ui.note, ms) {
         ui.redraw.request();
     }
@@ -305,7 +305,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
         // a running autoset ends; inputs idle: the own generator output (test wire loop) off too; the run replaces
         // the last end (no stale end text while running).
         let started = {
-            let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+            let (app, mut ports) = acq.app_view(&mut hw.fpga);
             app.selfcal_begin(&mut ports, ms)
         };
         if started {
@@ -535,7 +535,7 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
     };
     if a == Act::ListJump {
         if let Some(sample) = jump {
-            let (app, mut ports) = app_view!(acq, &mut *fpga);
+            let (app, mut ports) = acq.app_view(&mut *fpga);
             let _ = app.list_jump(&mut ports, sample);
         }
     } else {

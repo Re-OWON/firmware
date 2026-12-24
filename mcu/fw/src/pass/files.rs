@@ -2,9 +2,7 @@
 use crate::Hw;
 use crate::pass::keys::{log_mode, log_note};
 use crate::pass::notes::{file_result_note, note_expire, note_show, shot_advance};
-use crate::pass::state::{
-    AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbState, Work, app_view,
-};
+use crate::pass::state::{AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbState, Work};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
 /// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
@@ -205,7 +203,7 @@ fn render_failed(
     ui: &mut UiState,
     why: app::command::GenError,
 ) {
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     app.gen_render_failed(why, &mut ports);
     ui.redraw.request();
 }
@@ -301,7 +299,7 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 #[inline(never)]
 fn arb_revert(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, replay: bool) {
     {
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         let _ = app.apply(app::command::Command::GenArbRevert, &mut ports);
     }
     if replay {

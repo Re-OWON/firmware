@@ -8,7 +8,6 @@ use crate::pass::screen::{
 };
 use crate::pass::state::{
     AcqState, CDC_STORE, FileState, PowerState, ScsiT, Store, Time, UiState, UsbBusT, UsbState,
-    store, time,
 };
 use crate::pass::timers::brightness;
 use crate::pass::usb_io::pass_drive_step;
@@ -65,7 +64,7 @@ pub(super) fn console_screen(
         // with FRAME? (same inputs; the main loop's fast-flash code stays small).
         a @ (ScreenCmd::Frame | ScreenCmd::Screenshot(_)) => {
             // FRAME? / SCREENSHOT hold the pass; SCREENSHOT FLASH's request pass draws a full sweep
-            let mut kick = time!(hw).kick();
+            let mut kick = Time::new(hw.clock, &hw.uptime).kick();
             pending.loop_exempt = true; // console::holds_pass (a literal here: 48 B less fast flash)
             let target = if let ScreenCmd::Screenshot(t) = a { Some(t) } else { None };
             let state = FrameState {
@@ -111,15 +110,15 @@ pub(super) fn console_screen(
         ScreenCmd::RefQuery => {
             // 8.x-REF shown mask + the stored slots (reads NREF.BIN: a file access, LOOP? exempt)
             pending.loop_exempt = true;
-            let mut kick = time!(hw).kick();
-            let q = files.ref_io.query(&mut store!(hw).drive(&mut kick, &mut usb.disk));
+            let mut kick = hw.time().kick();
+            let q = files.ref_io.query(&mut hw.store().drive(&mut kick, &mut usb.disk));
             super::file_reply(out, super::FileReply::Ref(&q));
         }
         ScreenCmd::CalibQuery => {
             pending.loop_exempt = true; // a file access, as REF?
-            let mut kick = time!(hw).kick();
+            let mut kick = hw.time().kick();
             let cal = acquire::calibration();
-            let q = files.calib.query(&mut store!(hw).drive(&mut kick, &mut usb.disk), cal);
+            let q = files.calib.query(&mut hw.store().drive(&mut kick, &mut usb.disk), cal);
             out.say(reply::calib(q));
         }
     }
@@ -179,7 +178,7 @@ fn bus_write_test_cmd(
         // A running sweep ends first (as SHOT?), so the test frames start at band 0 and the
         // redraw afterwards restores the screen from band 0.
         finish_running_sweep(hw, acq, ui, power, files);
-        let mut kick = time!(hw).kick();
+        let mut kick = Time::new(hw.clock, &hw.uptime).kick();
         let r = bus_write_test(hw.clock, &mut hw.fpga, &mut hw.dma, ui.frame, t, &mut kick);
         ui.redraw.request();
         let p = &r.pairs;
@@ -567,8 +566,8 @@ macro_rules! held_usb {
             serial: &mut $usb.serial,
             scsi: &mut $usb.scsi,
             disk: &mut $usb.disk,
-            store: $crate::pass::state::store!($hw),
-            time: $crate::pass::state::time!($hw),
+            store: $crate::pass::state::Store::new(&$hw.flash, &$hw.port_a),
+            time: $crate::pass::state::Time::new($hw.clock, &$hw.uptime),
         }
     };
 }

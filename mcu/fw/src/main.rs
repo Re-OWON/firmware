@@ -107,8 +107,8 @@ use pass::power::pass_power;
 use pass::screen::pass_draw;
 use pass::shadow::pass_shadow;
 use pass::state::{
-    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, UiState, UsbState, Work,
-    store, take_owners, time,
+    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, Store, Time, UiState,
+    UsbState, Work, take_owners,
 };
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
@@ -265,7 +265,7 @@ fn main() -> ! {
     let (slots, bufs) = take_owners();
     usb::pull_up_init_disconnected(&hw.rcu, &hw.gpiob);
     // Real detach: hold D+ released 100 ms so the host sees a disconnect.
-    usb::hold_detached(&mut time!(hw).kick());
+    usb::hold_detached(&mut Time::new(hw.clock, &hw.uptime).kick());
     let mut pending = Pending::default();
     // the saved settings are opened (created when absent) in `boot` while the pull-up is released: the host owns the
     // drive's metadata once it mounts it.
@@ -279,7 +279,7 @@ fn main() -> ! {
         true,
         s.hw.flash.as_ref().ok(),
         &s.hw.port_a,
-        &mut time!(s.hw).kick(),
+        &mut Time::new(s.hw.clock, &s.hw.uptime).kick(),
         &mut s.usb.disk,
     );
     usb::enable_interrupt();
@@ -302,7 +302,7 @@ pub(crate) fn boot<'a>(
 ) -> State<'a> {
     let Buffers { msc_block, usb: usb_bufs, frame, frame_back, shadow: shadow_mem } = bufs;
     let clock = hw.clock;
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let files = init_files(&mut slots.files);
     drive::recover(hw.flash.as_ref().ok(), &hw.port_a, &mut kick, msc_block); // a power cut inside a FAT / directory write
     kick();
@@ -395,8 +395,8 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Events);
     pass_tasks(
         &mut s.hw.fpga,
-        time!(s.hw),
-        store!(s.hw),
+        Time::new(s.hw.clock, &s.hw.uptime),
+        Store::new(&s.hw.flash, &s.hw.port_a),
         &s.hw.gpiob,
         s.acq,
         s.ui,
@@ -429,8 +429,8 @@ pub(crate) fn main_pass(s: &mut State) {
     {
         pass_usb_resume(
             &mut s.hw.fpga,
-            time!(s.hw),
-            store!(s.hw),
+            Time::new(s.hw.clock, &s.hw.uptime),
+            Store::new(&s.hw.flash, &s.hw.port_a),
             s.acq,
             s.ui,
             s.usb,
