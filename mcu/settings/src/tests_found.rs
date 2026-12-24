@@ -1,5 +1,6 @@
 //! Host tests: what `Store::open` reports when no copy of NSETUP.BIN is valid (`Found`), per cause.
 use super::*;
+use fat::SECTOR;
 use fat::test_support::MemDisk as Mem;
 
 const M: usize = 37;

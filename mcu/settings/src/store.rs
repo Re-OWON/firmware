@@ -1,0 +1,318 @@
+//! The two copies of the settings file: the newest valid values of both are read, a save goes to
+//! the older copy, so a cut write leaves the other one whole.
+
+use crate::blocks::{self, get_cal, get_cal_on, get_gz, get_hg, get_ph};
+use crate::{
+    COPIES, CalOn, CapPhase, Error, MAGIC, NAME, PATH, Saved, SlotOp, State, VERSION, check,
+    decode_into, decode_slot, encode, fixed_file, record_len, stored_m,
+};
+use fat::{Disk, Entry, SECTOR, Sector, Volume};
+use scope_core::crc::crc32;
+use scope_core::selfcal::Correction;
+
+/// `slot` takes the value of a copy, if it has one, when `seq` is newer than the seq it holds (or
+/// it holds none).
+fn newest<T>(slot: &mut Option<(u32, T)>, seq: u32, v: Option<T>) {
+    if let Some(v) = v {
+        take_newest(slot, seq, v);
+    }
+}
+
+fn take_newest<T>(slot: &mut Option<(u32, T)>, seq: u32, v: T) {
+    if slot.as_ref().is_none_or(|&(s, _)| newer(seq, s)) {
+        *slot = Some((seq, v));
+    }
+}
+
+/// A stored correction with what its own copy says it was measured on.
+type CalBlock = (Correction, Option<CalOn>);
+
+/// `newest` for the self-cal block of the copy in `b`. Own frame: the decoded correction is not
+/// held in `Store::scan`'s.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // cold as its caller
+fn newest_cal(slot: &mut Option<(u32, CalBlock)>, seq: u32, b: &Sector, master: u32) {
+    if let Some(c) = get_cal(b, master) {
+        take_newest(slot, seq, (c, get_cal_on(b)));
+    }
+}
+
+/// `a` is newer than `b` (wrapping sequence numbers).
+pub(crate) fn newer(a: u32, b: u32) -> bool {
+    (a.wrapping_sub(b) as i32) > 0
+}
+
+/// The open settings file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Store {
+    vol: Volume,
+    entry: Entry,
+    /// seq of the newest record on the drive (0 = none).
+    seq: u32,
+    /// Copy index the next save writes.
+    next: u32,
+    /// CRC of the newest record's content (seq excluded), to skip rewriting an unchanged record.
+    last: Option<u32>,
+    /// Copy index of the newest valid record (the slots are read from it), None = no valid record.
+    valid: Option<u32>,
+    /// `master_crc` of this unit: the self-cal block is read and written bound to it.
+    master: u32,
+}
+
+/// CRC of the content of an encoded copy: slot bitmap + states (magic, version and M are fixed; seq
+/// excluded), mixed with every block (a change of a block alone is written too), each without its
+/// own CRC: a CRC-32 over data and its CRC is a constant, every sound block would look the same.
+pub(crate) fn content_crc(copy: &Sector, n: usize) -> u32 {
+    blocks::BLOCKS.iter().fold(crc32(0, &copy[12..n]), |h, b| h.rotate_left(3) ^ b.crc(copy))
+}
+
+/// What `Store::open` found in the two copies of the file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Found {
+    /// The newest valid copy was decoded.
+    Loaded,
+    /// No valid copy and the first 4 bytes of every copy are zero: a file made at this start.
+    Fresh,
+    /// No valid copy; every copy with the magic is of another VERSION or holds more menu values
+    /// than this build: a planned reset after an update, not damage.
+    OtherVersion,
+    /// No valid copy for any other reason (torn, bad CRC, a field out of range, stray bytes).
+    Damaged,
+}
+
+/// A copy with the magic that `check` refuses only because this build does not read its format.
+fn other_format<const M: usize>(b: &Sector) -> bool {
+    u16::from_le_bytes([b[4], b[5]]) != VERSION || stored_m(b) > M
+}
+
+impl Store {
+    /// Mount the drive and open SYSTEM/NSETUP.BIN; with `create` (boot, before USB starts only)
+    /// make SYSTEM and the file when absent (both copies zeroed = invalid, so stale clusters never
+    /// load). The newest valid content is decoded into `out` (`Found::Loaded`; any other result =
+    /// no valid copy, `out` keeps the caller's settings). On Err `out` may already hold a valid
+    /// record read before the error. `master` = `master_crc` of this unit: a stored self-cal
+    /// measured against another master loads as no correction (`get_cal`), and every save binds the
+    /// block to it.
+    pub fn open<D: Disk, const M: usize>(
+        disk: &mut D,
+        buf: &mut Sector,
+        create: bool,
+        master: u32,
+        out: &mut Saved<M>,
+    ) -> Result<(Store, Found), Error<D::Error>> {
+        let (vol, entry) = fixed_file::open(
+            disk,
+            buf,
+            PATH,
+            NAME,
+            COPIES * SECTOR as u32,
+            fixed_file::Create::zeros(create),
+        )?;
+        let mut store = Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master };
+        let found = store.scan(disk, buf, Some(out))?;
+        Ok((store, found))
+    }
+
+    /// Read both copies: seq/next/last from the newest valid one (decoded into `out` when given);
+    /// `Found::Loaded` = one found. Nothing valid: seq 0, next = copy A, last None.
+    // cold: runs per key press, SCPI message or settings load, never per pass
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn scan<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        mut out: Option<&mut Saved<M>>,
+    ) -> Result<Found, Error<D::Error>> {
+        (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
+        let mut found = false;
+        // for the result without a valid copy, bits: 0 = a copy with a nonzero first 4 bytes, 1 = a
+        // copy with the magic of another format, 2 = a copy with the magic of this format
+        let mut seen = 0u8;
+        // The newest self-cal block by header seq, valid settings or not (another VERSION keeps the
+        // calibration), with what that same copy says it was measured on; with no valid record the
+        // seq still continues from the highest header so the next save is newest.
+        let mut cal: Option<(u32, CalBlock)> = None;
+        let mut gz: Option<(u32, i16)> = None;
+        let mut hg: Option<(u32, [i16; 2])> = None;
+        let mut ph: Option<(u32, CapPhase)> = None;
+        let mut raw: Option<(u32, u32)> = None;
+        // the caller's factory menu values: what a record with fewer menu values gets for the rest
+        let defaults = out.as_deref().map_or([0; M], |o| o.current.menu);
+        for i in 0..COPIES {
+            self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
+            seen |= u8::from(buf[0..4] != [0; 4]);
+            if buf[0..4] == MAGIC {
+                seen |= 2 << u8::from(!other_format::<M>(buf));
+                let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
+                take_newest(&mut raw, seq, i);
+                newest_cal(&mut cal, seq, buf, self.master);
+                newest(&mut gz, seq, get_gz(buf));
+                newest(&mut hg, seq, get_hg(buf));
+                newest(&mut ph, seq, get_ph(buf));
+            }
+            if let Some(seq) = check::<M>(buf) {
+                if !found || newer(seq, self.seq) {
+                    if let Some(o) = out.as_deref_mut() {
+                        decode_into(buf, self.master, &defaults, o);
+                    }
+                    self.seq = seq;
+                    self.next = (i + 1) % COPIES;
+                    self.last = Some(content_crc(buf, record_len(stored_m(buf))));
+                    self.valid = Some(i);
+                    found = true;
+                }
+            }
+        }
+        if let Some(o) = out {
+            (o.selfcal, o.selfcal_on) = (None, None);
+            if let Some((_, (c, on))) = &cal {
+                (o.selfcal, o.selfcal_on) = (Some(*c), *on);
+            }
+            o.gen_zero = gz.map(|(_, g)| g);
+            o.half_gain = hg.map_or([0; 2], |(_, g)| g);
+            o.phase = ph.map(|(_, p)| p);
+        }
+        if let (false, Some((seq, i))) = (found, raw) {
+            self.seq = seq;
+            self.next = (i + 1) % COPIES;
+        }
+        Ok(if found {
+            Found::Loaded
+        } else if seen & 6 == 2 {
+            Found::OtherVersion
+        } else if seen & 1 == 0 {
+            Found::Fresh
+        } else {
+            Found::Damaged
+        })
+    }
+
+    /// seq of the newest record on the drive (0 before the first save of a fresh file).
+    pub fn seq(&self) -> u32 {
+        self.seq
+    }
+
+    /// Write `s` as the next record into the older copy. Ok(false) = equal to the newest record,
+    /// nothing written. Every write re-checks the file on the drive (fat::Volume::write_cluster:
+    /// volume, path, entry, chain); after a host change the file is found again and both headers
+    /// re-read, so the record continues from the highest seq on the drive (a restored file with a
+    /// higher seq must not win over this newer save).
+    pub fn save<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        defaults: &[u8; M],
+        s: &Saved<M>,
+        op: &SlotOp<M>,
+    ) -> Result<bool, Error<D::Error>> {
+        let keep = self.read_valid::<D, M>(disk, buf)?;
+        if !Self::encode_checked(s, op, keep, self.seq.wrapping_add(1), self.master, defaults, buf)?
+        {
+            return Err(Error::Invalid);
+        }
+        let mut crc = content_crc(buf, record_len(M));
+        if self.last == Some(crc) {
+            return Ok(false);
+        }
+        match self.vol.write_cluster(disk, PATH, &self.entry, self.next, buf) {
+            Err(fat::Error::Changed) => {
+                // The host changed the drive over USB: find the file again (never create it while
+                // USB runs).
+                self.refind::<D, M>(disk, buf)?;
+                let keep = self.read_valid::<D, M>(disk, buf)?;
+                Self::encode_checked(
+                    s,
+                    op,
+                    keep,
+                    self.seq.wrapping_add(1),
+                    self.master,
+                    defaults,
+                    buf,
+                )?;
+                crc = content_crc(buf, record_len(M));
+                if self.last == Some(crc) {
+                    return Ok(false);
+                }
+                self.vol.write_cluster(disk, PATH, &self.entry, self.next, buf)?;
+            }
+            r => r?,
+        }
+        self.valid = Some(self.next);
+        self.seq = self.seq.wrapping_add(1);
+        self.next = (self.next + 1) % COPIES;
+        self.last = Some(crc);
+        Ok(true)
+    }
+
+    /// Encode `s` with `seq` into `buf`; false when the result fails `check` (never write a record
+    /// that a load would reject).
+    // cold: runs per key press, SCPI message or settings load, never per pass
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn encode_checked<E, const M: usize>(
+        s: &Saved<M>,
+        op: &SlotOp<M>,
+        keep: bool,
+        seq: u32,
+        master: u32,
+        defaults: &[u8; M],
+        buf: &mut Sector,
+    ) -> Result<bool, Error<E>> {
+        encode(s, op, keep, seq, master, defaults, buf);
+        Ok(check::<M>(buf).is_some())
+    }
+
+    /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan
+    /// both copies.
+    // cold: runs per key press, SCPI message or settings load, never per pass
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn refind<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+    ) -> Result<(), Error<D::Error>> {
+        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, COPIES * SECTOR as u32)?;
+        self.scan::<D, M>(disk, buf, None)?;
+        Ok(())
+    }
+
+    /// The newest valid copy into `buf` (true; false = the drive holds none). A copy that does not
+    /// check any more (the host changed the file) -> find the file again and re-scan once, so a
+    /// save never drops S1..S8 by mistake.
+    // cold: runs per key press, SCPI message or settings load, never per pass
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn read_valid<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+    ) -> Result<bool, Error<D::Error>> {
+        for attempt in 0..2 {
+            let Some(i) = self.valid else {
+                return Ok(false);
+            };
+            self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
+            if check::<M>(buf).is_some() {
+                return Ok(true);
+            }
+            if attempt == 0 {
+                self.refind::<D, M>(disk, buf)?;
+            }
+        }
+        Err(Error::Invalid)
+    }
+
+    /// Recall: slot i (0 = S1) from the newest valid copy on the drive; None = empty or no valid
+    /// record.
+    pub fn load_slot<D: Disk, const M: usize>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        defaults: &[u8; M],
+        i: usize,
+    ) -> Result<Option<State<M>>, Error<D::Error>> {
+        Ok(if self.read_valid::<D, M>(disk, buf)? {
+            decode_slot::<M>(buf, defaults, i)
+        } else {
+            None
+        })
+    }
+}
