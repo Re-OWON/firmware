@@ -297,7 +297,8 @@ impl App {
         &self.selfcal
     }
 
-    /// The Self-cal menu item: a running autoset ends, the generator output goes off (`idle_for_selfcal`), the run
+    /// The Self-cal menu item: a running autoset ends, the generator output goes off
+    /// (`idle_for_selfcal`), the run
     /// replaces the last end and its first step starts. false = the first step did not start: no run (the caller ends
     /// it with `selfcal_end`, `SelfCalNote::NoAcquisition`).
     pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {

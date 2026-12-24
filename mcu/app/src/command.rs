@@ -94,7 +94,8 @@ pub enum Start {
     /// Console ACQ: start with this Setup; it becomes the user Setup when the acquisition started; a running autoset ends.
     Acquire(Setup),
     /// An FPGA image is (re)loaded (boot, console RELOAD): the last measure results go, a running autoset ends, a fresh
-    /// configuration (`fresh`) gets the generator off (`App::gen_off`), then the start with the user Setup.
+    /// configuration (`fresh`) gets the generator off (`App::gen_off`), then the start with the
+    /// user Setup.
     ImageLoaded { fresh: bool },
     /// One Self-cal step: restart with the model's Setup (its correction is already in force).
     SelfCalStep(Setup),

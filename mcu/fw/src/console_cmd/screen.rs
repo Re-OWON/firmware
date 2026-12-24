@@ -9,7 +9,6 @@ use crate::pass::screen::{
 use crate::pass::state::{
     AcqState, CDC_STORE, FileState, PowerState, ScsiT, Store, Time, UiState, UsbBusT, UsbState,
 };
-use crate::pass::timers::brightness;
 use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare, shot_io};
 use console::reply::screen as reply;
@@ -171,7 +170,7 @@ pub(super) fn finish_running_sweep(
     power: &PowerState,
     files: &mut FileState,
 ) {
-    let bl = brightness(acq.app.settings(), ui.lamp);
+    let bl = ui.timers.lamp().duty(acq.app.settings());
     held_refresh(ui, acq, &mut hw.fpga);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);

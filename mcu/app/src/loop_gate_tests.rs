@@ -1,5 +1,5 @@
 //! Host tests of the main-loop diagnostics and gates moved from console/src/tests.rs, assertions unchanged.
-use crate::scangate::{ScanBusy, ScanEntry, ScanGate, scan_gate};
+use crate::scangate::{Busy, ScanBusy, ScanEntry, scan_gate};
 
 // loopstat: bins, exempt passes, conservative percentile, painted run
 #[test]
@@ -127,51 +127,21 @@ fn loop_pause_adds_nothing_to_the_run_gaps() {
 /// record anyway); Self-cal Done skips under read-out / screenshot and goes over a held record.
 #[test]
 fn scan_gate_truth_table() {
-    use ScanGate::{Go, Refuse, Skip};
-    const PS_RO: &str = "ERR PHASE SCAN read-out busy";
-    const PS_SHOT: &str = "ERR PHASE SCAN busy";
-    const PS_HELD: &str = "ERR PHASE SCAN held";
-    const RL_RO: &str = "ERR RELOAD read-out busy";
-    const RL_SHOT: &str = "ERR RELOAD busy";
+    const READOUT: Option<Busy> = Some(Busy::Readout);
+    const SHOT: Option<Busy> = Some(Busy::Screenshot);
+    const HELD: Option<Busy> = Some(Busy::Held);
     let phase_scan = [
-        Go,
-        Refuse(PS_HELD),
-        Refuse(PS_SHOT),
-        Refuse(PS_SHOT), // idle, held, shot, shot+held
-        Refuse(PS_RO),
-        Refuse(PS_RO),
-        Refuse(PS_RO),
-        Refuse(PS_RO), // csv x {held, shot}
-        Refuse(PS_RO),
-        Refuse(PS_RO),
-        Refuse(PS_RO),
-        Refuse(PS_RO), // screen_wait
-        Refuse(PS_RO),
-        Refuse(PS_RO),
-        Refuse(PS_RO),
-        Refuse(PS_RO), // screen_wait + csv
+        None, HELD, SHOT, SHOT, // idle, held, shot, shot+held
+        READOUT, READOUT, READOUT, READOUT, // csv x {held, shot}
+        READOUT, READOUT, READOUT, READOUT, // screen_wait
+        READOUT, READOUT, READOUT, READOUT, // screen_wait + csv
     ];
     let reload = [
-        Go,
-        Go,
-        Refuse(RL_SHOT),
-        Refuse(RL_SHOT),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
-        Refuse(RL_RO),
+        None, None, SHOT, SHOT, READOUT, READOUT, READOUT, READOUT, READOUT, READOUT, READOUT,
+        READOUT, READOUT, READOUT, READOUT, READOUT,
     ];
-    let selfcal_done = [
-        Go, Go, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip, Skip,
-    ];
+    // screenshot, then read-out rows
+    let selfcal_done = reload;
     for (entry, table) in [
         (ScanEntry::PhaseScan, phase_scan),
         (ScanEntry::Reload, reload),

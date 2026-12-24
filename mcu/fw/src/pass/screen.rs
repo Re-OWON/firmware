@@ -2,7 +2,6 @@
 use crate::clock::Clock;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
-use crate::pass::timers::brightness;
 use crate::{Hw, acquire, clock, display, dma, msc, shadow, shot_io};
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
@@ -57,7 +56,7 @@ pub(crate) struct ScreenView<'a> {
     pub(crate) screen: ui::screen::Screen<'a>,
     /// The operating mode; `Screen::page` is a test screen's while one shows.
     pub(crate) mode: Mode,
-    pub(crate) lamp: crate::pass::timers::Lamp,
+    pub(crate) lamp: app::timers::Lamp,
 }
 
 impl<'a> ScreenView<'a> {
@@ -121,7 +120,7 @@ macro_rules! screen_view {
                 },
             },
             mode,
-            lamp: $ui.lamp,
+            lamp: $ui.timers.lamp(),
         }
     }};
 }
@@ -208,7 +207,7 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
         g.frame,
         &mut |f| draw_screen(f, &s.view, held),
         BandHw { fpga: g.fpga, dma: g.dma, clock: g.clock },
-        brightness(s.view.screen.user, s.view.lamp),
+        s.view.lamp.duty(s.view.screen.user),
     );
 }
 
@@ -363,7 +362,7 @@ pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag:
     ui.pass_sw_us = 0;
     if !files.shot.active() {
         let sw_t0 = clock.now_cycles();
-        let bl = brightness(acq.app.settings(), ui.lamp);
+        let bl = ui.timers.lamp().duty(acq.app.settings());
         if held_refresh(ui, acq, fpga) {
             seg_sync(&mut ui.menu, &acq.app, &acq.acquire.engine, fpga, ui.held_drawn);
         }

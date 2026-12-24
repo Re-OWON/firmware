@@ -140,7 +140,7 @@ fn tasks_steps(
             files.saver.update(ms, |s| s.set_selfcal(*l.model.current(), on));
             // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
             // selfcal_end scans the capture phase; a clean result replaces the stored one
-            // (take_scanned). Not under a read-out or a running screenshot (scan_gate: Skip = the
+            // (take_scanned). Not under a read-out or a running screenshot (scan_gate: Some = the
             // stored phase is kept; the correction is stored and the note as without a scan); a Go
             // preempts the shadow run.
             let gate = scan_gate_now(
@@ -149,7 +149,7 @@ fn tasks_steps(
                 acq.acquire.engine.record(),
                 fpga,
             );
-            if gate == app::scangate::ScanGate::Go {
+            if gate.is_none() {
                 scan_preempt(fpga, &mut acq.shadow, &mut acq.shadow_loop);
                 acq.acquire.engine.rescan_phase();
             }

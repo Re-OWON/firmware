@@ -265,7 +265,8 @@ impl App {
         }
     }
 
-    /// AUTO starts the autoset passes; any other key ends a running autoset (`autoset_end_key`), and
+    /// AUTO starts the autoset passes; any other key ends a running autoset (`autoset_end_key`),
+    /// and
     /// RUN/STOP then holds or resumes a started acquisition. Both act only when the menu ignored
     /// them. Returns what the key did and whether the end of an autoset restarted the acquisition.
     #[inline(always)] // one caller, whose key path fw/memory.x puts in slow flash

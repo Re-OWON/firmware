@@ -48,7 +48,8 @@ pub(crate) fn gen_result(
 }
 
 impl App {
-    /// The GEN screen's state takes the console's setting (limits = the generator calibration's), so
+    /// The GEN screen's state takes the console's setting (limits = the generator calibration's),
+    /// so
     /// the screen shows what was last set by any path; a file load that runs refuses a settings
     /// edit.
     pub(crate) fn gen_take<P: Ports>(
@@ -183,7 +184,8 @@ impl App {
 
     /// The last slice of a built-in table's render failed to finish (fw pass `render_step`:
     /// `arb_finish` refused with reason `id`: the calibration record is gone, the image has no
-    /// generator): the output goes off in the engine (`gen_off`: the write the stopped output needs,
+    /// generator): the output goes off in the engine (`gen_off`: the write the stopped output
+    /// needs,
     /// the live setting dropped) and on the screen with the note of a failed generator write
     /// (`gen_result`).
     pub fn gen_render_failed<P: Ports>(&mut self, why: GenError, ports: &mut P) {

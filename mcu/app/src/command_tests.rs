@@ -1253,7 +1253,8 @@ fn gen_console_take_and_refusal_go_through_the_app() {
     assert!(u.app.gen_settings().on);
     // fw console_gen: the write failed (no generator calibration) -> off with the note
     let refused = Err(GenError::NoCalibration);
-    assert!(crate::command::generator::gen_result(&mut u.app.gen, &mut u.app.gen_ui, refused).is_some());
+    let note = crate::command::generator::gen_result(&mut u.app.gen, &mut u.app.gen_ui, refused);
+    assert!(note.is_some());
     assert_eq!((u.app.gen_settings().on, u.app.gen_ui().note()), (false, "No gen cal"));
     assert!(u.app.gen_take(&mut u.engine, None).is_ok());
     assert!(!u.app.gen_settings().on);
@@ -1474,14 +1475,16 @@ fn gen_f1_reaches_arb_after_a_failed_entry() {
     gen_type_row(&mut u);
     gen_next(&mut u, 16); // Arb, ARB1
     for _ in 0..5 {
-        assert_eq!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine), Ok(true)); // DC, Sine, Square, Ramp, Pulse
+        // DC, Sine, Square, Ramp, Pulse
+        assert_eq!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine), Ok(true));
     }
     assert_eq!(
         (u.app.gen_settings().kind, u.app.gen_settings().arb()),
         (Kind::Pulse, 16),
         "Pulse remembers the file slot"
     );
-    assert_eq!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine), Ok(true)); // Arb: requests ARB1
+    // Arb: requests ARB1
+    assert_eq!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine), Ok(true));
     assert_eq!(u.app.gen_settings().file_slot(), Some(1));
     assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true)); // the fw: no ARB1.CSV
     assert_eq!(
@@ -1536,7 +1539,8 @@ fn gen_two_type_keys_before_one_pass() {
         Shape::File(1),
         "the fw replay (stale take) asks for ARB1"
     );
-    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true)); // the fw: no ARB1.CSV (the replay's request)
+    // the fw: no ARB1.CSV (the replay's request)
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
     assert_eq!(
         (u.app.gen_settings().arb(), u.app.gen_settings().file_slot()),
         (0, None),
@@ -1557,7 +1561,8 @@ fn gen_type_key_after_a_failed_slot_on_the_other_side() {
     gen_next(&mut u, 16); // ARB1
     assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true)); // ARB2
     assert_eq!(u.app.gen_settings().arb(), 17);
-    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true)); // no ARB2.CSV: back on ARB1
+    // no ARB2.CSV: back on ARB1
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
     assert_eq!(u.app.gen_settings().arb(), 16);
     assert_eq!(u.app.apply(Command::GenKey(Key::Down), &mut u.engine), Ok(true));
     assert_eq!(
@@ -1571,7 +1576,8 @@ fn gen_type_key_after_a_failed_slot_on_the_other_side() {
     gen_next(&mut u, 24); // UART
     assert_eq!(u.app.apply(Command::GenKey(Key::Down), &mut u.engine), Ok(true)); // ARB8
     assert_eq!(u.app.gen_settings().file_slot(), Some(8));
-    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true)); // no ARB8.CSV: back on UART
+    // no ARB8.CSV: back on UART
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
     assert_eq!(u.app.gen_settings().arb(), 24);
     assert_eq!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine), Ok(true));
     assert_eq!(u.app.gen_settings().arb(), 25, "LIN");
@@ -1596,14 +1602,16 @@ fn gen_type_next_walks_past_missing_files() {
     fn key_then_load(u: &mut Unit, key: Key) -> u8 {
         assert_eq!(u.app.apply(Command::GenKey(key), &mut u.engine), Ok(true));
         if u.app.gen_settings().file_slot().is_some_and(|n| n != 1) {
-            assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true)); // the fw: no ARB<n>.CSV
+            // the fw: no ARB<n>.CSV
+            assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
         }
         u.app.gen_settings().arb()
     }
     let mut u = Unit::boot();
     gen_type_row(&mut u);
     gen_next(&mut u, 15); // built-in 15
-    assert_eq!(u.app.apply(Command::GenKey(Key::RunStop), &mut u.engine), Ok(true)); // the unit trace: output on
+    // the unit trace: output on
+    assert_eq!(u.app.apply(Command::GenKey(Key::RunStop), &mut u.engine), Ok(true));
     let seen: Vec<u8> = (0..12).map(|_| key_then_load(&mut u, Key::F2)).collect();
     assert_eq!(
         seen,
@@ -1660,7 +1668,8 @@ fn gen_type_next_walks_past_missing_files() {
     gen_next(&mut u5, 16); // ARB1
     assert_eq!(u5.app.apply(Command::GenKey(Key::F2), &mut u5.engine), Ok(true)); // ARB2 fails
     assert_eq!(u5.app.apply(Command::GenArbRevert, &mut u5.engine), Ok(true)); // back on ARB1
-    assert_eq!(u5.app.apply(Command::GenArbRevert, &mut u5.engine), Ok(true)); // ARB1's replay fails: built-in 0
+    // ARB1's replay fails: built-in 0
+    assert_eq!(u5.app.apply(Command::GenArbRevert, &mut u5.engine), Ok(true));
     assert_eq!(
         (u5.app.gen_settings().kind, u5.app.gen_settings().arb()),
         (fpgamap::gen_settings::Kind::Arb, 0)

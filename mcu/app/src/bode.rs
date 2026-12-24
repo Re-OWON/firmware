@@ -111,7 +111,8 @@ impl App {
         }
     }
 
-    /// Ends a running sweep at once (output found off, `App::idle_for_selfcal`, `Start::ImageLoaded`): run bit cleared, the
+    /// Ends a running sweep at once (output found off, `App::idle_for_selfcal`,
+    /// `Start::ImageLoaded`): run bit cleared, the
     /// Go frequency back. Output off: the frequency goes into the settings only (no write, and a file load cannot refuse
     /// it; the next output-on writes it all); output on: through the generator write like Stop. Never switches the output on.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
