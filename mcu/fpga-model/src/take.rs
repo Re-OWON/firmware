@@ -28,7 +28,7 @@ impl Fmt {
     }
 }
 
-/// Where the host's take stands (the states of the take protocol, docs/47 7.1).
+/// Where the host's take stands (the states of the take protocol).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostState {
     /// No take.
@@ -493,7 +493,10 @@ impl Behaviour for Take {
         }
         let granted = self.granted.as_ref();
         Some(match reg {
-            addr::STATUS => self.status | if self.host == HostState::Ready { regs::status::TAKE_READY } else { 0 },
+            addr::STATUS => {
+                self.status
+                    | if self.host == HostState::Ready { regs::status::TAKE_READY } else { 0 }
+            }
             addr::EVENTS => self.events,
             addr::TAKE_LEN => granted.map_or(0, |r| r.length),
             addr::TAKE_START => granted.map_or(0, |r| r.start),

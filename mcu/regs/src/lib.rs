@@ -6,7 +6,7 @@
 //! of the same tree; there is no committed copy. Beside it: the `Bus` trait (one 16-bit register
 //! access + one typed method per row kind; fw/src/fpga_bus.rs implements it on the EXMC bus),
 //! `Burst` (a FIFO burst) and the row kinds (`Setting`, `Strobe`, `ReadRow`, `Fifo`, `Events`,
-//! `Pointer`, `Stream`, `Wide`, `Read32`, `ReadWide`, `Field`). The sequences over `Bus` are in
+//! `Pointer`, `Stream`, `Wide`, `ReadWide`, `Field`). The sequences over `Bus` are in
 //! fpgamap; the model and the pure analysis (no bus access, no row address; register values and the
 //! generated field packers only) in scope-core.
 #![cfg_attr(not(test), no_std)]
@@ -43,12 +43,12 @@ pub struct ReadRow {
 }
 
 /// FIFO row (kind Q): every read pops. Read only by `Bus::pop` and `Burst::read_while`:
-/// ```compile_fail
+/// ```compile_fail,E0308
 /// fn peek<B: regs::Bus>(bus: &mut B) -> u16 {
 ///     bus.read_row(regs::RECORD_FIFO) // a FIFO pop is not a read row
 /// }
 /// ```
-/// ```compile_fail
+/// ```compile_fail,E0308
 /// fn peek<B: regs::Bus>(bus: &mut B) -> u16 {
 ///     bus.read_raw(regs::RECORD_FIFO) // nor a raw address
 /// }
@@ -81,15 +81,8 @@ pub struct Stream(pub(crate) u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wide<const N: usize>(pub(crate) [u8; N]);
 
-/// A value in two read rows (regmap_v3.STATUS_FIELDS with two rows): low row read first, then high; `width` bits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Read32 {
-    pub(crate) hi: u8,
-    pub(crate) lo: u8,
-    pub(crate) width: u8,
-}
-
-/// A value in N >= 3 read rows (regmap_v3.STATUS_FIELDS with N rows, e.g. SEG_TIME): rows low first, `width` bits.
+/// A value in N >= 2 read rows (regmap_v3.STATUS_FIELDS with N rows, e.g. EVENTS_CH1, SEG_TIME): rows low first,
+/// `width` bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadWide<const N: usize> {
     pub(crate) rows: [u8; N],
@@ -99,8 +92,8 @@ pub struct ReadWide<const N: usize> {
 /// One field of a packed settings row (regmap_v3.FIELDS): `width` bits at `lsb`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Field {
-    pub lsb: u8,
-    pub width: u8,
+    pub(crate) lsb: u8,
+    pub(crate) width: u8,
 }
 
 /// Access kind of a row address (regmap_v3 kind letters W S R Q E P T): which bus accesses the row
@@ -130,10 +123,12 @@ impl Kind {
     pub const fn readable(self) -> bool {
         matches!(self, Kind::Read | Kind::Fifo | Kind::Events)
     }
-    /// A write reaches the row (W, S, E, P, T).
-    pub const fn writable(self) -> bool {
-        !matches!(self, Kind::Read | Kind::Fifo)
-    }
+}
+
+/// A write to row `reg` of `kind` reaches the FPGA: a W, S, E, P or T row, or a key write of a
+/// read row (`KEYED_WRITES`: the reload trigger of the image ID row, `Bus::write_reload`).
+pub fn takes_write(kind: Kind, reg: u8) -> bool {
+    !matches!(kind, Kind::Read | Kind::Fifo) || KEYED_WRITES.iter().any(|k| k.0 == reg)
 }
 
 /// Mask of the low `width` bits (width <= 32).
@@ -148,6 +143,7 @@ impl Field {
     }
     /// `value` masked to the width, at its place in the word.
     pub const fn put(self, value: u16) -> u16 {
+        debug_assert!(self.lsb as u32 + self.width as u32 <= 16);
         ((value as u32 & low_bits(self.width)) << self.lsb) as u16
     }
     /// The field's value in `word`.
@@ -258,22 +254,6 @@ impl<const N: usize> ReadWide<N> {
     }
 }
 
-impl Read32 {
-    pub const fn hi(self) -> u8 {
-        self.hi
-    }
-    pub const fn lo(self) -> u8 {
-        self.lo
-    }
-    pub const fn width(self) -> u8 {
-        self.width
-    }
-    /// The value bits.
-    pub const fn mask(self) -> u32 {
-        low_bits(self.width)
-    }
-}
-
 /// One 16-bit register access on the FPGA bus. An implementation gives the raw access (`write_raw` / `read_raw`);
 /// a program uses the typed method of the row's kind (`set`, `strobe`, `read_row`, `pop`, ...). Raw access by
 /// address is for the console (`R` / `W` by number) and the bus implementations / models only.
@@ -289,7 +269,10 @@ pub trait Bus {
     fn strobe(&mut self, row: Strobe) {
         self.write_raw(row.0, 0);
     }
-    /// Fire a strobe with data `word` (the FPGA reads bit 0 of CMD_GEN_APPLY = restart the phase; every other strobe ignores the word).
+    /// Fire a strobe with data `word`. Only CMD_GEN_APPLY reads its word (bit 0 = restart the
+    /// phase); the FPGA ignores the word of every other strobe. The callers send 1 with
+    /// CMD_TAKE, CMD_RELEASE, CMD_REWINDOW, CMD_CAP_PHASE, CMD_GEN_BURST and SHOT_STROBE (the
+    /// register writes stay as they were); `strobe` sends 0.
     fn strobe_word(&mut self, row: Strobe, word: u16) {
         self.write_raw(row.0, word);
     }
@@ -342,13 +325,8 @@ pub trait Bus {
     fn write_reload(&mut self, key: u16) {
         self.write_raw(addr::IMAGE_ID, key);
     }
-    /// A two-row value: low row, then high row (the order of every multi-row value); masked to its width. The two reads
-    /// see one value because the block holds it: the stats rows change only at the `CMD_STATS_SNAP` strobe.
-    fn read32(&mut self, row: Read32) -> u32 {
-        let low = u32::from(self.read_raw(row.lo));
-        (u32::from(self.read_raw(row.hi)) << 16 | low) & low_bits(row.width)
-    }
-    /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width.
+    /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width. The reads
+    /// of a two-row value (the stats rows) see one value because the block holds it between `CMD_STATS_SNAP` strobes.
     fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
         let mut value = 0u64;
         for (k, reg) in row.rows.into_iter().enumerate() {
@@ -404,13 +382,13 @@ mod tests {
         }
     }
 
-    /// Each kind's method makes the raw accesses of its rows: a wide value low word first, Read32 low row first + mask.
+    /// Each kind's method makes the raw accesses of its rows: a wide value low word first, a ReadWide low row first + mask.
     #[test]
     fn kind_methods_bus_traffic() {
         let mut b = Log::default();
         GEN_PHASE.write(&mut b, 0x0003_0002_0001u64);
         b.strobe(CMD_ARM);
-        assert_eq!(b.read32(EVENTS_CH1), EVENTS_CH1.mask());
+        assert_eq!(b.read_wide(EVENTS_CH1), EVENTS_CH1.mask());
         assert_eq!(b.pop(RECORD_FIFO), 0xFFFF);
         let want = [
             ('w', addr::GEN_PHASE_LO, 1),

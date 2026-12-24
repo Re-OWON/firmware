@@ -6,13 +6,12 @@ use crate::measure::{COUNTER_CLOCK_HZ, StatsRaw};
 use crate::regs;
 
 // Interface v3 stats rows of one channel (the register map, 0xF2-0xF5 CH1, 0xF6-0xF9 CH2): the
-// counter pair (events, ticks), each a generated `Read32` (regs::EVENTS_CH / TICKS_CH, low row
+// counter pair (events, ticks), each a generated `ReadWide<2>` (regs::EVENTS_CH / TICKS_CH, low row
 // first, masked to its generated width). The record extremes come from the take (LevelResult::min /
 // max).
 
 // counter_milli_hz multiplies the events by the clock in mHz: the widest count of the register table must fit u64
-const _: () =
-    assert!((regs::EVENTS_CH[0].mask() as u64).checked_mul(COUNTER_CLOCK_HZ * 1000).is_some());
+const _: () = assert!(regs::EVENTS_CH[0].mask().checked_mul(COUNTER_CLOCK_HZ * 1000).is_some());
 
 /// Latch every stats row of both channels at once: events and ticks of one read belong
 /// to one counter window (two rows read apart could otherwise pair two windows).
@@ -23,8 +22,8 @@ pub fn snap_stats<B: Bus>(bus: &mut B) {
 /// Reciprocal-counter pair (events, ticks) of channel `ch` from the last snap_stats.
 pub fn read_stats<B: Bus>(bus: &mut B, ch: usize) -> StatsRaw {
     StatsRaw {
-        events: bus.read32(regs::EVENTS_CH[ch & 1]),
-        ticks: bus.read32(regs::TICKS_CH[ch & 1]),
+        events: bus.read_wide(regs::EVENTS_CH[ch & 1]) as u32,
+        ticks: bus.read_wide(regs::TICKS_CH[ch & 1]) as u32,
     }
 }
 
@@ -60,7 +59,7 @@ mod tests {
         );
         assert_eq!(
             (s.events, s.ticks),
-            (regs::EVENTS_CH2.mask() & 0xFFFF_0042, regs::TICKS_CH2.mask())
+            ((regs::EVENTS_CH2.mask() & 0xFFFF_0042) as u32, regs::TICKS_CH2.mask() as u32)
         );
     }
 }

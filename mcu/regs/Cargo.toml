@@ -3,7 +3,7 @@ name = "regs"
 version.workspace = true
 edition.workspace = true
 publish = false
-description = "FPGA register table of the HDS307S app (interface v3, docs/46, generated at build time by build.rs -> gen_regs.py from fpga/hds307s/regmap_v3.py) + the bus access traits `Bus` / `Burst` + `Reg32`; no_std, no dependencies. Host tests: cargo test -p regs --target x86_64-unknown-linux-gnu"
+description = "FPGA register table of the HDS307S app (interface v3, docs/46, generated at build time by build.rs -> gen_regs.py from fpga/hds307s/regmap_v3.py) + the bus access traits `Bus` / `Burst`; no_std, no dependencies. Host tests: cargo test -p regs --target x86_64-unknown-linux-gnu"
 
 [dependencies]
 
