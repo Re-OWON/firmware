@@ -411,7 +411,7 @@ fn every_command_maps_to_its_action() {
         assert_eq!(reply_text(line(&mut c, b"KEY RIGHT HOLD", end)), b"ERR key name\r\n");
         assert_eq!(reply_text(line(&mut c, b"KEY RIGHT HOLD x", end)), b"ERR HOLD <1..10000 ms>\r\n");
         assert_eq!(reply_text(line(&mut c, b"KEY F5 HOLD 100", end)), b"ERR key name\r\n");
-        assert!(line(&mut c, b"ID?", end).is_reply_starting(b"ID owonre HDS307S newmcu rescue "));
+        assert!(line(&mut c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
         assert_eq!(reply_text(line(&mut c, b"STAT?", end)), b"STAT test\r\n");
     }
     // CR LF: the LF is an empty line = no action

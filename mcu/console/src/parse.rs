@@ -73,7 +73,7 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
 fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Action) -> Step {
     *out = match code {
         ID => Action::reply_with(|l| {
-            let _ = l.put(lit!(b"ID owonre HDS307S newmcu rescue ")).and_then(|_| l.write_str(VERSION)).and_then(|_| l.put(lit!(b"\r\n")));
+            let _ = l.put(lit!(b"ID Re:OWON HDS307S ")).and_then(|_| l.write_str(VERSION)).and_then(|_| l.put(lit!(b"\r\n")));
         }),
         STAT => Action::reply_with(|l| stat(l)),
         FLAG => Action::Device(DeviceCmd::Flag),

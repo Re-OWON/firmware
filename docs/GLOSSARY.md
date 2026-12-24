@@ -196,7 +196,7 @@ TDC rows 0x90 and 0xD8-0xDF are added (docs/44).
 **regress_td** - the fork regression: every TD oracle case rebuilt by the fork and compared with TD
 (the TD regression script).
 
-**rescue** - the minimal firmware mode / console that stays reachable over USB (CDC console "HDS307S newmcu rescue")
+**rescue** - the minimal firmware mode / console that stays reachable over USB (CDC console of the app, "HDS307S")
 to recover a unit (`mcu/console`).
 
 **rider** - a small open item that travels with a roadmap stage and must close before that stage's exit.

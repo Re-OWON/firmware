@@ -315,3 +315,14 @@ fn suspend_ends_the_session_once_and_counts_the_entry() {
     assert_eq!(r.disk.mount.suspend, 1);
     assert!(r.disk.begin_write());
 }
+
+/// INQUIRY data: 36 bytes, the additional-length byte counts the bytes after it, vendor 8 and product 16 bytes in ASCII,
+/// padded with spaces (SPC-2 T10 vendor identification at 8..16, product identification at 16..32, revision at 32..36).
+#[test]
+fn inquiry_names_fill_their_fields() {
+    assert_eq!(INQUIRY.len(), 36);
+    assert_eq!(INQUIRY[4] as usize, INQUIRY.len() - 5);
+    assert_eq!(&INQUIRY[8..16], b"Re:OWON ");
+    assert_eq!(&INQUIRY[16..32], b"HDS307S         ");
+    assert!(INQUIRY[8..36].iter().all(|b| (0x20..0x7F).contains(b)));
+}

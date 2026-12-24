@@ -54,8 +54,8 @@ const INQUIRY: [u8; 36] = [
     0x02, // response data format 2
     31,   // additional length
     0x00, 0x00, 0x00, //
-    b'o', b'w', b'o', b'n', b'r', b'e', b' ', b' ', // vendor (8)
-    b'H', b'D', b'S', b'3', b'0', b'7', b'S', b' ', b'r', b'e', b's', b'c', b'u', b'e', b' ', b' ', // product (16)
+    b'R', b'e', b':', b'O', b'W', b'O', b'N', b' ', // vendor (8)
+    b'H', b'D', b'S', b'3', b'0', b'7', b'S', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', // product (16)
     b'0', b'.', b'1', b' ', // revision (4)
 ];
 

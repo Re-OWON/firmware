@@ -248,5 +248,5 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
   (`stack_frames.sh`).
 - Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
   `stack_frames.sh`, which also checks the stack total). The stack lies below the statics: an overflow never reaches them.
-- Device-facing names: USB product string "HDS307S newmcu rescue" and `*IDN?` = `OWON,HDS307S,<serial>,newmcu-<version>`
+- Device-facing names: USB product string "HDS307S" (manufacturer "Re:OWON") and `*IDN?` = `OWON,HDS307S,<serial>,newmcu-<version>`
   are product names; host tools match them.

@@ -58,7 +58,7 @@ impl Fw {
     ) -> Fw {
         let device = UsbDeviceBuilder::new(bus, UsbVidPid(0x5345, 0x1234))
             .composite_with_iads()
-            .strings(&[StringDescriptors::default().manufacturer("owonre").product("HDS307S newmcu rescue").serial_number("SN0001")])
+            .strings(&[StringDescriptors::default().manufacturer("Re:OWON").product("HDS307S").serial_number("SN0001")])
             .unwrap()
             .build();
         let mut fw = Fw { peripheral, device, interrupt_left_requested: 0, interrupt_entries: 0, now_us: 0 };

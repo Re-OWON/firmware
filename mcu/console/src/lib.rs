@@ -89,7 +89,7 @@ const SCPI_PREFIX: &[u8] = b"SCPI ";
 /// the domain, one handler per domain: fw console_cmd/).
 pub enum Action {
     None,
-    /// `ID?` -> `ID owonre HDS307S newmcu rescue <version>`
+    /// `ID?` -> `ID Re:OWON HDS307S <version>`
     /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init` (mass storage
     ///     blocks since start; SPI0 flash init result)
     Reply(Line),

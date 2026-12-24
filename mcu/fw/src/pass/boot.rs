@@ -87,8 +87,8 @@ pub(crate) fn init_usb(slot: &'static mut MaybeUninit<UsbState>, bufs: UsbBufs, 
             device: UsbDeviceBuilder::new(usb_bus, USB_VID_PID)
                 .composite_with_iads()
                 .strings(&[StringDescriptors::default()
-                    .manufacturer("owonre")
-                    .product("HDS307S newmcu rescue")
+                    .manufacturer("Re:OWON")
+                    .product("HDS307S")
                     .serial_number(instrument::SERIAL)])
                 .unwrap()
                 .build(),
