@@ -1776,7 +1776,7 @@ fn dirty_dmm_stats_change_marks_the_dmm_page() {
     let mut o = own();
     let a = drawn(&view(&o, Page::Dmm, Overlay::None));
     assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Dmm, Overlay::None))), 0);
-    o.dmm_ui.stats.toggle(); // Return: Min / Max / Avg on
+    o.dmm_ui.stats_toggle(); // Return: Min / Max / Avg on
     let b = drawn(&view(&o, Page::Dmm, Overlay::None));
     assert_eq!(screen::dirty(&a, &b), crate::ALL_BANDS);
 }

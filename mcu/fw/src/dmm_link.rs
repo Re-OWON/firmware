@@ -320,11 +320,6 @@ impl DmmLink {
             match self.plan.steps()[self.step] {
                 Step::Power(on) => self.set_power(on, fpga),
                 Step::Pattern(n) => self.pattern(n, gpiob, gpiod, fpga),
-                Step::Key(k) => {
-                    if !self.tx(k as u8) {
-                        break;
-                    }
-                }
                 Step::Tx(b) => {
                     if !self.tx(b) {
                         break;

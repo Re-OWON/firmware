@@ -23,13 +23,12 @@ fn dmm_ready(i: &Remote) -> Result<(), Error> {
 /// The last frame (queries): DMM mode with a frame, else -221 / -241.
 fn dmm_reading(i: &Remote) -> Result<Reading, Error> {
     dmm_ready(i)?;
-    i.dmm.last.ok_or(Error::HARDWARE_MISSING)
+    i.dmm.last().ok_or(Error::HARDWARE_MISSING)
 }
 
 /// Chip steps for the fw (an empty plan = nothing to press); an SCPI set ends a range goal like a key does.
 fn dmm_run(i: &mut Remote, p: Plan) {
-    i.dmm.range_goal = None;
-    i.dmm.note = "";
+    i.dmm.key_pressed();
     if !p.steps().is_empty() {
         i.dmm.queue(p);
     }
@@ -120,13 +119,13 @@ fn dmm_conf_group_query(
 
 /// REL as the chip will show it: the asked state until a frame shows it (`DmmAsk::state`).
 fn rel_state(i: &mut Remote) -> bool {
-    let (frames, shown) = (i.dmm.frames, i.dmm.rel_active());
+    let (frames, shown) = (i.dmm.frames(), i.dmm.rel_active());
     DmmAsk::state(&mut i.dmm_ask.rel, frames, shown)
 }
 
 /// AUTO range as the chip will show it (see `rel_state`).
 fn auto_state(i: &mut Remote, r: &Reading) -> bool {
-    let frames = i.dmm.frames;
+    let frames = i.dmm.frames();
     DmmAsk::state(&mut i.dmm_ask.auto, frames, r.auto)
 }
 
@@ -136,9 +135,9 @@ fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let r = dmm_reading(i)?;
     // a REL key press toggles: pressed only when the state the chip will show differs from the asked one
     if rel_state(i) != on {
-        let p = ::dmm::rel_plan(r.state(), i.dmm.hold).ok_or(Error::SETTINGS_CONFLICT)?;
+        let p = ::dmm::rel_plan(r.state(), i.dmm.hold()).ok_or(Error::SETTINGS_CONFLICT)?;
         dmm_run(i, p);
-        i.dmm_ask.rel = Some((on, i.dmm.frames));
+        i.dmm_ask.rel = Some((on, i.dmm.frames()));
     }
     Ok(())
 }
@@ -156,12 +155,12 @@ fn dmm_auto_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let r = dmm_reading(i)?;
     if on {
         dmm_run(i, ::dmm::auto_plan());
-        i.dmm_ask.auto = Some((true, i.dmm.frames));
+        i.dmm_ask.auto = Some((true, i.dmm.frames()));
     } else if auto_state(i, &r) {
         // one RANGE press leaves auto range: pressed only while the chip will still show auto
         let p = ::dmm::range_plan(r.state()).ok_or(Error::SETTINGS_CONFLICT)?;
         dmm_run(i, p);
-        i.dmm_ask.auto = Some((false, i.dmm.frames));
+        i.dmm_ask.auto = Some((false, i.dmm.frames()));
     }
     Ok(())
 }
@@ -233,7 +232,7 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let (target, index) = match RANGE_SET[k].1 {
         RangeAsk::Auto => {
             dmm_run(i, ::dmm::auto_plan());
-            i.dmm_ask.auto = Some((true, i.dmm.frames));
+            i.dmm_ask.auto = Some((true, i.dmm.frames()));
             return Ok(());
         }
         RangeAsk::Input { group, low, index } => {
@@ -255,11 +254,11 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         return Ok(());
     }
     dmm_run(i, p);
-    i.dmm.range_goal = index.map(|index| RangeGoal {
+    i.dmm.set_range_goal(index.map(|index| RangeGoal {
         index,
         presses: GOAL_PRESSES,
         wait: if switched { SWITCH_SETTLE_FRAMES } else { 0 },
-    });
+    }));
     Ok(())
 }
 
@@ -269,7 +268,7 @@ fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     call.params.done()?;
     let r = dmm_reading(i)?;
     let f = r.func.ok_or(Error::HARDWARE_MISSING)?;
-    let name = ::dmm::range_name(f, r.range_index(i.dmm.variant), i.dmm.variant);
+    let name = ::dmm::range_name(f, r.range_index(i.dmm.variant()), i.dmm.variant());
     if name.is_empty() {
         return Err(Error::SETTINGS_CONFLICT);
     }
@@ -301,7 +300,7 @@ fn dmm_hold_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;
-    on_off(out, i.dmm.hold)
+    on_off(out, i.dmm.hold())
 }
 
 /// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.9e37 without one (overload,
@@ -309,7 +308,7 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;
-    let shown = i.dmm.shown().filter(|r| !r.overload(i.dmm.variant));
+    let shown = i.dmm.shown().filter(|r| !r.overload(i.dmm.variant()));
     match shown.and_then(|r| Some((r, r.unit.exp10()?))) {
         Some((r, e)) => {
             let count = if r.negative { -i64::from(r.count) } else { i64::from(r.count) };

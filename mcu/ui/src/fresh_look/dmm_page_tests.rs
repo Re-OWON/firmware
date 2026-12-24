@@ -29,7 +29,7 @@ const VALUE_ROWS: (usize, usize) = (82, 128);
 fn fresh_value_in_xl_and_hold_chip() {
     let mut d = running();
     let _ = d.frame(&DCV);
-    d.hold = true;
+    d.set_hold(true);
     let f = img(&d);
     assert!(count(&f, (60, 248), VALUE_ROWS, Code::WHITE) > 300, "XL value pixels");
     assert_eq!(f.get(280, 36), RED, "HOLD chip");
@@ -92,7 +92,7 @@ fn fresh_reading_with_hold_keeps_chip_and_value() {
     let mut s = running();
     let _ = s.frame(&DCV);
     let _ = key(&mut s, Key::RunStop);
-    assert!(s.hold);
+    assert!(s.hold());
     let f = img(&s);
     assert_eq!(f.get(280, 36), RED, "HOLD chip");
     assert!(count(&f, (60, 248), VALUE_ROWS, Code::WHITE) > 300, "XL value");
@@ -122,7 +122,7 @@ fn invented_note_line() {
     let mut d = running();
     let _ = d.frame(&DCV);
     assert_eq!(count(&img(&d), (20, 310), (170, 186), RED), 0);
-    d.note = "REL: DC and resistance only, not held";
+    d.set_note(dmm::Note::RelRefused);
     assert!(count(&img(&d), (20, 310), (170, 186), RED) > 30, "note line at x 20, baseline 182");
 }
 
@@ -152,8 +152,8 @@ fn power_symbol_from_the_view() {
 fn band_draw_equals_full_draw() {
     let mut d = running();
     let _ = d.frame(&DCV);
-    d.hold = true;
-    d.note = "No range steps on this input";
+    d.set_hold(true);
+    d.set_note(dmm::Note::NoRangeSteps);
     let v = view(&d).with_power(PowerShown {
         external: true,
         battery_bars: 2,
@@ -265,14 +265,14 @@ fn slot_fit_list() {
     for s in [NO_READING, HOLD_NO_READING, METER_STARTING, METER_OFF, METER_FAILED] {
         sl.put(1, s, &|| "meter state".into());
     }
-    // The note line: the screen's own, the session's (Range not reached: dmm session.rs; DMM did not start: START_FAILED_NOTE),
+    // The note line: the screen's own, the session's (Range not reached: dmm session.rs; DMM did not start: `Note::StartFailed`),
     // the log notes (fw keys.rs `log_act` + the log writer's end notes, files log.rs `LogPass::End` / logger.rs `Log full`),
     // the scope-key notes (note.rs).
     let notes = [
         ("No range steps on this input", "screen"),
         ("REL: DC and resistance only, not held", "screen"),
         ("Range not reached", "session"),
-        (dmm::session::START_FAILED_NOTE, "session"),
+        (crate::dmm_screen::note_text(dmm::Note::StartFailed), "session"),
         ("Logging", "log"),
         ("Stopping", "log"),
         ("No log here", "log"),

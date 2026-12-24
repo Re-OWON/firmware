@@ -27,7 +27,7 @@ fn dmm_session_after(operands: &[String]) -> dmm::Session {
         let _ = ui::dmm_screen::key(&mut d, ui::menu::Key::RunStop);
     }
     if let Some(n) = note {
-        d.note = crate::leak(n);
+        d.set_note(dmm::Note::Text(crate::leak(n)));
     }
     d
 }

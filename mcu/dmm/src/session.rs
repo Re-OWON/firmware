@@ -33,38 +33,55 @@ pub enum Meter {
     /// Frames arrive but the latest one measures nothing (`Reading::measuring`, e.g. the start state
     /// 30 00 00 00 00 20 00): shown as text, never as a value.
     Streaming,
-    /// `Session::shown` holds a measuring reading (the latest one, or the held one).
-    Measuring,
+    /// The measuring reading on show (the latest one, or the held one: `Session::shown`).
+    Measuring(Reading),
 }
 
-/// Note of an entry without any frame in time.
-pub const START_FAILED_NOTE: &str = "DMM did not start";
+/// The one-line note of the DMM page (refused key, link error, log start / end). The texts are the
+/// ui's (`ui::dmm_screen::note_text`); the session only says which note it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// An entry without any frame in time (`Session::start_timeout`).
+    StartFailed,
+    /// A range goal that gave up (`Session::goal_step`).
+    RangeNotReached,
+    /// RANGE on an input without range steps.
+    NoRangeSteps,
+    /// REL on a function it does not serve, or while held.
+    RelRefused,
+    /// Down while the statistics are off.
+    StatsOff,
+    /// Run/Stop with nothing to hold.
+    NoReadingToHold,
+    /// The word of a log start / end (the file result's own word), or any other text a tool sets.
+    Text(&'static str),
+}
 
 /// DMM session state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Session {
-    pub link: Link,
+    link: Link,
     /// Last decoded frame (drives the plans: the chip's own function / input).
     pub last: Option<Reading>,
     /// Local display hold: the shown reading stays `shown` while set.
-    pub hold: bool,
+    hold: bool,
     shown: Option<Reading>,
     /// The latest frame that measured (the page without a value names its function, `Session::last_function`). Reset by
     /// `enter` only; `leave` keeps it. Not read by `state()`, the plans or the soft keys.
     last_measuring: Option<Reading>,
-    pub variant: Variant,
+    variant: Variant,
     /// One-line note (refused key, link error); cleared by the next key.
-    pub note: &'static str,
+    note: Option<Note>,
     /// Frames received since the start (link activity on the screen).
-    pub frames: u32,
+    frames: u32,
     /// `:DMM:RANGe <name>`: the manual range asked for, reached frame by frame (`goal_step`).
-    pub range_goal: Option<RangeGoal>,
+    range_goal: Option<RangeGoal>,
     /// The chip plan waiting for the link (a DMM key, an SCPI set, the automatic RANGE press): `queue`, `next_plan`.
     plan: Option<Plan>,
     /// The leave plan runs on the link (`leave_running`); the link closes when it is done (`close_due`).
     leaving: bool,
     /// Min / Max / Average of the measuring frames (`Stats`; off until the Return key).
-    pub stats: Stats,
+    stats: Stats,
     /// The function and range the user had set before the chip lost its power (`restart_after_reload`): applied by the
     /// first measuring frame of the new start.
     resume: Option<Resume>,
@@ -117,7 +134,7 @@ impl Session {
             shown: None,
             last_measuring: None,
             variant: Variant { count2400: false, cap_20mf: false },
-            note: "",
+            note: None,
             frames: 0,
             range_goal: None,
             plan: None,
@@ -140,13 +157,98 @@ impl Session {
 
     /// What the screen / `:DMM:MEAS?` show.
     pub fn meter(&self) -> Meter {
-        match self.link {
-            Link::Off => Meter::Off,
-            _ if self.shown.is_some() => Meter::Measuring,
+        match (self.link, self.shown) {
+            (Link::Off, _) => Meter::Off,
+            (_, Some(r)) => Meter::Measuring(r),
             _ if self.frames > 0 => Meter::Streaming,
-            Link::Failed => Meter::Failed,
-            Link::Starting | Link::Running => Meter::Starting,
+            (Link::Failed, _) => Meter::Failed,
+            (Link::Starting | Link::Running, _) => Meter::Starting,
         }
+    }
+
+    pub fn link(&self) -> Link {
+        self.link
+    }
+
+    /// The last decoded frame, measuring or not.
+    pub fn last(&self) -> Option<Reading> {
+        self.last
+    }
+
+    /// The local display hold is on.
+    pub fn hold(&self) -> bool {
+        self.hold
+    }
+
+    pub fn variant(&self) -> Variant {
+        self.variant
+    }
+
+    /// The link state set directly (a test of the screen, no frame needed).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_link(&mut self, link: Link) {
+        self.link = link;
+    }
+
+    /// Frames received, set directly.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_frames(&mut self, frames: u32) {
+        self.frames = frames;
+    }
+
+    /// The last frame set directly.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_last(&mut self, last: Option<Reading>) {
+        self.last = last;
+    }
+
+    /// The model's variant, from the unit's identity (`enter` keeps it).
+    pub fn set_variant(&mut self, variant: Variant) {
+        self.variant = variant;
+    }
+
+    /// The note line of the page (None = none).
+    pub fn note(&self) -> Option<Note> {
+        self.note
+    }
+
+    /// Show `note` on the note line.
+    pub fn set_note(&mut self, note: Note) {
+        self.note = Some(note);
+    }
+
+    /// Frames received since the entry.
+    pub fn frames(&self) -> u32 {
+        self.frames
+    }
+
+    /// The manual range an SCPI set asked for, while it is being reached.
+    pub fn range_goal(&self) -> Option<RangeGoal> {
+        self.range_goal
+    }
+
+    pub fn set_range_goal(&mut self, goal: Option<RangeGoal>) {
+        self.range_goal = goal;
+    }
+
+    pub fn stats(&self) -> &Stats {
+        &self.stats
+    }
+
+    /// Return key: Min / Max / Average on / off.
+    pub fn stats_toggle(&mut self) {
+        self.stats.toggle();
+    }
+
+    /// Down key: restart Min / Max / Average.
+    pub fn stats_reset(&mut self) {
+        self.stats.reset();
+    }
+
+    /// A DMM key or an SCPI set ends the note line and an SCPI range goal.
+    pub fn key_pressed(&mut self) {
+        self.note = None;
+        self.range_goal = None;
     }
 
     /// Chip function + input of the last frame.
@@ -263,7 +365,7 @@ impl Session {
     pub fn start_timeout(&mut self) {
         if self.link == Link::Starting {
             self.link = Link::Failed;
-            self.note = START_FAILED_NOTE;
+            self.note = Some(Note::StartFailed);
         }
     }
 
@@ -276,8 +378,8 @@ impl Session {
         if self.link != Link::Off {
             self.link = Link::Running;
         }
-        if self.note == START_FAILED_NOTE {
-            self.note = "";
+        if self.note == Some(Note::StartFailed) {
+            self.note = None;
         }
         self.last = Some(r);
         if r.measuring() {
@@ -318,7 +420,7 @@ impl Session {
             }
             None => {
                 self.range_goal = None;
-                self.note = "Range not reached";
+                self.note = Some(Note::RangeNotReached);
             }
         }
         plan
@@ -344,3 +446,7 @@ impl Session {
         (self.last?.input == m.input).then_some(m)
     }
 }
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;

@@ -178,7 +178,7 @@ impl Drawn {
             gen: *v.gen,
             gen_ui: *v.gen_ui,
             dmm_ui: v.dmm_ui.without_stats(),
-            dmm_stats: dmm_stats_key(&v.dmm_ui.stats),
+            dmm_stats: dmm_stats_key(v.dmm_ui.stats()),
             counter: super::counter_on(user).then_some(v.counter_freq),
             mask: v.mask,
             meas: (v.meas_values.0 == src).then(|| meas_key(&v.meas_values.1)),

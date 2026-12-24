@@ -613,7 +613,7 @@ pub(crate) fn log_mode(source: files::logger::LogSource) -> Mode {
 /// The note of a log start / end: the DMM note line in DMM mode, else the note of the menu item `act`.
 pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: &'static str) {
     if dmm {
-        ui.dmm_ui.note = note;
+        ui.dmm_ui.set_note(dmm::Note::Text(note));
     } else {
         ui.menu.set_note(act, note);
     }

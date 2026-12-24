@@ -28,10 +28,10 @@ fn identify_and_model_one_source() {
     assert_eq!(b.run(":MODel?"), MODEL);
     assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,newmcu-v1"));
     assert_eq!(b.run(":SYSTem:VERSion?"), "1999.0");
-    assert_eq!(b.i.dmm.variant, ::dmm::Variant::from_model(MODEL));
-    assert_eq!(dmm_session().variant, ::dmm::Variant::from_model(MODEL));
+    assert_eq!(b.i.dmm.variant(), ::dmm::Variant::from_model(MODEL));
+    assert_eq!(dmm_session().variant(), ::dmm::Variant::from_model(MODEL));
     // HDS307S: no behaviour change (neither 2400-count nor 20 mF).
-    assert_eq!(b.i.dmm.variant, ::dmm::Variant::default());
+    assert_eq!(b.i.dmm.variant(), ::dmm::Variant::default());
     b.no_error();
 }
 
@@ -693,9 +693,9 @@ fn reading(
 fn dmm_bench(r: dmm::Reading) -> Bench {
     let mut b = Bench::new();
     b.app.mode = Mode::Dmm;
-    b.i.dmm.link = dmm::Link::Running;
-    b.i.dmm.frames = 1; // chip_up() = a frame since the entry (start fix)
-    b.i.dmm.last = Some(r);
+    b.i.dmm.set_link(dmm::Link::Running);
+    b.i.dmm.set_frames(1); // chip_up() = a frame since the entry (start fix)
+    b.i.dmm.set_last(Some(r));
     b.i.dmm.set_hold(false);
     b
 }
@@ -741,7 +741,7 @@ fn dmm_function_sets_queue_the_chip_keys() {
     assert_eq!(b.take_changes(), change::DMM);
     b.i.dmm.drop_plan();
     b.run(":DMM:CONF:VOLT AC");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Select)]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Select.step()]);
     b.i.dmm.drop_plan();
     b.run(":DMM:CONF:VOLT DC");
     assert!(b.i.dmm.queued().is_none(), "already DCV: nothing to press");
@@ -752,7 +752,7 @@ fn dmm_function_sets_queue_the_chip_keys() {
     assert!(b.i.dmm.queued().is_none(), "already DCV: nothing to press");
     b.no_error();
     b.run(":DMM:CONFigure:VOLTage AC");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Select)]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Select.step()]);
     b.i.dmm.drop_plan();
     b.no_error();
 }
@@ -766,28 +766,31 @@ fn dmm_range_is_a_goal_reached_frame_by_frame() {
     let mut b = dmm_bench(dcv);
     b.run(":DMM:RANGe 200mV");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(Pattern::MilliV));
-    assert!(b.i.dmm.range_goal.is_none());
+    assert!(b.i.dmm.range_goal().is_none());
     b.i.dmm.drop_plan();
     b.run(":DMM:RANG 20V");
     assert!(b.i.dmm.queued().is_none());
-    let g = b.i.dmm.range_goal.unwrap();
+    let g = b.i.dmm.range_goal().unwrap();
     assert_eq!((g.index, g.wait), (2, 0));
     let press = b.i.dmm.goal_step(&dcv).unwrap();
-    assert_eq!(press.steps(), &[Step::Key(ChipKey::Range)]);
+    assert_eq!(press.steps(), &[ChipKey::Range.step()]);
     assert!(
         b.i.dmm.goal_step(&dcv).is_none() && b.i.dmm.goal_step(&dcv).is_none(),
         "settle frames"
     );
     let at20 = reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false);
     assert!(b.i.dmm.goal_step(&at20).is_none());
-    assert!(b.i.dmm.range_goal.is_none(), "reached");
+    assert!(b.i.dmm.range_goal().is_none(), "reached");
     // a goal that never arrives gives up with a note
     b.run(":DMM:RANG 1000V");
     let mut presses = 0;
     for _ in 0..100 {
         presses += u32::from(b.i.dmm.goal_step(&dcv).is_some());
     }
-    assert_eq!((presses, b.i.dmm.range_goal, b.i.dmm.note), (10, None, "Range not reached"));
+    assert_eq!(
+        (presses, b.i.dmm.range_goal(), b.i.dmm.note()),
+        (10, None, Some(dmm::Note::RangeNotReached))
+    );
     b.run(":DMM:RANG 200");
     assert!(b.err().starts_with("-224"), "no short form match");
     b.run(":DMM:RANG 2");
@@ -797,13 +800,13 @@ fn dmm_range_is_a_goal_reached_frame_by_frame() {
 /// AUTo and REL are chip key presses; HOLD freezes the reading MEAS? answers.
 #[test]
 fn dmm_auto_rel_hold_keys_and_the_held_reading() {
-    use dmm::{ChipKey, Func, Input, Step, Unit};
+    use dmm::{ChipKey, Func, Input, Unit};
     let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
     let mut b = dmm_bench(dcv);
     b.run(":DMM:AUTo ON");
-    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Key(ChipKey::Auto));
+    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], ChipKey::Auto.step());
     b.run(":DMM:REL ON");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Rel)]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
     b.run(":DMM:HOLD ON");
     b.i.dmm.last = Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false));
     assert_eq!(b.run(":DMM:HOLD?;:DMM:MEAS?"), "ON;1.2340e+00", "held = the frozen reading");
@@ -2416,25 +2419,27 @@ fn reset_restores_decode_options() {
 /// without the flag) and a new DMM start end the ask.
 #[test]
 fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
-    use dmm::{ChipKey, Func, Input, Step, Unit};
+    use dmm::{ChipKey, Func, Input, Unit};
     let mut b = dmm_bench(reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false));
     b.run(":DMM:REL ON;REL ON");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Rel)], "one press");
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()], "one press");
     assert_eq!(b.run(":DMM:REL?"), "ON", "asked, no frame yet");
     b.i.dmm.drop_plan();
     b.run(":DMM:REL ON"); // a later message, still no frame
     assert!(b.i.dmm.queued().is_none(), "no second press");
     b.no_error();
     // the frame shows REL: the flag is the state again; OFF presses once
-    b.i.dmm.last.as_mut().unwrap().rel = true;
-    b.i.dmm.frames += 1;
+    let mut last = b.i.dmm.last().unwrap();
+    last.rel = true;
+    b.i.dmm.set_last(Some(last));
+    b.i.dmm.set_frames(b.i.dmm.frames() + 1);
     assert_eq!(b.run(":DMM:REL?"), "ON");
     b.run(":DMM:REL OFF;REL OFF;REL?");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Rel)]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
     b.i.dmm.drop_plan();
     // the chip refused: frames pass with the old flag, the ask expires and the next set presses again
     for _ in 0..4 {
-        b.i.dmm.frames += 1;
+        b.i.dmm.set_frames(b.i.dmm.frames() + 1);
     }
     assert_eq!(b.run(":DMM:REL?"), "ON");
     b.run(":DMM:REL OFF");
@@ -2444,15 +2449,15 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     // AUTo OFF steps the range once; the second OFF waits for the frame
     let mut b = dmm_bench(reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, true));
     b.run(":DMM:AUTo OFF;AUTo OFF;AUTo?");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Range)]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Range.step()]);
     assert_eq!(b.run(":DMM:AUTo?"), "OFF");
     b.i.dmm.drop_plan();
     b.run(":DMM:AUTo OFF");
     assert!(b.i.dmm.queued().is_none());
     b.i.dmm.last.as_mut().unwrap().auto = false;
-    b.i.dmm.frames += 1;
+    b.i.dmm.set_frames(b.i.dmm.frames() + 1);
     b.run(":DMM:AUTo ON");
-    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Key(ChipKey::Auto));
+    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], ChipKey::Auto.step());
     assert_eq!(b.run(":DMM:AUTo?"), "ON");
     b.no_error();
 }
@@ -2479,7 +2484,7 @@ fn dmm_range_query_is_ascii_and_round_trips() {
                 let mut r = reading(func, input, range, Unit::V, 1234, 3, false);
                 r.code = code;
                 let mut b = dmm_bench(r);
-                b.i.dmm.variant = Variant { count2400, cap_20mf: true };
+                b.i.dmm.set_variant(Variant { count2400, cap_20mf: true });
                 let word = b.run(":DMM:RANG?");
                 b.no_error();
                 assert!(
@@ -2491,8 +2496,8 @@ fn dmm_range_query_is_ascii_and_round_trips() {
                 }
                 b.run(&format!(":DMM:RANG {word}"));
                 b.no_error();
-                if let Some(g) = b.i.dmm.range_goal {
-                    assert_eq!(g.index, r.range_index(b.i.dmm.variant), "{word}");
+                if let Some(g) = b.i.dmm.range_goal() {
+                    assert_eq!(g.index, r.range_index(b.i.dmm.variant()), "{word}");
                 }
             }
         }

@@ -10,7 +10,7 @@ use crate::menu::Key;
 use crate::text::Text24;
 use core::fmt::Write;
 pub use dmm::text::{range_text, unit_text, value_text};
-use dmm::{Func, Group, Input, Meter, Plan, Reading, Session, Variant};
+use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session, Variant};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
 #[path = "fresh_look/dmm_page.rs"]
@@ -39,8 +39,7 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
             DmmEvent::Ignored
         };
     }
-    d.note = "";
-    d.range_goal = None; // a key ends an SCPI range goal
+    d.key_pressed(); // clears the note line and ends an SCPI range goal
     let cur = d.state();
     let fkey = match key {
         Key::F1 => Some(1),
@@ -58,31 +57,29 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
         };
     }
     match key {
-        Key::Measure => run_or(d, dmm::range_plan(cur), "No range steps on this input"),
+        Key::Measure => run_or(d, dmm::range_plan(cur), Note::NoRangeSteps),
         Key::Auto => DmmEvent::Run(dmm::auto_plan()),
-        Key::Trigger => {
-            run_or(d, dmm::rel_plan(cur, d.hold), "REL: DC and resistance only, not held")
-        }
+        Key::Trigger => run_or(d, dmm::rel_plan(cur, d.hold()), Note::RelRefused),
         Key::Return => {
-            d.stats.toggle();
+            d.stats_toggle();
             DmmEvent::Redraw
         }
         Key::Down => {
-            if d.stats.on {
-                d.stats.reset();
+            if d.stats().on {
+                d.stats_reset();
             } else {
-                d.note = "Min/Max/Avg is off (Return)"; // our own wording
+                d.set_note(Note::StatsOff);
             }
             DmmEvent::Redraw
         }
         Key::RunStop => {
             // a hold with nothing held has no use: refuse it (releasing a hold is always allowed)
-            if !d.hold && d.shown().is_none() {
-                d.note = "No reading to hold"; // our own wording
+            if !d.hold() && d.shown().is_none() {
+                d.set_note(Note::NoReadingToHold);
                 return DmmEvent::Redraw;
             }
             // the hold is local (no chip key: byte 1 only toggles frame bit b7.5)
-            d.set_hold(!d.hold);
+            d.set_hold(!d.hold());
             DmmEvent::Redraw
         }
         // scope keys: the fw shows the note line text
@@ -91,13 +88,26 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
     }
 }
 
-fn run_or(d: &mut Session, p: Option<Plan>, note: &'static str) -> DmmEvent {
+fn run_or(d: &mut Session, p: Option<Plan>, note: Note) -> DmmEvent {
     match p {
         Some(p) => DmmEvent::Run(p),
         None => {
-            d.note = note;
+            d.set_note(note);
             DmmEvent::Redraw
         }
+    }
+}
+
+/// The text of a note line (our own wording; the start failure is the meter state text too).
+pub fn note_text(note: Note) -> &'static str {
+    match note {
+        Note::StartFailed => page::METER_FAILED,
+        Note::RangeNotReached => "Range not reached",
+        Note::NoRangeSteps => "No range steps on this input",
+        Note::RelRefused => "REL: DC and resistance only, not held",
+        Note::StatsOff => "Min/Max/Avg is off (Return)",
+        Note::NoReadingToHold => "No reading to hold",
+        Note::Text(t) => t,
     }
 }
 
@@ -137,7 +147,7 @@ pub struct DmmView {
     /// Min / Max / Average as `Stats::values` (None = the statistics are off, Some(None) = no reading yet): the view keeps the
     /// values only (the whole `Stats` would grow every screen frame of the firmware).
     stats: Option<Option<(i32, i32, i32)>>,
-    note: &'static str,
+    note: Option<Note>,
     boxes: [(&'static str, &'static str, bool); 4],
     /// The top bar's power symbol .
     power: PowerShown,
@@ -156,11 +166,11 @@ pub fn view(d: &Session) -> DmmView {
         meter: d.meter(),
         reading: d.shown(),
         last_function: d.last_function(),
-        variant: d.variant,
-        hold: d.hold,
+        variant: d.variant(),
+        hold: d.hold(),
         rel: d.rel_active(),
-        stats: d.stats.on.then(|| d.stats.values()),
-        note: d.note,
+        stats: d.stats().on.then(|| d.stats().values()),
+        note: d.note(),
         boxes: soft_key_labels(d),
         power: PowerShown::default(),
     }

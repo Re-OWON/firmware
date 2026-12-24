@@ -356,7 +356,7 @@ fn dmm_cases() -> Vec<Case> {
     fn running() -> Session {
         let mut d = Session::new();
         let _ = d.enter();
-        d.link = Link::Running;
+        d.set_link(Link::Running);
         d
     }
     fn case(name: &str, d: Session) -> Case {
@@ -379,10 +379,10 @@ fn dmm_cases() -> Vec<Case> {
     out.push(case("started, no reading", frame([0x30, 0, 0, 0, 0, 0x20, 0])));
     out.push(case("DC V", frame(dcv)));
     let mut d = frame(dcv);
-    d.hold = true;
+    d.set_hold(true);
     out.push(case("DC V hold", d));
     let mut d = frame(dcv);
-    d.note = "No range steps on this input";
+    d.set_note(dmm::Note::NoRangeSteps);
     out.push(case("DC V note", d));
     let mut d = frame(dcv);
     let _ = crate::dmm_screen::key(&mut d, Key::Return);

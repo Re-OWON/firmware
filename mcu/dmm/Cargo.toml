@@ -5,6 +5,10 @@ edition.workspace = true
 publish = false
 description = "DMM model of the HDS307S app: frame reader + decode, mode/range plans for the DMM chip, range names, overload. no_std. Host tests: cargo test -p dmm --target x86_64-unknown-linux-gnu"
 
+[features]
+# Setters of the session's private state for the tests of other crates, never for the firmware.
+test-support = []
+
 [dependencies]
 scope-core = { path = "../scope-core" }
 
