@@ -1,8 +1,8 @@
 //! LPF (M8): Op::Lpf1 / Op::Lpf2 low-pass one channel of the shown record instead of combining two: a single-pole IIR
 //! y += (x - y) / 2^k on the ground-referenced lane value (10 fraction bits in an i32, primed with the first sample it
 //! sees), k = `CUTOFF_SHIFTS[cutoff]`; the cutoff -3 dB point is `CUTOFF_OPTIONS` of the sample rate
-//! (exact for alpha = 2^-k: cos w = 1 - alpha^2 / (2 (1 - alpha))). State = one i32 per PEAK bound in `PairStream`
-//! (12 B, no buffer); the unit is the filtered channel's V/div. The stream must run in record order (it does:
+//! (exact for alpha = 2^-k: cos w = 1 - alpha^2 / (2 (1 - alpha))). State = one `Option<i32>` per PEAK bound
+//! in `Lpf` (`LpfState`, 16 B; a Sample record uses the lower one; no buffer); the unit is the filtered channel's V/div. The stream must run in record order (it does:
 //! `PairStream` lives over a whole record pass); a restart of the stream restarts the filter.
 //! Start transient (`display_read`, pre-roll): the filter does start from its priming, so the display take reads
 //! min(4 << k, samples before the window) samples early; they are filtered, not drawn, and the transient has decayed to
@@ -194,15 +194,20 @@ pub struct PairStream {
     peak: bool,
     stage: [i8; STAGE_POPS],
     n: usize,
-    /// LPF: the filter of the source lane, one step per pop (a PEAK record's (max, min) pops alike).
+    /// LPF: the filter of the source lane, one step per pop of a Sample record, one per bound of every pair of a PEAK one.
     lpf: Option<Lpf>,
 }
 
-/// The LPF of `Op::Lpf1` / `Op::Lpf2` over one record pass in record order: one step per record index, on the source
-/// lane's ground-referenced value (the display read, the measure / FFT takes and the INTERP source samples).
+/// The filter state of one record pass: one `lpf_step` accumulator per PEAK bound ([0] = the lower bound, [1] = the
+/// upper). A Sample record keeps its one state in [0]; [None; 2] = no index filtered yet (or no LPF op).
+pub type LpfState = [Option<i32>; 2];
+
+/// The LPF of `Op::Lpf1` / `Op::Lpf2` over one record pass in record order: one step per record index of a Sample
+/// record (`step`), one step per bound of every pair of a Peak-detect record (`step_pair`), on the source lane's
+/// ground-referenced value (the display read, the measure / FFT takes and the INTERP source samples).
 #[derive(Clone, Copy, Debug)]
 pub struct Lpf {
-    acc: Option<i32>,
+    acc: LpfState,
     shift: u32,
     pos: i32,
     lane: usize,
@@ -211,14 +216,24 @@ pub struct Lpf {
 impl Lpf {
     /// The filter of `math`; None for the two-lane ops.
     pub fn of(math: &Math) -> Option<Lpf> {
-        math.lpf_lane().map(|lane| Lpf { acc: None, shift: math.shift as u32, pos: math.pos[lane], lane })
+        math.lpf_lane().map(|lane| Lpf { acc: [None; 2], shift: math.shift as u32, pos: math.pos[lane], lane })
     }
 
     /// One record index (the raw codes of lane A and B): the filtered value of the source lane (ground referenced).
     #[inline(always)]
     pub fn step(&mut self, ca: i8, cb: i8) -> i32 {
         let x = if self.lane == 0 { ca } else { cb } as i32 - self.pos;
-        lpf_step(&mut self.acc, x, self.shift)
+        lpf_step(&mut self.acc[0], x, self.shift)
+    }
+
+    /// One PEAK pair (the pops (max, min) in either order of lane A and of lane B): the filtered (lo, hi) of the source
+    /// lane's pair, each bound through its own state (the other kernels' `bounds` order). lo <= hi stays: the step is
+    /// monotone in x and both states start from the first pair's bounds.
+    #[inline(always)]
+    pub fn step_pair(&mut self, pa: [i8; 2], pb: [i8; 2]) -> (i32, i32) {
+        let p = if self.lane == 0 { pa } else { pb };
+        let (lo, hi) = (p[0].min(p[1]) as i32 - self.pos, p[0].max(p[1]) as i32 - self.pos);
+        (lpf_step(&mut self.acc[0], lo, self.shift), lpf_step(&mut self.acc[1], hi, self.shift))
     }
 
     /// The source lane's ground code: filtered value + pos = a raw code (in the lane's i8 code span: the filter output
@@ -236,7 +251,7 @@ impl PairStream {
 
     /// `new` continued at filter state `acc` (`filter_state` of the stream that combined the earlier indices of the
     /// same pass): a Math display read drawn over several plan steps (fpgamap spans::display_math_at).
-    pub fn resume(math: Math, peak: bool, acc: Option<i32>) -> PairStream {
+    pub fn resume(math: Math, peak: bool, acc: LpfState) -> PairStream {
         let mut p = PairStream::new(math, peak);
         if let Some(f) = p.lpf.as_mut() {
             f.acc = acc;
@@ -244,10 +259,11 @@ impl PairStream {
         p
     }
 
-    /// The LPF state after the indices combined so far (None: no LPF op, or no index yet); no staged chunk is kept.
-    pub fn filter_state(&self) -> Option<i32> {
+    /// The LPF state (both PEAK bounds) after the indices combined so far ([None; 2]: no LPF op, or no index yet); no
+    /// staged chunk is kept.
+    pub fn filter_state(&self) -> LpfState {
         debug_assert_eq!(self.n, 0, "a staged lane A chunk is not combined");
-        self.lpf.and_then(|f| f.acc)
+        self.lpf.map_or([None; 2], |f| f.acc)
     }
 
     pub fn math(&self) -> &Math {
@@ -278,8 +294,15 @@ impl PairStream {
         let (a, b, out) = (&self.stage[..n], &pops[..n], &mut out[..n]);
         let m = &self.math;
         if let Some(f) = self.lpf.as_mut() {
-            for i in 0..n {
-                out[i] = f.step(a[i], code(b[i])) as i16;
+            if self.peak {
+                for ((o, pa), pb) in out.chunks_exact_mut(2).zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
+                    let (lo, hi) = f.step_pair([pa[0], pa[1]], [code(pb[0]), code(pb[1])]);
+                    (o[0], o[1]) = (lo as i16, hi as i16);
+                }
+            } else {
+                for i in 0..n {
+                    out[i] = f.step(a[i], code(b[i])) as i16;
+                }
             }
             self.n = 0;
             return n;
@@ -866,6 +889,99 @@ mod tests {
     fn lpf_reference(x: &[i32], k: u32) -> Vec<f64> {
         let mut y = x[0] as f64;
         x.iter().map(|&v| { y += (v as f64 - y) / (1u32 << k) as f64; y }).collect()
+    }
+
+    /// LPF-PEAK-BOUND: a Peak-detect record's pops are (max, min) pairs in either order; each bound has its own filter
+    /// state (header), the output pair is (lo, hi) like the other kernels (`bounds`). Reference: the Sample-record
+    /// filter (`lpf_step`, one state) run over the lo sequence and over the hi sequence alone.
+    #[test]
+    fn lpf_peak_pairs_filter_each_bound_with_its_own_state() {
+        let mut seed = 0x1234_5678u32;
+        let mut rnd = |m: i32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as i32 % m
+        };
+        for op in [Op::Lpf1, Op::Lpf2] {
+            for cutoff in 0..CUTOFF_SHIFTS.len() as u8 {
+                let m = lpf_math(op, cutoff);
+                let pos = m.pos[if op == Op::Lpf1 { 0 } else { 1 }];
+                // pairs: a swinging envelope, the pop order of a pair alternates (max, min) / (min, max)
+                let pairs: Vec<(i8, i8)> = (0..300)
+                    .map(|i| {
+                        let c = if (i / 40) % 2 == 0 { -40 } else { 50 };
+                        let (lo, hi) = (c + rnd(20) - 30, c + rnd(20) + 5);
+                        if i % 3 == 0 { (hi as i8, lo as i8) } else { (lo as i8, hi as i8) }
+                    })
+                    .collect();
+                let other: Vec<(i8, i8)> = pairs.iter().map(|_| (rnd(60) as i8, rnd(60) as i8 - 60)).collect();
+                let (pa, pb) = if op == Op::Lpf1 { (&pairs, &other) } else { (&other, &pairs) };
+                let (mut lo_acc, mut hi_acc) = (None, None);
+                let want: Vec<i16> = pairs
+                    .iter()
+                    .flat_map(|&(x, y)| {
+                        let (lo, hi) = (x.min(y) as i32 - pos, x.max(y) as i32 - pos);
+                        [lpf_step(&mut lo_acc, lo, m.shift as u32) as i16, lpf_step(&mut hi_acc, hi, m.shift as u32) as i16]
+                    })
+                    .collect();
+                let flat = |v: &[(i8, i8)]| v.iter().flat_map(|&(x, y)| [x, y]).collect::<Vec<i8>>();
+                for chunk in [2, 8, 62] {
+                    assert_eq!(run_lpf(m, &flat(pa), &flat(pb), chunk, true), want, "{op:?} cutoff {cutoff} chunk {chunk}");
+                }
+                assert!(want.chunks(2).all(|p| p[0] <= p[1]), "lo <= hi");
+                // the state after the first half resumes the second: both bounds carried
+                let (a, b) = (flat(pa), flat(pb));
+                let half = 2 * (pairs.len() / 2);
+                let mut first = PairStream::new(m, true);
+                let run = |ps: &mut PairStream, a: &[i8], b: &[i8]| {
+                    let mut out = Vec::new();
+                    for (ca, cb) in a.chunks(62).zip(b.chunks(62)) {
+                        let (xa, xb): (Vec<u16>, Vec<u16>) = (ca.iter().map(|&c| c as u8 as u16).collect(), cb.iter().map(|&c| c as u8 as u16).collect());
+                        let mut o = vec![0i16; ca.len()];
+                        ps.lane_a(&xa);
+                        let n = ps.lane_b(&xb, &mut o);
+                        out.extend_from_slice(&o[..n]);
+                    }
+                    out
+                };
+                let head = run(&mut first, &a[..half], &b[..half]);
+                let mut rest = PairStream::resume(m, true, first.filter_state());
+                let tail = run(&mut rest, &a[half..], &b[half..]);
+                assert_eq!([head, tail].concat(), want, "{op:?} cutoff {cutoff} resumed");
+            }
+        }
+    }
+
+    /// A Sample record keeps the one state per sample (the filter of `lpf_step` over the lane, as before).
+    #[test]
+    fn lpf_sample_record_is_one_state_per_sample() {
+        let x: Vec<i8> = (0..500).map(|i| ((i * 37 % 201) - 100) as i8).collect();
+        for cutoff in 0..CUTOFF_SHIFTS.len() as u8 {
+            let m = lpf_math(Op::Lpf1, cutoff);
+            let mut acc = None;
+            let want: Vec<i16> = x.iter().map(|&v| lpf_step(&mut acc, v as i32 - m.pos[0], m.shift as u32) as i16).collect();
+            for chunk in [1, 7, 64] {
+                assert_eq!(run_lpf(m, &x, &x, chunk, false), want, "cutoff {cutoff} chunk {chunk}");
+            }
+            let mut ps = PairStream::new(m, false);
+            let pops: Vec<u16> = x.iter().map(|&c| c as u8 as u16).collect();
+            ps.lane_a(&pops[..64]);
+            ps.lane_b(&pops[..64], &mut [0i16; 64]);
+            assert_eq!(ps.filter_state(), [acc_after(&x[..64], m), None], "the Sample state is bound 0 only");
+        }
+    }
+
+    /// The header's state size: two `Option<i32>` (16 B).
+    #[test]
+    fn lpf_state_size() {
+        assert_eq!(core::mem::size_of::<LpfState>(), 16);
+    }
+
+    fn acc_after(x: &[i8], m: Math) -> Option<i32> {
+        let mut acc = None;
+        for &v in x {
+            lpf_step(&mut acc, v as i32 - m.pos[0], m.shift as u32);
+        }
+        acc
     }
 
     #[test]

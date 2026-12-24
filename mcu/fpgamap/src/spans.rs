@@ -476,7 +476,7 @@ pub fn display_math_at<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Sp
 pub struct MathResume {
     /// CH1, CH2, the Math trace.
     pos: [ColumnPos; 3],
-    acc: Option<i32>,
+    acc: scope_core::chan_math::LpfState,
     /// The read's next index (the `first` of the next piece).
     next: u16,
 }
@@ -592,7 +592,7 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
     match win.interp_source() {
         None => {
             let peak = matches!(read.mode, Mode::Zip(_));
-            let mut ps = PairStream::resume(math, peak, st.and_then(|r| r.acc));
+            let mut ps = PairStream::resume(math, peak, st.map_or([None; 2], |r| r.acc));
             let mut m = [0i16; MATH_CHUNK];
             // the read's index of the next popped pair (the first `lead` only combined)
             let mut at_pop = first as usize;
