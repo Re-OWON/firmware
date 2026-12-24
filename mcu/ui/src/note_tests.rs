@@ -120,7 +120,7 @@ fn tone_ink(tone: Tone) -> Code {
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 45] = [
+    let table: [(&str, Put, Tone, Option<u32>); 44] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -204,12 +204,6 @@ fn tone_table_every_put_site() {
         (
             "Did not converge",
             |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::NoConverge))),
-            Tone::Error,
-            UNTIL_KEY,
-        ),
-        (
-            "Done - not saved, lost at power-off",
-            |n| assert!(n.selfcal_result(0, SelfCalNote::Unsaved)),
             Tone::Error,
             UNTIL_KEY,
         ),
@@ -514,6 +508,15 @@ fn selfcal_done() {
     assert!(n.selfcal_result(0, SelfCalNote::Done));
     check(&n, "Done", Tone::Info);
     assert_eq!(n.tag(), "Done");
+}
+
+#[test]
+fn selfcal_not_saved() {
+    let mut n = Note::new();
+    assert!(n.selfcal_result(0, SelfCalNote::Unsaved));
+    check(&n, "Done - not saved, lost at power-off", Tone::Error);
+    assert_eq!(n.tag(), "Unsaved");
+    assert!(!n.expire(1_000_000), "stays until the next key");
 }
 
 #[test]
