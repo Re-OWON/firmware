@@ -492,8 +492,9 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
                 let w = t[1].as_bytes();
                 let (ch, end) = ((w[4] - b'1') as usize, if &t[1][5..] == "LO" { 0 } else { 1 });
                 assert_eq!(t.len(), 18, "{line}");
-                for r in 0..16 {
-                    corr[ch][r][end] = t[2 + r].parse().unwrap();
+                // the dump lists 16 ranges, the table holds RANGE_MIN..=RANGE_MAX
+                for (k, cell) in corr[ch].iter_mut().enumerate() {
+                    cell[end] = t[2 + usize::from(scope_core::fe::RANGE_MIN) + k].parse().unwrap();
                 }
             }
             Some("ROW") => {
