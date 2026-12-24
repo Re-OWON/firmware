@@ -13,9 +13,11 @@
 //! words +-1.0 round nothing.
 //!
 //! The same rounding acts on every trace shown: the gain words near 0.94 change the fundamental of each half by up to
-//! about 0.2 %, by an amount that depends on level and offset. A ratio read from recorded codes therefore differs from
-//! the ratio at the pads measured here by up to 0.35 % (calculated: 1.0212 | 1.0200 from pages, 1.018 | 1.020 at the pads).
-//! HYPOTHESIS until a unit run of `SCAL GAIN` shows it.
+//! about 0.2 %, by an amount that depends on level and offset. The shown codes of a perfectly matched pair therefore
+//! differ by up to 0.4 % in fitted amplitude (calculated), and a ratio read from them is not the ratio at the pads.
+//! At the pads, fitted from records of one unit (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz 1.014 | 1.016, 1 MHz
+//! 1.018 | 1.021, 3.003 MHz 1.025 | 1.025. One gain word matches one frequency.
+//! HYPOTHESIS until a unit run: `SCAL GAIN` reads 1.018 | 1.020.
 
 use crate::fe::HalfMatch;
 use crate::measure::Update;
