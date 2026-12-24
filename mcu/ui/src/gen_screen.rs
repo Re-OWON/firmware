@@ -349,7 +349,7 @@ impl GenUi {
     }
 
     /// Up on the Amplitude field refused by the limit by the last key: (largest amplitude in mV, the load in Ohm; None
-    /// = High Z). The Offset / Freq / Period limits have `offset_limit_refused` / `freq_limit_refused`.
+    /// = High Z). Offset, Freq and Period: `offset_limit_refused`, `freq_limit_refused`.
     pub fn limit_refused(&self, s: &GenSettings) -> Option<(i64, Option<u16>)> {
         self.limit_refused.map(|mv| (mv, s.load_ohm()))
     }

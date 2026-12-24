@@ -111,12 +111,10 @@ fn outlined_pill(f: &mut Frame, x0: i32, x1: i32, c: Code, text: &str) {
 /// The trigger delay text ends here in every state (chip or not): last pen position + 1 (the widest "-999.9ms" starts at 239).
 pub(crate) const DELAY_END: i32 = 283;
 
-/// Last row of the top strip (rows 0..=18).
-const STRIP_ROWS: i32 = 18;
 /// First row of the trigger-time marker (a downward triangle of 5 rows).
 const TIME_MARKER_Y: i32 = 20;
 
-/// Top strip rows 0..=`STRIP_ROWS`.
+/// Top strip rows 0..=18.
 fn top_strip(f: &mut Frame, v: &MainView) {
     match v.pill {
         Pill::Trig => pill(f, STATE_PILL.0, STATE_PILL.1, GREEN, v.mode, BLACK_INK),
@@ -489,21 +487,15 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
 pub fn draw(f: &mut Frame, v: &MainView) {
     f.clear(GROUND);
     rect(f, KEY_AREA, Code::KEY);
-    if f.rows_hit(0, STRIP_ROWS) {
-        top_strip(f, v);
-    }
+    top_strip(f, v);
     let places = zero_places(v);
     for (i, ch) in v.ch.iter().enumerate() {
-        let (first, last) = (places[i].tab_row, ch.zero_row);
-        let reach = ZERO_MARKER_HALF + 1;
-        if ch.on && f.rows_hit(first.min(last) - reach, first.max(last) + reach) {
+        if ch.on {
             zero_marker(f, ch.zero_row, places[i], ch.tag, IDENT[i]);
         }
     }
-    if f.rows_hit(v.trig_level_row - LEVEL_MARKER_HALF, v.trig_level_row + LEVEL_MARKER_HALF) {
-        level_marker(f, v.trig_level_row);
-    }
-    if v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {
+    level_marker(f, v.trig_level_row);
+    if v.trig_pos_shown {
         down_triangle(f, v.trig_time_col, TIME_MARKER_Y, &[9, 7, 5, 3, 1], ORANGE);
     }
     if !v.menu_open {

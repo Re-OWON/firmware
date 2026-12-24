@@ -356,7 +356,7 @@ mod fresh_view_tests {
 
     #[test]
     fn selfcal_and_mismatch_panels_keep_their_ink_inside() {
-        let img = crate::tests::image(|f| crate::menu::selfcal_panel(f, true));
+        let img = crate::tests::image(crate::menu::selfcal_panel);
         let p = crate::menu::PANEL_AREA;
         for c in [Code::WHITE, palette::GREEN, crate::look::TEXT_DIM] {
             only_inside(&img, c, p, "selfcal");

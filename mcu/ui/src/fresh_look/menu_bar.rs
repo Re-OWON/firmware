@@ -168,16 +168,12 @@ fn item(s: &SlotView) -> tray::Item<'_> {
     let it = |title, value| tray::Item { title, value, selected: false, chevron: false };
     match s {
         SlotView::Empty => it("", ""),
-        SlotView::Highlighted { title, value } | SlotView::Plain { title, value } => {
-            it(title, value)
-        }
+        SlotView::Value { title, value } => it(title, value),
         SlotView::Sub { title } => tray::Item { chevron: true, ..it(title, "") },
         SlotView::TitleOnly { title } => it(title, ""),
         SlotView::Radio { title, selected } => tray::Item { selected: *selected, ..it(title, "") },
         SlotView::Page { label } => it("Page", label),
-        SlotView::HighlightedText { title, value } | SlotView::Clock { title, value } => {
-            it(title, value.as_str())
-        }
+        SlotView::Computed { title, value } => it(title, value.as_str()),
     }
 }
 
