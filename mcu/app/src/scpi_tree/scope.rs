@@ -1,6 +1,18 @@
 //! Scope nodes: channels, horizontal, acquire, segments, trigger, measurement, system and display.
 
-use super::*;
+use super::{
+    ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, ByteCount, CH_SRC, COUPLING, DEPMEM, DecodeReply,
+    Instrument, MENU_TIME, MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN,
+    SWEEP, Status, TRIG_COUPLING, eng3, fixed, nearest, positive, sci,
+};
+use core::cmp::Ordering;
+use core::fmt::{self, Write};
+use fpgamap::acq::{TIMEBASES, tb_ns};
+use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use fpgamap::measure::{self, Value};
+use fpgamap::user;
+use scpi::{Call, Dec, Error, Node, Response, system_error_next};
+use ui::menu::{SETTINGS, Setting};
 
 // ---- channels ----
 

@@ -6,8 +6,15 @@
 //! unclassified one fails. `--nocapture` prints the table.
 
 use super::*;
+use crate::command::App;
+use crate::controls;
+use fpgamap::acq::{TIMEBASES, tb_ns};
+use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use fpgamap::gen_settings::{Field, GenSettings};
+use fpgamap::start::Setup;
+use fpgamap::user;
 use scpi::test_support::Sink;
-use scpi::{Params, Run, Scpi};
+use scpi::{Dec, Params, Run, Scpi};
 use std::collections::BTreeMap;
 use std::format;
 use std::string::{String, ToString};

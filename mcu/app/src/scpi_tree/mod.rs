@@ -6,22 +6,8 @@
 //! applies the queue after the message (app::scpi_link::scpi_apply), each op the way the key path
 //! does it.
 //! Reply formats: see the doc of `TREE`.
-use crate::command::App;
-use crate::controls::{self, Means};
-use core::cmp::Ordering;
-use core::fmt::{self, Write};
-use fpgamap::acq::{TB_LABEL, TIMEBASES, tb_ns};
-use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use fpgamap::measure::{self, Update, Value};
-use fpgamap::num::div_round;
-use fpgamap::start::Setup;
-use fpgamap::user;
-use fpgamap::window::SCREEN_POINTS;
-use scpi::{Call, Common, Dec, Device, Error, Node, Param, Response, cmp_pow10, system_error_next};
-
-use ::dmm::{Func, Group, Plan, Reading, State, Target};
-use ::dmm::{GOAL_PRESSES, RangeGoal, SWITCH_SETTLE_FRAMES, Session};
-use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
+use core::fmt::Write;
+use scpi::{Error, Node, Response};
 use ui::menu::{SETTINGS, Setting};
 
 // ---- vocabularies (index = menu option order) ----

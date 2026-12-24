@@ -18,25 +18,20 @@ mod paged;
 
 use bench::{Bench, change};
 
-/// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow `MODEL`.
+/// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow
+/// `MODEL` (the HDS307S); the `:SYSTem:VERSion?` reply.
 #[test]
-fn model_one_source() {
+fn identify_and_model_one_source() {
     use crate::scpi_tree::{MODEL, dmm_session};
     let mut b = Bench::new();
+    assert_eq!(MODEL, "HDS307S");
     assert_eq!(b.run(":MODel?"), MODEL);
     assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,newmcu-v1"));
+    assert_eq!(b.run(":SYSTem:VERSion?"), "1999.0");
     assert_eq!(b.i.dmm.variant, ::dmm::Variant::from_model(MODEL));
     assert_eq!(dmm_session().variant, ::dmm::Variant::from_model(MODEL));
     // HDS307S: no behaviour change (neither 2400-count nor 20 mF).
     assert_eq!(b.i.dmm.variant, ::dmm::Variant::default());
-}
-
-#[test]
-fn identify_and_system() {
-    let mut b = Bench::new();
-    assert_eq!(b.run("*IDN?"), "OWON,HDS307S,0001,newmcu-v1");
-    assert_eq!(b.run(":SYSTem:VERSion?"), "1999.0");
-    assert_eq!(b.run(":MODel?"), "HDS307S");
     b.no_error();
 }
 
@@ -581,56 +576,92 @@ fn number_formats() {
     assert_eq!(f(&|s| eng3(s, 9996, -4, "V")), "1.00V");
 }
 
-/// Golden strings of the rest of the number formats (`eng_sig` with its two shipped
+/// Golden strings of the rest of the number formats (`eng3`, `eng_sig` with its two shipped
 /// shapes, `sci` / `fixed` edges), recorded from the code as it stands; SCPI replies are tool-facing.
+/// One row = the rule it pins, the form call and the reply.
 #[test]
 fn number_formats_golden() {
     use crate::scpi_tree::fmt_test::{eng_sig, eng3, fixed, sci};
-    let f = |g: &dyn Fn(&mut String) -> core::fmt::Result| {
+    type Form = fn(&mut String) -> core::fmt::Result;
+    let rows: [(&str, Form, &str); 36] = [
+        ("zero keeps 3 digits and the unit", |s| eng3(s, 0, -6, "V"), "0.00V"),
+        ("the smallest prefix f", |s| eng3(s, 1, -15, "s"), "1.00fs"),
+        ("from 100 up no decimal", |s| eng3(s, 123, -12, "s"), "123ps"),
+        ("under 10 of the prefix 2 decimals", |s| eng3(s, 1_234, -9, "s"), "1.23us"),
+        ("from 10 of the prefix 1 decimal", |s| eng3(s, 12_345, -9, "s"), "12.3us"),
+        ("rounding up carries into the next prefix", |s| eng3(s, 999_500, -9, "s"), "1.00ms"),
+        (
+            "negative: the sign stays, no carry below the half",
+            |s| eng3(s, -999_400, -9, "s"),
+            "-999us",
+        ),
+        ("a positive exponent picks the prefix M", |s| eng3(s, 5, 6, "Hz"), "5.00MHz"),
+        (
+            "the prefix range ends at G (was clamped at M: 5 GHz printed 500MHz)",
+            |s| eng3(s, 5, 9, "Hz"),
+            "5.00GHz",
+        ),
+        ("past the top prefix the value stays in G", |s| eng3(s, 123_456, 6, "Hz"), "123GHz"),
+        ("2 digits, zero: no prefix", |s| eng_sig(s, 0, -9, 2, "", "s"), "0.0s"),
+        ("2 digits: one decimal under 10", |s| eng_sig(s, 2, -9, 2, "", "s"), "2.0ns"),
+        ("2 digits: no decimal from 10", |s| eng_sig(s, 50, -9, 2, "", "s"), "50ns"),
+        ("the next prefix at 1000", |s| eng_sig(s, 1_000, -9, 2, "", "s"), "1.0us"),
+        ("prefix m", |s| eng_sig(s, 5_000_000, -9, 2, "", "s"), "5.0ms"),
+        (
+            "rounding to 100 stays in the lower prefix",
+            |s| eng_sig(s, 99_999_999, -9, 2, "", "s"),
+            "100ms",
+        ),
+        (
+            "no prefix: unit directly after the digits",
+            |s| eng_sig(s, 1_000_000_000, -9, 2, "", "s"),
+            "1.0s",
+        ),
+        ("no prefix, no decimal from 10", |s| eng_sig(s, 50_000_000_000, -9, 2, "", "s"), "50s"),
+        ("3 digits with a prefix: no separator", |s| eng_sig(s, 2_000, -6, 3, " ", "V"), "2.00mV"),
+        (
+            "3 digits, no prefix: the separator before the unit",
+            |s| eng_sig(s, 1_000_000, -6, 3, " ", "V"),
+            "1.00 V",
+        ),
+        (
+            "3 digits, no prefix: the separator again",
+            |s| eng_sig(s, 5_000_000, -6, 3, " ", "V"),
+            "5.00 V",
+        ),
+        ("3 digits: from 100 no decimal", |s| eng_sig(s, 100_000, -6, 3, " ", "V"), "100mV"),
+        (
+            "3 digits, no prefix: one decimal from 10",
+            |s| eng_sig(s, 10_000_000, -6, 3, " ", "V"),
+            "10.0 V",
+        ),
+        ("3 digits, zero: no separator", |s| eng_sig(s, 0, -6, 3, " ", "V"), "0.00V"),
+        ("negative keeps the sign and the prefix", |s| eng_sig(s, -5, -6, 3, " ", "V"), "-5.00uV"),
+        ("sci: exponent below zero", |s| sci(s, 1, -3, 3), "1.000e-03"),
+        ("sci: negative, digits cut to 3 decimals", |s| sci(s, -1_953_125, -9, 3), "-1.953e-03"),
+        (
+            "sci: the mantissa rounds up into the next exponent",
+            |s| sci(s, 99_999, 0, 2),
+            "1.00e+05",
+        ),
+        ("sci: no decimals, no point", |s| sci(s, 5, 15, 0), "5e+15"),
+        ("fixed: zero without decimals", |s| fixed(s, 0, 1, 0), "0"),
+        ("fixed: the half rounds away from zero", |s| fixed(s, 7, 2, 0), "4"),
+        ("fixed: the half rounds away from zero, negative", |s| fixed(s, -7, 2, 0), "-4"),
+        ("fixed: a third", |s| fixed(s, 1, 3, 3), "0.333"),
+        ("fixed: negative two thirds", |s| fixed(s, -2, 3, 3), "-0.667"),
+        (
+            "fixed: a negative value that rounds to zero prints no sign",
+            |s| fixed(s, -1, 1000, 2),
+            "0.00",
+        ),
+        ("fixed: one decimal", |s| fixed(s, 123_456, 1000, 1), "123.5"),
+    ];
+    for (rule, form, want) in rows {
         let mut s = String::new();
-        g(&mut s).unwrap();
-        s
-    };
-    // eng3 (3 digits, no prefix text)
-    assert_eq!(f(&|s| eng3(s, 0, -6, "V")), "0.00V");
-    assert_eq!(f(&|s| eng3(s, 1, -15, "s")), "1.00fs");
-    assert_eq!(f(&|s| eng3(s, 123, -12, "s")), "123ps");
-    assert_eq!(f(&|s| eng3(s, 1_234, -9, "s")), "1.23us");
-    assert_eq!(f(&|s| eng3(s, 12_345, -9, "s")), "12.3us");
-    assert_eq!(f(&|s| eng3(s, 999_500, -9, "s")), "1.00ms");
-    assert_eq!(f(&|s| eng3(s, -999_400, -9, "s")), "-999us");
-    assert_eq!(f(&|s| eng3(s, 5, 6, "Hz")), "5.00MHz");
-    // the prefix range ends at G (was clamped at M: 5 GHz printed 500MHz)
-    assert_eq!(f(&|s| eng3(s, 5, 9, "Hz")), "5.00GHz");
-    assert_eq!(f(&|s| eng3(s, 123_456, 6, "Hz")), "123GHz");
-    // eng_sig, the two shipped shapes: 2 digits "s" (timebase) and 3 digits with " " (V/div)
-    assert_eq!(f(&|s| eng_sig(s, 0, -9, 2, "", "s")), "0.0s");
-    assert_eq!(f(&|s| eng_sig(s, 2, -9, 2, "", "s")), "2.0ns");
-    assert_eq!(f(&|s| eng_sig(s, 50, -9, 2, "", "s")), "50ns");
-    assert_eq!(f(&|s| eng_sig(s, 1_000, -9, 2, "", "s")), "1.0us");
-    assert_eq!(f(&|s| eng_sig(s, 5_000_000, -9, 2, "", "s")), "5.0ms");
-    assert_eq!(f(&|s| eng_sig(s, 99_999_999, -9, 2, "", "s")), "100ms");
-    assert_eq!(f(&|s| eng_sig(s, 1_000_000_000, -9, 2, "", "s")), "1.0s");
-    assert_eq!(f(&|s| eng_sig(s, 50_000_000_000, -9, 2, "", "s")), "50s");
-    assert_eq!(f(&|s| eng_sig(s, 2_000, -6, 3, " ", "V")), "2.00mV");
-    assert_eq!(f(&|s| eng_sig(s, 1_000_000, -6, 3, " ", "V")), "1.00 V");
-    assert_eq!(f(&|s| eng_sig(s, 5_000_000, -6, 3, " ", "V")), "5.00 V");
-    assert_eq!(f(&|s| eng_sig(s, 100_000, -6, 3, " ", "V")), "100mV");
-    assert_eq!(f(&|s| eng_sig(s, 10_000_000, -6, 3, " ", "V")), "10.0 V");
-    assert_eq!(f(&|s| eng_sig(s, 0, -6, 3, " ", "V")), "0.00V");
-    assert_eq!(f(&|s| eng_sig(s, -5, -6, 3, " ", "V")), "-5.00uV");
-    // sci / fixed edges
-    assert_eq!(f(&|s| sci(s, 1, -3, 3)), "1.000e-03");
-    assert_eq!(f(&|s| sci(s, -1_953_125, -9, 3)), "-1.953e-03");
-    assert_eq!(f(&|s| sci(s, 99_999, 0, 2)), "1.00e+05");
-    assert_eq!(f(&|s| sci(s, 5, 15, 0)), "5e+15");
-    assert_eq!(f(&|s| fixed(s, 0, 1, 0)), "0");
-    assert_eq!(f(&|s| fixed(s, 7, 2, 0)), "4");
-    assert_eq!(f(&|s| fixed(s, -7, 2, 0)), "-4");
-    assert_eq!(f(&|s| fixed(s, 1, 3, 3)), "0.333");
-    assert_eq!(f(&|s| fixed(s, -2, 3, 3)), "-0.667");
-    assert_eq!(f(&|s| fixed(s, -1, 1000, 2)), "0.00");
-    assert_eq!(f(&|s| fixed(s, 123_456, 1000, 1)), "123.5");
+        form(&mut s).unwrap();
+        assert_eq!(s, want, "{rule}");
+    }
 }
 
 // ---- DMM ----
@@ -669,9 +700,9 @@ fn dmm_bench(r: dmm::Reading) -> Bench {
     b
 }
 
+/// A DMM function / range set outside DMM mode or with the link down is refused (-221 / -241).
 #[test]
-fn dmm_nodes() {
-    use dmm::{ChipKey, Func, Input, PAT_MV, PAT_OHM, Step, Unit};
+fn dmm_refused_outside_dmm_mode_and_without_link() {
     // not in DMM mode: -221, no reply
     let mut b = Bench::new();
     assert_eq!(b.run(":DMM:MEAS?"), "");
@@ -680,7 +711,12 @@ fn dmm_nodes() {
     b.app.mode = Mode::Dmm;
     b.run(":DMM:CONF RES");
     assert!(b.err().starts_with("-241"));
+}
 
+/// The DMM queries answer from the last frame and change nothing.
+#[test]
+fn dmm_queries_answer_from_the_last_frame() {
+    use dmm::{Func, Input, Unit};
     let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
     let mut b = dmm_bench(dcv);
     assert_eq!(b.run(":DMM:MEAS?"), "1.2340e+00");
@@ -692,8 +728,14 @@ fn dmm_nodes() {
     assert_eq!(b.run(":DMM:CONF:CURR?"), "");
     assert!(b.err().starts_with("-221"));
     assert_eq!(b.take_changes(), 0, "queries change nothing");
+}
 
-    // function sets = plans for the fw (DMM_PENDING)
+/// A function set is a plan for the fw (DMM_PENDING): the chip keys it needs, none when already there.
+#[test]
+fn dmm_function_sets_queue_the_chip_keys() {
+    use dmm::{ChipKey, Func, Input, PAT_OHM, Step, Unit};
+    let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
+    let mut b = dmm_bench(dcv);
     b.run(":DMM:CONFigure RESistance");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Pattern(PAT_OHM)]);
     assert_eq!(b.take_changes(), change::DMM);
@@ -713,8 +755,15 @@ fn dmm_nodes() {
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Select)]);
     b.i.dmm.drop_plan();
     b.no_error();
+}
 
-    // RANGe: an input switch; a manual range = goal reached frame by frame
+/// RANGe: an input switch, or a manual range = a goal the frames reach (a press, the settle frames)
+/// or give up with a note; a short form that matches two ranges is refused.
+#[test]
+fn dmm_range_is_a_goal_reached_frame_by_frame() {
+    use dmm::{ChipKey, Func, Input, PAT_MV, Step, Unit};
+    let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
+    let mut b = dmm_bench(dcv);
     b.run(":DMM:RANGe 200mV");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(PAT_MV));
     assert!(b.i.dmm.range_goal.is_none());
@@ -743,22 +792,38 @@ fn dmm_nodes() {
     assert!(b.err().starts_with("-224"), "no short form match");
     b.run(":DMM:RANG 2");
     assert!(b.err().starts_with("-224"), "'2' is neither '2V' nor '2.4V'");
+}
 
-    // AUTo, REL, HOLD, MEAS
+/// AUTo and REL are chip key presses; HOLD freezes the reading MEAS? answers.
+#[test]
+fn dmm_auto_rel_hold_keys_and_the_held_reading() {
+    use dmm::{ChipKey, Func, Input, Step, Unit};
+    let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
+    let mut b = dmm_bench(dcv);
     b.run(":DMM:AUTo ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Key(ChipKey::Auto));
     b.run(":DMM:REL ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Key(ChipKey::Rel)]);
     b.run(":DMM:HOLD ON");
-    b.i.dmm.last = Some(at20);
+    b.i.dmm.last = Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false));
     assert_eq!(b.run(":DMM:HOLD?;:DMM:MEAS?"), "ON;1.2340e+00", "held = the frozen reading");
     b.run(":DMM:HOLD OFF");
     assert_eq!(b.run(":DMM:MEAS?"), "1.2340e+01");
     b.no_error();
+}
+
+#[test]
+fn dmm_rel_is_refused_on_ac() {
+    use dmm::{Func, Input, Unit};
     let acv = reading(Func::Acv, Input::V, 1, Unit::V, 1, 3, true);
     let mut b = dmm_bench(acv);
     b.run(":DMM:REL ON");
     assert!(b.err().starts_with("-221"), "REL refused on AC");
+}
+
+#[test]
+fn dmm_meas_overload_and_scaled_unit() {
+    use dmm::{Func, Input, Unit};
     let ol = reading(Func::Dcv, Input::V, 4, Unit::V, 1500, 0, false);
     let mut b = dmm_bench(ol);
     assert_eq!(b.run(":DMM:MEAS?"), "9.9e37");
@@ -805,26 +870,47 @@ fn shape(json: &str) -> Vec<(String, char)> {
     v
 }
 
-/// HEAD TIMEBASE SCALE = the s/div label (TB_LABEL) for all 35 timebases: tb 0 "5.0ns", tb 16
-/// "1.0ms" (as in REFERENCE_HEAD), tb 34 "1000s" (not "1.0ks").
+/// The s/div labels of the 35 timebases against `tb_ns`, checked once (the labels are the original
+/// firmware's: 2 significant digits, prefix by size, but the top steps stay in seconds: tb 34 is
+/// "1000s", not "1.0ks").
+#[test]
+fn timebase_labels_follow_tb_ns() {
+    use crate::scpi_tree::fmt_test::eng_sig;
+    use fpgamap::acq::{TB_LABEL, TIMEBASES, tb_ns};
+    assert_eq!(TB_LABEL.len(), TIMEBASES);
+    for (tb, label) in TB_LABEL.iter().enumerate() {
+        let mut want = String::new();
+        eng_sig(&mut want, tb_ns(tb) as i64, -9, 2, "", "s").unwrap();
+        if tb == TIMEBASES - 1 {
+            // the one label that is not the formatter's: no kilo prefix
+            assert_eq!((want.as_str(), *label), ("1.0ks", "1000s"));
+        } else {
+            assert_eq!(*label, want, "tb {tb}");
+        }
+    }
+}
+
+/// HEAD TIMEBASE SCALE = the label of the shown timebase, for all 35: tb 0 "5.0ns", tb 16 "1.0ms"
+/// (as in REFERENCE_HEAD), tb 34 "1000s". The labels themselves are checked once against `tb_ns`
+/// (`timebase_labels_follow_tb_ns`), so the literals here pin the three ends of the table.
 #[test]
 fn head_json_timebase_is_the_reference_label() {
+    use fpgamap::acq::{TB_LABEL, TIMEBASES};
     let mut b = Bench::new();
-    for tb in 0..fpgamap::acq::TIMEBASES as u8 {
+    let mut head_label = |tb: usize| {
         b.take_changes();
-        b.app.user.tb = tb;
+        b.app.user.tb = tb as u8;
         b.app.acq_setup = Some(b.app.user);
         let h = b.head();
-        let want =
-            std::format!(r#""TIMEBASE":{{"SCALE":"{}","#, fpgamap::acq::TB_LABEL[tb as usize]);
-        assert!(h.contains(&want), "tb {tb}: {want} in {h}");
+        let from = h.find(r#""TIMEBASE":{"SCALE":""#).unwrap() + r#""TIMEBASE":{"SCALE":""#.len();
+        String::from(&h[from..from + h[from..].find('"').unwrap()])
+    };
+    assert_eq!(TB_LABEL.len(), TIMEBASES);
+    for (tb, label) in TB_LABEL.iter().enumerate() {
+        assert_eq!(head_label(tb), *label, "tb {tb}");
     }
-    for (tb, label) in [(0u8, "5.0ns"), (16, "1.0ms"), (34, "1000s")] {
-        b.take_changes();
-        b.app.user.tb = tb;
-        b.app.acq_setup = Some(b.app.user);
-        let h = b.head();
-        assert!(h.contains(&std::format!(r#""TIMEBASE":{{"SCALE":"{label}","#)), "{h}");
+    for (tb, label) in [(0, "5.0ns"), (16, "1.0ms"), (34, "1000s")] {
+        assert_eq!(head_label(tb), label);
     }
 }
 
@@ -885,6 +971,55 @@ fn head_json_has_the_reference_shape() {
         ),
         "{h}"
     );
+}
+
+/// HEAD FREQUENCE = the channel's measured frequency in Hz with 3 decimals (0.000 = no value), per
+/// channel; RUNSTATUS = the run state word of every state.
+#[test]
+fn head_json_reports_the_measured_frequency_and_the_run_state() {
+    use fpgamap::instrument::Status;
+    use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
+    use fpgamap::measure::{StatsRaw, Update};
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    for ch in &mut setup.ch {
+        ch.on = true;
+    }
+    b.app.acq_setup = Some(setup);
+    let rate = setup.acq().rate_milli_sps() as f64 / 1000.0; // Sa/s
+    let levels =
+        LevelResult { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 0, sq: 0, tone: None };
+    let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
+    // period 40 steps (three rising edges 40 steps apart): the frequency is rate / 40
+    let timing = TimingResult {
+        rising: 3,
+        first_rise: 0,
+        last_rise: 2 * 40 * 256,
+        high: sums(13),
+        low: sums(27),
+        rise: sums(4),
+        fall: sums(6),
+    };
+    let upd = |timing| Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() });
+    // CH1 has a period, CH2 none (no edges): 0.000
+    b.app.meas_last = [upd(Some(timing)), upd(None)];
+    let h = b.head();
+    let freq = std::format!(r#""FREQUENCE":{:.3}}}"#, rate / 40.0);
+    assert!(h.contains(&freq), "{freq} in {h}");
+    assert_eq!(h.matches(r#""FREQUENCE":0.000}"#).count(), 1, "only CH2 has no value: {h}");
+    let at = |h: &str, pat: &str| h.find(pat).unwrap_or_else(|| panic!("{pat} in {h}"));
+    assert!(at(&h, &freq) < at(&h, r#""FREQUENCE":0.000}"#), "CH1 first: {h}");
+    for (status, word) in [
+        (Status::Auto, "AUTO"),
+        (Status::Ready, "READy"),
+        (Status::Trig, "TRIG"),
+        (Status::Scan, "SCAN"),
+        (Status::Stop, "STOP"),
+    ] {
+        b.facts.status = status;
+        let h = b.head();
+        assert!(h.contains(&std::format!(r#""RUNSTATUS":"{word}""#)), "{word} in {h}");
+    }
 }
 
 /// Every channel value is answered at the probe tip: 1X 1 V/div, then PROBe 10X (range kept) ->
@@ -1279,6 +1414,65 @@ fn serial_trigger_nodes_round_trip() {
     b.run(":TRIG:SER:DATA2 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     b.no_error();
+}
+
+/// `:TRIGger:TYPE` takes every word of its vocabulary (short or long form) and answers the long one;
+/// a word outside it is -224 and the type stays.
+#[test]
+fn trigger_type_vocabulary_round_trips() {
+    let mut b = Bench::new();
+    for (set, reply) in [
+        ("EDGE", "EDGE"),
+        ("PULS", "PULSe"),
+        ("TIM", "TIMeout"),
+        ("RUNT", "RUNT"),
+        ("SLOP", "SLOPe"),
+        ("WIND", "WINDow"),
+        ("SER", "SERial"),
+        ("SERial", "SERial"),
+        ("EDGE", "EDGE"),
+    ] {
+        b.run(&std::format!(":TRIG:TYPE {set}"));
+        b.no_error();
+        assert_eq!(b.run(":TRIG:TYPE?"), reply, "{set}");
+    }
+    b.run(":TRIG:TYPE PULS");
+    b.run(":TRIG:TYPE NOPE");
+    assert!(b.err().starts_with("-224"));
+    assert_eq!(b.run(":TRIG:TYPE?"), "PULSe", "a refused word keeps the type");
+}
+
+/// `:TRIGger:SERial:DATA` tops out by the decode protocol (`serial_data_top`): one row per limit,
+/// the top is taken and reads back, the next value is -222 and the value stays.
+#[test]
+fn serial_trigger_data_range_per_protocol() {
+    // (messages that make the protocol current, the top, its name for the failure text)
+    let rows: [(&str, i64, &str); 11] = [
+        (":DEC:TYPE OFF", 255, "no decode"),
+        (":DEC:TYPE UART", 255, "UART byte"),
+        (":DEC:TYPE SPI", 255, "SPI word"),
+        (":DEC:TYPE I2C", 127, "I2C 7-bit address"),
+        (":DEC:TYPE CAN", 0x7FF, "CAN standard ID"),
+        (":DEC:TYPE CAN;:TRIG:SER:EXT ON", 0x1FFF_FFFF, "CAN extended ID"),
+        (":DEC:TYPE LIN", 63, "LIN ID"),
+        (":DEC:TYPE DMX", 255, "DMX"),
+        (":DEC:TYPE ONEW", 255, "1-Wire"),
+        (":DEC:TYPE NEC", 255, "NEC"),
+        (":DEC:TYPE MODB", 255, "Modbus"),
+    ];
+    for (protocol, top, what) in rows {
+        let mut b = Bench::new();
+        b.run(":TRIG:TYPE SER");
+        b.run(protocol);
+        b.fold(); // the range of DATA follows the applied Ext
+        b.no_error();
+        b.run(&std::format!(":TRIG:SER:DATA {top}"));
+        b.no_error();
+        assert_eq!(b.run(":TRIG:SER:DATA?"), std::format!("{top}"), "{what}");
+        b.run(&std::format!(":TRIG:SER:DATA {}", top + 1));
+        assert_eq!(b.err(), "-222,\"Data out of range\"", "{what}");
+        assert_eq!(b.run(":TRIG:SER:DATA?"), std::format!("{top}"), "{what}: the value stays");
+    }
 }
 
 /// The decode protocol of the same message counts for the serial trigger: its range, its lanes and the Setup.
@@ -1763,11 +1957,11 @@ mod menu_write_probe {
 // ---- :DECode:DATA? / :DECode:COUNt? ----
 
 /// UART frames at `SPB` samples per bit (the decoder's 9600 baud default at `DEC_RATE`): 20 idle bits, then per byte
-/// start, 8 data bits LSB first, stop and 5 idle bits; codes +-50, `n` samples.
+/// start, 8 data bits LSB first, stop and 5 idle bits; codes +-50, `n` samples at `rate` Sa/s.
 const SPB: usize = 8;
 const DEC_RATE: u32 = 9600 * SPB as u32;
 
-fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
+fn uart_record(bytes: &[u8], n: usize, rate: u32) -> Vec<u16> {
     let mut bits = std::vec![true; 20];
     for &b in bytes {
         bits.push(false);
@@ -1776,7 +1970,11 @@ fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
         bits.extend([true; 5]);
     }
     (0..n)
-        .map(|i| i16::from(if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as u16)
+        .map(|s| {
+            // the bit of sample s = s x 9600 / rate
+            let level = *bits.get((s as u64 * 9600 / u64::from(rate)) as usize).unwrap_or(&true);
+            i16::from(if level { 50i8 } else { -50 }) as u16
+        })
         .collect()
 }
 
@@ -1807,7 +2005,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     b.facts.stopped = true;
 
     // list off: the window's decode is page 0 (the console DECODE? list: 'A' 'B'), later pages are empty
-    let rec = uart_record(b"AB", 8000);
+    let rec = uart_record(b"AB", 8000, DEC_RATE);
     let mut j = DecodeJob::new();
     decoded(&mut j, Key::new(1, on, win, DEC_RATE), &rec);
     assert_eq!(j.entries().0.iter().map(|e| e.byte()).collect::<Vec<_>>(), b"AB");
@@ -1842,7 +2040,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
 
     // list on: 70 frames = pages of 64 and 6 entries; another page is -230 + the table moves, then the page answers
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
-    let rec = uart_record(&bytes, 32768);
+    let rec = uart_record(&bytes, 32768, DEC_RATE);
     let key = Key::new(2, on, win, DEC_RATE).listing(fpgamap::acq::Depth::K32);
     b.app.settings.set_decode_list(true);
     let mut j = DecodeJob::new();
@@ -1933,21 +2131,8 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     use fpgamap::window::{Mode as WMode, Window};
     const RATE: u32 = 50_000;
     const CAP: usize = 1024;
-    // 20 idle bits, then per frame start, 8 data bits LSB first, stop, 5 idle bits; bit of sample s = s x 9600 / RATE
     let bytes: Vec<u8> = (0..261).map(|k| [0x55, 0xA7, 0x3C, 0xE1][k % 4]).collect();
-    let mut bits = std::vec![true; 20];
-    for &b in &bytes {
-        bits.push(false);
-        bits.extend((0..8).map(|i| b >> i & 1 == 1));
-        bits.push(true);
-        bits.extend([true; 5]);
-    }
-    let rec: Vec<u16> = (0..32768u64)
-        .map(|s| {
-            let level = *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true);
-            i16::from(if level { 50i8 } else { -50 }) as u16
-        })
-        .collect();
+    let rec = uart_record(&bytes, 32768, RATE);
     let on = DecodeItem::Decode.put(DEFAULT, 1);
     let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
     let key = Key::new(3, on, win, RATE).listing(fpgamap::acq::Depth::K32);

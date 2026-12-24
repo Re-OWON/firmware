@@ -80,8 +80,6 @@ pub(crate) fn scpi_after(
     if let Some(e) = scpi_apply(&mut usb.instrument, ui, acq, files, ms, fpga) {
         usb.scpi.push_error(e);
     }
-    // a remote Gain / Phase / Delay query (no pair type chosen in the Measure menu) still needs the tone bin (App::tone_uhz)
-    acq.app.set_pair_asked(usb.instrument.pair_asked);
 }
 
 /// The message's ops in message order after an execute, each the way the key path does it (app::scpi_link::scpi_apply):

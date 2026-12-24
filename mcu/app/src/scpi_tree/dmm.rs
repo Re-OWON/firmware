@@ -1,6 +1,11 @@
 //! DMM nodes (DMM mode with a running link).
 
-use super::*;
+use super::{DmmAsk, Instrument, Mode, Remote, on_off, sci};
+use ::dmm::{
+    Func, GOAL_PRESSES, Group, Plan, RangeGoal, Reading, SWITCH_SETTLE_FRAMES, State, Target,
+};
+use core::fmt::{self, Write};
+use scpi::{Call, Error, Node, Response};
 
 // ---- DMM ----
 

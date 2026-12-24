@@ -1,6 +1,9 @@
 //! Number formats of the SCPI replies (integer arithmetic: no float formatting code in the fw) and the parameter helpers.
 
-use super::*;
+use core::cmp::Ordering;
+use core::fmt::{self, Write};
+use fpgamap::num::div_round;
+use scpi::{Dec, Error, cmp_pow10};
 
 // ---- number formats (integer arithmetic: no float formatting code in the fw) ----
 

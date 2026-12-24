@@ -592,7 +592,7 @@ pub(crate) fn main_pass(s: &mut State) {
     #[cfg(not(test))] // host: no double (DMA)
     {
         let page_sweep = w.ui.sweep.page_sweep() && !w.files.shot.active();
-        pass_shadow(hw, w.acq, diag, t.ms, page_sweep);
+        pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
         lap!(Shadow);
     }
     // The suspended screen read-out resumes, CDC transmit, mass storage commands.
