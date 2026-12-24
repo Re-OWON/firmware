@@ -377,7 +377,7 @@ mod tests {
         assert!(e("%SETUP peak f 1 3 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3").contains("sweep 3 out of range"));
         assert!(e("%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 6 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3").contains("depth 6"));
         assert!(e("%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 3 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3").contains("coupling 3"));
-        assert!(e("%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff 5 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1").contains("miss reason 5"));
+        assert!(e("%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff a 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1").contains("miss reason 10"));
         assert!(e("%GENMOD 5 1 2").contains("modulation mode 5"));
         assert!(e("%GENMOD 1 zz 3e8 0").contains("is no word"));
         assert!(e("%GENMOD 1 100000000 3e8 0").contains("is no word"));
