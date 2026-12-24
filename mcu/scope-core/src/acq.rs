@@ -1187,7 +1187,11 @@ mod tests {
             let top =
                 Trig { level: 100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
                     .regs();
-            assert_eq!((top.hi as i16, top.lo as i16), (127, 27), "the whole band below the code range's top");
+            assert_eq!(
+                (top.hi as i16, top.lo as i16),
+                (127, 27),
+                "the whole band below the code range's top"
+            );
             let bot =
                 Trig { level: -100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
                     .regs();
