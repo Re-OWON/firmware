@@ -20,7 +20,8 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
         on: [get(S::Ch1Switch) == 0, get(S::Ch2Switch) == 0], // On, Off
         coupling: [coupling(S::Ch1Coupling), coupling(S::Ch2Coupling)], // DC, AC, Ground
         bw_limit: [get(S::Ch1Bandwidth) == 1, get(S::Ch2Bandwidth) == 1], // Full, 20MHz
-        invert: [false; 2], // runtime only: UserSettings::choices sets it
+        // runtime only: UserSettings::choices sets it
+        invert: [false; 2],
         depth: match get(S::RecordLength) {
             1 => Depth::K8,
             2 => Depth::K32,          // deep record (deep-depth review)
@@ -56,9 +57,11 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             ACQ_HIRES => crate::acq::AcqMode::HiRes,
             _ => crate::acq::AcqMode::Sample,
         },
-        fft_on: false, // the fw sets it from the FFT view (main.rs menu_choices); the menu holds only its option bits
+        // the fw sets it from the FFT view (main.rs menu_choices); the menu holds only its option
+        // bits
+        fft_on: false,
         fft_size: crate::take::FftSize::K8, // the fw sets it with fft_on
-        segments: 0,   // runtime only: UserSettings::choices sets it
+        segments: 0,                        // runtime only: UserSettings::choices sets it
     }
 }
 
@@ -93,8 +96,9 @@ pub fn serial_value(values: &[u8; SETTINGS]) -> u32 {
 pub const LENGTH_32K: u8 = 2;
 pub const LENGTH_64K: u8 = 3;
 
-/// 64K is offered: exactly one channel acquired (`math` = a Math option is on, it acquires both) and Acquisition not
-/// Peak (a PEAK record holds at most 32768 samples; crate::focus::depth_allowed).
+/// 64K is offered: exactly one channel acquired (`math` = a Math option is on, it acquires both)
+/// and Acquisition not Peak (a PEAK record holds at most 32768 samples;
+/// crate::focus::depth_allowed).
 pub fn length_64k_allowed(values: &[u8; SETTINGS], math: bool) -> bool {
     let on = [values[Setting::Ch1Switch as usize] == 0, values[Setting::Ch2Switch as usize] == 0];
     !math
@@ -105,8 +109,9 @@ pub fn length_64k_allowed(values: &[u8; SETTINGS], math: bool) -> bool {
         )
 }
 
-/// A stored 64K that is not allowed (`length_64k_allowed`) becomes 32K (the stored value: menu, SCPI DEPMem? and HEAD
-/// show 32K; turning the channel, Math or Peak off again does not bring 64K back). true = changed.
+/// A stored 64K that is not allowed (`length_64k_allowed`) becomes 32K (the stored value: menu,
+/// SCPI DEPMem? and HEAD show 32K; turning the channel, Math or Peak off again does not bring 64K
+/// back). true = changed.
 pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
     let coerce =
         values[Setting::RecordLength as usize] == LENGTH_64K && !length_64k_allowed(values, math);
@@ -116,10 +121,10 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
     coerce
 }
 
-/// The serial trigger can run for `decode`: 1-Wire and NEC have no byte it could match, so not while they are decoded
-/// (with decode off the trigger's Protocol item shows UART for them, and UART it is). The one-lane protocols need no
-/// second channel; I2C / SPI take the other channel as the clock, so both have to be acquired
-/// (`acq_on`: Math acquires a channel whose Switch is Off).
+/// The serial trigger can run for `decode`: 1-Wire and NEC have no byte it could match, so not
+/// while they are decoded (with decode off the trigger's Protocol item shows UART for them, and
+/// UART it is). The one-lane protocols need no second channel; I2C / SPI take the other channel as
+/// the clock, so both have to be acquired (`acq_on`: Math acquires a channel whose Switch is Off).
 pub(super) fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
     use decode_menu::Protocol;
     if decode_menu::is_on(decode)
@@ -141,13 +146,15 @@ pub(super) fn coerce_serial(u: &mut UserSettings) -> bool {
     bad
 }
 
-/// The setting values as the saved-settings record holds them (current state and S1..S8): the runtime-only settings
-/// at 0. Reference > Display mirrors what the FPGA REF layer shows now (refs::RefShown, every slot Off at boot), so a
-/// stored 1 would only make every Display toggle / Save -> Reference and the boot after a Display-On session queue an
-/// NSETUP.BIN write . The index stays in the record (menu value count M and the format version
-/// unchanged), so records written with Display On still load; the loader replaces the value anyway (sync_menu).
-/// Measure Source Math (`MEASURE_SOURCE_MATH`) is saved as CH1, like the Math item it needs (runtime only):
-/// the record layout and the format version stay. Decode options that were not stored are the power-on ones.
+/// The setting values as the saved-settings record holds them (current state and S1..S8): the
+/// runtime-only settings at 0. Reference > Display mirrors what the FPGA REF layer shows now
+/// (refs::RefShown, every slot Off at boot), so a stored 1 would only make every Display toggle /
+/// Save -> Reference and the boot after a Display-On session queue an NSETUP.BIN write . The index
+/// stays in the record (menu value count M and the format version unchanged), so records written
+/// with Display On still load; the loader replaces the value anyway (sync_menu). Measure Source
+/// Math (`MEASURE_SOURCE_MATH`) is saved as CH1, like the Math item it needs (runtime only):
+/// the record layout and the format version stay. Decode options that were not stored are the
+/// power-on ones.
 pub fn saved_form(mut values: [u8; SETTINGS]) -> [u8; SETTINGS] {
     values[Setting::RefDisplay as usize] = 0;
     if values[Setting::MeasureSource as usize] == MEASURE_SOURCE_MATH {
@@ -159,9 +166,10 @@ pub fn saved_form(mut values: [u8; SETTINGS]) -> [u8; SETTINGS] {
     values
 }
 
-/// The menu choices into the acquisition Setup: the one place the Setup's menu fields come from (the record depth is
-/// the FFT size while the FFT view is on; the menu's depth comes back when the view is off). Positions, levels and the
-/// timebase are untouched (app::controls::apply_menu clamps them after this).
+/// The menu choices into the acquisition Setup: the one place the Setup's menu fields come from
+/// (the record depth is the FFT size while the FFT view is on; the menu's depth comes back when the
+/// view is off). Positions, levels and the timebase are untouched (app::controls::apply_menu clamps
+/// them after this).
 pub fn put_choices(s: &mut Setup, m: &MenuChoices) {
     for c in 0..2 {
         s.ch[c].on = m.on[c];

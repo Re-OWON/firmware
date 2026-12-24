@@ -1,17 +1,21 @@
 //! Read 0 of the measurement: the sample codes, the level histogram (`Levels`, `Levels2`) and its
 //! sums, the plateau constants and the thresholds they give.
 
-/// A level plateau: the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half's samples (Levels::finish). Ramp ~8 %,
-/// sine ~18 %, coherent 12.5 samples per period sine ~23 % = flat (extreme); square >= 50 % even with tilt / ringing.
+/// A level plateau: the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half's samples
+/// (Levels::finish). Ramp ~8 %, sine ~18 %, coherent 12.5 samples per period sine ~23 % = flat
+/// (extreme); square >= 50 % even with tilt / ringing.
 pub const PLATEAU: u32 = 3;
 pub const PLATEAU_CODES: usize = 2;
-/// ... AND the cluster is >= PLATEAU_DENSITY x as dense (samples per code) as its whole half: a slope segment or a
-/// small signal whose half spans only a few codes fills them evenly (cluster = the half), so it is no plateau.
+/// ... AND the cluster is >= PLATEAU_DENSITY x as dense (samples per code) as its whole half: a
+/// slope segment or a small signal whose half spans only a few codes fills them evenly (cluster =
+/// the half), so it is no plateau.
 pub const PLATEAU_DENSITY: u32 = 2;
-/// One level: the record's mode +- LEVEL_NOISE_CODES holds all but < 1/32 of the samples (noise of a DC level).
+/// One level: the record's mode +- LEVEL_NOISE_CODES holds all but < 1/32 of the samples (noise of
+/// a DC level).
 pub const LEVEL_NOISE_CODES: usize = 1;
-/// ... AND the whole record spans fewer codes than this: noise that passes the share rule has a sigma below 0.7 codes,
-/// so its extremes stay inside; samples farther out are narrow pulses, not noise.
+/// ... AND the whole record spans fewer codes than this: noise that passes the share rule has a
+/// sigma below 0.7 codes, so its extremes stay inside; samples farther out are narrow pulses, not
+/// noise.
 pub const LEVEL_SPAN_CODES: usize = 8;
 
 #[derive(Clone, Debug)]
@@ -34,8 +38,8 @@ pub fn code(pop: u16) -> i8 {
     pop as u8 as i8
 }
 
-/// A record sample as Timing reads it: 2 x its signed code (FIFO pops (u16) or the kept read-0 codes (u8)
-/// of the one-read measure replay, without a u8 -> u16 stage copy).
+/// A record sample as Timing reads it: 2 x its signed code (FIFO pops (u16) or the kept read-0
+/// codes (u8) of the one-read measure replay, without a u8 -> u16 stage copy).
 pub trait Sample: Copy {
     fn v2(self) -> i16;
 }
@@ -61,15 +65,16 @@ pub struct LevelResult {
     pub max: i8,
     pub top: i8,
     pub base: i8,
-    /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli` / `rms_milli`).
+    /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli`
+    /// / `rms_milli`).
     pub sum: i64,
     pub sq: u64,
     /// The generator-tone bin of this read (tone.rs; None = no tone or too few periods).
     pub tone: Option<crate::tone::Bin>,
 }
 
-/// The derived format, `tone` only when there is one: the recorded level vectors (d7f_vectors, the golden hash) stay
-/// the text of a tone-less read.
+/// The derived format, `tone` only when there is one: the recorded level vectors (d7f_vectors, the
+/// golden hash) stay the text of a tone-less read.
 impl core::fmt::Debug for LevelResult {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut d = f.debug_struct("LevelResult");
@@ -110,8 +115,8 @@ impl LevelResult {
     }
 }
 
-/// Floor square root, digit by digit (exact for all u64; no float, no table: `u64::isqrt` and libm::sqrt each pull a
-/// 256 B table into the hot region).
+/// Floor square root, digit by digit (exact for all u64; no float, no table: `u64::isqrt` and
+/// libm::sqrt each pull a 256 B table into the hot region).
 pub(super) fn isqrt(mut v: u64) -> u64 {
     let mut root = 0u64;
     let mut bit = 1u64 << 62;
@@ -131,9 +136,9 @@ pub(super) fn isqrt(mut v: u64) -> u64 {
 }
 
 impl Levels {
-    /// Most samples one `Levels` takes: every histogram bin stays exact (no saturation), so `finish` derives the sum
-    /// and sum of squares from the bins. The measure take reads at most
-    /// take::MEASURE_MAX_POPS per lane (const assert there).
+    /// Most samples one `Levels` takes: every histogram bin stays exact (no saturation), so
+    /// `finish` derives the sum and sum of squares from the bins. The measure take reads at
+    /// most take::MEASURE_MAX_POPS per lane (const assert there).
     pub const MAX_N: u32 = u16::MAX as u32;
 
     /// Levels that also correlate their pops with the tone `cfg` (None = plain Levels).
@@ -159,11 +164,13 @@ impl Levels {
         let hi = 255 - self.hist.iter().rev().position(|&h| h != 0)?;
         let mid = (lo + hi) / 2;
         let need = (self.n / 32).max(1) as u16;
-        // mode of each half (ties -> the outer code); a plateau = the mode holds >= `need` samples AND the mode +-
-        // PLATEAU_CODES holds >= 1 / PLATEAU of its half (seen on the device: coherent sampling, e.g. 12.5 samples per
-        // period, fills ~25 codes equally, each >= n/32, so the bare `need` picked an arbitrary code: unit sine base 0,
-        // ramp top 2; a 'mode >= 4 x mean occupied code' rule lost the device's 10 kHz square top (62 -> max 65) to its
-        // edge / overshoot codes); else the extreme (ramp, sine without plateau)
+        // mode of each half (ties -> the outer code); a plateau = the mode holds >= `need` samples
+        // AND the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half (seen on the
+        // device: coherent sampling, e.g. 12.5 samples per period, fills ~25 codes equally,
+        // each >= n/32, so the bare `need` picked an arbitrary code: unit sine base 0, ramp
+        // top 2; a 'mode >= 4 x mean occupied code' rule lost the device's 10 kHz square top (62 ->
+        // max 65) to its edge / overshoot codes); else the extreme (ramp, sine without
+        // plateau)
         let mode = |range: core::ops::RangeInclusive<usize>, outer_hi: bool, extreme: usize| {
             let mut best = extreme;
             let mut total = 0u32;
@@ -178,8 +185,9 @@ impl Levels {
             let (c0, c1) =
                 (best.saturating_sub(PLATEAU_CODES).max(r0), (best + PLATEAU_CODES).min(r1));
             let cluster: u32 = (c0..=c1).map(|i| u32::from(self.hist[i])).sum();
-            // density: cluster / cluster codes >= PLATEAU_DENSITY x total / half codes (device record: the
-            // 1 kHz sine at 2 us/div = a 13-code slope, half 7 codes, mode +- 2 = 5 of them -> 'plateau' top 0 of max 6)
+            // density: cluster / cluster codes >= PLATEAU_DENSITY x total / half codes (device
+            // record: the 1 kHz sine at 2 us/div = a 13-code slope, half 7 codes, mode
+            // +- 2 = 5 of them -> 'plateau' top 0 of max 6)
             let dense =
                 cluster * (r1 - r0 + 1) as u32 >= PLATEAU_DENSITY * total * (c1 - c0 + 1) as u32;
             if self.hist[best] >= need && cluster * PLATEAU >= total && dense {
@@ -188,10 +196,11 @@ impl Levels {
                 extreme
             }
         };
-        // one level (DC + noise): a span under LEVEL_SPAN_CODES and all but < 1/32 of the samples within the record's
-        // mode +- LEVEL_NOISE_CODES -> top =
-        // base = that mode (device record: GND CH1 -3..0, mean -1.04, sigma 0.5: the halves split at
-        // the range mid put the noise peak in one half -> no plateau -> extremes 0/-3, FPGA -1/-1)
+        // one level (DC + noise): a span under LEVEL_SPAN_CODES and all but < 1/32 of the samples
+        // within the record's mode +- LEVEL_NOISE_CODES -> top =
+        // base = that mode (device record: GND CH1 -3..0, mean -1.04, sigma 0.5: the halves split
+        // at the range mid put the noise peak in one half -> no plateau -> extremes 0/-3,
+        // FPGA -1/-1)
         let g = (lo..=hi).fold(lo, |b, i| if self.hist[i] > self.hist[b] { i } else { b });
         let near: u32 = (g.saturating_sub(LEVEL_NOISE_CODES).max(lo)
             ..=(g + LEVEL_NOISE_CODES).min(hi))
@@ -229,8 +238,8 @@ pub struct Levels2 {
     pub mid: i16,
     pub hi90: i16,
     pub hyst: i16,
-    /// Half width of the line-fit band around mid (>= hyst; measured: amp/20 gave the device's 0.1 code/step
-    /// ramp ~120 samples -> 1.08 steps worst period error; amp/8 -> ~310 samples).
+    /// Half width of the line-fit band around mid (>= hyst; measured: amp/20 gave the device's 0.1
+    /// code/step ramp ~120 samples -> 1.08 steps worst period error; amp/8 -> ~310 samples).
     pub fit: i16,
 }
 
@@ -251,9 +260,9 @@ impl Levels2 {
         })
     }
 
-    /// These levels as seen by one edge direction (`toward`): rising as is; falling negated, so lo10 / hi90 swap roles
-    /// (the start level of a falling edge is -hi90, its end -lo10). Timing::cross is exact under the negation
-    /// (cross_is_negation_symmetric).
+    /// These levels as seen by one edge direction (`toward`): rising as is; falling negated, so
+    /// lo10 / hi90 swap roles (the start level of a falling edge is -hi90, its end -lo10).
+    /// Timing::cross is exact under the negation (cross_is_negation_symmetric).
     #[inline(always)]
     pub(super) fn toward(self, rising: bool) -> Levels2 {
         if rising {
@@ -263,13 +272,15 @@ impl Levels2 {
         }
     }
 
-    /// In a direction's frame: `x` ends that edge's fit episode (beyond the fit band, or the opposite edge confirmed).
+    /// In a direction's frame: `x` ends that edge's fit episode (beyond the fit band, or the
+    /// opposite edge confirmed).
     #[inline(always)]
     pub(super) fn ends_fit(&self, x: i16) -> bool {
         x >= self.mid + self.fit || x <= self.mid - self.hyst
     }
 
-    /// In a direction's frame: `x` is on the far side of the fit band (that edge's episode restarts).
+    /// In a direction's frame: `x` is on the far side of the fit band (that edge's episode
+    /// restarts).
     #[inline(always)]
     pub(super) fn far(&self, x: i16) -> bool {
         x <= self.mid - self.fit

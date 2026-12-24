@@ -30,17 +30,20 @@ pub struct Trig {
 pub enum TrigKind {
     #[default]
     Edge = 0,
-    /// Pulse width: the time between the slope's edge and the next opposite edge, longer / shorter than the time.
+    /// Pulse width: the time between the slope's edge and the next opposite edge, longer / shorter
+    /// than the time.
     Pulse = 1,
     /// No edge of the slope for the time (fires once per idle stretch).
     Timeout = 2,
-    /// A pulse that crosses one threshold of the band and returns without crossing the other (time ignored).
+    /// A pulse that crosses one threshold of the band and returns without crossing the other (time
+    /// ignored).
     Runt = 3,
     /// Transition time through the band, longer / shorter than the time.
     Slope = 4,
     /// Rising slope: the signal leaves the band; falling: it enters it (time ignored).
     Window = 5,
-    /// Serial pattern trigger (row 0x3F value 6; 7 stays edge): rows 0x40 / 0x44 / 0x48, `TrigQual::serial`.
+    /// Serial pattern trigger (row 0x3F value 6; 7 stays edge): rows 0x40 / 0x44 / 0x48,
+    /// `TrigQual::serial`.
     Serial = 6,
 }
 
@@ -64,12 +67,14 @@ impl TrigKind {
     }
 }
 
-/// The trigger qualifier as the user sets it (Setting TriggerType.. TriggerHoldoff; all 0 = edge, today's
-/// trigger). Indices are kept as set; the register words clamp them (`time_clocks`, `holdoff_clocks`, `band_codes`).
+/// The trigger qualifier as the user sets it (Setting TriggerType.. TriggerHoldoff; all 0 = edge,
+/// today's trigger). Indices are kept as set; the register words clamp them (`time_clocks`,
+/// `holdoff_clocks`, `band_codes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct TrigQual {
     pub kind: TrigKind,
-    /// Condition of pulse width / slope: false = longer than the time, true = shorter (row 0x3F bit 3).
+    /// Condition of pulse width / slope: false = longer than the time, true = shorter (row 0x3F
+    /// bit 3).
     pub shorter: bool,
     /// Index into `TRIG_TIMES` (20 ns .. 20 s).
     pub time: u8,
@@ -82,11 +87,11 @@ pub struct TrigQual {
     pub serial_word: SerialWord,
 }
 
-/// The serial trigger carriage of `TrigQual` (u64 little endian, align 1: AcqState holds seven copies of Setup, so a
-/// wider field type would grow it): bits 0..29 the ID / first byte (`SerialValue::id`), 29 ext, 30 data on, 31..39
-/// the data byte, 39..41 R/W (0 either, 1 write, 2 read), 41..57 the Measure >
-/// Decode options (`DecodeOptions::pack`). A change of any of them in Mode Serial changes the Setup = a restart that
-/// rewrites the rows.
+/// The serial trigger carriage of `TrigQual` (u64 little endian, align 1: AcqState holds seven
+/// copies of Setup, so a wider field type would grow it): bits 0..29 the ID / first byte
+/// (`SerialValue::id`), 29 ext, 30 data on, 31..39 the data byte, 39..41 R/W (0 either, 1 write, 2
+/// read), 41..57 the Measure > Decode options (`DecodeOptions::pack`). A change of any of them in
+/// Mode Serial changes the Setup = a restart that rewrites the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct SerialWord(pub [u8; 8]);
 
@@ -229,14 +234,16 @@ pub fn holdoff_clocks(i: u8) -> u32 {
     if i == 0 { 0 } else { time_clocks(i - 1) }
 }
 
-/// Band width in ADC codes of band index `b` (0.5 / 1 / 2 / 4 div, rounded half up: 13 / 25 / 50 / 100; clamped).
+/// Band width in ADC codes of band index `b` (0.5 / 1 / 2 / 4 div, rounded half up: 13 / 25 / 50 /
+/// 100; clamped).
 pub const fn band_codes(b: u8) -> i16 {
     let b = if b as usize >= TRIG_BANDS { TRIG_BANDS as u8 - 1 } else { b };
     ((CODES_PER_DIV << b) + 1) / 2
 }
 
 impl Trig {
-    /// The trigger words for a source / slope / sweep / level (hysteresis `TRIG_HYST`, thresholds saturated to ADC codes).
+    /// The trigger words for a source / slope / sweep / level (hysteresis `TRIG_HYST`, thresholds
+    /// saturated to ADC codes).
     pub fn regs(&self) -> TrigRegs {
         let l = self.level;
         let q = self.qual;
@@ -276,8 +283,8 @@ pub struct TrigRegs {
     /// Upper and lower threshold (ADC codes) of the source channel (`source`: 0 = CH1, 1 = CH2).
     pub hi: u16,
     pub lo: u16,
-    /// Trigger time (rows 0x39 / 0x3A) and holdoff (0x3B / 0x3C) in 8 ns clocks; type word (0x3F: [2:0] type,
-    /// [3] condition shorter, set for pulse width / slope only).
+    /// Trigger time (rows 0x39 / 0x3A) and holdoff (0x3B / 0x3C) in 8 ns clocks; type word (0x3F:
+    /// [2:0] type, [3] condition shorter, set for pulse width / slope only).
     pub time: u32,
     pub holdoff: u32,
     pub kind: u16,
