@@ -184,6 +184,10 @@ fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut Us
     use files::logger::{dmm_row, scope_row, Source};
     let mode = acq.app.mode();
     let source = files.log.source();
+    ui.readout.log_mask = match source {
+        files::logger::Source::Scope { mask, .. } if files.log.logging() => mask,
+        _ => 0,
+    };
     if files.log.logging() && mode != log_mode(source) {
         files.log.stop();
     }
