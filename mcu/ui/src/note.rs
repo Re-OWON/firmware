@@ -330,8 +330,7 @@ impl Note {
 
     // ---- Self-cal: plain words, stays until the next key ----
 
-    /// The end of a Self-cal in plain words. False = nothing to show: no end, or a result that no
-    /// store keeps.
+    /// The end of a Self-cal in plain words. False = nothing to show: the run has not ended.
     #[inline(never)]
     pub fn selfcal_result(&mut self, now_ms: u32, end: SelfCalNote) -> bool {
         let (text, tone) = match end {
@@ -345,7 +344,8 @@ impl Note {
             | SelfCalNote::NoCalibration
             | SelfCalNote::NoAcquisition => ("No acquisition - retry", Tone::Error),
             SelfCalNote::Cancelled => ("Cancelled", Tone::Info),
-            SelfCalNote::Running | SelfCalNote::Unsaved => return false,
+            SelfCalNote::Unsaved => ("Done - not saved, lost at power-off", Tone::Error),
+            SelfCalNote::Running => return false,
         };
         self.put(now_ms, tone, Span::UntilKey, end.tag(), format_args!("{text}"));
         true

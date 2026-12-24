@@ -82,8 +82,7 @@ mod tests {
             (SelfCalNote::NoCalibration, "No cal", Some("No acquisition - retry")),
             (SelfCalNote::NoAcquisition, "No acq", Some("No acquisition - retry")),
             (SelfCalNote::Cancelled, "Cancel", Some("Cancelled")),
-            // a result that no store keeps has no words on the note line
-            (SelfCalNote::Unsaved, "-", None),
+            (SelfCalNote::Unsaved, "Unsaved", Some("Done - not saved, lost at power-off")),
         ];
         for (state, tag, words) in ends {
             let (mut menu, mut line) = (Menu::new(), Note::new());
