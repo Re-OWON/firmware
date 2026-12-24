@@ -60,7 +60,7 @@ pub(crate) fn shown_note<'a>(ui: &'a UiState, acq: &'a AcqState) -> Option<Shown
     let page_note = match ui::screen::page(ui.redraw.test_screen().map(usize::from), acq.app.mode())
     {
         Page::Dmm => ui.dmm_ui.note,
-        Page::Gen if !acq.app.gen_settings().on => acq.app.gen_ui().note,
+        Page::Gen if !acq.app.gen_settings().on => acq.app.gen_ui().note(),
         Page::Gen | Page::Scope | Page::Test(_) => "",
     };
     if !page_note.is_empty() {

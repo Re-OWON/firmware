@@ -154,7 +154,7 @@ impl App {
             return false;
         }
         gen_limit_notes(note, &self.gen, &self.gen_ui, ms);
-        if self.gen_ui.note == "Busy" {
+        if self.gen_ui.note() == "Busy" {
             note_show(note, |n| {
                 n.file_result(ms, ui::note::FileResult::Busy, "");
             }); // a file load runs: the edit was refused

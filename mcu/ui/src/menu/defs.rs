@@ -274,7 +274,7 @@ pub enum Item {
 /// Read-only values a menu shows (`Item::Info`); the fw keeps them current (`MenuInputs::on_ms`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Info {
-    /// Time since power-on, "00h:00m" (manual p20 System > Display 'Turned on').
+    /// Time since power-on, "00h:00m" (the System > Display 'Turned on' row, manual p20).
     TurnedOn,
 }
 

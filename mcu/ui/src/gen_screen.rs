@@ -49,11 +49,12 @@ pub enum FreqLimit {
     Min,
 }
 
-/// Which limit the last key's step ran into on the Offset / Freq / Period fields (one byte: `GenUi` is copied and
+/// Which limit the last key's step ran into on the Amplitude / Offset / Freq / Period fields (one byte: `GenUi` is copied and
 /// compared on every key and in the main loop, a bigger field cost ~4 KB of hot flash through inlining).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
     None,
+    Ampl,
     Offset,
     FreqMax,
     FreqMin,
@@ -72,46 +73,37 @@ pub enum GenEvent {
     Output(bool),
 }
 
-/// The generator screen's own state: the selected row, the alternate-field bits, the digit cursors and the notes
-/// of the last key. The settings (`GenSettings`, with the output on / off) are the app's (`App::gen`) and are passed to
-/// every key and draw call.
+/// The GEN page's own state, the part the page draws (console `GENUI?` reply, uirender --gen `GENUI=`;
+/// `digit` is indexed by `Field`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GenUi {
-    /// Why the output went off (fw: no gen cal, not the clean image), shown until the next key; "" = none.
-    pub note: &'static str,
-    /// An amplitude step the last key tried past the limit: the largest amplitude (mV) the load and offset allow
-    /// (fw: the note line "Max 2.500 Vpp at 50 Ohm"); cleared by the next key.
-    limit_refused: Option<i64>,
-    /// An Offset / Freq / Period step the last key tried past its limit (fw: the note line, batch2); cleared by the
-    /// next key. The values (largest offset, shape top) are read from the unchanged state.
-    refused: Clip,
+pub struct GenUiState {
     /// Selected row index into `rows(kind)`.
-    sel: u8,
+    pub sel: u8,
     /// Bit per `Row`: the row shows its alternate field.
-    alt: u8,
-    /// Digit cursor per field (exponent of the `unit`).
-    digit: [i8; FIELDS],
+    pub alt: u8,
     /// First visible row of the 6-row window (`window`).
-    scroll: u8,
+    pub scroll: u8,
+    /// Digit cursor per field (exponent of the `unit`).
+    pub digit: [i8; FIELDS],
     /// Digit cursor per modulation field: byte = mode - 1, low nibble = the row's first field, high = its F2 partner;
     /// a nibble is the exponent minus the field's lowest digit (`MField::spec`).
-    mdig: [u8; 4],
+    pub mdig: [u8; 4],
+    /// Why the output went off (fw: no gen cal, not the clean image), shown until the next key; "" = none.
+    pub note: &'static str,
+}
+
+/// The generator screen's own state: the drawn part (`GenUiState`) and the notes of the last key. The settings
+/// (`GenSettings`, with the output on / off) are the app's (`App::gen`) and are passed to every key and draw call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GenUi {
+    st: GenUiState,
+    /// The limit the last key's step ran into (fw: the note line, batch2); cleared by the next key. The values
+    /// (largest amplitude, largest offset, shape top) are read from the unchanged state.
+    refused: Clip,
     /// The Type value of a file selection whose load failed (`App` `Command::GenArbRevert`; 0 = none): the next Type
     /// key (F2 Next, Up / Down) steps from it, so a missing ARB<n>.CSV is stepped past, never a trap; any key ends it.
     /// Not drawn (not in `GenUiState`); one byte (it fills padding: `Drawn` holds a `GenUi`, screen_tests size guard).
     type_from: u8,
-}
-
-/// `GenUi::state`: the drawn part of the GEN page's own state (field meanings as in `GenUi`; `digit` indexed by `Field`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GenUiState {
-    pub sel: u8,
-    pub alt: u8,
-    pub scroll: u8,
-    pub digit: [i8; FIELDS],
-    pub mdig: [u8; 4],
-    /// Why the output went off ("" = none): drawn in the output line.
-    pub note: &'static str,
 }
 
 impl Default for GenUi {
@@ -136,18 +128,27 @@ impl GenUi {
         digit[Field::Fall as usize] = -9;
         digit[Field::Ohm as usize] = 1;
         GenUi {
-            note: "",
-            limit_refused: None,
+            st: GenUiState {
+                sel: 0,
+                alt: 0,
+                scroll: 0,
+                digit,
+                // Sweep Stop 1 kHz / Time 100 ms digit; AM Depth 10 % / Rate 1 Hz; FM Dev 1 kHz / Rate 1 Hz; Burst
+                // Cycles 1 / Period 1 ms.
+                mdig: [0x23, 0x12, 0x13, 0x30],
+                note: "",
+            },
             refused: Clip::None,
-            sel: 0,
-            alt: 0,
-            digit,
-            scroll: 0,
-            // Sweep Stop 1 kHz / Time 100 ms digit; AM Depth 10 % / Rate 1 Hz; FM Dev 1 kHz / Rate 1 Hz; Burst
-            // Cycles 1 / Period 1 ms.
-            mdig: [0x23, 0x12, 0x13, 0x30],
             type_from: 0,
         }
+    }
+
+    /// The output-off note (fw: no gen cal, not the clean image), shown until the next key.
+    pub fn set_note(&mut self, note: &'static str) {
+        self.st.note = note;
+    }
+    pub fn note(&self) -> &'static str {
+        self.st.note
     }
 
     /// A file selection failed (no file, bad file): `failed` = the Type value it selected (a file slot, never 0); the
@@ -174,36 +175,21 @@ impl GenUi {
 
     /// What the GEN page draws from this state (console `GENUI?` reply, uirender --gen `GENUI=`): the
     /// selection, the alternate-field bits, the window, the digit cursors and the output note. The limit notes of
-    /// the last key (`limit_refused`, `refused`) are not in it: the fw shows them on the note line (`NOTE?`), not on this page.
+    /// the last key (`refused`) are not in it: the fw shows them on the note line (`NOTE?`), not on this page.
     pub fn state(&self) -> GenUiState {
-        GenUiState {
-            sel: self.sel,
-            alt: self.alt,
-            scroll: self.scroll,
-            digit: self.digit,
-            mdig: self.mdig,
-            note: self.note,
-        }
+        self.st
     }
 
     /// The state `st` (a host render of a read-back `GENUI?` reply); the limit notes of the last key are cleared.
     pub fn set_state(&mut self, st: &GenUiState) {
-        *self = GenUi {
-            note: st.note,
-            sel: st.sel,
-            alt: st.alt,
-            digit: st.digit,
-            scroll: st.scroll,
-            mdig: st.mdig,
-            ..GenUi::new()
-        };
+        *self = GenUi { st: *st, ..GenUi::new() };
     }
 
     /// The row cursor stays in the menu of the settings' shape (after `GenSettings::set_kind` / a remote shape change).
     pub fn clamp_sel(&mut self, s: &GenSettings) {
         let n = self.list(s).n;
-        self.sel = self.sel.min(n - 1);
-        self.scroll = window(self.scroll, self.sel, n, MAX_ROWS);
+        self.st.sel = self.st.sel.min(n - 1);
+        self.st.scroll = window(self.st.scroll, self.st.sel, n, MAX_ROWS);
     }
 
     /// The screen's rows: the shape's menu + the load, then Mod and the mode's rows.
@@ -234,9 +220,8 @@ impl GenUi {
     // Cold (console only): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
     #[inline(never)]
     pub fn take(&mut self, s: &mut GenSettings, g: Option<&Gen>) {
-        self.note = "";
+        self.st.note = "";
         self.type_from = 0;
-        self.limit_refused = None;
         self.refused = Clip::None;
         let Some(g) = g else {
             s.on = false;
@@ -249,30 +234,26 @@ impl GenUi {
 
     pub fn row(&self, s: &GenSettings) -> Row {
         let l = self.list(s);
-        l.r[usize::from(self.sel).min(usize::from(l.n) - 1)]
+        l.r[usize::from(self.st.sel).min(usize::from(l.n) - 1)]
     }
-    #[expect(
-        clippy::match_same_arms,
-        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-    )]
-    pub fn field_of(&self, s: &GenSettings, r: Row) -> Field {
-        let alt = self.alt & alt_mask(r) != 0;
+    pub fn field_of(&self, s: &GenSettings, r: Row) -> Option<Field> {
+        let alt = self.st.alt & alt_mask(r) != 0;
         match (r, alt) {
-            (Row::Freq, false) => Field::Freq,
-            (Row::Freq, true) => Field::Period,
-            (Row::Ampl, false) => Field::Ampl,
-            (Row::Ampl, true) => Field::High,
-            (Row::Offset, false) => Field::Offset,
-            (Row::Offset, true) => Field::Low,
-            (Row::Symmetry, _) => Field::Symmetry,
-            (Row::Width, false) => Field::Width,
-            (Row::Width, true) => Field::Duty,
-            (Row::Edge, false) => Field::Rise,
-            (Row::Edge, true) => Field::Fall,
-            (Row::Type, _) => Field::Type,
-            (Row::Load, _) if s.high_z() => Field::HighZ,
-            (Row::Load, _) => Field::Ohm,
-            // No `Field` (see `MField`): the key / view paths branch on `Row::is_mod` first.
+            (Row::Freq, false) => Some(Field::Freq),
+            (Row::Freq, true) => Some(Field::Period),
+            (Row::Ampl, false) => Some(Field::Ampl),
+            (Row::Ampl, true) => Some(Field::High),
+            (Row::Offset, false) => Some(Field::Offset),
+            (Row::Offset, true) => Some(Field::Low),
+            (Row::Symmetry, _) => Some(Field::Symmetry),
+            (Row::Width, false) => Some(Field::Width),
+            (Row::Width, true) => Some(Field::Duty),
+            (Row::Edge, false) => Some(Field::Rise),
+            (Row::Edge, true) => Some(Field::Fall),
+            (Row::Type, _) => Some(Field::Type),
+            (Row::Load, _) if s.high_z() => Some(Field::HighZ),
+            (Row::Load, _) => Some(Field::Ohm),
+            // No `Field` (see `MField`).
             (
                 Row::Mod
                 | Row::Stop
@@ -282,10 +263,10 @@ impl GenUi {
                 | Row::Cycles
                 | Row::Noise,
                 _,
-            ) => Field::Type,
+            ) => None,
         }
     }
-    pub fn field(&self, s: &GenSettings) -> Field {
+    pub fn field(&self, s: &GenSettings) -> Option<Field> {
         self.field_of(s, self.row(s))
     }
 
@@ -311,13 +292,13 @@ impl GenUi {
     pub fn cursor(&self, s: &GenSettings, f: Field) -> Option<i32> {
         let sp = spec(f)?;
         let (lo, hi) = self.cursor_range(s, f, &sp);
-        Some(i32::from(self.digit[f as usize]).clamp(lo, hi))
+        Some(i32::from(self.st.digit[f as usize]).clamp(lo, hi))
     }
 
     /// Up/Down: the cursor digit +-1 with carry (Type: next/previous shape). (the setting changed, the limit cut
     /// the step short or refused it).
-    fn step(&self, s: &mut GenSettings, up: bool) -> (bool, bool) {
-        let f = self.field(s);
+    fn step(&self, s: &mut GenSettings, field: Option<Field>, up: bool) -> (bool, bool) {
+        let Some(f) = field else { return (false, false) };
         let before = *s;
         let sign = if up { 1 } else { -1 };
         let mut clipped = false;
@@ -336,10 +317,10 @@ impl GenUi {
 
     /// A step the limit cut short: the Offset / Freq / Period notes (the amplitude one is set by `key`).
     #[inline(never)]
-    fn note_clipped(&mut self, s: &GenSettings, up: bool) {
-        match self.field(s) {
-            Field::Offset => self.refused = Clip::Offset,
-            f @ (Field::Freq | Field::Period) => {
+    fn note_clipped(&mut self, field: Option<Field>, up: bool) {
+        match field {
+            Some(Field::Offset) => self.refused = Clip::Offset,
+            Some(f @ (Field::Freq | Field::Period)) => {
                 // Period runs the other way: Up = longer = lower frequency.
                 let to_max = up == (f == Field::Freq);
                 self.refused = if to_max { Clip::FreqMax } else { Clip::FreqMin };
@@ -351,7 +332,7 @@ impl GenUi {
     /// Up on the Amplitude field refused by the limit by the last key: (largest amplitude in mV, the load in Ohm; None
     /// = High Z). Offset, Freq and Period: `offset_limit_refused`, `freq_limit_refused`.
     pub fn limit_refused(&self, s: &GenSettings) -> Option<(i64, Option<u16>)> {
-        self.limit_refused.map(|mv| (mv, s.load_ohm()))
+        (self.refused == Clip::Ampl).then(|| (s.ampl_max(), s.load_ohm()))
     }
 
     /// Up / Down on the Offset field cut short or refused by the level limit by the last key: the largest offset
@@ -372,18 +353,19 @@ impl GenUi {
     }
 
     pub fn key(&mut self, s: &mut GenSettings, key: Key) -> GenEvent {
-        self.note = "";
-        self.limit_refused = None;
+        self.st.note = "";
         self.refused = Clip::None;
-        let rows = self.list(s).n;
-        self.sel = self.sel.min(rows - 1);
-        let ev = if self.row(s).is_mod()
+        // The row list is built once for the key; a Type step may change it, so the window uses a new one.
+        let l = self.list(s);
+        self.st.sel = self.st.sel.min(l.n - 1);
+        let row = l.r[usize::from(self.st.sel)];
+        let ev = if row.is_mod()
             && matches!(key, Key::F2 | Key::Up | Key::Down | Key::Left | Key::Right)
         {
-            self.mod_key(s, key)
+            self.mod_key(s, key, row)
         } else {
-            let ev = self.shape_key(s, key, rows);
-            self.scroll = window(self.scroll, self.sel, self.list(s).n, MAX_ROWS);
+            let ev = self.shape_key(s, key, l.n, row);
+            self.st.scroll = window(self.st.scroll, self.st.sel, self.list(s).n, MAX_ROWS);
             ev
         };
         self.type_from = 0; // a failed file selection steers only the next key
@@ -391,9 +373,8 @@ impl GenUi {
     }
 
     /// F2 / Up / Down / Left / Right on a modulation row.
-    fn mod_key(&mut self, s: &mut GenSettings, key: Key) -> GenEvent {
-        let r = self.row(s);
-        let alt = self.alt & MOD_ALT != 0;
+    fn mod_key(&mut self, s: &mut GenSettings, key: Key, r: Row) -> GenEvent {
+        let alt = self.st.alt & MOD_ALT != 0;
         let up = key == Key::Up;
         let Some(m) = MField::of(r, alt) else {
             return match (r, key) {
@@ -403,7 +384,7 @@ impl GenUi {
                     let n = ModMode::ALL.len();
                     s.set_mod_mode(ModMode::ALL[if up { (i + 1) % n } else { (i + n - 1) % n }]);
                     // The new mode's rows start on their first field; the cursor stays inside the shorter list.
-                    self.alt &= !MOD_ALT;
+                    self.st.alt &= !MOD_ALT;
                     self.clamp_sel(s);
                     GenEvent::Changed
                 }
@@ -425,7 +406,7 @@ impl GenUi {
         match key {
             Key::F2 => {
                 // Row::Stop / Depth / Deviation / Cycles: the F2 pair.
-                self.alt ^= MOD_ALT;
+                self.st.alt ^= MOD_ALT;
                 GenEvent::Redraw
             }
             Key::Left | Key::Right => {
@@ -480,13 +461,13 @@ impl GenUi {
     fn mcursor(&self, s: &GenSettings, m: MField) -> i32 {
         let sp = m.spec();
         let (b, sh) = Self::mslot(s, m);
-        (sp.min_e + i32::from((self.mdig[b] >> sh) & 15)).clamp(sp.min_e, sp.max_e)
+        (sp.min_e + i32::from((self.st.mdig[b] >> sh) & 15)).clamp(sp.min_e, sp.max_e)
     }
     fn set_mcursor(&mut self, s: &GenSettings, m: MField, e: i32) {
         let sp = m.spec();
         let (b, sh) = Self::mslot(s, m);
         let n = (e.clamp(sp.min_e, sp.max_e) - sp.min_e) as u8;
-        self.mdig[b] = self.mdig[b] & !(15 << sh) | n << sh;
+        self.st.mdig[b] = self.st.mdig[b] & !(15 << sh) | n << sh;
     }
     /// Byte and shift of a modulation field's cursor nibble (`mdig`).
     fn mslot(s: &GenSettings, m: MField) -> (usize, u32) {
@@ -497,7 +478,7 @@ impl GenUi {
     fn mod_value(&self, s: &GenSettings, r: Row) -> (Text24, Option<usize>) {
         let mut t = Text24::new();
         let md = &s.modulation;
-        match (r, MField::of(r, self.alt & MOD_ALT != 0)) {
+        match (r, MField::of(r, self.st.alt & MOD_ALT != 0)) {
             (Row::Mod, _) => {
                 let _ = t.write_str(md.mode.name());
             }
@@ -519,52 +500,54 @@ impl GenUi {
     }
 
     /// The other keys (F1, F3, F4, Run/Stop, a shape row's F2 / Up / Down / Left / Right).
-    fn shape_key(&mut self, s: &mut GenSettings, key: Key, rows: u8) -> GenEvent {
+    fn shape_key(&mut self, s: &mut GenSettings, key: Key, rows: u8, row: Row) -> GenEvent {
+        let field = self.field_of(s, row);
         match key {
             Key::F1 => {
                 let i = Kind::ALL.iter().position(|&k| k == s.kind).unwrap_or(0);
                 self.set_kind(s, Kind::ALL[(i + 1) % Kind::ALL.len()]);
                 GenEvent::Changed
             }
-            Key::F2 => match self.field(s) {
-                Field::Type => {
+            Key::F2 => match field {
+                None => GenEvent::Ignored,
+                Some(Field::Type) => {
                     s.set(Field::Type, self.type_target(s, 1));
                     GenEvent::Changed
                 }
-                Field::Ohm | Field::HighZ => {
+                Some(Field::Ohm | Field::HighZ) => {
                     s.set_high_z(!s.high_z());
                     GenEvent::Changed
                 }
-                Field::Symmetry => GenEvent::Ignored,
+                Some(Field::Symmetry) => GenEvent::Ignored,
                 _ => {
-                    self.alt ^= alt_mask(self.row(s));
+                    self.st.alt ^= alt_mask(row);
                     GenEvent::Redraw
                 }
             },
             Key::F3 => {
-                self.sel = (self.sel + rows - 1) % rows;
+                self.st.sel = (self.st.sel + rows - 1) % rows;
                 GenEvent::Redraw
             }
             Key::F4 => {
-                self.sel = (self.sel + 1) % rows;
+                self.st.sel = (self.st.sel + 1) % rows;
                 GenEvent::Redraw
             }
             Key::Up | Key::Down => {
-                let (changed, clipped) = self.step(s, key == Key::Up);
-                if clipped && key == Key::Up && self.field(s) == Field::Ampl {
-                    self.limit_refused = Some(s.ampl_max());
+                let (changed, clipped) = self.step(s, field, key == Key::Up);
+                if clipped && key == Key::Up && field == Some(Field::Ampl) {
+                    self.refused = Clip::Ampl;
                 }
                 if clipped {
-                    self.note_clipped(s, key == Key::Up);
+                    self.note_clipped(field, key == Key::Up);
                 }
                 if changed { GenEvent::Changed } else { GenEvent::Redraw }
             }
             Key::Left | Key::Right => {
-                let f = self.field(s);
+                let Some(f) = field else { return GenEvent::Ignored };
                 let Some(sp) = spec(f) else { return GenEvent::Ignored };
                 let (lo, hi) = self.cursor_range(s, f, &sp);
                 let e = self.cursor(s, f).unwrap_or(lo) + if key == Key::Left { 1 } else { -1 };
-                self.digit[f as usize] = e.clamp(lo, hi) as i8;
+                self.st.digit[f as usize] = e.clamp(lo, hi) as i8;
                 GenEvent::Redraw
             }
             Key::RunStop => {
@@ -615,6 +598,6 @@ pub fn draw_with(f: &mut Frame, v: &GenView, table: &gen::TablePreview) {
 #[cfg(test)]
 impl GenUi {
     pub(crate) fn sel_for_test(&mut self, i: u8) {
-        self.sel = i;
+        self.st.sel = i;
     }
 }

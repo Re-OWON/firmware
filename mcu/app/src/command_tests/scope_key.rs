@@ -245,7 +245,7 @@ fn a_key_that_only_cancels_a_confirm_panel_redraws_once() {
     let mut u = Unit::boot();
     u.key(Key::System);
     u.key(Key::F3);
-    assert!(u.menu.armed().is_some(), "the confirm prompt is open");
+    assert!(u.menu.confirm_slot().is_some(), "the confirm prompt is open");
     // a voltage cursor ignores Left: the key changes nothing of its own
     u.app.settings.set(Setting::CursorType, 1);
     u.menu.set_focus(Focus::Cursor);

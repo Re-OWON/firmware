@@ -134,7 +134,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 SlotView::Radio { title, selected: u.get(setting) == value }
             }
             Item::Action { title, label, act, .. } => {
-                let value = if m.armed() == Some(slot as u8) {
+                let value = if m.confirm_slot() == Some(slot as u8) {
                     Some("Again?")
                 } else {
                     m.note(act).or(upgrade_state(m, act))
@@ -154,7 +154,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             }
         };
     }
-    let panel = m.armed().and_then(|slot| match items[slot as usize] {
+    let panel = m.confirm_slot().and_then(|slot| match items[slot as usize] {
         Item::Action { act, .. } => Some(PanelView { slot, act }),
         _ => None,
     });

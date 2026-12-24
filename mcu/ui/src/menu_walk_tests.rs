@@ -113,7 +113,7 @@ fn each_f_key_on_every_menu_page_answers_by_its_item() {
                 };
                 assert_eq!(event, expected, "{at}");
                 assert_eq!(m.current().map(|(d, p)| (d.id, p)), Some(open), "{at}: the open page");
-                assert_eq!(m.armed(), armed, "{at}: the confirm prompt");
+                assert_eq!(m.confirm_slot(), armed, "{at}: the confirm prompt");
             }
         }
     }

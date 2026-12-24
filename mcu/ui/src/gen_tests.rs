@@ -42,7 +42,7 @@ impl Rig {
         self.ui.value_text(&self.s, f)
     }
     pub(crate) fn field(&self) -> Field {
-        self.ui.field(&self.s)
+        self.ui.field(&self.s).expect("a shape row")
     }
     pub(crate) fn cursor(&self, f: Field) -> Option<i32> {
         self.ui.cursor(&self.s, f)
@@ -421,10 +421,10 @@ fn console_gen_fractional_hz_and_shape_params_read_back_exact() {
 fn console_gen_clamps_to_the_screen_limits() {
     // 20 Vpp at 50 ohm: the screen's limit (what the generator then gets); a failed earlier write's note is gone
     let mut g = Rig::new();
-    g.ui.note = "No gen cal";
+    g.ui.set_note("No gen cal");
     g.take(Some(&console_gen(Shape::Sine, 1000, 20_000, 0, Load::Ohm(50))));
     assert!(g.on);
-    assert_eq!(g.ui.note, "");
+    assert_eq!(g.ui.note(), "");
     assert_eq!(i64::from(g.gen().ampl_mv), g.get(Field::Ampl));
     assert!(g.gen().ampl_mv < 20_000 && g.gen().ampl_mv >= 2_000);
 }
@@ -767,6 +767,7 @@ fn rowv(g: &Rig, i: usize) -> (std::string::String, std::string::String) {
     let (l, t) = v.row(i);
     (l.into(), t.into())
 }
+#[track_caller]
 fn is(g: &Rig, i: usize, label: &str, value: &str) {
     assert_eq!(rowv(g, i), (label.into(), value.into()), "visible row {i}");
 }
