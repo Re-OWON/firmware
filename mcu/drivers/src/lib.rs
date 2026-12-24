@@ -11,3 +11,4 @@ extern crate std;
 pub mod clock;
 pub mod gpio;
 pub mod nor;
+pub mod ports;
