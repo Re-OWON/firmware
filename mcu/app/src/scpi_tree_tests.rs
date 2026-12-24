@@ -671,7 +671,7 @@ fn dmm_bench(r: dmm::Reading) -> Bench {
 
 #[test]
 fn dmm_nodes() {
-    use dmm::{ChipKey, Func, Input, PAT_MV, PAT_OHM, Step, Unit};
+    use dmm::{ChipKey, Func, Input, Pattern, Step, Unit};
     // not in DMM mode: -221, no reply
     let mut b = Bench::new();
     assert_eq!(b.run(":DMM:MEAS?"), "");
@@ -695,7 +695,7 @@ fn dmm_nodes() {
 
     // function sets = plans for the fw (DMM_PENDING)
     b.run(":DMM:CONFigure RESistance");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Pattern(PAT_OHM)]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[Step::Pattern(Pattern::Ohm)]);
     assert_eq!(b.take_changes(), change::DMM);
     b.i.dmm.drop_plan();
     b.run(":DMM:CONF:VOLT AC");
@@ -716,7 +716,7 @@ fn dmm_nodes() {
 
     // RANGe: an input switch; a manual range = goal reached frame by frame
     b.run(":DMM:RANGe 200mV");
-    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(PAT_MV));
+    assert_eq!(b.i.dmm.queued().unwrap().steps()[0], Step::Pattern(Pattern::MilliV));
     assert!(b.i.dmm.range_goal.is_none());
     b.i.dmm.drop_plan();
     b.run(":DMM:RANG 20V");

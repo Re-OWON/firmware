@@ -159,7 +159,7 @@ impl DmmLink {
         if self.open {
             return;
         }
-        self.pattern(0, gpiob, gpiod, fpga);
+        self.pattern(dmm::Pattern::V, gpiob, gpiod, fpga);
         for pin in [5, 6, 7, 8] {
             gpiob.set_pin_config(pin, NIBBLE_OUT_2MHZ);
         }
@@ -265,7 +265,13 @@ impl DmmLink {
     fn write_aux(&self, fpga: &mut impl fpgamap::Bus) {
         fpgamap::fe::write_dmm_aux(fpga, self.power, self.aux1);
     }
-    fn pattern(&mut self, n: u8, gpiob: &PortB, gpiod: &PortD, fpga: &mut impl fpgamap::Bus) {
+    fn pattern(
+        &mut self,
+        n: dmm::Pattern,
+        gpiob: &PortB,
+        gpiod: &PortD,
+        fpga: &mut impl fpgamap::Bus,
+    ) {
         let l = dmm::lines(n);
         gpiob.set_level(7, l.pb7);
         gpiob.set_level(6, l.pb6);

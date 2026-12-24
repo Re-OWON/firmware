@@ -87,14 +87,13 @@ impl Stats {
 
 /// The reading as a signed count at `KEY_EXP` decimals (count <= 65535 times 10^3 at most: fits an i32).
 fn key(r: &Reading) -> i32 {
-    let k = i64::from(r.count) * 10i64.pow(u32::from(KEY_EXP - r.exp.clamp(1, KEY_EXP)));
-    let k = k as i32;
+    let k = i32::from(r.count) * 10i32.pow(u32::from(KEY_EXP - r.exp.clamp(1, KEY_EXP)));
     if r.negative { -k } else { k }
 }
 
 /// A key as (negative, count) at `exp` decimals, rounded half away from zero (the shown reading's decimals).
-pub fn at_exp(k: i32, exp: u8) -> (bool, u64) {
-    let p = 10u64.pow(u32::from(KEY_EXP - exp.clamp(1, KEY_EXP)));
-    let a = u64::from(k.unsigned_abs());
+pub fn at_exp(k: i32, exp: u8) -> (bool, u32) {
+    let p = 10u32.pow(u32::from(KEY_EXP - exp.clamp(1, KEY_EXP)));
+    let a = k.unsigned_abs();
     (k < 0, (a + p / 2) / p)
 }

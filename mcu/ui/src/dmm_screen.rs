@@ -179,7 +179,7 @@ pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
         match k {
             Some(k) => {
                 let (neg, a) = dmm::stats::at_exp(k, exp);
-                let _ = crate::text::fixed(&mut t, neg, a, u32::from(exp));
+                let _ = crate::text::fixed(&mut t, neg, u64::from(a), u32::from(exp));
                 if let Some(u) = unit.as_ref().filter(|u| !u.as_str().is_empty()) {
                     let _ = t.write_char(' ');
                     let _ = t.write_str(u.as_str());
