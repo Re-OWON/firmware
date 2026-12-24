@@ -1997,7 +1997,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // row_cmd_force ('# ramp on 0': flat input, no edge): Normal at tb 3; STATUS before the force
     // (no record; trig_wait = 1 inside the power-up timeout, trigger trig_wait), the shadow run's
     // one take (window::take, scope-core take.rs: taken before the record it reads),
-    // acquire::force_trigger (0x30), STATUS after (done_any), then the pops of that pending take
+    // start::force (0x30), STATUS after (done_any), then the pops of that pending take
     // ('P'). A run-mode take answers only a record DONE after it (the record contract, NEXT: a take
     // after the forced record waits for a second trigger, none on a flat input)
     let normal = Setup { sweep: Sweep::Normal, ..single };
@@ -2007,7 +2007,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         crate::window::ready(b);
         window::write(b, &disp(&normal), normal.place());
         crate::window::take(b, &mut test_claim(Scan));
-        crate::acquire::force_trigger(b);
+        crate::start::force(b);
     }));
     cf.push("D 2000".into());
     cf.extend(calls(&mut |b| {
@@ -2346,7 +2346,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             v.extend(calls(&mut |b| {
                 crate::window::ready(b);
                 crate::window::take(b, &mut test_claim(Scan));
-                crate::acquire::force_trigger(b);
+                crate::start::force(b);
             }));
             // the record ends depth - trig_sample samples after its trigger; margin 64 samples (scales with the time
             // base) for the elements still on their way to the store

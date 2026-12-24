@@ -413,14 +413,6 @@ fn write_start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> Fe {
     crate::start::start(bus, cal, setup)
 }
 
-/// FORCE key / `:TRIGger:FORCe` (the register map 0x30 cmd_force): one trigger event now, whatever
-/// the input; the armed record finishes as if its trigger came (a Normal sweep without a qualifying
-/// edge shows a record).
-#[cfg(test)]
-pub fn force_trigger<B: Bus>(bus: &mut B) {
-    bus.strobe(regs::CMD_FORCE);
-}
-
 #[cfg(test)]
 #[path = "acquire_tests.rs"]
 mod tests;
