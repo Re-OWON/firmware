@@ -501,6 +501,13 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                     self.request = None;
                     self.out_len = 0;
                     self.out_sent = 0;
+                    if self.executing {
+                        // the host gave the response up: a suspended or flushing message is dropped with it
+                        // (`resume` answers false and the glue drops the engine's suspension); else `drained` turns
+                        // true on the emptied output and the message resumes into the next request's reply
+                        self.executing = false;
+                        self.message_done();
+                    }
                 }
                 Some(2)
             }

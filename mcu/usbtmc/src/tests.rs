@@ -968,3 +968,53 @@ fn new_message_interrupts_a_flushing_response() {
     assert_eq!((d, eom), (g.page(), true));
     assert_eq!(g.errors, [-410]);
 }
+
+/// INITIATE_ABORT_BULK_IN while a flushed response is read: the host gave the response up, so the suspended message is
+/// dropped with it (resume false). Before: `executing`/`flushing` stayed, `drained` turned true, the glue resumed the
+/// message and the next request got the middle of the old reply.
+#[test]
+fn abort_bulk_in_drops_the_flushing_message() {
+    let mut g = FwGlue::new(64);
+    g.host_write(1, b":DECode:DATA? 0\n");
+    // the host's read starts (request taken, first packet out) and is then aborted
+    g.out.push_back(request(2, 65536));
+    for _ in 0..3 {
+        g.pass();
+    }
+    assert!(g.in_fifo.take().is_some());
+    let mut c = [0u8; 24];
+    g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
+    assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
+    for _ in 0..8 {
+        g.pass();
+        g.in_fifo.take(); // the host drains what the device still sends
+    }
+    assert!(!g.busy, "the glue's resume found the message gone");
+    // the next query starts fresh: its reply is the whole new page, not the rest of the old one
+    g.rows = 2;
+    g.host_write(3, b":DECode:DATA? 0\n");
+    let (d, eom) = g.host_read(4, 50).unwrap();
+    assert_eq!((d, eom), (g.page(), true));
+}
+
+/// Same for a message that wrote its text before it suspended (a query earlier on the line): the abort drops it, the
+/// message does not resume into the next request.
+#[test]
+fn abort_bulk_in_drops_a_suspended_message() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q3", true));
+    assert_eq!(
+        t.respond(|_, sink| {
+            sink.write(b"abc").unwrap();
+            None
+        }),
+        Some(false)
+    );
+    t.bulk_out(&request(2, 4096));
+    let mut c = [0u8; 24];
+    t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
+    assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
+    assert!(!t.resume(|_, _| panic!("aborted")), "the message is gone");
+    assert!(t.can_receive());
+    assert_eq!(query(&mut t, 7, b"Q2", 4096), expected(2));
+}
