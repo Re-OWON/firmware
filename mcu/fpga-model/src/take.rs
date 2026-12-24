@@ -549,6 +549,17 @@ mod contract {
         }
     }
 
+    /// The `roll` row takes effect at the next record start: a take before it is a NEXT and gets nothing of the record
+    /// in flight.
+    #[test]
+    fn roll_written_without_an_arm_takes_nothing() {
+        let mut t = Take::running();
+        t.live = Some(Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], None));
+        let mut b = RegFile::with(t);
+        (b.set(regs::ROLL, 1), b.strobe(regs::CMD_TAKE));
+        assert_eq!(b.read_row(regs::STATUS), 0, "ROLL written without an arm takes nothing");
+    }
+
     /// 5: a LIVE take (roll) is answered with the record in flight, a snapshot: triggered 0, ref = the next position.
     #[test]
     fn roll_take_waits_for_the_live_record() {
