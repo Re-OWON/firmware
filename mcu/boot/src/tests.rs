@@ -516,9 +516,9 @@ fn no_erase_outside_the_app_region_and_the_status_page() {
         assert!((APP_BASE..=0x0807_CFFF).contains(&address) || (0x0807_D000..=0x0807_D7FF).contains(&address), "{op:x?}");
     }
     let same = |range: Range<u32>| before[(range.start - FLASH) as usize..(range.end - FLASH) as usize] == model.mem[(range.start - FLASH) as usize..(range.end - FLASH) as usize];
-    assert!(same(FLASH..APP_BASE) && same(0x0807_D800..0x0808_0000), "bootloader or calibration changed");
-    // the guard the hardware side applies again
-    for (address, allowed) in [(APP_BASE - 4, false), (APP_BASE, true), (0x0807_CFFC, true), (0x0807_D000, true), (0x0807_D7FC, true), (0x0807_D800, false), (FLASH, false)] {
+    assert!(same(FLASH..APP_BASE) && same(CALIBRATION), "bootloader or calibration changed");
+    // the guard the hardware side applies again; the calibration pages are proved at compile time (layout.rs CALIBRATION)
+    for (address, allowed) in [(APP_BASE - 4, false), (APP_BASE, true), (0x0807_CFFC, true), (0x0807_D000, true), (0x0807_D7FC, true), (FLASH, false)] {
         assert_eq!(writable(address), allowed, "{address:#x}");
     }
 }
