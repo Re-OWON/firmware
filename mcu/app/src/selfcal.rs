@@ -12,6 +12,7 @@ use fpgamap::selfcal::{
     SweepStep, ZERO,
 };
 pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
+use ui::selfcal_note::SelfCalNote;
 
 /// A running Self-cal: the model, the ms from which measure updates count and their average.
 pub struct SelfCalRun {
@@ -257,24 +258,15 @@ pub struct SelfCalSnap {
 /// Own frame (the master record copy; the stack-frame budget check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> Option<(&'static str, bool, Option<u8>)> {
+pub fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> Option<(SelfCalNote, bool, Option<u8>)> {
     let Some(master) = ports.cal_master() else {
-        return Some(("No cal", false, None));
+        return Some((SelfCalNote::NoCalibration, false, None));
     };
     r.last_m = r.acc.result();
     match r.model.step(&master, r.last_m) {
         Progress::Again => None,
-        Progress::Done(_) => Some(("Done", true, None)),
-        Progress::Failed(f, ch) => {
-            let note = match f {
-                Fail::Signal => "Fail sig",
-                Fail::Clipped => "Fail clip",
-                Fail::Range => "Fail rng",
-                Fail::NoConverge => "Fail conv",
-                Fail::NoData => "No data",
-            };
-            Some((note, false, Some(ch)))
-        }
+        Progress::Done(_) => Some((SelfCalNote::Done, true, None)),
+        Progress::Failed(f, ch) => Some((SelfCalNote::Failed(f), false, Some(ch))),
     }
 }
 
@@ -286,7 +278,7 @@ impl App {
 
     /// The Self-cal menu item: a running autoset ends, the generator output goes off (`Command::SelfCalStart`), the run
     /// replaces the last end and its first step starts. false = the first step did not start: no run (the caller ends
-    /// it with `selfcal_end`, note "No acq").
+    /// it with `selfcal_end`, `SelfCalNote::NoAcquisition`).
     pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
         let _ = self.apply(Command::SelfCalStart, ports);
         self.selfcal = SelfCalState::Run(SelfCalRun::new());
@@ -337,7 +329,7 @@ impl App {
         &mut self,
         ports: &mut P,
         ms: u32,
-    ) -> Option<(&'static str, bool)> {
+    ) -> Option<(SelfCalNote, bool)> {
         if self.selfcal.gain().is_some() {
             self.gain_step(ports, ms);
             return None;
@@ -355,7 +347,7 @@ impl App {
                 if self.selfcal_apply(ports, ms) {
                     return None;
                 }
-                ("No acq", false, None)
+                (SelfCalNote::NoAcquisition, false, None)
             }
             Some(end) => end,
         };

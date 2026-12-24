@@ -805,7 +805,7 @@ fn hor_cell_shows_the_acquisition_mode() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
     use fpgamap::start::AcqMode;
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
-    assert_eq!(modes.map(|m| acq_tag(m, false)), ["Sa", "Pk", "HR"]);
+    assert_eq!(modes.map(acq_tag), ["Sa", "Pk", "HR"]);
     let (x0, y0) = (161usize, 221usize);
     let (lo, hi) = (x0 + 62, x0 + 75);
     for focused in [false, true] {
@@ -817,7 +817,7 @@ fn hor_cell_shows_the_acquisition_mode() {
         let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
         let mut seen: std::vec::Vec<std::vec::Vec<(usize, usize)>> = std::vec::Vec::new();
         for m in modes {
-            let img = image(|b| draw(b, &MainView { acq_tag: acq_tag(m, false), ..base }));
+            let img = image(|b| draw(b, &MainView { acq_tag: acq_tag(m), ..base }));
             let mut ink = std::vec::Vec::new();
             for y in 0..HEIGHT {
                 for x in 0..WIDTH {
@@ -847,18 +847,17 @@ fn hor_cell_shows_the_acquisition_mode() {
     }
 }
 
-/// With the acquisition low-pass on (`acq_tag(mode, true)` = the mode tag plus one trailing space, `acq_tag_lp`) the HOR
+/// With the acquisition low-pass on (`MainView::acq_lp`) the HOR
 /// tag draws the mode text raised (ink rows y0+4..=y0+11, row y0+12 blank in the slot x0+62..=x0+75, y0 = 221) and
 /// the low-pass icon under it, exactly: hline x0+62..=x0+68 at y0+13, px (x0+69, y0+14), px (x0+70, y0+15), hline
 /// x0+71..=x0+75 at y0+16; black in the focused cell; no ink elsewhere in the slot columns; the plain tag is unchanged.
 #[test]
 fn hor_cell_shows_the_low_pass() {
-    use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, acq_tag_lp, draw};
+    use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
     use fpgamap::start::AcqMode;
     let (x0, y0) = (161usize, 221usize);
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
-    assert_eq!(modes.map(|m| acq_tag(m, true)), ["Sa ", "Pk ", "HR "]);
-    assert!(modes.iter().all(|&m| acq_tag_lp(acq_tag(m, true)) && !acq_tag_lp(acq_tag(m, false))));
+    assert!(modes.iter().all(|&m| acq_tag(m).trim_end() == acq_tag(m)), "the tag is the mode only");
     let mut icon: std::vec::Vec<(usize, usize)> =
         (x0 + 62..=x0 + 68).map(|x| (x, y0 + 13)).collect();
     icon.extend([(x0 + 69, y0 + 14), (x0 + 70, y0 + 15)]);
@@ -871,8 +870,8 @@ fn hor_cell_shows_the_low_pass() {
         };
         let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
         for m in modes {
-            let plain = image(|b| draw(b, &MainView { acq_tag: acq_tag(m, false), ..base }));
-            let img = image(|b| draw(b, &MainView { acq_tag: acq_tag(m, true), ..base }));
+            let plain = image(|b| draw(b, &MainView { acq_tag: acq_tag(m), ..base }));
+            let img = image(|b| draw(b, &MainView { acq_tag: acq_tag(m), acq_lp: true, ..base }));
             let (mut ink, mut text_rows) = (std::vec::Vec::new(), std::vec::Vec::new());
             for y in 0..HEIGHT {
                 for x in 0..WIDTH {
@@ -919,6 +918,22 @@ fn hor_cell_shows_the_low_pass() {
     }
 }
 
+/// The live view carries the acquisition mode and the low-pass apart from each other.
+#[test]
+fn live_view_takes_mode_and_low_pass() {
+    use crate::main_screen::{LiveInput, LiveText, TextBlocks, live};
+    use fpgamap::start::AcqMode;
+    let mut t = LiveText::new();
+    for (acq_mode, tag) in [(AcqMode::Sample, "Sa"), (AcqMode::Peak, "Pk"), (AcqMode::HiRes, "HR")]
+    {
+        for acq_lp in [false, true] {
+            let inp = LiveInput { acq_mode, acq_lp, ..marker_input([0; 2], 0, 0) };
+            let v = live(&inp, &mut t, TextBlocks::ALL);
+            assert_eq!((v.acq_tag, v.acq_lp), (tag, acq_lp));
+        }
+    }
+}
+
 /// With Acquisition ETS the HOR cell shows "ETS" in place of the mode tag (also with the low-pass on: no LP
 /// icon), right-aligned in the cell (ink x0+50..=x0+76, rows y0+6..=y0+13), dim GREY2 (the mode tag's grey) while the
 /// bins fill, WHITE when locked (same pixels), "ETS?" in ORANGE after a timeout (more pixels); the timebase of an ETS
@@ -943,8 +958,8 @@ fn hor_cell_shows_the_ets_state() {
         let mut sets = std::vec::Vec::new();
         for st in [EtsState::Fill, EtsState::Lock, EtsState::Timeout] {
             let (_, c) = ets_tag(st).unwrap();
-            for lp_tag in ["Sa", "Sa "] {
-                let img = image(|b| draw(b, &MainView { ets: st, acq_tag: lp_tag, ..base }));
+            for acq_lp in [false, true] {
+                let img = image(|b| draw(b, &MainView { ets: st, acq_lp, ..base }));
                 let mut ink = std::vec::Vec::new();
                 for y in 0..HEIGHT {
                     for x in 0..WIDTH {

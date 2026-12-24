@@ -38,6 +38,7 @@ fn scope_view(
         mode,
         pill,
         acq_tag: "Sa",
+        acq_lp: false,
         ets: fpgamap::hold::EtsState::Off,
         record_len: "8K",
         running: true,
@@ -340,7 +341,8 @@ fn hor_tag_render(dir: &Path) {
                 for (m, mn) in modes {
                     let focus = if focused { Focus::Horizontal } else { Focus::Channel(0) };
                     let view = ui::main_screen::MainView {
-                        acq_tag: acq_tag(m, lp),
+                        acq_tag: acq_tag(m),
+                        acq_lp: lp,
                         ..scope_view(Pill::Trig, "Trig", focus, ch2)
                     };
                     let img = render(|f| draw(f, &view));
@@ -1613,11 +1615,15 @@ fn scope_render(
         }
         // the item-box note of any act (the Upgrade box "ERR", the Hold box "Normal", the Save box results, the Self-cal "Running") is `Menu::note_shown` of the fw;
         // `Box::leak`: the menu holds `&'static str` (a host tool run, a few bytes)
-        if let Some((act, text)) = &d.item_note {
+        let running = ui::selfcal_note::SelfCalNote::Running.tag();
+        if d.item_note.as_ref().is_some_and(|(a, t)| *a == ui::menu::Act::SelfCal && t == running) {
+            menu.set_selfcal_running();
+            held.retain(|h| *h != "selfcal");
+        } else if let Some((act, text)) = &d.item_note {
             menu.set_note(*act, Box::leak(text.clone().into_boxed_str()));
             held.retain(|h| *h != "selfcal");
         } else if held.contains(&"selfcal") {
-            menu.set_note(ui::menu::Act::SelfCal, "Running");
+            menu.set_selfcal_running();
             held.retain(|h| *h != "selfcal");
         }
         if held.contains(&"about") {

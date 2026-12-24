@@ -514,6 +514,7 @@ pub mod note;
 pub mod refs;
 pub mod screen;
 pub mod screens;
+pub mod selfcal_note;
 pub mod softkeys;
 #[path = "fresh_look/tray.rs"]
 pub mod tray;
