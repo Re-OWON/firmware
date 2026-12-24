@@ -57,7 +57,8 @@ pub struct Setup {
     pub seg_lp: u8,
 }
 
-/// Written out because the derived one cannot be kept out of line: every compare would carry all field compares.
+/// Written out because the derived one cannot be kept out of line: every compare would carry a copy
+/// of all field compares.
 impl PartialEq for Setup {
     #[inline(never)]
     fn eq(&self, other: &Setup) -> bool {
