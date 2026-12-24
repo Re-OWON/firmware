@@ -1657,6 +1657,20 @@ fn fft_source_leaving_math_switches_math_off() {
     }
 }
 
+/// Source CH2 -> Math while the view is on: the FFT shows the Math stream, so Math stays on.
+#[test]
+fn fft_source_entering_math_keeps_math_on() {
+    use fpgamap::fft::{Fft, MenuItem, Source};
+    let mut m = Menu::new();
+    m.user.set_math(1);
+    m.store_view(&Fft { on: true, source: Source::Ch2, ..Fft::DEFAULT });
+    m.key(Key::Measure, 0);
+    m.key(Key::F3, 0);
+    assert_eq!(m.key(Key::F2, 0), Event::Fft(MenuItem::Source));
+    assert_eq!((MenuItem::Source.get(m.options()), m.user.math()), (2, 1));
+    assert_eq!(m.note(Act::Lane1), None);
+}
+
 /// Measure > Auto F4 = Trend Off / On (runtime only): the slot shows it, the saved values do not change, and
 /// lane 1 has one owner (Trend on = Math off, noted on the slot).
 #[test]
