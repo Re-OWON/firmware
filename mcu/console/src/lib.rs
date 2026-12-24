@@ -93,11 +93,9 @@ const SCPI_PREFIX: &[u8] = b"SCPI ";
 pub enum Action<'a> {
     None,
     /// `ID?` -> `ID Re:OWON HDS307S <version>`
-    /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init
-    /// set .. seq .. w .. e .. ..`
-    ///     (mass storage blocks since start; SPI0 flash init result; settings store, table and
-    ///     session fields: the
-    ///     whole line in reply/device.rs `stat`)
+    /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init set .. seq .. w .. e .. ..`
+    ///     (mass storage blocks since start; SPI0 flash init result; settings store, table and session fields:
+    ///     the whole line in reply/device.rs `stat`)
     Reply(Reply<'a>),
     /// Device, power and generator commands (fw console_cmd/device.rs).
     Device(DeviceCmd),
@@ -151,8 +149,7 @@ pub enum DeviceCmd {
     ///     e.g. `UP ms 402417 reset pin+fwdgt`; `-` = no flag set (the bootloader may have cleared them before the
     ///     app). The kept boot cause is reported on every `UP?` (it does not turn into `-` after the first read; the
     ///     flags in hardware are cleared at boot, so the next reset shows only its own cause). The prefix `UP ms <n>`
-    ///     is unchanged; host parsers must not anchor at the line end (resetcause.rs). Then ` dbg
-    ///     <0|1>`:
+    ///     is unchanged; host parsers must not anchor at the line end (resetcause.rs). Then ` dbg <0|1>`:
     ///     1 = a debugger is attached (DHCSR C_DEBUGEN) or was used since power-on (DBGMCU_CR FWDGT_HOLD, reset only at
     ///     power-on), read live (fw fault.rs `debugger_seen`); `HANG` runs only at `dbg 0`. E.g. `UP ms 812 reset fwdgt dbg 0`
     Uptime,
@@ -227,9 +224,8 @@ pub enum ProbeCmd {
     FpgaRead,
     /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> image_kind <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
     DmaRead,
-    /// `DSET <0|6..10>`: EXMC write data setup now (table row `dset`): 6..10 = that setting, 0 =
-    /// the
-    /// boot init value again (10: 00005091/00000914); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).
+    /// `DSET <0|6..10>`: EXMC write data setup now (table row `dset`): 6..10 = that setting,
+    /// 0 = the boot init value again (10: 00005091/00000914); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).
     ///
     /// `DSET <0|6..10>` -> `DSET <d> bus <SNCTL0>/<SNWTCFG0>`
     WriteDset(u8),
@@ -255,9 +251,8 @@ pub enum LoopCmd {
     ///     FPGA reload, not binned; stack free = never-written bytes above the MPU guard; ... `ep0 zlp <n> setup <n>
     ///     out <n>` = USBD interrupt EP0 counters since boot: status ZLPs acked in the interrupt, SETUPs, OUT packets
     ///     without the SETUP flag and count != 0; usbd Ep0Counters; `over5ms <n>` = passes of 5000 us or more since
-    ///     the start / LOOP CLEAR (app LoopStat::over5ms; the loop-time gate is over5ms / n <= 1
-    ///     %); `ev <u>/<o>` = FPGA events 0x0F error bits
-    ///     counted since boot (LOOP CLEAR keeps them): <u> FIFO underrun, <o> stream overrun; each
+    ///     the start / LOOP CLEAR (app LoopStat::over5ms; the loop-time gate is over5ms / n <= 1 %);
+    ///     `ev <u>/<o>` = FPGA events 0x0F error bits counted since boot (LOOP CLEAR keeps them): <u> FIFO underrun, <o> stream overrun; each
     ///     up to 99999; fpgamap::events, v3 image only; then ` by <h>:<n> ...` = the underrun sightings by read-out
     ///     holder at the poll (scr csv shot ref shd shl con scan dec, none = nobody held; nonzero only, `by -` = none
     ///     seen; each up to 99; holders that coexist each count))
