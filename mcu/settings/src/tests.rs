@@ -884,8 +884,9 @@ mod nref_store {
         Some((info(k), spans(k).iter().map(|&s| refwave::word(s)).collect()))
     }
 
-    /// The unit drive: absent + no create -> NotFound (fw: no store, "No drive"); created at boot (16384 B, all
-    /// empty); save R1 and R4, reload after a reopen; fsck clean, mtools reads the file, the stock file untouched.
+    /// The unit drive: absent + no create -> NotFound (fw: no store, "No drive"); created at boot
+    /// (16384 B, all empty); save R1 and R4, reload after a reopen; fsck clean, mtools reads the file,
+    /// the original firmware's file untouched.
     #[test]
     fn save_reload_on_the_unit_drive() {
         let mut m = drive();

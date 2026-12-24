@@ -607,7 +607,7 @@ fn bar_dumps_render(dir: &Path) {
         ("trigger_p1", open(&[Key::Trigger], None)),
         ("trigger_p2", open(&[Key::Trigger, Key::F4], None)),
         ("trigger_p4_holdoff", {
-            // A time option with a micro unit ("200μs" fresh, "200 us" stock); Edge re-packs page 4 to Holdoff alone
+            // A time option with a micro unit ("200μs"); Edge re-packs page 4 to Holdoff alone
             let (m, mut u) = open(&[Key::Trigger, Key::F4, Key::F4, Key::F4], None);
             let t200us = (0..fpgamap::acq::TRIG_TIMES).position(|i| fpgamap::acq::trig_time_ns(i) == 200_000).unwrap();
             u.set(Setting::TriggerHoldoff, t200us as u8 + 1); // Holdoff index 0 = Off, then every Time option
@@ -1364,11 +1364,11 @@ fn scope_render(prefix: &str, reply: &str, focus: Option<fpgamap::focus::Focus>,
     // title's channels) are drawn from the reply and compared: they follow the last finished FFT run, not every frame.
     // the AC trigger marker (its row follows the channel mean, which changes every frame)
     if user.get(ui::menu::Setting::TriggerCoupling) == 1 {
-        let (c0, c1) = ui::main_screen::LEVEL_MARKER_COLS; // the look's level marker: stock arrow 312..=316, fresh pointer + tab 311..=319
+        let (c0, c1) = ui::main_screen::LEVEL_MARKER_COLS; // the level marker: pointer + tab 311..=319
         boxes.push((c0, c1, ui::cursor::ROW_MIN, ui::cursor::ROW_MAX));
     }
-    // The look's trigger-state box (stock = the `mode` text slot, fresh = the whole pill incl. its rim):
-    // Trig / Wait / Stop is live state SETUP? does not read back (Wait rim 148 px)
+    // The look's trigger-state box (the whole pill incl. its rim): Trig / Wait / Stop is live state
+    // SETUP? does not read back (Wait rim 148 px)
     let sp = ui::main_screen::STATE_PILL;
     boxes.push(sp);
     if user.seg_choice() != 0 {

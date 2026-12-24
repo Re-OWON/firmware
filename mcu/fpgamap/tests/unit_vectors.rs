@@ -582,7 +582,7 @@ fn fe_unit_vectors() {
         .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("fe_")).collect();
     files.sort();
     assert!(!files.is_empty(), "no fe_*.txt front-end vector");
-    // calib_master.bin = internal flash 0x0807D000.. (status record, then the master record at +0x800)
+    // calib_master.bin = dump of the calibration page (status record, master record at +0x800)
     let flash = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/calib_master.bin")).unwrap();
     let master = Cal::parse_master(&flash[0x800..0x800 + MASTER_LEN]).unwrap();
     let (mut rows, mut blocks) = (0, 0);

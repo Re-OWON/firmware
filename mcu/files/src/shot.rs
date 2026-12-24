@@ -1,12 +1,16 @@
-//! Screenshot(target flash) (console SCREENSHOT FLASH, Save -> File -> Image): IMAGE<n>.BMP in the drive root (stock names image1..8), filled by
-//! fpgamap::glass::shot one cluster per main-loop pass, built in the lent MSC block (USB, keys and the watchdog are served in between).
-//! An existing IMAGE<n>.BMP of the BMP size is overwritten in place (a failed capture leaves it as it is); a new one is
-//! created (FAT + root entry change -> msc UNIT ATTENTION, the host drops its cached view). A new file whose capture
-//! failed or timed out is removed again in the first granted lend (`fat::Partial::remove`: a file the host put under the
-//! name meanwhile stays), after the outcome note; it would be full size over stale clusters. The SPI0 flash is used only while no MSC transfer runs
-//! (msc::Disk::lend), as the settings saver does.
-//! Generic over the drive (`Lend`) and the FPGA bus (host tests tests/shot.rs); fw shot_io.rs passes
-//! drive::Drive, FpgaBus and the read-out arbiter.
+//! Screenshot(target flash) (console SCREENSHOT FLASH, Save -> File -> Image): IMAGE<n>.BMP in the
+//! drive root (names image1..8, kept compatible with the original firmware), filled by
+//! fpgamap::glass::shot one cluster per main-loop pass, built in the lent MSC block (USB, keys and
+//! the watchdog are served in between). An existing IMAGE<n>.BMP of the BMP size is overwritten in
+//! place (a failed capture leaves it as it is); a new one is created (FAT + root entry change -> msc
+//! UNIT ATTENTION, the host drops its cached view). A new file whose capture failed or timed out is
+//! removed again in the first granted lend (`fat::Partial::remove`: a file the host put under the
+//! name meanwhile stays), after the outcome note. Rest of the notes: below the header.
+
+// A failed new file would be full size over stale clusters, hence the removal. The SPI0 flash is
+// used only while no MSC transfer runs (msc::Disk::lend), as the settings saver does. Generic over
+// the drive (`Lend`) and the FPGA bus (host tests tests/shot.rs); fw shot_io.rs passes
+// drive::Drive, FpgaBus and the read-out arbiter.
 
 use crate::{Lend, LendDeadline, Outcome, SaveTail};
 use fat::{Entry, Sector, Volume};

@@ -32,14 +32,14 @@ pub const BAND_BYTES: usize = WIDTH * BAND_ROWS / 2;
 pub const BAND_WORDS: usize = BAND_BYTES / 2;
 const _: () = assert!(BANDS * BAND_ROWS == HEIGHT);
 
-/// Stock palette registers 0xC0..0xCD as the stock app writes them at boot (stock app 0x0802FD38, emulated). 0xCD is not
-/// reachable from the frame (it colours FPGA-drawn pixels only).
+/// Default palette registers 0xC0..0xCD (a table of 14 RGB565 colour words). 0xCD is not reachable
+/// from the frame (it colours FPGA-drawn pixels only).
 pub const DEFAULT_PALETTE: [u16; 14] = [
     0x3A0C, 0x10A3, 0xFF20, 0x6E3E, 0x07E0, 0xCE9B, 0xF8E0, 0x4A69, 0x2187, 0x7431, 0xFBE4, 0x17DE, 0xB9F7, 0x9CD3,
 ];
 
-/// The fresh-look palette "Carbon" (retired mock palette
-/// `CARBON`): registers C2 C3 CA CB CC CD keep the stock values (the FPGA draws traces, REF and grid dots with them).
+/// The fresh-look palette "Carbon": registers C2 C3 CA CB CC CD keep the default values (the FPGA
+/// draws traces, REF and grid dots with them).
 pub const CARBON_PALETTE: [u16; 14] = [
     0x10A3, 0x1926, DEFAULT_PALETTE[2], DEFAULT_PALETTE[3], 0x368B, 0x29C9, 0xFA27, 0x3A2A, 0x632D, 0xB5B7, DEFAULT_PALETTE[10],
     DEFAULT_PALETTE[11], DEFAULT_PALETTE[12], DEFAULT_PALETTE[13],

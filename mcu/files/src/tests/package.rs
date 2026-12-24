@@ -118,7 +118,7 @@ fn other_image_is_kept() {
 
 #[test]
 fn no_record_keeps_the_file() {
-    // the stock bootloader writes no record: the package of any image stays
+    // the original bootloader writes no record: the package of any image stays
     let mut d = drive_with(&[(FILE_NAME, package(RECORD.0, RECORD.1))]);
     assert_eq!(finish(&mut d, None), Finish::Kept);
     assert!(file(&mut d, FILE_NAME).is_some());
@@ -134,9 +134,9 @@ fn not_a_package_is_kept() {
     };
     let mut newer = damaged(8);
     seal(&mut newer);
-    let mut stock = vec![0u8; 0xC8 + 16];
-    stock[0x14..0x1F].copy_from_slice(b"UpgradePack");
-    for bytes in (0..HEADER).map(damaged).chain([newer, stock, vec![0x55; 40], good[..HEADER - 1].to_vec()]) {
+    let mut original = vec![0u8; 0xC8 + 16];
+    original[0x14..0x1F].copy_from_slice(b"UpgradePack");
+    for bytes in (0..HEADER).map(damaged).chain([newer, original, vec![0x55; 40], good[..HEADER - 1].to_vec()]) {
         let mut d = drive_with(&[(FILE_NAME, bytes.clone())]);
         assert_eq!(finish(&mut d, Some(RECORD)), Finish::Kept);
         assert_eq!(file(&mut d, FILE_NAME).unwrap(), bytes);
@@ -145,7 +145,7 @@ fn not_a_package_is_kept() {
 
 #[test]
 fn scope_upp_is_never_deleted() {
-    // the stock package under the stock name matches the record too: only REOWON.UPP is the app's
+    // the original firmware's package under its name matches the record too: only REOWON.UPP is ours
     let bytes = package(RECORD.0, RECORD.1);
     let mut d = drive_with(&[("SCOPE.UPP", bytes.clone())]);
     let before = d.d.clone();

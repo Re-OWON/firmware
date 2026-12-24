@@ -1,46 +1,54 @@
-//! Journal of the FAT and directory sectors: a sector write erases 4 KB first, so a power cut inside it would lose the
-//! only FAT copy or a whole directory sector. The new content is therefore stored in the unused flash between the
-//! partition table and the volume before the old content is erased, and `recover` (once at boot, before anything else
-//! reads or writes the drive) repeats an interrupted write.
-//!
-//! Layout (drive addresses): 0x1000 = the log, 256 records of 16 bytes, filled from the start without an erase; 0x2000 to
-//! 0x3EFFF = 61 image slots of one sector, used in turn (record n: slot n % 61). A record = four little-endian words:
-//! target address, slot, CRC-32 over target + slot + image (+ FAT, for a directory), done (all ones = the target write
-//! has not ended).
-//! Order of one write: image slot (erase + program), record (program), target (see below), done word (program to
-//! 0). A cut before the record is complete leaves the target untouched; after it, the last record is not done and its
-//! image is whole. Any other done value than all ones counts as done: a half-programmed one, and an old record
-//! whose bits a cut inside the log erase raised. The log is erased right after its last record is done.
-//!
-//! Rule: an open record is repeated only onto a target that our own write left broken, never onto a whole sector. The
-//! PC writes past the log (USB mass storage of the app, or the bootloader's rescue, where no app code runs), so an open
-//! record alone does not say that its image is the newest content. The target itself says it:
-//! - A target write first strikes out the head of the sector (programs zeros over the FAT's two reserved entries, or
-//!   over name and attributes of the first directory entry), then erases and programs with one byte of the head left
-//!   erased, and programs that byte last. So from the strike to the last byte the head is one no PC writes (`whole`).
-//! - Whole = the write did not begin (old content: the write is dropped, which costs what a cut between two writes
-//!   costs), or it ended, or the PC wrote the sector since. In all three it stays as it is.
-//! - A broken directory sector is repeated only while the FAT is the one it was written for (in the record's CRC): after
-//!   a PC repaired the FAT, the old entries could point at free or foreign clusters.
-//! What the target cannot tell:
-//! - A cut inside the strike itself (11 bytes, 3 in the FAT) that changed only a few bits: may count as whole, the
-//!   first entry of the sector stays damaged. The same for a cut inside the program of the last byte.
-//! - The PC left a head that is no valid one while the FAT is the same as before: a directory sector emptied to zeros, a
-//!   repair that kept a broken first entry, or file data in the one cluster of a directory it deleted. Is overwritten.
-//! Cost per metadata write: one more sector erase (plus 1/256 for the log), spread over 61 sectors.
-//!
-//! Only on the stock layout: one partition, starting at sector 63 (`Volume::journaled`). Everything else is written
-//! directly, as is a write while the log has no free record (foreign bytes in the gap after a host partitioned the
-//! drive since boot; that write clears the log).
+//! Journal of the FAT and directory sectors: a sector write erases 4 KB first, so a power cut
+//! inside it would lose the only FAT copy or a whole directory sector. The new content is therefore
+//! stored in the unused flash between the partition table and the volume before the old content is
+//! erased, and `recover` (once at boot, before anything else reads or writes the drive) repeats an
+//! interrupted write. Layout, order of a write, rule and limits: below the imports.
 use crate::crc::crc32;
 use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_LFN, SECTOR};
+
+// Layout (drive addresses): 0x1000 = the log, 256 records of 16 bytes, filled from the start
+// without an erase; 0x2000 to 0x3EFFF = 61 image slots of one sector, used in turn (record n: slot
+// n % 61). A record = four little-endian words: target address, slot, CRC-32 over target + slot +
+// image (+ FAT, for a directory), done (all ones = the target write has not ended).
+// Order of one write: image slot (erase + program), record (program), target (see below), done word
+// (program to 0). A cut before the record is complete leaves the target untouched; after it, the
+// last record is not done and its image is whole. Any other done value than all ones counts as
+// done: a half-programmed one, and an old record whose bits a cut inside the log erase raised. The
+// log is erased right after its last record is done.
+//
+// Rule: an open record is repeated only onto a target that our own write left broken, never onto a
+// whole sector. The PC writes past the log (USB mass storage of the app, or the bootloader's
+// rescue, where no app code runs), so an open record alone does not say that its image is the
+// newest content. The target itself says it:
+// - A target write first strikes out the head of the sector (programs zeros over the FAT's two
+//   reserved entries, or over name and attributes of the first directory entry), then erases and
+//   programs with one byte of the head left erased, and programs that byte last. So from the strike
+//   to the last byte the head is one no PC writes (`whole`).
+// - Whole = the write did not begin (old content: the write is dropped, which costs what a cut
+//   between two writes costs), or it ended, or the PC wrote the sector since. In all three it stays
+//   as it is.
+// - A broken directory sector is repeated only while the FAT is the one it was written for (in the
+//   record's CRC): after a PC repaired the FAT, the old entries could point at free or foreign
+//   clusters.
+// What the target cannot tell:
+// - A cut inside the strike itself (11 bytes, 3 in the FAT) that changed only a few bits: may count
+//   as whole, the first entry of the sector stays damaged. The same for a cut inside the program of
+//   the last byte.
+// - The PC left a head that is no valid one while the FAT is the same as before: a directory sector
+//   emptied to zeros, a repair that kept a broken first entry, or file data in the one cluster of a
+//   directory it deleted. Is overwritten.
+// Cost per metadata write: one more sector erase (plus 1/256 for the log), spread over 61 sectors.
+//
+// Only on the device's drive layout: one partition, starting at sector 63 (`Volume::journaled`).
+// Everything else is written directly, as is a write while the log has no free record (foreign
+// bytes in the gap after a host partitioned the drive since boot; that write clears the log).
 
 const LOG: u32 = 0x1000;
 const RECORD: u32 = 16;
 const RECORDS: u32 = SECTOR as u32 / RECORD;
 const SLOTS: u32 = 0x2000;
 const SLOT_COUNT: u32 = (VOLUME - SLOTS) / SECTOR as u32;
-/// The partition start of the stock format (sector 63): the end of the last image slot.
+/// The partition start of the device's layout (sector 63): the end of the last image slot.
 const VOLUME: u32 = 63 * SECTOR as u32;
 /// Done word of a record whose target write has not ended.
 const NOT_DONE: u32 = u32::MAX;

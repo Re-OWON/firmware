@@ -1,10 +1,10 @@
-//! Display overlay over the FPGA bus (behaviour taken from the stock firmware, its boot emulated):
-//! - frame upload (interface v3, docs/46 0x01/0x03): per band, overlay_ptr (0x03) = the band's first word, then the
-//!   band's halfword writes to register 0x01 in order (one `strh` per word, no extra delay: the EXMC write time paces it);
-//! - palette = stock 0x0802FD38: registers 0xC0..0xCD = `crate::glass::UI_PALETTE` (Carbon; the stock boot writes it right after its
-//!   first frame upload);
-//! - backlight = register 0xAD, PWM duty 0..1000 (0 = off; stock writes it every main-loop pass, the stock SCPI reference 'Backlight').
-//! The overlay data / palette / backlight rows are base rows of every interface v3 image (docs/46 §1, fpga compose).
+//! Display overlay over the FPGA bus:
+//! - frame upload (interface v3): per band, overlay_ptr (reg 0x03) = the band's first word, then
+//!   the band's halfword writes to register 0x01 in order (one `strh` per word, no extra delay:
+//!   the EXMC write time paces it);
+//! - palette: registers 0xC0..0xCD = `crate::glass::UI_PALETTE` (Carbon);
+//! - backlight = register 0xAD, PWM duty 0..1000 (0 = off).
+//! The overlay data / palette / backlight rows are base rows of every interface v3 image.
 
 //! Generic over `crate::Bus`: the firmware passes its EXMC `FpgaBus`, host tests a register mock
 //! (mcu/ui/tests/display_mock.rs: upload sink, palette registers, read-back FIFO).
@@ -112,10 +112,12 @@ impl ProgressBar {
     }
 }
 
-// Screen capture = stock 0x080410A0 (stock regs 0xA0..0xA5 = our shot_* rows): 0xA5 = 1, ~100 ms, then 40 blocks of 1,920 pixels:
-// pixel address -> 0xA1 (low 16) + 0xA2 (high 16) (stock 32-bit writer 0x08015626), 0xA0 = 1, poll 0xA4 != 0, read
-// 1,920 RGB565 words from 0xA3 (row-major); finally 0xA5 = 0. Stock polls 0xA4 without a timeout; here it is bounded.
-// The read loop (with the ready handshake) is crate::glass::readback, shared by all screenshot targets and SHOT? / PIX?.
+// Screen capture through registers 0xA0..0xA5 (= our shot_* rows): 0xA5 = 1, ~100 ms, then 40
+// blocks of 1,920 pixels: pixel address -> 0xA1 (low 16) + 0xA2 (high 16), 0xA0 = 1, poll
+// 0xA4 != 0, read 1,920 RGB565 words from 0xA3 (row-major); finally 0xA5 = 0. The 0xA4 poll is
+// bounded by a timeout.
+// The read loop (with the ready handshake) is crate::glass::readback, shared by all screenshot
+// targets and SHOT? / PIX?.
 use crate::glass::readback::{ReadBack, Window, WINDOWS, WINDOW_PIXELS};
 
 /// Composite read back vs the overlay: every non-key pixel must read its code's colour.
@@ -235,7 +237,7 @@ pub fn capture_compare<F: BandFrame>(
 /// Returns false when 0x64 stayed 0 for `ready_timeout_us`.
 pub fn read_pixels(bus: &mut impl Bus, start: u32, out: &mut [u16; 16], wait_us: impl Fn(u32), ready_timeout_us: u32) -> bool {
     wait_us(crate::glass::readback::SETTLE_MS * 1000);
-    // The rest of the window is drained as the stock loop does (the next request starts from an empty read side).
+    // The rest of the window is drained (the next request starts from an empty read side).
     let keep = |i: usize, word: u16| {
         if let Some(o) = out.get_mut(i) {
             *o = word;

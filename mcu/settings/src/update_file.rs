@@ -45,7 +45,7 @@ pub struct Header {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeaderError {
-    /// No update file: another magic (the stock container has none), or version 0.
+    /// No update file: another magic (the original firmware's container has none), or version 0.
     NotUpdateFile,
     /// Written for a later reader; its fields are unknown here.
     NewerVersion,
