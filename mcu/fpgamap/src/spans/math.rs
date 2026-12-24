@@ -198,19 +198,19 @@ impl PairDraw {
     #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
     fn draw(&mut self, words: &[u16], traces: &mut MathTraces) {
         let k = words.len();
-        let (mut pa, mut pb) = ([0u16; MATH_CHUNK], [0u16; MATH_CHUNK]);
+        // the code of a point is its low byte (meas_stream::code): a word is CH1's point as it is
+        let mut pb = [0u16; MATH_CHUNK];
         let mut m = [0i16; MATH_CHUNK];
-        for ((a, b), w) in pa.iter_mut().zip(pb.iter_mut()).zip(words) {
-            let [lo, hi] = w.to_le_bytes();
-            (*a, *b) = (u16::from(lo), u16::from(hi));
+        for (b, w) in pb.iter_mut().zip(words) {
+            *b = w >> 8;
         }
         let skip = self.unwritten.saturating_sub(self.at_pop).min(k);
-        self.stream.lane_a(&pa[skip..k]);
+        self.stream.lane_a(&words[skip..]);
         let got = skip + self.stream.lane_b(&pb[skip..k], &mut m[skip..k]);
         let from = self.lead.saturating_sub(self.at_pop).min(k);
         self.at_pop += k;
         for i in from..k {
-            let (a, b) = (code(pa[i]), code(pb[i]));
+            let (a, b) = (code(words[i]), code(pb[i]));
             traces.ch1.push_inline(a);
             traces.ch2.push(b);
             // an odd PEAK tail (ZIP windows pop whole pairs) = the plain code of the pair
@@ -220,34 +220,10 @@ impl PairDraw {
     }
 }
 
-/// Pops `count` words of the record FIFO by bursts into two chunk slots: while chunk i is
-/// transferred, `draw` takes chunk i - 1.
-#[inline(always)]
-fn read_chunks<B: crate::Burst>(
-    bus: &mut B,
-    count: usize,
-    mut draw: impl FnMut(&[u16]),
-) -> Result<(), B::Error> {
-    // the chunk being transferred and the chunk being drawn
-    let mut slots = [[0u16; MATH_CHUNK]; 2];
-    let (mut at, mut prev, mut slot) = (0usize, 0usize, 0usize);
-    loop {
-        let k = (count - at).min(MATH_CHUNK);
-        let [s0, s1] = &mut slots;
-        let (cur, old) = if slot == 0 { (s0, &*s1) } else { (s1, &*s0) };
-        if k == 0 {
-            draw(&old[..prev]);
-            return Ok(());
-        }
-        bus.read_while(regs::RECORD_FIFO, &mut cur[..k], || draw(&old[..prev]))?;
-        (at, prev, slot) = (at + k, k, slot ^ 1);
-    }
-}
-
 /// CH1, CH2 and the Math trace from one paired read of the display window, combined by
 /// chan_math::PairStream. Math needs both channels, so the record is never SINGLE and a FIFO word
 /// is {CH2, CH1}. ZIP windows = (max, min) pairs -> interval bounds (chan_math PEAK). PASS / ZIP
-/// windows pop by FIFO bursts (`read_chunks`, the fw's DMA). INTERP windows are popped word by
+/// windows pop by FIFO bursts (`pop_burst`, the fw's DMA). INTERP windows are popped word by
 /// word, both lanes interpolated alike and the points combined; `align` as in `display_lanes`: both
 /// lanes and the Math trace start `skip` outputs late.
 ///
@@ -304,7 +280,16 @@ pub fn display_math<B: Bus + crate::Burst>(
             unwritten: part.mask(acq, &source).0 as usize,
             lead: lead as usize,
         };
-        read_chunks(bus, count as usize, |words| pairs.draw(words, &mut traces))?;
+        let fifo = regs::RECORD_FIFO;
+        crate::shadow::pop_burst::<MATH_CHUNK, B>(
+            bus,
+            || 0,
+            fifo,
+            count as usize,
+            |_, words| {
+                pairs.draw(words, &mut traces);
+            },
+        )?;
         if let (false, Some(resume)) = (last, resume) {
             let acc = pairs.stream.filter_state();
             *resume = Some(MathResume { pos: traces.pos(), acc, next: first + count });
@@ -315,8 +300,8 @@ pub fn display_math<B: Bus + crate::Burst>(
     Ok(())
 }
 
-/// Words of one `display_math` burst (two chunk slots and the unpacked lanes = 224 B of stack):
-/// even, a ZIP pair stays whole; more words bring the frame of `display_math` near the 1024 B limit
-/// of a stack frame.
+/// Words of one `display_math` burst (two chunk slots, the CH2 points and the codes = 224 B of
+/// stack): even, a ZIP pair stays whole; more words bring the frame of `display_math` near the
+/// 1024 B limit of a stack frame.
 const MATH_CHUNK: usize = 28;
 const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
