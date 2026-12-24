@@ -450,3 +450,6 @@ fn erases_per_save() {
     let most = (2..63).map(|s| c.erased.iter().filter(|&&a| a == s * SECTOR as u32).count()).max().unwrap();
     assert!(most <= 256usize.div_ceil(61) + 1, "one slot erased {most} times");
 }
+
+#[path = "tests_stale.rs"]
+mod stale;

@@ -29,10 +29,10 @@
 //!   free space, a cut in a directory write the 128 entries of that sector.
 //! - Data cluster (`write_cluster`, `append`): no journal, that cluster of that file is lost (crate `settings` keeps two).
 //! - Sectors the PC writes over USB mass storage: no journal, as on any USB stick.
-//! `recover` writes the whole sector as it was meant before the cut. If something else changed that sector between the cut
-//! and the next start of this firmware (the PC repaired the drive in the bootloader's USB rescue mode, or another firmware
-//! ran), that change is overwritten, and the drive may need the repair again. Accepted: it needs a cut inside
-//! a write of about 100 ms and then no normal start. The same holds after a write the flash chip itself refused.
+//! `recover` ends the interrupted write only on a sector that is still broken. If the PC wrote the sector since, or for
+//! a directory the FAT (over USB, in the app or in the bootloader's rescue mode), or if the write had not begun, the
+//! drive stays as it is: at worst lost clusters, or a broken directory sector the PC left broken. The same holds after a
+//! write the flash chip itself refused. How the sector tells, and the cases it cannot: journal.rs.
 //!
 //! Data log (`create_log` / `append` / `shrink_file`, user files crate `log`): the file is created full length over a
 //! contiguous chain, rows go in by in-place cluster rewrites only, and the stop writes the entry (size) before the
