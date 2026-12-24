@@ -119,11 +119,6 @@ def expected_rows():
     return {ln[0]: dict(zip(COLUMNS, ln, strict=True)) for ln in lines[1:]}
 
 
-def recorded_map_rev():
-    """the map revision of the recorded table (the fields cell of the map_rev row)"""
-    return int(expected_rows()["map_rev"]["fields"].split(":")[1])
-
-
 def map_checks(expected):
     now = table_rows()
     for name in list(expected) + [n for n in now if n not in expected]:
