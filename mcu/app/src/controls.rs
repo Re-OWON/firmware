@@ -402,13 +402,13 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
     true
 }
 
-/// The console's FFT view (FFT 0|1, FFT view) into the shadow config and the menu: the Measure > FFT items show it and the
-/// focus follows its On/Off. The Source Math goes through `fft_math_guard`
-/// (the menu path's one rule), so the console view with Math off ends at CH1 like the menu's.
-pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, math_on: bool, view: &Fft, shadow: &mut V) {
-    shadow.set_fft_view(view);
-    fft_math_guard(math_on, shadow);
-    menu.fft_switched(view.on);
+/// The console's FFT view (FFT 0|1, FFT view) into the shadow config, the choices and the menu: the Measure > FFT items
+/// show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus follows its On/Off. A Source Math with Math off
+/// ends at CH1, like the menu's (`MenuItem::guard_math_view`).
+pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, settings: &mut UserSettings, view: &Fft, shadow: &mut V) {
+    let view = MenuItem::guard_math_view(*view, settings.math() != 0);
+    shadow.set_fft_view(&view);
+    menu.fft_view_set(settings, MenuItem::options_of(&view));
 }
 
 /// (FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the shadow

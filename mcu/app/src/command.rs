@@ -953,10 +953,11 @@ impl App {
         AfterMenu { redraw, did }
     }
 
-    /// An FFT view on/off (console FFT / FFT view, after fft_view_store) applied as a menu change: the menu
-    /// choices now carry fft_on, so Peak gives Sample while the view is on. true = the user Setup changed on a started
-    /// acquisition (the caller ends a running self-cal, then `Command::UserChanged`).
-    pub fn fft_view_changed<P: Ports>(&mut self, ports: &mut P) -> bool {
+    /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu choices now carry
+    /// fft_on, so Peak gives Sample while the view is on. true = the user Setup changed on a started acquisition (the
+    /// caller ends a running self-cal, then `Command::UserChanged`).
+    pub fn console_fft_view<P: Ports>(&mut self, ports: &mut P, menu: &mut Menu, view: &Fft) -> bool {
+        controls::fft_view_store(menu, &mut self.settings, view, ports);
         let means = ports.trig_means();
         let changed = self.menu_apply(ports, means);
         if changed && self.acq_setup.is_some() {

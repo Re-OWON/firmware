@@ -1622,13 +1622,31 @@ fn hold_refused_while_the_fft_shows_both_channels() {
     m.store_view(&fpgamap::fft::Fft { on: true, source: fpgamap::fft::Source::Ch2, ..fpgamap::fft::Fft::DEFAULT });
     assert_eq!(m.key(Key::F3, 0), Event::Redraw);
     assert_eq!(m.user.hold(), 1, "FFT CH2 only: Hold steps");
-    // the press helper: CH1+CH2 after Source's 4th option / FFT On with Source CH1+CH2
-    let opts = MenuItem::options_of;
-    let both_off = fpgamap::fft::Fft { on: false, source: fpgamap::fft::Source::Both { next_ch2: false }, ..fpgamap::fft::Fft::DEFAULT };
-    assert!(crate::menu::fft_both_after(opts(&both_off), MenuItem::OnOff, true, false));
-    let src_math = fpgamap::fft::Fft { on: true, source: fpgamap::fft::Source::Math, ..fpgamap::fft::Fft::DEFAULT };
-    assert!(crate::menu::fft_both_after(opts(&src_math), MenuItem::Source, true, false));
-    assert!(!crate::menu::fft_both_after(opts(&fpgamap::fft::Fft::DEFAULT), MenuItem::OnOff, false, false));
+    // FFT On with Source CH1+CH2 ends the Hold mode
+    m.store_view(&fpgamap::fft::Fft { on: false, source: fpgamap::fft::Source::Both { next_ch2: false }, ..fpgamap::fft::Fft::DEFAULT });
+    m.key(Key::Measure, 0);
+    m.key(Key::F3, 0);
+    assert_eq!(m.key(Key::F1, 0), Event::Fft(MenuItem::OnOff));
+    assert_eq!((m.user.hold(), m.note(Act::Hold)), (0, Some("Normal")));
+}
+
+/// Source Math -> CH1+CH2 while the view is on: the FFT leaves the Math stream, so it takes lane 1 from Math, and both
+/// lanes from a Hold mode. While the view is off the Source step changes neither.
+#[test]
+fn fft_source_leaving_math_switches_math_off() {
+    use fpgamap::fft::{Fft, MenuItem, Source};
+    for on in [true, false] {
+        let mut m = Menu::new();
+        m.user.set_math(1);
+        m.user.set_hold(1);
+        m.store_view(&Fft { on, source: Source::Math, ..Fft::DEFAULT });
+        m.key(Key::Measure, 0);
+        m.key(Key::F3, 0);
+        assert_eq!(m.key(Key::F2, 0), Event::Fft(MenuItem::Source));
+        assert_eq!(MenuItem::Source.get(m.options()), 3);
+        assert_eq!((m.user.math(), m.user.hold()), if on { (0, 0) } else { (1, 1) }, "view on: {on}");
+        assert_eq!(m.note(Act::Lane1), None, "the Hold note is the last");
+    }
 }
 
 /// Measure > Auto F4 = Trend Off / On (runtime only): the slot shows it, the saved values do not change, and

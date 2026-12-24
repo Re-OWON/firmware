@@ -252,7 +252,7 @@ impl Unit {
         s.strip_suffix('\n').unwrap_or(&s).into()
     }
 
-    /// The console FFT view switch as fw console FFT runs it (fft_view_store + fft_view_apply; no self-cal runs).
+    /// The console FFT view switch as fw console FFT runs it (fw fft_view_apply; no self-cal runs).
     fn console_fft(&mut self, on: bool) {
         self.console_fft_view(&Fft { on, ..Default::default() });
     }
@@ -260,8 +260,7 @@ impl Unit {
     /// The console `FFT view` command with a whole view config.
     pub(crate) fn console_fft_view(&mut self, view: &Fft) {
         let u = self;
-        fft_view_store(&mut u.menu, u.app.settings.math() != 0, view, &mut u.engine);
-        if u.app.fft_view_changed(&mut u.engine) {
+        if u.app.console_fft_view(&mut u.engine, &mut u.menu, view) {
             let _ = u.app.apply(Command::UserChanged, &mut u.engine);
         }
     }
@@ -1013,7 +1012,7 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     let mut menu = Engine::default_for_fft_test();
     // the console command: FFT 1
     let mut console = Engine::default_for_fft_test();
-    fft_view_store(&mut Menu::new(), false, &Fft { on: true, ..Default::default() }, &mut console);
+    fft_view_store(&mut Menu::new(), &mut UserSettings::new(), &Fft { on: true, ..Default::default() }, &mut console);
     let console_rows = rows_of(&console.view.unwrap());
     assert!(console_rows.iter().any(|&r| r != console_rows[0]), "console FFT 1 draws a peak");
     // the menu: item presses (each item press steps to its next option; Zoom x1 = one step (zoom 1), Window Hann -> Rect = one)
@@ -1035,12 +1034,12 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
 }
 
 /// The console FFT view with source 3 (Math) and Math off ends at Source CH1 (the menu's rule,
-/// controls::fft_math_guard); with Math on it keeps Math. Other fields of the view stay.
+/// MenuItem::guard_math_view); with Math on it keeps Math. Other fields of the view stay.
 #[test]
 fn console_fft_view_math_follows_the_menu_guard() {
     let math_view = Fft { on: true, source: fpgamap::fft::Source::Math, zoom: 2, ..Default::default() };
     let mut off = Engine::default_for_fft_test();
-    fft_view_store(&mut Menu::new(), false, &math_view, &mut off);
+    fft_view_store(&mut Menu::new(), &mut UserSettings::new(), &math_view, &mut off);
     let v = off.view.unwrap();
     assert!(v.on && v.source == fpgamap::fft::Source::Ch1 && v.zoom == 2, "Math off: CH1, rest kept: {v:?}");
     // the menu path: Source stepped to Math then Math switched off gives the same view
@@ -1049,7 +1048,9 @@ fn console_fft_view_math_follows_the_menu_guard() {
     assert!(crate::controls::fft_math_guard(false, &mut menu));
     assert_eq!(menu.view, off.view, "console result equals the menu's");
     let mut on = Engine::default_for_fft_test();
-    fft_view_store(&mut Menu::new(), true, &math_view, &mut on);
+    let mut math = UserSettings::new();
+    math.set_math(1);
+    fft_view_store(&mut Menu::new(), &mut math, &math_view, &mut on);
     assert_eq!(on.view, Some(math_view), "Math on keeps the Math source");
 }
 

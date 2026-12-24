@@ -3,7 +3,7 @@ use crate::{Hw, acquire};
 use console::{Action, KeyCmd};
 use crate::pass::battery::BatterySource;
 use crate::pass::image::{about_input, image_note};
-use crate::pass::keys::{fft_view_apply, fft_view_store, key_name, key_press};
+use crate::pass::keys::{fft_view_apply, key_name, key_press};
 use crate::pass::screen::fft_label;
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel};
 use crate::pass::state::{AcqState, app_view, FileState, Pass, Pending, PowerState, store, time, UiState, UsbState};
@@ -67,14 +67,12 @@ pub(super) fn console_keys(
             console::fft_query_reply(fft_label(&shown, acq.shadow.fft_view_cfg(), acq.shadow.fft_peak(), acq.shadow.fft_lane_peaks(), [0, 1].map(|c| acq.app.settings().probe_factor(c))).as_ref())
         }
         KeyCmd::Fft(on) => {
-            fft_view_store(&mut ui.menu, acq.app.settings().math() != 0, &fpgamap::fft::Fft { on, ..Default::default() }, &mut acq.shadow); // focus table: FFT On -> FFT, Off -> the focus before
-            // The view on/off goes through the menu apply (Peak -> Sample while on)
-            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq); // a change ends a running autoset
+            let view = fpgamap::fft::Fft { on, ..Default::default() };
+            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &view);
             reply::fft(on)
         }
         KeyCmd::FftView(cfg) => {
-            fft_view_store(&mut ui.menu, acq.app.settings().math() != 0, &cfg, &mut acq.shadow);
-            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq); // a change ends a running autoset
+            let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
             reply::fft_view()
         }
         // The rest of the overlay `SETUP?` has no room for (the host render of `uirender --scope` takes both replies)
