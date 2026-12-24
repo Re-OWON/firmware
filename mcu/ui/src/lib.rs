@@ -500,6 +500,7 @@ pub mod softkeys;
 pub mod rects;
 pub mod sweep;
 pub mod text;
+pub mod update_page;
 
 #[cfg(test)]
 mod tests;
