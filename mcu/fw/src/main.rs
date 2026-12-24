@@ -64,13 +64,6 @@ mod console_cmd;
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 mod dma;
 #[cfg_attr(
     not(feature = "debug-cmds"),
@@ -191,13 +184,6 @@ use pass::acq::{image_loaded_start, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::files::pass_files;
 use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
-#[cfg_attr(
-    test,
-    expect(
-        unused_imports,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_events;
 use pass::measure::pass_measure;
@@ -210,13 +196,6 @@ use pass::power::pass_power;
     )
 )]
 use pass::screen::pass_draw;
-#[cfg_attr(
-    test,
-    expect(
-        unused_imports,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 use pass::shadow::pass_shadow;
 #[cfg_attr(
     test,
@@ -573,12 +552,9 @@ pub(crate) fn main_pass(s: &mut State) {
     // upload, the run count and next
     // start; none while a page change's redraw runs (`Sweep::page_sweep`) unless a screenshot holds
     // the sweep (pass_draw).
-    #[cfg(not(test))] // host: no double (DMA)
-    {
-        let page_sweep = w.ui.sweep.page_sweep() && !w.files.shot.active();
-        pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
-        lap!(Shadow);
-    }
+    let page_sweep = w.ui.sweep.page_sweep() && !w.files.shot.active();
+    pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
+    lap!(Shadow);
     // The suspended screen read-out resumes, CDC transmit, mass storage commands.
     #[cfg(not(test))] // host: no double (USB device)
     {
@@ -586,11 +562,8 @@ pub(crate) fn main_pass(s: &mut State) {
         lap!(UsbResume);
     }
     // Mass storage commands, menu actions (save / recall settings, Self-cal, file saves).
-    #[cfg(not(test))] // host: no double (DMA)
-    {
-        pass_menu_act(hw, w, power, t.ms);
-        lap!(MenuAct);
-    }
+    pass_menu_act(hw, w, power, t.ms);
+    lap!(MenuAct);
     // The debounced settings saver, reference, screenshot and CSV save steps (settings_io.rs,
     // files::refs, files::shot, files::csv).
     pass_files(hw, w, t.ms);

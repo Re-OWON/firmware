@@ -19,6 +19,9 @@ pub const MAX_HALFWORDS: usize = 0xFFFF;
 const WAIT_LOOPS: u32 = 3_000_000;
 /// CHxCTL PWIDTH / MWIDTH = 0b01: 16 bit.
 const WIDTH_16: u8 = 0b01;
+/// INTF bit 1: channel 0 has transferred all halfwords.
+#[cfg(test)]
+const FTFIF0: u32 = 1 << 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DmaError {
@@ -111,7 +114,8 @@ impl Dma {
         (Dma { dma }, ReceiveChannel { _split: () })
     }
 
-    /// The two channels of the host tests: registers in RAM, no transfer runs.
+    /// The two channels of the host tests: registers in RAM; `host_transfer` plays the channel in
+    /// `push_while` / `read_while`, any other transfer ends in `Timeout`.
     #[cfg(test)]
     pub(crate) fn host() -> (Self, ReceiveChannel) {
         let dma: Block = drivers::host::block();
@@ -192,6 +196,10 @@ impl Dma {
             bytes.len() / 2,
             true,
         )?;
+        #[cfg(test)]
+        self.host_transfer(true, |i| {
+            bus.write_raw(register, u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
+        });
         let result = during(self, bus);
         self.wait()?;
         Ok(result)
@@ -214,6 +222,8 @@ impl Dma {
             buffer.len(),
             false,
         )?;
+        #[cfg(test)]
+        self.host_transfer(false, |i| buffer[i] = bus.read_raw(register));
         let result = during(self, bus);
         self.wait()?;
         Ok(result)
@@ -227,6 +237,16 @@ impl Dma {
         // SAFETY: 0x3000_0000 has no slave on the GD32F303 bus matrix, so the read reaches no memory and no register;
         // it ends in the bus error this probe tests; `sink` is a local halfword.
         unsafe { self.read_fixed16(0x3000_0000 as *const u16, &mut sink) }
+    }
+
+    /// The hardware's part of a started transfer: `halfword` once per CNT, then CNT 0 and FTFIF0.
+    #[cfg(test)]
+    fn host_transfer(&self, to_fixed: bool, halfword: impl FnMut(usize)) {
+        let control = self.dma.ch0ctl.read();
+        assert!(control.chen().bit_is_set() && control.dir().bit() == to_fixed);
+        (0..self.dma.ch0cnt.read().bits() as usize).for_each(halfword);
+        drivers::host::set(&self.dma.ch0cnt, 0);
+        drivers::host::set(&self.dma.intf, FTFIF0);
     }
 
     /// The transfer started by `push_while` / `read_while` has ended (complete or bus error); only
@@ -255,6 +275,8 @@ impl Dma {
         let d = &self.dma;
         d.ch0ctl.reset();
         d.intc.write(|w| w.gifc0().set_bit());
+        #[cfg(test)] // the effect of GIFC0
+        drivers::host::set(&d.intf, 0);
         // SAFETY: the raw peripheral address: `start` is private and its callers pass the EXMC
         // register address (`FpgaBus::address`).
         d.ch0paddr.write(|w| unsafe { w.bits(fixed) });
@@ -301,5 +323,56 @@ impl Dma {
         d.intc.write(|w| w.gifc0().set_bit());
         compiler_fence(Ordering::SeqCst);
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fpga_model::{Answers, RegFile};
+    use fpgamap::glass::display::OVERLAY_DATA_ADDR;
+    use fpgamap::regs::RECORD_FIFO;
+
+    #[test]
+    fn a_push_writes_the_bytes_as_halfwords_before_it_returns() {
+        let (mut dma, _) = Dma::host();
+        let mut bus = RegFile::with(Answers::new(&[]));
+        #[repr(align(2))]
+        struct Band([u8; 4]);
+        let band = Band([0x34, 0x12, 0x78, 0x56]);
+        let ended = dma.push_while(&mut bus, &band.0, OVERLAY_DATA_ADDR, |d, _| d.transfer_ended());
+        assert_eq!(ended, Ok(true));
+        assert_eq!(bus.writes(), [(OVERLAY_DATA_ADDR, 0x1234), (OVERLAY_DATA_ADDR, 0x5678)]);
+        assert!(!dma.dma.ch0ctl.read().chen().bit_is_set(), "the channel is off after the end");
+    }
+
+    #[test]
+    fn a_read_pops_one_fifo_word_per_halfword() {
+        let (mut dma, _) = Dma::host();
+        let fifo = RECORD_FIFO.dma_source();
+        let mut bus = RegFile::with(Answers::new(&[(fifo, 0xA5C3)]));
+        let mut words = [0u16; 3];
+        assert_eq!(dma.read_while(&mut bus, fifo, &mut words, |_, _| 7), Ok(7));
+        assert_eq!((words, bus.reads_of(fifo)), ([0xA5C3; 3], 3));
+    }
+
+    /// The end flag of one transfer does not end the next: with no end it is a `Timeout`.
+    #[test]
+    fn a_transfer_without_an_end_is_a_timeout() {
+        let (mut dma, _) = Dma::host();
+        drivers::host::set(&dma.dma.intf, FTFIF0);
+        assert_eq!(dma.fault_probe(), Err(DmaError::Timeout));
+        assert!(!dma.dma.ch0ctl.read().chen().bit_is_set(), "the channel is off after the wait");
+    }
+
+    #[test]
+    fn a_transfer_of_no_or_odd_bytes_does_not_start() {
+        let (mut dma, _) = Dma::host();
+        let mut bus = RegFile::with(Answers::new(&[]));
+        for bytes in [&[][..], &[1][..]] {
+            let pushed = dma.push_while(&mut bus, bytes, OVERLAY_DATA_ADDR, |_, _| ());
+            assert_eq!(pushed, Err(DmaError::Length));
+        }
+        assert!(bus.log().is_empty());
     }
 }
