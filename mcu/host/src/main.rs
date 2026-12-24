@@ -4,6 +4,7 @@ mod bar_dumps;
 mod dmm_render;
 mod frame_shot;
 mod gen_render;
+mod json;
 mod raw_record;
 mod read_bar;
 mod scope_cmd;

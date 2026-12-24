@@ -12,6 +12,7 @@
 //! The bar is detected from the dump itself (the gaps between the boxes = GROUND over the tray rows); a dump without it
 //! reads as `none`.
 
+use crate::json::quote;
 use std::collections::{HashMap, HashSet};
 use std::{fs, path::Path};
 use ui::face::{PFont, T2};
@@ -24,6 +25,11 @@ const H: usize = 240;
 const FIRST_ROW: usize = softkeys::MENU_Y0 as usize;
 /// Search effort cap of one line explanation (nodes); beyond it the line is rejected, never guessed.
 const NODE_CAP: usize = 400_000;
+/// The rows a tray cell fills (inside the GROUND strip of `tray::TOP`).
+const CELL_ROWS: (i32, i32) = (tray::TOP + 1, tray::TOP + 23);
+/// The empty row between the title and the value line of a two-line cell (`ui::tray::TITLE_BASE`
+/// docs): the title descenders end above it, the value caps start below it.
+const GAP_ROW: i32 = tray::TOP + 12;
 
 pub type Rows = Vec<[u8; W]>;
 
@@ -87,20 +93,6 @@ fn is_page(t: &str) -> bool {
     b.len() == 3 && b[0].is_ascii_digit() && b[1] == b'/' && b[2].is_ascii_digit()
 }
 
-fn quote(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-            c => o.push(c),
-        }
-    }
-    o.push('"');
-    o
-}
-
 /// The F rows of a FRAME? dump (`F <y:3> <320 hex>`); rows the dump lacks stay 0. Err when a bar row is missing.
 pub fn parse(text: &str) -> Result<Rows, String> {
     let mut rows: Rows = vec![[0; W]; H];
@@ -142,7 +134,7 @@ pub fn detect(r: &Rows) -> Look {
         (0..4)
             .any(|k| at(r, box_cols(k).0, y).is_some_and(|v| fills.iter().any(|c| c.value() == v)))
     };
-    let ty = tray::TOP + 12;
+    let ty = GAP_ROW;
     if all(ty, carbon::GROUND) && any_box(ty, &[carbon::SURFACE, Code::WHITE]) {
         return Look::Fresh;
     }
@@ -151,10 +143,11 @@ pub fn detect(r: &Rows) -> Look {
 
 pub fn read(r: &Rows) -> Bar {
     let look = detect(r);
+    let fg = (look == Look::Fresh).then(|| FaceGlyphs::of(T2.s));
     let slots = (0..4)
-        .map(|k| match look {
-            Look::Fresh => fresh_slot(r, k),
-            Look::None => Slot::default(),
+        .map(|k| match &fg {
+            Some(fg) => fresh_slot(r, k, fg),
+            None => Slot::default(),
         })
         .collect();
     Bar { look, slots }
@@ -320,10 +313,9 @@ fn explain(
     (found.len() == 1).then(|| found.into_iter().next().unwrap())
 }
 
-fn fresh_slot(r: &Rows, k: i32) -> Slot {
-    let fg = FaceGlyphs::of(T2.s);
+fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
     let (x0, x1) = box_cols(k);
-    let (y0, y1) = (tray::TOP + 1, tray::TOP + 23);
+    let (y0, y1) = CELL_ROWS;
     let fill = at(r, x0, y0).unwrap_or(0);
     let selected = fill == Code::WHITE.value();
     let mut slot = Slot::default();
@@ -362,7 +354,7 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
                      into_title: bool,
                      slot: &mut Slot|
      -> bool {
-        match explain(&fg, ink, hidden, base, x0, x1) {
+        match explain(fg, ink, hidden, base, x0, x1) {
             Some(t) => {
                 if !t.is_empty() {
                     if into_title { slot.titles.push(t) } else { slot.values.push(t) }
@@ -377,21 +369,23 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
     };
     if selected {
         let ink = class.remove(&title_ink.value()).unwrap_or_default();
-        // one line at the title baseline, one at the value baseline, else the two lines split at the row between them
-        if let Some(t) = explain(&fg, &ink, &none, tb, x0, x1) {
-            if !t.is_empty() {
-                slot.titles.push(t);
+        // one line at the title baseline, at the title-only baseline or at the value baseline, else the
+        // two lines split at the row between them
+        let baselines = [(tb, true), (tray::TITLE_ONLY_BASE, true), (vb, false)];
+        let hit = baselines.iter().find_map(|&(base, into_title)| {
+            explain(fg, &ink, &none, base, x0, x1).map(|t| (t, into_title))
+        });
+        if let Some((t, into_title)) = hit {
+            if into_title {
+                if !t.is_empty() {
+                    slot.titles.push(t);
+                }
+            } else {
+                slot.values.push(t);
             }
-        } else if let Some(t) = explain(&fg, &ink, &none, tray::TITLE_ONLY_BASE, x0, x1) {
-            // a title-only cell: its one line, vertically centred
-            if !t.is_empty() {
-                slot.titles.push(t);
-            }
-        } else if let Some(t) = explain(&fg, &ink, &none, vb, x0, x1) {
-            slot.values.push(t);
         } else {
             // the empty row between the two lines (tray.rs: title descenders end at TOP+11, value caps start at TOP+13); the mean of the two baselines (TOP+15) cut the value's cap rows
-            let mid = tray::TOP + 12;
+            let mid = GAP_ROW;
             let (up, down): (HashSet<Px>, HashSet<Px>) = ink.iter().partition(|p| p.1 <= mid);
             read_line(&up, &none, tb, true, &mut slot);
             read_line(&down, &none, vb, false, &mut slot);
@@ -405,14 +399,14 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
             for p in &chevron {
                 rest.remove(p);
             }
-            if explain(&fg, &rest, &value_px, tb, x0, x1).is_some() {
+            if explain(fg, &rest, &value_px, tb, x0, x1).is_some() {
                 title = rest;
                 chevron_seen = true;
             }
         }
         if title.is_empty()
             && !value_px.is_empty()
-            && explain(&fg, &value_px, &none, tray::TITLE_ONLY_BASE, x0, x1).is_some()
+            && explain(fg, &value_px, &none, tray::TITLE_ONLY_BASE, x0, x1).is_some()
         {
             // a title-only cell: WHITE ink alone at the centred baseline (the GREY2 / TITLE_BASE path above stays for the
             // recorded dumps and the two-line cells)
@@ -428,6 +422,12 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
     slot
 }
 
+/// Whether a line of the text is the valid end line of a FRAME? dump (`frame_dump::parse_end`, the
+/// decoder of the same dump format); the bar reader needs only the rows of the bar (`parse`).
+fn has_end_line(text: &str) -> bool {
+    text.lines().any(|l| fpgamap::glass::frame_dump::parse_end(l.trim_end().as_bytes()).is_some())
+}
+
 /// `--read-bar`: print the JSON line; exit 0 (a rejected line is data, not an error), 1 on an unreadable dump.
 pub fn run(dump: &Path) -> i32 {
     let text = match fs::read(dump) {
@@ -439,6 +439,11 @@ pub fn run(dump: &Path) -> i32 {
     };
     match parse(&text) {
         Ok(rows) => {
+            if !has_end_line(&text) {
+                eprintln!(
+                    "read-bar: warning: no valid FRAME? end line in the dump; the rows it has are read"
+                );
+            }
             println!("{}", read(&rows).json());
             0
         }
