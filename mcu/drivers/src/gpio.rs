@@ -44,15 +44,21 @@ impl PinMode {
     }
 }
 
+/// The PAC singleton; in the host tests a block in RAM.
+#[cfg(not(feature = "test-support"))]
+type Block = pac::GPIOA;
+#[cfg(feature = "test-support")]
+type Block = &'static pac::gpioa::RegisterBlock;
+
 pub struct PortA {
-    port: Port<pac::GPIOA>,
+    port: Port<Block>,
 }
 
 impl PortA {
     /// Take GPIOA right after the handover: power hold first (PA1 level high BEFORE the pin becomes
     /// an output, so it never glitches low), then the key input (PA0 pull-down).
     #[inline]
-    pub fn take(regs: pac::GPIOA, rcu: &pac::RCU) -> Self {
+    pub fn take(regs: Block, rcu: &pac::RCU) -> Self {
         rcu.apb2en.modify(|_, w| w.paen().set_bit()); // do not rely on the previous owner
         let port = Port::new(regs);
         port.set_level(PIN_POWER_HOLD, true);
@@ -63,31 +69,16 @@ impl PortA {
     }
 
     /// True while the power switch key is pressed.
-    #[cfg(not(feature = "test-support"))]
     #[inline]
     pub fn power_key_pressed(&self) -> bool {
         self.port.levels() & (1 << PIN_POWER_KEY) != 0
     }
 
-    /// FWHOST host double (console_cmd/host_harness.rs runs `pass_power`): the power key is never
-    /// pressed.
-    #[cfg(feature = "test-support")]
-    #[inline]
-    pub fn power_key_pressed(&self) -> bool {
-        false
-    }
-
     /// PA1 low: the power hold releases and the unit switches off once the key is let go.
-    #[cfg(not(feature = "test-support"))]
     #[inline]
     pub fn release_power_hold(&self) {
         self.port.set_level(PIN_POWER_HOLD, false);
     }
-
-    /// FWHOST host double: the harness has no power hold (a due power-off only saves the settings).
-    #[cfg(feature = "test-support")]
-    #[inline]
-    pub fn release_power_hold(&self) {}
 
     /// Configure a general pin; the level of an output or the direction of a pull is set by
     /// `set_level` (call it first to avoid a glitch).
@@ -115,11 +106,8 @@ impl PortA {
     }
 }
 
-/// FWHOST host test double: port A without a register access (only the spi_flash host double's CS
-/// closure holds it).
+/// Port A of the host tests: registers in RAM, every level low (the power key is not pressed).
 #[cfg(feature = "test-support")]
 pub fn host_port_a() -> PortA {
-    // SAFETY: host build: the PAC handle is a zero-sized token; the harness never reaches a
-    // register through it.
-    PortA { port: Port::new(unsafe { pac::Peripherals::steal() }.GPIOA) }
+    PortA { port: Port::new(crate::host::block()) }
 }

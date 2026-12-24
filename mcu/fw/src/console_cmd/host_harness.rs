@@ -2,9 +2,9 @@
 //! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
 //! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs; spi_flash.rs
 //! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key never pressed (gpio.rs), the
-//! USB classes built on a USBD block with no host attached (usb.rs `HostUsbd`, never polled); the other drivers of `Hw`
-//! are built without a register write (their `host` constructors) and their passes are not built in the host test
-//! (main.rs `main_pass`, marked `host: no double`). The harness keeps no pass order of its own: a harness pass = one
+//! USB classes built on a USBD block with no host attached (usb.rs `HostUsbd`, never polled); the GPIO
+//! ports, the RCU, the keypad, the DMM link's USART and DMA0 on register blocks in RAM (drivers `host`). Not built
+//! in the host test: the passes main.rs `main_pass` marks `host: no double`. The harness keeps no pass order of its own: a harness pass = one
 //! `main_pass` at the next fw time step.
 //! Console lines in, reply lines out (`Harness::line`): the line's bytes go into `UsbState::buffer` (the bytes
 //! `pass_usb_poll` reads on the unit), `console_dispatch` runs them, the reply = the bytes the pass queued on the CDC queue
@@ -105,27 +105,29 @@ pub(crate) fn fpga() -> crate::Fpga {
 
 /// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register set-up).
 fn host_hw(clock: clock::Clock) -> Hw {
-    // SAFETY: host build: the PAC handles are zero-sized tokens; the `host` constructors write no register and the passes
-    // that reach these blocks are not built in the host test (main.rs `main_pass`).
+    // SAFETY: host build: the PAC handles are zero-sized tokens; only SPI1 is taken, and
+    // `Spi1Flash::host` writes no register.
     let dp = unsafe { gd32f3::gd32f303::Peripherals::steal() };
-    let (dma, receive) = dma::Dma::host(dp.DMA0);
+    let (dma, receive) = dma::Dma::host();
+    let port = || drivers::host::block();
+    let (gpioc, gpioe) = (ports::PortC::new(port()), ports::PortE::new(port()));
     Hw {
         port_a: gpio::host_port_a(),
         power_key: power_key::PowerKey::new(),
         fpga: fpga(),
-        dmm: dmm_link::DmmLink::new(dp.USART1, receive),
+        dmm: dmm_link::DmmLink::new(dmm_link::host_usart(), receive),
         battery: Err(adc::AdcError::Conversion),
         uptime: uptime::Uptime::new(clock.now_cycles()),
         dma,
-        keys: keypad::Keypad::host(clock.now_cycles()),
+        keys: keypad::Keypad::host(&gpioc, &gpioe, clock.now_cycles()),
         flash: Ok(spi_flash::host::flash(clock)),
         spi1: spi1_flash::Spi1Flash::host(dp.SPI1, clock),
         reset_flags: 0,
-        rcu: ports::Rcu::new(dp.RCU),
-        gpiob: ports::PortB::new(dp.GPIOB),
-        gpioc: ports::PortC::new(dp.GPIOC),
-        gpiod: ports::PortD::new(dp.GPIOD),
-        gpioe: ports::PortE::new(dp.GPIOE),
+        rcu: ports::Rcu::new(drivers::host::block()),
+        gpiob: ports::PortB::new(port()),
+        gpioc,
+        gpiod: ports::PortD::new(port()),
+        gpioe,
         clock,
     }
 }

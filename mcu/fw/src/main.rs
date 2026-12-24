@@ -76,13 +76,6 @@ mod dma;
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 mod dmm_link;
 mod drive;
 #[cfg_attr(
@@ -283,13 +276,6 @@ mod test_drive;
 pub(crate) type Fpga = fpgamap::image::Gated<console_cmd::host_harness::HostFpga>;
 
 /// Drivers and the peripheral blocks the loop still names (moved out of the PAC peripherals after boot).
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 pub(crate) struct Hw {
     pub(crate) port_a: gpio::PortA,
     pub(crate) power_key: power_key::PowerKey,
@@ -548,11 +534,8 @@ pub(crate) fn main_pass(s: &mut State) {
     }
     lap!(Power);
     // Key scan -> key events -> `menu_key` (menu, DMM / GEN screens, acquisition setup), DMM link.
-    #[cfg(not(test))] // host: no double (keypad scan, DMM USART)
-    {
-        pass_keys(hw, w, power.battery_force, t);
-        lap!(Keys);
-    }
+    pass_keys(hw, w, power.battery_force, t);
+    lap!(Keys);
     // Menu timeout, the shadow-loop hold on the DMM / GEN screen.
     pass_timed(&mut hw.fpga, w.acq, w.ui, &mut w.files.ref_io, t.ms);
     lap!(Timed);

@@ -30,15 +30,24 @@ pub enum DmaError {
     Timeout,
 }
 
+/// The PAC singleton; in the host tests a block in RAM (`drivers::host`).
+#[cfg(not(test))]
+type Block = pac::DMA0;
+#[cfg(test)]
+type Block = &'static pac::dma0::RegisterBlock;
+
 /// Channel 0.
 pub struct Dma {
-    dma: pac::DMA0,
+    dma: Block,
 }
 
 /// Channel 5, the one the USART1 receiver requests: bytes into a circular ring.
 pub struct ReceiveChannel {
     // only `Dma::split` makes one
+    #[cfg(not(test))]
     _split: (),
+    #[cfg(test)]
+    block: Block,
 }
 
 impl ReceiveChannel {
@@ -46,6 +55,12 @@ impl ReceiveChannel {
     /// cannot starve the receive ring.
     const PRIORITY: u8 = 0b10;
 
+    #[cfg(test)]
+    fn regs(&self) -> &pac::dma0::RegisterBlock {
+        self.block
+    }
+
+    #[cfg(not(test))]
     fn regs(&self) -> &pac::dma0::RegisterBlock {
         // SAFETY: a fixed peripheral address, clock on since `Dma::split`. `Dma` holds the PAC
         // block; the methods here touch channel 5 registers only and those of `Dma` none of them.
@@ -89,17 +104,18 @@ impl ReceiveChannel {
 
 impl Dma {
     /// The two channels of DMA0, clock on.
+    #[cfg(not(test))]
     pub fn split(dma: pac::DMA0, rcu: &pac::RCU) -> (Self, ReceiveChannel) {
         rcu.ahben.modify(|_, w| w.dma0en().set_bit());
         dma.ch0ctl.reset();
         (Dma { dma }, ReceiveChannel { _split: () })
     }
 
-    /// FWHOST host double of `split` (console_cmd/host_harness.rs `Hw`): no register write; the passes that start a
-    /// transfer are not built in the host test (main.rs `main_pass`).
+    /// The two channels of the host tests: registers in RAM, no transfer runs.
     #[cfg(test)]
-    pub(crate) fn host(dma: pac::DMA0) -> (Self, ReceiveChannel) {
-        (Dma { dma }, ReceiveChannel { _split: () })
+    pub(crate) fn host() -> (Self, ReceiveChannel) {
+        let dma: Block = drivers::host::block();
+        (Dma { dma }, ReceiveChannel { block: dma })
     }
 
     /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.

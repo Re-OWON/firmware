@@ -74,11 +74,15 @@ impl Keypad {
         }
     }
 
-    /// FWHOST host double of `new` (console_cmd/host_harness.rs `Hw`): no pin set-up; `pass_keys` is not built in the
-    /// host test (main.rs `main_pass`), console KEY lines are the harness's keys.
+    /// The keypad of the host tests (`new` without the RCU): it scans the pins of `gpioc` and
+    /// `gpioe`, whose levels say that no key is down.
     #[cfg(test)]
-    pub(crate) fn host(now: u32) -> Self {
-        Keypad::idle(now)
+    pub(crate) fn host(gpioc: &PortC, gpioe: &PortE, now: u32) -> Self {
+        gpioc.host_set_levels(0xFFFF);
+        gpioe.host_set_levels(0xFFFF);
+        let mut keypad = Keypad::idle(now);
+        keypad.configure(Phase::Direct, gpioc, gpioe);
+        keypad
     }
 
     fn rows_input(gpioc: &PortC, gpioe: &PortE) {

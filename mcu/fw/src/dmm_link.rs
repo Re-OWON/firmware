@@ -66,8 +66,23 @@ impl DmmDiag {
     }
 }
 
+/// The PAC singleton; in the host tests a block in RAM (`drivers::host`).
+#[cfg(not(test))]
+type Usart = pac::USART1;
+#[cfg(test)]
+type Usart = &'static pac::usart0::RegisterBlock;
+
+/// The USART of the host tests: every byte written leaves at once, none arrives.
+#[cfg(test)]
+pub(crate) fn host_usart() -> Usart {
+    const TRANSMIT_EMPTY: u32 = 1 << 7;
+    let usart: Usart = drivers::host::block();
+    drivers::host::set(&usart.stat0, TRANSMIT_EMPTY);
+    usart
+}
+
 pub struct DmmLink {
-    usart: pac::USART1,
+    usart: Usart,
     receive: ReceiveChannel,
     open: bool,
     plan: Plan,
@@ -94,7 +109,7 @@ pub struct DmmLink {
 
 impl DmmLink {
     /// No hardware access until `open`.
-    pub fn new(usart: pac::USART1, receive: ReceiveChannel) -> Self {
+    pub fn new(usart: Usart, receive: ReceiveChannel) -> Self {
         DmmLink {
             usart,
             receive,

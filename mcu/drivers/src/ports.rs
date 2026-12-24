@@ -16,15 +16,31 @@ pub struct Port<P> {
     regs: P,
 }
 
+/// What the port types hold: the PAC singletons.
+#[cfg(not(feature = "test-support"))]
+mod blocks {
+    pub use gd32f3::gd32f303::{GPIOB, GPIOC, GPIOD, GPIOE, RCU};
+}
+/// What the port types hold in the host tests: blocks in RAM (`host::block`).
+#[cfg(feature = "test-support")]
+mod blocks {
+    use gd32f3::gd32f303 as pac;
+    pub type GPIOB = &'static pac::gpiob::RegisterBlock;
+    pub type GPIOC = GPIOB;
+    pub type GPIOD = GPIOB;
+    pub type GPIOE = GPIOB;
+    pub type RCU = &'static pac::rcu::RegisterBlock;
+}
+
 /// GPIOB: external power sense (PB0), USB D+ pull-up (PB1), DMM switch lines (PB5..PB8), SPI1
 /// flash bus (PB12..PB15).
-pub type PortB = Port<pac::GPIOB>;
+pub type PortB = Port<blocks::GPIOB>;
 /// GPIOC: keypad rows and columns, battery divider (PC5).
-pub type PortC = Port<pac::GPIOC>;
+pub type PortC = Port<blocks::GPIOC>;
 /// GPIOD: EXMC FPGA bus pins, DMM switch lines (PD3, PD6).
-pub type PortD = Port<pac::GPIOD>;
+pub type PortD = Port<blocks::GPIOD>;
 /// GPIOE: keypad rows, EXMC FPGA bus pins.
-pub type PortE = Port<pac::GPIOE>;
+pub type PortE = Port<blocks::GPIOE>;
 
 /// The modes of a group of neighbouring pins 8..15: their fields in CTL1.
 #[derive(Clone, Copy)]
@@ -75,6 +91,12 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
     pub fn set_level(&self, pin: u8, high: bool) {
         debug_assert!(pin < 16);
         if high { self.set_pins(1 << pin) } else { self.clear_pins(1 << pin) }
+    }
+
+    /// The levels the pins of the host tests' port have from now on (`levels`).
+    #[cfg(feature = "test-support")]
+    pub fn host_set_levels(&self, levels: u16) {
+        crate::host::set(&self.regs.istat, u32::from(levels));
     }
 
     /// Input levels of all 16 pins (ISTAT).
@@ -140,12 +162,12 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
 
 /// RCU: the clock enables the loop switches at run time.
 pub struct Rcu {
-    regs: pac::RCU,
+    regs: blocks::RCU,
 }
 
 impl Rcu {
     #[inline]
-    pub fn new(regs: pac::RCU) -> Self {
+    pub fn new(regs: blocks::RCU) -> Self {
         Rcu { regs }
     }
 
