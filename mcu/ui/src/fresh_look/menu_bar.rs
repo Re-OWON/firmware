@@ -65,7 +65,7 @@ fn peek_row(f: &mut Frame, x0: i32, x1: i32, y: i32, last: bool, on: bool) -> Co
     if on {
         rect(
             f,
-            Area { x0: x0 + 1, x1: x1 - 1, y0: y, y1: y + PEEK_ROW - 1 - last as i32 },
+            Area { x0: x0 + 1, x1: x1 - 1, y0: y, y1: y + PEEK_ROW - 1 - i32::from(last) },
             Code::WHITE,
         );
         Code::BLACK

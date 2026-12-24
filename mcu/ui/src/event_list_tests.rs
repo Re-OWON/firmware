@@ -34,7 +34,7 @@ fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
         page,
         slow: false,
         trig_sample: 500,
-        rate_milli_sps: RATE as u64 * 1000,
+        rate_milli_sps: u64::from(RATE) * 1000,
     }
 }
 

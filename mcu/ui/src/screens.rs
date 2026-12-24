@@ -39,7 +39,7 @@ pub fn key(f: &mut Frame) {
 pub fn palette(f: &mut Frame) {
     f.clear(Code::KEY);
     for c in 0..16u8 {
-        let (x, y) = ((c % 4) as i32 * 80, (c / 4) as i32 * 60);
+        let (x, y) = (i32::from(c % 4) * 80, i32::from(c / 4) * 60);
         fill(f, x + 2, y + 2, 76, 56, Code::new(c));
         let light = matches!(c, 1 | 5 | 8 | 14);
         let style = MonoTextStyle::new(&FONT_6X10, if light { Code::BLACK } else { Code::WHITE });

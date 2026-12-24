@@ -67,7 +67,7 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
 /// Also the bound of the ETS bins' feed (`spans::display_lanes`): a held copy fills no bin.
 #[inline(always)]
 pub fn record_pops(win: &Window, (lo, hi): (u32, u32), count: u16) -> (i32, i32) {
-    let (first, count_i) = (take_window(win).win_start, count as i32);
+    let (first, count_i) = (take_window(win).win_start, i32::from(count));
     let (from, to) = ((lo as i32 - first).clamp(0, count_i), (hi as i32 - first).clamp(0, count_i));
     if from >= to { (0, count_i) } else { (from, to) }
 }
@@ -339,6 +339,6 @@ impl crate::WriteRegs for Render {
             bus.set(scale, c.scale);
             bus.set(pos, c.pos as u16);
         }
-        bus.set(regs::XY_ON, self.xy as u16);
+        bus.set(regs::XY_ON, u16::from(self.xy));
     }
 }

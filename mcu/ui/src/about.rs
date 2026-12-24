@@ -136,7 +136,7 @@ mod tests {
             for x in 0..crate::WIDTH {
                 let inside = PANEL.contains(x as i32, y as i32);
                 assert!(inside || f.get(x, y) == Code::KEY, "pixel {x},{y} outside the panel");
-                ink += (f.get(x, y) == Code::WHITE) as u32;
+                ink += u32::from(f.get(x, y) == Code::WHITE);
             }
         }
         assert!(ink > 100, "values drawn");

@@ -139,7 +139,7 @@ impl Math {
         let (va, vb) = (a.vdiv_uv.max(1), b.vdiv_uv.max(1));
         let g = gcd(va, vb);
         let (mut ka, mut kb) = (va / g, vb / g);
-        while ka.max(kb) > Q_MAX as u64 {
+        while ka.max(kb) > u64::from(Q_MAX) {
             ka = (ka + 1) / 2;
             kb = (kb + 1) / 2;
         }
@@ -177,7 +177,7 @@ impl Math {
     pub fn unit(&self) -> Unit {
         match self.op {
             Op::Add | Op::Sub => Unit::Uv(self.vdiv_uv[0].max(self.vdiv_uv[1])),
-            Op::Mul => Unit::Uv2(self.vdiv_uv[0] as u128 * self.vdiv_uv[1] as u128),
+            Op::Mul => Unit::Uv2(u128::from(self.vdiv_uv[0]) * u128::from(self.vdiv_uv[1])),
             Op::Lpf1 => Unit::Uv(self.vdiv_uv[0]),
             Op::Lpf2 => Unit::Uv(self.vdiv_uv[1]),
         }
@@ -186,8 +186,8 @@ impl Math {
     /// The math code of one sample pair (raw codes of lane A and B at the same record index); LPF: the unfiltered lane
     /// value (the filter state lives in `PairStream`).
     pub fn code(&self, ca: i8, cb: i8) -> i16 {
-        let a = ca as i32 - self.pos[0];
-        let b = cb as i32 - self.pos[1];
+        let a = i32::from(ca) - self.pos[0];
+        let b = i32::from(cb) - self.pos[1];
         let m = match self.op {
             Op::Add => div_round(a * self.ka + b * self.kb, self.q),
             Op::Sub => div_round(a * self.ka - b * self.kb, self.q),
@@ -229,7 +229,7 @@ impl Lpf {
     pub fn of(math: &Math) -> Option<Lpf> {
         math.lpf_lane().map(|lane| Lpf {
             acc: [None; 2],
-            shift: math.shift as u32,
+            shift: u32::from(math.shift),
             pos: math.pos[lane],
             lane,
         })
@@ -238,7 +238,7 @@ impl Lpf {
     /// One record index (the raw codes of lane A and B): the filtered value of the source lane (ground referenced).
     #[inline(always)]
     pub fn step(&mut self, ca: i8, cb: i8) -> i32 {
-        let x = if self.lane == 0 { ca } else { cb } as i32 - self.pos;
+        let x = i32::from(if self.lane == 0 { ca } else { cb }) - self.pos;
         lpf_step(&mut self.acc[0], x, self.shift)
     }
 
@@ -248,7 +248,7 @@ impl Lpf {
     #[inline(always)]
     pub fn step_pair(&mut self, pa: [i8; 2], pb: [i8; 2]) -> (i32, i32) {
         let p = if self.lane == 0 { pa } else { pb };
-        let (lo, hi) = (p[0].min(p[1]) as i32 - self.pos, p[0].max(p[1]) as i32 - self.pos);
+        let (lo, hi) = (i32::from(p[0].min(p[1])) - self.pos, i32::from(p[0].max(p[1])) - self.pos);
         (lpf_step(&mut self.acc[0], lo, self.shift), lpf_step(&mut self.acc[1], hi, self.shift))
     }
 
@@ -355,7 +355,7 @@ impl PairStream {
         let m = &self.math;
         if let Some(f) = self.lpf.as_mut() {
             for (i, p) in b.iter_mut().enumerate() {
-                *p = span_code(f.step(a[i], code(*p)) as i16) as i16 as u16;
+                *p = i16::from(span_code(f.step(a[i], code(*p)) as i16)) as u16;
             }
             self.n = 0;
             return n;
@@ -435,22 +435,23 @@ impl Math {
 /// `out[i] = Math::code(a[i], b[i])` (b = pops: the low byte), equal lengths.
 fn codes<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &[u16], out: &mut [i16]) {
     for ((o, &ca), &cb) in out.iter_mut().zip(a).zip(b) {
-        *o = k.m(ca as i32 - pos[0], code(cb) as i32 - pos[1]) as i16;
+        *o = k.m(i32::from(ca) - pos[0], i32::from(code(cb)) - pos[1]) as i16;
     }
 }
 
 /// `b[i] = span_code(Math::code(a[i], b[i]))` as a pop (`PairStream::lane_b_pops`), equal lengths.
 fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) {
     for (p, &ca) in b.iter_mut().zip(a) {
-        *p = span_code(k.m(ca as i32 - pos[0], code(*p) as i32 - pos[1]) as i16) as i16 as u16;
+        *p = i16::from(span_code(k.m(i32::from(ca) - pos[0], i32::from(code(*p)) - pos[1]) as i16))
+            as u16;
     }
 }
 
 /// `Math::peak` per PEAK pair (2i, 2i + 1) of `a` and `b` into out[2i] = lo, out[2i + 1] = hi; even lengths.
 fn bounds<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &[u16], out: &mut [i16]) {
     for ((o, pa), pb) in out.chunks_exact_mut(2).zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
-        let (a0, a1) = (pa[0] as i32, pa[1] as i32);
-        let (b0, b1) = (code(pb[0]) as i32, code(pb[1]) as i32);
+        let (a0, a1) = (i32::from(pa[0]), i32::from(pa[1]));
+        let (b0, b1) = (i32::from(code(pb[0])), i32::from(code(pb[1])));
         let (lo, hi) = k.bounds(
             a0.min(a1) - pos[0],
             a0.max(a1) - pos[0],
@@ -496,7 +497,7 @@ pub const fn op_of(index: u8) -> Option<Op> {
 pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Option<Math> {
     let lane = |c: usize| Lane {
         pos: setup.ch[c].pos,
-        vdiv_uv: crate::fe::vdiv_uv(setup.ch[c].range) as u64 * probe[c].max(1) as u64,
+        vdiv_uv: u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].max(1)),
     };
     op_of(index).map(|op| Math::new(op, lane(0), lane(1)).with_cutoff(index >> 4))
 }
@@ -523,20 +524,27 @@ pub fn display_read(
         Mode::Zip(_) => Window {
             mode: Mode::Pass,
             win_start: display.win_start,
-            win_len: display.span().min(u16::MAX as u32) as u16,
+            win_len: display.span().min(u32::from(u16::MAX)) as u16,
         },
         _ => read,
     };
     let lead = (4u32 << math.shift)
         .min(base.win_start.max(0) as u32)
-        .min((u16::MAX - base.win_len) as u32) as u16;
-    (Window { win_start: base.win_start - lead as i32, win_len: base.win_len + lead, ..base }, lead)
+        .min(u32::from(u16::MAX - base.win_len)) as u16;
+    (
+        Window {
+            win_start: base.win_start - i32::from(lead),
+            win_len: base.win_len + lead,
+            ..base
+        },
+        lead,
+    )
 }
 
 /// The screen code of math code `m` for the span lane (1 div = `Math::unit`, zero at the screen centre: the
 /// lane's ChanY is identity, position 0); clipped to i8 (the ChanY clamp to rows -100..=99 follows).
 pub fn span_code(m: i16) -> i8 {
-    m.clamp(i8::MIN as i16, i8::MAX as i16) as i8
+    m.clamp(i16::from(i8::MIN), i16::from(i8::MAX)) as i8
 }
 
 #[cfg(test)]
@@ -593,11 +601,11 @@ mod tests {
         let (va, vb) = (va as f64, vb as f64);
         let vc = va.max(vb);
         let v = match op {
-            Op::Add => (a as f64 * va + b as f64 * vb) / vc,
-            Op::Sub => (a as f64 * va - b as f64 * vb) / vc,
-            Op::Mul => (a * b) as f64 / PX_PER_DIV as f64,
-            Op::Lpf1 => a as f64,
-            Op::Lpf2 => b as f64,
+            Op::Add => (f64::from(a) * va + f64::from(b) * vb) / vc,
+            Op::Sub => (f64::from(a) * va - f64::from(b) * vb) / vc,
+            Op::Mul => f64::from(a * b) / f64::from(PX_PER_DIV),
+            Op::Lpf1 => f64::from(a),
+            Op::Lpf2 => f64::from(b),
         };
         v.round() as i32
     }
@@ -619,7 +627,7 @@ mod tests {
                                 Op::Lpf1 | Op::Lpf2 => unreachable!(),
                             };
                             assert_eq!(
-                                m.code(ca as i8, cb as i8) as i32,
+                                i32::from(m.code(ca as i8, cb as i8)),
                                 want,
                                 "{op:?} pos {pa},{pb} codes {ca},{cb}"
                             );
@@ -636,7 +644,7 @@ mod tests {
         let mut ratios: Vec<(u64, u64)> = Vec::new();
         for ra in RANGE_MIN..=RANGE_MAX {
             for rb in RANGE_MIN..=RANGE_MAX {
-                let (va, vb) = (VDIV_UV[ra as usize] as u64, VDIV_UV[rb as usize] as u64);
+                let (va, vb) = (u64::from(VDIV_UV[ra as usize]), u64::from(VDIV_UV[rb as usize]));
                 let g = gcd(va, vb);
                 if !ratios.contains(&(va / g, vb / g)) {
                     ratios.push((va / g, vb / g));
@@ -647,7 +655,7 @@ mod tests {
                             for cb in -128..=127i32 {
                                 let want = reference(op, ca - pa, cb - pb, va, vb);
                                 assert_eq!(
-                                    m.code(ca as i8, cb as i8) as i32,
+                                    i32::from(m.code(ca as i8, cb as i8)),
                                     want,
                                     "{op:?} {va}/{vb} codes {ca},{cb}"
                                 );
@@ -684,7 +692,7 @@ mod tests {
             assert_eq!(Math::new(Op::Add, a, lane(0, vb)).unit(), Unit::Uv(vb.max(1_000_000)));
             let mul = Math::new(Op::Mul, a, lane(0, vb));
             assert_eq!(mul.code(100, 37), 148, "Mul vB {vb}: 3700 / 25");
-            assert_eq!(mul.unit(), Unit::Uv2(1_000_000 * vb as u128));
+            assert_eq!(mul.unit(), Unit::Uv2(1_000_000 * u128::from(vb)));
         }
     }
 
@@ -701,8 +709,8 @@ mod tests {
                         let mut s = crate::start::Setup::default();
                         (s.ch[0].range, s.ch[1].range) = (ra, rb);
                         let (va, vb) = (
-                            crate::fe::vdiv_uv(ra) as u64 * pa as u64,
-                            crate::fe::vdiv_uv(rb) as u64 * pb as u64,
+                            u64::from(crate::fe::vdiv_uv(ra)) * u64::from(pa),
+                            u64::from(crate::fe::vdiv_uv(rb)) * u64::from(pb),
                         );
                         let tip = |op, p| of_setup(op, &s, p).unwrap();
                         let m = tip(1, [pa, pb]);
@@ -710,18 +718,19 @@ mod tests {
                         assert_eq!(m.unit(), Unit::Uv(va.max(vb)), "Add unit {ra} {rb} {pa} {pb}");
                         assert_eq!(
                             tip(3, [pa, pb]).unit(),
-                            Unit::Uv2(va as u128 * vb as u128),
+                            Unit::Uv2(u128::from(va) * u128::from(vb)),
                             "Mul unit {ra} {rb} {pa} {pb}"
                         );
                         assert_eq!(tip(4, [pa, pb]).unit(), Unit::Uv(va), "Lpf1 unit");
                         assert_eq!(tip(5, [pa, pb]).unit(), Unit::Uv(vb), "Lpf2 unit");
                         // Add / Sub ratio: the finer lane's weight is vfine / vcoarse within the Q_MAX rounding, the coarser one's 1
-                        let (ka, kb) = (m.ka as f64 / m.q as f64, m.kb as f64 / m.q as f64);
+                        let (ka, kb) =
+                            (f64::from(m.ka) / f64::from(m.q), f64::from(m.kb) / f64::from(m.q));
                         let (ea, eb) =
                             (va as f64 / va.max(vb) as f64, vb as f64 / va.max(vb) as f64);
                         assert!(
-                            (ka - ea).abs() <= 2.0 / Q_MAX as f64
-                                && (kb - eb).abs() <= 2.0 / Q_MAX as f64,
+                            (ka - ea).abs() <= 2.0 / f64::from(Q_MAX)
+                                && (kb - eb).abs() <= 2.0 / f64::from(Q_MAX),
                             "ratio {ra} {rb} {pa} {pb}: {ka} {kb} vs {ea} {eb}"
                         );
                         let coarse_is_a = va >= vb;
@@ -764,12 +773,12 @@ mod tests {
             for ca in -128..=127i32 {
                 for cb in [-128i32, -1, 0, 1, 127] {
                     let exact = match op {
-                        Op::Add => ca as f64 + cb as f64 * vb as f64 / va as f64,
-                        _ => ca as f64 - cb as f64 * vb as f64 / va as f64,
+                        Op::Add => f64::from(ca) + f64::from(cb) * vb as f64 / va as f64,
+                        _ => f64::from(ca) - f64::from(cb) * vb as f64 / va as f64,
                     };
                     assert!(
-                        (m.code(ca as i8, cb as i8) as f64 - exact).abs()
-                            <= 0.5 + 406.0 / Q_MAX as f64
+                        (f64::from(m.code(ca as i8, cb as i8)) - exact).abs()
+                            <= 0.5 + 406.0 / f64::from(Q_MAX)
                     );
                 }
             }
@@ -784,7 +793,7 @@ mod tests {
                 let m = Math::new(op, lane(pa, 10_000), lane(pb, 10_000));
                 for ca in [-128i8, 127] {
                     for cb in [-128i8, 127] {
-                        let c = m.code(ca, cb) as i32;
+                        let c = i32::from(m.code(ca, cb));
                         assert!(c.abs() <= if op == Op::Mul { 1648 } else { 406 }, "{op:?} {c}");
                     }
                 }
@@ -830,7 +839,7 @@ mod tests {
     }
 
     fn pops(codes: &[i8], high: u16) -> Vec<u16> {
-        codes.iter().map(|&c| high | c as u8 as u16).collect()
+        codes.iter().map(|&c| high | u16::from(c as u8)).collect()
     }
 
     /// The stream in 64-pop chunks (and a short tail) equals the per-sample combine; the pop's high byte is ignored.
@@ -908,9 +917,9 @@ mod tests {
             // plain + pops form: every pair, chunks of STAGE_POPS (the last one shorter: 65536 = 1024 x 64)
             for chunk in all.chunks(STAGE_POPS - 1) {
                 let a: std::vec::Vec<u16> =
-                    chunk.iter().map(|p| p.0 as u8 as u16 | 0x5A00).collect();
+                    chunk.iter().map(|p| u16::from(p.0 as u8) | 0x5A00).collect();
                 let b: std::vec::Vec<u16> =
-                    chunk.iter().map(|p| p.1 as u8 as u16 | 0xA500).collect();
+                    chunk.iter().map(|p| u16::from(p.1 as u8) | 0xA500).collect();
                 let mut ps = PairStream::new(m, false);
                 ps.lane_a(&a);
                 let mut out = [0i16; STAGE_POPS];
@@ -922,7 +931,7 @@ mod tests {
                     assert_eq!(out[i], m.code(ca, cb), "{m:?} code({ca}, {cb})");
                     assert_eq!(
                         pops[i],
-                        span_code(m.code(ca, cb)) as i16 as u16,
+                        i16::from(span_code(m.code(ca, cb))) as u16,
                         "{m:?} pops({ca}, {cb})"
                     );
                 }
@@ -941,10 +950,14 @@ mod tests {
             }
             quads.extend_from_slice(&random);
             for chunk in quads.chunks(STAGE_POPS / 2) {
-                let a: std::vec::Vec<u16> =
-                    chunk.iter().flat_map(|q| [q[0] as u8 as u16, q[1] as u8 as u16]).collect();
-                let b: std::vec::Vec<u16> =
-                    chunk.iter().flat_map(|q| [q[2] as u8 as u16, q[3] as u8 as u16]).collect();
+                let a: std::vec::Vec<u16> = chunk
+                    .iter()
+                    .flat_map(|q| [u16::from(q[0] as u8), u16::from(q[1] as u8)])
+                    .collect();
+                let b: std::vec::Vec<u16> = chunk
+                    .iter()
+                    .flat_map(|q| [u16::from(q[2] as u8), u16::from(q[3] as u8)])
+                    .collect();
                 let mut ps = PairStream::new(m, true);
                 ps.lane_a(&a);
                 let mut out = [0i16; STAGE_POPS];
@@ -968,8 +981,8 @@ mod tests {
         let mut ps = PairStream::new(m, peak);
         let mut out = Vec::new();
         for (ca, cb) in a.chunks(chunk).zip(b.chunks(chunk)) {
-            let pa: Vec<u16> = ca.iter().map(|&c| c as u8 as u16).collect();
-            let pb: Vec<u16> = cb.iter().map(|&c| c as u8 as u16).collect();
+            let pa: Vec<u16> = ca.iter().map(|&c| u16::from(c as u8)).collect();
+            let pb: Vec<u16> = cb.iter().map(|&c| u16::from(c as u8)).collect();
             let mut o = vec![0i16; ca.len()];
             ps.lane_a(&pa);
             let n = ps.lane_b(&pb, &mut o);
@@ -980,10 +993,10 @@ mod tests {
 
     /// f64 reference: y += (x - y) / 2^k, primed with the first sample.
     fn lpf_reference(x: &[i32], k: u32) -> Vec<f64> {
-        let mut y = x[0] as f64;
+        let mut y = f64::from(x[0]);
         x.iter()
             .map(|&v| {
-                y += (v as f64 - y) / (1u32 << k) as f64;
+                y += (f64::from(v) - y) / f64::from(1u32 << k);
                 y
             })
             .collect()
@@ -1019,10 +1032,10 @@ mod tests {
                 let want: Vec<i16> = pairs
                     .iter()
                     .flat_map(|&(x, y)| {
-                        let (lo, hi) = (x.min(y) as i32 - pos, x.max(y) as i32 - pos);
+                        let (lo, hi) = (i32::from(x.min(y)) - pos, i32::from(x.max(y)) - pos);
                         [
-                            lpf_step(&mut lo_acc, lo, m.shift as u32) as i16,
-                            lpf_step(&mut hi_acc, hi, m.shift as u32) as i16,
+                            lpf_step(&mut lo_acc, lo, u32::from(m.shift)) as i16,
+                            lpf_step(&mut hi_acc, hi, u32::from(m.shift)) as i16,
                         ]
                     })
                     .collect();
@@ -1044,8 +1057,8 @@ mod tests {
                     let mut out = Vec::new();
                     for (ca, cb) in a.chunks(62).zip(b.chunks(62)) {
                         let (xa, xb): (Vec<u16>, Vec<u16>) = (
-                            ca.iter().map(|&c| c as u8 as u16).collect(),
-                            cb.iter().map(|&c| c as u8 as u16).collect(),
+                            ca.iter().map(|&c| u16::from(c as u8)).collect(),
+                            cb.iter().map(|&c| u16::from(c as u8)).collect(),
                         );
                         let mut o = vec![0i16; ca.len()];
                         ps.lane_a(&xa);
@@ -1071,13 +1084,13 @@ mod tests {
             let mut acc = None;
             let want: Vec<i16> = x
                 .iter()
-                .map(|&v| lpf_step(&mut acc, v as i32 - m.pos[0], m.shift as u32) as i16)
+                .map(|&v| lpf_step(&mut acc, i32::from(v) - m.pos[0], u32::from(m.shift)) as i16)
                 .collect();
             for chunk in [1, 7, 64] {
                 assert_eq!(run_lpf(m, &x, &x, chunk, false), want, "cutoff {cutoff} chunk {chunk}");
             }
             let mut ps = PairStream::new(m, false);
-            let pops: Vec<u16> = x.iter().map(|&c| c as u8 as u16).collect();
+            let pops: Vec<u16> = x.iter().map(|&c| u16::from(c as u8)).collect();
             ps.lane_a(&pops[..64]);
             ps.lane_b(&pops[..64], &mut [0i16; 64]);
             assert_eq!(
@@ -1097,7 +1110,7 @@ mod tests {
     fn acc_after(x: &[i8], m: Math) -> Option<i32> {
         let mut acc = None;
         for &v in x {
-            lpf_step(&mut acc, v as i32 - m.pos[0], m.shift as u32);
+            lpf_step(&mut acc, i32::from(v) - m.pos[0], u32::from(m.shift));
         }
         acc
     }
@@ -1111,10 +1124,16 @@ mod tests {
             // step 0 -> 100 at sample 10: within 1 code of the f64 first-order response
             let x: Vec<i8> = (0..600).map(|i| if i < 10 { 0 } else { 100 }).collect();
             let y = run_lpf(m, &x, &x, 64, false);
-            let r = lpf_reference(&x.iter().map(|&v| v as i32).collect::<Vec<_>>(), k as u32);
+            let r =
+                lpf_reference(&x.iter().map(|&v| i32::from(v)).collect::<Vec<_>>(), u32::from(k));
             // the reference starts primed at x[0] = 0 too, but steps its first sample: compare after the step only
             for i in 10..600 {
-                assert!((y[i] as f64 - r[i]).abs() <= 1.6, "k {k} i {i}: {} vs {:.2}", y[i], r[i]);
+                assert!(
+                    (f64::from(y[i]) - r[i]).abs() <= 1.6,
+                    "k {k} i {i}: {} vs {:.2}",
+                    y[i],
+                    r[i]
+                );
             }
             assert!(y.windows(2).all(|w| w[1] >= w[0]), "monotonic, no overshoot (k {k})");
             assert!(*y.last().unwrap() >= 99, "settles (k {k})");
@@ -1132,7 +1151,8 @@ mod tests {
                 })
                 .collect();
             let y = run_lpf(lpf_math(Op::Lpf1, cutoff as u8), &x, &x, 64, false);
-            let peak = y[n - 2 * ratio as usize..].iter().map(|&v| v.abs()).max().unwrap() as f64;
+            let peak =
+                f64::from(y[n - 2 * ratio as usize..].iter().map(|&v| v.abs()).max().unwrap());
             let gain = peak / 100.0;
             assert!((gain - 0.7071).abs() < 0.05, "option {cutoff} Fs/{ratio}: gain {gain:.3}");
         }
@@ -1144,7 +1164,8 @@ mod tests {
         let tone = |ratio: f64| -> Vec<i8> {
             (0..2000)
                 .map(|i| {
-                    (100.0 * (2.0 * core::f64::consts::PI * i as f64 / ratio).sin()).round() as i8
+                    (100.0 * (2.0 * core::f64::consts::PI * f64::from(i) / ratio).sin()).round()
+                        as i8
                 })
                 .collect()
         };
@@ -1198,15 +1219,15 @@ mod tests {
                             Mode::Zip(_) => {
                                 assert_eq!(read.mode, Mode::Pass, "{acq:?}");
                                 assert_eq!(
-                                    read.win_len as u32,
-                                    win.span() + lead as u32,
+                                    u32::from(read.win_len),
+                                    win.span() + u32::from(lead),
                                     "{acq:?}: unsaturated"
                                 );
                             }
                             _ => assert_eq!(read.win_len, base.win_len + lead, "{acq:?}"),
                         }
                         assert_eq!(
-                            read.win_start + lead as i32,
+                            read.win_start + i32::from(lead),
                             if matches!(win.mode, Mode::Zip(_)) {
                                 win.win_start
                             } else {
@@ -1258,13 +1279,13 @@ mod tests {
             let mut ps = PairStream::new(m, false);
             let mut got = Vec::new();
             for c in a.chunks(64) {
-                let p: Vec<u16> = c.iter().map(|&v| v as u8 as u16).collect();
+                let p: Vec<u16> = c.iter().map(|&v| u16::from(v as u8)).collect();
                 ps.lane_a(&p);
                 let mut q = p.clone();
                 let n = ps.lane_b_pops(&mut q);
-                got.extend(q[..n].iter().map(|&v| v as i16 as i8 as i16));
+                got.extend(q[..n].iter().map(|&v| i16::from(v as i16 as i8)));
             }
-            let clip: Vec<i16> = want.iter().map(|&v| span_code(v) as i16).collect();
+            let clip: Vec<i16> = want.iter().map(|&v| i16::from(span_code(v))).collect();
             assert_eq!(got, clip, "{op:?}");
         }
     }

@@ -416,8 +416,8 @@ impl Fft {
 
 /// Frequency of `bin` in mHz at `rate_milli_sps` (acq::Acq::rate_milli_sps) for an N = `points` view: bin x fs / N, rounded.
 pub fn bin_milli_hz(bin: u16, rate_milli_sps: u64, points: u32) -> u64 {
-    let n = points as u64;
-    (bin as u64 * rate_milli_sps + n / 2) / n
+    let n = u64::from(points);
+    (u64::from(bin) * rate_milli_sps + n / 2) / n
 }
 
 /// Screen divisions across the 300 plot columns (25 columns per division, ui cursor PX_PER_DIV).
@@ -431,15 +431,15 @@ pub fn span_bins(f: &Fft) -> u32 {
 
 /// First bin of the shown span: `start_bin` clamped to B - span (fft_mcu::Fold::clamped_start).
 pub fn shown_start_bin(f: &Fft) -> u32 {
-    crate::fft_mcu::Fold { start: f.start_bin, zoom: f.zoom }.clamped_start(f.points()) as u32
+    u32::from(crate::fft_mcu::Fold { start: f.start_bin, zoom: f.zoom }.clamped_start(f.points()))
 }
 
 /// Frequency per screen division in mHz: the span's Hz over 12 divisions, rounded (axis follows `rate_milli_sps`,
 /// acq::Acq::rate_milli_sps).
 pub fn hz_per_div_milli(f: &Fft, rate_milli_sps: u64) -> u64 {
-    let n = f.points() as u64;
+    let n = u64::from(f.points());
     let div = DIVS_ACROSS * n;
-    (span_bins(f) as u64 * rate_milli_sps + div / 2) / div
+    (u64::from(span_bins(f)) * rate_milli_sps + div / 2) / div
 }
 
 /// (start, stop) frequency of the shown span in mHz: left edge of its first bin to the edge after its last bin.
@@ -481,7 +481,7 @@ pub fn view_take(
 
 /// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10 x 3.0103 / 64.
 pub fn code_db_tenths(code: i16) -> i32 {
-    let v = code as i64 * 30_103;
+    let v = i64::from(code) * 30_103;
     ((v + if v < 0 { -32_000 } else { 32_000 }) / 64_000) as i32
 }
 

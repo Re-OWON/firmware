@@ -92,7 +92,7 @@ impl Behaviour for Screen {
         match reg {
             SHOT_READY => Some(match self.since_start() {
                 None => 0,
-                Some(_) => self.filled as u16,
+                Some(_) => u16::from(self.filled),
             }),
             SHOT_FIFO => Some(self.fifo.pop_front().unwrap_or(0)),
             _ => None,

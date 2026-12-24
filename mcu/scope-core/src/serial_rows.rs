@@ -243,7 +243,7 @@ pub fn trigger_rows(o: DecodeOptions, v: SerialValue) -> SerialRows {
 pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
     let i2c = menu::protocol(o) == menu::Protocol::I2c;
     let v = SerialValue {
-        id: if i2c { value as u32 >> 1 & 0x7F } else { value as u32 },
+        id: if i2c { u32::from(value) >> 1 & 0x7F } else { u32::from(value) },
         rw: if i2c { Some(value & 1 != 0) } else { None },
         ext: false,
         data: None,
@@ -314,16 +314,16 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
         menu::Protocol::I2c => {
             let mut f = Frame::NEW.msb(v.id, 7, true).bit(v.rw == Some(true), v.rw.is_some());
             if let Some(b) = v.data {
-                f = f.bit(false, false).msb(b as u32, 8, true); // ACK, data MSB first
+                f = f.bit(false, false).msb(u32::from(b), 8, true); // ACK, data MSB first
             }
             rows(f, MODE_I2C, false, 0, FRAMING_PLAIN, 0, false, one_lane_ch2)
         }
         menu::Protocol::Spi => {
             let word = v.id as u8;
-            let samples = match menu::spi_order(o) {
+            let samples = u32::from(match menu::spi_order(o) {
                 menu::SpiOrder::MsbFirst => word.reverse_bits(),
                 menu::SpiOrder::LsbFirst => word,
-            } as u32;
+            });
             let falling = menu::spi_edge(o) == menu::SpiEdge::Falling;
             rows(
                 Frame::NEW.samples(samples, 8),
@@ -371,7 +371,7 @@ mod tests {
                     // default options = 9600 8N1; every byte of the stimulus, its start edge at start_bit + 10 k
                     let o = opts(menu::Protocol::Uart);
                     for (k, &b) in p.data.iter().enumerate() {
-                        let r = serial_rows(o, b as u16);
+                        let r = serial_rows(o, u16::from(b));
                         assert_eq!(r.samples(), 10);
                         assert_slice(&r, p, p.start_bit as usize + 10 * k, "uart");
                         assert!(!r.rising);
@@ -404,10 +404,10 @@ mod tests {
         let mut worst = 0.0f64;
         let mut check = |p: menu::Protocol, o: DecodeOptions, baud: u32| {
             let r = serial_rows(o, 0x55);
-            let ideal = CLOCK_HZ as f64 / baud as f64;
-            let err_bits = r.samples() as f64 * (r.period as f64 - ideal).abs() / ideal;
+            let ideal = f64::from(CLOCK_HZ) / f64::from(baud);
+            let err_bits = f64::from(r.samples()) * (f64::from(r.period) - ideal).abs() / ideal;
             assert!(err_bits < 0.25, "{:?} {baud} baud: {err_bits} bit", p);
-            assert!(r.period > 0 && (r.period as f64 - ideal).abs() <= 0.5);
+            assert!(r.period > 0 && (f64::from(r.period) - ideal).abs() <= 0.5);
             worst = worst.max(err_bits);
         };
         for (i, &baud) in BAUDS.iter().enumerate() {
@@ -655,7 +655,7 @@ mod tests {
                     busy = st != run_bit; // a 6th equal sample: stuff error
                     (run_bit, run) = (st, 1);
                 } else {
-                    sh = sh << 1 | st as u64;
+                    sh = sh << 1 | u64::from(st);
                     nb += 1;
                     run = if st == run_bit && run > 0 { run + 1 } else { 1 };
                     run_bit = st;
@@ -702,7 +702,7 @@ mod tests {
             (beats[0], false, 0usize, 0u64, Vec::new());
         for (c, &(d, cl)) in beats.iter().enumerate() {
             if busy && cl && !q.1 {
-                sh = sh << 1 | d as u64;
+                sh = sh << 1 | u64::from(d);
                 nb += 1;
                 if nb == n {
                     busy = false;
@@ -784,14 +784,14 @@ mod tests {
                     for &b in p.data.iter().chain([0x5Au8].iter()) {
                         cases.push((
                             format!("uart_{b:02x}"),
-                            serial_rows(o, b as u16),
+                            serial_rows(o, u16::from(b)),
                             Stim::Line(line_of(p), 20),
                             b != 0x5A,
                         ));
                     }
                 }
                 pat::Protocol::Lin if p.checksum_ok => {
-                    for id in [pat::LIN_ID as u16, pat::LIN_ID as u16 + 1] {
+                    for id in [u16::from(pat::LIN_ID), u16::from(pat::LIN_ID) + 1] {
                         cases.push((
                             format!("lin_{id:02x}"),
                             serial_rows(opts(menu::Protocol::Lin), id),
@@ -804,7 +804,7 @@ mod tests {
             }
         }
         let can = opts(menu::Protocol::Can);
-        let (id, d0) = (pat::CAN_ID as u32, pat::CAN_DATA[0]);
+        let (id, d0) = (u32::from(pat::CAN_ID), pat::CAN_DATA[0]);
         for (lab, v, good) in [
             ("can11_100", val(id, false, None, None), true),
             ("can11_101", val(id + 1, false, None, None), false),
@@ -901,8 +901,8 @@ mod tests {
                         hits: Vec<usize>| {
             out += &format!(
                 "V {label} {} {t} {} {:#06x} {:#06x} {:#06x}",
-                single as u8,
-                (!r.rising) as u8,
+                u8::from(single),
+                u8::from(!r.rising),
                 r.pattern,
                 r.mask,
                 r.cfg

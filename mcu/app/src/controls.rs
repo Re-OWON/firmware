@@ -76,7 +76,7 @@ pub fn hor_centre(s: &mut Setup) -> bool {
 // Cold (key path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
     let was = s.trig_level_px;
-    let mid = div_round_i128(min as i128 + max as i128, 2) as i32;
+    let mid = div_round_i128(i128::from(min) + i128::from(max), 2) as i32;
     s.trig_level_px = mid - level_ref(s, means);
     clamp_ranges(s, means);
     s.trig_level_px != was
@@ -116,7 +116,8 @@ pub const CENTRE_WAIT_MS: u32 = 1000;
 /// (a flat 1000 ms gave "No signal" before the first record at 100 ms/div and slower).
 #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
 pub fn centre_wait_ms(s: &Setup) -> u32 {
-    (CENTRE_WAIT_MS as u64 + 2 * s.acq().record_ms()).min(fpgamap::acq::READY_MAX_MS as u64) as u32
+    (u64::from(CENTRE_WAIT_MS) + 2 * s.acq().record_ms()).min(u64::from(fpgamap::acq::READY_MAX_MS))
+        as u32
 }
 
 /// A console / SCPI action seen by a pending Trigger Center chord (`centre_pending_after_remote`; the key path clears the
@@ -250,9 +251,9 @@ pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
     match key {
         Arrow::Up | Arrow::Down => {
             let step = FFT_REF_STEP * mult;
-            let now = f.ref_code as i32;
+            let now = i32::from(f.ref_code);
             let to = if key == Arrow::Up { now + step } else { now - step };
-            f.ref_code = to.clamp(0, FFT_REF_MAX as i32) as u16;
+            f.ref_code = to.clamp(0, i32::from(FFT_REF_MAX)) as u16;
         }
         Arrow::Left | Arrow::Right => {
             let full = f.points() / 2; // B bins
@@ -334,13 +335,14 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             // sample, and the position snapped to whole samples: the marker / T: then match the
             // trace shift (at 5 ns/div a 5-column step is 1/8 sample).
             let acq = s.acq();
-            let rate = acq.rate_milli_sps().max(1) as i128;
-            let col_ps = tb_ns(acq.tb_index()) as i128 * 1000 / (COLS / DIVS) as i128;
-            let step =
-                div_round_i128(STEP_PX as i128 * col_ps * rate, FS).max(1) * h_step_mult(repeat);
-            let now = div_round_i128(s.h_pos_ps as i128 * rate, FS);
+            let rate = i128::from(acq.rate_milli_sps().max(1));
+            let col_ps = i128::from(tb_ns(acq.tb_index())) * 1000 / i128::from(COLS / DIVS);
+            let step = div_round_i128(i128::from(STEP_PX) * col_ps * rate, FS).max(1)
+                * h_step_mult(repeat);
+            let now = div_round_i128(i128::from(s.h_pos_ps) * rate, FS);
             let n = if key == Arrow::Right { now + step } else { now - step };
-            s.h_pos_ps = div_i128(n * FS, rate).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+            s.h_pos_ps =
+                div_i128(n * FS, rate).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
         }
         // the cursor lines move in ui::cursor; the FFT view settings are not in the Setup: `fft_arrow`
         (Focus::Cursor | Focus::Fft, _) => {}
@@ -484,9 +486,11 @@ pub fn source_extremes(
     let src = user.trig_channel();
     let u = meas_last[src]?.levels;
     let from = if user.trig_ac { means[src] } else { shown.ch[src].pos };
-    let (a, b) = (vdiv_uv(shown.ch[src].range) as i128, vdiv_uv(user.ch[src].range) as i128);
-    let row =
-        |e: i8| div_round_i128((e as i32 - from) as i128 * a, b) as i32 + level_ref(user, means);
+    let (a, b) =
+        (i128::from(vdiv_uv(shown.ch[src].range)), i128::from(vdiv_uv(user.ch[src].range)));
+    let row = |e: i8| {
+        div_round_i128(i128::from(i32::from(e) - from) * a, b) as i32 + level_ref(user, means)
+    };
     Some((row(u.min), row(u.max)))
 }
 

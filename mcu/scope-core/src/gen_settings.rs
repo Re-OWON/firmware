@@ -590,7 +590,7 @@ impl GenSettings {
         b[30..34].copy_from_slice(&self.rise_ns.to_le_bytes());
         b[34..38].copy_from_slice(&self.fall_ns.to_le_bytes());
         b[38..40].copy_from_slice(&self.ohm.to_le_bytes());
-        b[40] = self.high_z as u8;
+        b[40] = u8::from(self.high_z);
         b
     }
 

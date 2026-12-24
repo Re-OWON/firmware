@@ -39,7 +39,7 @@ pub struct TrigSettings {
 impl TrigSettings {
     /// The type word as written to 0x3F.
     pub fn type_word(&self) -> u16 {
-        (self.kind & 7) as u16 | (self.shorter as u16) << 3
+        u16::from(self.kind & 7) | u16::from(self.shorter) << 3
     }
 
     /// From the row words the firmware writes (0x3F type word, time, holdoff, source, slope, thresholds as u16 words).
@@ -258,7 +258,7 @@ impl TrigModel {
         // the rows: decode (1 clock), time limit (2 clocks), thresholds (3 clocks); the holdoff is used as it is
         self.decoded = dec;
         self.limit_sum = [
-            (if dec.runt { 1 } else { s.time as u64 }).wrapping_sub(1 + dec.shorter as u64)
+            (if dec.runt { 1 } else { u64::from(s.time) }).wrapping_sub(1 + u64::from(dec.shorter))
                 & MASK33,
             r.limit_sum[0],
         ];
@@ -269,8 +269,8 @@ impl TrigModel {
         self.sum_lo = r.level_lo;
         self.thr_hi = r.sum_hi;
         self.thr_lo = r.sum_lo;
-        self.thr_in_lo = sat8(r.sum_lo as i16 + RUNT_DEPTH);
-        self.thr_in_hi = sat8(r.sum_hi as i16 - RUNT_DEPTH);
+        self.thr_in_lo = sat8(i16::from(r.sum_lo) + RUNT_DEPTH);
+        self.thr_in_hi = sat8(i16::from(r.sum_hi) - RUNT_DEPTH);
 
         // stage 1: the two samples of the source channel (DUAL: the same one twice)
         let chosen = if s.source & 1 == 1 { lb } else { la };
@@ -365,7 +365,7 @@ impl TrigModel {
         self.holdoff_cnt = if r.restarts[3] {
             TOP
         } else if fire && real {
-            s.holdoff as u64
+            u64::from(s.holdoff)
         } else if r.holdoff_cnt & TOP != 0 {
             r.holdoff_cnt
         } else {

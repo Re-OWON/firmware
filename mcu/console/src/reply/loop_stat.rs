@@ -113,7 +113,7 @@ pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> Action {
     rec("SUMS", |r| {
         r.ws(&[rd_ms as u32, (rd_ms >> 32) as u32, cons_ms as u32, (cons_ms >> 32) as u32]);
         for us in sum_us {
-            r.w((us / 1000).min(u32::MAX as u64) as u32);
+            r.w((us / 1000).min(u64::from(u32::MAX)) as u32);
         }
     })
 }

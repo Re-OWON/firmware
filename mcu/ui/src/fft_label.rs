@@ -230,7 +230,7 @@ impl FftLabel {
 
     /// The trace the peak table reads: CH1's, CH2's only in a CH1+CH2 view with CH1 off or without a run.
     pub fn table_lane(f: &Fft, ch_on: [bool; 2], traces: &[fpgamap::fft_view::Trace; 2]) -> usize {
-        (f.source.is_both() && !(ch_on[0] && traces[0].is_valid())) as usize
+        usize::from(f.source.is_both() && !(ch_on[0] && traces[0].is_valid()))
     }
 
     /// The label with the peak table `table` of lane `lane` (`table_lane`): `Block::FftPeaks`; the title names that
@@ -305,7 +305,7 @@ impl FftLabel {
             w,
             if self.both { "Pk1 " } else { "Pk " },
             self.peak,
-            self.off[self.ch2 as usize],
+            self.off[usize::from(self.ch2)],
             self.dbv,
         )
     }
@@ -323,7 +323,7 @@ impl FftLabel {
         Some(
             w.write_char((b'1' + n as u8) as char)
                 .and_then(|_| w.write_char(' '))
-                .and_then(|_| pk_line(w, "", row, self.off[self.ch2 as usize], self.dbv)),
+                .and_then(|_| pk_line(w, "", row, self.off[usize::from(self.ch2)], self.dbv)),
         )
     }
 
@@ -353,7 +353,7 @@ impl FftLabel {
         milli(w, self.start_milli)?;
         w.write_str(" stop_hz ")?;
         milli(w, self.stop_milli)?;
-        peak_fields(w, "peak", self.peak, self.off[self.ch2 as usize])?;
+        peak_fields(w, "peak", self.peak, self.off[usize::from(self.ch2)])?;
         if self.both {
             peak_fields(w, "peak2", self.peak2, self.off[1])?;
         }
@@ -389,9 +389,9 @@ fn thd_text<W: Write>(w: &mut W, centi: Option<u32>) -> core::fmt::Result {
     w.write_str("THD ")?;
     let Some(c) = centi else { return w.write_char('-') };
     if c < 1000 {
-        crate::text::fixed(w, false, c as u64, 2)?;
+        crate::text::fixed(w, false, u64::from(c), 2)?;
     } else {
-        crate::text::fixed(w, false, (c as u64 + 5) / 10, 1)?;
+        crate::text::fixed(w, false, (u64::from(c) + 5) / 10, 1)?;
     }
     w.write_char('%')
 }
@@ -434,7 +434,7 @@ fn milli<W: Write>(w: &mut W, v: u64) -> core::fmt::Result {
 
 /// Tenths as "-6.0".
 fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
-    crate::text::fixed(w, v < 0, v.unsigned_abs() as u64, 1)
+    crate::text::fixed(w, v < 0, u64::from(v.unsigned_abs()), 1)
 }
 
 /// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2; `amp` = both channels have a current probe): one line
@@ -782,8 +782,10 @@ mod tests {
             let n = size.n() as usize;
             let pops: Vec<u16> = (0..n)
                 .map(|i| {
-                    ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * 127.0).round()
-                        as i8 as i16 as u16
+                    i16::from(
+                        ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * 127.0)
+                            .round() as i8,
+                    ) as u16
                 })
                 .collect();
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
@@ -812,7 +814,7 @@ mod tests {
                 assert!(
                     db_tenths.abs() <= 2,
                     "{size:?} {win:?} peak {} dB (code {code}, FPGA-unit code {})",
-                    db_tenths as f64 / 10.0,
+                    f64::from(db_tenths) / 10.0,
                     sp.peak_code
                 );
             }
@@ -833,8 +835,10 @@ mod tests {
         for (range, amp_codes) in [(10u8, 12.5f64), (9, 25.0)] {
             let pops: Vec<u16> = (0..n)
                 .map(|i| {
-                    ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * amp_codes)
-                        .round() as i8 as i16 as u16
+                    i16::from(
+                        ((core::f64::consts::TAU * 1000.0 * i as f64 / n as f64).sin() * amp_codes)
+                            .round() as i8,
+                    ) as u16
                 })
                 .collect();
             let mut arena = Box::new([[0i16; 2]; M]);
@@ -865,7 +869,7 @@ mod tests {
                 assert!(
                     (db - shift + 90).abs() <= 5,
                     "range {range} probe {probe}: {} dBV",
-                    db as f64 / 10.0
+                    f64::from(db) / 10.0
                 );
                 let (mut s, mut q) = (String::new(), String::new());
                 d.line2(&mut s).unwrap();

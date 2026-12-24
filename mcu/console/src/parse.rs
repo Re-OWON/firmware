@@ -283,7 +283,7 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             let mut w = Words::strict(arg);
             match (
                 w.next().and_then(channel),
-                w.num(scope_core::fe::RANGE_MIN as u32, scope_core::fe::RANGE_MAX as u32),
+                w.num(u32::from(scope_core::fe::RANGE_MIN), u32::from(scope_core::fe::RANGE_MAX)),
             ) {
                 (Some(ch), Some(range)) => match w.next() {
                     None => Action::Selfcal(SelfcalCmd::HalfProbe { ch, range: range as u8 }),

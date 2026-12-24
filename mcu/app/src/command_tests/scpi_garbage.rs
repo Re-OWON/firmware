@@ -135,7 +135,7 @@ fn number(rng: &mut garbage::Lcg) -> String {
         return (*rng.pick(PLAUSIBLE)).into();
     }
     let n = if rng.chance(6) {
-        std::format!("{}", rng.u32() as i32 as i64 * rng.below(1 << 20) as i64)
+        std::format!("{}", i64::from(rng.u32() as i32) * i64::from(rng.below(1 << 20)))
     } else {
         (*rng.pick(NUMBERS)).into()
     };
@@ -159,8 +159,8 @@ fn argument(rng: &mut garbage::Lcg, words: &[&'static str]) -> String {
             let digits = rng.below(11);
             let len = match rng.below(3) {
                 0 => data as u64,
-                1 => data as u64 + rng.below(100) as u64,
-                _ => rng.u32() as u64,
+                1 => data as u64 + u64::from(rng.below(100)),
+                _ => u64::from(rng.u32()),
             };
             let mut s = std::format!("#{digits}");
             if digits > 0 {
@@ -277,7 +277,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     facts.seg = SegFacts {
         count: rng.below(256) as u8,
         index: rng.below(256) as u8,
-        time_clocks: rng.u32() as u64 * rng.u32() as u64,
+        time_clocks: u64::from(rng.u32()) * u64::from(rng.u32()),
     };
     let mut out = if rng.chance(6) { Sink::with_cap(rng.below(300) as usize) } else { Sink::new() };
     let mut steps = garbage::Budget::new(40);
@@ -315,7 +315,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
         run = u.scpi.resume(&mut Remote::resumed(&mut u.i, &u.app, &facts, read), msg, &mut out);
     }
     match run {
-        Ok(_) => reached.answered += (!out.0.is_empty()) as u32,
+        Ok(_) => reached.answered += u32::from(!out.0.is_empty()),
         Err(_) => {
             // the transport drops the partial reply and the message
             reached.overflowed += 1;

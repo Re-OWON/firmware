@@ -129,14 +129,15 @@ impl Cursors {
 
     /// Line values in base units (Time: ps from the trigger; Volt: uV from the channel's zero level), A then B.
     pub fn values(&self, kind: Kind, s: &Scale) -> Option<[i64; 2]> {
-        let px = PX_PER_DIV as i64;
+        let px = i64::from(PX_PER_DIV);
         match kind {
             Kind::None => None,
-            Kind::Time => {
-                Some(self.cols.map(|c| (c as i64 - s.trig_col).saturating_mul(s.tb_ps as i64) / px))
-            }
+            Kind::Time => Some(
+                self.cols.map(|c| (i64::from(c) - s.trig_col).saturating_mul(s.tb_ps as i64) / px),
+            ),
             Kind::Volt(ch) => Some(
-                self.rows.map(|r| (s.zero_row[ch & 1] - r) as i64 * s.vdiv_uv[ch & 1] as i64 / px),
+                self.rows
+                    .map(|r| i64::from(s.zero_row[ch & 1] - r) * s.vdiv_uv[ch & 1] as i64 / px),
             ),
         }
     }
@@ -490,7 +491,7 @@ pub(crate) mod tests {
         let c = Cursors::default();
         let scale = Scale {
             tb_ps: 1,
-            trig_col: COL_CENTRE as i64,
+            trig_col: i64::from(COL_CENTRE),
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false, true],
@@ -509,7 +510,7 @@ pub(crate) mod tests {
         let c = Cursors::default();
         let scale = Scale {
             tb_ps: 1_000_000_000,
-            trig_col: COL_CENTRE as i64,
+            trig_col: i64::from(COL_CENTRE),
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false; 2],
@@ -574,7 +575,7 @@ pub(crate) mod tests {
     fn scale() -> Scale {
         Scale {
             tb_ps: 1_000_000_000,
-            trig_col: COL_CENTRE as i64,
+            trig_col: i64::from(COL_CENTRE),
             vdiv_uv: [1_000_000, 500_000],
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false; 2],

@@ -102,7 +102,7 @@ fn offset_query(
     out: &mut Response,
 ) -> Result<(), Error> {
     call.params.done()?;
-    fixed(out, i.user().ch[c].pos as i64, PX_PER_DIV as i64, 2)?;
+    fixed(out, i64::from(i.user().ch[c].pos), i64::from(PX_PER_DIV), 2)?;
     Ok(())
 }
 
@@ -227,7 +227,7 @@ fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     if !i.stopped() || i.facts.seg.count == 0 {
         return Err(Error::SETTINGS_CONFLICT);
     }
-    if k < 0 || k >= i.facts.seg.count as i32 {
+    if k < 0 || k >= i32::from(i.facts.seg.count) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
     i.push(Op::Segment(k as u8))
@@ -286,7 +286,7 @@ pub(super) fn level_text(i: &Remote, out: &mut dyn Write) -> fmt::Result {
     let c = i.user().trig_channel();
     let uv = i.tip_vdiv_uv(c) as i64;
     // px x uV/div / 25 px/div = px x uV x 4 x 10^-2.
-    eng3(out, i.user().trig_level_px as i64 * uv * 4, -8, tip_unit(i, c))
+    eng3(out, i64::from(i.user().trig_level_px) * uv * 4, -8, tip_unit(i, c))
 }
 
 fn level_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
@@ -563,7 +563,7 @@ pub(super) fn selfcal_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 /// Percent in steps of 10 ('60%').
 fn brightness_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    write!(out, "{}%", (i.menu()[Setting::Brightness as usize] as u32 + 1) * 10)?;
+    write!(out, "{}%", (u32::from(i.menu()[Setting::Brightness as usize]) + 1) * 10)?;
     Ok(())
 }
 
@@ -686,7 +686,7 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     call.params.done()?;
     decode_held(i)?;
     let p = i.facts.decode.remote_page(None).ok_or(Error::DATA_STALE)?;
-    write!(out, "{}", p.total as u32)?;
+    write!(out, "{}", u32::from(p.total))?;
     Ok(())
 }
 

@@ -48,9 +48,9 @@ impl fpga_model::Behaviour for Glass {
         if reg == SHOT_READY {
             self.reads += 1;
             return Some(match self.ready {
-                Ready::Normal => (self.reads > 1) as u16,
+                Ready::Normal => u16::from(self.reads > 1),
                 Ready::DeadAfter(n) if self.strobes > n => 0,
-                Ready::DeadAfter(_) => (self.reads > 1) as u16,
+                Ready::DeadAfter(_) => u16::from(self.reads > 1),
             });
         }
         (reg == SHOT_FIFO).then(|| {

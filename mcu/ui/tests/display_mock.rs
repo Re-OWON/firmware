@@ -214,7 +214,7 @@ fn composed_picture_with_ref() {
                 without.pixel(image.get(x, y).value(), x, y),
             );
             let is_ref = image.get(x, y) == ui::Code::KEY && with.under(x, y) == REF_COLOUR;
-            ref_pixels += is_ref as u32;
+            ref_pixels += u32::from(is_ref);
             assert_eq!(pa != pb, is_ref, "pixel {x},{y}");
             if is_ref {
                 assert_eq!(pa, REF_COLOUR);
@@ -262,7 +262,7 @@ fn ref_info_lines() {
                         KEY_AREA.contains(x as i32, y as i32) && y as i32 >= REF_INFO_ROW,
                         "pixel {x},{y} outside the plot"
                     );
-                    magenta += (img.get(x, y) == ui::palette::MAGENTA) as u32;
+                    magenta += u32::from(img.get(x, y) == ui::palette::MAGENTA);
                 }
             }
         }

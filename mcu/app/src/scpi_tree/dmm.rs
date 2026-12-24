@@ -322,8 +322,8 @@ fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     let shown = i.dmm.shown().filter(|r| !r.overload(i.dmm.variant));
     match shown.and_then(|r| Some((r, unit_exp10(r.unit)?))) {
         Some((r, e)) => {
-            let count = if r.negative { -(r.count as i64) } else { r.count as i64 };
-            sci(out, count, e - r.exp as i32, 4)?
+            let count = if r.negative { -i64::from(r.count) } else { i64::from(r.count) };
+            sci(out, count, e - i32::from(r.exp), 4)?
         }
         None => out.write_str("9.9e37")?,
     }

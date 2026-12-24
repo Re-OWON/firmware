@@ -100,7 +100,7 @@ pub const fn port_word(word: u16) -> u16 {
 
 /// A word a saved record may hold: EMPTY_WORD or a span inside the plot rows (bottom <= top, both -100..=99).
 fn word_ok(w: u16) -> bool {
-    let (bottom, top) = ((w & 0xFF) as i32 - 128, (w >> 8) as i32 - 128);
+    let (bottom, top) = (i32::from(w & 0xFF) - 128, i32::from(w >> 8) - 128);
     w == EMPTY_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
 }
 

@@ -17,7 +17,7 @@ pub(crate) fn hex(s: &[u8]) -> Option<u32> {
     if s.is_empty() || s.len() > 8 || !s.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
-    Some(s.iter().fold(0, |v, &d| (v << 4) | nibble(d) as u32))
+    Some(s.iter().fold(0, |v, &d| (v << 4) | u32::from(nibble(d))))
 }
 
 /// The shared argument reader of the grammar: the words of an argument, split at each space. `strict` keeps empty
@@ -454,7 +454,7 @@ pub(crate) fn dec(s: &[u8]) -> Option<u32> {
     if s.is_empty() || s.len() > 10 || !s.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    s.iter().try_fold(0u32, |v, &d| v.checked_mul(10)?.checked_add((d - b'0') as u32))
+    s.iter().try_fold(0u32, |v, &d| v.checked_mul(10)?.checked_add(u32::from(d - b'0')))
 }
 
 /// Signed argument: `[-|+]<digits>` with |value| <= `max`.

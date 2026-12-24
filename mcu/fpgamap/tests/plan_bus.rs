@@ -58,7 +58,7 @@ impl Traffic {
                     placed = true;
                 }
                 Step::Pop { lanes, first, count, .. } => {
-                    self.points += count as u64;
+                    self.points += u64::from(count);
                     self.crc = crc32(self.crc, &[b'p', channels(lanes)]);
                     self.crc = crc32(self.crc, &first.to_le_bytes());
                     self.crc = crc32(self.crc, &count.to_le_bytes());

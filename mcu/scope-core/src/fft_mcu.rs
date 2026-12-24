@@ -63,7 +63,7 @@ impl Fold {
     /// column covers >= 1 bin.
     #[inline(always)]
     pub fn log2_span(self, log2_b: u32) -> u32 {
-        log2_b - (self.zoom as u32).min(log2_b - 9)
+        log2_b - u32::from(self.zoom).min(log2_b - 9)
     }
 
     /// (start, log2 span) for a spectrum of 2^log2_b bins.
@@ -119,7 +119,7 @@ pub(crate) fn sin_q(j: usize) -> i32 {
     // Branch-free (a quadrant match compiles to a jump table per lookup): odd quadrants mirror the
     // index (QUARTER - i, 1..=QUARTER), quadrants 2 / 3 negate.
     let (q, i) = ((j / QUARTER) & 3, j % QUARTER);
-    let v = SIN_Q[if q & 1 == 0 { i } else { QUARTER - i }] as i32;
+    let v = i32::from(SIN_Q[if q & 1 == 0 { i } else { QUARTER - i }]);
     let neg = -((q >> 1) as i32); // 0 or -1
     (v ^ neg) - neg
 }
@@ -134,11 +134,11 @@ pub(crate) fn cos_q(j: usize) -> i32 {
 /// +32768 does not (W^0 and W^-j: the plain products).
 #[inline(always)]
 fn rotate(y: [i16; 2], c: i32, s: i32) -> [i16; 2] {
-    let (yr, yi) = (y[0] as i32, y[1] as i32);
+    let (yr, yi) = (i32::from(y[0]), i32::from(y[1]));
     let (tr, ti) = if c == 32768 || s == 32768 {
         (yr * c + yi * s, yi * c - yr * s)
     } else {
-        let pack = |lo: i32, hi: i32| (lo as u16 as u32) | (hi as u16 as u32) << 16;
+        let pack = |lo: i32, hi: i32| u32::from(lo as u16) | u32::from(hi as u16) << 16;
         let (yw, ww) = (pack(yr, yi), pack(c, s));
         (smuad(yw, ww), smusdx(ww, yw))
     };
@@ -164,14 +164,14 @@ fn smusdx(a: u32, b: u32) -> i32 {
 /// Host models of the two instructions (same sums; the sums here stay below 2^31).
 #[cfg(not(target_arch = "arm"))]
 fn smuad(a: u32, b: u32) -> i32 {
-    let h = |v: u32| (v as u16 as i16 as i32, (v >> 16) as u16 as i16 as i32);
+    let h = |v: u32| (i32::from(v as u16 as i16), i32::from((v >> 16) as u16 as i16));
     let ((al, ah), (bl, bh)) = (h(a), h(b));
     al * bl + ah * bh
 }
 
 #[cfg(not(target_arch = "arm"))]
 fn smusdx(a: u32, b: u32) -> i32 {
-    let h = |v: u32| (v as u16 as i16 as i32, (v >> 16) as u16 as i16 as i32);
+    let h = |v: u32| (i32::from(v as u16 as i16), i32::from((v >> 16) as u16 as i16));
     let ((al, ah), (bl, bh)) = (h(a), h(b));
     al * bh - ah * bl
 }
@@ -223,8 +223,8 @@ fn flattop_weight(j: usize) -> i32 {
 fn apply_window(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     let half = x.len() / 2;
     let (w0, wh) = (w(0), w(half));
-    x[0] = shr(w0 * x[0] as i32, 8) as i16;
-    x[half] = shr(wh * x[half] as i32, 8) as i16;
+    x[0] = shr(w0 * i32::from(x[0]), 8) as i16;
+    x[half] = shr(wh * i32::from(x[half]), 8) as i16;
     let mut sum = w0 + wh;
     // x[N - n] = hi[half - n]. Plain index loops: a zip with a reversed iterator compiled to a per-sample iterator
     // state machine on the device build (cycle proxy: +50 % for this loop).
@@ -232,11 +232,11 @@ fn apply_window(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     let hi = &mut hi[..half];
     for n in 1..half {
         let wn = w(n);
-        lo[n] = shr(wn * lo[n] as i32, 8) as i16;
-        hi[half - n] = shr(wn * hi[half - n] as i32, 8) as i16;
+        lo[n] = shr(wn * i32::from(lo[n]), 8) as i16;
+        hi[half - n] = shr(wn * i32::from(hi[half - n]), 8) as i16;
         sum += 2 * wn;
     }
-    sum as i64
+    i64::from(sum)
 }
 
 /// `apply_window` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample. Two samples per 32-bit
@@ -259,7 +259,7 @@ fn apply_window_rect(x: &mut [i16]) -> i64 {
         (scale(0), scale(1), scale(2), scale(3));
     }
     for v in rest {
-        *v = ((*v as i32) << 7) as i16;
+        *v = (i32::from(*v) << 7) as i16;
     }
     32768 * n as i64
 }
@@ -273,17 +273,17 @@ fn apply_window_hann(x: &mut [i16]) -> i64 {
     let half = x.len() / 2;
     let st = QN / x.len();
     let (w0, wh) = ((32768 - cos_first_half(0)) >> 1, (32768 - cos_first_half(half * st)) >> 1);
-    x[0] = shr(w0 * x[0] as i32, 8) as i16;
-    x[half] = shr(wh * x[half] as i32, 8) as i16;
+    x[0] = shr(w0 * i32::from(x[0]), 8) as i16;
+    x[half] = shr(wh * i32::from(x[half]), 8) as i16;
     let (lo, hi) = x.split_at_mut(half);
     let hi = &mut hi[..half];
-    let t = |j: usize| SIN_Q[..QUARTER][j & (QUARTER - 1)] as i32;
+    let t = |j: usize| i32::from(SIN_Q[..QUARTER][j & (QUARTER - 1)]);
     let quarter = half / 2;
     let sum = w0
         + wh
         + window_pairs(lo, hi, 1, quarter + 1, |n| (32768 - t(QUARTER - n * st)) >> 1)
         + window_pairs(lo, hi, quarter + 1, half, |n| (32768 + t(n * st - QUARTER)) >> 1);
-    sum as i64
+    i64::from(sum)
 }
 
 /// The mirror pairs n, N - n of `apply_window` for n in `from..to` (inside 1..N / 2; lo = x[..N / 2], hi = x[N / 2..],
@@ -301,8 +301,8 @@ fn window_pairs(
     let mut sum = 0;
     for n in from.max(1)..to.min(half) {
         let wn = w(n);
-        lo[n] = shr(wn * lo[n] as i32, 8) as i16;
-        hi[half - n] = shr(wn * hi[half - n] as i32, 8) as i16;
+        lo[n] = shr(wn * i32::from(lo[n]), 8) as i16;
+        hi[half - n] = shr(wn * i32::from(hi[half - n]), 8) as i16;
         sum += 2 * wn;
     }
     sum
@@ -315,9 +315,9 @@ fn cos_first_half(j: usize) -> i32 {
     debug_assert!(j <= 2 * QUARTER);
     // min: the table bound for the compiler (j - QUARTER <= QUARTER by the contract)
     if j <= QUARTER {
-        SIN_Q[QUARTER - j] as i32
+        i32::from(SIN_Q[QUARTER - j])
     } else {
-        -(SIN_Q[(j - QUARTER).min(QUARTER)] as i32)
+        -i32::from(SIN_Q[(j - QUARTER).min(QUARTER)])
     }
 }
 
@@ -368,7 +368,7 @@ fn dif4_add(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: Window) -> 
                 QN / (4 * m_len),
             ),
         };
-        sum_w += seg as i64;
+        sum_w += i64::from(seg);
         n += len;
     }
     sum_w
@@ -449,7 +449,7 @@ fn flattop_terms(
     const TOP: u32 = 32 - QUARTER.trailing_zeros();
     let top = |v: isize| (v as u32) << TOP;
     let (mut ia, sa, mut ib, sb) = (top(ia), top(sa), top(ib), top(sb));
-    let t = |i: u32| SIN_Q[..QUARTER][(i >> TOP) as usize] as i32;
+    let t = |i: u32| i32::from(SIN_Q[..QUARTER][(i >> TOP) as usize]);
     if !last {
         for o in out.iter_mut() {
             *o = FLATTOP_Q16[0] as i32 * 32768 + ca * t(ia) + cb * t(ib);
@@ -483,17 +483,17 @@ fn apply_window_flattop(x: &mut [i16]) -> i64 {
             if n == 0 || n == half {
                 // x[0] = lo[0], x[N / 2] = hi[0]: no mirror partner
                 let p = if n == 0 { &mut lo[0] } else { &mut hi[0] };
-                *p = shr(wn * *p as i32, 8) as i16;
+                *p = shr(wn * i32::from(*p), 8) as i16;
                 sum += wn;
             } else {
-                lo[n] = shr(wn * lo[n] as i32, 8) as i16;
-                hi[half - n] = shr(wn * hi[half - n] as i32, 8) as i16;
+                lo[n] = shr(wn * i32::from(lo[n]), 8) as i16;
+                hi[half - n] = shr(wn * i32::from(hi[half - n]), 8) as i16;
                 sum += 2 * wn;
             }
         }
         n0 += l;
     }
-    sum as i64
+    i64::from(sum)
 }
 
 /// `dif4_segment` with the Hann weights of the 16K record, points m0.. of quarter q: = weight(Hann, q M + m, QN)
@@ -521,16 +521,18 @@ fn hann_segment(
         let down = &SIN_Q[first + 1 - n..][..n];
         if cos_sign > 0 {
             // quadrant 0 = quarter 0 of the record: the first pops of each point
-            dif4_segment::<true>(x, y, 0, 1, |i| (32768 - down[n - 1 - i] as i32) >> 1)
+            dif4_segment::<true>(x, y, 0, 1, |i| (32768 - i32::from(down[n - 1 - i])) >> 1)
         } else {
-            dif4_segment::<false>(x, y, component, sign, |i| (32768 + down[n - 1 - i] as i32) >> 1)
+            dif4_segment::<false>(x, y, component, sign, |i| {
+                (32768 + i32::from(down[n - 1 - i])) >> 1
+            })
         }
     } else {
         let up = &SIN_Q[first..][..n];
         if cos_sign > 0 {
-            dif4_segment::<false>(x, y, component, sign, |i| (32768 - up[i] as i32) >> 1)
+            dif4_segment::<false>(x, y, component, sign, |i| (32768 - i32::from(up[i])) >> 1)
         } else {
-            dif4_segment::<false>(x, y, component, sign, |i| (32768 + up[i] as i32) >> 1)
+            dif4_segment::<false>(x, y, component, sign, |i| (32768 + i32::from(up[i])) >> 1)
         }
     }
 }
@@ -544,12 +546,12 @@ fn rect_segment(x: &[u16], y: &mut [[i16; 2]], component: usize, sign: i32, firs
     let pops = x[..n].iter().zip(&mut y[..n]);
     if first {
         for (&v, acc) in pops {
-            *acc = [code(v) as i16 * 32, 0];
+            *acc = [i16::from(code(v)) * 32, 0];
         }
     } else {
         let scale = 32 * sign as i16;
         for (&v, acc) in pops {
-            acc[component] += code(v) as i16 * scale;
+            acc[component] += i16::from(code(v)) * scale;
         }
     }
     32768 * n as i32
@@ -624,7 +626,7 @@ fn dif4_segment<const SET: bool>(
     for i in 0..n {
         let w = w(i);
         sum += w;
-        let term = shr(w * code(x[i]) as i32 * sign, 10) as i16;
+        let term = shr(w * i32::from(code(x[i])) * sign, 10) as i16;
         if SET {
             y[i] = [term, 0];
         } else {
@@ -658,7 +660,7 @@ fn fold2_add(first: usize, x: &[u16], z: &mut [i16], win: Window) -> i64 {
             Window::Hann => fold_hann(xs, zs, n),
             Window::FlatTop => fold_flattop(xs, zs, set, n),
         };
-        sum_w += seg as i64;
+        sum_w += i64::from(seg);
         n += len;
     }
     sum_w
@@ -672,11 +674,11 @@ fn fold_rect(x: &[u16], z: &mut [i16], set: bool) -> i32 {
     let pops = x[..n].iter().zip(&mut z[..n]);
     if set {
         for (&v, acc) in pops {
-            *acc = code(v) as i16 * 128;
+            *acc = i16::from(code(v)) * 128;
         }
     } else {
         for (&v, acc) in pops {
-            *acc += code(v) as i16 * 128;
+            *acc += i16::from(code(v)) * 128;
         }
     }
     32768 * n as i32
@@ -695,19 +697,19 @@ fn fold_hann(x: &[u16], z: &mut [i16], n0: usize) -> i32 {
     match (n0 / QUARTER) & 3 {
         0 => {
             let down = &SIN_Q[first + 1 - n..][..n];
-            fold_segment::<true>(x, z, |i| (32768 - down[n - 1 - i] as i32) >> 1)
+            fold_segment::<true>(x, z, |i| (32768 - i32::from(down[n - 1 - i])) >> 1)
         }
         1 => {
             let up = &SIN_Q[first..][..n];
-            fold_segment::<true>(x, z, |i| (32768 + up[i] as i32) >> 1)
+            fold_segment::<true>(x, z, |i| (32768 + i32::from(up[i])) >> 1)
         }
         2 => {
             let down = &SIN_Q[first + 1 - n..][..n];
-            fold_segment::<false>(x, z, |i| (32768 + down[n - 1 - i] as i32) >> 1)
+            fold_segment::<false>(x, z, |i| (32768 + i32::from(down[n - 1 - i])) >> 1)
         }
         _ => {
             let up = &SIN_Q[first..][..n];
-            fold_segment::<false>(x, z, |i| (32768 - up[i] as i32) >> 1)
+            fold_segment::<false>(x, z, |i| (32768 - i32::from(up[i])) >> 1)
         }
     }
 }
@@ -741,7 +743,7 @@ fn fold_segment<const SET: bool>(x: &[u16], z: &mut [i16], w: impl Fn(usize) -> 
     for i in 0..n {
         let w = w(i);
         sum += w;
-        let term = shr(w * code(x[i]) as i32, 8) as i16;
+        let term = shr(w * i32::from(code(x[i])), 8) as i16;
         if SET {
             z[i] = term;
         } else {
@@ -757,7 +759,7 @@ fn shr(v: i32, sh: u32) -> i32 {
     if sh == 0 {
         return v;
     }
-    (v + (1 << (sh - 1)) - (v < 0) as i32) >> sh
+    (v + (1 << (sh - 1)) - i32::from(v < 0)) >> sh
 }
 
 #[cfg(test)]
@@ -765,7 +767,7 @@ fn shr64(v: i64, sh: u32) -> i64 {
     if sh == 0 {
         return v;
     }
-    (v + (1 << (sh - 1)) - (v < 0) as i64) >> sh
+    (v + (1 << (sh - 1)) - i64::from(v < 0)) >> sh
 }
 
 /// Stages per fused pass (two passes = the LOG2_M stages); a pass works on 64 = GROUP points in i32.
@@ -832,7 +834,7 @@ fn fused_stages_column(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: usiz
     for m in 0..Q {
         let point = |q: usize| {
             let a = arena[GROUP * (m + Q * q) + j];
-            [(a[0] as i32) << FRAC, (a[1] as i32) << FRAC]
+            [i32::from(a[0]) << FRAC, i32::from(a[1]) << FRAC]
         };
         let (y0, [y1, y2, y3]) = radix4_point_sums(point(0), point(1), point(2), point(3));
         (g[m], g[m + Q], g[m + 2 * Q], g[m + 3 * Q]) = (y0, y1, y2, y3);
@@ -984,8 +986,8 @@ const fn q31(v: i32) -> i32 {
 /// q31(+-v) for a table value v <= 32768 (the u32 shift wraps 32768 to 2^31: minus 1 = i32::MAX, negated = i32::MIN).
 #[inline(always)]
 fn q31_signed(v: u16, neg: bool) -> i32 {
-    let w = (v as u32) << 16;
-    (if neg { w.wrapping_neg() } else { w.wrapping_sub((v >> 15) as u32) }) as i32
+    let w = u32::from(v) << 16;
+    (if neg { w.wrapping_neg() } else { w.wrapping_sub(u32::from(v >> 15)) }) as i32
 }
 
 /// A Q31 twiddle W^t: cos / sin of the Q15 table, << 16 (q31). Butterflies with W^0 skip the
@@ -999,14 +1001,14 @@ struct Twiddle {
 /// Arm SMMULR: high 32 bits of a b, rounded (the plain i64 form below compiles to one SMMULR).
 #[inline(always)]
 fn smmulr(a: i32, b: i32) -> i32 {
-    ((a as i64 * b as i64 + 0x8000_0000) >> 32) as i32
+    ((i64::from(a) * i64::from(b) + 0x8000_0000) >> 32) as i32
 }
 
 /// Arm SMMLAR: high 32 bits of (acc << 32) + a b, rounded (one SMMLAR). wrapping_add mirrors the instruction;
 /// inside the FFT domain (|acc|, |a| < 2^31, |b| <= 2^31) the sum stays < 2^62.5, so it never wraps.
 #[inline(always)]
 fn smmlar(acc: i32, a: i32, b: i32) -> i32 {
-    ((((acc as i64) << 32).wrapping_add(a as i64 * b as i64) + 0x8000_0000) >> 32) as i32
+    (((i64::from(acc) << 32).wrapping_add(i64::from(a) * i64::from(b)) + 0x8000_0000) >> 32) as i32
 }
 
 impl Twiddle {
@@ -1083,9 +1085,9 @@ impl Twiddle {
     /// Test reference: the exact Q15 product (one rounding per component), from the Q31 twiddle.
     #[cfg(test)]
     fn mul_exact(self, z: [i32; 2]) -> [i32; 2] {
-        let q15 = |v: i32| ((v as i64 + (1 << 15)) >> 16) as i64;
+        let q15 = |v: i32| ((i64::from(v) + (1 << 15)) >> 16) as i64;
         let (c, sn) = (q15(self.c), q15(self.sn));
-        let [dr, di] = [z[0] as i64, z[1] as i64];
+        let [dr, di] = [i64::from(z[0]), i64::from(z[1])];
         [shr64(dr * c + di * sn, 15) as i32, shr64(di * c - dr * sn, 15) as i32]
     }
 }
@@ -1096,7 +1098,7 @@ impl Twiddle {
 fn column_load(arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], j: usize) {
     for (z, row) in g.iter_mut().zip(arena.chunks_exact(GROUP)) {
         let a = row[j % GROUP];
-        *z = [(a[0] as i32) << FRAC, (a[1] as i32) << FRAC];
+        *z = [i32::from(a[0]) << FRAC, i32::from(a[1]) << FRAC];
     }
 }
 
@@ -1136,7 +1138,7 @@ fn column_peak_floor(g: &[[i32; 2]; GROUP]) -> i32 {
 /// The fewest right shifts k that bring `peak` (the largest |component|) within i16::MAX after the rounding of `shr`.
 fn fewest_shifts(peak: i32) -> u32 {
     let mut k = 0;
-    while shr(peak, k) > i16::MAX as i32 {
+    while shr(peak, k) > i32::from(i16::MAX) {
         k += 1;
     }
     k
@@ -1147,7 +1149,7 @@ fn fewest_shifts(peak: i32) -> u32 {
 fn column_shifts(g: &[[i32; 2]; GROUP]) -> u32 {
     let floor = column_peak_floor(g);
     let k = fewest_shifts(floor);
-    if shr(floor + 1, k) > i16::MAX as i32 { fewest_shifts(column_peak(g)) } else { k }
+    if shr(floor + 1, k) > i32::from(i16::MAX) { fewest_shifts(column_peak(g)) } else { k }
 }
 
 /// Mantissa bits of the bin power pseudo-float.
@@ -1185,7 +1187,7 @@ fn pf_enc_point(z: [i32; 2]) -> u32 {
     // SAFETY: below(v) < 2^31 for every i32, so the count of leading zeros is 1..=32 and sh is 0..=31 (tells the
     // compiler that the shifts need no masking).
     unsafe { core::hint::assert_unchecked(sh < 32) };
-    let (a, b) = ((z[0] << sh) as i64, (z[1] << sh) as i64);
+    let (a, b) = (i64::from(z[0] << sh), i64::from(z[1] << sh));
     let hi = (((a * a) as u64).wrapping_add((b * b) as u64) >> 32) as u32;
     if hi == 0 {
         return 0;
@@ -1198,7 +1200,7 @@ fn pf_dec(e: u32) -> u64 {
         return 0;
     }
     let msb = (e >> PF_MANT) - 1;
-    let m = (1u64 << PF_MANT) | (e & ((1 << PF_MANT) - 1)) as u64;
+    let m = (1u64 << PF_MANT) | u64::from(e & ((1 << PF_MANT) - 1));
     if msb >= PF_MANT { m << (msb - PF_MANT) } else { m >> (PF_MANT - msb) }
 }
 /// The pseudo-float in / out of an arena slot (after pass 2 the arena holds bin powers, not points).
@@ -1206,7 +1208,7 @@ fn slot_put(a: &mut [i16; 2], e: u32) {
     *a = [e as u16 as i16, (e >> 16) as u16 as i16];
 }
 fn slot_get(a: &[i16; 2]) -> u32 {
-    a[0] as u16 as u32 | (a[1] as u16 as u32) << 16
+    u32::from(a[0] as u16) | u32::from(a[1] as u16) << 16
 }
 /// 6-bit bit reversal (pass 2: row b holds the bins k = 64 q' + rev6(b)).
 fn rev6(v: usize) -> usize {
@@ -1220,7 +1222,7 @@ fn log2_q16(p: u64) -> i32 {
     let mut m = (if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) }) as u32;
     let mut frac = 0i32;
     for b in (0..16).rev() {
-        m = ((m as u64 * m as u64) >> 30) as u32;
+        m = ((u64::from(m) * u64::from(m)) >> 30) as u32;
         if m >= 2 << 30 {
             m >>= 1;
             frac |= 1 << b;
@@ -1231,7 +1233,7 @@ fn log2_q16(p: u64) -> i32 {
 
 /// Q16 log2 power level (0 = full-scale sine on a bin) -> power code, Q6, FLOOR_CODE at the bottom.
 fn code_of(level_q16: i64) -> i16 {
-    ((level_q16 + 512) >> 10).clamp(FLOOR_CODE as i64, i16::MAX as i64) as i16
+    ((level_q16 + 512) >> 10).clamp(i64::from(FLOOR_CODE), i64::from(i16::MAX)) as i16
 }
 
 /// 8K real split of the bin pair (k, M - k) from z = Z[k] and zm = Z[M - k] (i32 scratch of the two
@@ -1309,7 +1311,7 @@ pub struct Spectrum {
 /// and the peak and Run::peak_dbfs removes again (the FFT label / `FFT?` level).
 #[inline(always)]
 fn fpga_offset_q16() -> i64 {
-    (crate::fft::ZERO_DBFS_CODE as i64) << 10
+    i64::from(crate::fft::ZERO_DBFS_CODE) << 10
 }
 
 /// One shadow FFT run on one held record: `load` the pops of each read, then `compute(read, 0..FFT_COMPUTE_STEPS)`.
@@ -1391,7 +1393,7 @@ impl Run {
                 for (a, &v) in
                     arena.as_flattened_mut()[first..first + pops.len()].iter_mut().zip(pops)
                 {
-                    *a = code(v) as i16;
+                    *a = i16::from(code(v));
                 }
             }
             // read 0: the folded record of the even bins (`fold2_add`), its weights = the 16K sum_w
@@ -1441,7 +1443,7 @@ impl Run {
     #[inline(never)]
     pub fn peak_dbfs(&self) -> (u16, i16) {
         match self.peak {
-            Some((bin, level)) => (bin, code_of(level - self.fpga_offset as i64)),
+            Some((bin, level)) => (bin, code_of(level - i64::from(self.fpga_offset))),
             None => (0, FLOOR_CODE),
         }
     }
@@ -1471,7 +1473,7 @@ impl Run {
                 // stays in the first quadrant: cos = T[QUARTER - m], sin = T[m] (test pre_twiddles_equal_cos_sin).
                 const _: () = assert!(M == QUARTER);
                 for (m, p) in arena.iter_mut().enumerate() {
-                    *p = rotate(*p, SIN_Q[QUARTER - m] as i32, SIN_Q[m] as i32);
+                    *p = rotate(*p, i32::from(SIN_Q[QUARTER - m]), i32::from(SIN_Q[m]));
                 }
             }
         }
@@ -1511,7 +1513,7 @@ impl Run {
         // read off the shifts themselves: the unsafe hint in `row_stages` holds whatever col_k held.
         let mut left = true;
         for k in self.col_k.iter_mut() {
-            let sh = (FRAC as i32 - (self.kmax as i32 - *k as i32)).min(FRAC as i32);
+            let sh = (FRAC as i32 - (self.kmax as i32 - i32::from(*k))).min(FRAC as i32);
             left &= sh >= 0;
             *k = sh as i8 as u8;
         }
@@ -1526,11 +1528,11 @@ impl Run {
     fn row_load(&self, arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], b: usize) {
         let row: &[[i16; 2]; GROUP] = arena[GROUP * b..][..GROUP].try_into().unwrap();
         for ((z, a), &sh) in g.iter_mut().zip(row).zip(&self.col_k) {
-            let sh = sh as i8 as i32;
+            let sh = i32::from(sh as i8);
             *z = if sh >= 0 {
-                [(a[0] as i32) << sh, (a[1] as i32) << sh]
+                [i32::from(a[0]) << sh, i32::from(a[1]) << sh]
             } else {
-                [shr(a[0] as i32, -sh as u32), shr(a[1] as i32, -sh as u32)]
+                [shr(i32::from(a[0]), -sh as u32), shr(i32::from(a[1]), -sh as u32)]
             };
         }
     }
@@ -1551,11 +1553,11 @@ impl Run {
         for m in 0..Q {
             let point = |q: usize| {
                 let i = m + Q * q;
-                let sh = self.col_k[i] as u32;
+                let sh = u32::from(self.col_k[i]);
                 // SAFETY: align_left = every load shift is in 0..=FRAC (align_columns); tells the compiler that the
                 // shift needs no masking.
                 unsafe { core::hint::assert_unchecked(sh <= FRAC) };
-                [(row[i][0] as i32) << sh, (row[i][1] as i32) << sh]
+                [i32::from(row[i][0]) << sh, i32::from(row[i][1]) << sh]
             };
             let (y0, [y1, y2, y3]) = radix4_point_sums(point(0), point(1), point(2), point(3));
             (g[m], g[m + Q], g[m + 2 * Q], g[m + 3 * Q]) = (y0, y1, y2, y3);
@@ -1616,7 +1618,7 @@ impl Run {
             // (q = rev6(m)); each pair is handled at its lower position, k = 0 and k = M / 2 are their own conjugates.
             true => {
                 let r = rev6(b);
-                let borrow = (r != 0) as usize;
+                let borrow = usize::from(r != 0);
                 for (m, &z) in g.iter().enumerate() {
                     let q = rev6(m);
                     let mc = rev6((GROUP - borrow - q) % GROUP);
@@ -1670,14 +1672,14 @@ impl Run {
             (FftSize::K16, 0) => (M, 2 * (8 - 6), 13, 1),
             (FftSize::K16, _) => (M / 2, 2 * (10 - 6), 13, 2),
         };
-        let shift = self.fold_shift as u32;
+        let shift = u32::from(self.fold_shift);
         let (start, log2_span) = self.fold.span(log2_b - shift);
         let dc = dc_bins(self.win);
-        let log2_sum_w = log2_q16(self.sum_w.max(1) as u64) as i64;
+        let log2_sum_w = i64::from(log2_q16(self.sum_w.max(1) as u64));
         let k_fpga = if self.fpga { fpga_offset_q16() } else { 0 };
         self.fpga_offset = k_fpga as i32;
-        let base = ((2 * self.exp as i64 + off) << 16) - 2 * log2_sum_w + k_fpga;
-        let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) as i64 + base) };
+        let base = ((2 * i64::from(self.exp) + off) << 16) - 2 * log2_sum_w + k_fpga;
+        let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
         // the column codes in i32 (`flush`): |log2| < 2^22, so an offset beyond +-2^29 clamps the code as +-2^29 does
         let base_code = base.clamp(-(1 << 29), 1 << 29) as i32 + 512;
         let first_bin = |c: usize| start + ((c << log2_span) + COLUMNS - 1) / COLUMNS;
@@ -1749,13 +1751,13 @@ impl Run {
         let (msb, m) = pf_log2_parts(e);
         let mut t = base + ((msb as i32) << 16);
         // code(t + 2^b - 1) <= *c  <=>  t + 2^b <= need
-        let need = (*c as i32 + 1) << 10;
+        let need = (i32::from(*c) + 1) << 10;
         if t + (1 << 16) > need {
             // `log2_q16`'s squaring on the mantissa x 2 (bit 31 set, bit 0 clear): the high word of the square is
             // its (m m) >> 30, the top bit the fraction bit, and its `m >>= 1` clears bit 0 here.
             let mut m = m << 1;
             let mut bit = || {
-                let sq = ((m as u64 * m as u64) >> 32) as u32;
+                let sq = ((u64::from(m) * u64::from(m)) >> 32) as u32;
                 let one = sq >> 31 != 0;
                 m = if one { sq & !1 } else { sq << 1 };
                 one
@@ -1764,7 +1766,7 @@ impl Run {
             // tested before the first bit and from here on)
             let mut top = 0;
             for _ in 10..16 {
-                top = 2 * top + bit() as i32;
+                top = 2 * top + i32::from(bit());
             }
             t += top << 10;
             // 2^b of the b open bits; ends at b = 0 at the latest (one level left)
@@ -1777,7 +1779,7 @@ impl Run {
             }
         }
         // t >> 10 = the code, or (ended by the column's value) a code not above the exact one, which is <= *c
-        *c = (*c).max((t >> 10).clamp(FLOOR_CODE as i32, i16::MAX as i32) as i16);
+        *c = (*c).max((t >> 10).clamp(i32::from(FLOOR_CODE), i32::from(i16::MAX)) as i16);
     }
 }
 

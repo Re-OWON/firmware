@@ -167,7 +167,7 @@ fn slot_fit_records_overflows() {
         let _ = chrome3(&mut t, v, exp, unit);
         String::from(t.as_str())
     };
-    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| v as u64).collect();
+    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     // scale: the probe-tip V/div (1X, 10X)
     for &v in &vdivs {
         for p in [1u64, 10] {
@@ -185,7 +185,7 @@ fn slot_fit_records_overflows() {
     }
     // sample rate: every used rate divider (the interleave index at twice the clock rate)
     for i in 0..fpgamap::acq::RATE_DIV.len() {
-        let div = fpgamap::acq::RATE_DIV[i] as u64;
+        let div = u64::from(fpgamap::acq::RATE_DIV[i]);
         if div != 0 {
             let per_clk = if i as u8 == fpgamap::acq::RATE_INTERLEAVE { 2 } else { 1 };
             let mut t = Text24::new();
@@ -512,7 +512,7 @@ fn fresh_chrome_unit_rule() {
                     white(&reference),
                     "{text:?} unit pixel ({x}, {y}) is not the S face"
                 );
-                ink += white(&reference) as usize;
+                ink += usize::from(white(&reference));
                 m_differs |= white(&as_m) != white(&reference);
             }
         }
@@ -619,7 +619,7 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
         7,
         "right margin like the channel cells (icon at x0+64)"
     );
-    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| v as u64).collect();
+    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     let (mut min_gap, mut widest_split, mut whole_s_texts) = (i32::MAX, 0, 0);
     for &v in &vdivs {
         for p in [1i64, 10] {
@@ -691,7 +691,7 @@ fn zero_tag_ink(v: crate::main_screen::MainView<'static>, k: usize) -> usize {
     let mut ink = 0;
     for x in 0..=9usize {
         for y in ROW_MIN as usize..=ROW_MAX as usize {
-            ink += (img.get(x, y) != reference.get(x, y)) as usize;
+            ink += usize::from(img.get(x, y) != reference.get(x, y));
         }
     }
     ink

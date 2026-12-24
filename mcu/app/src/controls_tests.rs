@@ -253,7 +253,11 @@ fn centre_wait_is_one_second_plus_two_records_capped() {
         centre_wait_ms(&at("20ms", Sweep::Auto))
     );
     let s = at("100ms", Sweep::Normal);
-    assert!(centre_wait_ms(&s) as u64 >= 2 * s.acq().record_ms() + 1000, "{}", centre_wait_ms(&s));
+    assert!(
+        u64::from(centre_wait_ms(&s)) >= 2 * s.acq().record_ms() + 1000,
+        "{}",
+        centre_wait_ms(&s)
+    );
     assert_eq!(centre_wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
 }
 
@@ -417,7 +421,7 @@ fn menu_choices_reach_the_setup() {
 
 /// Repeat numbers a key held for `ms` produces (first at 500 ms, then every 100 ms).
 fn repeats_until(ms: u32) -> Vec<u16> {
-    (1..).take_while(|&n| 500 + (n as u32 - 1) * 100 <= ms).collect()
+    (1..).take_while(|&n| 500 + (u32::from(n) - 1) * 100 <= ms).collect()
 }
 
 #[test]
@@ -1020,7 +1024,7 @@ fn fft_up_down_chord_in_linear_leaves_a_trace() {
             "{win:?}: the with_unit default"
         );
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");
-        let zero = fft::ZERO_DBFS_CODE as i32;
+        let zero = i32::from(fft::ZERO_DBFS_CODE);
         let (tone, floor) = (row(zero - 64 * 2, &f), row(zero - 64 * 12, &f)); // -6 dBFS tone, -36 dBFS floor
         assert!(tone > floor + 50, "{win:?}: tone row {tone} vs floor row {floor}");
         assert!(tone < 99, "{win:?}: the tone below the top row");

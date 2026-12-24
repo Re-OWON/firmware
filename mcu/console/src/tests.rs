@@ -1591,7 +1591,7 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
                 }
             }
         }
-        refusers += (rule(Holder::Shot, held) == Rule::Refuse) as usize;
+        refusers += usize::from(rule(Holder::Shot, held) == Rule::Refuse);
     }
     assert_eq!(refusers, 2, "the table: Shot is refused by Shot and Csv");
     // the claim is held for the handler only: released on drop, the next command runs; the others claim nothing

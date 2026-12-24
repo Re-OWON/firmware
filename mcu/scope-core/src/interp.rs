@@ -40,7 +40,7 @@ pub const COEF: [[i16; TAPS]; PHASES as usize] = [
 /// Phase (0..16) of output `k` (0..ratio) of a window. `ratio` >= 1. Inlined: one call per interpolated sample.
 #[inline(always)]
 pub fn phase(k: u16, ratio: u16) -> usize {
-    (PHASES * k as u32 / ratio as u32) as usize
+    (PHASES * u32::from(k) / u32::from(ratio)) as usize
 }
 
 /// One interpolated point of window `w` at phase `ph` (0..16). Inlined: one call per interpolated sample.
@@ -49,7 +49,7 @@ pub fn point(w: &[i8; TAPS], ph: usize) -> i8 {
     let c = &COEF[ph];
     let mut acc: i32 = 0;
     for t in 0..TAPS {
-        acc += c[t] as i32 * w[t] as i32;
+        acc += i32::from(c[t]) * i32::from(w[t]);
     }
     ((acc + (1 << (COEF_FRAC - 1))) >> COEF_FRAC).clamp(-128, 127) as i8
 }
@@ -82,7 +82,7 @@ impl<const L: usize> Shift<L> {
     #[inline(always)]
     pub fn with_skip(ratio: u16, len: u16, skip: u16) -> Self {
         const { assert!(L == 1 || L == 2, "one or two lanes") };
-        Self { w: [[0; TAPS]; L], todo: ((TAPS as u32 - 1) << 16) | len as u32, ratio, skip }
+        Self { w: [[0; TAPS]; L], todo: ((TAPS as u32 - 1) << 16) | u32::from(len), ratio, skip }
     }
 
     /// Shift `x` (one input per lane) in; the outputs this window gives (see `Shift`) to `f`, in order.
@@ -107,7 +107,7 @@ impl<const L: usize> Shift<L> {
             self.skip -= k0;
         }
         let n = (self.ratio - k0).min(self.todo as u16);
-        self.todo -= n as u32;
+        self.todo -= u32::from(n);
         for k in k0..k0 + n {
             let ph = phase(k, self.ratio);
             let p0 = point(&self.w[0], ph);
@@ -183,13 +183,13 @@ mod tests {
     #[test]
     fn phase_is_bresenham() {
         for r in 1..=300u16 {
-            let (q, rem) = if r > 31 { (0, 16) } else { (16 / r as u32, 16 % r as u32) };
+            let (q, rem) = if r > 31 { (0, 16) } else { (16 / u32::from(r), 16 % u32::from(r)) };
             let (mut ph, mut err) = (0u32, 0u32);
             for k in 0..r {
                 assert_eq!(phase(k, r), ph as usize, "r {r} k {k}");
-                if err + rem >= r as u32 {
+                if err + rem >= u32::from(r) {
                     ph += q + 1;
-                    err = err + rem - r as u32
+                    err = err + rem - u32::from(r)
                 } else {
                     ph += q;
                     err += rem
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn unity_gain() {
         for row in COEF {
-            assert_eq!(row.iter().map(|&c| c as i32).sum::<i32>(), 1 << COEF_FRAC);
+            assert_eq!(row.iter().map(|&c| i32::from(c)).sum::<i32>(), 1 << COEF_FRAC);
         }
     }
 }

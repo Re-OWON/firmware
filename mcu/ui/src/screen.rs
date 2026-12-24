@@ -202,7 +202,7 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
 /// table (RUN <-> STOP changes the key: the panel bands redraw). `held` = `draw`'s run-and-held state.
 fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
     let list = event_list::drawn_key(&list_view(v, held))
-        .map_or(0, |(sel, done)| ((sel as usize + 1) << 1) | done.is_some() as usize);
+        .map_or(0, |(sel, done)| ((sel as usize + 1) << 1) | usize::from(done.is_some()));
     v.decode.entries.len() | (list << 8)
 }
 
@@ -427,8 +427,8 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
     match s.values() {
         None => h,
         Some((min, max, avg)) => key_mix(
-            key_mix(key_mix(key_mix(h, 1), min as u32 as u64), max as u32 as u64),
-            avg as u32 as u64,
+            key_mix(key_mix(key_mix(h, 1), u64::from(min as u32)), u64::from(max as u32)),
+            u64::from(avg as u32),
         ),
     }
 }
@@ -449,7 +449,7 @@ fn meas_key(m: &[Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]
 }
 
 fn fnv(h: u32, s: &str) -> u32 {
-    s.bytes().fold(h, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) ^ 0xFF
+    s.bytes().fold(h, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)) ^ 0xFF
 }
 
 /// The last pass's label inputs and the key they gave, kept beside the kept `Drawn` (`Drawn::update`): building the label
@@ -491,14 +491,14 @@ fn memo_inputs(
     out: &mut [u32; MEMO_WORDS],
 ) {
     use fpgamap::fft::Source;
-    let (s, b) = (v.shown, |x: bool| x as u32);
+    let (s, b) = (v.shown, |x: bool| u32::from(x));
     let source = match cfg.source {
         Source::Ch1 => 0,
         Source::Ch2 => 1,
         Source::Math => 2,
         Source::Both { .. } => 3,
     };
-    let pair = |bin: u16, code: i16| bin as u32 | (code as u16 as u32) << 16;
+    let pair = |bin: u16, code: i16| u32::from(bin) | u32::from(code as u16) << 16;
     let lane = |l: Option<(u16, i16)>| l.map_or(0, |(bin, code)| pair(bin, code));
     let (peak_bin, peak_code) = fft_label::shown_peak(v.fft_peak);
     let table = match &v.fft_table {
@@ -510,10 +510,10 @@ fn memo_inputs(
         }
         None => 0,
     };
-    out[0] = s.tb as u32
+    out[0] = u32::from(s.tb)
         | (s.depth as u32) << 8
-        | (s.ch[0].range as u32) << 16
-        | (s.ch[1].range as u32) << 24;
+        | u32::from(s.ch[0].range) << 16
+        | u32::from(s.ch[1].range) << 24;
     out[1] = b(s.ch[0].on)
         | b(s.ch[1].on) << 1
         | b(cfg.on) << 2
@@ -522,15 +522,15 @@ fn memo_inputs(
         | (cfg.window as u32) << 8
         | source << 12
         | (cfg.size as u32) << 16
-        | (cfg.zoom as u32) << 24;
-    out[2] = cfg.start_bin as u32
+        | u32::from(cfg.zoom) << 24;
+    out[2] = u32::from(cfg.start_bin)
         | table << 16
         | b(v.fft_lanes[0].is_some()) << 24
         | b(v.fft_lanes[1].is_some()) << 25;
     out[3] = pair(peak_bin, peak_code);
     out[4] = lane(v.fft_lanes[0]);
     out[5] = lane(v.fft_lanes[1]);
-    out[6] = probe[0] as u32 | (probe[1] as u32) << 16;
+    out[6] = u32::from(probe[0]) | u32::from(probe[1]) << 16;
 }
 
 impl FftMemo {
@@ -934,7 +934,7 @@ fn tb_ps(s: &Setup) -> u64 {
 /// as the csv does it in csv_io).
 pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: usize) -> u64 {
     let r = (s.ch[c].range as usize).min(fpgamap::fe::VDIV_UV.len() - 1);
-    fpgamap::fe::VDIV_UV[r] as u64 * u64::from(user.probe_factor(c))
+    u64::from(fpgamap::fe::VDIV_UV[r]) * u64::from(user.probe_factor(c))
 }
 
 /// The Measure > FFT items' options of the FFT view config (no view yet = the power-up view's).

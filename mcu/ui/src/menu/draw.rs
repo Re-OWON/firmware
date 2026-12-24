@@ -154,12 +154,12 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                     Field::MathCutoff => u.math_cutoff(),
                     Field::Invert(c) => u.invert(c as usize),
                     Field::Hold => u.hold(),
-                    Field::OnFail => u.on_fail_stop() as u8,
+                    Field::OnFail => u8::from(u.on_fail_stop()),
                     Field::Segments => m.seg_option(u),
                     Field::Segment => 0, // drawn by the arm above
-                    Field::Trend => u.trend() as u8,
+                    Field::Trend => u8::from(u.trend()),
                     Field::Bode(i) => u.bode(i as usize),
-                    Field::DecodeList => u.decode_list() as u8,
+                    Field::DecodeList => u8::from(u.decode_list()),
                 };
                 // The peek list of a Field (Menu::field_peek arms it only with two or more options): its
                 // options, the shown one current (a note replaces the slot's value text only, not the list)

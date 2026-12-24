@@ -86,7 +86,7 @@ impl Trace {
     /// FPGA-unit column code clamps at 0).
     pub fn dbfs_code(&self, c: usize) -> Option<i32> {
         let code = self.code(c);
-        (code > 0).then(|| code - self.offset as i32)
+        (code > 0).then(|| code - i32::from(self.offset))
     }
 
     /// The peak of the last run of this trace; None before the first run after a restart.
@@ -99,11 +99,12 @@ impl Trace {
     pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8) {
         let first = !self.is_valid();
         for (s, &c) in self.s.iter_mut().zip(cols) {
-            let c4 = ((c as i32).clamp(0, CODE_MAX) as u16) << FRAC_BITS;
+            let c4 = (i32::from(c).clamp(0, CODE_MAX) as u16) << FRAC_BITS;
             *s = match mode {
                 _ if first => c4,
                 Mode::Average => {
-                    (*s as i32 + ((c4 as i32 - *s as i32) >> avg_k.min(AVG_K_MAX))) as u16
+                    (i32::from(*s) + ((i32::from(c4) - i32::from(*s)) >> avg_k.min(AVG_K_MAX)))
+                        as u16
                 }
                 Mode::MaxHold => (*s).max(c4),
                 Mode::Normal => c4,
@@ -121,7 +122,7 @@ impl Trace {
 
     /// Column code (s >> 4) of column `c`.
     pub fn code(&self, c: usize) -> i32 {
-        (self.s[c] >> FRAC_BITS) as i32
+        i32::from(self.s[c] >> FRAC_BITS)
     }
 
     /// Plot rows -100..99 of every column.
@@ -137,8 +138,8 @@ impl Trace {
 /// Plot row of a column code: dB y = clamp(((code - ref_code) x gain) >> 16, -100, 99); linear e = ref_code - code,
 /// lin = LIN_T[e mod 128] >> (e div 128) (e < 0 -> 4096, shift >= 13 -> 0), y = min((lin x gain) >> 16, 199) - 100.
 pub fn row(code: i32, f: &Fft) -> i8 {
-    let gain = (f.gain & 0x1_FFFF) as i64;
-    let r = f.ref_code as i32;
+    let gain = i64::from(f.gain & 0x1_FFFF);
+    let r = i32::from(f.ref_code);
     if f.linear {
         let e = r - code;
         let lin = if e < 0 {
@@ -146,11 +147,11 @@ pub fn row(code: i32, f: &Fft) -> i8 {
         } else if e >> 7 >= 13 {
             0
         } else {
-            (LIN_T[(e & 127) as usize] >> (e >> 7)) as i64
+            i64::from(LIN_T[(e & 127) as usize] >> (e >> 7))
         };
         (((lin * gain) >> 16).min(199) - 100) as i8
     } else {
-        (((code - r) as i64 * gain) >> 16).clamp(-100, 99) as i8
+        ((i64::from(code - r) * gain) >> 16).clamp(-100, 99) as i8
     }
 }
 
@@ -176,7 +177,7 @@ pub fn marker(
     }
     let c = (0..COLUMNS).fold(0, |b, c| if y[c] > y[b] { c } else { b });
     let (top, bottom) = spans[c];
-    Some((c, ((top as i32 + MARK_ROWS).min(99) as i8, bottom)))
+    Some((c, ((i32::from(top) + MARK_ROWS).min(99) as i8, bottom)))
 }
 
 /// True when `b` restarts the trace state vs `a`: settings bits 0-7 / 9-14 (on, window, source,
@@ -243,15 +244,15 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
 pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
     let f = drawn_cfg(captured, current);
     let trace = f.window as u32
-        | (f.source.option() as u32) << 2
+        | u32::from(f.source.option()) << 2
         | (f.size as u32) << 4
-        | (f.zoom.min(3) as u32) << 7
+        | u32::from(f.zoom.min(3)) << 7
         | (f.mode as u32) << 9
-        | (f.avg_k.min(AVG_K_MAX) as u32) << 11
-        | (f.linear as u32) << 14
-        | (f.marker as u32) << 15
-        | (f.start_bin as u32) << 16;
-    let level = f.ref_code as u32 | (f.gain & 0x1_FFFF) << 12;
+        | u32::from(f.avg_k.min(AVG_K_MAX)) << 11
+        | u32::from(f.linear) << 14
+        | u32::from(f.marker) << 15
+        | u32::from(f.start_bin) << 16;
+    let level = u32::from(f.ref_code) | (f.gain & 0x1_FFFF) << 12;
     (trace.wrapping_mul(0x9E37_79B1).rotate_left(16) ^ level).wrapping_mul(0x9E37_79B1) | 1
 }
 
@@ -290,7 +291,7 @@ mod tests {
     #[test]
     fn lin_t_matches_f64() {
         for (f, &t) in LIN_T.iter().enumerate() {
-            assert_eq!(t as f64, (4096.0 * 2f64.powf(-(f as f64) / 128.0)).round(), "f {f}");
+            assert_eq!(f64::from(t), (4096.0 * 2f64.powf(-(f as f64) / 128.0)).round(), "f {f}");
         }
     }
 
@@ -303,8 +304,9 @@ mod tests {
             let f = fft(win, 3000, gain, false);
             let r = 3000;
             for code in (0..=CODE_MAX).step_by(7) {
-                let want = ((code - r) as f64 * gain as f64 / 65536.0).floor().clamp(-100.0, 99.0);
-                assert_eq!(row(code, &f) as f64, want, "{win:?} code {code}");
+                let want =
+                    (f64::from(code - r) * f64::from(gain) / 65536.0).floor().clamp(-100.0, 99.0);
+                assert_eq!(f64::from(row(code, &f)), want, "{win:?} code {code}");
             }
             assert_eq!(row(r, &f), 0);
         }
@@ -317,11 +319,11 @@ mod tests {
         let gain = 199 * 16; // 4096 x gain >> 16 = 199 rows at the ref
         let f = fft(Window::Hann, 2500, gain, true);
         for code in 0..=CODE_MAX {
-            let e = (2500 - code) as f64;
+            let e = f64::from(2500 - code);
             let lin = if e < 0.0 { 4096.0 } else { 4096.0 * 2f64.powf(-e / 128.0) };
-            let want = (lin * gain as f64 / 65536.0).floor().min(199.0) - 100.0; // >> 16 floors, as the FPGA
+            let want = (lin * f64::from(gain) / 65536.0).floor().min(199.0) - 100.0; // >> 16 floors, as the FPGA
             assert!(
-                (row(code, &f) as f64 - want).abs() <= 1.0,
+                (f64::from(row(code, &f)) - want).abs() <= 1.0,
                 "code {code}: {} vs {want:.2}",
                 row(code, &f)
             );
@@ -346,10 +348,10 @@ mod tests {
             for i in 0..40 {
                 let c = if i < 20 { 2000 } else { 1500 };
                 t.update(&cols(c), Mode::Average, k);
-                want += (c as f64 - want) / 2f64.powi(k as i32);
-                let got = t.s[5] as f64 / 16.0;
+                want += (f64::from(c) - want) / 2f64.powi(i32::from(k));
+                let got = f64::from(t.s[5]) / 16.0;
                 assert!(
-                    (got - want).abs() <= (i + 1) as f64 / 16.0 + 1e-9,
+                    (got - want).abs() <= f64::from(i + 1) / 16.0 + 1e-9,
                     "k {k} step {i}: {got} vs {want}"
                 );
             }
@@ -376,7 +378,7 @@ mod tests {
             norm.update(&c, Mode::Normal, 0);
         }
         let spread = |t: &Trace| {
-            let v: Vec<f64> = (0..COLUMNS).map(|c| t.s[c] as f64 / 16.0).collect();
+            let v: Vec<f64> = (0..COLUMNS).map(|c| f64::from(t.s[c]) / 16.0).collect();
             let m = v.iter().sum::<f64>() / v.len() as f64;
             (v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len() as f64).sqrt()
         };

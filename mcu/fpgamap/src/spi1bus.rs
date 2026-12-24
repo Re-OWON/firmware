@@ -245,9 +245,9 @@ mod tests {
     fn edges_levels_and_longest_gap() {
         // CS low 10..20 ms; SCK toggles every 10 us during 30..31 ms; MOSI toggles once at 40 ms
         let wave = |t: u32| {
-            let cs = !(10_000..20_000).contains(&t) as u8;
-            let sck = ((30_000..31_000).contains(&t) && (t / 10) % 2 == 1) as u8;
-            let mosi = (t >= 40_000) as u8;
+            let cs = u8::from(!(10_000..20_000).contains(&t));
+            let sck = u8::from((30_000..31_000).contains(&t) && (t / 10) % 2 == 1);
+            let mosi = u8::from(t >= 40_000);
             cs << CS | sck << SCK | mosi << MOSI
         };
         let (s, _) = run(60, 10, wave);

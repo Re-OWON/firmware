@@ -121,7 +121,7 @@ impl Ports for Engine {
         if shown.acq().segments() <= 1 || !self.stopped || k >= self.seg_count {
             return false;
         }
-        fpgamap::Bus::set(&mut self.bus, fpgamap::regs::SEG_SEL, k as u16);
+        fpgamap::Bus::set(&mut self.bus, fpgamap::regs::SEG_SEL, u16::from(k));
         self.picked.push(k);
         true
     }
@@ -638,13 +638,15 @@ fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
     let mut u = held_with_record(-20, 80);
     let shown = u.app.acq_setup().unwrap().ch[0];
     u.app.user.ch[0].range = shown.range + 1;
-    let (a, b) =
-        (fpgamap::fe::vdiv_uv(shown.range) as i64, fpgamap::fe::vdiv_uv(shown.range + 1) as i64);
+    let (a, b) = (
+        i64::from(fpgamap::fe::vdiv_uv(shown.range)),
+        i64::from(fpgamap::fe::vdiv_uv(shown.range + 1)),
+    );
     assert_ne!(a, b);
     let v = &mut u;
     let _ = v.app.trigger_centre_chord(&mut v.engine, &mut v.note, 1000);
-    let want = (30 - shown.pos) as i64 * a / b;
-    assert_eq!(u.app.user.trig_level_px as i64, want, "px of the new V/div");
+    let want = i64::from(30 - shown.pos) * a / b;
+    assert_eq!(i64::from(u.app.user.trig_level_px), want, "px of the new V/div");
 }
 
 // The named sequences the fw runs through App (were fw restart / start_shown / autoset_pass /
@@ -1048,7 +1050,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
                 u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored),
                 HalfAnswer::Busy
             );
-            for spot in 0..fpgamap::selfcal::HALF_SPOTS as i32 {
+            for spot in 0..i32::from(fpgamap::selfcal::HALF_SPOTS) {
                 assert!(u.app.selfcal().run().is_some(), "position {spot} follows");
                 let pos = u.app.acq_setup().unwrap().ch[ch as usize].pos;
                 assert_eq!(pos, -60 + 5 * spot);
@@ -1156,7 +1158,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
             // ready, and the next position waits for the console: more feeding changes nothing
             assert_eq!(
                 u.app.acq_setup().map(|s| (s.ch[ch as usize].pos, s.trig_level_px)),
-                Some((-70 + 5 * idx as i32, 100 - (-70 + 5 * idx as i32)))
+                Some((-70 + 5 * i32::from(idx), 100 - (-70 + 5 * i32::from(idx))))
             );
             probe_feed(&mut u, 5000);
             assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
@@ -2113,7 +2115,7 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
 fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, mut ms: u32) {
     use fpgamap::fe::HalfMatch;
     let s = 66.0;
-    let skew = 1.0 - k * HalfMatch::SKEW_WORD as f64 / 1024.0;
+    let skew = 1.0 - k * f64::from(HalfMatch::SKEW_WORD) / 1024.0;
     let kinds = [
         (HalfMatch::SUM, s, 650),
         (HalfMatch::PROBE, s * (k - 1.0).abs() / (1.0 + k), 400),
@@ -2178,8 +2180,8 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         };
         let h = r.expect("measured");
         assert!(
-            (h.gain as f64 * k / 16384.0 - 1.0).abs() < 2e-4
-                && (h.ratio_e5 as f64 / 1e5 - k).abs() < 2e-4,
+            (f64::from(h.gain) * k / 16384.0 - 1.0).abs() < 2e-4
+                && (f64::from(h.ratio_e5) / 1e5 - k).abs() < 2e-4,
             "{h:?} for {k}"
         );
         assert!((h.amp_mc - 66_000).abs() < 10);

@@ -223,7 +223,7 @@ impl Acquire {
 
     pub fn read_trig_means<B: Bus>(&mut self, bus: &mut B) {
         for (ch, m) in self.trig_mean.iter_mut().enumerate() {
-            *m = trig_mean(bus, ch) as i32;
+            *m = i32::from(trig_mean(bus, ch));
         }
     }
 
@@ -367,7 +367,7 @@ impl Acquire {
     pub fn shot_release<B: Bus>(&mut self, bus: &mut B) {
         match self.run {
             RunState::ShotHold => {
-                crate::start::resume_segments(bus, self.shot_segments as u32);
+                crate::start::resume_segments(bus, u32::from(self.shot_segments));
                 self.run = RunState::Running;
                 self.bump_gen();
             }

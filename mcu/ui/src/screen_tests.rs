@@ -229,7 +229,7 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
         screen::cursor_scale(&m.user, &Setup { h_pos_ps: h, ..*s })
     }
     let m = crate::menu_harness::Menu::default();
-    let px = cursor::PX_PER_DIV as i64;
+    let px = i64::from(cursor::PX_PER_DIV);
     for tb in 0..fpgamap::acq::TB_LABEL.len() {
         let mut s = Setup::default();
         s.tb = tb as _;
@@ -251,7 +251,7 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
             let d0 = c.values(cursor::Kind::Time, &cursor_scale_at(&m, &s, 0)).unwrap();
             if h.unsigned_abs() < 1 << 50 {
                 for i in 0..2 {
-                    let exact = (c.cols[i] - cursor::TRIG_COL) as i64 * tb_ps / px - h;
+                    let exact = i64::from(c.cols[i] - cursor::TRIG_COL) * tb_ps / px - h;
                     assert!(
                         (v[i] - exact).abs() <= tb_ps / px + 1,
                         "tb {tb} h {h} line {i}: {} vs {exact}",
@@ -936,7 +936,9 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
     for (b, h) in out.iter_mut().enumerate() {
         *h = img.as_bytes()[b * BAND_BYTES..(b + 1) * BAND_BYTES]
             .iter()
-            .fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3));
+            .fold(0xcbf2_9ce4_8422_2325u64, |a, &x| {
+                (a ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3)
+            });
     }
     out
 }
@@ -1494,9 +1496,9 @@ fn gen_preview_cache_takes_no_sample_per_band() {
     use crate::gen_screen::sample_count;
     use fpgamap::gen::{Gen, PREVIEW_COLS, Shape};
     let fnv = |img: &Image| {
-        img.as_bytes()
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3))
+        img.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| {
+            (a ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3)
+        })
     };
     let bands = |o: &Own, name: &str| {
         let v = view(o, Page::Gen, Overlay::None);

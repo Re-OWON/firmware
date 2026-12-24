@@ -154,7 +154,7 @@ fn window_rows(setup: &Setup) -> Vec<i8> {
     let win = fpgamap::window::take_window(&fpgamap::start::display_window(setup, &REC));
     let codes = codes();
     let first = win.first().rem_euclid(codes.len() as i32) as usize;
-    let at = |k: usize| codes[(first + k) % codes.len()] as i16;
+    let at = |k: usize| i16::from(codes[(first + k) % codes.len()]);
     let (zip, _) = win.ratios();
     let n = fpgamap::csv::window_rows(&acq).n;
     if zip == 1 {

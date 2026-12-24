@@ -204,7 +204,7 @@ impl CsvIo {
         // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe attenuation').
         let amp = probe & fpgamap::user::AMP != 0;
         let probe = fpgamap::user::tag_factor(probe);
-        let vdiv = fpgamap::fe::vdiv_uv(setup.ch[ch].range) as u64 * probe as u64;
+        let vdiv = u64::from(fpgamap::fe::vdiv_uv(setup.ch[ch].range)) * u64::from(probe);
         let px = fpgamap::fe::PX_PER_DIV as u64;
         let rate = acq.rate_milli_sps();
         self.csv = Csv {
@@ -213,12 +213,12 @@ impl CsvIo {
             period_ps: meas.as_ref().and_then(|u| u.period_ps(rate)),
             pkpk_uv: meas
                 .as_ref()
-                .map(|u| measure::milli_code_to_uv(u.levels.pkpk() as i64 * 1000, vdiv)),
+                .map(|u| measure::milli_code_to_uv(i64::from(u.levels.pkpk()) * 1000, vdiv)),
             // codes count from the screen centre; GND sits at code `pos` (1 px = 1 code, start.rs Y_POS 0).
-            mean_uv: meas
-                .as_ref()
-                .map(|u| measure::milli_code_to_uv(u.mean_gnd_milli_code(setup, ch) as i64, vdiv)),
-            pos_uv: setup.ch[ch].pos as i64 * vdiv as i64 / px as i64,
+            mean_uv: meas.as_ref().map(|u| {
+                measure::milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv)
+            }),
+            pos_uv: i64::from(setup.ch[ch].pos) * vdiv as i64 / px as i64,
             probe,
             amp,
             uv_per_code: vdiv / px,
@@ -415,7 +415,7 @@ impl CsvIo {
         } else if self.rows.zip {
             // one row per group = the pair's mean (rounded half up).
             for i in 0..self.rows.rows {
-                s[i] = ((s[2 * i] as i16 + s[2 * i + 1] as i16 + 1).div_euclid(2)) as i8;
+                s[i] = ((i16::from(s[2 * i]) + i16::from(s[2 * i + 1]) + 1).div_euclid(2)) as i8;
             }
         }
         // the save's Csv claim (the only claim that can write the buffer, Screen refuses it) lends

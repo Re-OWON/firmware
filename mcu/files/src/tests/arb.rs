@@ -45,10 +45,12 @@ fn table_of(writes: &[(u8, u16)]) -> Vec<Option<(u16, u8)>> {
 /// Independent mapping (the clause, exact integers): sample i = (v[floor(i N / 8192)] - min) x 16383 / (max - min).
 fn reference(vals: &[i64]) -> Vec<u16> {
     let n = vals.len() as i128;
-    let (lo, hi) = (*vals.iter().min().unwrap() as i128, *vals.iter().max().unwrap() as i128);
+    let (lo, hi) =
+        (i128::from(*vals.iter().min().unwrap()), i128::from(*vals.iter().max().unwrap()));
     (0..TABLE_LEN as i128)
         .map(|i| {
-            ((vals[(i * n / TABLE_LEN as i128) as usize] as i128 - lo) * 16383 / (hi - lo)) as u16
+            ((i128::from(vals[(i * n / TABLE_LEN as i128) as usize]) - lo) * 16383 / (hi - lo))
+                as u16
         })
         .collect()
 }

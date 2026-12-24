@@ -77,18 +77,18 @@ fn average_tracks_f64_recursion() {
         if rec == 0 {
             // the first record starts the average at its rows: start the exact recursion there too
             for c in 0..SPAN_COLS {
-                exact[c] = xs[c] as f64;
+                exact[c] = f64::from(xs[c]);
             }
         } else {
             for c in 0..SPAN_COLS {
-                exact[c] += (xs[c] as f64 - exact[c]) / 16.0;
+                exact[c] += (f64::from(xs[c]) - exact[c]) / 16.0;
             }
         }
         h.apply(&mut fr, running(rec * 10));
         for c in 0..SPAN_COLS {
             let (top, bottom) = avg_word(h.lane0[c]);
             assert!(top >= bottom);
-            let e = (top as f64 / 64.0 - exact[c]).abs();
+            let e = (f64::from(top) / 64.0 - exact[c]).abs();
             worst = worst.max(e);
             if rec >= 100 {
                 sum += e;
@@ -98,7 +98,7 @@ fn average_tracks_f64_recursion() {
             assert_eq!(fr[0][c].top, avg_row(top));
         }
     }
-    let mean = sum / n as f64;
+    let mean = sum / f64::from(n);
     std::println!("Average vs f64: worst {:.4} row, mean over noise {:.4} row", worst, mean);
     assert!(worst <= 8.0 / 64.0, "worst {worst}");
     assert!(mean <= 1.0 / 64.0, "mean {mean}");
@@ -127,9 +127,10 @@ fn average_noise_band_falls() {
                 lo[c] = lo[c].min(fr[0][c].bottom);
             }
             if (rec - 64) % 16 == 15 {
-                total +=
-                    (0..SPAN_COLS).map(|c| (hi[c] as i32 - lo[c] as i32 + 1) as f64).sum::<f64>()
-                        / SPAN_COLS as f64;
+                total += (0..SPAN_COLS)
+                    .map(|c| f64::from(i32::from(hi[c]) - i32::from(lo[c]) + 1))
+                    .sum::<f64>()
+                    / SPAN_COLS as f64;
                 (hi, lo) = ([i8::MIN; SPAN_COLS], [i8::MAX; SPAN_COLS]);
             }
         }
@@ -146,8 +147,8 @@ fn envelope_fills_amplitude_band() {
     let mut h = hold(HoldMode::Envelope);
     let amp = 60.0;
     let y = |c: usize, rec: u32| {
-        (amp * (2.0 * core::f64::consts::PI * (c as f64 / 75.0 + rec as f64 / 32.0)).sin()).round()
-            as i32
+        (amp * (2.0 * core::f64::consts::PI * (c as f64 / 75.0 + f64::from(rec) / 32.0)).sin())
+            .round() as i32
     };
     let mut fr = frame_of(|_, _| EMPTY);
     for rec in 0..32 {
@@ -500,7 +501,7 @@ fn mask_pass_fail_by_one_row_and_column() {
     let mut h = mask_from(cols(&ramp, EMPTY), LaneOwner::Ch2);
     assert!(!test_frame(&mut h, cols(&ramp, EMPTY), running(10)), "the source frame passes");
     let shifted = |dy: i32| {
-        cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY)
+        cols(&ramp.iter().map(|&(c, s)| (c, row(i32::from(s.top) + dy))).collect::<Cols>(), EMPTY)
     };
     assert!(!test_frame(&mut h, shifted(5), running(20)), "5 rows up passes");
     assert!(!test_frame(&mut h, shifted(-5), running(30)), "5 rows down passes");
@@ -650,7 +651,7 @@ fn mask_from_envelope_union() {
 fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
     let ramp: Cols = (0..SPAN_COLS).map(|c| (c, row(c as i32 % 40 - 20))).collect();
     let shifted = |dy: i32| {
-        cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY)
+        cols(&ramp.iter().map(|&(c, s)| (c, row(i32::from(s.top) + dy))).collect::<Cols>(), EMPTY)
     };
     let mut h = mask_from(cols(&ramp, EMPTY), LaneOwner::Ch2);
     assert!(h.mask_ref_lane().is_some(), "the band is there after the first frame");

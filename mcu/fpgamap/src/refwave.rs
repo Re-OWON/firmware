@@ -19,14 +19,14 @@ pub fn upload<B: Bus>(
 ) -> u8 {
     let slot = slot % SLOTS;
     let bit = 1u8 << slot;
-    bus.set(regs::REF_SHOW, (shown & !bit) as u16);
+    bus.set(regs::REF_SHOW, u16::from(shown & !bit));
     push_lanes(
         bus,
         LANE0 + slot,
         words.into_iter().chain(core::iter::repeat(EMPTY_WORD)).take(COLS).map(port_word),
     );
     let mask = shown | bit;
-    bus.set(regs::REF_SHOW, mask as u16);
+    bus.set(regs::REF_SHOW, u16::from(mask));
     mask
 }
 
@@ -39,7 +39,7 @@ pub fn clear<B: Bus>(bus: &mut B) {
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn hide<B: Bus>(bus: &mut B, shown: u8, slot: usize) -> u8 {
     let mask = shown & !(1u8 << (slot % SLOTS));
-    bus.set(regs::REF_SHOW, mask as u16);
+    bus.set(regs::REF_SHOW, u16::from(mask));
     mask
 }
 
@@ -54,7 +54,7 @@ mod tests {
     /// The layer's hit on a span word: bottom <= y <= top, both signed (compose, the same compare
     /// as a live lane).
     fn span_hit(w: u16, y: i32) -> bool {
-        (w as u8 as i8) as i32 <= y && y <= ((w >> 8) as u8 as i8) as i32
+        i32::from(w as u8 as i8) <= y && y <= i32::from((w >> 8) as u8 as i8)
     }
 
     #[test]
@@ -65,11 +65,11 @@ mod tests {
             let mask = upload(&mut bus, shown, slot, ws.iter().copied());
             assert_eq!(mask, shown | 1 << slot);
             let mut want = vec![
-                (regs::addr::REF_SHOW, (shown & !(1 << slot)) as u16),
+                (regs::addr::REF_SHOW, u16::from(shown & !(1 << slot))),
                 (regs::addr::SPAN_PTR, ptr),
             ];
             want.extend(ws.iter().map(|&w| (regs::addr::SPAN_DATA, port_word(w))));
-            want.push((regs::addr::REF_SHOW, mask as u16));
+            want.push((regs::addr::REF_SHOW, u16::from(mask)));
             assert_eq!(bus.writes(), want, "slot {slot}");
         }
         // fewer words: padded with EMPTY to 300, more: cut at 300

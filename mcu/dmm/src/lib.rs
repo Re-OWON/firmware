@@ -455,12 +455,12 @@ impl Reading {
 
     /// |value| > limit, exact: count > limit * 10^exp.
     fn above(&self, limit: u32) -> bool {
-        self.count as u64 > limit as u64 * 10u64.pow(self.exp as u32)
+        u64::from(self.count) > u64::from(limit) * 10u64.pow(u32::from(self.exp))
     }
 
     /// |value| > limit_milli / 1000, exact.
     fn above_milli(&self, limit_milli: u32) -> bool {
-        self.count as u64 * 1000 > limit_milli as u64 * 10u64.pow(self.exp as u32)
+        u64::from(self.count) * 1000 > u64::from(limit_milli) * 10u64.pow(u32::from(self.exp))
     }
     /// Ohm full scale of the frame range in its unit, x1000 (range 6 = the 110 MOhm limit).
     fn ohm_full_scale_milli(&self, v: Variant) -> Option<u32> {

@@ -218,10 +218,10 @@ impl Menu {
         let (max, count) = (log2(v.max), log2(v.count).min(log2(v.max)));
         let (finished, k) = (v.finished.min(1 << count), v.k.min((1 << count) - 1));
         let word = if v.held { SegState::HELD } else { 0 }
-            | (count as u16) << SegState::COUNT_SHIFT
-            | (max as u16) << SegState::MAX_SHIFT
-            | (finished as u16) << SegState::FINISHED_SHIFT
-            | k as u16;
+            | u16::from(count) << SegState::COUNT_SHIFT
+            | u16::from(max) << SegState::MAX_SHIFT
+            | u16::from(finished) << SegState::FINISHED_SHIFT
+            | u16::from(k);
         let ts = (v.ts_clocks & 0xFF_FFFF_FFFF).to_le_bytes();
         let new = SegState { bits: word.to_le_bytes(), ts: [ts[0], ts[1], ts[2], ts[3], ts[4]] };
         let changed = new != self.seg;
@@ -526,7 +526,7 @@ impl Menu {
                 if self.focus(u) != cell {
                     let def = TOP.iter().find(|(k, _)| *k == top).map_or(&TRIGGER, |t| t.1);
                     if top == Key::Ch1 || top == Key::Ch2 {
-                        self.channel = (top == Key::Ch2) as u8;
+                        self.channel = u8::from(top == Key::Ch2);
                     }
                     self.focus_key(def);
                     return Event::Redraw;
@@ -813,7 +813,7 @@ impl Menu {
             Field::Show => {
                 let next = step(u.show(), 4);
                 u.set_show(next);
-                Event::Set(Setting::MeasureOn, (next != 0) as u8)
+                Event::Set(Setting::MeasureOn, u8::from(next != 0))
             }
             Field::Decode(item) => {
                 // the drawing and the decoder read `decode()` themselves; a serial trigger holds the options in its Setup

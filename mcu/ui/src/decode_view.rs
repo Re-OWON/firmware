@@ -40,8 +40,8 @@ const MIN_W: i32 = 3;
 
 /// Window sample `s` -> plot column `COL_MIN + s * 256 / per_px_q8` (past COL_MAX when right of the window; saturating).
 fn col(s: u32, per_px_q8: u32) -> i32 {
-    let c = COL_MIN as i64 + s as i64 * 256 / per_px_q8.max(1) as i64;
-    c.min(i32::MAX as i64 / 2) as i32
+    let c = i64::from(COL_MIN) + i64::from(s) * 256 / i64::from(per_px_q8.max(1));
+    c.min(i64::from(i32::MAX) / 2) as i32
 }
 
 /// What the bus row shows: `options` is `None` with decode Off or a menu open (nothing drawn).

@@ -223,7 +223,7 @@ impl Setup {
     /// data lane), which `TrigRegs::write` also sets as the source row, whatever the edge Source item says.
     pub fn trig_channel(&self) -> usize {
         if self.trig_qual.kind == TrigKind::Serial {
-            crate::serial_rows::source_ch2(self.trig_qual.serial_opts()) as usize
+            usize::from(crate::serial_rows::source_ch2(self.trig_qual.serial_opts()))
         } else {
             (self.trig_source & 1) as usize
         }
@@ -603,8 +603,8 @@ mod tests {
                             for split in [lo, 0, hi] {
                                 let e = acq::Acq { split, ..a }.regs();
                                 assert!(
-                                    e.pre as u32 + e.post as u32 + 1 <= e.ring_elems()
-                                        && dom * e.pre as u32 <= e.samples,
+                                    u32::from(e.pre) + u32::from(e.post) + 1 <= e.ring_elems()
+                                        && dom * u32::from(e.pre) <= e.samples,
                                     "{depth:?} split {split}"
                                 );
                             }

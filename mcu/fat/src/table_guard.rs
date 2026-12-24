@@ -101,7 +101,7 @@ impl TableGuard {
         let cluster = (addr.wrapping_sub(v.data) / v.cluster_bytes()).wrapping_add(2);
         // The directory blocks that a lookup of the file reads.
         let on_path = (addr >= v.root && addr <= self.dir_entry)
-            || (cluster == self.dir_cluster as u32 && addr <= self.file_entry);
+            || (cluster == u32::from(self.dir_cluster) && addr <= self.file_entry);
         if (is_fat || on_path) && !new.first_chunk().is_some_and(|head| whole(is_fat, head)) {
             return Verdict::Refused;
         }
@@ -109,7 +109,7 @@ impl TableGuard {
             return self.check_fat(new);
         }
         // Entries in front of the one `lookup` looks for: none may end the directory.
-        let before = if cluster == self.dir_cluster as u32 {
+        let before = if cluster == u32::from(self.dir_cluster) {
             self.file_entry
         } else if addr >= v.root {
             self.dir_entry
@@ -130,7 +130,7 @@ impl TableGuard {
             // Boot sector: geometry and signature; byte 37 is free, a PC marks a mounted volume
             // there. Entries: name, cluster and size, and the kind (not the other attributes).
             let mask = match entry {
-                _ if cluster == self.file_cluster as u32 => 0xFF,
+                _ if cluster == u32::from(self.file_cluster) => 0xFF,
                 _ if addr == 0 && (446..512).contains(&at) => 0xFF,
                 _ if addr == v.base && ((11..36).contains(&at) || (510..512).contains(&at)) => 0xFF,
                 Some(11) => ATTR_DIR | ATTR_VOLUME,

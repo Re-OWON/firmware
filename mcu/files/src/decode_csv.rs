@@ -104,7 +104,7 @@ struct Text<'a> {
 
 impl Source for Text<'_> {
     fn len(&mut self) -> u32 {
-        (1 + self.head.listed as u32) * ROW as u32
+        (1 + u32::from(self.head.listed)) * ROW as u32
     }
 
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {

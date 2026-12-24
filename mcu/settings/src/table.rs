@@ -103,7 +103,7 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
 fn seal(buf: &mut Sector) -> bool {
     let mut c = 0i32;
     for &b in &buf[..CHECK] {
-        c ^= (b as i8 as i32) << 8;
+        c ^= i32::from(b as i8) << 8;
         for _ in 0..8 {
             c = c << 1 ^ if c & 0x8000 != 0 { 0x1021 } else { 0 };
         }

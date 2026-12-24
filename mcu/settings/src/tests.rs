@@ -96,7 +96,7 @@ fn state(k: u8) -> State<M> {
         on: k & 1 == 0,
         coupling: Coupling::Gnd,
         range: RANGE_MIN + k % 10,
-        pos: -(k as i32 % POS_SPAN),
+        pos: -(i32::from(k) % POS_SPAN),
         invert: false,
     };
     s.bw_limit = [true, k & 2 != 0];
@@ -105,14 +105,14 @@ fn state(k: u8) -> State<M> {
     s.trig_source = 1;
     s.slope = Slope::Falling;
     s.sweep = Sweep::Single;
-    s.trig_level_px = -300 + k as i32;
-    s.h_pos_ps = -1_000_000_007 * k as i64;
+    s.trig_level_px = -300 + i32::from(k);
+    s.h_pos_ps = -1_000_000_007 * i64::from(k);
     s.trig_ac = k % 2 == 1;
     let mut menu = [0u8; M];
     for (i, v) in menu.iter_mut().enumerate() {
         *v = (i as u8).wrapping_mul(7).wrapping_add(k);
     }
-    State { setup: s, menu, measures: 0x5A00 | k as u16 }
+    State { setup: s, menu, measures: 0x5A00 | u16::from(k) }
 }
 
 fn saved(k: u8) -> Saved<M> {
@@ -156,8 +156,8 @@ fn codec_round_trip_and_rejects() {
     let mut b = [0u8; SECTOR];
     for k in [0u8, 5, 200] {
         let s = saved(k);
-        encode(&s, &SlotOp::Keep, false, 0xFFFF_FFF0u32.wrapping_add(k as u32), &mut b);
-        assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(k as u32), s)));
+        encode(&s, &SlotOp::Keep, false, 0xFFFF_FFF0u32.wrapping_add(u32::from(k)), &mut b);
+        assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(u32::from(k)), s)));
         assert!(b[record_len(M) + 4..].iter().all(|&x| x == 0xFF));
     }
     let d = Saved {
@@ -235,7 +235,7 @@ fn create_save_reopen_on_the_unit_drive() {
         assert!(!st.save(&mut m, &mut buf, &DEF, &saved(k), &SlotOp::Keep).unwrap());
         assert_eq!(m.writes.len(), n);
         let (st2, l2) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
-        assert_eq!((st2.seq(), l2), (k as u32 + 1, Some(saved(k))));
+        assert_eq!((st2.seq(), l2), (u32::from(k) + 1, Some(saved(k))));
     }
     assert_eq!(m.writes.len(), created + 5, "one sector per save");
     assert!(
@@ -1033,7 +1033,7 @@ mod nref_store {
     fn spans(k: u8) -> Vec<Span> {
         (0..refwave::COLS)
             .map(|c| {
-                let y = ((c as i32 * (k as i32 + 1)) % 150 - 75) as i8;
+                let y = ((c as i32 * (i32::from(k) + 1)) % 150 - 75) as i8;
                 Span { top: y + 10, bottom: y }
             })
             .collect()

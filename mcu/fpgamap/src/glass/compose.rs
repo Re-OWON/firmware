@@ -93,7 +93,7 @@ pub struct Layers<'a> {
 pub const NO_REFS: [Option<&'static [u16; refwave::COLS]>; SLOTS] = [None; SLOTS];
 
 pub(crate) fn span_hit(s: &Span, trace_y: i32) -> bool {
-    s.bottom as i32 <= trace_y && trace_y <= s.top as i32
+    i32::from(s.bottom) <= trace_y && trace_y <= i32::from(s.top)
 }
 
 impl Layers<'_> {
@@ -276,7 +276,7 @@ mod tests {
             }
         }
         // the columns at both ends and the centre carry both trace colours (the compare above is not all-black)
-        let row = |y: i8| (CENTRE_ROW as i32 - y as i32) as usize;
+        let row = |y: i8| (CENTRE_ROW as i32 - i32::from(y)) as usize;
         for c in [0, 150, 299] {
             let x = PLOT_COL0 + c;
             assert_eq!(

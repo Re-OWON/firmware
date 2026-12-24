@@ -27,8 +27,10 @@ fn fft_unit_vectors() {
     assert!(files.len() >= 4, "fft vectors: {}", files.len());
     let mut n_same = 0;
     for path in files {
-        n_same += check_fft_vector(&format!("{path:?}"), &std::fs::read_to_string(&path).unwrap())
-            as usize;
+        n_same += usize::from(check_fft_vector(
+            &format!("{path:?}"),
+            &std::fs::read_to_string(&path).unwrap(),
+        ));
     }
     // at least one record of the current core must match exactly (only the last fftview vector so far, 8K). A 16K
     // device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (a unit script, mode fftview16, then its fftref mode with --vec
@@ -116,7 +118,8 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
 fn fft_unit_vector_16k_rows() {
     let codes: Vec<i8> = (0..16384)
         .map(|i| {
-            (60.0 * (2.0 * std::f64::consts::PI * 700.5 * i as f64 / 16384.0).sin()).round() as i8
+            (60.0 * (2.0 * std::f64::consts::PI * 700.5 * f64::from(i) / 16384.0).sin()).round()
+                as i8
         })
         .collect();
     assert_eq!(fft_ref::size_of(&codes), fpgamap::take::FftSize::K16);
@@ -181,7 +184,7 @@ fn spans_close(
         .iter()
         .zip(&o)
         .map(|(x, y)| (x.0 - y.0).abs().max((x.1 - y.1).abs()))
-        .fold((0, 0), |(n, m), d| (n + (d > 1) as usize, m.max(d)));
+        .fold((0, 0), |(n, m), d| (n + usize::from(d > 1), m.max(d)));
     let marker_ok = match (mh, mo) {
         (Some(a), Some(b)) => a == b || [&h, &o].iter().all(|s| (s[a].0 - s[b].0).abs() <= 1),
         (a, b) => a == b,
@@ -197,7 +200,7 @@ fn spans_close(
 fn pops_of(hex: &str) -> Vec<u16> {
     hex.as_bytes()
         .chunks(2)
-        .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap() as u16)
+        .map(|c| u16::from(u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap()))
         .collect()
 }
 
@@ -534,8 +537,9 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
                     .as_bytes()
                     .chunks(2)
                     .map(|h| {
-                        u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16).unwrap() as i8
-                            as i64
+                        i64::from(
+                            u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16).unwrap() as i8
+                        )
                     })
                     .collect()
             }
@@ -574,13 +578,14 @@ fn nums(b: &FeBlock) -> Nums {
 fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
     let g = blocks[0].group;
     let row = &blocks[0].row;
-    let code_v =
-        |b: &FeBlock, c: usize| VDIV_UV[b.chans[c].range as usize] as f64 / 1e6 / PX_PER_DIV as f64;
+    let code_v = |b: &FeBlock, c: usize| {
+        f64::from(VDIV_UV[b.chans[c].range as usize]) / 1e6 / f64::from(PX_PER_DIV)
+    };
     let ensure = |ok: bool, what: String| if ok { Ok(()) } else { Err(format!("{row}: {what}")) };
     match g {
         'a' => {
             for b in blocks {
-                let (n, pos) = (nums(b), b.chans[b.ch - 1].pos as f64);
+                let (n, pos) = (nums(b), f64::from(b.chans[b.ch - 1].pos));
                 ensure(
                     (n.mean - pos).abs() <= 3.0,
                     format!("ch{} mean {:.2} vs pos {pos} (<= 3)", b.ch, n.mean),
@@ -631,7 +636,7 @@ fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
             let (dc, ac, gnd) = (by("dc"), by("ac"), by("gnd"));
             let d = nums(dc).mean - nums(ac).mean;
             ensure((d - 25.0).abs() <= 3.0, format!("DC - AC = {d:.2} (25 +- 3)"))?;
-            let pos = gnd.chans[gnd.ch - 1].pos as i64;
+            let pos = i64::from(gnd.chans[gnd.ch - 1].pos);
             ensure(
                 gnd.min == pos && gnd.max == pos,
                 format!("GND min {} max {} pos {pos}", gnd.min, gnd.max),
@@ -656,7 +661,7 @@ fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
         }
         'e' => {
             for b in blocks {
-                let err = nums(b).mean - b.chans[0].pos as f64;
+                let err = nums(b).mean - f64::from(b.chans[0].pos);
                 ensure(err.abs() <= 3.0, format!("zero error {err:.2} (<= 3)"))?;
             }
         }
@@ -683,7 +688,7 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
             let screen = b.chans[c].pos.clamp(-POS_SPAN, POS_SPAN);
             let pos = if b.chans[c].invert { -screen } else { screen };
             let cut = (pos + POS_SPAN) * cal.dac_span(c, r) as i32 / (2 * POS_SPAN)
-                + cal.dac_lo[c][r] as i32;
+                + i32::from(cal.dac_lo[c][r]);
             fe.offset[c] = cut as i16 as u16;
         }
         let want_cut_off = fe_line(&fe);

@@ -183,7 +183,7 @@ impl Volume {
         let mut c = 0; // the present cluster of the present directory
         loop {
             if self.valid_cluster(c) {
-                if c as u32 == cluster {
+                if u32::from(c) == cluster {
                     return Ok(!self.locked(disk, c));
                 }
                 if steps == 0 {
@@ -209,7 +209,7 @@ impl Volume {
 
     /// Bytes from one FAT copy to the next.
     pub(crate) fn fat_stride(&self) -> u32 {
-        (self.root - self.fat) / self.fats as u32
+        (self.root - self.fat) / u32::from(self.fats)
     }
 
     /// Write `image` to the metadata sector `target` with an open record: strike, erase + program, last byte (the rule
@@ -223,7 +223,7 @@ impl Volume {
         image: &mut Sector,
     ) -> Result<(), D::Error> {
         let (strike, len, last, copies) =
-            if target == self.fat { (0, 3, 0, self.fats as u32) } else { (1, 11, 11, 1) };
+            if target == self.fat { (0, 3, 0, u32::from(self.fats)) } else { (1, 11, 11, 1) };
         // A strike that failed does not stop the write: the erase that follows is what counts.
         let _ = disk.program(target + strike, &STRIKE[..len]);
         for k in 1..copies {
@@ -242,7 +242,7 @@ impl Volume {
         target: u32,
         image: &Sector,
     ) -> Result<(), D::Error> {
-        let copies = if target == self.fat { self.fats as u32 } else { 1 };
+        let copies = if target == self.fat { u32::from(self.fats) } else { 1 };
         for k in 0..copies {
             disk.write_sector(target + k * self.fat_stride(), image)?;
         }

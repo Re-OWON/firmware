@@ -289,12 +289,12 @@ impl Acq {
     /// take_len (`sample_dom`: 2 samples per element for SINGLE and PEAK) capped at the depth; 0xFFFF saturates.
     pub fn roll_filled(&self, take_len: u16) -> u32 {
         let depth = self.depth.samples();
-        (self.sample_dom() * take_len as u32).min(depth)
+        (self.sample_dom() * u32::from(take_len)).min(depth)
     }
 
     /// Time one record takes to fill (ms, depth / sample rate; ~13.1 div x timebase with the deep-depth F5 rate rule).
     pub fn record_ms(&self) -> u64 {
-        self.depth.samples() as u64 * 1_000_000 / self.rate_milli_sps().max(1)
+        u64::from(self.depth.samples()) * 1_000_000 / self.rate_milli_sps().max(1)
     }
 
     /// READY deadline (ms) of a read-out take of this acquisition, from the take to the record's READY: the fixed
@@ -304,7 +304,7 @@ impl Acq {
     /// than the cap is 'no record' (a trigger event may never come; the cap bounds a save / read-out that cannot be
     /// cancelled).
     pub fn ready_deadline_ms(&self) -> u32 {
-        (READY_BASE_MS as u64 + self.record_ms()).min(READY_MAX_MS as u64) as u32
+        (u64::from(READY_BASE_MS) + self.record_ms()).min(u64::from(READY_MAX_MS)) as u32
     }
 
     pub fn tb_index(&self) -> usize {
@@ -431,7 +431,7 @@ impl Acq {
     fn centred_regs_at(&self, i: u8) -> AcqRegs {
         let n = self.depth.samples();
         let base = AcqRegs {
-            ch_enable: self.ch_on[0] as u16 | (self.ch_on[1] as u16) << 1,
+            ch_enable: u16::from(self.ch_on[0]) | u16::from(self.ch_on[1]) << 1,
             sample_div: RATE_DIV[i as usize],
             interleave: i == RATE_INTERLEAVE || self.depth.always_single(),
             samples: n,
@@ -494,7 +494,7 @@ impl AcqDerived {
 /// Sample rate per channel in mSa/s of the rate index `i` (`Acq::rate_milli_sps`).
 fn rate_milli_of(i: u8) -> u64 {
     let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
-    125_000_000_000 * per_clk / RATE_DIV[i as usize] as u64
+    125_000_000_000 * per_clk / u64::from(RATE_DIV[i as usize])
 }
 
 /// `Acq::split_bounds` of an N-sample record with `dom` samples per element.
@@ -591,7 +591,7 @@ impl AcqRegs {
         if !matches!(self.mode, AcqMode::HiRes) {
             return 0;
         }
-        (31 - (self.v3_sample_reload() + 1).leading_zeros()).min(HIRES_LOG2_MAX as u32) as u8
+        (31 - (self.v3_sample_reload() + 1).leading_zeros()).min(u32::from(HIRES_LOG2_MAX)) as u8
     }
 }
 
@@ -835,16 +835,16 @@ impl Trig {
         };
         let ch2 = self.source & 1 == 1;
         TrigRegs {
-            source: ch2 as u16,
-            slope: (self.slope == Slope::Falling) as u16,
+            source: u16::from(ch2),
+            slope: u16::from(self.slope == Slope::Falling),
             sweep: self.sweep as u16,
-            level_mode: self.relative as u16,
+            level_mode: u16::from(self.relative),
             hi: hi.clamp(-128, 127) as u16,
             lo: lo.clamp(-128, 127) as u16,
             time: time_clocks(q.time),
             holdoff: holdoff_clocks(q.holdoff),
             kind: q.kind as u16
-                | ((q.shorter && matches!(q.kind, TrigKind::Pulse | TrigKind::Slope)) as u16) << 3,
+                | u16::from(q.shorter && matches!(q.kind, TrigKind::Pulse | TrigKind::Slope)) << 3,
             serial: q.serial_word,
         }
     }
@@ -916,14 +916,14 @@ mod tests {
                     ch_enable: 3,
                     sample_div: 1,
                     interleave,
-                    samples: if depth == 0 { 65536 } else { depth as u32 },
+                    samples: if depth == 0 { 65536 } else { u32::from(depth) },
                     pre: 0,
                     post: 0,
                     mode: if peak { AcqMode::Peak } else { AcqMode::Sample },
                     seg_log2: 0,
                     lp: 0,
                 };
-                let words = if depth == 0 { 65536 } else { depth as u32 };
+                let words = if depth == 0 { 65536 } else { u32::from(depth) };
                 let holds = if peak {
                     SLOT_BYTES / 2
                 } else if interleave {
@@ -947,8 +947,8 @@ mod tests {
             let d = a.ready_deadline_ms();
             assert!((READY_BASE_MS..=READY_MAX_MS).contains(&d), "{a:?} {d}");
             assert_eq!(
-                d as u64,
-                (READY_BASE_MS as u64 + a.record_ms()).min(READY_MAX_MS as u64),
+                u64::from(d),
+                (u64::from(READY_BASE_MS) + a.record_ms()).min(u64::from(READY_MAX_MS)),
                 "{a:?}"
             );
             if a.tb_index() < ROLL_FROM_TB as usize {
@@ -1121,8 +1121,8 @@ mod tests {
             assert_eq!(fit_rate_index(4000, tb, true), ROW_ONE_CH[0][tb], "one ch tb {tb}");
         }
         for a in all_acq().filter(|a| a.depth == Depth::K32) {
-            let on_screen =
-                12 * tb_ns(a.tb_index()) as u128 * a.rate_milli_sps() as u128 / 1_000_000_000_000;
+            let on_screen = 12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.rate_milli_sps())
+                / 1_000_000_000_000;
             assert!(on_screen <= 30_000, "{a:?}: {on_screen}");
             assert!(a.rate_index() != RATE_INTERLEAVE || !(a.ch_on[0] && a.ch_on[1]), "{a:?}");
         }
@@ -1168,8 +1168,8 @@ mod tests {
             }
             let max_rate = if a.ch_on[0] && a.ch_on[1] { 125_000_000_000 } else { 250_000_000_000 };
             // samples/div = spd / 1e12 exactly; span = depth / samples per div
-            let spd = a.rate_milli_sps() as u128 * tb_ns(a.tb_index()) as u128;
-            let depth = a.depth.samples() as u128 * 1_000_000_000_000;
+            let spd = u128::from(a.rate_milli_sps()) * u128::from(tb_ns(a.tb_index()));
+            let depth = u128::from(a.depth.samples()) * 1_000_000_000_000;
             assert!(spd * 128 <= depth * 10, "{a:?}: span < 12.8 div");
             if a.rate_milli_sps() < max_rate {
                 assert!(depth <= spd * 16, "{a:?}: span > 16 div below the max rate");
@@ -1367,7 +1367,7 @@ mod tests {
         for (i, w) in TRIG_TIME_CLOCKS.iter().enumerate() {
             let m = trig_time_ns(i) / 10u64.pow((i as u32 + 1) / 3 + 1);
             assert!([1, 2, 5].contains(&m), "{i} {}", trig_time_ns(i));
-            assert_eq!(*w as u64, (trig_time_ns(i) + 4) / 8);
+            assert_eq!(u64::from(*w), (trig_time_ns(i) + 4) / 8);
         }
         assert_eq!(
             [
@@ -1473,7 +1473,7 @@ mod k3_tests {
     /// Reference reload of the divider stage: base_m1 = div == 0 ? 0 : div - 1; dual PEAK ->
     /// {base_m1, 1}, 33 bits.
     fn earlier_reload(div: u32, peak: bool, single: bool) -> u64 {
-        let base_m1 = if div == 0 { 0 } else { div as u64 - 1 };
+        let base_m1 = if div == 0 { 0 } else { u64::from(div) - 1 };
         if peak && !single { (base_m1 << 1) | 1 } else { base_m1 }
     }
 
@@ -1496,14 +1496,14 @@ mod k3_tests {
                     lp: 0,
                 };
                 assert_eq!(
-                    r.v3_sample_reload() as u64,
+                    u64::from(r.v3_sample_reload()),
                     earlier_reload(div, peak, single),
                     "div {div} peak {peak} single {single}"
                 );
             }
         }
         // every fw rate fits the 32-bit row (acq.rs: div <= 250e6)
-        assert!(RATE_DIV.iter().all(|&d| (2 * d.max(1) as u64 - 1) < 1 << 30));
+        assert!(RATE_DIV.iter().all(|&d| (2 * u64::from(d.max(1)) - 1) < 1 << 30));
     }
 }
 

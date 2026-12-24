@@ -58,10 +58,10 @@ impl LoopStat {
             return None;
         }
         // rank = ceil(count * p / 1000): the pass that must lie at or below the bound
-        let rank = ((self.count as u64 * per_mille as u64 + 999) / 1000).max(1);
+        let rank = ((u64::from(self.count) * u64::from(per_mille) + 999) / 1000).max(1);
         let mut seen = 0u64;
         for (i, &n) in self.bins.iter().enumerate() {
-            seen += n as u64;
+            seen += u64::from(n);
             if seen >= rank {
                 return EDGES_US.get(i).copied();
             }
@@ -103,7 +103,7 @@ impl StepStats {
         }
         let t = (tag as usize).min(STEP_TAGS - 1);
         self.step_n[t] = self.step_n[t].wrapping_add(1);
-        self.step_sum_us[t] = self.step_sum_us[t].saturating_add(us as u64);
+        self.step_sum_us[t] = self.step_sum_us[t].saturating_add(u64::from(us));
         self.step_us[t] = self.step_us[t].max(us);
     }
 
@@ -113,8 +113,8 @@ impl StepStats {
     pub fn mean_us(&self, tag: u8) -> u32 {
         let t = (tag as usize).min(STEP_TAGS - 1);
         self.step_sum_us[t]
-            .checked_div(self.step_n[t] as u64)
-            .map_or(0, |m| m.min(u32::MAX as u64) as u32)
+            .checked_div(u64::from(self.step_n[t]))
+            .map_or(0, |m| m.min(u64::from(u32::MAX)) as u32)
     }
 }
 

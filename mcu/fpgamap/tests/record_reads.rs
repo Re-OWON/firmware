@@ -71,7 +71,7 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
 }
 
 fn rows(codes: impl IntoIterator<Item = i8>) -> Vec<String> {
-    codes.into_iter().enumerate().map(|(k, c)| format!("{k},{:.2}", c as f64 * 0.04)).collect()
+    codes.into_iter().enumerate().map(|(k, c)| format!("{k},{:.2}", f64::from(c) * 0.04)).collect()
 }
 
 /// A code that differs between neighbours and between channels (`step` odd).

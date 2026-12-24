@@ -167,7 +167,7 @@ pub(crate) fn power_icons(f: &mut Frame, v: &PowerShown) {
     }
     outline(f, Area { x0: 296, x1: 313, y0: 5, y1: 14 }, WHITE);
     fill(f, 314, 7, 315, 12, WHITE);
-    let bars = v.battery_bars.min(4) as i32;
+    let bars = i32::from(v.battery_bars.min(4));
     let colour = if bars <= 1 { RED } else { GREEN };
     for b in 0..bars {
         fill(f, 298 + 4 * b, 7, 300 + 4 * b, 12, colour);
@@ -202,10 +202,10 @@ pub(crate) fn ink_cols(face: &face::PFont, s: &str) -> (i32, i32) {
     for ch in s.chars() {
         if let Some(g) = face.glyph(ch) {
             if g.w > 0 {
-                lo = lo.min(pen + g.dx as i32);
-                hi = hi.max(pen + g.dx as i32 + g.w as i32 - 1);
+                lo = lo.min(pen + i32::from(g.dx));
+                hi = hi.max(pen + i32::from(g.dx) + i32::from(g.w) - 1);
             }
-            pen += g.adv as i32;
+            pen += i32::from(g.adv);
         }
     }
     if lo > hi { (0, -1) } else { (lo, hi) }

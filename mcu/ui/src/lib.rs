@@ -479,9 +479,9 @@ pub fn code_rgb(code: Code, key_rgb: [u8; 3]) -> [u8; 3] {
 }
 
 pub fn rgb565_to_888(v: u16) -> [u8; 3] {
-    let r = (v >> 11) as u32;
-    let g = ((v >> 5) & 0x3F) as u32;
-    let b = (v & 0x1F) as u32;
+    let r = u32::from(v >> 11);
+    let g = u32::from((v >> 5) & 0x3F);
+    let b = u32::from(v & 0x1F);
     [(r * 255 / 31) as u8, (g * 255 / 63) as u8, (b * 255 / 31) as u8]
 }
 

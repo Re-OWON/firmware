@@ -835,7 +835,7 @@ fn dmm_nodes() {
     b.run(":DMM:RANG 1000V");
     let mut presses = 0;
     for _ in 0..100 {
-        presses += b.i.dmm.goal_step(&dcv).is_some() as u32;
+        presses += u32::from(b.i.dmm.goal_step(&dcv).is_some());
     }
     assert_eq!((presses, b.i.dmm.range_goal, b.i.dmm.note), (10, None, "Range not reached"));
     b.run(":DMM:RANG 200");
@@ -2013,7 +2013,7 @@ fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
         bits.extend([true; 5]);
     }
     (0..n)
-        .map(|i| (if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as i16 as u16)
+        .map(|i| i16::from(if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as u16)
         .collect()
 }
 
@@ -2191,8 +2191,13 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     }
     let rec: Vec<u16> = (0..32768u64)
         .map(|s| {
-            (if *bits.get((s * 9600 / RATE as u64) as usize).unwrap_or(&true) { 50i8 } else { -50 })
-                as i16 as u16
+            i16::from(
+                (if *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true) {
+                    50i8
+                } else {
+                    -50
+                }),
+            ) as u16
         })
         .collect();
     let on = DecodeItem::OnOff.put(DEFAULT, 1);

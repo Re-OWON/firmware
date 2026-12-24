@@ -170,7 +170,7 @@ fn peak_text(interval: &str, pairs: impl Iterator<Item = (i8, i8)>) -> std::stri
          Time interval\t\t  :,{interval}\r\n\r\nindex,CH1_Voltage(V)\r\n"
     );
     for (i, code) in pairs.flat_map(|(min, max)| [min, max]).enumerate() {
-        let tenths = code as i32 * 4;
+        let tenths = i32::from(code) * 4;
         let sign = if tenths < 0 { "-" } else { "" };
         want += &std::format!("{i},{sign}{}.{}0\r\n", tenths.abs() / 10, tenths.abs() % 10);
     }
@@ -375,7 +375,7 @@ fn course(i: usize, older: Older) -> Course {
     let (file, close) = (course.want.len().div_ceil(SECTOR as usize) as u32, 1);
     assert_eq!(
         course.lends,
-        1 + older.is_freed() as u32 + file + close,
+        1 + u32::from(older.is_freed()) + file + close,
         "{} {older:?}: lends",
         r.what
     );

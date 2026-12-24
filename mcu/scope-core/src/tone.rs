@@ -57,11 +57,11 @@ impl Cfg {
         }
         // whole periods and their length from the exact ratio (the rounded step would lose one at an exact fit); u64
         // only (records <= 2^16 samples at <= 25 MHz in uHz: n f < 2^62)
-        let cycles = (n as u64).checked_mul(f_uhz)? / rate_uhz;
+        let cycles = u64::from(n).checked_mul(f_uhz)? / rate_uhz;
         if cycles < MIN_CYCLES {
             return None;
         }
-        let len = (cycles * rate_uhz / f_uhz).min(n as u64) as u32;
+        let len = (cycles * rate_uhz / f_uhz).min(u64::from(n)) as u32;
         Some(Cfg { step: step as u32, len })
     }
 }
@@ -108,15 +108,15 @@ impl Acc {
             let (mut re, mut im) = (0i32, 0i32);
             let mut ph = self.phase;
             for &p in chunk {
-                let x = crate::meas_stream::code(p) as i32;
+                let x = i32::from(crate::meas_stream::code(p));
                 let j = (ph.wrapping_add(1 << 17) >> 18) as usize & (QN - 1);
                 re += x * cos_q(j);
                 im -= x * sin_q(j);
                 ph = ph.wrapping_add(step);
             }
             self.phase = ph;
-            self.re += re as i64;
-            self.im += im as i64;
+            self.re += i64::from(re);
+            self.im += i64::from(im);
         }
         self.n += pops.len() as u32;
     }
@@ -125,7 +125,7 @@ impl Acc {
     // Cold (once per lane and take; fw memory.x names it): kept out of the hot Levels::finish.
     #[inline(never)]
     pub fn finish(&self) -> Option<Bin> {
-        let len = self.cfg.len as i64;
+        let len = i64::from(self.cfg.len);
         // rounded to nearest (len >= 2 periods > 0)
         let norm = |v: i64| ((v + v.signum() * len / 2) / len) as i32;
         let step = core::num::NonZeroU32::new(self.cfg.step)?;
@@ -171,7 +171,7 @@ pub fn delay_ps(ch1: Option<Bin>, ch2: Option<Bin>, f_uhz: u64) -> Option<i64> {
     }
     // t = -mdeg / 360000 / f; ps = 1e12 t = -mdeg 1e12 / (360 f_mHz) (f in mHz: below 1e-7 relative error, i64 fits)
     let f_mhz = (f_uhz / 1000).max(1) as i64;
-    Some(-(mdeg as i64) * 1_000_000_000_000 / (360 * f_mhz))
+    Some(-i64::from(mdeg) * 1_000_000_000_000 / (360 * f_mhz))
 }
 
 #[cfg(test)]
@@ -197,7 +197,7 @@ mod tests {
                     * (2.0 * core::f64::consts::PI * f_hz * k as f64 / rate + phi_deg.to_radians())
                         .cos()
                     + dc;
-                (v.round() as i32 + nz).clamp(-128, 127) as i8 as u8 as u16
+                u16::from((v.round() as i32 + nz).clamp(-128, 127) as i8 as u8)
             })
             .collect()
     }
@@ -232,11 +232,11 @@ mod tests {
             let want_mdb = 20.0 * (a2 / a1).log10() * 1000.0;
             let g = gain_mdb(b1, b2, [1, 1]).unwrap();
             assert!(
-                (g as f64 - want_mdb).abs() <= 100.0,
+                (f64::from(g) - want_mdb).abs() <= 100.0,
                 "n {n} f {f}: gain {g} mdB, want {want_mdb:.0}"
             );
             let p = phase_mdeg(b1, b2).unwrap();
-            let mut err = (p as f64 - dphi * 1000.0).rem_euclid(360_000.0);
+            let mut err = (f64::from(p) - dphi * 1000.0).rem_euclid(360_000.0);
             if err > 180_000.0 {
                 err -= 360_000.0;
             }

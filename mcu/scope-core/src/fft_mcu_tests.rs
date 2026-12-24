@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 
 /// The take plan's order: per read the pops in chunks of 2048, then the compute steps.
 fn run(size: FftSize, win: Window, codes: &[i8]) -> Spectrum {
-    run_pops(size, win, &codes.iter().map(|&c| c as i16 as u16).collect::<Vec<_>>())
+    run_pops(size, win, &codes.iter().map(|&c| i16::from(c) as u16).collect::<Vec<_>>())
 }
 
 fn run_pops(size: FftSize, win: Window, pops: &[u16]) -> Spectrum {
@@ -77,11 +77,11 @@ fn check_columns_by(
     let want = fft_ref::fold(&bin_db(codes, win), 0, 0);
     for (c, (&g, &w)) in got.cols.iter().zip(&want).enumerate() {
         if w > above {
-            let d = g as f64 * DB_PER_CODE - w;
+            let d = f64::from(g) * DB_PER_CODE - w;
             assert!(
                 d.abs() <= tol(w),
                 "{size:?} {win:?} col {c}: got {:.2} want {w:.2}",
-                g as f64 * DB_PER_CODE
+                f64::from(g) * DB_PER_CODE
             );
         }
     }
@@ -95,8 +95,8 @@ fn pops_low_byte_only() {
     for size in [FftSize::K8, FftSize::K16] {
         let codes = sine(size.n() as usize, 100.0, &[(301.0, 1.0)]);
         let ext = run(size, Window::Hann, &codes);
-        let low: Vec<u16> = codes.iter().map(|&c| c as u8 as u16).collect();
-        let high: Vec<u16> = codes.iter().map(|&c| 0xAB00 | c as u8 as u16).collect();
+        let low: Vec<u16> = codes.iter().map(|&c| u16::from(c as u8)).collect();
+        let high: Vec<u16> = codes.iter().map(|&c| 0xAB00 | u16::from(c as u8)).collect();
         assert_eq!(run_pops(size, Window::Hann, &low), ext);
         assert_eq!(run_pops(size, Window::Hann, &high), ext);
     }
@@ -165,7 +165,7 @@ fn twiddle_q31_scale() {
         assert_eq!((w.c, w.sn), (q31(cos_q(t)), q31(sin_q(t))), "t {t}");
         let a = 2.0 * std::f64::consts::PI * t as f64 / QN as f64;
         for (got, want) in [(w.c, a.cos()), (w.sn, a.sin())] {
-            let err = (got as f64 - want * 2f64.powi(31)).abs();
+            let err = (f64::from(got) - want * 2f64.powi(31)).abs();
             assert!(err <= 32768.0 + 1.0, "t {t}: q31 {got} vs f64 {want} err {err}");
         }
     }
@@ -182,7 +182,7 @@ fn fused_row_equals_generic() {
                 x ^= x << 13;
                 x ^= x >> 17;
                 x ^= x << 5;
-                *v = ((x as i16) as i32) << FRAC;
+                *v = i32::from(x as i16) << FRAC;
             }
         }
         let mut h = g;
@@ -209,19 +209,19 @@ fn row_load_equals_per_element_shift() {
         let ks: [u8; GROUP] = core::array::from_fn(|_| (next() % (spread + 1)) as u8);
         let mut run = Run::view(FftSize::K8, Window::Rect, Fold::default(), false);
         run.col_k = ks;
-        run.kmax = ks.iter().copied().max().unwrap() as u32;
+        run.kmax = u32::from(ks.iter().copied().max().unwrap());
         run.align_columns();
-        assert_eq!(run.align_left, run.kmax - *ks.iter().min().unwrap() as u32 <= FRAC);
+        assert_eq!(run.align_left, run.kmax - u32::from(*ks.iter().min().unwrap()) <= FRAC);
         let b = (next() % GROUP as u64) as usize;
         let mut got = [[0i32; 2]; GROUP];
         run.row_load(&arena, &mut got, b);
         for m in 0..GROUP {
             let a = arena[GROUP * b + m];
-            let d = run.kmax - ks[m] as u32;
+            let d = run.kmax - u32::from(ks[m]);
             let want = if d <= FRAC {
-                [(a[0] as i32) << (FRAC - d), (a[1] as i32) << (FRAC - d)]
+                [i32::from(a[0]) << (FRAC - d), i32::from(a[1]) << (FRAC - d)]
             } else {
-                [shr(a[0] as i32, d - FRAC), shr(a[1] as i32, d - FRAC)]
+                [shr(i32::from(a[0]), d - FRAC), shr(i32::from(a[1]), d - FRAC)]
             };
             assert_eq!(got[m], want, "t {t} m {m} d {d}");
         }
@@ -284,7 +284,7 @@ fn flush_equals_full_log2() {
             1 => [-(1 << 29) - 1, -(1 << 29), 1 << 29, (1 << 29) + 1][(next() % 4) as usize],
             _ => (next() % (120 << 16)) as i64 - (90 << 16),
         };
-        let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) as i64 + base) };
+        let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
         let code = level(p).map_or(FLOOR_CODE, code_of);
         // the column before: around the new code (ties and one-code steps), far off, the floor, below the floor
         let before = match i % 7 {
@@ -299,7 +299,7 @@ fn flush_equals_full_log2() {
         run.cols[7] = before;
         run.flush(7, e, base.clamp(-(1 << 29), 1 << 29) as i32 + 512);
         assert_eq!(run.cols[7], want.cols[7], "e {e:#x} base {base} before {before}");
-        ended_early += (before >= code) as u32;
+        ended_early += u32::from(before >= code);
     }
     assert!(ended_early > 100_000);
     // the parts of a real pseudo-float = log2_q16's of the decoded power
@@ -347,11 +347,11 @@ fn post_per_bin_bins(
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
     let (start, log2_span) = run.fold.span(log2_b);
     let dc = dc_bins(run.win);
-    let log2_sum_w = log2_q16(run.sum_w.max(1) as u64) as i64;
+    let log2_sum_w = i64::from(log2_q16(run.sum_w.max(1) as u64));
     let k_fpga = if run.fpga { fpga_offset_q16() } else { 0 };
     run.fpga_offset = k_fpga as i32;
-    let base = ((2 * run.exp as i64 + off) << 16) - 2 * log2_sum_w + k_fpga;
-    let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) as i64 + base) };
+    let base = ((2 * i64::from(run.exp) + off) << 16) - 2 * log2_sum_w + k_fpga;
+    let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
     let (mut col, mut col_max) = (usize::MAX, 0u32);
     let (mut best_bin, mut best_p) = (0u16, 0u32); // the strongest bin outside the DC lobe; p = 0: none yet
     for &(bin, k) in bins {
@@ -406,8 +406,10 @@ fn post_equals_per_bin_post() {
                 } else {
                     50.0 * (2.0 * PI * tone_bin as f64 * i as f64 / n as f64).sin()
                 };
-                (((next() as i8) as f64 / 8.0 + offset + tone).round().clamp(-128.0, 127.0) as i8
-                    as i16) as u16
+                i16::from(
+                    (f64::from(next() as i8) / 8.0 + offset + tone).round().clamp(-128.0, 127.0)
+                        as i8,
+                ) as u16
             })
             .collect();
         let mut arena = Box::new([[0i16; 2]; M]);
@@ -436,13 +438,13 @@ fn pair_powers_old(z: [i32; 2], zm: [i32; 2], k: usize) -> (u64, u64) {
     let ([zr, zi], [mr, mi]) = (z, zm);
     let (er, ei, or, oi) = (zr + mr, zi - mi, zi + mi, mr - zr);
     let (c, s) = (cos_q(2 * k), sin_q(2 * k));
-    let p = |a: i32, b: i32| a as i64 * b as i64;
+    let p = |a: i32, b: i32| i64::from(a) * i64::from(b);
     let (tr, ti) = (p(or, c) + p(oi, s), p(oi, c) - p(or, s));
-    let (er, ei) = ((er as i64) << 15, (ei as i64) << 15);
+    let (er, ei) = (i64::from(er) << 15, i64::from(ei) << 15);
     let power = |xr: i64, xi: i64| {
         let (xr, xi) = (shr64(xr, 15).unsigned_abs(), shr64(xi, 15).unsigned_abs());
         let (xr, xi) = (xr as u32, xi as u32);
-        xr as u64 * xr as u64 + xi as u64 * xi as u64
+        u64::from(xr) * u64::from(xr) + u64::from(xi) * u64::from(xi)
     };
     (power(er + tr, ei + ti), power(er - tr, ei - ti))
 }
@@ -499,7 +501,7 @@ fn pair_pf_within_lsbs_of_exact() {
 #[test]
 fn rect_window_words_equal_samples() {
     let mut x: Vec<i16> = (i16::MIN..=i16::MAX).chain([-256, 255, 1, -1, 300]).collect();
-    let want: Vec<i16> = x.iter().map(|&v| ((v as i32) << 7) as i16).collect();
+    let want: Vec<i16> = x.iter().map(|&v| (i32::from(v) << 7) as i16).collect();
     assert_eq!(apply_window_rect(&mut x), 32768 * want.len() as i64);
     assert_eq!(x, want);
 }
@@ -605,7 +607,7 @@ fn sin_table_exact() {
 fn log2_accuracy() {
     for p in [1u64, 2, 3, 1000, 65535, 1 << 40, 123456789012] {
         let want = (p as f64).log2() * 65536.0;
-        assert!((log2_q16(p) as f64 - want).abs() <= 2.0, "p {p}");
+        assert!((f64::from(log2_q16(p)) - want).abs() <= 2.0, "p {p}");
     }
 }
 
@@ -622,11 +624,11 @@ fn sine_on_bin() {
             let s = check_columns_by(size, win, &codes, -60.0, floor_tol);
             assert_eq!(s.peak_bin, 1000, "{size:?} {win:?}");
             let floor =
-                s.cols.iter().map(|&c| c as f64 * DB_PER_CODE).sum::<f64>() / COLUMNS as f64;
+                s.cols.iter().map(|&c| f64::from(c) * DB_PER_CODE).sum::<f64>() / COLUMNS as f64;
             assert!(floor <= -73.5, "{size:?} {win:?} floor {floor:.2}");
             let want = bin_db(&codes, win)[1000];
             assert!(
-                (s.peak_code as f64 * DB_PER_CODE - want).abs() <= 0.05,
+                (f64::from(s.peak_code) * DB_PER_CODE - want).abs() <= 0.05,
                 "{size:?} {win:?} peak"
             );
         }
@@ -658,7 +660,7 @@ fn full_scale() {
         check_columns(size, Window::Hann, &square, -60.0, 0.2);
         let dc = vec![-128i8; n];
         let s = check_columns(size, Window::Hann, &dc, -60.0, 0.05);
-        assert!((s.cols[0] as f64 * DB_PER_CODE - 6.02).abs() < 0.05);
+        assert!((f64::from(s.cols[0]) * DB_PER_CODE - 6.02).abs() < 0.05);
         // the coherent maximum: constant -128 with Rect = pass 1 column sum 2^28, bin power 2^62;
         // host tests run with overflow checks, so an overflow here is a panic
         check_columns(size, Window::Rect, &dc, -60.0, 0.05);
@@ -676,7 +678,8 @@ fn gnd_floor() {
             let codes = noise(n, 7, 1);
             let got = run(size, win, &codes);
             let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
-            let g = got.cols.iter().map(|&c| c as f64 * DB_PER_CODE).sum::<f64>() / COLUMNS as f64;
+            let g =
+                got.cols.iter().map(|&c| f64::from(c) * DB_PER_CODE).sum::<f64>() / COLUMNS as f64;
             let w = want.iter().sum::<f64>() / COLUMNS as f64;
             assert!(g - w <= 3.0 && g - w >= -1.0, "{size:?} {win:?}: floor {g:.2} vs f64 {w:.2}");
         }
@@ -708,7 +711,7 @@ fn ramp_floor_exact() {
         let got = run(FftSize::K8, win, &codes);
         let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
         let d: Vec<f64> =
-            (0..COLUMNS).map(|c| got.cols[c] as f64 * DB_PER_CODE - want[c]).collect();
+            (0..COLUMNS).map(|c| f64::from(got.cols[c]) * DB_PER_CODE - want[c]).collect();
         let mean = d.iter().sum::<f64>() / d.len() as f64;
         let max = d.iter().fold(0f64, |m, v| m.max(v.abs()));
         assert!(mean.abs() <= 0.03 && max <= lim, "{win:?}: mean {mean:.3} max {max:.3}");
@@ -749,10 +752,11 @@ fn pf_enc_point_equals_pf_enc() {
             3 => top + 1,
             _ => (r >> 8) as i64 % (2 * top),
         };
-        (if r & 64 != 0 { -v } else { v }).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+        (if r & 64 != 0 { -v } else { v }).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
     };
-    let power =
-        |z: [i32; 2]| (z[0] as i64 * z[0] as i64) as u64 + (z[1] as i64 * z[1] as i64) as u64;
+    let power = |z: [i32; 2]| {
+        (i64::from(z[0]) * i64::from(z[0])) as u64 + (i64::from(z[1]) * i64::from(z[1])) as u64
+    };
     for _ in 0..400_000 {
         let z = [part(next(), (next() % 32) as u32), part(next(), (next() % 32) as u32)];
         assert_eq!(pf_enc_point(z), pf_enc(power(z)), "point {z:?}");
@@ -787,7 +791,7 @@ fn small_tone_floor() {
             let got = run(size, win, &codes);
             let want = fft_ref::fold(&bin_db(&codes, win), 0, 0);
             let d: Vec<f64> =
-                (20..COLUMNS).map(|c| got.cols[c] as f64 * DB_PER_CODE - want[c]).collect();
+                (20..COLUMNS).map(|c| f64::from(got.cols[c]) * DB_PER_CODE - want[c]).collect();
             let mean = d.iter().sum::<f64>() / d.len() as f64;
             let max = d.iter().cloned().fold(f64::MIN, f64::max);
             assert!(
@@ -812,7 +816,7 @@ fn dif4_matches_dft() {
     let dft = |k: usize| -> (f64, f64) {
         x.iter().enumerate().fold((0.0, 0.0), |(re, im), (n, &v)| {
             let a = -2.0 * PI * (k * n) as f64 / N as f64;
-            (re + 32.0 * v as i16 as f64 * a.cos(), im + 32.0 * v as i16 as f64 * a.sin())
+            (re + 32.0 * f64::from(v as i16) * a.cos(), im + 32.0 * f64::from(v as i16) * a.sin())
         })
     };
     for r in [1u8] {
@@ -827,8 +831,8 @@ fn dif4_matches_dft() {
             for (m, v) in y.iter().enumerate() {
                 let a = -2.0 * PI * (m * r as usize) as f64 / N as f64
                     - 2.0 * PI * (m * k) as f64 / MM as f64;
-                re += v[0] as f64 * a.cos() - v[1] as f64 * a.sin();
-                im += v[0] as f64 * a.sin() + v[1] as f64 * a.cos();
+                re += f64::from(v[0]) * a.cos() - f64::from(v[1]) * a.sin();
+                im += f64::from(v[0]) * a.sin() + f64::from(v[1]) * a.cos();
             }
             let (wr, wi) = dft(4 * k + r as usize);
             assert!((re - wr).abs() < 1e-6 && (im - wi).abs() < 1e-6, "r {r} k {k}");
@@ -837,7 +841,7 @@ fn dif4_matches_dft() {
 }
 
 fn pops_of(codes: &[i8]) -> Vec<u16> {
-    codes.iter().map(|&c| c as u8 as u16).collect()
+    codes.iter().map(|&c| u16::from(c as u8)).collect()
 }
 
 /// Fold (the FPGA fold formula): zoomed / shifted views incl. the start clamp (start past
@@ -879,10 +883,10 @@ fn fold_columns_and_peak() {
             {
                 let fold = Fold { start, zoom };
                 let got = run_view(size, win, fold, false, &pops_of(&codes));
-                let want = fft_ref::fold(&db, start as usize, zoom as u32);
+                let want = fft_ref::fold(&db, start as usize, u32::from(zoom));
                 for (c, (&g, &w)) in got.cols.iter().zip(&want).enumerate() {
                     if w > -60.0 {
-                        let d = g as f64 * DB_PER_CODE - w;
+                        let d = f64::from(g) * DB_PER_CODE - w;
                         assert!(
                             d.abs() <= floor_tol(w),
                             "{size:?} {win:?} {fold:?} col {c}: {d:.2}"
@@ -996,13 +1000,13 @@ fn fpga_units_offset() {
         let n = size.n() as usize;
         let codes = sine(n, 100.0, &[(301.0, 1.0), (2000.25, 0.01)]);
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
-            let k = crate::fft::ZERO_DBFS_CODE as f64;
+            let k = f64::from(crate::fft::ZERO_DBFS_CODE);
             let db = run_view(size, win, Fold::default(), false, &pops_of(&codes));
             let fp = run_view(size, win, Fold::default(), true, &pops_of(&codes));
             for (c, (&d, &f)) in db.cols.iter().zip(&fp.cols).enumerate() {
                 if d > FLOOR_CODE {
                     assert!(
-                        (f as f64 - d as f64 - k).abs() <= 1.0,
+                        (f64::from(f) - f64::from(d) - k).abs() <= 1.0,
                         "{size:?} {win:?} col {c}: {} vs {k}",
                         f - d
                     );
@@ -1036,8 +1040,8 @@ fn zero_dbfs_code_is_the_peak_dbfs_offset() {
         let codes = sine(size.n() as usize, 100.0, &[(301.0, 1.0)]);
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
             let r = run_whole(size, win, Fold::default(), &pops_of(&codes));
-            let off = r.fpga_offset as f64 / 1024.0;
-            let zero = crate::fft::ZERO_DBFS_CODE as f64;
+            let off = f64::from(r.fpga_offset) / 1024.0;
+            let zero = f64::from(crate::fft::ZERO_DBFS_CODE);
             assert!(
                 (off - zero).abs() <= 0.5,
                 "{size:?} {win:?}: offset {off} vs zero_dbfs_code {zero}"
@@ -1066,7 +1070,7 @@ fn linear_row_is_the_dbfs_amplitude() {
                     (Fold { start: 0, zoom: 1 }, Mode::Average, 5),
                 ] {
                     let r = run_whole(size, win, fold, &pops);
-                    let x_db = r.peak_dbfs().1 as f64 * DB_PER_CODE;
+                    let x_db = f64::from(r.peak_dbfs().1) * DB_PER_CODE;
                     let mut t = Trace::new();
                     for _ in 0..runs {
                         t.update(r.cols(), mode, 2);
@@ -1079,7 +1083,7 @@ fn linear_row_is_the_dbfs_amplitude() {
                         }
                     }
                     let want = 199.0 * 10f64.powf(x_db / 20.0);
-                    let got = rows[c] as f64 + 100.0;
+                    let got = f64::from(rows[c]) + 100.0;
                     assert!(
                         (got - want).abs() <= 2.0,
                         "{size:?} {win:?} amp {amp} zoom {}: {x_db:.2} dBFS row {got} vs {want:.1}",
@@ -1126,11 +1130,11 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
             );
             for w in &seen[1..] {
                 assert!(
-                    (w.2 as i32 - seen[0].2 as i32).abs() <= 1,
+                    (i32::from(w.2) - i32::from(seen[0].2)).abs() <= 1,
                     "{size:?} amp {amp}: row {seen:?}"
                 );
                 assert!(
-                    (w.3 as i32 - seen[0].3 as i32).abs() <= 1,
+                    (i32::from(w.3) - i32::from(seen[0].3)).abs() <= 1,
                     "{size:?} amp {amp}: label {seen:?}"
                 );
                 assert!(
@@ -1160,10 +1164,10 @@ fn full_scale_tone_is_inside_the_default_view() {
         t.update(r.cols(), crate::fft::Mode::Normal, 0);
         let code = (0..COLUMNS).map(|c| t.code(c)).max().unwrap();
         assert!(
-            (code - crate::fft::ZERO_DBFS_CODE as i32).abs() <= 2,
+            (code - i32::from(crate::fft::ZERO_DBFS_CODE)).abs() <= 2,
             "premise: 0 dBFS, code {code}"
         );
-        let unclamped = ((code - f.ref_code as i32) * f.gain as i32) >> 16;
+        let unclamped = ((code - i32::from(f.ref_code)) * f.gain as i32) >> 16;
         assert!(
             (0..=99).contains(&unclamped),
             "{win:?}: a 0 dBFS tone is at row {unclamped}, drawn at {}",
@@ -1181,7 +1185,7 @@ fn flattop_i32_matches_i64() {
             let j = n * (QN / n_len);
             let mut acc = 0i64;
             for (k, &a) in FLATTOP_Q16.iter().enumerate() {
-                let t = a * cos_q(k * j) as i64;
+                let t = a * i64::from(cos_q(k * j));
                 acc += if k % 2 == 0 { t } else { -t };
             }
             assert_eq!(
@@ -1307,15 +1311,15 @@ fn pass2_pair_per_bin(
                     let ([zr, zi], [mr, mi]) = (*z, zm);
                     let (er, ei, or, oi) = (zr + mr, zi - mi, zi + mi, mr - zr);
                     let (c, s) = (cos_q(2 * k), sin_q(2 * k));
-                    let p = |a: i32, b: i32| a as i64 * b as i64;
-                    let xr = shr64(((er as i64) << 15) + p(or, c) + p(oi, s), 15).unsigned_abs();
-                    let xi = shr64(((ei as i64) << 15) + p(oi, c) - p(or, s), 15).unsigned_abs();
+                    let p = |a: i32, b: i32| i64::from(a) * i64::from(b);
+                    let xr = shr64((i64::from(er) << 15) + p(or, c) + p(oi, s), 15).unsigned_abs();
+                    let xi = shr64((i64::from(ei) << 15) + p(oi, c) - p(or, s), 15).unsigned_abs();
                     let (xr, xi) = (xr as u32, xi as u32);
-                    xr as u64 * xr as u64 + xi as u64 * xi as u64
+                    u64::from(xr) * u64::from(xr) + u64::from(xi) * u64::from(xi)
                 }
                 false => {
                     let (zr, zi) = (z[0].unsigned_abs(), z[1].unsigned_abs());
-                    zr as u64 * zr as u64 + zi as u64 * zi as u64
+                    u64::from(zr) * u64::from(zr) + u64::from(zi) * u64::from(zi)
                 }
             };
             slot_put(&mut arena[GROUP * row + m], pf_enc(p));
@@ -1384,7 +1388,7 @@ fn rotate_packed_equals_plain() {
             vec![[edge, edge], [-edge, edge], [edge, -edge], [-edge, -edge], [0, 0], [1, -1]];
         ys.extend((0..8).map(|_| [(next() as i16) % edge, (next() as i16) % edge]));
         for y in ys {
-            let (yr, yi) = (y[0] as i32, y[1] as i32);
+            let (yr, yi) = (i32::from(y[0]), i32::from(y[1]));
             let want = [shr(yr * c + yi * s, 15) as i16, shr(yi * c - yr * s, 15) as i16];
             assert_eq!(rotate(y, c, s), want, "j {j} y {y:?}");
         }
@@ -1399,8 +1403,8 @@ fn dif4_add_per_sample(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: 
         let n = first + i;
         let (q, m) = (n / m_len, n % m_len);
         let w = weight(win, n, 4 * m_len);
-        sum_w += w as i64;
-        let s = shr(w * code(v) as i32, 10) as i16;
+        sum_w += i64::from(w);
+        let s = shr(w * i32::from(code(v)), 10) as i16;
         match (q * r as usize) % 4 {
             0 => y[m][0] += s,
             1 => y[m][1] -= s,
@@ -1416,7 +1420,7 @@ fn dif4_add_per_sample(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: 
 #[test]
 fn dif4_add_segments_equal_per_sample() {
     let mut next = rng(0x0123_4567_89ab_cdef);
-    let pops: Vec<u16> = (0..4 * M).map(|_| next() as u8 as u16).collect();
+    let pops: Vec<u16> = (0..4 * M).map(|_| u16::from(next() as u8)).collect();
     for win in WINDOWS {
         for r in [1u8] {
             let (mut new, mut old) = (vec![[0i16; 2]; M], vec![[0i16; 2]; M]);
@@ -1454,10 +1458,10 @@ fn fold2_add_equals_per_sample() {
             }
             for (n, &v) in pops.iter().enumerate() {
                 let w = weight(win, n, 4 * M);
-                sw_old += w as i64;
-                let t = shr(w * code(v) as i32, 8);
+                sw_old += i64::from(w);
+                let t = shr(w * i32::from(code(v)), 8);
                 let z = &mut old[n % (2 * M)];
-                *z = if n < 2 * M { t } else { *z as i32 + t } as i16;
+                *z = if n < 2 * M { t } else { i32::from(*z) + t } as i16;
             }
             assert!(new == old && sw_new == sw_old, "{win:?} signal {si}");
         }
@@ -1480,7 +1484,7 @@ fn pre_twiddles_equal_cos_sin() {
     }
     for m in 0..M {
         assert_eq!(
-            (SIN_Q[QUARTER - m] as i32, SIN_Q[m] as i32),
+            (i32::from(SIN_Q[QUARTER - m]), i32::from(SIN_Q[m])),
             (cos_q(m), sin_q(m)),
             "read 1 m {m}"
         );
@@ -1493,11 +1497,11 @@ fn apply_window_old(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     let mut sum = 0i64;
     for n in 0..=n_len / 2 {
         let wn = w(n);
-        x[n] = shr(wn * x[n] as i32, 8) as i16;
-        sum += wn as i64;
+        x[n] = shr(wn * i32::from(x[n]), 8) as i16;
+        sum += i64::from(wn);
         if n != 0 && n != n_len / 2 {
-            x[n_len - n] = shr(wn * x[n_len - n] as i32, 8) as i16;
-            sum += wn as i64;
+            x[n_len - n] = shr(wn * i32::from(x[n_len - n]), 8) as i16;
+            sum += i64::from(wn);
         }
     }
     sum
@@ -1511,7 +1515,7 @@ fn apply_window_equals_old() {
     for win in WINDOWS {
         for log2_n in 2..=14 {
             let n_len = 1usize << log2_n;
-            let mut new: Vec<i16> = (0..n_len).map(|_| next() as i8 as i16).collect();
+            let mut new: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
             let mut old = new.clone();
             let (sn, so) = (
                 apply_window(&mut new, |n| weight(win, n, n_len)),
@@ -1521,7 +1525,7 @@ fn apply_window_equals_old() {
             // the per-window forms of `pre` (FlatTop: flattop_weights_equal_weight), on any i16 too
             for any in [false, true] {
                 let mut new: Vec<i16> = (0..n_len)
-                    .map(|_| if any { next() as i16 } else { next() as i8 as i16 })
+                    .map(|_| if any { next() as i16 } else { i16::from(next() as i8) })
                     .collect();
                 let mut old = new.clone();
                 let sn = match win {
@@ -1556,7 +1560,7 @@ fn flattop_weights_equal_weight() {
                 n0 += l;
             }
         }
-        let mut new: Vec<i16> = (0..n_len).map(|_| next() as i8 as i16).collect();
+        let mut new: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
         let mut old = new.clone();
         let (sn, so) = (
             apply_window_flattop(&mut new),
@@ -1580,7 +1584,7 @@ fn load_8k_flat_equals_per_sample() {
         first += len;
     }
     for (n, &v) in pops.iter().enumerate() {
-        assert_eq!(arena[n / 2][n % 2], code(v) as i16, "n {n}");
+        assert_eq!(arena[n / 2][n % 2], i16::from(code(v)), "n {n}");
     }
 }
 
@@ -1607,7 +1611,7 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
         ];
         for win in WINDOWS {
             for (si, codes) in signals.iter().enumerate() {
-                let pops: Vec<u16> = codes.iter().map(|&c| c as i16 as u16).collect();
+                let pops: Vec<u16> = codes.iter().map(|&c| i16::from(c) as u16).collect();
                 let fold = Fold::default();
                 let mut arena = Box::new([[0i16; 2]; M]);
                 // the odd cases recorded the FPGA-unit codes of the per-window offset
@@ -1655,18 +1659,18 @@ pub(crate) fn assert_s2(key: &str, got: &Spectrum, want: &str, visible: i16) -> 
     assert_eq!(k, key, "vector key");
     let v: Vec<i32> = v.split_whitespace().map(|t| t.parse().unwrap()).collect();
     assert_eq!(v.len(), 2 + COLUMNS, "{key}: vector length");
-    assert_eq!(got.peak_bin as i32, v[0], "{key}: peak bin");
-    let d_peak = (got.peak_code as i32 - v[1]).abs();
+    assert_eq!(i32::from(got.peak_bin), v[0], "{key}: peak bin");
+    let d_peak = (i32::from(got.peak_code) - v[1]).abs();
     assert!(d_peak <= S2_CODES, "{key}: peak code {d_peak} off (S2: {S2_CODES})");
     let (mut d_col, mut d_below) = (0, 0);
     for (c, (&g, &w)) in got.cols.iter().zip(&v[2..]).enumerate() {
-        let d = (g as i32 - w).abs();
-        if w >= visible as i32 {
+        let d = (i32::from(g) - w).abs();
+        if w >= i32::from(visible) {
             assert!(d <= S2_CODES, "{key}: column {c} {d} codes off: {g} vs {w} (S2: {S2_CODES})");
             d_col = d_col.max(d);
         } else {
             assert!(
-                (g as i32) < visible as i32 + S2_CODES,
+                i32::from(g) < i32::from(visible) + S2_CODES,
                 "{key}: column {c} rose into view: {g} vs {w}"
             );
             d_below = d_below.max(d);
@@ -1712,13 +1716,13 @@ pub(crate) fn assert_s2_f64(
         (2 + COLUMNS, COLUMNS),
         "{key}: vector / reference length"
     );
-    assert_eq!(got.peak_bin as i32, v[0], "{key}: peak bin");
-    let d_peak = (got.peak_code as i32 - v[1]).abs();
+    assert_eq!(i32::from(got.peak_bin), v[0], "{key}: peak bin");
+    let d_peak = (i32::from(got.peak_code) - v[1]).abs();
     assert!(d_peak <= S2_CODES, "{key}: peak code {d_peak} off (S2: {S2_CODES})");
     let visible = (visible_db / DB_PER_CODE).floor() as i32 + offset;
     let mut d_col = 0;
     for (c, ((&g, &o), &f)) in got.cols.iter().zip(&v[2..]).zip(f64_cols).enumerate() {
-        let (g, f_code) = (g as i32, (f / DB_PER_CODE).round() as i32 + offset);
+        let (g, f_code) = (i32::from(g), (f / DB_PER_CODE).round() as i32 + offset);
         if f >= visible_db {
             let d = (g - f_code).abs();
             let tol = s2_f64_tol(f).max((o - f_code).abs());

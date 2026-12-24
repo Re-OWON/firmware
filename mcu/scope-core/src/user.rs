@@ -231,7 +231,7 @@ pub fn serial_value(values: &[u8; SETTINGS]) -> u32 {
     } else {
         &[S::TriggerDataHi, S::TriggerDataMid, S::TriggerDataLo]
     };
-    digits.iter().fold(0, |n, &s| n << 4 | (values[s as usize] & 15) as u32) & 0x1FFF_FFFF
+    digits.iter().fold(0, |n, &s| n << 4 | u32::from(values[s as usize] & 15)) & 0x1FFF_FFFF
 }
 
 /// HOR "Length" option of 32K / 64K (the options below).
@@ -576,7 +576,7 @@ impl UserSettings {
     /// Set Show (0..=3; Off keeps the panel choice for the next On).
     pub fn set_show(&mut self, v: u8) {
         let v = v.min(3);
-        self.set(Setting::MeasureOn, (v != 0) as u8);
+        self.set(Setting::MeasureOn, u8::from(v != 0));
         if v != 0 {
             self.panel_bits = (self.panel_bits & !PANEL_MASK) | (v - 1);
         }
@@ -886,7 +886,7 @@ impl UserSettings {
     /// chose them; the Setup is then derived from these values again (`put_choices`).
     pub fn set_trigger(&mut self, trig_source: u8, slope: Slope, sweep: Sweep, trig_ac: bool) {
         self.set(Setting::TriggerSource, trig_source & 1);
-        self.set(Setting::TriggerSlope, (slope == Slope::Falling) as u8);
+        self.set(Setting::TriggerSlope, u8::from(slope == Slope::Falling));
         self.set(
             Setting::TriggerMode,
             match sweep {
@@ -895,7 +895,7 @@ impl UserSettings {
                 Sweep::Single => 2,
             },
         );
-        self.set(Setting::TriggerCoupling, trig_ac as u8);
+        self.set(Setting::TriggerCoupling, u8::from(trig_ac));
     }
 }
 

@@ -299,9 +299,9 @@ pub trait Bus {
     }
     /// A read row as a number: the value bits, sign-extended from `width` when the row is signed.
     fn read_signed(&mut self, row: ReadRow) -> i32 {
-        let value = (self.read_row(row) & row.mask()) as i32;
+        let value = i32::from(self.read_row(row) & row.mask());
         if row.signed {
-            let shift = 32 - row.width as u32;
+            let shift = 32 - u32::from(row.width);
             (value << shift) >> shift
         } else {
             value
@@ -345,14 +345,14 @@ pub trait Bus {
     /// A two-row value: low row, then high row (the order of every multi-row value); masked to its width. The two reads
     /// see one value because the block holds it: the stats rows change only at the `CMD_STATS_SNAP` strobe.
     fn read32(&mut self, row: Read32) -> u32 {
-        let low = self.read_raw(row.lo) as u32;
-        ((self.read_raw(row.hi) as u32) << 16 | low) & low_bits(row.width)
+        let low = u32::from(self.read_raw(row.lo));
+        (u32::from(self.read_raw(row.hi)) << 16 | low) & low_bits(row.width)
     }
     /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width.
     fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
         let mut value = 0u64;
         for (k, reg) in row.rows.into_iter().enumerate() {
-            value |= (self.read_raw(reg) as u64) << (16 * k);
+            value |= u64::from(self.read_raw(reg)) << (16 * k);
         }
         value & row.mask()
     }

@@ -149,7 +149,7 @@ mod tests {
                         PANEL.contains(x as i32, y as i32) || f.get(x, y) == Code::KEY,
                         "pixel {x},{y} outside the panel"
                     );
-                    ink += (f.get(x, y) == palette::RED) as u32;
+                    ink += u32::from(f.get(x, y) == palette::RED);
                 }
             }
             assert!(ink > 100, "title + border drawn");

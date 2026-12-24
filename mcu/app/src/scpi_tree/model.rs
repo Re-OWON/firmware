@@ -667,7 +667,7 @@ impl<'v> Remote<'v> {
 
     /// V/div at the probe tip in uV of `setup`'s channel `c` (the header reports the shown Setup, not the user's).
     pub(super) fn tip_vdiv_uv_of(&self, setup: &Setup, c: usize) -> u64 {
-        vdiv_uv(setup.ch[c & 1].range) as u64 * self.probe(c)
+        u64::from(vdiv_uv(setup.ch[c & 1].range)) * self.probe(c)
     }
 
     pub(super) fn menu_query(
@@ -692,7 +692,7 @@ impl<'v> Remote<'v> {
         let v = if flag {
             // a two-word ON / OFF vocabulary: a boolean parameter, the index = whether the word order puts ON second
             let on = call.params.boolean()?;
-            (on == (vocab[1] == "ON")) as u8
+            u8::from(on == (vocab[1] == "ON"))
         } else {
             call.params.choice(vocab)? as u8
         };

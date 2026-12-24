@@ -40,12 +40,15 @@ mod tests {
         let ofs = crate::phase::scan_offsets(&cal, &scan);
         let r = crate::phase::SCAN_RANGE as usize;
         for c in 0..2 {
-            let (lo, hi) = (cal.dac_lo[c][r] as i32, cal.dac_hi[c][r] as i32);
+            let (lo, hi) = (i32::from(cal.dac_lo[c][r]), i32::from(cal.dac_hi[c][r]));
             assert_eq!(ofs.span[c], hi - lo);
             assert_eq!(ofs.dac[c], front_end(&cal, &scan.ch).offset[c]);
-            assert_eq!(ofs.dac[c] as i32, lo + (hi - lo) / 2);
+            assert_eq!(i32::from(ofs.dac[c]), lo + (hi - lo) / 2);
             assert_eq!(ofs.trimmed(c, 0), ofs.dac[c]);
-            assert_eq!(ofs.trimmed(c, 2 * POS_SPAN * 1000) as i32, ofs.dac[c] as i32 + hi - lo);
+            assert_eq!(
+                i32::from(ofs.trimmed(c, 2 * POS_SPAN * 1000)),
+                i32::from(ofs.dac[c]) + hi - lo
+            );
         }
     }
 }

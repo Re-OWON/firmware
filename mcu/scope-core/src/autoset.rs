@@ -107,7 +107,7 @@ impl Autoset {
         let mut n = *s;
         let mut again = false;
         // V/div of channel `c`'s range when `m` was taken
-        let old_vdiv = |c: usize| vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)) as u64;
+        let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
         for c in 0..2 {
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
             let range = s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX);
@@ -122,19 +122,21 @@ impl Autoset {
             }
             let vdiv = old_vdiv(c);
             // The range also keeps the offset on screen (else small AC on a large DC oscillates).
-            let mean_uv =
-                (cm.level.mean_milli_code as i64).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
-            let vpp_uv = cm.level.p2p as u64 * vdiv / PX_PER_DIV as u64;
+            let mean_uv = i64::from(cm.level.mean_milli_code).unsigned_abs() * vdiv
+                / PX_PER_DIV as u64
+                / 1000;
+            let vpp_uv = u64::from(cm.level.p2p) * vdiv / PX_PER_DIV as u64;
             // A flat channel at GND keeps its range (noise only); a flat one with an offset zooms in to the offset's
             // range (a small ripple on a rail shows up there and is fitted next pass).
-            let at_gnd = (cm.level.mean_milli_code as i64).abs() < 2 * FLAT_CODES as i64 * 1000;
+            let at_gnd =
+                i64::from(cm.level.mean_milli_code).abs() < 2 * i64::from(FLAT_CODES) * 1000;
             let new_range = if cm.level.flat() && at_gnd && fits(0, mean_uv, range) {
                 range
             } else {
                 fit_range(vpp_uv, mean_uv)
             };
             n.ch[c].range = new_range;
-            n.ch[c].pos = centre_pos(cm.level.mean_milli_code, vdiv, vdiv_uv(new_range) as u64);
+            n.ch[c].pos = centre_pos(cm.level.mean_milli_code, vdiv, u64::from(vdiv_uv(new_range)));
             again |= new_range != range;
         }
         // Trigger source: a channel with edges (a period) first, then the taller signal in divisions at the new ranges;
@@ -143,7 +145,7 @@ impl Autoset {
             m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
                 (
                     cm.period_ps.is_some(),
-                    cm.level.p2p as u64 * old_vdiv(c) / vdiv_uv(n.ch[c].range) as u64,
+                    u64::from(cm.level.p2p) * old_vdiv(c) / u64::from(vdiv_uv(n.ch[c].range)),
                 )
             })
         };
@@ -164,10 +166,11 @@ impl Autoset {
         n.h_pos_ps = 0;
         // Level = the source's mean, relative to its (new) GND marker: mean px at the new range = -pos (centred).
         n.trig_level_px = match m[src] {
-            Some(cm) if s.ch[src].on => {
-                mean_px(cm.level.mean_milli_code, old_vdiv(src), vdiv_uv(n.ch[src].range) as u64)
-                    as i32
-            }
+            Some(cm) if s.ch[src].on => mean_px(
+                cm.level.mean_milli_code,
+                old_vdiv(src),
+                u64::from(vdiv_uv(n.ch[src].range)),
+            ) as i32,
             _ => 0,
         };
         // Timebase from the source's period (only once its range is final: a clipped/re-ranged pass measures again).
@@ -204,7 +207,7 @@ pub const OFFSET_ROOM_DIV: u64 = (POS_SPAN / PX_PER_DIV) as u64 + 4;
 /// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at most TARGET_DIV
 /// divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the position, still on screen).
 pub fn fits(vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
-    let vdiv = vdiv_uv(r) as u64;
+    let vdiv = u64::from(vdiv_uv(r));
     vpp_uv <= TARGET_DIV * vdiv && mean_uv + vpp_uv / 2 <= OFFSET_ROOM_DIV * vdiv
 }
 
@@ -215,14 +218,14 @@ pub fn fit_range(vpp_uv: u64, mean_uv: u64) -> u8 {
 
 /// A mean of `mean_milli_code` (measured at `vdiv_old`) in screen px at `vdiv_new`, truncated.
 fn mean_px(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i64 {
-    mean_milli_code as i64 * vdiv_old as i64 / vdiv_new as i64 / 1000
+    i64::from(mean_milli_code) * vdiv_old as i64 / vdiv_new as i64 / 1000
 }
 
 /// Position (px of the GND marker) that puts a mean of `mean_milli_code` (measured at `vdiv_old`) at screen centre at
 /// `vdiv_new`, clamped to the position span.
 pub fn centre_pos(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i32 {
     let px = mean_px(mean_milli_code, vdiv_old, vdiv_new);
-    (-px).clamp(-(POS_SPAN as i64), POS_SPAN as i64) as i32
+    (-px).clamp(-i64::from(POS_SPAN), i64::from(POS_SPAN)) as i32
 }
 
 /// Records a pass waits for after applying its Setup (the first may still hold the old setup, the second runs with
@@ -239,7 +242,7 @@ pub const AUTO_TIMEOUT_MS: u64 = 550;
 /// Time (ms) a pass waits after applying `s` before it reads the measure results.
 pub fn settle_ms(s: &Setup) -> u32 {
     let record_ms = s.acq().record_ms();
-    (SETTLE_RECORDS * record_ms.max(SETTLE_UPDATE_MS) + SETTLE_UPDATE_MS).min(u32::MAX as u64)
+    (SETTLE_RECORDS * record_ms.max(SETTLE_UPDATE_MS) + SETTLE_UPDATE_MS).min(u64::from(u32::MAX))
         as u32
 }
 
@@ -277,7 +280,7 @@ const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;
 /// Fastest timebase whose 12 divisions hold at least MIN_PERIODS periods of `period_ps`.
 pub fn fit_tb(period_ps: u64) -> u8 {
     (0..TIMEBASES)
-        .find(|&tb| crate::window::DIVS as u64 * tb_ns(tb) * 1000 >= MIN_PERIODS * period_ps)
+        .find(|&tb| u64::from(crate::window::DIVS) * tb_ns(tb) * 1000 >= MIN_PERIODS * period_ps)
         .unwrap_or(TIMEBASES - 1) as u8
 }
 
@@ -299,9 +302,9 @@ mod tests {
     /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure levels saturate at the
     /// rails measured on the device +119 / -120).
     fn adc_view(s: &Setup, dc_uv: i64, vpp_uv: i64, period_ps: u64) -> ChMeas {
-        let vdiv = VDIV_UV[s.ch[0].range as usize] as i64;
-        let pos = s.ch[0].pos as i64;
-        let raw = |uv: i64| (uv * PX_PER_DIV as i64 / vdiv + pos).clamp(-120, 119);
+        let vdiv = i64::from(VDIV_UV[s.ch[0].range as usize]);
+        let pos = i64::from(s.ch[0].pos);
+        let raw = |uv: i64| (uv * i64::from(PX_PER_DIV) / vdiv + pos).clamp(-120, 119);
         let (top, base) = (raw(dc_uv + vpp_uv / 2), raw(dc_uv - vpp_uv / 2));
         let mean_raw = (top + base) / 2;
         ChMeas {
@@ -311,7 +314,7 @@ mod tests {
                 base: base as i8,
                 mean_milli_code: ((mean_raw - pos) * 1000) as i32,
             },
-            period_ps: (top - base >= FLAT_CODES as i64).then_some(period_ps),
+            period_ps: (top - base >= i64::from(FLAT_CODES)).then_some(period_ps),
             hidden: false,
         }
     }
@@ -396,7 +399,7 @@ mod tests {
         slow.tb = TB_NO_EDGE_MAX;
         let rec = slow.acq().record_ms();
         assert!(rec > SETTLE_UPDATE_MS);
-        assert_eq!(settle_ms(&slow) as u64, 3 * rec + SETTLE_UPDATE_MS);
+        assert_eq!(u64::from(settle_ms(&slow)), 3 * rec + SETTLE_UPDATE_MS);
         // a pass reads only after a forced record of the new setup can have come (flat input)
         assert_eq!(fresh_ms(&s), 400 + AUTO_TIMEOUT_MS as u32);
         assert!(fresh_ms(&s) > 537 + 8, "past 2^26 + 2^20 clocks at 125 MHz");
@@ -589,12 +592,14 @@ mod tests {
     /// window, none below 16 codes).
     fn sine_meas(s: &Setup, ch: usize, f_hz: f64, vpp_uv: f64) -> ChMeas {
         use crate::meas_stream::{Levels, Levels2, Timing};
-        let amp = vpp_uv / 2.0 * PX_PER_DIV as f64 / VDIV_UV[s.ch[ch].range as usize] as f64;
+        let amp =
+            vpp_uv / 2.0 * f64::from(PX_PER_DIV) / f64::from(VDIV_UV[s.ch[ch].range as usize]);
         let step = f_hz * 1000.0 / s.acq().rate_milli_sps() as f64;
         let code = |n: u32| {
-            (amp * (core::f64::consts::TAU * (step * n as f64 + 0.05)).sin() + s.ch[ch].pos as f64)
-                .round()
-                .clamp(-120.0, 119.0)
+            (amp * (core::f64::consts::TAU * (step * f64::from(n) + 0.05)).sin()
+                + f64::from(s.ch[ch].pos))
+            .round()
+            .clamp(-120.0, 119.0)
         };
         let pops: std::vec::Vec<u16> =
             (0..s.depth.samples()).map(|n| code(n) as i16 as u16).collect();
@@ -607,12 +612,12 @@ mod tests {
             t.finish()
         });
         let events = if 2.0 * amp >= 16.0 {
-            ((1u32 << 23) as f64 / 125e6 * f_hz).max(1.0) as u32
+            (f64::from(1u32 << 23) / 125e6 * f_hz).max(1.0) as u32
         } else {
             0
         };
         let stats =
-            crate::measure::StatsRaw { events, ticks: (events as f64 * 125e6 / f_hz) as u32 };
+            crate::measure::StatsRaw { events, ticks: (f64::from(events) * 125e6 / f_hz) as u32 };
         ch_meas(&crate::measure::Update::of(Some(l), t, None, stats).unwrap(), s, ch)
     }
 

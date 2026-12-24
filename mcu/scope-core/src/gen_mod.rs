@@ -475,7 +475,7 @@ mod tests {
     #[test]
     fn burst_min_clocks_matches_cycles() {
         for f in [1_000_000u64, 10_000_000_000, 30_000_000_000_000] {
-            let want = (DAC_HZ as u128 * 1_000_000 * 3).div_ceil(f as u128) as u64;
+            let want = (u128::from(DAC_HZ) * 1_000_000 * 3).div_ceil(u128::from(f)) as u64;
             let got = burst_min_clocks(3, f);
             assert!(got > want && got <= want + want / 50_000 + 3, "f={f} {got} {want}");
         }
@@ -533,12 +533,13 @@ mod tests {
             assert!(mid.abs_diff(want) <= 1, "{mid} {want}");
             let end = mod_step(&c, &g, &m, 999, 0).phase;
             assert!(
-                (f_of(end) - f2 as f64 * 1e6).abs() < 0.002 * (f1 as f64 - f2 as f64).abs() * 1e6
+                (f_of(end) - f64::from(f2) * 1e6).abs()
+                    < 0.002 * (f1 as f64 - f64::from(f2)).abs() * 1e6
             );
             let mut prev = mod_step(&c, &g, &m, 0, 0).phase;
             for t in 1..1000 {
                 let p = mod_step(&c, &g, &m, t, 0).phase;
-                assert!(if f2 as u64 > f1 { p >= prev } else { p <= prev }, "t={t}");
+                assert!(if u64::from(f2) > f1 { p >= prev } else { p <= prev }, "t={t}");
                 prev = p;
             }
             // the sweep repeats
@@ -572,7 +573,7 @@ mod tests {
             let mut prev = mod_step(&c, &g, &m, 0, 0).phase;
             for t in 0..10_000u32 {
                 let p = mod_step(&c, &g, &m, t, 0).phase;
-                assert!(if f2 as u64 > f1 { p >= prev } else { p <= prev }, "{f1}->{f2} t={t}");
+                assert!(if u64::from(f2) > f1 { p >= prev } else { p <= prev }, "{f1}->{f2} t={t}");
                 prev = p;
                 let want =
                     f1 as f64 * 1e6 * (f64::from(f2) / f1 as f64).powf(f64::from(t) / 10_000.0);

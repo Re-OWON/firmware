@@ -86,7 +86,7 @@ fn avg_word(w: u32) -> (i16, i16) {
 }
 
 fn avg_pack(top: i16, bottom: i16) -> u32 {
-    ((top as u16 as u32) << 16) | bottom as u16 as u32
+    (u32::from(top as u16) << 16) | u32::from(bottom as u16)
 }
 
 /// Generations view of a word: high half = the newer generation's span, low half = the older one's.
@@ -96,7 +96,7 @@ fn gens_word(w: u32) -> (Span, Span) {
 }
 
 fn gens_pack(newer: Span, older: Span) -> u32 {
-    ((newer.port_word() as u32) << 16) | older.port_word() as u32
+    (u32::from(newer.port_word()) << 16) | u32::from(older.port_word())
 }
 
 /// The word every column starts with after a reset (in the view of `mode`).
@@ -119,13 +119,13 @@ pub fn union(a: Span, b: Span) -> Span {
 /// One Average step in 1/64 row: avg + round((new - avg) / 16) (round half up; monotone in both, so a column's top
 /// average never falls below its bottom average).
 fn avg_step(avg: i16, new_row: i8) -> i16 {
-    let d = ((new_row as i32) << AVG_UNIT_SHIFT) - avg as i32;
-    (avg as i32 + ((d + (1 << (AVG_WEIGHT_SHIFT - 1))) >> AVG_WEIGHT_SHIFT)) as i16
+    let d = (i32::from(new_row) << AVG_UNIT_SHIFT) - i32::from(avg);
+    (i32::from(avg) + ((d + (1 << (AVG_WEIGHT_SHIFT - 1))) >> AVG_WEIGHT_SHIFT)) as i16
 }
 
 /// The displayed row of an Average value (round half up).
 fn avg_row(avg: i16) -> i8 {
-    ((avg as i32 + (1 << (AVG_UNIT_SHIFT - 1))) >> AVG_UNIT_SHIFT) as i8
+    ((i32::from(avg) + (1 << (AVG_UNIT_SHIFT - 1))) >> AVG_UNIT_SHIFT) as i8
 }
 
 /// The Trend range of "no statistics yet" (lo > hi).
@@ -604,7 +604,7 @@ impl Hold {
         let fail =
             lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
         self.mask_tested = self.mask_tested.wrapping_add(1);
-        self.mask_failed = self.mask_failed.wrapping_add(fail as u32);
+        self.mask_failed = self.mask_failed.wrapping_add(u32::from(fail));
         if fail && self.stop & STOP_ON_FAIL != 0 {
             self.stop |= STOP_WANTED;
         }
@@ -658,9 +658,9 @@ pub fn trend_row(v: i32, lo: i32, hi: i32) -> i8 {
     if hi <= lo {
         return 0;
     }
-    let (v, span) = ((v.clamp(lo, hi) as i64) - lo as i64, hi as i64 - lo as i64);
-    let rows = (TREND_ROW_HIGH - TREND_ROW_LOW) as i64;
-    (TREND_ROW_LOW as i64 + (v * rows + span / 2) / span) as i8
+    let (v, span) = (i64::from(v.clamp(lo, hi)) - i64::from(lo), i64::from(hi) - i64::from(lo));
+    let rows = i64::from(TREND_ROW_HIGH - TREND_ROW_LOW);
+    (i64::from(TREND_ROW_LOW) + (v * rows + span / 2) / span) as i8
 }
 
 /// The displayed span of a word in the view of `mode` (not Normal).
@@ -698,7 +698,7 @@ fn widen(words: &mut [u32; SPAN_COLS]) {
         let band = if u.is_empty() {
             EMPTY
         } else {
-            let grow = |row: i8, by: i32| (row as i32 + by).clamp(Y_BOTTOM, Y_TOP) as i8;
+            let grow = |row: i8, by: i32| (i32::from(row) + by).clamp(Y_BOTTOM, Y_TOP) as i8;
             Span { top: grow(u.top, MASK_ROWS), bottom: grow(u.bottom, -MASK_ROWS) }
         };
         words[c] = gens_pack(band, EMPTY);
@@ -725,7 +725,10 @@ fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_CO
                 if s.is_empty() {
                     avg_pack(AVG_EMPTY.0, AVG_EMPTY.1)
                 } else if top < bottom {
-                    avg_pack((s.top as i16) << AVG_UNIT_SHIFT, (s.bottom as i16) << AVG_UNIT_SHIFT)
+                    avg_pack(
+                        i16::from(s.top) << AVG_UNIT_SHIFT,
+                        i16::from(s.bottom) << AVG_UNIT_SHIFT,
+                    )
                 } else {
                     avg_pack(avg_step(top, s.top), avg_step(bottom, s.bottom))
                 }
@@ -758,14 +761,14 @@ pub fn setup_key(s: &crate::start::Setup) -> u32 {
     impl Hasher for Fnv {
         fn write(&mut self, bytes: &[u8]) {
             for &b in bytes {
-                self.word(b as u32);
+                self.word(u32::from(b));
             }
         }
         fn write_u8(&mut self, i: u8) {
-            self.word(i as u32);
+            self.word(u32::from(i));
         }
         fn write_u16(&mut self, i: u16) {
-            self.word(i as u32);
+            self.word(u32::from(i));
         }
         fn write_u32(&mut self, i: u32) {
             self.word(i);
@@ -779,7 +782,7 @@ pub fn setup_key(s: &crate::start::Setup) -> u32 {
             self.word(i as u32);
         }
         fn finish(&self) -> u64 {
-            self.0 as u64
+            u64::from(self.0)
         }
     }
     let mut h = Fnv(0x811C_9DC5);
@@ -803,5 +806,5 @@ pub fn trend_scaled(kind: usize, raw: i64) -> i32 {
         14 => raw / 1000,
         _ => raw,
     };
-    v.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }

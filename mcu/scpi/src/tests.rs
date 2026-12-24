@@ -788,7 +788,7 @@ fn dec_ratio_and_order_exact() {
         };
         let base = d.exp.min(o.exp);
         let val = |v: Dec| -> i128 {
-            let m = v.mant as i128 * 10i128.pow((v.exp - base) as u32);
+            let m = i128::from(v.mant) * 10i128.pow((v.exp - base) as u32);
             if v.neg { -m } else { m }
         };
         assert_eq!(d.cmp_value(o), val(d).cmp(&val(o)), "{d:?} vs {o:?}");

@@ -496,7 +496,7 @@ mod tests {
         let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { 0xFFFF });
         assert_eq!((r, ms), (Reloaded::Dead, RETURN_MS), "bus idle word = not ready");
         // flickering ready (never STABLE in a row) = Dead, still bounded
-        let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { (t % 10 != 0) as u16 });
+        let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { u16::from(t % 10 != 0) });
         assert_eq!((r, ms), (Reloaded::Dead, RETURN_MS));
         // a late return just inside the bound loads
         let (r, ms, _) =

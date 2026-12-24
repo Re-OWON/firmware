@@ -59,7 +59,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     write!(
         w,
         "\",\"HOFFSET\":{}}},",
-        div_round(setup.h_pos_ps.saturating_mul(PX_PER_DIV as i64), tb_ns_now * 1000)
+        div_round(setup.h_pos_ps.saturating_mul(i64::from(PX_PER_DIV)), tb_ns_now * 1000)
     )?;
     write!(
         w,

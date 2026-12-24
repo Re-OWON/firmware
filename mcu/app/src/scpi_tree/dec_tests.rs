@@ -156,7 +156,7 @@ fn old_positive(v: f64) -> Result<f64, Error> {
 
 fn old_integer(v: f64) -> Result<i64, Error> {
     let r = if v < 0.0 { v - 0.5 } else { v + 0.5 };
-    if !(r > i32::MIN as f64 - 1.0 && r < i32::MAX as f64 + 1.0) {
+    if !(r > f64::from(i32::MIN) - 1.0 && r < f64::from(i32::MAX) + 1.0) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
     Ok(i64::from(r as i32))
@@ -237,7 +237,7 @@ fn setters() -> Vec<Setter> {
                 Ok(old_nearest(
                     v,
                     (RANGE_MIN as usize..=RANGE_MAX as usize)
-                        .map(|r| (r, vdiv_uv(r as u8) as f64 * p as f64 * 1e-6)),
+                        .map(|r| (r, f64::from(vdiv_uv(r as u8)) * p as f64 * 1e-6)),
                 ) as i64)
             },
             new: |d, p| {
@@ -256,7 +256,8 @@ fn setters() -> Vec<Setter> {
             units: None,
             variants: vec![0],
             old: |v, _| {
-                Ok(old_round_f(v * PX_PER_DIV as f64).clamp(-POS_SPAN as i64, POS_SPAN as i64))
+                Ok(old_round_f(v * f64::from(PX_PER_DIV))
+                    .clamp(i64::from(-POS_SPAN), i64::from(POS_SPAN)))
             },
             new: |d, _| Ok(d.ratio(PX_PER_DIV as u64, 0, 1, POS_SPAN as u64)),
             grid: Grid::Counts { k: 2, range: 400 }, // 0.01 div steps: px midpoints are 0.02 div
@@ -288,7 +289,7 @@ fn setters() -> Vec<Setter> {
             units: Some(&["V"]),
             variants: tip,
             old: |v, uv| {
-                Ok(old_round_f((v * 1e6 * PX_PER_DIV as f64 / uv as f64).clamp(-1e6, 1e6)))
+                Ok(old_round_f((v * 1e6 * f64::from(PX_PER_DIV) / uv as f64).clamp(-1e6, 1e6)))
             },
             new: |d, uv| Ok(d.ratio(PX_PER_DIV as u64, 6, uv, 1_000_000)),
             grid: Grid::Counts { k: 7, range: 2_000_000 }, // 0.1 uV
@@ -482,7 +483,7 @@ fn grid(s: &Setter, rng: &mut Rng) -> Vec<String> {
     for _ in 0..3000 {
         let r = rng.next();
         let digits = 1 + (r % 19) as u32;
-        let m = (rng.next() % 10u64.pow(digits)) as i128;
+        let m = i128::from(rng.next() % 10u64.pow(digits));
         let exp = k - digits as i32 + 1 + ((r >> 20) % 12) as i32;
         out.push(text(if r >> 40 & 1 == 1 { -m } else { m }, exp, (r >> 32) as u32 % 2));
     }

@@ -12,10 +12,14 @@ impl crate::WriteRegs for AcqRegs {
     fn write<B: Bus>(&self, bus: &mut B) {
         bus.set(regs::CH_ENABLE, self.ch_enable);
         regs::SAMPLE_RELOAD.write(bus, self.v3_sample_reload());
-        bus.set(regs::INTERLEAVE, self.interleave as u16);
+        bus.set(regs::INTERLEAVE, u16::from(self.interleave));
         bus.set(
             regs::PEAK,
-            regs::peak::pack(self.mode.is_peak() as u16, self.hires_log2() as u16, self.lp as u16),
+            regs::peak::pack(
+                u16::from(self.mode.is_peak()),
+                u16::from(self.hires_log2()),
+                u16::from(self.lp),
+            ),
         ); // [0] peak, [4:1] hires_log2, [7:5] acq_lp
         bus.set(regs::SEQUENCE, u16::from(self.seg_log2 > 0));
         bus.set(regs::RING_LOG2, u16::from(self.ring_log2()));
@@ -35,9 +39,9 @@ impl crate::WriteRegs for TrigRegs {
     /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
     fn write<B: Bus>(&self, bus: &mut B) {
         let serial = (regs::trig_type::TYPE.get(self.kind)
-            == crate::serial_rows::TRIG_TYPE_SERIAL as u16)
-            .then(|| crate::serial_rows::trigger_rows(self.serial.opts(), self.serial.value()));
-        let source = serial.map_or(self.source, |r| r.source_ch2 as u16);
+            == u16::from(crate::serial_rows::TRIG_TYPE_SERIAL))
+        .then(|| crate::serial_rows::trigger_rows(self.serial.opts(), self.serial.value()));
+        let source = serial.map_or(self.source, |r| u16::from(r.source_ch2));
         let ch = usize::from(source == 1);
         bus.set(regs::TRIG_HI_CH[ch], self.hi);
         bus.set(regs::TRIG_LO_CH[ch], self.lo);
@@ -48,7 +52,7 @@ impl crate::WriteRegs for TrigRegs {
         }
         bus.set(regs::TRIG_LEVEL_MODE, self.level_mode);
         bus.set(regs::TRIG_SOURCE, source);
-        bus.set(regs::TRIG_SLOPE, serial.map_or(self.slope, |r| !r.rising as u16));
+        bus.set(regs::TRIG_SLOPE, serial.map_or(self.slope, |r| u16::from(!r.rising)));
         bus.set(regs::TRIG_SWEEP, self.sweep);
         regs::TRIG_TIME.write(bus, serial.map_or(self.time, |r| r.period));
         regs::TRIG_HOLDOFF.write(bus, self.holdoff);
@@ -111,8 +115,9 @@ mod tests {
                     "{a:?}"
                 );
                 assert_eq!(crate::window::Fmt::of(&a), crate::window::Fmt::Single, "{a:?}");
-                let on_screen = 12 * tb_ns(a.tb_index()) as u128 * a.rate_milli_sps() as u128
-                    / 1_000_000_000_000;
+                let on_screen =
+                    12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.rate_milli_sps())
+                        / 1_000_000_000_000;
                 assert!(on_screen <= 60_000, "{a:?}: {on_screen}");
                 most = most.max(on_screen);
             }
@@ -164,8 +169,8 @@ mod tests {
                             Depth::K64 => true,
                         };
                         assert_eq!(a.deep(), want, "{a:?} {r:?}");
-                        deep_seen += want as u32;
-                        k32_single += (depth == Depth::K32 && r.interleave) as u32;
+                        deep_seen += u32::from(want);
+                        k32_single += u32::from(depth == Depth::K32 && r.interleave);
                     }
                 }
             }
@@ -253,7 +258,7 @@ mod tests {
                 for k in 0..=4u8 {
                     assert_eq!(
                         word(Acq { lp: k, ..base }),
-                        word(base) | (k as u16) << 5,
+                        word(base) | u16::from(k) << 5,
                         "tb {tb} {mode:?} k {k}"
                     );
                 }
@@ -273,7 +278,7 @@ mod tests {
                     let a =
                         Acq { tb, depth: Depth::K4, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
                     let r = a.regs();
-                    let interval = r.v3_sample_reload() as u64 + 1;
+                    let interval = u64::from(r.v3_sample_reload()) + 1;
                     let k = r.hires_log2();
                     assert!(1u64 << k <= interval, "{a:?}: 2^{k} > {interval}");
                     assert!(
@@ -288,11 +293,12 @@ mod tests {
                     } else {
                         0
                     }] = true;
-                    nonzero += (k > 0) as u32;
+                    nonzero += u32::from(k > 0);
                     let mut bus = RegFile::default();
                     r.write(&mut bus);
                     assert!(
-                        bus.writes().contains(&(0x23, r.mode.is_peak() as u16 | (k as u16) << 1)),
+                        bus.writes()
+                            .contains(&(0x23, u16::from(r.mode.is_peak()) | u16::from(k) << 1)),
                         "{a:?}: {:?}",
                         bus.writes()
                     );
@@ -559,8 +565,8 @@ mod tests {
             let w = |a: u8| bus.writes().iter().rev().find(|x| x.0 == a).map(|x| x.1).unwrap_or(0);
             let s = TrigSettings::from_rows(
                 w(0x3F),
-                (w(0x3A) as u32) << 16 | w(0x39) as u32,
-                (w(0x3C) as u32) << 16 | w(0x3B) as u32,
+                u32::from(w(0x3A)) << 16 | u32::from(w(0x39)),
+                u32::from(w(0x3C)) << 16 | u32::from(w(0x3B)),
                 w(0x31),
                 w(0x32),
                 [w(0x35), w(0x37)],

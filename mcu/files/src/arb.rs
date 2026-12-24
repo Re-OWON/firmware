@@ -46,7 +46,7 @@ impl Dec {
             m *= 10;
             e -= 1;
         }
-        Dec { m, e: e.clamp(i16::MIN as i32, i16::MAX as i32) as i16, neg }
+        Dec { m, e: e.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16, neg }
     }
 
     /// Signed order.

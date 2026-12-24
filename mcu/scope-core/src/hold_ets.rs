@@ -82,7 +82,7 @@ const RUN_READ: u8 = 1;
 const RUN_FED: u8 = 2;
 
 fn bin_word(mean: i16, stamp: u16) -> u32 {
-    ((mean as u16 as u32) << 16) | stamp as u32
+    (u32::from(mean as u16) << 16) | u32::from(stamp)
 }
 
 fn bin_mean(w: u32) -> i16 {
@@ -196,7 +196,7 @@ impl Hold {
     }
 
     fn ets_bins(&self) -> usize {
-        SPAN_COLS / bin_cols(self.ets.ratio as u16)
+        SPAN_COLS / bin_cols(u16::from(self.ets.ratio))
     }
 
     /// Source samples `x` (the INTERP take, trig_align) drawn `skip` outputs late into the bins of `lane`; the samples
@@ -213,7 +213,7 @@ impl Hold {
         let (stamp, w) = (self.ets.stamp, bin_cols(ratio));
         let words = self.ets_words(lane);
         for (s, &v) in x.iter().enumerate().skip(from) {
-            let c = (s as i32 - 3) * ratio as i32 - skip as i32;
+            let c = (s as i32 - 3) * i32::from(ratio) - i32::from(skip);
             if !(0..SPAN_COLS as i32).contains(&c) {
                 continue;
             }
@@ -244,7 +244,7 @@ impl Hold {
     /// the 1/4 lower bound then failed for good once the total passed 160 records, `lockloss_starved_class_keeps_lock`).
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_locked(&self, lane: usize) -> bool {
-        let ratio = self.ets.ratio as u32;
+        let ratio = u32::from(self.ets.ratio);
         let mut gap = 0;
         for b in 0..self.ets_bins() {
             gap = if self.ets_filled(lane, b) { 0 } else { gap + 1 };
@@ -255,12 +255,12 @@ impl Hold {
         if ratio == 0 {
             return false;
         }
-        let total: u32 = self.ets.hist.iter().map(|&h| h as u32).sum();
+        let total: u32 = self.ets.hist.iter().map(|&h| u32::from(h)).sum();
         (0..ETS_HIST).all(|h| {
             // residues r with r * ETS_HIST / ratio == h (an entry of no residue stays 0)
             let share =
                 (0..ratio).filter(|r| (r * ETS_HIST as u32 / ratio) as usize == h).count() as u32;
-            self.ets.hist[h] as u32 * ratio <= 4 * total * share + 2 * ratio
+            u32::from(self.ets.hist[h]) * ratio <= 4 * total * share + 2 * ratio
         })
     }
 
@@ -283,7 +283,7 @@ impl Hold {
         }
         let Some((run, phase)) = trig else {
             let r = core::mem::take(&mut self.ets.run);
-            if r & RUN_READ == 0 || !self.ets_lane_ok(lane) || ratio != self.ets.ratio as u16 {
+            if r & RUN_READ == 0 || !self.ets_lane_ok(lane) || ratio != u16::from(self.ets.ratio) {
                 return false;
             }
             if r & RUN_FED != 0 {
@@ -295,7 +295,8 @@ impl Hold {
         if !run.eligible || ratio < ETS_MIN_RATIO || x.len() < 8 || !self.ets_lane_ok(lane) {
             return false;
         }
-        if run.key != self.key || ratio != self.ets.ratio as u16 || lane as u8 != self.ets.lane {
+        if run.key != self.key || ratio != u16::from(self.ets.ratio) || lane as u8 != self.ets.lane
+        {
             (self.key, self.ets.ratio, self.ets.lane) = (run.key, ratio as u8, lane as u8);
             self.ets_clear(EtsState::Fill);
         }
@@ -348,9 +349,9 @@ impl Hold {
     /// the bin centres (the first and last column extrapolated from the two outer centres).
     pub fn ets_points(&self, lane: usize, mut f: impl FnMut(i8)) {
         let words = if lane == 0 { &self.lane0 } else { &self.lane1 };
-        let w = bin_cols(self.ets.ratio as u16);
+        let w = bin_cols(u16::from(self.ets.ratio));
         let n = SPAN_COLS / w;
-        let mean = |b: usize| bin_mean(words[b]) as i32;
+        let mean = |b: usize| i32::from(bin_mean(words[b]));
         let before = |b: usize| (0..b).rev().find(|&p| self.ets_filled(lane, p));
         let after = |b: usize| (b + 1..n).find(|&q| self.ets_filled(lane, q));
         // the straight line through filled bins p != q, at bin b (1/64 code)
@@ -455,13 +456,13 @@ mod tests {
             feed(&mut h, &x, ratio, skip);
             let w = if ratio > ETS_WIDE_RATIO { 2 } else { 1 };
             for s in 0..n {
-                let c = (s as i32 - 3) * ratio as i32 - skip as i32;
+                let c = (s as i32 - 3) * i32::from(ratio) - i32::from(skip);
                 if (0..300).contains(&c) {
                     let b = c as usize / w;
                     assert!(h.ets_filled(0, b), "ratio {ratio} s {s}");
                     assert_eq!(
                         bin_mean(h.lane0[b]),
-                        (x[s] as i16) << 6,
+                        i16::from(x[s]) << 6,
                         "ratio {ratio} s {s}: first hit = the sample"
                     );
                 }
@@ -470,16 +471,17 @@ mod tests {
             assert_eq!(
                 filled as usize,
                 (0..n)
-                    .filter(|&s| (0..300).contains(&((s as i32 - 3) * ratio as i32 - skip as i32)))
+                    .filter(|&s| (0..300)
+                        .contains(&((s as i32 - 3) * i32::from(ratio) - i32::from(skip))))
                     .count()
             );
             // a second hit of the same bins with other values: mean += (v - mean) / 4
             let x2: Vec<i8> = x.iter().map(|&v| v.saturating_add(9)).collect();
             feed(&mut h, &x2, ratio, skip);
-            let c = (10 - 3) * ratio as i32 - skip as i32;
+            let c = (10 - 3) * i32::from(ratio) - i32::from(skip);
             let b = c as usize / w;
-            let m0 = (x[10] as i16) << 6;
-            assert_eq!(bin_mean(h.lane0[b]), m0 + ((((x2[10] as i16) << 6) - m0 + 2) >> 2));
+            let m0 = i16::from(x[10]) << 6;
+            assert_eq!(bin_mean(h.lane0[b]), m0 + (((i16::from(x2[10]) << 6) - m0 + 2) >> 2));
             // ageing: 255 more records of another residue keep the bin; the 256th fed record after its last hit empties it
             for k in 0..ETS_AGE - 1 {
                 feed(&mut h, &x, ratio, skip + 1 + (k % (ratio - 1)));
@@ -605,7 +607,7 @@ mod tests {
             "no fed record: the bins do not age, still locked"
         );
         let r = g.ets_report();
-        assert_eq!((r.fed, r.rejected), (ratio as u32, ETS_AGE as u32 - 1));
+        assert_eq!((r.fed, r.rejected), (u32::from(ratio), u32::from(ETS_AGE) - 1));
         // the 256th record without a fed locked one (gen off): Timeout
         g.ets_read(
             0,
@@ -855,8 +857,9 @@ mod tests {
                             let (a, b) = (u(), u());
                             let noise =
                                 (-2.0 * a.ln()).sqrt() * (2.0 * core::f64::consts::PI * b).cos();
-                            (wave(j as f64 - (2000.0 - frac)) + noise).round().clamp(-128.0, 127.0)
-                                as i8
+                            (wave(f64::from(j) - (2000.0 - frac)) + noise)
+                                .round()
+                                .clamp(-128.0, 127.0) as i8
                         })
                         .collect();
                     let x = &full[2000 - ti..2000 - ti + n];
@@ -874,11 +877,12 @@ mod tests {
                     if q.ok {
                         // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac` samples
                         // before the trigger sample; ets_place: (nominal_skip + vectors) - before x ratio, rounded
-                        let truth = ((nominal_skip(&win, ratio) + 1) as f64 - frac * ratio as f64
+                        let truth = (f64::from(nominal_skip(&win, ratio) + 1)
+                            - frac * f64::from(ratio)
                             + 0.5)
                             .floor();
-                        pe1 += q.place as f64 - truth;
-                        pe2 += (q.place as f64 - truth).powi(2);
+                        pe1 += f64::from(q.place) - truth;
+                        pe2 += (f64::from(q.place) - truth).powi(2);
                         pen += 1;
                         if exact {
                             q.place = truth as u16;
@@ -891,7 +895,7 @@ mod tests {
                     }
                     if h.ets.fed != fed {
                         for s in 0..x.len() {
-                            let c = (s as i32 - 3) * ratio as i32 - q.place as i32;
+                            let c = (s as i32 - 3) * i32::from(ratio) - i32::from(q.place);
                             if (0..SPAN_COLS as i32).contains(&c) {
                                 let b = c as usize / w;
                                 hits[b] = hits[b].saturating_add(1);
@@ -909,7 +913,7 @@ mod tests {
                         }
                         ready = rec + 1;
                     }
-                    let pops: Vec<u16> = full.iter().map(|&v| v as u8 as u16).collect();
+                    let pops: Vec<u16> = full.iter().map(|&v| u16::from(v as u8)).collect();
                     let mut lv = Levels::default();
                     lv.add(&pops);
                     let l2 = Levels2::of(&lv.finish().unwrap()).unwrap();
@@ -924,7 +928,7 @@ mod tests {
                         .finish()
                         .rise
                         .mean()
-                        .map_or(f64::NAN, |m| m as f64 / 256.0 / ratio as f64);
+                        .map_or(f64::NAN, |m| m as f64 / 256.0 / f64::from(ratio));
                     errs.push((ets - rise, single - rise));
                     if errs.len() == post {
                         break;
@@ -974,9 +978,9 @@ mod tests {
                 e_ets / e_single
             );
             if ratio != 40 {
-                within += (e_ets <= 0.1 * rise) as u32;
-                half += (e_ets <= 0.5 * e_single) as u32;
-                recs += (rd <= 2.0 * lk) as u32;
+                within += u32::from(e_ets <= 0.1 * rise);
+                half += u32::from(e_ets <= 0.5 * e_single);
+                recs += u32::from(rd <= 2.0 * lk);
             }
         }
         let met = within == 9 && half >= 6 && recs == 9;

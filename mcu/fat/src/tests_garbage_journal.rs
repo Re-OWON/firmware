@@ -402,7 +402,7 @@ fn sector_of(d: &[u8], addr: u32) -> Sector {
 }
 
 fn cluster(c: u16) -> u32 {
-    SYSTEM_DIR + (c as u32 - 2) * SECTOR as u32
+    SYSTEM_DIR + (u32::from(c) - 2) * SECTOR as u32
 }
 
 fn put_fat(d: &mut [u8], c: u16, next: u16) {

@@ -39,7 +39,7 @@ fn point_line(out: &mut [u8], milli: u64, mdb: Option<i32>) {
         l.align_right(0, 12);
         l.write_str(",")?;
         if let Some(v) = mdb.filter(|&v| v != GAP) {
-            fixed(&mut l, v as i64, 3, 3)?;
+            fixed(&mut l, i64::from(v), 3, 3)?;
             l.align_right(13, 9);
         }
         Ok::<(), core::fmt::Error>(())

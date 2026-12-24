@@ -188,7 +188,7 @@ fn flush_happens_once_per_flush_period_not_every_pass() {
         }
         let before = l.written();
         l.poll(&mut d, ms);
-        flushes += (l.written() != before) as u32;
+        flushes += u32::from(l.written() != before);
     }
     assert!(flushes <= 3, "30 s of 1 s rows: {flushes} flushes");
     assert!(flushes >= 2);

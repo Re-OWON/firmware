@@ -81,7 +81,7 @@ impl core::fmt::Write for Row {
 
 /// Elapsed time field: seconds with 3 decimals.
 fn elapsed(r: &mut Row, ms: u32) {
-    let _ = fixed(r, ms as i64, 3, 3);
+    let _ = fixed(r, i64::from(ms), 3, 3);
 }
 
 /// The header line of a log (interval, the shown type names with units / the DMM columns).

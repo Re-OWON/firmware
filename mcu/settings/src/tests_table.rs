@@ -34,7 +34,7 @@ fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> State {
 fn check_value(b: &[u8]) -> [u8; 4] {
     let mut c = 0i32;
     for &x in b {
-        c ^= (x as i8 as i32) << 8;
+        c ^= i32::from(x as i8) << 8;
         for _ in 0..8 {
             c = if c & 0x8000 != 0 { c << 1 ^ 0x1021 } else { c << 1 };
         }
