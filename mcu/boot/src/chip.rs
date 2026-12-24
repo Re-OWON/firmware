@@ -4,7 +4,9 @@
 use crate::clock::Clock;
 #[cfg(feature = "install")]
 use boot::layout::installer_writable as writable;
-#[cfg(not(feature = "install"))]
+#[cfg(feature = "restore")]
+use boot::layout::restorer_writable as writable;
+#[cfg(not(feature = "swap"))]
 use boot::layout::writable;
 use boot::{Chip, FlashFault};
 use gd32f3::gd32f303 as pac;
