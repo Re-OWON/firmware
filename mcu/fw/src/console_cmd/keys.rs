@@ -92,7 +92,7 @@ fn acquire_reply(
         }
         // ScanDue: only the start of a loaded image pauses before the scan (pass/acq.rs)
         acquire::Outcome::NoCal | acquire::Outcome::ScanDue => {
-            out.say(reply::acq(reply::AcqOutcome::NoCal))
+            out.say(reply::acq(reply::AcqOutcome::NoCal));
         }
         acquire::Outcome::NotClean { id, map_rev } => {
             out.say(reply::acq(reply::AcqOutcome::NotClean { id, map_rev }));
