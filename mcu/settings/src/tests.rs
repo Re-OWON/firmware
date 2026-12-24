@@ -2,7 +2,9 @@
 //! file creation on the made-up drive image (testdata/drive.rs) and on a mkfs.fat superfloppy (fsck.fat -n clean, mtools read-back).
 use super::blocks::{ENDS_V1, PHASE_PERIOD};
 use super::*;
+use crate::store::{content_crc, newer};
 use fat::Disk;
+use fat::{SECTOR, Volume};
 use std::process::Command;
 
 /// Menu value count of the test records (the fw passes ui::menu::SETTINGS).

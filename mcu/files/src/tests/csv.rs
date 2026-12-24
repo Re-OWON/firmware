@@ -7,7 +7,7 @@ fn csv_save_writes_the_fpgamap_text() {
     let setup = Setup::default();
     let (mut b, mut d, mut io) = (bus(), ram(), CsvIo::new());
     without(&mut d, "WAVE2.CSV");
-    assert!(io.request(&mut b, readout(), 1, 0, 10, Some(&setup), None, 100, REC).is_none());
+    assert!(io.request(&mut b, readout(), &wanted(1, 0, Some(&setup)), &REC, 100).is_none());
     assert_eq!(io.percent(), Some(0));
     let mut csv = None;
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 110, 10, |io, _| {
@@ -36,7 +36,7 @@ fn csv_save_replaces_an_old_export() {
     let (mut b, mut d) = (bus(), ram());
     for _ in 0..2 {
         let mut io = CsvIo::new();
-        assert!(io.request(&mut b, readout(), 2, 0, 10, Some(&setup), None, 0, REC).is_none());
+        assert!(io.request(&mut b, readout(), &wanted(2, 0, Some(&setup)), &REC, 0).is_none());
         let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
         assert_eq!(o.note, FileResult::Saved);
     }
@@ -49,7 +49,7 @@ fn lend_refused_past_the_deadline_is_busy_and_writes_nothing() {
     let (mut b, mut d, mut io) = (bus(), ram(), CsvIo::new());
     let image = d.d.clone();
     d.refuse = true;
-    assert!(io.request(&mut b, readout(), 0, 0, 10, Some(&setup), None, 0, REC).is_none());
+    assert!(io.request(&mut b, readout(), &wanted(0, 0, Some(&setup)), &REC, 0).is_none());
     let (o, ms) = run(&mut io, &mut b, &mut d, &setup, 0, 100, |_, _| {});
     assert_eq!(o.note, FileResult::Busy);
     // first pass: rows read in; second pass: the first refused lend (ms 100)
@@ -63,7 +63,7 @@ fn lend_refused_mid_file_removes_the_partial_file() {
     let (mut b, mut d, mut io) = (bus(), ram(), CsvIo::new());
     without(&mut d, "WAVE4.CSV");
     d.grants = Some(1); // the open; every cluster lend refused
-    assert!(io.request(&mut b, readout(), 3, 0, 10, Some(&setup), None, 0, REC).is_none());
+    assert!(io.request(&mut b, readout(), &wanted(3, 0, Some(&setup)), &REC, 0).is_none());
     let mut removing = 0;
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 100, |io, d| {
         if d.grants == Some(0) && io.percent().is_none() {
@@ -84,21 +84,21 @@ fn no_drive_no_data_ch_off_and_busy_claim() {
     let ro = readout();
     let (mut b, mut d, mut io) = (bus(), ram(), CsvIo::new());
     d.present = false;
-    assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none());
+    assert!(io.request(&mut b, ro, &wanted(0, 0, Some(&setup)), &REC, 0).is_none());
     // a second request while one runs: Busy at once, the running save untouched
-    let busy = io.request(&mut b, ro, 5, 0, 10, Some(&setup), None, 5, REC).expect("refused");
+    let busy = io.request(&mut b, ro, &wanted(5, 0, Some(&setup)), &REC, 5).expect("refused");
     assert_eq!((busy.note, busy.name), (FileResult::Busy, "WAVE6.CSV"));
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 10, 10, |_, _| {});
     assert_eq!((o.note, o.name), (FileResult::NoDrive, "WAVE1.CSV"));
     // no acquisition setup: No data at once (the claim given back: the next request claims)
-    let o = io.request(&mut b, ro, 0, 0, 10, None, None, 0, REC).expect("at once");
+    let o = io.request(&mut b, ro, &wanted(0, 0, None), &REC, 0).expect("at once");
     assert_eq!(o.note, FileResult::NoData);
     let mut off = Setup::default();
     off.ch[1].on = false;
-    let o = io.request(&mut b, ro, 0, 1, 10, Some(&off), None, 0, REC).expect("at once");
+    let o = io.request(&mut b, ro, &wanted(0, 1, Some(&off)), &REC, 0).expect("at once");
     assert_eq!(o.note, FileResult::ChannelOff);
     assert!(
-        io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none(),
+        io.request(&mut b, ro, &wanted(0, 0, Some(&setup)), &REC, 0).is_none(),
         "the claim is free again"
     );
 }
@@ -111,7 +111,7 @@ fn a_directory_under_the_name_is_exists() {
     let v = Volume::mount(&mut d).unwrap();
     let mut s = [0u8; fat::SECTOR];
     v.mkdir(&mut d, &mut s, "", "WAVE5.CSV").unwrap();
-    assert!(io.request(&mut b, readout(), 4, 0, 10, Some(&setup), None, 0, REC).is_none());
+    assert!(io.request(&mut b, readout(), &wanted(4, 0, Some(&setup)), &REC, 0).is_none());
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
     assert_eq!(o.note, FileResult::Exists);
 }
@@ -133,7 +133,7 @@ fn a_full_drive_is_full_and_keeps_the_old_export() {
         }
     }
     let image = d.d.clone();
-    assert!(io.request(&mut b, readout(), 6, 0, 10, Some(&setup), None, 0, REC).is_none());
+    assert!(io.request(&mut b, readout(), &wanted(6, 0, Some(&setup)), &REC, 0).is_none());
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
     assert_eq!(o.note, FileResult::Full);
     assert!(d.d == image, "nothing written");
@@ -173,7 +173,7 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
     let (mut d, mut io) = (ram(), CsvIo::new());
     without(&mut d, &name);
     assert!(
-        io.request(&mut bus, readout(), number, ch, 10, Some(&setup), None, 0, STOPPED_REC)
+        io.request(&mut bus, readout(), &wanted(number, ch, Some(&setup)), &STOPPED_REC, 0)
             .is_none()
     );
     let header = io.text();
@@ -181,7 +181,7 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
     let o = loop {
         ms += 1;
         assert!(ms < 100_000, "the save never answered");
-        if let Some(o) = io.poll(&mut bus, ms, &mut d, Some(&setup), STOPPED_REC) {
+        if let Some(o) = io.poll(&mut bus, ms, &mut d, Some(&setup), &STOPPED_REC) {
             break o;
         }
     };
@@ -225,19 +225,19 @@ fn csv_save_reply_lines_recorded() {
     let ro = readout();
     let (mut b, mut d, mut io) = (bus(), ram(), CsvIo::new());
     without(&mut d, "WAVE2.CSV");
-    assert!(io.request(&mut b, ro, 1, 0, 10, Some(&setup), None, 100, REC).is_none());
-    let busy = io.request(&mut b, ro, 5, 0, 10, Some(&setup), None, 105, REC).expect("refused");
+    assert!(io.request(&mut b, ro, &wanted(1, 0, Some(&setup)), &REC, 100).is_none());
+    let busy = io.request(&mut b, ro, &wanted(5, 0, Some(&setup)), &REC, 105).expect("refused");
     assert_eq!(save_fields(&busy), "WAVE6.CSV Busy ms 0 bytes 0");
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 110, 10, |_, _| {});
     assert_eq!(save_fields(&o), "WAVE2.CSV Saved ms 30 bytes 3253");
-    let o = io.request(&mut b, ro, 0, 0, 10, None, None, 7, REC).expect("at once");
+    let o = io.request(&mut b, ro, &wanted(0, 0, None), &REC, 7).expect("at once");
     assert_eq!(save_fields(&o), "WAVE1.CSV No data ms 0 bytes 0");
     let mut off = Setup::default();
     off.ch[1].on = false;
-    let o = io.request(&mut b, ro, 7, 1, 10, Some(&off), None, 9, REC).expect("at once");
+    let o = io.request(&mut b, ro, &wanted(7, 1, Some(&off)), &REC, 9).expect("at once");
     assert_eq!(save_fields(&o), "WAVE8.CSV CH off ms 0 bytes 0");
     d.present = false;
-    assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 1000, REC).is_none());
+    assert!(io.request(&mut b, ro, &wanted(0, 0, Some(&setup)), &REC, 1000).is_none());
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 1010, 10, |_, _| {});
     assert_eq!(save_fields(&o), "WAVE1.CSV No drive ms 20 bytes 0");
 }

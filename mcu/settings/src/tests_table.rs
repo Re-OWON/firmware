@@ -4,9 +4,9 @@
 use super::calib::{self, LEN, sound};
 use super::table::{PATH, State, keep};
 use super::tests_calib::{Chip, area, file};
-use super::*;
 use fat::TABLE_BYTES;
 use fat::test_support::{MemDisk, Unlocked};
+use fat::{Disk, SECTOR, Volume};
 use recorded::recorded;
 use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
 

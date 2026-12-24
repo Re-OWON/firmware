@@ -3,6 +3,7 @@
 use super::calib::{LEN, PATH as CALIB, State, keep, sound};
 use super::*;
 use fat::test_support::MemDisk;
+use fat::{Disk, SECTOR, Volume};
 use scope_core::fe::MASTER_SHIFT;
 
 /// A made-up calibration area: the master part of the made-up record, then a pattern.
