@@ -1,5 +1,5 @@
 //! Cycle proxy: the shadow FFT (fft_mcu::Run, the fw's call order: 64-pop `load` pieces, then
-//! `compute` steps 0..FFT_COMPUTE_STEPS per read) as a thumbv7em-none-eabihf program for qemu-arm user mode. The
+//! the `ComputeStep`s per read) as a thumbv7em-none-eabihf program for qemu-arm user mode. The
 //! same crate, release profile and Thumb-2 code generation as the fw; a script of the authors builds it, runs it
 //! one instruction per translation block and counts the executed instructions between the marker syscalls (one
 //! getpid before every load / compute step), weighted with the Cortex-M4 cycle table.
@@ -20,7 +20,7 @@ mod qemu;
 mod thumb {
     use scope_core::fft::Window;
     use scope_core::fft_mcu::{Fold, M, Run};
-    use scope_core::take::{FFT_COMPUTE_STEPS, FftSize};
+    use scope_core::take::{ComputeStep, FftSize};
 
     use crate::qemu::{exit, mark, put, put_hex};
 
@@ -32,7 +32,7 @@ mod thumb {
     }
 
     #[inline(never)]
-    fn compute(run: &mut Run, read: u8, step: u8, arena: &mut [[i16; 2]; M]) {
+    fn compute(run: &mut Run, read: u8, step: ComputeStep, arena: &mut [[i16; 2]; M]) {
         run.compute(read, step, arena);
     }
 
@@ -73,7 +73,7 @@ mod thumb {
             for (i, piece) in pops[..n].chunks(64).enumerate() {
                 load(&mut run, read, 64 * i, piece, arena);
             }
-            for step in 0..FFT_COMPUTE_STEPS {
+            for step in ComputeStep::ALL {
                 mark();
                 compute(&mut run, read, step, arena);
             }

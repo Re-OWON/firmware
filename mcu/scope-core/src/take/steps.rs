@@ -1,7 +1,7 @@
 //! What a plan hands out and how the arena is shared: the arena owner, the purposes, the steps, the
 //! plan errors and the PASS windows of a take.
 
-use super::{Lane, Window};
+use super::{ComputeStep, Lane, Window};
 use crate::window::Mode;
 
 /// Who holds the 16 KB arena (`arena_owner`): the fw's one ownership rule for its users (FFT pops +
@@ -90,10 +90,10 @@ pub enum Step {
         first: u16,
         count: u16,
     },
-    /// One FFT compute step (0..FFT_COMPUTE_STEPS) of read `read`.
+    /// One FFT compute step of read `read`.
     Compute {
         read: u8,
-        step: u8,
+        step: ComputeStep,
     },
     Release,
     Done,

@@ -1,6 +1,6 @@
 //! MCU FFT shadow: the spectrum of a held record computed on the MCU in the 16 KB arena (take.rs
 //! ARENA_POINTS = 4096 complex points of i16), one compute step per main-loop pass
-//! (`take::Step::Compute`, FFT_COMPUTE_STEPS per read).
+//! (`take::Step::Compute`, `take::ComputeStep`s per read).
 //!
 //! Core: 4096-point complex radix-2 DIF FFT, natural order in, bit-reversed out, twiddles from one
 //! Q15 quarter-wave sine table (period 16384, serves 8K, 16K and the 4096-point core by stride),
@@ -39,9 +39,9 @@
 //! crate builds with opt-level "s", and the attribute is only stable from rustc 1.101, the host
 //! tests also build on older stable).
 
-use crate::fft::Window;
+use crate::fft::{Size, Window};
 use crate::meas_stream::code;
-use crate::take::{ARENA_POINTS, FftSize};
+use crate::take::{ARENA_POINTS, ComputeStep, FftSize};
 
 /// Complex points of the core FFT (= the arena).
 pub const M: usize = ARENA_POINTS;
@@ -75,6 +75,7 @@ impl Fold {
 
     /// The start bin the view shows for an `n`-point FFT (n = 2^k >= 1024): `start` clamped to B - span.
     pub fn clamped_start(self, n: u32) -> u16 {
+        debug_assert!(n >= 1024 && n.is_power_of_two(), "no FFT size: {n}");
         self.span(n.trailing_zeros() - 1).0 as u16
     }
 }
@@ -261,15 +262,15 @@ pub struct Run {
 impl Run {
     /// The view run over the span `fold`, N = the take's.
     pub fn view(size: FftSize, win: Window, fold: Fold) -> Self {
-        Self::view_shifted(size, win, fold, 0)
+        Self::view_shifted(size, win, fold, Size::K8)
     }
 
-    /// The view run of the 8K take as an N = 8192 >> `shift` (0..=3) view: view bin v = the 8K bins
+    /// The view run of the 8K take as a view of size `shown` (N = 8192 >> shift): view bin v = the 8K bins
     /// v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count view bins. The level
     /// stays the 8K one (the coherent gain sum_w / N is the same at every N). No effect on a 16K take.
     /// The shift is an argument, not a step on a finished Run: a Run moved by value costs its caller a
     /// second copy of `cols` on the stack.
-    pub fn view_shifted(size: FftSize, win: Window, fold: Fold, shift: u8) -> Self {
+    pub fn view_shifted(size: FftSize, win: Window, fold: Fold, shown: Size) -> Self {
         Run {
             size,
             win,
@@ -282,7 +283,7 @@ impl Run {
             cols: [FLOOR_CODE; COLUMNS],
             peak: None,
             fold,
-            fold_shift: if size == FftSize::K8 { shift.min(3) } else { 0 },
+            fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
         }
     }
 
@@ -312,21 +313,22 @@ impl Run {
         }
     }
 
-    /// Compute step `step` of read
-    /// `read` (take::FFT_COMPUTE_STEPS = 8): 0 = pre, 1 / 2 = pass 1 (columns 0-31 / 32-63), 3..=6 = pass 2
-    /// (conjugate row pairs r = 0-8, 9-16, 17-24, 25-32), 7 = post.
+    /// Compute step `step` of read `read`.
     #[cfg_attr(target_os = "none", optimize(speed))]
-    pub fn compute(&mut self, read: u8, step: u8, arena: &mut [[i16; 2]; M]) {
+    pub fn compute(&mut self, read: u8, step: ComputeStep, arena: &mut [[i16; 2]; M]) {
         match step {
-            0 => self.pre(read, arena),
-            1 | 2 => self.pass1(step as usize - 1, arena),
-            3..=6 => {
+            ComputeStep::Pre => self.pre(read, arena),
+            ComputeStep::Columns0 | ComputeStep::Columns1 => {
+                self.pass1(step as usize - ComputeStep::Columns0 as usize, arena);
+            }
+            ComputeStep::Rows0 | ComputeStep::Rows1 | ComputeStep::Rows2 | ComputeStep::Rows3 => {
                 if !self.aligned {
                     self.align_columns(); // a step order the take plan never runs: defined, the spectrum is garbage
                 }
-                self.pass2(step as usize - 3, self.size == FftSize::K8 || read == 0, arena);
+                let quarter = step as usize - ComputeStep::Rows0 as usize;
+                self.pass2(quarter, self.size == FftSize::K8 || read == 0, arena);
             }
-            _ => self.post(read, arena),
+            ComputeStep::Post => self.post(read, arena),
         }
     }
 

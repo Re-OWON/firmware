@@ -67,11 +67,67 @@ impl Lane {
     }
 }
 
-/// Compute steps per FFT read (fft_mcu `compute`): 1 pre (8K: window x code >> 8; 16K: twiddle
-/// W_N^(m r)), 2 pass 1 halves (stages 0-5 per 64-point column, per-column exponent), 4 pass 2
-/// quarters (stages 6-11 per row + bin powers), 1 post (8K: real split; 16K: bins 4k + r) folding
-/// the bins into the view columns + peak.
-pub const FFT_COMPUTE_STEPS: u8 = 8;
+/// A compute step of an FFT read (`fft_mcu::Run::compute`), in run order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ComputeStep {
+    /// 8K: window x code >> 8; 16K: twiddle W_N^(m r).
+    Pre = 0,
+    /// Pass 1 (stages 0-5 per 64-point column, per-column exponent), columns 0-31.
+    Columns0 = 1,
+    /// Pass 1, columns 32-63.
+    Columns1 = 2,
+    /// Pass 2 (stages 6-11 per row + bin powers), conjugate row pairs r = 0-8.
+    Rows0 = 3,
+    /// Pass 2, r = 9-16.
+    Rows1 = 4,
+    /// Pass 2, r = 17-24.
+    Rows2 = 5,
+    /// Pass 2, r = 25-32.
+    Rows3 = 6,
+    /// 8K: real split; 16K: bins 4k + r; folds the bins into the view columns + peak.
+    Post = 7,
+}
+
+impl ComputeStep {
+    pub const ALL: [ComputeStep; 8] = [
+        ComputeStep::Pre,
+        ComputeStep::Columns0,
+        ComputeStep::Columns1,
+        ComputeStep::Rows0,
+        ComputeStep::Rows1,
+        ComputeStep::Rows2,
+        ComputeStep::Rows3,
+        ComputeStep::Post,
+    ];
+
+    /// Step `k` of a read; any `k` from 7 up is the last one.
+    #[inline]
+    pub const fn at(k: u32) -> ComputeStep {
+        match k {
+            0 => ComputeStep::Pre,
+            1 => ComputeStep::Columns0,
+            2 => ComputeStep::Columns1,
+            3 => ComputeStep::Rows0,
+            4 => ComputeStep::Rows1,
+            5 => ComputeStep::Rows2,
+            6 => ComputeStep::Rows3,
+            _ => ComputeStep::Post,
+        }
+    }
+
+    /// The step after this one; None after the last.
+    #[inline]
+    pub const fn next(self) -> Option<ComputeStep> {
+        match self {
+            ComputeStep::Post => None,
+            step => Some(ComputeStep::at(step as u32 + 1)),
+        }
+    }
+}
+
+/// Compute steps per FFT read.
+pub const FFT_COMPUTE_STEPS: u8 = ComputeStep::ALL.len() as u8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FftSize {

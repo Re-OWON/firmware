@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn peak_db_full_scale_sine_is_0_dbfs() {
         use fpgamap::fft_mcu::{Fold, M, Run};
-        use fpgamap::take::{FFT_COMPUTE_STEPS, FftSize};
+        use fpgamap::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
         for (size, view_size) in [(FftSize::K8, fft::Size::K8), (FftSize::K16, fft::Size::K16)] {
@@ -781,7 +781,7 @@ mod tests {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
                     }
-                    for step in 0..FFT_COMPUTE_STEPS {
+                    for step in ComputeStep::ALL {
                         r.compute(read, step, &mut arena);
                     }
                 }
@@ -813,7 +813,7 @@ mod tests {
     #[test]
     fn peak_db_1vpp_sine_is_minus_9_dbv() {
         use fpgamap::fft_mcu::{Fold, M, Run};
-        use fpgamap::take::{FFT_COMPUTE_STEPS, FftSize};
+        use fpgamap::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
         let size = FftSize::K16;
@@ -833,7 +833,7 @@ mod tests {
                 for (i, chunk) in pops.chunks(2048).enumerate() {
                     r.load(read, i * 2048, chunk, &mut arena);
                 }
-                for step in 0..FFT_COMPUTE_STEPS {
+                for step in ComputeStep::ALL {
                     r.compute(read, step, &mut arena);
                 }
             }

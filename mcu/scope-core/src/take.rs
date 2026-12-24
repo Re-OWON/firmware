@@ -86,8 +86,8 @@ mod steps;
 
 use lanes::Read;
 pub use lanes::{
-    Config, DecodeTake, FFT_COMPUTE_STEPS, FftSize, FftSource, FftTake, LIVE_DECODE_MAX, Lane,
-    MEAS_RENEW_MS, fft_take_size, renew_slot,
+    ComputeStep, Config, DecodeTake, FFT_COMPUTE_STEPS, FftSize, FftSource, FftTake,
+    LIVE_DECODE_MAX, Lane, MEAS_RENEW_MS, fft_take_size, renew_slot,
 };
 pub use pacer::{DeferMode, FftPacer};
 pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_window};
@@ -641,7 +641,7 @@ impl Plan {
                 let (lane, first, count) = shape.replay_chunk(at);
                 return Step::Replay { lane, first: first as u16, count };
             }
-            Read::LateCompute => return Step::Compute { read: 0, step: at as u8 },
+            Read::LateCompute => return Step::Compute { read: 0, step: ComputeStep::at(at) },
         };
         match at {
             0 => self.take_step(purpose, read, entry != 0),
@@ -651,7 +651,7 @@ impl Plan {
                 Step::Pop { purpose, lanes: shape.lanes, first, count, read }
             }
             _ if releases && at + 1 == u32::from(steps) => Step::Release,
-            _ => Step::Compute { read, step: (at - 2 - shape.chunks) as u8 },
+            _ => Step::Compute { read, step: ComputeStep::at(at - 2 - shape.chunks) },
         }
     }
 
@@ -1097,11 +1097,7 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert_eq!(
-                    computes,
-                    (0..FFT_COMPUTE_STEPS).map(|k| (0, k)).collect::<Vec<_>>(),
-                    "{c:?}"
-                );
+                assert_eq!(computes, ComputeStep::ALL.map(|k| (0, k)).to_vec(), "{c:?}");
                 let pops = |r: u8| {
                     steps.iter().rposition(|s| matches!(s, Step::Pop { purpose: Purpose::Fft, read, .. } if *read == r)).unwrap()
                 };
