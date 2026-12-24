@@ -63,7 +63,8 @@ pub struct EtsRun {
     pub gain: [i16; 2],
 }
 
-/// The source samples of one lane read: `x` = the INTERP take, with the pops before `from` held copies of the
+/// The source samples of one lane read: `x` = the INTERP take, with the pops before `from` held
+/// copies of the
 /// record's first sample (`window::record_pops`).
 #[derive(Clone, Copy, Debug)]
 pub struct EtsSrc<'a> {
@@ -261,11 +262,12 @@ impl Hold {
         })
     }
 
-    /// The trigger lane's aligned display lane read (fpgamap spans::ets_lane) in ETS: applies the clear rules, feeds
-    /// the record when it has a phase and updates the lock; the other lane's read (`ets_read_other`) feeds the same
-    /// record with the same skip. true = draw this lane from the bins (`ets_points`); false = the real-time trace.
-    /// `run` = the record's facts. `src` = the source samples; `gain` = the lane's gain row in force for the record
-    /// (signed 12 bit, 1024 = identity: `trig_align::code64`, which the bins take their means from); the
+    /// The trigger lane's aligned display lane read (fpgamap spans::ets_lane) in ETS: applies the
+    /// clear rules, feeds the record when it has a phase and updates the lock; the other lane's
+    /// read (`ets_read_other`) feeds the same record with the same skip. true = draw this lane
+    /// from the bins (`ets_points`); false = the real-time trace. `run` = the record's facts.
+    /// `src` = the source samples; `gain` = the lane's gain row in force for the record (signed 12
+    /// bit, 1024 = identity: `trig_align::code64`, which the bins take their means from); the
     /// `x.len() < 8` guard counts them (the phase search needs 8 taps of `x`).
     pub fn ets_read(
         &mut self,
@@ -333,7 +335,8 @@ impl Hold {
         self.ets.state == EtsState::Lock
     }
 
-    /// The other lane's read of the record the trigger lane's `ets_read` took (same ratio, same skip). It draws from the
+    /// The other lane's read of the record the trigger lane's `ets_read` took (same ratio, same
+    /// skip). It draws from the
     /// bins only when that read ran in ETS this run; true = draw from the bins.
     pub fn ets_read_other(&mut self, lane: usize, src: EtsSrc<'_>, ratio: u16, gain: i16) -> bool {
         if self.ets.state == EtsState::Off {
@@ -430,7 +433,8 @@ mod tests {
         h
     }
 
-    /// The residue histogram's share of an entry (closed form) = the residues counted one by one, every ratio.
+    /// The residue histogram's share of an entry (closed form) = the residues counted one by one,
+    /// every ratio.
     #[test]
     fn hist_share_counts_residues() {
         for ratio in 1..=255u32 {

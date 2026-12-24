@@ -2704,18 +2704,54 @@ mod tests {
         assert_eq!(renew_slot([false, false], [m, m]), None);
     }
 
-    /// An FFT run (8K and 16K) carries the measure takes of at most one lane, the due one; none due = no measure take
-    /// (Plan::takes: Display + the FFT reads); the FFT lane not measured = no shared levels pops. 16K: the FFT lane's
-    /// levels ride on FFT read 0, Timing is read 1 after it. 8K: the FFT lane due = levels on FFT read 0, Timing
-    /// replayed from the FFT input codes (`fft_codes_lane`), the compute behind it (LateCompute); the other lane due
-    /// = its own two reads. Without `meas_age` and with a skipped FFT (cut record) the list is the unthinned one.
+    /// The take list of an FFT run with `due` the one lane measured (`Plan::takes`).
+    fn due_lane_takes(k8: bool, due: Option<Lane>, fft_lane: Lane) -> &'static [(Purpose, Read)] {
+        use Purpose::{Display, Fft, Measure};
+        match (k8, due) {
+            (false, None) => &[(Display, Read::First), (Fft, Read::First), (Fft, Read::Second)],
+            (false, Some(l)) if l == fft_lane => &[
+                (Display, Read::First),
+                (Fft, Read::First),
+                (Measure, Read::Second),
+                (Fft, Read::Second),
+            ],
+            (false, Some(_)) => &[
+                (Display, Read::First),
+                (Measure, Read::First),
+                (Measure, Read::Second),
+                (Fft, Read::First),
+                (Fft, Read::Second),
+            ],
+            (true, None) => &[(Display, Read::First), (Fft, Read::First)],
+            (true, Some(l)) if l == fft_lane => &[
+                (Display, Read::First),
+                (Fft, Read::First),
+                (Measure, Read::Replay),
+                (Fft, Read::LateCompute),
+            ],
+            (true, Some(_)) => &[
+                (Display, Read::First),
+                (Measure, Read::First),
+                (Measure, Read::Second),
+                (Fft, Read::First),
+            ],
+        }
+    }
+
+    /// An FFT run (8K and 16K) carries the measure takes of at most one lane, the due one; none
+    /// due = no measure take (Plan::takes: Display + the FFT reads); the FFT lane not measured =
+    /// no shared levels pops. 16K: the FFT lane's levels ride on FFT read 0, Timing is read 1
+    /// after it. 8K: the FFT lane due = levels on FFT read 0, Timing replayed from the FFT input
+    /// codes (`fft_codes_lane`), the compute behind it (LateCompute); the other lane due = its own
+    /// two reads. Without `meas_age` and with a skipped FFT (cut record) the list is the unthinned
+    /// one.
     #[test]
     #[expect(
         clippy::unnecessary_literal_unwrap,
         reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
     )]
     fn fft_run_measures_one_due_lane() {
-        use Purpose::{Display, Fft, Measure};
+        use Purpose::{Fft, Measure};
         let m = u32::MAX;
         for (size, depth, short) in [(FftSize::K8, 8192, 4000), (FftSize::K16, 16384, 8000)] {
             let k8 = size == FftSize::K8;
@@ -2726,7 +2762,8 @@ mod tests {
                     meas_age: age,
                     ..cfg(depth, [true, true], true, fft)
                 };
-                // no thinning (meas_age None): both lanes; 8K: the FFT lane replays the FFT input codes
+                // no thinning (meas_age None): both lanes; 8K: the FFT lane replays the FFT input
+                // codes
                 let full = Plan::new(c(None)).unwrap();
                 assert!(full.measured(Ch1) && full.measured(Ch2));
                 let (_, full_n) = full.takes();
@@ -2760,7 +2797,8 @@ mod tests {
                             (due == Some(lane), due != Some(lane))
                         );
                     }
-                    // the FFT lane due: levels from the FFT pops (8K: and the Timing replay of the FFT input codes)
+                    // the FFT lane due: levels from the FFT pops (8K: and the Timing replay of the
+                    // FFT input codes)
                     let fft_due = due.filter(|&l| l == fft_lane);
                     assert_eq!(p.levels_lane(), fft_due, "{size:?} {src:?} {age:?}");
                     if k8 {
@@ -2768,7 +2806,8 @@ mod tests {
                         assert_eq!(p.replays_fft_codes(fft_lane), due == Some(fft_lane));
                         assert!(!p.replays_fft_codes(Lane::channel(!src.ch2())));
                     }
-                    // the FFT reads: 16K read 0 shared or own, then 1; 8K read 0, behind the codes replay its
+                    // the FFT reads: 16K read 0 shared or own, then 1; 8K read 0, behind the codes
+                    // replay its
                     // compute steps are the LateCompute entry
                     let ffts: Vec<Read> = list.iter().filter(|t| t.0 == Fft).map(|t| t.1).collect();
                     let want_ffts = match (k8, fft_due.is_some()) {
@@ -2778,39 +2817,10 @@ mod tests {
                     };
                     assert_eq!(ffts, want_ffts, "{size:?} {src:?} {age:?}");
                     // the due lane's takes
-                    let want: &[(Purpose, Read)] = match (k8, due) {
-                        (false, None) => {
-                            &[(Display, Read::First), (Fft, Read::First), (Fft, Read::Second)]
-                        }
-                        (false, Some(l)) if l == fft_lane => &[
-                            (Display, Read::First),
-                            (Fft, Read::First),
-                            (Measure, Read::Second),
-                            (Fft, Read::Second),
-                        ],
-                        (false, Some(_)) => &[
-                            (Display, Read::First),
-                            (Measure, Read::First),
-                            (Measure, Read::Second),
-                            (Fft, Read::First),
-                            (Fft, Read::Second),
-                        ],
-                        (true, None) => &[(Display, Read::First), (Fft, Read::First)],
-                        (true, Some(l)) if l == fft_lane => &[
-                            (Display, Read::First),
-                            (Fft, Read::First),
-                            (Measure, Read::Replay),
-                            (Fft, Read::LateCompute),
-                        ],
-                        (true, Some(_)) => &[
-                            (Display, Read::First),
-                            (Measure, Read::First),
-                            (Measure, Read::Second),
-                            (Fft, Read::First),
-                        ],
-                    };
+                    let want = due_lane_takes(k8, due, fft_lane);
                     assert_eq!(list, want, "{size:?} {src:?} {age:?}");
-                    // measure pops: 16K the FFT lane due = one read, 8K none of its own (FFT pops + replay); the
+                    // measure pops: 16K the FFT lane due = one read, 8K none of its own (FFT pops
+                    // + replay); the
                     // other lane = two reads, none due = 0
                     let (pops, _, _) = run(&mut Plan::new(c(Some(age))).unwrap());
                     let own = due.map_or(0, |l| match (l == fft_lane, k8) {
@@ -2827,7 +2837,8 @@ mod tests {
                 if k8 {
                     assert!(full_n > 4);
                 }
-                // a skipped FFT take (cut record, fewer than N valid samples): no thinning, both lanes
+                // a skipped FFT take (cut record, fewer than N valid samples): no thinning, both
+                // lanes
                 let mut cut = Plan::new(Config {
                     meas_age: Some([0, 0]),
                     ..cfg(32768, [true, true], true, fft)
@@ -2837,7 +2848,13 @@ mod tests {
                 assert!(cut.fft_skipped() && cut.measured(Ch1) && cut.measured(Ch2));
             }
         }
-        // a Math measure source: the one stream (slot 0) is due or not; slot 1 is never measured nor kept
+    }
+
+    /// A 16K run with a Math measure source: the one stream (slot 0) is due or not; slot 1 is never
+    /// measured nor kept.
+    #[test]
+    fn k16_math_source_measures_one_stream() {
+        let m = u32::MAX;
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });
         let math = |age| {
             Plan::new(Config {
