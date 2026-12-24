@@ -116,9 +116,10 @@ impl LevelResult {
             return 0;
         }
         let (g, n) = (i64::from(gnd), i64::from(self.n));
+        // in i32: |moved| < 2^18 (256 codes), |levels| < 2^10
         let levels = i32::from(self.top) + i32::from(self.base) - 2 * gnd;
-        let s2 = (self.sq as i64 - 2 * g * self.sum + n * g * g) * 1000
-            + n * i64::from(moved) * i64::from(levels);
+        let s2 =
+            (self.sq as i64 - 2 * g * self.sum + n * g * g) * 1000 + n * i64::from(moved * levels);
         crate::num::isqrt(s2.max(0) as u64 * 1000 / u64::from(self.n)) as u32
     }
 

@@ -44,6 +44,7 @@ pub fn div_round_i128(n: i128, d: i128) -> i128 {
 
 /// Floor square root, digit by digit (exact for all u64; no float, no table: `u64::isqrt` and
 /// libm::sqrt each pull a 256 B table into the hot region).
+#[inline(never)]
 pub fn isqrt(mut v: u64) -> u64 {
     let mut root = 0u64;
     let mut bit = 1u64 << 62;
