@@ -418,9 +418,7 @@ mod tests {
         let s = &mut h.s;
         crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
         assert!(!h.s.files.arb.loading(), "the load is still running after the reload");
-        // "Bad file" is not a note-line result (`Note::file_result`): it shows in the Save item box, as a failed load's does
-        let box_note = |h: &Harness| h.s.ui.menu.note(ui::menu::Act::SaveFile);
-        assert_eq!(box_note(&h), Some("Bad file"), "note after the reload");
+        assert_eq!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"), "note after the reload");
         // the load does not come back: later passes leave the note and the shape alone
         let shape = h.line("GEN?");
         h.passes(100);
@@ -431,7 +429,7 @@ mod tests {
         let ms = h.ms;
         let s = &mut h.s;
         crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
-        assert_eq!(h.s.ui.menu.note(ui::menu::Act::SaveFile), None, "no load was running: no note");
+        assert_eq!((h.s.ui.note.text(), h.s.ui.menu.note(ui::menu::Act::SaveFile)), (None, None), "no load was running: no note");
     }
 
     /// RELOAD (`after_reload`, matching image) with a built-in shape: `before` brings the generator into the state to test,
