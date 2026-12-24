@@ -51,7 +51,7 @@ struct ResponseOut<'s, 'a>(&'s mut Sink<'a>);
 
 impl Output for ResponseOut<'_, '_> {
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Full> {
-        self.0.write(bytes).map_err(|()| Full)
+        self.0.write(bytes).map_err(|usbtmc::Full| Full)
     }
 
     fn room(&self) -> usize {

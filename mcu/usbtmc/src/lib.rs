@@ -326,13 +326,9 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         unread
     }
 
-    /// Appends response bytes; Err = the output buffer is full (host tests; the fw writes through `respond`'s Sink).
+    /// Appends response bytes (host tests; the fw writes through `respond`'s Sink).
     #[cfg(test)]
-    #[expect(
-        clippy::result_unit_err,
-        reason = "the only failure is 'not accepted / read failed'; the caller reacts the same for every cause, so an error type would add code and no information"
-    )]
-    pub fn write(&mut self, bytes: &[u8]) -> Result<(), ()> {
+    pub fn write(&mut self, bytes: &[u8]) -> Result<(), Full> {
         Sink { output: &mut self.output, len: &mut self.out_len, start: self.out_sent }.write(bytes)
     }
 
@@ -656,6 +652,10 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     }
 }
 
+/// The output buffer takes no more: nothing of the write was appended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Full;
+
 /// The response buffer while a message executes (`Tmc::respond`).
 pub struct Sink<'a> {
     output: &'a mut [u8],
@@ -665,13 +665,10 @@ pub struct Sink<'a> {
 }
 
 impl Sink<'_> {
-    /// Appends response bytes; Err = the output buffer is full (nothing appended).
-    #[expect(
-        clippy::result_unit_err,
-        reason = "the only failure is 'not accepted / read failed'; the caller reacts the same for every cause, so an error type would add code and no information"
-    )]
-    pub fn write(&mut self, bytes: &[u8]) -> Result<(), ()> {
-        let end = self.len.checked_add(bytes.len()).filter(|&e| e <= self.output.len()).ok_or(())?;
+    /// Appends response bytes.
+    pub fn write(&mut self, bytes: &[u8]) -> Result<(), Full> {
+        let end =
+            self.len.checked_add(bytes.len()).filter(|&e| e <= self.output.len()).ok_or(Full)?;
         self.output[*self.len..end].copy_from_slice(bytes);
         *self.len = end;
         Ok(())

@@ -41,7 +41,7 @@ fn ended(fitted: bool) -> MessageRun {
 }
 
 /// A run that suspends after a write that must fit.
-fn held(written: Result<(), ()>) -> MessageRun {
+fn held(written: Result<(), Full>) -> MessageRun {
     written.unwrap();
     MessageRun::Suspended
 }
