@@ -7,16 +7,15 @@ use crate::{FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
 use core::fmt::{self, Write};
 use fat::Sector;
 
-/// An export: the save skeleton, the kind's `head` and the request time (the save deadline).
+/// An export: the save skeleton (its start time is the save deadline's) and the kind's `head`.
 pub struct Export<H> {
     pub(crate) save: FileSave,
     pub(crate) head: H,
-    started_ms: u32,
 }
 
 impl<H> Export<H> {
     pub const fn with_head(name: &'static str, head: H) -> Self {
-        Export { save: FileSave::new(name), head, started_ms: 0 }
+        Export { save: FileSave::new(name), head }
     }
 
     /// No export, read-in or partial-file removal runs.
@@ -34,27 +33,27 @@ impl<H> Export<H> {
     /// Accept the request (`refuse` None: the lines are made in the write steps, the data is "in" at once) or refuse it
     /// with the note as the outcome at once.
     pub(crate) fn start(&mut self, ms: u32, refuse: Option<&'static str>) -> Option<Outcome> {
-        start(&mut self.save, &mut self.started_ms, ms, refuse)
+        start(&mut self.save, ms, refuse)
     }
 
     /// The save deadline: "Busy" while the save holds its source past `SAVE_DEADLINE_MS`.
     pub(crate) fn overdue(&self, ms: u32) -> Option<&'static str> {
-        overdue(&self.save, self.started_ms, ms)
+        overdue(&self.save, ms)
     }
 }
 
 /// `Export::overdue` once for every head (not generic).
 #[inline(never)]
-fn overdue(save: &FileSave, started: u32, ms: u32) -> Option<&'static str> {
-    (save.holds() && fpgamap::csv::save_overdue(started, ms)).then_some("Busy")
+fn overdue(save: &FileSave, ms: u32) -> Option<&'static str> {
+    (save.holds() && fpgamap::csv::save_overdue(save.started_ms(), ms)).then_some("Busy")
 }
 
-fn start(save: &mut FileSave, started: &mut u32, ms: u32, refuse: Option<&'static str>) -> Option<Outcome> {
-    save.begin(save.name(), ms);
+fn start(save: &mut FileSave, ms: u32, refuse: Option<&'static str>) -> Option<Outcome> {
     if let Some(note) = refuse {
-        return Some(save.outcome(note, ms, SaveTail::Bytes(0)));
+        // a refused request leaves the export that may be running as it was (start time, lend deadline, name, step)
+        return Some(Outcome::new(note, save.name(), ms, ms, SaveTail::Bytes(0)));
     }
-    *started = ms;
+    save.begin(save.name(), ms);
     save.source();
     save.open();
     None

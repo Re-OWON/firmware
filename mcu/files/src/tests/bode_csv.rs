@@ -100,3 +100,97 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     assert_eq!(export(&mut io, &mut d, &running, &hold, 302).note, "No data");
     assert!(io.idle() && io.percent().is_none());
 }
+
+/// The BODE.CSV export of 301 points (3 clusters) replacing an earlier 21-point export (1 cluster = a new chain, `old`
+/// freed in the Free step), `passes` passes in (1 = the next one is Free, 2 = the first Write), then the USB host
+/// changes the drive (`host`, given the first cluster of `old`): the next pass must end with "Error" and write nothing:
+/// the image is byte-equal to what the host left.
+fn host_changes_mid_save(passes: usize, host: impl FnOnce(&mut Ram, u16)) {
+    let (sw0, hold0) = swept(0, Some(20));
+    let (sw, hold) = swept(3, None);
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&sw0, &hold0, 0).is_none());
+    assert_eq!(export(&mut io, &mut d, &sw0, &hold0, 1).note, "Saved");
+    let old = Volume::mount(&mut d).unwrap().lookup(&mut d, NAME).unwrap().unwrap().cluster;
+    assert!(io.request(&sw, &hold, 100).is_none());
+    for k in 0..passes {
+        assert!(io.poll(&mut d, &hold, &sw, 101 + k as u32).is_none());
+    }
+    host(&mut d, old);
+    let image = d.d.clone();
+    let o = export(&mut io, &mut d, &sw, &hold, 200);
+    assert_eq!((o.note, o.name), ("Error", NAME));
+    assert!(io.idle());
+    assert!(d.d == image, "the save wrote to the host's drive");
+}
+
+/// The host's own file `name` of `len` bytes (a plain file, content = `fill`).
+fn host_file(d: &mut Ram, name: &str, len: u32, fill: u8) {
+    let v = Volume::mount(d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    let _ = v.remove(d, &mut s, name);
+    let e = v.create_len(d, &mut s, "", name, len).unwrap();
+    for c in 0..len.div_ceil(SECTOR) {
+        v.write_cluster(d, name, &e, c, &[fill; fat::SECTOR]).unwrap();
+    }
+}
+
+/// C28-1: a write that fails because the host changed the drive removes only this save's own file: the host replaced
+/// BODE.CSV (a file of its own under the name stays), or reformatted and wrote a BODE.CSV (same).
+#[test]
+fn a_failed_write_never_removes_the_hosts_file() {
+    host_changes_mid_save(2, |d, _| host_file(d, NAME, 5_000, 0xA5));
+    host_changes_mid_save(2, |d, _| {
+        d.d = crate::test_drive::drive();
+        host_file(d, NAME, 9_000, 0x5A);
+    });
+}
+
+/// C27-3 / C28-4: in the Free step `old` is freed only while this save's file is still on the drive. The host
+/// reformatted (the same geometry) and its files took the clusters of `old`; the host deleted the file and wrote its own
+/// BODE.CSV; the host replaced the file with one that reuses its slot. No live cluster is freed, nothing is written.
+#[test]
+fn the_free_step_frees_no_live_cluster_after_a_host_change() {
+    host_changes_mid_save(1, |d, old| {
+        d.d = crate::test_drive::drive();
+        host_file(d, "HOST.BIN", 8 * SECTOR, 0x3C);
+        let v = Volume::mount(d).unwrap();
+        let host = v.lookup(d, "HOST.BIN").unwrap().unwrap();
+        assert!((host.cluster..host.cluster + 8).contains(&old), "the host file holds `old`");
+    });
+    host_changes_mid_save(1, |d, _| host_file(d, NAME, 5_000, 0xA5));
+    host_changes_mid_save(1, |d, _| {
+        d.d = crate::test_drive::drive();
+        host_file(d, NAME, 9_000, 0x5A);
+    });
+}
+
+/// C27-4: a refused request (an export runs: "Busy") leaves the running export as it was: its start time (the save
+/// deadline and the outcome's ms), its lend deadline, its name and step.
+#[test]
+fn a_refused_request_leaves_the_running_export_as_it_was() {
+    let (sw, hold) = swept(3, None);
+    // the lend deadline: refused lends since ms 110; the second request at 2_000 must not restart it
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    without(&mut d, NAME);
+    d.refuse = true;
+    assert!(io.request(&sw, &hold, 100).is_none());
+    assert!(io.poll(&mut d, &hold, &sw, 110).is_none());
+    let r = io.request(&sw, &hold, 2_000).unwrap();
+    assert_eq!((r.note, r.name, r.ms), ("Busy", NAME, 0));
+    assert!(io.poll(&mut d, &hold, &sw, 3_109).is_none());
+    let o = io.poll(&mut d, &hold, &sw, 110 + LEND_DEADLINE_MS).unwrap();
+    assert_eq!((o.note, o.name, o.ms), ("Busy", NAME, 110 + LEND_DEADLINE_MS - 100), "the first request's start time");
+    // the save deadline: a request just before it must not restart it
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    assert!(io.request(&sw, &hold, 100).is_none());
+    assert!(io.poll(&mut d, &hold, &sw, 101).is_none());
+    assert!(io.poll(&mut d, &hold, &sw, 102).is_none());
+    let late = 100 + fpgamap::csv::SAVE_DEADLINE_MS;
+    assert_eq!(io.request(&sw, &hold, late - 1).unwrap().note, "Busy");
+    assert!(!io.idle());
+    let o = io.poll(&mut d, &hold, &sw, late).expect("the save deadline of the first request");
+    assert_eq!((o.note, o.ms), ("Busy", fpgamap::csv::SAVE_DEADLINE_MS));
+    assert!(io.idle());
+}
