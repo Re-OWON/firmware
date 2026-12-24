@@ -22,7 +22,8 @@
 //! Reset rules: a mode change, a Setup change (`setup_key`) and the first running record after a RUN/STOP stop
 //! (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band and the counts stay, lane 1
 //! starts empty (no band: Mask does not test it until the band is taken again; a held record shows its own lane 1);
-//! another trace on lane 1 (CH2 <-> FFT, or an FFT config that draws it another way) restarts lane 1 alone the same way;
+//! another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
+//! another Math choice) restarts lane 1 alone the same way;
 //! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
 //! already fed) only shows the state, it never updates it (Mask: never counted).
@@ -538,6 +539,12 @@ impl Hold {
             self.show_lane(0, &mut frame[0]);
             self.show_lane(1, &mut frame[1]);
         }
+    }
+
+    /// The signal of the FFT trace changed under the same view (another Math choice): the next FFT
+    /// frame is another trace than the held one (`own_lane1`). A lane 1 of CH2 or Trend goes on.
+    pub fn new_fft_signal(&mut self) {
+        self.tags.fft_fed = 0;
     }
 
     /// Lane 1 is drawn as another trace than the held one (another owner, or the FFT trace drawn another way): its
