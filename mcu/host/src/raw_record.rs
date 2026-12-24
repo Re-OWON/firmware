@@ -234,7 +234,7 @@ mod table_text {
         for (key, slot) in ["r1", "r2", "r3", "r4"].iter().zip(s.refs) {
             opt(o, key, slot.map(|i| format!("{} {} {} {}", i.source, i.range, i.tb, i.probe)));
         }
-        opt(o, "miss", s.missing.map(|(slot, why)| format!("{slot} {why:?}")));
+        opt(o, "miss", s.missing.map(|(slot, why)| format!("{slot} {}", why.name())));
         let _ = write!(
             o,
             " mask {} inv {} {} hold {} rfr {}",

@@ -95,20 +95,20 @@ fn every_name_of_the_setup_text_is_read() {
     let s = with("tb 15", "tb 15").setup;
     assert_eq!((s.xy, s.ch[1].range, s.ch[1].pos), (true, 3, 7));
     assert!(!with("running true", "running false").running);
-    for v in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
-        assert_eq!(with("sweep Auto", &format!("sweep {v:?}")).setup.sweep, v);
+    for v in Sweep::ALL {
+        assert_eq!(with("sweep Auto", &format!("sweep {}", v.name())).setup.sweep, v);
     }
     for v in Depth::ALL {
-        assert_eq!(with("depth K8", &format!("depth {v:?}")).setup.depth, v);
+        assert_eq!(with("depth K8", &format!("depth {}", v.name())).setup.depth, v);
     }
-    for v in [Slope::Rising, Slope::Falling] {
-        assert_eq!(with("slope Falling", &format!("slope {v:?}")).setup.slope, v);
+    for v in Slope::ALL {
+        assert_eq!(with("slope Falling", &format!("slope {}", v.name())).setup.slope, v);
     }
-    for v in [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes] {
-        assert_eq!(with("mode Peak", &format!("mode {v:?}")).setup.mode, v);
+    for v in AcqMode::ALL {
+        assert_eq!(with("mode Peak", &format!("mode {}", v.name())).setup.mode, v);
     }
-    for v in [Coupling::Dc, Coupling::Ac, Coupling::Gnd] {
-        assert_eq!(with("cpl2 Gnd", &format!("cpl2 {v:?}")).setup.ch[1].coupling, v);
+    for v in Coupling::ALL {
+        assert_eq!(with("cpl2 Gnd", &format!("cpl2 {}", v.name())).setup.ch[1].coupling, v);
     }
     for v in [None, Some(Idle::Off), Some(Idle::LoopHold), Some(Idle::NoSetup), Some(Idle::Peak)] {
         assert_eq!(with("why peak", &format!("why {}", Idle::word(v))).idle, v);
@@ -193,8 +193,9 @@ fn a_bad_value_of_the_setup2_text_is_refused() {
     for (from, to) in [("4 341", "4"), ("9 15 1", "9 15"), ("37 4100", "37"), ("-57 1", "-57")] {
         assert!(setup_of_reply(&t.replace(from, to)).is_err(), "{from} as {to}");
     }
-    for m in console::reply::fields::MISSING {
-        let s = setup_of_reply(&t.replace("BadFile", &format!("{m:?}"))).unwrap();
+    use ui::refs::Missing;
+    for m in Missing::ALL {
+        let s = setup_of_reply(&t.replace("BadFile", m.name())).unwrap();
         assert_eq!(s.refs.missing, Some((3, m)));
     }
 }
@@ -227,5 +228,40 @@ fn a_bad_value_of_the_setup3_text_is_refused() {
         ("85 3 4661 6 4", "85 3"),
     ] {
         assert!(setup_of_reply(&t.replace(from, to)).is_err(), "{from} as {to}");
+    }
+}
+
+/// Every enum value goes name -> value -> name, and a name is the `Debug` word the console prints
+/// in `SETUP?` and `rawrec` writes into logs (a rename of a variant changes the text format).
+#[test]
+fn every_enum_value_goes_name_to_value_to_name() {
+    use fpgamap::{
+        acq::{Depth, Slope, Sweep},
+        fe::Coupling,
+        start::AcqMode,
+    };
+    use std::fmt::Debug;
+    use ui::refs::Missing;
+    fn round<T: Copy + PartialEq + Debug>(
+        all: &[T],
+        name: fn(T) -> &'static str,
+        from_name: fn(&str) -> Option<T>,
+    ) {
+        for (i, &v) in all.iter().enumerate() {
+            assert_eq!(name(v), format!("{v:?}"));
+            assert_eq!(from_name(name(v)), Some(v));
+            assert_eq!(all.iter().position(|&w| name(w) == name(v)), Some(i), "{v:?} twice");
+        }
+        assert_eq!(from_name("no such name"), None);
+        assert_eq!(from_name(""), None);
+    }
+    round(&Sweep::ALL, Sweep::name, Sweep::from_name);
+    round(&Depth::ALL, Depth::name, Depth::from_name);
+    round(&Slope::ALL, Slope::name, Slope::from_name);
+    round(&AcqMode::ALL, AcqMode::name, AcqMode::from_name);
+    round(&Coupling::ALL, Coupling::name, Coupling::from_name);
+    round(&Missing::ALL, Missing::name, Missing::from_name);
+    for (word, m) in Missing::ALL.into_iter().enumerate() {
+        assert_eq!(m as usize, word, "{m:?}: the wire word is the position");
     }
 }

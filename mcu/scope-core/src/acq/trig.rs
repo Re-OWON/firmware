@@ -9,6 +9,24 @@ pub enum Slope {
     Falling,
 }
 
+impl Slope {
+    /// Every value, in declaration order (the host tools' name table).
+    pub const ALL: [Slope; 2] = [Slope::Rising, Slope::Falling];
+
+    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Slope::Rising => "Rising",
+            Slope::Falling => "Falling",
+        }
+    }
+
+    /// The value named `name` (the inverse of `name`).
+    pub fn from_name(name: &str) -> Option<Slope> {
+        Slope::ALL.iter().copied().find(|v| v.name() == name)
+    }
+}
+
 /// Edge trigger settings as the user sets them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trig {
