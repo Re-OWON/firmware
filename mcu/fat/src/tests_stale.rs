@@ -241,7 +241,8 @@ fn a_broken_sector_is_repeated_beside_a_change_of_the_pc() {
     assert!(repeated > 3 * 16);
 }
 
-/// An open record with a valid checksum (the FAT included) for an address outside the volume changes nothing.
+/// An open record with a valid checksum (the FAT included) for an address outside the volume: only its done word is
+/// written, so the next boot does not judge it again.
 #[test]
 fn a_target_outside_the_volume_is_never_written() {
     let mut buf = [0u8; SECTOR];
@@ -261,7 +262,10 @@ fn a_target_outside_the_volume_is_never_written() {
         let mut c = c.clone();
         c.power_on();
         c.changed.insert(0x1000, Rc::new(log));
-        results.push((recover(&mut c, &mut buf).unwrap(), c.ops));
+        let before = c.image();
+        results.push((recover(&mut c, &mut buf).unwrap(), c.ops, recover(&mut c, &mut buf).unwrap()));
+        log[last + 12..last + 16].fill(0);
+        assert!(c.sector(0x1000) == log && c.image()[0x2000..] == before[0x2000..] && c.image()[..0x1000] == before[..0x1000]);
     }
-    assert_eq!(results, [(true, 1), (false, 0), (false, 0), (false, 0)]); // the first: whole, done word only
+    assert_eq!(results, [(true, 1, false); 4]); // the first: whole
 }

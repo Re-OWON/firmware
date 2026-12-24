@@ -4,7 +4,7 @@
 //! erased, and `recover` (once at boot, before anything else reads or writes the drive) repeats an
 //! interrupted write. Layout, order of a write, rule and limits: below the imports.
 use crate::crc::crc32;
-use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_LFN, SECTOR};
+use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_LFN, ATTR_VOLUME, ENTRY, FREE, SECTOR};
 
 // Layout (drive addresses): 0x1000 = the log, 256 records of 16 bytes, filled from the start
 // without an erase; 0x2000 to 0x3EFFF = 61 image slots of one sector, used in turn (record n: slot
@@ -30,7 +30,18 @@ use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_LFN, SECTOR};
 // - A broken directory sector is repeated only while the FAT is the one it was written for (in the
 //   record's CRC): after a PC repaired the FAT, the old entries could point at free or foreign
 //   clusters.
+// - A PC can write the log and the slots too, so a record can name any address. Only a sector that the firmware writes
+//   through the journal is a target (`Volume::is_target`): the first FAT, a root sector, a cluster of a directory that
+//   the root holds; never the cluster of SYSTEM/TABLE.BIN. A record for another address is marked done, nothing else
+//   is written. A directory inside a directory is no target: no firmware code writes one (all its files lie in the
+//   root or in SYSTEM); code that does must widen `is_target` first, or a power cut there is not repaired.
+// - The first FAT, never another copy, decides which clusters belong to a directory. It is whole then: only the last
+//   record is repeated, a cut FAT write is that last record itself (its target needs no FAT), and the record of a
+//   directory sector counts only with the FAT it was written for (above). A PC can make a record for any FAT it wrote;
+//   TABLE.BIN's cluster is known from the directory entry of the file, not from the FAT.
 // What the target cannot tell:
+// - Who made the record. A PC that breaks the head of the FAT or of a directory sector and adds a record for it gets
+//   its image written there: nothing judges the content of an image.
 // - A cut inside the strike itself (11 bytes, 3 in the FAT) that changed only a few bits: may count
 //   as whole, the first entry of the sector stays damaged. The same for a cut inside the program of
 //   the last byte.
@@ -144,6 +155,50 @@ impl Volume {
         Ok(!whole(target == self.fat, &head))
     }
 
+    /// `target` is a sector the firmware writes through the journal: the first FAT, a root sector, or one in a cluster of
+    /// a directory that the root holds, SYSTEM/TABLE.BIN's cluster excepted (whatever entry leads there).
+    #[inline(never)] // as records_used
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn is_target<D: Disk>(&self, disk: &mut D, target: u32) -> Result<bool, Error<D::Error>> {
+        if target % SECTOR as u32 != 0 {
+            return Ok(false);
+        }
+        if target == self.fat || (self.root..self.data).contains(&target) {
+            return Ok(true);
+        }
+        // An address before the data wraps past every cluster.
+        let cluster = (target.wrapping_sub(self.data) / SECTOR as u32 >> self.cluster_sectors.trailing_zeros()) + 2;
+        // A cluster is in one chain: the walks of all directories together end after `clusters` steps, on a drive whose
+        // chains a PC joined or closed to rings too.
+        let mut steps = self.clusters;
+        let (mut at, end) = (self.root, self.root + self.root_entries * ENTRY as u32);
+        let mut c = 0; // the present cluster of the present directory
+        loop {
+            if self.valid_cluster(c) {
+                if c as u32 == cluster {
+                    return Ok(!self.locked(disk, c));
+                }
+                if steps == 0 {
+                    return Ok(false);
+                }
+                steps -= 1;
+                c = self.fat_next(disk, c)?;
+                continue;
+            }
+            let mut e = [0u8; ENTRY];
+            if at < end {
+                disk.read(at, &mut e)?;
+            }
+            if e[0] == 0 {
+                return Ok(false); // the end, or the end marker: `lookup` goes no further either
+            }
+            if e[0] != FREE && e[11] & (ATTR_DIR | ATTR_VOLUME) == ATTR_DIR {
+                c = u16::from_le_bytes([e[26], e[27]]);
+            }
+            at += ENTRY as u32;
+        }
+    }
+
     /// Bytes from one FAT copy to the next.
     pub(crate) fn fat_stride(&self) -> u32 {
         (self.root - self.fat) / self.fats as u32
@@ -232,8 +287,9 @@ fn finish<D: Disk>(disk: &mut D, n: u32, buf: &mut Sector) {
 
 /// Repeat the metadata write a power cut interrupted: call once at boot, before the drive is used and before USB
 /// starts. True = there was an open record; its sector was written again if it was broken, and the record is done now.
-/// A cut in here changes nothing: the record stays open for the next boot. A record for another FAT is ignored. A log
-/// without a free record (full, or foreign bytes) is erased.
+/// A cut in here changes nothing: the record stays open for the next boot. A record for a sector that is no target
+/// (`is_target`) writes nothing there and is done now as well, so the next boot does not meet it again. A record for
+/// another FAT is ignored. A log without a free record (full, or foreign bytes) is erased.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn recover<D: Disk>(disk: &mut D, buf: &mut Sector) -> Result<bool, Error<D::Error>> {
@@ -249,14 +305,13 @@ pub fn recover<D: Disk>(disk: &mut D, buf: &mut Sector) -> Result<bool, Error<D:
     disk.read(record_at(used - 1), &mut record)?;
     let word = |i: usize| u32::from_le_bytes([record[i], record[i + 1], record[i + 2], record[i + 3]]);
     let (target, slot, crc, done) = (word(0), word(4), word(8), word(12));
-    let end = volume.data + volume.clusters * volume.cluster_bytes();
-    let mut open = done == NOT_DONE && slot < SLOT_COUNT && target % SECTOR as u32 == 0 && (volume.fat..end).contains(&target);
+    let mut open = done == NOT_DONE && slot < SLOT_COUNT;
     if open {
         let fat = volume.fat_crc(disk, target)?;
         disk.read(slot_at(slot), buf)?;
         open = record_crc(fat, target, slot, buf) == crc;
     }
-    if open && volume.broken(disk, target)? {
+    if open && volume.is_target(disk, target)? && volume.broken(disk, target)? {
         volume.write_target(disk, target, buf)?;
     }
     if open || used == RECORDS {
