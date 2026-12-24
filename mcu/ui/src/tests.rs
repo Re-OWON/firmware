@@ -251,6 +251,32 @@ fn live_zero_level_and_offset_follow_the_look() {
     assert_eq!(s.as_str(), level);
 }
 
+/// The Math V^2 scale up to 1e20 uV^2 (both channels at 10 V/div x 1000 = 100 MV^2 per div; the text clamped at i64::MAX
+/// = 9.2e18 uV^2 = "9.22MV^2"): the value below the old clamp and the top value read as their true size.
+#[test]
+fn math_scale_text_uv2_up_to_1e20() {
+    use crate::main_screen::{chrome3, math_scale_text};
+    use fpgamap::chan_math::Unit;
+    let text = |u: Unit, amp: bool| {
+        let mut s = crate::text::Text24::new();
+        math_scale_text(&mut s, u, amp).unwrap();
+        std::string::String::from(s.as_str())
+    };
+    let reference = |v: i64, exp: i32, unit: &str| {
+        let mut s = crate::text::Text24::new();
+        chrome3(&mut s, v, exp, unit).unwrap();
+        std::string::String::from(s.as_str())
+    };
+    // below the old clamp (9.2e18): 9.0e18 uV^2 = 9.00 MV^2
+    assert_eq!(text(Unit::Uv2(9_000_000_000_000_000_000), false), reference(9_000_000, 0, "V^2"));
+    // the top value 1e20 uV^2 = 1e8 V^2 = 100 MV^2 (the clamp read 9.22MV^2), also as current
+    assert_eq!(text(Unit::Uv2(100_000_000_000_000_000_000), false), reference(100_000_000, 0, "V^2"));
+    assert_eq!(text(Unit::Uv2(100_000_000_000_000_000_000), true), reference(100_000_000, 0, "A^2"));
+    assert!(text(Unit::Uv2(100_000_000_000_000_000_000), false).contains("100"));
+    // one step above the old clamp keeps counting: 9.3e18 = 9.30 MV^2
+    assert_eq!(text(Unit::Uv2(9_300_000_000_000_000_000), false), reference(9_300_000, 0, "V^2"));
+}
+
 #[test]
 fn live_view_follows_the_setup() {
     use crate::main_screen::{live, Coupling, LiveChannel, LiveInput, LiveText};

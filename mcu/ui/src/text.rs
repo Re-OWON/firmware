@@ -1,23 +1,27 @@
 //! The text buffer and the digit writer every readout formats through.
 use core::fmt::Write;
 
-/// Fixed text buffer for one readout line.
+/// Fixed text buffer of `N` bytes for one readout line; a piece that does not fit is dropped whole (Err).
 #[derive(Clone, Copy)]
-pub struct Text24 {
-    buf: [u8; 24],
+pub struct Text<const N: usize> {
+    buf: [u8; N],
     len: usize,
 }
 
-impl Text24 {
-    pub const fn new() -> Text24 {
-        Text24 { buf: [0; 24], len: 0 }
+/// The readout line buffer (24 bytes); `Text32` for the FFT title.
+pub type Text24 = Text<24>;
+pub type Text32 = Text<32>;
+
+impl<const N: usize> Text<N> {
+    pub const fn new() -> Text<N> {
+        Text { buf: [0; N], len: 0 }
     }
     pub fn as_str(&self) -> &str {
         core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
     }
 }
 
-impl Write for Text24 {
+impl<const N: usize> Write for Text<N> {
     // Inline (always: entry_text call sites outlined `#[inline]` write_char): the formatting helpers (`eng`, `write_dec`, the stats texts) call these per character; out of line they
     // were slow-flash symbols (the `core::fmt` trait path is matched by the cold section of fw/memory.x).
     #[inline(always)]

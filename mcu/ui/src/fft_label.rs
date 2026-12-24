@@ -8,7 +8,10 @@
 //! rate, the FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
 use crate::draw::{rect, slot_text, text, text_width, Area, KEY_AREA};
 use crate::main_screen::RANGE_H;
-use crate::text::Text24;
+use crate::text::{Text24, Text32};
+
+/// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24 cut its "/div").
+type Line = Text32;
 use crate::{stock, Code, Frame};
 use core::fmt::Write;
 use fpgamap::fft::{self, Fft, Window};
@@ -421,7 +424,7 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
             draw_table(f, l, bottom);
         }
     } else if f.rows_hit(ROW_TOP, bottom) {
-        let (mut a, mut b, mut c) = (Text24::new(), Text24::new(), Text24::new());
+        let (mut a, mut b, mut c) = (Line::new(), Text24::new(), Text24::new());
         let _ = l.line1(&mut a);
         let _ = l.line2(&mut b);
         let third = l.line3(&mut c).is_some();
@@ -447,16 +450,18 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
 /// The table block: the title, one row per peak, the THD line; right-aligned in one panel (`Block::FftPeaks`).
 #[inline(never)] // cold block (memory.x): only with the Peaks item On
 fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32) {
-    let mut lines = [Text24::new(), Text24::new(), Text24::new(), Text24::new(), Text24::new(), Text24::new(), Text24::new()];
-    let _ = l.line1(&mut lines[0]);
+    let mut title = Line::new();
+    let _ = l.line1(&mut title);
+    let mut lines = [Text24::new(), Text24::new(), Text24::new(), Text24::new(), Text24::new(), Text24::new()];
     for n in 0..fft_peaks::ROWS {
-        let _ = l.table_row(n, &mut lines[1 + n]);
+        let _ = l.table_row(n, &mut lines[n]);
     }
-    let _ = l.thd_line(&mut lines[1 + fft_peaks::ROWS]);
-    let w = lines.iter().map(|t| text_width(t.as_str())).max().unwrap_or(0);
+    let _ = l.thd_line(&mut lines[fft_peaks::ROWS]);
+    let w = lines.iter().map(|t| text_width(t.as_str())).max().unwrap_or(0).max(text_width(title.as_str()));
     rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, stock::PANEL);
+    slot_text(f, title.as_str(), RIGHT - w, RIGHT, BASE_1, Code::WHITE);
     for (i, t) in lines.iter().enumerate() {
-        slot_text(f, t.as_str(), RIGHT - w, RIGHT, BASE_1 + 12 * i as i32, Code::WHITE);
+        slot_text(f, t.as_str(), RIGHT - w, RIGHT, BASE_1 + 12 * (1 + i as i32), Code::WHITE);
     }
 }
 
@@ -547,6 +552,64 @@ mod tests {
         let mut b = String::new();
         thd_text(&mut b, Some(1234)).unwrap();
         assert_eq!((a.as_str(), b.as_str()), ("THD 0.35%", "THD 12.3%"));
+    }
+
+    /// Every text of the label fits its buffer (`Line`): source x window x timebase x depth x unit, with extreme peaks and
+    /// the peak table; the longest text still sits inside the screen (drawn panel left of the trace-area right edge).
+    #[test]
+    fn every_label_text_fits_its_buffer() {
+        use fpgamap::acq::TIMEBASES;
+        use fpgamap::fft_mcu::COLUMNS;
+        use fpgamap::fft_view::Trace;
+        let mut cols = [3000i16; COLUMNS];
+        cols[100] = 3900;
+        cols[200] = 3500;
+        let mut t = Trace::new();
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0);
+        t.set_offset(3500);
+        let traces = [t.clone(), t];
+        let mut longest = 0;
+        let mut n = 0;
+        let sources = [fft::Source::Ch1, fft::Source::Ch2, fft::Source::Math, fft::Source::Both { next_ch2: false }];
+        for source in sources {
+            for window in [Window::Rect, Window::Hann, Window::FlatTop] {
+                for tb in 0..TIMEBASES as u8 {
+                    for depth in [Depth::K4, Depth::K32] {
+                        for dbv in [false, true] {
+                            let rate = Acq { tb, depth, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.rate_milli_sps();
+                            let f = Fft { on: true, window, source, dbv, peaks: true, size: fft::Size::K8, ..Fft::default() };
+                            let top = (crate::fft_label::FftLabel::new(&f, rate, 1, 1500).unwrap().with_lanes(&f, rate, [true, true], [Some((1, 1500)), Some((2, 900))]))
+                                .with_dbv(&f, [-1000, 1000]);
+                            for l in [top, top.with_table(&f, 0, fft_peaks::build(&traces[0], &f, rate))] {
+                                let mut lines: [Line; 10] = [Line::new(); 10];
+                                l.line1(&mut lines[0]).unwrap_or_else(|_| panic!("line1 {source:?} {window:?} tb {tb}"));
+                                l.line2(&mut lines[1]).unwrap_or_else(|_| panic!("line2 {source:?} tb {tb}"));
+                                if let Some(r) = l.line3(&mut lines[2]) {
+                                    r.unwrap_or_else(|_| panic!("line3 {source:?} tb {tb}"));
+                                }
+                                l.range(&mut lines[3]).unwrap_or_else(|_| panic!("range {source:?} tb {tb}"));
+                                for k in 0..fft_peaks::ROWS {
+                                    if let Some(r) = l.table_row(k, &mut lines[4 + k]) {
+                                        r.unwrap_or_else(|_| panic!("row {k} {source:?} tb {tb}"));
+                                    }
+                                }
+                                if let Some(r) = l.thd_line(&mut lines[9]) {
+                                    r.unwrap_or_else(|_| panic!("thd {source:?} tb {tb}"));
+                                }
+                                // a cut title would end in a partial unit: "/div" is always the end
+                                assert!(lines[0].as_str().ends_with("/div"), "{:?}", lines[0].as_str());
+                                longest = longest.max(lines.iter().map(|t| text_width(t.as_str())).max().unwrap());
+                                n += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(n > 100);
+        // the panel spans RIGHT - w - 1 ..= RIGHT; it stays right of the left screen edge with room for the trace area
+        std::println!("longest label text {longest} px");
+        assert!(RIGHT - longest - 1 >= KEY_AREA.x0 + 100, "label {longest} px too wide for the trace area");
     }
 
     /// A Math view's title names the Math stream, not CH1 / CH2 (it was "FFT CH2" for a kept CH2 option).

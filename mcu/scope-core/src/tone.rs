@@ -144,8 +144,10 @@ fn pair(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
 pub fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i32> {
     let (a, b) = pair(ch1, ch2)?;
     // 20 log10(r) = 10 log10(r^2): the squares, no square root
-    let [ka, kb] = scale.map(|k| k.min(u32::MAX as u64) as u32 as f32);
-    let ratio2 = (b.mag2() * (kb * kb)) / (a.mag2() * (ka * ka));
+    // scale = V/div (up to 1e7 uV) x probe (up to 1000) = 1e10: past u32, so no u32 clamp; the scale ratio first (f32)
+    let [ka, kb] = scale.map(|k| k.max(1) as f32);
+    let kr = kb / ka;
+    let ratio2 = (b.mag2() / a.mag2()) * (kr * kr);
     Some(libm::roundf(10.0 * core::f32::consts::LOG10_E * libm::logf(ratio2) * 1000.0) as i32)
 }
 
@@ -240,6 +242,23 @@ mod tests {
         // -45 deg at 1 kHz = CH2 125 us later
         let d = delay_ps(b1, b2, 1_000_000_000).unwrap();
         assert!((d - 125_000_000).abs() <= 125_000_000 / 45, "{d}");
+    }
+
+    /// Scales past u32 (10 V/div x probe 1000 = 1e10 uV per div) enter the ratio unclamped: the same codes at
+    /// 1e10 against 1e6 uV (1 V/div x 1) read +80 dB on CH2, -80 dB on CH1; 5 V/div x 1000 against 1 V/div x 1 = +73.98 dB.
+    #[test]
+    fn scales_past_u32() {
+        let (rate, f) = (1.0e6, 1_000.0);
+        let c = sine(8192, f, rate, 100.0, 0.0, 0.0, 0);
+        let (b1, b2) = (bin(&c, f, rate), bin(&c, f, rate));
+        let g = gain_mdb(b1, b2, [1_000_000, 10_000_000_000]).unwrap();
+        assert!((g - 80_000).abs() <= 100, "CH2 10 V/div x 1000: {g}");
+        let g = gain_mdb(b1, b2, [10_000_000_000, 1_000_000]).unwrap();
+        assert!((g + 80_000).abs() <= 100, "CH1 10 V/div x 1000: {g}");
+        let g = gain_mdb(b1, b2, [1_000_000, 5_000_000_000]).unwrap();
+        assert!((g - 73_979).abs() <= 100, "5 V/div x 1000: {g}");
+        let g = gain_mdb(b1, b2, [10_000_000_000, 10_000_000_000]).unwrap();
+        assert!(g.abs() <= 100, "equal scales: {g}");
     }
 
     /// No bin: too few periods, above 0.4 cycles / sample, a short read; no ratio from a flat lane or mixed tones.
