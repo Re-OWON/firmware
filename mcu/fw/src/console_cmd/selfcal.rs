@@ -257,10 +257,11 @@ pub(crate) fn selfcal_end_reply(running: Option<&fpgamap::selfcal::Correction>, 
     console::reply::selfcal::end_codes(ch, end, &fpgamap::selfcal::end_codes(&corr, ch, end))
 }
 
-/// Console `SCAL SET`: one cell of the correction in force set to `code` and applied by a
-/// restart of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored correction's
-/// path). RAM only, lost at power-off, reboot, a Self-cal run or SCAL CLEAR. Returns the reply (or ERR). Own frame (the master record copy; toolchain/flash/stack_frames.sh); cold (console only): own
-/// section, out of the fast-flash hot text.
+/// Console `SCAL SET`: one cell of the correction in force set to `code` and applied by a restart
+/// of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored
+/// correction's path). RAM only, lost at power-off, reboot, a Self-cal run or SCAL CLEAR. Returns
+/// the reply (or ERR). Own frame (the master record copy; stack-frame budget check); cold (console
+/// only): own section, out of the fast-flash hot text.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn selfcal_set_cell(

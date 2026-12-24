@@ -249,7 +249,7 @@ fn gen_shape(h: &mut Harness) -> String {
     }
 }
 
-/// GEN on, the GEN screen, the Type row selected and stepped (F2) to ARB0.
+/// GEN on, the GEN screen, the Type row selected and stepped to ARB0.
 fn type_row_at_arb0(h: &mut Harness) {
     let on = h.line("GEN SIN 100 2000 0");
     assert!(on.starts_with("GEN on"), "{on}");
@@ -693,8 +693,9 @@ mod tests {
         assert_eq!(second(&mut h).1, 1);
     }
 
-    /// MSC-READ-STALL: a port reset that comes while a read-back compare holds the pass is answered inside the command, not
-    /// after it (usb_io.rs `pass_drive_step` + poll, screen.rs `HeldUsb::serve`). One test: the USBD double is shared by the threads.
+    /// A port reset that comes while a read-back compare holds the pass is answered inside the
+    /// command, not after it (usb_io.rs `pass_drive_step` + poll, screen.rs `HeldUsb::serve`). One
+    /// test: the USBD double is shared by the threads.
     #[test]
     fn fwhost_read_back_compares_answer_a_port_reset() {
         let mut h = Harness::boot(drive_with(&[]));

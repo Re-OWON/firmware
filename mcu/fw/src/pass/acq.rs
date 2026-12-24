@@ -6,8 +6,8 @@ use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, app_view, FileState, Mode, Pass, Pending, Store, Time, UiState};
 use app::readout_view;
 
-/// Measure period: the newest shadow-loop measurement + the FPGA counter are picked up this often (the loop itself
-/// publishes one per finished run, ~20-25 runs/s at fast timebases, ../docs/30-take-plan).
+/// Measure period: the newest shadow-loop measurement + the FPGA counter are picked up this often
+/// (the loop itself publishes one per finished run, ~20-25 runs/s at fast timebases).
 const MEAS_PERIOD_MS: u32 = 100;
 /// `SHADOW FFT ..` / `SHADOW LOOP FFT ..` arguments -> shadow::Shadow::start's FFT tuple.
 pub(crate) fn shadow_fft_args(f: fpgamap::shadow_args::ShadowFft) -> (fpgamap::take::FftTake, fpgamap::fft::Window, bool) {
@@ -87,7 +87,7 @@ pub(crate) fn pass_timed(
     let fw = &mut acq.acquire.fw;
     fw.modrun.pass(fpga, fw.gen_live.as_ref(), || acquire::gen_cal(fw.gen_trim), fw.arb.running(), &acq.app.gen_settings().modulation, ms);
     if ui.menu.tick(acq.app.settings(), ms) {
-        ref_io.menu_closed(&ui.menu); // 8.x-REF block review a "No waveform saved" line goes with the bar
+        ref_io.menu_closed(&ui.menu); // a "No waveform saved" line goes with the bar
         ui.redraw.request();
     }
     let hold_step = acq.loop_hold.step(acq.app.mode() == Mode::Dmm, acq.app.mode() == Mode::Gen, acq.app.selfcal().active());
@@ -190,10 +190,10 @@ fn bode_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState,
 /// (autoset / self-cal count it). Own frame: the latest-take copy stays out of pass_measure's.
 #[inline(never)]
 fn pass_measure_update(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, hold: &mut readout_view::CounterHold, setup: &fpgamap::start::Setup) -> bool {
-    // levels + timing = the shadow loop's take of the newest record of this setup and record generation
-    // (None until one finished: '-') with the running mean captured at its take (the mean bound, not
-    // acquire::trig_means read below: that follows the live input); the counter pair from one stats snap
-    // none during a loop hold: the last scope run's values are no longer current
+    // levels + timing = the shadow loop's take of the newest record of this setup and record
+    // generation (None until one finished: '-') with the running mean captured at its take (the
+    // mean bound, not acquire::trig_means read below: that follows the live input); the counter
+    // pair from one stats snap; none during a loop hold: the last scope run's values are stale
     let latest = acq.shadow.latest_meas(Some(setup), acq.acquire.engine.record()).filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
     for ch in 0..2 {
@@ -241,8 +241,8 @@ pub(crate) fn pass_tasks(
     }
 }
 
-/// The Self-cal and autoset steps of `pass_tasks` (one of them runs). Not named pass_*: cold (mcu/fw/memory.x), CHECK 6
-/// of toolchain/check/mcu_arch.sh keeps every main-loop pass_* hot.
+/// The Self-cal and autoset steps of `pass_tasks` (one of them runs). Not named pass_*: cold
+/// (mcu/fw/memory.x); check 6 of the architecture gate keeps every main-loop pass_* hot.
 #[inline(never)]
 fn tasks_steps(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, fpga: &mut impl fpgamap::Bus, ms: u32) {
     if let Some((note, done)) =

@@ -1,18 +1,22 @@
-//! Stack overflow guard: the stack lies BELOW the statics (memory.x `.stack`): it grows down
-//! from `_stack_start` (= start of .data, ~0x20004940 today) towards `_stack_end` = the RAM base 0x20000000. An MPU
-//! region with no access covers the lowest `_stack_guard_size` bytes (memory.x, 1024 B), based at the RAM base = aligned
-//! to any size by construction, no rounding loss. A deeper stack access faults on the guard; an access that jumps over
-//! it lands below 0x20000000 (outside RAM), never on the statics: they are above the stack top.
-//! `toolchain/flash/stack_frames.sh` fails below 14272 B stack total (= `_stack_start` - guard top; guard 1024 B).
-//! MPU present on this part: MPU_TYPE 0x800 = 8 regions (read over SWD). `enable` disables every region but the guard
-//! (RASR is UNKNOWN at reset on ARMv7-M, and a bootloader ran before us), the count read from MPU_TYPE DREGION.
-//! The fault: data access to the guard -> MemManage (not enabled) -> escalates to HardFault; HFNMIENA = 0 turns the MPU
-//! off inside HardFault, so the exception entry stacks into the guard RAM and fault.rs writes FAULT_RECORD (CFSR MMFSR
-//! shows DACCVIOL/MSTKERR). The guard RAM below the faulting SP is the HardFault handler's stack: a frame that crosses
-//! deep into the guard leaves the handler little room (HYPOTHESIS: then the entry stacking runs below RAM ->
-//! lockup until the FWDGT reset, no record; the statics stay intact either way).
-//! `STACK_GUARD` holds the guard base for the SWD host scripts (the crash-reset stack test: SP = base +
-//! `_stack_guard_size` (0x400) = the guard top, the next push faults).
+//! Stack overflow guard: the stack lies BELOW the statics (memory.x `.stack`): it grows down from
+//! `_stack_start` (= start of .data, ~0x20004940 today) towards `_stack_end` = the RAM base
+//! 0x20000000. An MPU region with no access covers the lowest `_stack_guard_size` bytes (memory.x,
+//! 1024 B), based at the RAM base = aligned to any size by construction, no rounding loss. A
+//! deeper stack access faults on the guard; an access that jumps over it lands below 0x20000000
+//! (outside RAM), never on the statics: they are above the stack top. The stack-frame budget check
+//! in toolchain/flash fails below 14272 B stack total (= `_stack_start` - guard top; guard 1024 B).
+//! MPU present on this part: MPU_TYPE 0x800 = 8 regions (read over SWD). `enable` disables every
+//! region but the guard (RASR is UNKNOWN at reset on ARMv7-M, and a bootloader ran before us), the
+//! count read from MPU_TYPE DREGION. The fault: data access to the guard -> MemManage (not
+//! enabled) -> escalates to HardFault; HFNMIENA = 0 turns the MPU off inside HardFault, so the
+//! exception entry stacks into the guard RAM and fault.rs writes FAULT_RECORD (CFSR MMFSR shows
+//! DACCVIOL/MSTKERR). The guard RAM below the faulting SP is the HardFault handler's stack: a
+//! frame that crosses deep into the guard leaves the handler little room.
+//! HYPOTHESIS: a deep frame makes the entry stacking run below RAM; lockup until the FWDGT reset,
+//! no record (a crash-reset test with a deep frame would show it wrong); the statics stay intact
+//! either way.
+//! `STACK_GUARD` holds the guard base for the SWD host scripts (the crash-reset stack test: SP =
+//! base + `_stack_guard_size` (0x400) = the guard top, the next push faults).
 
 use core::sync::atomic::{AtomicU32, Ordering};
 

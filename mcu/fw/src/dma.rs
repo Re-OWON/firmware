@@ -67,7 +67,7 @@ impl Dma {
     /// `register` must be a 2-byte aligned address that the DMA may read `buffer.len()` times without a side effect the
     /// caller does not want (a RAM word, a device register, or an unmapped address whose bus error is the point); the
     /// destination `buffer` is a valid slice. The transfer has ended when this returns.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     pub unsafe fn read_fixed16(&mut self, register: *const u16, buffer: &mut [u16]) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)
     }
@@ -130,7 +130,7 @@ impl Dma {
     }
 
     /// End the started transfer (bounded wait); Ok when none runs.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     pub fn finish(&mut self) -> Result<(), DmaError> {
         if !core::mem::take(&mut self.busy) {
             return Ok(());
@@ -145,7 +145,7 @@ impl Dma {
         self.wait()
     }
 
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     fn start(&mut self, fixed: u32, memory: u32, len: usize, to_fixed: bool) -> Result<(), DmaError> {
         if len == 0 || len > MAX_HALFWORDS {
             return Err(DmaError::Length);
@@ -165,7 +165,7 @@ impl Dma {
     }
 
     /// Poll the running transfer to its end (bounded), then switch the channel off.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     fn wait(&mut self) -> Result<(), DmaError> {
         let d = &self.dma;
         let mut result = Err(DmaError::Timeout);

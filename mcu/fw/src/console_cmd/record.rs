@@ -223,7 +223,8 @@ fn dump_take(fpga: &mut impl Bus, setup: &Setup, lane: u8, display: bool, page: 
     result.map(|_| out)
 }
 
-/// `RTAKE?` result (test rows T1-T3, ../docs/30-take-plan section 5): per lane the stats of take 0 and how many takes had its CRC + count.
+/// `RTAKE?` result (test rows 1 to 3 of the take plan): per lane the stats of take 0 and how many
+/// takes had its CRC + count.
 pub(super) struct RecordTakes {
     pub(super) depth: u32,
     pub(super) reps: u8,
@@ -232,9 +233,10 @@ pub(super) struct RecordTakes {
     pub(super) lanes: [Option<(TakeStats, u8)>; 2],
 }
 
-/// T1-T3: `reps` plain takes of the whole held record (take::record_window(depth)), the lanes in `lanes` drained in one
-/// pass (a FIFO word holds both channels; every take writes its own window, so no display window is written back). Blocking (a test command, the
-/// caller marks the pass exempt); the caller checks held / no shadow / no other read-out.
+/// Test rows 1 to 3: `reps` plain takes of the whole held record (take::record_window(depth)), the
+/// lanes in `lanes` drained in one pass (a FIFO word holds both channels; every take writes its
+/// own window, so no display window is written back). Blocking (a test command, the caller marks
+/// the pass exempt); the caller checks held / no shadow / no other read-out.
 #[cfg_attr(target_os = "none", optimize(size))]
 fn retake_record(fpga: &mut impl Bus, setup: &Setup, lanes: [bool; 2], reps: u8, clock: crate::clock::Clock, kick: &mut dyn FnMut(), claim: &mut fpgamap::readout::Claim<'_>) -> Result<RecordTakes, &'static str> {
     let bus = &mut *fpga;

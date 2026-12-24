@@ -7,9 +7,9 @@ use crate::dma::Dma;
 use crate::fpga_bus::SNWTCFG0_WRITE;
 use gd32f3::gd32f303 as pac;
 
-/// Write data phase in HCLK in normal operation. The fpga facade takes address + data 32-40 ns after NWE falls (docs/41 §2).
-/// Measured: DSET 4 passes, i.e. the data stays valid past the NWE rise; the hold margin is unmeasured. Below
-/// WRITE_DSET_MIN is refused.
+/// Write data phase in HCLK in normal operation. The fpga facade takes address + data 32-40 ns
+/// after NWE falls. Measured: DSET 4 passes, i.e. the data stays valid past the NWE rise; the hold
+/// margin is unmeasured. Below WRITE_DSET_MIN is refused.
 pub(crate) const WRITE_DSET_NORMAL: u8 = 10;
 /// Lowest accepted setting. 4 and 5 passed only on the stream path (the 10^6-word write test); the other write paths
 /// (direct, high word, APPLY, S, T / P rows) were not tested there, so 6 is the floor. Do not lower it

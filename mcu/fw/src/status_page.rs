@@ -11,15 +11,19 @@ use gd32f3::gd32f303 as pac;
 
 pub const STATUS_PAGE: u32 = 0x0807_D000;
 pub use settings::upgrade_record::{PAGE_BYTES, PAGE_WORDS};
-/// CAL-LOCK D3: this module's one page ends at or below the master calibration record (fpgamap fe.rs MASTER_ADDR = the start of the
-/// calibration pages, tied to mcu/boot layout.rs CALIBRATION and flashmap.py by flashmap_test.py); no write of this module can reach them.
+/// The page of this module ends at or below the master calibration record (fpgamap fe.rs
+/// MASTER_ADDR = the start of the calibration pages, tied to mcu/boot layout.rs CALIBRATION and
+/// the flash map table in toolchain/flash (flashmap) by the flash map test); no write of this
+/// module can reach them.
 const _: () = assert!(STATUS_PAGE as usize + PAGE_BYTES <= fpgamap::fe::MASTER_ADDR as usize);
 use settings::upgrade_record::Plan;
 pub use settings::upgrade_record::Flag;
 
 const FMC_UNLOCK_KEY_1: u32 = 0x4567_0123;
 const FMC_UNLOCK_KEY_2: u32 = 0xCDEF_89AB;
-/// 500 ms at 120 MHz (DWT cycles): far above the GD32F303 page erase maximum (datasheet class, HYPOTHESIS: ~100 ms) and the word program maximum.
+/// 500 ms at 120 MHz (DWT cycles): far above the GD32F303 page erase maximum and the word program
+/// maximum. HYPOTHESIS: the page erase maximum is ~100 ms (datasheet class); an erase measured
+/// above it would show it wrong.
 const BUSY_TIMEOUT_CYCLES: u32 = 60_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

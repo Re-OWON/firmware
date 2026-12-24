@@ -11,10 +11,10 @@ use crate::pass::usb_io::pass_drive_step;
 use crate::pass::timers::brightness;
 use console::reply::screen as reply;
 
-// (stack_frames.sh 1 KB limit, console_screen was 1044 B): the two arms with the largest
-// locals run in their own frames, so console_screen's frame holds only the shared state.
-/// Console lines of the screen: test screens, screenshots and read-back compares, band dumps, bus write test, note /
-/// focus / REF queries.
+// The two arms with the largest locals run in their own frames (the 1 KB frame limit of the
+// stack-frame budget check), so console_screen's frame holds only the shared state.
+/// Console lines of the screen: test screens, screenshots and read-back compares, band dumps, bus
+/// write test, note / focus / REF queries.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_screen(
@@ -205,9 +205,10 @@ impl PairReads {
     }
 }
 
-/// Single-bit neighbours of the overlay data register 0x01 that a write leaves without effect in interface v3 (docs/46:
-/// 0x00/0x09 not mapped, 0x05 = image_kind, read-only; 0x03 = overlay_ptr is a real register, so it is not one of them):
-/// a mis-decoded address adds or drops an overlay word = a pixel shift in the read-back.
+/// Single-bit neighbours of the overlay data register 0x01 that a write leaves without effect in
+/// interface v3 (0x00/0x09 not mapped, 0x05 = image_kind, read-only; 0x03 = overlay_ptr is a real
+/// register, so it is not one of them): a mis-decoded address adds or drops an overlay word = a
+/// pixel shift in the read-back.
 pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 
 /// Per frame, random overlay codes (xorshift32 per (seed, frame, band), so the compare re-renders
@@ -267,7 +268,10 @@ pub(crate) fn bus_write_test(
                     console::XwMode::Dma => {
                         display::begin_band(&mut *fpga, b);
                         let pushed = dma.push_while(&mut *fpga, frame.as_bytes(), fpgamap::regs::OVERLAY_DATA.addr(), |dma, fpga| {
-                            // Bounded: one band push ~64 us (HYPOTHESIS, unmeasured), one pair round ~1 us; the push has its own bound.
+                            // Bounded: one pair round ~1 us, 10_000 rounds cap the wait; the push
+                            // has its own bound.
+                            // HYPOTHESIS: one band push takes ~64 us; a measured push above 10 ms
+                            // would show it wrong.
                             for _ in 0..10_000 {
                                 if dma.transfer_ended() {
                                     break;
@@ -347,13 +351,15 @@ impl FramePump<'_> {
     }
 }
 
-/// FRAME?: the queued console replies first, then per band: draw it (`draw` = draw_screen of this pass's
-/// state, the sweep finished by the caller) and send its 8 `F` rows; then the 12 `S` lines of `spans` and the 6 `S 3` lines of `lane2` (the last trace frame
-/// written to the span port, shadow::Shadow::shown_spans via FrameState::shadow) and the end
-/// line (`end` = progress percent, shown REF mask, S lines complete = Shadow::shown_all_valid). Nothing else of the main loop runs in between. A stall ends it
-/// with Err(row) (row = the F row in flight, 0 = while the queued replies drain, 240 = during the S / end lines): the
-/// caller replies `FRAME abort <row>` (frame_reply).
-// Cold (console only): own section, out of the fast-flash main loop (R5).
+/// FRAME?: the queued console replies first, then per band: draw it (`draw` = draw_screen of this
+/// pass's state, the sweep finished by the caller) and send its 8 `F` rows; then the 12 `S` lines
+/// of `spans` and the 6 `S 3` lines of `lane2` (the last trace frame written to the span port,
+/// shadow::Shadow::shown_spans via FrameState::shadow) and the end line (`end` = progress percent,
+/// shown REF mask, S lines complete = Shadow::shown_all_valid). Nothing else of the main loop runs
+/// in between. A stall ends it with Err(row) (row = the F row in flight, 0 = while the queued
+/// replies drain, 240 = during the S / end lines): the caller replies `FRAME abort <row>`
+/// (frame_reply).
+// Cold (console only): own section, out of the fast-flash main loop.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn frame_dump(
@@ -429,9 +435,9 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
     pub(crate) ac: &'a mut acquire::Acquire,
 }
 
-/// USB for a console command that holds the pass (FRAME?, SCREENSHOT, SHOT?, the SHADOW? compare: up to seconds, repeated
-/// as fast as a script asks): the device with its classes, and the drive. Without `serve` a port reset stays unanswered
-/// and a drive READ stands still until the pass ends (MSC-READ-STALL).
+/// USB for a console command that holds the pass (FRAME?, SCREENSHOT, SHOT?, the SHADOW? compare:
+/// up to seconds, repeated as fast as a script asks): the device with its classes, and the drive.
+/// Without `serve` a port reset stays unanswered and a drive READ stands still until the pass ends.
 pub(crate) struct HeldUsb<'a> {
     pub(crate) device: &'a mut UsbDevice<'static, UsbBusT>,
     pub(crate) toggles: &'a mut usbd::ToggleReset<'static, crate::usb::UsbHw>,

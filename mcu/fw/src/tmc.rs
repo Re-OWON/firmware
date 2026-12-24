@@ -1,14 +1,17 @@
-//! USBTMC-USB488 interface of the composite device: the usb-device class around the protocol state
-//! machine (mcu/usbtmc) and the SCPI engine (instrument.rs). Interface FE/03/01, Bulk-OUT + Bulk-IN 64 B,
-//! Interrupt-IN 2 B (READ_STATUS_BYTE answers). Linux binds it with the usbtmc driver (/dev/usbtmcN), VISA as USB0::...::INSTR.
+//! USBTMC interface (USB488 subclass) of the composite device: the usb-device class around the
+//! protocol state machine (mcu/usbtmc) and the SCPI engine (instrument.rs). Interface FE/03/01,
+//! Bulk-OUT + Bulk-IN 64 B, Interrupt-IN 2 B (READ_STATUS_BYTE answers). Linux binds it with the
+//! usbtmc driver (/dev/usbtmcN), VISA as USB0::...::INSTR.
 //!
-//! Main loop order per pass: `device.poll(..)`, then `service(scpi, instrument)`: Bulk-OUT is read only while the
-//! state machine can take a packet (else the endpoint NAKs), a complete message executes at once, then the Bulk-IN
-//! packet is queued and a READ_STATUS_BYTE of this pass is answered on Interrupt-IN with the status after that message.
+//! Main loop order per pass: `device.poll(..)`, then `service(scpi, instrument)`: Bulk-OUT is read
+//! only while the state machine can take a packet (else the endpoint NAKs), a complete message
+//! executes at once, then the Bulk-IN packet is queued and a READ_STATUS_BYTE of this pass is
+//! answered on Interrupt-IN with the status after that message.
 //!
-//! stm32-usbd `set_stalled(false)` leaves the data toggle as it is, USB 2.0 9.4.5 wants DATA0 after a
-//! CLEAR_FEATURE(ENDPOINT_HALT): control_out resets DTOG of the addressed endpoint (any but EP0: usbd-storage stalls its
-//! bulk endpoints too; this class is polled first) and leaves the request to usb-device (unstall).
+//! stm32-usbd `set_stalled(false)` leaves the data toggle as it is, USB 2.0 9.4.5 wants DATA0
+//! after a CLEAR_FEATURE(ENDPOINT_HALT): control_out resets DTOG of the addressed endpoint (any
+//! but EP0: usbd-storage stalls its bulk endpoints too; this class is polled first) and leaves the
+//! request to usb-device (unstall).
 
 use scpi::{Full, Output, Reply, Run, ScpiSession, Transport};
 use usb_device::class_prelude::*;
