@@ -67,7 +67,7 @@ fn enter_resets_and_starts() {
     d.variant.count2400 = true;
     let _ = d.frame(&DCV);
     d.set_hold(true);
-    d.set_note(Note::Text("x"));
+    d.set_note(Note::Logging);
     d.range_goal = Some(RangeGoal { index: 1, presses: 3, wait: 0 });
     assert_eq!(d.enter(), crate::mode_plan());
     let mut fresh = Session::new();

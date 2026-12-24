@@ -98,16 +98,20 @@ fn run_or(d: &mut Session, p: Option<Plan>, note: Note) -> DmmEvent {
     }
 }
 
-/// The text of a note line (our own wording; the start failure is the meter state text too).
-pub fn note_text(note: Note) -> &'static str {
+/// The text of the note line, "" for none (our wording; the start failure is also the meter text).
+pub fn note_text(note: Option<Note>) -> &'static str {
     match note {
-        Note::StartFailed => page::METER_FAILED,
-        Note::RangeNotReached => "Range not reached",
-        Note::NoRangeSteps => "No range steps on this input",
-        Note::RelRefused => "REL: DC and resistance only, not held",
-        Note::StatsOff => "Min/Max/Avg is off (Return)",
-        Note::NoReadingToHold => "No reading to hold",
-        Note::Text(t) => t,
+        None => "",
+        Some(Note::StartFailed) => page::METER_FAILED,
+        Some(Note::RangeNotReached) => "Range not reached",
+        Some(Note::NoRangeSteps) => "No range steps on this input",
+        Some(Note::RelRefused) => "REL: DC and resistance only, not held",
+        Some(Note::StatsOff) => "Min/Max/Avg is off (Return)",
+        Some(Note::NoReadingToHold) => "No reading to hold",
+        Some(Note::Logging) => "Logging",
+        Some(Note::Stopping) => "Stopping",
+        Some(Note::NoLogHere) => "No log here",
+        Some(Note::File(r)) => r.word(),
     }
 }
 
@@ -136,8 +140,6 @@ pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
 #[derive(Clone, Copy, PartialEq)]
 pub struct DmmView {
     meter: Meter,
-    /// The reading on show (the held one while the display hold is on).
-    reading: Option<Reading>,
     /// The function a page without a reading still names (`Session::last_function`).
     last_function: Option<Reading>,
     variant: Variant,
@@ -164,7 +166,6 @@ impl DmmView {
 pub fn view(d: &Session) -> DmmView {
     DmmView {
         meter: d.meter(),
-        reading: d.shown(),
         last_function: d.last_function(),
         variant: d.variant(),
         hold: d.hold(),
@@ -181,8 +182,12 @@ pub fn view(d: &Session) -> DmmView {
 /// readings, so the reading's unit is the unit of the values.
 pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
     let v = d.stats?;
-    let exp = d.reading.map_or(dmm::stats::KEY_EXP, |r| r.exp);
-    let unit = d.reading.map(|r| unit_text(&r));
+    let reading = match d.meter {
+        Meter::Measuring(r) => Some(r),
+        _ => None,
+    };
+    let exp = reading.map_or(dmm::stats::KEY_EXP, |r| r.exp);
+    let unit = reading.map(|r| unit_text(&r));
     let one = |label: &str, k: Option<i32>| {
         let mut t = Text24::new();
         let _ = t.write_str(label);

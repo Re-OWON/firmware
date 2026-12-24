@@ -5,6 +5,7 @@
 //! plans; the SCPI model (`:DMM:...`) reads and steers the same `Session`.
 
 use crate::{Plan, Reading, State, Stats, Target, Variant};
+use scope_core::file_result::FileResult;
 
 /// Chip link after the DMM mode entry (`crate::mode_plan`). The entry has no answer handshake (0xBB
 /// / 0xEE answer only the 0xCC start), so the first frame is the only sign of life; what the meter
@@ -53,8 +54,14 @@ pub enum Note {
     StatsOff,
     /// Run/Stop with nothing to hold.
     NoReadingToHold,
-    /// The word of a log start / end (the file result's own word), or any other text a tool sets.
-    Text(&'static str),
+    /// A log started (Save > File F4 Start).
+    Logging,
+    /// A running log was told to stop.
+    Stopping,
+    /// A log stop or start with nothing to log.
+    NoLogHere,
+    /// A log start refused, or a log ended: how (the file result's word).
+    File(FileResult),
 }
 
 /// DMM session state.
@@ -378,7 +385,7 @@ impl Session {
         if self.link != Link::Off {
             self.link = Link::Running;
         }
-        if self.note == Some(Note::StartFailed) {
+        if matches!(self.note, Some(Note::StartFailed)) {
             self.note = None;
         }
         self.last = Some(r);

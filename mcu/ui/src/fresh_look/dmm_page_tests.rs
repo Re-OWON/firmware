@@ -272,7 +272,7 @@ fn slot_fit_list() {
         ("No range steps on this input", "screen"),
         ("REL: DC and resistance only, not held", "screen"),
         ("Range not reached", "session"),
-        (crate::dmm_screen::note_text(dmm::Note::StartFailed), "session"),
+        (crate::dmm_screen::note_text(Some(dmm::Note::StartFailed)), "session"),
         ("Logging", "log"),
         ("Stopping", "log"),
         ("No log here", "log"),

@@ -59,7 +59,7 @@ pub(crate) struct ShownNote<'a> {
 pub(crate) fn shown_note<'a>(ui: &'a UiState, acq: &'a AcqState) -> Option<ShownNote<'a>> {
     let page_note = match ui::screen::page(ui.redraw.test_screen().map(usize::from), acq.app.mode())
     {
-        Page::Dmm => ui.dmm_ui.note().map_or("", ui::dmm_screen::note_text),
+        Page::Dmm => ui::dmm_screen::note_text(ui.dmm_ui.note()),
         Page::Gen if !acq.app.gen_settings().on => acq.app.gen_ui().note(),
         Page::Gen | Page::Scope | Page::Test(_) => "",
     };

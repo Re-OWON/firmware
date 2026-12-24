@@ -106,9 +106,10 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
         }
     }
     // A failed start already shows its fault text at the state place: the session's note of it is not drawn twice.
-    let fault_shown = d.meter == Meter::Failed && d.note == Some(Note::StartFailed);
-    if let Some(n) = d.note.filter(|_| !fault_shown) {
-        face::text(f, T2.s, note_text(n), NOTE_AT.0, NOTE_AT.1, RED);
+    let fault_shown = matches!((d.meter, d.note), (Meter::Failed, Some(Note::StartFailed)));
+    let note = note_text(d.note);
+    if !note.is_empty() && !fault_shown {
+        face::text(f, T2.s, note, NOTE_AT.0, NOTE_AT.1, RED);
     }
     tray::ground(f);
     for (k, &(title, value, selected)) in d.boxes.iter().enumerate() {

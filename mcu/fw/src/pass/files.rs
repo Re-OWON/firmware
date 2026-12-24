@@ -239,7 +239,7 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             ui.menu.clear_note(ui::menu::Act::LogStart);
             file_result_note(ui, ms, note, "");
         } else {
-            log_note(ui, source == LogSource::Dmm, ui::menu::Act::LogStart, note.word());
+            log_note(ui, source == LogSource::Dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
         }
         ui.redraw.request();
     }
