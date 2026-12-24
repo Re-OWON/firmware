@@ -19,9 +19,16 @@ pub fn file_reply(r: FileReply<'_>) -> console::Action {
             files::SaveTail::None => console::reply::save::plain(o.name, o.note, o.ms),
         },
         FileReply::Ref(q) => {
-            let mut slots: [Option<console::reply::refs::SlotFields>; fpgamap::refwave::SLOTS] = [None; fpgamap::refwave::SLOTS];
+            use console::reply::refs::Slot;
+            use fpgamap::refwave::Stale;
+            let mut slots = [Slot::Empty; fpgamap::refwave::SLOTS];
             for (out, s) in slots.iter_mut().zip(q.read_slots()) {
-                *out = s.map(|i| (i.source, i.range, i.tb, i.probe, i.crc));
+                *out = match s {
+                    Ok(i) => Slot::Saved((i.source, i.range, i.tb, i.probe, i.crc)),
+                    Err(Stale::Empty) => Slot::Empty,
+                    Err(Stale::OtherFormat) => Slot::Format,
+                    Err(Stale::Lost) => Slot::Lost,
+                };
             }
             console::reply::refs::query(q.mask, &slots[..q.read_slots().len()], q.err)
         }

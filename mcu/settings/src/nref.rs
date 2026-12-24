@@ -4,7 +4,7 @@
 //! at boot before USB starts (zero clusters = every slot empty); afterwards only in-place cluster rewrites, re-checked
 //! against a host change (Error::Changed -> one remount + lookup, never a create).
 use fat::{Disk, Entry, Sector, Volume, SECTOR};
-use scope_core::refwave::{self, Info, SLOTS};
+use scope_core::refwave::{self, Info, Stale, SLOTS};
 
 use crate::{fixed_file, Error};
 
@@ -50,17 +50,17 @@ impl RefStore {
         }
     }
 
-    /// Read slot `slot` into `buf` and decode it: Some(info) = a valid record (its words in `buf`, refwave::words),
-    /// None = empty / torn / foreign. The file is re-checked first (a host change -> find it again once).
-    pub fn load_slot<D: Disk>(&mut self, disk: &mut D, buf: &mut Sector, slot: usize) -> Result<Option<Info>, Error<D::Error>> {
+    /// Read slot `slot` into `buf` and classify it: Ok(info) = a valid record (its words in `buf`, refwave::words),
+    /// Err(why) = no record (`Stale`). The file is re-checked first (a host change -> find it again once).
+    pub fn load_slot<D: Disk>(&mut self, disk: &mut D, buf: &mut Sector, slot: usize) -> Result<Result<Info, Stale>, Error<D::Error>> {
         if slot >= SLOTS {
-            return Ok(None);
+            return Ok(Err(Stale::Empty));
         }
         match self.vol.check_file(disk, PATH, &self.entry) {
             Err(fat::Error::Changed) => self.refind(disk)?,
             r => r?,
         }
         self.vol.read(disk, &self.entry, (slot * SECTOR) as u32, buf)?;
-        Ok(refwave::decode(buf))
+        Ok(refwave::classify(buf))
     }
 }

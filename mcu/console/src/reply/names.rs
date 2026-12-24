@@ -30,7 +30,7 @@ name_fn!(sweep_name, Sweep: Auto, Normal, Single);
 name_fn!(acq_mode_name, AcqMode: Sample, Peak, HiRes);
 name_fn!(coupling_name, Coupling: Dc, Ac, Gnd);
 name_fn!(window_name, Window: Rect, Hann, FlatTop);
-name_fn!(missing_name, Missing: Empty, NoDrive, UsbBusy, ReadError, NoLayer);
+name_fn!(missing_name, Missing: Empty, OtherFormat, Lost, NoDrive, DriveError, DriveFull, BadFile, UsbBusy, ReadError, NoLayer);
 name_fn!(menu_item_name, MenuItem: OnOff, Source, Window, Mode, Zoom, Unit, Peaks);
 name_fn!(setting_name, Setting: Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, Ch2Switch, Ch2Coupling, Ch2Probe,
             Ch2Bandwidth, Acquisition, RecordLength, XyMode, Refresh, Counter, MeasureOn, MeasureSource, MeasureType,

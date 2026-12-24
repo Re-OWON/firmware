@@ -16,8 +16,8 @@
 //! Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
 //!   0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8 time/div index
 //!   (acq timebase), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 / 100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC-32
-//!   (IEEE, = settings::crc32) of bytes 0..610; the rest of the cluster 0xFF. Anything else (erased, zeroed, torn,
-//!   another version, a field out of range) = an empty slot.
+//!   (IEEE, = settings::crc32) of bytes 0..610; the rest of the cluster 0xFF. Anything else is a `Stale` slot: no
+//!   magic (erased, zeroed) = Empty, another version = OtherFormat, a torn or damaged record = Lost.
 
 use crate::fe::{RANGE_MAX, RANGE_MIN};
 
@@ -38,7 +38,7 @@ pub const EMPTY_WORD: u16 = 0x00FF;
 
 const MAGIC: [u8; 4] = *b"NREF";
 
-/// Bump on any layout change (an old record then reads as an empty slot).
+/// Bump on any layout change (an old record then reads as `Stale::OtherFormat`).
 const VERSION: u16 = 1;
 
 const SOURCE_AT: usize = 6;
@@ -126,18 +126,38 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     decode(out).is_some()
 }
 
+/// Why a cluster is not a valid record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stale {
+    /// No magic: never saved, erased, zeroed or foreign.
+    Empty,
+    /// Magic, but another version: a record of another fw layout.
+    OtherFormat,
+    /// Magic and version, but the CRC, a field or a word fails: a saved record that was damaged.
+    Lost,
+}
+
 /// The record's Info when the cluster holds a valid record (magic, version, CRC, every field and word in range); the
 /// words stay in the cluster (`words`): no 600 B copy on the stack.
+pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
+    classify(b).ok()
+}
+
+/// `decode` with the reason: the magic tells a slot never saved from one that was saved and no longer reads.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
+pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
+    if b[0..4] != MAGIC {
+        return Err(Stale::Empty);
+    }
+    if u16::from_le_bytes([b[4], b[5]]) != VERSION {
+        return Err(Stale::OtherFormat);
+    }
     let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb: b[TB_AT], probe: b[PROBE_AT] };
-    let ok = b[0..4] == MAGIC
-        && u16::from_le_bytes([b[4], b[5]]) == VERSION
-        && u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]]) == crc(&b[..CRC_AT])
+    let ok = u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]]) == crc(&b[..CRC_AT])
         && info.valid()
         && words(b).all(word_ok);
-    ok.then_some(info)
+    if ok { Ok(info) } else { Err(Stale::Lost) }
 }
 
 /// The 300 column words of a record (valid after `decode`).
@@ -227,6 +247,18 @@ mod tests {
         let mut b = good;
         b[WORDS_AT + 5] ^= 1;
         assert_eq!(decode(&b), None, "CRC");
+        // the reason: no magic = never saved, magic + another version, magic + version + any failure = lost
+        assert_eq!(classify(&[0u8; CLUSTER]), Err(Stale::Empty));
+        assert_eq!(classify(&[0xFFu8; CLUSTER]), Err(Stale::Empty));
+        let mut b = good;
+        b[4] = 2;
+        assert_eq!(classify(&b), Err(Stale::OtherFormat));
+        b = good;
+        b[WORDS_AT + 5] ^= 1;
+        assert_eq!(classify(&b), Err(Stale::Lost));
+        b[SOURCE_AT] = 2;
+        assert_eq!(classify(&b), Err(Stale::Lost));
+        assert_eq!(classify(&good), Ok(info()));
         // encode refuses what decode would reject
         let mut b = [0u8; CLUSTER];
         assert!(!encode(&Info { tb: 200, ..info() }, &spans(), &mut b));

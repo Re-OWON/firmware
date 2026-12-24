@@ -877,7 +877,7 @@ mod nref_store {
     /// (info, words) of a slot, None = empty.
     fn load(st: &mut RefStore, disk: &mut Mem, slot: usize) -> Option<(Info, Vec<u16>)> {
         let mut buf = [0u8; SECTOR];
-        st.load_slot(disk, &mut buf, slot).unwrap().map(|i| (i, refwave::words(&buf).collect()))
+        st.load_slot(disk, &mut buf, slot).unwrap().ok().map(|i| (i, refwave::words(&buf).collect()))
     }
 
     fn want(k: u8) -> Option<(Info, Vec<u16>)> {

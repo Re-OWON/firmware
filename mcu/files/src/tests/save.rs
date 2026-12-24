@@ -78,7 +78,7 @@ fn run_shot(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram, mut ms: u32, step_ms
 }
 
 /// Every free cluster taken: files of halving length until one cluster no longer fits.
-fn fill_up(d: &mut Ram) {
+pub(super) fn fill_up(d: &mut Ram) {
     let v = Volume::mount(d).unwrap();
     let mut s = [0u8; fat::SECTOR];
     let (mut len, mut i) = (16u32 << 20, 0);

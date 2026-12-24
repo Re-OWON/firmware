@@ -8,6 +8,19 @@ use core::fmt::Write;
 /// crate's `refs::SlotInfo` mapped by the fw (fw `file_reply`).
 pub type SlotFields = (u8, u8, u8, u8, u32);
 
+/// One slot of `REF?`: what its cluster holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// Never saved (`R<n> -`).
+    Empty,
+    /// A record of another layout version (`R<n> format`).
+    Format,
+    /// A saved record that no longer decodes (`R<n> lost`).
+    Lost,
+    /// A valid record.
+    Saved(SlotFields),
+}
+
 /// `SHADOW?` compare tail as record tokens: `0` = no slot shown, `1 <mask of the slots in the model>` (`Ok(have)`, only when `shown`
 /// != 0; text ` ref <mask hex>`), `2 <why: text>` (text ` ref ERR <why>`).
 pub fn compare_tail(out: &mut Rec, shown: u8, refs: Result<u8, &str>) {
@@ -21,17 +34,19 @@ pub fn compare_tail(out: &mut Rec, shown: u8, refs: Result<u8, &str>) {
     }
 }
 
-/// `REF mask <shown> [ R<n> CH<c> range <r> tb <t> probe <p> crc <crc> | R<n> -]... [ ERR <why>]`; `slots` = the slots read
-/// before the first failure, `err` = that failure (or `no drive`).
-pub fn query(mask: u8, slots: &[Option<SlotFields>], err: Option<&str>) -> Action {
+/// `REF mask <shown> [ R<n> CH<c> range <r> tb <t> probe <p> crc <crc> | R<n> - | R<n> format | R<n> lost]... [ ERR <why>]`; `slots` = the slots read
+/// before the first failure, `err` = that failure or the reason there is no store (`ui::refs::Missing::text`).
+pub fn query(mask: u8, slots: &[Slot], err: Option<&str>) -> Action {
     line(|out| {
         let _ = write!(out, "REF mask {:x}", mask);
         for (n, s) in slots.iter().enumerate() {
             let _ = match s {
-                Some((source, range, tb, probe, crc)) => {
+                Slot::Saved((source, range, tb, probe, crc)) => {
                     write!(out, " R{} CH{} range {} tb {} probe {} crc {:08x}", n + 1, u32::from(*source) + 1, u32::from(*range), u32::from(*tb), u32::from(*probe), crc)
                 }
-                None => write!(out, " R{} -", n + 1),
+                Slot::Empty => write!(out, " R{} -", n + 1),
+                Slot::Format => write!(out, " R{} format", n + 1),
+                Slot::Lost => write!(out, " R{} lost", n + 1),
             };
         }
         if let Some(e) = err {
@@ -48,11 +63,12 @@ mod tests {
 
     #[test]
     fn query_texts_and_worst_case() {
-        let i = (1, 9, 12, 1, 0xabc);
-        assert_eq!(text(query(0x5, &[Some(i), None], None)), "REF mask 5 R1 CH2 range 9 tb 12 probe 1 crc 00000abc R2 -\r\n");
-        assert_eq!(text(query(0, &[], Some("no drive"))), "REF mask 0 ERR no drive\r\n");
-        assert_eq!(text(query(0xf, &[None, None, None, None], None)), "REF mask f R1 - R2 - R3 - R4 -\r\n");
-        let w = || Some((1, u8::MAX, u8::MAX, u8::MAX, u32::MAX));
+        let i = Slot::Saved((1, 9, 12, 1, 0xabc));
+        assert_eq!(text(query(0x5, &[i, Slot::Empty], None)), "REF mask 5 R1 CH2 range 9 tb 12 probe 1 crc 00000abc R2 -\r\n");
+        assert_eq!(text(query(0, &[], Some("No drive"))), "REF mask 0 ERR No drive\r\n");
+        assert_eq!(text(query(1, &[Slot::Format, Slot::Lost, Slot::Empty], Some("Bad NREF.BIN"))), "REF mask 1 R1 format R2 lost R3 - ERR Bad NREF.BIN\r\n");
+        assert_eq!(text(query(0xf, &[Slot::Empty; 4], None)), "REF mask f R1 - R2 - R3 - R4 -\r\n");
+        let w = || Slot::Saved((1, u8::MAX, u8::MAX, u8::MAX, u32::MAX));
         text(query(0xf, &[w(), w(), w(), w()], Some("drive busy")));
     }
 
@@ -60,15 +76,15 @@ mod tests {
     /// formatting), from the values those queries end with.
     #[test]
     fn recorded_lines() {
-        let r3 = Some((0, 10, 15, 1, 0xab51_44bb));
-        assert_eq!(text(query(0, &[None, None, None, None], None)), "REF mask 0 R1 - R2 - R3 - R4 -\r\n");
-        assert_eq!(text(query(4, &[None, None, r3, None], None)), "REF mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -\r\n");
+        let r3 = Slot::Saved((0, 10, 15, 1, 0xab51_44bb));
+        assert_eq!(text(query(0, &[Slot::Empty; 4], None)), "REF mask 0 R1 - R2 - R3 - R4 -\r\n");
+        assert_eq!(text(query(4, &[Slot::Empty, Slot::Empty, r3, Slot::Empty], None)), "REF mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -\r\n");
         assert_eq!(
-            text(query(4, &[None, None, r3], Some("drive busy"))),
+            text(query(4, &[Slot::Empty, Slot::Empty, r3], Some("drive busy"))),
             "REF mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb ERR drive busy\r\n"
         );
         assert_eq!(text(query(4, &[], Some("drive busy"))), "REF mask 4 ERR drive busy\r\n");
-        assert_eq!(text(query(4, &[], Some("no drive"))), "REF mask 4 ERR no drive\r\n");
+        assert_eq!(text(query(4, &[], Some("No drive"))), "REF mask 4 ERR No drive\r\n");
     }
 
     #[test]
