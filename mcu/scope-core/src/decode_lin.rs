@@ -8,11 +8,10 @@
 //! dropped (a 0x00 byte with a framing error is never listed: it cannot be told from a break before the line rises).
 //!
 //! Frame = break, sync 0x55, protected identifier, up to 8 data bytes, checksum. The record has no header giving the
-//! data length, so the checksum is the LAST byte of the frame: the end of a frame is the next break or an idle line (high
-//! for `IDLE_BITS` = 14 bit times since its last rising edge; a byte's own high bits are at most 9 and the LIN
-//! inter-byte space is short). The last byte is held back until the end is known; a record that ends inside that window
-//! lists the frame without its checksum. A tenth byte after the PID ends the frame (the 9th is its checksum) and the
-//! rest is ignored up to the next break.
+//! data length, so the checksum is the LAST byte of the frame: the end of a frame is the 9th byte after the PID, the next
+//! break or an idle line (`IDLE_BITS` bit times after the end of the last byte). The last byte is held back until the end
+//! is known; a record that ends before that lists the frame without its checksum. A response may start any time after the
+//! PID: with no byte held back an idle line ends nothing. Bytes after the end are ignored up to the next break.
 //!
 //! Entries (start / end = first / last sample): `Break`, `Sync` (value = the byte; fault `Sync` = not 0x55, or no byte
 //! before the next break / idle: value 0, one sample), `Id` (value = the 6-bit identifier; fault `PidParity`), `Data`
@@ -27,8 +26,9 @@ use crate::meas_stream::Sample;
 
 /// Shortest low run that is a break, in bit times (LIN 2.x: 13 nominal, a slave accepts 11).
 pub const BREAK_BITS: u64 = 11;
-/// A frame ends when the line has been high this many bit times since its last rising edge.
-pub const IDLE_BITS: u64 = 14;
+/// A frame ends when no byte starts this many bit times after the end of the last one. LIN 2.x lets a response take 1.4
+/// times its nominal length: 36 bit times of space in the longest one (8 data bytes and the checksum, 90 bit times).
+pub const IDLE_BITS: u64 = 36;
 /// Most data bytes of a frame.
 pub const MAX_DATA: u8 = 8;
 const SYNC_BYTE: u8 = 0x55;
@@ -70,8 +70,6 @@ enum St {
     Pid,
     /// Data bytes (the last one held back as the checksum candidate).
     Data,
-    /// More bytes than 8 + checksum: ignore up to the next break.
-    Skip,
 }
 
 /// The decoder state (RAM: the job's `Decoder` enum holds it; budget in decode_job).
@@ -146,8 +144,12 @@ impl Lin {
         if let Some(f) = frame {
             self.byte(list, f);
         }
-        if cur == Some(true) && self.st != St::NoBreak && ((idx - self.edge) as u64) << 8 >= self.bits_q8(IDLE_BITS) {
-            self.end_frame(list);
+        // idle ends a frame only with something to list: the held byte (the checksum) or the missing sync
+        if cur == Some(true) && (self.have_pend || self.st == St::Sync) && !self.s.in_frame() {
+            let from = if self.have_pend { self.pend.end() } else { self.edge };
+            if (idx.saturating_sub(from) as u64) << 8 >= self.bits_q8(IDLE_BITS) {
+                self.end_frame(list);
+            }
         }
     }
 
@@ -159,7 +161,7 @@ impl Lin {
         }
         let framing = if f.stop { Fault::None } else { Fault::Framing };
         match self.st {
-            St::NoBreak | St::Skip => {}
+            St::NoBreak => {}
             St::Sync => {
                 let fault = Fault::of(f.stop, f.byte == SYNC_BYTE, Fault::Sync);
                 list.push(Entry::new(Kind::Sync, f.start, f.end, f.byte as u32, fault));
@@ -176,12 +178,6 @@ impl Lin {
             }
             St::Data => {
                 if self.have_pend {
-                    if self.n == MAX_DATA {
-                        // the held byte was the checksum; this one is none of the frame
-                        self.end_frame(list);
-                        self.st = St::Skip;
-                        return;
-                    }
                     let b = self.pend.byte();
                     list.push(self.pend);
                     self.sum_classic = add_carry(self.sum_classic, b);
@@ -190,11 +186,15 @@ impl Lin {
                 }
                 self.pend = Entry::new(Kind::Data, f.start, f.end, f.byte as u32, framing);
                 self.have_pend = true;
+                if self.n == MAX_DATA {
+                    // the longest frame is complete: this byte is its checksum
+                    self.end_frame(list);
+                }
             }
         }
     }
 
-    /// The frame is over (next break, idle line, too many bytes): list the held byte as the checksum, or the missing sync.
+    /// The frame is over (next break, idle line, the 9th byte): list the held byte as the checksum, or the missing sync.
     fn end_frame(&mut self, list: &mut EntryList) {
         match self.st {
             St::Sync => {
@@ -224,6 +224,8 @@ mod tests {
     const LO: i8 = -40;
     const RATE: u32 = 96_000; // 10 samples per bit at 9600 baud
     const SPB: usize = 10;
+    /// Idle bits after a test frame: enough to end it.
+    const IDLE: usize = IDLE_BITS as usize + 4;
     const TH: Threshold = Threshold { lo2: 0, hi2: 20 };
 
     fn lin() -> Lin {
@@ -257,7 +259,7 @@ mod tests {
         for &b in bytes {
             byte_bits(&mut v, b);
         }
-        v.extend(std::iter::repeat_n(true, 20));
+        v.extend(std::iter::repeat_n(true, IDLE));
         v
     }
 
@@ -287,7 +289,7 @@ mod tests {
     fn pattern_good_and_bad() {
         for (p, good) in [(1usize, true), (2, false)] {
             let pat = &PATTERNS[p];
-            let bits: Vec<bool> = (0..pat.nbits as usize).map(|i| pat.level(i)).collect();
+            let bits: Vec<bool> = (0..pat.nbits as usize).map(|i| pat.level(i)).chain([true; IDLE]).collect();
             let (e, ov) = run(&bits);
             assert!(!ov);
             let want = [
@@ -313,7 +315,7 @@ mod tests {
     fn two_frames_in_a_row_and_chunking() {
         let pat = &PATTERNS[1];
         let one: Vec<bool> = (0..pat.nbits as usize).map(|i| pat.level(i)).collect();
-        let two = [one.clone(), one].concat();
+        let two = [one.clone(), one, vec![true; IDLE]].concat();
         let all = pops(&two);
         let mut a = lin();
         let mut la = EntryList::new();
@@ -347,6 +349,56 @@ mod tests {
         }
     }
 
+    /// Idle, break, sync, PID, `space` idle bits, then `response` with `gap` idle bits between its bytes, then idle.
+    fn spaced(pid: u8, space: usize, response: &[u8], gap: usize) -> Vec<bool> {
+        let mut v = frame(13, &[0x55, pid]);
+        v.truncate(v.len() - IDLE);
+        v.extend(vec![true; space]);
+        for &b in response {
+            byte_bits(&mut v, b);
+            v.extend(vec![true; gap]);
+        }
+        v.extend(vec![true; 60]);
+        v
+    }
+
+    #[test]
+    fn late_response_is_listed() {
+        // PID 0xF0 ends with 4 high data bits and the stop bit
+        assert_eq!(protected_id(0x30), 0xF0);
+        let data = [0x12u8, 0x34];
+        let cs = checksum(0xF0, &data);
+        for space in [0, 10, 36, 100] {
+            let (e, _) = run(&spaced(0xF0, space, &[data[0], data[1], cs], 0));
+            let want = [
+                (Kind::Break, 0, Fault::None),
+                (Kind::Sync, 0x55, Fault::None),
+                (Kind::Id, 0x30, Fault::None),
+                (Kind::Data, 0x12, Fault::None),
+                (Kind::Data, 0x34, Fault::None),
+                (Kind::Check, cs as u32, Fault::None),
+            ];
+            assert_eq!(kinds(&e), want, "response {space} bit times after the PID");
+        }
+    }
+
+    #[test]
+    fn gap_between_bytes_does_not_end_the_frame() {
+        let pid = protected_id(0x10);
+        let data = [0x01u8, 0xFF, 0x02];
+        let cs = checksum(pid, &data);
+        for gap in [6, 35] {
+            let (e, _) = run(&spaced(pid, 0, &[data[0], data[1], data[2], cs], gap));
+            let want = [
+                (Kind::Data, 0x01, Fault::None),
+                (Kind::Data, 0xFF, Fault::None),
+                (Kind::Data, 0x02, Fault::None),
+                (Kind::Check, cs as u32, Fault::None),
+            ];
+            assert_eq!(kinds(&e)[3..], want, "gap {gap}");
+        }
+    }
+
     #[test]
     fn pid_parity_fault() {
         let pid = protected_id(0x10) ^ 0x80;
@@ -366,7 +418,7 @@ mod tests {
         assert_eq!(kinds(&e), [(Kind::Break, 0, Fault::None), (Kind::Sync, 0, Fault::Sync)]);
         // two breaks, the first without sync
         let mut bits = frame(13, &[]);
-        bits.truncate(bits.len() - 18);
+        bits.truncate(bits.len() - (IDLE - 2));
         bits.extend(frame(13, &[0x55, pid, 0x07, checksum(pid, &[7])]));
         let (e, _) = run(&bits);
         assert_eq!(e[1].fault, Fault::Sync);
@@ -405,8 +457,8 @@ mod tests {
         let pid = protected_id(5);
         let mut v = frame(13, &[0x55, pid, 0x20]);
         let n = v.len();
-        // the data byte's stop bit is the 10th bit of the last frame: bits n-20-1
-        v[n - 20 - 1] = false;
+        // the data byte's stop bit is the 10th bit of the last frame: n - IDLE - 1
+        v[n - IDLE - 1] = false;
         let (e, _) = run(&v);
         assert_eq!(e[3].kind, Kind::Check);
         assert_eq!(e[3].fault, Fault::Framing);
