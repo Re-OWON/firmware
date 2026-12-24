@@ -276,8 +276,8 @@ SECTIONS
        pass) */
     /* cold fw pass modules: console command dispatch, SCPI snapshot / apply */
     *(.text.*11console_cmd* .text.*7console5reply* .text.*4pass9scpi_link*);
-    /* the reload path (moved out of console_cmd: once per RELOAD / lost PLL lock) */
-    *(.text.*4pass5image12after_reload* .text.*4pass5image12reload_image* .text.*4pass5image14restore_normal*);
+    /* the reload path (moved out of console_cmd: once per RELOAD / lost PLL lock; restore_normal is inlined into its cold callers) */
+    *(.text.*4pass5image12after_reload* .text.*4pass5image12reload_image*);
     /* The console grammar's command / error literals (console crate `lit!`: one named static per literal,
        .rodata.<path> sections; console::args SELFCAL_CELLS, the keyword table console::parse::table::GRAMMAR). A plain literal is anonymous rodata
        (.rodata..Lanon.<hash>.N, no module in its name under fat LTO) and so matched the hot `.rodata.*` glob below:
