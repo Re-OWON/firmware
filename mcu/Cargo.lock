@@ -472,6 +472,7 @@ dependencies = [
  "fpga-model",
  "fpgamap",
  "recorded",
+ "ui",
 ]
 
 [[package]]
