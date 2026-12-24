@@ -2,8 +2,8 @@
 //! Drive-layer part only; the menu item, the row text, the interval and the power-off hooks are the caller's.
 //!
 //! Life of a log (one lend of the MSC block per step, each refused at most `LEND_DEADLINE_MS`):
-//!  - `start(name)`: the next `poll` creates the file (fat `create_log`): min(largest free run, `LOG_CLUSTERS`)
-//!    contiguous clusters, entry full length; no free cluster = end Full, nothing written;
+//!  - `start(name)`: the next `poll` creates the file (fat `create_log`): min(largest free run, `LOG_BLOCKS`)
+//!    blocks of 4096 bytes in contiguous clusters, entry full length; no free cluster = end Full, nothing written;
 //!  - `push(row)`: the row waits in RAM (`PENDING` bytes at most; the only state between flushes: the lent block is
 //!    the MSC block and cannot hold a half-filled cluster between passes);
 //!  - `poll` with rows waiting: one flush = fat `append` (read-modify-write of the current cluster, through
@@ -26,8 +26,8 @@ use fat::{Entry, Sector, Volume};
 
 /// Pending row buffer (bytes): rows wait here between flushes.
 pub const PENDING: usize = 256;
-/// Largest log file (clusters; 1 MB).
-pub const LOG_CLUSTERS: u32 = 256;
+/// Largest log file (blocks of 4096 bytes, whatever the cluster size: 1 MB).
+pub const LOG_BLOCKS: u32 = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum State {
@@ -198,7 +198,7 @@ impl LogWriter {
         let r = drive.lend(|d, sector| -> Result<(Volume, Entry), FileResult> {
             let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
             volume
-                .create_log(d, sector, "", name, LOG_CLUSTERS)
+                .create_log(d, sector, "", name, LOG_BLOCKS)
                 .map(|e| (volume, e))
                 .map_err(crate::open_error)
         });

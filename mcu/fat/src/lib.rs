@@ -21,7 +21,7 @@
 // volume, path -> same entry, exact chain; the host may have changed the drive over USB mass
 // storage meanwhile). Directories are never extended.
 // Supported volumes: 4096-byte sectors, any sectors per cluster (a power of two), FAT12 with every
-// entry in the first FAT sector (<= 2729 clusters, covers the whole 8 MB chip); anything else =
+// entry in the first FAT sector (<= 2728 clusters, covers the whole 8 MB chip); anything else =
 // Error::Unsupported (no write ever touches an unsupported volume).
 // Callers read and write files in blocks of one sector, whatever the cluster size: the `index` of
 // `write_cluster`, the counts of `create`, `create_log` and `largest_free_run` are such blocks.
