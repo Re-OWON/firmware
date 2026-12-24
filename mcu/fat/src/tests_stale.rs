@@ -97,7 +97,7 @@ fn what_the_pc_wrote_in_the_rescue_stays() {
     let start = start(crate::test_drive::drive(), 0);
     let v = Volume::mount(&mut start.clone()).unwrap();
     let (mut cases, mut lost) = (0, Vec::new());
-    for (name, path, op) in OPS {
+    for (name, path, op, _) in OPS {
         let mut done = start.clone();
         op(&mut done, &v, &mut buf).unwrap();
         for torn in TORN {
@@ -181,7 +181,7 @@ fn no_entry_returns_onto_clusters_the_pc_freed() {
     let mut buf = [0u8; SECTOR];
     let start = start(crate::test_drive::drive(), 0);
     let v = Volume::mount(&mut start.clone()).unwrap();
-    let (name, _, op) = OPS[0];
+    let (name, _, op, _) = OPS[0];
     let mut done = start.clone();
     op(&mut done, &v, &mut buf).unwrap();
     let (mut cases, mut lost) = (0, Vec::new());
@@ -213,7 +213,7 @@ fn a_broken_sector_is_repeated_beside_a_change_of_the_pc() {
     let mut buf = [0u8; SECTOR];
     let start = start(crate::test_drive::drive(), 0);
     let v = Volume::mount(&mut start.clone()).unwrap();
-    let (_, _, op) = OPS[0];
+    let (_, _, op, _) = OPS[0];
     let mut done = start.clone();
     op(&mut done, &v, &mut buf).unwrap();
     let system = dir_of(&start, &v, "SYSTEM/X");

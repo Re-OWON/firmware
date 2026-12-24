@@ -170,21 +170,27 @@ fn start(image: Vec<u8>, earlier: usize) -> Chip {
 }
 
 type Op = fn(&mut Chip, &Volume, &mut Sector) -> Result<(), Error<()>>;
-/// (name, the path whose entry it changes, the operation)
-const OPS: [(&str, &str, Op); 7] = [
-    ("create", "NEW.CSV", |c, v, b| v.create_len(c, b, "", "NEW.CSV", 9000).map(drop)),
-    ("create in SYSTEM", "SYSTEM/NEW.BIN", |c, v, b| v.create(c, b, "SYSTEM", "NEW.BIN", 1).map(drop)),
+/// (name, the path whose entry it changes, the operation, the operation's first part where a cut between its parts also
+/// leaves the entry of that part)
+const OPS: [(&str, &str, Op, Option<Op>); 8] = [
+    ("create", "NEW.CSV", |c, v, b| v.create_len(c, b, "", "NEW.CSV", 9000).map(drop), None),
+    ("create in SYSTEM", "SYSTEM/NEW.BIN", |c, v, b| v.create(c, b, "SYSTEM", "NEW.BIN", 1).map(drop), None),
     ("replace, new chain", "OLD.CSV", |c, v, b| {
         let (_, old) = v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32)?;
         v.free_chain(c, b, old)
-    }),
-    ("replace, same chain", "OLD.CSV", |c, v, b| v.replace_len(c, b, "OLD.CSV", 2 * SECTOR as u32 + 1).map(drop)),
-    ("remove", "OLD.CSV", |c, v, b| v.remove(c, b, "OLD.CSV")),
+    }, None),
+    ("replace, same chain", "OLD.CSV", |c, v, b| v.replace_len(c, b, "OLD.CSV", 2 * SECTOR as u32 + 1).map(drop), None),
+    ("remove", "OLD.CSV", |c, v, b| v.remove(c, b, "OLD.CSV"), None),
     ("shrink", "OLD.CSV", |c, v, b| {
         let e = v.lookup(c, "OLD.CSV")?.ok_or(Error::NotFound)?;
         v.shrink_file(c, b, "OLD.CSV", &e, 4100).map(drop)
-    }),
-    ("mkdir", "NEWDIR", |c, v, b| v.mkdir(c, b, "", "NEWDIR").map(drop)),
+    }, None),
+    ("replace with a bound, then cut", "OLD.CSV", |c, v, b| {
+        let (e, old) = v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32)?;
+        v.free_chain(c, b, old)?;
+        v.shrink_file(c, b, "OLD.CSV", &e, 2 * SECTOR as u32 + 1).map(drop)
+    }, Some(|c, v, b| v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32).map(drop))),
+    ("mkdir", "NEWDIR", |c, v, b| v.mkdir(c, b, "", "NEWDIR").map(drop), None),
 ];
 
 /// The complaints of fsck.fat -n beyond lost clusters and a chain longer than its entry; empty = the drive is as promised.
@@ -219,7 +225,7 @@ fn fsck_complaints(volume: &[u8]) -> String {
 struct Check<'a> {
     volume: Volume,
     path: &'a str,
-    entries: [Option<Entry>; 2],
+    entries: Vec<Option<Entry>>,
     seen: Vec<Vec<(u32, Rc<Sector>)>>,
 }
 
@@ -258,12 +264,17 @@ impl Check<'_> {
 
 /// Run `op` on `start` with a cut at every flash operation; after each cut boot (with a cut at every flash operation of
 /// that boot too), then check. Returns (cut points, cut points inside a boot, the failures).
-fn cut_everywhere(name: &str, start: &Chip, path: &str, op: Op) -> (usize, usize, Vec<String>) {
+fn cut_everywhere(name: &str, start: &Chip, path: &str, op: Op, mid: Option<Op>) -> (usize, usize, Vec<String>) {
     let mut buf = [0u8; SECTOR];
     let volume = Volume::mount(&mut start.clone()).unwrap();
     let mut done = start.clone();
     op(&mut done, &volume, &mut buf).unwrap();
-    let entries = [start, &done].map(|c| volume.lookup(&mut c.clone(), path).unwrap());
+    let mut entries: Vec<_> = [start, &done].map(|c| volume.lookup(&mut c.clone(), path).unwrap()).into();
+    if let Some(first) = mid {
+        let mut c = start.clone();
+        first(&mut c, &volume, &mut buf).unwrap();
+        entries.push(volume.lookup(&mut c, path).unwrap());
+    }
     let mut check = Check { volume, path, entries, seen: Vec::new() };
     check.run(start).unwrap();
     check.run(&done).unwrap();
@@ -303,8 +314,8 @@ fn cut_everywhere(name: &str, start: &Chip, path: &str, op: Op) -> (usize, usize
 fn all_operations(image: Vec<u8>, earlier: usize) {
     let start = start(image, earlier);
     let mut failures = Vec::new();
-    for (name, path, op) in OPS {
-        let (cuts, boot_cuts, mut f) = cut_everywhere(name, &start, path, op);
+    for (name, path, op, mid) in OPS {
+        let (cuts, boot_cuts, mut f) = cut_everywhere(name, &start, path, op, mid);
         println!("{name}: {cuts} cuts, {boot_cuts} cuts inside the next boot, {} failures", f.len());
         failures.append(&mut f);
     }
@@ -360,7 +371,7 @@ fn other_layouts_are_written_directly() {
     later.copy_within(VOLUME as usize..0x80_0000 - SECTOR, VOLUME as usize + SECTOR);
     later[454] = 64;
     for (layout, image) in [("superfloppy", superfloppy), ("second partition", second), ("start 64", later)] {
-        for (name, _, op) in OPS {
+        for (name, _, op, _) in OPS {
             let mut buf = [0u8; SECTOR];
             let [with, without] = [true, false].map(|journal| {
                 let mut c = start(image.clone(), 0);
