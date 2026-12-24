@@ -586,8 +586,10 @@ impl DecodeJob {
                 self.stamp = self.stamp.wrapping_add(1);
             }
             self.key = want;
-            (self.phase, self.at, self.valid, self.run_read, self.refused) =
-                (if want.is_some() { Phase::Range } else { Phase::Idle }, 0, false, false, None);
+            // The next record at the same rate is refused as well: the reason stays until `run_begin` judges it anew
+            self.refused = self.refused.filter(|_| carry);
+            (self.phase, self.at, self.valid, self.run_read) =
+                (if want.is_some() { Phase::Range } else { Phase::Idle }, 0, false, false);
         }
         let k = self.key?;
         if k.len() == 0 {
@@ -1495,6 +1497,41 @@ mod tests {
         let mut j = DecodeJob::new();
         run(&mut j, Some(Key::new(5, o, Window { mode: Mode::Pass, win_start: 0, win_len: 300 }, RATE)), &vec![lvl(true); 400]);
         assert_eq!((j.phase(), j.idle()), (Phase::Done, None));
+    }
+
+    /// RUN: the rate reason stays while record after record of the same view is refused, through every step of a
+    /// record's read (the bus row would blink and redraw otherwise); a rate that decodes ends it.
+    #[test]
+    fn live_rate_reason_stays_over_the_records() {
+        let (rec, _) = uart_64k();
+        let o = DecodeItem::Baud.put(on(), 7);
+        let win = Window { mode: Mode::Pass, win_start: 1000, win_len: 300 };
+        let mk = |gen, rate| Key::new(gen, o, win, rate).with_live(true);
+        let read = |j: &mut DecodeJob, key: Key, ms: u32| {
+            let t = j.run_take(Some(key), ms).expect("a read");
+            j.run_begin(ms, t, 0);
+            j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
+            j.run_end(ms, 0);
+        };
+        let mut j = DecodeJob::new();
+        let mut ms = 0;
+        for gen in 1..=2 {
+            read(&mut j, mk(gen, 300_000), ms);
+            ms += LIVE_PERIOD_MS;
+        }
+        assert_eq!(j.idle(), Some(Idle::Rate), "the second record is refused");
+        let stamp = j.stamp();
+        for gen in 3..=4 {
+            let key = mk(gen, 300_000);
+            assert_eq!(j.run_take(Some(key), ms - LIVE_PERIOD_MS + 1), None, "record {gen}: paced");
+            assert_eq!(j.idle(), Some(Idle::Rate), "record {gen}: started, not read yet");
+            read(&mut j, key, ms);
+            assert_eq!(j.idle(), Some(Idle::Rate), "record {gen}: read");
+            ms += LIVE_PERIOD_MS;
+        }
+        assert_eq!(j.stamp(), stamp, "no redraw");
+        read(&mut j, mk(5, RATE), ms);
+        assert_eq!(j.idle(), None);
     }
 
     /// Event list: the whole-record key of a held 64K UART record; page by page (one re-decode read per page,
