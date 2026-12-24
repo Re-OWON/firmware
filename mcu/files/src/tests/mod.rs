@@ -18,6 +18,7 @@ mod garbage_arb;
 mod arb;
 mod bode_csv;
 mod csv;
+mod csv_record;
 mod decode_csv;
 mod fft_csv;
 mod log;
