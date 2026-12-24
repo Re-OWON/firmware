@@ -32,7 +32,7 @@ pub(crate) fn shadow_fft_args(
 pub(crate) fn loop_fft_take(
     acq: &AcqState,
 ) -> Option<(fpgamap::take::FftTake, fpgamap::fft::Window, bool)> {
-    match acq.shadow_loop.mode {
+    match acq.shadow_loop.mode() {
         fpgamap::shadow_args::ShadowLoop::On(f) => f.map(shadow_fft_args).or_else(|| {
             let setup = acq.app.acq_setup().as_ref();
             let on = setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]);

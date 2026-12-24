@@ -43,8 +43,6 @@ mod load_tests;
 #[cfg(test)]
 mod loop_gate_tests;
 #[cfg(test)]
-mod loop_runner_tests;
-#[cfg(test)]
 mod menu_key_tests;
 #[cfg(test)]
 mod scpi_tree_tests;
