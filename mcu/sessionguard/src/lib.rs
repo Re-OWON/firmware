@@ -1,12 +1,11 @@
-//! The stale-mount rule of the scope's USB drive (MSC-STALE-FAT, review 2026-12-24 NEW RULE): the host's page cache of the
-//! FAT and the root directory is stale once the firmware wrote metadata behind it, and no host read can say that the host
-//! dropped it (a `blkid` probe of the whole disk reads the same blocks as the mount). So the rule has two flags and reads
-//! never clear them:
-//! - `session`: set at the start of any host READ or WRITE command (a host has the drive open).
-//! - `stale`: set when the firmware writes metadata (a block below the data start) while `session` is set.
-//! - Cleared together only by `clear()`: power-up (`new`), PREVENT ALLOW MEDIUM REMOVAL with prevent = 0 (the host closed the
-//!   disk and dropped its cache), USB Suspend (a pulled cable sends no ALLOW). A bus reset clears nothing.
-//! - While `stale`, every host WRITE is refused.
+//! The stale-mount rule of the scope's USB drive: the host's cache of the FAT and the root directory
+//! is stale once the firmware wrote metadata behind it, and no host read can say that the cache was
+//! dropped (a probe of the whole disk reads the same blocks as a mount). `session`: a host has the
+//! drive open. `stale`: the firmware wrote metadata (below the data start) in a session; every host
+//! WRITE is then refused. Only `clear` ends both: power-up, PREVENT ALLOW with prevent = 0, a
+//! replugged cable (a Suspend that a bus reset ends).
+//! A read, a bus reset alone and a Suspend that the host resumes (it slept, its mount lives on)
+//! clear nothing.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -33,7 +32,7 @@ impl SessionGuard {
         }
     }
 
-    /// ALLOW (prevent = 0), Suspend: the host has no view of the drive any more.
+    /// ALLOW (prevent = 0) or a replug: the host's next access starts from a new mount.
     pub fn clear(&mut self) {
         *self = SessionGuard::new();
     }

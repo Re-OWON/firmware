@@ -25,6 +25,7 @@ const FAILED: u8 = 1;
 const STALE: (u8, u8) = (0x06, 0x28);
 const PROTECTED: (u8, u8) = (0x07, 0x27);
 const ABORTED: (u8, u8) = (0x0B, 0x00);
+const INVALID_FIELD: (u8, u8) = (0x05, 0x24);
 /// SET_CONFIGURATION(1)
 const SET_CONFIGURATION: [u8; 8] = [0x00, 0x09, 1, 0, 0, 0, 0, 0];
 const PACKETS_PER_BLOCK: usize = SECTOR_SIZE / PACKET;
@@ -142,7 +143,7 @@ impl Pc {
                 &mut || {},
                 disk,
             );
-            disk.bus_state(state == UsbDeviceState::Suspend);
+            disk.bus_state(state);
         }
         let mut called = false;
         let _ = drive.poll_command(|command| {
@@ -340,9 +341,9 @@ fn assert_only_written(before: &[u8], lba: u32, data: &[u8], written: usize, wha
 }
 
 /// The suspend tests move `BLOCKS` blocks = `ALL` packets; `STOPS` = packets sent or received before the suspend.
-const BLOCKS: usize = 5;
+const BLOCKS: usize = 8;
 const ALL: usize = BLOCKS * PACKETS_PER_BLOCK;
-const STOPS: [usize; 8] = [
+const STOPS: [usize; 9] = [
     0,
     1,
     PACKETS_PER_BLOCK - 1,
@@ -350,6 +351,7 @@ const STOPS: [usize; 8] = [
     PACKETS_PER_BLOCK + 1,
     3 * PACKETS_PER_BLOCK,
     3 * PACKETS_PER_BLOCK + 10,
+    ALL / 2,
     ALL - 1,
 ];
 
@@ -659,4 +661,92 @@ fn a_flush_with_no_command_fails_nothing() {
     assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
     assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
     assert_only_written(&before, 1000, &data, data.len(), "write after idle flushes");
+}
+
+/// Commands whose USB data length or direction does not fit: (command, what the PC announces, IN).
+/// Each ends with a failed status and INVALID FIELD, and the drive is free for the scope's saves.
+#[test]
+fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
+    let read = [0x28, 0, 0, 0, 0, 40, 0, 0, 2, 0];
+    let cases: [(&str, &[u8], usize, bool); 8] = [
+        ("INQUIRY, too short", &[0x12, 0, 0, 0, 36, 0], 5, true),
+        ("INQUIRY, no data", &[0x12, 0, 0, 0, 36, 0], 0, true),
+        ("REQUEST SENSE, too short", &[0x03, 0, 0, 0, 18, 0], 8, true),
+        ("READ CAPACITY, too short", &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4, true),
+        ("READ, one of two blocks", &read, SECTOR_SIZE, true),
+        ("READ, no data", &read, 0, true),
+        ("READ, data to the scope", &read, 2 * SECTOR_SIZE, false),
+        ("INQUIRY, data to the scope", &[0x12, 0, 0, 0, 36, 0], 36, false),
+    ];
+    for (what, cdb, length, direction_in) in cases {
+        let mut pc = Pc::new();
+        assert!(pc.block(cdb, length, direction_in), "{what}");
+        if direction_in {
+            for _ in 0..length.div_ceil(PACKET) {
+                assert!(pc.receive().is_some(), "{what}: data");
+            }
+        } else {
+            assert!(pc.send_all(&vec![0; length]), "{what}: data");
+        }
+        assert!(matches!(pc.status(), Some((FAILED, _))), "{what}");
+        assert!(!pc.disk.busy(), "{what}: the drive is free");
+        assert_eq!(pc.sense(), INVALID_FIELD, "{what}");
+        assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: the next command");
+    }
+}
+
+/// VERIFY(10) with BYTCHK = 1 asks for a compare with data it sends: refused, never "equal"
+/// without a look. Without data it passes.
+#[test]
+fn a_verify_with_data_to_compare_is_refused_and_one_without_passes() {
+    let mut pc = Pc::new();
+    let before = spi_flash::host::image();
+    assert!(pc.block(&[0x2F, 0x02, 0, 0, 0, 40, 0, 0, 1, 0], SECTOR_SIZE, false));
+    assert!(pc.send_all(&[0xA5; SECTOR_SIZE]));
+    assert_eq!(pc.status(), Some((FAILED, SECTOR_SIZE as u32)));
+    assert_eq!(pc.sense(), INVALID_FIELD);
+    assert!(pc.block(&[0x2F, 0, 0, 0, 0, 40, 0, 0, 1, 0], 0, false));
+    assert_eq!(pc.status(), Some((PASSED, 0)));
+    assert!(spi_flash::host::image() == before, "flash untouched");
+}
+
+/// The PC sleeps with the drive mounted: its view of the FAT outlives a resume, so a file the scope
+/// saved before or during the sleep stays safe from the PC's old FAT.
+#[test]
+fn a_mount_stays_stale_over_a_suspend_and_resume() {
+    for save_in_the_sleep in [false, true] {
+        let mut pc = Pc::new();
+        pc.read_block(0x40);
+        if !save_in_the_sleep {
+            pc.scope_saves_a_file();
+        }
+        pc.suspend();
+        if save_in_the_sleep {
+            pc.disk.firmware_saves_metadata();
+        }
+        pc.resume();
+        let image = spi_flash::host::image();
+        pc.refused(1000, &[0x5A; SECTOR_SIZE], SECTOR_SIZE, STALE);
+        assert!(spi_flash::host::image() == image, "flash untouched");
+    }
+}
+
+/// A pulled cable is a suspend that a bus reset ends: the PC mounts anew and writes.
+#[test]
+fn a_replug_ends_the_stale_mount() {
+    let mut pc = Pc::new();
+    pc.read_block(0x40);
+    pc.suspend();
+    pc.disk.firmware_saves_metadata();
+    pc.bus_reset();
+    assert_eq!(pc.write(1000, &[0x5A; SECTOR_SIZE]), Some((PASSED, 0)));
+}
+
+/// A bus reset without a suspend is the PC's error handling: it keeps its mount.
+#[test]
+fn a_bus_reset_alone_keeps_the_mount_stale() {
+    let mut pc = Pc::new();
+    pc.scope_saves_a_file();
+    pc.bus_reset();
+    pc.refused(1000, &[0x5A; SECTOR_SIZE], SECTOR_SIZE, STALE);
 }

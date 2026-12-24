@@ -6,6 +6,7 @@ use crate::msc::{BLOCK_SIZE, Disk, INQUIRY};
 use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
 use fat::{SECTOR, Sector, TableGuard, Volume};
 use files::Lend as _;
+use usb_device::device::UsbDeviceState;
 
 pub(super) struct Mem(pub(super) Vec<u8>);
 impl fat::Disk for Mem {
@@ -56,6 +57,12 @@ impl Rig {
     fn flash(&self) -> Vec<u8> {
         spi_flash::host::image()
     }
+}
+
+/// The cable out and in again: a Suspend, then the bus reset of the new attach.
+fn replug(r: &mut Rig) {
+    r.disk.bus_state(UsbDeviceState::Suspend);
+    r.disk.bus_state(UsbDeviceState::Default);
 }
 
 /// Drive block of the data cluster of TABLE.BIN, and the FAT block.
@@ -195,7 +202,7 @@ fn session_looks_up_the_guard_only_after_the_bus_left_configured_and_keeps_the_l
     assert!(r.disk.pc_writes_stopped(), "not Configured: still stopped");
     crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
     assert!(!r.disk.replug_due() && r.disk.pc_writes_stopped(), "found again, the latch stays");
-    r.disk.bus_state(true); // Suspend ends the session
+    replug(&mut r); // ends the session
     assert!(!r.disk.pc_writes_stopped());
     assert!(r.pc_write(data, &bad).is_some(), "the guard was found again");
 }
@@ -217,9 +224,9 @@ fn refusal_bus_reset_configured_next_write_is_still_refused() {
     assert!(r.flash() == image, "flash untouched");
 }
 
-/// FR-LATCH: ALLOW (prevent = 0) and Suspend end the PC's session: the next session writes normally again.
+/// FR-LATCH: ALLOW (prevent = 0) and a replug end the PC's session: the next session writes normally again.
 #[test]
-fn allow_and_suspend_end_the_latch_and_the_next_session_writes() {
+fn allow_and_a_replug_end_the_latch_and_the_next_session_writes() {
     let image = crate::test_drive::drive();
     let (data, fat) = table_block(&image);
     let mut bad = block_of(&image, data);
@@ -230,11 +237,11 @@ fn allow_and_suspend_end_the_latch_and_the_next_session_writes() {
         match ender {
             0 => r.disk.prevent_allow(true), // PREVENT does not end it
             1 => r.disk.prevent_allow(false),
-            _ => r.disk.bus_state(true),
+            _ => replug(&mut r),
         }
         assert_eq!(r.disk.pc_writes_stopped(), ender == 0, "ender {ender}");
         if ender == 0 {
-            r.disk.bus_state(false); // Suspend left, nothing entered
+            r.disk.bus_state(UsbDeviceState::Configured); // no Suspend before it
             assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), Some((0x07, 0x27)));
             continue;
         }
@@ -329,7 +336,7 @@ fn fw_save(r: &mut Rig, name: &str) {
 }
 
 #[test]
-fn a_save_while_a_host_reads_makes_the_mount_stale_and_only_allow_or_suspend_ends_it() {
+fn a_save_while_a_host_reads_makes_the_mount_stale_and_only_allow_or_a_replug_ends_it() {
     let mut r = Rig::new(crate::test_drive::drive());
     r.disk.begin_read(); // the host mounted: it reads the boot sector, the FAT, the root directory
     r.disk.prevent_allow(true); // PREVENT at the mount
@@ -344,7 +351,7 @@ fn a_save_while_a_host_reads_makes_the_mount_stale_and_only_allow_or_suspend_end
         r.disk.begin_read();
     }
     r.disk.abort();
-    r.disk.bus_state(false);
+    r.disk.bus_state(UsbDeviceState::Configured);
     r.disk.prevent_allow(true);
     assert!(r.disk.mount.stale() && !r.disk.begin_write());
     // the unmount: ALLOW (the block-63 write before it was refused too), then the next mount is fresh
@@ -393,16 +400,69 @@ fn only_metadata_below_the_mounted_data_start_marks() {
 }
 
 #[test]
-fn suspend_ends_the_session_once_and_counts_the_entry() {
+fn a_replug_ends_the_session_and_the_suspend_is_counted_once() {
     let mut r = Rig::new(crate::test_drive::drive());
     r.disk.begin_read();
     fw_save(&mut r, "WAVE3.CSV");
     assert!(r.disk.mount.stale());
-    r.disk.bus_state(true);
-    r.disk.bus_state(true);
+    r.disk.bus_state(UsbDeviceState::Suspend);
+    r.disk.bus_state(UsbDeviceState::Suspend);
+    assert!(r.disk.mount.stale(), "the PC may only sleep");
+    r.disk.bus_state(UsbDeviceState::Default); // the bus reset of a new attach
     assert!(!r.disk.mount.stale() && !r.disk.mount.session());
     assert_eq!(r.disk.mount.suspend, 1);
     assert!(r.disk.begin_write());
+}
+
+/// The PC gives the drive a partition table and moves the volume up while the cable stays in: after
+/// its ALLOW the data start is the new one and TABLE.BIN is found and guarded there.
+#[test]
+fn a_new_partition_layout_is_read_again_after_the_unmount() {
+    let new = crate::test_drive::drive(); // the volume in the partition at block 63
+    let (table, _) = table_block(&new);
+    let mut old = new.clone();
+    old.rotate_left(63 * SECTOR); // the volume from block 0 on, no partition table
+    old[2 * SECTOR..6 * SECTOR].fill(0); // its root directory is empty: no TABLE.BIN
+    let mut r = Rig::new(old.clone());
+    let session = |r: &mut Rig, configured| {
+        crate::drive::table_guard_session(
+            configured,
+            Some(&r.flash),
+            &r.port,
+            &mut || {},
+            &mut r.disk,
+        )
+    };
+    session(&mut r, true);
+    assert_eq!(r.disk.data_start(), 6 * BLOCK_SIZE);
+    for block in 0..80 {
+        assert_eq!(r.pc_write(block, &block_of(&new, block)), None, "block {block}");
+    }
+    r.disk.prevent_allow(false); // the PC's unmount
+    session(&mut r, true); // the next pass, still Configured
+    assert_eq!(r.disk.data_start(), 0x45000, "the data start of the new layout");
+    r.disk.begin_read(); // the PC mounts the new volume
+    fw_save(&mut r, "WAVE3.CSV");
+    assert!(!r.disk.begin_write(), "the scope's file is safe from the PC's old FAT");
+    r.disk.prevent_allow(false);
+    session(&mut r, true);
+    let mut bad = block_of(&new, table);
+    bad[0] ^= 0xFF;
+    assert_eq!(r.pc_write(table, &bad), Some((0x07, 0x27)), "the new TABLE.BIN is guarded");
+}
+
+/// A failed write has erased the block: the settings save waits for quiet and the file lists are
+/// read again, as after a good write. (The flash double refuses an address off the sector grid.)
+#[test]
+fn a_failed_write_counts_as_a_change_of_the_drive() {
+    let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]);
+    assert!(!r.disk.take_host_write());
+    let written = r.disk.blocks_written;
+    let failed =
+        r.disk.write_pc_block(&r.flash, &r.port, 40 * BLOCK_SIZE + 1, &[0x5A; SECTOR]).err();
+    assert_eq!(failed.map(|s| (s.key, s.asc)), Some((0x03, 0x0C)));
+    assert_ne!(r.disk.blocks_written, written, "the settings save sees the write");
+    assert!(r.disk.take_host_write() && !r.disk.take_host_write());
 }
 
 /// INQUIRY data: 36 bytes, the additional-length byte counts the bytes after it, vendor 8 and product 16 bytes in ASCII,
