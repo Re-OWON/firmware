@@ -187,8 +187,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
             centre_steps: 0
         }
     );
-    // stops flipping at phase 8's judged record: attempt 1 void at phase 8, attempt 2 times out in
-    // the settle wait
+    // stops flipping at phase 8's judged record: attempt 1 void, 2 times out in the settle wait
     let mut e = eye(phase::SETTLED_RUN + 2 * 8 + 1, u32::MAX);
     assert_eq!(
         calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
@@ -239,8 +238,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
         }
     );
     // slow records (READY after 7 polls each, like forced records without trigger edges): the total
-    // budget ends the
-    // calibrate (watchdog bound), not the record count
+    // budget ends the calibrate (watchdog bound), not the record count
     let mut e = eye(0, u32::MAX);
     e.ready_after = 7;
     let mut waits = 0u32;

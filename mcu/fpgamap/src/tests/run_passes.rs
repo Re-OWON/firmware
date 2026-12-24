@@ -195,10 +195,8 @@ fn normal_wait_without_trigger_is_waiting() {
     );
     p.abort();
     assert!(!p.ready_timeout_waits(Sweep::Normal), "aborted: Release next");
-    // every plan shape: 'waits' exactly at the WaitReady right after the CMD_TAKE (the position
-    // test in take.rs);
-    // every later WaitReady follows a re-window of the claimed record: a deadline there fails,
-    // Normal too
+    // every plan shape: 'waits' exactly at the WaitReady right after CMD_TAKE (test in take.rs);
+    // later ones follow a re-window of the claimed record: a deadline there fails, Normal too
     use crate::take::{FftSize, FftTake};
     use crate::window::{Mode, Window};
     let interp = Window { mode: Mode::Interp(10), win_start: 2000 - 8 - 1, win_len: 300 };
