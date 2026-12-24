@@ -26,7 +26,8 @@ is the restart count (0x2000FFE8-0x2000FFEF, `settings` crash_count): the bootlo
    App valid and update flag not set: jump.
 5. Otherwise `1:/REOWON.UPP` is read from the user drive (never `Scope.upp`). It is checked completely before the first
    erase; a refused file changes nothing, and a valid app is started. A good file is written, read back and recorded; the
-   flag is cleared last. The bootloader never writes the drive: the updated app deletes the file.
+   flag is cleared last. The bootloader never writes the drive: the updated app deletes the file. A refused or missing file
+   leaves the flag set; the app then shows a note once and clears it.
 6. No valid app and no usable file: USB rescue.
 
 USB rescue: the user drive appears on the host as mass storage. Once the host has copied a good `REOWON.UPP` onto it and

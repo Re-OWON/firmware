@@ -5,7 +5,13 @@
 //! cut leaves no image there, and without a configured FPGA the MCU may not get the flash back. So
 //! everything that can be refused is refused before that erase, slot B gets the image first when it
 //! holds none of this project, and A is tried `TRIES` times. The image header of a slot is erased
-//! first and written last: a slot with a header holds a whole image.
+//! first and written last, after the rest read back right: a slot with a header holds a whole image.
+//!
+//! An older image of this project stays in slot B: it comes from an earlier install, so B stays the
+//! way back from a package image that loads but does not work. It serves the retry after a cut in
+//! slot A: the flash access asks only the ready row (`image::read_ready`), the page
+//! uses only the rows of every image (`image::written_on_any_image`), and nothing here asks for the
+//! register map of the loaded image.
 
 use crate::SECTOR;
 use fat::{Disk, Entry, Sector, Volume};
@@ -161,17 +167,22 @@ impl<D: Disk> Part<'_, D> {
         for block in (BLOCK..len).step_by(BLOCK as usize) {
             flash.erase(slot + block).map_err(|_| WriteError::Failed)?;
         }
+        // the CRC of everything behind the header
+        let mut body = 0;
         for offset in (0..len).step_by(SECTOR as usize) {
             flash.show(step, offset * 100 / len);
             let bytes = self.load(offset).ok_or(WriteError::Failed)?;
+            let skip = if offset == 0 { HEADER_BYTES } else { 0 };
+            body = crc32(body, &bytes[skip..]);
             for (page, data) in (offset..).step_by(PAGE as usize).zip(bytes.chunks(PAGE as usize)) {
-                if page != 0 {
-                    flash.program(slot + page, data).map_err(|_| WriteError::Failed)?;
-                }
+                let skip = if page == 0 { HEADER_BYTES } else { 0 };
+                flash.program(slot + page + skip as u32, &data[skip..]).map_err(|_| WriteError::Failed)?;
             }
         }
+        if flash.crc(slot + HEADER_BYTES as u32, len - HEADER_BYTES as u32) != body {
+            return Err(WriteError::Failed);
+        }
         let bytes = self.load(0).ok_or(WriteError::Failed)?;
-        let (head, rest) = bytes[..PAGE as usize].split_at(HEADER_BYTES);
-        flash.program(slot + HEADER_BYTES as u32, rest).and_then(|()| flash.program(slot, head)).map_err(|_| WriteError::Failed)
+        flash.program(slot, &bytes[..HEADER_BYTES]).map_err(|_| WriteError::Failed)
     }
 }
