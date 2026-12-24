@@ -1,7 +1,7 @@
 [package]
 name = "scope-core"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "Model and pure analysis of the HDS307S app, no bus access, no row address (generated field packers only)"
 

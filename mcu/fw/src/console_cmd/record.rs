@@ -13,7 +13,6 @@ use fpgamap::window::{self, Window};
 
 /// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and display pages).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_record(
     out: &mut Line,
     cmd: RecordCmd,
@@ -31,7 +30,6 @@ pub(super) fn console_record(
 /// first (readout table: Console preempts ShadowLoop; the loop starts its next run in the pass the last
 /// one ended, so a refusal kept every console read-out busy while the loop ran), not counted (LoopRunner::preempted);
 /// Err(the first holder in the way, named in the busy reply: readout::claim_preempting).
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_claim(
     fpga: &mut crate::Fpga,
     acq: &mut AcqState,
@@ -44,7 +42,6 @@ pub(super) fn console_claim(
 
 /// RTAKE?: the held record re-taken `reps` times per lane.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn record_takes(
     out: &mut Line,
     lanes: [bool; 2],
@@ -94,7 +91,6 @@ fn record_takes(
 
 /// RDUMP?: header, record or display page of one lane of the held record.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn record_dump(
     out: &mut Line,
     lane: u8,
@@ -188,7 +184,6 @@ fn record_dump(
 /// The RDUMP header line (record and display dump of page 0: depth, display window, both CRCs). Own frame: the two
 /// RecordDump results stay out of record_dump's.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn rdump_header(
     fpga: &mut crate::Fpga,
     s: &fpgamap::start::Setup,
@@ -230,7 +225,6 @@ fn rdump_header(
 /// record) is written only in `Partial::samples`; the R pages outside it are stale store bytes (a unit checker once
 /// judged such a tail as a sample skip).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn written_take(
     fpga: &mut impl Bus,
     setup: &Setup,
@@ -255,7 +249,6 @@ fn written_take(
 /// One take of `win`, placed at `Setup::place`, to READY, and the written part of the record. A record with no trigger
 /// has its window placed again from the end (`take::placed_part`): READY once more. Err past the READY deadline; the
 /// caller releases the take.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn take_ready(
     bus: &mut impl Bus,
     setup: &Setup,
@@ -279,7 +272,6 @@ fn take_ready(
 
 /// Wait for the take's READY (`window::ready`) with the kick; Err past `deadline_ms` (the caller releases the take).
 /// `waited` counts from the take in 64 bit: the deadline can be 60 s, the cycle counter wraps every 35.8 s.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn wait_ready(
     bus: &mut impl Bus,
     clock: crate::clock::Clock,
@@ -299,7 +291,6 @@ fn wait_ready(
 
 /// Pop `count` points of a READY take (`window::pop_points`: SINGLE = `single`), `each` gets (CH1, CH2) of every point.
 /// In pieces of 32768 points (an even count keeps a SINGLE word whole), as the take is longer than one `u16` count.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn drain_points(bus: &mut impl Bus, single: bool, count: usize, mut each: impl FnMut([i8; 2])) {
     let mut left = count;
     while left > 0 {
@@ -324,7 +315,6 @@ pub(super) struct RecordDump {
 /// A take of the held record on one lane: `display` = the display window (Window::at, the shadow's display pops),
 /// else the record window (full depth from the record start). Keeps codes
 /// DUMP_PAGE * page.. of it.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn dump_take(
     fpga: &mut impl Bus,
     setup: &Setup,
@@ -384,7 +374,6 @@ pub(super) struct RecordTakes {
 /// lanes in `lanes` drained in one pass (a FIFO word holds both channels; every take writes its
 /// own window, so no display window is written back). Blocking (a test command, the caller marks
 /// the pass exempt); the caller checks held / no shadow / no other read-out.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn retake_record(
     fpga: &mut impl Bus,
     setup: &Setup,

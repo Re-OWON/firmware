@@ -1,7 +1,7 @@
 [package]
 name = "sessionguard"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "The stale-mount rule of the USB drive (MSC-STALE-FAT): two flags, host-tested. Host tests: cargo test -p sessionguard --target x86_64-unknown-linux-gnu"
 

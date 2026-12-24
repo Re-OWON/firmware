@@ -215,7 +215,7 @@ fn boot_with_a_differing_table_shows_the_note_and_the_menu_item() {
 fn table_note_comes_after_selfcal_needed_and_before_the_settings_note() {
     use settings::table::State;
     let mut h = Harness::boot_bare(drive_with(&[]));
-    let mut shown = |h: &mut Harness, table: State, opened: Opened, selfcal: bool| {
+    let shown = |h: &mut Harness, table: State, opened: Opened, selfcal: bool| {
         h.s.ui.note.clear();
         h.s.files.calib.table = table;
         h.s.files.saver.opened = opened;

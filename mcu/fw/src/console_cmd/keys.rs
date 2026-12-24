@@ -13,7 +13,6 @@ use console::{KeyCmd, Line};
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_keys(
     out: &mut Line,
     cmd: KeyCmd,
@@ -64,7 +63,6 @@ pub(super) fn console_keys(
 
 /// `ACQ [<tb>]`: start the acquisition with the user setup (a timebase re-clamps like a key
 /// change).
-#[cfg_attr(target_os = "none", optimize(size))]
 fn acquire_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -95,7 +93,6 @@ fn acquire_reply(
 }
 
 /// `MEAS <ch>`: the measurement report of the shown record.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn measure_reply(out: &mut Line, acq: &AcqState, ch: u8) {
     let ch = ch as usize;
     match (acq.app.acq_setup(), acq.app.meas_last()[ch & 1]) {
@@ -114,7 +111,6 @@ fn measure_reply(out: &mut Line, acq: &AcqState, ch: u8) {
 }
 
 /// `FFT?`: the FFT label of the shown setup.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn fft_query_reply(out: &mut Line, acq: &AcqState) {
     let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
     out.say(console::fft_query_reply(
@@ -130,7 +126,6 @@ fn fft_query_reply(out: &mut Line, acq: &AcqState) {
 }
 
 /// `SETUP2?`: the rest of the overlay `SETUP?` has no room for.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
     let st = acq.app.settings();
     let shown = files.ref_io.shown();
@@ -167,7 +162,6 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
 }
 
 /// `SETUP?`: the user setup, its overlay inputs and whether the shown record matches it.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     let u = &acq.app.user();
     let st = acq.app.settings();
@@ -211,7 +205,6 @@ fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
 }
 
 /// `KEY <key>`: a console key = a panel key, also for the backlight wake; the reply names the menu event.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn key_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -262,7 +255,6 @@ fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
 
 /// Console `SLOT?`: per slot S1..S8 `Saver::load_slot` (read-only; a change not written yet counts as written).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let mut slots = [reply::SlotState::Unknown; 8];

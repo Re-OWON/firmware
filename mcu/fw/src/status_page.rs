@@ -185,7 +185,6 @@ fn append(writes: &[(usize, u32)], _kick: &mut dyn FnMut()) -> Result<(), Status
 
 /// Program the planned log words (each erased) and lock again.
 #[cfg(not(test))]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn append(writes: &[(usize, u32)], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     // SAFETY: the FMC register block is a fixed peripheral address; every access below goes through its volatile register API.
     let fmc = unsafe { &*pac::FMC::ptr() };
@@ -208,7 +207,6 @@ fn append(writes: &[(usize, u32)], kick: &mut dyn FnMut()) -> Result<(), StatusE
 }
 
 /// Erase the status page and program the image `copy` (a full log: words 0 to 3 only).
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn write_page(copy: &[u8], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     // SAFETY: the FMC register block is a fixed peripheral address; every access below goes through its volatile register API.
     let fmc = unsafe { &*pac::FMC::ptr() };

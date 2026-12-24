@@ -4,6 +4,11 @@
 resolver = "2"
 members = ["app", "boot", "console", "dmm", "drivers", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "sessionguard", "settings", "testdata/recorded", "ui", "usbd", "usbtmc"]
 
+# One version and edition for every member (each member says `version.workspace = true`).
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
 # Lints, each named, no group. Level warn: the full gate counts the warnings, so a newer compiler does not break a build.
 # A default lint that has no hit today is not named. mcu/host (its own workspace) repeats this list in its Cargo.toml.
 # too_many_arguments is allowed: the argument counts are held per function by toolchain/check/sizes.tsv.

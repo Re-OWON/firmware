@@ -1,7 +1,7 @@
 [package]
 name = "fpgamap"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "The sequences over the FPGA register bus (`regs::Bus`, docs/46) of the HDS307S app: acquisition start / stop / take, window + front-end writes, generator, events, phase scan, SPI1 image, shadow step machine, span upload, CSV; the model and pure analysis are in scope-core (re-exported here); no_std. Host tests: cargo test -p fpgamap --target x86_64-unknown-linux-gnu"
 

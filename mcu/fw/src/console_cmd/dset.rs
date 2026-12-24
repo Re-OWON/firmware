@@ -25,7 +25,6 @@ const _: () = assert!(snwtcfg0(WRITE_DSET_NORMAL) == SNWTCFG0_WRITE);
 /// Write data setup `dset` HCLK (clamped to WRITE_DSET_MIN..=WRITE_DSET_NORMAL).
 /// Called between bus accesses only (main loop): the `&mut Dma` proves that no transfer runs
 /// (every transfer ends inside its call). Returns (SNCTL0, SNWTCFG0) read back.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn apply(_bus: &mut impl fpgamap::Bus, _dma: &mut Dma, dset: u8) -> (u32, u32) {
     // Safety: `_bus` is the exclusive borrow of the EXMC owner (FpgaBus), so no other code touches SNWTCFG0 now.
     let exmc = unsafe { &*pac::EXMC::ptr() };
@@ -40,7 +39,6 @@ fn apply(_bus: &mut impl fpgamap::Bus, _dma: &mut Dma, dset: u8) -> (u32, u32) {
 
 /// Restore the normal write timing (SNWTCFG0_WRITE); returns the read-back. For paths that only restore
 /// (flash / image load: the loaded image is unknown; `DSET 0`).
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut Dma) -> (u32, u32) {
     apply(bus, dma, WRITE_DSET_NORMAL)
 }
@@ -48,7 +46,6 @@ pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut Dma) -> (u32
 /// The console `DSET <d>` command: switch the write timing and LEAVE it in force across later console commands (the
 /// measurement runs are separate commands, so no guard can span them); the next `DSET 0` / `restore_normal` (also every
 /// flash / image-load path and the test's guard) restores the normal timing. Returns (SNCTL0, SNWTCFG0) read back.
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn hold(bus: &mut impl fpgamap::Bus, dma: &mut Dma, dset: u8) -> (u32, u32) {
     apply(bus, dma, dset)
 }
@@ -62,21 +59,18 @@ pub(crate) struct WriteDset<'a, B: fpgamap::Bus> {
 }
 
 impl<'a, B: fpgamap::Bus> WriteDset<'a, B> {
-    #[cfg_attr(target_os = "none", optimize(size))]
     pub(crate) fn new(bus: &'a mut B, dma: &'a mut Dma, dset: u8) -> Self {
         let regs = apply(bus, dma, dset);
         WriteDset { bus, dma, regs }
     }
 
     /// The bus and DMA, usable while the timing is in force.
-    #[cfg_attr(target_os = "none", optimize(size))]
     pub(crate) fn bus(&mut self) -> (&mut B, &mut Dma) {
         (&mut *self.bus, &mut *self.dma)
     }
 }
 
 impl<B: fpgamap::Bus> Drop for WriteDset<'_, B> {
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn drop(&mut self) {
         apply(self.bus, self.dma, WRITE_DSET_NORMAL);
     }

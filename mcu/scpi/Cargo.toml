@@ -1,7 +1,7 @@
 [package]
 name = "scpi"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "SCPI / IEEE 488.2 command engine for the HDS307S app; no_std, no alloc. Host tests: cargo test -p scpi --target x86_64-unknown-linux-gnu"
 

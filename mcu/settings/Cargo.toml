@@ -1,7 +1,7 @@
 [package]
 name = "settings"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "Saved settings of the HDS307S app: SYSTEM/NSETUP.BIN = 2 clusters A/B (seq + CRC32, newest valid wins), current setup + S1-S8. no_std. Host tests: cargo test -p settings --target x86_64-unknown-linux-gnu"
 

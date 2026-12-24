@@ -1,9 +1,9 @@
 //! Host tests of the PC-write guard in `Disk::write_block` (drivers/src/msc.rs) on the host flash double (spi_flash::host): the drive is
 //! the test drive of crate fat (with SYSTEM/TABLE.BIN); a "PC block" is what `write_phase` leaves in `Disk::block`.
+use crate::clock;
 use crate::gpio::{self, PortA};
 use crate::msc::{BLOCK_SIZE, Disk, INQUIRY};
 use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
-use crate::{clock, msc};
 use fat::{SECTOR, Sector, TableGuard, Volume};
 
 pub(super) struct Mem(pub(super) Vec<u8>);

@@ -125,7 +125,6 @@ pub(crate) use app::controls::focus;
 /// The console's FFT view (FFT 0|1, FFT view), applied as a menu change (`App::console_fft_view`; a
 /// running self-cal ends first, as SHADOW DEPTH); a restart ends a running autoset.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn fft_view_apply(
     fpga: &mut impl fpgamap::Bus,
     ui: &mut UiState,
@@ -167,7 +166,6 @@ pub(crate) fn trigger_centre_pending(
 /// Reference > Target / Display (8.x-REF). Returns the event, the console note and whether a file read / REF upload
 /// ran (the LOOP? exempt flag), and what the app did beyond the menu (`KeyDid`, for the console reply).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn key_press(
     hw: &mut Hw,
     w: &mut Work<'_>,
@@ -266,7 +264,6 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
 /// (mcu/fw/memory.x, runs once per action) and check 6 of the architecture gate keeps every
 /// main-loop pass_* hot.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: ui::menu::Act) {
     let Work { acq, ui, usb, files, pending } = &mut *w;
     // Save -> Setting (Save = current into the Target slot, Call = recall it), Default / Factory setting
@@ -339,7 +336,6 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
 /// lends the drive, arms the guard again and tells the PC). The note line gives the end; a drive that is not free is
 /// the usual "Busy - retry".
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, one menu action
 pub(crate) fn restore_act(
     time: Time<'_>,
     store: Store<'_>,
@@ -375,7 +371,6 @@ pub(crate) fn restore_act(
 /// screen view and the CSV request) so that menu_act_run stays under the 1024 B non-main frame
 /// limit of the stack-frame budget check.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn file_act(
     hw: &mut Hw,
     w: &mut Work<'_>,
@@ -453,7 +448,6 @@ fn file_act(
 /// Measure > FFT page 3 Export (Act::FftExport): FFT.CSV from the shown view's columns and peak table (files::fft_csv); a note at
 /// once only when it cannot start. Own frame, cold.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn fft_export(
     acq: &mut AcqState,
     ui: &mut UiState,
@@ -481,7 +475,6 @@ fn fft_export(
 /// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport): the arrows move the table cursor within the done page's total,
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
@@ -535,7 +528,6 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
 /// copies: `now`, the loaded one) so that menu_act_run stays under the 1024 B non-main frame limit
 /// of the stack-frame budget check.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
     if !matches!(
         a,
@@ -630,7 +622,6 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: &'
 /// LOG<File no.>.CSV at the Interval; an existing file is kept ("Exists": the log never overwrites). A Start while a log
 /// runs and a Stop while none runs (a stale menu item) change nothing and only resync the menu's running flag.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use app::scpi_tree::Mode;
     use files::logger::{LOG_FILE_NAMES, LogSource};

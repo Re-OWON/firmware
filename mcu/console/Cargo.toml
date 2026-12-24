@@ -1,7 +1,7 @@
 [package]
 name = "console"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "Debug / rescue console line parser + CDC transmit queue of the HDS307S app (pure parsing; the I/O stays in the fw main loop). no_std. Host tests: cargo test -p console --target x86_64-unknown-linux-gnu"
 

@@ -206,7 +206,6 @@ impl Saver {
     /// Record the running state (called every pass; a difference restarts the debounce) and the generator state
     /// (`gen`: taken silently, a generator change alone arms no write (flash wear); it rides the next save).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn note(&mut self, now: State, gen: &fpgamap::gen_settings::GenSettings, ms: u32) {
         if self.saved.take(saved_form(now), gen.saved_bytes()) {
             self.touch(ms);
@@ -228,7 +227,6 @@ impl Saver {
     /// Save Setting (Put) / console SLOT CLR (Clear) / Factory Setting (ClearAll): the slot change rides the next save, written without the
     /// debounce. false = refused: no drive, or an earlier slot change it would lose is not written yet (USB busy or a
     /// flash error); the user retries.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn slot_op(&mut self, op: SlotOp, ms: u32) -> bool {
         let replaces = match (self.pending, op) {
             (SlotOp::Keep, _) | (_, SlotOp::ClearAll) => true,

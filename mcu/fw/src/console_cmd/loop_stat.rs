@@ -8,7 +8,6 @@ use console::reply::loop_stat as reply;
 use console::{Line, LoopCmd};
 
 /// `LOOP?`: the pass statistics, the stack, the USBD EP0 and FPGA event counters.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
     let (free, total) = stack_guard::stack_free();
     let s = &diag.loop_stat;
@@ -52,7 +51,6 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
 
 /// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / STAGES? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_loop(
     out: &mut Line,
     cmd: LoopCmd,

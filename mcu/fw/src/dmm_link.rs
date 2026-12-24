@@ -183,7 +183,6 @@ impl DmmLink {
     }
 
     /// Drops the running plan (a mode change replaces it).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn abort(&mut self) {
         self.plan = Plan::new();
         self.step = 0;

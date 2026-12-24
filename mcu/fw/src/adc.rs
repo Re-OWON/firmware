@@ -112,7 +112,6 @@ impl BatteryAdc {
     }
 
     /// `gpiob`: PB0 low = external power present (input with pull-up since `new`; an ISTAT read).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn read(&self, gpiob: &PortB) -> Result<Reading, AdcError> {
         let (vrefint_raw, vrefint_min, vrefint_max) = self.average(CHANNEL_VREFINT)?;
         let (battery_raw, _, _) = self.average(CHANNEL_BATTERY)?;

@@ -17,7 +17,6 @@ const REBOOT_DELAY_CYCLES: u32 = 6_000_000;
 /// Console lines of the device: ARM / REBOOT, status page flag, DMM link, uptime, generator trim and registers,
 /// backlight, keypad, battery.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_device(
     out: &mut Line,
     cmd: DeviceCmd,
@@ -113,7 +112,6 @@ pub(super) fn console_device(
 }
 
 /// `ARM` / `DISARM`: the update flag, then the Upgrade box follows at once.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn arm_reply(
     out: &mut Line,
     hw: &Hw,
@@ -136,7 +134,6 @@ fn arm_reply(
 
 /// `DMM?`: the link state and the last raw frames.
 #[cfg(feature = "debug-cmds")]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
     let d = &ui.dmm_ui;
     let kept = dmm_link::RAW_KEEP.min(hw.dmm.frames as usize);
@@ -165,7 +162,6 @@ fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
 
 /// `HANG`: the no-kick hang after the reply, unless a debugger is attached or a transfer runs.
 #[cfg(feature = "debug-cmds")]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn hang_reply(out: &mut Line, usb: &UsbState, pending: &mut Pending, now: u32) {
     match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
         Some(refusal) => out.say(refusal),
@@ -180,7 +176,6 @@ fn hang_reply(out: &mut Line, usb: &UsbState, pending: &mut Pending, now: u32) {
 }
 
 /// `BATTERY?`: the ADC read of the battery.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn battery_reply(out: &mut Line, hw: &Hw) {
     out.say(reply::battery(
         match hw.battery.as_ref().map_err(|e| *e).and_then(|adc| adc.read(&hw.gpiob)) {
@@ -206,7 +201,6 @@ fn battery_reply(out: &mut Line, hw: &Hw) {
 /// clamps, Command::Gen: a running output retunes, the pass then syncs the modulation rows).
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn console_gen_mod(
     out: &mut Line,
     fpga: &mut crate::Fpga,
@@ -246,7 +240,6 @@ const HANG_SPIN_CAP: u32 = HANG_CYCLES / 4;
 /// FWDGT resets the MCU inside the spin; past the bound the pass goes on and `HANG SURVIVED` is queued.
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn hang_due(
     hw: &mut Hw,
     usb: &mut UsbState,
@@ -287,7 +280,6 @@ pub(super) fn hang_due(
 
 /// The `DMM?` link word: the `dmm::session::Link` variant name (no `derive(Debug)` text).
 #[cfg(feature = "debug-cmds")]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn link_name(l: dmm::session::Link) -> &'static str {
     use dmm::session::Link;
     match l {
@@ -301,7 +293,6 @@ fn link_name(l: dmm::session::Link) -> &'static str {
 /// Console `GEN`: the setting goes through the GEN screen's state (the GEN screen state), so the screen shows what was last set by
 /// any path, and the generator gets what the screen holds (clamped to its limits). The reply format is unchanged.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn console_gen(
     out: &mut Line,
     fpga: &mut impl fpgamap::Bus,
@@ -333,7 +324,6 @@ pub(crate) fn console_gen(
 /// DISARM is never refused (it only makes the next boot safer). `battery` = the floor reading's source (read for ARM only).
 // Cold (console path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn console_arm(
     out: &mut Line,
     disk: &mut msc::Disk,

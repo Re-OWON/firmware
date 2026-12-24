@@ -1,7 +1,7 @@
 [package]
 name = "hds307s-boot"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "Own bootloader of the HDS307S, built from source only. Host tests: cargo test -p hds307s-boot --target x86_64-unknown-linux-gnu; image: cargo build --profile boot -p hds307s-boot [--features rescue]"
 

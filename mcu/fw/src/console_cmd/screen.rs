@@ -22,7 +22,6 @@ use usbd_serial::SerialPort;
 /// Console lines of the screen: test screens, screenshots and read-back compares, band dumps, bus
 /// write test, note / focus / REF queries.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_screen(
     answer: Answer<'_>,
     cmd: ScreenCmd,
@@ -126,7 +125,6 @@ pub(super) fn console_screen(
 
 /// SHOT?: finish the running sweep, then the read-back compare of the glass.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn shot_compare(
     answer: Answer<'_>,
     pace_us: u32,
@@ -161,7 +159,6 @@ fn shot_compare(
 
 /// XW: the bus write test on the v3 image after the running sweep ends; the reply lists its counters.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn bus_write_test_cmd(
     out: &mut Line,
     t: &console::BusWriteTest,
@@ -211,7 +208,6 @@ fn bus_write_test_cmd(
 
 /// The running band sweep ends (the screen view + draw closure live only in this frame; XW keeps its test result in its own).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn finish_running_sweep(
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -269,7 +265,6 @@ pub(crate) struct PairReads {
 }
 
 impl PairReads {
-    #[cfg_attr(target_os = "none", optimize(size))]
     pub(crate) fn read(&mut self, fpga: &mut impl fpgamap::Bus) {
         // the product read (interface v3: snapshot strobe, then the CH1 rows), so the gate judges what MEAS uses
         fpgamap::stats_regs::snap_stats(&mut *fpga);
@@ -301,7 +296,6 @@ pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 /// write timing; ends on the normal timing.
 // Cold (setting change / SCPI / test path): own section, kept out of the fast-flash hot patterns
 // (see fw/memory.x).
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn bus_write_test(
     clock: crate::clock::Clock,
     fpga: &mut impl fpgamap::Bus,
@@ -427,7 +421,6 @@ pub(crate) struct FramePump<'a> {
 
 impl FramePump<'_> {
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))]
     pub(crate) fn put(&mut self, mut bytes: &[u8]) -> bool {
         let per_ms = clock::CYCLES_PER_MS;
         let mut since: Option<u32> = None;
@@ -463,7 +456,6 @@ impl FramePump<'_> {
 /// (frame_reply).
 // Cold (console only): own section, out of the fast-flash main loop.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn frame_dump(
     frame: &mut ui::Frame,
     draw: &mut dyn FnMut(&mut ui::Frame),
@@ -561,7 +553,6 @@ pub(super) use held_usb;
 impl HeldUsb<'_> {
     /// Watchdog kick, one poll of all classes, one step of the drive command.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))]
     pub(crate) fn serve(&mut self) {
         let mut kick = self.time.kick();
         kick();
@@ -581,7 +572,6 @@ impl HeldUsb<'_> {
         );
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn send(&mut self, bytes: &[u8]) -> usize {
         // serve, then offer `bytes` to the CDC port (returns how many it took)
         self.serve();
@@ -589,7 +579,6 @@ impl HeldUsb<'_> {
     }
 }
 
-#[cfg_attr(target_os = "none", optimize(size))]
 fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut console::TxQueue) -> bool {
     // the queued console replies go out first; false = the host stalled
     let queued = cdc_tx.pending().len();
@@ -602,7 +591,6 @@ fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut console::TxQueue) -> bool
 /// state (frame_dump into the overlay band, UiState::frame), request a redraw; the reply = None or the abort line. Out of main's
 /// code: the arm with its closures inline was ~0.6 KB of the fast-flash main loop.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn frame_command(
     out: &mut Line,
     mut glass: Glass<'_, impl fpgamap::Bus>,
@@ -633,12 +621,10 @@ pub(crate) fn frame_command(
 }
 
 impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn send(&mut self, bytes: &[u8]) -> bool {
         self.put(bytes)
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn kick(&mut self) {
         (self.kick)();
     }
@@ -648,7 +634,6 @@ impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
 /// read-back of the glass (fpgamap::glass::readback) -> the console (screenshot_usb) | the BMP file (screenshot_flash)
 /// (`flash` = the saver of the flash target, None = usb). Both targets refused while a flash save runs (console::screenshot_busy: it owns 0x60-0x65 and holds the upload).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn screenshot(
     out: &mut Line,
     flash: Option<&mut shot_io::ShotIo>,
@@ -678,7 +663,6 @@ pub(crate) fn screenshot(
 
 /// The SHOT? reply line (slow flash: the main loop's fast-flash code stays small).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn shot_reply(out: &mut Line, r: &fpgamap::glass::display::ShotCompare) {
     out.say(console::reply::screen::shot(r));
 }
@@ -690,7 +674,6 @@ pub(crate) fn shot_reply(out: &mut Line, r: &fpgamap::glass::display::ShotCompar
 /// for the read-back (acquire::shot_hold, as the flash target) and resumed on every exit (one acquire::shot_release).
 /// Reply = None or the abort line.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn screenshot_usb(
     out: &mut Line,
     mut glass: Glass<'_, impl fpgamap::Bus>,
@@ -720,7 +703,6 @@ pub(crate) fn screenshot_usb(
 /// The SCREENSHOT abort reply, on its own line after a cut row (separate: the reply line stays off the capture's
 /// stack frame).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn screenshot_reply(
     out: &mut Line,
     r: Result<(), (usize, fpgamap::glass::shot_stream::Abort)>,
@@ -734,7 +716,6 @@ pub(crate) fn screenshot_reply(
 /// The FRAME? abort reply (`row` from frame_dump), on its own line after a cut row (separate: the reply line stays
 /// off frame_dump's stack frame, which is live under every band draw).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn frame_reply(out: &mut Line, r: Result<(), usize>) {
     let Err(row) = r else { return };
     let mut b = [0u8; fpgamap::glass::frame_dump::END_MAX];
@@ -745,7 +726,6 @@ pub(crate) fn frame_reply(out: &mut Line, r: Result<(), usize>) {
 /// Console `NOTE?`: `NOTE <tag or -> <text or ->` of the note the page now up draws (read-only; `notes::shown_note`: the
 /// shared note line, or the DMM session / GEN output note of that page; a page note has no tag, so `-`).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn note_query(out: &mut Line, note: Option<crate::pass::notes::ShownNote<'_>>) {
     match note {
         Some(n) => out.say(console::reply::keys::note(n.tag, Some(n.text))),
@@ -755,7 +735,6 @@ pub(crate) fn note_query(out: &mut Line, note: Option<crate::pass::notes::ShownN
 
 /// Console `FOCUS?`: `FOCUS CH1|CH2|HOR|TRIG|CURSOR|FFT` (read-only).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn focus_query(
     out: &mut Line,
     menu: &ui::menu::Menu,

@@ -33,7 +33,6 @@ struct Board<'a> {
 
 impl Board<'_> {
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn page(&mut self, page: Page) {
         if self.shown.replace(page) == Some(page) {
             return;
@@ -113,7 +112,6 @@ impl ConfigFlash for Board<'_> {
 /// disarms it after an update, so it refused the file or found none. It is disarmed here, else every
 /// later start would check the same file again.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn finish(
     hw: &mut Hw,
     ui: &mut UiState,
@@ -156,7 +154,6 @@ pub(crate) fn finish(
 /// (the update step runs again), the auto power-off stays refused. The running FPGA is the way to repair it. After a power-on they work (`last_image_runs`). The low-battery switch-off
 /// is not refused.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn report(
     (done, armed): (Finish, bool),
     hw: &mut Hw,

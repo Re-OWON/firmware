@@ -15,8 +15,16 @@ use fpgamap::selfcal::{self, Correction};
 use fpgamap::start::Setup;
 use settings::{CapPhase, PhaseKey};
 
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
+)]
 mod generator;
 pub use generator::{calibration, master_settings_crc};
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
+)]
 mod scan_host;
 
 use scan_host::ClockScanHost;

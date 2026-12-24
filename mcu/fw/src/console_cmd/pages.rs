@@ -8,7 +8,6 @@ use console::{Line, PageCmd};
 /// Console lines of the paged shadow dumps of the shown run: spans (SHADOWS?), seen (SHADOWC?), raw FFT input (SHADOWR?),
 /// FFT result (SHADOWF?).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
     // the 10 plot columns of a page: lane A top / bottom, lane B top / bottom
     let page_cols = |sp: &[&[fpgamap::spans::Span]; 2], page: u8| -> [reply::SpanCols; 10] {
@@ -59,7 +58,6 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
 
 /// SHADOWR?: one raw FFT input page of the shown run. Own frame (its page buffer stays out of console_pages's frame).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn raw_page(out: &mut Line, page: u8, acq: &AcqState) {
     // B3: only the finished RAW run of the shown record
     let gen =
@@ -73,7 +71,6 @@ fn raw_page(out: &mut Line, page: u8, acq: &AcqState) {
 /// SHADOWF?: the FFT result: the summary (no page) of the newest finished FFT run of the shown record, also while
 /// a loop run is Running; the column pages of the shown run (run-bound). Own frame.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn fft_page(out: &mut Line, page: Option<u8>, acq: &AcqState) {
     let (setup, rec) = (acq.app.acq_setup(), acq.acquire.engine.record());
     let Some(page) = page else {
@@ -86,7 +83,6 @@ fn fft_page(out: &mut Line, page: Option<u8>, acq: &AcqState) {
 
 /// The `SHADOWF` summary line of `latest`; `-` = no finished FFT run of the shown record.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
     let Some(l) = latest else { return out.say(reply::none("SHADOWF")) };
     out.say(reply::fft_summary(&reply::FftSummary {
@@ -115,7 +111,6 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
 /// One page of 30 display columns of the shown run's FFT; `-` = no finished FFT run of the shown record. Own frame:
 /// the FFT shadow (640 B) stays in the handler's.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn fft_page_reply(out: &mut Line, fft: Option<&shadow::FftShadow>, page: u8) {
     match fft {
         None => out.say(reply::none("SHADOWF")),

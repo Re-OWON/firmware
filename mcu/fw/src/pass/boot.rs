@@ -58,7 +58,6 @@ unsafe fn place<T>(
 
 /// File owner: settings saver, reference waveform file, image and CSV saves (opened by `main` afterwards).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static mut FileState {
     // SAFETY: see install!
     unsafe {
@@ -100,7 +99,6 @@ pub(crate) fn init_decode(
 
 /// USB owner: the bus allocator, then the classes in interface order, the device, the drive, the console and SCPI.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn init_usb(
     slot: &'static mut MaybeUninit<UsbState>,
     bufs: UsbBufs,
@@ -213,7 +211,6 @@ pub(crate) fn init_ui(
 /// The user's choices from the saved settings (loaded or default): option values clamped to the menu ranges, Reference >
 /// Display = runtime (8.x-REF Off at boot, not the saved value), the chosen measures.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn loaded_settings(
     saver: &settings_io::Saver,
     ref_io: &mut ref_io::RefIo,
@@ -227,7 +224,6 @@ fn loaded_settings(
 /// temporary live in this frame, not in `init_acq`'s (the frame limit of the stack-frame budget
 /// check).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn new_app<'a>(
     slot: &'a mut MaybeUninit<app::command::App>,
     saver: &settings_io::Saver,

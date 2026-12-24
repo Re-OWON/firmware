@@ -77,7 +77,6 @@ pub(crate) struct MenuEffects<'a, 'b, B: fpgamap::Bus> {
 /// (measured: -2.8 KB margin with the call inlined); here it stays out of `menu_key`.
 // Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn menu_effects(
     menu: &mut ui::menu::Menu,
     event: ui::menu::Event,

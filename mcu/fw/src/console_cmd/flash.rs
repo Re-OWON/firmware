@@ -13,7 +13,6 @@ use console::{FlashCmd, Line};
 /// state that lives in the FPGA is written again. On an image that is not this fw's the bus drops every write but those of
 /// the image message (`fpgamap::image::Gated`), so nothing here and no job that was running needs its own check.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn after_reload(
     fpga: &mut crate::Fpga,
     dmm: &mut crate::dmm_link::DmmLink,
@@ -53,7 +52,6 @@ pub(crate) fn after_reload(
 /// (offset 0, or slot B), then `after_reload`. The caller asked `scan_gate_now` first and marks the pass exempt. At most
 /// fpgamap::image::RETURN_MS, with a watchdog kick every millisecond.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn reload_image(
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -84,7 +82,6 @@ pub(crate) fn reload_image(
 
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase / write, RELOAD.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_flash(
     out: &mut Line,
     cmd: FlashCmd,
@@ -122,7 +119,6 @@ pub(super) fn console_flash(
 }
 
 /// `S1C <address> <len>`: CRC32 of a SPI1 range; the covering CRC closes the recovery slot-A window.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn spi1_crc_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address: u32, len: u32) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let crc = hw.spi1.read_crc32(&hw.gpiob, address, len, &mut kick);
@@ -136,7 +132,6 @@ fn spi1_crc_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address: 
 }
 
 /// `S1E <address>`: one block erase, gated at the battery floor.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address: u32) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let floor = app::low_battery::flash_floor(
@@ -171,7 +166,6 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
 /// image is already invalid then), so a refusal in the middle of programming would only guarantee
 /// a broken image, and one unaveraged reading near the floor would fail runs at random. The floor
 /// gates S1E.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn spi1_write_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -197,7 +191,6 @@ fn spi1_write_reply(
 }
 
 /// `RELOAD [B]`: the FPGA image from SPI1 slot A / B, then the acquisition restart.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn reload_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -236,7 +229,6 @@ fn reload_reply(
 /// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) | `<cmd> ERR <error>`.
 // Cold (console path): own section.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), spi1_flash::Spi1Error>) {
     use console::reply::flash::{Spi1Result, spi1_result};
     match r {
@@ -266,7 +258,6 @@ const _: () = assert!(
 /// `SREAD? <sector> <page>` reply: 128 B of the SPI0 flash read through the msc block lend (refused while
 /// a drive transfer runs or the drive is off), `SREAD s <sector> p <page> n 128 <hex> crc <crc32 of the 128 B>`. Read only.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn sread_reply(
     out: &mut Line,
     disk: &mut msc::Disk,
@@ -302,7 +293,6 @@ pub(crate) fn sread_reply(
 /// `<prefix>ERR battery unreadable`.
 // Cold (console path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn low_battery_reply(out: &mut Line, prefix: &str, low: app::low_battery::Low) {
     use console::reply::flash::LowBattery;
     out.say(console::reply::flash::low_battery(
