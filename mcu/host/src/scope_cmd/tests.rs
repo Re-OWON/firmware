@@ -95,11 +95,11 @@ fn setup2_ui_tail_names_the_held_state() {
     assert!(setup_of_reply(&format!("{t} ui 0 0 0 0 0 0")).unwrap().held.is_empty());
     assert_eq!(
         setup_of_reply(&format!("{t} ui 1 0 1 2 0 1")).unwrap().held,
-        ["menu", "seg", "image", "note"]
+        Held { menu: true, seg: true, image: true, note: true, ..Held::default() }
     );
     assert_eq!(
         setup_of_reply(&format!("{t} ui 0 1 0 1 1 0")).unwrap().held,
-        ["list", "about", "selfcal"]
+        Held { list: true, about: true, selfcal: true, ..Held::default() }
     );
     for bad in ["ui 2 0 0 0 0 0", "ui 0 0 0 3 0 0", "ui 0 0 0 0 0", "ui 0 0 0 0 0 x"] {
         assert!(setup_of_reply(&format!("{t} {bad}")).is_err(), "{bad}");
@@ -247,7 +247,10 @@ fn setup3_reply_is_parsed() {
     assert_eq!(unread.image.map(|n| (n.missing, n.kind)), Some((true, None)));
     assert_eq!(d.note, Some((true, "Saved \"x\"".to_string())));
     let r = setup_of_reply(t).unwrap();
-    assert_eq!(r.held, ["menu", "seg", "about", "selfcal", "note"]);
+    assert_eq!(
+        r.held,
+        Held { menu: true, seg: true, about: true, selfcal: true, note: true, ..Held::default() }
+    );
     assert!(r.ui3.is_some());
     let n = setup3_of_reply(
         "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -",

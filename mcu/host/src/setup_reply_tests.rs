@@ -42,7 +42,7 @@ fn setup2_state(s: ScopeState) {
     assert!(s.mask);
     assert_eq!([s.user.invert(0), s.user.invert(1)].map(u8::from), [0, 1]);
     assert_eq!((s.user.hold(), s.user.get(Setting::Refresh)), (4, 1));
-    assert_eq!(s.held, ["menu", "seg", "image", "note"]);
+    assert_eq!(s.held.to_string(), "menu,seg,image,note");
     assert_eq!(s.mask_counts, Some((37, 4100)));
     assert_eq!(s.fft_peak, Some(((1234, -57), true)));
     assert_eq!(s.fft_lanes, [Some((10, -3)), Some((700, -99))]);

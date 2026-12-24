@@ -10,8 +10,8 @@ use super::AVG_UPDATES;
 /// (`autoset::LevelSample`).
 pub type Sample = crate::autoset::LevelSample;
 
-impl Sample {
-    pub fn of(u: &crate::measure::Update) -> Sample {
+impl From<&crate::measure::Update> for Sample {
+    fn from(u: &crate::measure::Update) -> Sample {
         let l = &u.levels;
         Sample { mean_milli_code: l.mean_milli(0), p2p: l.pkpk(), top: l.top, base: l.base }
     }

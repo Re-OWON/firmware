@@ -277,6 +277,8 @@ SECTIONS
        pass) */
     /* cold fw pass modules: console command dispatch, SCPI snapshot / apply */
     *(.text.*11console_cmd* .text.*7console5reply* .text.*4pass9scpi_link*);
+    /* the reload path (moved out of console_cmd: once per RELOAD / lost PLL lock; restore_normal is inlined into its cold callers) */
+    *(.text.*4pass5image12after_reload* .text.*4pass5image12reload_image*);
     /* The console grammar's command / error literals (console crate `lit!`: one named static per literal,
        .rodata.<path> sections; console::args SELFCAL_CELLS, the keyword table console::parse::table::GRAMMAR). A plain literal is anonymous rodata
        (.rodata..Lanon.<hash>.N, no module in its name under fat LTO) and so matched the hot `.rodata.*` glob below:
@@ -342,8 +344,8 @@ SECTIONS
 /* HOT-ALLOWLIST-BEGIN
    <dmm::stats::Stats>::values
    <scope_core::decode_job::DecodeJob>::page
+   <scope_core::fft_peaks::PeakTable>::row
    <ui::gen_screen::preview::PreviewCache>::fill
-   hds307s_fw::pass::screen::seg_sync::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>
    scope_core::decode_menu::entry_text_s7::<scope_core::text::Text<24: usize>>
    scope_core::decode_menu::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::draw

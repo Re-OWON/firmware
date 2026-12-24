@@ -380,7 +380,8 @@ fn radio_and_menu_time() {
 
 #[test]
 fn key_names_round_trip() {
-    for (k, n) in Key::ALL.iter().zip(Key::NAMES) {
+    for k in Key::ALL.iter() {
+        let n = k.name();
         assert_eq!(Key::from_name(n.as_bytes()), Some(*k));
         assert_eq!(Key::from_name(n.to_ascii_lowercase().as_bytes()), Some(*k));
     }

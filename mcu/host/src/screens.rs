@@ -332,6 +332,16 @@ pub(crate) fn write_png(frame: &Image, path: &Path, scale: usize) -> std::io::Re
     png_rgb(path, (WIDTH * scale, HEIGHT * scale), &data)
 }
 
+/// `fs::create_dir_all(dir)` with the path in the error text.
+pub(crate) fn make_dir(dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// `write_png` with the path in the error text.
+pub(crate) fn put_png(frame: &Image, path: &Path, scale: usize) -> Result<(), String> {
+    write_png(frame, path, scale).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Writes `<prefix>.565`: u16 LE RGB565 per pixel, the colour key (code 0) and every pixel for
 /// which `masked(x, y)` is true as 0. Returns the counts of key pixels and of masked pixels that
 /// are not key pixels.
@@ -365,9 +375,9 @@ pub(crate) fn write_565(
 /// `--hor-tag`: the scope screen with every acquisition tag (`ui::main_screen::acq_tag`, low-pass
 /// off / on), the HOR cell
 /// focused or not, both channel layouts; one 1x and one 4x PNG each, the written paths are printed.
-pub(crate) fn hor_tag_render(dir: &Path) {
+pub(crate) fn hor_tag_render(dir: &Path) -> Result<(), String> {
     use ui::main_screen::{Pill, acq_tag, draw};
-    fs::create_dir_all(dir).unwrap();
+    make_dir(dir)?;
     let modes = [
         (fpgamap::start::AcqMode::Sample, "Sa"),
         (fpgamap::start::AcqMode::Peak, "Pk"),
@@ -387,36 +397,38 @@ pub(crate) fn hor_tag_render(dir: &Path) {
                     let name =
                         format!("hor_{mn}_lp{}_{fs_name}_{chs}", if lp { "on" } else { "off" });
                     let p1 = dir.join(format!("{name}_1x.png"));
-                    write_png(&img, &p1, 1).unwrap();
+                    put_png(&img, &p1, 1)?;
                     println!("{}", p1.display());
                     let p4 = dir.join(format!("{name}_4x.png"));
-                    write_png(&img, &p4, 4).unwrap();
+                    put_png(&img, &p4, 4)?;
                     println!("{}", p4.display());
                 }
             }
         }
     }
+    Ok(())
 }
 
 /// The reference screens (`ui::screens::ALL`), one `<name>.png` each into `dir`; the written paths
 /// are printed.
-pub(crate) fn screens_render(dir: &Path) {
-    fs::create_dir_all(dir).unwrap();
+pub(crate) fn screens_render(dir: &Path) -> Result<(), String> {
+    make_dir(dir)?;
     for (name, draw) in ui::screens::ALL {
         let f = render(draw);
         let p = dir.join(format!("{name}.png"));
-        write_png(&f, &p, 1).unwrap();
+        put_png(&f, &p, 1)?;
         println!("{}", p.display());
     }
+    Ok(())
 }
 
 /// `--product`: the product screens (scope plain, scope with the Measure bar + cursors + counter,
 /// About, GEN, DMM)
 /// drawn from `ui::screen::Screen` values through `ui::screen::draw`.
-pub(crate) fn product_render(dir: &Path) {
+pub(crate) fn product_render(dir: &Path) -> Result<(), String> {
     use ui::menu::{Key, Menu, Setting, UserSettings};
     use ui::screen::{Overlay, Page, draw};
-    fs::create_dir_all(dir).unwrap();
+    make_dir(dir)?;
     let mut fx = ui::fixture::Fixture::default();
     // CH1 values for the Show = On / Stats / All panels (the panels of the other entries are Off)
     use fpgamap::measure::Kind;
@@ -475,7 +487,8 @@ pub(crate) fn product_render(dir: &Path) {
         let s = fx.screen(page, menu, user, overlay);
         let f = render(|b| draw(b, &s, held));
         let path = dir.join(format!("product_{name}.png"));
-        write_png(&f, &path, 1).unwrap();
+        put_png(&f, &path, 1)?;
         println!("PRODUCT png {}", path.display());
     }
+    Ok(())
 }

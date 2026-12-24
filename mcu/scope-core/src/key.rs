@@ -60,35 +60,37 @@ impl Key {
         Key::UpDown,
         Key::LeftRight,
     ];
-    /// Console names (`KEY <name>`), same order as `ALL`.
-    pub const NAMES: [&'static str; 24] = [
-        "F1",
-        "F2",
-        "F3",
-        "F4",
-        "RETURN",
-        "CH1",
-        "CH2",
-        "HOR",
-        "MEASURE",
-        "CURSOR",
-        "TRIGGER",
-        "SAVE",
-        "SYSTEM",
-        "MODE",
-        "AUTO",
-        "RUNSTOP",
-        "UP",
-        "DOWN",
-        "LEFT",
-        "RIGHT",
-        "SHOT",
-        "CHAN",
-        "UPDOWN",
-        "LEFTRIGHT",
-    ];
+    /// Console name (`KEY <name>`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Key::F1 => "F1",
+            Key::F2 => "F2",
+            Key::F3 => "F3",
+            Key::F4 => "F4",
+            Key::Return => "RETURN",
+            Key::Ch1 => "CH1",
+            Key::Ch2 => "CH2",
+            Key::Hor => "HOR",
+            Key::Measure => "MEASURE",
+            Key::Cursor => "CURSOR",
+            Key::Trigger => "TRIGGER",
+            Key::Save => "SAVE",
+            Key::System => "SYSTEM",
+            Key::Mode => "MODE",
+            Key::Auto => "AUTO",
+            Key::RunStop => "RUNSTOP",
+            Key::Up => "UP",
+            Key::Down => "DOWN",
+            Key::Left => "LEFT",
+            Key::Right => "RIGHT",
+            Key::Shot => "SHOT",
+            Key::Chan => "CHAN",
+            Key::UpDown => "UPDOWN",
+            Key::LeftRight => "LEFTRIGHT",
+        }
+    }
 
     pub fn from_name(name: &[u8]) -> Option<Key> {
-        Key::NAMES.iter().position(|n| n.as_bytes().eq_ignore_ascii_case(name)).map(|i| Key::ALL[i])
+        Key::ALL.into_iter().find(|k| k.name().as_bytes().eq_ignore_ascii_case(name))
     }
 }

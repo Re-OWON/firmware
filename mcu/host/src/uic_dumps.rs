@@ -21,10 +21,7 @@ pub struct Scene {
 }
 
 fn names(keys: &[Key]) -> String {
-    keys.iter()
-        .map(|k| Key::NAMES[Key::ALL.iter().position(|a| a == k).unwrap()])
-        .collect::<Vec<_>>()
-        .join(" ")
+    keys.iter().map(|k| k.name()).collect::<Vec<_>>().join(" ")
 }
 
 /// The scope-screen menu after `keys` (10 ms apart, as the bar dumps) and the last event; `set` puts settings in first, as the
@@ -176,13 +173,14 @@ pub fn scenes() -> Vec<Scene> {
 }
 
 /// `--uic-dumps`: the dumps and the index in `dir`.
-pub fn run(dir: &Path) {
-    fs::create_dir_all(dir).unwrap();
+pub fn run(dir: &Path) -> Result<(), String> {
+    crate::screens::make_dir(dir)?;
     let mut index = String::new();
     for sc in scenes() {
         let txt = dir.join(format!("uic_{}.txt", sc.name));
-        fs::write(&txt, crate::bar_dumps::frame_dump_text(&sc.img)).unwrap();
-        crate::screens::write_png(&sc.img, &dir.join(format!("uic_{}.png", sc.name)), 1).unwrap();
+        fs::write(&txt, crate::bar_dumps::frame_dump_text(&sc.img))
+            .map_err(|e| format!("{}: {e}", txt.display()))?;
+        crate::screens::put_png(&sc.img, &dir.join(format!("uic_{}.png", sc.name)), 1)?;
         index.push_str(&format!(
             "{}\t{}",
             sc.name,
@@ -194,7 +192,8 @@ pub fn run(dir: &Path) {
         index.push('\n');
         println!("{}", txt.display());
     }
-    fs::write(dir.join("uic_scenes.txt"), index).unwrap();
+    let idx = dir.join("uic_scenes.txt");
+    fs::write(&idx, index).map_err(|e| format!("{}: {e}", idx.display()))
 }
 
 #[cfg(test)]
@@ -203,7 +202,7 @@ mod tests {
     #[test]
     fn uic_dumps_write_all_scenes_and_the_index() {
         let dir = std::env::temp_dir().join(format!("uic_dumps_test_{}", std::process::id()));
-        super::run(&dir);
+        super::run(&dir).unwrap();
         let index = std::fs::read_to_string(dir.join("uic_scenes.txt")).unwrap();
         let lines: Vec<&str> = index.lines().collect();
         assert_eq!(lines.len(), super::scenes().len(), "{index}");

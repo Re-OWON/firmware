@@ -20,7 +20,7 @@ pub fn reload(
     target: Target,
     kick: &mut dyn FnMut(),
 ) -> Reloaded {
-    crate::console_cmd::dset::restore_normal(fpga, dma);
+    crate::pass::image::restore_normal(fpga, dma);
     crate::spi1_flash::release_pins(gpiob); // the FPGA drives its configuration flash during the reload
     fpgamap::image::reload(&mut *fpga, target, &mut || {
         cortex_m::asm::delay(crate::clock::CYCLES_PER_MS);

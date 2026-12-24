@@ -557,7 +557,7 @@ mod tests {
             rows.answer(MAP_REV.addr(), rev);
             h.s.hw.fpga.ungated().0.clear_log();
             let s = &mut h.s;
-            crate::console_cmd::flash::after_reload(
+            crate::pass::image::after_reload(
                 &mut s.hw.fpga,
                 &mut s.hw.dmm,
                 s.acq,
@@ -637,7 +637,7 @@ mod tests {
         start_file_load(&mut h);
         let ms = h.ms;
         let s = &mut h.s;
-        crate::console_cmd::flash::after_reload(
+        crate::pass::image::after_reload(
             &mut s.hw.fpga,
             &mut s.hw.dmm,
             s.acq,
@@ -661,7 +661,7 @@ mod tests {
         h.line("GEN SIN 100 2000 0");
         let ms = h.ms;
         let s = &mut h.s;
-        crate::console_cmd::flash::after_reload(
+        crate::pass::image::after_reload(
             &mut s.hw.fpga,
             &mut s.hw.dmm,
             s.acq,
@@ -691,7 +691,7 @@ mod tests {
         h.s.hw.fpga.ungated().0.clear_log();
         let ms = h.ms;
         let s = &mut h.s;
-        crate::console_cmd::flash::after_reload(
+        crate::pass::image::after_reload(
             &mut s.hw.fpga,
             &mut s.hw.dmm,
             s.acq,
@@ -791,7 +791,7 @@ mod tests {
             }
             let ms = h.ms;
             let s = &mut h.s;
-            crate::console_cmd::flash::after_reload(
+            crate::pass::image::after_reload(
                 &mut s.hw.fpga,
                 &mut s.hw.dmm,
                 s.acq,

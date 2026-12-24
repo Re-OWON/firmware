@@ -326,7 +326,7 @@ impl App {
         let settled = |due_ms: u32| reached(ms, due_ms);
         match &mut self.selfcal {
             SelfCalState::Run(r) if settled(r.due_ms) => {
-                r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::of(&u))));
+                r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::from(&u))));
             }
             SelfCalState::Gain(g) if settled(g.due_ms) && g.step == GainStep::More => {
                 g.step = g.run.push(meas[g.run.channel() as usize].as_ref());

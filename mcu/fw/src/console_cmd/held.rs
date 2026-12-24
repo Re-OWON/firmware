@@ -1,0 +1,57 @@
+//! Console domain handler: the Hold / decode query lines `DECODE?`, `MASK?`, `ETS?` (cold: memory.x
+//! slow block by module pattern). Their `ShadowCmd` words are parsed with the shadow domain; the
+//! reply texts are `console::reply::held`.
+use crate::Hw;
+use crate::pass::state::AcqState;
+use console::Line;
+use console::reply::held as reply;
+
+/// `DECODE?`: the decode job state and its first entries.
+pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) {
+    // The job's list (empty until done); first = <= 16 entries (UART bytes / kind tokens)
+    let o = acq.app.settings().decode();
+    let want = crate::pass::shadow::decode_want(&mut hw.fpga, acq);
+    let held =
+        acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
+    let phase = acq.decode.phase();
+    let st = acq.decode.stats();
+    let (entries, _) = acq.decode.entries();
+    let (live, age) = acq.decode.live_stats(ms);
+    out.say(reply::decode_status(&reply::DecodeStatus {
+        on: fpgamap::decode_menu::is_on(o),
+        held,
+        done: phase == fpgamap::decode_job::Phase::Done,
+        n: entries.len() as u32,
+        state: phase.tag(),
+        why: acq.decode.why(want.err()),
+        fed: st.fed,
+        span: st.span,
+        takes: st.takes,
+        live,
+        age,
+        err: entries.iter().filter(|e| e.fault != fpgamap::decode_uart::Fault::None).count() as u32,
+        baud: fpgamap::decode_menu::bus_rate(o),
+        input: fpgamap::decode_menu::input_name(o),
+        proto: fpgamap::decode_menu::protocol(o),
+        first: &entries[..entries.len().min(16)],
+    }));
+}
+
+/// `MASK?`: the menu's Hold mode (as the fw reads it at every shadow start) and the mask counts.
+pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
+    let (tested, failed) = acq.shadow.hold().mask_counts();
+    let u = acq.app.settings();
+    out.say(reply::mask_status(
+        fpgamap::hold::HOLD_OPTIONS[u.hold() as usize],
+        tested,
+        failed,
+        u.on_fail_stop(),
+    ));
+}
+
+/// `ETS?`: the Hold's ETS facts (scope-core hold_ets.rs `Hold::ets_report`).
+#[cfg(feature = "debug-deep")]
+pub(super) fn ets_query_reply(out: &mut Line, acq: &mut AcqState) {
+    let r = acq.shadow.hold().ets_report();
+    out.say(reply::ets_status(r.state.name(), r.filled, r.total, r.fed, r.rejected, &r.hist))
+}

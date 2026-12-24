@@ -45,7 +45,7 @@ pub(super) fn console_probe(
         ProbeCmd::WriteDset(d) => {
             // the timing stays in force after the reply (console measurement): no guard here, the next DSET 0 / flash restores
             let (ctl, wt) = if d == 0 {
-                dset::restore_normal(&mut hw.fpga, &mut hw.dma);
+                crate::pass::image::restore_normal(&mut hw.fpga, &mut hw.dma);
                 hw.fpga.ungated().write_timing()
             } else {
                 dset::hold(&mut hw.fpga, &mut hw.dma, d)

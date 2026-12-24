@@ -1,6 +1,6 @@
 //! `--bar-dumps`: the FRAME? dump text of the bar screens.
 use crate::render;
-use crate::screens::write_png;
+use crate::screens::{make_dir, put_png};
 use crate::uic_dumps;
 use std::{fs, path::Path};
 use ui::{HEIGHT, Image};
@@ -41,10 +41,10 @@ pub(crate) fn frame_dump_text(img: &Image) -> String {
 /// over the product
 /// scope screen through `ui::screen::draw` (the fw draw_screen call), so the status cells above the
 /// open menu show as on the unit.
-pub(crate) fn bar_dumps_render(dir: &Path) {
+pub(crate) fn bar_dumps_render(dir: &Path) -> Result<(), String> {
     use ui::menu::{Key, Setting};
     use ui::screen::{Overlay, Page, draw};
-    fs::create_dir_all(dir).unwrap();
+    make_dir(dir)?;
     let fx = ui::fixture::Fixture::default();
     let open = uic_dumps::menu_open;
     let scenes = [
@@ -79,8 +79,9 @@ pub(crate) fn bar_dumps_render(dir: &Path) {
         let img = render(|b| draw(b, &s, false));
         let out = frame_dump_text(&img);
         let (txt, png) = (dir.join(format!("bar_{name}.txt")), dir.join(format!("bar_{name}.png")));
-        fs::write(&txt, out).unwrap();
-        write_png(&img, &png, 1).unwrap();
+        fs::write(&txt, out).map_err(|e| format!("{}: {e}", txt.display()))?;
+        put_png(&img, &png, 1)?;
         println!("{}", txt.display());
     }
+    Ok(())
 }
