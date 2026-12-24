@@ -16,5 +16,7 @@ OK=; BAD=
 read -r OK BAD <<< "$(sed -n 's/^RESULT model ok=\([0-9]*\) bad=\([0-9]*\)$/\1 \2/p' $O/selftest.log | tail -1)" || true
 read -r OK BAD <<< "$(expect_checks selftest "$OK" "$BAD")" || true
 simok "$OK" "$BAD" && R=PASS || R=FAIL
+# the firmware's host tests replay the vectors: the file in the tree must be what the model writes now
+PYTHONPATH=fpga $PY $V/take_vectors.py $O/take_vectors.txt >> $O/selftest.log 2>&1 && cmp $O/take_vectors.txt mcu/testdata/take_vectors.txt || { echo "BAD take_vectors.txt is not current: run take_vectors.py"; R=FAIL; }
 LUT=0 FF=0 BRAM=0 B32K=0 MULT=0 DEPTH=0 SYNF=   # nothing is synthesized here
 verdict $R "selftest=${OK:-none}/${BAD:-none}"

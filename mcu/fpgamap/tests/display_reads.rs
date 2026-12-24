@@ -43,8 +43,14 @@ fn draw_aligned(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], 
 
 /// Take of the window of `win`, READY, the written part (placed again from the end without a trigger).
 fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Place, Partial) {
+    let live = take.live.clone();
     let mut b = RegFile::with(take);
     b.set(regs::ROLL, roll as u16);
+    if roll {
+        // ROLL acts at a record start, which drops the record in flight: the filling record comes after the arm
+        b.strobe(regs::CMD_ARM);
+        b.live = live;
+    }
     let readout = ReadOut::new();
     let mut claim = readout.claim(Holder::Shadow).unwrap();
     let mut at = Place::of(acq, roll);

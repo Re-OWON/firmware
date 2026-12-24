@@ -40,8 +40,15 @@ fn take_of(s: &Setup, ch: [&[i8]; 2]) -> fpga_model::Take {
 }
 
 fn model_of(s: &Setup, ch: [&[i8]; 2]) -> Model {
-    let mut m = fpga_model::RegFile::with(take_of(s, ch));
-    regs::Bus::set(&mut m, crate::regs::ROLL, s.acq().roll(s.sweep, s.xy) as u16);
+    let take = take_of(s, ch);
+    let (live, roll) = (take.live.clone(), s.acq().roll(s.sweep, s.xy));
+    let mut m = fpga_model::RegFile::with(take);
+    regs::Bus::set(&mut m, crate::regs::ROLL, roll as u16);
+    if roll {
+        // ROLL acts at a record start, which drops the record in flight: the filling record comes after the arm
+        regs::Bus::strobe(&mut m, crate::regs::CMD_ARM);
+        m.live = live;
+    }
     m
 }
 
