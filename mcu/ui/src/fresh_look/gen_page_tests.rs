@@ -58,7 +58,7 @@ fn invented_output_off_pill() {
 #[test]
 fn invented_output_note() {
     let mut g = Rig::new();
-    g.ui.note = "Not clean image";
+    g.ui.set_note("Not clean image");
     let f = img(&g);
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), RED) > 400, "RED pill");
     assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), Code::WHITE) > 20, "OUT OFF in WHITE");
@@ -287,7 +287,7 @@ fn power_symbol_from_the_view() {
 #[test]
 fn band_draw_equals_full_draw() {
     let mut g = pulse();
-    g.ui.note = "Not clean image";
+    g.ui.set_note("Not clean image");
     press(&mut g, Key::F4, 6);
     let p = PowerShown { external: true, battery_bars: 2, ..PowerShown::default() };
     let mut cache = PreviewCache::EMPTY;
@@ -595,7 +595,8 @@ fn slot_fit_list() {
                     let mut g = g0;
                     fit_at(&mut g, sel, alt);
                     let row = g.ui.row(&g.s);
-                    let f = g.ui.field_of(&g.s, row);
+                    // A modulation row has no `Field`: walked like the Type row.
+                    let f = g.ui.field_of(&g.s, row).unwrap_or(Field::Type);
                     let mv = matches!(f, Field::Ampl | Field::High | Field::Low | Field::Offset);
                     if oc != 5000 && !mv {
                         continue;

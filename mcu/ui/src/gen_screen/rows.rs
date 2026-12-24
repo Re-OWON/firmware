@@ -263,18 +263,21 @@ pub(super) fn format(t: &mut Text24, v: i64, s: &Spec, cur: i32, lo_e: i32) -> u
     // Rounding carried into a new leading digit.
     top = top.max(lead_e(q, lowest));
     let top = top.max(p);
-    let digit = |e: i32| if e < lowest { 0 } else { (q / pow10(e - lowest) as u64) % 10 };
     let sign = usize::from(v < 0);
     if v < 0 {
         let _ = t.write_char('-');
     }
-    for e in (p..=top).rev() {
-        let _ = write!(t, "{}", digit(e));
-    }
     if lowest < p {
+        // Integer part and fraction of `q` (10^lowest units), split at the prefix digit.
+        let frac_n = (p - lowest) as u32;
+        let _ = write_dec(t, q / 10u64.pow(frac_n), (top - p + 1) as usize);
         let _ = t.write_char('.');
-        for e in (lowest..p).rev() {
-            let _ = write!(t, "{}", digit(e));
+        let _ = write_dec(t, q % 10u64.pow(frac_n), frac_n as usize);
+    } else {
+        // `q` padded to the leading digit, then zeros down to the prefix digit.
+        let _ = write_dec(t, q, (top - lowest + 1) as usize);
+        for _ in p..lowest {
+            let _ = t.write_char('0');
         }
     }
     let prefix = match p {
