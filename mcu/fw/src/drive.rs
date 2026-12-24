@@ -7,6 +7,7 @@ use crate::gpio::PortA;
 use crate::msc;
 use crate::spi_flash::{FlashError, SpiFlash};
 use fat::Sector;
+use files::Lend as _;
 
 /// Why `lend` did not run the closure (files::NotLent).
 pub use files::NotLent;
@@ -51,39 +52,11 @@ impl<'a, 'b> Drive<'a, 'b> {
         Drive { flash, port, kick, msc: None, pending: 0, table_open: false, data: 0 }
     }
 
-    /// A flash passed its ID check at start (false: every file access ends NoDrive).
-    pub fn present(&self) -> bool {
-        self.flash.is_some()
-    }
-
-    /// Run `f` with the Drive (as the fat::Disk) and the lent MSC block; the read cache is dropped (msc::Disk::lend).
-    pub fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent> {
-        if self.flash.is_none() {
-            return Err(NotLent::NoDrive);
-        }
-        let msc = self.msc.take().ok_or(NotLent::Busy)?;
-        let r = msc.lend(|sector| f(self, sector));
-        let pending = core::mem::take(&mut self.pending);
-        if pending != 0 {
-            msc.after_access(pending);
-        }
-        self.msc = Some(msc);
-        r.ok_or(NotLent::Busy)
-    }
-
     /// A firmware write at drive address `addr`: below the data start it is metadata (`Disk::after_access` at the end of `lend`).
     #[inline(never)]
     fn note_write(&mut self, addr: u32) {
         if addr < self.data || self.data == 0 {
             self.pending |= msc::META;
-        }
-    }
-
-    /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host once.
-    pub fn medium_changed(&mut self) {
-        match self.msc.as_deref_mut() {
-            Some(m) => m.medium_changed(),
-            None => self.pending |= msc::CHANGED,
         }
     }
 
@@ -145,16 +118,34 @@ pub fn restore_table(
     state
 }
 
-/// The host-tested file saves (files crate) see the Drive through files::Lend (the inherent methods above).
+/// The host-tested file saves (files crate) see the Drive through files::Lend.
 impl files::Lend for Drive<'_, '_> {
+    /// A flash passed its ID check at start (false: every file access ends NoDrive).
     fn present(&self) -> bool {
-        Drive::present(self)
+        self.flash.is_some()
     }
+
+    /// Run `f` with the Drive (as the fat::Disk) and the lent MSC block; the read cache is dropped (msc::Disk::lend).
     fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent> {
-        Drive::lend(self, f)
+        if self.flash.is_none() {
+            return Err(NotLent::NoDrive);
+        }
+        let msc = self.msc.take().ok_or(NotLent::Busy)?;
+        let r = msc.lend(|sector| f(self, sector));
+        let pending = core::mem::take(&mut self.pending);
+        if pending != 0 {
+            msc.after_access(pending);
+        }
+        self.msc = Some(msc);
+        r.ok_or(NotLent::Busy)
     }
+
+    /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host once.
     fn medium_changed(&mut self) {
-        Drive::medium_changed(self);
+        match self.msc.as_deref_mut() {
+            Some(m) => m.medium_changed(),
+            None => self.pending |= msc::CHANGED,
+        }
     }
 }
 

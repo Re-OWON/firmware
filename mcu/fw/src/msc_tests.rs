@@ -5,6 +5,7 @@ use crate::gpio::{self, PortA};
 use crate::msc::{BLOCK_SIZE, Disk, INQUIRY};
 use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
 use fat::{SECTOR, Sector, TableGuard, Volume};
+use files::Lend as _;
 
 pub(super) struct Mem(pub(super) Vec<u8>);
 impl fat::Disk for Mem {
