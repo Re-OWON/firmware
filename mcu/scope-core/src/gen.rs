@@ -768,7 +768,7 @@ pub(crate) mod tests {
     }
 
     /// An erased or damaged record is refused, by `parse` and by `parse_master` (CAL-CHECK): all 0xFF, all 0x00, a band gain word
-    /// of 0 or 0xFFFF, the offset line outside the PWM period; the made-up and the instrument's record parse.
+    /// of 0 or 0xFFFF, the offset line outside the PWM period; the made-up record parses.
     #[test]
     fn damaged_record_is_refused() {
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
@@ -793,12 +793,17 @@ pub(crate) mod tests {
             assert_eq!(GenCal::parse_master(&t[crate::fe::MASTER_SHIFT..]), None, "parse_master: {what}");
         }
         assert!(GenCal::parse(TABLE).is_some());
-        assert!(GenCal::parse(&device_table()).is_some());
         let mut t = TABLE.to_vec();
         t[OFS_LINE + 4..OFS_LINE + 8].copy_from_slice(&(i32::from(BAND_PWM_PERIOD) - 1).to_le_bytes());
         set(&mut t, OFS_POINTS + 2, 1);
         set(&mut t, OFS_POINTS + 6, 0xFFFE);
         assert!(GenCal::parse(&t).is_some(), "the word's own limits parse");
+    }
+
+    #[recorded("testdata/TABLE.BIN")]
+    #[test]
+    fn instruments_record_is_accepted() {
+        assert!(GenCal::parse(&device_table()).is_some());
     }
 
     /// The made-up record (testdata/record.rs) through every step from the bytes to the registers. The expected values are

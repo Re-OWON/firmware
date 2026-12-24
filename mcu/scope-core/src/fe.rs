@@ -496,12 +496,12 @@ mod tests {
 
     /// The offset word is the nearest DAC code of lo + (pos + POS_SPAN) * span / (2 POS_SPAN) (half away from zero,
     /// a negative span too). At +-POS_SPAN the division is exact: the words are lo / hi, the cut-off formula's, for
-    /// every range and channel of both records; the inverted channel is the same word at the mirrored position.
-    #[test]
-    fn offset_word_is_the_nearest_dac_code() {
+    /// every range and channel of the record; the inverted channel is the same word at the mirrored position.
+    /// Returns how many positions are a half-way case and how many differ from the cut-off formula's code.
+    fn check_offset_words(rec: &[u8]) -> (u32, u32) {
         let (mut halves, mut off_by_one) = (0, 0);
-        for rec in [TABLE.to_vec(), device_table()] {
-            let cal = Cal::parse(&rec).unwrap();
+        {
+            let cal = Cal::parse(rec).unwrap();
             for r in RANGE_MIN..=RANGE_MAX {
                 for c in 0..2 {
                     let (lo, span) = (cal.dac_lo[c][r as usize] as i64, cal.dac_span(c, r as usize));
@@ -524,6 +524,26 @@ mod tests {
                 }
             }
         }
+        (halves, off_by_one)
+    }
+
+    /// The made-up record has only even spans: CH1 range 10 gets its upper end moved by one code, an odd span, so that the
+    /// half-way case occurs.
+    #[test]
+    fn offset_word_is_the_nearest_dac_code() {
+        let mut rec = TABLE.to_vec();
+        let at = OFS_DAC_HI + 2 * 10;
+        let hi = u16::from_le_bytes([rec[at], rec[at + 1]]);
+        rec[at..at + 2].copy_from_slice(&(hi + 1).to_le_bytes());
+        let (halves, off_by_one) = check_offset_words(&rec);
+        assert!(halves > 0 && off_by_one > 0, "halves {halves} off_by_one {off_by_one}: the test sees the rounding");
+    }
+
+    /// The same on the instrument's record.
+    #[recorded("testdata/TABLE.BIN")]
+    #[test]
+    fn offset_word_is_the_nearest_dac_code_on_the_instruments_record() {
+        let (halves, off_by_one) = check_offset_words(&device_table());
         assert!(halves > 0 && off_by_one > 0, "halves {halves} off_by_one {off_by_one}: the test sees the rounding");
     }
 
@@ -574,7 +594,7 @@ mod tests {
     }
 
     /// An erased or damaged record is refused, by `parse` and by `parse_master` (CAL-CHECK): the good records parse, each
-    /// bad one gives None. The made-up and the instrument's record are the good ones.
+    /// bad one gives None. The made-up record is the good one.
     #[test]
     fn damaged_record_is_refused() {
         let master = |t: &[u8]| Cal::parse_master(&t[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]);
@@ -615,6 +635,11 @@ mod tests {
         set(&mut t, OFS_DAC_HI + r10, 0);
         assert!(Cal::parse(&t).is_some() && master(&t).is_some());
         assert!(Cal::parse(TABLE).is_some() && master(TABLE).is_some());
+    }
+
+    #[recorded("testdata/TABLE.BIN")]
+    #[test]
+    fn instruments_record_is_accepted() {
         assert!(Cal::parse(&device_table()).is_some());
     }
 
