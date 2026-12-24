@@ -2,7 +2,7 @@
 edition = "2024"
 name = "usbd-storage-prevent"
 version = "4.0.0"
-description = "usbd-storage 4.0.0 (MIT, https://github.com/apohrebniak/usbd-storage) with one change: PREVENT ALLOW MEDIUM REMOVAL arrives as ScsiCommand::PreventAllowRemoval { prevent } instead of Unknown { cmd } (see README.md). Used by hds307s-fw only."
+description = "usbd-storage 4.0.0 (MIT, https://github.com/apohrebniak/usbd-storage) with two changes: PREVENT ALLOW MEDIUM REMOVAL arrives as ScsiCommand::PreventAllowRemoval { prevent } instead of Unknown { cmd }; a WRITE that fails early sends its status with its last data packet (see README.md). Used by hds307s-fw only."
 license = "MIT"
 publish = false
 

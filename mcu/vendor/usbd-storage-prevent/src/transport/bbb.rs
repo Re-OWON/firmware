@@ -534,8 +534,11 @@ where
 
             let bytes_read = self.read_packet()?;
             self.mark_as_transferred(bytes_read as u32);
-        } else {
-            // all data has been read
+        }
+
+        // All data has been read: send the status now. The last packet was the last bus event, so no
+        // further poll comes until the host has seen the status.
+        if self.left_to_transfer == 0 {
             self.enter_state_status_transfer();
             return self.handle_status_transfer();
         }
