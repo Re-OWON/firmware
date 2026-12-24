@@ -178,10 +178,15 @@ fn seg_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     Ok(())
 }
 
-/// `:ACQuire:SEGMents:INDex?` = the shown segment (0-based): the selected one while held, else the newest finished.
+/// `:ACQuire:SEGMents:INDex?` = the shown segment (0-based): the one this message selected, else the selected one
+/// while held, else the newest finished.
 fn seg_index_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    write!(out, "{}", u32::from(i.facts.seg.index))?;
+    let index = match i.pending.last(Op::Segment(0)) {
+        Some(Op::Segment(k)) => k,
+        _ => i.facts.seg.index,
+    };
+    write!(out, "{}", u32::from(index))?;
     Ok(())
 }
 
@@ -201,10 +206,11 @@ fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 }
 
 /// `:ACQuire:SEGMents:TIME?` = the shown segment's trigger time after segment 0's, in seconds (8 ns steps, segment 0 =
-/// 0). -221 while the sequence is not held or has no finished segment.
+/// 0). -221 while the sequence is not held or has no finished segment, and while this message's `INDex` set is
+/// pending (the time of the new segment is known only after the fw applied it).
 fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    if !i.facts.stopped || i.facts.seg.count == 0 {
+    if !i.facts.stopped || i.facts.seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
         return Err(Error::SETTINGS_CONFLICT);
     }
     sci(out, (i.facts.seg.time_clocks as i64).saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000), -12, 9)?;

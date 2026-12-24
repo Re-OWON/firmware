@@ -1993,3 +1993,21 @@ fn current_probe_takes_ampere_suffix() {
     b.run(":CH1:PROB:UNIT V;:CH1:SCAL 1V");
     b.no_error();
 }
+
+/// A query behind `SEGMents:INDex k` in the same message sees the pending index: `INDex?` answers k, `TIME?` is
+/// -221 (the time of the new segment is not known before the fw applied the set).
+#[test]
+fn segments_index_query_sees_the_pending_set() {
+    let mut b = Bench::new();
+    b.facts.stopped = true;
+    b.facts.seg = SegFacts { count: 4, index: 1, time_clocks: 125_000_001 };
+    assert_eq!(b.run(":ACQ:SEGM:IND 3;IND?"), "3");
+    b.no_error();
+    assert_eq!(b.run(":ACQ:SEGM:IND 2;:ACQ:SEGM:IND 0;:ACQ:SEGM:IND?"), "0", "the last set wins");
+    b.run(":ACQ:SEGM:IND 3;TIME?");
+    assert_eq!(b.err(), "-221,\"Settings conflict\"");
+    // the next message sees the applied state again
+    assert_eq!(b.run(":ACQ:SEGM:IND?"), "1");
+    assert_eq!(b.run(":ACQ:SEGM:TIME?"), "1.000000008e+00");
+    b.no_error();
+}
