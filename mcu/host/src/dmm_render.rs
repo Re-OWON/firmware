@@ -35,7 +35,7 @@ fn dmm_session_after(operands: &[String]) -> dmm::Session {
 pub(crate) fn dmm_render(prefix: &str, operands: &[String]) {
     let d = dmm_session_after(operands);
     let f = render(|b| ui::dmm_screen::draw(b, &ui::dmm_screen::view(&d)));
-    write_png(&f, Path::new(&format!("{prefix}.png"))).unwrap();
+    write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
     println!("{:?}", d.shown());
     // soft keys as drawn (c4: Input '-' outside voltage / current), one parseable line
     let labels: Vec<String> = ui::dmm_screen::soft_key_labels(&d)

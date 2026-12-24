@@ -170,7 +170,7 @@ pub(crate) fn gen_render(prefix: &str, keys: &[String]) {
             n.draw(b);
         }
     });
-    write_png(&f, Path::new(&format!("{prefix}.png"))).unwrap();
+    write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
     let mut raw = Vec::with_capacity(WIDTH * HEIGHT * 2);
     let mut keyed = 0;
     // The USB plug + battery are live power state no GEN read-back carries (USB

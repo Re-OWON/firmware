@@ -12,8 +12,8 @@ use ui::{Code, HEIGHT, Image, WIDTH, code_rgb};
 /// codes stay exact.
 const FRESH_REF_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/ref/fresh_check");
 
-/// The scope-screen view of the `--fresh-check` pictures (r1_1: Trig, focus CH1, CH2 on; r1_2:
-/// Stop, TRIG focus, CH2 off).
+/// The scope-screen view of the `--fresh-check` pictures (`scope_trig_ch1_focus`: Trig, focus CH1,
+/// CH2 on; `scope_stop_trigger_focus`: Stop, TRIG focus, CH2 off).
 fn scope_view(
     pill: ui::main_screen::Pill,
     mode: &'static str,
@@ -68,36 +68,34 @@ fn dmm_hold() -> dmm::Session {
     d
 }
 
-/// The `--fresh-check` screens as the product draws them today, in check order (name, picture).
-/// Same views as the
-/// saved references: r1_1 / r1_2 (`ui::main_screen::draw` of `scope_view`), the DMM page (r1_5) and
-/// the GEN page
-/// (r1_6, output on, power-up cursor) from product views, and the menu pages (`ui::menu::draw` over
-/// the scope view in
-/// `screen::draw`'s order: main screen with the menu open, the status cells at the menu stage, the
-/// menu): r1_3b = the
-/// Trigger menu page 2 from keys Trigger, F4; r1_3c = the same in Mode Serial = 5 pages;
-/// r2_03 = the CH1 menu (probe 1X) with the Coupling peek list from keys Ch1, F2, F2, F2 under
-/// PEEK_MS, no tick.
+/// The `--fresh-check` screens as the product draws them today, in check order (name, picture),
+/// the views of the saved references: `scope_trig_ch1_focus` and `scope_stop_trigger_focus`
+/// (`ui::main_screen::draw` of `scope_view`), `dmm_hold`, `gen_output_on` (output on, power-up
+/// cursor), and the menu pages (`ui::menu::draw` over the scope view in `screen::draw`'s order:
+/// main screen with the menu open, the status cells at the menu stage, the menu):
+/// `menu_trigger_page2` = the Trigger menu page 2 from keys Trigger, F4;
+/// `menu_trigger_serial_5_pages` = the same in Mode Serial = 5 pages;
+/// `menu_ch1_coupling_peek_list` = the CH1 menu (probe 1X) with the Coupling peek list from keys
+/// Ch1, F2, F2, F2 under PEEK_MS, no tick.
 fn fresh_screens() -> Vec<(&'static str, Box<Image>)> {
     use ui::main_screen::{MainView, Pill, PowerShown, draw, menu_cells};
     let power = PowerShown { external: true, battery_bars: 3, ..Default::default() };
     let mut out = vec![
         (
-            "r1_1_scope_run_T2",
+            "scope_trig_ch1_focus",
             render(|f| draw(f, &scope_view(Pill::Trig, "Trig", Focus::Channel(0), true))),
         ),
         (
-            "r1_2_scope_stop_trig",
+            "scope_stop_trigger_focus",
             render(|f| draw(f, &scope_view(Pill::Stop, "Stop", Focus::Trigger, false))),
         ),
     ];
     let dmm_view = ui::dmm_screen::view(&dmm_hold()).with_power(power);
-    out.push(("r1_5_dmm", render(|f| ui::dmm_screen::draw(f, &dmm_view))));
+    out.push(("dmm_hold", render(|f| ui::dmm_screen::draw(f, &dmm_view))));
     let (mut gs, gu) = (ui::gen_screen::GenSettings::new(), ui::gen_screen::GenUi::new());
     gs.on = true;
     let gen_view = ui::gen_screen::view(&gs, &gu).with_power(power);
-    out.push(("r1_6_gen", render(|f| ui::gen_screen::draw(f, &gen_view))));
+    out.push(("gen_output_on", render(|f| ui::gen_screen::draw(f, &gen_view))));
     let trig = MainView { menu_open: true, ..scope_view(Pill::Trig, "Trig", Focus::Trigger, true) };
     let menu_shot = |mn: &ui::menu::Menu, us: &ui::menu::UserSettings, v: &MainView| {
         render(|f| {
@@ -110,13 +108,13 @@ fn fresh_screens() -> Vec<(&'static str, Box<Image>)> {
     let mut u = ui::menu::UserSettings::new();
     m.key(&mut u, 0, ui::menu::Key::Trigger, 0);
     m.key(&mut u, 0, ui::menu::Key::F4, 10);
-    out.push(("r1_3b_menu_tray_keys_T2", menu_shot(&m, &u, &trig)));
+    out.push(("menu_trigger_page2", menu_shot(&m, &u, &trig)));
     let mut u5 = ui::menu::UserSettings::new();
     u5.set(ui::menu::Setting::TriggerType, 6); // "Serial" (menu defs TRIG_MODES)
     let mut m5 = ui::menu::Menu::new();
     m5.key(&mut u5, 0, ui::menu::Key::Trigger, 0);
     m5.key(&mut u5, 0, ui::menu::Key::F4, 10);
-    out.push(("r1_3c_menu_tray_keys_5_pages_T2", menu_shot(&m5, &u5, &trig)));
+    out.push(("menu_trigger_serial_5_pages", menu_shot(&m5, &u5, &trig)));
     let mut m = ui::menu::Menu::new();
     let mut u = ui::menu::UserSettings::new();
     u.set(ui::menu::Setting::Ch1Probe, 0); // "1X" (menu PROBE options; the power-up choice is 10X)
@@ -130,7 +128,7 @@ fn fresh_screens() -> Vec<(&'static str, Box<Image>)> {
     }
     let ch1 =
         MainView { menu_open: true, ..scope_view(Pill::Trig, "Trig", Focus::Channel(0), true) };
-    out.push(("r2_03_r1_4_peek_list_tray_b", menu_shot(&m, &u, &ch1)));
+    out.push(("menu_ch1_coupling_peek_list", menu_shot(&m, &u, &ch1)));
     out
 }
 
@@ -190,26 +188,24 @@ fn load_ref(name: &str) -> Box<Image> {
 /// `--fresh-check <dir>`: the product renders of `fresh_screens()` against the
 /// saved reference pictures (`FRESH_REF_DIR`, taken from the product by `--fresh-ref`), per
 /// `ui::Code` pixel
-/// (`check_screen`), no mask. Plus markers_clamp_r1_1: r1_1 with the zero / level markers at both
-/// clamp
-/// ends through `live`. Writes `fresh_check_<name>.png` and prints one line per unmatched pixel +
-/// a summary line with the number of mismatches; exit 0 only if every screen matches.
+/// (`check_screen`), no mask. Plus `scope_markers_clamp`: `scope_trig_ch1_focus` with the zero /
+/// level markers at both clamp ends through `live`. Writes `fresh_check_<name>.png` and prints one
+/// line per unmatched pixel + a summary line with the number of mismatches; exit 0 only if every
+/// screen matches.
 pub(crate) fn fresh_check(dir: &Path) -> i32 {
     fs::create_dir_all(dir).unwrap();
     let mut ok = true;
     for (name, got) in fresh_screens() {
         ok &= check_screen(dir, name, &load_ref(name), &got);
     }
-    // .5: r1_1's view with the markers at the clamp ends, their rows from `main_screen::live` (so
-    // through `marker_row` and the look's marker half-heights): CH1 and the trigger level (on CH1)
-    // far above the plot,
-    // CH2 far below it. The reference is the saved r1_1 with its marker blocks (CH1 rows 69 +-5 and
-    // CH2 rows 169 +-5
-    // of cols 0..=9, the level rows 109 +-5 of cols 311..=319, `scope_view` zero_row /
-    // trig_level_row) moved so the
-    // tab touches the first / last trace row (cursor ROW_MIN 20 / ROW_MAX 219: tab rows 20..=30 and
-    // 209..=219), the
-    // strips under the old blocks filled with the strip's row-120 pixel (no marker there in r1_1).
+    // The view of scope_trig_ch1_focus with the markers at the clamp ends, their rows from
+    // `main_screen::live` (so through `marker_row` and the look's marker half-heights): CH1 and
+    // the trigger level (on CH1) far above the plot, CH2 far below it. The reference is the saved
+    // scope_trig_ch1_focus with its marker blocks (CH1 rows 69 +-5 and CH2 rows 169 +-5 of cols
+    // 0..=9, the level rows 109 +-5 of cols 311..=319, `scope_view` zero_row / trig_level_row)
+    // moved so the tab touches the first / last trace row (cursor ROW_MIN 20 / ROW_MAX 219: tab
+    // rows 20..=30 and 209..=219), the strips under the old blocks filled with the strip's row-120
+    // pixel (no marker there in that picture).
     {
         use ui::main_screen::{
             Coupling, LiveChannel, LiveInput, LiveText, Pill, PowerInput, TextBlocks, draw, live,
@@ -252,30 +248,25 @@ pub(crate) fn fresh_check(dir: &Path) -> i32 {
         clamped.ch[0].zero_row = rows.ch[0].zero_row;
         clamped.ch[1].zero_row = rows.ch[1].zero_row;
         clamped.trig_level_row = rows.trig_level_row;
-        let r1_1 = load_ref("r1_1_scope_run_T2");
-        let mut want = Box::new(Image::new());
-        for y in 0..HEIGHT {
-            for x in 0..WIDTH {
-                want.set(x, y, r1_1.get(x, y));
-            }
-        }
+        let base = load_ref("scope_trig_ch1_focus");
+        let mut want = load_ref("scope_trig_ch1_focus");
         // (columns, reference centre row, clamp-end centre row): the tab spans the centre row +-5
         let moves = [(0..=9usize, 69usize, 25usize), (0..=9, 169, 214), (311..=319, 109, 25)];
         for (cols, _, _) in &moves {
             for x in cols.clone() {
                 for y in 19..=220 {
-                    want.set(x, y, r1_1.get(x, 120));
+                    want.set(x, y, base.get(x, 120));
                 }
             }
         }
         for (cols, from, to) in &moves {
             for x in cols.clone() {
                 for d in 0..=10 {
-                    want.set(x, to - 5 + d, r1_1.get(x, from - 5 + d));
+                    want.set(x, to - 5 + d, base.get(x, from - 5 + d));
                 }
             }
         }
-        ok &= check_screen(dir, "markers_clamp_r1_1", &want, &render(|f| draw(f, &clamped)));
+        ok &= check_screen(dir, "scope_markers_clamp", &want, &render(|f| draw(f, &clamped)));
     }
     println!("VERDICT fresh-check {}", if ok { "PASS" } else { "FAIL" });
     if ok { 0 } else { 1 }
@@ -303,7 +294,7 @@ fn check_screen(dir: &Path, name: &str, want: &Image, got: &Image) -> bool {
         }
     }
     let p = dir.join(format!("fresh_check_{name}.png"));
-    png_rgb(&p, &data).unwrap();
+    png_rgb(&p, (WIDTH, HEIGHT), &data).unwrap();
     for l in &lines {
         println!("{l}");
     }
@@ -313,25 +304,35 @@ fn check_screen(dir: &Path, name: &str, want: &Image, got: &Image) -> bool {
     n == 0
 }
 
-/// The one PNG writer: `data` = WIDTH x HEIGHT x 3 RGB bytes.
-pub(crate) fn png_rgb(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut enc =
-        png::Encoder::new(BufWriter::new(fs::File::create(path)?), WIDTH as u32, HEIGHT as u32);
+/// The one RGB PNG encoder: `data` = `width` x `height` x 3 RGB bytes.
+pub(crate) fn png_rgb(
+    path: &Path,
+    (width, height): (usize, usize),
+    data: &[u8],
+) -> std::io::Result<()> {
+    let mut enc = png::Encoder::new(
+        BufWriter::new(fs::File::create(path)?),
+        u32::try_from(width).unwrap_or(u32::MAX),
+        u32::try_from(height).unwrap_or(u32::MAX),
+    );
     enc.set_color(png::ColorType::Rgb);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(data)?;
     Ok(())
 }
 
-pub(crate) fn write_png(frame: &Image, path: &Path) -> std::io::Result<()> {
-    let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            let key = if (x / 8 + y / 8) % 2 == 0 { [24, 24, 24] } else { [40, 40, 40] };
-            data.extend_from_slice(&code_rgb(frame.get(x, y), key));
+/// The picture as an RGB PNG, enlarged `scale` times (nearest neighbour; 1 = as it is, the pixel
+/// grid stays visible when enlarged). The colour key (code 0) is drawn as a dark checker.
+pub(crate) fn write_png(frame: &Image, path: &Path, scale: usize) -> std::io::Result<()> {
+    let mut data = Vec::with_capacity(WIDTH * HEIGHT * scale * scale * 3);
+    for y in 0..HEIGHT * scale {
+        for x in 0..WIDTH * scale {
+            let (sx, sy) = (x / scale, y / scale);
+            let key = if (sx / 8 + sy / 8) % 2 == 0 { [24, 24, 24] } else { [40, 40, 40] };
+            data.extend_from_slice(&code_rgb(frame.get(sx, sy), key));
         }
     }
-    png_rgb(path, &data)
+    png_rgb(path, (WIDTH * scale, HEIGHT * scale), &data)
 }
 
 /// `--hor-tag`: the scope screen with every acquisition tag (`ui::main_screen::acq_tag`, low-pass
@@ -359,36 +360,15 @@ pub(crate) fn hor_tag_render(dir: &Path) {
                     let name =
                         format!("hor_{mn}_lp{}_{fs_name}_{chs}", if lp { "on" } else { "off" });
                     let p1 = dir.join(format!("{name}_1x.png"));
-                    write_png(&img, &p1).unwrap();
+                    write_png(&img, &p1, 1).unwrap();
                     println!("{}", p1.display());
                     let p4 = dir.join(format!("{name}_4x.png"));
-                    write_png_scaled(&img, &p4, 4).unwrap();
+                    write_png(&img, &p4, 4).unwrap();
                     println!("{}", p4.display());
                 }
             }
         }
     }
-}
-
-/// `write_png` enlarged `k` times (nearest neighbour; the pixel grid stays visible).
-fn write_png_scaled(frame: &Image, path: &Path, k: usize) -> std::io::Result<()> {
-    let mut data = Vec::with_capacity(WIDTH * HEIGHT * k * k * 3);
-    for y in 0..HEIGHT * k {
-        for x in 0..WIDTH * k {
-            let (sx, sy) = (x / k, y / k);
-            let key = if (sx / 8 + sy / 8) % 2 == 0 { [24, 24, 24] } else { [40, 40, 40] };
-            data.extend_from_slice(&code_rgb(frame.get(sx, sy), key));
-        }
-    }
-    let mut enc = png::Encoder::new(
-        BufWriter::new(fs::File::create(path)?),
-        (WIDTH * k) as u32,
-        (HEIGHT * k) as u32,
-    );
-    enc.set_color(png::ColorType::Rgb);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()?.write_image_data(&data)?;
-    Ok(())
 }
 
 /// The reference screens (`ui::screens::ALL`), one `<name>.png` each into `dir`; the written paths
@@ -398,7 +378,7 @@ pub(crate) fn screens_render(dir: &Path) {
     for (name, draw) in ui::screens::ALL {
         let f = render(draw);
         let p = dir.join(format!("{name}.png"));
-        write_png(&f, &p).unwrap();
+        write_png(&f, &p, 1).unwrap();
         println!("{}", p.display());
     }
 }
@@ -465,7 +445,7 @@ pub(crate) fn product_render(dir: &Path) {
         let s = fx.screen(page, menu, user, overlay);
         let f = render(|b| draw(b, &s, held));
         let path = dir.join(format!("product_{name}.png"));
-        write_png(&f, &path).unwrap();
+        write_png(&f, &path, 1).unwrap();
         println!("PRODUCT png {}", path.display());
     }
 }

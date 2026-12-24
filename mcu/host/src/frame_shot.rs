@@ -29,7 +29,8 @@ pub(crate) fn frame_render(dump: &Path, png_path: &Path) -> i32 {
             data.extend_from_slice(&ui::rgb565_to_888(layers.pixel(c.image.get(x, y), x, y)));
         }
     }
-    png_rgb(png_path, &data).unwrap_or_else(|e| panic!("{}: {e}", png_path.display()));
+    png_rgb(png_path, (WIDTH, HEIGHT), &data)
+        .unwrap_or_else(|e| panic!("{}: {e}", png_path.display()));
     let progress = end.progress.map_or("-".to_string(), |p| p.to_string());
     println!("FRAME png {} progress {progress} refs {:x}", png_path.display(), end.refs);
     0
@@ -51,7 +52,8 @@ pub(crate) fn shot_render(dump: &Path, png_path: &Path) -> i32 {
         return 1;
     }
     let data: Vec<u8> = c.pixels.iter().flat_map(|&p| ui::rgb565_to_888(p)).collect();
-    png_rgb(png_path, &data).unwrap_or_else(|e| panic!("{}: {e}", png_path.display()));
+    png_rgb(png_path, (WIDTH, HEIGHT), &data)
+        .unwrap_or_else(|e| panic!("{}: {e}", png_path.display()));
     println!("SHOT png {}", png_path.display());
     0
 }

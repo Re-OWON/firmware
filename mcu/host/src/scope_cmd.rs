@@ -122,7 +122,7 @@ fn scope_render(
     }
     let mut replay = replay_held(&mut state);
     let f = draw_scope(&state, &mut replay, focus);
-    write_png(&f, Path::new(&format!("{prefix}.png"))).unwrap();
+    write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
     let boxes = mask_boxes(&state, &replay.menu);
     let (keyed, masked) = write_masked_565(prefix, &f, &boxes);
     // The Segments readout is masked while the Segments choice is set (SEG_ROWS), else it is a held
