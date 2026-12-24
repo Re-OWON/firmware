@@ -91,7 +91,7 @@ decode lane(s), clipped to the valid part of a roll / cut record), then Pop step
 the other reads. The record is claimed by the run's one CMD_TAKE; the decode read
 adds only a CMD_REWINDOW (docs/47 section 7), so the one-take rule of §2 holds. With `decode: None` the step list is the same as
 before. Lanes: UART, CAN (CAN_H) and LIN pop one lane (the `Input` channel); I2C and SPI pop two (`DECODE_PAIRS`: each step pops
-its samples of FIFO A, then the same of FIFO B, `fpgamap::shadow` `pop_pairs`, pair k = (A[k], B[k])) and need both channels on.
+its samples of FIFO A, then the same of FIFO B, `fpgamap::shadow` `word_pairs`, pair k = (A[k], B[k])) and need both channels on.
 The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS?).
 
 - **Feeder**: `fpgamap::shadow::Shadow::poll` hands the pops to a `DecodeSink` (the `decode_job::DecodeJob`: `run_begin` at the
