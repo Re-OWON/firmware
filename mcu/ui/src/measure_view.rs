@@ -442,9 +442,8 @@ pub fn seg_plan(
     user: &fpgamap::start::Setup,
     running: Option<fpgamap::start::Setup>,
 ) -> Option<SegPlan> {
-    let page3 = menu
-        .current()
-        .is_some_and(|(m, page)| core::ptr::eq(m, &raw const crate::menu::HOR) && page == 2);
+    let page3 =
+        menu.current().is_some_and(|(m, page)| m.id == crate::menu::MenuId::Hor && page == 2);
     let shown = running.unwrap_or(*user);
     let last = menu.segments();
     if shown.segments() == 0 && !page3 && last.count <= 1 {
