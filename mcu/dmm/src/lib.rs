@@ -1,50 +1,42 @@
-//! Multimeter (DMM) chip model of the HDS307S app; host-testable, `no_std`. Main items: `Reader` + `decode` (rx frames
-//! -> `Reading`), `Func` / `Unit` / `Input` / `range_name` (what the screen shows), `mode_plan` /
-//! `plan_to` (step lists of tx bytes and switch patterns that reach a target state), `lines` (switch pin levels).
-//! The firmware driver (fw/src/dmm_link.rs) owns the USART, the pins and the timing; the session (`Session`: link state, frames,
-//! hold, SCPI range goal) is `session`; the screen (ui `dmm_screen`) draws it.
-//! Contract = the stock firmware's behaviour, the stock DMM reference 'Contract rows' C1-C10 (cited below as C1..C10).
-//! Host tests (cwd `mcu/`): `cargo test -p dmm --target x86_64-unknown-linux-gnu`.
-//!
-//! The DMM chip sits behind USART1 (9600 8N1). The app talks to it in three ways:
-//! - power: FPGA aux register bit 0 (stock reg 0xAA), cycled 500 ms off / 500 ms on at start (C1);
-//! - switch patterns 0-7: six MCU pins + aux bit 1 select the input path (V, mV, A, mA, Ohm group, cap) (C5);
-//! - single tx bytes = the chip's own keys (SELECT, HOLD, REL, RANGE, AUTO) and 0xEE on every DMM mode key (C1, C4).
-//!
-//! The chip streams frames "f " + payload + "\r\n" (C2); 0xBB / 0xEE outside a frame answer only the stock 0xCC
-//! start, which the DMM key never sends (see `mode_plan`).
-//! A pattern change resets the chip to the first function of the new input group (DC, Ohm); SELECT cycles inside the
-//! group (C6). Plans below are step lists the driver executes with `STEP_GAP_MS` between actions.
+//! Multimeter (DMM) chip model of the HDS307S app; host-testable, `no_std`. `Reader` + `decode`
+//! turn rx frames into `Reading`; `Func` / `Unit` / `Input` / `range_name` give what the screen
+//! shows; `mode_plan` / `plan_to` build tx byte and switch pattern step lists; `lines` gives the
+//! pin levels. The driver (fw/src/dmm_link.rs) owns USART1 (9600 8N1), the pins and the timing;
+//! `Session` is in `session`. The chip is powered by FPGA aux register bit 0; switch patterns 0-7
+//! (six MCU pins + aux bit 1) select the input path; single tx bytes are the chip's keys. Frames
+//! are "f " + payload + "\r\n"; a pattern change resets the chip to the first function of the new
+//! input group.
 #![cfg_attr(not(test), no_std)]
 
 /// USART1 baud rate (8N1; C1).
 pub const BAUD: u32 = 9600;
-/// tx: the stock special start (power cycle, pattern 5, 0xCC, then a progress bar until 0xBB / 0xEE).
-/// Stock sends it only from a menu soft key and an SCPI handler, never from
-/// the DMM key or at boot; HYPOTHESIS: a chip calibration / self-test mode (unit > 60 s of zero frames
-/// `30 00 00 00 00 20 00`, then `30 ee ..`, no 0xBB). Our app does not send it.
+/// tx: the chip's special start (power cycle, pattern 5, 0xCC, then a progress bar until 0xBB /
+/// 0xEE). HYPOTHESIS: a chip calibration / self-test mode; proven by an answer 0xBB to a full start
+/// or by the chip's command list. Outside a frame 0xBB / 0xEE answer only this start. Our app does
+/// not send it.
 pub const TX_START: u8 = 0xCC;
-/// tx: the byte the stock DMM mode entry / leave sends after the 500 ms power wait (`mode_plan`, C1).
-/// HYPOTHESIS: the chip's "normal measuring" command (it also cancels a pending 0xCC start in the stock app).
+/// tx: the byte the DMM mode entry / leave sends after the power wait (`mode_plan`).
+/// HYPOTHESIS: the chip's "normal measuring" command; the chip's command list proves it.
 pub const TX_MODE: u8 = 0xEE;
 /// rx outside a frame: start ok.
 pub const RX_START_OK: u8 = 0xBB;
-/// rx outside a frame: start failed (stock shows message 0xC).
+/// rx outside a frame: start failed.
 pub const RX_START_FAIL: u8 = 0xEE;
-/// Gap between two actions of a plan (stock 50 ms everywhere; C4).
+/// Gap between two actions of a plan (50 ms).
 pub const STEP_GAP_MS: u16 = 50;
-/// Wait after AUTO before more keys (stock 600 ms; C4).
+/// Wait after AUTO before more keys (600 ms).
 pub const AUTO_WAIT_MS: u16 = 600;
-/// Wait after the automatic RANGE press on the mV / mA input at range 0 (stock 500 ms; `Reading::range_kick`).
+/// Wait after the automatic RANGE press on the mV / mA input at range 0 (500 ms; `range_kick`).
 pub const KICK_WAIT_MS: u16 = 500;
-/// Power off / on time at start (stock 500 ms each; C1).
+/// Power off / on time at start (500 ms each).
 pub const POWER_MS: u16 = 500;
-/// Stock DMM refresh: one frame consumed every 100 ms.
+/// DMM refresh: one frame consumed every 100 ms.
 pub const POLL_MS: u16 = 100;
 
-/// Chip keys = tx byte values (C4). Byte 1 = HOLD is a HYPOTHESIS for the name (stock Run/Stop sends it; measured: it
-/// toggles only frame bit b7.5, the count keeps changing, F1 clears it); our app never sends it, the shown hold is
-/// local (`Session::set_hold`); bytes 4 and 5 are unused by the stock app.
+/// Chip keys = tx byte values. Measured: byte 1 toggles only frame bit b7.5 and the count keeps
+/// changing. Our app never sends it, the shown hold is local (`Session::set_hold`); bytes 4, 5 are
+/// unused.
+/// HYPOTHESIS: byte 1 = HOLD; the chip's key list proves it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ChipKey {
@@ -55,7 +47,7 @@ pub enum ChipKey {
     Auto = 6,
 }
 
-/// Switch patterns of the inputs (C5); 4 and 7 exist in the table but no stock path uses them.
+/// Switch patterns of the inputs; 4 and 7 exist in the table but no input path uses them.
 pub const PAT_V: u8 = 0;
 pub const PAT_MV: u8 = 1;
 pub const PAT_A: u8 = 2;
@@ -63,7 +55,7 @@ pub const PAT_MA: u8 = 3;
 pub const PAT_OHM: u8 = 5;
 pub const PAT_CAP: u8 = 6;
 
-/// Stock setter arguments per pattern (the stock DMM reference 'Switch lines'), columns PB7 PB6 PD6 PB5 AUX PB8 PD3.
+/// Setter arguments per pattern, columns PB7 PB6 PD6 PB5 AUX PB8 PD3.
 const PATTERN_ARGS: [[u8; 7]; 8] = [
     [0, 0, 1, 1, 0, 1, 0],
     [0, 0, 0, 1, 1, 0, 0],
@@ -75,8 +67,9 @@ const PATTERN_ARGS: [[u8; 7]; 8] = [
     [1, 1, 0, 0, 1, 1, 0],
 ];
 
-/// Pin levels of one switch pattern (true = high). The stock setters for PB7, PB6, PD6 and PB5 drive the pin low for
-/// argument 1; PB8 and PD3 high for 1; AUX = FPGA aux register bit 1 (bit 0 = DMM power stays 1).
+/// Pin levels of one switch pattern (true = high). The setters for PB7, PB6, PD6 and PB5 drive the
+/// pin low for argument 1; PB8 and PD3 high for 1; AUX = FPGA aux register bit 1 (bit 0 = DMM power
+/// stays 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lines {
     pub pb7: bool,
@@ -102,7 +95,7 @@ pub const fn lines(n: u8) -> Lines {
     }
 }
 
-/// Measurement functions; discriminants = stock func_type (C3).
+/// Measurement functions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Func {
@@ -167,7 +160,7 @@ impl Input {
     }
 }
 
-/// Display units; discriminants = stock unit index (strings 0x08047690; 0 = "E" = no measurement).
+/// Display units; 0 = no measurement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Unit {
@@ -212,7 +205,7 @@ impl Unit {
 
 /// Payload bytes the decoder reads (b1..b7).
 pub const PAYLOAD_MIN: usize = 7;
-/// Longest payload kept (the stock slot holds 13 bytes incl. the '\r'); longer = dropped, resync on the next "f ".
+/// Longest payload kept; longer = dropped, resync on the next "f ".
 pub const PAYLOAD_MAX: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,8 +227,8 @@ pub enum Event {
     Frame(Payload),
 }
 
-/// Byte-wise frame reader. Unlike the stock 2-byte window (even alignment only) it matches "f " and "\r\n" at any
-/// position; a "\r\n" inside the first PAYLOAD_MIN payload bytes is data (count bytes can hold 0x0D 0x0A).
+/// Byte-wise frame reader: matches "f " and "\r\n" at any position; a "\r\n" inside the first
+/// PAYLOAD_MIN payload bytes is data (count bytes can hold 0x0D 0x0A).
 #[derive(Clone, Debug, Default)]
 pub struct Reader {
     prev: u8,
@@ -309,8 +302,9 @@ const fn bit(b: u8, n: u8) -> bool {
     b & (1 << n) != 0
 }
 
-/// Decodes payload b1..b7 (stock decoder, the stock DMM reference 'Frame decode'). None for a payload shorter than PAYLOAD_MIN. Codes without a function
-/// (0xC, unknown) give func/input None, a V / A frame without the b5 AC/DC bit func None (`Reading::measuring`); a unit no bit selects is Unit::None (the stock keeps the previous one).
+/// Decodes payload b1..b7. None for a payload shorter than PAYLOAD_MIN. Codes without a function
+/// (0xC, unknown) give func/input None, a V / A frame without the b5 AC/DC bit func None
+/// (`Reading::measuring`); a unit no bit selects is Unit::None.
 pub fn decode(p: &[u8]) -> Option<Reading> {
     if p.len() < PAYLOAD_MIN {
         return None;
@@ -352,9 +346,10 @@ pub fn decode(p: &[u8]) -> Option<Reading> {
             } else {
                 Func::Ohm
             };
-            // stock order, the last matching bit wins; the MOhm/kOhm bits count only inside the
-            // b7 bit4|bit3 block and the uV/mV bits only inside the diode block (b4 bit1 is set in plain Ohm frames
-            // of this chip: measured on the device, '83.43 mV' on the 2kOhm range when it was read at top level).
+            // The last matching bit wins; the MOhm/kOhm bits count only inside the b7 bit4|bit3
+            // block and the uV/mV bits only inside the diode block (b4 bit1 is set in plain Ohm
+            // frames of this chip: measured on the device, '83.43 mV' on the 2kOhm range when read
+            // at top level).
             let mut unit = Unit::None;
             if bit(b7, 4) || bit(b7, 3) {
                 unit = Unit::Ohm;
@@ -374,8 +369,8 @@ pub fn decode(p: &[u8]) -> Option<Reading> {
                     unit = Unit::MilliV;
                 }
             }
-            // This device's chip sends b7 = 0 in Ohm (measured; the stock firmware then keeps the previous
-            // unit = stale): the unit follows the range (C8 names 200Ohm | 2k 20k 200k | 2M 20M 100M).
+            // This device's chip sends b7 = 0 in Ohm (measured), so no bit selects a unit: the unit
+            // follows the range (names 200Ohm | 2k 20k 200k | 2M 20M 100M).
             if func == Func::Ohm && unit == Unit::None {
                 unit = match b1 & 0x0F {
                     0 => Unit::Ohm,
@@ -418,8 +413,8 @@ pub fn decode(p: &[u8]) -> Option<Reading> {
 /// Frame count the chip sends for an overload (b2 b3 = ff ff; `Reading::overload`).
 pub const OVERLOAD_COUNT: u16 = 0xFFFF;
 
-/// Model variant from the *IDN model string (stock app 0x08016ea8 / 0x08016dd8): 'U' = 2400-count range names,
-/// 'E' = the 20 mF capacitance range is valid. HDS307S: neither.
+/// Model variant from the *IDN model string: 'U' = 2400-count range names, 'E' = the 20 mF
+/// capacitance range is valid. HDS307S: neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Variant {
     pub count2400: bool,
@@ -439,12 +434,13 @@ impl Reading {
         self.func.is_some()
     }
 
-    /// Stock auto action: on the mV / mA input the chip's range 0 is left with one RANGE press + KICK_WAIT_MS.
+    /// Auto action: on the mV / mA input the chip's range 0 is left with one RANGE press +
+    /// KICK_WAIT_MS.
     pub fn range_kick(&self) -> bool {
         (self.code == 1 || self.code == 7) && self.range == 0
     }
 
-    /// Range name index (stock app variable 0x200003c8): mV / mA input -> 0, A input -> 2 (10A), else the frame range; cap capped
+    /// Range name index: mV / mA input -> 0, A input -> 2 (10A), else the frame range; cap capped
     /// at 6 (2mF) without the 20 mF variant.
     pub fn range_index(&self, v: Variant) -> u8 {
         match self.code {
@@ -464,21 +460,23 @@ impl Reading {
     fn above_milli(&self, limit_milli: u32) -> bool {
         self.count as u64 * 1000 > limit_milli as u64 * 10u64.pow(self.exp as u32)
     }
-    /// Ohm full scale of the frame range in its unit, x1000 (C8 names; range 6 = the stock 110 MOhm limit).
+    /// Ohm full scale of the frame range in its unit, x1000 (range 6 = the 110 MOhm limit).
     fn ohm_full_scale_milli(&self, v: Variant) -> Option<u32> {
         const FS: [u32; 7] = [200_000, 2_000, 20_000, 200_000, 2_000, 20_000, 110_000];
         const FS_U: [u32; 7] = [240_000, 2_400, 24_000, 240_000, 2_400, 24_000, 110_000];
         let t = if v.count2400 { &FS_U } else { &FS };
         t.get(self.range as usize).copied()
     }
-    /// Overload (shown "OL"; C10): the stock formatter's limits ACV > 750 V (760 V 2400-count), DCV > 1000 V,
-    /// Ohm > 110 MOhm, current > 11 A, capacitance at range 7 without the 20 mF variant; plus (own rule,
-    /// HYPOTHESIS for this chip's open-lead frames) Ohm above the full scale of the frame range (measured on the
-    /// device: 8343 / exp 2 on the 2 kOhm range = 83.43 kOhm).
+    /// Overload (shown "OL"): ACV 750 V (760 V 2400-count), DCV 1000 V, Ohm 110 MOhm, current 11 A
+    /// are the limits above which it is shown; capacitance at range 7 without the 20 mF variant;
+    /// plus an own rule: Ohm above the full scale of the frame range (measured on the device: 8343
+    /// / exp 2 on the 2 kOhm range = 83.43 kOhm).
+    /// HYPOTHESIS: this chip's open-lead frames exceed the full scale of the range; an open-lead
+    /// capture on every Ohm range proves it.
     pub fn overload(&self, v: Variant) -> bool {
-        // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in continuity / diode with
-        // open leads, menu walk). It is OL in every function; the chip's count ceiling below it is not measured, so the
-        // limits below stay (they are the stock ones, the DMM reference C10).
+        // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in
+        // continuity / diode with open leads, menu walk). It is OL in every function; the chip's
+        // count ceiling below it is not measured, so the limits below stay.
         if self.count == OVERLOAD_COUNT {
             return true;
         }
@@ -501,7 +499,7 @@ impl Reading {
     }
 }
 
-/// Range names (stock query tables 0x080484c0..0x080485ac); "" past the end and for diode / continuity.
+/// Range names per function; "" past the end and for diode / continuity.
 pub fn range_name(func: Func, index: u8, v: Variant) -> &'static str {
     const ACV: [&str; 5] = ["200mV", "2V", "20V", "200V", "750V"];
     const ACV_U: [&str; 5] = ["240mV", "2.4V", "24V", "240V", "750V"];
@@ -578,14 +576,12 @@ impl Plan {
     }
 }
 
-/// DMM mode key plan (C1), the stock DMM mode entry: pending-start flag 0, DMM power on, 500 ms, TX_MODE,
-/// pattern 0 (DCV). Stock runs it on every DMM mode change: the DMM key (it toggles the mode, then runs the entry
-/// while the 300 s chip hold timer is 0), the SCPI mode select and boot with DMM mode restored (after the chip
-/// power off / on).
-/// So entry and leave send the same bytes and no 0xCC (start: our 0xCC entry left the chip in the zero
-/// state for > 60 s, unit dmmplan; power cycle + pattern 0 without 0xCC measured DCV in 5 s, dmmnocc).
-/// The chip stays powered after the leave; stock powers it off outside DMM mode only after the hold timer
-/// (a timer routine of the stock app) - not modelled.
+/// DMM mode key plan: pending-start flag 0, DMM power on, 500 ms, TX_MODE, pattern 0 (DCV). It runs
+/// on every DMM mode change: the DMM key, the SCPI mode select and boot with DMM mode restored
+/// (after the chip power off / on). So entry and leave send the same bytes and no 0xCC start: with
+/// a 0xCC entry the chip stayed in the zero-frame state (measured), power cycle + pattern 0 without
+/// it measured DCV. The chip stays powered after the leave; powering it off outside DMM mode is not
+/// modelled.
 pub fn mode_plan() -> Plan {
     let mut p = Plan::new();
     p.push(Step::Power(true));
@@ -657,8 +653,8 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
     p
 }
 
-/// Stock F-key menu (UX reference, the stock DMM reference 'Stock UX'): F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low input in
-/// voltage / current, F4 Ohm -> Cont -> Diode -> Cap -> Ohm. None = the key does nothing in this state.
+/// F-key menu: F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low input in voltage / current, F4 Ohm
+/// -> Cont -> Diode -> Cap -> Ohm. None = the key does nothing in this state.
 pub fn fkey_target(fkey: u8, cur: Option<State>) -> Option<Target> {
     let group = cur.map(|c| c.func.group());
     let low = cur.map_or(false, |c| c.input.is_low());
@@ -692,7 +688,7 @@ pub fn fkey_target(fkey: u8, cur: Option<State>) -> Option<Target> {
     }
 }
 
-/// RANGE (manual range step) is refused on the single-range mV / mA inputs (C7; stock: the uA code is allowed).
+/// RANGE (manual range step) is refused on the single-range mV / mA inputs; the uA code is allowed.
 pub fn range_plan(cur: Option<State>) -> Option<Plan> {
     match cur {
         Some(State { input: Input::MilliV | Input::MilliA, .. }) => None,
