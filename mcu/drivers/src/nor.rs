@@ -31,6 +31,15 @@ pub enum NorError {
     Timeout,
 }
 
+/// What a write needs (`Nor::change`): a program takes bits from 1 to 0, only an erase sets them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// The flash holds the data already.
+    None,
+    Program,
+    Erase,
+}
+
 /// What carries the bytes: the SPI block.
 #[cfg(not(feature = "test-support"))]
 pub type Wire = pac::spi0::RegisterBlock;
@@ -93,6 +102,27 @@ impl<C: Fn(bool)> Nor<'_, C> {
         }
         self.deselect();
         same
+    }
+
+    /// The least work that brings the flash at `address` to `data`.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    #[inline]
+    pub fn change(&self, address: u32, data: &[u8]) -> Change {
+        self.select();
+        self.command_with_address(CMD_READ, address);
+        // Bits that differ, and of them the bits that would have to go from 0 to 1.
+        let (mut differ, mut set) = (0, 0);
+        for &byte in data {
+            let held = self.transfer(0);
+            differ |= held ^ byte;
+            set |= !held & byte;
+        }
+        self.deselect();
+        match (differ, set) {
+            (0, _) => Change::None,
+            (_, 0) => Change::Program,
+            _ => Change::Erase,
+        }
     }
 
     /// Write enable, `command` (the driver's erase opcode) at `address`, wait until the chip is

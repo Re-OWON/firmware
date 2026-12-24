@@ -23,6 +23,21 @@ fn file_write(old: &fat::Sector, new: &fat::Sector) -> Wear {
 }
 
 #[test]
+fn an_equal_sector_costs_no_erase_and_no_program() {
+    let sector = [0x3C; SECTOR_SIZE];
+    assert_eq!(file_write(&sector, &sector), Wear { erases: 0, programs: 0 });
+}
+
+#[test]
+fn a_sector_that_only_clears_bits_is_programmed_without_an_erase() {
+    let old = [0xFF; SECTOR_SIZE];
+    let mut new = old;
+    new[300] = 0x7F; // one page
+    new[4095] = 0; // another
+    assert_eq!(file_write(&old, &new), Wear { erases: 0, programs: 2 });
+}
+
+#[test]
 fn a_sector_that_sets_a_bit_is_erased_once() {
     let old = [0x3C; SECTOR_SIZE];
     let mut new = [0xFF; SECTOR_SIZE];

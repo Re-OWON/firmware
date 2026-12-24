@@ -1,6 +1,6 @@
 //! The SPI0 drive of one file access: flash + port + watchdog kick + the MSC block buffer, as one
-//! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog; write_sector = erase +
-//! program + read-back verify; program = the journal records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
+//! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog; write_sector = the
+//! erase and programs the sector needs + read-back verify; program = the journal records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
 //! `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector together: the MSC reference is
 //! taken out of the Drive for the closure's run and put back after it (no second borrow of the block).
 use crate::gpio::PortA;
@@ -162,8 +162,8 @@ impl fat::Disk for Drive<'_, '_> {
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), FlashError> {
         let f = self.flash.ok_or(FlashError::NoDrive)?;
         self.note_write(addr);
-        // write_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
-        f.write_sector(self.port, addr, data, self.kick)
+        // update_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
+        f.update_sector(self.port, addr, data, self.kick)
     }
     fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, FlashError> {
         let f = self.flash.ok_or(FlashError::NoDrive)?;

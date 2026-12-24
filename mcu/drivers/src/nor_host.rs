@@ -1,7 +1,8 @@
-//! The two NOR chips of the host tests (feature `test-support`), on the byte transfer of `nor`: the
-//! drivers run unchanged down to the bytes on the wire. A chip answers the commands of `nor` like the
-//! JEDEC parts: an erase or a program needs the write enable before it, starts when CS rises and ends
-//! at once; a program only clears bits and wraps inside its page. Each test thread has its own chips.
+//! The two NOR chips of the host tests (feature `test-support`), on the byte transfer of `nor`:
+//! the drivers run unchanged down to the bytes on the wire. A chip answers the commands of `nor`
+//! like the JEDEC parts: an erase or a program needs the write enable before it, starts when CS
+//! rises and ends at once; a program only clears bits and wraps inside its page. Each test thread
+//! has its own chips.
 
 use crate::nor::{PAGE_BYTES, Spi};
 use gd32f3::gd32f303 as pac;
@@ -110,7 +111,8 @@ impl Chip {
 }
 
 std::thread_local! {
-    static DRIVE: RefCell<Chip> = const { RefCell::new(Chip::new(crate::spi_flash::JEDEC_GD25Q64)) };
+    static DRIVE: RefCell<Chip> =
+        const { RefCell::new(Chip::new(crate::spi_flash::JEDEC_GD25Q64)) };
     static CONFIGURATION: RefCell<Chip> = const { RefCell::new(Chip::new(0x00EF_4016)) };
 }
 
