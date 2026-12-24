@@ -383,7 +383,7 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         GEN_TRIG => Action::Device(DeviceCmd::GenTrig),
         #[cfg(feature = "debug-deep")]
         BL => Action::Device(DeviceCmd::Backlight(n as u16)),
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         SLEEPTEST => Action::Device(DeviceCmd::SleepTest(n as u16)),
         #[cfg(feature = "debug-cmds")]
         DSET if n == 0 || n >= 6 => Action::Probe(ProbeCmd::WriteDset(n as u8)),

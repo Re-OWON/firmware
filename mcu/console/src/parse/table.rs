@@ -114,7 +114,7 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     #[cfg(feature = "debug-deep")]
     dec(b"BL ", BL, 0, 1000, b"ERR duty 0..1000"),
     // The sleep-current test for an inline USB meter (app::sleeptest)
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     dec(b"SLEEPTEST ", SLEEPTEST, 0, 600, b"ERR SLEEPTEST <delay s 0..600>"),
     // Probe
     exact(b"FPGA?", FPGA),

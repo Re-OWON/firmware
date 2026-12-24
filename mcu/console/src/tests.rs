@@ -117,7 +117,7 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"PIX? 76784", end), Action::Screen(ScreenCmd::Pixels(76784))));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"BL 1000", end), Action::Device(DeviceCmd::Backlight(1000))));
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         {
             assert!(matches!(line(&mut c, b"SLEEPTEST 15", end), Action::Device(DeviceCmd::SleepTest(15))));
             assert!(matches!(line(&mut c, b"SLEEPTEST 0", end), Action::Device(DeviceCmd::SleepTest(0))));

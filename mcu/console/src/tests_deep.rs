@@ -20,7 +20,7 @@ fn line(c: &mut Console, text: &[u8]) -> Action {
 fn deep_set_is_refused() {
     let mut c = Console::new();
     for cmd in [
-        &b"KEY?"[..], b"GEN TRIG", b"BL 500", b"SLEEPTEST 5", b"DMA?", b"BAT FORCE OFF", b"LOOP BINS?", b"LOOP SUMS?",
+        &b"KEY?"[..], b"GEN TRIG", b"BL 500", b"DMA?", b"BAT FORCE OFF", b"LOOP BINS?", b"LOOP SUMS?",
         b"LOOP STAGES?", b"LOOP BANDS?", b"LOOP EV?", b"LOOP READY?", b"SHOT? 1", b"SCAL CLEAR", b"SCAL HALF? 1 10",
         b"SHADOW DEFER 0", b"SHADOW SPREAD 5000", b"SHADOW CHAIN", b"SHADOW CHAIN 1", b"SHADOW LOOP END",
         b"SHADOW LOOP FFT 8 1 FLAT", b"ETS?",
@@ -46,6 +46,7 @@ fn deep_neighbours_parse() {
     assert!(matches!(line(&mut c, b"LOOP CLEAR"), Action::Loop(LoopCmd::LoopClear)));
     assert!(matches!(line(&mut c, b"DMM?"), Action::Device(DeviceCmd::DmmRead)));
     assert!(matches!(line(&mut c, b"DMMPWR 1"), Action::Device(DeviceCmd::DmmPwr(true))));
+    assert!(matches!(line(&mut c, b"SLEEPTEST 5"), Action::Device(DeviceCmd::SleepTest(5))));
     assert!(matches!(line(&mut c, b"GEN?"), Action::Device(DeviceCmd::GenQuery)));
     assert!(matches!(line(&mut c, b"BAT FORCE 3100"), Action::Device(DeviceCmd::BatteryForce(Some(3100)))));
     assert!(matches!(line(&mut c, b"REG? 1"), Action::Probe(ProbeCmd::RegRead(1))));

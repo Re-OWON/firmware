@@ -8,21 +8,20 @@ forms and replies are documented on the `Action` variants in `src/lib.rs`; the f
 | Build | Feature set | Grammar |
 |---|---|---|
 | rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? FLAG? BAT? UP? CRASH? ARM DISARM REBOOT FPGA? S1ID? S1CRC? S1E S1W RELOAD [A\|B] |
-| default image | `debug-cmds` + `debug-deep` (fw default) | every command |
-| without the deep tail | `--no-default-features --features debug-cmds` | rescue set + the debug set |
+| default image | `debug-cmds` (fw default) | rescue set + the debug set |
+| with the deep tail | `--features debug-deep` | every command |
 
-`debug-deep` (default on) holds every debug command that no host tool or script names (not toolchain/, not mcu/host/,
+`debug-deep` (off in the unit image) holds every debug command that no host tool or script names (not toolchain/, not mcu/host/,
 not the unit finish scripts). A word a script starts to name moves to `debug-cmds` (rows in parse/table.rs, arms in
 parse.rs and in fw console_cmd/; tests src/tests_deep.rs). Built without it a deep command answers an `ERR` line.
 
-Commands in debug-deep (`ERR` only in a build without the feature):
+Commands in debug-deep (`ERR` only in the default image):
 
 | Command | Domain | Note |
 |---|---|---|
 | `KEY?` | device | keypad word / code / presses |
 | `GEN TRIG` | device | manual burst trigger (SCPI `*TRG` stays) |
 | `BL <duty>` | device | backlight duty |
-| `SLEEPTEST <s>` | device | sleep-current test for an inline USB meter |
 | `BAT FORCE OFF` | device | drop the forced battery value (`BAT FORCE <mV>` stays) |
 | `DMA?` | probe | DMA path probe |
 | `LOOP BINS?` `SUMS?` `STAGES?` `BANDS?` `EV?` `READY?` | loop | pass statistics detail (`LOOP?`, `STEPS?`, `NS?`, `SWEEP?`, `CLEAR` stay) |

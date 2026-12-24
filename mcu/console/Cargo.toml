@@ -29,10 +29,10 @@ default = ["debug-cmds", "debug-deep"]  # both on: every command is in the image
 # the USB descriptor need them). Off (`--no-default-features` on hds307s-fw): a debug line gets the unknown-command
 # reply. Every dependent names this crate with default-features = false; hds307s-fw forwards its own debug-cmds.
 debug-cmds = []
-# debug-deep (on by default, with debug-cmds): the deep tail of the debug set, the commands that no host tool or script of
-# the project names (not toolchain/, not mcu/host/, not the unit finish scripts). Dropping it
-# (`--no-default-features --features debug-cmds` on hds307s-fw) is the flash reserve; a deep line then gets the
-# unknown-command reply. The words: KEY? GEN TRIG BL SLEEPTEST DMA? BAT FORCE OFF LOOP BINS? / SUMS? / STAGES? / BANDS? /
+# debug-deep (off in the unit image, hds307s-fw default; on by default in this crate for its host tests): the deep tail of the debug set, the commands that no host tool or script of
+# the project names (not toolchain/, not mcu/host/, not the unit finish scripts). It is back
+# with `--features debug-deep` on hds307s-fw; without it a deep line gets the
+# unknown-command reply. The words: KEY? GEN TRIG BL DMA? BAT FORCE OFF LOOP BINS? / SUMS? / STAGES? / BANDS? /
 # EV? / READY? SHOT? <pace> (bare SHOT? stays) SCAL CLEAR SCAL HALF? SHADOW DEFER / SPREAD <us> / CHAIN / LOOP END /
 # LOOP FFT ETS?. A word a script starts to name moves to debug-cmds.
 # Implies debug-cmds; hds307s-fw forwards its own debug-deep.

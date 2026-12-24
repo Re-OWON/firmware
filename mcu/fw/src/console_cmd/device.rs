@@ -90,7 +90,7 @@ pub(super) fn console_device(
                 console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on"))
             }
         }
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         DeviceCmd::SleepTest(delay_s) => {
             if ui.image.is_match() && ui.sleeptest.start(ms, u32::from(delay_s)) {
                 reply::sleeptest(delay_s)
