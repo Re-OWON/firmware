@@ -548,7 +548,7 @@ impl SelfCal {
         {
             return Err(Fail::Range);
         }
-        Ok(Some(HalfMatch::Measured { gain: h.gain as i16, trim: h.trim as i16 }))
+        Ok(Some(HalfMatch::measured(h.gain as i16, h.trim as i16)))
     }
 
     /// One position of a halves step: None before the channel's last one, then its reading without the limits.
@@ -926,10 +926,8 @@ mod tests {
         })
     }
 
-    const EQUAL: Correction = Correction {
-        halves: [HalfMatch::Measured { gain: HalfMatch::ONE as i16, trim: 0 }; 2],
-        ..ZERO
-    };
+    const EQUAL: Correction =
+        Correction { halves: [HalfMatch::measured(HalfMatch::ONE as i16, 0); 2], ..ZERO };
 
     const NO_SHIFT: [[i32; 16]; 2] = [[0; 16]; 2];
 
@@ -1354,10 +1352,7 @@ mod tests {
         stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
         stored.bw_on = [[1; 16]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [
-            HalfMatch::Measured { gain: 16000, trim: 3 },
-            HalfMatch::Measured { gain: 16500, trim: -2 },
-        ];
+        stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
         let Progress::Done(run) = halves_run(&master, &line(1.018, -1.7), &mut 7) else { panic!() };
         let run_halves = run.halves;
         for range in [4, 9, 10, 13] {
@@ -1440,10 +1435,7 @@ mod tests {
         stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
         stored.bw_on = [[1; 16]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [
-            HalfMatch::Measured { gain: 16000, trim: 3 },
-            HalfMatch::Measured { gain: 16500, trim: -2 },
-        ];
+        stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
         for (ch, range) in [(0u8, 10u8), (1, 10), (0, 9)] {
             let before = stored;
             let (pts, sc) = sweep_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 5);
@@ -2378,7 +2370,7 @@ mod tests {
     /// A probe gives back the halves it replaced, whatever they were; a Self-cal has none.
     #[test]
     fn probe_gives_back_any_halves() {
-        let h = |gain, trim| HalfMatch::Measured { gain, trim };
+        let h = HalfMatch::measured;
         for halves in [
             [HalfMatch::Probe; 2],
             [h(0, 0); 2],

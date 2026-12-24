@@ -583,10 +583,7 @@ fn old_selfcal_block_loads_without_adc_halves() {
     c[0][4] = [-12, 5];
     c.bw_on[0][4] = 7;
     let before = c;
-    c.halves = [
-        HalfMatch::Measured { gain: 16089, trim: 2 },
-        HalfMatch::Measured { gain: 16679, trim: -2 },
-    ];
+    c.halves = [HalfMatch::measured(16089, 2), HalfMatch::measured(16679, -2)];
     let mut s = saved(1);
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
@@ -1518,9 +1515,7 @@ fn half_gain_block_saved_loaded_and_kept() {
 #[test]
 fn half_gain_replaces_the_gain_of_a_measured_match_only() {
     use scope_core::fe::HalfMatch;
-    let halves = |a, b| {
-        [HalfMatch::Measured { gain: a, trim: 2 }, HalfMatch::Measured { gain: b, trim: -2 }]
-    };
+    let halves = |a, b| [HalfMatch::measured(a, 2), HalfMatch::measured(b, -2)];
     let mut run = scope_core::selfcal::ZERO;
     run.halves = halves(16_140, 16_550);
     let mut s = saved(1);
@@ -1548,10 +1543,7 @@ fn half_trim_replaces_the_trim_of_one_channel_only() {
     run.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
     run.bw_on = [[1; 16]; 2];
     run.mid = [[2; scope_core::fe::RANGES]; 2];
-    run.halves = [
-        HalfMatch::Measured { gain: 16_140, trim: 2 },
-        HalfMatch::Measured { gain: 16_550, trim: -3 },
-    ];
+    run.halves = [HalfMatch::measured(16_140, 2), HalfMatch::measured(16_550, -3)];
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
@@ -1585,7 +1577,7 @@ fn half_trim_replaces_the_trim_of_one_channel_only() {
 #[test]
 fn revision_1_applies_and_asks_for_selfcal() {
     let mut c = scope_core::selfcal::ZERO;
-    c.halves[0] = scope_core::fe::HalfMatch::Measured { gain: 16_277, trim: 1 };
+    c.halves[0] = scope_core::fe::HalfMatch::measured(16_277, 1);
     let mut s = saved(1);
     (s.selfcal, s.selfcal_on) = (Some(c), Some(CalOn { rev: 1, ..ON }));
     let mut b = [0xFFu8; SECTOR];
