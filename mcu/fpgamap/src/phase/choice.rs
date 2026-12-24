@@ -56,9 +56,9 @@ pub const SCAN_KICK_POLLS: u32 = 100_000;
 /// Check of a stored phase, one budget per stage (CheckBudget). Until one 1.5 s budget covered all: on a cold
 /// power-on the centring took 3-4 trim steps (48 / 60 records) and the budget ran out at the first judged phase (PHASE?
 /// `settle 20 budget void 46 ms 1581`), so the stored phase stayed unchecked.
-/// Centring: CENTRE_RECORDS_MAX (108) records. Cold records cost up to ~2_200 polls each (150_000 polls spent by
+/// Centring: CENTRE_RECORDS_MAX (96) records. Cold records cost up to ~2_200 polls each (150_000 polls spent by
 /// >= 69 / >= 81 records; warm ~720 polls, PHASE LOG? 8.4 ms apart), the first after the scan setup up to ~54_000
-/// (forced record, autoset::AUTO_TIMEOUT_MS): 108 x 2_200 = 237_600 -> 2.5 s.
+/// (forced record, autoset::AUTO_TIMEOUT_MS): 96 x 2_200 = 211_200 -> 2.2 s.
 pub const CHECK_CENTRE_BUDGET_POLLS: u32 = 250_000;
 /// Settle + 3 judged phases: 26..47 records when settled (~0.7 s cold); 1.5 s. Out of budget = Unproven = the stored
 /// phase is kept, so a RELOAD does not block for the post-RELOAD settle tail.

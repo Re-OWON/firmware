@@ -658,26 +658,6 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
 const MATH_CHUNK: usize = 28;
 const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
 
-/// Uploads one trace frame into the compositor's span port (docs/46 rows 0x68-0x6A): STATUS read once; while a swap
-/// is pending (status [6]: the back buffer is the one about to be shown) nothing is written and false is returned
-/// (`FrameUpload::pass` retries on its next pass). Else `push_frame`; true. `shown[lane]` false writes the lane
-/// EMPTY (XY mode), lane 2 is always EMPTY. 1 read + 902 writes.
-/// `mirror` = the last frame written to the span port: the Span of every written word (`s` or EMPTY) is stored; a
-/// pending swap (false) leaves it untouched. (`FrameUpload` needs no mirror: its two buffers swap roles.)
-#[cfg(test)]
-pub fn upload<B: Bus>(bus: &mut B, spans: &Frame, shown: [bool; 2], mirror: &mut Frame) -> bool {
-    if swap_pending(bus) {
-        return false;
-    }
-    for ((lane, on), out) in spans.iter().zip(shown).zip(mirror.iter_mut()) {
-        for (s, m) in lane.iter().zip(out.iter_mut()) {
-            *m = if on { *s } else { EMPTY };
-        }
-    }
-    push_frame(bus, mirror, &[EMPTY; SPAN_COLS]);
-    true
-}
-
 #[cfg(test)]
 #[path = "ets_tests.rs"]
 mod ets_tests;
@@ -702,7 +682,7 @@ mod tests {
         assert!(a.lane2 == b.lane2 && a.lane2_claimed == b.lane2_claimed && a.lane2_shown_ok == b.lane2_shown_ok);
     }
 
-    /// `upload` against the port model (span_port.rs, from compose.py:211-246).
+    /// `FrameUpload::pass` against the port model (span_port.rs, from compose.py:211-246).
     mod port {
         use super::super::*;
         use crate::span_port::SpanPort;
@@ -744,12 +724,6 @@ mod tests {
         /// A mirror before any upload (= the port's power-up content).
         const NO_FRAME: [[Span; SPAN_COLS]; 2] = [[EMPTY; SPAN_COLS]; 2];
 
-        /// `upload` with a mirror of its own (the tests that judge the port words only).
-        fn up<B: Bus>(bus: &mut B, spans: &[[Span; SPAN_COLS]; 2], shown: [bool; 2]) -> bool {
-            let mut m = NO_FRAME;
-            upload(bus, spans, shown, &mut m)
-        }
-
         #[test]
         fn word_layout() {
             assert_eq!(EMPTY_WORD, 0x807F);
@@ -757,31 +731,17 @@ mod tests {
             assert_eq!(Span { top: 99, bottom: -100 }.port_word(), 0x639C);
         }
 
-        /// (a) random spans, upload + frame: the shown buffers = both lanes, columns 0..299.
-        #[test]
-        fn upload_then_frame_shows_both_lanes() {
-            for seed in 1..5 {
-                let s = random_spans(seed);
-                let mut p = SpanPort::bus();
-                assert!(up(&mut p, &s, [true, true]));
-                assert!(p.pending());
-                p.frame();
-                assert!(!p.pending());
-                assert_eq!(p.front(0), &words(&s[0])[..], "lane 0 seed {seed}");
-                assert_eq!(p.front(1), &words(&s[1])[..], "lane 1 seed {seed}");
-                clean(&p);
-            }
-        }
-
-        /// (b) two uploads with a frame between: the second is shown, no column of the first left in front; the back
+        /// Two uploads with a frame between: the second is shown, no column of the first left in front; the back
         /// buffer holds the frame before last (why every upload writes all 300 columns of both lanes).
         #[test]
         fn second_upload_replaces_every_column() {
             let (a, b) = (random_spans(7), random_spans(8));
-            let mut p = SpanPort::bus();
-            assert!(up(&mut p, &a, [true, true]));
+            let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
+            run(&mut f, &a, true);
+            assert!(f.pass(&mut p, true).uploaded);
             p.frame();
-            assert!(up(&mut p, &b, [true, true]));
+            run(&mut f, &b, true);
+            assert!(f.pass(&mut p, true).uploaded);
             p.frame();
             for lane in 0..2 {
                 assert_eq!(p.front(lane), &words(&b[lane])[..], "lane {lane}");
@@ -790,54 +750,14 @@ mod tests {
             clean(&p);
         }
 
-        /// (c) swap pending: no write, false, the shown frame unchanged (also after the frame takes the first swap).
-        #[test]
-        fn pending_swap_writes_nothing() {
-            let (a, b) = (random_spans(3), random_spans(4));
-            let mut p = SpanPort::bus();
-            assert!(up(&mut p, &a, [true, true]));
-            let n = p.log().len();
-            assert!(!up(&mut p, &b, [true, true]), "pending: dropped");
-            assert_eq!(&p.log()[n..], &[('r', regs::addr::STATUS, regs::status::SPAN_PENDING)], "1 read, 0 writes");
-            p.frame();
-            for lane in 0..2 {
-                assert_eq!(p.front(lane), &words(&a[lane])[..], "lane {lane}");
-            }
-            clean(&p);
-        }
-
-        /// (d) shown [false, false] (XY): both lanes EMPTY.
-        #[test]
-        fn hidden_lanes_upload_empty() {
-            let mut p = SpanPort::bus();
-            assert!(up(&mut p, &random_spans(5), [true, true]));
-            p.frame();
-            assert!(up(&mut p, &random_spans(6), [false, false]));
-            p.frame();
-            assert!((0..2).all(|lane| p.front(lane).iter().all(|&w| w == 0x807F)));
-            clean(&p);
-        }
-
-        /// (e) shown [true, false] with distinct lanes: CH1 data in lane 0, lane 1 EMPTY.
-        #[test]
-        fn one_lane_shown() {
-            let s = random_spans(9);
-            assert_ne!(s[0], s[1]);
-            let mut p = SpanPort::bus();
-            assert!(up(&mut p, &s, [true, false]));
-            p.frame();
-            assert_eq!(p.front(0), &words(&s[0])[..]);
-            assert!(p.front(1).iter().all(|&w| w == EMPTY_WORD));
-            clean(&p);
-        }
-
-        /// (f) the access list = the sequence: STATUS read, span_ptr 0, the 300 data words of lane 0, of lane 1 and of
-        /// lane 2 (EMPTY: no owner), swap; nothing else.
+        /// The access list of one pass = the sequence: STATUS read, span_ptr 0, the 300 data words of lane 0, of lane 1
+        /// and of lane 2 (EMPTY: no owner), swap; nothing else.
         #[test]
         fn write_sequence() {
             let s = random_spans(11);
-            let mut p = SpanPort::bus();
-            assert!(up(&mut p, &s, [true, true]));
+            let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
+            run(&mut f, &s, true);
+            assert!(f.pass(&mut p, true).uploaded);
             let mut want = std::vec![('r', regs::addr::STATUS, 0), ('w', regs::addr::SPAN_PTR, 0)];
             want.extend(s.iter().flat_map(|lane| lane.iter().map(|x| ('w', regs::addr::SPAN_DATA, x.port_word()))));
             want.extend([('w', regs::addr::SPAN_DATA, EMPTY_WORD); SPAN_COLS]);
@@ -1324,6 +1244,84 @@ mod lane2_tests {
         let f = lanes(&mut edge_fifo(true), &acq, &win, [y; 2], true, &mut al);
         let g = lanes(&mut edge_fifo(true), &acq, &win, [y; 2], true, &mut Align::default());
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
+    }
+
+    /// An INTERP window of `acq` with the Math op `op` on a lane at position `pos`: the window, the Math, the pops of
+    /// its read (the lead included) and the lead.
+    fn interp_math(op: scope_core::chan_math::Op, pos: i32) -> (Acq, Window, scope_core::chan_math::Math, u16, u16) {
+        use scope_core::chan_math::{display_read, Lane, Math};
+        let acq = Acq { tb: 0, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let win = Window::of(&acq);
+        assert!(win.interp_source().is_some(), "tb 0 is INTERP");
+        let lane = Lane { pos, vdiv_uv: 1_000_000 };
+        let math = Math::new(op, lane, lane);
+        let (read, lead) = display_read(&math, &win, &acq);
+        (acq, win, math, read.win_len, lead)
+    }
+
+    /// Math on an INTERP window aligns on the trigger lane: with two sines of different phase and the trigger on CH1,
+    /// then on CH2, the CH1 and CH2 lanes of `display_math_at` equal those of `display_lanes` with the same alignment
+    /// (a Math read that took the wrong lane draws a trace that jitters with the trigger channel).
+    #[test]
+    fn math_interp_lanes_align_on_the_trigger_lane() {
+        use scope_core::chan_math::Op;
+        let (acq, win, math, count, lead) = interp_math(Op::Add, 0);
+        assert_eq!(lead, 0, "Add has no filter lead");
+        let ti = trig_align::trig_index(&win, &acq) as f64;
+        // CH1 crosses zero 0.37 sample before the trigger sample, CH2 0.81 sample before it
+        let fifo2 = || fifo(false, move |ch, k| {
+            let early = if ch == 0 { 0.37 } else { 0.81 };
+            (60.0 * (2.0 * core::f64::consts::PI * (k as f64 - (ti - early)) / 12.5).sin()).round() as i32
+        });
+        let y = ChanY::default();
+        let edge = trig_align::Edge { level: 0, falling: false };
+        let mut skips = [None; 2];
+        for lane in [0u8, 1] {
+            let mut al = Align { edge: Some(edge), lane, skip: None };
+            let want = lanes(&mut fifo2(), &acq, &win, [y; 2], true, &mut al);
+            skips[lane as usize] = al.skip;
+            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+            let mut am = Align { edge: Some(edge), lane, skip: None };
+            display_math_at(&mut fifo2(), &mut out, (y, &mut l2), y, math, true, &win, &acq, Partial::Whole, count, &mut am).unwrap();
+            assert_eq!(am.skip, al.skip, "trigger lane {lane}: the same skip");
+            assert_eq!(out, want, "trigger lane {lane}: lanes of the Math read = the lanes of the plain read");
+        }
+        assert!(skips[0].is_some() && skips[1].is_some() && skips[0] != skips[1], "the lanes' skips differ: {skips:?}");
+    }
+
+    /// The low-pass Math trace of a constant source code 40 at position 20 is the ground-referenced 40 - 20 = 20 in
+    /// every drawn column (the filter runs on codes above the position and the drawn code is taken back to it).
+    #[test]
+    fn lpf_interp_trace_is_referenced_to_the_source_position() {
+        use scope_core::chan_math::Op;
+        for op in [Op::Lpf1, Op::Lpf2] {
+            let (acq, win, math, count, _) = interp_math(op, 20);
+            let mut bus = fifo(false, |_, _| 40);
+            let y = ChanY::default();
+            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+            display_math_at(&mut bus, &mut out, (y, &mut l2), y, math, false, &win, &acq, Partial::Whole, count, &mut Align::default()).unwrap();
+            let drawn = l2.iter().filter(|s| !s.is_empty()).count();
+            assert!(drawn >= SPAN_COLS - 2, "{op:?}: {drawn} columns drawn");
+            assert!(l2.iter().filter(|s| !s.is_empty()).all(|s| (s.top, s.bottom) == (20, 20)), "{op:?}: {l2:?}");
+        }
+    }
+
+    /// A cut record whose first written sample lies inside the filter's lead: the lead's unwritten samples are popped
+    /// and not filtered, the read pops exactly `count` words, and the constant trace is as without the cut.
+    #[test]
+    fn lpf_interp_cut_record_inside_the_lead_pops_the_count() {
+        use scope_core::chan_math::Op;
+        let (acq, win, math, count, lead) = interp_math(Op::Lpf1, 20);
+        assert!(lead >= 8, "lead {lead}");
+        let start = crate::window::take_window(&win).win_start - lead as i32;
+        let part = Partial::Cut { lo: start + lead as i32 / 2, hi: acq.depth.samples() as i32, triggered: true };
+        let mut bus = fifo(false, |_, _| 40);
+        let y = ChanY::default();
+        let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+        display_math_at(&mut bus, &mut out, (y, &mut l2), y, math, false, &win, &acq, part, count, &mut Align::default()).unwrap();
+        assert_eq!(bus.pops, count as usize);
+        assert!(l2.iter().filter(|s| !s.is_empty()).count() >= SPAN_COLS - 2);
+        assert!(l2.iter().filter(|s| !s.is_empty()).all(|s| (s.top, s.bottom) == (20, 20)), "{l2:?}");
     }
 
     /// Sub-sample trigger alignment end to end: every INTERP setting of the setting matrix (timebase x depth x

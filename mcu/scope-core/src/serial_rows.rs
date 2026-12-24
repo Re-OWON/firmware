@@ -782,8 +782,11 @@ mod tests {
             }
         }
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/trigger_serial.txt");
-        if std::fs::read_to_string(path).ok().as_deref() != Some(out.as_str()) {
+        if std::env::var_os("TRIGGER_SERIAL_WRITE").is_some() {
             std::fs::write(path, &out).expect("testdata/trigger_serial.txt");
+        } else {
+            let tracked = std::fs::read_to_string(path).unwrap_or_default();
+            assert!(tracked == out, "testdata/trigger_serial.txt differs from the computed vectors: TRIGGER_SERIAL_WRITE=1 rewrites");
         }
     }
 }

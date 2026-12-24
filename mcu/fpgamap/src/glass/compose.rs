@@ -235,7 +235,7 @@ mod tests {
     }
 
     /// The picture of the uploaded trace (the span port model's shown buffers after
-    /// spans::upload + a frame, crate::span_port) == the picture of the own spans, two lanes, every screen pixel;
+    /// FrameUpload::pass + a frame, crate::span_port) == the picture of the own spans, two lanes, every screen pixel;
     /// plot columns 0, 150 and 299 drawn in both lanes.
     #[test]
     fn uploaded_trace_composes_as_the_own_spans() {
@@ -247,11 +247,14 @@ mod tests {
         }
         own[1][77] = EMPTY;
         let mut port = SpanPort::bus();
-        let mut mirror = [[EMPTY; SPAN_COLS]; 2];
-        assert!(crate::spans::upload(&mut port, &own, [true, true], &mut mirror));
+        let mut up = crate::spans::FrameUpload::new();
+        up.start();
+        *up.cur_mut() = own;
+        up.finished(true);
+        assert!(up.pass(&mut port, true).uploaded);
         port.frame();
         let shown = port.front_spans();
-        assert_eq!(shown, mirror, "the upload mirror = the shown spans");
+        assert_eq!(&shown, up.shown(), "the upload's shown frame = the port's shown spans");
         let uploaded = Layers { spans: &shown, refs: NO_REFS, lane2: None };
         let direct = Layers { spans: &own, refs: NO_REFS, lane2: None };
         for y in 0..240 {
