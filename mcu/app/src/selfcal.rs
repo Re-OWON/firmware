@@ -4,6 +4,7 @@
 //! (`Ports::cal_master`, `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
 //! pass/selfcal.rs.
 use crate::command::{App, Command, Ports, Start};
+use crate::timers::reached;
 use fpgamap::gen::Gen;
 use fpgamap::gen_settings::Kind;
 use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
@@ -311,7 +312,7 @@ impl App {
     /// restart still shows the old level).
     pub fn selfcal_measured(&mut self, ms: u32) {
         let meas = &self.meas_last;
-        let settled = |due_ms: u32| ms.wrapping_sub(due_ms) < 0x8000_0000;
+        let settled = |due_ms: u32| reached(ms, due_ms);
         match &mut self.selfcal {
             SelfCalState::Run(r) if settled(r.due_ms) => {
                 r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::of(&u))));

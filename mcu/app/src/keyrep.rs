@@ -8,6 +8,7 @@
 //! Only the four arrows repeat (never F-keys: their 400 ms confirm, or the other one-shot keys).
 //! `step_mult(repeat)` is the held-key acceleration of the consumers (cursor lines, ...).
 
+use crate::timers::reached;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use ui::menu::Key;
 
@@ -96,8 +97,7 @@ impl Repeater {
                 Some(Press { key: k, repeat: 0 })
             }
             State::Down { key, next_ms, repeat } if key == k => {
-                // due = now at or past next_ms (wrapping ms counter)
-                if !is_arrow(k) || now_ms.wrapping_sub(next_ms) >= 0x8000_0000 {
+                if !is_arrow(k) || !reached(now_ms, next_ms) {
                     return None;
                 }
                 let repeat = repeat.saturating_add(1);
@@ -159,8 +159,7 @@ impl ConsoleHold {
         if k == 0 {
             return scanned;
         }
-        // expired = now at or past until (wrapping ms counter)
-        if now_ms.wrapping_sub(self.until_ms.load(Ordering::Relaxed)) < 0x8000_0000 {
+        if reached(now_ms, self.until_ms.load(Ordering::Relaxed)) {
             self.key.store(0, Ordering::Relaxed);
             Held::Idle
         } else {

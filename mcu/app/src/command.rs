@@ -9,6 +9,7 @@
 use crate::acquisition::{AUTOSET_UPDATES, AutosetRun};
 use crate::controls::{self, Means, RemoteEvent, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
+use crate::timers::reached;
 use fpgamap::gen::Gen;
 use fpgamap::gen_settings::GenSettings;
 use fpgamap::measure::Update;
@@ -138,8 +139,8 @@ pub enum Start {
 /// the autoset run, the Trigger Center wait, the screen mode, the DMM link request and the generator screen state. The
 /// fw keeps one value in its owners; the engine ports (`Ports`) are passed per call.
 ///
-/// The fields are private to this crate; the fw reads them through the getters and changes them only
-/// through `apply` / `start` / `autoset_step` and the named setters below (compiler-enforced one command path).
+/// The fields are private to this crate: the fw reads them through the getters and changes them
+/// through `apply` / `start` / `autoset_step` and the named setters below.
 pub struct App {
     /// The user's saved choices (menu option values, measures, decode): the one stored truth of the Setup's
     /// menu-derived fields (`fpgamap::user::put_choices` derives them).
@@ -361,9 +362,12 @@ impl App {
     pub fn centre_clear(&mut self) {
         self.centre.pending = false;
     }
-    /// A measure result of channel `ch` (fw readout; None = channel off / no take).
+    /// A measure result of channel `ch` = 0 or 1 (fw readout; None = channel off / no take).
     pub fn set_meas(&mut self, ch: usize, m: Option<Update>) {
-        self.meas_last[ch & 1] = m;
+        debug_assert!(ch < self.meas_last.len(), "no channel {ch}");
+        if let Some(last) = self.meas_last.get_mut(ch) {
+            *last = m;
+        }
     }
     /// The last measure results go (loop hold begins).
     pub fn clear_meas(&mut self) {
@@ -553,7 +557,7 @@ impl App {
             self.autoset = None;
             return false;
         };
-        if ms.wrapping_sub(r.due_ms) >= 0x8000_0000 || r.updates < AUTOSET_UPDATES {
+        if !reached(ms, r.due_ms) || r.updates < AUTOSET_UPDATES {
             return false;
         }
         let meas_last = &self.meas_last;
