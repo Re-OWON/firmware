@@ -13,7 +13,6 @@ use fpgamap::image::{Reloaded, Target};
 #[cfg(not(test))]
 // Cold (reload only): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn reload(
     fpga: &mut impl fpgamap::Bus,
     gpiob: &PortB,

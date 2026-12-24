@@ -81,7 +81,6 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
 /// waits for a file save, and while slot A is being written: its image is not complete then.
 // Cold (2 polls per second): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn lock_poll(
     hw: &mut Hw,
     acq: &mut AcqState,

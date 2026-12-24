@@ -8,7 +8,6 @@ use fpgamap::Bus as _;
 
 /// Console lines of the bus probes: FPGA image state, DMA paths, register read / write.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 #[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // usb: only DMA? (debug-deep) lends the sector buffer
 pub(super) fn console_probe(
     out: &mut Line,
@@ -67,7 +66,6 @@ pub(super) fn console_probe(
 /// `DMA?`: 64 DMA reads of the design-up register against the CPU reads, with the sector buffer lent by the drive.
 #[cfg(feature = "debug-deep")]
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState) {
     // 64 DMA reads of the design-up register 0x49 between two
     // canary words (overrun); fixed source/destination proven RAM to RAM (the FPGA ignores the
@@ -144,7 +142,6 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
 /// expected = each register's first read; reply `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>
 /// [first <i> <got>]` (i = read index of the first wrong read).
 // Cold (test path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn bus_read_test(
     out: &mut Line,
     clock: crate::clock::Clock,
@@ -180,7 +177,6 @@ pub(crate) fn bus_read_test(
 
 /// FPGA? / RELOAD image values (BUNDLE map_rev and build are read on the v3 image id only: 0 / none on any other);
 /// the text is `console::reply::screen::image_tokens` (the host decoder `_image`).
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn image_loaded(
     l: &fpgamap::image::Loaded,
 ) -> console::reply::screen::ImageLoaded<'static> {

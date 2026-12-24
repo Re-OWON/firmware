@@ -7,7 +7,6 @@ use console::{Line, SelfcalCmd, lit, reply_lit};
 
 /// Console lines of self-cal and the capture phase.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_selfcal(
     out: &mut Line,
     cmd: SelfcalCmd,
@@ -66,7 +65,6 @@ pub(super) fn console_selfcal(
 
 /// `SCAL CLEAR`: back to the factory master.
 #[cfg(feature = "debug-deep")]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn selfcal_clear(
     out: &mut Line,
     hw: &mut Hw,
@@ -88,7 +86,6 @@ fn selfcal_clear(
 }
 
 /// `SCAL?` without a cell: the run or the last run, its end and steps.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
     use console::reply::selfcal::{End, EndMeas, Pos, Step, query};
     let pos = |m: &fpgamap::selfcal::SelfCal| {
@@ -144,7 +141,6 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
 }
 
 /// `SCAL HALF? <ch> <range>` sweep: the answer of the half sweep.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
     use app::selfcal::{SweepAnswer, SweepEvent};
     let in_force = acq.acquire.correction();
@@ -173,7 +169,6 @@ fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
 }
 
 /// `SCAL GAIN`: the half-gain run and its stored result.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn half_gain_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -224,7 +219,6 @@ fn half_gain_reply(
 }
 
 /// `SCAL TRIM`: the half-trim run and its stored result.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn half_trim_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -255,7 +249,6 @@ fn half_trim_reply(
 
 /// `SCAL HALF? <ch> <range>` probe: the answer of the half probe.
 #[cfg(feature = "debug-deep")]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn half_probe_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
     use app::selfcal::HalfAnswer;
     let in_force = acq.acquire.correction();
@@ -275,7 +268,6 @@ fn half_probe_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
 }
 
 /// `PHASE SCAN`: a rescan of the phase after the gate, then the restart.
-#[cfg_attr(target_os = "none", optimize(size))]
 fn phase_scan_reply(
     out: &mut Line,
     hw: &mut Hw,
@@ -310,7 +302,6 @@ fn phase_scan_reply(
 /// `SCAL TRIM` result `trim` of channel `ch`: stored into the settings (`Saved::set_half_trim`), the stored correction in force
 /// at once as after `SCAL GAIN`; returns (trim, the one in force before, stored, has a settings store). Out of line: main's frame.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn store_trim(
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -337,7 +328,6 @@ fn store_trim(
 /// stored-phase check of this configuration; the bracket = the last scan's or check's trace: budget = the scan's total
 /// or the check's settle + judge budget ran out, centrebudget = the check's centring budget ran out) or `PHASE none`
 /// before the first one.
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
     use console::reply::selfcal::{Phase, PhaseTrace, phase};
     let Some((p, how)) = ac.engine.phase().state() else {
@@ -385,7 +375,6 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
 
 /// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =
 /// glitches; negative samples of 512 per lane).
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
     let count = ac.engine.phase().log_count();
     let first = count.saturating_sub(acquire::PHASE_LOG_LEN as u32) + 12 * u32::from(page);
@@ -398,7 +387,6 @@ pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
 /// Console `SCAL? <1|2> <LO|HI|BW|AD|MI>`: one cell of one channel over the 16 ranges, from `running` (a Self-cal run's
 /// model) or else the correction applied (stored, or a SCAL SET override). Cold (console only): placed by the memory.x cold block.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn selfcal_end_reply(
     out: &mut Line,
     running: Option<&fpgamap::selfcal::Correction>,
@@ -420,7 +408,6 @@ pub(crate) fn selfcal_end_reply(
 /// the reply (or ERR). Own frame (the master record copy; stack-frame budget check); cold (console
 /// only): own section, out of the fast-flash hot text.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn selfcal_set_cell(
     out: &mut Line,
     cell: fpgamap::selfcal::Cell,

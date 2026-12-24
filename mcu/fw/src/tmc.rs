@@ -50,7 +50,6 @@ fn held_or_ended(run: Option<Run>) -> Option<bool> {
 struct ResponseOut<'s, 'a>(&'s mut Sink<'a>);
 
 impl Output for ResponseOut<'_, '_> {
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Full> {
         self.0.write(bytes).map_err(|()| Full)
     }

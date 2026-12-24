@@ -6,7 +6,6 @@ use console::ScpiCmd;
 
 /// Console lines of a console SCPI line (one engine with USBTMC: scpi_sync, execute, scpi_after).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_scpi(
     cmd: ScpiCmd,
     hw: &mut Hw,

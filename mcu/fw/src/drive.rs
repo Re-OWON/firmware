@@ -129,7 +129,6 @@ pub fn table_guard_session(
 /// The guard is looked up and armed again before the next command of the PC. A refusal latch stays set (it ends with the
 /// PC's session: ALLOW or Suspend), the new guard takes effect after it.
 #[inline(never)] // cold; the drive walk must not lie on the caller's frame
-#[cfg_attr(target_os = "none", optimize(size))]
 pub fn restore_table(
     flash: Option<&SpiFlash>,
     port: &PortA,
@@ -190,7 +189,6 @@ impl fat::Disk for Drive<'_, '_> {
 /// opened and before USB starts, with the later MSC block. No drive, no volume or a flash error: the file opens
 /// after it meet the same and report it.
 #[inline(never)] // its frame is gone before main's deep calls
-#[cfg_attr(target_os = "none", optimize(size))] // boot only = cold, size
 pub(crate) fn recover(
     flash: Option<&SpiFlash>,
     port: &PortA,

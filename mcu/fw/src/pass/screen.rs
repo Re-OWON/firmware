@@ -148,7 +148,6 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
 /// (shot_io: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file; None = the request was refused
 /// (a save runs or the read-out claim is refused: the recorder stays as it is, the caller says "Busy").
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn screenshot_flash(
     g: &mut Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
@@ -327,7 +326,6 @@ pub(crate) fn sweep_step(
 
 /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold; ui::sweep::Sweep::finish: a
 /// push error ends the call, the main loop retries on its next pass).
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn sweep_finish(
     sweep: &mut Sweep,
     redraw: &mut ui::sweep::Redraw,

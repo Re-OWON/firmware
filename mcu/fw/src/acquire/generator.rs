@@ -102,7 +102,6 @@ impl Acquire {
 
     /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values
     /// incl. the GENZ trim). Err = not this map's image or no usable master record.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set_gen(
         &mut self,
         fpga: &mut impl fpgamap::Bus,

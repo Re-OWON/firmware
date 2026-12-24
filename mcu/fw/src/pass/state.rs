@@ -320,7 +320,6 @@ impl FileState {
     ///   screenshot still needs many passes of FPGA read-out, a removal a few sector writes;
     /// - a pending settings change: written.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // cold
     pub(crate) fn flush_now(&mut self, drive: &mut crate::drive::Drive) {
         drive.abort();
         self.log.finish(drive, 0);
@@ -561,14 +560,12 @@ impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, B> {
 impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     /// The one caller of the engine's start is App::start_shown (app/src/acquisition.rs).
     type Outcome = acquire::Outcome;
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     fn start(&mut self, setup: &fpgamap::start::Setup) -> acquire::Outcome {
         self.ac.start(&mut *self.bus, setup)
     }
     fn started(outcome: &acquire::Outcome) -> bool {
         matches!(outcome, acquire::Outcome::Started)
     }
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     fn pan(
         &mut self,
         shown: &fpgamap::start::Setup,

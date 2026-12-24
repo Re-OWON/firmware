@@ -22,7 +22,6 @@ impl crate::task::Task for SelfCalState {
 
 /// Any key (panel or console KEY) cancels a running Self-cal; the key is consumed, the stored correction stays
 /// and the user's acquisition restarts. Returns whether a run was cancelled.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn key_cancels_selfcal(
     acq: &mut AcqState,
     ui: &mut UiState,
@@ -41,7 +40,6 @@ pub(crate) fn key_cancels_selfcal(
 
 /// A console / recall restart ends a running Self-cal: the stored correction back in RAM
 /// before the caller's restart, note Cancel. No run = no change.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn selfcal_cancel(
     bus: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
@@ -55,7 +53,6 @@ pub(crate) fn selfcal_cancel(
 }
 
 /// After a run: the stored correction in force, the user's acquisition back, the note on the menu item.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn selfcal_end(
     ui: &mut UiState,
     end: SelfCalNote,
@@ -71,7 +68,6 @@ pub(crate) fn selfcal_end(
 /// Boot, once: the note "Self-cal needed" when the stored correction was measured on another FPGA build or fw arithmetic
 /// (`settings::selfcal_check`; it stays in force). No note without this fw's image (its own panel shows).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Saved, ms: u32) {
     let (true, Some(build)) = (ui.image.is_match(), ui.image.build) else {
         return;
@@ -91,7 +87,6 @@ pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Sa
 /// damaged (`Cal::parse_master` refuses it): every start answers `Outcome::NoCal` then. Last of `boot_notes`, so
 /// the error replaces a "Self-cal needed" hint and a settings note.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
     if acq.acquire.master().is_none() {
         note_show(&mut ui.note, |n| n.cal_refused(ms));
@@ -100,7 +95,6 @@ pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
 
 /// SYSTEM/TABLE.BIN as the boot or a restore left it: the System menu offers Restore while it differs or is missing.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // boot and one menu action = cold
 pub(crate) fn table_state_set(acq: &mut AcqState, state: settings::table::State) {
     acq.app.set_table_restore(matches!(
         state,
@@ -112,7 +106,6 @@ pub(crate) fn table_state_set(acq: &mut AcqState, state: settings::table::State)
 /// Self-cal needed (a hint), then TABLE.BIN differs / missing (a hint), then the settings note, then the calibration
 /// record note (no trace at all); so every red note replaces the TABLE.BIN note.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn boot_notes(
     ui: &mut UiState,
     acq: &mut AcqState,

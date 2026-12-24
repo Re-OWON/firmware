@@ -175,7 +175,6 @@ fn tasks_steps(
 /// for its configuration key (image id + build + image kind; debounced save; written only when
 /// changed).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn tasks_store_phase(
     acq: &mut AcqState,
     files: &mut FileState,

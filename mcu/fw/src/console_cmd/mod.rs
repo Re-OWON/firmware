@@ -80,7 +80,6 @@ fn frame_hold_serve(
 /// Feeds the CDC bytes of this pass to the console (up to a suspended SCPI line of its own) and runs each finished line:
 /// one match over the command domain (`Action`), one handler per domain; a reply line goes to the CDC queue.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn console_dispatch(
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -160,7 +159,6 @@ pub(crate) fn console_dispatch(
 }
 
 /// The `STAT?` line, from the drive and settings counters.
-#[cfg_attr(target_os = "none", optimize(size))]
 #[inline(never)]
 fn stat_line(out: &mut Line, hw: &Hw, disk: &crate::msc::Disk, files: &FileState) {
     use console::reply::device::{SpiState, Stat, stat};
@@ -204,7 +202,6 @@ pub(crate) use filereply::FileReply;
 /// `push_save_line`'s frame, never in a pass frame of the main loop (the main frame gate of the
 /// stack-frame budget check).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
     out.say(filereply::file_reply(r));
 }
@@ -212,7 +209,6 @@ pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
 /// The SAVE line of a finished / refused file save onto the CDC queue (fw pass::files): its Line lives in this cold
 /// frame, not in files_body's.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn push_save_line(tx: &mut console::TxQueue, o: &files::Outcome) {
     let mut out = Line::new();
     file_reply(&mut out, FileReply::Save(o));

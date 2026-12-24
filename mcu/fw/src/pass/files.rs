@@ -65,7 +65,6 @@ fn setting_put_end(ui: &mut UiState, files: &mut FileState, ms: u32) {
 /// The cold body of `pass_files` (the placement rule: mcu/fw/memory.x header). Same work as the pass before the split,
 /// less the settings note and the two per-pass tails that stay in the hot part.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if w.files.power_off_ms.is_some_and(|at| ms.wrapping_sub(at) < POWER_OFF_MS) {
         return; // the power goes: a file opened now would stay unfinished
@@ -156,7 +155,6 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 /// The Hold = Mask band in REF slot R4: uploaded once when Mask has a band (the first frame after entry),
 /// taken back when Mask is off (R4's previous shown state returns; NREF.BIN is only read).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold: only from files_body
 fn mask_band_step(
     hold: &fpgamap::hold::Hold,
     ref_io: &mut crate::ref_io::RefIo,
@@ -185,7 +183,6 @@ fn mask_band_step(
 /// `arb_finish` refuses (no calibration record, an image without the generator) ends the render and the output stays
 /// off with the note (`render_failed`).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn render_step(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
@@ -223,7 +220,6 @@ fn render_failed(
 /// built (the only per-interval work) and queued, the writer steps (a sector write only when its flush policy says so),
 /// the end shows its word (menu item box in scope mode, the DMM note line in DMM mode).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::logger::{Source, dmm_row, scope_row};
     let Work { acq, ui, usb, files, .. } = w;
@@ -270,7 +266,6 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 /// the note "No file" and the selection goes back (`arb_revert`: the previous shape keeps playing; re-rendered when a
 /// load was aborted for it or when the table never got it: `Take::stale`, two Type changes before one pass).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::{FileResult, arb::Start};
     let Work { acq, ui, usb, files, .. } = w;
@@ -326,7 +321,6 @@ fn arb_revert(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, replay: bool) {
 /// handling here: the fresh configuration has the generator off (`Start::ImageLoaded` = `Command::GenOff` = `set_gen(None)`),
 /// which ends the render at the next pass before it writes another table word; the next `GEN` line renders the table anew.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold: console RELOAD only
 pub(crate) fn arb_reload_end(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
@@ -347,7 +341,6 @@ pub(crate) fn arb_reload_end(
 /// output is off until the load ends (`arb_step`); Busy = a load already runs; Missing = no such file (or no drive /
 /// not this map's image): nothing happens, no note (the caller shows "No file").
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn arb_start(io: Io<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) -> files::arb::Start {
     if files.arb.active() {
         return files::arb::Start::Busy;
@@ -365,7 +358,6 @@ fn arb_start(io: Io<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) ->
 /// settings (the output state before the selection is kept: off stays off); every failure ("Bad file",
 /// "Busy", no master record) = the selection goes back (`arb_revert`: the previous shape with its output state again) and
 /// the note (as the file saves: `file_result_note`).
-#[cfg_attr(target_os = "none", optimize(size))] // flash-600: cold, slow zone
 #[inline(never)]
 fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::{FileResult, arb::ArbPass};
