@@ -66,7 +66,8 @@ pub struct TableGuard {
 impl TableGuard {
     /// Looks the file up. A guard is stale once the app itself creates the file or formats the
     /// drive. None = nothing is protected: no volume, no file of `TABLE_BYTES`, its entry not in
-    /// the first cluster of `SYSTEM`, or no chain for `SYSTEM` (the PC must repair the directory).
+    /// the first cluster of `SYSTEM`. A FAT that marks `SYSTEM` free is no reason: the PC takes the
+    /// cluster for a new file then, and `check` refuses the bytes of that file.
     #[inline(never)] // its buffers must not lie on the caller's stack
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn find<D: Disk>(disk: &mut D) -> Option<TableGuard> {
@@ -75,7 +76,7 @@ impl TableGuard {
         let file = volume.lookup(disk, "SYSTEM/TABLE.BIN").ok()??;
         let first = file.at.wrapping_sub(volume.cluster_addr(dir.cluster)) < volume.cluster_bytes();
         let whole = file.size == TABLE_BYTES && file.cluster >= 2;
-        if !first || !whole || volume.fat_next(disk, dir.cluster).ok()? < 2 {
+        if !first || !whole {
             return None;
         }
         Some(TableGuard {
