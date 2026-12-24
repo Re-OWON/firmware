@@ -69,7 +69,7 @@ pub enum Note {
 pub struct Session {
     link: Link,
     /// Last decoded frame (drives the plans: the chip's own function / input).
-    pub last: Option<Reading>,
+    last: Option<Reading>,
     /// Local display hold: the shown reading stays `shown` while set.
     hold: bool,
     shown: Option<Reading>,

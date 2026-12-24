@@ -810,7 +810,7 @@ fn dmm_auto_rel_hold_keys_and_the_held_reading() {
     b.run(":DMM:REL ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
     b.run(":DMM:HOLD ON");
-    b.i.dmm.last = Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false));
+    b.i.dmm.set_last(Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false)));
     assert_eq!(b.run(":DMM:HOLD?;:DMM:MEAS?"), "ON;1.2340e+00", "held = the frozen reading");
     b.run(":DMM:HOLD OFF");
     assert_eq!(b.run(":DMM:MEAS?"), "1.2340e+01");
@@ -2506,7 +2506,8 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     b.i.dmm.drop_plan();
     b.run(":DMM:AUTo OFF");
     assert!(b.i.dmm.queued().is_none());
-    b.i.dmm.last.as_mut().unwrap().auto = false;
+    let manual = dmm::Reading { auto: false, ..b.i.dmm.last().unwrap() };
+    b.i.dmm.set_last(Some(manual));
     b.i.dmm.set_frames(b.i.dmm.frames() + 1);
     b.run(":DMM:AUTo ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], ChipKey::Auto.step());

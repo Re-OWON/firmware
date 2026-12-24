@@ -220,7 +220,7 @@ fn hold_freezes_shown_reading() {
     let other = pl(3, 2, 999, 0x10, 0x01, 0x20, 0);
     let _ = d.frame(&other);
     assert_eq!(d.shown().unwrap().count, 1234);
-    assert_eq!(d.last.unwrap().count, 999);
+    assert_eq!(d.last().unwrap().count, 999);
     // REL refused while held
     assert_eq!(key(&mut d, Key::Trigger), DmmEvent::Redraw);
     let _ = key(&mut d, Key::RunStop);
