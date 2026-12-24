@@ -1098,6 +1098,25 @@ fn arm(m: &mut Menu, fx: &mut CountingFx, t: u32) -> (Event, Option<UpgradeResul
     press_fx(m, fx, Key::F3, t + CONFIRM_MIN_MS)
 }
 
+/// UIA-70: the press after the confirm, inside `CONFIRM_MIN_MS` (a bounce or a double tap), leaves the Upgrade armed;
+/// the one after the window switches it off.
+#[test]
+fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
+    let mut m = Menu::new();
+    open_upgrade_page(&mut m, 0);
+    let mut fx = CountingFx::new(Ok(()));
+    let t = 100 + CONFIRM_MIN_MS;
+    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), Some(UpgradeResult::Armed)));
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS - 1), (Event::Ignored, None));
+    assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 0, true), "still armed, one write");
+    assert_eq!(m.upgrade(), UpgradeState::Armed);
+    // the window runs from the last key: a press after it disarms
+    assert_eq!(
+        press_fx(&mut m, &mut fx, Key::F3, t + 2 * CONFIRM_MIN_MS - 1),
+        (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
+    );
+}
+
 /// Box-lag review the Upgrade box follows the flag on the press that wrote it (no fw poll, no hand
 /// `set_inputs` between the presses). Reference pictures: a fresh menu with the state / note set by hand.
 #[test]
@@ -1193,7 +1212,7 @@ fn upgrade_presses_write_the_flag_once_or_not_at_all() {
     assert_eq!((fx.arm_calls, m.upgrade()), (1, UpgradeState::Armed));
     fx.write_error = Some(FlagError::Verify);
     assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, 4_000).1,
+        press_fx(&mut m, &mut fx, Key::F3, 4_500).1,
         Some(UpgradeResult::Failed(FlagError::Verify))
     );
     assert_eq!((fx.disarm_calls, m.note(Act::Upgrade)), (1, Some("ERR")));

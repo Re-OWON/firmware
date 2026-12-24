@@ -380,7 +380,7 @@ impl Menu {
         key: Key,
         now_ms: u32,
     ) -> KeyResult {
-        self.last_key_ms = now_ms;
+        let prev_key_ms = core::mem::replace(&mut self.last_key_ms, now_ms);
         self.note = None;
         let Some(key) = self.cell_key(u, self.channel_key(key)) else {
             return Event::Redraw.into();
@@ -409,7 +409,9 @@ impl Menu {
             return event.into();
         }
         match (key.f_slot(), key) {
-            (Some(slot), _) => self.slot_press(u, fft, (def, page), slot, now_ms).into(),
+            (Some(slot), _) => {
+                self.slot_press(u, fft, (def, page), slot, (prev_key_ms, now_ms)).into()
+            }
             (None, Key::Return) => {
                 // Manual 'otherwise press the Return key': Return on the confirm prompt only cancels it.
                 if !self.disarm() {
