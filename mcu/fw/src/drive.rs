@@ -93,7 +93,6 @@ pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &Po
 /// The guard is looked up and armed again before the next command of the PC. After a refusal it is not: every write of the PC
 /// fails until the next attach, which arms it.
 #[cfg(table_guard)]
-#[allow(dead_code)] // the confirm menu will call it; until then the host test does
 #[inline(never)] // cold; the drive walk must not lie on the caller's frame
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn restore_table(

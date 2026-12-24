@@ -389,6 +389,11 @@ impl App {
         self.settings.set_log_running(on);
     }
 
+    /// SYSTEM/TABLE.BIN differs or is missing (fw: the boot and a restore): the System menu offers Restore.
+    pub fn set_table_restore(&mut self, on: bool) {
+        self.settings.set_table_restore(on);
+    }
+
     /// The menu's Hold value (fw: a Setup change left Mask -> 0 = Normal).
     pub fn set_hold(&mut self, v: u8) {
         self.settings.set_hold(v);

@@ -425,6 +425,7 @@ mod tests {
     fn fwhost_setting_save_shows_saved_after_the_write() {
         use crate::pass::state::{store, time};
         let mut h = Harness::boot(drive_with(&[]));
+        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         let writes = h.s.files.saver.writes;
         let s = &mut h.s;
@@ -522,6 +523,7 @@ mod tests {
         assert!(!h.s.files.arb.loading() && h.line("GEN?") == shape, "load or shape changed after the reload");
 
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.line("GEN SIN 100 2000 0");
         let ms = h.ms;
         let s = &mut h.s;
@@ -683,6 +685,7 @@ mod tests {
     #[test]
     fn fwhost_lost_lock_waits_for_the_slot_a_write() {
         let mut h = Harness::boot(drive_with(&[]));
+        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.s.power.slot_a_window.erase(0, h.ms);
         set_lock_lost(&mut h, 1);
         assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
@@ -722,6 +725,7 @@ mod tests {
     fn fwhost_no_lost_lock_changes_nothing() {
         let lock_lost = fpgamap::regs::PLL_LOCK_LOST.addr();
         let mut h = Harness::boot(drive_with(&[]));
+        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         let (note, loads, _) = second(&mut h);
         assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 2));
         h.s.ui.image.id = 0x53C3;

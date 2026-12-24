@@ -193,6 +193,8 @@ SECTIONS
        one acquisition start (out of line since the copy calls it too) */
     /* SYSTEM/TABLE.BIN (settings::table: `keep` for STAT?, `seal`): console query and one menu action, never in a pass */
     *(.text.*_8settings5table*);
+    /* its menu action (System page 2 Restore): restore_table with the table rules (`defaults`, `RUNS`) and the action's body */
+    *(.rodata.*_8settings5table* .text.*5drive13restore_table* .text.*4pass4keys11restore_act*);
     *(.text.*_8settings5calib* .text.*_5files5calib* .text.*10scope_core2fe*3Cal12parse_master*);
     /* the cold bodies of the hot pass_* stubs, each runs only on its own event: keys_press_run (one accepted
        key press), tasks_store_phase (a clean phase scan to store), tasks_reboot (a due REBOOT), usb_resume_read (a message is
@@ -257,10 +259,10 @@ SECTIONS
     /* ui::cursor Cursors::key_repeat (fast-flash margin): one cursor key step per press, called only from app::command key handling */
     *(.text.*_2ui6cursor*10key_repeat*);
     /* ui::menu */
-    *(.text.*_2ui4menu*14fft_item_press* .text.*_2ui4menu*8list_key* .text.*_2ui4menu*13selfcal_panel*
+    *(.text.*_2ui4menu*14fft_item_press* .text.*_2ui4menu*8list_key* .text.*_2ui4menu*13selfcal_panel* .text.*_2ui4menu*10panel_draw*
       .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*9value_max* .text.*_2ui4menu*10field_step*);   /* fast-flash margin: Menu::key (one key press), load_values + value_max::walk (recall / boot / SCPI apply); also Menu::field_step (one value step, called from Menu::key paths only) */
     /* ui::note */
-    *(.text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*8no_drive* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
+    *(.text.*_2ui4note*13table_changed* .text.*_2ui4note*14table_restored* .text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*8no_drive* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
     /* scope_core::decode_menu */
     /* decode_menu label: hot (decode_view::draw per band) */
     /* scope_core::refwave */

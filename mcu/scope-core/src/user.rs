@@ -375,6 +375,8 @@ const HOLD_MASK: u8 = 0x7 << HOLD_SHIFT; // 3 bits (Mask = 4)
 const ON_FAIL_BIT: u8 = 1 << 7;
 /// Bit 3 = a data log runs (the Save > File page shows Stop instead of Start); runtime only.
 const LOG_BIT: u8 = 1 << 3;
+/// Bit 6 of `UserSettings::image_bits` = SYSTEM/TABLE.BIN differs or is missing (System page 2 shows Restore); runtime only.
+const TABLE_RESTORE_BIT: u8 = 1 << 6;
 
 /// What `UserSettings::take_lane1` ended.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -481,6 +483,7 @@ impl UserSettings {
             next.values[s as usize] = self.values[s as usize];
         }
         next.run_bits |= self.run_bits & (LOG_BIT | BODE_RUN_BIT);
+        next.image_bits |= self.image_bits & TABLE_RESTORE_BIT;
         *self = next;
     }
 
@@ -682,6 +685,16 @@ impl UserSettings {
 
     pub fn set_log_running(&mut self, on: bool) {
         self.run_bits = if on { self.run_bits | LOG_BIT } else { self.run_bits & !LOG_BIT };
+    }
+
+    /// SYSTEM/TABLE.BIN holds another calibration or is missing: System page 2 offers Restore; runtime only (the fw
+    /// sets it at the boot and after a restore, `*RST` keeps it).
+    pub fn table_restore(&self) -> bool {
+        self.image_bits & TABLE_RESTORE_BIT != 0
+    }
+
+    pub fn set_table_restore(&mut self, on: bool) {
+        self.image_bits = if on { self.image_bits | TABLE_RESTORE_BIT } else { self.image_bits & !TABLE_RESTORE_BIT };
     }
 
     /// HOR page 2 "On fail" while Hold = Mask: false = Count, true = Stop.

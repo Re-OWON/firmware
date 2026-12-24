@@ -280,7 +280,7 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     // event, so the boot overlay stayed up and the backlight unset until then).
     ui.redraw.request();
     hw.uptime.update(clock.now_cycles()); // the note's time counts from here
-    pass::selfcal::boot_notes(ui, acq, &files.saver, hw.uptime.ms() as u32);
+    pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms() as u32);
     pass::fpga_update::report(updated, ui, power, hw.uptime.ms() as u32);
     let diag = init_diag(&mut slots.diag, &files.saver, clock);
     State { hw, acq, ui, usb, files, power, diag, pending }

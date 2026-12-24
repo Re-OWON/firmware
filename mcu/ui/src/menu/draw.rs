@@ -272,18 +272,10 @@ pub(crate) use slow_str;
 #[inline(never)]
 fn panel_draw(f: &mut Frame, p: &PanelView) {
     let (slot, act) = (p.slot, p.act);
-    let (title, lines): (&str, [&str; 3]) = match act {
-        Act::DefaultSetting => (slow_str!("Default setting"), [slow_str!("All settings to power-up values."), slow_str!("S1-S8 are kept."), ""]),
-        Act::FactorySetting => (slow_str!("Factory setting"), [slow_str!("All settings to power-up values."), slow_str!("S1-S8 are erased."), ""]),
-        Act::SelfCal => (
-            slow_str!("Self-cal"),
-            [slow_str!("Disconnect all probes and wires from"), slow_str!("CH1 and CH2. The generator output"), slow_str!("switches off.")],
-        ),
-        Act::Upgrade => (slow_str!("Upgrade"), [slow_str!("Updates from REOWON.UPP on the drive"), slow_str!("at the next restart."), ""]),
-        _ => ("", ["", "", ""]),
-    };
-    panel_frame(f, title);
-    for (line, y) in lines.iter().zip(PANEL_LINE_Y) {
+    let text_of = panel_text(act);
+    let mut parts = text_of.split('\n');
+    panel_frame(f, parts.next().unwrap_or(""));
+    for (line, y) in parts.zip(PANEL_LINE_Y) {
         text(f, line, PANEL_TEXT_X, y, Code::WHITE);
     }
     // "F<n>: confirm   Return: cancel", the armed key named
@@ -291,6 +283,25 @@ fn panel_draw(f: &mut Frame, p: &PanelView) {
     let key = core::str::from_utf8(&key).unwrap_or("");
     text(f, key, PANEL_TEXT_X, PANEL_KEY_Y, crate::look::TEXT_DIM);
     text(f, slow_str!(": confirm   Return: cancel"), PANEL_TEXT_X + crate::draw::text_width(key), PANEL_KEY_Y, crate::look::TEXT_DIM);
+}
+
+/// The text of the confirm panel of `act`: the title and up to three lines, '\n' between (one slow-flash literal and one
+/// UTF-8 check per panel). "" = the act has no panel.
+#[inline(always)]
+pub(crate) fn panel_text(act: Act) -> &'static str {
+    match act {
+        Act::DefaultSetting => slow_str!("Default setting\nAll settings to power-up values.\nS1-S8 are kept."),
+        Act::FactorySetting => slow_str!("Factory setting\nAll settings to power-up values.\nS1-S8 are erased."),
+        Act::SelfCal => slow_str!("Self-cal\nDisconnect all probes and wires from\nCH1 and CH2. The generator output\nswitches off."),
+        Act::Upgrade => slow_str!("Upgrade\nUpdates from REOWON.UPP on the drive\nat the next restart."),
+        Act::Restore => slow_str!(
+            "Restore TABLE.BIN\nWrites the original firmware's settings\nfile with this scope's calibration.\nThis firmware does not use the file."
+        ),
+        Act::Unsafe => slow_str!(
+            "Unsafe drive\nRestarts as a USB drive for check disk\nor format on a PC. TABLE.BIN is not\nprotected there. Power key: off."
+        ),
+        _ => "",
+    }
 }
 
 /// The Self-cal run panel ("Self-cal running - any key cancels"): up while the item box holds the

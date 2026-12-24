@@ -263,14 +263,34 @@ impl Note {
         const ROWS: [(&str, &str); 4] = [
             ("Lost", "Settings lost - factory settings loaded"),
             ("Format", "Settings format changed - factory settings"),
-            ("NoDrive", "No drive"),
-            ("NoStore", "Drive not usable"),
+            ("NoDrive", "No drive - settings are not kept"),
+            // the way out: System > System > Unsafe drive lets a PC check or format the drive
+            ("NoStore", "Drive not usable: System > System > Unsafe"),
         ];
         let (tag, text) = ROWS[why as usize];
-        let tail = if (why as usize) < 2 { "" } else { " - settings are not kept" };
         // the format change is the planned reset after an update: a hint, the others failures
         let tone = if why == SettingsFallback::OtherVersion { Tone::Hint } else { Tone::Error };
-        self.put(now_ms, tone, Span::UntilKey, tag, format_args!("{text}{tail}"));
+        self.put(now_ms, tone, Span::UntilKey, tag, format_args!("{text}"));
+    }
+
+    /// Boot: SYSTEM/TABLE.BIN (the original firmware's copy of the calibration) differs from the calibration in this
+    /// scope's flash or is missing; stays until the next key. The Restore item of System page 2 writes it again.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // boot only, cold
+    pub fn table_changed(&mut self, now_ms: u32, missing: bool) {
+        let what = if missing { "missing" } else { "changed" };
+        self.put(now_ms, Tone::Hint, Span::UntilKey, "", format_args!("TABLE.BIN {what}: System 2/2 > Restore"));
+    }
+
+    /// The end of System page 2 Restore: the file now equals the calibration (white, 3 s), else red, 5 s.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // one menu action, cold
+    pub fn table_restored(&mut self, now_ms: u32, ok: bool) {
+        if ok {
+            self.put(now_ms, Tone::Info, Span::Timed, "", format_args!("TABLE.BIN restored"));
+        } else {
+            self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("TABLE.BIN not restored"));
+        }
     }
 
     // ---- Self-cal: plain words, stays until the next key ----

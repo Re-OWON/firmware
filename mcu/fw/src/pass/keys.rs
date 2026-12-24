@@ -5,7 +5,7 @@ use crate::pass::image::about_close;
 use crate::pass::modes::dmm_service;
 use crate::pass::notes::{file_result_note, note_show, shot_mark};
 use crate::pass::screen::{FrameState, screen_view, screenshot_flash, task_percent};
-use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel, selfcal_end};
+use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{AcqState, app_view, FileState, Mode, Pass, Pending, PowerState, Store, Time, UiState, UsbState};
 use crate::pass::timers::key_acts;
 use app::key_route::{KeyStep, KeyUi};
@@ -331,6 +331,8 @@ fn menu_act_run(
             pending.rescue_drive = true;
             pending.reboot_at = Some(time.clock.now_cycles());
         }
+    } else if a == ui::menu::Act::Restore {
+        restore_act(time, store, acq, ui, usb, files, ms);
     } else if matches!(a, ui::menu::Act::LogStart | ui::menu::Act::LogStop) {
         log_act(acq, ui, files, ms, a);
     } else if a == ui::menu::Act::SaveReference {
@@ -344,6 +346,26 @@ fn menu_act_run(
     setting_act(fpga, time, store, acq, ui, usb, files, ms, a);
     list_act(fpga, acq, ui, usb, files, ms, a);
     // Save -> Reference (8.x-REF): once no shadow run is in flight
+}
+
+/// System page 2 Restore (confirmed): SYSTEM/TABLE.BIN written again from this scope's calibration (`drive::restore_table`
+/// lends the drive, arms the guard again and tells the PC). The note line gives the end; a drive that is not free is
+/// the usual "Busy - retry".
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // cold, one menu action
+pub(crate) fn restore_act(time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {
+    let mut kick = time.kick();
+    match crate::drive::restore_table(store.flash, store.port_a, &mut kick, &mut usb.disk, crate::acquire::calibration()) {
+        Ok(state) => {
+            files.calib.table = state;
+            table_state_set(acq, state);
+            note_show(&mut ui.note, |n| n.table_restored(ms, state == settings::table::State::Equal));
+        }
+        Err(_) => note_show(&mut ui.note, |n| {
+            n.file_result(ms, "Busy", "");
+        }),
+    }
+    ui.redraw.request();
 }
 
 /// Save -> File (and the Shot key) of `menu_act_run`: its own frame (the screenshot FrameState /
