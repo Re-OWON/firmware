@@ -564,6 +564,20 @@ fn with_autoset() -> Unit {
 }
 
 #[test]
+fn the_mode_key_ends_a_running_autoset() {
+    let mut u = with_autoset();
+    u.key(Key::Mode);
+    assert!(u.app.autoset().is_none());
+}
+
+#[test]
+fn the_shot_key_ends_a_running_autoset() {
+    let mut u = with_autoset();
+    u.key(Key::Shot);
+    assert!(u.app.autoset().is_none());
+}
+
+#[test]
 fn restart_sequence_starts_the_user_setup_and_ends_autoset() {
     let mut u = with_autoset();
     assert!(u.app.start(Start::Restart, &mut u.engine));
