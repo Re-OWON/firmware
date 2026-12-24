@@ -7,6 +7,7 @@ use crate::update::{boot, host_brought_package, update, valid_app, Failure};
 use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
 use fat::test_support::MemDisk;
 use fat::{Volume, SECTOR};
+use settings::crash_count;
 use settings::update_file::{HeaderError, HEADER};
 use settings::upgrade_record as status;
 use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::Vec};
@@ -198,7 +199,7 @@ fn with_package(app: &[u8]) -> Drive {
 }
 
 fn start(model: &mut Model, drive: &Drive) -> bool {
-    boot(model, || Some(drive.clone()), &mut [0; SECTOR])
+    boot(model, 0, || Some(drive.clone()), &mut [0; SECTOR]).is_some()
 }
 
 /// A unit that runs `app`, written by the bootloader itself.
@@ -436,7 +437,7 @@ fn a_page_with_a_log_is_decided_by_the_log_and_the_disarm_is_one_word() {
         model.arm(true);
         log_page(&mut model, pairs + 1, false);
         assert!(!model.armed());
-        assert!(boot(&mut model, || None::<Drive>, &mut [0; SECTOR]));
+        assert!(boot(&mut model, 0, || None::<Drive>, &mut [0; SECTOR]).is_some());
         assert!(model.ops.is_empty());
     }
 }
@@ -484,7 +485,7 @@ fn an_app_whose_length_and_crc_do_not_match_is_reflashed_from_the_file_without_t
     }
     // a valid app without the flag: the drive is not even opened
     let mut model = unit(&old);
-    assert!(boot(&mut model, || -> Option<Drive> { panic!("drive opened") }, &mut [0; SECTOR]));
+    assert!(boot(&mut model, 0, || -> Option<Drive> { panic!("drive opened") }, &mut [0; SECTOR]).is_some());
 }
 
 #[test]
@@ -529,6 +530,16 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
     assert!(link.contains("RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00"));
     assert!(link.contains("_boot_stack_top = ORIGIN(RAM) + LENGTH(RAM);"), "the stack grows down from the end of RAM");
     assert_eq!(RAM_START + 0xFF00, PRESERVED);
+    // the one exception: the 8 bytes of the restart count, above the app's fault record. Only run.rs
+    // names an address up there: one read at the start, one write before the jump or the rescue
+    assert_eq!(crash_count::ADDRESS..crash_count::ADDRESS + 8, PRESERVED + 0xE8..PRESERVED + 0xF0);
+    for (name, text) in sources() {
+        let count = |what: &str| text.matches(what).count();
+        let run = usize::from(name == "run.rs");
+        assert_eq!((count("crash_count::ADDRESS"), count("RESTARTS.read_volatile()"), count("RESTARTS.write_volatile(")), (run, run, run), "{name}");
+        assert_eq!(count("PRESERVED"), usize::from(name == "layout.rs"), "{name}");
+        assert_eq!(count("0x2000_FF") + count("0x2000FF"), usize::from(name == "layout.rs"), "{name}");
+    }
     // the stub up to the Save decision: no backup-domain address
     let stub = include_str!("../../../toolchain/flash/blpatch/bl_patch.S");
     let not_held = &stub[stub.find("\nreset_hold:").unwrap()..stub.find("\nsave_held:").unwrap()];
@@ -537,6 +548,70 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
     // and nothing after it names the backup registers or their write enable
     for (name, text) in sources() {
         assert!(!text.to_lowercase().contains("bkp"), "{name}");
+    }
+}
+
+/// One start as run.rs handles the restart count (variant R): kept at the jump, 0 at the rescue.
+fn restart(model: &mut Model, drive: &Drive, words: &mut [u32; 2], by_watchdog: bool) -> bool {
+    let restarts = crash_count::at_start(*words, by_watchdog);
+    let kept = boot(model, restarts, || Some(drive.clone()), &mut [0; SECTOR]);
+    *words = crash_count::words(kept.unwrap_or(0));
+    kept.is_some()
+}
+const WATCHDOG: bool = true;
+const OTHER_RESET: bool = false;
+/// Power-on RAM.
+const JUNK: [u32; 2] = [0x9C41_07E3, 0x3B2A_F00D];
+
+#[test]
+fn three_watchdog_starts_end_in_the_rescue_and_the_next_start_tries_the_app_again() {
+    // a file on the drive that nobody armed changes nothing
+    for drive in [Drive::new(drive(&[])), with_package(&image(7000, 2))] {
+        let mut model = unit(&image(9000, 1));
+        let mut words = JUNK;
+        assert!(restart(&mut model, &drive, &mut words, OTHER_RESET));
+        let row = [(); 7].map(|()| restart(&mut model, &drive, &mut words, WATCHDOG));
+        assert_eq!(row, [true, true, false, true, true, false, true]);
+        assert!(model.ops.is_empty());
+    }
+}
+
+#[test]
+fn a_power_on_or_a_cleared_count_ends_the_row_of_watchdog_starts() {
+    let empty = Drive::new(drive(&[]));
+    let mut model = unit(&image(9000, 1));
+    for (ram, by_watchdog, count) in [
+        (JUNK, OTHER_RESET, 0),                                // power-on
+        (crash_count::words(2), OTHER_RESET, 0),               // software reset, or a debugger attached
+        (crash_count::words(0), WATCHDOG, 1),                  // cleared by the app
+        ([crash_count::words(2)[0], JUNK[1]], WATCHDOG, 1),    // damaged check value
+    ] {
+        let mut words = JUNK;
+        assert!(restart(&mut model, &empty, &mut words, WATCHDOG) && restart(&mut model, &empty, &mut words, WATCHDOG));
+        assert_eq!(words, crash_count::words(2));
+        words = ram;
+        assert!(restart(&mut model, &empty, &mut words, by_watchdog), "{ram:x?}");
+        assert_eq!(words, crash_count::words(count), "{ram:x?}");
+    }
+}
+
+#[test]
+fn an_armed_good_file_is_installed_at_the_third_watchdog_start() {
+    let (old, new) = (image(9000, 1), image(7000, 2));
+    let mut model = unit(&old);
+    model.arm(true);
+    let mut words = crash_count::words(2);
+    assert!(restart(&mut model, &with_package(&new), &mut words, WATCHDOG));
+    assert_eq!((model.app(new.len()), model.armed(), words), (&new[..], false, crash_count::words(0)));
+
+    // a file that is refused, and the package that is installed already, leave the same app: rescue
+    let mut broken = file(&new);
+    broken[3000] ^= 1;
+    for drive in [Drive::new(drive(&[("REOWON.UPP", broken)])), with_package(&old)] {
+        let mut model = unit(&old);
+        model.arm(true);
+        assert!(!restart(&mut model, &drive, &mut crash_count::words(2), WATCHDOG));
+        assert_eq!(model.app(old.len()), old);
     }
 }
 
@@ -614,7 +689,7 @@ fn flag_set_and_no_file_starts_the_app_and_keeps_the_flag() {
     let mut model = unit(&image(5000, 1));
     model.arm(true);
     assert!(start(&mut model, &Drive::new(drive(&[]))));
-    assert!(boot(&mut model, || None::<Drive>, &mut [0; SECTOR]), "drive dead");
+    assert!(boot(&mut model, 0, || None::<Drive>, &mut [0; SECTOR]).is_some(), "drive dead");
     assert!(model.armed() && model.ops.is_empty());
 }
 

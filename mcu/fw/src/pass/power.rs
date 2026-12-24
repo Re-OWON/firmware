@@ -70,6 +70,10 @@ pub(crate) fn pass_power(
     if ms.wrapping_sub(power.power_polled_ms) >= POWER_POLL_MS {
         // status slot (bars, USB plug, bolt); redraw only when what it shows changes.
         power.power_polled_ms = ms;
+        #[cfg(not(test))] // host: no preserved RAM
+        if ms >= settings::crash_count::GOOD_RUN_MS {
+            crate::fault::clear_restart_count();
+        }
         let reading = BatterySource { adc: battery, gpiob, force: power.battery_force }.reading();
         // 8.x-LOWBAT: mean over a window, latched; power drops NOTE_MS after the note (save first, key path).
         if power.low_battery.push(reading.map(|(mv, _)| mv)) == app::low_battery::Verdict::PowerOff && power.low_battery_off_at.is_none() {

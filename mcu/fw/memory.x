@@ -26,8 +26,8 @@ MEMORY
   FLASH : ORIGIN = 0x08006000, LENGTH = 0x76FF0
   /* RAM 0x20000000-0x2000FEFF = stack (bottom, MPU guard at the RAM base) + statics (top); the .stack block below. */
   RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
-  /* Survives a system reset: the own bootloader's RAM ends at 0x2000FEFF (mcu/boot/link.x, layout.rs PRESERVED). 0x2000FFF0-0x2000FFFF = SWD reset trampoline of the SWD flash script, kept free. */
-  PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xF0
+  /* Survives a system reset: the own bootloader's RAM ends at 0x2000FEFF (mcu/boot/link.x, layout.rs PRESERVED). 0x2000FFE8-0x2000FFEF = restart count shared with the bootloader (settings crash_count). 0x2000FFF0-0x2000FFFF = SWD reset trampoline of the SWD flash script, kept free. */
+  PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xE8
 }
 
 /* Stack BELOW the statics (flip-link layout): RAM = [guard | stack | .data .bss .uninit], the

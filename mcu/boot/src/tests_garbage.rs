@@ -285,7 +285,7 @@ fn update_package_mutated_and_random() {
         let before = flash.mem.clone();
         let result = if round % 3 == 0 {
             // the whole boot decision: with the flag armed or an invalid app it opens the drive and updates
-            let _ = boot(&mut flash, || Some(source), &mut buf);
+            let _ = boot(&mut flash, 0, || Some(source), &mut buf);
             None
         } else if round % 3 == 1 {
             Some(update(&mut flash, &mut ReadOnly(source), &mut buf))

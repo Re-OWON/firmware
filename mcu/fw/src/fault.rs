@@ -5,8 +5,8 @@
 //!   set by openocd's stm32f1x.cfg) -> the unit stays on and the debugger sees the crash;
 //! - a debugger was used this power cycle but is gone (DBGMCU_CR FWDGT_HOLD still set; DBGMCU is reset only by
 //!   power-on): keep reloading FWDGT -> the unit stays on until a debugger attaches;
-//! - no debugger since power-on: no reload -> FWDGT reset -> the bootloader's reset stub re-raises PA1 -> reboot; a crash
-//!   that repeats = reboot loop with the unit on, the key cannot switch it off (SWD recovery).
+//! - no debugger since power-on: no reload -> FWDGT reset -> the bootloader's reset stub re-raises PA1 -> reboot; the
+//!   third restart in a row ends in the USB rescue of the bootloader (settings crash_count).
 //! The crash is recorded in `FAULT_RECORD` (.preserved RAM 0x2000FF00, memory.x: not touched by the bootloader, survives
 //! a system reset, lost at power-off; the debugger reads it by its symbol address).
 
@@ -16,6 +16,8 @@ use app::diag::{
     frame_record, panic_calls, panic_record, plain_record, FaultStatus, FAULT_RECORD_WORDS, KIND_HARDFAULT, KIND_UNHANDLED_IRQ,
 };
 use cortex_m_rt::{exception, ExceptionFrame};
+#[cfg(not(test))]
+use settings::crash_count;
 
 const DHCSR: *const u32 = 0xE000_EDF0 as *const u32;
 const DHCSR_C_DEBUGEN: u32 = 1 << 0;
@@ -78,6 +80,13 @@ fn fault_status() -> FaultStatus {
             mmfar: read_volatile(SCB_MMFAR),
         }
     }
+}
+
+/// The app has run for `GOOD_RUN_MS`: the bootloader's count of restarts in a row starts again at 0.
+#[cfg(not(test))] // host: no preserved RAM
+pub(crate) fn clear_restart_count() {
+    // SAFETY: aligned RAM outside every linker section (memory.x), used by the bootloader and here.
+    unsafe { write_volatile(crash_count::ADDRESS as *mut [u32; 2], crash_count::words(0)) };
 }
 
 /// End of every crash path; see the module comment.

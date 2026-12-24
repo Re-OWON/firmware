@@ -14,7 +14,8 @@ package, and how a unit gets back when the app does not start. The app base is s
 | 0x0807D000-0x0807D7FF | 2 KB | status page: words 0 to 3 keep the layout of the original firmware and are never written again; words 4 to 511 are the arm / disarm log (below) |
 | 0x0807D800-0x0807FFFF | 10 KB | identity + calibration master: never erased or written |
 
-RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF00-0x2000FFEF) survives a reset.
+RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF00-0x2000FFE7) survives a reset. The one exception
+is the restart count (0x2000FFE8-0x2000FFEF, `settings` crash_count): the bootloader and the app both write it.
 
 ## What the bootloader does
 
@@ -63,7 +64,10 @@ wrong app CRC, a stack pointer or reset vector outside the RAM or the app. It ne
   or without the flag.
 - App runs, USB works: put `REOWON.UPP` on the drive, arm (System > Upgrade or console `ARM`), restart.
 - App missing or damaged: the bootloader finds that itself (update from the file, else USB rescue).
-- App valid but crashing before USB: hold System at power-on for the USB rescue, or SWD.
+- App valid but crashing at every start: the watchdog restarts it (about 20 s each); the third such restart in a row ends in
+  the USB rescue by itself (an armed update with a good file is installed first), and the restart after the rescue tries the
+  app again. The app sets the count to 0 after 30 s of running, any other reset does so too. Also: hold System at power-on, or
+  SWD. Emulator: `boot_own_emu.py`, cases `restarts:`; not proven on the unit.
 - Bootloader pages damaged: SWD only.
 - Proven on the unit: install, start of the app, update from `REOWON.UPP`, and the restart by the watchdog behind our
   bootloader (the app hangs, the watchdog resets it 20 s later, `UP?` reads `reset fwdgt`: process/VLOG.md V6030).

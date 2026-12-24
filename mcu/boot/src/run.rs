@@ -10,6 +10,8 @@ use crate::spi_flash::{SpiFlash, SECTOR_SIZE};
 use boot::update;
 use boot::Source;
 use gd32f3::gd32f303 as pac;
+#[cfg(not(feature = "swap"))]
+use settings::crash_count;
 
 #[cfg(not(feature = "swap"))]
 /// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset stub.
@@ -42,10 +44,34 @@ impl Source for Drive<'_> {
     }
 }
 
+/// The count of restarts in the RAM that survives a reset (settings crash_count).
+#[cfg(not(feature = "swap"))]
+const RESTARTS: *mut [u32; 2] = crash_count::ADDRESS as *mut [u32; 2];
+
+/// Restarts by the watchdog in a row, this start included. The watchdog's reset flag stays
+/// set when the app crashes before it clears the flags, so such a start counts as well. With a
+/// debugger attached there is no watchdog and no count.
+#[cfg(not(feature = "swap"))]
+fn restarts(rcu: &pac::RCU) -> u32 {
+    let by_watchdog = rcu.rstsck.read().fwdgtrstf().bit_is_set() && !debugger_attached();
+    // SAFETY: aligned RAM above the bootloader's own (link.x), written by nobody else meanwhile.
+    crash_count::at_start(unsafe { RESTARTS.read_volatile() }, by_watchdog)
+}
+
+#[cfg(not(feature = "swap"))]
+fn keep_restarts(count: u32) {
+    // SAFETY: as in `restarts`.
+    unsafe { RESTARTS.write_volatile(crash_count::words(count)) };
+}
+
+fn debugger_attached() -> bool {
+    // SAFETY: DHCSR is always readable.
+    unsafe { DHCSR.read_volatile() & C_DEBUGEN != 0 }
+}
+
 /// Start the watchdog, except under a debugger (as the installed stub does): a halted core must not be reset.
 fn start_watchdog(fwdgt: &pac::FWDGT) {
-    // SAFETY: DHCSR is always readable.
-    if unsafe { DHCSR.read_volatile() } & C_DEBUGEN != 0 {
+    if debugger_attached() {
         return;
     }
     // SAFETY: documented key values and field ranges.
@@ -141,7 +167,12 @@ pub extern "C" fn run() -> ! {
             flash = SpiFlash::new(p.SPI0, &p.RCU, &mut port_a, clock).ok();
             flash.as_ref().map(|flash| Drive { flash, port: &port_a })
         };
-        if update::boot(&mut chip, open, block) {
+        // without the rescue there is nothing to start instead of the app: no count
+        let restarts = if cfg!(feature = "rescue") { restarts(&p.RCU) } else { 0 };
+        if let Some(restarts) = update::boot(&mut chip, restarts, open, block) {
+            if cfg!(feature = "rescue") {
+                keep_restarts(restarts);
+            }
             crate::start::jump();
         }
     } else {
@@ -151,6 +182,12 @@ pub extern "C" fn run() -> ! {
         }
     }
 
+    // The restart after the rescue tries the app again: no count and no watchdog flag left over.
+    #[cfg(all(feature = "rescue", not(feature = "swap")))]
+    {
+        keep_restarts(0);
+        p.RCU.rstsck.modify(|_, w| w.rstfc().set_bit());
+    }
     #[cfg(feature = "rescue")]
     crate::rescue::run(chip, flash, &port_a, crate::ports::PortB::new(p.GPIOB), &p.RCU, clock, block);
     // No valid app and no usable package: wait with the power held; the power key switches off.
