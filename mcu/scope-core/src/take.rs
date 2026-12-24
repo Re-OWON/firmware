@@ -2034,37 +2034,81 @@ mod tests {
     #[test]
     fn skipped_fft_plans_measure_twice() {
         let mut plans = 0;
-        for c in every_plan().into_iter().filter(|c| c.fft.is_some()) {
-            for (name, set) in ready_setters() {
-                let (p, reads) = lane_reads_with(c, set);
-                if !p.fft_skipped() {
-                    continue;
-                }
-                assert_eq!(p.ram_lanes(), [false; 2], "{name} {c:?}");
-                for (lane, [m0, m1, _, replay]) in reads.into_iter().enumerate() {
-                    assert_eq!(replay, 0, "{name} {c:?} lane {lane}");
-                    if c.measure && c.ch_on[lane] {
-                        assert_eq!(
-                            (m0, m1),
-                            (p.measure_pops(), p.measure_pops()),
-                            "{name} {c:?} lane {lane}"
-                        );
-                    }
-                }
-                plans += 1;
+        for Row { c, name, set, skipped, .. } in
+            lane_table().into_iter().filter(|r| r.c.fft.is_some())
+        {
+            let (p, reads) = lane_reads_with(c, set);
+            if !skipped {
+                continue;
             }
+            assert_eq!(p.ram_lanes(), [false; 2], "{name} {c:?}");
+            for (lane, [m0, m1, _, replay]) in reads.into_iter().enumerate() {
+                assert_eq!(replay, 0, "{name} {c:?} lane {lane}");
+                if c.measure && c.ch_on[lane] {
+                    assert_eq!(
+                        (m0, m1),
+                        (p.measure_pops(), p.measure_pops()),
+                        "{name} {c:?} lane {lane}"
+                    );
+                }
+            }
+            plans += 1;
         }
         assert!(plans > 50, "{plans}");
     }
 
-    /// The levels lane of a walked plan replays the FFT input codes (fallback), decided from the
-    /// config, not from `fft_codes_lane`: an unskipped 8K FFT (its arena holds codes; 16K holds first-stage sums), the
-    /// arena not busy, and `lane` is the levels lane (measure on, N >= depth, window start 0).
-    fn fft_codes_expected(c: &Config, p: &Plan, lane: usize) -> bool {
-        !p.fft_skipped()
-            && c.fft.is_some_and(|f| f.size == FftSize::K8)
-            && !c.arena_busy
-            && p.levels_lane() == Some([Ch1, Ch2][lane])
+    /// One row of the lane table: a plan config walked under one `ready_setters` entry, with what
+    /// the plan must do, written from the config alone (the plan's `fft_skipped`, `levels_lane`,
+    /// `fft_codes_lane` are not asked).
+    struct Row {
+        c: Config,
+        name: &'static str,
+        set: fn(&mut Plan),
+        /// The FFT is dropped: the roll and cut setters leave 1000 valid samples, fewer than any N
+        /// (8192, 16384).
+        skipped: bool,
+        /// The lane (slot) whose levels come from the shared FFT read-0 pops: measure on, an
+        /// unskipped FFT of the lane's channel with N >= depth, the lane on, window start 0 (a
+        /// whole record).
+        levels: Option<usize>,
+        /// The lane (slot) that replays the FFT input codes (fallback): the levels lane of an 8K
+        /// FFT (its arena holds codes; 16K holds first-stage sums) with the arena not busy.
+        codes: Option<usize>,
+    }
+
+    /// Every plan of `every_plan` under every ready setter with its expected lanes.
+    fn lane_table() -> Vec<Row> {
+        let mut rows = Vec::new();
+        for c in every_plan() {
+            for (name, set) in ready_setters() {
+                let whole = name == "whole";
+                let skipped = c.fft.is_some() && !whole;
+                let levels = c
+                    .fft
+                    .filter(|f| {
+                        let n = if f.size == FftSize::K8 { 8192 } else { 16384 };
+                        whole && c.measure && n >= c.depth
+                    })
+                    .map(|f| usize::from(matches!(f.source, FftSource::Ch2)))
+                    .filter(|&lane| c.ch_on[lane]);
+                let codes = levels
+                    .filter(|_| c.fft.is_some_and(|f| f.size == FftSize::K8) && !c.arena_busy);
+                rows.push(Row { c, name, set, skipped, levels, codes });
+            }
+        }
+        rows
+    }
+
+    /// The plan after its walk agrees with the table row: skipped FFT, levels lane, codes lane.
+    #[test]
+    fn lane_table_matches_the_plan() {
+        for Row { c, name, set, skipped, levels, codes } in lane_table() {
+            let (p, _) = lane_reads_with(c, set);
+            let lane = |l: Option<usize>| l.map(|l| [Ch1, Ch2][l]);
+            assert_eq!(p.fft_skipped(), skipped, "{name} {c:?}");
+            assert_eq!(p.levels_lane(), lane(levels), "{name} {c:?}");
+            assert_eq!(p.fft_codes_lane(), lane(codes), "{name} {c:?}");
+        }
     }
 
     /// Fw-block fallback: every plan, cut / roll / whole: a lane replays only when the arena holds
@@ -2073,22 +2117,17 @@ mod tests {
     #[test]
     fn replay_only_from_codes_in_arena() {
         let (mut kept, mut fft_codes) = (0, 0);
-        for c in every_plan() {
-            for (name, set) in ready_setters() {
-                let (p, reads) = lane_reads_with(c, set);
-                for (lane, l) in reads.iter().enumerate() {
-                    let replay = l[3];
-                    let from_fft = fft_codes_expected(&c, &p, lane);
-                    assert!(
-                        replay == 0 || p.codes_in_arena() || from_fft,
-                        "{name} {c:?} lane {lane}"
-                    );
-                    if from_fft {
-                        assert_eq!(replay, p.measure_pops(), "{name} {c:?} lane {lane}");
-                    }
-                    kept += u32::from(replay > 0 && p.codes_in_arena());
-                    fft_codes += u32::from(replay > 0 && from_fft);
+        for Row { c, name, set, codes, .. } in lane_table() {
+            let (p, reads) = lane_reads_with(c, set);
+            for (lane, l) in reads.iter().enumerate() {
+                let replay = l[3];
+                let from_fft = codes == Some(lane);
+                assert!(replay == 0 || p.codes_in_arena() || from_fft, "{name} {c:?} lane {lane}");
+                if from_fft {
+                    assert_eq!(replay, p.measure_pops(), "{name} {c:?} lane {lane}");
                 }
+                kept += u32::from(replay > 0 && p.codes_in_arena());
+                fft_codes += u32::from(replay > 0 && from_fft);
             }
         }
         assert!(kept > 0 && fft_codes > 0, "{kept} {fft_codes}");
@@ -2101,17 +2140,19 @@ mod tests {
     #[test]
     fn levels_lane_times_from_fft_codes() {
         let (mut replayed, mut fifo) = (0, 0);
-        for c in every_plan().into_iter().filter(|c| c.measure) {
+        for Row { c, levels, codes, .. } in
+            lane_table().into_iter().filter(|r| r.c.measure && r.name == "whole")
+        {
             let p = Plan::new(c).unwrap();
-            let Some(levels) = p.levels_lane() else { continue };
+            let Some(levels) = levels else { continue };
             let total = p.measure_pops();
             for (lane, [m0, m1, f0, replay]) in lane_reads(c).into_iter().enumerate() {
                 if !c.ch_on[lane] {
                     continue;
                 }
-                if [Ch1, Ch2][lane] != levels {
+                if lane != levels {
                     assert_eq!((m0, m1, replay), (total, total, 0), "{c:?} other lane {lane}");
-                } else if fft_codes_expected(&c, &p, lane) {
+                } else if codes == Some(lane) {
                     assert!(f0 >= total, "{c:?} lane {lane}: FFT read 0 {f0}");
                     assert_eq!((m0, m1, replay), (0, 0, total), "{c:?} levels lane {lane}");
                     replayed += 1;
@@ -2137,69 +2178,58 @@ mod tests {
     #[test]
     fn fft_codes_replay_between_fft_pops_and_compute() {
         let (mut plans, mut waits) = (0, 0);
-        for c in every_plan().into_iter().filter(|c| c.measure) {
-            for (name, set) in ready_setters() {
-                let mut p = Plan::new(c).unwrap();
-                let mut steps = Vec::new();
-                walk_plan(&mut p, |p, _| {
-                    if p.current() == Step::WaitReady {
-                        set(p);
-                    }
-                    steps.push(p.current());
-                });
-                let Some(lane) =
-                    (0..2).find(|&l| fft_codes_expected(&c, &p, l)).map(|l| [Ch1, Ch2][l])
-                else {
-                    continue;
-                };
-                let pos = |f: &dyn Fn(&Step) -> bool| {
-                    steps
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, s)| f(s))
-                        .map(|(i, _)| i)
-                        .collect::<Vec<_>>()
-                };
-                let fft_pops =
-                    pos(&|s| matches!(s, Step::Pop { purpose: Purpose::Fft, read: 0, .. }));
-                let replays = pos(&|s| matches!(s, Step::Replay { lane: l, .. } if *l == lane));
-                let computes = pos(&|s| matches!(s, Step::Compute { .. }));
-                assert!(!fft_pops.is_empty() && !replays.is_empty(), "{name} {c:?}");
-                assert!(
-                    fft_pops.last() < replays.first(),
-                    "{name} {c:?}: replay before the FFT pops end"
-                );
-                // behind the FFT pops: only the Release when the FFT read is the run's last FIFO read (one lane on)
-                let between = &steps[fft_pops.last().unwrap() + 1..replays[0]];
-                assert!(
-                    between.is_empty() || (between == [Step::Release] && c.ch_on != [true, true]),
-                    "{name} {c:?}: {between:?}"
-                );
-                assert_eq!(
-                    replays,
-                    (replays[0]..=*replays.last().unwrap()).collect::<Vec<_>>(),
-                    "{name} {c:?}: one block"
-                );
-                let waits_after = steps[*replays.last().unwrap()..]
-                    .iter()
-                    .filter(|s| **s == Step::WaitReady)
-                    .count();
-                assert_eq!(
-                    waits_after,
-                    usize::from(c.ch_on == [true, true]),
-                    "{name} {c:?}: the other lane's measure read 1 wait"
-                );
-                waits += waits_after;
-                assert_eq!(computes.is_empty(), c.defer_compute, "{name} {c:?}");
-                if let Some(&first) = computes.first() {
-                    assert!(
-                        *replays.last().unwrap() < first,
-                        "{name} {c:?}: compute before the replay"
-                    );
-                    assert_eq!(computes.len(), FFT_COMPUTE_STEPS as usize, "{name} {c:?}");
+        for Row { c, name, set, codes, .. } in lane_table().into_iter().filter(|r| r.c.measure) {
+            let mut p = Plan::new(c).unwrap();
+            let mut steps = Vec::new();
+            walk_plan(&mut p, |p, _| {
+                if p.current() == Step::WaitReady {
+                    set(p);
                 }
-                plans += 1;
+                steps.push(p.current());
+            });
+            let Some(lane) = codes.map(|l| [Ch1, Ch2][l]) else {
+                continue;
+            };
+            let pos = |f: &dyn Fn(&Step) -> bool| {
+                steps.iter().enumerate().filter(|(_, s)| f(s)).map(|(i, _)| i).collect::<Vec<_>>()
+            };
+            let fft_pops = pos(&|s| matches!(s, Step::Pop { purpose: Purpose::Fft, read: 0, .. }));
+            let replays = pos(&|s| matches!(s, Step::Replay { lane: l, .. } if *l == lane));
+            let computes = pos(&|s| matches!(s, Step::Compute { .. }));
+            assert!(!fft_pops.is_empty() && !replays.is_empty(), "{name} {c:?}");
+            assert!(
+                fft_pops.last() < replays.first(),
+                "{name} {c:?}: replay before the FFT pops end"
+            );
+            // behind the FFT pops: only the Release when the FFT read is the run's last FIFO read
+            // (one lane on)
+            let between = &steps[fft_pops.last().unwrap() + 1..replays[0]];
+            assert!(
+                between.is_empty() || (between == [Step::Release] && c.ch_on != [true, true]),
+                "{name} {c:?}: {between:?}"
+            );
+            assert_eq!(
+                replays,
+                (replays[0]..=*replays.last().unwrap()).collect::<Vec<_>>(),
+                "{name} {c:?}: one block"
+            );
+            let waits_after =
+                steps[*replays.last().unwrap()..].iter().filter(|s| **s == Step::WaitReady).count();
+            assert_eq!(
+                waits_after,
+                usize::from(c.ch_on == [true, true]),
+                "{name} {c:?}: the other lane's measure read 1 wait"
+            );
+            waits += waits_after;
+            assert_eq!(computes.is_empty(), c.defer_compute, "{name} {c:?}");
+            if let Some(&first) = computes.first() {
+                assert!(
+                    *replays.last().unwrap() < first,
+                    "{name} {c:?}: compute before the replay"
+                );
+                assert_eq!(computes.len(), FFT_COMPUTE_STEPS as usize, "{name} {c:?}");
             }
+            plans += 1;
         }
         // depth 8192 x (CH1+CH2 source A / B, CH1 only, CH2 only) x defer off / on, whole records only (the roll / cut
         // setters leave fewer than N valid samples: FFT skipped)
@@ -2209,11 +2239,13 @@ mod tests {
     /// Fallback, every plan with measure on and an FFT or arena_busy: no RAM lane, and each
     /// measured lane gets both measure reads (read 0 = its own measure read, or for the levels lane the shared FFT read
     /// 0 pops: the same record samples); read 1 from the FIFO, except the levels lane whose arena holds the FFT input
-    /// codes (`fft_codes_expected`): there read 1 = the replay of those codes.
+    /// codes (the table's `codes` lane): there read 1 = the replay of those codes.
     #[test]
     fn fft_or_busy_plans_measure_twice() {
         let mut plans = 0;
-        for c in every_plan().into_iter().filter(|c| c.measure && (c.fft.is_some() || c.arena_busy))
+        for Row { c, levels, codes, .. } in lane_table()
+            .into_iter()
+            .filter(|r| r.name == "whole" && r.c.measure && (r.c.fft.is_some() || r.c.arena_busy))
         {
             let p = Plan::new(c).unwrap();
             assert_eq!(p.ram_lanes(), [false; 2], "{c:?}");
@@ -2222,13 +2254,10 @@ mod tests {
                 if !c.ch_on[lane] {
                     continue;
                 }
-                let read0 = if p.levels_lane() == Some([Ch1, Ch2][lane]) {
-                    (m0, f0 >= total)
-                } else {
-                    (m0, m0 == total)
-                };
+                let read0 =
+                    if levels == Some(lane) { (m0, f0 >= total) } else { (m0, m0 == total) };
                 assert!(read0.1, "{c:?} lane {lane}: read 0 {read0:?} {f0}");
-                let read1 = if fft_codes_expected(&c, &p, lane) { (0, total) } else { (total, 0) };
+                let read1 = if codes == Some(lane) { (0, total) } else { (total, 0) };
                 assert_eq!((m1, replay), read1, "{c:?} lane {lane}");
             }
             plans += 1;
@@ -2242,7 +2271,7 @@ mod tests {
     /// `levels_lane_times_from_fft_codes`).
     #[test]
     fn codes_in_arena_iff_free_without_fft() {
-        for c in every_plan() {
+        for Row { c, codes, .. } in lane_table().into_iter().filter(|r| r.name == "whole") {
             for i in 0..4u8 {
                 let owner = arena_owner(false, i & 1 != 0, i & 2 != 0);
                 if (owner != Owner::Free) != c.arena_busy {
@@ -2255,7 +2284,7 @@ mod tests {
                 let replayed: u32 = lane_reads(c)
                     .iter()
                     .enumerate()
-                    .filter(|&(lane, _)| !fft_codes_expected(&c, &p, lane))
+                    .filter(|&(lane, _)| codes != Some(lane))
                     .map(|(_, l)| l[3])
                     .sum();
                 assert!(free_no_fft || replayed == 0, "{c:?} {owner:?}");
