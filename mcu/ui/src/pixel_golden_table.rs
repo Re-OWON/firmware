@@ -83,7 +83,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("generator pulse", 0x21EAF997),
     ("generator pulse, rows scrolled", 0x8A291018),
     ("generator sine output off", 0xBFE21658),
-    ("generator sine 50 ohm, load row selected", 0x59201B5F),
+    ("generator sine 50 ohm, rows moved", 0x59201B5F),
     ("generator DC", 0xBE2105D0),
     ("generator sine sweep", 0xC43E9618),
     ("generator sine AM", 0xE08789B2),

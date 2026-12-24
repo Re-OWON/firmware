@@ -408,7 +408,7 @@ fn gen_cases() -> Vec<Case> {
     let mut c = case("sine output off", Shape::Sine, 1_000_000_000);
     c.fx.gen.on = false;
     out.push(c);
-    let mut c = case("sine 50 ohm, load row selected", Shape::Sine, 1_000_000_000);
+    let mut c = case("sine 50 ohm, rows moved", Shape::Sine, 1_000_000_000);
     c.fx.gen.set_high_z(false);
     for _ in 0..8 {
         let crate::fixture::Fixture { gen, gen_ui, .. } = &mut c.fx;
