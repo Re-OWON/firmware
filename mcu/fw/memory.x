@@ -257,7 +257,7 @@ SECTIONS
     /* scope_core::decode_menu */
     /* decode_menu label: hot (decode_view::draw per band) */
     /* scope_core::refwave */
-    *(.text.*_10scope_core7refwave*6decode* .text.*_10scope_core7refwave*8classify* .text.*_10scope_core7refwave*6encode*);
+    *(.text.*_10scope_core7refwave*8classify* .text.*_10scope_core7refwave*6encode*);
     /* ui::about */
     *(.text.*_2ui5about*4draw*);
     /* ui::fpga_image */
