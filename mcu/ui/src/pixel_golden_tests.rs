@@ -130,21 +130,57 @@ fn menu_page_cases() -> Vec<Case> {
 }
 
 fn scope_cases() -> Vec<Case> {
+    use fpgamap::acq::{AcqMode, Slope, Sweep};
+    use fpgamap::fe::Coupling;
+    use crate::note::{Note, Tone};
     let mut out = Vec::new();
     out.push(Case::new("scope default"));
     let mut c = Case::new("scope CH1 only");
-    c.menu.set(Setting::Ch2Switch, 1);
+    c.fx.shown.ch[1].on = false;
     out.push(c);
     let mut c = Case::new("scope CH2 only");
-    c.menu.set(Setting::Ch1Switch, 1);
+    c.fx.shown.ch[0].on = false;
+    out.push(c);
+    let mut c = Case::new("scope both off");
+    c.fx.shown.ch[0].on = false;
+    c.fx.shown.ch[1].on = false;
+    out.push(c);
+    let mut c = Case::new("scope AC and GND coupling");
+    c.fx.shown.ch[0].coupling = Coupling::Ac;
+    c.fx.shown.ch[1].coupling = Coupling::Gnd;
+    out.push(c);
+    let mut c = Case::new("scope 10X probe CH1, range 5");
+    c.menu.set(Setting::Ch1Probe, 2);
+    c.fx.shown.ch[0].range = 5;
     out.push(c);
     let mut c = Case::new("scope stopped");
     c.held = true;
-    c.fx.stats = fpgamap::measure::Stats::new();
-    c.edit = |v| Screen { running: false, ..v };
+    out.push(c);
+    let mut c = Case::new("scope stopped single");
+    c.held = true;
+    c.fx.shown.sweep = Sweep::Single;
+    out.push(c);
+    let mut c = Case::new("scope normal sweep, falling, source CH2");
+    c.fx.shown.sweep = Sweep::Normal;
+    c.fx.shown.slope = Slope::Falling;
+    c.fx.shown.trig_source = 1;
+    out.push(c);
+    let mut c = Case::new("scope peak detect, slow timebase");
+    c.fx.shown.mode = AcqMode::Peak;
+    c.fx.shown.tb = 24;
+    out.push(c);
+    let mut c = Case::new("scope fast timebase");
+    c.fx.shown.tb = 2;
     out.push(c);
     let mut c = Case::new("scope not triggered");
     c.edit = |v| Screen { triggered: false, ..v };
+    out.push(c);
+    let mut c = Case::new("scope no counter reading");
+    c.menu.set(Setting::Counter, 1);
+    c.edit = |v| Screen { counter_freq: None, ..v };
+    out.push(c);
+    let mut c = Case::new("scope counter");
+    c.menu.set(Setting::Counter, 1);
     out.push(c);
     for (name, kind) in [("cursor CH1 V", 1), ("cursor CH2 V", 2), ("cursor time", 3)] {
         let mut c = Case::new(format!("scope {name}"));
@@ -158,9 +194,60 @@ fn scope_cases() -> Vec<Case> {
         ..v
     };
     out.push(c);
-    let mut c = Case::new("scope XY");
-    c.menu.set(Setting::XyMode, 1);
+    let mut c = Case::new("scope FFT with cursors");
+    c.menu.set(Setting::CursorType, 3);
+    c.edit = |v| Screen {
+        fft_cfg: Some(fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() }),
+        fft_peak: Some(((1000u16, 100i16), true)),
+        ..v
+    };
     out.push(c);
+    let mut c = Case::new("scope XY");
+    c.fx.shown.xy = true;
+    out.push(c);
+    let mut c = Case::new("scope math A+B");
+    c.menu.user.set_math(1);
+    out.push(c);
+    let mut c = Case::new("scope measure all");
+    c.menu.user.set_show(3);
+    out.push(c);
+    let mut c = Case::new("scope measure stats");
+    c.menu.user.set_show(2);
+    c.menu.user.set_measures(0b11_1111);
+    out.push(c);
+    let mut c = Case::new("scope REF A");
+    c.edit = |v| {
+        let mut refs = crate::refs::RefShown::new();
+        (refs.mask, refs.info[0]) = (0b0001, Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }));
+        Screen { refs, ..v }
+    };
+    out.push(c);
+    let mut c = Case::new("scope battery low and external power");
+    c.edit = |v| Screen { power: crate::main_screen::PowerInput { battery_mv: Some(3300), external: true, low_battery_off: true }, ..v };
+    out.push(c);
+    let mut c = Case::new("scope battery full");
+    c.edit = |v| Screen { power: crate::main_screen::PowerInput { battery_mv: Some(4150), external: false, low_battery_off: false }, ..v };
+    out.push(c);
+    for (name, tone) in [("info", Tone::Info), ("hint", Tone::Hint), ("error", Tone::Error)] {
+        let mut c = Case::new(format!("scope note {name}"));
+        c.fx.note = Note::showing("Saved to slot 3", tone);
+        out.push(c);
+        let mut c = Case::new(format!("scope note {name} long, menu open"));
+        c.fx.note = Note::showing("A rather long note text that has to fit its line", tone);
+        c.menu = menu_after(&[Key::Trigger]);
+        out.push(c);
+    }
+    let mut c = Case::new("scope About panel");
+    c.overlay = Overlay::About(crate::about::About { model: "HDS307S", serial: "0123456", firmware: "t", image_id: 0x1234, v3: Some((1, 2)), on_ms: 5000 });
+    out.push(c);
+    for (name, n) in [
+        ("missing", crate::fpga_image::ImageNote { missing: true, ready: 0, id: 0, map_rev: 0, expect: fpgamap::image::EXPECTED, kind: None }),
+        ("other id", crate::fpga_image::ImageNote { missing: false, ready: 1, id: 7, map_rev: 3, expect: fpgamap::image::EXPECTED, kind: None }),
+    ] {
+        let mut c = Case::new(format!("scope image panel {name}"));
+        c.overlay = Overlay::Image(n);
+        out.push(c);
+    }
     for (i, (name, _)) in crate::screens::ALL.iter().enumerate() {
         let mut c = Case::new(format!("test screen {name}"));
         c.page = Page::Test(i);
@@ -192,6 +279,20 @@ fn the_screens_keep_their_pixels() {
         got.push((c.name.clone(), crc));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+    // A state that looks like another proves nothing for its own change: the pairs below look alike on purpose
+    // (the Info and Hint tones are both white; XY and the stop / single marks draw no overlay pixel of their own).
+    const ALIKE: [(&str, &str); 4] = [
+        ("scope note hint", "scope note info"),
+        ("scope note hint long, menu open", "scope note info long, menu open"),
+        ("scope XY", "scope default"),
+        ("scope stopped single", "scope stopped"),
+    ];
+    for (i, (a, ha)) in got.iter().enumerate() {
+        for (b, hb) in &got[i + 1..] {
+            let allowed = ALIKE.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a));
+            assert!(ha != hb || allowed, "'{a}' and '{b}' draw the same picture: the state does not show what it is named for");
+        }
+    }
     if std::env::var_os("PIXEL_GOLDEN_RENEW").is_some() {
         let mut text = String::from("//! CRC-32 of the frame bytes of each named state (`pixel_golden_tests.rs`).\n\npub(super) const GOLDEN: &[(&str, u32)] = &[\n");
         for (n, h) in &got {
