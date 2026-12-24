@@ -99,7 +99,7 @@ pub(super) fn console_loop(
         #[cfg(feature = "debug-deep")]
         LoopCmd::Ev => out.say(reply::events_rec(diag.events.record_done)),
         #[cfg(feature = "debug-deep")]
-        LoopCmd::Bands => out.say(reply::numbers("BANDS", &ui.sweep.band_us)),
+        LoopCmd::Bands => out.say(reply::numbers("BANDS", ui.sweep.band_us())),
         LoopCmd::Clear => {
             diag.loop_stat = app::diag::LoopStat::new();
             (diag.steps, diag.max_pass_sh_us) = (app::diag::StepStats::new(), 0);
