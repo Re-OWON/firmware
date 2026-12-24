@@ -300,7 +300,6 @@ allow	mcu/fw/src/console_cmd/probe.rs	-	1
 allow	mcu/fw/src/main.rs	-	2
 allow	mcu/fw/src/msc_refused_tests.rs	-	1
 allow	mcu/fw/src/pass/fpga_update.rs	-	2
-allow	mcu/fw/src/ports.rs	-	1
 allow	mcu/scope-core/src/hold.rs	-	1
 allow	mcu/testdata/record.rs	-	1
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part

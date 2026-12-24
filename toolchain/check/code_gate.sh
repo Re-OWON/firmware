@@ -6,7 +6,7 @@
 #   sizes      function over 100 lines or 7 parameters, file over 800 lines, script line over
 #              160 columns: not above its row in sizes.tsv plus the slack; Rust and Python
 #   edges      every path dependency between mcu/ crates is a row of crate_edges.tsv
-#   paths      a #[path] that leaves its crate outside test code is one of the 7 listed
+#   paths      a #[path] that leaves its crate outside test code is the one listed
 #   allow      an `allow(` attribute only in the exempt test files, not above its listed count
 #   coding     every path named in CODING.md exists (an INFO line while the file is missing)
 #   style      comment classes of mcu/, fpga/ and the exported tool scripts: no file above its

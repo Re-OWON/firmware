@@ -31,8 +31,9 @@ report() {   # report <n> <name> <violations-file>
 }
 T=$(mktemp -d); V=$T/v
 
-# 2: target-specific crates only in fw, in mcu/drivers (the chip drivers fw and boot share) and in the target-only modules of the own bootloader (main.rs compiles these for
-#    target_os = "none" only; its logic modules crc, layout, package, update stay checked)
+# 2: target-specific crates only in fw, in mcu/drivers (the chip drivers fw and boot share) and in
+#    the target-only modules of the own bootloader (main.rs compiles these for target_os = "none"
+#    only; its logic modules crc, layout, package, update stay checked)
 : > $V
 { SRC | grep -vE "^$MCU/(fw|drivers)/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*" -not -path "$MCU/drivers/*"; } | grep -vE "^$MCU/boot/(Cargo.toml|src/(chip|installer|rescue|run|start)\.rs)$" | sort | xargs grep -nE 'gd32f3|cortex_m' 2>/dev/null | sed "s|^$ROOT/||" > $V
 report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mcu/boot" $V

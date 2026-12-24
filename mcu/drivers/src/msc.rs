@@ -388,10 +388,9 @@ impl<'b> Disk<'b> {
         kick: &mut dyn FnMut(),
     ) -> CmdResult {
         // The bus left Configured (suspend) inside this command, which the transport keeps: it
-        // fails here, once. Its place is not kept, a suspended command would hold the block
-        // (`busy`) as long as the PC sleeps or the cable is out. After the resume the transport
-        // drops the rest of the data and sends the failed status. The same for a command whose
-        // block a power-off flush took (`flush_abort`, app only).
+        // fails here, once, instead of holding the block (`busy`) while the PC sleeps or the cable
+        // is out. After the resume the transport drops the rest of the data and sends the failed
+        // status; same for a command whose block a power-off flush took (`flush_abort`, app only).
         let given_up = self.replug;
         #[cfg(feature = "table-guard")]
         let given_up = given_up | (self.flushed != 0);
@@ -402,9 +401,9 @@ impl<'b> Disk<'b> {
             Some(flash) if !self.held => flash,
             _ => return self.handle_no_medium(cmd),
         };
-        // ALLOW (prevent = 0) = the host closed the disk and dropped its cache: it ends the stale
-        // mount, also when the one-shot UNIT ATTENTION fails this very command (the host does not
-        // rely on its answer).
+        // ALLOW (prevent = 0): the host closed the disk and dropped its cache, so the stale mount
+        // ends even if the one-shot UNIT ATTENTION fails this command (the host ignores the
+        // answer).
         #[cfg(feature = "table-guard")]
         if let ScsiCommand::PreventAllowRemoval { prevent } = cmd.kind {
             self.prevent_allow(prevent);
