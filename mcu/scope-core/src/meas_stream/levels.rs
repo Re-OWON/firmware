@@ -213,7 +213,7 @@ impl Levels {
             base: at(base),
             sum,
             sq,
-            tone: self.tone.and_then(|t| t.finish()),
+            tone: self.tone.and_then(|t| t.finish(sum as i32 as f32 / self.n as f32)),
         })
     }
 }

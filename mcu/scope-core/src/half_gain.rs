@@ -294,7 +294,7 @@ pub(crate) mod model {
             base: min,
             sum: sum[0] + sum[1],
             sq: 0,
-            tone: acc.finish(),
+            tone: acc.finish((sum[0] + sum[1]) as f32 / N as f32),
         };
         let u = Update { levels, timing: None, run_mean: None, stats: Default::default() };
         (sum.map(|v| v as f64 / (N / 2) as f64), u)
