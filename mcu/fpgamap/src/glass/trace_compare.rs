@@ -273,7 +273,7 @@ mod tests {
         }
         let n = (crate::glass::WIDTH * crate::glass::HEIGHT) as u32;
         assert_eq!(t.r.composed, [n - 1, 1]);
-        assert_eq!(t.r.composed_first, Some((35, 44, 0x1234, crate::glass::STOCK_PALETTE[13])));
+        assert_eq!(t.r.composed_first, Some((35, 44, 0x1234, crate::glass::DEFAULT_PALETTE[13])));
         assert_eq!(t.r.mismatched(), 0); // the grid dot is not a trace pixel
     }
 
@@ -316,7 +316,7 @@ mod tests {
             *l = Span { top: -40, bottom: -50 };
         }
         let (x, y) = (PLOT_COL0 + 10, (CENTRE_ROW + 45) as usize); // below both CH spans' bottoms (-20)
-        let p10 = crate::glass::STOCK_PALETTE[10];
+        let p10 = crate::glass::DEFAULT_PALETTE[10];
         let mut with = TraceCompare::new(&s).with_lane2(Some(&l2));
         let mut without = TraceCompare::new(&s);
         with.pixel(x, y, p10);

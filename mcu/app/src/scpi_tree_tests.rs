@@ -771,7 +771,7 @@ fn dmm_nodes() {
 
 
 /// The stock HEAD reply (V8.8.2 run in an emulator; 589 B JSON, prefix 4d020000).
-const STOCK_HEAD: &str = concat!(
+const REFERENCE_HEAD: &str = concat!(
     r#"{"TIMEBASE":{"SCALE":"1.0ms","HOFFSET":0},"SAMPLE":{"FULLSCREEN":600,"SLOWMOVE":-1,"DATALEN":600,"#,
     r#""SAMPLERATE":"250KSa/s","TYPE":"SAMPle","DEPMEM":"4K"},"CHANNEL":[{"NAME":"CH1","DISPLAY":"ON","COUPLING":"DC","#,
     r#""PROBE":"10X","SCALE":"1.00 V","OFFSET":50,"FREQUENCE":0.00000},{"NAME":"CH2","DISPLAY":"ON","COUPLING":"DC","#,
@@ -848,9 +848,9 @@ impl Bench {
 }
 
 /// HEAD TIMEBASE SCALE = the stock s/div label (TB_LABEL) for all 35 timebases: tb 0 "5.0ns", tb 16 "1.0ms"
-/// (the recorded stock reply, STOCK_HEAD), tb 34 "1000s" (not "1.0ks").
+/// (the recorded stock reply, REFERENCE_HEAD), tb 34 "1000s" (not "1.0ks").
 #[test]
-fn head_json_timebase_is_the_stock_label() {
+fn head_json_timebase_is_the_reference_label() {
     let mut b = Bench::new();
     for tb in 0..fpgamap::acq::TIMEBASES as u8 {
         b.take_changes();
@@ -871,10 +871,10 @@ fn head_json_timebase_is_the_stock_label() {
 
 /// HEAD = 4-byte LE length + JSON with the stock keys, order and value kinds; values follow the model.
 #[test]
-fn head_json_has_the_stock_shape() {
+fn head_json_has_the_reference_shape() {
     let mut b = Bench::new();
     let h = b.head();
-    assert_eq!(shape(&h), shape(STOCK_HEAD));
+    assert_eq!(shape(&h), shape(REFERENCE_HEAD));
     assert!(h.contains(r#""TIMEBASE":{"SCALE":"500us","HOFFSET":0}"#), "{h}");
     assert!(h.contains(r#""SAMPLERATE":"500KSa/s""#), "{h}");
     assert!(h.contains(r#""SCALE":"10.0 V","OFFSET":0,"FREQUENCE":0.000}"#), "{h}");
@@ -884,7 +884,7 @@ fn head_json_has_the_stock_shape() {
     b.run(":ACQuire:DEPMem 8K");
     b.no_error();
     let h = b.head();
-    assert_eq!(shape(&h), shape(STOCK_HEAD));
+    assert_eq!(shape(&h), shape(REFERENCE_HEAD));
     // HOFFSET = :HORizontal:OFFSet? (after the record clamp) x 25 px/div
     let div: f64 = b.run(":HORizontal:OFFSet?").parse().unwrap();
     assert!(div > 0.0);
