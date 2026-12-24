@@ -15,7 +15,7 @@ use fpgamap::start::Setup;
 use fpgamap::user::Probe;
 
 mod drawn;
-pub use drawn::{Drawn, FftMemo, OverlayDrawn, dirty};
+pub use drawn::{Drawn, FftMemo, dirty};
 
 /// Which screen the pass shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,13 +36,35 @@ impl Page {
     }
 }
 
-/// The panel over the scope screen's lower right (the About page takes precedence over the image-mismatch panel).
+/// The panel over the scope screen's lower right (the About page takes precedence over the
+/// image-mismatch panel). `A` = what is kept of the About page: nothing where only the choice
+/// counts (`overlay_choice`), its input for `draw`, its change key in `Drawn`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Overlay<'a> {
+pub enum Overlay<A> {
     None,
-    About(about::About<'a>),
+    About(A),
     /// Not the app's FPGA image (or none): scope functions refused, this panel says why.
     Image(fpga_image::ImageNote),
+}
+
+impl<A> Overlay<A> {
+    /// The console code: 0 none, 1 About, 2 image panel.
+    pub fn code(&self) -> u8 {
+        match self {
+            Overlay::None => 0,
+            Overlay::About(_) => 1,
+            Overlay::Image(_) => 2,
+        }
+    }
+
+    /// The same panel with `of` of the About value (called only for About).
+    pub fn map<B>(self, of: impl FnOnce(A) -> B) -> Overlay<B> {
+        match self {
+            Overlay::None => Overlay::None,
+            Overlay::About(a) => Overlay::About(of(a)),
+            Overlay::Image(n) => Overlay::Image(n),
+        }
+    }
 }
 
 /// THE page rule (fw `pass::screen::screen_view!` and the note reader `pass::notes::shown_note`): a `SCREEN n` test
@@ -103,46 +125,14 @@ pub fn counter_freq(counter: &CounterShown, running: Option<&Setup>) -> Option<u
     counter.milli_hz.filter(|_| running.is_some_and(of_source))
 }
 
-/// Which panel the overlay rule (`overlay_kind`) shows, before the About input is built (only when About shows).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OverlayKind {
-    None,
-    About,
-    Image(fpga_image::ImageNote),
-}
-
-/// THE overlay rule (fw `pass::image::pass_overlay` and the `SETUP2?` / `SETUP3?` code `pass::image::overlay_code`):
-/// the About page (key) beats the image-mismatch panel. `image` (the panel of the last image load, None = the app's
-/// image) is not asked while About is open.
-pub fn overlay_kind(
+/// THE overlay rule (fw `pass::image::pass_overlay` and the `SETUP2?` / `SETUP3?` code
+/// `pass::image::overlay_code`): the About page (key) beats the image-mismatch panel. `image` (the
+/// panel of the last image load, None = the app's image) is not asked while About is open.
+pub fn overlay_choice(
     about_open: bool,
     image: impl FnOnce() -> Option<fpga_image::ImageNote>,
-) -> OverlayKind {
-    if about_open {
-        OverlayKind::About
-    } else {
-        image().map_or(OverlayKind::None, OverlayKind::Image)
-    }
-}
-
-impl OverlayKind {
-    /// The console code: 0 none, 1 About, 2 image panel.
-    pub fn code(self) -> u8 {
-        match self {
-            OverlayKind::None => 0,
-            OverlayKind::About => 1,
-            OverlayKind::Image(_) => 2,
-        }
-    }
-
-    /// The panel `draw` shows; `about` builds the About input (called only for About).
-    pub fn overlay<'a>(self, about: impl FnOnce() -> about::About<'a>) -> Overlay<'a> {
-        match self {
-            OverlayKind::None => Overlay::None,
-            OverlayKind::About => Overlay::About(about()),
-            OverlayKind::Image(n) => Overlay::Image(n),
-        }
-    }
+) -> Overlay<()> {
+    if about_open { Overlay::About(()) } else { image().map_or(Overlay::None, Overlay::Image) }
 }
 
 /// Everything `draw` reads (the fw fills it from its owners, the host from fixed values).
@@ -182,7 +172,7 @@ pub struct Screen<'a> {
     pub ets: fpgamap::hold::EtsState,
     pub fft: FftShown,
     pub refs: refs::RefShown,
-    pub overlay: Overlay<'a>,
+    pub overlay: Overlay<about::About<'a>>,
     /// The note line, drawn last in every page.
     pub note: &'a note::Note,
     /// The held record's decoded bytes of the shown window, their window samples per plot column x 256

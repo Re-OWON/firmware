@@ -281,6 +281,7 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
     }
 
     /// Bus error test (console XE): a DMA read of a reserved address instead of the band push.
+    #[cfg(feature = "debug-cmds")]
     fn bus_fault(&mut self) -> Result<(), dma::DmaError> {
         self.dma.fault_probe()
     }

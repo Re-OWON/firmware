@@ -54,7 +54,7 @@ impl Fixture {
         page: Page,
         menu: &'a menu::Menu,
         user: &'a menu::UserSettings,
-        overlay: Overlay<'a>,
+        overlay: Overlay<crate::about::About<'a>>,
     ) -> Screen<'a> {
         Screen {
             page,

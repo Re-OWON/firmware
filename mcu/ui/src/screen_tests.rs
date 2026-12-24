@@ -44,7 +44,7 @@ fn meas_all(source: Source, milli_hz: u64) -> screen::MeasShown {
     screen::MeasShown { source, values: [value; _], ..screen::MeasShown::NEW }
 }
 
-fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<'a>) -> Screen<'a> {
+fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<about::About<'a>>) -> Screen<'a> {
     Screen { trig_means: [3, -4], ..o.fx.screen(page, &o.menu.menu, &o.menu.user, overlay) }
 }
 
@@ -1782,7 +1782,6 @@ fn page_test_screen_beats_mode() {
 #[test]
 fn overlay_about_beats_image() {
     use crate::fpga_image::ImageNote;
-    use screen::OverlayKind;
     let note = ImageNote {
         missing: true,
         ready: 0,
@@ -1793,15 +1792,21 @@ fn overlay_about_beats_image() {
     };
     let about =
         || about::About { model: "m", serial: "s", firmware: "f", image_id: 1, v3: None, on_ms: 7 };
-    let k = screen::overlay_kind(true, || panic!("image asked while About is open"));
-    assert_eq!((k, k.code()), (OverlayKind::About, 1));
-    assert_eq!(k.overlay(about), Overlay::About(about()));
-    let k = screen::overlay_kind(false, || Some(note));
-    assert_eq!((k, k.code()), (OverlayKind::Image(note), 2));
-    assert_eq!(k.overlay(|| panic!("About built for the image panel")), Overlay::Image(note));
-    let k = screen::overlay_kind(false, || None);
-    assert_eq!((k, k.code()), (OverlayKind::None, 0));
-    assert_eq!(k.overlay(|| panic!("About built for no panel")), Overlay::None);
+    let k = screen::overlay_choice(true, || panic!("image asked while About is open"));
+    assert_eq!((k, k.code()), (Overlay::About(()), 1));
+    assert_eq!(k.map(|()| about()), Overlay::About(about()));
+    let k = screen::overlay_choice(false, || Some(note));
+    assert_eq!((k, k.code()), (Overlay::Image(note), 2));
+    assert_eq!(
+        k.map(|()| -> about::About<'_> { panic!("About built for the image panel") }),
+        Overlay::Image(note)
+    );
+    let k = screen::overlay_choice(false, || None);
+    assert_eq!((k, k.code()), (Overlay::None, 0));
+    assert_eq!(
+        k.map(|()| -> about::About<'_> { panic!("About built for no panel") }),
+        Overlay::None
+    );
 }
 
 /// `Drawn` holds change keys, not the values of the analysis views: its size is what `Drawn::update` holds twice on its fw stack

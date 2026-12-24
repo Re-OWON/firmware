@@ -5,10 +5,22 @@ use super::*;
 /// The About panel as `draw` shows it, owned (the strings as a hash, the time to the minute it
 /// prints).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OverlayDrawn {
-    None,
-    About { text: u64, image_id: u16, v3: Option<(u16, u16)>, on_min: u32 },
-    Image(fpga_image::ImageNote),
+struct AboutKey {
+    text: u64,
+    image_id: u16,
+    v3: Option<(u16, u16)>,
+    on_min: u32,
+}
+
+impl AboutKey {
+    fn of(a: about::About<'_>) -> AboutKey {
+        AboutKey {
+            text: str_key(str_key(str_key(0, a.model), a.serial), a.firmware),
+            image_id: a.image_id,
+            v3: a.v3,
+            on_min: (a.on_ms / 60_000) as u32,
+        }
+    }
 }
 
 /// What a `Screen` drew, owned: every input of `draw` by value (the band sweep keeps the last one
@@ -59,7 +71,7 @@ pub struct Drawn {
     /// The decode job's change stamp (Decoded::stamp) and the list length (the bus row's bands)
     decode: (u32, usize, Option<&'static str>),
     refs: refs::RefShown,
-    overlay: OverlayDrawn,
+    overlay: Overlay<AboutKey>,
     note: note::Note,
 }
 
@@ -193,16 +205,7 @@ impl Drawn {
                 decode_view::idle_text(v.decode.idle),
             ),
             refs: v.refs,
-            overlay: match v.overlay {
-                Overlay::None => OverlayDrawn::None,
-                Overlay::About(a) => OverlayDrawn::About {
-                    text: str_key(str_key(str_key(0, a.model), a.serial), a.firmware),
-                    image_id: a.image_id,
-                    v3: a.v3,
-                    on_min: (a.on_ms / 60_000) as u32,
-                },
-                Overlay::Image(n) => OverlayDrawn::Image(n),
-            },
+            overlay: v.overlay.map(AboutKey::of),
             note: *v.note,
         }
     }
@@ -254,9 +257,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     }
     m |= match (old.overlay, new.overlay) {
         (a, b) if a == b => 0,
-        (OverlayDrawn::About { .. }, OverlayDrawn::About { .. }) => {
-            band_mask(about::PANEL.y0, about::PANEL.y1)
-        }
+        (Overlay::About(_), Overlay::About(_)) => band_mask(about::PANEL.y0, about::PANEL.y1),
         _ => return ALL_BANDS,
     };
     if let Page::Dmm | Page::Gen = new.page {

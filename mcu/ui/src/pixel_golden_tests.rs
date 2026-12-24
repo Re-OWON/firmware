@@ -23,7 +23,7 @@ struct Case {
     menu: Menu,
     fx: crate::fixture::Fixture,
     page: Page,
-    overlay: Overlay<'static>,
+    overlay: Overlay<crate::about::About<'static>>,
     held: bool,
     /// Changes of the screen fields the fixture does not hold.
     edit: for<'a> fn(Screen<'a>) -> Screen<'a>,
