@@ -144,8 +144,9 @@ fn shadow_depth_reply(d: u16, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState,
     }
 }
 
-/// `SHADOW?`: the run state, or after finished spans the composite read-back compare (the screen view, the REF words, the
-/// trace compare). Own frame: those locals stay out of console_shadow's (frame limit, stack_frames.sh).
+/// `SHADOW?`: the run state, or after finished spans the composite read-back compare (the screen
+/// view, the REF words, the trace compare). Own frame: those locals stay out of console_shadow's
+/// (frame limit of the stack-frame budget check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn shadow_query_reply(
@@ -162,8 +163,9 @@ fn shadow_query_reply(
     }
 }
 
-/// `SHADOW?` after finished spans: the composite read-back compare (the screen view, the REF words, the trace compare).
-/// Own frame: with the state replies in one size frame it was 1188 B > 1024 (limit).
+/// `SHADOW?` after finished spans: the composite read-back compare (the screen view, the REF
+/// words, the trace compare). Own frame: with the state replies in one frame it is 1188 B, over
+/// the 1024 B limit.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 #[allow(clippy::too_many_arguments)]

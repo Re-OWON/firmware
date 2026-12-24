@@ -266,37 +266,17 @@ pub(crate) struct DiagState {
     pub(crate) events: fpgamap::events::EventCounts,
 }
 
-// AcqState: + the user's choices (App::settings), moved here from UiState's menu (the owners' total
-// is unchanged). + 8 B (App::arb_prev, Fw::arb: two bytes, alignment padding) over the old bound (it was 4138, AcqState was 4136; now 4144).
-// + 56 B (the trigger qualifier, 5 bytes in start::Setup: Setup 48 -> 56 B in each of its copies here;
-// UserSettings 42 -> 48 B by the 5 appended menu values): AcqState 4144 -> 4200, bound 4154 -> 4208.
-// +16 B (GenMod in GenSettings inside App): AcqState 4200 -> 4216, bound 4208 -> 4224.
-// +8 B (acquire::Fw::modrun, the 8 B ModRun): AcqState 4216 -> 4224, bound 4224 -> 4232.
-// +8 B (Acquire::seg_pick, the segment `select_segment` chose, alignment padding): bound 4232 -> 4240.
-// The serial value and decode options, 4 bytes in the trigger qualifier; Setup stays 56 B (Sweep repr u8);
-// UserSettings 48 -> 50 B by the 3 appended nibble values (the bound follows it).
-// Rule 4: +24 B (App::gen_console, the registers / refusal of the last console GEN write): bound + 24.
-// +36 B (Acquire::last_fe, Option<Fe> of the last front_end() write, console FE?): bound + 36.
-// +4 B (GenMod 16 -> 20 B: the sweep time and the burst period are two fields): within the bound.
-// +16 B (shadow Results::meas_renewed, 8 B of K16 measure thinning renew times + alignment; AcqState
-// 4312 B): bound + 16.
-// +8 B (sub-sample trigger alignment: shadow Run::align_skip Option<u16>, a take::Plan byte, since replaced by Plan::first_take, padding):
-// bound + 8.
-// +128 B (frequency response / phase: the 12 B tone bin in LevelResult, 24 -> 40 B in each of its six copies
-// here (shadow meas_out, LatestMeas, App::meas_last); App::bode, the 24 B Sweep; Shadow::tone_uhz, 8 B;
-// UserSettings 50 -> 52 B, the Bode byte): bound + 128.
-// +56 B (the stepped Math display read: shadow Run::disp, Option<spans::MathResume>: the Math display read drawn in take::DISPLAY_CHUNK_POPS
-// steps, three 14 B ColumnPos + the LPF state + next index; take::Plan::display_paired fits Plan's padding; AcqState
-// 4448 -> 4504 B): bound + 56.
-// +16 B (ModRun 8 -> 24 B: the generator rows as of the last apply command, gen::Applied): bound + 16.
-// +8 B (shadow Run::at, the window placement of the run as a Place of 8 B: zero i32 + single bool; a take may
-// place the window again from the end of the record (take::placed_part), so it cannot be recomputed from Run::setup;
-// Shadow 2816 -> 2824 B; the AcqState total grew by 4 B, other fields shrank by 4 B; measured = bound + 384): bound 380 -> 385.
-// +16 B (selfcal::Correction::halves, 8 B, in its two copies here: acquire::Fw::correction and the Self-cal model in
-// App::selfcal; measured = bound + 400): bound 385 -> 401.
-// +48 B (selfcal::Correction::mid, 20 B, in the same two copies, with alignment padding): bound 401 -> 449.
-// +8 B (selfcal::SelfCal::left_mc, 12 B, part of it in padding; measured = bound + 456): bound 449 -> 457.
-// +8 B (LPF-PEAK-BOUND: spans::MathResume::acc one -> two filter states, chan_math::LpfState 16 B; measured = bound + 464): bound 457 -> 465.
+// AcqState size bound: below 4096 B + size_of UserSettings + 465 B. The user's choices
+// (App::settings) are part of AcqState, hence the UserSettings term; the 465 B are the measured
+// excess of the rest over 4096 B (464 B, +1 for the strict `<`), made of the larger members with
+// their alignment padding: the Setup copies (56 B each, with the trigger qualifier, serial value
+// and decode options), GenMod / ModRun / the generator rows of the last apply (GenMod 20 B, ModRun
+// 24 B), the last console GEN write and front-end write (console read-backs), the shadow
+// measure-renew times (8 B), the sub-sample alignment and window placement of the shadow run
+// (Run::align_skip, Run::at 8 B), the stepped Math display read (Run::disp, 56 B), the Bode tone
+// bin (LevelResult copies, 40 B each, Shadow::tone_uhz) and the Self-cal correction copies
+// (Correction::halves, ::mid, SelfCal::left_mc) and the second Math filter state
+// (MathResume::acc, LpfState 16 B). A new member raises the constant by its size plus padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
 const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 465);
 #[cfg(not(test))]

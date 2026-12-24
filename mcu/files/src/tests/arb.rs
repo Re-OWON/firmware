@@ -1,6 +1,7 @@
-//! The arbitrary-wave file reader and load job (files::arb) on the RAM drive; the table each load leaves =
-//! the FPGA table model (docs/46 section 4: gen_ptr -> address 0, gen_jump one-shot, gen_data at the address then
-//! address + 1 mod 1024) compared with gen::point over an in-memory copy of the expected samples.
+//! The arbitrary-wave file reader and load job (files::arb) on the RAM drive; the table each load
+//! leaves = the FPGA table model (gen_ptr -> address 0, gen_jump one-shot, gen_data at the address
+//! then address + 1 mod 1024) compared with gen::point over an in-memory copy of the expected
+//! samples.
 extern crate std;
 use super::{file, ram, without, Ram};
 use crate::arb::{samples_of, ArbLoad, ArbPass, Link, Parser, Start, Take, ARB_FILE_NAMES, BAD_FILE, BUSY, NO_FILE};
@@ -24,7 +25,7 @@ fn gen() -> Gen {
     Gen { load: Load::HighZ, ..Gen::default() }
 }
 
-/// The FPGA table after `writes` (docs/46 section 4; fpga/hds307s/gen_core.py Points: next_index + 1 in POINT_BITS = 10 bits).
+/// The FPGA table after `writes` (generator block: next_index + 1 in POINT_BITS = 10 bits).
 fn table_of(writes: &[(u8, u16)]) -> Vec<Option<(u16, u8)>> {
     let (mut t, mut at, mut jump) = (vec![None; POINTS], 0usize, 0u8);
     for &(reg, v) in writes {

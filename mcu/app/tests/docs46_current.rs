@@ -1,8 +1,8 @@
-//! The generated register tables of docs/46 must match fpga/hds307s/regmap_v3.py (DOC_BASE /
-//! DOC_BLOCKS / DOC_WINDOWS / DOC_IMAGES). The plain run of regmap_v3.py exits 1 with "DOCS docs/46 STALE" when a
-//! generated row was hand-edited; rewrite: `python3 -I fpga/hds307s/regmap_v3.py --write-docs`. This used to be part of
-//! fpga/verify/emit_check.sh, where it turned every RTL block's emit check red (R1 F1); the editors of docs/46 and the
-//! MCU register users run these host tests. Host only (needs python3).
+//! The generated register tables in the register doc must match the register map generator
+//! (regmap_v3.py: DOC_BASE / DOC_BLOCKS / DOC_WINDOWS / DOC_IMAGES). The plain run of the
+//! generator exits 1 with a STALE message when a generated row was hand-edited; rewrite with its
+//! `--write-docs` option. The editors of the register doc and the MCU register users run these
+//! host tests. Host only (needs python3).
 
 use std::path::PathBuf;
 use std::process::Command;

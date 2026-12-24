@@ -143,7 +143,7 @@ impl CsvIo {
 
     /// Progress bar percent of the save; None when idle. A whole record counts its rows: the file
     /// is opened longer than it gets, so its written share of clusters would stop short of 100.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     pub fn percent(&self) -> Option<u8> {
         let of_file = self.save.percent()?;
         Some(self.record.as_ref().map_or(of_file, |rec| rec.percent()))

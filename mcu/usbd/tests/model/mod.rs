@@ -1,19 +1,22 @@
-//! Host-side model of the GD32F303 USBD (STM32F103 USBFS register semantics) and of a host driving it, for the usbd
-//! crate's tests. Models only what the driver uses: endpoint registers (CTR write-0-to-clear, DTOG/STAT toggle on a
-//! written 1, SETUP read-only), CNTR, ISTR (flags write-0-to-clear, CTR derived from the endpoint CTR bits), DADDR,
-//! BTABLE = 0 and the 512 B packet RAM. Data toggles on endpoints 1-7 (device DTOG bit against the host's expected
-//! PID, both flip on an accepted packet; a mismatch is ACKed and the packet dropped as a repeat, `Handshake::Discarded`;
-//! USB 2.0 8.5.2 / 8.6.4); EP0 is not checked (its SETUP and stages set the toggle). No address filter, no timing below
-//! one host transaction.
+//! Host-side model of the GD32F303 USBD (STM32F103 USBFS register semantics) and of a host driving
+//! it, for the usbd crate's tests. Models only what the driver uses: endpoint registers (CTR
+//! write-0-to-clear, DTOG/STAT toggle on a written 1, SETUP read-only), CNTR, ISTR (flags
+//! write-0-to-clear, CTR derived from the endpoint CTR bits), DADDR, BTABLE = 0 and the 512 B
+//! packet RAM. Data toggles on endpoints 1-7 (device DTOG bit against the host's expected PID, both
+//! flip on an accepted packet; a mismatch is ACKed and the packet dropped as a repeat,
+//! `Handshake::Discarded`; USB 2.0 8.5.2 / 8.6.4); EP0 is not checked (its SETUP and stages set the
+//! toggle). No address filter, no timing below one host transaction.
 //!
-//! What the hardware does with an EP0 SETUP that arrives while EP0 is not ready for it.
-//! The three models: `Discard` = the SETUP gets no handshake and is not
-//! stored (the host retries it); `AcceptUnflagged` = ACKed and stored (COUNT0_RX = 8, buffer = the SETUP, STAT_RX ->
-//! NAK) but CTR_RX / SETUP stay as they were (variant S); `AckDrop` = ACKed and dropped, nothing changes (variant D).
-//! Unit: variant S VERIFIED, in a state with CTR_RX set AND STAT_RX
-//! NAK (status ZLP received, not yet read). Which of the two conditions makes the SETUP go unflagged is not separated by
-//! that log: HYPOTHESIS, both modelled (`SetupBlockedWhen`). A SETUP with CTR_RX clear and STAT_RX NAK was stored
-//! flagged in the old driver's normal flow only after a re-arm, so the NAK trigger is not excluded.
+//! What the hardware does with an EP0 SETUP that arrives while EP0 is not ready for it. The three
+//! models: `Discard` = the SETUP gets no handshake and is not stored (the host retries it);
+//! `AcceptUnflagged` = ACKed and stored (COUNT0_RX = 8, buffer = the SETUP, STAT_RX -> NAK) but
+//! CTR_RX / SETUP stay as they were (variant S); `AckDrop` = ACKed and dropped, nothing changes
+//! (variant D). Variant S is verified on the unit in a state with CTR_RX set AND STAT_RX NAK
+//! (status ZLP received, not yet read).
+//! HYPOTHESIS: CTR_RX set alone is the trigger, STAT_RX NAK alone is not; a unit log of a SETUP
+//! with CTR_RX clear and STAT_RX NAK that arrives unflagged would show it wrong (such a SETUP was
+//! stored flagged only after a re-arm in the driver's normal flow, so the NAK trigger is not
+//! excluded). The tests model both triggers (`SetupBlockedWhen`).
 
 #![allow(dead_code)]
 
@@ -34,7 +37,8 @@ pub enum SetupWhileRxPending {
 pub const ALL_MODELS: [SetupWhileRxPending; 3] =
     [SetupWhileRxPending::Discard, SetupWhileRxPending::AcceptUnflagged, SetupWhileRxPending::AckDrop];
 
-/// EP0 state in which a SETUP gets the `SetupWhileRxPending` treatment (HYPOTHESIS, see the module text).
+/// EP0 state in which a SETUP gets the `SetupWhileRxPending` treatment (an unverified
+/// assumption, see the module text).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SetupBlockedWhen {
     /// CTR_RX set (an OUT packet not yet cleared)

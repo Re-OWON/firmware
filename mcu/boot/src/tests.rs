@@ -14,7 +14,8 @@ use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::V
 
 const FLASH: u32 = 0x0800_0000;
 const FLAG: usize = (STATUS_PAGE - FLASH) as usize + 8;
-/// A file written by the packer (`package_test.py --write`): 600 bytes of app, 100 bytes of FPGA image.
+/// A file written by the packer (`package_test.py --write`): 600 bytes of app, 100 bytes of FPGA
+/// image.
 const PACKED: &[u8] = include_bytes!("../../testdata/update_file.bin");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -523,7 +524,8 @@ fn no_erase_outside_the_app_region_and_the_status_page() {
     }
 }
 
-/// Static check of the image's memory map and sources; the run itself is the emulator's (HYPOTHESIS until then).
+/// Static check of the image's memory map and sources; the run itself is the emulator's.
+/// HYPOTHESIS: the image behaves as this check shows; the emulator run would show it wrong.
 #[test]
 fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
     let link = include_str!("../link.x");
@@ -620,7 +622,9 @@ fn an_armed_good_file_is_installed_at_the_third_watchdog_start() {
     }
 }
 
-/// COMPUTED, not measured (HYPOTHESIS): cycles of the `crc_flash` loop in chip.rs, longest image.
+/// COMPUTED, not measured: cycles of the `crc_flash` loop in chip.rs, longest image.
+/// HYPOTHESIS: the computed cycle count holds on the unit; a measured boot above the bound would
+/// show it wrong.
 #[test]
 fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
     // one check per normal boot, one CRC word per flash word

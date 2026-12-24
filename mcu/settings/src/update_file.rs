@@ -1,9 +1,9 @@
 //! Header of the update file `1:/REOWON.UPP`, the one definition the bootloader and the app read;
-//! `toolchain/package/package.py` writes it. The file: header, app image, FPGA image, nothing after
-//! it. Little endian, zlib CRC-32. 0x00 magic, 0x08 version, 0x0C commit (SHA-1, 20 bytes), 0x20
-//! app load address, 0x24 app length, 0x28 app CRC, 0x2C FPGA length (0 = no FPGA part), 0x30 FPGA
-//! CRC, 0x34 image id (u16), 0x36 map rev (u16), 0x38 CRC of the header bytes before it. Magic and
-//! version keep their place in every version.
+//! the packer in toolchain/package writes it. The file: header, app image, FPGA image, nothing
+//! after it. Little endian, zlib CRC-32. 0x00 magic, 0x08 version, 0x0C commit (SHA-1, 20 bytes),
+//! 0x20 app load address, 0x24 app length, 0x28 app CRC, 0x2C FPGA length (0 = no FPGA part), 0x30
+//! FPGA CRC, 0x34 image id (u16), 0x36 map rev (u16), 0x38 CRC of the header bytes before it.
+//! Magic and version keep their place in every version.
 
 use scope_core::crc::crc32;
 

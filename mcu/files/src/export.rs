@@ -19,7 +19,7 @@ impl<H> Export<H> {
     }
 
     /// No export, read-in or partial-file removal runs.
-    #[inline(always)] // per-pass reads of pass_files / pass_power (hot_calls.py), tiny
+    #[inline(always)] // per-pass reads of pass_files / pass_power (hot calls), tiny
     pub fn idle(&self) -> bool {
         self.save.idle()
     }

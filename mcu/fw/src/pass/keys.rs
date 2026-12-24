@@ -77,9 +77,9 @@ pub(crate) fn menu_key(
     (event, note, after.did)
 }
 
-/// A recalled setting's Setup (the menu is already set from it): its menu choices applied, it becomes the user Setup
-/// (`Command::Recall`); a running acquisition cancels a running Self-cal and restarts. Own frame (the Setup copies;
-/// toolchain/flash/stack_frames.sh: pass_menu_act <= 1024 B).
+/// A recalled setting's Setup (the menu is already set from it): its menu choices applied, it
+/// becomes the user Setup (`Command::Recall`); a running acquisition cancels a running Self-cal
+/// and restarts. Own frame (the Setup copies; stack-frame budget check: pass_menu_act <= 1024 B).
 #[inline(never)]
 fn recall_setup(
     acq: &mut AcqState,
@@ -209,8 +209,9 @@ pub(crate) fn pass_keys(
     }
 }
 
-/// One accepted key press (`pass_keys` took it from the key events). Not named pass_*: it is cold (mcu/fw/memory.x, runs
-/// once per press and repeat) and toolchain/check/mcu_arch.sh CHECK 6 keeps every main-loop pass_* hot.
+/// One accepted key press (`pass_keys` took it from the key events). Not named pass_*: it is cold
+/// (mcu/fw/memory.x, runs once per press and repeat) and check 6 of the architecture gate keeps
+/// every main-loop pass_* hot.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn keys_press_run(
@@ -266,8 +267,9 @@ pub(crate) fn pass_menu_act(
     }
 }
 
-/// One menu action (`pass_menu_act` took it from `ui.act`). Not named pass_*: it is cold (mcu/fw/memory.x, runs once
-/// per action) and toolchain/check/mcu_arch.sh CHECK 6 keeps every main-loop pass_* hot.
+/// One menu action (`pass_menu_act` took it from `ui.act`). Not named pass_*: it is cold
+/// (mcu/fw/memory.x, runs once per action) and check 6 of the architecture gate keeps every
+/// main-loop pass_* hot.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -344,8 +346,9 @@ fn menu_act_run(
     // Save -> Reference (8.x-REF): once no shadow run is in flight
 }
 
-/// Save -> File (and the Shot key) of `menu_act_run`: its own frame (the screenshot FrameState / screen view and the
-/// CSV request) so that menu_act_run stays under the 1024 B non-main frame limit (stack_frames.sh).
+/// Save -> File (and the Shot key) of `menu_act_run`: its own frame (the screenshot FrameState /
+/// screen view and the CSV request) so that menu_act_run stays under the 1024 B non-main frame
+/// limit of the stack-frame budget check.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
@@ -457,8 +460,9 @@ fn list_act(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, 
     ui.redraw.request();
 }
 
-/// Save -> Setting / Call / Default / Factory of `menu_act_run`: its own frame (the settings State copies:
-/// `now`, the loaded one) so that menu_act_run stays under the 1024 B non-main frame limit (stack_frames.sh).
+/// Save -> Setting / Call / Default / Factory of `menu_act_run`: its own frame (the settings State
+/// copies: `now`, the loaded one) so that menu_act_run stays under the 1024 B non-main frame limit
+/// of the stack-frame budget check.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32, a: ui::menu::Act) {

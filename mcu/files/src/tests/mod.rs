@@ -129,9 +129,10 @@ fn codes() -> Vec<i8> {
     (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, acq.regs().ring_log2()) as i32).map(|i| ((i * 37) % 201 - 100) as i8).collect()
 }
 
-/// The rows the window save of `setup` holds of channel 0 when the record is `codes()` (docs/47 7.3: the first window sample is
-/// the trigger sample + win_offset = the window's first sample; ZIP: each group of `ratio` samples gives its maximum, then
-/// its minimum, and a row is the pair's mean, rounded half up).
+/// The rows the window save of `setup` holds of channel 0 when the record is `codes()` (the first
+/// window sample is the trigger sample + win_offset = the window's first sample; ZIP: each group
+/// of `ratio` samples gives its maximum, then its minimum, and a row is the pair's mean, rounded
+/// half up).
 fn window_rows(setup: &Setup) -> Vec<i8> {
     let acq = setup.acq();
     let win = fpgamap::window::take_window(&fpgamap::start::display_window(setup, &REC));

@@ -9,8 +9,9 @@ pub const MEAS_SHOW_MS: u32 = 500;
 /// The readout's stored values: (Source, one value per kind; None = no value).
 pub type Values = (usize, [Option<Value>; Kind::COUNT]);
 
-/// No counter value for this long after a change of the channel's front end: the FPGA edge levels follow the new
-/// signal after at most 16 ticks and the last pair with a false event is replaced 4 ticks later (671 ms, docs/37).
+/// No counter value for this long after a change of the channel's front end: the FPGA edge levels
+/// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
+/// ticks later (671 ms).
 pub const COUNTER_HOLD_MS: u32 = 700;
 /// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong pair later, after up to 3 periods more.
 const COUNTER_TICK_MS: u32 = 33;
@@ -83,8 +84,9 @@ pub struct ReadoutShown {
 }
 
 impl ReadoutShown {
-    /// The empty readout as a constant: the boot installs it by a copy from flash into the owner slot (no stack temporary,
-    /// the Stats and the value array are ~0.8 KB; the frame limit, stack_frames.sh).
+    /// The empty readout as a constant: the boot installs it by a copy from flash into the owner
+    /// slot (no stack temporary: the Stats and the value array are ~0.8 KB; the frame limit of the
+    /// stack-frame budget check).
     pub const NEW: ReadoutShown = ReadoutShown { held_shown: false, trig_mean_shown: None, meas_shown_at: 0, counter_shown: (0, 0, None), counter_hold: CounterHold::NEW, mask_shown: None, meas_values: (0, [None; Kind::COUNT]), meas_stats: Stats::new(), log_mask: 0 };
 
     pub fn new() -> ReadoutShown {

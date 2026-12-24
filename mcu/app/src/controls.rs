@@ -1,15 +1,18 @@
-//! Menu choices and panel keys -> the acquisition Setup. Host model: the fw translates its menu values
-//! and arrow keys into these types, applies them to its Setup and restarts the acquisition when they report a change.
+//! Menu choices and panel keys -> the acquisition Setup. Host model: the fw translates its menu
+//! values and arrow keys into these types, applies them to its Setup and restarts the acquisition
+//! when they report a change.
 //!
-//! Key use (manual p12-13 + key panel p5, HDS300 has no knobs): channel selected (its menu open, or the last channel menu
-//! opened while another / no menu is open): Up/Down = vertical position, Left/Right = V/div; HOR menu open: Up/Down =
-//! timebase, Left/Right = horizontal (trigger) position (STEP_PX columns of the current timebase per press; kept in time
-//! across timebase changes, re-clamped to the record after every change: window::Window::h_range_ps; Hor Center = 0);
-//! Trigger menu open: Up/Down = trigger level, Left/Right = horizontal position as in the HOR focus, Up+Down = Trigger Center.
-//! Held Up/Down (channel position, trigger level) accelerate with `step_mult(repeat)` (x1 / x5 / x25).
-//! Checked on the device (b3b_unit row a, console read-back): step 5 px (0.2 div) per press, Up and Right = the
-//! larger value (higher position / level, larger V/div, slower timebase, larger :HORizontal:OFFSet?).
-//! HYPOTHESIS (not checked by eye): a larger :HORizontal:OFFSet? = trigger point further right on the screen.
+//! Key use (the HDS300 has no knobs): channel selected (its menu open, or the last channel menu
+//! opened while another / no menu is open): Up/Down = vertical position, Left/Right = V/div; HOR
+//! menu open: Up/Down = timebase, Left/Right = horizontal (trigger) position (STEP_PX columns of
+//! the current timebase per press; kept in time across timebase changes, re-clamped to the record
+//! after every change: window::Window::h_range_ps; Hor Center = 0); Trigger menu open: Up/Down =
+//! trigger level, Left/Right = horizontal position as in the HOR focus, Up+Down = Trigger Center.
+//! Held Up/Down (channel position, trigger level) accelerate with `step_mult(repeat)` (x1 / x5 /
+//! x25). Up and Right = the larger value (higher position / level, larger V/div, slower timebase,
+//! larger :HORizontal:OFFSet?); a press moves 5 px (0.2 div).
+//! HYPOTHESIS: a larger :HORizontal:OFFSet? = trigger point further right; a look at the screen
+//! with a known trigger offset would show it wrong.
 use fpgamap::acq::{tb_ns, TIMEBASES};
 use crate::command::FftView;
 use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
@@ -22,7 +25,7 @@ use fpgamap::window::{Window, COLS, DIVS, FS};
 /// The menu-side key model this policy builds on (fpgamap::focus; ui uses it below this crate).
 pub use fpgamap::focus::*;
 
-/// Pixels per press of a position / level key (HYPOTHESIS, see the module text).
+/// Pixels per press of a position / level key (0.2 div; see the module text).
 pub const STEP_PX: i32 = 5;
 /// The trigger level stays on screen: |reference + level| <= 4 divisions (the screen is 8 divisions tall).
 pub const LEVEL_SPAN_PX: i32 = 4 * PX_PER_DIV;
@@ -32,8 +35,9 @@ pub type Means = [i32; 2];
 /// No mean read yet (DC trigger coupling does not use it).
 pub const NO_MEANS: Means = [0, 0];
 
-/// Screen row (pixels above the centre) the trigger level counts from: DC = the source channel's GND marker
-/// (position), AC = the source's running mean, since the FPGA threshold is mean + level (fpga/hds307s/trigger.py).
+/// Screen row (pixels above the centre) the trigger level counts from: DC = the source channel's
+/// GND marker (position), AC = the source's running mean, since the FPGA threshold is mean + level
+/// (trigger block).
 pub fn level_ref(s: &Setup, means: Means) -> i32 {
     let src = s.trig_channel();
     if s.trig_ac { means[src] } else { s.ch[src].pos }
@@ -208,8 +212,10 @@ pub const fn chord(focus: Focus, key: ChordKey) -> Chord {
     }
 }
 
-/// Reference level step per press in power codes (1 code = 1/64 octave of power = 0.047 dB, docs/45 §5):
-/// 21 codes = about 1 dB; held keys use `step_mult`. HYPOTHESIS (step size not checked by eye).
+/// Reference level step per press in power codes (1 code = 1/64 octave of power = 0.047 dB):
+/// 21 codes = about 1 dB; held keys use `step_mult`.
+/// HYPOTHESIS: about 1 dB per press is a usable step; a user finding it too coarse or too fine
+/// would show it wrong.
 pub const FFT_REF_STEP: i32 = 21;
 /// Largest reference code (12 bit register 0xA9).
 pub const FFT_REF_MAX: u16 = 4095;
@@ -314,9 +320,9 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
         }
         // Left/Right move the horizontal (trigger) position in the HOR and the Trigger focus alike.
         (Focus::Horizontal | Focus::Trigger, Arrow::Left | Arrow::Right) => {
-            // STEP_PX columns (one column = tb / (COLS / DIVS), 25 per division), at least one sample, and the position
-            // snapped to whole samples: the marker / T: then match the trace shift (at 5 ns/div a
-            // 5-column step was 1/8 sample).
+            // STEP_PX columns (one column = tb / (COLS / DIVS), 25 per division), at least one
+            // sample, and the position snapped to whole samples: the marker / T: then match the
+            // trace shift (at 5 ns/div a 5-column step is 1/8 sample).
             let acq = s.acq();
             let rate = acq.rate_milli_sps().max(1) as i128;
             let col_ps = tb_ns(acq.tb_index()) as i128 * 1000 / (COLS / DIVS) as i128;

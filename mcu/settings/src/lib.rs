@@ -66,10 +66,11 @@ const VERSION: u16 = 6; // 2 = h_pos_ps (horizontal position), 3 = trig_ac (trig
 const MENU_MIN: usize = 37;
 const HEADER: usize = 13;
 pub const SETUP_LEN: usize = 35;
-/// The format 1 self-cal correction block of a copy (magic "SCAL": the ends only, no record of the master they were
-/// measured against). No longer written and never read (a copy from another unit or a changed master would apply a
-/// foreign correction): a file holding one reads as no correction, so Self-cal is re-run. The region stays
-/// reserved so GZ_AT, PH_AT and BW_AT keep their offsets. Offset in the copy; the record must end before it.
+/// The format 1 self-cal correction block of a copy (magic "SCAL": the ends only, no record of the
+/// master they were measured against). Not written and never read (a copy from another unit or a
+/// changed master would apply a foreign correction): a file holding one reads as no correction, so
+/// Self-cal is re-run. The region stays reserved so GZ_AT, PH_AT and BW_AT keep their offsets.
+/// Offset in the copy; the record must end before it.
 pub const CAL_AT: usize = 3072;
 /// Format 1 block magic: recognised only to be ignored (tests build one).
 #[cfg(test)]
@@ -107,11 +108,12 @@ pub const BW_AT: usize = PH_AT + PH_LEN;
 const BW_MAGIC: [u8; 4] = *b"SCBW";
 const BW_PAYLOAD: usize = 2 * 16 * 2;
 const BW_LEN: usize = 4 + BW_PAYLOAD + 4;
-/// The self-cal correction block, format 2 (HYPOTHESIS name "SCA2"), right after the BW block, same rules (own
-/// magic + CRC, kept by a format change and a factory reset): magic, the CRC-32 of the master dac_lo + dac_hi tables
-/// the correction was measured against (`master_crc`), the correction ends (CAL_PAYLOAD), CRC-32 of the bytes before it.
-/// `get_cal` uses it (and the BW block of the same copy) only when that master CRC equals the one of the unit's current
-/// master: a file copied from another unit or a changed master reads as no correction.
+/// The self-cal correction block, format 2 (magic "SCA2"), right after the BW block, same rules
+/// (own magic + CRC, kept by a format change and a factory reset): magic, the CRC-32 of the master
+/// dac_lo + dac_hi tables the correction was measured against (`master_crc`), the correction ends
+/// (CAL_PAYLOAD), CRC-32 of the bytes before it. `get_cal` uses it (and the BW block of the same
+/// copy) only when that master CRC equals the one of the unit's current master: a file copied from
+/// another unit or a changed master reads as no correction.
 pub const CAL2_AT: usize = BW_AT + BW_LEN;
 const CAL2_MAGIC: [u8; 4] = *b"SCA2";
 const CAL2_HEAD: usize = 4 + 4;
@@ -1041,8 +1043,9 @@ impl Store {
         Ok(())
     }
 
-    /// The newest valid copy into `buf` (true; false = the drive holds none). A copy that no longer checks (the
-    /// host changed the file) -> find the file again and re-scan once, so a save never drops S1..S8 by mistake.
+    /// The newest valid copy into `buf` (true; false = the drive holds none). A copy that does not
+    /// check any more (the host changed the file) -> find the file again and re-scan once, so a
+    /// save never drops S1..S8 by mistake.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     fn read_valid<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector) -> Result<bool, Error<D::Error>> {
         for attempt in 0..2 {

@@ -794,8 +794,9 @@ fn clear_one_slot_keeps_the_others() {
     fsck_clean("clear one", &m.d);
 }
 
-/// The newest copy no longer checks (the host rewrote the file in place): the save finds the file again and
-/// takes the slots from the copy that is valid now (never an empty slot set by mistake).
+/// The newest copy does not check any more (the host rewrote the file in place): the save finds
+/// the file again and takes the slots from the copy that is valid now (never an empty slot set by
+/// mistake).
 #[test]
 fn slots_survive_a_host_rewrite_of_the_newest_copy() {
     let mut m = superfloppy();
@@ -847,7 +848,7 @@ fn setup_k64_one_channel_only() {
     assert_eq!(decode_setup(&b).map(|d| d.depth), Some(Depth::K32));
 }
 
-// ---- SYSTEM/NREF.BIN (8.x-REF): reference waveforms R1-R4 ----
+// ---- SYSTEM/NREF.BIN: reference waveforms R1 to R4 ----
 
 mod nref_store {
     use super::*;

@@ -267,7 +267,7 @@ impl FileSave {
 
     /// Progress bar percent: 0 until the file is open, then file bytes written / file bytes (one cluster per pass);
     /// None when idle or removing.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     pub fn percent(&self) -> Option<u8> {
         match &self.step {
             Step::Idle | Step::Remove { .. } => None,

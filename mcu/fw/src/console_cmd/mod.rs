@@ -128,10 +128,11 @@ fn console_feed(hw: &Hw, usb: &mut UsbState, files: &FileState, ui: &mut UiState
 pub(crate) use filereply::FileReply;
 
 /// The fw call of the files crate's console lines (files hands plain data and has no console
-/// dependency; the field-to-argument mapping is `filereply::file_reply`, host-tested): `SAVE <name> <note> ms <ms> bytes
-/// <len>` / `SAVE <name> <note> ms <ms>` (screenshot) and `REF mask ..`. Not inlined and cold (this module): its Line is built in the
-/// caller's reply slot (`REF?`) or in `push_save_line`'s frame, never in a pass frame of the main loop (stack_frames.sh
-/// main frame gate).
+/// dependency; the field-to-argument mapping is `filereply::file_reply`, host-tested): `SAVE <name>
+/// <note> ms <ms> bytes <len>` / `SAVE <name> <note> ms <ms>` (screenshot) and `REF mask ..`. Not
+/// inlined and cold (this module): its Line is built in the caller's reply slot (`REF?`) or in
+/// `push_save_line`'s frame, never in a pass frame of the main loop (the main frame gate of the
+/// stack-frame budget check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn file_reply(r: FileReply<'_>) -> console::Action {

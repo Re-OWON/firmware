@@ -1,6 +1,7 @@
-//! Boot-time installation of the main-loop owners: each `init_*` fn writes its owner slot (from `take_owners()`) field by field
-//! (`install!`), so no owner-sized temporary lands in `main`'s frame (the bottom frame, limit 2048 B, stack_frames.sh).
-//! Called once by `main` in boot order; the owners are pure state here, every hardware step stays in `main`.
+//! Boot-time installation of the main-loop owners: each `init_*` fn writes its owner slot (from
+//! `take_owners()`) field by field (`install!`), so no owner-sized temporary lands in `main`'s
+//! frame (the bottom frame, limit 2048 B, stack-frame budget check). Called once by `main` in boot
+//! order; the owners are pure state here, every hardware step stays in `main`.
 use crate::{pass::power::POWER_POLL_MS, USB_VID_PID, acquire, csv_io, display, instrument, msc, ref_io, settings_io, shadow, shot_io, spi_flash, tmc, usb};
 use console::{Console};
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder};
@@ -114,8 +115,9 @@ pub(crate) fn init_usb(slot: &'static mut MaybeUninit<UsbState>, bufs: UsbBufs, 
     }
 }
 
-/// Writes the empty readout caches into `dst` (a field of the UI slot): the Stats and the value array (~0.8 KB, 15 measure
-/// kinds) are copied from the constant, not built in `init_ui`'s frame (the frame limit, stack_frames.sh).
+/// Writes the empty readout caches into `dst` (a field of the UI slot): the Stats and the value
+/// array (~0.8 KB, 15 measure kinds) are copied from the constant, not built in `init_ui`'s frame
+/// (the frame limit of the stack-frame budget check).
 #[inline(never)]
 fn new_readout(dst: *mut app::readout_view::ReadoutShown) {
     // SAFETY: `dst` is the readout field of the UI slot (init_ui), written once, nothing reads it before.
@@ -124,7 +126,7 @@ fn new_readout(dst: *mut app::readout_view::ReadoutShown) {
 
 /// Screen and key owner: the menu (closed), cursors, timers, the band sweep.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))] // at crate opt-level z this frame grew past 1024 B (stack_frames.sh)
+#[cfg_attr(target_os = "none", optimize(speed))] // at crate opt-level z this frame exceeds 1024 B
 pub(crate) fn init_ui(slot: &'static mut MaybeUninit<UiState>, frame: &'static mut ui::Frame, frame_back: &'static mut ui::Frame) -> &'static mut UiState {
     // Both band buffers time their Frame::text calls on the DWT cycle counter (LOOP SWEEP? text)
     frame.set_text_clock(cortex_m::peripheral::DWT::cycle_count);
@@ -175,8 +177,9 @@ fn loaded_settings(saver: &settings_io::Saver, ref_io: &mut ref_io::RefIo) -> ui
     u
 }
 
-/// Writes the App (saved setup, loaded choices) into `dst`; the settings value and the App temporary live in this frame,
-/// not in `init_acq`'s (the frame limit, stack_frames.sh).
+/// Writes the App (saved setup, loaded choices) into `dst`; the settings value and the App
+/// temporary live in this frame, not in `init_acq`'s (the frame limit of the stack-frame budget
+/// check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn new_app(dst: *mut app::command::App, saver: &settings_io::Saver, ref_io: &mut ref_io::RefIo) {

@@ -59,8 +59,9 @@ fn menu_key(code: u8) -> Option<ui::menu::Key> {
     const KEYS: [ui::menu::Key; 20] = [F1, F2, F3, F4, Mode, Chan, Hor, Return, System, Save, Up, Down, Left, Right, Measure, Auto, Trigger, RunStop, LeftRight, UpDown];
     KEYS.get(usize::from(code).checked_sub(1)?).copied()
 }
-/// The `Held` input of the per-pass keyrep update: the debounced scan, or while a console `KEY <name> HOLD <ms>` is
-/// active that key instead (physical keys idle). Not inlined: main's inlining budget is tight (stack_frames.sh margin).
+/// The `Held` input of the per-pass keyrep update: the debounced scan, or while a console
+/// `KEY <name> HOLD <ms>` is active that key instead (physical keys idle). Not inlined: main's
+/// inlining budget is tight (stack-frame margin).
 #[inline(never)]
 pub fn held(code: Option<u8>, hold: &crate::keyrep::ConsoleHold, now_ms: u32) -> crate::keyrep::Held {
     use crate::keyrep::Held;

@@ -266,28 +266,33 @@ fn compute_in_wait_truth_table() {
     assert!(WAIT_COMPUTE_US + 2_530 <= crate::shadow_loop::PASS_FIT_US + 30);
 }
 
-/// The 8K FFT view cycle in a time model of the fw pass (HYPOTHESIS numbers from unit runs:
-/// pass overhead 0.68 ms, READY 2.2 ms after a take, compute step 1.74 ms, 8 steps, the carrier's 4 takes with 2.2 /
-/// 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in take 3, PASS_BUDGET_US of work per pass) over the real
-/// `begin` / `compute_in_wait`: the compute in passes of its own at the FFT pops = the ~66 ms cycle of the log;
-/// with the compute steps in the READY waits before the FFT pops the cycle is >= 4.5 ms shorter and no pass has more
-/// shadow time than a pass of chained pops.
-/// Early compute start (`early`): take 3's work = the FFT pops (2 ms) + the replay of their codes (12 ms of
-/// Timing), take 4 = the other lane's measure read 1 (12 ms); the take is Loaded at the replay's end (fpgamap shadow
-/// `load_next`), not at Done, so a compute step overlaps the 4th READY wait (measure 1) too: >= 1.7 ms shorter again.
-/// The carrier's own last step (the publish) waits for its Done (fpgamap Shadow::compute_pending). The spread
-/// (`begin`: a compute pass per 4500 us of run-step time while one is pending) is modelled in all three.
-/// Model: lanes 6.3 ms (WORK_US 8.3 / 6.3 ms), compute step 1.45 ms, READY of a run's
-/// first take = the next record end of period T (8.3 / 12.4 / 16.6 ms printed), of a re-window = the next pass.
+/// The 8K FFT view cycle in a time model of the fw pass over the real `begin` / `compute_in_wait`.
+///
+/// HYPOTHESIS: the numbers below are those of the unit; a LOOP? timing read that differs.
+///
+/// Numbers: pass overhead 0.68 ms, READY 2.2 ms after a take, compute step 1.74 ms, 8
+/// steps, the carrier's 4 takes with 2.2 / 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in
+/// take 3, PASS_BUDGET_US of work per pass. The compute in passes of its own at the FFT pops = the
+/// ~66 ms cycle; with the compute steps in the READY waits before the FFT pops the cycle is >= 4.5
+/// ms shorter and no pass has more shadow time than a pass of chained pops. Early compute start
+/// (`early`): take 3's work = the FFT pops (2 ms) + the replay of their codes (12 ms of Timing),
+/// take 4 = the other lane's measure read 1 (12 ms); the take is Loaded at the replay's end
+/// (fpgamap shadow `load_next`), not at Done, so a compute step overlaps the 4th READY wait
+/// (measure 1) too: >= 1.7 ms shorter again. The carrier's own last step (the publish) waits for
+/// its Done (fpgamap Shadow::compute_pending). The spread (`begin`: a compute pass per 4500 us of
+/// run-step time while one is pending) is modelled in all three. Model: lanes 6.3 ms (WORK_US 8.3 /
+/// 6.3 ms), compute step 1.45 ms, READY of a run's first take = the next record end of period T
+/// (8.3 / 12.4 / 16.6 ms printed), of a re-window = the next pass.
 #[test]
 fn compute_in_ready_waits_shortens_the_cycle() {
     use crate::shadow_loop::{compute_in_wait, PASS_BUDGET_US, PASS_FIT_US};
     const WORK_US: [u32; 4] = [2_200, 3_300, 8_300, 6_300];
     const STEP_US: u32 = 1_450;
     let cycle_us = |in_wait: bool, early: bool, period: u32| {
-        // READY model (readout.py run-mode CMD_TAKE, docs/47 section 7): a run's first take answers the record after the
-        // newest DONE one = the next record end on the grid of the record period; a re-window (CALC + FIFO refill)
-        // is READY by the next pass
+        // READY model (the readout block's run-mode CMD_TAKE): a run's first take answers the
+        // record
+        // after the newest DONE one = the next record end on the grid of the record period; a
+        // re-window (CALC + FIFO refill) is READY by the next pass
         let next_record_end = |t: u32| (t / period + 1) * period;
         let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
         // the run: take index, work left of it, READY time of its take (None = popping); compute steps left
@@ -353,8 +358,10 @@ fn compute_in_ready_waits_shortens_the_cycle() {
         assert_eq!(in4, 0, "a compute step in the measure-1 wait without the early load");
         // the compute steps in the READY waits still shorten the cycle (here by 3.4 to 7.2 ms)
         assert!(waits + 3_000 <= own, "T={period}: in own passes {own} us, in the READY waits {waits} us");
-        // part D: with the 1.45 ms step and the 6.3 ms lanes the 4th wait no longer shortens the cycle (before:
-        // >= 1.7 ms): the cycle is bound by the work and the record grid, so only the grid phase moves it (< 1 ms)
+        // with the 1.45 ms step and the 6.3 ms lanes the 4th wait does not shorten the cycle (it
+        // would by >= 1.7 ms with longer steps): the cycle is bound by the work and the record
+        // grid,
+        // so only the grid phase moves it (< 1 ms)
         assert!(waits4 <= waits + 1_000, "T={period}: 3 READY waits {waits} us, 4 READY waits {waits4} us");
     }
 }
@@ -396,7 +403,7 @@ fn begin_defer_decision() {
     assert!(!l.begin(true, true, 2, true, true, 0, 100));
     l.pacer.ran(600, false);
     assert!(l.begin(true, true, 2, true, true, 0, 100));
-    // an off -> on edge restarts the pacing (no longer overdue)
+    // an off -> on edge restarts the pacing (it is not overdue)
     assert!(!l.begin(false, true, 2, true, true, 0, 100));
 }
 
@@ -444,9 +451,9 @@ fn step_fits_pass() {
     assert!(!step_again(true, 9, 0, 2000, u32::MAX));
 }
 
-/// One further deferred compute step per pass. K16 read 0's 8 compute steps (LOOP? tag 18: 11.74 ms
-/// per run on a unit run = 1468 us each) run in 4 passes
-/// of two (was 8 passes of one), no pass above PASS_FIT_US of shadow time; a slow first step or the cap ends the pass.
+/// One further deferred compute step per pass. Read 0's 8 compute steps (LOOP? tag 18: 11.74 ms per
+/// run on the unit = 1468 us each) run in 4 passes of two, no pass above PASS_FIT_US of shadow
+/// time; a slow first step or the cap ends the pass.
 #[test]
 fn defer_again_chains_one_further_compute_step() {
     use crate::shadow_loop::{defer_again, DEFER_CHAIN_MAX, PASS_BUDGET_US, PASS_FIT_US};
@@ -708,7 +715,7 @@ mod console_shadow {
                 seen.iter().filter(|o| **o == Outcome::Running).count(), seen.len());
         assert!(sh.current(Some(&s), REC).is_some(), "SHADOWS? pages: the console run's spans of the shown record");
         assert!(l.console && l.run.is_none(), "{l:?}");
-        // RUN (a new record generation): the result is no longer the shown record's, the loop runs again
+        // RUN (a new record generation): the result is not the shown record's, the loop runs again
         let (ok, run) = (l.ok, RecordView { stopped: false, gen: 92, gain: [1024; 2] });
         for ms in 4001..6001 {
             pass(&mut sh, ro, &mut l, &mut m, &s, run, ms);
@@ -788,15 +795,18 @@ fn k16_loop_time_model_measure_thinning() {
     assert!((500..1000).contains(&after_gap), "{after_gap}");
 }
 
-/// K16 loop time model with a record-period term: SHADOW DEPTH
-/// 16384, CH1 + CH2 on, FFT CH1, K16 measure thinning. A run's CMD_TAKE (its first step) claims the next record
-/// boundary (record period P, F1); the READY wait until it runs the pending deferred compute steps (one per pass), the
-/// rest of them run before the run's FFT pops (FftWait); only an unfilled wait is idle. Constants (HYPOTHESIS, fit to
-/// the MEASURED unit runs):
-/// P = 16.7 ms; a compute step pass = 1.45 ms (tags 10-17 23.2 ms / 16) + 0.49 ms pass; a plain run's MCU work
-/// 43.0 ms (16 compute passes 31.0 + pops 9.36 + tag 3 0.91 + other 1.6); a measure run +24.0 ms (fit: measure runs
-/// 5P, F1). The inline fit gives plain runs 3P, measure runs 5P, READY wait 8.9 ms/run (8.69 measured), 55.8 +- 2 ms/run
-/// (measured 55.8). The deferred plan (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
+/// Loop time model with a record-period term: SHADOW DEPTH 16384, CH1 + CH2 on, FFT CH1, measure
+/// thinning. A run's CMD_TAKE (its first step) claims the next record boundary (record period P);
+/// the READY wait until it runs the pending deferred compute steps (one per pass), the rest of them
+/// run before the run's FFT pops (FftWait); only an unfilled wait is idle.
+///
+/// HYPOTHESIS: the constants fit the unit; a LOOP? read that differs would show it wrong.
+///
+/// P = 16.7 ms; a compute step pass = 1.45 ms (23.2 ms / 16 steps) + 0.49 ms pass; a plain run's
+/// MCU work 43.0 ms (16 compute passes 31.0 + pops 9.36 + tag 3 0.91 + other 1.6); a measure run
+/// +24.0 ms (measure runs take 5P). The inline fit gives plain runs 3P, measure runs 5P, READY wait
+/// 8.9 ms/run (8.69 on the unit), 55.8 +- 2 ms/run (55.8 on the unit). The deferred plan
+/// (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
 #[test]
 fn k16_loop_time_model_record_period() {
     use fpgamap::take::{record_window, Config, FftSize, FftSource, FftTake, Lane, Plan, Step};
@@ -856,7 +866,7 @@ fn k16_loop_time_model_record_period() {
     let (deferred, deferred_idle, _, _) = model(true);
     std::println!("K16 record-period model: inline {inline} us/run (READY idle {inline_idle}, {plain3}% plain 3P, {meas5}% measure 5P), \
                    deferred {deferred} us/run (idle {deferred_idle})");
-    // the fit: plain runs 3P, measure runs 5P (F1), the READY wait (8.69 ms measured), the measured 55.8 ms/run
+    // the fit: plain runs 3P, measure runs 5P, the READY wait (8.69 ms on the unit), 55.8 ms/run
     assert!(plain3 >= 60 && meas5 >= 8, "{plain3} {meas5}");
     assert!((7_700..9_700).contains(&inline_idle), "{inline_idle}");
     assert!((53_800..=57_800).contains(&inline), "{inline}");

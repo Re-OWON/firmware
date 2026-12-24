@@ -1,45 +1,58 @@
-//! HDS307S MCU application (`hds307s-fw`): the firmware of the GD32F303 (Cortex-M4F, target thumbv7em-none-eabihf),
-//! started by the bootloader at the FLASH origin of fw/memory.x (flash layout: fw/memory.x, docs/17). It drives the FPGA over the
-//! EXMC bus (fpga_bus.rs; register interface and acquisition logic: crate fpgamap), the LCD overlay (crate ui), the
-//! keys, the battery ADC, the multimeter chip (dmm_link.rs) and a USB composite device: mass storage on the SPI0 flash
-//! (drive `1:`, msc.rs), the CDC debug / rescue console (crate console: ARM sets the bootloader's updata_flag, REBOOT,
-//! `SCPI <msg>` lines, test commands) and USBTMC-USB488 (tmc.rs) with the SCPI engine (instrument.rs).
-//! Build (cwd `mcu/`): `~/.cargo/bin/cargo build --release -p hds307s-fw`; stack / fast-flash check (cwd = the tree root):
-//! `sh toolchain/flash/stack_frames.sh`; flashed over SWD with the SWD app flash script (toolchain/flash/).
-//! Update path without SWD: copy REOWON.UPP to the drive, console ARM, REBOOT -> the own bootloader (mcu/boot) flashes it.
-//! Without a valid app the bootloader itself offers the drive over USB (mcu/boot rescue.rs).
+//! HDS307S MCU application (`hds307s-fw`): the firmware of the GD32F303 (Cortex-M4F, target
+//! thumbv7em-none-eabihf), started by the bootloader at the FLASH origin of fw/memory.x (flash
+//! layout: fw/memory.x). It drives the FPGA over the EXMC bus (fpga_bus.rs; register interface and
+//! acquisition logic: crate fpgamap), the LCD overlay (crate ui), the keys, the battery ADC, the
+//! multimeter chip (dmm_link.rs) and a USB composite device: mass storage on the SPI0 flash (drive
+//! `1:`, msc.rs), the CDC debug / rescue console (crate console: ARM sets the bootloader's
+//! updata_flag, REBOOT, `SCPI <msg>` lines, test commands) and USBTMC with the USB488 subclass
+//! (tmc.rs) with the SCPI engine (instrument.rs). Build (cwd `mcu/`): `~/.cargo/bin/cargo build
+//! --release -p hds307s-fw`; stack / fast-flash check: the stack-frame budget check in
+//! toolchain/flash/; flashed over SWD with the SWD app flash tool (toolchain/flash/). Update path
+//! without SWD: copy REOWON.UPP to the drive, console ARM, REBOOT -> the own bootloader (mcu/boot)
+//! flashes it. Without a valid app the bootloader itself offers the drive over USB (mcu/boot
+//! rescue.rs).
 //!
-//! Main loop (`main`, single-threaded; `boot` builds the state structs, then `main_pass` = a fixed schedule of pass functions; every step
-//! is bounded so one pass stays short, the watchdog is kicked per pass). State = `Hw` (drivers, a local of `main`) + the six
-//! owner structs of pass/state.rs (`AcqState`, `UiState`, `UsbState`, `FileState`, `PowerState`, `DiagState`, in the one
-//! `OWNERS` static, taken once by `take_owners`) + `Pending` (the cross-pass hand-offs, a local of `main`; each field names
-//! its producer -> consumer pass). `pass_power` returns `Pass` (the time of the pass), the later passes get it by value.
-//! Each pass function takes only the owners it uses (the schedule in `main` splits `State` into disjoint borrows; no function
-//! takes `State`, the console handlers included). The pass functions live in `pass/`; the order below must stay (hand-offs
-//! of `Pending` and of the owners rely on it), each pass:
-//!  1. `pass_power` (pass/power.rs): pass heartbeat + watchdog kick + DWT time, LOOP? statistics of the pass that ended, power
-//!     key / low battery / auto power-off -> settings saved, power hold dropped, battery poll (status slot);
-//!  2. `pass_keys` (pass/keys.rs): key scan -> key events -> `menu_key` (menu, DMM / GEN screens, acquisition setup), DMM link;
+//! Main loop (`main`, single-threaded; `boot` builds the state structs, then `main_pass` = a fixed
+//! schedule of pass functions; every step is bounded so one pass stays short, the watchdog is
+//! kicked per pass). State = `Hw` (drivers, a local of `main`) + the six owner structs of
+//! pass/state.rs (`AcqState`, `UiState`, `UsbState`, `FileState`, `PowerState`, `DiagState`, in the
+//! one `OWNERS` static, taken once by `take_owners`) + `Pending` (the cross-pass hand-offs, a local
+//! of `main`; each field names its producer -> consumer pass). `pass_power` returns `Pass` (the
+//! time of the pass), the later passes get it by value. Each pass function takes only the owners it
+//! uses (the schedule in `main` splits `State` into disjoint borrows; no function takes `State`,
+//! the console handlers included). The pass functions live in `pass/`; the order below must stay
+//! (hand-offs of `Pending` and of the owners rely on it), each pass:
+//!  1. `pass_power` (pass/power.rs): pass heartbeat + watchdog kick + DWT time, LOOP? statistics of
+//!     the pass that ended, power key / low battery / auto power-off -> settings saved, power hold
+//!     dropped, battery poll (status slot);
+//!  2. `pass_keys` (pass/keys.rs): key scan -> key events -> `menu_key` (menu, DMM / GEN screens,
+//!     acquisition setup), DMM link;
 //!  3. `pass_timed` (pass/acq.rs): menu timeout, the shadow-loop hold on the DMM / GEN screen;
 //!  4. `pass_measure` (pass/acq.rs): the measure tick (readout, counter, top-bar state);
 //!  5. `pass_events` (pass/diag.rs): the FPGA events register once per pass;
-//!  6. `pass_tasks` (pass/acq.rs): Trigger Center wait, Self-cal and autoset passes, storing a scanned capture phase, a
-//!     pending reboot (`Pending::reboot_at`, set by console REBOOT in an earlier pass);
+//!  6. `pass_tasks` (pass/acq.rs): Trigger Center wait, Self-cal and autoset passes, storing a
+//!     scanned capture phase, a pending reboot (`Pending::reboot_at`, set by console REBOOT in an
+//!     earlier pass);
 //!  7. `pass_usb_poll` (pass/usb_io.rs): `device.poll`, the CDC bytes of the pass;
-//!  8. `console_dispatch` (console_cmd/mod.rs): CDC console lines, one match over the nested `console::Action` domain, one
-//!     handler per domain;
-//!  9. `pass_usb_service` (pass/usb_io.rs): USBTMC service with `scpi_sync` / `scpi_apply` (pass/scpi_link.rs) around each SCPI
-//!     message, a CHn? query's screen read-out start (a host read-out aborts the shadow run);
-//! 10. `pass_shadow` (pass/shadow.rs): the shadow run steps within the pass budget (`fpgamap::shadow`, glue shadow.rs), the
-//!     span upload, the shadow loop's run count and next start; none while a page change's redraw runs (`Sweep::page_sweep`);
-//! 11. `pass_usb_resume` (pass/usb_io.rs): the suspended screen read-out resumes, CDC transmit, mass storage commands;
-//! 12. `pass_menu_act` (pass/keys.rs): mass storage commands, menu actions (save / recall settings, Self-cal, file saves);
-//! 13. `pass_files` (pass/files.rs): the debounced settings saver, reference, screenshot and CSV save steps (settings_io.rs,
-//!     files::refs, files::shot, files::csv);
-//! 14. `pass_draw` (pass/screen.rs): the band sweep: requested screen bands drawn from the current state and uploaded
-//!     (`Sweep::step`).
-//! The application state (`app::command::App`: user and acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, GEN screen state) is owned by
-//! `AcqState.app`; keys and SCPI both reach it through `App::apply` (crate `app`).
+//!  8. `console_dispatch` (console_cmd/mod.rs): CDC console lines, one match over the nested
+//!     `console::Action` domain, one handler per domain;
+//!  9. `pass_usb_service` (pass/usb_io.rs): USBTMC service with `scpi_sync` / `scpi_apply`
+//!     (pass/scpi_link.rs) around each SCPI message, a CHn? query's screen read-out start (a host
+//!     read-out aborts the shadow run);
+//! 10. `pass_shadow` (pass/shadow.rs): the shadow run steps within the pass budget
+//!     (`fpgamap::shadow`, glue shadow.rs), the span upload, the shadow loop's run count and next
+//!     start; none while a page change's redraw runs (`Sweep::page_sweep`);
+//! 11. `pass_usb_resume` (pass/usb_io.rs): the suspended screen read-out resumes, CDC transmit,
+//!     mass storage commands;
+//! 12. `pass_menu_act` (pass/keys.rs): mass storage commands, menu actions (save / recall settings,
+//!     Self-cal, file saves);
+//! 13. `pass_files` (pass/files.rs): the debounced settings saver, reference, screenshot and CSV
+//!     save steps (settings_io.rs, files::refs, files::shot, files::csv);
+//! 14. `pass_draw` (pass/screen.rs): the band sweep: requested screen bands drawn from the current
+//!     state and uploaded (`Sweep::step`). The application state (`app::command::App`: user and
+//!     acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, GEN
+//!     screen state) is owned by `AcqState.app`; keys and SCPI both reach it through `App::apply`
+//!     (crate `app`).
 // FWHOST: `cargo test` builds this crate for the host (console_cmd/host_harness.rs runs `boot` and `main_pass`).
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
@@ -228,7 +241,7 @@ fn main() -> ! {
 /// buffers handed to `boot::init_*`, the saved settings and SYSTEM/NREF.BIN opened on the drive, the FPGA image read
 /// (caps, menus) and the first acquisition started; the main screen requested. FWHOST: the host harness
 /// (console_cmd/host_harness.rs `Harness::boot`) boots through this function on its host doubles.
-#[inline(always)] // main's boot code, as before the split (main frame gate of stack_frames.sh)
+#[inline(always)] // main's boot code, inlined into main (main frame gate of the stack-frame check)
 pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers, pending: &'a mut Pending) -> State<'a> {
     let Buffers { msc_block, usb: usb_bufs, frame, frame_back, shadow: shadow_mem } = bufs;
     let clock = hw.clock;
@@ -275,7 +288,7 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
 /// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this function; a pass marked
 /// `host: no double` is not built there (its driver has no host double; the harness writes the console bytes into
 /// `UsbState::buffer` and reads the CDC queue in place of the USB passes).
-#[inline(always)] // main's loop body, as before the split (main frame gate of stack_frames.sh)
+#[inline(always)] // main's loop body, inlined into main (main frame gate of the stack-frame check)
 pub(crate) fn main_pass(s: &mut State) {
     // LOOP STAGES?: one cycle-counter read per stage boundary, each stage's span summed per stage
     // (app::diag::StageStats); a stage built out of the host harness keeps 0

@@ -41,9 +41,9 @@ pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 
 /// power-on would prove it. No answer = the "missing" state.
 pub(crate) const BOOT_READY_MS: u32 = 1500;
 
-/// BUNDLE power-on configures the one image at SPI1 offset 0 (docs/18); the app performs no switch. It only waits
-/// (bounded) for 0x49 = 1 while that configuration may still run.
-// Cold (boot only): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+/// BUNDLE power-on configures the one image at SPI1 offset 0; the app performs no switch. It only
+/// waits (bounded) for 0x49 = 1 while that configuration may still run.
+// Cold (boot only): own section, kept out of the fast-flash hot patterns (fw memory.x).
 #[inline(never)]
 pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut()) {
     let mut waited_ms = 0;

@@ -95,11 +95,12 @@ pub struct LoopRunner {
     pub ending: bool,
     /// Loop runs ended waiting since the loop was switched (RunEnd::Waiting; not `failed`).
     pub waiting: u32,
-    /// A console SHADOW run was started (`console_started`): no loop run starts while its result is kept
-    /// (LoopInputs::console_kept: its spans are the shown record's, or it failed / waited on the still held record), so
-    /// `SHADOW?` / `SHADOWS?` read that run and not the loop run started in the pass it ended. Cleared when the result
-    /// is no longer kept (RUN, a new record or setup) or by `SHADOW LOOP` (`new`). Console SHADOW is a test command:
-    /// meanwhile the loop's re-runs of the same held record (decode reads, hold modes) wait too.
+    /// A console SHADOW run was started (`console_started`): no loop run starts while its result is
+    /// kept (LoopInputs::console_kept: its spans are the shown record's, or it failed / waited on
+    /// the still held record), so `SHADOW?` / `SHADOWS?` read that run and not the loop run started
+    /// in the pass it ended. Cleared when the result stops being kept (RUN, a new record or setup)
+    /// or by `SHADOW LOOP` (`new`). Console SHADOW is a test command: meanwhile the loop's re-runs
+    /// of the same held record (decode reads, hold modes) wait too.
     pub console: bool,
 }
 
@@ -166,8 +167,8 @@ impl LoopRunner {
             }
         }
         let retry = self.fail_ms.is_none_or(|t| i.ms.wrapping_sub(t) >= LOOP_RETRY_MS);
-        // The console run in flight holds the read-out (the ShadowLoop claim is refused); once it ended, its
-        // result is kept until it no longer belongs to the shown record
+        // The console run in flight holds the read-out (the ShadowLoop claim is refused); once it
+        // ended, its result is kept until it stops belonging to the shown record
         if self.console && !i.active && !i.console_kept {
             self.console = false;
         }
@@ -236,13 +237,14 @@ pub const fn may_keep(pacer_keeps: bool, decode_read: bool) -> bool {
     pacer_keeps || decode_read
 }
 
-/// Shadow time per main-loop pass after which no further plan step starts (fw main SHADOW_PASS_BUDGET_US,
-/// ../docs/30-take-plan §3). loop p99: with the 512-pop Timing steps (take::TIMING_CHUNK_POPS, <= ~1.35 ms each) a pass's shadow time stays below this +
-/// the slowest step (~4.4 ms; the fit rule PASS_FIT_US bounds the chaining by the mean cost). run-rate
-///: 3 ms (was 2.5 ms): 2.5 ms split the idle run's ~11.4 ms of busy shadow work into ~5 passes instead of 4,
-/// and each pass pays ~0.5 ms of non-shadow work before the next run's CMD_TAKE; a run-mode take answers the first
-/// record DONE after it, so that +0.5 ms pushed many runs past a record boundary (a whole record period of READY wait:
-/// 53 instead of 63 runs/s at 500 us/div 4K AUTO).
+/// Shadow time per main-loop pass after which no further plan step starts (fw main
+/// SHADOW_PASS_BUDGET_US; take plan in fpgamap). A pass's shadow time stays below this + the
+/// slowest step (~4.4 ms) with the 512-pop Timing steps (take::TIMING_CHUNK_POPS, <= ~1.35 ms
+/// each); the fit rule PASS_FIT_US bounds the chaining by the mean cost. Run rate: at 3 ms the
+/// idle run's ~11.4 ms of busy shadow work takes 4 passes, at 2.5 ms 5; each pass pays ~0.5 ms of
+/// non-shadow work before the next run's CMD_TAKE, and a run-mode take answers the first record
+/// DONE after it, so that extra 0.5 ms pushes many runs past a record boundary (a whole record
+/// period of READY wait: 53 instead of 63 runs/s at 500 us/div 4K AUTO).
 pub const PASS_BUDGET_US: u32 = 3_000;
 
 /// Shadow time a pass may reach with a further step (loop-p99, PLAN loop p99 <= 5 ms): a step is
@@ -319,11 +321,12 @@ pub const fn compute_in_wait(compute_pending: bool, ready_wait: bool, last_tag: 
 /// LOOP? step tag of a Take step (fpgamap::shadow::Shadow::step_tag: CMD_TAKE / CMD_REWINDOW).
 pub use fpgamap::shadow::TAKE_TAG;
 
-/// run-rate: the run just started this pass takes its record in the same pass (its first step, the CMD_TAKE,
-/// ~0.12 ms) when that step fits the pass like a chained step (`step_again`). A run-mode take answers the first record
-/// DONE after the take (fpga/hds307s readout.py cmd_take: slot.mark), and the recorder records continuously, so the
-/// READY wait of a run is the time to the next record end: a take one pass later (~0.5 ms of non-shadow work) misses
-/// that record end more often and then waits one whole record period more.
+/// run-rate: the run just started this pass takes its record in the same pass (its first step, the
+/// CMD_TAKE, ~0.12 ms) when that step fits the pass like a chained step (`step_again`). A run-mode
+/// take answers the first record DONE after the take (the readout block marks the slot), and the
+/// recorder records continuously, so the READY wait of a run is the time to the next record end: a
+/// take one pass later (~0.5 ms of non-shadow work) misses that record end more often and then
+/// waits one whole record period more.
 #[inline]
 pub const fn take_at_start(started: bool, next_tag: u8, pass_us: u32, budget_us: u32, est_us: u32) -> bool {
     started && next_tag == TAKE_TAG && step_again(true, next_tag, pass_us, budget_us, est_us)

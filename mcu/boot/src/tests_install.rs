@@ -302,7 +302,8 @@ fn below_app_untouched(unit: &Unit) -> bool {
     !ops.iter().any(|op| matches!(op, Op::Erase(at) | Op::Program(at) if *at < ORIGINAL_APP_BASE))
 }
 
-/// A vendor file: head as in toolchain/package/package.py `vendor_package`, `len` bytes of app.
+/// A vendor file: head as the packer's `vendor_package` writes it (toolchain/package), `len` bytes
+/// of app.
 pub(crate) fn vendor_file(len: u32, seed: u8) -> Vec<u8> {
     let mut plain = vec![0; 0xC8 + len as usize];
     plain[0x14..0x1F].copy_from_slice(b"UpgradePack");

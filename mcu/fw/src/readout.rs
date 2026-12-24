@@ -9,7 +9,8 @@ struct Shared(ReadOut);
 #[cfg(not(test))]
 unsafe impl Sync for Shared {}
 
-// static: buffer >= 1 KB: the window codes of the screen read-out and the CSV save (stack rule: the main frame stays <= 2048 B, toolchain/flash/stack_frames.sh)
+// static: buffer >= 1 KB: the window codes of the screen read-out and the CSV save (stack rule:
+// the main frame stays <= 2048 B, stack-frame budget check)
 #[cfg(not(test))]
 static READOUT: Shared = Shared(ReadOut::new());
 

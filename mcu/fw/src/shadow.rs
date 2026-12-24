@@ -21,8 +21,8 @@ pub struct Mem {
     pub bufs: &'static mut MaybeUninit<ShadowBufs>,
 }
 
-/// Writes the initial `ShadowBufs` into their slot (boot, once; its own frame: the value is built in place, not on the
-/// caller's stack, stack_frames.sh).
+/// Writes the initial `ShadowBufs` into their slot (boot, once; its own frame: the value is built
+/// in place, not on the caller's stack, stack-frame budget check).
 #[inline(never)]
 fn init_bufs(slot: &'static mut MaybeUninit<ShadowBufs>) -> &'static mut ShadowBufs {
     ShadowBufs::init(slot)

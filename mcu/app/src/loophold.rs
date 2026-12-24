@@ -13,7 +13,7 @@ pub const fn holds(dmm: bool, gen: bool, selfcal_running: bool) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoldStep {
     Same,
-    /// The hold starts: the measurement values of the scope run are no longer current.
+    /// The hold starts: the measurement values of the scope run are stale.
     Begins,
     /// The hold ends: the next run starts as a fresh one (no gap across the stay, no retry delay).
     Ends,

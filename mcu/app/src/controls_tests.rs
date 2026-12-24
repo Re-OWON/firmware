@@ -452,8 +452,8 @@ fn horizontal_left_right_move_the_trigger_within_the_record() {
     assert_eq!(s.h_pos_ps, Window::h_range_ps(&s.acq()).1);
 }
 
-/// The timebase change re-clamps to the range (beyond the old pan range, no longer to it): the
-/// range end at one timebase is kept in time at a slower one and cut to the new end at a faster one.
+/// The timebase change re-clamps to the range (beyond the old pan range, not to it): the range end
+/// at one timebase is kept in time at a slower one and cut to the new end at a faster one.
 #[test]
 fn timebase_change_reclamps_to_the_h_range() {
     let mut s = Setup::default();

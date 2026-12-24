@@ -347,8 +347,11 @@ impl App {
         }
     }
 
-    /// The drive's content changed under the generator (the USB host wrote it: a copied ARB<n>.CSV): a failed file selection
-    /// no longer steers the next Type key, so the next one steps from the shown slot and reaches the new file.
+    /// The drive's content changed under the generator (the USB host wrote it: a copied
+    /// ARB<n>.CSV):
+    /// a failed file selection does not steer the next Type key, so the next one steps from the
+    /// shown
+    /// slot and reaches the new file.
     pub fn drive_changed(&mut self) {
         self.gen_ui.type_from_end();
     }

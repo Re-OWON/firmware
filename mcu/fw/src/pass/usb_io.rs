@@ -95,9 +95,9 @@ pub(crate) fn pass_drive_step(
     }
 }
 
-/// The suspended screen read-out of `pass_usb_resume` (a CHn? waits for its record): polled while a message is suspended,
-/// resumed when the record is READY. Not named pass_*: cold (mcu/fw/memory.x), CHECK 6 of toolchain/check/mcu_arch.sh keeps
-/// every main-loop pass_* hot.
+/// The suspended screen read-out of `pass_usb_resume` (a CHn? waits for its record): polled while
+/// a message is suspended, resumed when the record is READY. Not named pass_*: cold
+/// (mcu/fw/memory.x); check 6 of the architecture gate keeps every main-loop pass_* hot.
 #[cfg_attr(target_os = "none", optimize(size))] // flash-600: cold, slow zone
 #[inline(never)]
 fn usb_resume_read(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {

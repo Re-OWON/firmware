@@ -20,17 +20,20 @@ pub(crate) fn pass_shadow(clock: crate::clock::Clock, fpga: &mut impl fpgamap::B
         diag.pass_sh_us = 0;
         return;
     }
-    // several plan steps per pass (one step per pass = ~18 Pop passes per run, RUN
-    // 24-25 runs/s at 2-20 us/div): further steps while the shadow time of this pass < app::shadow_loop::PASS_BUDGET_US;
-    // a Compute step (tag >= 10, up to a few ms) only as the first step of a pass, so a pass's shadow time
-    // stays <= budget + the slowest non-compute step (p99 10 ms, ../docs/30-take-plan §3); loop-p99: a further step
-    // only when its tag's mean cost fits app::shadow_loop::PASS_FIT_US (Timing steps are 512 pops: take::TIMING_CHUNK_POPS);
-    // run-rate: the next run's Take chains into the pass that started it (pass_usb_loop_run).
-    // deferred FFT compute: a deferred FFT compute step = the only step of its pass; every pass when no run is
-    // active or the active run's FFT pops wait for it (compute overlap: the loop starts the next run over the pending
-    // compute, that run's display / measure takes go on and its first FFT Pop step waits until the arena is free:
-    // fpgamap::shadow FftWait; every run carries the take, FFT rate = run rate). Inside a stepping run: once per
-    // DEFER_SPREAD_US of run-step time, or every pass when mode 1 / mode 2 and overdue
+    // several plan steps per pass (one step per pass = ~18 Pop passes per run, RUN 24-25 runs/s at
+    // 2-20 us/div): further steps while the shadow time of this pass <
+    // app::shadow_loop::PASS_BUDGET_US;
+    // a Compute step (tag >= 10, up to a few ms) only as the first step of a pass, so a pass's
+    // shadow time stays <= budget + the slowest non-compute step (p99 10 ms); loop-p99: a further
+    // step only when its tag's mean cost fits app::shadow_loop::PASS_FIT_US (Timing steps are 512
+    // pops: take::TIMING_CHUNK_POPS); run-rate: the next run's Take chains into the pass that
+    // started it (pass_usb_loop_run).
+    // deferred FFT compute: a deferred FFT compute step = the only step of its pass; every pass
+    // when no run is active or the active run's FFT pops wait for it (compute overlap: the loop
+    // starts the next run over the pending compute, that run's display / measure takes go on and
+    // its first FFT Pop step waits until the arena is free: fpgamap::shadow FftWait; every run
+    // carries the take, FFT rate = run rate). Inside a stepping run: once per DEFER_SPREAD_US of
+    // run-step time, or every pass when mode 1 / mode 2 and overdue
     let pass_t0 = clock.now_cycles();
     let defer_mode = acq.shadow_defer;
     // NB fft the loop's FFT take this pass (its mode's, else an on FFT view's) paces the runs
@@ -152,9 +155,9 @@ fn pass_usb_loop_run(fpga: &mut impl fpgamap::Bus, dma: &mut dma::Dma, acq: &mut
     }
 }
 
-/// The start of the next shadow run (`pass_usb_loop_run` got a Start action): set the run's views, start it, chain its
-/// first take. Not named pass_*: cold (mcu/fw/memory.x, once per run start), CHECK 6 of toolchain/check/mcu_arch.sh keeps
-/// every main-loop pass_* hot. Own frame.
+/// The start of the next shadow run (`pass_usb_loop_run` got a Start action): set the run's views,
+/// start it, chain its first take. Not named pass_*: cold (mcu/fw/memory.x, once per run start),
+/// check 6 of the architecture gate keeps every main-loop pass_* hot. Own frame.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
@@ -182,9 +185,12 @@ fn loop_start(fpga: &mut impl fpgamap::Bus, dma: &mut dma::Dma, acq: &mut AcqSta
         // a frame still owed stays owed across this start (ping-pong spans); drops are counted at `finished`
         acq.shadow_loop.uploaded(false, acq.shadow.take_span_drops());
         acq.shadow_loop.started(ms, started);
-        // run-rate: the new run's CMD_TAKE in this pass when it fits (app::shadow_loop::take_at_start). A run-mode
-        // take answers the first record DONE after it (fpga readout.py cmd_take mark), so a take one pass later
-        // (~0.5 ms of non-shadow work) can miss a record and wait a whole record period.
+        // run-rate: the new run's CMD_TAKE in this pass when it fits
+        // (app::shadow_loop::take_at_start).
+        // A run-mode take answers the first record DONE after it (the readout block marks the
+        // slot),
+        // so a take one pass later (~0.5 ms of non-shadow work) can miss a record and wait a whole
+        // record period.
         let next = acq.shadow.step_tag();
         diag.pass_sh_us = clock.us_since(pass_t0);
         if app::shadow_loop::take_at_start(started.is_ok(), next, diag.pass_sh_us, app::shadow_loop::PASS_BUDGET_US, diag.steps.mean_us(next)) {

@@ -1,7 +1,8 @@
-//! MSC-READ-STALL: main passes that hold the loop for seconds (console `SHADOW?` compare, 3.59 s on the unit) against a
-//! host that reads one 4 KiB block of the drive (usbd-storage 4.0.0) and then resets the port. The pass is the fw's:
-//! `device.poll`, the console command, one step of the drive command. `served` = the command also does both every
-//! `SERVE_US` (fw console_cmd/screen.rs `HeldUsb::serve`).
+//! Passes that hold the main loop for seconds (console `SHADOW?` compare, 3.59 s on the unit)
+//! against a host that reads one 4 KiB block of the drive (usbd-storage 4.0.0) and then resets the
+//! port. The pass is the fw's: `device.poll`, the console command, one step of the drive command.
+//! `served` = the command also does both every `SERVE_US` (fw console_cmd/screen.rs
+//! `HeldUsb::serve`).
 
 mod model;
 

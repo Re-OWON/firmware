@@ -230,7 +230,8 @@ impl SelfCalState {
             _ => None,
         }
     }
-    /// The run ended (key, judge): its snapshot replaces it. Own frame (the snapshot temporary, stack_frames.sh).
+    /// The run ended (key, judge): its snapshot replaces it. Own frame (the snapshot temporary; the
+    /// stack-frame budget check).
     #[inline(never)]
     fn end(&mut self, fail_ch: Option<u8>) {
         if let SelfCalState::Run(r) = self {
@@ -249,8 +250,8 @@ pub struct SelfCalSnap {
     pub fail_ch: Option<u8>,
 }
 
-/// The model's step on the averaged samples: None = next step, else (note, Done, failing channel). Own frame (the
-/// master record copy; toolchain/flash/stack_frames.sh).
+/// The model's step on the averaged samples: None = next step, else (note, Done, failing channel).
+/// Own frame (the master record copy; the stack-frame budget check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> Option<(&'static str, bool, Option<u8>)> {
@@ -293,8 +294,10 @@ impl App {
         false
     }
 
-    /// Start the model's current step (its correction in force); false when the acquisition does not start.
-    /// In place (moving the run by value cost a 2660 B frame); own frame (toolchain/flash/stack_frames.sh).
+    /// Start the model's current step (its correction in force); false when the acquisition does
+    /// not
+    /// start. In place (moving the run by value cost a 2660 B frame); own frame (stack-frame budget
+    /// check).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn selfcal_apply<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {

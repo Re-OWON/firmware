@@ -367,7 +367,7 @@ fn a_save_past_its_deadline_ends_busy_with_no_file_in_every_step_but_close() {
     early_end(|| HELD, fpgamap::csv::SAVE_DEADLINE_MS, "Busy");
 }
 
-/// A RUN press (the record no longer held, a new generation) in Close leaves the finished file.
+/// A RUN press (the record is not held, a new generation) in Close leaves the finished file.
 #[test]
 fn a_run_press_in_close_leaves_the_finished_file() {
     for i in 0..RECORDS {
