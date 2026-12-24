@@ -6,8 +6,9 @@
 //! Correlation: X = sum x[n] (cos - j sin)(2 pi r n), r = f / rate cycles per sample as a Q32 phase step; the sine
 //! comes from the FFT's Q15 table (fft_mcu::sin_q, period 16384: phase >> 18, rounded), so host and target give
 //! bit-identical sums (integer only). Integer cycles: only the first `len` samples count, `len` = the longest prefix
-//! holding a whole number of periods (floor(N r) / r), so the DC level and the negative-frequency image cancel to
-//! within one sample's share and no window is needed. A sine of amplitude A on the bin gives |X| = A len 32768 / 2.
+//! holding a whole number of periods (floor(N r) / r): the negative-frequency image cancels to
+//! within one sample's share, no window is needed; `Acc::finish` removes the DC share.
+//! A sine of amplitude A on the bin gives |X| = A len 32768 / 2.
 //!
 //! Limits (`Cfg::of`): >= MIN_CYCLES periods in the record and r <= MAX_STEP (0.4 cycles / sample: well below
 //! Nyquist, no alias of the tone itself); else no bin ('-'). A peak-detect record (min / max pairs) has no sample
@@ -67,7 +68,7 @@ impl Cfg {
 }
 
 /// The finished bin of one lane: X / len = re + j im (Q15 products per sample: codes x 32768, |re|, |im| <= 2^22,
-/// rounded), at phase step `step` (never 0: Cfg::of). 12 B with the Option (the step's niche): LevelResult carries
+/// cut to whole units), at phase step `step` (never 0: Cfg::of). 12 B with the Option (the step's niche): LevelResult carries
 /// one per copy (AcqState budget, fw pass/state.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bin {
@@ -121,15 +122,32 @@ impl Acc {
         self.n += pops.len() as u32;
     }
 
-    /// The bin, once all `len` samples were added (None = a short read).
+    /// The bin without the share of the DC level `mean` (codes), once all `len` samples were added
+    /// (None = a short read). A period rarely ends on a sample, so a DC level m leaves m x S in the
+    /// sum: S = sum of e^(-j t n) over `len` samples = e^(j (t - d) / 2) sin(d / 2) / sin(t / 2),
+    /// t = the angle of one step, d = that of `len` steps past the whole turns. |S| <= 1, but
+    /// m = 75 codes against a tone of 1 code in 1500 samples is up to 1 dB or 6 degrees.
     // Cold (once per lane and take; fw memory.x names it): kept out of the hot Levels::finish.
     #[inline(never)]
-    pub fn finish(&self) -> Option<Bin> {
-        let len = i64::from(self.cfg.len);
-        // rounded to nearest (len >= 2 periods > 0)
-        let norm = |v: i64| ((v + v.signum() * len / 2) / len) as i32;
-        let step = core::num::NonZeroU32::new(self.cfg.step)?;
-        (self.n == self.cfg.len).then_some(Bin { re: norm(self.re), im: norm(self.im), step })
+    pub fn finish(&self, mean: f32) -> Option<Bin> {
+        /// `sum` / `len` without the DC level's `share` at the table index `turn`.
+        #[inline(never)]
+        fn dc_free(sum: i64, len: u32, share: f32, turn: usize) -> i32 {
+            (sum / i64::from(len)) as i32 - (share * sin_q(turn) as f32) as i32
+        }
+        let Cfg { step, len } = self.cfg;
+        // d; |d| <= t: `len` misses the end of the last period by less than one sample
+        let rest = step.wrapping_mul(len) as i32;
+        // sin(d / 2) / sin(t / 2) = d / t (1 + (t^2 - d^2) / 24), angles of 2^32 per turn: 5 % low at
+        // MAX_STEP, so a twentieth of the DC share stays there
+        const PER_24: f32 = 8.917e-20; // (2 pi / 2^32)^2 / 24
+        let (t, d) = (step as f32, rest as f32);
+        let share = mean * d / (t * len as f32) * (1.0 + PER_24 * (t * t - d * d));
+        // (t - d) / 2 as a table index; t - d <= 2 MAX_STEP < 2^32
+        let turn = (step.wrapping_sub(rest as u32) >> 19) as usize;
+        let step = core::num::NonZeroU32::new(step).filter(|_| self.n == len)?;
+        let re = dc_free(self.re, len, share, turn + QN / 4);
+        Some(Bin { re, im: dc_free(self.im, len, share, turn), step })
     }
 }
 
@@ -210,7 +228,8 @@ mod tests {
         for piece in pops.chunks(777) {
             a.add(piece);
         }
-        a.finish()
+        let sum: i32 = pops.iter().map(|&p| i32::from(crate::meas_stream::code(p))).sum();
+        a.finish(sum as f32 / pops.len() as f32)
     }
 
     /// Gain within 0.1 dB and phase within 1 degree over tones, record lengths, amplitudes, DC and noise.
@@ -289,13 +308,42 @@ mod tests {
         assert_eq!(cfg.len, 600, "6 whole periods of 100 samples");
         let mut a = Acc::new(cfg);
         a.add(&[0; 100]);
-        assert_eq!(a.finish(), None, "short read");
+        assert_eq!(a.finish(0.0), None, "short read");
         a.add(&[0; 600]);
-        let flat = a.finish();
+        let flat = a.finish(0.0);
         assert!(flat.is_some());
         let tone = bin(&sine(600, 10_000.0, 1.0e6, 100.0, 0.0, 0.0, 0), 10_000.0, 1.0e6);
         assert_eq!(gain_mdb(tone, flat, [1, 1]), None, "flat CH2");
         let other = bin(&sine(600, 20_000.0, 1.0e6, 100.0, 0.0, 0.0, 0), 20_000.0, 1.0e6);
         assert_eq!(phase_mdeg(tone, other), None, "two tones");
+    }
+
+    /// A tone of one code on a DC level of 75 codes reads the gain and phase it has without the DC.
+    #[test]
+    fn a_small_tone_on_a_large_dc_keeps_gain_and_phase() {
+        let rate = 1.0e6;
+        for (n, f) in [
+            (600usize, 10_100.0),
+            (1500, 1_340.0),
+            (1500, 2_345.0),
+            (1500, 10_030.0),
+            (1500, 97_300.0),
+            (1500, 301_000.0),
+            (4096, 1_234.5),
+            (16384, 1_234.5),
+        ] {
+            for dc in [75.0, -75.0] {
+                for amp in [1.0, 4.0, 25.0] {
+                    let zero = bin(&sine(n, f, rate, amp, 20.0, 0.0, 0), f, rate);
+                    let level = bin(&sine(n, f, rate, amp, 20.0, dc, 0), f, rate);
+                    let g = gain_mdb(zero, level, [1, 1]).unwrap();
+                    let p = phase_mdeg(zero, level).unwrap();
+                    assert!(
+                        g.abs() <= 20 && p.abs() <= 100,
+                        "n {n} f {f} dc {dc} amp {amp}: {g} mdB {p} mdeg"
+                    );
+                }
+            }
+        }
     }
 }
