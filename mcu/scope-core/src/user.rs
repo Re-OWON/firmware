@@ -206,7 +206,7 @@ pub struct UserSettings {
     /// Measure Trend On.
     trend: bool,
     /// The HOR "Segments" choice (0 = Off, n = 2^n segments, at most `SEG_CHOICE_MAX`);
-    /// `Setup::segments` takes it at a record start.
+    /// `SegLp::segments` takes it at a record start.
     segments: u8,
     /// The HOR Hold option.
     hold: HoldMode,
@@ -376,7 +376,7 @@ impl UserSettings {
     /// The choices that a Setup from outside the menu carries (`:ACQuire:SEGMents`, `*RST`, a
     /// recall): the next menu apply keeps them.
     pub fn follow_setup(&mut self, s: &Setup) {
-        self.set_seg_choice(s.segments());
+        self.set_seg_choice(s.seg_lp.segments());
         (0..2).for_each(|c| self.set_invert(c, s.ch[c].invert));
     }
 

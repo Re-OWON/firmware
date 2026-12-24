@@ -208,7 +208,7 @@ pub struct Acq {
     /// The user's Segments choice as log2 of the segment count (0 = off, 1..4 = 2..16 segments; values above 4
     /// act as 4); `start::Setup::acq` gives 0 in roll. The record's effective count is `AcqRegs::seg_log2` (`seg_log2_of`).
     pub seg_choice: u8,
-    /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass, `Setup::lp`): row 0x23 `acq_lp` = `AcqRegs::lp`.
+    /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass, `SegLp::lp`): row 0x23 `acq_lp` = `AcqRegs::lp`.
     pub lp: u8,
 }
 

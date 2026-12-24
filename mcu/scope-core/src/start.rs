@@ -14,6 +14,7 @@ use crate::fe::{Channel, Coupling};
 use crate::window::{Render, TakenRecord, Window};
 
 use crate::acquire::RecordView;
+use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
 
 use crate::acq::Sweep;
 
@@ -54,12 +55,9 @@ pub struct Setup {
     /// finished Single keeps the split it was recorded with while h_pos pans it (`pan`); `resume_setup` (RUN) re-arms
     /// with the split of h_pos and clears it. None = the split follows h_pos_ps (`acq`); always None in the user setup.
     pub rec_split: RecSplit,
-    /// Two small acquisition choices in one byte (a Setup field more would grow the seven copies of AcqState and
-    /// `Drawn`): bits 0..=2 the Segments choice, log2 of the segment count (0 = off, 1..4 = 2..16; `segments()`,
-    /// `Acq::seg_choice`; runtime only, not in the settings record; the record's effective count is
-    /// `Acq::segments`), bits 3..=5 the acquisition low-pass k 0..=4 (`lp()`, `Acq::lp`; 0 = off; the menu value is
-    /// saved). Read and write with the accessors; a literal sets the Segments only.
-    pub seg_lp: u8,
+    /// The Segments choice (runtime only, not in the settings record) and the acquisition low-pass
+    /// (the menu value is saved).
+    pub seg_lp: SegLp,
 }
 
 /// Written out because the derived one cannot be kept out of line: every compare would carry a copy
@@ -155,35 +153,50 @@ impl Default for Setup {
             xy: false,
             mode: AcqMode::Sample,
             rec_split: RecSplit::NONE,
-            seg_lp: 0,
+            seg_lp: SegLp::OFF,
         }
     }
 }
 
-/// `Setup::seg_lp`: the low-pass sits above the three Segments bits.
-const SEG_BITS: u32 = 3;
-const SEG_FIELD: u8 = (1 << SEG_BITS) - 1;
+/// Two small acquisition choices of `Setup` in one byte (`AcqState` and `Drawn` hold seven copies
+/// of a Setup): the Segments choice in the low three bits, the low-pass above them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SegLp(u8);
 
-impl Setup {
-    /// The Segments choice (log2 of the segment count, 0 = off).
-    pub fn segments(&self) -> u8 {
-        self.seg_lp & SEG_FIELD
+impl SegLp {
+    const SEG_BITS: u32 = 3;
+    const SEG_FIELD: u8 = (1 << Self::SEG_BITS) - 1;
+    pub const OFF: Self = Self(0);
+
+    /// The Segments choice `choice` with the low-pass off.
+    pub fn of_segments(choice: u8) -> Self {
+        let mut s = Self::OFF;
+        s.set_segments(choice);
+        s
+    }
+
+    /// The Segments choice: log2 of the segment count, 0 = off .. `SEG_CHOICE_MAX`
+    /// (`Acq::seg_choice`; the record's effective count is `Acq::segments`).
+    pub fn segments(self) -> u8 {
+        self.0 & Self::SEG_FIELD
     }
 
     pub fn set_segments(&mut self, choice: u8) {
-        self.seg_lp = self.seg_lp & !SEG_FIELD | choice.min(SEG_FIELD);
+        self.0 = self.0 & !Self::SEG_FIELD | choice.min(SEG_CHOICE_MAX);
     }
 
-    /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass; `Acq::lp`). Kept in XY and the FFT view (the FPGA
-    /// filters before every view).
-    pub fn lp(&self) -> u8 {
-        self.seg_lp >> SEG_BITS
+    /// The acquisition low-pass k, 0 = off .. `ACQ_LP_MAX` (menu Low-pass; `Acq::lp`). Kept in XY
+    /// and the FFT view (the FPGA filters before every view).
+    pub fn lp(self) -> u8 {
+        self.0 >> Self::SEG_BITS
     }
 
     pub fn set_lp(&mut self, k: u8) {
-        self.seg_lp = self.seg_lp & SEG_FIELD | k << SEG_BITS;
+        self.0 = self.0 & Self::SEG_FIELD | k.min(ACQ_LP_MAX) << Self::SEG_BITS;
     }
+}
 
+impl Setup {
     /// Roll (scan) mode of this setup (`Acq::roll`: AUTO sweep, XY off, timebase >= ROLL_FROM_TB).
     pub fn roll(&self) -> bool {
         self.base_acq().roll(self.sweep, self.xy)
@@ -198,7 +211,7 @@ impl Setup {
             mode: self.mode,
             split: 0,
             seg_choice: 0,
-            lp: self.lp(),
+            lp: self.seg_lp.lp(),
         }
     }
 
@@ -208,7 +221,7 @@ impl Setup {
     pub fn acq(&self) -> Acq {
         let a = self.base_acq();
         let roll = a.roll(self.sweep, self.xy);
-        let a = Acq { seg_choice: if roll { 0 } else { self.segments() }, ..a };
+        let a = Acq { seg_choice: if roll { 0 } else { self.seg_lp.segments() }, ..a };
         let split = match self.rec_split.get() {
             Some(e) => e,
             None if roll => 0,
@@ -544,7 +557,7 @@ mod tests {
                                 tb,
                                 mode: if peak { AcqMode::Peak } else { AcqMode::Sample },
                                 sweep: Sweep::Normal,
-                                seg_lp: choice,
+                                seg_lp: SegLp::of_segments(choice),
                                 ..Setup::default()
                             };
                             let s = Setup {
@@ -622,13 +635,17 @@ mod tests {
             "{seen:?}"
         );
         // roll: one scan record whatever the choice; deep: the choice is inert
-        let roll =
-            Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, seg_lp: 4, ..Setup::default() };
+        let roll = Setup {
+            tb: acq::ROLL_FROM_TB,
+            sweep: Sweep::Auto,
+            seg_lp: SegLp::of_segments(4),
+            ..Setup::default()
+        };
         assert_eq!(
             (roll.acq().segments(), roll.acq().regs().seg_log2, stops_by_itself(&roll)),
             (1, 0, false)
         );
-        let deep = Setup { depth: Depth::K32, seg_lp: 4, ..Setup::default() };
+        let deep = Setup { depth: Depth::K32, seg_lp: SegLp::of_segments(4), ..Setup::default() };
         assert!(deep.acq().deep() && deep.acq().segments() == 1 && !stops_by_itself(&deep));
     }
 
@@ -641,7 +658,7 @@ mod tests {
         use crate::chan_math::LaneOwner;
         use crate::hold::{Feed, Hold, HoldMode, setup_key};
         use crate::spans::{EMPTY, SPAN_COLS, Span};
-        let s = Setup { sweep: Sweep::Normal, seg_lp: 3, ..Setup::default() };
+        let s = Setup { sweep: Sweep::Normal, seg_lp: SegLp::of_segments(3), ..Setup::default() };
         assert_eq!(s.acq().segments(), 8);
         let mut h = Hold::new();
         h.set_mode(HoldMode::Persist);
@@ -735,28 +752,33 @@ mod tests {
         assert_eq!((lo, hi), (-10 * div, 1_994_400_000), "-10.00 / +9.972 div");
     }
 
-    /// Segments and the low-pass share `Setup::seg_lp` without touching each other; the Setup stays at its size budget.
+    /// Segments and the low-pass share `Setup::seg_lp` without touching each other, and a value
+    /// above its last option is kept inside its field.
     #[test]
     fn seg_lp_byte_holds_both_choices() {
         let mut s = Setup::default();
         for seg in 0..=4u8 {
             for lp in 0..=4u8 {
-                s.set_segments(seg);
-                s.set_lp(lp);
-                assert_eq!((s.segments(), s.lp()), (seg, lp));
-                s.set_segments(0);
-                assert_eq!((s.segments(), s.lp()), (0, lp));
-                s.set_lp(0);
-                assert_eq!(s.seg_lp, 0);
+                s.seg_lp.set_segments(seg);
+                s.seg_lp.set_lp(lp);
+                assert_eq!((s.seg_lp.segments(), s.seg_lp.lp()), (seg, lp));
+                s.seg_lp.set_segments(0);
+                assert_eq!((s.seg_lp.segments(), s.seg_lp.lp()), (0, lp));
+                s.seg_lp.set_lp(0);
+                assert_eq!(s.seg_lp, SegLp::OFF);
             }
         }
         assert_eq!(
-            Setup { seg_lp: 3, ..Setup::default() }.acq().lp,
+            Setup { seg_lp: SegLp::of_segments(3), ..Setup::default() }.acq().lp,
             0,
             "a literal sets Segments only"
         );
         let mut s = Setup::default();
-        s.set_lp(2);
+        s.seg_lp.set_segments(u8::MAX);
+        s.seg_lp.set_lp(u8::MAX);
+        assert_eq!((s.seg_lp.segments(), s.seg_lp.lp()), (SEG_CHOICE_MAX, ACQ_LP_MAX));
+        let mut s = Setup::default();
+        s.seg_lp.set_lp(2);
         assert_eq!((s.acq().lp, s.acq().regs().lp, s.acq().segments()), (2, 2, 1));
     }
 }

@@ -188,7 +188,7 @@ pub struct MenuChoices {
     pub xy: bool,
     /// Acquire menu Acquisition (the setting: Sample, Peak, HiRes).
     pub mode: crate::acq::AcqMode,
-    /// HOR page 3 Low-pass (Setting AcqLowPass): k 0..=4, 0 = Off (`Setup::lp`).
+    /// HOR page 3 Low-pass (Setting AcqLowPass): k 0..=4, 0 = Off (`SegLp::lp`).
     pub lp: u8,
 }
 

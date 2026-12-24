@@ -1736,7 +1736,7 @@ fn gen_edits_while_a_file_load_runs() {
 fn segments_scpi_end_to_end() {
     let mut u = Unit::boot();
     u.scpi(":ACQ:SEGM 4");
-    assert_eq!(u.app.user.segments(), 2);
+    assert_eq!(u.app.user.seg_lp.segments(), 2);
     assert_eq!(u.app.acq_setup, Some(u.app.user), "a restart with the choice");
     assert!(
         u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0,
@@ -1773,7 +1773,7 @@ fn segments_scpi_end_to_end() {
     assert_eq!(u.engine.picked, [2]);
     // not segmented: refused (RUN first: in STOP the change waits for RUN and the held segmented record stays shown)
     u.scpi(":ACQ:SEGM OFF");
-    assert_eq!(u.app.acq_setup.map(|s| s.segments()), Some(2), "STOP keeps the held record");
+    assert_eq!(u.app.acq_setup.map(|s| s.seg_lp.segments()), Some(2), "STOP keeps the held record");
     u.scpi(":RUNNing RUN");
     assert_eq!(u.app.acq_setup, Some(u.app.user), "RUN starts with the change");
     u.engine.stopped = true;
@@ -1826,7 +1826,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     let mut u = Unit::boot();
     u.scpi(":ACQ:SEGM 8");
     assert_eq!(
-        (u.app.user.segments(), u.app.settings.seg_choice()),
+        (u.app.user.seg_lp.segments(), u.app.settings.seg_choice()),
         (3, 3),
         "the SCPI choice shows in the menu"
     );
@@ -1845,7 +1845,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     u.engine.bus.clear_log();
     assert_eq!(u.key(Key::F1), Event::Do(Act::Segments));
     assert_eq!(
-        (u.app.user.segments(), u.app.settings.seg_choice()),
+        (u.app.user.seg_lp.segments(), u.app.settings.seg_choice()),
         (4, 4),
         "8 -> 16 from the SCPI choice"
     );
@@ -1856,7 +1856,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     );
     assert_eq!(u.scpi(":ACQ:SEGM?"), "16");
     assert_eq!(u.key(Key::F1), Event::Do(Act::Segments));
-    assert_eq!(u.app.user.segments(), 0, "16 -> Off");
+    assert_eq!(u.app.user.seg_lp.segments(), 0, "16 -> Off");
     // held with 3 finished segments: Segment steps 2 -> 0 -> 1
     u.scpi(":ACQ:SEGM 4");
     u.engine.seg_count = 3;
@@ -1877,7 +1877,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     assert_eq!(u.engine.picked, [0, 1]);
     // a recalled Setup carries no choice: the menu shows Off
     let mut recalled = u.app.user;
-    recalled.set_segments(0);
+    recalled.seg_lp.set_segments(0);
     let _ = u.app.apply(Command::Recall(recalled), &mut u.engine);
     assert_eq!(u.app.settings.seg_choice(), 0);
 }

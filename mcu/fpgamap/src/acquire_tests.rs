@@ -276,7 +276,11 @@ fn shot_hold_and_release_bump_the_record_generation() {
 fn acquire_select_segment_is_seg_sel_release_take() {
     let p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
-    let mut setup = Setup { sweep: crate::acq::Sweep::Normal, seg_lp: 3, ..Setup::default() };
+    let mut setup = Setup {
+        sweep: crate::acq::Sweep::Normal,
+        seg_lp: crate::start::SegLp::of_segments(3),
+        ..Setup::default()
+    };
     assert_eq!(setup.acq().segments(), 8);
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
@@ -310,7 +314,12 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     );
     // not a finished segment / no segments: nothing written, no bump
     assert!(!a.select_segment(&mut bus, &setup, 8, &mut claim));
-    assert!(!a.select_segment(&mut bus, &Setup { seg_lp: 0, ..setup }, 0, &mut claim));
+    assert!(!a.select_segment(
+        &mut bus,
+        &Setup { seg_lp: crate::start::SegLp::OFF, ..setup },
+        0,
+        &mut claim
+    ));
     assert_eq!((bus.take(), a.record().gen), (Vec::new(), gen + 1));
     // RUN/STOP on the held sequence: re-arms, SEG_SEL back to the newest segment before CMD_ARM
     assert!(!a.run_stop(&mut bus, &mut setup));
@@ -350,12 +359,20 @@ fn segment_time_reads_40_bits() {
 fn segment_view_follows_the_pick_and_the_generation() {
     let p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
-    let mut setup = Setup { sweep: crate::acq::Sweep::Normal, seg_lp: 2, ..Setup::default() };
+    let mut setup = Setup {
+        sweep: crate::acq::Sweep::Normal,
+        seg_lp: crate::start::SegLp::of_segments(2),
+        ..Setup::default()
+    };
     assert_eq!(setup.acq().segments(), 4);
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
     bus.answer(regs::addr::SEG_TIME_LO, 1000);
-    assert_eq!(a.segment_view(&mut bus, &Setup { seg_lp: 0, ..setup }), (0, 0, 0), "not segmented");
+    assert_eq!(
+        a.segment_view(&mut bus, &Setup { seg_lp: crate::start::SegLp::OFF, ..setup }),
+        (0, 0, 0),
+        "not segmented"
+    );
     bus.answer(regs::addr::SEG_COUNT, 0);
     assert_eq!(a.segment_view(&mut bus, &setup), (0, 0, 0), "nothing finished");
     bus.answer(regs::addr::SEG_COUNT, 2);
@@ -380,7 +397,11 @@ fn segment_view_follows_the_pick_and_the_generation() {
 /// the held sequence agree.
 #[test]
 fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
-    let setup = Setup { sweep: crate::acq::Sweep::Normal, seg_lp: 4, ..Setup::default() };
+    let setup = Setup {
+        sweep: crate::acq::Sweep::Normal,
+        seg_lp: crate::start::SegLp::of_segments(4),
+        ..Setup::default()
+    };
     let newest = setup.acq().segments() as u16 - 1; // 8 on this default record (4K SINGLE gives 16: same path)
     assert!(newest >= 7);
     assert!(crate::start::shot_stops(&setup));

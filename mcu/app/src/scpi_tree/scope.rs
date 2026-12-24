@@ -160,21 +160,21 @@ pub(super) static HORIZONTAL: [Node<Instrument>; 5] = [
 
 // ---- segmented memory ----
 
-/// The user choices of `:ACQuire:SEGMents`, index = `Setup::segments` (log2 of the count).
+/// The user choices of `:ACQuire:SEGMents`, index = `SegLp::segments` (log2 of the count).
 const SEGMENTS: &[&str] = &["OFF", "2", "4", "8", "16"];
 
 /// `:ACQuire:SEGMents` = the user's choice (runtime only, not in the saved settings); the record's count follows the
 /// rule (`Acq::segments`: the depth and format cap it, deep and roll records ignore it).
 fn seg_choice_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(SEGMENTS[(i.user().segments() as usize).min(SEGMENTS.len() - 1)])?;
+    out.write_str(SEGMENTS[(i.user().seg_lp.segments() as usize).min(SEGMENTS.len() - 1)])?;
     Ok(())
 }
 
 fn seg_choice_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let choice = call.params.choice(SEGMENTS)?;
     call.params.done()?;
-    i.edit_user(|u| u.set_segments(choice as u8))
+    i.edit_user(|u| u.seg_lp.set_segments(choice as u8))
 }
 
 /// `:ACQuire:SEGMents:COUNt?` = the finished segments of the sequence (0 when the record is not segmented).

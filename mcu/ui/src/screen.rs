@@ -596,7 +596,7 @@ pub fn live_input(
     };
     main_screen::LiveInput {
         acq_mode: s.mode,
-        acq_lp: s.lp() != 0,
+        acq_lp: s.seg_lp.lp() != 0,
         ets: if user.ets() { fpgamap::hold::EtsState::Fill } else { fpgamap::hold::EtsState::Off },
         running: run.started && !run.held,
         status: crate::main_screen::Status::of(

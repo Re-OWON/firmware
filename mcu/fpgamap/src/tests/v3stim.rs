@@ -326,7 +326,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                sels: &[u8],
                rewin: bool|
      -> (&'static str, Vec<String>) {
-        let s = Setup { seg_lp: choice, ..s };
+        let s = Setup { seg_lp: crate::start::SegLp::of_segments(choice), ..s };
         let (_, mut v) = centre(name, s, fmt, "pass", Hp::Centre, None);
         let tb: u8 = v[0].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
         let s = Setup { tb, ..s };
@@ -435,7 +435,12 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     };
     let tq = |name: &'static str, s: Setup, sh: u32, binv: bool| -> (&'static str, Vec<String>) {
         use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
-        let s = Setup { sweep: Sweep::Normal, depth: Depth::K4, seg_lp: 2, ..s };
+        let s = Setup {
+            sweep: Sweep::Normal,
+            depth: Depth::K4,
+            seg_lp: crate::start::SegLp::of_segments(2),
+            ..s
+        };
         let a = s.acq();
         let r = s.trig().regs();
         let ar = a.regs();
@@ -1045,7 +1050,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let k_hires = hires.acq().regs().sample_div.ilog2();
     let acq_hires = acq_list(hires, &format!("W 23 {:04x}", k_hires << 1));
     let mut lp = k4(falling);
-    lp.set_lp(4);
+    lp.seg_lp.set_lp(4);
     let acq_lowpass = acq_list(dual_tb(lp, &|i| i <= 1), "W 23 0080");
     // row_gen_noise (truth GENNOISE): plain playback of the staircase with noise level 6
     // (gen::mod_hw, mode Off): the

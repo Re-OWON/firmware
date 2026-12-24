@@ -20,10 +20,13 @@ fn menu_of(s: &Setup) -> AcqChoices {
         trig_qual: s.trig_qual,
         xy: s.xy,
         mode: s.mode,
-        lp: s.lp(),
+        lp: s.seg_lp.lp(),
     };
     let invert = [s.ch[0].invert, s.ch[1].invert];
-    AcqChoices { menu, runtime: RuntimeChoices { invert, segments: s.segments(), fft: None } }
+    AcqChoices {
+        menu,
+        runtime: RuntimeChoices { invert, segments: s.seg_lp.segments(), fft: None },
+    }
 }
 
 /// Over every menu choice (channels, depth, Peak, XY, sweep) x FFT size x timebase, the FFT view

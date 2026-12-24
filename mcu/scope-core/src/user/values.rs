@@ -210,6 +210,6 @@ pub fn put_choices(s: &mut Setup, c: &AcqChoices) {
     // XY plots the whole record and the FFT view transforms it, both as samples: Sample acquisition
     // Peak and HiRes are Sample for those views too
     s.mode = if m.xy || runtime.fft.is_some() { crate::acq::AcqMode::Sample } else { m.mode };
-    s.set_segments(runtime.segments);
-    s.set_lp(m.lp); // the low-pass sits before every view: XY and FFT keep it
+    s.seg_lp.set_segments(runtime.segments);
+    s.seg_lp.set_lp(m.lp); // the low-pass sits before every view: XY and FFT keep it
 }

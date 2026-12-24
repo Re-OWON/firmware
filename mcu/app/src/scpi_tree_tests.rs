@@ -1283,16 +1283,16 @@ fn acquire_lpass_set_query() {
     b.run(":ACQ:LPAS 3");
     b.no_error();
     assert_eq!(b.run(":ACQ:LPAS?"), "3");
-    assert_eq!(b.app.user.lp(), 3);
+    assert_eq!(b.app.user.seg_lp.lp(), 3);
     assert_eq!(b.app.user.acq().regs().lp, 3);
     b.run(":ACQ:MOD HRES");
     assert_eq!(b.app.user.acq().regs().lp, 3, "combines with HiRes");
     b.run(":ACQ:LPAS OFF");
     b.no_error();
-    assert_eq!((b.run(":ACQ:LPAS?"), b.app.user.lp()), ("OFF".into(), 0));
+    assert_eq!((b.run(":ACQ:LPAS?"), b.app.user.seg_lp.lp()), ("OFF".into(), 0));
     b.run(":ACQ:LPAS 5");
     assert!(!b.err().starts_with("0,"), "5 is not an option");
-    assert_eq!(b.app.user.lp(), 0);
+    assert_eq!(b.app.user.seg_lp.lp(), 0);
     b.run(":ACQ:LPAS 2");
     b.no_error();
     b.run(":ACQ:LPAS OFF");
@@ -1803,7 +1803,7 @@ fn gen_noise_level_set_query_gate_reset() {
     assert_eq!(b.run(":FUNC:NOIS?"), "0");
 }
 
-/// `:ACQuire:SEGMents` is the user's choice (Off|2|4|8|16 = `Setup::segments` 0..4), a Setup change that
+/// `:ACQuire:SEGMents` is the user's choice (Off|2|4|8|16 = `SegLp::segments` 0..4), a Setup change that
 /// restarts the acquisition; the saved menu values are not touched (runtime only).
 #[test]
 fn segments_choice_set_and_query() {
@@ -1821,7 +1821,7 @@ fn segments_choice_set_and_query() {
     for (word, log2, bits) in rows {
         b.run(&format!(":ACQ:SEGM {word}"));
         assert_eq!(b.take_changes(), bits, "{word}");
-        assert_eq!(b.app.user.segments(), log2, "{word}");
+        assert_eq!(b.app.user.seg_lp.segments(), log2, "{word}");
         assert_eq!(b.run(":ACQ:SEGM?"), ["OFF", "2", "4", "8", "16"][log2 as usize], "{word}");
     }
     b.no_error();
