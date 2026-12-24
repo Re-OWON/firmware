@@ -36,4 +36,12 @@ impl Output for Sink {
     fn room(&self) -> usize {
         self.1.saturating_sub(self.0.len())
     }
+
+    fn written(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
 }

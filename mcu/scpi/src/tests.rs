@@ -900,3 +900,31 @@ fn bad_block_swallows_the_rest_of_the_message() {
     assert_eq!((t.d.scale, t.d.count), (16.0, 2));
     assert!(t.errors().is_empty());
 }
+
+/// A part taken back leaves the reply as before it, the owed ';' included; a counted block carries
+/// its length.
+#[test]
+fn response_takes_a_part_back_and_counts_a_block() {
+    let mut sink = Sink::with_cap(12);
+    let mut out = Response {
+        out: &mut sink,
+        last_text: false,
+        separator_due: false,
+        raw: false,
+        failed: false,
+        wrote: false,
+    };
+    out.begin();
+    out.write_str("ab").unwrap();
+    out.end();
+    out.begin();
+    let before = out.mark();
+    assert!(out.write_str("cd").and_then(|()| out.write_str("0123456789")).is_err());
+    out.rollback(before);
+    out.write_str("ef").unwrap();
+    out.end();
+    out.begin();
+    out.counted(|out| out.bytes(&[7, 8, 9])).unwrap();
+    assert_eq!(out.room(), 0);
+    assert_eq!(sink.0, b"ab;ef\x03\0\0\0\x07\x08\x09");
+}

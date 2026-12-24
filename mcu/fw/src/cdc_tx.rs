@@ -90,6 +90,14 @@ impl scpi::Output for ScpiReply<'_> {
     fn room(&self) -> usize {
         self.queue.room()
     }
+
+    fn written(&mut self) -> &mut [u8] {
+        &mut self.queue.bytes[self.queue.sent..self.queue.len]
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.queue.truncate(len);
+    }
 }
 
 impl scpi::Reply for ScpiReply<'_> {

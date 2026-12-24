@@ -43,6 +43,10 @@ pub trait Output {
     fn room(&self) -> usize {
         usize::MAX
     }
+    /// The bytes written since the sink's start (older unsent output may be in front).
+    fn written(&mut self) -> &mut [u8];
+    /// Back to the first `len` bytes of `written`.
+    fn truncate(&mut self, len: usize);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,7 +162,42 @@ pub struct Response<'a> {
     wrote: bool,
 }
 
+/// The state of a `Response` before a part that may not fit (`Response::mark`).
+pub struct Mark {
+    len: usize,
+    separator_due: bool,
+    wrote: bool,
+}
+
 impl Response<'_> {
+    /// The place `rollback` returns to.
+    pub fn mark(&mut self) -> Mark {
+        Mark { len: self.out.written().len(), separator_due: self.separator_due, wrote: self.wrote }
+    }
+
+    /// Drops what was written since `mark`, a write that found no room included.
+    pub fn rollback(&mut self, mark: Mark) {
+        self.out.truncate(mark.len);
+        (self.separator_due, self.wrote, self.failed) = (mark.separator_due, mark.wrote, false);
+    }
+
+    /// A raw response: what `body` writes, its length as 4 bytes (little-endian) ahead of it.
+    pub fn counted(
+        &mut self,
+        body: impl FnOnce(&mut Self) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.raw();
+        let at = self.out.written().len();
+        self.bytes(&[0; 4])?;
+        body(self)?;
+        if let Some((length, data)) =
+            self.out.written().get_mut(at..).and_then(<[u8]>::split_first_chunk_mut)
+        {
+            *length = (data.len() as u32).to_le_bytes();
+        }
+        Ok(())
+    }
+
     /// Bytes the next write takes (the owed ';' counted); usize::MAX on an unbounded transport.
     pub fn room(&self) -> usize {
         self.out.room().saturating_sub(usize::from(self.separator_due))

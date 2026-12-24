@@ -484,8 +484,8 @@ impl<'v> Remote<'v> {
     }
 
     /// Menu setting values (Menu::values order), as `settings`.
-    pub fn menu(&self) -> [u8; SETTINGS] {
-        self.settings().values()
+    pub fn menu(&self) -> &[u8; SETTINGS] {
+        self.settings().values_ref()
     }
 
     /// The Measure > Decode options, as `settings`.
@@ -628,7 +628,7 @@ impl<'v> Remote<'v> {
         out: &mut Response,
     ) -> Result<(), Error> {
         call.params.done()?;
-        out.write_str(vocab_word(&self.menu(), s, vocab))?;
+        out.write_str(vocab_word(self.menu(), s, vocab))?;
         Ok(())
     }
 

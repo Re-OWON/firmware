@@ -632,7 +632,17 @@ impl Sink<'_> {
 
     /// Drops what this message wrote so far (the glue then writes its failure reply, e.g. SCPI's empty line).
     pub fn clear(&mut self) {
-        *self.len = self.start;
+        self.truncate(0);
+    }
+
+    /// What this message wrote so far.
+    pub fn written(&mut self) -> &mut [u8] {
+        &mut self.output[self.start..*self.len]
+    }
+
+    /// Back to the first `len` bytes of `written`.
+    pub fn truncate(&mut self, len: usize) {
+        *self.len = (*self.len).min(self.start + len);
     }
 
     /// Bytes `write` takes now.

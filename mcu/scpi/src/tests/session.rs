@@ -24,6 +24,14 @@ impl Output for Rsink {
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Full> {
         self.out.write_bytes(bytes)
     }
+
+    fn written(&mut self) -> &mut [u8] {
+        self.out.written()
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.out.truncate(len);
+    }
 }
 
 impl Reply for Rsink {

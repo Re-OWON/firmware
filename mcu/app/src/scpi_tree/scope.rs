@@ -1,9 +1,9 @@
 //! Scope nodes: channels, horizontal, acquire, segments, trigger, measurement, system and display.
 
 use super::{
-    ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, ByteCount, CH_SRC, COUPLING, DEPMEM, DecodeReply,
-    Instrument, MENU_TIME, MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN,
-    SWEEP, Status, TRIG_COUPLING, eng3, fixed, nearest, positive, sci,
+    ACQ_LPASS, ACQ_TYPE, AUTO_DIM, BACKLIGHT, CH_SRC, COUPLING, DEPMEM, DecodeReply, Instrument,
+    MENU_TIME, MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP,
+    Status, TRIG_COUPLING, eng3, fixed, nearest, positive, sci,
 };
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
@@ -353,7 +353,7 @@ fn serial_data(values: &[u8; SETTINGS]) -> u32 {
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    write!(out, "{}", serial_data(&i.menu()) as i32 & serial_data_top(i))?;
+    write!(out, "{}", serial_data(i.menu()) as i32 & serial_data_top(i))?;
     Ok(())
 }
 
@@ -663,25 +663,24 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     let format = fpgamap::decode_menu::format(i.app().settings.decode());
     let first = next.unwrap_or(0);
     for (k, e) in p.entries.iter().enumerate().skip(first) {
-        let row = |w: &mut dyn Write| {
-            fpgamap::decode_table::csv_entry(
-                w,
-                p.first + k as u16,
-                e,
-                p.offset,
-                format,
-                trig,
-                p.sample_rate,
-            )
-        };
-        let mut len = ByteCount(0);
-        let _ = row(&mut len);
-        // a resumed run writes at least one row (the drained buffer takes it), so every run makes progress
-        if (k > first || next.is_none()) && len.0 + 1 > out.room() {
+        let before = out.mark();
+        let written = fpgamap::decode_table::csv_entry(
+            out,
+            p.first + k as u16,
+            e,
+            p.offset,
+            format,
+            trig,
+            p.sample_rate,
+        );
+        // the last byte stays free for the final LF; a resumed run writes at least one row (the
+        // drained buffer takes it), so every run makes progress
+        if (k > first || next.is_none()) && (written.is_err() || out.room() == 0) {
+            out.rollback(before);
             i.decode_reply = DecodeReply::Suspended(Need::Room { row: k as u8 });
             return Err(Error::SUSPEND);
         }
-        row(out).map_err(|_| Error::QUERY)?;
+        written.map_err(|_| Error::QUERY)?;
     }
     Ok(())
 }

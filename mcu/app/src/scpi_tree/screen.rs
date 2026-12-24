@@ -1,7 +1,7 @@
 //! The :DATa:WAVe:SCReen nodes: the screen data frames and the header JSON.
 use super::{
-    ACQ_TYPE, ByteCount, CH_SRC, COUPLING, DEPMEM, DecodeReply, Instrument, ON_OFF, PROBE, Remote,
-    SLOPE, SWEEP, ScreenRead, TRIG_COUPLING, eng_sig, fixed, level_text, status_word, vocab_word,
+    ACQ_TYPE, CH_SRC, COUPLING, DEPMEM, DecodeReply, Instrument, ON_OFF, PROBE, Remote, SLOPE,
+    SWEEP, ScreenRead, TRIG_COUPLING, eng_sig, fixed, level_text, status_word, vocab_word,
 };
 use core::fmt::{self, Write};
 use fpgamap::acq::{TB_LABEL, tb_ns};
@@ -48,7 +48,7 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let menu = i.menu();
-    let word = |s: Setting, vocab: &[&'static str]| vocab_word(&menu, s, vocab);
+    let word = |s: Setting, vocab: &[&'static str]| vocab_word(menu, s, vocab);
     let shown = &i.meas_setup();
     // one setup for the whole header = the shown acquisition (the one CHn? / FREQUENCE describe, also during an
     // autoset), or the user's when a set of this message is pending (the next acquisition starts with it).
@@ -94,7 +94,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
             -6,
             3,
             " ",
-            if i.menu()[probe as usize] >= user::PROBE_AMP_FIRST { "A" } else { "V" },
+            if menu[probe as usize] >= user::PROBE_AMP_FIRST { "A" } else { "V" },
         )?;
         write!(w, "\",\"OFFSET\":{},\"FREQUENCE\":", setup.ch[c].pos)?;
         let freq =
@@ -129,12 +129,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
 /// 4-byte little-endian length + the JSON (no '\n' after it).
 fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    let mut n = ByteCount(0); // the length prefix comes before the JSON
-    head_json(i, &mut n)?;
-    out.raw();
-    out.bytes(&(n.0 as u32).to_le_bytes())?;
-    head_json(i, out)?;
-    Ok(())
+    out.counted(|out| Ok(head_json(i, out)?))
 }
 
 /// 4-byte little-endian length + the signed screen bytes (the record format of the original
@@ -152,6 +147,9 @@ pub(super) fn screen_q<const C: usize>(
 ) -> Result<(), Error> {
     screen_query(C, i, call, out)
 }
+
+/// Screen codes written at once.
+const CODES_PART: usize = 32;
 
 /// Shared body of the `screen_q` instances (one body in flash, the stubs only pass the channel).
 #[inline(never)]
@@ -175,13 +173,16 @@ fn screen_query(
         }
         ScreenRead::Ready(codes) => {
             i.screen = ScreenRead::Idle; // a later CHn? of the message takes its own record
-            out.raw();
-            out.bytes(&(codes.len() as u32).to_le_bytes())?;
-            // the bytes of the codes (i8 as u8), the first error ends the reply
-            for &code in codes {
-                out.bytes(&[code as u8])?;
-            }
-            Ok(())
+            out.counted(|out| {
+                for part in codes.chunks(CODES_PART) {
+                    let mut bytes = [0; CODES_PART];
+                    for (byte, &code) in bytes.iter_mut().zip(part) {
+                        *byte = code as u8;
+                    }
+                    out.bytes(&bytes[..part.len()])?;
+                }
+                Ok(())
+            })
         }
     }
 }
