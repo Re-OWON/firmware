@@ -44,7 +44,7 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
         bw_limit: [false; 2],
         tb: 3,
         depth: Depth::K8,
-        trig_source: 1,
+        trig_source: crate::channel::ChannelId::Ch2,
         slope: Slope::Falling,
         sweep: Sweep::Single,
         trig_level_px: -17,

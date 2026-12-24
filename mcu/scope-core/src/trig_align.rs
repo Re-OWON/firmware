@@ -771,7 +771,7 @@ mod tests {
     fn edge_of_the_trigger_setting() {
         use crate::acq::{Sweep, TrigQual};
         let t = Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Falling,
             sweep: Sweep::Normal,
             relative: false,

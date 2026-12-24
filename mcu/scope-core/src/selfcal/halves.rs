@@ -2,6 +2,7 @@
 //! the setup the halves are measured with.
 
 use crate::acq::Sweep;
+use crate::channel::ChannelId;
 use crate::fe::{Channel, Coupling, HalfMatch};
 use crate::num::div_round;
 use crate::start::Setup;
@@ -39,7 +40,7 @@ pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
     s.bw_limit = [false; 2];
     s.sweep = Sweep::Auto;
     s.h_pos_ps = 0;
-    s.trig_source = c as u8;
+    s.trig_source = ChannelId::of(c == 1);
     s.trig_level_px = HALF_TRIG_CODE - pos;
     s.tb = HALF_TB;
     s

@@ -1092,7 +1092,7 @@ mod tests {
         assert_eq!((s.kind(0).count, s.kind(0).cur), (0, None));
         s.push(&vals(Some(5), None));
         let mut other = setup;
-        other.trig_source ^= 1;
+        other.trig_source = other.trig_source.other();
         assert!(s.track(&other, 1), "Setup change resets");
         assert_eq!(s.kind(0).count, 0);
         let st = s.stamp();

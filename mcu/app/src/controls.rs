@@ -44,9 +44,9 @@ pub fn level_ref(s: &Setup, means: Means) -> i32 {
 
 /// Puts the menu choices into `s`; true = `s` changed (restart the acquisition). With the FFT view on the record depth is
 /// the FFT size (`fft_depth`); the menu's depth comes back when the view is off.
-pub fn apply_menu(s: &mut Setup, m: &MenuChoices, means: Means) -> bool {
+pub fn apply_menu(s: &mut Setup, choices: &AcqChoices, means: Means) -> bool {
     let was = *s;
-    fpgamap::user::put_choices(s, m);
+    fpgamap::user::put_choices(s, choices);
     clamp_ranges(s, means);
     *s != was
 }
@@ -375,7 +375,7 @@ pub fn chord_of_key(key: Key) -> Option<ChordKey> {
 /// the FFT view transforms Sample records (apply_menu: peak off while it is on); its
 /// record depth = the FFT size (apply_menu), so the record is never deep.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> MenuChoices {
+pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> AcqChoices {
     let fft = view.fft_view().filter(|f| f.on).map(|f| fpgamap::take::fft_take_size(f.points()));
     choices_under(settings, view.depth(), fft)
 }
@@ -387,14 +387,12 @@ pub fn choices_under(
     settings: &UserSettings,
     depth: Option<fpgamap::acq::Depth>,
     fft: Option<fpgamap::take::FftSize>,
-) -> MenuChoices {
-    let mut c = settings.choices();
+) -> AcqChoices {
+    let mut c = settings.acq_choices();
     if let Some(d) = depth {
-        c.depth = d;
+        c.menu.depth = d;
     }
-    if let Some(size) = fft {
-        (c.fft_on, c.fft_size) = (true, size);
-    }
+    c.runtime.fft = fft;
     c
 }
 

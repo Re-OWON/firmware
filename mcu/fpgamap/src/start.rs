@@ -702,7 +702,7 @@ mod tests {
     fn trigger_follows_source_position() {
         let mut setup = Setup::default();
         setup.ch[1].pos = 10;
-        setup.trig_source = 1;
+        setup.trig_source = crate::channel::ChannelId::Ch2;
         setup.trig_level_px = 84;
         let t = setup.trig().regs();
         assert_eq!((t.hi, t.lo), (94, 82));

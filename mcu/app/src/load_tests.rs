@@ -97,7 +97,7 @@ fn recalled(b: &[u8; SECTOR], slot: usize) -> App {
 }
 
 fn trigger(s: &Setup) -> (u8, Slope, Sweep, bool, TrigQual) {
-    (s.trig_source, s.slope, s.sweep, s.trig_ac, s.trig_qual)
+    (s.trig_source as u8, s.slope, s.sweep, s.trig_ac, s.trig_qual)
 }
 
 /// The trigger is the one of `slope_menu`, the rest the one of `other_setup`.

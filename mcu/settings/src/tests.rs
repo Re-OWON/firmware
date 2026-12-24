@@ -125,7 +125,7 @@ fn state(k: u8) -> State<M> {
     s.bw_limit = [true, k & 2 != 0];
     s.tb = k % TIMEBASES as u8;
     s.depth = Depth::K8;
-    s.trig_source = 1;
+    s.trig_source = scope_core::channel::ChannelId::Ch2;
     s.slope = Slope::Falling;
     s.sweep = Sweep::Single;
     s.trig_level_px = -300 + i32::from(k);
@@ -1594,4 +1594,15 @@ fn revision_1_applies_and_asks_for_selfcal() {
     assert_eq!((l.selfcal, l.half_gain), (Some(c), [0; 2]));
     let check = selfcal_check(true, l.selfcal_on, ON);
     assert_eq!((check, check.applies(), check.note()), (CalCheck::Repeat, true, true));
+}
+
+#[test]
+fn a_setup_with_a_trigger_source_past_ch2_is_refused() {
+    let mut b = [0u8; SETUP_LEN];
+    encode_setup(&Setup::default(), &mut b);
+    let source = |b: &[u8; SETUP_LEN]| decode_setup(b).map(|s| s.trig_source as u8);
+    for (stored, loaded) in [(0, Some(0)), (1, Some(1)), (2, None), (u8::MAX, None)] {
+        b[at::TRIG_SOURCE] = stored;
+        assert_eq!(source(&b), loaded, "stored {stored}");
+    }
 }

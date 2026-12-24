@@ -1072,7 +1072,7 @@ mod tests {
     #[test]
     fn trigger_thresholds() {
         let t = Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
@@ -1083,7 +1083,7 @@ mod tests {
         assert_eq!((r.hi, r.lo), (10, (-2i16) as u16));
         assert_eq!((r.source, r.slope, r.sweep, r.level_mode), (0, 0, 1, 0));
         let ft = Trig {
-            source: 1,
+            source: crate::channel::ChannelId::Ch2,
             slope: Slope::Falling,
             sweep: Sweep::Single,
             relative: true,
@@ -1150,7 +1150,7 @@ mod tests {
             [13, 25, 50, 100, 100]
         );
         let base = Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
@@ -1211,7 +1211,7 @@ mod tests {
         // Rising: hi = pos + level, lo = 12 codes (`TRIG_HYST`) below it.
         let t = |pos, level| {
             Trig {
-                source: 0,
+                source: crate::channel::ChannelId::Ch1,
                 slope: Slope::Rising,
                 sweep: Sweep::Auto,
                 relative: false,

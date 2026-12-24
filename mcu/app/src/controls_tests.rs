@@ -7,12 +7,11 @@ use fpgamap::fe::Coupling;
 use fpgamap::take::FftSize;
 use std::{vec, vec::Vec};
 
-fn menu_of(s: &Setup) -> MenuChoices {
-    MenuChoices {
+fn menu_of(s: &Setup) -> AcqChoices {
+    let menu = MenuChoices {
         on: [s.ch[0].on, s.ch[1].on],
         coupling: [s.ch[0].coupling, s.ch[1].coupling],
         bw_limit: s.bw_limit,
-        invert: [s.ch[0].invert, s.ch[1].invert],
         depth: s.depth,
         trig_source: s.trig_source,
         slope: s.slope,
@@ -22,10 +21,9 @@ fn menu_of(s: &Setup) -> MenuChoices {
         xy: s.xy,
         mode: s.mode,
         lp: s.lp(),
-        fft_on: false,
-        fft_size: FftSize::K8,
-        segments: s.segments(),
-    }
+    };
+    let invert = [s.ch[0].invert, s.ch[1].invert];
+    AcqChoices { menu, runtime: RuntimeChoices { invert, segments: s.segments(), fft: None } }
 }
 
 /// Over every menu choice (channels, depth, Peak, XY, sweep) x FFT size x timebase, the FFT view
@@ -42,14 +40,20 @@ fn fft_view_record_is_never_deep() {
                         for tb in 0..TIMEBASES as u8 {
                             let mut s = Setup { tb, ..Setup::default() };
                             let mut m = menu_of(&s);
-                            (m.on, m.depth, m.mode, m.xy, m.sweep, m.fft_on, m.fft_size) = (
+                            (
+                                m.menu.on,
+                                m.menu.depth,
+                                m.menu.mode,
+                                m.menu.xy,
+                                m.menu.sweep,
+                                m.runtime.fft,
+                            ) = (
                                 on,
                                 depth,
                                 if peak { AcqMode::Peak } else { AcqMode::Sample },
                                 xy,
                                 sweep,
-                                true,
-                                size,
+                                Some(size),
                             );
                             apply_menu(&mut s, &m, NO_MEANS);
                             assert_eq!(s.depth, fft_depth(size));
@@ -58,7 +62,7 @@ fn fft_view_record_is_never_deep() {
                                 "{m:?} tb {tb}: {:?}",
                                 s.acq().regs()
                             );
-                            m.fft_on = false;
+                            m.runtime.fft = None;
                             apply_menu(&mut s, &m, NO_MEANS);
                             assert_eq!(s.depth, coerce_depth(on, depth, peak), "{m:?}");
                             n += 1;
@@ -91,7 +95,8 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
     assert!(trig_centre(&mut s, -101, -50, NO_MEANS));
     assert_eq!(s.trig_level_px, -76 - 25);
     // AC: from the running mean of the source (CH2 here)
-    let mut s = Setup { trig_source: 1, trig_ac: true, ..Setup::default() };
+    let mut s =
+        Setup { trig_source: fpgamap::channel::ChannelId::Ch2, trig_ac: true, ..Setup::default() };
     assert!(trig_centre(&mut s, -20, 40, [0, 4]));
     assert_eq!(s.trig_level_px, 10 - 4);
     // the clamp keeps the level on screen
@@ -262,7 +267,7 @@ fn xy_menu_choice_changes_the_setup() {
     let mut s = Setup::default();
     let mut m = menu_of(&s);
     assert!(!apply_menu(&mut s, &m, NO_MEANS));
-    m.xy = true;
+    m.menu.xy = true;
     assert!(
         apply_menu(&mut s, &m, NO_MEANS),
         "XY on restarts the acquisition (start writes xy_on)"
@@ -277,37 +282,37 @@ fn xy_menu_choice_changes_the_setup() {
 fn peak_choice_follows_xy_and_fft() {
     let mut s = Setup::default();
     let mut m = menu_of(&s);
-    m.mode = AcqMode::Peak;
+    m.menu.mode = AcqMode::Peak;
     assert!(apply_menu(&mut s, &m, NO_MEANS), "peak on restarts");
     assert!(
         s.mode.is_peak() && s.acq().mode.is_peak() && s.acq().peak_active(),
         "500 us/div 4K: PEAK row on"
     );
     assert!(!apply_menu(&mut s, &m, NO_MEANS));
-    m.xy = true;
+    m.menu.xy = true;
     assert!(apply_menu(&mut s, &m, NO_MEANS), "XY on: peak off = a change");
     assert!(!s.mode.is_peak());
-    m.xy = false;
-    m.fft_on = true;
+    m.menu.xy = false;
+    m.runtime.fft = Some(FftSize::K8);
     assert!(apply_menu(&mut s, &m, NO_MEANS), "XY off with the FFT view on: still a change (xy)");
     assert!(!s.mode.is_peak(), "FFT view on: Sample");
-    m.fft_on = false;
+    m.runtime.fft = None;
     assert!(apply_menu(&mut s, &m, NO_MEANS), "FFT view off: peak back = restart");
     assert!(s.mode.is_peak());
-    m.mode = AcqMode::Sample;
+    m.menu.mode = AcqMode::Sample;
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert!(!s.mode.is_peak());
     // Guard: one channel at 64K with the Peak setting stores 32K (also with XY on: the setting caps)
     let mut one = Setup::default();
     let mut m = menu_of(&one);
-    m.on = [true, false];
-    m.depth = Depth::K64;
+    m.menu.on = [true, false];
+    m.menu.depth = Depth::K64;
     assert!(apply_menu(&mut one, &m, NO_MEANS));
     assert_eq!(one.depth, Depth::K64);
-    m.mode = AcqMode::Peak;
+    m.menu.mode = AcqMode::Peak;
     assert!(apply_menu(&mut one, &m, NO_MEANS));
     assert_eq!(one.depth, Depth::K32);
-    m.xy = true;
+    m.menu.xy = true;
     apply_menu(&mut one, &m, NO_MEANS);
     assert_eq!((one.depth, one.mode.is_peak()), (Depth::K32, false));
     assert_eq!(coerce_depth([true, false], Depth::K64, false), Depth::K64);
@@ -354,7 +359,7 @@ fn trigger_type_change_restarts() {
         let mut u = UserSettings::new();
         u.set(Setting::TriggerMode, sweep as u8);
         assert!(
-            !apply_menu(&mut s, &u.choices(), NO_MEANS),
+            !apply_menu(&mut s, &u.acq_choices(), NO_MEANS),
             "{sweep:?}: edge default = no restart"
         );
         assert_eq!(s.trig_qual, TrigQual::EDGE);
@@ -367,9 +372,12 @@ fn trigger_type_change_restarts() {
             (Setting::TriggerType, 5),
         ] {
             u.set(set, v);
-            assert!(apply_menu(&mut s, &u.choices(), NO_MEANS), "{sweep:?} {set:?} = {v}: restart");
             assert!(
-                !apply_menu(&mut s, &u.choices(), NO_MEANS),
+                apply_menu(&mut s, &u.acq_choices(), NO_MEANS),
+                "{sweep:?} {set:?} = {v}: restart"
+            );
+            assert!(
+                !apply_menu(&mut s, &u.acq_choices(), NO_MEANS),
                 "{sweep:?} {set:?}: same again = none"
             );
         }
@@ -400,15 +408,15 @@ fn menu_choices_reach_the_setup() {
         "same choices = no restart"
     );
     let mut m = menu_of(&s);
-    m.sweep = Sweep::Normal; // seen on the device: Trigger Mode Normal, screen still 'Auto'
+    m.menu.sweep = Sweep::Normal; // seen on the device: Trigger Mode Normal, screen still 'Auto'
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert_eq!(s.sweep, Sweep::Normal);
-    m.on[1] = false;
-    m.coupling[0] = Coupling::Ac;
-    m.bw_limit[1] = true;
-    m.depth = Depth::K8;
-    m.trig_source = 1;
-    m.slope = Slope::Falling;
+    m.menu.on[1] = false;
+    m.menu.coupling[0] = Coupling::Ac;
+    m.menu.bw_limit[1] = true;
+    m.menu.depth = Depth::K8;
+    m.menu.trig_source = fpgamap::channel::ChannelId::Ch2;
+    m.menu.slope = Slope::Falling;
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert_eq!(menu_of(&s), m);
     let (tb, range, pos, level) = (s.tb, s.ch[0].range, s.ch[0].pos, s.trig_level_px);
@@ -646,11 +654,11 @@ fn ac_trigger_level_counts_from_the_running_mean() {
     let mut d = Setup::default();
     d.trig_level_px = 90;
     let mut m = menu_of(&d);
-    m.trig_ac = true;
+    m.menu.trig_ac = true;
     assert!(apply_menu(&mut d, &m, [50, 0]));
     assert_eq!(50 + d.trig_level_px, LEVEL_SPAN_PX);
     assert_eq!(level_ref(&d, [50, -7]), 50);
-    d.trig_source = 1;
+    d.trig_source = fpgamap::channel::ChannelId::Ch2;
     assert_eq!(level_ref(&d, [50, -7]), -7);
 }
 
@@ -663,7 +671,7 @@ fn serial_level_reference_is_the_engine_lane() {
     let mut s = Setup::default();
     s.ch[0].pos = 25;
     s.ch[1].pos = -10;
-    s.trig_source = 0;
+    s.trig_source = fpgamap::channel::ChannelId::Ch1;
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
         .with_serial(Default::default(), dm::with_protocol(dm::DEFAULT, Protocol::I2c));
     assert_eq!(level_ref(&s, [50, -7]), -10, "DC: the data lane's position");
@@ -703,7 +711,7 @@ fn serial_level_reference_is_the_engine_lane() {
 )]
 fn trigger_level_stays_on_screen() {
     let mut s = Setup::default();
-    s.trig_source = 1;
+    s.trig_source = fpgamap::channel::ChannelId::Ch2;
     s.ch[1].pos = 50;
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
     assert_eq!(s.trig_level_px, STEP_PX);
@@ -1034,7 +1042,7 @@ fn fft_16k_view_gives_depth_s16k_and_sample_mode() {
     {
         let view = View(Some(Fft { on: true, size, ..Fft::default() }));
         let mut c = menu_choices(&fpgamap::user::UserSettings::new(), &view);
-        c.mode = AcqMode::Peak;
+        c.menu.mode = AcqMode::Peak;
         let mut s = Setup::default();
         fpgamap::user::put_choices(&mut s, &c);
         assert_eq!((s.depth, s.mode), (depth, AcqMode::Sample), "{size:?}");

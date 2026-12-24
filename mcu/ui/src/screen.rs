@@ -60,7 +60,7 @@ pub fn page(test_screen: Option<usize>, mode: fpgamap::instrument::Mode) -> Page
 #[inline(never)] // one body for every `screen_view!`
 pub fn counter_freq(counter: &(u32, usize, Option<u64>), running: Option<&Setup>) -> Option<u64> {
     let &(_, channel, freq) = counter;
-    freq.filter(|_| running.is_some_and(|s| s.trig_source as usize & 1 == channel))
+    freq.filter(|_| running.is_some_and(|s| s.trig_source.index() == channel))
 }
 
 /// Which panel the overlay rule (`overlay_kind`) shows, before the About input is built (only when About shows).
@@ -352,7 +352,7 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             readouts::draw_seg(frame, menu.segments());
             if counter_on(user) {
                 // the trigger source's frequency counter (top right); '-' until the next refresh.
-                readouts::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
+                readouts::draw_counter(frame, shown.trig_source.index(), v.counter_freq);
             }
             // The decode bus row (label only while the entry list is empty; feeds it from the held record);
             // not drawn while a menu is open

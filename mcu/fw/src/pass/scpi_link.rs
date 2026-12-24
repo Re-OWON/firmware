@@ -58,8 +58,8 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
                 0
             },
         means: engine.trig_means(),
-        fft_on: choices.fft_on,
-        fft_size: choices.fft_size,
+        fft_on: choices.runtime.fft.is_some(),
+        fft_size: choices.runtime.fft.unwrap_or(fpgamap::take::FftSize::K8),
         depth_override: acq.shadow.depth(),
         seg: {
             let (count, index, time_clocks) =

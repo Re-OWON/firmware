@@ -170,17 +170,14 @@ impl FocusState {
     }
 }
 
-/// The menu settings that belong to the acquisition (the fw reads them from its menu values).
+/// The menu settings that belong to the acquisition (`user::choices` of the menu values).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuChoices {
     pub on: [bool; 2],
     pub coupling: [Coupling; 2],
     pub bw_limit: [bool; 2],
-    /// CH page 2 Invert On per channel (UserSettings::invert, runtime only).
-    pub invert: [bool; 2],
     pub depth: Depth,
-    /// 0 = CH1, 1 = CH2.
-    pub trig_source: u8,
+    pub trig_source: ChannelId,
     pub slope: Slope,
     pub sweep: Sweep,
     /// Trigger menu Coupling AC.
@@ -193,15 +190,24 @@ pub struct MenuChoices {
     pub mode: crate::acq::AcqMode,
     /// HOR page 3 Low-pass (Setting AcqLowPass): k 0..=4, 0 = Off (`Setup::lp`).
     pub lp: u8,
-    /// FFT view on (the shadow's FFT view config: `controls::choices_under` sets it,
-    /// `UserSettings::choices` gives false).
-    pub fft_on: bool,
-    /// The FFT view's take size (`take::fft_take_size` of its N, fft::Fft::points); read only with
-    /// `fft_on` (`UserSettings::choices` gives K8).
-    pub fft_size: FftSize,
-    /// HOR page 3 Segments (`Setup::segments`, log2 of the count; UserSettings::seg_choice, runtime only:
-    /// `choices` of the saved values gives 0).
+}
+
+/// The acquisition choices that no menu value holds; they are not stored, so all are off at boot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RuntimeChoices {
+    /// CH page 2 Invert On per channel (`UserSettings::invert`).
+    pub invert: [bool; 2],
+    /// HOR page 3 Segments (`UserSettings::seg_choice`, log2 of the count).
     pub segments: u8,
+    /// The take size of the FFT view while the view is on (`take::fft_take_size` of its N).
+    pub fft: Option<FftSize>,
+}
+
+/// All choices an acquisition is set up from (`user::put_choices`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcqChoices {
+    pub menu: MenuChoices,
+    pub runtime: RuntimeChoices,
 }
 
 /// The record depth of an FFT view record: depth = the FFT size, so the record fits one recorder
