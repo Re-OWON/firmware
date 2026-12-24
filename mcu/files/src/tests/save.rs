@@ -94,7 +94,7 @@ fn fill_up(d: &mut Ram) {
 fn shot_writes_the_fpgamap_bmp() {
     let (mut b, mut d, mut io) = (GlassBus::with(Glass::default()), ram(), ShotIo::new());
     without(&mut d, "IMAGE2.BMP");
-    io.request(1, readout());
+    assert!(io.request(1, readout()));
     assert!(io.active());
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!((o.note, o.name), ("Saved", "IMAGE2.BMP"));
@@ -103,7 +103,7 @@ fn shot_writes_the_fpgamap_bmp() {
     assert!(f == bmp(), "the file = Shot::fill of the read-back");
     assert!(d.changed >= 2, "UNIT ATTENTION on create and at the end");
     // a second shot rewrites the file in place
-    io.request(1, readout());
+    assert!(io.request(1, readout()));
     assert_eq!(run_shot(&mut io, &mut b, &mut d, 0, 10).0.note, "Saved");
     assert!(file(&mut d, "IMAGE2.BMP").unwrap() == bmp());
 }
@@ -113,7 +113,7 @@ fn shot_lend_refused_past_the_deadline_is_busy() {
     let (mut b, mut d, mut io) = (GlassBus::with(Glass::default()), ram(), ShotIo::new());
     let image = d.d.clone();
     d.refuse = true;
-    io.request(0, readout());
+    assert!(io.request(0, readout()));
     let (o, ms) = run_shot(&mut io, &mut b, &mut d, 0, 100);
     assert_eq!((o.note, o.name), ("Busy", "IMAGE1.BMP"));
     assert_eq!(ms, LEND_DEADLINE_MS);
