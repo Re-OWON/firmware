@@ -611,12 +611,11 @@ mod tests {
             source: fft::Source::Both { next_ch2: false },
             ..Fft::default()
         };
-        let mut cols = [3000i16; COLUMNS];
-        cols[100] = 3900;
-        cols[200] = 3500;
+        let mut cols = [1292i16; COLUMNS];
+        cols[100] = 2192;
+        cols[200] = 1792;
         let mut t = Trace::new();
         t.update(&cols, fpgamap::fft::Mode::Normal, 0);
-        t.set_offset(3500);
         let traces = [Trace::new(), t];
         let base = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap().with_lanes(
             &f,
@@ -668,12 +667,11 @@ mod tests {
         use fpgamap::acq::TIMEBASES;
         use fpgamap::fft_mcu::COLUMNS;
         use fpgamap::fft_view::Trace;
-        let mut cols = [3000i16; COLUMNS];
-        cols[100] = 3900;
-        cols[200] = 3500;
+        let mut cols = [1292i16; COLUMNS];
+        cols[100] = 2192;
+        cols[200] = 1792;
         let mut t = Trace::new();
         t.update(&cols, fpgamap::fft::Mode::Normal, 0);
-        t.set_offset(3500);
         let traces = [t.clone(), t];
         let mut longest = 0;
         let mut n = 0;

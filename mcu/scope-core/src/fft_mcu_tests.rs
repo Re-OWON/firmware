@@ -1150,7 +1150,6 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
                 let r = run_whole(size, win, Fold::default(), &pops);
                 let mut t = Trace::new();
                 t.update(r.cols(), crate::fft::Mode::Normal, 2);
-                t.set_offset(crate::fft::ZERO_DBFS_CODE as i16);
                 let rows = t.rows(&f);
                 let c = (0..COLUMNS).max_by_key(|&c| (t.code(c), core::cmp::Reverse(c))).unwrap();
                 let (_, peak_dbfs) = r.peak_dbfs();

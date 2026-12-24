@@ -16,17 +16,16 @@ fn view() -> Fft {
 }
 
 /// A trace whose columns are code `base` with a line of `top` at column `at`; the run's peak recorded as the label's
-/// (bin of the line, the line's dBFS code with the code offset 3000: the line reads 0 dBFS).
+/// (bin of the line, the line's dBFS code).
 fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
     let mut cols = [base; COLUMNS];
     cols[at] = top;
     let mut t = Trace::new();
     t.update(&cols, f.mode, f.avg_k);
-    t.set_offset(3000);
     let (start, stop) = fpgamap::fft::range_milli_hz(f, RATE_MILLI);
     let mhz = fpgamap::fft_peaks::centre(at as u16, start, stop);
     let bin = (mhz * u64::from(f.points()) / RATE_MILLI) as u16;
-    t.set_peak((bin, top - 3000));
+    t.set_peak((bin, top - fpgamap::fft::ZERO_DBFS_CODE as i16));
     t
 }
 
@@ -50,7 +49,7 @@ fn run(io: &mut FftCsvIo, d: &mut Ram, traces: &[Trace; 2]) -> Outcome {
 #[test]
 fn export_writes_the_columns_and_the_peak_table() {
     let f = view();
-    let traces = [trace(&f, 1500, 100, 3000), Trace::new()];
+    let traces = [trace(&f, 292, 100, 1792), Trace::new()];
     let (mut d, mut io) = (ram(), FftCsvIo::new());
     without(&mut d, NAME);
     assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 5).is_none());
@@ -97,7 +96,7 @@ fn export_writes_the_columns_and_the_peak_table() {
 #[test]
 fn both_lanes_and_refusals() {
     let f = Fft { source: FftSource::Both { next_ch2: false }, ..view() };
-    let traces = [trace(&f, 1500, 100, 3000), trace(&f, 1400, 200, 2800)];
+    let traces = [trace(&f, 292, 100, 1792), trace(&f, 192, 200, 1592)];
     let (mut d, mut io) = (ram(), FftCsvIo::new());
     without(&mut d, NAME);
     assert!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &traces, 0).is_none());
@@ -142,8 +141,8 @@ fn both_lanes_and_refusals() {
 #[test]
 fn a_changed_trace_ends_the_export() {
     let f = view();
-    let traces = [trace(&f, 1500, 100, 3000), Trace::new()];
-    let other = [trace(&f, 1500, 101, 3000), Trace::new()];
+    let traces = [trace(&f, 292, 100, 1792), Trace::new()];
+    let other = [trace(&f, 292, 101, 1792), Trace::new()];
     let (mut d, mut io) = (ram(), FftCsvIo::new());
     without(&mut d, NAME);
     assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 0).is_none());
@@ -157,7 +156,7 @@ fn a_changed_trace_ends_the_export() {
 #[test]
 fn dbv_unit_writes_dbv_levels() {
     let both = Fft { source: FftSource::Both { next_ch2: false }, ..view() };
-    let traces = [trace(&both, 1500, 100, 3000), trace(&both, 1400, 200, 2800)];
+    let traces = [trace(&both, 292, 100, 1792), trace(&both, 192, 200, 1592)];
     let export = |f: Fft, off: [i32; 2], ch_on: [bool; 2]| {
         let (mut d, mut io) = (ram(), FftCsvIo::new());
         without(&mut d, NAME);

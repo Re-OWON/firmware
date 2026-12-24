@@ -2,13 +2,13 @@ use super::*;
 use crate::fft::{Fft, Mode};
 
 const RATE: u64 = 1_638_400_000; // 1.6384 MS/s: bin spacing 100 Hz at N = 16384
-const OFF: i16 = 3500;
+const OFF: i16 = fft::ZERO_DBFS_CODE as i16;
 
 fn fft() -> Fft {
     Fft { on: true, ..Fft::default() }
 }
 
-/// A trace with the dBFS codes `lines` (column, code) over a flat floor, offset OFF as the fw's run gives it.
+/// A trace with the dBFS codes `lines` (column, code) over a flat floor, column codes as the run gives them.
 fn trace(lines: &[(usize, i32)], floor: i32) -> Trace {
     let mut cols = [(floor + i32::from(OFF)) as i16; COLUMNS];
     for &(c, l) in lines {
@@ -16,7 +16,6 @@ fn trace(lines: &[(usize, i32)], floor: i32) -> Trace {
     }
     let mut t = Trace::new();
     t.update(&cols, Mode::Normal, 0);
-    t.set_offset(OFF);
     t
 }
 
@@ -30,7 +29,7 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
     let f = fft();
     // columns of 8192 / 300 bins = 2730.67 Hz; strongest at column 100, then 60, 200, 20, 250, and a sixth (column 150)
     let t = trace(
-        &[(100, -600), (60, -900), (200, -1200), (20, -1500), (250, -1800), (150, -2100)],
+        &[(100, -600), (60, -900), (200, -1200), (20, -1500), (250, -1550), (150, -2100)],
         -3000,
     );
     let p = build(&t, &f, RATE);
@@ -42,7 +41,7 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
         assert_eq!(mhz, centre, "row {n}");
     }
     assert_eq!(p.row(0, start, stop).unwrap().1, fft::code_db_tenths(-600));
-    assert_eq!(p.row(4, start, stop).unwrap().1, fft::code_db_tenths(-1800));
+    assert_eq!(p.row(4, start, stop).unwrap().1, fft::code_db_tenths(-1550));
     // levels fall row by row
     assert!(
         (0..4).all(|n| p.row(n, start, stop).unwrap().1 > p.row(n + 1, start, stop).unwrap().1)
