@@ -209,31 +209,33 @@ pub struct SetupOverlay<'a> {
 
 record_fields! {
 /// What `SETUP2?` reads back, the rest of the scope page's overlay inputs (a second query: the
-/// `SETUP?` line is at LINE_CAP). The rows are the record's words (reply/fields.rs).
+/// `SETUP?` line is at LINE_CAP). The rows are the record's words (reply/fields.rs); the text form
+/// is `SETUP2 <key> <value> ..`, `-` = None, the FFT view `off` or `on` and its numbers, the reason
+/// of `missing` its `Debug` name.
 pub struct Setup2 {
     /// The FFT view the label draws, None = off.
-    pub fft: Option<FftView>,
+    pub fft: Option<FftView> => "fft",
     /// The shown REF slots R1..R4, None = not shown.
-    pub refs: [Option<Info>; 4],
+    pub refs: [Option<Info>; 4] => "r1" "r2" "r3" "r4",
     /// The last Display On that found nothing: (slot, why).
-    pub missing: Option<(u8, Missing)>,
+    pub missing: Option<(u8, Missing)> => "miss",
     /// Hold = Mask runs (the readout "Mask failed/tested" shows).
-    pub mask: bool,
+    pub mask: bool => "mask",
     /// Invert per channel.
-    pub invert: [u8; 2],
+    pub invert: [u8; 2] => "inv",
     /// The Hold option index (hold::HOLD_OPTIONS).
-    pub hold: u8,
+    pub hold: u8 => "hold",
     /// The Refresh setting (`UserSettings::get`).
-    pub refresh: u8,
-    pub held: Held,
+    pub refresh: u8 => "rfr",
+    pub held: Held => "ui",
     /// The Mask readout (failed, tested), None = not running.
-    pub mask_counts: Option<(u32, u32)>,
+    pub mask_counts: Option<(u32, u32)> => "mres",
     /// The last finished FFT run's peak ((bin, dBFS code), the run's view is the shown one).
-    pub fft_peak: Option<((u16, i16), bool)>,
+    pub fft_peak: Option<((u16, i16), bool)> => "pk",
     /// The peak (bin, dBFS code) of each CH1+CH2 trace.
-    pub fft_lanes: [Option<(u16, i16)>; 2],
+    pub fft_lanes: [Option<(u16, i16)>; 2] => "ln1" "ln2",
     /// The counter (trigger channel it measured, frequency in mHz; None = '-').
-    pub counter: (usize, Option<u64>),
+    pub counter: (usize, Option<u64>) => "cf",
 }
 }
 
@@ -271,39 +273,37 @@ pub struct Held {
 }
 }
 
-/// `SETUP2?` as the raw record `%SETUP2 <has> <words>` of the table `Setup2`. The host decoder
-/// rebuilds the text `SETUP2 fft <off|on <src> <win> <n> <zoom> <start>> r1 <-|<src> <range> <tb>
-/// <probe>> .. r4 .. miss <-|<slot> <why>> mask <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu>
-/// <list> <seg> <overlay 0..2> <selfcal> <note> mres <-|<failed> <tested>> pk <-|<bin> <code>
-/// <view>> ln1 <-|<bin> <code>> ln2 .. cf <ch> <-|<milli_hz>>`.
+/// `SETUP2?` as the raw record `%SETUP2 <has> <words>` of the table `Setup2`.
 pub fn setup2(s: &Setup2) -> impl ReplyText + '_ {
     record::<_, 34, 0>("SETUP2", s)
 }
 
 record_fields! {
 /// What `SETUP3?` reads back, the detail of the held states `SETUP2?` flags (each is its default
-/// while the state is not up). The rows are the record's words (reply/fields.rs).
+/// while the state is not up). The rows are the record's words (reply/fields.rs); the text form
+/// is `SETUP3 <key> <value> ..`, `-` = None, the note texts quoted with `"` and `\` escaped by a
+/// backslash.
 pub struct Setup3<'a> {
     /// `ui::menu::Menu::path_code`.
-    pub path: [u8; 6],
+    pub path: [u8; 6] => "mp",
     /// The menu's uptime (the System menu's "Turned on" item).
-    pub on_ms: u64,
+    pub on_ms: u64 => "on",
     /// The Upgrade item (`ui::menu::UpgradeState`: 0 idle, 1 armed, 2 error).
-    pub upgrade: u8,
+    pub upgrade: u8 => "up",
     /// `Menu::segments`.
-    pub seg: SegShown,
+    pub seg: SegShown => "sg",
     /// The About panel, None = not up.
-    pub about: Option<AboutPanel<'a>>,
+    pub about: Option<AboutPanel<'a>> => "ab",
     /// The FPGA image panel, None = not up.
-    pub image: Option<ImagePanel>,
+    pub image: Option<ImagePanel> => "im",
     /// The note line (error tone, text), None = no note.
-    pub note: Option<(bool, &'a str)>,
+    pub note: Option<(bool, &'a str)> => "nt",
     /// The slot (0..3) of the item whose confirm prompt "Again?" is up, None = none.
-    pub armed: Option<u8>,
+    pub armed: Option<u8> => "ar",
     /// The item-box note (`ui::menu::Act::code` of the item's act, text), None = none.
-    pub item_note: Option<(u8, &'a str)>,
+    pub item_note: Option<(u8, &'a str)> => "bx",
     /// The image kind the image panel shows, None = not read or no panel.
-    pub image_kind: Option<u16>,
+    pub image_kind: Option<u16> => "im+",
 }
 }
 
@@ -341,13 +341,8 @@ record_fields!(impl SegShown {
 });
 
 /// `SETUP3?` as the raw record `%SETUP3 <serial> <fw> <note> <box note> <has> <words>` of the table
-/// `Setup3` (the texts first, so a text ending in blanks is not at the line end). The host decoder
-/// rebuilds the text `SETUP3 mp <6 path numbers> on <ms> up <n> sg <count> <max> <held> <fin> <k>
-/// <ts> ab <-|<serial> <fw> <id> <-|<rev> <build>> <ms>> im <-|<missing> <ready> <id> <rev> <exp id>
-/// <exp rev> <kind|->> nt <-|<tone> "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the texts quoted
-/// there (`"` and `\` escaped by a backslash, at most 44 / 32 written characters; read back by
-/// `take_quoted` of `uirender --scope`). A control byte of a text is sent as `?` (Rec::text), so the
-/// record stays one line.
+/// `Setup3` (the texts first, so a text ending in blanks is not at the line end). A control byte of a
+/// text is sent as `?` (Rec::text), so the record stays one line.
 pub fn setup3<'a>(s: &'a Setup3<'a>) -> impl ReplyText + 'a {
     record::<_, 31, 4>("SETUP3", s)
 }
