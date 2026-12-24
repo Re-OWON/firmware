@@ -25,10 +25,11 @@ pub const LABELS: [&str; 9] = [
     "SLEEPTEST DONE",
     "SLEEPTEST ABORTED",
 ];
-/// The row 0xB9 value of each of the six states.
-/// `LABELS` index of the end texts.
+/// `LABELS` index of the end text after the sixth state.
 pub const DONE: u8 = 7;
+/// `LABELS` index of the end text of a test a key stopped.
 pub const ABORTED: u8 = 8;
+/// The row 0xB9 value of each of the six states.
 pub const VALUES: [u16; 6] = [0, 1, 0, 2, 0, 3];
 
 /// What one `tick` (or the `abort`) asks the fw to do.

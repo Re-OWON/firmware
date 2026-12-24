@@ -46,7 +46,7 @@ impl LoopStat {
     }
 
     /// Passes (exempt ones excluded) that took 5000 us or more since the start / LOOP CLEAR: the bins from the one holding 5000 us on
-    /// (LOOP? `over5ms`; DONE-4 judges over5ms / n <= 1 %, the same quantity as p99 <= 5000 without the bin-edge rounding).
+    /// (LOOP? `over5ms`: over5ms / n <= 1 % is the same quantity as p99 <= 5000 without the bin-edge rounding).
     pub fn over5ms(&self) -> u32 {
         self.bins[bin_of(5_000)..].iter().fold(0u32, |a, &n| a.saturating_add(n))
     }
@@ -80,9 +80,9 @@ pub const STEP_TAGS: usize = 21;
 pub struct StepStats {
     pub max_us: u32,
     pub max_tag: u8,
-    pub step_us: [u32; STEP_TAGS],
+    pub step_max_us: [u32; STEP_TAGS],
     pub step_n: [u32; STEP_TAGS],
-    pub step_sum_us: [u64; STEP_TAGS], // u64: a u32 sum of tag 9 tops out after ~71 min (loop-rate hand-back), the mean would drift low
+    pub step_sum_us: [u64; STEP_TAGS], // u64: a u32 sum of tag 9 tops out after ~71 min, the mean would drift low
 }
 
 impl StepStats {
@@ -90,7 +90,7 @@ impl StepStats {
         StepStats {
             max_us: 0,
             max_tag: 0,
-            step_us: [0; STEP_TAGS],
+            step_max_us: [0; STEP_TAGS],
             step_n: [0; STEP_TAGS],
             step_sum_us: [0; STEP_TAGS],
         }
@@ -105,7 +105,7 @@ impl StepStats {
         let t = (tag as usize).min(STEP_TAGS - 1);
         self.step_n[t] = self.step_n[t].wrapping_add(1);
         self.step_sum_us[t] = self.step_sum_us[t].saturating_add(u64::from(us));
-        self.step_us[t] = self.step_us[t].max(us);
+        self.step_max_us[t] = self.step_max_us[t].max(us);
     }
 }
 

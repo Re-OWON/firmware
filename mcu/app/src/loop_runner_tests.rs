@@ -687,9 +687,9 @@ fn step_stats_record() {
     // a tag above the table counts in the last slot (tag 20, the decode read), the max keeps its own tag
     s.record(25, 10);
     assert_eq!((s.max_us, s.max_tag), (400, 20));
-    assert_eq!((s.step_n[3], s.step_sum_us[3], s.step_us[3]), (2, 150, 100));
+    assert_eq!((s.step_n[3], s.step_sum_us[3], s.step_max_us[3]), (2, 150, 100));
     assert_eq!(
-        (s.step_n[STEP_TAGS - 1], s.step_sum_us[STEP_TAGS - 1], s.step_us[STEP_TAGS - 1]),
+        (s.step_n[STEP_TAGS - 1], s.step_sum_us[STEP_TAGS - 1], s.step_max_us[STEP_TAGS - 1]),
         (2, 410, 400)
     );
     // equal time does not move the max tag
