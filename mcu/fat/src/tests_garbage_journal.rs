@@ -20,10 +20,14 @@ const FAT: u32 = 0x40000;
 const ROOT: u32 = 0x41000;
 const ROOT_SECTORS: u32 = 4;
 const SYSTEM_DIR: u32 = 0x45000;
+const TABLE_DATA: u32 = 0x46000;
 const NOT_DONE: u32 = u32::MAX;
 /// Reads of one replay: the log scan (64 reads of 64 B), the FAT checksum (128 reads of 32 B), the record, the slot, the
-/// head and the mount.
+/// head, the mount, the directories of the root and SYSTEM/TABLE.BIN.
 const READ_BOUND: u32 = 400;
+/// The same on a drive whose root is full or whose chains are rings: the root twice (512 entries), and for each walk of
+/// a chain at most one read per cluster.
+const READ_BOUND_HOSTILE: u32 = READ_BOUND + 2 * 512 + 2 * 1979;
 /// Sector writes of one replay: the FAT copies (1) + the target + the log erase; programs: strike, last byte, done.
 const SECTOR_WRITE_BOUND: u32 = 3;
 const PROGRAM_BOUND: u32 = 4;
@@ -32,6 +36,7 @@ const PROGRAM_BOUND: u32 = 4;
 /// operation `cut` leaves `torn` bytes of it done, and every later access fails until `power_on`.
 struct Flash {
     d: Vec<u8>,
+    read_bound: u32,
     reads: u32,
     sector_writes: u32,
     programs: u32,
@@ -43,6 +48,9 @@ struct Flash {
 }
 
 impl Flash {
+    fn new(d: Vec<u8>) -> Flash {
+        Flash { d, read_bound: READ_BOUND, reads: 0, sector_writes: 0, programs: 0, touched: BTreeSet::new(), ops: 0, cut: None, dead: false }
+    }
     fn count_op(&mut self) -> Option<usize> {
         let cut = self.cut.filter(|&(at, _)| at == self.ops).map(|(_, torn)| torn);
         self.ops += 1;
@@ -55,7 +63,7 @@ impl Disk for Flash {
     type Error = ();
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
         self.reads += 1;
-        assert!(self.reads <= READ_BOUND, "{} reads in one replay (unbounded loop?)", self.reads);
+        assert!(self.reads <= self.read_bound, "{} reads in one replay (unbounded loop?)", self.reads);
         if self.dead {
             return Err(());
         }
@@ -164,7 +172,7 @@ struct Tally {
 #[test]
 fn journal_replay_mutated_and_random() {
     let pristine = crate::test_drive::drive();
-    let mut flash = Flash { d: pristine.clone(), reads: 0, sector_writes: 0, programs: 0, touched: BTreeSet::new(), ops: 0, cut: None, dead: false };
+    let mut flash = Flash::new(pristine.clone());
     let metadata = [FAT, ROOT, ROOT + 0x1000, ROOT + 0x2000, ROOT + 0x3000, SYSTEM_DIR];
     let mut tally = Tally::default();
     garbage::run("journal replay", 0x70C0_0001, garbage::ROUNDS, |rng, _| {
@@ -191,9 +199,9 @@ fn journal_replay_mutated_and_random() {
             let record = LOG as usize + 16 * last;
             match rng.below(12) {
                 0 => {
-                    // No file data sector: `recover` does not refuse one, but only `write_meta` makes records, for the
-                    // FAT and directory sectors, and the record's checksum covers the target.
-                    let target = *rng.pick(&[FAT, ROOT, ROOT + 0x1000, ROOT + 0x3000, SYSTEM_DIR, 0, LOG, VOLUME, VOLUME - 0x1000, ROOT + 7]);
+                    let target = *rng.pick(&[
+                        FAT, ROOT, ROOT + 0x1000, ROOT + 0x3000, SYSTEM_DIR, 0, LOG, VOLUME, VOLUME - 0x1000, ROOT + 7, TABLE_DATA, TABLE_DATA + 0x1000,
+                    ]);
                     put_word(&mut flash.d, record, target);
                 }
                 1 => {
@@ -313,4 +321,158 @@ fn journal_replay_mutated_and_random() {
     assert!(tally.open_checked > 100, "open records accepted: {tally:?}");
     assert!(tally.repeated > 20, "target repaired: {tally:?}");
     assert!(tally.refused_crc > 20, "open records refused: {tally:?}");
+}
+
+/// The log with one open record, its checksum right for the drive as it is: `image` for `target`, in slot 0.
+fn put_open_record(d: &mut [u8], target: u32, image: &Sector) {
+    d[LOG as usize..LOG as usize + SECTOR].fill(0xFF);
+    d[SLOTS as usize..SLOTS as usize + SECTOR].copy_from_slice(image);
+    let crc = record_crc(fat_crc(d, target), target, 0, image);
+    for (i, word) in [target, 0, crc, NOT_DONE].into_iter().enumerate() {
+        put_word(d, LOG as usize + 4 * i, word);
+    }
+}
+
+/// `recover` twice. The second one must find no open record: a boot judges a record once, whatever the verdict.
+fn replay_once(d: Vec<u8>) -> Flash {
+    let mut flash = Flash::new(d);
+    flash.read_bound = READ_BOUND_HOSTILE;
+    let _ = recover(&mut flash, &mut [0u8; SECTOR]);
+    let after = flash.d.clone();
+    (flash.reads, flash.touched) = (0, BTreeSet::new());
+    assert_eq!(recover(&mut flash, &mut [0u8; SECTOR]), Ok(false), "the record is still open");
+    assert!(flash.d == after && flash.touched.is_empty());
+    flash
+}
+
+fn sector_of(d: &[u8], addr: u32) -> Sector {
+    d[addr as usize..addr as usize + SECTOR].try_into().unwrap()
+}
+
+fn cluster(c: u16) -> u32 {
+    SYSTEM_DIR + (c as u32 - 2) * SECTOR as u32
+}
+
+fn put_fat(d: &mut [u8], c: u16, next: u16) {
+    fat12_set(&mut d[FAT as usize..FAT as usize + SECTOR], c, next);
+}
+
+fn put_dir_entry(d: &mut [u8], at: u32, name: &[u8; 11], first: u16) {
+    d[at as usize..at as usize + 32].copy_from_slice(&Entry { at, name: *name, attr: ATTR_DIR, cluster: first, size: 0 }.encode());
+}
+
+/// The made-up drive with a file of two clusters in the root (4, 5), a deleted directory (6, reused by nobody) and a
+/// second cluster of `SYSTEM` (7), whose first cluster is full.
+fn drive_with_files() -> Vec<u8> {
+    let mut d = crate::test_drive::drive();
+    let file = Entry { at: ROOT + 32, name: *b"DATA    CSV", attr: 0x20, cluster: 4, size: 2 * SECTOR as u32 };
+    d[ROOT as usize + 32..][..32].copy_from_slice(&file.encode());
+    put_dir_entry(&mut d, ROOT + 64, b"\xE5LD        ", 6);
+    for (c, next) in [(4, 5), (5, FAT12_EOC), (2, 7), (7, FAT12_EOC)] {
+        put_fat(&mut d, c, next);
+    }
+    d[cluster(4) as usize..cluster(6) as usize].fill(b'\n'); // no head of a directory sector
+    for n in 3..SECTOR as u32 / 32 {
+        let e = Entry { at: 0, name: *b"FULL    BIN", attr: 0x20, cluster: 0, size: 0 };
+        d[(SYSTEM_DIR + 32 * n) as usize..][..32].copy_from_slice(&e.encode());
+    }
+    d[cluster(7) as usize..cluster(8) as usize].fill(0);
+    d
+}
+
+/// FR-23: a PC writes a record with a right checksum for a cluster that holds no directory. The cluster stays, the record is done.
+#[test]
+fn a_crafted_record_never_overwrites_file_data() {
+    let mut linked = drive_with_files();
+    put_dir_entry(&mut linked, ROOT + 96, b"EVIL       ", 3); // a directory entry that leads to TABLE.BIN's cluster
+    let mut chained = drive_with_files();
+    put_dir_entry(&mut chained, ROOT + 96, b"EVIL       ", 8); // a directory whose second cluster is TABLE.BIN's
+    put_fat(&mut chained, 8, 3);
+    let mut ring = drive_with_files();
+    for n in 3..512 {
+        put_dir_entry(&mut ring, ROOT + 32 * n, b"RING       ", 8);
+    }
+    put_fat(&mut ring, 8, 9);
+    put_fat(&mut ring, 9, 8);
+    let image = [0x20; SECTOR];
+    let mut written = Vec::new();
+    for (name, drive, targets) in [
+        ("plain", drive_with_files(), &[TABLE_DATA, cluster(4), cluster(5), cluster(6), cluster(100), cluster(1980), cluster(1981), FAT - 0x1000, ROOT + 7, u32::MAX][..]),
+        ("entry to TABLE.BIN", linked, &[TABLE_DATA]),
+        ("chain to TABLE.BIN", chained, &[TABLE_DATA]),
+        ("ring", ring, &[TABLE_DATA, cluster(5)]),
+    ] {
+        for &target in targets {
+            let mut d = drive.clone();
+            put_open_record(&mut d, target, &image);
+            let flash = replay_once(d.clone());
+            if flash.d[SLOTS as usize..] != d[SLOTS as usize..] || flash.d[..LOG as usize] != d[..LOG as usize] {
+                written.push(std::format!("{name}: {target:#x}"));
+            }
+        }
+    }
+    assert!(written.is_empty(), "overwritten: {written:?}");
+}
+
+/// What the firmware writes through the journal is still repeated: the FAT, every root sector, both clusters of a
+/// directory; struck out, erased, or programmed without the last byte.
+#[test]
+fn records_of_the_fat_and_directories_are_repeated() {
+    let drive = drive_with_files();
+    for target in [FAT, ROOT, ROOT + 0x1000, ROOT + 0x2000, ROOT + 0x3000, cluster(2), cluster(7)] {
+        let mut image = sector_of(&drive, target);
+        if target == FAT {
+            image[30..33].fill(0xFF);
+        } else {
+            image[..32].copy_from_slice(&Entry { at: 0, name: *b"NEW     TXT", attr: 0x20, cluster: 0, size: 0 }.encode());
+        }
+        for damage in 0..3 {
+            let mut d = drive.clone();
+            put_open_record(&mut d, target, &image);
+            let t = target as usize;
+            match damage {
+                0 => d[t..t + 11].fill(0),
+                1 => d[t..t + SECTOR].fill(0xFF),
+                _ => {
+                    d[t..t + SECTOR].copy_from_slice(&image);
+                    d[t + if target == FAT { 0 } else { 11 }] = 0xFF;
+                }
+            }
+            let flash = replay_once(d.clone());
+            assert!(sector_of(&flash.d, target) == image, "{target:#x}, damage {damage}: not repeated");
+            d[t..t + SECTOR].copy_from_slice(&image);
+            assert!(flash.d[SLOTS as usize..] == d[SLOTS as usize..], "{target:#x}, damage {damage}: another sector changed");
+        }
+    }
+}
+
+/// Two FAT copies: only the first says which clusters a directory has. The second, half written or with another chain,
+/// neither stops a repeat nor makes a cluster a target; and a directory record for another first FAT is not repeated.
+#[test]
+fn the_first_fat_decides_about_a_directory_cluster() {
+    let mut drive = drive_with_files();
+    drive.copy_within(FAT as usize..0x80_0000 - SECTOR, FAT as usize + SECTOR);
+    drive[VOLUME as usize + 16] = 2;
+    let at = |c: u16| cluster(c) + SECTOR as u32;
+    let second = FAT as usize + SECTOR;
+    drive[second + 9..second + SECTOR].fill(0xFF);
+    fat12_set(&mut drive[second..second + SECTOR], 2, 4); // SYSTEM goes on in the file's cluster
+    let image = [0x20; SECTOR];
+    for (c, repeated) in [(7, true), (4, false)] {
+        let mut d = drive.clone();
+        put_open_record(&mut d, at(c), &image);
+        let flash = replay_once(d.clone());
+        assert_eq!(sector_of(&flash.d, at(c)) == image, repeated, "cluster {c}");
+    }
+    // the second FAT copy itself is no target
+    let mut d = drive.clone();
+    put_open_record(&mut d, second as u32, &image);
+    assert!(replay_once(d.clone()).d[SLOTS as usize..] == d[SLOTS as usize..]);
+    // the first FAT half written after the record was made: nothing is repeated
+    let mut d = drive;
+    put_open_record(&mut d, at(7), &image);
+    d[FAT as usize + 9..FAT as usize + SECTOR].fill(0xFF);
+    let mut flash = Flash::new(d.clone());
+    assert_eq!(recover(&mut flash, &mut [0u8; SECTOR]), Ok(false));
+    assert!(flash.d == d);
 }
