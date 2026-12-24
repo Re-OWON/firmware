@@ -8,39 +8,29 @@
 //! both ADC halves, which then sample the same input, read the same (`Correction::halves`).
 
 use crate::acq::Sweep;
-use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN, RANGES};
+use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN};
 use crate::num::div_round;
 use crate::start::Setup;
 
-/// Correction in offset DAC codes. Indexing (`c[ch][range][end]`) reaches the ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Correction {
-    /// [channel][range][0 = dac_lo end (pos -POS_SPAN), 1 = dac_hi end (pos +POS_SPAN)], measured with the 20 MHz
-    /// limit off.
-    pub ends: [[[i16; 2]; 16]; 2],
-    /// [channel][range]: added to both ends while that channel's 20 MHz limit is on (measured at
-    /// BW_POINT).
-    /// HYPOTHESIS: the limit shifts both ends of a range alike; readings at both ends with the
-    /// limit on prove it.
-    pub bw_on: [[i16; 16]; 2],
-    /// [channel]: the match of the other ADC half while that channel is on alone.
-    /// HYPOTHESIS: one match serves every range, the difference arises behind the PGA; a sweep on a
-    /// second range proves it. The time difference of the halves is not corrected.
-    pub halves: [HalfMatch; 2],
-    /// [channel][range - RANGE_MIN]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`),
-    /// measured at MID_POINT.
-    /// i8 (RAM: three static copies): 127 DAC codes are 4 trace codes on the longest span; a larger
-    /// one is a fault.
-    /// HYPOTHESIS: the centre's deviation from the line through both ends falls linearly to them;
-    /// readings between the three points prove it.
-    pub mid: [[i8; RANGES]; 2],
-}
-pub const ZERO: Correction = Correction {
-    ends: [[[0; 2]; 16]; 2],
-    bw_on: [[0; 16]; 2],
-    halves: [HalfMatch::NOT_MEASURED; 2],
-    mid: [[0; RANGES]; 2],
+mod correction;
+mod halves;
+mod measure;
+
+#[cfg(test)]
+use crate::fe::RANGES;
+#[cfg(test)]
+use correction::CELLS;
+use correction::cell_limit;
+pub use correction::{
+    BW_CELL, CORR_MAX_CODES, Cell, CellRefusal, Correction, HALF_CELL, MID_CELL, ZERO,
+    corr_limit_codes, corrected, end_codes, with_cell,
 };
+pub(crate) use halves::half_setup;
+#[cfg(test)]
+use halves::{HALF_WEIGHTS, half_weight};
+pub use halves::{HalfReading, Probe, SweepPoint, SweepStep};
+use halves::{HalfSums, sat32};
+pub use measure::{Acc, Sample, Trace};
 
 /// Revision of the arithmetic a stored correction was measured with: how `corrected` and `fe::front_end` turn the cells
 /// into register words, and how a point is judged. Raised with every change that moves the trace of a stored
@@ -75,30 +65,13 @@ pub const HALF_POINTS: u8 = 2;
 /// reach the outer ones, their weight is 0.
 pub const HALF_SPOTS: u8 = 25;
 const HALF_FIRST_IDX: u8 = 2;
-/// Weight (Q15 format) of the position |pos| = 5 px x index: the part of its period a sine of 62
-/// pad codes spends within half a step of that level, (asin((x + h/2) / 62) - asin((x - h/2) / 62))
-/// / pi with x, h = the position and the step in pad codes at the gain word 957 (the channels'
-/// words differ from it by under 1 %). A test recomputes the table.
-const HALF_WEIGHTS: [i16; HALF_SPOTS as usize / 2 + 1] =
-    [900, 904, 914, 932, 959, 998, 1053, 1131, 1247, 1435, 1803, 3266, 1291];
 const RANGE_STEPS: u16 = (RANGE_MAX - RANGE_MIN + 1) as u16 * POINTS as u16;
 /// Steps of one Self-cal run (ranges RANGE_MIN..=RANGE_MAX x POINTS, then the positions of the ADC halves): the `N` of the `SCAL?`
 /// `prog=n/N` cell.
 pub const PROGRESS_TOTAL: u16 = RANGE_STEPS + (HALF_POINTS * HALF_SPOTS) as u16;
-/// Cell numbers of a Correction (`Correction::cell`, the console's `end`): 0 = dac_lo end, 1 = dac_hi end, BW_CELL =
-/// bw_on, HALF_CELL = the ADC halves (the first two of its 16 values are the gain and the trim), MID_CELL = the centre.
-/// Not the run order of the points: the numbers go over the wire to the host tools, so the older ones stay.
-pub const BW_CELL: u8 = 2;
-pub const HALF_CELL: u8 = 3;
-pub const MID_CELL: u8 = 4;
-const CELLS: u8 = 5;
 /// Range of the halves steps: the one the difference of the halves was recorded at; its attenuator relay is as in the last
 /// range (no relay settle).
 pub const HALF_RANGE: u8 = 10;
-/// Timebase of the halves steps: 1 us/div, one channel = 250 MSa/s, both halves alternate in the record.
-const HALF_TB: u8 = 7;
-/// Trigger level (code) of the halves steps: above both alternating levels, so the records are forced ones.
-const HALF_TRIG_CODE: i32 = 100;
 /// Largest accepted mismatch of the halves: gain (1/16384) and trim (codes). More is a fault, not a mismatch.
 pub(crate) const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
 /// (`SCAL TRIM` applies the same limit to a probe's reading.)
@@ -119,80 +92,12 @@ pub fn point_cell(point: u8) -> u8 {
     }
 }
 
-fn sat32(v: i64) -> i32 {
-    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
-}
-
 /// The trace position (pixels) a point of a range is measured at (the halves steps: `SelfCal::half_pos`).
 fn point_pos(point: u8) -> i32 {
     match point {
         0 => -POS_SPAN,
         1 => POS_SPAN,
         _ => 0,
-    }
-}
-
-/// The acquisition the ADC halves are measured with: channel `c` alone at `range` and trace position `pos`, 20 MHz limit
-/// off, records forced by the Auto timeout (no level reaches HALF_TRIG_CODE).
-#[expect(
-    clippy::field_reassign_with_default,
-    reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
-)]
-pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
-    let mut s = Setup::default();
-    s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false }; 2];
-    s.ch[1 - c].on = false;
-    s.bw_limit = [false; 2];
-    s.sweep = Sweep::Auto;
-    s.h_pos_ps = 0;
-    s.trig_source = c as u8;
-    s.trig_level_px = HALF_TRIG_CODE - pos;
-    s.tb = HALF_TB;
-    s
-}
-
-impl core::ops::Index<usize> for Correction {
-    type Output = [[i16; 2]; 16];
-    fn index(&self, ch: usize) -> &Self::Output {
-        &self.ends[ch]
-    }
-}
-
-impl core::ops::IndexMut<usize> for Correction {
-    fn index_mut(&mut self, ch: usize) -> &mut Self::Output {
-        &mut self.ends[ch]
-    }
-}
-
-impl Correction {
-    /// One cell by its number: 0 / 1 = that end, BW_CELL = the 20 MHz limit, HALF_CELL = the match of the ADC halves
-    /// (`range` 0 = gain, 1 = trim, else 0), MID_CELL = the centre (0 outside RANGE_MIN..=RANGE_MAX).
-    pub fn cell(&self, ch: usize, range: usize, cell: u8) -> i16 {
-        match (cell, range) {
-            (0 | 1, _) => self.ends[ch][range][cell as usize],
-            (BW_CELL, _) => self.bw_on[ch][range],
-            (HALF_CELL, 0) => self.halves[ch].gain,
-            (HALF_CELL, 1) => self.halves[ch].trim,
-            (MID_CELL, _) => self.mid[ch]
-                .get(range.wrapping_sub(RANGE_MIN as usize))
-                .map_or(0, |&v| i16::from(v)),
-            _ => 0,
-        }
-    }
-
-    /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within `cell_limit`).
-    fn set_cell(&mut self, ch: usize, range: usize, cell: u8, code: i16) {
-        match cell {
-            0 | 1 => self.ends[ch][range][cell as usize] = code,
-            MID_CELL => self.mid[ch][range - RANGE_MIN as usize] = code as i8,
-            _ => self.bw_on[ch][range] = code,
-        }
-    }
-
-    /// DAC codes added at end `end` of channel `ch`, range `range`, with that channel's 20 MHz limit `bw_limit`.
-    pub fn applied(&self, ch: usize, range: usize, end: usize, bw_limit: bool) -> i32 {
-        i32::from(self.ends[ch][range][end])
-            + if bw_limit { i32::from(self.bw_on[ch][range]) } else { 0 }
     }
 }
 
@@ -248,184 +153,8 @@ pub const AVG_UPDATES: u8 = 8;
 pub const MAX_ITER: u8 = 5;
 /// Steps kept for the console readout (SCAL?).
 pub const TRACE_LEN: usize = 8;
-/// Largest accepted correction in trace codes (pixels) at its end point: half a division. A larger one = a DC level on
-/// the input (absorbed otherwise: Fail::Signal tests p2p only) or a fault, never a calibration drift.
-/// Seen on the device: range 4 -22 / range 5 -12 codes = a DC level ON THE INPUT (AC coupling -> ~0 codes, both
-/// channels equal) = the generator (off) on the test wire loop, not a front-end offset -> Fail::Range there is correct.
-pub const CORR_MAX_CODES: i64 = crate::fe::PX_PER_DIV as i64 / 2;
 /// Trigger level distance from the trace during a step (pixels; 1.6 div).
 const TRIG_AWAY_PX: i32 = 40;
-
-/// The master calibration with a correction applied for the 20 MHz limit state `bw_limit` per channel (Setup::bw_limit;
-/// saturating at the DAC word limits).
-pub fn corrected(master: &Cal, c: &Correction, bw_limit: [bool; 2]) -> Cal {
-    let mut cal = master.clone();
-    cal.halves = c.halves;
-    cal.mid = c.mid;
-    for ch in 0..2 {
-        for r in 0..16 {
-            cal.dac_lo[ch][r] = (i32::from(cal.dac_lo[ch][r]) + c.applied(ch, r, 0, bw_limit[ch]))
-                .clamp(0, 0xFFFF) as u16;
-            cal.dac_hi[ch][r] = (i32::from(cal.dac_hi[ch][r]) + c.applied(ch, r, 1, bw_limit[ch]))
-                .clamp(0, 0xFFFF) as u16;
-        }
-    }
-    cal
-}
-
-/// Largest |correction| (DAC codes) accepted at an end point whose master DAC span is `span`: CORR_MAX_CODES trace
-/// codes (1 trace code = span / (2 POS_SPAN) DAC codes). The run fails with Fail::Range beyond it; the console
-/// override (`with_cell`) refuses beyond it.
-#[inline(always)]
-pub fn corr_limit_codes(span: i64) -> i64 {
-    CORR_MAX_CODES * span.abs() / (2 * i64::from(POS_SPAN))
-}
-
-/// `corr_limit_codes` of one cell: the centre cell also stays within its i8.
-fn cell_limit(cell: u8, span: i64) -> i64 {
-    let limit = corr_limit_codes(span);
-    if cell == MID_CELL { limit.min(i64::from(i8::MAX)) } else { limit }
-}
-
-/// One cell of a Correction: channel 0..=1, range, `end` = the cell number: 0 = dac_lo (LO), 1 = dac_hi (HI), BW_CELL
-/// (BW) or MID_CELL (MI).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cell {
-    pub ch: u8,
-    pub range: u8,
-    pub end: u8,
-}
-
-/// Why `with_cell` refuses a code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CellRefusal {
-    /// Channel above 1, HALF_CELL (measured only) or no cell number, or a range outside RANGE_MIN..=RANGE_MAX (Self-cal corrects only those).
-    NoSuchCell,
-    /// The master DAC span of that range is 0: no correction is legal there.
-    NoSpan,
-    /// |code| above the legal limit (`cell_limit`, DAC codes) of that cell.
-    Code { limit: i16 },
-}
-
-/// `c` with one cell set to `code` (console `SCAL SET`; the mean per code at one end point).
-/// The caller applies the result as the correction in force (RAM only); the stored correction is not an input and
-/// stays as it is, so the override is lost at power-off and by any Self-cal run, `SCAL CLEAR` or reboot.
-// Cold (console only): own section, out of the fast-flash hot patterns (fw/memory.x).
-pub fn with_cell(
-    master: &Cal,
-    c: &Correction,
-    cell: Cell,
-    code: i16,
-) -> Result<Correction, CellRefusal> {
-    if cell.ch > 1
-        || cell.end == HALF_CELL
-        || cell.end >= CELLS
-        || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range)
-    {
-        return Err(CellRefusal::NoSuchCell);
-    }
-    let (ch, r) = (cell.ch as usize, cell.range as usize);
-    let span = master.dac_span(ch, r);
-    if span == 0 {
-        return Err(CellRefusal::NoSpan);
-    }
-    let limit = cell_limit(cell.end, span);
-    if i64::from(code).abs() > limit {
-        return Err(CellRefusal::Code { limit: limit.min(i64::from(i16::MAX)) as i16 });
-    }
-    let mut out = *c;
-    out.set_cell(ch, r, cell.end, code);
-    Ok(out)
-}
-
-/// One cell (end 0 = LO, 1 = HI, BW_CELL = BW, MID_CELL = MI) of one channel over the 16 ranges, as console
-/// `SCAL? <1|2> <LO|HI|BW|AD|MI>` reports it; HALF_CELL = AD: gain, trim of the ADC halves, then zeros.
-pub fn end_codes(c: &Correction, ch: u8, end: u8) -> [i16; 16] {
-    let ch = ch as usize % 2;
-    core::array::from_fn(|r| c.cell(ch, r, end))
-}
-
-/// Measured state of one channel at the current step: the mean in milli-codes relative to screen centre
-/// (meas_stream::LevelResult::mean_milli(0)), the other levels as for the autoset (`autoset::LevelSample`).
-pub type Sample = crate::autoset::LevelSample;
-
-impl Sample {
-    pub fn of(u: &crate::measure::Update) -> Sample {
-        let l = &u.levels;
-        Sample { mean_milli_code: l.mean_milli(0), p2p: l.pkpk(), top: l.top, base: l.base }
-    }
-}
-
-/// The measure updates of one step, averaged (the caller feeds only updates taken after `settle_ms`: the first
-/// update after a restart still shows the old level). Worst case kept for the signal / rail checks.
-#[derive(Clone, Copy, Debug)]
-pub struct Acc {
-    n: u8,
-    sum: [i32; 2],
-    p2p: [u8; 2],
-    top: [i8; 2],
-    base: [i8; 2],
-    missing: [bool; 2],
-}
-
-impl Default for Acc {
-    fn default() -> Self {
-        Acc {
-            n: 0,
-            sum: [0; 2],
-            p2p: [0; 2],
-            top: [i8::MIN; 2],
-            base: [i8::MAX; 2],
-            missing: [false; 2],
-        }
-    }
-}
-
-impl Acc {
-    pub fn push(&mut self, m: [Option<Sample>; 2]) {
-        for (c, s) in m.iter().enumerate() {
-            match s {
-                None => self.missing[c] = true,
-                Some(s) => {
-                    self.sum[c] = self.sum[c].saturating_add(s.mean_milli_code);
-                    self.p2p[c] = self.p2p[c].max(s.p2p);
-                    self.top[c] = self.top[c].max(s.top);
-                    self.base[c] = self.base[c].min(s.base);
-                }
-            }
-        }
-        self.n = self.n.saturating_add(1);
-    }
-
-    pub fn full(&self) -> bool {
-        self.n >= AVG_UPDATES
-    }
-
-    /// The averaged samples (None: a channel had no result in one of the updates, or no update yet).
-    pub fn result(&self) -> [Option<Sample>; 2] {
-        [0, 1].map(|c| {
-            (self.n > 0 && !self.missing[c]).then(|| Sample {
-                mean_milli_code: div_round(i64::from(self.sum[c]), i64::from(self.n)) as i32,
-                p2p: self.p2p[c],
-                top: self.top[c],
-                base: self.base[c],
-            })
-        })
-    }
-}
-
-/// One step of a run (console SCAL?): both channels' means and corrections before / after the step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Trace {
-    pub range: u8,
-    pub point: u8,
-    /// Iterations per channel after the step.
-    pub iter: [u8; 2],
-    /// Averaged mean (milli-codes) per channel; i32::MIN = no result.
-    pub mean_mc: [i32; 2],
-    pub before: [i16; 2],
-    pub after: [i16; 2],
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fail {
@@ -451,82 +180,6 @@ pub enum Progress {
     Again,
     Done(Correction),
     Failed(Fail, u8),
-}
-
-/// A probe run's measured values (`SelfCal::probe_step`), unlimited: the weighted mean of other - own (milli-codes at the
-/// pads), the gain word from its slope (1/16384 of the own half, `HalfMatch::ONE`) and the trim (codes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HalfReading {
-    pub centre_mc: i32,
-    pub gain: i32,
-    pub trim: i32,
-}
-
-/// Running sums of a halves step over its positions, of the record mean D = (own - other) / 2 in milli-codes.
-#[derive(Clone, Copy, Default)]
-struct HalfSums {
-    /// sum(weight x D)
-    level: i64,
-    /// sum(weight x pos x D), pos in pixels
-    slope: i64,
-}
-
-impl HalfSums {
-    fn add(&mut self, pos: i32, d_mc: i64) {
-        let w = half_weight(pos) * d_mc;
-        self.level += w;
-        self.slope += w * i64::from(pos);
-    }
-
-    /// other = k own + b, weighted: b = the mean of other - own = -2 D, trim -b; k - 1 = sum(w x (other - own)) /
-    /// sum(w x^2) with x = pos * 1024 / `g` pad codes (`g` = the own half's gain word); gain 1 / k. None: k not above 0.
-    fn reading(&self, g: i64) -> Option<HalfReading> {
-        let (mut norm, mut square) = (0, 0);
-        for i in 0..HALF_SPOTS {
-            let pos = sweep_pos(HALF_FIRST_IDX + i);
-            norm += half_weight(pos);
-            square += half_weight(pos) * i64::from(pos * pos);
-        }
-        let one = square * 1000 * 1024;
-        let k = one - 2 * self.slope * g;
-        if k <= 0 {
-            return None;
-        }
-        Some(HalfReading {
-            centre_mc: sat32(div_round(-2 * self.level, norm)),
-            gain: sat32(div_round(i64::from(HalfMatch::ONE) * one, k)),
-            trim: sat32(div_round(2 * self.level, norm * 1000)),
-        })
-    }
-}
-
-fn half_weight(pos: i32) -> i64 {
-    i64::from(HALF_WEIGHTS[(pos.abs() / SWEEP_STEP) as usize])
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Probe {
-    Again,
-    Done(HalfReading),
-    Failed(Fail),
-}
-
-/// One position of a sweep (`SelfCal::sweep_step`): the mean of the even and of the odd samples of the record (the ADC
-/// halves A and B, sample 0 = A in a forced record) in milli-codes of the pad level, before any gain or trim.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SweepPoint {
-    pub idx: u8,
-    pub even_mc: i32,
-    pub odd_mc: i32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SweepStep {
-    Again,
-    /// The position is measured (the sweep stands at the next one) ...
-    Point(SweepPoint),
-    /// ... or has no usable record: its index and why (the sweep goes on at the next one).
-    Failed(u8, Fail),
 }
 
 /// One judged reading of a channel: its correction (DAC codes) and its error against the marker

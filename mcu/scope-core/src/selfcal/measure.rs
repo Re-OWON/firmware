@@ -1,0 +1,91 @@
+//! The measure side of a Self-cal step: the sample of one update, the average of a step's updates
+//! and the trace line of a step.
+
+use crate::num::div_round;
+
+use super::AVG_UPDATES;
+
+/// Measured state of one channel at the current step: the mean in milli-codes relative to screen
+/// centre (meas_stream::LevelResult::mean_milli(0)), the other levels as for the autoset
+/// (`autoset::LevelSample`).
+pub type Sample = crate::autoset::LevelSample;
+
+impl Sample {
+    pub fn of(u: &crate::measure::Update) -> Sample {
+        let l = &u.levels;
+        Sample { mean_milli_code: l.mean_milli(0), p2p: l.pkpk(), top: l.top, base: l.base }
+    }
+}
+
+/// The measure updates of one step, averaged (the caller feeds only updates taken after
+/// `settle_ms`: the first update after a restart still shows the old level). Worst case kept for
+/// the signal / rail checks.
+#[derive(Clone, Copy, Debug)]
+pub struct Acc {
+    n: u8,
+    sum: [i32; 2],
+    p2p: [u8; 2],
+    top: [i8; 2],
+    base: [i8; 2],
+    missing: [bool; 2],
+}
+
+impl Default for Acc {
+    fn default() -> Self {
+        Acc {
+            n: 0,
+            sum: [0; 2],
+            p2p: [0; 2],
+            top: [i8::MIN; 2],
+            base: [i8::MAX; 2],
+            missing: [false; 2],
+        }
+    }
+}
+
+impl Acc {
+    pub fn push(&mut self, m: [Option<Sample>; 2]) {
+        for (c, s) in m.iter().enumerate() {
+            match s {
+                None => self.missing[c] = true,
+                Some(s) => {
+                    self.sum[c] = self.sum[c].saturating_add(s.mean_milli_code);
+                    self.p2p[c] = self.p2p[c].max(s.p2p);
+                    self.top[c] = self.top[c].max(s.top);
+                    self.base[c] = self.base[c].min(s.base);
+                }
+            }
+        }
+        self.n = self.n.saturating_add(1);
+    }
+
+    pub fn full(&self) -> bool {
+        self.n >= AVG_UPDATES
+    }
+
+    /// The averaged samples (None: a channel had no result in one of the updates, or no update
+    /// yet).
+    pub fn result(&self) -> [Option<Sample>; 2] {
+        [0, 1].map(|c| {
+            (self.n > 0 && !self.missing[c]).then(|| Sample {
+                mean_milli_code: div_round(i64::from(self.sum[c]), i64::from(self.n)) as i32,
+                p2p: self.p2p[c],
+                top: self.top[c],
+                base: self.base[c],
+            })
+        })
+    }
+}
+
+/// One step of a run (console SCAL?): both channels' means and corrections before / after the step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Trace {
+    pub range: u8,
+    pub point: u8,
+    /// Iterations per channel after the step.
+    pub iter: [u8; 2],
+    /// Averaged mean (milli-codes) per channel; i32::MIN = no result.
+    pub mean_mc: [i32; 2],
+    pub before: [i16; 2],
+    pub after: [i16; 2],
+}
