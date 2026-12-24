@@ -52,7 +52,6 @@ params	mcu/fw/src/pass/usb_io.rs	pass_usb_resume	8
 params	mcu/scope-core/src/serial_rows.rs	rows	8
 params	mcu/scope-core/src/trig_align.rs	ets_place	8
 params	mcu/scope-core/src/trig_align.rs	with_place	8
-params	mcu/ui/src/screen.rs	live_input	8
 params	toolchain/bitstream/eg4_netlist.py	add_generic	9
 params	toolchain/cosim/cosim.py	boot	8
 params	toolchain/cosim/cosim.py	boot_replay_run	10
@@ -126,14 +125,10 @@ fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	slot_fit_records_overflows	146
 fnlines	mcu/ui/src/fresh_look/dmm_page_tests.rs	slot_fit_list	168
 fnlines	mcu/ui/src/fresh_look/gen_page_tests.rs	slot_fit_list	247
 fnlines	mcu/ui/src/fresh_look/menu_bar_tests.rs	slot_fit_list_has_no_overflow	125
-fnlines	mcu/ui/src/menu/draw.rs	view	140
-fnlines	mcu/ui/src/menu/state.rs	field_step	128
-fnlines	mcu/ui/src/menu/state.rs	key	176
 fnlines	mcu/ui/src/menu_tests.rs	every_shown_item_changes_a_console_readable_setting	140
 fnlines	mcu/ui/src/note_tests.rs	tone_table_every_put_site	187
 fnlines	mcu/ui/src/pixel_golden_tests.rs	scope_cases	168
 fnlines	mcu/ui/src/screen_tests.rs	dodged_readout_box_and_fft_label_block_share_no_pixel	156
-fnlines	mcu/ui/src/sweep.rs	step	125
 fnlines	mcu/ui/src/tests.rs	live_view_follows_the_setup	136
 fnlines	toolchain/bitstream/eg4_verilog.py	params	103
 fnlines	toolchain/cosim/cosim.py	boot_replay_run	136
