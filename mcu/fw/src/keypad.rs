@@ -2,15 +2,14 @@
 //! bits 0..3; columns PC0 PC1 PC2 PC15 -> bits 4..7; direct keys to GND on PC14 / PC13 -> bits 8 /
 //! 9; a bit is 0 when its line reads low. Phases: DIRECT (a direct key skips the matrix), ROWS
 //! (columns open-drain low: read rows), COLUMNS (rows open-drain low: read columns)
-//! Key code = app::keyscan::decode (index in its 21-entry table; 19/20 = two-key patterns), key
-//! names app::keyscan::held. A word is accepted after equal consecutive scans spanning
-//! app::keyscan::DEBOUNCE_MS. Only the keypad pins' CTL nibbles are modified (PC5 = ADC, GPIOE EXMC
-//! untouched); levels via BOP/BC; outputs open-drain 2 MHz (PC13 to PC15 limit).
+//! Key words, numbers and names: app::keyscan `KEY_TABLE`. A word is accepted after equal
+//! consecutive scans spanning app::keyscan::DEBOUNCE_MS. Only the keypad pins' CTL nibbles are
+//! modified (PC5 = ADC, GPIOE EXMC untouched); levels via BOP/BC; outputs open-drain 2 MHz (PC13
+//! to PC15 limit).
 
 use crate::ports::{PortC, PortE};
+use app::keyscan::IDLE_WORD;
 use gd32f3::gd32f303 as pac;
-
-pub const IDLE_WORD: u16 = 0x3FF;
 
 /// 1 ms per phase at 120 MHz (full scan 3 ms).
 const PHASE_CYCLES: u32 = crate::clock::CYCLES_PER_MS;
@@ -46,7 +45,7 @@ pub struct Keypad {
     debounce: app::keyscan::Debounce,
     /// Debounced word.
     pub word: u16,
-    /// Key code of the debounced word (KEY_PATTERNS index), None = unknown pattern.
+    /// Key code of the debounced word (app::keyscan::decode), None = unknown pattern.
     pub code: Option<u8>,
     /// Accepted transitions idle -> key.
     pub presses: u32,
