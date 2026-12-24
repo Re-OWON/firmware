@@ -10,16 +10,16 @@
 //! every state in between. The original bootloader starts it too, as its app, until the original
 //! update file is installed.
 
-use crate::layout::{FLASH_BASE, PAGE, STOCK_BOOTLOADER_END};
+use crate::layout::{FLASH_BASE, PAGE, ORIGINAL_BOOTLOADER_END};
 use crate::package::Refused;
-use crate::stock_backup::{self, Fault};
+use crate::original_backup::{self, Fault};
 use crate::update::{self, Failure};
-use crate::{crc, stock_package, swap, Chip, FlashFault, ReadOnly, Source};
+use crate::{crc, vendor_package, swap, Chip, FlashFault, ReadOnly, Source};
 use core::cell::RefCell;
 
-pub use crate::stock_package::check;
+pub use crate::vendor_package::check;
 
-const PAGES: u32 = (STOCK_BOOTLOADER_END - FLASH_BASE) / PAGE;
+const PAGES: u32 = (ORIGINAL_BOOTLOADER_END - FLASH_BASE) / PAGE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stopped {
@@ -36,46 +36,46 @@ pub enum Stopped {
 /// `program` = the two vector words of the restorer. Ok = the original bootloader is in place and
 /// read back: reset.
 pub fn restore<C: Chip>(chip: &mut C, disk: &mut ReadOnly<impl Source>, program: [u32; 2], buf: &mut [u8]) -> Result<(), Stopped> {
-    if stock_bootloader_starts(chip) {
+    if original_bootloader_starts(chip) {
         return Err(Stopped::Restored);
     }
-    let backup = stock_backup::open(chip, disk, buf).map_err(Stopped::Backup)?;
+    let backup = original_backup::open(chip, disk, buf).map_err(Stopped::Backup)?;
     check(chip, disk, buf).map_err(Stopped::Vendor)?;
     let disk = RefCell::new(disk);
     let content = |at: u32, page: &mut [u8]| backup.read(*disk.borrow_mut(), at, page).map_err(|_| FlashFault);
     let status = |chip: &mut C, page: &mut [u8]| {
-        content(stock_backup::BOOTLOADER, page)?;
-        stock_package::write_armed(chip, page)
+        content(original_backup::BOOTLOADER, page)?;
+        vendor_package::write_armed(chip, page)
     };
     swap::replace(chip, program, PAGES, |index, page| content(index * PAGE, page), status, buf).map_err(|_| Stopped::Flash)
 }
 
-fn stock_bootloader_starts(chip: &mut impl Chip) -> bool {
-    stock_backup::known(crc::of_flash(chip, FLASH_BASE, stock_backup::CODE))
+fn original_bootloader_starts(chip: &mut impl Chip) -> bool {
+    original_backup::known(crc::of_flash(chip, FLASH_BASE, original_backup::CODE))
 }
 
 /// After the host has written to the drive of a stopped restorer: true = `update`, then a reset.
 ///
 /// With the original bootloader in place: the host brought a original update file (`seen`, see
-/// `stock_package`). Else: a REOWON.UPP other than this program for our bootloader, or both files
+/// `vendor_package`). Else: a REOWON.UPP other than this program for our bootloader, or both files
 /// of the way back are good now.
 pub fn host_brought_package(
     chip: &mut impl Chip,
     disk: &mut ReadOnly<impl Source>,
-    seen: &mut Option<stock_package::Package>,
+    seen: &mut Option<vendor_package::Package>,
     buf: &mut [u8],
 ) -> bool {
-    if stock_bootloader_starts(chip) {
-        return stock_package::host_brought_package(chip, disk, seen, buf);
+    if original_bootloader_starts(chip) {
+        return vendor_package::host_brought_package(chip, disk, seen, buf);
     }
-    other_app(chip, disk, buf) || (stock_backup::open(chip, disk, buf).is_ok() && check(chip, disk, buf).is_ok())
+    other_app(chip, disk, buf) || (original_backup::open(chip, disk, buf).is_ok() && check(chip, disk, buf).is_ok())
 }
 
 /// Set the update flag of the bootloader in place if there is a file for it. Without one the reset
 /// starts the restorer.
 pub fn update(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [u8]) -> Result<(), Failure> {
-    if stock_bootloader_starts(chip) {
-        return stock_package::update(chip, disk, buf);
+    if original_bootloader_starts(chip) {
+        return vendor_package::update(chip, disk, buf);
     }
     if other_app(chip, disk, buf) {
         return update::arm(chip, buf).map_err(|_| Failure::Write);

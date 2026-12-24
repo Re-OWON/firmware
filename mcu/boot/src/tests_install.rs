@@ -3,14 +3,14 @@
 
 use crate::install::{install, Payload, Stopped};
 use crate::layout::*;
-use crate::stock_backup::{self as backup, Fault};
-use crate::stock_package::{self, host_brought_package};
+use crate::original_backup::{self as backup, Fault};
+use crate::vendor_package::{self, host_brought_package};
 use crate::{swap, Chip, FlashFault, ReadOnly, Source};
 use fat::{Disk, Sector, Volume, SECTOR};
 use std::{cell::RefCell, rc::Rc, sync::LazyLock, vec, vec::Vec};
 
 /// The first two words of the installer.
-const PROGRAM: [u32; 2] = [0x2000_FF00, STOCK_APP_BASE + 0x201];
+const PROGRAM: [u32; 2] = [0x2000_FF00, ORIGINAL_APP_BASE + 0x201];
 pub(crate) const STATUS: usize = (STATUS_PAGE - FLASH_BASE) as usize;
 
 /// How far the operation gets in which the power fails.
@@ -267,8 +267,8 @@ fn run(unit: &Unit) -> Result<(), Stopped> {
 /// What a reset starts, from the vectors in page 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Starts {
-    /// The stock bootloader, and it starts the installer: its flag is clear.
-    Stock,
+    /// The original bootloader, and it starts the installer: its flag is clear.
+    Original,
     Installer,
     Ours,
     Nothing,
@@ -277,7 +277,7 @@ enum Starts {
 fn starts(unit: &Unit) -> Starts {
     let flash = &unit.0.borrow().flash;
     if flash[..backup::CODE as usize] == **KNOWN_BOOTLOADER {
-        Starts::Stock
+        Starts::Original
     } else if [crate::u32_at(flash, 0), crate::u32_at(flash, 4)] == PROGRAM {
         Starts::Installer
     } else if flash[..PAYLOAD.len()] == **PAYLOAD {
@@ -299,10 +299,10 @@ fn assert_installed(unit: &Unit, before: &Unit) {
 
 fn below_app_untouched(unit: &Unit) -> bool {
     let ops = unit.0.borrow().ops.clone();
-    !ops.iter().any(|op| matches!(op, Op::Erase(at) | Op::Program(at) if *at < STOCK_APP_BASE))
+    !ops.iter().any(|op| matches!(op, Op::Erase(at) | Op::Program(at) if *at < ORIGINAL_APP_BASE))
 }
 
-/// A vendor file: head as in toolchain/package/package.py `stock_package`, `len` bytes of app.
+/// A vendor file: head as in toolchain/package/package.py `vendor_package`, `len` bytes of app.
 pub(crate) fn vendor_file(len: u32, seed: u8) -> Vec<u8> {
     let mut plain = vec![0; 0xC8 + len as usize];
     plain[0x14..0x1F].copy_from_slice(b"UpgradePack");
@@ -411,7 +411,7 @@ fn power_cut_while_the_backup_is_written_leaves_none_or_a_whole_one() {
 }
 
 #[test]
-fn install_saves_the_stock_bootloader_and_puts_ours_in_place() {
+fn install_saves_the_original_bootloader_and_puts_ours_in_place() {
     let (unit, before) = (Unit::new(drive(&[])), Unit::new(drive(&[])));
     assert_eq!(run(&unit), Ok(()));
     assert_installed(&unit, &before);
@@ -459,7 +459,7 @@ fn power_cut_anywhere_converges_outside_the_two_page_0_windows() {
             match starts {
                 Starts::Nothing => dead += 1,
                 Starts::Ours => assert_installed(&unit, &before),
-                Starts::Stock | Starts::Installer => {
+                Starts::Original | Starts::Installer => {
                     assert_eq!(run(&unit), Ok(()), "operation {at} {torn:?}");
                     assert_installed(&unit, &before);
                     assert!(unit.file("STOCKBL.BIN").unwrap() == backup, "operation {at} {torn:?}");
@@ -489,7 +489,7 @@ fn second_power_cut_during_the_repeat_converges_too() {
                     break;
                 }
             }
-            if matches!(starts(&unit), Starts::Stock | Starts::Installer) {
+            if matches!(starts(&unit), Starts::Original | Starts::Installer) {
                 assert_eq!(run(&unit), Ok(()), "{first} {second}");
                 assert_installed(&unit, &before);
             }
@@ -522,7 +522,7 @@ fn backup_is_not_touched_once_the_replacement_has_begun() {
 }
 
 #[test]
-fn refusals_leave_the_stock_bootloader_as_it_is() {
+fn refusals_leave_the_original_bootloader_as_it_is() {
     let full = || drive(&[("REOWON.UPP", 112 * SECTOR as u32)]); // 13 of 125 clusters free, one less than needed
     let refused = |unit: Unit, why: Stopped| {
         let before = unit.0.borrow().flash.clone();
@@ -579,12 +579,12 @@ fn worn_cell_leaves_a_unit_that_starts_the_installer_again() {
     }
 }
 
-fn look(unit: &Unit, seen: &mut Option<stock_package::Package>) -> bool {
+fn look(unit: &Unit, seen: &mut Option<vendor_package::Package>) -> bool {
     host_brought_package(&mut unit.chip(), &mut ReadOnly(unit.disk()), seen, &mut [0; SECTOR])
 }
 
-fn stock_check(unit: &Unit) -> Option<stock_package::Package> {
-    stock_package::check(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).ok()
+fn vendor_file_check(unit: &Unit) -> Option<vendor_package::Package> {
+    vendor_package::check(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).ok()
 }
 
 #[test]
@@ -592,11 +592,11 @@ fn vendor_file_the_host_brings_is_armed() {
     let unit = Unit::new(drive(&[]));
     unit.0.borrow_mut().flash[0x100] ^= 1; // the refusal: another bootloader
     let before = unit.0.borrow().flash.clone();
-    let mut seen = stock_check(&unit);
+    let mut seen = vendor_file_check(&unit);
     assert!(!look(&unit, &mut seen), "no file");
     copy(&unit, "SCOPE.UPP", &vendor_file(90_001, 1));
     assert!(look(&unit, &mut seen));
-    stock_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).unwrap();
+    vendor_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).unwrap();
     let mut wanted = before;
     wanted[STATUS + 8] = 1;
     assert!(unit.0.borrow().flash == wanted, "the flag and nothing else");
@@ -607,7 +607,7 @@ fn vendor_file_the_host_brings_is_armed() {
 fn file_that_was_there_or_is_no_good_is_not_armed() {
     let unit = Unit::new(drive(&[]));
     copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 1));
-    let mut seen = stock_check(&unit);
+    let mut seen = vendor_file_check(&unit);
     assert!(seen.is_some() && !look(&unit, &mut seen), "there before");
     copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 2));
     assert!(look(&unit, &mut seen), "replaced");
@@ -631,7 +631,7 @@ fn file_that_was_there_or_is_no_good_is_not_armed() {
         set(0x68, 0),                                   // empty app
         set(0x68, 9_001),                               // app past the end of the file
         set(0x64, u32::MAX),                            // offset overflows
-        set(0x68, STATUS_PAGE - STOCK_APP_BASE + 1),    // app over the status page
+        set(0x68, STATUS_PAGE - ORIGINAL_APP_BASE + 1),    // app over the status page
         b"REOWONUP".repeat(100),
     ];
     for (index, bytes) in bad.iter().enumerate() {
@@ -658,7 +658,7 @@ fn power_cut_while_arming_leaves_the_flag_clear_or_the_page_whole() {
         copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 1));
         unit
     };
-    let arm = |unit: &Unit| stock_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]);
+    let arm = |unit: &Unit| vendor_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]);
     let whole = armed();
     arm(&whole).unwrap();
     let count = whole.0.borrow().ops.len();
@@ -670,7 +670,7 @@ fn power_cut_while_arming_leaves_the_flag_clear_or_the_page_whole() {
             unit.power_on();
             let flag = unit.chip().word(STATUS_PAGE + 8);
             assert!(flag != 1 || unit.0.borrow().flash == whole.0.borrow().flash, "operation {at} {torn:?}");
-            assert_eq!(starts(&unit), Starts::Stock);
+            assert_eq!(starts(&unit), Starts::Original);
         }
     }
     arm(&whole).unwrap();

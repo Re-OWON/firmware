@@ -112,10 +112,9 @@ impl ProgressBar {
     }
 }
 
-// Screen capture through registers 0xA0..0xA5 (= our shot_* rows): 0xA5 = 1, ~100 ms, then 40
-// blocks of 1,920 pixels: pixel address -> 0xA1 (low 16) + 0xA2 (high 16), 0xA0 = 1, poll
-// 0xA4 != 0, read 1,920 RGB565 words from 0xA3 (row-major); finally 0xA5 = 0. The 0xA4 poll is
-// bounded by a timeout.
+// Screen capture through registers 0x60..0x64 (= our shot_* rows): wait ~100 ms, then 40 blocks
+// of 1,920 pixels: pixel address -> 0x61 (low 16) + 0x62 (bit 16), 0x60 = 1, poll 0x64 != 0, read
+// 1,920 RGB565 words from 0x63 (row-major). The 0x64 poll is bounded by a timeout.
 // The read loop (with the ready handshake) is crate::glass::readback, shared by all screenshot
 // targets and SHOT? / PIX?.
 use crate::glass::readback::{ReadBack, Window, WINDOWS, WINDOW_PIXELS};

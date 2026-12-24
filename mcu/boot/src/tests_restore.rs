@@ -2,12 +2,12 @@
 
 use crate::layout::*;
 use crate::restore::{check, host_brought_package, restore, update, Stopped};
-use crate::stock_backup::{self as backup, Fault};
+use crate::original_backup::{self as backup, Fault};
 use crate::tests_install::*;
 use crate::{package::Refused, swap, ReadOnly};
 use fat::SECTOR;
 
-const PROGRAM: [u32; 2] = [0x2000_FF00, STOCK_BOOTLOADER_END + 0x145];
+const PROGRAM: [u32; 2] = [0x2000_FF00, ORIGINAL_BOOTLOADER_END + 0x145];
 
 /// Our bootloader and the restorer in the flash, all files of the way back on the drive.
 fn ready() -> Unit {
@@ -15,7 +15,7 @@ fn ready() -> Unit {
     unit.0.borrow_mut().writable = restorer_writable;
     copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 1));
     let mut state = unit.0.borrow_mut();
-    state.flash[..(STOCK_APP_BASE - FLASH_BASE) as usize].fill(0x77);
+    state.flash[..(ORIGINAL_APP_BASE - FLASH_BASE) as usize].fill(0x77);
     state.flash[..PAYLOAD.len()].copy_from_slice(&PAYLOAD);
     state.flash[STATUS..][..PAGE as usize].fill(0xFF); // the words of the original are only in the backup
     drop(state);
@@ -32,7 +32,7 @@ fn run(unit: &Unit) -> Result<(), Stopped> {
 fn assert_restored(unit: &Unit, before: &Unit) {
     let saved = unit.file("STOCKBL.BIN").unwrap()[backup::HEADER as usize..].to_vec();
     let mut wanted = before.0.borrow().flash.clone();
-    let end = (STOCK_BOOTLOADER_END - FLASH_BASE) as usize;
+    let end = (ORIGINAL_BOOTLOADER_END - FLASH_BASE) as usize;
     wanted[..end].copy_from_slice(&saved[..end]);
     wanted[STATUS..][..PAGE as usize].copy_from_slice(&saved[backup::BOOTLOADER as usize..]);
     wanted[STATUS + 8..STATUS + 12].copy_from_slice(&[1, 0, 0, 0]);
@@ -48,7 +48,7 @@ fn restorer_puts_the_backup_in_place_and_arms_the_vendor_file() {
     let ops = unit.0.borrow().ops.clone();
     let erased: Vec<u32> = ops.iter().filter_map(|op| if let Op::Erase(at) = op { Some((at - FLASH_BASE) / PAGE) } else { None }).collect();
     assert_eq!(erased, (0..17).chain([(STATUS_PAGE - FLASH_BASE) / PAGE, 0]).collect::<Vec<_>>());
-    assert_eq!(run(&unit), Err(Stopped::Restored), "started by the stock bootloader");
+    assert_eq!(run(&unit), Err(Stopped::Restored), "started by the original bootloader");
 }
 
 #[test]
@@ -130,12 +130,12 @@ fn rename(unit: &Unit, name: &str) {
     state.drive[at] = b'X';
 }
 
-fn brought(unit: &Unit, seen: &mut Option<crate::stock_package::Package>) -> bool {
+fn brought(unit: &Unit, seen: &mut Option<crate::vendor_package::Package>) -> bool {
     host_brought_package(&mut unit.chip(), &mut ReadOnly(unit.disk()), seen, &mut [0; SECTOR])
 }
 
 #[test]
-fn stock_bootloader_without_its_app_gets_a_vendor_file_the_host_brings() {
+fn original_bootloader_without_its_app_gets_a_vendor_file_the_host_brings() {
     let unit = ready();
     run(&unit).unwrap();
     unit.0.borrow_mut().flash[STATUS + 8] = 0; // the flag is cleared before the file is installed

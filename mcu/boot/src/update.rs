@@ -7,7 +7,7 @@
 
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RECORD, RECORD_PAGE, STATUS_PAGE};
 use crate::package::{self, Package, Refused};
-use crate::{crc, stock_package, u32_at, Chip, FlashFault, ReadOnly, Source};
+use crate::{crc, vendor_package, u32_at, Chip, FlashFault, ReadOnly, Source};
 use settings::crash_count::RESCUE_AT;
 use settings::upgrade_record as status;
 
@@ -90,7 +90,7 @@ pub fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
         rewrite = step == status::Plan::Rewrite;
         if rewrite {
             // judged by what the page holds then; `buf` keeps the content for the next round
-            let _ = stock_package::write_status(chip, &|word| u32_at(buf, word as usize * 4));
+            let _ = vendor_package::write_status(chip, &|word| u32_at(buf, word as usize * 4));
         }
         for &(index, value) in step.writes() {
             let _ = chip.program(STATUS_PAGE + index as u32 * 4, value);

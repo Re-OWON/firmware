@@ -102,7 +102,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 |---|---|
 | user drive: partition at sector 63, 1985 sectors of 4096 bytes, 512 root entries, 1979 clusters | `fat/src/lib.rs`; `fat/src/journal.rs`, `VOLUME` |
 | status page: words 0 to 3 hold check and gate values, word 2 is the update flag. The log in words 4 to 511 is ours | `settings/src/upgrade_record.rs`; `fw/src/status_page.rs`, header |
-| where the original bootloader ends and its application begins; the check value of the one bootloader our installer replaces | `boot/src/layout.rs`; `boot/src/stock_backup.rs`, `KNOWN` |
+| where the original bootloader ends and its application begins; the check value of the one bootloader our installer replaces | `boot/src/layout.rs`; `boot/src/original_backup.rs`, `KNOWN` |
 
 ## Formats kept compatible on purpose
 
@@ -123,7 +123,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | calibration file `TABLE.BIN`: its layout is read, the file is never changed | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/lib.rs`, `settings/src/tests.rs` |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |
-| original update file `Scope.upp` (title `UpgradePack`, eight key bytes), so that our firmware can be installed on an original unit and the original put back | `boot/src/stock_package.rs`; `files/src/tests/package.rs` |
+| original update file `Scope.upp` (title `UpgradePack`, eight key bytes), so that our firmware can be installed on an original unit and the original put back | `boot/src/vendor_package.rs`; `files/src/tests/package.rs` |
 
 ## What is our own
 
