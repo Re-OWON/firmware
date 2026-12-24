@@ -52,7 +52,9 @@ fn gen_set(i: &mut Remote, call: &mut Call, field: Field) -> Result<(), Error> {
     i.edit_gen(|g| g.set(field, v.ratio(1, -exp, 1, GEN_CAP)))
 }
 
-/// Shared query body of every `gen_node!` instance (the stub passes the field).
+/// Shared query body of every `gen_node!` instance (the stub passes the field). The count is
+/// printed '%.6e' (7 significant digits, the format of the original firmware's FUNCtion replies):
+/// a micro-unit count with more digits is rounded to those 7.
 #[inline(never)]
 fn gen_query(
     i: &mut Remote,

@@ -1,9 +1,10 @@
-//! The SCPI instrument tree: the command set of the SCPI reference of the original firmware on an
-//! instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the Instrument
-//! plus safe borrows of the App and the fw's per-message `Facts`) and push their changes as `Op`
-//! tags (state payloads staged once per kind in `Pending`) in message order; a query reads the view
-//! overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw applies
-//! the queue after the message (app::scpi_link::scpi_apply), each op the way the key path does it.
+//! The SCPI instrument tree: the command set of the original firmware (`docs/16-usb-scpi.md`) on
+//! an instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the
+//! Instrument plus safe borrows of the App and the fw's per-message `Facts`) and push their changes
+//! as `Op` tags (state payloads staged once per kind in `Pending`) in message order; a query reads
+//! the view overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw
+//! applies the queue after the message (app::scpi_link::scpi_apply), each op the way the key path
+//! does it.
 //! Reply formats: see the doc of `TREE`.
 use crate::command::App;
 use crate::controls::{self, Means};
@@ -18,8 +19,8 @@ use fpgamap::user;
 use fpgamap::window::SCREEN_POINTS;
 use scpi::{Call, Common, Dec, Device, Error, Node, Param, Response, cmp_pow10, system_error_next};
 
-use ::dmm::{Func, Group, Plan, Reading, State, Target, Unit};
-use ::dmm::{GOAL_PRESSES, GOAL_SETTLE_FRAMES, RangeGoal, Session};
+use ::dmm::{Func, Group, Plan, Reading, State, Target};
+use ::dmm::{GOAL_PRESSES, RangeGoal, SWITCH_SETTLE_FRAMES, Session};
 use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
 use ui::menu::{SETTINGS, Setting};
 
@@ -28,6 +29,12 @@ use ui::menu::{SETTINGS, Setting};
 /// The vocabulary word of menu setting `s` in `menu` (Menu::values order), an option past the vocabulary clamps to the last.
 fn vocab_word<'a>(menu: &[u8; SETTINGS], s: Setting, vocab: &[&'a str]) -> &'a str {
     vocab[(menu[s as usize] as usize).min(vocab.len() - 1)]
+}
+
+/// A boolean reply: ON / OFF.
+pub(super) fn on_off(out: &mut Response, on: bool) -> Result<(), Error> {
+    out.write_str(if on { "ON" } else { "OFF" })?;
+    Ok(())
 }
 
 const ON_OFF: &[&str] = &["ON", "OFF"];
@@ -86,17 +93,21 @@ macro_rules! menu_node {
         }
     };
     ($kw:expr, $s:ident, $vocab:expr, $children:expr) => {
-        menu_node!(@ false, $kw, $s, $vocab, $children)
+        menu_node!(@ None, $kw, $s, $vocab, $children)
     };
     ($kw:expr, $s:ident, $vocab:expr) => {
-        menu_node!(@ false, $kw, $s, $vocab, &[])
+        menu_node!(@ None, $kw, $s, $vocab, &[])
     };
 }
 
-/// A menu setting with a two-word ON / OFF vocabulary (`ON_OFF` or `OFF_ON`): the set takes a boolean.
+/// A menu setting with a two-word ON / OFF vocabulary (`ON_OFF` or `OFF_ON`): the set takes a
+/// boolean; the flag is the option index of ON.
 macro_rules! menu_flag {
-    ($kw:expr, $s:ident, $vocab:expr) => {
-        menu_node!(@ true, $kw, $s, $vocab, &[])
+    ($kw:expr, $s:ident, ON_OFF) => {
+        menu_node!(@ Some(0), $kw, $s, ON_OFF, &[])
+    };
+    ($kw:expr, $s:ident, OFF_ON) => {
+        menu_node!(@ Some(1), $kw, $s, OFF_ON, &[])
     };
 }
 
@@ -148,9 +159,6 @@ pub use model::*;
 /// - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF |
 ///   ohm. FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test
 ///   stimulus bypasses it (console Action::Gen).
-///
-/// Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload;
-/// FUNCtion:BUZZer (the app has no buzzer setting).
 /// - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : binary framing as the original firmware sends it
 ///   (4-byte LE length, no '\n'); see head_json, screen_q.
 /// - DMM (DMM mode with a running link, else -221 / no frame yet -241): CONFigure RES|DIOD|CONT|CAP
@@ -160,6 +168,9 @@ pub use model::*;
 ///   input; ON = auto range; the range is reached by a closed loop on the frames,
 ///   dmm::Session::goal_step), HOLD ON|OFF (local, no chip byte), MEAS? '%.4e' in V / A / ohm / F
 ///   (no reading / OL = 9.9e37).
+///
+/// Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload;
+/// FUNCtion:BUZZer (the app has no buzzer setting).
 pub static TREE: [Node<Instrument>; 19] = [
     branch!("CH1", &CH1),
     branch!("CH2", &CH2),

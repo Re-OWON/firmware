@@ -220,12 +220,12 @@ pub fn retune<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied)
     r
 }
 
-/// Output stopped (no record needed: before any record lookup); `off` adds the gen-off band levels.
 /// Write the generator band reference code alone (the trimmed gen-off band ref, `GenCal::offset_code`).
 pub fn set_band_ref<B: Bus>(bus: &mut B, code: u16) {
     bus.set(regs::GEN_BAND_REF, code);
 }
 
+/// Output stopped (no record needed: before any record lookup).
 pub fn stop<B: Bus>(bus: &mut B) {
     bus.set(regs::GEN_ON, 0);
     bus.set(regs::GEN_OUTPUT, 0); // 0 = disconnected

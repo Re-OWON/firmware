@@ -14,42 +14,30 @@ impl Write for ByteCount {
     }
 }
 
-fn ndigits(mut a: u64) -> u32 {
-    let mut n = 1;
-    while a >= 10 {
-        a /= 10;
-        n += 1;
-    }
-    n
-}
-
-/// v x 10^exp10 rounded (half up) to `keep` significant digits: (negative, digits (exactly `keep` of them, 0 for
-/// v = 0), decimal exponent of the leading digit).
-fn round_sig(v: i64, mut exp10: i32, keep: u32) -> (bool, u64, i32) {
-    let mut a = v.unsigned_abs();
-    if a == 0 {
-        return (false, 0, 0);
-    }
-    let n = ndigits(a);
-    if n > keep {
-        let p = 10u64.pow(n - keep);
-        a = (a + p / 2) / p;
-        exp10 += (n - keep) as i32;
-        if a >= 10u64.pow(keep) {
-            a /= 10;
-            exp10 += 1;
-        }
-    } else {
-        a *= 10u64.pow(keep - n);
-        exp10 -= (keep - n) as i32;
-    }
-    (v < 0, a, exp10 + keep as i32 - 1)
-}
-
-/// C '%.{d}e' of v x 10^exp10.
+/// C '%.{d}e' of v x 10^exp10, rounded half up. Digits by `fpgamap::numfmt::si_split` with no group
+/// limit (groups of 3 up to 10^±381): the digits of `q`, the exponent is that of the leading digit.
 pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Result {
-    let (neg, a, e) = round_sig(v, exp10, d + 1);
-    fpgamap::csv::fixed(out, if neg { -(a as i64) } else { a as i64 }, d, d)?;
+    let cut = fpgamap::numfmt::Cut {
+        digits: (d + 1) as u8,
+        round: true,
+        full_int: None,
+        lo: -127,
+        hi: 127,
+    };
+    let (neg, q, e) = if v == 0 {
+        (false, 0, 0)
+    } else {
+        let n = fpgamap::numfmt::si_split(v, exp10, cut);
+        // `q` has d + 1 digits, or more integer digits as zeros: cut those off
+        let (mut q, mut digits) = (n.q, 0u32);
+        while q > 0 {
+            q /= 10;
+            digits += 1;
+        }
+        let int_digits = digits as i32 - n.decimals as i32;
+        (n.neg, n.q / 10u64.pow(digits.saturating_sub(d + 1)), 3 * n.group + int_digits - 1)
+    };
+    fpgamap::csv::fixed(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
     write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.unsigned_abs())
 }
 

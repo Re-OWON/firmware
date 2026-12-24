@@ -285,8 +285,10 @@ fn trig_status_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 pub(super) fn level_text(i: &Remote, out: &mut dyn Write) -> fmt::Result {
     let c = i.user().trig_channel();
     let uv = i.tip_vdiv_uv(c) as i64;
-    // px x uV/div / 25 px/div = px x uV x 4 x 10^-2.
-    eng3(out, i64::from(i.user().trig_level_px) * uv * 4, -8, tip_unit(i, c))
+    // px x uV/div / PX_PER_DIV = px x uV x (100 / PX_PER_DIV) x 10^-2 (PX_PER_DIV divides 100).
+    const PER_PX: i64 = 100 / PX_PER_DIV as i64;
+    const _: () = assert!(100 % PX_PER_DIV as i64 == 0);
+    eng3(out, i64::from(i.user().trig_level_px) * uv * PER_PX, -8, tip_unit(i, c))
 }
 
 fn level_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {

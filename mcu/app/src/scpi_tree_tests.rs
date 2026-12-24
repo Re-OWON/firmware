@@ -5,128 +5,18 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::command::{App, Command};
-use crate::command_tests::Engine;
-use crate::scpi_tree::{
-    DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts, TREE, change,
-};
+use crate::scpi_tree::{DecodeReply, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts};
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
+use scpi::Run;
 use scpi::test_support::Sink;
-use scpi::{Run, Scpi};
 use ui::gen_screen::{Field, Kind};
 use ui::menu::Setting;
 
+mod bench;
 mod paged;
 
-struct Bench {
-    engine: Scpi<Instrument>,
-    i: Instrument,
-    /// The App the handlers read (the fw's model; a message's ops fold into it after the message, `fold`).
-    app: App,
-    /// The engine ports (with their bus) `Command::MenuValues` runs on (it writes no register).
-    ports: Engine,
-    /// The fw facts of the next message (fw scpi_sync).
-    facts: Facts<'static>,
-    /// The change bits of the ops folded since the last `take_changes`.
-    changes: u16,
-    /// What the fake fw read-out ends with when a CHn? query suspends.
-    fake: ScreenRead<'static>,
-    /// The codes the fake fw pops for channel `ch` (0/1) when `fake` is `Ready` (the fw pops them at poll time).
-    fake_codes: fn(usize) -> Vec<i8>,
-    suspensions: u32,
-    /// The job the fake fw holds once the table moved for a suspended `:DECode:DATA?` (fw: the job re-decoded the page).
-    fake_decode: Option<&'static fpgamap::decode_job::DecodeJob>,
-    /// The page a suspended `:DECode:DATA?` moved the event list's table to.
-    table_page: Option<u8>,
-    /// Manual burst triggers folded (fw: gen_mode[3] toggles).
-    trigs: u32,
-    /// The segments the message selected (`Op::Segment`; fw: Command::SelectSegment).
-    segs: Vec<u8>,
-}
-
-impl Bench {
-    fn new() -> Self {
-        let mut app = App::new(Setup::default(), ui::menu::UserSettings::new());
-        app.user = Setup::default();
-        app.acq_setup = Some(Setup::default()); // an acquisition runs (fw: FPGA up)
-        Bench {
-            engine: Scpi::new(&TREE),
-            i: Instrument::new("v1", "0001"),
-            app,
-            ports: Engine::default_for_fft_test(),
-            facts: Facts::new(),
-            changes: 0,
-            fake: ScreenRead::NoRecord,
-            fake_codes: |_| Vec::new(),
-            suspensions: 0,
-            fake_decode: None,
-            table_page: None,
-            trigs: 0,
-            segs: Vec::new(),
-        }
-    }
-
-    /// The message's ops into the App as plain state (no bus: menu values, user Setup, generator, mode; Run/Stop into
-    /// the fw fact `stopped`), their bits kept for `take_changes`.
-    fn fold(&mut self) {
-        self.changes |= if core::mem::take(&mut self.i.dmm_changed) { change::DMM } else { 0 };
-        let p = self.i.pending().clone();
-        for &op in p.ops() {
-            self.changes |= op.change_bit();
-            match op {
-                Op::Menu => {
-                    let _ = self.app.apply(Command::MenuValues(p.menu()), &mut self.ports);
-                }
-                // a SetUser restarts a running acquisition: the next message's shown Setup
-                Op::User => {
-                    self.app.user = *p.user();
-                    if self.app.acq_setup.is_some() {
-                        self.app.acq_setup = Some(*p.user());
-                    }
-                }
-                Op::Gen => self.app.gen = *p.gen(),
-                Op::Mode(m) => self.app.mode = m,
-                Op::RunStop(stop) => self.facts.stopped = stop,
-                Op::GenTrig => self.trigs += 1,
-                Op::Segment(k) => self.segs.push(k),
-                Op::Decode => {
-                    let _ = self.app.apply(Command::SetDecode(p.decode()), &mut self.ports);
-                }
-                _ => {}
-            }
-        }
-        self.i.clear_pending();
-    }
-
-    fn take_changes(&mut self) -> u16 {
-        core::mem::take(&mut self.changes)
-    }
-
-    /// A menu value of the App (the fw's model) set directly.
-    fn set_menu(&mut self, s: Setting, v: u8) {
-        let mut values = self.app.settings.values();
-        values[s as usize] = v;
-        let _ = self.app.apply(Command::MenuValues(&values), &mut self.ports);
-    }
-
-    /// One program message; the reply without the final '\n'.
-    fn run(&mut self, msg: &str) -> String {
-        let mut out = Sink::new();
-        self.exec(msg, &mut out);
-        let s = String::from_utf8(out.0).unwrap();
-        s.strip_suffix('\n').unwrap_or(&s).into()
-    }
-
-    /// Next error queue entry ("0,..." = none).
-    fn err(&mut self) -> String {
-        self.run(":SYST:ERR?")
-    }
-
-    fn no_error(&mut self) {
-        let e = self.err();
-        assert!(e.starts_with("0,"), "{}", e);
-    }
-}
+use bench::{Bench, change};
 
 /// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow `MODEL`.
 #[test]
@@ -280,7 +170,7 @@ fn measurement_nodes() {
     assert_eq!(b.app.settings.values()[Setting::MeasureOn as usize], 1);
     assert_eq!(b.run(":MEASurement:DISPlay?"), "ON");
     b.run(":MEAS:CH1:MAX 1");
-    assert!(b.err().starts_with("-"));
+    assert!(b.err().starts_with("-113,"));
 }
 
 /// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a number of its own
@@ -478,7 +368,7 @@ fn function_file_slots() {
     assert_eq!((b.app.gen.get(Field::Type), b.app.gen.file_slot()), (15, None));
     assert_eq!(b.run(":FUNCtion?"), "X2");
     b.run(":FUNCtion FILE9");
-    assert!(b.err().starts_with("-"), "FILE9 is no function");
+    assert!(b.err().starts_with("-224,"), "FILE9 is no function");
     assert_eq!(b.app.gen.get(Field::Type), 15);
 }
 
@@ -915,91 +805,6 @@ fn shape(json: &str) -> Vec<(String, char)> {
     v
 }
 
-impl Bench {
-    fn bytes(&mut self, msg: &str) -> Vec<u8> {
-        let mut out = Sink::new();
-        self.exec(msg, &mut out);
-        out.0
-    }
-    /// One message the way the fw runs it: each suspension ends (the page decoded, the part of the reply left, a CHn?
-    /// record = `fake`), then the message resumes. Returns the parts that left; `out` keeps the rest.
-    fn exec(&mut self, msg: &str, out: &mut Sink) -> Vec<Vec<u8>> {
-        let mut parts = Vec::new();
-        let mut r = self
-            .engine
-            .execute(
-                &mut Remote::new(&mut self.i, &self.app, &self.facts),
-                msg.as_bytes(),
-                &mut *out,
-            )
-            .unwrap();
-        // a row of 32 B or more in a small buffer: at most one row per round, 64 rows per page
-        for _ in 0..200 {
-            if r == Run::Complete {
-                self.fold();
-                return parts;
-            }
-            if let Some(need) = self.i.decode_reply.start(0) {
-                match need {
-                    // fw decode_start: the table moves; the job re-decodes
-                    Need::Page { page, list } => {
-                        self.suspensions += 1;
-                        self.table_page = list.then_some(page);
-                        if let Some(j) = self.fake_decode.take() {
-                            self.facts.decode = j;
-                        }
-                    }
-                    // the partial reply leaves (USBTMC transfer without EOM / CDC queue drained)
-                    Need::Room { .. } => {
-                        assert!(!out.0.is_empty() && out.0.len() <= out.1);
-                        parts.push(core::mem::take(&mut out.0));
-                    }
-                }
-                let held = match need {
-                    Need::Page { page, .. } => self.facts.decode.remote_page(Some(page)).is_some(),
-                    Need::Room { .. } => true,
-                };
-                assert!(self.i.decode_reply.poll(fpgamap::acq::READY_MAX_MS, held));
-                r = self
-                    .engine
-                    .resume(
-                        &mut Remote::resumed(&mut self.i, &self.app, &self.facts, ScreenRead::Idle),
-                        msg.as_bytes(),
-                        &mut *out,
-                    )
-                    .unwrap();
-                continue;
-            }
-            let ch = self.i.screen_request.take().expect("a suspension names its channel");
-            self.suspensions += 1;
-            let codes = (self.fake_codes)(ch);
-            let read = if matches!(self.fake, ScreenRead::Ready(_)) {
-                ScreenRead::Ready(&codes)
-            } else {
-                self.fake
-            };
-            r = self
-                .engine
-                .resume(
-                    &mut Remote::resumed(&mut self.i, &self.app, &self.facts, read),
-                    msg.as_bytes(),
-                    &mut *out,
-                )
-                .unwrap();
-        }
-        panic!("{msg}: still suspended");
-    }
-    fn head(&mut self) -> String {
-        let r = self.bytes(":DATa:WAVe:SCReen:HEAD?");
-        assert_eq!(
-            u32::from_le_bytes(r[..4].try_into().unwrap()) as usize,
-            r.len() - 4,
-            "length prefix"
-        );
-        String::from_utf8(r[4..].to_vec()).unwrap()
-    }
-}
-
 /// HEAD TIMEBASE SCALE = the s/div label (TB_LABEL) for all 35 timebases: tb 0 "5.0ns", tb 16
 /// "1.0ms" (as in REFERENCE_HEAD), tb 34 "1000s" (not "1.0ks").
 #[test]
@@ -1364,25 +1169,6 @@ fn menu_write_keeps_depth_override() {
     assert_eq!(b.app.user.depth, Depth::K4, "menu depth back without the override");
 }
 
-impl Bench {
-    /// The ops one message queues (not folded), as change bits in message order.
-    fn ops(&mut self, msg: &str) -> Vec<u16> {
-        let mut out = Sink::new();
-        let r = self
-            .engine
-            .execute(
-                &mut Remote::new(&mut self.i, &self.app, &self.facts),
-                msg.as_bytes(),
-                &mut out,
-            )
-            .unwrap();
-        assert_eq!(r, Run::Complete);
-        let ops = self.i.pending().ops().iter().map(|o| o.change_bit()).collect();
-        self.i.clear_pending();
-        ops
-    }
-}
-
 /// A query sees the sets before it in the same message (the view overlays the pending ops); the
 /// App changes only after the message (fold = the fw's scpi_apply).
 #[test]
@@ -1434,14 +1220,7 @@ fn too_many_ops_is_too_much_data() {
 #[test]
 fn op_queue_is_small() {
     use core::mem::size_of;
-    let (op, pending, inst) =
-        (size_of::<Op>(), size_of::<crate::scpi_tree::Pending>(), size_of::<Instrument>());
-    std::println!(
-        "size_of Op {op} Pending {pending} Instrument {inst} Facts {} Setup {} Command {}",
-        size_of::<Facts>(),
-        size_of::<Setup>(),
-        size_of::<crate::command::Command>()
-    );
+    let (op, pending) = (size_of::<Op>(), size_of::<crate::scpi_tree::Pending>());
     assert!(op <= 2, "Op {op}");
     assert!(pending <= 256, "Pending {pending}");
 }
@@ -1453,7 +1232,6 @@ fn serial_trigger_nodes_round_trip() {
     assert_eq!(b.run(":TRIG:SER:DATA?"), "0");
     b.run(":TRIG:TYPE SER");
     b.run(":TRIG:SERial:DATA 167");
-    b.fold();
     assert_eq!(b.run(":TRIGger:TYPE?"), "SERial");
     assert_eq!(b.run(":TRIGger:SERial:DATA?"), "167");
     assert_eq!(b.app.settings.get(Setting::TriggerDataHi), 0);
@@ -1474,13 +1252,11 @@ fn serial_trigger_nodes_round_trip() {
     };
     set_proto(&mut b, Protocol::I2c);
     b.run(":TRIG:SER:DATA 127");
-    b.fold();
     assert_eq!(b.run(":TRIG:SER:DATA?"), "127");
     b.no_error();
     b.run(":TRIG:SER:DATA 128");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     b.run(":TRIG:SER:RW WRIT");
-    b.fold();
     assert_eq!(b.run(":TRIG:SER:RW?"), "WRITe");
     // CAN: 0..0x7FF, with :EXTended ON 0..0x1FFFFFFF over Digit 7..3
     set_proto(&mut b, Protocol::Can);
@@ -1489,7 +1265,6 @@ fn serial_trigger_nodes_round_trip() {
     b.run(":TRIG:SER:EXT ON");
     b.fold(); // the range of DATA follows the applied Ext
     b.run(":TRIG:SER:DATA 305418506");
-    b.fold();
     assert_eq!(b.run(":TRIG:SER:EXTended?"), "ON");
     assert_eq!(b.run(":TRIG:SER:DATA?"), "305418506");
     assert_eq!(b.app.settings.get(Setting::TriggerDigit7), 1);
@@ -1497,7 +1272,6 @@ fn serial_trigger_nodes_round_trip() {
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     b.run(":TRIG:SER:DATA2 90");
     b.run(":TRIG:SER:DATA2:STAT ON");
-    b.fold();
     assert_eq!(
         (b.run(":TRIG:SER:DATA2?"), b.run(":TRIG:SER:DATA2:STATe?")),
         ("90".into(), "ON".into())
@@ -1586,7 +1360,6 @@ fn gen_mod_nodes_round_trip() {
         ("OFF", "OFF", ModMode::Off),
     ] {
         b.run(&format!(":FUNCtion:MODulation {set}"));
-        b.fold();
         assert_eq!(b.run(":FUNCtion:MODulation?"), q);
         assert_eq!(b.app.gen.modulation.mode, mode);
     }
@@ -1598,30 +1371,24 @@ fn gen_mod_nodes_round_trip() {
     b.run(":FUNC:SWE:STOP 2.5kHz");
     b.run(":FUNC:SWE:TIME 2.5");
     b.run(":FUNC:SWE:SPAC LOG");
-    b.fold();
     assert_eq!(b.run(":FUNC:SWE:STOP?;TIME?;SPAC?"), "2.500000e+03;2.500000e+00;LOG");
     assert_eq!((b.app.gen.modulation.f2_hz, b.app.gen.modulation.sweep_time_ms()), (2500, 2500));
     b.run(":FUNC:SWE:SPAC LINear");
     b.run(":FUNC:SWE:TIME 0.01"); // clamps at 0.1 s
-    b.fold();
     assert_eq!(b.run(":FUNC:SWEep:SPACing?;TIME?"), "LIN;1.000000e-01");
     assert_eq!(b.run(":FUNC:SWE:STOP 1MHZ;STOP?"), "1.000000e+06");
     // AM
     b.run(":FUNC:AM:DEPT 37.5");
     b.run(":FUNC:AM:FREQ 2.5");
-    b.fold();
     assert_eq!(b.run(":FUNC:AM:DEPT?;FREQ?"), "37.5;2.500000e+00");
     b.run(":FUNC:AM:DEPT 250");
     b.run(":FUNC:AM:FREQ 50");
-    b.fold();
     assert_eq!(b.run(":FUNC:AM:DEPT?;FREQ?"), "100.0;1.000000e+01");
     b.run(":FUNC:AM:FREQ 0.01");
-    b.fold();
     assert_eq!(b.run(":FUNC:AM:FREQ?"), "1.000000e-01");
     // FM
     b.run(":FUNC:FM:DEV 500");
     b.run(":FUNC:FM:FREQ 3");
-    b.fold();
     assert_eq!(b.run(":FUNC:FM:DEV?;FREQ?"), "5.000000e+02;3.000000e+00");
     assert_eq!(b.run(":FUNC:AM:FREQ?"), "3.000000e+00"); // AM and FM share the one modulating rate (GenMod::rate_dhz)
     b.no_error();
@@ -1635,14 +1402,11 @@ fn gen_mod_nodes_round_trip() {
 fn gen_mod_sweep_time_and_burst_period_split() {
     let mut b = Bench::new();
     b.run(":FUNC:FREQ 1000");
-    b.fold();
     b.run(":FUNC:MOD SWE");
     b.run(":FUNC:SWE:TIME 2.5");
-    b.fold();
     // defect 1: a burst period set in Sweep mode (clamped against the carrier: 5 cycles at 1 kHz = 5.001 ms)
     b.run(":FUNC:BURS:NCYC 5");
     b.run(":FUNC:BURS:PER 0.001");
-    b.fold();
     assert_eq!(b.run(":FUNC:SWE:TIME?"), "2.500000e+00");
     assert_eq!(b.run(":FUNC:BURS:PER?"), "5.001000e-03");
     // defect 2: a sub-ms burst period, then Burst -> Sweep
@@ -1650,28 +1414,23 @@ fn gen_mod_sweep_time_and_burst_period_split() {
     b.run(":FUNC:FREQ 10000");
     b.run(":FUNC:MOD BURS");
     b.run(":FUNC:BURS:PER 0.0002");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:PER?"), "2.000000e-04");
     b.run(":FUNC:MOD SWE");
-    b.fold();
     assert_eq!(b.run(":FUNC:SWE:TIME?"), "2.500000e+00");
     // ... and an over-max (> 100 s sweep range) one
     b.run(":FUNC:MOD BURS");
     b.run(":FUNC:BURS:PER 1000");
     b.run(":FUNC:MOD SWE");
-    b.fold();
     assert_eq!(b.run(":FUNC:SWE:TIME?"), "2.500000e+00");
     // the sweep time does not leak into the burst period either
     b.run(":FUNC:SWE:TIME 0.1");
     b.run(":FUNC:MOD BURS");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:PER?"), "3.435974e+01"); // BURST_US_MAX (2^32-1 clocks at 125 MHz)
     // more cycles in Sweep mode push the (hidden) burst period up: Burst entry reads it valid
     b.run(":FUNC:BURS:PER 0.0002");
     b.run(":FUNC:MOD SWE");
     b.run(":FUNC:BURS:NCYC 3");
     b.run(":FUNC:MOD BURS");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:PER?"), "3.010000e-04");
     b.no_error();
 }
@@ -1680,9 +1439,7 @@ fn gen_mod_sweep_time_and_burst_period_split() {
 fn gen_mod_burst_count_is_cut_to_the_period_register() {
     let mut b = Bench::new();
     b.run(":FUNC:FREQ 1");
-    b.fold();
     b.run(":FUNC:BURS:NCYC 100");
-    b.fold();
     let n: u32 = b.run(":FUNC:BURS:NCYC?").parse().unwrap();
     let per: f64 = b.run(":FUNC:BURS:PER?").parse().unwrap();
     assert!(n < 100, "NCYC {n}");
@@ -1695,16 +1452,12 @@ fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
     let mut b = Bench::new();
     let serial = "CAN";
     b.run(&format!(":FUNC {serial}"));
-    b.fold();
     assert_eq!(b.run(":FUNC?"), serial);
     b.run(":FUNC SINE");
-    b.fold();
     b.run(":FUNC:FREQ 1234");
-    b.fold();
     let f = b.run(":FUNC:FREQ?");
     let builtin = "AMPalt";
     b.run(&format!(":FUNC {builtin}"));
-    b.fold();
     assert_eq!(b.run(":FUNC?"), builtin);
     assert_eq!(b.run(":FUNC:FREQ?"), f);
     b.no_error();
@@ -1714,30 +1467,23 @@ fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
 fn gen_mod_burst_and_trigger() {
     let mut b = Bench::new();
     b.run(":FUNC:FREQ 1000");
-    b.fold();
     b.run(":FUNC:BURS:NCYC 5");
     b.run(":FUNC:BURS:PER 0.01");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:NCYC?;PER?"), "5;1.000000e-02");
     b.run(":FUNC:BURS:NCYC 0");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:NCYC?"), "1");
     b.run(":FUNC:BURS:NCYC 99999");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:NCYC?"), "34359"); // the most cycles of 1 kHz in BURST_US_MAX
     b.run(":FUNC:BURS:NCYC 3");
     b.run(":FUNC:BURS:PER MANual");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:PER?"), "MAN");
     assert!(b.app.gen.modulation.manual());
     b.run(":FUNC:BURS:PER 0.02");
-    b.fold();
     assert_eq!(
         (b.run(":FUNC:BURS:PER?"), b.app.gen.modulation.manual()),
         ("2.000000e-02".into(), false)
     );
     b.run(":FUNC:BURS:PER 0");
-    b.fold();
     assert_eq!(b.run(":FUNC:BURS:PER?"), "MAN");
     b.run(":FUNC:BURS:PER BOGUS");
     assert_eq!(b.err(), "-224,\"Illegal parameter value\"");
@@ -1749,23 +1495,17 @@ fn gen_mod_burst_and_trigger() {
     b.run("*TRG");
     assert_eq!(b.err(), "-221,\"Settings conflict\"");
     b.run(":FUNC:MOD BURS");
-    b.fold();
     b.run(":FUNC:BURS:PER 0.02"); // periodic start: no manual trigger
-    b.fold();
     b.run("*TRG");
     assert_eq!(b.err(), "-221,\"Settings conflict\"");
     b.run(":FUNC:BURS:PER MAN");
-    b.fold();
     b.take_changes();
     b.run(":FUNC:BURS:TRIG");
-    b.fold();
     assert_eq!((b.trigs, b.take_changes()), (1, change::GEN_TRIG));
     b.run("*TRG");
-    b.fold();
     assert_eq!(b.trigs, 2);
     // one message: the mode set and the trigger both apply, in message order (mode first)
     b.run(":FUNC:MOD OFF");
-    b.fold();
     b.run(":FUNC:MOD BURS;:FUNC:BURS:TRIG;*TRG");
     // (Bench::run folds the message: the mode set was visible to the trigger of the same message)
     assert_eq!(b.trigs, 4);
@@ -1779,18 +1519,14 @@ fn gen_mod_off_and_reset() {
     use fpgamap::gen_settings::ModMode;
     let mut b = Bench::new();
     b.run(":FUNC:MOD AM;:FUNC:AM:DEPT 20");
-    b.fold();
     // Off and *RST work, queries answer the settings
     b.run(":FUNC:MOD OFF");
-    b.fold();
     assert_eq!(b.run(":FUNC:MOD?;:FUNC:AM:DEPT?"), "OFF;20.0");
     b.no_error();
     // *RST: mode Off again, the values default
     b.run(":FUNC:MOD FM;:FUNC:FM:DEV 77");
-    b.fold();
     assert_eq!(b.app.gen.modulation.mode, ModMode::Fm);
     b.run("*RST");
-    b.fold();
     assert_eq!(b.app.gen.modulation.mode, ModMode::Off);
     assert_eq!(b.run(":FUNC:MOD?;:FUNC:FM:DEV?"), "OFF;1.000000e+04");
     b.run("*RST");
@@ -1803,27 +1539,21 @@ fn gen_noise_level_set_query_gate_reset() {
     let mut b = Bench::new();
     assert_eq!(b.run(":FUNC:NOIS?"), "0");
     b.run(":FUNC:NOIS 5");
-    b.fold();
     assert_eq!((b.run(":FUNC:NOIS?"), b.app.gen.noise()), ("5".into(), 5));
     assert_eq!(b.take_changes(), change::GEN);
     // the level rides along with a modulation mode and keeps its value across a mode change
     b.run(":FUNC:MOD AM");
-    b.fold();
     assert_eq!(b.run(":FUNC:NOIS?"), "5");
     b.run(":FUNC:NOIS 9");
-    b.fold();
     assert_eq!(b.run(":FUNC:NOIS?"), "7");
     b.run(":FUNC:NOIS -3");
-    b.fold();
     assert_eq!(b.run(":FUNC:NOIS?"), "0");
     b.no_error();
     b.run(":FUNC:NOIS");
     assert!(b.err().starts_with("-109"));
     // *RST sets 0
     b.run(":FUNC:NOIS 3");
-    b.fold();
     b.run("*RST");
-    b.fold();
     assert_eq!(b.run(":FUNC:NOIS?"), "0");
 }
 
@@ -1833,13 +1563,18 @@ fn gen_noise_level_set_query_gate_reset() {
 fn segments_choice_set_and_query() {
     let mut b = Bench::new();
     assert_eq!(b.run(":ACQuire:SEGMents?"), "OFF");
-    for (word, log2) in [("2", 1), ("4", 2), ("8", 3), ("16", 4), ("OFF", 0), ("off", 0)] {
+    // (word, log2 of the count, change bits): OFF again stages nothing
+    let rows = [
+        ("2", 1, change::SETUP),
+        ("4", 2, change::SETUP),
+        ("8", 3, change::SETUP),
+        ("16", 4, change::SETUP),
+        ("OFF", 0, change::SETUP),
+        ("off", 0, 0),
+    ];
+    for (word, log2, bits) in rows {
         b.run(&format!(":ACQ:SEGM {word}"));
-        assert_eq!(
-            b.take_changes(),
-            if log2 == 0 && word == "off" { 0 } else { change::SETUP },
-            "{word}"
-        );
+        assert_eq!(b.take_changes(), bits, "{word}");
         assert_eq!(b.app.user.segments(), log2, "{word}");
         assert_eq!(b.run(":ACQ:SEGM?"), ["OFF", "2", "4", "8", "16"][log2 as usize], "{word}");
     }
@@ -1868,7 +1603,7 @@ fn segments_count_and_index_queries() {
     b.facts.seg = SegFacts { count: 5, index: 3, time_clocks: 0 };
     assert_eq!((b.run(":ACQ:SEGM:COUN?"), b.run(":ACQ:SEGM:IND?")), ("5".into(), "3".into()));
     b.run(":ACQ:SEGM:COUN 4");
-    assert!(b.err().starts_with("-"), "COUNt is query only");
+    assert!(b.err().starts_with("-113,"), "COUNt is query only");
     b.no_error();
 }
 
@@ -1931,7 +1666,7 @@ fn segments_time_query() {
     b.run(":ACQ:SEGM:TIME?");
     assert_eq!(b.err(), "-221,\"Settings conflict\"", "no finished segment");
     b.run(":ACQ:SEGM:TIME 1");
-    assert!(b.err().starts_with("-"), "TIME is query only");
+    assert!(b.err().starts_with("-113,"), "TIME is query only");
     b.no_error();
 }
 

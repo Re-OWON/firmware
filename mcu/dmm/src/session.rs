@@ -90,6 +90,9 @@ pub struct RangeGoal {
 
 /// Frames skipped after a press / an input switch before the next look (the chip's frame after the key).
 pub const GOAL_SETTLE_FRAMES: u8 = 2;
+/// Frames before the first look of a range goal that follows an input or function switch (the
+/// switch pattern resets the chip's range: twice the settle of a key press).
+pub const SWITCH_SETTLE_FRAMES: u8 = 2 * GOAL_SETTLE_FRAMES;
 /// Presses before giving up: auto -> manual, then up to the 7 Ohm ranges once around.
 pub const GOAL_PRESSES: u8 = 10;
 
@@ -218,7 +221,7 @@ impl Session {
         self.plan = Some(p);
     }
 
-    /// The queued plan (not taken).
+    /// The queued plan (not taken); read by the host tests of dmm and app.
     pub fn queued(&self) -> Option<Plan> {
         self.plan
     }
