@@ -4,6 +4,8 @@
 //! The restore has one content: the original firmware's default settings, this unit's calibration, the check value. That is
 //! the file the original firmware makes itself when it finds none. It is written in place: a power cut leaves a file that
 //! differs, or none, and the next restore writes it again. Nothing here writes the internal flash.
+//! A broken or shared FAT chain: the file first moves, bytes included, to a new cluster (`Volume::own_table_chain`); no
+//! cluster of the old chain is written or freed, as it may be another file's. Lost clusters are left to the PC's repair.
 use super::Error;
 use super::calib::{LEN, sound};
 use super::fixed_file::{self, Create};
@@ -51,7 +53,10 @@ impl State {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one menu action
 pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> State {
-    let mut write = write && sound(flash);
+    let mut write = write
+        && sound(flash)
+        // refused = the file's chain is not its own, and nothing below may free or write it
+        && Volume::mount(disk).is_ok_and(|vol| vol.own_table_chain(disk, buf));
     loop {
         // A new file is filled with 0xFF: all zeros carry a right check value, and a power cut would leave them to the
         // original firmware as settings.

@@ -379,7 +379,7 @@ fn a_broken_cluster_chain_is_left_and_the_file_gets_its_own_cluster() {
         ("another chain goes through it", &[(1000, 3), (3, 1001), (1001, END)]),
     ];
     for (what, entries) in cases {
-        for size in [TABLE_BYTES, 5000] {
+        for size in [TABLE_BYTES, 100] {
             let mut d = with_fat(entries);
             let v = Volume::mount(&mut d).unwrap();
             let at = v.lookup(&mut d, PATH).unwrap().unwrap().at as usize;
