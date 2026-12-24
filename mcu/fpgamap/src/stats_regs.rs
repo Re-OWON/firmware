@@ -1,7 +1,6 @@
 //! The FPGA reciprocal-counter stats rows (the register map 0xF0-0xF9, the stats notes) behind the
 //! `Bus`: snap, read the events / ticks pair of a channel. Split from `measure` so that module
-//! (pure measurement math) names no bus; it re-exports `snap_stats`, `read_freq_pair`,
-//! `read_stats`.
+//! (pure measurement math) names no bus.
 use crate::Bus;
 use crate::measure::{COUNTER_CLOCK_HZ, StatsRaw};
 use crate::regs;

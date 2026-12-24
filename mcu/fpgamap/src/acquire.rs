@@ -109,7 +109,7 @@ impl Acquire {
         self.seg_pick = None;
     }
 
-    /// The gain row (signed 12 bit, `Fe::gain` as `WriteFe::write` writes it) of each ADC group of the last start, 1024 before
+    /// The gain row (signed 12 bit, `Fe::gain` as `fe::write_fe` writes it) of each ADC group of the last start, 1024 before
     /// any: the gains in force for the record shown, which a later setting changes only by a new start.
     pub fn ets_gain(&self) -> [i16; 2] {
         self.last_fe.as_ref().map_or([1024; 2], |fe| fe.gain.map(|g| ((g << 4) as i16) >> 4))

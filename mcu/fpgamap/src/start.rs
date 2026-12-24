@@ -2,7 +2,7 @@
 pub use scope_core::start::*;
 
 use crate::WriteRegs;
-use crate::fe::WriteFe;
+use crate::fe::write_fe;
 use crate::fe::{self, Cal};
 
 use crate::window::{Place, Window, take_window};
@@ -104,7 +104,7 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
     // The fw switches it off (gen::off: power-up = output on) once per fresh configuration
     // (boot, RELOAD) before the first start.
     let written = fe::front_end(cal, &setup.ch);
-    written.write(bus, setup.bw_limit);
+    write_fe(&written, bus, setup.bw_limit);
     let acq = setup.acq();
     acq.regs().write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)

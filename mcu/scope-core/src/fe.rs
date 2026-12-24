@@ -950,7 +950,7 @@ mod invert_tests {
     use crate::test_record::TABLE;
 
     /// The FPGA sample path of ADC group `g` for one pad code, from the register rows the fw writes
-    /// (fpgamap::fe WriteFe::write: masks below): offset + clamp, signed 12-bit gain x clamped,
+    /// (fpgamap::fe::write_fe: masks below): offset + clamp, signed 12-bit gain x clamped,
     /// product / 1024 rounded to the nearest code (a half rounds up), saturation to 8 bits, GND
     /// coupling = the gnd_pos row.
     fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
