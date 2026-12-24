@@ -84,7 +84,7 @@ impl Rec<'_> {
         ets: Option<(&mut Hold, EtsRun)>,
     ) -> ([[Span; SPAN_COLS]; 2], u16, Vec<fpga_model::Access>) {
         let (single, trigger, count) =
-            (self.acq.regs().single(), self.trigger_lane(), self.count());
+            (self.acq.derive().regs.single(), self.trigger_lane(), self.count());
         // SINGLE: the one channel is the trigger lane
         let mut bus =
             fifo(single, |ch, k| i32::from(self.code(if single { trigger } else { ch }, k)));
@@ -193,7 +193,7 @@ fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
             .collect();
         assert!(!settings.is_empty(), "no INTERP setting of ratio {ratio}");
         for (acq, win) in settings {
-            singles += u32::from(acq.regs().single());
+            singles += u32::from(acq.derive().regs.single());
             let mut rng = Rng(0x2545_f491 ^ u32::from(ratio));
             let (hold, states) = feed(&acq, &win, &sig, 400, |_| rng.next());
             let first = states.iter().position(|&s| s == EtsState::Lock).unwrap_or_else(|| {

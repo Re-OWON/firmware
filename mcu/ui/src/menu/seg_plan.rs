@@ -37,11 +37,15 @@ pub fn seg_plan(
     if shown.seg_lp.segments() == 0 && !page3 && last.count <= 1 {
         return None;
     }
-    let count =
-        if shown.seg_lp.segments() == 0 { 1 } else { shown.acq().segments().min(SEG_CAP) as u8 };
+    let count = if shown.seg_lp.segments() == 0 {
+        1
+    } else {
+        shown.acq().derive().segments().min(SEG_CAP) as u8
+    };
     let max = if page3 {
         fpgamap::start::Setup { seg_lp: SegLp::of_segments(SEG_CHOICE_MAX), ..*user }
             .acq()
+            .derive()
             .segments()
             .min(SEG_CAP) as u8
     } else {

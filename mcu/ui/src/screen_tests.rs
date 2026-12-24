@@ -7,6 +7,7 @@ use crate::*;
 use fpgamap::channel::ChannelId;
 use fpgamap::measure::Source;
 use fpgamap::start::Setup;
+use fpgamap::user::Probe;
 extern crate std;
 use std::boxed::Box;
 
@@ -62,8 +63,9 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let cursor_kind = cursor::Kind::from_menu(user);
     let (range_top, ref_top) =
         screen::left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
-    let label = LabelInputs::new(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table)
-        .and_then(|i| screen::fft_label_of(&i));
+    let label =
+        LabelInputs::new(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [Probe::X1; 2], v.fft_table)
+            .and_then(|i| screen::fft_label_of(&i));
     fft_label::draw(frame, label.as_ref(), range_top);
     let math_label = screen::math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
     fft_label::draw_math(
@@ -332,7 +334,7 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
 
 #[test]
 fn fft_label_is_none_without_a_config() {
-    assert!(screen::fft_label(&Setup::default(), None, None, [None; 2], [1, 1]).is_none());
+    assert!(screen::fft_label(&Setup::default(), None, None, [None; 2], [Probe::X1; 2]).is_none());
 }
 
 // ---- ui::screen::dirty, one test per widget band (a change marks its band, nothing else)
@@ -853,7 +855,7 @@ fn math_measure_source_follows_the_math_item() {
         !m.user.measure_math() && m.user.math_unit(&s).is_none(),
         "Math item Off: nothing measured"
     );
-    assert_eq!(m.user.measure_probe(), 1);
+    assert_eq!(m.user.measure_probe(), Probe::X1);
     m.user.set_math(1); // A+B
     assert!(m.user.measure_math());
     let tip = |c| screen::tip_vdiv_uv(&m.user, &s, c);
@@ -865,7 +867,7 @@ fn math_measure_source_follows_the_math_item() {
     m.user.set(menu::Setting::MeasureSource, 0);
     assert_eq!(
         (m.user.measure_source(), m.user.measure_probe()),
-        (fpgamap::measure::Source::CH1, 10),
+        (fpgamap::measure::Source::CH1, Probe::X10),
         "CH1 keeps its own probe factor"
     );
     // the readout of the Math source does not show the values stored for CH1 (source index 0)
@@ -1000,8 +1002,9 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
 /// Math label, top right) and the FFT range, the cursor readout box (also dodged below the label block), the REF info lines.
 fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
-    let label = LabelInputs::new(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table)
-        .and_then(|i| screen::fft_label_of(&i));
+    let label =
+        LabelInputs::new(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [Probe::X1; 2], v.fft_table)
+            .and_then(|i| screen::fft_label_of(&i));
     if label.is_some() {
         let range_top = screen::left_tops(v.user, v.cursors, true, &v.refs).0;
         rows.push((range_top, range_top + main_screen::RANGE_H - 1));
@@ -1137,7 +1140,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                         fft_on.then_some(fft),
                         Some(((1000u16, 100i16), true)),
                         [None; 2],
-                        [1, 1],
+                        [Probe::X1; 2],
                     );
                     // the range text alone: the label's own block at the top right is not part of the left stack
                     let range = changed(&render(|f| fft_label::draw(f, label.as_ref(), range_top)))
@@ -1263,7 +1266,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 fft_on.then_some(fft),
                 Some(((1000u16, 100i16), true)),
                 lanes,
-                [1, 1],
+                [Probe::X1; 2],
             );
             let math = screen::math_label(user, &o.shown, fft_on);
             assert_eq!(
@@ -1794,6 +1797,7 @@ fn dirty_fft_peak_table_change_marks_every_band() {
         o.fx.screen(Page::Scope, &o.menu.menu, &o.menu.user, Overlay::None)
             .shown
             .acq()
+            .derive()
             .rate_milli_sps();
     let table = |line: usize| {
         let mut cols = [0i16; fpgamap::fft_mcu::COLUMNS];

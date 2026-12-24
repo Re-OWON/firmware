@@ -221,7 +221,8 @@ impl FftCsvIo {
     }
 
     /// Start the export of the shown FFT view `f` (the shadow's view config) at `rate_milli_sps` (the shown setup's
-    /// acq::Acq::rate_milli_sps), `ch_on` = the shown setup's channel enables. The outcome at once when it cannot start:
+    /// acq::AcqDerived::rate_milli_sps), `ch_on` = the shown setup's channel enables. The outcome
+    /// at once when it cannot start:
     /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown). `off` = dBV - dBFS per channel in tenths
     /// (`ui::fft_label::level_offset_tenths` of the shown range and probe), used only in the dBV Unit.
     pub fn request(

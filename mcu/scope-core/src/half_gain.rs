@@ -264,7 +264,7 @@ pub(crate) mod model {
         let x =
             (f64::from(fe.offset[c]) - f64::from(cal.dac_lo[c][r])) / f64::from(cal.dac_span(c, r));
         let level = (2.0 * x - 1.0) * f64::from(POS_SPAN) * 1024.0 / f64::from(cal.gain[c][r]);
-        let rate = s.acq().rate_milli_sps();
+        let rate = s.acq().derive().rate_milli_sps();
         let mut acc = tone::Acc::new(tone::Cfg::of(TONE_UHZ, rate, N as u32).unwrap());
         let ten = |v: u16| i32::from((v << 6) as i16 >> 6);
         let (mut sum, mut lo, mut hi) = ([0i64; 2], 127, -128);
@@ -325,7 +325,11 @@ mod tests {
         let mut cal = master();
         for n in 0.. {
             let s = g.setup();
-            assert!(s.ch[ch as usize].on && !s.ch[1 - ch as usize].on && s.acq().regs().interleave);
+            assert!(
+                s.ch[ch as usize].on
+                    && !s.ch[1 - ch as usize].on
+                    && s.acq().derive().regs.interleave
+            );
             cal.halves[ch as usize] = g.halves();
             let amp = amp * (1.0 + 0.004 * (f64::from(n) * 2.4).sin());
             let u = record(&cal, &s, d, sine(amp, seed), seed).1;

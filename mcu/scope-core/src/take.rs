@@ -778,7 +778,7 @@ mod tests {
 
     /// A cut record with `take_len` elements that ends `after` elements before the end of the record.
     fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::start::Partial {
-        let dom = acq.sample_dom() as i32;
+        let dom = acq.derive().sample_dom() as i32;
         let hi = acq.depth.samples() as i32 - dom * i32::from(after);
         crate::start::Partial::Cut { lo: hi - dom * i32::from(take_len), hi, triggered: true }
     }
@@ -1537,7 +1537,7 @@ mod tests {
         let acqs = deep_acqs();
         for (n, short, len, lo, hi) in CUT_ROWS {
             let a = acqs[n];
-            assert!(a.deep() && !a.roll(crate::acq::Sweep::Normal, false), "{a:?}");
+            assert!(a.derive().deep() && !a.roll(crate::acq::Sweep::Normal, false), "{a:?}");
             let valid = (hi.clamp(0, a.depth.samples() as i32) - lo.clamp(0, hi.max(0))) as u32;
             let complete = (lo, hi) == (0, a.depth.samples() as i32);
             for size in FFTS {
@@ -1607,18 +1607,18 @@ mod tests {
         use crate::acq::Depth;
         let single = (0..crate::acq::TIMEBASES as u8)
             .map(|tb| acq_of(tb, Depth::S16K, [true, false], AcqMode::Sample))
-            .find(|a| a.regs().interleave)
+            .find(|a| a.derive().regs.interleave)
             .unwrap();
         let s16p = acq_of(16, Depth::S16K, [true, true], AcqMode::Peak);
-        assert!(s16p.peak_active(), "{s16p:?}");
+        assert!(s16p.derive().peak_active(), "{s16p:?}");
         let slot_fit = [acq_of(10, Depth::S16K, [true, true], AcqMode::Sample), single, s16p];
         let mut slot_cases = 0;
         for a in slot_fit {
-            assert!(!a.deep() && !a.may_be_cut(), "{a:?}");
+            assert!(!a.derive().deep() && !a.may_be_cut(), "{a:?}");
             let depth = a.depth.samples();
-            let dom = a.sample_dom();
+            let dom = a.derive().sample_dom();
             let cap = (depth / dom) as u16;
-            let post = (i64::from(depth) - i64::from(a.trig_sample())) as u32 / dom;
+            let post = (i64::from(depth) - i64::from(a.derive().trig_sample)) as u32 / dom;
             for short in [0u16, (post / 2) as u16, 0xFFFF] {
                 for len in [cap, cap / 2, 9000, 1000, 0] {
                     for size in FFTS {
@@ -1778,9 +1778,11 @@ mod tests {
                     seg_choice,
                     lp: 0,
                 })
-                .find(|a| a.regs().single() && 2 * a.regs().ring_elems() == depth.samples())
+                .find(|a| {
+                    a.derive().regs.single() && 2 * a.derive().regs.ring_elems() == depth.samples()
+                })
                 .expect("a record as large as its ring");
-            let ring = a.regs().ring_elems();
+            let ring = a.derive().regs.ring_elems();
             // the trigger in the middle: post = ring / 2 - 1 elements after it, a full ring from the next element on
             let part = crate::start::Partial::of(&a, false, || crate::window::TakenRecord {
                 len: ring as u16,

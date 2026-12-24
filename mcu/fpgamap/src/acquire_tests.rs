@@ -281,7 +281,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
         seg_lp: crate::start::SegLp::of_segments(3),
         ..Setup::default()
     };
-    assert_eq!(setup.acq().segments(), 8);
+    assert_eq!(setup.acq().derive().segments(), 8);
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
     let start = bus.take();
@@ -364,7 +364,7 @@ fn segment_view_follows_the_pick_and_the_generation() {
         seg_lp: crate::start::SegLp::of_segments(2),
         ..Setup::default()
     };
-    assert_eq!(setup.acq().segments(), 4);
+    assert_eq!(setup.acq().derive().segments(), 4);
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
     bus.answer(regs::addr::SEG_TIME_LO, 1000);
@@ -402,7 +402,8 @@ fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
         seg_lp: crate::start::SegLp::of_segments(4),
         ..Setup::default()
     };
-    let newest = setup.acq().segments() as u16 - 1; // 8 on this default record (4K SINGLE gives 16: same path)
+    // 8 on this default record (4K SINGLE gives 16: same path)
+    let newest = setup.acq().derive().segments() as u16 - 1;
     assert!(newest >= 7);
     assert!(crate::start::shot_stops(&setup));
     let (mut a, mut bus) = (Acquire::new(), fpga());

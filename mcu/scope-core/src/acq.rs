@@ -224,7 +224,8 @@ pub struct AcqRegs {
     pub pre: u16,
     /// Row 0x18: elements after the trigger element, `regs::TRIG_LATENCY` .. ring - 1.
     pub post: u16,
-    /// Row 0x23: Peak = the PEAK bit (one (min, max) pair per channel and element, sample domain: `Acq::peak_active`;
+    /// Row 0x23: Peak = the PEAK bit (one (min, max) pair per channel and element, sample domain:
+    /// `AcqDerived::peak_active`;
     /// a Peak setting where it is inactive gives Sample); HiRes = bits 4:1 `hires_log2` (0 otherwise).
     pub mode: AcqMode,
     /// The effective segments, log2 (`seg_log2_of`; 0 = one record, no segments): rows `ring_log2` and `sequence`.
@@ -324,12 +325,12 @@ impl Acq {
     /// take_len (`sample_dom`: 2 samples per element for SINGLE and PEAK) capped at the depth; 0xFFFF saturates.
     pub fn roll_filled(&self, take_len: u16) -> u32 {
         let depth = self.depth.samples();
-        (self.sample_dom() * u32::from(take_len)).min(depth)
+        (self.derive().sample_dom() * u32::from(take_len)).min(depth)
     }
 
     /// Time one record takes to fill (ms, depth / sample rate; ~13.1 div x timebase with the deep-depth F5 rate rule).
     pub fn record_ms(&self) -> u64 {
-        u64::from(self.depth.samples()) * 1_000_000 / self.rate_milli_sps().max(1)
+        u64::from(self.depth.samples()) * 1_000_000 / self.derive().rate_milli_sps().max(1)
     }
 
     /// READY deadline (ms) of a read-out take of this acquisition, from the take to the record's READY: the fixed
@@ -346,19 +347,9 @@ impl Acq {
         (self.tb as usize).min(TIMEBASES - 1)
     }
 
-    /// The record runs in the recorder's deep mode (`AcqRegs::deep`).
-    pub fn deep(&self) -> bool {
-        self.centred_regs().deep()
-    }
-
-    /// Segments of one record start (`seg_log2_of` of the user choice; 1 = segments off).
-    pub fn segments(&self) -> u32 {
-        self.centred_regs().segments()
-    }
-
     /// Rate index: K4 to S16K from the table row of the channels on (both, or one and none), K32
     /// and K64 by `fit_rate_index`.
-    pub fn rate_index(&self) -> u8 {
+    fn rate_index_of(&self) -> u8 {
         let two_ch = self.ch_on[0] && self.ch_on[1];
         let d = match self.depth {
             Depth::K4 => 0,
@@ -371,23 +362,8 @@ impl Acq {
         rows[d][self.tb_index()]
     }
 
-    /// Sample rate per channel in mSa/s (exact: 0.25 Sa/s at the slowest step = 250).
-    pub fn rate_milli_sps(&self) -> u64 {
-        rate_milli_of(self.rate_index())
-    }
-
-    /// The FPGA PEAK row is on: Peak chosen, a DUAL record (no interleave), a sample divider >= 2
-    /// (reload 2 x div - 1: one (min, max) pair per 2 x div clocks = the nominal rate per sample) and a ZIP display
-    /// window (12 div x rate x tb >= 2 x COLS samples: the ZIP condition of `Window::of`, computed without
-    /// trig_sample). Elsewhere (PASS / INTERP, SINGLE, 250 / 125 MSa/s) the record stays a Sample one: there a column
-    /// holds at most one pair, so PEAK would show no more than Sample.
-    #[inline]
-    pub fn peak_active(&self) -> bool {
-        self.mode.is_peak() && self.peak_fits_at(self.rate_index())
-    }
-
-    /// The PEAK conditions past the setting (`peak_active`) at the rate index `i` (= `rate_index`, derived once by the
-    /// caller).
+    /// The PEAK conditions past the setting (`AcqDerived::peak_active`) at the rate index `i` (=
+    /// `rate_index_of`, derived once by the caller).
     // Cold (setting change / window write, a few calls per record): own section, out of the fast-flash hot patterns
     // (see fw/memory.x).
     #[inline(never)]
@@ -398,33 +374,15 @@ impl Acq {
             && crate::window::zip_fits_rate(self, rate_milli_of(i))
     }
 
-    /// Samples per record element in the readout: 2 for SINGLE (interleave) and PEAK (one (min,
-    /// max) pair per channel), else 1.
-    pub fn sample_dom(&self) -> u32 {
-        self.centred_regs().sample_dom()
-    }
-
     /// This setting with the centred record (split 0): the record today's pan range belongs to.
     pub fn centred(&self) -> Acq {
         Acq { split: 0, ..*self }
     }
 
-    /// Allowed `split` (min, max) in samples, both even: the trigger sample stays in the record, with at least
-    /// `regs::TRIG_LATENCY` elements after its own (row 0x18).
-    pub fn split_bounds(&self) -> (i32, i32) {
-        split_bounds_of(self.depth.samples(), self.sample_dom())
-    }
-
-    /// The trigger sample in the record: samples of the record before it. The record's samples count from 0 to
-    /// `Depth::samples`, and `win_start` of a window counts in them; the FPGA counts from the trigger (`Window::offset`).
-    pub fn trig_sample(&self) -> i32 {
-        self.derive().trig_sample
-    }
-
     /// The sample of the record at which the FPGA counts 0 (row 0x50): the trigger sample, in a record without a trigger
     /// (`untriggered`: roll, a deep record stopped before its trigger) the end of the record.
     pub fn zero(&self, untriggered: bool) -> i32 {
-        if untriggered { self.depth.samples() as i32 } else { self.trig_sample() }
+        if untriggered { self.depth.samples() as i32 } else { self.derive().trig_sample }
     }
 
     /// The taken record can hold less than the samples of the record: a deep one that a stop request cut, or a SINGLE
@@ -434,16 +392,11 @@ impl Acq {
         r.deep() || r.single() && r.samples / 2 == r.ring_elems()
     }
 
-    /// Register values, the trigger moved by `split` (within `split_bounds`).
-    pub fn regs(&self) -> AcqRegs {
-        self.derive().regs
-    }
-
     /// Every derived value of this setting from one rate index and one centred register set
-    /// (each getter alone builds the centred set once; a caller needing several values takes this once).
-    #[inline]
+    /// (a caller needing several values takes this once).
+    #[inline(never)] // one copy for its many callers
     pub fn derive(&self) -> AcqDerived {
-        let rate_index = self.rate_index();
+        let rate_index = self.rate_index_of();
         let centred = self.centred_regs_at(rate_index);
         let n = self.depth.samples();
         let split_bounds = split_bounds_of(n, centred.sample_dom());
@@ -459,10 +412,10 @@ impl Acq {
 
     /// Register values of the centred record (split 0).
     fn centred_regs(&self) -> AcqRegs {
-        self.centred_regs_at(self.rate_index())
+        self.centred_regs_at(self.rate_index_of())
     }
 
-    /// `centred_regs` at the rate index `i` (= `rate_index`, derived once by the caller).
+    /// `centred_regs` at the rate index `i` (= `rate_index_of`, derived once by the caller).
     fn centred_regs_at(&self, i: u8) -> AcqRegs {
         let n = self.depth.samples();
         let base = AcqRegs {
@@ -484,55 +437,64 @@ impl Acq {
     }
 }
 
-/// The values `Acq::derive` gives: each field equals its `Acq` getter of the same name.
+/// The values that follow from an acquisition setting (`Acq::derive`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcqDerived {
-    /// `Acq::rate_index`.
+    /// The rate row (`RATE_DIV`) of the time base, the depth and the channels on.
     pub rate_index: u8,
     /// Register values of the centred record (split 0).
     pub centred: AcqRegs,
-    /// `Acq::split_bounds`.
+    /// Allowed `Acq::split` (min, max) in samples, both even: the trigger sample stays in the
+    /// record, with at least `regs::TRIG_LATENCY` elements after its own (row 0x18).
     pub split_bounds: (i32, i32),
-    /// `Acq::regs`.
+    /// Register values, the trigger moved by `Acq::split` (within `split_bounds`).
     pub regs: AcqRegs,
-    /// `Acq::trig_sample`.
+    /// The trigger sample in the record: samples of the record before it. The record's samples
+    /// count from 0 to `Depth::samples`, and `win_start` of a window counts in them; the FPGA
+    /// counts from the trigger (`Window::offset`).
     pub trig_sample: i32,
 }
 
 impl AcqDerived {
-    /// `Acq::rate_milli_sps`.
+    /// Sample rate per channel in mSa/s (exact: 0.25 Sa/s at the slowest step = 250).
     pub fn rate_milli_sps(&self) -> u64 {
         rate_milli_of(self.rate_index)
     }
 
-    /// `Acq::sample_dom`.
+    /// Samples per record element in the readout: 2 for SINGLE (interleave) and PEAK (one (min,
+    /// max) pair per channel), else 1.
     pub fn sample_dom(&self) -> u32 {
         self.centred.sample_dom()
     }
 
-    /// `Acq::deep`.
+    /// The record runs in the recorder's deep mode (`AcqRegs::deep`).
     pub fn deep(&self) -> bool {
         self.centred.deep()
     }
 
-    /// `Acq::segments`.
+    /// Segments of one record start (`seg_log2_of` of the user choice; 1 = segments off).
     pub fn segments(&self) -> u32 {
         self.centred.segments()
     }
 
-    /// `Acq::peak_active`.
+    /// The FPGA PEAK row is on: Peak chosen, a DUAL record (no interleave), a sample divider >= 2
+    /// (reload 2 x div - 1: one (min, max) pair per 2 x div clocks = the nominal rate per sample)
+    /// and a ZIP display window (12 div x rate x tb >= 2 x COLS samples: the ZIP condition of
+    /// `Window::of`, computed without the trigger sample). Elsewhere (PASS / INTERP, SINGLE, 250 /
+    /// 125 MSa/s) the record stays a Sample one: there a column holds at most one pair, so PEAK
+    /// would show no more than Sample.
     pub fn peak_active(&self) -> bool {
         self.centred.mode.is_peak()
     }
 }
 
-/// Sample rate per channel in mSa/s of the rate index `i` (`Acq::rate_milli_sps`).
+/// Sample rate per channel in mSa/s of the rate index `i` (`AcqDerived::rate_milli_sps`).
 fn rate_milli_of(i: u8) -> u64 {
     let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
     125_000_000_000 * per_clk / u64::from(RATE_DIV[i as usize])
 }
 
-/// `Acq::split_bounds` of an N-sample record with `dom` samples per element.
+/// `AcqDerived::split_bounds` of an N-sample record with `dom` samples per element.
 const fn split_bounds_of(n: u32, dom: u32) -> (i32, i32) {
     let half = (n / 2) as i32;
     (-half, half - (dom * (regs::TRIG_LATENCY + 1)) as i32)
@@ -548,7 +510,7 @@ const _: () = {
 };
 
 impl AcqRegs {
-    /// Samples per record element (`Acq::sample_dom`).
+    /// Samples per record element (`AcqDerived::sample_dom`).
     pub const fn sample_dom(&self) -> u32 {
         if self.interleave || self.mode.is_peak() { 2 } else { 1 }
     }
@@ -849,7 +811,7 @@ mod tests {
     )]
     fn rate_dividers_are_exact_integer_quotients() {
         for a in all_acq() {
-            let i = a.rate_index() as usize;
+            let i = a.derive().rate_index as usize;
             assert!(i >= 2 && RATE_DIV[i] != 0, "{a:?} index {i}");
             if i >= 3 {
                 let d = RATE_DIV[i];
@@ -882,10 +844,14 @@ mod tests {
             assert_eq!(fit_rate_index(4000, tb, true), ROW_ONE_CH[0][tb], "one ch tb {tb}");
         }
         for a in all_acq().filter(|a| a.depth == Depth::K32) {
-            let on_screen = 12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.rate_milli_sps())
-                / 1_000_000_000_000;
+            let on_screen =
+                12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.derive().rate_milli_sps())
+                    / 1_000_000_000_000;
             assert!(on_screen <= 30_000, "{a:?}: {on_screen}");
-            assert!(a.rate_index() != RATE_INTERLEAVE || !(a.ch_on[0] && a.ch_on[1]), "{a:?}");
+            assert!(
+                a.derive().rate_index != RATE_INTERLEAVE || !(a.ch_on[0] && a.ch_on[1]),
+                "{a:?}"
+            );
         }
         // 1 ms/div two channels: 2.5 MSa/s (K4: 250 kSa/s), 30000 on screen
         let k32 = Acq {
@@ -897,8 +863,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert_eq!(k32.rate_milli_sps(), 2_500_000_000);
-        assert_eq!(Acq { depth: Depth::K4, ..k32 }.rate_milli_sps(), 250_000_000);
+        assert_eq!(k32.derive().rate_milli_sps(), 2_500_000_000);
+        assert_eq!(Acq { depth: Depth::K4, ..k32 }.derive().rate_milli_sps(), 250_000_000);
     }
 
     /// Deep-depth K32 keeps the centred pre/post rule and the register word 0x8000.
@@ -913,7 +879,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
-        .regs();
+        .derive()
+        .regs;
         assert_eq!((r.samples, r.pre, r.post), (32768, 16384, 16383));
     }
 
@@ -925,14 +892,14 @@ mod tests {
         for a in all_acq().filter(|a| matches!(a.depth, Depth::K4 | Depth::K8)) {
             if a.tb > 0 {
                 let prev = Acq { tb: a.tb - 1, ..a };
-                assert!(a.rate_milli_sps() <= prev.rate_milli_sps(), "{a:?}");
+                assert!(a.derive().rate_milli_sps() <= prev.derive().rate_milli_sps(), "{a:?}");
             }
             let max_rate = if a.ch_on[0] && a.ch_on[1] { 125_000_000_000 } else { 250_000_000_000 };
             // samples/div = spd / 1e12 exactly; span = depth / samples per div
-            let spd = u128::from(a.rate_milli_sps()) * u128::from(tb_ns(a.tb_index()));
+            let spd = u128::from(a.derive().rate_milli_sps()) * u128::from(tb_ns(a.tb_index()));
             let depth = u128::from(a.depth.samples()) * 1_000_000_000_000;
             assert!(spd * 128 <= depth * 10, "{a:?}: span < 12.8 div");
-            if a.rate_milli_sps() < max_rate {
+            if a.derive().rate_milli_sps() < max_rate {
                 assert!(depth <= spd * 16, "{a:?}: span > 16 div below the max rate");
             }
         }
@@ -956,14 +923,14 @@ mod tests {
                         seg_choice: 0,
                         lp: 0,
                     };
-                    let r = a.regs();
-                    assert_eq!(r.mode.is_peak(), a.peak_active(), "{a:?}");
+                    let r = a.derive().regs;
+                    assert_eq!(r.mode.is_peak(), a.derive().peak_active(), "{a:?}");
                     assert!(
-                        !Acq { mode: AcqMode::Sample, ..a }.peak_active()
-                            && !Acq { mode: AcqMode::Sample, ..a }.regs().mode.is_peak(),
+                        !Acq { mode: AcqMode::Sample, ..a }.derive().peak_active()
+                            && !Acq { mode: AcqMode::Sample, ..a }.derive().regs.mode.is_peak(),
                         "{a:?}"
                     );
-                    if a.peak_active() {
+                    if a.derive().peak_active() {
                         assert!(
                             matches!(Window::of(&a).mode, Mode::Zip(_)),
                             "{a:?} {:?}",
@@ -1013,7 +980,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
-        .regs();
+        .derive()
+        .regs;
         assert_eq!(
             fast,
             AcqRegs {
@@ -1037,7 +1005,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
-        .regs();
+        .derive()
+        .regs;
         assert_eq!(
             (both.ch_enable, both.sample_div, both.interleave, both.pre, both.post),
             (3, 1, false, 4000, 3999)
@@ -1052,7 +1021,11 @@ mod tests {
             lp: 0,
         };
         assert_eq!(
-            (slow.rate_index(), slow.regs().sample_div, slow.rate_milli_sps()),
+            (
+                slow.derive().rate_index,
+                slow.derive().regs.sample_div,
+                slow.derive().rate_milli_sps()
+            ),
             (38, 250_000_000, 500)
         );
         let ch2 = Acq {
@@ -1064,7 +1037,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
-        .regs();
+        .derive()
+        .regs;
         assert_eq!((ch2.ch_enable, ch2.interleave), (2, true));
         assert_eq!(Acq { tb: 200, ..slow }.tb_index(), TIMEBASES - 1);
     }

@@ -811,7 +811,7 @@ mod tests {
         assert!(
             !SelfCal::new().setup().mode.is_peak()
                 && !sc.setup().mode.is_peak()
-                && !sc.setup().acq().peak_active()
+                && !sc.setup().acq().derive().peak_active()
         );
     }
 
@@ -1146,7 +1146,7 @@ mod tests {
                 "a channel's first position waits longer"
             );
             assert_eq!(
-                (s.acq().regs().interleave, s.acq().regs().sample_div),
+                (s.acq().derive().regs.interleave, s.acq().derive().regs.sample_div),
                 (true, 1),
                 "250 MSa/s"
             );

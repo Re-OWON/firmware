@@ -852,7 +852,7 @@ mod console_shadow {
     /// S8K setup the tests run with, the trigger at its trigger sample.
     fn model() -> Model {
         let acq = Setup { depth: fpgamap::acq::Depth::S8K, ..Setup::default() }.acq();
-        let n = acq.regs().ring_log2();
+        let n = acq.derive().regs.ring_log2();
         let lane = |l: usize| -> Vec<i8> {
             (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, n))
                 .map(|k| (((k * 3 + l * 17) % 120) as i32 - 60) as i8)
@@ -864,7 +864,7 @@ mod console_shadow {
             n,
             0,
             [&a, &b],
-            Some((acq.trig_sample() as usize, 0)),
+            Some((acq.derive().trig_sample as usize, 0)),
         );
         fpga_model::RegFile::with(fpga_model::Take::held(
             std::vec![record],

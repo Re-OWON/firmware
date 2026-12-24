@@ -558,7 +558,7 @@ pub fn display_read(
         return (read, 0);
     }
     let base = match display.mode {
-        Mode::Zip(_) if acq.peak_active() => return (read, 0),
+        Mode::Zip(_) if acq.derive().peak_active() => return (read, 0),
         Mode::Zip(_) => Window {
             mode: Mode::Pass,
             win_start: display.win_start,
@@ -1259,7 +1259,7 @@ mod tests {
                         let (read, lead) = display_read(&m, &win, &acq);
                         let base = take_window(&win);
                         match win.mode {
-                            Mode::Zip(_) if acq.peak_active() => {
+                            Mode::Zip(_) if acq.derive().peak_active() => {
                                 assert_eq!((read, lead), (win, 0), "{acq:?}");
                             }
                             Mode::Zip(_) => {

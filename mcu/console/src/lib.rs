@@ -845,7 +845,8 @@ impl Default for Console {
 
 /// The `FFT?` reply: `FFT off`, or `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->` printed
 /// by ui::fft_label::FftLabel::query, the same values the screen label and range text show.
-/// `label` = `FftLabel::new(fft, Acq::rate_milli_sps, shown_peak(..))` (bin, dBFS code; no view = no peak).
+/// `label` = `FftLabel::new(fft, AcqDerived::rate_milli_sps, shown_peak(..))` (bin, dBFS code; no
+/// view = no peak).
 pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> impl ReplyText + '_ {
     reply::line(move |out| {
         let _ = match label {

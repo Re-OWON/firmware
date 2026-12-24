@@ -190,10 +190,10 @@ fn measurement_items_answer_in_si_units() {
         setup.ch[c].range = 10; // 1 V/div at the BNC
     }
     b.app.acq_setup = Some(setup);
-    let rate = setup.acq().rate_milli_sps() as f64 / 1000.0; // Sa/s
+    let rate = setup.acq().derive().rate_milli_sps() as f64 / 1000.0; // Sa/s
     let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(
         10_000_000_000,
-        setup.acq().rate_milli_sps(),
+        setup.acq().derive().rate_milli_sps(),
     ))
     .unwrap();
     // 1000 samples: top 50, base -25, max 75, min -50, mean 10 codes (sum 10 000), mean square 400 (sq 400 000)
@@ -284,7 +284,7 @@ fn measurement_pair_and_duty_nodes() {
     b.app.acq_setup = Some(setup);
     let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(
         10_000_000_000,
-        setup.acq().rate_milli_sps(),
+        setup.acq().derive().rate_milli_sps(),
     ))
     .unwrap();
     let upd = |re, im, timing| {
@@ -991,7 +991,7 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
         ch.on = true;
     }
     b.app.acq_setup = Some(setup);
-    let rate = setup.acq().rate_milli_sps() as f64 / 1000.0; // Sa/s
+    let rate = setup.acq().derive().rate_milli_sps() as f64 / 1000.0; // Sa/s
     let levels =
         LevelResult { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 0, sq: 0, tone: None };
     let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
@@ -1219,7 +1219,11 @@ fn depmem_64k_not_with_peak() {
     assert_eq!(b.run(":ACQ:DEPM?"), "32K");
     assert_eq!(b.run(":ACQ:MOD?"), "PEAK");
     assert_eq!(b.app.user.depth, Depth::K32);
-    assert!(b.app.user.mode.is_peak() && b.app.user.acq().peak_active(), "{:?}", *b.app.user);
+    assert!(
+        b.app.user.mode.is_peak() && b.app.user.acq().derive().peak_active(),
+        "{:?}",
+        *b.app.user
+    );
     assert!(b.head().contains(r#""TYPE":"PEAK","DEPMEM":"32K""#));
     // FFT view on: a menu apply keeps Sample; off again: Peak back
     b.facts.fft_on = true;
@@ -1240,8 +1244,8 @@ fn acquire_mode_hres_set_query() {
     assert_eq!(b.app.user.mode, fpgamap::start::AcqMode::HiRes);
     assert!(
         !b.app.user.mode.is_peak()
-            && !b.app.user.acq().peak_active()
-            && b.app.user.acq().regs().mode == fpgamap::start::AcqMode::HiRes
+            && !b.app.user.acq().derive().peak_active()
+            && b.app.user.acq().derive().regs.mode == fpgamap::start::AcqMode::HiRes
     );
     assert!(b.head().contains(r#""TYPE":"HRES""#), "{}", b.head());
     b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
@@ -1287,9 +1291,9 @@ fn acquire_lpass_set_query() {
     b.no_error();
     assert_eq!(b.run(":ACQ:LPAS?"), "3");
     assert_eq!(b.app.user.seg_lp.lp(), 3);
-    assert_eq!(b.app.user.acq().regs().lp, 3);
+    assert_eq!(b.app.user.acq().derive().regs.lp, 3);
     b.run(":ACQ:MOD HRES");
-    assert_eq!(b.app.user.acq().regs().lp, 3, "combines with HiRes");
+    assert_eq!(b.app.user.acq().derive().regs.lp, 3, "combines with HiRes");
     b.run(":ACQ:LPAS OFF");
     b.no_error();
     assert_eq!((b.run(":ACQ:LPAS?"), b.app.user.seg_lp.lp()), ("OFF".into(), 0));

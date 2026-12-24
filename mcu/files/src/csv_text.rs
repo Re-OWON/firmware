@@ -269,7 +269,7 @@ pub fn window_rows(acq: &fpgamap::acq::Acq) -> WindowRows {
     }
     let n = (win.win_len as usize).clamp(1, WIN_MAX as usize);
     let zip = matches!(win.mode, Mode::Zip(_)) && n >= 2;
-    let peak = zip && acq.peak_active();
+    let peak = zip && acq.derive().peak_active();
     let rows = match (zip, peak) {
         (_, true) => n & !1,
         (true, false) => n / 2,
@@ -425,7 +425,7 @@ pub fn record_interval_ps(acq: &fpgamap::acq::Acq) -> u64 {
 
 /// One sample interval in ps: FS (ps x milli-samples/s per sample) / rate; 1e15 fits u64 whole.
 fn sample_ps(acq: &fpgamap::acq::Acq) -> u64 {
-    fpgamap::window::FS as u64 / acq.rate_milli_sps().max(1)
+    fpgamap::window::FS as u64 / acq.derive().rate_milli_sps().max(1)
 }
 
 /// The written samples [lo, hi) of a taken record: `part` = its written part at READY
@@ -435,7 +435,7 @@ fn sample_ps(acq: &fpgamap::acq::Acq) -> u64 {
 /// (record sample 0 starts a (min, max) pair).
 pub fn record_part(acq: &fpgamap::acq::Acq, part: fpgamap::take::Partial) -> (u32, u32) {
     let (lo, hi) = part.samples(acq);
-    if acq.peak_active() {
+    if acq.derive().peak_active() {
         let hi = hi & !1;
         (lo.next_multiple_of(2).min(hi), hi)
     } else {
@@ -846,7 +846,7 @@ mod tests {
         for c in zip_cut_cases::all() {
             let wr = window_rows(&c.acq);
             let rows_per_pair = if wr.peak { 2 } else { 1 };
-            assert_eq!(wr.peak, c.acq.peak_active());
+            assert_eq!(wr.peak, c.acq.derive().peak_active());
             assert!(wr.zip && wr.rows * 2 == c.win.win_len as usize * rows_per_pair, "{:?}", c.win);
             let rows: std::vec::Vec<i8> = (0..wr.rows)
                 .map(|r| if c.point_written(2 * (r / rows_per_pair)) { 1 } else { 127 })
@@ -912,13 +912,13 @@ mod tests {
                 lp: 0,
             };
             for a in [k32, k32p, k64] {
-                if !a.deep() || (a.mode.is_peak() && !a.peak_active()) {
+                if !a.derive().deep() || (a.mode.is_peak() && !a.derive().peak_active()) {
                     continue;
                 }
                 let depth = i64::from(a.depth.samples());
-                let dom = i64::from(a.sample_dom());
+                let dom = i64::from(a.derive().sample_dom());
                 let cap = (depth / dom) as u16;
-                let post = ((depth - i64::from(a.trig_sample())) / dom) as u16;
+                let post = ((depth - i64::from(a.derive().trig_sample)) / dom) as u16;
                 let wr = window_rows(&a);
                 let (lo_ps, hi_ps) = Window::h_range_ps(&a);
                 for win in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
@@ -987,7 +987,7 @@ mod tests {
                     seg_choice: 0,
                     lp: 0,
                 })
-                .find(|a| a.regs().interleave)
+                .find(|a| a.derive().regs.interleave)
                 .unwrap()
         };
         let s16p = Acq {
@@ -999,7 +999,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert!(s16p.peak_active(), "{s16p:?}");
+        assert!(s16p.derive().peak_active(), "{s16p:?}");
         let slot_fit = [
             Acq {
                 tb: 10,
@@ -1014,7 +1014,7 @@ mod tests {
             s16p,
         ];
         for a in slot_fit {
-            assert!(!a.deep(), "{a:?}");
+            assert!(!a.derive().deep(), "{a:?}");
             let part = Partial::of(&a, false, || panic!("{a:?}: a whole record reads nothing"));
             let wr = window_rows(&a);
             let (lo_ps, hi_ps) = Window::h_range_ps(&a);
@@ -1061,7 +1061,8 @@ mod tests {
                 let Mode::Zip(z) = w.mode else { continue };
                 let r = window_rows(&a);
                 assert!(r.zip && r.rows == w.win_len as usize / 2 && r.rows <= 500, "{a:?} {r:?}");
-                let zip_ps = u128::from(z) * 1_000_000_000_000_000 / u128::from(a.rate_milli_sps());
+                let zip_ps =
+                    u128::from(z) * 1_000_000_000_000_000 / u128::from(a.derive().rate_milli_sps());
                 assert_eq!(u128::from(r.interval_ps), zip_ps, "{a:?} {r:?}");
                 seen += 1;
             }
@@ -1103,7 +1104,7 @@ mod tests {
                     };
                     let Mode::Interp(_) = Window::of(&a).mode else { continue };
                     let r = window_rows(&a);
-                    let sample_ps = 1_000_000_000_000_000 / a.rate_milli_sps();
+                    let sample_ps = 1_000_000_000_000_000 / a.derive().rate_milli_sps();
                     let span_ps = u64::from(DIVS) * tb_ns(a.tb_index()) * 1000;
                     assert_eq!((r.n, r.interval_ps), (r.rows, sample_ps), "{a:?}");
                     assert!(
@@ -1136,8 +1137,8 @@ mod tests {
         (lo, hi): (usize, usize),
         triggered: bool,
     ) -> Record {
-        let regs = acq.regs();
-        let fmt = if acq.peak_active() {
+        let regs = acq.derive().regs;
+        let fmt = if acq.derive().peak_active() {
             Fmt::Peak
         } else if regs.single() {
             Fmt::Single
@@ -1238,7 +1239,7 @@ mod tests {
         {
             let n = acq.depth.samples() as usize;
             let (a, b) = (ramp(n, 3), ramp(n, 101));
-            let single = acq.regs().single();
+            let single = acq.derive().regs.single();
             let mut bus = rec_bus(record(&acq, [&a, &b], (0, 32768), true));
             let rows = if single { n - 1 } else { n };
             let samples = if ch == 0 { &a[..rows] } else { &b[..rows] };
@@ -1256,7 +1257,7 @@ mod tests {
             // 'Time interval' = 1 / sample rate
             let ps = record_interval_ps(&acq);
             assert_eq!(
-                u128::from(ps) * u128::from(acq.rate_milli_sps()),
+                u128::from(ps) * u128::from(acq.derive().rate_milli_sps()),
                 fpgamap::window::FS as u128,
                 "{acq:?}: exact 1 / rate"
             );
@@ -1271,7 +1272,10 @@ mod tests {
         time(&mut t, record_interval_ps(&k64)).unwrap();
         // K32 DUAL 125 MSa/s, K64 SINGLE 62.5 MSa/s at these timebases
         assert_eq!(t, "8.00nS 16.00nS");
-        assert_eq!((k32.rate_milli_sps(), k64.rate_milli_sps()), (125_000_000_000, 62_500_000_000));
+        assert_eq!(
+            (k32.derive().rate_milli_sps(), k64.derive().rate_milli_sps()),
+            (125_000_000_000, 62_500_000_000)
+        );
     }
 
     /// A record of `n` samples: code 127 ('5.08' at 40 mV per code) outside the written samples
@@ -1309,7 +1313,11 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert!(cut.deep() && !cut.peak_active() && roll.roll(fpgamap::acq::Sweep::Auto, false));
+        assert!(
+            cut.derive().deep()
+                && !cut.derive().peak_active()
+                && roll.roll(fpgamap::acq::Sweep::Auto, false)
+        );
         // (acq, roll, triggered, written [lo, hi)): DUAL, an element is a sample; the trigger is
         // sample 16384. Without a trigger the record ends where its last element is.
         let depth = 32768usize;
@@ -1367,7 +1375,10 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert!(a.peak_active() && a.deep() && a.sample_dom() == 2, "{a:?}");
+        assert!(
+            a.derive().peak_active() && a.derive().deep() && a.derive().sample_dom() == 2,
+            "{a:?}"
+        );
         let depth = a.depth.samples() as usize;
         let rec: std::vec::Vec<i8> = (0..depth)
             .map(|i| {
@@ -1382,7 +1393,7 @@ mod tests {
         assert!(s.file == want.as_bytes());
         assert_eq!(bus.pops as usize, depth, "one pop a row");
         let record_ps =
-            depth as u128 * fpgamap::window::FS as u128 / u128::from(a.rate_milli_sps());
+            depth as u128 * fpgamap::window::FS as u128 / u128::from(a.derive().rate_milli_sps());
         assert_eq!(
             u128::from(s.rows) * u128::from(record_interval_ps(&a)),
             record_ps,
@@ -1451,12 +1462,12 @@ mod tests {
         let short =
             Csv { freq_milli_hz: None, period_ps: None, pkpk_uv: None, mean_uv: None, ..base(&[]) };
         for (a, half_pops_per_row) in [(peak, 2u32), (k64, 1)] {
-            assert_eq!(a.peak_active(), half_pops_per_row == 2);
+            assert_eq!(a.derive().peak_active(), half_pops_per_row == 2);
             let n = a.depth.samples() as usize;
             let mut bus = rec_bus(record(
                 &a,
                 [&std::vec![0; n], &std::vec![0; n]],
-                (0, n / a.sample_dom() as usize),
+                (0, n / a.derive().sample_dom() as usize),
                 true,
             ));
             let s = save(&mut bus, &a, false, short, None);

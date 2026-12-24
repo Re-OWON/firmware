@@ -102,13 +102,7 @@ fn measure_reply(out: &mut Line, acq: &AcqState, ch: u8) {
     let ch = ChannelId::of(ch & 1 == 1);
     match (acq.app.acq_setup(), acq.app.meas_last()[ch.index()]) {
         (Some(setup), Some(u)) => out.say(reply::meas_report(|out| {
-            fpgamap::measure::report(
-                out,
-                ch,
-                &u,
-                setup,
-                u64::from(acq.app.settings().probe_factor(ch.index())),
-            )
+            fpgamap::measure::report(out, ch, &u, setup, acq.app.settings().probe(ch.index()))
         })),
         (Some(_), None) => out.say(reply::meas_channel_off()),
         (None, _) => out.say(reply::meas_no_acq()),
@@ -124,7 +118,7 @@ fn fft_query_reply(out: &mut Line, acq: &AcqState) {
             acq.shadow.fft_view_cfg(),
             acq.shadow.fft_peak(),
             acq.shadow.fft_lane_peaks(),
-            [0, 1].map(|c| acq.app.settings().probe_factor(c)),
+            [0, 1].map(|c| acq.app.settings().probe(c)),
         )
         .as_ref(),
     ));

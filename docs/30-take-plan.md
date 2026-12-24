@@ -139,7 +139,7 @@ The FPGA has no trace render or measure block that reads the window registers (i
 window, so nothing is restored after a run.
 
 ## 4a. Held deep record cut by a stop request
-A deep record (`Acq::deep`) stopped before it was full holds only part of the window: `window::cut_samples` = the written
+A deep record (`AcqDerived::deep`) stopped before it was full holds only part of the window: `window::cut_samples` = the written
 record samples [lo, hi) (TAKE_LEN / TAKE_SHORT), `Window::cut_mask` = the window points (head, tail) that read outside them.
 Display, SCPI screen (`screen_cut`, HEAD DATALEN) and CSV all take this one rule. **ZIP: whole pairs.** The two points of a
 (max, min) pair read the same bin of `zip` samples, so one unwritten sample in the bin makes both points stale: head and tail

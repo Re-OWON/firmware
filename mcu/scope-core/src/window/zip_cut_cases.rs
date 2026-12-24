@@ -63,16 +63,16 @@ pub fn all() -> std::vec::Vec<Case> {
             lp: 0,
         };
         for acq in [k32, k32p, k64] {
-            if !acq.deep()
-                || (acq.mode.is_peak() && !acq.peak_active())
+            let d = acq.derive();
+            if !d.deep()
+                || (acq.mode.is_peak() && !d.peak_active())
                 || !matches!(Window::of(&acq).mode, Mode::Zip(_))
             {
                 continue;
             }
-            let dom = i64::from(acq.sample_dom());
+            let dom = i64::from(d.sample_dom());
             let cap = (i64::from(acq.depth.samples()) / dom) as u16;
-            let post =
-                ((i64::from(acq.depth.samples()) - i64::from(acq.trig_sample())) / dom) as u16;
+            let post = ((i64::from(acq.depth.samples()) - i64::from(d.trig_sample)) / dom) as u16;
             let (lo_ps, hi_ps) = Window::h_range_ps(&acq);
             for win in [Window::of(&acq), Window::at(&acq, lo_ps), Window::at(&acq, hi_ps)] {
                 for take_short in [0u16, 1, post / 2, post / 2 + 1, 0xFFFF] {

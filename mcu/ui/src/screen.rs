@@ -10,6 +10,7 @@ use crate::{
 use fpgamap::fft::Unit;
 use fpgamap::measure::{Kind, Source, Value};
 use fpgamap::start::Setup;
+use fpgamap::user::Probe;
 
 mod drawn;
 pub use drawn::{Drawn, FftMemo, OverlayDrawn, dirty};
@@ -244,7 +245,8 @@ fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool) {
 /// The event list table's view of `v` (Measure > Decode List on; menu open or closed: its keys are the arrows); `held` =
 /// `draw`'s run-and-held state (no table in RUN: event_list::view).
 fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>> {
-    let trig_sample = if held && v.user.decode_list() { v.shown.acq().trig_sample() } else { 0 };
+    let trig_sample =
+        if held && v.user.decode_list() { v.shown.acq().derive().trig_sample } else { 0 };
     event_list::view(
         v.user,
         held,
@@ -468,9 +470,9 @@ pub struct LabelInputs {
     tb: u8,
     depth: fpgamap::acq::Depth,
     ch_on: [bool; 2],
-    /// The channels' ranges and probe factors: the dBV level offset.
+    /// The channels' ranges and probes: the dBV level offset.
     range: [u8; 2],
-    probe: [u16; 2],
+    probe: [Probe; 2],
     /// `fft_label::shown_peak` of the last finished run.
     peak: (u16, i16),
     /// The peak of each CH1+CH2 view trace.
@@ -486,7 +488,7 @@ impl LabelInputs {
         cfg: Option<fpgamap::fft::Fft>,
         peak: Option<((u16, i16), bool)>,
         lanes: [Option<(u16, i16)>; 2],
-        probe: [u16; 2],
+        probe: [Probe; 2],
         table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
     ) -> Option<LabelInputs> {
         use fpgamap::fft::Source;
@@ -512,8 +514,8 @@ impl LabelInputs {
         LabelInputs::new(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(v.user), v.fft_table)
     }
 
-    /// The sample rate of the shown setup (`Acq::rate_index`: the time base, the depth and the
-    /// channels on; the other fields do not enter it).
+    /// The sample rate of the shown setup (`AcqDerived::rate_index`: the time base, the depth and
+    /// the channels on; the other fields do not enter it).
     fn rate_milli_sps(&self) -> u64 {
         fpgamap::acq::Acq {
             tb: self.tb,
@@ -524,6 +526,7 @@ impl LabelInputs {
             seg_choice: 0,
             lp: 0,
         }
+        .derive()
         .rate_milli_sps()
     }
 }
@@ -536,7 +539,7 @@ pub fn fft_label(
     cfg: Option<fpgamap::fft::Fft>,
     peak: Option<((u16, i16), bool)>,
     lanes: [Option<(u16, i16)>; 2],
-    probe: [u16; 2],
+    probe: [Probe; 2],
 ) -> Option<fft_label::FftLabel> {
     fft_label_plain(&LabelInputs::new(shown, cfg, peak, lanes, probe, None)?)
 }
@@ -564,10 +567,10 @@ fn dbv_label(l: &mut fft_label::FftLabel, i: &LabelInputs) {
     l.set_dbv([off(0), off(1)]);
 }
 
-/// The probe factors of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
+/// The probes of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
 #[inline(never)]
-fn probes(user: &menu::UserSettings) -> [u16; 2] {
-    [user.probe_factor(0), user.probe_factor(1)]
+fn probes(user: &menu::UserSettings) -> [Probe; 2] {
+    [user.probe(0), user.probe(1)]
 }
 
 /// The label's peak table: the view's Peaks item on -> (lane, table) of the first shown spectrum's trace (CH1's, else CH2's of
@@ -581,7 +584,10 @@ pub fn fft_table(
 ) -> Option<(usize, fpgamap::fft_peaks::PeakTable)> {
     let c = cfg.filter(|c| c.on && c.peaks)?;
     let lane = fft_label::FftLabel::table_lane(&c, [shown.ch[0].on, shown.ch[1].on], traces);
-    Some((lane, fpgamap::fft_peaks::build(&traces[lane], &c, shown.acq().rate_milli_sps())))
+    Some((
+        lane,
+        fpgamap::fft_peaks::build(&traces[lane], &c, shown.acq().derive().rate_milli_sps()),
+    ))
 }
 
 /// The label of a pass: the plain one, or with the peak table when `fft_table` built one (the hot
@@ -645,7 +651,7 @@ pub fn live_input(
         roll: acq.roll(s.sweep, s.xy),
         tb_label: fpgamap::acq::TB_LABEL[tb_index(s)],
         ch: [channel(0), channel(1)],
-        rate_milli_sps: acq.rate_milli_sps(),
+        rate_milli_sps: acq.derive().rate_milli_sps(),
         trig_source: s.trig_channel(),
         rising: s.slope == fpgamap::acq::Slope::Rising,
         trig_level_px: s.trig_level_px,

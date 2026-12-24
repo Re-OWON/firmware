@@ -221,8 +221,7 @@ pub fn ref_info_line(
     info: &fpgamap::refwave::Info,
 ) -> core::fmt::Result {
     let range = (info.range as usize).min(fpgamap::fe::VDIV_UV.len() - 1);
-    let opt = (info.probe as usize).min(fpgamap::user::PROBE_FACTOR.len() - 1);
-    let probe = i64::from(fpgamap::user::PROBE_FACTOR[opt]);
+    let probe = fpgamap::user::Probe::of_option(info.probe);
     use crate::text::write_dec;
     use core::fmt::Write;
     w.write_char('R')?;
@@ -232,9 +231,9 @@ pub fn ref_info_line(
     w.write_char(' ')?;
     chrome3(
         w,
-        i64::from(fpgamap::fe::VDIV_UV[range]) * probe,
+        i64::from(fpgamap::fe::VDIV_UV[range]) * i64::from(probe.factor()),
         -6,
-        amp_unit(opt >= fpgamap::user::PROBE_AMP_FIRST as usize),
+        probe.unit().text(),
     )?;
     let tb = fpgamap::acq::TB_LABEL[(info.tb as usize).min(fpgamap::acq::TB_LABEL.len() - 1)];
     w.write_char(' ')?;

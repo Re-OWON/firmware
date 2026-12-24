@@ -277,9 +277,9 @@ impl App {
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
-        let acq = shown.acq();
+        let acq = shown.acq().derive();
         self.user.h_pos_ps =
-            fpgamap::decode_table::centre_h_pos_ps(sample, acq.trig_sample(), acq.rate_milli_sps());
+            fpgamap::decode_table::centre_h_pos_ps(sample, acq.trig_sample, acq.rate_milli_sps());
         controls::clamp_ranges(&mut self.user, ports.trig_means());
         self.restart_with(ports);
         true

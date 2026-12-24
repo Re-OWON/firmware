@@ -41,7 +41,7 @@ impl CounterHold {
     /// Each pass: a changed channel (re)starts its hold; a hold that is over ends.
     #[inline(never)]
     pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
-        let interleave = setup.acq().regs().interleave;
+        let interleave = setup.acq().derive().regs.interleave;
         for ch in 0..2 {
             let now =
                 Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch)), interleave));
@@ -203,7 +203,7 @@ impl ReadoutShown {
         self.stats.track(setup, src);
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
-        let probe = [0, 1].map(|c| u64::from(s.probe_factor(c)));
+        let probe = [0, 1].map(|c| s.probe(c));
         // Gain / Phase / Delay: CH2 against CH1 whatever the Source
         let value = |kind: Kind| match kind.is_pair() {
             true => measure::pair_value(meas_last, setup, probe, kind),

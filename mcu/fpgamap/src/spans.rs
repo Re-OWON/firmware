@@ -1054,7 +1054,7 @@ mod lane2_tests {
         display_lanes(
             bus,
             &DisplayRead { win, acq, part: Partial::Whole, vectors },
-            acq.regs().single(),
+            acq.derive().regs.single(),
             count,
             ChannelLanes { on: acq.ch_on, out: &mut out, y },
             align,
@@ -1424,7 +1424,7 @@ mod lane2_tests {
                     let mut cols = std::vec::Vec::new();
                     for j in 0..PHASES {
                         let tc = ti - j as f64 / PHASES as f64;
-                        let mut bus = fifo(acq.regs().single(), move |_, k| {
+                        let mut bus = fifo(acq.derive().regs.single(), move |_, k| {
                             (90.0 * (k as f64 - tc) / 1.25).round().clamp(-90.0, 90.0) as i32
                         });
                         let mut al = Align { edge: Some(edge), lane: lane as u8, skip: None };
@@ -1583,7 +1583,7 @@ mod lane2_tests {
                     let mut cols = std::vec::Vec::new();
                     for j in 0..PHASES {
                         let tc = ti - j as f64 / PHASES as f64;
-                        let mut bus = fifo(acq.regs().single(), |_, k| {
+                        let mut bus = fifo(acq.derive().regs.single(), |_, k| {
                             f(c0 + (k as f64 - tc) * 40.0).round() as i32
                         });
                         let mut al = Align { edge: Some(edge), lane: lane as u8, skip: None };
@@ -1877,7 +1877,7 @@ mod lane2_tests {
             let quiet = std::vec![0; x.len()];
             let record = Record::new(
                 Fmt::Dual,
-                acq.regs().ring_log2(),
+                acq.derive().regs.ring_log2(),
                 0,
                 [x, &quiet],
                 Some((x.len() / 2, 0)),

@@ -12,7 +12,7 @@ use fpgamap::regs::{self, addr};
 fn deep(depth: Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
     (0..TIMEBASES as u8)
         .map(|tb| Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 })
-        .find(|a| a.deep() && (!mode.is_peak() || a.peak_active()))
+        .find(|a| a.derive().deep() && (!mode.is_peak() || a.derive().peak_active()))
         .expect("a deep record")
 }
 

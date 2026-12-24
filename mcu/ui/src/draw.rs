@@ -218,7 +218,7 @@ mod fresh_view_tests {
             mask: 1 << 0 | 1 << 3 | 1 << 5,
             ch: fpgamap::measure::Source::CH2,
             values: Some(&vals),
-            probe: 1,
+            probe: fpgamap::user::Probe::X1,
         };
         let x0 = KEY_AREA.x0 + 3;
         // On: three lines ending at row 200
@@ -329,6 +329,7 @@ mod fresh_view_tests {
             seg_choice: 0,
             lp: 0,
         }
+        .derive()
         .rate_milli_sps();
         let fft = fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() };
         let l = FftLabel::new(&fft, rate, 100, -64).unwrap();

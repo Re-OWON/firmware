@@ -62,9 +62,9 @@ fn fft_view_record_is_never_deep() {
                             apply_menu(&mut s, &m, NO_MEANS);
                             assert_eq!(s.depth, fft_depth(size));
                             assert!(
-                                !s.acq().deep() && !s.mode.is_peak(),
+                                !s.acq().derive().deep() && !s.mode.is_peak(),
                                 "{m:?} tb {tb}: {:?}",
-                                s.acq().regs()
+                                s.acq().derive().regs
                             );
                             m.runtime.fft = None;
                             apply_menu(&mut s, &m, NO_MEANS);
@@ -289,7 +289,7 @@ fn peak_choice_follows_xy_and_fft() {
     m.menu.mode = AcqMode::Peak;
     assert!(apply_menu(&mut s, &m, NO_MEANS), "peak on restarts");
     assert!(
-        s.mode.is_peak() && s.acq().mode.is_peak() && s.acq().peak_active(),
+        s.mode.is_peak() && s.acq().mode.is_peak() && s.acq().derive().peak_active(),
         "500 us/div 4K: PEAK row on"
     );
     assert!(!apply_menu(&mut s, &m, NO_MEANS));

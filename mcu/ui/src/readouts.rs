@@ -25,7 +25,7 @@ pub const COUNTER_ROWS: (i32, i32) = (KEY_AREA.y0 + 3, KEY_AREA.y0 + 3 + LINE_H 
 pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str(if ch & 1 == 0 { "CH1 f:" } else { "CH2 f:" });
-    put_value(&mut t, milli_hz.map(Value::MilliHz), 1);
+    put_value(&mut t, milli_hz.map(Value::MilliHz), fpgamap::user::Probe::X1);
     t
 }
 

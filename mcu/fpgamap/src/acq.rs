@@ -106,8 +106,12 @@ mod tests {
                     seg_choice: 0,
                     lp: 0,
                 };
-                let r = a.regs();
-                assert_eq!(a.rate_index(), fit_rate_index(65536, tb as usize, true), "{a:?}");
+                let r = a.derive().regs;
+                assert_eq!(
+                    a.derive().rate_index,
+                    fit_rate_index(65536, tb as usize, true),
+                    "{a:?}"
+                );
                 assert!(r.interleave && !r.mode.is_peak(), "{a:?}");
                 assert_eq!(
                     (r.samples, r.ring_log2(), r.pre, r.post),
@@ -116,7 +120,7 @@ mod tests {
                 );
                 assert_eq!(crate::window::Fmt::of(&a), crate::window::Fmt::Single, "{a:?}");
                 let on_screen =
-                    12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.rate_milli_sps())
+                    12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.derive().rate_milli_sps())
                         / 1_000_000_000_000;
                 assert!(on_screen <= 60_000, "{a:?}: {on_screen}");
                 most = most.max(on_screen);
@@ -134,11 +138,11 @@ mod tests {
             lp: 0,
         };
         assert_eq!(
-            (at(11).rate_milli_sps(), at(11).regs().v3_sample_reload()),
+            (at(11).derive().rate_milli_sps(), at(11).derive().regs.v3_sample_reload()),
             (250_000_000_000, 0)
         );
         assert_eq!(
-            (at(16).rate_milli_sps(), at(16).regs().v3_sample_reload()),
+            (at(16).derive().rate_milli_sps(), at(16).derive().regs.v3_sample_reload()),
             (5_000_000_000, 24)
         );
     }
@@ -162,13 +166,13 @@ mod tests {
                             seg_choice: 0,
                             lp: 0,
                         };
-                        let r = a.regs();
+                        let r = a.derive().regs;
                         let want = match depth {
                             Depth::K4 | Depth::K8 | Depth::S8K | Depth::S16K => false,
                             Depth::K32 => !r.interleave,
                             Depth::K64 => true,
                         };
-                        assert_eq!(a.deep(), want, "{a:?} {r:?}");
+                        assert_eq!(a.derive().deep(), want, "{a:?} {r:?}");
                         deep_seen += u32::from(want);
                         k32_single += u32::from(depth == Depth::K32 && r.interleave);
                     }
@@ -192,11 +196,15 @@ mod tests {
                 seg_choice: 0,
                 lp: 0,
             };
-            assert!(a.peak_active(), "{a:?}");
-            assert_eq!(a.sample_dom(), 2);
-            assert_eq!(a.trig_sample(), depth.samples() as i32 / 2, "{a:?}");
+            assert!(a.derive().peak_active(), "{a:?}");
+            assert_eq!(a.derive().sample_dom(), 2);
+            assert_eq!(a.derive().trig_sample, depth.samples() as i32 / 2, "{a:?}");
             let s = Acq { mode: AcqMode::Sample, ..a };
-            assert_eq!((s.sample_dom(), s.trig_sample()), (1, depth.samples() as i32 / 2), "{s:?}");
+            assert_eq!(
+                (s.derive().sample_dom(), s.derive().trig_sample),
+                (1, depth.samples() as i32 / 2),
+                "{s:?}"
+            );
         }
         // Peak chosen where inactive (5 ns/div: INTERP, interleave) = the Sample record
         let fast = Acq {
@@ -209,7 +217,11 @@ mod tests {
             lp: 0,
         };
         assert_eq!(
-            (fast.peak_active(), fast.regs().mode.is_peak(), fast.sample_dom()),
+            (
+                fast.derive().peak_active(),
+                fast.derive().regs.mode.is_peak(),
+                fast.derive().sample_dom()
+            ),
             (false, false, 2)
         );
         let k4 = Acq {
@@ -222,7 +234,7 @@ mod tests {
             lp: 0,
         };
         let mut bus = RegFile::default();
-        k4.regs().write(&mut bus);
+        k4.derive().regs.write(&mut bus);
         assert!(
             bus.writes().contains(&(0x23, 1)) && bus.writes().contains(&(0x20, 499)),
             "{:?}",
@@ -247,7 +259,7 @@ mod tests {
                 };
                 let word = |a: Acq| {
                     let mut bus = RegFile::default();
-                    a.regs().write(&mut bus);
+                    a.derive().regs.write(&mut bus);
                     bus.writes()
                         .iter()
                         .rev()
@@ -277,7 +289,7 @@ mod tests {
                 for mode in [AcqMode::HiRes, AcqMode::Peak] {
                     let a =
                         Acq { tb, depth: Depth::K4, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
-                    let r = a.regs();
+                    let r = a.derive().regs;
                     let interval = u64::from(r.v3_sample_reload()) + 1;
                     let k = r.hires_log2();
                     assert!(1u64 << k <= interval, "{a:?}: 2^{k} > {interval}");
@@ -303,7 +315,7 @@ mod tests {
                         bus.writes()
                     );
                     // off: row 0x23 = peak alone
-                    let off = Acq { mode: AcqMode::Sample, ..a }.regs();
+                    let off = Acq { mode: AcqMode::Sample, ..a }.derive().regs;
                     assert_eq!(off.hires_log2(), 0, "{a:?}");
                 }
             }
@@ -319,7 +331,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert_eq!(slow.regs().hires_log2(), 15);
+        assert_eq!(slow.derive().regs.hires_log2(), 15);
     }
 
     #[test]
@@ -334,7 +346,8 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
-        .regs()
+        .derive()
+        .regs
         .write(&mut bus);
         // The record contract: a normal record has two rings in turn (ring_log2 1), whatever its
         // length; the trigger element is one of the 4000: 2000 before it, 1999 after it. reload =

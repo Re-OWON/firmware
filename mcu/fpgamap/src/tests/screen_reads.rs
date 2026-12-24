@@ -132,7 +132,7 @@ fn screen_read_interp_takes_the_source() {
         assert_eq!(f.pops, u32::from(words), "ch2 {ch2}");
         // the trigger is in the middle of the screen: half of 15 (7.5) samples before it is the
         // window's first
-        let first = (display.win_start - s.acq().trig_sample()) as i16;
+        let first = (display.win_start - s.acq().derive().trig_sample) as i16;
         assert!(
             if ch2 { (-4..=-3).contains(&first) } else { (-8..=-7).contains(&first) },
             "ch2 {ch2}: {first}"

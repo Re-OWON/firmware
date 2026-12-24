@@ -142,10 +142,10 @@ fn bus() -> Bus {
     let codes = codes();
     let record = fpga_model::Record::new(
         fpga_model::Fmt::Dual,
-        acq.regs().ring_log2(),
+        acq.derive().regs.ring_log2(),
         0,
         [&codes, &codes],
-        Some((acq.trig_sample() as usize, 0)),
+        Some((acq.derive().trig_sample as usize, 0)),
     );
     fpga_model::RegFile::with(fpga_model::Take::held(vec![record], 0))
 }
@@ -153,7 +153,7 @@ fn bus() -> Bus {
 /// The samples of the ring of the default setup.
 fn codes() -> Vec<i8> {
     let acq = Setup::default().acq();
-    (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, acq.regs().ring_log2()) as i32)
+    (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, acq.derive().regs.ring_log2()) as i32)
         .map(|i| ((i * 37) % 201 - 100) as i8)
         .collect()
 }
@@ -185,7 +185,7 @@ const REC: RecordView = RecordView { stopped: false, gen: 0, gain: [1024; 2] };
 
 /// The CSV save of channel `ch` as file `number` (0-based), probe factor 10, no measure step yet.
 fn wanted(number: u8, ch: usize, setup: Option<&Setup>) -> Wanted<'_> {
-    Wanted { number, ch, probe: 10, setup, meas: None }
+    Wanted { number, ch, probe: fpgamap::user::Probe::X10, setup, meas: None }
 }
 
 pub(crate) fn readout() -> &'static ReadOut {

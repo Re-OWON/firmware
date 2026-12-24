@@ -262,7 +262,7 @@ pub fn fresh_ms(s: &Setup) -> u32 {
 /// with one over twice the counter's, hides the signal.
 pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
     let l = &u.levels;
-    let record = u.period_ps(s.acq().rate_milli_sps());
+    let record = u.period_ps(s.acq().derive().rate_milli_sps());
     let counter =
         crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
     let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c));
@@ -593,7 +593,7 @@ mod tests {
         use crate::meas_stream::{Levels, Levels2, Timing};
         let amp =
             vpp_uv / 2.0 * f64::from(PX_PER_DIV) / f64::from(VDIV_UV[s.ch[ch].range as usize]);
-        let step = f_hz * 1000.0 / s.acq().rate_milli_sps() as f64;
+        let step = f_hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
         let code = |n: u32| {
             (amp * (core::f64::consts::TAU * (step * f64::from(n) + 0.05)).sin()
                 + f64::from(s.ch[ch].pos))

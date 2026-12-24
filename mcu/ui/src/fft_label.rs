@@ -17,6 +17,7 @@ use core::fmt::Write;
 use fpgamap::fft::{self, Fft, Window};
 use fpgamap::fft_mcu::FLOOR_CODE;
 use fpgamap::fft_peaks::{self, PeakTable};
+use fpgamap::user::Probe;
 
 /// Label rows and the right margin inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
@@ -140,10 +141,11 @@ const OFFSET_1X_TENTHS: [i16; fpgamap::fe::VDIV_UV.len()] = {
     t
 };
 
-/// dBV - dBFS in tenths of a dB of a channel at `range` (fe::vdiv_uv index) and probe factor `probe` (user::PROBE_FACTOR,
-/// a power of ten): `OFFSET_1X_TENTHS` + 20 log10(probe). 1 Vpp (-20.2 dBFS) at 1 V/div, probe 1X: 11.2 - 20.2 = -9.0 dBV.
+/// dBV - dBFS in tenths of a dB of a channel at `range` (fe::vdiv_uv index) and `probe` (its factor is a power of
+/// ten): `OFFSET_1X_TENTHS` + 20 log10(factor). 1 Vpp (-20.2 dBFS) at 1 V/div, probe 1X: 11.2 - 20.2 = -9.0 dBV.
 /// Shared with the FFT CSV (the shown unit).
-pub fn level_offset_tenths(range: u8, probe: u16) -> i32 {
+pub fn level_offset_tenths(range: u8, probe: Probe) -> i32 {
+    let probe = probe.factor();
     i32::from(OFFSET_1X_TENTHS[usize::from(range).min(OFFSET_1X_TENTHS.len() - 1)])
         + 200 * (i32::from(probe >= 10) + i32::from(probe >= 100) + i32::from(probe >= 1000))
 }
@@ -155,7 +157,8 @@ fn lane_peak(f: &Fft, rate_milli_sps: u64, bin: u16, code: i16) -> Option<(u64, 
 }
 
 impl FftLabel {
-    /// None with the FFT off. `rate_milli_sps` = acq::Acq::rate_milli_sps, `peak_bin` / `peak_code` = shown_peak (dBFS).
+    /// None with the FFT off. `rate_milli_sps` = acq::AcqDerived::rate_milli_sps, `peak_bin` /
+    /// `peak_code` = shown_peak (dBFS).
     pub fn new(f: &Fft, rate_milli_sps: u64, peak_bin: u16, peak_code: i16) -> Option<FftLabel> {
         if !f.on {
             return None;
@@ -527,6 +530,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
+        .derive()
         .rate_milli_sps();
         let f = Fft { on: true, zoom, size: fft::Size::K8, ..Fft::default() };
         FftLabel::new(&f, rate, peak_bin, peak_code).unwrap()
@@ -545,6 +549,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
+        .derive()
         .rate_milli_sps();
         let f = Fft { on: true, source: fft::Source::Both { next_ch2: false }, ..Fft::default() };
         let base = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap();
@@ -678,6 +683,7 @@ mod tests {
                                 seg_choice: 0,
                                 lp: 0,
                             }
+                            .derive()
                             .rate_milli_sps();
                             let f = Fft {
                                 on: true,
@@ -848,13 +854,13 @@ mod tests {
             let off = |probe| [0, 1].map(|_| level_offset_tenths(range, probe));
             let l = FftLabel::new(&f, 250_000_000_000, bin, code).unwrap();
             let dbfs = l.peak.unwrap().1;
-            for (probe, shift) in [(1u16, 0), (10, 200)] {
+            for (probe, shift) in [(Probe::X1, 0), (Probe::X10, 200)] {
                 let d = l.with_dbv(&f, off(probe));
                 let db = d.peak.unwrap().1 + d.off[0];
                 assert_eq!(db - dbfs, level_offset_tenths(range, probe));
                 assert!(
                     (db - shift + 90).abs() <= 5,
-                    "range {range} probe {probe}: {} dBV",
+                    "range {range} {probe:?}: {} dBV",
                     f64::from(db) / 10.0
                 );
                 let (mut s, mut q) = (String::new(), String::new());
@@ -871,19 +877,19 @@ mod tests {
             }
             // dBFS (Unit dB / Linear): unchanged
             let f_db = Fft { unit: Unit::Db, ..f };
-            assert_eq!(l.with_dbv(&f_db, off(1)), l);
+            assert_eq!(l.with_dbv(&f_db, off(Probe::X1)), l);
         }
     }
 
     /// level_offset_tenths: 1 V/div 1X = 11.2 dB, 500 mV/div = 5.2 dB, 10 mV/div = -28.8 dB (20 log10(3.620 x V/div)).
     #[test]
     fn level_offset_follows_vdiv_and_probe() {
-        assert_eq!(level_offset_tenths(10, 1), 112);
-        assert_eq!(level_offset_tenths(9, 1), 112 - 60);
-        assert_eq!(level_offset_tenths(4, 1), 112 - 400);
-        assert_eq!(level_offset_tenths(10, 10), 312);
-        assert_eq!(level_offset_tenths(12, 1), 252);
-        assert_eq!(level_offset_tenths(13, 1), 312);
+        assert_eq!(level_offset_tenths(10, Probe::X1), 112);
+        assert_eq!(level_offset_tenths(9, Probe::X1), 112 - 60);
+        assert_eq!(level_offset_tenths(4, Probe::X1), 112 - 400);
+        assert_eq!(level_offset_tenths(10, Probe::X10), 312);
+        assert_eq!(level_offset_tenths(12, Probe::X1), 252);
+        assert_eq!(level_offset_tenths(13, Probe::X1), 312);
     }
 
     /// A finished run whose `view` is None (K16 take, other window / source / N): no peak, "Pk -" and `FFT?`
