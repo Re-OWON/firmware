@@ -7,14 +7,14 @@
 //! read from the Trend ring (hold::Hold::trend_points, oldest first; point k is the word k x `Sweep::cols`, every point
 //! fills that many columns) at each cluster, 0 B of copy. A gap point (bode::GAP: no tone found) is a line with an
 //! empty gain field; every measured gain is written, also one outside the plot's range.
-//! A new Go during the export (the ring is rewritten), a released plot, or `fpgamap::csv::SAVE_DEADLINE_MS` ends the
+//! A new Go during the export (the ring is rewritten), a released plot, or `crate::SAVE_DEADLINE_MS` ends the
 //! save early (file removed, note).
 use crate::export::{Export, Line, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::Write;
 use fpgamap::bode::{GAP, Sweep};
-use fpgamap::csv::fixed;
 use fpgamap::hold::Hold;
+use fpgamap::text::rounded;
 
 pub const NAME: &str = "BODE.CSV";
 /// Bytes of one line (the header and the point lines).
@@ -34,11 +34,11 @@ impl Default for BodeCsvIo {
 fn point_line(out: &mut [u8], milli: u64, mdb: Option<i32>) {
     let mut l = Line::new(SHORT_ROW);
     let _ = (|| {
-        fixed(&mut l, milli as i64, 3, 3)?;
+        rounded(&mut l, milli as i64, 3, 3)?;
         l.align_right(0, 12);
         l.write_str(",")?;
         if let Some(v) = mdb.filter(|&v| v != GAP) {
-            fixed(&mut l, i64::from(v), 3, 3)?;
+            rounded(&mut l, i64::from(v), 3, 3)?;
             l.align_right(13, 9);
         }
         Ok::<(), core::fmt::Error>(())

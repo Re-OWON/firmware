@@ -30,14 +30,14 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
         let int_digits = digits as i32 - n.decimals as i32;
         (n.neg, n.q / 10u64.pow(digits.saturating_sub(d + 1)), 3 * n.group + int_digits - 1)
     };
-    fpgamap::csv::fixed(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
+    fpgamap::text::rounded(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
     write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.unsigned_abs())
 }
 
 /// C '%.{d}f' of num / den (den > 0; a result that rounds to 0 prints unsigned).
 pub(crate) fn fixed(out: &mut dyn Write, num: i64, den: i64, d: u32) -> fmt::Result {
     // the one fixed-point text of the fw's cold writers (a result that rounds to 0 prints unsigned there too)
-    fpgamap::csv::fixed(out, div_round(num.saturating_mul(10i64.pow(d)), den), d, d)
+    fpgamap::text::rounded(out, div_round(num.saturating_mul(10i64.pow(d)), den), d, d)
 }
 
 /// 3 significant digits + SI prefix + unit (trigger level: '12.3mV').
@@ -63,7 +63,7 @@ pub(crate) fn eng_sig(
         fpgamap::numfmt::Cut { digits: keep as u8, round: true, full_int: None, lo: -5, hi: 3 };
     let n = fpgamap::numfmt::si_split(v, exp10, cut);
     let prefix = ["f", "p", "n", "u", "m", none, "k", "M", "G"][(n.group + 5) as usize];
-    fpgamap::csv::fixed(
+    fpgamap::text::rounded(
         out,
         if n.neg { -(n.q as i64) } else { n.q as i64 },
         n.decimals,

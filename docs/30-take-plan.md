@@ -15,7 +15,7 @@ first stages of the 16K FFT). Host tests (cwd `mcu`):
 | Fact | Source |
 |---|---|
 | One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(`win_words`, 1000) words in the FIFO) | docs/47 section 7 |
-| CSV whole-record export (`mcu/files/src/csv.rs` `CsvIo` + `fpgamap::csv::RecordExport`): a host-take user, the whole record in ONE read: one CMD_TAKE with `record_window(depth)`, `part_window` + one CMD_REWINDOW only when the written part starts after the first sample (lo > 0), pops per cluster (<= `PASS_POPS`), one CMD_RELEASE on every exit, no window written back | `files/src/csv.rs` module comment |
+| CSV whole-record export (`mcu/files/src/csv.rs` `CsvIo` + `files::csv_text::RecordExport`): a host-take user, the whole record in ONE read: one CMD_TAKE with `record_window(depth)`, `part_window` + one CMD_REWINDOW only when the written part starts after the first sample (lo > 0), pops per cluster (<= `PASS_POPS`), one CMD_RELEASE on every exit, no window written back | `files/src/csv.rs` module comment |
 | A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/47 section 7, `slot_manager.py` |
 | In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/47 section 7 |
 | No FPGA trace render or measure block shares the window registers (interface v3); every read writes its own window | `take.rs` module comment |

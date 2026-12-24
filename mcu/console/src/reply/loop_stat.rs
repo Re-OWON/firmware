@@ -3,6 +3,26 @@
 use super::raw::{Rec, put_words, rec};
 use crate::loop_stat::LoopStat;
 use crate::{Line, ReplyText};
+use fpgamap::events::{BY_SLOTS, EventCounts};
+
+/// Largest count `LOOP?` prints per event counter (5 digits: the reply line is nearly full,
+/// `LINE_CAP`); a counter at this value means 'at least'.
+const SHOWN_MAX: u32 = 99_999;
+
+/// Largest count `LOOP?` prints per holder of the underrun attribution (2 digits: the reply line
+/// has no room for five digits per holder, `LINE_CAP`); a count at this value means 'at least'.
+const BY_SHOWN_MAX: u32 = 99;
+
+/// (underrun, overrun) as `LOOP?` prints them, each at most `SHOWN_MAX`.
+fn shown(e: &EventCounts) -> (u32, u32) {
+    (e.fifo_underrun.min(SHOWN_MAX), e.stream_overrun.min(SHOWN_MAX))
+}
+
+/// The underrun sightings per read-out holder as `LOOP?` prints them (slots of
+/// `events::BY_NAMES`), each at most `BY_SHOWN_MAX`.
+fn underrun_by_shown(e: &EventCounts) -> [u32; BY_SLOTS] {
+    e.underrun_by.map(|n| n.min(BY_SHOWN_MAX))
+}
 
 /// The values of the `LOOP?` line (fw: UiState sweep, DiagState, usbd Ep0Counters, FPGA events).
 pub struct LoopStatus<'a> {
@@ -23,10 +43,8 @@ pub struct LoopStatus<'a> {
     pub ep0_zlp: u32,
     pub ep0_setup: u32,
     pub ep0_out: u32,
-    /// FPGA events register error bits shown (`Events::shown`): fifo underrun / stream overrun.
-    pub ev: (u32, u32),
-    /// The fifo underrun sightings by read-out holder (`Events::underrun_by_shown`, names `events::BY_NAMES`).
-    pub ev_by: [u32; fpgamap::events::BY_SLOTS],
+    /// The FPGA events register counts; `loop_status` prints them up to its limits.
+    pub events: &'a EventCounts,
 }
 
 /// `LOOP?` as the raw record (reply::raw) `%LOOP <last> <p99 known> <count> <p99> <max> <ex>
@@ -38,6 +56,7 @@ pub struct LoopStatus<'a> {
 /// u/o by <holder>:<n> ..|by -`.
 pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
     let (p, p99_us) = (v.passes, v.passes.percentile_bound_us(990));
+    let (underrun, overrun) = shown(v.events);
     rec("LOOP", move |r| {
         r.tok(v.last_push_error);
         r.ws(&[
@@ -61,10 +80,10 @@ pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
             v.ep0_setup,
             v.ep0_out,
             p.over5ms(),
-            v.ev.0,
-            v.ev.1,
+            underrun,
+            overrun,
         ]);
-        r.ws(&v.ev_by);
+        r.ws(&underrun_by_shown(v.events));
     })
 }
 
@@ -171,6 +190,16 @@ mod tests {
     use super::*;
     use crate::loop_stat::BINS;
     use crate::reply::text;
+    use fpgamap::events::BY_NONE;
+    use fpgamap::readout::Holder;
+
+    /// Every count beyond its print limit.
+    const FULL: EventCounts = EventCounts {
+        fifo_underrun: u32::MAX,
+        stream_overrun: u32::MAX,
+        record_done: 0,
+        underrun_by: [u32::MAX; BY_SLOTS],
+    };
 
     /// `m` passes, all in the bin `bin` (the last one is open: no p99 bound).
     fn passes(m: u32, bin: usize) -> LoopStat {
@@ -197,9 +226,21 @@ mod tests {
             ep0_zlp: m,
             ep0_setup: m,
             ep0_out: m,
-            ev: (fpgamap::events::SHOWN_MAX, fpgamap::events::SHOWN_MAX),
-            ev_by: [fpgamap::events::BY_SHOWN_MAX; fpgamap::events::BY_SLOTS],
+            events: &FULL,
         }
+    }
+
+    #[test]
+    fn shown_counts_stop_at_five_digits() {
+        let c = EventCounts { fifo_underrun: 7, stream_overrun: u32::MAX, ..EventCounts::new() };
+        assert_eq!(shown(&c), (7, 99_999));
+    }
+
+    #[test]
+    fn by_counts_stop_at_two_digits() {
+        let mut c = EventCounts::new();
+        c.underrun_by[Holder::Shot as usize] = u32::MAX;
+        assert_eq!(underrun_by_shown(&c)[Holder::Shot as usize], BY_SHOWN_MAX);
     }
 
     // The host text of each record below: the host decoder's selftest (same raw literals).
@@ -208,14 +249,16 @@ mod tests {
         let open = passes(7, BINS - 1);
         let mut v = status(7, &open);
         v.last_push_error = "none";
-        v.ev = (0, 1);
-        v.ev_by = [0; fpgamap::events::BY_SLOTS];
+        let counts = EventCounts { stream_overrun: 1, ..EventCounts::new() };
+        v.events = &counts;
         assert_eq!(
             text(loop_status(&v)),
             "%LOOP none 0 7 0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 0 0 0 0 0 0 0\r\n"
         );
-        v.ev_by[2] = 2;
-        v.ev_by[fpgamap::events::BY_NONE] = 1;
+        let mut held = counts;
+        held.underrun_by[2] = 2;
+        held.underrun_by[BY_NONE] = 1;
+        v.events = &held;
         let bounded = passes(7, BINS - 2); // p99 bound 100 000 us
         v.passes = &bounded;
         assert_eq!(

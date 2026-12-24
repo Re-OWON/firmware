@@ -324,9 +324,9 @@ fn arb_line_cut_at_every_cluster_boundary() {
     }
 }
 
-/// The text fpgamap::csv::Csv writes for `samples` (header + one 'index,volts' row each), cluster by cluster.
+/// The text crate::csv_text::Csv writes for `samples` (header + one 'index,volts' row each), cluster by cluster.
 fn csv_text(samples: &[i8]) -> Vec<u8> {
-    let csv = fpgamap::csv::Csv {
+    let csv = crate::csv_text::Csv {
         ch: 0,
         freq_milli_hz: Some(1_000_000),
         period_ps: Some(1_000_000_000),
@@ -339,17 +339,11 @@ fn csv_text(samples: &[i8]) -> Vec<u8> {
         interval_ps: 4_000,
         samples,
     };
-    let mut out = Vec::new();
-    while out.len() < csv.len() as usize {
-        let mut s = [0u8; fat::SECTOR];
-        let n = csv.fill(out.len() as u32, &mut s);
-        out.extend_from_slice(&s[..n]);
-    }
-    out
+    super::text(&csv)
 }
 
 #[test]
-fn arb_files_written_by_fpgamap_csv() {
+fn arb_files_written_by_csv_text() {
     // display window (300 rows) and whole record (K64: 65536 rows; RecordExport = the same header + Csv rows)
     for n in [300usize, 65_536] {
         let codes: Vec<i8> = (0..n).map(|i| (((i * 37) % 201) as i32 - 100) as i8).collect();

@@ -38,8 +38,7 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
         ep0_zlp: ep0.zlp_acks,
         ep0_setup: ep0.setups,
         ep0_out: ep0.out_without_setup,
-        ev: diag.events.shown(),
-        ev_by: diag.events.underrun_by_shown(),
+        events: &diag.events,
     }));
 }
 

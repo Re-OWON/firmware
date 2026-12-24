@@ -7,8 +7,7 @@
 //! halves (acq, fe, window, start, take, spans, refwave) is one fpgamap module = the scope-core
 //! items + the bus part. Host tests (cwd `mcu/`): `cargo test -p fpgamap --target
 //! x86_64-unknown-linux-gnu` (unit tests in src/tests.rs and the modules, device-record vectors in
-//! tests/unit_vectors.rs). Kept on purpose: the CSV text format stays in `csv` (cold by module
-//! glob, named in the stack_frames cold list, no second user).
+//! tests/unit_vectors.rs).
 #![cfg_attr(not(test), no_std)]
 
 pub use regs::{self, Burst, Bus};
@@ -22,7 +21,6 @@ pub use scope_core::{
 };
 pub mod acq;
 pub mod acquire;
-pub mod csv;
 /// The FPGA events register: read once per pass, cleared, the error events counted.
 pub mod events;
 pub mod fe;

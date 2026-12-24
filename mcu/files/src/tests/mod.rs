@@ -169,7 +169,7 @@ fn window_rows(setup: &Setup) -> Vec<i8> {
     let first = win.first().rem_euclid(codes.len() as i32) as usize;
     let at = |k: usize| i16::from(codes[(first + k) % codes.len()]);
     let (zip, _) = win.ratios();
-    let n = fpgamap::csv::window_rows(&acq).n;
+    let n = crate::csv_text::window_rows(&acq).n;
     if zip == 1 {
         return (0..n).map(|k| at(k) as i8).collect();
     }
@@ -212,16 +212,15 @@ fn run(
     panic!("the save never answered");
 }
 
-/// The text fpgamap::csv makes of the save's header and rows (Csv::fill per cluster, cut to Csv::len).
-fn text(csv: &fpgamap::csv::Csv) -> Vec<u8> {
+/// The text crate::csv_text makes of the save's header and rows (cluster by cluster, cut to Csv::len).
+fn text(csv: &crate::csv_text::Csv) -> Vec<u8> {
     let len = csv.len() as usize;
     let mut out = Vec::new();
-    let mut c = 0;
+    let mut at = crate::csv_text::RowCursor::start(csv, csv.samples.len() as u32);
     while out.len() < len {
         let mut s = [0u8; fat::SECTOR];
-        let n = csv.fill(c * SECTOR, &mut s);
+        let n = at.fill_samples(csv, &mut s);
         out.extend_from_slice(&s[..n]);
-        c += 1;
     }
     out.truncate(len);
     out

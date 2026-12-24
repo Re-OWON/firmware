@@ -7,8 +7,8 @@ use crate::{FileResult, Lend};
 use core::fmt::Write as _;
 use dmm::text::{range_text, unit_text, value_text};
 use dmm::{Reading, Variant};
-use fpgamap::csv::fixed;
 use fpgamap::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
+use fpgamap::text::rounded;
 use fpgamap::user::{tag_factor, tag_unit};
 
 /// Row interval choices (Save > File > Interval option index): option text, interval in ms.
@@ -80,7 +80,7 @@ impl core::fmt::Write for Row {
 
 /// Elapsed time field: seconds with 3 decimals.
 fn elapsed(r: &mut Row, ms: u32) {
-    let _ = fixed(r, i64::from(ms), 3, 3);
+    let _ = rounded(r, i64::from(ms), 3, 3);
 }
 
 /// The header line of a log (interval, the shown type names with units / the DMM columns).
@@ -112,7 +112,7 @@ fn number(r: &mut Row, v: Value, probe: u16) {
         Value::MilliDeg(m) => (m, 3, 1),
         Value::Permille(m) => (m, 1, 1),
     };
-    let _ = fixed(r, n, scale, decimals);
+    let _ = rounded(r, n, scale, decimals);
 }
 
 /// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of the logged channel

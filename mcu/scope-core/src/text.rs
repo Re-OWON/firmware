@@ -86,3 +86,58 @@ pub fn fixed<W: Write>(w: &mut W, neg: bool, a: u64, decimals: u32) -> core::fmt
     w.write_char('.')?;
     write_dec(w, a % p, decimals as usize)
 }
+
+/// `v` in units of 10^-`scale` with `dec` decimals (rounded half away from zero, no sign at 0, no
+/// point at 0 decimals). The writer is `dyn`: one copy for all cold writers (CSV files, SCPI);
+/// placed by fw/memory.x in the slow region.
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn rounded(w: &mut dyn Write, v: i64, scale: u32, dec: u32) -> core::fmt::Result {
+    let div = 10u64.pow(scale - dec);
+    let q = (v.unsigned_abs() + div / 2) / div;
+    let neg = v < 0 && q != 0;
+    let mut t = Text24::new(); // a sign, the 20 digits of a u64 and a point
+    if dec > 0 {
+        fixed(&mut t, neg, q, dec)?;
+    } else {
+        if neg {
+            t.write_char('-')?;
+        }
+        write_dec(&mut t, q, 0)?;
+    }
+    w.write_str(t.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::string::String;
+
+    /// What `rounded` does before `fixed` prints the digits: it rounds, prints no point at 0
+    /// decimals, and a value that rounds to 0 has no sign. `fixed` does none of the three.
+    #[test]
+    fn rounded_rounds_and_drops_the_bare_point_and_the_sign_of_zero() {
+        let export = |v, scale, dec| {
+            let mut s = String::new();
+            rounded(&mut s, v, scale, dec).unwrap();
+            s
+        };
+        let label = |neg, a, decimals| {
+            let mut s = String::new();
+            fixed(&mut s, neg, a, decimals).unwrap();
+            s
+        };
+        // the half away from zero
+        assert_eq!([export(1_235, 3, 2), export(-1_235, 3, 2)], ["1.24", "-1.24"]);
+        assert_eq!(export(1_234, 3, 2), "1.23");
+        // the point at 0 decimals
+        assert_eq!([export(1_500, 3, 0), export(-9_999, 0, 0)], ["2", "-9999"]);
+        assert_eq!(label(false, 9_999, 0), "9999.0");
+        // the sign of a value that rounds to 0
+        assert_eq!([export(-4, 3, 2), export(-4, 3, 0), export(-5, 3, 2)], ["0.00", "0", "-0.01"]);
+        assert_eq!(label(true, 0, 2), "-0.00");
+        // the longest texts fit
+        assert_eq!(export(i64::MIN, 0, 0), "-9223372036854775808");
+        assert_eq!(export(i64::MIN, 18, 18), "-9.223372036854775808");
+    }
+}

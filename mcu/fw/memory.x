@@ -77,8 +77,8 @@ SECTIONS
     *(.text.*4core3fmt*);
     /* cold ui/fpgamap/app modules (SCPI tree, GEN and DMM screens, GEN arb, CSV export), see stack_frames.sh cold list; of
        scope_core::gen_mod only the free fns (length digits + lower-case name) and POW2_Q16, not the GenMod / ModMode methods */
-    *(.text.*_3app9scpi_tree* .text.*2ui10gen_screen* .text.*2ui10dmm_screen* .text.*3dmm4text* .text.*7fpgamap3gen* .text.*10scope_core3gen* .text.*7fpgamap3csv* .text.*10scope_core7gen_mod[1-9][a-z]* .text.*10scope_core7gen_mod[1-9][0-9][a-z]*);
-    *(.rodata.*_3app9scpi_tree* .rodata.*2ui10gen_screen* .rodata.*2ui10dmm_screen* .rodata.*10scope_core3gen* .rodata.*7fpgamap3csv* .rodata.*10scope_core7gen_mod[1-9][a-z]* .rodata.*10scope_core7gen_mod[1-9][0-9][a-z]* .rodata.*10scope_core7gen_mod8POW2_Q16*);
+    *(.text.*_3app9scpi_tree* .text.*2ui10gen_screen* .text.*2ui10dmm_screen* .text.*3dmm4text* .text.*7fpgamap3gen* .text.*10scope_core3gen* .text.*5files8csv_text* .text.*10scope_core4text7rounded* .text.*10scope_core7gen_mod[1-9][a-z]* .text.*10scope_core7gen_mod[1-9][0-9][a-z]*);
+    *(.rodata.*_3app9scpi_tree* .rodata.*2ui10gen_screen* .rodata.*2ui10dmm_screen* .rodata.*10scope_core3gen* .rodata.*5files8csv_text* .rodata.*10scope_core7gen_mod[1-9][a-z]* .rodata.*10scope_core7gen_mod[1-9][0-9][a-z]* .rodata.*10scope_core7gen_mod8POW2_Q16*);
     /* ui::screen::draw_gen (the GEN page view, a mode change away from the scope screen) and the cold
        body of pass::files::pass_files (`files_body` + its helpers: runs only when file work waits, the hot stub
        `pass_files` returns early otherwise) */
