@@ -146,7 +146,7 @@ SECTIONS
     /* fpgamap::glass */
     *(.text.*_7fpgamap5glass*10abort_line* .text.*_7fpgamap5glass*5bytes* .text.*_7fpgamap5glass*9end_start* .text.*_7fpgamap5glass*8end_line* .text.*_7fpgamap5glass*5flush* .text.*_7fpgamap5glass*8line_sum* .text.*_7fpgamap5glass*3num* .text.*_7fpgamap5glass*4pair* .text.*_7fpgamap5glass*3put* .text.*_7fpgamap5glass*3row* .text.*_7fpgamap5glass*9span_line*);
     /* fpgamap::shadow (compare_bufs: the SHADOW? console compare only; split over the arena, +88 B; timing_state in
-       shadow::pops, raw_store in shadow::fft_state: the `*` after `6shadow` spans the submodule; fft_peak left this list: pass_draw's
+       shadow::pops, raw_store in shadow::debug_reads: the `*` after `6shadow` spans the submodule; fft_peak left this list: pass_draw's
        screen_view! calls it every pass, so it takes the hot `_7fpgamap` pattern below) */
     *(.text.*_7fpgamap6shadow*8raw_page* .text.*_7fpgamap6shadow*9raw_store* .text.*_7fpgamap6shadow*12timing_state*
       .text.*_7fpgamap6shadow*12compare_bufs*);

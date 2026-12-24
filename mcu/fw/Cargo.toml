@@ -36,7 +36,7 @@ usbtmc = { path = "../usbtmc" }
 default = ["debug-cmds"]  # the unit image; the deep tail is off since 12-24 (3 KB of flash)
 # The console debug commands (the rule and the kept rescue set: console/Cargo.toml debug-cmds). Default on = the unit's
 # command set; `--no-default-features` builds the image without them.
-debug-cmds = ["console/debug-cmds"]
+debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds"]
 # The deep tail of the debug set: the words no host tool or script names (list and rule: console/Cargo.toml debug-deep). Off by default;
 # `--features debug-deep` builds an image with it. Implies debug-cmds.
 debug-deep = ["debug-cmds", "console/debug-deep"]

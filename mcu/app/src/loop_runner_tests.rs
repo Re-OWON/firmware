@@ -18,6 +18,7 @@ fn ended(ms: u32, end: RunEnd) -> LoopInputs {
         fft_take_on: false,
         compute_pending: false,
         held: false,
+        #[cfg(feature = "debug-cmds")]
         console_kept: false,
     }
 }
@@ -32,6 +33,7 @@ fn running(ms: u32) -> LoopInputs {
         fft_take_on: false,
         compute_pending: false,
         held: false,
+        #[cfg(feature = "debug-cmds")]
         console_kept: false,
     }
 }
@@ -243,6 +245,7 @@ fn every_run_of_an_fft_view_carries_the_take() {
             fft_take_on: true,
             compute_pending: left > 0,
             held: false,
+            #[cfg(feature = "debug-cmds")]
             console_kept: false,
         };
         match l.tick(i) {
@@ -750,6 +753,7 @@ fn take_at_start_fits() {
 /// pass/shadow.rs `pass_shadow`: one plan step, then the loop tick and its start. `SHADOW?` reads the outcome between
 /// passes (console_dispatch runs before pass_shadow). The console run's result must stay readable (was: the loop's next
 /// run started in the pass the console run ended and `SHADOW?` read 'running' for the whole poll, SHADOWS? '-').
+#[cfg(feature = "debug-cmds")]
 mod console_shadow {
     use super::*;
     use crate::shadow_loop::RunEnd;
@@ -885,6 +889,7 @@ mod console_shadow {
 /// A kept console result stops loop starts (also with no run in flight); not kept any more = cleared, the loop
 /// starts again; `SHADOW LOOP` (new) clears it too.
 #[test]
+#[cfg(feature = "debug-cmds")]
 fn console_result_pauses_the_loop_until_not_kept() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
     l.console_started();
