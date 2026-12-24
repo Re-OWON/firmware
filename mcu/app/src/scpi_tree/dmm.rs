@@ -172,7 +172,7 @@ enum RangeAsk {
 
 /// Exact (case-insensitive) matches only, `choice_exact` (no SCPI short form: '200' must not pick '200MV', '2' not
 /// '2.4V').
-const RANGE_SET: [(&str, RangeAsk); 28] = {
+const RANGE_SET: [(&str, RangeAsk); 31] = {
     use RangeAsk::*;
     const fn v(index: Option<u8>) -> RangeAsk {
         Input { group: Group::Volt, low: false, index }
@@ -203,8 +203,11 @@ const RANGE_SET: [(&str, RangeAsk); 28] = {
         ("20KOHM", Ohm(2)),
         ("24KOHM", Ohm(2)),
         ("200KOHM", Ohm(3)),
+        ("240KOHM", Ohm(3)),
         ("2MOHM", Ohm(4)),
+        ("2.4MOHM", Ohm(4)),
         ("20MOHM", Ohm(5)),
+        ("24MOHM", Ohm(5)),
         ("100MOHM", Ohm(6)),
     ]
 };
@@ -248,11 +251,28 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
+/// `:DMM:RANGe?` = the range word of the shown function, ASCII (the screen's ohm sign is written OHM, as `RANGe`
+/// takes it); -241 without a frame function, -221 for diode and continuity (no range).
 fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let r = dmm_reading(i)?;
-    if let Some(f) = r.func {
-        out.write_str(::dmm::range_name(f, r.range_index(i.dmm.variant), i.dmm.variant))?;
+    let f = r.func.ok_or(Error::HARDWARE_MISSING)?;
+    let name = ::dmm::range_name(f, r.range_index(i.dmm.variant), i.dmm.variant);
+    if name.is_empty() {
+        return Err(Error::SETTINGS_CONFLICT);
+    }
+    range_word(out, name)?;
+    Ok(())
+}
+
+/// A range name of the screen as a SCPI word: the ohm sign (U+03A9) as OHM.
+fn range_word(out: &mut dyn Write, name: &str) -> fmt::Result {
+    for c in name.chars() {
+        if c == '\u{3a9}' {
+            out.write_str("OHM")?;
+        } else {
+            out.write_char(c)?;
+        }
     }
     Ok(())
 }

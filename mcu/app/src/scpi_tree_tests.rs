@@ -2080,3 +2080,53 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     assert_eq!(b.run(":DMM:AUTo?"), "ON");
     b.no_error();
 }
+
+/// `:DMM:RANGe?` answers ASCII for every function and variant, a word `RANGe` takes back: the ohm sign reads OHM
+/// (the 2400-count names 240KOHM, 2.4MOHM, 24MOHM take as well), the manual ranges asked reach the same range index;
+/// diode and continuity (no range) answer -221, a frame without a function -241. Capacitance has names to read only
+/// (its chip range is always auto).
+#[test]
+fn dmm_range_query_is_ascii_and_round_trips() {
+    use dmm::{Func, Input, Unit, Variant};
+    // (function, input, frame code) of each range-bearing function; the A input is one range (10A), the mA input one
+    let funcs = [
+        (Func::Dcv, Input::V, 2u8, 5u8),
+        (Func::Acv, Input::V, 2, 5),
+        (Func::Ohm, Input::Res, 2, 7),
+        (Func::Cap, Input::Cap, 2, 8),
+        (Func::Dca, Input::MilliA, 1, 1),
+        (Func::Aca, Input::A, 5, 1),
+    ];
+    for count2400 in [false, true] {
+        for (func, input, code, ranges) in funcs {
+            for range in 0..ranges {
+                let mut r = reading(func, input, range, Unit::V, 1234, 3, false);
+                r.code = code;
+                let mut b = dmm_bench(r);
+                b.i.dmm.variant = Variant { count2400, cap_20mf: true };
+                let word = b.run(":DMM:RANG?");
+                b.no_error();
+                assert!(!word.is_empty() && word.is_ascii(), "{func:?} {range} {count2400}: {word:?}");
+                if func == Func::Cap {
+                    continue;
+                }
+                b.run(&format!(":DMM:RANG {word}"));
+                b.no_error();
+                if let Some(g) = b.i.dmm.range_goal {
+                    assert_eq!(g.index, r.range_index(b.i.dmm.variant), "{word}");
+                }
+            }
+        }
+    }
+    assert_eq!(dmm_bench(reading(Func::Ohm, Input::Res, 1, Unit::KOhm, 1, 3, false)).run(":DMM:RANG?"), "2kOHM");
+    for func in [Func::Diode, Func::Cont] {
+        let mut b = dmm_bench(reading(func, Input::Res, 0, Unit::V, 1, 3, false));
+        assert_eq!(b.run(":DMM:RANG?"), "");
+        assert_eq!(b.err(), "-221,\"Settings conflict\"", "{func:?}");
+    }
+    let mut none = reading(Func::Dcv, Input::V, 0, Unit::None, 0, 0, false);
+    none.func = None;
+    let mut b = dmm_bench(none);
+    assert_eq!(b.run(":DMM:RANG?"), "");
+    assert!(b.err().starts_with("-241"));
+}
