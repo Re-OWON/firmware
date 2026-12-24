@@ -114,6 +114,19 @@ pub struct Choice {
     log_count: u32,
 }
 
+/// What `Choice::traced` runs on the scan setup.
+enum Job {
+    Scan,
+    /// The check of this stored phase.
+    Check(u8),
+}
+
+/// The result of a `Job`, of its own kind.
+enum Verdict {
+    Scan(Scan),
+    Check(Check),
+}
+
 /// How the last scan or check went and how long it took.
 struct LastScan {
     trace: Trace,
@@ -266,8 +279,9 @@ impl Choice {
         env: &mut ScanEnv,
         keep: Option<u8>,
     ) -> u8 {
-        let scan = self
-            .traced(bus, env, |bus, wait, cx| calibrate(bus, claim, SCAN_BUDGET_POLLS, wait, cx));
+        let Verdict::Scan(scan) = self.traced(bus, claim, env, Job::Scan) else {
+            unreachable!("a scan job gives a scan verdict")
+        };
         let (p, how) = match (scan, keep) {
             (Scan::Centre(p), _) => {
                 self.scanned = Some(p);
@@ -283,46 +297,23 @@ impl Choice {
 
     /// Check stored phase `p` with the scan setup (check_logged, CHECK_*_BUDGET_POLLS).
     fn check<B: Bus>(&mut self, bus: &mut B, claim: &mut Claim, env: &mut ScanEnv, p: u8) -> Check {
-        self.traced(bus, env, |bus, wait, cx| {
-            let budget = CheckBudget {
-                centre: CHECK_CENTRE_BUDGET_POLLS,
-                verdict: CHECK_VERDICT_BUDGET_POLLS,
-            };
-            check_logged(bus, claim, budget, wait, cx, p)
-        })
+        let Verdict::Check(check) = self.traced(bus, claim, env, Job::Check(p)) else {
+            unreachable!("a check job gives a check verdict")
+        };
+        check
     }
 
-    /// `run` (the scan or the check of a stored phase) on the scan setup (written first), with the waits (one
+    /// `job` (the scan or the check of a stored phase) on the scan setup (written first), with the waits (one
     /// ScanHost::poll each, `kick` every SCAN_KICK_POLLS) and the trace / log / duration for PHASE? and PHASE LOG?.
-    #[inline]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn traced<B: Bus, R>(
-        &mut self,
-        bus: &mut B,
-        env: &mut ScanEnv,
-        run: impl FnOnce(&mut B, &mut dyn FnMut(), ScanCtx) -> R,
-    ) -> R {
-        // `run` goes through a dyn call that stores its result: one traced instance per bus, not per result type.
-        let mut run = Some(run);
-        let mut result = None;
-        self.traced_dyn(bus, env, &mut |bus, wait, cx| {
-            result = Some((run.take().unwrap())(bus, wait, cx));
-        });
-        result.unwrap()
-    }
-
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    #[expect(
-        clippy::type_complexity,
-        reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
-    )]
-    fn traced_dyn<B: Bus>(
+    fn traced<B: Bus>(
         &mut self,
         bus: &mut B,
+        claim: &mut Claim,
         env: &mut ScanEnv,
-        run: &mut dyn FnMut(&mut B, &mut dyn FnMut(), ScanCtx),
-    ) {
+        job: Job,
+    ) -> Verdict {
         let (cal, setup, host) = (env.cal, env.setup, env.host);
         let kick = &mut *env.kick;
         let scan = scan_setup(setup);
@@ -344,19 +335,26 @@ impl Choice {
             n += 1;
         };
         let ofs = scan_offsets(cal, &scan);
-        run(
-            bus,
-            &mut wait,
-            ScanCtx {
-                window: ScanWindow::of(&scan),
-                polls: SCAN_RECORD_POLLS,
-                trace: &mut trace,
-                log: &mut log,
-                ofs: Some(&ofs),
-            },
-        );
+        let cx = ScanCtx {
+            window: ScanWindow::of(&scan),
+            polls: SCAN_RECORD_POLLS,
+            trace: &mut trace,
+            log: &mut log,
+            ofs: Some(&ofs),
+        };
+        let verdict = match job {
+            Job::Scan => Verdict::Scan(calibrate(bus, claim, SCAN_BUDGET_POLLS, &mut wait, cx)),
+            Job::Check(p) => {
+                let budget = CheckBudget {
+                    centre: CHECK_CENTRE_BUDGET_POLLS,
+                    verdict: CHECK_VERDICT_BUDGET_POLLS,
+                };
+                Verdict::Check(check_logged(bus, claim, budget, &mut wait, cx, p))
+            }
+        };
         self.log_count = n;
         self.last_scan = Some(LastScan { trace, duration_ms: host.ms_since(t0) });
+        verdict
     }
 }
 
