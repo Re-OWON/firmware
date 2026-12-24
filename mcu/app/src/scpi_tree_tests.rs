@@ -1415,6 +1415,65 @@ fn serial_trigger_nodes_round_trip() {
     b.no_error();
 }
 
+/// `:TRIGger:TYPE` takes every word of its vocabulary (short or long form) and answers the long one;
+/// a word outside it is -224 and the type stays.
+#[test]
+fn trigger_type_vocabulary_round_trips() {
+    let mut b = Bench::new();
+    for (set, reply) in [
+        ("EDGE", "EDGE"),
+        ("PULS", "PULSe"),
+        ("TIM", "TIMeout"),
+        ("RUNT", "RUNT"),
+        ("SLOP", "SLOPe"),
+        ("WIND", "WINDow"),
+        ("SER", "SERial"),
+        ("SERial", "SERial"),
+        ("EDGE", "EDGE"),
+    ] {
+        b.run(&std::format!(":TRIG:TYPE {set}"));
+        b.no_error();
+        assert_eq!(b.run(":TRIG:TYPE?"), reply, "{set}");
+    }
+    b.run(":TRIG:TYPE PULS");
+    b.run(":TRIG:TYPE NOPE");
+    assert!(b.err().starts_with("-224"));
+    assert_eq!(b.run(":TRIG:TYPE?"), "PULSe", "a refused word keeps the type");
+}
+
+/// `:TRIGger:SERial:DATA` tops out by the decode protocol (`serial_data_top`): one row per limit,
+/// the top is taken and reads back, the next value is -222 and the value stays.
+#[test]
+fn serial_trigger_data_range_per_protocol() {
+    // (messages that make the protocol current, the top, its name for the failure text)
+    let rows: [(&str, i64, &str); 11] = [
+        (":DEC:TYPE OFF", 255, "no decode"),
+        (":DEC:TYPE UART", 255, "UART byte"),
+        (":DEC:TYPE SPI", 255, "SPI word"),
+        (":DEC:TYPE I2C", 127, "I2C 7-bit address"),
+        (":DEC:TYPE CAN", 0x7FF, "CAN standard ID"),
+        (":DEC:TYPE CAN;:TRIG:SER:EXT ON", 0x1FFF_FFFF, "CAN extended ID"),
+        (":DEC:TYPE LIN", 63, "LIN ID"),
+        (":DEC:TYPE DMX", 255, "DMX"),
+        (":DEC:TYPE ONEW", 255, "1-Wire"),
+        (":DEC:TYPE NEC", 255, "NEC"),
+        (":DEC:TYPE MODB", 255, "Modbus"),
+    ];
+    for (protocol, top, what) in rows {
+        let mut b = Bench::new();
+        b.run(":TRIG:TYPE SER");
+        b.run(protocol);
+        b.fold(); // the range of DATA follows the applied Ext
+        b.no_error();
+        b.run(&std::format!(":TRIG:SER:DATA {top}"));
+        b.no_error();
+        assert_eq!(b.run(":TRIG:SER:DATA?"), std::format!("{top}"), "{what}");
+        b.run(&std::format!(":TRIG:SER:DATA {}", top + 1));
+        assert_eq!(b.err(), "-222,\"Data out of range\"", "{what}");
+        assert_eq!(b.run(":TRIG:SER:DATA?"), std::format!("{top}"), "{what}: the value stays");
+    }
+}
+
 /// The decode protocol of the same message counts for the serial trigger: its range, its lanes and the Setup.
 #[test]
 fn serial_trigger_follows_the_staged_protocol() {
@@ -1897,11 +1956,11 @@ mod menu_write_probe {
 // ---- :DECode:DATA? / :DECode:COUNt? ----
 
 /// UART frames at `SPB` samples per bit (the decoder's 9600 baud default at `DEC_RATE`): 20 idle bits, then per byte
-/// start, 8 data bits LSB first, stop and 5 idle bits; codes +-50, `n` samples.
+/// start, 8 data bits LSB first, stop and 5 idle bits; codes +-50, `n` samples at `rate` Sa/s.
 const SPB: usize = 8;
 const DEC_RATE: u32 = 9600 * SPB as u32;
 
-fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
+fn uart_record(bytes: &[u8], n: usize, rate: u32) -> Vec<u16> {
     let mut bits = std::vec![true; 20];
     for &b in bytes {
         bits.push(false);
@@ -1910,7 +1969,11 @@ fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
         bits.extend([true; 5]);
     }
     (0..n)
-        .map(|i| i16::from(if *bits.get(i / SPB).unwrap_or(&true) { 50i8 } else { -50 }) as u16)
+        .map(|s| {
+            // the bit of sample s = s x 9600 / rate
+            let level = *bits.get((s as u64 * 9600 / u64::from(rate)) as usize).unwrap_or(&true);
+            i16::from(if level { 50i8 } else { -50 }) as u16
+        })
         .collect()
 }
 
@@ -1941,7 +2004,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     b.facts.stopped = true;
 
     // list off: the window's decode is page 0 (the console DECODE? list: 'A' 'B'), later pages are empty
-    let rec = uart_record(b"AB", 8000);
+    let rec = uart_record(b"AB", 8000, DEC_RATE);
     let mut j = DecodeJob::new();
     decoded(&mut j, Key::new(1, on, win, DEC_RATE), &rec);
     assert_eq!(j.entries().0.iter().map(|e| e.byte()).collect::<Vec<_>>(), b"AB");
@@ -1976,7 +2039,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
 
     // list on: 70 frames = pages of 64 and 6 entries; another page is -230 + the table moves, then the page answers
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
-    let rec = uart_record(&bytes, 32768);
+    let rec = uart_record(&bytes, 32768, DEC_RATE);
     let key = Key::new(2, on, win, DEC_RATE).listing(fpgamap::acq::Depth::K32);
     b.app.settings.set_decode_list(true);
     let mut j = DecodeJob::new();
@@ -2067,21 +2130,8 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     use fpgamap::window::{Mode as WMode, Window};
     const RATE: u32 = 50_000;
     const CAP: usize = 1024;
-    // 20 idle bits, then per frame start, 8 data bits LSB first, stop, 5 idle bits; bit of sample s = s x 9600 / RATE
     let bytes: Vec<u8> = (0..261).map(|k| [0x55, 0xA7, 0x3C, 0xE1][k % 4]).collect();
-    let mut bits = std::vec![true; 20];
-    for &b in &bytes {
-        bits.push(false);
-        bits.extend((0..8).map(|i| b >> i & 1 == 1));
-        bits.push(true);
-        bits.extend([true; 5]);
-    }
-    let rec: Vec<u16> = (0..32768u64)
-        .map(|s| {
-            let level = *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true);
-            i16::from(if level { 50i8 } else { -50 }) as u16
-        })
-        .collect();
+    let rec = uart_record(&bytes, 32768, RATE);
     let on = DecodeItem::Decode.put(DEFAULT, 1);
     let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
     let key = Key::new(3, on, win, RATE).listing(fpgamap::acq::Depth::K32);
