@@ -87,7 +87,7 @@ pub(crate) fn lock_poll(
         && !matches!(
             scan_gate_now(
                 ScanEntry::Reload,
-                &acq.app.acq_setup(),
+                acq.app.acq_setup(),
                 acq.acquire.engine.record(),
                 &mut hw.fpga
             ),

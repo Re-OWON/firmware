@@ -21,8 +21,7 @@ fn main() {
     // HEAD move (reflog) and index write (git add); an unstaged edit without either keeps the previous stamp.
     let id = match git(&["rev-parse", "--short=9", "HEAD"]) {
         Some(h) => {
-            let dirty =
-                git(&["status", "--porcelain", "--", ".."]).map_or(false, |s| !s.is_empty());
+            let dirty = git(&["status", "--porcelain", "--", ".."]).is_some_and(|s| !s.is_empty());
             if dirty { format!("{h}.dirty") } else { h }
         }
         None => "nogit".to_string(),

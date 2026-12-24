@@ -87,7 +87,7 @@ pub(super) fn console_keys(
                         out,
                         ch,
                         &u,
-                        &setup,
+                        setup,
                         u64::from(acq.app.settings().probe_factor(ch)),
                     )
                 }),

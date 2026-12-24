@@ -168,7 +168,7 @@ pub(super) fn console_flash(
             // (the reload ends the held record, the restart is running)
             if let app::scangate::ScanGate::Refuse(why) = scan_gate_now(
                 app::scangate::ScanEntry::Reload,
-                &acq.app.acq_setup(),
+                acq.app.acq_setup(),
                 acq.acquire.engine.record(),
                 &mut hw.fpga,
             ) {

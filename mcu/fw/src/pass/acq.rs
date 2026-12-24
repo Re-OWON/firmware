@@ -186,7 +186,7 @@ pub(crate) fn pass_measure(
                 .latest_math(Some(&setup), acq.acquire.engine.record())
                 .filter(|_| !acq.loop_hold.held());
             let (settings, meas_last) = (acq.app.settings(), acq.app.meas_last());
-            ui.readout.readout(settings, &meas_last, math_take, &setup, ms, fresh);
+            ui.readout.readout(settings, meas_last, math_take, &setup, ms, fresh);
             // the Bode plot owns the Trend ring while shown (app::bode): the measure Trend does not push
             if !acq.app.bode_plot() {
                 readout_view::trend(acq.shadow.hold(), &ui.readout.meas_stats, settings, fresh);
@@ -196,7 +196,7 @@ pub(crate) fn pass_measure(
                 &ui.readout.counter_hold,
                 acq.app.settings(),
                 &setup,
-                &meas_last,
+                meas_last,
                 ms,
             );
             bode_tick(fpga, acq, ui, fresh);
@@ -323,7 +323,7 @@ fn tasks_steps(
             // correction is stored and the note as without a scan); a Go preempts the shadow run.
             let gate = scan_gate_now(
                 app::scangate::ScanEntry::SelfCalDone,
-                &acq.app.acq_setup(),
+                acq.app.acq_setup(),
                 acq.acquire.engine.record(),
                 fpga,
             );
