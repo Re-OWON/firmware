@@ -10,7 +10,7 @@ use crate::layout::{PAGE, STATUS_PAGE, ORIGINAL_APP_BASE};
 use crate::package::Refused;
 use crate::update::Failure;
 use crate::{swap, u32_at, Chip, FlashFault, ReadOnly, Source};
-use fat::{Entry, Volume};
+use fat::{Cursor, Entry, Volume};
 
 const FILE_NAME: &str = "Scope.upp";
 const KEY: [u8; 8] = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
@@ -51,12 +51,12 @@ pub fn check(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [
     disk.0.read(file.at, &mut entry).map_err(|()| Refused::Read)?;
     let mut crc = Crc::start(chip);
     let mut stored = 0;
-    let mut at = 0;
+    let (mut at, mut cursor) = (0, Cursor::default());
     while at < file.size {
         chip.kick();
         let count = (file.size - at).min(buf.len() as u32) as usize;
         let part = &mut buf[..count];
-        if volume.read(disk, &file, at, part) != Ok(count) {
+        if volume.read_from(disk, &file, at, part, &mut cursor) != Ok(count) {
             return Err(Refused::Read);
         }
         for (byte, key) in part.iter_mut().zip(KEY.iter().cycle()) {

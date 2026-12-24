@@ -9,7 +9,7 @@
 use crate::crc::Crc;
 use crate::layout::{FLASH_BASE, PAGE, STATUS_PAGE, ORIGINAL_APP_BASE};
 use crate::{u32_at, Chip};
-use fat::{Disk, Entry, Error, Sector, Volume, SECTOR};
+use fat::{Cursor, Disk, Entry, Error, Sector, Volume, SECTOR};
 
 pub const FILE_NAME: &str = "STOCKBL.BIN";
 pub const MAGIC: [u8; 8] = *b"REOWONBL";
@@ -75,13 +75,13 @@ pub fn open<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut [u8]) -> Resu
     let backup = Backup { volume, file, crc: u32_at(&header, 16) };
     let mut crc = Crc::start(chip);
     let mut code = 0;
-    let mut at = 0;
+    let (mut at, mut cursor) = (0, Cursor::default());
     while at < CONTENT {
         chip.kick();
         // one read ends where the code ends: its CRC is an intermediate value of the whole one
         let end = if at < CODE { CODE } else { CONTENT };
         let count = (buf.len() as u32).min(end - at) as usize;
-        backup.read(disk, at, &mut buf[..count])?;
+        backup.read(disk, at, &mut buf[..count], &mut cursor)?;
         crc.feed(chip, &buf[..count]);
         at += count as u32;
         if at == CODE {
@@ -111,9 +111,10 @@ impl Backup {
         self.crc == flash_crc(chip)
     }
 
-    /// Fill `buf` with the content from `at` (offset in the content, not in the file).
-    pub fn read<D: Disk>(&self, disk: &mut D, at: u32, buf: &mut [u8]) -> Result<(), Fault> {
-        match self.volume.read(disk, &self.file, HEADER + at, buf) {
+    /// Fill `buf` with the content from `at` (offset in the content, not in the file); `cursor` = the chain position of
+    /// the last read of this loop (nothing writes the drive meanwhile).
+    pub fn read<D: Disk>(&self, disk: &mut D, at: u32, buf: &mut [u8], cursor: &mut Cursor) -> Result<(), Fault> {
+        match self.volume.read_from(disk, &self.file, HEADER + at, buf, cursor) {
             Ok(count) if count == buf.len() => Ok(()),
             _ => Err(Fault::Read),
         }

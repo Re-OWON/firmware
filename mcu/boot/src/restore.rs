@@ -42,7 +42,13 @@ pub fn restore<C: Chip>(chip: &mut C, disk: &mut ReadOnly<impl Source>, program:
     let backup = original_backup::open(chip, disk, buf).map_err(Stopped::Backup)?;
     check(chip, disk, buf).map_err(Stopped::Vendor)?;
     let disk = RefCell::new(disk);
-    let content = |at: u32, page: &mut [u8]| backup.read(*disk.borrow_mut(), at, page).map_err(|_| FlashFault);
+    let cursor = core::cell::Cell::new(fat::Cursor::default());
+    let content = |at: u32, page: &mut [u8]| {
+        let mut now = cursor.get();
+        let read = backup.read(*disk.borrow_mut(), at, page, &mut now);
+        cursor.set(now);
+        read.map_err(|_| FlashFault)
+    };
     let status = |chip: &mut C, page: &mut [u8]| {
         content(original_backup::BOOTLOADER, page)?;
         vendor_package::write_armed(chip, page)
