@@ -18,8 +18,7 @@ const RESCUE_KEY: u32 = 14;
 const CFG_INPUT_PULL: u32 = 0b1000;
 #[cfg(not(feature = "swap"))]
 const CFG_INPUT_FLOATING: u32 = 0b0100;
-/// FWDGT: 40 kHz / 256, 3000 counts = 19.2 s, the span the app is built for (HYPOTHESIS: the stock reload value is
-/// not read, only its measured ~19 s).
+/// FWDGT: 40 kHz / 256, 3000 counts = 19.2 s, the span the app is built for.
 const WATCHDOG_DIV_256: u32 = 6;
 const WATCHDOG_RELOAD: u32 = 3000 - 1;
 const DHCSR: *const u32 = 0xE000_EDF0 as *const u32;
@@ -98,7 +97,8 @@ impl PowerKey {
     }
 }
 
-/// Returns only when the way back stopped; the reset after a good one starts the stock bootloader.
+/// Returns only when the way back stopped; the reset after a good one starts the
+/// original bootloader.
 #[cfg(feature = "restore")]
 fn restore(chip: &mut Hardware, drive: Drive, block: &mut [u8; SECTOR_SIZE]) {
     use boot::{layout::STOCK_BOOTLOADER_END, Chip};

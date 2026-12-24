@@ -293,7 +293,7 @@ fn refuses_a_newer_header_version_and_the_stock_container() {
     for version in [2, u32::MAX] {
         assert_refused(edited(file(&image(9000, 2)), &[(8, version)]), Refused::Header(HeaderError::NewerVersion));
     }
-    // plain and with the byte code of the stock packages
+    // plain and with the byte code of the original firmware's packages
     let key = [0x94u8, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
     let app = image(9000, 2);
     let mut old = vec![0u8; 0xC8];
@@ -358,9 +358,9 @@ fn refuses_before_any_erase_when_the_reset_vector_is_outside_the_app_range() {
 
 #[test]
 fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vectors_pass() {
-    // An image linked at the stock bootloader's app base and long enough: its reset vector lies inside
-    // APP_BASE..APP_BASE + len, so only the load address tells that it would crash.
-    const STOCK_BASE: u32 = APP_BASE + 0x6800; // the stock layout's app base (toolchain/flash/flashmap.py STOCK_APP_BASE)
+    // An image linked at the app base of the original bootloader and long enough: its reset vector
+    // lies inside APP_BASE..APP_BASE + len, so only the load address tells that it would crash.
+    const STOCK_BASE: u32 = APP_BASE + 0x6800; // = layout.rs STOCK_APP_BASE
     let len = 0x7000;
     let mut app = image(len, 2);
     app[4..8].copy_from_slice(&(STOCK_BASE + 0x145).to_le_bytes());
