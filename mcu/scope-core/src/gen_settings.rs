@@ -477,13 +477,14 @@ impl GenSettings {
         }
     }
 
-    /// Invariant: the burst period is >= its carrier-derived minimum (`GenMod::burst_min_us`), in every mode
+    /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >= its carrier-derived
+    /// minimum (`GenMod::burst_min_us`), in every mode
     /// (it is its own field, so entering Burst finds it valid). A carrier change (the one place: `set` Freq / Period, so console
     /// `GEN`, SCPI, the keys, `set_kind` and `take` all pass here) clamps the period UP, like a Cycles step does on the screen
     /// (N cycles of a longer carrier period need a longer burst period). A Manual burst keeps its (hidden) period valid too.
     fn reclamp_burst_period(&mut self) {
         let f = self.f_uhz;
-        self.modulation.set_burst_period_us(i64::from(self.modulation.burst_period_us()), f);
+        self.modulation.fit_to_carrier(f);
     }
 
     /// The noise level 0..=`NOISE_MAX` (0 = off).
@@ -814,6 +815,29 @@ mod tests {
     /// Every carrier change (console `GEN` = `take`, SCPI / key Freq and Period, a shape change) keeps the
     /// burst period >= its carrier-derived minimum, in every mode; the sweep time is untouched.
     #[test]
+    fn burst_count_never_needs_more_than_the_period_register() {
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Burst);
+        s.set(Field::Freq, 1_000_000); // 1 Hz
+        let f = s.f_uhz();
+        s.modulation.set_count(100, f);
+        let n = s.modulation.count;
+        assert!(n < 100 && n >= 30, "count {n}");
+        assert!(s.modulation.burst_min_us(f) <= BURST_US_MAX);
+        let (bm, g) = (s.modulation, s.gen());
+        let r = crate::gen_mod::burst_regs(&g, &bm);
+        assert!(u64::from(r.period) + 1 >= crate::gen_mod::burst_min_clocks(r.count, f), "period cut below the burst");
+        assert_eq!(r.count, n);
+        // a carrier change cuts a held count the same way
+        s.set(Field::Freq, 10_000_000_000);
+        s.modulation.set_count(65535, s.f_uhz());
+        assert_eq!(s.modulation.count, 65535);
+        s.set(Field::Freq, 1_000_000);
+        assert_eq!(s.modulation.count, n);
+        assert!(s.modulation.burst_min_us(s.f_uhz()) <= BURST_US_MAX);
+    }
+
+    #[test]
     fn carrier_change_reclamps_the_burst_period() {
         let mut s = GenSettings::new();
         s.set_mod_mode(ModMode::Burst);
@@ -837,13 +861,15 @@ mod tests {
         // the lowest carrier (0.1 Hz, 10 s per cycle): 3 cycles + 1 clock
         s.set(Field::Freq, gen::MIN_UHZ as i64);
         assert_eq!(s.modulation.burst_period_us(), 30_000_001);
-        // more cycles than the longest burst period holds: clamped at that
+        // more cycles than the longest burst period holds: the count is cut to what fits
         s.modulation.set_count(4, s.f_uhz());
-        assert_eq!(s.modulation.burst_period_us(), BURST_US_MAX);
+        assert_eq!(s.modulation.count, 3);
+        assert_eq!(s.modulation.burst_period_us(), 30_000_001);
         // not in Burst mode: the burst period still follows the carrier, the sweep time stays
         s.set_mod_mode(ModMode::Sweep);
         s.modulation.set_sweep_time_ms(100);
         s.set(Field::Freq, 10_000_000_000);
+        s.modulation.set_count(4, s.f_uhz());
         s.modulation.set_burst_period_us(1, s.f_uhz());
         assert_eq!(s.modulation.burst_period_us(), 401);
         s.set(Field::Freq, 1_000_000_000);

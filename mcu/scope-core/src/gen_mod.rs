@@ -113,12 +113,17 @@ impl GenMod {
     pub fn set_rate_dhz(&mut self, dhz: i64) {
         self.rate_dhz = dhz.clamp(i64::from(RATE_DHZ_MIN), i64::from(RATE_DHZ_MAX)) as u16;
     }
-    /// Burst cycles 1..=65535; the burst period follows UP to the new minimum at `f_uhz` (more cycles need a longer period;
-    /// as a Cycles step on the screen does), in every mode (the period is its own field).
+    /// Burst cycles 1..=`burst_max_count(f_uhz)`; the burst period follows UP to the new minimum at `f_uhz` (more cycles need
+    /// a longer period; as a Cycles step on the screen does), in every mode (the period is its own field).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set_count(&mut self, n: i64, f_uhz: u64) {
-        self.count = n.clamp(1, i64::from(u16::MAX)) as u16;
+        self.count = n.clamp(1, i64::from(burst_max_count(f_uhz))) as u16;
         self.set_burst_period_us(i64::from(self.burst_us), f_uhz);
+    }
+    /// Cuts the count to what the carrier `f_uhz` allows, then lifts the period to the new minimum.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn fit_to_carrier(&mut self, f_uhz: u64) {
+        self.set_count(i64::from(self.count), f_uhz);
     }
     /// Sweep stop frequency / FM deviation, 1 Hz ..= 30 MHz (mod_step clamps again to the carrier's range).
     pub fn set_f2_hz(&mut self, hz: i64) {
@@ -202,6 +207,24 @@ pub fn burst_min_clocks(count: u16, f_uhz: u64) -> u64 {
     let step = phase_step(f).max(1);
     // The larger of the nominal N x 125 MHz / f and the count at the rounded phase step.
     ((n << PHASE_BITS).div_ceil(step)).max((u128::from(n) * u128::from(DAC_HZ) * 1_000_000).div_ceil(u128::from(f)) as u64) + 1
+}
+
+/// Largest burst count (1..=65535) whose period, `burst_min_clocks`, fits `BURST_US_MAX` at `f_uhz`: the period register
+/// holds 32 bits, so more cycles would cut the period below the burst and the repeat would not be the one shown. One cycle
+/// is always allowed (below about 0.03 Hz even it is longer than the register).
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn burst_max_count(f_uhz: u64) -> u16 {
+    let max_clocks = u64::from(BURST_US_MAX) * (DAC_HZ / 1_000_000);
+    let (mut lo, mut hi) = (1u16, u16::MAX);
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if burst_min_clocks(mid, f_uhz) <= max_clocks {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lo
 }
 
 /// gen_mode bits: burst on, manual trigger.
@@ -336,12 +359,12 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> M
     }
 }
 
-/// Burst registers: count (>= 1), period register = period in DAC clocks - 1 (the period is >= N cycles + 1 clock, <= 2^32
-/// clocks), mode word.
+/// Burst registers: count (1..=`burst_max_count`), period register = period in DAC clocks - 1 (the period is >= N cycles
+/// + 1 clock, <= 2^32 clocks), mode word.
 /// Burst mode: BURST (+ MANUAL when the manual flag is set). Every other mode: 0. Every mode carries the noise level `m.noise`.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
-    let count = m.count.max(1);
+    let count = m.count.clamp(1, burst_max_count(g.f_clamped()));
     let min = burst_min_clocks(count, g.f_clamped());
     let clocks = (u64::from(m.burst_us) * (DAC_HZ / 1_000_000)).max(min).min(1 << 32);
     let period = (clocks - 1) as u32; // the register holds period - 1 (a burst starts every value + 1 clocks)

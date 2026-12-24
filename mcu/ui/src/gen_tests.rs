@@ -953,11 +953,12 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     press(&mut g, Key::Left, 4);
     press(&mut g, Key::Up, 9);
     press(&mut g, Key::Up, 9);
-    assert_eq!(g.modulation.count, u16::MAX);
-    assert_eq!(rowv(&g, sel), ("Cycles".into(), "65535".into()));
-    // More cycles pushed the period to the shortest for 65535 cycles.
-    assert_eq!(g.modulation.burst_period_us(), fpgamap::gen_settings::BURST_US_MAX);
     let f = g.f_uhz();
+    let top = fpgamap::gen::burst_max_count(f); // the most cycles of the carrier in BURST_US_MAX
+    assert_eq!(g.modulation.count, top);
+    assert_eq!(rowv(&g, sel), ("Cycles".into(), "34359".into()));
+    // More cycles pushed the period to the shortest for that many cycles.
+    assert!(g.modulation.burst_period_us() > fpgamap::gen_settings::BURST_US_MAX - 1_000_000);
     g.s.modulation.set_count(1, f);
     g.s.modulation.set_burst_period_us(1_000_000, g.f_uhz());
     // Period: the default 1 s; Down steps of 1 ms down to the shortest, then Manual.
