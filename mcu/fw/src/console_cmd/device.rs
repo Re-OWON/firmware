@@ -113,7 +113,6 @@ pub(super) fn console_device(
 }
 
 /// `ARM` / `DISARM`: the update flag, then the Upgrade box follows at once.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn arm_reply(
     out: &mut Line,
@@ -137,7 +136,6 @@ fn arm_reply(
 
 /// `DMM?`: the link state and the last raw frames.
 #[cfg(feature = "debug-cmds")]
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
     let d = &ui.dmm_ui;
@@ -167,7 +165,6 @@ fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
 
 /// `HANG`: the no-kick hang after the reply, unless a debugger is attached or a transfer runs.
 #[cfg(feature = "debug-cmds")]
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn hang_reply(out: &mut Line, usb: &UsbState, pending: &mut Pending, now: u32) {
     match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
@@ -183,7 +180,6 @@ fn hang_reply(out: &mut Line, usb: &UsbState, pending: &mut Pending, now: u32) {
 }
 
 /// `BATTERY?`: the ADC read of the battery.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn battery_reply(out: &mut Line, hw: &Hw) {
     out.say(reply::battery(

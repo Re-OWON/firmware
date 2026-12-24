@@ -66,7 +66,6 @@ pub(super) fn console_selfcal(
 
 /// `SCAL CLEAR`: back to the factory master.
 #[cfg(feature = "debug-deep")]
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn selfcal_clear(
     out: &mut Line,
@@ -89,7 +88,6 @@ fn selfcal_clear(
 }
 
 /// `SCAL?` without a cell: the run or the last run, its end and steps.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
     use console::reply::selfcal::{End, EndMeas, Pos, Step, query};
@@ -146,7 +144,6 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
 }
 
 /// `SCAL HALF? <ch> <range>` sweep: the answer of the half sweep.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
     use app::selfcal::{SweepAnswer, SweepEvent};
@@ -176,7 +173,6 @@ fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
 }
 
 /// `SCAL GAIN`: the half-gain run and its stored result.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn half_gain_reply(
     out: &mut Line,
@@ -228,7 +224,6 @@ fn half_gain_reply(
 }
 
 /// `SCAL TRIM`: the half-trim run and its stored result.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn half_trim_reply(
     out: &mut Line,
@@ -260,7 +255,6 @@ fn half_trim_reply(
 
 /// `SCAL HALF? <ch> <range>` probe: the answer of the half probe.
 #[cfg(feature = "debug-deep")]
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn half_probe_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
     use app::selfcal::HalfAnswer;
@@ -281,7 +275,6 @@ fn half_probe_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
 }
 
 /// `PHASE SCAN`: a rescan of the phase after the gate, then the restart.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn phase_scan_reply(
     out: &mut Line,

@@ -63,7 +63,6 @@ pub(super) fn console_keys(
 }
 
 /// `ACQ [<tb>]`: start the acquisition with the user setup (a timebase re-clamps like a key change).
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn acquire_reply(
     out: &mut Line,
@@ -95,7 +94,6 @@ fn acquire_reply(
 }
 
 /// `MEAS <ch>`: the measurement report of the shown record.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn measure_reply(out: &mut Line, acq: &AcqState, ch: u8) {
     let ch = ch as usize;
@@ -115,7 +113,6 @@ fn measure_reply(out: &mut Line, acq: &AcqState, ch: u8) {
 }
 
 /// `FFT?`: the FFT label of the shown setup.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn fft_query_reply(out: &mut Line, acq: &AcqState) {
     let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
@@ -132,7 +129,6 @@ fn fft_query_reply(out: &mut Line, acq: &AcqState) {
 }
 
 /// `SETUP2?`: the rest of the overlay `SETUP?` has no room for.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
     let st = acq.app.settings();
@@ -170,7 +166,6 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
 }
 
 /// `SETUP?`: the user setup, its overlay inputs and whether the shown record matches it.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     let u = &acq.app.user();
@@ -215,7 +210,6 @@ fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
 }
 
 /// `KEY <key>`: a console key = a panel key, also for the backlight wake; the reply names the menu event.
-#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn key_reply(
     out: &mut Line,
