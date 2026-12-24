@@ -22,7 +22,8 @@ pub const FLAT_CODES: u8 = 8;
 pub const CLIP_CODE: i8 = 117;
 /// At least this many periods across the 12 screen divisions.
 pub const MIN_PERIODS: u64 = 2;
-/// No-edge search stops here (tb index; 100 ms/div).
+/// No-edge search stops here (tb index; 100 ms/div). Index 21 and 22 are roll timebases
+/// (`acq::ROLL_FROM_TB`): a search that finds no edge can end in roll (Auto sweep).
 pub const TB_NO_EDGE_MAX: u8 = 22;
 /// The fastest look of the search (2 us/div): full sample rate, record 32 us or longer.
 pub const TB_FAST: u8 = 8;
