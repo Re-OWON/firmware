@@ -7,8 +7,8 @@
 //! so the mean is divided by [`READING_HIGH_PERMILLE`]. The verdict latches: once `PowerOff`, it
 //! stays.
 //!
-//! HYPOTHESIS: the battery divider ratio ([`DIVIDER_PERMILLE`]) and the 3 % ([`READING_HIGH_PERMILLE`])
-//! are the board's; a unit reading of the cell against a meter proves both.
+//! HYPOTHESIS: the divider ratio and the 3 % are the board's; a unit reading against a meter
+//! proves both.
 
 pub use ui::power_floor::{
     FLASH_MIN_READING_MV, Low, MEASUREMENT_WARN_MV, flash_floor, measurement_warning,
@@ -47,7 +47,7 @@ pub fn save_refusal(
 
 /// Internal reference voltage (nominal, mV).
 const VREFINT_MV: u32 = 1200;
-/// Battery divider ratio in per mille (HYPOTHESIS in the module header).
+/// Battery divider ratio in per mille (see the module header).
 const DIVIDER_PERMILLE: u32 = 1459;
 /// Highest 12-bit conversion result.
 const FULL_SCALE: u32 = 4095;

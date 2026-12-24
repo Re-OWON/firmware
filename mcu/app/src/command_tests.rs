@@ -745,7 +745,7 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
     let due = u.app.autoset().unwrap().due_ms;
     // updates missing: no pass
     assert!(!u.app.autoset_step(&mut u.engine, due));
-    for _ in 0..crate::acquisition::AUTOSET_UPDATES {
+    for _ in 0..crate::autoset::AUTOSET_UPDATES {
         u.app.autoset_measured();
     }
     // settle time not over: no pass

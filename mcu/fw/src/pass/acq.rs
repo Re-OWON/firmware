@@ -90,10 +90,9 @@ pub(crate) fn pass_timed(
         ref_io.menu_closed(); // a "No waveform saved" line goes with the bar
         ui.redraw.request();
     }
-    let hold_step = acq.loop_hold.step(
-        matches!(acq.app.mode(), Mode::Dmm | Mode::Gen),
-        acq.app.selfcal().active(),
-    );
+    let hold_step = acq
+        .loop_hold
+        .step(matches!(acq.app.mode(), Mode::Dmm | Mode::Gen), acq.app.selfcal().active());
     if hold_step != app::loophold::HoldStep::Same {
         loop_hold_edge(hold_step, &mut acq.shadow_loop, &mut acq.app);
     }

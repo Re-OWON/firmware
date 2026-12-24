@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod acquisition;
+pub mod autoset;
 pub mod bode;
 pub mod command;
 pub mod controls;

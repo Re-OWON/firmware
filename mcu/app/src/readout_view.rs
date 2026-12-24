@@ -149,15 +149,12 @@ impl ReadoutShown {
                 if self.meas_values.0 != src {
                     self.meas_values = (src, [None; Kind::COUNT]);
                 }
-                Kind::ALL
-                    .iter()
-                    .filter(|k| keep & 1 << k.index() != 0)
-                    .for_each(|&k| {
-                        self.meas_values.1[k.index()] = match &fresh_values {
-                            Some(values) => values[k.index()],
-                            None => value(k),
-                        }
-                    });
+                Kind::ALL.iter().filter(|k| keep & 1 << k.index() != 0).for_each(|&k| {
+                    self.meas_values.1[k.index()] = match &fresh_values {
+                        Some(values) => values[k.index()],
+                        None => value(k),
+                    }
+                });
             }
         }
     }
