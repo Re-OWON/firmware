@@ -7,8 +7,8 @@
 //! paths: the minimum, then the maximum half the pair's time later. This file reads the record in
 //! (`Source`); the write steps, the lend and the early end are the `FileSave` skeleton.
 
-use crate::csv_text::{Csv, RecordExport};
-use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
+use crate::csv_text::{Csv, RecordExport, RowCursor};
+use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source};
 use fat::Sector;
 use fpgamap::acquire::RecordView;
 use fpgamap::readout::{Claim, Holder, ReadOut};
@@ -83,33 +83,56 @@ pub struct CsvIo {
     /// Some = a save is in flight.
     taken: Option<Taken>,
     csv: Csv<'static>,
-    /// Whole-record export of this save; None = the display-window path.
-    record: Option<RecordExport>,
+    text: Text,
 }
 
-/// The file text for the skeleton: the window rows (Csv::fill) or the whole record
-/// (RecordExport::fill).
-struct Text<'a, B> {
+/// The file text of a save by its path.
+enum Text {
+    /// The display window: `Csv::samples` from the read-in of its rows (`RowCursor::EMPTY` before).
+    Window(RowCursor),
+    /// The whole record, read through the FIFO.
+    Record(RecordExport),
+}
+
+impl Text {
+    fn record(&self) -> Option<&RecordExport> {
+        match self {
+            Text::Record(record) => Some(record),
+            Text::Window(_) => None,
+        }
+    }
+
+    fn record_mut(&mut self) -> Option<&mut RecordExport> {
+        match self {
+            Text::Record(record) => Some(record),
+            Text::Window(_) => None,
+        }
+    }
+}
+
+/// The file text for the skeleton, one cluster after the other: the window rows
+/// (`RowCursor::fill_samples`) or the whole record (`RecordExport::fill`).
+struct TextSource<'a, B> {
     fpga: &'a mut B,
     csv: &'a Csv<'static>,
-    record: &'a mut Option<RecordExport>,
+    text: &'a mut Text,
 }
 
-impl<B: Bus> Source for Text<'_, B> {
+impl<B: Bus> Source for TextSource<'_, B> {
     #[cfg_attr(target_os = "none", optimize(size))] // cold path: size over speed
     fn len(&mut self) -> u32 {
         // whole record: an upper bound, the file is cut to `written` at its end
-        self.record.as_ref().map_or_else(|| self.csv.len(), |rec| rec.max_len(self.csv))
+        self.text.record().map_or_else(|| self.csv.len(), |rec| rec.max_len(self.csv))
     }
     fn written(&self) -> Option<u32> {
-        self.record.as_ref().and_then(|rec| rec.written())
+        self.text.record().and_then(|rec| rec.written())
     }
     #[cfg_attr(target_os = "none", optimize(size))] // cold path: size over speed
-    fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {
-        // whole record: the next cluster from the row cursor (<= 1000 pops); else the window text
-        match self.record.as_mut() {
-            Some(rec) => rec.fill(&mut *self.fpga, self.csv, out),
-            None => self.csv.fill(cluster * SECTOR, out),
+    fn fill(&mut self, _cluster: u32, out: &mut Sector) -> usize {
+        // the skeleton asks for every cluster once, in file order; whole record: <= 1000 pops
+        match self.text {
+            Text::Record(record) => record.fill(&mut *self.fpga, self.csv, out),
+            Text::Window(cursor) => cursor.fill_samples(self.csv, out),
         }
     }
 }
@@ -135,7 +158,12 @@ impl CsvIo {
             interval_ps: 0,
             samples: &[],
         };
-        CsvIo { save: FileSave::new(NAMES[0]), taken: None, csv, record: None }
+        CsvIo {
+            save: FileSave::new(NAMES[0]),
+            taken: None,
+            csv,
+            text: Text::Window(RowCursor::EMPTY),
+        }
     }
 
     /// Progress bar percent of the save; None when idle. A whole record counts its rows: the file
@@ -143,7 +171,7 @@ impl CsvIo {
     #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     pub fn percent(&self) -> Option<u8> {
         let of_file = self.save.percent()?;
-        Some(self.record.as_ref().map_or(of_file, |rec| rec.percent()))
+        Some(self.text.record().map_or(of_file, |rec| rec.percent()))
     }
 
     /// The save's text header + rows (host tests: the file bytes against crate::csv_text).
@@ -222,17 +250,17 @@ impl CsvIo {
         // the display window
         let held =
             rec.stopped || fpgamap::start::held(rec, setup, fpga.read_row(fpgamap::regs::STATUS));
-        self.record = (matches!(acq.depth, fpgamap::acq::Depth::K32 | fpgamap::acq::Depth::K64)
-            && held)
-            .then(|| RecordExport::new(&acq, roll, ch));
-        if self.record.is_some() {
+        let deep = matches!(acq.depth, fpgamap::acq::Depth::K32 | fpgamap::acq::Depth::K64);
+        self.text = Text::Window(RowCursor::EMPTY);
+        if deep && held {
+            self.text = Text::Record(RecordExport::new(&acq, roll, ch));
             // one row = one sample (PEAK: the minimum or maximum of a pair)
             self.csv.interval_ps = crate::csv_text::record_interval_ps(&acq);
         }
         // a triggered hold with no record (FPGA stopped, no DONE record): 'No data' at once, no
         // take and no READY deadline; a held roll record (scan = roll of the setup, as start.rs
         // writes SCAN) is taken
-        let took = match self.record.as_mut() {
+        let took = match self.text.record_mut() {
             Some(record) => record.take(&mut *fpga, &mut taken.claim),
             None => {
                 // every take writes its own window: the display window as this save reads it
@@ -260,8 +288,9 @@ impl CsvIo {
     /// A whole-record export's take released (once); every take writes its own window, so none is
     /// written back.
     fn end_take<B: Bus>(&mut self, fpga: &mut B) {
-        if let Some(mut rec) = self.record.take() {
-            rec.end(&mut *fpga);
+        if let Text::Record(record) = &mut self.text {
+            record.end(&mut *fpga);
+            self.text = Text::Window(RowCursor::EMPTY);
         }
     }
 
@@ -271,7 +300,7 @@ impl CsvIo {
     /// later granted lend.
     #[inline(never)]
     fn end_early<B: Bus>(&mut self, fpga: &mut B, note: FileResult, ms: u32) -> Option<Outcome> {
-        if self.save.reading() && self.record.is_none() {
+        if self.save.reading() && self.text.record().is_none() {
             fpgamap::window::release(&mut *fpga);
         }
         if !self.save.abandon(note) {
@@ -305,7 +334,7 @@ impl CsvIo {
         // Remove holds none
         if self.save.holds() {
             let same = self.taken.as_ref().is_some_and(|taken| taken.same(setup, rec));
-            let note = if self.record.is_some() && !same {
+            let note = if self.text.record().is_some() && !same {
                 Some(FileResult::NoData)
             } else {
                 crate::save_overdue(self.save.started_ms, ms).then_some(FileResult::Busy)
@@ -320,7 +349,7 @@ impl CsvIo {
         if self.save.reading() {
             return self.read_pass(fpga, ms, setup, rec);
         }
-        let mut text = Text { fpga: &mut *fpga, csv: &self.csv, record: &mut self.record };
+        let mut text = TextSource { fpga: &mut *fpga, csv: &self.csv, text: &mut self.text };
         let pass = self.save.poll(drive, ms, &mut text);
         if !self.save.holds() {
             // every row read, or the lend deadline passed (the partial file is removed in a later
@@ -351,7 +380,7 @@ impl CsvIo {
         };
         let acq = taken.setup.acq();
         let in_time = ms.wrapping_sub(taken.ms) < acq.ready_deadline_ms();
-        if let Some(record) = self.record.as_mut() {
+        if let Some(record) = self.text.record_mut() {
             // whole record: READY of the take, then of the window on its written part
             // (`RecordExport::ready`)
             if record.ready(&mut *fpga, &self.csv) {
@@ -414,6 +443,8 @@ impl CsvIo {
         // in `self.taken` (no other claim can write it, `codes` is not called again this save)
         // until `finish`, which empties `samples` before it releases the claim.
         self.csv.samples = unsafe { &*codes };
+        let rows = self.csv.samples.len() as u32;
+        self.text = Text::Window(RowCursor::start(&self.csv, rows));
         self.save.open();
         None
     }

@@ -212,16 +212,15 @@ fn run(
     panic!("the save never answered");
 }
 
-/// The text crate::csv_text makes of the save's header and rows (Csv::fill per cluster, cut to Csv::len).
+/// The text crate::csv_text makes of the save's header and rows (cluster by cluster, cut to Csv::len).
 fn text(csv: &crate::csv_text::Csv) -> Vec<u8> {
     let len = csv.len() as usize;
     let mut out = Vec::new();
-    let mut c = 0;
+    let mut at = crate::csv_text::RowCursor::start(csv, csv.samples.len() as u32);
     while out.len() < len {
         let mut s = [0u8; fat::SECTOR];
-        let n = csv.fill(c * SECTOR, &mut s);
+        let n = at.fill_samples(csv, &mut s);
         out.extend_from_slice(&s[..n]);
-        c += 1;
     }
     out.truncate(len);
     out

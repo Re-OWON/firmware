@@ -198,7 +198,8 @@ pub trait Source {
     fn written(&self) -> Option<u32> {
         None
     }
-    /// Cluster `cluster` of the file into `out`; returns the bytes it wrote (FileSave zeroes the rest).
+    /// Cluster `cluster` of the file into `out`; returns the bytes it wrote (FileSave zeroes the
+    /// rest). FileSave asks for every cluster once, in file order.
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize;
 }
 

@@ -1,13 +1,13 @@
-//! CSV export, Save -> File -> Wave csv: the source channel as one text file, one text format
-//! (`Csv::write`, rows by `Csv::row`), two paths: the display window (<= WIN_MAX points in RAM,
-//! `WindowRows`; the text is a pure function of `Csv`, so the file is sized first with `len`, then
-//! written cluster by cluster with `fill`) and the whole record (depth K32 / K64, record held:
-//! 32768 / 65536 rows, read once through the FIFO by `RecordExport`, which carries a split row
-//! across clusters and opens the file with an upper bound `max_len`). A Peak-detect record gives
-//! two rows per pair in both paths, the minimum and then the maximum, and 'Time interval' is half
-//! the pair's time: where in its pair's time a peak was is not recorded, both rows lie inside it.
-//! Layout kept compatible with the original firmware (CRLF, nine 'label,value' header lines, blank
-//! line, 'index,CHn_Voltage(V)', one row per point); decimals 2, more below 0.01 V per code.
+//! CSV export, Save -> File -> Wave csv: the source channel as one text file, one text format (the
+//! header `Csv::header`, rows by `Csv::row`), written front to back by one `RowCursor`; two sources
+//! of the codes: the display window (<= WIN_MAX points in RAM, `WindowRows`; sized first with
+//! `len`) and the whole record (depth K32 / K64, record held: 32768 / 65536 rows, read once through
+//! the FIFO by `RecordExport`, which opens the file with an upper bound `max_len`). A Peak-detect
+//! record gives two rows per pair in both paths, the minimum and then the maximum, and 'Time
+//! interval' is half the pair's time: where in its pair's time a peak was is not recorded, both
+//! rows lie in it. Layout kept compatible with the original firmware (CRLF, nine 'label,value'
+//! header lines, blank line, 'index,CHn_Voltage(V)', one row per point); decimals 2, more below
+//! 0.01 V per code.
 
 use core::fmt::{self, Write};
 use fpgamap::text::rounded;
@@ -45,6 +45,7 @@ pub struct Csv<'a> {
     pub uv_per_code: u64,
     /// Time between two rows in ps (window span / points).
     pub interval_ps: u64,
+    /// The rows of a display-window export; empty for a whole record (`RecordExport` reads them).
     pub samples: &'a [i8],
 }
 
@@ -117,7 +118,7 @@ impl Csv<'_> {
     }
 
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn write(&self, w: &mut dyn Write) -> fmt::Result {
+    fn header(&self, w: &mut dyn Write) -> fmt::Result {
         let ch = (self.ch & 1) + 1;
         let opt = |w: &mut dyn Write, v: Option<i64>| match v {
             Some(uv) => self.volts(w, uv),
@@ -149,16 +150,10 @@ impl Csv<'_> {
             "\r\n\r\nindex,CH{}_{}\r\n",
             ch,
             if self.amp { "Current(A)" } else { "Voltage(V)" }
-        )?;
-        let dec = self.decimals();
-        for (i, &s) in self.samples.iter().enumerate() {
-            self.row(w, i as u32, s, dec)?;
-        }
-        Ok(())
+        )
     }
 
-    /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF; the one row
-    /// format of both export paths (`write` and `RecordExport`).
+    /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF.
     // Cold (CSV save only): placed by fw/memory.x in the slow region, kept out of the fast-flash
     // hot patterns (fw/memory.x).
     #[inline(never)]
@@ -169,7 +164,7 @@ impl Csv<'_> {
         w.write_str("\r\n")
     }
 
-    /// Bytes of the whole file.
+    /// Bytes of the whole file: the header and the rows of `samples`.
     #[expect(
         clippy::len_without_is_empty,
         reason = "len is the byte length of the whole file, not an element count; an is_empty \
@@ -177,16 +172,12 @@ impl Csv<'_> {
     )]
     pub fn len(&self) -> u32 {
         let mut s = Sink { pos: 0, offset: u32::MAX, out: &mut [], copied: 0 };
-        let _ = self.write(&mut s);
+        let _ = self.header(&mut s);
+        let dec = self.decimals();
+        for (i, &code) in self.samples.iter().enumerate() {
+            let _ = self.row(&mut s, i as u32, code, dec);
+        }
         s.pos
-    }
-
-    /// Copy file bytes [offset, offset + out.len()) into `out`; returns the bytes copied (<
-    /// out.len() at the end).
-    pub fn fill(&self, offset: u32, out: &mut [u8]) -> usize {
-        let mut s = Sink { pos: 0, offset, out, copied: 0 };
-        let _ = self.write(&mut s);
-        s.copied
     }
 }
 
@@ -310,22 +301,96 @@ impl Write for RowBuf {
     }
 }
 
+/// How far one export file is written: the text goes out front to back, each byte formatted once,
+/// a row split at the end of a cluster carried into the next one. The codes of the rows come from
+/// the caller's iterator, one `next` per row in row order.
+pub(crate) struct RowCursor {
+    dec: u32,
+    header_bytes: u32,
+    rows: u32,
+    /// Next row to format.
+    row: u32,
+    /// File bytes handed out by `fill`.
+    bytes: u32,
+    /// The last formatted row and how much of it is out.
+    carry: RowBuf,
+    carry_at: usize,
+}
+
+impl RowCursor {
+    /// A file with no byte and no row.
+    pub const EMPTY: RowCursor = RowCursor {
+        dec: 2,
+        header_bytes: 0,
+        rows: 0,
+        row: 0,
+        bytes: 0,
+        carry: RowBuf { b: [0; ROW_MAX], n: 0 },
+        carry_at: 0,
+    };
+
+    /// The start of the file of `csv` with `rows` rows.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn start(csv: &Csv, rows: u32) -> RowCursor {
+        let header_bytes = Csv { samples: &[], ..*csv }.len();
+        RowCursor { dec: csv.decimals(), header_bytes, rows, ..RowCursor::EMPTY }
+    }
+
+    /// Every byte of the file is handed out.
+    fn done(&self) -> bool {
+        self.row == self.rows && self.bytes >= self.header_bytes && self.carry_at == self.carry.n
+    }
+
+    /// The next file bytes into `out` (one cluster), the codes of the new rows from `codes`;
+    /// returns the bytes written (< out.len() only at the end). `csv` = the one of `start`.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn fill(&mut self, csv: &Csv, codes: &mut dyn Iterator<Item = i8>, out: &mut [u8]) -> usize {
+        let mut n = 0;
+        if self.bytes < self.header_bytes {
+            let mut header = Sink { pos: 0, offset: self.bytes, out: &mut *out, copied: 0 };
+            let _ = csv.header(&mut header);
+            n = header.copied;
+        }
+        loop {
+            let k = (self.carry.n - self.carry_at).min(out.len() - n);
+            out[n..n + k].copy_from_slice(&self.carry.b[self.carry_at..self.carry_at + k]);
+            (n, self.carry_at) = (n + k, self.carry_at + k);
+            if n == out.len() || self.row >= self.rows {
+                break;
+            }
+            let Some(code) = codes.next() else { break };
+            (self.carry.n, self.carry_at) = (0, 0);
+            let _ = csv.row(&mut self.carry, self.row, code, self.dec); // fits ROW_MAX
+            self.row += 1;
+        }
+        self.bytes += n as u32;
+        n
+    }
+
+    /// `fill` of a display-window export: the rows are `csv.samples`.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn fill_samples(&mut self, csv: &Csv, out: &mut [u8]) -> usize {
+        let mut codes = csv.samples.iter().copied().skip(self.row as usize);
+        self.fill(csv, &mut codes, out)
+    }
+}
+
 /// Whole-record CSV of a held K32 / K64 record. The record is read from the FPGA once and never
-/// stored (no RAM for 32768 / 65536 samples): `fill` formats it cluster by cluster with a row
-/// cursor (next row + the bytes of a row split across two clusters), so a cluster costs the same at
-/// every file offset. The length is known only after the last row (`written`); the file is opened
-/// with `max_len` bytes, which no code and no row index can exceed. Text = `Csv::write` of the
-/// record's rows (same header, `Csv::row` rows, index from 0); the header's 'Time interval' = one
-/// row's time (`record_interval_ps`). Bus protocol: `take` = take::record_window(depth) + one
-/// CMD_TAKE (window::take_record: a hold with no record takes nothing); `ready` (READY of the take;
-/// the taken record's rows give the written part, `record_part`; a record without a trigger gets
-/// its window placed again first, take::placed_part; a part that starts after the first sample of
-/// the record gets take::part_window(lo, hi - lo) + one CMD_REWINDOW, then READY again); `fill`
-/// reads the rows; `end` = the one CMD_RELEASE (only while claimed). A FIFO word holds one sample
-/// of each channel, in SINGLE two samples of the one channel (`sample`); a PEAK record's samples
-/// are the minimum and the maximum of a pair in turn. At most PASS_SAMPLES pops per `fill` of one
-/// 4096-byte cluster: a row is one sample and >= 8 bytes (<= 512 rows; test
-/// `record_fill_pops_per_cluster`).
+/// stored (no RAM for 32768 / 65536 samples): `fill` formats it cluster by cluster with the
+/// `RowCursor`, so a cluster costs the same at every file offset. The length is known only after
+/// the last row (`written`); the file is opened with `max_len` bytes, which no code and no row
+/// index can exceed. Text = the one of a display-window export of the record's rows (same header,
+/// `Csv::row` rows, index from 0); the header's 'Time interval' = one row's time
+/// (`record_interval_ps`). Bus protocol: `take` = take::record_window(depth) + one CMD_TAKE
+/// (window::take_record: a hold with no record takes nothing); `ready` (READY of the take; the
+/// taken record's rows give the written part, `record_part`; a record without a trigger gets its
+/// window placed again first, take::placed_part; a part that starts after the first sample of the
+/// record gets take::part_window(lo, hi - lo) + one CMD_REWINDOW, then READY again); `fill` reads
+/// the rows; `end` = the one CMD_RELEASE (only while claimed). A FIFO word holds one sample of each
+/// channel, in SINGLE two samples of the one channel (`sample`); a PEAK record's samples are the
+/// minimum and the maximum of a pair in turn. At most PASS_SAMPLES pops per `fill` of one 4096-byte
+/// cluster: a row is one sample and >= 8 bytes (<= 512 rows; test `record_fill_pops_per_cluster`).
 pub struct RecordExport {
     /// The exported channel.
     ch: usize,
@@ -336,20 +401,8 @@ pub struct RecordExport {
     second: Option<i8>,
     roll: bool,
     acq: fpgamap::acq::Acq,
-    dec: u32,
-    /// Written samples [lo, hi) of the record (`record_part`, from the first READY).
-    lo: u32,
-    hi: u32,
-    rows: u32,
-    /// Next row to format.
-    row: u32,
-    /// File bytes handed out by `fill`.
-    bytes: u32,
-    /// Header bytes (from the first READY).
-    header: u32,
-    /// The row split at the last cluster end and how much of it is out.
-    carry: RowBuf,
-    carry_at: usize,
+    /// The file text (from the first READY).
+    text: RowCursor,
     phase: Phase,
     claimed: bool,
 }
@@ -401,15 +454,7 @@ impl RecordExport {
             second: None,
             roll,
             acq: *acq,
-            dec: 2,
-            lo: 0,
-            hi: acq.depth.samples(),
-            rows: 0,
-            row: 0,
-            bytes: 0,
-            header: 0,
-            carry: RowBuf { b: [0; ROW_MAX], n: 0 },
-            carry_at: 0,
+            text: RowCursor::EMPTY,
             phase: Phase::Taken,
             claimed: false,
         }
@@ -417,7 +462,7 @@ impl RecordExport {
 
     /// Rows of the file (known from the first READY).
     pub fn rows(&self) -> u32 {
-        self.rows
+        self.text.rows
     }
 
     /// The record is claimed (taken, not released).
@@ -464,8 +509,7 @@ impl RecordExport {
             };
             let (lo, hi) = record_part(&self.acq, part);
             let rows = hi - lo;
-            (self.lo, self.hi, self.rows) = (lo, hi, rows);
-            (self.header, self.dec) = (csv.len(), csv.decimals());
+            self.text = RowCursor::start(csv, rows);
             // no row: no read at all (the file = the header)
             if lo > 0 && rows > 0 {
                 fpgamap::window::write(bus, &fpgamap::take::part_window(lo, hi - lo), self.at);
@@ -486,76 +530,51 @@ impl RecordExport {
     pub fn max_len(&self, csv: &Csv) -> u32 {
         let row_0 = |code| {
             let mut row = RowBuf { b: [0; ROW_MAX], n: 0 };
-            let _ = csv.row(&mut row, 0, code, self.dec); // fits ROW_MAX
+            let _ = csv.row(&mut row, 0, code, self.text.dec); // fits ROW_MAX
             row.n as u32
         };
         // row 0 has one index digit; every row from 10, 100, .. on has one more
         let more_digits: u32 =
-            [10, 100, 1_000, 10_000].iter().map(|&from| self.rows.saturating_sub(from)).sum();
-        self.header + self.rows * row_0(i8::MIN).max(row_0(i8::MAX)) + more_digits
+            [10, 100, 1_000, 10_000].iter().map(|&from| self.text.rows.saturating_sub(from)).sum();
+        self.text.header_bytes + self.text.rows * row_0(i8::MIN).max(row_0(i8::MAX)) + more_digits
     }
 
     /// The length of the file, once `fill` has handed out its last byte.
     pub fn written(&self) -> Option<u32> {
-        let rows_out = self.phase == Phase::Write && self.row == self.rows;
-        let done = rows_out && self.bytes >= self.header && self.carry_at == self.carry.n;
-        done.then_some(self.bytes)
+        (self.phase == Phase::Write && self.text.done()).then_some(self.text.bytes)
     }
 
     /// Percent of the rows written; 0 until the rows are known.
     #[inline(always)] // tiny per-pass helper, kept inside its hot caller
     pub fn percent(&self) -> u8 {
         match self.phase {
-            Phase::Write => fpgamap::glass::display::percent_of(self.row, self.rows),
+            Phase::Write => fpgamap::glass::display::percent_of(self.text.row, self.text.rows),
             _ => 0,
         }
     }
 
-    /// The next sample of the exported channel: its byte of a FIFO word {CH2, CH1}; in SINGLE a
-    /// word holds two samples of the one channel, the low byte first.
-    #[inline(always)]
-    fn sample<B: fpgamap::Bus>(&mut self, bus: &mut B) -> i8 {
-        if let Some(second) = self.second.take() {
-            return second;
-        }
-        let [low, high] = bus.pop(fpgamap::regs::RECORD_FIFO).to_le_bytes().map(|b| b as i8);
-        if self.at.single {
-            self.second = Some(high);
-            return low;
-        }
-        [low, high][self.ch]
-    }
-
-    /// Row `self.row` of `code` into the carry buffer.
-    #[inline(always)]
-    fn format(&mut self, csv: &Csv, code: i8) {
-        self.carry.n = 0;
-        let _ = csv.row(&mut self.carry, self.row, code, self.dec); // fits ROW_MAX
-        self.carry_at = 0;
-        self.row += 1;
-    }
-
     /// The next file bytes into `out` (one cluster); returns the bytes written (< out.len() only at
-    /// the end).
+    /// the end). A row is the next sample of the exported channel: its byte of a FIFO word {CH2,
+    /// CH1}; in SINGLE a word holds two samples of the one channel, the low byte first.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fill<B: fpgamap::Bus>(&mut self, bus: &mut B, csv: &Csv, out: &mut [u8]) -> usize {
         if self.phase != Phase::Write || !self.claimed {
             return 0;
         }
-        let mut n = if self.bytes < self.header { csv.fill(self.bytes, out) } else { 0 };
-        loop {
-            let k = (self.carry.n - self.carry_at).min(out.len() - n);
-            out[n..n + k].copy_from_slice(&self.carry.b[self.carry_at..self.carry_at + k]);
-            (n, self.carry_at) = (n + k, self.carry_at + k);
-            if n == out.len() || self.row >= self.rows {
-                break;
+        let (single, ch, second) = (self.at.single, self.ch, &mut self.second);
+        let mut codes = core::iter::from_fn(|| {
+            if second.is_some() {
+                return second.take();
             }
-            let code = self.sample(bus);
-            self.format(csv, code);
-        }
-        self.bytes += n as u32;
-        n
+            let word = bus.pop(fpgamap::regs::RECORD_FIFO).to_le_bytes().map(|b| b as i8);
+            if single {
+                *second = Some(word[1]);
+                return Some(word[0]);
+            }
+            Some(word[ch])
+        });
+        self.text.fill(csv, &mut codes, out)
     }
 
     /// End of the export on every exit: CMD_RELEASE once (while claimed). Every take writes its own
@@ -590,9 +609,14 @@ mod tests {
         Partial::Cut { lo, hi, triggered: true }
     }
 
+    /// The start of the display-window file of `c`.
+    fn cursor(c: &Csv) -> RowCursor {
+        RowCursor::start(c, c.samples.len() as u32)
+    }
+
     fn text(c: &Csv) -> String {
         let mut b = std::vec![0u8; c.len() as usize];
-        assert_eq!(c.fill(0, &mut b), b.len());
+        assert_eq!(cursor(c).fill_samples(c, &mut b), b.len());
         String::from_utf8(b).unwrap()
     }
 
@@ -711,18 +735,39 @@ mod tests {
         let whole = text(&c).into_bytes();
         assert_eq!(whole.len() as u32, c.len());
         let mut joined = std::vec::Vec::new();
-        let mut off = 0u32;
+        let mut at = cursor(&c);
         loop {
             let mut cl = [0u8; 4096];
-            let n = c.fill(off, &mut cl);
+            let n = at.fill_samples(&c, &mut cl);
             joined.extend_from_slice(&cl[..n]);
-            off += 4096;
             if n < 4096 {
                 break;
             }
         }
         assert_eq!(joined, whole);
         assert!(c.len() < 4 * 4096, "1000 points fit 4 clusters: {}", c.len());
+    }
+
+    #[test]
+    fn every_split_of_header_and_rows_joins_to_the_formatted_text() {
+        let s: std::vec::Vec<i8> = (0..120).map(|i| (i * 37 % 256) as u8 as i8).collect();
+        let c = base(&s);
+        let mut want = String::new();
+        c.header(&mut want).unwrap();
+        for (i, &code) in s.iter().enumerate() {
+            c.row(&mut want, i as u32, code, c.decimals()).unwrap();
+        }
+        for size in [1, 2, 7, 13, 64, want.len() - 1, want.len(), want.len() + 1] {
+            let (mut at, mut joined) = (cursor(&c), std::vec::Vec::new());
+            while !at.done() {
+                let mut part = std::vec![0u8; size];
+                let n = at.fill_samples(&c, &mut part);
+                assert!(n == size || at.done(), "{size}: a short part ends the file");
+                joined.extend_from_slice(&part[..n]);
+            }
+            assert_eq!(String::from_utf8(joined).unwrap(), want, "parts of {size} bytes");
+            assert_eq!(at.fill_samples(&c, &mut [0; 8]), 0, "nothing after the end");
+        }
     }
 
     /// A running roll record exports its written rows only. The stale rows (an earlier fill, here
@@ -1442,12 +1487,12 @@ mod tests {
                     let pos_uv = pos_code * uv_per_code as i64;
                     let csv = Csv { uv_per_code, pos_uv, ..base(&[]) };
                     let mut x = RecordExport::new(&k32, false, 0);
-                    (x.rows, x.header, x.dec) = (rows, csv.len(), csv.decimals());
+                    x.text = RowCursor::start(&csv, rows);
                     // bytes of each row beside its value text are the same for every code: one row
                     // per code, then all indexes
                     let row_len = |i: u32, code: i8| {
                         let mut row = String::new();
-                        csv.row(&mut row, i, code, x.dec).unwrap();
+                        csv.row(&mut row, i, code, x.text.dec).unwrap();
                         assert!(row.len() <= ROW_MAX, "{row:?}");
                         row.len() as u32
                     };
