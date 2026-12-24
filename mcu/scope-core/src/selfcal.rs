@@ -398,6 +398,23 @@ pub enum Progress {
     Failed(Fail, u8),
 }
 
+/// A probe run's measured values (`SelfCal::probe_step`): the first and second position's mean (milli-codes of the half
+/// record), the gain word (1/16384 of the own half, `HalfMatch::ONE`) and the trim (codes), unlimited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HalfReading {
+    pub d0: i32,
+    pub d1: i32,
+    pub gain: i32,
+    pub trim: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    Again,
+    Done(HalfReading),
+    Failed(Fail),
+}
+
 /// One judged reading of a channel: its correction (DAC codes) and its error against the marker (milli-codes).
 /// (SelfCal lives in main's frame: its size and alignment move main's stack offsets and with them main's code size and
 /// the fast-flash margin of toolchain/flash/stack_frames.sh. i64 kept: i32 / NonZero variants cost 900..1200 B more.)
@@ -626,6 +643,17 @@ impl SelfCal {
     /// before the own gain): 1 / k = 2P / (2P - 2 (d1 - d0)), trim -b = d0 + d1. A wrong own gain word of 1 % changes the
     /// ratio's distance from 1 by 1 % of itself.
     fn half(&mut self, master: &Cal, c: usize, m: Option<Sample>) -> Result<Option<HalfMatch>, Fail> {
+        let Some(h) = self.half_measure(master, c, m)? else {
+            return Ok(None);
+        };
+        if (h.gain as i64 - HalfMatch::ONE as i64).abs() > HALF_GAIN_MAX || (h.trim as i64).abs() > HALF_TRIM_MAX {
+            return Err(Fail::Range);
+        }
+        Ok(Some(HalfMatch { gain: h.gain as i16, trim: h.trim as i16 }))
+    }
+
+    /// The measuring half of `half` without the limits: None after the first position, the reading after the second.
+    fn half_measure(&mut self, master: &Cal, c: usize, m: Option<Sample>) -> Result<Option<HalfReading>, Fail> {
         let s = m.ok_or(Fail::NoData)?;
         let g = master.gain[c][self.range as usize] as i64;
         if g == 0 {
@@ -650,10 +678,33 @@ impl SelfCal {
         }
         let gain = div_round(HalfMatch::ONE as i64 * swing, other);
         let trim = div_round(d0 + d1, 1000);
-        if (gain - HalfMatch::ONE as i64).abs() > HALF_GAIN_MAX || trim.abs() > HALF_TRIM_MAX {
-            return Err(Fail::Range);
+        let sat = |v: i64| v.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+        Ok(Some(HalfReading { d0: sat(d0), d1: sat(d1), gain: sat(gain), trim: sat(trim) }))
+    }
+
+    /// A probe run (console `SCAL HALF?`): the two halves steps of channel `ch` at `range` on the correction in force
+    /// `corr` (its halves replaced by `HalfMatch::PROBE`, as in the run). `probe_step` ends it after the second point.
+    pub fn probe(corr: &Correction, ch: u8, range: u8) -> SelfCal {
+        let mut p = SelfCal::new();
+        p.range = range;
+        p.point = POINTS + 2 * ch;
+        p.corr = *corr;
+        p.corr.halves = [HalfMatch::PROBE; 2];
+        p
+    }
+
+    /// One step of a probe run (nothing is traced or stored): Again after the first position, the measured values
+    /// after the second, or the failure. Out-of-limit gain and trim are returned as measured.
+    pub fn probe_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Probe {
+        let c = self.half_channel();
+        match self.half_measure(master, c, m[c]) {
+            Err(f) => Probe::Failed(f),
+            Ok(Some(h)) => Probe::Done(h),
+            Ok(None) => {
+                self.point += 1;
+                Probe::Again
+            }
         }
-        Ok(Some(HalfMatch { gain: gain as i16, trim: trim as i16 }))
     }
 
     /// Channel `c` is done at this point, its cell leaving the deviation `err_mc`.
@@ -1079,6 +1130,62 @@ mod tests {
         let s = Sample { mean_milli_code: 0, p2p: 140, top: 70, base: -70 };
         assert_eq!({ sc }.step(&master, [None, Some(s)]), Progress::Failed(Fail::Signal, 1));
         assert_eq!({ sc }.step(&master, [Some(s), None]), Progress::Failed(Fail::NoData, 1));
+    }
+
+    /// The probe run of channel `ch` at `range`: its setup is the halves step's at that range, its result the run's own
+    /// gain and trim (unlimited), the Correction it started with is neither changed nor part of the result.
+    fn probe_run(master: &Cal, corr: &Correction, ch: u8, range: u8, k: f64, b: f64, seed: &mut u64) -> (Probe, SelfCal) {
+        let mut sc = SelfCal::probe(corr, ch, range);
+        for n in 0..2 {
+            let s = sc.setup();
+            assert_eq!((s.trig_source, s.ch[ch as usize].range, s.ch[1 - ch as usize].on), (ch, range, false));
+            assert_eq!(s.ch[ch as usize].pos, if n == 0 { -HALF_POS } else { HALF_POS });
+            let mut m = [None; 2];
+            m[ch as usize] = Some(halves_record(&corrected(master, sc.current(), s.bw_limit), &s, k, b, seed).1);
+            match sc.probe_step(master, m) {
+                Probe::Again => assert_eq!(n, 0),
+                p => {
+                    assert_eq!(n, 1);
+                    return (p, sc);
+                }
+            }
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn probe_measures_one_channel_at_the_asked_range_and_changes_nothing() {
+        let master = unit_like_master();
+        let mut stored = ZERO;
+        stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
+        stored.bw_on = [[1; 16]; 2];
+        stored.mid = [[2; RANGES]; 2];
+        stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+        let Progress::Done(run) = halves_run(&master, 1.018, -1.7, &mut 7) else { panic!() };
+        let run_halves = run.halves;
+        for range in [4, 9, 10, 13] {
+            for ch in 0..2u8 {
+                let before = stored;
+                let (p, sc) = probe_run(&master, &stored, ch, range, 1.018, -1.7, &mut 7);
+                let Probe::Done(h) = p else { panic!("range {range} ch {ch}: {p:?}") };
+                // the full run's own result (same board, flat master gains: any range) for this channel
+                let want = run_halves[ch as usize];
+                assert!((h.gain - want.gain as i32).abs() <= 30 && (h.trim - want.trim as i32).abs() <= 1, "range {range} ch {ch}: {h:?} run {want:?}");
+                assert_eq!(stored, before);
+                let mut want = stored;
+                want.halves = [HalfMatch::PROBE; 2]; // only the halves are replaced, as in the run
+                assert_eq!(*sc.current(), want);
+            }
+        }
+        // out of the run's limits: printed as measured, not a failure (the run fails Range here)
+        let (p, _) = probe_run(&master, &ZERO, 0, 10, 0.85, 0.0, &mut 3);
+        let Probe::Done(h) = p else { panic!("{p:?}") };
+        assert!((h.gain - HalfMatch::ONE).abs() > HALF_GAIN_MAX as i32, "{h:?}");
+        // the faults of the run
+        let sc = SelfCal::probe(&ZERO, 1, 10);
+        let s = Sample { mean_milli_code: 0, p2p: 140, top: 70, base: -70 };
+        assert_eq!({ sc }.probe_step(&master, [None, Some(s)]), Probe::Failed(Fail::Signal));
+        assert_eq!({ sc }.probe_step(&master, [Some(s), None]), Probe::Failed(Fail::NoData));
     }
 
     /// `corrected` adds a channel's bw_on cell to both ends of each range only while that channel's 20 MHz
