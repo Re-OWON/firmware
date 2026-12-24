@@ -42,7 +42,7 @@ impl CounterHold {
     /// Each pass: a changed channel (re)starts its hold; a hold that is over ends.
     #[inline(never)]
     pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
-        let interleave = setup.acq().regs().interleave;
+        let interleave = setup.acq().derive().regs.interleave;
         for ch in 0..2 {
             let now =
                 Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch)), interleave));

@@ -105,8 +105,8 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
     // (boot, RELOAD) before the first start.
     let written = fe::front_end(cal, &setup.ch);
     write_fe(&written, bus, setup.bw_limit);
-    let acq = setup.acq();
-    acq.regs().write(bus);
+    let acq = setup.acq().derive();
+    acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
     setup.trig().regs().write(bus);
@@ -146,7 +146,7 @@ pub fn stop<B: Bus>(bus: &mut B, setup: &Setup) {
         bus.set(regs::RUN, 0);
         bus.strobe(regs::CMD_RUN_HOLD);
         bus.set(regs::STOP_REQ, 1);
-        if setup.acq().segments() > 1 {
+        if setup.acq().derive().segments() > 1 {
             let finished = segment_count(bus);
             bus.set(regs::SEG_SEL, newest_segment(u32::from(finished)));
         }
@@ -173,14 +173,14 @@ pub fn resume<B: Bus>(bus: &mut B) {
 /// Segmented: SEG_SEL back to the newest segment of the new sequence (a step or a STOP moved it), as `start`.
 pub fn resume_setup<B: Bus>(bus: &mut B, shown: &mut Setup) {
     resume_prepare(bus, shown);
-    resume_segments(bus, shown.acq().segments());
+    resume_segments(bus, shown.acq().derive().segments());
 }
 
 /// The setup part of `resume_setup`: the record shape of a held record shown with its own split, written (applied by the
 /// next CMD_ARM; nothing runs yet).
 pub fn resume_prepare<B: Bus>(bus: &mut B, shown: &mut Setup) {
     if shown.rec_split.take().is_some() {
-        shown.acq().regs().write(bus);
+        shown.acq().derive().regs.write(bus);
     }
 }
 
@@ -341,14 +341,14 @@ mod tests {
         let slot = Setup { sweep: Sweep::Normal, ..Setup::default() };
         let deep = Setup { depth: Depth::K32, ..slot };
         let roll = Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
-        assert!(!slot.acq().deep() && !slot.roll());
-        assert!(deep.acq().deep() && !deep.roll());
+        assert!(!slot.acq().derive().deep() && !slot.roll());
+        assert!(deep.acq().derive().deep() && !deep.roll());
         assert!(roll.roll());
         for (setup, abandons, held_first_read) in
             [(slot, true, true), (deep, false, true), (roll, false, true)]
         {
             let mut bus = RegFile::with(Recorder::new());
-            bus.deep = setup.acq().deep();
+            bus.deep = setup.acq().derive().deep();
             start(&mut bus, &cal, &setup);
             if setup == roll {
                 bus.filling = true; // the scan fill (no trigger)
@@ -554,7 +554,7 @@ mod tests {
                         s.ch[0].on = ch_on[0];
                         s.ch[1].on = ch_on[1];
                         let a = s.acq();
-                        let want = !a.deep() && !s.roll();
+                        let want = !a.derive().deep() && !s.roll();
                         assert_eq!(shot_stops(&s), want, "{s:?}");
                         let mut bus = RegFile::default();
                         if shot_stops(&s) {
@@ -565,7 +565,7 @@ mod tests {
                             want,
                             "{s:?}"
                         );
-                        deep_seen += u32::from(a.deep());
+                        deep_seen += u32::from(a.derive().deep());
                     }
                 }
             }
@@ -624,8 +624,8 @@ mod tests {
         let div = acq::tb_ns(14) as i64 * 1000;
         let user0 = Setup { tb: 14, h_pos_ps: 5 * div, sweep: Sweep::Normal, ..Setup::default() };
         let rec = user0.acq();
-        let r = rec.regs();
-        assert_eq!((rec.split, rec.trig_sample(), r.pre, r.post), (750, 2750, 2750, 1249));
+        let r = rec.derive().regs;
+        assert_eq!((rec.split, rec.derive().trig_sample, r.pre, r.post), (750, 2750, 2750, 1249));
         let mut bus = RegFile::default();
         start(&mut bus, &cal, &user0);
         let pre_row =
@@ -639,14 +639,14 @@ mod tests {
         assert_eq!(Window::pan_range_ps(&rec), (div, 5 * div));
         assert_eq!((shown.rec_split.get(), shown.h_pos_ps), (Some(750), div));
         assert_eq!(
-            shown.acq().trig_sample(),
-            rec.trig_sample(),
+            shown.acq().derive().trig_sample,
+            rec.derive().trig_sample,
             "the held record's trigger sample"
         );
         let w = display_window(&shown, &RecordView::STOPPED);
         assert!(w.first() >= 0 && w.first() + w.span() as i32 <= 4000, "{w:?}");
         assert_eq!(
-            rec.trig_sample() - w.first() - w.half_span() as i32,
+            rec.derive().trig_sample - w.first() - w.half_span() as i32,
             250,
             "trigger 1 div right of the centre"
         );
@@ -656,7 +656,7 @@ mod tests {
         resume_setup(&mut bus, &mut shown);
         assert_eq!(shown, user, "the shown setup = the user's (no held split)");
         assert_eq!(
-            (user.acq().split, user.acq().regs().pre, user.acq().regs().post),
+            (user.acq().split, user.acq().derive().regs.pre, user.acq().derive().regs.post),
             (0, 2000, 1999)
         );
         let at = |r: u8, v: u16| {
@@ -794,7 +794,7 @@ mod tests {
             assert!(!triggered.roll());
             // not roll: never a roll part; a complete record (all elements, the trigger element in
             // the middle) leaves nothing out
-            let a = triggered.acq().regs();
+            let a = triggered.acq().derive().regs;
             let elems = (a.samples / a.sample_dom()) as u16;
             let complete = crate::window::TakenRecord {
                 len: elems,
@@ -837,7 +837,7 @@ mod tests {
         roll: bool,
         filling: bool,
         trig_got: bool,
-        /// deep mode (one store, Acq::deep) and the done_any status bit
+        /// deep mode (one store, AcqDerived::deep) and the done_any status bit
         deep: bool,
         done_any: bool,
     }

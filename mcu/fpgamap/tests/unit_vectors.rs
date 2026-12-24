@@ -312,7 +312,8 @@ fn gen_unit_vectors() {
 /// device records of the generator loop (`gen_*.txt` R = the measure input of each held record, 4K, both lanes),
 /// judged against the generator truth with the rules of the generator loop script (F / D): period within 1
 /// sample of fs / f (>= 3 rising edges and fs / f >= 4 samples), frequency within the same step, duty (the generator
-/// runs 50 % on every shape) within 10 permille (fs / f >= 50 samples and both widths seen). fs = Acq::rate_milli_sps
+/// runs 50 % on every shape) within 10 permille (fs / f >= 50 samples and both widths seen). fs =
+/// AcqDerived::rate_milli_sps
 /// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D rows there either.
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
@@ -352,7 +353,7 @@ fn gen_measure_vs_truth() {
             let label = if tb == "2us" { "2.0us" } else { tb };
             let mut setup = fpgamap::start::Setup::default();
             setup.tb = fpgamap::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8;
-            let rate = setup.acq().rate_milli_sps();
+            let rate = setup.acq().derive().rate_milli_sps();
             let pops = pops_of(rest);
             let mut lv = Levels::default();
             pops.chunks(64).for_each(|c| lv.add(c));

@@ -329,6 +329,7 @@ mod fresh_view_tests {
             seg_choice: 0,
             lp: 0,
         }
+        .derive()
         .rate_milli_sps();
         let fft = fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() };
         let l = FftLabel::new(&fft, rate, 100, -64).unwrap();

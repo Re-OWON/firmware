@@ -53,7 +53,8 @@ pub struct Setup {
     pub xy: bool,
     /// Acquisition mode in effect: the menu value with XY and the FFT view off (apply_menu: Sample
     /// there); not in the settings record (it follows the saved menu value, as `xy`). One field for Peak and HiRes: the
-    /// Setup byte budget (const assert below). The FPGA PEAK row = Acq::peak_active, its hires_log2 = `AcqRegs::hires_log2`.
+    /// Setup byte budget (const assert below). The FPGA PEAK row = AcqDerived::peak_active, its
+    /// hires_log2 = `AcqRegs::hires_log2`.
     pub mode: AcqMode,
     /// Pre/post split (`Acq::split`) of the held record this setup shows: a record held by STOP or a
     /// finished Single keeps the split it was recorded with while h_pos pans it (`pan`); `resume_setup` (RUN) re-arms
@@ -183,7 +184,7 @@ impl SegLp {
     }
 
     /// The Segments choice: log2 of the segment count, 0 = off .. `SEG_CHOICE_MAX`
-    /// (`Acq::seg_choice`; the record's effective count is `Acq::segments`).
+    /// (`Acq::seg_choice`; the record's effective count is `AcqDerived::segments`).
     pub fn segments(self) -> u8 {
         self.0 & Self::SEG_FIELD
     }
@@ -309,12 +310,12 @@ pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
 
 /// Screenshot (Save -> Image): true = stop the running recorder for the read-back (fw acquire::shot_hold). A roll keeps
 /// running: the release would restart it and clear the roll; the fw holds the screen uploads while a shot runs, so the
-/// file still shows the key-press picture (roll review). A deep record (`Acq::deep`, one store) keeps running the
-/// same way: a stop request would cut the record in flight, so a
+/// file still shows the key-press picture (roll review). A deep record (`AcqDerived::deep`, one
+/// store) keeps running the same way: a stop request would cut the record in flight, so a
 /// screenshot never cuts a deep record.
 pub fn shot_stops(setup: &Setup) -> bool {
     let acq = setup.acq();
-    !setup.roll() && !acq.deep()
+    !setup.roll() && !acq.derive().deep()
 }
 
 /// The written part of a taken record (one classifier for the display, the SCPI screen read-out, the
@@ -418,11 +419,12 @@ pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usi
     }
 }
 
-/// The acquisition ends by itself: a Single record, or a segmented one (`Acq::segments` > 1: the recorder
+/// The acquisition ends by itself: a Single record, or a segmented one (`AcqDerived::segments` > 1:
+/// the recorder
 /// fills every segment, then holds, status [0] stopped = 1). Its finished state is the finished-Single hold
 /// (`fpgamap::start::held`; RUN/STOP re-arms), and the hold modes feed a record generation once (`hold::Feed::single`).
 pub fn stops_by_itself(setup: &Setup) -> bool {
-    setup.sweep == Sweep::Single || setup.acq().segments() > 1
+    setup.sweep == Sweep::Single || setup.acq().derive().segments() > 1
 }
 
 /// The hold modes feed one record generation once (`hold::Feed::single`): a Single record, and a held
@@ -436,13 +438,14 @@ pub fn fed_once(setup: &Setup, held: bool) -> bool {
 /// A held segmented record: its record generations are the stepped segments (playback), each shown alone
 /// (`hold::Feed::stepped`): Persist / Envelope restart on a segment change, also on a RUN/STOP-held sequence.
 pub fn stepped(setup: &Setup, held: bool) -> bool {
-    held && setup.acq().segments() > 1
+    held && setup.acq().derive().segments() > 1
 }
 
 /// The record in flight is abandoned at a stop: slot mode with a triggered (non-roll) run. A
 /// segmented record is a slot-mode record (never deep, never roll: `acq::seg_log2_of`): a stop abandons the
 /// segment in flight and the finished segments stay (0x1C seg_count). Deep mode
-/// has one store (`Acq::deep`): abandoning its record would leave nothing to show, so it keeps the STOP_REQ-first order
+/// has one store (`AcqDerived::deep`): abandoning its record would leave nothing to show, so it
+/// keeps the STOP_REQ-first order
 /// and the recorder ends the record at the stop request as far as written; a roll keeps its frozen
 /// scan record (abandoning it would leave nothing to show either).
 pub fn stop_abandons(setup: &Setup) -> bool {
@@ -576,7 +579,7 @@ mod tests {
                                 ..base
                             };
                             let a = s.acq();
-                            let r = a.regs();
+                            let r = a.derive().regs;
                             let fmt = if r.mode.is_peak() {
                                 2
                             } else if r.interleave {
@@ -591,7 +594,7 @@ mod tests {
                                 "{depth:?} fmt {fmt} ch {ch:?} tb {tb} choice {choice}"
                             );
                             assert_eq!(
-                                (a.segments(), r.segments()),
+                                (a.derive().segments(), r.segments()),
                                 (1 << want, 1 << want),
                                 "{depth:?}"
                             );
@@ -623,9 +626,9 @@ mod tests {
                                 "{depth:?}: record fits its segment"
                             );
                             let dom = r.sample_dom();
-                            let (lo, hi) = a.split_bounds();
+                            let (lo, hi) = a.derive().split_bounds;
                             for split in [lo, 0, hi] {
-                                let e = acq::Acq { split, ..a }.regs();
+                                let e = acq::Acq { split, ..a }.derive().regs;
                                 assert!(
                                     u32::from(e.pre) + u32::from(e.post) < e.ring_elems()
                                         && dom * u32::from(e.pre) <= e.samples,
@@ -649,12 +652,14 @@ mod tests {
             seg_lp: SegLp::of_segments(4),
             ..Setup::default()
         };
+        let rolled = roll.acq().derive();
         assert_eq!(
-            (roll.acq().segments(), roll.acq().regs().seg_log2, stops_by_itself(&roll)),
+            (rolled.segments(), rolled.regs.seg_log2, stops_by_itself(&roll)),
             (1, 0, false)
         );
         let deep = Setup { depth: Depth::K32, seg_lp: SegLp::of_segments(4), ..Setup::default() };
-        assert!(deep.acq().deep() && deep.acq().segments() == 1 && !stops_by_itself(&deep));
+        let d = deep.acq().derive();
+        assert!(d.deep() && d.segments() == 1 && !stops_by_itself(&deep));
     }
 
     /// Stepping the segments of a held sequence with Persist on shows segment k alone,
@@ -667,7 +672,7 @@ mod tests {
         use crate::hold::{Feed, Hold, HoldMode, setup_key};
         use crate::spans::{EMPTY, SPAN_COLS, Span};
         let s = Setup { sweep: Sweep::Normal, seg_lp: SegLp::of_segments(3), ..Setup::default() };
-        assert_eq!(s.acq().segments(), 8);
+        assert_eq!(s.acq().derive().segments(), 8);
         let mut h = Hold::new();
         h.set_mode(HoldMode::Persist);
         let mut feed_row = |y: i8, gen: u32, stopped: bool, held: bool, ms: u32| {
@@ -743,9 +748,9 @@ mod tests {
     #[test]
     fn k4_dual_split_bounds() {
         let a = Setup { tb: 14, ..Setup::default() }.acq();
-        assert_eq!(a.split_bounds(), (-2000, 1993));
+        assert_eq!(a.derive().split_bounds, (-2000, 1993));
         for (split, post) in [(-2000, 3999), (0, 1999), (1993, 6)] {
-            let r = acq::Acq { split, ..a }.regs();
+            let r = acq::Acq { split, ..a }.derive().regs;
             assert_eq!((r.post, r.pre + r.post + 1), (post, 4000), "split {split}");
         }
         let div = acq::tb_ns(14) as i64 * 1000;
@@ -787,6 +792,6 @@ mod tests {
         assert_eq!((s.seg_lp.segments(), s.seg_lp.lp()), (SEG_CHOICE_MAX, ACQ_LP_MAX));
         let mut s = Setup::default();
         s.seg_lp.set_lp(2);
-        assert_eq!((s.acq().lp, s.acq().regs().lp, s.acq().segments()), (2, 2, 1));
+        assert_eq!((s.acq().lp, s.acq().derive().regs.lp, s.acq().derive().segments()), (2, 2, 1));
     }
 }

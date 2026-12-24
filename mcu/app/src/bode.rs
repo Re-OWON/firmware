@@ -91,7 +91,7 @@ impl App {
             Some(Value::MilliDb(m)) => Some(m as i32),
             _ => None,
         };
-        match self.bode.measured(steps, setup.acq().rate_milli_sps(), gain) {
+        match self.bode.measured(steps, setup.acq().derive().rate_milli_sps(), gain) {
             Step::Wait => None,
             Step::Point { point, next } => {
                 match next {
@@ -148,7 +148,7 @@ mod tests {
 
     /// A measure update whose two-channel bin sits at `f_uhz` (CH2 half the amplitude of CH1, in phase).
     fn bins(setup: &fpgamap::start::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
-        let step = NonZeroU32::new(step_of(f_uhz, setup.acq().rate_milli_sps())).unwrap();
+        let step = NonZeroU32::new(step_of(f_uhz, setup.acq().derive().rate_milli_sps())).unwrap();
         let levels = LevelResult {
             n: 1000,
             min: -10,

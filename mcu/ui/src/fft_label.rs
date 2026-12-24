@@ -157,7 +157,8 @@ fn lane_peak(f: &Fft, rate_milli_sps: u64, bin: u16, code: i16) -> Option<(u64, 
 }
 
 impl FftLabel {
-    /// None with the FFT off. `rate_milli_sps` = acq::Acq::rate_milli_sps, `peak_bin` / `peak_code` = shown_peak (dBFS).
+    /// None with the FFT off. `rate_milli_sps` = acq::AcqDerived::rate_milli_sps, `peak_bin` /
+    /// `peak_code` = shown_peak (dBFS).
     pub fn new(f: &Fft, rate_milli_sps: u64, peak_bin: u16, peak_code: i16) -> Option<FftLabel> {
         if !f.on {
             return None;
@@ -529,6 +530,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
+        .derive()
         .rate_milli_sps();
         let f = Fft { on: true, zoom, size: fft::Size::K8, ..Fft::default() };
         FftLabel::new(&f, rate, peak_bin, peak_code).unwrap()
@@ -547,6 +549,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         }
+        .derive()
         .rate_milli_sps();
         let f = Fft { on: true, source: fft::Source::Both { next_ch2: false }, ..Fft::default() };
         let base = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap();
@@ -680,6 +683,7 @@ mod tests {
                                 seg_choice: 0,
                                 lp: 0,
                             }
+                            .derive()
                             .rate_milli_sps();
                             let f = Fft {
                                 on: true,

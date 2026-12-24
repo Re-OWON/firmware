@@ -375,7 +375,7 @@ fn counter_reads_trigger_source_every_500_ms_while_on() {
 fn lanes(s: &Setup, ch2: bool) -> bool {
     let mut s = *s;
     s.ch[1].on = ch2;
-    s.acq().regs().interleave
+    s.acq().derive().regs.interleave
 }
 
 /// After a V/div, offset, coupling, invert, on/off, bandwidth limit or probe change the source channel has no counter

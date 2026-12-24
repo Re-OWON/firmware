@@ -52,16 +52,16 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let zip = Setup { tb: 20, ..base };
     let deep = Setup { depth: Depth::S16K, ..base };
     let hpos = Setup { h_pos_ps: i64::MAX / 4, ..base };
-    // peak: the fw's own PEAK start (Setup peak, Acq::peak_active at 500 us/div 4K), no re-written
-    // acq group
+    // peak: the fw's own PEAK start (Setup peak, AcqDerived::peak_active at 500 us/div 4K), no
+    // re-written acq group
     let peak = Setup { mode: crate::start::AcqMode::Peak, ..base };
-    assert!(peak.acq().peak_active());
+    assert!(peak.acq().derive().peak_active());
     let rec_w = crate::take::record_window(1000);
     let rec_full = crate::take::record_window(4000);
     // system row (register 0x10): APPLY writes (acq group, sample reload x 2) without
     // an ARM: the running records keep the old settings (take 2 = old rate); the next CMD_ARM
     // applies them (take 3 = new rate).
-    let b_regs = base.acq().regs();
+    let b_regs = base.acq().derive().regs;
     let mut k2_w = Rec::default();
     crate::acq::AcqRegs { sample_div: b_regs.sample_div.max(1) * 2, ..b_regs }.write(&mut k2_w);
     let mut k2 = ops(&base, &[rec_w]);
@@ -151,7 +151,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let falling_ch1 =
         Setup { ch: [base.ch[0], crate::fe::Channel { on: false, ..base.ch[1] }], ..falling };
     // samples per ramp period: 2^19 core clocks at 125 MHz x the sample rate
-    let ramp_period = |a: &Acq| (1u64 << 19) as f64 * a.rate_milli_sps() as f64 / 125e9;
+    let ramp_period = |a: &Acq| (1u64 << 19) as f64 * a.derive().rate_milli_sps() as f64 / 125e9;
     let kind = |m: Mode| match m {
         Mode::Pass => "pass",
         Mode::Zip(_) => "zip",
@@ -186,7 +186,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                     // the h_range end whose record has the smallest / largest POST (the other end =
                     // the opposite)
                     let (lo, hi) = Window::h_range_ps(&s.acq());
-                    let post = |h: i64| Setup { h_pos_ps: h, ..s }.acq().regs().post;
+                    let post = |h: i64| Setup { h_pos_ps: h, ..s }.acq().derive().regs.post;
                     let (at_min, at_max) = if post(lo) < post(hi) { (lo, hi) } else { (hi, lo) };
                     s.h_pos_ps = if hp == Hp::PostMin { at_min } else { at_max };
                 }
@@ -197,11 +197,11 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             let a = s.acq();
             let w = Window::at(&a, s.h_pos_ps);
             let shift = f64::from(Window::of(&a).first() - w.first());
+            let sps = a.derive().rate_milli_sps() as f64;
             Fmt::of(&a) == fmt
                 && kind(w.mode) == mode
                 && ramp_period(&a) > 2.0 * f64::from(w.span().max(1000))
-                && (!hpos
-                    || (shift - s.h_pos_ps as f64 * a.rate_milli_sps() as f64 / 1e15).abs() <= 1.0)
+                && (!hpos || (shift - s.h_pos_ps as f64 * sps / 1e15).abs() <= 1.0)
         };
         let s = match fixed {
             Some(tb) => {
@@ -225,7 +225,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                 && w == crate::start::display_window(&s, &crate::acquire::RecordView::RUNNING),
             "{name}: the fw display window"
         );
-        let t = a.trig_sample();
+        let t = a.derive().trig_sample;
         let ratio = w.interp_source().map_or(w.ratios().0, |(_, i)| i);
         let depth = a.depth.samples() as i32;
         // the PASS take inside the record (the trigger at its edge)
@@ -237,7 +237,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             s.tb
         )];
         if matches!(hp, Hp::PostMin | Hp::PostMax) {
-            let r = a.regs();
+            let r = a.derive().regs;
             assert!(
                 Fmt::of(&a) == Fmt::Dual
                     && ratio == 10
@@ -289,11 +289,11 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             .map(|tb| Setup { tb, ..k4(falling_ch1) })
             .find(|s| {
                 let a = s.acq();
-                Fmt::of(&a) == Fmt::Single && a.rate_milli_sps() == 250_000_000_000
+                Fmt::of(&a) == Fmt::Single && a.derive().rate_milli_sps() == 250_000_000_000
             })
             .expect("a SINGLE 250 MSa/s K4 time base");
         let a = s.acq();
-        let t = a.trig_sample();
+        let t = a.derive().trig_sample;
         let start1 = t - 500;
         assert!(
             start1 >= 0 && start1 + 1000 <= a.depth.samples() as i32,
@@ -331,7 +331,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let tb: u8 = v[0].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
         let s = Setup { tb, ..s };
         let a = s.acq();
-        let segments = a.segments();
+        let segments = a.derive().segments();
         assert_eq!(segments, 1 << choice, "{name}: segments of choice {choice}");
         assert!(
             sels.iter().all(|&k| u32::from(k) < segments) && u32::from(sels[0]) == segments - 1,
@@ -347,7 +347,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             has(&v[..], format!("W {:02x} {:04x}", crate::regs::addr::SEG_SEL, segments - 1)),
             "{name}: SEG_SEL newest"
         );
-        let t = a.trig_sample();
+        let t = a.derive().trig_sample;
         let per_seg = (f64::from(a.depth.samples() + 64) / ramp_period(&a)).ceil() + 1.0;
         let wait_us = (f64::from(segments) * per_seg * RAMP_PERIOD_US).ceil() as u64;
         let sel_list: Vec<String> = sels.iter().map(|k| k.to_string()).collect();
@@ -439,10 +439,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let s = Setup { sweep: Sweep::Normal, depth: Depth::K4, seg_lp, ..s };
         let a = s.acq();
         let r = s.trig().regs();
-        let ar = a.regs();
+        let ar = a.derive().regs;
         let single = ar.interleave;
         assert_eq!(single, binv, "{name}: binv = the SINGLE runt list");
-        let segments = a.segments();
+        let segments = a.derive().segments();
         assert_eq!(segments, 4, "{name}");
         let period = 256u32 << sh; // ramp period in clocks
         let (w0, w1) = tq_window(&r, sh, binv)
@@ -488,7 +488,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         // spc = samples per clock (DUAL: one per reload interval; SINGLE: two)
         let spc = f64::from(1 + u32::from(single)) / f64::from(ar.v3_sample_reload() + 1);
         let depth = a.depth.samples() as i32;
-        let t = a.trig_sample();
+        let t = a.derive().trig_sample;
         assert!(
             (f64::from(w1) * spc) as i32 + 8 < t,
             "{name}: the wrap before the trigger lies in the record"
@@ -690,7 +690,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // 0x5C) inside the claim, then the pops ('P'). Then start::resume and the next (complete)
     // record the same way: PRE + 1 + POST elements.
     let cut = Setup { depth: Depth::K32, tb: 18, ..base };
-    assert!(cut.acq().deep() && !cut.roll(), "a non-roll deep record");
+    assert!(cut.acq().derive().deep() && !cut.roll(), "a non-roll deep record");
     let held = crate::acquire::RecordView { stopped: true, gen: 0, gain: [1024; 2] };
     let mut ts = ops(&cut, &[]);
     ts.push("D 53000".into());
@@ -903,12 +903,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         (0..TIMEBASES as u8)
             .filter(|&tb| {
                 let a = ser_setup(tb).acq();
-                let spc = a.rate_milli_sps() as f64 / 125e9;
+                let spc = a.derive().rate_milli_sps() as f64 / 125e9;
                 Fmt::of(&a) == Fmt::Dual
                     && spc * f64::from(t_bit) >= 4.0
-                    && f64::from(a.trig_sample()) > 1.1 * (bits as f64 * f64::from(t_bit)) * spc
+                    && f64::from(a.derive().trig_sample)
+                        > 1.1 * (bits as f64 * f64::from(t_bit)) * spc
             })
-            .min_by_key(|&tb| std::cmp::Reverse(ser_setup(tb).acq().rate_milli_sps()))
+            .min_by_key(|&tb| std::cmp::Reverse(ser_setup(tb).acq().derive().rate_milli_sps()))
             .expect("a SER time base")
     };
     let ser = |name: &'static str,
@@ -971,14 +972,15 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         v.extend(ser_upload(&cells));
         v.extend(w.iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
         v.extend(rows(&s, &whole));
-        let us = |samples: f64| (samples * 1e9 / a.rate_milli_sps() as f64).ceil() as u64 + 1;
+        let d = a.derive();
+        let us = |samples: f64| (samples * 1e9 / d.rate_milli_sps() as f64).ceil() as u64 + 1;
         if hit {
             v.push(format!("T {}", words(&s, &whole)));
         } else {
             // pre-trigger fill + 3 table cycles; then the force and the post-trigger fill
             v.push(format!(
                 "D {}",
-                us(f64::from(a.trig_sample()))
+                us(f64::from(d.trig_sample))
                     + (3 * bits as u64 * u64::from(t_bit) * 8).div_ceil(1000)
             ));
             v.extend(calls(&mut |b| {
@@ -987,9 +989,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                 crate::start::force(b);
             }));
             // the record ends depth - trig_sample samples after its trigger; margin 64 samples
-            // (scales with the time
-            // base) for the elements still on their way to the store
-            v.push(format!("D {}", us(f64::from(a.depth.samples() as i32 - a.trig_sample() + 64))));
+            // (scales with the time base) for the elements still on their way to the store
+            v.push(format!("D {}", us(f64::from(a.depth.samples() as i32 - d.trig_sample + 64))));
             v.extend(calls(&mut |b| {
                 crate::window::ready(b);
             }));
@@ -1020,7 +1021,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // Low-pass k 4: reload 0, falling edge = the smeared wrap: trigger and record both see the
     // filtered samples.
     let acq_list = |s: Setup, want: &str| -> Vec<String> {
-        let t = s.acq().trig_sample();
+        let t = s.acq().derive().trig_sample;
         let pass = Window { mode: Mode::Pass, win_start: t - 500, win_len: 1000 };
         let v = ops(&s, &[pass, pass]);
         assert!(
@@ -1034,7 +1035,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         (0..TIMEBASES as u8)
             .map(|tb| Setup { tb, ..s })
             .find(|s| {
-                Fmt::of(&s.acq()) == Fmt::Dual && !s.roll() && fits(s.acq().regs().sample_div)
+                let a = s.acq();
+                Fmt::of(&a) == Fmt::Dual && !s.roll() && fits(a.derive().regs.sample_div)
             })
             .expect("a DUAL time base")
     };
@@ -1042,7 +1044,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         Setup { mode: crate::start::AcqMode::HiRes, sweep: Sweep::Normal, ..k4(base) },
         &|i| i % 2 == 1 && (16..256).contains(&i),
     );
-    let k_hires = hires.acq().regs().sample_div.ilog2();
+    let k_hires = hires.acq().derive().regs.sample_div.ilog2();
     let acq_hires = acq_list(hires, &format!("W 23 {:04x}", k_hires << 1));
     let mut lp = k4(falling);
     lp.seg_lp.set_lp(4);
@@ -1100,12 +1102,12 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             .map(set)
             .filter(|s| {
                 let a = s.acq();
-                let spc = a.rate_milli_sps() as f64 / 125e9;
+                let spc = a.derive().rate_milli_sps() as f64 / 125e9;
                 Fmt::of(&a) == Fmt::Dual
                     && spc * f64::from(cell) >= 4.0
-                    && f64::from(a.trig_sample()) > 1.1 * f64::from(n as u32 * cell) * spc
+                    && f64::from(a.derive().trig_sample) > 1.1 * f64::from(n as u32 * cell) * spc
             })
-            .max_by_key(|s| s.acq().rate_milli_sps())
+            .max_by_key(|s| s.acq().derive().rate_milli_sps())
             .unwrap_or_else(|| panic!("{name}: no time base"));
         let mut st = Rec::default();
         start(&mut st, &cal, &s);

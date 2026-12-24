@@ -165,7 +165,7 @@ pub(super) static HORIZONTAL: [Node<Instrument>; 5] = [
 const SEGMENTS: &[&str] = &["OFF", "2", "4", "8", "16"];
 
 /// `:ACQuire:SEGMents` = the user's choice (runtime only, not in the saved settings); the record's count follows the
-/// rule (`Acq::segments`: the depth and format cap it, deep and roll records ignore it).
+/// rule (`AcqDerived::segments`: the depth and format cap it, deep and roll records ignore it).
 fn seg_choice_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     out.write_str(SEGMENTS[(i.user().seg_lp.segments() as usize).min(SEGMENTS.len() - 1)])?;
@@ -625,7 +625,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
         Suspended::Continue(Need::Room { row }) => Some(usize::from(row)),
         _ => None,
     };
-    let trig = i.app().acq_setup().map_or(0, |s| s.acq().trig_sample());
+    let trig = i.app().acq_setup().map_or(0, |s| s.acq().derive().trig_sample);
     let format = fpgamap::decode_menu::format(i.app().settings.decode());
     let first = next.unwrap_or(0);
     for (k, e) in p.entries.iter().enumerate().skip(first) {

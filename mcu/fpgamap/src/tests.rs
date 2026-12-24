@@ -235,7 +235,7 @@ fn calibrate_traced<B: Bus>(
 /// record the opposite. No other byte of the ring is written (`Record::FILL`, above 0): a window
 /// that begins before the record shows a rising edge there.
 fn step_record(acq: &acq::Acq) -> Record {
-    let regs = acq.regs();
+    let regs = acq.derive().regs;
     let fmt = if regs.single() { Fmt::Single } else { Fmt::Dual };
     let trigger = regs.pre as usize * fmt.per_elem();
     let samples = (regs.pre as usize + 1 + regs.post as usize) * fmt.per_elem();

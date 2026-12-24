@@ -2,7 +2,8 @@
 //! FPGA's frequency counter, which counts independently of the timebase.
 //!
 //! Times of the record are in 1/256 of a step, one step = one sample of the channel, so the step
-//! period is 1 / `Acq::rate_milli_sps`. Amplitudes are ADC codes (1 code = 1 screen pixel) relative
+//! period is 1 / `AcqDerived::rate_milli_sps`. Amplitudes are ADC codes (1 code = 1 screen pixel)
+//! relative
 //! to the screen centre; level values count from the channel's GND marker (`Setup::ch[c].pos`).
 //! The arithmetic is integer with rounding.
 use crate::channel::ChannelId;
@@ -37,7 +38,8 @@ pub fn counter_milli_hz(s: &StatsRaw) -> Option<u64> {
 
 /// A take time in 1/256 measure steps -> ps at `rate_milli_sps`; None for a negative time, no rate or past u64.
 /// u64 only (no u128 division in the hot flash): the step is a whole number of ps at every rate (8000 x div / samples
-/// per clock, acq::Acq::rate_milli_sps), and an 8191-step time at the slowest step (4e12 ps) x 256 still fits.
+/// per clock, acq::AcqDerived::rate_milli_sps), and an 8191-step time at the slowest step (4e12 ps)
+/// x 256 still fits.
 pub fn sub_steps_ps(sub: i64, rate_milli_sps: u64) -> Option<u64> {
     if sub < 0 || rate_milli_sps == 0 {
         return None;
@@ -119,7 +121,7 @@ impl Update {
     // Cold (once per measure tick and reader): own section, out of the fast-flash hot patterns (see fw/memory.x).
     #[inline(never)]
     pub fn mean_gnd_milli_code(&self, setup: &crate::start::Setup, ch: ChannelId) -> i32 {
-        self.mean_milli_code_at(setup.acq().rate_milli_sps(), setup.ch[ch.index()].pos)
+        self.mean_milli_code_at(setup.acq().derive().rate_milli_sps(), setup.ch[ch.index()].pos)
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
@@ -244,7 +246,7 @@ pub enum Value {
 pub fn value(u: &Update, setup: &crate::start::Setup, ch: ChannelId, k: Kind) -> Option<Value> {
     let c = ch.index();
     let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[c].range));
-    value_scaled(u, setup.acq().rate_milli_sps(), setup.ch[c].pos, Some(vdiv), k)
+    value_scaled(u, setup.acq().derive().rate_milli_sps(), setup.ch[c].pos, Some(vdiv), k)
 }
 
 /// The value of measurement `k` of the Math stream (take::MATH_LANE): ground 0, 1 div = `unit`. Add / Sub: uV
@@ -260,7 +262,7 @@ pub fn math_value(
         crate::chan_math::Unit::Uv(v) => Some(v),
         crate::chan_math::Unit::Uv2(_) => None,
     };
-    value_scaled(u, setup.acq().rate_milli_sps(), 0, vdiv, k)
+    value_scaled(u, setup.acq().derive().rate_milli_sps(), 0, vdiv, k)
 }
 
 /// The Measure Source: an input channel or the Math stream.
@@ -356,7 +358,8 @@ pub fn pair_value(
         Kind::Phase => Some(Value::MilliDeg(i64::from(crate::tone::phase_mdeg(a, b)?))),
         Kind::Delay => {
             // the tone back from the bin's phase step: f = step rate / 2^32 (uHz)
-            let (step, rate_uhz) = (u64::from(a?.step.get()), setup.acq().rate_milli_sps() * 1000);
+            let (step, rate_uhz) =
+                (u64::from(a?.step.get()), setup.acq().derive().rate_milli_sps() * 1000);
             let f_uhz = ((step * (rate_uhz >> 20)) >> 12) + ((step * (rate_uhz & 0xF_FFFF)) >> 32);
             Some(Value::SignedPs(crate::tone::delay_ps(a, b, f_uhz)?))
         }
@@ -378,7 +381,7 @@ pub fn report<W: core::fmt::Write>(
     setup: &crate::start::Setup,
     probe: Probe,
 ) -> core::fmt::Result {
-    let rate = setup.acq().rate_milli_sps();
+    let rate = setup.acq().derive().rate_milli_sps();
     let vdiv =
         u64::from(crate::fe::vdiv_uv(setup.ch[ch.index()].range)) * u64::from(probe.factor());
     let opt = |w: &mut W, key: &str, v: Option<u64>| match v {
@@ -599,7 +602,7 @@ mod tests {
                 let mut s = crate::start::Setup { tb, depth, ..Default::default() };
                 s.ch[0].on = on[0];
                 s.ch[1].on = on[1];
-                let r = s.acq().rate_milli_sps();
+                let r = s.acq().derive().rate_milli_sps();
                 assert_eq!(PS_MILLI_SPS % r, 0, "tb {tb} rate {r}");
             }
         }
@@ -770,7 +773,7 @@ mod tests {
         // +27 / -26, 4 periods of 100 steps, high 40 / low 60 steps, edges 2 steps each.
         let mut s = crate::start::Setup::default();
         s.ch[1].pos = -25;
-        let rate = s.acq().rate_milli_sps();
+        let rate = s.acq().derive().rate_milli_sps();
         let step_ps = 1_000_000_000_000_000 / rate;
         let n = 400u32;
         let sum = 160 * 25 - 240 * 25; // mean -5 codes
@@ -839,7 +842,7 @@ mod tests {
         use crate::chan_math::Unit;
         let mut s = crate::start::Setup::default();
         s.ch[0].pos = -25; // not used by the Math stream
-        let rate = s.acq().rate_milli_sps();
+        let rate = s.acq().derive().rate_milli_sps();
         let step_ps = 1_000_000_000_000_000 / rate;
         let n = 400u32;
         // the square of values_per_kind (top +25, base -25, extremes +27 / -26, mean -5 codes), ground 0 for Math
@@ -939,7 +942,7 @@ mod tests {
         let mut s = crate::start::Setup { tb: 15, ..Default::default() };
         s.ch[0].range = 8;
         s.ch[0].pos = -2;
-        assert_eq!(s.acq().rate_milli_sps(), 500_000_000, "500 kSa/s");
+        assert_eq!(s.acq().derive().rate_milli_sps(), 500_000_000, "500 kSa/s");
         assert_eq!(crate::fe::VDIV_UV[8], 200_000);
         let mean_uv = |u: &Update| {
             milli_code_to_uv(i64::from(u.mean_gnd_milli_code(&s, ChannelId::Ch1)), 200_000)
@@ -949,7 +952,7 @@ mod tests {
         let raw = phase_locked_square(13, 12, None);
         assert_eq!(raw.levels.mean_milli(0), 4280);
         assert_eq!(raw.duty_permille(), Some(520));
-        assert_eq!(raw.period_ps(s.acq().rate_milli_sps()), Some(50_000_000));
+        assert_eq!(raw.period_ps(s.acq().derive().rate_milli_sps()), Some(50_000_000));
         assert_eq!(raw.levels.pkpk(), 239);
         assert_eq!(raw.mean_gnd_milli_code(&s, ChannelId::Ch1), 6280);
         assert_eq!(mean_uv(&raw), 50_240);
@@ -990,7 +993,7 @@ mod tests {
             ..k20.timing.unwrap()
         };
         let slow = Update { timing: Some(slow_t), ..k20 };
-        assert_eq!(slow.period_ps(s.acq().rate_milli_sps()), Some(1_000_000_000_000));
+        assert_eq!(slow.period_ps(s.acq().derive().rate_milli_sps()), Some(1_000_000_000_000));
         assert_eq!(run_mean_margin_milli(239, 1_000_000_000_000), 1_780_689);
         assert_eq!(slow.mean_gnd_milli_code(&s, ChannelId::Ch1), 6280);
         assert_eq!(run_mean_margin_milli(255, u64::MAX), 1 << 28, "capped, no overflow");
@@ -1149,7 +1152,7 @@ mod tests {
         let mut setup = crate::start::Setup::default();
         setup.ch[0].on = true;
         setup.ch[1].on = true;
-        let step = crate::bode::step_of(1_000_000_000, setup.acq().rate_milli_sps());
+        let step = crate::bode::step_of(1_000_000_000, setup.acq().derive().rate_milli_sps());
         let step = core::num::NonZeroU32::new(step).unwrap();
         let upd = |re, im| {
             let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
@@ -1191,7 +1194,9 @@ mod tests {
         setup.ch[0].on = true;
         setup.ch[1].on = true;
         let tb = (0..crate::acq::TIMEBASES as u8)
-            .find(|&tb| crate::start::Setup { tb, ..setup }.acq().rate_milli_sps() == 250_000)
+            .find(|&tb| {
+                crate::start::Setup { tb, ..setup }.acq().derive().rate_milli_sps() == 250_000
+            })
             .expect("a timebase of 250 Sa/s");
         setup.tb = tb;
         let step = core::num::NonZeroU32::new(crate::bode::step_of(10_000_000, 250_000)).unwrap();

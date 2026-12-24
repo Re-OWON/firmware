@@ -191,7 +191,7 @@ impl CsvIo {
         let probe = wanted.probe.factor();
         let vdiv = u64::from(fpgamap::fe::vdiv_uv(setup.ch[ch].range)) * u64::from(probe);
         let px = fpgamap::fe::PX_PER_DIV as u64;
-        let rate = acq.rate_milli_sps();
+        let rate = acq.derive().rate_milli_sps();
         let meas = wanted.meas.as_ref();
         self.csv = Csv {
             ch,
@@ -374,7 +374,8 @@ impl CsvIo {
         else {
             return None;
         };
-        let (head, tail) = if roll || acq.deep() { rows.mask(&acq, &window, part) } else { (0, 0) };
+        let (head, tail) =
+            if roll || acq.derive().deep() { rows.mask(&acq, &window, part) } else { (0, 0) };
         let single = taken.at.single;
         let ch = self.csv.ch;
         let s = taken.claim.codes();

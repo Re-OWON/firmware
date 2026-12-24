@@ -1804,6 +1804,7 @@ fn dirty_fft_peak_table_change_marks_every_band() {
         o.fx.screen(Page::Scope, &o.menu.menu, &o.menu.user, Overlay::None)
             .shown
             .acq()
+            .derive()
             .rate_milli_sps();
     let table = |line: usize| {
         let mut cols = [0i16; fpgamap::fft_mcu::COLUMNS];

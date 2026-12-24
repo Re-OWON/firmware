@@ -34,7 +34,7 @@ pub enum Mode {
 
 /// Record format of a take (fpga iface FMT_*): SINGLE = one channel interleaved (2 samples per element, the window
 /// counts samples); PEAK = one (min, max) pair per channel and element (sample domain as SINGLE: the window counts
-/// samples, a pair = 2 of them; ZIP windows only, Acq::peak_active).
+/// samples, a pair = 2 of them; ZIP windows only, AcqDerived::peak_active).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fmt {
     Dual,
@@ -43,9 +43,9 @@ pub enum Fmt {
 }
 
 impl Fmt {
-    /// Format of the records `acq` produces (PEAK where Acq::peak_active).
+    /// Format of the records `acq` produces (PEAK where AcqDerived::peak_active).
     pub fn of(acq: &Acq) -> Fmt {
-        let r = acq.regs();
+        let r = acq.derive().regs;
         if r.mode.is_peak() {
             Fmt::Peak
         } else if r.interleave {
@@ -75,7 +75,7 @@ struct Centred {
     derived: AcqDerived,
     /// (lo, hi) of `Window::shift_range`
     shift: (i32, i32),
-    /// (min, max) of `Acq::split_bounds`
+    /// (min, max) of `AcqDerived::split_bounds`
     split: (i32, i32),
 }
 
@@ -88,13 +88,16 @@ impl Centred {
     }
 }
 
-/// Samples on the screen (`DIVS` divisions) x PS, exact, at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`).
+/// Samples on the screen (`DIVS` divisions) x PS, exact, at the rate `rate_milli_sps` (=
+/// `AcqDerived::rate_milli_sps`).
 fn screen_samples_x_ps(acq: &Acq, rate_milli_sps: u64) -> u128 {
     u128::from(DIVS) * u128::from(rate_milli_sps) * u128::from(tb_ns(acq.tb_index()))
 }
 
-/// The screen holds at least 2 samples per column at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`, derived once by
-/// the caller): the window is ZIP (`Window::of`), the PEAK record needs no ring wrap (`Acq::peak_active`).
+/// The screen holds at least 2 samples per column at the rate `rate_milli_sps` (=
+/// `AcqDerived::rate_milli_sps`, derived once by
+/// the caller): the window is ZIP (`Window::of`), the PEAK record needs no ring wrap
+/// (`AcqDerived::peak_active`).
 pub(crate) fn zip_fits_rate(acq: &Acq, rate_milli_sps: u64) -> bool {
     screen_samples_x_ps(acq, rate_milli_sps) >= 2 * u128::from(COLS) * PS
 }
@@ -164,10 +167,12 @@ impl Window {
     /// This window moved by `h_pos_ps` (positive = older samples come into view), clamped so the read-out window stays
     /// inside the record.
     pub fn panned(self, acq: &Acq, h_pos_ps: i64) -> Window {
-        self.panned_at(acq, acq.rate_milli_sps(), acq.peak_active(), h_pos_ps)
+        let d = acq.derive();
+        self.panned_at(acq, d.rate_milli_sps(), d.peak_active(), h_pos_ps)
     }
 
-    /// `panned` with `acq`'s rate (`Acq::rate_milli_sps`) and `Acq::peak_active` derived once by the caller.
+    /// `panned` with `acq`'s rate (`AcqDerived::rate_milli_sps`) and `AcqDerived::peak_active`
+    /// derived once by the caller.
     fn panned_at(self, acq: &Acq, rate_milli_sps: u64, peak_active: bool, h_pos_ps: i64) -> Window {
         let mut w = self;
         let (lo, hi) = w.shift_range(acq);
@@ -182,7 +187,8 @@ impl Window {
     /// `Acq::split` for the horizontal position `h_pos_ps` (pan first, split the rest): 0 while the
     /// centred record's window pans to it (`shift_range` of `Acq::centred`, today's range: every 0x16-0x19 / 0x50 word as
     /// before); beyond it the excess samples, rounded away from 0 to even in SINGLE / PEAK (the window then pans one
-    /// sample less, it stays inside the record), within `Acq::split_bounds`. `Window::at` of the split setting puts the
+    /// sample less, it stays inside the record), within `AcqDerived::split_bounds`. `Window::at` of
+    /// the split setting puts the
     /// trigger h_pos right of the centre: the window rests at the record start (right) / end (left).
     pub fn split_for(acq: &Acq, h_pos_ps: i64) -> i32 {
         let Centred { derived: cd, shift: (lo, hi), split: (min, max), .. } = Centred::of(acq);
@@ -205,7 +211,7 @@ impl Window {
     pub fn roll(acq: &Acq) -> Window {
         let mut w = Window::of(acq);
         w.win_start = acq.depth.samples() as i32 - w.span() as i32;
-        if acq.peak_active() {
+        if acq.derive().peak_active() {
             // PEAK: a (min, max) pair boundary (bit 0 cleared, one sample earlier at most: the window stays inside)
             w.win_start &= !1;
         }
@@ -215,8 +221,8 @@ impl Window {
     /// Roll render: window points before the first written element of a FILLING roll (or held roll)
     /// record, i.e. its columns stay empty (spans::ColumnSpans `miss`). The written part = the last
     /// `filled` samples of the record, filled = min(domain x take_len, depth) in u32 (domain =
-    /// Acq::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A saturates
-    /// at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn.
+    /// AcqDerived::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A
+    /// saturates at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn.
     pub fn roll_miss(&self, acq: &Acq, take_len: u16) -> u32 {
         let depth = acq.depth.samples();
         let filled = acq.roll_filled(take_len);
@@ -311,7 +317,8 @@ impl Window {
     }
 
     /// Allowed horizontal position in ps (lo <= 0 <= hi) for the setting `acq`, truncated toward 0:
-    /// every position whose trigger sample lies in [0, depth - dom x (POST_ADD + 1)] (`Acq::split_bounds`) with the
+    /// every position whose trigger sample lies in [0, depth - dom x (POST_ADD + 1)]
+    /// (`AcqDerived::split_bounds`) with the
     /// read-out window inside the record = today's pan range of the centred record widened by the split bounds. The
     /// record's own `split` does not enter (`pan_range_ps` is that record's range).
     pub fn h_range_ps(acq: &Acq) -> (i64, i64) {
@@ -412,14 +419,14 @@ impl Default for Render {
     }
 }
 
-/// `shift_samples` at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`).
+/// `shift_samples` at the rate `rate_milli_sps` (= `AcqDerived::rate_milli_sps`).
 fn shift_samples_at(rate_milli_sps: u64, h_pos_ps: i64) -> i128 {
     div_round_i128(i128::from(h_pos_ps) * i128::from(rate_milli_sps), FS)
 }
 
 /// Sample shifts (lo, hi) of `acq` in ps, truncated toward 0 (stays inside the samples).
 fn samples_ps(acq: &Acq, lo: i32, hi: i32) -> (i64, i64) {
-    let rate = i128::from(acq.rate_milli_sps().max(1));
+    let rate = i128::from(acq.derive().rate_milli_sps().max(1));
     let ps = |n: i32| div_i128(i128::from(n) * FS, rate) as i64;
     (ps(lo), ps(hi))
 }
@@ -451,7 +458,7 @@ impl TakenRecord {
     /// hi > `Depth::samples` = more than asked for. A SINGLE trigger is one of the two samples of its element and the
     /// FPGA does not tell which one, so the last sample of the record does not count.
     pub fn samples(&self, acq: &Acq) -> (i32, i32) {
-        let regs = acq.regs();
+        let regs = acq.derive().regs;
         let (dom, len) = (regs.sample_dom() as i32, i32::from(self.len));
         let before = if self.triggered {
             (i32::from(self.reference) - i32::from(self.start)) & (regs.ring_elems() as i32 - 1)
@@ -476,7 +483,7 @@ pub struct Place {
 impl Place {
     /// `from_end`: a roll record, or a record without a trigger.
     pub fn of(acq: &Acq, from_end: bool) -> Place {
-        Place { zero: acq.zero(from_end), single: acq.regs().single() }
+        Place { zero: acq.zero(from_end), single: acq.derive().regs.single() }
     }
 
     /// Rows 0x51 (ratio - 1), 0x50 (first sample) and 0x52 (FIFO words) of the window `win`.
@@ -489,7 +496,7 @@ impl Place {
 /// end of the record (the ranges that a stop at any place leaves).
 #[cfg(any(test, feature = "test-support"))]
 pub fn written_until(acq: &Acq, take_len: u16, after: u16) -> (i32, i32) {
-    let dom = acq.sample_dom() as i32;
+    let dom = acq.derive().sample_dom() as i32;
     let hi = acq.depth.samples() as i32 - dom * i32::from(after);
     (hi - dom * i32::from(take_len), hi)
 }
@@ -529,7 +536,7 @@ mod tests {
     }
 
     fn screen_samples(a: &Acq) -> f64 {
-        f64::from(DIVS) * a.rate_milli_sps() as f64 * tb_ns(a.tb_index()) as f64 / 1e12
+        f64::from(DIVS) * a.derive().rate_milli_sps() as f64 * tb_ns(a.tb_index()) as f64 / 1e12
     }
 
     /// The window spans S samples within half a point, fits the FIFO and the record, mode follows F.
@@ -575,13 +582,13 @@ mod tests {
         for base in all_acq() {
             for seg_choice in 0..=4 {
                 let a = Acq { seg_choice, ..base };
-                let (n, bounds) = (a.depth.samples() as i32, a.split_bounds());
-                assert_eq!(a.trig_sample(), n / 2, "{a:?}");
+                let (n, bounds) = (a.depth.samples() as i32, a.derive().split_bounds);
+                assert_eq!(a.derive().trig_sample, n / 2, "{a:?}");
                 for split in [bounds.0, 0, bounds.1] {
                     let a = Acq { split, ..a };
-                    let (r, trig) = (a.regs(), n / 2 + split);
+                    let (r, trig) = (a.derive().regs, n / 2 + split);
                     let (dom, ring) = (r.sample_dom() as i32, r.ring_elems() as i32);
-                    assert_eq!(a.trig_sample(), trig);
+                    assert_eq!(a.derive().trig_sample, trig);
                     assert!(
                         u32::from(r.post) >= regs::TRIG_LATENCY && i32::from(r.post) < ring,
                         "{a:?}"
@@ -655,7 +662,7 @@ mod tests {
         let mut narrow = 0;
         for a in all_acq() {
             let w = Window::of(&a);
-            let t = a.trig_sample();
+            let t = a.derive().trig_sample;
             let (c, c_prev) = (col(&w, t), col(&w, t - 1));
             assert!(
                 c >= 150.0 && c_prev < 150.0,
@@ -677,9 +684,9 @@ mod tests {
             .flat_map(|a| [Acq { mode: AcqMode::Sample, ..a }, Acq { mode: AcqMode::Peak, ..a }])
         {
             let w = Window::of(&a0);
-            let c = col(&w, a0.trig_sample());
+            let c = col(&w, a0.derive().trig_sample);
             let n = i64::from(a0.depth.samples());
-            let rate = a0.rate_milli_sps() as f64;
+            let rate = a0.derive().rate_milli_sps() as f64;
             let (lo, hi) = Window::h_range_ps(&a0);
             let (plo, phi) = Window::pan_range_ps(&a0);
             assert!(
@@ -688,11 +695,12 @@ mod tests {
             );
             for h in [lo, lo / 2, lo / 7, plo, plo / 2, 0, phi / 2, phi, hi / 7, hi / 2, hi] {
                 let a = Acq { split: Window::split_for(&a0, h), ..a0 };
-                let (r, p) = (a.regs(), Window::at(&a, h));
-                let dom = i64::from(a.sample_dom());
+                let (r, p) = (a.derive().regs, Window::at(&a, h));
+                let dom = i64::from(a.derive().sample_dom());
                 total += 1;
                 split_cases += u32::from(a.split != 0);
-                let moved = (col(&p, a.trig_sample()) - c) * w.span_samples() / f64::from(COLS);
+                let moved =
+                    (col(&p, a.derive().trig_sample) - c) * w.span_samples() / f64::from(COLS);
                 let want = h as f64 * rate / 1e15;
                 assert!(
                     (moved - want).abs() <= dom as f64,
@@ -703,7 +711,8 @@ mod tests {
                     "{a:?} h={h} {p:?}"
                 );
                 assert!(
-                    a.trig_sample() >= 0 && i64::from(r.pre) * dom == i64::from(a.trig_sample()),
+                    a.derive().trig_sample >= 0
+                        && i64::from(r.pre) * dom == i64::from(a.derive().trig_sample),
                     "{a:?} h={h} {r:?}"
                 );
                 let _ = n;
@@ -728,28 +737,30 @@ mod tests {
             .flat_map(|a| [Acq { mode: AcqMode::Sample, ..a }, Acq { mode: AcqMode::Peak, ..a }])
         {
             let n = a0.depth.samples();
-            let r0 = a0.regs();
+            let r0 = a0.derive().regs;
             let dom = r0.sample_dom();
             assert_eq!(u32::from(r0.pre) * dom, n / 2, "{a0:?}");
-            assert_eq!(a0.trig_sample(), (n / 2) as i32, "{a0:?}");
+            assert_eq!(a0.derive().trig_sample, (n / 2) as i32, "{a0:?}");
             let (plo, phi) = Window::pan_range_ps(&a0);
             let base = Window::of(&a0);
             let (f, span) = (base.first(), base.span() as i32);
             let (lo, hi) =
                 if f + span - n as i32 > 0 || f < 0 { (0, 0) } else { (f + span - n as i32, f) };
             // the old h_range_ps: the same shifts in ps, truncated toward 0
-            let ps = |k: i32| (i128::from(k) * FS / i128::from(a0.rate_milli_sps().max(1))) as i64;
+            let ps = |k: i32| {
+                (i128::from(k) * FS / i128::from(a0.derive().rate_milli_sps().max(1))) as i64
+            };
             assert_eq!((plo, phi), (ps(lo), ps(hi)), "{a0:?}");
             for h in [plo, plo / 2, plo / 7, 0, phi / 7, phi / 2, phi] {
                 let a = Acq { split: Window::split_for(&a0, h), ..a0 };
                 assert_eq!(a.split, 0, "{a0:?} h={h}");
-                assert_eq!(a.regs(), r0, "{a0:?} h={h}");
-                let d = i128::from(h) * i128::from(a0.rate_milli_sps());
+                assert_eq!(a.derive().regs, r0, "{a0:?} h={h}");
+                let d = i128::from(h) * i128::from(a0.derive().rate_milli_sps());
                 let d = (if d >= 0 { (d + FS / 2) / FS } else { -((-d + FS / 2) / FS) })
                     .clamp(i128::from(lo), i128::from(hi));
                 let mut old = base;
                 old.win_start -= d as i32;
-                if a0.peak_active() {
+                if a0.derive().peak_active() {
                     old.win_start &= !1;
                 }
                 assert_eq!(Window::at(&a, h), old, "{a0:?} h={h}");
@@ -772,7 +783,7 @@ mod tests {
         assert_eq!(Window::pan_range_ps(&k4), (-400_000_000, 400_000_000));
         assert_eq!(Window::at(&k4, -400_000_000).first(), 1000);
         assert_eq!(Window::at(&k4, 400_000_000).first(), 0);
-        assert_eq!((k4.regs().pre, k4.regs().post), (2000, 1999));
+        assert_eq!((k4.derive().regs.pre, k4.derive().regs.post), (2000, 1999));
     }
 
     /// Whole ratios: K4 at 20 ms/div has 250 samples per division -> zip 10, 600 points; 5 ns/div
@@ -791,7 +802,7 @@ mod tests {
         };
         assert_eq!(
             Window::of(&a),
-            Window { mode: Mode::Zip(10), win_start: a.trig_sample() - 1500, win_len: 600 }
+            Window { mode: Mode::Zip(10), win_start: a.derive().trig_sample - 1500, win_len: 600 }
         );
         let a = Acq {
             tb: 0,
@@ -803,10 +814,10 @@ mod tests {
             lp: 0,
         };
         let w = Window::of(&a);
-        assert_eq!(a.rate_milli_sps(), 250_000_000_000);
+        assert_eq!(a.derive().rate_milli_sps(), 250_000_000_000);
         assert_eq!(
             w,
-            Window { mode: Mode::Interp(20), win_start: a.trig_sample() - 8, win_len: 300 }
+            Window { mode: Mode::Interp(20), win_start: a.derive().trig_sample - 8, win_len: 300 }
         );
     }
 
@@ -889,7 +900,7 @@ mod tests {
                 let w = Window::at(&a, hi);
                 assert!(w.win_start < c.win_start);
                 let d = f64::from(c.win_start - w.win_start);
-                let want = hi as f64 * a.rate_milli_sps() as f64 / 1e15;
+                let want = hi as f64 * a.derive().rate_milli_sps() as f64 / 1e15;
                 assert!((d - want).abs() <= 1.0, "{a:?} d={d} want={want}");
             }
         }
@@ -923,12 +934,12 @@ mod tests {
                     seg_choice: 0,
                     lp: 0,
                 };
-                assert!(a.peak_active() && Fmt::of(&a) == Fmt::Peak, "{a:?}");
+                assert!(a.derive().peak_active() && Fmt::of(&a) == Fmt::Peak, "{a:?}");
                 let sample = Acq { mode: AcqMode::Sample, ..a };
                 let n = depth.samples() as i32;
                 let (lo, hi) = Window::pan_range_ps(&a);
                 assert!(lo < 0 && hi > 0, "{a:?}");
-                let rate = a.rate_milli_sps() as f64;
+                let rate = a.derive().rate_milli_sps() as f64;
                 let c = Window::of(&a);
                 for k in -24..=24i64 {
                     let h = if k < 0 { lo / 20 * -k } else { hi / 20 * k };
@@ -1024,15 +1035,16 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert!(k32p.peak_active() && Fmt::of(&k32p) == Fmt::Peak, "{k32p:?}");
+        assert!(k32p.derive().peak_active() && Fmt::of(&k32p) == Fmt::Peak, "{k32p:?}");
         assert_eq!((Fmt::of(&k32), Fmt::of(&k64)), (Fmt::Dual, Fmt::Single));
         let mut cases = 0;
         for a in [k32, k32p, k64] {
-            assert!(a.deep(), "{a:?}");
+            assert!(a.derive().deep(), "{a:?}");
             let depth = i64::from(a.depth.samples());
-            let dom = i64::from(a.sample_dom());
+            let dom = i64::from(a.derive().sample_dom());
             let cap = (depth / dom) as u16; // elements of a full deep record
-            let post = (depth - i64::from(a.trig_sample())) / dom; // elements from the trigger to the nominal end
+            // elements from the trigger to the nominal end
+            let post = (depth - i64::from(a.derive().trig_sample)) / dom;
             let (lo_ps, hi_ps) = Window::h_range_ps(&a);
             for w in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
                 assert_eq!(
@@ -1098,7 +1110,7 @@ mod tests {
                     seg_choice: 0,
                     lp: 0,
                 })
-                .find(|a| a.regs().interleave)
+                .find(|a| a.derive().regs.interleave)
                 .unwrap()
         };
         let s16p = Acq {
@@ -1110,7 +1122,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert!(s16p.peak_active(), "{s16p:?}");
+        assert!(s16p.derive().peak_active(), "{s16p:?}");
         let slot_fit = [
             Acq {
                 tb: 10,
@@ -1126,8 +1138,8 @@ mod tests {
             single(Depth::K32),
         ];
         for a in slot_fit {
-            assert!(!a.deep(), "{a:?}");
-            let cap = (a.depth.samples() / a.sample_dom()) as u16;
+            assert!(!a.derive().deep(), "{a:?}");
+            let cap = (a.depth.samples() / a.derive().sample_dom()) as u16;
             let (lo_ps, hi_ps) = Window::h_range_ps(&a);
             for w in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
                 // an INTERP window at the end of the record: the points after the last sample, with the trigger sample
@@ -1163,8 +1175,8 @@ mod tests {
         // written part = the middle half of the window
         let span = w.span() as i32;
         let short = ((k32.depth.samples() as i32 - w.first() - 3 * span / 4)
-            / k32.sample_dom() as i32) as u16;
-        let len = ((span / 2) / k32.sample_dom() as i32) as u16;
+            / k32.derive().sample_dom() as i32) as u16;
+        let len = ((span / 2) / k32.derive().sample_dom() as i32) as u16;
         let (h, t) = w.cut_mask(written_until(&k32, len, short));
         let (sh, st) = w.screen_cut(written_until(&k32, len, short), SCREEN_POINTS);
         let n = w.win_len as usize;
@@ -1219,8 +1231,8 @@ mod tests {
         };
         assert!(
             a.roll(crate::acq::Sweep::Auto, false)
-                && a.regs().interleave
-                && a.regs().sample_div > 1
+                && a.derive().regs.interleave
+                && a.derive().regs.sample_div > 1
         );
         let w = Window::roll(&a);
         assert_eq!(w.first() as u32 + w.span(), 65536, "{w:?}");

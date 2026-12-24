@@ -69,7 +69,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         n = SCREEN_POINTS,
         len = i.screen_len()
     )?;
-    rate_text(w, setup.acq().rate_milli_sps())?;
+    rate_text(w, setup.acq().derive().rate_milli_sps())?;
     write!(
         w,
         "\",\"TYPE\":\"{}\",\"DEPMEM\":\"{}\"}},\"CHANNEL\":[",

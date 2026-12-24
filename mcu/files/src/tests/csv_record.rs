@@ -40,13 +40,13 @@ fn held(
     let mut setup = Setup { depth, tb, mode, ..Setup::default() };
     (setup.ch[0].on, setup.ch[1].on) = (on[0], on[1]);
     let acq = setup.acq();
-    let regs = acq.regs();
+    let regs = acq.derive().regs;
     assert_eq!(
-        (acq.depth, acq.peak_active(), regs.single()),
+        (acq.depth, acq.derive().peak_active(), regs.single()),
         (depth, mode == AcqMode::Peak, what.ends_with("SINGLE")),
         "{what}"
     );
-    let fmt = if acq.peak_active() {
+    let fmt = if acq.derive().peak_active() {
         fpga_model::Fmt::Peak
     } else if regs.single() {
         fpga_model::Fmt::Single

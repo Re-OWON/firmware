@@ -459,7 +459,7 @@ fn fft_export(
     ms: u32,
 ) {
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
-    let (rate, ch_on) = (shown.acq().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
+    let (rate, ch_on) = (shown.acq().derive().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
     let off = [0, 1].map(|c| {
         ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe(c))
     });

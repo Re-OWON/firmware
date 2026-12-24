@@ -278,7 +278,7 @@ impl Acquire {
         k: u8,
         claim: &mut crate::readout::Claim<'_>,
     ) -> bool {
-        if setup.acq().segments() <= 1
+        if setup.acq().derive().segments() <= 1
             || !self.held(&mut *bus, setup)
             || !crate::start::select_segment(bus, k, claim)
         {
@@ -295,7 +295,7 @@ impl Acquire {
     /// is read only while held (SEG_SEL is the shown segment then; while filling it is not) and is 0 otherwise.
     /// (0, 0, 0) for a record that is not segmented.
     pub fn segment_view<B: Bus>(&self, bus: &mut B, setup: &Setup) -> (u8, u8, u64) {
-        if setup.acq().segments() <= 1 {
+        if setup.acq().derive().segments() <= 1 {
             return (0, 0, 0);
         }
         self.segment_view_held(bus, |bus| self.held(bus, setup))
@@ -357,7 +357,7 @@ impl Acquire {
         if let Some(s) = setup {
             if !(self.run.stopped() || self.held(&mut *bus, s)) && crate::start::shot_stops(s) {
                 crate::start::stop(&mut *bus, s);
-                self.shot_segments = s.acq().segments() as u8;
+                self.shot_segments = s.acq().derive().segments() as u8;
                 self.run = RunState::ShotHold;
                 self.bump_gen();
             }

@@ -14,7 +14,7 @@ use fpgamap::start::Setup;
 fn deep(depth: Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
     (0..TIMEBASES as u8)
         .map(|tb| Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 })
-        .find(|a| a.deep() && (!mode.is_peak() || a.peak_active()))
+        .find(|a| a.derive().deep() && (!mode.is_peak() || a.derive().peak_active()))
         .expect("a deep record")
 }
 
@@ -155,13 +155,13 @@ fn phase_scan_reads_its_own_window() {
         let n = acq.depth.samples() as usize;
         let ch1: Vec<i8> = (0..n).map(|k| -((k % 2) as i8)).collect();
         let mut ch2 = vec![0i8; n];
-        (ch2[acq.trig_sample() as usize], ch2[n - 1]) = (-100, -100);
+        (ch2[acq.derive().trig_sample as usize], ch2[n - 1]) = (-100, -100);
         let record = Record::new(
             Fmt::Dual,
-            acq.regs().ring_log2(),
+            acq.derive().regs.ring_log2(),
             100,
             [&ch1, &ch2],
-            Some((acq.trig_sample() as usize, 0)),
+            Some((acq.derive().trig_sample as usize, 0)),
         );
         let mut b = RegFile::with(Take::held(vec![record], 0));
         b.set(regs::WIN_OFFSET, 123);

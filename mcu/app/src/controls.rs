@@ -328,7 +328,7 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             // sample, and the position snapped to whole samples: the marker / T: then match the
             // trace shift (at 5 ns/div a 5-column step is 1/8 sample).
             let acq = s.acq();
-            let rate = i128::from(acq.rate_milli_sps().max(1));
+            let rate = i128::from(acq.derive().rate_milli_sps().max(1));
             let col_ps = i128::from(tb_ns(acq.tb_index())) * 1000 / i128::from(COLS / DIVS);
             let step = div_round_i128(i128::from(STEP_PX) * col_ps * rate, FS).max(1)
                 * i128::from(h_step_mult(repeat));

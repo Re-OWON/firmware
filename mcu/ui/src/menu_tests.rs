@@ -3640,7 +3640,7 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
         },
     );
     assert_eq!((s.seg_lp.lp(), s.mode), (3, fpgamap::acq::AcqMode::Sample));
-    assert_eq!(s.acq().regs().lp, 3);
+    assert_eq!(s.acq().derive().regs.lp, 3);
     // a saved record: its k loads, clamped to the options
     let mut n = Menu::new();
     let mut v = n.values();

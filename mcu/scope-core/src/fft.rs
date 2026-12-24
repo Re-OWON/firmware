@@ -453,7 +453,8 @@ impl Fft {
     }
 }
 
-/// Frequency of `bin` in mHz at `rate_milli_sps` (acq::Acq::rate_milli_sps) for an N = `points` view: bin x fs / N, rounded.
+/// Frequency of `bin` in mHz at `rate_milli_sps` (acq::AcqDerived::rate_milli_sps) for an N =
+/// `points` view: bin x fs / N, rounded.
 pub fn bin_milli_hz(bin: u16, rate_milli_sps: u64, points: u32) -> u64 {
     let n = u64::from(points);
     (u64::from(bin) * rate_milli_sps + n / 2) / n
@@ -474,7 +475,7 @@ pub fn shown_start_bin(f: &Fft) -> u32 {
 }
 
 /// Frequency per screen division in mHz: the span's Hz over 12 divisions, rounded (axis follows `rate_milli_sps`,
-/// acq::Acq::rate_milli_sps).
+/// acq::AcqDerived::rate_milli_sps).
 pub fn hz_per_div_milli(f: &Fft, rate_milli_sps: u64) -> u64 {
     let n = u64::from(f.points());
     let div = DIVS_ACROSS * n;
@@ -806,7 +807,8 @@ mod tests {
         assert_eq!(bin_milli_hz(1, fs, 8192), 15_258_789);
         assert_eq!(bin_milli_hz(4096, fs, 8192), 62_500_000_000);
         assert_eq!(bin_milli_hz(1, fs, 1024), 122_070_313);
-        // deep-depth K32 dual at 1 ms/div = 2.5 MSa/s (the derived rate row); the axis follows Acq::rate_milli_sps,
+        // deep-depth K32 dual at 1 ms/div = 2.5 MSa/s (the derived rate row); the axis follows
+        // AcqDerived::rate_milli_sps,
         // so bin 1 = 2.5 MHz / 8192 = 305.176 Hz (K4 at the same timebase: 250 kSa/s -> 30.518 Hz)
         let k32 = crate::acq::Acq {
             tb: 16,
@@ -817,9 +819,9 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert_eq!(bin_milli_hz(1, k32.rate_milli_sps(), 8192), 305_176);
+        assert_eq!(bin_milli_hz(1, k32.derive().rate_milli_sps(), 8192), 305_176);
         let k4 = crate::acq::Acq { depth: crate::acq::Depth::K4, ..k32 };
-        assert_eq!(bin_milli_hz(1, k4.rate_milli_sps(), 8192), 30_518);
+        assert_eq!(bin_milli_hz(1, k4.derive().rate_milli_sps(), 8192), 30_518);
     }
 
     fn at(tb: u8, depth: crate::acq::Depth, zoom: u8) -> (Fft, u64) {
@@ -832,7 +834,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        (Fft { zoom, ..Fft::default() }, a.rate_milli_sps())
+        (Fft { zoom, ..Fft::default() }, a.derive().rate_milli_sps())
     }
 
     /// Hz/div and range at three timebases x two zooms (N = 8192: B = 4096 bins, span = B >> zoom; 25 columns/div).

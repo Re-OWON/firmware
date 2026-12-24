@@ -118,7 +118,7 @@ impl Ports for Engine {
     /// fw fpgamap::acquire::Acquire::select_segment: held and segmented and k < SEG_COUNT, else nothing written; the
     /// write is fpgamap::start::select_segment's SEG_SEL (RELEASE / TAKE need a read-out claim: not modelled).
     fn select_segment(&mut self, shown: &Setup, k: u8) -> bool {
-        if shown.acq().segments() <= 1 || !self.stopped || k >= self.seg_count {
+        if shown.acq().derive().segments() <= 1 || !self.stopped || k >= self.seg_count {
             return false;
         }
         fpgamap::Bus::set(&mut self.bus, fpgamap::regs::SEG_SEL, u16::from(k));

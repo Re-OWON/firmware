@@ -277,7 +277,10 @@ fn xy() -> UiList {
     let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let setup = (0..crate::acq::TIMEBASES as u8)
         .map(|tb| Setup { tb, xy: true, depth: crate::acq::Depth::K4, ..Setup::default() })
-        .find(|s| !s.acq().regs().interleave && (150..=2048).contains(&s.acq().regs().sample_div))
+        .find(|s| {
+            !s.acq().derive().regs.interleave
+                && (150..=2048).contains(&s.acq().derive().regs.sample_div)
+        })
         .expect("a record of more than one ramp period");
     let mut s = Sess::new();
     s.op("# ramp bofs 64");

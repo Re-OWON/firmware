@@ -380,9 +380,10 @@ pub fn nominal_skip(win: &Window, ratio: u16) -> u16 {
     (u32::from(SPARE) * r + win.half_span() * r - u32::from(win.win_len) / 2) as u16
 }
 
-/// Index of the trigger sample (`Acq::trig_sample`) in the INTERP source take of `win` (may lie outside it).
+/// Index of the trigger sample (`AcqDerived::trig_sample`) in the INTERP source take of `win` (may
+/// lie outside it).
 pub fn trig_index(win: &Window, acq: &Acq) -> i32 {
-    acq.trig_sample() - (win.win_start - LEAD - i32::from(SPARE))
+    acq.derive().trig_sample - (win.win_start - LEAD - i32::from(SPARE))
 }
 
 /// The skip of one buffered source take `x` of `win` (`count` = its pops) drawn in the trace style `vectors`: aligned

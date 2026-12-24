@@ -243,7 +243,8 @@ pub struct Timing {
     acc: Acc,
     dirs: [Dir; 2],
     r: TimingResult,
-    /// PEAK record (Acq::peak_active): every (min, max) pair is timed as (m, m), m = (min + max) >> 1
+    /// PEAK record (AcqDerived::peak_active): every (min, max) pair is timed as (m, m), m = (min +
+    /// max) >> 1
     /// (`add_pairs`); `pair_min` = the pair's first code when a chunk ended inside a pair.
     pairs: bool,
     pair_min: Option<i16>,
@@ -323,7 +324,8 @@ impl Timing {
         }
     }
 
-    /// Timing of a PEAK record (`pairs` = Acq::peak_active of the measured setup): the read gets
+    /// Timing of a PEAK record (`pairs` = AcqDerived::peak_active of the measured setup): the read
+    /// gets
     /// (min, max) pairs (low lane, then high lane), which as plain samples alternate between the
     /// band edges and give a bogus rising crossing inside every falling edge pair (max of the pair
     /// before above mid, min of the edge pair below, its max above, the next min below). Each pair

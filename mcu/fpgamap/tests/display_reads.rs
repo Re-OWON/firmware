@@ -22,7 +22,7 @@ const OLD: Span = Span { top: 9, bottom: -9 };
 fn deep(depth: Depth, ch_on: [bool; 2]) -> Acq {
     (0..TIMEBASES as u8)
         .map(|tb| Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
-        .find(|a| a.deep())
+        .find(|a| a.derive().deep())
         .expect("a deep record")
 }
 
@@ -149,7 +149,7 @@ fn both_lanes_of_a_dual_record_in_one_pass() {
             &a,
             false,
             Take::held(vec![record.clone()], HELD),
-            &pass(a.trig_sample() - 200),
+            &pass(a.derive().trig_sample - 200),
             on,
         );
         for l in 0..2 {
@@ -182,14 +182,14 @@ fn single_record_in_either_lane() {
                 &a,
                 false,
                 Take::held(vec![record.clone()], HELD),
-                &pass(a.trig_sample() - 101),
+                &pass(a.derive().trig_sample - 101),
                 on,
             );
             check("SINGLE", &out[l], &joined(|k| Some(x[trigger - 101 + k])));
             check("the other lane", &out[1 - l], &[OLD; SPAN_COLS]);
             assert_eq!(b.reads_of(addr::RECORD_FIFO), 150);
 
-            let odd = Window { win_len: 301, ..pass(a.trig_sample() - 101) };
+            let odd = Window { win_len: 301, ..pass(a.derive().trig_sample - 101) };
             let (_, mut b) = draw(&a, false, Take::held(vec![record], HELD), &odd, on);
             assert_eq!((b.reads_of(addr::RECORD_FIFO), b.window.words), (151, 151));
             // the same window once more, point by point
@@ -206,8 +206,11 @@ fn single_record_in_either_lane() {
 /// maxima and a word of minima per group, SINGLE one word per group.
 #[test]
 fn zip_window_draws_the_extremes_of_each_group() {
-    let zip =
-        |a: &Acq| Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 450, win_len: 600 };
+    let zip = |a: &Acq| Window {
+        mode: Mode::Zip(3),
+        win_start: a.derive().trig_sample - 450,
+        win_len: 600,
+    };
     let groups = |x: &[i8]| -> [Span; SPAN_COLS] {
         std::array::from_fn(|k| Span {
             top: *x[3 * k..][..3].iter().max().unwrap(),
@@ -238,8 +241,13 @@ fn window_that_begins_before_the_record() {
     let a = deep(Depth::K32, [true, true]);
     let ch = [wave(16434, 3), wave(16434, 7)];
     let record = Record::new(Fmt::Dual, 0, 20000, [&ch[0], &ch[1]], Some((50, 0)));
-    let (out, _) =
-        draw(&a, false, Take::held(vec![record], HELD), &pass(a.trig_sample() - 150), [true, true]);
+    let (out, _) = draw(
+        &a,
+        false,
+        Take::held(vec![record], HELD),
+        &pass(a.derive().trig_sample - 150),
+        [true, true],
+    );
     for l in 0..2 {
         check("head", &out[l], &joined(|k| k.checked_sub(100).map(|s| ch[l][s])));
     }
@@ -298,14 +306,14 @@ fn filling_roll_record_grows_from_the_right() {
             })
             .find(|a| a.roll(Sweep::Auto, false))
             .expect("a roll setting");
-        let single = a.regs().single();
+        let single = a.derive().regs.single();
         assert_eq!(single, depth == Depth::K64);
         let n = a.depth.samples() as i32;
         let ch = [wave(200, 3), wave(200, 7)];
         let format = if single { Fmt::Single } else { Fmt::Dual };
         let of = |l: usize| if single { &ch[0] } else { &ch[l] };
         let samples: [&[i8]; 2] = [&ch[0], if single { &[] } else { &ch[1] }];
-        let record = Record::new(format, a.regs().ring_log2(), 40, samples, None);
+        let record = Record::new(format, a.derive().regs.ring_log2(), 40, samples, None);
         // the take reads the record in flight, not the finished one
         let mut take = Take::running();
         take.live = Some(record);
@@ -350,7 +358,7 @@ fn filling_roll_record_in_a_zip_window() {
             let ch = [wave(filled, 3), wave(filled, 7)];
             let samples: [&[i8]; 2] = [&ch[0], if format == Fmt::Single { &[] } else { &ch[1] }];
             let mut take = Take::running();
-            take.live = Some(Record::new(format, a.regs().ring_log2(), 40, samples, None));
+            take.live = Some(Record::new(format, a.derive().regs.ring_log2(), 40, samples, None));
             let (out, b) = draw(&a, true, take, &win, on);
             for l in 0..2 {
                 // the window and the record end together: group k begins 300 zip - k zip samples before the end
@@ -387,7 +395,7 @@ fn record_stopped_shortly_after_its_trigger() {
             seg_choice: 0,
             lp: 0,
         })
-        .find(|a| a.deep() && a.peak_active())
+        .find(|a| a.derive().deep() && a.derive().peak_active())
         .expect("a deep PEAK record");
     for (a, format, lane) in [
         (deep(Depth::K32, [true, true]), Fmt::Dual, 0),
@@ -397,7 +405,7 @@ fn record_stopped_shortly_after_its_trigger() {
     ] {
         let (dom, single) = (if format == Fmt::Dual { 1 } else { 2 }, format == Fmt::Single);
         // the first half of a K32 PEAK record is 8192 elements
-        let pre = a.trig_sample() as usize / dom;
+        let pre = a.derive().trig_sample as usize / dom;
         let ch = [wave((pre + 1 + POST) * dom, 3), wave((pre + 1 + POST) * dom, 7)];
         let samples: [&[i8]; 2] = [&ch[0], if single { &[] } else { &ch[1] }];
         let record =
@@ -425,7 +433,7 @@ fn record_stopped_shortly_after_its_trigger() {
                 };
                 let shown = |l: usize| a.ch_on[l];
                 // PASS: column k = point k
-                let (out, b) = drawn(&pass(a.trig_sample() - before as i32));
+                let (out, b) = drawn(&pass(a.derive().trig_sample - before as i32));
                 for l in (0..2).filter(|&l| shown(l)) {
                     let point =
                         |k: usize| (k < before + after).then(|| ch[l][trigger - before + k]);
@@ -439,7 +447,7 @@ fn record_stopped_shortly_after_its_trigger() {
                 // ZIP 3: column k = the samples 3 k .. 3 k + 3, the same in both styles
                 let (out, _) = drawn(&Window {
                     mode: Mode::Zip(3),
-                    win_start: a.trig_sample() - before as i32,
+                    win_start: a.derive().trig_sample - before as i32,
                     win_len: 600,
                 });
                 for l in (0..2).filter(|&l| shown(l)) {
@@ -507,7 +515,7 @@ fn interp(ch_on: [bool; 2]) -> (Acq, Window, usize) {
 fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
     let (a, win, ratio) = interp([true, true]);
     let n = a.depth.samples() as usize;
-    let t = a.trig_sample() as usize;
+    let t = a.derive().trig_sample as usize;
     for trigger_lane in [0u8, 1] {
         let mut ch = [edge_at(t, n, 4), edge_at(t, n, 4)];
         // the other lane: falling and half as steep, code 0 at the same time
@@ -515,7 +523,7 @@ fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
             (0..n as i32).map(|k| ((t as i32 - k) * 2 - 1).clamp(-100, 100) as i8).collect();
         let slopes = if trigger_lane == 0 { [4.0, -2.0] } else { [-2.0, 4.0] };
         let record =
-            Record::new(Fmt::Dual, a.regs().ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
+            Record::new(Fmt::Dual, a.derive().regs.ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
         for edge in [Some(Edge { level: 0, falling: false }), None] {
             let mut align = Align { edge, lane: trigger_lane, skip: None };
             let (out, b) = draw_aligned(
@@ -547,13 +555,13 @@ fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
 fn interpolated_single_window_keeps_the_edge_in_the_centre() {
     for (on, l) in [([true, false], 0u8), ([false, true], 1)] {
         let (a, win, ratio) = interp(on);
-        let (n, t) = (a.depth.samples() as usize, a.trig_sample() as usize);
+        let (n, t) = (a.depth.samples() as usize, a.derive().trig_sample as usize);
         for second in [0u8, 1] {
             // the element holds samples t and t + 1: with `second` the record begins one sample earlier
             let x = edge_at(t + second as usize, n, 4);
             let record = Record::new(
                 Fmt::Single,
-                a.regs().ring_log2(),
+                a.derive().regs.ring_log2(),
                 98,
                 [&x, &[]],
                 Some((t / 2, second)),
@@ -652,7 +660,7 @@ fn math_adds_the_two_samples_of_a_word() {
         let (out, b) = draw_math(
             &a,
             Take::held(vec![record.clone()], HELD),
-            &pass(a.trig_sample() - 200),
+            &pass(a.derive().trig_sample - 200),
             sum(),
             piece,
             &mut align,
@@ -671,7 +679,7 @@ fn math_of_a_zip_window_spans_the_sums_of_the_extremes() {
     let half = |step| wave(32768, step).iter().map(|v| v / 2).collect::<Vec<i8>>();
     let ch = [half(3), half(7)];
     let record = Record::new(Fmt::Dual, 0, 777, [&ch[0], &ch[1]], Some((16384, 0)));
-    let win = Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 450, win_len: 600 };
+    let win = Window { mode: Mode::Zip(3), win_start: a.derive().trig_sample - 450, win_len: 600 };
     let group = |l: usize, k: usize| {
         let g = &ch[l][16384 - 450 + 3 * k..][..3];
         (*g.iter().max().unwrap(), *g.iter().min().unwrap())
@@ -703,8 +711,8 @@ fn math_ends_where_a_stopped_record_ends() {
         Math::new(Op::Lpf1, Lane { pos: 0, vdiv_uv: 100_000 }, Lane { pos: 0, vdiv_uv: 100_000 });
     let first = 16384 - 200;
     let windows = [
-        pass(a.trig_sample() - 200),
-        Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 200, win_len: 600 },
+        pass(a.derive().trig_sample - 200),
+        Window { mode: Mode::Zip(3), win_start: a.derive().trig_sample - 200, win_len: 600 },
     ];
     for (ch, math) in [([half(3), half(7)], sum()), ([vec![40; n], half(7)], filter)] {
         let record = Record::new(Fmt::Dual, 0, 30000, [&ch[0], &ch[1]], Some((16384, 0)));
@@ -758,7 +766,7 @@ fn filter_starts_at_the_first_sample_of_the_record() {
         for (mode, win_len, before, empty) in
             [(Mode::Pass, 300, 150, 100), (Mode::Zip(3), 600, 150, 33), (Mode::Pass, 300, 40, 0)]
         {
-            let win = Window { mode, win_start: a.trig_sample() - before, win_len };
+            let win = Window { mode, win_start: a.derive().trig_sample - before, win_len };
             for piece in [0, 128, 58] {
                 let (out, _) = draw_math(
                     &a,
@@ -790,9 +798,10 @@ fn filter_starts_at_the_first_sample_of_the_record() {
 #[test]
 fn math_of_an_interpolated_window_is_aligned_with_its_lanes() {
     let (a, win, ratio) = interp([true, true]);
-    let (n, t) = (a.depth.samples() as usize, a.trig_sample() as usize);
+    let (n, t) = (a.depth.samples() as usize, a.derive().trig_sample as usize);
     let ch = [edge_at(t, n, 4), edge_at(t, n, 2)];
-    let record = Record::new(Fmt::Dual, a.regs().ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
+    let record =
+        Record::new(Fmt::Dual, a.derive().regs.ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
     let mut align = Align { edge: Some(Edge { level: 0, falling: false }), lane: 0, skip: None };
     let (out, _) = draw_math(&a, Take::held(vec![record], HELD), &win, sum(), 0, &mut align);
     for (l, slope) in [4.0, 2.0, 6.0].into_iter().enumerate() {
@@ -838,20 +847,20 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
             .expect("an INTERP window")
     };
     let deep = fast(if single { Depth::K64 } else { Depth::K32 });
-    assert!(deep.deep());
+    assert!(deep.derive().deep());
     let codes = [-40, 20];
     let make = |start, len: i32, trigger: Option<i32>| {
         let ch = codes.map(|v| vec![v; len as usize]);
-        let start = start % Record::capacity(format, deep.regs().ring_log2());
+        let start = start % Record::capacity(format, deep.derive().regs.ring_log2());
         Record::new(
             format,
-            deep.regs().ring_log2(),
+            deep.derive().regs.ring_log2(),
             start,
             [&ch[0], if single { &[] } else { &ch[1] }],
             trigger.map(|t| ((t / dom) as usize, 0)),
         )
     };
-    let (t, n) = (deep.trig_sample(), deep.depth.samples() as i32);
+    let (t, n) = (deep.derive().trig_sample, deep.depth.samples() as i32);
     let mid = Window::of(&deep);
     let span = mid.span() as i32;
     let at = |win_start| Window { win_start, ..mid };
@@ -897,10 +906,10 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
         .map(|v| (0..n + dom).map(|k| if k < n / 2 { v } else { v / 2 + 50 }).collect::<Vec<i8>>());
     let record = Record::new(
         format,
-        whole.regs().ring_log2(),
+        whole.derive().regs.ring_log2(),
         99,
         [&halves[0][..n as usize], if single { &[] } else { &halves[1][..n as usize] }],
-        Some(((whole.trig_sample() / dom) as usize, 0)),
+        Some(((whole.derive().trig_sample / dom) as usize, 0)),
     );
     let (lo, hi) = Window::pan_range_ps(&whole);
     for (what, h_pos, codes) in
@@ -922,7 +931,8 @@ impl Border {
     /// The columns between two samples of the record, without a trigger edge (`between_samples`): the trigger sample of
     /// the centred window is at column 150, a panned one shows the same place of its window there.
     fn columns(&self) -> (usize, usize) {
-        let trigger = self.win.win_start + self.acq.trig_sample() - Window::of(&self.acq).win_start;
+        let trigger =
+            self.win.win_start + self.acq.derive().trig_sample - Window::of(&self.acq).win_start;
         between_samples(&self.win, trigger, None, &self.written)
     }
 }
@@ -1137,8 +1147,8 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
         })
         .filter(|a| matches!(Window::of(a).interp_source(), Some((_, 2..))));
     for a in deep {
-        assert!(a.deep());
-        let (t, win) = (a.trig_sample(), Window::of(&a));
+        assert!(a.derive().deep());
+        let (t, win) = (a.derive().trig_sample, Window::of(&a));
         let ratio = win.interp_source().unwrap().1;
         for half_samples in [-3, -1, 0, 1, 2] {
             for after in [2, 3, 5] {
@@ -1147,7 +1157,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                 let ch: Vec<i8> = (0..t + after).map(code).collect();
                 let record = Record::new(
                     Fmt::Dual,
-                    a.regs().ring_log2(),
+                    a.derive().regs.ring_log2(),
                     30000,
                     [&ch, &ch],
                     Some((t as usize, 0)),
@@ -1222,14 +1232,14 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
     let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
     let deep = (0..TIMEBASES as u8)
         .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
-        .filter(|a| a.deep())
+        .filter(|a| a.derive().deep())
         .filter(|a| {
             let win = Window::of(a);
             matches!(win.interp_source(), Some((src, r)) if r >= fpgamap::hold::ETS_MIN_RATIO && src.win_len as usize <= fpgamap::trig_align::SRC_MAX)
                 && u32::from(win.win_len) == window::COLS
         });
     for a in deep {
-        let (t, win) = (a.trig_sample(), Window::of(&a));
+        let (t, win) = (a.derive().trig_sample, Window::of(&a));
         let (src, ratio) = win.interp_source().unwrap();
         let width = if ratio > fpgamap::hold::ETS_WIDE_RATIO { 2 } else { 1 };
         // (samples before the trigger, after it)
@@ -1242,7 +1252,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 let ch: Vec<i8> = (t - before..t + after).map(code).collect();
                 let record = Record::new(
                     Fmt::Dual,
-                    a.regs().ring_log2(),
+                    a.derive().regs.ring_log2(),
                     30000,
                     [&ch, &ch],
                     Some((before as usize, 0)),

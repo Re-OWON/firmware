@@ -26,7 +26,7 @@ fn phase_scan_setup_flips_at_gnd() {
     );
     assert_eq!((s.tb, s.sweep, s.trig_level_px), (15, Sweep::Auto, 0));
     assert!(
-        !s.mode.is_peak() && !s.acq().peak_active(),
+        !s.mode.is_peak() && !s.acq().derive().peak_active(),
         "the scan reads Sample records, not the user's Peak"
     );
 }
