@@ -62,7 +62,7 @@ fn count(img: &crate::Image, a: Area, c: Code) -> usize {
 }
 
 /// The rows: the selected one is a white bar (dark text), the others sit on the panel colour with white text, a fault
-/// entry is red; the first ROWS entries show, the title carries "1/12  Page 1/1".
+/// entry is red; the first ROWS entries show, the title carries "1/12  Page 1/2".
 #[test]
 fn rows_selection_and_faults() {
     let es = entries();
@@ -245,4 +245,25 @@ fn table_only_over_a_held_record() {
     assert_eq!(screen::dirty(&held, &run) & panel, panel, "STOP -> RUN: the table taken away");
     // the cursor is kept across RUN (the menu's, untouched by the screen)
     assert_eq!(on.menu.list_cursor().sel, 3);
+}
+
+/// UIB-43 / OM-16: the title counts screens of `ROWS` entries, not job pages of 64: eight screens in a row do not
+/// share a page number. The longest title leaves the "Event list" label alone.
+#[test]
+fn title_pages_count_screens_of_rows_entries() {
+    use crate::event_list::position_text;
+    let t = |sel, total| std::string::String::from(position_text(sel, total).as_str());
+    assert_eq!(t(0, 0), "0/0  Page 1/1");
+    assert_eq!(t(0, 12), "1/12  Page 1/2");
+    assert_eq!(t(7, 12), "8/12  Page 1/2");
+    assert_eq!(t(8, 12), "9/12  Page 2/2");
+    assert_eq!(t(100, 873), "101/873  Page 13/110");
+    // entries past the reachable job pages are counted, not listed
+    let longest = t(16383, u16::MAX);
+    assert_eq!(longest, "16384/65535  Page 2048/2048");
+    let label_end = PANEL.x0 + 4 + crate::draw::text_width("Event list");
+    assert!(
+        PANEL.x1 - 3 - crate::draw::text_width(&longest) > label_end + 6,
+        "title overlaps the label"
+    );
 }

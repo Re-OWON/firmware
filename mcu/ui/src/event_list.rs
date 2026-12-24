@@ -2,7 +2,7 @@
 //! the plot, one opaque panel above the bus row.
 //!
 //! Panel (`PANEL`, columns COL_MIN + 2 .. COL_MAX - 2, rows 24 .. 157): a title line "Event list" with the selection
-//! and page on its right ("12/873  Page 1/14"), a column header "#  Time  Type  Data  Error", then `ROWS` entry rows of
+//! and page on its right ("12/873  Page 2/110"), a column header "#  Time  Type  Data  Error", then `ROWS` entry rows of
 //! one text cell each (draw::CELL_H). The rows shown are the `ROWS`-row screen of the selection
 //! (decode_table::Cursor::top); `ROWS` divides decode_list::MAX_ENTRIES, so a screen never straddles two job pages.
 //! The selected row is inverted (light fill, dark text); an entry with a fault is drawn red. While the job re-decodes
@@ -13,7 +13,7 @@
 //! Data (decode_text::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
-use crate::text::Text24;
+use crate::text::{Text24, Text32};
 use crate::{Code, Frame, palette};
 use fpgamap::decode_job::Page;
 use fpgamap::decode_list::{Fault, MAX_ENTRIES};
@@ -55,6 +55,22 @@ pub struct ListView<'a> {
     pub rate_milli_sps: u64,
 }
 
+/// The title's right side, "12/873  Page 2/110": the selected entry of the total, and the screen of `ROWS` entries it
+/// lies on of all screens (0 entries: "0/0  Page 1/1"; the entries past `decode_table::PAGES` job pages are counted, not listed).
+pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
+    let listed = total.min(decode_table::PAGES * MAX_ENTRIES as u16);
+    let mut t = Text32::new();
+    let sel = if total == 0 { 0 } else { u64::from(sel) + 1 };
+    let _ = crate::text::write_dec(&mut t, sel, 0);
+    let _ = core::fmt::Write::write_char(&mut t, '/');
+    let _ = crate::text::write_dec(&mut t, u64::from(total), 0);
+    let _ = core::fmt::Write::write_str(&mut t, "  Page ");
+    let _ = crate::text::write_dec(&mut t, u64::from(sel.saturating_sub(1) / ROWS as u64) + 1, 0);
+    let _ = core::fmt::Write::write_char(&mut t, '/');
+    let _ = crate::text::write_dec(&mut t, u64::from(listed.div_ceil(ROWS as u16).max(1)), 0);
+    t
+}
+
 /// The table's view: shown with decode and List on over a held record (`held` = screen::draw's run-and-held state, the
 /// STOP marker: Run/Stop pressed or a finished Single). In RUN there is no table, the bus row shows the live decode (the
 /// job's list key is a held key only: decode_job::Key::listing_part); the cursor is kept for the next held record.
@@ -93,18 +109,8 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
     rect(f, PANEL, palette::PANEL);
     outline(f, PANEL, palette::GREY);
     text(f, "Event list", X_NUM, TITLE_TOP + BASE, Code::WHITE);
-    let mut t = Text24::new();
     if let Some(p) = v.page {
-        // "12/873  Page 1/14" (0 entries: "0/0  Page 1/1"), right-aligned
-        let total = p.total;
-        let sel = if total == 0 { 0 } else { u64::from(v.cursor.sel) + 1 };
-        let _ = crate::text::write_dec(&mut t, sel, 0);
-        let _ = core::fmt::Write::write_char(&mut t, '/');
-        let _ = crate::text::write_dec(&mut t, u64::from(total), 0);
-        let _ = core::fmt::Write::write_str(&mut t, "  Page ");
-        let _ = crate::text::write_dec(&mut t, u64::from(v.cursor.page()) + 1, 0);
-        let _ = core::fmt::Write::write_char(&mut t, '/');
-        let _ = crate::text::write_dec(&mut t, u64::from(p.pages().min(decode_table::PAGES)), 0);
+        let t = position_text(v.cursor.sel, p.total);
         text(
             f,
             t.as_str(),
