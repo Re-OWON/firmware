@@ -674,10 +674,16 @@ mod tests {
         w.set_rate_dhz(i64::MAX);
         w.set_sweep_time_ms(i64::MAX);
         w.set_burst_period_us(i64::MAX, 0);
-        w.set_mode(ModMode::Sweep);
-        text(gen_mod(&w));
-        w.set_mode(ModMode::Burst);
-        text(gen_mod(&w));
+        // four words of any value: the mode and at most three fields, whatever the setters allow
+        // (a word is signed hex: 0x8000_0000 is the longest)
+        let room = text(raw::rec("GENMOD", |r| r.ws(&[1 << 31; 4]))).len();
+        assert_eq!(room, "%GENMOD".len() + 4 * " -80000000".len() + "\r\n".len());
+        assert!(room < crate::LINE_CAP);
+        for mode in [ModMode::Off, ModMode::Sweep, ModMode::Am, ModMode::Fm, ModMode::Burst] {
+            w.set_mode(mode);
+            let t = text(gen_mod(&w));
+            assert!(t.len() <= room && t.ends_with("\r\n") && !t.contains('~'), "{t}");
+        }
     }
 
     #[test]
