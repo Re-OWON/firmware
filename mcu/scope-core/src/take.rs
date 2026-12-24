@@ -139,6 +139,17 @@ pub struct Plan {
     display_paired: bool,
 }
 
+/// What a run does with one measure slot of the published results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MeasureSlot {
+    /// No lane is measured there.
+    Off,
+    /// Another run measures the lane; the published result stays.
+    Kept,
+    /// This run measures the lane and renews the result.
+    Measured(Lane),
+}
+
 impl Plan {
     pub fn new(cfg: Config) -> Result<Plan, Error> {
         if let Some(f) = cfg.fft {
@@ -399,50 +410,44 @@ impl Plan {
         self.cfg.measure_math
     }
 
-    /// The lanes of the measure source by slot (`Lane::slot`): the Math stream alone, or the channels.
-    const fn measure_lanes(&self) -> [Option<Lane>; 2] {
-        if self.cfg.measure_math {
+    /// What this run does with each measure slot (`Lane::slot`). The slots of the measure source are
+    /// the Math stream alone, or the two channels; a slot whose lane is on is measured. FFT-run
+    /// measure thinning: a run that takes an FFT (not a skipped one) and has `meas_age` measures
+    /// only the `renew_slot` lane (the measure compute of a run beside its FFT is 17 ms).
+    fn measure_slots(&self) -> [MeasureSlot; 2] {
+        let source = if self.cfg.measure_math {
             [Some(Lane::Math), None]
         } else {
             [Some(Lane::Ch1), Some(Lane::Ch2)]
-        }
-    }
-
-    /// `lane` is measured: the Math stream with a Math measure source (both channels on), else a channel
-    /// that is on; in a run with an FFT take and `meas_age` only the `renew_slot` lane (FFT-run measure thinning).
-    pub fn measured(&self, lane: Lane) -> bool {
-        self.measured_any(lane) && self.thin_slot().is_none_or(|due| due == Some(lane.slot() as u8))
-    }
-
-    /// `measured` without the FFT-run thinning.
-    fn measured_any(&self, lane: Lane) -> bool {
-        let source = match lane {
-            Lane::Math => self.cfg.measure_math,
-            Lane::Ch1 | Lane::Ch2 => !self.cfg.measure_math,
-            Lane::DecodePairs => false,
         };
-        source && lane.on(self.cfg.ch_on)
+        let on = source.map(|l| l.filter(|l| l.on(self.cfg.ch_on)));
+        let thinned = self
+            .cfg
+            .meas_age
+            .filter(|_| self.fft().is_some())
+            .map(|age| renew_slot(on.map(|l| l.is_some()), age));
+        on.map(|l| match (l, thinned) {
+            (None, _) => MeasureSlot::Off,
+            (Some(l), Some(due)) if due != Some(l.slot() as u8) => MeasureSlot::Kept,
+            (Some(l), _) => MeasureSlot::Measured(l),
+        })
     }
 
-    /// FFT-run measure thinning: Some(the slot measured, None = none) when this run takes an FFT (8K or 16K, not a
-    /// skipped one) and has `meas_age`; None = no thinning (8K runs spent 17 ms/run in measure compute).
-    fn thin_slot(&self) -> Option<Option<u8>> {
-        let age = self.cfg.meas_age.filter(|_| self.fft().is_some())?;
-        Some(renew_slot(self.measure_lanes().map(|l| l.is_some_and(|l| self.measured_any(l))), age))
+    /// `lane` is measured in this run (`measure_slots`).
+    pub fn measured(&self, lane: Lane) -> bool {
+        self.measure_slots().contains(&MeasureSlot::Measured(lane))
     }
 
     /// The run renews the published measure result of slot `slot` (`Lane::slot`): it measures that
     /// slot's lane.
     pub fn measure_renews(&self, slot: u8) -> bool {
         self.measuring()
-            && self.measure_lanes()[slot as usize & 1].is_some_and(|l| self.measured(l))
+            && matches!(self.measure_slots()[slot as usize & 1], MeasureSlot::Measured(_))
     }
 
-    /// FFT-run measure thinning: lane slot `slot` is measured but not in this run; it keeps its published values.
+    /// The published result of slot `slot` stays, its lane is measured in another run.
     pub fn measure_kept(&self, slot: u8) -> bool {
-        self.measuring()
-            && self.measure_lanes()[slot as usize & 1]
-                .is_some_and(|l| self.measured_any(l) && !self.measured(l))
+        self.measuring() && self.measure_slots()[slot as usize & 1] == MeasureSlot::Kept
     }
 
     /// Measure pops per lane and read: the whole valid part of the record (deep-depth review), K64 65535
@@ -500,7 +505,10 @@ impl Plan {
                     Read::Replay => replayed(l),
                     Read::LateCompute => false,
                 };
-                self.measure_lanes().map(|l| l.filter(|&l| self.measured(l) && reads(l)))
+                self.measure_slots().map(|slot| match slot {
+                    MeasureSlot::Measured(l) if reads(l) => Some(l),
+                    _ => None,
+                })
             }
             Purpose::Display => [Lane::Ch1, Lane::Ch2].map(|l| l.on(self.cfg.ch_on).then_some(l)),
             Purpose::Decode => [self.decode_part().and(self.cfg.decode).map(|d| d.lane), None],
