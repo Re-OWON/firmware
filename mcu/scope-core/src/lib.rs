@@ -77,6 +77,7 @@ mod slow_str;
 pub mod spans;
 pub mod start;
 pub mod take;
+pub mod text;
 pub mod tone;
 pub mod trig_align;
 pub mod user;
