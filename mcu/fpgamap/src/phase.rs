@@ -17,8 +17,9 @@ pub use choice::*;
 // pairs the channels (`search`, below; `calibrate`: after a settle wait, and only from records
 // where both lanes flip at GND). The scanned phase is stored per FPGA image id (settings); a
 // configuration starts at the stored phase after a `check_logged` (no scan; a Glitch rescans); the
-// scan runs when nothing is stored, in Self-cal (inputs open) and on PHASE SCAN. HYPOTHESIS: the
-// eye is a property of image + board; no per-boot temperature tracking (window ~31 steps wide).
+// scan runs when nothing is stored, in Self-cal (inputs open) and on PHASE SCAN.
+// HYPOTHESIS: the eye is a property of image + board; no per-boot temperature tracking (window ~31
+// steps wide).
 //
 // Which clean window pairs the channels (measured on the device, one sine on both inputs): the two
 // clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
