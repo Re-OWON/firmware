@@ -7,7 +7,7 @@ use fpgamap::regs::{self, addr, Bus};
 use fpgamap::shadow::{DecodeSink, Outcome, RecordView, Shadow, ShadowBufs, Arena};
 use fpgamap::spans::EMPTY;
 use fpgamap::start::Setup;
-use fpgamap::take::{DecodeTake, FftSize, FftSource, FftTake, DECODE_PAIRS};
+use fpgamap::take::{DecodeTake, FftSize, FftSource, FftTake, Lane};
 use fpgamap::fft;
 
 const REC: RecordView = RecordView { stopped: true, gen: 7, gain: [1024; 2] };
@@ -191,18 +191,18 @@ fn fft_16k_run_reads_each_point_once_per_read() {
 fn decode_read_feeds_the_samples_in_order() {
     let (first, len) = (301usize, 1737usize);
     for (on, single, lane) in [
-        ([true, true], false, DECODE_PAIRS),
-        ([true, true], false, 0),
-        ([true, true], false, 1),
-        ([true, false], true, 0),
-        ([false, true], true, 1),
+        ([true, true], false, Lane::DecodePairs),
+        ([true, true], false, Lane::Ch1),
+        ([true, true], false, Lane::Ch2),
+        ([true, false], true, Lane::Ch1),
+        ([false, true], true, Lane::Ch2),
     ] {
         let s = setup(Depth::S8K, on, single);
         let a = s.acq();
         let (n, t) = (a.depth.samples() as usize, a.trig_sample() as usize);
         let ch = [wave(n, -80), wave(n, 10)];
         let record = if single {
-            Record::new(Fmt::Single, a.regs().ring_log2(), 100, [&ch[lane as usize], &[]], Some((t / 2, 0)))
+            Record::new(Fmt::Single, a.regs().ring_log2(), 100, [&ch[lane.slot()], &[]], Some((t / 2, 0)))
         } else {
             Record::new(Fmt::Dual, a.regs().ring_log2(), 100, [&ch[0], &ch[1]], Some((t, 0)))
         };
@@ -212,12 +212,12 @@ fn decode_read_feeds_the_samples_in_order() {
         run_with(&s, &mut b, Extra { fft: None, decode: Some(take) }, &mut got, |_| ());
         assert_eq!((&got.begun[..], &got.skips[..]), (&[take][..], &[0][..]));
         let of = |c: usize| &ch[c][first..first + len];
-        if lane == DECODE_PAIRS {
+        if lane == Lane::DecodePairs {
             assert!(got.ones.is_empty());
             assert!(got.pairs.iter().copied().eq(of(0).iter().zip(of(1)).map(|(&p, &q)| [p, q])));
         } else {
             assert!(got.pairs.is_empty());
-            assert!(got.ones == of(lane as usize), "{on:?} lane {lane}");
+            assert!(got.ones == of(lane.slot()), "{on:?} {lane:?}");
         }
     }
 }

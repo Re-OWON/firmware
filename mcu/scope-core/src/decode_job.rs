@@ -23,7 +23,7 @@
 //! first = 0, `per_px_q8` = window samples per plot column x 256.
 //!
 //! Lanes: UART, CAN (CAN_H) and LIN read the `Input` channel only (`Lanes::One`). I2C and SPI read both channels as
-//! pairs (`Lanes::Both`, take::DECODE_PAIRS: fpgamap shadow `pop_pairs`); lane A = CH1, lane B = CH2, and `want` asks
+//! pairs (`Lanes::Both`, take::Lane::DecodePairs: fpgamap shadow `pop_pairs`); lane A = CH1, lane B = CH2, and `want` asks
 //! both channels on.
 //!
 //! RAM (the 992 B static budget): the job owns ONE `EntryList` (64 x 12 B entries, 772 B; live: two halves of
@@ -61,7 +61,7 @@ use crate::decode_list::{Entry, EntryList, MAX_ENTRIES};
 use crate::decode_spi::Spi;
 use crate::decode_uart::{CfgError, Range, Threshold, Uart};
 use crate::start::{self, Setup};
-use crate::take::DecodeTake;
+use crate::take::{DecodeTake, Lane};
 use crate::window::{Mode, Window, COLS};
 
 /// What a decode result belongs to; a different key restarts the job.
@@ -123,8 +123,8 @@ impl Key {
     /// The run's decode read of this key (take::Config::decode): the window's samples of its lane(s).
     pub fn take(&self) -> DecodeTake {
         let lane = match self.lanes() {
-            Lanes::One(l) => l,
-            Lanes::Both => crate::take::DECODE_PAIRS,
+            Lanes::One(l) => Lane::channel(l == 1),
+            Lanes::Both => Lane::DecodePairs,
         };
         DecodeTake { first: self.first(), len: self.len(), lane, live: self.live }
     }
@@ -1164,10 +1164,10 @@ mod tests {
         assert_eq!((t.first, t.len, t.live), (k.first(), k.len(), k.live));
         j.run_begin(ms, t, 0);
         for part in rec[t.first as usize..(t.first + t.len) as usize].chunks(crate::take::TIMING_CHUNK_POPS as usize) {
-            if t.lane == crate::take::DECODE_PAIRS {
+            if t.lane == Lane::DecodePairs {
                 j.feed_pairs(part);
             } else {
-                j.feed(&part.iter().map(|p| p[t.lane as usize]).collect::<Vec<_>>());
+                j.feed(&part.iter().map(|p| p[t.lane.slot()]).collect::<Vec<_>>());
             }
         }
         j.run_end(0, 0);
@@ -1420,7 +1420,7 @@ mod tests {
         assert_eq!(want(spi, false, Some(&s), &rec, held), Err(Idle::InputOff));
         s.ch[0].on = true;
         let k = want(spi, false, Some(&s), &rec, held).expect("both on");
-        assert_eq!((k.lanes(), k.take().lane), (Lanes::Both, crate::take::DECODE_PAIRS));
+        assert_eq!((k.lanes(), k.take().lane), (Lanes::Both, Lane::DecodePairs));
     }
 
     /// A held 64K window (Zip 32 x 4096 columns = 65536 samples) decodes whole in two runs (no live
@@ -1705,10 +1705,10 @@ mod tests {
                 let t = j.run_take(Some(k), 0).unwrap();
                 j.run_begin(0, t, 0);
                 for part in rec.chunks(chunk) {
-                    if t.lane == crate::take::DECODE_PAIRS {
+                    if t.lane == Lane::DecodePairs {
                         j.feed_pairs(part);
                     } else {
-                        j.feed(&part.iter().map(|p| p[t.lane as usize]).collect::<Vec<_>>());
+                        j.feed(&part.iter().map(|p| p[t.lane.slot()]).collect::<Vec<_>>());
                     }
                 }
                 j.run_end(0, 0);
@@ -1716,10 +1716,10 @@ mod tests {
                 let t = j.run_take(Some(k), 0).unwrap();
                 assert_eq!((t.first, t.len), (0, N as u32));
                 j.run_begin(0, t, 0);
-                let pops: Vec<u16> = rec.iter().map(|p| p[(t.lane as usize).min(1)]).collect();
+                let pops: Vec<u16> = rec.iter().map(|p| p[usize::from(t.lane != Lane::Ch1)]).collect();
                 let t0 = Instant::now();
                 for (i, part) in rec.chunks(chunk).enumerate() {
-                    if t.lane == crate::take::DECODE_PAIRS {
+                    if t.lane == Lane::DecodePairs {
                         j.feed_pairs(black_box(part));
                     } else {
                         j.feed(black_box(&pops[i * chunk..i * chunk + part.len()]));

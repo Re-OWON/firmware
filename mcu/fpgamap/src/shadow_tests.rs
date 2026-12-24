@@ -582,7 +582,7 @@ fn trend_on_lane_2_keeps_ch2() {
 /// AxB of a bin-centred tone f (8K record, `CYCLES` periods) of amplitude A on both
 /// lanes (around each channel's ground `pos`) = A^2 / 2 x (1 - cos 2 f): the Math FFT source (8K, paired chunks per
 /// read through fft_mcu::Run::load) peaks at bin 2f, and the Math measure source (Levels / Timing, the slot of
-/// take::MATH_LANE = lane 0) measures the period of 2f within 1 step and the mean A^2 / 2 (math units: A = 2 div ->
+/// `Lane::Math`, slot 0) measures the period of 2f within 1 step and the mean A^2 / 2 (math units: A = 2 div ->
 /// 2 div = 50 codes) within 1 code.
 #[test]
 fn math_source_fft_and_measure() {
@@ -615,7 +615,7 @@ fn math_source_fft_and_measure() {
         assert_eq!(f.take, math_take);
         assert_eq!(f.spectrum.peak_bin as usize, 2 * CYCLES, "FFT peak bin");
     });
-    let got = sh.meas(take::MATH_LANE as usize);
+    let got = sh.meas(Lane::Math.slot());
     let levels = got.levels.expect("Math levels");
     let mean_codes = levels.mean_milli(0) as f64 / 1000.0;
     assert!((mean_codes - A * A / 50.0).abs() <= 1.0, "mean {mean_codes} codes vs A^2 / 2 = {}", A * A / 50.0);
@@ -1017,7 +1017,7 @@ fn late_pass(sh: &mut Shadow, io: &mut LateReady, s: &Setup, rec: RecordView, sp
         return Some((k, Ran::OwnPass, own));
     }
     if let Some(r) = sh.run.as_ref().filter(|r| r.deferred && matches!(r.plan.current(), Step::Replay { .. })) {
-        assert!(r.plan.replays_fft_codes(0) && sh.carries_next() && sh.res.next_phase == NextPhase::Taking,
+        assert!(r.plan.replays_fft_codes(Lane::Ch1) && sh.carries_next() && sh.res.next_phase == NextPhase::Taking,
                 "a replay of the FFT input codes with the compute started: {:?}", sh.res.next_phase);
     }
     let take = sh.run.as_ref().is_some_and(|r| matches!(r.plan.current(), Step::Take { .. }));
@@ -1355,7 +1355,7 @@ fn decode_read_pairs_stay_paired_across_step_edges() {
     (s.ch[0].on, s.ch[1].on) = (true, true);
     let (first, len) = (300u32, 3 * take::TIMING_CHUNK_POPS as u32 + 200);
     let [a, b] = [0, 1].map(|l| record(l).iter().map(|&c| c as u8 as u16).collect::<Vec<_>>());
-    for lane in [take::DECODE_PAIRS, 0, 1] {
+    for lane in [Lane::DecodePairs, Lane::Ch1, Lane::Ch2] {
         let (mut sh, _ro) = fresh();
         let mut m = model(&s);
         let d = take::DecodeTake { first, len, lane, live: false };
@@ -1375,10 +1375,10 @@ fn decode_read_pairs_stay_paired_across_step_edges() {
             assert!(passes < 100_000, "run does not end");
         }
         assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
-        assert_eq!((spy.begun.as_slice(), spy.ends), (&[(0, len)][..], 1), "lane {lane}");
-        assert_eq!(tagged, len.div_ceil(take::TIMING_CHUNK_POPS as u32), "lane {lane}");
+        assert_eq!((spy.begun.as_slice(), spy.ends), (&[(0, len)][..], 1), "{lane:?}");
+        assert_eq!(tagged, len.div_ceil(take::TIMING_CHUNK_POPS as u32), "{lane:?}");
         let at = |k: usize| first as usize + k;
-        if lane == take::DECODE_PAIRS {
+        if lane == Lane::DecodePairs {
             assert_eq!(decode_pops, len);
             assert!(spy.ones.is_empty());
             assert_eq!(spy.pairs.len(), len as usize);
@@ -1388,8 +1388,8 @@ fn decode_read_pairs_stay_paired_across_step_edges() {
         } else {
             assert_eq!(decode_pops, len);
             assert!(spy.pairs.is_empty());
-            let want: Vec<u16> = (0..len as usize).map(|k| if lane == 0 { a[at(k)] } else { b[at(k)] }).collect();
-            assert_eq!(spy.ones, want, "lane {lane}");
+            let want: Vec<u16> = (0..len as usize).map(|k| if lane == Lane::Ch1 { a[at(k)] } else { b[at(k)] }).collect();
+            assert_eq!(spy.ones, want, "{lane:?}");
         }
     }
 }
@@ -1399,7 +1399,7 @@ fn decode_read_pairs_stay_paired_across_step_edges() {
 #[test]
 fn fft_run_carries_no_decode_read() {
     let s = setup();
-    let d = take::DecodeTake { first: 0, len: 2000, lane: 0, live: true };
+    let d = take::DecodeTake { first: 0, len: 2000, lane: Lane::Ch1, live: true };
     for (fft, decodes) in [(Some((FFT8K, fft::Window::Hann, false)), false), (None, true)] {
         let (mut sh, _ro) = fresh();
         let mut m = model(&s);
@@ -1903,7 +1903,7 @@ fn ets_run_bus_measure_decode_equal_sample() {
         };
         [0, 1].map(|l| (0..65536).map(|k| code(l, k)).collect())
     };
-    let d = take::DecodeTake { first: 300, len: 2 * take::TIMING_CHUNK_POPS as u32 + 50, lane: take::DECODE_PAIRS, live: false };
+    let d = take::DecodeTake { first: 300, len: 2 * take::TIMING_CHUNK_POPS as u32 + 50, lane: Lane::DecodePairs, live: false };
     let once = |sh: &mut Shadow, lanes: [Vec<i8>; 2], s: &Setup, r: RecordView| {
         let mut m = model_of(s, [&lanes[0], &lanes[1]]);
         sh.start(&mut m, Some(s), true, 0, None, false, false, r, Holder::Shadow, Some(d)).unwrap();

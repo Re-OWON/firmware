@@ -491,12 +491,12 @@ mod tests {
     /// channels on.
     #[test]
     fn source_enum_sizes_and_math_take() {
-        use crate::take::{FftSource, FftTake, MATH_LANE};
+        use crate::take::{FftSource, FftTake, Lane};
         assert!(core::mem::size_of::<Fft>() <= 20, "{}", core::mem::size_of::<Fft>());
         assert!(core::mem::size_of::<FftTake>() <= 3, "{}", core::mem::size_of::<FftTake>());
         let math = Fft { on: true, source: Source::Math, ..Fft::DEFAULT };
         let take = view_take(Some(math), [true, true]).unwrap().0;
-        assert!(take.source == FftSource::Math && take.lane() == MATH_LANE);
+        assert!(take.source == FftSource::Math && take.lane() == Lane::Math);
         assert!(view_take(Some(math), [true, false]).is_none() && view_take(Some(math), [false, true]).is_none());
         assert!(Source::Both { next_ch2: true }.setting() == Source::Both { next_ch2: false } && Source::Math.setting() == Source::Math);
         for (src, t, want) in [(Source::Both { next_ch2: false }, FftSource::Ch2, true), (Source::Both { next_ch2: true }, FftSource::Math, false),

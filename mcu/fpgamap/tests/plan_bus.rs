@@ -6,16 +6,21 @@ use fpgamap::acq::{Acq, Depth};
 use fpgamap::crc::crc32;
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::start::Setup;
-use fpgamap::take::{write_step, Config, DecodeTake, FftSize, FftSource, FftTake, Partial, Plan, Step};
-use fpgamap::take::DECODE_PAIRS;
+use fpgamap::take::{write_step, Config, DecodeTake, FftSize, FftSource, FftTake, Lane, Partial, Plan, Step};
 use fpgamap::window::{Mode, Place, Window};
 
 /// The channels a pop step takes from each FIFO word: bit 0 = CH1, bit 1 = CH2.
-fn channels(lanes: [Option<u8>; 2]) -> u8 {
-    lanes.iter().flatten().fold(0, |m, &lane| m | [1, 2, 3][lane as usize])
+fn channels(lanes: [Option<Lane>; 2]) -> u8 {
+    lanes.iter().flatten().fold(0, |m, lane| {
+        m | match lane {
+            Lane::Ch1 => 1,
+            Lane::Ch2 => 2,
+            Lane::Math | Lane::DecodePairs => 3,
+        }
+    })
 }
 
-const DECODES: [u8; 3] = [0, 1, DECODE_PAIRS];
+const DECODES: [Lane; 3] = [Lane::Ch1, Lane::Ch2, Lane::DecodePairs];
 
 /// The bus traffic of a set of plans.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
