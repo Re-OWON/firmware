@@ -451,18 +451,18 @@ fn selfcal_block_survives_version_change_and_factory() {
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(1);
     let mut c = scope_core::selfcal::ZERO;
-    c[0][4][0] = -12;
-    c[1][13][1] = 300;
-    c.bw_on[0][4] = 7;
-    c.bw_on[1][5] = -3;
+    c[0][0][0] = -12;
+    c[1][9][1] = 300;
+    c.bw_on[0][0] = 7;
+    c.bw_on[1][1] = -3;
     s.selfcal = Some(c);
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     // A correction-only change is written (content CRC covers the blocks, the BW cell too); unchanged is not.
     let mut s2 = s;
-    s2.selfcal.as_mut().unwrap()[0][5][1] = 1;
+    s2.selfcal.as_mut().unwrap()[0][1][1] = 1;
     assert!(st.save(&mut m, &mut buf, &DEF, &s2, &SlotOp::Keep).unwrap());
     assert!(!st.save(&mut m, &mut buf, &DEF, &s2, &SlotOp::Keep).unwrap());
-    s2.selfcal.as_mut().unwrap().bw_on[1][13] = 2;
+    s2.selfcal.as_mut().unwrap().bw_on[1][9] = 2;
     assert!(st.save(&mut m, &mut buf, &DEF, &s2, &SlotOp::Keep).unwrap());
     assert!(!st.save(&mut m, &mut buf, &DEF, &s2, &SlotOp::Keep).unwrap());
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
@@ -514,10 +514,10 @@ fn cal_on_is_restored_from_the_copy_of_the_correction() {
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(1);
     let mut c = scope_core::selfcal::ZERO;
-    c[0][4][0] = -12;
+    c[0][0][0] = -12;
     (s.selfcal, s.selfcal_on) = (Some(c), Some(CalOn { build: 1, ..ON }));
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
-    c[0][4][0] = -11;
+    c[0][0][0] = -11;
     (s.selfcal, s.selfcal_on) = (Some(c), Some(ON));
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let n = m.writes.len();
@@ -550,9 +550,9 @@ fn old_selfcal_block_loads_without_bw_cell() {
         (3072, 3072 + 136, 3072 + 136 + 10, 3072 + 136 + 10 + 15, 3072 + 136 + 10 + 15 + 72)
     );
     let mut c = scope_core::selfcal::ZERO;
-    c[0][4] = [-12, 5];
-    c[1][13][1] = 300;
-    c.bw_on[0][4] = 7;
+    c[0][0] = [-12, 5];
+    c[1][9][1] = 300;
+    c.bw_on[0][0] = 7;
     let mut s = saved(1);
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
@@ -580,8 +580,8 @@ fn old_selfcal_block_loads_without_bw_cell() {
 fn old_selfcal_block_loads_without_adc_halves() {
     use scope_core::fe::HalfMatch;
     let mut c = scope_core::selfcal::ZERO;
-    c[0][4] = [-12, 5];
-    c.bw_on[0][4] = 7;
+    c[0][0] = [-12, 5];
+    c.bw_on[0][0] = 7;
     let before = c;
     c.halves = [HalfMatch::measured(16089, 2), HalfMatch::measured(16679, -2)];
     let mut s = saved(1);
@@ -640,8 +640,8 @@ fn selfcal_is_bound_to_its_master() {
     );
 
     let mut c = scope_core::selfcal::ZERO;
-    c[0][4] = [-12, 5];
-    c.bw_on[1][3] = 9;
+    c[0][0] = [-12, 5];
+    c.bw_on[1][2] = 9;
     let mut s = saved(1);
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
@@ -1234,7 +1234,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
 fn v5_record_loads_as_defaults_and_keeps_the_selfcal_block() {
     let mut s = saved(1);
     let mut c = scope_core::selfcal::ZERO;
-    c[0][4][0] = -12;
+    c[0][0][0] = -12;
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
     encode(&s, &SlotOp::Keep, false, 7, &mut b);
@@ -1401,8 +1401,8 @@ const ON: CalOn = CalOn { image: 0x53C4, build: 0xC1C1, rev: scope_core::selfcal
 #[test]
 fn centre_cells_and_cal_on_are_stored() {
     let mut c = scope_core::selfcal::ZERO;
-    c[0][4] = [-12, 5];
-    c.bw_on[0][4] = 7;
+    c[0][0] = [-12, 5];
+    c.bw_on[0][0] = 7;
     let before = c;
     (c.mid[0][0], c.mid[0][9], c.mid[1][5]) = (1, -128, 127);
     let mut s = saved(1);
@@ -1540,8 +1540,8 @@ fn half_gain_replaces_the_gain_of_a_measured_match_only() {
 fn half_trim_replaces_the_trim_of_one_channel_only() {
     use scope_core::fe::HalfMatch;
     let mut run = scope_core::selfcal::ZERO;
-    run.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
-    run.bw_on = [[1; 16]; 2];
+    run.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
+    run.bw_on = [[1; scope_core::fe::RANGES]; 2];
     run.mid = [[2; scope_core::fe::RANGES]; 2];
     run.halves = [HalfMatch::measured(16_140, 2), HalfMatch::measured(16_550, -3)];
     let mut m = drive();

@@ -5,6 +5,7 @@ use super::blocks::PHASE_PERIOD;
 use super::*;
 use fat::SECTOR;
 use fat::test_support::MemDisk;
+use scope_core::fe::RANGE_MIN;
 use std::string::String;
 
 const M: usize = 37;
@@ -37,13 +38,13 @@ const STORED: [Stored; 8] = [
         Part::BwOn,
         3233,
         b"SCBW",
-        "53434257000089ff12ff9bfe24feadfd36fdbffc48fcd1fb5afbe3fa6cfaf5f97ef907f990f819f8a2f72bf7b4f63df6c6f54ff5d8f461f4eaf373f3fcf285f20ef297f19a3d5973",
+        "53434257000000000000000024feadfd36fdbffc48fcd1fb5afbe3fa6cfaf5f9000000000000000000000000b4f63df6c6f54ff5d8f461f4eaf373f3fcf285f200000000b912706e",
     ),
     Stored(
         Part::Ends,
         3305,
         b"SCA2",
-        "534341325453414dd8dcd9dddadedbdfdce0dde1dee2dfe3e0e4e1e5e2e6e3e7e4e8e5e9e6eae7ebe8ece9edeaeeebefecf0edf1eef2eff3f0f4f1f5f2f6f3f7f4f8f5f9f6faf7fbf8fcf9fdfafefbfffc00fd01fe02ff0300050106020703080409050a060b070c080d090e0a0f0b100c110d120e130f1410151116121713181419151a161b171c698a6ff9",
+        "534341325453414d00000000000000000000000000000000e0e4e1e5e2e6e3e7e4e8e5e9e6eae7ebe8ece9edeaeeebefecf0edf1eef2eff3f0f4f1f5f2f6f3f700000000000000000000000000000000000000000000000000050106020703080409050a060b070c080d090e0a0f0b100c110d120e130f14101511161217131800000000000000002e618c50",
     ),
     Stored(
         Part::Gen,
@@ -67,11 +68,18 @@ fn hex(b: &[u8]) -> String {
 
 fn correction(k: i16) -> Correction {
     let mut c = scope_core::selfcal::ZERO;
-    for (i, v) in c.ends.iter_mut().flatten().flatten().enumerate() {
-        *v = k + 257 * i as i16 - 9000;
+    // the words of the stored 16-wide blocks, by their place there (the first range of
+    // `Correction` is range 4)
+    let at = |ch: usize, r: usize| ch * 16 + r + RANGE_MIN as usize;
+    for (ch, e) in c.ends.iter_mut().enumerate() {
+        for (r, v) in e.iter_mut().enumerate() {
+            *v = [0, 1].map(|end| k + 257 * (2 * at(ch, r) + end) as i16 - 9000);
+        }
     }
-    for (i, v) in c.bw_on.iter_mut().flatten().enumerate() {
-        *v = k - 119 * i as i16;
+    for (ch, b) in c.bw_on.iter_mut().enumerate() {
+        for (r, v) in b.iter_mut().enumerate() {
+            *v = k - 119 * at(ch, r) as i16;
+        }
     }
     for (i, h) in c.halves.iter_mut().enumerate() {
         *h = scope_core::fe::HalfMatch::from_stored([16_384 + k + i as i16, -5 - k - i as i16]);
@@ -186,6 +194,31 @@ fn every_block_is_stored_as_the_recorded_bytes() {
     assert_eq!(at, END);
     assert!(b[BLOCKS..3208].iter().all(|&v| v == 0xFF), "the reserved place of the first format");
     assert!(b[END..].iter().all(|&v| v == 0xFF));
+}
+
+/// The `ENDS` and `BW_ON` blocks stay 16 ranges wide: the word of range r, end e is at
+/// 2 * (16 * ch + r) + e, the ranges below RANGE_MIN and above RANGE_MAX hold 0 (the first layout,
+/// which stored one word per range 0..16).
+#[test]
+fn the_correction_blocks_stay_sixteen_ranges_wide() {
+    let c = full(5).selfcal.unwrap();
+    let b = copy_of(&full(5), 7);
+    let word = |at: usize, i: usize| i16::from_le_bytes([b[at + 2 * i], b[at + 2 * i + 1]]);
+    let (ends, bw) = (3305 + 8, 3233 + 4); // behind the magic (and the master CRC of the ends)
+    for ch in 0..2 {
+        for r in 0..16_usize {
+            let k = r.wrapping_sub(RANGE_MIN as usize);
+            let has = k < scope_core::fe::RANGES;
+            for (e, want) in (if has { c.ends[ch][k] } else { [0; 2] }).into_iter().enumerate() {
+                assert_eq!(word(ends, 2 * (16 * ch + r) + e), want, "ends ch{ch} r{r} e{e}");
+            }
+            assert_eq!(
+                word(bw, 16 * ch + r),
+                if has { c.bw_on[ch][k] } else { 0 },
+                "bw ch{ch} r{r}"
+            );
+        }
+    }
 }
 
 #[test]
