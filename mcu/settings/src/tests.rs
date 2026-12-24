@@ -394,6 +394,33 @@ fn selfcal_block_survives_version_change_and_factory() {
     assert_eq!(decode::<M>(&b).unwrap().1.selfcal, None);
 }
 
+/// Both copies of another settings VERSION: the correction comes back with what that same copy says it was measured on, so
+/// a Self-cal of this build asks for no new one.
+#[test]
+fn cal_on_is_restored_from_the_copy_of_the_correction() {
+    let mut m = drive();
+    let mut buf = [0u8; SECTOR];
+    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
+    let mut s = saved(1);
+    let mut c = scope_core::selfcal::ZERO;
+    c[0][4][0] = -12;
+    (s.selfcal, s.selfcal_on) = (Some(c), Some(CalOn { build: 1, ..ON }));
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    c[0][4][0] = -11;
+    (s.selfcal, s.selfcal_on) = (Some(c), Some(ON));
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    let n = m.writes.len();
+    for a in [m.writes[n - 1], m.writes[n - 2]] {
+        let at = a as usize + 4;
+        assert_eq!(m.d[at..at + 2], VERSION.to_le_bytes());
+        m.d[at..at + 2].copy_from_slice(&(VERSION + 1).to_le_bytes());
+    }
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
+    let (_, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
+    assert!(!found);
+    assert_eq!((out.current, out.selfcal, out.selfcal_on), (state(99), Some(c), Some(ON)));
+}
+
 /// A copy written before the BW block existed (SCAL block alone, 0xFF after the phase block) loads its
 /// ends unchanged with no BW cell (no forced re-cal: both limit states apply the ends as before); a torn BW block
 /// reads the same, and the SCAL block stays the layout before the bandwidth cell (GZER / PHA3 offsets unchanged).

@@ -289,7 +289,7 @@ impl App {
     }
 
     /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Run`, a finished one its
-    /// result, else (no Self-cal, probe or autoset running) the probe starts on the correction in force `in_force`: the
+    /// result once, else (no Self-cal, probe or autoset running) the probe starts on the correction in force `in_force`: the
     /// two halves steps of that channel at that range, nothing stored. It ends with `in_force` and the user's
     /// acquisition back (`half_step`); a key or a console restart cancels it like a Self-cal (`selfcal_cancel`).
     #[inline(never)]
@@ -300,6 +300,7 @@ impl App {
         }
         if let SelfCalState::Half(h) = self.selfcal {
             if (h.ch, h.range) == (ch, range) {
+                self.selfcal = SelfCalState::Idle; // answered once: the next query measures again
                 return HalfAnswer::Done(h);
             }
         }

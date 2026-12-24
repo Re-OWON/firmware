@@ -810,8 +810,9 @@ impl Store {
         (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
         let mut found = false;
         // The newest self-cal block by header seq, valid settings or not (another VERSION keeps the
-        // calibration); with no valid record the seq still continues from the highest header so the next save is newest.
-        let mut cal: Option<(u32, Option<Correction>)> = None;
+        // calibration), with what that same copy says it was measured on; with no valid record the seq still continues
+        // from the highest header so the next save is newest.
+        let mut cal: Option<(u32, (Correction, Option<CalOn>))> = None;
         let mut gz: Option<(u32, i16)> = None;
         let mut ph: Option<(u32, CapPhase)> = None;
         let mut raw: Option<(u32, u32)> = None;
@@ -822,7 +823,7 @@ impl Store {
             if buf[0..4] == MAGIC {
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 newest(&mut raw, seq, i);
-                if let Some(c) = get_cal(buf, self.master) { newest(&mut cal, seq, Some(c)); }
+                if let Some(c) = get_cal(buf, self.master) { newest(&mut cal, seq, (c, get_cal_on(buf))); }
                 if let Some(g) = get_gz(buf) { newest(&mut gz, seq, g); }
                 if let Some(p) = get_ph(buf) { newest(&mut ph, seq, p); }
             }
@@ -840,7 +841,7 @@ impl Store {
             }
         }
         if let Some(o) = out {
-            o.selfcal = cal.and_then(|(_, c)| c);
+            (o.selfcal, o.selfcal_on) = cal.map_or((None, None), |(_, (c, on))| (Some(c), on));
             o.gen_zero = gz.map(|(_, g)| g);
             o.phase = ph.map(|(_, p)| p);
         }

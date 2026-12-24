@@ -775,6 +775,9 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             assert_eq!((r.d0, r.d1, r.trim), (-3000, -1000, -4));
             assert!(r.gain > HalfMatch::ONE, "d1 - d0 > 0 -> other half gains more: {r:?}");
             assert!(u.app.selfcal().run().is_none(), "a result is answered without a new run");
+            // the first answer consumed it: the same query measures again and never repeats the old result
+            assert_eq!(u.app.half_probe(&mut u.engine, 300, ch, range, &stored), HalfAnswer::Run);
+            assert!(u.app.selfcal().run().is_some());
         }
     }
 }
