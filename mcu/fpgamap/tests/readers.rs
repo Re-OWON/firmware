@@ -3,7 +3,8 @@
 //! reader. Reader = a use of the generated constant (`regs::NAME`, `addr::NAME`, `status::NAME`,
 //! `events::NAME`, or the bare name in a file that imports from that module with `::{`) in an MCU
 //! crate's src/ outside tests: files tests.rs / *_tests.rs and everything from a file's first
-//! `#[cfg(test)]` on are skipped; mcu/host (host tools) is not MCU code.
+//! `#[cfg(test)]` on are skipped; comments and string literals do not count (`code_only`); mcu/host
+//! (host tools) is not MCU code.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +50,83 @@ fn has_reader(text: &str, module: &str, name: &str) -> bool {
         || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
 }
 
+/// `text` with comments, string literals and char literals blanked (newlines kept), so a name
+/// only mentioned in a doc line or a message is no reader.
+fn code_only(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let at = |i: usize| c.get(i).copied().unwrap_or('\0');
+    let blank = |ch: char| if ch == '\n' { '\n' } else { ' ' };
+    let mut i = 0;
+    while i < c.len() {
+        let end = if at(i) == '/' && at(i + 1) == '/' {
+            (i..c.len()).find(|&j| c[j] == '\n').unwrap_or(c.len())
+        } else if at(i) == '/' && at(i + 1) == '*' {
+            let (mut j, mut depth) = (i, 0);
+            loop {
+                match (at(j), at(j + 1)) {
+                    ('/', '*') => (depth, j) = (depth + 1, j + 2),
+                    ('*', '/') => (depth, j) = (depth - 1, j + 2),
+                    _ => j += 1,
+                }
+                if depth == 0 || j >= c.len() {
+                    break j.min(c.len());
+                }
+            }
+        } else if at(i) == 'r' && matches!(at(i + 1), '"' | '#') && !ident_before(&c, i) {
+            let hashes = c[i + 1..].iter().take_while(|&&h| h == '#').count();
+            if at(i + 1 + hashes) != '"' {
+                0
+            } else {
+                let close: Vec<char> = std::iter::once('"').chain(vec!['#'; hashes]).collect();
+                let from = i + 2 + hashes;
+                (from..c.len())
+                    .find(|&j| c[j..].starts_with(&close))
+                    .map_or(c.len(), |j| j + close.len())
+            }
+        } else if at(i) == '"' {
+            let mut j = i + 1;
+            while j < c.len() && c[j] != '"' {
+                j += if c[j] == '\\' { 2 } else { 1 };
+            }
+            (j + 1).min(c.len())
+        } else if at(i) == '\'' && (at(i + 1) == '\\' || at(i + 2) == '\'') {
+            // a char literal ('x', '\n', '"'); a lifetime has no closing quote
+            let mut j = i + 2;
+            while j < c.len() && c[j] != '\'' {
+                j += 1;
+            }
+            (j + 1).min(c.len())
+        } else {
+            0
+        };
+        if end > i {
+            out.extend(c[i..end].iter().map(|&ch| blank(ch)));
+            i = end;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn ident_before(c: &[char], i: usize) -> bool {
+    i > 0 && (c[i - 1].is_ascii_alphanumeric() || c[i - 1] == '_')
+}
+
+#[test]
+fn code_only_drops_comments_and_strings() {
+    let src = "a(); // regs::X\n/* regs::Y /* nested */ regs::Z */ b();\n\
+               let s = \"regs::S \\\" regs::Q\"; let c = '\"'; let r = r#\"regs::R\"#; regs::KEEP<'a>";
+    let code = code_only(src);
+    assert!(word_at(&code, "regs::KEEP") && word_at(&code, "a") && word_at(&code, "b"));
+    for gone in ["regs::X", "regs::Y", "regs::Z", "regs::S", "regs::Q", "regs::R"] {
+        assert!(!word_at(&code, gone), "{gone} survived: {code}");
+    }
+    assert_eq!(code.len(), src.len());
+}
+
 #[test]
 fn every_read_item_has_a_reader() {
     let mcu = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -65,7 +143,7 @@ fn every_read_item_has_a_reader() {
         .map(|p| {
             let t = fs::read_to_string(&p).unwrap();
             let cut = t.find("#[cfg(test)]").unwrap_or(t.len());
-            (p, t[..cut].to_string())
+            (p, code_only(&t[..cut]))
         })
         .collect();
     let mut unread = Vec::new();
