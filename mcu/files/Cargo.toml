@@ -10,7 +10,6 @@ fat = { path = "../fat" }
 dmm = { path = "../dmm" }
 fpgamap = { path = "../fpgamap" }
 settings = { path = "../settings" }
-ui = { path = "../ui" }
 
 [dev-dependencies]
 fpga-model = { path = "../fpga-model" }

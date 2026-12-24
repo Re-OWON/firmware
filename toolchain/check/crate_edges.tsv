@@ -21,6 +21,7 @@ console	fpgamap	dep
 console	scope-core	dep
 console	scpi	dep
 console	ui	dep
+dmm	scope-core	dep
 filereply	console	dep
 filereply	files	dep
 filereply	fpgamap	dep
@@ -29,7 +30,6 @@ files	fat	dep
 files	fpga-model	dev
 files	fpgamap	dep
 files	settings	dep
-files	ui	dep
 fpga-model	regs	dep
 fpga-model	testdata/recorded	dev
 fpgamap	fpga-model	dep

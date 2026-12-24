@@ -439,7 +439,8 @@ fn ref_zeroed_and_erased_clusters_read_no_waveform_saved() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 - R2 - R3 - R4 -");
 }
 
-/// The ShownWrite tests (of ref_shown::RefShown with the bus methods): the shown state's FPGA writes.
+/// The ShownWrite tests (of ref_shown::RefShown with the bus methods): the shown state's FPGA
+/// writes.
 mod shown_write {
     use crate::refs::ShownWrite;
     use fpga_model::RegFile;

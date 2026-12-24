@@ -123,9 +123,9 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
         row.as_str(),
         std::format!(
             "5.000,{},{},{}\r\n",
-            ui::dmm_screen::value_text(&ok, v).as_str(),
-            ui::dmm_screen::unit_text(&ok).as_str(),
-            ui::dmm_screen::range_text(&ok, v).as_str()
+            dmm::text::value_text(&ok, v).as_str(),
+            dmm::text::unit_text(&ok).as_str(),
+            dmm::text::range_text(&ok, v).as_str()
         )
     );
     assert!(row.as_str().starts_with("5.000,1.234,V,Auto "), "{}", row.as_str());

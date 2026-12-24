@@ -5,11 +5,11 @@
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
 use crate::{FileResult, Lend};
 use core::fmt::Write as _;
+use dmm::text::{range_text, unit_text, value_text};
 use dmm::{Reading, Variant};
 use fpgamap::csv::fixed;
 use fpgamap::measure::{TYPE_NAMES, Value, chosen};
 use fpgamap::user::{tag_factor, tag_unit};
-use ui::dmm_screen::{range_text, unit_text, value_text};
 
 /// Row interval choices (Save > File > Interval option index) in ms.
 pub const INTERVAL_MS: [u32; 3] = [1_000, 10_000, 60_000];
