@@ -1,4 +1,4 @@
-//! Reference waveforms R1-R4: the runtime state of what the FPGA REF layer shows.
+//! Reference waveforms 1 to 4: the runtime state of what the FPGA REF layer shows.
 //! Display = runtime only: every slot Off after boot and after an FPGA image load (no saved mask); Save -> Reference
 //! writes SYSTEM/NREF.BIN (settings::nref) and then shows the slot through the same recall path as Display On.
 //! The menu's Reference > Display value always equals the mask bit of Reference > Target (`sync_menu`): the fw calls
@@ -40,7 +40,7 @@ pub enum Missing {
     // The wire code of a variant is its position (`SETUP2` missing field): new variants only at the end.
     /// A record of another layout version: save the slot again.
     OtherFormat,
-    /// A record that no longer decodes (CRC, field or word damaged): save the slot again.
+    /// A record that does not decode (CRC, field or word damaged): save the slot again.
     Lost,
     /// The volume cannot be mounted or read at boot (not a FAT volume the fw handles, an I/O error).
     DriveError,
@@ -79,7 +79,7 @@ impl Missing {
 
 /// The shown REF slots: `mask` = the FPGA ref_show value the fw wrote last, `info` = the scales of each shown slot (None
 /// = not shown), `missing` = the last Display On that found nothing (slot, why) until the next REF change, a Target
-/// change or the menu bar leaving Save > Reference (the info line answers that Display press, block review N2).
+/// change or the menu bar leaving Save > Reference (the info line answers that Display press).
 /// Written by files::refs::ShownWrite (fw) or filled directly (host render, tests).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefShown {
@@ -144,7 +144,7 @@ impl RefShown {
     }
 
     /// Reference > Display = the mask bit of Reference > Target. A `missing` of another slot than Target is dropped:
-    /// Target changed (by its key, a recall, SCPI), and "R<n>: No waveform saved" would name a slot no longer selected.
+    /// Target changed (by its key, a recall, SCPI), and "R<n>: No waveform saved" would name a slot that is not selected any more.
     /// Returns the Display value to write (the choices are only read here).
     pub fn sync_menu(&mut self, menu: &UserSettings) -> RefMenuWrite {
         let slot = (menu.get(Setting::RefSlot) as usize).min(SLOTS - 1);
@@ -154,7 +154,7 @@ impl RefShown {
         RefMenuWrite { display: (self.mask >> slot) & 1 }
     }
 
-    /// After a menu key or the menu time: `missing` is dropped once the bar no longer shows Save > Reference (closed by
+    /// After a menu key or the menu time: `missing` is dropped once the bar does not show Save > Reference (closed by
     /// a key or the menu time, another menu opened), so the info line does not stay over the plot. true = dropped now
     /// (redraw).
     pub fn menu_seen(&mut self, menu: &Menu) -> bool {
@@ -215,7 +215,7 @@ mod tests {
         assert_eq!(m2.get(Setting::RefDisplay), 0);
     }
 
-    /// Block review (N2): a failed Display On names its slot only until Target changes or the bar leaves the
+    /// A failed Display On names its slot only until Target changes or the bar leaves the
     /// Reference menu (a key or the menu time).
     #[test]
     fn missing_ends_with_target_change_and_menu_close() {
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(r.missing(), None);
     }
 
-    /// Block review (N1): the saver compares `saved_form(values)` with the stored state (fw settings_io::Saver::note,
+    /// The saver compares `saved_form(values)` with the stored state (fw settings_io::Saver::note,
     /// open): Display On, Save -> Reference and a boot with a stored Display On each leave it equal (no NSETUP write).
     #[test]
     fn ref_display_never_dirties_the_saved_state() {

@@ -42,7 +42,7 @@ fn start_and_fail() {
     assert_eq!(d.link, Link::Off);
 }
 
-/// DMM-TOP-RANGE: the recorded DC V frames of ranges 1 to 4 (work/main/logs/dmm_frames_1224.log) send b4 = 0c, 14, 24, 44
+/// The recorded DC V frames of ranges 1 to 4 (a capture from the unit) send b4 = 0c, 14, 24, 44
 /// (bit 2 always set, not decoded) = 4, 3, 2, 1 decimals; range 4 shows 1000.0 V at count 10000 and OL one count above.
 /// The count ceiling of the chip is not measured, the overload limits stay.
 #[test]

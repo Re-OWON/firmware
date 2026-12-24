@@ -259,7 +259,7 @@ pub(crate) fn tab_tag_pen(face: &face::PFont, s: &str, tab: (i32, i32)) -> i32 {
 
 /// Columns of the trigger level marker's tab: 8 wide, the H1 S "T" ink is 7 columns (cols 312..=318 by `tab_tag_pen`), so
 /// the last tab column (319) is the blank column right of the T; the blank column left of it is the pointer column 311
-/// (the T no longer fills the tab edge to edge).
+/// (the T does not fill the tab edge to edge).
 const LEVEL_TAB: (i32, i32) = (312, 319);
 /// Every column the trigger level marker draws: pointer col 311 + `LEVEL_TAB` (host AC-coupling mask).
 pub const LEVEL_MARKER_COLS: (i32, i32) = (311, LEVEL_TAB.1);
@@ -316,7 +316,7 @@ pub(crate) const SCALE_ROOM: i32 = 52;
 /// A status-cell value text as drawn into a slot of `room` columns (slot fit): (M part, S part), drawn
 /// side by side on one baseline (the unit is smaller than the
 /// number). Two tiers: the number (sign, digits, point) in the M face and the SI prefix + unit in the S face when that
-/// split fits; else the whole text in the S face (M part empty; a HYPOTHESIS tier, the widest split "-20.0" M + "mV" S
+/// split fits; else the whole text in the S face (M part empty; a fallback tier; the widest split "-20.0" M + "mV" S
 /// is 50 pen columns, wider than a 40-column slot; the TRIG level slot is 50 columns and never uses it).
 pub(crate) fn value_parts(text: &str, room: i32) -> (&str, &str) {
     let number_end = text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(text.len());

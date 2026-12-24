@@ -152,7 +152,7 @@ fn tone_table_every_put_site() {
     }
 }
 
-/// Every scope key on DMM / GEN shows the same refusal text (there used to be two).
+/// Every scope key on DMM / GEN shows the same refusal text.
 #[test]
 fn scope_key_one_refusal_text() {
     for k in [Key::Ch1, Key::Ch2, Key::Chan, Key::Hor, Key::Cursor] {

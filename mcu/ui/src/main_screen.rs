@@ -241,7 +241,7 @@ pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
     }
     if let Some((slot, why)) = refs.missing() {
         put(&mut |t| {
-            // Plain writes, no write!: core::fmt::write sits in slow flash (hot_calls.py, statsband2).
+            // Plain writes, no write!: core::fmt::write sits in slow flash.
             let _ = t.write_char('R');
             let _ = crate::text::write_dec(t, slot as u64 + 1, 1);
             let _ = t.write_str(": ");
@@ -330,7 +330,7 @@ pub struct PowerInput {
 /// What the top bar's power symbol shows (the `MainView` power fields; the DMM / GEN pages carry it in their views).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PowerShown {
-    /// External power from the PB0 pin: USB plug + charging bolt (HYPOTHESIS: see `PowerInput::external`).
+    /// External power from the PB0 pin: USB plug + charging bolt (assumption: see `PowerInput::external`).
     pub external: bool,
     /// Battery charge 0..=4 bars.
     pub battery_bars: u8,
@@ -448,7 +448,7 @@ fn chrome<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str, dig
 }
 
 /// The time/div label of the look: `label` (`fpgamap::acq::TB_LABEL`, "500us") with its micro "u" written as the look's
-/// micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write! (hot_calls.py).
+/// micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write! (core::fmt::write sits in slow flash).
 pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core::fmt::Result {
     let micro = crate::main_chrome::CHROME_PREFIX[2];
     let mut start = 0;
@@ -494,7 +494,7 @@ pub fn math_scale_text<W: core::fmt::Write>(w: &mut W, u: fpgamap::chan_math::Un
 /// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and :ACQuire:DEPMem names),
 /// else whole thousands truncated ("8K" = 8000 samples), below 1000 the count (65536 showed "65K").
 fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
-    // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw (hot_calls.py).
+    // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
     if len >= 1024 && len % 1024 == 0 {
         crate::text::write_dec(w, (len / 1024) as u64, 1)?;
         w.write_char('K')
@@ -545,7 +545,7 @@ pub fn trig_col(h_pos_ps: i64, tb_ps: u64) -> i64 {
     i64::from(crate::cursor::TRIG_COL).saturating_add(if h_pos_ps < 0 { -h_px } else { h_px })
 }
 
-/// Column of the trigger-time marker: `trig_col` kept on screen (HYPOTHESIS as marker_row).
+/// Column of the trigger-time marker: `trig_col` kept on screen (clamped like `marker_row`).
 pub fn trig_time_col(h_pos_ps: i64, tb_ps: u64) -> i32 {
     trig_col(h_pos_ps, tb_ps).clamp(i64::from(crate::cursor::COL_MIN + 4), i64::from(crate::cursor::COL_MAX - 4)) as i32
 }

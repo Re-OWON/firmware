@@ -1,8 +1,10 @@
-//! `FACE-CLEAN` on the device faces (the same definitions as the retired host form, here over
-//! `PFont::glyph_ink` + the pub `Glyph` fields). A face is clean when its glyph-set metrics agree (stem, x-height, digit advance),
-//! no counter is lost, and no two neighbouring glyphs of a drawn string touch: an ink pixel of the left glyph 8-adjacent to or
-//! on an ink pixel of the right one at the pen positions of `face::text`. `assert_text` is called from the `put` of the chrome,
-//! dmm and gen slot-fit recorders, so every string those pages can show is checked; `face_clean` checks the menu strings.
+//! Cleanliness check on the device faces (the same definitions as the host form, here over
+//! `PFont::glyph_ink` + the pub `Glyph` fields). A face is clean when its glyph-set metrics agree
+//! (stem, x-height, digit advance), no counter is lost, and no two neighbouring glyphs of a drawn
+//! string touch: an ink pixel of the left glyph 8-adjacent to or on an ink pixel of the right one
+//! at the pen positions of `face::text`. `assert_text` is called from the `put` of the chrome, dmm
+//! and gen slot-fit recorders, so every string those pages can show is checked; `face_clean` checks
+//! the menu strings.
 extern crate std;
 use crate::face::{Glyph, PFont, T2};
 use crate::menu::*;
@@ -138,7 +140,7 @@ fn touching_pairs(f: &PFont, strings: &BTreeSet<String>) -> BTreeSet<(char, char
     hit
 }
 
-/// Digit pairs and each digit with `. - + : /` in both orders (R13).
+/// Digit pairs and each digit with `. - + : /` in both orders.
 fn digit_set() -> BTreeSet<String> {
     let mut v = BTreeSet::new();
     for a in "0123456789".chars() {
@@ -184,7 +186,7 @@ fn menu_strings() -> BTreeSet<String> {
 
 /// Of the product faces S and M: zero defects on the menu strings, the digit set, all 100 x 100 ordered pairs of the face charset
 /// and the glyph-set measures; the recorders of the chrome / dmm / gen pages assert their own texts through `assert_text`. The counts print with
-/// `--nocapture` (`FACE-CLEAN touching R2 set / all-pairs`).
+/// `--nocapture` (one line per face: the touching pairs of the digit set and of all pairs).
 #[test]
 fn face_clean() {
     let menus = menu_strings();

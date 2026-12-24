@@ -84,7 +84,7 @@ impl OverlayKind {
 pub struct Screen<'a> {
     pub page: Page,
     pub menu: &'a menu::Menu,
-    /// The user's option values, measures and decode options the menu and the readouts show (R3).
+    /// The user's option values, measures and decode options the menu and the readouts show.
     pub user: &'a menu::UserSettings,
     pub cursors: &'a cursor::Cursors,
     /// The setup the chrome shows: the running one, else the user's (not the defaults while no acquisition runs).
@@ -147,13 +147,13 @@ impl Decoded<'_> {
     pub const NONE: Decoded<'static> = Decoded { entries: &[], per_px_q8: 256, stamp: 0, idle: None, page: None };
 }
 
-// Each widget view is built on its own frame, so screen::draw stays <= 1024 B (fw stack_frames.sh)
-#[inline(never)] // own stack frame (fw stack_frames.sh)
+// Each widget view is built on its own frame, so screen::draw stays <= 1024 B (fw stack-frame check)
+#[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_dmm(frame: &mut Frame, v: &Screen<'_>) {
     dmm_screen::draw(frame, &dmm_screen::view(v.dmm_ui).with_power(main_screen::PowerShown::of(v.power)));
 }
 
-#[inline(never)] // own stack frame (fw stack_frames.sh); cold flash (fw memory.x cold block)
+#[inline(never)] // own stack frame (fw stack-frame check); cold flash (fw memory.x cold block)
 fn draw_gen(frame: &mut Frame, v: &Screen<'_>) {
     // Only the rows of this band are formatted
     // the preview curve from the cache (no gen::Sampler::at in the band draw)
@@ -161,7 +161,7 @@ fn draw_gen(frame: &mut Frame, v: &Screen<'_>) {
     gen_screen::draw_cached(frame, &view, v.arb_table, v.gen_preview);
 }
 
-#[inline(never)] // own stack frame (fw stack_frames.sh)
+#[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     decode_view::draw(frame, &decode_view::view(v.menu, v.user, v.decode.entries, v.decode.idle, v.decode.per_px_q8));
     if let Some(l) = list_view(v, held) {
@@ -184,7 +184,7 @@ fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
     v.decode.entries.len() | (list << 8)
 }
 
-#[inline(never)] // own stack frame (fw stack_frames.sh)
+#[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_menu(frame: &mut Frame, v: &Screen<'_>) {
     menu::draw(frame, &menu::view(v.menu, v.user, fft_items(v.fft_cfg)));
 }
@@ -196,7 +196,7 @@ const CELL_TEXTS: main_screen::TextBlocks = main_screen::TextBlocks { top_bar: f
 /// The look's status cells of an open menu (`main_screen::menu_cells`, `MENU_CELLS`) from the same
 /// live view as the main screen, rebuilt here so `draw` keeps no MainView over its later stages (stack frame). `held` =
 /// `draw`'s run-and-held state.
-#[inline(never)] // own stack frame (fw stack_frames.sh)
+#[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     if !main_screen::MENU_CELLS || !v.menu.is_open() || !frame.rows_hit(menu::BAR_TOP, crate::HEIGHT as i32 - 1) {
         return;
@@ -218,7 +218,7 @@ fn scope_live<'a>(v: &Screen<'_>, held: bool, text: &'a mut main_screen::LiveTex
 }
 
 /// The whole screen into `frame` (one band; the caller sweeps the bands). `held` = the record is held (STOP marker).
-#[inline(never)] // its own stack frame (the fw checks every frame <= 1024 B: toolchain/flash/stack_frames.sh), not folded into the fw caller
+#[inline(never)] // its own stack frame (the fw checks every frame <= 1024 B), not folded into the fw caller
 pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let Screen { menu, user, cursors, shown, .. } = *v;
     match v.page {
@@ -326,7 +326,7 @@ pub enum OverlayDrawn {
 /// symbol's bars, the AC trigger mean only while the trigger is AC coupled, the About time to the minute).
 /// A view that is a big value (the measure readout, the FFT label with its peak table, the DMM statistics; the S7 Bode and event
 /// list views likewise) is kept as a change key of at most 8 B (`Drawn::fft`, `dmm_stats`, `meas`; `key_mix`), not
-/// as the value: `Drawn::update` holds two of these on its stack frame (fw stack_frames.sh, frame <= 960 B).
+/// as the value: `Drawn::update` holds two of these on its stack frame (fw stack-frame check, frame <= 960 B).
 #[derive(Clone)]
 pub struct Drawn {
     page: Page,
@@ -477,7 +477,7 @@ impl FftMemo {
 
     /// The FFT label's change key of this pass (None = no label; the whole label is built for it), from the memo when this pass's
     /// label inputs equal the last pass's. The one place the key is built.
-    #[inline(never)] // its own stack frame (fw stack_frames.sh): beside `Drawn::build`, not under `Drawn::update`'s new Drawn
+    #[inline(never)] // its own stack frame (fw stack-frame check): beside `Drawn::build`, not under `Drawn::update`'s new Drawn
     fn key(&mut self, v: &Screen<'_>) -> Option<u64> {
         let probe = probes(v.user);
         let mut inputs = [0; MEMO_WORDS];
@@ -510,7 +510,7 @@ impl Drawn {
     }
 
     /// `of` with the FFT label's change key given (`FftMemo::key`).
-    #[inline(never)] // its own stack frame (fw stack_frames.sh)
+    #[inline(never)] // its own stack frame (fw stack-frame check)
     fn build(v: &Screen<'_>, held: bool, fft: Option<u64>) -> Drawn {
         let (menu, user) = (v.menu, v.user);
         let src = user.measure_source();
@@ -561,7 +561,7 @@ impl Drawn {
     }
 
     /// Become what `draw(frame, v, held)` shows; the bands that differ from before (`dirty`).
-    #[inline(never)] // one new Drawn on its own frame (fw stack_frames.sh)
+    #[inline(never)] // one new Drawn on its own frame (fw stack-frame check)
     pub fn update(&mut self, memo: &mut FftMemo, v: &Screen<'_>, held: bool) -> crate::BandMask {
         let fft = memo.key(v);
         let new = Drawn::build(v, held, fft);

@@ -86,8 +86,8 @@ pub mod carbon {
     pub const MAGENTA: Code = Code::palette(12);
 }
 
-/// Look roles shared by the modules: one name per meaning, the colour in the Carbon set (where palette index 5 is the
-/// dark SURFACE_HI and no longer a light grey).
+/// Look roles shared by the modules: one name per meaning, the colour in the Carbon set (where
+/// palette index 5 is the dark SURFACE_HI).
 pub mod look {
     use super::Code;
     /// Secondary text (key hints, About labels, the note line): the GREY2 text grey.
@@ -96,8 +96,9 @@ pub mod look {
     pub const SELECT_FILL: Code = Code::WHITE;
     /// Ink on `SELECT_FILL`.
     pub const SELECT_INK: Code = Code::BLACK;
-    /// Time cursor lines, their end labels and readout (crate::cursor::colour): CYAN, palette 11 (register 0xCB, docs/46-register-map.md), which no FPGA layer uses (traces CH1 / CH2,
-    /// span lane 2 = ORANGE, REF = MAGENTA, grid = palette 13), so the lines never read as the trigger or a trace.
+    /// Time cursor lines, their end labels and readout (crate::cursor::colour): CYAN, palette 11
+    /// (register 0xCB), which no FPGA layer uses (traces CH1 / CH2, span lane 2 = ORANGE, REF =
+    /// MAGENTA, grid = palette 13), so the lines never read as the trigger or a trace.
     pub const CURSOR_TIME: Code = super::carbon::CYAN;
 }
 

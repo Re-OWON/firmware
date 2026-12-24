@@ -72,11 +72,11 @@ fn focus_fills_exactly_its_cell() {
     }
 }
 
-/// Slot fit (A1b asserted): the widest text of every formatted slot of the fresh chrome
+/// Slot fit: the widest text of every formatted slot of the fresh chrome
 /// against its slot, measured with the T2 face advances (`PFont::width`) over the full format range, as the chrome
 /// draws it (the scale, level, timebase and Math scale: `main_chrome::value_parts`, two tiers: M number + S unit, whole
 /// S text; the unit is smaller than the number). Every
-/// overflow is printed one per line (`SLOT-FIT overflow ...`, `cargo test -- --nocapture`), then the count is asserted
+/// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
 #[test]
 fn slot_fit_records_overflows() {
@@ -228,7 +228,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
     }
 }
 
-/// .1 (F3): through `main_screen::live` + `draw`, every channel position and the trigger level at
+/// Marker clamp: through `main_screen::live` + `draw`, every channel position and the trigger level at
 /// both clamp ends (top and bottom, either trigger source): no zero or level marker pixel in the marker columns (0..=9,
 /// 311..=319) outside the plot rows 19..=220, and the marker reaches the clamp end (its tab on the first / last trace
 /// row). Marker pixels = the pixels that differ from the same view with every marker at the screen centre.
@@ -277,7 +277,7 @@ fn markers_stay_in_the_plot_at_both_clamp_ends() {
     assert_eq!(checked, 16);
 }
 
-/// .2 (F6), every CH tag ("1", "2") inks only cols 1..=7 of its zero marker
+/// Every CH tag ("1", "2") inks only cols 1..=7 of its zero marker
 /// (tag ink = the pixels that differ from the same marker with a blank tag).
 #[test]
 fn zero_marker_tag_ink_inside_the_tab() {

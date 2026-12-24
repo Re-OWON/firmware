@@ -122,7 +122,7 @@ fn three_lane_dump_collects_lane_2() {
     assert!(matches!(collect(&flipped).verdict(), Err(Error::Sum { .. })));
 }
 
-/// Lane 2 renders under CH1 / CH2, over REF, in palette register 10 (compose.py stage 4), only where the
+/// Lane 2 renders under CH1 / CH2, over REF, in palette register 10 (compose stage 4), only where the
 /// overlay is the key.
 #[test]
 fn lane_2_draws_in_palette_10_under_the_channels() {

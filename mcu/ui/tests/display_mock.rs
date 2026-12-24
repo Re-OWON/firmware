@@ -337,7 +337,7 @@ fn assert_bar(m: &Mock) -> Vec<u8> {
 
 #[test]
 fn progress_word_layout_matches_compose() {
-    // compose.py: bar_show = bit 0, bar_percent = bits 7:1 (clamped to 100 by the FPGA)
+    // FPGA compose stage: bar_show = bit 0, bar_percent = bits 7:1 (clamped to 100 by the FPGA)
     assert_eq!(progress_word(None), 0);
     assert_eq!(progress_word(Some(0)), 1);
     assert_eq!(progress_word(Some(37)), 37 << 1 | 1);

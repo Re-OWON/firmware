@@ -11,7 +11,7 @@ use crate::menu::Key;
 use core::fmt::Write;
 use dmm::{Func, Group, Input, Meter, Plan, Reading, Session, Variant};
 
-// The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block, hot_calls.py ALLOW).
+// The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
 #[path = "fresh_look/dmm_page.rs"] pub(crate) mod page;
 pub use page::draw;
 
@@ -65,14 +65,14 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
             if d.stats.on {
                 d.stats.reset();
             } else {
-                d.note = "Min/Max/Avg is off (Return)"; // HYPOTHESIS: wording is ours
+                d.note = "Min/Max/Avg is off (Return)"; // our own wording
             }
             DmmEvent::Redraw
         }
         Key::RunStop => {
             // a hold with nothing held has no use: refuse it (releasing a hold is always allowed)
             if !d.hold && d.shown().is_none() {
-                d.note = "No reading to hold"; // HYPOTHESIS: wording is ours
+                d.note = "No reading to hold"; // our own wording
                 return DmmEvent::Redraw;
             }
             // the hold is local (no chip key: byte 1 only toggles frame bit b7.5)
@@ -115,7 +115,7 @@ pub fn func_name(func: Func, input: Option<Input>) -> &'static str {
     }
 }
 
-/// Value text: sign, count with `exp` decimals; "OL" on overload (C10).
+/// Value text: sign, count with `exp` decimals; "OL" on overload.
 pub fn value_text(r: &Reading, v: Variant) -> Text24 {
     let mut t = Text24::new();
     if r.overload(v) {
@@ -152,7 +152,7 @@ pub fn range_text(r: &Reading, v: Variant) -> Text24 {
     t
 }
 
-/// What the DMM screen shows (R3): built by `view` from the session, read by `draw`. Equal views draw the same
+/// What the DMM screen shows: built by `view` from the session, read by `draw`. Equal views draw the same
 /// picture (the firmware redraws when the view changes).
 #[derive(Clone, Copy, PartialEq)]
 pub struct DmmView {

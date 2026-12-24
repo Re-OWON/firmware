@@ -264,7 +264,7 @@ impl FftLabel {
             Window::Hann => "Hann",
             Window::FlatTop => "Flat",
         };
-        // Plain writes, no write!: core::fmt::write sits in slow flash (hot_calls.py, statsband2).
+        // Plain writes, no write!: core::fmt::write sits in slow flash.
         w.write_str(if self.both {
             "FFT CH1+2 "
         } else if self.math {

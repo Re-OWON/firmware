@@ -18,7 +18,7 @@ pub(crate) use bar::peek_window;
 #[cfg(test)]
 pub(crate) use bar::{tab_box_x1, tab_dot_x, TAB_TEXT, TAB_X0};
 
-/// One item box of the bar as drawn (R3): what `draw` puts in the box, resolved from the item and the settings.
+/// One item box of the bar as drawn: what `draw` puts in the box, resolved from the item and the settings.
 #[derive(Clone, Copy)]
 enum SlotView {
     /// No box.
@@ -56,7 +56,7 @@ struct ListView {
     measures: u16,
 }
 
-/// The peek list (step 4): the Choice / Field slot, its entries (the item's options; FileNumber: the file names)
+/// The peek list: the Choice / Field slot, its entries (the item's options; FileNumber: the file names)
 /// and the shown one.
 #[derive(Clone, Copy)]
 pub(crate) struct PeekView {
@@ -76,7 +76,7 @@ pub(crate) struct TabView {
     at: u8,
 }
 
-/// What the menu bar shows (R3): built by `view` from the menu, the settings and the FFT options, read by `draw`.
+/// What the menu bar shows: built by `view` from the menu, the settings and the FFT options, read by `draw`.
 /// `slots` is `None` while the menu is closed (the main screen owns the rows then).
 #[derive(Clone, Copy)]
 pub struct MenuView {

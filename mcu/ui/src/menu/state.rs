@@ -64,7 +64,7 @@ pub(super) enum Armed {
     Peek(u8, u32),
 }
 
-/// How long a peek list stays up after the last step (ui-port-b step 4).
+/// How long a peek list stays up after the last step.
 pub const PEEK_MS: u32 = 1500;
 
 /// The Hold item's note when a press is refused (the FFT view shows CH1+CH2).
@@ -123,7 +123,7 @@ impl SegState {
     }
 }
 
-// RAM guard (static budget, fw stack_frames.sh): the 7-byte segment state lives in the Menu's padding (the Menu is
+// RAM guard (static budget, fw stack-frame check): the 7-byte segment state lives in the Menu's padding (the Menu is
 // in the UI state and copied into screen::Drawn); 8 bytes made it 80.
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::size_of::<Menu>() <= 72);
@@ -644,8 +644,9 @@ impl Menu {
     /// next option (`back` false), the peek list's Up the previous one (`back` true). Each step applies the
     /// side effects the forward press applies on reaching that value, never those of the values in between (Up from
     /// Math A+B to Off is one Math-off step, not three presses through AxB and A-B).
-    /// HYPOTHESIS (no mock or doc shows an Up step on a Field): Up = the step to the previous value with the
-    /// forward press's rules for that value; the two-option items toggle (Up = Down).
+    /// HYPOTHESIS: Up = the step to the previous value; that step applies the forward press's rules
+    /// for that value, the two-option items toggle (Up = Down), and an Up key on a Field of the
+    /// original would show it wrong.
     #[inline(never)]
     fn field_step(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, item: Field, back: bool) -> Event {
         // the next (previous) of `n` options cycling from `v`
@@ -724,8 +725,9 @@ impl Menu {
             Field::Segments => {
                 // from the shown (clamped) option, wrapping to Off after the setup's largest: every press changes what is
                 // shown (with no segment possible, deep / roll: it stays Off)
-                // HYPOTHESIS: the entries above the setup's largest stay in the peek list and Up skips
-                // them as the press does: Up from Off lands on the largest (none possible: it stays Off)
+                // HYPOTHESIS: Up skips the entries above the setup's largest as the press does;
+                // they stay in the peek list (Up from Off lands on the largest, none possible: it
+                // stays Off), and the original's peek list on such a setup would show it wrong.
                 let (shown, max) = (self.seg_option(u), self.seg.max_log2());
                 let to = match back {
                     false if shown >= max => 0,
@@ -866,7 +868,7 @@ impl Menu {
         Some(event)
     }
 
-    /// A key while a peek list is up (fresh look, step 4): Down = the next entry, Up = the previous one (the
+    /// A key while a peek list is up: Down = the next entry, Up = the previous one (the
     /// shown value, `Event::Set` as the F key; a Field: `field_step`, Down = one more press), each step
     /// restarting the PEEK_MS; None = no live peek or another key
     /// (the caller's path closes the list, then the key acts as today). On the DMM / GEN overlays Up / Down never come
@@ -898,7 +900,8 @@ impl Menu {
         let step = if back { n - 1 } else { 1 };
         let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
         // The step skips a refused entry (`UserSettings::allowed`) in the travel direction.
-        // HYPOTHESIS: a refused entry stays in the peek list (shown) (no mock shows a refused entry)
+        // HYPOTHESIS: a refused entry stays in the peek list (shown); the original's peek list with
+        // a refused entry would show it wrong.
         for _ in 0..n {
             v = (v + step) % n;
             if u.allowed(setting, v as u8) {

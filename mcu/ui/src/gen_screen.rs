@@ -17,8 +17,8 @@ pub use fpgamap::gen_settings::{Field, GenSettings, Kind, AMPL_MIN_MV, DEFAULT_M
 use fpgamap::gen_settings::{type_name, GenMod, ModMode, FIELDS, NOISE_MAX};
 use fpgamap::num::div_round_u;
 
-// The page drawing: a child module, so its symbols stay under `gen_screen::` (fw memory.x cold block, hot_calls.py
-// ALLOW); pub(crate) for the test files (row geometry).
+// The page drawing: a child module, so its symbols stay under `gen_screen::` (fw memory.x cold block);
+// pub(crate) for the test files (row geometry).
 #[path = "fresh_look/gen_page.rs"] pub(crate) mod page;
 pub use page::{draw_cached, PREVIEW};
 use page::row_rows;
@@ -264,7 +264,7 @@ pub enum GenEvent {
     Output(bool),
 }
 
-/// The generator screen's own state (R3): the selected row, the alternate-field bits, the digit cursors and the notes
+/// The generator screen's own state: the selected row, the alternate-field bits, the digit cursors and the notes
 /// of the last key. The settings (`GenSettings`, with the output on / off) are the app's (`App::gen`) and are passed to
 /// every key and draw call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,7 +343,7 @@ impl GenUi {
     }
 
     /// A file selection failed (no file, bad file): `failed` = the Type value it selected (a file slot, never 0); the
-    /// App calls `type_from_end` when the Type changed since (the failed slot no longer neighbours the shown one).
+    /// App calls `type_from_end` when the Type changed since (the failed slot is not next to the shown one).
     pub fn type_failed(&mut self, failed: u8) {
         self.type_from = failed;
     }
@@ -395,7 +395,7 @@ impl GenUi {
         l
     }
 
-    /// Select a shape (F1): the row cursor stays in the new menu, the frequency follows its limit.
+    /// Select a shape: the row cursor stays in the new menu, the frequency follows its limit.
     pub fn set_kind(&mut self, s: &mut GenSettings, k: Kind) {
         s.set_kind(k);
         self.clamp_sel(s);
@@ -842,7 +842,7 @@ struct RowView {
     cursor: Option<usize>,
 }
 
-/// What the generator screen shows (R3): built by `view` from the settings + the screen state, read by `draw`.
+/// What the generator screen shows: built by `view` from the settings + the screen state, read by `draw`.
 #[derive(Clone, Copy)]
 pub struct GenView {
     /// Shape name (+ the arb waveform's) in the top bar.
