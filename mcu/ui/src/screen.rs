@@ -644,7 +644,7 @@ pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: usize) -> u64 {
 
 /// The Measure > FFT items' options of the FFT view config (no view yet = the power-up view's).
 pub fn fft_items(cfg: Option<fpgamap::fft::Fft>) -> fpgamap::fft::MenuOptions {
-    fpgamap::fft::MenuItem::options_of(&cfg.unwrap_or_default())
+    cfg.unwrap_or_default().menu_options()
 }
 
 /// Cursor readout scale from the shown setup (running, else the user's).

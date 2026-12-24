@@ -111,6 +111,12 @@ pub enum Source {
 }
 
 impl Source {
+    /// The menu options, in menu order.
+    pub const CH1_OPTION: u8 = 0;
+    pub const CH2_OPTION: u8 = 1;
+    pub const MATH_OPTION: u8 = 2;
+    pub const BOTH_OPTION: u8 = 3;
+
     pub const fn is_math(self) -> bool {
         matches!(self, Source::Math)
     }
@@ -119,13 +125,13 @@ impl Source {
         matches!(self, Source::Both { .. })
     }
 
-    /// Menu option index: CH1 0, CH2 1, Math 2, CH1+CH2 3.
+    /// The menu option index.
     pub const fn option(self) -> u8 {
         match self {
-            Source::Ch1 => 0,
-            Source::Ch2 => 1,
-            Source::Math => 2,
-            Source::Both { .. } => 3,
+            Source::Ch1 => Source::CH1_OPTION,
+            Source::Ch2 => Source::CH2_OPTION,
+            Source::Math => Source::MATH_OPTION,
+            Source::Both { .. } => Source::BOTH_OPTION,
         }
     }
 
@@ -133,9 +139,9 @@ impl Source {
     /// first turn, from CH1 or Math it starts at CH1.
     pub const fn with_option(self, o: u8) -> Source {
         match o {
-            0 => Source::Ch1,
-            1 => Source::Ch2,
-            2 => Source::Math,
+            Source::CH1_OPTION => Source::Ch1,
+            Source::CH2_OPTION => Source::Ch2,
+            Source::MATH_OPTION => Source::Math,
             _ => match self {
                 Source::Ch2 => Source::Both { next_ch2: true },
                 Source::Both { next_ch2 } => Source::Both { next_ch2 },
@@ -284,29 +290,24 @@ impl MenuItem {
         (o & !(self.mask() << self.shift())) | ((v as u16) << self.shift())
     }
 
-    /// The menu options of `f`.
-    pub fn options_of(f: &Fft) -> MenuOptions {
-        MenuItem::ALL.iter().fold(0, |o, i| i.put(o, i.option_of(f)))
-    }
-
-    /// The option a press moves this item to from `o`: the next one; the Source skips Math while the Math item is off
+    /// The option a press moves this item to from `current`: the next one; the Source skips Math while the Math item is off
     /// (the FFT of the Math stream needs the Math trace, so Math is only a Source choice while it is on).
-    pub const fn next_option(self, o: MenuOptions, math_on: bool) -> u8 {
-        let next = (self.get(o) + 1) % self.options();
-        if matches!(self, MenuItem::Source) && !math_on && next == 2 { 3 } else { next }
+    pub const fn next_option(self, current: u8, math_on: bool) -> u8 {
+        let next = (current + 1) % self.options();
+        if self.is_hidden(next, math_on) { next + 1 } else { next }
     }
 
-    /// The option an Up step of the peek list moves this item to from `o`: the previous one, with the
+    /// The option an Up step of the peek list moves this item to from `current`: the previous one, with the
     /// same Math skip as `next_option` (from CH1+CH2 the Source lands on CH2 while the Math item is off).
-    pub const fn prev_option(self, o: MenuOptions, math_on: bool) -> u8 {
+    pub const fn prev_option(self, current: u8, math_on: bool) -> u8 {
         let n = self.options();
-        let prev = (self.get(o) + n - 1) % n;
-        if matches!(self, MenuItem::Source) && !math_on && prev == 2 { 1 } else { prev }
+        let prev = (current + n - 1) % n;
+        if self.is_hidden(prev, math_on) { prev - 1 } else { prev }
     }
 
-    /// `f` with the Source Math (option 2) moved to CH1 while the Math item is off (the owner of the shadow view config).
-    pub const fn guard_math_view(f: Fft, math_on: bool) -> Fft {
-        if !math_on && f.source.is_math() { MenuItem::Source.with_option(f, 0) } else { f }
+    /// `option` is no choice now: the Source Math while the Math item is off.
+    const fn is_hidden(self, option: u8, math_on: bool) -> bool {
+        matches!(self, MenuItem::Source) && !math_on && option == Source::MATH_OPTION
     }
 
     /// Number of options of the item.
@@ -349,7 +350,7 @@ impl MenuItem {
     /// kept; the Unit also takes its own reference + gain (`Fft::with_unit`: linear with the dB reference = a flat top
     /// line). No Math source while Math is off (`next_option`).
     pub fn pressed(self, v: Fft, back: bool, math_on: bool) -> Fft {
-        let o = MenuItem::options_of(&v);
+        let o = self.option_of(&v);
         let next = if back { self.prev_option(o, math_on) } else { self.next_option(o, math_on) };
         let f = self.with_option(v, next);
         if self == MenuItem::Unit && f.unit.is_linear() != v.unit.is_linear() {
@@ -390,6 +391,20 @@ impl MenuItem {
 }
 
 impl Fft {
+    /// The menu options of the view.
+    pub fn menu_options(&self) -> MenuOptions {
+        MenuItem::ALL.iter().fold(0, |o, i| i.put(o, i.option_of(self)))
+    }
+
+    /// `self` with the Source Math moved to CH1 while the Math item is off (the owner of the shadow view config).
+    pub const fn guard_math(self, math_on: bool) -> Fft {
+        if !math_on && self.source.is_math() {
+            MenuItem::Source.with_option(self, Source::CH1_OPTION)
+        } else {
+            self
+        }
+    }
+
     /// `self` at size `size` with the start bin rescaled (x N' / N) so the shown start frequency stays (within one bin).
     pub const fn with_points(mut self, size: Size) -> Fft {
         let (from, to) = (self.size.points(), size.points());
@@ -654,7 +669,7 @@ mod tests {
             size: Size::K16,
             ..base
         };
-        let o = MenuItem::options_of(&all);
+        let o = all.menu_options();
         assert_eq!(o, 0b1_11_10_10_01_1, "6 items in 10 bits");
         let apply = |f: Fft, o: MenuOptions| {
             MenuItem::ALL.iter().fold(f, |f, i| i.with_option(f, i.get(o)))
@@ -663,7 +678,7 @@ mod tests {
         // Source Math (option 2) round-trips; it carries no channel, so CH1+CH2 chosen from Math starts at CH1
         let math = MenuItem::Source.with_option(all, 2);
         assert!(math.source == Source::Math && MenuItem::Source.option_of(&math) == 2);
-        assert!(apply(base, MenuItem::options_of(&math)).source.is_math());
+        assert!(apply(base, math.menu_options()).source.is_math());
         assert_eq!(MenuItem::Source.with_option(math, 0).source, Source::Ch1);
         assert_eq!(
             MenuItem::Source.with_option(math, 3).source,
@@ -675,7 +690,7 @@ mod tests {
             Source::Both { next_ch2: true },
             "CH2 -> CH1+CH2 keeps the CH2 turn"
         );
-        assert_eq!(MenuItem::options_of(&base), 0);
+        assert_eq!(base.menu_options(), 0);
     }
 
     /// The size codes, the take size, the power-up 16K and the menu On press taking an 8K view to 16K.

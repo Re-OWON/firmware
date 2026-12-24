@@ -8,7 +8,7 @@ extern crate std;
 use crate::menu::{
     self, Event, Item, Key, MenuDef, PATH_END, SETTINGS, Setting, TOP, UserSettings, shown_page_for,
 };
-use fpgamap::fft::{Fft, MenuItem, MenuOptions};
+use fpgamap::fft::{Fft, MenuOptions};
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -56,7 +56,7 @@ impl Menu {
     /// A key as the instrument runs it: the menu key on the choices + FFT options; an `Event::Fft(item)` moves the
     /// view's item to its next option (app::controls::fft_item_store).
     pub(crate) fn key(&mut self, key: Key, now_ms: u32) -> Event {
-        let r = self.menu.key(&mut self.user, MenuItem::options_of(&self.fft), key, now_ms);
+        let r = self.menu.key(&mut self.user, self.fft.menu_options(), key, now_ms);
         let e = r.event;
         self.cancelled |= r.redraw && e == Event::Ignored;
         if let Event::Fft(item) | Event::FftBack(item) = e {
@@ -73,7 +73,7 @@ impl Menu {
     /// `app::key_route::KeyRoute::Overlay`).
     pub(crate) fn overlay_key(&mut self, key: Key, now_ms: u32, gen_screen: bool) -> Event {
         self.menu
-            .overlay_key(&mut self.user, MenuItem::options_of(&self.fft), key, now_ms, gen_screen)
+            .overlay_key(&mut self.user, self.fft.menu_options(), key, now_ms, gen_screen)
             .event
     }
 
@@ -134,7 +134,7 @@ impl Menu {
 
     /// The option index of each Measure > FFT item (app::controls::fft_options).
     pub(crate) fn options(&self) -> MenuOptions {
-        MenuItem::options_of(&self.fft)
+        self.fft.menu_options()
     }
 
     /// The console FFT / FFT view store (app::controls::fft_view_store writes the shadow view config; the items show it).
@@ -144,9 +144,9 @@ impl Menu {
     }
 
     /// The one place the FFT view's Source Math goes to CH1 while Math is off
-    /// (`MenuItem::guard_math_view`, as app::controls::fft_math_guard / fft_view_store do).
+    /// (`Fft::guard_math`, as app::controls::fft_math_guard / fft_view_store do).
     fn guard_math_view(&mut self) {
-        self.fft = MenuItem::guard_math_view(self.fft, self.user.math() != 0);
+        self.fft = self.fft.guard_math(self.user.math() != 0);
     }
 }
 

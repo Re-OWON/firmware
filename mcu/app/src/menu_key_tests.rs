@@ -1,7 +1,7 @@
 //! Host tests of the key policy on the menu model (moved from ui/src/menu_tests.rs with app::controls):
 //! menu choices -> apply_menu, the stored focus -> arrow.
 extern crate std;
-use fpgamap::fft::{Fft, MenuItem, MenuOptions};
+use fpgamap::fft::{Fft, MenuOptions};
 use ui::menu::*;
 
 /// The menu with its two owners' values, as the instrument runs it: the user's choices (app::command::App::settings)
@@ -24,7 +24,7 @@ impl Menu {
         Menu {
             menu: ui::menu::Menu::new(),
             user: UserSettings::new(),
-            fft: MenuItem::options_of(&Fft::DEFAULT),
+            fft: Fft::DEFAULT.menu_options(),
         }
     }
 

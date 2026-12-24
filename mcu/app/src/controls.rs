@@ -399,7 +399,7 @@ pub fn choices_under(
 /// The option index of each Measure > FFT item: the shadow view config's (no view yet = the power-up view); the menu
 /// draws them and its FFT item press reads them (the view config is their one owner, never saved).
 pub fn fft_options<V: FftView + ?Sized>(view: &V) -> MenuOptions {
-    MenuItem::options_of(&view.fft_view().unwrap_or_default())
+    view.fft_view().unwrap_or_default().menu_options()
 }
 
 /// A Measure > FFT item press (`Event::Fft`) or peek Up step (`Event::FftBack`, `back`): the item's next (previous)
@@ -420,7 +420,7 @@ pub fn fft_item_store<V: FftView + ?Sized>(
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool {
     let Some(v) = view.fft_view() else { return false };
-    let g = MenuItem::guard_math_view(v, math_on);
+    let g = v.guard_math(math_on);
     if g == v {
         return false;
     }
@@ -431,16 +431,16 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
 /// The console's FFT view (FFT 0|1, FFT view) into the shadow config, the choices and the menu: the
 /// Measure > FFT items show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus follows
 /// its On/Off. A Source Math with Math off ends at CH1, like the menu's
-/// (`MenuItem::guard_math_view`).
+/// (`Fft::guard_math`).
 pub fn fft_view_store<V: FftView + ?Sized>(
     menu: &mut Menu,
     settings: &mut UserSettings,
     view: &Fft,
     shadow: &mut V,
 ) {
-    let view = MenuItem::guard_math_view(*view, settings.math() != 0);
+    let view = view.guard_math(settings.math() != 0);
     shadow.set_fft_view(&view);
-    menu.fft_view_set(settings, MenuItem::options_of(&view));
+    menu.fft_view_set(settings, view.menu_options());
 }
 
 /// (FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the shadow

@@ -365,20 +365,18 @@ pub(crate) fn fft_after(
     math_on: bool,
     back: bool,
 ) -> fpgamap::fft::MenuOptions {
-    item.put(
-        fft,
-        if back { item.prev_option(fft, math_on) } else { item.next_option(fft, math_on) },
-    )
+    let o = item.get(fft);
+    item.put(fft, if back { item.prev_option(o, math_on) } else { item.next_option(o, math_on) })
 }
 
 /// The FFT view's Source is the Math stream (the Math option is its op: FFT and Math stay on together).
 pub(super) fn fft_of_math(fft: fpgamap::fft::MenuOptions) -> bool {
-    fpgamap::fft::MenuItem::Source.get(fft) == 2
+    fpgamap::fft::MenuItem::Source.get(fft) == fpgamap::fft::Source::MATH_OPTION
 }
 
-/// The FFT view shows CH1+CH2 (Source option 3).
+/// The FFT view shows CH1+CH2.
 pub(super) fn fft_of_both(fft: fpgamap::fft::MenuOptions) -> bool {
-    fpgamap::fft::MenuItem::Source.get(fft) == 3
+    fpgamap::fft::MenuItem::Source.get(fft) == fpgamap::fft::Source::BOTH_OPTION
 }
 
 /// The FFT view is on.
