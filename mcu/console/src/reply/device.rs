@@ -149,7 +149,7 @@ pub fn crash_none() -> Action {
     crate::reply_lit(crate::lit!(b"CRASH none"))
 }
 
-/// `CRASH panic [<hex>..]`: the calls that led to the panic, innermost first; a 0 is no call and is left out.
+/// `CRASH panic [<hex>..]`: the calls that led to the panic, innermost first; a 0 is no call.
 pub fn crash_panic(calls: &[u32]) -> Action {
     line(|out| {
         let _ = out.write_str("CRASH panic");
@@ -159,7 +159,7 @@ pub fn crash_panic(calls: &[u32]) -> Action {
     })
 }
 
-/// `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>`: a fault record (`irq` of an `IRQ?` record).
+/// `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>`: a fault record (`irq` only for `IRQ?`).
 pub fn crash_fault(kind: &str, irq: Option<i32>, pc: u32, lr: u32, cfsr: u32) -> Action {
     line(|out| {
         let _ = write!(out, "CRASH {} ", kind);
@@ -296,7 +296,7 @@ mod tests {
                    "CRASH IRQ? irq -1 pc 0x00000000 lr 0x00000000 cfsr 0x00000000\r\n");
     }
 
-    /// The record -> reply line chain of the fw handler (fw console_cmd/device.rs `crash_reply`), per kind.
+    /// Record -> reply line per kind, as the fw handler does it (`crash_reply`).
     #[test]
     fn crash_record_to_line() {
         use app::diag::*;

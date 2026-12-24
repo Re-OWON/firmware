@@ -264,22 +264,27 @@ pub fn plain_record(kind: u32, detail: u32, sp: u32, st: FaultStatus) -> [u32; F
     [kind, 0, 0, detail, st.cfsr, st.hfsr, st.icsr, st.mmfar, sp]
 }
 
-/// Calls a panic record keeps. The innermost ones belong to the panic functions of `core` (at most 2 are kept: e.g.
-/// `Option::unwrap` goes through `unwrap_failed` and `panic`), the rest name the panicking function and its callers.
+/// Calls a panic record keeps. Up to 2 innermost ones lie in the panic functions of `core`
+/// (`Option::unwrap` goes through `unwrap_failed` and `panic`), the rest name the panicking
+/// function and its callers.
 pub const PANIC_CALLS: usize = 5;
 
-/// The calls that led to a panic, innermost first; 0 after the end of the chain. Walks the frame pointers: every
-/// function that makes a call stores the caller's frame pointer and, one word above, its return address. `frame` = the
-/// frame pointer of the panic handler, whose own return address (always in `core::panicking::panic_fmt`) is left out;
-/// `stack` = the RAM from the stack pointer to the stack top; `read` gives the word at an address and is asked only for
-/// aligned words inside `stack`. A call is kept as its return address - 3 (the Thumb bit off, back into the call
-/// instruction): the return address itself may already belong to the next line or function.
+/// The calls that led to a panic, innermost first; 0 after the end of the chain.
+///
+/// Walks the frame pointers: a function that makes calls stores its caller's frame pointer and, one
+/// word above, its return address. `frame` = the frame pointer of the panic handler, whose own
+/// return address (always in `core::panicking::panic_fmt`) is left out. `stack` = the RAM from the
+/// stack pointer to the stack top; `read` gives the word at an address and is asked only for
+/// aligned words inside `stack`.
+///
+/// A call is kept as its return address - 3 (the Thumb bit off, back into the call instruction):
+/// the return address itself may already belong to the next line or function.
 pub fn panic_calls(frame: u32, stack: Range<u32>, read: impl Fn(u32) -> u32) -> [u32; PANIC_CALLS] {
     let mut chain = [0; PANIC_CALLS + 1];
     let (mut frame, mut low) = (frame, stack.start);
     for call in &mut chain {
         // The frames lie one above the other, so the walk ends in any case.
-        if frame % 4 != 0 || frame < low || frame > stack.end.saturating_sub(8) {
+        if frame % 4 != 0 || frame < low || stack.end.saturating_sub(frame) < 8 {
             break;
         }
         *call = read(frame + 4).wrapping_sub(3);
@@ -290,7 +295,8 @@ pub fn panic_calls(frame: u32, stack: Range<u32>, read: impl Fn(u32) -> u32) -> 
     calls
 }
 
-/// Record of a panic: `calls` (`panic_calls`) in the words pc, lr, xpsr, CFSR and HFSR; `sp` as `plain_record`.
+/// Record of a panic: `calls` (`panic_calls`) in the words pc, lr, xpsr, CFSR and HFSR; `sp` as
+/// `plain_record`.
 pub fn panic_record(calls: [u32; PANIC_CALLS], sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
     let [a, b, c, d, e] = calls;
     [KIND_PANIC, a, b, c, d, e, st.icsr, st.mmfar, sp]
@@ -304,7 +310,7 @@ pub const KIND_PANIC: u32 = u32::from_le_bytes(*b"PANC");
 /// The last crash as the console `CRASH?` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Crash {
-    /// Word 0 is no kind tag: nothing was recorded since the power-on, or the RAM holds something else.
+    /// Word 0 is no kind tag: nothing was recorded since the power-on.
     None,
     /// The calls that led to the panic (`panic_calls`).
     Panic { calls: [u32; PANIC_CALLS] },
@@ -371,14 +377,15 @@ mod fault_record_tests {
 
     #[test]
     fn panic_calls_follow_the_frame_pointers() {
-        // Handler frame at +4, then +0x10 and +0x18; the last saved frame pointer lies outside the stack.
+        // Handler frame at +4, then +0x10 and +0x18; the last saved pointer lies outside the stack.
         let stack = [9, 0x2000_1010, 0x0801_0001, 9, 0x2000_1018, 0x0802_0005, 0x4000_0000, 0x0803_0009];
         assert_eq!(calls(&stack, 0x2000_1004), [0x0802_0002, 0x0803_0006, 0, 0, 0]);
     }
 
     #[test]
     fn panic_calls_keep_the_innermost_ones_of_a_long_chain() {
-        let stack: Vec<u32> = (0..20).flat_map(|i| [0x2000_1008 + 8 * i, 0x0800_0003 + 0x100 * i]).collect();
+        let stack: [u32; 40] =
+            core::array::from_fn(|i| if i % 2 == 0 { 0x2000_1008 + 4 * i as u32 } else { 0x0800_0003 + 0x80 * (i as u32 - 1) });
         assert_eq!(calls(&stack, 0x2000_1000), [0x0800_0100, 0x0800_0200, 0x0800_0300, 0x0800_0400, 0x0800_0500]);
     }
 

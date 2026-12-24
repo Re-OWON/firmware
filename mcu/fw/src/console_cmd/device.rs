@@ -254,7 +254,8 @@ fn crash_reply() -> Action {
     let mut words = [0u32; FAULT_RECORD_WORDS];
     let rec = addr_of!(crate::fault::FAULT_RECORD) as *const u32;
     for (i, w) in words.iter_mut().enumerate() {
-        // SAFETY: FAULT_RECORD is FAULT_RECORD_WORDS aligned words; volatile because a reset-surviving crash path writes it.
+        // SAFETY: FAULT_RECORD is FAULT_RECORD_WORDS aligned words; volatile because its content
+        // survives a reset, unknown to the compiler.
         *w = unsafe { read_volatile(rec.add(i)) };
     }
     match crash_of(&words) {
