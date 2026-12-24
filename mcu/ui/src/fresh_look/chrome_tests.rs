@@ -42,7 +42,7 @@ fn roll_hides_the_trigger_markers() {
 /// others stay GROUND; HOR / TRIG focus also chip the delay (identity colour).
 #[test]
 fn focus_fills_exactly_its_cell() {
-    use crate::main_screen::focus_demo;
+    use crate::fixture::focus_demo;
     use fpgamap::focus::Focus;
     // one body pixel without text per cell (x0 + 76, row 238) and the delay chip (227, 3)
     let probe = |f: Focus| {
@@ -264,10 +264,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         acq_lp: false,
         ets: fpgamap::hold::EtsState::Off,
         running: true,
-        stopped: false,
-        auto_sweep: true,
-        single: false,
-        triggered: false,
+        status: crate::main_screen::Status::Auto,
         roll: false,
         tb_label: "500us",
         ch: [ch(pos[0]), ch(pos[1])],

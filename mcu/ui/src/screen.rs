@@ -23,6 +23,13 @@ pub enum Page {
     Scope,
 }
 
+impl Page {
+    /// A `SCREEN n` test screen whose index is in `screens::ALL` (the one range rule `draw` and `dirty` use).
+    pub(crate) fn is_test_screen(self) -> bool {
+        matches!(self, Page::Test(n) if n < screens::ALL.len())
+    }
+}
+
 /// The panel over the scope screen's lower right (the About page takes precedence over the image-mismatch panel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlay<'a> {
@@ -166,7 +173,7 @@ impl Decoded<'_> {
         Decoded { entries: &[], per_px_q8: 256, stamp: 0, idle: None, page: None };
 }
 
-// Each widget view is built on its own frame, so screen::draw stays <= 1024 B (fw stack-frame check)
+// Each widget view is built on its own frame, so screen::draw stays in the 1 KB stack frame limit (fw stack-frame check)
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_dmm(frame: &mut Frame, v: &Screen<'_>) {
     dmm_screen::draw(
@@ -262,11 +269,11 @@ fn scope_live<'a>(
 }
 
 /// The whole screen into `frame` (one band; the caller sweeps the bands). `held` = the record is held (STOP marker).
-#[inline(never)] // its own stack frame (the fw checks every frame <= 1024 B), not folded into the fw caller
+#[inline(never)] // its own stack frame (the fw checks every frame against the 1 KB limit), not folded into the fw caller
 pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let Screen { menu, user, cursors, shown, .. } = *v;
     match v.page {
-        Page::Test(n) if n < screens::ALL.len() => (screens::ALL[n].1)(frame),
+        Page::Test(n) if v.page.is_test_screen() => (screens::ALL[n].1)(frame),
         // The Save / System menu opens over the soft-key rows of the DMM and GEN screens
         Page::Dmm => {
             draw_dmm(frame, v);
@@ -278,8 +285,8 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         }
         Page::Test(_) | Page::Scope => {
             let mut text = main_screen::LiveText::new();
-            let held = v.running && held;
-            let live = scope_live(v, held, &mut text, main_screen::TextBlocks::in_band(frame));
+            let stopped = v.running && held;
+            let live = scope_live(v, stopped, &mut text, main_screen::TextBlocks::in_band(frame));
             main_screen::draw(frame, &main_screen::MainView { menu_open: menu.is_open(), ..live });
             let cursor_kind = cursor::Kind::from_menu(user);
             // The FFT label (rows 33..56, 33..68 with both spectra; top right) + the range text under M:, before the cursors (drawn last)
@@ -339,20 +346,20 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             }
             // "Seg k/N" while filling, "k/N +t" while held (nothing with one segment)
             measure_view::draw_seg(frame, menu.segments());
-            if user.get(menu::Setting::Counter) == 1 {
+            if counter_on(user) {
                 // the trigger source's frequency counter (top right); '-' until the next refresh.
                 measure_view::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
             }
             // The decode bus row (label only while the entry list is empty; feeds it from the held record);
             // not drawn while a menu is open
-            draw_decode(frame, v, held);
-            draw_menu_cells(frame, v, held); // the fresh status cells above the menu tray (after cursors, readouts)
+            draw_decode(frame, v, stopped);
+            draw_menu_cells(frame, v, stopped); // the fresh status cells above the menu tray (after cursors, readouts)
             draw_menu(frame, v);
             menu.selfcal_running().then(|| menu::selfcal_panel(frame)); // the running Self-cal's panel (any key cancels)
         }
     }
     // About / the image-mismatch panel over every live page: the next key closes it on every page (key_route)
-    if !matches!(v.page, Page::Test(n) if n < screens::ALL.len()) {
+    if !v.page.is_test_screen() {
         match v.overlay {
             Overlay::About(a) => about::draw(frame, &a),
             Overlay::Image(n) => fpga_image::draw(frame, &n),
@@ -361,6 +368,16 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     }
     // the note line last, in every mode (it covers the trigger-time marker while shown)
     v.note.draw(frame);
+}
+
+/// The frequency counter is on (menu Counter item: 0 = Off, 1 = On).
+pub(crate) fn counter_on(user: &menu::UserSettings) -> bool {
+    user.get(menu::Setting::Counter) == 1
+}
+
+/// The trigger coupling is AC (menu Coupling item: 0 = DC, 1 = AC).
+pub(crate) fn trig_ac(user: &menu::UserSettings) -> bool {
+    user.get(menu::Setting::TriggerCoupling) == 1
 }
 
 /// The menu bar rows (bar + its boxes, to the screen bottom; fresh: from the menu tab, incl. the status cells it moves).
@@ -577,10 +594,13 @@ pub fn live_input(
         acq_lp: s.lp() != 0,
         ets: if user.ets() { fpgamap::hold::EtsState::Fill } else { fpgamap::hold::EtsState::Off },
         running: run.started && !run.held,
-        stopped: run.started && run.held,
-        auto_sweep: s.sweep == fpgamap::acq::Sweep::Auto,
-        single: s.sweep == fpgamap::acq::Sweep::Single,
-        triggered: run.triggered,
+        status: crate::main_screen::Status::of(
+            run.started && run.held,
+            s.sweep == fpgamap::acq::Sweep::Single,
+            s.sweep == fpgamap::acq::Sweep::Auto,
+            run.triggered,
+            acq.roll(s.sweep, s.xy),
+        ),
         roll: acq.roll(s.sweep, s.xy),
         tb_label: fpgamap::acq::TB_LABEL[tb_index(s)],
         ch: [channel(0), channel(1)],
@@ -588,7 +608,7 @@ pub fn live_input(
         trig_source: s.trig_channel(),
         rising: s.slope == fpgamap::acq::Slope::Rising,
         trig_level_px: s.trig_level_px,
-        trig_ac: user.get(menu::Setting::TriggerCoupling) == 1, // DC, AC
+        trig_ac: trig_ac(user),
         trig_mean_px: trig_means[s.trig_channel()],
         focus: menu.focus(user),
         h_pos_ps: s.h_pos_ps,

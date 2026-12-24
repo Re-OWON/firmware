@@ -376,15 +376,9 @@ pub struct LiveInput {
     pub ets: fpgamap::hold::EtsState,
     /// The acquisition is started and not held by RUN/STOP (run marker).
     pub running: bool,
-    /// The started acquisition is held by RUN/STOP: mode label "Stop" (manual 'Stop: stop collecting waveform data').
-    pub stopped: bool,
-    /// Trigger sweep: true = Auto.
-    pub auto_sweep: bool,
-    /// Trigger sweep Single (armed: "Ready" until the record ends in "Stop").
-    pub single: bool,
-    /// FPGA status trigger wait state != 0: real source edges within the auto timeout.
-    pub triggered: bool,
-    /// Roll (scan) mode (fpgamap Acq::roll): mode label "Scan" while running.
+    /// The top-bar state (mode label and pill): `Status::of` of the sweep, the trigger and RUN/STOP.
+    pub status: Status,
+    /// Roll (scan) mode (fpgamap Acq::roll): the trigger position marker is not shown.
     pub roll: bool,
     /// Timebase label, e.g. "1.0ms" (fpgamap::acq::TB_LABEL).
     pub tb_label: &'static str,
@@ -665,7 +659,7 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         coupling: inp.ch[c].coupling,
         zero_row: marker_row(inp.ch[c].pos_px, crate::main_chrome::ZERO_MARKER_HALF),
     };
-    let status = Status::of(inp.stopped, inp.single, inp.auto_sweep, inp.triggered, inp.roll);
+    let status = inp.status;
     MainView {
         // Auto -> trigger wait != 0 ? Trig : Auto; Normal -> trigger wait != 0 ? Trig : Ready;
         // Single (armed) -> Ready; stopped -> Stop.
@@ -736,10 +730,7 @@ mod low_battery_warn_tests {
             acq_lp: false,
             ets: fpgamap::hold::EtsState::Off,
             running: true,
-            stopped: false,
-            auto_sweep: true,
-            single: false,
-            triggered: false,
+            status: Status::Auto,
             roll: false,
             tb_label: "1.0ms",
             ch: [ch, ch],
@@ -863,39 +854,6 @@ mod low_battery_warn_tests {
             assert_eq!(mv < MEASUREMENT_WARN_MV, battery_bars(mv) == 0, "{mv} mV");
         }
     }
-}
-
-/// The main screen with the arrow focus `focus`: CH2 at +2 div, trigger level +1 div, 500 us/div;
-/// the demo scene of `uirender --focus`.
-pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
-    let ch =
-        LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
-    let inp = LiveInput {
-        acq_mode: fpgamap::start::AcqMode::Sample,
-        acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
-        running: true,
-        stopped: false,
-        auto_sweep: true,
-        single: false,
-        triggered: false,
-        roll: false,
-        tb_label: "500us",
-        ch: [ch, LiveChannel { coupling: Coupling::Ac, vdiv_uv: 500_000, pos_px: 50, ..ch }],
-        rate_milli_sps: 250_000_000,
-        trig_source: 0,
-        rising: true,
-        trig_level_px: 25,
-        trig_ac: false,
-        trig_mean_px: 0,
-        focus,
-        h_pos_ps: 0,
-        tb_ps: 500_000_000,
-        record: (4000, 499, 3000),
-        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
-    };
-    let mut t = LiveText::new();
-    draw(f, &live(&inp, &mut t, TextBlocks::ALL));
 }
 
 /// Acquisition state as the status bar shows it (model type, scope_core::instrument).
