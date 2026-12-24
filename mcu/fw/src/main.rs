@@ -274,7 +274,6 @@ fn main() -> ! {
     // boot acquisition start (CAPPHASE scan) the reads went unanswered (-71) and the host gave up (swd_app_1104).
     // USB events from here on are captured in the USBD interrupt, the poll below reads them.
     // The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before the host can write (`table_guard_session`).
-    #[cfg(table_guard)]
     drive::table_guard_session(
         true,
         s.hw.flash.as_ref().ok(),

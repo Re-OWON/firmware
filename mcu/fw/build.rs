@@ -11,10 +11,6 @@ fn main() {
     fs::copy("memory.x", out.join("memory.x")).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
-    // The app's side of the SYSTEM/TABLE.BIN guard (drive.rs, pass/usb_io.rs); always on, together with the feature
-    // `table-guard` of crate drivers in Cargo.toml, which holds the guard itself.
-    println!("cargo:rustc-check-cfg=cfg(table_guard)");
-    println!("cargo:rustc-cfg=table_guard");
 
     // App build id (TODO): `*IDN?` version field = `<VERSION>+<commit>[.dirty]`, so two app builds differ
     // (s3_exit --table same-image check). Dirty = uncommitted change under mcu/ when this script ran. Re-run on every

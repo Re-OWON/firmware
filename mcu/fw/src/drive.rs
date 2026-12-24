@@ -90,10 +90,7 @@ impl<'a, 'b> Drive<'a, 'b> {
     /// Take the block from a half-done MSC transfer (msc::Disk::flush_abort: power-off / reboot flush; the PC's command fails once).
     pub fn abort(&mut self) {
         if let Some(m) = self.msc.as_deref_mut() {
-            #[cfg(table_guard)]
             m.flush_abort();
-            #[cfg(not(table_guard))]
-            m.abort();
         }
     }
 
@@ -108,7 +105,6 @@ impl<'a, 'b> Drive<'a, 'b> {
 /// due) SYSTEM/TABLE.BIN is looked up before the first command of the session. No file = no guard. The latch of a refusal
 /// is not cleared here: a bus reset is not the end of the PC's session (msc::Disk::stopped).
 /// The app's own saves go through `Drive::write_sector`, never through the guard.
-#[cfg(table_guard)]
 #[inline(never)] // cold; the guard's buffers must not lie on the caller's frame
 pub fn table_guard_session(
     configured: bool,
@@ -132,7 +128,6 @@ pub fn table_guard_session(
 /// the PC. Returns what the drive then holds; an error = the drive was not free, nothing done.
 /// The guard is looked up and armed again before the next command of the PC. A refusal latch stays set (it ends with the
 /// PC's session: ALLOW or Suspend), the new guard takes effect after it.
-#[cfg(table_guard)]
 #[inline(never)] // cold; the drive walk must not lie on the caller's frame
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn restore_table(
