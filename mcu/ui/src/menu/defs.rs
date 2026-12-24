@@ -1308,6 +1308,8 @@ pub fn value_max() -> [u8; SETTINGS] {
                     (setting, options.len().saturating_sub(1) as u8)
                 }
                 Item::Radio { setting, value, .. } => (setting, value),
+                // the stored part of Show: Off / On
+                Item::Field { item: Field::Show, .. } => (Setting::MeasureOn, 1),
                 Item::Sub { menu, .. } => {
                     walk(menu, max);
                     continue;

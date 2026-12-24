@@ -3649,6 +3649,16 @@ fn value_max_of_a_radio_setting() {
     assert!(m.values()[Setting::CursorActive as usize] <= 2);
 }
 
+/// Measure > Auto > Show is a Field over the stored On / Off byte: a damaged record loads as On, not as 255.
+#[test]
+fn a_damaged_measure_on_byte_loads_as_on() {
+    let mut m = Menu::new();
+    let mut v = m.values();
+    v[Setting::MeasureOn as usize] = 255;
+    m.set_values(&v);
+    assert_eq!(m.get(Setting::MeasureOn), 1);
+}
+
 /// System page 2: a confirm prompt for Factory (key F1) is up; the F key of Self-cal (key F2) arms Self-cal instead (at once and
 /// later), and a second F2 after the bounce time carries it out.
 #[test]
