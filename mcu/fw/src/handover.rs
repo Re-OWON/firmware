@@ -35,6 +35,10 @@ core::arch::global_asm!(
 /// Stop everything the bootloader may have left running that can raise interrupts or move data.
 /// GPIO ports and AFIO are NOT reset: PA1 holds the power, and other pins may drive the FPGA or charger.
 /// The backup domain (BKPI, PMU) and the watchdogs are left alone.
+#[expect(
+    clippy::needless_range_loop,
+    reason = "the index is the word number written to the handover record (also its address offset), so the iterator form would hide the pairing the loop states"
+)]
 pub fn quiesce_bootloader_state(
     rcu: &pac::RCU,
     dma0: &pac::DMA0,

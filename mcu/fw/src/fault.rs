@@ -97,6 +97,10 @@ pub(crate) fn clear_restart_count() {
 /// start as the threshold one. Its rescue sets the count to 0 and clears the reset flags before
 /// it serves the drive, so the start after the user left the drive is a normal one, not a crash.
 #[cfg(not(test))] // host: no preserved RAM, no watchdog
+#[expect(
+    clippy::empty_loop,
+    reason = "the fault path ends in a spin on purpose: the watchdog it has just reloaded to its shortest period resets the chip; no hint instruction may change the timing of that reset"
+)]
 pub(crate) fn restart_into_rescue() -> ! {
     // SAFETY: as in `clear_restart_count`; FWDGT: documented key sequence, then no more reloads.
     unsafe {
