@@ -152,19 +152,7 @@ impl ShotIo {
         drive: &mut impl Lend,
     ) -> Option<Outcome> {
         if let Phase::Remove(o) = self.phase {
-            // one lend try a pass; granted = the file removed (a file the host put under the name
-            // is kept), UNIT ATTENTION
-            if drive.present() {
-                let lent = drive.lend(|d, sector: &mut Sector| {
-                    let _ = fat::Partial { volume: o.volume, entry: o.entry, old: 0 }
-                        .remove(d, sector, o.name); // an error: FAT consistent (lost clusters at worst, fsck)
-                });
-                if lent.is_err() {
-                    return None;
-                }
-                drive.medium_changed();
-            }
-            self.phase = Phase::Idle;
+            self.remove(o, drive);
             return None;
         }
         if let Phase::Request { index: n, since_ms } = &mut self.phase {
@@ -248,6 +236,22 @@ impl ShotIo {
         self.phase =
             if remove && note != FileResult::Saved { Phase::Remove(*o) } else { Phase::Idle };
         Some(r)
+    }
+
+    /// The file of a failed save removed (one lend try a pass; a file the host put under the name
+    /// is kept), UNIT ATTENTION.
+    fn remove(&mut self, o: Open, drive: &mut impl Lend) {
+        if drive.present() {
+            let lent = drive.lend(|d, sector: &mut Sector| {
+                let _ = fat::Partial { volume: o.volume, entry: o.entry, old: 0 }
+                    .remove(d, sector, o.name); // an error: FAT consistent (lost clusters at worst, fsck)
+            });
+            if lent.is_err() {
+                return;
+            }
+            drive.medium_changed();
+        }
+        self.phase = Phase::Idle;
     }
 }
 

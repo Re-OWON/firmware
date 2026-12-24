@@ -536,8 +536,11 @@ impl ArbLoad {
             Ok(Some(Ok(_))) => return Start::Missing,
             _ => None, // refused, no volume, read error: the polls decide
         };
-        let preview = core::mem::replace(&mut self.preview, TablePreview::new());
-        *self = ArbLoad { preview, slot, step: Step::Count, table_lost, ..ArbLoad::new() };
+        // `feed` and `upload` start with the first table write, `preview` stays until then
+        (self.parser, self.count) = (Parser::new(), Count::default());
+        self.deadline.granted();
+        (self.size, self.cluster, self.at) = (0, 0, 0);
+        (self.slot, self.step, self.table_lost) = (slot, Step::Count, table_lost);
         if let Some(e) = entry {
             (self.cluster, self.size) = (e.cluster.max(1), e.size);
         }
