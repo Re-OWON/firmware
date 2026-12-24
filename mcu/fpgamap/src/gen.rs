@@ -420,10 +420,7 @@ impl ModRun {
         if self.dirty {
             self.sync(bus, live, m, ms);
         }
-        if !self.armed
-            || live.is_none()
-            || !crate::image::Loaded::read(bus).is_match()
-        {
+        if !self.armed || live.is_none() || !crate::image::Loaded::read(bus).is_match() {
             return false;
         }
         mod_trigger(bus, m)

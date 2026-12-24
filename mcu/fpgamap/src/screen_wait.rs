@@ -6,14 +6,16 @@ use crate::start::{Setup, same_record, screen_part, screen_readout, screen_take}
 use crate::take::Partial;
 use crate::window::Place;
 
-/// The screen read-out of a suspended CHn? query, one step per main-loop pass (as csv's Wait). The caller owns the
+/// The screen read-out of a suspended CHn? query, one step per main-loop pass (as csv's Wait). The
+/// caller owns the
 /// read-out arbiter (`start` claims its Screen buffer; fw: the static of readout.rs).
 pub struct ScreenWait<'r> {
     /// The record of the query in flight.
     taken: Option<Taken>,
     /// Where the window of the take is placed (`take::placed_part`).
     at: Place,
-    /// The Screen claim of the read-out arbiter (the window-code buffer), from the take to the abort or, after a Ready
+    /// The Screen claim of the read-out arbiter (the window-code buffer), from the take to the
+    /// abort or, after a Ready
     /// poll, to `reply_done` (the reply read its codes from the buffer).
     claim: Option<crate::readout::Claim<'r>>,
 }
@@ -35,9 +37,12 @@ impl<'r> ScreenWait<'r> {
         ScreenWait { taken: None, at: Place { zero: 0, single: false }, claim: None }
     }
 
-    /// Takes the record of the shown acquisition through its display window's take window (unit INTERP =
-    /// the PASS source the MCU interpolates; h-pos and roll as displayed) for the query of channel `ch`. None running, or
-    /// a hold with no record (FPGA stopped and no DONE record): nothing taken (the display window back),
+    /// Takes the record of the shown acquisition through its display window's take window (unit
+    /// INTERP =
+    /// the PASS source the MCU interpolates; h-pos and roll as displayed) for the query of channel
+    /// `ch`. None running, or
+    /// a hold with no record (FPGA stopped and no DONE record): nothing taken (the display window
+    /// back),
     /// the next `poll` ends with NoRecord at once, no READY deadline.
     pub fn start<B: Bus>(
         &mut self,
@@ -72,7 +77,9 @@ impl<'r> ScreenWait<'r> {
         rec: RecordView,
         ms: u32,
     ) -> Option<Option<&[i8]>> {
-        let Some(Taken { setup: s, gen, since_ms: since, ch }) = self.taken else { return Some(None) };
+        let Some(Taken { setup: s, gen, since_ms: since, ch }) = self.taken else {
+            return Some(None);
+        };
         let same = same_record(&s, gen, setup, rec.gen);
         if same && crate::window::ready(bus) {
             let part = screen_part(bus, &s, &rec, &mut self.at)?;
@@ -88,7 +95,8 @@ impl<'r> ScreenWait<'r> {
         None
     }
 
-    /// Releases a taken record (the message was dropped by a device clear, the deadline passed, the acquisition
+    /// Releases a taken record (the message was dropped by a device clear, the deadline passed,
+    /// the acquisition
     /// changed).
     pub fn abort<B: Bus>(&mut self, bus: &mut B) {
         if self.taken.take().is_some() {
@@ -97,7 +105,8 @@ impl<'r> ScreenWait<'r> {
         self.claim = None;
     }
 
-    /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and its buffer are free.
+    /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and
+    /// its buffer are free.
     pub fn reply_done(&mut self) {
         self.claim = None;
     }
@@ -109,7 +118,8 @@ impl<'r> Default for ScreenWait<'r> {
     }
 }
 
-/// The READY record of channel `ch` of the shown acquisition `setup` as its screen codes into the claim's window-code
+/// The READY record of channel `ch` of the shown acquisition `setup` as its screen codes into the
+/// claim's window-code
 /// buffer, released (`screen_readout`); returns their count.
 fn pop_codes<B: Bus>(
     bus: &mut B,

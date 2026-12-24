@@ -3,9 +3,8 @@
 //!
 //! Bits 0, 1 and 2 (record done, record ready, span swap taken) are no errors: they are read and
 //! cleared with the rest so the register stays a rolling 'since the last pass' word; only bit 0 and
-//! the two error bits are counted. The clear writes back exactly the bits that were read: an event that sets a bit between
-//! the read and the write is kept for the next pass (a write of 1 to a bit that is 0 changes
-//! nothing).
+//! the two error bits are counted. The clear writes back exactly the bits that were read: an event
+//! that sets a bit between the read and the write is kept for the next pass.
 use crate::readout::{HOLDERS, Holder, ReadOut};
 use crate::{Bus, regs};
 
