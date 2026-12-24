@@ -148,15 +148,22 @@ impl DmmLink {
         // An overrun from the closed time (USART kept on, ring off): STAT0 then DATA read clears ORERR.
         let _ = u.stat0.read().bits();
         let _ = u.data.read().bits();
+        // SAFETY: BAUD_REG is the USART1 divider computed at compile time from APB1_HZ and the DMM
+        // baud rate (it fits the register).
         u.baud.write(|w| unsafe { w.bits(BAUD_REG) });
         u.ctl2.write(|w| w.denr().set_bit());
         // Receive ring: circular, memory increment, 8 bit both sides, peripheral = USART1 DATA.
         let d = dma();
         d.ch5ctl.reset();
+        // SAFETY: `u.data` is the USART1 data register: its address is the peripheral address of
+        // the receive channel.
         d.ch5paddr.write(|w| unsafe { w.bits(&raw const u.data as u32) });
         // SAFETY: the ring is written only by this DMA channel and read only here.
         d.ch5maddr.write(|w| unsafe { w.bits(core::ptr::addr_of!(RX_RING) as u32) });
+        // SAFETY: RING (256) fits the 16-bit CNT field.
         d.ch5cnt.write(|w| unsafe { w.bits(RING as u32) });
+        // SAFETY: RX_PRIO = 0b10 is a constant of this file and fits the 2-bit PRIO field; the
+        // channel is enabled only on the next line.
         d.ch5ctl.write(|w| unsafe { w.cmen().set_bit().mnaga().set_bit().prio().bits(RX_PRIO) });
         d.ch5ctl.modify(|_, w| w.chen().set_bit());
         self.rd = 0;
@@ -251,6 +258,7 @@ impl DmmLink {
         if self.usart.stat0.read().tbe().bit_is_clear() {
             return false;
         }
+        // SAFETY: a byte widened to u32 fits the USART data register (9-bit DATA field).
         self.usart.data.write(|w| unsafe { w.bits(u32::from(b)) });
         self.tx_bytes = self.tx_bytes.wrapping_add(1);
         true

@@ -70,6 +70,7 @@ useless_conversion = "warn"
 vec_init_then_push = "warn"
 write_literal = "warn"
 wrong_self_convention = "warn"
+undocumented_unsafe_blocks = "warn"
 too_many_arguments = "allow"
 
 # usb-device 0.3.3 keeps a string-descriptor list of 16 languages (~480 B RAM); the fw uses 1. Vendored copy,
