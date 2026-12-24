@@ -196,8 +196,9 @@ pub(crate) fn finish_sweep(sweep: &mut Sweep, frame: &mut ui::Frame, redraw: &mu
 
 pub(crate) use ui::screen::fft_label; // the console FFT? reply shares the screen's label values
 
-/// Main screen (live values; the stock reference state for what is not modelled) + the menu bar into the overlay band (UiState::frame); the pass's
-/// flush uploads it. The fw only fills `ui::screen::Screen`; `ui::screen::draw` composes it (z-order there).
+/// Main screen (live values; the reference view for what is not modelled) + the menu bar into the
+/// overlay band (UiState::frame); the pass's flush uploads it. The fw only fills
+/// `ui::screen::Screen`; `ui::screen::draw` composes it (z-order there).
 fn with_screen<R>(v: &ScreenView<'_>, f: impl FnOnce(&ui::screen::Screen<'_>) -> R) -> R {
     // The chrome shows the running setup (autoset / Self-cal steps included), else the user's setup the keys change
     // (not the defaults while no acquisition runs).

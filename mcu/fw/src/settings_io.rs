@@ -19,7 +19,7 @@ pub const DEBOUNCE_MS: u32 = 3000;
 /// wear the 2 sectors out in weeks); power-off and reboot write at once.
 pub const MIN_INTERVAL_MS: u32 = 60_000;
 
-/// Defaults = Default Setting (stock power-on state): Setup::default() + the menu's power-on values.
+/// Defaults = Default Setting (the power-on state): Setup::default() + the menu's power-on values.
 pub fn defaults() -> State {
     let u = ui::menu::UserSettings::new();
     State { setup: Setup::default(), menu: u.values(), measures: u.measures() }

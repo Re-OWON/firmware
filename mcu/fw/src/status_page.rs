@@ -1,10 +1,11 @@
-//! Status page 0x0807D000 = the upgrade record: the arm / disarm log and the words kept for the stock layout (rules and
-//! layout: settings upgrade_record). Arm and disarm program one erased word each; only a full log is erased and
-//! rewritten, words 0 to 3 kept. On the page the own bootloader flashes `1:/REOWON.UPP` at the next boot when the record
-//! reads armed, then disarms it; the updated app deletes the file.
-//! This module is the ONLY internal-flash (FMC) writer of the firmware (guard in the SWD app flash script, toolchain/flash/):
-//! one page, one address range, word program + page erase of that page. Never mass erase, never option bytes, never any
-//! other page (project flash safety rule).
+//! The upgrade record on the status page (`STATUS_PAGE`): the arm / disarm log and the words 0 to 3
+//! (CRC and gate words, never rewritten; layout: settings upgrade_record). Arm and disarm program
+//! one erased word each; only a full log is erased and rewritten. When the record reads armed, the
+//! own bootloader flashes `1:/REOWON.UPP` at the next boot, then disarms it; the updated app
+//! deletes the file.
+//! This module is the ONLY internal-flash (FMC) writer of the firmware (guard in the SWD app flash
+//! script, toolchain/flash/): one page, one address range, word program + page erase of that page.
+//! Never mass erase, never option bytes, never any other page (project flash safety rule).
 
 use gd32f3::gd32f303 as pac;
 
@@ -47,8 +48,9 @@ pub fn word(index: usize) -> u32 {
     unsafe { core::ptr::read_volatile((STATUS_PAGE as *const u32).add(index)) }
 }
 
-/// The own bootloader's app record (mcu/boot layout.rs RECORD, the last 16 bytes before the status page): magic "ReOW",
-/// length and CRC-32 of the flashed image. The stock bootloader writes none (the words read erased).
+/// The own bootloader's app record (mcu/boot layout.rs RECORD, the last 16 bytes before the status
+/// page): magic "ReOW", length and CRC-32 of the flashed image. Without a record the words read
+/// erased.
 const APP_RECORD: u32 = STATUS_PAGE - 16;
 const APP_RECORD_MAGIC: u32 = u32::from_le_bytes(*b"ReOW");
 

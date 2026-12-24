@@ -37,7 +37,8 @@ pub(crate) fn dmm_service(
         None => {}
     }
     if d.close_due(link.busy()) {
-        // Leave plan done: receive ring off; the chip stays powered (dmm_link::close, stock leave).
+        // Leave plan done: receive ring off; the chip stays powered (dmm_link::close, the leave
+        // plan).
         link.close();
     }
     if let Some(p) = d.next_plan(link.busy()) {
@@ -45,7 +46,8 @@ pub(crate) fn dmm_service(
     }
     while let Some(e) = link.poll(ms, gpiob, gpiod, fpga) {
         match e {
-            // 0xBB / 0xEE answer only the stock 0xCC start, which we do not send (dmm::mode_plan): counted only
+            // 0xBB / 0xEE answer only the 0xCC start, which we do not send (dmm::mode_plan):
+            // counted only
             dmm_link::LinkEvent::Chip(dmm::Event::Start(_)) => {}
             // frames are consumed below, newest only (dmm::POLL_MS)
             dmm_link::LinkEvent::Chip(dmm::Event::Frame(_)) => {}

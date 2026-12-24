@@ -150,7 +150,7 @@ pub(crate) struct BusWriteResult {
     pub(crate) bad_frames: u32,
     pub(crate) mismatched: u32,
     pub(crate) timeouts: u32,
-    /// CPU cycles of the uploads (all frames): the knob's effect on the bus (stock 15 HCLK per word).
+    /// CPU cycles of the uploads (all frames): the knob's effect on the bus.
     pub(crate) upload_cycles: u32,
     pub(crate) shift_prev: u32,
     pub(crate) shift_next: u32,
@@ -204,9 +204,11 @@ impl PairReads {
 /// a mis-decoded address adds or drops an overlay word = a pixel shift in the read-back.
 pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 
-/// Per frame, random overlay codes (xorshift32 per (seed, frame, band), so the compare re-renders the same
-/// pixels) uploaded at `t.dset`, then read back by display::capture_compare at the stock write timing; ends on the stock timing.
-// Cold (setting change / SCPI / test path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+/// Per frame, random overlay codes (xorshift32 per (seed, frame, band), so the compare re-renders
+/// the same pixels) uploaded at `t.dset`, then read back by display::capture_compare at the normal
+/// write timing; ends on the normal timing.
+// Cold (setting change / SCPI / test path): own section, kept out of the fast-flash hot patterns
+// (see fw/memory.x).
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn bus_write_test(
     clock: crate::clock::Clock,
@@ -242,7 +244,8 @@ pub(crate) fn bus_write_test(
             }
         };
         {
-            // the guard holds the bus at the test timing for the upload; its drop restores the stock timing before the compare
+            // the guard holds the bus at the test timing for the upload; its drop restores the
+            // normal timing before the compare
             let mut dset = console_cmd::dset::WriteDset::new(&mut *fpga, &mut *dma, t.dset);
             r.regs = dset.regs;
             let (fpga, dma) = dset.bus();

@@ -1,16 +1,11 @@
-//! SPI1 = the FPGA configuration flash (layout: docs/18-fpga-multiboot.md): SPI1 0x40003800, mode 0, master, 8 bit,
-//! APB1/8 = 7.5 MHz (stock rate), PB12 = CS (GPIO), PB13 SCK, PB14 MISO, PB15 MOSI. The FPGA loads itself from this
-//! flash, so the pins are borrowed per operation only and floated afterwards (stock floats PB12-15 before any reload,
-//! docs/18 'MCU prerequisites'): between operations the bus belongs to the FPGA.
-//! Writes: every erase/program address passes `fpgamap::image::erase_ok` (any 64 KiB block of the chip) /
-//! `program_ok` (one page in slot A [0, 0x0C0000), the one image, or slot B [0x100000, 0x200000), the A/B target; the
-//! jump-record block 0x0D0000 is never programmed). There is no chip-erase command in this file.
-//! Bus gate (recovery review, fpgamap::spi1bus::write_gate): after the address check and before any bus access an
-//! erase/program needs reg 0x49 == 1 for 20 reads in a row, or a quiet bus over 50 ms (PB12 high, no PB13 edge) sampled
-//! with PB12-15 as floating inputs; else `BusBusy` (console `ERR bus busy ...`): an FPGA without a configured image may
-//! still drive this bus.
-//! Commands: 0x9F ID, 0x03 read, 0x05 status (WIP bit 0, WEL bit 1), 0x06 write enable, 0xD8 64 KiB block erase,
-//! 0x02 page program. Busy waits kick the watchdog and time out (a stuck chip must not hang the firmware).
+//! SPI1 = the FPGA configuration flash: mode 0, master, APB1/8 = 7.5 MHz, PB12 = CS (GPIO), PB13
+//! SCK, PB14 MISO, PB15 MOSI. The FPGA loads itself from this flash, so the pins are borrowed per
+//! operation only and floated afterwards (inputs): between operations the bus belongs to the FPGA.
+//! Writes: every erase/program address passes `fpgamap::image::erase_ok` (any 64 KiB block) /
+//! `program_ok` (one page in slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); block 0x0D0000 is
+//! never programmed); no chip-erase command. Bus gate (`fpgamap::spi1bus::write_gate`): reg 0x49 ==
+//! 1 for 20 reads in a row, or a quiet bus over 50 ms, else `BusBusy` (an FPGA without a configured
+//! image may still drive the bus).
 
 use fpgamap::{image, spi1bus};
 use crate::clock::Clock;
@@ -19,12 +14,12 @@ use crate::ports::PortB;
 use gd32f3::gd32f303 as pac;
 
 const CMD_BLOCK_ERASE_64K: u8 = 0xD8;
-/// CTL0 PSC = 0b010: PCLK1 / 8 = 7.5 MHz at APB1 = 60 MHz (stock rate).
+/// CTL0 PSC = 0b010: PCLK1 / 8 = 7.5 MHz at APB1 = 60 MHz.
 const PSC_DIV8: u8 = 0b010;
 /// 6 s at 120 MHz (64 KiB block erase max ~2 s in the GD25/MX25/W25 class, page program max 5 ms).
 const BUSY_TIMEOUT_CYCLES: u32 = 720_000_000;
-/// GPIOB CTL1 nibbles of PB12..PB15 (bits 16..31): CS output push-pull 50 MHz, SCK AF push-pull, MISO input floating,
-/// MOSI AF push-pull; released = all four input floating (0b0100, the stock state).
+/// GPIOB CTL1 nibbles of PB12..PB15 (bits 16..31): CS output push-pull 50 MHz, SCK AF push-pull,
+/// MISO input floating, MOSI AF push-pull; released = all four input floating (0b0100).
 const CTL1_PB12_15_SPI: u32 = 0b1011_0100_1011_0011 << 16;
 const CTL1_PB12_15_MASK: u32 = 0xFFFF << 16;
 const PIN_CS: u32 = 12;

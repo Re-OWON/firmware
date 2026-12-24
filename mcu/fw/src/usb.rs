@@ -1,14 +1,14 @@
-//! USB device peripheral (USBD) binding for the own usbd crate (derived from stm32-usbd). The GD32F30x USBD has the
-//! STM32F103 USBFS register block. Facts from the stock app (stock app 0x08021DF4 USB init): USBDPSC = 0b010 (/2.5: 120 MHz -> 48 MHz); the D+ pull-up
-//! is switched by PB1 (push-pull out, set before USBD init, cleared after; low = connected; inferred from the order of
-//! the writes, confirmed on the device: enumerated with this polarity).
+//! USB device peripheral (USBD) binding for the own usbd crate (derived from stm32-usbd). The
+//! GD32F30x USBD has the STM32F103 USBFS register block. USBDPSC = 0b010 (/2.5: 120 MHz -> 48 MHz);
+//! the D+ pull-up is switched by PB1 (push-pull out, set before USBD init, cleared after; low =
+//! connected; confirmed on the device: enumerated with this polarity).
 
 use gd32f3::gd32f303 as pac;
 use crate::ports::{PortB, Rcu};
 use pac::interrupt;
 
-/// The USBD block: shared by the bus (main) and the USBD_LP interrupt entry. Packet RAM 512 B, Word16x1 (stock app
-/// packet-RAM read routine 0x080434BC: address = 0x40006000 + offset*2, ldrh with a 4-byte step).
+/// The USBD block: shared by the bus (main) and the USBD_LP interrupt entry. Packet RAM 512 B,
+/// Word16x1 (address = 0x40006000 + offset*2, ldrh with a 4-byte step).
 // static: ISR-shared: the USB peripheral handle used by the USB interrupt and the main loop
 #[cfg(not(test))]
 pub static USBD: usbd::Peripheral<UsbHw> = usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
@@ -33,7 +33,7 @@ impl usbd::Hardware for HostUsbd {
     fn startup_delay(&self) {}
 }
 
-/// USBDPSC[2:0] = 0b010: PLL clock / 2.5 (120 MHz -> 48 MHz), the stock value.
+/// USBDPSC[2:0] = 0b010: PLL clock / 2.5 (120 MHz -> 48 MHz).
 const USBDPSC_DIV2_5_LOW_BITS: u8 = 0b10;
 
 /// The USBD clock prescaler must be set while the USBD clock is still off, then the clock is enabled and the block reset.

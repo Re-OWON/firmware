@@ -1,15 +1,11 @@
-//! Battery monitor ADC:
-//!   ADC0 channel 15 = PC5 = battery divider (the stock monitor's inserted conversion, 0x080401D8, average of 200),
-//!   ADC0 channel 17 = VREFINT (1.20 V nominal) -> VDDA_mV = 1200 * 4095 / raw17,
-//!   battery_mV = raw15 * VDDA_mV / 4095 * k, k = 1.459 (app::low_battery, INFERRED: calibration against the cell;
-//!   one meter reading refines it: k_new = k * meter_mV / battery_mV).
-//!   PB0 = external power sense, input with pull-up: 0 = USB/charger power present.
-//! Regular group, one channel per conversion, software trigger (ETERC + ETSRC = SWRCST), longest sample time
-//! (239.5 cycles), ADC clock = APB2 / 16 = 7.5 MHz: 239.5 cycles = 32 us >= the 17.1 us minimum sample time of VREFINT
-//! (measured: raw 1462 vs 1597 at APB2/8 = 16 us; cause HYPOTHESIS: short sample, ch15 carry-over or TSVREN
-//! settling - all three fixes went in together). TSVREN is set before calibration and left to settle
-//! (>= 10 us startup; 100 us here); the first conversion after a channel switch is discarded (sample cap carries the
-//! previous channel). Every wait is bounded: a stuck ADC returns an error.
+//! Battery monitor ADC. ADC0 channel 15 = PC5 = battery divider; channel 17 = VREFINT (1.20 V
+//! nominal) -> VDDA_mV = 1200 * 4095 / raw17; battery_mV = raw15 * VDDA_mV / 4095 * k, k = 1.459
+//! (app::low_battery, INFERRED: calibration against the cell).
+//! PB0 = external power sense, input with pull-up: 0 = USB/charger power present.
+//! Regular group, software trigger (ETERC + ETSRC = SWRCST), longest sample time (239.5 cycles),
+//! ADC clock = APB2 / 16 = 7.5 MHz: 239.5 cycles = 32 us >= the 17.1 us minimum sample time of
+//! VREFINT. TSVREN is set before calibration and left to settle (>= 10 us; 100 us here); the first
+//! conversion after a channel switch is discarded; every wait is bounded.
 
 use crate::ports::{PortB, PortC};
 use app::low_battery::millivolts;

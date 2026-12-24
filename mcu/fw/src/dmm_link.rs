@@ -1,12 +1,11 @@
-//! DMM chip link (the stock DMM reference 'Link' + 'Switch lines', contract rows C1-C10): USART1 at 9600 8N1
-//! (PA2 TX, PA3 RX), receive by DMA0 channel 5 (the USART1_RX request line) into a circular ring, the six switch lines
-//! PB5-PB8 / PD3 / PD6 and the FPGA register DMM_AUX ([0] DMM power, [1] pattern line; docs/46).
-//! Runs `dmm::Plan`s step by step without blocking (the main loop calls `poll` every pass).
-//!
-//! Ownership: USART1 by value; DMA0 channel 5 registers only (dma.rs owns channel 0, the clock enable is its `new`);
-//! GPIOB pins 5-8 and GPIOD pins 3/6 only, through the lent `ports::PortB` / `ports::PortD` (single-nibble
-//! read-modify-writes, levels by BOP/BC); PA2/PA3 go through `gpio::PortA`.
-//! Pins stay untouched (power-up inputs) until the first `open`, so scope-only runs keep the boot state they always had.
+//! DMM chip link: USART1 at 9600 8N1 (PA2 TX, PA3 RX), receive by DMA0 channel 5 into a circular
+//! ring; drives the six switch lines PB5 to PB8 / PD3 / PD6 and the FPGA register DMM_AUX ([0] DMM
+//! power, [1] pattern line). Runs `dmm::Plan`s step by step without blocking (the main loop calls
+//! `poll` every pass).
+//! Ownership: USART1 by value; DMA0 channel 5 registers only (dma.rs owns channel 0, the clock
+//! enable is its `new`); GPIOB pins 5-8 and GPIOD pins 3/6 only, through the lent `ports::PortB` /
+//! `ports::PortD` (single-nibble read-modify-writes, levels by BOP/BC); PA2/PA3 through
+//! `gpio::PortA`. Pins stay untouched until the first `open` (scope-only runs keep the boot state).
 
 use crate::clock::APB1_HZ;
 use crate::gpio::{PinMode, PortA};
@@ -25,12 +24,12 @@ const RING: usize = 256;
 const RX_PRIO: u8 = 0b10;
 // static: ISR-shared: DMA0 ch5 writes the receive ring, the main loop reads it
 static mut RX_RING: [u8; RING] = [0; RING];
-/// No frame this long after the entry plan's TX_MODE = entry failed (own design; the stock mode entry
-/// waits for nothing). Unit dmmnocc: DCV frames 5 s after the power-up, so the wait is 5 s past that.
+/// No frame this long after the entry plan's TX_MODE = entry failed (own design). Unit dmmnocc: DCV
+/// frames 5 s after the power-up, so the wait is 5 s past that.
 pub const START_TIMEOUT_MS: u32 = 10000;
 /// Raw frames kept for `DMM?` (unit items: frame rate, bytes 1/4/5, OL bits).
 pub const RAW_KEEP: usize = 4;
-/// Output push-pull 2 MHz (MD 0b10, CTL 0b00): stock 'out, 2 MHz'.
+/// Output push-pull 2 MHz (MD 0b10, CTL 0b00).
 const NIBBLE_OUT_2MHZ: u32 = 0b0010;
 
 pub struct DmmLink {
@@ -161,11 +160,11 @@ impl DmmLink {
         self.open = true;
     }
 
-    /// Link closed after the stop plan: the receive ring (DMA ch5) off, no more events. The DMM power, the USART with
-    /// the TX pin (idle high) and the switch lines (pattern 0) stay as the stop plan left them: the leave
-    /// (`dmm::mode_plan`, as the stock mode change) keeps the chip powered outside DMM mode. switching the
-    /// power off here (TX floating, switch lines still driven) left the chip stuck on the next start (frames with
-    /// count 0 and no AC/DC bit).
+    /// Link closed after the stop plan: the receive ring (DMA ch5) off, no more events. The DMM
+    /// power, the USART with the TX pin (idle high) and the switch lines (pattern 0) stay as the
+    /// stop plan left them: the leave (`dmm::mode_plan`) keeps the chip powered outside DMM mode.
+    /// Switching the power off here (TX floating, switch lines still driven) left the chip stuck on
+    /// the next start (frames with count 0 and no AC/DC bit).
     pub fn close(&mut self) {
         if !self.open {
             return;

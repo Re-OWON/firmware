@@ -1,18 +1,11 @@
-//! Front-panel keys. Scan = the stock line-reversal scan (stock app: 0x0803D61C phases,
-//! 0x0803CA6C pin modes; GPIO helpers 0x0803BF84 = BC (low), 0x0803BF88 = BOP (high)), re-implemented, not copied:
-//!   rows    PC14 PC13 PE1 PE0  -> word bits 0..3
-//!   columns PC0  PC1  PC2 PC15 -> word bits 4..7
-//!   direct keys to GND on PC14 / PC13 -> word bits 8 / 9 (read while no line is driven)
-//! A bit is 0 when its line reads low. Phases, one per PHASE_CYCLES (lines settle in between):
-//!   DIRECT  rows pull-up in, columns open-drain released -> read PC14/PC13 (direct keys); a direct key skips the matrix
-//!   ROWS    rows pull-up in, columns open-drain low      -> read rows
-//!   COLUMNS columns pull-up in, rows open-drain low      -> read columns, word complete
-//! Idle word = 0x3FF. Key code = app::keyscan::decode (the index of the word in the stock table 0x200004C8, 21 entries, values from the
-//! stock RAM dump after boot; the stock decoder 0x0803A67C uses the index as the key code 1..18;
-//! 19/20 = two-key patterns). Code 18 = RUN/STOP (seen in an emulation of the stock app). Codes -> key names: app::keyscan::held (checked key by key on the device).
-//! A word is accepted after equal consecutive scans spanning app::keyscan::DEBOUNCE_MS (a fixed scan
-//! count scaled the latency with the pass time and lost quick taps). Only the keypad pins' CTL nibbles are modified (PC5 = ADC, GPIOE
-//! EXMC pins untouched); output levels via BOP/BC (atomic). Outputs are open-drain 2 MHz (PC13-PC15 limit).
+//! Front-panel keys: line-reversal scan, one phase per PHASE_CYCLES. Rows PC14 PC13 PE1 PE0 -> word
+//! bits 0..3; columns PC0 PC1 PC2 PC15 -> bits 4..7; direct keys to GND on PC14 / PC13 -> bits 8 /
+//! 9; a bit is 0 when its line reads low. Phases: DIRECT (a direct key skips the matrix), ROWS
+//! (columns open-drain low: read rows), COLUMNS (rows open-drain low: read columns)
+//! Key code = app::keyscan::decode (index in its 21-entry table; 19/20 = two-key patterns), key
+//! names app::keyscan::held. A word is accepted after equal consecutive scans spanning
+//! app::keyscan::DEBOUNCE_MS. Only the keypad pins' CTL nibbles are modified (PC5 = ADC, GPIOE EXMC
+//! untouched); levels via BOP/BC; outputs open-drain 2 MHz (PC13 to PC15 limit).
 
 use crate::ports::{PortC, PortE};
 use gd32f3::gd32f303 as pac;
@@ -174,7 +167,7 @@ impl Keypad {
                     self.configure(Phase::Rows, gpioc, gpioe);
                     None
                 } else {
-                    // A direct key is down: no matrix scan this round (stock state 1).
+                    // A direct key is down: no matrix scan this round.
                     self.configure(Phase::Direct, gpioc, gpioe);
                     self.accept(self.building, ms)
                 }
