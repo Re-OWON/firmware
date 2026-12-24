@@ -1,5 +1,5 @@
-//! Host tests of the real `file_reply` mapping. The expected lines are the ones recorded at master 43f683f31, when
-//! files still formatted them itself (they were also pinned by the files tests' former test-side copy of this mapping).
+//! Host tests of the real `file_reply` mapping. The expected lines are the exact reply text the
+//! host sees.
 extern crate std;
 use super::*;
 use files::refs::{RefQuery, SlotInfo};
