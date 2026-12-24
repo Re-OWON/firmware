@@ -258,9 +258,8 @@ pub(crate) fn frame_dump(
         frame.begin(band);
         draw(frame);
         for y in frame.y0()..frame.y0() + ui::BAND_ROWS {
-            let n = fd::row(&|x| frame.get(x, y).value(), y, &mut line);
-            sum = sum.wrapping_add(fd::line_sum(&line[..n]));
-            if !pump.put(&line[..n]) {
+            sum = sum.wrapping_add(fd::row(&|x| frame.get(x, y).value(), y, &mut line));
+            if !pump.put(&line) {
                 return Err(y);
             }
         }
@@ -271,9 +270,8 @@ pub(crate) fn frame_dump(
             let Some(s) = line.first_chunk_mut::<{ fd::SPAN_MAX }>() else {
                 return Err(ui::HEIGHT);
             };
-            let n = fd::lane_line(spans, lane, part, s);
-            sum = sum.wrapping_add(fd::line_sum(&line[..n]));
-            if !pump.put(&line[..n]) {
+            sum = sum.wrapping_add(fd::lane_line(spans, lane, part, s));
+            if !pump.put(&line[..fd::SPAN_MAX]) {
                 return Err(ui::HEIGHT);
             }
         }

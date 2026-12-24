@@ -10,22 +10,20 @@ use ui::{HEIGHT, Image};
 /// `--bar-dumps` and `--uic-dumps`.
 pub(crate) fn frame_dump_text(img: &Image) -> String {
     use fpgamap::glass::frame_dump::{
-        END_MAX, End, ROW_MAX, SPAN_LINES, SPAN_MAX, end_line, line_sum, row, span_line,
+        END_MAX, End, ROW_MAX, SPAN_LINES, SPAN_MAX, end_line, lane_line, row,
     };
     use fpgamap::spans::{EMPTY, SPAN_COLS};
     let (mut out, mut sum, mut buf, mut sp) =
         (String::new(), 0u32, [0u8; ROW_MAX], [0u8; SPAN_MAX]);
     for y in 0..HEIGHT {
-        let n = row(&|x| img.get(x, y).value(), y, &mut buf);
-        sum = sum.wrapping_add(line_sum(&buf[..n]));
-        out.push_str(std::str::from_utf8(&buf[..n]).unwrap());
+        sum = sum.wrapping_add(row(&|x| img.get(x, y).value(), y, &mut buf));
+        out.push_str(std::str::from_utf8(&buf).unwrap());
     }
     let spans = [[EMPTY; SPAN_COLS]; 2];
-    for ch in 0..2 {
+    for (ch, lane) in spans.iter().enumerate() {
         for part in 0..SPAN_LINES {
-            let n = span_line(&spans, ch, part, &mut sp);
-            sum = sum.wrapping_add(line_sum(&sp[..n]));
-            out.push_str(std::str::from_utf8(&sp[..n]).unwrap());
+            sum = sum.wrapping_add(lane_line(lane, ch, part, &mut sp));
+            out.push_str(std::str::from_utf8(&sp).unwrap());
         }
     }
     let mut e = [0u8; END_MAX];

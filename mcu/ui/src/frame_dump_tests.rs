@@ -34,23 +34,26 @@ fn dump_lanes(
         f.begin(b);
         draw(&mut f);
         for y in f.y0()..f.y0() + crate::BAND_ROWS {
-            let n = row(&|x| f.get(x, y).value(), y, &mut buf);
-            sum = sum.wrapping_add(line_sum(&buf[..n]));
-            out.extend_from_slice(&buf[..n]);
+            let line = row(&|x| f.get(x, y).value(), y, &mut buf);
+            assert_eq!(line, line_sum(&buf));
+            sum = sum.wrapping_add(line);
+            out.extend_from_slice(&buf);
         }
     }
     let mut s = [0u8; SPAN_MAX];
-    for ch in 0..2 {
+    for (ch, lane) in spans.iter().enumerate() {
         for part in 0..SPAN_LINES {
-            let n = span_line(spans, ch, part, &mut s);
-            sum = sum.wrapping_add(line_sum(&s[..n]));
-            out.extend_from_slice(&s[..n]);
+            let line = lane_line(lane, ch, part, &mut s);
+            assert_eq!(line, line_sum(&s));
+            sum = sum.wrapping_add(line);
+            out.extend_from_slice(&s);
         }
     }
     for part in 0..SPAN_LINES {
-        let n = lane_line(lane2, 2, part, &mut s);
-        sum = sum.wrapping_add(line_sum(&s[..n]));
-        out.extend_from_slice(&s[..n]);
+        let line = lane_line(lane2, 2, part, &mut s);
+        assert_eq!(line, line_sum(&s));
+        sum = sum.wrapping_add(line);
+        out.extend_from_slice(&s);
     }
     let mut e = [0u8; END_MAX];
     let n = end_line(&End { rows: HEIGHT as u32, sum, progress, refs, lanes_valid: true }, &mut e);
@@ -180,11 +183,11 @@ fn rows_decode_to_the_rendered_codes() {
             f.begin(b);
             draw(&mut f);
             for y in f.y0()..f.y0() + crate::BAND_ROWS {
-                let n = row(&|x| f.get(x, y).value(), y, &mut buf);
-                assert_eq!(n, ROW_MAX);
-                assert_eq!(&buf[n - 2..n], b"\r\n");
+                // the whole array is the line (ROW_MAX bytes), its sum is the text's line_sum
+                assert_eq!(row(&|x| f.get(x, y).value(), y, &mut buf), line_sum(&buf));
+                assert_eq!(&buf[ROW_MAX - 2..], b"\r\n");
                 let mut codes = [0u8; WIDTH];
-                assert_eq!(decode_row(&buf[..n], &mut codes), Some(y), "{name} row {y}");
+                assert_eq!(decode_row(&buf, &mut codes), Some(y), "{name} row {y}");
                 for (x, c) in codes.iter().enumerate() {
                     assert_eq!(*c, img.get(x, y).value(), "{name} x {x} y {y}");
                 }
@@ -219,12 +222,12 @@ fn span_lines_round_trip() {
     let mut got = [[Span { top: 1, bottom: 1 }; SPAN_COLS]; 2];
     let mut got2 = [Span { top: 1, bottom: 1 }; SPAN_COLS];
     let mut buf = [0u8; SPAN_MAX];
-    for ch in 0..2 {
+    for (ch, lane) in s.iter().enumerate() {
         for part in 0..SPAN_LINES {
-            let n = span_line(&s, ch, part, &mut buf);
-            assert_eq!(n, SPAN_MAX);
+            assert_eq!(lane_line(lane, ch, part, &mut buf), line_sum(&buf));
+            assert_eq!(&buf[SPAN_MAX - 2..], b"\r\n");
             assert_eq!(
-                decode_span_line(&buf[..n], &mut got, &mut got2),
+                decode_span_line(&buf, &mut got, &mut got2),
                 Some((ch, part * SPAN_LINE_COLS))
             );
         }
@@ -234,17 +237,14 @@ fn span_lines_round_trip() {
     // `S 3` = span lane 2 -> lane2, the two channel lanes untouched
     let l2 = lane2_pattern();
     for part in 0..SPAN_LINES {
-        let n = lane_line(&l2, 2, part, &mut buf);
-        assert_eq!(
-            decode_span_line(&buf[..n], &mut got, &mut got2),
-            Some((2, part * SPAN_LINE_COLS))
-        );
+        lane_line(&l2, 2, part, &mut buf);
+        assert_eq!(decode_span_line(&buf, &mut got, &mut got2), Some((2, part * SPAN_LINE_COLS)));
     }
     assert_eq!(got2, l2);
     assert_eq!(got, s);
-    span_line(&s, 0, 0, &mut buf);
+    lane_line(&s[0], 0, 0, &mut buf);
     assert_eq!(&buf[..12], b"S 1 000 7f80");
-    span_line(&s, 0, 5, &mut buf);
+    lane_line(&s[0], 0, 5, &mut buf);
     assert_eq!(&buf[4..7], b"250");
     assert_eq!(&buf[SPAN_MAX - 6..SPAN_MAX - 2], b"807f"); // column 299 EMPTY
     let before = got;

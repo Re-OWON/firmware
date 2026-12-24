@@ -8,27 +8,10 @@ pub const END_MAX: usize = 80;
 
 pub(crate) const HEX: &[u8; 16] = b"0123456789abcdef";
 
-pub(crate) fn hex_value(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
 pub(crate) fn dec3(out: &mut [u8], v: usize) {
     out[0] = b'0' + (v / 100 % 10) as u8;
     out[1] = b'0' + (v / 10 % 10) as u8;
     out[2] = b'0' + (v % 10) as u8;
-}
-
-pub(crate) fn trim_end(line: &[u8]) -> &[u8] {
-    let mut n = line.len();
-    while n > 0 && matches!(line[n - 1], b'\r' | b'\n') {
-        n -= 1;
-    }
-    &line[..n]
 }
 
 /// Line writer into an end / abort line buffer.
@@ -102,8 +85,24 @@ pub(crate) use collect::*;
 /// Host side of the framing: the parsers of the lines above and the tally the two collectors share.
 #[cfg(any(test, feature = "host-collect"))]
 mod collect {
-    use super::trim_end;
     use crate::glass::HEIGHT;
+
+    pub(crate) fn hex_value(b: u8) -> Option<u8> {
+        match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'a'..=b'f' => Some(b - b'a' + 10),
+            b'A'..=b'F' => Some(b - b'A' + 10),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn trim_end(line: &[u8]) -> &[u8] {
+        let mut n = line.len();
+        while n > 0 && matches!(line[n - 1], b'\r' | b'\n') {
+            n -= 1;
+        }
+        &line[..n]
+    }
 
     pub(crate) fn parse_dec3(b: &[u8]) -> Option<usize> {
         if b.len() != 3 || !b.iter().all(u8::is_ascii_digit) {

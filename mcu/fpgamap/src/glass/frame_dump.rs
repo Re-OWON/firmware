@@ -21,7 +21,9 @@
 
 use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::lines::{self, HEX, Out, dec3, hex_value, trim_end};
+use crate::glass::lines::{self, HEX, Out, dec3};
+#[cfg(any(test, feature = "host-collect"))]
+use crate::glass::lines::{hex_value, trim_end};
 #[cfg(any(test, feature = "host-collect"))]
 mod collect;
 use crate::glass::WIDTH;
@@ -39,50 +41,45 @@ const _: () = assert!(SPAN_LINES * SPAN_LINE_COLS == SPAN_COLS);
 /// Bytes of one `S` line: "S c ccc " + 50 x 4 digits + CR LF.
 pub const SPAN_MAX: usize = 8 + 4 * SPAN_LINE_COLS + 2;
 
-/// Format screen row `y` into `out`; `code_at(x)` = the overlay code (0..=15) of pixel (x, y) (the band holding y must be
-/// drawn: rows outside it read as the key); returns the line length (always `ROW_MAX`).
+/// Format screen row `y` into `out` (the whole array is the line); `code_at(x)` = the overlay code
+/// (0..=15) of pixel (x, y) (the band holding y must be drawn: rows outside it read as the key).
+/// Returns the line's sum contribution (its payload nibbles).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn row(code_at: &dyn Fn(usize) -> u8, y: usize, out: &mut [u8; ROW_MAX]) -> usize {
+pub fn row(code_at: &dyn Fn(usize) -> u8, y: usize, out: &mut [u8; ROW_MAX]) -> u32 {
     out[..2].copy_from_slice(b"F ");
     dec3(&mut out[2..5], y);
     out[5] = b' ';
+    let mut sum = 0;
     for (x, o) in out[6..6 + WIDTH].iter_mut().enumerate() {
-        *o = HEX[(code_at(x) & 0x0F) as usize];
+        let code = code_at(x) & 0x0F;
+        sum += u32::from(code);
+        *o = HEX[code as usize];
     }
     out[6 + WIDTH..].copy_from_slice(b"\r\n");
-    ROW_MAX
+    sum
 }
 
-/// Format `S` line `part` (0..SPAN_LINES) of channel `ch` (0 = CH1, 1 = CH2; printed 1-based) into `out`; returns the
-/// line length (always `SPAN_MAX`).
-#[inline(never)]
-pub fn span_line(
-    spans: &[[Span; SPAN_COLS]; 2],
-    ch: usize,
-    part: usize,
-    out: &mut [u8; SPAN_MAX],
-) -> usize {
-    lane_line(&spans[ch], ch, part, out)
-}
-
-/// `S` line `part` of span lane `lane` (0..=2, printed 1-based: `S 3` = lane 2) from that
-/// lane's spans; the format of `span_line`.
+/// `S` line `part` (0..SPAN_LINES) of span lane `lane` (0..=2, printed 1-based: `S 3` = lane 2)
+/// from that lane's spans into `out` (the whole array is the line). Returns the line's sum
+/// contribution (its payload bytes).
 pub fn lane_line(
     spans: &[Span; SPAN_COLS],
     lane: usize,
     part: usize,
     out: &mut [u8; SPAN_MAX],
-) -> usize {
+) -> u32 {
     let col0 = part * SPAN_LINE_COLS;
     out[..2].copy_from_slice(b"S ");
     out[2] = b'1' + lane as u8;
     out[3] = b' ';
     dec3(&mut out[4..7], col0);
     out[7] = b' ';
+    let mut sum = 0;
     for (k, s) in spans[col0..col0 + SPAN_LINE_COLS].iter().enumerate() {
         let o = &mut out[8 + 4 * k..12 + 4 * k];
         let (t, b) = (s.top as u8, s.bottom as u8);
+        sum += u32::from(t) + u32::from(b);
         o.copy_from_slice(&[
             HEX[(t >> 4) as usize],
             HEX[(t & 15) as usize],
@@ -91,12 +88,12 @@ pub fn lane_line(
         ]);
     }
     out[SPAN_MAX - 2..].copy_from_slice(b"\r\n");
-    SPAN_MAX
+    sum
 }
 
-/// The sum contribution of one F or S line: F = its payload nibbles, S = its payload bytes; 0 for any other line.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+/// The sum contribution of one F or S line: F = its payload nibbles, S = its payload bytes; 0 for
+/// any other line. The text side of the sums `row` and `lane_line` return (host collector, tests).
+#[cfg(any(test, feature = "host-collect"))]
 pub fn line_sum(line: &[u8]) -> u32 {
     let line = trim_end(line);
     if line.starts_with(b"F ") && line.len() > 6 {
@@ -161,16 +158,14 @@ mod lane2_line_tests {
         let mut l = [crate::spans::EMPTY; SPAN_COLS];
         l[SPAN_LINE_COLS] = Span { top: 0x12, bottom: -2 };
         let mut out = [0u8; SPAN_MAX];
-        let n = lane_line(&l, 2, 1, &mut out);
-        assert_eq!(n, SPAN_MAX);
+        let sum = lane_line(&l, 2, 1, &mut out);
+        assert_eq!(sum, line_sum(&out));
         let line = core::str::from_utf8(&out).unwrap();
-        assert!(line.starts_with("S 3 "), "{line}");
+        assert!(line.starts_with("S 3 ") && line.ends_with("\r\n"), "{line}");
         assert_eq!(&line[4..16], &std::format!("{SPAN_LINE_COLS:03} 12fe807f"));
-        // lanes 0 / 1 unchanged through span_line
-        let mut two = [[crate::spans::EMPTY; SPAN_COLS]; 2];
-        two[1] = l;
+        // lanes 0 / 1 differ only in the lane digit
         let mut o2 = [0u8; SPAN_MAX];
-        span_line(&two, 1, 1, &mut o2);
+        lane_line(&l, 1, 1, &mut o2);
         assert_eq!(&o2[..2], b"S ");
         assert_eq!(o2[2], b'2');
         assert_eq!(&o2[3..], &out[3..]);
