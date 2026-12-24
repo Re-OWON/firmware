@@ -344,7 +344,7 @@ fn display_on_names(d: &mut Ram, slot: u8, cause: Missing, text: &str) -> (RefIo
 fn ref_lost_slot_is_named_and_a_save_into_it_shows_it_again() {
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
     drop(saved(&mut d, &mut f, &mut u, 0));
-    edit_slot(&mut d, 0, |b| b[100] ^= 1); // one word byte flipped, the CRC no longer matches
+    edit_slot(&mut d, 0, |b| b[100] ^= 1); // one word byte flipped, the CRC does not match
     let (mut io, mut u, mut f) = display_on_names(&mut d, 0, Missing::Lost, "Waveform lost");
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 lost R2 - R3 - R4 -");
     let setup = Setup::default();

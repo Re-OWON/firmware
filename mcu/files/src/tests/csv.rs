@@ -17,7 +17,8 @@ fn csv_save_writes_the_fpgamap_text() {
     });
     assert_eq!((o.note, o.name), ("Saved", "WAVE2.CSV"));
     let csv = csv.expect("rows read in");
-    // the default setup (K4) reads a Zip window: one row per (max, min) pair = the pair's mean, rounded half up
+    // the default setup reads a Zip window: one row per (max, min) pair = the pair's mean, rounded
+    // half up
     assert_eq!(csv.samples, &window_rows(&setup)[..], "the rows = the window's samples of the record, pair means");
     assert!(csv.len() > 0);
     assert_eq!(file(&mut d, "WAVE2.CSV").unwrap(), text(&csv));
@@ -115,7 +116,7 @@ fn a_full_drive_is_full_and_keeps_the_old_export() {
     without(&mut d, "WAVE7.CSV");
     let v = Volume::mount(&mut d).unwrap();
     let mut s = [0u8; fat::SECTOR];
-    // fill every free cluster: files of halving length until one cluster no longer fits
+    // fill every free cluster: files of halving length until one cluster does not fit
     let (mut len, mut i) = (16u32 << 20, 0);
     while len >= SECTOR {
         let name = std::format!("FILL{i}.BIN");
@@ -148,8 +149,8 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
     setup.ch[1].on = dual;
     let n = setup.acq().depth.samples() as usize;
     let (a, b) = (ramp(n, 3), ramp(n, 101));
-    // DUAL: the window is the whole ring from element 0 (trigger in the middle, docs/47 7.3); SINGLE: the ring is full, the
-    // window one sample shorter, so row k = sample k + lane (lane 0)
+    // DUAL: the window is the whole ring from element 0 (trigger in the middle); SINGLE: the ring
+    // is full, the window one sample shorter, so row k = sample k + lane (lane 0)
     let (fmt, rows, words) = if dual { (fpga_model::Fmt::Dual, n, n) } else { (fpga_model::Fmt::Single, n - 1, n / 2) };
     let lane = if ch == 0 { a[..rows].to_vec() } else { b[..rows].to_vec() };
     let record = fpga_model::Record::new(fmt, 0, 0, [&a, if dual { &b } else { &[] }], Some((n / 2 / if dual { 1 } else { 2 }, 0)));

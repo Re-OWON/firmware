@@ -1,18 +1,22 @@
-//! Reference waveforms R1-R4 (Save -> Reference): the fw glue
-//! of Save -> Reference. Record + upload = fpgamap::refwave, the file SYSTEM/NREF.BIN = settings::nref, the shown
-//! state = ui::refs::RefShown (`RefIo::shown`, read by draw_screen), its FPGA-writing changes = `ShownWrite`.
-//! - Display (Reference > Display): runtime only. On = load the Target slot from NREF.BIN and upload it into the FPGA
-//!   REF RAM (`show_slot`); an empty / invalid slot leaves the bit 0, the menu value back to Off and the info line
-//!   "R<n>: No waveform saved". Off = one ref_show write, no file access. Every slot Off at boot and at every FPGA image
-//!   load (`image_loaded`). The menu value always = the mask bit of Target (`sync_menu`).
-//! - Save: the newest finished shadow run's spans of Source (Shadow::spans, columns 0..299) -> one NREF.BIN cluster,
-//!   then the same recall path as Display On for that slot (no second upload path). A save waits for a shadow run in
-//!   flight (the shadow loop does not start the next run meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
-//! - No static REF word copy (PLAN): the file is the copy; a SHADOW? compare borrows the shadow arena for the
-//!   shown slots' words (`ref_words_into_arena`).
-//! File access only through the lent MSC block (msc::Disk::lend: no host transfer in flight), as settings_io.
-//! Generic over the drive (`Lend`), the FPGA bus and the shadow run (`ShadowRun`) (host tests
-//! tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw Shadow, the read-out arbiter and the redraw request (UiState::redraw).
+//! Reference waveforms R1 to R4 (Save -> Reference): the fw glue of Save -> Reference. Record +
+//! upload = fpgamap::refwave, the file SYSTEM/NREF.BIN = settings::nref, the shown state =
+//! ui::refs::RefShown (`RefIo::shown`, read by draw_screen), its FPGA-writing changes =
+//! `ShownWrite`.
+//! - Display (Reference > Display): runtime only. On = load the Target slot from NREF.BIN and
+//!   upload it into the FPGA REF RAM (`show_slot`); an empty / invalid slot leaves the bit 0, the
+//!   menu value back to Off and the info line "R<n>: No waveform saved". Off = one ref_show write,
+//!   no file access. Every slot Off at boot and at every FPGA image load (`image_loaded`). The menu
+//!   value always = the mask bit of Target (`sync_menu`).
+//! - Save: the newest finished shadow run's spans of Source (Shadow::spans, columns 0..299) -> one
+//!   NREF.BIN cluster, then the same recall path as Display On for that slot (no second upload
+//!   path). A save waits for a shadow run in flight (the shadow loop does not start the next run
+//!   meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
+//! - No static REF word copy: the file is the copy; a SHADOW? compare borrows the shadow arena for
+//!   the shown slots' words (`ref_words_into_arena`).
+//! File access only through the lent MSC block (msc::Disk::lend: no host transfer in flight), as
+//! settings_io. Generic over the drive (`Lend`), the FPGA bus and the shadow run (`ShadowRun`)
+//! (host tests tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw Shadow, the
+//! read-out arbiter and the redraw request (UiState::redraw).
 use fat::Sector;
 
 use fpgamap::refwave::{self, Info, Stale, COLS, SLOTS};
@@ -426,8 +430,8 @@ impl RefIo {
                      drive: &mut impl Lend, fpga: &mut impl Bus) -> Option<SaveEnd> {
         let p = self.save.take()?; // put back at the two waiting exits
         if !scope_image(fpga) {
-            // not this map's image: no REF layer to show the record on, so it is not written either (block review;
-            // the Display On path after a write would only end in "Read error")
+            // not this map's image: no REF layer to show the record on, so it is not written either
+            // (the Display On path after a write would only end in "Read error")
             return Some(SaveEnd::note(Missing::NoLayer.text()));
         }
         let waited = ms.wrapping_sub(p.since_ms) >= SAVE_WAIT_MS;
@@ -476,10 +480,11 @@ impl RefIo {
         Some(SaveEnd { note, menu })
     }
 
-    /// The shown slots' words (mask bit n = R(n+1)) read from NREF.BIN into the shadow arena (4 x 600 B), as the
-    /// refs of fpgamap::glass::compose::Layers, borrowed from the shadow arena `words` (Shadow::compare_bufs; no run starts while
-    /// they live; the SHADOW? compare). Err when the arena is not free (Shadow::ref_arena) or the drive cannot be read. A slot whose record no longer
-    /// decodes stays None (the compare then shows the difference).
+    /// The shown slots' words (mask bit n = R(n+1)) read from NREF.BIN into the shadow arena (4 x
+    /// 600 B), as the refs of fpgamap::glass::compose::Layers, borrowed from the shadow arena
+    /// `words` (Shadow::compare_bufs; no run starts while they live; the SHADOW? compare). Err when
+    /// the arena is not free (Shadow::ref_arena) or the drive cannot be read. A slot whose record
+    /// does not decode any more stays None (the compare then shows the difference).
     #[unsafe(link_section = ".text.slow.ref_words_into_arena")]
     #[inline(never)]
     pub fn ref_words_into_arena<'a>(&mut self, mask: u8, words: Result<&'a mut fpgamap::shadow::RefWords, &'static str>, drive: &mut impl Lend)
