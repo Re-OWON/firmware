@@ -121,7 +121,12 @@ fn host_hw(clock: clock::Clock) -> Hw {
         dma,
         keys: keypad::Keypad::host(&gpioc, &gpioe, clock.now_cycles()),
         flash: Ok(spi_flash::host::flash(clock)),
-        spi1: spi1_flash::Spi1Flash::host(dp.SPI1, clock),
+        spi1: {
+            // programmed cells: every start looks whether slot A holds an image
+            drivers::nor_host::HostSpi::Configuration
+                .load(vec![0; fpgamap::image::SLOT_B_END as usize]);
+            spi1_flash::Spi1Flash::host(dp.SPI1, clock)
+        },
         reset_flags: 0,
         rcu: ports::Rcu::new(drivers::host::block()),
         gpiob: ports::PortB::new(port()),

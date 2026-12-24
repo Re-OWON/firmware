@@ -6,6 +6,7 @@
 //! their own rules (IDs, address ranges, bus gate, pin borrow, busy timeout, error enum).
 
 use crate::clock::Clock;
+#[cfg(not(feature = "test-support"))]
 use gd32f3::gd32f303 as pac;
 
 const CMD_READ_ID: u8 = 0x9F;
@@ -18,6 +19,7 @@ pub const PAGE_BYTES: usize = 256;
 const STATUS_WIP: u8 = 1 << 0;
 const STATUS_WEL: u8 = 1 << 1;
 /// CS high >= 100 ns between commands (tSHSL class): 16 cycles = 133 ns at 120 MHz.
+#[cfg(not(feature = "test-support"))]
 const CS_HIGH_CYCLES: u32 = 16;
 
 /// The two core failures; each driver maps them into its own error enum (`From`).
@@ -29,10 +31,29 @@ pub enum NorError {
     Timeout,
 }
 
+/// What carries the bytes: the SPI block.
+#[cfg(not(feature = "test-support"))]
+pub type Wire = pac::spi0::RegisterBlock;
+/// What carries the bytes in the host tests: a chip in RAM.
+#[cfg(feature = "test-support")]
+pub type Wire = crate::nor_host::HostSpi;
+
+/// The byte transfer of an SPI peripheral.
+pub trait Spi {
+    fn wire(&self) -> &Wire;
+}
+#[cfg(not(feature = "test-support"))]
+impl<T: core::ops::Deref<Target = Wire>> Spi for T {
+    #[inline(always)]
+    fn wire(&self) -> &Wire {
+        self
+    }
+}
+
 /// One driver's view of its chip: the SPI block (SPI0 and SPI1 share `spi0::RegisterBlock`), the
 /// busy limit and the CS pin (`cs(true)` = high = deselected).
 pub struct Nor<'a, C: Fn(bool)> {
-    pub spi: &'a pac::spi0::RegisterBlock,
+    pub spi: &'a Wire,
     pub clock: Clock,
     /// Busy-wait limit in CPU cycles (per driver: erase maxima differ).
     pub timeout: u32,
@@ -155,6 +176,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         (self.cs)(false);
     }
 
+    #[cfg(not(feature = "test-support"))]
     #[inline]
     fn deselect(&self) {
         // TRANS clear = the last byte left the shift register before CS rises.
@@ -163,6 +185,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         cortex_m::asm::delay(CS_HIGH_CYCLES);
     }
 
+    #[cfg(not(feature = "test-support"))]
     #[inline]
     fn transfer(&self, byte: u8) -> u8 {
         while self.spi.stat.read().tbe().bit_is_clear() {}
@@ -170,5 +193,16 @@ impl<C: Fn(bool)> Nor<'_, C> {
         self.spi.data.write(|w| unsafe { w.spi_data().bits(u16::from(byte)) });
         while self.spi.stat.read().rbne().bit_is_clear() {}
         self.spi.data.read().spi_data().bits() as u8
+    }
+
+    #[cfg(feature = "test-support")]
+    fn deselect(&self) {
+        (self.cs)(true);
+        self.spi.end();
+    }
+
+    #[cfg(feature = "test-support")]
+    fn transfer(&self, byte: u8) -> u8 {
+        self.spi.exchange(byte)
     }
 }
