@@ -27,6 +27,26 @@ sp = rust_const('mcu/fw/src/status_page.rs', 'STATUS_PAGE')
 assert sp == flashmap.STATUS_PAGE, f'status_page.rs STATUS_PAGE {sp:#x} != flashmap.STATUS_PAGE {flashmap.STATUS_PAGE:#x} (memory.x FLASH end)'
 assert flashmap.rust_lit(sp) == '0x0807_D000'
 
+# CAL-LOCK D3/D4/D5: the start of the calibration pages has three spellings, tied here; and swd_writable never lets an SWD write reach them.
+layout_rs = open(os.path.join(ROOT, 'mcu/boot/src/layout.rs')).read()
+m = re.search(r'^pub const CALIBRATION: Range<u32> = (0x[0-9A-Fa-f_]+)\.\.(0x[0-9A-Fa-f_]+);', layout_rs, re.M)
+assert m, 'mcu/boot/src/layout.rs: no `pub const CALIBRATION: Range<u32> = 0x..0x..;`'
+boot_cal = (int(m.group(1).replace('_', ''), 16), int(m.group(2).replace('_', ''), 16))
+master = rust_const('mcu/scope-core/src/fe.rs', 'MASTER_ADDR')
+assert boot_cal == (flashmap.CALIBRATION, flashmap.FLASH_END), f'boot layout.rs CALIBRATION {boot_cal} != flashmap CALIBRATION..FLASH_END'
+assert master == flashmap.CALIBRATION, f'fe.rs MASTER_ADDR {master:#x} != flashmap.CALIBRATION {flashmap.CALIBRATION:#x}'
+assert flashmap.rust_lit(master) == '0x0807_D800'
+W = flashmap.swd_writable
+P, A, S, C, E = flashmap.PAGE_BYTES, flashmap.APP_BASE, flashmap.STATUS_PAGE, flashmap.CALIBRATION, flashmap.FLASH_END
+for lo, hi, installer, want in ((A, S, False, True), (S - P, S, False, True), (A, S + P, False, False), (S, S + P, False, False), (S - P, C + P, False, False),
+                                (C - P, C + P, True, False), (C, C + P, False, False), (C, C + P, True, False), (E - P, E, True, False), (E - P, E, False, False),
+                                (flashmap.FLASH_BASE, E, True, False), (A - P, A, False, False), (flashmap.FLASH_BASE, A, False, False), (flashmap.FLASH_BASE, A, True, True),
+                                (flashmap.FLASH_BASE, S, True, True), (A + 4, S, False, False), (A, A, False, False)):
+    assert W(lo, hi, installer) == want, f'swd_writable({lo:#x}, {hi:#x}, installer={installer}) is not {want}'
+for page_start in range(C, E, P):   # every calibration page, and every word of the last one: no range with a byte in it is writable
+    for lo in (page_start, E - 4):
+        assert not W(lo - P if lo - P >= 0 else 0, page_start + P, True) and not W(page_start, page_start + P, False)
+
 # The app base has one place. Spellings of 0x0800C800 / 0xC800 / the 0x70800 region length of the stock layout (any case, any `_`).
 SPELLING = re.compile(r'(?i)\b0x0?800_?c800\b|\b0x_?c800\b|\b0x0?70_?800\b')
 SKIP_DIRS = {'target', 'vendor', '.git', '__pycache__', 'blpatch', 'logs', 'ext'}
