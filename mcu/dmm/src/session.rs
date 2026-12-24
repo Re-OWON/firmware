@@ -46,7 +46,7 @@ pub struct Session {
     pub link: Link,
     /// Last decoded frame (drives the plans: the chip's own function / input).
     pub last: Option<Reading>,
-    /// Local display hold (C9): the shown reading stays `shown` while set.
+    /// Local display hold: the shown reading stays `shown` while set.
     pub hold: bool,
     shown: Option<Reading>,
     /// The latest frame that measured (the page without a value names its function, `Session::last_function`). Reset by

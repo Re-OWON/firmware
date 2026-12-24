@@ -224,7 +224,8 @@ fn range_names() {
     assert_eq!(range_name(Func::Dcv, 5, v), "");
 }
 
-/// DMM-TOP-RANGE: the ACV limit at the top range (exp 1, b4 = 0x44 as recorded for DC V range 4): 750.0 V, 760.0 V on the 2400-count variant.
+/// The ACV limit at the top range (exp 1, b4 = 0x44 as recorded for DC V range 4): 750.0 V, 760.0 V
+/// on the 2400-count variant.
 #[test]
 fn acv_top_limit_at_the_top_range_exponent() {
     let v = Variant::default();
@@ -264,7 +265,8 @@ fn overload_limits() {
     // kOhm unit (b7 0x11) on range 4: full scale 2.000 in the unit of the frame -> 1101 kOhm (exp 1) over
     assert!(r(0xB, 0, 0, 1101, 0x11).overload(v));
     assert!(!r(0xB, 0x08, 0, 19999, 0x11).overload(v));
-    // range 0 open-lead frame of this chip (count 0, captured on the device): not OL (HYPOTHESIS, check with a resistor on the device)
+    // Range 0 open-lead frame of this chip (count 0, captured on the device) is not OL.
+    // HYPOTHESIS: an open lead reads count 0; a resistor on the input would read count > 0 or OL.
     assert!(!decode(&[0xB0, 0, 0, 0, 0, 0x20, 0]).unwrap().overload(v));
     // range 6: the 110 MOhm limit
     let t = |count| decode(&pl(0xB, 6, count, 0x20, 0, 0, 0)).unwrap().overload(v);

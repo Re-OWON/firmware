@@ -132,7 +132,7 @@ impl Func {
     }
 }
 
-/// Position in the chip's SELECT cycle of the Ohm group: Ohm -> Cont -> Diode -> Ohm (C6).
+/// Position in the chip's SELECT cycle of the Ohm group: Ohm -> Cont -> Diode -> Ohm.
 const fn res_index(f: Func) -> u8 {
     match f {
         Func::Cont => 1,
@@ -154,7 +154,7 @@ pub enum Input {
 }
 
 impl Input {
-    /// The low input of voltage / current (pattern 1 / 3): one range only, RANGE refused (C7).
+    /// The low input of voltage / current (pattern 1 / 3): one range only, RANGE refused.
     pub const fn is_low(self) -> bool {
         matches!(self, Input::MilliV | Input::MilliA | Input::MicroA)
     }
@@ -201,7 +201,8 @@ impl Unit {
     }
 }
 
-// ------------------------------------------------------------------------------------------------- frames (C2)
+// -------------------------------------------------------------------------------------------------
+// frames
 
 /// Payload bytes the decoder reads (b1..b7).
 pub const PAYLOAD_MIN: usize = 7;
@@ -525,7 +526,8 @@ pub fn range_name(func: Func, index: u8, v: Variant) -> &'static str {
     t.get(index as usize).copied().unwrap_or("")
 }
 
-// ------------------------------------------------------------------------------------------------- plans (C4-C7)
+// -------------------------------------------------------------------------------------------------
+// plans
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -696,14 +698,14 @@ pub fn range_plan(cur: Option<State>) -> Option<Plan> {
     }
 }
 
-/// AUTO range (C4), AUTO_WAIT_MS before further keys.
+/// AUTO range, AUTO_WAIT_MS before further keys.
 pub fn auto_plan() -> Plan {
     let mut p = Plan::key(ChipKey::Auto);
     p.push(Step::WaitMs(AUTO_WAIT_MS));
     p
 }
 
-/// REL toggle: refused on AC and while the display is held (C7).
+/// REL toggle: refused on AC and while the display is held.
 pub fn rel_plan(cur: Option<State>, held: bool) -> Option<Plan> {
     match cur {
         Some(c) if c.func.is_ac() => None,
