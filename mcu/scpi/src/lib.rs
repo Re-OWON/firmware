@@ -1,10 +1,11 @@
 //! SCPI / IEEE 488.2 command engine of the HDS307S app; `no_std`, no allocation.
 //! Transport-independent: a transport (USBTMC, debug console) hands in one program message and gets
 //! the response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`;
-//! grammar, responses, parameters and errors are described there), `ScpiSession` (the engine plus the
-//! transport that owns a suspended message), `Device` (the instrument the command tree runs on; its
-//! IEEE 488.2 common commands are the trait `Common`), `Node` tables (the command tree, defined by the app in
-//! `app/src/scpi_tree/`), `Params` / `Param`, `Error` / `ErrorQueue`. No device access of its own.
+//! grammar, responses, parameters and errors are described there), `ScpiSession` (the engine
+//! plus the transport that owns a suspended message), `Device` (the instrument the command tree
+//! runs on; its IEEE 488.2 common commands are the trait `Common`), `Node` tables (the command
+//! tree, defined by the app in `app/src/scpi_tree/`), `Params` / `Param`, `Error` / `ErrorQueue`.
+//! No device access of its own.
 //! The command set follows the SCPI reference of the original firmware.
 //! Host tests (cwd `mcu/`): `cargo test -p scpi --target x86_64-unknown-linux-gnu`.
 #![no_std]
