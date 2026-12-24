@@ -2,8 +2,8 @@
 use crate::pass::keys::trigger_centre_pending;
 use crate::pass::selfcal::selfcal_end;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
-use crate::pass::state::{AcqState, FileState, Mode, Pass, Pending, Store, Time, UiState};
-use crate::{acquire, msc, ref_io};
+use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
+use crate::{Hw, acquire, msc, ref_io};
 use app::readout_view;
 
 /// Measure period: the newest shadow-loop measurement + the FPGA counter are picked up this often
@@ -87,16 +87,7 @@ pub(crate) fn pass_timed(
     ref_io: &mut ref_io::RefIo,
     ms: u32,
 ) {
-    // The generator modulation (one flag test unless a sync is due or Sweep / AM / FM runs)
-    let fw = &mut acq.acquire.fw;
-    fw.modrun.pass(
-        fpga,
-        fw.gen_live.as_ref(),
-        || acquire::gen_cal(fw.gen_trim),
-        fw.arb.running(),
-        &acq.app.gen_settings().modulation,
-        ms,
-    );
+    acq.acquire.modulation_pass(fpga, &acq.app.gen_settings().modulation, ms);
     if ui.menu.tick(acq.app.settings(), ms) {
         ref_io.menu_closed(); // a "No waveform saved" line goes with the bar
         ui.redraw.request();
@@ -144,54 +135,53 @@ pub(crate) fn pass_measure(
         ui.redraw.request();
     }
     mask_tick(fpga, acq, ui);
-    if let Some(setup) = *acq.app.acq_setup() {
-        ui.readout.counter_hold.track(&setup, acq.app.settings(), ms);
-        if ms.wrapping_sub(acq.meas_at) >= MEAS_PERIOD_MS {
-            acq.meas_at = ms;
-            let fresh = pass_measure_update(fpga, acq, &mut ui.readout.counter_hold, &setup);
-            acq.acquire.engine.read_trig_means(fpga);
-            // a Single that finished turns the top bar to 'Stop' without a key (poll on the measure tick);
-            // Trig / Ready / Auto follow the FPGA trigger state the same way.
-            let held = acq.acquire.engine.held(fpga, &setup);
-            let trig_changed = acq.acquire.engine.read_trig_state(fpga);
-            if held != ui.readout.held_shown || trig_changed {
-                ui.readout.held_shown = held;
-                ui.redraw.request();
-            }
-            let trig_mean = (acq.app.settings().get(ui::menu::Setting::TriggerCoupling) == 1)
-                .then(|| acq.acquire.engine.trig_means()[(setup.trig_source & 1) as usize]);
-            if trig_mean != ui.readout.trig_mean_shown {
-                // DC -> AC / AC -> DC: the coupling key already requested a redraw; a second one is harmless.
-                ui.readout.trig_mean_shown = trig_mean;
-                ui.redraw.request();
-            }
-            let math_take = acq
-                .shadow
-                .latest_math(Some(&setup), acq.acquire.engine.record())
-                .filter(|_| !acq.loop_hold.held());
-            let (settings, meas_last) = (acq.app.settings(), acq.app.meas_last());
-            ui.readout.readout(settings, meas_last, math_take, &setup, ms, fresh);
-            // the Bode plot owns the Trend ring while shown (app::bode): the measure Trend does not push
-            if !acq.app.bode_plot() {
-                readout_view::trend(acq.shadow.hold(), &ui.readout.meas_stats, settings, fresh);
-            }
-            readout_view::counter(
-                &mut ui.readout.counter_shown,
-                &ui.readout.counter_hold,
-                acq.app.settings(),
-                &setup,
-                meas_last,
-                ms,
-            );
-            bode_tick(fpga, acq, ui, fresh);
-            if fresh {
-                acq.app.autoset_measured();
-            }
-            if fresh {
-                // only updates after the settle time count (the first one after a restart = old level).
-                acq.app.selfcal_measured(ms);
-            }
-        }
+    let Some(setup) = acq.app.acq_setup() else { return };
+    ui.readout.counter_hold.track(setup, acq.app.settings(), ms);
+    if ms.wrapping_sub(acq.meas_at) < MEAS_PERIOD_MS {
+        return;
+    }
+    let setup = *setup;
+    acq.meas_at = ms;
+    let fresh = pass_measure_update(fpga, acq, &mut ui.readout.counter_hold, &setup);
+    acq.acquire.engine.read_trig_means(fpga);
+    // a Single that finished turns the top bar to 'Stop' without a key (poll on the measure tick);
+    // Trig / Ready / Auto follow the FPGA trigger state the same way.
+    let held = acq.acquire.engine.held(fpga, &setup);
+    let trig_changed = acq.acquire.engine.read_trig_state(fpga);
+    if held != ui.readout.held_shown || trig_changed {
+        ui.readout.held_shown = held;
+        ui.redraw.request();
+    }
+    let trig_mean = (acq.app.settings().get(ui::menu::Setting::TriggerCoupling) == 1)
+        .then(|| acq.acquire.engine.trig_means()[(setup.trig_source & 1) as usize]);
+    if trig_mean != ui.readout.trig_mean_shown {
+        // DC -> AC / AC -> DC: the coupling key already requested a redraw; a second one is harmless.
+        ui.readout.trig_mean_shown = trig_mean;
+        ui.redraw.request();
+    }
+    let math_take = acq
+        .shadow
+        .latest_math(Some(&setup), acq.acquire.engine.record())
+        .filter(|_| !acq.loop_hold.held());
+    let (settings, meas_last) = (acq.app.settings(), acq.app.meas_last());
+    ui.readout.readout(settings, meas_last, math_take, &setup, ms, fresh);
+    // the Bode plot owns the Trend ring while shown (app::bode): the measure Trend does not push
+    if !acq.app.bode_plot() {
+        readout_view::trend(acq.shadow.hold(), &ui.readout.meas_stats, settings, fresh);
+    }
+    readout_view::counter(
+        &mut ui.readout.counter_shown,
+        &ui.readout.counter_hold,
+        acq.app.settings(),
+        &setup,
+        meas_last,
+        ms,
+    );
+    bode_tick(fpga, acq, ui, fresh);
+    if fresh {
+        acq.app.autoset_measured();
+        // only updates after the settle time count (the first one after a restart = old level).
+        acq.app.selfcal_measured(ms);
     }
 }
 
@@ -251,33 +241,23 @@ fn pass_measure_update(
     fresh
 }
 
+/// The event-driven work of the pass. Each task runs its body (cold flash, mcu/fw/memory.x) only when it
+/// has work; per pass only these tests.
 #[inline(never)]
-pub(crate) fn pass_tasks(
-    fpga: &mut impl fpgamap::Bus,
-    time: Time<'_>,
-    store: Store<'_>,
-    gpiob: &crate::ports::PortB,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    disk: &mut msc::Disk<'static>,
-    files: &mut FileState,
-    pending: &Pending,
-    t: Pass,
-) {
+pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     let Pass { now, ms } = t;
-    if acq.app.centre().pending {
-        trigger_centre_pending(acq, ui, fpga, ms);
+    if w.acq.app.centre().pending {
+        trigger_centre_pending(w.acq, w.ui, &mut hw.fpga, ms);
     }
-    // each task runs its body (cold flash, mcu/fw/memory.x) only when it has work; per pass only these tests
-    if acq.app.selfcal().active() || acq.app.autoset().is_some() {
-        tasks_steps(acq, ui, files, fpga, ms);
+    if w.acq.app.selfcal().active() || w.acq.app.autoset().is_some() {
+        tasks_steps(w.acq, w.ui, w.files, &mut hw.fpga, ms);
     }
-    if let Some(scanned) = acq.acquire.take_scanned() {
-        tasks_store_phase(acq, files, scanned, ms);
+    if let Some(scanned) = w.acq.acquire.take_scanned() {
+        tasks_store_phase(w.acq, w.files, scanned, ms);
     }
-    if let Some(at) = pending.reboot_at {
+    if let Some(at) = w.pending.reboot_at {
         if app::timers::reached(now, at) {
-            tasks_reboot(time, store, gpiob, disk, files, pending.rescue_drive);
+            tasks_reboot(hw, &mut w.usb.disk, w.files, w.pending.rescue_drive);
         }
     }
 }
@@ -350,15 +330,8 @@ fn tasks_store_phase(
 
 /// A due restart (console REBOOT, System > Unsafe drive): every file is ended before the reset (`FileState::flush_now`).
 #[inline(never)]
-fn tasks_reboot(
-    time: Time<'_>,
-    store: Store<'_>,
-    gpiob: &crate::ports::PortB,
-    disk: &mut msc::Disk<'static>,
-    files: &mut FileState,
-    rescue: bool,
-) {
-    let mut kick = time.kick();
-    files.flush_now(&mut store.drive(&mut kick, disk));
-    crate::usb::reboot(gpiob, &mut kick, rescue);
+fn tasks_reboot(hw: &Hw, disk: &mut msc::Disk<'static>, files: &mut FileState, rescue: bool) {
+    let mut kick = hw.time().kick();
+    files.flush_now(&mut hw.store().drive(&mut kick, disk));
+    crate::usb::reboot(&hw.gpiob, &mut kick, rescue);
 }

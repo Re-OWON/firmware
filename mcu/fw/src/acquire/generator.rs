@@ -48,7 +48,7 @@ const HOST_AREA: [u8; CALIB_LEN] = {
 };
 
 /// Generator calibration from the internal-flash master record with the GENZ trim `trim`.
-pub fn gen_cal(trim: i32) -> Option<gen::GenCal> {
+fn gen_cal(trim: i32) -> Option<gen::GenCal> {
     gen::GenCal::parse_master(master_bytes()).map(|c| c.trimmed(trim))
 }
 
@@ -175,6 +175,31 @@ impl Acquire {
             .ok_or(GenError::NoCalibration)?;
         self.fw.gen_live = Some(*g);
         Ok(r)
+    }
+
+    /// The modulation's step of a main-loop pass: one flag test unless a sync is due or a
+    /// Sweep / AM / FM runs.
+    #[inline]
+    pub(crate) fn modulation_pass(
+        &mut self,
+        fpga: &mut impl fpgamap::Bus,
+        m: &gen::GenMod,
+        ms: u32,
+    ) {
+        let fw = &mut self.fw;
+        let trim = fw.gen_trim;
+        fw.modrun.pass(fpga, fw.gen_live.as_ref(), || gen_cal(trim), fw.arb.running(), m, ms);
+    }
+
+    /// A manual burst trigger; false = nothing started (Burst + manual not running, output off).
+    pub(crate) fn modulation_trigger(
+        &mut self,
+        fpga: &mut impl fpgamap::Bus,
+        m: &gen::GenMod,
+        ms: u32,
+    ) -> bool {
+        let fw = &mut self.fw;
+        fw.modrun.trigger(fpga, fw.gen_live.as_ref(), fw.arb.running(), m, ms)
     }
 
     /// The live generator setting (the table a running render feeds).

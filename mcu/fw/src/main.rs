@@ -393,18 +393,10 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Measure);
     pass_events(&mut s.hw.fpga, s.ui, s.diag);
     lap!(Events);
-    pass_tasks(
-        &mut s.hw.fpga,
-        Time::new(s.hw.clock, &s.hw.uptime),
-        Store::new(&s.hw.flash, &s.hw.port_a),
-        &s.hw.gpiob,
-        s.acq,
-        s.ui,
-        &mut s.usb.disk,
-        s.files,
-        s.pending,
-        t,
-    );
+    {
+        let (hw, mut work, ..) = s.split();
+        pass_tasks(hw, &mut work, t);
+    }
     lap!(Tasks);
     #[cfg(not(test))] // host: no double (USB device)
     {
