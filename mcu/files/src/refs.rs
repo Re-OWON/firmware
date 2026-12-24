@@ -15,8 +15,9 @@
 //! tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw Shadow, the read-out arbiter and the redraw request (UiState::redraw).
 use fat::Sector;
 
-use fpgamap::refwave::{self, Info, COLS, SLOTS};
+use fpgamap::refwave::{self, Info, Stale, COLS, SLOTS};
 use settings::nref::RefStore;
+use settings::Error;
 use ui::menu::{Menu, Setting, UserSettings};
 use ui::refs::{Band, Missing, RefMenuWrite, RefShown, BAND_SLOT};
 
@@ -68,9 +69,9 @@ impl LoadFail {
 }
 
 /// One lend that loads slot `slot` of NREF.BIN into the lent block: `f` runs on a valid record (its info and the block
-/// with the words) = Some(its result); an empty / torn slot = None.
+/// with the words) = Ok(its result); a slot without a record = Err(why).
 fn load_slot<D: Lend, R>(store: &mut RefStore, drive: &mut D, slot: usize, f: impl FnOnce(Info, &Sector) -> R)
-                         -> Result<Option<R>, LoadFail> {
+                         -> Result<Result<R, Stale>, LoadFail> {
     drive
         .lend(|d, buf| match store.load_slot(d, buf, slot) {
             Ok(found) => Ok(found.map(|info| f(info, buf))),
@@ -135,16 +136,16 @@ pub struct SlotInfo {
 pub struct RefQuery {
     /// The shown slots.
     pub mask: u8,
-    /// Per slot read: its header (`Some`) or empty (`None`); only the first `read` entries were read.
-    pub slots: [Option<SlotInfo>; SLOTS],
+    /// Per slot read: its header, or why it holds none; only the first `read` entries were read.
+    pub slots: [Result<SlotInfo, Stale>; SLOTS],
     pub read: usize,
-    /// Why the read stopped at slot `read` (or `no drive`).
+    /// Why the read stopped at slot `read`, or why there is no store (`Missing::text`).
     pub err: Option<&'static str>,
 }
 
 impl RefQuery {
     /// The slots read before the first failure.
-    pub fn read_slots(&self) -> &[Option<SlotInfo>] {
+    pub fn read_slots(&self) -> &[Result<SlotInfo, Stale>] {
         &self.slots[..self.read]
     }
 }
@@ -236,9 +237,11 @@ impl ShownWrite for RefShown {
     }
 }
 
-/// The drive side: the NREF.BIN store (None = no drive) and a pending Save.
+/// The drive side: the NREF.BIN store (None: `cause` says why) and a pending Save.
 pub struct RefIo {
     store: Option<RefStore>,
+    /// Why `store` is None (the open found no usable NREF.BIN); every no-store exit names it.
+    cause: Missing,
     save: Option<PendingSave>,
     /// The shown REF state (main loop only; draw_screen reads it).
     shown: RefShown,
@@ -246,18 +249,34 @@ pub struct RefIo {
 
 impl RefIo {
     pub const fn new() -> RefIo {
-        RefIo { store: None, save: None, shown: RefShown::new() }
+        RefIo { store: None, cause: Missing::NoDrive, save: None, shown: RefShown::new() }
     }
 
     /// Boot only, before USB connects (may create SYSTEM/NREF.BIN), right after Saver::open with the same lent MSC
-    /// block. No store (no flash, a foreign file): every Display On / Save reads "No drive".
+    /// block. No store: every Display On / Save / `REF?` names the cause (`Missing`): no flash, a drive that does not
+    /// mount, no room to create the file, a file of another size. The drive and the file stay as found.
     // Cold (boot only): own section, kept out of the fast-flash hot patterns (fw memory.x).
     #[unsafe(link_section = ".text.slow.ref_open")]
     #[inline(never)]
     pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector) {
-        if drive.present() {
-            self.store = RefStore::open(drive, buf, true).ok();
-        }
+        let opened = if drive.present() {
+            RefStore::open(drive, buf, true).map_err(|e| match e {
+                Error::Fat(fat::Error::NoSpace | fat::Error::NoDirSpace) => Missing::DriveFull,
+                Error::BadFile => Missing::BadFile,
+                _ => Missing::DriveError,
+            })
+        } else {
+            Err(Missing::NoDrive)
+        };
+        (self.store, self.cause) = match opened {
+            Ok(store) => (Some(store), Missing::NoDrive),
+            Err(why) => (None, why),
+        };
+    }
+
+    /// Why there is no usable store now: the open cause, or "No drive" when the drive went away since.
+    fn unavailable(&self) -> Missing {
+        if self.store.is_some() { Missing::NoDrive } else { self.cause }
     }
 
     /// The shown REF state (main loop only).
@@ -337,17 +356,18 @@ impl RefIo {
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn show_slot(&mut self, slot: usize, drive: &mut impl Lend, fpga: &mut impl Bus) {
         let shown = &mut self.shown;
+        let unavailable = if self.store.is_some() { Missing::NoDrive } else { self.cause };
         let result = match (self.store.as_mut(), drive.present()) {
             _ if !scope_image(fpga) => Err(Missing::NoLayer),
             (Some(store), true) => {
                 match load_slot(store, drive, slot, |info, buf| shown.show(&mut *fpga, slot, info, refwave::words(buf))) {
-                    Ok(Some(())) => Ok(()),
-                    Ok(None) => Err(Missing::Empty),
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(stale)) => Err(Missing::from(stale)),
                     Err(LoadFail::Read) => Err(Missing::ReadError),
                     Err(LoadFail::Busy) => Err(Missing::UsbBusy),
                 }
             }
-            _ => Err(Missing::NoDrive),
+            _ => Err(unavailable),
         };
         if let Err(why) = result {
             // a slot shown before (a Save into a shown slot whose read-back failed) must not keep its old words
@@ -427,8 +447,9 @@ impl RefIo {
         };
         let probe = u.get([Setting::Ch1Probe, Setting::Ch2Probe][ch]); // the menu option (user::PROBE_FACTOR index)
         let info = Info { source: ch as u8, range: s.ch[ch].range, tb: s.tb, probe };
+        let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
-            return Some(SaveEnd::note("No drive"));
+            return Some(SaveEnd::note(unavailable.text()));
         };
         let slot = p.slot as usize;
         let written = drive.lend(|d, buf| {
@@ -468,14 +489,15 @@ impl RefIo {
             return Ok(refs);
         }
         let arena = words?;
-        let (Some(store), true) = (self.store.as_mut(), drive.present()) else { return Err("no drive") };
+        let unavailable = self.unavailable();
+        let (Some(store), true) = (self.store.as_mut(), drive.present()) else { return Err(unavailable.text()) };
         for (slot, (words, out)) in arena.iter_mut().zip(refs.iter_mut()).enumerate().filter(|(s, _)| mask >> s & 1 != 0) {
             let found = load_slot(store, drive, slot, |_, buf| {
                 for (w, v) in words.iter_mut().zip(refwave::words(buf)) {
                     *w = v;
                 }
             });
-            if found.map_err(LoadFail::text)?.is_some() {
+            if found.map_err(LoadFail::text)?.is_ok() {
                 *out = Some(&*words);
             }
         }
@@ -483,13 +505,14 @@ impl RefIo {
     }
 
     /// `REF?`: the shown mask, then per slot empty or its NREF.BIN header with the CRC-32 of the 300 words in
-    /// the file, up to the first failure. The fw formats `REF mask <hex> [ R<n> - | R<n> CH<s> range <r> tb <t> probe
-    /// <p> crc <hex>]... [ ERR <why>]` from it.
+    /// the file, up to the first failure. The fw formats `REF mask <hex> [ R<n> - | R<n> format | R<n> lost | R<n> CH<s>
+    /// range <r> tb <t> probe <p> crc <hex>]... [ ERR <why>]` from it.
     #[unsafe(link_section = ".text.slow.ref_query")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn query(&mut self, drive: &mut impl Lend) -> RefQuery {
-        let mut q = RefQuery { mask: self.shown.mask(), slots: [None; SLOTS], read: 0, err: None };
+        let mut q = RefQuery { mask: self.shown.mask(), slots: [Err(Stale::Empty); SLOTS], read: 0, err: None };
+        let unavailable = self.unavailable();
         match (self.store.as_mut(), drive.present()) {
             (Some(store), true) => {
                 for slot in 0..SLOTS {
@@ -508,7 +531,7 @@ impl RefIo {
                     }
                 }
             }
-            _ => q.err = Some("no drive"),
+            _ => q.err = Some(unavailable.text()),
         }
         q
     }

@@ -313,7 +313,7 @@ fn reference_store_survives_mutated_clusters() {
         }
         m.d[at[slot]..at[slot] + SECTOR].copy_from_slice(&c);
         m.writes.clear();
-        match st.load_slot(&mut m, &mut buf, slot).unwrap() {
+        match st.load_slot(&mut m, &mut buf, slot).unwrap().ok() {
             Some(i) => {
                 reached.0 += 1;
                 assert!(i.source <= 1 && (RANGE_MIN..=RANGE_MAX).contains(&i.range) && (i.tb as usize) < TIMEBASES);

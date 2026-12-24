@@ -1096,7 +1096,8 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
             "miss" if tail.get(i + 1) == Some(&"-") => i += 2,
             "miss" => {
                 use ui::refs::Missing;
-                let why = [Missing::Empty, Missing::NoDrive, Missing::UsbBusy, Missing::ReadError, Missing::NoLayer]
+                let why = [Missing::Empty, Missing::NoDrive, Missing::UsbBusy, Missing::ReadError, Missing::NoLayer, Missing::OtherFormat, Missing::Lost,
+                           Missing::DriveError, Missing::DriveFull, Missing::BadFile]
                     .into_iter().find(|m| Some(format!("{m:?}").as_str()) == tail.get(i + 2).map(|v| v.trim_matches('"'))).ok_or_else(|| bad2(key))?;
                 refs.missing = Some(((num(i + 1)? as usize % fpgamap::refwave::SLOTS) as u8, why));
                 i += 3;

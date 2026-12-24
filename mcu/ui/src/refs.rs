@@ -24,12 +24,12 @@ impl RefMenuWrite {
     }
 }
 
-/// Why a Display On showed nothing (the info line "R<n>: <text>", manual 'No waveform saved').
+/// Why a Display On or a Save showed nothing (the info line "R<n>: <text>", the Save item box, the `REF?` error).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Missing {
-    /// Empty, torn or foreign slot record.
+    /// The slot was never saved: no record magic (erased, zeroed or foreign cluster).
     Empty,
-    /// No NREF.BIN store (no flash, unsupported volume, a foreign file).
+    /// No flash drive.
     NoDrive,
     /// The host holds the drive buffer (an MSC transfer runs).
     UsbBusy,
@@ -37,13 +37,39 @@ pub enum Missing {
     ReadError,
     /// The loaded FPGA image is not this fw's map (no REF layer registers).
     NoLayer,
+    // The wire code of a variant is its position (`SETUP2` missing field): new variants only at the end.
+    /// A record of another layout version: save the slot again.
+    OtherFormat,
+    /// A record that no longer decodes (CRC, field or word damaged): save the slot again.
+    Lost,
+    /// The volume cannot be mounted or read at boot (not a FAT volume the fw handles, an I/O error).
+    DriveError,
+    /// No room to create SYSTEM/NREF.BIN at boot.
+    DriveFull,
+    /// SYSTEM/NREF.BIN exists with another size or as a directory; it is never written or deleted.
+    BadFile,
+}
+
+impl From<fpgamap::refwave::Stale> for Missing {
+    fn from(s: fpgamap::refwave::Stale) -> Missing {
+        match s {
+            fpgamap::refwave::Stale::Empty => Missing::Empty,
+            fpgamap::refwave::Stale::OtherFormat => Missing::OtherFormat,
+            fpgamap::refwave::Stale::Lost => Missing::Lost,
+        }
+    }
 }
 
 impl Missing {
     pub const fn text(self) -> &'static str {
         match self {
             Missing::Empty => "No waveform saved",
+            Missing::OtherFormat => "Other format",
+            Missing::Lost => "Waveform lost",
             Missing::NoDrive => "No drive",
+            Missing::DriveError => "Drive error",
+            Missing::DriveFull => "Drive full",
+            Missing::BadFile => "Bad NREF.BIN",
             Missing::UsbBusy => "USB busy",
             Missing::ReadError => "Read error",
             Missing::NoLayer => "No REF layer",

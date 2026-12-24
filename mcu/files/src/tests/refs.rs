@@ -2,6 +2,7 @@
 //! module's (`Ram`, `file`, `without`, `readout`).
 use super::*;
 use crate::refs::{RefIo, RefQuery, ShadowRun};
+use fpgamap::refwave::{self, Stale};
 use fpgamap::regs::addr::REF_SHOW;
 use fpgamap::spans::{Span, SPAN_COLS};
 use fpgamap::user::{Setting, UserSettings};
@@ -180,8 +181,10 @@ fn ref_fields(q: RefQuery) -> std::string::String {
     let mut s = std::format!("mask {:x}", q.mask);
     for (n, slot) in q.read_slots().iter().enumerate() {
         match slot {
-            Some(i) => s += &std::format!(" R{} CH{} range {} tb {} probe {} crc {:08x}", n + 1, i.source + 1, i.range, i.tb, i.probe, i.crc),
-            None => s += &std::format!(" R{} -", n + 1),
+            Ok(i) => s += &std::format!(" R{} CH{} range {} tb {} probe {} crc {:08x}", n + 1, i.source + 1, i.range, i.tb, i.probe, i.crc),
+            Err(Stale::Empty) => s += &std::format!(" R{} -", n + 1),
+            Err(Stale::OtherFormat) => s += &std::format!(" R{} format", n + 1),
+            Err(Stale::Lost) => s += &std::format!(" R{} lost", n + 1),
         }
     }
     if let Some(e) = q.err {
@@ -211,7 +214,7 @@ fn ref_query_lists_empty_and_saved_slots_and_names_a_busy_or_missing_drive() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR drive busy");
     d.refuse = false;
     d.present = false;
-    assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR no drive");
+    assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR No drive");
 }
 
 /// The REF? query data (empty, one saved slot with its CRC, refused mid-way, refused, no drive), the fields of the
@@ -230,7 +233,151 @@ fn ref_query_reply_lines_recorded() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR drive busy");
     d.refuse = false;
     d.present = false;
-    assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR no drive");
+    assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR No drive");
+}
+
+/// What a store that cannot open shows (D2 causes): Display On names `text` for R2 and shows nothing, Save ends with
+/// `text`, `REF?` ends with ERR `text`; the Ram disk is neither written nor changed by any of it.
+fn assert_no_store_names(d: &mut Ram, writes_before_open: u32, text: &str, cause: Missing) {
+    let image = d.d.clone();
+    let mut f = ref_fpga();
+    let mut u = UserSettings::new();
+    let mut io = ref_io(d);
+    u.set(Setting::RefSlot, 1);
+    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, d, &mut f);
+    let (slot, why) = io.shown().missing().expect("Display On named a cause");
+    assert_eq!((slot, why, why.text()), (1, cause, text), "the info line reads R2: {text}");
+    assert_eq!((io.shown().mask(), u.get(Setting::RefDisplay)), (0, 0), "nothing shown, Display back to Off");
+    assert_eq!(f.writes_to(REF_SHOW), 0);
+    let setup = Setup::default();
+    io.request_save(&u, 0, readout());
+    let end = io.poll_save(&run_of(&setup), Some(&setup), &u, 10, d, &mut f).expect("the save ended");
+    assert_eq!((end.note, end.menu.is_none()), (text, true), "the Save item box");
+    assert_eq!(ref_fields(io.query(d)), std::format!("mask 0 ERR {text}"));
+    assert_eq!(d.writes, writes_before_open, "open, Display On, Save and REF? wrote nothing");
+    assert!(d.d == image, "the volume is byte for byte as found");
+}
+
+fn system_dir(d: &mut Ram) -> (fat::Volume, [u8; fat::SECTOR]) {
+    let v = fat::Volume::mount(d).unwrap();
+    let mut buf = [0u8; fat::SECTOR];
+    if v.lookup(d, "SYSTEM").unwrap().is_none() {
+        v.mkdir(d, &mut buf, "", "SYSTEM").unwrap();
+    }
+    (v, buf)
+}
+
+#[test]
+fn ref_bad_nref_file_of_another_size_is_named_and_left_alone() {
+    let mut d = ram();
+    let (v, mut buf) = system_dir(&mut d);
+    v.create(&mut d, &mut buf, "SYSTEM", "NREF.BIN", 3).unwrap();
+    let n = d.writes;
+    assert_no_store_names(&mut d, n, "Bad NREF.BIN", Missing::BadFile);
+}
+
+#[test]
+fn ref_bad_nref_directory_is_named_and_left_alone() {
+    let mut d = ram();
+    let (v, mut buf) = system_dir(&mut d);
+    v.mkdir(&mut d, &mut buf, "SYSTEM", "NREF.BIN").unwrap();
+    let n = d.writes;
+    assert_no_store_names(&mut d, n, "Bad NREF.BIN", Missing::BadFile);
+}
+
+#[test]
+fn ref_blank_volume_reads_drive_error() {
+    let mut d = ram();
+    d.d.fill(0);
+    assert_no_store_names(&mut d, 0, "Drive error", Missing::DriveError);
+}
+
+#[test]
+fn ref_full_drive_reads_drive_full_and_a_second_open_writes_nothing() {
+    let mut d = ram();
+    super::save::fill_up(&mut d);
+    assert!(file(&mut d, "SYSTEM/NREF.BIN").is_none());
+    let n = d.writes;
+    let mut io = RefIo::new();
+    let mut buf = [0u8; fat::SECTOR];
+    io.open(&mut d, &mut buf);
+    assert_eq!(d.writes, n, "a full drive: the create fails before it writes a sector");
+    io.open(&mut d, &mut buf);
+    assert_eq!(d.writes, n, "the boot retry writes nothing either");
+    let w = d.writes;
+    assert_no_store_names(&mut d, w, "Drive full", Missing::DriveFull);
+}
+
+#[test]
+fn ref_no_flash_reads_no_drive() {
+    let mut d = ram();
+    d.present = false;
+    assert_no_store_names(&mut d, 0, "No drive", Missing::NoDrive);
+}
+
+/// Rewrites cluster `slot` of the saved NREF.BIN through `edit` (a host or a bit flip changing the stored bytes).
+fn edit_slot(d: &mut Ram, slot: u32, edit: impl FnOnce(&mut [u8; fat::SECTOR])) {
+    let v = fat::Volume::mount(d).unwrap();
+    let e = v.lookup(d, "SYSTEM/NREF.BIN").unwrap().unwrap();
+    let mut b = [0u8; fat::SECTOR];
+    v.read(d, &e, slot * fat::SECTOR as u32, &mut b).unwrap();
+    edit(&mut b);
+    v.write_cluster(d, "SYSTEM/NREF.BIN", &e, slot, &b).unwrap();
+}
+
+/// Display On of the Target slot `slot` on a fresh RefIo: what the info line names, and that nothing is shown.
+fn display_on_names(d: &mut Ram, slot: u8, cause: Missing, text: &str) -> (RefIo, UserSettings, RefBus) {
+    let (mut f, mut u) = (ref_fpga(), UserSettings::new());
+    let mut io = ref_io(d);
+    u.set(Setting::RefSlot, slot);
+    let before = (d.writes, d.d.clone());
+    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, d, &mut f);
+    let (n, why) = io.shown().missing().expect("Display On named a cause");
+    assert_eq!((n, why, why.text()), (slot, cause, text), "R{}: {text}", slot + 1);
+    assert_eq!((io.shown().mask(), u.get(Setting::RefDisplay)), (0, 0));
+    assert_eq!(d.writes, before.0, "Display On writes nothing");
+    assert!(d.d == before.1, "the file is as found");
+    (io, u, f)
+}
+
+#[test]
+fn ref_lost_slot_is_named_and_a_save_into_it_shows_it_again() {
+    let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
+    drop(saved(&mut d, &mut f, &mut u, 0));
+    edit_slot(&mut d, 0, |b| b[100] ^= 1); // one word byte flipped, the CRC no longer matches
+    let (mut io, mut u, mut f) = display_on_names(&mut d, 0, Missing::Lost, "Waveform lost");
+    assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 lost R2 - R3 - R4 -");
+    let setup = Setup::default();
+    io.request_save(&u, 0, readout());
+    let end = io.poll_save(&run_of(&setup), Some(&setup), &u, 10, &mut d, &mut f).expect("the save ended");
+    assert_eq!(end.note, "Saved");
+    end.menu.expect("the saved slot is shown").apply(&mut u);
+    assert_eq!((io.shown().mask(), u.get(Setting::RefDisplay), io.shown().missing()), (1, 1, None));
+}
+
+#[test]
+fn ref_other_version_slot_reads_other_format_and_is_not_rewritten() {
+    let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
+    drop(saved(&mut d, &mut f, &mut u, 0));
+    edit_slot(&mut d, 0, |b| {
+        let v = u16::from_le_bytes([b[4], b[5]]) + 1;
+        b[4..6].copy_from_slice(&v.to_le_bytes());
+        let crc = fpgamap::crc::crc32(0, &b[..refwave::RECORD_LEN - 4]);
+        b[refwave::RECORD_LEN - 4..refwave::RECORD_LEN].copy_from_slice(&crc.to_le_bytes()); // a valid CRC of the new version
+    });
+    let (mut io, _, _) = display_on_names(&mut d, 0, Missing::OtherFormat, "Other format");
+    assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 format R2 - R3 - R4 -");
+}
+
+#[test]
+fn ref_zeroed_and_erased_clusters_read_no_waveform_saved() {
+    let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
+    drop(saved(&mut d, &mut f, &mut u, 0));
+    edit_slot(&mut d, 0, |b| b.fill(0x00));
+    display_on_names(&mut d, 0, Missing::Empty, "No waveform saved");
+    edit_slot(&mut d, 0, |b| b.fill(0xFF));
+    let (mut io, ..) = display_on_names(&mut d, 0, Missing::Empty, "No waveform saved");
+    assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 - R2 - R3 - R4 -");
 }
 
 /// The ShownWrite tests (moved from ui::refs with the bus methods): the shown state's FPGA writes.

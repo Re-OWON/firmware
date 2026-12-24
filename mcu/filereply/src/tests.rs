@@ -3,6 +3,7 @@
 extern crate std;
 use super::*;
 use files::refs::{RefQuery, SlotInfo};
+use fpgamap::refwave::Stale;
 use files::{Outcome, SaveTail};
 
 fn text(a: console::Action) -> std::string::String {
@@ -31,12 +32,12 @@ fn save_screenshot_lines() {
     assert_eq!(save("IMAGE3.BMP", "Busy", 3300, SaveTail::None), "SAVE IMAGE3.BMP Busy ms 3300\r\n");
 }
 
-fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Option<SlotInfo> {
-    Some(SlotInfo { source, range, tb, probe, crc })
+fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Result<SlotInfo, Stale> {
+    Ok(SlotInfo { source, range, tb, probe, crc })
 }
 
-fn refs(mask: u8, read: usize, filled: &[(usize, Option<SlotInfo>)], err: Option<&'static str>) -> std::string::String {
-    let mut slots = [None; fpgamap::refwave::SLOTS];
+fn refs(mask: u8, read: usize, filled: &[(usize, Result<SlotInfo, Stale>)], err: Option<&'static str>) -> std::string::String {
+    let mut slots = [Err(Stale::Empty); fpgamap::refwave::SLOTS];
     for (i, s) in filled {
         slots[*i] = *s;
     }
@@ -60,7 +61,7 @@ fn ref_one_saved_slot_shows_source_range_tb_probe_crc() {
 
 #[test]
 fn ref_all_slots_saved() {
-    let all: [(usize, Option<SlotInfo>); 4] = [
+    let all: [(usize, Result<SlotInfo, Stale>); 4] = [
         (0, info(0, 1, 2, 0, 0x11)),
         (1, info(1, 3, 4, 1, 0x22)),
         (2, info(0, 5, 6, 2, 0xdeadbeef)),
@@ -76,11 +77,21 @@ fn ref_all_slots_saved() {
 #[test]
 fn ref_err_after_the_slots_read_and_only_read_slots_are_listed() {
     // refused at the third slot: R1, R2 read, then ERR; a slot beyond `read` is not listed even if the array holds data
-    assert_eq!(refs(4, 2, &[(0, None), (1, None), (3, info(0, 1, 1, 1, 1))], Some("drive busy")), "REF mask 4 R1 - R2 - ERR drive busy\r\n");
+    assert_eq!(refs(4, 2, &[(0, Err(Stale::Empty)), (1, Err(Stale::Empty)), (3, info(0, 1, 1, 1, 1))], Some("drive busy")), "REF mask 4 R1 - R2 - ERR drive busy\r\n");
     assert_eq!(
         refs(4, 3, &[(2, info(0, 10, 15, 1, 0xab5144bb))], Some("drive busy")),
         "REF mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb ERR drive busy\r\n"
     );
     assert_eq!(refs(4, 0, &[], Some("drive busy")), "REF mask 4 ERR drive busy\r\n");
-    assert_eq!(refs(4, 0, &[], Some("no drive")), "REF mask 4 ERR no drive\r\n");
+    assert_eq!(refs(4, 0, &[], Some("No drive")), "REF mask 4 ERR No drive\r\n");
+    assert_eq!(refs(4, 0, &[], Some("Bad NREF.BIN")), "REF mask 4 ERR Bad NREF.BIN\r\n");
+}
+
+#[test]
+fn ref_other_format_and_lost_slots_are_named() {
+    let slots = [(0, Err(Stale::OtherFormat)), (1, Err(Stale::Lost)), (2, info(0, 10, 15, 1, 0xab5144bb))];
+    assert_eq!(
+        refs(0, 4, &slots, None),
+        "REF mask 0 R1 format R2 lost R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -\r\n"
+    );
 }
