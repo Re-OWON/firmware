@@ -3,7 +3,8 @@
 //! pattern, mask, cfg, bit period and slope. Pure table work on `decode_menu` + the `decode_patterns` const fns;
 //! no bus access (the writes are the trigger setup's).
 //!
-//! Row layout (the rows are in regmap_v3 and generated into `regs`): 0x40-0x43 `ser_pattern` and
+//! Row layout (the rows are declared in `fpga/hds307s` module `rows_trigser`, row `ser_cfg` and its
+//! neighbours, and generated into `regs`): 0x40-0x43 `ser_pattern` and
 //! 0x44-0x47 `ser_mask` (64 bits each, low word first), 0x48 `ser_cfg` ([5:0] N - 1, [7:6] mode 0
 //! async / 1 I2C / 2 SPI, [8] SPI clock edge (1 = falling), [12:9] idle count K, [14:13] framing 0
 //! plain / 1 CAN / 2 UART byte pair), `trig_time` (0x39 / 0x3A) = the bit period in 8 ns clocks,
@@ -41,17 +42,17 @@
 //!
 //! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane protocols, the DATA lane
 //! for I2C / SPI (CH2 unless the lanes are swapped; the other channel is the clock).
+use crate::decode_lin::protected_id;
 use crate::decode_menu::{self as menu, DecodeOptions};
-use crate::decode_patterns::lin_pid;
 use crate::decode_uart::{Bits, Parity};
 
 // The rows 0x40 / 0x44 / 0x48 are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG`
-// (regmap_v3).
+// (`fpga/hds307s` module `rows_trigser`).
 /// `trig_type` value of the serial trigger (reg 0x3F [2:0]).
 pub const TRIG_TYPE_SERIAL: u8 = 6;
 /// The FPGA clock the bit period is counted in (8 ns).
 pub const CLOCK_HZ: u32 = 125_000_000;
-/// `ser_cfg` [5:4].
+/// `ser_cfg` [7:6].
 pub const MODE_ASYNC: u16 = 0;
 pub const MODE_I2C: u16 = 1;
 pub const MODE_SPI: u16 = 2;
@@ -164,9 +165,8 @@ impl Frame {
     }
 }
 
-/// The rows of frame `f`: sample j at pattern / mask bit n - 1 - j; masked samples pattern 0.
-const fn rows(
-    f: Frame,
+/// How a frame is programmed: the `ser_cfg` fields, the bit period and the trigger source.
+struct Setup {
     mode: u16,
     spi_falling: bool,
     k: u16,
@@ -174,7 +174,26 @@ const fn rows(
     period: u32,
     rising: bool,
     ch2: bool,
-) -> SerialRows {
+}
+
+impl Setup {
+    /// A plain async frame on channel 1 without idle count: the call sites name what differs.
+    const BASE: Setup = Setup {
+        mode: MODE_ASYNC,
+        spi_falling: false,
+        k: 0,
+        framing: FRAMING_PLAIN,
+        period: 0,
+        rising: false,
+        ch2: false,
+    };
+}
+
+/// The rows of frame `f`: sample j at pattern / mask bit n - 1 - j; masked samples pattern 0.
+// Inlined into the cold `build`: a symbol of its own would sit in the hot zone.
+#[inline(always)]
+const fn rows(f: Frame, setup: Setup) -> SerialRows {
+    let Setup { mode, spi_falling, k, framing, period, rising, ch2 } = setup;
     let nm1 = (f.n - 1) as u16;
     let back = 64 - f.n;
     SerialRows {
@@ -267,13 +286,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
         let (s, n) = byte_samples(b, bits, parity);
         rows(
             Frame::NEW.samples(s, n),
-            MODE_ASYNC,
-            false,
-            BYTE_IDLE_K,
-            FRAMING_PLAIN,
-            bit_period(baud),
-            false,
-            one_lane_ch2,
+            Setup { k: BYTE_IDLE_K, period: bit_period(baud), ch2: one_lane_ch2, ..Setup::BASE },
         )
     };
     match menu::protocol(o) {
@@ -285,13 +298,13 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             let f = Frame::NEW.samples(s1, n).samples(s2, n);
             rows(
                 f,
-                MODE_ASYNC,
-                false,
-                BYTE_IDLE_K,
-                FRAMING_UART_PAIR,
-                bit_period(c.baud),
-                false,
-                one_lane_ch2,
+                Setup {
+                    k: BYTE_IDLE_K,
+                    framing: FRAMING_UART_PAIR,
+                    period: bit_period(c.baud),
+                    ch2: one_lane_ch2,
+                    ..Setup::BASE
+                },
             )
         }
         // 1-Wire and NEC come here only with decode off (`user::serial_trigger_ok`): the trigger then runs as UART
@@ -305,17 +318,28 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
         // HYPOTHESIS: a DMX512 slot = a UART byte at 250 kbit/s, 8N1; a missed slot shows it wrong
         // (the 2nd stop bit is idle high)
         menu::Protocol::Dmx => byte(v.id as u8, 8, Parity::None, crate::decode_dmx::BAUD),
-        menu::Protocol::Lin => byte(lin_pid(v.id as u8 & 0x3F), 8, Parity::None, menu::baud(o)),
+        menu::Protocol::Lin => {
+            byte(protected_id(v.id as u8 & 0x3F), 8, Parity::None, menu::baud(o))
+        }
         menu::Protocol::Can => {
             let period = bit_period(menu::can_bit_rate(o));
-            rows(can_frame(v), MODE_ASYNC, false, 0, FRAMING_CAN, period, true, one_lane_ch2)
+            rows(
+                can_frame(v),
+                Setup {
+                    framing: FRAMING_CAN,
+                    period,
+                    rising: true,
+                    ch2: one_lane_ch2,
+                    ..Setup::BASE
+                },
+            )
         }
         menu::Protocol::I2c => {
             let mut f = Frame::NEW.msb(v.id, 7, true).bit(v.rw == Some(true), v.rw.is_some());
             if let Some(b) = v.data {
                 f = f.bit(false, false).msb(u32::from(b), 8, true); // ACK, data MSB first
             }
-            rows(f, MODE_I2C, false, 0, FRAMING_PLAIN, 0, false, one_lane_ch2)
+            rows(f, Setup { mode: MODE_I2C, ch2: one_lane_ch2, ..Setup::BASE })
         }
         menu::Protocol::Spi => {
             let word = v.id as u8;
@@ -326,13 +350,14 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             let falling = menu::spi_edge(o) == menu::SpiEdge::Falling;
             rows(
                 Frame::NEW.samples(samples, 8),
-                MODE_SPI,
-                falling,
-                SPI_REST_K,
-                FRAMING_PLAIN,
-                SPI_REST_UNIT,
-                false,
-                one_lane_ch2,
+                Setup {
+                    mode: MODE_SPI,
+                    spi_falling: falling,
+                    k: SPI_REST_K,
+                    period: SPI_REST_UNIT,
+                    ch2: one_lane_ch2,
+                    ..Setup::BASE
+                },
             )
         }
     }
