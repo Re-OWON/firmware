@@ -1,12 +1,13 @@
 //! Band sweep: a requested redraw = only the requested bands drawn from the current state and uploaded in ascending
 //! order, spread over passes by a time budget (the interface v3 overlay pointer places each band
 //! alone, glass::display::begin_band).
-//! A request during a sweep runs one more sweep of its bands after it (bands drawn earlier may show the older state until then).
+//! A request during a sweep runs one more sweep of its bands after it; of a tracked change only the
+//! bands drawn before it wait for that sweep (they show the older state until then).
 //!
 //! The sequencer only: no bus or DMA code here. Its hardware contact (palette + backlight at a sweep start, the band
 //! pointer + the band push) is a `BandSink` the firmware implements over `fpgamap::glass` and its DMA; time is a cycle
 //! counter function; the redraw request mask is a function polled at a sweep start. All generic (monomorphised, no dyn
-//! besides the draw callback, which the firmware passed as `dyn` before the split too).
+//! besides the draw callback).
 
 use crate::BandFrame;
 use crate::screen::{Drawn, Page, Screen};
@@ -64,15 +65,12 @@ pub struct SweepIo<'a, S, C> {
     pub backlight: u16,
 }
 
-/// Passes over which a light pass stays the deferral reference of `Sweep::step_in_pass`.
-///
-/// Rule: a band that does not fit this pass waits only if a pass among the last `LIGHT_WINDOW` passes (this one
-/// included, none before the sweep's start) was light enough to hold it. A light pass that recent is evidence that the
-/// pass train has room again soon (a periodic light pass, a shadow run's end); an older one is not (on the unit GEN ->
-/// SCOPE: one light pass after the edge, then every pass carries 3 ms of shadow steps, so band 28 waited the
-/// `max_deferred` cap ~26 passes after the only light pass). So a band waits at most `LIGHT_WINDOW - 1` passes after the
-/// last light pass, then draws in a heavy pass; `max_deferred` stays the cap of a wait that light passes keep renewing.
-/// 4: a light pass every 2nd to 4th pass is still waited for (13.5 ms at the 4.5 ms pass target).
+/// Passes over which a light pass stays the deferral reference of `Sweep::step_in_pass`: a band
+/// that does not fit this pass waits only if one of the last `LIGHT_WINDOW` passes (this one
+/// included, none before the sweep's start) could have held it. A light pass that recent says that
+/// the passes have room again soon; behind an older one a band would wait for a pass that does not
+/// come. `PassLimit::max_deferred` caps a wait that light passes keep renewing. 4: a light pass
+/// every 2nd to 4th pass is still waited for.
 pub const LIGHT_WINDOW: usize = 4;
 
 /// The one-pass limit of `Sweep::step_in_pass`.
@@ -262,13 +260,11 @@ impl<'b, E: Copy> Sweep<'b, E> {
         (self.stats.deferred_total, self.stats.full_sweeps, self.stats.last_wall_us) = (0, 0, 0);
     }
 
-    /// Mark the bands whose drawing changed since the last call (screen::dirty of the pass's screen values). Bands
-    /// a running sweep drew before a change are marked too: the next sweep redraws them.
+    /// Mark the bands whose drawing changed since the last call (screen::dirty of the pass's screen
+    /// values): a running sweep takes those it has not reached, the next sweep the others and
+    /// every band of a page change.
     pub fn track(&mut self, s: &Screen<'_>, held: bool) {
-        // The band estimates follow the page: another page's costs are no estimate of this one's. A band
-        // waits only while one of the last LIGHT_WINDOW passes of the sweep could hold it and at most
-        // `max_deferred` passes (8 in the fw), so a changed page draws within
-        // bands x (max_deferred + 1) passes whatever the estimates say.
+        // The band estimates follow the page: another page's costs are no estimate of this one's.
         let slot = page_slot(s.page);
         if slot != self.page {
             self.page = slot;
@@ -276,10 +272,19 @@ impl<'b, E: Copy> Sweep<'b, E> {
         }
         // in place (Drawn::update): one new Drawn on a frame besides the kept one (fw stack-frame check: every frame <= 1024 B)
         let drawn = &mut self.drawn;
-        self.pending |= match drawn {
+        let changed = match drawn {
             Some(old) => old.update(&mut self.fft_memo, s, held),
             None => first_drawn(drawn, &mut self.fft_memo, s, held),
         };
+        // The bands at or above the running sweep's next one: not drawn yet. A page change keeps
+        // them for its own sweep, so that this one is a whole redraw of the page with one wall
+        // time (`SweepStats::last_wall_us`).
+        let ahead = match self.next {
+            Some(next) if self.page_sweep != PageSweep::Changed => changed & (ALL_BANDS << next),
+            _ => 0,
+        };
+        self.mask |= ahead;
+        self.pending |= changed & !ahead;
     }
 
     /// No sweep in progress: the next step() starts one (callers snapshot draw inputs here).
@@ -288,18 +293,15 @@ impl<'b, E: Copy> Sweep<'b, E> {
     }
 
     /// One pass's sweep under ONE pass target measured from the pass start (`pass_used_us` = the
-    /// time of this pass before the call). The next band (the first of a new sweep: `requested()` plus the tracked
-    /// bands, merged into `pending` so that nothing is lost; else the running sweep's next) runs only if
-    /// `pass_used_us` + its estimate (its last measured time; a band never measured: the slowest band known, so an
-    /// unknown first band does not read as free) stays within `limit.target_us`; else the pass draws nothing and the
-    /// sweep goes on in a lighter pass (a pass whose shadow steps / console work already used the target). The wait
-    /// is only for a pass that can fit the band and only while such a pass is recent (`LIGHT_WINDOW`):
-    /// The estimate plus the lightest `pass_used_us` of the last `LIGHT_WINDOW` passes since the
-    /// sweep began (this pass included) must be <= `limit.target_us`; a band that none of these passes could hold (it
-    /// costs more than the target minus their lightest load) draws in this pass, so a costly band never idles
-    /// `max_deferred` passes and no band waits on a light pass older than the window. After `limit.max_deferred` such passes in a row one band runs anyway (the
-    /// screen never starves). A pass that draws uses `step` with the budget
-    /// `min(limit.sweep_us, limit.target_us - pass_used_us)`.
+    /// time of this pass before the call). The next band (of the running sweep, else the first of
+    /// `requested()` and the pending bands) waits for a lighter pass when all three hold:
+    /// - `pass_used_us` + its estimate (its last measured time; never measured: the slowest band
+    ///   known, so that an unknown band does not read as free) is above `limit.target_us`;
+    /// - one of the last `LIGHT_WINDOW` passes of this sweep could have held it;
+    /// - fewer than `limit.max_deferred` passes in a row have drawn nothing.
+    ///
+    /// So a band no pass can hold draws at once, and the screen never starves. A pass that draws
+    /// uses `step` with the budget `min(limit.sweep_us, limit.target_us - pass_used_us)`.
     pub fn step_in_pass<S: BandSink<Error = E>>(
         &mut self,
         frame: &mut Frame,
@@ -1362,6 +1364,50 @@ mod tests {
                 1,
                 "slow band {slow}: {second:?}"
             );
+        }
+    }
+
+    /// A change of the shown page's bands during a sweep: those the sweep has not reached take the
+    /// new state in it, those it drew before the change go into the next sweep. No band is drawn
+    /// twice in either, and none is left in the old state.
+    #[test]
+    fn a_change_during_a_sweep_draws_no_band_twice() {
+        use crate::screen::{Overlay, Page};
+        const ONE_BAND: PassLimit = PassLimit { target_us: 4500, sweep_us: 1, max_deferred: 0 };
+        let fx = crate::fixture::Fixture::default();
+        let m = crate::menu_harness::Menu::default();
+        let scope = fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None);
+        let about = Overlay::About(crate::about::About {
+            model: "",
+            serial: "",
+            firmware: "",
+            image_id: 0,
+            v3: None,
+            on_ms: 0,
+        });
+        let about = fx.screen(Page::Scope, &m.menu, &m.user, about);
+        for reached in 1..BANDS {
+            let (mut front, mut back) = (Frame::new(), Frame::new());
+            let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+            let clock = Cell::new(0u32);
+            let mut drawn = Vec::new();
+            let mut draw = draw_fn(&clock, &mut drawn);
+            let mut sink = Sink::default();
+            let mut pass = |sweep: &mut Sweep<'_, Fault>, s: &Screen<'_>| {
+                sweep.track(s, false);
+                let io = SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 7 };
+                sweep.step_in_pass(&mut front, &mut draw, io, || 0, 0, ONE_BAND);
+            };
+            (0..reached).for_each(|_| pass(&mut sweep, &scope));
+            assert!(!sweep.idle(), "the change falls into the running sweep");
+            while !sweep.idle() || sweep.pending != 0 {
+                pass(&mut sweep, &about);
+            }
+            drop(draw);
+            let bands: Vec<usize> = drawn.iter().map(|d| d.0).collect();
+            assert_eq!(bands, (0..BANDS).chain(0..reached).collect::<Vec<_>>());
+            assert_eq!(sink.pushes.iter().map(|p| p.0).collect::<Vec<_>>(), bands);
+            assert!(!sweep.page_sweep());
         }
     }
 
