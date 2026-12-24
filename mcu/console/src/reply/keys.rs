@@ -878,7 +878,8 @@ mod tests {
         );
     }
 
-    /// A value of its own in every field; the host crate's `setup_reply_tests` read the same bytes back.
+    /// A value of its own in every field; `setup_reply_tests` of the host crate read the same
+    /// bytes back.
     #[test]
     fn setup_records_with_distinct_values() {
         let two = Setup2 {

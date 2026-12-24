@@ -63,7 +63,7 @@ pub mod reply;
 mod tx;
 
 use args::*;
-pub use args::{BusWriteTest, GEN_FILE_BASE, GenArgs, GenModCmd, XW_MAX_FRAMES, XwMode};
+pub use args::{BusWriteTest, GenArgs, GenModCmd, XW_MAX_FRAMES, XwMode};
 pub use gate::{
     holds_pass, image_refusal, readback_claim, screenshot_busy, screenshot_refused,
     shadow_readback_claim,
