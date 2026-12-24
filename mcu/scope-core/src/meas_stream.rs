@@ -1713,4 +1713,46 @@ mod tests {
         assert!((db - 20.0 * 0.5f64.log10()).abs() <= 0.1, "gain {db} dB");
         assert_eq!(tone_bin(None, 80.0), None, "no tone asked, no bin");
     }
+
+    /// Codes of a square half with its level spread over three codes: 10 % one below, 80 % the level, 10 % one above.
+    fn spread(level: i8, n: usize) -> impl Iterator<Item = u16> {
+        (0..n).map(move |k| (level + if k < n / 10 { -1 } else if k >= n - n / 10 { 1 } else { 0 }) as i16 as u16)
+    }
+
+    /// A small noisy square (levels 6 / -7, each spread over three codes): top and base are the levels, not the extremes.
+    #[test]
+    fn a_noisy_small_square_keeps_its_levels_as_top_and_base() {
+        let mut l = Levels::default();
+        let pops: Vec<u16> = spread(6, 1000).chain(spread(-7, 1000)).collect();
+        for c in pops.chunks(500) {
+            l.add(c);
+        }
+        let r = l.finish().unwrap();
+        assert_eq!((r.max, r.min), (7, -8));
+        assert_eq!((r.top, r.base), (6, -7));
+    }
+
+    /// A half whose samples spread over eight codes with a bump at the mode is no plateau (the mode +- 2 codes hold
+    /// 430 of 730 samples, 3 440 against the 5 840 the density asks): top and base stay the extremes.
+    #[test]
+    fn a_half_with_a_bump_but_no_dense_plateau_keeps_its_extremes() {
+        let counts = [100u32, 100, 100, 100, 100, 130, 140, 60]; // codes 0..=7, mirrored below zero as -1..=-8
+        let mut l = Levels::default();
+        for (k, &c) in counts.iter().enumerate() {
+            let (up, down) = (k as i16 as u16, (-(k as i16) - 1) as u16);
+            l.add(&std::vec![up; c as usize]);
+            l.add(&std::vec![down; c as usize]);
+        }
+        let r = l.finish().unwrap();
+        assert_eq!((r.max, r.min), (7, -8));
+        assert_eq!((r.top, r.base), (7, -8));
+    }
+
+    /// High 512 and low 256 steps: duty 2/3 = 666.67 permille, rounded to 667 (not cut to 666).
+    #[test]
+    fn duty_rounds_to_the_nearest_permille() {
+        let sums = |steps: i64| Sums { sum: steps * SUB as i64, count: 1 };
+        let t = TimingResult { high: sums(512), low: sums(256), ..TimingResult::default() };
+        assert_eq!(t.duty_permille(), Some(667));
+    }
 }
