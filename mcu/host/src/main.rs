@@ -1,5 +1,6 @@
 //! `uirender`: host tool: PNG render of the no_std `ui` crate, console-dump decode (FRAME?/SCREENSHOT) and bar read (own workspace; build and test from `mcu/host`:
 //! `cargo build --release`, `cargo test`). The colour key (code 0) is drawn as a dark checker. Usage: the `OPTIONS` table.
+mod raw_record;
 mod read_bar;
 mod uic_dumps;
 use fpgamap::focus::Focus;
@@ -376,48 +377,34 @@ const OPTIONS: [Opt; 14] = [
     // `GENUI=<GENUI? reply>` (one argument, the whole console reply line) = the page state the unit reads back
     // (selected row, alternate fields, window, digit cursors, output note), taken where it stands (put it after the GEN=).
     // `GENMOD=<GEN MOD? reply>` = the modulation settings the unit reads back (mode and the active mode's values, drawn in
-    // the Mod rows); put it after the GEN= (the burst period is judged against the carrier).
+    // the Mod rows), as the raw record the fw sends (`GENMOD=%GENMOD 1 2710 3e8 0`) or its text (`GENMOD=GEN MOD SWEEP stop 10000 time 1000 LIN`);
+    // put it after the GEN= (the burst period is judged against the carrier).
     // `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN limit notes "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does
     // not carry them); drawn over the page as the fw does (red: the reply has no tone, the notes on the GEN page are refusals); `NOTE - -` = none.
     Opt {
         flag: "--gen",
-        operands: "<out_prefix> [KEY | GEN=<args> | GENUI=<GENUI? reply> | GENMOD=<GEN MOD? reply> | NOTE=<NOTE? reply>]...",
+        operands: "<out_prefix> [KEY | GEN=<args> | GENUI=<GENUI? reply> | GENMOD=<GEN MOD? record or text> | NOTE=<NOTE? reply>]...",
         required: 1,
         run: |a| {
             gen_render(&a[0], &a[1..]);
             0
         },
     },
-    // Scope page check: uirender --scope <out_prefix> <SETUP? reply words...> -> the scope page (menu closed, no overlay) from the
+    // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu closed, no overlay) from the
     // scope state the fw reads back with the console `SETUP?`, optionally followed by the `SETUP2?` reply (FFT view, REF slots, Mask, Invert / Hold /
-    // Refresh; fixture defaults for what the replies do not carry); an argument `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>` (the
+    // Refresh; fixture defaults for what the replies do not carry) and the `SETUP3?` reply (the held states' detail). Each reply is ONE argument, in
+    // either form: the raw record as the fw sends it (`%SETUP peak f 1 ..`, `%SETUP2 5eb ..`, `%SETUP3 5 12345 ..`, console reply/keys.rs) or the former
+    // text of it as the PC tools rebuild it (`SETUP tb 15 ..`, toolchain/unit/rawrec.py; the unit scripts feed that); both forms fill the same
+    // `ScopeState` (`raw_record` turns a record into the text, one parser reads both). A cut record (`~` mark), a record with too few / too many
+    // words or a word out of range prints `SCOPE error ..` and ends with 1. An argument `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>` (the
     // console `FOCUS?` reply) draws that key focus (absent = the power-up CH1):
     // <out_prefix>.png, <out_prefix>.565 (u16 LE RGB565 per pixel; 0 = key pixels = the FPGA layers, and the `mode` + `status`
     // text slots = the trigger status and the battery / USB icon, which SETUP? does not read back).
     Opt {
         flag: "--scope",
-        operands: "<out_prefix> <SETUP? reply>... [FOCUS <name>] (one argument per reply: a note's double space survives; words are joined by single spaces)",
+        operands: "<out_prefix> <SETUP? reply>... [FOCUS <name>] [SET <name> <n>]... (one argument per reply: a text reply as the PC tools rebuild it (`SETUP tb ..`, a note's double space survives) or the raw record as the fw sends it (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`); words are joined by single spaces)",
         required: 2,
-        run: |a| {
-            let (sets, rest): (Vec<&String>, Vec<&String>) = a[1..].iter().partition(|r| r.starts_with("SET "));
-            let (focus, setup): (Vec<&String>, Vec<&String>) = rest.into_iter().partition(|r| r.starts_with("FOCUS "));
-            let sets = match sets.iter().map(|r| set_of_operand(r)).collect::<Result<Vec<_>, String>>() {
-                Ok(v) => v,
-                Err(e) => {
-                    println!("SCOPE error {e}");
-                    return 1;
-                }
-            };
-            let focus = match focus.last().map(|f| focus_of_reply(f)) {
-                Some(Err(e)) => {
-                    println!("SCOPE error {e}");
-                    return 1;
-                }
-                Some(Ok(f)) => Some(f),
-                None => None,
-            };
-            scope_render(&a[0], &setup.iter().map(|r| r.as_str()).collect::<Vec<_>>().join(" "), focus, &sets)
-        },
+        run: scope_run,
     },
     // DMM screen check: uirender --dmm <out_prefix> <hex byte>... [/ <hex byte>...]... -> the DMM screen after the raw
     // frame payloads in order (a lone "/" separates frames; each as the fw's DMM? console logs it, bytes after "f "),
@@ -457,16 +444,20 @@ fn rects_json() -> i32 {
 }
 
 fn main() {
-    // A reader that closed stdout (`uirender --bar-dumps <dir> | head`) ends the run quietly, as a SIGPIPE would; Rust
-    // ignores SIGPIPE, so println! panics with EPIPE (os error 32, locale-independent text) instead.
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let msg = info.payload().downcast_ref::<String>().map_or("", String::as_str);
-        if msg.starts_with("failed printing to stdout") && msg.contains("(os error 32)") {
-            exit(0);
+    // A reader that closed stdout (`uirender --bar-dumps <dir> | head`) ends the run as the SIGPIPE does (status 141 in a shell), never as a success:
+    // Rust starts a program with SIGPIPE ignored (a write then fails with EPIPE and `println!` panics), so the default action is put back.
+    #[cfg(unix)]
+    {
+        extern "C" {
+            fn signal(signum: i32, handler: usize) -> usize;
         }
-        default_hook(info);
-    }));
+        const SIGPIPE: i32 = 13; // Linux
+        const SIG_DFL: usize = 0;
+        // SAFETY: `signal` of the C library with a valid signal number and SIG_DFL, before any other thread exists.
+        unsafe {
+            signal(SIGPIPE, SIG_DFL);
+        }
+    }
     let args: Vec<String> = env::args().collect();
     if let Some(opt) = args.get(1).and_then(|a| OPTIONS.iter().find(|o| o.flag == a)) {
         let operands = &args[2..];
@@ -698,11 +689,14 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
     Ok(ui::gen_screen::GenUiState { sel: num(sel, "sel")?, alt: num(alt, "alt")?, scroll: num(sc, "sc")?, digit, mdig, note })
 }
 
-/// The console `GEN MOD?` reply (console reply/device.rs gen_mod) as the `GEN MOD <mode>..` set command it reads back
+/// The console `GEN MOD?` reply (console reply/device.rs gen_mod: the record `%GENMOD <mode> <hex words>` as the fw sends it, or its text
+/// `GEN MOD <mode> ..` as the PC tools rebuild it, `raw_record`) as the `GEN MOD <mode>..` set command it reads back
 /// (`GEN MOD SWEEP stop 5000 time 2500 LOG` = `GEN MOD SWEEP 5000 2500 LOG`), parsed by the fw console parser itself.
 fn genmod_of_reply(reply: &str) -> Result<console::GenModCmd, String> {
     use console::{Action, Console, DeviceCmd};
     let bad = |what: &str| format!("GENMOD reply {reply:?}: {what}");
+    let text = raw_record::text_of_operand(reply).map_err(|e| format!("GENMOD reply: {e}"))?;
+    let reply = text.as_str();
     let w: Vec<&str> = reply.split_whitespace().collect();
     let [g, m, mode, rest @ ..] = &w[..] else { return Err(bad("word count")) };
     if [*g, *m] != ["GEN", "MOD"] {
@@ -1206,6 +1200,35 @@ fn set_of_operand(op: &str) -> Result<(ui::menu::Setting, u8), String> {
     Ok((setting, v))
 }
 
+/// `--scope` operands: the reply operands (text or `%` records, `raw_record`) are joined into the text `setup_of_reply` parses, `FOCUS` and `SET` operands apart.
+fn scope_run(a: &[String]) -> i32 {
+    let (sets, rest): (Vec<&String>, Vec<&String>) = a[1..].iter().partition(|r| r.starts_with("SET "));
+    let (focus, setup): (Vec<&String>, Vec<&String>) = rest.into_iter().partition(|r| r.starts_with("FOCUS "));
+    let sets = match sets.iter().map(|r| set_of_operand(r)).collect::<Result<Vec<_>, String>>() {
+        Ok(v) => v,
+        Err(e) => {
+            println!("SCOPE error {e}");
+            return 1;
+        }
+    };
+    let focus = match focus.last().map(|f| focus_of_reply(f)) {
+        Some(Err(e)) => {
+            println!("SCOPE error {e}");
+            return 1;
+        }
+        Some(Ok(f)) => Some(f),
+        None => None,
+    };
+    let setup = match setup.iter().map(|r| raw_record::text_of_operand(r)).collect::<Result<Vec<_>, String>>() {
+        Ok(v) => v.join(" "),
+        Err(e) => {
+            println!("SCOPE error {e}");
+            return 1;
+        }
+    };
+    scope_render(&a[0], &setup, focus, &sets)
+}
+
 /// `--scope`: the scope page of the `SETUP?` state through `ui::screen::draw` (the fw's draw_screen call; `ui::fixture::Fixture` holds the
 /// fw's power-up values for the rest). Mask file as documented at the option; prints `SCOPE keyed=<n> masked=<n> running=<bool> held=<-|menu,list,seg,about,image,selfcal,note,confirm>` (held: the fw state this closed render does not draw).
 fn scope_render(prefix: &str, reply: &str, focus: Option<fpgamap::focus::Focus>, sets: &[(ui::menu::Setting, u8)]) -> i32 {
@@ -1541,28 +1564,12 @@ mod tests {
         assert!(rx0 >= rel_cols.0 && rx1 <= rel_cols.1 && ry0 >= chip_rows.0 && ry1 <= chip_rows.1, "the REL frame flag changes only the REL chip rect");
     }
 
-    /// The record `%GENMOD <mode> <hex word>..` (console reply/device.rs gen_mod) as the text the PC tools make of it.
-    fn genmod_text(rec: &str) -> String {
-        let words: Vec<&str> = rec.split_whitespace().collect();
-        let ["%GENMOD", mode, args @ ..] = &words[..] else { panic!("not a %GENMOD record: {rec:?}") };
-        let args: Vec<u32> = args.iter().map(|w| u32::from_str_radix(w, 16).unwrap_or_else(|e| panic!("{rec:?}: {w}: {e}"))).collect();
-        match (*mode, &args[..]) {
-            ("0", []) => "GEN MOD OFF".into(),
-            ("1", [stop, time, log]) => format!("GEN MOD SWEEP stop {stop} time {time} {}", if *log != 0 { "LOG" } else { "LIN" }),
-            ("2", [depth, rate]) => format!("GEN MOD AM depth {depth} rate {rate}"),
-            ("3", [dev, rate]) => format!("GEN MOD FM dev {dev} rate {rate}"),
-            ("4", [cycles, period, 0]) => format!("GEN MOD BURST cycles {cycles} period {period}"),
-            ("4", [cycles, _, _]) => format!("GEN MOD BURST cycles {cycles} period MANUAL"),
-            _ => panic!("unknown %GENMOD record {rec:?}"),
-        }
-    }
-
     #[test]
     fn genmod_reply_round_trips_and_draws() {
         use fpgamap::gen_settings::{GenMod, ModMode};
         let reply = |m: &GenMod| {
             let console::Action::Reply(l) = console::reply::device::gen_mod(m) else { panic!("gen_mod is a reply") };
-            genmod_text(std::str::from_utf8(l.as_bytes()).unwrap().trim_end())
+            raw_record::text_of_record(std::str::from_utf8(l.as_bytes()).unwrap()).unwrap_or_else(|e| panic!("{e}"))
         };
         let mut s0 = ui::gen_screen::GenSettings::new();
         let mut seen = Vec::new();
@@ -1861,5 +1868,85 @@ mod tests {
         let d = tx(&w);
         assert_eq!((d.note.unwrap().1, d.item_note.unwrap().1), ("\"".repeat(22), "\"".repeat(16)));
         assert_eq!(tx("nt 1 \"Saved ?x?\" ar 2 bx 11 \"Run?ning\"").note, Some((true, "Saved ?x?".to_string())));
+    }
+
+    /// The `--scope` run on `operands` with the output prefix `name` in a scratch dir: (its exit code, the .565 picture bytes).
+    fn scope_picture(name: &str, operands: &[&str]) -> (i32, Vec<u8>) {
+        let dir = std::env::temp_dir().join(format!("uirender-scope-records-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let prefix = dir.join(name).to_str().unwrap().to_string();
+        let a: Vec<String> = std::iter::once(prefix.clone()).chain(operands.iter().map(|s| s.to_string())).collect();
+        let rc = scope_run(&a);
+        (rc, fs::read(format!("{prefix}.565")).unwrap_or_default())
+    }
+
+    /// The raw records pinned in the console crate's tests (`CASES` of raw_record.rs) and the former text of the same values give the same
+    /// scope picture; a mixed operand list (record and text) too; a cut record or a word out of range is `SCOPE error` (1), no panic.
+    #[test]
+    fn scope_records_and_their_text_draw_the_same_picture() {
+        use raw_record::CASES;
+        let rec = |tag: &str, k: usize| CASES.iter().filter(|(r, _)| r.starts_with(&format!("%{tag} "))).nth(k).copied().unwrap();
+        // (SETUP, SETUP2, SETUP3) sets: the first of each with its ui flags up and the SETUP3 detail, the zero SETUP2 beside the worst SETUP
+        for (n, sets) in [[("SETUP", 0), ("SETUP2", 0), ("SETUP3", 0)], [("SETUP", 0), ("SETUP2", 1), ("SETUP3", 1)], [("SETUP", 1), ("SETUP2", 1), ("SETUP3", 1)]].iter().enumerate() {
+            let pairs: Vec<(&str, &str)> = sets.iter().map(|&(t, k)| rec(t, k)).collect();
+            let records: Vec<&str> = pairs.iter().map(|p| p.0).collect();
+            let texts: Vec<&str> = pairs.iter().map(|p| p.1).collect();
+            let (rc_t, pic_t) = scope_picture(&format!("t{n}"), &texts);
+            let (rc_r, pic_r) = scope_picture(&format!("r{n}"), &records);
+            // one text operand holding all replies = the way the unit scripts call it
+            let joined = texts.join(" ");
+            let (rc_j, pic_j) = scope_picture(&format!("j{n}"), &[joined.as_str()]);
+            let mixed = [records[0], texts[1], records[2]];
+            let (rc_m, pic_m) = scope_picture(&format!("m{n}"), &mixed);
+            assert_eq!(rc_t, rc_r, "set {n}: exit code");
+            assert_eq!((rc_t, &pic_t), (rc_j, &pic_j), "set {n}: text in one operand");
+            assert_eq!((rc_t, &pic_t), (rc_m, &pic_m), "set {n}: record and text mixed");
+            assert_eq!(pic_t, pic_r, "set {n}: records draw the picture of the text");
+            // sets 0 and 1 are readable states (a picture); set 2 has the worst-case SETUP words the parser refuses, in both forms alike
+            assert_eq!(rc_t, i32::from(n == 2), "set {n}");
+            assert_eq!(pic_t.len(), if n == 2 { 0 } else { WIDTH * HEIGHT * 2 }, "set {n}: a picture");
+        }
+        // the state itself: the same fields from the record and from its text
+        for (r, t) in CASES.iter().filter(|(r, _)| r.starts_with("%SETUP ")) {
+            // (the worst-case SETUP has probe words the parser refuses: both forms must refuse alike)
+            let zero2 = rec("SETUP2", 1).1;
+            let (a, b) = (setup_of_reply(&format!("{} {zero2}", raw_record::text_of_record(r).unwrap())), setup_of_reply(&format!("{t} {zero2}")));
+            assert_eq!(a.is_ok(), b.is_ok(), "{r}");
+            if let (Ok(a), Ok(b)) = (a, b) {
+                assert_eq!(format!("{:?}", (&a.setup, a.running, a.idle, &a.held)), format!("{:?}", (&b.setup, b.running, b.idle, &b.held)), "{r}");
+            }
+        }
+        // the SETUP2 and SETUP3 records through the state's fields: the held list, the counter and the FFT peak
+        let (r2, t2) = rec("SETUP2", 0);
+        let (r3, t3) = rec("SETUP3", 0);
+        let (s1, _) = rec("SETUP", 0);
+        let from_rec = setup_of_reply(&format!("{} {} {}", raw_record::text_of_record(s1).unwrap(), raw_record::text_of_record(r2).unwrap(), raw_record::text_of_record(r3).unwrap())).unwrap();
+        let from_text = setup_of_reply(&format!("{} {t2} {t3}", rec("SETUP", 0).1)).unwrap();
+        assert_eq!(from_rec.held, from_text.held);
+        assert_eq!((from_rec.counter, from_rec.fft_peak, from_rec.fft_lanes, from_rec.mask_counts), (from_text.counter, from_text.fft_peak, from_text.fft_lanes, from_text.mask_counts));
+        assert_eq!(from_rec.ui3.is_some(), from_text.ui3.is_some());
+    }
+
+    #[test]
+    fn scope_cut_and_out_of_range_records_are_errors_not_panics() {
+        let (setup, _) = raw_record::CASES[0];
+        let (setup2, _) = raw_record::CASES[3];
+        let cut = format!("{}~", &setup[..setup.len() - 2]);
+        for (name, ops) in [
+            ("cut", vec![cut.as_str(), setup2]),
+            ("short", vec![&setup[..setup.len() - 2], setup2]),
+            ("sweep 3", vec!["%SETUP peak f 1 3 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3", setup2]),
+            ("tag", vec!["%NOPE 1 2"]),
+        ] {
+            let (rc, pic) = scope_picture(&format!("e-{}", name.replace(' ', "_")), &ops);
+            assert_eq!(rc, 1, "{name}");
+            assert!(pic.is_empty(), "{name}: no picture");
+        }
+        // GENMOD: a record, a cut one and an out of range one
+        assert!(genmod_of_reply("%GENMOD 1 2710 3e8 1").is_ok());
+        assert_eq!(genmod_of_reply("%GENMOD 1 2710 3e8 1"), genmod_of_reply("GEN MOD SWEEP stop 10000 time 1000 LOG"));
+        for bad in ["%GENMOD 1 2710 3e8~", "%GENMOD 1 2710", "%GENMOD 7", "%GENMOD 1 2710 3e8 1 5"] {
+            assert!(genmod_of_reply(bad).unwrap_err().contains("GENMOD reply"), "{bad}");
+        }
     }
 }
