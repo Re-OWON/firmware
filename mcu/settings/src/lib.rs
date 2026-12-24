@@ -1228,6 +1228,9 @@ impl Store {
 mod tests;
 
 #[cfg(test)]
+mod tests_blocks;
+
+#[cfg(test)]
 mod tests_calib;
 
 #[cfg(test)]
