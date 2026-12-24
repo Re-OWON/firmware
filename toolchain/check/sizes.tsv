@@ -81,7 +81,6 @@ fnlines	mcu/app/src/command.rs	apply_inner	167
 fnlines	mcu/app/src/command.rs	key_after_menu	111
 fnlines	mcu/app/src/loop_runner_tests.rs	compute_in_ready_waits_shortens_the_cycle	106
 fnlines	mcu/boot/src/tests_garbage.rs	update_package_mutated_and_random	143
-fnlines	mcu/console/src/parse.rs	build	373
 fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	935
 fnlines	mcu/console/src/tests.rs	replies_fit_a_line	122
 fnlines	mcu/dmm/src/lib.rs	decode	104
@@ -313,8 +312,6 @@ wide	toolchain/verilator/gate/mktrace.py	-	2
 wide	toolchain/verilator/gate/regroup.sh	-	2
 allow	mcu/boot/src/main.rs	-	7
 allow	mcu/console/src/lib.rs	-	1
-allow	mcu/console/src/parse.rs	-	1
-allow	mcu/console/src/parse/table.rs	-	2
 allow	mcu/fw/src/console_cmd/probe.rs	-	1
 allow	mcu/fw/src/main.rs	-	2
 allow	mcu/fw/src/msc_refused_tests.rs	-	1
