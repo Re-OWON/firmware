@@ -917,7 +917,7 @@ mod tests {
         let f = s.f_uhz();
         s.modulation.set_count(100, f);
         let n = s.modulation.count;
-        assert!(n < 100 && n >= 30, "count {n}");
+        assert!((30..100).contains(&n), "count {n}");
         assert!(s.modulation.burst_min_us(f) <= BURST_US_MAX);
         let (bm, g) = (s.modulation, s.gen());
         let r = crate::gen_mod::burst_regs(&g, &bm);

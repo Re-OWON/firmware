@@ -209,7 +209,7 @@ fn tab_dot_clear_of_name_ink() {
         }
         let dot0 = tab_dot_x(s.width(&up), 0);
         assert!(
-            dot0 - last_ink - 1 >= 1,
+            dot0 - last_ink > 1,
             "tab {}: name ink ends column {last_ink}, dot 0 at {dot0}: no empty column",
             def.name
         );
@@ -356,7 +356,7 @@ fn slot_fit_list_has_no_overflow() {
     ink_rows("0123456789/", &mut b, &mut u);
     value_top = value_top.min(VALUE_BASE + u);
     assert!(
-        value_top - title_bottom - 1 >= 1,
+        value_top - title_bottom > 1,
         "tray: title ink ends row {title_bottom}, value ink starts row {value_top}: no empty row"
     );
     println!(

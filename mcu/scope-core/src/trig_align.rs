@@ -352,7 +352,7 @@ pub fn ets_place(
     }
     let before = trig as f32 - (m - 1) as f32 - 0.5 * (lo + hi);
     let v = f32::from(nominal_skip(win, ratio) + u16::from(vectors)) - before * f32::from(ratio);
-    (v > -0.5 && v < f32::from(2 * SPARE * ratio) + 0.5).then(|| (v + 0.5) as u16)
+    (v > -0.5 && v < f32::from(2 * SPARE * ratio) + 0.5).then_some((v + 0.5) as u16)
 }
 
 /// Leading interpolated outputs to drop: the nominal start (`nominal_skip`) + the crossing's offset in outputs (`crossing_out`), within [0, 2 x SPARE x ratio] (the outputs the spare samples give).

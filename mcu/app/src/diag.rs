@@ -58,7 +58,7 @@ impl LoopStat {
             return None;
         }
         // rank = ceil(count * p / 1000): the pass that must lie at or below the bound
-        let rank = ((u64::from(self.count) * u64::from(per_mille) + 999) / 1000).max(1);
+        let rank = (u64::from(self.count) * u64::from(per_mille)).div_ceil(1000).max(1);
         let mut seen = 0u64;
         for (i, &n) in self.bins.iter().enumerate() {
             seen += u64::from(n);

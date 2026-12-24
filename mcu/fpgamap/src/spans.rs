@@ -2017,7 +2017,7 @@ mod lane2_tests {
         core::array::from_fn(|col| {
             let mut own = (0..n).filter(|i| i * SPAN_COLS as i32 / n == col as i32);
             let Some(first) = own.next() else { return EMPTY };
-            let last = own.last().unwrap_or(first);
+            let last = own.next_back().unwrap_or(first);
             let (lo, hi) = match (zip, vectors) {
                 (true, _) => (first, last),
                 (false, true) => ((first - 1).max(0), last),

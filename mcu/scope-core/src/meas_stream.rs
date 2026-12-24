@@ -647,7 +647,7 @@ impl Timing {
         }
         let mut stage = [0u8; PAIR_STAGE];
         for chunk in pops.chunks(PAIR_STAGE) {
-            for (d, pair) in stage.chunks_exact_mut(2).zip(chunk.chunks_exact(2)) {
+            for (d, pair) in stage.as_chunks_mut::<2>().0.iter_mut().zip(chunk.chunks_exact(2)) {
                 let m = mid(pair[0].v2() >> 1, pair[1].v2() >> 1);
                 d[0] = m;
                 d[1] = m;
@@ -1360,7 +1360,9 @@ mod tests {
         let x = sine(37.3, 90.0, 5.0);
         let pops: Vec<u8> = x[..3001].iter().map(|&c| c as u8).collect();
         let mids: Vec<u8> = pops
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|p| [((i16::from(p[0] as i8) + i16::from(p[1] as i8)) >> 1) as i8 as u8; 2])
             .collect();
         let lv = Levels2 { lo10: -144, mid: 10, hi90: 164, hyst: 18, fit: 45 };
@@ -2024,7 +2026,7 @@ mod tests {
     /// High 512 and low 256 steps: duty 2/3 = 666.67 permille, rounded to 667 (not cut to 666).
     #[test]
     fn duty_rounds_to_the_nearest_permille() {
-        let sums = |steps: i64| Sums { sum: steps * SUB as i64, count: 1 };
+        let sums = |steps: i64| Sums { sum: steps * SUB, count: 1 };
         let t = TimingResult { high: sums(512), low: sums(256), ..TimingResult::default() };
         assert_eq!(t.duty_permille(), Some(667));
     }

@@ -271,7 +271,10 @@ mod tests {
         let f1 = freq_uhz(100, 100_000, 4, 1);
         assert!((f1 as i64 - 1_000_000_000).abs() < 1_000_000, "{f1}");
         assert_eq!(freq_uhz(100, 100_000, 4, 3), 100_000_000_000);
-        assert!(POINTS.iter().all(|&n| COLS % n == 0), "every Points option divides the columns");
+        assert!(
+            POINTS.iter().all(|&n| COLS.is_multiple_of(n)),
+            "every Points option divides the columns"
+        );
         assert!(STOP_HZ.iter().all(|&f| f <= MAX_HZ));
     }
 

@@ -70,7 +70,9 @@ const fn chunk_pops(purpose: Purpose, read: Read) -> u32 {
 }
 
 const _: () = assert!(
-    TIMING_CHUNK_POPS > 0 && TIMING_CHUNK_POPS % 4 == 0 && CHUNK_POPS % TIMING_CHUNK_POPS == 0
+    TIMING_CHUNK_POPS > 0
+        && TIMING_CHUNK_POPS % 4 == 0
+        && CHUNK_POPS.is_multiple_of(TIMING_CHUNK_POPS)
 );
 
 /// One-read measure limit: a record of at most 8192 samples per lane (one 8 KB arena half) keeps
@@ -3214,7 +3216,7 @@ mod tests {
                 assert_eq!(p.levels_lane(), due.filter(|&l| l == fft_lane), "{src:?} {age:?}");
                 assert_eq!(p.fft_codes_lane(), due.filter(|&l| l == fft_lane), "{src:?} {age:?}");
                 assert_eq!(p.replays_fft_codes(fft_lane), due == Some(fft_lane));
-                assert_eq!(p.replays_fft_codes(Lane::channel(!src.ch2())), false);
+                assert!(!p.replays_fft_codes(Lane::channel(!src.ch2())));
                 let ffts: Vec<Read> =
                     list.iter().filter(|t| t.0 == Purpose::Fft).map(|t| t.1).collect();
                 // FFT read 0; behind the codes replay its compute steps are the LateCompute entry

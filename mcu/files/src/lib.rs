@@ -117,6 +117,12 @@ impl LendDeadline {
     }
 }
 
+impl Default for LendDeadline {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// How a save ends on a FAT error while its file is opened or created (Exists: also another file that is never replaced).
 pub(crate) fn open_error<E>(e: fat::Error<E>) -> FileResult {
     match e {

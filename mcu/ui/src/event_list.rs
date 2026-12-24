@@ -47,7 +47,7 @@ pub fn csv_entry(
 
 /// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
 pub const ROWS: usize = 8;
-const _: () = assert!(MAX_ENTRIES % ROWS == 0);
+const _: () = assert!(MAX_ENTRIES.is_multiple_of(ROWS));
 
 /// The table panel (outline included).
 pub const PANEL: Area =

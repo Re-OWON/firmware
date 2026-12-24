@@ -655,7 +655,7 @@ fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
 /// A booted unit with a running autoset (AUTO key path); the log starts empty.
 fn with_autoset() -> Unit {
     let mut u = Unit::boot();
-    assert_eq!(u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine).acted, true);
+    assert!(u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine).acted);
     assert!(u.app.autoset().is_some());
     u.engine.bus.clear_log();
     u
@@ -713,7 +713,7 @@ fn image_loaded_turns_the_generator_off_on_a_fresh_configuration_then_starts() {
 fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
     let mut u = with_autoset();
     u.app.gen.on = true;
-    assert_eq!(u.app.apply(Command::SelfCalStart, &mut u.engine).acted, true);
+    assert!(u.app.apply(Command::SelfCalStart, &mut u.engine).acted);
     assert_eq!(
         (u.app.autoset().is_none(), u.app.gen.on, u.engine.bus.writes()),
         (true, false, Vec::from([(GEN_ON, 0)]))
@@ -729,12 +729,12 @@ fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
 fn recall_restarts_only_a_running_acquisition() {
     let mut u = with_autoset();
     let s = Setup { tb: u.app.user().tb + 1, ..*u.app.user() };
-    assert_eq!(u.app.apply(Command::Recall(s), &mut u.engine).acted, true);
+    assert!(u.app.apply(Command::Recall(s), &mut u.engine).acted);
     assert_eq!((*u.app.user(), *u.app.acq_setup(), u.app.autoset().is_none()), (s, Some(s), true));
     // nothing started: the user Setup only, no write
     let mut app = App::new(Setup::default(), UserSettings::new());
     let mut fresh = Engine::default_for_fft_test();
-    assert_eq!(app.apply(Command::Recall(s), &mut fresh).acted, false);
+    assert!(!app.apply(Command::Recall(s), &mut fresh).acted);
     let bus = &fresh.bus;
     assert_eq!((*app.user(), *app.acq_setup(), bus.writes().len()), (s, None, 0));
 }
@@ -1928,7 +1928,7 @@ fn menu_values_command_loads_the_values() {
     let mut values = u.app.settings().values();
     values[Setting::Ch1Probe as usize] = 1;
     values[Setting::MeasureOn as usize] = 1;
-    let mut want = u.app.settings().clone();
+    let mut want = *u.app.settings();
     load_values(&mut want, &values);
     let o = u.app.apply(Command::MenuValues(&values), &mut u.engine);
     assert_eq!(o, Outcome { acted: true, redraw: true, error: None });

@@ -763,6 +763,12 @@ impl Line {
     }
 }
 
+impl Default for Line {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Write for Line {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         self.put(s.as_bytes())
@@ -821,6 +827,12 @@ impl Console {
     /// The program message of the `Action::Scpi(ScpiCmd::Line)` line just returned by `feed`.
     pub fn scpi_message(&self) -> &[u8] {
         &self.line[SCPI_PREFIX.len().min(self.last_len)..self.last_len]
+    }
+}
+
+impl Default for Console {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

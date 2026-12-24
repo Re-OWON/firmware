@@ -226,7 +226,7 @@ fn preview_curve_in_the_box() {
         .collect();
     let (top, bottom) = (*rows.first().unwrap(), *rows.last().unwrap());
     assert!(
-        top >= 30 && top <= 31 && bottom == 91,
+        (30..=31).contains(&top) && bottom == 91,
         "sine rows 30..=90 (+1 below): {top}..={bottom}"
     );
 }

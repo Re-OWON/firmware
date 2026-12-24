@@ -377,6 +377,12 @@ impl Acquire {
     }
 }
 
+impl Default for Acquire {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The register writes of start::start, in their own frame: inlined into start() the frame would be
 /// 1116 B, over the fw stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
 #[inline(never)]

@@ -56,7 +56,7 @@ fn reply_text(a: Action) -> Vec<u8> {
 #[test]
 fn every_command_maps_to_its_action() {
     let mut c = Console::new();
-    for end in [b'\r', b'\n'] {
+    for end in *b"\r\n" {
         assert!(matches!(line(&mut c, b"FLAG?", end), Action::Device(DeviceCmd::Flag)));
         assert!(matches!(line(&mut c, b"FPGA?", end), Action::Probe(ProbeCmd::FpgaRead)));
         assert!(matches!(line(&mut c, b"BAT?", end), Action::Device(DeviceCmd::Battery)));
@@ -1167,8 +1167,8 @@ fn replies_fit_a_line() {
     assert!(
         write!(
             a,
-            " sweep us {} passes {} bands {} band max {} push errors {} last {}",
-            m, m, m, m, m, "timeout"
+            " sweep us {} passes {} bands {} band max {} push errors {} last timeout",
+            m, m, m, m, m
         )
         .is_ok()
     );
@@ -1193,8 +1193,8 @@ fn replies_fit_a_line() {
     assert!(
         write!(
             e,
-            " sweep us {} passes {} bands {} band max {} push errors {} last {}",
-            k, k, k, k, k, "timeout"
+            " sweep us {} passes {} bands {} band max {} push errors {} last timeout",
+            k, k, k, k, k
         )
         .is_ok()
     );
@@ -1244,10 +1244,9 @@ fn replies_fit_a_line() {
     assert!(
         write!(
             h,
-            "RDUMP L{} depth {} mode {} {} start {} len {} R n {} crc {:08x} D n {} crc {:08x}\r\n",
+            "RDUMP L{} depth {} mode interp {} start {} len {} R n {} crc {:08x} D n {} crc {:08x}\r\n",
             2,
             u16::MAX,
-            "interp",
             u16::MAX,
             i16::MIN,
             u16::MAX,
@@ -1260,8 +1259,7 @@ fn replies_fit_a_line() {
     );
     let mut d = Line::new();
     assert!(
-        write!(d, "RDUMP L{} {} p {} n {} crc {:08x} ", 2, "D", DUMP_PAGES_MAX, DUMP_PAGE, m)
-            .is_ok()
+        write!(d, "RDUMP L{} D p {} n {} crc {:08x} ", 2, DUMP_PAGES_MAX, DUMP_PAGE, m).is_ok()
     );
     assert!(
         (0..DUMP_PAGE).all(|_| write!(d, "{:02x}", 0x80u8).is_ok()) && write!(d, "\r\n").is_ok()

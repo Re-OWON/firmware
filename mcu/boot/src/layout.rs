@@ -59,8 +59,8 @@ pub const fn restorer_writable(address: u32) -> bool {
 // bootloader, the installer or the restorer.
 const _: () = {
     assert!(
-        CALIBRATION.start % PAGE == 0
-            && CALIBRATION.end % PAGE == 0
+        CALIBRATION.start.is_multiple_of(PAGE)
+            && CALIBRATION.end.is_multiple_of(PAGE)
             && CALIBRATION.start == STATUS_PAGE + PAGE
     );
     let mut address = CALIBRATION.start;

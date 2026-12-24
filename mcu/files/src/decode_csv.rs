@@ -30,7 +30,7 @@ pub const NAME: &str = "DECODE.CSV";
 /// Bytes of every line of the file.
 pub const ROW: usize = 64;
 const LINES: usize = SECTOR as usize / ROW;
-const _: () = assert!(LINES == MAX_ENTRIES && SECTOR as usize % ROW == 0);
+const _: () = assert!(LINES == MAX_ENTRIES && (SECTOR as usize).is_multiple_of(ROW));
 /// Longest wait for one page of the job (re-decode of the held record, the list key kept).
 pub const PAGE_WAIT_MS: u32 = 15_000;
 /// Entries one export lists at most (the job's page count).

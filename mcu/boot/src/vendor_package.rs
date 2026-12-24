@@ -168,8 +168,10 @@ mod tests {
     fn head(sections: [(u32, u32, u32); SECTIONS]) -> [u8; TABLE_END] {
         let mut plain = [0; TABLE_END];
         plain[TITLE_AT..][..TITLE.len()].copy_from_slice(TITLE);
-        for (slot, (kind, offset, len)) in plain[TABLE..].chunks_exact_mut(SECTION).zip(sections) {
-            for (word, value) in slot.chunks_exact_mut(4).zip([kind, offset, len]) {
+        for (slot, (kind, offset, len)) in
+            plain[TABLE..].as_chunks_mut::<SECTION>().0.iter_mut().zip(sections)
+        {
+            for (word, value) in slot.as_chunks_mut::<4>().0.iter_mut().zip([kind, offset, len]) {
                 word.copy_from_slice(&value.to_le_bytes());
             }
         }

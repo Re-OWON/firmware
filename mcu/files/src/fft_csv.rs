@@ -32,7 +32,7 @@ use fpgamap::fft_view::Trace;
 pub const NAME: &str = "FFT.CSV";
 /// Bytes of every line of the file.
 pub const ROW: usize = 32;
-const _: () = assert!(SECTOR as usize % ROW == 0);
+const _: () = assert!((SECTOR as usize).is_multiple_of(ROW));
 
 /// What the lines are made from: copied from the view at the request, the columns checked against every pass.
 #[derive(Clone, Copy)]

@@ -37,7 +37,7 @@ fn held(
     code: impl Fn(usize) -> i8,
     cut: Option<(usize, usize)>,
 ) -> Held {
-    let mut setup = Setup { depth, tb: tb.into(), mode, ..Setup::default() };
+    let mut setup = Setup { depth, tb: tb, mode, ..Setup::default() };
     (setup.ch[0].on, setup.ch[1].on) = (on[0], on[1]);
     let acq = setup.acq();
     let regs = acq.regs();

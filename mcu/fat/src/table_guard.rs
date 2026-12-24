@@ -96,7 +96,8 @@ impl TableGuard {
     ) -> Verdict {
         let v = &self.volume;
         let addr = block * SECTOR as u32;
-        let is_fat = addr >= v.fat && addr < v.root && (addr - v.fat) % v.fat_stride() == 0;
+        let is_fat =
+            addr >= v.fat && addr < v.root && (addr - v.fat).is_multiple_of(v.fat_stride());
         // Cluster number of the block; no 16-bit number in front of the first cluster.
         let cluster = (addr.wrapping_sub(v.data) / v.cluster_bytes()).wrapping_add(2);
         // The directory blocks that a lookup of the file reads.
@@ -118,7 +119,7 @@ impl TableGuard {
         };
         for (at, new) in new.iter().enumerate() {
             let here = addr + at as u32;
-            if *new == 0 && here % ENTRY as u32 == 0 && here < before {
+            if *new == 0 && here.is_multiple_of(ENTRY as u32) && here < before {
                 return Verdict::Refused;
             }
             // Place in the entry of `SYSTEM` (root) or of the file (`SYSTEM`) that holds this byte.
@@ -153,7 +154,7 @@ impl TableGuard {
             let Some(pair) = fat.get(c as usize * 3 / 2..).and_then(|f| f.first_chunk()) else {
                 break;
             };
-            let next = u16::from_le_bytes(*pair) >> (c & 1) * 4 & 0xFFF;
+            let next = u16::from_le_bytes(*pair) >> ((c & 1) * 4) & 0xFFF;
             // The file is one cluster; `SYSTEM` is in use; no chain leads to either.
             if [self.dir_cluster, self.file_cluster].contains(&next)
                 || (c == self.dir_cluster && next < 2)

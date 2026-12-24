@@ -311,8 +311,8 @@ fn mul_pow2_q16(f1: u64, y: i64) -> u64 {
     let fr = (y & 0xFFFF) as u32;
     let (k, w) = ((fr >> 12) as usize, fr & 0xFFF);
     let (lo, hi) = (POW2_Q16[k], POW2_Q16[k + 1]);
-    let t = u64::from(lo) + (u64::from(hi - lo) * u64::from(w) >> 12);
-    let f = f1 * t >> 16;
+    let t = u64::from(lo) + ((u64::from(hi - lo) * u64::from(w)) >> 12);
+    let f = (f1 * t) >> 16;
     if int >= 0 { f << int } else { f >> -int }
 }
 
@@ -321,10 +321,10 @@ fn mul_pow2_q16(f1: u64, y: i64) -> u64 {
 fn sweep_f(m: &GenMod, f1: u64, f2: u64, frac: u64) -> u64 {
     let f = if m.log() {
         let r = log2_q16(f2) - log2_q16(f1);
-        mul_pow2_q16(f1, r * frac as i64 >> FRAC_BITS)
+        mul_pow2_q16(f1, (r * frac as i64) >> FRAC_BITS)
     } else {
         let d = f2 as i64 - f1 as i64;
-        (f1 as i64 + (d * (frac >> 8) as i64 >> (FRAC_BITS - 8))) as u64
+        (f1 as i64 + ((d * (frac >> 8) as i64) >> (FRAC_BITS - 8))) as u64
     };
     f.clamp(f1.min(f2), f1.max(f2))
 }
@@ -353,7 +353,7 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> M
                 ModStep { phase: phase_step(f), gain: cal.gain(a, f) }
             } else {
                 let (p1, p2) = (phase_step(fc) as i64, phase_step(f2) as i64);
-                let p = p1 + ((p2 - p1) * frac as i64 >> FRAC_BITS);
+                let p = p1 + (((p2 - p1) * frac as i64) >> FRAC_BITS);
                 ModStep { phase: p as u64, gain: cal.gain(a, f) }
             }
         }
@@ -653,7 +653,7 @@ mod tests {
         let gf = Gen { f_uhz: hz(29), ..g };
         let m = fm(2_000_000, 10);
         assert_eq!(amp_oc_mod(&c, &gf, &m), m30);
-        assert_mod_unclamped(&c, &gf, &m, 10_000 * 1);
+        assert_mod_unclamped(&c, &gf, &m, 10_000);
         // FM well below the flat end keeps 5000
         let gl = Gen { f_uhz: hz(10), ..g };
         assert_eq!(amp_oc_mod(&c, &gl, &fm(1_000_000, 10)), 5000);
@@ -776,7 +776,7 @@ mod tests {
             assert_eq!(b.count, n);
             // the register holds period - 1; the phase step is rounded: up to 1e-8 of the clocks above the nominal count
             assert!(
-                u64::from(p) + 1 >= min && u64::from(p) + 1 <= min + min / 100_000_000 + 2,
+                u64::from(p) + 1 >= min && u64::from(p) < min + min / 100_000_000 + 2,
                 "n={n} p={p}"
             );
             assert_eq!(b.mode, GEN_MODE_BURST);

@@ -67,8 +67,7 @@ impl Screen {
 
     /// The scan fills the FIFO once `fill_us` passed (whether or not anyone polls).
     pub fn scan(&mut self, written: &Written) {
-        if self.filled || self.never_ready || self.since_start().map_or(true, |t| t < self.fill_us)
-        {
+        if self.filled || self.never_ready || self.since_start().is_none_or(|t| t < self.fill_us) {
             return;
         }
         let addr =

@@ -175,7 +175,7 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
         _ => ([LINE_LABELS[0], LINE_LABELS[1], DELTA_V], -6, "V"),
     };
     for (i, v) in [a, b, d].into_iter().enumerate() {
-        let _ = out[i].write_str(names[i]).and_then(|_| eng(&mut out[i], v, exp, unit));
+        let _ = out[i].write_str(names[i]).and_then(|()| eng(&mut out[i], v, exp, unit));
     }
     if kind == Kind::Time {
         let _ = out[3].write_str(INV_DELTA_T);
@@ -216,7 +216,7 @@ pub(crate) fn readout_top(c: &Cursors, kind: Kind, h: i32) -> i32 {
     let clear = |y0: i32| {
         c.rows.iter().all(|&p| y0 + h - 1 < p - LINE_CLEAR_ROWS || y0 > p + LINE_CLEAR_ROWS)
     };
-    let inside = |y0: i32| y0 >= top && y0 + h - 1 <= ROW_MAX - 1;
+    let inside = |y0: i32| y0 >= top && y0 + h - 1 < ROW_MAX;
     let below = |i: usize| c.rows[i] + LINE_CLEAR_ROWS + 1;
     let above = |i: usize| c.rows[i] - LINE_CLEAR_ROWS - h;
     [top, ROW_MAX - h, below(0), below(1), above(0), above(1)]

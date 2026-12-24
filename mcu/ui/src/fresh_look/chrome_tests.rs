@@ -722,7 +722,7 @@ fn near_zero_markers_stack_both_tabs() {
             let v = zero_pair_view(a, b, tag2, [true, true]);
             let img = image(|f| draw(f, &v));
             let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
-            for x in 0..crate::WIDTH as usize {
+            for x in 0..crate::WIDTH {
                 for y in ROW_MIN as usize..=ROW_MAX as usize {
                     if img.get(x, y) != none.get(x, y) {
                         assert!(
@@ -779,7 +779,7 @@ fn distant_zero_markers_unchanged() {
             let two = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, true])));
             let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
             for x in 0..=9usize {
-                for y in 0..crate::HEIGHT as usize {
+                for y in 0..crate::HEIGHT {
                     let today =
                         if two.get(x, y) != none.get(x, y) { two.get(x, y) } else { one.get(x, y) };
                     assert_eq!(both.get(x, y), today, "rows {a},{b} tag {tag2:?}: col {x} row {y}");

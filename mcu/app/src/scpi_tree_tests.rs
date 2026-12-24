@@ -2089,7 +2089,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let page0 = b.run(":DEC:DATA? 0");
     assert_eq!(page0.matches("\r\n").count(), 64);
     assert!(
-        page0.len() + 1 <= 4080,
+        page0.len() < 4080,
         "a page reply (with the final LF) fits one 4080 B tx buffer: {}",
         page0.len() + 1
     );

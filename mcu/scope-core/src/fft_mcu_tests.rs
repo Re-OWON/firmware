@@ -556,7 +556,7 @@ fn column_equals_generic() {
         for _ in 0..4 {
             // the column's points in the arena (the other columns: values the column must not read)
             let mut arena = Box::new([[0x5a5ai16; 2]; M]);
-            for row in arena.chunks_exact_mut(GROUP) {
+            for row in arena.as_chunks_mut::<GROUP>().0 {
                 for v in row[j].iter_mut() {
                     *v = (next() as i16) % 23170;
                 }
@@ -979,7 +979,7 @@ fn small_n_view_peak_bin() {
                         r.compute(0, step, &mut arena);
                     }
                     let z = r.spectrum();
-                    let zcol = (v - start) * COLUMNS >> 9;
+                    let zcol = ((v - start) * COLUMNS) >> 9;
                     let ztop =
                         (0..COLUMNS).fold(0, |m, c| if z.cols[c] > z.cols[m] { c } else { m });
                     assert_eq!(z.peak_bin as usize, v);
@@ -1137,10 +1137,7 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
                     (i32::from(w.3) - i32::from(seen[0].3)).abs() <= 1,
                     "{size:?} amp {amp}: label {seen:?}"
                 );
-                assert!(
-                    (w.4 as i32 - seen[0].4 as i32).abs() <= 1,
-                    "{size:?} amp {amp}: cursor {seen:?}"
-                );
+                assert!((w.4 - seen[0].4).abs() <= 1, "{size:?} amp {amp}: cursor {seen:?}");
             }
         }
     }

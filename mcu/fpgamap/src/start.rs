@@ -335,6 +335,12 @@ impl<'r> ScreenWait<'r> {
     }
 }
 
+impl<'r> Default for ScreenWait<'r> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The READY record of channel `ch` of the shown acquisition `setup` as its screen codes into the claim's window-code
 /// buffer, released (`screen_readout`); returns their count.
 fn pop_codes<B: Bus>(

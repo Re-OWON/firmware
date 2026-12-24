@@ -274,7 +274,7 @@ pub fn has_row(kind: u16, reg: u8) -> bool {
 /// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the one image at 0;
 /// the jump-record block 0x0D0000 is erased, never written).
 pub const fn erase_ok(addr: u32) -> bool {
-    addr % BLOCK == 0 && addr < SPI1_SIZE
+    addr.is_multiple_of(BLOCK) && addr < SPI1_SIZE
 }
 
 /// `len` bytes from `addr` lie in [lo, hi) and inside one page.

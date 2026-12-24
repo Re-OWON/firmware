@@ -662,9 +662,9 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         let _ = t
             .trig_label
             .write_str("CH")
-            .and_then(|_| t.trig_label.write_char(['1', '2'][src]))
-            .and_then(|_| t.trig_label.write_char(':'))
-            .and_then(|_| t.trig_label.write_str(coupling));
+            .and_then(|()| t.trig_label.write_char(['1', '2'][src]))
+            .and_then(|()| t.trig_label.write_char(':'))
+            .and_then(|()| t.trig_label.write_str(coupling));
         let level_uv = i64::from(inp.trig_level_px) * inp.ch[src].vdiv_uv as i64
             / i64::from(crate::cursor::PX_PER_DIV);
         let _ = chrome3(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp));

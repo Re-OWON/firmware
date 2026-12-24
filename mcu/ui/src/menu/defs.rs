@@ -1286,7 +1286,7 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
             TrigKind::from_index(values[Setting::TriggerType as usize]).banded()
         }
         // TRIG page 5 "Serial" (Mode Serial only); its items follow the protocol (`serial_page`).
-        Item::Sub { menu, .. } if core::ptr::eq(menu, &TRIG_SERIAL) => {
+        Item::Sub { menu, .. } if core::ptr::eq(menu, &raw const TRIG_SERIAL) => {
             TrigKind::from_index(values[Setting::TriggerType as usize]) == TrigKind::Serial
         }
         _ => true,
@@ -1298,7 +1298,7 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
 /// slots of the static page go to the end; the page switch stays on F4.
 pub fn shown_page(def: &MenuDef, page: u8, values: &[u8; SETTINGS]) -> [Item; 4] {
     let src = &def.pages[page as usize];
-    if core::ptr::eq(def, &SAVE_GEN) {
+    if core::ptr::eq(def, &raw const SAVE_GEN) {
         return *src; // the hidden items keep F3 / F4 where the scope Save menu has File
     }
     let mut out = [Item::Empty; 4];
@@ -1334,7 +1334,7 @@ pub const LOG_STOP: Item =
 /// `shown_page` of the user's state: also the settings that are not `Setting` values (Hold = Mask puts
 /// "On fail" in F1 of HOR page 2, in place of Hor Center, which is not shown meanwhile).
 pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
-    if core::ptr::eq(def, &TRIG_SERIAL) {
+    if core::ptr::eq(def, &raw const TRIG_SERIAL) {
         return serial_page(page, u);
     }
     let mut out = shown_page(def, page, &u.values());
@@ -1357,7 +1357,11 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
         }
     }
     // System page 2: F3 = Restore while TABLE.BIN differs or is missing
-    if u.table_restore() && core::ptr::eq(def, &SYSTEM) && page == 1 && out[2] == Item::Empty {
+    if u.table_restore()
+        && core::ptr::eq(def, &raw const SYSTEM)
+        && page == 1
+        && out[2] == Item::Empty
+    {
         out[2] = TABLE_RESTORE;
     }
     // Bode (page 2): F1 = Go, Stop while the sweep runs

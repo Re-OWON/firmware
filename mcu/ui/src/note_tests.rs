@@ -651,8 +651,7 @@ fn settings_fallback_notes_text_tag_and_picture() {
         assert!(!n.expire(1_000_000), "{text}: stays until a key");
         let area = n.area().unwrap();
         assert!(
-            area.x1 - area.x0 + 1 <= text_width_of(text) + 2 * PAD + 2
-                && area.x1 - area.x0 + 1 <= 264 + 2,
+            area.x1 - area.x0 < text_width_of(text) + 2 * PAD + 2 && area.x1 - area.x0 < 264 + 2,
             "{text}: box wider than its text"
         );
         if let Ok(dir) = std::env::var("NOTE_PPM_DIR") {

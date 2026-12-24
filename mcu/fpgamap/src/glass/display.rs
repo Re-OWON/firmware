@@ -204,7 +204,7 @@ pub fn capture_compare<F: BandFrame>(
             kick(); // also when the window never gets ready
             let address = window * WINDOW_PIXELS;
             let compare = |i: usize, got: u16| {
-                if i % KICK_PIXELS == 0 {
+                if i.is_multiple_of(KICK_PIXELS) {
                     kick();
                 }
                 if pace_us != 0 {
@@ -267,7 +267,6 @@ pub fn read_pixels(
         }
         true
     };
-    let ready = ReadBack::new().window(bus, start as usize, &wait_us, ready_timeout_us, keep)
-        == Window::Read;
-    ready
+
+    ReadBack::new().window(bus, start as usize, &wait_us, ready_timeout_us, keep) == Window::Read
 }

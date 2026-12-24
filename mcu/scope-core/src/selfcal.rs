@@ -218,7 +218,7 @@ const CENTRE_TOL_MC: i64 = TOL_MARGIN_MC;
 /// three. Limited so that a reading within half a DAC step of it is within `tolerance_mc` at the centre (the default
 /// position) in any case.
 fn bw_target_mc(left: [i16; 3], span: i64) -> i64 {
-    let [lo, hi, centre] = left.map(|v| i64::from(v));
+    let [lo, hi, centre] = left.map(i64::from);
     let middle = (lo.min(hi).min(centre) + lo.max(hi).max(centre)) / 2;
     let limit = tolerance_mc(span) - CENTRE_TOL_MC.max(half_step_mc(span));
     (centre - middle).clamp(-limit, limit)
@@ -1367,7 +1367,7 @@ mod tests {
         let mut sum = [0.0; 4]; // weight, weight x (B - A), weight x pos x (B - A), weight x pos x (A + B) / 2
         for pos in -62..=62i32 {
             s.ch[c] = Channel { pos, invert, ..s.ch[c] };
-            let w = f64::from(HALF_WEIGHTS[(pos.abs() as usize + 2) / 5]);
+            let w = f64::from(HALF_WEIGHTS[(pos.unsigned_abs() as usize + 2) / 5]);
             let [a, b] = idle_record(&cal, &s, d, seed).0;
             for (sum, v) in sum.iter_mut().zip([
                 1.0,

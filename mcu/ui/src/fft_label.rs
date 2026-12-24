@@ -322,8 +322,8 @@ impl FftLabel {
         let row = t.row(n, self.start_milli, self.stop_milli);
         Some(
             w.write_char((b'1' + n as u8) as char)
-                .and_then(|_| w.write_char(' '))
-                .and_then(|_| pk_line(w, "", row, self.off[usize::from(self.ch2)], self.dbv)),
+                .and_then(|()| w.write_char(' '))
+                .and_then(|()| pk_line(w, "", row, self.off[usize::from(self.ch2)], self.dbv)),
         )
     }
 
@@ -448,7 +448,7 @@ pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>
         return;
     }
     let mut a = Text24::new();
-    let _ = a.write_str("Math ").and_then(|_| a.write_str(op)).and_then(|_| a.write_char(' '));
+    let _ = a.write_str("Math ").and_then(|()| a.write_str(op)).and_then(|()| a.write_char(' '));
     let _ = crate::main_screen::math_scale_text(&mut a, u, amp);
     let w = text_width(a.as_str());
     rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
@@ -754,7 +754,7 @@ mod tests {
         // the panel spans RIGHT - w - 1 ..= RIGHT; it stays right of the left screen edge with room for the trace area
         std::println!("longest label text {longest} px");
         assert!(
-            RIGHT - longest - 1 >= KEY_AREA.x0 + 100,
+            RIGHT - longest > KEY_AREA.x0 + 100,
             "label {longest} px too wide for the trace area"
         );
     }

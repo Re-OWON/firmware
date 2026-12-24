@@ -658,7 +658,7 @@ fn put_bw(c: &Correction, out: &mut [u8]) {
 
 fn put_ad(c: &Correction, out: &mut [u8]) {
     out[0..4].copy_from_slice(&AD_MAGIC);
-    for (o, h) in out[4..4 + AD_PAYLOAD].chunks_exact_mut(4).zip(&c.halves) {
+    for (o, h) in out[4..4 + AD_PAYLOAD].as_chunks_mut::<4>().0.iter_mut().zip(&c.halves) {
         o[..2].copy_from_slice(&h.gain.to_le_bytes());
         o[2..].copy_from_slice(&h.trim.to_le_bytes());
     }
@@ -800,7 +800,7 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
         && u32::from_le_bytes(ad[4 + AD_PAYLOAD..].try_into().unwrap())
             == crc32(0, &ad[..4 + AD_PAYLOAD])
     {
-        for (o, h) in ad[4..4 + AD_PAYLOAD].chunks_exact(4).zip(&mut c.halves) {
+        for (o, h) in ad[4..4 + AD_PAYLOAD].as_chunks::<4>().0.iter().zip(&mut c.halves) {
             h.gain = i16::from_le_bytes([o[0], o[1]]);
             h.trim = i16::from_le_bytes([o[2], o[3]]);
         }

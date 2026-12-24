@@ -209,7 +209,7 @@ fn garbage_lines() {
     let mut c = Console::new();
     garbage::run("console lines", 0xC0A5_0001, garbage::ROUNDS, |rng, _| {
         let l = line_bytes(rng);
-        let end = *rng.pick(&[b'\r', b'\n']);
+        let end = *rng.pick(b"\r\n");
         for &b in l.iter().filter(|&&b| b != b'\r' && b != b'\n') {
             assert!(
                 matches!(c.feed(b, &no_stat), Action::None),

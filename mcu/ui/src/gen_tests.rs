@@ -1029,7 +1029,7 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     g.s.modulation.set_burst_period_us(0, g.f_uhz());
     let min = g.modulation.burst_min_us(g.f_uhz());
     assert_eq!(g.modulation.burst_period_us(), min);
-    assert!(min >= 1000 && min < 1100, "{min}");
+    assert!((1000..1100).contains(&min), "{min}");
     assert_eq!(g.key(Key::Down), GenEvent::Changed);
     assert!(g.modulation.manual());
     assert_eq!(rowv(&g, sel), ("Period".into(), "Manual".into()));

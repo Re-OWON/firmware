@@ -18,7 +18,7 @@ use fpgamap::hold::Hold;
 pub const NAME: &str = "BODE.CSV";
 /// Bytes of one line (the header and the point lines).
 pub const ROW: usize = 32;
-const _: () = assert!(SECTOR as usize % ROW == 0);
+const _: () = assert!((SECTOR as usize).is_multiple_of(ROW));
 const HEADER: &str = "Frequency_Hz,Gain_dB";
 
 /// The export: its head is the points exported (Sweep::done_points at the request).

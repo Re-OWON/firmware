@@ -321,7 +321,7 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
         if hit1 {
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
             let mut c = Text24::new();
-            let _ = c.write_str("n:").and_then(|_| write_dec(&mut c, u64::from(s.count), 1));
+            let _ = c.write_str("n:").and_then(|()| write_dec(&mut c, u64::from(s.count), 1));
             put(1, 0, c);
         }
         if hit2 {
@@ -442,8 +442,9 @@ pub fn seg_plan(
     user: &fpgamap::start::Setup,
     running: Option<fpgamap::start::Setup>,
 ) -> Option<SegPlan> {
-    let page3 =
-        menu.current().is_some_and(|(m, page)| core::ptr::eq(m, &crate::menu::HOR) && page == 2);
+    let page3 = menu
+        .current()
+        .is_some_and(|(m, page)| core::ptr::eq(m, &raw const crate::menu::HOR) && page == 2);
     let shown = running.unwrap_or(*user);
     let last = menu.segments();
     if shown.segments() == 0 && !page3 && last.count <= 1 {
@@ -494,7 +495,7 @@ pub fn seg_line(s: crate::menu::SegShown) -> Option<Text24> {
     } else {
         let _ = t
             .write_str("Seg ")
-            .and_then(|_| t.write_str(seg_of(s.finished.min(s.count - 1), s.count).as_str()));
+            .and_then(|()| t.write_str(seg_of(s.finished.min(s.count - 1), s.count).as_str()));
     }
     Some(t)
 }
@@ -740,7 +741,7 @@ mod tests {
             };
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
             let mut c = Text24::new();
-            let _ = c.write_str("n:").and_then(|_| write_dec(&mut c, u64::from(s.count), 1));
+            let _ = c.write_str("n:").and_then(|()| write_dec(&mut c, u64::from(s.count), 1));
             put(1, 0, c);
             put(0, 1, stat_text("avg", k, s.mean(), v.probe));
             put(1, 1, stat_text("min", k, (s.count > 0).then_some(s.min), v.probe));
@@ -854,7 +855,7 @@ mod tests {
             let mut cols = (0..crate::WIDTH as i32)
                 .filter(|&x| (0..crate::HEIGHT).any(|y| g.get(x as usize, y) != crate::Code::KEY));
             let first = cols.next();
-            let last = cols.last();
+            let last = cols.next_back();
             assert_eq!(
                 first,
                 Some(c0 + 3),

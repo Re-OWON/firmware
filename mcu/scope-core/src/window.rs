@@ -537,7 +537,7 @@ mod tests {
                 Mode::Pass => assert!((1.0..2.0).contains(&f), "{a:?} {w:?}"),
                 // max 40 = two channels at 5 ns/div: 7.5 samples on 300 columns
                 Mode::Interp(i) => {
-                    assert!(i >= 2 && i <= 40 && 1.0 / f <= f64::from(i), "{a:?} {w:?}");
+                    assert!((2..=40).contains(&i) && 1.0 / f <= f64::from(i), "{a:?} {w:?}");
                 }
             }
             assert!(zip == 1 || interp == 1);

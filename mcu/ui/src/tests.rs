@@ -387,7 +387,7 @@ fn live_view_follows_the_setup() {
         (false, true, true, true, "Stop"),
         (true, false, true, true, "Stop"),
     ] {
-        let mut i = inp.clone();
+        let mut i = inp;
         (i.auto_sweep, i.single, i.triggered, i.stopped) = (auto, single, trig, stopped);
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,
@@ -399,7 +399,7 @@ fn live_view_follows_the_setup() {
     for (trig, stopped, label) in
         [(false, false, "Scan"), (true, false, "Scan"), (false, true, "Stop")]
     {
-        let mut i = inp.clone();
+        let mut i = inp;
         (i.roll, i.triggered, i.stopped) = (true, trig, stopped);
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,

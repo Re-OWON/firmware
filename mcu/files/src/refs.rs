@@ -605,3 +605,9 @@ impl RefIo {
         q
     }
 }
+
+impl Default for RefIo {
+    fn default() -> Self {
+        Self::new()
+    }
+}

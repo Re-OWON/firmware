@@ -409,7 +409,7 @@ impl CsvIo {
         fpgamap::window::release(&mut *fpga);
         if self.rows.peak {
             // Zip = (max, min) per group; the rows are (min, max), as a whole PEAK record holds them.
-            for pair in s[..self.rows.rows].chunks_exact_mut(2) {
+            for pair in s[..self.rows.rows].as_chunks_mut::<2>().0 {
                 pair.swap(0, 1);
             }
         } else if self.rows.zip {

@@ -803,20 +803,6 @@ fn dbv_label(l: &mut fft_label::FftLabel, shown: &Setup, probe: [u16; 2]) {
     l.set_dbv([off(0), off(1)]);
 }
 
-/// The `fft_label` calls on this thread (host tests: the `FftMemo` keeps repeated passes from building the label).
-#[cfg(test)]
-pub(crate) mod fft_label_calls {
-    extern crate std;
-    std::thread_local!(static N: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
-    pub(crate) fn bump() {
-        N.with(|n| n.set(n.get() + 1));
-    }
-    /// The count since the last `take`.
-    pub(crate) fn take() -> u32 {
-        N.with(|n| n.replace(0))
-    }
-}
-
 /// The probe factors of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
 #[inline(never)]
 fn probes(user: &menu::UserSettings) -> [u16; 2] {
@@ -914,7 +900,7 @@ pub fn live_input(
         focus: menu.focus(user),
         h_pos_ps: s.h_pos_ps,
         tb_ps: tb_ps(s),
-        record: (s.depth.samples() as u32, win.first(), win.span()),
+        record: (s.depth.samples(), win.first(), win.span()),
         power,
     }
 }
@@ -953,5 +939,19 @@ pub fn cursor_scale(user: &menu::UserSettings, s: &Setup) -> cursor::Scale {
         vdiv_uv: [tip_vdiv_uv(user, s, 0), tip_vdiv_uv(user, s, 1)],
         zero_row: [centre - s.ch[0].pos, centre - s.ch[1].pos],
         amp: [user.probe_amp(0), user.probe_amp(1)],
+    }
+}
+
+/// The `fft_label` calls on this thread (host tests: the `FftMemo` keeps repeated passes from building the label).
+#[cfg(test)]
+pub(crate) mod fft_label_calls {
+    extern crate std;
+    std::thread_local!(static N: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
+    pub(crate) fn bump() {
+        N.with(|n| n.set(n.get() + 1));
+    }
+    /// The count since the last `take`.
+    pub(crate) fn take() -> u32 {
+        N.with(|n| n.replace(0))
     }
 }

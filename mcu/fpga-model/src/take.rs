@@ -85,7 +85,10 @@ impl Record {
         trigger: Option<(usize, u8)>,
     ) -> Record {
         let per = fmt.per_elem();
-        assert!(ch[0].len() % per == 0 && ch[0].len() > 0, "samples of a record: whole elements");
+        assert!(
+            ch[0].len().is_multiple_of(per) && !ch[0].is_empty(),
+            "samples of a record: whole elements"
+        );
         if fmt != Fmt::Single {
             assert_eq!(ch[0].len(), ch[1].len(), "both channels carry the same number of samples");
         }
@@ -589,11 +592,9 @@ mod contract {
     /// A held file with `records`, window rows set, the take given and status read.
     fn taken(records: Vec<Record>, offset: i16, words: u16, zip_m1: u16) -> RegFile<Take> {
         let mut b = RegFile::with(Take::held(records, 0));
-        (
-            b.set(regs::WIN_OFFSET, offset as u16),
-            b.set(regs::WIN_WORDS, words),
-            b.set(regs::ZIP_M1, zip_m1),
-        );
+        b.set(regs::WIN_OFFSET, offset as u16);
+        b.set(regs::WIN_WORDS, words);
+        b.set(regs::ZIP_M1, zip_m1);
         b.strobe(regs::CMD_TAKE);
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
         b
@@ -697,7 +698,8 @@ mod contract {
             let mut t = Take::held(vec![rec(lane)], 0);
             t.short_full_window = false;
             let mut b = RegFile::with(t);
-            (b.set(regs::WIN_OFFSET, -4075i16 as u16), b.set(regs::WIN_WORDS, 2048));
+            b.set(regs::WIN_OFFSET, -4075i16 as u16);
+            b.set(regs::WIN_WORDS, 2048);
             b.strobe(regs::CMD_TAKE);
             b.read_row(regs::STATUS);
             assert_eq!(
@@ -718,12 +720,10 @@ mod contract {
             Record::new(Fmt::Dual, 2, 0, [&[10 * k + 1, 5], &[-10 * k - 1, 5]], Some((0, 0)))
         };
         let mut b = RegFile::with(Take::running());
-        (
-            b.set(regs::SEQUENCE, 1),
-            b.strobe(regs::CMD_ARM),
-            b.set(regs::WIN_WORDS, 1),
-            b.set(regs::SEG_SEL, 3),
-        );
+        b.set(regs::SEQUENCE, 1);
+        b.strobe(regs::CMD_ARM);
+        b.set(regs::WIN_WORDS, 1);
+        b.set(regs::SEG_SEL, 3);
         (0..3).for_each(|k| b.finish(ring(k)));
         b.held = true;
         b.strobe(regs::CMD_TAKE);
@@ -747,12 +747,14 @@ mod contract {
         let mut t = Take::running();
         t.finish(r);
         let mut b = RegFile::with(t);
-        (b.set(regs::WIN_OFFSET, 1), b.set(regs::WIN_WORDS, 2));
+        b.set(regs::WIN_OFFSET, 1);
+        b.set(regs::WIN_WORDS, 2);
         b.clear_events(regs::EVENTS, 0xFFFF);
         b.strobe(regs::CMD_TAKE);
         // the grant is only seen at a read: the take is still in WAIT, so this re-window
         // does nothing
-        (b.set(regs::WIN_OFFSET, 2), b.strobe(regs::CMD_REWINDOW));
+        b.set(regs::WIN_OFFSET, 2);
+        b.strobe(regs::CMD_REWINDOW);
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
         assert_eq!(b.read_events(regs::EVENTS), events::RECORD_READY, "set after the clear");
         assert_eq!(pops(&mut b, 2), [w(2, 12), w(3, 13)], "rows of the take: offset 1");
@@ -791,7 +793,8 @@ mod contract {
         let mut t = Take::running();
         t.live = Some(Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], None));
         let mut b = RegFile::with(t);
-        (b.set(regs::ROLL, 1), b.strobe(regs::CMD_TAKE));
+        b.set(regs::ROLL, 1);
+        b.strobe(regs::CMD_TAKE);
         assert_eq!(b.read_row(regs::STATUS), 0, "ROLL written without an arm takes nothing");
     }
 
@@ -800,12 +803,10 @@ mod contract {
     #[test]
     fn roll_take_waits_for_the_live_record() {
         let mut b = RegFile::with(Take::running());
-        (
-            b.set(regs::ROLL, 1),
-            b.strobe(regs::CMD_ARM),
-            b.set(regs::WIN_OFFSET, -2i16 as u16),
-            b.set(regs::WIN_WORDS, 2),
-        );
+        b.set(regs::ROLL, 1);
+        b.strobe(regs::CMD_ARM);
+        b.set(regs::WIN_OFFSET, -2i16 as u16);
+        b.set(regs::WIN_WORDS, 2);
         b.strobe(regs::CMD_TAKE);
         assert_eq!(b.read_row(regs::STATUS), 0);
         b.live = Some(Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], None));
@@ -826,7 +827,9 @@ mod contract {
     #[test]
     fn sequence_written_without_an_arm_selects_no_ring() {
         let mut b = RegFile::with(Take::held(vec![one(1), one(2)], 0));
-        (b.set(regs::SEQUENCE, 1), b.set(regs::SEG_SEL, 0), b.strobe(regs::CMD_TAKE));
+        b.set(regs::SEQUENCE, 1);
+        b.set(regs::SEG_SEL, 0);
+        b.strobe(regs::CMD_TAKE);
         assert_eq!(
             (b.read_row(regs::STATUS), b.pop(regs::RECORD_FIFO)),
             (status::TAKE_READY, w(2, -2))
@@ -856,8 +859,11 @@ mod contract {
             );
         }
         let mut b = RegFile::with(Take::running());
-        (b.set(regs::RUN, 1), b.finish(one(3)));
-        (b.set(regs::RUN, 1), b.set(regs::STOP_REQ, 0), b.strobe(regs::CMD_TAKE));
+        b.set(regs::RUN, 1);
+        b.finish(one(3));
+        b.set(regs::RUN, 1);
+        b.set(regs::STOP_REQ, 0);
+        b.strobe(regs::CMD_TAKE);
         assert_eq!(
             b.read_row(regs::STATUS),
             status::TAKE_READY,
@@ -875,7 +881,8 @@ mod contract {
         );
         t.fetched = Some(1);
         let mut b = RegFile::with(t);
-        (b.set(regs::WIN_WORDS, 2), b.strobe(regs::CMD_TAKE));
+        b.set(regs::WIN_WORDS, 2);
+        b.strobe(regs::CMD_TAKE);
         assert_eq!(b.read_row(regs::STATUS), 0, "one word of two: not ready");
         b.fetched = Some(2);
         assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
@@ -900,7 +907,8 @@ mod contract {
     #[should_panic(expected = "win_words 0 outside")]
     fn zero_win_words_fails() {
         let mut b = RegFile::with(Take::running());
-        (b.set(regs::WIN_WORDS, 0), b.strobe(regs::CMD_TAKE));
+        b.set(regs::WIN_WORDS, 0);
+        b.strobe(regs::CMD_TAKE);
     }
 }
 

@@ -162,7 +162,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let (start, span) = (u64::from(fft::shown_start_bin(f)), u64::from(fft::span_bins(f)));
     let dc = dc_bins(f.window) as u64;
     // first bin of column c (fft_mcu::fold_bins first_bin): columns holding a bin of the DC lobe are no peaks
-    let first_bin = |c: usize| start + (c as u64 * span + COLUMNS as u64 - 1) / COLUMNS as u64;
+    let first_bin = |c: usize| start + (c as u64 * span).div_ceil(COLUMNS as u64);
     let lvl = |c: usize| t.dbfs_code(c);
     let min_code = (0..COLUMNS).map(|c| t.code(c)).min().unwrap_or(0);
     let top = (0..COLUMNS).filter(|&c| first_bin(c) >= dc).filter_map(lvl).max();
@@ -173,8 +173,8 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         let Some(v) = lvl(c) else { return false };
         first_bin(c) >= dc
             && v >= floor
-            && (c == 0 || lvl(c - 1).map_or(true, |l| v > l))
-            && (c + 1 == COLUMNS || lvl(c + 1).map_or(true, |l| v >= l))
+            && (c == 0 || lvl(c - 1).is_none_or(|l| v > l))
+            && (c + 1 == COLUMNS || lvl(c + 1).is_none_or(|l| v >= l))
     };
     let mut cols = [usize::MAX; ROWS];
     for n in 0..ROWS {

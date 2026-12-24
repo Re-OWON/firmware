@@ -508,7 +508,7 @@ impl Behaviour for EyeScene {
                 } else {
                     a
                 };
-                let b = flip(b_words.map_or(k % 2 == 1, |w| (k as u32) < w));
+                let b = flip(b_words.map_or(k % 2 == 1, |w| k < w));
                 let b = if self.unsettled.contains(&self.records) {
                     if self.unsettled_negative { 0xFE } else { 0x00 }
                 } else if self.zone_b.contains(&p) && b != 0 {
@@ -1682,7 +1682,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             sels.iter().all(|&k| u32::from(k) < segments) && u32::from(sels[0]) == segments - 1,
             "{name}: sels {sels:?}"
         );
-        let has = |v: &[String], l: String| v.iter().any(|x| *x == l);
+        let has = |v: &[String], l: String| v.contains(&l);
         assert!(
             has(&v[..], format!("W {RING_LOG2:02x} {choice:04x}"))
                 && has(&v[..], format!("W {SEQUENCE:02x} 0001")),
@@ -2399,7 +2399,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let level = if two_lines { 40 } else { 0 };
         let set = |tb: u8| {
             let s = Setup { tb, trig_qual: qual, sweep: Sweep::Normal, ..k4(base) };
-            Setup { trig_level_px: level - s.ch[usize::from(two_lines)].pos as i32, ..s }
+            Setup { trig_level_px: level - s.ch[usize::from(two_lines)].pos, ..s }
         };
         let s = (0..TIMEBASES as u8)
             .map(set)
@@ -3262,7 +3262,7 @@ mod ui_lists {
             self.band
         }
         fn words(&self) -> impl Iterator<Item = u16> + '_ {
-            self.bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+            self.bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]]))
         }
         fn code(&self, x: usize, y: usize) -> u8 {
             let p = (y - self.band * BAND_ROWS) * WIDTH + x;

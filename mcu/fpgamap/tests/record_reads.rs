@@ -164,7 +164,9 @@ fn phase_scan_reads_its_own_window() {
             Some((acq.trig_sample() as usize, 0)),
         );
         let mut b = RegFile::with(Take::held(vec![record], 0));
-        (b.set(regs::WIN_OFFSET, 123), b.set(regs::WIN_WORDS, 7), b.set(regs::ZIP_M1, 0));
+        b.set(regs::WIN_OFFSET, 123);
+        b.set(regs::WIN_WORDS, 7);
+        b.set(regs::ZIP_M1, 0);
         let readout = ReadOut::new();
         let mut claim = readout.claim(Holder::Scan).unwrap();
         let got = phase::measure(&mut b, &mut claim, &ScanWindow::of(&scan), 5, || {});

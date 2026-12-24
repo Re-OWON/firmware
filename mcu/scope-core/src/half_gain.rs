@@ -128,7 +128,7 @@ impl GainRun {
         let (re, im) = (i64::from(bin.re), i64::from(bin.im));
         let mag = ((re * re + im * im) as u64).isqrt() as u32; // <= 128 x 32768 x 2, RECORDS of them < 2^27
         if self.kind == 0 {
-            if let Err(f) = usable((u64::from(mag) * 1000 >> 14) as i32, &s) {
+            if let Err(f) = usable(((u64::from(mag) * 1000) >> 14) as i32, &s) {
                 return GainStep::Failed(f);
             }
         }
@@ -185,7 +185,7 @@ fn ratio([s, p, k]: [u32; 3]) -> Option<HalfGain> {
     ((gain - i64::from(HalfMatch::ONE)).abs() <= HALF_GAIN_MAX).then(|| HalfGain {
         gain: gain as i16,
         ratio_e5: ratio as i32,
-        amp_mc: (s * 1000 / i64::from(RECORDS) >> 14) as i32,
+        amp_mc: ((s * 1000 / i64::from(RECORDS)) >> 14) as i32,
     })
 }
 

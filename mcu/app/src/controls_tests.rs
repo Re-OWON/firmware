@@ -127,11 +127,7 @@ fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
         centre_pending_tick(&mut s, meas, deadline, deadline - 1, NO_MEANS),
         CentreTick::Centred(true)
     );
-    assert_eq!(
-        s.trig_level_px + level_ref(&s, NO_MEANS),
-        (min as i32 + max as i32) / 2,
-        "level = (min+max)/2"
-    );
+    assert_eq!(s.trig_level_px + level_ref(&s, NO_MEANS), (min + max) / 2, "level = (min+max)/2");
     s.trig_level_px += 3;
     // a record at hand: centred at once, nothing pending
     assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Centred(true));

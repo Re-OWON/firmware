@@ -89,9 +89,7 @@ impl PFont {
 
     /// Flash bytes of the table: the bits + the dense records + the extras entries.
     pub const fn table_bytes(&self) -> usize {
-        self.bits.len()
-            + self.glyphs.len() * core::mem::size_of::<Glyph>()
-            + self.extras.len() * core::mem::size_of::<(u16, Glyph)>()
+        self.bits.len() + core::mem::size_of_val(self.glyphs) + core::mem::size_of_val(self.extras)
     }
 
     /// Bit `i` (row-major inside the glyph's w x h box) of glyph `g` set.

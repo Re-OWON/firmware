@@ -353,8 +353,7 @@ impl Menu {
             Key::Save if gen_screen => {
                 self.last_key_ms = now_ms;
                 self.note = None;
-                let same =
-                    matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &SAVE_GEN));
+                let same = matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const SAVE_GEN));
                 self.close();
                 if !same {
                     self.path = open_top(&SAVE_GEN);
@@ -383,7 +382,7 @@ impl Menu {
             let slot = shown_page_for(def, page, u).iter().position(|i| match *i {
                 Item::Sub { menu, .. } => core::ptr::eq(
                     next,
-                    if core::ptr::eq(menu, &MEASURE_DECODE) {
+                    if core::ptr::eq(menu, &raw const MEASURE_DECODE) {
                         decode_def(u.decode())
                     } else {
                         menu
@@ -408,7 +407,7 @@ impl Menu {
         if code[0] == 0 {
             return Some(m);
         }
-        let mut scratch = u.clone();
+        let mut scratch = *u;
         m.key(&mut scratch, fft, TOP.get(code[0] as usize - 1)?.0, 0);
         for l in 0..DEPTH {
             let (def, _) = m.path[l]?;
@@ -502,10 +501,10 @@ impl Menu {
         let key = match key {
             // CH1/2 rule: an open channel menu switches to the other one; with no
             // channel menu open the first press reopens the last selected channel (from power-up CH1, as before).
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH1)) => {
+            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const CH1)) => {
                 Key::Ch2
             }
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH2)) => {
+            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const CH2)) => {
                 Key::Ch1
             }
             Key::Chan if self.channel == 1 => Key::Ch2,
@@ -538,9 +537,9 @@ impl Menu {
         if let Some(&(_, def)) = TOP.iter().find(|(k, _)| *k == key) {
             self.disarm();
             self.list_open = false;
-            if core::ptr::eq(def, &CH1) {
+            if core::ptr::eq(def, &raw const CH1) {
                 self.channel = 0;
-            } else if core::ptr::eq(def, &CH2) {
+            } else if core::ptr::eq(def, &raw const CH2) {
                 self.channel = 1;
             }
             if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, def))
@@ -658,7 +657,7 @@ impl Menu {
             Item::Sub { menu, .. } => {
                 let l = self.level();
                 // the Measure menu's Decode slot opens the menu of the protocol in use
-                let menu = if core::ptr::eq(menu, &MEASURE_DECODE) {
+                let menu = if core::ptr::eq(menu, &raw const MEASURE_DECODE) {
                     decode_def(u.decode())
                 } else {
                     menu
@@ -666,12 +665,12 @@ impl Menu {
                 if l < DEPTH {
                     self.path[l] = Some((menu, 0));
                 }
-                if core::ptr::eq(menu, &CURSOR) {
+                if core::ptr::eq(menu, &raw const CURSOR) {
                     let type_on = u.get(Setting::CursorType) != 0;
                     self.focus =
                         self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
                 }
-                if core::ptr::eq(menu, &MEASURE_FFT) {
+                if core::ptr::eq(menu, &raw const MEASURE_FFT) {
                     // Measure > FFT opened while FFT is On -> focus FFT
                     self.focus = self
                         .focus
@@ -1028,13 +1027,13 @@ impl Menu {
     /// The menu key `def` was opened (not closed): the focus table rows CH1/2, HOR, Trig key.
     fn focus_key(&mut self, def: &'static MenuDef) {
         use fpgamap::focus::FocusEvent;
-        let ev = if core::ptr::eq(def, &CH1) {
+        let ev = if core::ptr::eq(def, &raw const CH1) {
             Some(FocusEvent::ChannelKey(0))
-        } else if core::ptr::eq(def, &CH2) {
+        } else if core::ptr::eq(def, &raw const CH2) {
             Some(FocusEvent::ChannelKey(1))
-        } else if core::ptr::eq(def, &HOR) {
+        } else if core::ptr::eq(def, &raw const HOR) {
             Some(FocusEvent::HorKey)
-        } else if core::ptr::eq(def, &TRIGGER) {
+        } else if core::ptr::eq(def, &raw const TRIGGER) {
             Some(FocusEvent::TrigKey)
         } else {
             None

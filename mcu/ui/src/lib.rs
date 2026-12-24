@@ -411,7 +411,7 @@ fn nib_get(bytes: &[u8], p: usize) -> Code {
 
 /// The register-0x01 words of `bytes` (little-endian halfwords).
 fn words(bytes: &[u8]) -> impl Iterator<Item = u16> + '_ {
-    bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+    bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]]))
 }
 
 /// A whole screen for host tests and host renders (never in the firmware: 38,400 B): `render` sweeps the bands.

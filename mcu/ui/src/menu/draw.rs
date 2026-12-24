@@ -98,9 +98,9 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             peek: None,
         };
     };
-    let ch = if core::ptr::eq(def, &CH1) {
+    let ch = if core::ptr::eq(def, &raw const CH1) {
         Some(0)
-    } else if core::ptr::eq(def, &CH2) {
+    } else if core::ptr::eq(def, &raw const CH2) {
         Some(1)
     } else {
         None
@@ -119,7 +119,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 let entries: &'static [&'static str] = if setting == Setting::FileNumber {
                     // The number shows the file name, WAVE<n> / IMAGE<n> by Type.
                     // The GEN Save overlay saves images only
-                    let kind = if core::ptr::eq(def, &SAVE_GEN) {
+                    let kind = if core::ptr::eq(def, &raw const SAVE_GEN) {
                         1
                     } else {
                         u.get(Setting::FileKind) as usize

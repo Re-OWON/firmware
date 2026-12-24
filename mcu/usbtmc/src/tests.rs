@@ -22,7 +22,7 @@ fn out_transfer(tag: u8, data: &[u8], eom: bool) -> Vec<Vec<u8>> {
 
 fn packets(w: &[u8]) -> Vec<Vec<u8>> {
     let mut p: Vec<Vec<u8>> = w.chunks(PACKET).map(|c| c.to_vec()).collect();
-    if w.len() % PACKET == 0 {
+    if w.len().is_multiple_of(PACKET) {
         p.push(Vec::new()); // host sends a ZLP after a full last packet
     }
     p
@@ -212,7 +212,7 @@ fn multi_packet_and_multi_transfer_out() {
     let mut t = T::new();
     // 100-byte message in one transfer (2 packets), then a message split over two transfers (EOM only on the last)
     let mut msg = std::vec![b'Q', b'3'];
-    msg.extend(std::iter::repeat(b' ').take(98));
+    msg.extend(core::iter::repeat_n(b' ', 98));
     assert_eq!(query(&mut t, 1, &msg, 4096), expected(3));
     send(&mut t, out_transfer(5, b"Q", false));
     assert!(t.message().is_none());
@@ -223,7 +223,7 @@ fn multi_packet_and_multi_transfer_out() {
     assert_eq!(read_transfer(&mut t).2, expected(7));
     // a 52-byte message = exactly 64 wire bytes: the host's ZLP is accepted
     let mut msg = std::vec![b'Q', b'1'];
-    msg.extend(std::iter::repeat(b' ').take(50));
+    msg.extend(core::iter::repeat_n(b' ', 50));
     assert_eq!(query(&mut t, 8, &msg, 4096), expected(1));
 }
 
@@ -634,7 +634,7 @@ fn linux_read<const I: usize, const O: usize>(
     let mut remaining = n - actual;
     if actual + HEADER == URB {
         let mut max = remaining;
-        if max % PACKET == 0 {
+        if max.is_multiple_of(PACKET) {
             max += PACKET - 1;
         }
         while max > 0 {

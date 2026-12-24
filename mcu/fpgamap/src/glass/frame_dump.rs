@@ -103,7 +103,9 @@ pub fn line_sum(line: &[u8]) -> u32 {
         line[6..].iter().filter_map(|&d| hex_value(d)).map(u32::from).fold(0u32, u32::wrapping_add)
     } else if line.starts_with(b"S ") && line.len() > 8 {
         line[8..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .filter_map(|p| Some(hex_value(p[0])? << 4 | hex_value(p[1])?))
             .map(u32::from)
             .fold(0u32, u32::wrapping_add)

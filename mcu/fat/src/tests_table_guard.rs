@@ -164,7 +164,7 @@ fn judge(guard: &TableGuard, d: &[u8], block: u32, after: &[u8]) -> Verdict {
 /// What must hold in every state: TABLE.BIN is the same bytes, found by lookup, its FAT entry is
 /// the end of the chain, and the files not in `exempt` (named by the PC's operation) are the same.
 fn intact(m: &mut Mem, exempt: &[&str], state: &str) {
-    assert!(file_in(m, "SYSTEM/TABLE.BIN").as_deref() == Some(&TABLE[..]), "TABLE.BIN, {state}");
+    assert!(file_in(m, "SYSTEM/TABLE.BIN").as_deref() == Some(TABLE), "TABLE.BIN, {state}");
     let v = Volume::mount(m).unwrap();
     let cluster = v.lookup(m, "SYSTEM/TABLE.BIN").unwrap().unwrap().cluster;
     assert!(v.fat_next(m, cluster).unwrap() >= FAT12_EOC_MIN, "FAT entry, {state}");

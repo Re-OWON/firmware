@@ -644,7 +644,7 @@ impl Volume {
         // Walk back over this file's long-name entries: the root is one contiguous area, a directory ends at its cluster.
         let mut first = e.at;
         while first > self.root
-            && (first < self.data || (first - self.data) % self.cluster_bytes() != 0)
+            && (first < self.data || !(first - self.data).is_multiple_of(self.cluster_bytes()))
         {
             let mut b = [0u8; ENTRY];
             disk.read(first - ENTRY as u32, &mut b)?;

@@ -107,7 +107,7 @@ fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -
             c[2 * level + 1] = page;
             let label = format!("{name}/p{page}");
             let mut m = Menu::default();
-            m.user = user.clone();
+            m.user = *user;
             // The Decode item opens the menu of the chosen protocol; its sub-menus are not under the Off menu.
             let Some(open) = crate::menu::Menu::from_path_code(
                 c,

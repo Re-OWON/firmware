@@ -641,7 +641,7 @@ fn selfcal_is_bound_to_its_master() {
     let mut old = [0xFFu8; SECTOR];
     super::encode(&saved(1), &SlotOp::Keep, false, 9, master, &DEF, &mut old);
     old[CAL_AT..CAL_AT + 4].copy_from_slice(&CAL_MAGIC_V1);
-    for v in old[CAL_AT + 4..CAL_AT + 4 + CAL_PAYLOAD].chunks_exact_mut(2) {
+    for v in old[CAL_AT + 4..CAL_AT + 4 + CAL_PAYLOAD].as_chunks_mut::<2>().0 {
         v.copy_from_slice(&7i16.to_le_bytes());
     }
     let crc = crc32(0, &old[CAL_AT..CAL_AT + 4 + CAL_PAYLOAD]);
@@ -1459,17 +1459,17 @@ fn half_gain_replaces_the_gain_of_a_measured_match_only() {
     let mut run = scope_core::selfcal::ZERO;
     run.halves = halves(16_140, 16_550);
     let mut s = saved(1);
-    assert_eq!(s.set_half_gain(0, 16_094), false, "no stored correction");
+    assert!(!s.set_half_gain(0, 16_094), "no stored correction");
     assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], None));
     s.set_selfcal(run, Some(ON));
     assert_eq!(s.selfcal.unwrap().halves, halves(16_094, 16_550));
     assert_eq!((s.half_gain, s.selfcal_on), ([16_094, 0], Some(ON)));
-    assert_eq!(s.set_half_gain(1, 16_063), true);
+    assert!(s.set_half_gain(1, 16_063));
     assert_eq!(s.selfcal.unwrap().halves, halves(16_094, 16_063));
 
     let mut s = saved(1);
     s.set_selfcal(scope_core::selfcal::ZERO, None);
-    assert_eq!(s.set_half_gain(0, 16_094), false, "a record without the block of the halves");
+    assert!(!s.set_half_gain(0, 16_094), "a record without the block of the halves");
     assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], Some(scope_core::selfcal::ZERO)));
 }
 

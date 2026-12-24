@@ -214,6 +214,23 @@ pub fn write<B: Bus>(bus: &mut B, win: &Window, at: Place) {
     bus.set(regs::WIN_WORDS, words);
 }
 
+impl crate::WriteRegs for Render {
+    fn write<B: Bus>(&self, bus: &mut B) {
+        // no FPGA trace render in interface v3; its Y rows are the XY block rows 0xD0..0xD6,
+        // COL_* / TRACE_STYLE have no register (the MCU draws; `vectors` stays a UI setting).
+        let rows = [
+            (regs::XY_OFF_CH1, regs::XY_SCALE_CH1, regs::XY_POS_CH1),
+            (regs::XY_OFF_CH2, regs::XY_SCALE_CH2, regs::XY_POS_CH2),
+        ];
+        for (c, &(off, scale, pos)) in self.y.iter().zip(rows.iter()) {
+            bus.set(off, c.off as u16);
+            bus.set(scale, c.scale);
+            bus.set(pos, c.pos as u16);
+        }
+        bus.set(regs::XY_ON, u16::from(self.xy));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,22 +340,5 @@ mod tests {
                 "only STATUS is read before a take"
             );
         }
-    }
-}
-
-impl crate::WriteRegs for Render {
-    fn write<B: Bus>(&self, bus: &mut B) {
-        // no FPGA trace render in interface v3; its Y rows are the XY block rows 0xD0..0xD6,
-        // COL_* / TRACE_STYLE have no register (the MCU draws; `vectors` stays a UI setting).
-        let rows = [
-            (regs::XY_OFF_CH1, regs::XY_SCALE_CH1, regs::XY_POS_CH1),
-            (regs::XY_OFF_CH2, regs::XY_SCALE_CH2, regs::XY_POS_CH2),
-        ];
-        for (c, &(off, scale, pos)) in self.y.iter().zip(rows.iter()) {
-            bus.set(off, c.off as u16);
-            bus.set(scale, c.scale);
-            bus.set(pos, c.pos as u16);
-        }
-        bus.set(regs::XY_ON, u16::from(self.xy));
     }
 }

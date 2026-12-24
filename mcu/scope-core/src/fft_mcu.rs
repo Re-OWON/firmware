@@ -256,7 +256,10 @@ fn apply_window_rect(x: &mut [i16]) -> i64 {
                 word.add(i).write_unaligned((word.add(i).read_unaligned() & 0x01ff_01ff) << 7);
             }
         };
-        (scale(0), scale(1), scale(2), scale(3));
+        scale(0);
+        scale(1);
+        scale(2);
+        scale(3);
     }
     for v in rest {
         *v = (i32::from(*v) << 7) as i16;
@@ -407,7 +410,7 @@ fn flattop_weights(j0: usize, dj: usize, w: &mut [i32]) {
         // A term on the start of a table quadrant (the first weight of a record, the piece after a cut at an exact
         // quadrant end) would start a descending walk on T[QUARTER]: that one weight in the per-sample form, so
         // every walk stays inside T[..QUARTER] and `flattop_terms` needs no table bound test.
-        if (1..=4).any(|k| k * j % QUARTER == 0) {
+        if (1..=4).any(|k| (k * j).is_multiple_of(QUARTER)) {
             w[done] = flattop_weight(j);
             done += 1;
             continue;
@@ -1085,7 +1088,7 @@ impl Twiddle {
     /// Test reference: the exact Q15 product (one rounding per component), from the Q31 twiddle.
     #[cfg(test)]
     fn mul_exact(self, z: [i32; 2]) -> [i32; 2] {
-        let q15 = |v: i32| ((i64::from(v) + (1 << 15)) >> 16) as i64;
+        let q15 = |v: i32| ((i64::from(v) + (1 << 15)) >> 16);
         let (c, sn) = (q15(self.c), q15(self.sn));
         let [dr, di] = [i64::from(z[0]), i64::from(z[1])];
         [shr64(dr * c + di * sn, 15) as i32, shr64(di * c - dr * sn, 15) as i32]
@@ -1129,7 +1132,7 @@ fn column_peak(g: &[[i32; 2]; GROUP]) -> i32 {
 fn column_peak_floor(g: &[[i32; 2]; GROUP]) -> i32 {
     // eight components per step (the loop control and the running max spread over four points)
     let floor = |v: i32| v ^ (v >> 31);
-    g.as_flattened().chunks_exact(8).fold(0, |a, c| {
+    g.as_flattened().as_chunks::<8>().0.iter().fold(0, |a, c| {
         let m = a.max(floor(c[0])).max(floor(c[1])).max(floor(c[2])).max(floor(c[3]));
         m.max(floor(c[4])).max(floor(c[5])).max(floor(c[6])).max(floor(c[7]))
     })
@@ -1682,7 +1685,7 @@ impl Run {
         let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
         // the column codes in i32 (`flush`): |log2| < 2^22, so an offset beyond +-2^29 clamps the code as +-2^29 does
         let base_code = base.clamp(-(1 << 29), 1 << 29) as i32 + 512;
-        let first_bin = |c: usize| start + ((c << log2_span) + COLUMNS - 1) / COLUMNS;
+        let first_bin = |c: usize| start + (c << log2_span).div_ceil(COLUMNS);
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins`
         // (a view bin is 2^shift 8K bins; shift 0 for 16K)
         let k_of = |bin: usize| {

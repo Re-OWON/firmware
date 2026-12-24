@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(b.0, "MEAS1 f=- T=- d=- m=0 r=0 lv=0/0 mm=0/0 pp=0 n=0 ev=0 tk=0 rm=- g=0");
         // GND marker 1 div below centre, record mean at centre -> m = +1 div (GND-relative).
         let mut s = crate::start::Setup::default();
-        s.ch[0].pos = -(crate::fe::PX_PER_DIV as i32);
+        s.ch[0].pos = -crate::fe::PX_PER_DIV;
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[0].range as usize]);
         let mut b = Buf(std::string::String::new());
         report(&mut b, 0, &flat, &s, 1).unwrap();
@@ -815,7 +815,7 @@ mod tests {
         );
         assert_eq!(
             m(Kind::Rms),
-            Some(Value::Uv(milli_code_to_uv(i64::from(l.rms_milli(0)), vdiv as u64)))
+            Some(Value::Uv(milli_code_to_uv(i64::from(l.rms_milli(0)), vdiv)))
         );
         assert_eq!(m(Kind::Freq), Some(Value::MilliHz(rate / 100)));
         assert_eq!(m(Kind::NegWidth), Some(Value::Ps(60 * step_ps)));
@@ -917,7 +917,7 @@ mod tests {
         let slow_t = TimingResult {
             rising: 2,
             first_rise: 0,
-            last_rise: 500_000 * SUB as i64,
+            last_rise: 500_000 * SUB,
             ..k20.timing.unwrap()
         };
         let slow = Update { timing: Some(slow_t), ..k20 };
@@ -1080,7 +1080,7 @@ mod tests {
         let mut setup = crate::start::Setup::default();
         setup.ch[0].on = true;
         setup.ch[1].on = true;
-        let step = crate::bode::step_of(1_000_000_000, setup.acq().rate_milli_sps()) as u32;
+        let step = crate::bode::step_of(1_000_000_000, setup.acq().rate_milli_sps());
         let step = core::num::NonZeroU32::new(step).unwrap();
         let upd = |re, im| {
             let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
@@ -1119,8 +1119,7 @@ mod tests {
             .find(|&tb| crate::start::Setup { tb, ..setup }.acq().rate_milli_sps() == 250_000)
             .expect("a timebase of 250 Sa/s");
         setup.tb = tb;
-        let step =
-            core::num::NonZeroU32::new(crate::bode::step_of(10_000_000, 250_000) as u32).unwrap();
+        let step = core::num::NonZeroU32::new(crate::bode::step_of(10_000_000, 250_000)).unwrap();
         let upd = |re, im| {
             let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
             l.tone = Some(crate::tone::Bin { re, im, step });

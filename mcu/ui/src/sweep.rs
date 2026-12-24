@@ -1023,7 +1023,7 @@ mod tests {
     #[test]
     fn band_k_is_drawn_into_and_pushed_from_buffer_k_parity() {
         let (mut front, mut back) = (Frame::new(), Frame::new());
-        let (fa, ba) = (&front as *const Frame as usize, &back as *const Frame as usize);
+        let (fa, ba) = (&raw const front as usize, &raw const back as usize);
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
         let clock = Cell::new(0u32);
         let mut drawn = Vec::new();

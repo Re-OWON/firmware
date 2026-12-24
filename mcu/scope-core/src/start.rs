@@ -603,7 +603,7 @@ mod tests {
                             for split in [lo, 0, hi] {
                                 let e = acq::Acq { split, ..a }.regs();
                                 assert!(
-                                    u32::from(e.pre) + u32::from(e.post) + 1 <= e.ring_elems()
+                                    u32::from(e.pre) + u32::from(e.post) < e.ring_elems()
                                         && dom * u32::from(e.pre) <= e.samples,
                                     "{depth:?} split {split}"
                                 );

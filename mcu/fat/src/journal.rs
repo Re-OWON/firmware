@@ -166,14 +166,14 @@ impl Volume {
     #[inline(never)] // as records_used
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn is_target<D: Disk>(&self, disk: &mut D, target: u32) -> Result<bool, Error<D::Error>> {
-        if target % SECTOR as u32 != 0 {
+        if !target.is_multiple_of(SECTOR as u32) {
             return Ok(false);
         }
         if target == self.fat || (self.root..self.data).contains(&target) {
             return Ok(true);
         }
         // An address before the data wraps past every cluster.
-        let cluster = (target.wrapping_sub(self.data) / SECTOR as u32
+        let cluster = ((target.wrapping_sub(self.data) / SECTOR as u32)
             >> self.cluster_sectors.trailing_zeros())
             + 2;
         // A cluster is in one chain: the walks of all directories together end after `clusters` steps, on a drive whose
@@ -264,7 +264,7 @@ impl Volume {
             let slot = n % SLOT_COUNT;
             let done = if disk.write_sector(slot_at(slot), image).is_ok() { NOT_DONE } else { 0 };
             let mut record = [0u8; RECORD as usize];
-            for (to, word) in record.chunks_exact_mut(4).zip([
+            for (to, word) in record.as_chunks_mut::<4>().0.iter_mut().zip([
                 target,
                 slot,
                 record_crc(fat, target, slot, image),

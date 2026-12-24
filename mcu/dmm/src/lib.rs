@@ -659,7 +659,7 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
 /// -> Cont -> Diode -> Cap -> Ohm. None = the key does nothing in this state.
 pub fn fkey_target(fkey: u8, cur: Option<State>) -> Option<Target> {
     let group = cur.map(|c| c.func.group());
-    let low = cur.map_or(false, |c| c.input.is_low());
+    let low = cur.is_some_and(|c| c.input.is_low());
     match fkey {
         1 => Some(match cur {
             Some(c) if group == Some(Group::Volt) => {

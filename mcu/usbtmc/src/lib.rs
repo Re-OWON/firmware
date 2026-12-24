@@ -453,7 +453,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             self.unterminated = true;
         }
         let mut n = left.min(max);
-        if n > 0 && wire_len(n) % LINUX_URB == 0 {
+        if n > 0 && wire_len(n).is_multiple_of(LINUX_URB) {
             // wire length = one Linux URB: the driver's first read ends on the full buffer and leaves our ZLP on the
             // bus (a stale 0-byte answer to its next request); one aligned word less moves the tail to the next transfer
             n = wire_len(n) - HEADER - 4;

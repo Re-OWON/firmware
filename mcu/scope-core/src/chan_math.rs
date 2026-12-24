@@ -140,8 +140,8 @@ impl Math {
         let g = gcd(va, vb);
         let (mut ka, mut kb) = (va / g, vb / g);
         while ka.max(kb) > u64::from(Q_MAX) {
-            ka = (ka + 1) / 2;
-            kb = (kb + 1) / 2;
+            ka = ka.div_ceil(2);
+            kb = kb.div_ceil(2);
         }
         Math {
             op,
@@ -315,8 +315,12 @@ impl PairStream {
         let m = &self.math;
         if let Some(f) = self.lpf.as_mut() {
             if self.peak {
-                for ((o, pa), pb) in
-                    out.chunks_exact_mut(2).zip(a.chunks_exact(2)).zip(b.chunks_exact(2))
+                for ((o, pa), pb) in out
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(a.chunks_exact(2))
+                    .zip(b.chunks_exact(2))
                 {
                     let (lo, hi) = f.step_pair([pa[0], pa[1]], [code(pb[0]), code(pb[1])]);
                     (o[0], o[1]) = (lo as i16, hi as i16);
@@ -449,7 +453,9 @@ fn codes_in_place<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &mut [u16]) {
 
 /// `Math::peak` per PEAK pair (2i, 2i + 1) of `a` and `b` into out[2i] = lo, out[2i + 1] = hi; even lengths.
 fn bounds<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &[u16], out: &mut [i16]) {
-    for ((o, pa), pb) in out.chunks_exact_mut(2).zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
+    for ((o, pa), pb) in
+        out.as_chunks_mut::<2>().0.iter_mut().zip(a.chunks_exact(2)).zip(b.chunks_exact(2))
+    {
         let (a0, a1) = (i32::from(pa[0]), i32::from(pa[1]));
         let (b0, b1) = (i32::from(code(pb[0])), i32::from(code(pb[1])));
         let (lo, hi) = k.bounds(

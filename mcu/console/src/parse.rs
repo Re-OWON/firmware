@@ -78,8 +78,8 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         ID => Action::reply_with(|l| {
             let _ = l
                 .put(lit!(b"ID Re:OWON HDS307S "))
-                .and_then(|_| l.write_str(VERSION))
-                .and_then(|_| l.put(lit!(b"\r\n")));
+                .and_then(|()| l.write_str(VERSION))
+                .and_then(|()| l.put(lit!(b"\r\n")));
         }),
         STAT => Action::reply_with(|l| stat(l)),
         FLAG => Action::Device(DeviceCmd::Flag),
@@ -468,6 +468,6 @@ pub(crate) fn err_unknown_command() -> Action {
 /// `reply` for a `lit!` byte literal: the same reply line (the text, then "\r\n"; a cut line ends with CUT_TAIL).
 pub fn reply_lit(text: &[u8]) -> Action {
     Action::reply_with(|out| {
-        let _ = out.put(text).and_then(|_| out.put(lit!(b"\r\n")));
+        let _ = out.put(text).and_then(|()| out.put(lit!(b"\r\n")));
     })
 }

@@ -313,7 +313,7 @@ impl Hold {
         if phase.ok {
             self.ets.stamp = self.ets.stamp.wrapping_add(1);
             self.ets.fed = self.ets.fed.wrapping_add(1);
-            if self.ets.stamp % ETS_AGE == 0 {
+            if self.ets.stamp.is_multiple_of(ETS_AGE) {
                 self.ets_age();
             }
             // the bin class of the record: its columns' residue (-place) mod ratio (bin = column / width)

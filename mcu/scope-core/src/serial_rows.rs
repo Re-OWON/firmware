@@ -587,7 +587,7 @@ mod tests {
             let r = trigger_rows(o, val(0xA7, false, Some(0x3C), None));
             let (b1, b2) = (serial_rows(o, 0xA7), serial_rows(o, 0x3C));
             assert_eq!(r.samples(), 2 * f);
-            assert_eq!((r.pattern, r.mask), (b1.pattern << f | b2.pattern, (1 << 2 * f) - 1));
+            assert_eq!((r.pattern, r.mask), (b1.pattern << f | b2.pattern, (1 << (2 * f)) - 1));
             assert_eq!(
                 (regs::ser_cfg::FRAMING.get(r.cfg), regs::ser_cfg::IDLE.get(r.cfg)),
                 (FRAMING_UART_PAIR, 1)
