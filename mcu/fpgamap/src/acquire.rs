@@ -20,7 +20,7 @@ pub enum RunState {
     /// Running for the user (top bar), the recorder stopped by a screenshot: `shot_release` resumes it.
     ShotHold,
     /// Stopped by the RUN/STOP key. `shot` = pressed while a screenshot held the recorder and that screenshot is not yet
-    /// released: a RUN/STOP resume before the release returns to `ShotHold` (the release then resumes again).
+    /// released: a RUN/STOP resume before the release returns to `ShotHold` without a write (the release resumes once).
     Stopped { shot: bool },
 }
 
@@ -293,6 +293,10 @@ impl Acquire {
         self.bump_gen();
         if stop {
             crate::start::stop(&mut *bus, setup);
+        } else if shot {
+            // the screenshot read-back still runs on the stopped recorder: no RUN / CMD_ARM (a running recorder would
+            // mosaic it); the one resume is `shot_release`'s
+            crate::start::resume_prepare(&mut *bus, setup);
         } else {
             crate::start::resume_setup(&mut *bus, setup);
         }

@@ -352,3 +352,24 @@ fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
     assert!(sel < arm, "{release:?}");
     assert_eq!(a.run_state(), RunState::Running);
 }
+
+/// FIX-RUNSTATE FPGAMAP-2: RUN in `Stopped { shot: true }` (the user stopped during a screenshot): the recorder stays
+/// stopped for the read-back (no RUN, no CMD_ARM), the state is ShotHold, the generation bumps once; the one resume
+/// is the release's.
+#[test]
+fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
+    let mut setup = shot_setup();
+    let (mut a, mut bus) = (Acquire::new(), fpga());
+    a.shot_hold(&mut bus, Some(&setup));
+    assert!(a.run_stop(&mut bus, &mut setup));
+    assert_eq!(a.run_state(), RunState::Stopped { shot: true });
+    bus.take();
+    let g = a.record().gen;
+    assert!(!a.run_stop(&mut bus, &mut setup), "the key resumes");
+    let w = bus.take();
+    assert!(!w.iter().any(|x| x.0 == regs::addr::RUN || x.0 == regs::addr::CMD_ARM), "{w:?}");
+    assert_eq!((a.run_state(), a.record().gen), (RunState::ShotHold, g + 1));
+    a.shot_release(&mut bus);
+    assert_eq!(bus.take(), writes(crate::start::resume));
+    assert_eq!((a.run_state(), a.record().gen), (RunState::Running, g + 2));
+}
