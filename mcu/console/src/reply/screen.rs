@@ -28,6 +28,15 @@ pub fn screenshot_flash(file_number: u32) -> Action {
     })
 }
 
+/// `CALIB <state>[: <why>]` (files::calib::CalibText).
+pub fn calib((state, why): (&str, &str)) -> Action {
+    line(|out| {
+        for part in ["CALIB ", state, if why.is_empty() { "" } else { ": " }, why] {
+            let _ = out.write_str(part);
+        }
+    })
+}
+
 /// The abort line of a cut FRAME? / SCREENSHOT dump (`fpgamap::glass::frame_dump::abort_line` text), on its own line.
 pub fn abort_tail(text: &[u8]) -> Action {
     line_bare(|out| {

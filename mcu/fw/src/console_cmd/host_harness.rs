@@ -215,7 +215,7 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
     /// keys.rs `console_keys` KeyCmd::Key, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
-    /// NoteQuery / GenUiQuery, scpi.rs `console_scpi` Line; a line the editor answers itself).
+    /// NoteQuery / GenUiQuery / CalibQuery, scpi.rs `console_scpi` Line; a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         let mut action = Action::None;
         for &b in text.as_bytes().iter().chain(b"\n") {
@@ -223,8 +223,8 @@ impl Harness {
         }
         match action {
             Action::None | Action::Reply(_) | Action::Keys(KeyCmd::Key(_)) | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
-            | Action::Screen(ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery) | Action::Scpi(ScpiCmd::Line) => {}
-            _ => panic!("harness: line {text:?} is not routed (KEY, GEN, GEN?, GENUI?, NOTE?, SCPI)"),
+            | Action::Screen(ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery) | Action::Scpi(ScpiCmd::Line) => {}
+            _ => panic!("harness: line {text:?} is not routed (KEY, GEN, GEN?, GENUI?, NOTE?, CALIB?, SCPI)"),
         }
     }
 }

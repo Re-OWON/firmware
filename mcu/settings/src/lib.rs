@@ -32,6 +32,7 @@
 // it; moving it to fw would drop its host tests, and a new crate is not worth its 60 code lines.
 
 pub mod crash_count;
+pub mod calib;
 pub mod nref;
 pub mod update_file;
 pub mod upgrade_record;
@@ -825,25 +826,25 @@ fn content_crc(copy: &Sector, n: usize) -> u32 {
         ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11) ^ crc32(0, &copy[HG_AT..HG_AT + HG_PAYLOAD]).rotate_left(17)
 }
 
-/// The two fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN): one open (mount, find, create at boot) and one refind
-/// (the host changed the drive), shared by `Store` and `nref::RefStore`.
+/// The fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN, CALIB.BIN): one open (mount, find, create at boot) and one
+/// refind (the host changed the drive), shared by `Store`, `nref::RefStore` and `calib::keep`.
 pub(crate) mod fixed_file {
     use super::{Error, DIR};
     use fat::{Disk, Entry, Sector, Volume, SECTOR};
 
-    /// A plain file of exactly `clusters` clusters (a directory or another size = BadFile, never written).
-    fn usable(e: &Entry, clusters: u32) -> bool {
-        !e.is_dir() && e.size == clusters * SECTOR as u32
+    /// A plain file of exactly `len` bytes (a directory or another size = BadFile, never written).
+    fn usable(e: &Entry, len: u32) -> bool {
+        !e.is_dir() && e.size == len
     }
 
     /// Mount the drive and open `path` (= DIR/`name`); with `create` (boot, before USB starts only) make DIR and the
-    /// file when absent: `clusters` clusters, every one zeroed.
+    /// file when absent: `len` bytes, every cluster zeroed.
     pub(crate) fn open<D: Disk>(
         disk: &mut D,
         buf: &mut Sector,
         path: &str,
         name: &str,
-        clusters: u32,
+        len: u32,
         create: bool,
     ) -> Result<(Volume, Entry), Error<D::Error>> {
         let vol = Volume::mount(disk)?;
@@ -853,26 +854,26 @@ pub(crate) mod fixed_file {
                 if vol.lookup(disk, DIR)?.is_none() {
                     vol.mkdir(disk, buf, "", DIR)?;
                 }
-                let e = vol.create(disk, buf, DIR, name, clusters)?;
+                let e = vol.create_len(disk, buf, DIR, name, len)?;
                 buf.fill(0);
-                for i in 0..clusters {
+                for i in 0..len.div_ceil(SECTOR as u32) {
                     vol.write_cluster(disk, path, &e, i, buf)?;
                 }
                 e
             }
             None => return Err(Error::Fat(fat::Error::NotFound)),
         };
-        if !usable(&entry, clusters) {
+        if !usable(&entry, len) {
             return Err(Error::BadFile);
         }
         Ok((vol, entry))
     }
 
     /// Mount again (into `vol`) and find the file (the host changed the drive over USB); never creates it.
-    pub(crate) fn refind<D: Disk>(vol: &mut Volume, disk: &mut D, path: &str, clusters: u32) -> Result<Entry, Error<D::Error>> {
+    pub(crate) fn refind<D: Disk>(vol: &mut Volume, disk: &mut D, path: &str, len: u32) -> Result<Entry, Error<D::Error>> {
         *vol = Volume::mount(disk)?;
         let e = vol.lookup(disk, path)?.ok_or(Error::Fat(fat::Error::NotFound))?;
-        if !usable(&e, clusters) {
+        if !usable(&e, len) {
             return Err(Error::BadFile);
         }
         Ok(e)
@@ -911,7 +912,7 @@ impl Store {
         master: u32,
         out: &mut Saved<M>,
     ) -> Result<(Store, Found), Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, COPIES, create)?;
+        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, COPIES * SECTOR as u32, create)?;
         let mut store = Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master };
         let found = store.scan(disk, buf, Some(out))?;
         Ok((store, found))
@@ -1035,7 +1036,7 @@ impl Store {
     /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan both copies.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     fn refind<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector) -> Result<(), Error<D::Error>> {
-        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, COPIES)?;
+        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, COPIES * SECTOR as u32)?;
         self.scan::<D, M>(disk, buf, None)?;
         Ok(())
     }
@@ -1067,6 +1068,9 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_calib;
 
 #[cfg(test)]
 mod tests_found;

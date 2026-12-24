@@ -200,6 +200,8 @@ pub(crate) struct UsbState {
 pub(crate) struct FileState {
     pub(crate) saver: settings_io::Saver,
     pub(crate) ref_io: ref_io::RefIo,
+    /// The copy of the factory calibration (SYSTEM/CALIB.BIN).
+    pub(crate) calib: files::calib::CalibIo,
     pub(crate) shot: shot_io::ShotIo,
     pub(crate) csv: csv_io::CsvIo,
     /// The decode event list export (Measure > Decode > page 2 Export: DECODE.CSV).

@@ -12,6 +12,7 @@
 //! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop, power-loss order);
 //! - `arb::ArbLoad`: Gen > Type ARB<n>: ARB<n>.CSV read twice (count, then the table points streamed to the FPGA);
 //! - `package::finish_update`: the app on the image of 1:/REOWON.UPP writes its FPGA part and deletes the file;
+//! - `calib::CalibIo`: SYSTEM/CALIB.BIN, the copy of the factory calibration, written once at boot;
 //! - `refs::RefIo`: Save -> Reference (SYSTEM/NREF.BIN slots, settings::nref) and its Display On / REF? reads.
 //!
 //! Kept on purpose: files depends on ui (the logger and refs import the value formatters and menu / reference types from ui; no second crate for them).
@@ -35,6 +36,7 @@ macro_rules! numbered_names {
 
 pub mod arb;
 pub mod bode_csv;
+pub mod calib;
 pub mod csv;
 pub mod export;
 pub mod decode_csv;
