@@ -133,7 +133,7 @@ impl FileResult {
     }
 }
 
-/// How the FPGA part of the update file ended at this start.
+/// How the update file ended at this start: its FPGA part, or the whole file when the bootloader did not take it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FpgaUpdate {
     /// Right in the flash; only power-on loads it.
@@ -145,6 +145,10 @@ pub enum FpgaUpdate {
     NotWritten,
     /// The image power-on loads is broken.
     Broken,
+    /// An update was armed, but the drive holds no update file.
+    NoFile,
+    /// An update was armed, but the bootloader did not take the file; the old app runs.
+    Refused,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -471,6 +475,8 @@ impl Note {
             FpgaUpdate::BatteryLow => crate::menu::slow_str!("FPGA update waits: charge, switch off and on"),
             FpgaUpdate::NotWritten => crate::menu::slow_str!("FPGA update failed: old image kept"),
             FpgaUpdate::Broken => crate::menu::slow_str!("FPGA update failed: DO NOT SWITCH OFF"),
+            FpgaUpdate::NoFile => crate::menu::slow_str!("No update: no REOWON.UPP on the drive"),
+            FpgaUpdate::Refused => crate::menu::slow_str!("Update refused: file wrong or damaged"),
         };
         let tone = if end == FpgaUpdate::Written { Tone::Info } else { Tone::Error };
         self.put(now_ms, tone, Span::UntilKey, "", format_args!("{text}"));

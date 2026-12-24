@@ -2,7 +2,7 @@
 //! configuration flash, the battery floor, the page on the screen. It runs before USB attaches and
 //! before the main loop, so neither the host, the console, the power key nor the auto power-off can
 //! reach a half-written slot; the watchdog is served by the kick.
-use crate::pass::battery::BatterySource;
+use crate::pass::battery::{set_update_flag, BatterySource};
 use crate::pass::state::{store, time, PowerState, UiState};
 use crate::spi1_flash::Spi1Error;
 use crate::{clock, msc, status_page, Hw};
@@ -93,11 +93,18 @@ impl ConfigFlash for Board<'_> {
 
 /// Write the FPGA part of the update file when this app came from it. After a write the scope
 /// switches off, because power-on loads the new image; it returns when the power stays or nothing
-/// was written. The result is for `report`.
+/// was written. The result is for `report`; true = the update flag was still armed: the bootloader
+/// disarms it after an update, so it refused the file or found none. It is disarmed here, else every
+/// later start would check the same file again.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static>) -> Finish {
+pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static>) -> (Finish, bool) {
     let mut kick = time!(hw).kick();
+    let armed = status_page::flag() == status_page::Flag::Armed;
+    if armed {
+        // a flag that stays armed only repeats the check and the note at the next start
+        let _ = set_update_flag(disk, false, &mut kick);
+    }
     let mut drive_kick = time!(hw).kick();
     let mut board = Board {
         fpga: &mut hw.fpga,
@@ -117,24 +124,25 @@ pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static
         hw.port_a.release_power_hold();
         board.wait(DONE_MS);
     }
-    done
+    (done, armed)
 }
 
 /// The note of `finish`. With slot A open the power key and the auto power-off are refused as after
 /// a console erase (`app::flashwin`): the running FPGA is the way to repair the slot.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn report(done: Finish, ui: &mut UiState, power: &mut PowerState, ms: u32) {
+pub(crate) fn report((done, armed): (Finish, bool), ui: &mut UiState, power: &mut PowerState, ms: u32) {
     use ui::note::FpgaUpdate;
-    let Finish::Ours(done) = done else { return };
     let why = match done {
-        Update::Equal => return,
-        Update::Written => FpgaUpdate::Written,
-        Update::WrongImage => FpgaUpdate::OtherApp,
-        Update::Damaged => FpgaUpdate::Damaged,
-        Update::BatteryLow => FpgaUpdate::BatteryLow,
-        Update::Failed => FpgaUpdate::NotWritten,
-        Update::SlotAOpen => {
+        Finish::Absent if armed => FpgaUpdate::NoFile,
+        Finish::Kept if armed => FpgaUpdate::Refused,
+        Finish::Absent | Finish::Kept | Finish::Busy | Finish::Ours(Update::Equal) => return,
+        Finish::Ours(Update::Written) => FpgaUpdate::Written,
+        Finish::Ours(Update::WrongImage) => FpgaUpdate::OtherApp,
+        Finish::Ours(Update::Damaged) => FpgaUpdate::Damaged,
+        Finish::Ours(Update::BatteryLow) => FpgaUpdate::BatteryLow,
+        Finish::Ours(Update::Failed) => FpgaUpdate::NotWritten,
+        Finish::Ours(Update::SlotAOpen) => {
             for block in (0..SLOT_A_END).step_by(BLOCK as usize) {
                 power.slot_a_window.erase(block, ms);
             }
