@@ -185,6 +185,16 @@ impl UsbdModel {
         s.host_in_data1 = [false; ENDPOINT_COUNT];
     }
 
+    /// The host stops the bus (3 ms without a frame): ISTR SUSP set, the endpoint registers and toggles stay.
+    pub fn host_suspend(&self) {
+        self.state.lock().unwrap().registers[reg(INTERRUPT_FLAGS)] |= FLAG_SUSPEND;
+    }
+
+    /// The host drives resume on a suspended bus: ISTR WKUP set, the endpoint registers and toggles stay.
+    pub fn host_resume(&self) {
+        self.state.lock().unwrap().registers[reg(INTERRUPT_FLAGS)] |= FLAG_WAKEUP;
+    }
+
     /// The host side of CLEAR_FEATURE(ENDPOINT_HALT) (USB 2.0 9.4.5): its toggle for `ep` goes to DATA0.
     pub fn host_clear_halt(&self, ep: usize, direction_in: bool) {
         let mut s = self.state.lock().unwrap();

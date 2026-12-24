@@ -4,7 +4,7 @@
 
 use usb_device::bus::UsbBusAllocator;
 use usb_device::class::UsbClass;
-use usb_device::device::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbVidPid};
+use usb_device::device::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd::{Peripheral, UsbBus};
 
 use super::{Handshake, UsbdModel, Variant};
@@ -66,6 +66,10 @@ impl Fw {
         fw
     }
 
+    pub fn state(&self) -> UsbDeviceState {
+        self.device.state()
+    }
+
     pub fn model(&self) -> &UsbdModel {
         self.peripheral.hardware()
     }
@@ -118,6 +122,18 @@ impl Fw {
         self.model().host_bus_reset();
         self.interrupt();
         self.pass(PASS_US);
+    }
+
+    /// The bus goes into suspend; the next pass sees it.
+    pub fn suspend(&mut self) {
+        self.model().host_suspend();
+        self.interrupt();
+    }
+
+    /// The host resumes the bus; the next pass sees it.
+    pub fn resume(&mut self) {
+        self.model().host_resume();
+        self.interrupt();
     }
 
     /// Data stage of a control IN transfer whose SETUP was ACKed: IN tokens until a short packet or `length` bytes, a

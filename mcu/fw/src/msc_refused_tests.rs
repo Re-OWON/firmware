@@ -1,10 +1,11 @@
-//! A refused PC WRITE over the whole path: `Disk::handle`, the mass-storage transport and the USBD driver on its register
+//! A refused PC WRITE and a USB suspend over the whole path: `Disk::handle`, the mass-storage transport and the USBD driver on its register
 //! model (usbd/tests/model). The PC of these tests sends nothing else: a class is polled only on a bus event (`UsbDevice::poll`),
 //! so a status the transport does not send by itself never comes and Linux resets the device after its 30 s command time.
 use super::*;
 use crate::{clock, gpio, spi_flash};
 use fat::{TableGuard, Volume};
 use usb_device::class::UsbClass;
+use usb_device::device::UsbDeviceState;
 use usbd::ToggleReset;
 
 // allow: dead-code: the model's other users are the tests of crate usbd
@@ -24,6 +25,10 @@ const PASSED: u8 = 0;
 const FAILED: u8 = 1;
 const STALE: (u8, u8) = (0x06, 0x28);
 const PROTECTED: (u8, u8) = (0x07, 0x27);
+const ABORTED: (u8, u8) = (0x0B, 0x00);
+/// SET_CONFIGURATION(1)
+const SET_CONFIGURATION: [u8; 8] = [0x00, 0x09, 1, 0, 0, 0, 0, 0];
+const PACKETS_PER_BLOCK: usize = SECTOR_SIZE / PACKET;
 
 struct Pc {
     fw: Fw,
@@ -46,10 +51,39 @@ impl Pc {
         let mut disk = Disk::new(Box::leak(Box::new([0u8; SECTOR_SIZE])));
         disk.set_data_start(Volume::mount(&mut tests::Mem(image.clone())).map_or(u32::MAX, |v| v.data));
         disk.arm_table_guard(TableGuard::find(&mut tests::Mem(image)));
-        let mut fw = Fw::build(peripheral, bus);
-        fw.bus_reset();
+        let fw = Fw::build(peripheral, bus);
         let flash = spi_flash::host::flash(clock::host::clock());
-        Pc { fw, drive, toggles: ToggleReset::new(peripheral), disk, flash, port: gpio::host_port_a(), tag: 0 }
+        let mut pc = Pc { fw, drive, toggles: ToggleReset::new(peripheral), disk, flash, port: gpio::host_port_a(), tag: 0 };
+        pc.bus_reset();
+        pc
+    }
+
+    /// The PC resets the bus and configures the scope again.
+    fn bus_reset(&mut self) {
+        self.fw.model().host_bus_reset();
+        self.fw.interrupt();
+        self.pass();
+        self.fw.model().host_set_configuration();
+        let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut self.toggles, &mut self.drive];
+        assert!(self.fw.control_no_data(classes, SET_CONFIGURATION));
+        assert!(self.fw.state() == UsbDeviceState::Configured);
+        self.pass();
+    }
+
+    /// The bus stops for some passes; meanwhile the drive is free for the scope's own files and the auto power-off.
+    fn suspend(&mut self) {
+        self.fw.suspend();
+        for _ in 0..3 {
+            self.pass();
+            assert!(self.fw.state() == UsbDeviceState::Suspend);
+            assert!(!self.disk.busy(), "a suspended command holds the drive");
+        }
+    }
+
+    fn resume(&mut self) {
+        self.fw.resume();
+        self.pass();
+        assert!(self.fw.state() == UsbDeviceState::Configured);
     }
 
     /// The scope saves a file while the PC has the drive mounted.
@@ -63,12 +97,15 @@ impl Pc {
         let Pc { fw, drive, toggles, disk, flash, port, .. } = self;
         let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [toggles, &mut *drive];
         fw.pass_with(classes, PASS_US);
+        let state = fw.state();
+        crate::drive::table_guard_session(state == UsbDeviceState::Configured, Some(flash), port, &mut || {}, disk);
+        disk.bus_state(state == UsbDeviceState::Suspend);
         let mut called = false;
         let _ = drive.poll_command(|command| {
             called = true;
             disk.handle(command, Some(flash), port, &mut || {})
         });
-        if !called {
+        if !called || state != UsbDeviceState::Configured {
             disk.abort();
         }
     }
@@ -119,11 +156,20 @@ impl Pc {
         Some((csw[12], u32::from_le_bytes(csw[8..12].try_into().unwrap())))
     }
 
+    /// The command block of a WRITE(10) (`read` false) or a READ(10) of `length` bytes = whole blocks.
+    fn transfer(&mut self, read: bool, lba: u32, length: usize) -> bool {
+        let [a, b, c, d] = lba.to_be_bytes();
+        let [high, low] = ((length / SECTOR_SIZE) as u16).to_be_bytes();
+        self.block(&[if read { 0x28 } else { 0x2A }, 0, a, b, c, d, 0, high, low, 0], length, read)
+    }
+
+    fn send_all(&mut self, data: &[u8]) -> bool {
+        data.chunks(PACKET).all(|packet| self.send(packet))
+    }
+
     /// WRITE(10) of whole blocks with all its data, as Linux sends it.
     fn write(&mut self, lba: u32, data: &[u8]) -> Option<(u8, u32)> {
-        let [a, b, c, d] = lba.to_be_bytes();
-        let [high, low] = ((data.len() / SECTOR_SIZE) as u16).to_be_bytes();
-        let taken = self.block(&[0x2A, 0, a, b, c, d, 0, high, low, 0], data.len(), false) && data.chunks(PACKET).all(|packet| self.send(packet));
+        let taken = self.transfer(false, lba, data.len()) && self.send_all(data);
         assert!(taken, "the scope took the command and its data");
         self.status()
     }
@@ -142,8 +188,7 @@ impl Pc {
     }
 
     fn read_block(&mut self, lba: u32) -> Vec<u8> {
-        let [a, b, c, d] = lba.to_be_bytes();
-        assert!(self.block(&[0x28, 0, a, b, c, d, 0, 0, 1, 0], SECTOR_SIZE, true));
+        assert!(self.transfer(true, lba, SECTOR_SIZE));
         let data = (0..SECTOR_SIZE / PACKET).flat_map(|_| self.receive().expect("read data")).collect();
         assert_eq!(self.status(), Some((PASSED, 0)));
         data
@@ -210,5 +255,159 @@ fn a_write_that_is_allowed_passes() {
         assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
         assert!(blocks(&spi_flash::host::image(), 1000, count) == data);
         assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
+    }
+}
+
+/// `count` blocks, every packet different, so a shifted packet shows.
+fn numbered(count: usize) -> Vec<u8> {
+    (0..count * PACKETS_PER_BLOCK).flat_map(|n| [(n as u16).to_le_bytes(); PACKET / 2].concat()).collect()
+}
+
+/// The flash holds the first `written` bytes of `data` at block `lba`; every other byte is as in `before`.
+fn assert_only_written(before: &[u8], lba: u32, data: &[u8], written: usize, what: &str) {
+    let mut expected = before.to_vec();
+    expected[lba as usize * SECTOR_SIZE..][..written].copy_from_slice(&data[..written]);
+    let wrong: Vec<usize> = spi_flash::host::image().chunks(SECTOR_SIZE).zip(expected.chunks(SECTOR_SIZE)).enumerate().filter(|(_, (is, want))| is != want).map(|(block, _)| block).collect();
+    assert!(wrong.is_empty(), "{what}: wrong blocks {wrong:?}");
+}
+
+/// The suspend tests move `BLOCKS` blocks = `ALL` packets; `STOPS` = packets sent or received before the suspend.
+const BLOCKS: usize = 5;
+const ALL: usize = BLOCKS * PACKETS_PER_BLOCK;
+const STOPS: [usize; 8] = [0, 1, PACKETS_PER_BLOCK - 1, PACKETS_PER_BLOCK, PACKETS_PER_BLOCK + 1, 3 * PACKETS_PER_BLOCK, 3 * PACKETS_PER_BLOCK + 10, ALL - 1];
+
+/// The write fails with ABORTED COMMAND; sent again, it is right.
+#[test]
+fn a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
+    for stop in STOPS {
+        let what = format!("suspend after {stop} packets");
+        let mut pc = Pc::new();
+        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (sent, rest) = data.split_at(stop * PACKET);
+        assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
+        pc.suspend();
+        pc.resume();
+        assert!(pc.send_all(rest), "{what}: the rest is taken");
+        let status = pc.status();
+        assert_only_written(&before, 1000, &data, sent.len() / SECTOR_SIZE * SECTOR_SIZE, &what);
+        assert_eq!(status, Some((FAILED, rest.len() as u32)), "{what}");
+        assert_eq!(pc.sense(), ABORTED, "{what}");
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: sent again");
+        assert_only_written(&before, 1000, &data, data.len(), &what);
+    }
+}
+
+#[test]
+fn a_suspend_after_the_last_data_of_a_write_keeps_its_passed_status() {
+    let mut pc = Pc::new();
+    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data));
+    pc.suspend();
+    pc.resume();
+    assert_eq!(pc.status(), Some((PASSED, 0)));
+    assert_only_written(&before, 1000, &data, data.len(), "all sent");
+    assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
+}
+
+/// A write refused at TABLE.BIN before the suspend keeps its own status and sense.
+#[test]
+fn a_suspend_in_a_refused_write_keeps_the_refusal() {
+    let (table, _) = tests::table_block(&crate::test_drive::drive());
+    let mut pc = Pc::new();
+    let before = spi_flash::host::image();
+    let mut data = blocks(&before, table, BLOCKS);
+    data[0] ^= 0xFF;
+    let (sent, rest) = data.split_at(SECTOR_SIZE + 3 * PACKET);
+    assert!(pc.transfer(false, table, data.len()) && pc.send_all(sent));
+    pc.suspend();
+    pc.resume();
+    assert!(pc.send_all(rest));
+    assert_eq!(pc.status(), Some((FAILED, (data.len() - SECTOR_SIZE) as u32)));
+    assert_eq!(pc.sense(), PROTECTED);
+    assert!(spi_flash::host::image() == before, "flash untouched");
+}
+
+#[test]
+fn a_bus_reset_after_a_suspend_in_a_write_leaves_no_block_out_of_place() {
+    for stop in STOPS {
+        let what = format!("suspend after {stop} packets");
+        let mut pc = Pc::new();
+        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data[..stop * PACKET]), "{what}");
+        pc.suspend();
+        pc.bus_reset();
+        assert_only_written(&before, 1000, &data, stop / PACKETS_PER_BLOCK * SECTOR_SIZE, &what);
+        assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}");
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: sent again");
+        assert_only_written(&before, 1000, &data, data.len(), &what);
+    }
+}
+
+/// A PC that forgets the command and starts it again without the reset the transport asks for: the new command block and
+/// data are taken as the rest of the old data and dropped; the old tag in the status makes the PC reset the bus.
+#[test]
+fn a_write_started_again_after_a_suspend_without_a_reset_writes_nothing() {
+    let mut pc = Pc::new();
+    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    let sent = 2 * PACKETS_PER_BLOCK + 3;
+    assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data[..sent * PACKET]));
+    let old_tag = pc.tag.to_le_bytes();
+    pc.suspend();
+    pc.resume();
+    assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data[..(ALL - sent) * PACKET]));
+    let status = pc.receive().expect("a status");
+    assert_eq!((&status[4..8], status[12]), (&old_tag[..], FAILED));
+    assert_only_written(&before, 1000, &data, 2 * SECTOR_SIZE, "started again");
+    pc.bus_reset();
+    assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
+    assert_only_written(&before, 1000, &data, data.len(), "after the reset");
+}
+
+/// The rest of the data is filler, the failed status says so, and the PC reads again.
+#[test]
+fn a_suspend_in_a_read_fails_it_and_the_next_read_is_right() {
+    for (stop, reset) in STOPS.into_iter().flat_map(|stop| [(stop, false), (stop, true)]) {
+        let what = format!("suspend after {stop} packets, bus reset {reset}");
+        let mut pc = Pc::new();
+        let data = numbered(BLOCKS);
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
+        assert!(pc.transfer(true, 1000, data.len()));
+        for packet in data.chunks(PACKET).take(stop) {
+            assert!(pc.receive().as_deref() == Some(packet), "{what}");
+        }
+        pc.suspend();
+        if reset {
+            pc.bus_reset();
+        } else {
+            pc.resume();
+            let rest: Vec<Vec<u8>> = (stop..ALL).map(|_| pc.receive().expect("the rest of the data")).collect();
+            let (status, _) = pc.status().expect("a status");
+            if status == PASSED {
+                assert!(rest.concat() == data[stop * PACKET..], "{what}: passed with wrong data");
+            } else {
+                assert_eq!(pc.sense(), ABORTED, "{what}");
+            }
+        }
+        for block in 0..BLOCKS {
+            assert!(pc.read_block(1000 + block as u32) == blocks(&data, block as u32, 1), "{what}: read again");
+        }
+    }
+}
+
+#[test]
+fn a_suspend_between_two_commands_changes_nothing() {
+    for reset in [false, true] {
+        let mut pc = Pc::new();
+        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
+        pc.suspend();
+        if reset {
+            pc.bus_reset();
+        } else {
+            pc.resume();
+        }
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
+        assert_only_written(&before, 1000, &data, data.len(), "write after a suspend");
+        assert!(pc.read_block(1001) == blocks(&data, 1, 1));
     }
 }
