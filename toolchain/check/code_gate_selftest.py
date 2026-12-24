@@ -17,6 +17,7 @@ PROBES = [
     ('sizes', '\n# ' + 'x' * 170 + '\n', 'toolchain/check/xlang.sh'),
     ('edges', "\n[target.'cfg(unix)'.dependencies]\nfw = { path = \"../fw\" }\n", 'mcu/dmm/Cargo.toml'),
     ('paths', '#[path = "../../drivers/src/clock.rs"]\nmod gate_probe;\n', None),
+    ('inputs', 'static GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n', 'mcu/boot/src/lib.rs'),
     ('allow', '#[allow(dead_code)]\nfn gate_probe() {}\n', None),
     ('coding', '`mcu/nothing/src/gate_probe.rs`\n', 'CODING.md'),
     ('style', '// ' + 'x' * 120 + '\n', None),
@@ -26,7 +27,7 @@ PROBES = [
 
 
 def copy_tree(dest, cg):
-    files = cg.rel_files(['mcu'], ('.rs', '.toml', '.x')) + cg.rel_files(['fpga'], ('.py',))
+    files = cg.rel_files(['mcu'], ('.rs', '.toml', '.x', '.S')) + cg.rel_files(['fpga'], ('.py',))
     files += cg.rel_files(['toolchain'], ('.py', '.sh', '.tsv', '.txt'))
     files += ['fpga/README.md']   # the structure check reads its rows
     for rel in files:

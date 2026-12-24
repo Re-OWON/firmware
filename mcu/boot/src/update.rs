@@ -96,14 +96,16 @@ pub fn host_brought_package(
 
 /// Set the update flag for the next start; for a program that runs as the app.
 pub fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
-    let mut rewrite = false;
+    let mut source = status::PageSource::Flash;
     for _ in 0..3 {
-        if status::holds(true, |index| status_word(chip, index)) {
+        if status::holds(status::Wanted::Armed, |index| status_word(chip, index)) {
             break;
         }
-        let step = status::plan(buf, rewrite, true, |index| status_word(chip, index))
-            .map_err(|_| FlashFault)?;
-        rewrite = step == status::Plan::Rewrite;
+        let step =
+            status::plan(buf, source, status::Wanted::Armed, |index| status_word(chip, index))
+                .map_err(|_| FlashFault)?;
+        let rewrite = step == status::Plan::Rewrite;
+        source = if rewrite { status::PageSource::Kept } else { status::PageSource::Flash };
         if rewrite {
             // judged by what the page holds then; `buf` keeps the content for the next round
             let _ = vendor_package::write_status(chip, &|word| u32_at(buf, word as usize * 4));
@@ -112,7 +114,11 @@ pub fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
             let _ = chip.program(STATUS_PAGE + index as u32 * 4, value);
         }
     }
-    if status::holds(true, |index| status_word(chip, index)) { Ok(()) } else { Err(FlashFault) }
+    if status::holds(status::Wanted::Armed, |index| status_word(chip, index)) {
+        Ok(())
+    } else {
+        Err(FlashFault)
+    }
 }
 
 fn write(
@@ -168,7 +174,9 @@ fn status_word(chip: &impl Chip, index: usize) -> u32 {
 fn clear_flag(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
     for _ in 0..2 {
         let Ok(step @ status::Plan::Append { .. }) =
-            status::plan(buf, false, false, |index| status_word(chip, index))
+            status::plan(buf, status::PageSource::Flash, status::Wanted::Idle, |index| {
+                status_word(chip, index)
+            })
         else {
             return Ok(());
         };
@@ -178,5 +186,9 @@ fn clear_flag(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
             }
         }
     }
-    if status::holds(false, |index| status_word(chip, index)) { Ok(()) } else { Err(FlashFault) }
+    if status::holds(status::Wanted::Idle, |index| status_word(chip, index)) {
+        Ok(())
+    } else {
+        Err(FlashFault)
+    }
 }

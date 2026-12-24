@@ -6,9 +6,9 @@ use crate::gpio::PortA;
 #[cfg(not(feature = "swap"))]
 use crate::ports::PortC;
 use crate::spi_flash::{SECTOR_SIZE, SpiFlash};
-use boot::Source;
 #[cfg(not(feature = "swap"))]
 use boot::update;
+use boot::{ReadFault, Source};
 use gd32f3::gd32f303 as pac;
 #[cfg(not(feature = "swap"))]
 use settings::crash_count;
@@ -39,8 +39,8 @@ pub struct Drive<'a> {
 }
 
 impl Source for Drive<'_> {
-    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()> {
-        self.flash.read(self.port, address, buf).map_err(|_| ())
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
+        self.flash.read(self.port, address, buf).map_err(|_| ReadFault)
     }
 }
 
@@ -193,34 +193,41 @@ pub extern "C" fn run() -> ! {
             crate::start::jump();
         }
     }
-    #[cfg(all(feature = "rescue", not(feature = "swap")))]
-    if flash.is_none() {
-        flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
-    }
 
-    // The restart after the rescue tries the app again: no count and no watchdog flag left over.
     #[cfg(all(feature = "rescue", not(feature = "swap")))]
     {
+        if flash.is_none() {
+            flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
+        }
+        // The restart after the rescue tries the app again: no count and no watchdog flag left over.
         keep_restarts(0);
         p.RCU.rstsck.modify(|_, w| w.rstfc().set_bit());
     }
+    no_app(chip, flash, &port_a, p.GPIOB, &p.RCU, clock, block)
+}
+
+/// Nothing to start: no valid app and no usable package. The rescue serves the drive, whatever the app state was;
+/// without it the unit waits with the power held and the power key switches off.
+#[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "the hardware the one tail of `run` hands over")]
+fn no_app(
+    chip: Hardware,
+    flash: Option<SpiFlash>,
+    port_a: &PortA,
+    gpiob: pac::GPIOB,
+    rcu: &pac::RCU,
+    clock: Clock,
+    block: &mut [u8; SECTOR_SIZE],
+) -> ! {
     #[cfg(feature = "rescue")]
-    crate::rescue::run(
-        chip,
-        flash,
-        &port_a,
-        crate::ports::PortB::new(p.GPIOB),
-        &p.RCU,
-        clock,
-        block,
-    );
-    // No valid app and no usable package: wait with the power held; the power key switches off.
+    crate::rescue::run(chip, flash, port_a, crate::ports::PortB::new(gpiob), rcu, clock, block);
     #[cfg(not(feature = "rescue"))]
     {
+        let _ = (chip, flash, gpiob, rcu, block);
         let mut key = PowerKey::new();
         loop {
             clock.kick();
-            key.poll(&port_a, clock.now_cycles());
+            key.poll(port_a, clock.now_cycles());
         }
     }
 }

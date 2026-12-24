@@ -6,7 +6,7 @@
 use crate::layout::*;
 use crate::package::{Refused, check};
 use crate::update::{Failure, boot, update, valid_app};
-use crate::{Chip, FlashFault, ReadOnly, Source, u32_at};
+use crate::{Chip, FlashFault, ReadFault, ReadOnly, Source, u32_at};
 use fat::test_support::MemDisk;
 use fat::{SECTOR, Volume};
 use settings::update_file::{HEADER, HeaderError, MAGIC, VERSION};
@@ -119,13 +119,13 @@ struct Drive<'a> {
 }
 
 impl Source for Drive<'_> {
-    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()> {
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
         self.reads += 1;
         assert!(self.reads <= self.limit, "{} reads in one update (unbounded loop?)", self.reads);
         if self.fail_from.is_some_and(|from| self.reads > from) {
-            return Err(());
+            return Err(ReadFault);
         }
-        fat::Disk::read(self.disk, address, buf)
+        fat::Disk::read(self.disk, address, buf).map_err(|_| ReadFault)
     }
 }
 

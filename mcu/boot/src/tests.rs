@@ -4,7 +4,7 @@
 use crate::layout::*;
 use crate::package::{Refused, check, check_vectors};
 use crate::update::{Failure, boot, host_brought_package, update, valid_app};
-use crate::{Chip, FlashFault, ReadOnly, Source, crc, u32_at};
+use crate::{Chip, FlashFault, ReadFault, ReadOnly, Source, crc, u32_at};
 use fat::test_support::MemDisk;
 use fat::{SECTOR, Volume};
 use settings::crash_count;
@@ -209,10 +209,10 @@ impl Drive {
 }
 
 impl Source for Drive {
-    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()> {
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ReadFault> {
         self.reads.borrow_mut().push(address..address + buf.len() as u32);
         let at = address as usize;
-        buf.copy_from_slice(self.data.get(at..at + buf.len()).ok_or(())?);
+        buf.copy_from_slice(self.data.get(at..at + buf.len()).ok_or(ReadFault)?);
         Ok(())
     }
 }
@@ -619,7 +619,7 @@ fn no_spi0_write_by_the_bootloader() {
     // `Source` has no write; the one write the FAT layer knows is refused by the adapter
     let drive = with_package(&image(9000, 2));
     let mut disk = ReadOnly(drive.clone());
-    assert_eq!(fat::Disk::write_sector(&mut disk, 0, &[0; SECTOR]), Err(()));
+    assert_eq!(fat::Disk::write_sector(&mut disk, 0, &[0; SECTOR]), Err(ReadFault));
     let volume = Volume::mount(&mut disk).unwrap();
     assert!(volume.remove(&mut disk, &mut [0; SECTOR], "REOWON.UPP").is_err());
     // outside the rescue (where the USB host writes through msc.rs) no source names a sector write

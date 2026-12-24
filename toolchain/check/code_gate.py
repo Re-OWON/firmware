@@ -34,6 +34,9 @@ SEED_EXEMPT = [
 # #[path] that leave their crate outside test code: (file, resolved target); fat builds the CRC of
 # scope-core (one source for both)
 LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs')}
+# the source directories of the bootloader image and the only files its code may read at build time
+BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src']
+BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/payload.rs")', '(env!("OUT_DIR"), "/app_region.rs")']
 # the classes of the comment-style count of the publish lint, with `docs/NN` read as the rule says:
 # docs/NN-<name>.md is a document name, a bare docs/NN is not
 STYLE_PATTERNS = {
@@ -388,6 +391,29 @@ def check_paths():
     return msgs
 
 
+def check_inputs():
+    """The bootloader image reads project source only: in mcu/boot/src (tests apart) and mcu/drivers/src no
+    `include_bytes!`, `.incbin`, `.include` or `#[path`, `include_str!` / `include!` only of the three listed inputs,
+    and no build script in drivers (it could bring in bytes this check does not see)."""
+    msgs = []
+    if os.path.exists(os.path.join(ROOT, 'mcu', 'drivers', 'build.rs')):
+        msgs.append('mcu/drivers/build.rs: a build script could bring in bytes this check does not see')
+    for top in BOOT_INPUT_DIRS:
+        for name in sorted(os.listdir(os.path.join(ROOT, top))):
+            rel = f'{top}/{name}'
+            if name.startswith('tests') or not os.path.isfile(os.path.join(ROOT, rel)):
+                continue                                # host tests are not in the image
+            for number, line in enumerate(text_of(rel).split('\n'), 1):
+                code = line.split('//')[0]
+                if 'include_bytes!' in code or '.incbin' in code or '.include' in code:
+                    msgs.append(f'{rel}:{number}: binary input')
+                if ('include_str!' in code or 'include!' in code) and not any(ok in code for ok in BOOT_INPUTS):
+                    msgs.append(f'{rel}:{number}: input not on the list')
+                if '#[path' in code:
+                    msgs.append(f'{rel}:{number}: module outside its crate')
+    return msgs
+
+
 def check_allow():
     """`allow(` in an attribute: the exempt test files and the listed counts only (D11 turns the listed ones into `expect`)."""
     rows = read_rows('sizes.tsv')
@@ -501,7 +527,7 @@ def check_arch():
     return [] if r.returncode == 0 else [l for l in r.stdout.splitlines() if 'FAIL' in l or l.startswith('    ')][:8] or [r.stdout + r.stderr]
 
 
-CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'allow': check_allow, 'coding': check_coding,
+CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'inputs': check_inputs, 'allow': check_allow, 'coding': check_coding,
           'style': check_style, 'structure': check_structure, 'arch': check_arch}
 
 
