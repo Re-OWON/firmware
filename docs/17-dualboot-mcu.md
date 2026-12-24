@@ -30,8 +30,10 @@ RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF0
    flag is cleared last. The bootloader never writes the drive: the updated app deletes the file.
 6. No valid app and no usable file: USB rescue.
 
-USB rescue: the user drive appears on the host as mass storage. Once a good `REOWON.UPP` is on it and the drive has been
-quiet for 3 s, the package is flashed and the unit restarts. The screen stays dark. The power key switches the unit off.
+USB rescue: the user drive appears on the host as mass storage. Once the host has copied a good `REOWON.UPP` onto it and
+the drive has been quiet for 3 s, the package is flashed and the unit restarts. A file that was on the drive before, or
+that is installed already, is left alone while the app is valid. To flash the file that is there: move it off the drive,
+wait 3 s after the write, copy it back. The screen stays dark. The power key switches the unit off.
 
 ## Brick analysis (own bootloader)
 

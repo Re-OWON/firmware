@@ -3,7 +3,7 @@
 
 use crate::layout::*;
 use crate::package::{check, check_vectors, Refused};
-use crate::update::{boot, update, valid_app, Failure};
+use crate::update::{boot, host_brought_package, update, valid_app, Failure};
 use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
 use fat::test_support::MemDisk;
 use fat::{Volume, SECTOR};
@@ -517,4 +517,70 @@ fn layout_agrees_with_the_link_script_and_the_package_tool() {
     assert!(tool.contains(&KEY.map(|b| format!("{b:02x}")).concat()), "KEY of upp.py");
     assert_eq!(STATUS_PAGE, 0x0807_D000);
     assert_eq!(settings::upgrade_record::PAGE_BYTES, PAGE as usize);
+}
+
+/// What the rescue does after a host write: `before` is on the drive when the rescue starts,
+/// `after` once the host is quiet.
+fn rescue_flashes(model: &mut Model, before: &Drive, after: &Drive) -> bool {
+    let mut seen = check(model, &mut ReadOnly(before.clone()), &mut [0; SECTOR]).ok();
+    host_brought_package(model, &mut ReadOnly(after.clone()), &mut seen, &mut [0; SECTOR])
+}
+
+/// The drive after a host mount: the host has written (here a volume label), the files are as before.
+fn mounted(drive: &Drive) -> Drive {
+    let mut disk = MemDisk::new(drive.data.to_vec());
+    let root = Volume::mount(&mut disk).unwrap().root as usize;
+    let free = (root..).step_by(32).find(|&at| disk.d[at] == 0).unwrap();
+    disk.d[free..free + 12].copy_from_slice(b"HOST       \x08");
+    Drive::new(disk.d)
+}
+
+#[test]
+fn rescue_host_mount_write_with_the_installed_package_on_the_drive_does_not_restart() {
+    let app = image(9000, 1);
+    let mut model = unit(&app);
+    let left = with_package(&app);
+    assert!(!rescue_flashes(&mut model, &left, &mounted(&left)));
+    // the host copies the installed package itself: nothing to flash either
+    assert!(!rescue_flashes(&mut model, &Drive::new(drive(&[])), &left));
+    assert!(model.ops.is_empty());
+}
+
+#[test]
+fn rescue_host_mount_write_does_not_flash_an_older_package_left_on_the_drive() {
+    let mut model = unit(&image(9000, 1));
+    let left = with_package(&image(7000, 2));
+    assert!(!rescue_flashes(&mut model, &left, &mounted(&left)));
+}
+
+#[test]
+fn rescue_flashes_the_package_the_host_brings() {
+    let (app, old, new) = (image(9000, 1), image(7000, 2), image(9000, 3));
+    let empty = Drive::new(drive(&[]));
+    let mut model = unit(&app);
+    for before in [&empty, &with_package(&app), &with_package(&old)] {
+        assert!(rescue_flashes(&mut model, before, &with_package(&new)));
+    }
+    // the same older package copied again lies in other clusters
+    let again = Drive::new(drive(&[("OTHER.BIN", vec![0; 5000]), ("REOWON.UPP", encoded(&plain(&old)))]));
+    assert!(rescue_flashes(&mut model, &with_package(&old), &again));
+    // deleted, looked at, then copied to the same place
+    let mut seen = check(&mut model, &mut ReadOnly(with_package(&old)), &mut [0; SECTOR]).ok();
+    for (drive, flash) in [(&empty, false), (&with_package(&old), true)] {
+        assert_eq!(host_brought_package(&mut model, &mut ReadOnly(drive.clone()), &mut seen, &mut [0; SECTOR]), flash);
+    }
+    // no good package: nothing to flash
+    let mut broken = plain(&new);
+    broken[3000] ^= 1;
+    let broken = Drive::new(drive(&[("REOWON.UPP", encoded(&broken))]));
+    assert!(!rescue_flashes(&mut model, &empty, &broken));
+}
+
+#[test]
+fn rescue_without_a_valid_app_flashes_any_good_package() {
+    let app = image(9000, 1);
+    let mut model = unit(&app);
+    model.mem[(APP_BASE - FLASH) as usize + 0x900] ^= 1;
+    let left = with_package(&app);
+    assert!(rescue_flashes(&mut model, &left, &mounted(&left)));
 }

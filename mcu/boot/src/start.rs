@@ -92,16 +92,18 @@ global_asm!(
 #[cfg(not(feature = "payload"))]
 /// Start the app as after a reset: its stack pointer, its reset vector, PRIMASK 0 with nothing pending of ours.
 pub fn jump() -> ! {
-    // SAFETY: the app image was checked (CRC, stack pointer, reset vector); nothing of the bootloader is used after.
+    // SAFETY: APP_BASE is flash, always readable and word-aligned.
+    let [stack, reset] = unsafe { (APP_BASE as *const [u32; 2]).read_volatile() };
+    // SAFETY: the app image was checked (CRC, stack pointer, reset vector); nothing of the
+    // bootloader is used after. Fixed registers: no operand can share one with another.
     unsafe {
         asm!(
-            "ldr r1, [{base}]",
-            "ldr r2, [{base}, #4]",
             "mov lr, #-1",
-            "msr msp, r1",
+            "msr msp, r0",
             "cpsie i",
-            "bx r2",
-            base = in(reg) APP_BASE,
+            "bx r1",
+            in("r0") stack,
+            in("r1") reset,
             options(noreturn)
         )
     }

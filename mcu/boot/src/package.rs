@@ -38,7 +38,7 @@ pub enum Refused {
 }
 
 /// A checked package: where the app lies in the file.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Package {
     volume: Volume,
     file: Entry,
