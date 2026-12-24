@@ -325,7 +325,9 @@ impl FileSave {
             }
             Step::Free { volume, entry, old } => {
                 let r = drive.lend(|d, sector: &mut Sector| {
-                    let r = volume.free_chain(d, sector, old);
+                    // the host may have written to the drive since the open: `old` is freed only while this save's file
+                    // is still the one on the drive (same volume, entry and chain), else it could hold live clusters
+                    let r = volume.check_file(d, name, &entry).and_then(|()| volume.free_chain(d, sector, old));
                     if r.is_err() {
                         // no full-size file of stale clusters: this save's own file only (a file the host put under the name stays)
                         let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);

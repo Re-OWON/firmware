@@ -146,3 +146,22 @@ fn a_failed_write_never_removes_the_hosts_file() {
         host_file(d, NAME, 9_000, 0x5A);
     });
 }
+
+/// C27-3 / C28-4: in the Free step `old` is freed only while this save's file is still on the drive. The host
+/// reformatted (the same geometry) and its files took the clusters of `old`; the host deleted the file and wrote its own
+/// BODE.CSV; the host replaced the file with one that reuses its slot. No live cluster is freed, nothing is written.
+#[test]
+fn the_free_step_frees_no_live_cluster_after_a_host_change() {
+    host_changes_mid_save(1, |d, old| {
+        d.d = crate::test_drive::drive();
+        host_file(d, "HOST.BIN", 8 * SECTOR, 0x3C);
+        let v = Volume::mount(d).unwrap();
+        let host = v.lookup(d, "HOST.BIN").unwrap().unwrap();
+        assert!((host.cluster..host.cluster + 8).contains(&old), "the host file holds `old`");
+    });
+    host_changes_mid_save(1, |d, _| host_file(d, NAME, 5_000, 0xA5));
+    host_changes_mid_save(1, |d, _| {
+        d.d = crate::test_drive::drive();
+        host_file(d, NAME, 9_000, 0x5A);
+    });
+}
