@@ -18,54 +18,72 @@ pub static USBD: usbd::Peripheral<UsbHw> =
 /// The register access of the USBD block (`USBD`, state.rs `UsbBusT`).
 #[cfg(not(test))]
 pub(crate) type UsbHw = usbd::Mmio;
-// static: static-lifetime (UsbBusT borrows it as &'static, like the target ISR-shared one); FWHOST host test double: no host attached (registers read 0, writes are dropped); built, never polled
+// static: static-lifetime: names the thread's register model (`host::ThreadUsbd`); no state of its own
 #[cfg(test)]
-pub static USBD: usbd::Peripheral<UsbHw> = usbd::Peripheral::new(HostUsbd);
+pub static USBD: host::ThreadUsbd = host::ThreadUsbd;
 #[cfg(test)]
-pub(crate) type UsbHw = HostUsbd;
-/// FWHOST host test double of the USBD block (console_cmd/host_harness.rs builds the USB classes on it, polls them only in a command that holds the pass).
-#[cfg(test)]
-pub(crate) struct HostUsbd;
-#[cfg(test)]
-impl usbd::Hardware for HostUsbd {
-    fn read_register(&self, offset: usize) -> u16 {
-        if offset == usbd::registers::INTERRUPT_FLAGS {
-            host::FLAGS.load(core::sync::atomic::Ordering::Relaxed)
-        } else {
-            0
-        }
-    }
-    fn write_register(&self, offset: usize, value: u16) {
-        if offset == usbd::registers::DEVICE_ADDRESS && value == usbd::registers::DEVICE_ENABLE {
-            host::RESETS_ANSWERED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-        }
-    }
-    fn read_packet_ram(&self, _address: usize) -> u16 {
-        0
-    }
-    fn write_packet_ram(&self, _address: usize, _value: u16) {}
-    fn enable_clock(&self) {}
-    fn startup_delay(&self) {}
-}
+pub(crate) type UsbHw = crate::usbd_model::UsbdModel;
 
-/// FWHOST: a port reset of the host on the double (one test only: `USBD` is shared by the test threads).
+/// The USBD block of the host tests: the register model of the usbd crate's tests, one per harness,
+/// and the PC's side of the bus. The USBD interrupt runs after every bus event.
 #[cfg(test)]
 pub(crate) mod host {
-    use core::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
-    /// Interrupt flags the double reports (static-lifetime: state of the static `USBD` double, host tests only).
-    pub(super) static FLAGS: AtomicU16 = AtomicU16::new(0);
-    /// static-lifetime: state of the static `USBD` double, host tests only.
-    /// `UsbBus::reset` runs (DADDR = enabled, address 0): from here on the device answers the host again
-    pub(super) static RESETS_ANSWERED: AtomicU32 = AtomicU32::new(0);
+    use super::{USBD, UsbHw};
+    use crate::usbd_model::{
+        Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant, leaked_peripheral,
+    };
+    use core::cell::Cell;
 
-    /// The bus reset interrupt.
+    pub(crate) const VARIANT: Variant = Variant {
+        setup: SetupWhileRxPending::AcceptUnflagged,
+        blocked_when: SetupBlockedWhen::RxPending,
+    };
+
+    type Block = &'static usbd::Peripheral<UsbHw>;
+    std::thread_local!(static BLOCK: Cell<Block> = Cell::new(leaked_peripheral(VARIANT)));
+
+    /// Stands for the block of the thread's newest harness (`power_up`).
+    pub struct ThreadUsbd;
+    impl core::ops::Deref for ThreadUsbd {
+        type Target = usbd::Peripheral<UsbHw>;
+        fn deref(&self) -> &Self::Target {
+            BLOCK.get()
+        }
+    }
+
+    /// A block after power-up for the next `boot` of this thread; no PC attached.
+    pub(crate) fn power_up() {
+        BLOCK.set(leaked_peripheral(VARIANT));
+    }
+
+    /// `event` on the bus, then the interrupt it raises.
+    fn event<R>(event: impl FnOnce(&UsbHw) -> R) -> R {
+        let result = event(USBD.hardware());
+        if USBD.hardware().interrupt_requested() {
+            USBD.on_interrupt();
+        }
+        result
+    }
+
+    /// The bus reset of the PC.
     pub(crate) fn port_reset() {
-        FLAGS.store(usbd::registers::FLAG_RESET, Relaxed);
-        super::USBD.on_interrupt();
-        FLAGS.store(0, Relaxed);
+        event(UsbHw::host_bus_reset)
     }
     pub(crate) fn resets_answered() -> u32 {
-        RESETS_ANSWERED.load(Relaxed)
+        USBD.hardware().resets_answered()
+    }
+    /// SET_CONFIGURATION(1): its SETUP packet; the status stage is `receive(0)`.
+    pub(crate) fn configure() -> Handshake {
+        USBD.hardware().host_set_configuration();
+        event(|usbd| usbd.host_setup(0, [0x00, 0x09, 1, 0, 0, 0, 0, 0]))
+    }
+    /// One OUT packet of the PC.
+    pub(crate) fn send(ep: usize, packet: &[u8]) -> Handshake {
+        event(|usbd| usbd.host_out(ep, packet))
+    }
+    /// One IN packet asked for by the PC.
+    pub(crate) fn receive(ep: usize) -> Handshake {
+        event(|usbd| usbd.host_in(ep))
     }
 }
 

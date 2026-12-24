@@ -87,6 +87,7 @@ struct State {
     /// the host's DATA PID for the next packet (OUT) / expected from the device (IN), false = DATA0, by endpoint
     host_out_data1: [bool; ENDPOINT_COUNT],
     host_in_data1: [bool; ENDPOINT_COUNT],
+    resets_answered: u32,
 }
 
 pub struct UsbdModel {
@@ -157,6 +158,7 @@ impl UsbdModel {
                 packet_ram: [0; 256],
                 host_out_data1: [false; ENDPOINT_COUNT],
                 host_in_data1: [false; ENDPOINT_COUNT],
+                resets_answered: 0,
             }),
             variant,
             setup_during_copy: Mutex::new(None),
@@ -191,6 +193,11 @@ impl UsbdModel {
         s.registers[reg(INTERRUPT_FLAGS)] |= FLAG_RESET;
         s.host_out_data1 = [false; ENDPOINT_COUNT];
         s.host_in_data1 = [false; ENDPOINT_COUNT];
+    }
+
+    /// Bus resets the driver has answered (DADDR = enabled, address 0 written).
+    pub fn resets_answered(&self) -> u32 {
+        self.state.lock().unwrap().resets_answered
     }
 
     /// The host stops the bus (3 ms without a frame): ISTR SUSP set, the endpoint registers and toggles stay.
@@ -352,6 +359,7 @@ impl Hardware for UsbdModel {
     fn write_register(&self, offset: usize, value: u16) {
         let mut s = self.state.lock().unwrap();
         let old = s.registers[reg(offset)];
+        s.resets_answered += u32::from(offset == DEVICE_ADDRESS && value == DEVICE_ENABLE);
         s.registers[reg(offset)] = if offset < endpoint_register(ENDPOINT_COUNT) {
             let transfer_flags = old & value & (EP_TRANSFER_RX | EP_TRANSFER_TX);
             let toggled = (old ^ value) & TOGGLE_FIELDS;

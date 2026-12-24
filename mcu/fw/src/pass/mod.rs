@@ -70,11 +70,4 @@ pub(crate) mod shadow;
 )]
 pub(crate) mod state;
 pub(crate) mod timers;
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 pub(crate) mod usb_io;

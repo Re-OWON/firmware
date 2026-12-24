@@ -6,23 +6,15 @@ use crate::gpio::{self, PortA};
 use crate::msc::{BLOCK_COUNT, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
 use crate::msc_tests as tests;
 use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
+use crate::usb::host::VARIANT;
+use crate::usbd_model::fw::{Bus, Fw, PASS_US, allocator};
+use crate::usbd_model::{Handshake, UsbdModel};
 use fat::{TableGuard, Volume};
 use usb_device::class::UsbClass;
 use usb_device::device::UsbDeviceState;
 use usbd::ToggleReset;
 use usbd_storage::subclass::scsi::Scsi;
 
-// allow: dead-code: the model's other users are the tests of crate usbd
-#[allow(dead_code)]
-#[path = "../../usbd/tests/model/mod.rs"]
-mod model;
-use model::fw::{Bus, Fw, PASS_US, allocator};
-use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, UsbdModel, Variant};
-
-const VARIANT: Variant = Variant {
-    setup: SetupWhileRxPending::AcceptUnflagged,
-    blocked_when: SetupBlockedWhen::RxPending,
-};
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
 const EP: usize = 1;
 const PACKET: usize = 64;

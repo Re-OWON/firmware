@@ -2,24 +2,24 @@
 //! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
 //! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs; spi_flash.rs
 //! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key never pressed (gpio.rs), the
-//! USB classes built on a USBD block with no host attached (usb.rs `HostUsbd`, never polled); the GPIO
-//! ports, the RCU, the keypad, the DMM link's USART and DMA0 on register blocks in RAM (drivers `host`). Not built
-//! in the host test: the passes main.rs `main_pass` marks `host: no double`. The harness keeps no pass order of its own: a harness pass = one
-//! `main_pass` at the next fw time step.
-//! Console lines in, reply lines out (`Harness::line`): the line's bytes go into `UsbState::buffer` (the bytes
-//! `pass_usb_poll` reads on the unit), `console_dispatch` runs them, the reply = the bytes the pass queued on the CDC queue
-//! (`pass_usb_resume` sends them on the unit). A line of a domain whose handler reaches a driver without host double
+//! USB classes on the USBD register model with a PC attached (usb.rs `host`); the GPIO
+//! ports, the RCU, the keypad, the DMM link's USART and DMA0 on register blocks in RAM (drivers `host`).
+//! The harness keeps no pass order of its own: a harness pass = one `main_pass` at the next fw time step.
+//! Console lines in, reply lines out (`Harness::line`): the PC sends the line's packets to the CDC port and
+//! reads its IN endpoint after every pass. A line of a domain whose handler reaches a driver without host double
 //! panics before it runs (no silent skip). Routed: KEY, GEN / GEN OFF, GEN?, GENUI?, NOTE?, console `SCPI <message>`.
 //! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script (`--host`).
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
+use crate::usbd_model::Handshake;
 use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
-    spi1_flash, uptime,
+    spi1_flash, uptime, usb,
 };
 use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
+use usb_device::device::UsbDeviceState;
 
 /// fw time of one harness pass (the unit's loop runs a pass in a few ms; a reply comes after many).
 pub(crate) const PASS_MS: u32 = 10;
@@ -186,12 +186,22 @@ pub(crate) struct Harness {
     /// the routing check's own line editor (`routed`): parses each line once more, never runs it
     check: console::Console,
     pub(crate) ms: u32,
+    /// what the PC has read from the CDC port since the last `line`
+    heard: Vec<u8>,
 }
+
+/// The CDC port's bulk endpoint, IN and OUT (allocation order of pass/boot.rs `init_usb`).
+const CDC_ENDPOINT: usize = 4;
+/// Its packet size in bytes.
+const CDC_PACKET: usize = 64;
+/// Passes the PC's control transfer may take.
+const CONTROL_PASSES_MAX: u32 = 10;
 
 impl Harness {
     /// main.rs `boot` on the drive `image` (one harness per test thread: the flash and the clock doubles are per thread).
     pub(crate) fn boot(image: Vec<u8>) -> Harness {
         let mut h = Harness::boot_bare(image);
+        h.attach();
         h.passes(PASSES_PER_LINE);
         h
     }
@@ -200,10 +210,26 @@ impl Harness {
     pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
         spi_flash::host::load(image);
         clock::host::set_ms(0);
+        usb::host::power_up();
         let hw = leak(host_hw(clock::host::clock()));
         let (slots, bufs) = host_owners();
         let s = crate::boot(hw, slots, bufs, leak(Pending::default()));
-        Harness { s, check: console::Console::new(), ms: 0 }
+        Harness { s, check: console::Console::new(), ms: 0, heard: Vec::new() }
+    }
+
+    /// The PC resets the bus and configures the device (main.rs attaches the pull-up after `boot`).
+    fn attach(&mut self) {
+        usb::host::port_reset();
+        self.pass();
+        assert_eq!(usb::host::configure(), Handshake::Ack);
+        let mut left = CONTROL_PASSES_MAX;
+        while self.s.usb.device.state() != UsbDeviceState::Configured {
+            assert_ne!(left, 0, "harness: the device is not configured");
+            left -= 1;
+            self.pass();
+            let _ = usb::host::receive(0);
+        }
+        self.pass();
     }
 
     /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power` reads it).
@@ -211,6 +237,27 @@ impl Harness {
         self.ms += PASS_MS;
         clock::host::set_ms(self.ms);
         crate::main_pass(&mut self.s);
+        while let Handshake::Data(packet) = usb::host::receive(CDC_ENDPOINT) {
+            self.heard.extend(packet);
+        }
+    }
+
+    /// The PC types `text` and a line end into the CDC port; one pass per packet and per NAK.
+    fn type_line(&mut self, text: &str) {
+        self.routed(text);
+        if self.s.usb.device.state() != UsbDeviceState::Configured {
+            self.attach();
+        }
+        let bytes: Vec<u8> = text.bytes().chain(*b"\n").collect();
+        for packet in bytes.chunks(CDC_PACKET) {
+            let mut waited = 0;
+            while usb::host::send(CDC_ENDPOINT, packet) != Handshake::Ack {
+                waited += 1;
+                assert!(waited < FEED_PASSES_MAX, "harness: line {text:?} not taken");
+                self.pass();
+            }
+            self.pass();
+        }
     }
 
     /// `n` harness passes without a console line.
@@ -220,34 +267,21 @@ impl Harness {
         }
     }
 
-    /// One console line (as typed on the CDC console, no line end) -> its reply (the CDC bytes queued in the passes that
-    /// read it); then `PASSES_PER_LINE` - 1 passes.
+    /// One console line (as typed on the CDC port, no line end) -> its reply (what the PC reads until
+    /// `PASSES_PER_LINE` - 1 passes after the line has run and its reply has left the queue).
     pub(crate) fn line(&mut self, text: &str) -> String {
-        self.routed(text);
-        let bytes: Vec<u8> = text.bytes().chain(*b"\n").collect();
+        self.type_line(text);
         let mut waited = 0;
-        for chunk in bytes.chunks(self.s.usb.buffer.len()) {
-            let usb = &mut *self.s.usb;
-            usb.buffer[..chunk.len()].copy_from_slice(chunk);
-            (usb.cdc_pos, usb.cdc_len) = (0, chunk.len());
+        while self.s.usb.cdc_pos < self.s.usb.cdc_len || !self.s.usb.cdc_tx.pending().is_empty() {
+            waited += 1;
+            assert!(
+                waited < FEED_PASSES_MAX,
+                "harness: line {text:?} not read in {FEED_PASSES_MAX} passes"
+            );
             self.pass();
-            while self.s.usb.cdc_pos < self.s.usb.cdc_len {
-                waited += 1;
-                assert!(
-                    waited < FEED_PASSES_MAX,
-                    "harness: line {text:?} not read in {FEED_PASSES_MAX} passes"
-                );
-                self.pass();
-            }
         }
-        let reply = {
-            let p = self.s.usb.cdc_tx.pending();
-            let (s, n) = (String::from_utf8_lossy(p).into_owned(), p.len());
-            self.s.usb.cdc_tx.consumed(n);
-            s
-        };
         self.passes(PASSES_PER_LINE - 1);
-        reply
+        String::from_utf8_lossy(&core::mem::take(&mut self.heard)).into_owned()
     }
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
@@ -603,19 +637,14 @@ mod tests {
     /// Presses `text` (a key line) and runs single passes until `done` holds (at most `max`): the state in the middle of a
     /// job that the 20 passes of `line` would run to its end. True = `done` was reached.
     fn line_until(h: &mut Harness, text: &str, max: u32, done: impl Fn(&Harness) -> bool) -> bool {
-        h.routed(text);
-        let bytes: Vec<u8> = text.bytes().chain(*b"\n").collect();
-        let usb = &mut *h.s.usb;
-        usb.buffer[..bytes.len()].copy_from_slice(&bytes);
-        (usb.cdc_pos, usb.cdc_len) = (0, bytes.len());
-        for _ in 0..max {
-            h.pass();
+        h.type_line(text);
+        for _ in 1..max {
             if done(h) {
                 break;
             }
+            h.pass();
         }
-        let n = h.s.usb.cdc_tx.pending().len(); // the replies of the key line are not wanted
-        h.s.usb.cdc_tx.consumed(n);
+        h.heard.clear(); // the replies of the key line are not wanted
         done(h)
     }
 
@@ -893,8 +922,7 @@ mod tests {
     }
 
     /// A port reset that comes while a read-back compare holds the pass is answered inside the
-    /// command, not after it (usb_io.rs `pass_drive_step` + poll, screen.rs `HeldUsb::serve`). One
-    /// test: the USBD double is shared by the threads.
+    /// command, not after it (usb_io.rs `pass_drive_step` + poll, screen.rs `HeldUsb::serve`).
     #[test]
     fn fwhost_read_back_compares_answer_a_port_reset() {
         let mut h = Harness::boot(drive_with(&[]));
@@ -982,6 +1010,34 @@ mod tests {
         let read = ops.iter().position(|op| *op == ('r', regs::RECORD_FIFO.dma_source()));
         let shown = ops.iter().position(|op| *op == ('w', regs::CMD_SPAN_SWAP.addr()));
         assert!(read.is_some() && read < shown, "FIFO read {read:?}, trace shown {shown:?}");
+    }
+
+    /// One USBTMC query over the passes: the message out, the request for the reply, the reply in.
+    #[test]
+    fn fwhost_a_usbtmc_query_is_answered() {
+        /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).
+        const TMC_ENDPOINT: usize = 1;
+        const HEADER: usize = 12;
+        let mut h = Harness::boot(drive_with(&[]));
+        // USBTMC 1.0 table 1 to 4: MsgID, bTag, its inverse, 0, TransferSize, EOM
+        let mut query = Vec::from([1, 1, !1, 0, 6, 0, 0, 0, 1, 0, 0, 0]);
+        query.extend(b"*IDN?\n\0\0");
+        assert_eq!(usb::host::send(TMC_ENDPOINT, &query), Handshake::Ack);
+        h.pass();
+        let request = [2, 2, !2, 0, 0, 2, 0, 0, 0, 0, 0, 0];
+        assert_eq!(usb::host::send(TMC_ENDPOINT, &request), Handshake::Ack);
+        let mut reply = Vec::new();
+        for _ in 0..PASSES_PER_LINE {
+            h.pass();
+            if let Handshake::Data(packet) = usb::host::receive(TMC_ENDPOINT) {
+                reply.extend(packet);
+            }
+        }
+        let console = h.line("SCPI *IDN?");
+        assert_eq!(reply[..4], [2, 2, !2, 0]);
+        let length = u32::from_le_bytes([reply[4], reply[5], reply[6], reply[7]]) as usize;
+        let text = core::str::from_utf8(&reply[HEADER..HEADER + length]).unwrap();
+        assert!(!text.trim().is_empty() && text.trim() == console.trim(), "{text:?} {console:?}");
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
