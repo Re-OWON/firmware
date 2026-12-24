@@ -343,13 +343,16 @@ struct EyeScene {
     ofs_b: Option<u16>,
     /// Lane b reads all negative (below the flip) instead of all zero while `unsettled` covers the record.
     unsettled_negative: bool,
+    /// From this record on lane a glitches at every phase (a large input: no clean phase; the settle at FALLBACK
+    /// comes first).
+    all_bad_from: Option<u32>,
 }
 /// The eye model on the register file (fields through `Deref`: `e.records`, `e.zone_a`).
 type Eye = RegFile<EyeScene>;
 fn eye(unsettled_from: u32, unsettled_to: u32) -> Eye {
     RegFile::with(EyeScene { target: 0, phase: 0, records: 0, pops: 0, unsettled: unsettled_from..unsettled_to, ready: true, zone_a: true, zone_b: 30..=34,
               ready_after: 0, ready_polls: 0, b_flips: None,
-              b_by_dac: None, ofs_b: None, unsettled_negative: false })
+              b_by_dac: None, ofs_b: None, unsettled_negative: false, all_bad_from: None })
 }
 impl Behaviour for EyeScene {
     fn write(&mut self, reg: u8, value: u16, _: &Written) {
@@ -384,7 +387,8 @@ impl Behaviour for EyeScene {
                     _ => self.b_flips.map(|f| f(self.records)),
                 };
                 let a = flip(k % 2 == 1);
-                let a = if self.zone_a && (p >= 60 || p <= 1) && a != 0 { 0x88 } else { a };
+                let all_bad = self.all_bad_from.is_some_and(|from| self.records >= from);
+                let a = if (all_bad || self.zone_a && (p >= 60 || p <= 1)) && a != 0 { 0x88 } else { a };
                 let b = flip(b_words.map_or(k % 2 == 1, |w| (k as u32) < w));
                 let b = if self.unsettled.contains(&self.records) {
                     if self.unsettled_negative { 0xFE } else { 0x00 }
@@ -696,6 +700,19 @@ fn phase_calibrate_no_clean_and_all_clean() {
     e.zone_a = false;
     // CH2 zone only: run 35..29 (59 long, wraps) -> centre 35 + 29 = 64 -> 0
     assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(0));
+    // every phase bad after the settle: no clean phase, the scan is complete and not void
+    let mut e = eye(0, 0);
+    e.all_bad_from = Some(phase::SETTLED_RUN);
+    let mut t = phase::Trace::default();
+    assert_eq!(phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t), phase::Scan::NoClean);
+    assert_eq!((t.attempts, t.void_phase), (1, None));
+    assert_eq!(e.records, phase::SETTLED_RUN + 2 * phase::PERIOD as u32);
+    // no zone visible in either lane: every phase clean, the fallback phase
+    let mut e = eye(0, 0);
+    e.zone_a = false;
+    e.zone_b = 100..=100;
+    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(phase::FALLBACK));
+    assert_eq!(e.records, phase::SETTLED_RUN + 2 * phase::PERIOD as u32);
 }
 
 #[test]
