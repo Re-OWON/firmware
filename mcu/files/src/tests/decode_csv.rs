@@ -129,6 +129,29 @@ fn export_lists_every_frame_of_a_64k_record() {
     }
 }
 
+/// A record taken during the export is another list also when its entry count, sample rate and
+/// first sample are the same: the export ends "No data" without a file and mixes no line of it in.
+#[test]
+fn another_record_of_the_same_shape_ends_the_export() {
+    let (rec, _) = uart_64k();
+    let next = Key { gen: 6, ..key() };
+    let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&j, options(), Some(&Setup::default()), 0).is_none());
+    let mut ms = 0;
+    let o = loop {
+        ms += 1;
+        assert!(ms < 4000, "the export did not end");
+        if let Some(o) = io.poll(&mut d, &mut j, ms) {
+            break o;
+        }
+        // the shadow loop follows the shown record: another one from the 11th pass on
+        feed(&mut j, Some(if ms > 10 { next } else { key() }), &rec);
+    };
+    assert_eq!((o.note, o.name), (FileResult::NoData, NAME));
+    assert_eq!(file(&mut d, NAME), None);
+}
+
 /// An export with the job on another page than 0 (the table's cursor page) waits for the pages it needs; no list or no
 /// entries, a running export and an unstarted acquisition are refused at once.
 #[test]

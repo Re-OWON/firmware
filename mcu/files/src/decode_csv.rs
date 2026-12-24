@@ -17,8 +17,9 @@
 //! formatted with page c - 1 and kept (`carry`, one line) for the next cluster.
 //!
 //! One step per main-loop pass (the FileSave skeleton: lend, replace, one cluster a pass): before each `poll` the job's
-//! page for the cluster the skeleton writes next is asked and awaited (`DecodeCsvIo::poll`); a changed record (total /
-//! rate / first sample differ from the request's), no page for `PAGE_WAIT_MS`, or `crate::SAVE_DEADLINE_MS` ends
+//! page for the cluster the skeleton writes next is asked and awaited (`DecodeCsvIo::poll`); a changed record
+//! or other decode options (`DecodeJob::list_id` differs from the request's), no page for
+//! `PAGE_WAIT_MS`, or `crate::SAVE_DEADLINE_MS` ends
 //! the save early (file removed, note), as the CSV save. The list holds at most `PAGES` x MAX_ENTRIES entries; the rest
 //! of a longer record are counted, not exported.
 use crate::export::{Export, Layout, Line, LineMaker, MAX_ROW, Pad, step};
@@ -27,7 +28,7 @@ use core::fmt::Write;
 use fat::Sector;
 use fpgamap::decode_job::DecodeJob;
 use fpgamap::decode_list::{Entry, MAX_ENTRIES};
-use fpgamap::decode_menu::{self, DecodeOptions, Format};
+use fpgamap::decode_menu::{self, DecodeOptions, Format, PackedOptions};
 use fpgamap::decode_table::{self, PAGES};
 use fpgamap::start::Setup;
 
@@ -45,6 +46,8 @@ pub const MAX_LISTED: u16 = PAGES * MAX_ENTRIES as u16;
 /// What the rows are made from: copied from the record at the request, checked against every page.
 #[derive(Clone, Copy)]
 struct Head {
+    /// The list's record and decode options (None: no request yet).
+    id: Option<(u32, PackedOptions)>,
     /// Entries exported (the list's total, at most `MAX_LISTED`) and the total the job counted.
     listed: u16,
     total: u16,
@@ -151,6 +154,7 @@ impl Source for Text<'_> {
 impl DecodeCsvIo {
     pub const fn new() -> Self {
         let head = Head {
+            id: None,
             listed: 0,
             total: 0,
             rate_milli_sps: 0,
@@ -177,6 +181,7 @@ impl DecodeCsvIo {
             match job.page().filter(|p| p.total > 0) {
                 Some(p) => {
                     self.head.request = Head {
+                        id: job.list_id(),
                         listed: p.total.min(MAX_LISTED),
                         total: p.total,
                         rate_milli_sps: p.rate_milli_sps,
@@ -245,11 +250,11 @@ impl DecodeCsvIo {
         }
         match job.page() {
             Some(p) if p.first as usize == c as usize * MAX_ENTRIES => {
-                let (a, b) = (
-                    (p.total, p.rate_milli_sps, p.offset),
-                    (head.total, head.rate_milli_sps, head.offset),
-                );
-                if a == b { Page::Ready } else { Page::Changed }
+                if job.list_id() == head.id {
+                    Page::Ready
+                } else {
+                    Page::Changed
+                }
             }
             _ => Page::Wait,
         }
