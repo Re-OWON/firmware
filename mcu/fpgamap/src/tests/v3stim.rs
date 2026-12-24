@@ -773,7 +773,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // clocks (the first about one period after the gen_mode write); sampled from 2 us after it for
     // 20.8 us = 3 complete bursts
     let mut m_auto = crate::gen_settings::GenMod::new();
-    (m_auto.mode, m_auto.count) = (crate::gen_settings::ModMode::Burst, 3);
+    m_auto.set_mode(crate::gen_settings::ModMode::Burst);
+    m_auto.set_count(3, g.f_uhz);
     m_auto.set_burst_period_us(5, g.f_uhz);
     assert_eq!(crate::gen::burst_min_clocks(3, g.f_uhz), 385);
     let mut gb = upload();

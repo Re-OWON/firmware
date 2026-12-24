@@ -41,6 +41,7 @@ fn gen_console(s: &mut ui::gen_screen::GenSettings, g: &mut ui::gen_screen::GenU
 
 /// The console `GENUI?` reply (console reply/keys.rs gen_ui) as the state it printed.
 fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
+    use ui::gen_screen::GenNote;
     let bad = |what: &str| format!("GENUI reply {reply:?}: {what}");
     let r = reply.trim_end().strip_prefix("GENUI ").ok_or_else(|| bad("no GENUI word"))?;
     let (head, note) = r.split_once(" nt ").ok_or_else(|| bad("no nt"))?;
@@ -66,7 +67,8 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
     for (m, t) in mdig.iter_mut().zip(ms) {
         *m = u8::from_str_radix(t, 16).map_err(|_| bad("md"))?;
     }
-    let note = if note == "-" { "" } else { crate::leak(note) };
+    let text = if note == "-" { "" } else { note };
+    let note = GenNote::ALL.into_iter().find(|n| n.text() == text).ok_or_else(|| bad("nt"))?;
     Ok(ui::gen_screen::GenUiState {
         sel: num(sel, "sel")?,
         alt: num(alt, "alt")?,
@@ -124,13 +126,14 @@ fn note_of_reply(reply: &str) -> Result<Option<ui::note::Note>, String> {
 /// the unit holds it (the reply is what it holds; re-clamping against the carrier here would redraw
 /// a value the unit does not show).
 fn apply_genmod(s: &mut ui::gen_screen::GenSettings, cmd: console::GenModCmd) {
-    let f = s.f_uhz();
-    cmd.apply(&mut s.modulation, f);
+    let mut m = *s.modulation();
+    cmd.apply(&mut m, s.f_uhz());
     if let console::GenModCmd::Burst { period_us: Some(us), .. } = cmd {
         // the lower limit at the highest carrier (MAX_UHZ) is at or below the unit's own one, so
         // the held value passes unchanged
-        s.modulation.set_burst_period_us(i64::from(us), fpgamap::gen::MAX_UHZ);
+        m.set_burst_period_us(i64::from(us), fpgamap::gen::MAX_UHZ);
     }
+    s.set_modulation(m);
 }
 
 /// GEN screen check helper: the GEN screen after `keys` (Key names as on the console; `GEN=<args>`
@@ -212,7 +215,7 @@ mod tests {
                 m.set_rate_dhz(40);
             }),
             (ModMode::Burst, |m| {
-                m.count = 7;
+                m.set_count(7, 1_000_000_000);
                 m.set_manual(false);
                 m.set_burst_period_us(123_456, 1_000_000_000);
             }),
@@ -220,26 +223,26 @@ mod tests {
         ] {
             let mut m = GenMod::new();
             set(&mut m);
-            m.mode = mode;
+            m.set_mode(mode);
             let text = reply(&m);
             let mut s = ui::gen_screen::GenSettings::new();
             apply_genmod(&mut s, genmod_of_reply(&text).unwrap_or_else(|e| panic!("{e}")));
-            let (a, b) = (s.modulation, m);
-            assert_eq!((a.mode, a.log(), a.manual()), (b.mode, b.log(), b.manual()), "{text}");
-            let shown = |g: &GenMod| match g.mode {
+            let (a, b) = (*s.modulation(), m);
+            assert_eq!((a.mode(), a.log(), a.manual()), (b.mode(), b.log(), b.manual()), "{text}");
+            let shown = |g: &GenMod| match g.mode() {
                 ModMode::Off => [0; 3],
-                ModMode::Sweep => [g.f2_hz, g.sweep_time_ms(), 0],
-                ModMode::Am => [u32::from(g.depth), u32::from(g.rate_dhz()), 0],
-                ModMode::Fm => [g.f2_hz, u32::from(g.rate_dhz()), 0],
+                ModMode::Sweep => [g.f2_hz(), g.sweep_time_ms(), 0],
+                ModMode::Am => [u32::from(g.depth()), u32::from(g.rate_dhz()), 0],
+                ModMode::Fm => [g.f2_hz(), u32::from(g.rate_dhz()), 0],
                 ModMode::Burst => {
-                    [u32::from(g.count), if g.manual() { 0 } else { g.burst_period_us() }, 0]
+                    [u32::from(g.count()), if g.manual() { 0 } else { g.burst_period_us() }, 0]
                 }
             };
             assert_eq!(shown(&a), shown(&b), "{text}");
             // the page: with the read-back = the page of the modulation itself; without = the
             // power-up Off page
             let gu = ui::gen_screen::GenUi::new();
-            s0.modulation = m;
+            s0.set_modulation(m);
             let own = render(|f| ui::gen_screen::draw(f, &ui::gen_screen::view(&s0, &gu)));
             let read = render(|f| ui::gen_screen::draw(f, &ui::gen_screen::view(&s, &gu)));
             assert!(
@@ -336,7 +339,7 @@ mod tests {
         st.scroll = 1;
         st.digit[0] = -7;
         st.mdig = [0xab, 0, 0x10, 0xff];
-        st.note = "No gen cal";
+        st.note = ui::gen_screen::GenNote::NoCal;
         assert_eq!(genui_of_reply(&reply(&st)).unwrap(), st);
         assert!(genui_of_reply("GENUI sel 3").is_err());
         assert!(genui_of_reply("FOCUS CH1").is_err());

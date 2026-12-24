@@ -98,10 +98,6 @@ pub enum Command<'a> {
     /// Console `GEN`: the setting goes through the GEN screen's state (limits = the generator calibration's), so the
     /// screen shows what was last set by any path; the fw writes what the screen holds (`App::gen_settings`).
     GenTake(Option<Gen>),
-    /// Console `GEN` (the whole command): `GenTake`, then the generator write with what the screen holds (a `Bits` pattern
-    /// keeps its shape: the screen has no kind for it), a refused write = `GenRefused`. A file load that runs refuses the
-    /// edit (`SETTINGS_CONFLICT`, nothing written). The registers written / the refusal: `App::gen_console_result`.
-    GenConsole(Option<Gen>),
     /// The file selection found no file or its load failed (the fw pass): the Type (and shape kind) goes back to
     /// the one before the selection (`type_fallback`; built-in 0 when there is none); the fw re-renders the settings. The
     /// next Type key steps from the failed slot (`GenUi::type_failed`): F2 Next walks past a missing ARB<n>.CSV. Only a
@@ -158,10 +154,8 @@ pub struct App {
     pub(crate) gen: GenSettings,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,
-    /// The last `Command::GenConsole` write: the registers (None = off) or the reason id of the refusal.
-    pub(crate) gen_console: Result<Option<fpgamap::gen::GenRegs>, GenError>,
     /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either (`type_fallback`).
-    pub(crate) arb_prev: u8,
+    pub(crate) arb_prev: fpgamap::gen_settings::TypePair,
     /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
     /// file selection steer the next Type key (`GenUi::type_failed`).
     pub(crate) arb_by_key: bool,
@@ -204,7 +198,6 @@ impl App {
             stop_note: false,
             gen: GenSettings::new(),
             gen_ui: GenUi::new(),
-            gen_console: Ok(None),
             arb_prev: GenSettings::new().type_pair(),
             arb_by_key: false,
             selfcal: crate::selfcal::SelfCalState::Idle,
@@ -460,7 +453,6 @@ impl App {
             Command::Gen(next) => self.gen_change(ports, next).map(|()| true),
             Command::GenKey(key) => Ok(self.gen_screen_key(ports, key)),
             Command::GenTake(next) => self.gen_take(ports, next).map(|()| true),
-            Command::GenConsole(next) => self.gen_console_write(ports, next).map(|()| true),
             Command::GenArbRevert => {
                 self.gen_type_revert();
                 Ok(true)

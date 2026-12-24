@@ -10,7 +10,7 @@ use crate::command::App;
 use crate::controls;
 use fpgamap::acq::{TIMEBASES, tb_ns};
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use fpgamap::gen_settings::{Field, GenSettings};
+use fpgamap::gen_settings::{Field, GenSettings, ModField};
 use fpgamap::start::Setup;
 use fpgamap::user;
 use scpi::test_support::Sink;
@@ -442,26 +442,26 @@ fn generator_setters() -> Vec<Setter> {
             g.set(Field::Duty, pm);
         }),
         gen_setter!(":FUNCtion:SWEep:STOP", HZ, 0, 9e18, 30_000_000, |g, hz| {
-            g.modulation.set_f2_hz(hz);
+            g.set_mod(ModField::Stop, hz);
         }),
         gen_setter!(":FUNCtion:SWEep:TIME", SECOND, 3, 9e18, 1_000_000, |g, ms| {
-            g.modulation.set_sweep_time_ms(ms);
+            g.set_mod(ModField::Time, ms);
         }),
-        gen_setter!(":FUNCtion:AM:DEPTh", None, 1, 9e18, 2_000, |g, pm| g.modulation.set_depth(pm)),
+        gen_setter!(":FUNCtion:AM:DEPTh", None, 1, 9e18, 2_000, |g, pm| g
+            .set_mod(ModField::Depth, pm)),
         gen_setter!(":FUNCtion:AM:FREQuency", HZ, 1, 9e18, 1_000_000, |g, dhz| {
-            g.modulation.set_rate_dhz(dhz);
+            g.set_mod(ModField::Rate, dhz);
         }),
         gen_setter!(":FUNCtion:FM:DEViation", HZ, 0, 9e18, 30_000_000, |g, hz| {
-            g.modulation.set_f2_hz(hz);
+            g.set_mod(ModField::Stop, hz);
         }),
         gen_setter!(":FUNCtion:FM:FREQuency", HZ, 1, 9e18, 1_000_000, |g, dhz| {
-            g.modulation.set_rate_dhz(dhz);
+            g.set_mod(ModField::Rate, dhz);
         }),
         gen_setter!(":FUNCtion:BURSt:PERiod", SECOND, 6, 9e18, 1_000_000_000, |g, us| {
-            g.modulation.set_manual(us <= 0);
+            g.set_mod_manual(us <= 0);
             if us > 0 {
-                let f = g.f_uhz();
-                g.modulation.set_burst_period_us(us, f);
+                g.set_mod(ModField::Period, us);
             }
         }),
         Setter {
@@ -481,8 +481,7 @@ fn generator_setters() -> Vec<Setter> {
         Setter {
             old: |v, _| old_integer(v),
             ..gen_setter!(":FUNCtion:BURSt:NCYCles", None, 0, 9e18, 3_000_000_000, |g, n| {
-                let f = g.f_uhz();
-                g.modulation.set_count(n, f);
+                g.set_mod(ModField::Cycles, n);
             })
         },
         // `Params::boolean`: on = rounds to other than 0

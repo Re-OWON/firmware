@@ -575,7 +575,7 @@ impl App {
             Err(GainAnswer::GenOff)
         } else if g.kind != Kind::Sine {
             Err(GainAnswer::GenNotSine)
-        } else if g.modulation.mode != fpgamap::gen_settings::ModMode::Off {
+        } else if g.modulation().mode() != fpgamap::gen_settings::ModMode::Off {
             Err(GainAnswer::GenModulated)
         } else if g.f_uhz() != TONE_UHZ {
             Err(GainAnswer::GenFreq)
