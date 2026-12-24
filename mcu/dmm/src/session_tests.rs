@@ -338,6 +338,17 @@ fn stats_reset_key_and_quantity_change_restart() {
     assert_eq!(d.stats.n, 1);
 }
 
+/// DC V and AC V share the input, the unit and the frame code: the function alone restarts the statistics.
+#[test]
+fn stats_restart_on_a_function_change_at_the_same_input() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&dcv(1000, false));
+    d.frame(&dcv(3000, false));
+    d.frame(&pl(3, 2, 500, 0x10, 0x02, 0x20, 0));
+    assert_eq!((d.stats.n, d.stats.values()), (1, Some((5000, 5000, 5000))));
+}
+
 #[test]
 fn stats_skip_overload_and_nonmeasuring_and_scale_exp() {
     let mut d = running();

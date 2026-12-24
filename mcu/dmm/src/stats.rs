@@ -3,7 +3,7 @@
 //! REL). The values are kept as signed counts at 4 decimals (`KEY_EXP`), one i32 per extreme and an i64 sum, so the
 //! struct stays small (`Session` is Copy and the SCPI message copies it).
 
-use crate::{Input, Reading, Unit, Variant};
+use crate::{Func, Input, Reading, Unit, Variant};
 
 /// Decimals of the stored keys: the frame's `exp` is 1..=4, so every count scales up by a power of ten.
 pub const KEY_EXP: u8 = 4;
@@ -12,7 +12,7 @@ pub const KEY_EXP: u8 = 4;
 /// A range step inside one unit does not (the key scale takes care), nor does the automatic range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Sig {
-    code: u8,
+    func: Option<Func>,
     input: Option<Input>,
     unit: Unit,
     rel: bool,
@@ -56,7 +56,7 @@ impl Stats {
         if !self.on || !r.measuring() || r.overload(v) {
             return;
         }
-        let sig = Some(Sig { code: r.code, input: r.input, unit: r.unit, rel: r.rel });
+        let sig = Some(Sig { func: r.func, input: r.input, unit: r.unit, rel: r.rel });
         if self.sig != sig {
             self.reset();
             self.sig = sig;
