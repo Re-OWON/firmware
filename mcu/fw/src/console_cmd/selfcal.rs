@@ -101,7 +101,7 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
         (None, Some(l)) => {
             let p = pos(&l.model);
             let c = l.model.current();
-            let (rg, pt) = (p.range as usize % 16, fpgamap::selfcal::point_cell(p.point));
+            let (rg, pt) = (p.range as usize, fpgamap::selfcal::point_cell(p.point));
             let m = l.m.map(|m| {
                 m.map(|m| EndMeas {
                     mean_milli_code: m.mean_milli_code,
@@ -160,12 +160,26 @@ fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
         SweepAnswer::Event(SweepEvent::Failed(i, f)) => {
             out.say(console::reply::selfcal::sweep(ch, range, Some(Err((i, f)))));
         }
-        SweepAnswer::Busy => {
-            out.say(reply_lit(lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running")));
-        }
-        SweepAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no cal"))),
-        SweepAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no acq"))),
+        SweepAnswer::Busy => half_refusal(out, HalfRefusal::Busy),
+        SweepAnswer::NoCal => half_refusal(out, HalfRefusal::NoCal),
+        SweepAnswer::NoAcq => half_refusal(out, HalfRefusal::NoAcq),
     }
+}
+
+/// Why `SCAL HALF?` (sweep or probe) answers `ERR` instead of a run.
+enum HalfRefusal {
+    Busy,
+    NoCal,
+    NoAcq,
+}
+
+/// The one place of the `ERR SCAL HALF?: ..` texts, shared by the sweep and the probe.
+fn half_refusal(out: &mut Line, why: HalfRefusal) {
+    out.say(reply_lit(match why {
+        HalfRefusal::Busy => lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running"),
+        HalfRefusal::NoCal => lit!(b"ERR SCAL HALF?: no cal"),
+        HalfRefusal::NoAcq => lit!(b"ERR SCAL HALF?: no acq"),
+    }));
 }
 
 /// `SCAL GAIN`: the half-gain run and its stored result.
@@ -259,11 +273,9 @@ fn half_probe_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
     match answer {
         HalfAnswer::Run => out.say(console::reply::selfcal::half(ch, range, None)),
         HalfAnswer::Done(h) => out.say(console::reply::selfcal::half(ch, range, Some(h.out))),
-        HalfAnswer::Busy => {
-            out.say(reply_lit(lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running")))
-        }
-        HalfAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no cal"))),
-        HalfAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no acq"))),
+        HalfAnswer::Busy => half_refusal(out, HalfRefusal::Busy),
+        HalfAnswer::NoCal => half_refusal(out, HalfRefusal::NoCal),
+        HalfAnswer::NoAcq => half_refusal(out, HalfRefusal::NoAcq),
     }
 }
 
@@ -423,9 +435,10 @@ pub(crate) fn selfcal_set_cell(
         return out.say(set(SetOutcome::NoCal));
     };
     let in_force = ac.correction();
-    let was = in_force.cell(cell.ch as usize % 2, cell.range as usize % 16, cell.end);
     match fpgamap::selfcal::with_cell(&master, &in_force, cell, code) {
         Ok(c) => {
+            // with_cell took the cell (ch 0..=1, range in RANGE_MIN..=RANGE_MAX): no mask
+            let was = in_force.cell(cell.ch as usize, cell.range as usize, cell.end);
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
                 let (app, mut ports) = acq.app_view(&mut *fpga);

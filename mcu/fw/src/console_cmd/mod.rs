@@ -33,6 +33,8 @@ mod file_lines_tests;
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
 pub(crate) mod flash;
+#[cfg(feature = "debug-cmds")]
+mod held;
 #[cfg(test)]
 pub(crate) mod host_harness;
 #[cfg(feature = "debug-cmds")]
@@ -61,6 +63,8 @@ mod screen;
 mod selfcal;
 #[cfg(test)]
 mod settings_note_tests;
+#[cfg(feature = "debug-cmds")]
+mod setup_query;
 #[cfg(feature = "debug-cmds")]
 mod shadow;
 use {device::console_device, flash::console_flash, probe::console_probe};
