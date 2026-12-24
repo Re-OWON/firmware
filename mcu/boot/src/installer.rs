@@ -12,6 +12,21 @@ mod payload {
     include!(concat!(env!("OUT_DIR"), "/payload.rs"));
 }
 
+/// Why a file access failed at the drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DriveError {
+    /// No flash passed its ID check.
+    Absent,
+    Flash(FlashError),
+}
+
+impl From<FlashError> for DriveError {
+    #[inline]
+    fn from(error: FlashError) -> Self {
+        Self::Flash(error)
+    }
+}
+
 struct Drive<'a> {
     flash: Option<&'a SpiFlash>,
     port: &'a PortA,
@@ -19,19 +34,18 @@ struct Drive<'a> {
 }
 
 impl fat::Disk for Drive<'_> {
-    type Error = FlashError;
-    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), FlashError> {
+    type Error = DriveError;
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), DriveError> {
         self.clock.kick();
-        self.flash.ok_or(FlashError::NoDrive)?.read(self.port, address, buf)
+        Ok(self.flash.ok_or(DriveError::Absent)?.read(self.port, address, buf)?)
     }
-    fn write_sector(&mut self, address: u32, data: &fat::Sector) -> Result<(), FlashError> {
+    fn write_sector(&mut self, address: u32, data: &fat::Sector) -> Result<(), DriveError> {
         let clock = self.clock;
-        self.flash
-            .ok_or(FlashError::NoDrive)?
-            .write_sector(self.port, address, data, &mut || clock.kick())
+        let flash = self.flash.ok_or(DriveError::Absent)?;
+        Ok(flash.write_sector(self.port, address, data, &mut || clock.kick())?)
     }
-    fn program(&mut self, address: u32, data: &[u8]) -> Result<bool, FlashError> {
-        let (flash, clock) = (self.flash.ok_or(FlashError::NoDrive)?, self.clock);
+    fn program(&mut self, address: u32, data: &[u8]) -> Result<bool, DriveError> {
+        let (flash, clock) = (self.flash.ok_or(DriveError::Absent)?, self.clock);
         if !data.is_empty() {
             flash.program(self.port, address, data, &mut || clock.kick())?;
         }

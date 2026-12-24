@@ -12,6 +12,21 @@ use files::Lend as _;
 /// Why `lend` did not run the closure (files::NotLent).
 pub use files::NotLent;
 
+/// Why a file access failed at the drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriveError {
+    /// No flash passed its ID check at start.
+    Absent,
+    Flash(FlashError),
+}
+
+impl From<FlashError> for DriveError {
+    #[inline]
+    fn from(error: FlashError) -> Self {
+        Self::Flash(error)
+    }
+}
+
 pub struct Drive<'a, 'b> {
     flash: Option<&'a SpiFlash>,
     port: &'a PortA,
@@ -152,21 +167,21 @@ impl files::Lend for Drive<'_, '_> {
 }
 
 impl fat::Disk for Drive<'_, '_> {
-    type Error = FlashError;
-    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), FlashError> {
-        let f = self.flash.ok_or(FlashError::NoDrive)?;
+    type Error = DriveError;
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), DriveError> {
+        let f = self.flash.ok_or(DriveError::Absent)?;
         // Every fat walk is bounded; a long legal one (65536-entry directory) must not trip the watchdog.
         (self.kick)();
-        f.read(self.port, addr, buf)
+        Ok(f.read(self.port, addr, buf)?)
     }
-    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), FlashError> {
-        let f = self.flash.ok_or(FlashError::NoDrive)?;
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), DriveError> {
+        let f = self.flash.ok_or(DriveError::Absent)?;
         self.note_write(addr);
         // update_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
-        f.update_sector(self.port, addr, data, self.kick)
+        Ok(f.update_sector(self.port, addr, data, self.kick)?)
     }
-    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, FlashError> {
-        let f = self.flash.ok_or(FlashError::NoDrive)?;
+    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, DriveError> {
+        let f = self.flash.ok_or(DriveError::Absent)?;
         if !data.is_empty() {
             self.note_write(addr);
             f.program(self.port, addr, data, self.kick)?;

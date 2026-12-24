@@ -4,7 +4,7 @@ use crate::pass::battery::BatterySource;
 use crate::pass::image::reload_image;
 use crate::pass::shadow::scan_gate_now;
 use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, UsbState, Work};
-use crate::{Hw, acquire, gpio, msc, spi_flash, spi1_flash};
+use crate::{Hw, acquire, gpio, msc, nor, spi_flash, spi1_flash};
 use console::{FlashCmd, Line};
 
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase / write, RELOAD.
@@ -159,10 +159,10 @@ pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), spi1_fl
         Err(spi1_flash::Spi1Error::NoChip(id)) => {
             out.say(spi1_result(cmd, Spi1Result::Failed("NoChip", Some(id))));
         }
-        Err(spi1_flash::Spi1Error::WriteEnable) => {
+        Err(spi1_flash::Spi1Error::Nor(nor::NorError::WriteEnable)) => {
             out.say(spi1_result(cmd, Spi1Result::Failed("WriteEnable", None)));
         }
-        Err(spi1_flash::Spi1Error::Timeout) => {
+        Err(spi1_flash::Spi1Error::Nor(nor::NorError::Timeout)) => {
             out.say(spi1_result(cmd, Spi1Result::Failed("Timeout", None)));
         }
     }

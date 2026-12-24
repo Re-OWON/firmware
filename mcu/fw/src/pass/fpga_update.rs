@@ -65,7 +65,7 @@ impl Board<'_> {
 fn result(done: Result<(), Spi1Error>) -> Result<(), WriteError> {
     done.map_err(|e| match e {
         Spi1Error::Refused | Spi1Error::NoChip(_) | Spi1Error::BusBusy(_) => WriteError::NotStarted,
-        Spi1Error::WriteEnable | Spi1Error::Timeout => WriteError::Failed,
+        Spi1Error::Nor(_) => WriteError::Failed,
     })
 }
 
