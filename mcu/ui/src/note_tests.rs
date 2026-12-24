@@ -120,7 +120,7 @@ fn tone_ink(tone: Tone) -> Code {
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 44] = [
+    let table: [(&str, Put, Tone, Option<u32>); 45] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -128,6 +128,12 @@ fn tone_table_every_put_site() {
             "Drive not usable",
             |n| assert!(n.file_result(0, FileResult::NotUsable, "WAVE3.CSV")),
             Tone::Error,
+            Some(ERROR_MS),
+        ),
+        (
+            "Saved DECODE.CSV, list cut",
+            |n| assert!(n.file_result(0, FileResult::ListCut, "DECODE.CSV")),
+            Tone::Hint,
             Some(ERROR_MS),
         ),
         (
@@ -431,6 +437,7 @@ fn file_result_words() {
         (FileResult::BadFile, "Bad file"),
         (FileResult::NoData, "No data"),
         (FileResult::NoList, "No list"),
+        (FileResult::ListCut, "List cut"),
         (FileResult::ChannelOff, "CH off"),
         (FileResult::LogFull, "Log full"),
         (FileResult::LogStopped, "Log stopped"),

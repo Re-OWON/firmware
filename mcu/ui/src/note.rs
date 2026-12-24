@@ -225,17 +225,19 @@ impl Note {
 
     // ---- File save ----
 
-    /// The end of a file action on `name`: a file that was not saved is an `Error`, nothing to load a `Hint`. False = the
+    /// The end of a file action on `name`: a file that was not saved is an
+    /// `Error`, nothing to load and a cut list a `Hint`. False = the
     /// result has no note text: the caller keeps its `word` in the item box.
     #[inline(never)]
     pub fn file_result(&mut self, now_ms: u32, result: FileResult, name: &str) -> bool {
         let tone = match result {
             FileResult::Saved => Tone::Info,
-            FileResult::NoFile => Tone::Hint,
+            FileResult::NoFile | FileResult::ListCut => Tone::Hint,
             _ => Tone::Error,
         };
         let (before, name, after) = match result {
             FileResult::Saved => ("Saved ", name, ""),
+            FileResult::ListCut => ("Saved ", name, ", list cut"),
             FileResult::Exists => ("", name, " exists"),
             FileResult::BadFile => ("", name, ": bad file"),
             FileResult::Busy => ("Busy - retry", "", ""),
