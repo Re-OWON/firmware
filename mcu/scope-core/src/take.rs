@@ -432,17 +432,17 @@ pub const fn part_window(start: u32, len: u32) -> Window {
 #[derive(Clone, Copy, Debug)]
 pub struct Plan {
     cfg: Config,
-    /// Index into the flattened sequence (see `step_at`).
-    pos: u32,
+    /// The step `current` answers.
+    cursor: Cursor,
     claimed: bool,
     aborted: bool,
     /// The written samples [lo, hi) of a partly written record, from the first READY: a roll record's last
     /// `Acq::roll_filled` (`set_roll_take_len`) or a cut deep record's written part (`set_cut`); None = a
     /// complete record (or the registers not read yet). lo <= hi <= depth.
     valid: Option<(u32, u32)>,
-    /// The take list (`takes`) of `cfg` and `valid`, its only inputs: built in `new` and
-    /// rebuilt by `set_valid` (the one writer of `valid`; `cfg` is fixed from `new`), so it is never stale. `step_at`
-    /// reads it; the first `list_len` entries are used.
+    /// The take list (`takes`) of `cfg` and `valid`, its only inputs: built in `new` and rebuilt by
+    /// `set_valid` (the one writer of `valid`; `cfg` is fixed from `new`), so it is never stale. The
+    /// first `list_len` entries are used; `cursor` stands in one of them or behind the last.
     list: [(Purpose, Read); 8],
     list_len: u8,
     /// The PASS window the display take reads when it is not the display window's own (`set_display_read`), as
@@ -464,7 +464,7 @@ impl Plan {
         }
         let mut p = Plan {
             cfg,
-            pos: 0,
+            cursor: Cursor::END,
             claimed: false,
             aborted: false,
             valid: None,
@@ -477,11 +477,15 @@ impl Plan {
         Ok(p)
     }
 
-    /// Builds the cached take list (`list`) from `cfg` and `valid` (`new`, `set_valid`).
+    /// Builds the cached take list (`list`) from `cfg` and `valid` (`new`, `set_valid`) and works the
+    /// cursor's entry out again: the run is in entry 0 at most, the display, which every list has.
     fn cache_takes(&mut self) {
         let (list, n) = self.takes();
         self.list = list;
         self.list_len = n as u8;
+        let at = self.cursor.at;
+        self.enter(0);
+        self.cursor.at = at;
     }
 
     /// The cached take list (`list`).
@@ -489,16 +493,32 @@ impl Plan {
         &self.list[..self.list_len as usize]
     }
 
+    /// Puts the cursor on the first step of entry `entry` of the list (behind the last: the end).
+    fn enter(&mut self, entry: u8) {
+        let mut cursor = Cursor { entry, ..Cursor::END };
+        if let Some((&(purpose, read), later)) =
+            self.take_list().get(usize::from(entry)..).and_then(<[_]>::split_first)
+        {
+            cursor.per_lane = self.pops_per_lane(purpose);
+            cursor.lanes = self.lanes(purpose, read);
+            // the last FIFO read releases the record; a replay or a late compute may follow
+            cursor.releases = read.fifo() && !later.iter().any(|(_, read)| read.fifo());
+            let shape = self.read_shape(purpose, read, &cursor);
+            cursor.steps = self.entry_steps(purpose, read, &shape, cursor.releases) as u16;
+        }
+        self.cursor = cursor;
+    }
+
     /// The first step of the run: its CMD_TAKE with the display window (`Step::Done` without a channel).
     pub fn first_take(&self) -> Step {
-        self.step_at(0)
+        if self.list_len == 0 { Step::Done } else { self.take_step(Purpose::Display, 0, false) }
     }
 
     pub fn current(&self) -> Step {
         if self.aborted {
             return if self.claimed { Step::Release } else { Step::Done };
         }
-        self.step_at(self.pos)
+        self.step()
     }
 
     pub fn done(&mut self) {
@@ -509,7 +529,10 @@ impl Plan {
             _ => {}
         }
         if !self.aborted {
-            self.pos += 1;
+            self.cursor.at += 1;
+            if self.cursor.at == self.cursor.steps {
+                self.enter(self.cursor.entry + 1);
+            }
         }
     }
 
@@ -524,16 +547,19 @@ impl Plan {
     /// deadline there is a failure) and the sweep is Normal (a run-mode take answers only a record finished after the
     /// previous release, and Normal makes one only on a trigger event). Auto (auto-trigger records) and Single keep
     /// the failure.
-    /// That WaitReady is step 1: the run's first FIFO read (step_at: never the RAM replay) starts with the CMD_TAKE
+    /// That WaitReady is step 1: the run's first FIFO read (never a replay) starts with the CMD_TAKE
     /// (step 0, rewindow false), every later read re-windows (tests.rs normal_wait_without_trigger_is_waiting walks
-    /// the plans). A position test, not a step_at call: this sits in Shadow::poll (fast flash, R5).
+    /// the plans). A position test, not a `current` call: this sits in Shadow::poll (fast flash, R5).
     pub fn ready_timeout_waits(&self, sweep: crate::acq::Sweep) -> bool {
-        sweep == crate::acq::Sweep::Normal && !self.aborted && self.pos == 1
+        sweep == crate::acq::Sweep::Normal
+            && !self.aborted
+            && self.cursor.entry == 0
+            && self.cursor.at == 1
     }
 
     /// Roll record (review): a running roll record is valid only in its last `filled` samples (the ones before
     /// are stale data of an earlier fill), so measure and FFT read only those. Called once with the display take's
-    /// READY (`pos` 1: the plan's later steps are then built from the valid part); `take_len` = TAKE_LEN (0x5A, valid
+    /// READY (step 1: the plan's later steps are then built from the valid part); `take_len` = TAKE_LEN (0x5A, valid
     /// from take ready), `acq` the roll acquisition. Later calls and calls past the first take are ignored.
     pub fn set_roll_take_len(&mut self, acq: &Acq, take_len: u16) {
         let (lo, hi) = crate::start::Partial::Roll { take_len }.samples(acq);
@@ -541,7 +567,11 @@ impl Plan {
     }
 
     /// The display take reads `read` (`chan_math::display_read`: the Math LPF's read of the display window).
+    /// Before the first step only; a later call changes nothing.
     pub fn set_display_read(&mut self, read: Window) {
+        if (self.cursor.entry, self.cursor.at) != (0, 0) {
+            return;
+        }
         let lead = crate::window::take_window(&self.cfg.display).win_start - read.win_start;
         debug_assert!(
             read == self.cfg.display
@@ -576,7 +606,7 @@ impl Plan {
 
     /// The first call before the display take's READY ends sets the valid part (later calls are ignored).
     fn set_valid(&mut self, lo: u32, hi: u32) {
-        if self.valid.is_none() && self.pos <= 1 {
+        if self.valid.is_none() && self.cursor.entry == 0 && self.cursor.at <= 1 {
             self.valid = Some((lo, hi));
             self.cache_takes();
         }
@@ -868,10 +898,9 @@ impl Plan {
         self.fft().filter(|_| self.cfg.defer_compute).map(|f| f.size.reads() - 1)
     }
 
-    /// The pop geometry of one take-list entry, computed once per entry for `take_len` and `step_at`.
-    fn read_shape(&self, purpose: Purpose, read: Read) -> ReadShape {
-        let per_lane = self.pops_per_lane(purpose);
-        let lanes = self.lanes(purpose, read);
+    /// The pop geometry of the take-list entry the cursor `at` stands in.
+    fn read_shape(&self, purpose: Purpose, read: Read, at: &Cursor) -> ReadShape {
+        let Cursor { per_lane, lanes, .. } = *at;
         // A display read is one Pop (the display step draws the whole read in one call), except a Math PASS / ZIP read:
         // DISPLAY_CHUNK_POPS steps, the display step resumes it (the Math LPF read of a ZIP window: its span + lead, up to
         // u16::MAX). Two lanes share a step of the other reads: half the points each, so a step costs the same time.
@@ -892,8 +921,7 @@ impl Plan {
 
     /// Steps of one read: Take (CMD_TAKE / CMD_REWINDOW), WaitReady, Pops (all lanes together), [FFT
     /// compute steps unless the deferred read (`deferred_read`)], [Release: the last FIFO read only].
-    fn take_len(&self, purpose: Purpose, read: Read, last: bool) -> u32 {
-        let shape = self.read_shape(purpose, read);
+    fn entry_steps(&self, purpose: Purpose, read: Read, shape: &ReadShape, releases: bool) -> u32 {
         let number = match read {
             Read::First => 0,
             Read::Second => 1,
@@ -907,62 +935,76 @@ impl Plan {
         } else {
             0
         };
-        2 + shape.chunks + compute + u32::from(last)
+        2 + shape.chunks + compute + u32::from(releases)
     }
 
-    fn step_at(&self, pos: u32) -> Step {
-        self.step_in(self.take_list(), pos)
-    }
-
-    /// `step_at` over the take list `takes` (= `takes()`, the cached `take_list`).
-    fn step_in(&self, takes: &[(Purpose, Read)], pos: u32) -> Step {
-        let mut p = pos;
-        // FIFO reads (not the RAM replay, not the late compute): the first (the display, `takes`) takes the record, the
-        // others re-window it, the last releases it; the one replay entry is never first and may stand before a FIFO
-        // read (measure read 1 of the other lane, the FFT reads) or after the last one (then before the late compute)
-        let last = takes.iter().rposition(|&(_, read)| read.fifo()).unwrap_or(usize::MAX);
-        for (i, &(purpose, read)) in takes.iter().enumerate() {
-            let len = self.take_len(purpose, read, i == last);
-            if p >= len {
-                p -= len;
-                continue;
+    /// The step at the cursor. The first FIFO read (the display) takes the record, the others
+    /// re-window it, the last releases it; the one replay entry is never first and may stand before a
+    /// FIFO read (measure read 1 of the other lane, the FFT reads) or after the last one (then before
+    /// the late compute).
+    fn step(&self) -> Step {
+        let Cursor { entry, at, steps, releases, .. } = self.cursor;
+        let Some(&(purpose, read)) = self.take_list().get(usize::from(entry)) else {
+            return Step::Done;
+        };
+        let shape = self.read_shape(purpose, read, &self.cursor);
+        let at = u32::from(at);
+        let read = match read {
+            Read::First => 0,
+            Read::Second => 1,
+            Read::Replay => {
+                // a RAM lane or the fft_codes_lane (depth 8192): per_lane <= MEASURE_MAX_POPS
+                let (lane, first, count) = shape.replay_chunk(at);
+                return Step::Replay { lane, first: first as u16, count };
             }
-            let shape = self.read_shape(purpose, read);
-            let read = match read {
-                Read::First => 0,
-                Read::Second => 1,
-                Read::Replay => {
-                    // replay = a RAM lane or the fft_codes_lane (depth = N = 8192): per_lane <= MEASURE_MAX_POPS
-                    let (lane, first, count) = shape.replay_chunk(p);
-                    return Step::Replay { lane, first: first as u16, count };
-                }
-                Read::LateCompute => return Step::Compute { read: 0, step: p as u8 },
-            };
-            let window = match purpose {
-                Purpose::Display => self.display_take(),
-                Purpose::Measure => part_window(self.valid_start(), self.pops_per_lane(purpose)),
-                Purpose::Fft => part_window(
-                    self.fft().map_or(0, |f| self.fft_start(f)),
-                    self.pops_per_lane(purpose),
-                ),
-                Purpose::Decode => {
-                    let (start, len) = self.decode_part().unwrap_or((0, 1));
-                    part_window(start, len)
-                }
-            };
-            return match p {
-                0 => Step::Take { purpose, window, read, rewindow: i != 0 },
-                1 => Step::WaitReady,
-                _ if p - 2 < shape.chunks => {
-                    let (first, count) = shape.chunk_at(p - 2);
-                    Step::Pop { purpose, lanes: shape.lanes, first, count, read }
-                }
-                _ if i == last && p == len - 1 => Step::Release,
-                _ => Step::Compute { read, step: (p - 2 - shape.chunks) as u8 },
-            };
+            Read::LateCompute => return Step::Compute { read: 0, step: at as u8 },
+        };
+        match at {
+            0 => self.take_step(purpose, read, entry != 0),
+            1 => Step::WaitReady,
+            _ if at - 2 < shape.chunks => {
+                let (first, count) = shape.chunk_at(at - 2);
+                Step::Pop { purpose, lanes: shape.lanes, first, count, read }
+            }
+            _ if releases && at + 1 == u32::from(steps) => Step::Release,
+            _ => Step::Compute { read, step: (at - 2 - shape.chunks) as u8 },
         }
-        Step::Done
     }
+
+    /// The take of a FIFO read; its window is as long as the read's pops per lane.
+    fn take_step(&self, purpose: Purpose, read: u8, rewindow: bool) -> Step {
+        let part = |start| part_window(start, self.pops_per_lane(purpose));
+        let window = match purpose {
+            Purpose::Display => self.display_take(),
+            Purpose::Measure => part(self.valid_start()),
+            Purpose::Fft => part(self.fft().map_or(0, |f| self.fft_start(f))),
+            Purpose::Decode => part(self.decode_part().map_or(0, |(start, _)| start)),
+        };
+        Step::Take { purpose, window, read, rewindow }
+    }
+}
+
+/// Where a run stands: an entry of the take list and a step of it. What the steps of the entry need
+/// from the whole plan is worked out once, when the cursor enters it (`Plan::enter`). 12 B: the
+/// firmware's AcqState has a size limit.
+#[derive(Clone, Copy, Debug)]
+struct Cursor {
+    /// Points of each of `lanes` that the entry reads.
+    per_lane: u32,
+    /// The step of the entry, below `steps`; behind the last entry both are 0.
+    at: u16,
+    steps: u16,
+    lanes: [Option<Lane>; 2],
+    /// Index into `Plan::list`; its `list_len` = behind the last entry.
+    entry: u8,
+    /// The entry is the run's last FIFO read: its last step is the Release.
+    releases: bool,
+}
+
+impl Cursor {
+    /// Behind the last entry: no step (`Step::Done`).
+    const END: Cursor =
+        Cursor { per_lane: 0, at: 0, steps: 0, lanes: [None; 2], entry: 0, releases: false };
 }
 
 /// The pop geometry of one take-list entry: `per_lane` points of each of `lanes` in `chunks` chunks of `chunk` points.
@@ -1094,6 +1136,7 @@ mod walk_tests;
 
 #[cfg(test)]
 mod tests {
+    use super::walk_tests::Walked;
     use super::*;
     use Lane::{Ch1, Ch2, DecodePairs};
 
@@ -2841,7 +2884,7 @@ mod tests {
     /// the display take's READY), so a stale cache is impossible.
     #[test]
     fn cached_take_list_is_never_stale() {
-        fn same(p: &Plan) {
+        fn same(p: &Walked) {
             let (fresh, n) = p.takes();
             assert_eq!(p.take_list(), &fresh[..n], "{:?}", p.cfg);
             if !p.aborted {
@@ -2894,7 +2937,7 @@ mod tests {
                     for set_at in [0u32, 1, 3] {
                         for set in 0..5u8 {
                             for abort_at in [None, Some(2u32), Some(5)] {
-                                let mut p = fresh;
+                                let mut p = Walked::new(fresh);
                                 same(&p);
                                 let mut pos = 0;
                                 loop {

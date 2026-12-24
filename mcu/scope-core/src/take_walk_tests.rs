@@ -116,6 +116,53 @@ impl Digest {
     }
 }
 
+/// A plan with the count of its `done` steps, for the reference walk over the fresh list.
+pub(super) struct Walked {
+    plan: Plan,
+    pub(super) pos: u32,
+}
+
+impl core::ops::Deref for Walked {
+    type Target = Plan;
+    fn deref(&self) -> &Plan {
+        &self.plan
+    }
+}
+
+impl core::ops::DerefMut for Walked {
+    fn deref_mut(&mut self) -> &mut Plan {
+        &mut self.plan
+    }
+}
+
+impl Walked {
+    pub(super) fn new(plan: Plan) -> Walked {
+        Walked { plan, pos: 0 }
+    }
+
+    pub(super) fn done(&mut self) {
+        self.pos += u32::from(!self.aborted && self.current() != Step::Done);
+        self.plan.done();
+    }
+
+    /// Step `pos` of the list `takes`, found from its first entry on.
+    pub(super) fn step_in(&self, takes: &[(Purpose, Read)], mut pos: u32) -> Step {
+        let mut p = self.plan;
+        p.list[..takes.len()].copy_from_slice(takes);
+        p.list_len = takes.len() as u8;
+        for entry in 0..takes.len() as u8 {
+            p.enter(entry);
+            let steps = u32::from(p.cursor.steps);
+            if pos < steps {
+                p.cursor.at = pos as u16;
+                return p.step();
+            }
+            pos -= steps;
+        }
+        Step::Done
+    }
+}
+
 fn check(name: &str, got: Digest, plans: u32, steps: u32, hash: u64) {
     assert_eq!(got, Digest { plans, steps, hash }, "{name}: {got:x?}");
 }
@@ -194,4 +241,19 @@ fn a_plan_without_a_channel_is_done_at_once() {
     }
     p.abort();
     assert_eq!(p.current(), Step::Done);
+}
+
+/// The display read is chosen before the first step: a call in the run leaves the run as it is.
+#[test]
+fn a_late_display_read_is_ignored() {
+    let read = Window { mode: Mode::Pass, win_start: 3500 - 256, win_len: 4800 + 256 };
+    for c in every_plan() {
+        let (mut plain, mut late) = (Plan::new(c).unwrap(), Plan::new(c).unwrap());
+        while plain.current() != Step::Done {
+            plain.done();
+            late.done();
+            late.set_display_read(read);
+            assert_eq!((late.first_take(), late.current()), (plain.first_take(), plain.current()));
+        }
+    }
 }
