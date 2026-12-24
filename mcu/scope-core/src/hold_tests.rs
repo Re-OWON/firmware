@@ -229,6 +229,86 @@ fn trend_owns_lane1_half() {
     assert_eq!(fr[1][0], row(1));
 }
 
+/// Trend leaving lane 1 in Mask keeps lane 0's band and the counts: the next frame is tested, not adopted. Lane 1
+/// has no band (the ring overwrote its words): not tested, `mask_band(1, ..)` None, until a new band is taken.
+#[test]
+fn trend_off_in_mask_keeps_lane0_band() {
+    let (on, off) = (row(0), row(60));
+    let mut h = mask_from(cols(&[(150, row(0))], on), LaneOwner::Ch2);
+    assert!(!test_frame(&mut h, cols(&[(150, row(0))], on), running(10)));
+    h.set_trend_owner(true);
+    h.set_trend_owner(false);
+    assert_eq!(h.mode(), HoldMode::Mask);
+    assert_eq!(h.mask_counts(), (1, 0));
+    assert_eq!(h.mask_band(0, 150), Some(span(5, -5)));
+    assert_eq!(h.mask_band(1, 0), None);
+    // the next frame is tested against the old band: lane 0 fails outside it, lane 1 is not tested
+    assert!(test_frame(&mut h, cols(&[(150, row(40))], on), running(20)));
+    assert!(!test_frame(&mut h, cols(&[(150, row(0))], off), running(30)));
+    assert_eq!(h.mask_counts(), (3, 1));
+    assert_eq!(h.mask_band(1, 0), None);
+    // a new band (Mask entered again) takes lane 1 as well
+    h.set_mode(HoldMode::Normal);
+    h.set_mode(HoldMode::Mask);
+    let mut fr = cols(&[(150, row(0))], on);
+    h.apply(&mut fr, running(40));
+    assert_eq!(h.mask_band(1, 0), Some(span(5, -5)));
+    assert!(test_frame(&mut h, cols(&[(150, row(0))], off), running(50)));
+}
+
+/// Trend entering and leaving during Mask whose band came from CH2: lane 1 is not tested after the leave either.
+#[test]
+fn trend_cycle_in_mask_does_not_test_empty_lane1() {
+    let (on, off) = (row(0), row(60));
+    let mut h = mask_from(cols(&[], on), LaneOwner::Ch2);
+    h.set_trend_owner(true);
+    h.set_trend_owner(false);
+    assert!(!test_frame(&mut h, cols(&[], off), running(10)));
+}
+
+/// Trend leaving Average / Envelope / Persist keeps lane 0's held state; lane 1 starts empty (its own mode's empty
+/// word: the next frame is its first).
+#[test]
+fn trend_off_keeps_lane0_state_and_empties_lane1() {
+    for mode in [HoldMode::Average, HoldMode::Envelope, HoldMode::Persist] {
+        let mut h = hold(mode);
+        let mut fr = frame_of(|_, _| row(20));
+        h.apply(&mut fr, running(0));
+        let mut fr = frame_of(|_, _| row(-20));
+        h.apply(&mut fr, running(10));
+        let held0 = h.column(0, 5);
+        assert!(held0.is_some());
+        h.set_trend_owner(true);
+        h.set_trend_owner(false);
+        assert_eq!(h.column(0, 5), held0, "{mode:?}: lane 0 kept");
+        assert_eq!(h.column(1, 5), None, "{mode:?}: lane 1 empty");
+        let mut fr = frame_of(|_, _| row(1));
+        h.apply(&mut fr, running(20));
+        assert_eq!(fr[1][5], row(1), "{mode:?}: lane 1 starts from the next frame");
+        assert_ne!(fr[0][5], row(1), "{mode:?}: lane 0 goes on");
+    }
+}
+
+/// Trend leaving on a STOP-held record: lane 0 shows its held state, lane 1 shows the held record's trace.
+#[test]
+fn trend_off_on_held_record_shows_lane1_trace() {
+    for mode in [HoldMode::Average, HoldMode::Envelope, HoldMode::Persist] {
+        let mut h = hold(mode);
+        h.set_trend_owner(true);
+        let mut fr = frame_of(|_, _| row(20));
+        h.apply(&mut fr, Feed { lane1: LaneOwner::Trend, ..running(0) });
+        h.set_trend_owner(false);
+        let held = Feed { stopped: true, ..running(10) };
+        let mut fr = frame_of(|l, _| row(if l == 0 { -20 } else { 33 }));
+        h.apply(&mut fr, held);
+        assert_eq!(fr[1][5], row(33), "{mode:?}: lane 1 trace of the held record");
+        assert_eq!(fr[0][5], row(20), "{mode:?}: lane 0 held state");
+        let mut fr = frame_of(|_, _| row(-5));
+        h.apply(&mut fr, running(20));
+        assert_eq!(fr[1][5], row(-5), "{mode:?}: lane 1 fed by the first running record");
+    }
+}
+
 fn trend_hold(range: (i32, i32)) -> Hold {
     let mut h = Hold::new();
     h.set_trend_owner(true);
