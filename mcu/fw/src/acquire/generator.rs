@@ -271,7 +271,7 @@ impl Acquire {
 mod tests {
     use super::*;
     use crate::console_cmd::host_harness::fpga;
-    use fpgamap::gen_settings::{Field, GenSettings};
+    use fpgamap::gen_settings::{Field, GenSettings, Kind};
 
     /// FWB-54: a missing calibration record refuses the write; the live setting stays the output's.
     #[test]
@@ -292,5 +292,42 @@ mod tests {
         assert_eq!(ac.fw.generator.live, Some(first), "set_gen");
         assert_eq!(ac.retune_gen(&mut bus, &second).err(), Some(GenError::NoCalibration));
         assert_eq!(ac.fw.generator.live, Some(first), "retune_gen");
+    }
+
+    const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
+
+    /// A good ARB1.CSV on the drive and ARB1 requested from the generator (the passes load it).
+    fn arb1_requested() -> crate::console_cmd::host_harness::Harness {
+        use crate::console_cmd::host_harness::{Harness, drive_with};
+        let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+        let mut s = GenSettings::new();
+        s.kind = Kind::Arb;
+        s.set(Field::Type, 16); // ARB1
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
+        h
+    }
+
+    /// FWA-82: a file load whose last step the generator refuses (no calibration record) shows
+    /// "No gen cal" on the GEN screen, not the file's "bad file".
+    #[test]
+    fn file_load_refused_for_the_calibration_shows_no_gen_cal() {
+        let mut h = arb1_requested();
+        NO_MASTER.with(|m| m.set(true));
+        h.passes(200);
+        assert_eq!(h.s.acq.app.gen_ui().note(), "No gen cal", "{:?}", h.s.ui.note.text());
+        assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"));
+    }
+
+    /// FWA-82: an existing file on an image that is not this map's: "Not clean image", not
+    /// "No file".
+    #[test]
+    fn file_request_on_another_image_shows_not_clean_image() {
+        use fpgamap::regs::IMAGE_ID;
+        let mut h = arb1_requested();
+        h.s.hw.fpga.ungated().0.rows.answer(IMAGE_ID.addr(), 0x53C3);
+        h.passes(200);
+        assert_eq!(h.s.acq.app.gen_ui().note(), "Not clean image", "{:?}", h.s.ui.note.text());
+        assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: no file"));
     }
 }

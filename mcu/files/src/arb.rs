@@ -391,6 +391,9 @@ pub enum Start {
     Busy,
     /// No ARB<n>.CSV (or no drive): nothing happens, no note.
     Missing,
+    /// The FPGA image is not this map's (no generator registers): nothing happens, the caller
+    /// says so.
+    NoGenerator,
 }
 
 /// One `ArbLoad::poll`.
