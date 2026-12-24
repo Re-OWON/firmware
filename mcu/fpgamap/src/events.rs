@@ -15,14 +15,6 @@ pub const DEFINED: u16 = regs::events::RECORD_DONE
     | regs::events::FIFO_UNDERRUN
     | regs::events::STREAM_OVERRUN;
 
-/// Largest count `LOOP?` prints per counter (5 digits: the reply line is nearly full, console::LINE_CAP); a counter at
-/// this value means 'at least'.
-pub const SHOWN_MAX: u32 = 99_999;
-
-/// Largest count `LOOP?` prints per holder of the underrun attribution (2 digits: the reply line has no room for 10
-/// five-digit counts, console::LINE_CAP); a count at this value means 'at least'.
-pub const BY_SHOWN_MAX: u32 = 99;
-
 /// Slots of `EventCounts::underrun_by`: one per read-out `Holder` (`Holder as usize`) + the last one = nobody held.
 pub const BY_SLOTS: usize = HOLDERS.len() + 1;
 /// Slot of 'no holder held the read-out at the poll'.
@@ -79,16 +71,6 @@ impl EventCounts {
             record_done: 0,
             underrun_by: [0; BY_SLOTS],
         }
-    }
-
-    /// (underrun, overrun) as `LOOP?` prints them, each at most `SHOWN_MAX`.
-    pub fn shown(&self) -> (u32, u32) {
-        (self.fifo_underrun.min(SHOWN_MAX), self.stream_overrun.min(SHOWN_MAX))
-    }
-
-    /// The underrun sightings per holder as `LOOP?` prints them (slots of `BY_NAMES`), each at most `BY_SHOWN_MAX`.
-    pub fn underrun_by_shown(&self) -> [u32; BY_SLOTS] {
-        self.underrun_by.map(|n| n.min(BY_SHOWN_MAX))
     }
 
     /// Count the error bits of one read events word seen while `readout` was held as it is now; returns the bits to
@@ -225,12 +207,6 @@ mod tests {
     }
 
     #[test]
-    fn shown_counts_stop_at_five_digits() {
-        let c = EventCounts { fifo_underrun: 7, stream_overrun: u32::MAX, ..EventCounts::new() };
-        assert_eq!(c.shown(), (7, 99_999));
-    }
-
-    #[test]
     fn underrun_is_attributed_to_the_holder_at_the_poll() {
         let (mut c, ro) = (EventCounts::new(), ReadOut::new());
         {
@@ -295,12 +271,5 @@ mod tests {
             assert_eq!(BY_NAMES[i], want);
         }
         assert_eq!(BY_NAMES[BY_NONE], "none");
-    }
-
-    #[test]
-    fn by_counts_stop_at_two_digits() {
-        let mut c = EventCounts::new();
-        c.underrun_by[Holder::Shot as usize] = u32::MAX;
-        assert_eq!(c.underrun_by_shown()[Holder::Shot as usize], BY_SHOWN_MAX);
     }
 }
