@@ -1,0 +1,9394 @@
+# written by fpga/verify/model/take_vectors.py, which explains the format; do not edit
+case fresh dual
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65531
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 0 1 46118 57 26 0
+= 1 2 57 13350 46144
+pop 62103 6076 15585 24838 34347 45141 54650 64159 8132 17641 26894 36403
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13350 46144
+w cmd_release 0
+finishing
+finish 0 1 46177 57 26 0
+finishing
+finish 0 1 46238 57 26 0
+finishing
+= 0 0 57 13350 46144
+w win_offset 65516
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13470 46264
+pop 10702 20211 29464 38973 48482 57991 1964 11473 20982 30235
+w cmd_release 0
+= 0 0 57 13470 46264
+case fresh single
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65531
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 1 1 8196 57 26 0
+= 1 2 57 8196 40990
+pop 36034 45543 54796 64305 8278 17787 27296 36805 46314 55567 65076 9049
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 8196 40990
+w cmd_release 0
+finishing
+finish 1 1 8255 57 26 0
+finishing
+finish 1 1 8316 57 26 0
+finishing
+= 0 0 57 8196 40990
+w win_offset 65516
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 8316 41110
+pop 8646 18155 27408 36917 46426 55935 65444 9417 18926 28179
+w cmd_release 0
+= 0 0 57 8316 41110
+case fresh peak
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65531
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 2 1 56386 57 26 0
+= 1 2 57 7234 40028
+pop 9069 60727 18578 4700 28087 14209 37596 23718 46849 33227 56358 42736
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 7234 40028
+w cmd_release 0
+finishing
+finish 2 1 56445 57 26 0
+finishing
+finish 2 1 56506 57 26 0
+finishing
+= 0 0 57 7234 40028
+w win_offset 65516
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 7354 40148
+pop 10097 33484 19606 42993 29115 52246 38624 61755 47877 5728
+w cmd_release 0
+= 0 0 57 7354 40148
+case arm dual
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 0 1 72567 57 26 0
+finishing
+finish 0 1 72628 57 26 0
+= 0 0 0 0 0
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 1 2 57 7092 39886
+pop 19697
+w cmd_arm 0
+w win_offset 65533
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 7092 39886
+pop 56706 679 10188 19697
+w cmd_release 0
+w stop_req 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 7092 39886
+finishing
+finish 0 1 72697 57 26 0
+= 1 2 57 7161 39955
+pop 19183
+case arm single
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 1 1 59464 57 26 0
+finishing
+finish 1 1 59525 57 26 0
+= 0 0 0 0 0
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 1 2 57 10373 43167
+pop 32805
+w cmd_arm 0
+w win_offset 65533
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 10373 43167
+pop 54 9563 19072 28581
+w cmd_release 0
+w stop_req 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 10373 43167
+finishing
+finish 1 1 59594 57 26 0
+= 1 2 57 10442 43236
+pop 32291
+case arm peak
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 2 1 74815 57 26 0
+finishing
+finish 2 1 74876 57 26 0
+= 0 0 0 0 0
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 1 2 57 1148 33942
+pop 16008
+w cmd_arm 0
+w win_offset 65533
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1148 33942
+pop 20377 6499 29886 16008
+w cmd_release 0
+w stop_req 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1148 33942
+finishing
+finish 2 1 74945 57 26 0
+= 1 2 57 1217 34011
+pop 15494
+case roll dual
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+w win_offset 65516
+w win_words 20
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+live 0 1 45030 2
+= 1 2 2 12262 12264
+live 0 1 45030 49
+pop ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? 21753 31006
+= 1 0 2 12262 12264
+live 0 1 45030 99
+w roll 0
+w win_offset 65506
+w win_words 30
+w zip_m1 0
+w cmd_take 0
+= 1 2 99 12262 12361
+pop 21239 30492 40001 49510 59019 2992 12501 22010 31263 40772 50281 59790 3763 13272 22781 32034 41543 51052 60561 4534 14043 24581 34090 43599 53108 62617 6590 16099 25352 34861
+w stop_req 1
+w win_offset 65526
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 99 12262 12361
+pop 14043 24581 34090 43599 53108 62617 6590 16099 25352 34861
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 99 12262 12361
+case roll single
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+w win_offset 65516
+w win_words 20
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+live 1 1 33752 2
+= 1 2 2 984 986
+live 1 1 33752 49
+pop ? ? ? ? ? ? ? ? 56963 936 ? ? ? ? ? ? ? ? ? ?
+= 1 0 2 984 986
+live 1 1 33752 99
+w roll 0
+w win_offset 65506
+w win_words 30
+w zip_m1 0
+w cmd_take 0
+= 1 2 99 984 1083
+pop 1964 11473 20982 30235 39744 49253 58762 2735 12244 21753 31006 40515 50024 59533 3506 ? ? ? ? ? ? ? ? ? ? ? ? ? ? ?
+w stop_req 1
+w win_offset 65526
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 99 984 1083
+pop 31006 40515 50024 59533 3506 ? ? ? ? ?
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 99 984 1083
+case roll peak
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+w win_offset 65516
+w win_words 20
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+live 2 1 67178 2
+= 1 2 2 1642 1644
+live 2 1 67178 49
+pop ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? 34255 57386 43764 1359
+= 1 0 2 1642 1644
+live 2 1 67178 99
+w roll 0
+w win_offset 65506
+w win_words 30
+w zip_m1 0
+w cmd_take 0
+= 1 2 99 1642 1741
+pop 44792 2387 54045 11896 64839 22690 8812 32199 18321 41708 27830 50961 37339 60470 46592 4443 56101 13952 74 23461 9583 32970 19092 42479 28601 51732 38110 61241 47363 5214
+w stop_req 1
+w win_offset 65526
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 99 1642 1741
+pop 9583 32970 19092 42479 28601 51732 38110 61241 47363 5214
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 99 1642 1741
+case sequence dual
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 0 1 50667 57 26 0
+= 0 0 0 0 0
+w sequence 1
+w ring_log2 2
+w seg_sel 0
+w stop_req 1
+w win_offset 65535
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1515 34309
+pop 26380 35889
+w cmd_release 0
+w stop_req 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1515 34309
+finish 0 2 50727 57 26 0
+= 1 2 57 1575 34369
+finish 0 2 50788 57 26 0
+= 1 0 57 1575 34369
+w seg_sel 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1636 34430
+pop 3763
+w cmd_take 0
+finish 0 2 50849 57 26 0
+finish 0 2 50910 57 26 0
+hold
+= 1 2 57 1697 34491
+pop 58505
+w seg_sel 3
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1758 34552
+pop 54907 64416 8389 17898 27151
+w seg_sel 0
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1575 34369
+pop 21753 31006 40515 50024 59533
+w seg_sel 2
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1697 34491
+pop 165 9674 19183 28436 37945
+w seg_sel 1
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1636 34430
+pop 10959 20468 29721 39230 48739
+w seg_sel 9
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1636 34430
+w seg_sel 1
+= 1 2 57 1636 34430
+pop 3763
+w sequence 0
+w ring_log2 1
+w seg_sel 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1575 34369
+pop 15842
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1575 34369
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1575 34369
+case sequence single
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 1 1 51435 57 26 0
+= 0 0 0 0 0
+w sequence 1
+w ring_log2 2
+w seg_sel 0
+w stop_req 1
+w win_offset 65535
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2283 35077
+pop 28067 37576
+w cmd_release 0
+w stop_req 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 2283 35077
+finish 1 2 51495 57 26 0
+= 1 2 57 2343 35137
+finish 1 2 51556 57 26 0
+= 1 0 57 2343 35137
+w seg_sel 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2404 35198
+pop 19183
+w cmd_take 0
+finish 1 2 51617 57 26 0
+finish 1 2 51678 57 26 0
+hold
+= 1 2 57 2465 35259
+pop 8389
+w seg_sel 3
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2526 35320
+pop 33833 43342 52851 62360 6333
+w seg_sel 0
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2343 35137
+pop 679 10188 19697 28950 38459
+w seg_sel 2
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2465 35259
+pop 44627 54136 63645 7618 17127
+w seg_sel 1
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2404 35198
+pop 55421 64930 8903 18412 27665
+w seg_sel 9
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 2404 35198
+w seg_sel 1
+= 1 2 57 2404 35198
+pop 19183
+w sequence 0
+w ring_log2 1
+w seg_sel 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2343 35137
+pop 31006
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 2343 35137
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 2343 35137
+case sequence peak
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 2 1 80683 57 26 0
+= 0 0 0 0 0
+w sequence 1
+w ring_log2 2
+w seg_sel 0
+w stop_req 1
+w win_offset 65535
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 6955 39749
+pop 34512 20634
+w cmd_release 0
+w stop_req 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 6955 39749
+finish 2 2 80743 57 26 0
+= 1 2 57 2919 35713
+finish 2 2 80804 57 26 0
+= 1 0 57 2919 35713
+w seg_sel 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2980 35774
+pop 53788
+w cmd_take 0
+finish 2 2 80865 57 26 0
+finish 2 2 80926 57 26 0
+hold
+= 1 2 57 3041 35835
+pop 43250
+w seg_sel 3
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 3102 35896
+pop 3158 26545 12667 36054 22176
+w seg_sel 0
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2919 35713
+pop 35540 58671 45049 2644 54302
+w seg_sel 2
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 3041 35835
+pop 13952 37339 23461 46592 32970
+w seg_sel 1
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2980 35774
+pop 24746 47877 34255 57386 43764
+w seg_sel 9
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 2980 35774
+w seg_sel 1
+= 1 2 57 2980 35774
+pop 53788
+w sequence 0
+w ring_log2 1
+w seg_sel 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 2919 35713
+pop 331
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 2919 35713
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 2919 35713
+case last_ring dual
+w ring_log2 1
+w sequence 1
+w pre 20
+w post 30
+w seg_sel 0
+w run 1
+w cmd_arm 0
+finish 0 1 5362 57 26 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5362 38156
+w cmd_take 0
+finish 0 1 5421 57 26 0
+hold
+= 1 2 57 5421 38215
+pop 18412
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5362 38156
+pop 47968
+case last_ring single
+w ring_log2 1
+w sequence 1
+w pre 20
+w post 30
+w seg_sel 0
+w run 1
+w cmd_arm 0
+finish 1 1 104214 57 26 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5910 38704
+w cmd_take 0
+finish 1 1 104273 57 26 0
+hold
+= 1 2 57 5969 38763
+pop 41800
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5910 38704
+pop 6076
+case last_ring peak
+w ring_log2 1
+w sequence 1
+w pre 20
+w post 30
+w seg_sel 0
+w run 1
+w cmd_arm 0
+finish 2 1 54858 57 26 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5706 38500
+w cmd_take 0
+finish 2 1 54917 57 26 0
+hold
+= 1 2 57 5765 38559
+pop 29629
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5706 38500
+pop 59185
+case stopped_sequence dual
+w ring_log2 3
+w sequence 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finish 0 3 86328 57 26 0
+finish 0 3 86389 57 26 0
+= 0 0 0 0 0
+w stop_req 1
+w seg_sel 1
+w win_offset 65534
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 373 33167
+pop 6847 16356 25609
+w seg_sel 2
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 373 33167
+w stop_req 0
+w seg_sel 0
+= 0 0 57 373 33167
+finish 0 3 86458 57 26 0
+= 1 2 57 442 33236
+pop 25095
+case stopped_sequence single
+w ring_log2 3
+w sequence 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finish 1 3 3102 57 26 0
+finish 1 3 3163 57 26 0
+= 0 0 0 0 0
+w stop_req 1
+w seg_sel 1
+w win_offset 65534
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 3163 35957
+pop 5305 14814 24067
+w seg_sel 2
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 3163 35957
+w stop_req 0
+w seg_sel 0
+= 0 0 57 3163 35957
+finish 1 3 3232 57 26 0
+= 1 2 57 3232 36026
+pop 14300
+case stopped_sequence peak
+w ring_log2 3
+w sequence 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finish 2 3 125484 57 26 0
+finish 2 3 125545 57 26 0
+= 0 0 0 0 0
+w stop_req 1
+w seg_sel 1
+w win_offset 65534
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 617 33411
+pop 53788 11639 63297
+w seg_sel 2
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 617 33411
+w stop_req 0
+w seg_sel 0
+= 0 0 57 617 33411
+finish 2 3 125614 57 26 0
+= 1 2 57 686 33480
+pop 62783
+case owned_ring dual
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 0 1 13430 57 26 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13430 46224
+w ring_log2 2
+w sequence 1
+w stop_req 1
+w stop_req 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13430 46224
+pop 17898
+w stop_req 0
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13430 46224
+case owned_ring single
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 1 1 83 57 26 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 83 32877
+w ring_log2 2
+w sequence 1
+w stop_req 1
+w stop_req 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 83 32877
+pop 8646
+w stop_req 0
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 83 32877
+case owned_ring peak
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 2 1 34578 57 26 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1810 34604
+w ring_log2 2
+w sequence 1
+w stop_req 1
+w stop_req 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1810 34604
+pop 40680
+w stop_req 0
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1810 34604
+case stop_after_the_trigger dual
+w ring_log2 1
+w pre 20
+w post 200
+w run 1
+w cmd_arm 0
+finishing
+finish 0 1 123555 227 26 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_take 0
+= 1 2 227 8867 41661
+w cmd_take 0
+w stop_req 1
+= 0 0 227 8867 41661
+finish 0 1 123786 227 26 0
+= 1 2 227 9098 41892
+pop 54650
+w stop_req 0
+w cmd_release 0
+finishing
+= 0 0 227 9098 41892
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 227 9098 41892
+w run 0
+= 1 2 227 9098 41892
+pop 54650
+w run 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 227 9098 41892
+case stop_after_the_trigger single
+w ring_log2 1
+w pre 20
+w post 200
+w run 1
+w cmd_arm 0
+finishing
+finish 1 1 126560 227 26 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_take 0
+= 1 2 227 11872 44666
+w cmd_take 0
+w stop_req 1
+= 0 0 227 11872 44666
+finish 1 1 126791 227 26 0
+= 1 2 227 12103 44897
+pop 4534
+w stop_req 0
+w cmd_release 0
+finishing
+= 0 0 227 12103 44897
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 227 12103 44897
+w run 0
+= 1 2 227 12103 44897
+pop 4534
+w run 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 227 12103 44897
+case stop_after_the_trigger peak
+w ring_log2 1
+w pre 20
+w post 200
+w run 1
+w cmd_arm 0
+finishing
+finish 2 1 103842 227 26 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_take 0
+= 1 2 227 5538 38332
+w cmd_take 0
+w stop_req 1
+= 0 0 227 5538 38332
+finish 2 1 104073 227 26 0
+= 1 2 227 5769 38563
+pop 1873
+w stop_req 0
+w cmd_release 0
+finishing
+= 0 0 227 5769 38563
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 227 5769 38563
+w run 0
+= 1 2 227 5769 38563
+pop 1873
+w run 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 227 5769 38563
+case single_sweep dual
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 0 1 63119 57 26 0
+hold
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13967 46761
+pop 2735
+w win_offset 3
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13967 46761
+pop 31006 40515
+w run 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13967 46761
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13967 46761
+finishing
+finish 0 1 63219 57 26 0
+hold
+= 1 2 57 14067 46861
+pop 34861
+case single_sweep single
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 1 1 94878 57 26 0
+hold
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12958 45752
+pop 58762
+w win_offset 3
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12958 45752
+pop 54282 63791
+w run 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12958 45752
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 12958 45752
+finishing
+finish 1 1 94978 57 26 0
+hold
+= 1 2 57 13058 45852
+pop 25352
+case single_sweep peak
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 2 1 71656 57 26 0
+hold
+= 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 6120 38914
+pop 57386
+w win_offset 3
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 6120 38914
+pop 24746 10868
+w run 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 6120 38914
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 6120 38914
+finishing
+finish 2 1 71756 57 26 0
+hold
+= 1 2 57 6220 39014
+pop 22947
+case deep_stop dual
+w ring_log2 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+finish 0 0 1198 14 -1 0
+w win_offset 65521
+w win_words 15
+w zip_m1 0
+w cmd_take 0
+= 1 2 14 1198 1212
+pop ? 56192 165 9674 19183 28436 37945 47454 56963 936 10445 19954 29207 38716 48225
+w stop_req 0
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 14 1198 1212
+case deep_stop single
+w ring_log2 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+finish 1 0 120246 14 -1 0
+w win_offset 65521
+w win_words 15
+w zip_m1 0
+w cmd_take 0
+= 1 2 14 21942 21956
+pop 65333 9306 18815 29604 39118 48627 57880 ? ? ? ? ? ? ? ?
+w stop_req 0
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 14 21942 21956
+case deep_stop peak
+w ring_log2 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+finish 2 0 106917 14 -1 0
+w win_offset 65521
+w win_words 15
+w zip_m1 0
+w cmd_take 0
+= 1 2 14 8613 8627
+pop 26288 12410 35797 21919 45306 31428 54559 40937 64068 50190 8041 59699 17550 3672 27059
+w stop_req 0
+w cmd_release 0
+w stop_req 1
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 14 8613 8627
+case rows dual
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65532
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+finishing
+finish 0 1 117800 57 26 0
+= 1 2 57 3112 35906
+pop 16870 26123 36917
+w win_offset 65527
+pop 46426 55935
+w cmd_rewindow 0
+= 1 2 57 3112 35906
+pop 34861 44370 53879 63388
+w cmd_run_hold 0
+w cmd_rewindow 0
+= 0 0 57 3112 35906
+case rows single
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65532
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+finishing
+finish 1 1 41364 57 26 0
+= 1 2 57 8596 41390
+pop 54650 64159 8132
+w win_offset 65527
+pop 17641 26894
+w cmd_rewindow 0
+= 1 2 57 8596 41390
+pop 12390 21899 31408 40917
+w cmd_run_hold 0
+w cmd_rewindow 0
+= 0 0 57 8596 41390
+case rows peak
+w ring_log2 1
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65532
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+finishing
+finish 2 1 74393 57 26 0
+= 1 2 57 665 33459
+pop 64839 22690 8812
+w win_offset 65527
+pop 32199 18321
+w cmd_rewindow 0
+= 1 2 57 665 33459
+pop 59699 46077 3672 55330
+w cmd_run_hold 0
+w cmd_rewindow 0
+= 0 0 57 665 33459
+case underrun single
+w ring_log2 1
+w pre 600
+w post 600
+w run 1
+w cmd_arm 0
+finishing
+finish 1 1 56060 1207 606 1
+= 0 0 0 0 0
+w win_offset 64346
+w win_words 5
+w zip_m1 39
+w cmd_take 0
+fetched 19
+= 1 2 1207 6908 40282
+pop 32893
+fetched 19
+pop 33656
+fetched 19
+pop 34430
+fetched 19
+pop 35195
+fetched 20
+pop 33150
+fetched 20
+pop 34684
+fetched 20
+pop 33910
+fetched 20
+pop 35455
+fetched 20
+pop 33396
+fetched 20
+pop 33407
+fetched 20
+pop 34167
+fetched 20
+pop 32893
+fetched 20
+pop 33661
+fetched 20
+pop 32882
+fetched 21
+pop 35195
+fetched 21
+pop 33150
+fetched 21
+pop 35966
+fetched 21
+pop 33142
+fetched 21
+pop 35452
+fetched 21
+pop 33913
+fetched 21
+pop 33407
+fetched 21
+pop -
+fetched 21
+= 1 8 1207 6908 40282
+fetched 25
+= 1 0 1207 6908 40282
+pop 34167 33407 34941
+case walk 0
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 8
+w win_words 9
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 9
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 13
+w win_words 6
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+finish 0 1 30153 57 26 0
+= 1 2 57 13769 46563
+pop 12244 2735 31006
+= 1 0 57 13769 46563
+w win_offset 5
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 13769 46563
+w cmd_arm 0
+= 0 0 57 13769 46563
+w win_offset 18
+w win_words 5
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 13769 46563
+w seg_sel 2
+= 0 0 57 13769 46563
+w win_offset 9
+w win_words 10
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 13769 46563
+w cmd_run_hold 0
+= 0 0 57 13769 46563
+w win_offset 11
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 13769 46563
+w run 0
+= 1 2 57 13769 46563
+pop 6590 62617 25352 16099 44370
+= 1 0 57 13769 46563
+w seg_sel 1
+= 1 0 57 13769 46563
+pop 34861 63351 53916 16870 7361
+= 1 0 57 13769 46563
+w cmd_release 0
+= 0 0 57 13769 46563
+w cmd_run_hold 0
+= 0 0 57 13769 46563
+w win_offset 13
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13769 46563
+pop 16099 25352 34861 44370
+= 1 0 57 13769 46563
+w cmd_release 0
+= 0 0 57 13769 46563
+= 0 0 57 13769 46563
+w seg_sel 3
+= 0 0 57 13769 46563
+w win_offset 65513
+w win_words 10
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 13769 46563
+w stop_req 1
+= 0 0 57 13769 46563
+w cmd_arm 0
+= 0 0 57 13769 46563
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 13769 46563
+w stop_req 0
+= 0 0 57 13769 46563
+w seg_sel 2
+= 0 0 57 13769 46563
+= 0 0 57 13769 46563
+w cmd_release 0
+= 0 0 57 13769 46563
+w run 1
+= 0 0 57 13769 46563
+w win_offset 65522
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13769 46563
+w win_offset 65517
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 13769 46563
+w win_offset 8
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 13769 46563
+w win_offset 3
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13769 46563
+w cmd_release 0
+= 0 0 57 13769 46563
+case walk 1
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65512
+w win_words 5
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+finishing
+finish 1 1 8804 57 26 0
+finishing
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 3
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+case walk 2
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 9
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+finishing
+finish 2 1 11986 100 69 0
+finishing
+= 0 0 0 0 0
+finish 2 1 12090 57 26 0
+finishing
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 3898 36692
+pop 44535 2130 53788 11639
+= 1 0 57 3898 36692
+w stop_req 0
+= 1 0 57 3898 36692
+pop 63297 21148 7270
+= 1 0 57 3898 36692
+w cmd_run_hold 0
+= 0 0 57 3898 36692
+w seg_sel 3
+= 0 0 57 3898 36692
+w win_offset 18
+w win_words 1
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w cmd_run_hold 0
+= 0 0 57 3898 36692
+= 0 0 57 3898 36692
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 3898 36692
+w win_offset 65529
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 3898 36692
+finishing
+= 0 0 57 3898 36692
+w cmd_release 0
+= 0 0 57 3898 36692
+w win_offset 7
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 3898 36692
+w win_offset 65531
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w stop_req 1
+= 0 0 57 3898 36692
+w cmd_release 0
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w run 0
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w run 1
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w cmd_run_hold 0
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 3898 36692
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+= 0 0 57 3898 36692
+w cmd_run_hold 0
+= 0 0 57 3898 36692
+w win_offset 13
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 3898 36692
+w cmd_arm 0
+= 0 0 57 3898 36692
+w win_offset 65515
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 3898 36692
+case walk 3
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 9
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 3
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 7
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+case walk 4
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65516
+w win_words 6
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 11
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65520
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 4
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65534
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 3
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 5
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+case walk 5
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 6
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+finish 2 1 30111 57 26 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 5535 38329
+pop 25957 58762 31097 35486 7784
+= 1 0 57 5535 38329
+w cmd_release 0
+finishing
+finish 2 1 30172 57 26 0
+= 0 0 57 5535 38329
+w cmd_run_hold 0
+= 0 0 57 5535 38329
+w win_offset 65532
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5596 38390
+pop 11639 35026 21148 44535 30657
+= 1 0 57 5596 38390
+w cmd_release 0
+= 0 0 57 5596 38390
+w win_offset 9
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 5596 38390
+= 0 0 57 5596 38390
+w cmd_arm 0
+= 0 0 57 5596 38390
+w win_offset 8
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 5596 38390
+finishing
+finish 2 1 30242 57 26 0
+= 1 2 57 5666 38460
+pop 13181 36568 22690 46077
+= 1 0 57 5666 38460
+w win_offset 65516
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 5666 38460
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 57 5666 38460
+finishing
+= 0 0 57 5666 38460
+finish 2 1 30303 57 26 0
+= 1 2 57 5727 38521
+pop 22893 65187 32493 41874
+= 1 0 57 5727 38521
+w run 0
+= 1 0 57 5727 38521
+pop 27922 37559 4700
+= 1 0 57 5727 38521
+w run 1
+= 1 0 57 5727 38521
+pop 46849
+= 1 0 57 5727 38521
+w win_offset 1
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 5727 38521
+w run 0
+= 0 0 57 5727 38521
+w cmd_release 0
+= 0 0 57 5727 38521
+w cmd_release 0
+= 0 0 57 5727 38521
+w win_offset 65529
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 5727 38521
+w cmd_arm 0
+= 0 0 57 5727 38521
+w stop_req 1
+= 0 0 57 5727 38521
+w cmd_arm 0
+= 0 0 57 5727 38521
+w seg_sel 1
+= 0 0 57 5727 38521
+w win_offset 10
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 5727 38521
+= 0 0 57 5727 38521
+w cmd_arm 0
+= 0 0 57 5727 38521
+w run 1
+= 0 0 57 5727 38521
+w win_offset 65520
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 5727 38521
+w stop_req 0
+= 0 0 57 5727 38521
+case walk 6
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 11
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 8
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65534
+w win_words 9
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 4
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65520
+w win_words 5
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+case walk 7
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65529
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 8
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 10
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65517
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 16
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 12
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 2
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 11
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+finish 1 3 115413 57 26 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+case walk 8
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 16
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+finish 2 1 11293 57 26 0
+= 1 2 57 3101 35895
+pop 1359 53017
+= 1 0 57 3101 35895
+w cmd_release 0
+= 0 0 57 3101 35895
+w win_offset 12
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 3101 35895
+pop 63297 21148 7270
+= 1 0 57 3101 35895
+w cmd_run_hold 0
+= 0 0 57 3101 35895
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 3101 35895
+w win_offset 65531
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 3101 35895
+pop 20340 53145
+= 1 0 57 3101 35895
+w cmd_arm 0
+= 0 0 57 3101 35895
+w stop_req 0
+= 0 0 57 3101 35895
+w run 0
+= 0 0 57 3101 35895
+w stop_req 1
+= 0 0 57 3101 35895
+w win_offset 11
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 3101 35895
+w cmd_arm 0
+= 0 0 57 3101 35895
+w win_offset 65523
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 3101 35895
+= 0 0 57 3101 35895
+w run 1
+= 0 0 57 3101 35895
+w cmd_arm 0
+= 0 0 57 3101 35895
+w win_offset 65523
+w win_words 6
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 3101 35895
+w cmd_arm 0
+= 0 0 57 3101 35895
+w stop_req 0
+= 0 0 57 3101 35895
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 3101 35895
+w win_offset 65531
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 3101 35895
+w win_offset 17
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 3101 35895
+live 2 1 11538 2
+= 1 2 2 3346 3348
+live 2 1 11538 54
+pop ? ? ?
+= 1 0 2 3346 3348
+w cmd_arm 0
+= 0 0 2 3346 3348
+finish 2 3 11593 57 26 0
+= 0 0 2 3346 3348
+w win_offset 65529
+w win_words 4
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 2 3346 3348
+finish 2 3 11654 57 26 0
+= 0 0 2 3346 3348
+w cmd_run_hold 0
+= 0 0 2 3346 3348
+w win_offset 65521
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1414 34208
+pop 38881 25003 48134
+= 1 0 57 1414 34208
+w win_offset 65530
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1414 34208
+w run 0
+= 1 2 57 1353 34147
+pop 8041 31428 17550 40937 27059
+= 1 0 57 1353 34147
+w cmd_run_hold 0
+= 0 0 57 1353 34147
+= 0 0 57 1353 34147
+w win_offset 10
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 1353 34147
+pop 27665 37265
+= 1 0 57 1353 34147
+w cmd_run_hold 0
+= 0 0 57 1353 34147
+case walk 9
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65521
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 9
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 19
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 10
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 2
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 3
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 12
+w win_words 8
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 4
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 13
+w win_words 5
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+live 0 1 59617 51
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+case walk 10
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_arm 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 9
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 2
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65516
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65516
+w win_words 11
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+case walk 11
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+finish 2 1 26427 57 26 0
+= 1 2 57 1851 34645
+pop 65353 42222
+= 1 0 57 1851 34645
+w cmd_release 0
+= 0 0 57 1851 34645
+w run 0
+= 0 0 57 1851 34645
+w win_offset 65511
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 1851 34645
+pop 21716 35486 31225 44995
+= 1 0 57 1851 34645
+w cmd_release 0
+= 0 0 57 1851 34645
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 1851 34645
+w win_offset 18
+w win_words 8
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 1851 34645
+pop 23847 33447
+= 1 0 57 1851 34645
+w seg_sel 0
+= 1 0 57 1851 34645
+pop 19569 52374
+= 1 0 57 1851 34645
+w cmd_release 0
+= 0 0 57 1851 34645
+w win_offset 18
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1851 34645
+pop 23975 47106
+= 1 0 57 1851 34645
+w cmd_run_hold 0
+= 0 0 57 1851 34645
+w win_offset 65523
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 1851 34645
+w cmd_run_hold 0
+= 0 0 57 1851 34645
+w cmd_arm 0
+= 0 0 57 1851 34645
+w cmd_arm 0
+= 0 0 57 1851 34645
+w win_offset 65513
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 1851 34645
+pop 31006 44995
+= 1 0 57 1851 34645
+w cmd_release 0
+= 0 0 57 1851 34645
+w seg_sel 0
+= 0 0 57 1851 34645
+w cmd_release 0
+= 0 0 57 1851 34645
+w cmd_arm 0
+= 0 0 57 1851 34645
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 1851 34645
+w win_offset 0
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1851 34645
+pop 4186 27573
+= 1 0 57 1851 34645
+w cmd_run_hold 0
+= 0 0 57 1851 34645
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 1851 34645
+w cmd_run_hold 0
+= 0 0 57 1851 34645
+w win_offset 65530
+w win_words 10
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 1851 34645
+w run 1
+= 0 0 57 1851 34645
+w run 0
+= 0 0 57 1851 34645
+w run 1
+= 0 0 57 1851 34645
+w stop_req 0
+= 0 0 57 1851 34645
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 1851 34645
+case walk 12
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 9
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 14
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 8
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65517
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 11
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+finish 0 1 29311 57 26 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+case walk 13
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_release 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 4
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 5
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 8
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 9
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65520
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 13
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+case walk 14
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65535
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 6
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 14
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+live 2 1 3983 2
+= 1 2 2 3983 3985
+live 2 1 3983 87
+pop ? ? ? ? 5985
+= 1 0 2 3983 3985
+w cmd_release 0
+= 0 0 2 3983 3985
+= 0 0 2 3983 3985
+live 2 1 3983 101
+w win_offset 65532
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 1 2 101 3983 4084
+pop ? ?
+= 1 0 101 3983 4084
+w cmd_arm 0
+= 0 0 101 3983 4084
+w cmd_run_hold 0
+= 0 0 101 3983 4084
+w cmd_release 0
+= 0 0 101 3983 4084
+w cmd_arm 0
+= 0 0 101 3983 4084
+w win_offset 65523
+w win_words 5
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 101 3983 4084
+w stop_req 1
+= 0 0 101 3983 4084
+w cmd_run_hold 0
+= 0 0 101 3983 4084
+w win_offset 5
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 101 3983 4084
+w cmd_release 0
+= 0 0 101 3983 4084
+w cmd_release 0
+= 0 0 101 3983 4084
+w win_offset 65513
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 101 3983 4084
+w win_offset 65515
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 101 3983 4084
+w win_offset 5
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 101 3983 4084
+w cmd_arm 0
+= 0 0 101 3983 4084
+= 0 0 101 3983 4084
+w cmd_arm 0
+= 0 0 101 3983 4084
+= 0 0 101 3983 4084
+w win_offset 65521
+w win_words 2
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 101 3983 4084
+case walk 15
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 13
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 1
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 7
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 11
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 4
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 18
+w win_words 6
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 6
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65521
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+case walk 16
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 18
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 2
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 19
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 5
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 17
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65512
+w win_words 1
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 10
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 14
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+case walk 17
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65525
+w win_words 11
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 2 1 114527 57 26 0
+= 1 2 57 8031 40825
+pop 27627 41397 50704
+= 1 0 57 8031 40825
+w cmd_arm 0
+= 0 0 57 8031 40825
+w stop_req 1
+= 0 0 57 8031 40825
+= 0 0 57 8031 40825
+w win_offset 17
+w win_words 4
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 8031 40825
+= 0 0 57 8031 40825
+w win_offset 65532
+w win_words 4
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 8031 40825
+pop 13695
+= 1 0 57 8031 40825
+w stop_req 0
+= 1 0 57 8031 40825
+pop 55844
+= 1 0 57 8031 40825
+w win_offset 14
+w win_words 9
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 8031 40825
+w cmd_release 0
+= 0 0 57 8031 40825
+w win_offset 65534
+w win_words 8
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 57 8031 40825
+w cmd_run_hold 0
+= 0 0 57 8031 40825
+w seg_sel 3
+= 0 0 57 8031 40825
+w cmd_arm 0
+= 0 0 57 8031 40825
+w win_offset 65513
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 8031 40825
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 57 8031 40825
+w win_offset 2
+w win_words 3
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 8031 40825
+w stop_req 1
+= 1 2 57 8031 40825
+pop 3415 36311 22396 55201 31760
+= 1 0 57 8031 40825
+w ring_log2 1
+w sequence 0
+w roll 1
+= 1 0 57 8031 40825
+pop 41360 4186 37082 32639
+= 1 0 57 8031 40825
+w seg_sel 0
+= 1 0 57 8031 40825
+pop 65444 28179 37779
+= 1 0 57 8031 40825
+w win_offset 14
+w win_words 4
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 8031 40825
+pop 20854 34715
+= 1 0 57 8031 40825
+w seg_sel 1
+= 1 0 57 8031 40825
+pop 30235
+= 1 0 57 8031 40825
+w cmd_run_hold 0
+= 0 0 57 8031 40825
+w stop_req 0
+= 0 0 57 8031 40825
+w cmd_release 0
+= 0 0 57 8031 40825
+w cmd_arm 0
+= 0 0 57 8031 40825
+w win_offset 6
+w win_words 1
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 8031 40825
+w win_offset 65523
+w win_words 6
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 8031 40825
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 8031 40825
+w cmd_release 0
+= 0 0 57 8031 40825
+w run 0
+= 0 0 57 8031 40825
+= 0 0 57 8031 40825
+w win_offset 15
+w win_words 9
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 57 8031 40825
+w seg_sel 0
+= 0 0 57 8031 40825
+w cmd_arm 0
+= 0 0 57 8031 40825
+w cmd_arm 0
+= 0 0 57 8031 40825
+w win_offset 65517
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 8031 40825
+pop 3415 55073 12924
+= 1 0 57 8031 40825
+w cmd_arm 0
+= 0 0 57 8031 40825
+w win_offset 65535
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 8031 40825
+pop 23204
+= 1 0 57 8031 40825
+case walk 18
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 9
+w win_words 10
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 5
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 8
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+live 0 1 68339 77
+w win_offset 19
+w win_words 6
+w zip_m1 2
+w cmd_take 0
+= 1 2 77 2803 2880
+pop ?
+= 1 0 77 2803 2880
+w win_offset 14
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 1 2 77 2803 2880
+pop ? ?
+= 1 0 77 2803 2880
+w win_offset 65517
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 1 2 77 2803 2880
+pop 47197 56706 679 10188
+= 1 0 77 2803 2880
+w seg_sel 1
+= 1 0 77 2803 2880
+pop 19697
+= 1 0 77 2803 2880
+w cmd_run_hold 0
+= 0 0 77 2803 2880
+= 0 0 77 2803 2880
+live 0 1 68339 107
+= 0 0 77 2803 2880
+live 0 1 68339 168
+w cmd_run_hold 0
+= 0 0 77 2803 2880
+w seg_sel 1
+= 0 0 77 2803 2880
+w win_offset 65515
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 168 2803 2971
+pop 40772 50281
+= 1 0 168 2803 2971
+w win_offset 65522
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 168 2803 2971
+pop 41543 51052 60561 4534
+= 1 0 168 2803 2971
+w run 0
+= 1 0 168 2803 2971
+pop 14043 23296 32805 42314 51823
+= 1 0 168 2803 2971
+w cmd_run_hold 0
+= 0 0 168 2803 2971
+w cmd_release 0
+= 0 0 168 2803 2971
+case walk 19
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 10
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65516
+w win_words 5
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 11
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 12
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 3
+w win_words 4
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 3
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+case walk 20
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 13
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65521
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 8
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 9
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 16
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+case walk 21
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 11
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 13
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 2
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 11
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+case walk 22
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+= 0 0 0 0 0
+w win_offset 65517
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finish 1 1 29112 57 26 1
+= 1 2 57 12728 45522
+pop 28693 38202 47711 57220 1193
+= 1 0 57 12728 45522
+w win_offset 65517
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 12728 45522
+w win_offset 1
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 12728 45522
+w stop_req 1
+= 1 2 57 12728 45522
+pop 48482 34786 44039 53548
+= 1 0 57 12728 45522
+w cmd_run_hold 0
+= 0 0 57 12728 45522
+w seg_sel 1
+= 0 0 57 12728 45522
+w win_offset 65529
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 12728 45522
+pop 52814 39027 34567 63094 35429
+= 1 0 57 12728 45522
+w stop_req 0
+= 1 0 57 12728 45522
+pop 44847 63865 36200
+= 1 0 57 12728 45522
+w win_offset 65513
+w win_words 5
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 12728 45522
+finishing
+finish 1 1 29200 57 26 1
+= 1 2 57 12816 45610
+pop 48739 35043 44296 53805
+= 1 0 57 12816 45610
+w cmd_arm 0
+= 0 0 57 12816 45610
+w win_offset 17
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 12816 45610
+= 0 0 57 12816 45610
+w run 0
+= 1 2 57 12816 45610
+pop 37228
+= 1 0 57 12816 45610
+w ring_log2 1
+w sequence 0
+w roll 1
+= 1 0 57 12816 45610
+pop 46646 32859 37999 47417 34910
+= 1 0 57 12816 45610
+w ring_log2 1
+w sequence 0
+w roll 0
+= 1 0 57 12816 45610
+pop 40055 58982 ? ? ?
+= 1 0 57 12816 45610
+w win_offset 9
+w win_words 8
+w zip_m1 2
+w cmd_rewindow 0
+= 1 2 57 12816 45610
+pop 45838 64856 8829
+= 1 0 57 12816 45610
+w cmd_release 0
+= 0 0 57 12816 45610
+w win_offset 0
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12816 45610
+pop 8021 17530
+= 1 0 57 12816 45610
+w cmd_run_hold 0
+= 0 0 57 12816 45610
+w win_offset 9
+w win_words 10
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 12816 45610
+w cmd_release 0
+= 0 0 57 12816 45610
+w seg_sel 2
+= 0 0 57 12816 45610
+w cmd_release 0
+= 0 0 57 12816 45610
+w win_offset 65521
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12816 45610
+pop 21239 30492 40001 49510 59019
+= 1 0 57 12816 45610
+w seg_sel 0
+= 1 0 57 12816 45610
+pop 2992 12501 22010 31263
+= 1 0 57 12816 45610
+w ring_log2 2
+w sequence 1
+w roll 0
+= 1 0 57 12816 45610
+pop 40772
+= 1 0 57 12816 45610
+w win_offset 17
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 12816 45610
+pop 41580 37356
+= 1 0 57 12816 45610
+w cmd_release 0
+= 0 0 57 12816 45610
+w win_offset 65534
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12816 45610
+pop 64048 8021 17530
+= 1 0 57 12816 45610
+w cmd_release 0
+= 0 0 57 12816 45610
+w run 1
+= 0 0 57 12816 45610
+w cmd_release 0
+= 0 0 57 12816 45610
+w stop_req 1
+= 0 0 57 12816 45610
+w stop_req 0
+= 0 0 57 12816 45610
+case walk 23
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65534
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 16
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 14
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 4
+w win_words 4
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 3
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65534
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 12
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+case walk 24
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 16
+w win_words 9
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 5
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 4
+w win_words 6
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+finish 0 3 89945 57 26 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+case walk 25
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 11
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 8
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 10
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 1
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 8
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+case walk 26
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 7
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 18
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 7
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 2
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65517
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 9
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 16
+w win_words 5
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65517
+w win_words 2
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+case walk 27
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 0
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 1
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 2
+w win_words 8
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 8
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65521
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+case walk 28
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 16
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 18
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 5
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 16
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+live 1 1 110842 5
+w win_offset 65526
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 1 2 5 12538 12543
+pop 19697 28950
+= 1 0 5 12538 12543
+= 1 0 5 12538 12543
+live 1 1 110842 20
+pop 38459 47968 57477 ? ?
+= 1 0 5 12538 12543
+w ring_log2 1
+w sequence 1
+w roll 0
+= 1 0 5 12538 12543
+pop ? ? ?
+= 1 0 5 12538 12543
+w cmd_release 0
+= 0 0 5 12538 12543
+= 0 0 5 12538 12543
+live 1 1 110842 75
+= 0 0 5 12538 12543
+live 1 1 110842 89
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 5 12538 12543
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 5 12538 12543
+w cmd_release 0
+= 0 0 5 12538 12543
+= 0 0 5 12538 12543
+live 1 1 110842 126
+w cmd_arm 0
+= 0 0 5 12538 12543
+= 0 0 5 12538 12543
+w cmd_run_hold 0
+= 0 0 5 12538 12543
+w cmd_release 0
+= 0 0 5 12538 12543
+w cmd_release 0
+= 0 0 5 12538 12543
+case walk 29
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 18
+w win_words 9
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 4
+w win_words 8
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 11
+w win_words 4
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+finish 2 1 103168 57 26 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 9
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+finishing
+finish 2 1 103229 57 26 0
+= 0 0 0 0 0
+finishing
+finish 2 1 103290 57 26 0
+finishing
+= 0 0 0 0 0
+w win_offset 12
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 4986 37780
+pop 32456 55587 41965 65096 51218
+= 1 0 57 4986 37780
+w win_offset 65514
+w win_words 5
+w zip_m1 2
+w cmd_rewindow 0
+= 1 2 57 4986 37780
+pop 25720 2478 21496 35229
+= 1 0 57 4986 37780
+w win_offset 12
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 4986 37780
+w run 0
+= 1 2 57 4986 37780
+pop 32291
+= 1 0 57 4986 37780
+w win_offset 9
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 4986 37780
+pop 32291 36771 9069
+= 1 0 57 4986 37780
+w win_offset 65513
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 4986 37780
+pop 16265 2387 25774
+= 1 0 57 4986 37780
+w cmd_release 0
+= 0 0 57 4986 37780
+w win_offset 4
+w win_words 8
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 4986 37780
+w cmd_run_hold 0
+= 0 0 57 4986 37780
+= 0 0 57 4986 37780
+w win_offset 65525
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 4986 37780
+pop 7527 59185
+= 1 0 57 4986 37780
+w cmd_arm 0
+= 0 0 57 4986 37780
+w cmd_run_hold 0
+= 0 0 57 4986 37780
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 4986 37780
+w stop_req 1
+= 0 0 57 4986 37780
+w win_offset 65531
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 4986 37780
+pop 22230 36000 31739 45509 54816
+= 1 0 57 4986 37780
+w cmd_arm 0
+= 0 0 57 4986 37780
+= 0 0 57 4986 37780
+w stop_req 0
+= 0 0 57 4986 37780
+w cmd_run_hold 0
+= 0 0 57 4986 37780
+w win_offset 65523
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 4986 37780
+pop 63554 49676 7527 59185 17036
+= 1 0 57 4986 37780
+w ring_log2 2
+w sequence 1
+w roll 0
+= 1 0 57 4986 37780
+pop 3158 26545 12667
+= 1 0 57 4986 37780
+case walk 30
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 8
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 5
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 2
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65521
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 65516
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 6
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 1
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 11
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+case walk 31
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65512
+w win_words 9
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+finishing
+finish 1 1 12898 57 26 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 12898 45692
+pop 36071 45324 54833
+= 1 0 57 12898 45692
+w stop_req 1
+= 1 0 57 12898 45692
+pop 64342 8315 41029 50538
+= 1 0 57 12898 45692
+w ring_log2 1
+w sequence 0
+w roll 1
+= 1 0 57 12898 45692
+pop 36842 46095
+= 1 0 57 12898 45692
+w cmd_release 0
+= 0 0 57 12898 45692
+= 0 0 57 12898 45692
+w run 0
+= 0 0 57 12898 45692
+= 0 0 57 12898 45692
+= 0 0 57 12898 45692
+w cmd_run_hold 0
+= 0 0 57 12898 45692
+w win_offset 10
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12898 45692
+pop 62103 6076 15585 24838
+= 1 0 57 12898 45692
+w cmd_release 0
+= 0 0 57 12898 45692
+w stop_req 0
+= 0 0 57 12898 45692
+w cmd_release 0
+= 0 0 57 12898 45692
+= 0 0 57 12898 45692
+w win_offset 11
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 12898 45692
+w stop_req 1
+= 0 0 57 12898 45692
+= 0 0 57 12898 45692
+w win_offset 65528
+w win_words 3
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 12898 45692
+w cmd_run_hold 0
+= 0 0 57 12898 45692
+= 0 0 57 12898 45692
+w cmd_release 0
+= 0 0 57 12898 45692
+w cmd_run_hold 0
+= 0 0 57 12898 45692
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 57 12898 45692
+w win_offset 7
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 12898 45692
+w stop_req 0
+= 0 0 57 12898 45692
+w cmd_release 0
+= 0 0 57 12898 45692
+w stop_req 1
+= 0 0 57 12898 45692
+w win_offset 65511
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 12898 45692
+pop 7544 40295 36071
+= 1 0 57 12898 45692
+w win_offset 65533
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12898 45692
+pop 46314 55567 65076
+= 1 0 57 12898 45692
+w cmd_release 0
+= 0 0 57 12898 45692
+w cmd_run_hold 0
+= 0 0 57 12898 45692
+= 0 0 57 12898 45692
+w run 1
+= 0 0 57 12898 45692
+w run 0
+= 0 0 57 12898 45692
+w win_offset 65524
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 12898 45692
+pop 22267 31520 41029 50538 60047
+= 1 0 57 12898 45692
+case walk 32
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+= 0 0 0 0 0
+w win_offset 17
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 10
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 10
+w win_words 4
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 4
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 3
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 9
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65512
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+case walk 33
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 4
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65521
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 11
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+case walk 34
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+finishing
+finish 1 1 82222 57 26 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 302 33096
+pop 42716
+= 1 0 57 302 33096
+w ring_log2 1
+w sequence 0
+w roll 0
+= 1 0 57 302 33096
+pop 51969 61478 5451 14960
+= 1 0 57 302 33096
+w cmd_arm 0
+= 0 0 57 302 33096
+w win_offset 65527
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 302 33096
+w win_offset 65528
+w win_words 5
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 302 33096
+w win_offset 65535
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 302 33096
+w win_offset 4
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 302 33096
+w seg_sel 2
+= 0 0 57 302 33096
+w cmd_run_hold 0
+= 0 0 57 302 33096
+w win_offset 65514
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 302 33096
+w cmd_run_hold 0
+= 0 0 57 302 33096
+w cmd_release 0
+= 0 0 57 302 33096
+w win_offset 14
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 302 33096
+w stop_req 1
+= 1 2 57 302 33096
+pop 33796 62323 34658
+= 1 0 57 302 33096
+w cmd_release 0
+= 0 0 57 302 33096
+w win_offset 65524
+w win_words 9
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 302 33096
+pop 41763 37485
+= 1 0 57 302 33096
+w stop_req 0
+= 1 0 57 302 33096
+pop 33116
+= 1 0 57 302 33096
+w cmd_release 0
+finishing
+= 0 0 57 302 33096
+w win_offset 18
+w win_words 5
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 302 33096
+w cmd_run_hold 0
+= 0 0 57 302 33096
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 302 33096
+w cmd_run_hold 0
+= 0 0 57 302 33096
+w win_offset 3
+w win_words 1
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 302 33096
+w win_offset 10
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 302 33096
+w win_offset 6
+w win_words 5
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 302 33096
+w win_offset 5
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 302 33096
+w stop_req 1
+= 0 0 57 302 33096
+w cmd_arm 0
+= 0 0 57 302 33096
+w win_offset 12
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 302 33096
+w win_offset 65535
+w win_words 11
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 302 33096
+w stop_req 0
+= 0 0 57 302 33096
+live 1 1 82350 2
+= 1 2 2 430 432
+live 1 1 82350 56
+pop ?
+= 1 0 2 430 432
+w win_offset 65532
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 1 2 56 430 486
+pop 29207 38716
+= 1 0 56 430 486
+w win_offset 0
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 56 430 486
+pop ? ?
+= 1 0 56 430 486
+w win_offset 19
+w win_words 6
+w zip_m1 1
+w cmd_rewindow 0
+= 1 2 56 430 486
+pop ? ?
+= 1 0 56 430 486
+w win_offset 14
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 56 430 486
+pop ?
+= 1 0 56 430 486
+case walk 35
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 2 1 80515 57 26 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 6787 39581
+pop 7013 30400 16522 39909
+= 1 0 57 6787 39581
+w run 0
+= 1 0 57 6787 39581
+pop 26031 49162 35540
+= 1 0 57 6787 39581
+w win_offset 65523
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 6787 39581
+pop 20891 7013 30400 16522
+= 1 0 57 6787 39581
+w win_offset 13
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 6787 39581
+pop 12924 64582 22433
+= 1 0 57 6787 39581
+w cmd_release 0
+= 0 0 57 6787 39581
+w cmd_release 0
+= 0 0 57 6787 39581
+w win_offset 65523
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 6787 39581
+pop 30309 39818 25903 35503
+= 1 0 57 6787 39581
+w seg_sel 0
+= 1 0 57 6787 39581
+pop 21625 54430 31080
+= 1 0 57 6787 39581
+w cmd_arm 0
+= 0 0 57 6787 39581
+w cmd_run_hold 0
+= 0 0 57 6787 39581
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 6787 39581
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 6787 39581
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 6787 39581
+w cmd_arm 0
+= 0 0 57 6787 39581
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 6787 39581
+w win_offset 11
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 6787 39581
+pop 22396 55201 31851 41360 4186
+= 1 0 57 6787 39581
+w run 1
+= 1 0 57 6787 39581
+pop 37082 23167 55972
+= 1 0 57 6787 39581
+w cmd_release 0
+= 0 0 57 6787 39581
+w win_offset 65522
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 6787 39581
+w win_offset 6
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 6787 39581
+finishing
+finish 2 1 80587 57 26 0
+= 1 2 57 6859 39653
+pop 54559
+= 1 0 57 6859 39653
+w win_offset 13
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 6859 39653
+w win_offset 65528
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 6859 39653
+finishing
+= 0 0 57 6859 39653
+w cmd_release 0
+= 0 0 57 6859 39653
+finish 2 1 80648 57 26 0
+= 0 0 57 6859 39653
+finishing
+finish 2 1 80709 57 26 0
+= 0 0 57 6859 39653
+w cmd_run_hold 0
+= 0 0 57 6859 39653
+w cmd_release 0
+= 0 0 57 6859 39653
+w win_offset 65525
+w win_words 8
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 6859 39653
+w win_offset 65515
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 6981 39775
+pop 54816
+= 1 0 57 6981 39775
+w ring_log2 2
+w sequence 1
+w roll 0
+= 1 0 57 6981 39775
+pop 41194 64325 50447 8298 59956
+= 1 0 57 6981 39775
+w stop_req 1
+= 1 0 57 6981 39775
+pop 17753 3983 27262
+= 1 0 57 6981 39775
+w seg_sel 1
+= 1 0 57 6981 39775
+pop 13492
+= 1 0 57 6981 39775
+w cmd_arm 0
+= 0 0 57 6981 39775
+w cmd_run_hold 0
+= 0 0 57 6981 39775
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 6981 39775
+case walk 36
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65529
+w win_words 11
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 7
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65524
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 11
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+finishing
+finish 0 1 34248 57 26 0
+finishing
+= 1 2 57 1480 34274
+pop 39487 48996 58505 2478
+= 1 0 57 1480 34274
+w win_offset 65520
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1480 34274
+w win_offset 65517
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1480 34274
+w cmd_arm 0
+= 0 0 57 1480 34274
+w cmd_arm 0
+= 0 0 57 1480 34274
+w seg_sel 2
+= 0 0 57 1480 34274
+w win_offset 65520
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1480 34274
+w win_offset 12
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 1480 34274
+w win_offset 7
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 1480 34274
+w cmd_arm 0
+= 0 0 57 1480 34274
+w cmd_release 0
+= 0 0 57 1480 34274
+w cmd_run_hold 0
+= 0 0 57 1480 34274
+w cmd_run_hold 0
+= 0 0 57 1480 34274
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 1480 34274
+w win_offset 65525
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 1480 34274
+w cmd_arm 0
+= 0 0 57 1480 34274
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 1480 34274
+w cmd_arm 0
+= 0 0 57 1480 34274
+w win_offset 65515
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1480 34274
+finishing
+finish 0 1 34341 57 26 0
+= 1 2 57 1573 34367
+pop 58762
+= 1 0 57 1573 34367
+w cmd_run_hold 0
+= 0 0 57 1573 34367
+w cmd_run_hold 0
+= 0 0 57 1573 34367
+w win_offset 65535
+w win_words 3
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 57 1573 34367
+finishing
+finish 0 1 34402 57 26 0
+= 0 0 57 1573 34367
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 57 1573 34367
+w seg_sel 3
+= 0 0 57 1573 34367
+finishing
+= 0 0 57 1573 34367
+case walk 37
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w run 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 12
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 4
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 11
+w win_words 11
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 4
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 4
+w win_words 4
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+case walk 38
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65519
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+finishing
+finish 2 1 57824 57 26 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 9
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 6
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+finish 2 1 58046 57 26 0
+= 1 2 57 702 33496
+pop 60470 18321
+= 1 0 57 702 33496
+w cmd_release 0
+= 0 0 57 702 33496
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 702 33496
+w cmd_arm 0
+= 0 0 57 702 33496
+w win_offset 65532
+w win_words 3
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 702 33496
+w stop_req 1
+= 0 0 57 702 33496
+w cmd_arm 0
+= 0 0 57 702 33496
+w win_offset 65512
+w win_words 7
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 702 33496
+w win_offset 65533
+w win_words 11
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 702 33496
+w win_offset 65519
+w win_words 5
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 702 33496
+w win_offset 8
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 702 33496
+w cmd_release 0
+= 0 0 57 702 33496
+w win_offset 65528
+w win_words 1
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 702 33496
+w run 0
+= 0 0 57 702 33496
+w win_offset 65517
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 702 33496
+w win_offset 65531
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 702 33496
+case walk 39
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 9
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+finishing
+finish 0 1 53779 57 26 0
+= 1 2 57 4627 37421
+pop 26931 36366
+= 1 0 57 4627 37421
+w run 0
+= 1 0 57 4627 37421
+pop 55421 45912 8903 64930 27665
+= 1 0 57 4627 37421
+w seg_sel 2
+= 1 0 57 4627 37421
+pop 18412 46683
+= 1 0 57 4627 37421
+w cmd_release 0
+= 0 0 57 4627 37421
+w win_offset 9
+w win_words 6
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 4627 37421
+pop 9563 37248 28510 38019 30529
+= 1 0 57 4627 37421
+w cmd_arm 0
+= 0 0 57 4627 37421
+w stop_req 1
+= 0 0 57 4627 37421
+w win_offset 0
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 3
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 4627 37421
+= 0 0 57 4627 37421
+w run 1
+= 0 0 57 4627 37421
+w stop_req 0
+= 0 0 57 4627 37421
+w run 0
+= 0 0 57 4627 37421
+w cmd_arm 0
+= 0 0 57 4627 37421
+w cmd_run_hold 0
+= 0 0 57 4627 37421
+w seg_sel 2
+= 0 0 57 4627 37421
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 4627 37421
+w win_offset 1
+w win_words 3
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 4627 37421
+w win_offset 11
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 14
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 14
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 5
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 4627 37421
+w seg_sel 1
+= 0 0 57 4627 37421
+w win_offset 14
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 15
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 4627 37421
+w run 1
+= 0 0 57 4627 37421
+w win_offset 65511
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 65511
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 65512
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 4627 37421
+w win_offset 13
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 4627 37421
+w cmd_run_hold 0
+= 0 0 57 4627 37421
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 4627 37421
+w cmd_release 0
+= 0 0 57 4627 37421
+case walk 40
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 1
+w win_words 10
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+finish 1 1 29419 57 26 1
+finishing
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 6
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 13035 45829
+pop 605 33356
+= 1 0 57 13035 45829
+w win_offset 10
+w win_words 3
+w zip_m1 2
+w cmd_rewindow 0
+= 1 2 57 13035 45829
+pop 37870 47123
+= 1 0 57 13035 45829
+w stop_req 1
+= 1 0 57 13035 45829
+pop 605 33356 42865 38641 57403
+= 1 0 57 13035 45829
+w run 0
+= 1 0 57 13035 45829
+pop 1376 34127 39284 48665
+= 1 0 57 13035 45829
+w cmd_arm 0
+= 0 0 57 13035 45829
+w cmd_run_hold 0
+= 0 0 57 13035 45829
+w cmd_arm 0
+= 0 0 57 13035 45829
+w cmd_run_hold 0
+= 0 0 57 13035 45829
+w stop_req 0
+= 0 0 57 13035 45829
+w win_offset 65514
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13035 45829
+pop 15988 25497 35006 44515 53768
+= 1 0 57 13035 45829
+w seg_sel 2
+= 1 0 57 13035 45829
+pop 64557
+= 1 0 57 13035 45829
+w win_offset 17
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 13035 45829
+pop 23810
+= 1 0 57 13035 45829
+w cmd_arm 0
+= 0 0 57 13035 45829
+w cmd_arm 0
+= 0 0 57 13035 45829
+w cmd_run_hold 0
+= 0 0 57 13035 45829
+w cmd_run_hold 0
+= 0 0 57 13035 45829
+w run 1
+= 0 0 57 13035 45829
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 13035 45829
+w win_offset 65534
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13035 45829
+= 0 0 57 13035 45829
+= 0 0 57 13035 45829
+= 0 0 57 13035 45829
+= 0 0 57 13035 45829
+w win_offset 65534
+w win_words 11
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 13035 45829
+w run 0
+= 0 0 57 13035 45829
+w win_offset 16
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13035 45829
+w run 1
+= 0 0 57 13035 45829
+w win_offset 2
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 13035 45829
+w win_offset 65530
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13035 45829
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 57 13035 45829
+w win_offset 15
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 13035 45829
+case walk 41
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65514
+w win_words 6
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65521
+w win_words 1
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 6
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 14
+w win_words 6
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 11
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 2
+w win_words 4
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 7
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 15
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 7
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 4
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 14
+w win_words 4
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+case walk 42
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 9
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 4
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 11
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 65516
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 5
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 18
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 1
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 9
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+case walk 43
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 3
+w win_words 9
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 18
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 5
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 9
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+live 1 1 81694 2
+= 1 2 2 16158 16160
+live 1 1 81694 45
+pop ? ? ? 26525
+= 1 0 2 16158 16160
+w run 0
+= 1 0 2 16158 16160
+pop ? ? ? ? ?
+= 1 0 2 16158 16160
+w cmd_arm 0
+= 0 0 2 16158 16160
+w win_offset 65520
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 2 16158 16160
+w seg_sel 2
+= 0 0 2 16158 16160
+w cmd_run_hold 0
+= 0 0 2 16158 16160
+w cmd_arm 0
+= 0 0 2 16158 16160
+w win_offset 65513
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 2 16158 16160
+w stop_req 1
+= 0 0 2 16158 16160
+w win_offset 65528
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 0 0 2 16158 16160
+w win_offset 65522
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 2 16158 16160
+w seg_sel 0
+= 0 0 2 16158 16160
+w win_offset 65518
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 2 16158 16160
+w run 1
+= 0 0 2 16158 16160
+w cmd_release 0
+= 0 0 2 16158 16160
+w stop_req 0
+= 0 0 2 16158 16160
+w win_offset 65526
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 2 16158 16160
+= 0 0 2 16158 16160
+live 1 1 81740 31
+w stop_req 1
+= 0 0 2 16158 16160
+w cmd_run_hold 0
+= 0 0 2 16158 16160
+w win_offset 4
+w win_words 11
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 2 16158 16160
+= 0 0 2 16158 16160
+w win_offset 65529
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 1 2 31 16204 16235
+pop 63828 7801
+= 1 0 31 16204 16235
+= 1 0 31 16204 16235
+pop ? ? ? ? ?
+= 1 0 31 16204 16235
+case walk 44
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+= 0 0 0 0 0
+w win_offset 65518
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+finish 2 1 34016 57 26 0
+= 0 0 0 0 0
+finishing
+finish 2 1 34077 57 26 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 1309 34103
+pop 31225 44958 63811 40680
+= 1 0 57 1309 34103
+w cmd_release 0
+finishing
+= 0 0 57 1309 34103
+w cmd_arm 0
+= 0 0 57 1309 34103
+w seg_sel 1
+= 0 0 57 1309 34103
+w win_offset 7
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1309 34103
+w win_offset 11
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 1309 34103
+w seg_sel 2
+= 0 0 57 1309 34103
+w run 0
+= 0 0 57 1309 34103
+w win_offset 12
+w win_words 6
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 57 1309 34103
+w win_offset 3
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 1309 34103
+w win_offset 10
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 1309 34103
+= 0 0 57 1309 34103
+w win_offset 18
+w win_words 5
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 1309 34103
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 1309 34103
+w win_offset 65528
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 1309 34103
+w seg_sel 3
+= 0 0 57 1309 34103
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+= 0 0 57 1309 34103
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+= 0 0 57 1309 34103
+w win_offset 65514
+w win_words 11
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+w win_offset 65514
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 1309 34103
+w cmd_arm 0
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+w cmd_run_hold 0
+= 0 0 57 1309 34103
+w cmd_run_hold 0
+= 0 0 57 1309 34103
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 1309 34103
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 1309 34103
+w cmd_release 0
+= 0 0 57 1309 34103
+case walk 45
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+finishing
+finish 0 1 116223 57 26 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 1535 34329
+pop 31006 58762 12904 40589
+= 1 0 57 1535 34329
+w cmd_release 0
+= 0 0 57 1535 34329
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 57 1535 34329
+w stop_req 1
+= 0 0 57 1535 34329
+w win_offset 65513
+w win_words 2
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 1535 34329
+= 0 0 57 1535 34329
+w win_offset 65534
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 1535 34329
+pop 19440
+= 1 0 57 1535 34329
+w cmd_release 0
+= 0 0 57 1535 34329
+w cmd_release 0
+= 0 0 57 1535 34329
+w win_offset 65525
+w win_words 9
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 1535 34329
+= 0 0 57 1535 34329
+w win_offset 7
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 1535 34329
+pop 29464
+= 1 0 57 1535 34329
+w ring_log2 1
+w sequence 0
+w roll 0
+= 1 0 57 1535 34329
+pop 38973
+= 1 0 57 1535 34329
+w run 0
+= 1 0 57 1535 34329
+pop 48482 57991 1964 11473
+= 1 0 57 1535 34329
+w run 1
+= 1 0 57 1535 34329
+pop 20982 30235 39744
+= 1 0 57 1535 34329
+w cmd_arm 0
+= 0 0 57 1535 34329
+= 0 0 57 1535 34329
+w stop_req 0
+= 0 0 57 1535 34329
+w win_offset 65516
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 1535 34329
+w cmd_arm 0
+= 0 0 57 1535 34329
+w cmd_release 0
+= 0 0 57 1535 34329
+w cmd_release 0
+= 0 0 57 1535 34329
+w win_offset 65529
+w win_words 7
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 1535 34329
+w cmd_arm 0
+= 0 0 57 1535 34329
+w cmd_arm 0
+= 0 0 57 1535 34329
+= 0 0 57 1535 34329
+finishing
+finish 0 1 116445 57 26 0
+= 0 0 57 1535 34329
+w cmd_arm 0
+= 0 0 57 1535 34329
+w win_offset 11
+w win_words 11
+w zip_m1 4
+w cmd_take 0
+= 0 0 57 1535 34329
+w cmd_run_hold 0
+= 0 0 57 1535 34329
+w cmd_run_hold 0
+= 0 0 57 1535 34329
+w stop_req 1
+= 0 0 57 1535 34329
+w stop_req 0
+= 0 0 57 1535 34329
+w stop_req 1
+= 0 0 57 1535 34329
+w run 0
+= 0 0 57 1535 34329
+w cmd_run_hold 0
+= 0 0 57 1535 34329
+case walk 46
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65530
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 6
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 9
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 9
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 9
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65517
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 2
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w win_offset 18
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 6
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65528
+w win_words 2
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 13
+w win_words 3
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 1
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+case walk 47
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+finish 2 1 41630 57 26 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 670 33464
+pop 28436 51897 61241 38110
+= 1 0 57 670 33464
+w seg_sel 2
+= 1 0 57 670 33464
+pop 5214 47363
+= 1 0 57 670 33464
+w win_offset 10
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 670 33464
+w win_offset 11
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 670 33464
+w cmd_run_hold 0
+= 0 0 57 670 33464
+w cmd_run_hold 0
+= 0 0 57 670 33464
+w run 0
+= 0 0 57 670 33464
+w seg_sel 1
+= 0 0 57 670 33464
+w cmd_arm 0
+= 0 0 57 670 33464
+w win_offset 19
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 670 33464
+pop 30492 44481 63297
+= 1 0 57 670 33464
+w win_offset 11
+w win_words 4
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 670 33464
+pop 14686 56963 24183
+= 1 0 57 670 33464
+w stop_req 1
+= 1 0 57 670 33464
+pop 936 21239 34972 30492 40129
+= 1 0 57 670 33464
+w cmd_run_hold 0
+= 0 0 57 670 33464
+w win_offset 65527
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 670 33464
+pop 41708
+= 1 0 57 670 33464
+w cmd_run_hold 0
+= 0 0 57 670 33464
+w cmd_arm 0
+= 0 0 57 670 33464
+w run 1
+= 0 0 57 670 33464
+w stop_req 0
+= 0 0 57 670 33464
+w seg_sel 0
+= 0 0 57 670 33464
+finishing
+finish 2 1 41688 57 26 0
+= 0 0 57 670 33464
+w stop_req 1
+= 0 0 57 670 33464
+w win_offset 65529
+w win_words 3
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 670 33464
+= 0 0 57 670 33464
+w run 0
+= 0 0 57 670 33464
+= 0 0 57 670 33464
+w cmd_arm 0
+= 0 0 57 670 33464
+w win_offset 65516
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 728 33522
+pop 62783 20634 6756 30143 16265
+= 1 0 57 728 33522
+w run 1
+= 1 0 57 728 33522
+pop 39652 25774
+= 1 0 57 728 33522
+w win_offset 65513
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 728 33522
+pop 1616 53274 11125
+= 1 0 57 728 33522
+w cmd_release 0
+= 0 0 57 728 33522
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 728 33522
+w win_offset 65515
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 728 33522
+pop 20597 62874 30052
+= 1 0 57 728 33522
+w cmd_arm 0
+= 0 0 57 728 33522
+w stop_req 0
+= 0 0 57 728 33522
+= 0 0 57 728 33522
+live 2 1 41877 9
+case walk 48
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 19
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w win_offset 11
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 17
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 11
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 11
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 7
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 0
+w win_words 8
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 1
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 8
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 3
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+case walk 49
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+finishing
+finish 1 1 46897 57 26 1
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 4
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 65522
+w win_words 7
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 65512
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 14129 46923
+pop 37314 46828 56081 54
+= 1 0 57 14129 46923
+w win_offset 65514
+w win_words 6
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 14129 46923
+pop 46646 32859 37999 47417 33630
+= 1 0 57 14129 46923
+w cmd_release 0
+= 0 0 57 14129 46923
+w win_offset 6
+w win_words 10
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 57 14129 46923
+w win_offset 8
+w win_words 2
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 14129 46923
+pop 57623 1596
+= 1 0 57 14129 46923
+w win_offset 65511
+w win_words 2
+w zip_m1 0
+w cmd_rewindow 0
+= 1 2 57 14129 46923
+pop 49767 60561 4534 14043
+= 1 0 57 14129 46923
+w ring_log2 1
+w sequence 0
+w roll 1
+= 1 0 57 14129 46923
+pop 23296 32805
+= 1 0 57 14129 46923
+w win_offset 65535
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 14129 46923
+pop 33576 43085 52594
+= 1 0 57 14129 46923
+w cmd_release 0
+= 0 0 57 14129 46923
+w stop_req 1
+= 0 0 57 14129 46923
+= 0 0 57 14129 46923
+w win_offset 14
+w win_words 3
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 57 14129 46923
+w win_offset 65534
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 14129 46923
+pop 10334
+= 1 0 57 14129 46923
+w run 1
+= 1 0 57 14129 46923
+pop 19843 29352 38861
+= 1 0 57 14129 46923
+w win_offset 65511
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 14129 46923
+w cmd_run_hold 0
+= 0 0 57 14129 46923
+w cmd_arm 0
+= 0 0 57 14129 46923
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 14129 46923
+w win_offset 65528
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 14129 46923
+w seg_sel 0
+= 0 0 57 14129 46923
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 14129 46923
+w win_offset 65534
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 14129 46923
+w cmd_arm 0
+= 0 0 57 14129 46923
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 14129 46923
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 14129 46923
+case walk 50
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 17
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w win_offset 65527
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 14
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 2
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finish 2 1 119712 57 26 0
+= 1 2 57 5024 37818
+pop 17293 40680
+= 1 0 57 5024 37818
+w win_offset 65534
+w win_words 5
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 5024 37818
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 5024 37818
+finishing
+finish 2 1 119773 57 26 0
+= 1 2 57 5085 37879
+pop 10868 53017 20286 62617 29795
+= 1 0 57 5085 37879
+w run 0
+= 1 0 57 5085 37879
+pop 6590 16099 39304 25352
+= 1 0 57 5085 37879
+w cmd_run_hold 0
+= 0 0 57 5085 37879
+w win_offset 65524
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 5085 37879
+pop 29024 38533
+= 1 0 57 5085 37879
+w seg_sel 2
+= 1 0 57 5085 37879
+pop 1359 34255 20340
+= 1 0 57 5085 37879
+w win_offset 11
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5085 37879
+pop 2130 53788
+= 1 0 57 5085 37879
+w win_offset 11
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5085 37879
+pop 2130 53788
+= 1 0 57 5085 37879
+w win_offset 18
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5085 37879
+pop 18064 41451 27573 50704
+= 1 0 57 5085 37879
+w run 1
+= 1 0 57 5085 37879
+pop 37082 60213
+= 1 0 57 5085 37879
+w cmd_arm 0
+= 0 0 57 5085 37879
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 5085 37879
+w cmd_run_hold 0
+= 0 0 57 5085 37879
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 57 5085 37879
+w cmd_run_hold 0
+= 0 0 57 5085 37879
+finishing
+finish 2 1 119855 57 26 0
+= 0 0 57 5085 37879
+w win_offset 1
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 5085 37879
+w run 0
+= 0 0 57 5085 37879
+w stop_req 1
+= 0 0 57 5085 37879
+w win_offset 65527
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 5167 37961
+pop 31428 17550 40937 27059
+= 1 0 57 5167 37961
+w ring_log2 1
+w sequence 1
+w roll 0
+= 1 0 57 5167 37961
+pop 50190
+= 1 0 57 5167 37961
+w ring_log2 1
+w sequence 1
+w roll 0
+= 1 0 57 5167 37961
+pop 36568 59699 46077
+= 1 0 57 5167 37961
+w win_offset 6
+w win_words 7
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 5167 37961
+pop 27665 37265
+= 1 0 57 5167 37961
+w win_offset 17
+w win_words 1
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 5167 37961
+pop 23407 9637 19146 32916
+= 1 0 57 5167 37961
+w win_offset 7
+w win_words 1
+w zip_m1 0
+w cmd_rewindow 0
+= 1 2 57 5167 37961
+pop 41708 27830 50961 37339
+= 1 0 57 5167 37961
+w stop_req 0
+= 1 0 57 5167 37961
+pop 60470 46592 4443
+= 1 0 57 5167 37961
+case walk 51
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65523
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65515
+w win_words 6
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 17
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 2
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 8
+w win_words 10
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 7
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w win_offset 65513
+w win_words 4
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w win_offset 9
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+case walk 52
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65514
+w win_words 5
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 65533
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 18
+w win_words 10
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w win_offset 5
+w win_words 2
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+finishing
+finish 1 1 65530 57 26 1
+= 0 0 0 0 0
+finishing
+finish 1 1 65591 57 26 1
+finishing
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w seg_sel 1
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+case walk 53
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_release 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+finishing
+finish 2 1 11533 57 26 0
+= 0 0 0 0 0
+finishing
+finish 2 1 11594 57 26 0
+finishing
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w win_offset 12
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65511
+w win_words 10
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 18
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65519
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 18
+w win_words 2
+w zip_m1 2
+w cmd_rewindow 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+case walk 54
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+finishing
+finish 0 1 96486 57 26 0
+= 0 0 0 0 0
+finishing
+finish 0 1 96547 57 26 0
+finishing
+= 0 0 0 0 0
+finish 0 1 96608 57 26 0
+= 0 0 0 0 0
+w win_offset 65530
+w win_words 2
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 14688 47482
+pop 57954 39047
+= 1 0 57 14688 47482
+w seg_sel 1
+= 1 0 57 14688 47482
+pop 20982 1964 30309 39707
+= 1 0 57 14688 47482
+w cmd_release 0
+finishing
+finish 0 1 96669 57 26 0
+= 0 0 57 14688 47482
+w cmd_arm 0
+= 0 0 57 14688 47482
+w stop_req 1
+= 0 0 57 14688 47482
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 57 14688 47482
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 57 14688 47482
+w cmd_arm 0
+= 0 0 57 14688 47482
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 14688 47482
+w cmd_release 0
+= 0 0 57 14688 47482
+w win_offset 13
+w win_words 10
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 14749 47543
+pop 13015 22524
+= 1 0 57 14749 47543
+w stop_req 0
+= 1 0 57 14749 47543
+pop 31777 41286 50795
+= 1 0 57 14749 47543
+w cmd_release 0
+= 0 0 57 14749 47543
+w win_offset 65512
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 14749 47543
+w win_offset 65526
+w win_words 7
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 14749 47543
+w win_offset 7
+w win_words 4
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 14749 47543
+w cmd_arm 0
+= 0 0 57 14749 47543
+w stop_req 1
+= 0 0 57 14749 47543
+w cmd_run_hold 0
+= 0 0 57 14749 47543
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 14749 47543
+w win_offset 5
+w win_words 5
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 14749 47543
+= 0 0 57 14749 47543
+w stop_req 0
+= 0 0 57 14749 47543
+w win_offset 8
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 14749 47543
+w win_offset 15
+w win_words 10
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 14749 47543
+w win_offset 65520
+w win_words 6
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 14749 47543
+w cmd_run_hold 0
+= 0 0 57 14749 47543
+w cmd_arm 0
+= 0 0 57 14749 47543
+w cmd_release 0
+= 0 0 57 14749 47543
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 14749 47543
+w run 0
+= 0 0 57 14749 47543
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 57 14749 47543
+w cmd_release 0
+= 0 0 57 14749 47543
+w stop_req 1
+= 0 0 57 14749 47543
+w win_offset 65511
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 14749 47543
+w cmd_arm 0
+= 0 0 57 14749 47543
+= 0 0 57 14749 47543
+case walk 55
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65526
+w win_words 4
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w win_offset 65529
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 7
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 14
+w win_words 8
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 1 1 97207 57 26 1
+= 1 2 57 15287 48081
+pop 2110
+= 1 0 57 15287 48081
+w cmd_release 0
+= 0 0 57 15287 48081
+w win_offset 65518
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 57 15287 48081
+w run 0
+= 1 2 57 15287 48081
+pop 47342 56595 568
+= 1 0 57 15287 48081
+w seg_sel 0
+= 1 0 57 15287 48081
+pop 10077 19586 29095
+= 1 0 57 15287 48081
+w cmd_release 0
+= 0 0 57 15287 48081
+w cmd_release 0
+= 0 0 57 15287 48081
+w stop_req 1
+= 0 0 57 15287 48081
+w cmd_arm 0
+= 0 0 57 15287 48081
+w cmd_release 0
+= 0 0 57 15287 48081
+w win_offset 65531
+w win_words 9
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 15287 48081
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 57 15287 48081
+w win_offset 5
+w win_words 8
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 15287 48081
+pop 43599 53108
+= 1 0 57 15287 48081
+w seg_sel 3
+= 1 0 57 15287 48081
+pop 39412 48665 58174 2147
+= 1 0 57 15287 48081
+w win_offset 9
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 15287 48081
+pop 62617
+= 1 0 57 15287 48081
+w seg_sel 2
+= 1 0 57 15287 48081
+pop 6590 16099 25352
+= 1 0 57 15287 48081
+w cmd_release 0
+= 0 0 57 15287 48081
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 15287 48081
+w cmd_run_hold 0
+= 0 0 57 15287 48081
+w win_offset 65524
+w win_words 4
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 15287 48081
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 57 15287 48081
+= 0 0 57 15287 48081
+w win_offset 65534
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 15287 48081
+pop 57366 1339 10848 20357
+= 1 0 57 15287 48081
+w seg_sel 1
+= 1 0 57 15287 48081
+pop 29866
+= 1 0 57 15287 48081
+w cmd_release 0
+= 0 0 57 15287 48081
+w cmd_arm 0
+= 0 0 57 15287 48081
+w run 1
+= 0 0 57 15287 48081
+w stop_req 0
+= 0 0 57 15287 48081
+finish 1 1 97488 57 26 0
+= 0 0 57 15287 48081
+w cmd_arm 0
+= 0 0 57 15287 48081
+case walk 56
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65517
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 0
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 2 1 54991 104 73 0
+= 1 2 104 5839 38680
+pop 21828
+= 1 0 104 5839 38680
+w cmd_release 0
+finishing
+finish 2 1 55099 57 26 0
+finishing
+= 0 0 104 5839 38680
+w cmd_arm 0
+= 0 0 104 5839 38680
+w cmd_release 0
+= 0 0 104 5839 38680
+w cmd_release 0
+= 0 0 104 5839 38680
+w win_offset 16
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 104 5839 38680
+w win_offset 16
+w win_words 7
+w zip_m1 2
+w cmd_take 0
+= 0 0 104 5839 38680
+w win_offset 14
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 104 5839 38680
+w win_offset 65515
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 0 0 104 5839 38680
+w win_offset 18
+w win_words 1
+w zip_m1 4
+w cmd_take 0
+= 0 0 104 5839 38680
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 104 5839 38680
+w stop_req 1
+= 0 0 104 5839 38680
+w stop_req 0
+= 0 0 104 5839 38680
+live 2 3 55212 2
+= 1 2 2 1964 1966
+pop ? ?
+= 1 0 2 1964 1966
+w run 0
+= 1 0 2 1964 1966
+pop ? ? ? ?
+= 1 0 2 1964 1966
+w cmd_run_hold 0
+= 0 0 2 1964 1966
+w win_offset 65520
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 2 1964 1966
+w seg_sel 3
+= 0 0 2 1964 1966
+w win_offset 65523
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 0 0 2 1964 1966
+w stop_req 1
+= 0 0 2 1964 1966
+w win_offset 65535
+w win_words 2
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 2 1964 1966
+w stop_req 0
+= 0 0 2 1964 1966
+= 0 0 2 1964 1966
+= 0 0 2 1964 1966
+w cmd_release 0
+= 0 0 2 1964 1966
+= 0 0 2 1964 1966
+= 0 0 2 1964 1966
+w win_offset 19
+w win_words 8
+w zip_m1 2
+w cmd_take 0
+= 0 0 2 1964 1966
+w cmd_run_hold 0
+= 0 0 2 1964 1966
+= 0 0 2 1964 1966
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 2 1964 1966
+w win_offset 1
+w win_words 7
+w zip_m1 0
+w cmd_take 0
+= 0 0 2 1964 1966
+case walk 57
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w win_offset 13
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 0 1 81309 84 53 0
+finishing
+= 1 2 84 15773 48594
+pop 26894 36403 45912 55421
+= 1 0 84 15773 48594
+w cmd_release 0
+finish 0 1 81397 57 26 0
+= 0 0 84 15773 48594
+w cmd_run_hold 0
+= 0 0 84 15773 48594
+finishing
+= 0 0 84 15773 48594
+w run 0
+= 0 0 84 15773 48594
+w run 1
+= 0 0 84 15773 48594
+w run 0
+= 0 0 84 15773 48594
+w cmd_arm 0
+= 0 0 84 15773 48594
+w win_offset 13
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 15861 48655
+pop 16356
+= 1 0 57 15861 48655
+w cmd_release 0
+= 0 0 57 15861 48655
+w win_offset 65514
+w win_words 10
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 15861 48655
+pop 29978 11216 58468 39561 22781
+= 1 0 57 15861 48655
+w stop_req 1
+= 1 0 57 15861 48655
+pop 2478 32108 41506 14043
+= 1 0 57 15861 48655
+w cmd_arm 0
+= 0 0 57 15861 48655
+w ring_log2 2
+w sequence 1
+w roll 0
+= 0 0 57 15861 48655
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 57 15861 48655
+w stop_req 0
+= 0 0 57 15861 48655
+w cmd_run_hold 0
+= 0 0 57 15861 48655
+w stop_req 1
+= 0 0 57 15861 48655
+w seg_sel 2
+= 0 0 57 15861 48655
+= 0 0 57 15861 48655
+= 0 0 57 15861 48655
+w win_offset 65515
+w win_words 7
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 15861 48655
+w win_offset 0
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 15861 48655
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 15861 48655
+w win_offset 2
+w win_words 11
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 15861 48655
+w stop_req 0
+= 0 0 57 15861 48655
+w cmd_arm 0
+= 0 0 57 15861 48655
+w win_offset 65512
+w win_words 11
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 15861 48655
+pop 57734 1707 11216 20725
+= 1 0 57 15861 48655
+w win_offset 19
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 15861 48655
+pop 7618 17127 26380
+= 1 0 57 15861 48655
+w win_offset 19
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 15861 48655
+pop 7618 17127 26380 35889 45398
+= 1 0 57 15861 48655
+w win_offset 15
+w win_words 1
+w zip_m1 1
+w cmd_take 0
+= 1 2 57 15861 48655
+pop 44627 35118 63608
+= 1 0 57 15861 48655
+w run 1
+= 1 0 57 15861 48655
+pop 54173 17127 7618 26417 35852
+= 1 0 57 15861 48655
+w win_offset 65525
+w win_words 6
+w zip_m1 1
+w cmd_take 0
+= 0 0 57 15861 48655
+w win_offset 18
+w win_words 8
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 57 15861 48655
+w stop_req 1
+= 1 2 57 15861 48655
+pop 60524 51089
+= 1 0 57 15861 48655
+w cmd_arm 0
+= 0 0 57 15861 48655
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 15861 48655
+w cmd_release 0
+= 0 0 57 15861 48655
+case walk 58
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+= 0 0 0 0 0
+w seg_sel 2
+= 0 0 0 0 0
+w win_offset 4
+w win_words 5
+w zip_m1 2
+w cmd_take 0
+= 0 0 0 0 0
+finishing
+finish 1 1 107726 57 26 0
+= 1 2 57 9422 42216
+pop 45324
+= 1 0 57 9422 42216
+w run 0
+= 1 0 57 9422 42216
+pop 64342
+= 1 0 57 9422 42216
+w cmd_arm 0
+= 0 0 57 9422 42216
+= 0 0 57 9422 42216
+w win_offset 15
+w win_words 3
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 9422 42216
+w seg_sel 2
+= 0 0 57 9422 42216
+= 0 0 57 9422 42216
+w stop_req 1
+= 0 0 57 9422 42216
+w win_offset 1
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 35852 54870
+= 1 0 57 9422 42216
+w win_offset 65526
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 44590 40312 35943 54870 41083
+= 1 0 57 9422 42216
+w cmd_run_hold 0
+= 0 0 57 9422 42216
+w win_offset 65524
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 35300 54062 63571 40312
+= 1 0 57 9422 42216
+w win_offset 65517
+w win_words 3
+w zip_m1 2
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 6773 39524 35300 44553 63571
+= 1 0 57 9422 42216
+w cmd_arm 0
+= 0 0 57 9422 42216
+w stop_req 0
+= 0 0 57 9422 42216
+w stop_req 1
+= 0 0 57 9422 42216
+w seg_sel 2
+= 0 0 57 9422 42216
+w win_offset 14
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 50538 60047 4020 13529 23038
+= 1 0 57 9422 42216
+w stop_req 0
+= 1 0 57 9422 42216
+pop 32291 41800 51309 60818
+= 1 0 57 9422 42216
+w stop_req 1
+= 1 0 57 9422 42216
+pop 4791 14300 23553 33062 42571
+= 1 0 57 9422 42216
+w stop_req 0
+= 1 0 57 9422 42216
+pop 52080 61589 5562
+= 1 0 57 9422 42216
+w win_offset 6
+w win_words 5
+w zip_m1 0
+w cmd_rewindow 0
+= 1 2 57 9422 42216
+pop 12758 22267 31520
+= 1 0 57 9422 42216
+w seg_sel 2
+= 1 0 57 9422 42216
+pop 41029 50538
+= 1 0 57 9422 42216
+w stop_req 1
+= 1 0 57 9422 42216
+pop 60047 4020
+= 1 0 57 9422 42216
+w win_offset 65517
+w win_words 5
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 39541
+= 1 0 57 9422 42216
+w seg_sel 2
+= 1 0 57 9422 42216
+pop 35172 54099
+= 1 0 57 9422 42216
+w win_offset 65525
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 44772 54025 63534 7507 17016
+= 1 0 57 9422 42216
+w cmd_run_hold 0
+= 0 0 57 9422 42216
+w cmd_arm 0
+= 0 0 57 9422 42216
+w cmd_release 0
+= 0 0 57 9422 42216
+w cmd_arm 0
+= 0 0 57 9422 42216
+w win_offset 7
+w win_words 2
+w zip_m1 4
+w cmd_take 0
+= 1 2 57 9422 42216
+pop 64379 36714 46132 65150
+= 1 0 57 9422 42216
+w cmd_arm 0
+= 0 0 57 9422 42216
+w cmd_arm 0
+= 0 0 57 9422 42216
+case walk 59
+w ring_log2 1
+w sequence 0
+w roll 0
+w pre 20
+w post 30
+w run 1
+w cmd_arm 0
+w win_offset 65534
+w win_words 1
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w run 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65517
+w win_words 6
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w win_offset 6
+w win_words 11
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+w win_offset 65535
+w win_words 3
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+w cmd_arm 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w seg_sel 3
+= 0 0 0 0 0
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w win_offset 65534
+w win_words 9
+w zip_m1 1
+w cmd_rewindow 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 10
+w win_words 9
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w run 1
+= 0 0 0 0 0
+finishing
+= 0 0 0 0 0
+w stop_req 1
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 0
+w roll 1
+= 0 0 0 0 0
+w win_offset 65525
+w win_words 4
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w ring_log2 1
+w sequence 1
+w roll 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 11
+w zip_m1 0
+w cmd_rewindow 0
+= 0 0 0 0 0
+w cmd_run_hold 0
+= 0 0 0 0 0
+w stop_req 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65531
+w win_words 2
+w zip_m1 0
+w cmd_take 0
+= 0 0 0 0 0
+w cmd_release 0
+= 0 0 0 0 0
+w win_offset 65532
+w win_words 3
+w zip_m1 4
+w cmd_take 0
+= 0 0 0 0 0
+finish 2 1 39439 57 26 0
+= 1 2 57 6671 39465
+pop 24875 34475 20597
+= 1 0 57 6671 39465
+w cmd_release 0
+= 0 0 57 6671 39465
+w ring_log2 3
+w sequence 1
+w roll 0
+= 0 0 57 6671 39465
+w win_offset 65519
+w win_words 4
+w zip_m1 2
+w cmd_take 0
+= 0 0 57 6671 39465
+w cmd_release 0
+= 0 0 57 6671 39465
+w ring_log2 1
+w sequence 0
+w roll 0
+= 0 0 57 6671 39465
+w run 0
+= 0 0 57 6671 39465
+w win_offset 10
+w win_words 11
+w zip_m1 4
+w cmd_rewindow 0
+= 0 0 57 6671 39465

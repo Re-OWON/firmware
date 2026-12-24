@@ -792,3 +792,120 @@ mod contract {
         (b.set(regs::WIN_WORDS, 0), b.strobe(regs::CMD_TAKE));
     }
 }
+
+/// `Take` against the executable model of the record contract, fpga/verify/model/record_model.py.
+/// The vector file is written by (in the tree root, with an Amaranth Python):
+/// `PYTHONPATH=fpga python3 fpga/verify/model/take_vectors.py mcu/testdata/take_vectors.txt`
+/// The head of that script explains the lines.
+#[cfg(test)]
+mod replay {
+    use super::*;
+    use crate::RegFile;
+    use regs::{events, status, Bus};
+    use std::string::String;
+
+    /// Byte of lane `lane` of the element with index `idx`, as the script's `value`.
+    fn value(idx: usize, lane: usize) -> i8 {
+        (idx * 37 + (idx >> 6) * 5 + lane * 91) as u8 as i8
+    }
+
+    /// The record of a line: format, ring layout, index of the oldest element, length, trigger.
+    fn record(fmt: i64, n: i64, first: i64, length: i64, trigger: Option<(usize, u8)>) -> Record {
+        const IDX_MASK: usize = (1 << 17) - 1;
+        let fmt = [Fmt::Dual, Fmt::Single, Fmt::Peak][fmt as usize];
+        let elem = |k: i64| (first + k) as usize & IDX_MASK;
+        let per = fmt.per_elem();
+        // DUAL: one lane per channel; SINGLE: two samples of one channel; PEAK: CH1 min, CH1 max,
+        // CH2 min, CH2 max
+        let channel = |ch: usize| -> Vec<i8> {
+            (0..length).flat_map(|k| (0..per).map(move |i| value(elem(k), ch * per + i))).collect()
+        };
+        let second = if fmt == Fmt::Single { Vec::new() } else { channel(1) };
+        Record::new(fmt, n as u8, first as usize % Record::capacity(fmt, n as u8), [&channel(0), &second], trigger)
+    }
+
+    fn address(row: &str) -> u8 {
+        (0..=255).find(|&a| regs::ROW_KIND[a as usize].is_some_and(|(name, _)| name == row)).expect("a row of the register map")
+    }
+
+    /// Replays the file; the first difference ends a case. Returns the number of cases and the
+    /// differences.
+    fn replay(text: &str) -> (usize, Vec<String>) {
+        let (mut cases, mut name, mut bad, mut skip) = (0, "", Vec::new(), false);
+        let mut b = RegFile::with(Take::running());
+        for (at, line) in text.lines().enumerate().filter(|(_, l)| !l.starts_with('#')) {
+            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            if word == "case" {
+                (cases, name, skip) = (cases + 1, rest, false);
+                b = RegFile::with(Take::running());
+                continue;
+            }
+            if skip {
+                continue;
+            }
+            let numbers = || rest.split(' ').map(|v| v.parse::<i64>().expect("a number")).collect::<Vec<_>>();
+            let difference = match word {
+                "w" => {
+                    let (row, v) = rest.split_once(' ').expect("row and value");
+                    b.write_raw(address(row), v.parse().expect("a word"));
+                    None
+                }
+                "finish" => {
+                    let v = numbers();
+                    b.finish(record(v[0], v[1], v[2], v[3], (v[4] >= 0).then_some((v[4] as usize, v[5] as u8))));
+                    None
+                }
+                "live" => {
+                    let v = numbers();
+                    b.live = Some(record(v[0], v[1], v[2], v[3], None));
+                    None
+                }
+                "finishing" => {
+                    b.finishing = true;
+                    None
+                }
+                "hold" => {
+                    b.held = true;
+                    None
+                }
+                "fetched" => {
+                    b.fetched = Some(numbers()[0] as usize);
+                    None
+                }
+                "=" => {
+                    let ready = b.read_row(regs::STATUS) & status::TAKE_READY != 0;
+                    let seen = b.read_events(regs::EVENTS) & (events::RECORD_READY | events::FIFO_UNDERRUN);
+                    b.clear_events(regs::EVENTS, seen);
+                    let rows = [addr::TAKE_LEN, addr::TAKE_START, addr::TAKE_REF].map(|row| b.read_raw(row) as i64);
+                    let read = [ready as i64, seen as i64, rows[0], rows[1], rows[2]];
+                    (read[..] != numbers()[..]).then(|| format!("read {read:?}"))
+                }
+                "pop" => rest.split(' ').enumerate().find_map(|(k, expected)| {
+                    let seen = b.events;
+                    b.events = 0;
+                    let got = b.pop(regs::RECORD_FIFO);
+                    let underrun = b.events & events::FIFO_UNDERRUN != 0;
+                    b.events |= seen;
+                    let right = match expected {
+                        "-" => underrun,
+                        "?" => !underrun,
+                        v => !underrun && got == v.parse::<u16>().expect("a word"),
+                    };
+                    (!right).then(|| format!("word {k}: {got}, underrun {underrun}"))
+                }),
+                _ => panic!("line {}: {line}", at + 1),
+            };
+            if let Some(difference) = difference {
+                bad.push(format!("{name}, line {}: `{line}`: {difference}", at + 1));
+                skip = true;
+            }
+        }
+        (cases, bad)
+    }
+
+    #[test]
+    fn the_take_model_reads_what_the_record_model_reads() {
+        let (cases, bad) = replay(include_str!("../../testdata/take_vectors.txt"));
+        assert!(cases > 0 && bad.is_empty(), "{} of {cases} cases differ:\n{}", bad.len(), bad.join("\n"));
+    }
+}
