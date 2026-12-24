@@ -206,11 +206,14 @@ impl Saver {
         }
     }
 
-    /// Nothing to write (no change since the last write) after taking `host_blocks` (the drive's host block write count):
-    /// the part of `poll` that runs when `dirty_at` is None, so the pass may skip `poll` (same state afterwards).
+    /// Nothing to write (no change since the last write): takes `host_blocks` (the drive's host block write count) as
+    /// `poll` would, so the pass may skip `poll`. With a change waiting the count is left to `poll`, which compares it.
     pub fn quiet(&mut self, host_blocks: u32) -> bool {
-        self.host_blocks = host_blocks;
-        self.dirty_at.is_none()
+        let quiet = self.dirty_at.is_none();
+        if quiet {
+            self.host_blocks = host_blocks;
+        }
+        quiet
     }
 
     /// Write when the debounce and the minimum interval have passed and no host block write came meanwhile, or at

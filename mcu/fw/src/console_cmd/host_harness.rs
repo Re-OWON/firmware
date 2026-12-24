@@ -610,6 +610,24 @@ mod tests {
         assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 0));
     }
 
+    /// While the PC writes files to the drive, a changed setting is not written; it is written `DEBOUNCE_MS` after the PC's last
+    /// block (settings_io.rs `poll`; `quiet` runs before it in the same pass and must leave it the block count).
+    #[test]
+    fn fwhost_settings_save_waits_for_host_writes() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let half_second = 500 / PASS_MS;
+        h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
+        let before = h.s.files.saver.writes;
+        h.line("SCPI :CH1:COUPling AC");
+        for _ in 0..20 {
+            h.s.usb.disk.blocks_written += 1;
+            h.passes(half_second);
+            assert_eq!(h.s.files.saver.writes, before, "settings written between two host blocks");
+        }
+        h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
+        assert_eq!(h.s.files.saver.writes, before + 1, "settings written once the host is quiet");
+    }
+
     /// The harness as a console on stdin / stdout for the unit's ETS / generator script `--host` (its transport; the
     /// script's own judge code reads the replies). Drive = the typekey drive (ARB1.CSV only). Protocol: `FWHOST ready ..`
     /// once after boot; per stdin line one `FWHOST> <reply>` line (line ends inside a reply -> ` | `); `@passes <n>` =
