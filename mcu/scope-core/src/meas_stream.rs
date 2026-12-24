@@ -1,13 +1,10 @@
-//! The MCU's own measurement of a held record (own take of <= 8191 steps, judged vs
-//! the true signal; streaming, no sample copy; ../docs/30-take-plan §2 step 3). The measure take reads the
-//! record twice (take.rs: Measure reads 0 and 1, the held record re-taken, test row T2):
-//!  read 0 `Levels`: histogram (256 x u16), min, max, sum, sum of squares -> top / base / thresholds;
-//!  read 1 `Timing`: mid crossings with hysteresis (rising edges, widths), 10 % / 90 % crossings (rise / fall times).
-//! Pop chunks are fed in stream order (`add`); every result is a pure function of the record (host vectors).
-//! Times are in 1/256 measure steps (crossings interpolated linearly between the two samples around the level);
-//! amplitudes in ADC codes (1 code = 1 px, screen-centre relative like the FIFO codes). OWN (not a copy of the FPGA
-//! engine or stock): top/base = histogram mode of the upper / lower half when it holds >= 1/32 of the samples, else
-//! max / min (ramp, sine without plateau); hysteresis = max(2, (top - base) / 20) codes around the mid level.
+//! Measurement of a held record by the MCU: the record streams through in the order of the samples
+//! (`add`), without a copy, and every result is a pure function of the record.
+//!
+//! Read 0, `Levels`: histogram -> extremes, sums, top, base and thresholds. Read 1, `Timing`: mid
+//! crossings with hysteresis (edges, widths) and 10 % / 90 % crossings (rise and fall times).
+//! Times are in 1/256 of a step (`SUB`), interpolated between the two samples around the level.
+//! Amplitudes are ADC codes relative to the screen centre, 1 code = 1 pixel.
 
 /// 1/256 step units per step.
 pub const SUB: i64 = 256;

@@ -390,7 +390,7 @@ impl Default for UserSettings {
 }
 
 impl UserSettings {
-    /// Stock power-on state: every value index 0 except the defaults below (the stock reference shot, docs/28-stock-screen-layout.md).
+    /// Power-on state: every value index 0 except the defaults below.
     pub const fn new() -> Self {
         let mut values = [0u8; SETTINGS];
         values[Setting::Brightness as usize] = 9; // 100 %

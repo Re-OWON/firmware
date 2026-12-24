@@ -1,18 +1,11 @@
-//! The AUTO key (HDS300 manual 'Display unknown signals using automatic Settings': "optimizes position, range,
-//! timebase, and trigger"). Own design (the stock function, not a copy of its code). A bounded multi-pass loop: the app applies
-//! a Setup, waits for settled measure results (measure.rs, per channel), calls `Autoset::step`, and repeats until Done.
+//! The AUTO key: finds range, position, trigger and timebase for an unknown signal. The app applies
+//! a Setup, waits for settled measures, calls `Autoset::step` and repeats until `Step::Done`.
 //!
-//! Per pass:
-//! - vertical (each channel that is on): clipped -> range +2 (x4..x5) and measure again; otherwise the smallest range
-//!   where the signal is at most TARGET_DIV divisions tall, position = the signal mean at screen centre (clamped);
-//!   a flat channel (p2p < FLAT_CODES) keeps its range and gets its mean centred;
-//! - trigger: source = the on channel with edges, then the tallest in divisions, rising, Auto, level = that channel's mean,
-//!   trigger time at screen centre, DC level mode;
-//! - timebase from the trigger source's period: the fastest timebase that shows >= MIN_PERIODS periods on the screen;
-//!   a period only the FPGA counter knows (`ChMeas::hidden`) sets the timebase before the range is judged;
-//!   no period (no edges, flat or not: a slow signal looks flat in a short record) -> one look at TB_FAST when the first
-//!   record is flat and slow, then timebase x10 slower up to TB_NO_EDGE_MAX, then the default; done when a pass changes
-//!   nothing or after MAX_PASSES.
+//! Per pass, each channel that is on gets the smallest range that holds its signal within
+//! `TARGET_DIV` divisions (a clipped one goes 2 ranges up and is measured again), with the mean at
+//! the screen centre. The trigger goes to the mean of the channel with edges, else the tallest.
+//! The timebase shows at least `MIN_PERIODS` periods; without a period the search goes slower.
+//! Done when a pass changes nothing or after `MAX_PASSES`.
 
 use crate::acq::{tb_ns, Slope, TIMEBASES};
 use crate::fe::{vdiv_uv, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN};

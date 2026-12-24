@@ -1,15 +1,11 @@
-//! Signal generator output model (FPGA contract docs/29-generator-design + docs/42-gen).
+//! Signal generator output model: a setting gives the shape table (`point`), the gain and the band
+//! words that `fpgamap::gen` writes. The modulation is in `gen_mod`.
 //!
-//! Own design (the stock functions, not a copy of the stock code): every shape is an uploaded 8192-word table played as wave type 0
-//! (the FPGA keeps 1024 interpolated points + clean-jump info, so square/pulse edges stay sharp); the FPGA's square
-//! (type 1, dwell holds) and pulse (type 3) modes are not used.
-//!
-//! Output path: the user sets amplitude / offset AT THE LOAD (High Z or 1..10k ohm, default 50); the record's points
-//! are open-circuit mV, so V_oc = V_load (R + 50) / R. Amplitude -> band (analog range, GEN_BAND_WORD) + gain word
-//! (GEN_GAIN, linear between the band's two points) x flatness(f); offset -> GEN_BAND_REF on the record's offset line.
-//! The file-preview table and the upload's point / clean-jump values (`point`) are pure integer maths here too (the
-//! modulation maths is `gen_mod`); their bus writes are `fpgamap::gen`.
-//! DAC code = sample x gain >> 16 + (~gain) >> 3 (scales around mid-scale 8192), so tables are full scale 0..16383.
+//! Every shape is a table of 8192 samples at full scale (0..=16383), so `GEN_GAIN` alone sets the
+//! amplitude, around mid-scale 8192. The FPGA plays 1024 of its points, interpolated; a clean jump
+//! is marked at its point, so the edges of square and pulse stay sharp.
+//! Amplitude and offset are set at the load (High Z or 1 to 10k ohm); the record's points are
+//! open-circuit mV, V_oc = V_load (R + 50) / R (`Load::open_circuit`).
 
 use crate::{wave_math, decode_patterns, num::div_round};
 
@@ -37,8 +33,10 @@ const OFS_BAND_WORD: usize = 0x65C;
 const OFS_POINTS: usize = 0x666;
 const OFS_LINE: usize = 0x690;
 const MAX_BANDS: usize = 5;
-/// Flatness knots (Hz) of the record's corr[1..=6] then corr[0] (stock order: [0] = 30 MHz, [1] = 1 MHz, [2..6] = 5..25).
-/// A `static` (not `const`): a named `.rodata.<symbol>` section that the cold `.rodata.*10scope_core3gen*` glob of fw/memory.x places in the cold zone (a const array is inlined / anonymous rodata in the hot zone).
+/// Flatness knots in Hz, ascending; in the record the correction at 30 MHz stands first
+/// (`GenCal::parse`).
+/// A `static`, not a `const`: fw/memory.x puts it into the cold zone by its section name, and the
+/// data of a `const` has none.
 static FLAT_HZ: [u64; 7] = [1_000_000, 5_000_000, 10_000_000, 15_000_000, 20_000_000, 25_000_000, 30_000_000];
 
 /// One amplitude band: analog range word + two (open-circuit mVpp, gain word) points.
@@ -545,8 +543,8 @@ fn share(permille: u16) -> u32 {
     u32::from(permille.min(1000)) * TABLE_LEN as u32 / 1000
 }
 
-/// Built-in arbitrary shapes (stock menu order). Own formulas fitted to the stock look (stock tables captured from the device:
-/// testdata/awgu/tab_*_arb_*.hex; host test `arb_vs_stock`); f32 (M4F FPU).
+/// Built-in arbitrary shapes in menu order: formulas in f32, fitted to tables recorded on the
+/// device (host test `arb_vs_stock`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arb {
     /// sin(90 x) growing as e^(4 (x - 1)) around mid-scale.
@@ -573,11 +571,11 @@ pub enum Arb {
     Gauss,
     /// Haversine (1 - cos 2 pi x) / 2.
     HSine,
-    /// ln(1 + 19 x) / ln 20 (stock Log and ln tables share this curve; stock Log peaks at 0.856, here both full scale).
+    /// ln(1 + 19 x) / ln 20.
     Log,
     /// 1 / (1 + ((x - 1/2) / 0.02)^2).
     Lorentz,
-    /// = Log (stock ln).
+    /// The same curve as `Log`.
     Ln,
     /// (2 x - 1)^2.
     X2,
@@ -1024,7 +1022,8 @@ pub(crate) mod tests {
         assert!(Arb::BesselY.level(0.0).abs() < 1e-6);
     }
 
-    /// Own arb formulas vs the stock tables (both min-max normalized; RMS and worst sample in % of full scale).
+    /// The formulas against the recorded tables, both min-max normalized: the RMS difference in %
+    /// of full scale is within the limit of each shape.
     #[recorded("testdata/awgu/")]
     #[test]
     fn arb_vs_stock() {

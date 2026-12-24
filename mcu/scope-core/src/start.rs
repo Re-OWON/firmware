@@ -32,8 +32,8 @@ pub struct Setup {
     /// Horizontal (trigger) position: trigger time right of the screen centre in ps (negative = left; manual p13). Kept
     /// in time across timebase changes (the picture scales about the centre); Window::at clamps it to the record.
     pub h_pos_ps: i64,
-    /// Trigger menu Coupling AC: the level is an offset from the source's running mean (TRIG_LEVEL_MODE
-    /// 1; stock 0x2F = coupling index: stock app 0x08042c50, name table 0x08047580 DC/AC), else absolute (pos + level).
+    /// Trigger menu Coupling AC: the level is an offset from the source's running mean
+    /// (TRIG_LEVEL_MODE 1), else absolute (pos + level).
     pub trig_ac: bool,
     /// Trigger type, condition, time, band and holdoff (menu TriggerType.. TriggerHoldoff; saved in the setup
     /// bytes, settings VERSION 5).
@@ -186,8 +186,10 @@ impl Setup {
             slope: self.slope,
             sweep: self.sweep,
             relative: self.trig_ac,
-            // AC: offset from the running mean (HYPOTHESIS: 1 px = 1 code as in DC; the FPGA sum wraps mod 256: controls
-            // keeps mean + level on screen at each change; stock keeps one level per coupling, we keep one).
+            // AC: offset from the running mean. HYPOTHESIS: 1 px is 1 code, as in DC; the trigger
+            // point of a signal with a known mean proves it. The FPGA sum wraps modulo 256:
+            // controls keeps mean + level on the screen at each change. Both couplings share one
+            // level.
             level: if self.trig_ac {
                 acq::trig_level(0, self.trig_level_px)
             } else {

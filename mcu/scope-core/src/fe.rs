@@ -1,30 +1,13 @@
-//! Front-end model: channel settings + calibration record -> the front-end registers (fe_ch1/2 0xA1/0xA2,
-//! offset_ch1/2 0xA3/0xA4, frontend arithmetic rows adc_ofs .. gnd_pos 0x24-0x2F; docs/46, docs/32-frontend). Pure arithmetic,
-//! host-tested with hand-computed own-spec rows (trim and skew arithmetic).
+//! Front-end model: the settings of both channels and the calibration record (`Cal`) give the
+//! front-end register values (`front_end`). Pure arithmetic, without a temperature drift term.
 //!
-//! Sources (the stock V8.8.2 app, run in an emulator; stock functions are named by address below, `f16544` = the stock
-//! app function at 0x08016544; record = settings/calibration block, TABLE.BIN layout, RAM 0x20001C60;
-//! channel struct = record + 0x10 + 48 ch: +0 on, +4 pos (i32), +8 coupling (i32), +0x20 range):
-//! - V/div = 25 x u32 0x08047F94[range] uV; per-range byte triples 0x08047FD4 (HDS307S table): atten relay, gain
-//!   code, trigger hysteresis (counts);
-//! - offset DAC 0x08023574: (pos + 3X) (hi - lo) / 6X + lo, X = 25 px/div (0x200002DC, RW-data init), lo/hi =
-//!   u16 record + 0x3EA / + 0x42A + 32 ch + 2 range (DAC at pos -3X / +3X), signed division truncating;
-//! - ADC trims/clamps (same fn): t = c0 + ((|pos + 75| (c8 - c0)) / 2) / 75, c0/c8 = i16 record + 0x6A0 / + 0x6A8;
-//!   only ch1 on: B = t, A = 0, clamps from 0x7F - t; only ch2 on: A = -t, B = 0, clamps from 0x7F + t; else 0, +-0x7F;
-//! - gain 0x08023344 (HDS307S path): g = u16 record + 0x46A + 32 ch + 2 range; one channel on: both groups get its g,
-//!   the other group g -+ skew (i16 record + 0x858); both on: own g, 0x400 when GND coupled (0x08015EBC);
-//! - coupling code (0x29 field) setting 0 -> 1, 1 -> 0, 2 -> 2; one channel on: both fields = its code; GND position
-//!   (0x37/0x38, 0x08012A54): one on = both its pos, both on = own pos.
-//!
-//! Deviations from stock (judged by visible impact, not bit equality):
-//! - both channels off: stock takes gain from the channel being set but coupling/GND position from ch2; no trace is
-//!   shown, so this model uses the both-on rules there (tests check only DAC + trims for that state).
-//! - no offset drift term: the stock drift function is disabled on this device's record (model
-//!   gate), and the (e) unit record measured zero shift <= 0.05 code over a 58-count
-//!   sensor move, so the term (the drift types, the record fields +0x270 / +0x84C / +0x850) is not modelled.
+//! The offset DAC code runs linearly from `dac_lo` at -POS_SPAN to `dac_hi` at +POS_SPAN.
+//! With one channel on, both ADC groups sample it and take its coupling code and marker row; the
+//! other group's gain and trim come from `Cal::halves`, or from the record's skew and trims.
+//! Otherwise each group has its own channel's values; with GND coupling its gain is 1.0.
 
 
-/// Screen pixels per vertical division (stock X, 0x200002DC = 25 after the C-runtime data init).
+/// Screen pixels per vertical division.
 pub const PX_PER_DIV: i32 = 25;
 
 /// Position range end: pos in [-POS_SPAN, POS_SPAN] maps the offset DAC lo..hi (3 divisions).
@@ -38,7 +21,7 @@ pub const RANGE_MAX: u8 = 13;
 /// Number of ranges RANGE_MIN..=RANGE_MAX.
 pub const RANGES: usize = (RANGE_MAX - RANGE_MIN + 1) as usize;
 
-/// V/div in uV per range (stock 25 x u32 0x08047F94[range]).
+/// V/div in uV per range index.
 pub const VDIV_UV: [u32; 16] = [
     5_000, 5_000, 5_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000,
     10_000_000, 10_000_000, 10_000_000,
@@ -50,14 +33,14 @@ pub fn vdiv_uv(range: u8) -> u32 {
     VDIV_UV[(range as usize).min(VDIV_UV.len() - 1)]
 }
 
-/// Per-range relay/PGA bits (stock 0x08047FD4, HDS307S table).
+/// Relay and PGA setting of one range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeBits {
-    /// Attenuator relay (stock 0x2A bit per channel): 1 from 500 mV/div up.
+    /// Attenuator relay: 1 from 500 mV/div up.
     pub atten: u8,
-    /// PGA gain code (stock 0x58, 3 bits per channel).
+    /// PGA gain code, 3 bits per channel.
     pub gain_code: u8,
-    /// Trigger comparator hysteresis in ADC counts (+- this around the level; stock 0x33..0x36).
+    /// Trigger hysteresis in ADC counts. Not read: the trigger uses `acq::TRIG_HYST`.
     pub trig_hyst: u8,
 }
 
@@ -71,7 +54,7 @@ pub const RANGE_BITS: [RangeBits; 15] = [
     rb(0, 4, 6), rb(1, 3, 6), rb(1, 0, 6), rb(1, 1, 6), rb(1, 6, 6), rb(1, 4, 6), rb(1, 1, 6),
 ];
 
-/// Input coupling = the stock channel setting value (channel struct +8).
+/// Input coupling; `from_setting` takes the value of the channel setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Coupling {
     /// setting 0 (HYPOTHESIS name: DC, the power-up default).
@@ -83,7 +66,7 @@ pub enum Coupling {
 }
 
 impl Coupling {
-    /// Stock 0x29 field code.
+    /// Coupling field of the FE_CH1 / FE_CH2 word (`FrontEnd::coupling`).
     pub fn code(self) -> u8 {
         match self {
             Coupling::Dc => 1,
@@ -169,15 +152,14 @@ pub struct Cal {
     /// linearly to 0 at both ends (measured by Self-cal at the centre). Not in the master record (`selfcal::corrected`
     /// sets it).
     pub mid: [[i8; RANGES]; 2],
-    /// Generator output-stage band PWMs with the generator off (stock gen-off routine 0x0802AD68).
+    /// Generator output-stage band PWMs with the generator off.
     pub gen_off: GenOff,
 }
 
-/// Generator band PWM values with the generator off (stock gen-off 0x0802AD68 + apply 0x0801E70C, offset 0 mV):
-/// band_word (0x54) = record + 0x65E (RAM 0x200022BE) only on an "_LS" model, else the stock default 0x0A8C (f16e00);
-/// band_ref (0x56) = the offset-0 point of the record's offset line: (-F0 * (FC - F4)) / (F8 - F0) + F4 with F0 = -1000,
-/// F8 = +1000 (set by the gen-off routine), F4 = i32 + 0x694, FC = i32 + 0x69C (RAM 0x200022F4 / FC; C division).
-/// Measured on the device: F4 8477, FC 5087 -> 0x1A7E; idle output -9.2 mV, -0.596 mV per count.
+/// Generator band PWM values with the generator off (`Cal::parse`).
+/// `band_word`: from the record on a model whose name holds "_LS", else `DEFAULT_BAND_WORD`.
+/// `band_ref`: the code at 0 mV on the record's offset line, which runs through the code F4 at
+/// `F0_MV` and the code FC at `F8_MV`; the division truncates toward 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenOff {
     pub band_word: u16,
@@ -185,7 +167,7 @@ pub struct GenOff {
 }
 
 impl GenOff {
-    /// Stock default band word (non-"_LS" models) and the stock line end points of the offset (mV).
+    /// Band word of the models without "_LS"; below: the ends of the offset line in mV.
     pub const DEFAULT_BAND_WORD: u16 = 0x0A8C;
     const F0_MV: i32 = -1000;
     const F8_MV: i32 = 1000;
@@ -200,7 +182,7 @@ impl GenOff {
 /// (fpga/hds307s/fectl.py OFS_PWM_PERIOD); a larger count is a constant high, no code of any calibration.
 const OFFSET_DAC_MAX: u16 = 30000;
 
-/// Record offsets (TABLE.BIN layout; record base = stock RAM 0x20001C60).
+/// Byte offsets of the fields in a calibration record of the TABLE.BIN layout.
 const OFS_DAC_LO: usize = 0x3EA;
 
 const OFS_DAC_HI: usize = 0x42A;
@@ -221,8 +203,8 @@ const OFS_GEN_F4: usize = 0x694;
 
 const OFS_GEN_FC: usize = 0x69C;
 
-/// The master record in MCU internal flash (0x0807D800, 0x674 B) = RAM 0x20001E50.. = TABLE.BIN offset 0x1F0..
-/// (every calibration field above identical in the device's flash and drive dumps).
+/// The master calibration record in the MCU's internal flash: the bytes of the TABLE.BIN layout
+/// from `MASTER_SHIFT` on.
 pub const MASTER_ADDR: u32 = 0x0807_D800;
 
 pub const MASTER_LEN: usize = 0x674;
@@ -308,14 +290,15 @@ impl Cal {
     }
 }
 
-/// Front-end register values (stock 16-bit words; the interface rows take the low bits, see W_SLICES in regs.rs).
+/// Front-end register values as 16-bit words; the register rows take the low bits (`W_SLICES` in
+/// regs.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Fe {
     pub coupling_code: [u8; 2],
     pub atten: [u8; 2],
     pub gain_code: [u8; 2],
     pub offset: [u16; 2],
-    /// Per ADC group (A = stock 0x59 side, B = 0x5A side).
+    /// Per ADC group (A = CH1's, B = CH2's).
     pub gain: [u16; 2],
     pub adc_ofs: [u16; 2],
     pub clamp_hi: [u16; 2],
@@ -346,7 +329,7 @@ fn sext(v: u32, bits: u32) -> i32 {
     ((v << sh) as i32) >> sh
 }
 
-/// Symmetric clamp pair: the smaller magnitude wins for both signs (stock 0x0802366E).
+/// Symmetric clamp pair: the smaller magnitude wins for both signs.
 fn symmetric(hi: i32, lo: i32) -> (i32, i32) {
     if hi.abs() > lo.abs() {
         (-lo, lo)
@@ -355,7 +338,7 @@ fn symmetric(hi: i32, lo: i32) -> (i32, i32) {
     }
 }
 
-/// Signed 16-bit wrap (stock sxth).
+/// Signed 16-bit wrap.
 fn s16(v: i32) -> i32 {
     v as i16 as i32
 }
@@ -579,7 +562,7 @@ mod tests {
     fn master_record_gives_the_same_cal() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/calib_master.bin");
         let master = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        // calib_master.bin = internal flash 0x0807D000.. (status record, then the master at +0x800).
+        // calib_master.bin starts with a status record; the master follows at +0x800.
         let rec = &master[0x800..0x800 + MASTER_LEN];
         assert_eq!(Cal::parse_master(rec), Cal::parse(&device_table()));
         assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
@@ -695,14 +678,17 @@ mod tests {
         }
     }
 
-    /// Own-spec rows for the arithmetic the sample record cannot exercise (it has adc_ofs_lo = adc_ofs_hi = 1,
-    /// skew 0), computed by hand from the spec, not taken from the stock firmware:
-    /// - trim t = c0 + ((|pos + 75| x (c8 - c0)) / 2) / 75 (truncating): c0 at pos -75, c8 at pos +75, the midpoint at 0;
+    /// Rows for the arithmetic the sample record cannot exercise (it has adc_ofs_lo = adc_ofs_hi =
+    /// 1 and skew 0), computed by hand from the rules below:
+    /// - trim t = c0 + ((|pos + 75| x (c8 - c0)) / 2) / 75, truncating: c0 at pos -75, c8 at pos
+    ///   +75, the midpoint at 0;
     /// - CH1 solo: adc_ofs = [0, t]; CH2 solo: adc_ofs = [-t, 0];
-    /// - clamps: CH1 hi = 0x7F - t, lo = -0x7F - t; CH2 hi = t + 0x7F, lo = t - 0x7F (each held to +-0x7F); then the pair
-    ///   is made symmetric about 0 by the smaller magnitude, which is 127 - |t| here;
-    /// - gain: the solo channel's g on its own group, the other group g + skew (CH1 solo) or g - skew (CH2 solo).
-    /// c0 = -3, c8 = 9 (c8 - c0 = 12), skew = 5, CH1 g = 768, CH2 g = 640, both channels at range 10.
+    /// - clamps: CH1 hi = 0x7F - t, lo = -0x7F - t; CH2 hi = t + 0x7F, lo = t - 0x7F (each held to
+    ///   +-0x7F); then the pair is made symmetric about 0 by the smaller magnitude, here 127 - |t|;
+    /// - gain: the solo channel's g on its own group, the other group g + skew (CH1 solo) or g -
+    ///   skew (CH2 solo).
+    /// c0 = -3, c8 = 9 (c8 - c0 = 12), skew = 5, CH1 g = 768, CH2 g = 640, both channels at range
+    /// 10.
     #[test]
     fn trim_and_skew_arithmetic() {
         let mut cal = Cal::parse(TABLE).unwrap();
@@ -745,7 +731,7 @@ mod tests {
     #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn gen_off_from_record() {
-        // The instrument's record (F4 8477 / FC 5087): stock gen-off values 0x0A8C / 0x1A7E (emulated).
+        // The recorded offset line: 8477 at -1 V, 5087 at 1 V, so 6782 (0x1A7E) at 0.
         gen_off(&device_table(), GenOff { band_word: 0x0A8C, band_ref: 0x1A7E }, 0x1A6F);
     }
 
@@ -766,7 +752,7 @@ mod tests {
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6500);
         r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4001i32.to_le_bytes());
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6501); // 1000 * -4999 / 2000 = -2499 (C truncation; floor = -2500)
-        // "_LS" model: band word from the record (+ 0x65E), else the stock default.
+        // A model with "_LS" takes the band word from the record, any other one the default.
         r[OFS_GEN_BAND1..OFS_GEN_BAND1 + 2].copy_from_slice(&0x1234u16.to_le_bytes());
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_word, 0x0A8C);
         r[OFS_MODEL..OFS_MODEL + 32].fill(0);
@@ -948,8 +934,7 @@ mod invert_tests {
 /// `regs::fe_ch`; the bit ranges below are that table's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrontEnd {
-    /// [1:0] 2 = GND, 1 = DC, 0 = AC (stock setting 0/1/2 in menu order DC/AC/Ground -> 0x29 code
-    /// 1/0/2; HYPOTHESIS names), see Coupling::code.
+    /// [1:0] input coupling: 1 = DC, 0 = AC, 2 = GND (`Coupling::code`).
     pub coupling: u8,
     /// [2] attenuator relay.
     pub atten: bool,

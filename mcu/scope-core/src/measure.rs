@@ -1,12 +1,10 @@
-//! Automatic measurements (manual p19) from the MCU's own take of the newest record plus the FPGA reciprocal counter
-//! (docs/46 stats rows 0xEF-0xFF, docs/37). Interface v3 has no FPGA measure engine (docs/46 §3): the levels (extremes,
-//! top / base, exact sum and sum of squares) and the timing (rising edges, widths, 10 % / 90 % edge times) come from
-//! `meas_stream` on the record the shadow loop takes (fw shadow.rs, ../docs/30-take-plan); the FPGA keeps only the
-//! frequency counter (events / ticks, independent of the timebase).
-//! Times of the take are in 1/256 measure steps, one step = one per-channel sample, so the step period is
-//! 1 / Acq::rate_milli_sps. Amplitudes are ADC codes (1 code = 1 screen px, crate::fe::PX_PER_DIV codes per division),
-//! screen-centre relative; level values count from the channel's GND marker (`Setup::ch[c].pos`).
-//! Deviations from stock (judged by visible impact, not bit equality): integer rounding instead of the stock float math.
+//! Automatic measurements from the levels and the timing of the record (`meas_stream`) and from the
+//! FPGA's frequency counter, which counts independently of the timebase.
+//!
+//! Times of the record are in 1/256 of a step, one step = one sample of the channel, so the step
+//! period is 1 / `Acq::rate_milli_sps`. Amplitudes are ADC codes (1 code = 1 screen pixel) relative
+//! to the screen centre; level values count from the channel's GND marker (`Setup::ch[c].pos`).
+//! The arithmetic is integer with rounding.
 use crate::meas_stream::{LevelResult, Sums, TimingResult, SUB};
 
 const FS_PER_MILLI: u64 = 1_000_000_000_000_000; // 1e15: ps x mSa/s
@@ -319,10 +317,9 @@ pub fn report<W: core::fmt::Write>(w: &mut W, ch: usize, u: &Update, setup: &cra
     write!(
         w,
         " m={} r={} lv={}/{} mm={}/{} pp={} n={} ev={} tk={}",
-        // m and r relative to the GND marker (Seen on the device with the stock-layout engine: the sum is
-        // screen-relative, the RMS around the trace position; autoset::ch_meas, csv_io use the same reference).
+        // m and r count from the channel's GND marker, as in autoset::ch_meas
         milli_code_to_uv(u.mean_gnd_milli_code(setup, ch) as i64, vdiv),
-        // RMS in milli-codes around the GND marker (as the stock RMS: around the trace position)
+        // RMS in milli-codes around the GND marker
         milli_code_to_uv(l.rms_milli(setup.ch[ch & 1].pos) as i64, vdiv),
         i32::from(l.top),
         i32::from(l.base),

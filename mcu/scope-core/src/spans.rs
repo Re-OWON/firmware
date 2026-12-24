@@ -1,20 +1,11 @@
-//! The MCU's own trace spans of the display window, compared with the composite read-back of the FPGA (the "spans"
-//! shadow check). Model = the FPGA render (docs/38-render, task model
-//! of the render testbench), streamed: one `push` per FIFO pop, no sample buffer (RAM: only the spans
-//! themselves, 2 x 300 x 2 bytes).
+//! The MCU's trace spans of the display window, streamed: one `push` per window point, without a
+//! sample buffer. The compositor shows the spans the MCU writes into its span port.
 //!
-//! Per point n of the window (n = 0 .. npts-1): y = clamp(((s + off) * scale >>> 10) + pos, -100 .. 99) (ChanY::y).
-//! Columns x0 ..= x1, Bresenham: acc += ncol per point, the point closes its column when acc + ncol >= npts
-//! (npts >= ncol: point n lies in column x0 + floor(n * ncol / npts); npts < ncol: one column per point, the rest
-//! empty). A column's span = min .. max of its points, plus by style:
-//!  - Vectors (vectors, not ZIP): the previous point, when it is drawn (n > miss);
-//!  - Join (dots, not ZIP): a closed column waits for the first point of the next column and includes it; the last
-//!    column is written alone (the RTL's flush clock);
-//!  - Zip: min .. max only (as the stock simulation shows).
-//! Roll (`miss` > 0): window points n < miss are not written yet: a column closed by such a point stays empty, and
-//! they never join a span.
-//! Upload (`upload`): interface v3 has no FPGA render; the compositor shows the spans the MCU writes
-//! into its span port (docs/46 rows 0x68-0x6A, fpga/hds307s/compose.py 'live spans').
+//! Point n of npts lies in column x0 + floor(n * ncol / npts); with npts < ncol each point has
+//! its own column and the rest stays empty. A column's span runs from the lowest to the highest y
+//! (`ChanY::y`) of its points; `Style` names what it takes from its neighbours.
+//! Points n < `miss` (a roll has not written them yet) are not drawn: a column that closes with one
+//! stays empty, and none joins a span.
 
 use crate::window::{ChanY, Mode};
 
@@ -91,8 +82,11 @@ impl ChanY {
 /// How a column's span reaches beyond its own points (as the FPGA render).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
+    /// The previous point, when it is drawn.
     Vectors,
+    /// Dots: the first point of the next column; the last column is written alone.
     Join,
+    /// Nothing.
     Zip,
 }
 

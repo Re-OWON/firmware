@@ -1,34 +1,10 @@
-//! Display window + render model: the acquisition setting -> read-out window (0x50..0x54)
-//! and the XY block rows (0xD0..0xD6, docs/46). Pure arithmetic, host-tested.
+//! Display window: an acquisition setting gives the read-out window of its record (`Window`) and
+//! the mapping of the samples to the screen (`Render`). Pure arithmetic.
 //!
-//! Screen: 300 trace columns (render cols 0..299 = graticule x 10..311), 12 divisions of 25 columns (docs/39-compose grid
-//! lines every 25). S = samples on screen = 12 x samples/div (exact rational from acq.rs rates).
-//!
-//! Sources (stock V8.8.2 app, disassembled):
-//! - F = samples per column, float 0x20001BE0; zip 0x08039BA8: 1.2<F<1.3 -> 7, 2.4<F<2.6 -> 3, 12.4<F<12.6 -> 13,
-//!   F < 2 -> 1, else trunc(F); interp 0x08039C4C (G = columns per sample, 0x20001BE4): G < 0.9 -> 1, ~1.25 -> 7,
-//!   ~2.5 -> 3, ~6.25 -> 6, ~12.5 -> 13, else trunc(G); len 0x0803B288: 300, 600 when F >= 2;
-//! - trigger at the centre (own rule on the v3 FPGA): win_start = the trigger sample (`Acq::trig_sample`,
-//!   where our recorder puts the trigger element in the record) - half the window's span, so the trigger sample is the
-//!   first sample of column 150 as drawn (INTERP windows: the sub-sample alignment of `trig_align` puts the drawn edge,
-//!   measured by a line fit as the unit check does, at column 149.96-150.20, spread <= 1.08 column over the 77 INTERP
-//!   settings; tested tolerance: mean within 1.0 column of 150, spread <= 1.1, `drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting`
-//!   and `recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting` in fpgamap spans.rs); 0x50 = win_start (the FPGA reads first = (sample domain ? 2 x end : end) - depth +
-//!   0x50, docs/47 section 7.3 'Window', no lead added);
-//! - horizontal (trigger) position (HDS300 manual p13): a time offset of the trigger right of the screen
-//!   centre; the window moves within the record by that many samples (`Window::at`), clamped so the read-out window
-//!   stays inside the record (`Window::pan_range_ps` = today's range of one record)., pan first, split
-//!   the rest: `Window::h_range_ps` = every h-pos whose trigger sample lies in `Acq::split_bounds` with the window
-//!   inside the record; inside the pan range `Acq::split` = 0, beyond it the excess samples (even in SINGLE / PEAK) move
-//!   the trigger in the record (`Window::split_for`). The stock numeric range is OPEN.
-//! - render: cols 0/299 (0x080421DC), y = clamp(((s + off) x scale >> 10) + pos) (0x080232BC), style 1 = vectors by
-//!   default (0x0801E6EC), xy 0.
-//!
-//! Deviations from stock (judged by visible impact vs the true signal, not bit equality):
-//! - stock's codes for non-integer ratios (zip 7/3/13, interp 7/3/6/13 at 1.25/2.5/6.25/12.5) are no integer ratios of
-//!   the interface (0x51/0x54 = plain samples per group / outputs per sample); ours = the integer ratio below the
-//!   exact one plus a window length that spans exactly S samples (render spreads WIN_LEN points over the columns,
-//!   docs/38-render), so the time scale is exact at every timebase.
+//! The window spans the 12 divisions of the screen within one point: the samples per group or the
+//! points per sample are integers (`Mode`), the window length makes up the rest.
+//! The trigger sample is the first sample of column 150. The horizontal position moves the window
+//! inside the record first, then the trigger inside the record (`Window::split_for`).
 
 use crate::acq::{tb_ns, Acq, AcqDerived};
 use crate::num::{div_i128, div_round_i128, div_u128};
@@ -43,7 +19,7 @@ pub const DIVS: u32 = 12;
 /// Read-out FIFO limit of one window (docs/47 section 7.3: `ready` rises at min(win_words, 1000) words).
 pub const WIN_MAX: u16 = 1000;
 
-/// Q10 display gain 1.0 (stock register 0x6C).
+/// Q10 display gain 1.0.
 pub const Y_SCALE_ONE: u16 = 0x400;
 
 /// Read-out mode of a window.
@@ -336,7 +312,7 @@ impl Window {
         samples_ps(acq, lo, hi)
     }
 
-    /// Register values: (zip, interp); the unused one = 1 (stock writes 1 when off).
+    /// Register values: (zip, interp); the unused one = 1.
     pub fn ratios(&self) -> (u16, u16) {
         match self.mode {
             Mode::Pass => (1, 1),
@@ -387,7 +363,7 @@ impl Window {
 pub struct ChanY {
     /// ADC zero offset (calibration; 0 until set).
     pub off: i16,
-    /// Q10 gain (Y_SCALE_ONE live; stock rescales a stopped trace on a V/div change).
+    /// Q10 gain (`Y_SCALE_ONE` = 1.0).
     pub scale: u16,
     /// Position in pixels (25 per division).
     pub pos: i16,
@@ -403,7 +379,7 @@ impl Default for ChanY {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Render {
     pub y: [ChanY; 2],
-    /// true = vectors (stock default), false = dots.
+    /// true = vectors, false = dots.
     pub vectors: bool,
     pub xy: bool,
 }
@@ -432,7 +408,8 @@ fn samples_ps(acq: &Acq, lo: i32, hi: i32) -> (i64, i64) {
     (ps(lo), ps(hi))
 }
 
-/// Points of the stock SCPI screen record (`:DATa:WAVe:SCReen:CHn?`, the stock SCPI reference: 600 bytes; HEAD FULLSCREEN/DATALEN).
+/// Points of one screen record of the SCPI query `:DATa:WAVe:SCReen:CHn?`, the count the original
+/// firmware sends.
 pub const SCREEN_POINTS: usize = 600;
 
 /// What the FPGA tells of a taken record (rows 0x5A, 0x5C, 0x5D; valid from take ready): positions in elements of the ring.
@@ -538,7 +515,7 @@ mod tests {
             match w.mode {
                 Mode::Zip(z) => assert!(z >= 2 && (z as f64) <= f && f < z as f64 + 1.0, "{a:?} {w:?}"),
                 Mode::Pass => assert!((1.0..2.0).contains(&f), "{a:?} {w:?}"),
-                // max 40 = two channels at 5 ns (7.5 samples; stock writes 40 too), resample.py r > 31 path
+                // max 40 = two channels at 5 ns/div: 7.5 samples on 300 columns
                 Mode::Interp(i) => assert!(i >= 2 && i <= 40 && 1.0 / f <= i as f64, "{a:?} {w:?}"),
             }
             assert!(zip == 1 || interp == 1);
@@ -699,10 +676,11 @@ mod tests {
         assert_eq!((k4.regs().pre, k4.regs().post), (2000, 1999));
     }
 
-    /// Stock values where stock uses plain integers: 4K at tb >= 7 = 250 samples/div -> zip 10, len 600; the 5 ns
-    /// timebase at 250 MSa/s = 15 samples -> interp 20. The start is our own (trigger sample - half the span).
+    /// Whole ratios: K4 at 20 ms/div has 250 samples per division -> zip 10, 600 points; 5 ns/div
+    /// at 250 MSa/s has 15 samples on the screen -> interp 20. The window starts half its span
+    /// before the trigger sample.
     #[test]
-    fn stock_points() {
+    fn whole_ratio_windows() {
         let a = Acq { tb: 20, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         assert_eq!(Window::of(&a), Window { mode: Mode::Zip(10), win_start: a.trig_sample() - 1500, win_len: 600 });
         let a = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
@@ -711,7 +689,8 @@ mod tests {
         assert_eq!(w, Window { mode: Mode::Interp(20), win_start: a.trig_sample() - 8, win_len: 300 });
     }
 
-    /// Non-integer ratios (stock code 7/3/13 cases) keep the exact time scale: F = 12.5 -> zip 12, 625 pairs x 2.
+    /// A ratio that is no integer keeps the time scale: 12.5 samples per column -> zip 12, 313
+    /// pairs (626 points).
     #[test]
     fn non_integer_ratio_exact() {
         let mut hits = 0;

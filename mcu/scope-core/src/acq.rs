@@ -1,27 +1,17 @@
-//! Acquisition + trigger model: the user settings (timebase, memory depth, channels on, trigger)
-//! -> interface v3 register values (docs/46) and their write order. Pure tables + arithmetic, host-tested.
+//! Acquisition and trigger model: the user settings (timebase, depth, channels on, trigger) give
+//! the register values of the recorder and the trigger. Pure tables and arithmetic.
 //!
-//! Sources (stock V8.8.2 app, disassembled):
-//! - rate index = row[depth][tb], rows 0x08047C00 (two channels on) / 0x08047C4C (one or none), HDS307S branch
-//!   (no "_LS", model chars [4..5] != "10": HYPOTHESIS until the RAM model string is read on the device);
-//! - rate floats 0x08047B50 (MSa/s); 0x08015F48: index 1 -> 4 samples/clock, index 2 -> 2, else 1 and
-//!   div = trunc(125.0f / rate) (float); HDS307S rows never use index 0/1;
-//! - s/div strings 0x080146BC.. ("1.0ns" .. "1000s"); tb 0 = "5.0ns": HYPOTHESIS from the rows (samples/div = 250 per 4K
-//!   from tb 7 on, gaps only where 125 MHz / rate is no integer), checked on the device (screen s/div label);
-//! - pre/post (0x080421DC, docs/17 'k32' table, emulated): pre = depth/2 + 15, post = depth/2 + 17 (centred trigger);
-//! - trigger levels (0x08021468): rising hi = L, lo = L - 12; falling hi = L + 12, lo = L; only the source channel's pair.
-//!
-//! Deviations from stock (judged by visible impact vs the true signal, not bit equality):
-//! - divider = the exact 125 MHz / nominal rate; stock's float truncation gives one less at rate indices 25..28
-//!   (124999 for 1 kSa/s: -8 ppm timebase error, not visible) -> ours is exact;
-//! - trigger thresholds saturate to the signed 8-bit range; stock wraps (L + 12 > 127 -> negative hi = wrong trigger).
+//! The rate index comes from a table (`ROW_TWO_CH`, `ROW_ONE_CH`) or from `fit_rate_index`;
+//! `RATE_DIV` gives the exact divider of the 125 MHz sample clock.
+//! The trigger thresholds are the level and, `TRIG_HYST` before it, the re-arm level. They saturate
+//! to the signed 8-bit range of the ADC: a wrapped one would trigger at the wrong level.
 
 
 
-/// Number of timebase steps (stock rows hold 38 bytes, the last three 0).
+/// Number of timebase steps.
 pub const TIMEBASES: usize = 35;
 
-/// s/div labels as the stock UI prints them (stock strings, tb 0 = 5 ns: see the module note).
+/// s/div labels as the screen and the SCPI header show them, one per timebase index.
 pub const TB_LABEL: [&str; TIMEBASES] = [
     "5.0ns", "10ns", "20ns", "50ns", "100ns", "200ns", "500ns", "1.0us", "2.0us", "5.0us", "10us", "20us", "50us",
     "100us", "200us", "500us", "1.0ms", "2.0ms", "5.0ms", "10ms", "20ms", "50ms", "100ms", "200ms", "500ms", "1.0s",
@@ -44,7 +34,8 @@ pub const fn one_two_five(i: usize, unit: u64) -> u64 {
     v
 }
 
-/// Stock rate-index rows [depth 4K, 8K], HDS307S branch.
+/// Rate index (`RATE_DIV`) per timebase with both channels on, [`Depth::K4`, `Depth::K8`];
+/// `ROW_ONE_CH`: with one or no channel on.
 const ROW_TWO_CH: [[u8; TIMEBASES]; 2] = [
     [3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20, 22, 23, 24, 26, 27, 28, 30, 31, 32, 34, 35, 36, 38, 39],
     [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 5, 7, 8, 10, 11, 13, 14, 15, 17, 18, 19, 21, 22, 23, 25, 26, 27, 29, 30, 31, 33, 34, 35, 37, 38],
@@ -66,7 +57,7 @@ pub const RATE_DIV: [u32; 40] = [
 /// Rate index 2 = both ADCs on one channel (INTERLEAVE = 1, 250 MSa/s).
 pub const RATE_INTERLEAVE: u8 = 2;
 
-/// Stock trigger hysteresis in ADC codes.
+/// Trigger hysteresis in ADC codes.
 pub const TRIG_HYST: i16 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -91,7 +82,7 @@ impl Depth {
     /// Every depth (host tests iterate it).
     pub const ALL: [Depth; 6] = [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
 
-    /// Samples per channel in a record (stock depth table {4000, 8000}; shadow depths 8192 / 16384; deep 32768 / 65536).
+    /// Samples per channel in a record.
     pub const fn samples(self) -> u32 {
         match self {
             Depth::K4 => 4000,
@@ -109,9 +100,10 @@ impl Depth {
     }
 }
 
-/// Fastest usable rate index whose 12 screen divisions fit in `depth` samples (deep-depth review): RATE_DIV != 0,
-/// index 2 (interleave, 250 MSa/s) only with one channel on; the slowest index when nothing fits. Applied to 4000 it
-/// equals both stock K4 rows (test); K8 keeps its stock rows (the rule gives 7500 where stock shows 6000).
+/// Fastest usable rate index whose 12 screen divisions fit in `depth` samples; the slowest index
+/// when nothing fits. Usable: `RATE_DIV` is not 0, and index 2 (interleave, 250 MSa/s) only with
+/// one channel on. For 4000 samples it gives the K4 rows of the tables (test). The K8 rows differ:
+/// at 7 timebases they put 6000 samples on the screen where this rule gives 7500.
 pub const fn fit_rate_index(depth: u32, tb: usize, one_ch: bool) -> u8 {
     let mut i = RATE_INTERLEAVE as usize;
     while i < RATE_DIV.len() {
@@ -277,7 +269,8 @@ impl Acq {
         self.centred_regs().segments()
     }
 
-    /// Stock rate index: two channels on -> the two-channel row, else (one or none) the one-channel row.
+    /// Rate index: K4 to S16K from the table row of the channels on (both, or one and none), K32
+    /// and K64 by `fit_rate_index`.
     pub fn rate_index(&self) -> u8 {
         let two_ch = self.ch_on[0] && self.ch_on[1];
         let d = match self.depth {
@@ -802,10 +795,10 @@ pub struct TrigRegs {
     pub serial: SerialWord,
 }
 
-/// Trigger level in ADC codes from the screen level `level` (pixels above the source channel's GND marker) and that
-/// channel's position `pos` (pixels): the offset DAC moves the channel by `pos` in the analog path at one ADC code per
-/// pixel, so L = pos + level (stock level setter emulated on the TABLE.BIN snapshot: level 84 -> hi/lo
-/// 0x54/0x48 at pos 0, +10 at pos 10). Clamped to the signed 8-bit ADC range.
+/// Trigger level in ADC codes from the screen level `level` (pixels above the source channel's GND
+/// marker) and that channel's position `pos` (pixels). The offset DAC moves the channel by `pos` in
+/// the analog path at one ADC code per pixel, so the result is their sum, clamped to the signed
+/// 8-bit range.
 pub fn trig_level(pos: i32, level: i32) -> i16 {
     (pos + level).clamp(-128, 127) as i16
 }
@@ -933,10 +926,10 @@ mod tests {
         }
     }
 
-    /// Every used rate index has the exact divider `floor(125 MHz / nominal rate)`, computed here from the rate formula
-    /// above in exact integer arithmetic. A stock-style f32 truncation `(125.0f32 / rate_f32) as u32` agrees with it at
-    /// every index except 25..=28 (1 kSa/s .. 125 Sa/s), where the f32 rate is slightly above nominal and the quotient
-    /// falls one short (124999 instead of 125000); our dividers are exact there.
+    /// Every used rate index has the exact divider `floor(125 MHz / nominal rate)`, computed here
+    /// in integers from the rate formula above. The f32 quotient `(125.0f32 / rate_f32) as u32`
+    /// agrees except at the indices 25..=28 (1 kSa/s .. 125 Sa/s): there the f32 rate is slightly
+    /// above nominal and the quotient one too small.
     #[test]
     fn dividers_vs_stock() {
         for a in all_acq() {
@@ -958,8 +951,8 @@ mod tests {
         }
     }
 
-    /// Deep-depth the derived rate rule applied to 4000 equals both stock K4 rows at every timebase; K32 shows at
-    /// most 30000 samples on screen (12 div) at every timebase and channel count.
+    /// `fit_rate_index` for 4000 samples equals both K4 rows at every timebase; K32 shows at most
+    /// 30000 samples on the screen (12 divisions) at every timebase and channel count.
     #[test]
     fn fit_rate_index_matches_k4_rows_and_bounds_k32() {
         for tb in 0..TIMEBASES {
@@ -1066,7 +1059,7 @@ mod tests {
         let f = ft.regs();
         assert_eq!((f.hi, f.lo), ((-8i16) as u16, (-20i16) as u16));
         assert_eq!((f.source, f.slope, f.sweep, f.level_mode), (1, 1, 2, 1));
-        // saturation instead of the stock wrap
+        // the thresholds saturate, they do not wrap
         let top = Trig { level: 120, ..ft }.regs();
         assert_eq!((top.hi, top.lo), (127, 120));
         let bottom = Trig { slope: Slope::Rising, level: -120, ..ft }.regs();
@@ -1129,7 +1122,7 @@ mod tests {
 
     #[test]
     fn trig_level_oracle() {
-        // Stock level setter (emulated): level 84 -> hi/lo 0x54/0x48 at pos 0; pos 10 adds 10.
+        // Rising: hi = pos + level, lo = 12 codes (`TRIG_HYST`) below it.
         let t = |pos, level| Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Auto, relative: false, level: trig_level(pos, level), qual: TrigQual::EDGE }.regs();
         assert_eq!((t(0, 84).hi, t(0, 84).lo), (0x54, 0x48));
         assert_eq!((t(10, 84).hi, t(10, 84).lo), (0x5E, 0x52));
