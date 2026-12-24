@@ -232,6 +232,7 @@ impl Dma {
     /// Bus error test (console XE): one halfword from a reserved address (0x3000_0000: no slave on the GD32F303 bus matrix;
     /// checked on the device: LOOP? 'last bus' after XE)
     /// into RAM = a real bus error (ERRIF0) through the normal wait path; nothing reaches the FPGA.
+    #[cfg(any(test, feature = "debug-cmds"))]
     pub fn fault_probe(&mut self) -> Result<(), DmaError> {
         let mut sink = [0u16; 1];
         // SAFETY: 0x3000_0000 has no slave on the GD32F303 bus matrix, so the read reaches no memory and no register;

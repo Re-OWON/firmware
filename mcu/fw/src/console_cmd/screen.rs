@@ -51,7 +51,7 @@ pub(super) fn console_screen(
             let name = ui::screens::ALL[n].0;
             ui.redraw.show_test_screen(n as u8);
             finish_running_sweep(hw, acq, ui, power, files);
-            let (words, us) = (ui::FRAME_WORDS, ui.sweep.last_us);
+            let (words, us) = (ui::FRAME_WORDS, ui.sweep.stats().last_us);
             out.say(reply::screen(n, name, words, us));
         }
         ScreenCmd::Shot(pace_us) => {
@@ -92,7 +92,7 @@ pub(super) fn console_screen(
             }
         }
         ScreenCmd::PushFault => {
-            ui.sweep.push_fault = true;
+            ui.sweep.fail_next_push();
             ui.redraw.request();
             out.say(reply_lit(lit!(b"XE armed: the next band push reads a reserved address")));
         }

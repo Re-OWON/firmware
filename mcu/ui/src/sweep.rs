@@ -52,6 +52,7 @@ pub trait BandSink {
     ) -> Result<(), Self::Error>;
     /// Error path test (console XE): the failing bus access that stands in for a band push (no push runs; the sweep
     /// still runs `during` after it).
+    #[cfg(any(test, feature = "debug-cmds"))]
     fn bus_fault(&mut self) -> Result<(), Self::Error>;
 }
 
@@ -85,71 +86,85 @@ pub struct PassLimit {
     pub max_deferred: u16,
 }
 
-/// Band sweep state (see the module doc). `back` = the second band buffer.
-pub struct Sweep<'b, E> {
-    pub next: Option<usize>,
-    /// Bands of the running sweep (the request mask taken at its start).
-    pub mask: BandMask,
-    /// Bands uploaded so far in the running sweep (its parity picks the band buffer).
-    pub done: u8,
-    pub cycles: u32,
-    pub passes: u16,
-    /// Last complete sweep: render + upload time in us and the passes it took; slowest single band since boot.
+/// What the console reads of the sweeps (`Sweep::stats`); nothing here steers a sweep.
+#[derive(Clone, Copy)]
+pub struct SweepStats<E> {
+    /// Last complete sweep: render + upload time in us, the passes it took, the bands it uploaded.
     pub last_us: u32,
     pub last_passes: u16,
-    pub max_band_us: u32,
-    /// Band index of `max_band_us` (LOOP SWEEP? 'band <i>': which band is the slowest).
-    pub max_band: u8,
-    /// Text work of band `max_band` (`cycles` in Frame text clock ticks, `max_band_text_us` converts).
-    pub max_band_text: crate::TextStats,
-    /// Bands uploaded by the last complete sweep.
     pub last_bands: u8,
-    /// Slowest band (draw + wait for the previous push, us) of the running sweep so far: the estimate of a band
-    /// not measured yet (`band_us` entry 0).
-    pub sweep_band_us: u32,
+    /// Slowest band since boot or LOOP CLEAR: its time, its index, its text work
+    /// (`Sweep::max_band_text_us` converts the clock ticks).
+    pub max_band_us: u32,
+    pub max_band: u8,
+    pub max_band_text: crate::TextStats,
+    /// Passes without a band since boot or LOOP CLEAR, over all bands and sweeps
+    /// (LOOP SWEEP? 'deferred').
+    pub deferred_total: u32,
+    /// Sweeps completed with all BANDS bands since boot or LOOP CLEAR (LOOP SWEEP? 'full').
+    pub full_sweeps: u32,
+    /// The last of them: us from its first pending pass (deferred passes included) to its end
+    /// (LOOP SWEEP? 'wall'); `last_us` counts only the passes that drew.
+    pub last_wall_us: u32,
+    /// Failed band pushes since boot (each one ends the sweep, every band is requested again).
+    pub push_errors: u16,
+    /// Kind of the last failed band push (LOOP? 'push errors N last KIND'; None = none since boot).
+    pub last_push_error: Option<E>,
+}
+
+/// Band sweep state (see the module doc). `back` = the second band buffer.
+pub struct Sweep<'b, E> {
+    /// The running sweep's next band, not drawn yet (None = no sweep runs).
+    next: Option<usize>,
+    /// Bands of the running sweep.
+    mask: BandMask,
+    /// Bands uploaded so far in the running sweep (its parity picks the band buffer).
+    done: u8,
+    /// Clock ticks and passes of the running sweep so far.
+    cycles: u32,
+    passes: u16,
+    stats: SweepStats<E>,
+    /// Slowest band (draw + wait for the previous push, us) of the running sweep so far: the
+    /// estimate of a band not measured yet (`page_band_us` entry 0).
+    sweep_band_us: u32,
     /// Last measured time per band and page (us, saturating; 0 = not measured since boot): the
     /// band's own cost estimate. The first band of a pass measures its draw only, a later one
     /// draw + wait for the previous push. In the Sweep (a static), not on the stack. Another
     /// page's costs are no estimate of this one's: `band_us` reads the row of `page`.
     page_band_us: [[u16; BANDS]; PAGE_SLOTS],
     /// `page_slot` of the page the last `track` saw.
-    pub page: u8,
-    /// The second band buffer (the k-th band of a sweep is drawn into buffer k & 1 while the sink pushes band k - 1 from the other).
-    pub back: &'b mut Frame,
-    /// Passes in a row that ran no band because the pass had no room for it (`step_in_pass`); 0 after a pass that drew.
-    pub deferred: u16,
-    /// Passes without a band since boot or LOOP CLEAR (`step_in_pass`): the total over all bands and sweeps (LOOP
-    /// SWEEP? 'deferred'); the cap `max_deferred` is per band (passes in a row, `deferred`).
-    pub deferred_total: u32,
-    /// `pass_used_us` of the last `LIGHT_WINDOW` passes of `step_in_pass` since the running sweep (or its first
-    /// deferred request) began (ring, oldest overwritten; u32::MAX = no pass): a band is deferred only if the lightest
-    /// of them would still fit it.
+    page: u8,
+    /// The second band buffer (the k-th band of a sweep is drawn into buffer k & 1 while the sink
+    /// pushes band k - 1 from the other).
+    back: &'b mut Frame,
+    /// Passes in a row that ran no band because the pass had no room for it (`step_in_pass`); 0
+    /// after a pass that drew. `PassLimit::max_deferred` caps it.
+    deferred: u16,
+    /// `pass_used_us` of the last `LIGHT_WINDOW` passes of `step_in_pass` since the running sweep
+    /// (or its first deferred request) began (ring, oldest overwritten; u32::MAX = no pass): a band
+    /// is deferred only if the lightest of them would still fit it.
     recent_pass_us: [u32; LIGHT_WINDOW],
     /// Ring index of the next `recent_pass_us` entry.
     recent_at: u8,
-    /// Clock reading of the first pass that had a pending request of the running sweep (None = no request waiting).
+    /// Clock reading of the first pass that had a pending request of the running sweep (None = no
+    /// request waiting).
     wall_start: Option<u32>,
-    /// Sweeps completed with all BANDS bands since boot or LOOP CLEAR (LOOP SWEEP? 'full').
-    pub full_sweeps: u32,
-    /// Last complete sweep of all BANDS bands: us from its first pending pass (deferred passes included) to its end
-    /// (LOOP SWEEP? 'wall'); the sweep time `last_us` counts only the passes that drew.
-    pub last_wall_us: u32,
-    /// Failed band pushes since boot (each one = the sweep ends, every band is requested again).
-    pub push_errors: u16,
-    /// Kind of the last failed band push (LOOP? 'push errors N last KIND'; None = no error since boot).
-    pub last_push_error: Option<E>,
-    /// Bus error test (console XE): the next band push is `BandSink::bus_fault` (no push runs; `during` still runs).
-    pub push_fault: bool,
+    /// Bus error test (console XE): the next band push is `BandSink::bus_fault` (no push runs;
+    /// `during` still runs).
+    #[cfg(any(test, feature = "debug-cmds"))]
+    push_fault: bool,
     /// Cycle counter ticks per us (the clock function's rate).
     per_us: u32,
     /// What the last `track` saw (None = nothing drawn yet: every band).
     drawn: Option<Drawn>,
     /// The FFT label key of the last pass's inputs (`screen::FftMemo`), beside `drawn`.
     fft_memo: crate::screen::FftMemo,
-    /// Bands changed since the running sweep began (screen::dirty) or of a failed push: the next sweep's, with the request's.
+    /// Bands of the next sweep: changed since the running one began (screen::dirty) or of a failed
+    /// push; the request's bands join them.
     pending: BandMask,
-    /// The page change's sweep (`page_sweep`): set by `track` on a page change, ended by the first sweep that
-    /// started after it, so it lasts at most two sweeps (one running at the change, then its own).
+    /// The page change's sweep (`page_sweep`): set by `track` on a page change, ended by the first
+    /// sweep that started after it, so it lasts at most two sweeps (one running at the change, then
+    /// its own).
     page_sweep: PageSweep,
 }
 
@@ -171,41 +186,55 @@ impl<'b, E: Copy> Sweep<'b, E> {
     pub fn new(back: &'b mut Frame, cycles_per_us: u32) -> Self {
         Sweep {
             next: None,
-            fft_memo: crate::screen::FftMemo::new(),
             mask: 0,
             done: 0,
             cycles: 0,
             passes: 0,
-            last_us: 0,
-            last_passes: 0,
-            max_band_us: 0,
-            max_band: 0,
-            max_band_text: crate::TextStats { cycles: 0, calls: 0, glyphs: 0 },
-            last_bands: 0,
+            stats: SweepStats {
+                last_us: 0,
+                last_passes: 0,
+                last_bands: 0,
+                max_band_us: 0,
+                max_band: 0,
+                max_band_text: crate::TextStats { cycles: 0, calls: 0, glyphs: 0 },
+                deferred_total: 0,
+                full_sweeps: 0,
+                last_wall_us: 0,
+                push_errors: 0,
+                last_push_error: None,
+            },
             sweep_band_us: 0,
             page_band_us: [[0; BANDS]; PAGE_SLOTS],
             page: 0,
             back,
             deferred: 0,
-            deferred_total: 0,
             recent_pass_us: [u32::MAX; LIGHT_WINDOW],
             recent_at: 0,
             wall_start: None,
-            full_sweeps: 0,
-            last_wall_us: 0,
-            push_errors: 0,
-            last_push_error: None,
+            #[cfg(any(test, feature = "debug-cmds"))]
             push_fault: false,
             per_us: cycles_per_us.max(1), // a rate of 0 would divide by zero in the band times
             drawn: None,
+            fft_memo: crate::screen::FftMemo::new(),
             pending: 0,
             page_sweep: PageSweep::None,
         }
     }
 
+    /// What the console reads of the sweeps.
+    pub fn stats(&self) -> &SweepStats<E> {
+        &self.stats
+    }
+
+    /// Bus error test (console XE): the next band push fails on the bus (`BandSink::bus_fault`).
+    #[cfg(any(test, feature = "debug-cmds"))]
+    pub fn fail_next_push(&mut self) {
+        self.push_fault = true;
+    }
+
     /// Text time of the slowest band in us (`max_band_text.cycles` at the sweep's clock rate).
     pub fn max_band_text_us(&self) -> u32 {
-        self.max_band_text.cycles / self.per_us
+        self.stats.max_band_text.cycles / self.per_us
     }
 
     /// A page change's full redraw is waiting or running: the firmware's main loop gives such a
@@ -218,17 +247,19 @@ impl<'b, E: Copy> Sweep<'b, E> {
 
     /// LOOP CLEAR: the slowest-band record (time, index, text work) starts over.
     pub fn clear_slowest(&mut self) {
-        (self.max_band_us, self.max_band, self.max_band_text) = (0, 0, crate::TextStats::default());
+        (self.stats.max_band_us, self.stats.max_band, self.stats.max_band_text) =
+            (0, 0, crate::TextStats::default());
     }
 
-    /// LOOP CLEAR: the deferred-pass counter, the full-sweep counter and the last full sweep's wall time start over.
     /// The costs of the shown page's bands (us; LOOP BANDS?).
     pub fn band_us(&self) -> &[u16; BANDS] {
         &self.page_band_us[usize::from(self.page)]
     }
 
+    /// LOOP CLEAR: the deferred-pass counter, the full-sweep counter and the last full sweep's wall
+    /// time start over.
     pub fn clear_deferred(&mut self) {
-        (self.deferred_total, self.full_sweeps, self.last_wall_us) = (0, 0, 0);
+        (self.stats.deferred_total, self.stats.full_sweeps, self.stats.last_wall_us) = (0, 0, 0);
     }
 
     /// Mark the bands whose drawing changed since the last call (screen::dirty of the pass's screen values). Bands
@@ -307,7 +338,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         let fits_recent = lightest_recent_us.saturating_add(estimate) <= limit.target_us;
         if !fits_here && fits_recent && self.deferred < limit.max_deferred {
             self.deferred += 1;
-            self.deferred_total = self.deferred_total.saturating_add(1);
+            self.stats.deferred_total = self.stats.deferred_total.saturating_add(1);
             return;
         }
         self.deferred = 0;
@@ -362,12 +393,12 @@ impl<'b, E: Copy> Sweep<'b, E> {
                 (&mut *second[0], &mut *first[0])
             };
             // after the push has started: the band's time, the sweep's continuation, the next band drawn into `other`
-            let mut overlap = || {
+            let overlap = || {
                 let now = clock();
                 let band_us = now.wrapping_sub(t0) / per_us; // draw + wait for the previous push
-                if band_us > self.max_band_us {
-                    (self.max_band_us, self.max_band) = (band_us, b as u8);
-                    self.max_band_text = cur.text_stats();
+                if band_us > self.stats.max_band_us {
+                    (self.stats.max_band_us, self.stats.max_band) = (band_us, b as u8);
+                    self.stats.max_band_text = cur.text_stats();
                 }
                 self.sweep_band_us = self.sweep_band_us.max(band_us);
                 // >= 1: a measured band never reads as 'not measured'
@@ -391,13 +422,17 @@ impl<'b, E: Copy> Sweep<'b, E> {
                     draw(other);
                 }
             };
-            pushed = if core::mem::take(&mut self.push_fault) {
-                let failed = sink.bus_fault();
-                overlap();
-                failed
-            } else {
-                sink.push_while(b, cur.as_bytes(), overlap)
-            };
+            #[cfg(any(test, feature = "debug-cmds"))]
+            if core::mem::take(&mut self.push_fault) {
+                pushed = sink.bus_fault();
+                let mut during = overlap;
+                during();
+                if pushed.is_err() {
+                    break;
+                }
+                continue;
+            }
+            pushed = sink.push_while(b, cur.as_bytes(), overlap);
             if pushed.is_err() {
                 break;
             }
@@ -445,8 +480,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// A push failed with `e`: the sweep ends and every band is requested again.
     #[inline(always)]
     fn push_failed(&mut self, e: E) {
-        self.push_errors = self.push_errors.saturating_add(1);
-        self.last_push_error = Some(e);
+        self.stats.push_errors = self.stats.push_errors.saturating_add(1);
+        self.stats.last_push_error = Some(e);
         self.next = None;
         self.pending = ALL_BANDS;
         // the retry runs beside the shadow loop: a persistent push fault never holds the
@@ -463,15 +498,15 @@ impl<'b, E: Copy> Sweep<'b, E> {
         if self.page_sweep == PageSweep::Running {
             self.page_sweep = PageSweep::None;
         }
-        self.last_us = (self.cycles + spent) / self.per_us;
-        self.last_passes = self.passes;
-        self.last_bands = self.done;
+        self.stats.last_us = (self.cycles + spent) / self.per_us;
+        self.stats.last_passes = self.passes;
+        self.stats.last_bands = self.done;
         let wall = clock().wrapping_sub(self.wall_start.take().unwrap_or(start)) / self.per_us;
         // only a sweep of all BANDS bands counts: a partial sweep (one band changed) is no redraw
         // of the screen
         if usize::from(self.done) == BANDS {
-            self.full_sweeps = self.full_sweeps.saturating_add(1);
-            self.last_wall_us = wall;
+            self.stats.full_sweeps = self.stats.full_sweeps.saturating_add(1);
+            self.stats.last_wall_us = wall;
         }
     }
 
@@ -655,13 +690,17 @@ mod tests {
             SweepIo { sink: &mut sink, clock: &|| clock.get(), backlight: 7 },
             None,
         );
-        assert_eq!((sweep.max_band, sweep.max_band_us), (2, 500), "1000 ticks at 2 ticks/us");
+        assert_eq!(
+            (sweep.stats.max_band, sweep.stats.max_band_us),
+            (2, 500),
+            "1000 ticks at 2 ticks/us"
+        );
         // 2 drawn calls x 7 ticks (read pair 7 apart), 3 + 4 glyphs; 14 ticks at 2 ticks/us = 7 us
-        assert_eq!(sweep.max_band_text, crate::TextStats { cycles: 14, calls: 2, glyphs: 7 });
+        assert_eq!(sweep.stats.max_band_text, crate::TextStats { cycles: 14, calls: 2, glyphs: 7 });
         assert_eq!(sweep.max_band_text_us(), 7);
         sweep.clear_slowest();
         assert_eq!(
-            (sweep.max_band, sweep.max_band_us, sweep.max_band_text),
+            (sweep.stats.max_band, sweep.stats.max_band_us, sweep.stats.max_band_text),
             (0, 0, crate::TextStats::default())
         );
     }
@@ -707,12 +746,12 @@ mod tests {
         // 4450 + 100 > 4500 and the lightest seen is this pass): nothing waits for a lighter pass that may not come
         let before_heavy = sink.pushes.len();
         pass(&mut sweep, &mut sink, ALL_BANDS, 4450, LIMIT);
-        assert_eq!((sweep.deferred, sweep.deferred_total), (0, 0));
+        assert_eq!((sweep.deferred, sweep.stats.deferred_total), (0, 0));
         assert!(sink.pushes.len() > before_heavy);
         while !sweep.idle() {
             pass(&mut sweep, &mut sink, 0, 4450, LIMIT);
         }
-        assert_eq!(sweep.deferred_total, 0);
+        assert_eq!(sweep.stats.deferred_total, 0);
         // a light pass (500 us) starts a sweep of its own, cut after one band by a small sweep cap: the sweep runs on
         let small = PassLimit { sweep_us: 150, ..LIMIT };
         let pushed = sink.pushes.len();
@@ -723,7 +762,7 @@ mod tests {
         // the band fits the lightest pass seen (500)
         let pushed = sink.pushes.len();
         pass(&mut sweep, &mut sink, 0, 4450, small);
-        assert_eq!((sink.pushes.len(), sweep.deferred, sweep.deferred_total), (pushed, 1, 1));
+        assert_eq!((sink.pushes.len(), sweep.deferred, sweep.stats.deferred_total), (pushed, 1, 1));
         // the deferred request is not asked again (nothing re-requested) and survives to the light pass
         pass(&mut sweep, &mut sink, 0, 4450, small);
         assert_eq!((sink.pushes.len(), sweep.deferred), (pushed, 2));
@@ -757,7 +796,7 @@ mod tests {
         // no request, no sweep: nothing counted
         let mut sweep3: Sweep<'_, Fault> = Sweep::new(sweep2.back, 1);
         pass(&mut sweep3, &mut sink, 0, 9999, LIMIT);
-        assert_eq!((sweep3.deferred, sweep3.deferred_total), (0, 0));
+        assert_eq!((sweep3.deferred, sweep3.stats.deferred_total), (0, 0));
     }
 
     /// A page change sweeps the new page with that page's own band costs, and a
@@ -851,7 +890,7 @@ mod tests {
         let _ = to(&mut scope, &mut sink, Page::Gen, 1000, 800);
         let (passes, _) = to(&mut scope, &mut sink, Page::Scope, 1000, 800);
         assert_eq!(passes, BANDS.div_ceil(3), "GEN -> SCOPE");
-        assert_eq!(scope.deferred_total, 0, "no scope band waited for a lighter pass");
+        assert_eq!(scope.stats.deferred_total, 0, "no scope band waited for a lighter pass");
     }
 
     /// A band that one light pass could hold but the later passes cannot waits at
@@ -888,7 +927,7 @@ mod tests {
         assert!(passes <= BANDS * limit, "{passes} passes > {BANDS} bands x {limit}");
         assert_eq!(sink.pushes.len(), BANDS);
         assert!(
-            sweep.deferred_total > 0,
+            sweep.stats.deferred_total > 0,
             "the 900 us passes did wait for the light pass that never came again"
         );
     }
@@ -923,7 +962,7 @@ mod tests {
             PassLimit { target_us: u32::MAX, sweep_us: u32::MAX, max_deferred: 0 },
         );
         assert_eq!(
-            (sweep.idle(), sweep.full_sweeps, sweep.last_wall_us),
+            (sweep.idle(), sweep.stats.full_sweeps, sweep.stats.last_wall_us),
             (true, 1, 100 * BANDS as u32),
             "first sweep: wall = its draw time"
         );
@@ -932,21 +971,27 @@ mod tests {
         pass(&mut sweep, ALL_BANDS, 500, one);
         clock.set(clock.get() + 1000);
         pass(&mut sweep, 0, 4450, one);
-        assert_eq!(sweep.deferred_total, 1);
+        assert_eq!(sweep.stats.deferred_total, 1);
         pass(&mut sweep, 0, 500, PassLimit { sweep_us: u32::MAX, ..one });
         assert!(sweep.idle());
         assert_eq!(
-            sweep.last_wall_us,
+            sweep.stats.last_wall_us,
             100 + 1000 + 100 * (BANDS as u32 - 1),
             "the waiting pass is inside the wall"
         );
-        assert_eq!(sweep.full_sweeps, 2);
+        assert_eq!(sweep.stats.full_sweeps, 2);
         // a partial sweep (one band) is no full sweep: neither the counter nor the wall time move
-        let wall = sweep.last_wall_us;
+        let wall = sweep.stats.last_wall_us;
         pass(&mut sweep, 1, 500, PassLimit { sweep_us: u32::MAX, ..one });
-        assert_eq!((sweep.idle(), sweep.full_sweeps, sweep.last_wall_us), (true, 2, wall));
+        assert_eq!(
+            (sweep.idle(), sweep.stats.full_sweeps, sweep.stats.last_wall_us),
+            (true, 2, wall)
+        );
         sweep.clear_deferred();
-        assert_eq!((sweep.deferred_total, sweep.full_sweeps, sweep.last_wall_us), (0, 0, 0));
+        assert_eq!(
+            (sweep.stats.deferred_total, sweep.stats.full_sweeps, sweep.stats.last_wall_us),
+            (0, 0, 0)
+        );
     }
 
     /// `band_us` (LOOP BANDS?) holds each band's own cost from its last drawn pass; a band the
@@ -1028,12 +1073,12 @@ mod tests {
             (0..BANDS).collect::<Vec<_>>()
         );
         assert_eq!(sink.begins, [7], "palette + backlight once, at the sweep start");
-        assert_eq!(sweep.last_bands as usize, BANDS);
-        assert_eq!(sweep.last_passes, passes);
+        assert_eq!(sweep.stats.last_bands as usize, BANDS);
+        assert_eq!(sweep.stats.last_passes, passes);
         assert_eq!(passes as usize, BANDS.div_ceil(3));
         // render + upload time over every pass of the sweep: 100 per band
-        assert_eq!(sweep.last_us as usize, BANDS * 100);
-        assert_eq!(sweep.max_band_us, 100);
+        assert_eq!(sweep.stats.last_us as usize, BANDS * 100);
+        assert_eq!(sweep.stats.max_band_us, 100);
         // no budget: one call = the whole sweep; only requested bands, ascending
         sink.pushes.clear();
         if sweep.idle() {
@@ -1047,7 +1092,7 @@ mod tests {
         );
         assert_eq!(sink.pushes.iter().map(|p| p.0).collect::<Vec<_>>(), [2, 5, 7]);
         assert!(sweep.idle());
-        assert_eq!((sweep.last_passes, sweep.last_bands), (1, 3));
+        assert_eq!((sweep.stats.last_passes, sweep.stats.last_bands), (1, 3));
         // nothing requested: no sweep, no hardware contact
         sweep.step(
             &mut front,
@@ -1082,7 +1127,7 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(sweep.last_passes as usize, BANDS.div_ceil(2));
+        assert_eq!(sweep.stats.last_passes as usize, BANDS.div_ceil(2));
         drop(draw);
         assert_eq!(sink.pushes.len(), BANDS);
         for (k, &(band, src, marker)) in sink.pushes.iter().enumerate() {
@@ -1132,7 +1177,7 @@ mod tests {
         // band 1 pushed, band 2's push failed: the sweep ended there
         assert_eq!(sink.pushes.iter().map(|p| p.0).collect::<Vec<_>>(), [0, 1]);
         assert!(sweep.idle());
-        assert_eq!((sweep.push_errors, sweep.last_push_error), (1, Some(Fault)));
+        assert_eq!((sweep.stats.push_errors, sweep.stats.last_push_error), (1, Some(Fault)));
         // the next sweep (no new request) draws every band
         sink.pushes.clear();
         sweep.step(
@@ -1145,11 +1190,11 @@ mod tests {
             sink.pushes.iter().map(|p| p.0).collect::<Vec<_>>(),
             (0..BANDS).collect::<Vec<_>>()
         );
-        assert_eq!(sweep.last_bands as usize, BANDS);
+        assert_eq!(sweep.stats.last_bands as usize, BANDS);
 
         // XE: the fault push fails too; finish() returns after one error instead of retrying
         sink.pushes.clear();
-        sweep.push_fault = true;
+        sweep.fail_next_push();
         let mut polls = 0;
         sweep.finish(
             &mut front,
@@ -1160,7 +1205,7 @@ mod tests {
                 0b1000
             },
         );
-        assert_eq!((sweep.push_errors, polls), (2, 1));
+        assert_eq!((sweep.stats.push_errors, polls), (2, 1));
         assert!(sink.pushes.is_empty());
         assert!(!sweep.push_fault, "the fault test applies to one push only");
         // finish() then runs the re-requested full sweep to the end
@@ -1172,12 +1217,12 @@ mod tests {
         );
         assert_eq!(sink.pushes.len(), BANDS);
         assert!(sweep.idle());
-        assert_eq!(sweep.push_errors, 2);
+        assert_eq!(sweep.stats.push_errors, 2);
 
         // a push error ends finish() also once the statistic stands at its saturation
-        sweep.push_errors = u16::MAX;
+        sweep.stats.push_errors = u16::MAX;
         sink.pushes.clear();
-        sweep.push_fault = true;
+        sweep.fail_next_push();
         let mut polls = 0;
         sweep.finish(
             &mut front,
@@ -1188,7 +1233,7 @@ mod tests {
                 0b1000
             },
         );
-        assert_eq!((sweep.push_errors, polls), (u16::MAX, 1));
+        assert_eq!((sweep.stats.push_errors, polls), (u16::MAX, 1));
         assert!(sink.pushes.is_empty());
     }
 
@@ -1226,7 +1271,7 @@ mod tests {
             (0..BANDS).collect::<Vec<_>>(),
             "sweep completes"
         );
-        assert_eq!(sweep.last_passes as usize, passes.len());
+        assert_eq!(sweep.stats.last_passes as usize, passes.len());
         passes
     }
 
@@ -1269,7 +1314,7 @@ mod tests {
         assert_eq!(first[0], (2, 5_000));
         assert_eq!(sweep.sweep_band_us, 4_500);
         assert_eq!(
-            (sweep.max_band, sweep.max_band_us),
+            (sweep.stats.max_band, sweep.stats.max_band_us),
             (1, 4_500),
             "LOOP SWEEP? names the heavy band"
         );
@@ -1464,7 +1509,7 @@ mod tests {
             0,
             NO_LIMIT,
         );
-        assert_eq!(sweep.push_errors, 1);
+        assert_eq!(sweep.stats.push_errors, 1);
         assert!(!sweep.page_sweep(), "a push error ends it");
     }
 
@@ -1533,7 +1578,12 @@ mod tests {
                     );
                     n += 1;
                     if sweep.idle() && sweep.pending == 0 {
-                        return (sweep.last_wall_us, sweep.deferred_total, n, load(sweep, n));
+                        return (
+                            sweep.stats.last_wall_us,
+                            sweep.stats.deferred_total,
+                            n,
+                            load(sweep, n),
+                        );
                     }
                     assert!(n < 1000);
                 }
@@ -1615,7 +1665,12 @@ mod tests {
                     band28_load = used;
                 }
                 if sweep.idle() && sweep.pending == 0 {
-                    return (sweep.last_wall_us, sweep.deferred_total, n + 1, band28_load);
+                    return (
+                        sweep.stats.last_wall_us,
+                        sweep.stats.deferred_total,
+                        n + 1,
+                        band28_load,
+                    );
                 }
             }
             panic!("no complete sweep in 1000 passes");
