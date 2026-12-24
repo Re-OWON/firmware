@@ -43,7 +43,7 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
     let mut claim = readout.claim(Holder::Console).unwrap();
     let csv = header(ch as u8);
     let mut x = RecordExport::new(acq, false, ch);
-    assert!(x.take(&mut b, false, &mut claim));
+    assert!(x.take(&mut b, &mut claim));
     assert!((0..4).any(|_| x.ready(&mut b, &csv)));
     let max_len = x.max_len(&csv);
     let mut text = Vec::new();
