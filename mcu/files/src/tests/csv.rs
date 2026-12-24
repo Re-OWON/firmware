@@ -147,7 +147,7 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
 
 const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2] };
 
-/// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file = fpgamap::csv text of the whole
+/// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file = crate::csv_text text of the whole
 /// source lane over the save's own header, many clusters.
 fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, number: u8) {
     use fpgamap::regs::status::{DONE_ANY, STOPPED};
@@ -186,7 +186,7 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
         }
     };
     assert_eq!((o.note, o.name), (FileResult::Saved, name.as_str()));
-    let want = text(&fpgamap::csv::Csv { samples: &lane, ..header });
+    let want = text(&crate::csv_text::Csv { samples: &lane, ..header });
     let got = file(&mut d, &name).unwrap();
     assert!(
         want.len() > 8 * SECTOR as usize,

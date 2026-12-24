@@ -22,11 +22,11 @@
 use crate::export::{Export, Line, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
-use fpgamap::csv::fixed;
 use fpgamap::fft::{self, Fft, Source};
 use fpgamap::fft_mcu::COLUMNS;
 use fpgamap::fft_peaks::{self, PeakTable};
 use fpgamap::fft_view::Trace;
+use fpgamap::text::rounded;
 
 /// The export file.
 pub const NAME: &str = "FFT.CSV";
@@ -156,7 +156,7 @@ fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
     s
 }
 
-/// Line `r` of the file as its `SHORT_ROW` bytes (`fixed` = fpgamap::csv::fixed: mHz as Hz
+/// Line `r` of the file as its `SHORT_ROW` bytes (`fixed` = fpgamap::text::rounded: mHz as Hz
 /// with 3 decimals, tenths of a dB with 1).
 fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
     let mut l = Line::new(SHORT_ROW);
@@ -172,22 +172,27 @@ fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
                 l.write_str(unit)?;
             }
         } else if r <= COLUMNS {
-            fixed(&mut l, fft_peaks::centre((r - 1) as u16, h.start_mhz, h.stop_mhz) as i64, 3, 3)?;
+            rounded(
+                &mut l,
+                fft_peaks::centre((r - 1) as u16, h.start_mhz, h.stop_mhz) as i64,
+                3,
+                3,
+            )?;
             for (k, &i) in lanes.iter().enumerate() {
                 l.write_str(",")?;
                 if let Some(t) = level(&traces[i as usize], r - 1) {
-                    fixed(&mut l, i64::from(t + h.off[k]), 1, 1)?;
+                    rounded(&mut l, i64::from(t + h.off[k]), 1, 1)?;
                 }
             }
         } else if r == COLUMNS + 1 {
             l.write_str("Peak,Hz,")?;
             l.write_str(unit)?;
         } else if let Some((mhz, t)) = h.table.row(r - COLUMNS - 2, h.start_mhz, h.stop_mhz) {
-            fixed(&mut l, (r - COLUMNS - 1) as i64, 0, 0)?;
+            rounded(&mut l, (r - COLUMNS - 1) as i64, 0, 0)?;
             l.write_str(",")?;
-            fixed(&mut l, mhz as i64, 3, 3)?;
+            rounded(&mut l, mhz as i64, 3, 3)?;
             l.write_str(",")?;
-            fixed(&mut l, i64::from(t + h.off[0]), 1, 1)?;
+            rounded(&mut l, i64::from(t + h.off[0]), 1, 1)?;
         }
         Ok(())
     })();

@@ -255,10 +255,10 @@ fn a_refused_request_leaves_the_running_export_as_it_was() {
     assert!(io.request(&sw, &hold, 100).is_none());
     assert!(io.poll(&mut d, &hold, &sw, 101).is_none());
     assert!(io.poll(&mut d, &hold, &sw, 102).is_none());
-    let late = 100 + fpgamap::csv::SAVE_DEADLINE_MS;
+    let late = 100 + crate::SAVE_DEADLINE_MS;
     assert_eq!(io.request(&sw, &hold, late - 1).unwrap().note, FileResult::Busy);
     assert!(!io.idle());
     let o = io.poll(&mut d, &hold, &sw, late).expect("the save deadline of the first request");
-    assert_eq!((o.note, o.ms), (FileResult::Busy, fpgamap::csv::SAVE_DEADLINE_MS));
+    assert_eq!((o.note, o.ms), (FileResult::Busy, crate::SAVE_DEADLINE_MS));
     assert!(io.idle());
 }

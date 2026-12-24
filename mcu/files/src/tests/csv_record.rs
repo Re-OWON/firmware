@@ -1,8 +1,8 @@
 //! Host tests of the whole-record CSV save (K32 / K64 held records): the FIFO reads of one save, the file, the drive
 //! after it and the percent shown.
 use super::*;
+use crate::csv_text::Csv;
 use fpgamap::acq::{AcqMode, Depth};
-use fpgamap::csv::Csv;
 use fpgamap::regs::addr::CMD_RELEASE;
 use fpgamap::regs::status::{DONE_ANY, STOPPED};
 
@@ -162,7 +162,7 @@ fn saved(r: &mut Held) -> std::string::String {
 }
 
 /// The whole text of a Peak CSV of CH1 at the default 1 V/div with a 10X probe (0.4 V per code): `interval` = its
-/// 'Time interval', then the minimum and the maximum of every pair as two rows. Own text, not fpgamap::csv.
+/// 'Time interval', then the minimum and the maximum of every pair as two rows. Own text, not crate::csv_text.
 fn peak_text(interval: &str, pairs: impl Iterator<Item = (i8, i8)>) -> std::string::String {
     let mut want = std::format!(
         "Channel\t\t\t  :,CH1\r\nFrequency\t\t\t  :,?\r\nPeriod \t\t\t  :,?\r\nPK-PK\t\t\t\t  :,?\r\nAverage\t\t\t  :,?\r\n\
@@ -505,7 +505,7 @@ fn a_changed_record_ends_the_save_with_no_file_in_every_step_but_close() {
 
 #[test]
 fn a_save_past_its_deadline_ends_busy_with_no_file_in_every_step_but_close() {
-    early_end(|| HELD, fpgamap::csv::SAVE_DEADLINE_MS, FileResult::Busy);
+    early_end(|| HELD, crate::SAVE_DEADLINE_MS, FileResult::Busy);
 }
 
 /// A RUN press (the record is not held, a new generation) in Close leaves the finished file.

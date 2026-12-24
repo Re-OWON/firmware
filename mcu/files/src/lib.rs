@@ -41,6 +41,7 @@ pub mod arb;
 pub mod bode_csv;
 pub mod calib;
 pub mod csv;
+pub mod csv_text;
 pub mod decode_csv;
 pub mod export;
 pub mod fft_csv;
@@ -81,6 +82,18 @@ pub trait Lend: fat::Disk {
 /// A host that keeps the MSC busy must not freeze the save (and the held menu display) for ever: lends refused this
 /// long -> 'Busy'.
 pub const LEND_DEADLINE_MS: u32 = 3_000;
+
+/// Total-save deadline: a save still running this long after its request ends as 'Busy' (the partial file removed as on every early end), so no step can hold the take for
+/// ever. The longest K64 export (one cluster a pass, every row ROW_MAX bytes) stays below it at 300
+/// ms a pass (test `save_deadline_covers_a_k64_export`).
+/// HYPOTHESIS: one pass with a 4 KB sector write is under 300 ms; LOOP? during an export shows it.
+pub const SAVE_DEADLINE_MS: u32 = 180_000;
+
+/// The save started at `started_ms` is past SAVE_DEADLINE_MS at `ms` (wrapping ms counter).
+#[inline]
+pub fn save_overdue(started_ms: u32, ms: u32) -> bool {
+    ms.wrapping_sub(started_ms) >= SAVE_DEADLINE_MS
+}
 
 /// The lend deadline of one save or log: the ms of the first refused lend since the last granted one.
 #[derive(Clone, Copy)]

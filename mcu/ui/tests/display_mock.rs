@@ -472,21 +472,8 @@ fn progress_selfcal_done_failed_cancelled() {
 #[test]
 fn progress_csv_done_and_stopped() {
     const SECTOR: u32 = 4096;
-    let samples: Vec<i8> = (0..fpgamap::window::WIN_MAX).map(|i| (i % 200) as i8).collect();
-    let csv = fpgamap::csv::Csv {
-        ch: 0,
-        freq_milli_hz: Some(1_000_000),
-        period_ps: Some(1_000_000_000),
-        pkpk_uv: Some(1_000_000),
-        mean_uv: Some(0),
-        pos_uv: 0,
-        probe: 10,
-        amp: false,
-        uv_per_code: 40_000,
-        interval_ps: 10_000,
-        samples: &samples,
-    };
-    let len = csv.len();
+    // the bytes of such a file (files::csv_text, test `a_full_display_window_is_10497_bytes`)
+    let len = 10_497u32;
     let clusters = len.div_ceil(SECTOR);
     assert!(clusters >= 3, "{len} B");
     for stop_at in [None, Some(1)] {

@@ -54,7 +54,7 @@ impl<H> Export<H> {
 /// `Export::overdue` once for every head (not generic).
 #[inline(never)]
 fn overdue(save: &FileSave, ms: u32) -> Option<FileResult> {
-    (save.holds() && fpgamap::csv::save_overdue(save.started_ms(), ms)).then_some(FileResult::Busy)
+    (save.holds() && crate::save_overdue(save.started_ms(), ms)).then_some(FileResult::Busy)
 }
 
 fn start(save: &mut FileSave, ms: u32, refuse: Option<FileResult>) -> Option<Outcome> {

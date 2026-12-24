@@ -12,7 +12,7 @@
 //!
 //! One step per main-loop pass (the FileSave skeleton: lend, replace, one cluster a pass): before each `poll` the job's
 //! page for the cluster the skeleton writes next is asked and awaited (`DecodeCsvIo::poll`); a changed record (total /
-//! rate / first sample differ from the request's), no page for `PAGE_WAIT_MS`, or `fpgamap::csv::SAVE_DEADLINE_MS` ends
+//! rate / first sample differ from the request's), no page for `PAGE_WAIT_MS`, or `crate::SAVE_DEADLINE_MS` ends
 //! the save early (file removed, note), as the CSV save. The list holds at most `PAGES` x MAX_ENTRIES entries; the rest
 //! of a longer record are counted, not exported.
 use crate::export::{Export, Line, fill_lines, step};

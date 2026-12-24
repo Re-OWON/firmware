@@ -4,7 +4,7 @@
 //! to `fpgamap::gen::Upload` (9-sample window). Integer arithmetic only.
 //!
 //! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`, `7.`); text after the
-//! number in a field is ignored (the volts unit of fpgamap::csv rows: `0,-1.23V`). A line whose first field does not
+//! number in a field is ignored (the volts unit of crate::csv_text rows: `0,-1.23V`). A line whose first field does not
 //! start with a number is skipped (headers, blank lines); of several comma-separated fields the last one that starts
 //! with a number counts. A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
 //! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor).

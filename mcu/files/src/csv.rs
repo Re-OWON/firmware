@@ -1,16 +1,16 @@
 //! Save -> File -> Wave csv: WAVE<n>.CSV in the drive root (names wave1..8, kept compatible with
-//! the original firmware), text = fpgamap::csv of one read-out record of the source channel. Two
-//! paths, one text format (fpgamap::csv::Csv): whole record (depth K32 / K64, record held and
+//! the original firmware), text = crate::csv_text of one read-out record of the source channel. Two
+//! paths, one text format (crate::csv_text::Csv): whole record (depth K32 / K64, record held and
 //! taken: every written sample of the source lane; a cut deep / held roll record its written
-//! part; streamed by fpgamap::csv::RecordExport) and display window (every other save: at most
+//! part; streamed by crate::csv_text::RecordExport) and display window (every other save: at most
 //! WIN_MAX read-out points). A Peak-detect record gives two rows per (min, max) pair in both
 //! paths: the minimum, then the maximum half the pair's time later. This file reads the record in
 //! (`Source`); the write steps, the lend and the early end are the `FileSave` skeleton.
 
+use crate::csv_text::{Csv, RecordExport};
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
 use fat::Sector;
 use fpgamap::acquire::RecordView;
-use fpgamap::csv::{Csv, RecordExport};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::start::Setup;
 use fpgamap::{Bus, measure};
@@ -55,9 +55,9 @@ struct Taken {
     /// The ms of CMD_TAKE: the READY deadline counts from it.
     ms: u32,
     /// Points / rows of the read-out window (zip: the points are (max, min) pairs; one row per pair, two with Peak detect).
-    rows: fpgamap::csv::WindowRows,
+    rows: crate::csv_text::WindowRows,
     /// The display window of this save (start::display_window): the window a partly written record is read through
-    /// (stale part: fpgamap::csv::WindowRows::mask), and the one the take writes.
+    /// (stale part: crate::csv_text::WindowRows::mask), and the one the take writes.
     window: fpgamap::window::Window,
     /// `window` is a roll window.
     roll: bool,
@@ -141,7 +141,7 @@ impl CsvIo {
         Some(self.record.as_ref().map_or(of_file, |rec| rec.percent()))
     }
 
-    /// The save's text header + rows (host tests: the file bytes against fpgamap::csv).
+    /// The save's text header + rows (host tests: the file bytes against crate::csv_text).
     #[cfg(test)]
     pub(crate) fn text(&self) -> Csv<'static> {
         self.csv
@@ -171,7 +171,7 @@ impl CsvIo {
             return Some(self.save.outcome(FileResult::ChannelOff, ms, SaveTail::Bytes(0)));
         }
         let acq = setup.acq();
-        let rows = fpgamap::csv::window_rows(&acq);
+        let rows = crate::csv_text::window_rows(&acq);
         // a running / held roll record is valid only up to TAKE_LEN, a held deep record cut by a stop request only in
         // its written part (TAKE_LEN / TAKE_START / TAKE_REF; read once READY comes): the display window tells which of its rows are stale
         let roll = acq.roll(setup.sweep, setup.xy);
@@ -209,7 +209,7 @@ impl CsvIo {
             interval_ps: rows.interval_ps,
             samples: &[],
         };
-        // A held K32 / K64 record exports whole (fpgamap::csv::RecordExport), every other save the
+        // A held K32 / K64 record exports whole (crate::csv_text::RecordExport), every other save the
         // display window
         let held =
             rec.stopped || fpgamap::start::held(rec, setup, fpga.read_row(fpgamap::regs::STATUS));
@@ -217,7 +217,7 @@ impl CsvIo {
             && held)
             .then(|| RecordExport::new(&acq, roll, ch));
         if self.record.is_some() {
-            self.csv.interval_ps = fpgamap::csv::record_interval_ps(&acq); // one row = one sample (PEAK: the minimum or maximum of a pair)
+            self.csv.interval_ps = crate::csv_text::record_interval_ps(&acq); // one row = one sample (PEAK: the minimum or maximum of a pair)
         }
         // a triggered hold with no record (FPGA stopped, no DONE record): 'No data' at once, no take and no READY
         // deadline; a held roll record (scan = roll of the setup, as start.rs writes SCAN) is taken
@@ -295,7 +295,7 @@ impl CsvIo {
             let note = if self.record.is_some() && !same {
                 Some(FileResult::NoData)
             } else {
-                fpgamap::csv::save_overdue(self.save.started_ms, ms).then_some(FileResult::Busy)
+                crate::save_overdue(self.save.started_ms, ms).then_some(FileResult::Busy)
             };
             if let Some(note) = note {
                 if let Some(o) = self.end_early(fpga, note, ms) {
