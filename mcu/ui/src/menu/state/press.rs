@@ -61,7 +61,8 @@ impl Menu {
                 }
             }
             // Go: the run bit, and the Trend lane for the plot (as a Trend press: Math / the FFT
-            // view off). A range the sweep refuses takes no lane; the app clears the bit and says why.
+            // view off). A range the sweep refuses takes no lane; the app clears the bit and says
+            // why.
             Item::Action { act: Act::BodeGo, .. } => {
                 let event = if u.trend() || u.bode_range().is_none() {
                     Event::Redraw

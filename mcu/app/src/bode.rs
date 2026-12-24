@@ -2,9 +2,10 @@
 //! `UserSettings::bode_running` and takes the Trend lane) starts it on the next measure tick, every fresh measure
 //! update may finish a point (gain CH2 / CH1 from the tone bins, measure::pair_value), the generator steps to the
 //! next frequency; at the end or on Stop / Trend off the generator goes back to the frequency it had at Go (its
-//! output stays on; an output found off mid-sweep ends it, the output stays off). A Go or a point the generator
-//! cannot play ends with the reason in the note line; while a file load runs the sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and keeps the
-//! measure Trend from pushing while the plot owns the lane (`bode_plot`).
+//! output stays on; an output found off mid-sweep ends it, the output stays off). A Go or a point
+//! the generator cannot play ends with the reason in the note line; while a file load runs the
+//! sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and
+//! keeps the measure Trend from pushing while the plot owns the lane (`bode_plot`).
 use crate::command::{App, Command, Ports};
 use fpgamap::bode::{Point, Step};
 use fpgamap::gen_settings::Field;
@@ -40,7 +41,8 @@ impl App {
     }
 
     /// One measure tick (`fresh` = a new update in `meas_last`): starts / stops the sweep as the run bit says, and with
-    /// a fresh update maybe finishes a point (Some = plot it). `note` (at `ms`) says why a Go or a point was refused.
+    /// a fresh update maybe finishes a point (Some = plot it). `note` (at `ms`) says why a Go or a
+    /// point was refused.
     #[inline]
     pub fn bode_tick<P: Ports>(
         &mut self,
@@ -128,8 +130,8 @@ impl App {
         Some(self.bode.measured(steps, setup.acq().derive().rate_milli_sps(), gain))
     }
 
-    /// The generator steps to a point of the sweep (`on`: the first one switches the output on). A frequency above the
-    /// shape's limit or a refused write ends the sweep; the note says why.
+    /// The generator steps to a point of the sweep (`on`: the first one switches the output on). A
+    /// frequency above the shape's limit or a refused write ends the sweep; the note says why.
     #[inline(always)] // one caller, cold
     fn bode_point<P: Ports>(
         &mut self,
@@ -150,10 +152,11 @@ impl App {
         self.bode_end(ports);
     }
 
-    /// Ends a running sweep (Stop, output found off, a refused point, `App::idle_for_selfcal`, `Start::ImageLoaded`): run
-    /// bit cleared, the Go frequency back. Output off: the frequency goes into the settings only (the next output-on
-    /// writes it all); output on: through the generator write, which a file load refuses: then the sweep stays and the
-    /// first tick after the load ends it. Never switches the output on.
+    /// Ends a running sweep (Stop, output found off, a refused point, `App::idle_for_selfcal`,
+    /// `Start::ImageLoaded`): run bit cleared, the Go frequency back. Output off: the frequency
+    /// goes into the settings only (the next output-on writes it all); output on: through the
+    /// generator write, which a file load refuses: then the sweep stays and the first tick after
+    /// the load ends it. Never switches the output on.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
         self.settings.set_bode_running(false); // also a Go whose first tick has not run yet
         if self.gen.on && ports.arb_loading() {
@@ -248,8 +251,9 @@ mod tests {
         assert_eq!(u.app.gen.f_uhz(), USER_UHZ, "the frequency from before Go");
     }
 
-    /// Go in the menu with Stop not above Start: Math and the FFT view keep their lane, the generator is not touched, the
-    /// note line names the reason. With a good range Go takes the lane.
+    /// Go in the menu with Stop not above Start: Math and the FFT view keep their lane, the
+    /// generator is not touched, the note line names the reason. With a good range Go takes the
+    /// lane.
     #[test]
     fn go_with_stop_not_above_start_keeps_math_and_fft_and_says_why() {
         use ui::menu::Key;
@@ -284,7 +288,8 @@ mod tests {
         }
     }
 
-    /// Stop while a file load runs: the generator refuses the way back until the load ends; then the first tick writes it.
+    /// Stop while a file load runs: the generator refuses the way back until the load ends; then
+    /// the first tick writes it.
     #[test]
     fn stop_during_a_file_load_restores_after_it() {
         let mut u = go();
@@ -301,8 +306,8 @@ mod tests {
         assert!(u.app.gen.on);
     }
 
-    /// Go on a file waveform with the output off starts its load, and Go may come while one runs: the sweep waits (no
-    /// point, no gap) and goes on after the load.
+    /// Go on a file waveform with the output off starts its load, and Go may come while one runs:
+    /// the sweep waits (no point, no gap) and goes on after the load.
     #[test]
     fn the_sweep_waits_for_a_file_load() {
         let mut u = go();
@@ -321,8 +326,8 @@ mod tests {
         assert!(u.app.bode.active() && u.app.settings.bode_running());
     }
 
-    /// A generator write refused at Go or at a later point: the note names the reason, the frequency is the user's; a Go
-    /// without a point gives the lane back to the measure Trend.
+    /// A generator write refused at Go or at a later point: the note names the reason, the
+    /// frequency is the user's; a Go without a point gives the lane back to the measure Trend.
     #[test]
     fn a_refused_generator_write_ends_the_sweep_with_its_reason() {
         use crate::command::GenError;
@@ -347,7 +352,8 @@ mod tests {
         }
     }
 
-    /// Square plays up to 6 MHz: the sweep to 10 MHz ends at the last point below it, no gaps, and the note names the limit.
+    /// Square plays up to 6 MHz: the sweep to 10 MHz ends at the last point below it, no gaps, and
+    /// the note names the limit.
     #[test]
     fn a_point_above_the_shape_limit_ends_the_sweep() {
         let mut u = go();
