@@ -209,13 +209,14 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
 
 /// The serial trigger can run for `decode`: 1-Wire and NEC have no byte it could match, so not while they are decoded
 /// (with decode off the trigger's Protocol item shows UART for them, and UART it is). The one-lane protocols need no
-/// second channel; I2C / SPI take the other channel as the clock, so both have to be on (Switch option 0 = On).
-pub fn serial_trigger_ok(values: &[u8; SETTINGS], decode: DecodeOptions) -> bool {
+/// second channel; I2C / SPI take the other channel as the clock, so both have to be acquired (`acq_on`: Math acquires a
+/// channel whose Switch is Off).
+fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
     use decode_menu::Protocol;
     if decode_menu::is_on(decode) && matches!(decode_menu::protocol(decode), Protocol::OneWire | Protocol::Nec) {
         return false;
     }
-    !decode_menu::protocol(decode).two_lanes() || (values[Setting::Ch1Switch as usize] == 0 && values[Setting::Ch2Switch as usize] == 0)
+    !decode_menu::protocol(decode).two_lanes() || acq_on == [true; 2]
 }
 
 /// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K
@@ -604,7 +605,7 @@ impl UserSettings {
 
     /// Mode Serial can run now (`serial_trigger_ok`).
     pub fn serial_allowed(&self) -> bool {
-        serial_trigger_ok(&self.values, self.decode)
+        serial_trigger_ok(self.acq_on(), self.decode)
     }
 
     /// Bode item `item` (0 = Start, 1 = Stop, 2 = Points): its option index.
@@ -993,6 +994,23 @@ mod exclusion_tests {
             let serial = u.get(Setting::TriggerType) == crate::acq::TrigKind::Serial as u8;
             assert!(!serial || u.serial_allowed(), "{at}: channels {:?}, decode {:#x}", u.acq_on(), u.decode());
         });
+    }
+
+    /// Math acquires a channel whose Switch is Off, so an I2C serial trigger runs then; it ends with Math.
+    #[test]
+    fn math_lends_the_serial_trigger_its_clock_channel() {
+        let serial = crate::acq::TrigKind::Serial as u8;
+        let i2c = decode_menu::Protocol::DECODE.iter().position(|&p| p == decode_menu::Protocol::I2c).unwrap();
+        let mut u = UserSettings::new();
+        u.set_decode(decode_menu::DecodeItem::OnOff.put(u.decode(), i2c as u8 + 1));
+        u.set(Setting::Ch2Switch, 1);
+        u.set(Setting::TriggerType, serial);
+        assert_eq!(u.get(Setting::TriggerType), 0, "CH2 is not acquired");
+        u.set_math(1);
+        u.set(Setting::TriggerType, serial);
+        assert_eq!((u.get(Setting::TriggerType), u.choices().on), (serial, [true; 2]));
+        u.set_math(0);
+        assert_eq!(u.get(Setting::TriggerType), 0);
     }
 
     /// Lane 1 has at most one owner (the FFT view of the Math stream is one with Math), and the FFT view of CH1+CH2 runs
