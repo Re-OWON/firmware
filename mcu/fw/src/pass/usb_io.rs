@@ -85,6 +85,8 @@ pub(crate) fn pass_drive_step(
 ) {
     // a call without the command callback (no command / dropped by a bus reset) or a non-Configured device
     // clears the READ/WRITE progress. Commands are answered even without a flash (NOT READY).
+    #[cfg(table_guard)]
+    crate::drive::table_guard_session(state == UsbDeviceState::Configured, flash, port_a, kick, disk);
     let mut callback_ran = false;
     let _ = scsi.poll_command(|command| {
         callback_ran = true;
