@@ -558,6 +558,20 @@ fn rescue_a_suspend_after_the_data_or_between_commands_changes_nothing() {
     assert!(pc.read_block(1001) == blocks(&data, 1, 1));
 }
 
+/// The rescue drive: PREVENT ALLOW MEDIUM REMOVAL (either bit) passes with no residue, as it did
+/// when the class passed it on as an unknown opcode; the drive does not change.
+#[test]
+fn rescue_prevent_allow_medium_removal_passes() {
+    let mut pc = Pc::rescue();
+    let before = spi_flash::host::image();
+    for prevent in [1u8, 0] {
+        assert!(pc.block(&[0x1E, 0, 0, 0, prevent, 0], 0, false));
+        assert_eq!(pc.status(), Some((PASSED, 0)), "prevent {prevent}");
+    }
+    assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
+    assert!(spi_flash::host::image() == before && !pc.disk.take_host_write());
+}
+
 /// The rescue drive: the normal copy (no suspend) is written in place and seen by `take_host_write`.
 #[test]
 fn rescue_a_normal_copy_is_written_in_place() {

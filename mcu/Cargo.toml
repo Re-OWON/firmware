@@ -35,8 +35,6 @@ opt-level = "z"
 opt-level = "z"
 [profile.release.package.dmm]
 opt-level = "z"
-[profile.release.package.usbd-storage]
-opt-level = "z"
 [profile.release.package.usbd-storage-prevent]
 opt-level = "z"
 

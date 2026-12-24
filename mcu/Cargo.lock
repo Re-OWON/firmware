@@ -246,12 +246,13 @@ name = "hds307s-boot"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
+ "critical-section",
  "fat",
  "gd32f3",
  "settings",
  "usb-device",
  "usbd",
- "usbd-storage",
+ "usbd-storage-prevent",
 ]
 
 [[package]]
@@ -488,7 +489,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "usb-device",
- "usbd-storage",
+ "usbd-storage-prevent",
 ]
 
 [[package]]
@@ -500,16 +501,6 @@ dependencies = [
  "embedded-hal 0.2.7",
  "embedded-io",
  "nb 1.1.0",
- "usb-device",
-]
-
-[[package]]
-name = "usbd-storage"
-version = "4.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b49a1eb21c4723e6b9ec825c907f5da3e9e0000631d2d6a07f60f8f164984cc4"
-dependencies = [
- "num_enum",
  "usb-device",
 ]
 

@@ -20,6 +20,8 @@ mod tests_garbage;
 #[cfg(test)]
 mod tests_install;
 #[cfg(test)]
+mod tests_rescue_usb;
+#[cfg(test)]
 mod tests_restore;
 
 /// Internal flash and helpers of the chip. `erase` / `program` get only addresses `layout::writable` allows (the

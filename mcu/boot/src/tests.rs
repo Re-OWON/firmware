@@ -166,11 +166,19 @@ fn edited(mut p: Vec<u8>, edits: &[(usize, u32)]) -> Vec<u8> {
     seal(p)
 }
 
-/// An 8 MB drive with `files` in the root (made with the FAT layer's own writer).
+/// An 8 MB drive with `files` in the root (made with the FAT layer's own writer), one sector per
+/// cluster.
 fn drive(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    drive_with_clusters(files, 1)
+}
+
+/// The same drive formatted with `cluster_sectors` sectors per cluster (a power of two, as a PC
+/// formats it).
+fn drive_with_clusters(files: &[(&str, Vec<u8>)], cluster_sectors: u8) -> Vec<u8> {
     let mut d = vec![0u8; 2048 * SECTOR];
     d[0] = 0xEB;
     d[11..24].copy_from_slice(&[0x00, 0x10, 1, 1, 0, 1, 0x00, 0x02, 0x00, 0x08, 0xF8, 1, 0]);
+    d[13] = cluster_sectors;
     d[510..512].copy_from_slice(&[0x55, 0xAA]);
     d[SECTOR..SECTOR + 3].copy_from_slice(&[0xF8, 0xFF, 0xFF]);
     let mut disk = MemDisk::new(d);
@@ -180,7 +188,8 @@ fn drive(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
             .create_len(&mut disk, &mut [0; SECTOR], "", name, data.len().max(1) as u32)
             .unwrap();
         disk.d[entry.at as usize + 28..][..4].copy_from_slice(&(data.len() as u32).to_le_bytes());
-        let at = volume.data as usize + (entry.cluster as usize - 2) * SECTOR;
+        let at = volume.data as usize
+            + (entry.cluster as usize - 2) * usize::from(cluster_sectors) * SECTOR;
         disk.d[at..at + data.len()].copy_from_slice(data);
     }
     disk.d
@@ -260,6 +269,26 @@ fn reads_reowon_upp_only_never_scope_upp() {
     assert_eq!(model.app(new.len()), new);
     let own = data + 3 * SECTOR as u32; // SCOPE.UPP = 9060 bytes = the first 3 clusters
     assert!(both.reads.borrow().iter().all(|read| read.end <= data || read.start >= own));
+}
+
+/// A drive as a PC formats it with more than one sector per cluster: the package, behind another
+/// file, spans several clusters (or lies in a part of one) and is found, checked and written.
+#[test]
+fn finds_and_writes_the_package_on_a_drive_with_several_sectors_per_cluster() {
+    for cluster_sectors in [1, 2, 8] {
+        let (old, new) = (image(3000, 1), image(40000, 2));
+        let mut model = unit(&old);
+        model.arm(true);
+        let files = [("SCOPE.UPP", file(&image(9000, 3))), ("REOWON.UPP", file(&new))];
+        let drive = Drive::new(drive_with_clusters(&files, cluster_sectors));
+        let what = format!("{cluster_sectors} sectors per cluster");
+        assert!(
+            check(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]).is_ok(),
+            "{what}"
+        );
+        assert!(start(&mut model, &drive), "{what}");
+        assert_eq!(model.app(new.len()), new, "{what}: the new app is in place");
+    }
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! The drive class (usbd-storage 4.0.0, as in the app; the rescue stays on 3.0.0, see boot/Cargo.toml) on the register
+//! The drive class (the copy vendor/usbd-storage-prevent, as in the app and the rescue) on the register
 //! model: after an invalid command block
 //! the class stalls both bulk endpoints and waits for the Bulk-Only Mass Storage Reset (USB MSC BOT 5.3.4); the host then
 //! clears both halts (two CLEAR_FEATURE) and sends the next command. The class handles the reset request itself
