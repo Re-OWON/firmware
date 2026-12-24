@@ -1,0 +1,95 @@
+# Install the Re:OWON firmware, and the way back
+
+Nothing in this file has been tried on a scope yet: the steps follow the code, and the screens are what the code draws.
+
+This is for an OWON HDS307S that still runs the original firmware. You replace the original firmware, its FPGA image and its
+bootloader. Read the section on power cuts before you start. For a developer: [17-dualboot-mcu.md](17-dualboot-mcu.md),
+section "Install and way back".
+
+## What you need
+
+- the scope, with the charger connected for the whole install, and a full battery
+- a PC with a USB cable
+- the release files `Scope.upp` and `REOWON.UPP`, and for the way back `RESTORE.UPP` (a copy you keep)
+- for the way back only: the original firmware's own update file for the HDS307S, from OWON. We do not supply it and never
+  will. Download it now and keep it, so that you can go back later
+- free room on the scope's drive (see step 1)
+
+## Install
+
+1. **Make room.** Connect the scope to the PC. If the drive does not show up: System key, F4 (next page), F1, pick MSC.
+   Copy off what you want to keep. The scope writes a backup file of about 56 KB on the drive and needs that much free,
+   unbroken space. The safe way: delete all files, or format the drive from the PC (file system as it is now). A format
+   erases the scope's saved settings and recordings.
+2. **Copy two files** to the drive: `Scope.upp` and `REOWON.UPP`. Eject the drive on the PC. Keep your own second copy of
+   both files on the PC: the scope deletes `Scope.upp` while it installs, also when it refuses it.
+3. **Arm the update.** On the scope: System key, System, then Upgrade (on the second page of that menu). Confirm as the
+   screen asks. Switch the scope off and on.
+4. **Wait.** The screen is dark for a while and the scope restarts by itself. Do not press keys and do not unplug anything.
+   Expected: a few minutes, not measured yet. In this time the scope writes the backup, replaces its bootloader, installs the
+   new firmware and writes the new FPGA image. When the FPGA image of the scope is already ours, you see a page with
+   "Writing the FPGA image, part 1 of 2", then "part 2 of 2" with a percent bar, and the red line "Do not switch off, leave
+   the charger in". At the end the page says "Update done, the scope switches off", then it switches itself off. With the
+   original FPGA image the screen may stay dark during the whole step: that is expected, wait for the switch-off.
+5. **Switch on.** The new firmware starts. One note on the screen, `Settings format changed - factory settings`, is normal
+   once.
+6. **Keep the backup.** Connect the scope to the PC. On the drive you find `STOCKBL.BIN` (about 52 KB). Copy it to the PC and
+   keep it with the vendor's update file: the way back needs it. `Scope.upp` and `REOWON.UPP` are gone from the drive.
+
+How you see that it worked: System key, System, About shows the new firmware version (not the original one), `STOCKBL.BIN` is on
+the drive, and the scope runs as before with the new menus.
+
+## The way back
+
+You need `STOCKBL.BIN` (step 6), the vendor's own update file `Scope.upp` from OWON, and `RESTORE.UPP`.
+
+1. Connect the charger. Copy to the scope's drive: `STOCKBL.BIN`, the vendor's `Scope.upp`, and `RESTORE.UPP` **renamed to
+   `REOWON.UPP`**. Keep a second copy of all three on the PC.
+2. System key, System, Upgrade, confirm, switch off and on.
+3. Wait with the screen dark. The scope writes the original bootloader back and restarts. The original bootloader then
+   installs the vendor's file (original firmware and FPGA image) and the scope starts as it was.
+
+The scope checks `STOCKBL.BIN` and the vendor file first and changes nothing when one of them is missing or damaged. When the
+original bootloader refuses the vendor's file (wrong model, damaged), that file is deleted from the drive like every update
+file: copy your second copy again and repeat from step 2.
+
+## When a step is refused
+
+The scope shows no message of its own in these steps. A refusal looks like this: the screen stays dark, and when you connect
+USB the PC shows a drive named "HDS307S rescue". Nothing below the installer's own area was changed. Hold the power key to
+switch the scope off.
+
+- **Install, the rescue drive appears.** Most likely there is not enough free room for `STOCKBL.BIN`. Delete files or format
+  the drive from the PC (step 1), then copy your second copy of `Scope.upp` to this drive, wait 3 seconds, and the scope
+  restarts and tries again. If the drive appears again, the scope's original bootloader is not one this installer knows:
+  do not try again. Copy the vendor's own `Scope.upp` instead, as in the way back; the scope goes back to the original
+  firmware.
+- **Install, no `Scope.upp` is installed at all** (the scope starts as before with the original firmware): the original
+  firmware refused the file. Copy your second copy and arm again.
+- **After the restart the rescue drive appears and the screen stays dark.** The new firmware was not installed:
+  `REOWON.UPP` is missing or refused. Copy a good `REOWON.UPP` to the drive and wait 3 seconds.
+- **FPGA page ends with an error note** (the firmware runs, the FPGA image is not written): leave the charger in and switch
+  on again. The firmware tries again with the file that is still on the drive. If the battery was low it writes only when it
+  is above 3.4 V.
+- **Way back, the rescue drive appears.** `STOCKBL.BIN` or the vendor's `Scope.upp` is missing or damaged. Copy the right
+  files to the drive and wait 3 seconds.
+
+## Power cuts
+
+Cutting the power (battery empty, unplugged charger with a flat battery, a held power key) is harmless in almost every moment:
+switch on again and the step goes on or starts over. There are four moments in which a cut leaves a unit that does not
+start and needs a repair tool (an SWD probe, or for the last one a flash clip on the FPGA's memory chip). They are short.
+
+1. **The original bootloader writes the new firmware** (start of step 4; in the way back, the end). It switches the update off
+   before it starts, so a cut leaves half a program and no second try. Every vendor update has this moment. SWD probe.
+2. **The same original bootloader, at its end, rewrites the scope's identity and calibration** (the last few pages of
+   the internal memory). Every vendor update has this too. A cut here can erase the serial number and the factory
+   calibration of the scope, and the scope has no copy. SWD probe, and a calibration copy that only you can have made.
+3. **The bootloader swap**, twice per direction, about a tenth of a second each: the moment the first page of the bootloader is
+   rewritten. SWD probe.
+4. **The write of the new FPGA image** (page "part 2 of 2", about a minute). A cut here leaves a scope with no FPGA image.
+   Flash clip on the FPGA's memory chip, or the FPGA's JTAG. During this time the power key and the auto power-off do
+   nothing, and the page asks you to leave the charger in.
+
+A cut at any other time, including during the backup, the write of the new firmware by our bootloader and part 1 of 2 of the
+FPGA image: switch on again, wait.
