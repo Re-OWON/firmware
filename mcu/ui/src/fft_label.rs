@@ -418,7 +418,7 @@ pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>
     let mut a = Text24::new();
     let _ = a.write_str("Math ").and_then(|()| a.write_str(op)).and_then(|()| a.write_char(' '));
     let _ = crate::main_screen::math_scale_text(&mut a, u, amp);
-    label_block(f, RIGHT, (ROW_TOP, bottom), base(0), &[a.as_str()], MATH_INK);
+    label_block(f, RIGHT, (ROW_TOP, bottom), base(0), (&[], &[a.as_str()]), MATH_INK);
 }
 
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
@@ -447,7 +447,7 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
                 RIGHT,
                 (ROW_TOP, bottom),
                 base(0),
-                &lines[..1 + l.body_len()],
+                (&[], &lines[..1 + l.body_len()]),
                 Code::WHITE,
             );
         }
@@ -479,7 +479,7 @@ fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32) {
     let [a, b, c, d, e, g] = &body;
     let lines =
         [title.as_str(), a.as_str(), b.as_str(), c.as_str(), d.as_str(), e.as_str(), g.as_str()];
-    label_block(f, RIGHT, (ROW_TOP, bottom), base(0), &lines, Code::WHITE);
+    label_block(f, RIGHT, (ROW_TOP, bottom), base(0), (&[], &lines), Code::WHITE);
 }
 
 #[cfg(test)]

@@ -181,12 +181,13 @@ fn lead_e(a: u64, base: i32) -> i32 {
 
 /// The Noise row's value: "Off", else the noise the level adds, peak-to-peak at the load
 /// (`GenSettings::noise_uvpp`): 2 decimals below 10 mV, 1 below 100 mV, whole mV above.
-pub(super) fn noise_text(t: &mut Text24, s: &GenSettings) {
+pub(super) fn noise_text(q: &mut QuantityBuf, s: &GenSettings) {
     let k = s.noise();
     if k == 0 {
-        let _ = t.write_str("Off");
+        q.text_value("Off");
         return;
     }
+    let t = q.text();
     let uv = s.noise_uvpp(k);
     // 3 significant digits: the level rounded to 10 uV / 100 uV / 1 mV, `nd` decimals of the mV
     let (v, nd) = if uv < 10_000 {
@@ -197,13 +198,15 @@ pub(super) fn noise_text(t: &mut Text24, s: &GenSettings) {
         ((uv + 500) / 1000, 0)
     };
     let _ = if nd > 0 { fixed(t, false, u64::from(v), nd) } else { write_dec(t, u64::from(v), 0) };
-    let _ = t.write_str(" mVpp");
+    q.end_number();
+    let _ = q.text().write_str(" mVpp");
 }
 
 /// `v` (10^base units) with the digits from the leading one (or the cursor's) down to at most 8
 /// significant ones (never above the cursor or below `lo_e`); returns the cursor digit's char
 /// index.
-pub(super) fn format(t: &mut Text24, v: i64, s: &Spec, cur: i32, lo_e: i32) -> usize {
+pub(super) fn format(buf: &mut QuantityBuf, v: i64, s: &Spec, cur: i32, lo_e: i32) -> usize {
+    let t = buf.text();
     let a = v.unsigned_abs();
     let lead = lead_e(a, s.base);
     let mut top = lead.max(cur).max(if s.fixed { s.max_e } else { cur });
@@ -245,6 +248,8 @@ pub(super) fn format(t: &mut Text24, v: i64, s: &Spec, cur: i32, lo_e: i32) -> u
         9 => "G",
         _ => "",
     };
+    buf.end_number();
+    let t = buf.text();
     let _ = t.write_str(prefix);
     let _ = t.write_str(s.unit);
     if cur >= p {

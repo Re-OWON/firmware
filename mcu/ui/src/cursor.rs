@@ -178,6 +178,12 @@ const DELTA_V: &str = "\u{394}V:";
 const DELTA_A: &str = "\u{394}A:";
 const INV_DELTA_T: &str = "1/\u{394}T:";
 
+/// Bytes of the label of readout line i (`readouts`: the label is written first, then the value);
+/// the Volt lines 0..3 have the Time lines' label lengths.
+const LABEL_LEN: [usize; 4] =
+    [LINE_LABELS[0].len(), LINE_LABELS[1].len(), DELTA_T.len(), INV_DELTA_T.len()];
+const _: () = assert!(DELTA_V.len() == DELTA_T.len() && DELTA_A.len() == DELTA_T.len());
+
 /// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`. Unused lines stay empty.
 pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
@@ -382,7 +388,7 @@ pub fn draw_stacked(
         // fresh look: each line fills the box width, its value ends at the box's right edge (draw::slot_cell)
         crate::draw::slot_cell(
             f,
-            line.as_str(),
+            line.as_str().split_at(LABEL_LEN[i]),
             area.x0,
             area.x1 + 1,
             area.y0 + 12 * i as i32,

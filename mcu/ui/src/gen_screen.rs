@@ -10,6 +10,7 @@
 use crate::Frame;
 use crate::main_screen::PowerShown;
 use crate::menu::Key;
+use crate::quantity::QuantityBuf;
 use crate::text::{Text24, fixed, write_dec};
 use core::fmt::Write;
 use fpgamap::gen::{self, Gen};
@@ -474,19 +475,19 @@ impl GenUi {
     }
 
     /// Value text of a modulation row and the char index of its cursor digit.
-    fn mod_value(&self, s: &GenSettings, r: Row) -> (Text24, Option<usize>) {
-        let mut t = Text24::new();
+    fn mod_value(&self, s: &GenSettings, r: Row) -> (QuantityBuf, Option<usize>) {
+        let mut t = QuantityBuf::new();
         let md = s.modulation();
         match (r, mod_field(r, self.st.alt & MOD_ALT != 0)) {
             (Row::Mod, _) => {
-                let _ = t.write_str(md.mode().name());
+                t.text_value(md.mode().name());
             }
             (Row::Noise, _) => noise_text(&mut t, s),
             (Row::Spacing, _) => {
-                let _ = t.write_str(if md.log() { "Log" } else { "Lin" });
+                t.text_value(if md.log() { "Log" } else { "Lin" });
             }
             (_, Some(ModField::Period)) if md.manual() => {
-                let _ = t.write_str("Manual");
+                t.text_value("Manual");
             }
             (_, Some(m)) => {
                 let sp = mod_spec(m);
@@ -559,15 +560,15 @@ impl GenUi {
     }
 
     /// Value text of a field and the char index of its cursor digit.
-    pub fn value_text(&self, s: &GenSettings, f: Field) -> (Text24, Option<usize>) {
-        let mut t = Text24::new();
+    pub fn value_text(&self, s: &GenSettings, f: Field) -> (QuantityBuf, Option<usize>) {
+        let mut t = QuantityBuf::new();
         match f {
             Field::Type => {
-                let _ = t.write_str(type_name(s.arb()));
+                t.text_value(type_name(s.arb()));
                 (t, None)
             }
             Field::HighZ => {
-                let _ = t.write_str("High Z");
+                t.text_value("High Z");
                 (t, None)
             }
             _ => match (spec(f), self.cursor(s, f)) {

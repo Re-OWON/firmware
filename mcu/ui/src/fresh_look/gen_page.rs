@@ -62,9 +62,21 @@ const fn rows_above(top: i32) -> usize {
 }
 const _: () = assert!(MENU_ROWS >= 1 && MENU_ROWS <= MAX_ROWS);
 
-/// A row value as (M-face part, S-face part): the number (sign, digits, point) in M and the prefix + unit in S, as the
-/// scope status cells (`main_chrome::value_text`); a text value ("Off", "Sine") or one whose split does not fit the
-/// slot stays whole in M.
+/// A row value as (M-face part, S-face part): the number (sign, digits, point) in M and the prefix +
+/// unit in S, as the scope status cells (`main_chrome::value_text`), the split the formatter made
+/// (`QuantityBuf`); a text value ("Off", "Sine": its number part is the whole text) or one whose
+/// split does not fit the slot stays whole in M.
+pub(crate) fn value_parts(whole: &str, number_len: u8) -> (&str, &str) {
+    let (number, unit) = whole.split_at(usize::from(number_len));
+    if !split_fits(number, unit, VALUE_ROOM) {
+        return (whole, "");
+    }
+    (number, unit)
+}
+
+/// The split of a joined row text at the first byte outside the number: what `value_parts` must
+/// give.
+#[cfg(test)]
 pub(crate) fn value_split(text: &str) -> (&str, &str) {
     // the first byte outside the number is ASCII or starts a character: a char boundary either way
     let number_end = text
@@ -103,7 +115,7 @@ pub fn draw_cached(f: &mut Frame, v: &GenView, table: &gen::TablePreview, cache:
         if i == usize::from(v.sel) {
             rect(f, Area { x0: ROW_COLS.0, x1: ROW_COLS.1, y0: y, y1 }, SURFACE_HI);
             rect(f, Area { x0: ROW_COLS.0, x1: BAR_X1, y0: y, y1 }, GREEN);
-            if let Some(k) = row.cursor {
+            if let Some(k) = row.cursor.map(usize::from) {
                 // the underline: two rows under the edited digit, one glyph advance wide
                 let s = row.value.as_str();
                 let x = VALUE_X + T2.m.width(s.get(..k).unwrap_or(s));
@@ -117,7 +129,7 @@ pub fn draw_cached(f: &mut Frame, v: &GenView, table: &gen::TablePreview, cache:
             }
         }
         face::text(f, T2.s, row.label, LABEL_X, y + 12, GREY2);
-        let (number, unit) = value_split(row.value.as_str());
+        let (number, unit) = value_parts(row.value.as_str(), row.number_len);
         let w = face::text(f, T2.m, number, VALUE_X, y + 14, Code::WHITE);
         face::text(f, T2.s, unit, VALUE_X + w, y + 14, Code::WHITE);
     }

@@ -12,7 +12,10 @@ pub(super) const MAX_ROWS: usize = 6;
 pub(super) struct RowView {
     pub(super) label: &'static str,
     pub(super) value: Text24,
-    pub(super) cursor: Option<usize>,
+    /// Bytes of `value` that are the number (`QuantityBuf`); the rest is prefix + unit.
+    pub(super) number_len: u8,
+    /// Char index of the digit cursor in `value` (< 24).
+    pub(super) cursor: Option<u8>,
 }
 
 /// What the generator screen shows: built by `view` from the settings + the screen state, read by
@@ -97,7 +100,8 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
     let sel = usize::from(g.st.sel).min(usize::from(l.n) - 1);
     let first = usize::from(window(g.st.scroll, sel as u8, l.n, rows));
     let shown = (usize::from(l.n) - first).min(rows);
-    let mut rows_v = [RowView { label: "", value: Text24::new(), cursor: None }; MAX_ROWS];
+    let mut rows_v =
+        [RowView { label: "", value: Text24::new(), number_len: 0, cursor: None }; MAX_ROWS];
     for (i, &r) in l.r[first..first + shown].iter().enumerate() {
         if !wanted(i) {
             continue;
@@ -122,7 +126,12 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
                 idx,
             )
         };
-        rows_v[i] = RowView { label, value, cursor: if cur { idx } else { None } };
+        rows_v[i] = RowView {
+            label,
+            value: value.text_copy(),
+            number_len: value.number_len(),
+            cursor: if cur { idx.map(|k| k as u8) } else { None },
+        };
     }
     let sel_row = l.r[sel];
     let alternate = if sel_row.is_mod() {

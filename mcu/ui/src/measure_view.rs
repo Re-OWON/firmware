@@ -5,6 +5,7 @@
 //! on list and readout).
 
 use crate::draw::{KEY_AREA, slot_cell, text_cell, text_width};
+use crate::quantity::LabelBuf;
 use crate::text::eng;
 use crate::text::{Text24, write_dec};
 use crate::{Frame, palette};
@@ -150,11 +151,16 @@ fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Re
 }
 
 /// One readout line, e.g. "Freq:1.000kHz", "Pk-pk:2.000V", "Rise:-".
-pub fn line(k: usize, v: Option<Value>, probe: u16) -> Text24 {
-    let mut t = Text24::new();
-    let _ = t.write_str(LABELS[k.min(LABELS.len() - 1)]);
-    let _ = t.write_char(':');
-    put_value(&mut t, v, probe);
+pub fn line(k: usize, v: Option<Value>, probe: u16) -> LabelBuf {
+    labelled(LABELS[k.min(LABELS.len() - 1)], v, probe)
+}
+
+/// `label` + ':' and the value, apart.
+fn labelled(label: &str, v: Option<Value>, probe: u16) -> LabelBuf {
+    let mut t = LabelBuf::new();
+    // Plain writes, no write!: core::fmt::write sits in slow flash.
+    let _ = t.label_colon(label);
+    put_value(t.value(), v, probe);
     t
 }
 
@@ -176,13 +182,8 @@ fn as_value(k: usize, x: i64) -> Value {
 /// A Stats-panel cell, e.g. "avg:1.000kHz" (`x` None = "-").
 // Cold (Stats panel only).
 #[inline(never)]
-fn stat_text(label: &str, k: usize, x: Option<i64>, probe: u16) -> Text24 {
-    let mut t = Text24::new();
-    // Plain writes, no write!: core::fmt::write sits in slow flash.
-    let _ = t.write_str(label);
-    let _ = t.write_char(':');
-    put_value(&mut t, x.map(|x| as_value(k, x)), probe);
-    t
+fn stat_text(label: &str, k: usize, x: Option<i64>, probe: u16) -> LabelBuf {
+    labelled(label, x.map(|x| as_value(k, x)), probe)
 }
 
 /// Screen rows any readout ending at `bottom` can touch (SHOWN_MAX lines): the dirty range of a value change.
@@ -211,7 +212,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32) {
             continue; // no formatting for a line outside this band
         }
         let t = line(k, v.values.and_then(|vs| vs[k]), v.probe);
-        slot_cell(f, t.as_str(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
+        slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
     }
 }
 
@@ -223,7 +224,7 @@ pub fn trend_labels(
     k: usize,
     st: &fpgamap::measure::Stats,
     probe: u16,
-) -> Option<(Text24, Text24)> {
+) -> Option<(LabelBuf, LabelBuf)> {
     let s = st.kind(k);
     (s.count > 0)
         .then(|| (stat_text("Mx", k, Some(s.max), probe), stat_text("Mn", k, Some(s.min), probe)))
@@ -246,7 +247,7 @@ pub fn draw_trend_labels(f: &mut Frame, mask: u16, st: &fpgamap::measure::Stats,
         KEY_AREA.x1 - 3,
         TREND_ROWS,
         TREND_TOP + crate::draw::CELL_BASE,
-        &[hi.as_str(), lo.as_str()],
+        (&[hi.parts().0, lo.parts().0], &[hi.parts().1, lo.parts().1]),
         palette::CH2,
     );
 }
@@ -292,14 +293,14 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
             continue;
         }
         let s = st.kind(k);
-        let mut put = |col: usize, row: i32, t: Text24| {
+        let mut put = |col: usize, row: i32, t: LabelBuf| {
             let x = x0 + STAT_COLS[col];
-            slot_cell(f, t.as_str(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
+            slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
         };
         if hit1 {
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
-            let mut c = Text24::new();
-            let _ = c.write_str("n:").and_then(|()| write_dec(&mut c, u64::from(s.count), 1));
+            let mut c = LabelBuf::new();
+            let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
             put(1, 0, c);
         }
         if hit2 {
@@ -323,7 +324,7 @@ pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32) {
             continue;
         }
         let t = line(k, v.values.and_then(|vs| vs[k]), v.probe);
-        slot_cell(f, t.as_str(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
+        slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
     }
 }
 
@@ -436,21 +437,13 @@ mod tests {
                 continue;
             }
             let s = st.kind(k);
-            let mut put = |col: usize, row: i32, t: Text24| {
+            let mut put = |col: usize, row: i32, t: LabelBuf| {
                 let x = x0 + STAT_COLS[col];
-                slot_cell(
-                    f,
-                    t.as_str(),
-                    x,
-                    x + STAT_SLOT_W,
-                    y + row * LINE_H,
-                    code,
-                    palette::PANEL,
-                );
+                slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
             };
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
-            let mut c = Text24::new();
-            let _ = c.write_str("n:").and_then(|()| write_dec(&mut c, u64::from(s.count), 1));
+            let mut c = LabelBuf::new();
+            let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
             put(1, 0, c);
             put(0, 1, stat_text("avg", k, s.mean(), v.probe));
             put(1, 1, stat_text("min", k, (s.count > 0).then_some(s.min), v.probe));

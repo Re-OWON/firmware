@@ -76,18 +76,21 @@ pub(crate) const CELL_BASE: i32 = 9;
 
 /// Opaque text cell with its top row on `top`: the cell (text width x CELL_H) filled, then FACE_S at `top + CELL_BASE`.
 pub(crate) fn text_cell(f: &mut Frame, s: &str, x: i32, top: i32, ink: Code, fill: Code) {
-    slot_cell(f, s, x, x + text_width(s), top, ink, fill);
+    slot_cell(f, ("", s), x, x + text_width(s), top, ink, fill);
 }
 
-/// A readout text in the slot `x .. x_end` (exclusive) with its baseline on `row`: the value ends at `x_end` (numbers
-/// right-aligned to the slot end): the label up to and with the first ':' at `x`, the rest right-aligned; a text
-/// without ':' is right-aligned whole. A slot narrower than the text grows to the text width.
-pub(crate) fn slot_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
-    let x_end = x_end.max(x + text_width(s));
-    let (label, value) = match s.find(':') {
-        Some(i) => s.split_at(i + 1),
-        None => ("", s),
-    };
+/// A readout text in the slot `x .. x_end` (exclusive) with its baseline on `row`: the `label` at `x`, the
+/// `value` ends at `x_end` (numbers right-aligned to the slot end); an empty label right-aligns the value
+/// alone. A slot narrower than the text grows to the text width.
+pub(crate) fn slot_text(
+    f: &mut Frame,
+    (label, value): (&str, &str),
+    x: i32,
+    x_end: i32,
+    row: i32,
+    c: Code,
+) {
+    let x_end = x_end.max(x + text_width(label) + text_width(value));
     text(f, label, x, row, c);
     crate::face::text_r(f, crate::face::T2.s, value, x_end, row, c);
 }
@@ -95,7 +98,7 @@ pub(crate) fn slot_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c:
 /// `slot_text` as an opaque cell with its top row on `top`: the slot `x .. x_end` x CELL_H filled with `fill`, then the text.
 pub(crate) fn slot_cell(
     f: &mut Frame,
-    s: &str,
+    s: (&str, &str),
     x: i32,
     x_end: i32,
     top: i32,
@@ -105,30 +108,40 @@ pub(crate) fn slot_cell(
     if !f.rows_hit(top, top + CELL_H - 1) {
         return;
     }
-    let x_end = x_end.max(x + text_width(s));
+    let x_end = x_end.max(x + text_width(s.0) + text_width(s.1));
     rect(f, Area { x0: x, x1: x_end - 1, y0: top, y1: top + CELL_H - 1 }, fill);
     slot_text(f, s, x, x_end, top + CELL_BASE, ink);
 }
 
-/// A panel block ending at column `right`: the widest of `lines` sets its width, the panel
-/// fills `rows` (first, last), line i has its baseline on `base + CELL_H * i`; texts end at
-/// `right`.
+/// A panel block ending at column `right`: the widest of the `lines` (values) and their `labels`
+/// (none = no labels) sets its width, the panel fills `rows` (first, last), line i has its baseline
+/// on `base + CELL_H * i`; texts end at `right`.
 pub(crate) fn label_block(
     f: &mut Frame,
     right: i32,
     rows: (i32, i32),
     base: i32,
-    lines: &[&str],
+    (labels, lines): (&[&str], &[&str]),
     ink: Code,
 ) {
-    let w = lines.iter().map(|s| text_width(s)).max().unwrap_or(0);
+    let mut w = 0;
+    for (i, s) in lines.iter().enumerate() {
+        w = w.max(text_width(labels.get(i).copied().unwrap_or("")) + text_width(s));
+    }
     rect(
         f,
         Area { x0: right - w - 1, x1: right + 1, y0: rows.0, y1: rows.1 },
         crate::palette::PANEL,
     );
     for (i, s) in lines.iter().enumerate() {
-        slot_text(f, s, right - w, right, base + CELL_H * i as i32, ink);
+        slot_text(
+            f,
+            (labels.get(i).copied().unwrap_or(""), s),
+            right - w,
+            right,
+            base + CELL_H * i as i32,
+            ink,
+        );
     }
 }
 
@@ -179,7 +192,7 @@ mod fresh_view_tests {
     #[test]
     fn slot_cell_fills_the_slot_and_ends_the_value_there() {
         let img = crate::tests::image(|f| {
-            slot_cell(f, "F:1.000kHz", 20, 110, 100, palette::CH1, palette::PANEL);
+            slot_cell(f, ("F:", "1.000kHz"), 20, 110, 100, palette::CH1, palette::PANEL);
         });
         only_inside(&img, palette::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
         only_inside(&img, palette::PANEL, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
