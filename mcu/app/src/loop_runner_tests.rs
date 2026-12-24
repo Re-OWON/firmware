@@ -557,7 +557,7 @@ fn defer_again_chains_one_further_compute_step() {
 /// times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209:
 /// 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's tags and shadow us.
 fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::Vec<u8>, u32)> {
-    use crate::shadow_loop::{PASS_BUDGET_US, compute_again, is_plan_compute};
+    use crate::shadow_loop::{ComputeChain, PASS_BUDGET_US, compute_again, is_plan_compute};
     let (mut out, mut tags, mut pass_us, mut compute_n) =
         (std::vec::Vec::new(), std::vec::Vec::new(), 0u32, 0u8);
     for (i, &(tag, us)) in tags_us.iter().enumerate() {
@@ -568,8 +568,9 @@ fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::V
         }
         let chained = match tags_us.get(i + 1) {
             Some(&(next, est)) => {
+                let chain = ComputeChain { on, last_tag: tag, next_tag: next, ran: compute_n };
                 step_again(true, next, pass_us, PASS_BUDGET_US, est)
-                    || compute_again(on, true, tag, next, compute_n, pass_us, PASS_BUDGET_US, est)
+                    || compute_again(chain, true, pass_us, PASS_BUDGET_US, est)
             }
             None => false,
         };
@@ -621,23 +622,46 @@ fn compute_again_pairs_fitting_compute_steps() {
 #[test]
 fn compute_again_conditions() {
     use crate::shadow_loop::{
-        COMPUTE_CHAIN_MAX, PASS_BUDGET_US, PASS_FIT_US, compute_again, is_plan_compute,
+        COMPUTE_CHAIN_MAX, ComputeChain, PASS_BUDGET_US, PASS_FIT_US, compute_again,
+        is_plan_compute,
     };
     use fpgamap::shadow::{COMPUTE_BASE_TAG, DECODE_TAG, DEFER_TAG, SPAN_UPLOAD_TAG};
-    assert!(compute_again(true, true, 13, 14, 1, 1349, PASS_BUDGET_US, 1263));
+    let chain = ComputeChain { on: true, last_tag: 13, next_tag: 14, ran: 1 };
+    assert!(compute_again(chain, true, 1349, PASS_BUDGET_US, 1263));
     // switch off, not advanced, last step no compute step, next no plan compute step, the cap, the budget, the fit
-    assert!(!compute_again(false, true, 13, 14, 1, 1349, PASS_BUDGET_US, 1263));
-    assert!(!compute_again(true, false, 13, 14, 1, 1349, PASS_BUDGET_US, 1263));
-    assert!(!compute_again(true, true, 4, 10, 0, 800, PASS_BUDGET_US, 43));
+    assert!(!compute_again(ComputeChain { on: false, ..chain }, true, 1349, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(chain, false, 1349, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(
+        ComputeChain { last_tag: 4, next_tag: 10, ran: 0, ..chain },
+        true,
+        800,
+        PASS_BUDGET_US,
+        43
+    ));
     for next in [4u8, 9, DEFER_TAG, SPAN_UPLOAD_TAG, DECODE_TAG, 0] {
-        assert!(!compute_again(true, true, 13, next, 1, 100, PASS_BUDGET_US, 0), "next {next}");
+        assert!(
+            !compute_again(ComputeChain { next_tag: next, ..chain }, true, 100, PASS_BUDGET_US, 0),
+            "next {next}"
+        );
     }
-    assert!(!compute_again(true, true, DEFER_TAG, 14, 1, 100, PASS_BUDGET_US, 0));
-    assert!(!compute_again(true, true, 13, 14, COMPUTE_CHAIN_MAX, 100, PASS_BUDGET_US, 100));
-    assert!(!compute_again(true, true, 13, 14, 1, PASS_BUDGET_US, PASS_BUDGET_US, 0));
-    assert!(compute_again(true, true, 13, 14, 1, PASS_FIT_US - 1263, PASS_BUDGET_US, 1263));
-    assert!(!compute_again(true, true, 13, 14, 1, PASS_FIT_US - 1262, PASS_BUDGET_US, 1263));
-    assert!(!compute_again(true, true, 13, 14, 1, 0, PASS_BUDGET_US, u32::MAX));
+    assert!(!compute_again(
+        ComputeChain { last_tag: DEFER_TAG, ..chain },
+        true,
+        100,
+        PASS_BUDGET_US,
+        0
+    ));
+    assert!(!compute_again(
+        ComputeChain { ran: COMPUTE_CHAIN_MAX, ..chain },
+        true,
+        100,
+        PASS_BUDGET_US,
+        100
+    ));
+    assert!(!compute_again(chain, true, PASS_BUDGET_US, PASS_BUDGET_US, 0));
+    assert!(compute_again(chain, true, PASS_FIT_US - 1263, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(chain, true, PASS_FIT_US - 1262, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(chain, true, 0, PASS_BUDGET_US, u32::MAX));
     assert!((COMPUTE_BASE_TAG..DEFER_TAG).all(is_plan_compute));
     assert!(![0u8, 9, DEFER_TAG, SPAN_UPLOAD_TAG, DECODE_TAG].into_iter().any(is_plan_compute));
 }
