@@ -79,7 +79,7 @@ fn refused_write_keeps_flash_gives_07_27_and_stops_later_writes() {
 }
 
 #[test]
-fn replug_clears_the_latch_and_harmless_writes_pass_again() {
+fn replug_arms_the_guard_again_and_the_session_end_clears_the_latch() {
     let image = crate::test_drive::drive();
     let mut r = Rig::new(image.clone());
     let (data, fat) = table_block(&image);
@@ -87,10 +87,14 @@ fn replug_clears_the_latch_and_harmless_writes_pass_again() {
     bad[7] ^= 1;
     assert!(r.pc_write(data, &bad).is_some());
     assert!(r.disk.pc_writes_stopped());
-    // the bus leaves Configured, comes back: drive::table_guard_session finds the guard again
+    // the bus leaves Configured, comes back: drive::table_guard_session finds the guard again; the latch stays (FR-LATCH)
     r.disk.unplugged();
     assert!(r.disk.replug_due());
     r.arm(image.clone());
+    assert!(r.disk.pc_writes_stopped());
+    assert!(r.pc_write(fat + 40, &[0x5A; SECTOR]).is_some());
+    // the PC's session ends (ALLOW): writes pass again
+    r.disk.prevent_allow(false);
     assert!(!r.disk.pc_writes_stopped());
     assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), None);
     assert_eq!(r.disk.blocks_written, 1);
@@ -162,7 +166,7 @@ fn no_guard_writes_pass_as_before() {
 }
 
 #[test]
-fn session_rearms_only_after_the_bus_left_configured() {
+fn session_looks_up_the_guard_only_after_the_bus_left_configured_and_keeps_the_latch() {
     let image = crate::test_drive::drive();
     let mut r = Rig::new(image.clone());
     let (data, _) = table_block(&image);
@@ -175,8 +179,53 @@ fn session_rearms_only_after_the_bus_left_configured() {
     crate::drive::table_guard_session(false, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
     assert!(r.disk.pc_writes_stopped(), "not Configured: still stopped");
     crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    assert!(!r.disk.replug_due() && r.disk.pc_writes_stopped(), "found again, the latch stays");
+    r.disk.bus_state(true); // Suspend ends the session
     assert!(!r.disk.pc_writes_stopped());
     assert!(r.pc_write(data, &bad).is_some(), "the guard was found again");
+}
+
+/// FR-LATCH: a refusal, then a bus reset (not Configured, then Configured) in the middle of the PC's writes: the next write
+/// (the directory block of a file whose FAT block was refused) is still refused.
+#[test]
+fn refusal_bus_reset_configured_next_write_is_still_refused() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    let (data, fat) = table_block(&image);
+    let mut bad = block_of(&image, data);
+    bad[3] ^= 1;
+    assert_eq!(r.pc_write(data, &bad), Some((0x07, 0x27)));
+    crate::drive::table_guard_session(false, Some(&r.flash), &r.port, &mut || {}, &mut r.disk); // bus reset
+    crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk); // Configured again
+    assert!(r.disk.pc_writes_stopped());
+    assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), Some((0x07, 0x27)));
+    assert!(r.flash() == image, "flash untouched");
+}
+
+/// FR-LATCH: ALLOW (prevent = 0) and Suspend end the PC's session: the next session writes normally again.
+#[test]
+fn allow_and_suspend_end_the_latch_and_the_next_session_writes() {
+    let image = crate::test_drive::drive();
+    let (data, fat) = table_block(&image);
+    let mut bad = block_of(&image, data);
+    bad[3] ^= 1;
+    for ender in 0..3 {
+        let mut r = Rig::new(image.clone());
+        assert!(r.pc_write(data, &bad).is_some());
+        match ender {
+            0 => r.disk.prevent_allow(true), // PREVENT does not end it
+            1 => r.disk.prevent_allow(false),
+            _ => r.disk.bus_state(true),
+        }
+        assert_eq!(r.disk.pc_writes_stopped(), ender == 0, "ender {ender}");
+        if ender == 0 {
+            r.disk.bus_state(false); // Suspend left, nothing entered
+            assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), Some((0x07, 0x27)));
+            continue;
+        }
+        assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), None, "ender {ender}: the next session writes");
+        assert!(r.pc_write(data, &bad).is_some(), "the guard still refuses TABLE.BIN");
+    }
 }
 
 /// A calibration area whose master is the one in the test drive's TABLE.BIN (the drive's file has a wrong check value, so a
@@ -225,12 +274,13 @@ fn restore_table_keeps_the_latch_set_by_a_refusal() {
     let state = crate::drive::restore_table(Some(&r.flash), &r.port, &mut || {}, &mut r.disk, &calibration());
     assert_eq!(state, Ok(settings::table::State::Equal));
     assert!(r.disk.unit_attention, "the PC hears UNIT ATTENTION");
-    assert!(r.disk.pc_writes_stopped() && !r.disk.replug_due(), "arming now would clear the latch in the middle of a session");
+    assert!(r.disk.pc_writes_stopped() && r.disk.replug_due(), "the guard is looked up again, the latch of the refusal stays");
     let (data, _) = table_block(&r.flash());
     assert!(r.pc_write(data, &bad).is_some(), "every PC write still fails");
-    // the next attach arms the guard again
-    r.disk.unplugged();
+    // the next attach arms the guard again; the latch ends with the PC's session
     crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    assert!(r.disk.pc_writes_stopped() && !r.disk.replug_due());
+    r.disk.prevent_allow(false);
     assert!(!r.disk.pc_writes_stopped());
 }
 

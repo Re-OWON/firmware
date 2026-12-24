@@ -89,7 +89,8 @@ impl<'a, 'b> Drive<'a, 'b> {
 
 /// The guard of SYSTEM/TABLE.BIN against the PC's writes (msc::Disk): a bus that is not Configured (`configured` false)
 /// means the drive attaches anew at its next Configured; there (and once at boot, before the pull-up: `Disk::new` starts
-/// due) SYSTEM/TABLE.BIN is looked up and the latch cleared before the first command of the session. No file = no guard.
+/// due) SYSTEM/TABLE.BIN is looked up before the first command of the session. No file = no guard. The latch of a refusal
+/// is not cleared here: a bus reset is not the end of the PC's session (msc::Disk::stopped).
 /// The app's own saves go through `Drive::write_sector`, never through the guard.
 #[cfg(table_guard)]
 #[inline(never)] // cold; the guard's buffers must not lie on the caller's frame
@@ -105,8 +106,8 @@ pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &Po
 
 /// Writes SYSTEM/TABLE.BIN if it is missing or differs (`settings::table::keep`) and reports the changed drive to
 /// the PC. Returns what the drive then holds; an error = the drive was not free, nothing done.
-/// The guard is looked up and armed again before the next command of the PC. After a refusal it is not: every write of the PC
-/// fails until the next attach, which arms it.
+/// The guard is looked up and armed again before the next command of the PC. A refusal latch stays set (it ends with the
+/// PC's session: ALLOW or Suspend), the new guard takes effect after it.
 #[cfg(table_guard)]
 #[inline(never)] // cold; the drive walk must not lie on the caller's frame
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -118,9 +119,7 @@ pub fn restore_table(
         settings::table::keep(d, buf, calibration, true)
     });
     disk.medium_changed();
-    if !disk.pc_writes_stopped() {
-        disk.unplugged();
-    }
+    disk.unplugged();
     state
 }
 

@@ -122,7 +122,9 @@ pub struct Disk<'b> {
     /// PC blocks the guard refused since start.
     #[cfg(table_guard)]
     pub table_refused: u32,
-    /// The latch: after a refusal every PC write fails with SENSE_WRITE_PROTECTED until `arm_table_guard`.
+    /// The latch: after a refusal every PC write fails with SENSE_WRITE_PROTECTED until the PC's view of the drive ends:
+    /// power-up (`new`), PREVENT ALLOW with prevent = 0 (`prevent_allow`) or entering Suspend (`bus_state`), the events that
+    /// clear `mount.guard`. A bus reset or a new Configured does not (the PC keeps its half-written FAT / directory view).
     #[cfg(table_guard)]
     stopped: bool,
     /// The guard is to be found and armed at the next Configured, or at boot (`drive::table_guard_session`).
@@ -139,16 +141,15 @@ impl<'b> Disk<'b> {
             #[cfg(table_guard)] guard: None, #[cfg(table_guard)] table_refused: 0, #[cfg(table_guard)] stopped: false, #[cfg(table_guard)] replug: true, #[cfg(table_guard)] mount: Mount::default() }
     }
 
-    /// Set the guard `find` found (None: writes pass) and clear the latch. Before the pull-up attaches the drive, and again
-    /// before each later attach (`replug_due`).
+    /// Set the guard `find` found (None: writes pass). Before the pull-up attaches the drive, and again before each later
+    /// attach (`replug_due`). The latch `stopped` is not touched: it ends with the PC's session, not with an attach.
     #[cfg(table_guard)]
     pub fn arm_table_guard(&mut self, guard: Option<fat::TableGuard>) {
         self.guard = guard;
-        self.stopped = false;
         self.replug = false;
     }
 
-    /// The latch is set: every PC write fails until the guard is armed again.
+    /// The latch is set: every PC write fails until the PC's session ends (ALLOW, Suspend).
     #[cfg(table_guard)]
     pub fn pc_writes_stopped(&self) -> bool {
         self.stopped
@@ -200,6 +201,7 @@ impl<'b> Disk<'b> {
         if suspended && !self.mount.suspended {
             self.mount.suspend += 1;
             self.mount.guard.clear();
+            self.stopped = false;
         }
         self.mount.suspended = suspended;
     }
@@ -213,6 +215,7 @@ impl<'b> Disk<'b> {
         } else {
             self.mount.allow += 1;
             self.mount.guard.clear();
+            self.stopped = false;
         }
     }
 
@@ -470,7 +473,7 @@ impl<'b> Disk<'b> {
 
     /// One PC block (`self.block`) to flash `address`. Equal to the flash: skipped. Differing: the guard judges it (a refusal
     /// sets the latch), then `write_sector` (reads the sector back: FlashError::Verify on a mismatch). After a refusal
-    /// every PC block fails with SENSE_WRITE_PROTECTED, before any flash access, until the guard is armed again.
+    /// every PC block fails with SENSE_WRITE_PROTECTED, before any flash access, until the PC's session ends (`stopped`).
     #[cfg(table_guard)]
     fn write_block(&mut self, flash: &SpiFlash, port: &PortA, kick: &mut dyn FnMut(), address: u32) -> Result<(), Sense> {
         #[cfg(table_guard)]
