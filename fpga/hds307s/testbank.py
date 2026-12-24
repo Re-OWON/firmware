@@ -8,7 +8,7 @@
 # no write decode), so a device with a dead PLL still reads which clocks run. The exception is the `core` row: it reads
 # the core's shared timebase (Top.timebase, counted in top.py, input core_count), which counts from the release of the
 # core from reset and is 0 while it is held; a running core clock whose release never comes reads as stopped (row 0x4A
-# tells the two apart). Verification: fpga/verify/chip/ (chip testbench, -DUT for the debug image).
+# tells the two apart). Verification: fpga/verify/chip/ (chip testbench, -DTEST for the debug image, -DUT for the unit image).
 # Page 1 (debug and unit images):
 #   0x91..0x97  (0x93 is no row) edge counter of each global clock (UT_CLOCKS), bits 27..12 of a free-running 28-bit counter in
 #               that clock, Gray coded and registered in its own clock (an asynchronous read sees at most one bit in

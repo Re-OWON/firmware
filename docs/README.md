@@ -51,7 +51,7 @@ row by its name only and repeat no address (docs/31, introduction).
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
 Folders:
-- [fpga-failsafe/](fpga-failsafe/README.md) - FPGA failsafe: the redistributed image layout (A = stock, B = ours, glitch into B).
+- [fpga-failsafe/](fpga-failsafe/README.md) - FPGA failsafe: the glitch method and its unit runs (history; layout in use: docs/17, docs/18).
 
 ## Origin of the facts
 

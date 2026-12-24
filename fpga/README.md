@@ -96,7 +96,7 @@ stepper, `testbank.py` the clocks it counts.
 | `regrecords.py` | settings / status struct registry, status packing (`pack_words`) | docs/31 §6 | facade, emit |
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
-| `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |
+| `trigger.py` | seven trigger types (edge with hysteresis, pulse width, timeout, runt, slope, window, serial pattern; docs/46 row 0x3F), auto / force, running means | docs/33 | `fpga/verify/trigger/` |
 | `trigser.py` | serial pattern trigger engine (trigger type 6: start condition, N samples, pattern and mask) used by trigger | docs/33 §2.2 | (trigger) |
 | `record_capture.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/verify/record_capture/`, `record_writer/`, `slot_manager/` |
 | `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader | docs/47 §2.1 | (recorder, readout) |

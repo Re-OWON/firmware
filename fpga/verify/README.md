@@ -34,7 +34,7 @@ Exit status 0 only for PASS. Last line of every block verify.sh:
 |---|---|
 | `PASS` | `ok > 0`, `bad = 0`, number of checks as in `checks.tsv`, every damage caught, quick synth ran (or `synth=not-run`: no synthesis tools in the tree) |
 | `sim=ok/bad` | checks passed / failed in the good run |
-| extra runs | chip `test=` and `ut=` (test-flag and unit-test image) and the cell counts of the test image `test:LUT=..,BRAM=..,B32K=..,MULT=..`; facade has `v3=ok/bad f1=ok/bad v3dmg=<id><+ caught, - not caught, ? anchor missing>...` in place of `sim=` / `dmg=` (`f1` = a FIFO element that becomes valid inside a read) |
+| extra runs | chip `test=` and `ut=` (debug and unit image) and the cell counts of the test image `test:LUT=..,BRAM=..,B32K=..,MULT=..`; facade has `v3=ok/bad f1=ok/bad v3dmg=<id><+ caught, - not caught, ? anchor missing>...` in place of `sim=` / `dmg=` (`f1` = a FIFO element that becomes valid inside a read) |
 | `dmg=caught/total` | damages caught / damages run |
 | `LUT FF BRAM B32K MULT` | quick-synth cell counts (BRAM = 9K block RAMs, B32K = 32K block RAMs, MULT = MULT18) |
 | `depth` | longest LUT chain(s) between registers, per module |
@@ -82,7 +82,7 @@ entries name the tool that is missing here.
 | `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | long run |
 | `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | needs yosys and the quick-synthesis script |
 | `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/verify/ivl_selftest.sh` | local |
-| `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, test flag and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
+| `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, debug and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
 | `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
 | `signs.py` | `s8` / `s16` two's-complement helpers of the host models (`v3stim/truth.py`, `trigger/ref_model.py`) | - | - |
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |

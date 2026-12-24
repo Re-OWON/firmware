@@ -39,7 +39,8 @@ duty (300, 1200 -> always on, 0), buzzer duty (off, on = 2604 of 5208 ticks), au
 pins belong to the chip testbench. Damage: PWM period end 29999 -> 29998 must FAIL.
 
 ## 5. Known risks
-- The channel order of the relay pins is HYPOTHESIS: a swapped channel shows as wrong coupling on the unit; the pad map
+- The channel order of the relay pins is HYPOTHESIS: a swapped channel shows as wrong coupling on the unit. The unit rows of `fe_unit` (107/107) set
+  the same range, coupling and position on both channels in every take (only the display on / off differs), so they do not tell the two channels' relays apart; the pad map
   (docs/43) is the single place to fix it.
 - ser2 frames: if a unit shows a display or front-end fault that the original boot does not, a row and the frame logic
   (git history of `fectl.py`) come back.
