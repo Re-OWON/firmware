@@ -86,12 +86,27 @@ pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
     }
 }
 
+/// SYSTEM/TABLE.BIN as the boot or a restore left it: the System menu offers Restore while it differs or is missing.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // boot and one menu action = cold
+pub(crate) fn table_state_set(acq: &mut AcqState, state: settings::table::State) {
+    acq.app.set_table_restore(matches!(state, settings::table::State::Differs | settings::table::State::Missing));
+}
+
 /// Boot, once: the start notes in the order that decides which one stays on the one note line (the last call wins):
-/// Self-cal needed (a hint), then the settings note, then the calibration record note (no trace at all).
+/// Self-cal needed (a hint), then TABLE.BIN differs / missing (a hint), then the settings note, then the calibration
+/// record note (no trace at all); so every red note replaces the TABLE.BIN note.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub(crate) fn boot_notes(ui: &mut UiState, acq: &AcqState, saver: &crate::settings_io::Saver, ms: u32) {
+pub(crate) fn boot_notes(ui: &mut UiState, acq: &mut AcqState, files: &crate::pass::state::FileState, ms: u32) {
+    let saver = &files.saver;
+    table_state_set(acq, files.calib.table);
     selfcal_boot_note(ui, &saver.saved, ms);
+    match files.calib.table {
+        settings::table::State::Differs => note_show(&mut ui.note, |n| n.table_changed(ms, false)),
+        settings::table::State::Missing => note_show(&mut ui.note, |n| n.table_changed(ms, true)),
+        settings::table::State::Equal | settings::table::State::NoVolume => {}
+    }
     // `Opened::fallback`: lost, other format, no drive, drive not usable; None when the saved settings loaded or the file is new
     if let Some(why) = saver.opened.fallback() {
         note_show(&mut ui.note, |n| n.settings_fallback(ms, why));

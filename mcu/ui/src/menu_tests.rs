@@ -2027,7 +2027,7 @@ fn protocol_press_applies_a_serial_trigger() {
 fn every_save_and_export_act_writes_the_drive() {
     for &a in Act::ALL {
         let n = a.name();
-        let saves = n.starts_with("Save") || n.ends_with("Export") || matches!(a, Act::LogStart | Act::FactorySetting);
+        let saves = n.starts_with("Save") || n.ends_with("Export") || matches!(a, Act::LogStart | Act::FactorySetting | Act::Restore);
         assert_eq!(a.writes_drive(), saves, "{n}");
     }
 }
@@ -3043,4 +3043,95 @@ fn math_off_with_an_fft_of_a_channel_notes_nothing() {
     m.key(Key::F2, 0);
     assert_eq!(m.user.math(), 0);
     assert_eq!(m.note(Act::Lane1), None);
+}
+
+// ---- System page 2 Restore (SYSTEM/TABLE.BIN), FILE-ACCESS D6 ----
+
+/// The F3 item of System page 2 as shown with the table flag `restorable`.
+fn system_page2_f3(restorable: bool) -> Item {
+    let mut u = UserSettings::new();
+    u.set_table_restore(restorable);
+    shown_page_for(&SYSTEM, 1, &u)[2]
+}
+
+/// The item is in the page only while the file differs or is missing (the fw sets the flag), else the slot is Empty.
+#[test]
+fn restore_item_is_in_system_page_2_only_while_the_table_flag_is_set() {
+    assert_eq!(system_page2_f3(false), Item::Empty);
+    assert_eq!(system_page2_f3(true), Item::Action { title: "Restore", label: "TABLE.BIN", act: Act::Restore, confirm: true });
+    // no other page and no other menu gets it
+    let mut u = UserSettings::new();
+    u.set_table_restore(true);
+    assert_eq!(shown_page_for(&SYSTEM, 0, &u), SYSTEM.pages[0]);
+    assert_eq!(shown_page_for(&SYSTEM_SYSTEM, 0, &u), SYSTEM_SYSTEM.pages[0]);
+    assert!(Act::Restore.writes_drive(), "the battery and USB host refusals apply");
+    // `*RST` keeps the file's state
+    u.reset();
+    assert!(u.table_restore());
+}
+
+#[test]
+fn restore_item_asks_twice_and_the_page_scan_follows_the_flag() {
+    let mut m = Menu::new();
+    m.user.set_table_restore(true);
+    m.key(Key::System, 0);
+    m.key(Key::F4, 10); // Next: page 2
+    assert_eq!(m.key(Key::F3, 20), Event::Redraw, "the first press only asks");
+    assert_ne!(m.key(Key::F3, 30), Event::Do(Act::Restore), "a second press inside the 0.4 s does not confirm");
+    assert_eq!(m.key(Key::F3, 30 + CONFIRM_MIN_MS), Event::Do(Act::Restore));
+    // the flag off (the state is Equal): F3 is an empty slot again
+    m.user.set_table_restore(false);
+    assert_eq!(m.key(Key::F3, 1000), Event::Ignored);
+    // page count of System: both pages are reachable with and without the item
+    for on in [false, true] {
+        let mut u = UserSettings::new();
+        u.set_table_restore(on);
+        assert_eq!(page_pos(&SYSTEM, 1, &u).0, 2);
+    }
+}
+
+fn collect_confirms(def: &'static MenuDef, u: &UserSettings, out: &mut std::vec::Vec<(&'static str, Act)>) {
+    for page in 0..def.pages.len() as u8 {
+        for item in shown_page_for(def, page, u) {
+            match item {
+                Item::Action { title, act, confirm: true, .. } => out.push((title, act)),
+                Item::Sub { menu, .. } => collect_confirms(menu, u, out),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Every confirm item of every menu (the table flag set, so Restore is in) has a confirm panel with a title and a line, and
+/// every text line of the panels fits inside the frame.
+#[test]
+fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
+    let mut u = UserSettings::new();
+    u.set_table_restore(true);
+    let mut found = std::vec::Vec::new();
+    for (_, def) in TOP {
+        collect_confirms(def, &u, &mut found);
+    }
+    assert!(found.iter().any(|&(_, a)| a == Act::Restore) && found.iter().any(|&(_, a)| a == Act::Unsafe), "{found:?}");
+    let inner = crate::menu::PANEL_AREA.x1 - crate::menu::PANEL_AREA.x0 - 1 - 8; // PANEL_TEXT_X is 8 px in, the frame 1 px
+    for (item, act) in found {
+        let text = panel_text(act);
+        let mut parts = text.split('\n');
+        let title = parts.next().unwrap_or("");
+        assert!(!title.is_empty(), "{item} ({act:?}): empty panel title");
+        assert!(parts.clone().next().is_some(), "{item} ({act:?}): no consequence line");
+        for line in text.split('\n') {
+            assert!(crate::draw::text_width(line) <= inner, "{act:?}: {line:?} is {} px, the panel holds {inner}", crate::draw::text_width(line));
+        }
+        assert!(text.split('\n').count() <= 4, "{act:?}: title and three lines at most");
+    }
+    // the texts the brief fixes
+    assert_eq!(
+        panel_text(Act::Restore),
+        "Restore TABLE.BIN\nWrites the original firmware's settings\nfile with this scope's calibration.\nThis firmware does not use the file."
+    );
+    assert_eq!(
+        panel_text(Act::Unsafe),
+        "Unsafe drive\nRestarts as a USB drive for check disk\nor format on a PC. TABLE.BIN is not\nprotected there. Power key: off."
+    );
 }

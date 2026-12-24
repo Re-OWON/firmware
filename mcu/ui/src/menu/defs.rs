@@ -90,6 +90,9 @@ acts! {
     /// System > System > Unsafe drive: restart into the bootloader's USB drive (the one the
     /// System key at power-on starts), where the host has the whole drive and no app writes.
     Unsafe,
+    /// System page 2 Restore (shown while SYSTEM/TABLE.BIN differs or is missing, `UserSettings::table_restore`): the fw
+    /// writes the file again from this scope's calibration (`fw::drive::restore_table`).
+    Restore,
 }
 
 impl Act {
@@ -110,7 +113,8 @@ impl Act {
             | Act::LogStart
             | Act::DecodeExport
             | Act::BodeExport
-            | Act::FftExport => true,
+            | Act::FftExport
+            | Act::Restore => true,
             Act::HorCenter
             | Act::MeasureTypes
             | Act::TriggerCenter
@@ -1050,6 +1054,8 @@ pub const LOG_INTERVAL: Item = Item::Choice { title: "Interval", setting: Settin
 /// The Interval options of Log csv: number + unit, no gap (`note::UNIT_GAP`).
 const LOG_INTERVAL_TEXT: [&str; 3] = ["1s", "10s", "60s"];
 pub const LOG_START: Item = Item::Action { title: "Start", label: "", act: Act::LogStart, confirm: false };
+/// System page 2 F3 while SYSTEM/TABLE.BIN differs or is missing (`shown_page_for`; the static page holds Empty there).
+pub const TABLE_RESTORE: Item = Item::Action { title: "Restore", label: "TABLE.BIN", act: Act::Restore, confirm: true };
 pub const LOG_STOP: Item = Item::Action { title: "Stop", label: "", act: Act::LogStop, confirm: false };
 
 /// `shown_page` of the user's state: also the settings that are not `Setting` values (Hold = Mask puts
@@ -1075,6 +1081,10 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
                 *item = Item::Choice { title, setting: Setting::AcqLowPass, options: &LOW_PASS_DUAL };
             }
         }
+    }
+    // System page 2: F3 = Restore while TABLE.BIN differs or is missing
+    if u.table_restore() && core::ptr::eq(def, &SYSTEM) && page == 1 && out[2] == Item::Empty {
+        out[2] = TABLE_RESTORE;
     }
     // Bode (page 2): F1 = Go, Stop while the sweep runs
     if u.bode_running() && matches!(out[0], Item::Action { act: Act::BodeGo, .. }) {

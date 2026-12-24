@@ -88,7 +88,7 @@ fn tone_ink(tone: Tone) -> Code {
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 38] = [
+    let table: [(&str, Put, Tone, Option<u32>); 42] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -118,7 +118,11 @@ fn tone_table_every_put_site() {
         ("Settings lost - factory settings loaded", |n| n.settings_fallback(0, SettingsFallback::Damaged), Tone::Error, UNTIL_KEY),
         ("Settings format changed - factory settings", |n| n.settings_fallback(0, SettingsFallback::OtherVersion), Tone::Hint, UNTIL_KEY),
         ("No drive - settings are not kept", |n| n.settings_fallback(0, SettingsFallback::NoDrive), Tone::Error, UNTIL_KEY),
-        ("Drive not usable - settings are not kept", |n| n.settings_fallback(0, SettingsFallback::NoStore), Tone::Error, UNTIL_KEY),
+        ("Drive not usable: System > System > Unsafe", |n| n.settings_fallback(0, SettingsFallback::NoStore), Tone::Error, UNTIL_KEY),
+        ("TABLE.BIN changed: System 2/2 > Restore", |n| n.table_changed(0, false), Tone::Hint, UNTIL_KEY),
+        ("TABLE.BIN missing: System 2/2 > Restore", |n| n.table_changed(0, true), Tone::Hint, UNTIL_KEY),
+        ("TABLE.BIN restored", |n| n.table_restored(0, true), Tone::Info, Some(INFO_MS)),
+        ("TABLE.BIN not restored", |n| n.table_restored(0, false), Tone::Error, Some(ERROR_MS)),
         ("Max 2.500", |n| n.gen_limit(0, 2500, Some(50)), Tone::Hint, Some(ERROR_MS)),
         ("Max 5.000", |n| n.gen_limit(0, 5000, None), Tone::Hint, Some(ERROR_MS)),
         ("Max offset 1.250", |n| n.gen_offset_limit(0, 1250), Tone::Hint, Some(ERROR_MS)),
@@ -447,7 +451,7 @@ fn settings_fallback_notes_text_tag_and_picture() {
         (SettingsFallback::Damaged, "Settings lost - factory settings loaded", Tone::Error, "Lost"),
         (SettingsFallback::OtherVersion, "Settings format changed - factory settings", Tone::Hint, "Format"),
         (SettingsFallback::NoDrive, "No drive - settings are not kept", Tone::Error, "NoDrive"),
-        (SettingsFallback::NoStore, "Drive not usable - settings are not kept", Tone::Error, "NoStore"),
+        (SettingsFallback::NoStore, "Drive not usable: System > System > Unsafe", Tone::Error, "NoStore"),
     ];
     for (why, text, tone, tag) in want {
         let mut n = Note::new();
