@@ -1,42 +1,42 @@
 //! ADC capture phase calibration: the scan that picks the PLL0 phase of the ADC capture clock.
 //!
-//! PLL0 moves the ADC capture clock in steps (CAP_PHASE 0xB0 = absolute target: [8] negative, [7:0] steps from the
-//! power-up phase; CMD_CAP_PHASE 0xB1 = walk there, docs/46 + docs/43-top 'capture phase'). At the power-up phase CH1
-//! captures the mid-scale code flip 0x7F <-> 0x80 with two data bits late (measured: 7 % of the words 0xFF88 at GND).
-//! Eye scan on the device (4-step grid, 256 words per lane): CH1 fails at -4..0 (= +60..+64), CH2 at +-32, every
-//! other phase clean: the pattern repeats every `PERIOD` steps (one 8 ns clock period, so a step is ~125 ps).
-//!
-//! Stock calibrates with a coarse (k << 3) then fine (0..7) sweep and a trigger window test around GND (stock app
-//! 0x0802f7cc / 0x0803c1b4: levels 0x0D..0x19 and the inverted window, 0x3C within 500 ms) and keeps the value in its
-//! settings. OWN: this app scans all `PERIOD` phases with a read-out record per phase (both lanes, `scan_setup`), keeps which lane
-//! glitched at each, and takes the centre of the clean run that pairs the channels (`search`, below; `calibrate`: after a
-//! settle wait, and only from records where both lanes flip at GND). The scanned phase is stored per FPGA image id (settings, as stock) and
-//! a configuration starts at the stored phase after a `check_logged` (no scan; a Glitch rescans); the scan runs when
-//! nothing is stored, in Self-cal (inputs open) and on PHASE SCAN. Earlier images gave 12 on every scan (boot, SLOT, runtime):
-//! HYPOTHESIS the eye is a property of image + board, no per-boot temperature tracking (window ~31 steps wide).
-//!
-//! Which clean window pairs the channels (measured on the device, one sine on both
-//! inputs): the two clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
-//! (between lane b's zone and lane a's). In the first the lanes are paired: at phase 16 CH2 is drawn 0.0 ns from CH1. In
-//! the second CH2 is drawn 8.0 ns (one ADC sample) ahead of CH1: at phase 46. The lane pairing is a property of the window,
-//! not of one phase in it. One channel at 250 MSa/s works in both windows (CH1 sine fit rms 0.68 px at 46, 0.63 px at 16),
-//! so there is no separate rule for that mode. The longest-run rule took whichever window was longer (earlier images
-//! stored 12, the image above 46): `search` takes the run that starts after lane a's bad zone (else the run that ends at
-//! lane b's), and a stored phase of the older block formats is not used (settings: block "PHA3").
+//! PLL0 moves the capture clock in steps (CAP_PHASE 0xB0 = absolute target: [8] negative, [7:0]
+//! steps from the power-up phase; CMD_CAP_PHASE 0xB1 = walk there). At the power-up phase CH1
+//! captures the mid-scale code flip 0x7F <-> 0x80 two data bits late (measured: 7 % of the words
+//! 0xFF88 at GND). Eye scan on the device (4-step grid, 256 words per lane): CH1 fails at -4..0 (=
+//! +60..+64), CH2 at +-32, every other phase clean; the pattern repeats every `PERIOD` steps (one 8
+//! ns clock period, so a step is ~125 ps). Method and window choice: below the imports.
 use crate::readout::Claim;
 use crate::{regs, Bus};
 
 mod choice;
 pub use choice::*;
 
+// Method: the scan visits all `PERIOD` phases with a read-out record per phase (both lanes,
+// `scan_setup`), keeps which lane glitched at each, and takes the centre of the clean run that
+// pairs the channels (`search`, below; `calibrate`: after a settle wait, and only from records
+// where both lanes flip at GND). The scanned phase is stored per FPGA image id (settings); a
+// configuration starts at the stored phase after a `check_logged` (no scan; a Glitch rescans); the
+// scan runs when nothing is stored, in Self-cal (inputs open) and on PHASE SCAN. HYPOTHESIS: the
+// eye is a property of image + board; no per-boot temperature tracking (window ~31 steps wide).
+//
+// Which clean window pairs the channels (measured on the device, one sine on both inputs): the two
+// clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
+// (between lane b's zone and lane a's). In the first the lanes are paired: at phase 16 CH2 is drawn
+// 0.0 ns from CH1. In the second CH2 is drawn 8.0 ns (one ADC sample) ahead of CH1: at phase 46.
+// The lane pairing is a property of the window, not of one phase in it. One channel at 250 MSa/s
+// works in both windows (CH1 sine fit rms 0.68 px at 46, 0.63 px at 16), so there is no separate
+// rule for that mode. `search` takes the run that starts after lane a's bad zone (else the run that
+// ends at lane b's); a stored phase of an older block format is not used (settings: block "PHA3").
+
 /// PLL0 steps per capture clock period (eye scan: -64, 0 and +64 fail alike on CH1).
 pub const PERIOD: u8 = 64;
 /// Phase used when no phase is clean (large input during the scan): the clean-eye centre of the eye scan on the device;
 /// it lies in the run after lane a's bad zone (1..31), the window that pairs the channels (header).
 pub const FALLBACK: u8 = 16;
-/// A sample further than this from 0 (signed code) counts as a glitch during the scan. The scan runs in the least
-/// sensitive range with the input near GND (noise flips the mid-scale code); glitch codes seen: -120, +44, +117..119
-/// (on the device). Stock window 13..25 (0x0D/0x19).
+/// A sample further than this from 0 (signed code) counts as a glitch during the scan. The scan
+/// runs in the least sensitive range with the input near GND (noise flips the mid-scale code);
+/// glitch codes seen: -120, +44, +117..119 (on the device).
 pub const LIMIT: i8 = 12;
 /// Read-out words per record: one sample of each lane per word.
 pub const WORDS: usize = 512;

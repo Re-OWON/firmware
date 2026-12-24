@@ -772,10 +772,11 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
     assert_eq!(phase::scan_setup(&user).bw_limit, [true, false]);
 }
 
-/// Scope features only on the image of the map the fw is built from: 0xBE = 0x53C4 (interface v3 with the owner map)
-/// AND map_rev (0x04, [15:8] major, [7:0] minor) = the generated MAP_REV_V3; every other image (the map before it
-/// 0x53C3 with map_rev 4-12, older layouts 0x53C2 / 0x53C1, stock-map fpga 0x5307, its bit 13/14-swapped read, bus
-/// idle/float values) or another map revision is refused (image::Loaded::state Mismatch).
+/// Scope features only on the image of the map the fw is built from: 0xBE = 0x53C4 (interface v3
+/// with the owner map) AND map_rev (0x04, [15:8] major, [7:0] minor) = the generated MAP_REV_V3;
+/// every other image (the map before it 0x53C3 with map_rev 4-12, older layouts 0x53C2 / 0x53C1,
+/// the original FPGA's image 0x5307, its bit 13/14-swapped read, bus idle/float values) or another
+/// map revision is refused (image::Loaded::state Mismatch).
 /// Loaded::read reads 0x04 only on the v3 image ID.
 #[test]
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
@@ -2023,8 +2024,9 @@ mod ui_lists {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// Longest simulated settle before the first window (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
-    /// within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay within the wall-time bound of a test run.
+    /// Longest simulated settle before the first window (fw SETTLE_MS = 100 ms; the RTL holds the
+    /// composite within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay
+    /// within the wall-time bound of a test run.
     const SETTLE_US_MAX: u32 = 40_000;
     type Log = Rc<RefCell<Vec<String>>>;
 

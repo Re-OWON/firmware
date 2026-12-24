@@ -24,9 +24,9 @@ pub const WINDOWS: usize = PIXELS / WINDOW_PIXELS;
 const _: () = assert!(WINDOWS * WINDOW_PIXELS == PIXELS && WINDOW_PIXELS % WIDTH == 0);
 /// The start pixel is the 17-bit shot_start setting (0x61 low word, 0x62 bit 16).
 const _: () = assert!(PIXELS <= 1 << 17);
-/// Settle time before the first window (stock ~100 ms).
+/// Settle time before the first window (~100 ms).
 pub const SETTLE_MS: u32 = 100;
-/// One window's 0x64 wait bound (stock polls without a bound).
+/// Bound on one window's 0x64 ready wait.
 pub const READY_TIMEOUT_US: u32 = 50_000;
 
 /// How a window read ended.

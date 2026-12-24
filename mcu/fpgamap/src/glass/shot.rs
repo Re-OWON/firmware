@@ -1,14 +1,11 @@
-//! Screenshot as a BMP file (HDS300 manual 'Save' -> File -> Image).
-//!
-//! File: 320 x 240, 16 bit RGB565 (BI_BITFIELDS = the read-back word as is, lossless), bottom-up rows (the most widely
-//! read BMP form), 66 header bytes + 153,600 pixel bytes = 153,666 B (38 clusters of 4096 B).
-//! The flash target of the screenshot (Screenshot(target usb|flash)): source = the FPGA read-back
-//! (crate::glass::readback: SETTLE_MS, windows of 1,920 pixels, 0x64 handshake); every window is drained
-//! whole (as stock). The usb target is crate::glass::shot_stream.
-//! No buffer of its own (RAM): each file cluster is built directly in the caller's 4096 B sector (the lent MSC block)
-//! from the <= 2 windows covering its rows, every word scattered to its bottom-up file position; the caller writes
-//! it and confirms; clusters strictly in order. One cluster per `poll` (USB, keys and the watchdog are served
-//! between clusters).
+//! Screenshot as a BMP file (Save -> File -> Image).
+//! File: 320 x 240, 16 bit RGB565 (BI_BITFIELDS = the read-back word as is, lossless), bottom-up
+//! rows (the most widely read BMP form), 66 header bytes + 153,600 pixel bytes = 153,666 B (38
+//! clusters of 4096 B). Flash target (Screenshot(target usb|flash)): source = the FPGA read-back
+//! (crate::glass::readback: SETTLE_MS, windows of 1,920 pixels, 0x64 handshake), every window
+//! drained whole; the usb target is crate::glass::shot_stream. No buffer of its own: each file
+//! cluster is built in the caller's 4096 B sector (the lent MSC block) from the <= 2 windows
+//! covering its rows, in order; one cluster per `poll`, so USB, keys and the watchdog are served.
 
 use crate::Bus;
 use crate::glass::readback::{ReadBack, Window, PIXELS, WINDOW_PIXELS};

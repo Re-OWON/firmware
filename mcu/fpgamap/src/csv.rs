@@ -1,24 +1,15 @@
-//! CSV export, Save -> File -> Wave csv (HDS300 manual 'File' menu: "Store the waveform of the source in a csv file named by the
-//! specified file name"). Two paths, one text format (`Csv::write`, rows by `Csv::row`):
-//!  - display window (every save except below; deep-depth): <= WIN_MAX read-out points in RAM (`WindowRows`); the
-//!    text is a pure function of `Csv`, so the firmware sizes the file first (`len`) and then writes it cluster by
-//!    cluster (`fill`), formatting from the start each time: no text buffer, only the samples;
-//!  - whole record (depth K32 / K64, the record held, a record taken): every written sample of the
-//!    source lane, 32768 / 65536 rows (PEAK: one row per pair), never in RAM: `RecordExport` reads the held record
-//!    once through the FIFO, one cluster and <= PASS_POPS pops per main-loop pass, a row cursor
-//!    carrying a row split across two clusters (no re-format from byte 0). The file is opened with
-//!    an upper bound of its length (`RecordExport::max_len`) and ends at the bytes written
-//!    (`RecordExport::written`).
-//!
-//! Layout = stock V8.8.2 export (stock app: builder 0x08023CD4, label table 0x08048268, row format '%d,%.2f' 0x080242B4, CRLF
-//! 0x080240EC): nine 'label,value' header lines, a blank line, 'index,CHn_Voltage(V)', one 'index,volts' row per
-//! read-out point. OWN (stock value formats not traced; not an exact stock copy, tool-facing columns kept):
-//! the header values, '?' for a missing measurement, and the decimals: 2 as stock, more when one ADC code is below
-//! 0.01 V (5 mV/div = 0.2 mV per code -> 4), so the rows keep the trace resolution.
+//! CSV export, Save -> File -> Wave csv: the source channel as one text file, one text format
+//! (`Csv::write`, rows by `Csv::row`), two paths: the display window (<= WIN_MAX points in RAM,
+//! `WindowRows`; the text is a pure function of `Csv`, so the file is sized first with `len`, then
+//! written cluster by cluster with `fill`) and the whole record (depth K32 / K64, record held:
+//! 32768 / 65536 rows, PEAK one per pair, read once through the FIFO by `RecordExport`, which
+//! carries a split row across clusters and opens the file with an upper bound `max_len`).
+//! Layout kept compatible with the original firmware (CRLF, nine 'label,value' header lines, blank
+//! line, 'index,CHn_Voltage(V)', one row per point); decimals 2, more below 0.01 V per code.
 
 use core::fmt::{self, Write};
 
-/// Stock header labels (0x08048268, in this order).
+/// Header labels in file order (CSV layout kept compatible with the original firmware).
 pub const LABELS: [&str; 9] = [
     "Channel\t\t\t  :",
     "Frequency\t\t\t  :",
@@ -91,7 +82,7 @@ pub fn fixed(w: &mut dyn Write, v: i64, scale: u32, dec: u32) -> fmt::Result {
     }
 }
 
-/// Time in ps with a unit (2 decimals): nS / uS / mS / S (stock unit spelling 'uS', 0x08024128).
+/// Time in ps with a unit (2 decimals): nS / uS / mS / S ('uS' spelling kept for compatibility).
 fn time(w: &mut impl Write, ps: u64) -> fmt::Result {
     scaled(w, ps, &[(3, "nS"), (6, "uS"), (9, "mS"), (12, "S")])
 }
@@ -120,7 +111,8 @@ fn scaled(w: &mut impl Write, v: u64, units: &[(u32, &str)]) -> fmt::Result {
 }
 
 impl Csv<'_> {
-    /// Decimals of the volts column: 2 (stock), more while one code is below one unit of the last digit (max 6).
+    /// Decimals of the volts column: 2, more while one code is below one unit of the last digit
+    /// (max 6).
     pub fn decimals(&self) -> u32 {
         let mut d = 2;
         while d < 6 && self.uv_per_code < 10u64.pow(6 - d) {
@@ -604,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn stock_layout_and_rows() {
+    fn layout_and_rows() {
         let s = [0i8, 25, -25, 127, -128, -1];
         let t = text(&base(&s));
         let lines: std::vec::Vec<&str> = t.split("\r\n").collect();
@@ -644,7 +636,7 @@ mod tests {
 
     #[test]
     fn decimals_follow_the_code_size() {
-        // 5 mV/div: 200 uV per code -> 4 decimals; 50 mV/div: 2 mV -> 3; 0.5 V/div: 20 mV -> 2 (stock)
+        // 5 mV/div: 200 uV per code -> 4 decimals; 50 mV/div: 2 mV -> 3; 0.5 V/div: 20 mV -> 2
         for (uv, d) in [(200u64, 4u32), (2_000, 3), (20_000, 2), (400_000, 2), (1, 6)] {
             assert_eq!(Csv { uv_per_code: uv, ..base(&[]) }.decimals(), d, "{uv}");
         }

@@ -211,9 +211,9 @@ impl Acquire {
         }
     }
 
-    /// FPGA status trigger wait state (docs/46 status [3:2], the stock 0x3C trig_state) != 0 = real source edges within
-    /// the auto timeout (top bar Trig / Ready / Auto, stock app 0x080217b0). Read every measure period; true = changed
-    /// since the last read.
+    /// FPGA status trigger wait state (status bits [3:2]) != 0 = real source edges within the auto
+    /// timeout (top bar Trig / Ready / Auto). Read every measure period; true = changed since the
+    /// last read.
     pub fn read_trig_state<B: Bus>(&mut self, bus: &mut B) -> bool {
         let t = bus.read_row(regs::STATUS) & regs::status::TRIG_WAIT != 0;
         core::mem::replace(&mut self.triggered, t) != t
