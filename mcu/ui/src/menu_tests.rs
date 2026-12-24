@@ -2014,6 +2014,16 @@ fn protocol_press_applies_a_serial_trigger() {
     assert_eq!(m.key(Key::F1, 30), Event::Redraw, "Edge does not use the protocol");
 }
 
+/// Every act that puts a file, a REF or a setting slot on the drive takes the fw's battery / host-write guard.
+#[test]
+fn every_save_and_export_act_writes_the_drive() {
+    for &a in Act::ALL {
+        let n = a.name();
+        let saves = n.starts_with("Save") || n.ends_with("Export") || matches!(a, Act::LogStart | Act::FactorySetting);
+        assert_eq!(a.writes_drive(), saves, "{n}");
+    }
+}
+
 /// Mode Serial that cannot run (I2C with one channel) is skipped by both step directions; the event names the stored value.
 #[test]
 fn mode_step_skips_a_refused_serial() {

@@ -95,6 +95,44 @@ impl Act {
         self as u8
     }
 
+    /// The act writes to the drive (a file, a REF or a setting slot): the fw refuses it while the battery is low or the
+    /// USB host has just written. Exhaustive, so a new act must answer.
+    pub const fn writes_drive(self) -> bool {
+        match self {
+            Act::SaveSetting
+            | Act::SaveReference
+            | Act::SaveFile
+            | Act::SaveImage
+            | Act::FactorySetting
+            | Act::LogStart
+            | Act::DecodeExport
+            | Act::BodeExport
+            | Act::FftExport => true,
+            Act::HorCenter
+            | Act::MeasureTypes
+            | Act::TriggerCenter
+            | Act::Force
+            | Act::CallSetting
+            | Act::DefaultSetting
+            | Act::SelfCal
+            | Act::About
+            | Act::Upgrade
+            | Act::UpgradeDisarm
+            | Act::Lane1
+            | Act::LogStop
+            | Act::Hold
+            | Act::Segments
+            | Act::SegmentNext
+            | Act::BodeGo
+            | Act::BodeStop
+            | Act::ListUp
+            | Act::ListDown
+            | Act::ListPageUp
+            | Act::ListPageDown
+            | Act::ListJump => false,
+        }
+    }
+
     /// The act with number `code`, None = no such act.
     pub fn from_code(code: u8) -> Option<Act> {
         Self::ALL.get(code as usize).copied()
