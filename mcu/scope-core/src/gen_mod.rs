@@ -37,9 +37,9 @@ impl ModMode {
 }
 
 /// `GenMod::flags` bit 0: logarithmic sweep spacing (clear = linear).
-pub const MOD_LOG: u8 = 1;
+const MOD_LOG: u8 = 1;
 /// `GenMod::flags` bit 1: burst is started by hand (`*TRG`), not by the period timer.
-pub const MOD_MANUAL: u8 = 2;
+const MOD_MANUAL: u8 = 2;
 
 /// Modulating frequency limits for AM / FM in 0.1 Hz (0.1 Hz .. 10.0 Hz: the pass rate is the limit).
 pub const RATE_DHZ_MIN: u16 = 1;
@@ -55,25 +55,24 @@ pub const BURST_US_MAX: u32 = (u32::MAX as u64 / (DAC_HZ / 1_000_000)) as u32;
 pub const F2_HZ_MAX: u32 = 30_000_000;
 
 /// Modulation settings (20 B, volatile like the other generator settings: RAM only, in no settings file).
-/// The sweep time (`sweep_ms`, SWEEP_MS_MIN..=SWEEP_MS_MAX) and the burst period (`burst_us`, `burst_min_us`
-/// ..=BURST_US_MAX) are two private fields written only by their clamping setters (`mod_step` / `burst_regs` clamp no more).
-/// `f2_hz` is the sweep stop frequency, or the FM peak deviation (Hz).
+/// Every field is written only by its clamping setter (`mod_step` / `burst_regs` clamp no more).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenMod {
-    pub mode: ModMode,
-    /// `MOD_LOG`, `MOD_MANUAL`.
-    pub flags: u8,
+    mode: ModMode,
+    /// `MOD_LOG`, `MOD_MANUAL` and the noise level (`noise`).
+    flags: u8,
     /// AM depth, 0.1 % steps (500 = 50.0 %).
-    pub depth: u16,
+    depth: u16,
     /// Burst cycles per burst.
-    pub count: u16,
+    count: u16,
     /// AM / FM modulating rate, 0.1 Hz steps (10 = 1.0 Hz).
     rate_dhz: u16,
     /// Sweep time in ms (the sweep engine input, `mod_step`).
     sweep_ms: u32,
     /// Burst period in us (the FPGA burst period register, `burst_regs`).
     burst_us: u32,
-    pub f2_hz: u32,
+    /// Sweep stop frequency, or the FM peak deviation (Hz).
+    f2_hz: u32,
 }
 
 /// Highest noise level (gen_mode [5:3]).
@@ -92,6 +91,22 @@ impl GenMod {
             burst_us: 1_000_000,
             f2_hz: 10_000,
         }
+    }
+    pub fn mode(&self) -> ModMode {
+        self.mode
+    }
+    /// The mode alone (the settings' own way in is `GenSettings::set_mod_mode`: DC, the level limit).
+    pub fn set_mode(&mut self, mode: ModMode) {
+        self.mode = mode;
+    }
+    pub fn depth(&self) -> u16 {
+        self.depth
+    }
+    pub fn count(&self) -> u16 {
+        self.count
+    }
+    pub fn f2_hz(&self) -> u32 {
+        self.f2_hz
     }
     /// Generator noise level 0..=`NOISE_MAX` (0 = off; gen_mode noise_lvl), kept in `flags` bits 2..=4 (no new field in
     /// the settings). Rides on every gen_mode write (`burst_regs`, `fpgamap::gen::mod_hw`), any modulation mode;
@@ -172,6 +187,67 @@ impl GenMod {
 impl Default for GenMod {
     fn default() -> Self {
         GenMod::new()
+    }
+}
+
+/// One value of the modulation (a screen row edits it, a SCPI node addresses it); `Field` is the carrier's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModField {
+    /// Sweep stop frequency (Hz).
+    Stop,
+    /// Sweep time (ms).
+    Time,
+    /// AM depth (0.1 %).
+    Depth,
+    /// AM / FM rate (0.1 Hz).
+    Rate,
+    /// FM peak deviation (Hz).
+    Dev,
+    /// Burst cycles.
+    Cycles,
+    /// Burst period (us).
+    Period,
+}
+
+impl ModField {
+    pub fn label(self) -> &'static str {
+        match self {
+            ModField::Stop => "Stop",
+            ModField::Time => "Time",
+            ModField::Depth => "Depth",
+            ModField::Rate => "Rate",
+            ModField::Dev => "Deviation",
+            ModField::Cycles => "Cycles",
+            ModField::Period => "Period",
+        }
+    }
+}
+
+impl GenMod {
+    /// Field value in its unit.
+    pub fn get(&self, f: ModField) -> i64 {
+        i64::from(match f {
+            ModField::Stop | ModField::Dev => self.f2_hz,
+            ModField::Time => self.sweep_ms,
+            ModField::Depth => u32::from(self.depth),
+            ModField::Rate => u32::from(self.rate_dhz),
+            ModField::Cycles => u32::from(self.count),
+            ModField::Period => self.burst_us,
+        })
+    }
+
+    /// Set a field, clamped to its limits at the carrier `f_uhz`.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn set(&mut self, f: ModField, v: i64, f_uhz: u64) {
+        match f {
+            ModField::Stop | ModField::Dev => self.set_f2_hz(v),
+            ModField::Time => self.set_sweep_time_ms(v),
+            ModField::Depth => self.set_depth(v),
+            ModField::Rate => self.set_rate_dhz(v),
+            // More cycles lengthen the shortest period (the count setter reclamps it).
+            ModField::Cycles => self.set_count(v, f_uhz),
+            ModField::Period => self.set_burst_period_us(v, f_uhz),
+        }
     }
 }
 

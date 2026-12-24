@@ -130,26 +130,26 @@ impl GenModCmd {
     pub fn apply(self, m: &mut fpgamap::gen_settings::GenMod, f_uhz: u64) {
         use fpgamap::gen_settings::ModMode;
         match self {
-            GenModCmd::Off => m.mode = ModMode::Off,
+            GenModCmd::Off => m.set_mode(ModMode::Off),
             GenModCmd::Sweep { stop_hz, time_ms, log } => {
-                m.mode = ModMode::Sweep;
+                m.set_mode(ModMode::Sweep);
                 m.set_f2_hz(i64::from(stop_hz));
                 m.set_sweep_time_ms(i64::from(time_ms));
                 m.set_log(log);
             }
             GenModCmd::Am { depth_pm, rate_dhz } => {
-                m.mode = ModMode::Am;
+                m.set_mode(ModMode::Am);
                 m.set_depth(i64::from(depth_pm));
                 m.set_rate_dhz(i64::from(rate_dhz));
             }
             GenModCmd::Fm { dev_hz, rate_dhz } => {
-                m.mode = ModMode::Fm;
+                m.set_mode(ModMode::Fm);
                 m.set_f2_hz(i64::from(dev_hz));
                 m.set_rate_dhz(i64::from(rate_dhz));
             }
             GenModCmd::Burst { cycles, period_us } => {
                 m.set_count(i64::from(cycles), f_uhz);
-                m.mode = ModMode::Burst;
+                m.set_mode(ModMode::Burst);
                 m.set_manual(period_us.is_none());
                 if let Some(us) = period_us {
                     m.set_burst_period_us(i64::from(us), f_uhz);

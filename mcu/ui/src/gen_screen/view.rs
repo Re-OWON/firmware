@@ -88,7 +88,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
     if s.kind == Kind::Arb {
         let _ = write!(title, " {}", type_name(s.arb()));
     }
-    let out = match (s.on, g.st.note) {
+    let out = match (s.on, g.note()) {
         (true, _) => Output::On,
         (false, "") => Output::Off,
         (false, note) => Output::Note(note),
@@ -107,7 +107,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
             let (value, idx) = g.value_text(s, field);
             (field.label(), value, idx)
         } else {
-            let m = MField::of(r, g.st.alt & MOD_ALT != 0);
+            let m = mod_field(r, g.st.alt & MOD_ALT != 0);
             let (value, idx) = g.mod_value(s, r);
             (
                 m.map_or(
@@ -116,7 +116,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
                         Row::Noise => "Noise",
                         _ => "Spacing",
                     },
-                    MField::label,
+                    ModField::label,
                 ),
                 value,
                 idx,
@@ -126,7 +126,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
     }
     let sel_row = l.r[sel];
     let alternate = if sel_row.is_mod() {
-        MField::other(sel_row, g.st.alt & MOD_ALT != 0)
+        mod_field(sel_row, g.st.alt & MOD_ALT == 0).map(ModField::label)
     } else {
         g.field(s).and_then(Field::alternate)
     };

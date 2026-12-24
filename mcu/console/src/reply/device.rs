@@ -83,14 +83,14 @@ pub fn flag(word2: u32, word0: u32, word3: u32) -> impl ReplyText {
 pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
     use fpgamap::gen_settings::ModMode;
     raw::rec("GENMOD", move |r| {
-        r.ws(&[m.mode as u32]);
-        match m.mode {
+        r.ws(&[m.mode() as u32]);
+        match m.mode() {
             ModMode::Off => {}
-            ModMode::Sweep => r.ws(&[m.f2_hz, m.sweep_time_ms(), u32::from(m.log())]),
-            ModMode::Am => r.ws(&[u32::from(m.depth), u32::from(m.rate_dhz())]),
-            ModMode::Fm => r.ws(&[m.f2_hz, u32::from(m.rate_dhz())]),
+            ModMode::Sweep => r.ws(&[m.f2_hz(), m.sweep_time_ms(), u32::from(m.log())]),
+            ModMode::Am => r.ws(&[u32::from(m.depth()), u32::from(m.rate_dhz())]),
+            ModMode::Fm => r.ws(&[m.f2_hz(), u32::from(m.rate_dhz())]),
             ModMode::Burst => {
-                r.ws(&[u32::from(m.count), m.burst_period_us(), u32::from(m.manual())]);
+                r.ws(&[u32::from(m.count()), m.burst_period_us(), u32::from(m.manual())]);
             }
         }
     })
@@ -653,28 +653,30 @@ mod tests {
         use fpgamap::gen_settings::{GenMod, ModMode};
         let mut m = GenMod::new();
         assert_eq!(text(gen_mod(&m)), "%GENMOD 0\r\n");
-        m.mode = ModMode::Sweep;
+        m.set_mode(ModMode::Sweep);
         assert_eq!(text(gen_mod(&m)), "%GENMOD 1 2710 3e8 0\r\n");
         m.set_log(true);
         assert_eq!(text(gen_mod(&m)), "%GENMOD 1 2710 3e8 1\r\n");
-        m.mode = ModMode::Am;
+        m.set_mode(ModMode::Am);
         assert_eq!(text(gen_mod(&m)), "%GENMOD 2 1f4 a\r\n");
-        m.mode = ModMode::Fm;
+        m.set_mode(ModMode::Fm);
         assert_eq!(text(gen_mod(&m)), "%GENMOD 3 2710 a\r\n");
-        m.mode = ModMode::Burst;
-        m.count = 5;
+        m.set_mode(ModMode::Burst);
+        m.set_count(5, 1_000_000_000);
         assert_eq!(text(gen_mod(&m)), "%GENMOD 4 5 f4240 0\r\n");
         m.set_manual(true);
         assert_eq!(text(gen_mod(&m)), "%GENMOD 4 5 f4240 1\r\n");
-        // worst case: the widest values the fields hold (the rate, sweep time and burst period only via their clamping setters)
+        // worst case: the widest values the clamping setters let into the fields
         let mut w = GenMod::new();
-        (w.depth, w.count, w.f2_hz) = (u16::MAX, u16::MAX, u32::MAX);
+        w.set_depth(i64::MAX);
+        w.set_count(i64::MAX, u64::MAX);
+        w.set_f2_hz(i64::MAX);
         w.set_rate_dhz(i64::MAX);
         w.set_sweep_time_ms(i64::MAX);
         w.set_burst_period_us(i64::MAX, 0);
-        w.mode = ModMode::Sweep;
+        w.set_mode(ModMode::Sweep);
         text(gen_mod(&w));
-        w.mode = ModMode::Burst;
+        w.set_mode(ModMode::Burst);
         text(gen_mod(&w));
     }
 

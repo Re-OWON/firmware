@@ -85,7 +85,7 @@ pub(crate) fn pass_timed(
     ref_io: &mut ref_io::RefIo,
     ms: u32,
 ) {
-    acq.acquire.modulation_pass(fpga, &acq.app.gen_settings().modulation, ms);
+    acq.acquire.modulation_pass(fpga, acq.app.gen_settings().modulation(), ms);
     if ui.menu.tick(acq.app.settings(), ms) {
         ref_io.menu_closed(); // a "No waveform saved" line goes with the bar
         ui.redraw.request();

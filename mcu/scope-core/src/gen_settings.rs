@@ -13,8 +13,8 @@
 use crate::decode_patterns;
 use crate::gen::{self, Arb, FlatLimit, Gen, GenCal, Load, Shape};
 pub use crate::gen_mod::{
-    BURST_US_MAX, DEPTH_MAX, F2_HZ_MAX, GenMod, MOD_LOG, MOD_MANUAL, ModMode, NOISE_MAX,
-    RATE_DHZ_MAX, RATE_DHZ_MIN, SWEEP_MS_MAX, SWEEP_MS_MIN,
+    BURST_US_MAX, DEPTH_MAX, F2_HZ_MAX, GenMod, ModField, ModMode, NOISE_MAX, RATE_DHZ_MAX,
+    RATE_DHZ_MIN, SWEEP_MS_MAX, SWEEP_MS_MIN,
 };
 use crate::num::div_round_u;
 
@@ -73,13 +73,31 @@ pub fn type_name(v: u8) -> &'static str {
     }
 }
 
+/// The shape kind and the Type value (`GenSettings::type_pair`): what a refused / failed file selection can be taken
+/// back to (`type_fallback`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TypePair {
+    kind: Kind,
+    arb: u8,
+}
+
+impl TypePair {
+    /// The pair without a remembered Type value for a shape that has no Type row (DC keeps its own).
+    pub fn forget_hidden_type(self) -> TypePair {
+        match self.kind {
+            Kind::Sine | Kind::Square | Kind::Ramp | Kind::Pulse => TypePair { arb: 0, ..self },
+            Kind::Arb | Kind::Dc => self,
+        }
+    }
+}
+
 /// `type_pair` of the Arb kind with built-in 0.
-pub const TYPE_PAIR_ARB0: u8 = (4 * TYPE_COUNT) as u8;
+pub const TYPE_PAIR_ARB0: TypePair = TypePair { kind: Kind::Arb, arb: 0 };
 
 /// The pair (`GenSettings::type_pair`) a refused / failed file selection falls back to: the pair before the selection (its
 /// shape keeps playing), or built-in 0 when there is none (it equals the current pair: a re-render, or the previous pair
 /// itself failed: the caller sets `prev` to the result, so a second failure lands here).
-pub fn type_fallback(prev: u8, cur: u8) -> u8 {
+pub fn type_fallback(prev: TypePair, cur: TypePair) -> TypePair {
     if prev != cur { prev } else { TYPE_PAIR_ARB0 }
 }
 
@@ -243,7 +261,7 @@ pub struct GenSettings {
     /// The output is on (Run/Stop, SCPI :OUTPut).
     pub on: bool,
     /// Sweep / AM / FM / burst (default Off).
-    pub modulation: GenMod,
+    modulation: GenMod,
 }
 
 impl Default for GenSettings {
@@ -310,15 +328,14 @@ impl GenSettings {
         (self.kind == Kind::Arb && (FILE_FIRST..BITS_FIRST).contains(&self.arb))
             .then(|| self.arb - FILE_FIRST + 1)
     }
-    /// The (shape kind, Type value) pair as one byte (`kind index x TYPE_COUNT + Type`): what a refused / failed file
-    /// selection can be taken back to (`type_fallback`).
-    pub fn type_pair(&self) -> u8 {
-        self.kind.index() * TYPE_COUNT as u8 + self.arb % TYPE_COUNT as u8
+    /// The (shape kind, Type value) pair.
+    pub const fn type_pair(&self) -> TypePair {
+        TypePair { kind: self.kind, arb: self.arb }
     }
     /// Put the pair back (`type_fallback`); the frequency follows the shape's limit.
-    pub fn set_type_pair(&mut self, p: u8) {
-        self.arb = p % TYPE_COUNT as u8;
-        self.put_kind(Kind::from_index(p / TYPE_COUNT as u8).unwrap_or(Kind::Sine));
+    pub fn set_type_pair(&mut self, p: TypePair) {
+        self.arb = p.arb;
+        self.put_kind(p.kind);
     }
 
     pub fn f_uhz(&self) -> u64 {
@@ -361,7 +378,7 @@ impl GenSettings {
                 self.pre_dc_ampl = held;
             }
             let o = self.get(Field::Offset);
-            self.modulation.mode = ModMode::Off;
+            self.modulation.set_mode(ModMode::Off);
             self.modulation.set_noise(0);
             self.put_levels(AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
             self.set(Field::Offset, o);
@@ -369,7 +386,7 @@ impl GenSettings {
     }
 
     /// Take a setting made elsewhere (console `GEN`): shape, frequency, levels and load, clamped to the limits of the
-    /// loaded calibration (`set_max_oc_mv`) like a key; `gen()` is what then goes to the generator.
+    /// loaded calibration (`set_cal`) like a key; `gen()` is what then goes to the generator.
     pub fn take(&mut self, g: &Gen) {
         match g.load {
             Load::HighZ => self.high_z = true,
@@ -450,12 +467,6 @@ impl GenSettings {
         mv.max(2 * AMPL_MIN_MV as u32)
     }
 
-    /// A fixed open-circuit amplitude limit without a record (the record's `GenCal::max_mv`; tests); levels re-clamped.
-    pub fn set_max_oc_mv(&mut self, mv: u32) {
-        self.max_oc_mv = mv.clamp(2 * AMPL_MIN_MV as u32, u32::from(u16::MAX)) as u16;
-        self.reclamp_levels();
-    }
-
     /// The generator record the limits come from: `GenCal::max_mv`, and `GenCal::max_mv_at` at the frequency; levels
     /// re-clamped (also on every later frequency change).
     pub fn set_cal(&mut self, cal: &GenCal) {
@@ -484,7 +495,7 @@ impl GenSettings {
         };
         at_load / 2
     }
-    /// Clamp the levels to +-`peak_mv` (it moves with the modulation's reach too: callers that edit `modulation` call this).
+    /// Clamp the levels to +-`peak_mv` (it moves with the modulation's reach too: `set_mod`).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn reclamp_levels(&mut self) {
         let p = self.peak_mv();
@@ -623,8 +634,68 @@ impl GenSettings {
         if self.kind == Kind::Dc {
             return; // DC has no modulation (the constant table carries nothing to modulate)
         }
-        self.modulation.mode = mode;
+        self.modulation.set_mode(mode);
         self.reclamp_levels(); // the limit depends on the frequencies the mode reaches
+    }
+
+    /// Sweep / AM / FM / burst (default Off).
+    #[inline(always)]
+    pub fn modulation(&self) -> &GenMod {
+        &self.modulation
+    }
+
+    /// Take a whole modulation (console `GEN MOD`); the levels as in `set_mod`.
+    pub fn set_modulation(&mut self, m: GenMod) {
+        self.modulation = m;
+    }
+
+    /// Set a modulation field, clamped at the carrier. A new sweep stop / FM deviation moves the amplitude limit: the
+    /// levels follow with `reclamp_levels` when the edit is complete (`step_mod`, app `gen_change`), so a SCPI message
+    /// of several sets is limited once, at its end.
+    pub fn set_mod(&mut self, f: ModField, v: i64) {
+        self.modulation.set(f, v, self.f_uhz);
+    }
+
+    pub fn set_mod_log(&mut self, on: bool) {
+        self.modulation.set_log(on);
+    }
+
+    /// The burst starts by hand; its (hidden) period is kept.
+    pub fn set_mod_manual(&mut self, on: bool) {
+        self.modulation.set_manual(on);
+    }
+
+    /// A key step of `step` units on a modulation field, the levels re-clamped; true = the setting changed. FM keeps
+    /// the deviation inside the shape's range. The burst period has Manual below its shortest value: a step down past
+    /// it turns Manual on; from Manual, Up goes back to the kept period and Down stays.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn step_mod(&mut self, f: ModField, step: i64) -> bool {
+        let before = self.modulation;
+        let mut want = self.modulation.get(f) + step;
+        match f {
+            ModField::Dev => {
+                let lim = GenMod::dev_limit_hz(self.f_uhz, self.shape().max_uhz());
+                want = want.min(i64::from(lim));
+            }
+            ModField::Period if self.modulation.manual() => {
+                if step < 0 {
+                    return false;
+                }
+                self.modulation.set_manual(false);
+                want -= step;
+            }
+            ModField::Period if want < i64::from(self.modulation.burst_min_us(self.f_uhz)) => {
+                self.modulation.set_manual(true);
+                return true;
+            }
+            _ => {}
+        }
+        self.set_mod(f, want);
+        let changed = self.modulation != before;
+        if changed {
+            self.reclamp_levels(); // a new sweep stop / FM deviation moves the amplitude limit
+        }
+        changed
     }
 
     /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later kind (an index this
@@ -982,12 +1053,12 @@ mod tests {
     #[test]
     fn gen_mod_size_and_default() {
         assert_eq!(core::mem::size_of::<GenMod>(), 20);
-        assert_eq!(GenSettings::new().modulation.mode, ModMode::Off);
+        assert_eq!(GenSettings::new().modulation.mode(), ModMode::Off);
         assert_eq!(GenSettings::new().modulation, GenMod::default());
         // modulation settings do not change what the load gate sees
         let a = GenSettings::new();
         let mut b = a;
-        b.modulation.mode = ModMode::Fm;
+        b.modulation.set_mode(ModMode::Fm);
         assert_eq!(load_gate(true, &a, &b), LoadGate::Refuse);
         assert_eq!(load_gate(false, &a, &b), LoadGate::Go);
         eprintln!("size_of GenSettings = {}", core::mem::size_of::<GenSettings>());
@@ -1001,7 +1072,7 @@ mod tests {
         s.set(Field::Freq, 1_000_000); // 1 Hz
         let f = s.f_uhz();
         s.modulation.set_count(100, f);
-        let n = s.modulation.count;
+        let n = s.modulation.count();
         assert!((30..100).contains(&n), "count {n}");
         assert!(s.modulation.burst_min_us(f) <= BURST_US_MAX);
         let (bm, g) = (s.modulation, s.gen());
@@ -1014,9 +1085,9 @@ mod tests {
         // a carrier change cuts a held count the same way
         s.set(Field::Freq, 10_000_000_000);
         s.modulation.set_count(65535, s.f_uhz());
-        assert_eq!(s.modulation.count, 65535);
+        assert_eq!(s.modulation.count(), 65535);
         s.set(Field::Freq, 1_000_000);
-        assert_eq!(s.modulation.count, n);
+        assert_eq!(s.modulation.count(), n);
         assert!(s.modulation.burst_min_us(s.f_uhz()) <= BURST_US_MAX);
     }
 
@@ -1048,7 +1119,7 @@ mod tests {
         assert_eq!(s.modulation.burst_period_us(), 30_000_001);
         // more cycles than the longest burst period holds: the count is cut to what fits
         s.modulation.set_count(4, s.f_uhz());
-        assert_eq!(s.modulation.count, 3);
+        assert_eq!(s.modulation.count(), 3);
         assert_eq!(s.modulation.burst_period_us(), 30_000_001);
         // not in Burst mode: the burst period still follows the carrier, the sweep time stays
         s.set_mod_mode(ModMode::Sweep);
@@ -1203,11 +1274,12 @@ mod tests {
         g.set(Field::Ampl, 1500);
         g.set(Field::Offset, -200);
         g.set_high_z(true);
-        (g.on, g.modulation.mode) = (true, ModMode::Fm);
+        g.on = true;
+        g.modulation.set_mode(ModMode::Fm);
         let mut r = GenSettings::new();
         assert!(r.restore(&g.saved_bytes()));
         assert_eq!(
-            (r.gen(), r.saved_bytes(), r.on, r.modulation.mode),
+            (r.gen(), r.saved_bytes(), r.on, r.modulation.mode()),
             (g.gen(), g.saved_bytes(), false, ModMode::Off)
         );
         // a period edit restores exactly (frequency derived from it as on the screen)
@@ -1316,16 +1388,16 @@ mod tests {
         );
         s.set_mod_mode(ModMode::Fm);
         s.set_noise(5);
-        assert_eq!((s.modulation.mode, s.noise()), (ModMode::Off, 0));
+        assert_eq!((s.modulation.mode(), s.noise()), (ModMode::Off, 0));
         // modulation / noise set before DC go Off with the kind; they can be set again after leaving it
         let mut m = GenSettings::new();
         m.set_mod_mode(ModMode::Fm);
         m.set_noise(5);
         m.set_kind(Kind::Dc);
-        assert_eq!((m.modulation.mode, m.noise()), (ModMode::Off, 0));
+        assert_eq!((m.modulation.mode(), m.noise()), (ModMode::Off, 0));
         m.set_kind(Kind::Sine);
         m.set_mod_mode(ModMode::Fm);
-        assert_eq!(m.modulation.mode, ModMode::Fm);
+        assert_eq!(m.modulation.mode(), ModMode::Fm);
         let mut t = GenSettings::new();
         t.take(&Gen {
             shape: Shape::Dc,
@@ -1410,7 +1482,7 @@ mod tests {
         s.modulation.set_count(65535, s.f_uhz());
         let g = Gen { shape: Shape::Arb(Arb::ALL[0]), ..s.gen() };
         s.take(&g);
-        assert_eq!((s.f_uhz(), s.modulation.count), (10_000_000_000, 65535));
+        assert_eq!((s.f_uhz(), s.modulation.count()), (10_000_000_000, 65535));
     }
 
     /// A shape change keeps the exact period of the frequency field while the shape's limit leaves it alone.

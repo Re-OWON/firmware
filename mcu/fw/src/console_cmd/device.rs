@@ -79,7 +79,7 @@ pub(super) fn console_device(
         DeviceCmd::GenMod(cmd) => console_gen_mod(out, &mut hw.fpga, acq, &mut ui.redraw, cmd),
         #[cfg(feature = "debug-deep")]
         DeviceCmd::GenTrig => {
-            if acq.acquire.modulation_trigger(&mut hw.fpga, &acq.app.gen_settings().modulation, ms)
+            if acq.acquire.modulation_trigger(&mut hw.fpga, acq.app.gen_settings().modulation(), ms)
             {
                 out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")))
             } else {
@@ -217,8 +217,9 @@ fn console_gen_mod(
 ) {
     if let Some(c) = cmd {
         let mut next = *acq.app.gen_settings();
-        let f = next.f_uhz();
-        c.apply(&mut next.modulation, f);
+        let mut m = *next.modulation();
+        c.apply(&mut m, next.f_uhz());
+        next.set_modulation(m);
         let (app, mut ports) = acq.app_view(&mut *fpga);
         if app.apply(app::command::Command::Gen(next), &mut ports).error.is_some() {
             return out.say(console::reply_lit(console::lit!(
@@ -227,7 +228,7 @@ fn console_gen_mod(
         }
         redraw.request(); // the GEN screen shows it at once
     }
-    out.say(reply::gen_mod(&acq.app.gen_settings().modulation));
+    out.say(reply::gen_mod(acq.app.gen_settings().modulation()));
 }
 
 /// `HANG`: the spin bound in DWT cycles (25 s at 120 MHz = 3.0e9 < 2^32: one wrapping u32 span, no wrap ambiguity).
@@ -309,12 +310,12 @@ pub(crate) fn console_gen(
 ) {
     let (app, mut ports) = acq.app_view(&mut *fpga);
     // the screen takes the setting (limits = the record's), the generator gets what the screen holds
-    if app.apply(app::command::Command::GenConsole(g), &mut ports).error.is_some() {
-        return out.say(console::reply::keys::gen(console::reply::keys::GenOutcome::Busy)); // a file load runs
-    }
-    redraw.request(); // the GEN screen shows it at once
     use console::reply::keys::GenOutcome;
-    out.say(console::reply::keys::gen(match app.gen_console_result() {
+    let Ok(written) = app.gen_console(&mut ports, g) else {
+        return out.say(console::reply::keys::gen(GenOutcome::Busy)); // a file load runs
+    };
+    redraw.request(); // the GEN screen shows it at once
+    out.say(console::reply::keys::gen(match written {
         Ok(Some(r)) => GenOutcome::On {
             band_word: r.band_word,
             band_ref: r.band_ref,

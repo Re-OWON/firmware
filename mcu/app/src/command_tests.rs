@@ -1873,7 +1873,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     assert_eq!(u.app.settings.seg_choice(), 0);
 }
 
-/// Rule 4: console `GEN` through `Command::GenConsole` writes what the old fw path wrote (`App::apply(GenTake)`,
+/// Rule 4: console `GEN` through `App::gen_console` writes what the old fw path wrote (`App::apply(GenTake)`,
 /// then `Acquire::set_gen` with the screen's setting, a refusal `GenRefused`): same engine calls, same marker writes,
 /// same screen state.
 #[test]
@@ -1889,8 +1889,7 @@ fn gen_console_command_equals_the_old_direct_path() {
     for next in [Some(g), Some(Gen { shape: Shape::Bits(3), ..g }), None] {
         // new: one command
         let mut n = Unit::boot();
-        let o = n.app.apply(Command::GenConsole(next), &mut n.engine);
-        assert_eq!((o.acted, o.error), (true, None));
+        let written = n.app.gen_console(&mut n.engine, next);
         // old: GenTake, then the engine write with the screen's setting (fw console_gen before this change)
         let mut o = Unit::boot();
         assert!(o.app.apply(Command::GenTake(next), &mut o.engine).acted);
@@ -1899,7 +1898,7 @@ fn gen_console_command_equals_the_old_direct_path() {
             shown.shape = bits;
         }
         let old = o.engine.set_gen(next.as_ref().map(|_| &shown));
-        assert_eq!(n.app.gen_console_result(), old);
+        assert_eq!(written, Ok(old));
         assert_eq!(n.engine.arb.sets, o.engine.arb.sets);
         assert_eq!(n.engine.bus.writes(), o.engine.bus.writes());
         assert_eq!(*n.app.gen_settings(), *o.app.gen_settings());
@@ -1914,20 +1913,17 @@ fn gen_console_command_equals_the_old_direct_path() {
     // refused write (no gen cal): the output is off on the screen; the reason is the result
     let mut r = Unit::boot();
     r.engine.arb.refuse = Some(GenError::NoCalibration);
-    assert!(r.app.apply(Command::GenConsole(Some(g)), &mut r.engine).acted);
+    let written = r.app.gen_console(&mut r.engine, Some(g));
     assert_eq!(
-        (r.app.gen_console_result(), r.app.gen_settings().on, r.app.gen_ui().note()),
-        (Err(GenError::NoCalibration), false, "No gen cal")
+        (written, r.app.gen_settings().on, r.app.gen_ui().note()),
+        (Ok(Err(GenError::NoCalibration)), false, "No gen cal")
     );
     // a file load runs and the setting changes the same shape: refused, nothing written
     let mut b = Unit::boot();
-    assert!(b.app.apply(Command::GenConsole(Some(g)), &mut b.engine).acted);
+    assert!(b.app.gen_console(&mut b.engine, Some(g)).is_ok());
     b.engine.arb.loading = true;
     let (sets, snap) = (b.engine.arb.sets.len(), *b.app.gen_settings());
-    let e = b
-        .app
-        .apply(Command::GenConsole(Some(Gen { f_uhz: g.f_uhz * 2, ..g })), &mut b.engine)
-        .error;
+    let e = b.app.gen_console(&mut b.engine, Some(Gen { f_uhz: g.f_uhz * 2, ..g })).err();
     assert_eq!(
         (e, b.engine.arb.sets.len(), *b.app.gen_settings()),
         (Some(scpi::Error::SETTINGS_CONFLICT), sets, snap)

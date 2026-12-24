@@ -1,11 +1,9 @@
 //! The generator commands of `App`: the settings change that a key, SCPI or the console asked for,
 //! its write to the engine and the screen note of a refused write.
 use super::{App, Command, GenError, Ports};
-use fpgamap::gen::Gen;
-use fpgamap::gen_settings::{
-    GenSettings, LoadGate, TYPE_COUNT, TYPE_PAIR_ARB0, load_gate, type_fallback,
-};
-use ui::gen_screen::GenUi;
+use fpgamap::gen::{Gen, GenRegs};
+use fpgamap::gen_settings::{GenSettings, LoadGate, load_gate, type_fallback};
+use ui::gen_screen::{GenNote, GenUi};
 use ui::menu::Key;
 
 /// The generator write of a GEN change `before` -> `now`: output off (`None`), a retune on the same
@@ -42,20 +40,14 @@ pub(super) fn gen_result(
     let why = result.err()?;
     s.on = false;
     let (note, error) = match why {
-        GenError::NoCalibration => ("No gen cal", scpi::Error::EXECUTION),
-        GenError::OtherImage { .. } => ("Not clean image", scpi::Error::HARDWARE_MISSING),
+        GenError::NoCalibration => (GenNote::NoCal, scpi::Error::EXECUTION),
+        GenError::OtherImage { .. } => (GenNote::OtherImage, scpi::Error::HARDWARE_MISSING),
     };
     g.set_note(note);
     Some(error)
 }
 
 impl App {
-    /// What the last `Command::GenConsole` wrote: the generator registers (None = output off) or
-    /// the reason of the refusal.
-    pub fn gen_console_result(&self) -> Result<Option<fpgamap::gen::GenRegs>, GenError> {
-        self.gen_console
-    }
-
     /// `Command::GenTake`: the screen state takes the console's setting; a file load that runs
     /// refuses a settings edit.
     pub(super) fn gen_take<P: Ports>(
@@ -79,25 +71,27 @@ impl App {
         Ok(())
     }
 
-    /// `Command::GenConsole`: `gen_take`, then the write with what the screen holds.
+    /// Console `GEN`: `Command::GenTake`, then the generator write of what the screen then holds (`next` = Bits keeps its
+    /// shape: the screen has no kind for it). The registers written (None = off) or why the write failed (the output is
+    /// then off on the screen too, with its note); Err = a file load runs, nothing taken or written. Not a `Command`: its
+    /// result is only for this caller.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
-    pub(super) fn gen_console_write<P: Ports>(
+    pub fn gen_console<P: Ports>(
         &mut self,
         ports: &mut P,
         next: Option<Gen>,
-    ) -> Result<(), scpi::Error> {
+    ) -> Result<Result<Option<GenRegs>, GenError>, scpi::Error> {
         self.gen_take(ports, next)?;
         let mut shown = self.gen.gen();
         if let Some(Gen { shape: bits @ fpgamap::gen::Shape::Bits(_), .. }) = next {
             // the screen state holds a sine for it; the output plays the pattern
             shown.shape = bits;
         }
-        self.gen_console = ports.set_gen(next.as_ref().map(|_| &shown));
-        if let Err(why) = self.gen_console {
-            // the output is off on the screen too
+        let written = ports.set_gen(next.as_ref().map(|_| &shown));
+        if let Err(why) = written {
             let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(why));
         }
-        Ok(())
+        Ok(written)
     }
 
     /// `Command::Gen`: the settings become `next` and the generator follows; the SCPI error of a
@@ -141,7 +135,7 @@ impl App {
             GenEvent::Changed | GenEvent::Output(_) => {
                 if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
                     self.gen = before; // a file load runs: nothing written, the note says so
-                    self.gen_ui.set_note("Busy");
+                    self.gen_ui.set_note(GenNote::Busy);
                     return true;
                 }
                 self.note_type(&before, true);
@@ -161,13 +155,9 @@ impl App {
             // landing fails on its replay: failed = arb_prev) keeps the user's first failed slot
             self.gen_ui.type_failed(self.gen.arb());
         }
-        let mut to = type_fallback(self.arb_prev, failed);
-        if to < TYPE_PAIR_ARB0 {
-            // a shape without a Type row: its remembered Type value (a failed file slot) would be
-            // the next F1's landing on Arb (the same failure again); the next F1 lands on built-in
-            // 0. Arb is the last kind: every pair below its first is another shape
-            to -= to % TYPE_COUNT as u8;
-        }
+        // a shape without a Type row: its remembered Type value (a failed file slot) would be the next
+        // F1's landing on Arb (the same failure again); without it that F1 lands on built-in 0
+        let to = type_fallback(self.arb_prev, failed).forget_hidden_type();
         self.gen.set_type_pair(to);
         self.arb_prev = to; // a second failure lands on built-in 0
         self.gen_ui.clamp_sel(&self.gen);

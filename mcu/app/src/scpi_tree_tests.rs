@@ -4,7 +4,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use crate::command::{App, Command};
+use crate::command::App;
 use crate::scpi_tree::{DecodeReply, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts};
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
@@ -1555,7 +1555,7 @@ fn gen_mod_nodes_round_trip() {
     ] {
         b.run(&format!(":FUNCtion:MODulation {set}"));
         assert_eq!(b.run(":FUNCtion:MODulation?"), q);
-        assert_eq!(b.app.gen.modulation.mode, mode);
+        assert_eq!(b.app.gen.modulation().mode(), mode);
     }
     assert_eq!(b.take_changes(), change::GEN);
     b.run(":FUNC:MOD SINE");
@@ -1566,7 +1566,10 @@ fn gen_mod_nodes_round_trip() {
     b.run(":FUNC:SWE:TIME 2.5");
     b.run(":FUNC:SWE:SPAC LOG");
     assert_eq!(b.run(":FUNC:SWE:STOP?;TIME?;SPAC?"), "2.500000e+03;2.500000e+00;LOG");
-    assert_eq!((b.app.gen.modulation.f2_hz, b.app.gen.modulation.sweep_time_ms()), (2500, 2500));
+    assert_eq!(
+        (b.app.gen.modulation().f2_hz(), b.app.gen.modulation().sweep_time_ms()),
+        (2500, 2500)
+    );
     b.run(":FUNC:SWE:SPAC LINear");
     b.run(":FUNC:SWE:TIME 0.01"); // clamps at 0.1 s
     assert_eq!(b.run(":FUNC:SWEep:SPACing?;TIME?"), "LIN;1.000000e-01");
@@ -1671,10 +1674,10 @@ fn gen_mod_burst_and_trigger() {
     b.run(":FUNC:BURS:NCYC 3");
     b.run(":FUNC:BURS:PER MANual");
     assert_eq!(b.run(":FUNC:BURS:PER?"), "MAN");
-    assert!(b.app.gen.modulation.manual());
+    assert!(b.app.gen.modulation().manual());
     b.run(":FUNC:BURS:PER 0.02");
     assert_eq!(
-        (b.run(":FUNC:BURS:PER?"), b.app.gen.modulation.manual()),
+        (b.run(":FUNC:BURS:PER?"), b.app.gen.modulation().manual()),
         ("2.000000e-02".into(), false)
     );
     b.run(":FUNC:BURS:PER 0");
@@ -1719,9 +1722,9 @@ fn gen_mod_off_and_reset() {
     b.no_error();
     // *RST: mode Off again, the values default
     b.run(":FUNC:MOD FM;:FUNC:FM:DEV 77");
-    assert_eq!(b.app.gen.modulation.mode, ModMode::Fm);
+    assert_eq!(b.app.gen.modulation().mode(), ModMode::Fm);
     b.run("*RST");
-    assert_eq!(b.app.gen.modulation.mode, ModMode::Off);
+    assert_eq!(b.app.gen.modulation().mode(), ModMode::Off);
     assert_eq!(b.run(":FUNC:MOD?;:FUNC:FM:DEV?"), "OFF;1.000000e+04");
     b.run("*RST");
     b.no_error();
@@ -2221,9 +2224,9 @@ fn gen_saved_shape_after_bits_type() {
     use fpgamap::gen::{Gen, Shape};
     let mut b = Bench::new();
     let bits = Gen { shape: Shape::Bits(0), f_uhz: 100_000_000, ..Gen::default() };
-    assert!(b.app.apply(Command::GenConsole(Some(bits)), &mut b.ports).error.is_none());
+    assert!(b.app.gen_console(&mut b.ports, Some(bits)).is_ok());
     let sine = Gen { shape: Shape::Sine, f_uhz: 10_000_000_000, ..Gen::default() };
-    assert!(b.app.apply(Command::GenConsole(Some(sine)), &mut b.ports).error.is_none());
+    assert!(b.app.gen_console(&mut b.ports, Some(sine)).is_ok());
     assert!(
         b.app.gen.get(Field::Type) >= i64::from(fpgamap::gen_settings::FILE_FIRST),
         "the bits Type stays under the Sine"
@@ -2241,9 +2244,9 @@ fn gen_saved_shape_after_bits_type() {
     assert_eq!(g.saved_bytes()[2..], saved[2..], "frequency, levels, load as saved");
     // the console path: GEN SQU after the bits Type
     let mut c = Bench::new();
-    assert!(c.app.apply(Command::GenConsole(Some(bits)), &mut c.ports).error.is_none());
+    assert!(c.app.gen_console(&mut c.ports, Some(bits)).is_ok());
     let squ = Gen { shape: Shape::Square { duty: 500 }, f_uhz: 12_345_000_000, ..Gen::default() };
-    assert!(c.app.apply(Command::GenConsole(Some(squ)), &mut c.ports).error.is_none());
+    assert!(c.app.gen_console(&mut c.ports, Some(squ)).is_ok());
     let mut boot = App::new(Setup::default(), ui::menu::UserSettings::new());
     assert!(boot.restore_gen(&c.app.gen.saved_bytes()));
     assert_eq!(

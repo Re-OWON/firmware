@@ -119,7 +119,10 @@ pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> impl ReplyText + '_ {
             m[1],
             m[2],
             m[3],
-            if st.note.is_empty() { "-" } else { st.note }
+            match st.note.text() {
+                "" => "-",
+                t => t,
+            }
         );
     })
 }
@@ -503,7 +506,7 @@ mod tests {
         let mut st = g.state();
         st.sel = 3;
         st.alt = 0x05;
-        st.note = "No gen cal";
+        st.note = ui::gen_screen::GenNote::NoCal;
         assert_eq!(
             text(gen_ui(&st)),
             "GENUI sel 3 alt 5 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt No gen cal\r\n"
@@ -514,7 +517,7 @@ mod tests {
             scroll: 255,
             digit: [i8::MIN; fpgamap::gen_settings::FIELDS],
             mdig: [255; 4],
-            note: "Not clean image xxxx",
+            note: ui::gen_screen::GenNote::OtherImage,
         };
         let t = text(gen_ui(&worst));
         assert!(t.len() < LINE_CAP && !t.contains('~'), "{t}");
