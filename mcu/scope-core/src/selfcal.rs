@@ -51,9 +51,6 @@ const SWEEP_STEP: i32 = 5;
 const SWEEP_DIFF: u8 = 1;
 const SWEEP_SUM: u8 = 2;
 
-const SWEEP_FAILS: [Fail; 5] =
-    [Fail::NoData, Fail::Signal, Fail::Clipped, Fail::Range, Fail::NoConverge];
-
 /// The trace position (pixels) of sweep position `idx`.
 pub fn sweep_pos(idx: u8) -> i32 {
     SWEEP_FIRST + SWEEP_STEP * i32::from(idx)
@@ -569,8 +566,8 @@ impl SelfCal {
     }
 
     /// One step of a sweep: Again after the first record of a position; after the second (or a failed record) the
-    /// position's means or its failure, kept in the model until `sweep_take` (the sweep stands at the next position then:
-    /// apply `setup()` with `corrected(master, &current())` after the take). A flat record has no more spread than the
+    /// position's means or its failure, returned and not kept (the sweep stands at the next position then: apply
+    /// `setup()` with `corrected(master, &current())`; a caller that hands the result on later keeps it itself). A flat record has no more spread than the
     /// swing of the pad levels (2 x |pos| codes at the probe words) plus 2 x FLAT_CODES (the noise of both halves is in the record).
     pub fn sweep_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> SweepStep {
         let (c, idx) = (self.half_channel(), self.iter[0]);
@@ -589,48 +586,26 @@ impl SelfCal {
                 // the means are D = (own - other) / 2 (probe words) and S = (own + other) / 2 (sum words)
                 let (own, other) = (sat32(sum + diff), sat32(sum - diff));
                 let (even_mc, odd_mc) = if c == 0 { (own, other) } else { (other, own) };
-                self.sweep_keep(0, even_mc, odd_mc);
+                self.sweep_next();
                 SweepStep::Point(SweepPoint { idx, even_mc, odd_mc })
             }
         }
     }
 
-    /// The position's result is kept: below = (position, even mean), above = (0 = measured, else the failure + 1, odd mean);
-    /// the sweep stands at the next position, with the probe words.
-    fn sweep_keep(&mut self, kind: i16, even: i32, odd: i32) {
-        let (c, idx) = (self.half_channel(), self.iter[0]);
-        self.iter = [idx + 1, SWEEP_DIFF];
+    /// The position is done: the first record's mean is dropped and the sweep stands at the next position, with the
+    /// probe words.
+    fn sweep_next(&mut self) {
+        let c = self.half_channel();
+        self.iter = [self.iter[0] + 1, SWEEP_DIFF];
         self.corr.halves = [HalfMatch::Probe; 2];
-        self.below[c] = Some(Reading { corr: i16::from(idx), err_mc: i64::from(even) });
-        self.above[c] = Some(Reading { corr: kind, err_mc: i64::from(odd) });
+        self.below[c] = None;
     }
 
-    /// The position fails with `f` (no usable record): kept like a result.
+    /// The position fails with `f` (no usable record): the next position is due.
     pub fn sweep_fail(&mut self, f: Fail) -> SweepStep {
         let idx = self.iter[0];
-        self.sweep_keep(SWEEP_FAILS.iter().position(|&x| x == f).unwrap_or(0) as i16 + 1, 0, 0);
+        self.sweep_next();
         SweepStep::Failed(idx, f)
-    }
-
-    /// A sweep position is done and not yet taken.
-    pub fn sweep_pending(&self) -> bool {
-        self.above[self.half_channel()].is_some()
-    }
-
-    /// The finished position kept by `sweep_step` (None: none ready); the next one is then due.
-    pub fn sweep_take(&mut self) -> Option<SweepStep> {
-        let c = self.half_channel();
-        let a = self.above[c].take()?; // below also holds the first record's mean while a position is measured
-        let b = self.below[c].take()?;
-        let idx = b.corr as u8;
-        Some(match a.corr {
-            0 => SweepStep::Point(SweepPoint {
-                idx,
-                even_mc: b.err_mc as i32,
-                odd_mc: a.err_mc as i32,
-            }),
-            k => SweepStep::Failed(idx, SWEEP_FAILS[k as usize - 1]),
-        })
     }
 
     /// The record's mean (milli-codes) of a halves or sweep step, or why it is no flat level.
@@ -889,8 +864,10 @@ mod tests {
         })
     }
 
-    const EQUAL: Correction =
-        Correction { halves: [HalfMatch::Measured { gain: HalfMatch::ONE as i16, trim: 0 }; 2], ..ZERO };
+    const EQUAL: Correction = Correction {
+        halves: [HalfMatch::Measured { gain: HalfMatch::ONE as i16, trim: 0 }; 2],
+        ..ZERO
+    };
 
     const NO_SHIFT: [[i32; 16]; 2] = [[0; 16]; 2];
 
@@ -1315,7 +1292,10 @@ mod tests {
         stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
         stored.bw_on = [[1; 16]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [HalfMatch::Measured { gain: 16000, trim: 3 }, HalfMatch::Measured { gain: 16500, trim: -2 }];
+        stored.halves = [
+            HalfMatch::Measured { gain: 16000, trim: 3 },
+            HalfMatch::Measured { gain: 16500, trim: -2 },
+        ];
         let Progress::Done(run) = halves_run(&master, &line(1.018, -1.7), &mut 7) else { panic!() };
         let run_halves = run.halves;
         for range in [4, 9, 10, 13] {
@@ -1380,9 +1360,7 @@ mod tests {
                     SweepStep::Again => assert_eq!(rec, 0),
                     p => {
                         assert_eq!(rec, 1, "ch {ch} range {range} idx {idx}: {p:?} on {m:?}");
-                        assert!(sc.sweep_pending());
-                        assert_eq!(sc.sweep_take(), Some(p));
-                        assert!(!sc.sweep_pending());
+                        assert!(matches!(p, SweepStep::Point(q) if q.idx == idx), "{p:?}");
                         out.push(p);
                     }
                 }
@@ -1400,7 +1378,10 @@ mod tests {
         stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
         stored.bw_on = [[1; 16]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [HalfMatch::Measured { gain: 16000, trim: 3 }, HalfMatch::Measured { gain: 16500, trim: -2 }];
+        stored.halves = [
+            HalfMatch::Measured { gain: 16000, trim: 3 },
+            HalfMatch::Measured { gain: 16500, trim: -2 },
+        ];
         for (ch, range) in [(0u8, 10u8), (1, 10), (0, 9)] {
             let before = stored;
             let (pts, sc) = sweep_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 5);
@@ -1443,22 +1424,17 @@ mod tests {
         let mut sc = SelfCal::sweep(&ZERO, 0, 10);
         let loud = Sample { mean_milli_code: 0, p2p: 250, top: 120, base: -120 };
         assert_eq!(sc.sweep_step(&master, [Some(loud), None]), SweepStep::Failed(0, Fail::Signal));
-        assert_eq!(sc.sweep_take(), Some(SweepStep::Failed(0, Fail::Signal)));
-        assert_eq!(sc.sweep_take(), None);
         assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-65, [HalfMatch::Probe; 2]));
         assert_eq!(sc.sweep_step(&master, [None, None]), SweepStep::Failed(1, Fail::NoData));
-        assert_eq!(sc.sweep_take(), Some(SweepStep::Failed(1, Fail::NoData)));
         // the first record fine, the second one loud: the position fails, the next one starts with the probe words
         assert_eq!(sc.sweep_step(&master, [flat(-3000), None]), SweepStep::Again);
         assert_eq!(sc.current().halves, [HalfMatch::Sum; 2]);
         assert_eq!(sc.sweep_step(&master, [Some(loud), None]), SweepStep::Failed(2, Fail::Signal));
         assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-55, [HalfMatch::Probe; 2]));
-        assert_eq!(sc.sweep_take(), Some(SweepStep::Failed(2, Fail::Signal)));
         // at the centre (idx 14) a flat record has 2 x FLAT_CODES of room only
         sc.iter = [14, 1];
         let wide = Sample { p2p: 40, ..flat(0).unwrap() };
         assert_eq!(sc.sweep_step(&master, [Some(wide), None]), SweepStep::Failed(14, Fail::Signal));
-        assert_eq!(sc.sweep_take(), Some(SweepStep::Failed(14, Fail::Signal)));
     }
 
     /// `corrected` adds a channel's bw_on cell to both ends of each range only while that channel's 20 MHz
@@ -1808,8 +1784,9 @@ mod tests {
                     [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
                 let span = master.dac_span(1, r as usize);
                 // the better end of a 1-code bracket is within half of the doubled step.
-                let lim =
-                    tolerance_mc(span).max(2 * i64::from(POS_SPAN) * 1000 / i64::from(span.abs())) as f64;
+                let lim = tolerance_mc(span)
+                    .max(2 * i64::from(POS_SPAN) * 1000 / i64::from(span.abs()))
+                    as f64;
                 let err = b.clean(&s, &c)[1] - f64::from(pos) * 1000.0;
                 assert!(err.abs() <= lim, "r{r} pos {pos} err {err}");
             }
@@ -1993,7 +1970,8 @@ mod tests {
                     let span = master.dac_span(c, r as usize);
                     let nominal_mc = 2.0 * f64::from(POS_SPAN) * 1000.0 / span as f64; // signed, per DAC code
                     // Fail::Range bound in DAC codes; the crossing stays where a first overshoot of 2.5x stays inside.
-                    let bound = (CORR_MAX_CODES * i64::from(span.abs())) as f64 / f64::from(2 * POS_SPAN);
+                    let bound =
+                        (CORR_MAX_CODES * i64::from(span.abs())) as f64 / f64::from(2 * POS_SPAN);
                     let reach = bound.ceil() as i64 + 2;
                     for p in 0..POINTS {
                         let mut level = vec![0.0; 2 * reach as usize + 1];

@@ -586,8 +586,10 @@ mod tests {
             let cal = Cal::parse(rec).unwrap();
             for r in RANGE_MIN..=RANGE_MAX {
                 for c in 0..2 {
-                    let (lo, span) =
-                        (i64::from(cal.dac_lo[c][r as usize]), i64::from(cal.dac_span(c, r as usize)));
+                    let (lo, span) = (
+                        i64::from(cal.dac_lo[c][r as usize]),
+                        i64::from(cal.dac_span(c, r as usize)),
+                    );
                     let word = |pos: i32, invert: bool| {
                         let mut ch = [Channel {
                             on: false,
