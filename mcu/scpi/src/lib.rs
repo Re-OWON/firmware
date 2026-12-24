@@ -20,7 +20,7 @@ mod error;
 mod params;
 mod session;
 pub use error::{Error, ErrorQueue, Stop};
-pub use params::{Dec, Param, Params, cmp_pow10, definite_block_len};
+pub use params::{Dec, Param, Params, Scale, cmp_pow10, definite_block_len};
 pub use session::{Reply, ScpiSession, Transport};
 
 /// ESR bits (IEEE 488.2 11.5.1).

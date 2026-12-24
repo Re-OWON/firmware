@@ -3,7 +3,7 @@
 use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
 use core::fmt::{self, Write};
 use fpgamap::gen_settings::{Field, GenSettings, Kind, ModField, ModMode};
-use scpi::{Call, Error, Node, Param, Response};
+use scpi::{Call, Error, Node, Param, Response, Scale};
 
 // ---- generator ----
 
@@ -53,7 +53,7 @@ pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(
     let v = call.params.scaled(&[unit])?;
     call.params.done()?;
     i.edit_gen(|g| {
-        g.set(field, v.ratio(1, -exp, 1, GEN_CAP));
+        g.set(field, v.ratio(Scale::pow10(-exp), GEN_CAP));
     })
 }
 
@@ -84,7 +84,7 @@ fn symmetry_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let pct = call.params.number_unit("%")?;
     call.params.done()?;
     i.edit_gen(|g| {
-        g.set(Field::Symmetry, pct.ratio(1, 1, 1, 1_000_000_000));
+        g.set(Field::Symmetry, pct.ratio(Scale::pow10(1), 1_000_000_000));
     })
 }
 
@@ -99,7 +99,7 @@ fn duty_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let pm = call.params.number()?;
     call.params.done()?;
     i.edit_gen(|g| {
-        g.set(Field::Duty, pm.ratio(1, 0, 1, 1_000_000_000));
+        g.set(Field::Duty, pm.ratio(Scale::ONE, 1_000_000_000));
     })
 }
 
@@ -127,10 +127,10 @@ fn load_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         Param::Number { .. } => {
             let v = call.params.scaled(&["OHM"])?;
             // >= 0.5 ohm
-            if v.ratio(1, 0, 1, 1) != 1 {
+            if v.ratio(Scale::ONE, 1) != 1 {
                 return Err(Error::ILLEGAL_PARAMETER_VALUE);
             }
-            Some(v.ratio(1, 0, 1, 1_000_000_000))
+            Some(v.ratio(Scale::ONE, 1_000_000_000))
         }
         _ => return Err(Error::DATA_TYPE),
     };
@@ -213,12 +213,12 @@ macro_rules! mod_node {
 
 /// Whole Hz (sweep stop, FM deviation).
 fn hz_param(call: &mut Call) -> Result<i64, Error> {
-    Ok(call.params.scaled(&["HZ"])?.ratio(1, 0, 1, GEN_CAP))
+    Ok(call.params.scaled(&["HZ"])?.ratio(Scale::ONE, GEN_CAP))
 }
 
 /// A modulating frequency in Hz -> 0.1 Hz steps.
 fn rate_param(call: &mut Call) -> Result<i64, Error> {
-    Ok(call.params.scaled(&["HZ"])?.ratio(1, 1, 1, GEN_CAP))
+    Ok(call.params.scaled(&["HZ"])?.ratio(Scale::pow10(1), GEN_CAP))
 }
 
 /// Seconds, or MANual / 0 = manual (`*TRG`) burst start.
@@ -229,7 +229,7 @@ fn burst_period_set(g: &mut GenSettings, call: &mut Call) -> Result<(), Error> {
         g.set_mod_manual(true);
         return Ok(());
     }
-    let us = call.params.scaled(&["S"])?.ratio(1, 6, 1, GEN_CAP);
+    let us = call.params.scaled(&["S"])?.ratio(Scale::pow10(6), GEN_CAP);
     if us <= 0 {
         g.set_mod_manual(true);
     } else {
@@ -276,7 +276,7 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
     mod_node!(
         "TIME",
         |g, call| {
-            let ms = call.params.scaled(&["S"])?.ratio(1, 3, 1, GEN_CAP);
+            let ms = call.params.scaled(&["S"])?.ratio(Scale::pow10(3), GEN_CAP);
             g.set_mod(ModField::Time, ms);
             Ok(())
         },
@@ -302,7 +302,7 @@ static GEN_AM: [Node<Instrument>; 2] = [
         "DEPTh",
         |g, call| {
             let pct = call.params.number_unit("%")?;
-            g.set_mod(ModField::Depth, pct.ratio(1, 1, 1, GEN_CAP));
+            g.set_mod(ModField::Depth, pct.ratio(Scale::pow10(1), GEN_CAP));
             Ok(())
         },
         |g, out| fixed(out, i64::from(g.modulation().depth()), 10, 1)
