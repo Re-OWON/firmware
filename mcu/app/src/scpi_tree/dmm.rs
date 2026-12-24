@@ -113,11 +113,6 @@ fn dmm_conf_group_query(
     Ok(())
 }
 
-pub(super) fn on_off(out: &mut Response, on: bool) -> Result<(), Error> {
-    out.write_str(if on { "ON" } else { "OFF" })?;
-    Ok(())
-}
-
 /// REL as the chip will show it: the asked state until a frame shows it (`DmmAsk::state`).
 fn rel_state(i: &mut Remote) -> bool {
     let (frames, shown) = (i.dmm.frames, i.dmm.rel_active());

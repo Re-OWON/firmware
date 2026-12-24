@@ -43,23 +43,6 @@ impl Op {
     fn same_kind(&self, other: &Op) -> bool {
         core::mem::discriminant(self) == core::mem::discriminant(other)
     }
-
-    /// This op's `change` bit.
-    #[cfg(test)]
-    pub fn change_bit(&self) -> u16 {
-        match self {
-            Op::Menu => change::MENU,
-            Op::SelfCal => change::SELFCAL,
-            Op::User => change::SETUP,
-            Op::Gen => change::GEN,
-            Op::Mode(_) => change::MODE,
-            Op::RunStop(_) => change::RUN,
-            Op::Autoset => change::AUTOSET,
-            Op::GenTrig => change::GEN_TRIG,
-            Op::Segment(_) => change::SEGMENT,
-            Op::Decode => change::DECODE,
-        }
-    }
 }
 
 /// Ops one message may queue after the state-op merge (a whole *RST = 6).
@@ -417,15 +400,6 @@ impl Instrument {
     pub fn clear_pending(&mut self) {
         self.pending.clear();
     }
-
-    /// The pending ops' kinds (+ DMM) as `change` bits, cleared with them (host tests).
-    #[cfg(test)]
-    pub fn take_changes(&mut self) -> u16 {
-        let dmm = if core::mem::take(&mut self.dmm_changed) { change::DMM } else { 0 };
-        let c = self.pending.ops().iter().fold(dmm, |c, o| c | o.change_bit());
-        self.pending.clear();
-        c
-    }
 }
 
 static NO_MEAS: [Option<Update>; 2] = [None; 2];
@@ -719,31 +693,4 @@ impl Common for Remote<'_> {
         self.decode_reply = DecodeReply::Idle;
         self.pair_asked = false;
     }
-}
-
-/// Kinds of pending `Op`s as bits (`Op::change_bit`; `Instrument::take_changes`, a host-test digest of a message).
-#[cfg(test)]
-pub mod change {
-    /// `menu` values changed (fw: Menu::set_values; redraw).
-    pub const MENU: u16 = 1 << 0;
-    /// `user` Setup changed (fw: restart a running acquisition, as a menu change does).
-    pub const SETUP: u16 = 1 << 1;
-    /// `gen` changed (fw: generator output as after a generator key).
-    pub const GEN: u16 = 1 << 2;
-    /// `mode` changed (fw: as the Mode key).
-    pub const MODE: u16 = 1 << 3;
-    /// `stopped` changed (fw: Run/Stop toggle).
-    pub const RUN: u16 = 1 << 4;
-    /// AUToseton (fw: as the Auto key).
-    pub const AUTOSET: u16 = 1 << 5;
-    /// Selfcorrec (fw: self-calibration, as the System menu action).
-    pub const SELFCAL: u16 = 1 << 6;
-    /// `dmm` changed (hold, range goal, note, its queued chip plan) (fw: `dmm::Session::remote_apply`).
-    pub const DMM: u16 = 1 << 7;
-    /// A manual burst trigger (fw: one gen_mode[3] toggle; scpi_link `Applied::gen_trigs`).
-    pub const GEN_TRIG: u16 = 1 << 8;
-    /// A segment of the held segmented record was selected (`:ACQuire:SEGMents:INDex`; fw: playback).
-    pub const SEGMENT: u16 = 1 << 9;
-    /// The Measure > Decode options changed (`:DECode:TYPE` / `:BAUD` / `:INPut`; fw: `Command::SetDecode`).
-    pub const DECODE: u16 = 1 << 10;
 }

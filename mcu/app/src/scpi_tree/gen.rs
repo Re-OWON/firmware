@@ -52,7 +52,9 @@ fn gen_set(i: &mut Remote, call: &mut Call, field: Field) -> Result<(), Error> {
     i.edit_gen(|g| g.set(field, v.ratio(1, -exp, 1, GEN_CAP)))
 }
 
-/// Shared query body of every `gen_node!` instance (the stub passes the field).
+/// Shared query body of every `gen_node!` instance (the stub passes the field). The count is
+/// printed '%.6e' (7 significant digits, the format of the original firmware's FUNCtion replies):
+/// a micro-unit count with more digits is rounded to those 7.
 #[inline(never)]
 fn gen_query(
     i: &mut Remote,
@@ -176,7 +178,10 @@ const SPACINGS: &[&str] = &["LINear", "LOGarithmic"];
 
 fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(["OFF", "SWE", "AM", "FM", "BURS"][i.gen().modulation.mode as usize])?;
+    // the reply is the short form of the word: its leading capitals (`ModMode::ALL` order)
+    let word = MOD_MODES[i.gen().modulation.mode as usize];
+    let short = word.find(|c: char| c.is_ascii_lowercase()).unwrap_or(word.len());
+    out.write_str(&word[..short])?;
     Ok(())
 }
 

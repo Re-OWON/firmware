@@ -5,128 +5,20 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::command::{App, Command};
-use crate::command_tests::Engine;
 use crate::scpi_tree::{
-    DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts, TREE, change,
+    DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts,
 };
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
+use scpi::Run;
 use scpi::test_support::Sink;
-use scpi::{Run, Scpi};
 use ui::gen_screen::{Field, Kind};
 use ui::menu::Setting;
 
+mod bench;
 mod paged;
 
-struct Bench {
-    engine: Scpi<Instrument>,
-    i: Instrument,
-    /// The App the handlers read (the fw's model; a message's ops fold into it after the message, `fold`).
-    app: App,
-    /// The engine ports (with their bus) `Command::MenuValues` runs on (it writes no register).
-    ports: Engine,
-    /// The fw facts of the next message (fw scpi_sync).
-    facts: Facts<'static>,
-    /// The change bits of the ops folded since the last `take_changes`.
-    changes: u16,
-    /// What the fake fw read-out ends with when a CHn? query suspends.
-    fake: ScreenRead<'static>,
-    /// The codes the fake fw pops for channel `ch` (0/1) when `fake` is `Ready` (the fw pops them at poll time).
-    fake_codes: fn(usize) -> Vec<i8>,
-    suspensions: u32,
-    /// The job the fake fw holds once the table moved for a suspended `:DECode:DATA?` (fw: the job re-decoded the page).
-    fake_decode: Option<&'static fpgamap::decode_job::DecodeJob>,
-    /// The page a suspended `:DECode:DATA?` moved the event list's table to.
-    table_page: Option<u8>,
-    /// Manual burst triggers folded (fw: gen_mode[3] toggles).
-    trigs: u32,
-    /// The segments the message selected (`Op::Segment`; fw: Command::SelectSegment).
-    segs: Vec<u8>,
-}
-
-impl Bench {
-    fn new() -> Self {
-        let mut app = App::new(Setup::default(), ui::menu::UserSettings::new());
-        app.user = Setup::default();
-        app.acq_setup = Some(Setup::default()); // an acquisition runs (fw: FPGA up)
-        Bench {
-            engine: Scpi::new(&TREE),
-            i: Instrument::new("v1", "0001"),
-            app,
-            ports: Engine::default_for_fft_test(),
-            facts: Facts::new(),
-            changes: 0,
-            fake: ScreenRead::NoRecord,
-            fake_codes: |_| Vec::new(),
-            suspensions: 0,
-            fake_decode: None,
-            table_page: None,
-            trigs: 0,
-            segs: Vec::new(),
-        }
-    }
-
-    /// The message's ops into the App as plain state (no bus: menu values, user Setup, generator, mode; Run/Stop into
-    /// the fw fact `stopped`), their bits kept for `take_changes`.
-    fn fold(&mut self) {
-        self.changes |= if core::mem::take(&mut self.i.dmm_changed) { change::DMM } else { 0 };
-        let p = self.i.pending().clone();
-        for &op in p.ops() {
-            self.changes |= op.change_bit();
-            match op {
-                Op::Menu => {
-                    let _ = self.app.apply(Command::MenuValues(p.menu()), &mut self.ports);
-                }
-                // a SetUser restarts a running acquisition: the next message's shown Setup
-                Op::User => {
-                    self.app.user = *p.user();
-                    if self.app.acq_setup.is_some() {
-                        self.app.acq_setup = Some(*p.user());
-                    }
-                }
-                Op::Gen => self.app.gen = *p.gen(),
-                Op::Mode(m) => self.app.mode = m,
-                Op::RunStop(stop) => self.facts.stopped = stop,
-                Op::GenTrig => self.trigs += 1,
-                Op::Segment(k) => self.segs.push(k),
-                Op::Decode => {
-                    let _ = self.app.apply(Command::SetDecode(p.decode()), &mut self.ports);
-                }
-                _ => {}
-            }
-        }
-        self.i.clear_pending();
-    }
-
-    fn take_changes(&mut self) -> u16 {
-        core::mem::take(&mut self.changes)
-    }
-
-    /// A menu value of the App (the fw's model) set directly.
-    fn set_menu(&mut self, s: Setting, v: u8) {
-        let mut values = self.app.settings.values();
-        values[s as usize] = v;
-        let _ = self.app.apply(Command::MenuValues(&values), &mut self.ports);
-    }
-
-    /// One program message; the reply without the final '\n'.
-    fn run(&mut self, msg: &str) -> String {
-        let mut out = Sink::new();
-        self.exec(msg, &mut out);
-        let s = String::from_utf8(out.0).unwrap();
-        s.strip_suffix('\n').unwrap_or(&s).into()
-    }
-
-    /// Next error queue entry ("0,..." = none).
-    fn err(&mut self) -> String {
-        self.run(":SYST:ERR?")
-    }
-
-    fn no_error(&mut self) {
-        let e = self.err();
-        assert!(e.starts_with("0,"), "{}", e);
-    }
-}
+use bench::{Bench, change};
 
 /// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow `MODEL`.
 #[test]
@@ -915,91 +807,6 @@ fn shape(json: &str) -> Vec<(String, char)> {
     v
 }
 
-impl Bench {
-    fn bytes(&mut self, msg: &str) -> Vec<u8> {
-        let mut out = Sink::new();
-        self.exec(msg, &mut out);
-        out.0
-    }
-    /// One message the way the fw runs it: each suspension ends (the page decoded, the part of the reply left, a CHn?
-    /// record = `fake`), then the message resumes. Returns the parts that left; `out` keeps the rest.
-    fn exec(&mut self, msg: &str, out: &mut Sink) -> Vec<Vec<u8>> {
-        let mut parts = Vec::new();
-        let mut r = self
-            .engine
-            .execute(
-                &mut Remote::new(&mut self.i, &self.app, &self.facts),
-                msg.as_bytes(),
-                &mut *out,
-            )
-            .unwrap();
-        // a row of 32 B or more in a small buffer: at most one row per round, 64 rows per page
-        for _ in 0..200 {
-            if r == Run::Complete {
-                self.fold();
-                return parts;
-            }
-            if let Some(need) = self.i.decode_reply.start(0) {
-                match need {
-                    // fw decode_start: the table moves; the job re-decodes
-                    Need::Page { page, list } => {
-                        self.suspensions += 1;
-                        self.table_page = list.then_some(page);
-                        if let Some(j) = self.fake_decode.take() {
-                            self.facts.decode = j;
-                        }
-                    }
-                    // the partial reply leaves (USBTMC transfer without EOM / CDC queue drained)
-                    Need::Room { .. } => {
-                        assert!(!out.0.is_empty() && out.0.len() <= out.1);
-                        parts.push(core::mem::take(&mut out.0));
-                    }
-                }
-                let held = match need {
-                    Need::Page { page, .. } => self.facts.decode.remote_page(Some(page)).is_some(),
-                    Need::Room { .. } => true,
-                };
-                assert!(self.i.decode_reply.poll(fpgamap::acq::READY_MAX_MS, held));
-                r = self
-                    .engine
-                    .resume(
-                        &mut Remote::resumed(&mut self.i, &self.app, &self.facts, ScreenRead::Idle),
-                        msg.as_bytes(),
-                        &mut *out,
-                    )
-                    .unwrap();
-                continue;
-            }
-            let ch = self.i.screen_request.take().expect("a suspension names its channel");
-            self.suspensions += 1;
-            let codes = (self.fake_codes)(ch);
-            let read = if matches!(self.fake, ScreenRead::Ready(_)) {
-                ScreenRead::Ready(&codes)
-            } else {
-                self.fake
-            };
-            r = self
-                .engine
-                .resume(
-                    &mut Remote::resumed(&mut self.i, &self.app, &self.facts, read),
-                    msg.as_bytes(),
-                    &mut *out,
-                )
-                .unwrap();
-        }
-        panic!("{msg}: still suspended");
-    }
-    fn head(&mut self) -> String {
-        let r = self.bytes(":DATa:WAVe:SCReen:HEAD?");
-        assert_eq!(
-            u32::from_le_bytes(r[..4].try_into().unwrap()) as usize,
-            r.len() - 4,
-            "length prefix"
-        );
-        String::from_utf8(r[4..].to_vec()).unwrap()
-    }
-}
-
 /// HEAD TIMEBASE SCALE = the s/div label (TB_LABEL) for all 35 timebases: tb 0 "5.0ns", tb 16
 /// "1.0ms" (as in REFERENCE_HEAD), tb 34 "1000s" (not "1.0ks").
 #[test]
@@ -1362,25 +1169,6 @@ fn menu_write_keeps_depth_override() {
     b.facts.depth_override = None;
     b.run(":DISPlay:MENutime 10S");
     assert_eq!(b.app.user.depth, Depth::K4, "menu depth back without the override");
-}
-
-impl Bench {
-    /// The ops one message queues (not folded), as change bits in message order.
-    fn ops(&mut self, msg: &str) -> Vec<u16> {
-        let mut out = Sink::new();
-        let r = self
-            .engine
-            .execute(
-                &mut Remote::new(&mut self.i, &self.app, &self.facts),
-                msg.as_bytes(),
-                &mut out,
-            )
-            .unwrap();
-        assert_eq!(r, Run::Complete);
-        let ops = self.i.pending().ops().iter().map(|o| o.change_bit()).collect();
-        self.i.clear_pending();
-        ops
-    }
 }
 
 /// A query sees the sets before it in the same message (the view overlays the pending ops); the
