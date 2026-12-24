@@ -7,6 +7,7 @@
 //! high for the address setup time between reads (the FPGA filters the strobes and needs both); a
 //! read or write takes 15 HCLK.
 
+use crate::gpio::PinMode;
 use crate::ports::{PortD, PortE};
 use gd32f3::gd32f303 as pac;
 
@@ -15,8 +16,6 @@ const EXMC_REGION0: u32 = 0x6000_0000;
 const GPIOD_EXMC_PINS: u32 = 0xFFB3;
 /// GPIOE pins in AF push-pull: D4 to D12, A19 to A23.
 const GPIOE_EXMC_PINS: u32 = 0xFFFC;
-/// GPIO CTL nibble: MD = 0b11 (output 50 MHz), CTL = 0b10 (AF push-pull).
-const CFG_AF_PP_50MHZ: u32 = 0b1011;
 /// SNCTL0: NRBKEN (bit 0), NRW = 16 bit (bits 5:4 = 01), bit 7 = reserved reset-1, WREN (bit 12);
 /// SRAM, no mux, no async wait / burst, and EXMODEN (bit 14): writes take SNWTCFG0, the ASYNCMOD
 /// fields apply.
@@ -45,8 +44,8 @@ impl FpgaBus {
         rcu.apb2en.modify(|_, w| w.pben().set_bit().pden().set_bit().peen().set_bit());
         rcu.ahben.modify(|_, w| w.exmcen().set_bit());
         release_flash_pins();
-        gpiod.set_pins_config(GPIOD_EXMC_PINS, CFG_AF_PP_50MHZ);
-        gpioe.set_pins_config(GPIOE_EXMC_PINS, CFG_AF_PP_50MHZ);
+        gpiod.set_modes(GPIOD_EXMC_PINS, PinMode::AlternatePushPull50MHz);
+        gpioe.set_modes(GPIOE_EXMC_PINS, PinMode::AlternatePushPull50MHz);
         // Timing first, then the control word that enables the region.
         // SAFETY: SNTCFG0_READ is the complete SNTCFG0 word of the bus timing (constant of this
         // file); `new` takes the EXMC by value.

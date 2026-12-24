@@ -7,6 +7,7 @@
 //! modified (PC5 = ADC, GPIOE EXMC untouched); levels via BOP/BC; outputs open-drain 2 MHz (PC13
 //! to PC15 limit).
 
+use crate::gpio::PinMode;
 use crate::ports::{PortC, PortE};
 use app::keyscan::IDLE_WORD;
 use gd32f3::gd32f303 as pac;
@@ -14,22 +15,17 @@ use gd32f3::gd32f303 as pac;
 /// 1 ms per phase at 120 MHz (full scan 3 ms).
 const PHASE_CYCLES: u32 = crate::clock::CYCLES_PER_MS;
 
-const PC0: u32 = 0;
-const PC1: u32 = 1;
-const PC2: u32 = 2;
-const PC13: u32 = 13;
-const PC14: u32 = 14;
-const PC15: u32 = 15;
-const PE0: u32 = 0;
-const PE1: u32 = 1;
-const GPIOC_ROWS: [u32; 2] = [PC14, PC13];
-const GPIOE_ROWS: [u32; 2] = [PE1, PE0];
-const GPIOC_COLUMNS: [u32; 4] = [PC0, PC1, PC2, PC15];
-
-/// CTL nibble: input with pull-up/down (pull-up when OCTL = 1).
-const CFG_INPUT_PULL: u32 = 0b1000;
-/// CTL nibble: open-drain output, 2 MHz.
-const CFG_OUTPUT_OD_2MHZ: u32 = 0b0110;
+const PC0: u8 = 0;
+const PC1: u8 = 1;
+const PC2: u8 = 2;
+const PC13: u8 = 13;
+const PC14: u8 = 14;
+const PC15: u8 = 15;
+const PE0: u8 = 0;
+const PE1: u8 = 1;
+const GPIOC_ROWS: [u8; 2] = [PC14, PC13];
+const GPIOE_ROWS: [u8; 2] = [PE1, PE0];
+const GPIOC_COLUMNS: [u8; 4] = [PC0, PC1, PC2, PC15];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -91,10 +87,10 @@ impl Keypad {
         gpioc.set_pins(c);
         gpioe.set_pins(e);
         for &p in &GPIOC_ROWS {
-            gpioc.set_pin_config(p, CFG_INPUT_PULL);
+            gpioc.set_mode(p, PinMode::InputPull);
         }
         for &p in &GPIOE_ROWS {
-            gpioe.set_pin_config(p, CFG_INPUT_PULL);
+            gpioe.set_mode(p, PinMode::InputPull);
         }
     }
 
@@ -104,10 +100,10 @@ impl Keypad {
         gpioc.clear_pins(c);
         gpioe.clear_pins(e);
         for &p in &GPIOC_ROWS {
-            gpioc.set_pin_config(p, CFG_OUTPUT_OD_2MHZ);
+            gpioc.set_mode(p, PinMode::OutputOpenDrain2MHz);
         }
         for &p in &GPIOE_ROWS {
-            gpioe.set_pin_config(p, CFG_OUTPUT_OD_2MHZ);
+            gpioe.set_mode(p, PinMode::OutputOpenDrain2MHz);
         }
     }
 
@@ -120,7 +116,7 @@ impl Keypad {
             gpioc.set_pins(c);
         }
         for &p in &GPIOC_COLUMNS {
-            gpioc.set_pin_config(p, CFG_OUTPUT_OD_2MHZ);
+            gpioc.set_mode(p, PinMode::OutputOpenDrain2MHz);
         }
     }
 
@@ -128,7 +124,7 @@ impl Keypad {
         let c: u16 = GPIOC_COLUMNS.iter().map(|p| 1 << p).sum();
         gpioc.set_pins(c);
         for &p in &GPIOC_COLUMNS {
-            gpioc.set_pin_config(p, CFG_INPUT_PULL);
+            gpioc.set_mode(p, PinMode::InputPull);
         }
     }
 
@@ -161,7 +157,7 @@ impl Keypad {
         self.phase_start = now;
         let c = gpioc.levels();
         let e = gpioe.levels();
-        let bit = |v: u32, pin: u32| ((v >> pin) & 1) as u16;
+        let bit = |v: u32, pin: u8| ((v >> pin) & 1) as u16;
         match self.phase {
             Phase::Direct => {
                 self.building = (bit(c, PC14) << 8) | (bit(c, PC13) << 9) | 0xFF;

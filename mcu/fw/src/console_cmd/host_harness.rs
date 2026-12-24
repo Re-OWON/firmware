@@ -108,14 +108,15 @@ fn host_hw(clock: clock::Clock) -> Hw {
     // SAFETY: host build: the PAC handles are zero-sized tokens; the `host` constructors write no register and the passes
     // that reach these blocks are not built in the host test (main.rs `main_pass`).
     let dp = unsafe { gd32f3::gd32f303::Peripherals::steal() };
+    let (dma, receive) = dma::Dma::host(dp.DMA0);
     Hw {
         port_a: gpio::host_port_a(),
         power_key: power_key::PowerKey::new(),
         fpga: fpga(),
-        dmm: dmm_link::DmmLink::new(dp.USART1),
+        dmm: dmm_link::DmmLink::new(dp.USART1, receive),
         battery: Err(adc::AdcError::Conversion),
         uptime: uptime::Uptime::new(clock.now_cycles()),
-        dma: dma::Dma::host(dp.DMA0),
+        dma,
         keys: keypad::Keypad::host(clock.now_cycles()),
         flash: Ok(spi_flash::host::flash(clock)),
         spi1: spi1_flash::Spi1Flash::host(dp.SPI1, clock),

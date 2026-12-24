@@ -10,6 +10,7 @@ compile_error!("feature test-support is for host tests: it replaces the register
 extern crate std;
 
 pub mod clock;
+pub mod fmc;
 pub mod gpio;
 #[cfg(feature = "mass-storage")]
 pub mod msc;

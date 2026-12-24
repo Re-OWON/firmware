@@ -395,10 +395,10 @@ fn main() -> ! {
     let fpga = Fpga::new(fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiod, &gpioe, || {
         spi1_flash::release_pins(&gpiob);
     }));
-    let dmm = dmm_link::DmmLink::new(dp.USART1);
     let battery = adc::BatteryAdc::new(dp.ADC0, &dp.RCU, &gpiob, &gpioc);
     let uptime = uptime::Uptime::new(clock.now_cycles());
-    let dma = dma::Dma::new(dp.DMA0, &dp.RCU);
+    let (dma, receive) = dma::Dma::split(dp.DMA0, &dp.RCU);
+    let dmm = dmm_link::DmmLink::new(dp.USART1, receive);
     let keys = keypad::Keypad::new(&dp.RCU, &gpioc, &gpioe, clock.now_cycles());
 
     // SPI0 flash (drive 1:). Without it the console still runs (no mass storage).
