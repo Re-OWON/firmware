@@ -247,45 +247,43 @@ pub(crate) fn frame_dump(
     clock: Clock,
     kick: &mut dyn FnMut(),
 ) -> Result<(), usize> {
-    use fpgamap::glass::frame_dump as fd;
     let mut pump = FramePump { send, kick, clock, stalled: 0 };
     if !drain_queued(&mut pump, cdc_tx) {
         return Err(0);
     }
-    let mut sum = 0u32;
-    // one line buffer for the F, S and end lines (the frame stays below the 1 KB stack-guard limit)
-    let mut line = [0u8; fd::ROW_MAX];
-    for band in 0..ui::BANDS {
-        (pump.kick)();
-        frame.begin(band);
-        draw(frame);
-        for y in frame.y0()..frame.y0() + ui::BAND_ROWS {
-            let n = fd::row(&|x| frame.get(x, y).value(), y, &mut line);
-            sum = sum.wrapping_add(fd::line_sum(&line[..n]));
-            if !pump.put(&line[..n]) {
-                return Err(y);
-            }
-        }
-    }
     // `S 0` / `S 1` = the two span lanes, `S 3` = span lane 2 (Shadow::shown_lane2)
-    for (lane, spans) in [&spans[0], &spans[1], lane2].into_iter().enumerate() {
-        for part in 0..fd::SPAN_LINES {
-            let Some(s) = line.first_chunk_mut::<{ fd::SPAN_MAX }>() else {
-                return Err(ui::HEIGHT);
-            };
-            let n = fd::lane_line(spans, lane, part, s);
-            sum = sum.wrapping_add(fd::line_sum(&line[..n]));
-            if !pump.put(&line[..n]) {
-                return Err(ui::HEIGHT);
-            }
+    fpgamap::glass::frame_dump::send_lines(
+        &mut FrameBands { frame, draw, pump },
+        [&spans[0], &spans[1], lane2],
+        end,
+    )
+}
+
+/// The band renderer and the console writer of one FRAME? dump (`send_lines`).
+struct FrameBands<'a, 'b> {
+    frame: &'a mut ui::Frame,
+    draw: &'a mut dyn FnMut(&mut ui::Frame),
+    pump: FramePump<'b>,
+}
+
+impl fpgamap::glass::frame_dump::Dump for FrameBands<'_, '_> {
+    fn band(&mut self, band: usize) -> Option<core::ops::Range<usize>> {
+        if band >= ui::BANDS {
+            return None;
         }
+        (self.pump.kick)();
+        self.frame.begin(band);
+        (self.draw)(self.frame);
+        Some(self.frame.y0()..self.frame.y0() + ui::BAND_ROWS)
     }
-    let Some(e) = line.first_chunk_mut::<{ fd::END_MAX }>() else { return Err(ui::HEIGHT) };
-    let n = fd::end_line(&fd::End { rows: ui::HEIGHT as u32, sum, ..end }, e);
-    if !pump.put(&line[..n]) {
-        return Err(ui::HEIGHT);
+
+    fn code(&self, x: usize, y: usize) -> u8 {
+        self.frame.get(x, y).value()
     }
-    Ok(())
+
+    fn put(&mut self, line: &[u8]) -> bool {
+        self.pump.put(line)
+    }
 }
 
 /// USB for a console command that holds the pass (FRAME?, SCREENSHOT, SHOT?, the SHADOW? compare:
