@@ -205,7 +205,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 }
             }
             Item::Sub { title, .. } => SlotView::Sub { title },
-            Item::Next => SlotView::Page { label: page_label(def, page, u) },
+            Item::Next => SlotView::Page { label: label_of((pages, at)) },
             Item::Info { title, info: Info::TurnedOn } => {
                 let mut t = crate::text::Text24::new();
                 let _ = crate::about::turned_on(&mut t, m.on_ms);

@@ -666,9 +666,13 @@ pub static DECODE_SETUP: MenuDef = MenuDef {
     ]],
 };
 
+/// The one page of a Setup menu with nothing to set up. The name keeps the `S7_DEC_` pattern: fw/memory.x
+/// places these page statics.
+static S7_DEC_EMPTY_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
+
 /// I2C has nothing to set up (its Setup item shows "-").
 static DECODE_SETUP_I2C: MenuDef =
-    MenuDef { id: MenuId::DecodeSetupI2c, name: "I2C setup", pages: &[[Item::Empty; 4]] };
+    MenuDef { id: MenuId::DecodeSetupI2c, name: "I2C setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
 
 static DECODE_SETUP_SPI: MenuDef = MenuDef {
     id: MenuId::DecodeSetupSpi,
@@ -720,22 +724,19 @@ static DECODE_SETUP_LIN: MenuDef = MenuDef {
 };
 
 /// DMX512 has nothing to set up (250 kbit/s, 8N2 fixed).
-static S7_DEC_DMX_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
 static DECODE_SETUP_DMX: MenuDef =
-    MenuDef { id: MenuId::DecodeSetupDmx, name: "DMX setup", pages: &S7_DEC_DMX_SETUP_PAGES };
+    MenuDef { id: MenuId::DecodeSetupDmx, name: "DMX setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
 
 /// 1-Wire has nothing to set up (standard speed timing).
-static S7_DEC_ONEWIRE_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
 static DECODE_SETUP_ONEWIRE: MenuDef = MenuDef {
     id: MenuId::DecodeSetupOnewire,
     name: "1-Wire setup",
-    pages: &S7_DEC_ONEWIRE_SETUP_PAGES,
+    pages: &S7_DEC_EMPTY_SETUP_PAGES,
 };
 
 /// NEC IR has nothing to set up (562 us timing, idle-high receiver output).
-static S7_DEC_NEC_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
 static DECODE_SETUP_NEC: MenuDef =
-    MenuDef { id: MenuId::DecodeSetupNec, name: "NEC setup", pages: &S7_DEC_NEC_SETUP_PAGES };
+    MenuDef { id: MenuId::DecodeSetupNec, name: "NEC setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
 
 /// Modbus RTU: the UART's baud and parity (8 data bits fixed).
 static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
@@ -1239,8 +1240,7 @@ pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
     id: MenuId::SystemSystem,
     name: "System",
     // One page: Shutdown, About, Upgrade, Unsafe drive, no Next. Feature decision (memory
-    // feature-decisions): no CJK, English only; the one-option Language item is not shown, its `Setting` slot
-    // stays (`RETIRED`).
+    // feature-decisions): no CJK, English only, so no Language item.
     pages: &[[
         Item::Choice {
             title: "Shutdown",
@@ -1508,8 +1508,7 @@ pub fn page_reachable(def: &MenuDef, page: u8, u: &UserSettings) -> bool {
 /// The "p/n" of the page switch: `n` counts the reachable pages of `def` only (Trigger: 2 to 5), `p` is the
 /// 1-based position of `page` among them (test `trigger_page_label_counts_reachable_pages`).
 pub fn page_label(def: &MenuDef, page: u8, u: &UserSettings) -> &'static str {
-    let (count, pos) = page_pos(def, page, u);
-    label_of(count, pos)
+    label_of(page_pos(def, page, u))
 }
 
 /// (reachable pages of `def`, 0-based position of `page` among them): the numbers of `page_label` (the fresh menu
@@ -1527,8 +1526,9 @@ pub fn page_pos(def: &MenuDef, page: u8, u: &UserSettings) -> (u8, u8) {
     (count, pos)
 }
 
-const fn label_of(count: u8, pos: u8) -> &'static str {
-    match (count, pos) {
+/// The label of a (count, position) of `page_pos`.
+pub(super) const fn label_of(count_pos: (u8, u8)) -> &'static str {
+    match count_pos {
         (5, 0) => "1/5",
         (5, 1) => "2/5",
         (5, 2) => "3/5",

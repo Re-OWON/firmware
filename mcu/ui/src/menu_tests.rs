@@ -116,9 +116,9 @@ static SWAPPED_IN: [MenuDef; 2] = [
     },
 ];
 
-/// The menu code tells menus apart by `MenuDef::id`: two menus of the tree with one id (a copied line)
-/// would be one menu to it. The `SWAPPED_IN` pages are no menus of the tree, they carry the id of the
-/// menu they appear in.
+/// The menu code tells menus apart by `MenuDef::id`: two menus of the tree with one id (a copied
+/// line) would be one menu to it. The `SWAPPED_IN` pages are no menus of the tree, they carry the
+/// id of the menu they appear in.
 #[test]
 fn every_menu_has_its_own_id() {
     let mut seen: std::vec::Vec<&'static MenuDef> = std::vec::Vec::new();
@@ -1299,9 +1299,9 @@ fn visible_if_file_source_hidden_for_image_and_page_repacks() {
     assert_eq!(m.key(Key::F3, 3000), Event::Set(Setting::FileSource, 0), "Source is back");
 }
 
-/// The fw acts on `a` when a menu item asks for it. No `_` arm: a new act does not compile here until it
-/// answers. SaveImage comes from the Shot key and UpgradeDisarm from the armed Upgrade item: neither is
-/// an item of its own.
+/// The fw acts on `a` when a menu item asks for it. No `_` arm: a new act does not compile here
+/// until it answers. SaveImage comes from the Shot key and UpgradeDisarm from the armed Upgrade
+/// item: neither is an item of its own.
 fn act_has_fw_handler(a: Act) -> bool {
     match a {
         Act::SaveImage | Act::UpgradeDisarm => false,
