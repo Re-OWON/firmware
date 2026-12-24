@@ -792,7 +792,8 @@ mod tests {
     }
 
     /// A CAN frame's logical bits stuffed (after 5 equal line bits the opposite one) as CAN_H levels (dominant =
-    /// high), 10 recessive (low) cells before and 14 after: the const builder of the pattern table (`pat::stuff_line`).
+    /// high), 10 recessive (low) cells before and 14 after: the const builder of the pattern
+    /// table (`pat::stuff_line`).
     fn can_line(logical: &[bool]) -> Vec<bool> {
         let mut bits = pat::Bits::new();
         for &b in logical {
