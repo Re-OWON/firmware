@@ -33,6 +33,8 @@ pub(crate) struct Engine {
     seg_count: u8,
     picked: Vec<u8>,
     view: Option<Fft>,
+    /// The record depth override (console `SHADOW DEPTH`).
+    pub(crate) depth: Option<Depth>,
     /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not parse
     master: bool,
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
@@ -55,7 +57,7 @@ struct ArbModel {
 impl Engine {
     /// An Engine with no FFT view yet (the shape the FFT view tests and the SCPI bench use).
     pub(crate) fn default_for_fft_test() -> Engine {
-        Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() }
+        Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, depth: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() }
     }
 }
 impl FftView for Engine {
@@ -66,7 +68,7 @@ impl FftView for Engine {
         self.view = Some(*view);
     }
     fn depth(&self) -> Option<Depth> {
-        None
+        self.depth
     }
 }
 impl Ports for Engine {
@@ -164,7 +166,7 @@ impl Unit {
             dmm: dmm::Session::new(),
             act: None,
             redraw: ui::sweep::Redraw::default(),
-            engine: Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() },
+            engine: Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, depth: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() },
             scpi: Scpi::new(&TREE),
             i: Instrument::new("v1", "0001"),
         };
@@ -232,7 +234,7 @@ impl Unit {
     }
 
     /// One SCPI message as the fw runs it (scpi_sync, execute, scpi_apply); the reply without '\n'.
-    fn scpi(&mut self, msg: &str) -> String {
+    pub(crate) fn scpi(&mut self, msg: &str) -> String {
         let facts = self.sync();
         let mut out = Sink::new();
         let run = self.scpi.execute(&mut Remote::new(&mut self.i, &self.app, &facts), msg.as_bytes(), &mut out).unwrap();
@@ -252,8 +254,13 @@ impl Unit {
 
     /// The console FFT view switch as fw console FFT runs it (fft_view_store + fft_view_apply; no self-cal runs).
     fn console_fft(&mut self, on: bool) {
+        self.console_fft_view(&Fft { on, ..Default::default() });
+    }
+
+    /// The console `FFT view` command with a whole view config.
+    pub(crate) fn console_fft_view(&mut self, view: &Fft) {
         let u = self;
-        fft_view_store(&mut u.menu, false, &Fft { on, ..Default::default() }, &mut u.engine);
+        fft_view_store(&mut u.menu, u.app.settings.math() != 0, view, &mut u.engine);
         if u.app.fft_view_changed(&mut u.engine) {
             let _ = u.app.apply(Command::UserChanged, &mut u.engine);
         }
@@ -693,7 +700,7 @@ fn saved_record_loads_into_user_settings() {
     let mut loaded = UserSettings::new();
     load_values(&mut loaded, &back.current.menu);
     loaded.set_measures(back.current.measures);
-    let engine_view = Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() };
+    let engine_view = Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, depth: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() };
     let mut app = App::new(back.current.setup, loaded);
     app.menu_apply(&engine_view, NO_MEANS);
 

@@ -44,3 +44,5 @@ mod loop_runner_tests;
 mod menu_key_tests;
 #[cfg(test)]
 mod scpi_tree_tests;
+#[cfg(test)]
+mod settings_rules_tests;
