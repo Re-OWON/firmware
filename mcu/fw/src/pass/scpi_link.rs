@@ -86,13 +86,6 @@ pub(crate) fn scpi_after(
     }
     // a remote Gain / Phase / Delay query (no pair type chosen in the Measure menu) still needs the tone bin (App::tone_uhz)
     acq.app.set_pair_asked(i.pair_asked);
-    // a `:DECode:DATA? p` of another list page: the event list's table moves to it (the job re-decodes; the query is asked again)
-    if let Some(p) = i.decode_page.take() {
-        let list_cursor = fpgamap::decode_table::Cursor {
-            sel: u16::from(p) * fpgamap::decode_list::MAX_ENTRIES as u16,
-        };
-        ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(list_cursor));
-    }
 }
 
 /// The message's ops in message order after an execute, each the way the key path does it (app::scpi_link::scpi_apply):

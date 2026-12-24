@@ -2,7 +2,7 @@
 //! message (facts, execute, suspensions, `scpi_apply`) on one unit that lives through all rounds.
 //! Never a panic; a message ends within a bounded number of resumes; the ops it queued apply.
 use super::*;
-use crate::scpi_tree::ScreenRead;
+use crate::scpi_tree::{Need, ScreenRead};
 use scpi::Node;
 
 #[path = "../../../testdata/garbage.rs"]
@@ -285,11 +285,12 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     while run == Ok(Run::Suspended) {
         steps.tick();
         reached.suspensions += 1;
-        let read = if u.i.decode_wait.take().is_some() {
-            u.i.decode_resumed = true;
-            ScreenRead::Idle
-        } else if core::mem::take(&mut u.i.decode_drain) {
-            out.0.clear();
+        let need = u.i.decode_reply.start(0);
+        let read = if let Some(need) = need {
+            if matches!(need, Need::Room { .. }) {
+                out.0.clear();
+            }
+            assert!(u.i.decode_reply.poll(0, true));
             ScreenRead::Idle
         } else if let Some(_ch) = u.i.screen_request.take() {
             match rng.below(3) {

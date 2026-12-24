@@ -4,6 +4,16 @@ use super::*;
 
 // ---- number formats (integer arithmetic: no float formatting code in the fw) ----
 
+/// Counts the bytes a formatter writes.
+pub(super) struct ByteCount(pub usize);
+
+impl Write for ByteCount {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0 += s.len();
+        Ok(())
+    }
+}
+
 fn ndigits(mut a: u64) -> u32 {
     let mut n = 1;
     while a >= 10 {

@@ -122,8 +122,6 @@ pub(crate) fn init_usb(
                 cdc_len: 0,
                 // the suspended message is the CDC console's (resumed in the pass)
                 screen_wait: fpgamap::start::ScreenWait::new(),
-                decode_wait: None,
-                decode_drain: None,
                 cdc_tx: cdc_tx,
                 // host block-write count seen last pass and the ms it last changed.
                 host_writes: 0,

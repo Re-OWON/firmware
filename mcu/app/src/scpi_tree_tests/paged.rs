@@ -21,20 +21,17 @@ enum Need {
 
 /// Takes the need the query suspended with.
 fn need(i: &mut Instrument) -> Need {
-    let table = i.decode_page.take();
-    match i.decode_wait.take() {
-        Some(page) => Need::Page { page, table },
-        None => {
-            assert!(core::mem::take(&mut i.decode_drain), "a suspension names what it waits for");
-            assert_eq!(table, None);
-            Need::Room
+    match i.decode_reply.start(0).expect("a suspension names what it waits for") {
+        crate::scpi_tree::Need::Page { page, list } => {
+            Need::Page { page, table: list.then_some(page) }
         }
+        crate::scpi_tree::Need::Room { .. } => Need::Room,
     }
 }
 
 /// The wait ended: the need is met, or its deadline passed.
-fn end_wait(i: &mut Instrument, need: Need, met: bool) {
-    i.decode_resumed = matches!(need, Need::Page { .. }) || !met;
+fn end_wait(i: &mut Instrument, met: bool) {
+    assert!(i.decode_reply.poll(fpgamap::acq::READY_MAX_MS, met));
 }
 
 /// 70 entries: page 0 has 64 rows, page 1 has 6. The list is on, the record is held.
@@ -76,7 +73,7 @@ fn parts(b: &mut Bench, msg: &str, mut fw: impl FnMut(&mut Bench, Need) -> bool)
         if need == Need::Room && met {
             sent.push(String::from_utf8(core::mem::take(&mut out.0)).unwrap());
         }
-        end_wait(&mut b.i, need, met);
+        end_wait(&mut b.i, met);
         let mut resumed = Remote::resumed(&mut b.i, &b.app, &b.facts, ScreenRead::Idle);
         run = b.engine.resume(&mut resumed, msg.as_bytes(), &mut out);
     }

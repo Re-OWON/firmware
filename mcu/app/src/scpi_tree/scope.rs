@@ -611,46 +611,39 @@ fn decode_held(i: &Remote) -> Result<(), Error> {
     Ok(())
 }
 
-/// Byte count of a formatted row (`decode_data_q` checks the reply buffer's room before it writes one).
-struct RowLen(usize);
-
-impl Write for RowLen {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        self.0 += s.len();
-        Ok(())
-    }
-}
-
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:
 /// one export row per entry, `decode_table::csv_row` (Index, Time(s) from the trigger, Type, Data
 /// in the menu's Format, Error; CRLF ended, a row <= 57 B (5 + 21 + 5 + 10 + 10 digits and 6
 /// separators), a page <= 3.7 KB: a text reply, never a `#` block). The page the table shows
 /// (decode list on: the table's page) or the window's decode (list off: page 0, later pages empty)
 /// is answered at once; another list page moves the table to it and suspends the message like a
-/// CHn? (`decode_wait`: the fw resumes it once the held record re-decoded; -230 when the fw's
+/// CHn? (`Need::Page`: the fw resumes it once the held record re-decoded; -230 when the fw's
 /// deadline passes first). -221 while running or with the decode off, -222 past page 255.
 /// A page larger than the transport's reply buffer (fw USBTMC OUTPUT_SIZE / CDC TxQueue, 1024 B)
 /// streams: a row that does not fit (the message's final LF kept free) suspends the query at that
-/// row (`decode_next`, `decode_drain`), the fw sends the partial reply (USBTMC: transfers without
+/// row (`Need::Room`), the fw sends the partial reply (USBTMC: transfers without
 /// EOM) and resumes the query once it left; -230 when its deadline passes first or the held record
 /// has gone.
 fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;
     let page = u8::try_from(n).map_err(|_| Error::DATA_OUT_OF_RANGE)?;
-    let resumed = core::mem::take(&mut i.decode_resumed);
-    let next = i.decode_next.take().filter(|&(p, _)| p == page).map(|(_, k)| k as usize);
+    let reply = core::mem::take(&mut i.decode_reply);
     decode_held(i)?;
-    if next.is_some() && resumed {
-        return Err(Error::DATA_STALE); // the partial reply did not leave before the fw's deadline
+    if reply == DecodeReply::Late {
+        return Err(Error::DATA_STALE);
     }
     let Some(p) = i.facts.decode.remote_page(Some(page)) else {
-        if resumed || next.is_some() {
+        if matches!(reply, DecodeReply::Continue(_)) {
             return Err(Error::DATA_STALE);
         }
-        i.decode_page = i.app().settings.decode_list().then_some(page);
-        i.decode_wait = Some(page);
+        let list = i.app().settings.decode_list();
+        i.decode_reply = DecodeReply::Suspended(Need::Page { page, list });
         return Err(Error::SUSPEND);
+    };
+    let next = match reply {
+        DecodeReply::Continue(Need::Room { row }) => Some(usize::from(row)),
+        _ => None,
     };
     let trig = i.app().acq_setup().map_or(0, |s| s.acq().trig_sample());
     let format = fpgamap::decode_menu::format(i.app().settings.decode());
@@ -667,12 +660,11 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
                 p.sample_rate,
             )
         };
-        let mut len = RowLen(0);
+        let mut len = ByteCount(0);
         let _ = row(&mut len);
         // a resumed run writes at least one row (the drained buffer takes it), so every run makes progress
         if (k > first || next.is_none()) && len.0 + 1 > out.room() {
-            i.decode_next = Some((page, k as u8));
-            i.decode_drain = true;
+            i.decode_reply = DecodeReply::Suspended(Need::Room { row: k as u8 });
             return Err(Error::SUSPEND);
         }
         row(out).map_err(|_| Error::QUERY)?;

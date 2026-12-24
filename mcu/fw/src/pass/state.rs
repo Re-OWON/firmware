@@ -195,11 +195,6 @@ pub(crate) struct UsbState {
     pub(crate) cdc_pos: usize,
     pub(crate) cdc_len: usize,
     pub(in crate::pass) screen_wait: fpgamap::start::ScreenWait<'static>,
-    /// A `:DECode:DATA? p` query suspended for list page p, asked at ms (usb_io `usb_resume_read`).
-    pub(in crate::pass) decode_wait: Option<(u8, u32)>,
-    /// A `:DECode:DATA? p` query suspended on a full reply buffer at ms: its partial reply leaves first (usb_io
-    /// `usb_resume_read`).
-    pub(in crate::pass) decode_drain: Option<u32>,
     pub(crate) cdc_tx: &'static mut console::TxQueue,
     /// host block-write count seen last pass and the ms it last changed.
     pub(in crate::pass) host_writes: u32,
