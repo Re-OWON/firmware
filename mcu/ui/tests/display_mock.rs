@@ -111,7 +111,8 @@ fn capture_compare_clean_composite_matches_every_overlay_pixel() {
         let key = key_pixels(&f);
         assert_eq!((r.mismatched, r.ready_timeouts, r.key), (0, 0, key), "{name}");
         assert_eq!(r.matched + r.key, PIXELS as u32, "{name}");
-        assert_eq!(kicks, 40, "watchdog kick per block");
+        // One per window, and one per 64 pixels: the firmware serves USB in it during the seconds of a compare.
+        assert_eq!(kicks, 40 + PIXELS as u32 / 64, "{name}");
     }
 }
 
