@@ -4,6 +4,14 @@
 use crate::{RegFile, Take};
 use regs::{Burst, Bus, Fifo};
 
+/// The pop loop of both models: `buf.len()` pops of the FIFO row through `read_raw`.
+fn pop_all<B: Bus>(bus: &mut B, fifo: Fifo, buf: &mut [u16]) {
+    let row = fifo.dma_source();
+    for w in buf.iter_mut() {
+        *w = bus.read_raw(row);
+    }
+}
+
 impl Burst for RegFile<Take> {
     type Error = ();
     fn read_while<R>(
@@ -12,14 +20,11 @@ impl Burst for RegFile<Take> {
         buf: &mut [u16],
         during: impl FnOnce() -> R,
     ) -> Result<R, ()> {
-        let row = fifo.dma_source();
         self.rows.bursts += 1;
         if self.rows.fail_after.is_some_and(|n| self.rows.bursts > n) {
             return Err(());
         }
-        for w in buf.iter_mut() {
-            *w = self.read_raw(row);
-        }
+        pop_all(self, fifo, buf);
         self.rows.burst_pops += buf.len();
         Ok(during())
     }
@@ -35,10 +40,7 @@ impl<F: FnMut(usize) -> u16> Burst for RegFile<crate::Words<F>> {
         buf: &mut [u16],
         during: impl FnOnce() -> R,
     ) -> Result<R, ()> {
-        let row = fifo.dma_source();
-        for w in buf.iter_mut() {
-            *w = self.read_raw(row);
-        }
+        pop_all(self, fifo, buf);
         Ok(during())
     }
 }

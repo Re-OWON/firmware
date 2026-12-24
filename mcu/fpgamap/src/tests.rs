@@ -1814,7 +1814,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         }
     };
     let tq = |name: &'static str, s: Setup, sh: u32, binv: bool| -> (&'static str, Vec<String>) {
-        use fpga_model::trigger::{TrigModel, TrigSettings};
+        use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
         let s = Setup { sweep: Sweep::Normal, depth: Depth::K4, seg_lp: 2, ..s };
         let a = s.acq();
         let r = s.trig().regs();
@@ -1829,16 +1829,16 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         // the fpga trigger model on the same rows and stimulus agrees (holdoff 0: one event per period; then the holdoff)
         let ramp = |t: u32| (((t >> sh) & 0xFF) as i32 - 128) as i8;
         let set = |h: u32| {
-            TrigSettings::from_rows(
-                r.kind,
-                r.time,
-                h,
-                r.source,
-                r.slope,
-                [r.hi, r.hi],
-                [r.lo, r.lo],
-                single,
-            )
+            let rows = TrigRows {
+                type_word: r.kind,
+                time: r.time,
+                holdoff: h,
+                source: r.source,
+                slope: r.slope,
+                hi: [r.hi, r.hi],
+                lo: [r.lo, r.lo],
+            };
+            TrigSettings::from_rows(rows, single)
         };
         let run = |h: u32, n: u32| {
             let (mut m, st) = (TrigModel::new(), set(h));
@@ -2905,7 +2905,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
         ),
         (1, 1, reads - 1, 0)
     );
-    assert!(!f.claimed);
+    assert!(!f.host.owned());
 }
 
 ///  (b27_trig log: NORMAL idle, 'failed' +1 every 3 s, last 'READY timeout'): with no record (no

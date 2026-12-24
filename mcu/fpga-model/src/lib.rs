@@ -25,7 +25,7 @@ mod shared;
 mod take;
 pub mod trigger;
 pub use shared::Shared;
-pub use take::{Fmt, Record, Request, Take, Window};
+pub use take::{Fmt, HostState, Record, Request, Take, Window};
 
 /// One logged bus access: `'w'` / `'r'`, the row address, the value written / the value the read returned.
 pub type Access = (char, u8, u16);

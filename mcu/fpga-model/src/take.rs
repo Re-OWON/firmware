@@ -28,6 +28,26 @@ impl Fmt {
     }
 }
 
+/// Where the host's take stands (the states of the take protocol, docs/47 7.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostState {
+    /// No take.
+    Idle,
+    /// A take waits for its grant (state WAIT).
+    Wait,
+    /// The host owns a ring (state OWNED), the window is placed, TAKE_READY has not risen yet.
+    Filling,
+    /// OWNED and TAKE_READY: the FIFO holds its words.
+    Ready,
+}
+
+impl HostState {
+    /// The host owns a ring.
+    pub fn owned(self) -> bool {
+        matches!(self, HostState::Filling | HostState::Ready)
+    }
+}
+
 /// One record in its ring: the ring's bytes and the four values the MCU reads
 /// of it (`start`, `length`, `ref`, `triggered`) plus the trigger `lane`. Ring `2^-n` of the 64 KiB
 /// store: `65536 >> n` bytes.
@@ -187,21 +207,14 @@ pub struct Take {
     /// STATUS bits besides TAKE_READY (e.g. STOPPED | DONE_ANY). A record start clears STOPPED
     /// while STOP_REQ is not 1, and DONE_ANY with the last finished record.
     pub status: u16,
-    /// Default on. Off: a SINGLE window as long as the ring places the trigger on sample 1 whatever
-    /// `lane` is (the full-length window that the MCU does not use).
-    pub short_full_window: bool,
     /// EVENTS pending bits (a write of 1 clears): record_ready and fifo_underrun are set by the
     /// take model itself, others by the test.
     pub events: u16,
     /// Records granted to the host or made old by a record start: `records.len() > read_upto` = one
     /// is unread.
     pub read_upto: usize,
-    /// A take waits for its grant (state WAIT).
-    pub pending: bool,
-    /// The host owns a ring (state OWNED).
-    pub claimed: bool,
-    /// TAKE_READY: the FIFO holds its words.
-    pub ready: bool,
+    /// Where the host's take stands (WAIT, OWNED with the fetch running, OWNED and TAKE_READY).
+    pub host: HostState,
     /// Words the fetch has delivered since the window was placed (None: it is always ahead of the
     /// pops). The test raises it as time passes. TAKE_READY waits for min(win_words, 1000) of them.
     pub fetched: Option<usize>,
@@ -211,8 +224,6 @@ pub struct Take {
     pub window: Window,
     /// Kind of the take in flight.
     pub kind: Request,
-    /// The window is placed, TAKE_READY has not risen yet.
-    filling: bool,
     /// The levels RUN and STOP_REQ as last written (None: never written, the scenario runs).
     run: Option<bool>,
     stop: Option<bool>,
@@ -239,17 +250,13 @@ impl Default for Take {
             roll: false,
             sequence: false,
             status: 0,
-            short_full_window: true,
             events: 0,
             read_upto: 0,
-            pending: false,
-            claimed: false,
-            ready: false,
+            host: HostState::Idle,
             fetched: None,
             granted: None,
             window: Window::default(),
             kind: Request::Next,
-            filling: false,
             run: None,
             stop: None,
             starting: None,
@@ -286,13 +293,13 @@ impl Take {
         self.start_records();
         self.finishing = false;
         self.records.push(record);
-        if self.pending && self.kind == Request::Next {
+        if self.host == HostState::Wait && self.kind == Request::Next {
             self.grant(self.records[self.records.len() - 1].clone());
         }
     }
 
     fn end(&mut self) {
-        (self.pending, self.claimed, self.ready, self.filling) = (false, false, false, false);
+        self.host = HostState::Idle;
         self.start_records();
     }
 
@@ -309,7 +316,7 @@ impl Take {
         let runs = self.run != Some(false) && self.stop != Some(true);
         self.starting =
             runs.then(|| (written.or(addr::SEQUENCE, 0) & 1 == 1, written.get(addr::RING_LOG2)));
-        if !self.claimed {
+        if !self.host.owned() {
             self.start_records();
         }
     }
@@ -377,11 +384,7 @@ impl Take {
         let trigger = match r.fmt {
             Fmt::Dual => r.ref_pos as usize,
             Fmt::Peak => 2 * r.ref_pos as usize,
-            Fmt::Single => {
-                let full = 2 * self.window.words as usize >= ring;
-                2 * r.ref_pos as usize
-                    + if full && !self.short_full_window { 1 } else { r.lane as usize }
-            }
+            Fmt::Single => 2 * r.ref_pos as usize + r.lane as usize,
         };
         self.first =
             (trigger as i64 + i64::from(self.window.offset)).rem_euclid(ring as i64) as usize;
@@ -393,22 +396,21 @@ impl Take {
         if self.kind == Request::Next {
             self.read_upto = self.records.len();
         }
-        (self.pending, self.claimed, self.filling, self.granted) =
-            (false, true, true, Some(record));
+        (self.host, self.granted) = (HostState::Filling, Some(record));
         self.place();
     }
 
     /// A pending grant completes and TAKE_READY rises (the FPGA's clocks pass between two bus
     /// accesses).
     fn settle(&mut self, written: &Written) {
-        if self.pending {
+        if self.host == HostState::Wait {
             if let Some(r) = self.choose(written) {
                 self.grant(r);
             }
         }
         let needed = Self::READY_WORDS.min(self.window.words as usize);
-        if self.filling && self.fetched.is_none_or(|n| n >= needed) {
-            (self.filling, self.ready) = (false, true);
+        if self.host == HostState::Filling && self.fetched.is_none_or(|n| n >= needed) {
+            self.host = HostState::Ready;
             self.events |= regs::events::RECORD_READY;
         }
     }
@@ -449,13 +451,12 @@ impl Behaviour for Take {
                 self.end();
                 self.copy_rows(written);
                 self.kind = if self.roll { Request::Live } else { Request::Next };
-                self.pending = true;
+                self.host = HostState::Wait;
             }
-            addr::CMD_REWINDOW if self.claimed => {
-                self.ready = false;
+            addr::CMD_REWINDOW if self.host.owned() => {
                 self.copy_rows(written);
                 self.place();
-                self.filling = true;
+                self.host = HostState::Filling;
             }
             addr::CMD_RELEASE | addr::CMD_RUN_HOLD => self.end(),
             addr::CMD_ARM => {
@@ -479,6 +480,8 @@ impl Behaviour for Take {
                     self.restart(written);
                 }
             }
+            // no settle here: the fetch takes clocks, so a clear that follows a take or re-window
+            // at once comes before its record_ready (test rows_are_copied_at_take_and_rewindow)
             addr::EVENTS => self.events &= !value,
             _ => {}
         }
@@ -490,14 +493,14 @@ impl Behaviour for Take {
         }
         let granted = self.granted.as_ref();
         Some(match reg {
-            addr::STATUS => self.status | if self.ready { regs::status::TAKE_READY } else { 0 },
+            addr::STATUS => self.status | if self.host == HostState::Ready { regs::status::TAKE_READY } else { 0 },
             addr::EVENTS => self.events,
             addr::TAKE_LEN => granted.map_or(0, |r| r.length),
             addr::TAKE_START => granted.map_or(0, |r| r.start),
             addr::TAKE_REF => granted.map_or(0, |r| r.ref_pos | u16::from(r.triggered) << 15),
             addr::RECORD_FIFO => {
                 assert!(
-                    self.ready && self.claimed,
+                    self.host == HostState::Ready,
                     "pop before take_ready on a taken record (docs/47 7.3)"
                 );
                 if self.fetched.is_some_and(|n| self.cursor >= n) {
@@ -679,8 +682,7 @@ mod contract {
     /// 7.3 full ring in SINGLE (n = 4: 4096 samples, 2048 elements), post = 10: trigger element
     /// 2037, last element 2047. Short window: win_offset = 2 * post + 2 - 4096 = -4074, w = 4095:
     /// the first sample is 2 * 2037 + lane - 4074 = lane (record sample `lane`), so the trigger is
-    /// sample 4074 of the window for both lanes. Switch off: the lane is ignored, w = 4096,
-    /// win_offset = 2 * 10 + 1 - 4096 = -4075: first sample 4075 - 4075 = 0 for both lanes.
+    /// sample 4074 of the window for both lanes.
     #[test]
     fn full_ring_single_window_is_one_sample_short() {
         let data: Vec<i8> = (0..4096).map(|j| (j % 100) as i8).collect();
@@ -692,20 +694,6 @@ mod contract {
                 first,
                 w(lane as i8, lane as i8 + 1),
                 "lane {lane}: window sample 0 is record sample {lane}"
-            );
-        }
-        for lane in [0u8, 1] {
-            let mut t = Take::held(vec![rec(lane)], 0);
-            t.short_full_window = false;
-            let mut b = RegFile::with(t);
-            b.set(regs::WIN_OFFSET, -4075i16 as u16);
-            b.set(regs::WIN_WORDS, 2048);
-            b.strobe(regs::CMD_TAKE);
-            b.read_row(regs::STATUS);
-            assert_eq!(
-                pops(&mut b, 1)[0],
-                w(0, 1),
-                "lane {lane}: switch off, first sample 0 whatever the lane"
             );
         }
     }
