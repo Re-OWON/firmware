@@ -16,7 +16,7 @@
 use scpi::{Full, Output, Reply, Run, ScpiSession, Transport};
 use usb_device::class_prelude::*;
 use usb_device::control::{Recipient, Request, RequestType};
-use usbtmc::{MessageRun, MessageStart, OutResult, PACKET, Sink, Target, Tmc};
+use usbtmc::{CONTROL_REPLY_MAX, MessageRun, MessageStart, OutResult, PACKET, Sink, Target, Tmc};
 
 use crate::instrument::Instrument;
 
@@ -51,7 +51,7 @@ struct ResponseOut<'s, 'a>(&'s mut Sink<'a>);
 
 impl Output for ResponseOut<'_, '_> {
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Full> {
-        self.0.write(bytes).map_err(|()| Full)
+        self.0.write(bytes).map_err(|usbtmc::Full| Full)
     }
 
     fn room(&self) -> usize {
@@ -122,9 +122,12 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         if start == MessageStart::DroppedUnread {
             scpi.push_error(scpi::Error::QUERY_INTERRUPTED);
         }
-        if let Some(n) = self.state.in_packet(&mut packet) {
-            if self.bulk_in.write(&packet[..n]).is_ok() {
-                self.state.in_sent();
+        // the endpoint is asked first: a packet is built only when it can be loaded
+        if self.state.in_due() && !crate::usb::USBD.in_packet_waiting(self.bulk_in.address()) {
+            if let Some(n) = self.state.in_packet(&mut packet) {
+                if self.bulk_in.write(&packet[..n]).is_ok() {
+                    self.state.in_sent();
+                }
             }
         }
         if self.state.take_unterminated() {
@@ -132,7 +135,7 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         }
         // a READ_STATUS_BYTE of this pass's poll gets the status after this pass's message (A) and
         // leaves in the same pass
-        self.state.answer_status_byte(scpi.status_byte(false), scpi.status_byte(true));
+        self.state.answer_status_byte(|message_available| scpi.status_byte(message_available));
         if let Some(notification) = self.state.interrupt_packet() {
             if self.interrupt_in.write(&notification).is_ok() {
                 self.state.interrupt_sent();
@@ -211,7 +214,7 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
             return;
         }
         let Some(target) = self.target(&req) else { return };
-        let mut buf = [0u8; 24];
+        let mut buf = [0u8; CONTROL_REPLY_MAX];
         // a Bulk-IN packet waiting in the FIFO now (the endpoint register, not an IN-complete flag: usb-device
         // handles this SETUP before the IN-complete of the same poll, B)
         let in_fifo_loaded = crate::usb::USBD.in_packet_waiting(self.bulk_in.address());
