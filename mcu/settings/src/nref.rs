@@ -9,8 +9,8 @@ use scope_core::refwave::{self, Info, SLOTS, Stale};
 
 use crate::{Error, fixed_file};
 
-pub const PATH: &str = "SYSTEM/NREF.BIN";
 const NAME: &str = "NREF.BIN";
+pub const PATH: &str = "SYSTEM/NREF.BIN";
 const _: () = assert!(refwave::CLUSTER == SECTOR);
 
 /// The open NREF.BIN.
@@ -46,8 +46,10 @@ impl RefStore {
         Ok(())
     }
 
-    /// Write `record` (an encoded refwave record, refwave::encode) as slot `slot` (0 = R1): one in-place cluster
-    /// rewrite; a host change -> find the file again once and retry.
+    /// Write `record` (an encoded refwave record, refwave::encode) as slot `slot` (0 = R1); a slot
+    /// at or past SLOTS is `Error::Invalid` (`load_slot` answers Ok(Err(Stale::Empty)): nothing
+    /// there to read): one in-place cluster rewrite; a host change -> find the file again once and
+    /// retry.
     pub fn save_slot<D: Disk>(
         &mut self,
         disk: &mut D,

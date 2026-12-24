@@ -1,9 +1,9 @@
 //! Minimal FAT12 file layer for the SPI0 user drive `1:` (the 8 MB serial flash the scope exports
 //! as a USB disk); `no_std`, no allocation. Main types: `Volume` (mount, lookup, read, create,
 //! replace, remove, in-place cluster rewrite), `Disk` (the sector read/write trait; the fw
-//! implements it on the SPI0 flash in fw/src/settings_io.rs), `Entry`. Users: crate `settings` and
-//! the fw screenshot / CSV export (the `files` crate). Host tests (cwd `mcu/`): `cargo test -p fat
-//! --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from dosfstools and `mcopy`
+//! implements it on the SPI0 flash as `Drive` in fw/src/drive.rs), `Entry`. Users: crate `settings`
+//! and the fw screenshot / CSV export (the `files` crate). Host tests (cwd `mcu/`): `cargo test -p
+//! fat --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from dosfstools and `mcopy`
 //! from mtools). Geometry, scope and power-loss notes: below the attributes.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -67,6 +67,10 @@ pub type Sector = [u8; SECTOR];
 
 const ENTRY: usize = 32;
 const ATTR_DIR: u8 = 0x10;
+/// Attribute of a created file.
+const ATTR_ARCHIVE: u8 = 0x20;
+/// Directory, volume, system, hidden and read-only: the bits that make an entry not a plain file.
+const ATTR_NOT_PLAIN: u8 = 0x1F;
 const ATTR_VOLUME: u8 = 0x08;
 const ATTR_LFN: u8 = 0x0F;
 const FREE: u8 = 0xE5;
@@ -169,6 +173,10 @@ impl Entry {
     pub fn is_dir(&self) -> bool {
         self.attr & ATTR_DIR != 0
     }
+    /// A file the app may rewrite or remove: none of the `ATTR_NOT_PLAIN` bits.
+    pub fn is_plain(&self) -> bool {
+        self.attr & ATTR_NOT_PLAIN == 0
+    }
     fn parse(at: u32, e: &[u8]) -> Entry {
         let mut name = [0; 11];
         name.copy_from_slice(&e[..11]);
@@ -249,7 +257,6 @@ fn is_boot_sector(first: u8) -> bool {
 
 impl Volume {
     /// Find the volume: MBR partition 0, else a boot sector at address 0.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn mount<D: Disk>(disk: &mut D) -> Result<Volume, Error<D::Error>> {
         let mut s0 = [0u8; 512];
         disk.read(0, &mut s0)?;
@@ -344,7 +351,6 @@ impl Volume {
         c >= 2 && u32::from(c) < self.clusters + 2
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fat_next<D: Disk>(&self, disk: &mut D, c: u16) -> Result<u16, Error<D::Error>> {
         let mut b = [0u8; 2];
         disk.read(self.fat + u32::from(c) * 3 / 2, &mut b)?;
@@ -396,7 +402,6 @@ impl Volume {
     }
 
     /// Look `name` (11-byte 8.3 form) up in `dir`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn find_in<D: Disk>(
         &self,
         disk: &mut D,
@@ -424,7 +429,6 @@ impl Volume {
 
     /// Resolve a '/'-separated 8.3 path from the root. None = the root itself ("") or a missing component (a missing
     /// file is not an error: the caller creates it or reports it).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn lookup<D: Disk>(
         &self,
         disk: &mut D,
@@ -448,7 +452,6 @@ impl Volume {
     }
 
     /// The directory at `path` ("" or "/" = root).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn dir<D: Disk>(&self, disk: &mut D, path: &str) -> Result<Dir, Error<D::Error>> {
         match self.lookup(disk, path)? {
             None if path.split('/').all(str::is_empty) => Ok(Dir::Root),
@@ -460,7 +463,6 @@ impl Volume {
 
     /// Drive address of byte `offset` of the chain starting at `first` (walks the FAT from `cur` when it is the same
     /// chain at or before the target, else from `first`; Changed on a short/broken chain).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn chain_addr<D: Disk>(
         &self,
         disk: &mut D,
@@ -500,7 +502,6 @@ impl Volume {
 
     /// `read` that continues from `cur` (the chain position the last call left) instead of the first cluster: a
     /// sequential read costs one FAT step per cluster, not per sector.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn read_from<D: Disk>(
         &self,
         disk: &mut D,

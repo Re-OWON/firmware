@@ -4,7 +4,7 @@
 use crate::blocks::{self, get_cal, get_cal_on, get_gz, get_hg, get_ph};
 use crate::{
     COPIES, CalOn, CapPhase, Error, MAGIC, NAME, PATH, Saved, SlotOp, State, VERSION, check,
-    decode_into, decode_slot, encode, fixed_file, record_len, stored_m,
+    decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
 };
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::crc::crc32;
@@ -43,7 +43,7 @@ pub(crate) fn newer(a: u32, b: u32) -> bool {
 }
 
 /// The open settings file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Store {
     vol: Volume,
     entry: Entry,
@@ -60,10 +60,11 @@ pub struct Store {
 }
 
 /// CRC of the content of an encoded copy: slot bitmap + states (magic, version and M are fixed; seq
-/// excluded), mixed with every block (a change of a block alone is written too), each without its
-/// own CRC: a CRC-32 over data and its CRC is a constant, every sound block would look the same.
+/// excluded), then every block (a change of a block alone is written too) as magic and payload,
+/// without its own CRC: a CRC-32 over data and its CRC is a constant, every sound block would look
+/// the same.
 pub(crate) fn content_crc(copy: &Sector, n: usize) -> u32 {
-    blocks::BLOCKS.iter().fold(crc32(0, &copy[12..n]), |h, b| h.rotate_left(3) ^ b.crc(copy))
+    blocks::BLOCKS.iter().fold(crc32(0, &copy[12..n]), |h, b| crc32(h, &copy[b.at..b.crc_at()]))
 }
 
 /// What `Store::open` found in the two copies of the file.
@@ -153,7 +154,7 @@ impl Store {
             if let Some(seq) = check::<M>(buf) {
                 if !found || newer(seq, self.seq) {
                     if let Some(o) = out.as_deref_mut() {
-                        decode_into(buf, self.master, &defaults, o);
+                        decode_valid(buf, self.master, &defaults, o);
                     }
                     self.seq = seq;
                     self.next = (i + 1) % COPIES;

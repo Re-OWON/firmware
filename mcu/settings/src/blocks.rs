@@ -28,7 +28,7 @@ impl Block {
     }
 
     /// Place of the CRC.
-    const fn crc_at(&self) -> usize {
+    pub(crate) const fn crc_at(&self) -> usize {
         self.at + 4 + self.payload
     }
 
