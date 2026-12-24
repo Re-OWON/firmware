@@ -716,7 +716,7 @@ mod tests {
         h.s.power.slot_a_window.erase(0, h.ms.wrapping_sub(app::flashwin::TIMEOUT_MS));
         assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
         assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
-        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END);
+        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END, || false);
         assert_eq!(second(&mut h).1, 1);
     }
 
