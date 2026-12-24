@@ -424,6 +424,51 @@ fn a_broken_cluster_chain_is_left_and_the_file_gets_its_own_cluster() {
     }
 }
 
+/// The made-up drive with the file linked to its own directory, which has the cluster 2, or with
+/// `two` the clusters 2 and 1000: the entry starts at `first` and names `size` bytes. With `first`
+/// 3, the file's own cluster leads to cluster 2.
+fn linked_to_directory(two: bool, first: u16, size: u32) -> MemDisk {
+    let links = [(3, if first == 3 { 2 } else { 0xFFF }), (2, 1000), (1000, 0xFFF)];
+    let mut d = with_fat(if two { &links } else { &links[..1] });
+    d.d[SYSTEM_CLUSTER.start + 998 * SECTOR..][..SECTOR].fill(0);
+    let at = Volume::mount(&mut d).unwrap().lookup(&mut d, PATH).unwrap().unwrap().at as usize;
+    d.d[at + 26..at + 28].copy_from_slice(&first.to_le_bytes());
+    d.d[at + 28..at + 32].copy_from_slice(&size.to_le_bytes());
+    d
+}
+
+/// The restore makes a whole file in a cluster of its own; of the directory only the file's entry
+/// changes.
+#[test]
+fn a_file_linked_to_its_directory_leaves_the_directory_as_it_is() {
+    let flash = area();
+    for case in 0..12 {
+        let (two, first) = (case % 2 == 1, if case / 2 % 2 == 0 { 2 } else { 3 });
+        let size = [TABLE_BYTES, 5000, 9000][case / 4];
+        let what = std::format!("two {two}, starts at {first}, {size} bytes");
+        let mut d = linked_to_directory(two, first, size);
+        let v = Volume::mount(&mut d).unwrap();
+        let at = v.lookup(&mut d, PATH).unwrap().unwrap().at as usize;
+        let (other, before) = (others(&mut d), d.d.clone());
+        assert_eq!(query(&mut d, &flash), State::Differs, "{what}");
+        assert_eq!(restore(&mut d, &flash), State::Equal, "{what}");
+        assert!(is_restored(&file(&mut d, PATH).unwrap(), &flash), "{what}");
+        assert_eq!(others(&mut d), other, "{what}");
+        for i in SYSTEM_CLUSTER.filter(|i| !(at..at + 32).contains(i)) {
+            assert_eq!(d.d[i], before[i], "{what}: directory byte {i:#x}");
+        }
+        for c in [2, 1000] {
+            let link = |d: &[u8]| [d[0x40000 + c * 3 / 2], d[0x40001 + c * 3 / 2] & 0xF];
+            assert_eq!(link(&d.d), link(&before), "{what}: link of the directory's cluster {c}");
+        }
+        let e = v.lookup(&mut d, PATH).unwrap().unwrap();
+        v.check_file(&mut d, PATH, &e).unwrap();
+        let writes = d.writes.len();
+        assert_eq!(restore(&mut d, &flash), State::Equal, "{what}");
+        assert_eq!(d.writes.len(), writes, "{what}: the chain is good now");
+    }
+}
+
 /// A restore that finds the file and the calibration unsound writes nothing: an erased or torn master is never copied.
 #[test]
 #[expect(
@@ -546,6 +591,8 @@ fn a_power_cut_at_every_operation_of_the_restore() {
         ("long name", with_other_files(long), 5),
         ("cluster marked free", with_fat(&[(3, 0)]), 5),
         ("shared chain", with_fat(&[(1000, 3), (3, 1001), (1001, 0xFFF)]), 5),
+        ("starts at its directory", linked_to_directory(false, 2, TABLE_BYTES), 5),
+        ("leads into its directory", linked_to_directory(true, 3, TABLE_BYTES), 5),
     ];
     for (name, d, least) in cases {
         cut_everywhere(name, d.d, &flash, least);
