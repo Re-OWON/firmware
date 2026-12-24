@@ -9,8 +9,10 @@
 //! - trigger: source = the on channel with edges, then the tallest in divisions, rising, Auto, level = that channel's mean,
 //!   trigger time at screen centre, DC level mode;
 //! - timebase from the trigger source's period: the fastest timebase that shows >= MIN_PERIODS periods on the screen;
-//!   no period (no edges, flat or not: a slow signal looks flat in a short record) -> timebase x10 slower up to
-//!   TB_NO_EDGE_MAX, then the default; done when a pass changes nothing or after MAX_PASSES.
+//!   a period only the FPGA counter knows (`ChMeas::hidden`) sets the timebase before the range is judged;
+//!   no period (no edges, flat or not: a slow signal looks flat in a short record) -> one look at TB_FAST when the first
+//!   record is flat and slow, then timebase x10 slower up to TB_NO_EDGE_MAX, then the default; done when a pass changes
+//!   nothing or after MAX_PASSES.
 
 use crate::acq::{tb_ns, Slope, TIMEBASES};
 use crate::fe::{vdiv_uv, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN};
@@ -29,6 +31,11 @@ pub const CLIP_CODE: i8 = 117;
 pub const MIN_PERIODS: u64 = 2;
 /// No-edge search stops here (tb index; 100 ms/div).
 pub const TB_NO_EDGE_MAX: u8 = 22;
+/// The fastest look of the search (2 us/div): full sample rate, record 32 us or longer.
+pub const TB_FAST: u8 = 8;
+/// From this timebase on (20 us/div) the record can be sampled at 25 MSa/s or less: a tone at a multiple of the rate
+/// looks flat.
+pub const TB_UNDERSAMPLED: u8 = 10;
 /// Upper bound of passes (each pass = one restart + settle in the app).
 pub const MAX_PASSES: u8 = 12;
 /// Timebase when no period is found (1 ms/div).
@@ -64,8 +71,11 @@ impl LevelSample {
 pub struct ChMeas {
     /// The levels, the mean relative to the GND marker in milli-codes (measure::Update::mean_gnd_milli_code).
     pub level: LevelSample,
-    /// Period (measure::period_ps at the pass's sample rate), None = no edges.
+    /// Period (measure::period_ps at the pass's sample rate, or the FPGA counter's when `hidden`), None = no edges.
     pub period_ps: Option<u64>,
+    /// The record does not show the period: too short, or sampled too slowly (flat, or an alias of a longer period). Its
+    /// levels say nothing about the signal.
+    pub hidden: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,11 +89,13 @@ pub enum Step {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Autoset {
     pass: u8,
+    /// Timebase of the first pass while the second one looks at TB_FAST; 0 = no such look.
+    resume_tb: u8,
 }
 
 impl Autoset {
     pub fn new() -> Autoset {
-        Autoset { pass: 0 }
+        Autoset::default()
     }
 
     /// The Setup the first pass measures with: the user's channels and ranges, Auto sweep (records without a trigger).
@@ -112,6 +124,9 @@ impl Autoset {
                 again = true;
                 continue;
             }
+            if cm.hidden && cm.period_ps.map(fit_tb) != Some(s.tb) {
+                continue; // judged at a timebase that shows the signal
+            }
             let vdiv = old_vdiv(c);
             // The range also keeps the offset on screen (else small AC on a large DC oscillates).
             let mean_uv = (cm.level.mean_milli_code as i64).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
@@ -127,7 +142,7 @@ impl Autoset {
         // Trigger source: a channel with edges (a period) first, then the taller signal in divisions at the new ranges;
         // a tie keeps CH1.
         let rank = |c: usize| {
-            m[c].filter(|cm| s.ch[c].on && !cm.level.flat()).map(|cm| {
+            m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
                 (cm.period_ps.is_some(), cm.level.p2p as u64 * old_vdiv(c) / vdiv_uv(n.ch[c].range) as u64)
             })
         };
@@ -159,9 +174,13 @@ impl Autoset {
                 // `moves` = the timebase is fitted or still searching: a changed one measures again
                 let (tb, moves) = match cm.period_ps {
                     Some(p) => (fit_tb(p), true),
+                    None if self.pass == 1 && cm.level.flat() && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&s.tb) => {
+                        self.resume_tb = s.tb;
+                        (TB_FAST, true)
+                    }
                     // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
                     // square at 10 us/div shows one level), so flat and edge-less records both search slower.
-                    None if s.tb + 3 <= TB_NO_EDGE_MAX => (s.tb + 3, true),
+                    None if s.tb + 3 <= TB_NO_EDGE_MAX => (s.tb.max(core::mem::take(&mut self.resume_tb)) + 3, true),
                     None => (TB_DEFAULT, false),
                 };
                 again = moves && tb != s.tb;
@@ -227,14 +246,23 @@ pub fn fresh_ms(s: &Setup) -> u32 {
     settle_ms(s).saturating_add(AUTO_TIMEOUT_MS as u32)
 }
 
-/// The autoset input of one channel from its latest measure results at Setup `s`.
+/// The autoset input of one channel from its latest measure results at Setup `s`. The FPGA counter sees every full-rate
+/// sample whatever the timebase, and sampling too slowly only ever makes a period longer: a record without a period, or
+/// with one over twice the counter's, hides the signal.
 pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
     let l = &u.levels;
+    let record = u.period_ps(s.acq().rate_milli_sps());
+    let counter = crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
+    let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c));
     ChMeas {
         level: LevelSample { mean_milli_code: u.mean_gnd_milli_code(s, ch), p2p: l.pkpk(), top: l.top, base: l.base },
-        period_ps: u.period_ps(s.acq().rate_milli_sps()),
+        period_ps: if hidden { counter } else { record },
+        hidden,
     }
 }
+
+/// Period in ps = this / frequency in mHz.
+const PS_PER_KILOSECOND: u64 = 1_000_000_000_000_000;
 
 /// Fastest timebase whose 12 divisions hold at least MIN_PERIODS periods of `period_ps`.
 pub fn fit_tb(period_ps: u64) -> u8 {
@@ -243,12 +271,13 @@ pub fn fit_tb(period_ps: u64) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
     use crate::fe::VDIV_UV;
 
     fn sine(p2p: u8, mean_mc: i32, period_ps: Option<u64>) -> ChMeas {
         let half = (p2p / 2) as i8;
-        ChMeas { level: LevelSample { p2p, top: half, base: -half, mean_milli_code: mean_mc }, period_ps }
+        ChMeas { level: LevelSample { p2p, top: half, base: -half, mean_milli_code: mean_mc }, period_ps, hidden: false }
     }
 
     /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure levels saturate at the
@@ -267,6 +296,7 @@ mod tests {
                 mean_milli_code: ((mean_raw - pos) * 1000) as i32,
             },
             period_ps: (top - base >= FLAT_CODES as i64).then_some(period_ps),
+            hidden: false,
         }
     }
 
@@ -378,7 +408,7 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[0].range = 6; // 50 mV/div
-        let clip = ChMeas { level: LevelSample { p2p: 250, top: 127, base: -128, mean_milli_code: 0 }, period_ps: None };
+        let clip = ChMeas { level: LevelSample { p2p: 250, top: 127, base: -128, mean_milli_code: 0 }, period_ps: None, hidden: false };
         let Step::Again(n) = a.step(&s, [Some(clip), None]) else { panic!() };
         assert_eq!(n.ch[0].range, 8, "x4 up");
         // At 200 mV/div (8 mV/code): 40 codes p2p = 320 mV with a +20-code mean (+160 mV).
@@ -454,6 +484,75 @@ mod tests {
         assert_eq!((n.trig_source, n.tb), (0, 12));
         let (Step::Again(n) | Step::Done(n)) = Autoset::new().step(&Setup { trig_source: 1, ..Setup::default() }, [Some(sine(0, 0, None)); 2]);
         assert_eq!(n.trig_source, 1, "both on and flat: the user's source stays");
+    }
+
+    /// The measure of a sine of `f_hz` and `vpp_uv` around GND on channel `ch` at Setup `s`: the record sampled at the
+    /// rate of `s`, and the FPGA counter (docs/37-stats.md: full-rate edges in a 2^23-clock window, none below 16 codes).
+    fn sine_meas(s: &Setup, ch: usize, f_hz: f64, vpp_uv: f64) -> ChMeas {
+        use crate::meas_stream::{Levels, Levels2, Timing};
+        let amp = vpp_uv / 2.0 * PX_PER_DIV as f64 / VDIV_UV[s.ch[ch].range as usize] as f64;
+        let step = f_hz * 1000.0 / s.acq().rate_milli_sps() as f64;
+        let code = |n: u32| (amp * (core::f64::consts::TAU * (step * n as f64 + 0.05)).sin() + s.ch[ch].pos as f64).round().clamp(-120.0, 119.0);
+        let pops: std::vec::Vec<u16> = (0..s.depth.samples()).map(|n| code(n) as i16 as u16).collect();
+        let mut l = Levels::default();
+        l.add(&pops);
+        let l = l.finish().unwrap();
+        let t = Levels2::of(&l).map(|lv| {
+            let mut t = Timing::new(lv);
+            t.add(&pops);
+            t.finish()
+        });
+        let events = if 2.0 * amp >= 16.0 { ((1u32 << 23) as f64 / 125e6 * f_hz).max(1.0) as u32 } else { 0 };
+        let stats = crate::measure::StatsRaw { events, ticks: (events as f64 * 125e6 / f_hz) as u32 };
+        ch_meas(&crate::measure::Update::of(Some(l), t, None, stats).unwrap(), s, ch)
+    }
+
+    /// AUTO on sines (Hz, uVpp per channel; 0 Hz = channel off) from timebase `tb`: the final Setup and the passes.
+    fn auto_on(tb: u8, sig: [(f64, f64); 2]) -> (Setup, u8) {
+        let mut user = Setup { tb, ..Setup::default() };
+        for c in 0..2 {
+            user.ch[c].on = sig[c].0 > 0.0;
+        }
+        let mut a = Autoset::new();
+        let mut s = Autoset::begin(&user);
+        loop {
+            let m = [0, 1].map(|c| s.ch[c].on.then(|| sine_meas(&s, c, sig[c].0, sig[c].1)));
+            match a.step(&s, m) {
+                Step::Again(n) => s = n,
+                Step::Done(n) => return (n, a.pass),
+            }
+        }
+    }
+
+    /// A tone at a multiple of the sample rate is a flat record or a slow alias at the user's timebase; AUTO still ends
+    /// on its own period and height. 500 us/div samples at 500 kSa/s.
+    #[test]
+    fn a_tone_above_the_sample_rate_is_found() {
+        for (f, vpp) in [(1e6, 2e6), (1e7, 2e6), (1.000_1e6, 2e6), (1e6, 4e5), (1e7, 4e5), (1.000_1e6, 4e5), (3e7, 6e6)] {
+            for tb in [TB_DEFAULT, 15, 12, 5] {
+                let (n, passes) = auto_on(tb, [(f, vpp), (0.0, 0.0)]);
+                let at = std::format!("{f} Hz {vpp} uV from tb {tb}: tb {} range {} passes {passes}", n.tb, n.ch[0].range);
+                assert_eq!((n.tb, n.ch[0].range), (fit_tb((1e12 / f) as u64), fit_range(vpp as u64, 0)), "{at}");
+                let p = sine_meas(&n, 0, f, vpp).period_ps.expect("a period") as f64;
+                assert!((p * f / 1e12 - 1.0).abs() < 0.01 && passes <= 5, "{at}: period {p} ps");
+            }
+        }
+    }
+
+    /// A slow sine from a fast timebase, and two channels whose signals need different timebases.
+    #[test]
+    fn slow_and_mixed_sines_converge() {
+        for f in [5.0, 200.0, 1e3, 2e4] {
+            for tb in [15, 9, 2] {
+                let (n, passes) = auto_on(tb, [(f, 2e6), (0.0, 0.0)]);
+                assert_eq!((n.tb, n.ch[0].range), (fit_tb((1e12 / f) as u64), fit_range(2_000_000, 0)), "{f} Hz from tb {tb}, {passes} passes");
+                assert!(passes <= 6, "{f} Hz from tb {tb}: {passes} passes");
+            }
+        }
+        for tb in [15, 9] {
+            let (n, passes) = auto_on(tb, [(1e6, 2e6), (100.0, 2e6)]);
+            assert!(passes < MAX_PASSES && [1e6, 100.0].map(|f| fit_tb((1e12 / f) as u64)).contains(&n.tb), "tb {} {passes} passes", n.tb);
+        }
     }
 
     #[test]
