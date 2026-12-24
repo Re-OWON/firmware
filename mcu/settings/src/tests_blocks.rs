@@ -3,6 +3,7 @@
 //! on purpose: a copy on a user's drive has them, whatever the code calls them.
 use super::blocks::PHASE_PERIOD;
 use super::*;
+use fat::SECTOR;
 use fat::test_support::MemDisk;
 use std::string::String;
 

@@ -146,7 +146,7 @@ fn files_body(
         ms,
         &mut store.drive(&mut kick, &mut usb.disk),
         acq.app.acq_setup().as_ref(),
-        acq.acquire.engine.record(),
+        &acq.acquire.engine.record(),
     ) {
         crate::console_cmd::push_save_line(usb.cdc_tx, &o);
         file_result_note(ui, ms, o.note, o.name);
