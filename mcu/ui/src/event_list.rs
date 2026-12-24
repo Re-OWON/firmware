@@ -9,7 +9,7 @@
 //! for another page (decode_job::DecodeJob::page is None) the rows read "Decoding...", or "Timebase too slow" when the job
 //! refused the rate (`Idle::Rate`: under 3 samples per bit).
 //!
-//! Columns: "#" the entry number from 1, Time from the trigger (cursor::eng, ps base), Type (`Kind::name`),
+//! Columns: "#" the entry number from 1, Time from the trigger (text::eng, ps base), Type (`Kind::name`),
 //! Data (decode_menu::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
@@ -19,9 +19,6 @@ use fpgamap::decode_job::Page;
 use fpgamap::decode_list::{Fault, MAX_ENTRIES};
 use fpgamap::decode_menu::{self, DecodeOptions};
 use fpgamap::decode_table::{self, Cursor};
-
-// SCPI `:DECode:DATA?` takes the row through this path.
-pub use fpgamap::decode_table::csv_entry;
 
 /// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
 pub const ROWS: usize = 8;
@@ -141,6 +138,9 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
         let n = top + r;
         let Some(e) = (Cursor { sel: n }).entry(p.first, p.entries) else { break };
         let y = ROW0_TOP + i32::from(r) * CELL_H;
+        if !f.rows_hit(y, y + CELL_H - 1) {
+            continue;
+        }
         let selected = n == v.cursor.sel;
         let faulty = e.fault != Fault::None;
         if selected {
@@ -160,7 +160,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
         text(f, t.as_str(), X_NUM, y + BASE, ink);
         let mut t = Text24::new();
         let ps = decode_table::time_ps(p.offset + e.start, v.trig_sample, v.rate_milli_sps);
-        let _ = crate::cursor::eng(&mut t, ps, -12, "s");
+        let _ = crate::text::eng(&mut t, ps, -12, "s");
         text(f, t.as_str(), X_TIME, y + BASE, ink);
         text(f, e.kind.name(), X_TYPE, y + BASE, ink);
         let mut t = Text24::new();
