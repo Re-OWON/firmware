@@ -133,12 +133,6 @@ pub(crate) fn boot_notes(
     cal_boot_note(ui, acq, ms);
 }
 
-/// Console SCAL line `note=`: "Running" while the item box holds it, else the end tag of the note line ("-" = none).
-pub(crate) fn selfcal_tag(ui: &UiState) -> &'static str {
-    let tag = ui.note.tag();
-    ui.menu.note(ui::menu::Act::SelfCal).unwrap_or(if tag.is_empty() { "-" } else { tag })
-}
-
 /// The run's end on the note line in plain words (until the next key); the item box keeps only its state, so the
 /// "Running" note goes. The short tag stays readable on the console SCAL line (`Note::tag`).
 pub(crate) fn selfcal_note(ui: &mut UiState, tag: &'static str) {
