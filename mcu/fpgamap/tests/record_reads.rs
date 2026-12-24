@@ -23,7 +23,7 @@ fn header(ch: u8) -> Csv<'static> {
           uv_per_code: 40_000, interval_ps: 1_000_000, samples: &[] }
 }
 
-/// The export run like the fw: take, READY, size, READY, clusters, end. Returns the data rows and the bus.
+/// The export run like the fw: take, READY, clusters, end. Returns the data rows and the bus.
 fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) {
     let mut b = RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
     let readout = ReadOut::new();
@@ -31,14 +31,8 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
     let csv = header(ch as u8);
     let mut x = RecordExport::new(acq, false, ch);
     assert!(x.take(&mut b, false, &mut claim));
-    let ready = |x: &mut RecordExport, b: &mut RegFile<Take>| (0..4).any(|_| x.ready(b, &csv));
-    assert!(ready(&mut x, &mut b));
-    let bytes = loop {
-        if let Some(n) = x.count(&mut b, &csv) {
-            break n;
-        }
-    };
-    assert!(ready(&mut x, &mut b));
+    assert!((0..4).any(|_| x.ready(&mut b, &csv)));
+    let max_len = x.max_len(&csv);
     let mut text = Vec::new();
     loop {
         let mut cluster = [0u8; 4096];
@@ -48,7 +42,8 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
             break;
         }
     }
-    assert_eq!(text.len() as u32, bytes, "the size of read 1 = the text of read 2");
+    assert_eq!(x.written(), Some(text.len() as u32));
+    assert!(text.len() as u32 <= max_len, "the file is opened with {max_len} bytes");
     x.end(&mut b);
     assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_RELEASE)), (1, 1));
     let text = String::from_utf8(text).unwrap();

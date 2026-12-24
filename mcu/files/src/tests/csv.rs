@@ -174,10 +174,10 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
     assert!(want.len() > 8 * SECTOR as usize, "{depth:?}: a many-cluster file ({} bytes)", want.len());
     assert_eq!(got.len(), want.len(), "{depth:?}: file length = the text of every record sample");
     assert!(got == want, "{depth:?}: the clusters joined are the whole record's csv text");
-    assert_eq!(bus.pops, 2 * words as u32, "{depth:?}: one pop to size the file and one to write it, per sample");
+    assert_eq!(bus.pops, words as u32, "{depth:?}: one pop per sample");
     let w = |reg| bus.writes_to(reg);
     use fpgamap::regs::addr::{CMD_RELEASE, CMD_REWINDOW, CMD_TAKE};
-    assert_eq!((w(CMD_TAKE), w(CMD_REWINDOW), w(CMD_RELEASE)), (1, 1, 1), "{depth:?}: one take, one re-window, one release");
+    assert_eq!((w(CMD_TAKE), w(CMD_REWINDOW), w(CMD_RELEASE)), (1, 0, 1), "{depth:?}: one take, no re-window, one release");
     assert_eq!(io.percent(), None);
     fsck_clean(&name, &d);
 }

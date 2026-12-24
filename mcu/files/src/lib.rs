@@ -4,8 +4,9 @@
 //!
 //! - `Lend`: a `fat::Disk` that lends the MSC block (fw drive.rs `Drive`: flash + port + watchdog kick + MSC block);
 //! - `FileSave`: the one save skeleton: request (`begin`), the kind's own read-in steps (`Source` phase), then
-//!   open (replace the file, exact length) / free a replaced file's old chain / one cluster per pass / remove a partly
-//!   written file, each a lend refused at most `LEND_DEADLINE_MS`; every end = `Pass::End` -> `Outcome`;
+//!   open (replace the file, full length) / free a replaced file's old chain / one cluster per pass / cut the file to
+//!   its real length / remove a partly written file, each a lend refused at most `LEND_DEADLINE_MS`; every end =
+//!   `Pass::End` -> `Outcome`;
 //! - `csv::CsvIo`: Save -> File -> Wave csv on the skeleton;
 //! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place, the shot drives the clusters);
 //! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop, power-loss order);
@@ -151,8 +152,14 @@ impl Outcome {
 
 /// What a save writes once its data is in (the kind's read-in steps done).
 pub trait Source {
-    /// The file's exact length in bytes (asked once, when the file is opened: no data cluster before it).
+    /// The file's length in bytes, or an upper bound of it (asked once, when the file is opened: no data cluster
+    /// before it).
     fn len(&mut self) -> u32;
+    /// The file's real length once `fill` has given its last byte, for a source whose `len` is an upper bound: the
+    /// save then cuts the file there. None: not at the end yet, or `len` is exact.
+    fn written(&self) -> Option<u32> {
+        None
+    }
     /// Cluster `cluster` of the file into `out`; returns the bytes it wrote (FileSave zeroes the rest).
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize;
 }
@@ -167,6 +174,8 @@ enum Step {
     /// Old chain (first cluster) of the replaced file, freed in the next lend.
     Free { volume: Volume, entry: Entry, old: u16 },
     Write { volume: Volume, entry: Entry, cluster: u32 },
+    /// Every byte is written and the file is longer than its `len` bytes: cut in the next lend.
+    Close { volume: Volume, entry: Entry, len: u32 },
     /// The save ended early with its file partly written: the file (and a replaced file's old chain) removed in the
     /// next granted lend, retried every pass, then the outcome `note`.
     Remove { file: fat::Partial, note: &'static str },
@@ -238,10 +247,10 @@ impl FileSave {
         matches!(self.step, Step::Source)
     }
 
-    /// A save in flight that still holds its source (not idle, not removing a partial file): the kind's record and
-    /// save deadline checks apply.
+    /// A save in flight that still needs its source (not idle, not cutting a file that has all its bytes, not removing a
+    /// partial one): the kind's record and save deadline checks apply.
     pub fn holds(&self) -> bool {
-        !matches!(self.step, Step::Idle | Step::Remove { .. })
+        !matches!(self.step, Step::Idle | Step::Close { .. } | Step::Remove { .. })
     }
 
     /// The cluster the next write step asks `Source::fill` for (0 before the file is written): a kind whose clusters
@@ -261,6 +270,7 @@ impl FileSave {
             Step::Idle | Step::Remove { .. } => None,
             Step::Write { entry, cluster, .. } => Some(fpgamap::glass::display::percent_of(cluster * SECTOR, entry.size)),
             Step::Source | Step::Open | Step::Free { .. } => Some(0),
+            Step::Close { .. } => Some(100),
         }
     }
 
@@ -270,7 +280,7 @@ impl FileSave {
     pub fn abandon(&mut self, note: &'static str) -> bool {
         let file = match self.step {
             Step::Free { volume, entry, old } => fat::Partial { volume, entry, old },
-            Step::Write { volume, entry, .. } => fat::Partial { volume, entry, old: 0 },
+            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => fat::Partial { volume, entry, old: 0 },
             _ => return false,
         };
         self.deadline.granted();
@@ -283,7 +293,7 @@ impl FileSave {
         Outcome::new(note, self.name, self.started_ms, ms, tail)
     }
 
-    /// One file step a pass (Open / Free / Write / Remove; Idle and Source: Pending).
+    /// One file step a pass (Open / Free / Write / Close / Remove; Idle and Source: Pending).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
@@ -308,7 +318,7 @@ impl FileSave {
                 if !drive.present() {
                     return self.ended("No drive", 0);
                 }
-                // The exact file length before any data cluster is written
+                // The full file length before any data cluster is written
                 let len = src.len();
                 let r = drive.lend(|d, sector| -> Result<(Volume, Entry, u16), &'static str> {
                     let volume = Volume::mount(d).map_err(|_| "No drive")?;
@@ -366,6 +376,10 @@ impl FileSave {
                 });
                 let note = match self.deadline.settle(r, ms) {
                     Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
+                    Ok(Ok(())) if let Some(len) = src.written().filter(|&len| len < entry.size) => {
+                        self.step = Step::Close { volume, entry, len };
+                        return Pass::Pending;
+                    }
                     Ok(Ok(())) if cluster + 1 < entry.size.div_ceil(SECTOR) => {
                         self.step = Step::Write { volume, entry, cluster: cluster + 1 };
                         return Pass::Pending;
@@ -376,6 +390,24 @@ impl FileSave {
                 drive.medium_changed();
                 self.ended(note, entry.size)
             }
+            Step::Close { volume, entry, len } => {
+                let r = drive.lend(|d, sector: &mut Sector| {
+                    let r = volume.shrink_file(d, sector, name, &entry, len);
+                    if r.is_err() {
+                        // this save's own file only, with the size before or after the cut
+                        for size in [entry.size, len] {
+                            let _ = fat::Partial { volume, entry: Entry { size, ..entry }, old: 0 }.remove(d, sector, name);
+                        }
+                    }
+                    r
+                });
+                let r = match self.deadline.settle(r, ms) {
+                    Ok(r) => r,
+                    Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
+                };
+                drive.medium_changed();
+                self.ended(if r.is_ok() { "Saved" } else { "Error" }, len)
+            }
         }
     }
 
@@ -384,7 +416,7 @@ impl FileSave {
         Pass::End { note, len }
     }
 
-    /// A refused lend in Free / Write (MSC transfer): next pass, or `overdue` the partial file removed later.
+    /// A refused lend in Free / Write / Close (MSC transfer): next pass, or `overdue` the partial file removed later.
     fn refused(&mut self, overdue: bool) -> Pass {
         if !overdue {
             return Pass::Pending;
