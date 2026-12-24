@@ -53,7 +53,7 @@ fn loop_hold_edges_follow_the_screen() {
 
 #[test]
 fn loop_pause_adds_nothing_to_the_run_gaps() {
-    use crate::loophold::RunGaps;
+    use crate::shadow_loop::RunGaps;
     const LONG_MS: u32 = 60;
     // runs end every 50 ms, then a 20 s stay on the DMM screen (no runs), then runs every 50 ms again
     let ends_before = [1_000, 1_050, 1_100];

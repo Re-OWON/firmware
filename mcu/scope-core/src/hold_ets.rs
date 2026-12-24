@@ -433,6 +433,29 @@ mod tests {
         h
     }
 
+    /// The bin mean is an i16 in 1/64 code: a full-scale swing (-128 then 127, back and forth)
+    /// stays inside -8192..=8128 (the update `m + ((v - m + 2) >> 2)` takes a difference of at most
+    /// 16 386 of the i16's 32 767) and never reaches the empty marker `i16::MIN`. The test profile
+    /// checks overflow.
+    #[test]
+    fn full_scale_swing_keeps_the_bin_mean_in_range() {
+        let ratio = 10;
+        let mut h = on();
+        let n = 300 / usize::from(ratio) + 7 + 8;
+        for round in 0..40 {
+            let v = if round % 2 == 0 { -128 } else { 127 };
+            feed(&mut h, &vec![v; n], ratio, 23);
+            for &w in &h.lane0[..300] {
+                let m = bin_mean(w);
+                assert!(m == MEAN_EMPTY || (-8192..=8128).contains(&m), "round {round}: mean {m}");
+            }
+        }
+        assert!(
+            (0..h.ets_bins()).any(|b| h.ets_filled(0, b)),
+            "the bins hold a mean, not the empty marker"
+        );
+    }
+
     /// The residue histogram's share of an entry (closed form) = the residues counted one by one,
     /// every ratio.
     #[test]
