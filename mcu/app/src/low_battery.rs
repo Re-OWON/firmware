@@ -45,6 +45,23 @@ pub fn save_refusal(
     }
 }
 
+/// Internal reference voltage (nominal, mV).
+const VREFINT_MV: u32 = 1200;
+/// Battery divider ratio in per mille (estimate, not measured).
+const DIVIDER_PERMILLE: u32 = 1459;
+/// Highest 12-bit conversion result.
+const FULL_SCALE: u32 = 4095;
+/// Supply range of the MCU (GD32F303 operating conditions, mV). A reference conversion that gives a supply outside it is a failed
+/// conversion: the MCU would not run.
+const SUPPLY_MV: core::ops::RangeInclusive<u32> = 2600..=3600;
+
+/// Supply and battery voltage (mV) of one reading. None = the reference conversion failed, so there is no reading
+/// (a failed one must not count as an empty battery).
+pub fn millivolts(battery_raw: u32, vrefint_raw: u32) -> Option<(u32, u32)> {
+    let supply_mv = (VREFINT_MV * FULL_SCALE).checked_div(vrefint_raw)?;
+    SUPPLY_MV.contains(&supply_mv).then(|| (supply_mv, battery_raw * supply_mv / FULL_SCALE * DIVIDER_PERMILLE / 1000))
+}
+
 /// Cutoff on the corrected mean (mV).
 pub const CUTOFF_MV: u32 = 3200;
 /// Readings averaged per decision (8 x 2 s poll = 16 s).
@@ -183,6 +200,20 @@ mod tests {
             assert_eq!(l.push(None), Verdict::Ok); // gaps neither count nor clear
         }
         assert_eq!(l.push(reading(3000)), Verdict::PowerOff);
+    }
+
+    #[test]
+    fn failed_reference_conversion_is_no_reading() {
+        assert_eq!(millivolts(3150, 1462), Some((3361, 3771)));
+        for vrefint_raw in [0, 1, 255, 256, 1364, 1891, 4095] {
+            assert_eq!(millivolts(3150, vrefint_raw), None, "raw {vrefint_raw}");
+        }
+        // one failed conversion between good ones at 3.7 V does not switch the unit off
+        let mut l = LowBattery::new();
+        for i in 0..3 * WINDOW {
+            let vrefint_raw = if i == WINDOW + 3 { 0 } else { 1462 };
+            assert_eq!(l.push(millivolts(3091, vrefint_raw).map(|(_, mv)| mv)), Verdict::Ok, "poll {i}");
+        }
     }
 
     #[test]

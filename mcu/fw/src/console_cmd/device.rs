@@ -120,6 +120,7 @@ pub(super) fn console_device(
             Err(e) => Err(match e {
                 crate::adc::AdcError::Calibration => "Calibration",
                 crate::adc::AdcError::Conversion => "Conversion",
+                crate::adc::AdcError::Reference => "Reference",
             }),
         }),
         #[cfg(not(feature = "debug-deep"))]

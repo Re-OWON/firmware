@@ -1,7 +1,7 @@
 //! Battery monitor ADC:
 //!   ADC0 channel 15 = PC5 = battery divider (the stock monitor's inserted conversion, 0x080401D8, average of 200),
 //!   ADC0 channel 17 = VREFINT (1.20 V nominal) -> VDDA_mV = 1200 * 4095 / raw17,
-//!   battery_mV = raw15 * VDDA_mV / 4095 * k, k = 1.459 (permille 1459: INFERRED, calibration against the cell;
+//!   battery_mV = raw15 * VDDA_mV / 4095 * k, k = 1.459 (app::low_battery, INFERRED: calibration against the cell;
 //!   one meter reading refines it: k_new = k * meter_mV / battery_mV).
 //!   PB0 = external power sense, input with pull-up: 0 = USB/charger power present.
 //! Regular group, one channel per conversion, software trigger (ETERC + ETSRC = SWRCST), longest sample time
@@ -12,14 +12,11 @@
 //! previous channel). Every wait is bounded: a stuck ADC returns an error.
 
 use crate::ports::{PortB, PortC};
+use app::low_battery::millivolts;
 use gd32f3::gd32f303 as pac;
 
 const CHANNEL_BATTERY: u8 = 15;
 const CHANNEL_VREFINT: u8 = 17;
-const VREFINT_MV: u32 = 1200;
-/// Divider ratio x1000 (INFERRED, see module doc).
-pub const BATTERY_K_PERMILLE: u32 = 1459;
-const FULL_SCALE: u32 = 4095;
 /// SPT = 0b111: 239.5 ADC cycles (~32 us at 7.5 MHz).
 const SAMPLE_239_5: u8 = 0b111;
 /// ETSRC = 0b111: software trigger SWRCST for the regular group.
@@ -35,6 +32,8 @@ pub const AVERAGE: u32 = 16;
 pub enum AdcError {
     Calibration,
     Conversion,
+    /// The reference conversion gives no possible supply voltage.
+    Reference,
 }
 
 pub struct Reading {
@@ -103,8 +102,7 @@ impl BatteryAdc {
     pub fn read(&self, gpiob: &PortB) -> Result<Reading, AdcError> {
         let (vrefint_raw, vrefint_min, vrefint_max) = self.average(CHANNEL_VREFINT)?;
         let (battery_raw, _, _) = self.average(CHANNEL_BATTERY)?;
-        let vdda_mv = if vrefint_raw < 256 { 0 } else { VREFINT_MV * FULL_SCALE / vrefint_raw };
-        let battery_mv = battery_raw * vdda_mv / FULL_SCALE * BATTERY_K_PERMILLE / 1000;
+        let (vdda_mv, battery_mv) = millivolts(battery_raw, vrefint_raw).ok_or(AdcError::Reference)?;
         let external_power = gpiob.levels() & 1 == 0;
         Ok(Reading { battery_raw, vrefint_raw, vrefint_min, vrefint_max, vdda_mv, battery_mv, external_power })
     }
