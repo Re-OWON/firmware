@@ -9,6 +9,22 @@ fn cause(word: u32) -> std::string::String {
     s
 }
 
+/// A `GEN` shape as one number per word (SIN 0, SQU 1, RAMP 2, PULS 3, ARB0.. 4.., BITS0.. 20..,
+/// FILE1.. 32..), then symmetry, duty, rise and fall, the default where the shape has none.
+fn shape_row(s: fpgamap::gen::Shape) -> (u8, u16, u16, u32, u32) {
+    use fpgamap::gen::{Arb, Shape};
+    match s {
+        Shape::Sine => (0, 500, 500, 0, 0),
+        Shape::Square { duty } => (1, 500, duty, 0, 0),
+        Shape::Ramp { symmetry } => (2, symmetry, 500, 0, 0),
+        Shape::Pulse { duty, rise_ns, fall_ns } => (3, 500, duty, rise_ns, fall_ns),
+        Shape::Arb(a) => (4 + Arb::ALL.iter().position(|&b| b == a).unwrap() as u8, 500, 500, 0, 0),
+        Shape::Bits(p) => (20 + p, 500, 500, 0, 0),
+        Shape::File(n) => (31 + n, 500, 500, 0, 0),
+        Shape::Dc => panic!("no GEN word gives DC"),
+    }
+}
+
 #[test]
 fn reset_cause_names() {
     assert_eq!(cause(0), "-");
@@ -714,9 +730,13 @@ fn every_command_maps_to_its_action() {
             );
         }
         let g = |s: &[u8], c: &mut Console| match line(c, s, end) {
-            Action::Device(DeviceCmd::Gen(Some(g))) => {
-                Some((g.shape, (g.f_uhz / 1_000_000) as u32, g.mvpp, g.offset_mv, g.load_ohm))
-            }
+            Action::Device(DeviceCmd::Gen(Some(g))) => Some((
+                shape_row(g.shape).0,
+                (g.f_uhz / 1_000_000) as u32,
+                g.mvpp,
+                g.offset_mv,
+                g.load_ohm,
+            )),
             _ => None,
         };
         assert_eq!(g(b"GEN SIN 1000 1000 0 HZ", &mut c), Some((0, 1000, 1000, 0, 0)));
@@ -725,10 +745,9 @@ fn every_command_maps_to_its_action() {
         assert_eq!(g(b"GEN RAMP 5 100 7 10000", &mut c), Some((2, 5, 100, 7, 10_000)));
         assert_eq!(g(b"GEN ARB15 5 100", &mut c), Some((19, 5, 100, 0, 50)));
         assert_eq!((g(b"GEN ARB16 5 100", &mut c), g(b"GEN ARB 5 100", &mut c)), (None, None));
-        // The file slots FILE1..FILE8 (ARB<n> stays the built-in arb n): GEN_FILE_BASE + n - 1
+        // The file slots FILE1..FILE8 (ARB<n> stays the built-in arb n)
         assert_eq!(g(b"GEN FILE1 5 100", &mut c), Some((32, 5, 100, 0, 50)));
         assert_eq!(g(b"GEN FILE8 1000 3300 0 HZ", &mut c), Some((39, 1000, 3300, 0, 0)));
-        assert_eq!(crate::GEN_FILE_BASE, 32);
         for bad in [
             &b"GEN FILE0 5 100"[..],
             b"GEN FILE9 5 100",
@@ -753,12 +772,12 @@ fn every_command_maps_to_its_action() {
         // Fractional Hz (<= 6 decimals, micro-Hz) and the shape parameters (SYM / DUTY / RISE / FALL)
         let full = |s: &[u8], c: &mut Console| match line(c, s, end) {
             Action::Device(DeviceCmd::Gen(Some(g))) => Some((
-                g.shape,
+                shape_row(g.shape).0,
                 g.f_uhz,
-                g.symmetry,
-                g.duty,
-                g.rise_ns,
-                g.fall_ns,
+                shape_row(g.shape).1,
+                shape_row(g.shape).2,
+                shape_row(g.shape).3,
+                shape_row(g.shape).4,
                 g.offset_mv,
                 g.load_ohm,
             )),

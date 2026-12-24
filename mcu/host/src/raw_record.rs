@@ -1,10 +1,12 @@
 //! Raw console records (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`, `%GENMOD ..`, console reply/raw.rs) as the text the `--scope` / `GENMOD=` parsers read.
 //! The text parsers in main.rs stay the only readers of the values, so a record and its text fill the same structs (no second copy of the drawing).
-//! The word layouts are those of the console crate (reply/keys.rs `setup`, `setup2`, `setup3`;
-//! reply/device.rs `gen_mod`). The text form is the one the PC decoder `rawrec` of the unit tools
+//! `SETUP2` / `SETUP3` are read by the field tables that write them (console reply/keys.rs `Setup2`,
+//! `Setup3`); the other word layouts are those of reply/keys.rs `setup` and reply/device.rs `gen_mod`. The text form is the one the PC decoder `rawrec` of the unit tools
 //! writes (`_setup`, `_setup2`, `_setup3`, `_genmod`); this file's tests repeat its pinned CASES.
 //! Every malformed record (cut with `~`, too few or too many words, a word that is no hex number or out of its enum's range) is an `Err` with a message.
-use std::fmt::Write;
+use console::reply::fields::{Fields, of_record};
+use console::reply::keys::{Setup2, Setup3};
+use std::fmt::{Display, Write};
 
 /// The record `line` (`%<TAG> <words>`, a line end allowed) as text; `Err` = the message why it is
 /// no record of the unit.
@@ -84,6 +86,15 @@ impl<'a> Rd<'a> {
         self.i = to;
         Ok(t)
     }
+    /// The text fields, `has` and the words of a field table.
+    fn table<F: Fields<'a>>(&mut self) -> R<F> {
+        let texts: Vec<&str> = (0..F::TEXTS).map(|_| self.text()).collect::<R<_>>()?;
+        let has = self.u32()?;
+        let words: Vec<u32> = (0..F::WORDS).map(|_| self.u32()).collect::<R<_>>()?;
+        of_record(&texts, has, &words)
+            .ok_or("not the word count of the table")?
+            .map_err(|e| format!("{} {} out of range", e.field, e.value))
+    }
 }
 
 /// An enum word as its name (console reply::names: the declaration order of the variants).
@@ -99,18 +110,6 @@ const DEPTH: [&str; 6] = ["K4", "K8", "S8K", "S16K", "K32", "K64"]; // fpgamap a
 const SLOPE: [&str; 2] = ["Rising", "Falling"]; // fpgamap acq::Slope
 const ACQ_MODE: [&str; 3] = ["Sample", "Peak", "HiRes"]; // fpgamap start::AcqMode
 const COUPLING: [&str; 3] = ["Dc", "Ac", "Gnd"]; // fpgamap fe::Coupling
-const MISSING: [&str; 10] = [
-    "Empty",
-    "NoDrive",
-    "UsbBusy",
-    "ReadError",
-    "NoLayer",
-    "OtherFormat",
-    "Lost",
-    "DriveError",
-    "DriveFull",
-    "BadFile",
-]; // ui refs::Missing
 const MOD_WORD: [&str; 5] = ["OFF", "SWEEP", "AM", "FM", "BURST"]; // fpgamap gen_settings::ModMode
 /// The note and box note text limits (characters) of the text form (ui::note::MAX_CHARS, the box note 32).
 const NOTE_MAX: usize = 44;
@@ -161,86 +160,56 @@ fn setup(r: &mut Rd, o: &mut String) -> R<()> {
     Ok(())
 }
 
-/// `%SETUP2 <has> <fft: 5> <r1..r4: one word each> <miss slot why> <mask inv1 inv2 hold rfr> <ui: 6> <mres: 2> <pk: 3> <ln1: 2> <ln2: 2> <cf ch> <cf hz: 2 words>`
-/// (console reply/keys.rs `setup2`; `has` bit 0 fft, 1..4 r1..r4, 5 miss, 6 mres, 7 pk, 8 ln1, 9 ln2, 10 cf value).
+/// ` <key> <value>`, ` <key> -` for an absent value.
+fn opt(o: &mut String, key: &str, v: Option<impl Display>) {
+    let _ = match v {
+        Some(v) => write!(o, " {key} {v}"),
+        None => write!(o, " {key} -"),
+    };
+}
+
+/// The `%SETUP2` record (console reply/keys.rs `Setup2`) as its text.
 fn setup2(r: &mut Rd, o: &mut String) -> R<()> {
-    let has = r.u32()?;
-    let mut fft = [0; 5];
-    let mut refs = [0; 4];
-    let mut mid = [0; 11];
-    for w in fft.iter_mut() {
-        *w = r.u32()?;
+    let s: Setup2 = r.table()?;
+    let _ = match s.fft {
+        Some(f) => write!(
+            o,
+            "SETUP2 fft on {} {} {} {} {}",
+            f.source, f.window, f.size, f.zoom, f.start_bin
+        ),
+        None => write!(o, "SETUP2 fft off"),
+    };
+    for (key, slot) in ["r1", "r2", "r3", "r4"].iter().zip(s.refs) {
+        opt(o, key, slot.map(|i| format!("{} {} {} {}", i.source, i.range, i.tb, i.probe)));
     }
-    for w in refs.iter_mut() {
-        *w = r.u32()?;
-    }
-    let miss = (r.u32()?, r.u32()?);
-    for w in mid.iter_mut() {
-        *w = r.u32()?;
-    }
-    let mres = (r.u32()?, r.u32()?);
-    let pk = (r.u32()?, r.i32()?, r.u32()?);
-    let lanes = [(r.u32()?, r.i32()?), (r.u32()?, r.i32()?)];
-    let (cf_ch, hz) = (r.u32()?, r.u64()?);
-    let has_bit = |k: u32| has >> k & 1 != 0;
-    let _ = write!(o, "SETUP2 fft");
-    if has_bit(0) {
-        let _ = write!(o, " on {} {} {} {} {}", fft[0], fft[1], fft[2], fft[3], fft[4]);
-    } else {
-        o.push_str(" off");
-    }
-    for (k, w) in refs.iter().enumerate() {
-        let _ = write!(o, " r{}", k + 1);
-        if has_bit(1 + k as u32) {
-            let _ = write!(o, " {} {} {} {}", w & 0xff, w >> 8 & 0xff, w >> 16 & 0xff, w >> 24);
-        } else {
-            o.push_str(" -");
-        }
-    }
-    o.push_str(" miss");
-    if has_bit(5) {
-        let _ = write!(o, " {} {}", miss.0, name(&MISSING, miss.1, "miss reason")?);
-    } else {
-        o.push_str(" -");
-    }
+    opt(o, "miss", s.missing.map(|(slot, why)| format!("{slot} {why:?}")));
     let _ = write!(
         o,
-        " mask {} inv {} {} hold {} rfr {} ui {} {} {} {} {} {}",
-        mid[0], mid[1], mid[2], mid[3], mid[4], mid[5], mid[6], mid[7], mid[8], mid[9], mid[10]
+        " mask {} inv {} {} hold {} rfr {}",
+        u8::from(s.mask),
+        s.invert[0],
+        s.invert[1],
+        s.hold,
+        s.refresh
     );
-    o.push_str(" mres");
-    if has_bit(6) {
-        let _ = write!(o, " {} {}", mres.0, mres.1);
-    } else {
-        o.push_str(" -");
+    let h = s.held;
+    let [menu, list, seg, selfcal, note] = [h.menu, h.list, h.seg, h.selfcal, h.note].map(u8::from);
+    let _ = write!(o, " ui {menu} {list} {seg} {} {selfcal} {note}", h.overlay);
+    opt(o, "mres", s.mask_counts.map(|(failed, tested)| format!("{failed} {tested}")));
+    let peak = s.fft_peak.map(|((bin, code), shown)| format!("{bin} {code} {}", u8::from(shown)));
+    opt(o, "pk", peak);
+    for (key, lane) in ["ln1", "ln2"].iter().zip(s.fft_lanes) {
+        opt(o, key, lane.map(|(bin, code)| format!("{bin} {code}")));
     }
-    o.push_str(" pk");
-    if has_bit(7) {
-        let _ = write!(o, " {} {} {}", pk.0, pk.1, pk.2);
-    } else {
-        o.push_str(" -");
-    }
-    for (k, (bin, code)) in lanes.iter().enumerate() {
-        let _ = write!(o, " ln{}", k + 1);
-        if has_bit(8 + k as u32) {
-            let _ = write!(o, " {bin} {code}");
-        } else {
-            o.push_str(" -");
-        }
-    }
-    let _ = write!(o, " cf {cf_ch}");
-    if has_bit(10) {
-        let _ = write!(o, " {hz}");
-    } else {
-        o.push_str(" -");
-    }
+    let (channel, millihz) = s.counter;
+    opt(o, &format!("cf {channel}"), millihz);
     Ok(())
 }
 
 /// The quoted note of the text form (`"` .. `"`, `"` and `\` escaped, at most `mx` written
 /// characters, a control character as `?`).
-fn quoted(o: &mut String, text: &str, mx: usize) {
-    o.push('"');
+fn quoted(text: &str, mx: usize) -> String {
+    let mut o = String::from('"');
     let mut used = 0;
     for c in text.chars() {
         let esc = c == '"' || c == '\\';
@@ -254,78 +223,41 @@ fn quoted(o: &mut String, text: &str, mx: usize) {
         o.push(if (c as u32) < 0x20 || (0x7f..=0x9f).contains(&(c as u32)) { '?' } else { c });
     }
     o.push('"');
+    o
 }
 
-/// `%SETUP3 <serial> <fw> <note> <box note: text fields> <has> <mp: 6> <on: 2 words> <up> <sg: 5 + 2 words> <ab id> <rev> <build> <ab ms: 2 words>
-/// <im: 6> <tone slot act> <image kind>` (console reply/keys.rs `setup3`; `has` bit 0 ab, 1 rev/build, 2 im, 3 nt, 4 ar, 5 bx, 6 image kind).
+/// The `%SETUP3` record (console reply/keys.rs `Setup3`) as its text.
 fn setup3(r: &mut Rd, o: &mut String) -> R<()> {
-    let (serial, fw, note, boxed) = (r.text()?, r.text()?, r.text()?, r.text()?);
-    let has = r.u32()?;
-    let mut mp = [0; 6];
-    for w in mp.iter_mut() {
-        *w = r.u32()?;
-    }
-    let (on, up) = (r.u64()?, r.u32()?);
-    let mut sg = [0; 5];
-    for w in sg.iter_mut() {
-        *w = r.u32()?;
-    }
-    let sg6 = r.u64()?;
-    let (ab_id, rev, build, ab_ms) = (r.u32()?, r.u32()?, r.u32()?, r.u64()?);
-    let mut im = [0; 6];
-    for w in im.iter_mut() {
-        *w = r.u32()?;
-    }
-    let (tone, slot, act, kind) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
-    let has_bit = |k: u32| has >> k & 1 != 0;
+    let s: Setup3 = r.table()?;
+    let mp = s.path.map(|p| p.to_string()).join(" ");
+    let g = s.seg;
     let _ = write!(
         o,
-        "SETUP3 mp {} {} {} {} {} {} on {on} up {up} sg {} {} {} {} {} {sg6}",
-        mp[0], mp[1], mp[2], mp[3], mp[4], mp[5], sg[0], sg[1], sg[2], sg[3], sg[4]
+        "SETUP3 mp {mp} on {} up {} sg {} {} {} {} {} {}",
+        s.on_ms,
+        s.upgrade,
+        g.count,
+        g.max,
+        u8::from(g.held),
+        g.finished,
+        g.k,
+        g.ts_clocks
     );
-    o.push_str(" ab");
-    if has_bit(0) {
-        let _ = write!(o, " {serial} {fw} {ab_id}");
-        if has_bit(1) {
-            let _ = write!(o, " {rev} {build}");
-        } else {
-            o.push_str(" -");
-        }
-        let _ = write!(o, " {ab_ms}");
-    } else {
-        o.push_str(" -");
-    }
-    o.push_str(" im");
-    if has_bit(2) {
-        let _ = write!(o, " {} {} {} {} {} {}", im[0], im[1], im[2], im[3], im[4], im[5]);
-        if has_bit(6) {
-            let _ = write!(o, " {kind}");
-        } else {
-            o.push_str(" -");
-        }
-    } else {
-        o.push_str(" -");
-    }
-    o.push_str(" nt");
-    if has_bit(3) {
-        let _ = write!(o, " {tone} ");
-        quoted(o, note, NOTE_MAX);
-    } else {
-        o.push_str(" -");
-    }
-    o.push_str(" ar");
-    if has_bit(4) {
-        let _ = write!(o, " {slot}");
-    } else {
-        o.push_str(" -");
-    }
-    o.push_str(" bx");
-    if has_bit(5) {
-        let _ = write!(o, " {act} ");
-        quoted(o, boxed, BOX_NOTE_MAX);
-    } else {
-        o.push_str(" -");
-    }
+    let about = s.about.map(|a| {
+        let v3 = a.v3.map_or("-".into(), |(map_rev, build)| format!("{map_rev} {build}"));
+        format!("{} {} {} {v3} {}", a.serial, a.firmware, a.image_id, a.on_ms)
+    });
+    opt(o, "ab", about);
+    let kind = s.image_kind.map_or("-".into(), |k| k.to_string());
+    let image = s.image.map(|n| {
+        let (missing, expect) = (u8::from(n.missing), n.expect);
+        format!("{missing} {} {} {} {} {} {kind}", n.ready, n.id, n.map_rev, expect.0, expect.1)
+    });
+    opt(o, "im", image);
+    let note = s.note.map(|(error, t)| format!("{} {}", u8::from(error), quoted(t, NOTE_MAX)));
+    opt(o, "nt", note);
+    opt(o, "ar", s.armed);
+    opt(o, "bx", s.item_note.map(|(act, t)| format!("{act} {}", quoted(t, BOX_NOTE_MAX))));
     Ok(())
 }
 
