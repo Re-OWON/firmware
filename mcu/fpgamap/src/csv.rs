@@ -2,8 +2,10 @@
 //! (`Csv::write`, rows by `Csv::row`), two paths: the display window (<= WIN_MAX points in RAM,
 //! `WindowRows`; the text is a pure function of `Csv`, so the file is sized first with `len`, then
 //! written cluster by cluster with `fill`) and the whole record (depth K32 / K64, record held:
-//! 32768 / 65536 rows, PEAK one per pair, read once through the FIFO by `RecordExport`, which
-//! carries a split row across clusters and opens the file with an upper bound `max_len`).
+//! 32768 / 65536 rows, read once through the FIFO by `RecordExport`, which carries a split row
+//! across clusters and opens the file with an upper bound `max_len`). A Peak-detect record gives
+//! two rows per pair in both paths, the minimum and then the maximum, and 'Time interval' is half
+//! the pair's time: where in its pair's time a peak was is not recorded, both rows lie inside it.
 //! Layout kept compatible with the original firmware (CRLF, nine 'label,value' header lines, blank
 //! line, 'index,CHn_Voltage(V)', one row per point); decimals 2, more below 0.01 V per code.
 
@@ -191,14 +193,16 @@ impl Csv<'_> {
 
 /// Points, rows and row interval of the display-window CSV (deep-depth the file is the display window, <= WIN_MAX
 /// points; every save except a held K32 / K64 record, which exports the whole record: `RecordExport`).
-/// Zip windows hold min/max pairs, one
-/// row per pair; the interval = the screen span (DIVS divisions) / rows. INTERP windows: the v3 FPGA reads them as
+/// Zip windows hold (max, min) pairs: one row per pair (the mean), with Peak detect (`peak`) two (the minimum, then the
+/// maximum); the interval = the screen span (DIVS divisions) / rows. INTERP windows: the v3 FPGA reads them as
 /// PASS (no INTERP read-out), so the file holds the window's raw samples (span(), from win_start), one row each at the
 /// sample interval (unit rows = win_len at span / win_len labelled 300 raw samples as 60 ns at 5 ns/div).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowRows {
     pub n: usize,
     pub zip: bool,
+    /// A Zip window of a PEAK record: both values of a pair are rows.
+    pub peak: bool,
     pub rows: usize,
     pub interval_ps: u64,
 }
@@ -206,12 +210,16 @@ pub struct WindowRows {
 impl WindowRows {
     /// The rows of a roll record that hold written samples: the first `miss` window points
     /// (`Window::roll_miss`, rounded up) are stale data of an earlier fill, so a running (or held) roll record exports
-    /// only the rest. A zip row = a pair of points, dropped when either point is stale. `rows` = the row samples of the
-    /// whole window (`self.rows` of them); the index column of the file counts from the first valid row.
+    /// only the rest. A zip pair is dropped (its one row, or both with Peak detect) when either of its points is stale.
+    /// `rows` = the row samples of the whole window (`self.rows` of them); the index column of the file counts from the first valid row.
     /// `head` / `tail` = the read points to leave out before / after the written part (`mask`: a roll's
-    /// `miss` = head, a cut deep record's `Window::cut_mask`); a zip row with one stale point is dropped whole.
+    /// `miss` = head, a cut deep record's `Window::cut_mask`).
     pub fn valid_samples<'a>(&self, rows: &'a [i8], head: u32, tail: u32) -> &'a [i8] {
-        let points = |p: u32| if self.zip { p.div_ceil(2) } else { p } as usize;
+        let points = |p: u32| match (self.zip, self.peak) {
+            (_, true) => p.next_multiple_of(2),
+            (true, false) => p.div_ceil(2),
+            (false, false) => p,
+        } as usize;
         let end = self.rows.min(rows.len());
         let start = points(head).min(end);
         &rows[start..end - points(tail).min(end - start)]
@@ -252,13 +260,18 @@ pub fn window_rows(acq: &crate::acq::Acq) -> WindowRows {
     if let Mode::Interp(_) = win.mode {
         let n = (win.span() as usize).clamp(1, WIN_MAX as usize);
         let sample_ps = (crate::window::FS / acq.rate_milli_sps().max(1) as i128) as u64;
-        return WindowRows { n, zip: false, rows: n, interval_ps: sample_ps };
+        return WindowRows { n, zip: false, peak: false, rows: n, interval_ps: sample_ps };
     }
     let n = (win.win_len as usize).clamp(1, WIN_MAX as usize);
     let zip = matches!(win.mode, Mode::Zip(_)) && n >= 2;
-    let rows = if zip { n / 2 } else { n };
+    let peak = zip && acq.peak_active();
+    let rows = match (zip, peak) {
+        (_, true) => n & !1,
+        (true, false) => n / 2,
+        (false, false) => n,
+    };
     let span_ps = DIVS as u64 * crate::acq::tb_ns(acq.tb_index()) * 1000;
-    WindowRows { n, zip, rows, interval_ps: span_ps / rows as u64 }
+    WindowRows { n, zip, peak, rows, interval_ps: span_ps / rows as u64 }
 }
 
 /// Most FIFO pops of one main-loop pass of a whole-record export (`RecordExport::fill` of one
@@ -307,10 +320,9 @@ impl Write for RowBuf {
 /// its window placed again first, take::placed_part; a part that starts after the first sample of
 /// the record gets take::part_window(lo, hi - lo) + one CMD_REWINDOW, then READY again); `fill`
 /// reads the rows; `end` = the one CMD_RELEASE (only while claimed). A FIFO word holds one sample
-/// of each channel, in SINGLE two samples of the one channel (`sample`). At most PASS_POPS samples
-/// (so at most as many pops) per `fill` of one 4096-byte cluster: a row is >= 8 bytes (<= 512
-/// rows), and with PEAK pairs (2 samples a row) only rows 0-9 are that short (worst case 820
-/// samples; test `record_fill_pops_per_cluster`).
+/// of each channel, in SINGLE two samples of the one channel (`sample`); a PEAK record's samples are
+/// the minimum and the maximum of a pair in turn. At most PASS_POPS pops per `fill` of one 4096-byte
+/// cluster: a row is one sample and >= 8 bytes (<= 512 rows; test `record_fill_pops_per_cluster`).
 #[derive(Clone, Copy)]
 pub struct RecordExport {
     /// The exported channel.
@@ -319,8 +331,6 @@ pub struct RecordExport {
     at: crate::window::Place,
     /// SINGLE: the second sample of the last word popped, not read yet.
     second: Option<i8>,
-    /// PEAK record: (min, max) pairs, one row per pair = their mean.
-    pairs: bool,
     roll: bool,
     acq: crate::acq::Acq,
     dec: u32,
@@ -351,16 +361,10 @@ enum Phase {
     Write,
 }
 
-/// The time of one row of a whole-record export: one sample (1 / rate); a PEAK pair = two samples, so
-/// rows x interval = the record time.
+/// The time of one row of a whole-record export: one sample (1 / rate; a PEAK pair = two samples, two rows), so rows x
+/// interval = the record time.
 pub fn record_interval_ps(acq: &crate::acq::Acq) -> u64 {
-    (crate::window::FS * pops_per_row(acq.peak_active()) as i128 / acq.rate_milli_sps().max(1) as i128) as u64
-}
-
-/// Record samples of one whole-record export row: a PEAK (min, max) pair (`pairs`) = 2, else 1.
-#[inline(always)]
-pub const fn pops_per_row(pairs: bool) -> u32 {
-    if pairs { 2 } else { 1 }
+    (crate::window::FS / acq.rate_milli_sps().max(1) as i128) as u64
 }
 
 /// The written samples [lo, hi) of a taken record: `part` = its written part at READY
@@ -387,7 +391,6 @@ impl RecordExport {
             ch: ch & 1,
             at: crate::window::Place::of(acq, roll),
             second: None,
-            pairs: acq.peak_active(),
             roll,
             acq: *acq,
             dec: 2,
@@ -442,7 +445,7 @@ impl RecordExport {
                 return false;
             };
             let (lo, hi) = record_part(&self.acq, part);
-            let rows = (hi - lo) / pops_per_row(self.pairs);
+            let rows = hi - lo;
             (self.lo, self.hi, self.rows) = (lo, hi, rows);
             (self.header, self.dec) = (csv.len(), csv.decimals());
             // no row: no read at all (the file = the header)
@@ -505,17 +508,6 @@ impl RecordExport {
         [low, high][self.ch]
     }
 
-    /// One row code: one sample; a PEAK pair = the mean of its two samples (rounded half up, the ZIP row rule of csv_io).
-    #[inline(always)]
-    fn code<B: crate::Bus>(&mut self, bus: &mut B) -> i8 {
-        let a = self.sample(bus);
-        if !self.pairs {
-            return a;
-        }
-        let b = self.sample(bus);
-        (a as i16 + b as i16 + 1).div_euclid(2) as i8
-    }
-
     /// Row `self.row` of `code` into the carry buffer.
     #[inline(always)]
     fn format(&mut self, csv: &Csv, code: i8) {
@@ -541,7 +533,7 @@ impl RecordExport {
             if n == out.len() || self.row >= self.rows {
                 break;
             }
-            let code = self.code(bus);
+            let code = self.sample(bus);
             self.format(csv, code);
         }
         self.bytes += n as u32;
@@ -719,7 +711,7 @@ mod tests {
         }
         assert!(seen_partial, "no partially written case: the test checks nothing");
         // zip pair: one stale point drops its whole pair (odd miss rounds up)
-        let zip = WindowRows { n: 8, zip: true, rows: 4, interval_ps: 1 };
+        let zip = WindowRows { n: 8, zip: true, peak: false, rows: 4, interval_ps: 1 };
         assert_eq!(zip.valid_samples(&[9, 9, 1, 1], 3, 0), &[1, 1]);
         assert_eq!(zip.valid_samples(&[9, 1, 1, 1], 1, 0), &[1, 1, 1]);
         assert_eq!(zip.valid_samples(&[9, 9, 9, 9], 8, 0), &[] as &[i8]);
@@ -727,6 +719,13 @@ mod tests {
         assert_eq!(zip.valid_samples(&[9, 1, 1, 9], 1, 1), &[1, 1]);
         assert_eq!(zip.valid_samples(&[1, 1, 1, 9], 0, 3), &[1, 1]);
         assert_eq!(zip.valid_samples(&[9, 9, 9, 9], 5, 5), &[] as &[i8]);
+        // Peak detect: a pair is two rows, both dropped with one stale point
+        let peak = WindowRows { peak: true, rows: 8, ..zip };
+        let rows = [0, 1, 2, 3, 4, 5, 6, 7];
+        assert_eq!(peak.valid_samples(&rows, 0, 0), &rows);
+        assert_eq!(peak.valid_samples(&rows, 3, 1), &[4, 5]);
+        assert_eq!(peak.valid_samples(&rows, 2, 2), &[2, 3, 4, 5]);
+        assert_eq!(peak.valid_samples(&rows, 7, 0), &[] as &[i8]);
     }
 
     /// A cut ZIP record's CSV keeps exactly the rows (one row = one (max, min) pair) whose
@@ -739,8 +738,11 @@ mod tests {
         let mut cases = 0;
         for c in zip_cut_cases::all() {
             let wr = window_rows(&c.acq);
-            assert!(wr.zip && wr.rows * 2 == c.win.win_len as usize, "{:?}", c.win);
-            let rows: std::vec::Vec<i8> = (0..wr.rows).map(|r| if c.point_written(2 * r) { 1 } else { 127 }).collect();
+            let rows_per_pair = if wr.peak { 2 } else { 1 };
+            assert_eq!(wr.peak, c.acq.peak_active());
+            assert!(wr.zip && wr.rows * 2 == c.win.win_len as usize * rows_per_pair, "{:?}", c.win);
+            let rows: std::vec::Vec<i8> =
+                (0..wr.rows).map(|r| if c.point_written(2 * (r / rows_per_pair)) { 1 } else { 127 }).collect();
             let (head, tail) = wr.mask(&c.acq, &c.win, cut_part((c.written.0 as i32, c.written.1 as i32)));
             let kept = wr.valid_samples(&rows, head, tail);
             let ctx = std::format!("{:?} {:?} len {} short {} -> ({head}, {tail})", c.acq, c.win, c.take_len, c.take_short);
@@ -793,7 +795,8 @@ mod tests {
                             let (lo, hi) = (written.0 as i64, written.1 as i64);
                             let stale = |j: i64| s0(j) < lo || s1(j) > hi;
                             let row_stale = |r: usize| {
-                                if wr.zip { stale(2 * r as i64) || stale(2 * r as i64 + 1) } else { stale(r as i64) }
+                                let pair = if wr.peak { r / 2 } else { r } as i64;
+                                if wr.zip { stale(2 * pair) || stale(2 * pair + 1) } else { stale(r as i64) }
                             };
                             let rows: std::vec::Vec<i8> = (0..wr.rows).map(|r| if row_stale(r) { 127 } else { 1 }).collect();
                             let (head, tail) = wr.mask(&a, &win, cut_part(written));
@@ -803,8 +806,8 @@ mod tests {
                             let t = text(&base(kept));
                             assert!(!t.contains("5.08"), "{ctx}: stale row in the file");
                             let written = rows.iter().filter(|&&c| c == 1).count();
-                            // at most one written row dropped at each edge (rounding of the point mask)
-                            assert!(kept.len() + 2 >= written || written == 0, "{ctx}: {} of {written} kept", kept.len());
+                            // at most one written row (Peak detect: pair) dropped at each edge (rounding of the point mask)
+                            assert!(kept.len() + if wr.peak { 4 } else { 2 } >= written || written == 0, "{ctx}: {} of {written} kept", kept.len());
                             if (short, len) == (0, cap) {
                                 assert_eq!(kept.len(), wr.rows, "{ctx}: complete record");
                             }
@@ -1045,25 +1048,22 @@ mod tests {
     }
 
     /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, PEAK bytes minimum
-    /// first, meas_stream::Timing::with_pairs) exports one row per
-    /// pair = the pair mean (rounded half up, the ZIP row rule): rows = depth / 2, rows x 'Time
-    /// interval' = the record time; a cut PEAK record keeps whole pairs.
+    /// first, meas_stream::Timing::with_pairs) exports every sample, two rows per pair: rows = depth,
+    /// rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
     #[test]
-    fn record_export_peak_rows_are_pair_means() {
+    fn record_export_peak_rows_are_min_and_max() {
         use crate::acq::{Acq, Depth};
         let a = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
         assert!(a.peak_active() && a.deep() && a.sample_dom() == 2, "{a:?}");
         let depth = a.depth.samples() as usize;
         let rec: std::vec::Vec<i8> =
             (0..depth).map(|i| { let k = (i / 2 % 120) as i8; if i % 2 == 0 { -k } else { k + 1 } }).collect();
-        let means: std::vec::Vec<i8> =
-            rec.chunks(2).map(|p| (p[0] as i16 + p[1] as i16 + 1).div_euclid(2) as i8).collect();
         let mut bus = rec_bus(record(&a, [&rec, &rec], (0, depth / 2), true));
         let s = save(&mut bus, &a, false, base(&[]), None);
-        assert_eq!(s.rows as usize, depth / 2);
-        let want = text(&Csv { interval_ps: record_interval_ps(&a), ..base(&means) });
+        assert_eq!(s.rows as usize, depth);
+        let want = text(&Csv { interval_ps: record_interval_ps(&a), ..base(&rec) });
         assert!(s.file == want.as_bytes());
-        assert_eq!(bus.pops as usize, depth, "two pops a row");
+        assert_eq!(bus.pops as usize, depth, "one pop a row");
         let record_ps = depth as u128 * crate::window::FS as u128 / a.rate_milli_sps() as u128;
         assert_eq!(s.rows as u128 * record_interval_ps(&a) as u128, record_ps, "rows x interval = record time");
         // cut PEAK: [lo, hi) in whole pairs
@@ -1071,8 +1071,8 @@ mod tests {
         for (lo, hi, triggered) in [(6_050usize, 16_051usize, true), (16_284, 16_384, false), (0, 16_377, true)] {
             let mut bus = rec_bus(record(&a, [&rec, &rec], (lo, hi), triggered));
             let s = save(&mut bus, &a, false, base(&[]), None);
-            let want = text(&Csv { interval_ps: record_interval_ps(&a), ..base(&means[lo..hi]) });
-            assert!(s.file == want.as_bytes() && s.rows as usize == hi - lo, "{lo}..{hi}");
+            let want = text(&Csv { interval_ps: record_interval_ps(&a), ..base(&rec[2 * lo..2 * hi]) });
+            assert!(s.file == want.as_bytes() && s.rows as usize == 2 * (hi - lo), "{lo}..{hi}");
         }
     }
 
@@ -1091,7 +1091,7 @@ mod tests {
     }
 
     /// Pass limit: the shortest rows (code 0 at 0 V, 2 decimals: '0,0.00') and the shortest header
-    /// ('?' measurements) give the most pops per cluster; PEAK takes two pops a row, a SINGLE pop gives
+    /// ('?' measurements) give the most pops per cluster; a PEAK row is one pop, a SINGLE pop gives
     /// two rows. A pass stays <= PASS_POPS, also at K64.
     #[test]
     fn record_fill_pops_per_cluster() {
@@ -1099,8 +1099,8 @@ mod tests {
         let peak = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
         let k64 = Acq { tb: 12, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         let short = Csv { freq_milli_hz: None, period_ps: None, pkpk_uv: None, mean_uv: None, ..base(&[]) };
-        for (a, half_pops_per_row) in [(peak, 4u32), (k64, 1)] {
-            assert_eq!(a.peak_active(), half_pops_per_row == 4);
+        for (a, half_pops_per_row) in [(peak, 2u32), (k64, 1)] {
+            assert_eq!(a.peak_active(), half_pops_per_row == 2);
             let n = a.depth.samples() as usize;
             let mut bus = rec_bus(record(&a, [&std::vec![0; n], &std::vec![0; n]], (0, n / a.sample_dom() as usize), true));
             let s = save(&mut bus, &a, false, short, None);

@@ -94,16 +94,15 @@ fn csv_of_a_single_record() {
     }
 }
 
-/// PEAK, 16384 elements of (min, max) per channel: one row for each pair, their mean rounded half up.
+/// PEAK, 16384 elements of (min, max) per channel: two rows for each pair, the minimum first.
 #[test]
 fn csv_of_a_peak_record() {
     let a = deep(Depth::K32, [true, true], AcqMode::Peak);
     let pairs = |low: i8| -> Vec<i8> { (0..16384).flat_map(|k| [low + (k % 50) as i8, low + (k % 50) as i8 + 3]).collect() };
     let (ch1, ch2) = (pairs(-60), pairs(20));
-    for (ch, low) in [(0, -60i8), (1, 20)] {
+    for (ch, want) in [(0, &ch1), (1, &ch2)] {
         let (got, _) = export(&a, Record::new(Fmt::Peak, 0, 9, [&ch1, &ch2], Some((8192, 0))), ch);
-        // mean of m and m + 3 = m + 1.5, half up = m + 2
-        check("PEAK", &got, &rows((0..16384).map(|k| low + (k % 50) as i8 + 2)));
+        check("PEAK", &got, &rows(want.iter().copied()));
     }
 }
 
