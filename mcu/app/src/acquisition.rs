@@ -39,7 +39,7 @@ impl App {
             match ac.pan(&shown, &mut self.user) {
                 Some(panned) => self.acq_setup = Some(panned),
                 None => {
-                    self.restart(ac, self.user);
+                    self.restart(ac, *self.user);
                 }
             }
         } else if ac.held(&shown) && shown.sweep == self.user.sweep {
@@ -53,7 +53,7 @@ impl App {
                 }
             }
         } else {
-            self.restart(ac, self.user);
+            self.restart(ac, *self.user);
         }
     }
 
@@ -62,7 +62,7 @@ impl App {
     pub(crate) fn changed_in_stop(&self) -> bool {
         self.acq_setup.is_some_and(|a| {
             Setup { h_pos_ps: self.user.h_pos_ps, rec_split: fpgamap::start::RecSplit::NONE, ..a }
-                != self.user
+                != *self.user
         })
     }
 
@@ -72,7 +72,7 @@ impl App {
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
         let Some(mut shown) = self.acq_setup else { return false };
         if self.changed_in_stop() && ac.held(&shown) {
-            self.restart(ac, self.user);
+            self.restart(ac, *self.user);
         } else {
             ac.run_stop(&mut shown);
             self.acq_setup = Some(shown);
@@ -176,7 +176,7 @@ mod tests {
         let shown = Setup::default();
         let user = Setup { h_pos_ps: shown.h_pos_ps + 1000, ..shown };
         let mut app = App::new(user, UserSettings::new());
-        app.user = user;
+        *app.user = user;
         // held: a pan, no start
         let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
         app.acq_setup = Some(shown);
@@ -222,9 +222,13 @@ mod tests {
         let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
         let mut app = App::new(shown, UserSettings::new());
         app.acq_setup = Some(shown);
-        app.user = Setup { sweep: Sweep::Auto, ..shown };
+        *app.user = Setup { sweep: Sweep::Auto, ..shown };
         app.restart_with(&mut ac);
-        assert_eq!((ac.starts, app.acq_setup), (1, Some(app.user)), "held, sweep changed: restart");
+        assert_eq!(
+            (ac.starts, app.acq_setup),
+            (1, Some(*app.user)),
+            "held, sweep changed: restart"
+        );
         // the same user Setup with only the h_pos moved: still a pan (sweep equal)
         app.user.h_pos_ps += 1000;
         app.restart_with(&mut ac);

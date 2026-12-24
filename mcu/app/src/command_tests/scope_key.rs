@@ -43,12 +43,12 @@ fn cursor_unit(kind: u8, active: u8) -> Unit {
 #[test]
 fn arrows_in_the_cursor_focus_move_the_lines_and_not_the_setup() {
     let mut u = cursor_unit(1, 0);
-    let (user, was) = (u.app.user, u.cursors);
+    let (user, was) = (*u.app.user, u.cursors);
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert_eq!(u.cursors.rows, [was.rows[0] - 1, was.rows[1]]);
     // a voltage cursor has no Left / Right: nothing moves, also not the horizontal position
     assert_eq!(after(&mut u, Key::Left, 0, Event::Ignored), NOTHING);
-    assert_eq!((u.app.user, u.cursors.cols), (user, was.cols));
+    assert_eq!((*u.app.user, u.cursors.cols), (user, was.cols));
     assert_eq!(starts(&u), 0);
 }
 
@@ -81,7 +81,7 @@ fn arrows_and_chords_in_the_channel_focus_move_the_position() {
     let was = u.app.user.ch[0].pos;
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.user.ch[0].pos > was);
-    assert_eq!(u.app.acq_setup, Some(u.app.user), "restarted with the change");
+    assert_eq!(u.app.acq_setup, Some(*u.app.user), "restarted with the change");
     assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), REDRAW);
     assert_eq!(u.app.user.ch[0].pos, 0);
     // already centred: nothing changes, nothing restarts
@@ -105,10 +105,10 @@ fn a_held_arrow_moves_further_than_a_press() {
 #[test]
 fn the_trigger_chord_without_a_record_waits_and_changes_nothing() {
     let mut u = focused(Focus::Trigger);
-    let user = u.app.user;
+    let user = *u.app.user;
     assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), NOTHING);
     assert!(u.app.centre().pending);
-    assert_eq!((u.app.user, starts(&u)), (user, 0));
+    assert_eq!((*u.app.user, starts(&u)), (user, 0));
 }
 
 #[test]
@@ -116,14 +116,14 @@ fn keys_in_the_fft_focus_change_the_view_and_not_the_acquisition() {
     let mut u = focused(Focus::Fft);
     let view = Fft { on: true, ..Default::default() };
     u.engine.set_fft_view(&view);
-    let user = u.app.user;
+    let user = *u.app.user;
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert_ne!(u.engine.view, Some(view));
     assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), REDRAW);
     assert_eq!(u.engine.view, Some(view), "the reference level back to its default");
     assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), NOTHING);
     assert_eq!(after(&mut u, Key::LeftRight, 0, Event::Ignored), NOTHING, "start is 0 already");
-    assert_eq!((u.app.user, starts(&u)), (user, 0));
+    assert_eq!((*u.app.user, starts(&u)), (user, 0));
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn hor_center_item_restarts_only_when_the_position_changes() {
     u.app.user.h_pos_ps = -7_000_000;
     assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::HorCenter)), REDRAW);
     assert_eq!(u.app.user.h_pos_ps, 0);
-    assert_eq!(u.app.acq_setup, Some(u.app.user));
+    assert_eq!(u.app.acq_setup, Some(*u.app.user));
     assert!(starts(&u) > 0);
 }
 
@@ -205,7 +205,7 @@ fn auto_and_run_stop_act_only_when_the_menu_ignored_them() {
         AfterMenu { redraw: true, did: KeyDid::RunStop }
     );
     assert!(u.app.autoset().is_none() && u.engine.stopped);
-    assert_eq!(u.app.acq_setup, Some(u.app.user));
+    assert_eq!(u.app.acq_setup, Some(*u.app.user));
 }
 
 #[test]
@@ -234,10 +234,10 @@ fn a_key_that_changes_the_setup_ends_an_autoset_with_one_start() {
     let mut u = Unit::boot();
     u.app.user.h_pos_ps = 5_000_000;
     let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
-    assert_ne!(u.app.acq_setup, Some(u.app.user));
+    assert_ne!(u.app.acq_setup, Some(*u.app.user));
     assert_eq!(after(&mut u, Key::F4, 0, Event::Ignored), REDRAW);
     assert!(u.app.autoset().is_none());
-    assert_eq!(u.app.acq_setup, Some(u.app.user));
+    assert_eq!(u.app.acq_setup, Some(*u.app.user));
 }
 
 #[test]

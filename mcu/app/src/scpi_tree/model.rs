@@ -1,6 +1,6 @@
 //! The instrument model behind the SCPI tree: pending ops, the Instrument state, the per-message Facts and the Remote a handler gets.
 
-use super::{DecodeReply, gen_trigger, vocab_word};
+use super::{Suspended, gen_trigger, vocab_word};
 use crate::command::App;
 use crate::controls::{self, Means};
 use ::dmm::Session;
@@ -222,13 +222,11 @@ pub struct Instrument {
     pub(super) dmm_ask: DmmAsk,
     pub version: &'static str,
     pub serial: &'static str,
-    /// Set by a suspending CHn? query: the channel whose record the fw takes (fw pass_usb_service takes it).
-    pub screen_request: Option<usize>,
     /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` was asked since the last `*RST`: its one owner; the fw passes it
     /// to `App::tone_uhz`, which then bins the generator tone for the pair values.
     pub pair_asked: bool,
-    /// The wait of a suspended `:DECode:DATA?` (fw pass/usb_io.rs `decode_start`, `usb_resume_read`).
-    pub decode_reply: DecodeReply,
+    /// What a suspended query waits for (fw pass/usb_io.rs `wait_start`, `usb_resume_read`).
+    pub suspended: Suspended,
 }
 
 /// The fw-only facts of one message, one sample taken when a handler first asks (`ReadFacts`):
@@ -357,9 +355,10 @@ impl Device for Instrument {
     type Item = super::TreeItem;
 }
 
-/// The record read-out behind `:DATa:WAVe:SCReen:CHn?`. The query never waits: with `Idle` it sets
-/// `screen_request` and suspends the message (scpi::Error::SUSPEND); the fw takes the record, polls READY once per
-/// main-loop pass (keys, USB and the watchdog served in between) and resumes the message with `Ready` / `NoRecord`.
+/// The record read-out behind `:DATa:WAVe:SCReen:CHn?`. The query never waits: with `Idle` it asks
+/// for `Need::Record` and suspends the message (scpi::Error::SUSPEND); the fw takes the record,
+/// polls READY once per main-loop pass (keys, USB and the watchdog served in between) and resumes
+/// the message with `Ready` / `NoRecord`.
 #[derive(Clone, Copy, Debug)]
 pub enum ScreenRead<'c> {
     /// An executed message: without a record path (`Facts::screen_available`) -230, else `Idle`.
@@ -418,9 +417,8 @@ impl Instrument {
             dmm_ask: DmmAsk::default(),
             version,
             serial,
-            screen_request: None,
             pair_asked: false,
-            decode_reply: DecodeReply::Idle,
+            suspended: Suspended::Idle,
         }
     }
 
@@ -533,7 +531,7 @@ impl<'v> Remote<'v> {
         if self.pending.has(Op::Gen) {
             return self.pending.gen;
         }
-        let mut g = self.app().gen;
+        let mut g = *self.app().gen;
         if let Some(c) = &self.facts().gen_cal {
             g.set_cal(c);
         }
@@ -726,8 +724,7 @@ impl Common for Remote<'_> {
         self.pending.reset = true;
         self.dmm.drop_plan();
         self.dmm_ask = DmmAsk::default();
-        self.screen_request = None;
-        self.decode_reply = DecodeReply::Idle;
+        self.suspended = Suspended::Idle;
         self.pair_asked = false;
     }
 }

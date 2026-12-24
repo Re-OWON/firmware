@@ -78,10 +78,10 @@ fn an_unfinished_save_leaves_no_file_after_a_power_off() {
 
 fn unfinished_save(how: End) {
     let mut h = Harness::boot(drive_with(&[]));
-    assert!(h.s.files.shot.request(0, h.s.acq.acquire.readout()));
+    assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));
     h.passes(1);
     assert!(
-        h.s.files.shot.active() && file("IMAGE1.BMP").is_some(),
+        h.s.files.exports.shot.active() && file("IMAGE1.BMP").is_some(),
         "the file is made, no picture in it yet"
     );
     end(&mut h, how);
@@ -92,11 +92,11 @@ fn unfinished_save(how: End) {
 #[test]
 fn no_file_is_made_after_the_power_off() {
     let mut h = Harness::boot(drive_with(&[]));
-    assert!(h.s.files.shot.request(0, h.s.acq.acquire.readout()));
+    assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));
     end(&mut h, End::PowerOff);
     h.s.power.auto_off_due = false;
     h.passes(3);
     assert_eq!(file("IMAGE1.BMP").map(|b| b.len()), None);
     h.passes(2_000 / super::host_harness::PASS_MS);
-    assert!(!h.s.files.shot.active(), "the save ends");
+    assert!(!h.s.files.exports.shot.active(), "the save ends");
 }

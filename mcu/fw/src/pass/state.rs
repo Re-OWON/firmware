@@ -5,8 +5,7 @@
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::Sweep;
 use crate::{
-    acquire, csv_io, display, gpio, instrument, msc, ref_io, settings_io, shadow, shot_io,
-    spi_flash, tmc, uptime,
+    acquire, display, gpio, instrument, msc, ref_io, settings_io, shadow, spi_flash, tmc, uptime,
 };
 use console::Console;
 use core::mem::{MaybeUninit, size_of};
@@ -289,14 +288,8 @@ pub(crate) struct FileState {
     pub(crate) ref_io: ref_io::RefIo,
     /// The copy of the factory calibration (SYSTEM/CALIB.BIN).
     pub(crate) calib: files::calib::CalibIo,
-    pub(crate) shot: shot_io::ShotIo,
-    pub(crate) csv: csv_io::CsvIo,
-    /// The decode event list export (Measure > Decode > page 2 Export: DECODE.CSV).
-    pub(crate) decode_csv: files::decode_csv::DecodeCsvIo,
-    /// The Bode points export (Measure > Bode > page 2 Export: BODE.CSV).
-    pub(crate) bode_csv: files::bode_csv::BodeCsvIo,
-    /// The FFT view export (Measure > FFT page 3 Export: FFT.CSV).
-    pub(crate) fft_csv: files::fft_csv::FftCsvIo,
+    /// The picture and CSV saves.
+    pub(crate) exports: files::exports::Exports,
     /// The data log (Save > File > Log csv; DMM: the Save key).
     pub(crate) log: files::logger::Logger,
     /// The arbitrary-wave file load (Gen > Type ARB<n>: pass files.rs `arb_start` / `arb_step`).
@@ -322,15 +315,7 @@ impl FileState {
     pub(crate) fn flush_now(&mut self, drive: &mut crate::drive::Drive) {
         drive.abort();
         self.log.finish(drive, 0);
-        for save in [
-            self.csv.file_save(),
-            self.decode_csv.file_save(),
-            self.bode_csv.file_save(),
-            self.fft_csv.file_save(),
-        ] {
-            save.cut(drive);
-        }
-        self.shot.cut(drive);
+        self.exports.cut(drive);
         self.saver.poll(0, true, drive);
     }
 }

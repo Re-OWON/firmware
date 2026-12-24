@@ -180,7 +180,7 @@ fn wanted(number: u8, ch: usize, setup: Option<&Setup>) -> Wanted<'_> {
     Wanted { number, ch, probe: 10, setup, meas: None }
 }
 
-fn readout() -> &'static ReadOut {
+pub(crate) fn readout() -> &'static ReadOut {
     Box::leak(Box::new(ReadOut::new()))
 }
 

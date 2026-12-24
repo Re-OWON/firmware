@@ -6,7 +6,7 @@ use std::vec::Vec;
 
 use crate::command::App;
 use crate::scpi_tree::{
-    DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts,
+    Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts, Suspended,
 };
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
@@ -526,7 +526,7 @@ fn system_nodes() {
     b.run("*RST");
     assert!(b.app.acq_setup.is_none(), "*RST keeps the fw's acquisition state");
     b.take_changes();
-    b.app.acq_setup = Some(b.app.user);
+    b.app.acq_setup = Some(*b.app.user);
     b.run(":DISP:BRIG 30");
     assert_eq!(b.run(":DISP:BRIG?"), "30%");
     b.run(":DISP:BRIG 60%"); // the query's own form sets back
@@ -548,7 +548,7 @@ fn reset_keeps_system_settings() {
     b.take_changes();
     b.run("*RST");
     assert_eq!(b.run(":DISP:BRIG?"), "30%");
-    assert_eq!(b.app.user, fpgamap::start::Setup::default());
+    assert_eq!(*b.app.user, fpgamap::start::Setup::default());
     assert_eq!(b.app.gen.kind, Kind::Sine);
     assert_eq!(b.app.mode, Mode::Osc);
     assert!(!b.facts.stopped);
@@ -905,7 +905,7 @@ fn head_json_timebase_is_the_reference_label() {
     let mut head_label = |tb: usize| {
         b.take_changes();
         b.app.user.tb = tb as u8;
-        b.app.acq_setup = Some(b.app.user);
+        b.app.acq_setup = Some(*b.app.user);
         let h = b.head();
         let from = h.find(r#""TIMEBASE":{"SCALE":""#).unwrap() + r#""TIMEBASE":{"SCALE":""#.len();
         String::from(&h[from..from + h[from..].find('"').unwrap()])
@@ -958,7 +958,7 @@ fn head_json_has_the_reference_shape() {
     // without a pending set the header is the shown acquisition's (fw: meas_setup; an autoset pass differs from
     // the user's setup) in every field, not a mix.
     b.take_changes();
-    b.app.acq_setup = Some(b.app.user);
+    b.app.acq_setup = Some(*b.app.user);
     b.app.user.tb += 3;
     b.app.user.ch[0].pos = 7;
     b.app.user.ch[0].range += 1;
@@ -1219,7 +1219,7 @@ fn depmem_64k_not_with_peak() {
     assert_eq!(b.run(":ACQ:DEPM?"), "32K");
     assert_eq!(b.run(":ACQ:MOD?"), "PEAK");
     assert_eq!(b.app.user.depth, Depth::K32);
-    assert!(b.app.user.mode.is_peak() && b.app.user.acq().peak_active(), "{:?}", b.app.user);
+    assert!(b.app.user.mode.is_peak() && b.app.user.acq().peak_active(), "{:?}", *b.app.user);
     assert!(b.head().contains(r#""TYPE":"PEAK","DEPMEM":"32K""#));
     // FFT view on: a menu apply keeps Sample; off again: Peak back
     b.facts.fft_on = true;
@@ -1435,7 +1435,8 @@ fn serial_trigger_nodes_round_trip() {
     // I2C: the 7-bit address 0..127 (the saved address byte reads as its low 7 bits)
     use fpgamap::decode_menu::{Protocol, with_protocol};
     let set_proto = |b: &mut Bench, p: Protocol| {
-        b.app.settings.set_decode(with_protocol(b.app.settings.decode(), p));
+        let decode = with_protocol(b.app.settings.decode(), p);
+        b.app.settings.set_decode(decode);
     };
     set_proto(&mut b, Protocol::I2c);
     b.run(":TRIG:SER:DATA 127");
@@ -1956,13 +1957,13 @@ mod menu_write_probe {
 
     /// The key path's Setup for the bench's menu, then the SCPI write of an already set value: both Setups.
     fn both(b: &mut Bench, view: &View) -> (Setup, Setup) {
-        let mut key = b.app.user;
+        let mut key = *b.app.user;
         apply_menu(&mut key, &menu_choices(&b.app.settings, view), b.facts.means);
         let before = b.app.settings.values();
         b.run(":DISPlay:MENutime 10S");
         b.no_error();
         assert_eq!(b.app.settings.values(), before, "the written value was already set");
-        (key, b.app.user)
+        (key, *b.app.user)
     }
 
     #[test]
@@ -1984,7 +1985,7 @@ mod menu_write_probe {
         b.facts.fft_size = fpgamap::take::fft_take_size(fft.points());
         b.run(":CH1:SCAL 1;*RST");
         b.no_error();
-        let reset = b.app.user;
+        let reset = *b.app.user;
         let (key, _) = both(&mut b, &View(Some(fft), None));
         assert_eq!(reset, key);
     }
@@ -2157,21 +2158,20 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
 /// asks for its page from the start.
 #[test]
 fn a_dropped_decode_wait_does_not_reach_the_next_message() {
-    let old = DecodeReply::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
+    let old = Suspended::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
     let on = fpgamap::decode_menu::DecodeItem::Decode.put(fpgamap::decode_menu::DEFAULT, 1);
-    let new = DecodeReply::Suspended(Need::Page { page: 1, list: false });
-    for (msg, screen, reply) in
-        [(":DATa:WAVe:SCReen:CH2?", Some(1), DecodeReply::Idle), (":DEC:DATA? 1", None, new)]
-    {
+    let new = Suspended::Asked(Need::Page { page: 1, list: false });
+    let record = Suspended::Asked(Need::Record { ch: 1 });
+    for (msg, wait) in [(":DATa:WAVe:SCReen:CH2?", record), (":DEC:DATA? 1", new)] {
         let mut b = Bench::new();
         b.app.settings.set_decode(on);
         b.facts.stopped = true;
         b.facts.screen_available = true;
-        b.i.decode_reply = old;
+        b.i.suspended = old;
         let mut remote = Remote::new(&mut b.i, &b.app, &b.facts);
         let run = b.engine.execute(&mut remote, msg.as_bytes(), &mut Sink::new());
         assert_eq!(run, Ok(Run::Suspended), "{msg}");
-        assert_eq!((b.i.screen_request, b.i.decode_reply), (screen, reply), "{msg}");
+        assert_eq!(b.i.suspended, wait, "{msg}");
     }
 }
 
@@ -2233,7 +2233,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
         }
     }
     assert_eq!(rows_seen, 261);
-    assert_eq!(b.i.decode_reply, DecodeReply::Idle);
+    assert_eq!(b.i.suspended, Suspended::Idle);
     // every buffer size from the longest row + 1 B (room for the final LF) to that + 64 B streams each page whole: the
     // joined chunks equal the reply of an unbounded buffer
     let held = |b: &mut Bench, page: u8| {
@@ -2454,11 +2454,11 @@ fn reset_restores_decode_options() {
     b.run(":DEC:TYPE UART;BAUD 19200;INP CH2");
     b.no_error();
     b.take_changes();
-    b.i.decode_reply = DecodeReply::Suspended(Need::Room { row: 5 });
+    b.i.suspended = Suspended::Asked(Need::Room { row: 5 });
     b.run("*RST");
     assert_eq!(b.app.settings.decode(), fpgamap::decode_menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
-    assert_eq!(b.i.decode_reply, DecodeReply::Idle);
+    assert_eq!(b.i.suspended, Suspended::Idle);
     // already default: a *RST stages no decode op
     b.take_changes();
     b.run("*RST");

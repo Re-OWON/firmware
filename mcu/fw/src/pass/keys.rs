@@ -254,7 +254,7 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
     }
     // the decode event list's page: the table cursor's (a different page of a done list re-decodes the held record
     // on the next run read; refused while no list key or a read runs: asked again next pass)
-    if files.decode_csv.idle() {
+    if files.exports.decode_csv.idle() {
         let _ = acq.decode.set_page(ui.menu.list_cursor().page());
     }
     // a menu action runs its body (cold flash, mcu/fw/memory.x) once; per pass only this take
@@ -407,7 +407,7 @@ fn file_act(
             clock: hw.clock,
             ac: &mut acq.acquire,
         };
-        if screenshot_flash(&mut glass, &state, &mut files.shot).is_some() {
+        if screenshot_flash(&mut glass, &state, &mut files.exports.shot).is_some() {
             shot_mark(&mut files.shot_from_key, shot_key);
         } else {
             // the request was refused (a save still removes its failed file, or the read-out refuses the claim)
@@ -427,7 +427,7 @@ fn file_act(
         } else if let Some(o) = {
             // the key preempts a shadow run (the loop is on by default; as a host read-out, B4 Failed)
             acq.shadow.abort(&mut hw.fpga);
-            files.csv.request(
+            files.exports.csv.request(
                 &mut hw.fpga,
                 acq.acquire.readout(),
                 &files::csv::Wanted {
@@ -463,7 +463,7 @@ fn fft_export(
     let off = [0, 1].map(|c| {
         ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe_factor(c))
     });
-    let o = files.fft_csv.request(
+    let o = files.exports.fft_csv.request(
         acq.shadow.fft_view_cfg(),
         rate,
         ch_on,
@@ -485,13 +485,14 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
     if a == Act::DecodeExport {
         // the file text comes from the job's pages (files::decode_csv); a note at once only when it cannot start
         let options = acq.app.settings().decode();
-        let o = files.decode_csv.request(acq.decode, options, acq.app.acq_setup().as_ref(), ms);
+        let o =
+            files.exports.decode_csv.request(acq.decode, options, acq.app.acq_setup().as_ref(), ms);
         super::files::export_end(o, ui, usb.cdc_tx, ms);
         ui.redraw.request();
         return;
     }
     if a == Act::BodeExport {
-        let o = files.bode_csv.request(acq.app.bode(), acq.shadow.hold(), ms);
+        let o = files.exports.bode_csv.request(acq.app.bode(), acq.shadow.hold(), ms);
         super::files::export_end(o, ui, usb.cdc_tx, ms);
         ui.redraw.request();
         return;

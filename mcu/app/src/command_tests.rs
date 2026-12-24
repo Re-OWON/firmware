@@ -200,7 +200,7 @@ impl Unit {
             i: Instrument::new("v1", "0001"),
         };
         apply_menu(&mut u.app.user, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);
-        u.app.start_shown(&mut u.engine, u.app.user);
+        u.app.start_shown(&mut u.engine, *u.app.user);
         assert!(u.app.acq_setup.is_some());
         u.engine.bus.clear_log();
         u
@@ -330,7 +330,7 @@ impl Unit {
 /// The key unit and the SCPI unit after their action: equal register-write logs, user Setup, shown Setup, mode, run state.
 fn assert_same(k: &Unit, s: &Unit, what: &str) {
     assert_eq!(k.engine.bus.writes(), s.engine.bus.writes(), "{what}: register writes");
-    assert_eq!(k.app.user, s.app.user, "{what}: user Setup");
+    assert_eq!(*k.app.user, *s.app.user, "{what}: user Setup");
     assert_eq!(k.app.acq_setup, s.app.acq_setup, "{what}: shown Setup");
     assert_eq!(
         (k.app.mode, k.app.dmm_request, k.engine.stopped),
@@ -414,14 +414,14 @@ fn a_setting_change_in_stop_keeps_stop_and_run_starts_with_it() {
     k.key(Key::Ch1);
     assert!(k.key_reply(Key::F2).starts_with("Set(Ch1Coupling, "), "CH1 page 1 F2 = Coupling");
     for (u, what) in [(&mut k, "key Set"), (&mut s, "SCPI menu write")] {
-        assert_ne!(Some(u.app.user), shown, "{what}: the user Setup changed");
+        assert_ne!(Some(*u.app.user), shown, "{what}: the user Setup changed");
         assert!(u.engine.stopped, "{what}: still STOP");
         assert_eq!(u.scpi(":RUNN?").trim(), "STOP", "{what}: :RUNNing? STOP");
         assert_eq!(u.app.acq_setup, shown, "{what}: the held record's Setup stays shown");
         assert_eq!(u.note.text(), Some("Stopped: applies at Run"), "{what}: the note line says so");
         u.key(Key::RunStop);
         assert!(!u.engine.stopped, "{what}: RUN");
-        assert_eq!(u.app.acq_setup, Some(u.app.user), "{what}: RUN starts with the changed Setup");
+        assert_eq!(u.app.acq_setup, Some(*u.app.user), "{what}: RUN starts with the changed Setup");
     }
 }
 
@@ -443,7 +443,7 @@ fn finished_single_sweep_auto_then_single_restarts() {
     u.scpi(":TRIG:SWE SING");
     assert!(!u.engine.bus.writes().is_empty(), "SING: start +1");
     assert_eq!(u.scpi(":RUNN?").trim(), "RUN", "armed");
-    assert_eq!(u.app.acq_setup, Some(u.app.user));
+    assert_eq!(u.app.acq_setup, Some(*u.app.user));
 }
 
 /// STOP, then Single chosen (menu or SCPI) arms.
@@ -508,7 +508,7 @@ fn autoset_key_and_scpi_write_the_same() {
     s.scpi(":HOR:SCAL 1ms");
     for u in [&k, &s] {
         assert!(u.app.autoset.is_none());
-        assert_eq!(u.app.acq_setup, Some(u.app.user));
+        assert_eq!(u.app.acq_setup, Some(*u.app.user));
     }
 }
 
@@ -1736,7 +1736,7 @@ fn segments_scpi_end_to_end() {
     let mut u = Unit::boot();
     u.scpi(":ACQ:SEGM 4");
     assert_eq!(u.app.user.segments(), 2);
-    assert_eq!(u.app.acq_setup, Some(u.app.user), "a restart with the choice");
+    assert_eq!(u.app.acq_setup, Some(*u.app.user), "a restart with the choice");
     assert!(
         u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0,
         "the count is written at the start"
@@ -1774,7 +1774,7 @@ fn segments_scpi_end_to_end() {
     u.scpi(":ACQ:SEGM OFF");
     assert_eq!(u.app.acq_setup.map(|s| s.segments()), Some(2), "STOP keeps the held record");
     u.scpi(":RUNNing RUN");
-    assert_eq!(u.app.acq_setup, Some(u.app.user), "RUN starts with the change");
+    assert_eq!(u.app.acq_setup, Some(*u.app.user), "RUN starts with the change");
     u.engine.stopped = true;
     let out = u.app.apply(Command::SelectSegment { k: 0 }, &mut u.engine);
     assert_eq!(out.err(), Some(scpi::Error::SETTINGS_CONFLICT));
@@ -1848,7 +1848,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
         (4, 4),
         "8 -> 16 from the SCPI choice"
     );
-    assert_eq!(u.app.acq_setup, Some(u.app.user), "a restart with the choice");
+    assert_eq!(u.app.acq_setup, Some(*u.app.user), "a restart with the choice");
     assert!(
         u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0,
         "the count is written at the start"
@@ -1875,7 +1875,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     }
     assert_eq!(u.engine.picked, [0, 1]);
     // a recalled Setup carries no choice: the menu shows Off
-    let mut recalled = u.app.user;
+    let mut recalled = *u.app.user;
     recalled.set_segments(0);
     let _ = u.app.apply(Command::Recall(recalled), &mut u.engine);
     assert_eq!(u.app.settings.seg_choice(), 0);
@@ -1945,7 +1945,7 @@ fn gen_console_command_equals_the_old_direct_path() {
 fn menu_values_command_loads_the_values() {
     use ui::menu::{Setting, load_values};
     let mut u = Unit::boot();
-    let (user, acq) = (u.app.user, u.app.acq_setup);
+    let (user, acq) = (*u.app.user, u.app.acq_setup);
     let mut values = u.app.settings().values();
     values[Setting::Ch1Probe as usize] = 1;
     values[Setting::MeasureOn as usize] = 1;
@@ -1956,7 +1956,7 @@ fn menu_values_command_loads_the_values() {
     assert_eq!(u.app.settings().values(), want.values());
     assert_eq!(u.app.settings().measures(), want.measures());
     assert!(u.engine.bus.writes().is_empty(), "no register write");
-    assert_eq!((u.app.user, u.app.acq_setup), (user, acq), "the Setups stay");
+    assert_eq!((*u.app.user, u.app.acq_setup), (user, acq), "the Setups stay");
 }
 
 /// The SCPI menu op = `Command::MenuValues`, then the fw's `menu_synced` on the loaded values (fw:
@@ -2166,7 +2166,7 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
     use crate::selfcal::GainAnswer;
     for (ch, k) in [(0u8, 1.018), (1, 1.020), (1, 0.985)] {
         let (mut u, stored) = gain_unit();
-        let (user, gen) = (*u.app.user(), u.app.gen);
+        let (user, gen) = (*u.app.user(), *u.app.gen);
         assert_eq!(u.app.tone_uhz(false), None);
         assert_eq!(u.app.half_gain(&mut u.engine, 1000, ch, &stored), GainAnswer::Run);
         assert_eq!(*u.app.acq_setup(), Some(fpgamap::half_gain::GainRun::new(ch).setup()));
@@ -2192,7 +2192,7 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         );
         gain_run(&mut u, ch, k, &stored, 1000);
         assert_eq!(
-            (u.engine.correction, *u.app.acq_setup(), *u.app.user(), u.app.gen),
+            (u.engine.correction, *u.app.acq_setup(), *u.app.user(), *u.app.gen),
             (stored, Some(user), user, gen)
         );
         assert_eq!(u.app.tone_uhz(false), None);
@@ -2246,7 +2246,7 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
             (
                 *u.app.acq_setup(),
                 *u.app.user(),
-                u.app.gen,
+                *u.app.gen,
                 u.engine.correction,
                 u.app.selfcal().active(),
             )
@@ -2340,7 +2340,7 @@ fn reset_clears_invert_in_the_menu_choices() {
 fn recall_clears_invert_in_the_menu_choices() {
     let mut u = Unit::boot();
     u.app.settings.set_invert(1, true);
-    let mut s = u.app.user;
+    let mut s = *u.app.user;
     s.ch[1].invert = false;
     let _ = u.app.apply(Command::Recall(s), &mut u.engine);
     assert_eq!(u.app.settings.acq_choices().runtime.invert, [false, false]);
@@ -2360,3 +2360,18 @@ fn plain_cal() -> Cal {
 
 mod scope_key;
 mod scpi_garbage;
+
+/// Every part of the stored state (user Setup, menu choices, generator) marks its change once.
+#[test]
+fn a_changed_part_of_the_stored_state_is_marked_once() {
+    let mut app = App::new(Setup::default(), UserSettings::new());
+    assert!(app.take_saved_change(), "the start");
+    assert_eq!((app.saved_state().setup, app.take_saved_change()), (*app.user(), false));
+    app.user.h_pos_ps += 1;
+    assert!(app.take_saved_change());
+    app.advance_file_number();
+    assert!(app.take_saved_change());
+    let saved = app.gen_settings().saved_bytes();
+    assert!(app.restore_gen(&saved) && app.take_saved_change());
+    assert!(!app.take_saved_change());
+}

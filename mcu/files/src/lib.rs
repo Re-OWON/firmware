@@ -11,6 +11,7 @@
 //! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place); not on the
 //!   skeleton: its own phases (request / open / remove), because the capture fills every
 //!   cluster and holds the Shot claim;
+//! - `exports::Exports`: the owner of the saves above and of the table exports;
 //! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop, power-loss order);
 //! - `arb::ArbLoad`: Gen > Type ARB<n>: ARB<n>.CSV read twice (count, then the table points streamed to the FPGA);
 //! - `package::finish_update`: the app on the image of 1:/REOWON.UPP writes its FPGA part and deletes the file;
@@ -43,6 +44,7 @@ pub mod calib;
 pub mod csv;
 pub mod decode_csv;
 pub mod export;
+pub mod exports;
 pub mod fft_csv;
 pub mod fpga_update;
 pub mod log;

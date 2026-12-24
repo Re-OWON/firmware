@@ -74,7 +74,7 @@ impl App {
             self.autoset = None;
             if done {
                 self.settings.set_trigger(next.trig_source, next.slope, next.sweep, next.trig_ac);
-                self.user = next;
+                *self.user = next;
                 fpgamap::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
             }
         }

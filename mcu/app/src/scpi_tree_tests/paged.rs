@@ -21,17 +21,18 @@ enum Need {
 
 /// Takes the need the query suspended with.
 fn need(i: &mut Instrument) -> Need {
-    match i.decode_reply.start(0).expect("a suspension names what it waits for") {
+    match i.suspended.start(0).expect("a suspension names what it waits for") {
         crate::scpi_tree::Need::Page { page, list } => {
             Need::Page { page, table: list.then_some(page) }
         }
         crate::scpi_tree::Need::Room { .. } => Need::Room,
+        crate::scpi_tree::Need::Record { .. } => unreachable!("a decode query asks no record"),
     }
 }
 
 /// The wait ended: the need is met, or its deadline passed.
 fn end_wait(i: &mut Instrument, met: bool) {
-    assert!(i.decode_reply.poll(fpgamap::acq::READY_MAX_MS, met));
+    assert!(i.suspended.poll(fpgamap::acq::READY_MAX_MS, met));
 }
 
 /// 70 entries: page 0 has 64 rows, page 1 has 6. The list is on, the record is held.

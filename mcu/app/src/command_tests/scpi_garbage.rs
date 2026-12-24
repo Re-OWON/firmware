@@ -285,14 +285,14 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     while run == Ok(Run::Suspended) {
         steps.tick();
         reached.suspensions += 1;
-        let need = u.i.decode_reply.start(0);
-        let read = if let Some(need) = need {
-            if matches!(need, Need::Room { .. }) {
+        let need = u.i.suspended.start(0);
+        let read = if let Some(Need::Page { .. } | Need::Room { .. }) = need {
+            if matches!(need, Some(Need::Room { .. })) {
                 out.0.clear();
             }
-            assert!(u.i.decode_reply.poll(0, true));
+            assert!(u.i.suspended.poll(0, true));
             ScreenRead::Idle
-        } else if let Some(_ch) = u.i.screen_request.take() {
+        } else if need.is_some() {
             match rng.below(3) {
                 0 => ScreenRead::NoRecord,
                 1 => ScreenRead::Idle,
@@ -310,7 +310,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
                 }
             }
         } else {
-            // a suspension no queue names: the fw resumes it at its deadline
+            // a suspension that names no need: the fw resumes it at its deadline
             ScreenRead::NoRecord
         };
         run = u.scpi.resume(&mut Remote::resumed(&mut u.i, &u.app, &facts, read), msg, &mut out);
@@ -334,7 +334,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
         );
         reached.applied += 1;
     }
-    let mut user = u.app.user;
+    let mut user = *u.app.user;
     apply_menu(&mut user, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);
 }
 

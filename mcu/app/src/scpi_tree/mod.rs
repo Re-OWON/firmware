@@ -110,21 +110,21 @@ macro_rules! branch {
 
 #[cfg(test)]
 mod dec_tests;
-mod decode_reply;
 mod dmm;
 mod gen;
 mod model;
 mod numfmt;
 mod scope;
 mod screen;
+mod suspended;
 
 use self::dmm::*;
 use self::gen::*;
 pub(crate) use self::numfmt::*;
 use self::scope::*;
 pub(crate) use self::screen::*;
-pub use decode_reply::{DecodeReply, Need};
 pub use model::*;
+pub use suspended::{Need, Suspended};
 
 /// What a node of the tree does: the nodes that differ only in a value share one pair of handlers.
 /// A channel is its index. The shared handlers are `inline(never)`: inlined into the engine's run,

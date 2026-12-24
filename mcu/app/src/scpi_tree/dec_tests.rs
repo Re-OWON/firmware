@@ -203,7 +203,7 @@ struct Rig {
 impl Rig {
     fn new(s: &Setter, variant: u64) -> Rig {
         let mut app = App::new(Setup::default(), user::UserSettings::new());
-        app.user = Setup::default();
+        *app.user = Setup::default();
         (s.start)(&mut app, variant as usize);
         Rig { engine: Scpi::new(&TREE), inst: Instrument::new("v1", "0001"), app }
     }
