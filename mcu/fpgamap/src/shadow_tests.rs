@@ -1961,6 +1961,72 @@ fn ets_run_bus_measure_decode_equal_sample() {
     assert_eq!(ets.hold().ets_report().fed, fed, "Single feeds nothing");
 }
 
+/// ETS locked, then frames with the CH1+CH2 FFT view, then the view off with another signal: the bins hold nothing of
+/// the time before, so every frame is Sample's until ETS locks again, and it does lock again.
+#[test]
+fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
+    let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2] };
+    let mut s = setup();
+    (s.ch[0].on, s.ch[1].on) = (true, true);
+    s.tb = (0..crate::acq::TIMEBASES as u8)
+        .find(|&tb| crate::start::display_window(&Setup { tb, ..s }, &live(0)).interp_source().is_some_and(|(_, r)| r >= crate::hold::ETS_MIN_RATIO))
+        .expect("an INTERP timebase");
+    let ti = s.acq().trig_sample() as f64;
+    let sine = |amplitude: f64, frac: f64| -> [Vec<i8>; 2] {
+        [0.0, 20.0].map(|less| (0..65536).map(|k| ((amplitude - less) * libm::sin(2.0 * core::f64::consts::PI * (k as f64 - (ti - frac)) / 9.7)).round() as i8).collect())
+    };
+    let once = |sh: &mut Shadow, lanes: &[Vec<i8>; 2], gen: u32, take: Option<(FftTake, fft::Window, bool)>| {
+        let mut m = model_of(&s, [&lanes[0], &lanes[1]]);
+        sh.start(&mut m, Some(&s), true, 0, take, false, false, live(gen), Holder::Shadow, None).unwrap();
+        while sh.active() {
+            sh.poll(&mut m, Some(&s), 0, live(gen), &mut DecodeSpy::default());
+        }
+        assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+        *sh.spans()
+    };
+    let mut x = 0x2545_f491u32;
+    let mut frac = || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x as f64 / 4_294_967_296.0
+    };
+    let new = || Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
+    let (mut sample, mut ets) = (new(), new());
+    ets.set_ets(true);
+    let lock = |sh: &mut Shadow| sh.hold().ets_state() == crate::hold::EtsState::Lock;
+    let mut gen = 0;
+    while !lock(&mut ets) {
+        gen += 1;
+        assert!(gen < 200, "no lock: {:?}", ets.hold().ets_report());
+        once(&mut ets, &sine(60.0, frac()), gen, None);
+    }
+    let view = fft::Fft { on: true, size: fft::Size::K8, source: fft::Source::Both { next_ch2: false }, ..fft::Fft::DEFAULT };
+    for sh in [&mut sample, &mut ets] {
+        sh.set_fft_view(&view);
+        for k in 1..=6 {
+            let source = if k % 2 == 0 { take::FftSource::Ch2 } else { FFT8K.source };
+            once(sh, &sine(60.0, 0.5), gen + k, Some((FftTake { source, ..FFT8K }, fft::Window::Hann, false)));
+        }
+        sh.set_fft_view(&fft::Fft { on: false, ..view });
+    }
+    assert!(!lock(&mut ets), "the view's frames restarted ETS");
+    gen += 6;
+    let mut unlocked = 0;
+    loop {
+        gen += 1;
+        let lanes = sine(30.0, frac());
+        let (plain, shown) = (once(&mut sample, &lanes, gen, None), once(&mut ets, &lanes, gen, None));
+        if lock(&mut ets) {
+            break;
+        }
+        assert_eq!(shown, plain, "frame {unlocked} after the view");
+        unlocked += 1;
+        assert!(unlocked < 200, "no lock after the view: {:?}", ets.hold().ets_report());
+    }
+    assert!(unlocked > 0, "a locked frame at once would be the old bins");
+}
+
 /// FFT-OLD-RECORD: one loop run of the FFT take on `rec` (record `k` of `overlap_record`), paced as the fw loop paces it
 /// (`may_keep`, `defer`); returns what `start` answered after the run reached Done.
 fn old_record_run(sh: &mut Shadow, s: &Setup, rec: RecordView, k: usize, held: bool) -> Result<bool, &'static str> {
