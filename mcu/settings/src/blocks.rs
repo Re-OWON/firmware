@@ -169,7 +169,7 @@ fn put_correction(c: &Correction, on: Option<CalOn>, master: u32, copy: &mut Sec
         put_words(c.ends.as_flattened().as_flattened(), &mut p[4..]);
     });
     BW_ON.put(copy, |p| put_words(c.bw_on.as_flattened(), p));
-    HALVES.put(copy, |p| put_words(c.halves.map(|h| [h.gain, h.trim]).as_flattened(), p));
+    HALVES.put(copy, |p| put_words(c.halves.map(HalfMatch::stored).as_flattened(), p));
     let on = on.unwrap_or(CalOn { image: 0, build: 0, rev: 0 });
     MID.put(copy, |p| {
         put_ids([on.image, on.build, on.rev], p);
@@ -192,7 +192,7 @@ pub(crate) fn get_cal(copy: &Sector, master: u32) -> Option<Correction> {
     if let Some(p) = HALVES.get(copy) {
         let mut h = [[0; 2]; 2];
         get_words(p, h.as_flattened_mut());
-        c.halves = h.map(|[gain, trim]| HalfMatch { gain, trim });
+        c.halves = h.map(HalfMatch::from_stored);
     }
     if let Some(p) = MID.get(copy) {
         for (v, o) in c.mid.as_flattened_mut().iter_mut().zip(&p[6..]) {

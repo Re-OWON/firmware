@@ -323,7 +323,7 @@ fn store_trim(
     ch: u8,
     trim: i16,
 ) -> (i16, i16, bool, bool) {
-    let was = acq.acquire.correction().halves[ch as usize].trim;
+    let was = acq.acquire.correction().halves[ch as usize].trim();
     let mut stored = false;
     files.saver.update(ms, |s| stored = s.set_half_trim(ch as usize, trim));
     if let (true, Some(c)) = (stored, &files.saver.saved.selfcal) {

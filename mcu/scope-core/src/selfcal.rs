@@ -411,7 +411,7 @@ impl SelfCal {
         } else {
             self.range = HALF_RANGE;
             self.point = POINTS;
-            self.corr.halves = [HalfMatch::PROBE; 2];
+            self.corr.halves = [HalfMatch::Probe; 2];
         }
         Progress::Again
     }
@@ -491,7 +491,7 @@ impl SelfCal {
         {
             return Err(Fail::Range);
         }
-        Ok(Some(HalfMatch { gain: h.gain as i16, trim: h.trim as i16 }))
+        Ok(Some(HalfMatch::Measured { gain: h.gain as i16, trim: h.trim as i16 }))
     }
 
     /// One position of a halves step: None before the channel's last one, then its reading without the limits.
@@ -513,13 +513,13 @@ impl SelfCal {
     }
 
     /// A probe run (console `SCAL HALF?`): the halves step of channel `ch` at `range` on the correction in force
-    /// `corr` (its halves replaced by `HalfMatch::PROBE`, as in the run). `probe_step` ends it after the last position.
+    /// `corr` (its halves replaced by `HalfMatch::Probe`, as in the run). `probe_step` ends it after the last position.
     pub fn probe(corr: &Correction, ch: u8, range: u8) -> SelfCal {
         let mut p = SelfCal::new();
         p.range = range;
         p.point = POINTS + ch;
         p.corr = *corr;
-        p.corr.halves = [HalfMatch::PROBE; 2];
+        p.corr.halves = [HalfMatch::Probe; 2];
         p.job = Job::Probe { halves_before: corr.halves };
         p
     }
@@ -555,8 +555,8 @@ impl SelfCal {
 
     /// A sweep (console `SCAL HALF? <ch> <range> SWEEP`): channel `ch` alone at `range`, SWEEP_POINTS positions, nothing
     /// stored. A probe (`is_probe`) whose `iter` is its state: iter[0] = the position,
-    /// iter[1] = 1 while the record with the probe words (`HalfMatch::PROBE`: own - other) is due, 2 while the one with
-    /// the sum words (`HalfMatch::SUM`: own + other) is due. The first record's mean is kept in `below`.
+    /// iter[1] = 1 while the record with the probe words (`HalfMatch::Probe`: own - other) is due, 2 while the one with
+    /// the sum words (`HalfMatch::Sum`: own + other) is due. The first record's mean is kept in `below`.
     pub fn sweep(corr: &Correction, ch: u8, range: u8) -> SelfCal {
         let mut p = SelfCal::probe(corr, ch, range);
         p.iter = [0, SWEEP_DIFF];
@@ -581,7 +581,7 @@ impl SelfCal {
             Ok(mc) if first => {
                 self.below[c] = Some(Reading { corr: 0, err_mc: mc });
                 self.iter[1] = SWEEP_SUM;
-                self.corr.halves = [HalfMatch::SUM; 2];
+                self.corr.halves = [HalfMatch::Sum; 2];
                 SweepStep::Again
             }
             Ok(sum) => {
@@ -600,7 +600,7 @@ impl SelfCal {
     fn sweep_keep(&mut self, kind: i16, even: i32, odd: i32) {
         let (c, idx) = (self.half_channel(), self.iter[0]);
         self.iter = [idx + 1, SWEEP_DIFF];
-        self.corr.halves = [HalfMatch::PROBE; 2];
+        self.corr.halves = [HalfMatch::Probe; 2];
         self.below[c] = Some(Reading { corr: i16::from(idx), err_mc: i64::from(even) });
         self.above[c] = Some(Reading { corr: kind, err_mc: i64::from(odd) });
     }
@@ -890,7 +890,7 @@ mod tests {
     }
 
     const EQUAL: Correction =
-        Correction { halves: [HalfMatch { gain: HalfMatch::ONE as i16, trim: 0 }; 2], ..ZERO };
+        Correction { halves: [HalfMatch::Measured { gain: HalfMatch::ONE as i16, trim: 0 }; 2], ..ZERO };
 
     const NO_SHIFT: [[i32; 16]; 2] = [[0; 16]; 2];
 
@@ -1224,7 +1224,7 @@ mod tests {
                 let p = px * 1024.0 / 957.0;
                 (other_of(&d, c, p) - other_of(&d, c, -p)) / (2.0 * p)
             };
-            let sweep = f64::from(HalfMatch::ONE) / f64::from(corr.halves[c].gain);
+            let sweep = f64::from(HalfMatch::ONE) / f64::from(corr.halves[c].gain());
             eprintln!(
                 "ch {c}: sine {sine:.5} chord 35 {:.5} 50 {:.5} sweep {sweep:.5}",
                 chord(35.0),
@@ -1244,7 +1244,7 @@ mod tests {
     fn only_the_offset_moves_between_halves_positions() {
         let cal = corrected(
             &unit_like_master(),
-            &Correction { halves: [HalfMatch::PROBE; 2], ..ZERO },
+            &Correction { halves: [HalfMatch::Probe; 2], ..ZERO },
             [false; 2],
         );
         for c in 0..2 {
@@ -1315,7 +1315,7 @@ mod tests {
         stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
         stored.bw_on = [[1; 16]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+        stored.halves = [HalfMatch::Measured { gain: 16000, trim: 3 }, HalfMatch::Measured { gain: 16500, trim: -2 }];
         let Progress::Done(run) = halves_run(&master, &line(1.018, -1.7), &mut 7) else { panic!() };
         let run_halves = run.halves;
         for range in [4, 9, 10, 13] {
@@ -1326,13 +1326,13 @@ mod tests {
                 // the full run's own result (same board, flat master gains: any range) for this channel
                 let want = run_halves[ch as usize];
                 assert!(
-                    (h.gain - i32::from(want.gain)).abs() <= 30
-                        && (h.trim - i32::from(want.trim)).abs() <= 1,
+                    (h.gain - i32::from(want.gain())).abs() <= 30
+                        && (h.trim - i32::from(want.trim())).abs() <= 1,
                     "range {range} ch {ch}: {h:?} run {want:?}"
                 );
                 assert_eq!(stored, before);
                 let mut want = stored;
-                want.halves = [HalfMatch::PROBE; 2]; // only the halves are replaced, as in the run
+                want.halves = [HalfMatch::Probe; 2]; // only the halves are replaced, as in the run
                 assert_eq!(*sc.current(), want);
             }
         }
@@ -1371,7 +1371,7 @@ mod tests {
                 assert_eq!(s.ch[ch as usize].pos, -70 + 5 * i32::from(idx));
                 assert_eq!(
                     sc.current().halves,
-                    [if rec == 0 { HalfMatch::PROBE } else { HalfMatch::SUM }; 2]
+                    [if rec == 0 { HalfMatch::Probe } else { HalfMatch::Sum }; 2]
                 );
                 let mut m = [None; 2];
                 m[ch as usize] =
@@ -1400,7 +1400,7 @@ mod tests {
         stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
         stored.bw_on = [[1; 16]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+        stored.halves = [HalfMatch::Measured { gain: 16000, trim: 3 }, HalfMatch::Measured { gain: 16500, trim: -2 }];
         for (ch, range) in [(0u8, 10u8), (1, 10), (0, 9)] {
             let before = stored;
             let (pts, sc) = sweep_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 5);
@@ -1445,14 +1445,14 @@ mod tests {
         assert_eq!(sc.sweep_step(&master, [Some(loud), None]), SweepStep::Failed(0, Fail::Signal));
         assert_eq!(sc.sweep_take(), Some(SweepStep::Failed(0, Fail::Signal)));
         assert_eq!(sc.sweep_take(), None);
-        assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-65, [HalfMatch::PROBE; 2]));
+        assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-65, [HalfMatch::Probe; 2]));
         assert_eq!(sc.sweep_step(&master, [None, None]), SweepStep::Failed(1, Fail::NoData));
         assert_eq!(sc.sweep_take(), Some(SweepStep::Failed(1, Fail::NoData)));
         // the first record fine, the second one loud: the position fails, the next one starts with the probe words
         assert_eq!(sc.sweep_step(&master, [flat(-3000), None]), SweepStep::Again);
-        assert_eq!(sc.current().halves, [HalfMatch::SUM; 2]);
+        assert_eq!(sc.current().halves, [HalfMatch::Sum; 2]);
         assert_eq!(sc.sweep_step(&master, [Some(loud), None]), SweepStep::Failed(2, Fail::Signal));
-        assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-55, [HalfMatch::PROBE; 2]));
+        assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-55, [HalfMatch::Probe; 2]));
         assert_eq!(sc.sweep_take(), Some(SweepStep::Failed(2, Fail::Signal)));
         // at the centre (idx 14) a flat record has 2 x FLAT_CODES of room only
         sc.iter = [14, 1];
@@ -2328,9 +2328,9 @@ mod tests {
     /// A probe gives back the halves it replaced, whatever they were; a Self-cal has none.
     #[test]
     fn probe_gives_back_any_halves() {
-        let h = |gain, trim| HalfMatch { gain, trim };
+        let h = |gain, trim| HalfMatch::Measured { gain, trim };
         for halves in [
-            [HalfMatch::PROBE; 2],
+            [HalfMatch::Probe; 2],
             [h(0, 0); 2],
             [h(i16::MIN, i16::MAX), h(i16::MAX, i16::MIN)],
             [h(16_089, 2), h(16_679, -2)],
@@ -2338,7 +2338,7 @@ mod tests {
             let stored = Correction { halves, ..ZERO };
             for sc in [SelfCal::probe(&stored, 1, 9), SelfCal::sweep(&stored, 0, 3)] {
                 assert!(sc.is_probe());
-                assert_eq!(sc.current().halves, [HalfMatch::PROBE; 2]);
+                assert_eq!(sc.current().halves, [HalfMatch::Probe; 2]);
                 assert_eq!(sc.probe_back(), Some(stored));
             }
         }

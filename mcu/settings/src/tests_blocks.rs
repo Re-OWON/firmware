@@ -74,7 +74,7 @@ fn correction(k: i16) -> Correction {
         *v = k - 119 * i as i16;
     }
     for (i, h) in c.halves.iter_mut().enumerate() {
-        (h.gain, h.trim) = (16_384 + k + i as i16, -5 - k - i as i16);
+        *h = scope_core::fe::HalfMatch::from_stored([16_384 + k + i as i16, -5 - k - i as i16]);
     }
     for (i, v) in c.mid.iter_mut().flatten().enumerate() {
         *v = (13 * i) as i8 ^ k as i8;

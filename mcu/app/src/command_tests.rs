@@ -1040,7 +1040,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
     stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
     stored.bw_on = [[1; 16]; 2];
     stored.mid = [[2; fpgamap::fe::RANGES]; 2];
-    stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+    stored.halves = [HalfMatch::Measured { gain: 16000, trim: 3 }, HalfMatch::Measured { gain: 16500, trim: -2 }];
     for range in [4u8, 9, 10, 13] {
         for ch in 0..2u8 {
             let mut u = with_autoset();
@@ -1052,7 +1052,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
             assert_eq!(*u.app.acq_setup(), Some(probe.setup()));
             let mut probing = stored;
-            probing.halves = [HalfMatch::PROBE; 2];
+            probing.halves = [HalfMatch::Probe; 2];
             assert_eq!(
                 u.engine.correction, probing,
                 "the stored cells in force, the halves as in the run"
@@ -1109,7 +1109,7 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
     use fpgamap::fe::HalfMatch;
     use fpgamap::selfcal::Fail;
     let mut stored = fpgamap::selfcal::ZERO;
-    stored.halves = [HalfMatch { gain: 16000, trim: -3 }, HalfMatch { gain: 16500, trim: -3 }];
+    stored.halves = [HalfMatch::Measured { gain: 16000, trim: -3 }, HalfMatch::Measured { gain: 16500, trim: -3 }];
     for (centre_mc, want) in [(2000, Ok(-2)), (40_000, Err(Fail::Range))] {
         let mut u = with_autoset();
         u.app.autoset = None;
@@ -1139,7 +1139,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
     stored.bw_on = [[1; 16]; 2];
     stored.mid = [[2; fpgamap::fe::RANGES]; 2];
-    stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+    stored.halves = [HalfMatch::Measured { gain: 16000, trim: 3 }, HalfMatch::Measured { gain: 16500, trim: -2 }];
     for ch in 0..2u8 {
         let mut u = with_autoset();
         u.app.autoset = None;
@@ -1157,7 +1157,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
         assert_eq!(u.app.half_sweep(&mut u.engine, 100, 1 - ch, 10, &stored), SweepAnswer::Busy);
         for idx in 0..SWEEP_POINTS {
             // probe words first (mean D = -3000), then the sum words (mean S = 1000): own = -2000, other = 4000
-            assert_eq!(u.engine.correction.halves, [HalfMatch::PROBE; 2], "idx {idx}");
+            assert_eq!(u.engine.correction.halves, [HalfMatch::Probe; 2], "idx {idx}");
             for mean in [-3000, 1000] {
                 assert_eq!(
                     u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored),
@@ -1209,7 +1209,7 @@ fn half_probe_cancel_and_busy() {
     use crate::selfcal::HalfAnswer;
     let mut stored = fpgamap::selfcal::ZERO;
     stored.ends = [[[7, 1]; 16]; 2];
-    stored.halves = [fpgamap::fe::HalfMatch { gain: 16100, trim: 1 }; 2];
+    stored.halves = [fpgamap::fe::HalfMatch::Measured { gain: 16100, trim: 1 }; 2];
     // a key: the in-force correction (not the saved one) back, no result, no Self-cal end
     let mut u = with_autoset();
     u.app.autoset = None;
@@ -2091,7 +2091,7 @@ fn gain_unit() -> (Unit, fpgamap::selfcal::Correction) {
     let mut u = Unit::boot();
     let mut stored = fpgamap::selfcal::ZERO;
     stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
-    stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+    stored.halves = [HalfMatch::Measured { gain: 16000, trim: 3 }, HalfMatch::Measured { gain: 16500, trim: -2 }];
     u.engine.correction = stored;
     u.app.gen.on = true;
     u.app.gen.set(Field::Freq, fpgamap::half_gain::TONE_UHZ as i64);
@@ -2133,9 +2133,9 @@ fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, m
     let s = 66.0;
     let skew = 1.0 - k * f64::from(HalfMatch::SKEW_WORD) / 1024.0;
     let kinds = [
-        (HalfMatch::SUM, s, 650),
-        (HalfMatch::PROBE, s * (k - 1.0).abs() / (1.0 + k), 400),
-        (HalfMatch::SKEW, s * skew / (1.0 + k), 400),
+        (HalfMatch::Sum, s, 650),
+        (HalfMatch::Probe, s * (k - 1.0).abs() / (1.0 + k), 400),
+        (HalfMatch::Skew, s * skew / (1.0 + k), 400),
     ];
     for (words, amp, wait) in kinds {
         assert_eq!(

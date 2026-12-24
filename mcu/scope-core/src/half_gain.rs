@@ -3,9 +3,9 @@
 //!
 //! Three kinds of record, each read as the magnitude of its tone bin (`tone`), RECORDS of each, summed. The pads carry
 //! own = p and other = k p:
-//!   S: gain words +1, +1       (`HalfMatch::SUM`)   |X| ~ 1 + k
-//!   P: gain words +1, -1       (`HalfMatch::PROBE`) |X| ~ |1 - k|
-//!   K: gain words +1, -922/1024 (`HalfMatch::SKEW`) |X| ~ 1 - 0.9 k
+//!   S: gain words +1, +1       (`HalfMatch::Sum`)   |X| ~ 1 + k
+//!   P: gain words +1, -1       (`HalfMatch::Probe`) |X| ~ |1 - k|
+//!   K: gain words +1, -922/1024 (`HalfMatch::Skew`) |X| ~ 1 - 0.9 k
 //! P / S gives k or 1 / k; K / S tells which of the two. A change of the generator level between the records enters k only
 //! times 1 - k (0.2 % of level = 0.004 % of k).
 //! K / S alone would give k too, but up to 0.14 % off: the FPGA rounds pad x 922 / 1024 to a whole code, a sawtooth of 10
@@ -34,7 +34,7 @@ pub const RANGE: u8 = HALF_RANGE;
 /// Records of each kind.
 const RECORDS: u8 = 8;
 /// The kinds in run order: S first, it shows a missing or wrong signal.
-const KINDS: [HalfMatch; 3] = [HalfMatch::SUM, HalfMatch::PROBE, HalfMatch::SKEW];
+const KINDS: [HalfMatch; 3] = [HalfMatch::Sum, HalfMatch::Probe, HalfMatch::Skew];
 /// Below this amplitude (milli-codes) there is no signal.
 const NO_SIGNAL_MC: i32 = 10_000;
 /// Accepted amplitude at the pads (milli-codes). The ratio depends on the level (the ADC's steps

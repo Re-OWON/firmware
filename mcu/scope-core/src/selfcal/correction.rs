@@ -29,7 +29,7 @@ pub struct Correction {
 pub const ZERO: Correction = Correction {
     ends: [[[0; 2]; 16]; 2],
     bw_on: [[0; 16]; 2],
-    halves: [HalfMatch::NOT_MEASURED; 2],
+    halves: [HalfMatch::NotMeasured; 2],
     mid: [[0; RANGES]; 2],
 };
 
@@ -63,8 +63,8 @@ impl Correction {
         match (cell, range) {
             (0 | 1, _) => self.ends[ch][range][cell as usize],
             (BW_CELL, _) => self.bw_on[ch][range],
-            (HALF_CELL, 0) => self.halves[ch].gain,
-            (HALF_CELL, 1) => self.halves[ch].trim,
+            (HALF_CELL, 0) => self.halves[ch].gain(),
+            (HALF_CELL, 1) => self.halves[ch].trim(),
             (MID_CELL, _) => self.mid[ch]
                 .get(range.wrapping_sub(RANGE_MIN as usize))
                 .map_or(0, |&v| i16::from(v)),
