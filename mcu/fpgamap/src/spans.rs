@@ -477,7 +477,10 @@ fn ets_lane(
     let gain = run.gain[lane];
     let trig = trigger.then(|| {
         let placed = match edge {
-            Some(e) => trig_align::with_place(phase, x, win, acq, ratio, e, vectors, gain),
+            Some(edge) => {
+                let take = trig_align::Take { x, win, acq, ratio, edge, vectors };
+                trig_align::with_place(phase, &take, gain)
+            }
             None => phase,
         };
         (*run, placed)
@@ -516,7 +519,9 @@ fn lane_phase(
 ) -> crate::hold::EtsPhase {
     match edge {
         Some(e) => {
-            let p = trig_align::phase_of(x, read.win, read.acq, ratio, e, read.vectors);
+            let (win, acq, vectors) = (read.win, read.acq, read.vectors);
+            let p =
+                trig_align::phase_of(&trig_align::Take { x, win, acq, ratio, edge: e, vectors });
             *skip = Some(p.skip);
             p
         }

@@ -799,7 +799,7 @@ mod tests {
     fn ets_meas_run(seed: u64, k: u16, exact: bool, post: usize) -> (Vec<MeasCase>, (f64, f64)) {
         use crate::acq::{Acq, AcqMode, Depth};
         use crate::meas_stream::{Levels, Levels2, Timing};
-        use crate::trig_align::{Edge, nominal_skip, phase_of, trig_index, with_place};
+        use crate::trig_align::{Edge, Take, nominal_skip, phase_of, trig_index, with_place};
         use crate::window::Window;
         // erf (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7)
         fn erf(x: f64) -> f64 {
@@ -868,16 +868,8 @@ mod tests {
                         .collect();
                     let x = &full[2000 - ti..2000 - ti + n];
                     let e = Edge { level: 0, falling: false };
-                    let mut q = with_place(
-                        phase_of(x, &win, &acq, ratio, e, true),
-                        x,
-                        &win,
-                        &acq,
-                        ratio,
-                        e,
-                        true,
-                        1024,
-                    );
+                    let take = Take { x, win: &win, acq: &acq, ratio, edge: e, vectors: true };
+                    let mut q = with_place(phase_of(&take), &take, 1024);
                     if q.ok {
                         // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac` samples
                         // before the trigger sample; ets_place: (nominal_skip + vectors) - before x ratio, rounded

@@ -118,7 +118,7 @@ pub const fn record_window(len: u32) -> Window {
 }
 
 /// PASS window of `len` samples from sample `start` of the record (`record_window` = from 0): the
-/// valid part of a roll record (`Plan::set_roll_take_len`) or the newest N samples of an FFT.
+/// valid part of a roll record (`Plan::set_partial`) or the newest N samples of an FFT.
 pub const fn part_window(start: u32, len: u32) -> Window {
     Window {
         mode: Mode::Pass,

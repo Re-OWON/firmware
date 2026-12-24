@@ -1,34 +1,11 @@
-//! Take plan of the shadow checks: a plan of read-out takes per main-loop pass (display, measure, !
-//FFT). The MCU shadows read a record (the held one after STOP / Single, else the newest finished !
-//one) through the readout's host take in steps small enough for one main-loop pass each (pass !
-//limits: p99 <= 10 ms, max <= 30 ms), so keys, USB and the watchdog keep being served between !
-//them. ! ! One shadow run on one record, in run and hold alike: ONE host take (CMD_TAKE) claims the
-//record, ! every later read re-windows it (CMD_REWINDOW: the window rows as now written, no new
-//take), ONE ! release at the end. A second CMD_TAKE per run would not do: a run-mode take marks the
-//newest ! finished record as read and answers only one finished after it, so with no second record
-//! (NORMAL, one Force) the second take never gets READY. The reads, in this order: !  1. display:
-//the display window (every read writes its own window first; the FPGA copies it at CMD_TAKE and at
-//!     CMD_REWINDOW), the shown lanes in one pass, `win_len` pops each -> spans; !  2. decode
-//(`Config::decode`): the shown window's samples of the decode lane(s) !     (`DecodeTake`; RUN: at
-//most LIVE_DECODE_MAX = 8192 samples, pre-roll included; held: the whole window), one
-//`Step::Take{rewindow:true}` !     right after the display read, popped in TIMING_CHUNK_POPS steps
-//(tag DECODE_TAG) into the decode job through !     the shadow's `DecodeSink` (one lane, or the
-//pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane !     is on; the fw sends it
-//at most every decode_job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT take; !
-//3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep
-//records too), lane A then lane B of the channels on; two reads of the held record (meas_stream.rs:
-//read 0 !     levels -> thresholds, read 1 timing; read 1 = Step::Replay of the read-0 codes when
-//the arena holds them: !     `Plan::ram_lanes`, or the 8K FFT input codes of
-//`Plan::fft_codes_lane`); a run with an FFT take (16K and 8K) !     measures at most one lane, and
-//only one whose published result is MEAS_RENEW_MS old (`Config::meas_age`); !  4. FFT: N
-//consecutive samples of the source lane from the record start (the FFT row's record has depth N): !
-//8K = one read straight into the 16 KB arena (DMA: x[2k] / x[2k+1] land as re / im of complex point
-//k); !     16K = two reads of the held record: read 0 folds the windowed halves into the arena
-//(`fft_mcu::fold2_add`) !     and runs the 8K real path (the even bins), read 1 accumulates the
-//radix-4 decimation-in-frequency first stage !     of the bins 4k + 1 (`fft_mcu::dif4_add`,
-//windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT; !  5. release (once, after the
-//last FIFO read). ! Steps 2-4 change the read-out window registers (interface v3 has no FPGA trace
-//render sharing them).
+//! Take plan of the shadow: the MCU's own read of a finished record (the held one after STOP /
+//! Single, else the newest finished one) through the FPGA read-out take, in steps small enough for
+//! one main-loop pass each (p99 <= 10 ms, max <= 30 ms), so keys, USB and the watchdog are served.
+//! One run = ONE CMD_TAKE that claims the record, every later read re-windows it (CMD_REWINDOW: the
+//! window rows as now written, no new take), ONE release at the end. A second CMD_TAKE per run
+//! never gets READY when no second record follows: a run-mode take answers only a record finished
+//! after the one it marked read. The reads in their order are listed at `Plan`.
+//! Steps 2-4 change the read-out window registers (interface v3 has no FPGA trace render sharing them).
 
 use crate::acq::Acq;
 
@@ -115,6 +92,29 @@ pub use lanes::{
 pub use pacer::FftPacer;
 pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_window};
 
+/// The reads of one run, in this order:
+///  1. display: the display window (every read writes its own window first; the FPGA copies it at
+///     CMD_TAKE and at CMD_REWINDOW), the shown lanes in one pass, `win_len` pops each -> spans;
+///  2. decode (`Config::decode`): the shown window's samples of the decode lane(s) (`DecodeTake`;
+///     RUN: at most LIVE_DECODE_MAX = 8192 samples, pre-roll included; held: the whole window), one
+///     `Step::Take{rewindow:true}` right after the display read, popped in TIMING_CHUNK_POPS steps
+///     (tag DECODE_TAG) into the decode job through the shadow's `DecodeSink` (one lane, or the
+///     pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane is on; the fw sends it
+///     at most every decode_job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT take;
+///  3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep
+///     records too), lane A then lane B of the channels on; two reads of the held record
+///     (meas_stream::Levels read 0 -> thresholds, read 1 timing; read 1 = Step::Replay of the
+///     read-0 codes when the arena holds them: `Plan::ram_lanes`, or the 8K FFT input codes of
+///     `Plan::fft_codes_lane`); a run with an FFT take (16K and 8K) measures at most one lane, and
+///     only one whose published result is MEAS_RENEW_MS old (`Config::meas_age`);
+///  4. FFT: N consecutive samples of the source lane from the record start (the FFT row's record
+///     has depth N): 8K = one read straight into the 16 KB arena (DMA: x[2k] / x[2k+1] land as re /
+///     im of complex point k); 16K = two reads of the held record: read 0 folds the windowed halves
+///     into the arena (`fft_mcu::fold2_add`) and runs the 8K real path (the even bins), read 1
+///     accumulates the radix-4 decimation-in-frequency first stage of the bins 4k + 1
+///     (`fft_mcu::dif4_add`, windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT;
+///  5. release (once, after the last FIFO read).
+///
 /// Step sequence of one shadow run; `current` is the step to run in this pass, `done` advances after it ran.
 #[derive(Clone, Copy, Debug)]
 pub struct Plan {
@@ -124,7 +124,7 @@ pub struct Plan {
     claimed: bool,
     aborted: bool,
     /// The written samples [lo, hi) of a partly written record, from the first READY: a roll record's last
-    /// `Acq::roll_filled` (`set_roll_take_len`) or a cut deep record's written part (`set_cut`); None = a
+    /// `Acq::roll_filled` or a cut deep record's written part (`set_partial`); None = a
     /// complete record (or the registers not read yet). lo <= hi <= depth.
     valid: Option<(u32, u32)>,
     /// The take list (`takes`) of `cfg` and `valid`, its only inputs: built in `new` and rebuilt by
@@ -244,13 +244,19 @@ impl Plan {
             && self.cursor.at == 1
     }
 
-    /// Roll record (review): a running roll record is valid only in its last `filled` samples (the ones before
-    /// are stale data of an earlier fill), so measure and FFT read only those. Called once with the display take's
-    /// READY (step 1: the plan's later steps are then built from the valid part); `take_len` = TAKE_LEN (0x5A, valid
-    /// from take ready), `acq` the roll acquisition. Later calls and calls past the first take are ignored.
-    pub fn set_roll_take_len(&mut self, acq: &Acq, take_len: u16) {
-        let (lo, hi) = crate::start::Partial::Roll { take_len }.samples(acq);
-        self.set_valid(lo, hi);
+    /// The written part of a partly written record, called once with the display take's READY (step 1:
+    /// the plan's later steps are then built from the valid part), later calls and calls past the first
+    /// take are ignored: a roll record is valid only in its last `Acq::roll_filled` samples (the ones before
+    /// are stale data of an earlier fill; `take_len` = TAKE_LEN 0x5A, valid from take ready), a cut deep record
+    /// in its written samples; measure and FFT read only those. A complete record stays whole.
+    pub fn set_partial(&mut self, acq: &Acq, part: crate::start::Partial) {
+        let (lo, hi) = part.samples(acq);
+        let cut = matches!(part, crate::start::Partial::Cut { .. });
+        if !matches!(part, crate::start::Partial::Whole)
+            && (!cut || (lo, hi) != (0, acq.depth.samples()))
+        {
+            self.set_valid(lo, hi);
+        }
     }
 
     /// The display take reads `read` (`chan_math::display_read`: the Math LPF's read of the display window).
@@ -279,15 +285,6 @@ impl Plan {
             (lead, len) => {
                 Window { mode: Mode::Pass, win_start: w.win_start - i32::from(lead), win_len: len }
             }
-        }
-    }
-
-    /// The part of a cut record (`Partial::Cut`), called once with the display take's READY: measure and FFT read only
-    /// its written samples. A complete record stays whole.
-    pub fn set_cut(&mut self, acq: &Acq, part: crate::start::Partial) {
-        let (lo, hi) = part.samples(acq);
-        if (lo, hi) != (0, acq.depth.samples()) {
-            self.set_valid(lo, hi);
         }
     }
 
@@ -786,8 +783,6 @@ mod tests {
     }
     use crate::acq::AcqMode;
 
-    /// A ramp -128..127 twice (one wrap), popped sign-extended in two chunks: n, CRC = zlib of the code bytes in one
-    /// go, range, 1 jump; a flipped sample changes the CRC and adds 2 jumps.
     /// The `SHADOWF` `src` names the lane + 1 (it printed 1 for a Math take).
     #[test]
     fn shadowf_src_is_lane_plus_one() {
@@ -795,6 +790,8 @@ mod tests {
         assert_eq!([src(FftSource::Ch1), src(FftSource::Ch2), src(FftSource::Math)], [1, 2, 3]);
     }
 
+    /// A ramp -128..127 twice (one wrap), popped sign-extended in two chunks: n, CRC = zlib of the code bytes in one
+    /// go, range, 1 jump; a flipped sample changes the CRC and adds 2 jumps.
     #[test]
     fn take_stats_ramp() {
         let codes: std::vec::Vec<i8> =
@@ -1265,7 +1262,7 @@ mod tests {
                         f_wins.push(window);
                     }
                 }
-                Step::WaitReady => plan.set_roll_take_len(acq, take_len),
+                Step::WaitReady => plan.set_partial(&acq, crate::start::Partial::Roll { take_len }),
                 Step::Pop {
                     purpose: Purpose::Measure,
                     lanes: [Some(Ch1), None],
@@ -1369,7 +1366,7 @@ mod tests {
                 assert_eq!((wins.len(), pops), (0, 0), "take_len {take_len}");
             }
             let mut plan = Plan::new(cfg_roll(&a, fft)).unwrap();
-            plan.set_roll_take_len(&a, take_len);
+            plan.set_partial(&a, crate::start::Partial::Roll { take_len });
             assert_eq!(plan.fft_skipped(), !expect_fft, "take_len {take_len}");
         }
         let mut plan = Plan::new(cfg(depth, [true, false], false, fft)).unwrap();
@@ -1399,14 +1396,14 @@ mod tests {
     }
 
     /// Measure and FFT of a held non-roll deep record cut by a stop request read only its written samples
-    /// (`window::cut_samples` [lo, hi), the rule of the display / screen / CSV mask). Table K32 DUAL, K32 PEAK and K64
+    /// (`window::written_until` [lo, hi), the rule of the display / screen / CSV mask). Table K32 DUAL, K32 PEAK and K64
     /// SINGLE x take_short 0 / half the post part / saturated x take_len full / half / 9000 / 1000 / 0, FFT off / 8K /
-    /// 16K: the plan walked like the fw (set_cut at the display take's READY), every pop (measure reads 0 and 1, both
+    /// 16K: the plan walked like the fw (set_partial at the display take's READY), every pop (measure reads 0 and 1, both
     /// lanes; FFT reads) of a simulated record whose stale samples are code 100 lies in [lo, hi), the measure levels
     /// never see 100, the measure pops = the written part (K64: at most 65535), the FFT = the newest N written samples
     /// [hi - N, hi) when N are written, else skipped; a complete record reads as before (measure and FFT from 0).
     /// Records that fit one slot (S16K DUAL / SINGLE / PEAK, K32 SINGLE) are not deep: no cut
-    /// (`cut_samples` None), set_cut leaves the plan whole (the same steps as without it) and no FFT is skipped.
+    /// (`written_until` whole), set_partial leaves the plan whole (the same steps as without it) and no FFT is skipped.
     #[test]
     fn cut_deep_record_reads_the_written_part_only() {
         use crate::acq::Depth;
@@ -1492,7 +1489,7 @@ mod tests {
                                         f_wins.push(window);
                                     }
                                 }
-                                Step::WaitReady => plan.set_cut(&a, cut_part(&a, len, short)),
+                                Step::WaitReady => plan.set_partial(&a, cut_part(&a, len, short)),
                                 Step::Pop { purpose: Purpose::Display, .. } => {}
                                 Step::Pop { purpose, lanes, first, count, read } => {
                                     let at = win.unwrap().win_start as u32 + first;
@@ -1651,8 +1648,8 @@ mod tests {
                                         reference: short & 0x7FFF,
                                         triggered: true,
                                     };
-                                    crate::start::Partial::of(&a, false, || taken)
-                                        .set_plan(&mut plan, &a);
+                                    let part = crate::start::Partial::of(&a, false, || taken);
+                                    plan.set_partial(&a, part);
                                 }
                                 steps.push(plan.current());
                                 plan.done();
@@ -1661,7 +1658,7 @@ mod tests {
                         };
                         let (whole, cut) = (walk(false), walk(true));
                         let ctx = std::format!("{a:?} len {len} short {short} fft {fft:?}");
-                        assert_eq!(cut, whole, "{ctx}: set_cut changed the plan");
+                        assert_eq!(cut, whole, "{ctx}: set_partial changed the plan");
                         assert_eq!((cut.1, cut.2), (None, false), "{ctx}: cut or FFT skipped");
                         slot_cases += 1;
                     }
@@ -1681,7 +1678,8 @@ mod tests {
         };
         let mut plan = Plan::new(cfg(4096, [true, true], true, None)).unwrap();
         plan.done();
-        crate::start::Partial::of(&k4, false, || unreachable!()).set_plan(&mut plan, &k4);
+        let whole = crate::start::Partial::of(&k4, false, || unreachable!());
+        plan.set_partial(&k4, whole);
         assert_eq!((plan.valid, plan.measure_pops()), (None, 4096));
     }
 
@@ -1829,7 +1827,7 @@ mod tests {
         let (mut p, mut v) = (Plan::new(c).unwrap(), Vec::new());
         while p.current() != Step::Done {
             if p.current() == Step::WaitReady {
-                p.set_cut(a, part);
+                p.set_partial(a, part);
             }
             v.push(p.current());
             p.done();
@@ -1978,7 +1976,7 @@ mod tests {
         lane_reads_with(c, |_| {}).1
     }
 
-    /// `lane_reads` of a plan walked like the fw: `at_ready` runs at every WaitReady (set_cut / set_roll_take_len; the
+    /// `lane_reads` of a plan walked like the fw: `at_ready` runs at every WaitReady (set_partial; the
     /// plan ignores calls past the display take's READY). Returns the plan at its end (valid part set) and the reads.
     fn lane_reads_with(c: Config, mut at_ready: impl FnMut(&mut Plan)) -> (Plan, [[u32; 4]; 2]) {
         let mut p = Plan::new(c).unwrap();
@@ -2019,7 +2017,7 @@ mod tests {
         use crate::acq::Depth;
         fn whole(_: &mut Plan) {}
         fn roll(p: &mut Plan) {
-            p.set_roll_take_len(
+            p.set_partial(
                 &Acq {
                     tb: crate::acq::ROLL_FROM_TB,
                     depth: Depth::K32,
@@ -2029,7 +2027,7 @@ mod tests {
                     seg_choice: 0,
                     lp: 0,
                 },
-                1000,
+                crate::start::Partial::Roll { take_len: 1000 },
             );
         }
         fn cut(p: &mut Plan) {
@@ -2042,7 +2040,7 @@ mod tests {
                 seg_choice: 0,
                 lp: 0,
             };
-            p.set_cut(&acq, cut_part(&acq, 1000, 0));
+            p.set_partial(&acq, cut_part(&acq, 1000, 0));
         }
         [("whole", whole), ("roll", roll), ("cut", cut)]
     }
@@ -2518,7 +2516,7 @@ mod tests {
     }
 
     /// The cached take list equals a fresh `takes()` and every step equals the step of the
-    /// fresh list (the pre-C15 per-call `step_at`) after each mutator (`new`, `done`, `set_roll_take_len`, `set_cut`,
+    /// fresh list (the pre-C15 per-call `step_at`) after each mutator (`new`, `done`, `set_partial`,
     /// `abort`) over the plan matrix (measure / Math, FFT, decode, roll and cut valid parts set before, at and after
     /// the display take's READY), so a stale cache is impossible.
     #[test]
@@ -2583,11 +2581,20 @@ mod tests {
                                     if pos == set_at {
                                         let before = p.take_list().to_vec();
                                         match set {
-                                            0 => p.set_roll_take_len(&a, 0),
-                                            1 => p.set_roll_take_len(&a, 3000),
-                                            2 => p.set_cut(&a, cut_part(&a, 100, 7)),
-                                            3 => p.set_cut(&a, cut_part(&a, 0xFFFF, 0)),
-                                            _ => p.set_roll_take_len(&a, 0xFFFF),
+                                            0 => p.set_partial(
+                                                &a,
+                                                crate::start::Partial::Roll { take_len: 0 },
+                                            ),
+                                            1 => p.set_partial(
+                                                &a,
+                                                crate::start::Partial::Roll { take_len: 3000 },
+                                            ),
+                                            2 => p.set_partial(&a, cut_part(&a, 100, 7)),
+                                            3 => p.set_partial(&a, cut_part(&a, 0xFFFF, 0)),
+                                            _ => p.set_partial(
+                                                &a,
+                                                crate::start::Partial::Roll { take_len: 0xFFFF },
+                                            ),
                                         }
                                         changed += u32::from(p.take_list() != &before[..]);
                                         same(&p);

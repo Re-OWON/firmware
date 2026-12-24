@@ -39,6 +39,11 @@
 use crate::acq::{Acq, Slope, Trig, TrigKind};
 use crate::window::Window;
 
+/// Filter samples an interpolated output needs before / after its sample s:
+/// x[s - LEAD ..= s + TAIL] (`interp::TAPS` taps).
+const LEAD: i32 = crate::interp::TAPS as i32 / 2 - 1;
+const TAIL: i32 = crate::interp::TAPS as i32 / 2;
+
 /// Samples the INTERP source take reads beyond the window's own source on each side; the alignment shift range.
 pub const SPARE: u16 = 4;
 
@@ -47,8 +52,9 @@ pub const SPARE: u16 = 4;
 pub const MIN_RATIO: u16 = 2;
 
 /// Source samples one aligned lane buffers: an INTERP window spans <= 150 samples
-/// (`Window::of`: ratio >= 2 = win_len 300 outputs over <= 150 samples) + the 7 filter samples + 2 x SPARE.
-pub const SRC_MAX: usize = 150 + 7 + 2 * SPARE as usize;
+/// (`Window::of`: ratio >= 2 = win_len 300 outputs over <= 150 samples) + the TAPS - 1 filter
+/// samples + 2 x SPARE.
+pub const SRC_MAX: usize = 150 + crate::interp::TAPS - 1 + 2 * SPARE as usize;
 
 /// The trigger edge in record codes (one ADC code = one code, `acq::trig_level`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +66,9 @@ pub struct Edge {
 impl Edge {
     /// The edge an edge trigger `t` fires on; `mean` = the source's running mean (AC / relative
     /// level: the FPGA threshold is mean + level). None for the other trigger types (their trigger
-    /// sample is no level crossing of the slope) and for a relative level without a mean.
+    /// sample is no level crossing of the slope) and for a relative level without a mean. mean +
+    /// level is clamped to the i8 record codes: a level beyond them is crossed by no sample, so
+    /// the search finds no edge there, and `Edge::level` stays in the range of `bracket`.
     pub fn of(t: &Trig, mean: Option<i8>) -> Option<Edge> {
         if t.qual.kind != TrigKind::Edge {
             return None;
@@ -82,16 +90,16 @@ pub struct Align {
 }
 
 /// Position (outputs, relative to index `trig`, rounded to the nearest output) where the drawn edge crosses the level of
-/// `e`: the edge through the bracket nearest `trig` (x[m - 1] < level <= x[m], falling: mirrored, m within +-SPARE of
-/// `trig`), measured as the eye and the unit check see it: the least-squares line
+/// `e`: the edge through the bracket nearest `trig` (x[m - 1] < level <= x[m], falling: mirrored,
+/// m within -SPARE + 1 ..= +SPARE of `trig`), measured as the eye and the unit check see it: the least-squares line
 /// through the drawn columns' mid points within a band around the level (1/4 of the take's extent, at most half the
 /// distance to the nearer extreme: a level near a peak keeps the curved part out of the line), its crossing of the
 /// level. The column of output o draws the span of two points (`spans::Style`): join (`vectors` false) output o and
 /// o + 1, mid point (y(o) + y(o + 1)) / 2; vectors (the fw's style, `window::Render` default) output o - 1 and o, mid
 /// point (y(o - 1) + y(o)) / 2, i.e. the join column one column right (measured on the unit: the join model put the vectors-drawn
 /// edge at 150.92 on average).
-/// - The drawn curve: output k (0..ratio) after sample s draws `interp::point` of x[s - 3 ..= s + 4] at phase
-///   floor(16 k / ratio), so above ratio 16 it is a staircase (2.5 outputs per phase at ratio 40, the 5 ns/div window).
+/// - The drawn curve: output k (0..ratio) after sample s draws `interp::point` of
+///   x[s - LEAD ..= s + TAIL] at phase floor(16 k / ratio), so above ratio 16 it is a staircase (2.5 outputs per phase at ratio 40, the 5 ns/div window).
 /// - Why a line fit, not one output: one code of the record is up to ratio / (codes per sample) outputs (a 20 ns edge
 ///   at 5 ns/div: 36 codes per sample at ratio 40 = 1.1 columns per code) and the staircase steps by ratio / 16 outputs,
 ///   so the first output at or beyond the level (the earlier rule) moved by up to 2.5 columns with the edge's phase
@@ -100,6 +108,7 @@ pub struct Align {
 ///   below the level to the first at or above it, always both), each side until the first column outside the band, turning back (the slope's end:
 ///   a peak inside the band would flatten the line) or one sample (`ratio` outputs) from the bracket; the crossing is
 ///   kept within them. Cost: <= 2 x ratio + 2 columns x 2 points x 8 taps per trigger-lane read.
+#[cfg(test)]
 pub fn crossing_out(x: &[i8], trig: i32, e: Edge, ratio: u16, vectors: bool) -> Option<i32> {
     Some(crossing_at(x, trig, bracket(x, trig, e)?, e, ratio, vectors))
 }
@@ -111,10 +120,10 @@ fn drawn_point(x: &[i8], falling: bool, m: i32, ratio: u16, o: i32) -> Option<i3
     use crate::interp::{TAPS, phase, point};
     let r = i32::from(ratio);
     let s = m - 1 + o.div_euclid(r);
-    if s < 3 || s + 4 >= x.len() as i32 {
+    if s < LEAD || s + TAIL >= x.len() as i32 {
         return None;
     }
-    let mut w: [i8; TAPS] = x[(s - 3) as usize..(s + 5) as usize].try_into().ok()?;
+    let mut w: [i8; TAPS] = x[(s - LEAD) as usize..(s + TAIL + 1) as usize].try_into().ok()?;
     if falling {
         w = w.map(i8::saturating_neg);
     }
@@ -128,26 +137,26 @@ fn drawn_point(x: &[i8], falling: bool, m: i32, ratio: u16, o: i32) -> Option<i3
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) -> i32 {
-    let sg = |v: i8| if e.falling { v.saturating_neg() } else { v };
+    let sg = |c: i8| if e.falling { c.saturating_neg() } else { c };
     let l = i32::from(if e.falling { -e.level } else { e.level });
     let r = i32::from(ratio);
     let y = |o: i32| drawn_point(x, e.falling, m, ratio, o);
-    // the column of output o draws outputs o - v and o + 1 - v (v = 1: vectors, 0: join): drawn(j) = y(j - v), its mid
-    // point 2 x = drawn(o) + drawn(o + 1)
-    let v = i32::from(vectors);
-    let drawn = |j: i32| y(j - v);
+    // the column of output o draws outputs o - back and o + 1 - back (back = 1: vectors, 0: join):
+    // drawn(j) = y(j - back), its mid point 2 x = drawn(o) + drawn(o + 1)
+    let back_cols = i32::from(vectors);
+    let drawn = |j: i32| y(j - back_cols);
     // the column whose span reaches the first output at or above the level (output ratio = sample m is) from the one
     // before it: the fit's reference column
-    let k = (1..r).find(|&k| y(k).is_some_and(|v| v >= l)).unwrap_or(r) + v;
-    let (lo, hi) = x.iter().fold((i8::MAX, i8::MIN), |(lo, hi), &v| (lo.min(sg(v)), hi.max(sg(v))));
+    let k = (1..r).find(|&k| y(k).is_some_and(|code| code >= l)).unwrap_or(r) + back_cols;
+    let (lo, hi) = x.iter().fold((i8::MAX, i8::MIN), |(lo, hi), &c| (lo.min(sg(c)), hi.max(sg(c))));
     let band =
         ((i32::from(hi) - i32::from(lo)) / 4).min((i32::from(hi) - l).min(l - i32::from(lo)) / 2);
     // sums of the fit: n, x, y, xx, xy (x = output - k, y = 2 x the mid point)
     // (i32: n <= 2 ratio + 2 columns, |dx| <= ratio + 1, |dy| <= 256: the sums stay below 2^31 up to ratio 600, the
     // window's 300 outputs bound it; the products below are formed in i64)
     let mut f = [0i32; 5];
-    let mut add = |o: i32, v: i32| {
-        let (dx, dy) = (o - k, v);
+    let mut add = |o: i32, value: i32| {
+        let (dx, dy) = (o - k, value);
         f[0] += 1;
         f[1] += dx;
         f[2] += dy;
@@ -163,13 +172,13 @@ fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) 
     loop {
         let step = 1 - 2 * side as i32;
         if let (Some(p), Some(q)) = (shared, drawn(o + i32::from(step > 0))) {
-            let v = p + q;
-            let back = last.is_some_and(|p: i32| (v - p) * step < 0);
+            let value = p + q;
+            let back = last.is_some_and(|p: i32| (value - p) * step < 0);
             if (o == k || o == k - 1)
-                || !((v - 2 * l).abs() > 2 * band || (o - k).abs() > r || back)
+                || !((value - 2 * l).abs() > 2 * band || (o - k).abs() > r || back)
             {
-                add(o, v);
-                (ends[side], last, shared) = (o, Some(v), Some(q));
+                add(o, value);
+                (ends[side], last, shared) = (o, Some(value), Some(q));
                 o += step;
                 continue;
             }
@@ -192,12 +201,14 @@ fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) 
 }
 
 /// The sample bracket of `crossing_out`: m with x[m - 1] < level <= x[m] (falling: mirrored) nearest `trig`, within
-/// +-SPARE samples of it and the take's full windows.
+/// trig - SPARE + 1 ..= trig + SPARE (-3..=+4 samples of it) and the take's full windows.
 pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
     let sg = |v: i8| if e.falling { v.saturating_neg() } else { v };
     let l = i32::from(if e.falling { -e.level } else { e.level });
-    let (lo, hi) =
-        ((trig - i32::from(SPARE) + 1).max(4), (trig + i32::from(SPARE)).min(x.len() as i32 - 4));
+    let (lo, hi) = (
+        (trig - i32::from(SPARE) + 1).max(LEAD + 1),
+        (trig + i32::from(SPARE)).min(x.len() as i32 - TAIL),
+    );
     let at = |m: i32| {
         lo <= m
             && m <= hi
@@ -216,16 +227,22 @@ pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
     None
 }
 
+/// One buffered source take `x` of the INTERP window `win` of record `acq`, drawn in the trace
+/// style `vectors` (true = vectors, false = join), aligned for `edge` at `ratio` columns per sample.
+#[derive(Clone, Copy)]
+pub struct Take<'a> {
+    pub x: &'a [i8],
+    pub win: &'a Window,
+    pub acq: &'a Acq,
+    pub ratio: u16,
+    pub edge: Edge,
+    pub vectors: bool,
+}
+
 /// `skip_of` with the record's phase quality for ETS (hold_ets.rs): `ok` = a crossing found, the
 /// skip not clamped to the spare samples' range and the bracket's step >= hold::ETS_MIN_STEP codes.
-pub fn phase_of(
-    x: &[i8],
-    win: &Window,
-    acq: &Acq,
-    ratio: u16,
-    edge: Edge,
-    vectors: bool,
-) -> crate::hold::EtsPhase {
+pub fn phase_of(t: &Take) -> crate::hold::EtsPhase {
+    let Take { x, win, acq, ratio, edge, vectors } = *t;
     let trig = trig_index(win, acq);
     let m = bracket(x, trig, edge);
     let pos = m.map(|m| crossing_at(x, trig, m, edge, ratio, vectors));
@@ -245,16 +262,8 @@ pub fn phase_of(
 /// inlined into it (fw memory.x cold block, the sinc search is off the fast flash).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
-pub fn with_place(
-    p: crate::hold::EtsPhase,
-    x: &[i8],
-    win: &Window,
-    acq: &Acq,
-    ratio: u16,
-    edge: Edge,
-    vectors: bool,
-    gain: i16,
-) -> crate::hold::EtsPhase {
+pub fn with_place(p: crate::hold::EtsPhase, t: &Take, gain: i16) -> crate::hold::EtsPhase {
+    let Take { x, win, acq, ratio, edge, vectors } = *t;
     if !p.ok {
         return p;
     }
@@ -356,6 +365,7 @@ pub fn ets_place(
 }
 
 /// Leading interpolated outputs to drop: the nominal start (`nominal_skip`) + the crossing's offset in outputs (`crossing_out`), within [0, 2 x SPARE x ratio] (the outputs the spare samples give).
+#[cfg(test)]
 pub fn skip(pos: Option<i32>, win: &Window, ratio: u16) -> u16 {
     (i32::from(nominal_skip(win, ratio)) + pos.unwrap_or(0))
         .clamp(0, 2 * i32::from(SPARE) * i32::from(ratio)) as u16
@@ -371,11 +381,13 @@ pub fn nominal_skip(win: &Window, ratio: u16) -> u16 {
 
 /// Index of the trigger sample (`Acq::trig_sample`) in the INTERP source take of `win` (may lie outside it).
 pub fn trig_index(win: &Window, acq: &Acq) -> i32 {
-    acq.trig_sample() - (win.win_start - 3 - i32::from(SPARE))
+    acq.trig_sample() - (win.win_start - LEAD - i32::from(SPARE))
 }
 
 /// The skip of one buffered source take `x` of `win` (`count` = its pops) drawn in the trace style `vectors`: aligned
-/// for `edge` when the window is aligned (ratio >= MIN_RATIO), else nominal.
+/// for `edge` when the bracket search finds a crossing, else nominal (the caller passes aligned
+/// windows only).
+#[cfg(test)]
 pub fn skip_of(x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vectors: bool) -> u16 {
     skip(crossing_out(x, trig_index(win, acq), edge, ratio, vectors), win, ratio)
 }
@@ -565,9 +577,14 @@ mod tests {
                         .round() as i8
                     })
                     .collect();
-                let p = phase_of(&x, &win, &acq, ratio, e, true);
+                let p =
+                    phase_of(&Take { x: &x, win: &win, acq: &acq, ratio, edge: e, vectors: true });
                 assert!(p.ok, "frac {frac}");
-                let q = with_place(p, &x, &win, &acq, ratio, e, true, 1024);
+                let q = with_place(
+                    p,
+                    &Take { x: &x, win: &win, acq: &acq, ratio, edge: e, vectors: true },
+                    1024,
+                );
                 assert!(q.ok && q.skip == p.skip);
                 let exact = f64::from(nominal_skip(&win, ratio) + 1) - frac * f64::from(ratio);
                 worst = worst.max((f64::from(q.place) - exact).abs());
@@ -581,12 +598,14 @@ mod tests {
         assert_eq!(
             with_place(
                 bad,
-                &[0; 8],
-                &win,
-                &acq,
-                ratio,
-                Edge { level: 0, falling: false },
-                true,
+                &Take {
+                    x: &[0; 8],
+                    win: &win,
+                    acq: &acq,
+                    ratio,
+                    edge: Edge { level: 0, falling: false },
+                    vectors: true,
+                },
                 1024
             ),
             bad
@@ -642,16 +661,8 @@ mod tests {
                         .round() as i8
                     })
                     .collect();
-                let q = with_place(
-                    phase_of(&x, &win, &acq, ratio, e, true),
-                    &x,
-                    &win,
-                    &acq,
-                    ratio,
-                    e,
-                    true,
-                    1024,
-                );
+                let take = Take { x: &x, win: &win, acq: &acq, ratio, edge: e, vectors: true };
+                let q = with_place(phase_of(&take), &take, 1024);
                 assert!(q.ok, "amp {amp} frac {frac}");
                 h[(q.place % ratio) as usize * 20 / ratio as usize] += 1;
             }
@@ -689,16 +700,23 @@ mod tests {
             (0..n).map(|k| (slope * (k as f64 - at)).round().clamp(-100.0, 100.0) as i8).collect()
         };
         let good = rec(30.0, f64::from(ti) - 0.4);
-        let p = phase_of(&good, &win, &acq, ratio, e, true);
+        let p = phase_of(&Take { x: &good, win: &win, acq: &acq, ratio, edge: e, vectors: true });
         assert!(p.ok, "steep crossing near the trigger");
         assert_eq!(p.skip, skip_of(&good, &win, &acq, ratio, e, true));
         // no crossing (flat record)
         let flat = std::vec![10i8; n];
-        assert!(!phase_of(&flat, &win, &acq, ratio, e, true).ok, "no crossing");
+        assert!(
+            !phase_of(&Take { x: &flat, win: &win, acq: &acq, ratio, edge: e, vectors: true }).ok,
+            "no crossing"
+        );
         // shallow slope: bracket step < 8 codes
         let shallow = rec(5.0, f64::from(ti) - 0.4);
         assert!(crossing_out(&shallow, ti, e, ratio, true).is_some());
-        assert!(!phase_of(&shallow, &win, &acq, ratio, e, true).ok, "bracket step 5 codes");
+        assert!(
+            !phase_of(&Take { x: &shallow, win: &win, acq: &acq, ratio, edge: e, vectors: true })
+                .ok,
+            "bracket step 5 codes"
+        );
         // a crossing at the far end of the spare range: the skip clamps
         let late = rec(30.0, f64::from(ti) + f64::from(SPARE) - 0.05);
         let pos = crossing_out(&late, ti, e, ratio, true).expect("crossing within +-SPARE");
@@ -706,7 +724,10 @@ mod tests {
             i32::from(nominal_skip(&win, ratio)) + pos > 2 * i32::from(SPARE) * i32::from(ratio),
             "clamped case: pos {pos}"
         );
-        assert!(!phase_of(&late, &win, &acq, ratio, e, true).ok, "clamped skip");
+        assert!(
+            !phase_of(&Take { x: &late, win: &win, acq: &acq, ratio, edge: e, vectors: true }).ok,
+            "clamped skip"
+        );
     }
 
     /// Size cut: `bracket`'s outward loop returns what the earlier iterator form did (the crossing
