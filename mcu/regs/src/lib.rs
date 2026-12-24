@@ -328,12 +328,17 @@ pub trait Bus {
     /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width. The reads
     /// of a two-row value (the stats rows) see one value because the block holds it between `CMD_STATS_SNAP` strobes.
     fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
-        let mut value = 0u64;
-        for (k, reg) in row.rows.into_iter().enumerate() {
-            value |= u64::from(self.read_raw(reg)) << (16 * k);
-        }
-        value & row.mask()
+        read_rows(self, &row.rows) & row.mask()
     }
+}
+
+/// The rows low first as one value (16 bits each); one body for every row count of `Bus::read_wide`.
+fn read_rows<B: Bus + ?Sized>(bus: &mut B, rows: &[u8]) -> u64 {
+    let mut value = 0u64;
+    for (k, &reg) in rows.iter().enumerate() {
+        value |= u64::from(bus.read_raw(reg)) << (16 * k);
+    }
+    value
 }
 
 /// A borrowed bus is a bus (generic helpers that take a `B: Bus` by value get `&mut bus`).
