@@ -7,7 +7,8 @@ use console::Line;
 use console::reply::screen as reply;
 use fpgamap::glass::readback::READY_TIMEOUT_US;
 
-/// XW: the bus write test on the v3 image after the running sweep ends; the reply lists its counters.
+/// XW: the bus write test on the v3 image after the running sweep ends; the reply lists its
+/// counters.
 #[inline(never)]
 pub(super) fn bus_write_test_cmd(
     out: &mut Line,
@@ -75,11 +76,12 @@ pub(crate) struct BusWriteResult {
     pub(crate) pairs: PairReads,
 }
 
-/// X2 gate 'parallel pair-read loop (0 torn pairs)': CH1 frequency events/ticks (32-bit snapshot pairs, high word
-/// first) read while a band push runs. With a steady generator signal ticks / events (= clocks per period) is constant
-/// up to the counter quantisation. The pair is read by stats_regs::read_freq_pair (a window end between events and ticks
-/// = retry), so a q outlier left = a 32-bit value torn across two snapshots (only when the high word
-/// differs between the two snapshots; ticks_max >= 0x10000 shows the high word is in play). The host judges q_min/q_max.
+/// X2 gate 'parallel pair-read loop (0 torn pairs)': CH1 frequency events/ticks (32-bit snapshot
+/// pairs, high word first) read while a band push runs. With a steady generator signal ticks /
+/// events (= clocks per period) is constant up to the counter quantisation. The pair is read by
+/// stats_regs::read_freq_pair (a window end between events and ticks = retry), so a q outlier left
+/// = a 32-bit value torn across two snapshots (only when the high word differs between the two
+/// snapshots; ticks_max >= 0x10000 shows the high word is in play). The host judges q_min/q_max.
 #[derive(Default)]
 pub(crate) struct PairReads {
     pub(crate) count: u32,
@@ -93,7 +95,8 @@ pub(crate) struct PairReads {
 
 impl PairReads {
     pub(crate) fn read(&mut self, fpga: &mut impl fpgamap::Bus) {
-        // the product read (interface v3: snapshot strobe, then the CH1 rows), so the gate judges what MEAS uses
+        // the product read (interface v3: snapshot strobe, then the CH1 rows), so the gate judges
+        // what MEAS uses
         fpgamap::stats_regs::snap_stats(&mut *fpga);
         let (events, ticks) = fpgamap::stats_regs::read_freq_pair(&mut *fpga, 0);
         if self.count == 0 {
@@ -179,7 +182,8 @@ pub(crate) fn bus_write_test(
                             frame.as_bytes(),
                             fpgamap::regs::OVERLAY_DATA.addr(),
                             |dma, fpga| {
-                                // Bounded: one pair round ~1 us, 10_000 rounds cap the wait at ~10 ms;
+                                // Bounded: one pair round ~1 us, 10_000 rounds cap the wait at ~10
+                                // ms;
                                 // the push has its own bound.
                                 for _ in 0..10_000 {
                                     if dma.transfer_ended() {
