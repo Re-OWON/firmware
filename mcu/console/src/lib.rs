@@ -27,10 +27,11 @@
 //! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
 //! form), args.rs (number and argument parsing), gate.rs (busy / hold rules), tx.rs
 //! (`TxQueue` / `ScpiReply`, the CDC transmit queue, kept in this crate on purpose);
-//! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the rescue
-//! set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other line is
-//! `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep (default
-//! on; implies debug-cmds; list and rule: console/Cargo.toml): words no host tool or script names.
+//! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
+//! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
+//! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
+//! (default on; implies debug-cmds; list and rule: console/Cargo.toml): words no host tool or
+//! script names.
 
 use scope_core::fft::Fft;
 use scope_core::shadow_args::{ShadowFft, ShadowLoop};
@@ -670,7 +671,8 @@ pub enum FlashCmd {
     Reload(bool),
 }
 
-/// A console SCPI line (fw console_cmd/scpi.rs): `SCPI <msg>`, the message is `Console::scpi_message()`.
+/// A console SCPI line (fw console_cmd/scpi.rs): `SCPI <msg>`, the message is
+/// `Console::scpi_message()`.
 pub enum ScpiCmd {
     /// `SCPI <m>` -> program message <m> through the SCPI engine (instrument.rs, shared with USBTMC); the reply is
     ///     the SCPI response message ('\n' terminated), nothing when <m> has no query (errors: `SCPI :SYST:ERR?`)
