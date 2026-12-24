@@ -3,7 +3,7 @@
 //! `App::selfcal_measured` per fresh measure update and `App::selfcal_step` per pass). The fw keeps the hardware side
 //! (`Ports::cal_master`, `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
 //! pass/selfcal.rs.
-use crate::command::{App, Command, Ports, Start};
+use crate::command::{App, Ports, Start};
 use crate::timers::reached;
 use fpgamap::gen::Gen;
 use fpgamap::gen_settings::Kind;
@@ -297,11 +297,12 @@ impl App {
         &self.selfcal
     }
 
-    /// The Self-cal menu item: a running autoset ends, the generator output goes off (`Command::SelfCalStart`), the run
+    /// The Self-cal menu item: a running autoset ends, the generator output goes off
+    /// (`idle_for_selfcal`), the run
     /// replaces the last end and its first step starts. false = the first step did not start: no run (the caller ends
     /// it with `selfcal_end`, `SelfCalNote::NoAcquisition`).
     pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
-        let _ = self.apply(Command::SelfCalStart, ports);
+        self.idle_for_selfcal(ports);
         self.selfcal = SelfCalState::Run(SelfCalRun::new());
         if self.selfcal_apply(ports, ms) {
             return true;

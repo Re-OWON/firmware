@@ -227,6 +227,15 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &crate::msc::Disk, files: &FileState
 
 pub(crate) use file_lines::FileReply;
 
+/// The words of a `PHASE SCAN` / `RELOAD` refusal after `ERR <command>`.
+fn scan_busy_text(busy: app::scangate::Busy) -> &'static str {
+    match busy {
+        app::scangate::Busy::Readout => "read-out busy",
+        app::scangate::Busy::Screenshot => "busy",
+        app::scangate::Busy::Held => "held",
+    }
+}
+
 /// The fw call of the files crate's console lines (files hands plain data and has no console
 /// dependency; the field mapping is `file_lines::file_reply`, host-tested): `SAVE <name>
 /// <note> ms <ms> bytes <len>` / `SAVE <name> <note> ms <ms>` (screenshot) and `REF mask ..`. Not
@@ -245,4 +254,24 @@ pub(crate) fn push_save_line(tx: &mut crate::cdc_tx::TxQueue, o: &files::Outcome
     let mut out = Line::new();
     file_reply(&mut out, FileReply::Save(o));
     let _ = tx.push(out.as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scan_busy_text;
+    use app::scangate::Busy;
+
+    #[test]
+    fn a_refused_scan_or_reload_says_why() {
+        let line = |command: &'static str, busy| {
+            let mut out = console::Line::new();
+            out.say(console::reply::record::err(command, &scan_busy_text(busy)));
+            std::string::String::from_utf8(out.as_bytes().to_vec()).unwrap()
+        };
+        assert_eq!(line("PHASE SCAN", Busy::Readout), "ERR PHASE SCAN read-out busy\r\n");
+        assert_eq!(line("PHASE SCAN", Busy::Screenshot), "ERR PHASE SCAN busy\r\n");
+        assert_eq!(line("PHASE SCAN", Busy::Held), "ERR PHASE SCAN held\r\n");
+        assert_eq!(line("RELOAD", Busy::Readout), "ERR RELOAD read-out busy\r\n");
+        assert_eq!(line("RELOAD", Busy::Screenshot), "ERR RELOAD busy\r\n");
+    }
 }

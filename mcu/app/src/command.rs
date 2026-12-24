@@ -9,16 +9,14 @@
 use crate::autoset::AutosetRun;
 use crate::controls::{self, Means, RemoteEvent, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
-use fpgamap::gen::Gen;
 use fpgamap::gen_settings::GenSettings;
 use fpgamap::measure::Update;
 use fpgamap::start::Setup;
-use generator::gen_result;
 use ui::gen_screen::GenUi;
 use ui::menu::{Key, KeyResult, Menu, UserSettings};
 use ui::refs::RefMenuWrite;
 
-mod generator;
+pub(crate) mod generator;
 mod ports;
 mod scope_key;
 
@@ -42,29 +40,19 @@ pub struct CentreWait {
 /// The application's error (a failed generator write: its SCPI error).
 pub type AppError = scpi::Error;
 
-/// What `App::apply` did. The screen bands come from its values (ui::screen::dirty); `redraw` says the shown state
-/// changed (acted, or an error note) for callers outside the band sweep.
-#[derive(Clone, Copy, PartialEq, Debug)]
-#[must_use]
-pub struct Outcome {
-    pub acted: bool,
-    pub redraw: bool,
-    pub error: Option<AppError>,
-}
-
-/// What the front-ends ask the application for.
+/// What the front-ends ask the application for. What follows from such a request inside the
+/// application (an autoset end, a chord end, the generator off) is a method of `App`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Command<'a> {
-    /// The user Setup becomes this (SCPI settings); a change restarts a running acquisition (`restart_with`).
+    /// The user Setup becomes this (SCPI settings); a change restarts a running acquisition
+    /// (`App::restart_with`, which a key that changed the user Setup in place calls).
     SetUser(Setup),
-    /// The key policy changed the user Setup in place (menu apply, arrow, chord, centring): `restart_with`.
-    UserChanged,
     /// SCPI Measure > Decode options (`Op::Decode`): as the menu's Decode fields, the fw reads them when it draws / decodes.
     SetDecode(fpgamap::decode_menu::DecodeOptions),
     /// Scope / DMM / GEN screen (Mode key, `:MODe`).
     Mode(Mode),
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these (`ui::menu::load_values`).
-    /// The fw's follow-ups of a menu change run after it (`App::apply_ref_menu`). acted = true.
+    /// The fw's follow-ups of a menu change run after it (`App::apply_ref_menu`).
     MenuValues(&'a [u8; ui::menu::SETTINGS]),
     /// `*RST` (`UserSettings::reset`), ahead of the message's own ops. An FFT view of the Math
     /// stream goes to CH1.
@@ -75,38 +63,22 @@ pub enum Command<'a> {
     RunStop { stop: bool },
     /// AUTO key / `:AUToseton` on a started acquisition: start the autoset passes; `ms` = now.
     Autoset { ms: u32 },
-    /// A key other than AUTO ended a running autoset; `changed` = that key already restarted with the user Setup.
-    AutosetEndKey { changed: bool },
-    /// A remote change ended a running autoset; `setup` = the change carries a Setup (that restarts by itself).
-    AutosetEndRemote { setup: bool },
     /// Trigger Force on a started acquisition.
     Force,
     /// `:ACQuire:SEGMents:INDex k`: show segment k of the held segmented record (`Ports::select_segment`);
     /// Err(-221) when it refuses (the record changed since the message was read).
     SelectSegment { k: u8 },
-    /// A remote stop / resume / setup change seen by a pending Trigger Center chord.
-    Remote(RemoteEvent),
     /// The generator settings become this (`:GEN...`): off, retune on the same table, or a new configuration.
     Gen(GenSettings),
-    /// Generator output off with the GEN screen in step (a fresh FPGA configuration powers up with the output on; Self-cal
-    /// needs idle inputs). An image without the generator: nothing written.
-    GenOff,
     /// One key on the GEN screen: output changes go to the generator (digit edits on the same table: retune, no gap). A
     /// failed write turns the output off with the reason on the screen (`gen_result`; a key: the note is the report).
-    /// acted = a GEN key.
+    /// Ok(true) = a GEN key.
     GenKey(Key),
-    /// Console `GEN`: the setting goes through the GEN screen's state (limits = the generator calibration's), so the
-    /// screen shows what was last set by any path; the fw writes what the screen holds (`App::gen_settings`).
-    GenTake(Option<Gen>),
     /// The file selection found no file or its load failed (the fw pass): the Type (and shape kind) goes back to
     /// the one before the selection (`type_fallback`; built-in 0 when there is none); the fw re-renders the settings. The
     /// next Type key steps from the failed slot (`GenUi::type_failed`): F2 Next walks past a missing ARB<n>.CSV. Only a
     /// selection by a generator key arms that (`arb_by_key`); it ends on a GEN page entry and on a drive change (`drive_changed`).
     GenArbRevert,
-    /// The console's generator write failed (reason id): the output is off on the screen too (`gen_result`).
-    GenRefused(GenError),
-    /// Self-cal starts (inputs idle): a running autoset ends, the generator output goes off. The steps are `Start::SelfCalStep`.
-    SelfCalStart,
     /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup; a running
     /// acquisition restarts with it (`Start::Restart`: a running autoset ends). Ok(true) = it restarted.
     Recall(Setup),
@@ -122,7 +94,8 @@ pub enum Start {
     /// Console ACQ: start with this Setup; it becomes the user Setup when the acquisition started; a running autoset ends.
     Acquire(Setup),
     /// An FPGA image is (re)loaded (boot, console RELOAD): the last measure results go, a running autoset ends, a fresh
-    /// configuration (`fresh`) gets the generator off (`Command::GenOff`), then the start with the user Setup.
+    /// configuration (`fresh`) gets the generator off (`App::gen_off`), then the start with the
+    /// user Setup.
     ImageLoaded { fresh: bool },
     /// One Self-cal step: restart with the model's Setup (its correction is already in force).
     SelfCalStep(Setup),
@@ -300,7 +273,7 @@ impl App {
         self.user.h_pos_ps =
             fpgamap::decode_table::centre_h_pos_ps(sample, acq.trig_sample(), acq.rate_milli_sps());
         controls::clamp_ranges(&mut self.user, ports.trig_means());
-        let _ = self.apply(Command::UserChanged, ports);
+        self.restart_with(ports);
         true
     }
 
@@ -376,25 +349,15 @@ impl App {
 }
 
 impl App {
-    /// Carry out one command: `Outcome::acted` = it acted (a restart, a toggle, a started autoset, a mode change ...),
-    /// `error` = the SCPI error of a failed generator write (the GEN screen shows its note); `redraw` = either.
-    pub fn apply<P: Ports>(&mut self, cmd: Command, ports: &mut P) -> Outcome {
-        match self.apply_inner(cmd, ports) {
-            Ok(acted) => Outcome { acted, redraw: acted, error: None },
-            Err(e) => Outcome { acted: false, redraw: true, error: Some(e) },
-        }
-    }
-
+    /// Carry out one command: Ok(true) = it acted (a restart, a toggle, a started autoset, a mode
+    /// change ...), Err = the SCPI error of a refused request or a failed generator write (the GEN
+    /// screen shows its note). The screen bands come from the values (ui::screen::dirty).
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-    fn apply_inner<P: Ports>(&mut self, cmd: Command, ports: &mut P) -> Result<bool, scpi::Error> {
+    pub fn apply<P: Ports>(&mut self, cmd: Command, ports: &mut P) -> Result<bool, AppError> {
         match cmd {
             Command::SetUser(s) => {
                 self.user = s;
                 self.settings.follow_setup(&s); // the next menu apply (`menu_choices`) keeps its Segments and Invert
-                self.restart_with(ports);
-                Ok(true)
-            }
-            Command::UserChanged => {
                 self.restart_with(ports);
                 Ok(true)
             }
@@ -427,14 +390,6 @@ impl App {
                 self.autoset_begin(ports, ms);
                 Ok(true)
             }
-            Command::AutosetEndKey { changed } => Ok(self.autoset_end_key(ports, changed)),
-            Command::AutosetEndRemote { setup } => {
-                let ended = self.autoset.take().is_some() && !setup;
-                if ended {
-                    self.restart_with(ports);
-                }
-                Ok(ended)
-            }
             Command::Force => {
                 if self.acq_setup.is_some() {
                     ports.force();
@@ -445,40 +400,19 @@ impl App {
                 Some(shown) if ports.select_segment(&shown, k) => Ok(true),
                 _ => Err(scpi::Error::SETTINGS_CONFLICT),
             },
-            Command::Remote(event) => {
-                self.centre.pending =
-                    controls::centre_pending_after_remote(self.centre.pending, event);
-                Ok(false)
-            }
             Command::Gen(next) => self.gen_change(ports, next).map(|()| true),
             Command::GenKey(key) => Ok(self.gen_screen_key(ports, key)),
-            Command::GenTake(next) => self.gen_take(ports, next).map(|()| true),
             Command::GenArbRevert => {
                 self.gen_type_revert();
                 Ok(true)
-            }
-            Command::GenRefused(why) => {
-                let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(why));
-                Ok(true)
-            }
-            Command::GenOff => {
-                let _ = ports.set_gen(None);
-                self.gen.on = false;
-                Ok(true)
-            }
-            Command::SelfCalStart => {
-                self.autoset = None;
-                let acted = self.apply_inner(Command::GenOff, ports);
-                self.bode_end(ports); // a running frequency sweep ends (the output is off already)
-                acted
             }
             Command::Recall(s) => Ok(self.recall(ports, s)),
         }
     }
 
-    /// `Command::AutosetEndKey`: back to the user's Setup, unless the key already restarted with it
-    /// or it is the shown one. true = it restarted.
-    fn autoset_end_key<P: Ports>(&mut self, ports: &mut P, changed: bool) -> bool {
+    /// A key other than AUTO ended a running autoset: back to the user's Setup, unless the key
+    /// already restarted with it (`changed`) or it is the shown one. true = it restarted.
+    pub(crate) fn autoset_end_key<P: Ports>(&mut self, ports: &mut P, changed: bool) -> bool {
         let cancelled = self.autoset.take().is_some()
             && !changed
             && self.acq_setup.is_some_and(|a| a != self.user);
@@ -486,6 +420,28 @@ impl App {
             self.restart_user(ports);
         }
         cancelled
+    }
+
+    /// A remote change ends a running autoset: a restart with the user's Setup, unless the change
+    /// restarts by itself (`restarts`: it carries a Setup or already did).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command
+    pub fn autoset_end_remote<P: Ports>(&mut self, ports: &mut P, restarts: bool) {
+        if self.autoset.take().is_some() && !restarts {
+            self.restart_with(ports);
+        }
+    }
+
+    /// A remote stop, resume or setup change seen by a pending Trigger Center chord.
+    pub(crate) fn centre_remote(&mut self, event: RemoteEvent) {
+        self.centre.pending = controls::centre_pending_after_remote(self.centre.pending, event);
+    }
+
+    /// Self-cal starts and needs idle inputs: a running autoset and a running frequency sweep end,
+    /// the generator output goes off. The steps are `Start::SelfCalStep`.
+    pub(crate) fn idle_for_selfcal<P: Ports>(&mut self, ports: &mut P) {
+        self.autoset = None;
+        self.gen_off(ports);
+        self.bode_end(ports); // the output is off already
     }
 
     /// `Command::Recall`: true = an acquisition was running and restarted with `s`.
@@ -520,7 +476,7 @@ impl App {
                 self.meas_last = [None; 2];
                 self.autoset = None;
                 if fresh {
-                    let _ = self.apply(Command::GenOff, ports);
+                    self.gen_off(ports);
                 }
                 self.bode_end(ports); // a running frequency sweep ends with the generator frequency back
                 self.start_shown(ports, self.user)

@@ -30,50 +30,29 @@ pub struct ScanBusy {
     pub held: bool,
 }
 
-/// The decision of `scan_gate`.
+/// Why an entry does not scan now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScanGate {
-    /// Run the scan / switch.
-    Go,
-    /// Do nothing and answer with this line (console entries only; no `\r\n`).
-    Refuse(&'static str),
-    /// Self-cal Done only: no rescan; the correction is stored and the restart keeps the stored phase.
-    Skip,
+pub enum Busy {
+    /// A read-out waits for the record or runs (screen wait, CSV save).
+    Readout,
+    /// A flash screenshot save runs.
+    Screenshot,
+    /// A held record that the scan restart would lose.
+    Held,
 }
 
-/// The gate. Order of the reasons: read-out (screen wait, CSV) before screenshot before held.
-/// PHASE SCAN refuses all four. RELOAD reloads the FPGA, which discards a held record anyway ("RELOAD under STOP ends
-/// running"), so it refuses the first three only. A Self-cal Done skips its rescan under the first three and goes
-/// over a held record.
-pub const fn scan_gate(entry: ScanEntry, busy: ScanBusy) -> ScanGate {
-    let readout = busy.screen_wait || busy.csv;
-    match entry {
-        ScanEntry::PhaseScan => {
-            if readout {
-                ScanGate::Refuse("ERR PHASE SCAN read-out busy")
-            } else if busy.shot {
-                ScanGate::Refuse("ERR PHASE SCAN busy")
-            } else if busy.held {
-                ScanGate::Refuse("ERR PHASE SCAN held")
-            } else {
-                ScanGate::Go
-            }
-        }
-        ScanEntry::Reload => {
-            if readout {
-                ScanGate::Refuse("ERR RELOAD read-out busy")
-            } else if busy.shot {
-                ScanGate::Refuse("ERR RELOAD busy")
-            } else {
-                ScanGate::Go
-            }
-        }
-        ScanEntry::SelfCalDone => {
-            if readout || busy.shot {
-                ScanGate::Skip
-            } else {
-                ScanGate::Go
-            }
-        }
+/// The gate: None = run the scan / reload, Some = the first reason not to, in the order read-out,
+/// screenshot, held. Only PHASE SCAN refuses over a held record: RELOAD reloads the FPGA, which
+/// discards it anyway, and a Self-cal Done goes over it. A refused Self-cal Done stores its
+/// correction and its restart keeps the stored phase.
+pub const fn scan_gate(entry: ScanEntry, busy: ScanBusy) -> Option<Busy> {
+    if busy.screen_wait || busy.csv {
+        Some(Busy::Readout)
+    } else if busy.shot {
+        Some(Busy::Screenshot)
+    } else if busy.held && matches!(entry, ScanEntry::PhaseScan) {
+        Some(Busy::Held)
+    } else {
+        None
     }
 }

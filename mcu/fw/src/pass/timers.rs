@@ -1,31 +1,8 @@
-//! Timers pass helpers: backlight duty, key wake rule, the 2 s timers poll, Upgrade box sync.
+//! Timers pass helpers: the backlight register, key wake rule, the 2 s timers poll, Upgrade box
+//! sync.
 use crate::pass::state::UiState;
 use crate::{display, status_page};
-use fpgamap::user::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED};
-
-/// The backlight state the duty follows.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Lamp {
-    /// The menu Brightness.
-    Lit,
-    /// Auto dim on battery: at most `app::timers::DIM_DUTY`.
-    Dim,
-    /// Backlight time passed: duty 0.
-    Dark,
-}
-
-/// Backlight duty from the menu Brightness (10 % .. 100 %), written at every sweep start: boot, RELOAD (an FPGA reload
-/// resets 0xAD to off: a dark screen was seen on the device), settings recall and a Brightness change all redraw. Console BL =
-/// until the next redraw.
-#[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
-pub(crate) fn brightness(settings: &ui::menu::UserSettings, lamp: Lamp) -> u16 {
-    let duty = (u16::from(settings.get(ui::menu::Setting::Brightness)) + 1) * 100;
-    match lamp {
-        Lamp::Dark => 0, // Backlight time passed
-        Lamp::Dim => duty.min(app::timers::DIM_DUTY),
-        Lamp::Lit => duty,
-    }
-}
+use app::timers::{Due, KeyUse, Lamp, Limits};
 
 /// Timers: a key press (panel, console KEY) through the backlight rule; false = it only woke the backlight (or
 /// is an auto-repeat of the waking hold) and does not act.
@@ -43,23 +20,11 @@ pub(crate) fn key_acts(
         sleeptest_pass(ui, ms, fpga, true);
         return false;
     }
-    let UiState { timers, lamp, .. } = ui;
-    match timers.key(ms, repeat) {
-        app::timers::KeyUse::Act => {
-            if *lamp == Lamp::Dim {
-                // Auto dim: the key restores the duty and acts (the dimmed screen is readable).
-                *lamp = Lamp::Lit;
-                display::set_backlight(&mut *fpga, brightness(settings, Lamp::Lit));
-            }
-            true
-        }
-        app::timers::KeyUse::Wake => {
-            *lamp = Lamp::Lit;
-            display::set_backlight(&mut *fpga, brightness(settings, Lamp::Lit));
-            false
-        }
-        app::timers::KeyUse::Swallow => false,
+    let done = ui.timers.key(ms, repeat);
+    if done.relit {
+        display::set_backlight(&mut *fpga, Lamp::Lit.duty(settings));
     }
+    done.used == KeyUse::Act
 }
 
 /// Timers poll (every POWER_POLL_MS): shutdown activity (`busy` or REMOTE_USE), the Backlight time, the
@@ -75,38 +40,25 @@ pub(crate) fn timers_poll(
     on_battery: bool,
     fpga: &mut impl fpgamap::Bus,
 ) -> bool {
-    let UiState { timers, menu, lamp, remote_use, sleeptest, .. } = ui;
+    let UiState { timers, menu, remote_use, sleeptest, .. } = ui;
     // a new Turned-on / About minute or flag redraws through ui::screen::dirty
     menu.set_inputs(menu.inputs().with_on_ms(uptime_ms).with_upgrade(upgrade_state()));
     // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto dim Off) and the test is
     // activity (no auto power-off); the key abort path ends it
     let test = sleeptest.active();
-    let (bl, off) = if test {
-        (BACKLIGHT_UNLIMITED, settings.get(ui::menu::Setting::ShutdownTime))
-    } else {
-        (
-            settings.get(ui::menu::Setting::BacklightTime),
-            settings.get(ui::menu::Setting::ShutdownTime),
-        )
-    };
-    let dim = if test { AUTO_DIM_OFF } else { settings.get(ui::menu::Setting::AutoDim) };
-    if test && *lamp != Lamp::Lit {
-        *lamp = Lamp::Lit;
-        display::set_backlight(&mut *fpga, brightness(settings, Lamp::Lit));
+    let chosen = Limits::chosen(settings);
+    let limits = if test { chosen.lit() } else { chosen };
+    if test && timers.light() {
+        display::set_backlight(&mut *fpga, Lamp::Lit.duty(settings));
     }
-    match timers.poll(ms, core::mem::take(remote_use) || busy || test, bl, off, dim, on_battery) {
-        app::timers::Due::BacklightOff => {
-            *lamp = Lamp::Dark;
-            display::set_backlight(&mut *fpga, 0);
+    let active = core::mem::take(remote_use) || busy || test;
+    match timers.poll(ms, active, limits, on_battery) {
+        Due::BacklightOff | Due::Dim | Due::Undim => {
+            display::set_backlight(&mut *fpga, timers.lamp().duty(settings));
             false
         }
-        app::timers::Due::Dim | app::timers::Due::Undim => {
-            *lamp = if timers.dimmed() { Lamp::Dim } else { Lamp::Lit };
-            display::set_backlight(&mut *fpga, brightness(settings, *lamp));
-            false
-        }
-        app::timers::Due::PowerOff => true,
-        app::timers::Due::Nothing => false,
+        Due::PowerOff => true,
+        Due::Nothing => false,
     }
 }
 

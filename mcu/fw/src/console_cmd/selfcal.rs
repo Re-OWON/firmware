@@ -288,10 +288,8 @@ fn phase_scan_reply(
     files: &mut FileState,
 ) {
     // the gate first: a refusal changes nothing (PHASE?, Self-cal, acq_setup, STOPPED)
-    if let app::scangate::ScanGate::Refuse(why) =
-        scan_gate_now(app::scangate::ScanEntry::PhaseScan, acq, &mut hw.fpga)
-    {
-        out.say(console::reply(why));
+    if let Some(busy) = scan_gate_now(app::scangate::ScanEntry::PhaseScan, acq, &mut hw.fpga) {
+        out.say(console::reply::record::err("PHASE SCAN", &super::scan_busy_text(busy)));
     } else {
         scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
         acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)

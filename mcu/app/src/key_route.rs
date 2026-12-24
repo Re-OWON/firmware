@@ -94,7 +94,7 @@ impl App {
         let route = route_of(key, ui.about_open, self.mode, ui.menu.is_open());
         if matches!(route, KeyRoute::Shot | KeyRoute::Mode | KeyRoute::Dmm | KeyRoute::Gen) {
             // these routes never reach `key_after_menu`: a running autoset ends here, back to the user's Setup
-            let _ = self.apply(Command::AutosetEndKey { changed: false }, ports);
+            self.autoset_end_key(ports, false);
         }
         let overlay = match route {
             KeyRoute::Shot => return KeyStep::Done(Event::Do(Act::SaveImage)),
@@ -150,7 +150,7 @@ impl App {
     /// gap). False = not a GEN key. A failed write turns the output off with the reason on the screen.
     #[inline(never)]
     pub fn gen_key<P: Ports>(&mut self, ports: &mut P, note: &mut Note, key: Key, ms: u32) -> bool {
-        if !self.apply(Command::GenKey(key), ports).acted {
+        if self.apply(Command::GenKey(key), ports) != Ok(true) {
             return false;
         }
         gen_limit_notes(note, &self.gen, &self.gen_ui, ms);

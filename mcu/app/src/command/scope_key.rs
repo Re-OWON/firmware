@@ -130,7 +130,7 @@ impl App {
         let tick = centre_pending_tick(&mut self.user, ext, deadline, ms, ports.trig_means());
         match tick {
             CentreTick::Centred(true) => {
-                let _ = self.apply(Command::UserChanged, ports);
+                self.restart_with(ports);
                 restarted = true;
             }
             CentreTick::NoSignal => {
@@ -168,7 +168,7 @@ impl App {
         let fft_moved = ignored && fft_key(focus, press.key, chord, press.repeat, ports);
         let changed = self.setup_key(ports, menu, note, &k);
         if changed {
-            let _ = self.apply(Command::UserChanged, ports);
+            self.restart_with(ports);
         }
         let (did, autoset_ended) = self.run_key(ports, &k, changed);
         let redraw =
@@ -265,7 +265,8 @@ impl App {
         }
     }
 
-    /// AUTO starts the autoset passes; any other key ends a running autoset (`AutosetEndKey`), and
+    /// AUTO starts the autoset passes; any other key ends a running autoset (`autoset_end_key`),
+    /// and
     /// RUN/STOP then holds or resumes a started acquisition. Both act only when the menu ignored
     /// them. Returns what the key did and whether the end of an autoset restarted the acquisition.
     #[inline(always)] // one caller, whose key path fw/memory.x puts in slow flash
@@ -275,17 +276,17 @@ impl App {
             let _ = self.apply(Command::Autoset { ms: k.ms }, ports);
             return (KeyDid::Autoset, false);
         }
-        let ended = self.apply(Command::AutosetEndKey { changed }, ports).acted;
+        let ended = self.autoset_end_key(ports, changed);
         let toggled = k.press.key == Key::RunStop
             && ignored
-            && self.apply(Command::RunStopToggle, ports).acted;
+            && self.apply(Command::RunStopToggle, ports) == Ok(true);
         (if toggled { KeyDid::RunStop } else { KeyDid::Nothing }, ended)
     }
 
     /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu
     /// choices now carry fft_on, so Peak gives Sample while the view is on. true = the user Setup
     /// changed on a started acquisition (the caller ends a running self-cal, then
-    /// `Command::UserChanged`).
+    /// `App::restart_with`).
     pub fn console_fft_view<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -297,7 +298,7 @@ impl App {
         let changed = self.menu_apply(ports, means);
         if changed && self.acq_setup.is_some() {
             // console FFT view: a setup change
-            let _ = self.apply(Command::Remote(RemoteEvent::SetupChange), ports);
+            self.centre_remote(RemoteEvent::SetupChange);
             return true;
         }
         false

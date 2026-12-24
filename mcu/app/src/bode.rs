@@ -111,7 +111,8 @@ impl App {
         }
     }
 
-    /// Ends a running sweep at once (output found off, `Command::SelfCalStart`, `Start::ImageLoaded`): run bit cleared, the
+    /// Ends a running sweep at once (output found off, `App::idle_for_selfcal`,
+    /// `Start::ImageLoaded`): run bit cleared, the
     /// Go frequency back. Output off: the frequency goes into the settings only (no write, and a file load cannot refuse
     /// it; the next output-on writes it all); output on: through the generator write like Stop. Never switches the output on.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
@@ -130,7 +131,7 @@ impl App {
         let mut next = self.gen;
         next.set(Field::Freq, f_uhz as i64);
         next.on |= on;
-        self.apply(Command::Gen(next), ports).error.is_none()
+        self.apply(Command::Gen(next), ports).is_ok()
     }
 }
 
@@ -291,7 +292,7 @@ mod tests {
         ends_with(|u| {
             let mut off = u.app.gen;
             off.on = false;
-            assert!(u.app.apply(Command::Gen(off), &mut u.engine).error.is_none());
+            assert!(u.app.apply(Command::Gen(off), &mut u.engine).is_ok());
         });
     }
 
@@ -299,7 +300,7 @@ mod tests {
     #[test]
     fn self_cal_start_ends_the_sweep() {
         ends_with(|u| {
-            let _ = u.app.apply(Command::SelfCalStart, &mut u.engine);
+            u.app.idle_for_selfcal(&mut u.engine);
             assert!(!u.app.bode.active() && !u.app.gen.on);
         });
     }
@@ -308,7 +309,7 @@ mod tests {
     #[test]
     fn self_cal_start_cancels_a_go_not_yet_ticked() {
         let mut u = go();
-        let _ = u.app.apply(Command::SelfCalStart, &mut u.engine);
+        u.app.idle_for_selfcal(&mut u.engine);
         for _ in 0..20 {
             feed(&mut u, 7_000_000_000);
         }

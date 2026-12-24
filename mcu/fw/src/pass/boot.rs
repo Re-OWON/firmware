@@ -195,7 +195,6 @@ pub(crate) fn init_ui(
                 sweep: Sweep::new(frame_back, SWEEP_CYCLES_PER_US),
                 dmm_ui: dmm::Session::new(),
                 about: About { open: false, image: fpgamap::image::Loaded::NONE },
-                lamp: crate::pass::timers::Lamp::Lit,
                 remote_use: false,
                 sleeptest: app::sleeptest::SleepTest::new(),
                 redraw: ui::sweep::Redraw::default(),

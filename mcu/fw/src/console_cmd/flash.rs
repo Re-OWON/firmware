@@ -123,10 +123,8 @@ fn reload_reply(
 ) {
     // the gate first: a refusal writes no register and changes nothing; RELOAD under STOP runs
     // (the reload ends the held record, the restart is running)
-    if let app::scangate::ScanGate::Refuse(why) =
-        scan_gate_now(app::scangate::ScanEntry::Reload, acq, &mut hw.fpga)
-    {
-        return out.say(console::reply(why));
+    if let Some(busy) = scan_gate_now(app::scangate::ScanEntry::Reload, acq, &mut hw.fpga) {
+        return out.say(console::reply::record::err("RELOAD", &super::scan_busy_text(busy)));
     }
     let target = if slot_b { fpgamap::image::Target::B } else { fpgamap::image::Target::A };
     let (reloaded, outcome) = reload_image(hw, acq, ui, files, target);

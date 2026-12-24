@@ -5,7 +5,7 @@ use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, Time, UiState};
 use crate::{Hw, acquire, clock, fpga_reload, instrument};
-use app::scangate::{ScanEntry, ScanGate};
+use app::scangate::ScanEntry;
 use fpgamap::image::{Reloaded, Target};
 use fpgamap::lock::{LockAction, read_lock_lost};
 
@@ -183,7 +183,7 @@ pub(crate) fn lock_poll(
     let lost = ui.image.is_match() && read_lock_lost(&mut hw.fpga);
     let may_reload = lost
         && !power.slot_a_window.incomplete()
-        && !matches!(scan_gate_now(ScanEntry::Reload, acq, &mut hw.fpga), ScanGate::Refuse(_));
+        && scan_gate_now(ScanEntry::Reload, acq, &mut hw.fpga).is_none();
     match ui.lock_watch.step(lost, may_reload) {
         LockAction::Nothing => {}
         LockAction::Reload => {

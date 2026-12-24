@@ -221,8 +221,8 @@ pub(crate) struct UiState {
     /// The UI overlay band every draw outside the sweep's own buffer uses (`pass_draw`, SCREEN, SHOT?, FRAME?, the
     /// screenshots, XW, SHADOWC?); `Sweep` owns the second band.
     pub(crate) frame: &'static mut ui::Frame,
-    /// backlight time, auto shutdown
-    pub(in crate::pass) timers: app::timers::Timers,
+    /// backlight time and lamp state, auto shutdown
+    pub(crate) timers: app::timers::Timers,
     /// held state of the sweep being drawn, read once at its start (draw_screen does no bus read)
     pub(crate) held_drawn: bool,
     /// Time of this pass's `sweep_step` call in us (0 = none ran); `pass_power` of the next pass reads it.
@@ -232,9 +232,6 @@ pub(crate) struct UiState {
     pub(crate) sweep: Sweep,
     pub(crate) dmm_ui: dmm::Session,
     pub(crate) about: About,
-    /// The backlight state: Dark (Backlight time passed without a key: brightness() = 0 until a key wakes it) or Dim
-    /// (Auto dim on battery: low duty until a key).
-    pub(crate) lamp: crate::pass::timers::Lamp,
     /// Remote use (an SCPI message or a console line) since the last timers poll (= shutdown activity).
     pub(crate) remote_use: bool,
     /// The sleep-current test (console SLEEPTEST, app::sleeptest); its state line is the note.
