@@ -8,6 +8,7 @@
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RECORD, RECORD_PAGE, STATUS_PAGE};
 use crate::package::{self, Package, Refused};
 use crate::{crc, vendor_package, u32_at, Chip, FlashFault, ReadOnly, Source};
+use fat::Cursor;
 use settings::crash_count::RESCUE_AT;
 use settings::upgrade_record as status;
 
@@ -102,9 +103,9 @@ pub fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
 fn write(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, package: &Package, buf: &mut [u8]) -> Result<(), FlashFault> {
     let buf = &mut buf[..PAGE as usize];
     chip.erase(RECORD_PAGE)?;
-    let mut at = 0;
+    let (mut at, mut cursor) = (0, Cursor::default());
     while at < package.len {
-        let count = package.read(disk, at, buf).map_err(|_| FlashFault)?;
+        let count = package.read(disk, at, buf, &mut cursor).map_err(|_| FlashFault)?;
         buf[count..].fill(0xFF);
         if APP_BASE + at != RECORD_PAGE {
             chip.erase(APP_BASE + at)?;

@@ -133,6 +133,17 @@ pub struct Volume {
     pub clusters: u32,
 }
 
+/// Where a sequential read of one file stands: the cluster `cluster` is number `index` of the chain starting at
+/// `first` (`first` 0 = nowhere). A `Cursor` is a local of one read loop of a file that nothing writes meanwhile
+/// (read-only drive in the bootloader, a loop of reads in the app); it holds no more than a FAT position, so a
+/// loop that writes or a later pass makes a new one (`Cursor::default()`). A jump back or another file starts over.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Cursor {
+    first: u16,
+    index: u32,
+    cluster: u16,
+}
+
 /// A directory: the fixed root area or a cluster chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -410,15 +421,18 @@ impl Volume {
         }
     }
 
-    /// Drive address of byte `offset` of the chain starting at `first` (walks the FAT; Changed on a short/broken chain).
+    /// Drive address of byte `offset` of the chain starting at `first` (walks the FAT from `cur` when it is the same
+    /// chain at or before the target, else from `first`; Changed on a short/broken chain).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn chain_addr<D: Disk>(&self, disk: &mut D, first: u16, offset: u32) -> Result<u32, Error<D::Error>> {
-        let (mut c, mut left) = (first, offset / self.cluster_bytes());
+    fn chain_addr<D: Disk>(&self, disk: &mut D, first: u16, offset: u32, cur: &mut Cursor) -> Result<u32, Error<D::Error>> {
+        let want = offset / self.cluster_bytes();
+        let (mut c, mut left) = if cur.first == first && cur.index <= want { (cur.cluster, want - cur.index) } else { (first, want) };
         loop {
             if !self.valid_cluster(c) {
                 return Err(Error::Changed);
             }
             if left == 0 {
+                *cur = Cursor { first, index: want, cluster: c };
                 return Ok(self.cluster_addr(c) + offset % self.cluster_bytes());
             }
             left -= 1;
@@ -427,12 +441,18 @@ impl Volume {
     }
 
     /// Read up to buf.len() bytes of file `e` from `offset`; returns the count (0 at/after the end).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn read<D: Disk>(&self, disk: &mut D, e: &Entry, offset: u32, buf: &mut [u8]) -> Result<usize, Error<D::Error>> {
+        self.read_from(disk, e, offset, buf, &mut Cursor::default())
+    }
+
+    /// `read` that continues from `cur` (the chain position the last call left) instead of the first cluster: a
+    /// sequential read costs one FAT step per cluster, not per sector.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn read_from<D: Disk>(&self, disk: &mut D, e: &Entry, offset: u32, buf: &mut [u8], cur: &mut Cursor) -> Result<usize, Error<D::Error>> {
         let end = e.size.min(offset.saturating_add(buf.len() as u32));
         let mut pos = offset;
         while pos < end {
-            let at = self.chain_addr(disk, e.cluster, pos)?;
+            let at = self.chain_addr(disk, e.cluster, pos, cur)?;
             let n = (SECTOR as u32 - pos % SECTOR as u32).min(end - pos);
             let dst = &mut buf[(pos - offset) as usize..(pos - offset + n) as usize];
             disk.read(at, dst)?;
@@ -688,7 +708,7 @@ impl Volume {
         if self.locked(disk, e.cluster) {
             return Err(Error::Protected);
         }
-        let at = self.chain_addr(disk, e.cluster, index * SECTOR as u32)?;
+        let at = self.chain_addr(disk, e.cluster, index * SECTOR as u32, &mut Cursor::default())?;
         disk.write_sector(at, data)?;
         Ok(())
     }
@@ -744,7 +764,7 @@ impl Volume {
             buf.fill(0);
             if keep > 0 {
                 // the logged part of the current block (its own data, bounded by the file size)
-                let from = self.chain_addr(disk, e.cluster, index * s)?;
+                let from = self.chain_addr(disk, e.cluster, index * s, &mut Cursor::default())?;
                 disk.read(from, &mut buf[..keep])?;
             }
             let n = (s - pos % s).min(end - pos) as usize;
@@ -860,6 +880,8 @@ mod tests_lock;
 mod tests_garbage_journal;
 #[cfg(test)]
 mod tests_powercut;
+#[cfg(test)]
+mod tests_seqread;
 #[cfg(test)]
 mod tests_table_guard;
 

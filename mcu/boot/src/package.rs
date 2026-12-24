@@ -8,7 +8,7 @@ use core::cmp::Ordering;
 use crate::crc::Crc;
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RAM_END, RAM_START};
 use crate::{u32_at, Chip, ReadOnly, Source};
-use fat::{Entry, Volume};
+use fat::{Cursor, Entry, Volume};
 use settings::update_file::{Header, HeaderError, FILE_NAME, HEADER};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,10 +72,11 @@ pub fn check(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [
 
     let mut crc = Crc::start(chip);
     let mut vectors = [0; 2];
+    let mut cursor = Cursor::default();
     let mut at = 0;
     while at < package.len {
         chip.kick();
-        let count = package.read(disk, at, buf)?;
+        let count = package.read(disk, at, buf, &mut cursor)?;
         if at == 0 {
             vectors = [u32_at(buf, 0), u32_at(buf, 4)];
         }
@@ -90,10 +91,11 @@ pub fn check(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [
 }
 
 impl Package {
-    /// App bytes from `at` (a multiple of 4) into the page `buf`.
-    pub fn read(&self, disk: &mut ReadOnly<impl Source>, at: u32, buf: &mut [u8]) -> Result<usize, Refused> {
+    /// App bytes from `at` (a multiple of 4) into the page `buf`; `cursor` = the chain position of the last read of this
+    /// loop (the drive is read-only here).
+    pub fn read(&self, disk: &mut ReadOnly<impl Source>, at: u32, buf: &mut [u8], cursor: &mut Cursor) -> Result<usize, Refused> {
         let want = (buf.len() as u32).min(self.len - at) as usize;
-        match self.volume.read(disk, &self.file, Header::APP_OFFSET + at, &mut buf[..want]) {
+        match self.volume.read_from(disk, &self.file, Header::APP_OFFSET + at, &mut buf[..want], cursor) {
             Ok(count) if count == want => Ok(count),
             _ => Err(Refused::Read),
         }

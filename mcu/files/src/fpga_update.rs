@@ -14,7 +14,7 @@
 //! register map of the loaded image.
 
 use crate::SECTOR;
-use fat::{Disk, Entry, Sector, Volume};
+use fat::{Cursor, Disk, Entry, Sector, Volume};
 use fpgamap::crc::crc32;
 use fpgamap::image::{header_erased, is_own_image, BLOCK, EXPECTED, HEADER_BYTES, PAGE, SLOT_A_END, SLOT_B};
 use settings::update_file::Header;
@@ -92,7 +92,7 @@ pub(crate) fn update<D: Disk>(
     if flash.crc(0, fpga.len) == fpga.crc {
         return Update::Equal;
     }
-    let mut part = Part { disk, volume, entry, at: header.fpga_offset(), len: fpga.len, crc: fpga.crc, sector };
+    let mut part = Part { disk, volume, entry, at: header.fpga_offset(), len: fpga.len, crc: fpga.crc, sector, cursor: Cursor::default() };
     if !part.is_whole(flash) {
         return Update::Damaged;
     }
@@ -133,13 +133,15 @@ struct Part<'a, D> {
     len: u32,
     crc: u32,
     sector: &'a mut Sector,
+    /// Where the last `load` stopped in the chain: the file is only read here (no write of the drive in between).
+    cursor: Cursor,
 }
 
 impl<D: Disk> Part<'_, D> {
     /// The bytes from `offset` on, one sector or the rest; None = the drive does not give them.
     fn load(&mut self, offset: u32) -> Option<&[u8]> {
         let n = (self.len - offset).min(SECTOR) as usize;
-        let got = self.volume.read(self.disk, self.entry, self.at + offset, &mut self.sector[..n]);
+        let got = self.volume.read_from(self.disk, self.entry, self.at + offset, &mut self.sector[..n], &mut self.cursor);
         matches!(got, Ok(g) if g == n).then_some(&self.sector[..n])
     }
 

@@ -364,7 +364,7 @@ fn backup_reads_back_by_content_offset() {
     let file = open(&unit).unwrap();
     let mut page = [0; PAGE as usize];
     for at in (0..backup::CONTENT).step_by(PAGE as usize) {
-        file.read(&mut unit.disk(), at, &mut page).unwrap();
+        file.read(&mut unit.disk(), at, &mut page, &mut fat::Cursor::default()).unwrap();
         let from = if at < backup::BOOTLOADER { at as usize } else { STATUS };
         assert_eq!(page[..], unit.0.borrow().flash[from..][..PAGE as usize], "{at:#x}");
     }
