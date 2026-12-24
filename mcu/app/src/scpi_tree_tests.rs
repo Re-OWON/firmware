@@ -1255,6 +1255,23 @@ fn serial_trigger_follows_the_staged_protocol() {
     assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
 }
 
+/// An I2C serial trigger needs both channels: `:CH2:DISPlay OFF` ends Mode Serial as Edge in the menu, the query and the Setup.
+#[test]
+fn channel_off_ends_an_i2c_serial_trigger_as_edge() {
+    use fpgamap::acq::TrigKind;
+    for ch in ["CH1", "CH2"] {
+        let mut b = Bench::new();
+        b.run(":DEC:TYPE I2C;:TRIG:TYPE SER");
+        b.no_error();
+        assert_eq!(b.app.user().trig_qual.kind, TrigKind::Serial);
+        b.run(&format!(":{ch}:DISP OFF"));
+        b.no_error();
+        assert_eq!(b.run(":TRIG:TYPE?"), "EDGE", "{ch}");
+        assert_eq!(b.app.user().trig_qual.kind, TrigKind::Edge, "{ch}");
+        assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual, "{ch}");
+    }
+}
+
 #[test]
 fn gen_mod_nodes_round_trip() {
     use fpgamap::gen_settings::ModMode;

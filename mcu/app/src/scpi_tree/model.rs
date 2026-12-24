@@ -606,6 +606,11 @@ impl<'v> Remote<'v> {
         values[s as usize] = v;
         // a channel switched on at 64K stores 32K
         changed |= menu::coerce_length(&mut values, self.math_on());
+        // Mode Serial that cannot run (I2C / SPI with a channel off) is stored as Edge, as `UserSettings::set` does
+        if values[Setting::TriggerType as usize] == fpgamap::acq::TrigKind::Serial as u8 && !fpgamap::user::serial_trigger_ok(&values, self.decode_opts()) {
+            values[Setting::TriggerType as usize] = 0;
+            changed = true;
+        }
         if changed {
             self.pending.stage_menu(&values)?;
         }
