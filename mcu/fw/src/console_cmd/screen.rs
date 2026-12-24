@@ -11,7 +11,7 @@ use crate::pass::state::{
 use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare};
 use console::reply::screen as reply;
-use console::{Action, Line, ScreenCmd, lit, reply_lit};
+use console::{Action, Line, ReadBack, Refusal, ScreenCmd, lit, reply_lit};
 use files::shot::ShotIo;
 use fpgamap::glass::lines::CutDump;
 use fpgamap::glass::readback::Waiter;
@@ -35,16 +35,12 @@ pub(super) fn console_screen(
     power: &PowerState,
 ) {
     let Answer { out, pending } = answer;
-    // SHOT? / PIX? / SCREENSHOT on an image that is not this app's: refused at once (its rows 0x60-0x65 never get ready).
-    if let Some(refusal) = console::image_refusal(&cmd, &ui.image) {
-        return out.say(refusal);
-    }
-    // SHOT? / PIX? / XW read 0x60-0x65 as a `Shot` reader of the read-out arbiter: a
-    // running flash screenshot save (it owns 0x60-0x65 over many passes and holds the upload) or any other holder the
-    // table lets refuse `Shot` (a CSV save) answers the busy reply; a run holds the claim until this handler returns.
-    let _readback = match console::readback_claim(&cmd, acq.acquire.readout()) {
+    // Refused on a foreign image and while another reader owns the read-out; the claim lasts until this handler returns.
+    let admitted =
+        ReadBack::of(&cmd).map_or(Ok(None), |r| r.admit(&ui.image, acq.acquire.readout()));
+    let _readback = match admitted {
         Ok(claim) => claim,
-        Err(busy) => return out.say(busy),
+        Err(refusal) => return out.say(refusal),
     };
     match cmd {
         ScreenCmd::Screen(n) => {
@@ -411,7 +407,7 @@ impl Waiter for FramePump<'_> {
 
 /// Screenshot(target usb|flash) (target = usb or flash: the framebuffer to the target): the FPGA
 /// read-back of the glass (fpgamap::glass::readback) -> the console (screenshot_usb) | the BMP file (screenshot_flash)
-/// (`flash` = the saver of the flash target, None = usb). Both targets refused while a flash save runs (console::screenshot_busy: it owns 0x60-0x65 and holds the upload).
+/// (`flash` = the saver of the flash target, None = usb).
 #[inline(never)]
 pub(crate) fn screenshot(
     out: &mut Line,
@@ -421,20 +417,11 @@ pub(crate) fn screenshot(
     usb: HeldUsb<'_>,
     cdc_tx: &mut crate::cdc_tx::TxQueue,
 ) {
-    let target =
-        if flash.is_some() { console::ShotTarget::Flash } else { console::ShotTarget::Usb };
-    if let Some(busy) = console::screenshot_busy(
-        &Action::Screen(ScreenCmd::Screenshot(target)),
-        glass.ac.readout().is_held(fpgamap::readout::Holder::Shot),
-        glass.ac.readout().refusing(fpgamap::readout::Holder::Shot).is_some(),
-    ) {
-        return out.say(busy);
-    }
     match flash {
         None => screenshot_usb(out, glass, s, usb, cdc_tx),
         Some(shot) => match screenshot_flash(&mut glass, s, shot) {
             Some(number) => out.say(reply::screenshot_flash(u32::from(number))),
-            None => out.say(console::screenshot_refused()),
+            None => out.say(Refusal::Busy(ReadBack::Screenshot(console::ShotTarget::Flash))),
         },
     }
 }

@@ -66,7 +66,7 @@ pub fn write_event(out: &mut impl Write, e: Event) -> core::fmt::Result {
 
 #[cfg(test)]
 mod tests {
-    /// The numbers the host decoder reads: a reorder or an insert in an enum of another crate fails here.
+    /// The numbers the host decoder reads: a reorder or an insert in one of the enums fails here.
     #[test]
     fn every_enum_in_a_record_keeps_its_number() {
         use scope_core::acq::{AcqMode, Depth, Slope, Sweep};

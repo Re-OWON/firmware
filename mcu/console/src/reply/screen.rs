@@ -47,7 +47,11 @@ pub fn abort_tail(text: &[u8]) -> impl ReplyText + '_ {
 
 /// `ERR <command> needs the fpga image <id> map_rev <n>, read <id> map_rev <n>` (a command that reads the screenshot rows on an
 /// image that is not this app's).
-pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> impl ReplyText + '_ {
+pub(crate) fn wrong_image(
+    command: &str,
+    need: (u16, u16),
+    read: (u16, u16),
+) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(
             out,
