@@ -452,17 +452,8 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Files);
     #[cfg(not(test))] // host: no double (LCD band upload over DMA)
     {
-        pass_draw(
-            &mut s.hw.fpga,
-            &mut s.hw.dma,
-            s.hw.clock,
-            s.acq,
-            s.ui,
-            &s.usb.disk,
-            s.files,
-            s.power,
-            s.diag,
-        );
+        let (hw, mut work, power, diag) = s.split();
+        pass_draw(hw, &mut work, power, diag);
         lap!(Draw);
     }
 }

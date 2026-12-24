@@ -24,7 +24,7 @@ from flashmap import HOT_END as SLOW  # noqa: E402
 # The fw per-pass screen helpers called from pass_draw (slow on purpose): draw_screen (-> overlay inputs) and sweep_track
 # (-> Sweep::track), and pass_draw itself (slow on purpose): its per-pass callees held_refresh, Shadow::fft_peak (screen_view!)
 # and Dma::run (every band push) sit in the memory.x hot line; its conditional callees scope_check and seg_sync are in ALLOW.
-ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::draw_screen$', r'pass::screen::sweep_track$', r'pass::screen::pass_draw::<[^{]*>$')
+ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::draw_screen$', r'pass::screen::sweep_track$', r'pass::screen::pass_draw$')
 # Slow callees allowed on the hot path, each with its reason (panic paths never return to a band).
 ALLOW = {
     r'core::panicking::': 'panic path',

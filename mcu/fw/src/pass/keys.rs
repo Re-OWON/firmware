@@ -3,7 +3,7 @@ use crate::pass::battery::{MenuEffects, menu_effects};
 use crate::pass::image::about_close;
 use crate::pass::modes::dmm_service;
 use crate::pass::notes::{file_result_note, note_show, shot_mark};
-use crate::pass::screen::{FrameState, screen_view, screenshot_flash, task_percent};
+use crate::pass::screen::{FrameState, Glass, screen_view, screenshot_flash, task_percent};
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{
     AcqState, FileState, Io, Mode, Pass, PowerState, Store, Time, UiState, UsbState, Work,
@@ -409,20 +409,17 @@ fn file_act(
             progress: task_percent(acq.app.selfcal(), files, &usb.disk),
             shadow: &acq.shadow,
         };
-        if screenshot_flash(
-            &mut ui.sweep,
-            ui.frame,
-            &mut ui.redraw,
-            &mut ui.held_drawn,
-            &mut acq.acquire,
-            &state,
-            &mut hw.fpga,
-            &mut hw.dma,
-            hw.clock,
-            &mut files.shot,
-        )
-        .is_some()
-        {
+        let mut glass = Glass {
+            sweep: &mut ui.sweep,
+            frame: ui.frame,
+            redraw: &mut ui.redraw,
+            held_drawn: &mut ui.held_drawn,
+            fpga: &mut hw.fpga,
+            dma: &mut hw.dma,
+            clock: hw.clock,
+            ac: &mut acq.acquire,
+        };
+        if screenshot_flash(&mut glass, &state, &mut files.shot).is_some() {
             shot_mark(&mut files.shot_from_key, shot_key);
         } else {
             // the request was refused (a save still removes its failed file, or the read-out refuses the claim)
