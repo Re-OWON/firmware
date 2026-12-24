@@ -1,6 +1,7 @@
 //! Self-cal run state and passes.
 use crate::pass::notes::{note_key_clears, note_show};
 use crate::pass::state::{AcqState, UiState, app_view};
+use ui::selfcal_note::SelfCalNote;
 
 /// The run state lives in the app (app::selfcal); the fw keeps the hardware side (AppPorts), the
 /// stored correction (settings file) and the notes.
@@ -33,7 +34,7 @@ pub(crate) fn key_cancels_selfcal(
     if !app.selfcal_key_cancel(&mut ports, stored) {
         return false;
     }
-    selfcal_note(ui, "Cancel");
+    selfcal_note(ui, SelfCalNote::Cancelled);
     ui.redraw.request();
     true
 }
@@ -49,7 +50,7 @@ pub(crate) fn selfcal_cancel(
 ) {
     let (app, mut ports) = app_view!(acq, &mut *bus);
     if app.selfcal_cancel(&mut ports, stored) {
-        selfcal_note(ui, "Cancel");
+        selfcal_note(ui, SelfCalNote::Cancelled);
     }
 }
 
@@ -57,14 +58,14 @@ pub(crate) fn selfcal_cancel(
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn selfcal_end(
     ui: &mut UiState,
-    note: &'static str,
+    end: SelfCalNote,
     stored: &Option<fpgamap::selfcal::Correction>,
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
 ) {
     let (app, mut ports) = app_view!(acq, &mut *fpga);
     let _ = app.selfcal_end(&mut ports, stored);
-    selfcal_note(ui, note);
+    selfcal_note(ui, end);
 }
 
 /// Boot, once: the note "Self-cal needed" when the stored correction was measured on another FPGA build or fw arithmetic
@@ -133,17 +134,11 @@ pub(crate) fn boot_notes(
     cal_boot_note(ui, acq, ms);
 }
 
-/// Console SCAL line `note=`: "Running" while the item box holds it, else the end tag of the note line ("-" = none).
-pub(crate) fn selfcal_tag(ui: &UiState) -> &'static str {
-    let tag = ui.note.tag();
-    ui.menu.note(ui::menu::Act::SelfCal).unwrap_or(if tag.is_empty() { "-" } else { tag })
-}
-
 /// The run's end on the note line in plain words (until the next key); the item box keeps only its state, so the
 /// "Running" note goes. The short tag stays readable on the console SCAL line (`Note::tag`).
-pub(crate) fn selfcal_note(ui: &mut UiState, tag: &'static str) {
+pub(crate) fn selfcal_note(ui: &mut UiState, end: SelfCalNote) {
     ui.menu.clear_note(ui::menu::Act::SelfCal);
     note_show(&mut ui.note, |n| {
-        n.selfcal_result(0, tag);
+        n.selfcal_result(0, end);
     });
 }

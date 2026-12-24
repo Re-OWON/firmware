@@ -13,8 +13,10 @@
 use crate::draw::outline;
 use crate::draw::{Area, rect, text, text_width};
 use crate::menu::Key;
+use crate::selfcal_note::SelfCalNote;
 use crate::{Code, Frame, WIDTH, palette};
 use core::fmt::{self, Write};
+use fpgamap::selfcal::Fail;
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
 /// area, covers the trigger-time marker while shown (accepted for 3 s). Rows 20..=34 = the LINE frame
@@ -223,7 +225,7 @@ impl Note {
         self.tone
     }
 
-    /// The old short result tag of a routed result ("Done", "Fail sig", "Cancel"): the console Self-cal line reads it.
+    /// The short tag of the note, for the console (`selfcal_note::console_tag`, `NOTE?`).
     /// "" when no note is shown.
     pub fn tag(&self) -> &'static str {
         if self.shown { self.tag } else { "" }
@@ -384,20 +386,24 @@ impl Note {
 
     // ---- Self-cal: plain words, stays until the next key ----
 
-    /// The Self-cal end tag of the fw ("Done", "Fail sig", "Fail clip", "Fail rng", "Fail conv", "No data", "No cal",
-    /// "No acq", "Cancel") in plain words. False = an unknown tag (nothing shown).
+    /// The end of a Self-cal in plain words. False = nothing to show: no end, or a result that no
+    /// store keeps.
     #[inline(never)]
-    pub fn selfcal_result(&mut self, now_ms: u32, tag: &'static str) -> bool {
-        let (text, tone) = match tag {
-            "Done" => ("Done", Tone::Info),
-            "Fail sig" | "Fail clip" => ("Inputs not idle - disconnect them", Tone::Error),
-            "Fail rng" => ("Offset out of range", Tone::Error),
-            "Fail conv" => ("Did not converge", Tone::Error),
-            "No data" | "No cal" | "No acq" => ("No acquisition - retry", Tone::Error),
-            "Cancel" => ("Cancelled", Tone::Info),
-            _ => return false,
+    pub fn selfcal_result(&mut self, now_ms: u32, end: SelfCalNote) -> bool {
+        let (text, tone) = match end {
+            SelfCalNote::Done => ("Done", Tone::Info),
+            SelfCalNote::Failed(Fail::Signal | Fail::Clipped) => {
+                ("Inputs not idle - disconnect them", Tone::Error)
+            }
+            SelfCalNote::Failed(Fail::Range) => ("Offset out of range", Tone::Error),
+            SelfCalNote::Failed(Fail::NoConverge) => ("Did not converge", Tone::Error),
+            SelfCalNote::Failed(Fail::NoData)
+            | SelfCalNote::NoCalibration
+            | SelfCalNote::NoAcquisition => ("No acquisition - retry", Tone::Error),
+            SelfCalNote::Cancelled => ("Cancelled", Tone::Info),
+            SelfCalNote::Running | SelfCalNote::Unsaved => return false,
         };
-        self.put(now_ms, tone, Span::UntilKey, tag, format_args!("{text}"));
+        self.put(now_ms, tone, Span::UntilKey, end.tag(), format_args!("{text}"));
         true
     }
 
