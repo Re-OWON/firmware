@@ -8,6 +8,8 @@ section "Install and way back".
 
 ## What you need
 
+- original firmware V8.8.2 on the scope (System key, System, About). Other versions are not tested: the vendor's manual says that an
+  update must have a higher version, ours says V8.8.2, and V8.8.2 itself accepts that
 - the scope, with the charger connected for the whole install, and a full battery
 - a PC with a USB cable
 - the release files `Scope.upp` and `REOWON.UPP`, and for the way back `RESTORE.UPP` (a copy you keep)
