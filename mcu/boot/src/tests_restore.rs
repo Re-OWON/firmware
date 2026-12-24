@@ -144,3 +144,69 @@ fn stock_bootloader_without_its_app_gets_a_vendor_file_the_host_brings() {
     update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).unwrap();
     assert_eq!(unit.0.borrow().flash[STATUS + 8], 1);
 }
+
+/// REOWON.UPP in our own format and the CRC of the app in it.
+fn own_file(seed: u8) -> (Vec<u8>, u32) {
+    let mut app: Vec<u8> = (0..6_000).map(|index| index as u8 ^ seed).collect();
+    app[..4].copy_from_slice(&PROGRAM[0].to_le_bytes());
+    app[4..8].copy_from_slice(&(APP_BASE + 0x201).to_le_bytes());
+    let crc = |bytes: &[u8]| !crc_register(bytes);
+    let app_crc = crc(&app);
+    let mut file = b"REOWONUP".to_vec();
+    file.extend(1u32.to_le_bytes());
+    file.extend([0; 20]); // commit
+    for word in [APP_BASE, app.len() as u32, app_crc, 0, 0, 0] {
+        file.extend(word.to_le_bytes()); // the last three: no FPGA image
+    }
+    let header_crc = crc(&file);
+    file.extend(header_crc.to_le_bytes());
+    file.extend(app);
+    (file, app_crc)
+}
+
+#[test]
+fn stopped_restorer_has_our_bootloader_install_another_reowon_upp() {
+    let armed = |unit: &Unit| settings::upgrade_record::state(|word| crate::Chip::word(&unit.chip(), STATUS_PAGE + word as u32 * 4));
+    // a full log is rewritten, any other appended to
+    for log in [0, settings::upgrade_record::LOG_PAIRS] {
+        let unit = ready();
+        copy(&unit, "STOCKBL.BIN", &[0; 4]);
+        let (running, crc) = own_file(1);
+        copy(&unit, "REOWON.UPP", &running);
+        {
+            let flash = &mut unit.0.borrow_mut().flash;
+            let app = (APP_BASE - FLASH_BASE) as usize;
+            flash[app..app + 6_000].copy_from_slice(&running[running.len() - 6_000..]);
+            for (at, word) in [(0, u32::from_le_bytes(*b"ReOW")), (4, 6_000), (8, crc)] {
+                flash[(RECORD - FLASH_BASE) as usize + at..][..4].copy_from_slice(&word.to_le_bytes());
+            }
+            for (index, word) in [0x1234_5678, 0x11, 0, 0x80u32].into_iter().chain([0xA5A5_A5A5, 0x5A5A_5A5A].into_iter().cycle().take(log * 2)).enumerate() {
+                flash[STATUS + index * 4..][..4].copy_from_slice(&word.to_le_bytes());
+            }
+        }
+        assert_eq!(run(&unit), Err(Stopped::Backup(Fault::Damaged)));
+        assert!(!brought(&unit, &mut None), "its own file");
+        copy(&unit, "REOWON.UPP", &own_file(2).0);
+        assert!(brought(&unit, &mut None));
+        update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).unwrap();
+        assert_eq!(armed(&unit), settings::upgrade_record::Flag::Armed, "{log} pairs");
+        assert_eq!(unit.0.borrow().flash[STATUS..STATUS + 8], [0x78, 0x56, 0x34, 0x12, 0x11, 0, 0, 0]);
+        assert!(swap::bootloader_starts(&unit.chip()));
+        // the interim page 0 has no bootloader that would take it
+        unit.0.borrow_mut().flash[4..8].copy_from_slice(&PROGRAM[1].to_le_bytes());
+        assert!(!brought(&unit, &mut None));
+    }
+}
+
+#[test]
+fn vendor_file_copied_once_more_counts_as_brought() {
+    let unit = ready();
+    run(&unit).unwrap();
+    let mut seen = check(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]).ok();
+    // only the time in its directory entry differs
+    let mut state = unit.0.borrow_mut();
+    let at = state.drive.windows(11).position(|name| name == b"SCOPE   UPP").unwrap();
+    state.drive[at + 22] ^= 1;
+    drop(state);
+    assert!(brought(&unit, &mut seen));
+}

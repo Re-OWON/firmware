@@ -218,7 +218,7 @@ impl Disk for Drive {
 }
 
 /// CRC-32 (zlib form) register over `bytes`, without the final inversion.
-fn crc_register(bytes: &[u8]) -> u32 {
+pub(crate) fn crc_register(bytes: &[u8]) -> u32 {
     bytes.iter().fold(u32::MAX, |crc, &byte| (0..8).fold(crc ^ u32::from(byte), |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }))
 }
 
