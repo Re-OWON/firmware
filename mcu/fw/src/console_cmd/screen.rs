@@ -741,7 +741,7 @@ pub(crate) fn focus_query(
     menu: &ui::menu::Menu,
     settings: &ui::menu::UserSettings,
 ) {
-    use app::controls::Focus;
+    use fpgamap::focus::Focus;
     let name = match menu.focus(settings) {
         Focus::Channel(0) => "CH1",
         Focus::Channel(_) => "CH2",

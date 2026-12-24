@@ -11,15 +11,12 @@
 //! Held Up/Down (channel position, trigger level) accelerate with `step_mult(repeat)` (x1 / x5 /
 //! x25). Up and Right = the larger value (higher position / level, larger V/div, slower timebase,
 //! larger :HORizontal:OFFSet?); a press moves 5 px (0.2 div).
-//! HYPOTHESIS: a larger :HORizontal:OFFSet? = trigger point further right; a look at the screen
-//! with a known trigger offset would show it wrong.
 use crate::command::FftView;
 use crate::timers::reached;
 use fpgamap::acq::{TIMEBASES, tb_ns};
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
-/// The menu-side key model this policy builds on (fpgamap::focus; ui uses it below this crate).
-pub use fpgamap::focus::*;
+use fpgamap::focus::*;
 use fpgamap::measure::Update;
 use fpgamap::num::{div_i128, div_round_i128};
 use fpgamap::start::Setup;
@@ -56,7 +53,6 @@ pub fn apply_menu(s: &mut Setup, m: &MenuChoices, means: Means) -> bool {
 /// Keeps the horizontal position inside what the record holds at the current timebase / depth / channels, and the
 /// trigger level on screen from its reference (AC: the running mean, which also keeps mean + level inside
 /// the FPGA's 8-bit threshold sum while the mean holds).
-// Cold (setting change / SCPI / test path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn clamp_ranges(s: &mut Setup, means: Means) {
     let (lo, hi) = Window::h_range_ps(&s.acq());
     s.h_pos_ps = s.h_pos_ps.clamp(lo, hi);
@@ -74,10 +70,10 @@ pub fn hor_centre(s: &mut Setup) -> bool {
 /// Trigger center (HDS300 manual Trigger 'Trigger center: the trigger position is set in the middle of the waveform'): the
 /// trigger level to the middle of the source's record extremes (`min`, `max` in codes = px above the screen centre,
 /// stats WIN_MIN / WIN_MAX), counted from the level reference (DC: GND marker, AC: running mean); true = `s` changed.
-// Cold (key path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
     let was = s.trig_level_px;
-    let mid = div_round_i128(i128::from(min) + i128::from(max), 2) as i32;
+    let sum = min + max;
+    let mid = (sum + sum.signum()) / 2; // half away from zero
     s.trig_level_px = mid - level_ref(s, means);
     clamp_ranges(s, means);
     s.trig_level_px != was
@@ -95,7 +91,6 @@ pub enum CentreChord {
 
 /// The Trigger Center chord: `extremes` = (min, max) of the source's last record (None = none yet), `live` = the source
 /// is on and an acquisition runs. The caller owns the fw's "centre on the next record" flag: set exactly by `Wait`.
-// Cold (key path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn centre_chord(
     s: &mut Setup,
     extremes: Option<(i32, i32)>,
@@ -243,7 +238,6 @@ pub fn fft_pan_step(f: &Fft) -> u32 {
 /// `FFT_REF_STEP` x `step_mult(repeat)`, 0..=`FFT_REF_MAX`); Right / Left = the start frequency up / down by
 /// `fft_pan_step` x `step_mult(repeat)`, only while the span is narrower than the whole spectrum (zoom > x1) and kept in
 /// 0..=B - span. true = `f` changed.
-// Cold (a key press): placed by fw/memory.x in the slow region, out of the fast-flash hot patterns.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
@@ -287,7 +281,7 @@ pub fn fft_start_to_zero(f: &mut Fft) -> bool {
 
 /// Horizontal position step multiplier by the key repeat number (the record end at a fast
 /// timebase is ~16k single steps away): x1 for the first 10 repeats (~1.5 s held), then x10, x100, x1000 per second.
-pub fn h_step_mult(repeat: u16) -> i128 {
+pub fn h_step_mult(repeat: u16) -> u32 {
     match repeat {
         0..=10 => 1,
         11..=20 => 10,
@@ -298,7 +292,6 @@ pub fn h_step_mult(repeat: u16) -> i128 {
 
 /// One arrow press on `focus` (`repeat` = key repeat number, 0 = the press); true = `s` changed (false at a range end
 /// or for a key without a function).
-// Cold (one call per key press / repeat from the fw key handler, main.rs menu_key): placed by fw/memory.x in the slow region, out of the fast-flash hot patterns.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16) -> bool {
@@ -325,10 +318,9 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
                 .min(last);
         }
         (Focus::Trigger, Arrow::Up | Arrow::Down) => {
-            let r = level_ref(s, means);
             let step = STEP_PX * step_mult(repeat);
             let step = if key == Arrow::Up { step } else { -step };
-            s.trig_level_px = (s.trig_level_px + step).clamp(-LEVEL_SPAN_PX - r, LEVEL_SPAN_PX - r);
+            s.trig_level_px += step; // `clamp_ranges` below holds it to the level span
         }
         // Left/Right move the horizontal (trigger) position in the HOR and the Trigger focus alike.
         (Focus::Horizontal | Focus::Trigger, Arrow::Left | Arrow::Right) => {
@@ -339,7 +331,7 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             let rate = i128::from(acq.rate_milli_sps().max(1));
             let col_ps = i128::from(tb_ns(acq.tb_index())) * 1000 / i128::from(COLS / DIVS);
             let step = div_round_i128(i128::from(STEP_PX) * col_ps * rate, FS).max(1)
-                * h_step_mult(repeat);
+                * i128::from(h_step_mult(repeat));
             let now = div_round_i128(i128::from(s.h_pos_ps) * rate, FS);
             let n = if key == Arrow::Right { now + step } else { now - step };
             s.h_pos_ps =
