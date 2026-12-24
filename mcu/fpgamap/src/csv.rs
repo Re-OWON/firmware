@@ -5,9 +5,10 @@
 //!    cluster (`fill`), formatting from the start each time: no text buffer, only the samples;
 //!  - whole record (depth K32 / K64, the record held, a record taken): every written sample of the
 //!    source lane, 32768 / 65536 rows (PEAK: one row per pair), never in RAM: `RecordExport` reads the held record
-//!    once through the FIFO, one cluster and <= PASS_POPS pops per main-loop pass, a row cursor carrying a row split
-//!    across two clusters (no re-format from byte 0). The file is opened with an upper bound of its length
-//!    (`RecordExport::max_len`) and ends at the bytes written (`RecordExport::written`).
+//!    once through the FIFO, one cluster and <= PASS_POPS pops per main-loop pass, a row cursor
+//!    carrying a row split across two clusters (no re-format from byte 0). The file is opened with
+//!    an upper bound of its length (`RecordExport::max_len`) and ends at the bytes written
+//!    (`RecordExport::written`).
 //!
 //! Layout = stock V8.8.2 export (stock app: builder 0x08023CD4, label table 0x08048268, row format '%d,%.2f' 0x080242B4, CRLF
 //! 0x080240EC): nine 'label,value' header lines, a blank line, 'index,CHn_Voltage(V)', one 'index,volts' row per
@@ -268,8 +269,8 @@ pub fn window_rows(acq: &crate::acq::Acq) -> WindowRows {
     WindowRows { n, zip, rows, interval_ps: span_ps / rows as u64 }
 }
 
-/// Most FIFO pops of one main-loop pass of a whole-record export (`RecordExport::fill` of one cluster), as many as the
-/// window path pops in its one pass.
+/// Most FIFO pops of one main-loop pass of a whole-record export (`RecordExport::fill` of one
+/// cluster), as many as the window path pops in its one pass.
 pub const PASS_POPS: u32 = crate::window::WIN_MAX as u32;
 /// Longest row text: a 5-digit index (rows <= 65536), ',', a signed fixed-point i64 (<= 21 characters), CRLF.
 pub const ROW_MAX: usize = 32;
@@ -302,20 +303,22 @@ impl Write for RowBuf {
     }
 }
 
-/// Whole-record CSV of a held K32 / K64 record. The record
-/// is read from the FPGA once and never stored (no RAM for 32768 / 65536 samples): `fill` formats it cluster by
-/// cluster with a row cursor (next row + the bytes of a row split across two clusters), so a cluster costs the same at
-/// every file offset. The length is known only after the last row (`written`); the file is opened with `max_len`
-/// bytes, which no code and no row index can exceed. Text = `Csv::write` of the record's rows (same header,
-/// `Csv::row` rows, index from 0); the header's 'Time interval' = one row's time (`record_interval_ps`).
-/// Bus protocol: `take` = take::record_window(depth) + one CMD_TAKE (window::take_record: a hold with no record
-/// takes nothing); `ready` (READY of the take; the taken record's rows give the written part, `record_part`; a record
-/// without a trigger gets its window placed again first, take::placed_part; a part that starts after the first sample
-/// of the record gets take::part_window(lo, hi - lo) + one CMD_REWINDOW, then READY again); `fill` reads the rows;
-/// `end` = the one CMD_RELEASE (only while claimed). A FIFO word holds one sample of each channel, in SINGLE
-/// two samples of the one channel (`sample`). At most PASS_POPS samples (so at most as many pops) per `fill` of one
-/// 4096-byte cluster: a row is >= 8 bytes (<= 512 rows), and with PEAK pairs (2 samples a row) only
-/// rows 0-9 are that short (worst case 820 samples; test `record_fill_pops_per_cluster`).
+/// Whole-record CSV of a held K32 / K64 record. The record is read from the FPGA once and never
+/// stored (no RAM for 32768 / 65536 samples): `fill` formats it cluster by cluster with a row
+/// cursor (next row + the bytes of a row split across two clusters), so a cluster costs the same at
+/// every file offset. The length is known only after the last row (`written`); the file is opened
+/// with `max_len` bytes, which no code and no row index can exceed. Text = `Csv::write` of the
+/// record's rows (same header, `Csv::row` rows, index from 0); the header's 'Time interval' = one
+/// row's time (`record_interval_ps`). Bus protocol: `take` = take::record_window(depth) + one
+/// CMD_TAKE (window::take_record: a hold with no record takes nothing); `ready` (READY of the take;
+/// the taken record's rows give the written part, `record_part`; a record without a trigger gets
+/// its window placed again first, take::placed_part; a part that starts after the first sample of
+/// the record gets take::part_window(lo, hi - lo) + one CMD_REWINDOW, then READY again); `fill`
+/// reads the rows; `end` = the one CMD_RELEASE (only while claimed). A FIFO word holds one sample
+/// of each channel, in SINGLE two samples of the one channel (`sample`). At most PASS_POPS samples
+/// (so at most as many pops) per `fill` of one 4096-byte cluster: a row is >= 8 bytes (<= 512
+/// rows), and with PEAK pairs (2 samples a row) only rows 0-9 are that short (worst case 820
+/// samples; test `record_fill_pops_per_cluster`).
 #[derive(Clone, Copy)]
 pub struct RecordExport {
     /// The exported channel.
@@ -383,9 +386,9 @@ pub fn record_part(acq: &crate::acq::Acq, part: crate::take::Partial) -> (u32, u
 }
 
 impl RecordExport {
-    /// Export of the held record of `acq` (`roll` = Acq::roll of the setup), source channel `ch`. The header is the
-    /// caller's `Csv` (passed to `ready` / `max_len` / `fill`, the same each time: `samples` empty, `interval_ps` =
-    /// `record_interval_ps`, `ch` = this `ch`).
+    /// Export of the held record of `acq` (`roll` = Acq::roll of the setup), source channel `ch`.
+    /// The header is the caller's `Csv` (passed to `ready` / `max_len` / `fill`, the same each
+    /// time: `samples` empty, `interval_ps` = `record_interval_ps`, `ch` = this `ch`).
     pub fn new(acq: &crate::acq::Acq, roll: bool, ch: usize) -> RecordExport {
         RecordExport {
             ch: ch & 1,
@@ -427,9 +430,10 @@ impl RecordExport {
         self.claimed
     }
 
-    /// READY of the take (the first time: the taken record -> the rows) or of the re-window; true once the FIFO gives
-    /// the rows. A record without a trigger needs one READY more: its window is placed again from the end of the record;
-    /// so does a written part that does not start at the first sample of the record.
+    /// READY of the take (the first time: the taken record -> the rows) or of the re-window; true
+    /// once the FIFO gives the rows. A record without a trigger needs one READY more: its window is
+    /// placed again from the end of the record; so does a written part that does not start at the
+    /// first sample of the record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn ready<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv) -> bool {
@@ -460,9 +464,9 @@ impl RecordExport {
         true
     }
 
-    /// Upper bound of the file bytes (from READY): the header, every row index in full, and in every row the longest
-    /// value a code can give. The value text grows with the distance from 0 V on either side, so the longest one
-    /// belongs to the lowest or the highest code.
+    /// Upper bound of the file bytes (from READY): the header, every row index in full, and in
+    /// every row the longest value a code can give. The value text grows with the distance from 0 V
+    /// on either side, so the longest one belongs to the lowest or the highest code.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn max_len(&self, csv: &Csv) -> u32 {
@@ -472,20 +476,25 @@ impl RecordExport {
             row.n as u32
         };
         // row 0 has one index digit; every row from 10, 100, .. on has one more
-        let more_digits: u32 = [10, 100, 1_000, 10_000].iter().map(|&from| self.rows.saturating_sub(from)).sum();
+        let more_digits: u32 =
+            [10, 100, 1_000, 10_000].iter().map(|&from| self.rows.saturating_sub(from)).sum();
         self.header + self.rows * row_0(i8::MIN).max(row_0(i8::MAX)) + more_digits
     }
 
     /// The length of the file, once `fill` has handed out its last byte.
     pub fn written(&self) -> Option<u32> {
-        let done = self.phase == Phase::Write && self.bytes >= self.header && self.row == self.rows && self.carry_at == self.carry.n;
+        let rows_out = self.phase == Phase::Write && self.row == self.rows;
+        let done = rows_out && self.bytes >= self.header && self.carry_at == self.carry.n;
         done.then_some(self.bytes)
     }
 
     /// Percent of the rows written; 0 until the rows are known.
     #[inline(always)] // tiny per-pass helper, kept inside its hot caller
     pub fn percent(&self) -> u8 {
-        if self.phase == Phase::Write { crate::glass::display::percent_of(self.row, self.rows) } else { 0 }
+        match self.phase {
+            Phase::Write => crate::glass::display::percent_of(self.row, self.rows),
+            _ => 0,
+        }
     }
 
     /// The next sample of the exported channel: its byte of a FIFO word {CH2, CH1}; in SINGLE a word holds two samples
@@ -523,7 +532,8 @@ impl RecordExport {
         self.row += 1;
     }
 
-    /// The next file bytes into `out` (one cluster); returns the bytes written (< out.len() only at the end).
+    /// The next file bytes into `out` (one cluster); returns the bytes written (< out.len() only at
+    /// the end).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fill<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv, out: &mut [u8]) -> usize {
@@ -910,7 +920,8 @@ mod tests {
                     triggered.then(|| (regs.pre as usize - lo, 0)))
     }
 
-    /// One whole-record save as files::csv runs it (take, READY, one cluster per pass, end), on `bus`; `stop_after` = the record changes after that many clusters (csv_io: same_record false -> end).
+    /// One whole-record save as files::csv runs it (take, READY, one cluster per pass, end), on `bus`;
+    /// `stop_after` = the record changes after that many clusters (files::csv: same_record false -> end).
     struct Saved {
         file: std::vec::Vec<u8>,
         rows: u32,
@@ -925,7 +936,8 @@ mod tests {
         let csv = Csv { interval_ps: record_interval_ps(acq), samples: &[], ..csv };
         let mut r = RecordExport::new(acq, roll, csv.ch);
         assert!(r.take(bus, roll, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
-        // a record without a trigger is placed again, then the window on its written part: READY twice more
+        // a record without a trigger is placed again, then the window on its written part: READY
+        // twice more
         assert!((0..3).any(|_| r.ready(bus, &csv)));
         let max_len = r.max_len(&csv);
         let (mut file, mut max_fill_pops, mut cluster) = (std::vec::Vec::new(), 0, 0);
@@ -954,9 +966,9 @@ mod tests {
         v
     }
 
-    /// A complete K32 DUAL (CH2 source) and K64 SINGLE record: the clusters joined equal
-    /// byte for byte the text of `Csv { samples }` over the record, rows = record
-    /// length (SINGLE round the whole ring: one less, docs/47 section 7.3); 'Time interval' = 1 / rate; the FIFO words of
+    /// A complete K32 DUAL (CH2 source) and K64 SINGLE record: the clusters joined equal byte for
+    /// byte the text of `Csv { samples }` over the record, rows = record length (SINGLE round the
+    /// whole ring: one less, docs/47 section 7.3); 'Time interval' = 1 / rate; the FIFO words of
     /// the rows once, two rows in a SINGLE word; one CMD_TAKE, one CMD_RELEASE, no CMD_REWINDOW.
     #[test]
     fn record_export_is_the_csv_text_of_the_record() {
@@ -977,7 +989,9 @@ mod tests {
             assert_eq!(s.rows as usize, rows, "{acq:?}");
             assert_eq!(want.split("\r\n").skip(11).filter(|l| !l.is_empty()).count(), rows);
             assert_eq!((single, bus.pops), (ch == 0, 32768), "{acq:?}: 32768 words");
-            assert_eq!((bus.writes_to(crate::regs::addr::CMD_TAKE), bus.writes_to(crate::regs::addr::CMD_REWINDOW), bus.writes_to(crate::regs::addr::CMD_RELEASE)), (1, 0, 1), "{acq:?}");
+            let w = |reg| bus.writes_to(reg);
+            use crate::regs::addr::{CMD_RELEASE, CMD_REWINDOW, CMD_TAKE};
+            assert_eq!((w(CMD_TAKE), w(CMD_REWINDOW), w(CMD_RELEASE)), (1, 0, 1), "{acq:?}");
             assert!(s.max_fill_pops <= PASS_POPS, "{acq:?}");
             // 'Time interval' = 1 / sample rate
             let ps = record_interval_ps(&acq);
@@ -1082,8 +1096,8 @@ mod tests {
     }
 
     /// Pass limit: the shortest rows (code 0 at 0 V, 2 decimals: '0,0.00') and the shortest header
-    /// ('?' measurements) give the most pops per cluster; PEAK takes two pops a row, a SINGLE pop gives two rows. A pass stays <= PASS_POPS,
-    /// also at K64.
+    /// ('?' measurements) give the most pops per cluster; PEAK takes two pops a row, a SINGLE pop gives
+    /// two rows. A pass stays <= PASS_POPS, also at K64.
     #[test]
     fn record_fill_pops_per_cluster() {
         use crate::acq::{Acq, Depth};
@@ -1100,9 +1114,10 @@ mod tests {
         }
     }
 
-    /// `max_len` is not passed by any code or row index: records of one code each (every code), 0 to 65536 rows,
-    /// with the trace centred, moved up and moved down and the smallest and the largest volts per code. The record of
-    /// the longest code fills it to the byte, so it is no longer than it has to be.
+    /// `max_len` is not passed by any code or row index: records of one code each (every code), 0
+    /// to 65536 rows, with the trace centred, moved up and moved down and the smallest and the
+    /// largest volts per code. The record of the longest code fills it to the byte, so it is no
+    /// longer than it has to be.
     #[test]
     fn max_len_is_the_text_of_the_longest_code_in_every_row() {
         use crate::acq::{Acq, Depth};
@@ -1110,10 +1125,12 @@ mod tests {
         for rows in [0u32, 1, 9, 10, 11, 32_768, 65_535, 65_536] {
             for uv_per_code in [200u64, 40_000, 400_000, 40_000_000_000] {
                 for pos_code in [0i64, 200, -200] {
-                    let csv = Csv { uv_per_code, pos_uv: pos_code * uv_per_code as i64, ..base(&[]) };
+                    let pos_uv = pos_code * uv_per_code as i64;
+                    let csv = Csv { uv_per_code, pos_uv, ..base(&[]) };
                     let mut x = RecordExport::new(&k32, false, 0);
                     (x.rows, x.header, x.dec) = (rows, csv.len(), csv.decimals());
-                    // bytes of each row beside its value text are the same for every code: one row per code, then all indexes
+                    // bytes of each row beside its value text are the same for every code: one row
+                    // per code, then all indexes
                     let row_len = |i: u32, code: i8| {
                         let mut row = String::new();
                         csv.row(&mut row, i, code, x.dec).unwrap();
@@ -1122,15 +1139,16 @@ mod tests {
                     };
                     let longest = (i8::MIN..=i8::MAX).max_by_key(|&code| row_len(0, code)).unwrap();
                     let file: u32 = csv.len() + (0..rows).map(|i| row_len(i, longest)).sum::<u32>();
-                    assert_eq!(x.max_len(&csv), file, "{rows} rows of code {longest}, {uv_per_code} uV per code, position {pos_code}");
+                    let what = std::format!("{rows} rows of code {longest}, {uv_per_code} uV, at {pos_code}");
+                    assert_eq!(x.max_len(&csv), file, "{what}");
                 }
             }
         }
     }
 
     /// The total-save deadline ends a save at SAVE_DEADLINE_MS after its request (also across the
-    /// ms counter wrap), and the longest K64 export (worst-case rows of ROW_MAX bytes, header <= one cluster, two
-    /// READY passes, open, free, cut) fits in it at 300 ms a pass.
+    /// ms counter wrap), and the longest K64 export (worst-case rows of ROW_MAX bytes, header <=
+    /// one cluster, two READY passes, open, free, cut) fits in it at 300 ms a pass.
     #[test]
     fn save_deadline_covers_a_k64_export() {
         assert!(!save_overdue(1_000, 1_000 + SAVE_DEADLINE_MS - 1));
@@ -1142,7 +1160,8 @@ mod tests {
         let rows = crate::acq::Depth::K64.samples();
         let write = (4096 + rows * ROW_MAX as u32).div_ceil(4096);
         let passes = write + 5;
-        std::println!("K64 export: {passes} passes ({write} clusters), {} ms a pass at the deadline", SAVE_DEADLINE_MS / passes);
+        let ms_a_pass = SAVE_DEADLINE_MS / passes;
+        std::println!("K64 export: {passes} passes ({write} clusters), {ms_a_pass} ms a pass");
         assert!(passes * 300 <= SAVE_DEADLINE_MS, "{passes} passes");
     }
 }

@@ -4,9 +4,9 @@
 //!
 //! - `Lend`: a `fat::Disk` that lends the MSC block (fw drive.rs `Drive`: flash + port + watchdog kick + MSC block);
 //! - `FileSave`: the one save skeleton: request (`begin`), the kind's own read-in steps (`Source` phase), then
-//!   open (replace the file, full length) / free a replaced file's old chain / one cluster per pass / cut the file to
-//!   its real length / remove a partly written file, each a lend refused at most `LEND_DEADLINE_MS`; every end =
-//!   `Pass::End` -> `Outcome`;
+//!   open (replace the file, full length) / free a replaced file's old chain / one cluster per
+//!   pass / cut the file to its real length / remove a partly written file, each a lend refused at
+//!   most `LEND_DEADLINE_MS`; every end = `Pass::End` -> `Outcome`;
 //! - `csv::CsvIo`: Save -> File -> Wave csv on the skeleton;
 //! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place, the shot drives the clusters);
 //! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop, power-loss order);
@@ -152,11 +152,11 @@ impl Outcome {
 
 /// What a save writes once its data is in (the kind's read-in steps done).
 pub trait Source {
-    /// The file's length in bytes, or an upper bound of it (asked once, when the file is opened: no data cluster
-    /// before it).
+    /// The file's length in bytes, or an upper bound of it (asked once, when the file is opened: no
+    /// data cluster before it).
     fn len(&mut self) -> u32;
-    /// The file's real length once `fill` has given its last byte, for a source whose `len` is an upper bound: the
-    /// save then cuts the file there. None: not at the end yet, or `len` is exact.
+    /// The file's real length once `fill` has given its last byte, for a source whose `len` is an
+    /// upper bound: the save then cuts the file there. None: not at the end yet, or `len` is exact.
     fn written(&self) -> Option<u32> {
         None
     }
@@ -247,8 +247,8 @@ impl FileSave {
         matches!(self.step, Step::Source)
     }
 
-    /// A save in flight that still needs its source (not idle, not cutting a file that has all its bytes, not removing a
-    /// partial one): the kind's record and save deadline checks apply.
+    /// A save in flight that still needs its source (not idle, not cutting a file that has all its
+    /// bytes, not removing a partial one): the kind's record and save deadline checks apply.
     pub fn holds(&self) -> bool {
         !matches!(self.step, Step::Idle | Step::Close { .. } | Step::Remove { .. })
     }
@@ -280,7 +280,9 @@ impl FileSave {
     pub fn abandon(&mut self, note: &'static str) -> bool {
         let file = match self.step {
             Step::Free { volume, entry, old } => fat::Partial { volume, entry, old },
-            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => fat::Partial { volume, entry, old: 0 },
+            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => {
+                fat::Partial { volume, entry, old: 0 }
+            }
             _ => return false,
         };
         self.deadline.granted();
@@ -396,7 +398,8 @@ impl FileSave {
                     if r.is_err() {
                         // this save's own file only, with the size before or after the cut
                         for size in [entry.size, len] {
-                            let _ = fat::Partial { volume, entry: Entry { size, ..entry }, old: 0 }.remove(d, sector, name);
+                            let own = fat::Partial { volume, entry: Entry { size, ..entry }, old: 0 };
+                            let _ = own.remove(d, sector, name);
                         }
                     }
                     r
@@ -416,7 +419,8 @@ impl FileSave {
         Pass::End { note, len }
     }
 
-    /// A refused lend in Free / Write / Close (MSC transfer): next pass, or `overdue` the partial file removed later.
+    /// A refused lend in Free / Write / Close (MSC transfer): next pass, or `overdue` the partial
+    /// file removed later.
     fn refused(&mut self, overdue: bool) -> Pass {
         if !overdue {
             return Pass::Pending;
