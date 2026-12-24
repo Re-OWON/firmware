@@ -47,8 +47,10 @@ pub struct Keypad {
     pub word: u16,
     /// Key code of the debounced word (app::keyscan::decode), None = unknown pattern.
     pub code: Option<u8>,
-    /// Accepted transitions idle -> key.
+    /// Accepted transitions idle -> key (only for the console `KEY?` reply, `debug-deep`).
+    #[cfg(feature = "debug-deep")]
     pub presses: u32,
+    #[cfg(feature = "debug-deep")]
     pub last_code: u8,
 }
 
@@ -69,7 +71,9 @@ impl Keypad {
             debounce: app::keyscan::Debounce::new(IDLE_WORD),
             word: IDLE_WORD,
             code: Some(0),
+            #[cfg(feature = "debug-deep")]
             presses: 0,
+            #[cfg(feature = "debug-deep")]
             last_code: 0,
         }
     }
@@ -130,7 +134,6 @@ impl Keypad {
 
     /// Order inside each phase: release/raise drivers before turning the opposite lines into outputs (no line pair is
     /// driven low against a pull-up input of the same key for longer than the phase).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     fn configure(&mut self, phase: Phase, gpioc: &PortC, gpioe: &PortE) {
         match phase {
             Phase::Direct => {
@@ -195,8 +198,11 @@ impl Keypad {
         self.code = app::keyscan::decode(word);
         if was_idle {
             if let Some(code) = self.code.filter(|&c| c != 0) {
-                self.presses += 1;
-                self.last_code = code;
+                #[cfg(feature = "debug-deep")]
+                {
+                    self.presses += 1;
+                    self.last_code = code;
+                }
                 return Some(code);
             }
         }
