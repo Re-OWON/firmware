@@ -438,7 +438,7 @@ fn sample_ps(acq: &fpgamap::acq::Acq) -> u64 {
 /// take::Plan::set_partial; every other record = all of it). PEAK: whole pairs
 /// (record sample 0 starts a (min, max) pair).
 pub fn record_part(acq: &fpgamap::acq::Acq, part: fpgamap::take::Partial) -> (u32, u32) {
-    let (lo, hi) = part.samples(acq);
+    let fpgamap::window::Samples { lo, hi } = part.samples(acq);
     if acq.derive().peak_active() {
         let hi = hi & !1;
         (lo.next_multiple_of(2).min(hi), hi)
@@ -610,7 +610,8 @@ mod tests {
 
     /// The part of a record that a stop cut after its trigger: written in the samples [lo, hi).
     fn cut_part((lo, hi): (i32, i32)) -> Partial {
-        Partial::Cut { lo, hi, triggered: true }
+        let samples = fpgamap::window::Samples::within(lo, hi, i32::MAX as u32);
+        Partial::Cut { samples, triggered: true }
     }
 
     /// The start of the display-window file of `c`.

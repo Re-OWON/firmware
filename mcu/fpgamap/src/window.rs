@@ -62,17 +62,18 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
     }
 }
 
-/// The pops [from, to) of the `count` source pops of `win` that are samples of the record [lo, hi) (`take::Partial::samples`);
+/// The pops [from, to) of the `count` source pops of `win` that are samples of the `record` (`take::Partial::samples`);
 /// the others are held copies (`pop_source`). Without a sample of the record in the source all pops (as read, none shown).
 /// Also the bound of the ETS bins' feed (`spans::display_lanes`): a held copy fills no bin.
 #[inline(always)]
-pub fn record_pops(win: &Window, (lo, hi): (u32, u32), count: u16) -> (i32, i32) {
+pub fn record_pops(win: &Window, record: Samples, count: u16) -> (i32, i32) {
     let (first, count_i) = (take_window(win).win_start, i32::from(count));
-    let (from, to) = ((lo as i32 - first).clamp(0, count_i), (hi as i32 - first).clamp(0, count_i));
+    let from = (record.lo as i32 - first).clamp(0, count_i);
+    let to = (record.hi as i32 - first).clamp(0, count_i);
     if from >= to { (0, count_i) } else { (from, to) }
 }
 
-/// `pop_points` of the PASS source of the INTERP window `win`, with the samples [lo, hi) of its record
+/// `pop_points` of the PASS source of the INTERP window `win`, with the samples `record` of its record
 /// (`take::Partial::samples`): the points before the first sample of the record take the value of that one, those after
 /// its last sample the value of the last. The ring holds an old record there, and the 8 taps of an interpolated point,
 /// the search for the crossing and the ETS bins reach up to 7 samples past the window, so also a whole record with its
@@ -85,7 +86,7 @@ pub fn pop_source<B: Bus>(
     bus: &mut B,
     single: bool,
     win: &Window,
-    record: (u32, u32),
+    record: Samples,
     count: u16,
     mut f: impl FnMut([i8; 2]),
 ) {
@@ -121,7 +122,7 @@ pub fn window_points<B: Bus>(
     bus: &mut B,
     single: bool,
     win: &Window,
-    record: (u32, u32),
+    record: Samples,
     count: u16,
     mut f: impl FnMut([i8; 2]),
 ) {
@@ -159,7 +160,7 @@ pub fn screen_points_cut<B: Bus>(
     ch: usize,
     single: bool,
     display: &Window,
-    record: (u32, u32),
+    record: Samples,
     points: usize,
     skip: usize,
     tail: usize,

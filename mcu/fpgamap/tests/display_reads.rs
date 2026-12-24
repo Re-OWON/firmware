@@ -1045,8 +1045,8 @@ fn screen_readout_uses_only_samples_of_the_record() {
                 let (mut bus, at, part) =
                     taken(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win);
                 let (skip, tail) = match part {
-                    Partial::Cut { lo, hi, .. } => {
-                        b.win.screen_cut((lo, hi), window::SCREEN_POINTS)
+                    Partial::Cut { samples, .. } => {
+                        b.win.screen_cut(samples, window::SCREEN_POINTS)
                     }
                     _ => (0, 0),
                 };
@@ -1261,7 +1261,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     "ratio {ratio}, record {before} before / {after} after the trigger, crossing {eighth}/8"
                 );
                 let (mut b, at, part) = taken(&a, false, Take::held(vec![record], HELD), &win);
-                let (lo, hi) = part.samples(&a);
+                let window::Samples { lo, hi } = part.samples(&a);
                 assert_eq!(
                     (lo as i32, hi as i32),
                     (t - before, t + after),

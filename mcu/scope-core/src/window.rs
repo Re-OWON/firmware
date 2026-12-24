@@ -247,15 +247,15 @@ impl Window {
     }
 
     /// Window points without a written sample, as (head, tail), of a record written in the samples [lo, hi)
-    /// (`TakenRecord::samples`): a deep record that a stop request cut, or a full SINGLE ring. Rounded up like
+    /// (`Samples`): a deep record that a stop request cut, or a full SINGLE ring. Rounded up like
     /// `roll_miss`: a point that reaches into the part without samples is never drawn; head + tail <= win_len. In a ZIP
     /// window one missing sample of a group makes both points of the pair useless: head and tail count whole pairs. An
     /// INTERP window = `interp_mask` without a trigger alignment.
-    pub fn cut_mask(&self, (lo, hi): (i32, i32)) -> (u32, u32) {
+    pub fn cut_mask(&self, written: Samples) -> (u32, u32) {
         if let Mode::Interp(ratio) = self.mode {
-            return self.interp_mask((lo, hi), crate::trig_align::nominal_skip(self, ratio));
+            return self.interp_mask(written, crate::trig_align::nominal_skip(self, ratio));
         }
-        let (lo, hi) = (i64::from(lo), i64::from(hi));
+        let (lo, hi) = (i64::from(written.lo), i64::from(written.hi));
         let (f, span) = (i64::from(self.first()), i64::from(self.span().max(1)));
         let n = u32::from(self.win_len);
         let points = |samples: i64| match self.mode {
@@ -272,15 +272,15 @@ impl Window {
     /// alignment): point j lies (j + skip) / ratio samples after the first sample of the window less `trig_align::SPARE`.
     /// head + tail <= win_len; (0, 0) in any other window.
     #[inline(never)]
-    pub fn interp_mask(&self, (lo, hi): (i32, i32), skip: u16) -> (u32, u32) {
+    pub fn interp_mask(&self, written: Samples, skip: u16) -> (u32, u32) {
         let Mode::Interp(ratio) = self.mode else { return (0, 0) };
         let n = i32::from(self.win_len);
         let point_at = |sample: i32| {
             (sample - self.win_start + i32::from(crate::trig_align::SPARE)) * i32::from(ratio)
                 - i32::from(skip)
         };
-        let head = point_at(lo).clamp(0, n);
-        (head as u32, (n - 1 - point_at(hi - 1)).clamp(0, n - head) as u32)
+        let head = point_at(written.lo as i32).clamp(0, n);
+        (head as u32, (n - 1 - point_at(written.hi as i32 - 1)).clamp(0, n - head) as u32)
     }
 
     /// `cut_mask` on a `points`-point read-out (`screen_points`): window point j covers the screen points k with
@@ -288,7 +288,7 @@ impl Window {
     /// ceil(tail * points / win_len) screen points (rounded up: no screen point of a stale window point is emitted).
     /// ZIP: whole pairs; both counts are rounded up to even (the SCPI block of a cut ZIP record has an even length, no
     /// lone max of a bin whose min was never written), `points` is even there.
-    pub fn screen_cut(&self, written: (i32, i32), points: usize) -> (usize, usize) {
+    pub fn screen_cut(&self, written: Samples, points: usize) -> (usize, usize) {
         let (head, tail) = self.cut_mask(written);
         let even = |count: usize| {
             if matches!(self.mode, Mode::Zip(_)) { count.next_multiple_of(2) } else { count }
@@ -435,6 +435,28 @@ fn samples_ps(acq: &Acq, lo: i32, hi: i32) -> (i64, i64) {
 /// firmware sends.
 pub const SCREEN_POINTS: usize = 600;
 
+/// The written samples [lo, hi) of a record, counted from its first one: lo <= hi <= the depth. The
+/// raw range of a taken record (`TakenRecord::samples`) can reach past both ends of the record;
+/// `within`, called once where the record is read (`start::Partial::of`), cuts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Samples {
+    pub lo: u32,
+    pub hi: u32,
+}
+
+impl Samples {
+    /// Every sample of a record of `depth` samples.
+    pub const fn whole(depth: u32) -> Samples {
+        Samples { lo: 0, hi: depth }
+    }
+
+    /// The part of the samples [lo, hi) that lies in a record of `depth` samples.
+    pub fn within(lo: i32, hi: i32, depth: u32) -> Samples {
+        let hi = hi.clamp(0, depth as i32);
+        Samples { lo: lo.clamp(0, hi) as u32, hi: hi as u32 }
+    }
+}
+
 /// What the FPGA tells of a taken record (rows 0x5A, 0x5C, 0x5D; valid from take ready): positions in elements of the ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TakenRecord {
@@ -518,6 +540,12 @@ mod tests {
     use crate::acq::AcqMode;
 
     use crate::acq::{Depth, TIMEBASES};
+
+    /// `written_until`, cut to the record.
+    fn samples_until(acq: &Acq, take_len: u16, after: u16) -> Samples {
+        let (lo, hi) = written_until(acq, take_len, after);
+        Samples::within(lo, hi, acq.depth.samples())
+    }
 
     fn all_acq() -> impl Iterator<Item = Acq> {
         (0..TIMEBASES as u8).flat_map(|tb| {
@@ -1004,7 +1032,7 @@ mod tests {
     /// saturated, take_len full / partial / 0, windows centred and at both h_pos ends: every window point it keeps lies
     /// inside the written samples (no stale point reaches an output), at most one written point is masked at each edge,
     /// a complete record masks nothing, a saturated short masks the whole window. Non-deep records: (0, 0), among them
-    /// the records that fit one slot exactly (S16K DUAL / SINGLE / PEAK, K32 SINGLE: `cut_samples`
+    /// the records that fit one slot exactly (S16K DUAL / SINGLE / PEAK, K32 SINGLE: `TakenRecord::samples`
     /// None, nothing masked but the points of an INTERP window after the last sample).
     #[test]
     fn cut_mask_keeps_only_written_points() {
@@ -1048,7 +1076,7 @@ mod tests {
             let (lo_ps, hi_ps) = Window::h_range_ps(&a);
             for w in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
                 assert_eq!(
-                    w.cut_mask(written_until(&a, cap, 0)),
+                    w.cut_mask(samples_until(&a, cap, 0)),
                     (0, 0),
                     "complete record {a:?} {w:?}"
                 );
@@ -1062,7 +1090,7 @@ mod tests {
                 };
                 for short in [0u16, (post / 2) as u16, 0xFFFF] {
                     for len in [cap, cap / 2, 1000, 1, 0] {
-                        let (head, tail) = w.cut_mask(written_until(&a, len, short));
+                        let (head, tail) = w.cut_mask(samples_until(&a, len, short));
                         let ctx =
                             std::format!("{a:?} {w:?} len {len} short {short} -> ({head}, {tail})");
                         assert!(head + tail <= n, "{ctx}");
@@ -1177,8 +1205,8 @@ mod tests {
         let short = ((k32.depth.samples() as i32 - w.first() - 3 * span / 4)
             / k32.derive().sample_dom() as i32) as u16;
         let len = ((span / 2) / k32.derive().sample_dom() as i32) as u16;
-        let (h, t) = w.cut_mask(written_until(&k32, len, short));
-        let (sh, st) = w.screen_cut(written_until(&k32, len, short), SCREEN_POINTS);
+        let (h, t) = w.cut_mask(samples_until(&k32, len, short));
+        let (sh, st) = w.screen_cut(samples_until(&k32, len, short), SCREEN_POINTS);
         let n = w.win_len as usize;
         assert!(h > 0 && t > 0 && sh + st <= SCREEN_POINTS, "{h} {t} {sh} {st}");
         for k in 0..SCREEN_POINTS {
@@ -1190,7 +1218,7 @@ mod tests {
                 );
             }
         }
-        let (fh, ft) = w.screen_cut(written_until(&k32, 0, 0xFFFF), SCREEN_POINTS);
+        let (fh, ft) = w.screen_cut(samples_until(&k32, 0, 0xFFFF), SCREEN_POINTS);
         assert_eq!(fh + ft, SCREEN_POINTS);
     }
 
@@ -1254,7 +1282,7 @@ mod tests {
         let (mut cases, mut cut_win_not_600, mut odd_short) = (0, 0, 0);
         for c in zip_cut_cases::all() {
             let n = c.win.win_len as usize;
-            let (head, tail) = c.win.cut_mask(written_until(&c.acq, c.take_len, c.take_short));
+            let (head, tail) = c.win.cut_mask(samples_until(&c.acq, c.take_len, c.take_short));
             let ctx = std::format!(
                 "{:?} {:?} len {} short {} -> ({head}, {tail})",
                 c.acq,
@@ -1280,7 +1308,7 @@ mod tests {
                 assert!(!c.point_written(n - tail as usize + 1), "{ctx}: tail too wide");
             }
             let (sh, st) =
-                c.win.screen_cut(written_until(&c.acq, c.take_len, c.take_short), SCREEN_POINTS);
+                c.win.screen_cut(samples_until(&c.acq, c.take_len, c.take_short), SCREEN_POINTS);
             assert!(
                 sh % 2 == 0 && st % 2 == 0 && sh + st <= SCREEN_POINTS,
                 "{ctx}: screen ({sh}, {st}) odd"

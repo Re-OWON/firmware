@@ -9,7 +9,7 @@
 
 use crate::acq::Acq;
 
-use crate::window::{Mode, Window};
+use crate::window::{Mode, Samples, Window};
 
 /// FFT arena: 16 KB = 4096 complex points of i16 (re, im).
 pub const ARENA_BYTES: usize = 16384;
@@ -126,7 +126,7 @@ pub struct Plan {
     /// The written samples [lo, hi) of a partly written record, from the first READY: a roll record's last
     /// `Acq::roll_filled` or a cut deep record's written part (`set_partial`); None = a
     /// complete record (or the registers not read yet). lo <= hi <= depth.
-    valid: Option<(u32, u32)>,
+    valid: Option<Samples>,
     /// The take list (`takes`) of `cfg` and `valid`, its only inputs: built in `new` and rebuilt by
     /// `set_valid` (the one writer of `valid`; `cfg` is fixed from `new`), so it is never stale. The
     /// first `list_len` entries are used; `cursor` stands in one of them or behind the last.
@@ -261,12 +261,12 @@ impl Plan {
     /// are stale data of an earlier fill; `take_len` = TAKE_LEN 0x5A, valid from take ready), a cut deep record
     /// in its written samples; measure and FFT read only those. A complete record stays whole.
     pub fn set_partial(&mut self, acq: &Acq, part: crate::start::Partial) {
-        let (lo, hi) = part.samples(acq);
+        let samples = part.samples(acq);
         let cut = matches!(part, crate::start::Partial::Cut { .. });
         if !matches!(part, crate::start::Partial::Whole)
-            && (!cut || (lo, hi) != (0, acq.depth.samples()))
+            && (!cut || samples != Samples::whole(acq.depth.samples()))
         {
-            self.set_valid(lo, hi);
+            self.set_valid(samples);
         }
     }
 
@@ -300,27 +300,27 @@ impl Plan {
     }
 
     /// The first call before the display take's READY ends sets the valid part (later calls are ignored).
-    fn set_valid(&mut self, lo: u32, hi: u32) {
+    fn set_valid(&mut self, samples: Samples) {
         if self.valid.is_none() && self.cursor.entry == 0 && self.cursor.at <= 1 {
-            self.valid = Some((lo, hi));
+            self.valid = Some(samples);
             self.cache_takes();
         }
     }
 
     /// Valid samples of the record (all of them unless a roll record is partly written or a deep record cut).
     fn valid(&self) -> u32 {
-        self.valid.map_or(self.cfg.depth, |(lo, hi)| hi - lo)
+        self.valid.map_or(self.cfg.depth, |s| s.hi - s.lo)
     }
 
     /// First valid sample of the record (0 = the whole record).
     fn valid_start(&self) -> u32 {
-        self.valid.map_or(0, |(lo, _)| lo)
+        self.valid.map_or(0, |s| s.lo)
     }
 
     /// A complete SINGLE record as large as its ring: only its last sample is missing, because the trigger is one of the
     /// two samples of its element and nobody knows which (`TakenRecord::samples`).
     fn one_short(&self) -> bool {
-        self.valid == Some((0, self.cfg.depth - 1))
+        self.valid == Some(Samples::whole(self.cfg.depth - 1))
     }
 
     /// The decode read's (start, len) in record samples: the window `first.. first + len` clipped to
@@ -383,7 +383,7 @@ impl Plan {
     /// cut deep record: the stop), the first N of a complete one.
     fn fft_start(&self, f: FftTake) -> u32 {
         match self.valid {
-            Some((_, hi)) if !self.one_short() => hi - u32::from(f.size.n()),
+            Some(s) if !self.one_short() => s.hi - u32::from(f.size.n()),
             _ => 0,
         }
     }
@@ -788,7 +788,8 @@ mod tests {
     fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::start::Partial {
         let dom = acq.derive().sample_dom() as i32;
         let hi = acq.depth.samples() as i32 - dom * i32::from(after);
-        crate::start::Partial::Cut { lo: hi - dom * i32::from(take_len), hi, triggered: true }
+        let samples = Samples::within(hi - dom * i32::from(take_len), hi, acq.depth.samples());
+        crate::start::Partial::Cut { samples, triggered: true }
     }
     use crate::acq::AcqMode;
 
@@ -1496,7 +1497,7 @@ mod tests {
                     f_wins.push(window);
                 }
             }
-            Step::WaitReady => plan.set_partial(a, cut_rows_part(row)),
+            Step::WaitReady => plan.set_partial(a, cut_rows_part(row, a.depth.samples())),
             Step::Pop { purpose: Purpose::Display, .. } => {}
             Step::Pop { purpose, lanes, first, count, read } => {
                 let at = win.unwrap().win_start as u32 + first;
@@ -1525,8 +1526,9 @@ mod tests {
         CutRead { plan, m_pops, f_wins, f_pops, levels }
     }
 
-    fn cut_rows_part(row: (u16, u16, i32, i32)) -> crate::start::Partial {
-        crate::start::Partial::Cut { lo: row.2, hi: row.3, triggered: true }
+    fn cut_rows_part(row: (u16, u16, i32, i32), depth: u32) -> crate::start::Partial {
+        let samples = Samples::within(row.2, row.3, depth);
+        crate::start::Partial::Cut { samples, triggered: true }
     }
 
     const FFTS: [Option<FftSize>; 3] = [None, Some(FftSize::K8), Some(FftSize::K16)];
@@ -1798,7 +1800,7 @@ mod tests {
                 reference: (ring / 2) as u16,
                 triggered: true,
             });
-            assert_eq!(part.samples(&a), (0, depth.samples() - 1));
+            assert_eq!(part.samples(&a), Samples::whole(depth.samples() - 1));
             let fft = Some(FftTake { size, source: FftSource::Ch1 });
             let seen = steps_cut(cfg(depth.samples(), a.ch_on, true, fft), &a, part);
             let starts: Vec<_> = seen
@@ -2691,7 +2693,7 @@ mod tests {
             Some(part_window(65000, 536))
         );
         // a written part [40000, 50000): the window from 30000 starts at 40000 (10000 skipped), ends at 50000
-        let part: fn(&mut Plan) = |p| p.set_valid(40000, 50000);
+        let part: fn(&mut Plan) = |p| p.set_valid(Samples { lo: 40000, hi: 50000 });
         assert_eq!(
             take(c(decode_take(30000, 30000, Ch1, false)), Some(part)),
             Some(part_window(40000, 10000))
@@ -2879,7 +2881,7 @@ mod tests {
                     ..cfg(32768, [true, true], true, fft)
                 })
                 .unwrap();
-                cut.set_valid(0, short);
+                cut.set_valid(Samples::whole(short));
                 assert!(cut.fft_skipped() && cut.measured(Ch1) && cut.measured(Ch2));
             }
         }

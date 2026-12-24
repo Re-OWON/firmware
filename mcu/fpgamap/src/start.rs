@@ -819,7 +819,7 @@ mod tests {
             let win = display_window(&end, &RecordView::RUNNING);
             assert!(win.interp_source().is_some() && end.acq() == acq, "{win:?}");
             assert!(part.mask(&acq, &win).1 > 0, "{win:?}");
-            if part.samples(&acq).1 == acq.depth.samples() {
+            if part.samples(&acq).hi == acq.depth.samples() {
                 assert_eq!(screen_cut(&end, &RecordView::RUNNING, part), (0, 0), "{win:?}");
             }
         }

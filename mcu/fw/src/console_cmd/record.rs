@@ -145,7 +145,7 @@ fn record_dump(
                     match written_take(&mut hw.fpga, s, hw.clock, &mut kick, &mut claim) {
                         Err(e) => out.say(reply::err("RDUMP", &e)),
                         Ok(part) => {
-                            let ((lo, hi), kind) = (
+                            let (window::Samples { lo, hi }, kind) = (
                                 part.samples(&s.acq()),
                                 match part {
                                     take::Partial::Whole => "whole",

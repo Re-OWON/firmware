@@ -12,9 +12,19 @@ fn screen_points_resample_the_record() {
         window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Console));
         assert!(window::ready(&mut b));
         let win = window::Window { mode: window::Mode::Pass, win_start: 0, win_len: n as u16 };
-        window::screen_points_cut(&mut b, 1, false, &win, (0, n as u32), points, 0, 0, |c| {
-            got.push(c);
-        });
+        window::screen_points_cut(
+            &mut b,
+            1,
+            false,
+            &win,
+            window::Samples::whole(n as u32),
+            points,
+            0,
+            0,
+            |c| {
+                got.push(c);
+            },
+        );
         assert_eq!(pops(&b), n, "{n}");
         assert_eq!(got.len(), points, "{n}");
         for (k, c) in got.iter().enumerate() {
@@ -36,7 +46,7 @@ fn screen_points_resample_the_record() {
         0,
         false,
         &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 },
-        (0, 4),
+        window::Samples::whole(4),
         600,
         0,
         0,
@@ -189,7 +199,7 @@ fn screen_read_step_at_the_centre_everywhere() {
                     0,
                     at.single,
                     &display,
-                    (0, depth.samples()),
+                    window::Samples::whole(depth.samples()),
                     window::SCREEN_POINTS,
                     0,
                     0,

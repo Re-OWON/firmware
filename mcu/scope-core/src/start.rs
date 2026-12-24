@@ -12,7 +12,7 @@ use crate::channel::ChannelId;
 use crate::decode_menu::PackedOptions;
 use crate::fe::{Channel, Coupling};
 
-use crate::window::{Render, TakenRecord, Window};
+use crate::window::{Render, Samples, TakenRecord, Window};
 
 use crate::acquire::RecordView;
 use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
@@ -343,9 +343,9 @@ pub enum Partial {
     /// A roll record (running or held, roll review): written in its last `Acq::roll_filled(take_len)`
     /// samples (`take_len` = TAKE_LEN), the samples before are stale data of an earlier fill.
     Roll { take_len: u16 },
-    /// A record that can be cut (`Acq::may_be_cut`): written in these samples [lo, hi) (`TakenRecord::samples`).
+    /// A record that can be cut (`Acq::may_be_cut`): written in these samples (`TakenRecord::samples`).
     /// `triggered` = false: its window counts from the end of the record (`Acq::zero`).
-    Cut { lo: i32, hi: i32, triggered: bool },
+    Cut { samples: Samples, triggered: bool },
     /// Every other record: all of it (no register read).
     Whole,
 }
@@ -359,7 +359,8 @@ impl Partial {
         } else if acq.may_be_cut() {
             let r = read();
             let (lo, hi) = r.samples(acq);
-            Partial::Cut { lo, hi, triggered: r.triggered }
+            let samples = Samples::within(lo, hi, acq.depth.samples());
+            Partial::Cut { samples, triggered: r.triggered }
         } else {
             Partial::Whole
         }
@@ -383,7 +384,7 @@ impl Partial {
         }
         match self {
             Partial::Roll { take_len } => (win.roll_miss(acq, take_len), 0),
-            Partial::Cut { lo, hi, .. } => win.cut_mask((lo, hi)),
+            Partial::Cut { samples, .. } => win.cut_mask(samples),
             Partial::Whole => (0, 0),
         }
     }
@@ -392,22 +393,19 @@ impl Partial {
     /// alignment).
     #[inline(never)]
     pub fn mask_at(self, acq: &Acq, win: &Window, skip: u16) -> (u32, u32) {
-        let (lo, hi) = self.samples(acq);
-        win.interp_mask((lo as i32, hi as i32), skip)
+        win.interp_mask(self.samples(acq), skip)
     }
 
     /// The written samples [lo, hi) of the record of `acq` (0 .. depth): a roll record = its last
-    /// `Acq::roll_filled` samples, a cut deep record = `window::cut_samples` clamped to the record (a complete one =
-    /// all of it), a whole record = all of it. The same rule as take::Plan::set_partial.
-    pub fn samples(self, acq: &Acq) -> (u32, u32) {
+    /// `Acq::roll_filled` samples, a cut deep record = its `Samples` (a complete one = all of it), a whole record = all of it. The same rule as take::Plan::set_partial.
+    pub fn samples(self, acq: &Acq) -> Samples {
         let depth = acq.depth.samples();
         match self {
-            Partial::Roll { take_len } => (depth - acq.roll_filled(take_len).min(depth), depth),
-            Partial::Cut { lo, hi, .. } => {
-                let hi = hi.clamp(0, depth as i32);
-                (lo.clamp(0, hi) as u32, hi as u32)
+            Partial::Roll { take_len } => {
+                Samples { lo: depth - acq.roll_filled(take_len).min(depth), hi: depth }
             }
-            Partial::Whole => (0, depth),
+            Partial::Cut { samples, .. } => samples,
+            Partial::Whole => Samples::whole(depth),
         }
     }
 }
@@ -425,13 +423,8 @@ pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usi
         Partial::Roll { take_len } if !rec.stopped => {
             (display_window(setup, rec).screen_skip(&setup.acq(), take_len, points), 0)
         }
-        Partial::Cut { lo, hi, .. } => {
-            let acq = setup.acq();
-            if part.samples(&acq) == (0, acq.depth.samples()) {
-                (0, 0)
-            } else {
-                display_window(setup, rec).screen_cut((lo, hi), points)
-            }
+        Partial::Cut { samples, .. } if samples != Samples::whole(setup.depth.samples()) => {
+            display_window(setup, rec).screen_cut(samples, points)
         }
         _ => (0, 0),
     }
