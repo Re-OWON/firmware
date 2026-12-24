@@ -1,6 +1,9 @@
 //! Generator nodes: :FUNCtion and its modulation (sweep, AM, FM, burst).
 
-use super::*;
+use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, fixed, on_off, sci};
+use core::fmt::{self, Write};
+use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
+use scpi::{Call, Error, Node, Param, Response};
 
 // ---- generator ----
 

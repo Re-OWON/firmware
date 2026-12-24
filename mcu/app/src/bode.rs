@@ -250,7 +250,11 @@ mod tests {
     #[test]
     fn tone_follows_the_generator_only_when_asked() {
         let mut u = go();
-        assert_eq!(u.app.tone_uhz(false), None, "no pair type chosen and the sweep not started: no bin");
+        assert_eq!(
+            u.app.tone_uhz(false),
+            None,
+            "no pair type chosen and the sweep not started: no bin"
+        );
         u.app.bode_tick(&mut u.engine, false);
         assert_eq!(u.app.tone_uhz(false), Some(100_000_000));
         u.app.gen.on = false;

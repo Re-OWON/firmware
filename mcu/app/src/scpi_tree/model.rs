@@ -1,8 +1,19 @@
 //! The instrument model behind the SCPI tree: pending ops, the Instrument state, the per-message Facts and the Remote a handler gets.
 
-use super::*;
+use super::{DecodeReply, gen_trigger, vocab_word};
+use crate::command::App;
+use crate::controls::{self, Means};
+use ::dmm::Session;
+use core::fmt::{self, Write};
 use fpgamap::decode_menu::{DecodeItem, DecodeOptions};
-use ui::menu::UserSettings;
+use fpgamap::fe::vdiv_uv;
+use fpgamap::gen_settings::GenSettings;
+use fpgamap::measure::Update;
+use fpgamap::start::Setup;
+use fpgamap::user;
+use fpgamap::window::SCREEN_POINTS;
+use scpi::{Call, Common, Device, Error, Response};
+use ui::menu::{SETTINGS, Setting, UserSettings};
 
 /// Instrument mode and the top-bar acquisition state: model types (fpgamap::instrument), old paths kept.
 pub use fpgamap::instrument::{Mode, Status};
