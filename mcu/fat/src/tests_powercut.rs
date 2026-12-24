@@ -356,6 +356,35 @@ fn a_power_cut_with_two_fat_copies() {
     all_operations(image, 0);
 }
 
+/// A PC formatted the partition: the default (4 sectors per cluster, two FAT copies) and 2 sectors per cluster.
+#[test]
+fn a_power_cut_after_a_pc_format() {
+    for (name, args) in [("cut_default", &[][..]), ("cut_s2", &["-s", "2"])] {
+        let mut c = Chip::new(crate::tests::clusters::formatted(name, false, args));
+        crate::tests::clusters::restore_table(&mut c);
+        all_operations(c.image(), 0);
+    }
+}
+
+/// The first entry in the second sector of a directory cluster: that sector is all zeros before.
+#[test]
+fn a_power_cut_in_the_second_sector_of_a_directory() {
+    let mut c = Chip::new(crate::tests::clusters::formatted("cut_dir", false, &[]));
+    crate::tests::clusters::restore_table(&mut c);
+    let v = Volume::mount(&mut c).unwrap();
+    for i in 0..SECTOR / ENTRY - 3 {
+        v.create_len(&mut c, &mut [0u8; SECTOR], "SYSTEM", &format!("N{i}"), 1).unwrap();
+    }
+    let start = start(c.image(), 0);
+    let (_, path, op, mid) = OPS[1];
+    let mut after = start.clone();
+    op(&mut after, &v, &mut [0u8; SECTOR]).unwrap();
+    let dir = v.lookup(&mut after, "SYSTEM").unwrap().unwrap().cluster;
+    assert_eq!(v.lookup(&mut after, path).unwrap().unwrap().at, v.cluster_addr(dir) + SECTOR as u32);
+    let (_, _, failures) = cut_everywhere("second sector", &start, path, op, mid);
+    assert!(failures.is_empty(), "{} failures, the first: {}", failures.len(), failures[0]);
+}
+
 /// No gap that is surely free = the same flash operations as on a disk without the journal: a superfloppy, a second
 /// partition, a partition at another sector.
 #[test]

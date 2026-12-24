@@ -37,6 +37,8 @@ use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_LFN, SECTOR};
 // - The PC left a head that is no valid one while the FAT is the same as before: a directory sector
 //   emptied to zeros, a repair that kept a broken first entry, or file data in the one cluster of a
 //   directory it deleted. Is overwritten.
+// - A directory sector without an entry yet (the root's, or one inside a larger cluster) starts with
+//   zeros, so it counts as broken before its first write began: that write is made at boot.
 // Cost per metadata write: one more sector erase (plus 1/256 for the log), spread over 61 sectors.
 //
 // Only on the device's drive layout: one partition, starting at sector 63 (`Volume::journaled`).
@@ -142,16 +144,21 @@ impl Volume {
         Ok(!whole(target == self.fat, &head))
     }
 
+    /// Bytes from one FAT copy to the next.
+    pub(crate) fn fat_stride(&self) -> u32 {
+        (self.root - self.fat) / self.fats as u32
+    }
+
     /// Write `image` to the metadata sector `target` with an open record: strike, erase + program, last byte (the rule
     /// above). The first FAT stands for every FAT copy: struck out before the others are written, whole after them.
     /// `image` loses its last byte.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write_target<D: Disk>(&self, disk: &mut D, target: u32, image: &mut Sector) -> Result<(), D::Error> {
-        let (strike, len, last, copies) = if target == self.fat { (0, 3, 0, self.fats) } else { (1, 11, 11, 1) };
+        let (strike, len, last, copies) = if target == self.fat { (0, 3, 0, self.fats as u32) } else { (1, 11, 11, 1) };
         // A strike that failed does not stop the write: the erase that follows is what counts.
         let _ = disk.program(target + strike, &STRIKE[..len]);
         for k in 1..copies {
-            disk.write_sector(target + k * SECTOR as u32, image)?;
+            disk.write_sector(target + k * self.fat_stride(), image)?;
         }
         let byte = core::mem::replace(&mut image[last as usize], 0xFF);
         disk.write_sector(target, image)?;
@@ -161,9 +168,9 @@ impl Volume {
     /// The same without an open record (no journal here, or the log is full): sector writes only.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write_direct<D: Disk>(&self, disk: &mut D, target: u32, image: &Sector) -> Result<(), D::Error> {
-        let copies = if target == self.fat { self.fats } else { 1 };
+        let copies = if target == self.fat { self.fats as u32 } else { 1 };
         for k in 0..copies {
-            disk.write_sector(target + k * SECTOR as u32, image)?;
+            disk.write_sector(target + k * self.fat_stride(), image)?;
         }
         Ok(())
     }
@@ -242,7 +249,7 @@ pub fn recover<D: Disk>(disk: &mut D, buf: &mut Sector) -> Result<bool, Error<D:
     disk.read(record_at(used - 1), &mut record)?;
     let word = |i: usize| u32::from_le_bytes([record[i], record[i + 1], record[i + 2], record[i + 3]]);
     let (target, slot, crc, done) = (word(0), word(4), word(8), word(12));
-    let end = volume.data + volume.clusters * SECTOR as u32;
+    let end = volume.data + volume.clusters * volume.cluster_bytes();
     let mut open = done == NOT_DONE && slot < SLOT_COUNT && target % SECTOR as u32 == 0 && (volume.fat..end).contains(&target);
     if open {
         let fat = volume.fat_crc(disk, target)?;

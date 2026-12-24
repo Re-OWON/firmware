@@ -72,7 +72,7 @@ fn pc_then_start(what: &str, c: &Chip, whole: [&Chip; 2], v: &Volume, path: &str
             let (mut d, mut fat) = (c.sector(dir), c.sector(v.fat));
             f(&mut d, &mut fat);
             pc_writes(&mut c, dir, d);
-            for k in 0..v.fats {
+            for k in 0..v.fats as u32 {
                 pc_writes(&mut c, v.fat + k * SECTOR as u32, fat);
             }
             let pc = volume_state(&c);
