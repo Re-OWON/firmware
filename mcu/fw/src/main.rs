@@ -188,13 +188,6 @@ use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_events;
 use pass::measure::pass_measure;
 use pass::power::pass_power;
-#[cfg_attr(
-    test,
-    expect(
-        unused_imports,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
 use pass::screen::pass_draw;
 use pass::shadow::pass_shadow;
 #[cfg_attr(
@@ -570,9 +563,6 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Files);
     // Last: the band sweep draws the requested screen bands from the state this pass left and
     // uploads them (`Sweep::step`).
-    #[cfg(not(test))] // host: no double (LCD band upload over DMA)
-    {
-        pass_draw(hw, w, power, diag);
-        lap!(Draw);
-    }
+    pass_draw(hw, w, power, diag);
+    lap!(Draw);
 }

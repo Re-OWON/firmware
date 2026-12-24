@@ -840,7 +840,11 @@ mod tests {
         const RESTARTED: &str = "FPGA clock fault: restarted";
         const FAULT: &str = "FPGA clock fault: switch off and on";
         let mut h = Harness::boot(drive_with(&[]));
-        let mut booted: Vec<u8> = h.s.hw.fpga.ungated().0.writes().iter().map(|w| w.0).collect();
+        // the first progress bar write is the 0 a loaded image starts with (hidden): once per start
+        let bar_hidden = (fpgamap::regs::PROGRESS.addr(), 0);
+        let writes = h.s.hw.fpga.ungated().0.writes();
+        let mut booted: Vec<u8> =
+            writes.iter().filter(|w| **w != bar_hidden).map(|w| w.0).collect();
         booted.sort_unstable();
         booted.dedup();
         let started = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
@@ -895,7 +899,6 @@ mod tests {
     fn fwhost_read_back_compares_answer_a_port_reset() {
         let mut h = Harness::boot(drive_with(&[]));
         let crate::State { hw, acq, ui, usb, files, power, pending, .. } = &mut h.s;
-        let _ = ui.redraw.take(); // no band sweep first: the DMA upload has no host double
         let before = crate::usb::host::resets_answered();
         crate::usb::host::port_reset();
         let mut out = console::Line::new();
@@ -932,6 +935,53 @@ mod tests {
         );
         let compare = crate::usb::host::resets_answered();
         assert_eq!((shot - before, compare - shot), (1, 1), "resets answered in SHOT?, SHADOW?");
+    }
+
+    /// A requested redraw reaches the FPGA through the pass: every band pointed at once, its words
+    /// pushed, then nothing more until the next request.
+    #[test]
+    fn fwhost_a_requested_redraw_uploads_every_band_once() {
+        use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
+        let mut h = Harness::boot(drive_with(&[]));
+        h.passes(100);
+        h.s.ui.redraw.request();
+        for (sweep, words) in [("requested", BANDS * BAND_WORDS), ("none", 0)] {
+            h.s.hw.fpga.ungated().0.clear_log();
+            h.passes(100);
+            let fpga = &h.s.hw.fpga.ungated().0;
+            assert_eq!(fpga.writes_to(OVERLAY_DATA_ADDR), words, "sweep {sweep}");
+            let pointer = fpgamap::regs::OVERLAY_PTR.addr();
+            let bands: Vec<u16> =
+                fpga.writes().iter().filter(|w| w.0 == pointer).map(|w| w.1).collect();
+            let mut each: Vec<u16> = (0..words).step_by(BAND_WORDS).map(|w| w as u16).collect();
+            each.sort_unstable();
+            let mut drawn = bands.clone();
+            drawn.sort_unstable();
+            assert_eq!(drawn, each, "sweep {sweep}: {bands:?}");
+        }
+    }
+
+    /// A granted take goes through the pass to the glass: the record FIFO read by the DMA, then the
+    /// trace rows written from its words.
+    #[test]
+    fn fwhost_a_granted_record_becomes_a_trace() {
+        use fpgamap::regs;
+        let mut h = Harness::boot(drive_with(&[]));
+        let fpga = &mut h.s.hw.fpga.ungated().0;
+        fpga.clear_log();
+        for (reg, value) in [
+            (regs::STATUS.addr(), regs::status::TAKE_READY),
+            (regs::TAKE_LEN.addr(), 0x4000),
+            (regs::RECORD_FIFO.dma_source(), 0x8080),
+        ] {
+            fpga.rows.answer(reg, value);
+        }
+        h.passes(20);
+        let fpga = &h.s.hw.fpga.ungated().0;
+        let ops = fpga.ops();
+        let read = ops.iter().position(|op| *op == ('r', regs::RECORD_FIFO.dma_source()));
+        let shown = ops.iter().position(|op| *op == ('w', regs::CMD_SPAN_SWAP.addr()));
+        assert!(read.is_some() && read < shown, "FIFO read {read:?}, trace shown {shown:?}");
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
