@@ -157,11 +157,16 @@ fn equal_block_passes_without_the_guard_judging_it() {
     let same = block_of(&other, fat);
     assert_eq!(r.pc_write(fat, &same), None);
     assert_eq!((r.disk.blocks_skipped, r.disk.blocks_written, r.disk.table_refused), (1, 0, 0));
-    // one byte elsewhere in that block makes it differ: now it is judged and refused
+    // One byte elsewhere in that block makes it differ: now it is judged. The broken entry passes,
+    // the drive has it already.
     let mut changed = same.clone();
     changed[SECTOR - 1] ^= 1;
+    assert_eq!(r.pc_write(fat, &changed), None);
+    assert_eq!((r.disk.blocks_written, r.disk.table_refused), (1, 0));
+    // another broken value in the file's entry is a new fault: refused
+    changed[at % SECTOR] ^= 0x10;
     assert!(r.pc_write(fat, &changed).is_some());
-    assert_eq!(r.disk.table_refused, 1);
+    assert_eq!((r.disk.blocks_written, r.disk.table_refused), (1, 1));
     let _ = data;
 }
 
