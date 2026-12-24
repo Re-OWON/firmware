@@ -230,9 +230,9 @@ fn main() -> ! {
     // Attach only now: the host's first descriptor read must find the main loop polling; attached before the
     // boot acquisition start (CAPPHASE scan) the reads went unanswered (-71) and the host gave up (swd_app_1104).
     // USB events from here on are captured in the USBD interrupt, the poll below reads them.
-    // The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before the host can write (`arm_table_guard`).
+    // The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before the host can write (`table_guard_session`).
     #[cfg(table_guard)]
-    drive::arm_table_guard(s.hw.flash.as_ref().ok(), &s.hw.port_a, &mut time!(s.hw).kick(), &mut s.usb.disk);
+    drive::table_guard_session(true, s.hw.flash.as_ref().ok(), &s.hw.port_a, &mut time!(s.hw).kick(), &mut s.usb.disk);
     usb::enable_interrupt();
     usb::pull_up_connect(&s.hw.gpiob);
     loop {

@@ -72,12 +72,18 @@ impl<'a, 'b> Drive<'a, 'b> {
     }
 }
 
-/// Find SYSTEM/TABLE.BIN and arm the guard of the PC's writes (msc::Disk::arm_table_guard; clears the latch). No file = no
-/// guard. The app's own saves go through `Drive::write_sector`, never through the guard.
+/// The guard of SYSTEM/TABLE.BIN against the PC's writes (msc::Disk): a bus that is not Configured (`configured` false)
+/// means the drive attaches anew at its next Configured; there (and once at boot, before the pull-up: `Disk::new` starts
+/// due) SYSTEM/TABLE.BIN is looked up and the latch cleared before the first command of the session. No file = no guard.
+/// The app's own saves go through `Drive::write_sector`, never through the guard.
 #[cfg(table_guard)]
-#[inline(never)] // the guard's buffers must not lie on the caller's frame
-pub fn arm_table_guard(flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), disk: &mut msc::Disk<'_>) {
-    disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
+#[inline(never)] // cold; the guard's buffers must not lie on the caller's frame
+pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), disk: &mut msc::Disk<'_>) {
+    if !configured {
+        disk.unplugged();
+    } else if disk.replug_due() {
+        disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
+    }
 }
 
 /// The host-tested file saves (files crate) see the Drive through files::Lend (the inherent methods above).

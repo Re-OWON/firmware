@@ -85,14 +85,8 @@ pub(crate) fn pass_drive_step(
 ) {
     // a call without the command callback (no command / dropped by a bus reset) or a non-Configured device
     // clears the READ/WRITE progress. Commands are answered even without a flash (NOT READY).
-    // The drive attaches anew at each Configured after a bus that was not: the guard of SYSTEM/TABLE.BIN is found again
-    // and its latch cleared before the first command of that session.
     #[cfg(table_guard)]
-    if state != UsbDeviceState::Configured {
-        disk.unplugged();
-    } else if disk.replug_due() {
-        crate::drive::arm_table_guard(flash, port_a, kick, disk);
-    }
+    crate::drive::table_guard_session(state == UsbDeviceState::Configured, flash, port_a, kick, disk);
     let mut callback_ran = false;
     let _ = scsi.poll_command(|command| {
         callback_ran = true;

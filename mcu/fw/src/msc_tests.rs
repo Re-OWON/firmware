@@ -1,0 +1,179 @@
+//! Host tests of the PC-write guard in `Disk::write_block` (msc.rs) on the host flash double (spi_flash::host): the drive is
+//! the test drive of crate fat (with SYSTEM/TABLE.BIN); a "PC block" is what `write_phase` leaves in `Disk::block`.
+use super::*;
+use crate::{clock, gpio, spi_flash};
+use fat::{Sector, TableGuard, Volume, SECTOR};
+
+struct Mem(Vec<u8>);
+impl fat::Disk for Mem {
+    type Error = ();
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
+        let a = addr as usize;
+        buf.copy_from_slice(self.0.get(a..a + buf.len()).ok_or(())?);
+        Ok(())
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
+        self.0[addr as usize..addr as usize + data.len()].copy_from_slice(data);
+        Ok(())
+    }
+}
+
+/// The drive in the host flash, a Disk armed on it (the guard found as at boot).
+struct Rig {
+    flash: SpiFlash,
+    port: PortA,
+    disk: Disk<'static>,
+}
+
+impl Rig {
+    fn new(image: Vec<u8>) -> Rig {
+        spi_flash::host::load(image.clone());
+        clock::host::set_ms(0);
+        let block: &'static mut [u8; SECTOR_SIZE] = Box::leak(Box::new([0u8; SECTOR_SIZE]));
+        let mut r = Rig { flash: spi_flash::host::flash(clock::host::clock()), port: gpio::host_port_a(), disk: Disk::new(block) };
+        r.arm(image);
+        r
+    }
+    fn arm(&mut self, image: Vec<u8>) {
+        self.disk.arm_table_guard(TableGuard::find(&mut Mem(image)));
+    }
+    /// The PC's `block`: `write_block` as `write_phase` calls it.
+    fn pc_write(&mut self, block: u32, bytes: &[u8]) -> Option<(u8, u8)> {
+        self.disk.block.copy_from_slice(bytes);
+        self.disk.write_block(&self.flash, &self.port, &mut || {}, block * BLOCK_SIZE).err().map(|s| (s.key, s.asc))
+    }
+    fn flash(&self) -> Vec<u8> {
+        spi_flash::host::image()
+    }
+}
+
+/// Drive block of the data cluster of TABLE.BIN, and the FAT block.
+fn table_block(image: &[u8]) -> (u32, u32) {
+    let mut m = Mem(image.to_vec());
+    let v = Volume::mount(&mut m).unwrap();
+    let e = v.lookup(&mut m, "SYSTEM/TABLE.BIN").unwrap().unwrap();
+    ((v.data + (e.cluster as u32 - 2) * SECTOR as u32) / SECTOR as u32, v.fat / SECTOR as u32)
+}
+
+fn block_of(image: &[u8], block: u32) -> Vec<u8> {
+    image[block as usize * SECTOR..][..SECTOR].to_vec()
+}
+
+#[test]
+fn refused_write_keeps_flash_gives_07_27_and_stops_later_writes() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    let (data, fat) = table_block(&image);
+    let mut bad = block_of(&image, data);
+    bad[0] ^= 0xFF; // a byte of TABLE.BIN
+    assert_eq!((r.pc_write(data, &bad)), Some((0x07, 0x27)));
+    assert_eq!((r.disk.table_refused, r.disk.pc_writes_stopped()), (1, true));
+    assert!(r.flash() == image, "flash untouched");
+    // a harmless write (a free data block) fails too, and so does an equal block
+    let free = fat + 40;
+    assert_eq!((r.pc_write(free, &[0x5A; SECTOR])), Some((0x07, 0x27)));
+    assert_eq!((r.pc_write(data, &block_of(&image, data))), Some((0x07, 0x27)));
+    assert_eq!((r.disk.table_refused, r.disk.blocks_written, r.disk.blocks_skipped), (1, 0, 0));
+    assert!(r.flash() == image);
+}
+
+#[test]
+fn replug_clears_the_latch_and_harmless_writes_pass_again() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    let (data, fat) = table_block(&image);
+    let mut bad = block_of(&image, data);
+    bad[7] ^= 1;
+    assert!(r.pc_write(data, &bad).is_some());
+    assert!(r.disk.pc_writes_stopped());
+    // the bus leaves Configured, comes back: drive::table_guard_session finds the guard again
+    r.disk.unplugged();
+    assert!(r.disk.replug_due());
+    r.arm(image.clone());
+    assert!(!r.disk.pc_writes_stopped());
+    assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), None);
+    assert_eq!(r.disk.blocks_written, 1);
+    assert_eq!(r.flash()[(fat as usize + 40) * SECTOR..][..SECTOR], [0x5A; SECTOR]);
+    assert_eq!(r.disk.table_refused, 1, "the count is since start");
+    // the table itself is still refused
+    assert!(r.pc_write(data, &bad).is_some());
+}
+
+#[test]
+fn normal_copy_and_delete_pass_with_no_refusal() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    // the PC copies two files into the root, then deletes the first: the blocks each step changes, as the PC writes them
+    let mut after = Mem(image.clone());
+    let v = Volume::mount(&mut after).unwrap();
+    let mut s = [0u8; SECTOR];
+    for (name, len) in [("PHOTO.BMP", 9000usize), ("NOTES.TXT", 300)] {
+        let e = v.create_len(&mut after, &mut s, "", name, len as u32).unwrap();
+        for c in 0..(len as u32).div_ceil(SECTOR as u32) {
+            v.write_cluster(&mut after, name, &e, c, &[0x30 + c as u8; SECTOR]).unwrap();
+        }
+    }
+    v.remove(&mut after, &mut s, "PHOTO.BMP").unwrap();
+    let mut changed = 0;
+    for block in 0..(after.0.len() / SECTOR) as u32 {
+        let new = block_of(&after.0, block);
+        if new != block_of(&image, block) {
+            assert_eq!(r.pc_write(block, &new), None, "block {block}");
+            changed += 1;
+        }
+    }
+    assert!(changed >= 3);
+    assert_eq!((r.disk.table_refused, r.disk.pc_writes_stopped()), (0, false));
+    assert!(r.flash() == after.0);
+}
+
+#[test]
+fn equal_block_passes_without_the_guard_judging_it() {
+    let image = crate::test_drive::drive();
+    let (data, fat) = table_block(&image);
+    // The guard comes from the good drive; the flash then holds a FAT in which the file's entry is not an end of chain
+    // (`check_fat` refuses that block as soon as it is judged).
+    let mut other = image.clone();
+    let mut m = Mem(image.clone());
+    let v = Volume::mount(&mut m).unwrap();
+    let e = v.lookup(&mut m, "SYSTEM/TABLE.BIN").unwrap().unwrap();
+    let at = fat as usize * SECTOR + e.cluster as usize * 3 / 2;
+    other[at] ^= 0xFF;
+    let mut r = Rig::new(image.clone());
+    spi_flash::host::load(other.clone());
+    let same = block_of(&other, fat);
+    assert_eq!(r.pc_write(fat, &same), None);
+    assert_eq!((r.disk.blocks_skipped, r.disk.blocks_written, r.disk.table_refused), (1, 0, 0));
+    // one byte elsewhere in that block makes it differ: now it is judged and refused
+    let mut changed = same.clone();
+    changed[SECTOR - 1] ^= 1;
+    assert!(r.pc_write(fat, &changed).is_some());
+    assert_eq!(r.disk.table_refused, 1);
+    let _ = data;
+}
+
+#[test]
+fn no_guard_writes_pass_as_before() {
+    let (data, _) = table_block(&crate::test_drive::drive());
+    let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]); // blank drive: no volume
+    assert_eq!(r.pc_write(data, &[1; SECTOR]), None);
+    assert_eq!((r.disk.blocks_written, r.disk.table_refused), (1, 0));
+}
+
+#[test]
+fn session_rearms_only_after_the_bus_left_configured() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    let (data, _) = table_block(&image);
+    let mut bad = block_of(&image, data);
+    bad[1] ^= 1;
+    assert!(r.pc_write(data, &bad).is_some());
+    // Configured with no break in between: nothing is armed again, the latch stays
+    crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    assert!(r.disk.pc_writes_stopped());
+    crate::drive::table_guard_session(false, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    assert!(r.disk.pc_writes_stopped(), "not Configured: still stopped");
+    crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    assert!(!r.disk.pc_writes_stopped());
+    assert!(r.pc_write(data, &bad).is_some(), "the guard was found again");
+}
