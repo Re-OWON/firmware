@@ -12,6 +12,8 @@ use console::Console;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
+use fpgamap::shadow::StepTag;
+use fpgamap::take::DeferMode;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 use usbd_storage::subclass::scsi::Scsi;
@@ -148,7 +150,7 @@ pub(crate) struct AcqState {
     pub(crate) defer_spread_us: u32,
     /// `ShadowTuning::defer_mode`, set by the console (`SHADOW DEFER 0|1|2`)
     #[cfg(feature = "debug-cmds")]
-    pub(crate) shadow_defer: u8,
+    pub(crate) shadow_defer: DeferMode,
     /// `ShadowTuning::compute_chain`, set by the console (`SHADOW CHAIN 0|1`)
     #[cfg(feature = "debug-cmds")]
     pub(crate) compute_chain: bool,
@@ -164,19 +166,18 @@ pub(crate) struct ShadowTuning {
     /// step runs in every pass whose run does not step and in a READY wait
     /// (app::shadow_loop::compute_in_wait).
     pub(crate) defer_spread_us: u32,
-    /// 0 = loop runs compute the 8K FFT in their plan; 1 = deferred (shadow::Shadow::start `defer`),
-    /// a compute step every pass while the pacer wants the next FFT; 2 = deferred, every pass only
-    /// when the FFT is overdue. In both deferred modes the next run starts over the pending compute
-    /// and its FFT pops wait for it (fpgamap Shadow::fft_pop_waits).
-    pub(crate) defer_mode: u8,
+    pub(crate) defer_mode: DeferMode,
     /// A plan compute step chains one further one in its pass when it fits
     /// (app::shadow_loop::compute_again); false = one plan compute step per pass.
     pub(crate) compute_chain: bool,
 }
 
 impl ShadowTuning {
-    pub(crate) const DEFAULT: ShadowTuning =
-        ShadowTuning { defer_spread_us: 4_500, defer_mode: 2, compute_chain: true };
+    pub(crate) const DEFAULT: ShadowTuning = ShadowTuning {
+        defer_spread_us: 4_500,
+        defer_mode: DeferMode::Overdue,
+        compute_chain: true,
+    };
 }
 
 impl AcqState {
@@ -378,7 +379,7 @@ pub(crate) struct DiagState {
 impl DiagState {
     /// A shadow step of `tag` took `us`: the scheduler's estimate and the console statistic.
     #[inline]
-    pub(in crate::pass) fn step_ran(&mut self, tag: u8, us: u32) {
+    pub(in crate::pass) fn step_ran(&mut self, tag: StepTag, us: u32) {
         self.step_costs.ran(tag, us);
         self.steps.record(tag, us);
     }

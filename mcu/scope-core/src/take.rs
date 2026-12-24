@@ -89,7 +89,7 @@ pub use lanes::{
     Config, DecodeTake, FFT_COMPUTE_STEPS, FftSize, FftSource, FftTake, LIVE_DECODE_MAX, Lane,
     MEAS_RENEW_MS, fft_take_size, renew_slot,
 };
-pub use pacer::FftPacer;
+pub use pacer::{DeferMode, FftPacer};
 pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_window};
 
 /// The reads of one run, in this order:

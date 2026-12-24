@@ -39,7 +39,7 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
         },
         // slowest-pass source: slowest shadow poll + its step tag (shadow.rs step_tag), shadow share of the max pass
         sh_max_us: diag.steps.max_us,
-        sh_max_tag: diag.steps.max_tag,
+        sh_max_tag: diag.steps.max_tag as u8,
         max_pass_sh_us: diag.max_pass_sh_us,
         ep0_zlp: ep0.zlp_acks,
         ep0_setup: ep0.setups,

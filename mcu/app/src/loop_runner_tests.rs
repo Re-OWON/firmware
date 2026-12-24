@@ -2,11 +2,27 @@
 //! compute decision, step budget) and the shadow step statistics (diag::StepStats).
 use crate::diag::{STEP_TAGS, StepStats};
 use crate::shadow_loop::{
-    GAP_LONG_MS, LOOP_RETRY_MS, LoopAction, LoopInputs, LoopRunner, RunEnd, step_again,
+    GAP_LONG_MS, LOOP_RETRY_MS, LoopAction, LoopInputs, LoopRunner, PassStart, RunEnd, step_again,
 };
+use fpgamap::shadow::StepTag;
 use fpgamap::shadow_args::{ShadowFft, ShadowLoop};
+use fpgamap::take::{DeferMode, FFT_COMPUTE_STEPS};
 
 const FFT: ShadowFft = ShadowFft { k16: false, ch2: false, window: 1, raw: false };
+
+/// `LoopRunner::begin` with its inputs in one line; `fft` = an FFT take was on, is on.
+fn begin(
+    l: &mut LoopRunner,
+    fft: (bool, bool),
+    mode: DeferMode,
+    compute_pending: bool,
+    active: bool,
+    run_us: u32,
+    spread_us: u32,
+) -> bool {
+    let (fft_was_on, fft_on) = fft;
+    l.begin(PassStart { fft_was_on, fft_on, mode, compute_pending, active, run_us, spread_us })
+}
 
 /// End-of-pass inputs: a plan step ran, the run ended with `end` at `ms`, no FFT take, no hold.
 fn ended(ms: u32, end: RunEnd) -> LoopInputs {
@@ -175,7 +191,7 @@ fn loop_end_finishes_the_run_in_flight() {
 #[test]
 fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
     let mut l = LoopRunner::new(ShadowLoop::On(Some(FFT)), 0);
-    l.begin(false, true, 0, false, false, 0, 0);
+    begin(&mut l, (false, true), DeferMode::Off, false, false, 0, 0);
     // fresh pacer wants the FFT: no keep
     assert_eq!(l.tick(running(0)), LoopAction::Start { may_keep: false });
     l.started(0, Ok(true));
@@ -217,7 +233,15 @@ fn every_run_of_an_fft_view_carries_the_take() {
         let pop_waits =
             left > 0 && run.is_some_and(|(done, carries)| carries && done == FFT_POP_AT);
         // defer mode 2, the spread of boot (4500 us) never reached in this model: only the waiting passes compute
-        let defer_first = l.begin(was_on, true, 2, left > 0, run.is_some() && !pop_waits, 0, 4_500);
+        let defer_first = begin(
+            &mut l,
+            (was_on, true),
+            DeferMode::Overdue,
+            left > 0,
+            run.is_some() && !pop_waits,
+            0,
+            4_500,
+        );
         was_on = true;
         let mut stepped = false;
         if defer_first {
@@ -279,15 +303,18 @@ fn compute_pending_does_not_hold_the_start() {
         l.tick(LoopInputs { fft_take_on: true, ..pending }),
         LoopAction::Start { may_keep: false }
     );
-    for mode in [1, 2] {
-        assert!(l.begin(true, true, mode, true, false, 0, 4_500));
+    for mode in [DeferMode::Wanted, DeferMode::Overdue] {
+        assert!(begin(&mut l, (true, true), mode, true, false, 0, 4_500));
     }
     // a stepping run, mode 2, result not overdue: only once per spread of run-step time
     assert!(
-        !l.begin(true, true, 2, true, true, 4_499, 4_500)
-            && l.begin(true, true, 2, true, true, 4_500, 4_500)
+        !begin(&mut l, (true, true), DeferMode::Overdue, true, true, 4_499, 4_500)
+            && begin(&mut l, (true, true), DeferMode::Overdue, true, true, 4_500, 4_500)
     );
-    assert!(!l.begin(true, true, 2, false, false, 9_999, 4_500), "nothing pending");
+    assert!(
+        !begin(&mut l, (true, true), DeferMode::Overdue, false, false, 9_999, 4_500),
+        "nothing pending"
+    );
 }
 
 /// `compute_in_wait`: only with a compute pending, the run at a READY wait, no compute step yet in this pass and at
@@ -299,14 +326,17 @@ fn compute_pending_does_not_hold_the_start() {
 )]
 fn compute_in_wait_truth_table() {
     use crate::shadow_loop::{WAIT_COMPUTE_US, compute_in_wait};
-    use fpgamap::shadow::{DEFER_TAG, TAKE_TAG};
     assert!(
-        compute_in_wait(true, true, TAKE_TAG, 0) && compute_in_wait(true, true, 3, WAIT_COMPUTE_US)
+        compute_in_wait(true, true, StepTag::Take, 0)
+            && compute_in_wait(true, true, StepTag::WaitReady, WAIT_COMPUTE_US)
     );
-    assert!(!compute_in_wait(false, true, 3, 0), "nothing pending");
-    assert!(!compute_in_wait(true, false, 3, 0), "the run pops (or no run)");
-    assert!(!compute_in_wait(true, true, DEFER_TAG, 0), "one compute step per pass");
-    assert!(!compute_in_wait(true, true, 3, WAIT_COMPUTE_US + 1), "the pass already ran pops");
+    assert!(!compute_in_wait(false, true, StepTag::WaitReady, 0), "nothing pending");
+    assert!(!compute_in_wait(true, false, StepTag::WaitReady, 0), "the run pops (or no run)");
+    assert!(!compute_in_wait(true, true, StepTag::Defer, 0), "one compute step per pass");
+    assert!(
+        !compute_in_wait(true, true, StepTag::WaitReady, WAIT_COMPUTE_US + 1),
+        "the pass already ran pops"
+    );
     // p99: the pass stays at the level of a pass of chained pops (tag 18 max 2.53 ms in a unit log)
     assert!(WAIT_COMPUTE_US + 2_530 <= crate::shadow_loop::PASS_FIT_US + 30);
 }
@@ -353,9 +383,17 @@ fn compute_in_ready_waits_shortens_the_cycle() {
             let pop_waits = left > 0 && take == 2 && ready_at.is_none() && work == WORK_US[2];
             // Shadow::compute_pending: not the publish step of the carrier's own take before its Done
             let pending = |left: u32, own: bool| left > u32::from(own);
-            let mut tag = 3;
-            if l.begin(true, true, 2, pending(left, own), !pop_waits, run_us, 4_500) {
-                (t, left, tag, run_us) = (t + STEP_US, left - 1, fpgamap::shadow::DEFER_TAG, 0);
+            let mut tag = StepTag::WaitReady;
+            if begin(
+                &mut l,
+                (true, true),
+                DeferMode::Overdue,
+                pending(left, own),
+                !pop_waits,
+                run_us,
+                4_500,
+            ) {
+                (t, left, tag, run_us) = (t + STEP_US, left - 1, StepTag::Defer, 0);
             } else {
                 if ready_at.is_some_and(|r| t >= r) {
                     ready_at = None;
@@ -460,21 +498,21 @@ fn failed_fft_run_leaves_no_result() {
 fn begin_defer_decision() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
     // nothing pending: never defer
-    assert!(!l.begin(false, false, 1, false, false, u32::MAX, 0));
+    assert!(!begin(&mut l, (false, false), DeferMode::Wanted, false, false, u32::MAX, 0));
     // pending, run active, spread not reached, no FFT take: no
-    assert!(!l.begin(false, false, 1, true, true, 99, 100));
+    assert!(!begin(&mut l, (false, false), DeferMode::Wanted, true, true, 99, 100));
     // spread reached
-    assert!(l.begin(false, false, 1, true, true, 100, 100));
+    assert!(begin(&mut l, (false, false), DeferMode::Wanted, true, true, 100, 100));
     // no run active
-    assert!(l.begin(false, false, 1, true, false, 0, 100));
+    assert!(begin(&mut l, (false, false), DeferMode::Wanted, true, false, 0, 100));
     // FFT take on, mode 1: the fresh pacer wants the FFT
-    assert!(l.begin(false, true, 1, true, true, 0, 100));
+    assert!(begin(&mut l, (false, true), DeferMode::Wanted, true, true, 0, 100));
     // mode 2: only when overdue (fresh pacer: not)
-    assert!(!l.begin(true, true, 2, true, true, 0, 100));
+    assert!(!begin(&mut l, (true, true), DeferMode::Overdue, true, true, 0, 100));
     l.pacer.ran(600, false);
-    assert!(l.begin(true, true, 2, true, true, 0, 100));
+    assert!(begin(&mut l, (true, true), DeferMode::Overdue, true, true, 0, 100));
     // an off -> on edge restarts the pacing (it is not overdue)
-    assert!(!l.begin(false, true, 2, true, true, 0, 100));
+    assert!(!begin(&mut l, (false, true), DeferMode::Overdue, true, true, 0, 100));
 }
 
 #[test]
@@ -497,12 +535,12 @@ fn rate10_of_ok_runs() {
 
 #[test]
 fn step_budget() {
-    assert!(step_again(true, 3, 1999, 2000, 0));
-    assert!(!step_again(true, 3, 2000, 2000, 0));
-    assert!(!step_again(false, 3, 0, 2000, 0));
-    assert!(!step_again(true, 0, 0, 2000, 0));
-    assert!(!step_again(true, 10, 0, 2000, 0));
-    assert!(step_again(true, 9, 0, 2000, 0));
+    assert!(step_again(true, StepTag::WaitReady, 1999, 2000, 0));
+    assert!(!step_again(true, StepTag::WaitReady, 2000, 2000, 0));
+    assert!(!step_again(false, StepTag::WaitReady, 0, 2000, 0));
+    assert!(!step_again(true, StepTag::Idle, 0, 2000, 0));
+    assert!(!step_again(true, StepTag::Compute0, 0, 2000, 0));
+    assert!(step_again(true, StepTag::Timing, 0, 2000, 0));
 }
 
 /// loop-p99: a step whose expected cost does not fit PASS_FIT_US waits for the next pass; one that fits still chains
@@ -511,14 +549,14 @@ fn step_budget() {
 fn step_fits_pass() {
     use crate::shadow_loop::PASS_FIT_US;
     // idle unit means: tag 9 (2048 pops) ~2000 us, 512 pops ~500 us
-    assert!(step_again(true, 9, 1999, 2000, 500));
-    assert!(step_again(true, 9, PASS_FIT_US - 500, 4000, 500));
-    assert!(!step_again(true, 9, PASS_FIT_US - 499, 4000, 500));
+    assert!(step_again(true, StepTag::Timing, 1999, 2000, 500));
+    assert!(step_again(true, StepTag::Timing, PASS_FIT_US - 500, 4000, 500));
+    assert!(!step_again(true, StepTag::Timing, PASS_FIT_US - 499, 4000, 500));
     // a 2048-pop Timing step (mean 2 ms) late in the pass: next pass
-    assert!(!step_again(true, 9, 1900, 2000, 2000));
-    assert!(step_again(true, 9, 1000, 2000, 2000));
+    assert!(!step_again(true, StepTag::Timing, 1900, 2000, 2000));
+    assert!(step_again(true, StepTag::Timing, 1000, 2000, 2000));
     // no saturation wrap
-    assert!(!step_again(true, 9, 0, 2000, u32::MAX));
+    assert!(!step_again(true, StepTag::Timing, 0, 2000, u32::MAX));
 }
 
 /// One further deferred compute step per pass. Read 0's 8 compute steps (LOOP? tag 18: 11.74 ms per
@@ -527,14 +565,13 @@ fn step_fits_pass() {
 #[test]
 fn defer_again_chains_one_further_compute_step() {
     use crate::shadow_loop::{DEFER_CHAIN_MAX, PASS_BUDGET_US, PASS_FIT_US, defer_again};
-    use fpgamap::shadow::DEFER_TAG;
     const EST: u32 = 1468;
     let (mut left, mut passes, mut max_pass) = (8u32, 0u32, 0u32);
     while left > 0 {
         let (mut pass_us, mut n) = (0u32, 0u8);
         loop {
             (pass_us, left, n) = (pass_us + EST, left - 1, n + 1);
-            if !defer_again(left > 0, DEFER_TAG, n, pass_us, PASS_BUDGET_US, EST) {
+            if !defer_again(left > 0, StepTag::Defer, n, pass_us, PASS_BUDGET_US, EST) {
                 break;
             }
         }
@@ -543,13 +580,13 @@ fn defer_again_chains_one_further_compute_step() {
     assert_eq!(passes, 4);
     assert!(passes <= 5 && max_pass <= PASS_FIT_US, "{passes} passes, max pass {max_pass} us");
     // nothing pending, a plan step before it, the cap, a slow first step (LOOP? tag 18 max 2530 us), the budget
-    assert!(defer_again(true, DEFER_TAG, 1, EST, PASS_BUDGET_US, EST));
-    assert!(!defer_again(false, DEFER_TAG, 1, EST, PASS_BUDGET_US, EST));
-    assert!(!defer_again(true, 9, 1, EST, PASS_BUDGET_US, EST));
-    assert!(!defer_again(true, DEFER_TAG, DEFER_CHAIN_MAX, 100, PASS_BUDGET_US, 100));
-    assert!(!defer_again(true, DEFER_TAG, 1, 2530, PASS_BUDGET_US, EST));
-    assert!(!defer_again(true, DEFER_TAG, 1, PASS_BUDGET_US, PASS_BUDGET_US, 0));
-    assert!(!defer_again(true, DEFER_TAG, 1, 0, PASS_BUDGET_US, u32::MAX));
+    assert!(defer_again(true, StepTag::Defer, 1, EST, PASS_BUDGET_US, EST));
+    assert!(!defer_again(false, StepTag::Defer, 1, EST, PASS_BUDGET_US, EST));
+    assert!(!defer_again(true, StepTag::Timing, 1, EST, PASS_BUDGET_US, EST));
+    assert!(!defer_again(true, StepTag::Defer, DEFER_CHAIN_MAX, 100, PASS_BUDGET_US, 100));
+    assert!(!defer_again(true, StepTag::Defer, 1, 2530, PASS_BUDGET_US, EST));
+    assert!(!defer_again(true, StepTag::Defer, 1, PASS_BUDGET_US, PASS_BUDGET_US, 0));
+    assert!(!defer_again(true, StepTag::Defer, 1, 0, PASS_BUDGET_US, u32::MAX));
 }
 
 /// An FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains
@@ -557,19 +594,25 @@ fn defer_again_chains_one_further_compute_step() {
 /// times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209:
 /// 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's tags and shadow us.
 fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::Vec<u8>, u32)> {
-    use crate::shadow_loop::{ComputeChain, PASS_BUDGET_US, compute_again, is_plan_compute};
+    use crate::shadow_loop::{ComputeChain, PASS_BUDGET_US, compute_again};
     let (mut out, mut tags, mut pass_us, mut compute_n) =
         (std::vec::Vec::new(), std::vec::Vec::new(), 0u32, 0u8);
     for (i, &(tag, us)) in tags_us.iter().enumerate() {
         tags.push(tag);
         pass_us += us;
-        if is_plan_compute(tag) {
+        let compute = |tag: u8| StepTag::compute(tag - StepTag::Compute0 as u8);
+        if compute(tag).is_plan_compute() {
             compute_n += 1;
         }
         let chained = match tags_us.get(i + 1) {
             Some(&(next, est)) => {
-                let chain = ComputeChain { on, last_tag: tag, next_tag: next, ran: compute_n };
-                step_again(true, next, pass_us, PASS_BUDGET_US, est)
+                let chain = ComputeChain {
+                    on,
+                    last_tag: compute(tag),
+                    next_tag: compute(next),
+                    ran: compute_n,
+                };
+                step_again(true, compute(next), pass_us, PASS_BUDGET_US, est)
                     || compute_again(chain, true, pass_us, PASS_BUDGET_US, est)
             }
             None => false,
@@ -623,29 +666,35 @@ fn compute_again_pairs_fitting_compute_steps() {
 fn compute_again_conditions() {
     use crate::shadow_loop::{
         COMPUTE_CHAIN_MAX, ComputeChain, PASS_BUDGET_US, PASS_FIT_US, compute_again,
-        is_plan_compute,
     };
-    use fpgamap::shadow::{COMPUTE_BASE_TAG, DECODE_TAG, DEFER_TAG, SPAN_UPLOAD_TAG};
-    let chain = ComputeChain { on: true, last_tag: 13, next_tag: 14, ran: 1 };
+    let chain =
+        ComputeChain { on: true, last_tag: StepTag::Compute3, next_tag: StepTag::Compute4, ran: 1 };
     assert!(compute_again(chain, true, 1349, PASS_BUDGET_US, 1263));
     // switch off, not advanced, last step no compute step, next no plan compute step, the cap, the budget, the fit
     assert!(!compute_again(ComputeChain { on: false, ..chain }, true, 1349, PASS_BUDGET_US, 1263));
     assert!(!compute_again(chain, false, 1349, PASS_BUDGET_US, 1263));
     assert!(!compute_again(
-        ComputeChain { last_tag: 4, next_tag: 10, ran: 0, ..chain },
+        ComputeChain { last_tag: StepTag::Pop, next_tag: StepTag::Compute0, ran: 0, ..chain },
         true,
         800,
         PASS_BUDGET_US,
         43
     ));
-    for next in [4u8, 9, DEFER_TAG, SPAN_UPLOAD_TAG, DECODE_TAG, 0] {
+    for next in [
+        StepTag::Pop,
+        StepTag::Timing,
+        StepTag::Defer,
+        StepTag::SpanUpload,
+        StepTag::Decode,
+        StepTag::Idle,
+    ] {
         assert!(
             !compute_again(ComputeChain { next_tag: next, ..chain }, true, 100, PASS_BUDGET_US, 0),
-            "next {next}"
+            "next {next:?}"
         );
     }
     assert!(!compute_again(
-        ComputeChain { last_tag: DEFER_TAG, ..chain },
+        ComputeChain { last_tag: StepTag::Defer, ..chain },
         true,
         100,
         PASS_BUDGET_US,
@@ -662,8 +711,12 @@ fn compute_again_conditions() {
     assert!(compute_again(chain, true, PASS_FIT_US - 1263, PASS_BUDGET_US, 1263));
     assert!(!compute_again(chain, true, PASS_FIT_US - 1262, PASS_BUDGET_US, 1263));
     assert!(!compute_again(chain, true, 0, PASS_BUDGET_US, u32::MAX));
-    assert!((COMPUTE_BASE_TAG..DEFER_TAG).all(is_plan_compute));
-    assert!(![0u8, 9, DEFER_TAG, SPAN_UPLOAD_TAG, DECODE_TAG].into_iter().any(is_plan_compute));
+    assert!((0..FFT_COMPUTE_STEPS).map(StepTag::compute).all(StepTag::is_plan_compute));
+    assert!(
+        ![StepTag::Idle, StepTag::Timing, StepTag::Defer, StepTag::SpanUpload, StepTag::Decode]
+            .into_iter()
+            .any(StepTag::is_plan_compute)
+    );
 }
 
 #[test]
@@ -679,22 +732,22 @@ fn run_end_of_outcome() {
 #[test]
 fn step_stats_record() {
     let mut s = StepStats::new();
-    s.record(3, 100);
-    s.record(3, 50);
-    s.record(20, 400);
-    // a tag above the table counts in the last slot (tag 20, the decode read), the max keeps its own tag
-    s.record(25, 10);
-    assert_eq!((s.max_us, s.max_tag), (400, 20));
+    s.record(StepTag::WaitReady, 100);
+    s.record(StepTag::WaitReady, 50);
+    s.record(StepTag::Decode, 400);
+    // the last slot is the decode read's; a shorter step leaves the max and its tag
+    s.record(StepTag::Decode, 10);
+    assert_eq!((s.max_us, s.max_tag), (400, StepTag::Decode));
     assert_eq!((s.step_n[3], s.step_sum_us[3], s.step_max_us[3]), (2, 150, 100));
     assert_eq!(
         (s.step_n[STEP_TAGS - 1], s.step_sum_us[STEP_TAGS - 1], s.step_max_us[STEP_TAGS - 1]),
         (2, 410, 400)
     );
     // equal time does not move the max tag
-    s.record(4, 400);
-    assert_eq!(s.max_tag, 20);
+    s.record(StepTag::Pop, 400);
+    assert_eq!(s.max_tag, StepTag::Decode);
     s.step_sum_us[5] = u64::MAX - 1;
-    s.record(5, 10);
+    s.record(StepTag::Release, 10);
     assert_eq!(s.step_sum_us[5], u64::MAX);
 }
 
@@ -711,7 +764,7 @@ fn step_mean_past_u32_sum() {
     let mut s = StepStats::new();
     s.step_sum_us[9] = u64::from(u32::MAX);
     s.step_n[9] = 4_000_000;
-    s.record(9, 1_000);
+    s.record(StepTag::Timing, 1_000);
     assert_eq!(s.step_sum_us[9], u64::from(u32::MAX) + 1_000);
     assert_eq!(s.mean_us(9), ((u64::from(u32::MAX) + 1_000) / 4_000_001) as u32);
 }
@@ -725,19 +778,19 @@ fn step_mean_past_u32_sum() {
 fn idle_run_busy_passes() {
     use crate::shadow_loop::{PASS_BUDGET_US, PASS_FIT_US};
     let mut steps = std::vec![
-        (3u8, 53u32),
-        (4, 810),
-        (4, 810),
-        (2, 115),
-        (3, 53),
-        (8, 511),
-        (8, 511),
-        (8, 511),
-        (8, 511),
-        (5, 40)
+        (StepTag::WaitReady, 53u32),
+        (StepTag::Pop, 810),
+        (StepTag::Pop, 810),
+        (StepTag::Take, 115),
+        (StepTag::WaitReady, 53),
+        (StepTag::Levels, 511),
+        (StepTag::Levels, 511),
+        (StepTag::Levels, 511),
+        (StepTag::Levels, 511),
+        (StepTag::Release, 40)
     ];
-    steps.extend([(9, 459); 16]);
-    steps.extend([(6, 40), (7, 35)]);
+    steps.extend([(StepTag::Timing, 459); 16]);
+    steps.extend([(StepTag::Release, 40), (StepTag::Done, 35)]);
     let passes = |budget: u32| {
         let (mut passes, mut pass_us) = (std::vec::Vec::new(), 0u32);
         for (i, &(_, us)) in steps.iter().enumerate() {
@@ -759,14 +812,14 @@ fn idle_run_busy_passes() {
 /// other than the Take, or a full pass leave it to the next pass.
 #[test]
 fn take_at_start_fits() {
-    use crate::shadow_loop::{PASS_BUDGET_US, PASS_FIT_US, TAKE_TAG, take_at_start};
-    assert!(take_at_start(true, TAKE_TAG, 3_000 - 1, PASS_BUDGET_US, 115));
-    assert!(take_at_start(true, TAKE_TAG, 0, PASS_BUDGET_US, 0));
-    assert!(!take_at_start(false, TAKE_TAG, 0, PASS_BUDGET_US, 115));
-    assert!(!take_at_start(true, 3, 0, PASS_BUDGET_US, 53));
-    assert!(!take_at_start(true, 0, 0, PASS_BUDGET_US, 0));
-    assert!(!take_at_start(true, TAKE_TAG, PASS_BUDGET_US, PASS_BUDGET_US, 115));
-    assert!(!take_at_start(true, TAKE_TAG, PASS_FIT_US - 114, PASS_FIT_US + 1, 115));
+    use crate::shadow_loop::{PASS_BUDGET_US, PASS_FIT_US, take_at_start};
+    assert!(take_at_start(true, StepTag::Take, 3_000 - 1, PASS_BUDGET_US, 115));
+    assert!(take_at_start(true, StepTag::Take, 0, PASS_BUDGET_US, 0));
+    assert!(!take_at_start(false, StepTag::Take, 0, PASS_BUDGET_US, 115));
+    assert!(!take_at_start(true, StepTag::WaitReady, 0, PASS_BUDGET_US, 53));
+    assert!(!take_at_start(true, StepTag::Idle, 0, PASS_BUDGET_US, 0));
+    assert!(!take_at_start(true, StepTag::Take, PASS_BUDGET_US, PASS_BUDGET_US, 115));
+    assert!(!take_at_start(true, StepTag::Take, PASS_FIT_US - 114, PASS_FIT_US + 1, 115));
 }
 
 /// (a unit log): the log sequence on the shadow over a held FIFO model with the loop on
@@ -831,7 +884,7 @@ mod console_shadow {
         rec: RecordView,
         ms: u32,
     ) {
-        let stepped = sh.step_tag() != 0;
+        let stepped = sh.step_tag() != StepTag::Idle;
         sh.poll(m, Some(s), ms, rec, &mut ());
         let console_kept = l.console && sh.result_current(Some(s), rec, || rec.stopped);
         let inputs = LoopInputs {

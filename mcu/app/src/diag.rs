@@ -4,6 +4,7 @@
 //! Pure logic (host tests in loop_gate_tests.rs and the inline fault_record_tests); the fw main loop feeds `record` once per pass and scans the painted stack.
 
 use core::ops::Range;
+use fpgamap::shadow::StepTag;
 
 /// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge); the last bin = the rest.
 pub const EDGES_US: [u32; 11] =
@@ -70,8 +71,8 @@ impl LoopStat {
     }
 }
 
-/// Shadow step tags with own statistics (LOOP STEPS / NS / SUMS); a higher tag counts in the last slot.
-pub const STEP_TAGS: usize = 21;
+/// Entries of the statistics per step tag (LOOP STEPS / NS / SUMS).
+pub const STEP_TAGS: usize = StepTag::COUNT;
 
 /// Shadow step time statistics per step tag (fw: plan steps, the deferred FFT compute, the span upload), read by
 /// `LOOP?` (slowest step + its tag), `LOOP STEPS` (max per tag), `LOOP NS` (count), `LOOP SUMS` (sum).
@@ -79,7 +80,7 @@ pub const STEP_TAGS: usize = 21;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepStats {
     pub max_us: u32,
-    pub max_tag: u8,
+    pub max_tag: StepTag,
     pub step_max_us: [u32; STEP_TAGS],
     pub step_n: [u32; STEP_TAGS],
     pub step_sum_us: [u64; STEP_TAGS], // u64: a u32 sum of tag 9 tops out after ~71 min, the mean would drift low
@@ -89,7 +90,7 @@ impl StepStats {
     pub const fn new() -> Self {
         StepStats {
             max_us: 0,
-            max_tag: 0,
+            max_tag: StepTag::Idle,
             step_max_us: [0; STEP_TAGS],
             step_n: [0; STEP_TAGS],
             step_sum_us: [0; STEP_TAGS],
@@ -98,11 +99,11 @@ impl StepStats {
 
     /// One step of `tag` took `us`.
     #[inline]
-    pub fn record(&mut self, tag: u8, us: u32) {
+    pub fn record(&mut self, tag: StepTag, us: u32) {
         if us > self.max_us {
             (self.max_us, self.max_tag) = (us, tag);
         }
-        let t = (tag as usize).min(STEP_TAGS - 1);
+        let t = tag as usize;
         self.step_n[t] = self.step_n[t].wrapping_add(1);
         self.step_sum_us[t] = self.step_sum_us[t].saturating_add(u64::from(us));
         self.step_max_us[t] = self.step_max_us[t].max(us);
