@@ -584,6 +584,36 @@ fn a_hidden_table_is_not_overwritten() {
     assert!(hidden.is_empty() && kept, "before the boot: {hidden:?}, content kept: {kept}");
 }
 
+/// A zero as the first byte of any entry in front of `SYSTEM` (root) or TABLE.BIN (`SYSTEM`), in the block of that entry
+/// or in an earlier one, hides the file for `lookup`; the guard refuses it. A deleted mark (E5) in its place passes.
+#[test]
+fn a_zero_in_a_later_entry_in_front_of_the_file_is_refused() {
+    let mut faults = Vec::new();
+    for (n, d) in drives().into_iter().chain([drive_deep()]).enumerate() {
+        let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
+        let (v, system, table) = places(&d);
+        let first = v.cluster_addr(cluster_of(&d, "SYSTEM"));
+        for at in (v.root..system).chain(first..table).filter(|a| a % ENTRY as u32 == 0 && d[*a as usize] != 0) {
+            for (mark, hides) in [(0, true), (FREE, false)] {
+                let mut after = d.clone();
+                after[at as usize] = mark;
+                let block = at / SECTOR as u32;
+                let verdict = judge(&guard, &d, block, &after);
+                let mut written = d.clone();
+                if verdict == Pass {
+                    let b = block as usize * SECTOR;
+                    written[b..b + SECTOR].copy_from_slice(&after[b..b + SECTOR]);
+                }
+                let fault = table_fault(&written);
+                if hides && (verdict != Refused || !fault.is_empty()) || !hides && verdict != Pass {
+                    faults.push(std::format!("drive {n}, entry {at:#x}, mark {mark:#x}: {verdict:?}, {fault}"));
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
 /// What some systems do while a volume is mounted: the top two bits of FAT entry 1 say "in use" and "disk errors".
 #[test]
 fn a_dirty_mark_in_the_fat_passes() {

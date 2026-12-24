@@ -22,12 +22,15 @@
 //! - Bytes 20 and 21: the high half of the cluster, 0 on FAT12. In a part of a long name instead
 //!   bytes 12, 26 and 27: type and cluster, always 0.
 //!
+//! A zero as the first byte of any entry in front of the entry of `SYSTEM` (root) or of the file
+//! (first cluster of `SYSTEM`) is refused in every block of that range: `lookup` ends at it and the
+//! file is hidden, as by an empty first entry. 0xE5 (deleted) stays, a PC writes it on a delete.
+//!
 //! Verdicts depend on the block and on
 //! bytes of the flash that these rules keep, so the order of the writes does not matter.
 //!
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
-//! cluster; a zero as the first byte of a later entry in front of `SYSTEM` or of the file, which hides
-//! the file as an empty first entry does (no ordinary PC writes one). Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
+//! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
 use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_VOLUME, ENTRY, FAT12_EOC_MIN, SECTOR};
 
@@ -93,8 +96,13 @@ impl TableGuard {
         if is_fat {
             return self.check_fat(new);
         }
+        // Entries in front of the one `lookup` looks for: none may end the directory.
+        let before = if cluster == self.dir_cluster as u32 { self.file_entry } else if addr >= v.root { self.dir_entry } else { 0 };
         for (at, new) in new.iter().enumerate() {
             let here = addr + at as u32;
+            if *new == 0 && here % ENTRY as u32 == 0 && here < before {
+                return Verdict::Refused;
+            }
             // Place in the entry of `SYSTEM` (root) or of the file (`SYSTEM`) that holds this byte.
             let entry = [self.dir_entry, self.file_entry].iter().map(|e| here.wrapping_sub(*e)).find(|i| *i < ENTRY as u32);
             // The bits of the byte that stay. The file's data: all. Block 0: the partition table.
