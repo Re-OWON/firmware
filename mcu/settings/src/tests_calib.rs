@@ -6,7 +6,7 @@ use fat::test_support::MemDisk;
 use scope_core::fe::MASTER_SHIFT;
 
 /// A made-up calibration area: the master part of the made-up record, then a pattern.
-fn area() -> [u8; LEN] {
+pub(super) fn area() -> [u8; LEN] {
     let mut a: [u8; LEN] = core::array::from_fn(|i| (i * 7 + i / 251) as u8);
     let master = &crate::test_drive::record::TABLE[MASTER_SHIFT..];
     a[..master.len()].copy_from_slice(master);
@@ -33,7 +33,7 @@ fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> Result<State, Error<D::Error>
 }
 
 /// The whole file `path`, None = absent.
-fn file<D: Disk<Error = ()>>(d: &mut D, path: &str) -> Option<std::vec::Vec<u8>> {
+pub(super) fn file<D: Disk<Error = ()>>(d: &mut D, path: &str) -> Option<std::vec::Vec<u8>> {
     let v = Volume::mount(d).unwrap();
     let e = v.lookup(d, path).unwrap()?;
     let mut b = std::vec![0; e.size as usize];
@@ -139,13 +139,13 @@ fn no_room_and_foreign_file() {
 /// The serial flash as in fat/src/tests_powercut.rs `Chip`: 4 KB erase, 256-byte page programs that only clear bits.
 /// Operation `cut.0` stops part way (`cut.1`: 0 = not started, 1 = first half, 2 = half of the bits of every byte); then every access fails.
 #[derive(Clone)]
-struct Chip {
-    d: std::vec::Vec<u8>,
-    ops: usize,
+pub(super) struct Chip {
+    pub(super) d: std::vec::Vec<u8>,
+    pub(super) ops: usize,
     /// Bytes read, and read calls.
-    read: (usize, usize),
-    cut: Option<(usize, u8)>,
-    dead: bool,
+    pub(super) read: (usize, usize),
+    pub(super) cut: Option<(usize, u8)>,
+    pub(super) dead: bool,
 }
 
 impl Chip {

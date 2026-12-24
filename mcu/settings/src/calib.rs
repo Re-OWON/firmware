@@ -38,7 +38,7 @@ pub fn sound(flash: &[u8; LEN]) -> bool {
 #[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one console query
 pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> Result<State, Error<D::Error>> {
     let write = write && sound(flash);
-    let (vol, entry) = match fixed_file::open(disk, buf, PATH, NAME, FILE_LEN, write) {
+    let (vol, entry) = match fixed_file::open(disk, buf, PATH, NAME, FILE_LEN, fixed_file::Create::zeros(write)) {
         Err(Error::Fat(fat::Error::NotFound)) => return Ok(State::Absent),
         opened => opened?,
     };

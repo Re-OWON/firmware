@@ -191,6 +191,8 @@ SECTIONS
     *(.text.*4pass4keys12menu_act_run*);
     /* the copy of the factory calibration (SYSTEM/CALIB.BIN): once at boot and per CALIB?; the master's parser: boot and
        one acquisition start (out of line since the copy calls it too) */
+    /* SYSTEM/TABLE.BIN (settings::table: `keep` for STAT?, `seal`): console query and one menu action, never in a pass */
+    *(.text.*_8settings5table*);
     *(.text.*_8settings5calib* .text.*_5files5calib* .text.*10scope_core2fe*3Cal12parse_master*);
     /* the cold bodies of the hot pass_* stubs, each runs only on its own event: keys_press_run (one accepted
        key press), tasks_store_phase (a clean phase scan to store), tasks_reboot (a due REBOOT), usb_resume_read (a message is

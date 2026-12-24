@@ -87,6 +87,10 @@ pub trait Disk {
     fn program(&mut self, _addr: u32, _data: &[u8]) -> Result<bool, Self::Error> {
         Ok(false)
     }
+    /// True only while the restore of `SYSTEM/TABLE.BIN` runs: the changing functions of `Volume` may then change that file.
+    fn table_open(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +107,8 @@ pub enum Error<E> {
     /// The entry or its chain changed since it was looked up (host write over USB): nothing written.
     Changed,
     OutOfRange,
+    /// The call would change `SYSTEM/TABLE.BIN` (its entry, or a chain that holds its cluster): nothing written.
+    Protected,
 }
 
 impl<E> From<E> for Error<E> {
@@ -502,20 +508,22 @@ impl Volume {
         }
     }
 
-    /// Delete root file `name` (a new CSV export replaces the old file). Only a plain file (attr &
+    /// Delete the file `path` (a new CSV export replaces the old file). Only a plain file (attr &
     /// 0x1F == 0, else Exists). Its entry and the long-name entries right before it are marked
     /// deleted first (directory sector), then its chain is freed (FAT, bounded walk): power loss in
     /// between leaves lost clusters only (fsck), never a cross-link.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn remove<D: Disk>(&self, disk: &mut D, buf: &mut Sector, name: &str) -> Result<(), Error<D::Error>> {
-        let n = name83(name).ok_or(Error::BadName)?;
-        let e = self.find_in(disk, Dir::Root, &n)?.ok_or(Error::NotFound)?;
+    pub fn remove<D: Disk>(&self, disk: &mut D, buf: &mut Sector, path: &str) -> Result<(), Error<D::Error>> {
+        let e = self.lookup(disk, path)?.ok_or(Error::NotFound)?;
+        if self.locked(disk, e.cluster) {
+            return Err(Error::Protected);
+        }
         if e.attr & 0x1F != 0 {
             return Err(Error::Exists);
         }
-        // The root is one contiguous area: walk back over this file's long-name entries.
+        // Walk back over this file's long-name entries: the root is one contiguous area, a directory ends at its cluster.
         let mut first = e.at;
-        while first > self.root {
+        while first > self.root && (first < self.data || (first - self.base) % SECTOR as u32 != 0) {
             let mut b = [0u8; ENTRY];
             disk.read(first - ENTRY as u32, &mut b)?;
             if b[0] == FREE || b[0] == 0 || b[11] != ATTR_LFN {
@@ -541,6 +549,9 @@ impl Volume {
     pub fn free_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector, first: u16) -> Result<(), Error<D::Error>> {
         if first < 2 {
             return Ok(());
+        }
+        if self.locked(disk, first) {
+            return Err(Error::Protected);
         }
         disk.read(self.fat, buf)?;
         let mut c = first;
@@ -590,6 +601,9 @@ impl Volume {
         let Some(old) = self.find_in(disk, Dir::Root, &n)? else {
             return self.create_len(disk, buf, "", name, len).map(|e| (e, 0));
         };
+        if self.locked(disk, old.cluster) {
+            return Err(Error::Protected);
+        }
         if old.attr & 0x1F != 0 {
             return Err(Error::Exists);
         }
@@ -655,6 +669,9 @@ impl Volume {
             return Err(Error::OutOfRange);
         }
         self.check_file(disk, path, e)?;
+        if self.locked(disk, e.cluster) {
+            return Err(Error::Protected);
+        }
         let c = self.nth_cluster(disk, e.cluster, index)?;
         disk.write_sector(self.cluster_addr(c), data)?;
         Ok(())
@@ -733,6 +750,9 @@ impl Volume {
             return Err(Error::OutOfRange);
         }
         self.check_file(disk, path, e)?;
+        if self.locked(disk, e.cluster) {
+            return Err(Error::Protected);
+        }
         let s = SECTOR as u32;
         let (keep, have) = (len.div_ceil(s), e.size.div_ceil(s));
         let new = Entry { size: len, cluster: if keep == 0 { 0 } else { e.cluster }, ..*e };
@@ -819,6 +839,8 @@ pub mod test_support;
 mod tests;
 #[cfg(test)]
 mod tests_garbage;
+#[cfg(test)]
+mod tests_lock;
 #[cfg(test)]
 mod tests_garbage_journal;
 #[cfg(test)]
