@@ -1,16 +1,13 @@
 //! Raw console records (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`, `%GENMOD ..`, console reply/raw.rs) as the text the `--scope` / `GENMOD=` parsers read.
-//! The text parsers in main.rs stay the only readers of the values, so a record and its text fill the same structs (no second copy of the drawing).
-//! `SETUP2` / `SETUP3` are read by the field tables that write them (console reply/keys.rs `Setup2`,
-//! `Setup3`); the other word layouts are those of reply/keys.rs `setup` and reply/device.rs `gen_mod`. The text form is the one the PC decoder `rawrec` of the unit tools
-//! writes (`_setup`, `_setup2`, `_setup3`, `_genmod`); this file's tests repeat its pinned CASES.
+//! `SETUP2` / `SETUP3` are read by the field tables that write them (`table_of_record`); the other
+//! word layouts are those of reply/keys.rs `setup` and reply/device.rs `gen_mod`, and become text.
 //! Every malformed record (cut with `~`, too few or too many words, a word that is no hex number or out of its enum's range) is an `Err` with a message.
 use console::reply::fields::{Fields, of_record};
-use console::reply::keys::{Setup2, Setup3};
-use std::fmt::{Display, Write};
+use std::fmt::Write;
 
-/// The record `line` (`%<TAG> <words>`, a line end allowed) as text; `Err` = the message why it is
-/// no record of the unit.
-pub fn text_of_record(line: &str) -> Result<String, String> {
+/// `read` of the words of the record `line` (`%<TAG> <words>`, a line end allowed) and its tag;
+/// `Err` = the message why it is no record of the unit.
+fn read_record<'a, T>(line: &'a str, read: impl FnOnce(&str, &mut Rd<'a>) -> R<T>) -> R<T> {
     let line = line.trim_end_matches(['\r', '\n']);
     let bad = |what: &str| format!("record {line:?}: {what}");
     if line.ends_with('~') {
@@ -19,19 +16,30 @@ pub fn text_of_record(line: &str) -> Result<String, String> {
     let body = line.strip_prefix('%').ok_or_else(|| bad("no % mark"))?;
     let (tag, rest) = body.find(' ').map_or((body, ""), |p| body.split_at(p));
     let mut r = Rd { s: rest, i: 0 };
-    let mut out = String::new();
-    let done = match tag {
-        "SETUP" => setup(&mut r, &mut out),
-        "SETUP2" => setup2(&mut r, &mut out),
-        "SETUP3" => setup3(&mut r, &mut out),
-        "GENMOD" => genmod(&mut r, &mut out),
-        _ => return Err(bad("unknown tag (SETUP SETUP2 SETUP3 GENMOD)")),
-    };
-    done.and_then(|()| {
-        if r.i == r.s.len() { Ok(()) } else { Err("more words than the record has".to_string()) }
+    let value = read(tag, &mut r).map_err(|e| bad(&e))?;
+    if r.i == r.s.len() { Ok(value) } else { Err(bad("more words than the record has")) }
+}
+
+/// The value of a record of a field table; the caller knows its tag.
+pub fn table_of_record<'a, F: Fields<'a>>(line: &'a str) -> R<F> {
+    read_record(line, |_, r| r.table())
+}
+
+/// The record `line` as its text.
+pub fn text_of_record(line: &str) -> R<String> {
+    read_record(line, |tag, r| {
+        let mut out = String::new();
+        match tag {
+            "SETUP" => setup(r, &mut out),
+            #[cfg(test)]
+            "SETUP2" => table_text::setup2(r, &mut out),
+            #[cfg(test)]
+            "SETUP3" => table_text::setup3(r, &mut out),
+            "GENMOD" => genmod(r, &mut out),
+            _ => Err("unknown tag (SETUP SETUP2 SETUP3 GENMOD)".into()),
+        }?;
+        Ok(out)
     })
-    .map_err(|e| bad(&e))?;
-    Ok(out)
 }
 
 /// The tokens after `%<TAG>`: a token is ` ` + its bytes.
@@ -111,9 +119,6 @@ const SLOPE: [&str; 2] = ["Rising", "Falling"]; // fpgamap acq::Slope
 const ACQ_MODE: [&str; 3] = ["Sample", "Peak", "HiRes"]; // fpgamap start::AcqMode
 const COUPLING: [&str; 3] = ["Dc", "Ac", "Gnd"]; // fpgamap fe::Coupling
 const MOD_WORD: [&str; 5] = ["OFF", "SWEEP", "AM", "FM", "BURST"]; // fpgamap gen_settings::ModMode
-/// The note and box note text limits (characters) of the text form (ui::note::MAX_CHARS, the box note 32).
-const NOTE_MAX: usize = 44;
-const BOX_NOTE_MAX: usize = 32;
 
 /// `%SETUP <why> <tb run sweep trig lv> <ch1: on range pos> <ch2> <depth hpos(2 words) slope xy mode tac math> <cpl1 cpl2> <probe1 probe2>
 /// <dec show meas msrc cnt> <cur type active a b c d> <trend seg>` (console reply/keys.rs `setup`).
@@ -160,107 +165,6 @@ fn setup(r: &mut Rd, o: &mut String) -> R<()> {
     Ok(())
 }
 
-/// ` <key> <value>`, ` <key> -` for an absent value.
-fn opt(o: &mut String, key: &str, v: Option<impl Display>) {
-    let _ = match v {
-        Some(v) => write!(o, " {key} {v}"),
-        None => write!(o, " {key} -"),
-    };
-}
-
-/// The `%SETUP2` record (console reply/keys.rs `Setup2`) as its text.
-fn setup2(r: &mut Rd, o: &mut String) -> R<()> {
-    let s: Setup2 = r.table()?;
-    let _ = match s.fft {
-        Some(f) => write!(
-            o,
-            "SETUP2 fft on {} {} {} {} {}",
-            f.source, f.window, f.size, f.zoom, f.start_bin
-        ),
-        None => write!(o, "SETUP2 fft off"),
-    };
-    for (key, slot) in ["r1", "r2", "r3", "r4"].iter().zip(s.refs) {
-        opt(o, key, slot.map(|i| format!("{} {} {} {}", i.source, i.range, i.tb, i.probe)));
-    }
-    opt(o, "miss", s.missing.map(|(slot, why)| format!("{slot} {why:?}")));
-    let _ = write!(
-        o,
-        " mask {} inv {} {} hold {} rfr {}",
-        u8::from(s.mask),
-        s.invert[0],
-        s.invert[1],
-        s.hold,
-        s.refresh
-    );
-    let h = s.held;
-    let [menu, list, seg, selfcal, note] = [h.menu, h.list, h.seg, h.selfcal, h.note].map(u8::from);
-    let _ = write!(o, " ui {menu} {list} {seg} {} {selfcal} {note}", h.overlay);
-    opt(o, "mres", s.mask_counts.map(|(failed, tested)| format!("{failed} {tested}")));
-    let peak = s.fft_peak.map(|((bin, code), shown)| format!("{bin} {code} {}", u8::from(shown)));
-    opt(o, "pk", peak);
-    for (key, lane) in ["ln1", "ln2"].iter().zip(s.fft_lanes) {
-        opt(o, key, lane.map(|(bin, code)| format!("{bin} {code}")));
-    }
-    let (channel, millihz) = s.counter;
-    opt(o, &format!("cf {channel}"), millihz);
-    Ok(())
-}
-
-/// The quoted note of the text form (`"` .. `"`, `"` and `\` escaped, at most `mx` written
-/// characters, a control character as `?`).
-fn quoted(text: &str, mx: usize) -> String {
-    let mut o = String::from('"');
-    let mut used = 0;
-    for c in text.chars() {
-        let esc = c == '"' || c == '\\';
-        used += 1 + usize::from(esc);
-        if used > mx {
-            break;
-        }
-        if esc {
-            o.push('\\');
-        }
-        o.push(if (c as u32) < 0x20 || (0x7f..=0x9f).contains(&(c as u32)) { '?' } else { c });
-    }
-    o.push('"');
-    o
-}
-
-/// The `%SETUP3` record (console reply/keys.rs `Setup3`) as its text.
-fn setup3(r: &mut Rd, o: &mut String) -> R<()> {
-    let s: Setup3 = r.table()?;
-    let mp = s.path.map(|p| p.to_string()).join(" ");
-    let g = s.seg;
-    let _ = write!(
-        o,
-        "SETUP3 mp {mp} on {} up {} sg {} {} {} {} {} {}",
-        s.on_ms,
-        s.upgrade,
-        g.count,
-        g.max,
-        u8::from(g.held),
-        g.finished,
-        g.k,
-        g.ts_clocks
-    );
-    let about = s.about.map(|a| {
-        let v3 = a.v3.map_or("-".into(), |(map_rev, build)| format!("{map_rev} {build}"));
-        format!("{} {} {} {v3} {}", a.serial, a.firmware, a.image_id, a.on_ms)
-    });
-    opt(o, "ab", about);
-    let kind = s.image_kind.map_or("-".into(), |k| k.to_string());
-    let image = s.image.map(|n| {
-        let (missing, expect) = (u8::from(n.missing), n.expect);
-        format!("{missing} {} {} {} {} {} {kind}", n.ready, n.id, n.map_rev, expect.0, expect.1)
-    });
-    opt(o, "im", image);
-    let note = s.note.map(|(error, t)| format!("{} {}", u8::from(error), quoted(t, NOTE_MAX)));
-    opt(o, "nt", note);
-    opt(o, "ar", s.armed);
-    opt(o, "bx", s.item_note.map(|(act, t)| format!("{act} {}", quoted(t, BOX_NOTE_MAX))));
-    Ok(())
-}
-
 /// `%GENMOD <mode> <values>` (console reply/device.rs `gen_mod`: Sweep stop time log; AM depth rate; FM dev rate; Burst cycles period manual)
 /// as the `GEN MOD ..` reply text.
 fn genmod(r: &mut Rd, o: &mut String) -> R<()> {
@@ -295,6 +199,121 @@ fn genmod(r: &mut Rd, o: &mut String) -> R<()> {
 /// An operand of `--scope` / `GENMOD=`: a `%` record becomes its text, anything else is the text itself.
 pub fn text_of_operand(op: &str) -> Result<String, String> {
     if op.starts_with('%') { text_of_record(op) } else { Ok(op.to_string()) }
+}
+
+/// The text form of the `SETUP2` / `SETUP3` records as the PC decoder `rawrec` writes it into logs.
+#[cfg(test)]
+mod table_text {
+    use super::{R, Rd};
+    use console::reply::keys::{Setup2, Setup3};
+    use std::fmt::{Display, Write};
+
+    /// The note and box note text limits (characters) of the text form (ui::note::MAX_CHARS, the box note 32).
+    const NOTE_MAX: usize = 44;
+    const BOX_NOTE_MAX: usize = 32;
+
+    /// ` <key> <value>`, ` <key> -` for an absent value.
+    fn opt(o: &mut String, key: &str, v: Option<impl Display>) {
+        let _ = match v {
+            Some(v) => write!(o, " {key} {v}"),
+            None => write!(o, " {key} -"),
+        };
+    }
+
+    /// The `%SETUP2` record (console reply/keys.rs `Setup2`) as its text.
+    pub fn setup2(r: &mut Rd, o: &mut String) -> R<()> {
+        let s: Setup2 = r.table()?;
+        let _ = match s.fft {
+            Some(f) => write!(
+                o,
+                "SETUP2 fft on {} {} {} {} {}",
+                f.source, f.window, f.size, f.zoom, f.start_bin
+            ),
+            None => write!(o, "SETUP2 fft off"),
+        };
+        for (key, slot) in ["r1", "r2", "r3", "r4"].iter().zip(s.refs) {
+            opt(o, key, slot.map(|i| format!("{} {} {} {}", i.source, i.range, i.tb, i.probe)));
+        }
+        opt(o, "miss", s.missing.map(|(slot, why)| format!("{slot} {why:?}")));
+        let _ = write!(
+            o,
+            " mask {} inv {} {} hold {} rfr {}",
+            u8::from(s.mask),
+            s.invert[0],
+            s.invert[1],
+            s.hold,
+            s.refresh
+        );
+        let h = s.held;
+        let [menu, list, seg, selfcal, note] =
+            [h.menu, h.list, h.seg, h.selfcal, h.note].map(u8::from);
+        let _ = write!(o, " ui {menu} {list} {seg} {} {selfcal} {note}", h.overlay);
+        opt(o, "mres", s.mask_counts.map(|(failed, tested)| format!("{failed} {tested}")));
+        let peak =
+            s.fft_peak.map(|((bin, code), shown)| format!("{bin} {code} {}", u8::from(shown)));
+        opt(o, "pk", peak);
+        for (key, lane) in ["ln1", "ln2"].iter().zip(s.fft_lanes) {
+            opt(o, key, lane.map(|(bin, code)| format!("{bin} {code}")));
+        }
+        let (channel, millihz) = s.counter;
+        opt(o, &format!("cf {channel}"), millihz);
+        Ok(())
+    }
+
+    /// The quoted note of the text form (`"` .. `"`, `"` and `\` escaped, at most `mx` written
+    /// characters, a control character as `?`).
+    fn quoted(text: &str, mx: usize) -> String {
+        let mut o = String::from('"');
+        let mut used = 0;
+        for c in text.chars() {
+            let esc = c == '"' || c == '\\';
+            used += 1 + usize::from(esc);
+            if used > mx {
+                break;
+            }
+            if esc {
+                o.push('\\');
+            }
+            o.push(if (c as u32) < 0x20 || (0x7f..=0x9f).contains(&(c as u32)) { '?' } else { c });
+        }
+        o.push('"');
+        o
+    }
+
+    /// The `%SETUP3` record (console reply/keys.rs `Setup3`) as its text.
+    pub fn setup3(r: &mut Rd, o: &mut String) -> R<()> {
+        let s: Setup3 = r.table()?;
+        let mp = s.path.map(|p| p.to_string()).join(" ");
+        let g = s.seg;
+        let _ = write!(
+            o,
+            "SETUP3 mp {mp} on {} up {} sg {} {} {} {} {} {}",
+            s.on_ms,
+            s.upgrade,
+            g.count,
+            g.max,
+            u8::from(g.held),
+            g.finished,
+            g.k,
+            g.ts_clocks
+        );
+        let about = s.about.map(|a| {
+            let v3 = a.v3.map_or("-".into(), |(map_rev, build)| format!("{map_rev} {build}"));
+            format!("{} {} {} {v3} {}", a.serial, a.firmware, a.image_id, a.on_ms)
+        });
+        opt(o, "ab", about);
+        let kind = s.image_kind.map_or("-".into(), |k| k.to_string());
+        let image = s.image.map(|n| {
+            let (missing, expect) = (u8::from(n.missing), n.expect);
+            format!("{missing} {} {} {} {} {} {kind}", n.ready, n.id, n.map_rev, expect.0, expect.1)
+        });
+        opt(o, "im", image);
+        let note = s.note.map(|(error, t)| format!("{} {}", u8::from(error), quoted(t, NOTE_MAX)));
+        opt(o, "nt", note);
+        opt(o, "ar", s.armed);
+        opt(o, "bx", s.item_note.map(|(act, t)| format!("{act} {}", quoted(t, BOX_NOTE_MAX))));
+        Ok(())
+    }
 }
 
 #[cfg(test)]

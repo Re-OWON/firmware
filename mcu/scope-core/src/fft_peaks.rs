@@ -171,8 +171,8 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let min_code = (0..COLUMNS).map(|c| t.code(c)).min().unwrap_or(0);
     let top = (0..COLUMNS).filter(|&c| first_bin(c) >= dc).filter_map(lvl).max();
     let Some(top) = top else { return out };
-    // trace codes and dBFS codes differ by the one offset: the threshold in dBFS codes
-    let floor = (top - WINDOW_CODES).max(min_code - t.code_offset() + NOISE_CODES);
+    // the threshold in dBFS codes
+    let floor = (top - WINDOW_CODES).max(min_code - i32::from(fft::ZERO_DBFS_CODE) + NOISE_CODES);
     let is_max = |c: usize| {
         let Some(v) = lvl(c) else { return false };
         first_bin(c) >= dc

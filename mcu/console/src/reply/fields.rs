@@ -1,6 +1,7 @@
 //! The field table of a raw record of numbered words (`SETUP2?`, `SETUP3?`). `record_fields!` names
 //! each word once, in wire order; the reply is written (`record`) and read back by the host tool
-//! (`of_record`) from it, so a new value is one row.
+//! (`of_record`) from it, so a new value is one row. A row's keys name it in the text form of saved
+//! logs, which the host tool reads by the same rows (`Rows`, its own `Source`).
 //!
 //! Record: `<text fields> <has> <words>`. `has` holds one bit per `Option` in table order, an outer
 //! one before those inside it; an absent value has words 0 and empty texts. The `put` functions are
@@ -17,7 +18,43 @@ pub trait Fields<'a>: Sized {
     const BITS: u32 = 0;
     const TEXTS: usize = 0;
     fn put(&self, p: &mut Put<'_, 'a>);
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord>;
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord>;
+}
+
+/// What the values of a table are read from. The methods beyond the first three are the values the
+/// text form writes in another way than as one word.
+pub trait Source<'a> {
+    fn word(&mut self) -> Result<u32, BadWord>;
+    /// The next text field.
+    fn text(&mut self) -> Result<&'a str, BadWord>;
+    /// Whether the `Option` that comes next has a value.
+    fn present(&mut self) -> bool;
+    /// Passes the place of an absent `T`.
+    fn skip<T: Fields<'a>>(&mut self);
+    fn signed(&mut self) -> Result<i32, BadWord> {
+        self.word().map(|w| w as i32)
+    }
+    /// The low word, then the high word.
+    fn long(&mut self) -> Result<u64, BadWord> {
+        Ok(u64::from(self.word()?) | u64::from(self.word()?) << 32)
+    }
+    /// Four bytes, the first in the low bits of one word.
+    fn bytes(&mut self) -> Result<[u8; 4], BadWord> {
+        self.word().map(u32::to_le_bytes)
+    }
+    fn missing(&mut self) -> Result<Missing, BadWord> {
+        let value = self.word()?;
+        MISSING.get(value as usize).copied().ok_or(BadWord { field: "miss reason", value })
+    }
+}
+
+/// A table whose rows have keys: the text form is `<key> <value>` per row.
+pub trait Rows<'a>: Fields<'a> {
+    /// The keys in table order; one that ends in `+` is not written: its value follows the value of
+    /// the key before the `+`.
+    const KEYS: &'static [&'static str];
+    /// Reads the value of `key` into its row; `None` = no key of the table.
+    fn take_row<S: Source<'a>>(&mut self, key: &str, s: &mut S) -> Option<Result<(), BadWord>>;
 }
 
 /// The record being filled; everything starts absent (0, empty).
@@ -75,11 +112,23 @@ impl Put<'_, '_> {
     }
 }
 
-impl Take<'_, '_> {
-    fn word(&mut self) -> u32 {
+impl<'a> Source<'a> for Take<'_, 'a> {
+    fn word(&mut self) -> Result<u32, BadWord> {
         let v = self.words[self.at.word]; // in range: `of_record` checks the count
         self.at.word += 1;
-        v
+        Ok(v)
+    }
+    fn text(&mut self) -> Result<&'a str, BadWord> {
+        let s = self.texts[self.at.text]; // in range: `of_record` checks the count
+        self.at.text += 1;
+        Ok(s)
+    }
+    fn present(&mut self) -> bool {
+        self.at.bit += 1;
+        self.has >> (self.at.bit - 1) & 1 != 0
+    }
+    fn skip<T: Fields<'a>>(&mut self) {
+        self.at.skip::<T>();
     }
 }
 
@@ -114,21 +163,21 @@ pub fn of_record<'a, F: Fields<'a>>(
 
 /// Integers of one word: `$bits` = the 32-bit type the word is sent as.
 macro_rules! word_fields {
-    ($($t:ty as $bits:ty),*) => {$(
+    ($($t:ty as $bits:ty => $read:ident),*) => {$(
         impl<'a> Fields<'a> for $t {
             const WORDS: usize = 1;
             #[inline(always)]
             fn put(&self, p: &mut Put<'_, 'a>) {
                 p.word(*self as $bits as u32);
             }
-            fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-                let value = t.word();
-                <$t>::try_from(value as $bits).map_err(|_| BadWord { field: "", value })
+            fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+                let v = s.$read()?;
+                <$t>::try_from(v).map_err(|_| BadWord { field: "", value: v as u32 })
             }
         }
     )*};
 }
-word_fields!(u8 as u32, u16 as u32, i16 as i32, usize as u32);
+word_fields!(u8 as u32 => word, u16 as u32 => word, i16 as i32 => signed, usize as u32 => word);
 
 impl<'a> Fields<'a> for u32 {
     const WORDS: usize = 1;
@@ -136,8 +185,8 @@ impl<'a> Fields<'a> for u32 {
     fn put(&self, p: &mut Put<'_, 'a>) {
         p.word(*self);
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        Ok(t.word())
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        s.word()
     }
 }
 
@@ -147,8 +196,8 @@ impl<'a> Fields<'a> for bool {
     fn put(&self, p: &mut Put<'_, 'a>) {
         p.word(u32::from(*self));
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        match t.word() {
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        match s.word()? {
             0 => Ok(false),
             1 => Ok(true),
             value => Err(BadWord { field: "", value }),
@@ -164,9 +213,8 @@ impl<'a> Fields<'a> for u64 {
         p.word(*self as u32);
         p.word((*self >> 32) as u32);
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        let lo = t.word();
-        Ok(u64::from(lo) | u64::from(t.word()) << 32)
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        s.long()
     }
 }
 
@@ -179,10 +227,8 @@ impl<'a> Fields<'a> for &'a str {
         p.texts[p.at.text] = self; // in range: `record` sizes the buffer by `TEXTS`
         p.at.text += 1;
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        let s = t.texts[t.at.text]; // in range: `of_record` checks the count
-        t.at.text += 1;
-        Ok(s)
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        s.text()
     }
 }
 
@@ -202,13 +248,11 @@ impl<'a, T: Fields<'a>> Fields<'a> for Option<T> {
             None => p.at.skip::<T>(),
         }
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        let there = t.has >> t.at.bit & 1 != 0;
-        t.at.bit += 1;
-        if there {
-            T::take(t).map(Some)
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        if s.present() {
+            T::take(s).map(Some)
         } else {
-            t.at.skip::<T>();
+            s.skip::<T>();
             Ok(None)
         }
     }
@@ -223,8 +267,8 @@ impl<'a, A: Fields<'a>, B: Fields<'a>> Fields<'a> for (A, B) {
         self.0.put(p);
         self.1.put(p);
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        Ok((A::take(t)?, B::take(t)?))
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        Ok((A::take(s)?, B::take(s)?))
     }
 }
 
@@ -238,10 +282,10 @@ impl<'a, T: Fields<'a> + Copy + Default, const N: usize> Fields<'a> for [T; N] {
             v.put(p);
         }
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
         let mut all = [T::default(); N];
         for v in &mut all {
-            *v = T::take(t)?;
+            *v = T::take(s)?;
         }
         Ok(all)
     }
@@ -254,8 +298,8 @@ impl<'a> Fields<'a> for Info {
     fn put(&self, p: &mut Put<'_, 'a>) {
         p.word(u32::from_le_bytes([self.source, self.range, self.tb, self.probe]));
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        let [source, range, tb, probe] = t.word().to_le_bytes();
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        let [source, range, tb, probe] = s.bytes()?;
         Ok(Info { source, range, tb, probe })
     }
 }
@@ -280,14 +324,14 @@ impl<'a> Fields<'a> for Missing {
     fn put(&self, p: &mut Put<'_, 'a>) {
         p.word(*self as u32);
     }
-    fn take(t: &mut Take<'_, 'a>) -> Result<Self, BadWord> {
-        let value = t.word();
-        MISSING.get(value as usize).copied().ok_or(BadWord { field: "miss reason", value })
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        s.missing()
     }
 }
 
 /// A struct whose rows are the words in wire order; `impl <type> { .. }` = the rows of a struct
-/// another crate owns.
+/// another crate owns; `=> "<key>"` on every row = a table with a text form, a key per element of
+/// an array row.
 macro_rules! record_fields {
     ($(#[$m:meta])* pub struct $n:ident $(<$l:lifetime>)? {
         $($(#[$fm:meta])* pub $f:ident: $t:ty,)*
@@ -298,6 +342,37 @@ macro_rules! record_fields {
         }
         record_fields!(impl $n $(<$l>)? { $($f: $t,)* });
     };
+    ($(#[$m:meta])* pub struct $n:ident $(<$l:lifetime>)? {
+        $($(#[$fm:meta])* pub $f:ident: $t:ty => $($k:literal)+,)*
+    }) => {
+        record_fields! {
+            $(#[$m])*
+            pub struct $n $(<$l>)? {
+                $($(#[$fm])* pub $f: $t,)*
+            }
+        }
+        impl<'a> $crate::reply::fields::Rows<'a> for $n $(<$l>)? {
+            const KEYS: &'static [&'static str] = &[$($($k,)+)*];
+            fn take_row<S: $crate::reply::fields::Source<'a>>(
+                &mut self,
+                key: &str,
+                s: &mut S,
+            ) -> Option<Result<(), $crate::reply::fields::BadWord>> {
+                $(record_fields!(row self.$f, key, s, $($k)+);)*
+                None
+            }
+        }
+    };
+    (row $row:expr, $key:ident, $s:ident, $k:literal) => {
+        if $key == $k {
+            return Some($crate::reply::fields::Fields::take($s).map(|v| $row = v));
+        }
+    };
+    (row $row:expr, $key:ident, $s:ident, $($k:literal)+) => {
+        if let Some(i) = [$($k),+].iter().position(|k| *k == $key) {
+            return Some($crate::reply::fields::Fields::take($s).map(|v| $row[i] = v));
+        }
+    };
     (impl $n:ty { $($f:ident: $t:ty,)* }) => {
         impl<'a> $crate::reply::fields::Fields<'a> for $n {
             const WORDS: usize = 0 $(+ <$t as $crate::reply::fields::Fields<'a>>::WORDS)*;
@@ -307,10 +382,10 @@ macro_rules! record_fields {
             fn put(&self, p: &mut $crate::reply::fields::Put<'_, 'a>) {
                 $(self.$f.put(p);)*
             }
-            fn take(
-                t: &mut $crate::reply::fields::Take<'_, 'a>,
+            fn take<S: $crate::reply::fields::Source<'a>>(
+                s: &mut S,
             ) -> Result<Self, $crate::reply::fields::BadWord> {
-                $(let $f = <$t as $crate::reply::fields::Fields<'a>>::take(t)
+                $(let $f = <$t as $crate::reply::fields::Fields<'a>>::take(s)
                     .map_err(|e| e.in_row(stringify!($f)))?;)*
                 Ok(Self { $($f,)* })
             }

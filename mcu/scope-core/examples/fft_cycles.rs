@@ -99,7 +99,7 @@ mod thumb {
             let v = tri + (lcg >> 30) as i32 - 2;
             *p = (v as i8 as u8 as u16) | 0x0300;
         }
-        let mut run = Run::view(size, win, Fold::default(), true);
+        let mut run = Run::view(size, win, Fold::default());
         for read in 0..reads {
             mark();
             for (i, piece) in pops[..n].chunks(64).enumerate() {

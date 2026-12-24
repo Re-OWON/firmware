@@ -109,7 +109,7 @@ pub struct FftLabel {
 /// The label's peak (bin, dBFS power code) of the last finished shadow FFT run (fw shadow::Shadow::fft_peak: the run's
 /// fft_mcu::Run::peak_dbfs and whether its `view` is Some). Only a run of the shown
 /// FFT view counts: a run without a view (a K16 take, another window / source / N) has bins of another N, which the
-/// label would scale with the view's N. The level is dBFS (0 = 0 dBFS), never the FPGA-unit Spectrum::peak_code. No
+/// label would scale with the view's N. The level is dBFS (0 = 0 dBFS), never the column code Spectrum::peak_code. No
 /// run / no view = (0, FLOOR_CODE): FftLabel::new gives no peak ("Pk -", `FFT?` `peak_hz - peak_db -`).
 pub fn shown_peak(run: Option<((u16, i16), bool)>) -> (u16, i16) {
     match run {
@@ -611,12 +611,11 @@ mod tests {
             source: fft::Source::Both { next_ch2: false },
             ..Fft::default()
         };
-        let mut cols = [3000i16; COLUMNS];
-        cols[100] = 3900;
-        cols[200] = 3500;
+        let mut cols = [1292i16; COLUMNS];
+        cols[100] = 2192;
+        cols[200] = 1792;
         let mut t = Trace::new();
         t.update(&cols, fpgamap::fft::Mode::Normal, 0);
-        t.set_offset(3500);
         let traces = [Trace::new(), t];
         let base = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap().with_lanes(
             &f,
@@ -668,12 +667,11 @@ mod tests {
         use fpgamap::acq::TIMEBASES;
         use fpgamap::fft_mcu::COLUMNS;
         use fpgamap::fft_view::Trace;
-        let mut cols = [3000i16; COLUMNS];
-        cols[100] = 3900;
-        cols[200] = 3500;
+        let mut cols = [1292i16; COLUMNS];
+        cols[100] = 2192;
+        cols[200] = 1792;
         let mut t = Trace::new();
         t.update(&cols, fpgamap::fft::Mode::Normal, 0);
-        t.set_offset(3500);
         let traces = [t.clone(), t];
         let mut longest = 0;
         let mut n = 0;
@@ -794,7 +792,7 @@ mod tests {
                 .collect();
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
                 let mut arena = Box::new([[0i16; 2]; M]);
-                let mut r = Run::view(size, win, Fold::default(), true);
+                let mut r = Run::view(size, win, Fold::default());
                 for read in 0..size.reads() {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
@@ -846,7 +844,7 @@ mod tests {
                 })
                 .collect();
             let mut arena = Box::new([[0i16; 2]; M]);
-            let mut r = Run::view(size, Window::FlatTop, Fold::default(), true);
+            let mut r = Run::view(size, Window::FlatTop, Fold::default());
             for read in 0..size.reads() {
                 for (i, chunk) in pops.chunks(2048).enumerate() {
                     r.load(read, i * 2048, chunk, &mut arena);

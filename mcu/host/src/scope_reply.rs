@@ -1,0 +1,418 @@
+//! The `SETUP?` / `SETUP2?` / `SETUP3?` replies as the state `--scope` draws. A `%SETUP2` /
+//! `%SETUP3` record and its keyword text (saved logs) are read by the same field table of the
+//! console crate (reply/keys.rs `Setup2`, `Setup3`); a `%SETUP` record is read as its text.
+use crate::raw_record;
+use console::reply::fields::{BadWord, Fields, MISSING, Rows, Source, of_record};
+use console::reply::keys::{ImagePanel, Setup2, Setup3};
+use fpgamap::acq::{Depth, Slope, Sweep};
+use fpgamap::decode_job::Idle;
+use fpgamap::fe::Coupling;
+use fpgamap::fft::{Fft, Size, Source as FftSource, Window};
+use fpgamap::start::{AcqMode, Setup};
+use std::fmt::Debug;
+use std::str::FromStr;
+use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
+use ui::refs::{Missing, RefShown};
+
+/// The state of the three replies.
+pub struct ScopeState {
+    pub setup: Setup,
+    pub running: bool,
+    pub user: UserSettings,
+    /// The decode job's idle reason.
+    pub idle: Option<Idle>,
+    pub cursors: ui::cursor::Cursors,
+    /// `SETUP2?`: the FFT view, the REF slots, Hold = Mask runs.
+    pub fft: Option<Fft>,
+    pub refs: RefShown,
+    pub mask: bool,
+    /// The Mask readout (failed, tested), the FFT run's peak, each CH1+CH2 lane's peak, the counter
+    /// (channel it measured, mHz).
+    pub mask_counts: Option<(u32, u32)>,
+    pub fft_peak: Option<((u16, i16), bool)>,
+    pub fft_lanes: [Option<(u16, i16)>; 2],
+    pub counter: (usize, Option<u64>),
+    /// Names of the states the unit shows over the closed scope page.
+    pub held: Vec<&'static str>,
+    /// `SETUP3?`: the detail of the held states (a caller reads it only while one is up).
+    pub ui3: Option<Ui3>,
+}
+
+/// (serial, firmware, image id, v3 (map_rev, build), turned-on ms) of the About panel.
+type AboutNote = (String, String, u16, Option<(u16, u16)>, u64);
+
+/// The `SETUP3?` reply in the types of the ui crate, its texts owned.
+pub struct Ui3 {
+    pub path: [u8; 6],
+    pub on_ms: u64,
+    pub upgrade: UpgradeState,
+    pub seg: SegShown,
+    pub about: Option<AboutNote>,
+    pub image: Option<ui::fpga_image::ImageNote>,
+    /// (error tone, text).
+    pub note: Option<(bool, String)>,
+    /// The slot whose confirm prompt is up.
+    pub armed: Option<u8>,
+    pub item_note: Option<(Act, String)>,
+}
+
+/// The keyword whose value is refused.
+type BadKey = String;
+
+/// The text up to the closing quote of `s` (after the opening one), unescaped, and the rest.
+fn take_quoted(s: &str) -> Option<(String, &str)> {
+    let mut chars = s.char_indices();
+    let mut out = String::new();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return Some((out, &s[i + 1..])),
+            '\\' => out.push(chars.next()?.1),
+            c => out.push(c),
+        }
+    }
+    None
+}
+
+/// The words of a `SETUP3` text, a quoted text as one; they end at a quote that is not closed.
+fn words_of(text: &str) -> Vec<String> {
+    let (mut words, mut rest) = (Vec::new(), text.trim_start());
+    while !rest.is_empty() {
+        let (word, after) = match rest.strip_prefix('"') {
+            Some(quoted) => match take_quoted(quoted) {
+                Some(t) => t,
+                None => break,
+            },
+            None => {
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                (rest[..end].to_string(), &rest[end..])
+            }
+        };
+        words.push(word);
+        rest = after.trim_start();
+    }
+    words
+}
+
+/// The words of a text reply as the source of a field table.
+struct Words<'a> {
+    words: &'a [String],
+    at: usize,
+    /// Marks around a name that are not part of it.
+    quotes: &'static [char],
+}
+
+impl<'a> Words<'a> {
+    fn next(&mut self) -> Result<&'a str, BadWord> {
+        let w = self.words.get(self.at).ok_or(BadWord { field: "", value: 0 })?;
+        self.at += 1;
+        Ok(w)
+    }
+    fn num<T: FromStr>(&mut self) -> Result<T, BadWord> {
+        self.next()?.parse().map_err(|_| BadWord { field: "", value: 0 })
+    }
+    /// The one of `all` whose name (`Debug`) is the next word.
+    fn named<T: Debug + Copy>(&mut self, all: &[T]) -> Result<T, BadWord> {
+        let name = self.next()?.trim_matches(self.quotes);
+        let found = all.iter().find(|v| format!("{v:?}") == name);
+        found.copied().ok_or(BadWord { field: "", value: 0 })
+    }
+}
+
+impl<'a> Source<'a> for Words<'a> {
+    fn word(&mut self) -> Result<u32, BadWord> {
+        self.num()
+    }
+    fn signed(&mut self) -> Result<i32, BadWord> {
+        self.num()
+    }
+    fn long(&mut self) -> Result<u64, BadWord> {
+        self.num()
+    }
+    fn bytes(&mut self) -> Result<[u8; 4], BadWord> {
+        Ok([self.num()?, self.num()?, self.num()?, self.num()?])
+    }
+    fn missing(&mut self) -> Result<Missing, BadWord> {
+        self.named(&MISSING)
+    }
+    fn text(&mut self) -> Result<&'a str, BadWord> {
+        self.next()
+    }
+    /// `-` = absent; the FFT view says `off` / `on`.
+    fn present(&mut self) -> bool {
+        let next = self.words.get(self.at).map_or("", String::as_str);
+        self.at += usize::from(matches!(next, "-" | "off" | "on"));
+        !matches!(next, "-" | "off")
+    }
+    fn skip<T: Fields<'a>>(&mut self) {}
+}
+
+/// The rows of the table `F` in `words` (any order, the last of a key counts); a row that lacks is
+/// absent / 0, those from `required` on are an error.
+fn rows_of_text<'a, F: Rows<'a>>(words: &'a [String], required: &str) -> Result<F, BadKey> {
+    let absent = of_record(&vec![""; F::TEXTS], 0, &vec![0; F::WORDS]);
+    let mut rows: F = absent.and_then(Result::ok).ok_or("reply")?;
+    let mut from = Words { words, at: 0, quotes: &['"'] };
+    let (mut key, mut seen) = (String::new(), Vec::new());
+    while let Some(word) = words.get(from.at) {
+        if F::KEYS.contains(&word.as_str()) {
+            key.clone_from(word);
+            from.at += 1;
+        } else {
+            key.push('+'); // the row that continues the value of the key before it
+        }
+        match rows.take_row(&key, &mut from) {
+            Some(Ok(())) => seen.push(key.clone()),
+            _ => return Err(word.clone()),
+        }
+    }
+    let mut needed = F::KEYS.iter().skip_while(|k| **k != required).filter(|k| !k.ends_with('+'));
+    match needed.find(|k| !seen.iter().any(|s| s == *k)) {
+        Some(lacks) => Err((*lacks).to_string()),
+        None => Ok(rows),
+    }
+}
+
+impl Ui3 {
+    fn of(r: &Setup3) -> Result<Self, BadKey> {
+        let upgrade = [UpgradeState::Idle, UpgradeState::Armed, UpgradeState::Error];
+        let image = |p: &ImagePanel| ui::fpga_image::ImageNote {
+            missing: p.missing,
+            ready: p.ready,
+            id: p.id,
+            map_rev: p.map_rev,
+            expect: p.expect,
+            kind: r.image_kind,
+        };
+        let item_note = match r.item_note {
+            Some((act, text)) => Some((Act::from_code(act).ok_or("bx")?, text.to_string())),
+            None => None,
+        };
+        Ok(Ui3 {
+            path: r.path,
+            on_ms: r.on_ms,
+            upgrade: *upgrade.get(usize::from(r.upgrade)).ok_or("up")?,
+            seg: r.seg,
+            about: r
+                .about
+                .as_ref()
+                .map(|a| (a.serial.into(), a.firmware.into(), a.image_id, a.v3, a.on_ms)),
+            image: r.image.as_ref().map(image),
+            note: r.note.map(|(error, text)| (error, text.to_string())),
+            armed: r.armed,
+            item_note,
+        })
+    }
+
+    /// The text `SETUP3 mp .. bx ..`.
+    fn of_text(raw: &str) -> Result<Self, String> {
+        let words = words_of(raw);
+        rows_of_text(&words[1..], "mp")
+            .and_then(|r| Ui3::of(&r))
+            .map_err(|k| format!("SETUP3? reply: bad {k} in {raw:?}"))
+    }
+}
+
+/// The FFT view of its option numbers.
+fn fft_of(f: &console::reply::keys::FftView) -> Option<Fft> {
+    Some(Fft {
+        on: true,
+        source: FftSource::Ch1.with_option(u8::try_from(f.source).ok()?),
+        window: *[Window::Rect, Window::Hann, Window::FlatTop].get(usize::from(f.window))?,
+        size: Size::from_code(u8::try_from(f.size).ok()?)?,
+        zoom: u8::try_from(f.zoom).ok()?,
+        start_bin: f.start_bin,
+        ..Default::default()
+    })
+}
+
+impl ScopeState {
+    /// Takes the `SETUP2?` reply over.
+    fn set_setup2(&mut self, r: &Setup2) -> Result<(), BadKey> {
+        if let Some(f) = &r.fft {
+            self.fft = Some(fft_of(f).ok_or("fft")?);
+        }
+        self.refs.info = r.refs;
+        for (k, _) in r.refs.iter().enumerate().filter(|(_, slot)| slot.is_some()) {
+            self.refs.mask |= 1 << k; // the unit's shown state (no REF words are drawn here)
+        }
+        let slots = fpgamap::refwave::SLOTS as u8;
+        self.refs.missing = r.missing.map(|(slot, why)| (slot % slots, why));
+        self.mask = r.mask;
+        for (c, invert) in r.invert.iter().enumerate() {
+            self.user.set_invert(c, *invert == 1);
+            self.setup.ch[c].invert = *invert == 1;
+        }
+        self.user.set_hold(r.hold);
+        self.user.set(Setting::Refresh, r.refresh);
+        let h = &r.held;
+        let panel =
+            *[None, Some("about"), Some("image")].get(usize::from(h.overlay)).ok_or("ui")?;
+        self.held = [
+            h.menu.then_some("menu"),
+            h.list.then_some("list"),
+            h.seg.then_some("seg"),
+            panel,
+            h.selfcal.then_some("selfcal"),
+            h.note.then_some("note"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        self.mask_counts = r.mask_counts;
+        self.fft_peak = r.fft_peak;
+        self.fft_lanes = r.fft_lanes;
+        self.counter = r.counter;
+        Ok(())
+    }
+
+    /// The words of a `SETUP?` text after its tag; a key it lacks stays at the default, except
+    /// `running`.
+    fn of_setup(words: &[String]) -> Result<Self, BadKey> {
+        let mut state = ScopeState {
+            setup: Setup::default(),
+            running: false,
+            user: UserSettings::new(),
+            idle: None,
+            cursors: ui::cursor::Cursors::default(),
+            fft: None,
+            refs: RefShown::new(),
+            mask: false,
+            mask_counts: None,
+            fft_peak: None,
+            fft_lanes: [None; 2],
+            counter: (0, None),
+            held: Vec::new(),
+            ui3: None,
+        };
+        let mut from = Words { words, at: 0, quotes: &[] };
+        while let Ok(key) = from.next() {
+            let known = setup_value(&mut state.setup, key, &mut from)
+                .and_then(|known| Ok(known || state.menu_value(key, &mut from)?));
+            if known != Ok(true) {
+                return Err(key.to_string());
+            }
+        }
+        if state.setup.trig_source > 1 {
+            return Err("trig".into());
+        }
+        if !words.iter().any(|w| w == "running") {
+            return Err("running".into());
+        }
+        Ok(state)
+    }
+
+    /// A `SETUP?` key of the run flag, the decode job, the cursors or the user settings;
+    /// `false` = another key.
+    fn menu_value(&mut self, key: &str, v: &mut Words) -> Result<bool, BadWord> {
+        let user = &mut self.user;
+        match key {
+            "running" => self.running = v.next()? == "true",
+            "tac" => user.set(Setting::TriggerCoupling, u8::from(v.next()? == "1")),
+            "math" => user.set_math(v.num()?),
+            "probe1" | "probe2" => {
+                let option = match v.next()? {
+                    "1" => 0,
+                    "10" => 1,
+                    _ => return Err(BadWord { field: "", value: 0 }),
+                };
+                let c = if key == "probe1" { Setting::Ch1Probe } else { Setting::Ch2Probe };
+                user.set(c, option);
+            }
+            "dec" => {
+                user.set_decode(fpgamap::decode_menu::DecodeOptions::unpack(v.num()?));
+            }
+            "why" => {
+                let word = v.next()?;
+                // without `Idle::Rate`: a reply with that word is refused
+                let reasons =
+                    [Idle::Off, Idle::LoopHold, Idle::NoSetup, Idle::Peak, Idle::InputOff];
+                let reason = reasons.into_iter().map(Some).chain([None]);
+                let mut found = reason.filter(|r| Idle::word(*r) == word);
+                self.idle = found.next().ok_or(BadWord { field: "", value: 0 })?;
+            }
+            "show" => user.set_show(v.num()?),
+            "meas" => user.set_measures(v.num()?),
+            "msrc" => user.set(Setting::MeasureSource, v.num()?),
+            "cnt" => user.set(Setting::Counter, u8::from(v.next()? == "1")),
+            "cur" => {
+                user.set(Setting::CursorType, v.num()?);
+                user.set(Setting::CursorActive, v.num()?);
+                let (rows, cols) = ([v.num()?, v.num()?], [v.num()?, v.num()?]);
+                self.cursors = ui::cursor::Cursors { rows, cols };
+            }
+            "trend" => user.set_trend(v.next()? == "1"),
+            "seg" => user.set_seg_choice(v.num()?),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+/// A `SETUP?` key of the acquisition setup; `false` = another key.
+fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord> {
+    match key {
+        "tb" => s.tb = v.num()?,
+        "sweep" => s.sweep = v.named(&[Sweep::Auto, Sweep::Normal, Sweep::Single])?,
+        "trig" => s.trig_source = v.num::<u8>()?.wrapping_sub(1),
+        "lv" => s.trig_level_px = v.num()?,
+        "ch1" | "ch2" => {
+            let c = &mut s.ch[usize::from(key == "ch2")];
+            c.on = v.next()? == "on";
+            let mut after = |mark: char| v.next().map(|w| w.strip_prefix(mark).unwrap_or(""));
+            let bad = BadWord { field: "", value: 0 };
+            let (Ok(range), Ok(pos)) = (after('r')?.parse(), after('p')?.parse()) else {
+                return Err(bad);
+            };
+            (c.range, c.pos) = (range, pos);
+        }
+        "depth" => s.depth = v.named(&Depth::ALL)?,
+        "hpos" => s.h_pos_ps = v.num()?,
+        "slope" => s.slope = v.named(&[Slope::Rising, Slope::Falling])?,
+        "xy" => s.xy = v.next()? == "1",
+        "mode" => s.mode = v.named(&[AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes])?,
+        "cpl1" | "cpl2" => {
+            s.ch[usize::from(key == "cpl2")].coupling =
+                v.named(&[Coupling::Dc, Coupling::Ac, Coupling::Gnd])?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The state of the reply operands of `--scope`: records and texts in any mix, the texts in the
+/// order `SETUP`, `SETUP2`, `SETUP3` (one operand may hold all, or one word).
+pub fn scope_state(operands: &[&str]) -> Result<ScopeState, String> {
+    let (mut texts, mut setup2, mut ui3) = (Vec::new(), None, None);
+    for op in operands {
+        if op.starts_with("%SETUP2 ") {
+            setup2 = Some((raw_record::table_of_record::<Setup2>(op)?, *op));
+        } else if op.starts_with("%SETUP3 ") {
+            let detail = Ui3::of(&raw_record::table_of_record(op)?);
+            ui3 = Some(detail.map_err(|k| format!("SETUP3? reply: bad {k} in {op:?}"))?);
+        } else {
+            texts.push(raw_record::text_of_operand(op)?);
+        }
+    }
+    let text = texts.join(" ");
+    let (text, text3) = text.split_at(text.find("SETUP3 ").unwrap_or(text.len()));
+    if !text3.is_empty() {
+        ui3 = Some(Ui3::of_text(text3)?);
+    }
+    let words: Vec<String> = text.split_whitespace().map(String::from).collect();
+    let (first, second) =
+        words.split_at(words.iter().position(|w| w == "SETUP2").unwrap_or(words.len()));
+    if first.first().is_none_or(|w| w != "SETUP") {
+        return Err(format!("not a SETUP? reply: {text:?}"));
+    }
+    let mut state = ScopeState::of_setup(&first[1..])
+        .map_err(|k| format!("SETUP? reply: bad {k} in {text:?}"))?;
+    let (setup2, shown) = match setup2 {
+        Some((r, op)) if second.is_empty() => (Ok(r), op),
+        _ => (rows_of_text(second.get(1..).unwrap_or_default(), "mres"), text),
+    };
+    setup2
+        .and_then(|r| state.set_setup2(&r))
+        .map_err(|k| format!("SETUP2? reply: bad {k} in {shown:?}"))?;
+    state.ui3 = ui3;
+    Ok(state)
+}

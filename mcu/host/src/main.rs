@@ -2,10 +2,12 @@
 //! `cargo build --release`, `cargo test`). The colour key (code 0) is drawn as a dark checker. Usage: the `OPTIONS` table.
 mod raw_record;
 mod read_bar;
+mod scope_reply;
 #[cfg(test)]
 mod setup_reply_tests;
 mod uic_dumps;
 use fpgamap::focus::Focus;
+use scope_reply::{ScopeState, scope_state};
 use std::{env, fs, io::BufReader, io::BufWriter, path::Path, process::exit};
 use ui::main_screen::TEXT_SLOTS;
 use ui::{Code, Frame, HEIGHT, Image, WIDTH, code_rgb, code_rgb565};
@@ -966,507 +968,6 @@ fn gen_render(prefix: &str, keys: &[String]) {
     println!("GEN on={} keyed={} {:?}", s.on, keyed, s.gen());
 }
 
-/// What `setup_of_reply` read: the shown setup, the run flag, the user settings, the decode job's idle reason and the cursor lines.
-struct ScopeState {
-    setup: fpgamap::start::Setup,
-    running: bool,
-    user: ui::menu::UserSettings,
-    idle: Option<fpgamap::decode_job::Idle>,
-    cursors: ui::cursor::Cursors,
-    /// (the `SETUP2?` reply, absent = the power-up defaults): the FFT view, the REF slots, Hold = Mask running.
-    fft: Option<fpgamap::fft::Fft>,
-    refs: ui::refs::RefShown,
-    mask: bool,
-    /// (the `mres` / `pk` / `ln1` `ln2` / `cf` fields of the `SETUP2?` reply, required: the fw always prints them): the Mask readout
-    /// (failed, tested), the FFT run's peak and each CH1+CH2 lane's peak, the counter (channel it measured, mHz).
-    mask_counts: Option<(u32, u32)>,
-    fft_peak: Option<((u16, i16), bool)>,
-    fft_lanes: [Option<(u16, i16)>; 2],
-    counter: (usize, Option<u64>),
-    /// (`ui <menu> <list> <seg> <overlay> <selfcal> <note>` of the `SETUP2?` reply, absent = all closed): what the fw draws and this render does not.
-    held: Vec<&'static str>,
-    /// (the `SETUP3?` reply, which a caller reads only while a `ui` flag is up, else absent): the detail of the held states, drawn through the ui crate.
-    ui3: Option<Ui3>,
-}
-
-/// (serial, firmware, image id, v3 (map_rev, build), turned-on ms) of the `SETUP3?` About panel.
-type AboutNote = (String, String, u16, Option<(u16, u16)>, u64);
-
-/// The `SETUP3?` reply (console reply/keys.rs setup3) as numbers and text; `serial` / `firmware` are owned here, drawn as `ui::about::About`.
-struct Ui3 {
-    path: [u8; 6],
-    on_ms: u64,
-    upgrade: ui::menu::UpgradeState,
-    seg: ui::menu::SegShown,
-    about: Option<AboutNote>,
-    image: Option<ui::fpga_image::ImageNote>,
-    /// (error tone, text).
-    note: Option<(bool, String)>,
-    /// The slot whose confirm prompt is up, the item-box note (act, text); None = none.
-    armed: Option<u8>,
-    item_note: Option<(ui::menu::Act, String)>,
-}
-
-/// The quoted text at the start of `s` (`"` and `\` escaped by a backslash, written by the fw's `quoted`) and the rest after the closing quote.
-fn take_quoted(s: &str) -> Option<(String, &str)> {
-    let mut chars = s.strip_prefix('"')?.char_indices();
-    let mut out = String::new();
-    while let Some((i, c)) = chars.next() {
-        match c {
-            '"' => return Some((out, &s[i + 2..])),
-            '\\' => out.push(chars.next()?.1),
-            c => out.push(c),
-        }
-    }
-    None
-}
-
-/// Parse `SETUP3 mp .. on .. up .. sg .. ab .. im .. nt ..` (`raw` = from the word SETUP3 on; the note text is the quoted text after ` nt <tone> `, spaces as written: `--scope` takes the reply as ONE argument, several arguments are joined by single spaces).
-fn setup3_of_reply(raw: &str) -> Result<Ui3, String> {
-    let bad = |k: &str| format!("SETUP3? reply: bad {k} in {raw:?}");
-    let (head, tail) = raw.split_once(" nt ").ok_or_else(|| bad("nt"))?;
-    let w: Vec<&str> = head.split_whitespace().collect();
-    let n = |k: usize| -> Result<u64, String> {
-        w.get(k)
-            .and_then(|v| v.parse().ok())
-            .ok_or_else(|| bad(w.get(k.wrapping_sub(1)).copied().unwrap_or("end")))
-    };
-    let mut i = 1;
-    let (mut path, mut on_ms, mut upgrade, mut seg, mut about, mut image) = (
-        [0u8; 6],
-        0,
-        0,
-        ui::menu::SegShown { count: 1, max: 1, held: false, finished: 0, k: 0, ts_clocks: 0 },
-        None,
-        None,
-    );
-    while i < w.len() {
-        let key = w[i];
-        match key {
-            "mp" => {
-                for (k, p) in path.iter_mut().enumerate() {
-                    *p = u8::try_from(n(i + 1 + k)?).map_err(|_| bad(key))?;
-                }
-                i += 7;
-            }
-            "on" => {
-                on_ms = n(i + 1)?;
-                i += 2;
-            }
-            "up" => {
-                upgrade = n(i + 1)?;
-                i += 2;
-            }
-            "sg" => {
-                seg = ui::menu::SegShown {
-                    count: n(i + 1)? as u8,
-                    max: n(i + 2)? as u8,
-                    held: n(i + 3)? == 1,
-                    finished: n(i + 4)? as u8,
-                    k: n(i + 5)? as u8,
-                    ts_clocks: n(i + 6)?,
-                };
-                i += 7;
-            }
-            "ab" | "im" if w.get(i + 1) == Some(&"-") => i += 2,
-            "ab" => {
-                let (v3, used) = if w.get(i + 4) == Some(&"-") {
-                    (None, 1)
-                } else {
-                    (Some((n(i + 4)? as u16, n(i + 5)? as u16)), 2)
-                };
-                about = Some((
-                    w.get(i + 1).ok_or_else(|| bad(key))?.to_string(),
-                    w.get(i + 2).ok_or_else(|| bad(key))?.to_string(),
-                    n(i + 3)? as u16,
-                    v3,
-                    n(i + 4 + used)?,
-                ));
-                i += 4 + used + 1;
-            }
-            "im" => {
-                // the image kind read ends the field: `-` = not read; a reply of an older fw ends after the expected map_rev
-                let (kind, used) = match w.get(i + 7) {
-                    None => (None, 7),
-                    Some(&"-") => (None, 8),
-                    Some(_) => (Some(n(i + 7)? as u16), 8),
-                };
-                image = Some(ui::fpga_image::ImageNote {
-                    missing: n(i + 1)? == 1,
-                    ready: n(i + 2)? as u16,
-                    id: n(i + 3)? as u16,
-                    map_rev: n(i + 4)? as u16,
-                    expect: (n(i + 5)? as u16, n(i + 6)? as u16),
-                    kind,
-                });
-                i += used;
-            }
-            _ => return Err(bad(key)),
-        }
-    }
-    let upgrade = [
-        ui::menu::UpgradeState::Idle,
-        ui::menu::UpgradeState::Armed,
-        ui::menu::UpgradeState::Error,
-    ]
-    .get(upgrade as usize)
-    .copied()
-    .ok_or_else(|| bad("up"))?;
-    // `nt -|<tone> "<text>"`, then `ar -|<slot>` and `bx -|<act> "<text>"`, both required
-    let tail = tail.trim();
-    let (note, rest) = match tail.strip_prefix('-') {
-        Some(rest) => (None, rest),
-        None => {
-            let (tone, q) = tail.split_once(' ').ok_or_else(|| bad("nt"))?;
-            let (text, rest) = take_quoted(q).ok_or_else(|| bad("nt"))?;
-            (Some((tone == "1", text)), rest)
-        }
-    };
-    let mut armed = None;
-    let mut item_note = None;
-    let mut rest = rest.trim();
-    let mut seen = (false, false);
-    while !rest.is_empty() {
-        let (key, after) = rest.split_once(' ').ok_or_else(|| bad("ar/bx"))?;
-        let (val, after) = after.split_once(' ').unwrap_or((after, ""));
-        match (key, val) {
-            ("ar", "-") | ("bx", "-") => {
-                seen = (seen.0 || key == "ar", seen.1 || key == "bx");
-                rest = after.trim();
-            }
-            ("ar", n) => {
-                armed = Some(n.parse::<u8>().map_err(|_| bad("ar"))?);
-                seen.0 = true;
-                rest = after.trim();
-            }
-            ("bx", n) => {
-                let act = n
-                    .parse::<u8>()
-                    .ok()
-                    .and_then(ui::menu::Act::from_code)
-                    .ok_or_else(|| bad("bx"))?;
-                let (text, r) = take_quoted(after.trim()).ok_or_else(|| bad("bx"))?;
-                item_note = Some((act, text));
-                seen.1 = true;
-                rest = r.trim();
-            }
-            _ => return Err(bad(key)),
-        }
-    }
-    if seen != (true, true) {
-        return Err(bad(if seen.0 { "bx" } else { "ar" }));
-    }
-    Ok(Ui3 { path, on_ms, upgrade, seg, about, image, note, armed, item_note })
-}
-
-/// `SETUP?` reply text (`reply::setup`: `SETUP tb <n> running <bool> sweep <Auto|Normal|Single> trig <1|2> lv <px> ch1 <on|off> r<range> p<pos> ch2 ..`,
-/// then the setup's `depth <Depth> hpos <ps> slope <Rising|Falling> xy <0|1> mode <Sample|Peak|HiRes>`, the `SetupMore` fields `tac <0|1> math <n>`, the
-/// setup's `cpl1 <Dc|Ac|Gnd> cpl2 ..` and `SetupMore` `probe1 <1|10> probe2 ..`, then the overlay fields `dec <u16> why <-|off|hold|nosetup|peak|inputoff> show <0..3> meas <mask> msrc <n> cnt <0|1>
-/// cur <type> <active> <rowA> <rowB> <colA> <colB> trend <0|1> seg <n>`) into the setup and the user settings the screen shows: the fw draws `shown` = the user setup (`SetupQuery` prints
-/// it) with the user settings' Trigger Coupling / Probe / Math; a field the reply lacks stays at the default, except the `SETUP2?` keyword fields `mres` `pk` `ln1` `ln2` `cf` (an error).
-/// Returns the `ScopeState`.
-fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
-    use fpgamap::{
-        acq::{Depth, Slope, Sweep},
-        fe::Coupling,
-        start::{AcqMode, Setup},
-    };
-    use ui::menu::{Setting, UserSettings};
-    // the `SETUP3?` reply may follow the `SETUP2?` one
-    let (text, ui3) = match text.find("SETUP3 ") {
-        Some(p) => (&text[..p], Some(setup3_of_reply(&text[p..])?)),
-        None => (text, None),
-    };
-    let mut w: Vec<&str> = text.split_whitespace().collect();
-    // the `SETUP2?` reply may follow (`SETUP2 fft .. mask <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu> <list> <seg> <overlay> <selfcal> <note>`, console reply/keys.rs setup2)
-    let tail = w.iter().position(|k| *k == "SETUP2").map(|p| w.split_off(p)).unwrap_or_default();
-    if w.first() != Some(&"SETUP") {
-        return Err(format!("not a SETUP? reply: {text:?}"));
-    }
-    let mut s = Setup::default();
-    let mut user = UserSettings::new();
-    let mut running = None;
-    let mut idle = None;
-    let mut cursors = ui::cursor::Cursors::default();
-    let mut i = 1;
-    let bad = |k: &str| format!("SETUP? reply: bad {k} in {text:?}");
-    let coupling = |v: &str| {
-        [Coupling::Dc, Coupling::Ac, Coupling::Gnd].into_iter().find(|c| format!("{c:?}") == v)
-    };
-    while i < w.len() {
-        let (key, val) = (w[i], *w.get(i + 1).ok_or_else(|| bad(w[i]))?);
-        i += 2;
-        match key {
-            "tb" => s.tb = val.parse().map_err(|_| bad(key))?,
-            "running" => running = Some(val == "true"),
-            "sweep" => {
-                s.sweep = match val {
-                    "Auto" => Sweep::Auto,
-                    "Normal" => Sweep::Normal,
-                    "Single" => Sweep::Single,
-                    _ => return Err(bad(key)),
-                }
-            }
-            "trig" => s.trig_source = val.parse::<u8>().map_err(|_| bad(key))?.wrapping_sub(1),
-            "lv" => s.trig_level_px = val.parse().map_err(|_| bad(key))?,
-            "ch1" | "ch2" => {
-                let c = &mut s.ch[usize::from(key == "ch2")];
-                c.on = val == "on";
-                let (r, p) = (
-                    w.get(i).and_then(|r| r.strip_prefix('r')),
-                    w.get(i + 1).and_then(|p| p.strip_prefix('p')),
-                );
-                c.range = r.and_then(|r| r.parse().ok()).ok_or_else(|| bad(key))?;
-                c.pos = p.and_then(|p| p.parse().ok()).ok_or_else(|| bad(key))?;
-                i += 2;
-            }
-            "depth" => {
-                s.depth = Depth::ALL
-                    .into_iter()
-                    .find(|d| format!("{d:?}") == val)
-                    .ok_or_else(|| bad(key))?;
-            }
-            "hpos" => s.h_pos_ps = val.parse().map_err(|_| bad(key))?,
-            "slope" => {
-                s.slope = match val {
-                    "Rising" => Slope::Rising,
-                    "Falling" => Slope::Falling,
-                    _ => return Err(bad(key)),
-                }
-            }
-            "xy" => s.xy = val == "1",
-            "mode" => {
-                s.mode = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes]
-                    .into_iter()
-                    .find(|m| format!("{m:?}") == val)
-                    .ok_or_else(|| bad(key))?;
-            }
-            "tac" => user.set(Setting::TriggerCoupling, u8::from(val == "1")),
-            "math" => user.set_math(val.parse().map_err(|_| bad(key))?),
-            "cpl1" | "cpl2" => {
-                s.ch[usize::from(key == "cpl2")].coupling =
-                    coupling(val).ok_or_else(|| bad(key))?;
-            }
-            "probe1" | "probe2" => {
-                let p = match val {
-                    "1" => 0,
-                    "10" => 1,
-                    _ => return Err(bad(key)),
-                };
-                user.set(if key == "probe1" { Setting::Ch1Probe } else { Setting::Ch2Probe }, p);
-            }
-            "dec" => {
-                let word = val.parse().map_err(|_| bad(key))?;
-                user.set_decode(fpgamap::decode_menu::DecodeOptions::unpack(word));
-            }
-            "why" => {
-                use fpgamap::decode_job::Idle;
-                idle = match val {
-                    "-" => None,
-                    "off" => Some(Idle::Off),
-                    "hold" => Some(Idle::LoopHold),
-                    "nosetup" => Some(Idle::NoSetup),
-                    "peak" => Some(Idle::Peak),
-                    "inputoff" => Some(Idle::InputOff),
-                    _ => return Err(bad(key)),
-                }
-            }
-            "show" => user.set_show(val.parse().map_err(|_| bad(key))?),
-            "meas" => user.set_measures(val.parse().map_err(|_| bad(key))?),
-            "msrc" => user.set(Setting::MeasureSource, val.parse().map_err(|_| bad(key))?),
-            "cnt" => user.set(Setting::Counter, u8::from(val == "1")),
-            "cur" => {
-                // `cur <type> <active> <rowA> <rowB> <colA> <colB>`
-                let n: Vec<Option<i32>> =
-                    (0..5).map(|k| w.get(i + k).and_then(|v| v.parse().ok())).collect();
-                let n: Option<Vec<i32>> = n.into_iter().collect();
-                let n = n.ok_or_else(|| bad(key))?;
-                user.set(Setting::CursorType, val.parse().map_err(|_| bad(key))?);
-                user.set(Setting::CursorActive, n[0] as u8);
-                cursors = ui::cursor::Cursors { rows: [n[1], n[2]], cols: [n[3], n[4]] };
-                i += 5;
-            }
-            "trend" => user.set_trend(val == "1"),
-            "seg" => user.set_seg_choice(val.parse().map_err(|_| bad(key))?),
-            _ => return Err(bad(key)),
-        }
-    }
-    if s.trig_source > 1 {
-        return Err(bad("trig"));
-    }
-    let (mut fft, mut refs, mut mask) = (None, ui::refs::RefShown::new(), false);
-    let (mut mask_counts, mut fft_peak, mut counter) = (None, None, None);
-    let mut lanes = [None; 2];
-    let mut lane_seen = [false; 2];
-    let mut held: Vec<&'static str> = Vec::new();
-    let bad2 = |k: &str| format!("SETUP2? reply: bad {k} in {text:?}");
-    let num = |k: usize| -> Result<u32, String> {
-        tail.get(k)
-            .and_then(|v| v.parse().ok())
-            .ok_or_else(|| bad2(tail.get(k - 1).copied().unwrap_or("end")))
-    };
-    let mut i = 1;
-    while i < tail.len() {
-        let key = tail[i];
-        match key {
-            "fft" if tail.get(i + 1) == Some(&"off") => i += 2,
-            "fft" if tail.get(i + 1) == Some(&"on") => {
-                use fpgamap::fft::{Fft, Source, Window};
-                fft = Some(Fft {
-                    on: true,
-                    source: Source::Ch1.with_option(num(i + 2)? as u8),
-                    window: [Window::Rect, Window::Hann, Window::FlatTop]
-                        .get(num(i + 3)? as usize)
-                        .copied()
-                        .ok_or_else(|| bad2(key))?,
-                    size: fpgamap::fft::Size::from_code(num(i + 4)? as u8)
-                        .ok_or_else(|| bad2(key))?,
-                    zoom: num(i + 5)? as u8,
-                    start_bin: num(i + 6)? as u16,
-                    ..Default::default()
-                });
-                i += 7;
-            }
-            "r1" | "r2" | "r3" | "r4" | "miss" if tail.get(i + 1) == Some(&"-") => i += 2,
-            "r1" | "r2" | "r3" | "r4" => {
-                let info = fpgamap::refwave::Info {
-                    source: num(i + 1)? as u8,
-                    range: num(i + 2)? as u8,
-                    tb: num(i + 3)? as u8,
-                    probe: num(i + 4)? as u8,
-                };
-                let slot = (key.as_bytes()[1] - b'1') as usize; // the fw's shown state (no REF words drawn here)
-                (refs.mask, refs.info[slot]) = (refs.mask | 1 << slot, Some(info));
-                i += 5;
-            }
-            "miss" => {
-                let why = console::reply::fields::MISSING
-                    .into_iter()
-                    .find(|m| {
-                        Some(format!("{m:?}").as_str())
-                            == tail.get(i + 2).map(|v| v.trim_matches('"'))
-                    })
-                    .ok_or_else(|| bad2(key))?;
-                refs.missing = Some(((num(i + 1)? as usize % fpgamap::refwave::SLOTS) as u8, why));
-                i += 3;
-            }
-            "mask" => {
-                mask = num(i + 1)? == 1;
-                i += 2;
-            }
-            "inv" => {
-                for (c, ch) in s.ch.iter_mut().enumerate() {
-                    user.set_invert(c, num(i + 1 + c)? == 1);
-                    ch.invert = num(i + 1 + c)? == 1;
-                }
-                i += 3;
-            }
-            "ui" => {
-                let flag = |k: usize,
-                            name: &'static str,
-                            held: &mut Vec<&'static str>|
-                 -> Result<(), String> {
-                    match num(i + 1 + k)? {
-                        0 => {}
-                        1 => held.push(name),
-                        _ => return Err(bad2(key)),
-                    }
-                    Ok(())
-                };
-                flag(0, "menu", &mut held)?;
-                flag(1, "list", &mut held)?;
-                flag(2, "seg", &mut held)?;
-                match num(i + 4)? {
-                    0 => {}
-                    1 => held.push("about"),
-                    2 => held.push("image"),
-                    _ => return Err(bad2(key)),
-                }
-                flag(4, "selfcal", &mut held)?;
-                flag(5, "note", &mut held)?;
-                i += 7;
-            }
-            "mres" if tail.get(i + 1) == Some(&"-") => {
-                mask_counts = Some(None);
-                i += 2;
-            }
-            "mres" => {
-                mask_counts = Some(Some((num(i + 1)?, num(i + 2)?)));
-                i += 3;
-            }
-            "pk" if tail.get(i + 1) == Some(&"-") => {
-                fft_peak = Some(None);
-                i += 2;
-            }
-            "pk" => {
-                fft_peak = Some(Some((
-                    (
-                        num(i + 1)? as u16,
-                        tail.get(i + 2).and_then(|v| v.parse().ok()).ok_or_else(|| bad2(key))?,
-                    ),
-                    num(i + 3)? == 1,
-                )));
-                i += 4;
-            }
-            "ln1" | "ln2" => {
-                let lane = (key.as_bytes()[2] - b'1') as usize;
-                if tail.get(i + 1) == Some(&"-") {
-                    lanes[lane] = None;
-                    i += 2;
-                } else {
-                    lanes[lane] = Some((
-                        num(i + 1)? as u16,
-                        tail.get(i + 2).and_then(|v| v.parse().ok()).ok_or_else(|| bad2(key))?,
-                    ));
-                    i += 3;
-                }
-                lane_seen[lane] = true;
-            }
-            "cf" => {
-                let hz = if tail.get(i + 2) == Some(&"-") {
-                    None
-                } else {
-                    Some(tail.get(i + 2).and_then(|v| v.parse().ok()).ok_or_else(|| bad2(key))?)
-                };
-                counter = Some((num(i + 1)? as usize, hz));
-                i += 3;
-            }
-            "hold" => {
-                user.set_hold(num(i + 1)? as u8);
-                i += 2;
-            }
-            "rfr" => {
-                user.set(Setting::Refresh, num(i + 1)? as u8);
-                i += 2;
-            }
-            _ => return Err(bad2(key)),
-        }
-    }
-    // the keyword fields of the `SETUP2?` reply are required (a reply without them is no unit's: the fw prints them all)
-    let mask_counts = mask_counts.ok_or_else(|| bad2("mres"))?;
-    let fft_peak = fft_peak.ok_or_else(|| bad2("pk"))?;
-    if lane_seen != [true; 2] {
-        return Err(bad2(if lane_seen[0] { "ln2" } else { "ln1" }));
-    }
-    let counter = counter.ok_or_else(|| bad2("cf"))?;
-    Ok(ScopeState {
-        setup: s,
-        running: running.ok_or_else(|| bad("running"))?,
-        user,
-        idle,
-        cursors,
-        fft,
-        refs,
-        mask,
-        mask_counts,
-        fft_peak,
-        fft_lanes: lanes,
-        counter,
-        held,
-        ui3,
-    })
-}
-
 /// `SET <name> <n>` operand of `--scope`: a menu setting the `SETUP?` reply does not carry (the trigger Mode and the Time option of the Trigger menu: the unit answers the
 /// Mode to `:TRIGger:TYPE?`, the Time option only by the cell text). Only the names a unit script reads back another way are accepted.
 fn set_of_operand(op: &str) -> Result<(ui::menu::Setting, u8), String> {
@@ -1488,7 +989,7 @@ fn set_of_operand(op: &str) -> Result<(ui::menu::Setting, u8), String> {
     Ok((setting, v))
 }
 
-/// `--scope` operands: the reply operands (text or `%` records, `raw_record`) are joined into the text `setup_of_reply` parses, `FOCUS` and `SET` operands apart.
+/// `--scope` operands: the reply operands (text or `%` records) go to `scope_state`, `FOCUS` and `SET` operands apart.
 fn scope_run(a: &[String]) -> i32 {
     let (sets, rest): (Vec<&String>, Vec<&String>) =
         a[1..].iter().partition(|r| r.starts_with("SET "));
@@ -1509,25 +1010,22 @@ fn scope_run(a: &[String]) -> i32 {
         Some(Ok(f)) => Some(f),
         None => None,
     };
-    let setup = match setup
-        .iter()
-        .map(|r| raw_record::text_of_operand(r))
-        .collect::<Result<Vec<_>, String>>()
-    {
-        Ok(v) => v.join(" "),
+    let replies: Vec<&str> = setup.iter().map(|r| r.as_str()).collect();
+    let state = match scope_state(&replies) {
+        Ok(v) => v,
         Err(e) => {
             println!("SCOPE error {e}");
             return 1;
         }
     };
-    scope_render(&a[0], &setup, focus, &sets)
+    scope_render(&a[0], state, focus, &sets)
 }
 
 /// `--scope`: the scope page of the `SETUP?` state through `ui::screen::draw` (the fw's draw_screen call; `ui::fixture::Fixture` holds the
 /// fw's power-up values for the rest). Mask file as documented at the option; prints `SCOPE keyed=<n> masked=<n> running=<bool> held=<-|menu,list,seg,about,image,selfcal,note,confirm>` (held: the fw state this closed render does not draw).
 fn scope_render(
     prefix: &str,
-    reply: &str,
+    state: ScopeState,
     focus: Option<fpgamap::focus::Focus>,
     sets: &[(ui::menu::Setting, u8)],
 ) -> i32 {
@@ -1547,13 +1045,7 @@ fn scope_render(
         counter,
         mut held,
         ui3,
-    } = match setup_of_reply(reply) {
-        Ok(v) => v,
-        Err(e) => {
-            println!("SCOPE error {e}");
-            return 1;
-        }
-    };
+    } = state;
     // A `ui` flag of the `SETUP2?` reply that is up has its detail in the `SETUP3?` reply (the fw prints it only then, every caller reads it
     // only then): a reply with a flag up and no SETUP3 is no readout of the unit
     if !held.is_empty() && ui3.is_none() {
@@ -1813,6 +1305,17 @@ fn shot_render(dump: &Path, png_path: &Path) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::setup_reply_tests::{setup_of_reply, setup3_of_reply};
+
+    /// The picture of the text `reply`; 1 = refused.
+    fn scope_render(
+        prefix: &str,
+        reply: &str,
+        focus: Option<Focus>,
+        sets: &[(ui::menu::Setting, u8)],
+    ) -> i32 {
+        scope_state(&[reply]).map_or(1, |s| super::scope_render(prefix, s, focus, sets))
+    }
 
     /// The fw's `GEN MOD?` reply (console reply::device::gen_mod) read back reproduces the settings it printed in every
     /// mode (the drawn ones: mode + the active mode's values, burst manual / period), and the page drawn with it differs from the

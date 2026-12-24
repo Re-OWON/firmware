@@ -241,3 +241,24 @@ fn choice_register_writes_match_the_pre_move_fw() {
         }
     }
 }
+
+#[test]
+fn choice_reports_the_scan_trace_only_after_a_scan_ran() {
+    let mut c = Choice::new();
+    assert_eq!((c.state(), c.trace(), c.trim(), c.log_count()), (None, None, (0, 0, 0, false), 0));
+    // lanes that never flip: the check's budget and settle results come back field by field
+    establish(&mut c, &mut eye(0, u32::MAX), Stored::Match(12));
+    let unproven = c.trace().unwrap();
+    assert_eq!((unproven.0, unproven.2, c.check_result()), (1, false, Some("unproven")));
+    assert!(unproven.1 <= phase::SETTLE_RECORDS);
+    // a new configuration drops the choice, not the report of the last scan
+    c.forget();
+    assert_eq!((c.state(), c.trace()), (None, Some(unproven)));
+}
+
+#[test]
+fn choice_wraps_a_stored_phase_beyond_the_period() {
+    let mut c = Choice::new();
+    let (p, _, _) = establish(&mut c, &mut eye(0, 0), Stored::Match(phase::PERIOD + 12));
+    assert_eq!((p, c.state()), (12, Some((12, phase::How::Stored))));
+}

@@ -1755,7 +1755,6 @@ fn dirty_fft_peak_table_change_marks_every_band() {
         cols[line] = 3000;
         let mut t = Trace::new();
         t.update(&cols, fpgamap::fft::Mode::Normal, 0);
-        t.set_offset(0);
         Some((0, fft_peaks::build(&t, &cfg, rate)))
     };
     let at = |fft_table| {

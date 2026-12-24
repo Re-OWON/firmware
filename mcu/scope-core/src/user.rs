@@ -546,6 +546,13 @@ impl UserSettings {
         (0..2).for_each(|c| self.set_invert(c, s.ch[c].invert));
     }
 
+    /// Segments and both channels' Invert Off: the choices no record holds (a loaded or
+    /// recalled state starts without them).
+    pub fn clear_unstored_choices(&mut self) {
+        self.set_seg_choice(0);
+        (0..2).for_each(|c| self.set_invert(c, false));
+    }
+
     /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from another build never
     /// leaves an index past the options; ui::menu::value_max). The decode options stay (`load_decode`, `set_decode`): a
     /// remote message stages them apart from the values.
