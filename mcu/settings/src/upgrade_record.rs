@@ -1,10 +1,10 @@
-//! The upgrade record on the 2 KB status page 0x0807D000: the arm / disarm state of the on-next-boot update.
-//!
-//! Words 0 to 3 are never written again (the page keeps its stock CRC and gate words; word 2 is the flag of a page
-//! written before the log). Words 4 to 511 are a log of pairs {arm, disarm}: arm programs the arm word of the next
-//! free pair, disarm the disarm word of the last pair, each once, so a change needs no erase. Only a full log is
-//! erased and rewritten (words 0 to 3 kept). Pure part: the flash writers are fw/src/status_page.rs and the
-//! bootloader's update.rs. RAM: the page copy of a rewrite lives in the first PAGE_BYTES of the USB mass-storage
+//! The upgrade record on the 2 KB status page of the internal flash: the arm / disarm state of the
+//! on-next-boot update. Words 0 to 3 are never written again (the page keeps its CRC and gate
+//! words; word 2 is the flag of a page written before the log). Words 4 to 511 are a log of pairs
+//! {arm, disarm}: arm programs the arm word of the next free pair, disarm the disarm word of the
+//! last pair, each once, so a change needs no erase. Only a full log is erased and rewritten (words
+//! 0 to 3 kept). Pure part: the flash writers are fw/src/status_page.rs and the bootloader's
+//! update.rs. RAM: the page copy of a rewrite lives in the first PAGE_BYTES of the USB mass-storage
 //! block lent by `Disk::lend_keep` (no own static).
 
 pub const PAGE_BYTES: usize = 2048;

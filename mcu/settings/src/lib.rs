@@ -1,28 +1,34 @@
-//! Saved settings of the HDS307S app: SYSTEM/NSETUP.BIN on the SPI0 user drive `1:` (through crate `fat`); `no_std`.
-//! Never TABLE.BIN: that is the stock firmware's calibration working copy. Main items: `Store` (open / load / save /
-//! slot recall), `Saved` / `State` (what is stored), `encode` / `decode`, the self-cal, generator zero trim and capture
-//! phase blocks, the generator state block, and `upgrade_record` (the bootloader's status page). The fw glue is fw/src/settings_io.rs.
-//! Host tests (cwd `mcu/`): `cargo test -p settings --target x86_64-unknown-linux-gnu` (need dosfstools + mtools).
-//!
-//! File = 2 clusters (copy A = cluster 0, copy B = cluster 1). Each copy is one whole record:
-//!   0..4 magic "NSET", 4..6 format version (LE), 6..8 menu value count M, 8..12 seq (LE), 12 slot bitmap (bit i = S(i+1)
-//!   saved), 13.. current state, then S1..S8 (an empty slot = zero bytes), then CRC-32 (IEEE, LE) of bytes 0..that point.
-//!   State = Setup (SETUP_LEN bytes, see `encode_setup`) + the M menu option indices.
-//! Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every field in range) with the newest seq
-//! (wrapping compare) wins; none valid = defaults. A record of another VERSION or with more menu values than this build
-//! knows is rejected (= defaults). A record with fewer menu values (a build before settings were appended) loads: the
-//! current state and every saved slot are read at the stored count, the menu values past it take the caller's defaults,
-//! and the next save writes the whole record at M (the slots re-laid out, their appended values at the defaults). Save:
-//! writes the copy that does NOT hold the newest record, seq + 1, so a power cut during the
-//! write leaves the other copy intact (the cut copy fails its CRC). A record equal to the last loaded/saved one is not
-//! written again (flash wear).
-//! The file is created only by `Store::open(.., create = true)`, which the firmware calls only at boot before USB
-//! starts (the host owns the drive's metadata while it is mounted); afterwards only in-place cluster rewrites, which
-//! fat re-checks against a host change (Error::Changed -> remount + lookup + re-read both headers once, never a create).
-//! The saved reference waveforms R1-R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
-//! Kept here on purpose: `upgrade_record` stays in settings although only fw/src/status_page.rs uses it;
-//! moving it to fw would drop its host tests, and a new crate is not worth its 60 code lines.
+//! Saved settings of the HDS307S app: SYSTEM/NSETUP.BIN on the SPI0 user drive `1:` (through crate
+//! `fat`); `no_std`. Never TABLE.BIN: that is the original firmware's calibration working copy.
+//! Main items: `Store` (open / load / save / slot recall), `Saved` / `State` (what is stored),
+//! `encode` / `decode`, the self-cal, generator zero trim and capture phase blocks, the generator
+//! state block, and `upgrade_record` (the bootloader's status page). The fw glue is
+//! fw/src/settings_io.rs. Host tests (cwd `mcu/`): `cargo test -p settings --target
+//! x86_64-unknown-linux-gnu` (need dosfstools + mtools). File format and load / save rules: below
+//! the attributes.
 #![cfg_attr(not(test), no_std)]
+
+// File = 2 clusters (copy A = cluster 0, copy B = cluster 1). Each copy is one whole record:
+//   0..4 magic "NSET", 4..6 format version (LE), 6..8 menu value count M, 8..12 seq (LE), 12 slot
+//   bitmap (bit i = S(i+1) saved), 13.. current state, then S1..S8 (an empty slot = zero bytes),
+//   then CRC-32 (IEEE, LE) of bytes 0..that point.
+//   State = Setup (SETUP_LEN bytes, see `encode_setup`) + the M menu option indices.
+// Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, every field in range) with
+// the newest seq (wrapping compare) wins; none valid = defaults. A record of another VERSION or
+// with more menu values than this build knows is rejected (= defaults). A record with fewer menu
+// values (a build before settings were appended) loads: the current state and every saved slot are
+// read at the stored count, the menu values past it take the caller's defaults, and the next save
+// writes the whole record at M (the slots re-laid out, their appended values at the defaults).
+// Save: writes the copy that does NOT hold the newest record, seq + 1, so a power cut during the
+// write leaves the other copy intact (the cut copy fails its CRC). A record equal to the last
+// loaded/saved one is not written again (flash wear).
+// The file is created only by `Store::open(.., create = true)`, which the firmware calls only at
+// boot before USB starts (the host owns the drive's metadata while it is mounted); afterwards only
+// in-place cluster rewrites, which fat re-checks against a host change (Error::Changed -> remount +
+// lookup + re-read both headers once, never a create).
+// The saved reference waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
+// Kept here on purpose: `upgrade_record` stays in settings although only fw/src/status_page.rs uses
+// it; moving it to fw would drop its host tests, and a new crate is not worth its 60 code lines.
 
 pub mod nref;
 pub mod update_file;
