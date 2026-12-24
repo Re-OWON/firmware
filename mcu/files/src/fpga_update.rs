@@ -16,7 +16,7 @@
 use crate::SECTOR;
 use fat::{Disk, Entry, Sector, Volume};
 use fpgamap::crc::crc32;
-use fpgamap::image::{is_own_image, BLOCK, EXPECTED, HEADER_BYTES, PAGE, SLOT_A_END, SLOT_B};
+use fpgamap::image::{header_erased, is_own_image, BLOCK, EXPECTED, HEADER_BYTES, PAGE, SLOT_A_END, SLOT_B};
 use settings::update_file::Header;
 
 /// Write attempts per slot.
@@ -61,12 +61,21 @@ pub enum Update {
     WrongImage,
     /// Length, CRC-32 or image header are wrong, or the file cannot be read: nothing erased.
     Damaged,
-    /// Slot A is untouched; the next start tries again.
+    /// This start left slot A untouched; the next one tries again.
     BatteryLow,
-    /// Slot A is untouched.
+    /// This start left slot A untouched.
     Failed,
-    /// Slot A holds no image: only the running FPGA is left, the scope must stay on.
+    /// Slot A holds no image, after this start or an earlier one, with or without a usable file: only
+    /// the running FPGA is left, the scope must stay on.
     SlotAOpen,
+}
+
+/// Slot A is without an image: its header is erased. A write that did not end leaves it so (`Part::write`); every whole
+/// image has one, the factory's too. Not seen here: a wrong body under a header, a header cut off while it was written.
+pub(crate) fn slot_a_open(flash: &mut impl ConfigFlash) -> bool {
+    let mut head = [0; HEADER_BYTES];
+    flash.read(0, &mut head);
+    header_erased(&head)
 }
 
 /// The FPGA part of the file `entry`; `sector` is the transfer buffer.

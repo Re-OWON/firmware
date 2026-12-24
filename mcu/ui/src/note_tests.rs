@@ -88,7 +88,7 @@ fn tone_ink(tone: Tone) -> Code {
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 42] = [
+    let table: [(&str, Put, Tone, Option<u32>); 43] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -115,6 +115,7 @@ fn tone_table_every_put_site() {
         ("FPGA clock fault: restarted", |n| n.fpga_restarted(0, false), Tone::Error, UNTIL_KEY),
         ("FPGA clock fault: restarted, generator off", |n| n.fpga_restarted(0, true), Tone::Error, UNTIL_KEY),
         ("FPGA clock fault: switch off and on", |n| n.fpga_clock_fault(0), Tone::Error, UNTIL_KEY),
+        ("No FPGA image: charge, DO NOT SWITCH OFF", |n| n.fpga_update(0, FpgaUpdate::Broken), Tone::Error, UNTIL_KEY),
         ("Settings lost - factory settings loaded", |n| n.settings_fallback(0, SettingsFallback::Damaged), Tone::Error, UNTIL_KEY),
         ("Settings format changed - factory settings", |n| n.settings_fallback(0, SettingsFallback::OtherVersion), Tone::Hint, UNTIL_KEY),
         ("No drive - settings are not kept", |n| n.settings_fallback(0, SettingsFallback::NoDrive), Tone::Error, UNTIL_KEY),

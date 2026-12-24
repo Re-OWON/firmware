@@ -78,7 +78,12 @@ pub(super) fn console_flash(
         FlashCmd::Spi1Crc(_, len) if len > 0x40_0000 => console::reply_lit(console::lit!(b"ERR len > 400000")),
         FlashCmd::Spi1Crc(address, len) => {
             let crc = hw.spi1.read_crc32(&hw.gpiob, address, len, &mut kick);
-            power.slot_a_window.crc(address, len); // recovery the covering CRC closes the slot-A window
+            // recovery the covering CRC closes the slot-A window when the slot has its header
+            power.slot_a_window.crc(address, len, || {
+                let mut head = [0; fpgamap::image::HEADER_BYTES];
+                hw.spi1.read(&hw.gpiob, 0, &mut head);
+                fpgamap::image::header_erased(&head)
+            });
             console::reply::flash::s1crc(crc)
         }
         FlashCmd::Spi1Erase(address) => {
