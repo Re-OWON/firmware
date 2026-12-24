@@ -2,12 +2,12 @@
 //! ring; drives the six switch lines PB5 to PB8 / PD3 / PD6 and the FPGA register DMM_AUX ([0] DMM
 //! power, [1] pattern line). Runs `dmm::Plan`s step by step without blocking (the main loop calls
 //! `poll` every pass).
-//! Ownership: USART1 by value; DMA0 channel 5 registers only (dma.rs owns channel 0, the clock
-//! enable is its `new`); GPIOB pins 5-8 and GPIOD pins 3/6 only, through the lent `ports::PortB` /
+//! Ownership: USART1 and the receive channel of DMA0 (`dma::ReceiveChannel`) by value; GPIOB pins 5-8 and GPIOD pins 3/6 only, through the lent `ports::PortB` /
 //! `ports::PortD` (single-nibble read-modify-writes, levels by BOP/BC); PA2/PA3 through
 //! `gpio::PortA`. Pins stay untouched until the first `open` (scope-only runs keep the boot state).
 
 use crate::clock::APB1_HZ;
+use crate::dma::ReceiveChannel;
 use crate::gpio::{PinMode, PortA};
 use crate::ports::{PortB, PortD, Rcu};
 use dmm::{Event, Plan, Reader, Step};
@@ -19,9 +19,6 @@ const PIN_RX: u8 = 3;
 const BAUD_REG: u32 = (APB1_HZ + dmm::BAUD / 2) / dmm::BAUD;
 /// Receive ring (9600 baud = ~1 byte/ms: 256 bytes = 256 ms between polls before an overrun of the ring).
 const RING: usize = 256;
-/// DMA0 ch5 (DMM RX) CHxCTL PRIO = 0b10 (high), above ch0 (FPGA deep reads, PRIO 0 = low), so a deep read
-/// with the DMM on cannot starve the receive ring (TODO).
-const RX_PRIO: u8 = 0b10;
 // ISR-shared receive ring: the DMA writes it, the main loop reads it (`poll`).
 static mut RX_RING: [u8; RING] = [0; RING];
 /// No frame this long after the entry plan's TX_MODE = entry failed (own design). Unit dmmnocc: DCV
@@ -71,6 +68,7 @@ impl DmmDiag {
 
 pub struct DmmLink {
     usart: pac::USART1,
+    receive: ReceiveChannel,
     open: bool,
     plan: Plan,
     step: usize,
@@ -94,16 +92,12 @@ pub struct DmmLink {
     consumed_ms: u32,
 }
 
-fn dma() -> &'static pac::dma0::RegisterBlock {
-    // SAFETY: channel 5 registers only (module doc); the DMA0 clock is on since dma::Dma::new.
-    unsafe { &*pac::DMA0::ptr() }
-}
-
 impl DmmLink {
-    /// Takes USART1; no hardware access until `open`.
-    pub fn new(usart: pac::USART1) -> Self {
+    /// No hardware access until `open`.
+    pub fn new(usart: pac::USART1, receive: ReceiveChannel) -> Self {
         DmmLink {
             usart,
+            receive,
             open: false,
             plan: Plan::new(),
             step: 0,
@@ -136,7 +130,7 @@ impl DmmLink {
 
     /// DMA0 ch5 (DMM RX) PRIO field as set in hardware, for the console `DMM` status line.
     pub fn rx_prio(&self) -> u8 {
-        dma().ch5ctl.read().prio().bits()
+        self.receive.priority()
     }
 
     /// A plan is still running.
@@ -174,20 +168,10 @@ impl DmmLink {
         // baud rate (it fits the register).
         u.baud.write(|w| unsafe { w.bits(BAUD_REG) });
         u.ctl2.write(|w| w.denr().set_bit());
-        // Receive ring: circular, memory increment, 8 bit both sides, peripheral = USART1 DATA.
-        let d = dma();
-        d.ch5ctl.reset();
-        // SAFETY: `u.data` is the USART1 data register: its address is the peripheral address of
-        // the receive channel.
-        d.ch5paddr.write(|w| unsafe { w.bits(&raw const u.data as u32) });
-        // SAFETY: the ring is written only by this DMA channel and read only here.
-        d.ch5maddr.write(|w| unsafe { w.bits(core::ptr::addr_of!(RX_RING) as u32) });
-        // SAFETY: RING (256) fits the 16-bit CNT field.
-        d.ch5cnt.write(|w| unsafe { w.bits(RING as u32) });
-        // SAFETY: RX_PRIO = 0b10 is a constant of this file and fits the 2-bit PRIO field; the
-        // channel is enabled only on the next line.
-        d.ch5ctl.write(|w| unsafe { w.cmen().set_bit().mnaga().set_bit().prio().bits(RX_PRIO) });
-        d.ch5ctl.modify(|_, w| w.chen().set_bit());
+        // SAFETY: RX_RING is a static of RING bytes that only this channel writes.
+        unsafe {
+            self.receive.start(&raw const u.data as u32, (&raw mut RX_RING).cast(), RING as u16);
+        }
         self.rd = 0;
         self.reader = Reader::new();
         u.ctl0.write(|w| w.uen().set_bit().ten().set_bit().ren().set_bit());
@@ -208,7 +192,7 @@ impl DmmLink {
         self.plan = Plan::new();
         self.step = 0;
         self.start_wait = None;
-        dma().ch5ctl.reset();
+        self.receive.stop();
         self.open = false;
     }
 
@@ -348,7 +332,7 @@ impl DmmLink {
             self.step += 1;
         }
         // DMA write index = RING - remaining count.
-        let wr = (RING - (dma().ch5cnt.read().bits() as usize & 0xFFFF)) % RING;
+        let wr = (RING - self.receive.remaining()) % RING;
         while self.rd != wr {
             // SAFETY: a byte the DMA has finished writing (index before the write index).
             let b =

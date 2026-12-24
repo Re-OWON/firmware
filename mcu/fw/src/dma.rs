@@ -1,5 +1,8 @@
-//! DMA0 channel 0, memory-to-memory mode (no peripheral request line: the EXMC FPGA bus has none), 16-bit both sides.
-//! Users: FPGA register bursts (one fixed EXMC register address <-> an incrementing RAM buffer): phase 3 frame/palette
+//! DMA0, split at start into the two channels in use: `Dma` (channel 0) and `ReceiveChannel`
+//! (channel 5, the DMM link's receive ring).
+//!
+//! `Dma` is channel 0 in memory-to-memory mode (no peripheral request line: the EXMC
+//! FPGA bus has none), 16-bit both sides. Users: FPGA register bursts (one fixed EXMC register address <-> an incrementing RAM buffer): phase 3 frame/palette
 //! pushes (write), deep-memory / sample reads (read). Polled, every wait bounded (a stuck transfer returns an error and the
 //! channel is switched off). One transfer at a time; every transfer borrows its buffer until it has ended.
 //! `push_while` / `read_while` = a transfer that runs while the CPU works (draws the next band, consumes the last piece).
@@ -27,22 +30,76 @@ pub enum DmaError {
     Timeout,
 }
 
+/// Channel 0.
 pub struct Dma {
     dma: pac::DMA0,
 }
 
-impl Dma {
-    pub fn new(dma: pac::DMA0, rcu: &pac::RCU) -> Self {
-        rcu.ahben.modify(|_, w| w.dma0en().set_bit());
-        dma.ch0ctl.reset();
-        Dma { dma }
+/// Channel 5, the one the USART1 receiver requests: bytes into a circular ring.
+pub struct ReceiveChannel {
+    // only `Dma::split` makes one
+    _split: (),
+}
+
+impl ReceiveChannel {
+    /// CHxCTL PRIO = 0b10 (high), above channel 0 (PRIO 0 = low): a deep read with the DMM on
+    /// cannot starve the receive ring.
+    const PRIORITY: u8 = 0b10;
+
+    fn regs(&self) -> &pac::dma0::RegisterBlock {
+        // SAFETY: a fixed peripheral address, clock on since `Dma::split`. `Dma` holds the PAC
+        // block; the methods here touch channel 5 registers only and those of `Dma` none of them.
+        unsafe { &*pac::DMA0::ptr() }
     }
 
-    /// FWHOST host double of `new` (console_cmd/host_harness.rs `Hw`): no register write; the passes that start a
+    /// Starts the endless transfer from the data register at `source` into the ring: circular,
+    /// memory increment, 8 bit both sides.
+    ///
+    /// # Safety
+    /// `ring` stays valid for writes of `len` bytes until `stop`, and nothing else writes it.
+    pub unsafe fn start(&mut self, source: u32, ring: *mut u8, len: u16) {
+        let d = self.regs();
+        d.ch5ctl.reset();
+        // SAFETY: any address is a valid register value; the channel is still off.
+        d.ch5paddr.write(|w| unsafe { w.bits(source) });
+        // SAFETY: the caller's ring (contract above).
+        d.ch5maddr.write(|w| unsafe { w.bits(ring as u32) });
+        // SAFETY: CNT is a 16-bit field.
+        d.ch5cnt.write(|w| unsafe { w.bits(u32::from(len)) });
+        // SAFETY: PRIORITY fits the 2-bit PRIO field; the channel is enabled only on the next line.
+        d.ch5ctl
+            .write(|w| unsafe { w.cmen().set_bit().mnaga().set_bit().prio().bits(Self::PRIORITY) });
+        d.ch5ctl.modify(|_, w| w.chen().set_bit());
+    }
+
+    pub fn stop(&mut self) {
+        self.regs().ch5ctl.reset();
+    }
+
+    /// Bytes until the ring starts over: the write index is its length minus this.
+    pub fn remaining(&self) -> usize {
+        self.regs().ch5cnt.read().bits() as usize & 0xFFFF
+    }
+
+    /// The PRIO field as set in hardware (console `DMM`).
+    pub fn priority(&self) -> u8 {
+        self.regs().ch5ctl.read().prio().bits()
+    }
+}
+
+impl Dma {
+    /// The two channels of DMA0, clock on.
+    pub fn split(dma: pac::DMA0, rcu: &pac::RCU) -> (Self, ReceiveChannel) {
+        rcu.ahben.modify(|_, w| w.dma0en().set_bit());
+        dma.ch0ctl.reset();
+        (Dma { dma }, ReceiveChannel { _split: () })
+    }
+
+    /// FWHOST host double of `split` (console_cmd/host_harness.rs `Hw`): no register write; the passes that start a
     /// transfer are not built in the host test (main.rs `main_pass`).
     #[cfg(test)]
-    pub(crate) fn host(dma: pac::DMA0) -> Self {
-        Dma { dma }
+    pub(crate) fn host(dma: pac::DMA0) -> (Self, ReceiveChannel) {
+        (Dma { dma }, ReceiveChannel { _split: () })
     }
 
     /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
