@@ -2,6 +2,8 @@
 
 use crate::chip::Hardware;
 use crate::clock::{self, Clock};
+#[cfg(not(feature = "swap"))]
+use crate::gpio::PinMode;
 use crate::gpio::PortA;
 #[cfg(not(feature = "swap"))]
 use crate::ports::PortC;
@@ -15,11 +17,7 @@ use settings::crash_count;
 
 #[cfg(not(feature = "swap"))]
 /// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset stub.
-const RESCUE_KEY: u32 = 14;
-#[cfg(not(feature = "swap"))]
-const CFG_INPUT_PULL: u32 = 0b1000;
-#[cfg(not(feature = "swap"))]
-const CFG_INPUT_FLOATING: u32 = 0b0100;
+const RESCUE_KEY: u8 = 14;
 /// FWDGT: 40 kHz / 256, 3000 counts = 19.2 s, the span the app is built for.
 const WATCHDOG_DIV_256: u32 = 6;
 const WATCHDOG_RELOAD: u32 = 3000 - 1;
@@ -95,10 +93,10 @@ fn start_watchdog(fwdgt: &pac::FWDGT) {
 fn rescue_key_held(rcu: &pac::RCU, port: &PortC) -> bool {
     rcu.apb2en.modify(|_, w| w.pcen().set_bit());
     port.set_pins(1 << RESCUE_KEY); // pull-up
-    port.set_pin_config(RESCUE_KEY, CFG_INPUT_PULL);
+    port.set_mode(RESCUE_KEY, PinMode::InputPull);
     cortex_m::asm::delay(clock::CYCLES_PER_MS);
     let held = port.levels() & 1 << RESCUE_KEY == 0;
-    port.set_pin_config(RESCUE_KEY, CFG_INPUT_FLOATING);
+    port.set_mode(RESCUE_KEY, PinMode::InputFloating);
     held
 }
 

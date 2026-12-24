@@ -30,8 +30,6 @@ pub const START_TIMEOUT_MS: u32 = 10000;
 /// Raw frames kept for `DMM?` (unit items: frame rate, bytes 1/4/5, OL bits).
 #[cfg(feature = "debug-cmds")]
 pub const RAW_KEEP: usize = 4;
-/// Output push-pull 2 MHz (MD 0b10, CTL 0b00).
-const NIBBLE_OUT_2MHZ: u32 = 0b0010;
 
 /// What `DMM?` reports beyond the link state: counters and the last raw frames. Only the debug
 /// console reads it.
@@ -161,10 +159,10 @@ impl DmmLink {
         }
         self.pattern(0, gpiob, gpiod, fpga);
         for pin in [5, 6, 7, 8] {
-            gpiob.set_pin_config(pin, NIBBLE_OUT_2MHZ);
+            gpiob.set_mode(pin, PinMode::OutputPushPull2MHz);
         }
         for pin in [3, 6] {
-            gpiod.set_pin_config(pin, NIBBLE_OUT_2MHZ);
+            gpiod.set_mode(pin, PinMode::OutputPushPull2MHz);
         }
         rcu.enable_usart1();
         let u = &self.usart;
