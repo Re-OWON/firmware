@@ -46,7 +46,6 @@ pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut Dma) -> (u32
 /// The console `DSET <d>` command: switch the write timing and LEAVE it in force across later console commands (the
 /// measurement runs are separate commands, so no guard can span them); the next `DSET 0` / `restore_normal` (also every
 /// flash / image-load path and the test's guard) restores the normal timing. Returns (SNCTL0, SNWTCFG0) read back.
-#[cfg(feature = "debug-deep")]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn hold(bus: &mut impl fpgamap::Bus, dma: &mut Dma, dset: u8) -> (u32, u32) {
     apply(bus, dma, dset)

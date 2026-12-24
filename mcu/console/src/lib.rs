@@ -21,8 +21,8 @@
 //! transmit queue, kept in this crate on purpose); `Console` and the command types stay here.
 //! Feature debug-cmds (default on; the rule and the rescue set every build keeps: console/Cargo.toml): off = only the
 //! rescue set parses, every other line is `ERR unknown command` (the command types stay; no parser makes them).
-//! Feature debug-deep (default off; implies debug-cmds; the list and the rule: console/Cargo.toml): KEY? GEN TRIG BL
-//! DSET XR LOOP BANDS? SHOT? <pace> SCREENSHOT FLASH SCAL CLEAR PHASE LOG? SHADOW DEFER SHADOW SPREAD <us> SHADOW CHAIN; off = an `ERR` line.
+//! Feature debug-deep (default on; implies debug-cmds; the list and the rule: console/Cargo.toml): the words no host tool or
+//! script names; off = an `ERR` line.
 #![cfg_attr(not(feature = "debug-cmds"), allow(dead_code))]
 
 use scope_core::fft::{Fft, Mode, Source, Window};

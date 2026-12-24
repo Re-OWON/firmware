@@ -1,6 +1,8 @@
 //! Console domain handler: main-loop pass statistics (LOOP*) (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::loop_stat` (plain values in, text pinned by the host tests there).
-use crate::{clock, dma, stack_guard, usb};
+#[cfg(feature = "debug-deep")]
+use crate::clock;
+use crate::{dma, stack_guard, usb};
 use console::{Action, LoopCmd};
 use crate::pass::state::{AcqState, DiagState, UiState};
 use console::reply::loop_stat as reply;
@@ -52,24 +54,29 @@ pub(super) fn console_loop(cmd: LoopCmd, acq: &mut AcqState, ui: &mut UiState, d
         }
         LoopCmd::LoopSteps => reply::numbers("STEPS", &diag.steps.step_us),
         LoopCmd::LoopNs => reply::numbers("NS", &diag.steps.step_n),
+        #[cfg(feature = "debug-deep")]
         LoopCmd::LoopSums => {
             let (rd, cons) = acq.shadow.meas_split_cycles(false);
             let per_ms = u64::from(clock::CYCLES_PER_MS);
             reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms)
         }
+        #[cfg(feature = "debug-deep")]
         LoopCmd::LoopStages => reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000)),
+        #[cfg(feature = "debug-deep")]
         LoopCmd::LoopBins => reply::numbers("BINS", &diag.loop_stat.bins),
         LoopCmd::LoopSweep => {
             let t = ui.sweep.max_band_text;
             reply::sweep(diag.max_pass_sw_us, diag.max_sw_us, ui.sweep.max_band, ui.sweep.max_band_us,
                          (ui.sweep.max_band_text_us(), t.calls, t.glyphs), (ui.sweep.deferred_total, ui.sweep.full_sweeps, ui.sweep.last_wall_us))
         }
+        #[cfg(feature = "debug-deep")]
         LoopCmd::LoopReady => {
             // cycles -> us (CYCLES_PER_MS / 1000 cycles per us)
             let us = |k: fpgamap::shadow::ReadyKind| (k.sum_cyc / u64::from(clock::CYCLES_PER_MS / 1000), k.n, k.max_cyc / (clock::CYCLES_PER_MS / 1000));
             let [first, rewin] = acq.shadow.ready_cycles(false);
             reply::ready(us(first), us(rewin))
         }
+        #[cfg(feature = "debug-deep")]
         LoopCmd::LoopEv => reply::events_rec(diag.events.record_done),
         #[cfg(feature = "debug-deep")]
         LoopCmd::LoopBands => reply::numbers("BANDS", &ui.sweep.band_us),

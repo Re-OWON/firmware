@@ -8,7 +8,6 @@ use crate::pass::state::{AcqState, app_view, FileState, Pass, UiState};
 /// Console lines of self-cal and the capture phase.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-#[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // ms: only SCAL CLEAR (debug-deep) stamps the save
 pub(super) fn console_selfcal(
     cmd: SelfcalCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, t: Pass
 ) -> Action {
@@ -136,6 +135,7 @@ pub(super) fn console_selfcal(
                 HalfAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL TRIM: no acq")),
             }
         }
+        #[cfg(feature = "debug-deep")]
         SelfcalCmd::HalfProbe { ch, range } => {
             use app::selfcal::HalfAnswer;
             let in_force = acq.acquire.correction();
@@ -153,7 +153,6 @@ pub(super) fn console_selfcal(
         }
         SelfcalCmd::FeQuery => console::reply::selfcal::fe(acq.acquire.engine.last_fe.as_ref()),
         SelfcalCmd::PhaseQuery => phase_reply(&acq.acquire),
-        #[cfg(feature = "debug-deep")]
         SelfcalCmd::PhaseLog(page) => phase_log_reply(&acq.acquire, page),
         SelfcalCmd::PhaseSet(p) => {
             if acquire::scope_image(&mut hw.fpga) {
@@ -240,7 +239,6 @@ pub(crate) fn phase_reply(ac: &acquire::Acquire) -> Action {
 /// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =
 /// glitches; negative samples of 512 per lane).
 #[cfg_attr(target_os = "none", optimize(size))]
-#[cfg(feature = "debug-deep")]
 pub(crate) fn phase_log_reply(ac: &acquire::Acquire, page: u8) -> Action {
     let count = ac.engine.phase().log_count();
     let first = count.saturating_sub(acquire::PHASE_LOG_LEN as u32) + 12 * u32::from(page);

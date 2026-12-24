@@ -77,6 +77,7 @@ pub(super) fn console_shadow(
             let u = acq.app.settings();
             reply::mask_status(fpgamap::hold::HOLD_OPTIONS[u.hold() as usize], tested, failed, u.on_fail_stop())
         }
+        #[cfg(feature = "debug-deep")]
         ShadowCmd::EtsQuery => {
             // the Hold's ETS facts (scope-core hold_ets.rs Hold::ets_report)
             let r = acq.shadow.hold().ets_report();
