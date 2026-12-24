@@ -27,9 +27,9 @@ pub const TYPE_COUNT: usize = 27;
 pub const FILE_FIRST: u8 = 16;
 /// The Type value of the first serial test frame (UART).
 pub const BITS_FIRST: u8 = 24;
-/// The `decode_patterns::PATTERNS` index each serial test frame Type plays: UART, LIN, CAN, then past
-/// the list's end (`TYPE_COUNT`; only the console's `GEN BITS<p>` sets them, a step leaves them) LIN
-/// with a bad checksum and CAN with a bad CRC.
+/// The `decode_patterns::PATTERNS` index each serial test frame Type plays: UART, LIN, CAN, then
+/// past the list's end (`TYPE_COUNT`; only the console's `GEN BITS<p>` sets them, a step leaves
+/// them) LIN with a bad checksum and CAN with a bad CRC.
 pub const BITS_PATTERN: [u8; 5] = [0, 1, 3, 2, 4];
 const _: () = assert!(BITS_PATTERN.len() == decode_patterns::PATTERNS.len());
 
@@ -63,8 +63,8 @@ impl TypeEntry {
     }
 }
 
-/// The Type list entry `v` (0..TYPE_COUNT, or an unlisted frame): the built-in waveform name, ARB<n> or the frame name;
-/// a value past the list reads as built-in 0.
+/// The Type list entry `v` (0..TYPE_COUNT, or an unlisted frame): the built-in waveform name,
+/// ARB<n> or the frame name; a value past the list reads as built-in 0.
 pub fn type_name(v: u8) -> &'static str {
     const FILES: [&str; 8] = ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8"];
     const FRAMES: [&str; BITS_PATTERN.len()] = ["UART", "LIN", "CAN", "LIN bad", "CAN bad"];
@@ -850,8 +850,8 @@ mod tests {
     }
 
     /// The serial test frame Types: selecting one sets the pattern's table_hz (100 Hz / 100 Hz / 1 kHz), the frequency stays
-    /// editable; `take` maps every `Shape::Bits` pattern to its Type (the bad-checksum ones past the
-    /// list) and keeps the console's frequency.
+    /// editable; `take` maps every `Shape::Bits` pattern to its Type (the bad-checksum ones past
+    /// the list) and keeps the console's frequency.
     #[test]
     fn serial_frame_types_and_take() {
         for (v, hz) in [(24, 100u64), (25, 100), (26, 1000)] {

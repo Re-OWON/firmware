@@ -99,7 +99,8 @@ pub(crate) fn band_gain(b: &Band, flat_mode: u16, corr: i32, a_mv: u32) -> i64 {
 }
 
 /// What of the record limits the amplitude by frequency: the top band line and the flatness (the gain word clamps
-/// there first), with the band scales of the noise label. Small, so the generator settings can carry it (`GenCal::flat_limit`).
+/// there first), with the band scales of the noise label. Small, so the generator settings can
+/// carry it (`GenCal::flat_limit`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlatLimit {
     top: Band,
@@ -162,8 +163,8 @@ pub(crate) fn noise_uvpp(cal: Option<&FlatLimit>, load: Load, at_load_mv: i64, k
 }
 
 impl FlatLimit {
-    /// Open-circuit uV per DAC code of the band an open-circuit amplitude `oc_mv` is put out on (the
-    /// rule of `GenCal::band`).
+    /// Open-circuit uV per DAC code of the band an open-circuit amplitude `oc_mv` is put out on
+    /// (the rule of `GenCal::band`).
     pub fn uv_code_for(&self, oc_mv: u32) -> u16 {
         if oc_mv > u32::from(self.low_hi_mv) { self.top.uv_per_code() } else { self.uv_code0 }
     }

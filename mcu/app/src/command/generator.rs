@@ -74,7 +74,8 @@ impl App {
     }
 
     /// Console `GEN`: `gen_take`, then the generator write of what the screen then
-    /// holds. The registers written (None = off) or why the write failed (the output is then off on the screen too, with its note); Err = a file
+    /// holds. The registers written (None = off) or why the write failed (the output is then off on
+    /// the screen too, with its note); Err = a file
     /// load runs, nothing taken or written. Not a `Command`: its result is only for this caller.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
     pub fn gen_console<P: Ports>(

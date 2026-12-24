@@ -233,8 +233,8 @@ impl Trig {
         let l = self.level;
         let q = self.qual;
         let (hi, lo) = if q.kind.banded() {
-            // band types: hi - lo = the band always (the slope trigger measures over it), around the
-            // level; near an end of the code range the whole band moves inwards
+            // band types: hi - lo = the band always (the slope trigger measures over it), around
+            // the level; near an end of the code range the whole band moves inwards
             let w = band_codes(q.band);
             let lo = (l - w / 2).clamp(-128, 127 - w);
             (lo + w, lo)

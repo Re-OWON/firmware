@@ -354,12 +354,12 @@ impl SelfCal {
     /// Time (ms) a step waits after applying `setup()`, by step kind.
     /// - First step at an end point (end point or range changed): the first fresh record of an
     ///   edge-less input comes only after the FPGA auto timeout, then a measure update:
-    ///   `autoset::FIRST_UPDATE_MS`; the records after it come within `autoset::settle_ms`. After an
-    ///   attenuator relay switch the analog level settles first: `RELAY_SETTLE_MS` on top.
+    ///   `autoset::FIRST_UPDATE_MS`; the records after it come within `autoset::settle_ms`. After
+    ///   an attenuator relay switch the analog level settles first: `RELAY_SETTLE_MS` on top.
     /// - Iteration step (a correction moved the offset DAC, same setup otherwise):
     ///   `autoset::settle_ms` alone. No trigger edge can restart the FPGA auto timeout there: the
-    ///   level sits `TRIG_AWAY_PX` on the far side of the centre from a trace at +-`POS_SPAN`, and a
-    ///   correction moves the trace by at most `CORR_MAX_CODES`, so forced records keep coming.
+    ///   level sits `TRIG_AWAY_PX` on the far side of the centre from a trace at +-`POS_SPAN`, and
+    ///   a correction moves the trace by at most `CORR_MAX_CODES`, so forced records keep coming.
     /// - Halves steps: the first position of a channel changes channel and timebase = a first step.
     ///   Every later one moves the offset DAC alone (test
     ///   `only_the_offset_moves_between_halves_positions`) and no level reaches `HALF_TRIG_CODE`:
@@ -391,8 +391,10 @@ impl SelfCal {
 
     /// This step switches the attenuator relay (fe::RANGE_BITS atten, register 0x2A): the first step of end point 0
     /// of a range whose relay state differs from the range before (in the run 8 -> 9), and the first step of the
-    /// run (RANGE_MIN: the user's setup before it, unknown here, may have had the relay on), so also of a probe.
-    /// Derived from the iteration state, no own field (SelfCal's layout sets main's frame, see Reading).
+    /// run (RANGE_MIN: the user's setup before it, unknown here, may have had the relay on), so
+    /// also of a probe.
+    /// Derived from the iteration state, no own field (SelfCal's layout sets main's frame, see
+    /// Reading).
     fn relay_switched(&self) -> bool {
         #[cfg(any(test, feature = "debug-cmds"))]
         if self.is_probe() {
