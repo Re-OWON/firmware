@@ -195,24 +195,6 @@ pub(crate) trait ShownWrite {
     fn image_loaded<B: Bus>(&mut self, bus: Option<&mut B>);
 }
 
-/// The ref_show value the FPGA has: the user's mask plus the band's R4 bit.
-fn fpga_mask(s: &RefShown) -> u8 {
-    s.mask | u8::from(s.band == Band::On) << BAND_SLOT
-}
-
-/// The user's mask after a write of `slot` that returned the FPGA's `written`: the band's bit is not the user's,
-/// except a write of R4 itself (the user's R4 replaces the band: `s.band` becomes `Replaced`).
-fn mask_after_write(s: &mut RefShown, written: u8, slot: usize) -> u8 {
-    if slot == BAND_SLOT {
-        if s.band == Band::On {
-            s.band = Band::Replaced;
-        }
-        written
-    } else {
-        (written & !(1 << BAND_SLOT)) | (s.mask & (1 << BAND_SLOT))
-    }
-}
-
 impl ShownWrite for RefShown {
     fn show<B: Bus>(
         &mut self,
@@ -221,36 +203,29 @@ impl ShownWrite for RefShown {
         info: Info,
         words: impl IntoIterator<Item = u16>,
     ) {
-        let slot = slot % SLOTS;
-        let written = refwave::upload(bus, fpga_mask(self), slot, words);
-        self.mask = mask_after_write(self, written, slot);
-        self.info[slot] = Some(info);
-        self.missing = None;
+        refwave::upload(bus, self.fpga_mask(), slot, words);
+        self.set_shown(slot, info);
     }
 
     fn band_show<B: Bus>(&mut self, bus: &mut B, words: impl IntoIterator<Item = u16>) {
-        refwave::upload(bus, self.mask, BAND_SLOT, words);
-        self.band = Band::On;
+        refwave::upload(bus, self.mask(), BAND_SLOT, words);
+        self.set_band_on();
     }
 
     fn band_end<B: Bus>(&mut self, bus: &mut B) -> bool {
-        let was = core::mem::replace(&mut self.band, Band::None);
-        if was != Band::On {
+        if self.take_band() != Band::On {
             return true;
         }
-        if self.mask & (1 << BAND_SLOT) != 0 {
+        if self.mask() & (1 << BAND_SLOT) != 0 {
             return false;
         }
-        refwave::hide(bus, self.mask, BAND_SLOT);
+        refwave::hide(bus, self.mask(), BAND_SLOT);
         true
     }
 
     fn hide<B: Bus>(&mut self, bus: &mut B, slot: usize) {
-        let slot = slot % SLOTS;
-        let written = refwave::hide(bus, fpga_mask(self), slot);
-        self.mask = mask_after_write(self, written, slot);
-        self.info[slot] = None;
-        self.missing = None;
+        refwave::hide(bus, self.fpga_mask(), slot);
+        self.set_hidden(slot);
     }
 
     fn image_loaded<B: Bus>(&mut self, bus: Option<&mut B>) {

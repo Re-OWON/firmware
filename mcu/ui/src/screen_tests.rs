@@ -655,8 +655,7 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
     match name {
         "cursors + FFT + REF" => {
             let mut refs = refs::RefShown::new();
-            (refs.mask, refs.info[0]) =
-                (0b0001, Some(Info { source: 0, range: 9, tb: 15, probe: 1 }));
+            refs.set_shown(0, Info { source: 0, range: 9, tb: 15, probe: 1 });
             Screen {
                 fft: FftShown {
                     cfg: Some(Fft { on: true, ..Fft::default() }),
@@ -1129,8 +1128,7 @@ fn bands_without_text_rows_format_no_values() {
     time.menu.set(menu::Setting::CursorType, 3);
     let fft = Some(Fft { on: true, ..Fft::default() });
     let mut refs = refs::RefShown::new();
-    (refs.mask, refs.info[0]) =
-        (0b0001, Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }));
+    refs.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
     check_formats_only_text_bands("fft + time cursors + refs", &view_with(&time, fft, refs));
 }
 
@@ -1142,11 +1140,8 @@ fn bands_without_text_rows_format_no_values() {
 fn readout_box_range_text_and_ref_lines_share_no_pixel() {
     let fft = fpgamap::fft::Fft { on: true, ..Default::default() };
     let mut two = refs::RefShown::new();
-    two.mask = 0b0101;
-    (two.info[0], two.info[2]) = (
-        Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }),
-        Some(fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 }),
-    );
+    two.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    two.set_shown(2, fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
     let mut missing = refs::RefShown::new();
     missing.not_shown(1, refs::Missing::Empty);
     let blank = render(|_| {});
@@ -1258,11 +1253,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
         Math,
     }
     let mut two = refs::RefShown::new();
-    two.mask = 0b0101;
-    (two.info[0], two.info[2]) = (
-        Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }),
-        Some(fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 }),
-    );
+    two.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    two.set_shown(2, fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
     let blank = render(|_| {});
     let ink = |img: &Image| -> std::collections::BTreeSet<(usize, usize)> {
         (0..HEIGHT)

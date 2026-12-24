@@ -263,8 +263,6 @@ const KEPT_ON_RESET: [Setting; 6] = [
     Setting::AutoDim,
 ];
 
-/// The Acquisition option index of HiRes (options Sample, Peak, HiRes).
-pub const ACQ_HIRES: u8 = 2;
 /// Largest Low-pass option index = k of the FPGA 0x23 row's `acq_lp` field (0 = Off).
 pub const ACQ_LP_MAX: u8 = 4;
 /// The largest "Segments" choice: 16 segments.
@@ -646,7 +644,8 @@ impl UserSettings {
 
     /// Acquisition ETS chosen (hold_ets.rs; the bus runs as Sample: `choices` maps it to AcqMode::Sample).
     pub fn ets(&self) -> bool {
-        self.values[Setting::Acquisition as usize] == crate::hold::ACQ_ETS
+        crate::acq::AcqChoice::of(self.values[Setting::Acquisition as usize])
+            == crate::acq::AcqChoice::Ets
     }
 
     /// The Measure > Decode options.

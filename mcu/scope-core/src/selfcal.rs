@@ -376,7 +376,7 @@ impl SelfCal {
         if !self.first_at_point() {
             return records;
         }
-        let first = (crate::autoset::AUTO_TIMEOUT_MS + crate::autoset::SETTLE_UPDATE_MS) as u32;
+        let first = crate::autoset::FIRST_UPDATE_MS;
         if self.relay_switched() { RELAY_SETTLE_MS + first } else { first }
     }
 

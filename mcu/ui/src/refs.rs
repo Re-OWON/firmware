@@ -54,7 +54,7 @@ mod tests {
     fn display_follows_the_target_mask_bit() {
         let mut r = RefShown::new();
         let mut m = reference_menu();
-        (r.mask, r.info[1]) = (0b0010, Some(INFO)); // R2 shown
+        r.set_shown(1, INFO); // R2 shown
         // Target change: F2 cycles R1 -> R2 -> R3
         assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::RefSlot, 1));
         r.sync_menu(&m.user).apply(&mut m.user);
@@ -126,7 +126,7 @@ mod tests {
         let stored = saved_form(m.values());
         // Display On (found): the menu value becomes 1, the saved form stays
         assert_eq!(m.key(Key::F3, 0), Event::Set(Setting::RefDisplay, 1));
-        (r.mask, r.info[0]) = (0b0001, Some(INFO)); // R1 shown
+        r.set_shown(0, INFO); // R1 shown
         r.sync_menu(&m.user).apply(&mut m.user);
         assert_eq!(m.get(Setting::RefDisplay), 1);
         assert_ne!(m.values(), stored, "the raw values differ (what Saver::note compared before)");
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::RefSlot, 1));
         let stored = saved_form(m.values()); // the Target change is a real change (saved)
         assert_eq!(m.key(Key::F4, 0), Event::Do(Act::SaveReference));
-        (r.mask, r.info[1]) = (0b0011, Some(INFO)); // R2 shown too
+        r.set_shown(1, INFO); // R2 shown too
         r.sync_menu(&m.user).apply(&mut m.user);
         assert_eq!(m.get(Setting::RefDisplay), 1);
         assert_eq!(saved_form(m.values()), stored);

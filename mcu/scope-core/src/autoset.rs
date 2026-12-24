@@ -242,6 +242,14 @@ pub const SETTLE_UPDATE_MS: u64 = 100;
 /// edge, + one auto tick (2^20 clocks, 8.4 ms). A flat input has no edges, so until then the
 /// measure block holds the previous acquisition's results (Self-cal judged the user's trace).
 pub const AUTO_TIMEOUT_MS: u64 = 550;
+const _: () = assert!(
+    AUTO_TIMEOUT_MS * (crate::measure::COUNTER_CLOCK_HZ / 1000) > (1 << 26) + (1 << 20),
+    "a forced record comes within AUTO_TIMEOUT_MS"
+);
+
+/// Time (ms) from a start until the first measure update of an edge-less input (Self-cal's first
+/// step at a point and its gain run wait it).
+pub const FIRST_UPDATE_MS: u32 = (AUTO_TIMEOUT_MS + SETTLE_UPDATE_MS) as u32;
 
 /// Time (ms) a pass waits after applying `s` before it reads the measure results.
 pub fn settle_ms(s: &Setup) -> u32 {

@@ -2,9 +2,9 @@
 //! coercions, the saved form and the choices into a `Setup`.
 
 use super::{
-    ACQ_HIRES, ACQ_LP_MAX, MEASURE_SOURCE_MATH, SETTINGS, Setting, UserSettings, decode_of,
-    put_decode,
+    ACQ_LP_MAX, MEASURE_SOURCE_MATH, SETTINGS, Setting, UserSettings, decode_of, put_decode,
 };
+use crate::acq::AcqChoice;
 use crate::channel::ChannelId;
 use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::focus::{AcqChoices, coerce_depth, fft_depth};
@@ -31,8 +31,6 @@ const LENGTH_8K: u8 = 1;
 /// Trigger Mode options (Auto, Normal, Single): the last two.
 const MODE_NORMAL: u8 = 1;
 const MODE_SINGLE: u8 = 2;
-/// Acquisition (Sample, Peak, HiRes, ETS): Peak.
-const ACQ_PEAK: u8 = 1;
 
 /// The part of `UserSettings::choices` that the menu values alone give.
 // cold: runs per key press, SCPI message or settings load, never per pass
@@ -74,12 +72,7 @@ pub(super) fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
         trig_decode: PackedOptions::ZERO, // UserSettings::choices sets it
         xy: get(S::XyMode) == XY_ON,
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
-        mode: match get(S::Acquisition) {
-            // Sample, Peak, HiRes, ETS (= Sample on the bus, hold_ets.rs)
-            ACQ_PEAK => crate::acq::AcqMode::Peak,
-            ACQ_HIRES => crate::acq::AcqMode::HiRes,
-            _ => crate::acq::AcqMode::Sample,
-        },
+        mode: AcqChoice::of(get(S::Acquisition)).mode(),
     }
 }
 
@@ -124,7 +117,7 @@ pub fn length_64k_allowed(values: &[u8; SETTINGS], math: bool) -> bool {
         && crate::focus::depth_allowed(
             on,
             crate::acq::Depth::K64,
-            values[Setting::Acquisition as usize] == 1,
+            AcqChoice::of(values[Setting::Acquisition as usize]) == AcqChoice::Peak,
         )
 }
 

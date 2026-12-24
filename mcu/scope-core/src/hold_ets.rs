@@ -30,8 +30,8 @@ pub const ETS_MIN_STEP: i16 = 8;
 pub const ETS_MAX_GAP: usize = 3;
 /// Residue histogram entries.
 pub const ETS_HIST: usize = 20;
-/// The Acquisition option index of ETS (options Sample, Peak, HiRes, ETS; the bus runs as Sample).
-pub const ACQ_ETS: u8 = 3;
+/// The Acquisition option index of ETS.
+pub const ACQ_ETS: u8 = crate::acq::AcqChoice::Ets as u8;
 
 /// ETS state as the status line and `ETS?` show it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,9 +86,18 @@ pub struct EtsPhase {
 }
 
 const MEAN_EMPTY: i16 = i16::MIN;
-/// `ets_run` bits: the trigger lane was read in ETS this run (the other lane may draw from the bins) / it was fed
-const RUN_READ: u8 = 1;
-const RUN_FED: u8 = 2;
+/// What the trigger lane's read (`Hold::ets_read`) leaves for the other lane's read of the same
+/// record, which takes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum OtherLane {
+    /// No read of the trigger lane in this run: the other lane draws the real-time trace.
+    #[default]
+    NoRead,
+    /// Read, not fed: the other lane may draw from the bins.
+    Read,
+    /// Read and fed: the other lane feeds the same record first.
+    Fed,
+}
 
 fn bin_word(mean: i16, stamp: u16) -> u32 {
     (u32::from(mean as u16) << 16) | u32::from(stamp)
@@ -104,8 +113,8 @@ pub(super) struct Ets {
     state: EtsState,
     /// ratio of the bins (a change clears)
     ratio: u8,
-    /// this run's trigger-lane outcome (RUN_READ / RUN_FED), taken by the other lane's read
-    run: u8,
+    /// this run's trigger-lane outcome, taken by the other lane's read
+    run: OtherLane,
     /// the trigger lane of the bins (lock check, `ETS?`)
     lane: u8,
     /// fed records, low 16 bits: the bins' stamps
@@ -124,7 +133,7 @@ impl Ets {
         Ets {
             state: EtsState::Off,
             ratio: 0,
-            run: 0,
+            run: OtherLane::NoRead,
             lane: 0,
             stamp: 0,
             unlocked: 0,
@@ -186,7 +195,7 @@ impl Hold {
         self.ets.state = state;
         self.ets.hist = [0; ETS_HIST];
         self.ets.unlocked = 0;
-        self.ets.run = 0;
+        self.ets.run = OtherLane::NoRead;
         self.for_hold_lanes(|_, words| words.fill(bin_word(MEAN_EMPTY, 0)));
     }
 
@@ -280,7 +289,7 @@ impl Hold {
         if self.ets.state == EtsState::Off {
             return false;
         }
-        self.ets.run = 0;
+        self.ets.run = OtherLane::NoRead;
         if !run.eligible || ratio < ETS_MIN_RATIO || src.x.len() < 8 || self.words(lane).is_none() {
             return false;
         }
@@ -294,13 +303,13 @@ impl Hold {
         if run.stopped {
             // frozen: the shown state stays (the other lane draws from the bins too)
             self.tags.stopped_seen = true;
-            self.ets.run = RUN_READ;
+            self.ets.run = OtherLane::Read;
             return self.ets.state == EtsState::Lock;
         }
         if core::mem::take(&mut self.tags.stopped_seen) {
             self.ets_clear(EtsState::Fill);
         }
-        self.ets.run = RUN_READ;
+        self.ets.run = OtherLane::Read;
         if phase.ok {
             self.ets.stamp = self.ets.stamp.wrapping_add(1);
             self.ets.fed = self.ets.fed.wrapping_add(1);
@@ -312,7 +321,7 @@ impl Hold {
             self.ets.hist[h] = self.ets.hist[h].saturating_add(1);
             self.ets.place = phase.place;
             self.ets_feed(lane, src, ratio, phase.place, gain);
-            self.ets.run |= RUN_FED;
+            self.ets.run = OtherLane::Fed;
         } else {
             self.ets.rejected = self.ets.rejected.wrapping_add(1);
         }
@@ -343,10 +352,13 @@ impl Hold {
             return false;
         }
         let r = core::mem::take(&mut self.ets.run);
-        if r & RUN_READ == 0 || self.words(lane).is_none() || ratio != u16::from(self.ets.ratio) {
+        if r == OtherLane::NoRead
+            || self.words(lane).is_none()
+            || ratio != u16::from(self.ets.ratio)
+        {
             return false;
         }
-        if r & RUN_FED != 0 {
+        if r == OtherLane::Fed {
             self.ets_feed(lane, src, ratio, self.ets.place, gain);
         }
         self.ets.state == EtsState::Lock
