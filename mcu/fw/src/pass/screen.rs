@@ -362,7 +362,7 @@ pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag:
     // the pass's upload point: bands of a requested redraw within SWEEP_PASS_LIMIT (the pass target from the pass start), drawn
     // from this moment's state; held while a screenshot runs (the file shows the screen of the key press).
     ui.pass_sw_us = 0;
-    if !files.shot.active() {
+    if !files.exports.shot.active() {
         let sw_t0 = clock.now_cycles();
         let bl = ui.timers.lamp().duty(acq.app.settings());
         if held_refresh(ui, acq, fpga) {

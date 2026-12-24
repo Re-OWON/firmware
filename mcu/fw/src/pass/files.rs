@@ -35,11 +35,7 @@ fn files_idle(w: &mut Work<'_>) -> bool {
         && !files.ref_io.save_waiting()
         && band_quiet
         && files.saver.quiet(usb.disk.blocks_written)
-        && files.shot.idle() // also a failed new file still to remove
-        && files.csv.idle()
-        && files.decode_csv.idle()
-        && files.bode_csv.idle()
-        && files.fft_csv.idle()
+        && files.exports.idle()
         && !files.log.active()
         && !files.arb.active()
 }
@@ -103,14 +99,14 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if exempt {
         pending.loop_exempt = true;
     }
-    if let Some(o) = files.shot.poll(fpga, ms, |us| clock.wait_us(us), &mut drive) {
+    if let Some(o) = files.exports.shot.poll(fpga, ms, |us| clock.wait_us(us), &mut drive) {
         acq.acquire.engine.shot_release(fpga);
         crate::console_cmd::push_save_line(usb.cdc_tx, &o);
         file_result_note(ui, ms, o.note, o.name);
         shot_advance(&mut files.shot_from_key, &mut acq.app, o.note);
         ui.redraw.request();
     }
-    if let Some(o) = files.csv.poll(
+    if let Some(o) = files.exports.csv.poll(
         fpga,
         ms,
         &mut drive,
@@ -121,11 +117,11 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         file_result_note(ui, ms, o.note, o.name);
         ui.redraw.request();
     }
-    let o = files.decode_csv.poll(&mut drive, acq.decode, ms);
+    let o = files.exports.decode_csv.poll(&mut drive, acq.decode, ms);
     export_end(o, ui, usb.cdc_tx, ms);
-    let o = files.bode_csv.poll(&mut drive, acq.shadow.hold(), acq.app.bode(), ms);
+    let o = files.exports.bode_csv.poll(&mut drive, acq.shadow.hold(), acq.app.bode(), ms);
     export_end(o, ui, usb.cdc_tx, ms);
-    let o = files.fft_csv.poll(&mut drive, acq.shadow.fft_traces(), ms);
+    let o = files.exports.fft_csv.poll(&mut drive, acq.shadow.fft_traces(), ms);
     export_end(o, ui, usb.cdc_tx, ms);
     drop(kick);
     if w.files.log.active() {

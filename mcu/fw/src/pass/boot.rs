@@ -8,8 +8,8 @@ use crate::pass::state::{
     UsbState,
 };
 use crate::{
-    USB_VID_PID, acquire, csv_io, display, instrument, msc, pass::power::POWER_POLL_MS, ref_io,
-    settings_io, shadow, shot_io, spi_flash, tmc, usb,
+    USB_VID_PID, acquire, display, instrument, msc, pass::power::POWER_POLL_MS, ref_io,
+    settings_io, shadow, spi_flash, tmc, usb,
 };
 use console::Console;
 use core::mem::MaybeUninit;
@@ -67,13 +67,7 @@ pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static 
                 saver: settings_io::Saver::new(),
                 ref_io: ref_io::RefIo::new(),
                 calib: files::calib::CalibIo::new(),
-                // Save -> File -> Image.
-                shot: shot_io::ShotIo::new(),
-                // Save -> File -> Wave csv.
-                csv: csv_io::CsvIo::new(),
-                decode_csv: files::decode_csv::DecodeCsvIo::new(),
-                bode_csv: files::bode_csv::BodeCsvIo::new(),
-                fft_csv: files::fft_csv::FftCsvIo::new(),
+                exports: files::exports::Exports::new(),
                 log: files::logger::Logger::new(),
                 arb: files::arb::ArbLoad::new(),
                 shot_from_key: false,

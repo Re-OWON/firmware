@@ -66,10 +66,7 @@ macro_rules! task_list {
 // no bar, not exempt) keep it out of a query it has no part in: a screenshot save is exempt only (no bar; not busy), as the arbiter's (`ReadOut`); the drive, the data log and the ARB load are busy only.
 task_list!(
     selfcal: SelfCalState,
-    csv: files::csv::CsvIo,
-    decode_csv: files::decode_csv::DecodeCsvIo,
-    bode_csv: files::bode_csv::BodeCsvIo,
-    fft_csv: files::fft_csv::FftCsvIo,
+    exports: files::exports::Exports,
     readout: ReadOut,
     disk: msc::Disk<'static>,
     log: files::logger::Logger,
@@ -84,37 +81,20 @@ pub(crate) fn list<'a>(
     disk: &'a msc::Disk<'static>,
     readout: &'a ReadOut,
 ) -> Tasks<'a> {
-    Tasks {
-        selfcal,
-        csv: &files.csv,
-        decode_csv: &files.decode_csv,
-        bode_csv: &files.bode_csv,
-        fft_csv: &files.fft_csv,
-        readout,
-        disk,
-        log: &files.log,
-        arb: &files.arb,
-    }
+    Tasks { selfcal, exports: &files.exports, readout, disk, log: &files.log, arb: &files.arb }
 }
 
-/// A CSV save shows its bar (its read-out claim is the arbiter's: `ReadOut`).
-impl Task for files::csv::CsvIo {
-    fn progress(&self) -> Option<u8> {
-        self.percent()
-    }
-}
-
-/// The fixed-row exports (DECODE.CSV, BODE.CSV, FFT.CSV: `files::export::Export`) read the job's pages, the Trend ring or the
-/// shown view's columns only (no read-out claim): auto-off waits, their passes are long, the bar shows `percent`.
-impl<H> Task for files::export::Export<H> {
+/// The picture and CSV saves. The table exports hold no read-out claim: auto-off waits for them and
+/// their passes are long; what a picture or a Wave csv save holds off is the arbiter's (`ReadOut`).
+impl Task for files::exports::Exports {
     fn busy(&self) -> bool {
-        !self.idle()
+        self.table_busy()
     }
     fn progress(&self) -> Option<u8> {
         self.percent()
     }
     fn exempt(&self) -> bool {
-        !self.idle()
+        self.table_busy()
     }
 }
 

@@ -184,7 +184,7 @@ mod uptime;
 mod usb;
 use console_cmd::console_dispatch;
 use drivers::{clock, gpio, msc, nor, ports, spi_flash};
-use files::{csv as csv_io, refs as ref_io, shot as shot_io};
+use files::{refs as ref_io, shot as shot_io};
 use fpgamap::glass::{display, shot_compare};
 use pass::acq::{image_loaded_start, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
@@ -575,7 +575,7 @@ pub(crate) fn main_pass(s: &mut State) {
     // the sweep (pass_draw).
     #[cfg(not(test))] // host: no double (DMA)
     {
-        let page_sweep = w.ui.sweep.page_sweep() && !w.files.shot.active();
+        let page_sweep = w.ui.sweep.page_sweep() && !w.files.exports.shot.active();
         pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
         lap!(Shadow);
     }

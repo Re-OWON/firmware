@@ -85,7 +85,8 @@ pub(super) fn console_screen(
             match target {
                 None => frame_command(out, glass, &state, link, usb.cdc_tx, &mut kick),
                 Some(t) => {
-                    let flash = (t == console::ShotTarget::Flash).then_some(&mut files.shot);
+                    let flash =
+                        (t == console::ShotTarget::Flash).then_some(&mut files.exports.shot);
                     screenshot(out, flash, glass, &state, link, usb.cdc_tx, &mut kick);
                 }
             }
