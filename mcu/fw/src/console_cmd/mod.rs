@@ -8,8 +8,25 @@ use console::{Action, Line, ScreenCmd};
 
 // debug-cmds (console/Cargo.toml: the debug set and the rescue set every build keeps): the domains below the rescue
 // handlers exist only in the on build; device, probe and flash drop their debug arms.
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "debug-cmds off: helpers only the dropped debug handlers call"
+    )
+)]
 mod device;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
+)]
 pub(crate) mod dset;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
+)]
 pub(crate) mod flash;
 #[cfg(test)]
 pub(crate) mod host_harness;
@@ -19,6 +36,13 @@ mod keys;
 mod loop_stat;
 #[cfg(feature = "debug-cmds")]
 mod pages;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(
+        unused_imports,
+        reason = "debug-cmds off: helpers only the dropped debug handlers call"
+    )
+)]
 mod probe;
 #[cfg(feature = "debug-cmds")]
 mod record;

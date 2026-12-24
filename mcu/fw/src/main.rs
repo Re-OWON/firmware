@@ -56,25 +56,92 @@
 // FWHOST: `cargo test` builds this crate for the host (console_cmd/host_harness.rs runs `boot` and `main_pass`).
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
-#![cfg_attr(test, allow(unused_imports, dead_code, unreachable_code, unused_variables))]
 // the boot and driver paths main uses are not built in the host test
-// debug-cmds off (console/Cargo.toml): helpers only the dropped debug handlers call stay compiled, unreferenced.
-#![cfg_attr(
-    not(feature = "debug-cmds"),
-    allow(dead_code, unused_imports, unused_variables, unused_mut)
-)]
 
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(
+        unused_imports,
+        reason = "debug-cmds off: helpers only the dropped debug handlers call"
+    )
+)]
 mod acquire;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod adc;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(
+        unused_imports,
+        unused_variables,
+        reason = "debug-cmds off: helpers only the dropped debug handlers call"
+    )
+)]
 mod console_cmd;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
+)]
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod dma;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
+)]
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod dmm_link;
 mod drive;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod fault;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod fpga_bus;
 mod fpga_reload;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod handover;
 mod instrument;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod keypad;
 #[cfg(test)]
 mod msc_refused_tests;
@@ -84,13 +151,67 @@ mod pass;
 mod power;
 mod readout;
 mod settings_io;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(
+        unused_imports,
+        reason = "debug-cmds off: helpers only the dropped debug handlers call"
+    )
+)]
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod shadow;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod spi1_flash;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
+)]
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod stack_guard;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod status_page;
 mod task;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod tmc;
 mod uptime;
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 mod usb;
 use console_cmd::console_dispatch;
 use drivers::{clock, gpio, msc, nor, ports, spi_flash};
@@ -101,19 +222,75 @@ use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_
 use pass::diag::pass_events;
 use pass::files::pass_files;
 use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_measure;
 use pass::power::pass_power;
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use pass::screen::pass_draw;
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use pass::shadow::pass_shadow;
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use pass::state::{
     AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, Time, UiState, UsbState,
     Work, take_owners,
 };
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use core::sync::atomic::{AtomicU32, Ordering};
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use cortex_m_rt::entry;
+#[cfg_attr(
+    test,
+    expect(
+        unused_imports,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 use gd32f3::gd32f303 as pac;
 
 use usb_device::prelude::*;
@@ -129,6 +306,13 @@ mod test_drive;
 pub(crate) type Fpga = fpgamap::image::Gated<console_cmd::host_harness::HostFpga>;
 
 /// Drivers and the peripheral blocks the loop still names (moved out of the PAC peripherals after boot).
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
 pub(crate) struct Hw {
     pub(crate) port_a: gpio::PortA,
     pub(crate) power_key: power::PowerKey,
