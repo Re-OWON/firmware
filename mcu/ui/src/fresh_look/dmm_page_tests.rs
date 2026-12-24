@@ -139,7 +139,7 @@ fn invented_overload_value_in_red() {
 fn power_symbol_from_the_view() {
     let mut d = running();
     let _ = d.frame(&DCV);
-    let p = PowerShown { external: true, battery_bars: 3, ..PowerShown::default() };
+    let p = PowerShown { external: true, battery_bars: Some(3), ..PowerShown::default() };
     let f = crate::tests::image(|b| draw(b, &view(&d).with_power(p)));
     assert_eq!(f.get(290, 4), Code::WHITE, "USB plug");
     assert_eq!(f.get(298, 7), GREEN, "first bar");
@@ -156,7 +156,7 @@ fn band_draw_equals_full_draw() {
     d.set_note(dmm::Note::NoRangeSteps);
     let v = view(&d).with_power(PowerShown {
         external: true,
-        battery_bars: 2,
+        battery_bars: Some(2),
         ..PowerShown::default()
     });
     let full = crate::tests::image(|b| draw(b, &v));

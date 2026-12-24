@@ -128,13 +128,14 @@ fn draw_row(
     let panel_end = label_end(label.as_str(), reason);
     let fmt = decode_menu::format(o);
     for e in entries {
-        let (x0, x1) = (col(e.start, per_px_q8), col(e.end(), per_px_q8).min(COL_MAX));
+        let (x0, x1) = (col(e.start, per_px_q8), col(e.end(), per_px_q8));
         if x0 > COL_MAX {
             continue;
         }
+        let right = if x1 > COL_MAX { RightEnd::Open } else { RightEnd::Closed };
         let x1 = x1.max(x0 + MIN_W - 1).min(COL_MAX);
         let colour = if e.fault == Fault::None { palette::MAGENTA } else { palette::RED };
-        bus_box(f, x0, x1, colour);
+        bus_box(f, (x0, x1), right, colour);
         // the visible part right of the label panel; inner width between the chamfers (2 px each
         // end) and the side lines; a part too narrow for one glyph shows no text, nothing is formatted
         let v0 = x0.max(panel_end + 1);
@@ -169,9 +170,17 @@ fn draw_row(
     }
 }
 
-/// One box x0..=x1 over rows ROW_TOP..=ROW_BOTTOM: filled with the band background, outline `c`, ends chamfered by 2 pixels
+/// The right end of an entry's box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RightEnd {
+    Closed,
+    /// The entry goes on past the last plot column: no side line, the outline runs to the edge.
+    Open,
+}
+
+/// One box x0..=x1 over rows ROW_TOP..=ROW_BOTTOM: filled with the band background, outline `c`, closed ends chamfered by 2 pixels
 /// (rows 0 / 13 start 2 columns in, rows 1 / 12 one column in); a box under 5 columns is a solid bar.
-fn bus_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
+fn bus_box(f: &mut Frame, (x0, x1): (i32, i32), right: RightEnd, c: Code) {
     if x1 - x0 < 4 {
         rect(f, Area { x0, x1, y0: ROW_TOP, y1: ROW_BOTTOM }, c);
         return;
@@ -179,12 +188,15 @@ fn bus_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
     for y in ROW_TOP..=ROW_BOTTOM {
         let k = (y - ROW_TOP).min(ROW_BOTTOM - y);
         let inset = 2 - k.min(2);
+        let x1 = if right == RightEnd::Open { x1 } else { x1 - inset };
         if k == 0 {
-            hline(f, x0 + inset, x1 - inset, y, c);
+            hline(f, x0 + inset, x1, y, c);
         } else {
-            hline(f, x0 + inset + 1, x1 - inset - 1, y, palette::BACKGROUND);
+            hline(f, x0 + inset + 1, x1, y, palette::BACKGROUND);
             hline(f, x0 + inset, x0 + inset, y, c);
-            hline(f, x1 - inset, x1 - inset, y, c);
+            if right == RightEnd::Closed {
+                hline(f, x1, x1, y, c);
+            }
         }
     }
 }

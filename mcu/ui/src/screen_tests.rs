@@ -1104,6 +1104,41 @@ fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
     LabelInputs::new(shown, [Probe::X1; 2], fft).and_then(|i| screen::fft_label_of(&i))
 }
 
+/// A channel with a current probe reads its FFT levels in dBA (the amperes every other readout of
+/// the
+/// channel shows), beside a voltage channel in dBV; the console reply names the unit of each.
+#[test]
+fn current_probe_fft_levels_read_dba() {
+    use fpgamap::fft::{Fft, Unit};
+    let mut shown = Setup::default();
+    shown.ch[0].on = true;
+    shown.ch[1].on = true;
+    shown.ch[0].range = 10; // 1 V/div
+    shown.ch[1].range = 10;
+    let peak = run_peak(100, -64).map(|r| r.peak); // -3.0 dBFS = 8.2 dBV
+    let cfg = Fft {
+        on: true,
+        unit: Unit::DbV,
+        source: fpgamap::fft::Source::Both { next_ch2: false },
+        ..Fft::default()
+    };
+    let fft = FftShown { cfg: Some(cfg), lanes: [peak; 2], ..FftShown::default() };
+    // 1 / 10 / 100 / 1000 mV per ampere = 1000 / 100 / 10 / 1 A per volt
+    for (option, ampere) in [(2, "68.2"), (3, "48.2"), (4, "28.2"), (5, "8.2")] {
+        let probe = [Probe::X1, Probe::of_option(option)];
+        let l =
+            LabelInputs::new(&shown, probe, &fft).and_then(|i| screen::fft_label_of(&i)).unwrap();
+        let [mut a, mut b, mut q] = [(); 3].map(|()| std::string::String::new());
+        l.body_line(0, &mut a).unwrap();
+        l.body_line(1, &mut b).unwrap();
+        l.query(&mut q).unwrap();
+        assert!(a.ends_with(" 8.2dBV"), "{a}");
+        assert!(b.ends_with(&std::format!(" {ampere}dBA")), "probe option {option}: {b}");
+        assert!(q.contains(" peak_db 8.2 peak_unit dBV peak2_hz "), "{q}");
+        assert!(q.ends_with(&std::format!(" peak2_db {ampere} peak2_unit dBA")), "{q}");
+    }
+}
+
 fn view_with<'a>(
     o: &'a Own,
     fft_cfg: Option<fpgamap::fft::Fft>,
@@ -1189,7 +1224,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                         c,
                         kind,
                         &screen::cursor_scale(user, &o.shown),
-                        false,
+                        cursor::Place::Left,
                         None,
                     );
                     let boxp: std::collections::BTreeSet<(usize, usize)> = area
@@ -1235,7 +1270,8 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
 }
 
 /// Time cursors whose active line is inside the box's top-left columns dodge
-/// the readout box to the top right (`cursor::readout_dodges`); a label block may sit there: the FFT label (rows 33..56),
+/// the readout box to the top right (`cursor::readout_place`); a label block may sit there: the FFT
+/// label (rows 33..56),
 /// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the Math label (one line, rows
 /// 33..44), so the dodged box must start right below the block's last row (`fft_label::last_row`). For every active
 /// choice (A / B / both) x label (none / FFT / FFT both spectra / Math) x (no / two) REF lines: the dodged box (the area
@@ -1283,13 +1319,15 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             let lanes = [(100, -64), (200, -128)]
                 .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
             let fft_on = matches!(case, Label::Fft | Label::FftBoth);
-            // both lines inside the top-left box columns (an inactive line outside them does not dodge: see readout_dodges)
+            // both lines inside the top-left box columns (an inactive line outside them does not
+            // dodge: see readout_place)
             o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
             let (c, user) = (&o.cursors, &o.menu.user);
             let scale = screen::cursor_scale(user, &o.shown);
             let kind = cursor::Kind::Time;
             assert!(
-                cursor::readout_dodges(c, kind, &scale, cursor::Active::from_menu(&o.menu.user)),
+                cursor::readout_place(c, kind, &scale, cursor::Active::from_menu(&o.menu.user))
+                    == cursor::Place::Right,
                 "active {active}: the test case must dodge"
             );
             let label = label_of(
@@ -1324,7 +1362,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 .filter(|&(x, _)| x >= 160)
                 .collect();
                 let refl = ink(&render(|f| main_screen::ref_info(f, refs, ref_top)));
-                let area = cursor::readout_area(c, kind, &scale, true, last_row).unwrap();
+                let area =
+                    cursor::readout_area(c, kind, &scale, cursor::Place::Right, last_row).unwrap();
                 let boxp = rect(area);
                 let ctx = std::format!(
                     "active {active} {case:?} refs {}",
@@ -1386,7 +1425,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                         "{ctx}: the label ink ends on the block's last row"
                     );
                     // the old placement (top of the trace area) hits the label block: what this test exists to catch
-                    let old = cursor::readout_area(c, kind, &scale, true, None).unwrap();
+                    let old =
+                        cursor::readout_area(c, kind, &scale, cursor::Place::Right, None).unwrap();
                     assert!(
                         !block.is_disjoint(&rect(old)),
                         "{ctx}: the old placement must overlap the label block"

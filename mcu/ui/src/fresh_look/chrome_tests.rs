@@ -599,12 +599,17 @@ fn power_icons_rect_covers_every_power_state() {
     use crate::main_screen::{MainView, PowerShown, draw};
     let crate::draw::Area { x0, x1, y0, y1 } = crate::main_chrome::POWER_ICONS;
     let base = crate::main_screen::REFERENCE_VIEW;
-    let at = |external, battery_bars, low_battery_warn| {
+    let at = |external, bars, low_battery_warn| {
         image(|b| {
             draw(
                 b,
                 &MainView {
-                    power: PowerShown { external, battery_bars, low_battery_warn, ..base.power },
+                    power: PowerShown {
+                        external,
+                        battery_bars: Some(bars),
+                        low_battery_warn,
+                        ..base.power
+                    },
                     ..base
                 },
             );
@@ -978,7 +983,7 @@ fn hor_cell_shows_the_ets_state() {
         );
         let mut sets = std::vec::Vec::new();
         for st in [EtsState::Fill, EtsState::Lock, EtsState::Timeout] {
-            let (_, c) = ets_tag(st).unwrap();
+            let (_, c) = ets_tag(st, false).unwrap();
             for acq_lp in [false, true] {
                 let img = image(|b| draw(b, &MainView { ets: st, acq_lp, ..base }));
                 let mut ink = std::vec::Vec::new();
@@ -1007,13 +1012,31 @@ fn hor_cell_shows_the_ets_state() {
         assert!(sets[4].len() > sets[0].len(), "{tb}: the timeout tag carries the '?'");
     }
     let colours =
-        [EtsState::Fill, EtsState::Lock, EtsState::Timeout].map(|s| ets_tag(s).unwrap().1);
+        [EtsState::Fill, EtsState::Lock, EtsState::Timeout].map(|s| ets_tag(s, false).unwrap().1);
     assert_eq!(colours[0], crate::carbon::GREY2, "filling = the dim grey of the mode tag");
     assert!(colours[0] != colours[1] && colours[1] != colours[2] && colours[0] != colours[2]);
     assert_eq!(
-        (ets_tag(EtsState::Fill).unwrap().0, ets_tag(EtsState::Timeout).unwrap().0),
+        (ets_tag(EtsState::Fill, false).unwrap().0, ets_tag(EtsState::Timeout, false).unwrap().0),
         ("ETS", "ETS?")
     );
+}
+
+/// Turning the timebase focuses the HOR cell: its ETS tag still shows whether the bins fill, are
+/// locked or timed out.
+#[test]
+fn focused_hor_cell_tells_the_ets_states_apart() {
+    use crate::main_screen::{MainView, REFERENCE_VIEW, draw};
+    use fpgamap::hold::EtsState;
+    let states = [EtsState::Fill, EtsState::Lock, EtsState::Timeout].map(|ets| {
+        image(|b| {
+            draw(b, &MainView { ets, focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW });
+        })
+    });
+    let differs = |a: &crate::Image, b: &crate::Image| {
+        (0..HEIGHT).any(|y| (0..WIDTH).any(|x| a.get(x, y) != b.get(x, y)))
+    };
+    assert!(differs(&states[0], &states[1]), "filling and locked look alike");
+    assert!(differs(&states[1], &states[2]), "locked and timed out look alike");
 }
 
 /// `live()` prints the sample rate and the Math scale with the look's kilo glyph ("k"); the no-prefix group has no space.

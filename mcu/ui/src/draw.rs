@@ -294,8 +294,8 @@ mod fresh_view_tests {
             let img = crate::tests::image(|f| {
                 cursor::draw_stacked(f, &c, Kind::Time, &sc, cursor::Active::Both, focused, None);
             });
-            let right = cursor::readout_dodges(&c, Kind::Time, &sc, cursor::Active::Both);
-            let a = cursor::readout_area(&c, Kind::Time, &sc, right, None).unwrap();
+            let place = cursor::readout_place(&c, Kind::Time, &sc, cursor::Active::Both);
+            let a = cursor::readout_area(&c, Kind::Time, &sc, place, None).unwrap();
             for y in a.y0..=a.y1 {
                 assert!(
                     (a.x0..=a.x1).all(|x| img.get(x as usize, y as usize) != Code::KEY),
