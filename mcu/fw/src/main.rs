@@ -74,6 +74,7 @@ mod acquire;
     )
 )]
 mod adc;
+mod cdc_tx;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(

@@ -462,7 +462,7 @@ pub(crate) fn frame_dump(
     spans: &[[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS]; 2],
     lane2: &[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS],
     end: (Option<u8>, u8, bool),
-    cdc_tx: &mut console::TxQueue,
+    cdc_tx: &mut crate::cdc_tx::TxQueue,
     send: &mut dyn FnMut(&[u8]) -> usize,
     clock: Clock,
     kick: &mut dyn FnMut(),
@@ -579,7 +579,7 @@ impl HeldUsb<'_> {
     }
 }
 
-fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut console::TxQueue) -> bool {
+fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut crate::cdc_tx::TxQueue) -> bool {
     // the queued console replies go out first; false = the host stalled
     let queued = cdc_tx.pending().len();
     let ok = pump.put(cdc_tx.pending());
@@ -596,7 +596,7 @@ pub(crate) fn frame_command(
     mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     mut usb: HeldUsb<'_>,
-    cdc_tx: &mut console::TxQueue,
+    cdc_tx: &mut crate::cdc_tx::TxQueue,
     kick: &mut dyn FnMut(),
 ) {
     finish_sweep(&mut glass, s);
@@ -640,7 +640,7 @@ pub(crate) fn screenshot(
     mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     usb: HeldUsb<'_>,
-    cdc_tx: &mut console::TxQueue,
+    cdc_tx: &mut crate::cdc_tx::TxQueue,
     kick: &mut dyn FnMut(),
 ) {
     let target =
@@ -679,7 +679,7 @@ pub(crate) fn screenshot_usb(
     mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     mut usb: HeldUsb<'_>,
-    cdc_tx: &mut console::TxQueue,
+    cdc_tx: &mut crate::cdc_tx::TxQueue,
     kick: &mut dyn FnMut(),
 ) {
     finish_sweep(&mut glass, s);

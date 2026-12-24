@@ -235,7 +235,7 @@ pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
 /// The SAVE line of a finished / refused file save onto the CDC queue (fw pass::files): its Line lives in this cold
 /// frame, not in files_body's.
 #[inline(never)]
-pub(crate) fn push_save_line(tx: &mut console::TxQueue, o: &files::Outcome) {
+pub(crate) fn push_save_line(tx: &mut crate::cdc_tx::TxQueue, o: &files::Outcome) {
     let mut out = Line::new();
     file_reply(&mut out, FileReply::Save(o));
     let _ = tx.push(out.as_bytes());

@@ -1102,38 +1102,6 @@ fn scpi_line_carries_its_message() {
     assert_eq!(c.scpi_message(), b"*IDN?");
 }
 
-#[test]
-fn tx_queue_compacts_truncates_and_refuses_overflow() {
-    let mut q = TxQueue::new();
-    q.push(&[1; 1000]).unwrap();
-    assert!(q.push(&[2; 100]).is_err(), "no room, nothing sent yet");
-    q.consumed(600);
-    q.push(&[2; 100]).unwrap(); // compaction makes room
-    assert_eq!(q.pending().len(), 500);
-    let mark = q.pending_len();
-    q.push(b"partial").unwrap();
-    q.truncate(mark);
-    assert_eq!(q.pending_len(), 500);
-    q.consumed(500);
-    assert_eq!(q.pending_len(), 0);
-}
-
-/// The CDC overflow rule of a SCPI run (scpi::Reply): what this run queued goes, older pending bytes and the bytes
-/// already taken by the serial port stay, the failed query's empty line ends the reply.
-#[test]
-fn tx_queue_scpi_reply_overflow_drops_only_this_run() {
-    use scpi::{Output, Reply};
-    let mut q = TxQueue::new();
-    q.push(b"sent-").unwrap();
-    q.consumed(5);
-    q.push(b"older").unwrap();
-    let mut r = q.scpi_reply();
-    r.write_bytes(b"this run").unwrap();
-    assert!(r.write_bytes(&[0; 1024]).is_err());
-    r.overflowed();
-    assert_eq!(q.pending(), b"older\n");
-}
-
 trait ReplyStart {
     #[expect(
         clippy::wrong_self_convention,

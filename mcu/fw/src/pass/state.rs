@@ -278,7 +278,7 @@ pub(crate) struct UsbState {
     pub(crate) cdc_pos: usize,
     pub(crate) cdc_len: usize,
     pub(in crate::pass) screen_wait: fpgamap::start::ScreenWait<'static>,
-    pub(crate) cdc_tx: &'static mut console::TxQueue,
+    pub(crate) cdc_tx: &'static mut crate::cdc_tx::TxQueue,
     /// host block-write count seen last pass and the ms it last changed.
     pub(in crate::pass) host_writes: u32,
     pub(in crate::pass) host_write_ms: Option<u32>,
@@ -439,7 +439,7 @@ static mut MSC_BLOCK: [u8; spi_flash::SECTOR_SIZE] = [0; spi_flash::SECTOR_SIZE]
 // static: buffer >= 1 KB: USBTMC transfer buffers
 static mut TMC_STATE: MaybeUninit<tmc::State> = MaybeUninit::uninit();
 // static: buffer >= 1 KB: console transmit queue
-static mut CDC_TX: console::TxQueue = console::TxQueue::new();
+static mut CDC_TX: crate::cdc_tx::TxQueue = crate::cdc_tx::TxQueue::new();
 /// The UI overlay band (band renderer: one 8-row band, 1,280 B, instead of a 38,400 B full frame; display.rs).
 // static: buffer >= 1 KB: the 1,280 B overlay band
 static mut FRAME: ui::Frame = ui::Frame::new();
@@ -461,7 +461,7 @@ pub(crate) struct UsbBufs {
     pub(crate) bus: &'static mut MaybeUninit<usb_device::bus::UsbBusAllocator<UsbBusT>>,
     pub(crate) transport: &'static mut [u8; 512],
     pub(crate) tmc_state: &'static mut MaybeUninit<tmc::State>,
-    pub(crate) cdc_tx: &'static mut console::TxQueue,
+    pub(crate) cdc_tx: &'static mut crate::cdc_tx::TxQueue,
 }
 
 /// The static buffers, taken with the owner slots (`take_owners`): `main` lends the sector block to the file opens and

@@ -62,7 +62,6 @@ dependencies = [
  "fpga-model",
  "fpgamap",
  "scope-core",
- "scpi",
  "ui",
 ]
 

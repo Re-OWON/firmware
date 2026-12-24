@@ -7,7 +7,6 @@ description = "Debug / rescue console line parser + CDC transmit queue of the HD
 
 [dependencies]
 scope-core = { path = "../scope-core" }
-scpi = { path = "../scpi" }
 ui = { path = "../ui" }
 fpgamap = { path = "../fpgamap" }
 

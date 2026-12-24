@@ -25,8 +25,7 @@
 //!   Flash   SREAD? S1ID? S1CRC? S1E S1W RELOAD
 //!   Scpi    SCPI
 //! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
-//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules), tx.rs
-//! (`TxQueue` / `ScpiReply`, the CDC transmit queue, kept in this crate on purpose);
+//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules);
 //! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
 //! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
 //! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
@@ -59,7 +58,6 @@ mod args;
 mod gate;
 mod parse;
 pub mod reply;
-mod tx;
 
 use args::*;
 pub use args::{BusWriteTest, GenModCmd, XW_MAX_FRAMES, XwMode};
@@ -68,7 +66,6 @@ pub use gate::{
     shadow_readback_claim,
 };
 use parse::*;
-pub use tx::{ScpiReply, TxQueue};
 
 pub const VERSION: &str = "0.1";
 /// `HANG`: the no-kick spin bound, ms (> the ~19 s FWDGT period; < the 35.8 s DWT wrap at 120 MHz: one u32 cycle span).

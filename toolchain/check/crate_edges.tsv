@@ -20,7 +20,6 @@ console	app	dev
 console	fpga-model	dev
 console	fpgamap	dep
 console	scope-core	dep
-console	scpi	dep
 console	ui	dep
 dmm	scope-core	dep
 drivers	fat	dep
