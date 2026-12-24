@@ -9,6 +9,30 @@ use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::focus::{MenuChoices, coerce_depth, fft_depth};
 use crate::start::Setup;
 
+// The option indices of the items `choices` reads, in the order of each item's option list (the
+// 0 / 1 of a two-state item says which option is the one named here).
+/// Switch (On, Off): On.
+pub(super) const SWITCH_ON: u8 = 0;
+/// Bandwidth (Full, 20MHz): 20MHz.
+const BANDWIDTH_20MHZ: u8 = 1;
+/// Slope (Rising, Falling): Falling.
+const SLOPE_FALLING: u8 = 1;
+/// Trigger coupling (DC, AC): AC.
+const COUPLING_AC: u8 = 1;
+/// Pulse condition (longer, shorter): shorter.
+const CONDITION_SHORTER: u8 = 1;
+/// XY mode (Off, On): On.
+const XY_ON: u8 = 1;
+/// Serial trigger ID Ext and Data (Off, On): On.
+pub(super) const OPTION_ON: u8 = 1;
+/// HOR "Length" option of 8K.
+const LENGTH_8K: u8 = 1;
+/// Trigger Mode options (Auto, Normal, Single): the last two.
+const MODE_NORMAL: u8 = 1;
+const MODE_SINGLE: u8 = 2;
+/// Acquisition (Sample, Peak, HiRes, ETS): Peak.
+const ACQ_PEAK: u8 = 1;
+
 /// The acquisition choices of the menu values (shared by the key path and the SCPI tree).
 // cold: runs per key press, SCPI message or settings load, never per pass
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -18,29 +42,32 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
     use Setting as S;
     let coupling = |s| crate::fe::Coupling::from_setting(get(s)).unwrap_or(crate::fe::Coupling::Dc);
     crate::focus::MenuChoices {
-        on: [get(S::Ch1Switch) == 0, get(S::Ch2Switch) == 0], // On, Off
-        coupling: [coupling(S::Ch1Coupling), coupling(S::Ch2Coupling)], // DC, AC, Ground
-        bw_limit: [get(S::Ch1Bandwidth) == 1, get(S::Ch2Bandwidth) == 1], // Full, 20MHz
+        on: [get(S::Ch1Switch) == SWITCH_ON, get(S::Ch2Switch) == SWITCH_ON],
+        coupling: [coupling(S::Ch1Coupling), coupling(S::Ch2Coupling)], // DC, AC, Ground (`Coupling::from_setting`)
+        bw_limit: [
+            get(S::Ch1Bandwidth) == BANDWIDTH_20MHZ,
+            get(S::Ch2Bandwidth) == BANDWIDTH_20MHZ,
+        ],
         // runtime only: UserSettings::choices sets it
         invert: [false; 2],
         depth: match get(S::RecordLength) {
-            1 => Depth::K8,
-            2 => Depth::K32,          // deep record (deep-depth review)
+            LENGTH_8K => Depth::K8,
+            LENGTH_32K => Depth::K32, // deep record (deep-depth review)
             LENGTH_64K => Depth::K64, // one channel only (deep-depth review; coerce_length)
             _ => Depth::K4,
         },
         trig_source: get(S::TriggerSource) & 1,
-        slope: if get(S::TriggerSlope) == 1 { Slope::Falling } else { Slope::Rising },
+        slope: if get(S::TriggerSlope) == SLOPE_FALLING { Slope::Falling } else { Slope::Rising },
         sweep: match get(S::TriggerMode) {
-            1 => crate::acq::Sweep::Normal,
-            2 => crate::acq::Sweep::Single,
+            MODE_NORMAL => crate::acq::Sweep::Normal,
+            MODE_SINGLE => crate::acq::Sweep::Single,
             _ => crate::acq::Sweep::Auto,
         },
-        trig_ac: get(S::TriggerCoupling) == 1, // DC, AC
+        trig_ac: get(S::TriggerCoupling) == COUPLING_AC,
         // the decode options and the protocol's value meaning come with `UserSettings::choices`
         trig_qual: crate::acq::TrigQual {
             kind: crate::acq::TrigKind::from_index(get(S::TriggerType)),
-            shorter: get(S::TriggerCondition) == 1, // longer, shorter
+            shorter: get(S::TriggerCondition) == CONDITION_SHORTER,
             time: get(S::TriggerTime),
             band: get(S::TriggerBand),
             holdoff: get(S::TriggerHoldoff),
@@ -50,11 +77,11 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             id: serial_value(values),
             ..crate::acq::SerialValue::default()
         }),
-        xy: get(S::XyMode) == 1,                // Off, On
+        xy: get(S::XyMode) == XY_ON,
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: match get(S::Acquisition) {
             // Sample, Peak, HiRes, ETS (= Sample on the bus, hold_ets.rs)
-            1 => crate::acq::AcqMode::Peak,
+            ACQ_PEAK => crate::acq::AcqMode::Peak,
             ACQ_HIRES => crate::acq::AcqMode::HiRes,
             _ => crate::acq::AcqMode::Sample,
         },

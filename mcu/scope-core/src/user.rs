@@ -167,7 +167,7 @@ pub use values::{
     LENGTH_32K, LENGTH_64K, choices, coerce_length, length_64k_allowed, put_choices, saved_form,
     serial_value,
 };
-use values::{coerce_serial, serial_trigger_ok};
+use values::{OPTION_ON, SWITCH_ON, coerce_serial, serial_trigger_ok};
 
 /// The Measure Source option index of the Math stream (menu options CH1, CH2, Math).
 pub const MEASURE_SOURCE_MATH: u8 = 2;
@@ -669,7 +669,8 @@ impl UserSettings {
     /// the whole choice set: the menu draw path reads it every pass (Low-pass corner labels),
     /// `choices` is cold.
     pub fn acq_on(&self) -> [bool; 2] {
-        let on = [self.get(Setting::Ch1Switch) == 0, self.get(Setting::Ch2Switch) == 0]; // On, Off
+        let on =
+            [self.get(Setting::Ch1Switch) == SWITCH_ON, self.get(Setting::Ch2Switch) == SWITCH_ON];
         crate::chan_math::ch_on_with_math(on, self.math() != 0)
     }
 
@@ -687,11 +688,10 @@ impl UserSettings {
             let p = decode_menu::protocol(decode);
             let get = |s: Setting| values[s as usize];
             let n = c.trig_qual.serial_value().id;
-            let ext = p == P::Can && get(Setting::TriggerIdExt) == 1;
-            let data = (get(Setting::TriggerDataOn) == 1 && matches!(p, P::Can | P::Uart | P::I2c))
-                .then(|| {
-                    (get(Setting::TriggerByteHi) & 15) << 4 | get(Setting::TriggerByteLo) & 15
-                });
+            let ext = p == P::Can && get(Setting::TriggerIdExt) == OPTION_ON;
+            let data = (get(Setting::TriggerDataOn) == OPTION_ON
+                && matches!(p, P::Can | P::Uart | P::I2c))
+            .then(|| (get(Setting::TriggerByteHi) & 15) << 4 | get(Setting::TriggerByteLo) & 15);
             let v = crate::acq::SerialValue {
                 id: match p {
                     P::Can if !ext => n & 0x7FF,
