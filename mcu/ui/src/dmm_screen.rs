@@ -47,7 +47,7 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
     };
     if let Some(n) = fkey {
         // Stock F keys clear the local hold and send no byte 1 (the stock DMM reference 'Stock UX'); REL is the chip's (frame b7 bit 6).
-        d.hold = false;
+        d.set_hold(false);
         return match dmm::fkey_target(n, cur) {
             Some(t) => DmmEvent::Run(dmm::plan_to(cur, t)),
             None => DmmEvent::Redraw,
@@ -77,8 +77,9 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
                 d.note = "No reading to hold"; // HYPOTHESIS: wording is ours
                 return DmmEvent::Redraw;
             }
+            // the hold is local (no chip key: byte 1 only toggles frame bit b7.5)
             d.set_hold(!d.hold);
-            DmmEvent::Run(dmm::hold_plan())
+            DmmEvent::Redraw
         }
         // scope keys: the fw shows the note line text
         k if crate::note::scope_key_refused(k) => DmmEvent::Redraw,

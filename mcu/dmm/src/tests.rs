@@ -430,7 +430,6 @@ fn key_plans_and_refusals() {
     assert_eq!(rel_plan(st(Func::Cap, Input::Cap), false).unwrap().steps(), &[Step::Key(ChipKey::Rel)]);
     assert_eq!(auto_plan().steps(), &[Step::Key(ChipKey::Auto), Step::WaitMs(AUTO_WAIT_MS)]);
     assert_eq!(kick_plan().steps(), &[Step::Key(ChipKey::Range), Step::WaitMs(KICK_WAIT_MS)]);
-    assert_eq!(hold_plan().steps(), &[Step::Key(ChipKey::Hold)]);
 }
 
 #[test]

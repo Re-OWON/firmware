@@ -180,7 +180,7 @@ fn scope_keys_are_refused_with_a_note() {
 fn hold_freezes_shown_reading() {
     let mut d = running();
     let _ = d.frame(&DCV);
-    assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Run(dmm::hold_plan()));
+    assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
     assert!(d.hold);
     let other = pl(3, 2, 999, 0x10, 0x01, 0x20, 0);
     let _ = d.frame(&other);
@@ -217,7 +217,7 @@ fn fkeys_clear_local_hold_without_chip_hold_byte() {
 }
 
 /// A hold press with no reading is refused with a note (no plan, no state change); an OL reading
-/// is a reading and holds; releasing sends the plan.
+/// is a reading and holds; Run/Stop carries no chip plan (the hold is local).
 #[test]
 fn hold_refused_without_reading() {
     let mut d = running();
@@ -228,10 +228,10 @@ fn hold_refused_without_reading() {
     assert_eq!(d.note, "No reading to hold");
     // an OL reading holds
     let _ = d.frame(&pl(3, 4, 10001, 0, 1, 0, 0));
-    assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Run(dmm::hold_plan()));
+    assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
     assert!(d.hold);
     // release
-    assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Run(dmm::hold_plan()));
+    assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
     assert!(!d.hold);
 }
 
