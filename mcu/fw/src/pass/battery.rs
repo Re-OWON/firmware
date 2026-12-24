@@ -1,7 +1,7 @@
 //! Battery rules and the update flag: the reading source, the update-flag write, the menu's About / Upgrade effects.
-use crate::{adc, msc, status_page};
 use crate::pass::image::about_open;
 use crate::pass::state::About;
+use crate::{adc, msc, status_page};
 
 /// The battery reading of every battery rule (2 s poll + low-battery power-off, Save -> File, Upgrade arm, S1E): the
 /// ADC with the console `BAT FORCE` value applied, so each refusal can be tested on the unit. `BAT?` reads the ADC
@@ -35,14 +35,26 @@ impl BatterySource<'_> {
 
 /// Set the bootloader's update flag with the page copy in the lent MSC block (status_page.rs). Err =
 /// the reply text with a leading space (the KEY reply appends it; the console trims it).
-pub(crate) fn set_update_flag(disk: &mut msc::Disk, armed: bool, kick: &mut dyn FnMut()) -> Result<(), &'static str> {
+pub(crate) fn set_update_flag(
+    disk: &mut msc::Disk,
+    armed: bool,
+    kick: &mut dyn FnMut(),
+) -> Result<(), &'static str> {
     match disk.lend_keep(|block, held| status_page::set_update_flag(block, held, armed, kick)) {
         None => Err(" ERR mass storage transfer in progress, try again"),
         Some(Ok(())) => Ok(()),
-        Some(Err(status_page::StatusError::UnknownFlag(_))) => Err(" ERR flag word not 0/1/erased, nothing written"),
-        Some(Err(status_page::StatusError::Program)) => Err(" ERR program (USB drive off until a write succeeds)"),
-        Some(Err(status_page::StatusError::Verify)) => Err(" ERR verify (USB drive off until a write succeeds)"),
-        Some(Err(status_page::StatusError::Timeout)) => Err(" ERR flash busy timeout (USB drive off until a write succeeds)"),
+        Some(Err(status_page::StatusError::UnknownFlag(_))) => {
+            Err(" ERR flag word not 0/1/erased, nothing written")
+        }
+        Some(Err(status_page::StatusError::Program)) => {
+            Err(" ERR program (USB drive off until a write succeeds)")
+        }
+        Some(Err(status_page::StatusError::Verify)) => {
+            Err(" ERR verify (USB drive off until a write succeeds)")
+        }
+        Some(Err(status_page::StatusError::Timeout)) => {
+            Err(" ERR flash busy timeout (USB drive off until a write succeeds)")
+        }
     }
 }
 
@@ -62,7 +74,11 @@ pub(crate) struct MenuEffects<'a, 'b, B: fpgamap::Bus> {
 // Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub(crate) fn menu_effects(menu: &mut ui::menu::Menu, event: ui::menu::Event, fx: &mut MenuEffects<'_, '_, impl fpgamap::Bus>) -> &'static str {
+pub(crate) fn menu_effects(
+    menu: &mut ui::menu::Menu,
+    event: ui::menu::Event,
+    fx: &mut MenuEffects<'_, '_, impl fpgamap::Bus>,
+) -> &'static str {
     ui::menu::effects(menu, event, fx)
 }
 

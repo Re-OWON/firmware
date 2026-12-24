@@ -19,7 +19,7 @@
 //! names the unit. A trace that changes while the file is written (a new FFT run on a live
 //! record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV ends on a changed record); a held view
 //! never changes.
-use crate::export::{step, Export, Line, Rows};
+use crate::export::{Export, Line, Rows, step};
 use crate::{FileResult, Lend, Outcome, SECTOR};
 use core::fmt::{self, Write};
 use fpgamap::csv::fixed;
@@ -64,7 +64,13 @@ impl Head {
 impl Head {
     /// The head of the view `f`: the shown spectra (CH1+CH2 = every channel that is on and has a run, the screen's lanes,
     /// else trace 0), the shown span, the peak table of the first lane. None = no spectrum shown (FFT off, no run).
-    fn new(f: Option<Fft>, rate_milli_sps: u64, ch_on: [bool; 2], off: [i32; 2], traces: &[Trace; 2]) -> Option<Head> {
+    fn new(
+        f: Option<Fft>,
+        rate_milli_sps: u64,
+        ch_on: [bool; 2],
+        off: [i32; 2],
+        traces: &[Trace; 2],
+    ) -> Option<Head> {
         let f = f.filter(|f| f.on)?;
         let mut lane = [0u8; 2];
         let mut lanes = 0;
@@ -79,11 +85,23 @@ impl Head {
         }
         let (start_mhz, stop_mhz) = fft::range_milli_hz(&f, rate_milli_sps);
         let table = fft_peaks::build(&traces[lane[0] as usize], &f, rate_milli_sps);
-        let mut head = Head { lane, lanes: lanes as u8, source: f.source.option(), start_mhz, stop_mhz, table, rows: table.len(), sum: 0, dbv: false, off: [0; 2] };
+        let mut head = Head {
+            lane,
+            lanes: lanes as u8,
+            source: f.source.option(),
+            start_mhz,
+            stop_mhz,
+            table,
+            rows: table.len(),
+            sum: 0,
+            dbv: false,
+            off: [0; 2],
+        };
         if f.dbv && !f.source.is_math() {
             // the lane's channel as the header names it
             head.dbv = true;
-            head.off = [0, 1].map(|k| off[if head.source > 2 { head.lane[k] } else { head.source } as usize]);
+            head.off = [0, 1]
+                .map(|k| off[if head.source > 2 { head.lane[k] } else { head.source } as usize]);
         }
         head.sum = checksum(traces, &head);
         Some(head)
@@ -127,7 +145,9 @@ fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
             for &i in lanes {
                 // CH1+CH2 (option 3) names the lane's channel, else the view's source
                 l.write_str(",")?;
-                l.write_str(["CH1", "CH2", "Math"][if h.source > 2 { i } else { h.source }.min(2) as usize])?;
+                l.write_str(
+                    ["CH1", "CH2", "Math"][if h.source > 2 { i } else { h.source }.min(2) as usize],
+                )?;
                 l.write_str(" ")?;
                 l.write_str(unit)?;
             }
@@ -175,7 +195,15 @@ impl FftCsvIo {
     /// acq::Acq::rate_milli_sps), `ch_on` = the shown setup's channel enables. The outcome at once when it cannot start:
     /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown). `off` = dBV - dBFS per channel in tenths
     /// (`ui::fft_label::level_offset_tenths` of the shown range and probe), used only in the dBV Unit.
-    pub fn request(&mut self, f: Option<Fft>, rate_milli_sps: u64, ch_on: [bool; 2], off: [i32; 2], traces: &[Trace; 2], ms: u32) -> Option<Outcome> {
+    pub fn request(
+        &mut self,
+        f: Option<Fft>,
+        rate_milli_sps: u64,
+        ch_on: [bool; 2],
+        off: [i32; 2],
+        traces: &[Trace; 2],
+        ms: u32,
+    ) -> Option<Outcome> {
         let refuse = if !self.idle() {
             Some(FileResult::Busy)
         } else {
@@ -192,11 +220,19 @@ impl FftCsvIo {
 
     /// One pass: a changed view or the save deadline ends the export early, else one skeleton step (one cluster).
     /// Some = the export ended.
-    pub fn poll<D: Lend>(&mut self, drive: &mut D, traces: &[Trace; 2], ms: u32) -> Option<Outcome> {
+    pub fn poll<D: Lend>(
+        &mut self,
+        drive: &mut D,
+        traces: &[Trace; 2],
+        ms: u32,
+    ) -> Option<Outcome> {
         if self.idle() {
             return None;
         }
-        let end = self.overdue(ms).or_else(|| (self.save.holds() && checksum(traces, &self.head) != self.head.sum).then_some(FileResult::NoData));
+        let end = self.overdue(ms).or_else(|| {
+            (self.save.holds() && checksum(traces, &self.head) != self.head.sum)
+                .then_some(FileResult::NoData)
+        });
         let head = &self.head;
         let line = &mut |r: usize, dst: &mut [u8]| line(dst, r, head, traces);
         let mut text = Rows { row: ROW, lines: head.lines(), line };

@@ -2,16 +2,24 @@
 
 use super::*;
 
-
 // ---- channels ----
 
 /// The PROBe:UNIT nodes are thin stubs over one body each (shared body in flash, the instances only pass C).
-fn probe_unit_q<const C: usize>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn probe_unit_q<const C: usize>(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     probe_unit_query(C, i, call, out)
 }
 
 #[inline(never)]
-fn probe_unit_query(c: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn probe_unit_query(
+    c: usize,
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     call.params.done()?;
     out.write_str(if probe_is_amp(i, c) { "A" } else { "V" })?;
     Ok(())
@@ -37,13 +45,20 @@ fn probe_unit_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error
     let amp = call.params.choice(&["V", "A"])? == 1;
     call.params.done()?;
     if amp != probe_is_amp(i, c) {
-        i.set_menu([Setting::Ch1Probe, Setting::Ch2Probe][c & 1], if amp { user::PROBE_FACTOR.len() as u8 - 1 } else { 0 })?;
+        i.set_menu(
+            [Setting::Ch1Probe, Setting::Ch2Probe][c & 1],
+            if amp { user::PROBE_FACTOR.len() as u8 - 1 } else { 0 },
+        )?;
     }
     Ok(())
 }
 
 /// The four channel nodes below are thin stubs over one body each (shared body in flash, the instances only pass C).
-fn scale_q<const C: usize>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn scale_q<const C: usize>(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     scale_query(C, i, call, out)
 }
 
@@ -63,16 +78,29 @@ fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let volts = positive(call.params.scaled(&[tip_unit(i, c)])?)?;
     call.params.done()?;
     let probe = i.probe(c);
-    let r = nearest(volts, -6, (RANGE_MIN as usize..=RANGE_MAX as usize).map(|r| (r, u64::from(vdiv_uv(r as u8)) * probe)));
+    let r = nearest(
+        volts,
+        -6,
+        (RANGE_MIN as usize..=RANGE_MAX as usize).map(|r| (r, u64::from(vdiv_uv(r as u8)) * probe)),
+    );
     i.edit_user(|u| u.ch[c].range = r as u8)
 }
 
-fn offset_q<const C: usize>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn offset_q<const C: usize>(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     offset_query(C, i, call, out)
 }
 
 #[inline(never)]
-fn offset_query(c: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn offset_query(
+    c: usize,
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     call.params.done()?;
     fixed(out, i.user().ch[c].pos as i64, PX_PER_DIV as i64, 2)?;
     Ok(())
@@ -213,7 +241,12 @@ fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     if !i.stopped() || i.facts.seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
         return Err(Error::SETTINGS_CONFLICT);
     }
-    sci(out, (i.facts.seg.time_clocks as i64).saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000), -12, 9)?;
+    sci(
+        out,
+        (i.facts.seg.time_clocks as i64).saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000),
+        -12,
+        9,
+    )?;
     Ok(())
 }
 
@@ -289,9 +322,18 @@ fn serial_data_top(i: &Remote) -> i32 {
 /// The ID / value of the menu, up to Digit 7 (bit 28): Digit 7 .. 3, then the three nibbles Digit 2 .. 0.
 fn serial_data(values: &[u8; SETTINGS]) -> u32 {
     use Setting::*;
-    [TriggerDigit7, TriggerDigit6, TriggerDigit5, TriggerDigit4, TriggerDigit3, TriggerDataHi, TriggerDataMid, TriggerDataLo]
-        .iter()
-        .fold(0, |acc, s| acc << 4 | u32::from(values[*s as usize] & 15))
+    [
+        TriggerDigit7,
+        TriggerDigit6,
+        TriggerDigit5,
+        TriggerDigit4,
+        TriggerDigit3,
+        TriggerDataHi,
+        TriggerDataMid,
+        TriggerDataLo,
+    ]
+    .iter()
+    .fold(0, |acc, s| acc << 4 | u32::from(values[*s as usize] & 15))
 }
 
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
@@ -312,9 +354,18 @@ fn serial_data_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     if !(0..=serial_data_top(i)).contains(&n) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
-    for (k, s) in [TriggerDataLo, TriggerDataMid, TriggerDataHi, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6, TriggerDigit7]
-        .into_iter()
-        .enumerate()
+    for (k, s) in [
+        TriggerDataLo,
+        TriggerDataMid,
+        TriggerDataHi,
+        TriggerDigit3,
+        TriggerDigit4,
+        TriggerDigit5,
+        TriggerDigit6,
+        TriggerDigit7,
+    ]
+    .into_iter()
+    .enumerate()
     {
         i.set_menu(s, (n >> (4 * k) & 15) as u8)?;
     }
@@ -325,7 +376,11 @@ fn serial_data_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 fn serial_data2_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let v = i.menu();
-    write!(out, "{}", (v[Setting::TriggerByteHi as usize] & 15) << 4 | (v[Setting::TriggerByteLo as usize] & 15))?;
+    write!(
+        out,
+        "{}",
+        (v[Setting::TriggerByteHi as usize] & 15) << 4 | (v[Setting::TriggerByteLo as usize] & 15)
+    )?;
     Ok(())
 }
 
@@ -367,7 +422,11 @@ pub(super) static TRIGGER: [Node<Instrument>; 8] = [
 // ---- measurement ----
 
 /// `MEASurement:CH<C+1>:<item>?`, K = `measure::Kind::index` (the table below names the kind).
-fn meas_q<const C: usize, const K: usize>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn meas_q<const C: usize, const K: usize>(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     meas_query(K << 1 | C, i, call, out)
 }
 
@@ -511,7 +570,9 @@ fn brightness_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(
 fn brightness_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let pct = call.params.number_unit("%")?;
     call.params.done()?;
-    if pct.cmp_value(Dec::int(5)) == Ordering::Less || pct.cmp_value(Dec::int(105)) != Ordering::Less {
+    if pct.cmp_value(Dec::int(5)) == Ordering::Less
+        || pct.cmp_value(Dec::int(105)) != Ordering::Less
+    {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
     i.set_menu(Setting::Brightness, (pct.ratio(1, -1, 1, 100) - 1).clamp(0, 9) as u8)?;
@@ -525,14 +586,16 @@ fn system_version(_: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     Ok(())
 }
 
-pub(super) static SHUTDOWN_CHILDREN: [Node<Instrument>; 1] = [menu_node!("TIMe", ShutdownTime, SHUTDOWN)];
+pub(super) static SHUTDOWN_CHILDREN: [Node<Instrument>; 1] =
+    [menu_node!("TIMe", ShutdownTime, SHUTDOWN)];
 pub(super) static DISPLAY: [Node<Instrument>; 4] = [
     node!("BRIGhtness", Some(brightness_s), Some(brightness_q)),
     menu_node!("BACKlighttime", BacklightTime, BACKLIGHT),
     menu_node!("MENutime", MenuTime, MENU_TIME),
     menu_node!("AUTOdim", AutoDim, AUTO_DIM),
 ];
-static SYSTEM_ERROR: [Node<Instrument>; 1] = [node!("NEXT", None, Some(system_error_next::<Instrument>))];
+static SYSTEM_ERROR: [Node<Instrument>; 1] =
+    [node!("NEXT", None, Some(system_error_next::<Instrument>))];
 pub(super) static SYSTEM: [Node<Instrument>; 2] = [
     node!("ERRor", None, Some(system_error_next::<Instrument>), &SYSTEM_ERROR),
     node!("VERSion", None, Some(system_version)),
@@ -593,7 +656,17 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     let format = fpgamap::decode_menu::format(i.app().settings.decode());
     let first = next.unwrap_or(0);
     for (k, e) in p.entries.iter().enumerate().skip(first) {
-        let row = |w: &mut dyn Write| ui::event_list::csv_entry(w, p.first + k as u16, e, p.offset, format, trig, p.sample_rate);
+        let row = |w: &mut dyn Write| {
+            ui::event_list::csv_entry(
+                w,
+                p.first + k as u16,
+                e,
+                p.offset,
+                format,
+                trig,
+                p.sample_rate,
+            )
+        };
         let mut len = RowLen(0);
         let _ = row(&mut len);
         // a resumed run writes at least one row (the drained buffer takes it), so every run makes progress
@@ -620,7 +693,8 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
 use fpgamap::decode_menu::DecodeItem;
 
 /// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::OnOff`: Off, then `Protocol::DECODE`).
-const DECODE_TYPE: &[&str] = &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus"];
+const DECODE_TYPE: &[&str] =
+    &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus"];
 /// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a one-lane protocol; I2C / SPI
 /// lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
 const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
@@ -628,7 +702,7 @@ const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
 /// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS` for UART / LIN / Modbus (16 for
 /// UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN rate beyond them silently), CAN `CAN_RATES`, none for the rest.
 fn decode_rates(o: fpgamap::decode_menu::DecodeOptions) -> &'static [u32] {
-    use fpgamap::decode_menu::{protocol, Protocol as P, BAUDS, CAN_RATES};
+    use fpgamap::decode_menu::{BAUDS, CAN_RATES, Protocol as P, protocol};
     match protocol(o) {
         P::Uart | P::Lin | P::Modbus => &BAUDS[..DecodeItem::Baud.options_in(o) as usize],
         P::Can => &CAN_RATES,
@@ -666,7 +740,10 @@ fn decode_input_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
 fn decode_baud_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;
-    let k = decode_rates(i.decode_opts()).iter().position(|&b| b as i32 == n).ok_or(Error::DATA_OUT_OF_RANGE)?;
+    let k = decode_rates(i.decode_opts())
+        .iter()
+        .position(|&b| b as i32 == n)
+        .ok_or(Error::DATA_OUT_OF_RANGE)?;
     i.decode_put(DecodeItem::Baud, k)
 }
 /// `:DECode:BAUD?` = the rate the protocol's Baud item shows (0: the protocol has none).

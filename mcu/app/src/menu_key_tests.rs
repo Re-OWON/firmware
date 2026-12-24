@@ -21,7 +21,11 @@ impl core::ops::Deref for Menu {
 
 impl Menu {
     fn new() -> Self {
-        Menu { menu: ui::menu::Menu::new(), user: UserSettings::new(), fft: MenuItem::options_of(&Fft::DEFAULT) }
+        Menu {
+            menu: ui::menu::Menu::new(),
+            user: UserSettings::new(),
+            fft: MenuItem::options_of(&Fft::DEFAULT),
+        }
     }
 
     /// A key as the instrument runs it: an `Event::Fft(item)` moves the view's item to its next option.
@@ -31,7 +35,8 @@ impl Menu {
             self.fft = item.put(self.fft, (item.get(self.fft) + 1) % item.options());
         }
         if let Event::FftBack(item) = e {
-            self.fft = item.put(self.fft, (item.get(self.fft) + item.options() - 1) % item.options());
+            self.fft =
+                item.put(self.fft, (item.get(self.fft) + item.options() - 1) % item.options());
         }
         e
     }
@@ -57,8 +62,8 @@ impl Menu {
 /// it), one Set event and one acquisition restart (apply_menu change -> start: one CMD_ARM) per change.
 #[test]
 fn second_channel_at_64k_stores_32k() {
+    use crate::controls::{NO_MEANS, apply_menu};
     use fpgamap::acq::Depth;
-    use crate::controls::{apply_menu, NO_MEANS};
     let mut m = Menu::new();
     m.set(Setting::Ch2Switch, 1);
     m.set(Setting::RecordLength, LENGTH_64K);
@@ -88,7 +93,7 @@ fn second_channel_at_64k_stores_32k() {
 /// `main.rs focus(menu)` derived Trigger only while the Trigger menu was open, so Up after Return moved the channel.
 #[test]
 fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
-    use crate::controls::{arrow, Arrow, NO_MEANS};
+    use crate::controls::{Arrow, NO_MEANS, arrow};
     let mut m = Menu::new();
     let mut s = fpgamap::start::Setup::default();
     m.key(Key::Trigger, 0);
@@ -104,7 +109,7 @@ fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
 /// the stored focus is CURSOR: the arrows go to the focus before, not nowhere.
 #[test]
 fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it() {
-    use crate::controls::{arrow, Arrow, Focus, NO_MEANS};
+    use crate::controls::{Arrow, Focus, NO_MEANS, arrow};
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     m.key(Key::Measure, 10);
@@ -128,7 +133,7 @@ fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it
 // The fw key route (`App::key_route`) on the command_tests unit (App, menu, engine, bus).
 mod route {
     use crate::command_tests::Unit;
-    use crate::key_route::{key_route, KeyRoute, KeyStep, KeyUi};
+    use crate::key_route::{KeyRoute, KeyStep, KeyUi, key_route};
     use crate::scpi_tree::Mode;
     use ui::menu::{Act, Event, Key};
 
@@ -162,14 +167,24 @@ mod route {
         for mode in [Mode::Osc, Mode::Dmm, Mode::Gen] {
             let mut u = on(mode);
             for about in [false, true] {
-                assert_eq!(step(&mut u, Key::Shot, about), KeyStep::Done(Event::Do(Act::SaveImage)), "{mode:?} about {about}");
+                assert_eq!(
+                    step(&mut u, Key::Shot, about),
+                    KeyStep::Done(Event::Do(Act::SaveImage)),
+                    "{mode:?} about {about}"
+                );
                 assert_eq!(u.app.mode(), mode);
             }
             // the menu over the DMM / GEN rows open: Shot still saves and the menu stays
             if mode != Mode::Osc {
-                assert!(matches!(step(&mut u, Key::System, false), KeyStep::Menu { overlay: true, .. }));
+                assert!(matches!(
+                    step(&mut u, Key::System, false),
+                    KeyStep::Menu { overlay: true, .. }
+                ));
                 assert!(u.menu.is_open());
-                assert_eq!(step(&mut u, Key::Shot, false), KeyStep::Done(Event::Do(Act::SaveImage)));
+                assert_eq!(
+                    step(&mut u, Key::Shot, false),
+                    KeyStep::Done(Event::Do(Act::SaveImage))
+                );
                 assert!(u.menu.is_open());
             }
             // any other key with the About page open only closes it
@@ -199,7 +214,11 @@ mod route {
         let mut u = on(Mode::Dmm);
         u.app.set_log_running(true);
         assert_eq!(step(&mut u, Key::Save, false), KeyStep::Done(Event::Redraw));
-        assert_eq!(u.act, Some(Act::LogStop), "a running log: the Save key stops it (a stop is no drive write)");
+        assert_eq!(
+            u.act,
+            Some(Act::LogStop),
+            "a running log: the Save key stops it (a stop is no drive write)"
+        );
         u.app.set_log_running(false);
         assert_eq!(step(&mut u, Key::Save, false), KeyStep::Done(Event::Redraw));
         assert_eq!(u.act, Some(Act::LogStart));
@@ -248,20 +267,31 @@ mod route {
     #[test]
     fn shot_key_routes_to_the_image_save_on_every_screen() {
         // (about open, screen) = About over the scope screen, DMM, GEN, scope
-        let states = [(true, Mode::Osc), (false, Mode::Dmm), (false, Mode::Gen), (false, Mode::Osc)];
+        let states =
+            [(true, Mode::Osc), (false, Mode::Dmm), (false, Mode::Gen), (false, Mode::Osc)];
         for (about, mode) in states {
-            assert_eq!(key_route(Key::Shot, about, mode, false), KeyRoute::Shot, "about {about} {mode:?}");
+            assert_eq!(
+                key_route(Key::Shot, about, mode, false),
+                KeyRoute::Shot,
+                "about {about} {mode:?}"
+            );
             for key in Key::ALL.into_iter().filter(|k| *k != Key::Shot) {
                 let want = match (about, key, mode) {
                     (true, ..) => KeyRoute::AboutClose,
                     (_, Key::Mode, _) => KeyRoute::Mode,
                     // System opens the overlay on DMM and GEN, Save only on GEN (DMM Save = the data log)
-                    (_, Key::System, Mode::Dmm | Mode::Gen) | (_, Key::Save, Mode::Gen) => KeyRoute::Overlay,
+                    (_, Key::System, Mode::Dmm | Mode::Gen) | (_, Key::Save, Mode::Gen) => {
+                        KeyRoute::Overlay
+                    }
                     (_, _, Mode::Dmm) => KeyRoute::Dmm,
                     (_, _, Mode::Gen) => KeyRoute::Gen,
                     _ => KeyRoute::Scope,
                 };
-                assert_eq!(key_route(key, about, mode, false), want, "{key:?} about {about} {mode:?}");
+                assert_eq!(
+                    key_route(key, about, mode, false),
+                    want,
+                    "{key:?} about {about} {mode:?}"
+                );
             }
         }
     }
@@ -277,6 +307,10 @@ mod route {
         }
         assert_eq!(key_route(Key::Mode, false, Mode::Gen, true), KeyRoute::Mode);
         assert_eq!(key_route(Key::Shot, false, Mode::Dmm, true), KeyRoute::Shot);
-        assert_eq!(key_route(Key::Save, false, Mode::Dmm, false), KeyRoute::Dmm, "DMM Save stays the data log");
+        assert_eq!(
+            key_route(Key::Save, false, Mode::Dmm, false),
+            KeyRoute::Dmm,
+            "DMM Save stays the data log"
+        );
     }
 }

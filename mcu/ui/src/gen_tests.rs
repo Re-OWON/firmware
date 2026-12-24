@@ -1,13 +1,14 @@
 //! Host tests of the generator screen (ui/src/gen_screen.rs).
 extern crate std;
-use crate::gen_screen::*;
-use crate::gen_screen::page;
-use crate::menu::Key;
 use crate::Code;
+use crate::gen_screen::page;
+use crate::gen_screen::*;
+use crate::menu::Key;
 use fpgamap::gen::{Arb, Gen, Load, Shape};
 
 // GEN page drawing tests.
-#[path = "fresh_look/gen_page_tests.rs"] mod fresh_page;
+#[path = "fresh_look/gen_page_tests.rs"]
+mod fresh_page;
 
 /// The tests' pair of the app's generator settings (`App::gen`) and the screen state (`App::gen_ui`); the settings
 /// methods are reached through Deref, the screen's take the settings from the pair.
@@ -264,7 +265,11 @@ fn arb_type() {
     assert_eq!(g.kind, Kind::Dc);
     g.key(Key::F1);
     assert_eq!(g.kind, Kind::Sine);
-    assert_eq!(g.field(), Field::Ampl, "the DC list has 2 rows: the selection (Load, row 1) clamps there, then row 1 of Sine");
+    assert_eq!(
+        g.field(),
+        Field::Ampl,
+        "the DC list has 2 rows: the selection (Load, row 1) clamps there, then row 1 of Sine"
+    );
 }
 
 #[test]
@@ -369,7 +374,13 @@ fn console_gen_other_shapes_load_and_off() {
     g.take(Some(&a));
     assert!(g.on && g.high_z() && g.kind == Kind::Square);
     assert_eq!(g.gen(), a);
-    let p = console_gen(Shape::Pulse { duty: 250, rise_ns: 40, fall_ns: 60 }, 20_000, 1000, 200, Load::Ohm(75));
+    let p = console_gen(
+        Shape::Pulse { duty: 250, rise_ns: 40, fall_ns: 60 },
+        20_000,
+        1000,
+        200,
+        Load::Ohm(75),
+    );
     g.take(Some(&p));
     assert!(g.on && !g.high_z() && g.kind == Kind::Pulse);
     assert_eq!(g.gen(), p);
@@ -392,7 +403,13 @@ fn console_gen_fractional_hz_and_shape_params_read_back_exact() {
     for want in [
         console_gen_uhz(Shape::Sine, 1_500_000, 1000, 0, Load::Ohm(50)),
         console_gen_uhz(Shape::Ramp { symmetry: 250 }, 1_000_001, 1000, 0, Load::HighZ),
-        console_gen_uhz(Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 }, 12_340_000, 1000, -200, Load::Ohm(75)),
+        console_gen_uhz(
+            Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 },
+            12_340_000,
+            1000,
+            -200,
+            Load::Ohm(75),
+        ),
         console_gen_uhz(Shape::Sine, 30_000_000_000_000, 1000, 0, Load::Ohm(50)),
     ] {
         g.take(Some(&want));
@@ -416,7 +433,13 @@ fn console_gen_clamps_to_the_screen_limits() {
 fn console_gen_square_ignores_the_screen_pulse_duty() {
     // Review a screen duty of 20 % (Pulse) must not leak into a console GEN square (50 %)
     let mut g = Rig::new();
-    g.take(Some(&console_gen(Shape::Pulse { duty: 200, rise_ns: 40, fall_ns: 60 }, 1000, 1000, 0, Load::HighZ)));
+    g.take(Some(&console_gen(
+        Shape::Pulse { duty: 200, rise_ns: 40, fall_ns: 60 },
+        1000,
+        1000,
+        0,
+        Load::HighZ,
+    )));
     assert_eq!(g.get(Field::Duty), 200);
     let sq = console_gen(Shape::Square { duty: 500 }, 1000, 1000, 0, Load::HighZ);
     g.take(Some(&sq));
@@ -705,7 +728,10 @@ fn type_list_file_slots_and_top_bar() {
     }
     assert_eq!(names.len(), 27);
     assert_eq!(&names[..2], ["AmpALT", "AttALT"]);
-    assert_eq!(&names[16..], ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8", "UART", "LIN", "CAN"]);
+    assert_eq!(
+        &names[16..],
+        ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8", "UART", "LIN", "CAN"]
+    );
     assert_eq!(g.arb(), 0, "the 27th Next wraps to the first entry");
     // ARB3 = Type 18: the shape is the file slot 3 (never a built-in table), the top bar "Arb ARB3"
     g.s.set(Field::Type, 18);
@@ -719,7 +745,10 @@ fn type_list_file_slots_and_top_bar() {
     // a Sine with a file Type is a sine (the Type row is the Arb kind's)
     g.s.set(Field::Type, 23);
     g.s.set_kind(Kind::Sine);
-    assert_eq!((g.file_slot(), g.gen().shape, view(&g.s, &g.ui).title()), (None, Shape::Sine, "Sine"));
+    assert_eq!(
+        (g.file_slot(), g.gen().shape, view(&g.s, &g.ui).title()),
+        (None, Shape::Sine, "Sine")
+    );
     // the console takes a file slot: the Type row follows
     g.take(Some(&Gen { shape: Shape::File(8), ..Gen::default() }));
     assert_eq!((g.kind, g.arb(), g.file_slot()), (Kind::Arb, 23, Some(8)));
@@ -824,7 +853,12 @@ fn mod_row_cycles_the_modes_and_shows_the_rows_of_each() {
     assert_eq!((vw(&g).n_rows(), vw(&g).sel()), (6, 4));
     is(&g, 4, "Mod", "Off");
     assert_eq!(vw(&g).alternate(), None);
-    for (m, name, n) in [(ModMode::Sweep, "Sweep", 6), (ModMode::Am, "AM", 6), (ModMode::Fm, "FM", 6), (ModMode::Burst, "Burst", 6)] {
+    for (m, name, n) in [
+        (ModMode::Sweep, "Sweep", 6),
+        (ModMode::Am, "AM", 6),
+        (ModMode::Fm, "FM", 6),
+        (ModMode::Burst, "Burst", 6),
+    ] {
         assert_eq!(g.key(Key::Up), GenEvent::Changed);
         assert_eq!(g.modulation.mode, m);
         assert_eq!(g.ui.row(&g.s), Row::Mod);
@@ -1021,7 +1055,6 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
 
 // ---- the file preview from the loaded table ----
 
-
 /// A key edit of the carrier (frequency Down = longer carrier period) keeps the burst period >= its
 /// carrier-derived minimum (clamped up, as a Cycles step does), in every mode; the sweep time is left alone.
 #[test]
@@ -1067,7 +1100,12 @@ fn mod_row_keeps_sweep_time_and_burst_period() {
     // Off -> Sweep -> AM -> FM -> Burst -> Off (Up wraps), then back down through all
     for _ in 0..5 {
         assert_eq!(g.key(Key::Up), GenEvent::Changed);
-        assert_eq!((g.modulation.sweep_time_ms(), g.modulation.burst_period_us()), (2500, 1001), "{:?}", g.modulation.mode);
+        assert_eq!(
+            (g.modulation.sweep_time_ms(), g.modulation.burst_period_us()),
+            (2500, 1001),
+            "{:?}",
+            g.modulation.mode
+        );
     }
     assert_eq!(g.modulation.mode, ModMode::Off);
     for _ in 0..4 {
@@ -1093,7 +1131,15 @@ fn noise_row_steps_levels_and_shows_mvpp_at_the_load() {
     is(&g, 5, "Noise", "Off");
     assert_eq!(g.noise(), 0);
     // Up: the 7 levels as the added amplitude (default 1 Vpp at 50 ohm = top band, 369 uV / code open circuit), then wraps to Off
-    for (k, text) in [(1, "2.94 mVpp"), (2, "5.88 mVpp"), (3, "11.8 mVpp"), (4, "23.5 mVpp"), (5, "47.0 mVpp"), (6, "94.1 mVpp"), (7, "188 mVpp")] {
+    for (k, text) in [
+        (1, "2.94 mVpp"),
+        (2, "5.88 mVpp"),
+        (3, "11.8 mVpp"),
+        (4, "23.5 mVpp"),
+        (5, "47.0 mVpp"),
+        (6, "94.1 mVpp"),
+        (7, "188 mVpp"),
+    ] {
         assert_eq!(g.key(Key::Up), GenEvent::Changed);
         assert_eq!(g.noise(), k);
         is(&g, 5, "Noise", text);
@@ -1103,7 +1149,10 @@ fn noise_row_steps_levels_and_shows_mvpp_at_the_load() {
     assert_eq!(g.key(Key::Down), GenEvent::Changed);
     assert_eq!(g.noise(), 7);
     // other keys on the row do nothing
-    assert_eq!((g.key(Key::F2), g.key(Key::Left), g.key(Key::Right)), (GenEvent::Ignored, GenEvent::Ignored, GenEvent::Ignored));
+    assert_eq!(
+        (g.key(Key::F2), g.key(Key::Left), g.key(Key::Right)),
+        (GenEvent::Ignored, GenEvent::Ignored, GenEvent::Ignored)
+    );
 }
 
 #[test]

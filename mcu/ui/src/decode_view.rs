@@ -22,10 +22,10 @@
 //! 0, `run_end` shifts by take::Plan::decode_skip back to window samples); the caller passes the window's samples per
 //! plot column (x 256, decode_job::per_px_q8), so the same draw serves any window of the record.
 use crate::cursor::{COL_MAX, COL_MIN};
-use crate::draw::{hline, rect, text, text_width, Area};
-use crate::text::Text24;
+use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;
-use crate::{palette, Code, Frame};
+use crate::text::Text24;
+use crate::{Code, Frame, palette};
 use fpgamap::decode_job::Idle;
 use fpgamap::decode_menu::{self, DecodeOptions};
 use fpgamap::decode_uart::{Entry, Fault};
@@ -56,9 +56,20 @@ pub struct DecodeView<'a> {
 
 /// The bus row's view of the menu's decode options: nothing with decode Off or a menu open.
 /// `idle` = why the decode job has no key (None = it has one).
-pub fn view<'a>(m: &Menu, u: &crate::menu::UserSettings, entries: &'a [Entry], idle: Option<Idle>, per_px_q8: u32) -> DecodeView<'a> {
+pub fn view<'a>(
+    m: &Menu,
+    u: &crate::menu::UserSettings,
+    entries: &'a [Entry],
+    idle: Option<Idle>,
+    per_px_q8: u32,
+) -> DecodeView<'a> {
     let o = u.decode();
-    DecodeView { options: (decode_menu::is_on(o) && !m.is_open()).then_some(o), entries, idle, per_px_q8 }
+    DecodeView {
+        options: (decode_menu::is_on(o) && !m.is_open()).then_some(o),
+        entries,
+        idle,
+        per_px_q8,
+    }
 }
 
 /// The reason text drawn after the label when the decode cannot run. `LoopHold` (the scope is not
@@ -99,7 +110,13 @@ fn label_end(label: &str, reason: Option<&str>) -> i32 {
     (COL_MIN + 1 + w).min(COL_MAX)
 }
 
-fn draw_row(f: &mut Frame, o: DecodeOptions, entries: &[Entry], reason: Option<&str>, per_px_q8: u32) {
+fn draw_row(
+    f: &mut Frame,
+    o: DecodeOptions,
+    entries: &[Entry],
+    reason: Option<&str>,
+    per_px_q8: u32,
+) {
     let mut label = Text24::new();
     let _ = decode_menu::label(&mut label, o);
     let panel_end = label_end(label.as_str(), reason);
@@ -118,7 +135,13 @@ fn draw_row(f: &mut Frame, o: DecodeOptions, entries: &[Entry], reason: Option<&
         // the visible part right of the label panel; inner width between the chamfers (2 px each end) and the side lines
         let v0 = x0.max(panel_end + 1);
         if x1 - v0 + 1 >= w + 6 {
-            text(f, t.as_str(), v0 + (x1 - v0 + 1 - w) / 2, BASELINE, if e.fault == Fault::None { Code::WHITE } else { palette::RED });
+            text(
+                f,
+                t.as_str(),
+                v0 + (x1 - v0 + 1 - w) / 2,
+                BASELINE,
+                if e.fault == Fault::None { Code::WHITE } else { palette::RED },
+            );
         }
     }
     // the label on its own panel, over any box under it
@@ -126,7 +149,13 @@ fn draw_row(f: &mut Frame, o: DecodeOptions, entries: &[Entry], reason: Option<&
     text(f, label.as_str(), COL_MIN + 1, BASELINE, Code::WHITE);
     if let Some(r) = reason {
         // two spaces after the label
-        text(f, r, COL_MIN + 1 + text_width(label.as_str()) + text_width(REASON_GAP), BASELINE, palette::ORANGE);
+        text(
+            f,
+            r,
+            COL_MIN + 1 + text_width(label.as_str()) + text_width(REASON_GAP),
+            BASELINE,
+            palette::ORANGE,
+        );
     }
 }
 
@@ -149,4 +178,3 @@ fn bus_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
         }
     }
 }
-

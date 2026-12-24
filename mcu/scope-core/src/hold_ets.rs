@@ -112,7 +112,18 @@ pub(super) struct Ets {
 
 impl Ets {
     pub(super) const fn new() -> Self {
-        Ets { state: EtsState::Off, ratio: 0, run: 0, lane: 0, stamp: 0, unlocked: 0, place: 0, fed: 0, rejected: 0, hist: [0; ETS_HIST] }
+        Ets {
+            state: EtsState::Off,
+            ratio: 0,
+            run: 0,
+            lane: 0,
+            stamp: 0,
+            unlocked: 0,
+            place: 0,
+            fed: 0,
+            rejected: 0,
+            hist: [0; ETS_HIST],
+        }
     }
 }
 
@@ -191,7 +202,14 @@ impl Hold {
     /// Source samples `x` (the INTERP take, trig_align) drawn `skip` outputs late into the bins of `lane`; the samples
     /// before `from` (held copies of the first sample of the record) feed no bin, the index of the others stays that of `x`.
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
-    fn ets_feed(&mut self, lane: usize, (x, from): (&[i8], usize), ratio: u16, skip: u16, gain: i16) {
+    fn ets_feed(
+        &mut self,
+        lane: usize,
+        (x, from): (&[i8], usize),
+        ratio: u16,
+        skip: u16,
+        gain: i16,
+    ) {
         let (stamp, w) = (self.ets.stamp, bin_cols(ratio));
         let words = self.ets_words(lane);
         for (s, &v) in x.iter().enumerate().skip(from) {
@@ -240,7 +258,8 @@ impl Hold {
         let total: u32 = self.ets.hist.iter().map(|&h| h as u32).sum();
         (0..ETS_HIST).all(|h| {
             // residues r with r * ETS_HIST / ratio == h (an entry of no residue stays 0)
-            let share = (0..ratio).filter(|r| (r * ETS_HIST as u32 / ratio) as usize == h).count() as u32;
+            let share =
+                (0..ratio).filter(|r| (r * ETS_HIST as u32 / ratio) as usize == h).count() as u32;
             self.ets.hist[h] as u32 * ratio <= 4 * total * share + 2 * ratio
         })
     }
@@ -251,7 +270,14 @@ impl Hold {
     /// real-time trace. `run` = the record's facts (trigger lane only). `x` = the source samples with the pops before
     /// index `from` held copies of the record's first sample (`window::record_pops`); `gain` = the lane's gain row in force for the record
     /// (signed 12 bit, 1024 = identity: `trig_align::code64`, which the bins take their means from); the `x.len() < 8` guard counts them (the phase search needs 8 taps of `x`).
-    pub fn ets_read(&mut self, lane: usize, (x, from): (&[i8], usize), ratio: u16, gain: i16, trig: Option<(EtsRun, EtsPhase)>) -> bool {
+    pub fn ets_read(
+        &mut self,
+        lane: usize,
+        (x, from): (&[i8], usize),
+        ratio: u16,
+        gain: i16,
+        trig: Option<(EtsRun, EtsPhase)>,
+    ) -> bool {
         if self.ets.state == EtsState::Off {
             return false;
         }
@@ -328,7 +354,9 @@ impl Hold {
         let before = |b: usize| (0..b).rev().find(|&p| self.ets_filled(lane, p));
         let after = |b: usize| (b + 1..n).find(|&q| self.ets_filled(lane, q));
         // the straight line through filled bins p != q, at bin b (1/64 code)
-        let line = |p: usize, q: usize, b: usize| mean(p) + (mean(q) - mean(p)) * (b as i32 - p as i32) / (q as i32 - p as i32);
+        let line = |p: usize, q: usize, b: usize| {
+            mean(p) + (mean(q) - mean(p)) * (b as i32 - p as i32) / (q as i32 - p as i32)
+        };
         // the value of bin b: its mean, else on the line of the nearest filled bins before and after it; an outer empty
         // bin continues the line of the two nearest filled bins (a repeat drew the edge flat)
         let bin = |b: usize| {
@@ -351,8 +379,16 @@ impl Hold {
                 // 3:1 towards the bin centre on this column's side (left half: bin b - 1, right half: b + 1); the first
                 // and last column, with no bin on their side, extrapolate 5:-1 from the bin on the other side (one
                 // formula pair for the four cases: flash growth)
-                let (side, other) = if c % 2 == 0 { (b.wrapping_sub(1), b + 1) } else { (b + 1, b.wrapping_sub(1)) };
-                if side < n { (3 * m + bin(side)) / 4 } else { (5 * m - if other < n { bin(other) } else { m }) / 4 }
+                let (side, other) = if c % 2 == 0 {
+                    (b.wrapping_sub(1), b + 1)
+                } else {
+                    (b + 1, b.wrapping_sub(1))
+                };
+                if side < n {
+                    (3 * m + bin(side)) / 4
+                } else {
+                    (5 * m - if other < n { bin(other) } else { m }) / 4
+                }
             };
             f(((v + 32) >> 6).clamp(-128, 127) as i8);
         }
@@ -362,8 +398,19 @@ impl Hold {
     pub fn ets_report(&self) -> EtsReport {
         let lane = self.ets.lane as usize;
         let total = if self.ets.ratio == 0 { 0 } else { self.ets_bins() };
-        let filled = if self.ets_lane_ok(lane) { (0..total).filter(|&b| self.ets_filled(lane, b)).count() } else { 0 };
-        EtsReport { state: self.ets.state, filled: filled as u16, total: total as u16, fed: self.ets.fed, rejected: self.ets.rejected, hist: self.ets.hist }
+        let filled = if self.ets_lane_ok(lane) {
+            (0..total).filter(|&b| self.ets_filled(lane, b)).count()
+        } else {
+            0
+        };
+        EtsReport {
+            state: self.ets.state,
+            filled: filled as u16,
+            total: total as u16,
+            fed: self.ets.fed,
+            rejected: self.ets.rejected,
+            hist: self.ets.hist,
+        }
     }
 }
 
@@ -412,11 +459,20 @@ mod tests {
                 if (0..300).contains(&c) {
                     let b = c as usize / w;
                     assert!(h.ets_filled(0, b), "ratio {ratio} s {s}");
-                    assert_eq!(bin_mean(h.lane0[b]), (x[s] as i16) << 6, "ratio {ratio} s {s}: first hit = the sample");
+                    assert_eq!(
+                        bin_mean(h.lane0[b]),
+                        (x[s] as i16) << 6,
+                        "ratio {ratio} s {s}: first hit = the sample"
+                    );
                 }
             }
             let filled = h.ets_report().filled;
-            assert_eq!(filled as usize, (0..n).filter(|&s| (0..300).contains(&((s as i32 - 3) * ratio as i32 - skip as i32))).count());
+            assert_eq!(
+                filled as usize,
+                (0..n)
+                    .filter(|&s| (0..300).contains(&((s as i32 - 3) * ratio as i32 - skip as i32)))
+                    .count()
+            );
             // a second hit of the same bins with other values: mean += (v - mean) / 4
             let x2: Vec<i8> = x.iter().map(|&v| v.saturating_add(9)).collect();
             feed(&mut h, &x2, ratio, skip);
@@ -451,7 +507,12 @@ mod tests {
         let before = words(&h);
         let cases: [(&str, EtsRun, u16, bool); 4] = [
             ("stopped", EtsRun { stopped: true, ..RUN }, ratio, true),
-            ("not eligible (Single / not edge / segmented / 64K / XY)", EtsRun { eligible: false, ..RUN }, ratio, true),
+            (
+                "not eligible (Single / not edge / segmented / 64K / XY)",
+                EtsRun { eligible: false, ..RUN },
+                ratio,
+                true,
+            ),
             ("ratio < 5", RUN, 4, true),
             ("no phase", RUN, ratio, false),
         ];
@@ -487,10 +548,20 @@ mod tests {
         for k in 0..ratio {
             feed(&mut h, &x, ratio, 40 + k);
         }
-        assert_eq!(h.ets_state(), EtsState::Lock, "precondition of the clear rules below (coverage: lock_by_coverage)");
+        assert_eq!(
+            h.ets_state(),
+            EtsState::Lock,
+            "precondition of the clear rules below (coverage: lock_by_coverage)"
+        );
         // STOP: frozen, still drawn from the bins
         let w = words(&h);
-        assert!(h.ets_read(0, (&x, 0), ratio, 1024, Some((EtsRun { stopped: true, ..RUN }, EtsPhase { skip: 3, place: 3, ok: true }))));
+        assert!(h.ets_read(
+            0,
+            (&x, 0),
+            ratio,
+            1024,
+            Some((EtsRun { stopped: true, ..RUN }, EtsPhase { skip: 3, place: 3, ok: true }))
+        ));
         assert_eq!(words(&h), w);
         // RUN after STOP: cleared
         feed(&mut h, &x, ratio, 40);
@@ -501,7 +572,13 @@ mod tests {
             feed(&mut h, &x, ratio, 40 + k);
         }
         assert_eq!(h.ets_state(), EtsState::Lock);
-        h.ets_read(0, (&x, 0), ratio, 1024, Some((EtsRun { key: 2, ..RUN }, EtsPhase { skip: 40, place: 40, ok: false })));
+        h.ets_read(
+            0,
+            (&x, 0),
+            ratio,
+            1024,
+            Some((EtsRun { key: 2, ..RUN }, EtsPhase { skip: 40, place: 40, ok: false })),
+        );
         assert_eq!((h.ets_state(), h.ets_report().filled), (EtsState::Fill, 0));
         // 256 records without lock (one residue only): Timeout, bins clear
         for k in 0..ETS_AGE {
@@ -514,18 +591,40 @@ mod tests {
             feed(&mut g, &x, ratio, 40 + k);
         }
         for _ in 0..ETS_AGE - 1 {
-            g.ets_read(0, (&x, 0), ratio, 1024, Some((RUN, EtsPhase { skip: 40, place: 40, ok: false })));
+            g.ets_read(
+                0,
+                (&x, 0),
+                ratio,
+                1024,
+                Some((RUN, EtsPhase { skip: 40, place: 40, ok: false })),
+            );
         }
-        assert_eq!(g.ets_state(), EtsState::Lock, "no fed record: the bins do not age, still locked");
+        assert_eq!(
+            g.ets_state(),
+            EtsState::Lock,
+            "no fed record: the bins do not age, still locked"
+        );
         let r = g.ets_report();
         assert_eq!((r.fed, r.rejected), (ratio as u32, ETS_AGE as u32 - 1));
         // the 256th record without a fed locked one (gen off): Timeout
-        g.ets_read(0, (&x, 0), ratio, 1024, Some((RUN, EtsPhase { skip: 40, place: 40, ok: false })));
+        g.ets_read(
+            0,
+            (&x, 0),
+            ratio,
+            1024,
+            Some((RUN, EtsPhase { skip: 40, place: 40, ok: false })),
+        );
         assert_eq!((g.ets_state(), g.ets_report().filled), (EtsState::Timeout, 0));
         // off: the hold words are Normal's again
         g.set_ets(false);
         assert_eq!(g.ets_state(), EtsState::Off);
-        assert!(!g.ets_read(0, (&x, 0), ratio, 1024, Some((RUN, EtsPhase { skip: 40, place: 40, ok: true }))));
+        assert!(!g.ets_read(
+            0,
+            (&x, 0),
+            ratio,
+            1024,
+            Some((RUN, EtsPhase { skip: 40, place: 40, ok: true }))
+        ));
     }
 
     /// `ETS?` facts: state, filled / total bins, fed and rejected counts, the 20-entry residue histogram
@@ -565,7 +664,10 @@ mod tests {
     }
 
     /// Feeds `records` ratio-40 records whose placement residue comes from `residue(record, rng)`; returns the states.
-    fn feed_residues(records: usize, mut residue: impl FnMut(usize, &mut u32) -> u16) -> (Hold, Vec<EtsState>) {
+    fn feed_residues(
+        records: usize,
+        mut residue: impl FnMut(usize, &mut u32) -> u16,
+    ) -> (Hold, Vec<EtsState>) {
         let x = ramp(24);
         let mut h = on();
         let mut rng = 0x2545_f491;
@@ -585,19 +687,38 @@ mod tests {
     /// histogram never forgets, so the lock never came back before the timeout).
     #[test]
     fn lockloss_starved_class_keeps_lock() {
-        let (h, states) = feed_residues(1100, |i, rng| if i % 272 == 271 {
-            7
-        } else {
-            // uniform over the 38 other residues
-            let r = rnd(rng, 38) as u16;
-            if r >= 7 { r + 2 } else { r }
+        let (h, states) = feed_residues(1100, |i, rng| {
+            if i % 272 == 271 {
+                7
+            } else {
+                // uniform over the 38 other residues
+                let r = rnd(rng, 38) as u16;
+                if r >= 7 { r + 2 } else { r }
+            }
         });
-        let first = states.iter().position(|&s| s == EtsState::Lock).unwrap_or_else(|| panic!("no lock: {:?}", h.ets_report()));
+        let first = states
+            .iter()
+            .position(|&s| s == EtsState::Lock)
+            .unwrap_or_else(|| panic!("no lock: {:?}", h.ets_report()));
         let lost = states[first..].iter().position(|&s| s != EtsState::Lock).map(|k| first + k);
-        let changes: Vec<_> = (1..states.len()).filter(|&i| states[i] != states[i - 1]).map(|i| (i + 1, states[i])).collect();
-        std::println!("first lock at record {}, lost at {:?}, state changes {changes:?}: {:?}", first + 1, lost.map(|k| k + 1), h.ets_report());
+        let changes: Vec<_> = (1..states.len())
+            .filter(|&i| states[i] != states[i - 1])
+            .map(|i| (i + 1, states[i]))
+            .collect();
+        std::println!(
+            "first lock at record {}, lost at {:?}, state changes {changes:?}: {:?}",
+            first + 1,
+            lost.map(|k| k + 1),
+            h.ets_report()
+        );
         assert!(first < 40, "lock after {} records", first + 1);
-        assert_eq!(lost, None, "lock lost at record {:?}: {:?}", lost.map(|k| k + 1), h.ets_report());
+        assert_eq!(
+            lost,
+            None,
+            "lock lost at record {:?}: {:?}",
+            lost.map(|k| k + 1),
+            h.ets_report()
+        );
         assert_eq!(h.ets_report().hist[16], 4, "class 16 starved: {:?}", h.ets_report());
     }
 
@@ -606,8 +727,13 @@ mod tests {
     /// residues, so every bin fills; it never locks and times out after ETS_AGE records.
     #[test]
     fn lockloss_one_residue_for_most_records_stays_unlocked() {
-        let (h, states) = feed_residues(600, |i, rng| if i % 4 != 3 { 20 } else { rnd(rng, 40) as u16 });
-        assert!(!states.contains(&EtsState::Lock), "the fast-edge case locked: {:?}", h.ets_report());
+        let (h, states) =
+            feed_residues(600, |i, rng| if i % 4 != 3 { 20 } else { rnd(rng, 40) as u16 });
+        assert!(
+            !states.contains(&EtsState::Lock),
+            "the fast-edge case locked: {:?}",
+            h.ets_report()
+        );
         let t = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
         assert_eq!(t + 1, ETS_AGE as usize, "timeout after ETS_AGE records without lock");
         assert!(states[t + 1..].iter().all(|&s| s != EtsState::Lock));
@@ -623,9 +749,17 @@ mod tests {
         assert!(u.ets());
         assert_eq!(u.hold(), 0, "ETS -> Hold Normal");
         u.set_hold(1);
-        assert_eq!((u.hold(), u.ets(), u.values()[Setting::Acquisition as usize]), (1, false, 0), "Hold -> Acquisition Sample");
+        assert_eq!(
+            (u.hold(), u.ets(), u.values()[Setting::Acquisition as usize]),
+            (1, false, 0),
+            "Hold -> Acquisition Sample"
+        );
         u.set(Setting::Acquisition, ACQ_ETS);
-        assert_eq!(crate::user::choices(&u.values()).mode, crate::acq::AcqMode::Sample, "ETS runs the bus as Sample");
+        assert_eq!(
+            crate::user::choices(&u.values()).mode,
+            crate::acq::AcqMode::Sample,
+            "ETS runs the bus as Sample"
+        );
     }
 
     /// One case (rise, ratio) of one `ets_meas_run`: records to Lock and to ready (1-based), the ETS and single-capture
@@ -659,12 +793,16 @@ mod tests {
     fn ets_meas_run(seed: u64, k: u16, exact: bool, post: usize) -> (Vec<MeasCase>, (f64, f64)) {
         use crate::acq::{Acq, AcqMode, Depth};
         use crate::meas_stream::{Levels, Levels2, Timing};
-        use crate::trig_align::{nominal_skip, phase_of, trig_index, with_place, Edge};
+        use crate::trig_align::{Edge, nominal_skip, phase_of, trig_index, with_place};
         use crate::window::Window;
         // erf (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7)
         fn erf(x: f64) -> f64 {
             let t = 1.0 / (1.0 + 0.3275911 * x.abs());
-            let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * (-x * x).exp();
+            let y = 1.0
+                - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t
+                    + 0.254829592)
+                    * t
+                    * (-x * x).exp();
             if x < 0.0 { -y } else { y }
         }
         let mut out = Vec::new();
@@ -678,7 +816,17 @@ mod tests {
             // the fw's INTERP ratios are 40, 20, 10 (both channels) and 5 (one channel); 25 is none of them
             let acq = [[true, true], [true, false]]
                 .iter()
-                .flat_map(|&ch_on| (0..8u8).map(move |tb| Acq { tb, depth: Depth::K4, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }))
+                .flat_map(|&ch_on| {
+                    (0..8u8).map(move |tb| Acq {
+                        tb,
+                        depth: Depth::K4,
+                        ch_on,
+                        mode: AcqMode::Sample,
+                        split: 0,
+                        seg_choice: 0,
+                        lp: 0,
+                    })
+                })
                 .find(|a| Window::of(a).interp_source().map(|(_, r)| r) == Some(ratio))
                 .expect("a timebase of this ratio");
             let win = Window::of(&acq);
@@ -692,7 +840,9 @@ mod tests {
                 let phi = |t: f64| 0.5 * (1.0 + erf(t / (sig * core::f64::consts::SQRT_2)));
                 let wave = |t: f64| {
                     let t = t.rem_euclid(2.0 * half);
-                    let g = phi(t) - phi(t - half) + phi(t - 2.0 * half) - phi(t - 3.0 * half) + phi(t + 2.0 * half) - phi(t + half);
+                    let g = phi(t) - phi(t - half) + phi(t - 2.0 * half) - phi(t - 3.0 * half)
+                        + phi(t + 2.0 * half)
+                        - phi(t + half);
                     amp * (2.0 * g - 1.0)
                 };
                 let mut h = on();
@@ -703,17 +853,30 @@ mod tests {
                     let full: Vec<i8> = (0..4000)
                         .map(|j| {
                             let (a, b) = (u(), u());
-                            let noise = (-2.0 * a.ln()).sqrt() * (2.0 * core::f64::consts::PI * b).cos();
-                            (wave(j as f64 - (2000.0 - frac)) + noise).round().clamp(-128.0, 127.0) as i8
+                            let noise =
+                                (-2.0 * a.ln()).sqrt() * (2.0 * core::f64::consts::PI * b).cos();
+                            (wave(j as f64 - (2000.0 - frac)) + noise).round().clamp(-128.0, 127.0)
+                                as i8
                         })
                         .collect();
                     let x = &full[2000 - ti..2000 - ti + n];
                     let e = Edge { level: 0, falling: false };
-                    let mut q = with_place(phase_of(x, &win, &acq, ratio, e, true), x, &win, &acq, ratio, e, true, 1024);
+                    let mut q = with_place(
+                        phase_of(x, &win, &acq, ratio, e, true),
+                        x,
+                        &win,
+                        &acq,
+                        ratio,
+                        e,
+                        true,
+                        1024,
+                    );
                     if q.ok {
                         // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac` samples
                         // before the trigger sample; ets_place: (nominal_skip + vectors) - before x ratio, rounded
-                        let truth = ((nominal_skip(&win, ratio) + 1) as f64 - frac * ratio as f64 + 0.5).floor();
+                        let truth = ((nominal_skip(&win, ratio) + 1) as f64 - frac * ratio as f64
+                            + 0.5)
+                            .floor();
                         pe1 += q.place as f64 - truth;
                         pe2 += (q.place as f64 - truth).powi(2);
                         pen += 1;
@@ -739,7 +902,9 @@ mod tests {
                         lock = rec + 1;
                     }
                     if ready == 0 {
-                        if lock == 0 || k > 0 && !(0..bins).all(|b| h.ets_filled(0, b) && hits[b] >= k) {
+                        if lock == 0
+                            || k > 0 && !(0..bins).all(|b| h.ets_filled(0, b) && hits[b] >= k)
+                        {
                             continue;
                         }
                         ready = rec + 1;
@@ -755,15 +920,34 @@ mod tests {
                     h.ets_points(0, |v| pts.push(v as u8));
                     let mut te = Timing::new(l2);
                     te.add(&pts);
-                    let ets = te.finish().rise.mean().map_or(f64::NAN, |m| m as f64 / 256.0 / ratio as f64);
+                    let ets = te
+                        .finish()
+                        .rise
+                        .mean()
+                        .map_or(f64::NAN, |m| m as f64 / 256.0 / ratio as f64);
                     errs.push((ets - rise, single - rise));
                     if errs.len() == post {
                         break;
                     }
                 }
-                assert!(ready != 0, "rise {rise} ratio {ratio} k {k}: never ready {:?}", h.ets_report());
-                let rms = |f: fn(&(f64, f64)) -> f64| (errs.iter().map(|p| f(p) * f(p)).sum::<f64>() / errs.len() as f64).sqrt();
-                out.push(MeasCase { rise, ratio, lock, ready, ets: errs[0].0, single: errs[0].1, ets_rms: rms(|p| p.0), single_rms: rms(|p| p.1) });
+                assert!(
+                    ready != 0,
+                    "rise {rise} ratio {ratio} k {k}: never ready {:?}",
+                    h.ets_report()
+                );
+                let rms = |f: fn(&(f64, f64)) -> f64| {
+                    (errs.iter().map(|p| f(p) * f(p)).sum::<f64>() / errs.len() as f64).sqrt()
+                };
+                out.push(MeasCase {
+                    rise,
+                    ratio,
+                    lock,
+                    ready,
+                    ets: errs[0].0,
+                    single: errs[0].1,
+                    ets_rms: rms(|p| p.0),
+                    single_rms: rms(|p| p.1),
+                });
             }
         }
         (out, (pe1 / pen.max(1) as f64, (pe2 / pen.max(1) as f64).sqrt()))
@@ -776,7 +960,8 @@ mod tests {
         let (mut within, mut half, mut recs) = (0, 0, 0);
         for c in 0..runs[0].len() {
             let (rise, ratio) = (runs[0][c].rise, runs[0][c].ratio);
-            let col = |f: &dyn Fn(&MeasCase) -> f64| runs.iter().map(|r| f(&r[c])).collect::<Vec<f64>>();
+            let col =
+                |f: &dyn Fn(&MeasCase) -> f64| runs.iter().map(|r| f(&r[c])).collect::<Vec<f64>>();
             let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
             let rms = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
             let (lk, rd) = (mean(&col(&|t| t.lock as f64)), mean(&col(&|t| t.ready as f64)));
@@ -795,7 +980,10 @@ mod tests {
             }
         }
         let met = within == 9 && half >= 6 && recs == 9;
-        std::println!("{what}: within 10 % {within}/9, <= half the single error {half}/9, ready <= 2x lock {recs}/9 -> {}", if met { "KEEP" } else { "fail" });
+        std::println!(
+            "{what}: within 10 % {within}/9, <= half the single error {half}/9, ready <= 2x lock {recs}/9 -> {}",
+            if met { "KEEP" } else { "fail" }
+        );
         (within, half, recs)
     }
 
@@ -806,16 +994,25 @@ mod tests {
     /// fails here (re-open the question), so does an ETS steady-state rise error above 10 %.
     #[test]
     fn ets_meas_d2_rise_keep_rule() {
-        let runs: Vec<Vec<MeasCase>> = (0..16u64).map(|s| ets_meas_run(s, 0, false, 64).0).collect();
+        let runs: Vec<Vec<MeasCase>> =
+            (0..16u64).map(|s| ets_meas_run(s, 0, false, 64).0).collect();
         let (within, half, _) = ets_meas_judge("at lock", &runs);
         for c in 0..runs[0].len() {
             let (rise, ratio) = (runs[0][c].rise, runs[0][c].ratio);
             let steady = runs.iter().map(|r| r[c].ets_rms).sum::<f64>() / runs.len() as f64;
             let single = runs.iter().map(|r| r[c].single_rms).sum::<f64>() / runs.len() as f64;
-            std::println!("rise {rise} ratio {ratio}: 64-rec rms ETS {steady:.3} single {single:.3}");
-            assert!(steady <= 0.1 * rise, "rise {rise} ratio {ratio}: ETS steady rise error {steady:.3} > 10 %");
+            std::println!(
+                "rise {rise} ratio {ratio}: 64-rec rms ETS {steady:.3} single {single:.3}"
+            );
+            assert!(
+                steady <= 0.1 * rise,
+                "rise {rise} ratio {ratio}: ETS steady rise error {steady:.3} > 10 %"
+            );
         }
-        assert!(within < 9 || half < 6, "rise keep rule now met at first lock ({within}/9, {half}/9): re-open the question");
+        assert!(
+            within < 9 || half < 6,
+            "rise keep rule now met at first lock ({within}/9, {half}/9): re-open the question"
+        );
     }
 
     /// Ready variants, 16 runs per variant, judged by `ets_meas_judge`.
@@ -840,7 +1037,9 @@ mod tests {
                     (pm, pe) = (pm + m / 16.0, pe + e / 16.0);
                 }
                 let what = std::format!("{} k {k}", if exact { "D10 place exact" } else { "D9" });
-                std::println!("{what}: with_place placement error against the truth mean {pm:+.3} rms {pe:.3} columns");
+                std::println!(
+                    "{what}: with_place placement error against the truth mean {pm:+.3} rms {pe:.3} columns"
+                );
                 let (within, half, recs) = ets_meas_judge(&what, &runs);
                 if !exact {
                     d9_met |= within == 9 && half >= 6 && recs == 9;

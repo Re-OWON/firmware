@@ -80,7 +80,11 @@ pub struct LevelResult {
 impl core::fmt::Debug for LevelResult {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut d = f.debug_struct("LevelResult");
-        d.field("n", &self.n).field("min", &self.min).field("max", &self.max).field("top", &self.top).field("base", &self.base);
+        d.field("n", &self.n)
+            .field("min", &self.min)
+            .field("max", &self.max)
+            .field("top", &self.top)
+            .field("base", &self.base);
         d.field("sum", &self.sum).field("sq", &self.sq);
         if let Some(t) = &self.tone {
             d.field("tone", t);
@@ -178,11 +182,13 @@ impl Levels {
                     best = i;
                 }
             }
-            let (c0, c1) = (best.saturating_sub(PLATEAU_CODES).max(r0), (best + PLATEAU_CODES).min(r1));
+            let (c0, c1) =
+                (best.saturating_sub(PLATEAU_CODES).max(r0), (best + PLATEAU_CODES).min(r1));
             let cluster: u32 = (c0..=c1).map(|i| self.hist[i] as u32).sum();
             // density: cluster / cluster codes >= PLATEAU_DENSITY x total / half codes (device record: the
             // 1 kHz sine at 2 us/div = a 13-code slope, half 7 codes, mode +- 2 = 5 of them -> 'plateau' top 0 of max 6)
-            let dense = cluster * (r1 - r0 + 1) as u32 >= PLATEAU_DENSITY * total * (c1 - c0 + 1) as u32;
+            let dense =
+                cluster * (r1 - r0 + 1) as u32 >= PLATEAU_DENSITY * total * (c1 - c0 + 1) as u32;
             if self.hist[best] >= need && cluster * PLATEAU >= total && dense {
                 best
             } else {
@@ -194,8 +200,10 @@ impl Levels {
         // base = that mode (device record: GND CH1 -3..0, mean -1.04, sigma 0.5: the halves split at
         // the range mid put the noise peak in one half -> no plateau -> extremes 0/-3, FPGA -1/-1)
         let g = (lo..=hi).fold(lo, |b, i| if self.hist[i] > self.hist[b] { i } else { b });
-        let near: u32 =
-            (g.saturating_sub(LEVEL_NOISE_CODES).max(lo)..=(g + LEVEL_NOISE_CODES).min(hi)).map(|i| self.hist[i] as u32).sum();
+        let near: u32 = (g.saturating_sub(LEVEL_NOISE_CODES).max(lo)
+            ..=(g + LEVEL_NOISE_CODES).min(hi))
+            .map(|i| self.hist[i] as u32)
+            .sum();
         let (top, base) = if hi - lo < LEVEL_SPAN_CODES && near + need as u32 > self.n {
             (g, g)
         } else {
@@ -208,7 +216,16 @@ impl Levels {
             sum += (h as i32 * c) as i64;
             sq += h as u64 * (c * c) as u64;
         }
-        Some(LevelResult { n: self.n, min: at(lo), max: at(hi), top: at(top), base: at(base), sum, sq, tone: self.tone.and_then(|t| t.finish()) })
+        Some(LevelResult {
+            n: self.n,
+            min: at(lo),
+            max: at(hi),
+            top: at(top),
+            base: at(base),
+            sum,
+            sq,
+            tone: self.tone.and_then(|t| t.finish()),
+        })
     }
 }
 
@@ -232,7 +249,13 @@ impl Levels2 {
             return None;
         }
         let amp = t - b;
-        Some(Levels2 { lo10: b + amp / 10, mid: (t + b) / 2, hi90: t - amp / 10, hyst: (amp / 20).max(4), fit: (amp / 8).max((amp / 20).max(4)) })
+        Some(Levels2 {
+            lo10: b + amp / 10,
+            mid: (t + b) / 2,
+            hi90: t - amp / 10,
+            hyst: (amp / 20).max(4),
+            fit: (amp / 8).max((amp / 20).max(4)),
+        })
     }
 
     /// These levels as seen by one edge direction (`toward`): rising as is; falling negated, so lo10 / hi90 swap roles
@@ -240,7 +263,11 @@ impl Levels2 {
     /// (cross_is_negation_symmetric).
     #[inline(always)]
     fn toward(self, rising: bool) -> Levels2 {
-        if rising { self } else { Levels2 { lo10: -self.hi90, mid: -self.mid, hi90: -self.lo10, ..self } }
+        if rising {
+            self
+        } else {
+            Levels2 { lo10: -self.hi90, mid: -self.mid, hi90: -self.lo10, ..self }
+        }
     }
 
     /// In a direction's frame: `x` ends that edge's fit episode (beyond the fit band, or the opposite edge confirmed).
@@ -291,7 +318,10 @@ impl TimingResult {
     /// None below 2.3 steps per period: near two steps the cycles that stay inside the hysteresis band are missed and
     /// the count is wrong (a sine of 2.08 steps read as 2.27).
     pub fn periods(&self) -> Option<(u64, u64)> {
-        let (span, periods) = ((self.last_rise - self.first_rise).max(0) as u64, (self.rising as u64).saturating_sub(1));
+        let (span, periods) = (
+            (self.last_rise - self.first_rise).max(0) as u64,
+            (self.rising as u64).saturating_sub(1),
+        );
         (periods > 0 && span * 10 >= periods * 23 * SUB as u64).then_some((span, periods))
     }
 
@@ -403,7 +433,11 @@ impl Fit {
         if self.n < FIT_MIN {
             return None;
         }
-        let rel = if self.small(level) { self.rel_small(level, rising)? } else { self.rel_wide(level, rising)? };
+        let rel = if self.small(level) {
+            self.rel_small(level, rising)?
+        } else {
+            self.rel_wide(level, rising)?
+        };
         Some((self.k0 * SUB + rel).clamp(self.k0 * SUB, k * SUB))
     }
 
@@ -412,7 +446,10 @@ impl Fit {
     /// codes x 2 meets it (sx <= 511 * 512 / 2, sxx <= 511 * 512 * 1023 / 6); the 10 kHz sine at 1 us per pop has ~10.
     #[inline(always)]
     fn small(&self, level: i16) -> bool {
-        let over = (self.n as u64 >> 9) | (self.sx as u64 >> 17) | (self.sxx as u64 >> 26) | (self.sy.unsigned_abs() >> 18)
+        let over = (self.n as u64 >> 9)
+            | (self.sx as u64 >> 17)
+            | (self.sxx as u64 >> 26)
+            | (self.sy.unsigned_abs() >> 18)
             | (self.sxy.unsigned_abs() >> 25);
         over == 0 && level.unsigned_abs() <= 256
     }
@@ -445,7 +482,8 @@ impl Fit {
             return None;
         }
         let s = SUB as i128;
-        let rel = (s * self.sx as i128 * b + s * (n * level as i128 - self.sy as i128) * a) / (n * b);
+        let rel =
+            (s * self.sx as i128 * b + s * (n * level as i128 - self.sy as i128) * a) / (n * b);
         Some(rel as i64)
     }
 }
@@ -496,7 +534,15 @@ const PAIR_STAGE: usize = 64;
 /// The zone thresholds of `lv`, ascending (equal ones stay): the 10 / 90 % levels, mid, mid +- hyst, mid +- fit. Every
 /// level `Timing::sample` compares a sample with is one of them (`zone_bounds`).
 fn zone_thresholds(lv: &Levels2) -> [i16; 7] {
-    let mut th = [lv.lo10, lv.mid - lv.fit, lv.mid - lv.hyst, lv.mid, lv.mid + lv.hyst, lv.mid + lv.fit, lv.hi90];
+    let mut th = [
+        lv.lo10,
+        lv.mid - lv.fit,
+        lv.mid - lv.hyst,
+        lv.mid,
+        lv.mid + lv.hyst,
+        lv.mid + lv.fit,
+        lv.hi90,
+    ];
     // insertion sort (in order already unless the amplitude is a few codes: hyst / fit have a floor)
     for i in 1..th.len() {
         let (t, mut j) = (th[i], i);
@@ -517,7 +563,13 @@ fn zone_thresholds(lv: &Levels2) -> [i16; 7] {
 fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
     // thresholds below a, counted without a branch (7 x load, compare, conditional add: no loop at opt-level "s")
     let below = |t: i16| (t < a) as usize;
-    let i = below(th[0]) + below(th[1]) + below(th[2]) + below(th[3]) + below(th[4]) + below(th[5]) + below(th[6]);
+    let i = below(th[0])
+        + below(th[1])
+        + below(th[2])
+        + below(th[3])
+        + below(th[4])
+        + below(th[5])
+        + below(th[6]);
     if i < th.len() && th[i] == a {
         return (a, a);
     }
@@ -618,7 +670,8 @@ impl Timing {
         let mut i = 0;
         while i < pops.len() {
             let a = self.prev;
-            if self.k > 0 && !self.pending_ends::<true>(lv, a) && !self.pending_ends::<false>(lv, a) {
+            if self.k > 0 && !self.pending_ends::<true>(lv, a) && !self.pending_ends::<false>(lv, a)
+            {
                 let (lo, hi) = zone_bounds(&th, a);
                 let (far_up, far_down) = (Self::far::<true>(lv, a), Self::far::<false>(lv, a));
                 let push = !far_up && !far_down;
@@ -827,7 +880,14 @@ mod tests {
 
     #[test]
     fn isqrt_is_floor_sqrt() {
-        for v in (0..70_000u64).chain([u64::MAX, u64::MAX - 1, 1 << 62, (1 << 62) - 1, 4_294_967_295u64.pow(2), 4_294_967_295u64.pow(2) - 1]) {
+        for v in (0..70_000u64).chain([
+            u64::MAX,
+            u64::MAX - 1,
+            1 << 62,
+            (1 << 62) - 1,
+            4_294_967_295u64.pow(2),
+            4_294_967_295u64.pow(2) - 1,
+        ]) {
             assert_eq!(isqrt(v), v.isqrt(), "v={v}");
         }
     }
@@ -897,7 +957,12 @@ mod tests {
             }
             v
         }
-        for (depth, period, duty) in [(4000usize, 250.5, 0.5), (4000, 177.3, 0.3), (32768, 250.5, 0.5), (32768, 1234.5, 0.25)] {
+        for (depth, period, duty) in [
+            (4000usize, 250.5, 0.5),
+            (4000, 177.3, 0.3),
+            (32768, 250.5, 0.5),
+            (32768, 1234.5, 0.25),
+        ] {
             let x = peak_square(depth, period, duty, -40, 60);
             let pops: Vec<u16> = x.iter().map(|&c| c as i16 as u16).collect();
             let mut l = Levels::default();
@@ -909,7 +974,11 @@ mod tests {
             let mut plain = Timing::new(lv);
             pops.chunks(64).for_each(|c| plain.add(c));
             let p = plain.finish();
-            assert!(p.rising as f64 > 1.6 * periods, "{depth} {period}: plain rising {} of {periods:.1} periods", p.rising);
+            assert!(
+                p.rising as f64 > 1.6 * periods,
+                "{depth} {period}: plain rising {} of {periods:.1} periods",
+                p.rising
+            );
             let pp = p.period().unwrap() as f64 / SUB as f64;
             assert!(pp < 0.7 * period, "{depth} {period}: plain period {pp}");
             // the adapter: replay (u8 kept codes) at 4000, FIFO pops in odd chunks at 32768 (both reads of the record)
@@ -925,7 +994,11 @@ mod tests {
             };
             let got = t.period().unwrap() as f64 / SUB as f64;
             assert!((got - period).abs() <= 1.0, "{depth}: period {got} vs {period}");
-            assert!((t.rising as f64 - periods).abs() <= 1.0, "{depth}: rising {} of {periods:.1}", t.rising);
+            assert!(
+                (t.rising as f64 - periods).abs() <= 1.0,
+                "{depth}: rising {} of {periods:.1}",
+                t.rising
+            );
             let d = t.duty_permille().unwrap() as f64 / 1000.0;
             assert!((d - duty).abs() <= 0.01, "{depth}: duty {d} vs {duty}");
             // chunking free: one add = many
@@ -952,7 +1025,12 @@ mod tests {
             let k8: Vec<i8> = (0..8000).map(gen).collect();
             let k32: Vec<i8> = (0..32768).map(gen).collect();
             let ((l8, t8), (l32, t32)) = (measure(&k8), measure(&k32));
-            assert!((l8.pkpk() as i32 - l32.pkpk() as i32).abs() <= 1, "{period}: Vpp {} vs {}", l8.pkpk(), l32.pkpk());
+            assert!(
+                (l8.pkpk() as i32 - l32.pkpk() as i32).abs() <= 1,
+                "{period}: Vpp {} vs {}",
+                l8.pkpk(),
+                l32.pkpk()
+            );
             let (t8, t32) = (t8.unwrap(), t32.unwrap());
             check_period(&t8, period);
             check_period(&t32, period);
@@ -961,10 +1039,15 @@ mod tests {
 
     #[test]
     fn square_levels_period_duty() {
-        for &(period, duty, noisy) in &[(100.0, 0.5, false), (250.5, 0.3, true), (37.3, 0.5, true), (1000.0, 0.1, false)] {
+        for &(period, duty, noisy) in
+            &[(100.0, 0.5, false), (250.5, 0.3, true), (37.3, 0.5, true), (1000.0, 0.1, false)]
+        {
             let x = square(period, duty, -40, 60, 13.0, noisy);
             let (l, t) = measure(&x);
-            assert!((l.top as i16 - 60).abs() <= 1 && (l.base as i16 + 40).abs() <= 1, "{period} {l:?}");
+            assert!(
+                (l.top as i16 - 60).abs() <= 1 && (l.base as i16 + 40).abs() <= 1,
+                "{period} {l:?}"
+            );
             let t = t.unwrap();
             check_period(&t, period);
             let d = t.duty_permille().unwrap() as f64 / 1000.0;
@@ -976,7 +1059,9 @@ mod tests {
     fn sine_levels_mean_rms_freq() {
         let (period, amp, off) = (400.0, 80.0, 10.0);
         let (l, t) = measure(&sine(period, amp, off));
-        assert!((l.max as f64 - (off + amp)).abs() <= 1.0 && (l.min as f64 - (off - amp)).abs() <= 1.0);
+        assert!(
+            (l.max as f64 - (off + amp)).abs() <= 1.0 && (l.min as f64 - (off - amp)).abs() <= 1.0
+        );
         // 20 whole periods: mean = off, rms vs off = amp / sqrt 2 (gnd = off)
         assert!((l.mean_milli(0) - 10_000).abs() <= 100, "{}", l.mean_milli(0));
         let rms = l.rms_milli(10) as f64 / 1000.0;
@@ -1115,7 +1200,11 @@ mod tests {
                     }
                 }
                 for e in 0..2 {
-                    assert_eq!(format!("{:?}", eps[e].fit(&acc)), format!("{:?}", refs[e]), "case {case} k {k}");
+                    assert_eq!(
+                        format!("{:?}", eps[e].fit(&acc)),
+                        format!("{:?}", refs[e]),
+                        "case {case} k {k}"
+                    );
                 }
                 k += 1 + rnd(if case % 2 == 0 { 3 } else { 200 }) as i64;
             }
@@ -1145,14 +1234,31 @@ mod tests {
                 seen.set(seen.get() + s.is_some() as u32);
             }
         };
-        let (n, sx, sxx, sy, sxy) = (511, (1 << 17) - 1, (1 << 26) - 1, (1i64 << 18) - 1, (1i64 << 25) - 1);
-        for (gy, gxy, level) in [(1, 1, 256), (1, -1, 256), (-1, 1, 256), (-1, -1, 256), (1, 1, -256), (1, -1, -256), (-1, 1, -256), (-1, -1, -256)] {
+        let (n, sx, sxx, sy, sxy) =
+            (511, (1 << 17) - 1, (1 << 26) - 1, (1i64 << 18) - 1, (1i64 << 25) - 1);
+        for (gy, gxy, level) in [
+            (1, 1, 256),
+            (1, -1, 256),
+            (-1, 1, 256),
+            (-1, -1, 256),
+            (1, 1, -256),
+            (1, -1, -256),
+            (-1, 1, -256),
+            (-1, -1, -256),
+        ] {
             check(Fit { k0: 7, n, sx, sy: gy * sy, sxx, sxy: gxy * sxy }, level);
             check(Fit { k0: 7, n, sx: 0, sy: gy * sy, sxx, sxy: gxy * sxy }, level);
             check(Fit { k0: 7, n: 4, sx, sy: gy * sy, sxx, sxy: gxy * sxy }, level);
         }
         for _ in 0..20000 {
-            let f = Fit { k0: next(20), n: 4 + next(9) % 508, sx: next(17), sy: next(19) - (1 << 18) + 1, sxx: next(26), sxy: next(26) - (1 << 25) + 1 };
+            let f = Fit {
+                k0: next(20),
+                n: 4 + next(9) % 508,
+                sx: next(17),
+                sy: next(19) - (1 << 18) + 1,
+                sxx: next(26),
+                sxy: next(26) - (1 << 25) + 1,
+            };
             check(f, (next(9) - 256) as i16);
         }
         assert!(seen.get() > 10000, "{}", seen.get());
@@ -1172,8 +1278,17 @@ mod tests {
         }
         let base = Fit { k0: 0, n: 100, sx: 5000, sy: 100, sxx: 300000, sxy: 9000 };
         assert!(base.small(0) && !base.small(257) && !base.small(-257));
-        for f in [Fit { n: 512, ..base }, Fit { sx: 1 << 17, ..base }, Fit { sxx: 1 << 26, ..base }, Fit { sy: 1 << 18, ..base }, Fit { sy: -(1 << 18), ..base },
-            Fit { sxy: 1 << 25, ..base }, Fit { sxy: -(1 << 25), ..base }, Fit { sx: -1, ..base }, Fit { sxx: -1, ..base }] {
+        for f in [
+            Fit { n: 512, ..base },
+            Fit { sx: 1 << 17, ..base },
+            Fit { sxx: 1 << 26, ..base },
+            Fit { sy: 1 << 18, ..base },
+            Fit { sy: -(1 << 18), ..base },
+            Fit { sxy: 1 << 25, ..base },
+            Fit { sxy: -(1 << 25), ..base },
+            Fit { sx: -1, ..base },
+            Fit { sxx: -1, ..base },
+        ] {
             assert!(!f.small(0), "{f:?}");
         }
     }
@@ -1200,9 +1315,26 @@ mod tests {
         let mut sets = 0;
         for base in (-128i16..127).step_by(5) {
             for top in (base + 1..=127).step_by(3).chain([base + 1, base + 2, base + 3, 127]) {
-                let l = LevelResult { n: 100, min: base as i8, max: top as i8, top: top as i8, base: base as i8, sum: 0, sq: 0, tone: None };
+                let l = LevelResult {
+                    n: 100,
+                    min: base as i8,
+                    max: top as i8,
+                    top: top as i8,
+                    base: base as i8,
+                    sum: 0,
+                    sq: 0,
+                    tone: None,
+                };
                 let lv = Levels2::of(&l).unwrap();
-                let unsorted = [lv.lo10, lv.mid - lv.fit, lv.mid - lv.hyst, lv.mid, lv.mid + lv.hyst, lv.mid + lv.fit, lv.hi90];
+                let unsorted = [
+                    lv.lo10,
+                    lv.mid - lv.fit,
+                    lv.mid - lv.hyst,
+                    lv.mid,
+                    lv.mid + lv.hyst,
+                    lv.mid + lv.fit,
+                    lv.hi90,
+                ];
                 let th = zone_thresholds(&lv);
                 assert!(th.windows(2).all(|w| w[0] <= w[1]), "{th:?}");
                 let mut both = (unsorted, th);
@@ -1224,7 +1356,10 @@ mod tests {
     fn pairs_chunk_invariant() {
         let x = sine(37.3, 90.0, 5.0);
         let pops: Vec<u8> = x[..3001].iter().map(|&c| c as u8).collect();
-        let mids: Vec<u8> = pops.chunks_exact(2).flat_map(|p| [((p[0] as i8 as i16 + p[1] as i8 as i16) >> 1) as i8 as u8; 2]).collect();
+        let mids: Vec<u8> = pops
+            .chunks_exact(2)
+            .flat_map(|p| [((p[0] as i8 as i16 + p[1] as i8 as i16) >> 1) as i8 as u8; 2])
+            .collect();
         let lv = Levels2 { lo10: -144, mid: 10, hi90: 164, hyst: 18, fit: 45 };
         let mut plain = Timing::new(lv);
         plain.add(&mids);
@@ -1251,7 +1386,13 @@ mod tests {
                 let mut a = Acc { n: 9, sx: 100, sy: -50, sxx: 4000, sxy: -700 };
                 a.push_run(k, m, sv, sjv);
                 let (s1, s2) = (m * (m - 1) / 2, (m - 1) * m * (2 * m - 1) / 6);
-                let want = Acc { n: 9 + m, sx: 100 + m * k + s1, sy: -50 + sv, sxx: 4000 + m * k * k + 2 * k * s1 + s2, sxy: -700 + k * sv + sjv };
+                let want = Acc {
+                    n: 9 + m,
+                    sx: 100 + m * k + s1,
+                    sy: -50 + sv,
+                    sxx: 4000 + m * k * k + 2 * k * s1 + s2,
+                    sxy: -700 + k * sv + sjv,
+                };
                 assert_eq!(format!("{a:?}"), format!("{want:?}"), "m {m} k {k}");
             }
         }
@@ -1272,8 +1413,20 @@ mod tests {
                         continue;
                     }
                     let (lo, hi) = (a.min(b), a.max(b));
-                    for level in [lo, hi, lo + (hi - lo) / 3, lo + (hi - lo) / 2, lo + 1, hi - 1, (a + b) / 2] {
-                        assert_eq!(t.cross(a, b, level), t.cross(-a, -b, -level), "k={k} a={a} b={b} level={level}");
+                    for level in [
+                        lo,
+                        hi,
+                        lo + (hi - lo) / 3,
+                        lo + (hi - lo) / 2,
+                        lo + 1,
+                        hi - 1,
+                        (a + b) / 2,
+                    ] {
+                        assert_eq!(
+                            t.cross(a, b, level),
+                            t.cross(-a, -b, -level),
+                            "k={k} a={a} b={b} level={level}"
+                        );
                         n += 1;
                     }
                 }
@@ -1327,12 +1480,38 @@ mod tests {
         for i in 0..40 {
             let p = 7.0 + i as f64 * 13.3;
             let noise = (i % 4) as f64 * 0.7;
-            recs.push((0..4096).map(|k| ((k as f64 * 6.283 / p).sin() * (20.0 + 3.0 * i as f64) + noise * rng.g()).round()
-                .clamp(-128.0, 127.0) as i8).collect());
-            recs.push(square(p, 0.1 + (i % 8) as f64 * 0.1, -40 + i as i8, 50, i as f64, i % 2 == 0));
-            recs.push((0..4096).map(|k| (((k as f64 / p).fract() * 2.0 - 1.0).abs() * 120.0 - 60.0 + noise * rng.g())
-                .round().clamp(-128.0, 127.0) as i8).collect());
-            recs.push((0..4096).map(|_| (rng.g() * (1.0 + i as f64)).round().clamp(-128.0, 127.0) as i8).collect());
+            recs.push(
+                (0..4096)
+                    .map(|k| {
+                        ((k as f64 * 6.283 / p).sin() * (20.0 + 3.0 * i as f64) + noise * rng.g())
+                            .round()
+                            .clamp(-128.0, 127.0) as i8
+                    })
+                    .collect(),
+            );
+            recs.push(square(
+                p,
+                0.1 + (i % 8) as f64 * 0.1,
+                -40 + i as i8,
+                50,
+                i as f64,
+                i % 2 == 0,
+            ));
+            recs.push(
+                (0..4096)
+                    .map(|k| {
+                        (((k as f64 / p).fract() * 2.0 - 1.0).abs() * 120.0 - 60.0
+                            + noise * rng.g())
+                        .round()
+                        .clamp(-128.0, 127.0) as i8
+                    })
+                    .collect(),
+            );
+            recs.push(
+                (0..4096)
+                    .map(|_| (rng.g() * (1.0 + i as f64)).round().clamp(-128.0, 127.0) as i8)
+                    .collect(),
+            );
         }
         recs.push(vec![5; 3000]); // DC: Levels2::of -> None, skipped (no Timing)
         recs.push((0..3000).map(|k| if k % 500 < 250 { -100 } else { 100 }).collect());
@@ -1374,7 +1553,8 @@ mod tests {
             (s >> 33) as u32
         };
         let max = Levels::MAX_N as usize;
-        let mut records: Vec<Vec<u16>> = vec![vec![0x5580; max], vec![0x017f; max], vec![0x0000; 1]];
+        let mut records: Vec<Vec<u16>> =
+            vec![vec![0x5580; max], vec![0x017f; max], vec![0x0000; 1]];
         records.push((0..max).map(|_| next() as u16).collect());
         records.push((0..8191).map(|_| (next() % 9) as u16 + 0x00fc).collect()); // codes -4..4 around 0, wrap at 0xff/0x00
         for pops in &records {
@@ -1428,7 +1608,8 @@ mod tests {
                 let x: Vec<i8> = (0..4000)
                     .map(|n| {
                         let f = ((n as f64 + ph as f64 * 31.0) / 1250.0).fract();
-                        let v = if kind == 0 { 62.0 * (2.0 * PI * f).sin() } else { -62.0 + 124.0 * f };
+                        let v =
+                            if kind == 0 { 62.0 * (2.0 * PI * f).sin() } else { -62.0 + 124.0 * f };
                         (v + 0.5 * r.g()).round() as i8
                     })
                     .collect();
@@ -1454,9 +1635,12 @@ mod tests {
                             if kind == 0 { 62.0 * (2.0 * PI * f).sin() } else { -62.0 + 124.0 * f }
                         })
                         .collect();
-                    let x: Vec<i8> = clean.iter().map(|v| (v + sigma * r.g()).round() as i8).collect();
+                    let x: Vec<i8> =
+                        clean.iter().map(|v| (v + sigma * r.g()).round() as i8).collect();
                     // reference = the noise-free record quantised to codes
-                    let (t, b) = clean.iter().fold((f64::MIN, f64::MAX), |(t, b), &v| (t.max(v.round()), b.min(v.round())));
+                    let (t, b) = clean.iter().fold((f64::MIN, f64::MAX), |(t, b), &v| {
+                        (t.max(v.round()), b.min(v.round()))
+                    });
                     let l = measure(&x).0;
                     let (top, base) = (l.top as f64, l.base as f64);
                     assert!(
@@ -1481,13 +1665,22 @@ mod tests {
                 .map(|n| {
                     let t = (n as f64 + phase) % 2500.0;
                     let (lvl, since) = if t < 1250.0 { (62.0, t) } else { (-62.0, t - 1250.0) };
-                    let v = if since < 2.0 { -lvl + lvl * since } else { lvl * (1.0 + 0.048 * (-(since - 2.0) / 100.0).exp()) };
+                    let v = if since < 2.0 {
+                        -lvl + lvl * since
+                    } else {
+                        lvl * (1.0 + 0.048 * (-(since - 2.0) / 100.0).exp())
+                    };
                     (v + 0.5 * r.g()).round() as i8
                 })
                 .collect();
             let l = measure(&x).0;
             assert!(l.max >= 64 && l.min <= -64, "overshoot present: {} {}", l.max, l.min);
-            assert!((l.top - 62).abs() <= 1 && (l.base + 62).abs() <= 1, "phase {phase}: top {} base {}", l.top, l.base);
+            assert!(
+                (l.top - 62).abs() <= 1 && (l.base + 62).abs() <= 1,
+                "phase {phase}: top {} base {}",
+                l.top,
+                l.base
+            );
         }
     }
 
@@ -1496,13 +1689,25 @@ mod tests {
     #[test]
     fn slope_segment_and_small_sine_levels_are_extremes() {
         let mut r = Lcg(5);
-        let slope: Vec<i8> = (0..4000).map(|n| (-6.5 + 12.6 * n as f64 / 4000.0 + 0.5 * r.g()).round() as i8).collect();
+        let slope: Vec<i8> = (0..4000)
+            .map(|n| (-6.5 + 12.6 * n as f64 / 4000.0 + 0.5 * r.g()).round() as i8)
+            .collect();
         let small: Vec<i8> = (0..4000)
-            .map(|n| (-0.5 + 3.0 * (n as f64 * core::f64::consts::TAU / 500.0).sin() + 0.5 * r.g()).round() as i8)
+            .map(|n| {
+                (-0.5 + 3.0 * (n as f64 * core::f64::consts::TAU / 500.0).sin() + 0.5 * r.g())
+                    .round() as i8
+            })
             .collect();
         for (name, x) in [("slope", slope), ("small", small)] {
             let l = measure(&x).0;
-            assert!(l.top == l.max && l.base == l.min, "{name}: top {} base {} max {} min {}", l.top, l.base, l.max, l.min);
+            assert!(
+                l.top == l.max && l.base == l.min,
+                "{name}: top {} base {} max {} min {}",
+                l.top,
+                l.base,
+                l.max,
+                l.min
+            );
         }
     }
 
@@ -1517,11 +1722,20 @@ mod tests {
         assert!(l.top == -1 && l.base == -1, "gnd: top {} base {}", l.top, l.base);
         // the longest measured record at the largest sigma the share rule accepts
         for _ in 0..20 {
-            let long: Vec<u16> = (0..Levels::MAX_N).map(|_| (0.65 * (r.g() + r.g() + r.g()) / 3f64.sqrt()).round() as i16 as u16).collect();
+            let long: Vec<u16> = (0..Levels::MAX_N)
+                .map(|_| (0.65 * (r.g() + r.g() + r.g()) / 3f64.sqrt()).round() as i16 as u16)
+                .collect();
             let mut l = Levels::default();
             l.add(&long);
             let l = l.finish().unwrap();
-            assert!(l.top == 0 && l.base == 0, "long: top {} base {} of {}..{}", l.top, l.base, l.min, l.max);
+            assert!(
+                l.top == 0 && l.base == 0,
+                "long: top {} base {} of {}..{}",
+                l.top,
+                l.base,
+                l.min,
+                l.max
+            );
         }
         let sq = square(100.0, 0.5, -2, 2, 0.0, false);
         let l = measure(&sq).0;
@@ -1538,7 +1752,10 @@ mod tests {
                 assert_eq!((l.top, l.base), (60, -40), "duty {duty}, rail {rail}");
                 let t = t.expect("the pulses have edges");
                 check_period(&t, 500.0);
-                assert!((t.duty_permille().unwrap() as f64 / 1000.0 - duty).abs() <= 0.001, "duty {duty}");
+                assert!(
+                    (t.duty_permille().unwrap() as f64 / 1000.0 - duty).abs() <= 0.001,
+                    "duty {duty}"
+                );
             }
         }
     }
@@ -1567,9 +1784,15 @@ mod tests {
                     let (l, _) = measure(&x);
                     let amp = (hi - lo).round() as i16;
                     let vamp = l.top as i16 - l.base as i16;
-                    let at = format!("sigma {sigma} seed {seed} frac {frac}: top {} base {} vamp {vamp} true {amp}", l.top, l.base);
+                    let at = format!(
+                        "sigma {sigma} seed {seed} frac {frac}: top {} base {} vamp {vamp} true {amp}",
+                        l.top, l.base
+                    );
                     assert!((vamp - amp).abs() <= 1, "{at}");
-                    assert!((l.top as f64 - hi).abs() <= 1.0 && (l.base as f64 - lo).abs() <= 1.0, "{at}");
+                    assert!(
+                        (l.top as f64 - hi).abs() <= 1.0 && (l.base as f64 - lo).abs() <= 1.0,
+                        "{at}"
+                    );
                     // the same record in other chunks = the same levels (a held single record re-reads the same pops)
                     let mut again = Levels::default();
                     for c in x.iter().map(|&c| c as i16 as u16).collect::<Vec<_>>().chunks(333) {
@@ -1585,12 +1808,18 @@ mod tests {
         let x: Vec<i8> = (0..8000)
             .map(|n| {
                 let t = n as f64 % 2857.0;
-                let (v, u) = if t < 1428.5 { (12.5, t / 1428.5) } else { (-12.5, (t - 1428.5) / 1428.5) };
+                let (v, u) =
+                    if t < 1428.5 { (12.5, t / 1428.5) } else { (-12.5, (t - 1428.5) / 1428.5) };
                 (v - 3.0 * u + 1.5 + 0.5 * r.g()).round() as i8
             })
             .collect();
         let l = measure(&x).0;
-        assert!((l.top as i16 - l.base as i16 - 25).abs() <= 1, "tilt: top {} base {}", l.top, l.base);
+        assert!(
+            (l.top as i16 - l.base as i16 - 25).abs() <= 1,
+            "tilt: top {} base {}",
+            l.top,
+            l.base
+        );
     }
 
     /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and 333)
@@ -1656,17 +1885,32 @@ mod tests {
         const GOLDEN: u64 = 0xa65635bf169adc9d;
         let mut timed = 0;
         let mut sets: Vec<Vec<i8>> = Vec::new();
-        for &(p, a, o) in &[(100.0, 60.0, 0.0), (1250.0, 62.0, 3.0), (37.7, 20.0, -5.0), (400.0, 2.5, 0.0)] {
+        for &(p, a, o) in
+            &[(100.0, 60.0, 0.0), (1250.0, 62.0, 3.0), (37.7, 20.0, -5.0), (400.0, 2.5, 0.0)]
+        {
             sets.push(sine(p, a, o));
         }
-        for &(p, d, b, t, noisy) in &[(100.0, 0.5, -40, 60, false), (250.5, 0.3, -40, 60, true), (37.3, 0.5, 0, 9, true)] {
+        for &(p, d, b, t, noisy) in
+            &[(100.0, 0.5, -40, 60, false), (250.5, 0.3, -40, 60, true), (37.3, 0.5, 0, 9, true)]
+        {
             sets.push(square(p, d, b, t, 7.0, noisy));
         }
         let mut r = Lcg(5);
         for &(p, a, s) in &[(1250.0, 62.0, 0.5), (300.0, 100.0, 1.0), (90.0, 10.0, 0.6)] {
-            sets.push((0..N).map(|n| (a * (2.0 * PI * n as f64 / p).sin() + s * r.g()).round() as i8).collect());
+            sets.push(
+                (0..N)
+                    .map(|n| (a * (2.0 * PI * n as f64 / p).sin() + s * r.g()).round() as i8)
+                    .collect(),
+            );
             // ramp: rise over 3/4 period, sharp fall
-            sets.push((0..N).map(|n| ((n as f64 / p).fract() * 4.0 / 3.0).min(1.0) * 2.0 * a - a + s * r.g()).map(|v| v.clamp(-127.0, 127.0).round() as i8).collect());
+            sets.push(
+                (0..N)
+                    .map(|n| {
+                        ((n as f64 / p).fract() * 4.0 / 3.0).min(1.0) * 2.0 * a - a + s * r.g()
+                    })
+                    .map(|v| v.clamp(-127.0, 127.0).round() as i8)
+                    .collect(),
+            );
         }
         let mut h: u64 = 0xcbf29ce484222325;
         for x in &sets {
@@ -1692,7 +1936,9 @@ mod tests {
 
     /// The tone bin of `levels` over a sine of `amp` codes: 10 cycles of 100 samples, 1000 pops in chunks of 300.
     fn tone_bin(cfg: Option<crate::tone::Cfg>, amp: f64) -> Option<crate::tone::Bin> {
-        let pops: Vec<u16> = (0..1000).map(|n| (amp * (2.0 * PI * n as f64 / 100.0).sin()).round() as i8 as i16 as u16).collect();
+        let pops: Vec<u16> = (0..1000)
+            .map(|n| (amp * (2.0 * PI * n as f64 / 100.0).sin()).round() as i8 as i16 as u16)
+            .collect();
         let mut l = Levels::with_tone(cfg);
         for c in pops.chunks(300) {
             l.add(c);
@@ -1704,11 +1950,14 @@ mod tests {
     /// reads 20 log10 (0.5) = -6.02 dB; no tone asked, no bin.
     #[test]
     fn a_tone_in_the_pops_gives_a_bin_that_measures_gain() {
-        use crate::tone::{gain_mdb, Cfg};
+        use crate::tone::{Cfg, gain_mdb};
         let (rate_milli_sps, f_uhz) = (1_000_000_000, 10_000_000_000); // 1 MSa/s, 10 kHz = 100 samples per cycle
         let cfg = Cfg::of(f_uhz, rate_milli_sps, 1000);
         assert!(cfg.is_some());
-        let (full, half) = (tone_bin(cfg, 80.0).expect("bin of the full sine"), tone_bin(cfg, 40.0).expect("bin of the half sine"));
+        let (full, half) = (
+            tone_bin(cfg, 80.0).expect("bin of the full sine"),
+            tone_bin(cfg, 40.0).expect("bin of the half sine"),
+        );
         assert_eq!(full.step.get(), cfg.unwrap().step);
         let db = gain_mdb(Some(full), Some(half), [1, 1]).expect("both bins") as f64 / 1000.0;
         assert!((db - 20.0 * 0.5f64.log10()).abs() <= 0.1, "gain {db} dB");
@@ -1717,7 +1966,16 @@ mod tests {
 
     /// Codes of a square half with its level spread over three codes: 10 % one below, 80 % the level, 10 % one above.
     fn spread(level: i8, n: usize) -> impl Iterator<Item = u16> {
-        (0..n).map(move |k| (level + if k < n / 10 { -1 } else if k >= n - n / 10 { 1 } else { 0 }) as i16 as u16)
+        (0..n).map(move |k| {
+            (level
+                + if k < n / 10 {
+                    -1
+                } else if k >= n - n / 10 {
+                    1
+                } else {
+                    0
+                }) as i16 as u16
+        })
     }
 
     /// A small noisy square (levels 6 / -7, each spread over three codes): top and base are the levels, not the extremes.

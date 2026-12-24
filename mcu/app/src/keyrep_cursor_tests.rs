@@ -1,6 +1,6 @@
 //! The held-key travel of the cursor lines (keyrep Repeater -> ui::cursor::Cursors), moved from ui/src/cursor.rs, assertions unchanged.
 use crate::keyrep::{Held, Repeater};
-use ui::cursor::{Cursors, Kind, COL_MAX, COL_MIN, PX_PER_DIV, ROW_MAX, ROW_MIN};
+use ui::cursor::{COL_MAX, COL_MIN, Cursors, Kind, PX_PER_DIV, ROW_MAX, ROW_MIN};
 use ui::menu::Key;
 
 /// Hold `key` from t = 0 (main loop passes every 3 ms) and return the time at which line A has moved `px` pixels.
@@ -21,9 +21,10 @@ fn hold_until(c: &mut Cursors, kind: Kind, key: Key, px: i32) -> u32 {
 #[test]
 fn eight_div_of_travel_on_a_held_key_takes_at_most_3_s() {
     // The voltage lines span the 199 rows inside the frame (the whole 8 div screen); time lines have 12 div.
-    for (kind, key, from, px) in
-        [(Kind::Time, Key::Right, COL_MIN, 8 * PX_PER_DIV), (Kind::Volt(0), Key::Down, ROW_MIN, ROW_MAX - ROW_MIN)]
-    {
+    for (kind, key, from, px) in [
+        (Kind::Time, Key::Right, COL_MIN, 8 * PX_PER_DIV),
+        (Kind::Volt(0), Key::Down, ROW_MIN, ROW_MAX - ROW_MIN),
+    ] {
         let mut c = Cursors::default();
         c.cols[0] = from;
         c.rows[0] = from;
@@ -80,4 +81,3 @@ fn release_resets_the_rate() {
     assert!(c.key_repeat(Kind::Time, 0, p.key, p.repeat));
     assert_eq!(c.cols[0], before + 2);
 }
-

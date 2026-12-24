@@ -1,6 +1,6 @@
 //! Timers pass helpers: backlight duty, key wake rule, the 2 s timers poll, Upgrade box sync.
-use crate::{display, status_page};
 use crate::pass::state::UiState;
+use crate::{display, status_page};
 
 /// The backlight state the duty follows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,7 +30,13 @@ pub(crate) fn brightness(settings: &ui::menu::UserSettings, lamp: Lamp) -> u16 {
 /// is an auto-repeat of the waking hold) and does not act.
 // Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-pub(crate) fn key_acts(ui: &mut UiState, settings: &ui::menu::UserSettings, ms: u32, repeat: u16, fpga: &mut impl fpgamap::Bus) -> bool {
+pub(crate) fn key_acts(
+    ui: &mut UiState,
+    settings: &ui::menu::UserSettings,
+    ms: u32,
+    repeat: u16,
+    fpga: &mut impl fpgamap::Bus,
+) -> bool {
     // a key press aborts a running sleep-current test (row 0xB9 = 0); the key is consumed
     if ui.sleeptest.active() {
         sleeptest_pass(ui, ms, fpga, true);
@@ -59,14 +65,29 @@ pub(crate) fn key_acts(ui: &mut UiState, settings: &ui::menu::UserSettings, ms: 
 /// Turned-on item. True = Shutdown time passed (power-off on the key path: settings save, power hold off).
 // Cold (2 s poll): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-pub(crate) fn timers_poll(ui: &mut UiState, settings: &ui::menu::UserSettings, ms: u32, uptime_ms: u64, busy: bool, on_battery: bool, fpga: &mut impl fpgamap::Bus) -> bool {
+pub(crate) fn timers_poll(
+    ui: &mut UiState,
+    settings: &ui::menu::UserSettings,
+    ms: u32,
+    uptime_ms: u64,
+    busy: bool,
+    on_battery: bool,
+    fpga: &mut impl fpgamap::Bus,
+) -> bool {
     let UiState { timers, menu, lamp, remote_use, sleeptest, .. } = ui;
     menu.set_on_ms(uptime_ms); // the Turned-on item / About minute redraw: ui::screen::dirty
     upgrade_sync(menu);
     // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto dim Off) and the test is
     // activity (no auto power-off); the key abort path ends it
     let test = sleeptest.active();
-    let (bl, off) = if test { (3, settings.get(ui::menu::Setting::ShutdownTime)) } else { (settings.get(ui::menu::Setting::BacklightTime), settings.get(ui::menu::Setting::ShutdownTime)) };
+    let (bl, off) = if test {
+        (3, settings.get(ui::menu::Setting::ShutdownTime))
+    } else {
+        (
+            settings.get(ui::menu::Setting::BacklightTime),
+            settings.get(ui::menu::Setting::ShutdownTime),
+        )
+    };
     let dim = if test { 0 } else { settings.get(ui::menu::Setting::AutoDim) };
     if test && *lamp != Lamp::Lit {
         *lamp = Lamp::Lit;
@@ -98,7 +119,9 @@ pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap:
         fpga.write_raw(app::sleeptest::SLEEP_ROW, v);
     }
     if tick.redraw {
-        crate::pass::notes::note_show(&mut ui.note, |n| n.sleeptest(ms, app::sleeptest::LABELS[usize::from(tick.text)], tick.left_s));
+        crate::pass::notes::note_show(&mut ui.note, |n| {
+            n.sleeptest(ms, app::sleeptest::LABELS[usize::from(tick.text)], tick.left_s)
+        });
         ui.redraw.request();
     }
 }

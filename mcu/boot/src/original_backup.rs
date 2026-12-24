@@ -7,9 +7,9 @@
 //!   0x14     flash from `FLASH_BASE` to `ORIGINAL_APP_BASE`, then the status page
 
 use crate::crc::Crc;
-use crate::layout::{FLASH_BASE, PAGE, STATUS_PAGE, ORIGINAL_APP_BASE};
-use crate::{u32_at, Chip};
-use fat::{Cursor, Disk, Entry, Error, Sector, Volume, SECTOR};
+use crate::layout::{FLASH_BASE, ORIGINAL_APP_BASE, PAGE, STATUS_PAGE};
+use crate::{Chip, u32_at};
+use fat::{Cursor, Disk, Entry, Error, SECTOR, Sector, Volume};
 
 pub const FILE_NAME: &str = "STOCKBL.BIN";
 pub const MAGIC: [u8; 8] = *b"REOWONBL";
@@ -113,7 +113,13 @@ impl Backup {
 
     /// Fill `buf` with the content from `at` (offset in the content, not in the file); `cursor` = the chain position of
     /// the last read of this loop (nothing writes the drive meanwhile).
-    pub fn read<D: Disk>(&self, disk: &mut D, at: u32, buf: &mut [u8], cursor: &mut Cursor) -> Result<(), Fault> {
+    pub fn read<D: Disk>(
+        &self,
+        disk: &mut D,
+        at: u32,
+        buf: &mut [u8],
+        cursor: &mut Cursor,
+    ) -> Result<(), Fault> {
         match self.volume.read_from(disk, &self.file, HEADER + at, buf, cursor) {
             Ok(count) if count == buf.len() => Ok(()),
             _ => Err(Fault::Read),
@@ -125,7 +131,11 @@ impl Backup {
 ///
 /// A file of that name is replaced, so the caller keeps a whole one by asking `open` first. A power cut leaves a file
 /// that `open` refuses.
-pub fn write<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut Sector) -> Result<Backup, Fault> {
+pub fn write<D: Disk>(
+    chip: &mut impl Chip,
+    disk: &mut D,
+    buf: &mut Sector,
+) -> Result<Backup, Fault> {
     let volume = Volume::mount(disk).map_err(|_| Fault::NoVolume)?;
     chip.kick();
     let crc = flash_crc(chip);
@@ -135,7 +145,8 @@ pub fn write<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut Sector) -> R
         header[field..field + 4].copy_from_slice(&value.to_le_bytes());
     }
 
-    let (file, old_chain) = volume.replace_len(disk, buf, FILE_NAME, FILE_LEN).map_err(create_fault)?;
+    let (file, old_chain) =
+        volume.replace_len(disk, buf, FILE_NAME, FILE_LEN).map_err(create_fault)?;
     for index in 0..FILE_LEN.div_ceil(SECTOR as u32) {
         chip.kick();
         for (word, bytes) in buf.chunks_exact_mut(4).enumerate() {

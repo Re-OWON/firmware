@@ -45,21 +45,21 @@ name_fn!(setting_name, Setting: Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, 
 /// `Pass` / `Zip(<n>)` / `Interp(<n>)` (fpgamap::window::Mode).
 pub fn write_window_mode(out: &mut impl Write, m: Mode) -> core::fmt::Result {
     match m {
-               Mode::Pass => out.write_str("Pass"),
-               Mode::Zip(n) => write!(out, "Zip({})", u32::from(n)),
-               Mode::Interp(n) => write!(out, "Interp({})", u32::from(n)),
+        Mode::Pass => out.write_str("Pass"),
+        Mode::Zip(n) => write!(out, "Zip({})", u32::from(n)),
+        Mode::Interp(n) => write!(out, "Interp({})", u32::from(n)),
     }
 }
 
 /// The `ui::menu::Event` text: `Ignored`, `Set(<setting>, <n>)`, `Fft(<item>)`, `Do(<act>)`, ...
 pub fn write_event(out: &mut impl Write, e: Event) -> core::fmt::Result {
     match e {
-               Event::Ignored => out.write_str("Ignored"),
-               Event::Redraw => out.write_str("Redraw"),
-               Event::Set(s, v) => write!(out, "Set({}, {})", setting_name(s), u32::from(v)),
-               Event::Reapply => out.write_str("Reapply"),
-               Event::Fft(i) => write!(out, "Fft({})", menu_item_name(i)),
-               Event::FftBack(i) => write!(out, "FftBack({})", menu_item_name(i)),
-               Event::Do(a) => write!(out, "Do({})", a.name()),
+        Event::Ignored => out.write_str("Ignored"),
+        Event::Redraw => out.write_str("Redraw"),
+        Event::Set(s, v) => write!(out, "Set({}, {})", setting_name(s), u32::from(v)),
+        Event::Reapply => out.write_str("Reapply"),
+        Event::Fft(i) => write!(out, "Fft({})", menu_item_name(i)),
+        Event::FftBack(i) => write!(out, "FftBack({})", menu_item_name(i)),
+        Event::Do(a) => write!(out, "Do({})", a.name()),
     }
 }

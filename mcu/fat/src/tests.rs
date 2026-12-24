@@ -21,16 +21,25 @@ fn tmp(name: &str, bytes: &[u8]) -> std::path::PathBuf {
 /// fsck.fat -n (read-only check) of the volume bytes; panics with its output on any error.
 fn fsck_clean(name: &str, vol: &[u8]) {
     let p = tmp(name, vol);
-    let out = Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
+    let out =
+        Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
     std::fs::remove_file(&p).unwrap();
-    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "fsck.fat {name}: {text}");
 }
 
 /// The file contents as mtools reads them.
 fn mtype(name: &str, vol: &[u8], path: &str) -> Vec<u8> {
     let p = tmp(name, vol);
-    let out = Command::new("mcopy").arg("-n").arg("-i").arg(&p).arg(format!("::{path}")).arg("-").output().expect("mtools missing");
+    let out = Command::new("mcopy")
+        .arg("-n")
+        .arg("-i")
+        .arg(&p)
+        .arg(format!("::{path}"))
+        .arg("-")
+        .output()
+        .expect("mtools missing");
     std::fs::remove_file(&p).unwrap();
     assert!(out.status.success(), "mcopy {path}: {}", String::from_utf8_lossy(&out.stderr));
     out.stdout
@@ -50,7 +59,16 @@ fn mounts_the_unit_drive() {
     let v = Volume::mount(&mut m).unwrap();
     assert_eq!(
         v,
-        Volume { base: 0x3F000, fat: 0x40000, fats: 1, cluster_sectors: 1, root: 0x41000, root_entries: 512, data: 0x45000, clusters: 1979 }
+        Volume {
+            base: 0x3F000,
+            fat: 0x40000,
+            fats: 1,
+            cluster_sectors: 1,
+            root: 0x41000,
+            root_entries: 512,
+            data: 0x45000,
+            clusters: 1979
+        }
     );
     let sys = v.lookup(&mut m, "SYSTEM").unwrap().unwrap();
     assert!(sys.is_dir());
@@ -83,7 +101,10 @@ fn create_and_rewrite_on_the_unit_drive() {
     for (i, seed) in [(0u32, 1u8), (1, 2)] {
         v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, i, &pattern(seed)).unwrap();
     }
-    assert_eq!(v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 2, &pattern(3)), Err(Error::OutOfRange));
+    assert_eq!(
+        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 2, &pattern(3)),
+        Err(Error::OutOfRange)
+    );
     let found = v.lookup(&mut m, "SYSTEM/NSETUP.BIN").unwrap().unwrap();
     assert_eq!(found, e);
     let mut back = vec![0u8; 2 * SECTOR];
@@ -106,21 +127,33 @@ fn rewrite_refuses_a_changed_entry() {
     // Host deletes the file (first name byte 0xE5).
     let saved = m.d[e.at as usize];
     m.d[e.at as usize] = 0xE5;
-    assert_eq!(v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)), Err(Error::Changed));
+    assert_eq!(
+        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        Err(Error::Changed)
+    );
     m.d[e.at as usize] = saved;
     // Host truncates the chain (second cluster freed: first cluster marked end of chain).
     let mut fat = vec![0u8; SECTOR];
     m.read(v.fat, &mut fat).unwrap();
     fat12_set(&mut fat, e.cluster, FAT12_EOC);
     m.d[v.fat as usize..v.fat as usize + SECTOR].copy_from_slice(&fat);
-    assert_eq!(v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)), Err(Error::Changed));
+    assert_eq!(
+        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)),
+        Err(Error::Changed)
+    );
     // The whole chain is checked: cluster 0 of a truncated file is refused too.
-    assert_eq!(v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)), Err(Error::Changed));
+    assert_eq!(
+        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        Err(Error::Changed)
+    );
     // Host links the file into a cycle (second cluster points back at the first).
     fat12_set(&mut fat, e.cluster, e.cluster + 1);
     fat12_set(&mut fat, e.cluster + 1, e.cluster);
     m.d[v.fat as usize..v.fat as usize + SECTOR].copy_from_slice(&fat);
-    assert_eq!(v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)), Err(Error::Changed));
+    assert_eq!(
+        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        Err(Error::Changed)
+    );
     // Another path that does not resolve to this entry.
     fat12_set(&mut fat, e.cluster + 1, FAT12_EOC);
     m.d[v.fat as usize..v.fat as usize + SECTOR].copy_from_slice(&fat);
@@ -148,11 +181,17 @@ fn rewrite_refuses_after_a_quick_format() {
     let mut raw = [0u8; ENTRY];
     m.read(e.at, &mut raw).unwrap();
     assert_eq!(Entry::parse(e.at, &raw), e);
-    assert_eq!(v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)), Err(Error::Changed));
+    assert_eq!(
+        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        Err(Error::Changed)
+    );
     // Reformat as a superfloppy (other volume): refused by the volume compare.
     let bs = m.d[v.base as usize..v.base as usize + 512].to_vec();
     m.d[..512].copy_from_slice(&bs);
-    assert_eq!(v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)), Err(Error::Changed));
+    assert_eq!(
+        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)),
+        Err(Error::Changed)
+    );
     assert_eq!(m.writes.len(), n, "nothing written");
     assert!(m.d[512..] == before[512..], "no sector changed");
 }
@@ -312,7 +351,13 @@ fn remove_frees_a_host_file_with_its_long_name() {
     let p = tmp("remove_in", &m.d[0x3F000..]);
     let src = std::env::temp_dir().join(format!("fat_test_{}_wave.csv", std::process::id()));
     std::fs::write(&src, vec![b'x'; 10_000]).unwrap();
-    let out = Command::new("mcopy").arg("-i").arg(&p).arg(&src).arg("::waveform1.csv").output().expect("mtools missing");
+    let out = Command::new("mcopy")
+        .arg("-i")
+        .arg(&p)
+        .arg(&src)
+        .arg("::waveform1.csv")
+        .output()
+        .expect("mtools missing");
     assert!(out.status.success(), "mcopy: {}", String::from_utf8_lossy(&out.stderr));
     let img = std::fs::read(&p).unwrap();
     std::fs::remove_file(&p).unwrap();
@@ -320,7 +365,14 @@ fn remove_frees_a_host_file_with_its_long_name() {
     m.d.truncate(0x3F000);
     m.d.extend_from_slice(&img);
     let v = Volume::mount(&mut m).unwrap();
-    let lfn = |m: &Mem| (0..512).filter(|i| m.d[(v.root + i * 32) as usize] != 0xE5 && m.d[(v.root + i * 32 + 11) as usize] == 0x0F).count();
+    let lfn = |m: &Mem| {
+        (0..512)
+            .filter(|i| {
+                m.d[(v.root + i * 32) as usize] != 0xE5
+                    && m.d[(v.root + i * 32 + 11) as usize] == 0x0F
+            })
+            .count()
+    };
     assert!(lfn(&m) >= 1, "mtools wrote a long-name entry");
     let before = mtype("remove_before", &m.d[0x3F000..], "WAVEFO~1.CSV");
     assert_eq!(before.len(), 10_000);
@@ -343,7 +395,13 @@ fn remove_in_a_sub_directory_with_a_long_name() {
     let p = tmp("remove_sub", &m.d[0x3F000..]);
     let src = std::env::temp_dir().join(format!("fat_test_{}_sub.csv", std::process::id()));
     std::fs::write(&src, vec![b'y'; 6_000]).unwrap();
-    let out = Command::new("mcopy").arg("-i").arg(&p).arg(&src).arg("::SYSTEM/waveform1.csv").output().expect("mtools missing");
+    let out = Command::new("mcopy")
+        .arg("-i")
+        .arg(&p)
+        .arg(&src)
+        .arg("::SYSTEM/waveform1.csv")
+        .output()
+        .expect("mtools missing");
     assert!(out.status.success(), "mcopy: {}", String::from_utf8_lossy(&out.stderr));
     let img = std::fs::read(&p).unwrap();
     std::fs::remove_file(&p).unwrap();
@@ -354,7 +412,9 @@ fn remove_in_a_sub_directory_with_a_long_name() {
     let dir = v.lookup(&mut m, "SYSTEM").unwrap().unwrap().cluster as usize;
     let lfn = |m: &Mem| {
         let at = v.data as usize + (dir - 2) * SECTOR;
-        (0..SECTOR / 32).filter(|i| m.d[at + i * 32] != 0xE5 && m.d[at + i * 32 + 11] == 0x0F).count()
+        (0..SECTOR / 32)
+            .filter(|i| m.d[at + i * 32] != 0xE5 && m.d[at + i * 32 + 11] == 0x0F)
+            .count()
     };
     assert!(lfn(&m) >= 1, "mtools wrote a long-name entry in the sub directory");
     let table = mtype("remove_sub_table", &m.d[0x3F000..], "SYSTEM/TABLE.BIN");
@@ -362,10 +422,18 @@ fn remove_in_a_sub_directory_with_a_long_name() {
     v.remove(&mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV").unwrap();
     assert_eq!(lfn(&m), 0, "long-name entries deleted with the file");
     assert_eq!(v.lookup(&mut m, "SYSTEM/WAVEFO~1.CSV"), Ok(None));
-    assert_eq!(mtype("remove_sub_after", &m.d[0x3F000..], "SYSTEM/TABLE.BIN"), table, "the neighbour is untouched");
+    assert_eq!(
+        mtype("remove_sub_after", &m.d[0x3F000..], "SYSTEM/TABLE.BIN"),
+        table,
+        "the neighbour is untouched"
+    );
     fsck_clean("remove_sub", &m.d[0x3F000..]);
     assert_eq!(v.remove(&mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV"), Err(Error::NotFound));
-    assert_eq!(v.remove(&mut m, &mut buf, "SYSTEM"), Err(Error::Exists), "a directory is not removed");
+    assert_eq!(
+        v.remove(&mut m, &mut buf, "SYSTEM"),
+        Err(Error::Exists),
+        "a directory is not removed"
+    );
 }
 
 /// A file in the first entry of a second directory cluster: the walk back over long-name entries stops at the cluster
@@ -389,13 +457,20 @@ fn remove_stops_at_the_start_of_a_directory_cluster() {
     m.d[0x46FEB] = 0x0F;
     let tail = m.d[0x46FE0..0x47000].to_vec();
     let v = Volume::mount(&mut m).unwrap();
-    assert_eq!(v.lookup(&mut m, "SYSTEM/LATER.TXT").unwrap().map(|e| (e.at, e.cluster)), Some((0x47000, 5)));
+    assert_eq!(
+        v.lookup(&mut m, "SYSTEM/LATER.TXT").unwrap().map(|e| (e.at, e.cluster)),
+        Some((0x47000, 5))
+    );
     let mut buf = [0u8; SECTOR];
     v.remove(&mut m, &mut buf, "SYSTEM/LATER.TXT").unwrap();
     assert_eq!(m.d[0x47000], 0xE5);
     assert_eq!(m.d[0x46FE0..0x47000], tail[..], "the data in front is not an entry of the file");
     assert_eq!(v.lookup(&mut m, "SYSTEM/LATER.TXT"), Ok(None));
-    assert_eq!(m.d[0x40007..0x40009], [0x0F, 0x00], "cluster 4 stays the end of SYSTEM, cluster 5 is free");
+    assert_eq!(
+        m.d[0x40007..0x40009],
+        [0x0F, 0x00],
+        "cluster 4 stays the end of SYSTEM, cluster 5 is free"
+    );
 }
 
 #[test]
@@ -410,7 +485,11 @@ fn replace_len_reuses_the_chain_or_keeps_the_old_file_until_the_new_chain_is_in(
     fsck_clean("replace_create", &m.d[0x3F000..]);
     m.writes.clear();
     let (e1, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 9_000).unwrap();
-    assert_eq!((old, e1.cluster, e1.at, e1.size), (0, e0.cluster, e0.at, 9_000), "3 clusters both: reused");
+    assert_eq!(
+        (old, e1.cluster, e1.at, e1.size),
+        (0, e0.cluster, e0.at, 9_000),
+        "3 clusters both: reused"
+    );
     assert_eq!(m.writes.len(), 1, "one directory-sector write: {:x?}", m.writes);
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(e1)));
     v.check_file(&mut m, "WAVE1.CSV", &e1).unwrap();
@@ -475,7 +554,11 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
         assert!(m.d == before, "{what}: drive bytes changed");
         assert_eq!(v.lookup(m, "WAVE1.CSV"), Ok(Some(old)), "{what}");
         v.check_file(m, "WAVE1.CSV", &old).unwrap();
-        assert_eq!(mtype("d8_kept", &m.d[0x3F000..], "WAVE1.CSV"), old_bytes, "{what}: old file bytes");
+        assert_eq!(
+            mtype("d8_kept", &m.d[0x3F000..], "WAVE1.CSV"),
+            old_bytes,
+            "{what}: old file bytes"
+        );
     };
     // (a) fewer free clusters than the file needs
     let (total, longest) = free_runs(&mut m, &v);
@@ -486,7 +569,9 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     fsck_clean("d8_full", &m.d[0x3F000..]);
     // (b) enough free clusters, no run of `need`: two runs of need - 1 behind one-cluster files
     v.remove(&mut m, &mut buf, "FILL.BIN").unwrap();
-    for (name, clusters) in [("F1.BIN", need - 1), ("G1.BIN", 1), ("F2.BIN", need - 1), ("G2.BIN", 1)] {
+    for (name, clusters) in
+        [("F1.BIN", need - 1), ("G1.BIN", 1), ("F2.BIN", need - 1), ("G2.BIN", 1)]
+    {
         v.create(&mut m, &mut buf, "", name, clusters).unwrap();
     }
     let (rest, _) = free_runs(&mut m, &v);
@@ -559,7 +644,11 @@ fn abort_with_refused_lend_leaves_no_file() {
     assert_ne!((host.cluster, host.size), (e4.cluster, e4.size));
     assert_eq!(pass(&mut m, true, &Partial { volume: v, entry: e4, old }), Some(()));
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(host)), "host file kept");
-    assert_eq!(free_runs(&mut m, &v).0, free0 - 2 - 3, "the host file's 2 clusters in use + the 3 lost ones of `old`");
+    assert_eq!(
+        free_runs(&mut m, &v).0,
+        free0 - 2 - 3,
+        "the host file's 2 clusters in use + the 3 lost ones of `old`"
+    );
     fsck_lost("d5_host", &m.d[0x3F000..], 3);
     // (d) another volume (host reformat): nothing written
     let other = Partial { volume: Volume { clusters: v.clusters - 1, ..v }, entry: host, old: 0 };
@@ -605,11 +694,22 @@ fn partial_remove_frees_old_only_with_its_own_entry_and_removes_the_entry_when_f
 /// by-design window between `replace_len` (new chain in, old chain unreferenced) and `free_chain(old)`.
 fn fsck_lost(name: &str, vol: &[u8], n: u32) {
     let p = tmp(name, vol);
-    let out = Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
+    let out =
+        Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
     std::fs::remove_file(&p).unwrap();
-    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-    assert!(text.contains(&format!("Reclaimed {n} unused clusters")), "fsck.fat {name}: expected {n} lost clusters: {text}");
-    assert!(!text.contains("Dirty bit") && !text.contains("differ") && !text.contains("Bad") && !text.contains("lost cluster chain"), "fsck.fat {name}: {text}");
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(
+        text.contains(&format!("Reclaimed {n} unused clusters")),
+        "fsck.fat {name}: expected {n} lost clusters: {text}"
+    );
+    assert!(
+        !text.contains("Dirty bit")
+            && !text.contains("differ")
+            && !text.contains("Bad")
+            && !text.contains("lost cluster chain"),
+        "fsck.fat {name}: {text}"
+    );
 }
 
 /// The fw save path replayed on the drive image with
@@ -656,12 +756,23 @@ fn replay_fw_save_path_fsck_clean() {
             fsck_clean("d7_free", &m.d[0x3F000..]);
         }
         for i in 0..cl(len) {
-            v.write_cluster(&mut m, "WAVE1.CSV", &e, i, &pattern(((n as u8) << 4) | (i as u8 & 15))).unwrap();
+            v.write_cluster(
+                &mut m,
+                "WAVE1.CSV",
+                &e,
+                i,
+                &pattern(((n as u8) << 4) | (i as u8 & 15)),
+            )
+            .unwrap();
             if i == 0 || i + 1 == cl(len) {
                 fsck_clean("d7_write", &m.d[0x3F000..]);
             }
         }
-        assert_eq!(free_runs(&mut m, &v).0, free_img - cl(len), "export {n}: only the new chain in use");
+        assert_eq!(
+            free_runs(&mut m, &v).0,
+            free_img - cl(len),
+            "export {n}: only the new chain in use"
+        );
         assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(e)));
         prev = len;
     }
@@ -690,7 +801,11 @@ fn replay_fw_save_path_fsck_clean() {
     fsck_clean("d7_w2_free_abort", &m.d[0x3F000..]);
     // end state: free = start - live clusters (IMAGE1.BMP + WAVE1.CSV of 231322 B)
     let live = image + cl(231_322);
-    assert_eq!(free_runs(&mut m, &v).0, free0 - live, "free clusters = start {free0} - live {live}");
+    assert_eq!(
+        free_runs(&mut m, &v).0,
+        free0 - live,
+        "free clusters = start {free0} - live {live}"
+    );
     assert_eq!(v.lookup(&mut m, "WAVE1.CSV").unwrap().unwrap().size, 231_322);
 }
 
@@ -711,7 +826,10 @@ fn log_file_helpers() {
     // append across a cluster boundary keeps the bytes before, zeroes the rest of the cluster
     v.append(&mut m, &mut buf, "LOG1.CSV", &e, 0, &[b'a'; 4000]).unwrap();
     v.append(&mut m, &mut buf, "LOG1.CSV", &e, 4000, &[b'b'; 200]).unwrap();
-    assert_eq!(v.append(&mut m, &mut buf, "LOG1.CSV", &e, 4 * SECTOR as u32 - 10, &[0; 11]), Err(Error::OutOfRange));
+    assert_eq!(
+        v.append(&mut m, &mut buf, "LOG1.CSV", &e, 4 * SECTOR as u32 - 10, &[0; 11]),
+        Err(Error::OutOfRange)
+    );
     let mut back = vec![0u8; 2 * SECTOR];
     v.read(&mut m, &e, 0, &mut back).unwrap();
     assert!(back[..4000].iter().all(|&b| b == b'a') && back[4000..4200].iter().all(|&b| b == b'b'));

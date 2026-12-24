@@ -45,7 +45,12 @@ impl Acquire {
         }
         let i = n as usize % PHASE_LOG_LEN;
         // SAFETY: main loop only (PHASE_LOG, PHASE_LOG_MS are written by the scan in the same loop).
-        let (e, ms) = unsafe { ((*core::ptr::addr_of!(PHASE_LOG))[i], u32::from((*core::ptr::addr_of!(PHASE_LOG_MS))[i])) };
+        let (e, ms) = unsafe {
+            (
+                (*core::ptr::addr_of!(PHASE_LOG))[i],
+                u32::from((*core::ptr::addr_of!(PHASE_LOG_MS))[i]),
+            )
+        };
         let (p, g, a, b) = phase::log_fields(e);
         Some((p, g, a, b, ms))
     }

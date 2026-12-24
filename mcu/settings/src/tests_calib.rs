@@ -1,6 +1,6 @@
 //! Host tests of SYSTEM/CALIB.BIN (`calib::keep`): what it does with an absent, valid, damaged or foreign file, with a
 //! full drive and with a damaged master, and a power cut at every flash operation of the first write and of the repair.
-use super::calib::{keep, sound, State, LEN, PATH as CALIB};
+use super::calib::{LEN, PATH as CALIB, State, keep, sound};
 use super::*;
 use fat::test_support::MemDisk;
 use scope_core::fe::MASTER_SHIFT;
@@ -96,7 +96,11 @@ fn damaged_copy_is_written_again() {
         damage(&mut d, at);
         let n = d.writes.len();
         assert_eq!(query(&mut d, &a), Ok(State::Damaged), "byte {at}");
-        assert_eq!(boot(&mut d, &[0xFF; LEN]), Ok(State::Damaged), "an erased master repairs nothing");
+        assert_eq!(
+            boot(&mut d, &[0xFF; LEN]),
+            Ok(State::Damaged),
+            "an erased master repairs nothing"
+        );
         assert_eq!(d.writes.len(), n);
         assert_eq!(boot(&mut d, &a), Ok(State::Equal));
         assert_eq!(file(&mut d, CALIB).unwrap()[12..], a);
@@ -133,7 +137,9 @@ fn no_room_and_foreign_file() {
     assert_eq!(d.writes.len(), n);
 
     let mut empty = MemDisk::new(std::vec![0xFF; 0x80_0000]); // no volume
-    assert!(boot(&mut empty, &a).is_err() && query(&mut empty, &a).is_err() && empty.writes.is_empty());
+    assert!(
+        boot(&mut empty, &a).is_err() && query(&mut empty, &a).is_err() && empty.writes.is_empty()
+    );
 }
 
 /// The serial flash as in fat/src/tests_powercut.rs `Chip`: 4 KB erase, 256-byte page programs that only clear bits.
@@ -182,7 +188,8 @@ impl Disk for Chip {
     }
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
         self.operation(addr as usize, &[0xFF; SECTOR])?;
-        for (i, page) in data.chunks(256).enumerate().filter(|(_, p)| p.iter().any(|&b| b != 0xFF)) {
+        for (i, page) in data.chunks(256).enumerate().filter(|(_, p)| p.iter().any(|&b| b != 0xFF))
+        {
             self.page(addr as usize + i * 256, page)?;
         }
         Ok(())
@@ -209,7 +216,10 @@ fn cut_everywhere(image: std::vec::Vec<u8>, least_ops: usize) {
         assert_eq!(boot(&mut c, &a), Err(Error::Fat(fat::Error::Disk(()))), "cut {cut:?}");
         (c.cut, c.dead) = (None, false);
         let _ = fat::recover(&mut c, &mut [0; SECTOR]);
-        assert!(matches!(query(&mut c, &a), Ok(State::Absent | State::Damaged | State::Equal)), "cut {cut:?}");
+        assert!(
+            matches!(query(&mut c, &a), Ok(State::Absent | State::Damaged | State::Equal)),
+            "cut {cut:?}"
+        );
         assert_eq!(boot(&mut c, &a), Ok(State::Equal), "cut {cut:?}");
         assert_eq!(file(&mut c, CALIB).unwrap()[12..], a, "cut {cut:?}");
         assert_eq!(file(&mut c, "SYSTEM/TABLE.BIN").unwrap(), table, "cut {cut:?}");
@@ -236,7 +246,12 @@ fn boot_reads_a_valid_copy_once() {
     boot(&mut d, &area()).unwrap();
     let mut c = Chip { d: d.d, ops: 0, read: (0, 0), cut: None, dead: false };
     assert_eq!(boot(&mut c, &area()), Ok(State::Equal));
-    assert!(c.ops == 0 && c.read.0 < 12_000 && c.read.1 < 30, "{} operations, read {:?}", c.ops, c.read);
+    assert!(
+        c.ops == 0 && c.read.0 < 12_000 && c.read.1 < 30,
+        "{} operations, read {:?}",
+        c.ops,
+        c.read
+    );
 }
 
 /// FAT12 entry `c` of the (first) FAT of the drive image.
@@ -281,7 +296,10 @@ fn broken_chain_is_made_anew() {
     assert_eq!(d.writes.len(), n);
     assert_eq!(boot(&mut d, &a), Ok(State::Equal));
     let f = file(&mut d, CALIB).unwrap();
-    assert_eq!((f.len(), f[..4].to_vec(), f[8..12].to_vec()), (10252, b"CALB".to_vec(), crc32(0, &a).to_le_bytes().to_vec()));
+    assert_eq!(
+        (f.len(), f[..4].to_vec(), f[8..12].to_vec()),
+        (10252, b"CALB".to_vec(), crc32(0, &a).to_le_bytes().to_vec())
+    );
     assert_eq!(f[12..], a);
     assert_eq!((query(&mut d, &a), boot(&mut d, &a)), (Ok(State::Equal), Ok(State::Equal)));
     let base = Volume::mount(&mut d).unwrap().base as usize;
@@ -325,7 +343,17 @@ fn second_failure_is_returned_once() {
     by_hand.0.d.copy_from_slice(&d.d);
     let v = Volume::mount(&mut by_hand).unwrap();
     v.remove(&mut by_hand, &mut buf, CALIB).unwrap();
-    assert!(fixed_file::open(&mut by_hand, &mut buf, CALIB, "CALIB.BIN", 10252, fixed_file::Create::Zeros).is_err());
+    assert!(
+        fixed_file::open(
+            &mut by_hand,
+            &mut buf,
+            CALIB,
+            "CALIB.BIN",
+            10252,
+            fixed_file::Create::Zeros
+        )
+        .is_err()
+    );
     let mut e = EndMarks(d);
     assert_eq!(boot(&mut e, &a), Err(Error::Fat(fat::Error::Changed)));
     assert_eq!(e.0.writes, by_hand.0.writes, "one remove, one create, no third write");

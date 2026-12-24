@@ -1,12 +1,12 @@
 //! Host tests of the REOWON.UPP delete (package::finish_update) on the RAM drive, files without an
 //! FPGA part: absent = no write, the matching package deleted, every other case kept, Scope.upp
 //! never touched, a held MSC block = Busy.
-use super::{file, fsck_clean, ram, without, Ram};
+use super::std::{vec, vec::Vec};
+use super::{Ram, file, fsck_clean, ram, without};
 use crate::fpga_update::{ConfigFlash, Step, Update, WriteError};
-use crate::package::{finish_update, Finish, FILE_NAME};
+use crate::package::{FILE_NAME, Finish, finish_update};
 use fat::{Sector, Volume};
 use settings::update_file::HEADER;
-use super::std::{vec, vec::Vec};
 
 /// A file written by the packer (`package_test.py --write`): 600 bytes of app, 100 bytes of FPGA image.
 const PACKED: &[u8] = include_bytes!("../../../testdata/update_file.bin");
@@ -138,7 +138,12 @@ fn not_a_package_is_kept() {
     seal(&mut newer);
     let mut original = vec![0u8; 0xC8 + 16];
     original[0x14..0x1F].copy_from_slice(b"UpgradePack");
-    for bytes in (0..HEADER).map(damaged).chain([newer, original, vec![0x55; 40], good[..HEADER - 1].to_vec()]) {
+    for bytes in (0..HEADER).map(damaged).chain([
+        newer,
+        original,
+        vec![0x55; 40],
+        good[..HEADER - 1].to_vec(),
+    ]) {
         let mut d = drive_with(&[(FILE_NAME, bytes.clone())]);
         assert_eq!(finish(&mut d, Some(RECORD)), Finish::Kept);
         assert_eq!(file(&mut d, FILE_NAME).unwrap(), bytes);

@@ -1,5 +1,5 @@
 //! Host tests of the boot notes for a start on factory settings (FWHOST harness: the fw's own boot on a RAM drive).
-use super::host_harness::{drive_with, Harness};
+use super::host_harness::{Harness, drive_with};
 use crate::settings_io::Opened;
 use crate::spi_flash;
 
@@ -56,13 +56,19 @@ fn damaged_start_notes_loses_nothing_the_file_kept_and_loads_next_time() {
     assert_eq!(note_of(&h), (Some("Settings lost - factory settings loaded".into()), "Lost"));
     assert_eq!(h.s.ui.note.tone(), ui::note::Tone::Error);
     // the blocks of the file that the open took are in the record the armed write makes
-    assert_eq!((h.s.files.saver.saved.gen_zero, h.s.files.saver.saved.half_gain), (Some(6), [3, 4]));
+    assert_eq!(
+        (h.s.files.saver.saved.gen_zero, h.s.files.saver.saved.half_gain),
+        (Some(6), [3, 4])
+    );
     h.passes(2 * crate::settings_io::DEBOUNCE_MS / super::host_harness::PASS_MS);
     assert_eq!(h.s.files.saver.writes, 1);
     let h2 = Harness::boot_bare(spi_flash::host::image());
     assert_eq!(h2.s.files.saver.opened, Opened::Loaded);
     assert!(!note_of(&h2).0.is_some_and(|t| t.contains("ettings")));
-    assert_eq!((h2.s.files.saver.saved.gen_zero, h2.s.files.saver.saved.half_gain), (Some(6), [3, 4]));
+    assert_eq!(
+        (h2.s.files.saver.saved.gen_zero, h2.s.files.saver.saved.half_gain),
+        (Some(6), [3, 4])
+    );
 }
 
 #[test]
@@ -75,7 +81,10 @@ fn other_version_start_hints_and_loads_next_time() {
     assert_eq!(h.s.files.saver.opened, Opened::OtherVersion);
     assert_eq!(note_of(&h), (Some("Settings format changed - factory settings".into()), "Format"));
     assert_eq!(h.s.ui.note.tone(), ui::note::Tone::Hint);
-    assert_eq!((h.s.files.saver.saved.gen_zero, h.s.files.saver.saved.half_gain), (Some(6), [3, 4]));
+    assert_eq!(
+        (h.s.files.saver.saved.gen_zero, h.s.files.saver.saved.half_gain),
+        (Some(6), [3, 4])
+    );
     h.passes(2 * crate::settings_io::DEBOUNCE_MS / super::host_harness::PASS_MS);
     assert_eq!(Harness::boot_bare(spi_flash::host::image()).s.files.saver.opened, Opened::Loaded);
 }
@@ -96,7 +105,11 @@ fn boot_note_order_self_cal_then_settings_then_calibration_record() {
     let only_selfcal = shown(&mut h, Opened::Loaded, true, false);
     std::println!("self-cal only: {only_selfcal:?}");
     let both = shown(&mut h, Opened::Damaged, true, false);
-    assert_eq!(both.as_deref(), Some("Settings lost - factory settings loaded"), "settings after self-cal needed");
+    assert_eq!(
+        both.as_deref(),
+        Some("Settings lost - factory settings loaded"),
+        "settings after self-cal needed"
+    );
     assert_ne!(only_selfcal.as_deref(), both.as_deref());
 }
 
@@ -138,7 +151,11 @@ fn no_flash_and_foreign_file_are_no_store() {
     }
     let h2 = Harness::boot_bare(foreign);
     assert_eq!((h2.s.files.saver.opened, h2.s.files.saver.has_store()), (Opened::NoStore, false));
-    assert_eq!(h2.s.files.saver.no_store(), ui::note::FileResult::NotUsable, "the reason of the boot note");
+    assert_eq!(
+        h2.s.files.saver.no_store(),
+        ui::note::FileResult::NotUsable,
+        "the reason of the boot note"
+    );
     assert_eq!(h2.s.ui.note.text(), Some("Drive not usable: System > System > Unsafe"));
     assert_eq!(h2.s.ui.note.tone(), ui::note::Tone::Error);
 }
@@ -149,7 +166,8 @@ fn boot_saves_the_calibration_once() {
     let mut h = Harness::boot(drive_with(&[]));
     assert_eq!(h.line("CALIB?"), "CALIB copy equal\r\n");
     let image = spi_flash::host::image();
-    let at = (0..image.len() / 512).map(|i| i * 512).find(|&a| image[a..a + 4] == *b"CALB").unwrap();
+    let at =
+        (0..image.len() / 512).map(|i| i * 512).find(|&a| image[a..a + 4] == *b"CALB").unwrap();
     assert_eq!(image[at + 12..at + 4096], crate::acquire::calibration()[..4084]);
     let mut other = image.clone();
     other[at + 12 + 8000] ^= 1; // one bit of the data: damaged, so written again
@@ -199,20 +217,36 @@ fn table_note_comes_after_selfcal_needed_and_before_the_settings_note() {
         (h.s.ui.note.text().map(String::from), h.s.ui.note.tone())
     };
     let white = ui::note::Tone::Hint;
-    assert_eq!(shown(&mut h, State::Differs, Opened::Loaded, false), (Some("TABLE.BIN changed: System 2/2 > Restore".into()), white));
-    assert_eq!(shown(&mut h, State::Missing, Opened::Loaded, false), (Some("TABLE.BIN missing: System 2/2 > Restore".into()), white));
+    assert_eq!(
+        shown(&mut h, State::Differs, Opened::Loaded, false),
+        (Some("TABLE.BIN changed: System 2/2 > Restore".into()), white)
+    );
+    assert_eq!(
+        shown(&mut h, State::Missing, Opened::Loaded, false),
+        (Some("TABLE.BIN missing: System 2/2 > Restore".into()), white)
+    );
     assert_eq!(shown(&mut h, State::Equal, Opened::Loaded, false).0, None);
-    assert_eq!(shown(&mut h, State::NoVolume, Opened::Loaded, false).0, None, "an unusable drive has its own note, no second one");
+    assert_eq!(
+        shown(&mut h, State::NoVolume, Opened::Loaded, false).0,
+        None,
+        "an unusable drive has its own note, no second one"
+    );
     // the TABLE.BIN note replaces Self-cal needed ...
     let both = shown(&mut h, State::Differs, Opened::Loaded, true);
     assert_eq!(both.0.as_deref(), Some("TABLE.BIN changed: System 2/2 > Restore"), "{both:?}");
     // ... and every red note replaces it
     let red = shown(&mut h, State::Differs, Opened::Damaged, true);
-    assert_eq!((red.0.as_deref(), red.1), (Some("Settings lost - factory settings loaded"), ui::note::Tone::Error));
+    assert_eq!(
+        (red.0.as_deref(), red.1),
+        (Some("Settings lost - factory settings loaded"), ui::note::Tone::Error)
+    );
     let no_store = shown(&mut h, State::Missing, Opened::NoStore, false);
     assert_eq!(no_store.0.as_deref(), Some("Drive not usable: System > System > Unsafe"));
     // the item is set by boot_notes itself (the last call above: Missing)
-    assert!(matches!(restore_slot(&h), ui::menu::Item::Action { act: ui::menu::Act::Restore, .. }), "Missing offers Restore");
+    assert!(
+        matches!(restore_slot(&h), ui::menu::Item::Action { act: ui::menu::Act::Restore, .. }),
+        "Missing offers Restore"
+    );
 }
 
 #[test]
@@ -222,11 +256,22 @@ fn restore_action_writes_the_file_and_the_item_goes() {
     h.s.ui.note.clear();
     run_restore(&mut h);
     assert_eq!(h.s.files.calib.table, settings::table::State::Equal);
-    assert_eq!((table_note(&h).as_deref(), h.s.ui.note.tone()), (Some("TABLE.BIN restored"), ui::note::Tone::Info));
+    assert_eq!(
+        (table_note(&h).as_deref(), h.s.ui.note.tone()),
+        (Some("TABLE.BIN restored"), ui::note::Tone::Info)
+    );
     assert_eq!(restore_slot(&h), ui::menu::Item::Empty, "Equal: the slot is empty again");
     // the file on the drive is the one the check reads
     let image = spi_flash::host::image();
-    assert_eq!(settings::table::keep(&mut MemDisk(image), &mut [0; fat::SECTOR], crate::acquire::calibration(), false), settings::table::State::Equal);
+    assert_eq!(
+        settings::table::keep(
+            &mut MemDisk(image),
+            &mut [0; fat::SECTOR],
+            crate::acquire::calibration(),
+            false
+        ),
+        settings::table::State::Equal
+    );
 }
 
 #[test]
@@ -237,7 +282,10 @@ fn restore_action_on_an_unusable_drive_is_red_and_keeps_the_item_state() {
     assert_eq!(h.s.files.calib.table, settings::table::State::NoVolume);
     h.s.ui.note.clear();
     run_restore(&mut h);
-    assert_eq!((table_note(&h).as_deref(), h.s.ui.note.tone()), (Some("TABLE.BIN not restored"), ui::note::Tone::Error));
+    assert_eq!(
+        (table_note(&h).as_deref(), h.s.ui.note.tone()),
+        (Some("TABLE.BIN not restored"), ui::note::Tone::Error)
+    );
     assert_eq!(h.s.files.calib.table, settings::table::State::NoVolume);
 }
 

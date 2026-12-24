@@ -8,16 +8,18 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::command::*;
-use crate::controls::{apply_menu, fft_item_store, fft_view_store, menu_choices, Means, RemoteEvent, NO_MEANS};
+use crate::controls::{
+    Means, NO_MEANS, RemoteEvent, apply_menu, fft_item_store, fft_view_store, menu_choices,
+};
 use crate::scpi_tree::{Facts, Instrument, Mode, Remote, SegFacts, TREE};
+use fpga_model::RegFile;
+use fpgamap::Bus;
 use fpgamap::acq::Depth;
 use fpgamap::fe::Cal;
 use fpgamap::fft::{Fft, MenuItem};
 use fpgamap::gen::Gen;
-use fpgamap::start::Setup;
-use fpga_model::RegFile;
 use fpgamap::regs::addr::GEN_ON;
-use fpgamap::Bus;
+use fpgamap::start::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi};
 use ui::menu::{Event, Key, Menu, UserSettings};
@@ -57,7 +59,18 @@ struct ArbModel {
 impl Engine {
     /// An Engine with no FFT view yet (the shape the FFT view tests and the SCPI bench use).
     pub(crate) fn default_for_fft_test() -> Engine {
-        Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, depth: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() }
+        Engine {
+            cal: plain_cal(),
+            stopped: false,
+            seg_count: 0,
+            picked: Vec::new(),
+            view: None,
+            depth: None,
+            master: true,
+            correction: fpgamap::selfcal::ZERO,
+            arb: ArbModel::default(),
+            bus: RegFile::default(),
+        }
     }
 }
 impl FftView for Engine {
@@ -122,7 +135,12 @@ impl Ports for Engine {
             return Err(id);
         }
         // the model's registers: a recognisable word per setting (fw Acquire::set_gen returns gen::apply's GenRegs)
-        Ok(g.map(|g| fpgamap::gen::GenRegs { band_word: g.ampl_mv as u16, band_ref: 7, gain: 9, phase: g.f_uhz }))
+        Ok(g.map(|g| fpgamap::gen::GenRegs {
+            band_word: g.ampl_mv as u16,
+            band_ref: 7,
+            gain: 9,
+            phase: g.f_uhz,
+        }))
     }
     fn retune_gen(&mut self, _g: &Gen) -> Result<(), u16> {
         self.arb.retunes += 1;
@@ -166,7 +184,18 @@ impl Unit {
             dmm: dmm::Session::new(),
             act: None,
             redraw: ui::sweep::Redraw::default(),
-            engine: Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, depth: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() },
+            engine: Engine {
+                cal: plain_cal(),
+                stopped: false,
+                seg_count: 0,
+                picked: Vec::new(),
+                view: None,
+                depth: None,
+                master: true,
+                correction: fpgamap::selfcal::ZERO,
+                arb: ArbModel::default(),
+                bus: RegFile::default(),
+            },
             scpi: Scpi::new(&TREE),
             i: Instrument::new("v1", "0001"),
         };
@@ -202,11 +231,23 @@ impl Unit {
         };
         match u.app.key_route(&mut u.engine, &mut k, key, ms) {
             crate::key_route::KeyStep::Done(event) => (event, crate::command::KeyDid::Nothing),
-            crate::key_route::KeyStep::AboutClose => (Event::Redraw, crate::command::KeyDid::Nothing),
-            crate::key_route::KeyStep::Menu { event, overlay: true } => (event, crate::command::KeyDid::Nothing),
+            crate::key_route::KeyStep::AboutClose => {
+                (Event::Redraw, crate::command::KeyDid::Nothing)
+            }
+            crate::key_route::KeyStep::Menu { event, overlay: true } => {
+                (event, crate::command::KeyDid::Nothing)
+            }
             crate::key_route::KeyStep::Menu { event, overlay: false } => {
                 let press = crate::keyrep::Press { key, repeat: 0 };
-                let after = u.app.key_after_menu(&mut u.engine, &mut u.menu, &mut u.cursors, &mut u.note, press, event, ms);
+                let after = u.app.key_after_menu(
+                    &mut u.engine,
+                    &mut u.menu,
+                    &mut u.cursors,
+                    &mut u.note,
+                    press,
+                    event,
+                    ms,
+                );
                 (event, after.did)
             }
         }
@@ -226,7 +267,12 @@ impl Unit {
             depth_override: self.engine.depth(),
             seg: SegFacts {
                 count: self.engine.seg_count,
-                index: self.engine.picked.last().copied().unwrap_or(self.engine.seg_count.saturating_sub(1)),
+                index: self
+                    .engine
+                    .picked
+                    .last()
+                    .copied()
+                    .unwrap_or(self.engine.seg_count.saturating_sub(1)),
                 time_clocks: 0,
             },
             ..Facts::new()
@@ -242,12 +288,21 @@ impl Unit {
     pub(crate) fn scpi_between(&mut self, msg: &str, between: impl FnOnce(&mut App)) -> String {
         let facts = self.sync();
         let mut out = Sink::new();
-        let run = self.scpi.execute(&mut Remote::new(&mut self.i, &self.app, &facts), msg.as_bytes(), &mut out).unwrap();
+        let run = self
+            .scpi
+            .execute(&mut Remote::new(&mut self.i, &self.app, &facts), msg.as_bytes(), &mut out)
+            .unwrap();
         assert_eq!(run, Run::Complete);
         let u = self;
         between(&mut u.app);
         if u.i.has_pending() {
-            let done = crate::scpi_link::scpi_apply(&mut u.app, &mut u.engine, &mut u.i, |_| ui::refs::RefMenuWrite { display: 0 }, 1000);
+            let done = crate::scpi_link::scpi_apply(
+                &mut u.app,
+                &mut u.engine,
+                &mut u.i,
+                |_| ui::refs::RefMenuWrite { display: 0 },
+                1000,
+            );
             assert_eq!(done.failed, None);
             if done.stop_note {
                 // fw pass/scpi_link.rs scpi_apply: the note line after the app ops
@@ -277,8 +332,16 @@ fn assert_same(k: &Unit, s: &Unit, what: &str) {
     assert_eq!(k.engine.bus.writes(), s.engine.bus.writes(), "{what}: register writes");
     assert_eq!(k.app.user, s.app.user, "{what}: user Setup");
     assert_eq!(k.app.acq_setup, s.app.acq_setup, "{what}: shown Setup");
-    assert_eq!((k.app.mode, k.app.dmm_request, k.engine.stopped), (s.app.mode, s.app.dmm_request, s.engine.stopped), "{what}: mode / run state");
-    assert_eq!(k.app.autoset.as_ref().map(|a| a.due_ms), s.app.autoset.as_ref().map(|a| a.due_ms), "{what}: autoset");
+    assert_eq!(
+        (k.app.mode, k.app.dmm_request, k.engine.stopped),
+        (s.app.mode, s.app.dmm_request, s.engine.stopped),
+        "{what}: mode / run state"
+    );
+    assert_eq!(
+        k.app.autoset.as_ref().map(|a| a.due_ms),
+        s.app.autoset.as_ref().map(|a| a.due_ms),
+        "{what}: autoset"
+    );
 }
 
 #[test]
@@ -490,7 +553,8 @@ fn fft_on_keys() -> Vec<Key> {
         for b in fs {
             for c in fs {
                 let mut m = Menu::new();
-                let (mut user, mut opts) = (UserSettings::new(), MenuItem::options_of(&Fft::DEFAULT));
+                let (mut user, mut opts) =
+                    (UserSettings::new(), MenuItem::options_of(&Fft::DEFAULT));
                 let mut seq = std::vec![Key::Measure];
                 m.key(&mut user, opts, Key::Measure, 0);
                 for k in [a, b, c] {
@@ -533,8 +597,22 @@ fn a_remote_setup_change_ends_a_pending_centre_chord() {
 /// A booted unit stopped on a record whose CH1 extremes are `min`, `max` codes (the shown Setup's screen rows).
 fn held_with_record(min: i8, max: i8) -> Unit {
     let mut u = Unit::boot();
-    let levels = fpgamap::meas_stream::LevelResult { n: 1000, min, max, top: max, base: min, sum: 0, sq: 0, tone: None };
-    u.app.meas_last[0] = Some(fpgamap::measure::Update { levels, timing: None, run_mean: None, stats: Default::default() });
+    let levels = fpgamap::meas_stream::LevelResult {
+        n: 1000,
+        min,
+        max,
+        top: max,
+        base: min,
+        sum: 0,
+        sq: 0,
+        tone: None,
+    };
+    u.app.meas_last[0] = Some(fpgamap::measure::Update {
+        levels,
+        timing: None,
+        run_mean: None,
+        stats: Default::default(),
+    });
     u.key(Key::RunStop);
     assert!(u.engine.stopped);
     u
@@ -548,7 +626,11 @@ fn trigger_center_on_a_held_record_gives_the_level_of_the_shown_record() {
     assert!(u.app.changed_in_stop());
     let v = &mut u;
     let _ = v.app.trigger_centre_chord(&mut v.engine, &mut v.note, 1000);
-    assert_eq!(u.app.user.trig_level_px, 30 - shown_pos, "middle of the shown record above its own GND marker");
+    assert_eq!(
+        u.app.user.trig_level_px,
+        30 - shown_pos,
+        "middle of the shown record above its own GND marker"
+    );
 }
 
 #[test]
@@ -556,7 +638,8 @@ fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
     let mut u = held_with_record(-20, 80);
     let shown = u.app.acq_setup().unwrap().ch[0];
     u.app.user.ch[0].range = shown.range + 1;
-    let (a, b) = (fpgamap::fe::vdiv_uv(shown.range) as i64, fpgamap::fe::vdiv_uv(shown.range + 1) as i64);
+    let (a, b) =
+        (fpgamap::fe::vdiv_uv(shown.range) as i64, fpgamap::fe::vdiv_uv(shown.range + 1) as i64);
     assert_ne!(a, b);
     let v = &mut u;
     let _ = v.app.trigger_centre_chord(&mut v.engine, &mut v.note, 1000);
@@ -629,7 +712,10 @@ fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
     let mut u = with_autoset();
     u.app.gen.on = true;
     assert_eq!(u.app.apply(Command::SelfCalStart, &mut u.engine).acted, true);
-    assert_eq!((u.app.autoset().is_none(), u.app.gen.on, u.engine.bus.writes()), (true, false, Vec::from([(GEN_ON, 0)])));
+    assert_eq!(
+        (u.app.autoset().is_none(), u.app.gen.on, u.engine.bus.writes()),
+        (true, false, Vec::from([(GEN_ON, 0)]))
+    );
     let step = Setup { tb: u.app.user().tb + 2, ..*u.app.user() };
     assert!(u.app.start(Start::SelfCalStep(step), &mut u.engine));
     assert_eq!(*u.app.acq_setup(), Some(step));
@@ -666,7 +752,10 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
     // no measure result (Unit::boot measures nothing): the run ends with a restart of the unchanged user Setup
     let user = *u.app.user();
     assert!(u.app.autoset_step(&mut u.engine, due));
-    assert_eq!((u.app.autoset().is_none(), *u.app.user(), *u.app.acq_setup()), (true, user, Some(user)));
+    assert_eq!(
+        (u.app.autoset().is_none(), *u.app.user(), *u.app.acq_setup()),
+        (true, user, Some(user))
+    );
     assert!(!u.engine.bus.writes().is_empty());
     // no run: nothing
     assert!(!u.app.autoset_step(&mut u.engine, due));
@@ -678,8 +767,8 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
 /// `put_choices` + `clamp_ranges` (the old boot's `menu_apply`).
 #[test]
 fn saved_record_loads_into_user_settings() {
-    use settings::{decode, encode, Saved, SlotOp, State};
-    use ui::menu::{load_values, Setting, LENGTH_64K, SETTINGS};
+    use settings::{Saved, SlotOp, State, decode, encode};
+    use ui::menu::{LENGTH_64K, SETTINGS, Setting, load_values};
 
     // a record whose menu differs from the power-on one in several rows, and a Setup far from its menu fields
     let mut menu = UserSettings::new().values();
@@ -706,7 +795,18 @@ fn saved_record_loads_into_user_settings() {
     let mut loaded = UserSettings::new();
     load_values(&mut loaded, &back.current.menu);
     loaded.set_measures(back.current.measures);
-    let engine_view = Engine { cal: plain_cal(), stopped: false, seg_count: 0, picked: Vec::new(), view: None, depth: None, master: true, correction: fpgamap::selfcal::ZERO, arb: ArbModel::default(), bus: RegFile::default() };
+    let engine_view = Engine {
+        cal: plain_cal(),
+        stopped: false,
+        seg_count: 0,
+        picked: Vec::new(),
+        view: None,
+        depth: None,
+        master: true,
+        correction: fpgamap::selfcal::ZERO,
+        arb: ArbModel::default(),
+        bus: RegFile::default(),
+    };
     let mut app = App::new(back.current.setup, loaded);
     app.menu_apply(&engine_view, NO_MEANS);
 
@@ -722,14 +822,26 @@ fn saved_record_loads_into_user_settings() {
     fpgamap::user::put_choices(&mut old, &want.choices());
     crate::controls::clamp_ranges(&mut old, NO_MEANS);
     assert_eq!(*app.user(), old);
-    assert_ne!(*app.user(), back.current.setup, "the menu fields and the clamp changed the saved Setup");
+    assert_ne!(
+        *app.user(),
+        back.current.setup,
+        "the menu fields and the clamp changed the saved Setup"
+    );
 }
 
 /// The saved state after a restart: the record written and read, then the boot's `load_settings` and `App::new`.
 fn restarted(st: crate::command::SavedState) -> App {
-    use settings::{decode, encode, Saved, SlotOp};
+    use settings::{Saved, SlotOp, decode, encode};
     use ui::menu::SETTINGS;
-    let saved = Saved::<SETTINGS> { current: st, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], gen: None, phase: None };
+    let saved = Saved::<SETTINGS> {
+        current: st,
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        gen: None,
+        phase: None,
+    };
     let defaults = UserSettings::new().values();
     let mut sector = [0u8; fat::SECTOR];
     encode(&saved, &SlotOp::Keep, false, 1, 0, &defaults, &mut sector);
@@ -742,12 +854,14 @@ fn restarted(st: crate::command::SavedState) -> App {
 /// A saved serial trigger comes back with its protocol: CAN ID 0x123 stays CAN ID 0x123.
 #[test]
 fn can_id_trigger_survives_a_restart() {
-    use fpgamap::decode_menu::{protocol, with_protocol, Protocol};
+    use fpgamap::decode_menu::{Protocol, protocol, with_protocol};
     use ui::menu::Setting;
     let mut u = UserSettings::new();
     u.set_decode(with_protocol(u.decode(), Protocol::Can));
     u.set(Setting::TriggerType, fpgamap::acq::TrigKind::Serial as u8);
-    for (s, digit) in [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 2), (Setting::TriggerDataLo, 3)] {
+    for (s, digit) in
+        [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 2), (Setting::TriggerDataLo, 3)]
+    {
         u.set(s, digit);
     }
     let before = App::new(Setup::default(), u);
@@ -761,28 +875,41 @@ fn can_id_trigger_survives_a_restart() {
 /// (the power-on ones at the boot, the current ones at the recall of such a slot).
 #[test]
 fn record_without_decode_options_loads_unchanged() {
-    use fpgamap::decode_menu::{with_protocol, Protocol, DEFAULT};
-    use settings::{decode, encode, Saved, SlotOp, State};
-    use ui::menu::{appended_values, saved_form, Setting, SETTINGS};
+    use fpgamap::decode_menu::{DEFAULT, Protocol, with_protocol};
+    use settings::{Saved, SlotOp, State, decode, encode};
+    use ui::menu::{SETTINGS, Setting, appended_values, saved_form};
     const OLD: usize = Setting::DecodeLo as usize;
     let mut menu: [u8; OLD] = UserSettings::new().values()[..OLD].try_into().unwrap();
     menu[Setting::TriggerType as usize] = fpgamap::acq::TrigKind::Serial as u8;
     menu[Setting::TriggerDataLo as usize] = 5;
     let current = State { setup: Setup::default(), menu, measures: 1 };
-    let old = Saved::<OLD> { current, selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], gen: None, phase: None };
+    let old = Saved::<OLD> {
+        current,
+        selfcal: None,
+        selfcal_on: None,
+        gen_zero: None,
+        half_gain: [0; 2],
+        gen: None,
+        phase: None,
+    };
     let mut sector = [0u8; fat::SECTOR];
     encode(&old, &SlotOp::Keep, false, 1, 0, &menu, &mut sector);
-    let (_, back) = decode::<SETTINGS>(&sector, 0, &appended_values()).expect("an old record is valid");
+    let (_, back) =
+        decode::<SETTINGS>(&sector, 0, &appended_values()).expect("an old record is valid");
     assert_eq!(back.current.menu[..OLD], menu);
     for in_force in [DEFAULT, with_protocol(DEFAULT, Protocol::Can)] {
         let mut u = UserSettings::new();
         u.set_decode(in_force);
-        crate::command::load_settings(&mut u, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
+        crate::command::load_settings(&mut u, &back.current, |_| ui::refs::RefMenuWrite {
+            display: 0,
+        });
         assert_eq!((&u.values()[..OLD], u.decode()), (&menu[..], in_force));
     }
     // the running state equals the opened record in saved form: the first pass writes nothing
     let mut booted = UserSettings::new();
-    crate::command::load_settings(&mut booted, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
+    crate::command::load_settings(&mut booted, &back.current, |_| ui::refs::RefMenuWrite {
+        display: 0,
+    });
     assert_eq!(saved_form(booted.values()), saved_form(back.current.menu));
 }
 
@@ -824,9 +951,16 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     };
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), Some((want.0, false)));
     let last = u.app.selfcal().last().expect("ended");
-    assert_eq!((last.fail_ch, last.m, u.app.selfcal().run().is_none()), (Some(want.1), [None; 2], true));
+    assert_eq!(
+        (last.fail_ch, last.m, u.app.selfcal().run().is_none()),
+        (Some(want.1), [None; 2], true)
+    );
     // the end: the stored correction in force, the user Setup restarted
-    let stored = Some(fpgamap::selfcal::Correction { ends: [[[3; 2]; 16]; 2], bw_on: [[1; 16]; 2], ..fpgamap::selfcal::ZERO });
+    let stored = Some(fpgamap::selfcal::Correction {
+        ends: [[[3; 2]; 16]; 2],
+        bw_on: [[1; 16]; 2],
+        ..fpgamap::selfcal::ZERO
+    });
     assert!(u.app.selfcal_end(&mut u.engine, &stored));
     assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored.unwrap(), Some(*u.app.user())));
     // no run: no step
@@ -846,26 +980,36 @@ fn selfcal_without_master_ends_no_cal() {
 
 #[test]
 fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_setup() {
-    let stored = Some(fpgamap::selfcal::Correction { ends: [[[5; 2]; 16]; 2], bw_on: [[-2; 16]; 2], ..fpgamap::selfcal::ZERO });
+    let stored = Some(fpgamap::selfcal::Correction {
+        ends: [[[5; 2]; 16]; 2],
+        bw_on: [[-2; 16]; 2],
+        ..fpgamap::selfcal::ZERO
+    });
     // console / recall: no snapshot, no restart (the caller restarts)
     let (mut u, _) = selfcal_running();
     u.engine.bus.clear_log();
     assert!(u.app.selfcal_cancel(&mut u.engine, &stored));
-    assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored.unwrap(), true, true));
+    assert_eq!(
+        (u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()),
+        (stored.unwrap(), true, true)
+    );
     assert!(u.engine.bus.writes().is_empty());
     assert!(!u.app.selfcal_cancel(&mut u.engine, &None), "no run: no change");
     assert_eq!(u.engine.correction, stored.unwrap());
     // a key: the snapshot stays, the user Setup restarts with the stored correction (None = ZERO)
     let (mut u, _) = selfcal_running();
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
-    assert_eq!((u.engine.correction, *u.app.acq_setup()), (fpgamap::selfcal::ZERO, Some(*u.app.user())));
+    assert_eq!(
+        (u.engine.correction, *u.app.acq_setup()),
+        (fpgamap::selfcal::ZERO, Some(*u.app.user()))
+    );
     assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch), Some(None));
     assert!(!u.app.selfcal_key_cancel(&mut u.engine, &None));
 }
 
 /// The halves probe of the console `SCAL HALF?`: `AVG_UPDATES` equal samples as the settled updates of the running step.
 fn probe_feed(u: &mut Unit, mean_mc: i32) {
-    use fpgamap::selfcal::{Sample, AVG_UPDATES};
+    use fpgamap::selfcal::{AVG_UPDATES, Sample};
     let s = Sample { mean_milli_code: mean_mc, p2p: 0, top: 0, base: 0 };
     let crate::selfcal::SelfCalState::Run(r) = &mut u.app.selfcal else { panic!("no run") };
     for _ in 0..AVG_UPDATES {
@@ -894,10 +1038,16 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             assert_eq!(*u.app.acq_setup(), Some(probe.setup()));
             let mut probing = stored;
             probing.halves = [HalfMatch::PROBE; 2];
-            assert_eq!(u.engine.correction, probing, "the stored cells in force, the halves as in the run");
+            assert_eq!(
+                u.engine.correction, probing,
+                "the stored cells in force, the halves as in the run"
+            );
             // the same arguments again = still running; others, a Self-cal start key or a restart = refused / cancelled
             assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
-            assert_eq!(u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored), HalfAnswer::Busy);
+            assert_eq!(
+                u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored),
+                HalfAnswer::Busy
+            );
             for spot in 0..fpgamap::selfcal::HALF_SPOTS as i32 {
                 assert!(u.app.selfcal().run().is_some(), "position {spot} follows");
                 let pos = u.app.acq_setup().unwrap().ch[ch as usize].pos;
@@ -907,14 +1057,27 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
                 assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
             }
             // ended: nothing stored, no Self-cal end, the correction in force and the user's acquisition back
-            assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored, true, true));
+            assert_eq!(
+                (
+                    u.engine.correction,
+                    u.app.selfcal().run().is_none(),
+                    u.app.selfcal().last().is_none()
+                ),
+                (stored, true, true)
+            );
             assert_eq!(*u.app.acq_setup(), Some(user));
             assert_eq!(*u.app.user(), user);
-            let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored) else { panic!("no result") };
+            let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored)
+            else {
+                panic!("no result")
+            };
             assert_eq!((h.ch, h.range), (ch, range));
             let r = h.out.expect("measured");
             assert_eq!((r.centre_mc, r.trim), (3000, -3));
-            assert!((r.gain - HalfMatch::ONE * 990 / 1000).abs() < 20, "the other half is 1 % larger: {r:?}");
+            assert!(
+                (r.gain - HalfMatch::ONE * 990 / 1000).abs() < 20,
+                "the other half is 1 % larger: {r:?}"
+            );
             assert!(u.app.selfcal().run().is_none(), "a result is answered without a new run");
             // the first answer consumed it: the same query measures again and never repeats the old result
             assert_eq!(u.app.half_probe(&mut u.engine, 300, ch, range, &stored), HalfAnswer::Run);
@@ -927,7 +1090,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
 /// from planted halves whose stored trim is -3), a reading beyond the Self-cal's limit or a failed sweep gives none.
 #[test]
 fn half_trim_is_the_probe_at_the_selfcal_range() {
-    use crate::selfcal::{HalfAnswer, HALF_RANGE};
+    use crate::selfcal::{HALF_RANGE, HalfAnswer};
     use fpgamap::fe::HalfMatch;
     use fpgamap::selfcal::Fail;
     let mut stored = fpgamap::selfcal::ZERO;
@@ -944,7 +1107,10 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
             assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
         }
         assert_eq!(u.engine.correction, stored, "nothing stored by the probe itself");
-        let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, HALF_RANGE, &stored) else { panic!("no result") };
+        let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, HALF_RANGE, &stored)
+        else {
+            panic!("no result")
+        };
         assert_eq!(h.trim(), want);
     }
 }
@@ -953,7 +1119,7 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
 fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     use crate::selfcal::{SweepAnswer, SweepEvent};
     use fpgamap::fe::HalfMatch;
-    use fpgamap::selfcal::{SelfCal, SWEEP_POINTS};
+    use fpgamap::selfcal::{SWEEP_POINTS, SelfCal};
     let mut stored = fpgamap::selfcal::ZERO;
     stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
     stored.bw_on = [[1; 16]; 2];
@@ -969,27 +1135,48 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
         assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Run);
         assert_eq!(*u.app.acq_setup(), Some(sweep.setup()));
         // the plain probe and other arguments are refused while it runs
-        assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, 10, &stored), crate::selfcal::HalfAnswer::Busy);
+        assert_eq!(
+            u.app.half_probe(&mut u.engine, 100, ch, 10, &stored),
+            crate::selfcal::HalfAnswer::Busy
+        );
         assert_eq!(u.app.half_sweep(&mut u.engine, 100, 1 - ch, 10, &stored), SweepAnswer::Busy);
         for idx in 0..SWEEP_POINTS {
             // probe words first (mean D = -3000), then the sum words (mean S = 1000): own = -2000, other = 4000
             assert_eq!(u.engine.correction.halves, [HalfMatch::PROBE; 2], "idx {idx}");
             for mean in [-3000, 1000] {
-                assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Run, "no position before its records");
+                assert_eq!(
+                    u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored),
+                    SweepAnswer::Run,
+                    "no position before its records"
+                );
                 let due = u.app.selfcal().run().unwrap().due_ms();
                 probe_feed(&mut u, mean);
                 assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
             }
             // ready, and the next position waits for the console: more feeding changes nothing
-            assert_eq!(u.app.acq_setup().map(|s| (s.ch[ch as usize].pos, s.trig_level_px)), Some((-70 + 5 * idx as i32, 100 - (-70 + 5 * idx as i32))));
+            assert_eq!(
+                u.app.acq_setup().map(|s| (s.ch[ch as usize].pos, s.trig_level_px)),
+                Some((-70 + 5 * idx as i32, 100 - (-70 + 5 * idx as i32)))
+            );
             probe_feed(&mut u, 5000);
             assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
             let (even, odd) = if ch == 0 { (-2000, 4000) } else { (4000, -2000) };
-            let want = SweepEvent::Point(fpgamap::selfcal::SweepPoint { idx, even_mc: even, odd_mc: odd });
-            assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Event(want));
+            let want =
+                SweepEvent::Point(fpgamap::selfcal::SweepPoint { idx, even_mc: even, odd_mc: odd });
+            assert_eq!(
+                u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored),
+                SweepAnswer::Event(want)
+            );
         }
         // ended with the last position: nothing stored, the correction in force and the user's acquisition back
-        assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored, true, true));
+        assert_eq!(
+            (
+                u.engine.correction,
+                u.app.selfcal().run().is_none(),
+                u.app.selfcal().last().is_none()
+            ),
+            (stored, true, true)
+        );
         assert_eq!(*u.app.acq_setup(), Some(user));
         assert_eq!(*u.app.user(), user);
     }
@@ -1014,7 +1201,10 @@ fn half_probe_cancel_and_busy() {
     u.engine.correction = stored;
     assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Run);
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
-    assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored, true, true));
+    assert_eq!(
+        (u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()),
+        (stored, true, true)
+    );
     assert_eq!(*u.app.acq_setup(), Some(*u.app.user()));
     assert!(matches!(u.app.selfcal(), crate::selfcal::SelfCalState::Idle));
     // a console restart
@@ -1041,7 +1231,10 @@ fn gen_console_take_and_refusal_go_through_the_app() {
     assert_eq!((u.app.gen_settings().on, u.app.gen_ui().note), (false, "No gen cal"));
     assert!(u.app.apply(Command::GenTake(None), &mut u.engine).acted);
     assert!(!u.app.gen_settings().on);
-    assert!(u.engine.bus.writes().is_empty(), "GenTake / GenRefused write nothing (the fw writes the generator)");
+    assert!(
+        u.engine.bus.writes().is_empty(),
+        "GenTake / GenRefused write nothing (the fw writes the generator)"
+    );
 }
 
 /// A built-in table's render whose finish fails (fw pass `render_step`: no calibration record, id 0; an
@@ -1057,7 +1250,11 @@ fn gen_render_failed_turns_the_output_off_with_the_note() {
         assert!(u.app.gen_settings().on);
         let writes = u.engine.arb.sets.len();
         u.app.gen_render_failed(id, &mut u.engine);
-        assert_eq!((u.app.gen_settings().on, u.app.gen_ui().note), (false, note), "screen: off + note");
+        assert_eq!(
+            (u.app.gen_settings().on, u.app.gen_ui().note),
+            (false, note),
+            "screen: off + note"
+        );
         assert_eq!(u.engine.arb.sets.len(), writes + 1, "one engine write");
         assert_eq!(u.engine.arb.sets.last(), Some(&None), "engine: output off");
     }
@@ -1081,17 +1278,33 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     let mut menu = Engine::default_for_fft_test();
     // the console command: FFT 1
     let mut console = Engine::default_for_fft_test();
-    fft_view_store(&mut Menu::new(), &mut UserSettings::new(), &Fft { on: true, ..Default::default() }, &mut console);
+    fft_view_store(
+        &mut Menu::new(),
+        &mut UserSettings::new(),
+        &Fft { on: true, ..Default::default() },
+        &mut console,
+    );
     let console_rows = rows_of(&console.view.unwrap());
     assert!(console_rows.iter().any(|&r| r != console_rows[0]), "console FFT 1 draws a peak");
     // the menu: item presses (each item press steps to its next option; Zoom x1 = one step (zoom 1), Window Hann -> Rect = one)
-    for item in [MenuItem::OnOff, MenuItem::Zoom, MenuItem::Mode, MenuItem::Unit, MenuItem::Window] {
+    for item in [MenuItem::OnOff, MenuItem::Zoom, MenuItem::Mode, MenuItem::Unit, MenuItem::Window]
+    {
         fft_item_store(item, false, false, &mut menu);
     }
     let v = menu.view.unwrap();
-    assert!(v.on && v.zoom == 1 && v.mode == fpgamap::fft::Mode::Average && v.linear && v.window == fpgamap::fft::Window::Rect, "{v:?}");
+    assert!(
+        v.on && v.zoom == 1
+            && v.mode == fpgamap::fft::Mode::Average
+            && v.linear
+            && v.window == fpgamap::fft::Window::Rect,
+        "{v:?}"
+    );
     let rows = rows_of(&v);
-    assert!(rows.iter().any(|&r| r != rows[0]), "the menu view draws a peak, not a flat line: {:?}", &rows[95..105]);
+    assert!(
+        rows.iter().any(|&r| r != rows[0]),
+        "the menu view draws a peak, not a flat line: {:?}",
+        &rows[95..105]
+    );
     assert!(rows[100] > rows[0], "the tone column is above the floor");
     assert!(rows[0] < 99, "the floor is not clipped to the top row");
     // Unit back to dB restores the dB reference + gain
@@ -1099,18 +1312,25 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
         fft_item_store(MenuItem::Unit, false, false, &mut menu);
     }
     let v = menu.view.unwrap();
-    assert!(!v.linear && (v.ref_code, v.gain) == (Fft::DEFAULT.ref_code, Fft::DEFAULT.gain), "{v:?}");
+    assert!(
+        !v.linear && (v.ref_code, v.gain) == (Fft::DEFAULT.ref_code, Fft::DEFAULT.gain),
+        "{v:?}"
+    );
 }
 
 /// The console FFT view with source 3 (Math) and Math off ends at Source CH1 (the menu's rule,
 /// MenuItem::guard_math_view); with Math on it keeps Math. Other fields of the view stay.
 #[test]
 fn console_fft_view_math_follows_the_menu_guard() {
-    let math_view = Fft { on: true, source: fpgamap::fft::Source::Math, zoom: 2, ..Default::default() };
+    let math_view =
+        Fft { on: true, source: fpgamap::fft::Source::Math, zoom: 2, ..Default::default() };
     let mut off = Engine::default_for_fft_test();
     fft_view_store(&mut Menu::new(), &mut UserSettings::new(), &math_view, &mut off);
     let v = off.view.unwrap();
-    assert!(v.on && v.source == fpgamap::fft::Source::Ch1 && v.zoom == 2, "Math off: CH1, rest kept: {v:?}");
+    assert!(
+        v.on && v.source == fpgamap::fft::Source::Ch1 && v.zoom == 2,
+        "Math off: CH1, rest kept: {v:?}"
+    );
     // the menu path: Source stepped to Math then Math switched off gives the same view
     let mut menu = Engine::default_for_fft_test();
     menu.view = Some(math_view);
@@ -1148,20 +1368,37 @@ fn gen_type_file_slot_is_requested_not_rendered() {
     gen_next(&mut u, 15); // built-in 15: output off, no write
     assert!(u.engine.arb.sets.is_empty());
     gen_next(&mut u, 1); // ARB1
-    assert_eq!((u.app.gen_settings().arb(), u.app.gen_settings().file_slot(), u.app.gen_settings().on), (16, Some(1), false));
+    assert_eq!(
+        (u.app.gen_settings().arb(), u.app.gen_settings().file_slot(), u.app.gen_settings().on),
+        (16, Some(1), false)
+    );
     assert_eq!(u.engine.arb.sets.len(), 1);
     assert_eq!(u.engine.arb.sets[0].map(|g| g.shape), Some(Shape::File(1)));
     // output on: the same slot again after Next x1 = ARB2; a built-in is a plain set_gen
     assert!(u.app.apply(Command::GenKey(Key::RunStop), &mut u.engine).acted);
     assert!(u.app.gen_settings().on);
-    assert_eq!(u.engine.arb.sets.last().unwrap().map(|g| g.shape), Some(Shape::File(1)), "on: the file slot again");
+    assert_eq!(
+        u.engine.arb.sets.last().unwrap().map(|g| g.shape),
+        Some(Shape::File(1)),
+        "on: the file slot again"
+    );
     gen_next(&mut u, 1);
     assert_eq!(u.engine.arb.sets.last().unwrap().map(|g| g.shape), Some(Shape::File(2)));
     gen_next(&mut u, 6); // ARB8, then UART (a built-in table render with the pattern's frequency), then wraps to built-in 0
     assert_eq!(u.app.gen_settings().arb(), 23);
     gen_next(&mut u, 1);
-    assert_eq!((u.app.gen_settings().arb(), u.app.gen_settings().file_slot(), u.app.gen_settings().f_uhz()), (24, None, 100_000_000));
-    assert_eq!(u.engine.arb.sets.last().unwrap().map(|g| (g.shape, g.f_uhz)), Some((Shape::Bits(0), 100_000_000)));
+    assert_eq!(
+        (
+            u.app.gen_settings().arb(),
+            u.app.gen_settings().file_slot(),
+            u.app.gen_settings().f_uhz()
+        ),
+        (24, None, 100_000_000)
+    );
+    assert_eq!(
+        u.engine.arb.sets.last().unwrap().map(|g| (g.shape, g.f_uhz)),
+        Some((Shape::Bits(0), 100_000_000))
+    );
     gen_next(&mut u, 3);
     assert_eq!((u.app.gen_settings().arb(), u.app.gen_settings().file_slot()), (0, None));
     assert!(matches!(u.engine.arb.sets.last().unwrap().map(|g| g.shape), Some(Shape::Arb(_))));
@@ -1176,10 +1413,18 @@ fn gen_type_revert_goes_back_then_to_builtin_0() {
     gen_next(&mut u, 16); // ARB1 (16): the previous Type is 15
     assert_eq!(u.app.gen_settings().arb(), 16);
     assert!(u.app.apply(Command::GenArbRevert, &mut u.engine).acted);
-    assert_eq!((u.app.gen_settings().arb(), u.app.gen_settings().file_slot()), (15, None), "Type value as it was");
+    assert_eq!(
+        (u.app.gen_settings().arb(), u.app.gen_settings().file_slot()),
+        (15, None),
+        "Type value as it was"
+    );
     // the previous one fails too (a replay of a file that went missing): no previous left = built-in 0
     assert!(u.app.apply(Command::GenArbRevert, &mut u.engine).acted);
-    assert_eq!((u.app.gen_settings().kind, u.app.gen_settings().arb()), (fpgamap::gen_settings::Kind::Arb, 0), "no previous: built-in 0");
+    assert_eq!(
+        (u.app.gen_settings().kind, u.app.gen_settings().arb()),
+        (fpgamap::gen_settings::Kind::Arb, 0),
+        "no previous: built-in 0"
+    );
     // the kind goes back too: Sine -> Arb with a file Type (the Type value is already a file slot)
     let mut u = Unit::boot();
     gen_type_row(&mut u);
@@ -1202,16 +1447,33 @@ fn gen_f1_reaches_arb_after_a_failed_entry() {
     for _ in 0..5 {
         assert!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine).acted); // DC, Sine, Square, Ramp, Pulse
     }
-    assert_eq!((u.app.gen_settings().kind, u.app.gen_settings().arb()), (Kind::Pulse, 16), "Pulse remembers the file slot");
+    assert_eq!(
+        (u.app.gen_settings().kind, u.app.gen_settings().arb()),
+        (Kind::Pulse, 16),
+        "Pulse remembers the file slot"
+    );
     assert!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine).acted); // Arb: requests ARB1
     assert_eq!(u.app.gen_settings().file_slot(), Some(1));
     assert!(u.app.apply(Command::GenArbRevert, &mut u.engine).acted); // the fw: no ARB1.CSV
-    assert_eq!((u.app.gen_settings().kind, u.app.gen_settings().arb()), (Kind::Pulse, 0), "back on Pulse, the slot forgotten");
+    assert_eq!(
+        (u.app.gen_settings().kind, u.app.gen_settings().arb()),
+        (Kind::Pulse, 0),
+        "back on Pulse, the slot forgotten"
+    );
     let sets = u.engine.arb.sets.len();
     assert!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine).acted);
-    assert_eq!((u.app.gen_settings().kind, u.app.gen_settings().arb()), (Kind::Arb, 0), "Arb again, built-in 0");
+    assert_eq!(
+        (u.app.gen_settings().kind, u.app.gen_settings().arb()),
+        (Kind::Arb, 0),
+        "Arb again, built-in 0"
+    );
     assert_eq!(u.app.gen_settings().file_slot(), None);
-    assert!(u.engine.arb.sets[sets..].iter().all(|g| !matches!(g.map(|g| g.shape), Some(fpgamap::gen::Shape::File(_)))), "no file requested");
+    assert!(
+        u.engine.arb.sets[sets..]
+            .iter()
+            .all(|g| !matches!(g.map(|g| g.shape), Some(fpgamap::gen::Shape::File(_)))),
+        "no file requested"
+    );
 }
 
 /// Two Type keys before one fw files pass (a panel key in `pass_keys` and a
@@ -1229,13 +1491,32 @@ fn gen_two_type_keys_before_one_pass() {
     let sets = u.engine.arb.sets.len();
     gen_next(&mut u, 2); // ARB1, ARB2: no pass between
     let asked: Vec<_> = u.engine.arb.sets[sets..].iter().map(|g| g.map(|g| g.shape)).collect();
-    assert_eq!(asked, [Some(Shape::File(1)), Some(Shape::File(2))], "both requests go out before the pass");
+    assert_eq!(
+        asked,
+        [Some(Shape::File(1)), Some(Shape::File(2))],
+        "both requests go out before the pass"
+    );
     assert!(u.app.apply(Command::GenArbRevert, &mut u.engine).acted); // the fw: no ARB2.CSV
-    assert_eq!((u.app.gen_settings().arb(), u.app.gen_settings().file_slot()), (16, Some(1)), "back on ARB1");
-    assert_eq!(u.app.gen_settings().gen().shape, Shape::File(1), "the fw replay (stale take) asks for ARB1");
+    assert_eq!(
+        (u.app.gen_settings().arb(), u.app.gen_settings().file_slot()),
+        (16, Some(1)),
+        "back on ARB1"
+    );
+    assert_eq!(
+        u.app.gen_settings().gen().shape,
+        Shape::File(1),
+        "the fw replay (stale take) asks for ARB1"
+    );
     assert!(u.app.apply(Command::GenArbRevert, &mut u.engine).acted); // the fw: no ARB1.CSV (the replay's request)
-    assert_eq!((u.app.gen_settings().arb(), u.app.gen_settings().file_slot()), (0, None), "built-in 0");
-    assert!(!matches!(u.app.gen_settings().gen().shape, Shape::File(_)), "the replay renders a built-in table");
+    assert_eq!(
+        (u.app.gen_settings().arb(), u.app.gen_settings().file_slot()),
+        (0, None),
+        "built-in 0"
+    );
+    assert!(
+        !matches!(u.app.gen_settings().gen().shape, Shape::File(_)),
+        "the replay renders a built-in table"
+    );
 }
 
 /// A Type key after a failed slot that lies on the other side of the shown one steps on from the shown one
@@ -1250,7 +1531,11 @@ fn gen_type_key_after_a_failed_slot_on_the_other_side() {
     assert!(u.app.apply(Command::GenArbRevert, &mut u.engine).acted); // no ARB2.CSV: back on ARB1
     assert_eq!(u.app.gen_settings().arb(), 16);
     assert!(u.app.apply(Command::GenKey(Key::Down), &mut u.engine).acted);
-    assert_eq!((u.app.gen_settings().arb(), u.app.gen_settings().file_slot()), (15, None), "built-in 15");
+    assert_eq!(
+        (u.app.gen_settings().arb(), u.app.gen_settings().file_slot()),
+        (15, None),
+        "built-in 15"
+    );
 
     let mut u = Unit::boot();
     gen_type_row(&mut u);
@@ -1291,11 +1576,21 @@ fn gen_type_next_walks_past_missing_files() {
     gen_next(&mut u, 15); // built-in 15
     assert!(u.app.apply(Command::GenKey(Key::RunStop), &mut u.engine).acted); // the unit trace: output on
     let seen: Vec<u8> = (0..12).map(|_| key_then_load(&mut u, Key::F2)).collect();
-    assert_eq!(seen, [16, 16, 16, 16, 16, 16, 16, 16, 24, 25, 26, 0], "ARB1, ARB2..8 fail back to ARB1, UART LIN CAN, wrap");
-    let tried: Vec<u8> = u.engine.arb.sets.iter().filter_map(|g| match g.map(|g| g.shape) {
-        Some(Shape::File(n)) => Some(n),
-        _ => None,
-    }).collect();
+    assert_eq!(
+        seen,
+        [16, 16, 16, 16, 16, 16, 16, 16, 24, 25, 26, 0],
+        "ARB1, ARB2..8 fail back to ARB1, UART LIN CAN, wrap"
+    );
+    let tried: Vec<u8> = u
+        .engine
+        .arb
+        .sets
+        .iter()
+        .filter_map(|g| match g.map(|g| g.shape) {
+            Some(Shape::File(n)) => Some(n),
+            _ => None,
+        })
+        .collect();
     assert_eq!(tried, [1, 2, 3, 4, 5, 6, 7, 8], "each file slot requested once");
     assert!(u.app.gen_settings().on, "a missing file keeps the previous shape playing");
     // Down from UART: ARB8..ARB2 fail (back to UART, then each further down from the failed slot), ARB1 loads
@@ -1312,18 +1607,23 @@ fn gen_type_next_walks_past_missing_files() {
     assert!(u3.app.apply(Command::GenKey(Key::F4), &mut u3.engine).acted); // row down
     assert!(u3.app.apply(Command::GenKey(Key::F3), &mut u3.engine).acted); // back on Type
     assert_eq!(key_then_load(&mut u3, Key::F2), 16, "ARB2 again (fails again), not ARB3");
-    assert_eq!(u3.engine.arb.sets.iter().filter(|g| g.map(|g| g.shape) == Some(Shape::File(2))).count(), 2);
+    assert_eq!(
+        u3.engine.arb.sets.iter().filter(|g| g.map(|g| g.shape) == Some(Shape::File(2))).count(),
+        2
+    );
     // no file at all: from built-in 15 each of ARB1..ARB8 is tried once and reverts to 15, then UART
     let mut u4 = Unit::boot();
     gen_type_row(&mut u4);
     gen_next(&mut u4, 15);
-    let seen: Vec<u8> = (0..9).map(|_| {
-        assert!(u4.app.apply(Command::GenKey(Key::F2), &mut u4.engine).acted);
-        if u4.app.gen_settings().file_slot().is_some() {
-            assert!(u4.app.apply(Command::GenArbRevert, &mut u4.engine).acted);
-        }
-        u4.app.gen_settings().arb()
-    }).collect();
+    let seen: Vec<u8> = (0..9)
+        .map(|_| {
+            assert!(u4.app.apply(Command::GenKey(Key::F2), &mut u4.engine).acted);
+            if u4.app.gen_settings().file_slot().is_some() {
+                assert!(u4.app.apply(Command::GenArbRevert, &mut u4.engine).acted);
+            }
+            u4.app.gen_settings().arb()
+        })
+        .collect();
     assert_eq!(seen, [15, 15, 15, 15, 15, 15, 15, 15, 24], "8 reverts to built-in 15, then UART");
     // a revert of a revert (the landing's replay fails too): built-in 0, the next F2 = the failed slot + 1
     let mut u5 = Unit::boot();
@@ -1332,7 +1632,10 @@ fn gen_type_next_walks_past_missing_files() {
     assert!(u5.app.apply(Command::GenKey(Key::F2), &mut u5.engine).acted); // ARB2 fails
     assert!(u5.app.apply(Command::GenArbRevert, &mut u5.engine).acted); // back on ARB1
     assert!(u5.app.apply(Command::GenArbRevert, &mut u5.engine).acted); // ARB1's replay fails: built-in 0
-    assert_eq!((u5.app.gen_settings().kind, u5.app.gen_settings().arb()), (fpgamap::gen_settings::Kind::Arb, 0));
+    assert_eq!(
+        (u5.app.gen_settings().kind, u5.app.gen_settings().arb()),
+        (fpgamap::gen_settings::Kind::Arb, 0)
+    );
     assert!(u5.app.apply(Command::GenKey(Key::F2), &mut u5.engine).acted);
     assert_eq!(u5.app.gen_settings().arb(), 18, "ARB3: the failed slot (ARB2) + 1");
 }
@@ -1350,7 +1653,11 @@ fn gen_edits_while_a_file_load_runs() {
     // Up on the Type row changes the Type: allowed (re-render)
     assert!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine).acted);
     assert_eq!(u.app.gen_settings().arb(), 17);
-    assert_eq!(u.engine.arb.sets.len(), sets + 1, "the new slot is requested (the pass aborts the load, loads this)");
+    assert_eq!(
+        u.engine.arb.sets.len(),
+        sets + 1,
+        "the new slot is requested (the pass aborts the load, loads this)"
+    );
     // a frequency edit (row 0, Up): refused
     assert!(u.app.apply(Command::GenKey(Key::F3), &mut u.engine).acted);
     assert!(u.app.apply(Command::GenKey(Key::F3), &mut u.engine).acted);
@@ -1359,7 +1666,11 @@ fn gen_edits_while_a_file_load_runs() {
     let row = u.app.gen_ui().field(u.app.gen_settings());
     assert_ne!(row, Field::Type);
     assert!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine).acted);
-    assert_eq!((*u.app.gen_settings(), u.engine.arb.sets.len(), u.engine.arb.retunes), before, "nothing written, settings as before");
+    assert_eq!(
+        (*u.app.gen_settings(), u.engine.arb.sets.len(), u.engine.arb.retunes),
+        before,
+        "nothing written, settings as before"
+    );
     assert_eq!(u.app.gen_ui().note, "Busy");
     // SCPI (Command::Gen) with the same shape: the busy error; with another shape: goes
     let mut same = *u.app.gen_settings();
@@ -1378,7 +1689,10 @@ fn gen_edits_while_a_file_load_runs() {
     assert!(u.app.apply(Command::GenTake(Some(g)), &mut u.engine).acted);
     u.engine.arb.loading = true;
     let snap = *u.app.gen_settings();
-    let r = u.app.apply(Command::GenTake(Some(fpgamap::gen::Gen { f_uhz: g.f_uhz * 2, ..g })), &mut u.engine);
+    let r = u.app.apply(
+        Command::GenTake(Some(fpgamap::gen::Gen { f_uhz: g.f_uhz * 2, ..g })),
+        &mut u.engine,
+    );
     assert_eq!((r.error, *u.app.gen_settings()), (Some(scpi::Error::SETTINGS_CONFLICT), snap));
     assert!(u.app.apply(Command::GenTake(None), &mut u.engine).error.is_none());
     assert!(!u.app.gen_settings().on);
@@ -1397,7 +1711,10 @@ fn segments_scpi_end_to_end() {
     u.scpi(":ACQ:SEGM 4");
     assert_eq!(u.app.user.segments(), 2);
     assert_eq!(u.app.acq_setup, Some(u.app.user), "a restart with the choice");
-    assert!(u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0, "the count is written at the start");
+    assert!(
+        u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0,
+        "the count is written at the start"
+    );
     assert_eq!(u.scpi(":ACQ:SEGM?"), "4");
     // running: INDex refused at the facts, nothing written
     u.engine.seg_count = 3;
@@ -1411,7 +1728,11 @@ fn segments_scpi_end_to_end() {
     u.engine.bus.clear_log();
     u.scpi(":ACQ:SEGM:IND 2");
     assert_eq!(u.engine.picked, [2]);
-    assert!(u.engine.bus.writes().contains(&(fpgamap::regs::addr::SEG_SEL, 2)), "{:?}", u.engine.bus.writes());
+    assert!(
+        u.engine.bus.writes().contains(&(fpgamap::regs::addr::SEG_SEL, 2)),
+        "{:?}",
+        u.engine.bus.writes()
+    );
     assert_eq!(u.scpi(":ACQ:SEGM:IND?"), "2");
     assert_eq!(u.scpi(":ACQ:SEGM:COUN?"), "3");
     // out of range: refused at the facts
@@ -1455,8 +1776,16 @@ fn segments_scpi_with_the_fft_view_on() {
         assert_eq!(last(addr::SEQUENCE), 1, "FFT {fft}");
         let rings = 1u8 << last(addr::RING_LOG2);
         (u.engine.seg_count, u.engine.stopped) = (rings, true);
-        assert_eq!((u.scpi(":RUNN?"), u.scpi(":ACQ:SEGM:COUN?")), ("STOP".into(), count.into()), "FFT {fft}");
-        assert_eq!((u.scpi(":ACQ:DEPM?"), u.scpi(":ACQ:SEGM?")), ("4K".into(), "8".into()), "FFT {fft}");
+        assert_eq!(
+            (u.scpi(":RUNN?"), u.scpi(":ACQ:SEGM:COUN?")),
+            ("STOP".into(), count.into()),
+            "FFT {fft}"
+        );
+        assert_eq!(
+            (u.scpi(":ACQ:DEPM?"), u.scpi(":ACQ:SEGM?")),
+            ("4K".into(), "8".into()),
+            "FFT {fft}"
+        );
     }
 }
 
@@ -1469,17 +1798,35 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     use ui::menu::{Act, SegShown};
     let mut u = Unit::boot();
     u.scpi(":ACQ:SEGM 8");
-    assert_eq!((u.app.user.segments(), u.app.settings.seg_choice()), (3, 3), "the SCPI choice shows in the menu");
+    assert_eq!(
+        (u.app.user.segments(), u.app.settings.seg_choice()),
+        (3, 3),
+        "the SCPI choice shows in the menu"
+    );
     // HOR page 3, capacity 16 (fw pass::screen::seg_sync)
     u.key(Key::Hor);
     u.key(Key::F4);
     u.key(Key::F4);
-    u.menu.set_segments(SegShown { count: 8, max: 16, held: false, finished: 0, k: 0, ts_clocks: 0 });
+    u.menu.set_segments(SegShown {
+        count: 8,
+        max: 16,
+        held: false,
+        finished: 0,
+        k: 0,
+        ts_clocks: 0,
+    });
     u.engine.bus.clear_log();
     assert_eq!(u.key(Key::F1), Event::Do(Act::Segments));
-    assert_eq!((u.app.user.segments(), u.app.settings.seg_choice()), (4, 4), "8 -> 16 from the SCPI choice");
+    assert_eq!(
+        (u.app.user.segments(), u.app.settings.seg_choice()),
+        (4, 4),
+        "8 -> 16 from the SCPI choice"
+    );
     assert_eq!(u.app.acq_setup, Some(u.app.user), "a restart with the choice");
-    assert!(u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0, "the count is written at the start");
+    assert!(
+        u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0,
+        "the count is written at the start"
+    );
     assert_eq!(u.scpi(":ACQ:SEGM?"), "16");
     assert_eq!(u.key(Key::F1), Event::Do(Act::Segments));
     assert_eq!(u.app.user.segments(), 0, "16 -> Off");
@@ -1489,7 +1836,14 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     u.scpi(":RUNNing STOP");
     assert!(u.engine.stopped);
     for (k, want) in [(2u8, 0u8), (0, 1)] {
-        u.menu.set_segments(SegShown { count: 4, max: 16, held: true, finished: 3, k, ts_clocks: 0 });
+        u.menu.set_segments(SegShown {
+            count: 4,
+            max: 16,
+            held: true,
+            finished: 3,
+            k,
+            ts_clocks: 0,
+        });
         assert_eq!(u.key(Key::F2), Event::Do(Act::SegmentNext));
         assert_eq!(u.engine.picked.last(), Some(&want), "{k} -> {want}");
     }
@@ -1507,7 +1861,13 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
 #[test]
 fn gen_console_command_equals_the_old_direct_path() {
     use fpgamap::gen::{Gen, Load, Shape};
-    let g = Gen { shape: Shape::Sine, f_uhz: 2_000_000_000, ampl_mv: 1500, offset_mv: 0, load: Load::HighZ };
+    let g = Gen {
+        shape: Shape::Sine,
+        f_uhz: 2_000_000_000,
+        ampl_mv: 1500,
+        offset_mv: 0,
+        load: Load::HighZ,
+    };
     for next in [Some(g), Some(Gen { shape: Shape::Bits(3), ..g }), None] {
         // new: one command
         let mut n = Unit::boot();
@@ -1526,7 +1886,9 @@ fn gen_console_command_equals_the_old_direct_path() {
         assert_eq!(n.engine.bus.writes(), o.engine.bus.writes());
         assert_eq!(*n.app.gen_settings(), *o.app.gen_settings());
         match next {
-            Some(Gen { shape: Shape::Bits(_), .. }) => assert_eq!(n.engine.arb.sets[0].map(|g| g.shape), Some(Shape::Bits(3))),
+            Some(Gen { shape: Shape::Bits(_), .. }) => {
+                assert_eq!(n.engine.arb.sets[0].map(|g| g.shape), Some(Shape::Bits(3)))
+            }
             Some(_) => assert_eq!(n.engine.arb.sets, [Some(n.app.gen_settings().gen())]),
             None => assert_eq!(n.engine.arb.sets, [None]),
         }
@@ -1535,21 +1897,30 @@ fn gen_console_command_equals_the_old_direct_path() {
     let mut r = Unit::boot();
     r.engine.arb.refuse = Some(0);
     assert!(r.app.apply(Command::GenConsole(Some(g)), &mut r.engine).acted);
-    assert_eq!((r.app.gen_console_result(), r.app.gen_settings().on, r.app.gen_ui().note), (Err(0), false, "No gen cal"));
+    assert_eq!(
+        (r.app.gen_console_result(), r.app.gen_settings().on, r.app.gen_ui().note),
+        (Err(0), false, "No gen cal")
+    );
     // a file load runs and the setting changes the same shape: refused, nothing written
     let mut b = Unit::boot();
     assert!(b.app.apply(Command::GenConsole(Some(g)), &mut b.engine).acted);
     b.engine.arb.loading = true;
     let (sets, snap) = (b.engine.arb.sets.len(), *b.app.gen_settings());
-    let e = b.app.apply(Command::GenConsole(Some(Gen { f_uhz: g.f_uhz * 2, ..g })), &mut b.engine).error;
-    assert_eq!((e, b.engine.arb.sets.len(), *b.app.gen_settings()), (Some(scpi::Error::SETTINGS_CONFLICT), sets, snap));
+    let e = b
+        .app
+        .apply(Command::GenConsole(Some(Gen { f_uhz: g.f_uhz * 2, ..g })), &mut b.engine)
+        .error;
+    assert_eq!(
+        (e, b.engine.arb.sets.len(), *b.app.gen_settings()),
+        (Some(scpi::Error::SETTINGS_CONFLICT), sets, snap)
+    );
 }
 
 /// `Command::MenuValues` loads the SCPI menu values as `ui::menu::load_values` does (the menu's clamp),
 /// acts, writes no register (the follow-ups and the Setup apply are the fw's) and touches no other App state.
 #[test]
 fn menu_values_command_loads_the_values() {
-    use ui::menu::{load_values, Setting};
+    use ui::menu::{Setting, load_values};
     let mut u = Unit::boot();
     let (user, acq) = (u.app.user, u.app.acq_setup);
     let mut values = u.app.settings().values();
@@ -1574,15 +1945,25 @@ fn scpi_menu_op_syncs_after_the_load() {
     let facts = u.sync();
     let mut out = Sink::new();
     // the other probe choice than the boot's (an unchanged value queues no op)
-    let (msg, want): (&[u8], u8) = if u.app.settings().get(Setting::Ch1Probe) == 1 { (b":CH1:PROB 1X", 0) } else { (b":CH1:PROB 10X", 1) };
+    let (msg, want): (&[u8], u8) = if u.app.settings().get(Setting::Ch1Probe) == 1 {
+        (b":CH1:PROB 1X", 0)
+    } else {
+        (b":CH1:PROB 10X", 1)
+    };
     let run = u.scpi.execute(&mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out).unwrap();
     assert_eq!(run, Run::Complete);
     assert!(u.i.has_pending());
     let mut seen = None;
-    let done = crate::scpi_link::scpi_apply(&mut u.app, &mut u.engine, &mut u.i, |s| {
-        seen = Some(s.get(Setting::Ch1Probe));
-        ui::refs::RefMenuWrite { display: 1 }
-    }, 1000);
+    let done = crate::scpi_link::scpi_apply(
+        &mut u.app,
+        &mut u.engine,
+        &mut u.i,
+        |s| {
+            seen = Some(s.get(Setting::Ch1Probe));
+            ui::refs::RefMenuWrite { display: 1 }
+        },
+        1000,
+    );
     assert_eq!(done.failed, None);
     assert_eq!(seen, Some(want), "the sync sees the loaded value");
     assert_eq!(u.app.settings().get(Setting::Ch1Probe), want);
@@ -1614,7 +1995,10 @@ fn settings_setters_match_the_direct_writes() {
         assert_eq!(app.menu_key(&mut m_app, fft, key, 1000), m_want.key(&mut want, fft, key, 1000));
         assert_eq!(app.settings().values(), want.values());
     }
-    assert_eq!(app.menu_overlay_key(&mut m_app, fft, Key::F4, 1000, false), m_want.overlay_key(&mut want, fft, Key::F4, 1000, false));
+    assert_eq!(
+        app.menu_overlay_key(&mut m_app, fft, Key::F4, 1000, false),
+        m_want.overlay_key(&mut want, fft, Key::F4, 1000, false)
+    );
     assert_eq!(app.settings().values(), want.values());
 }
 
@@ -1700,10 +2084,28 @@ fn gain_unit() -> (Unit, fpgamap::selfcal::Correction) {
 /// One settled update of channel `ch` whose tone bin has `amp` codes; the levels are those of a sine of 66 codes.
 fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
     use fpgamap::meas_stream::LevelResult;
-    let bin = fpgamap::tone::Bin { re: (amp * 16384.0) as i32, im: 0, step: core::num::NonZeroU32::new(1).unwrap() };
-    let levels = LevelResult { n: 1000, min: -66, max: 66, top: 66, base: -66, sum: 0, sq: 0, tone: Some(bin) };
+    let bin = fpgamap::tone::Bin {
+        re: (amp * 16384.0) as i32,
+        im: 0,
+        step: core::num::NonZeroU32::new(1).unwrap(),
+    };
+    let levels = LevelResult {
+        n: 1000,
+        min: -66,
+        max: 66,
+        top: 66,
+        base: -66,
+        sum: 0,
+        sq: 0,
+        tone: Some(bin),
+    };
     u.app.meas_last = [None; 2];
-    u.app.meas_last[ch as usize] = Some(fpgamap::measure::Update { levels, timing: None, run_mean: None, stats: Default::default() });
+    u.app.meas_last[ch as usize] = Some(fpgamap::measure::Update {
+        levels,
+        timing: None,
+        run_mean: None,
+        stats: Default::default(),
+    });
     u.app.selfcal_measured(ms);
 }
 
@@ -1712,9 +2114,16 @@ fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, m
     use fpgamap::fe::HalfMatch;
     let s = 66.0;
     let skew = 1.0 - k * HalfMatch::SKEW_WORD as f64 / 1024.0;
-    let kinds = [(HalfMatch::SUM, s, 650), (HalfMatch::PROBE, s * (k - 1.0).abs() / (1.0 + k), 400), (HalfMatch::SKEW, s * skew / (1.0 + k), 400)];
+    let kinds = [
+        (HalfMatch::SUM, s, 650),
+        (HalfMatch::PROBE, s * (k - 1.0).abs() / (1.0 + k), 400),
+        (HalfMatch::SKEW, s * skew / (1.0 + k), 400),
+    ];
     for (words, amp, wait) in kinds {
-        assert_eq!(u.engine.correction, fpgamap::selfcal::Correction { halves: [words; 2], ..*back });
+        assert_eq!(
+            u.engine.correction,
+            fpgamap::selfcal::Correction { halves: [words; 2], ..*back }
+        );
         let due = ms + wait;
         for _ in 0..3 {
             gain_feed(u, ch, 1.0, due - 1); // the records before: not counted
@@ -1738,20 +2147,47 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         assert_eq!(u.app.tone_uhz(), None);
         assert_eq!(u.app.half_gain(&mut u.engine, 1000, ch, &stored), GainAnswer::Run);
         assert_eq!(*u.app.acq_setup(), Some(fpgamap::half_gain::GainRun::new(ch).setup()));
-        assert_eq!(u.app.tone_uhz(), Some(fpgamap::half_gain::TONE_UHZ), "the measure reads bin the tone");
+        assert_eq!(
+            u.app.tone_uhz(),
+            Some(fpgamap::half_gain::TONE_UHZ),
+            "the measure reads bin the tone"
+        );
         assert!(u.app.selfcal().run().is_none(), "no Self-cal");
-        assert_eq!(u.app.half_gain(&mut u.engine, 1001, ch, &stored), GainAnswer::Run, "still running, not started again");
+        assert_eq!(
+            u.app.half_gain(&mut u.engine, 1001, ch, &stored),
+            GainAnswer::Run,
+            "still running, not started again"
+        );
         assert_eq!(u.app.half_gain(&mut u.engine, 1001, 1 - ch, &stored), GainAnswer::Busy);
-        assert_eq!(u.app.half_probe(&mut u.engine, 1001, ch, 10, &stored), crate::selfcal::HalfAnswer::Busy);
-        assert_eq!(u.app.half_sweep(&mut u.engine, 1001, ch, 10, &stored), crate::selfcal::SweepAnswer::Busy);
+        assert_eq!(
+            u.app.half_probe(&mut u.engine, 1001, ch, 10, &stored),
+            crate::selfcal::HalfAnswer::Busy
+        );
+        assert_eq!(
+            u.app.half_sweep(&mut u.engine, 1001, ch, 10, &stored),
+            crate::selfcal::SweepAnswer::Busy
+        );
         gain_run(&mut u, ch, k, &stored, 1000);
-        assert_eq!((u.engine.correction, *u.app.acq_setup(), *u.app.user(), u.app.gen), (stored, Some(user), user, gen));
+        assert_eq!(
+            (u.engine.correction, *u.app.acq_setup(), *u.app.user(), u.app.gen),
+            (stored, Some(user), user, gen)
+        );
         assert_eq!(u.app.tone_uhz(), None);
-        let GainAnswer::Done(r) = u.app.half_gain(&mut u.engine, 9000, ch, &stored) else { panic!("no result") };
+        let GainAnswer::Done(r) = u.app.half_gain(&mut u.engine, 9000, ch, &stored) else {
+            panic!("no result")
+        };
         let h = r.expect("measured");
-        assert!((h.gain as f64 * k / 16384.0 - 1.0).abs() < 2e-4 && (h.ratio_e5 as f64 / 1e5 - k).abs() < 2e-4, "{h:?} for {k}");
+        assert!(
+            (h.gain as f64 * k / 16384.0 - 1.0).abs() < 2e-4
+                && (h.ratio_e5 as f64 / 1e5 - k).abs() < 2e-4,
+            "{h:?} for {k}"
+        );
         assert!((h.amp_mc - 66_000).abs() < 10);
-        assert_eq!(u.app.half_gain(&mut u.engine, 9000, ch, &stored), GainAnswer::Run, "answered once, then measured again");
+        assert_eq!(
+            u.app.half_gain(&mut u.engine, 9000, ch, &stored),
+            GainAnswer::Run,
+            "answered once, then measured again"
+        );
     }
 }
 
@@ -1777,7 +2213,15 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
     for (want, change) in spoil {
         let (mut u, stored) = gain_unit();
         change(&mut u);
-        let state = |u: &Unit| (*u.app.acq_setup(), *u.app.user(), u.app.gen, u.engine.correction, u.app.selfcal().active());
+        let state = |u: &Unit| {
+            (
+                *u.app.acq_setup(),
+                *u.app.user(),
+                u.app.gen,
+                u.engine.correction,
+                u.app.selfcal().active(),
+            )
+        };
         let before = state(&u);
         assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), want);
         assert_eq!(state(&u), before, "{want:?}");
@@ -1799,19 +2243,29 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     let other = Some(fpgamap::selfcal::ZERO);
     let (mut u, stored) = start();
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &other));
-    assert_eq!((u.engine.correction, *u.app.acq_setup(), u.app.selfcal().active()), (stored, Some(*u.app.user()), false));
+    assert_eq!(
+        (u.engine.correction, *u.app.acq_setup(), u.app.selfcal().active()),
+        (stored, Some(*u.app.user()), false)
+    );
     let (mut u, stored) = start();
     assert!(u.app.selfcal_cancel(&mut u.engine, &other));
     assert_eq!((u.engine.correction, u.app.selfcal().active()), (stored, false));
     // the generator changes after good records: no ratio from two different signals
-    let changes: [fn(&mut Unit); 3] = [|u| u.app.gen.on = false, |u| u.app.gen.set(Field::Ampl, 700), |u| u.app.gen.set(Field::Freq, 5_000_000)];
+    let changes: [fn(&mut Unit); 3] = [
+        |u| u.app.gen.on = false,
+        |u| u.app.gen.set(Field::Ampl, 700),
+        |u| u.app.gen.set(Field::Freq, 5_000_000),
+    ];
     for change in changes {
         let (mut u, stored) = start();
         gain_feed(&mut u, 0, 66.0, 650);
         change(&mut u);
         assert_eq!(u.app.selfcal_step(&mut u.engine, 651), None);
         assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(*u.app.user())));
-        assert_eq!(u.app.half_gain(&mut u.engine, 700, 0, &stored), GainAnswer::Done(Err(GainStop::GenChanged)));
+        assert_eq!(
+            u.app.half_gain(&mut u.engine, 700, 0, &stored),
+            GainAnswer::Done(Err(GainStop::GenChanged))
+        );
     }
     let faulty = || {
         let (mut u, stored) = start();
@@ -1821,9 +2275,16 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
         (u, stored)
     };
     let (mut u, stored) = faulty();
-    assert_eq!(u.app.half_gain(&mut u.engine, 700, 1, &stored), GainAnswer::Run, "a result of the other channel is dropped");
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 700, 1, &stored),
+        GainAnswer::Run,
+        "a result of the other channel is dropped"
+    );
     let (mut u, stored) = faulty();
-    assert_eq!(u.app.half_gain(&mut u.engine, 700, 0, &stored), GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal))));
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 700, 0, &stored),
+        GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal)))
+    );
 }
 
 /// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu apply changes nothing.

@@ -10,9 +10,12 @@
 //! open-circuit amplitude seen at the load (spec: amplitude 2.5 Vpp at 50 ohm, offset (High Z) +-(2.5 V - A/2), i.e.
 //! 5 Vpp open circuit).
 
-use crate::gen::{self, Arb, Gen, FlatLimit, GenCal, Load, Shape};
-pub use crate::gen_mod::{GenMod, ModMode, NOISE_MAX, BURST_US_MAX, DEPTH_MAX, F2_HZ_MAX, MOD_LOG, MOD_MANUAL, RATE_DHZ_MAX, RATE_DHZ_MIN, SWEEP_MS_MAX, SWEEP_MS_MIN};
 use crate::decode_patterns;
+use crate::gen::{self, Arb, FlatLimit, Gen, GenCal, Load, Shape};
+pub use crate::gen_mod::{
+    BURST_US_MAX, DEPTH_MAX, F2_HZ_MAX, GenMod, MOD_LOG, MOD_MANUAL, ModMode, NOISE_MAX,
+    RATE_DHZ_MAX, RATE_DHZ_MIN, SWEEP_MS_MAX, SWEEP_MS_MIN,
+};
 use crate::num::div_round_u;
 
 /// The Type list: the 16 built-in waveforms (`Arb::ALL`), then ARB1..ARB8 (the files ARB1.CSV.. ARB8.CSV) = `arb`
@@ -34,7 +37,8 @@ fn bits_type(p: u8) -> Option<u8> {
 
 /// The Type list entry `v` (0..TYPE_COUNT): the built-in waveform name or ARB<n>.
 pub fn type_name(v: u8) -> &'static str {
-    const FILES: [&str; 11] = ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8", "UART", "LIN", "CAN"];
+    const FILES: [&str; 11] =
+        ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8", "UART", "LIN", "CAN"];
     match v.checked_sub(FILE_FIRST) {
         Some(i) => FILES[usize::from(i) % FILES.len()],
         None => Arb::ALL[usize::from(v) % Arb::ALL.len()].name(),
@@ -91,7 +95,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [Kind::Sine, Kind::Square, Kind::Ramp, Kind::Pulse, Kind::Arb, Kind::Dc];
+    pub const ALL: [Kind; 6] =
+        [Kind::Sine, Kind::Square, Kind::Ramp, Kind::Pulse, Kind::Arb, Kind::Dc];
     pub fn name(self) -> &'static str {
         match self {
             Kind::Sine => "Sine",
@@ -249,11 +254,15 @@ impl GenSettings {
             // Manual p26: the square menu has no duty (the pulse has).
             Kind::Square => Shape::Square { duty: 500 },
             Kind::Ramp => Shape::Ramp { symmetry: self.symmetry },
-            Kind::Pulse => Shape::Pulse { duty: self.duty, rise_ns: self.rise_ns, fall_ns: self.fall_ns },
+            Kind::Pulse => {
+                Shape::Pulse { duty: self.duty, rise_ns: self.rise_ns, fall_ns: self.fall_ns }
+            }
             Kind::Dc => Shape::Dc,
             Kind::Arb => match self.file_slot() {
                 Some(n) => Shape::File(n),
-                None if self.arb >= BITS_FIRST => Shape::Bits(BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()]),
+                None if self.arb >= BITS_FIRST => Shape::Bits(
+                    BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()],
+                ),
                 None => Shape::Arb(Arb::ALL[usize::from(self.arb) % Arb::ALL.len()]),
             },
         }
@@ -261,7 +270,8 @@ impl GenSettings {
     /// The file slot (1..=8) the Type row holds, if the shape is an Arb whose Type is ARB<n> (`arb` 16..=23).
     /// A Gen of a file slot is loaded from its file (files::arb), never rendered by `gen::apply`.
     pub fn file_slot(&self) -> Option<u8> {
-        (self.kind == Kind::Arb && (FILE_FIRST..BITS_FIRST).contains(&self.arb)).then(|| self.arb - FILE_FIRST + 1)
+        (self.kind == Kind::Arb && (FILE_FIRST..BITS_FIRST).contains(&self.arb))
+            .then(|| self.arb - FILE_FIRST + 1)
     }
     /// The (shape kind, Type value) pair as one byte (`kind index x TYPE_COUNT + Type`): what a refused / failed file
     /// selection can be taken back to (`type_fallback`).
@@ -299,7 +309,11 @@ impl GenSettings {
     /// Leaving DC gives back the amplitude held before it (centred on the current offset, clamped by the limits).
     fn put_kind(&mut self, k: Kind) {
         let was_dc = self.kind == Kind::Dc;
-        let held = if was_dc { self.pre_dc_ampl } else { (self.hi_mv - self.lo_mv).min(i64::from(u16::MAX)) as u16 };
+        let held = if was_dc {
+            self.pre_dc_ampl
+        } else {
+            (self.hi_mv - self.lo_mv).min(i64::from(u16::MAX)) as u16
+        };
         self.kind = k;
         if self.f_uhz > self.shape().max_uhz() {
             self.set(Field::Freq, self.f_uhz as i64); // the new shape's limit cuts the frequency; else the exact period stays
@@ -339,7 +353,13 @@ impl GenSettings {
             Shape::Arb(_) | Shape::File(_) => Kind::Arb,
             // the serial test frames are Types of the Arb kind; the other patterns (bad checksum / CRC) are console-only:
             // the screen keeps a sine, the console sets the table itself
-            Shape::Bits(p) => if bits_type(p).is_some() { Kind::Arb } else { Kind::Sine },
+            Shape::Bits(p) => {
+                if bits_type(p).is_some() {
+                    Kind::Arb
+                } else {
+                    Kind::Sine
+                }
+            }
             Shape::Dc => Kind::Dc,
         });
         self.set(Field::Freq, g.f_uhz as i64);
@@ -350,8 +370,12 @@ impl GenSettings {
                 self.set(Field::Rise, i64::from(rise_ns));
                 self.set(Field::Fall, i64::from(fall_ns));
             }
-            Shape::Arb(a) => self.set(Field::Type, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as i64),
-            Shape::File(n) => self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1),
+            Shape::Arb(a) => {
+                self.set(Field::Type, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as i64)
+            }
+            Shape::File(n) => {
+                self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1)
+            }
             // the frequency is the caller's (the Type row's selection sets table_hz, a console GEN keeps its own)
             Shape::Bits(p) => {
                 if let Some(t) = bits_type(p) {
@@ -385,7 +409,8 @@ impl GenSettings {
     pub fn max_oc_mv(&self) -> u32 {
         let own = u32::from(self.max_oc_mv);
         let mv = self.cal.map_or(own, |c| {
-            let (lo, hi) = crate::gen_mod::mod_reach(self.f_uhz, self.shape().max_uhz(), &self.modulation);
+            let (lo, hi) =
+                crate::gen_mod::mod_reach(self.f_uhz, self.shape().max_uhz(), &self.modulation);
             own.min(c.max_mv_in(lo, hi))
         });
         mv.max(2 * AMPL_MIN_MV as u32)
@@ -418,7 +443,11 @@ impl GenSettings {
     /// Half the largest amplitude at the load (mV).
     pub fn peak_mv(&self) -> i64 {
         let oc = i64::from(self.max_oc_mv());
-        let at_load = if self.high_z { oc } else { oc * i64::from(self.ohm) / (i64::from(self.ohm) + i64::from(gen::SOURCE_OHM)) };
+        let at_load = if self.high_z {
+            oc
+        } else {
+            oc * i64::from(self.ohm) / (i64::from(self.ohm) + i64::from(gen::SOURCE_OHM))
+        };
         at_load / 2
     }
     /// Clamp the levels to +-`peak_mv` (it moves with the modulation's reach too: callers that edit `modulation` call this).
@@ -490,7 +519,9 @@ impl GenSettings {
     /// stays editable afterwards. Applied when the Type is set and when the kind becomes Arb.
     fn sync_serial_rate(&mut self) {
         if self.kind == Kind::Arb && self.arb >= BITS_FIRST {
-            let pat = &decode_patterns::PATTERNS[usize::from(BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()])];
+            let pat = &decode_patterns::PATTERNS[usize::from(
+                BITS_PATTERN[usize::from(self.arb - BITS_FIRST) % BITS_PATTERN.len()],
+            )];
             self.set(Field::Freq, i64::from(pat.table_hz()) * 1_000_000);
         }
     }
@@ -572,9 +603,15 @@ impl GenSettings {
         let u16_at = |i: usize| i64::from(u16::from_le_bytes([b[i], b[i + 1]]));
         let u32_at = |i: usize| i64::from(u32::from_le_bytes(b[i..i + 4].try_into().unwrap()));
         let i32_at = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().unwrap());
-        let u64_at = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap()).min(i64::MAX as u64) as i64;
+        let u64_at = |i: usize| {
+            u64::from_le_bytes(b[i..i + 8].try_into().unwrap()).min(i64::MAX as u64) as i64
+        };
         let (hi, lo) = (i32_at(18), i32_at(22));
-        if b[40] > 1 || hi.abs() > SAVED_LEVEL_MAX || lo.abs() > SAVED_LEVEL_MAX || i64::from(hi) - i64::from(lo) < AMPL_MIN_MV {
+        if b[40] > 1
+            || hi.abs() > SAVED_LEVEL_MAX
+            || lo.abs() > SAVED_LEVEL_MAX
+            || i64::from(hi) - i64::from(lo) < AMPL_MIN_MV
+        {
             return false;
         }
         self.high_z = b[40] == 1;
@@ -623,7 +660,8 @@ impl GenSettings {
             Field::Period => {
                 let min_ns = 1_000_000_000_000_000u64.div_ceil(max_uhz);
                 self.period_ns = (v.max(0) as u64).clamp(min_ns, PERIOD_MAX_NS);
-                self.f_uhz = div_round_u(1_000_000_000_000_000, self.period_ns).clamp(gen::MIN_UHZ, max_uhz);
+                self.f_uhz =
+                    div_round_u(1_000_000_000_000_000, self.period_ns).clamp(gen::MIN_UHZ, max_uhz);
                 self.reclamp_edges();
                 self.reclamp_burst_period();
                 self.reclamp_levels();
@@ -644,7 +682,13 @@ impl GenSettings {
                 // `2 * v` far from i64 overflow and gives the same result.
                 let v = v.clamp(-(4 * p + 4), 4 * p + 4);
                 // The centre that shows v: with an odd amplitude it is odd, half a mV beyond v (v = 0 keeps its side).
-                let side = if v != 0 { v.signum() } else if c < 0 { -1 } else { 1 };
+                let side = if v != 0 {
+                    v.signum()
+                } else if c < 0 {
+                    -1
+                } else {
+                    1
+                };
                 let d = ((2 * v + (c & 1) * side - c) / 2).min(p - self.hi_mv).max(-p - self.lo_mv);
                 self.hi_mv += d;
                 self.lo_mv += d;
@@ -657,8 +701,14 @@ impl GenSettings {
                 let duty = div_round_u(width_ns * 1000, self.period_ns);
                 self.duty = duty.clamp(1, 999) as u16;
             }
-            Field::Rise => self.rise_ns = v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32,
-            Field::Fall => self.fall_ns = v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32,
+            Field::Rise => {
+                self.rise_ns =
+                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32
+            }
+            Field::Fall => {
+                self.fall_ns =
+                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32
+            }
             Field::Type => {
                 self.arb = v.rem_euclid(TYPE_COUNT as i64) as u8;
                 self.sync_serial_rate();
@@ -675,7 +725,7 @@ impl GenSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_record::{device_table, TABLE};
+    use crate::test_record::{TABLE, device_table};
     use recorded::recorded;
 
     fn arb_with(v: i64) -> GenSettings {
@@ -694,7 +744,8 @@ mod tests {
             assert_eq!(type_name(v), Arb::ALL[usize::from(v)].name());
         }
         for n in 1..=8u8 {
-            let want = ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8"][usize::from(n - 1)];
+            let want = ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8"]
+                [usize::from(n - 1)];
             assert_eq!(type_name(FILE_FIRST + n - 1), want);
         }
         // the set wraps around the 27 entries
@@ -717,10 +768,16 @@ mod tests {
                 assert_eq!((s.file_slot(), s.shape()), (None, Shape::Arb(Arb::ALL[v as usize])));
             } else if v >= 24 {
                 let p = BITS_PATTERN[(v - 24) as usize];
-                assert_eq!((s.file_slot(), s.shape(), s.gen().shape), (None, Shape::Bits(p), Shape::Bits(p)));
+                assert_eq!(
+                    (s.file_slot(), s.shape(), s.gen().shape),
+                    (None, Shape::Bits(p), Shape::Bits(p))
+                );
             } else {
                 let n = (v - 15) as u8;
-                assert_eq!((s.file_slot(), s.shape(), s.gen().shape), (Some(n), Shape::File(n), Shape::File(n)));
+                assert_eq!(
+                    (s.file_slot(), s.shape(), s.gen().shape),
+                    (Some(n), Shape::File(n), Shape::File(n))
+                );
                 // the same Type on another kind is that kind's shape
                 let mut t = s;
                 t.set_kind(Kind::Square);
@@ -749,7 +806,10 @@ mod tests {
         for (v, hz) in [(24, 100u64), (25, 100), (26, 1000)] {
             let mut s = arb_with(v);
             assert_eq!((s.f_uhz(), s.arb()), (hz * 1_000_000, v as u8), "Type {v}");
-            assert_eq!(decode_patterns::PATTERNS[usize::from(BITS_PATTERN[(v - 24) as usize])].table_hz(), hz as u32);
+            assert_eq!(
+                decode_patterns::PATTERNS[usize::from(BITS_PATTERN[(v - 24) as usize])].table_hz(),
+                hz as u32
+            );
             s.set(Field::Freq, 250_000_000);
             assert_eq!((s.f_uhz(), s.arb()), (250_000_000, v as u8), "editable");
         }
@@ -757,8 +817,16 @@ mod tests {
             let mut s = GenSettings::new();
             s.take(&Gen { shape: Shape::Bits(p), f_uhz: 5_000_000, ..Gen::default() });
             match want {
-                Some(t) => assert_eq!((s.kind, s.arb(), s.shape(), s.f_uhz()), (Kind::Arb, t, Shape::Bits(p), 5_000_000), "pattern {p}"),
-                None => assert_eq!((s.kind, s.shape()), (Kind::Sine, Shape::Sine), "pattern {p} stays console-only"),
+                Some(t) => assert_eq!(
+                    (s.kind, s.arb(), s.shape(), s.f_uhz()),
+                    (Kind::Arb, t, Shape::Bits(p), 5_000_000),
+                    "pattern {p}"
+                ),
+                None => assert_eq!(
+                    (s.kind, s.shape()),
+                    (Kind::Sine, Shape::Sine),
+                    "pattern {p} stays console-only"
+                ),
             }
         }
         // a Type on another kind is that kind's shape and sets no frequency
@@ -853,7 +921,10 @@ mod tests {
         assert!(s.modulation.burst_min_us(f) <= BURST_US_MAX);
         let (bm, g) = (s.modulation, s.gen());
         let r = crate::gen_mod::burst_regs(&g, &bm);
-        assert!(u64::from(r.period) + 1 >= crate::gen_mod::burst_min_clocks(r.count, f), "period cut below the burst");
+        assert!(
+            u64::from(r.period) + 1 >= crate::gen_mod::burst_min_clocks(r.count, f),
+            "period cut below the burst"
+        );
         assert_eq!(r.count, n);
         // a carrier change cuts a held count the same way
         s.set(Field::Freq, 10_000_000_000);
@@ -935,7 +1006,10 @@ mod tests {
             s.set_mod_mode(m);
         }
         s.set_mod_mode(ModMode::Sweep);
-        assert_eq!((s.modulation.sweep_time_ms(), s.modulation.burst_period_us()), (2500, BURST_US_MAX));
+        assert_eq!(
+            (s.modulation.sweep_time_ms(), s.modulation.burst_period_us()),
+            (2500, BURST_US_MAX)
+        );
         // defect 1 (model level): a burst period set while in Sweep does not touch the sweep time
         s.modulation.set_burst_period_us(7000, f);
         assert_eq!((s.modulation.sweep_time_ms(), s.modulation.burst_period_us()), (2500, 7000));
@@ -1047,7 +1121,10 @@ mod tests {
         (g.on, g.modulation.mode) = (true, ModMode::Fm);
         let mut r = GenSettings::new();
         assert!(r.restore(&g.saved_bytes()));
-        assert_eq!((r.gen(), r.saved_bytes(), r.on, r.modulation.mode), (g.gen(), g.saved_bytes(), false, ModMode::Off));
+        assert_eq!(
+            (r.gen(), r.saved_bytes(), r.on, r.modulation.mode),
+            (g.gen(), g.saved_bytes(), false, ModMode::Off)
+        );
         // a period edit restores exactly (frequency derived from it as on the screen)
         let mut p = GenSettings::new();
         p.set_kind(Kind::Pulse);
@@ -1055,7 +1132,10 @@ mod tests {
         (p.duty, p.rise_ns, p.fall_ns, p.ohm) = (250, 1000, 2000, 600);
         let mut r = GenSettings::new();
         assert!(r.restore(&p.saved_bytes()));
-        assert_eq!((r.period_ns(), r.f_uhz(), r.saved_bytes()), (333_333, p.f_uhz(), p.saved_bytes()));
+        assert_eq!(
+            (r.period_ns(), r.f_uhz(), r.saved_bytes()),
+            (333_333, p.f_uhz(), p.saved_bytes())
+        );
         // ramp symmetry, built-in Arb Type
         let mut a = arb_with(5);
         a.set(Field::Symmetry, 300);
@@ -1075,11 +1155,17 @@ mod tests {
         d.set_high_z(true);
         d.set(Field::Offset, 1000);
         d.set_kind(Kind::Dc);
-        assert_eq!((d.get(Field::Offset), d.get(Field::Ampl), d.shape()), (1000, AMPL_MIN_MV, Shape::Dc));
+        assert_eq!(
+            (d.get(Field::Offset), d.get(Field::Ampl), d.shape()),
+            (1000, AMPL_MIN_MV, Shape::Dc)
+        );
         assert_eq!(d.saved_bytes()[0], 5, "DC is appended at the end of Kind::ALL");
         let mut r = GenSettings::new();
         assert!(r.restore(&d.saved_bytes()));
-        assert_eq!((r.kind, r.get(Field::Offset), r.get(Field::Ampl), r.high_z(), r.saved_bytes()), (Kind::Dc, 1000, AMPL_MIN_MV, true, d.saved_bytes()));
+        assert_eq!(
+            (r.kind, r.get(Field::Offset), r.get(Field::Ampl), r.high_z(), r.saved_bytes()),
+            (Kind::Dc, 1000, AMPL_MIN_MV, true, d.saved_bytes())
+        );
         // a later kind (an index this build does not know): shape kept, the rest restored
         let mut b = g.saved_bytes();
         b[0] = Kind::ALL.len() as u8;
@@ -1114,7 +1200,11 @@ mod tests {
                 g.set(Field::Freq, 12_345_000_000);
                 let mut r = GenSettings::new();
                 assert!(r.restore(&g.saved_bytes()));
-                assert_eq!((r.kind, r.shape(), r.arb(), r.f_uhz()), (k, g.shape(), 0, g.f_uhz()), "Type {t} {k:?}");
+                assert_eq!(
+                    (r.kind, r.shape(), r.arb(), r.f_uhz()),
+                    (k, g.shape(), 0, g.f_uhz()),
+                    "Type {t} {k:?}"
+                );
             }
         }
     }
@@ -1134,7 +1224,11 @@ mod tests {
         s.set(Field::Low, -2000);
         assert_eq!((s.get(Field::Ampl), s.get(Field::Offset)), (AMPL_MIN_MV, -1000));
         s.set(Field::Offset, 9000);
-        assert_eq!(s.get(Field::Offset), s.peak_mv() - AMPL_MIN_MV / 2, "the full range minus half the minimum amplitude");
+        assert_eq!(
+            s.get(Field::Offset),
+            s.peak_mv() - AMPL_MIN_MV / 2,
+            "the full range minus half the minimum amplitude"
+        );
         s.set_mod_mode(ModMode::Fm);
         s.set_noise(5);
         assert_eq!((s.modulation.mode, s.noise()), (ModMode::Off, 0));
@@ -1148,8 +1242,17 @@ mod tests {
         m.set_mod_mode(ModMode::Fm);
         assert_eq!(m.modulation.mode, ModMode::Fm);
         let mut t = GenSettings::new();
-        t.take(&Gen { shape: Shape::Dc, f_uhz: 1_000_000_000, ampl_mv: 3000, offset_mv: 700, load: Load::HighZ });
-        assert_eq!((t.kind, t.get(Field::Offset), t.get(Field::Ampl)), (Kind::Dc, 700, AMPL_MIN_MV));
+        t.take(&Gen {
+            shape: Shape::Dc,
+            f_uhz: 1_000_000_000,
+            ampl_mv: 3000,
+            offset_mv: 700,
+            load: Load::HighZ,
+        });
+        assert_eq!(
+            (t.kind, t.get(Field::Offset), t.get(Field::Ampl)),
+            (Kind::Dc, 700, AMPL_MIN_MV)
+        );
     }
 
     /// An Offset step of 1 mV lands on the value asked for, whatever the parity of the amplitude (a miss reads as a limit note).
@@ -1259,7 +1362,11 @@ mod tests {
         s.set_kind(Kind::Dc);
         s.set(Field::Offset, 9000);
         s.set_kind(Kind::Sine);
-        assert_eq!((s.get(Field::Ampl), s.get(Field::Offset)), (AMPL_MIN_MV, s.peak_mv() - AMPL_MIN_MV / 2), "clamped: the offset leaves no room");
+        assert_eq!(
+            (s.get(Field::Ampl), s.get(Field::Offset)),
+            (AMPL_MIN_MV, s.peak_mv() - AMPL_MIN_MV / 2),
+            "clamped: the offset leaves no room"
+        );
         s.set(Field::Offset, 0);
         s.set(Field::Ampl, 2000);
         // a DC record restored at boot and left: the minimum (RAM only state)
@@ -1279,7 +1386,8 @@ mod tests {
             let mut p = GenSettings::new();
             p.set_high_z(high_z);
             let peak = p.peak_mv();
-            for start in [-100, -1, 0, 1, 50, 100, peak - 600, peak - 503, -peak + 600, -peak + 503] {
+            for start in [-100, -1, 0, 1, 50, 100, peak - 600, peak - 503, -peak + 600, -peak + 503]
+            {
                 for (step, up) in [(1i64, true), (1, false), (10, true), (10, false), (7, true)] {
                     let mut s = GenSettings::new();
                     s.set_high_z(high_z);
@@ -1316,14 +1424,22 @@ mod tests {
                     s.set(Field::Ampl, ampl);
                     s.set(Field::Offset, from);
                     s.set(Field::Offset, to);
-                    assert_eq!((s.get(Field::Offset), s.get(Field::Ampl)), (to, ampl), "ampl {ampl} from {from} to {to}");
+                    assert_eq!(
+                        (s.get(Field::Offset), s.get(Field::Ampl)),
+                        (to, ampl),
+                        "ampl {ampl} from {from} to {to}"
+                    );
                 }
             }
             for sign in [-1, 1] {
                 let mut s = GenSettings::new();
                 s.set(Field::Ampl, ampl);
                 s.set(Field::Offset, sign * 1_000_000);
-                assert_eq!(s.get(Field::Offset), sign * s.offset_room(), "ampl {ampl} limit {sign}");
+                assert_eq!(
+                    s.get(Field::Offset),
+                    sign * s.offset_room(),
+                    "ampl {ampl} limit {sign}"
+                );
             }
         }
     }
@@ -1355,7 +1471,12 @@ mod tests {
         let past = 1i64 << 50; // far past every limit, far from i64 overflow
         for kind in [Kind::Sine, Kind::Pulse, Kind::Dc] {
             for f in ALL_FIELDS.into_iter().filter(|&f| f != Field::Type) {
-                for (huge, reference) in [(i64::MAX, past), (i64::MIN, -past), (i64::MAX - 1, past), (i64::MIN + 1, -past)] {
+                for (huge, reference) in [
+                    (i64::MAX, past),
+                    (i64::MIN, -past),
+                    (i64::MAX - 1, past),
+                    (i64::MIN + 1, -past),
+                ] {
                     let mut base = GenSettings::new();
                     base.set_kind(kind);
                     base.set(Field::Ampl, 1001); // odd: the centre carries a half mV
@@ -1388,7 +1509,11 @@ mod tests {
                     let mut s = GenSettings::new();
                     s.set(Field::Ampl, ampl);
                     s.set(Field::Offset, sign * v);
-                    assert_eq!(s.get(Field::Offset), sign * s.offset_room(), "ampl {ampl} v {sign}*{v}");
+                    assert_eq!(
+                        s.get(Field::Offset),
+                        sign * s.offset_room(),
+                        "ampl {ampl} v {sign}*{v}"
+                    );
                 }
             }
         }

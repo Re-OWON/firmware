@@ -4,9 +4,9 @@
 //! the SPI1 commands and ARM stay. On a dead FPGA nothing reaches the LCD (the FPGA drives it): the
 //! console `FPGA?` line is the reader then.
 
-use crate::draw::{hline, rect, text, vline, Area};
+use crate::draw::{Area, hline, rect, text, vline};
 use crate::text::Text24;
-use crate::{palette, Code, Frame};
+use crate::{Code, Frame, palette};
 use core::fmt::Write as _;
 
 /// What the panel shows (fw: fpgamap::image::Loaded of the last image load + image::EXPECTED).
@@ -67,7 +67,13 @@ pub fn draw(f: &mut Frame, n: &ImageNote) {
     let l = lines(n);
     text(f, l[0].as_str(), p.x0 + 8, p.y0 + 15, palette::RED);
     for (i, line) in l[1..].iter().enumerate() {
-        text(f, line.as_str(), p.x0 + 8, p.y0 + 15 + LINE_H * (i as i32 + 1), if i == 2 { crate::look::TEXT_DIM } else { Code::WHITE });
+        text(
+            f,
+            line.as_str(),
+            p.x0 + 8,
+            p.y0 + 15 + LINE_H * (i as i32 + 1),
+            if i == 2 { crate::look::TEXT_DIM } else { Code::WHITE },
+        );
     }
 }
 
@@ -76,19 +82,45 @@ mod tests {
     extern crate std;
     use super::*;
 
-    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0200), kind: None };
+    const MISMATCH: ImageNote = ImageNote {
+        missing: false,
+        ready: 1,
+        id: 0x5307,
+        map_rev: 0,
+        expect: (0x53C4, 0x0200),
+        kind: None,
+    };
 
     #[test]
     fn lines_name_the_state_the_read_and_the_expected_image() {
-        let shown = |n: &ImageNote| lines(n).iter().map(|t| std::string::String::from(t.as_str())).collect::<std::vec::Vec<_>>();
-        assert_eq!(shown(&MISMATCH), ["FPGA image mismatch", "Read  5307 0.0", "Needs 53C4 2.0", "Scope off, console on"]);
+        let shown = |n: &ImageNote| {
+            lines(n)
+                .iter()
+                .map(|t| std::string::String::from(t.as_str()))
+                .collect::<std::vec::Vec<_>>()
+        };
+        assert_eq!(
+            shown(&MISMATCH),
+            ["FPGA image mismatch", "Read  5307 0.0", "Needs 53C4 2.0", "Scope off, console on"]
+        );
         let rev = ImageNote { id: 0x53C4, map_rev: 0x0003, ..MISMATCH };
         assert_eq!(shown(&rev)[1], "Read  53C4 0.3");
         let dead = ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, ..MISMATCH };
-        assert_eq!(shown(&dead)[..3], ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C4 2.0"]);
+        assert_eq!(
+            shown(&dead)[..3],
+            ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C4 2.0"]
+        );
         // only the image kind is wrong: both pairs are equal, the read line adds the kind
         let kind = ImageNote { id: 0x53C4, map_rev: 0x0200, kind: Some(4), ..MISMATCH };
-        assert_eq!(shown(&kind), ["FPGA image mismatch", "Read  53C4 2.0 kind 0004", "Needs 53C4 2.0", "Scope off, console on"]);
+        assert_eq!(
+            shown(&kind),
+            [
+                "FPGA image mismatch",
+                "Read  53C4 2.0 kind 0004",
+                "Needs 53C4 2.0",
+                "Scope off, console on"
+            ]
+        );
         assert_eq!(shown(&ImageNote { kind: Some(0), ..kind })[1], "Read  53C4 2.0 kind 0000");
         // another id or revision: the kind (when read) is not shown
         assert_eq!(shown(&ImageNote { map_rev: 0x0003, ..kind })[1], "Read  53C4 0.3");
@@ -97,20 +129,41 @@ mod tests {
     #[test]
     fn panel_stays_inside_its_area_and_the_text_fits() {
         let kind = ImageNote { id: 0x53C4, map_rev: 0x0200, kind: Some(0xFFFF), ..MISMATCH };
-        for n in [MISMATCH, kind, ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, map_rev: 0xFFFF, expect: (0xFFFF, 0xFFFF), kind: None }] {
+        for n in [
+            MISMATCH,
+            kind,
+            ImageNote {
+                missing: true,
+                ready: 0xFFFF,
+                id: 0xFFFF,
+                map_rev: 0xFFFF,
+                expect: (0xFFFF, 0xFFFF),
+                kind: None,
+            },
+        ] {
             let f = crate::tests::image(|b| draw(b, &n));
             let mut ink = 0;
             for y in 0..crate::HEIGHT {
                 for x in 0..crate::WIDTH {
-                    assert!(PANEL.contains(x as i32, y as i32) || f.get(x, y) == Code::KEY, "pixel {x},{y} outside the panel");
+                    assert!(
+                        PANEL.contains(x as i32, y as i32) || f.get(x, y) == Code::KEY,
+                        "pixel {x},{y} outside the panel"
+                    );
                     ink += (f.get(x, y) == palette::RED) as u32;
                 }
             }
             assert!(ink > 100, "title + border drawn");
             for l in lines(&n) {
-                assert!(8 + crate::draw::text_width(l.as_str()) <= PANEL.x1 - PANEL.x0 - 4, "{}", l.as_str());
+                assert!(
+                    8 + crate::draw::text_width(l.as_str()) <= PANEL.x1 - PANEL.x0 - 4,
+                    "{}",
+                    l.as_str()
+                );
             }
         }
-        assert!(PANEL.y1 < crate::menu::BAR_TOP && PANEL.y0 > crate::draw::KEY_AREA.y0, "clear of the bars");
+        assert!(
+            PANEL.y1 < crate::menu::BAR_TOP && PANEL.y0 > crate::draw::KEY_AREA.y0,
+            "clear of the bars"
+        );
     }
 }

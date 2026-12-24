@@ -18,7 +18,7 @@ use fpgamap::readout::{Claim, Holder, ReadOut};
 
 use fpgamap::Bus;
 use fpgamap::glass::readback::READY_TIMEOUT_US;
-use fpgamap::glass::shot::{Poll, Shot, FILE_BYTES, FILE_CLUSTERS};
+use fpgamap::glass::shot::{FILE_BYTES, FILE_CLUSTERS, Poll, Shot};
 
 /// Which step of a cluster failed.
 enum ClusterError {
@@ -80,7 +80,11 @@ impl ShotIo {
     /// older one of that name from the first cluster written over it.
     pub(crate) fn unfinished(&self) -> Option<(fat::Partial, &'static str)> {
         let o = match &self.phase {
-            Phase::Open(o) if (!o.created as u32..FILE_CLUSTERS).contains(&self.shot.clusters_written()) => o,
+            Phase::Open(o)
+                if (!o.created as u32..FILE_CLUSTERS).contains(&self.shot.clusters_written()) =>
+            {
+                o
+            }
             Phase::Remove(o) => o,
             _ => return None,
         };
@@ -133,7 +137,8 @@ impl ShotIo {
             // one lend try a pass; granted = the file removed (a file the host put under the name is kept), UNIT ATTENTION
             if drive.present() {
                 let lent = drive.lend(|d, sector: &mut Sector| {
-                    let _ = fat::Partial { volume: o.volume, entry: o.entry, old: 0 }.remove(d, sector, o.name); // an error: FAT consistent (lost clusters at worst, fsck)
+                    let _ = fat::Partial { volume: o.volume, entry: o.entry, old: 0 }
+                        .remove(d, sector, o.name); // an error: FAT consistent (lost clusters at worst, fsck)
                 });
                 if lent.is_err() {
                     return None;
@@ -164,7 +169,13 @@ impl ShotIo {
                         drive.medium_changed();
                     }
                     self.shot.start(ms);
-                    self.phase = Phase::Open(Open { volume, entry, name: NAMES[n], started_ms: ms, created });
+                    self.phase = Phase::Open(Open {
+                        volume,
+                        entry,
+                        name: NAMES[n],
+                        started_ms: ms,
+                        created,
+                    });
                     return None;
                 }
             }
@@ -175,8 +186,11 @@ impl ShotIo {
             Poll::Cluster(c) => {
                 let shot = &mut self.shot;
                 let r = drive.lend(|d, sector: &mut Sector| {
-                    shot.fill(fpga, c, sector, &wait_us, READY_TIMEOUT_US).map_err(|_| ClusterError::Capture)?;
-                    o.volume.write_cluster(d, o.name, &o.entry, c, sector).map_err(|_| ClusterError::Write)
+                    shot.fill(fpga, c, sector, &wait_us, READY_TIMEOUT_US)
+                        .map_err(|_| ClusterError::Capture)?;
+                    o.volume
+                        .write_cluster(d, o.name, &o.entry, c, sector)
+                        .map_err(|_| ClusterError::Write)
                 });
                 match self.deadline.settle(r, ms) {
                     Err(false) => return None, // MSC transfer in progress: next pass
@@ -201,16 +215,24 @@ impl ShotIo {
         // the host drops a view it read before or during the shot (also after an in-place rewrite).
         drive.medium_changed();
         let r = outcome(note, o.name, o.started_ms, ms);
-        self.phase = if o.created && note != FileResult::Saved { Phase::Remove(*o) } else { Phase::Idle };
+        self.phase =
+            if o.created && note != FileResult::Saved { Phase::Remove(*o) } else { Phase::Idle };
         Some(r)
     }
 }
 
 /// Find or create the file (None from lend = busy).
-fn open<D: fat::Disk>(d: &mut D, sector: &mut Sector, name: &str) -> Result<(Volume, Entry, bool), FileResult> {
+fn open<D: fat::Disk>(
+    d: &mut D,
+    sector: &mut Sector,
+    name: &str,
+) -> Result<(Volume, Entry, bool), FileResult> {
     let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
     // Exists: another file under this name, never overwritten
-    volume.open_len(d, sector, name, FILE_BYTES).map(|found| (volume, found.0, found.1)).map_err(crate::open_error)
+    volume
+        .open_len(d, sector, name, FILE_BYTES)
+        .map(|found| (volume, found.0, found.1))
+        .map_err(crate::open_error)
 }
 
 fn outcome(note: FileResult, name: &'static str, started_ms: u32, ms: u32) -> Outcome {

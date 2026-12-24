@@ -1,8 +1,8 @@
 //! Host tests of the app data log (logger::Logger): row text, empty field, "Log full", the stop before a power-off.
 extern crate std;
 use super::{file, ram};
-use crate::logger::{dmm_row, header, scope_row, Logger, Source, FLUSH_MS};
 use crate::FileResult;
+use crate::logger::{FLUSH_MS, Logger, Source, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit, Variant};
 use fpgamap::measure::Value;
 use std::{string::String, vec::Vec};
@@ -17,13 +17,30 @@ fn text(bytes: Vec<u8>) -> String {
 }
 
 fn reading(count: u16, exp: u8, unit: Unit, func: Func, range: u8, auto: bool) -> Reading {
-    Reading { code: 0, range, func: Some(func), input: Some(Input::V), unit, count, exp, negative: false, auto, rel: false }
+    Reading {
+        code: 0,
+        range,
+        func: Some(func),
+        input: Some(Input::V),
+        unit,
+        count,
+        exp,
+        negative: false,
+        auto,
+        rel: false,
+    }
 }
 
 #[test]
 fn header_names_the_interval_and_the_shown_types_with_units() {
-    assert_eq!(header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 }, 1).as_str(), std::format!("Elapsed s (interval 10 s),Freq (Hz),{PKPK} (V)\r\n"));
-    assert_eq!(header(Source::Scope { mask: 1 << 1 | 1 << 8, ch: 0, probe: 1 }, 0).as_str(), "Elapsed s (interval 1 s),Period (s),Rise (s)\r\n");
+    assert_eq!(
+        header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 }, 1).as_str(),
+        std::format!("Elapsed s (interval 10 s),Freq (Hz),{PKPK} (V)\r\n")
+    );
+    assert_eq!(
+        header(Source::Scope { mask: 1 << 1 | 1 << 8, ch: 0, probe: 1 }, 0).as_str(),
+        "Elapsed s (interval 1 s),Period (s),Rise (s)\r\n"
+    );
     assert_eq!(header(Source::Dmm, 2).as_str(), "Elapsed s (interval 60 s),Reading,Unit,Range\r\n");
 }
 
@@ -32,9 +49,15 @@ fn scope_row_is_elapsed_seconds_then_numbers_in_the_header_units() {
     let mut v = [None; fpgamap::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(1_000_000));
     v[5] = Some(Value::Uv(2_000_000));
-    assert_eq!(scope_row(12_345, TYPES_FREQ_VPP, Some(&v), 1, 1).as_str(), "12.345,1000.000,2.000000\r\n");
+    assert_eq!(
+        scope_row(12_345, TYPES_FREQ_VPP, Some(&v), 1, 1).as_str(),
+        "12.345,1000.000,2.000000\r\n"
+    );
     // the probe factor as the readout: levels at the probe tip
-    assert_eq!(scope_row(0, TYPES_FREQ_VPP, Some(&v), 10, 10).as_str(), "0.000,1000.000,20.000000\r\n");
+    assert_eq!(
+        scope_row(0, TYPES_FREQ_VPP, Some(&v), 10, 10).as_str(),
+        "0.000,1000.000,20.000000\r\n"
+    );
 }
 
 /// Every type once, small values kept: 2.5 us and 1 uV are numbers in s and V.
@@ -48,18 +71,27 @@ fn scope_row_values_of_every_unit() {
     v[14] = Some(Value::SignedPs(-3_000));
     v[15] = Some(Value::Permille(255));
     let mask = 1 << 1 | 1 << 5 | 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15;
-    assert_eq!(scope_row(0, mask, Some(&v), 1, 1).as_str(), "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5\r\n");
+    assert_eq!(
+        scope_row(0, mask, Some(&v), 1, 1).as_str(),
+        "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5\r\n"
+    );
 }
 
 /// A current probe: header and values in A; a probe changed between V and A during the log leaves the levels empty.
 #[test]
 fn scope_row_of_a_current_probe_is_in_amperes() {
     let amps = 100 | fpgamap::user::AMP;
-    assert_eq!(header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: amps }, 0).as_str(), std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (A)\r\n"));
+    assert_eq!(
+        header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: amps }, 0).as_str(),
+        std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (A)\r\n")
+    );
     let mut v = [None; fpgamap::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(1_000));
     v[5] = Some(Value::Uv(2_500));
-    assert_eq!(scope_row(0, TYPES_FREQ_VPP, Some(&v), amps, amps).as_str(), "0.000,1.000,0.250000\r\n");
+    assert_eq!(
+        scope_row(0, TYPES_FREQ_VPP, Some(&v), amps, amps).as_str(),
+        "0.000,1.000,0.250000\r\n"
+    );
     assert_eq!(scope_row(0, TYPES_FREQ_VPP, Some(&v), amps, 10).as_str(), "0.000,1.000,\r\n");
 }
 
@@ -87,13 +119,25 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
     let v = Variant::default();
     let ok = reading(1234, 3, Unit::V, Func::Dcv, 1, true);
     let row = dmm_row(5_000, Some(&ok), v);
-    assert_eq!(row.as_str(), std::format!("5.000,{},{},{}\r\n", ui::dmm_screen::value_text(&ok, v).as_str(), ui::dmm_screen::unit_text(&ok).as_str(), ui::dmm_screen::range_text(&ok, v).as_str()));
+    assert_eq!(
+        row.as_str(),
+        std::format!(
+            "5.000,{},{},{}\r\n",
+            ui::dmm_screen::value_text(&ok, v).as_str(),
+            ui::dmm_screen::unit_text(&ok).as_str(),
+            ui::dmm_screen::range_text(&ok, v).as_str()
+        )
+    );
     assert!(row.as_str().starts_with("5.000,1.234,V,Auto "), "{}", row.as_str());
     let ol = reading(9999, 1, Unit::V, Func::Dcv, 1, false); // 999.9 V is no overload; 1000.1 V is
     assert!(!dmm_row(0, Some(&ol), v).as_str().contains("OL"));
     let over = reading(10_001, 1, Unit::V, Func::Dcv, 1, false);
     assert!(over.overload(v));
-    assert!(dmm_row(0, Some(&over), v).as_str().starts_with("0.000,OL,V,Manual "), "{}", dmm_row(0, Some(&over), v).as_str());
+    assert!(
+        dmm_row(0, Some(&over), v).as_str().starts_with("0.000,OL,V,Manual "),
+        "{}",
+        dmm_row(0, Some(&over), v).as_str()
+    );
     assert_eq!(dmm_row(1_500, None, v).as_str(), "1.500,,,\r\n");
 }
 
@@ -120,7 +164,12 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let end = l.finish(&mut d, ms);
     let t = text(file(&mut d, "LOG1.CSV").unwrap());
     assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
-    assert_eq!(t, std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (V)\r\n0.000,50.000,\r\n1.000,50.000,\r\n2.000,50.000,\r\n3.000,50.000,\r\n"));
+    assert_eq!(
+        t,
+        std::format!(
+            "Elapsed s (interval 1 s),Freq (Hz),{PKPK} (V)\r\n0.000,50.000,\r\n1.000,50.000,\r\n2.000,50.000,\r\n3.000,50.000,\r\n"
+        )
+    );
     assert!(!l.active());
 }
 

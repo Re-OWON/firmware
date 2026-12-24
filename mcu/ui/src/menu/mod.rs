@@ -6,16 +6,16 @@
 //! options (levels, positions) are not here.
 //! Modules: `route` (key routing), `defs` (menu tree, item rules), `state` (the `Menu` navigation
 //! state and key handling), `draw` (bar view, panels); every public item is re-exported here.
-use crate::draw::{rect, text, Area};
+use crate::draw::{Area, rect, text};
 use crate::softkeys::box_cols;
-use crate::{palette, Code, Frame};
-use fpgamap::acq::{trig_time_ns, TrigKind, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES};
+use crate::{Code, Frame, palette};
+use fpgamap::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, trig_time_ns};
 use fpgamap::decode_menu::DecodeItem;
 
 /// The saved option values and their rules are model items (scope_core::user, R3); their old paths stay.
 pub use fpgamap::user::{
-    appended_values, choices, coerce_length, length_64k_allowed, saved_form, Setting, UserSettings, LENGTH_32K, LENGTH_64K,
-    SETTINGS,
+    LENGTH_32K, LENGTH_64K, SETTINGS, Setting, UserSettings, appended_values, choices,
+    coerce_length, length_64k_allowed, saved_form,
 };
 
 /// Front-panel keys (defined in the model layer, scope_core::key; the old path ui::menu::Key stays).

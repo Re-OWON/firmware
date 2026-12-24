@@ -1,9 +1,9 @@
 //! Console domain handler: paged shadow / FFT dumps (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::pages` (plain values in, text pinned by the host tests there).
-use crate::{shadow};
-use console::{Action, PageCmd};
 use crate::pass::state::AcqState;
+use crate::shadow;
 use console::reply::pages as reply;
+use console::{Action, PageCmd};
 
 /// Console lines of the paged shadow dumps of the shown run: spans (SHADOWS?), seen (SHADOWC?), raw FFT input (SHADOWR?),
 /// FFT result (SHADOWF?).
@@ -20,16 +20,31 @@ pub(super) fn console_pages(cmd: PageCmd, acq: &AcqState) -> Action {
     match cmd {
         PageCmd::ShadowSpans(page) => {
             // B3: only the finished run of the shown record
-            match acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).map(|c| c.1) {
+            match acq
+                .shadow
+                .current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())
+                .map(|c| c.1)
+            {
                 None => reply::none("SHADOWS"),
-                Some(gen) => reply::spans("SHADOWS", gen, page, &page_cols(&[&acq.shadow.spans()[0], &acq.shadow.spans()[1]], page)),
+                Some(gen) => reply::spans(
+                    "SHADOWS",
+                    gen,
+                    page,
+                    &page_cols(&[&acq.shadow.spans()[0], &acq.shadow.spans()[1]], page),
+                ),
             }
         }
         PageCmd::ShadowSeen(page) => {
             // only the last SHADOW? compare of the shown record (cleared by a shadow start)
-            match acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).and_then(|c| acq.shadow.seen(c.1).map(|sp| (c.1, sp))) {
+            match acq
+                .shadow
+                .current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())
+                .and_then(|c| acq.shadow.seen(c.1).map(|sp| (c.1, sp)))
+            {
                 None => reply::none("SHADOWC"),
-                Some((gen, sp)) => reply::spans("SHADOWC", gen, page, &page_cols(&[&sp[0], &sp[1]], page)),
+                Some((gen, sp)) => {
+                    reply::spans("SHADOWC", gen, page, &page_cols(&[&sp[0], &sp[1]], page))
+                }
             }
         }
         PageCmd::ShadowRaw(page) => raw_page(page, acq),
@@ -42,7 +57,8 @@ pub(super) fn console_pages(cmd: PageCmd, acq: &AcqState) -> Action {
 #[cfg_attr(target_os = "none", optimize(size))]
 fn raw_page(page: u8, acq: &AcqState) -> Action {
     // B3: only the finished RAW run of the shown record
-    let gen = acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).map(|c| c.1);
+    let gen =
+        acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).map(|c| c.1);
     match gen.zip(acq.shadow.raw_page(page as usize)) {
         None => reply::none("SHADOWR"),
         Some((g, codes)) => reply::raw(g, page, &codes),
@@ -69,12 +85,23 @@ fn fft_page(page: Option<u8>, acq: &AcqState) -> Action {
 fn fft_summary_reply(latest: Option<&shadow::LatestFft>) -> Action {
     let Some(l) = latest else { return reply::none("SHADOWF") };
     reply::fft_summary(&reply::FftSummary {
-        gen: l.gen, n: l.take.size.n() as usize, src: l.take.summary_src(), window: l.window, peak_bin: l.peak_bin,
-        peak_code: l.peak_code, kept: l.kept,
+        gen: l.gen,
+        n: l.take.size.n() as usize,
+        src: l.take.summary_src(),
+        window: l.window,
+        peak_bin: l.peak_bin,
+        peak_code: l.peak_code,
+        kept: l.kept,
         view: l.view.map(|(c, m)| reply::FftView {
-            start_bin: c.start_bin, zoom: c.zoom, mode: c.mode as u8, avg_k: c.avg_k, linear: c.linear, ref_code: c.ref_code,
+            start_bin: c.start_bin,
+            zoom: c.zoom,
+            mode: c.mode as u8,
+            avg_k: c.avg_k,
+            linear: c.linear,
+            ref_code: c.ref_code,
             gain: c.gain,
-            shown_start: fpgamap::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }.clamped_start(c.points()),
+            shown_start: fpgamap::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }
+                .clamped_start(c.points()),
             marker: m,
         }),
     })
@@ -87,6 +114,9 @@ fn fft_summary_reply(latest: Option<&shadow::LatestFft>) -> Action {
 fn fft_page_reply(fft: Option<&shadow::FftShadow>, page: u8) -> Action {
     match fft {
         None => reply::none("SHADOWF"),
-        Some(f) => reply::fft_columns(page, f.spectrum.cols.iter().skip(page as usize * 30).take(30).copied()),
+        Some(f) => reply::fft_columns(
+            page,
+            f.spectrum.cols.iter().skip(page as usize * 30).take(30).copied(),
+        ),
     }
 }

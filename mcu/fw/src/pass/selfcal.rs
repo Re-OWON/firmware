@@ -1,6 +1,6 @@
 //! Self-cal run state and passes.
 use crate::pass::notes::{note_key_clears, note_show};
-use crate::pass::state::{AcqState, app_view, UiState};
+use crate::pass::state::{AcqState, UiState, app_view};
 
 /// The run state lives in the app (app::selfcal); the fw keeps the hardware side (AppPorts), the
 /// stored correction (settings file) and the notes.
@@ -41,7 +41,12 @@ pub(crate) fn key_cancels_selfcal(
 /// A console / recall restart ends a running Self-cal: the stored correction back in RAM
 /// before the caller's restart, note Cancel. No run = no change.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub(crate) fn selfcal_cancel(bus: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, stored: &Option<fpgamap::selfcal::Correction>) {
+pub(crate) fn selfcal_cancel(
+    bus: &mut impl fpgamap::Bus,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    stored: &Option<fpgamap::selfcal::Correction>,
+) {
     let (app, mut ports) = app_view!(acq, &mut *bus);
     if app.selfcal_cancel(&mut ports, stored) {
         selfcal_note(ui, "Cancel");
@@ -70,7 +75,13 @@ pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Sa
     let (true, Some(build)) = (ui.image.is_match(), ui.image.build) else {
         return;
     };
-    if settings::selfcal_check(saved.selfcal.is_some(), saved.selfcal_on, settings::CalOn::now(ui.image.id, build)).note() {
+    if settings::selfcal_check(
+        saved.selfcal.is_some(),
+        saved.selfcal_on,
+        settings::CalOn::now(ui.image.id, build),
+    )
+    .note()
+    {
         note_show(&mut ui.note, |n| n.selfcal_needed(ms));
     }
 }
@@ -90,7 +101,10 @@ pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // boot and one menu action = cold
 pub(crate) fn table_state_set(acq: &mut AcqState, state: settings::table::State) {
-    acq.app.set_table_restore(matches!(state, settings::table::State::Differs | settings::table::State::Missing));
+    acq.app.set_table_restore(matches!(
+        state,
+        settings::table::State::Differs | settings::table::State::Missing
+    ));
 }
 
 /// Boot, once: the start notes in the order that decides which one stays on the one note line (the last call wins):
@@ -98,7 +112,12 @@ pub(crate) fn table_state_set(acq: &mut AcqState, state: settings::table::State)
 /// record note (no trace at all); so every red note replaces the TABLE.BIN note.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub(crate) fn boot_notes(ui: &mut UiState, acq: &mut AcqState, files: &crate::pass::state::FileState, ms: u32) {
+pub(crate) fn boot_notes(
+    ui: &mut UiState,
+    acq: &mut AcqState,
+    files: &crate::pass::state::FileState,
+    ms: u32,
+) {
     let saver = &files.saver;
     table_state_set(acq, files.calib.table);
     selfcal_boot_note(ui, &saver.saved, ms);

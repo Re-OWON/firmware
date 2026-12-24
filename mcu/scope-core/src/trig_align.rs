@@ -36,7 +36,7 @@
 //!   than SPARE samples outside the window is not aligned (its samples are not read): a
 //!   trigger-fraction register or an extra take would cover that case.
 
-use crate::acq::{Acq, Trig, TrigKind, Slope};
+use crate::acq::{Acq, Slope, Trig, TrigKind};
 use crate::window::Window;
 
 /// Samples the INTERP source take reads beyond the window's own source on each side; the alignment shift range.
@@ -108,7 +108,7 @@ pub fn crossing_out(x: &[i8], trig: i32, e: Edge, ratio: u16, vectors: bool) -> 
 /// None outside the take's full 8-tap windows. Never inlined: the fit calls it from three places (flash).
 #[inline(never)]
 fn drawn_point(x: &[i8], falling: bool, m: i32, ratio: u16, o: i32) -> Option<i32> {
-    use crate::interp::{phase, point, TAPS};
+    use crate::interp::{TAPS, phase, point};
     let r = ratio as i32;
     let s = m - 1 + o.div_euclid(r);
     if s < 3 || s + 4 >= x.len() as i32 {
@@ -164,7 +164,9 @@ fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) 
         if let (Some(p), Some(q)) = (shared, drawn(o + (step > 0) as i32)) {
             let v = p + q;
             let back = last.is_some_and(|p: i32| (v - p) * step < 0);
-            if (o == k || o == k - 1) || !((v - 2 * l).abs() > 2 * band || (o - k).abs() > r || back) {
+            if (o == k || o == k - 1)
+                || !((v - 2 * l).abs() > 2 * band || (o - k).abs() > r || back)
+            {
                 add(o, v);
                 (ends[side], last, shared) = (o, Some(v), Some(q));
                 o += step;
@@ -193,8 +195,11 @@ fn crossing_at(x: &[i8], trig: i32, m: i32, e: Edge, ratio: u16, vectors: bool) 
 pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
     let sg = |v: i8| if e.falling { v.saturating_neg() } else { v };
     let l = (if e.falling { -e.level } else { e.level }) as i32;
-    let (lo, hi) = ((trig - SPARE as i32 + 1).max(4), (trig + SPARE as i32).min(x.len() as i32 - 4));
-    let at = |m: i32| lo <= m && m <= hi && (sg(x[m as usize - 1]) as i32) < l && sg(x[m as usize]) as i32 >= l;
+    let (lo, hi) =
+        ((trig - SPARE as i32 + 1).max(4), (trig + SPARE as i32).min(x.len() as i32 - 4));
+    let at = |m: i32| {
+        lo <= m && m <= hi && (sg(x[m as usize - 1]) as i32) < l && sg(x[m as usize]) as i32 >= l
+    };
     // outward from `trig`, the earlier sample first at equal distance (the nearest, ties to the earlier: as a
     // min-by-distance over the ascending range); a plain loop, not an iterator chain (flash growth)
     for d in 0..=SPARE as i32 {
@@ -209,14 +214,23 @@ pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
 
 /// `skip_of` with the record's phase quality for ETS (hold_ets.rs): `ok` = a crossing found, the
 /// skip not clamped to the spare samples' range and the bracket's step >= hold::ETS_MIN_STEP codes.
-pub fn phase_of(x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vectors: bool) -> crate::hold::EtsPhase {
+pub fn phase_of(
+    x: &[i8],
+    win: &Window,
+    acq: &Acq,
+    ratio: u16,
+    edge: Edge,
+    vectors: bool,
+) -> crate::hold::EtsPhase {
     let trig = trig_index(win, acq);
     let m = bracket(x, trig, edge);
     let pos = m.map(|m| crossing_at(x, trig, m, edge, ratio, vectors));
     // `skip(pos, win, ratio)` with its unclamped value kept for `ok`
     let raw = nominal_skip(win, ratio) as i32 + pos.unwrap_or(0);
     let max = 2 * SPARE as i32 * ratio as i32;
-    let step_ok = m.is_some_and(|m| (x[m as usize] as i16 - x[m as usize - 1] as i16).abs() >= crate::hold::ETS_MIN_STEP);
+    let step_ok = m.is_some_and(|m| {
+        (x[m as usize] as i16 - x[m as usize - 1] as i16).abs() >= crate::hold::ETS_MIN_STEP
+    });
     let ok = pos.is_some() && (0..=max).contains(&raw) && step_ok;
     let skip = raw.clamp(0, max) as u16;
     crate::hold::EtsPhase { skip, place: skip, ok }
@@ -227,12 +241,23 @@ pub fn phase_of(x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vecto
 /// inlined into it (fw memory.x cold block, the sinc search is off the fast flash).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
-pub fn with_place(p: crate::hold::EtsPhase, x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vectors: bool, gain: i16) -> crate::hold::EtsPhase {
+pub fn with_place(
+    p: crate::hold::EtsPhase,
+    x: &[i8],
+    win: &Window,
+    acq: &Acq,
+    ratio: u16,
+    edge: Edge,
+    vectors: bool,
+    gain: i16,
+) -> crate::hold::EtsPhase {
     if !p.ok {
         return p;
     }
     let trig = trig_index(win, acq);
-    match bracket(x, trig, edge).and_then(|m| ets_place(x, trig, m, edge, win, ratio, vectors, gain)) {
+    match bracket(x, trig, edge)
+        .and_then(|m| ets_place(x, trig, m, edge, win, ratio, vectors, gain))
+    {
         Some(place) => crate::hold::EtsPhase { place, ..p },
         None => crate::hold::EtsPhase { ok: false, ..p },
     }
@@ -282,12 +307,23 @@ const ETS_TAPS: i32 = 8;
 /// sum_k (-1)^k y[m - 1 + k] w(t - k) / (t - k) (the common factor sin(pi t) / pi > 0 dropped): bisection, 12 steps.
 /// Always inlined into its one fw caller `with_place` (cold zone symbol).
 #[inline(always)]
-pub fn ets_place(x: &[i8], trig: i32, m: i32, e: Edge, win: &Window, ratio: u16, vectors: bool, gain: i16) -> Option<u16> {
+pub fn ets_place(
+    x: &[i8],
+    trig: i32,
+    m: i32,
+    e: Edge,
+    win: &Window,
+    ratio: u16,
+    vectors: bool,
+    gain: i16,
+) -> Option<u16> {
     let l = if e.falling { -e.level as f32 } else { e.level as f32 };
     // the 16 taps in code, once (`code64` / 64: the mean of the ADC codes the stored code stands for), NAN = no sample
     let mut taps = [f32::NAN; 2 * ETS_TAPS as usize];
     for (i, tap) in taps.iter_mut().enumerate() {
-        let Some(&v) = usize::try_from(m - ETS_TAPS + i as i32).ok().and_then(|j| x.get(j)) else { continue };
+        let Some(&v) = usize::try_from(m - ETS_TAPS + i as i32).ok().and_then(|j| x.get(j)) else {
+            continue;
+        };
         let c = code64(v, gain) as f32 / 64.0;
         *tap = if e.falling { -c } else { c };
     }
@@ -317,7 +353,8 @@ pub fn ets_place(x: &[i8], trig: i32, m: i32, e: Edge, win: &Window, ratio: u16,
 
 /// Leading interpolated outputs to drop: the nominal start (`nominal_skip`) + the crossing's offset in outputs (`crossing_out`), within [0, 2 x SPARE x ratio] (the outputs the spare samples give).
 pub fn skip(pos: Option<i32>, win: &Window, ratio: u16) -> u16 {
-    (nominal_skip(win, ratio) as i32 + pos.unwrap_or(0)).clamp(0, 2 * SPARE as i32 * ratio as i32) as u16
+    (nominal_skip(win, ratio) as i32 + pos.unwrap_or(0)).clamp(0, 2 * SPARE as i32 * ratio as i32)
+        as u16
 }
 
 /// The nominal skip (no crossing found): the window starts SPARE x ratio outputs into the source (the first window
@@ -366,14 +403,21 @@ mod tests {
                 let (s, k) = (sum[(code + 128) as usize], cnt[(code + 128) as usize]);
                 let plain = (code as i16) << 6;
                 // mean of n x gain / 1024 in 1/64 code, rounded half up: floor(s / (16 k) + 1/2)
-                let want = if gain == 1024 || gain == 0 || k == 0 || code == -128 || code == 127 { plain } else { (2 * s + 16 * k).div_euclid(32 * k) as i16 };
+                let want = if gain == 1024 || gain == 0 || k == 0 || code == -128 || code == 127 {
+                    plain
+                } else {
+                    (2 * s + 16 * k).div_euclid(32 * k) as i16
+                };
                 let got = code64(code as i8, gain);
                 assert_eq!(got, want, "gain {gain} code {code}");
                 mapped += (k > 0) as u32;
                 shifted += (got != plain) as u32;
             }
         }
-        assert!(mapped > 500_000 && shifted > 200_000, "the table is not trivial: {mapped} mapped, {shifted} moved");
+        assert!(
+            mapped > 500_000 && shifted > 200_000,
+            "the table is not trivial: {mapped} mapped, {shifted} moved"
+        );
     }
 
     #[test]
@@ -393,7 +437,11 @@ mod tests {
 
     /// 20 MHz sine at 250 MSa/s (12.5 samples per period), amplitude 60 codes, rounded to codes; phase `ph` samples.
     fn sine(n: usize, ph: f64) -> Vec<i8> {
-        (0..n).map(|k| (60.0 * (2.0 * core::f64::consts::PI * (k as f64 - ph) / 12.5).sin()).round() as i8).collect()
+        (0..n)
+            .map(|k| {
+                (60.0 * (2.0 * core::f64::consts::PI * (k as f64 - ph) / 12.5).sin()).round() as i8
+            })
+            .collect()
     }
 
     /// True rising crossing of `level` of `sine(_, ph)` nearest `near` (samples).
@@ -421,16 +469,33 @@ mod tests {
                     for late in [false, true] {
                         let x = sine(80, ph);
                         let t = trig_sample(&x, level, 30, late);
-                        let p = crossing_out(&x, t as i32, Edge { level, falling: false }, ratio, false).expect("crossing");
+                        let p = crossing_out(
+                            &x,
+                            t as i32,
+                            Edge { level, falling: false },
+                            ratio,
+                            false,
+                        )
+                        .expect("crossing");
                         let got = t as f64 + p as f64 / ratio as f64;
                         let err = (got - true_crossing(ph, level as f64, t as f64)).abs();
                         worst = worst.max(err - 1.0 / ratio as f64);
                         // falling: the mirrored record
-                        let xf: Vec<i8> = x.iter().map(|&v| (-(v as i16)).clamp(-128, 127) as i8).collect();
-                        let pf = crossing_out(&xf, t as i32, Edge { level: -level, falling: true }, ratio, false).expect("falling crossing");
+                        let xf: Vec<i8> =
+                            x.iter().map(|&v| (-(v as i16)).clamp(-128, 127) as i8).collect();
+                        let pf = crossing_out(
+                            &xf,
+                            t as i32,
+                            Edge { level: -level, falling: true },
+                            ratio,
+                            false,
+                        )
+                        .expect("falling crossing");
                         assert_eq!(pf, p, "ph {ph} level {level}");
                         // vectors: column o draws outputs o - 1 and o = the join column o - 1, one column right
-                        let pv = crossing_out(&x, t as i32, Edge { level, falling: false }, ratio, true).expect("vectors crossing");
+                        let pv =
+                            crossing_out(&x, t as i32, Edge { level, falling: false }, ratio, true)
+                                .expect("vectors crossing");
                         assert_eq!(pv, p + 1, "vectors ph {ph} level {level}");
                     }
                 }
@@ -446,9 +511,17 @@ mod tests {
         assert_eq!(crossing_out(&flat, 20, Edge { level: 0, falling: false }, 20, true), None);
         let win = Window { mode: crate::window::Mode::Interp(20), win_start: 0, win_len: 300 };
         assert_eq!(skip(None, &win, 20), nominal_skip(&win, 20));
-        assert_eq!(nominal_skip(&win, 20), SPARE * 20 + 10, "300 outputs = 15 samples, half_span 8: lead 160 - 150 = 10");
+        assert_eq!(
+            nominal_skip(&win, 20),
+            SPARE * 20 + 10,
+            "300 outputs = 15 samples, half_span 8: lead 160 - 150 = 10"
+        );
         let x = sine(80, 0.0);
-        assert_eq!(crossing_out(&x, 500, Edge { level: 0, falling: false }, 3, true), None, "trigger outside the take");
+        assert_eq!(
+            crossing_out(&x, 500, Edge { level: 0, falling: false }, 3, true),
+            None,
+            "trigger outside the take"
+        );
         let win3 = Window { mode: crate::window::Mode::Interp(3), ..win };
         assert_eq!(skip(Some(-100), &win3, 3), 0);
         assert_eq!(skip(Some(100), &win3, 3), 2 * SPARE * 3);
@@ -461,7 +534,15 @@ mod tests {
     #[test]
     fn d10a_with_place_puts_the_sine_crossing_within_a_column() {
         use crate::acq::{Acq, AcqMode, Depth};
-        let acq = Acq { tb: 0, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let acq = Acq {
+            tb: 0,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         let win = Window::of(&acq);
         let (src, ratio) = win.interp_source().expect("tb 0 is INTERP");
         assert_eq!(ratio, 40);
@@ -473,7 +554,13 @@ mod tests {
             for i in 0..100 {
                 let frac = (i as f64 + 0.5) / 100.0;
                 let sg = if falling { -1.0 } else { 1.0 };
-                let x: Vec<i8> = (0..n).map(|k| (sg * 60.0 * (2.0 * core::f64::consts::PI * 0.4 * (k as f64 - (ti - frac))).sin()).round() as i8).collect();
+                let x: Vec<i8> = (0..n)
+                    .map(|k| {
+                        (sg * 60.0
+                            * (2.0 * core::f64::consts::PI * 0.4 * (k as f64 - (ti - frac))).sin())
+                        .round() as i8
+                    })
+                    .collect();
                 let p = phase_of(&x, &win, &acq, ratio, e, true);
                 assert!(p.ok, "frac {frac}");
                 let q = with_place(p, &x, &win, &acq, ratio, e, true, 1024);
@@ -487,7 +574,19 @@ mod tests {
         assert!(worst <= 0.75, "{worst}");
         assert!(worst_drawn > 1.0, "{worst_drawn}");
         let bad = crate::hold::EtsPhase { skip: 5, place: 5, ok: false };
-        assert_eq!(with_place(bad, &[0; 8], &win, &acq, ratio, Edge { level: 0, falling: false }, true, 1024), bad);
+        assert_eq!(
+            with_place(
+                bad,
+                &[0; 8],
+                &win,
+                &acq,
+                ratio,
+                Edge { level: 0, falling: false },
+                true,
+                1024
+            ),
+            bad
+        );
     }
 
     /// ETS case 2 (residue histogram; a failing unit run): the
@@ -500,7 +599,15 @@ mod tests {
     #[test]
     fn d11_residue_shares_of_an_asynchronous_sine_at_the_unit_amplitude() {
         use crate::acq::{Acq, AcqMode, Depth};
-        let acq = Acq { tb: 0, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let acq = Acq {
+            tb: 0,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         let win = Window::of(&acq);
         let (src, ratio) = win.interp_source().expect("tb 0 is INTERP");
         assert_eq!(ratio, 40);
@@ -516,19 +623,37 @@ mod tests {
             (-2.0 * a.ln()).sqrt() * (2.0 * core::f64::consts::PI * b).cos()
         };
         let e = Edge { level: 0, falling: false };
-        for (amp, sig, lo, hi) in [(25.0f64, 0.0f64, 0.5, 1.5), (25.0, 0.45, 0.5, 1.5), (100.0, 0.45, 0.85, 1.15)] {
+        for (amp, sig, lo, hi) in
+            [(25.0f64, 0.0f64, 0.5, 1.5), (25.0, 0.45, 0.5, 1.5), (100.0, 0.45, 0.85, 1.15)]
+        {
             let (np, mut h) = (20000usize, [0u32; 20]);
             for i in 0..np {
                 let frac = (i as f64 + 0.5) / np as f64;
                 let x: Vec<i8> = (0..n)
-                    .map(|k| (sig * gauss() + amp * (2.0 * core::f64::consts::PI * cyc * (k as f64 - (ti - frac))).sin()).round() as i8)
+                    .map(|k| {
+                        (sig * gauss()
+                            + amp
+                                * (2.0 * core::f64::consts::PI * cyc * (k as f64 - (ti - frac)))
+                                    .sin())
+                        .round() as i8
+                    })
                     .collect();
-                let q = with_place(phase_of(&x, &win, &acq, ratio, e, true), &x, &win, &acq, ratio, e, true, 1024);
+                let q = with_place(
+                    phase_of(&x, &win, &acq, ratio, e, true),
+                    &x,
+                    &win,
+                    &acq,
+                    ratio,
+                    e,
+                    true,
+                    1024,
+                );
                 assert!(q.ok, "amp {amp} frac {frac}");
                 h[(q.place % ratio) as usize * 20 / ratio as usize] += 1;
             }
             let mean = np as f64 / 20.0;
-            let (mn, mx) = (*h.iter().min().unwrap() as f64 / mean, *h.iter().max().unwrap() as f64 / mean);
+            let (mn, mx) =
+                (*h.iter().min().unwrap() as f64 / mean, *h.iter().max().unwrap() as f64 / mean);
             std::println!("amp {amp} noise {sig}: min/mean {mn:.2} max/mean {mx:.2} hist {h:?}");
             assert!(mn >= lo && mx <= hi, "amp {amp} noise {sig}: {mn:.2} .. {mx:.2}");
         }
@@ -539,14 +664,24 @@ mod tests {
     #[test]
     fn d3_phase_of_needs_crossing_unclamped_skip_and_step() {
         use crate::acq::{Acq, AcqMode, Depth};
-        let acq = Acq { tb: 0, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let acq = Acq {
+            tb: 0,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         let win = Window::of(&acq);
         let (src, ratio) = win.interp_source().expect("tb 0 is INTERP");
         let ti = trig_index(&win, &acq);
         let n = src.win_len as usize;
         let e = Edge { level: 0, falling: false };
         // ramp of `slope` codes per sample crossing 0 at ti - frac
-        let rec = |slope: f64, at: f64| -> Vec<i8> { (0..n).map(|k| (slope * (k as f64 - at)).round().clamp(-100.0, 100.0) as i8).collect() };
+        let rec = |slope: f64, at: f64| -> Vec<i8> {
+            (0..n).map(|k| (slope * (k as f64 - at)).round().clamp(-100.0, 100.0) as i8).collect()
+        };
         let good = rec(30.0, ti as f64 - 0.4);
         let p = phase_of(&good, &win, &acq, ratio, e, true);
         assert!(p.ok, "steep crossing near the trigger");
@@ -561,7 +696,10 @@ mod tests {
         // a crossing at the far end of the spare range: the skip clamps
         let late = rec(30.0, ti as f64 + SPARE as f64 - 0.05);
         let pos = crossing_out(&late, ti, e, ratio, true).expect("crossing within +-SPARE");
-        assert!(nominal_skip(&win, ratio) as i32 + pos > 2 * SPARE as i32 * ratio as i32, "clamped case: pos {pos}");
+        assert!(
+            nominal_skip(&win, ratio) as i32 + pos > 2 * SPARE as i32 * ratio as i32,
+            "clamped case: pos {pos}"
+        );
         assert!(!phase_of(&late, &win, &acq, ratio, e, true).ok, "clamped skip");
     }
 
@@ -601,7 +739,14 @@ mod tests {
     #[test]
     fn edge_of_the_trigger_setting() {
         use crate::acq::{Sweep, TrigQual};
-        let t = Trig { source: 0, slope: Slope::Falling, sweep: Sweep::Normal, relative: false, level: 10, qual: TrigQual::EDGE };
+        let t = Trig {
+            source: 0,
+            slope: Slope::Falling,
+            sweep: Sweep::Normal,
+            relative: false,
+            level: 10,
+            qual: TrigQual::EDGE,
+        };
         assert_eq!(Edge::of(&t, None), Some(Edge { level: 10, falling: true }));
         let rel = Trig { relative: true, slope: Slope::Rising, ..t };
         assert_eq!(Edge::of(&rel, Some(-5)), Some(Edge { level: 5, falling: false }));
@@ -610,4 +755,3 @@ mod tests {
         assert_eq!(Edge::of(&pulse, None), None);
     }
 }
-

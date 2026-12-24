@@ -6,15 +6,18 @@
 
 mod model;
 
-use model::fw::{allocator, Bus, Fw};
+use model::fw::{Bus, Fw, allocator};
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
+use usb_device::UsbError;
 use usb_device::class::UsbClass;
 use usb_device::endpoint::{EndpointIn, EndpointOut};
-use usb_device::UsbError;
-use usbd::registers::{endpoint_register, epr_unchanged, EP_TOGGLE_TX};
+use usbd::registers::{EP_TOGGLE_TX, endpoint_register, epr_unchanged};
 use usbd::{Hardware, ToggleReset};
 
-const VARIANT: Variant = Variant { setup: SetupWhileRxPending::AcceptUnflagged, blocked_when: SetupBlockedWhen::RxPending };
+const VARIANT: Variant = Variant {
+    setup: SetupWhileRxPending::AcceptUnflagged,
+    blocked_when: SetupBlockedWhen::RxPending,
+};
 
 /// A class with one Bulk-OUT and one Bulk-IN endpoint, nothing else.
 struct Bulk {
@@ -50,7 +53,11 @@ fn one_packet_each_way(fw: &mut Fw, class: &mut Bulk, classes_tail: &mut dyn Usb
     assert_eq!(class.out.read(&mut buf), Ok(8));
     assert_eq!(class.inp.write(&[2; 8]), Ok(8));
     assert_eq!(fw.host_in(OUT_EP), Handshake::Data(vec![2; 8]));
-    assert_eq!(fw.model().device_toggles(OUT_EP), (true, true), "DATA1 expected next, both directions");
+    assert_eq!(
+        fw.model().device_toggles(OUT_EP),
+        (true, true),
+        "DATA1 expected next, both directions"
+    );
 }
 
 #[test]
@@ -63,10 +70,17 @@ fn clear_halt_resets_both_directions() {
     assert_eq!(fw.host_out(OUT_EP, &[3; 8]), Handshake::Stall);
     assert_eq!(fw.host_in(OUT_EP), Handshake::Stall);
     for (index, direction_in) in [(0x01u8, false), (0x81, true)] {
-        assert!(fw.control_no_data(&mut [&mut toggles, &mut class], clear_halt(index)), "request {index:#x}");
+        assert!(
+            fw.control_no_data(&mut [&mut toggles, &mut class], clear_halt(index)),
+            "request {index:#x}"
+        );
         fw.model().host_clear_halt(OUT_EP, direction_in);
     }
-    assert_eq!(fw.model().device_toggles(OUT_EP), (false, false), "DATA0 after the halt is cleared");
+    assert_eq!(
+        fw.model().device_toggles(OUT_EP),
+        (false, false),
+        "DATA0 after the halt is cleared"
+    );
     assert_eq!(fw.host_out(OUT_EP, &[4; 8]), Handshake::Ack, "first packet after the halt is kept");
     let mut buf = [0u8; 64];
     assert_eq!(class.out.read(&mut buf), Ok(8));
@@ -84,9 +98,17 @@ fn without_the_class_the_first_packet_after_the_halt_is_lost() {
         assert!(fw.control_no_data(&mut [&mut class], clear_halt(index)), "request {index:#x}");
         fw.model().host_clear_halt(OUT_EP, direction_in);
     }
-    assert_eq!(fw.host_out(OUT_EP, &[4; 8]), Handshake::Discarded, "the device still expects DATA1");
+    assert_eq!(
+        fw.host_out(OUT_EP, &[4; 8]),
+        Handshake::Discarded,
+        "the device still expects DATA1"
+    );
     assert_eq!(class.inp.write(&[5; 8]), Ok(8));
-    assert_eq!(fw.host_in(OUT_EP), Handshake::Discarded, "the device sends DATA1, the host expects DATA0");
+    assert_eq!(
+        fw.host_in(OUT_EP),
+        Handshake::Discarded,
+        "the device sends DATA1, the host expects DATA0"
+    );
 }
 
 #[test]

@@ -7,7 +7,7 @@
 
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RECORD, RECORD_PAGE, STATUS_PAGE};
 use crate::package::{self, Package, Refused};
-use crate::{crc, vendor_package, u32_at, Chip, FlashFault, ReadOnly, Source};
+use crate::{Chip, FlashFault, ReadOnly, Source, crc, u32_at, vendor_package};
 use fat::Cursor;
 use settings::crash_count::RESCUE_AT;
 use settings::upgrade_record as status;
@@ -36,7 +36,12 @@ pub fn valid_app(chip: &mut impl Chip) -> Option<(u32, u32)> {
 /// One boot. `restarts` = restarts by the watchdog in a row, this start included. Some = jump to the
 /// app, with the count to keep; None = no app to start: it is not valid or crashes at every start.
 /// `disk` is opened only when there is something to do.
-pub fn boot<S: Source>(chip: &mut impl Chip, restarts: u32, disk: impl FnOnce() -> Option<S>, buf: &mut [u8]) -> Option<u32> {
+pub fn boot<S: Source>(
+    chip: &mut impl Chip,
+    restarts: u32,
+    disk: impl FnOnce() -> Option<S>,
+    buf: &mut [u8],
+) -> Option<u32> {
     let app = valid_app(chip);
     let same_app = (app.is_some() && restarts < RESCUE_AT).then_some(restarts);
     if app.is_some() && status::state(|index| status_word(chip, index)) != status::Flag::Armed {
@@ -52,7 +57,11 @@ pub fn boot<S: Source>(chip: &mut impl Chip, restarts: u32, disk: impl FnOnce() 
 }
 
 /// Check the package and bring the app to it. The flag is cleared only at the end, with the app read back.
-pub fn update(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [u8]) -> Result<(), Failure> {
+pub fn update(
+    chip: &mut impl Chip,
+    disk: &mut ReadOnly<impl Source>,
+    buf: &mut [u8],
+) -> Result<(), Failure> {
     let package = package::check(chip, disk, buf).map_err(Failure::Refused)?;
     // Equal already: the last update was cut between the record and the flag.
     if valid_app(chip) != Some((package.len, package.crc)) {
@@ -71,7 +80,12 @@ pub fn update(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut 
 /// A host also writes when it only mounts the drive, so a package that was there before or is
 /// installed already is left alone; without a valid app any good package is taken. `seen` is the
 /// good package of the last look; the first look is before the host gets the drive.
-pub fn host_brought_package(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, seen: &mut Option<Package>, buf: &mut [u8]) -> bool {
+pub fn host_brought_package(
+    chip: &mut impl Chip,
+    disk: &mut ReadOnly<impl Source>,
+    seen: &mut Option<Package>,
+    buf: &mut [u8],
+) -> bool {
     let before = core::mem::replace(seen, package::check(chip, disk, buf).ok());
     let Some(package) = *seen else { return false };
     match valid_app(chip) {
@@ -87,7 +101,8 @@ pub fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
         if status::holds(true, |index| status_word(chip, index)) {
             break;
         }
-        let step = status::plan(buf, rewrite, true, |index| status_word(chip, index)).map_err(|_| FlashFault)?;
+        let step = status::plan(buf, rewrite, true, |index| status_word(chip, index))
+            .map_err(|_| FlashFault)?;
         rewrite = step == status::Plan::Rewrite;
         if rewrite {
             // judged by what the page holds then; `buf` keeps the content for the next round
@@ -100,7 +115,12 @@ pub fn arm(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
     if status::holds(true, |index| status_word(chip, index)) { Ok(()) } else { Err(FlashFault) }
 }
 
-fn write(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, package: &Package, buf: &mut [u8]) -> Result<(), FlashFault> {
+fn write(
+    chip: &mut impl Chip,
+    disk: &mut ReadOnly<impl Source>,
+    package: &Package,
+    buf: &mut [u8],
+) -> Result<(), FlashFault> {
     let buf = &mut buf[..PAGE as usize];
     chip.erase(RECORD_PAGE)?;
     let (mut at, mut cursor) = (0, Cursor::default());
@@ -147,7 +167,9 @@ fn status_word(chip: &impl Chip, index: usize) -> u32 {
 /// (settings upgrade_record), so the second round plans behind it.
 fn clear_flag(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
     for _ in 0..2 {
-        let Ok(step @ status::Plan::Append { .. }) = status::plan(buf, false, false, |index| status_word(chip, index)) else {
+        let Ok(step @ status::Plan::Append { .. }) =
+            status::plan(buf, false, false, |index| status_word(chip, index))
+        else {
             return Ok(());
         };
         for &(index, value) in step.writes() {

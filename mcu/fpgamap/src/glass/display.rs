@@ -8,9 +8,9 @@
 
 //! Generic over `crate::Bus`: the firmware passes its EXMC `FpgaBus`, host tests a register mock
 //! (mcu/ui/tests/display_mock.rs: upload sink, palette registers, read-back FIFO).
-use crate::glass::{BandFrame, BANDS, BAND_ROWS, BAND_WORDS, UI_PALETTE};
-use crate::regs::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE};
 use crate::Bus;
+use crate::glass::{BAND_ROWS, BAND_WORDS, BANDS, BandFrame, UI_PALETTE};
+use crate::regs::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE};
 
 pub const BACKLIGHT_MAX: u16 = 1000;
 
@@ -44,7 +44,11 @@ pub fn upload_band(bus: &mut impl Bus, frame: &impl BandFrame) -> usize {
 
 /// A whole sweep at once (SCREEN, SHOT?, save hold, host tests): every band drawn by `draw` and uploaded.
 /// Returns the words written (FRAME_WORDS).
-pub fn upload_all<F: BandFrame>(bus: &mut impl Bus, frame: &mut F, draw: &mut dyn FnMut(&mut F)) -> usize {
+pub fn upload_all<F: BandFrame>(
+    bus: &mut impl Bus,
+    frame: &mut F,
+    draw: &mut dyn FnMut(&mut F),
+) -> usize {
     let mut n = 0;
     for b in 0..BANDS {
         frame.begin(b);
@@ -117,7 +121,7 @@ impl ProgressBar {
 // 1,920 RGB565 words from 0x63 (row-major). The 0x64 poll is bounded by a timeout.
 // The read loop (with the ready handshake) is crate::glass::readback, shared by all screenshot
 // targets and SHOT? / PIX?.
-use crate::glass::readback::{ReadBack, Window, WINDOWS, WINDOW_PIXELS};
+use crate::glass::readback::{ReadBack, WINDOW_PIXELS, WINDOWS, Window};
 
 /// Composite read back vs the overlay: every non-key pixel must read its code's colour.
 pub struct ShotCompare {
@@ -132,7 +136,6 @@ pub struct ShotCompare {
     /// x, y, read colour, expected colour of the first mismatch.
     pub first: Option<(u16, u16, u16, u16)>,
 }
-
 
 /// Expected colour of pixel p in read order (row-major); None = key, outside the frame or outside the band in `frame`
 /// (the shift diagnostics do not look across a band edge).
@@ -183,7 +186,15 @@ pub fn capture_compare<F: BandFrame>(
         mut trace: Option<&mut crate::glass::trace_compare::TraceCompare>,
     ) -> ShotCompare {
         let pace_us = pace_us.min(MAX_PACE_US);
-        let mut r = ShotCompare { matched: 0, mismatched: 0, key: 0, ready_timeouts: 0, shift_prev: 0, shift_next: 0, first: None };
+        let mut r = ShotCompare {
+            matched: 0,
+            mismatched: 0,
+            key: 0,
+            ready_timeouts: 0,
+            shift_prev: 0,
+            shift_next: 0,
+            first: None,
+        };
         wait_us(crate::glass::readback::SETTLE_MS * 1000);
         let mut rb = ReadBack::new();
         // Band held in `frame` (None = not drawn yet: the caller's frame may hold any band or stale content). The shift
@@ -241,7 +252,13 @@ pub fn capture_compare<F: BandFrame>(
 
 /// 16 raw read-back words from pixel `start` (row-major): the capture window starts at `start` (pixel granular); the rest of the 1920-word window is drained.
 /// Returns false when 0x64 stayed 0 for `ready_timeout_us`.
-pub fn read_pixels(bus: &mut impl Bus, start: u32, out: &mut [u16; 16], wait_us: impl Fn(u32), ready_timeout_us: u32) -> bool {
+pub fn read_pixels(
+    bus: &mut impl Bus,
+    start: u32,
+    out: &mut [u16; 16],
+    wait_us: impl Fn(u32),
+    ready_timeout_us: u32,
+) -> bool {
     wait_us(crate::glass::readback::SETTLE_MS * 1000);
     // The rest of the window is drained (the next request starts from an empty read side).
     let keep = |i: usize, word: u16| {
@@ -250,6 +267,7 @@ pub fn read_pixels(bus: &mut impl Bus, start: u32, out: &mut [u16; 16], wait_us:
         }
         true
     };
-    let ready = ReadBack::new().window(bus, start as usize, &wait_us, ready_timeout_us, keep) == Window::Read;
+    let ready = ReadBack::new().window(bus, start as usize, &wait_us, ready_timeout_us, keep)
+        == Window::Read;
     ready
 }

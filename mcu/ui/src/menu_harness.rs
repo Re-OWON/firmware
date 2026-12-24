@@ -5,7 +5,7 @@
 //! here, not a rebuild from the menu's option indices, which lose every field the menu does not show, e.g.
 //! the CH1+CH2 turn). Every other method is the real menu's (Deref).
 extern crate std;
-use crate::menu::{self, Event, Key, Setting, UserSettings, SETTINGS};
+use crate::menu::{self, Event, Key, SETTINGS, Setting, UserSettings};
 use fpgamap::fft::{Fft, MenuItem, MenuOptions};
 
 #[derive(Clone)]
@@ -58,7 +58,13 @@ impl Menu {
     /// A key on the DMM / GEN screen (`menu::Menu::overlay_key`, fw `menu_key` route
     /// `app::key_route::KeyRoute::Overlay`).
     pub(crate) fn overlay_key(&mut self, key: Key, now_ms: u32, gen_screen: bool) -> Event {
-        self.menu.overlay_key(&mut self.user, MenuItem::options_of(&self.fft), key, now_ms, gen_screen)
+        self.menu.overlay_key(
+            &mut self.user,
+            MenuItem::options_of(&self.fft),
+            key,
+            now_ms,
+            gen_screen,
+        )
     }
 
     pub(crate) fn tick(&mut self, now_ms: u32) -> bool {

@@ -5,23 +5,23 @@
 //! overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw applies
 //! the queue after the message (app::scpi_link::scpi_apply), each op the way the key path does it.
 //! Reply formats: see the doc of `TREE`.
-use core::cmp::Ordering;
-use core::fmt::{self, Write};
-use fpgamap::acq::{tb_ns, TB_LABEL, TIMEBASES};
 use crate::command::App;
 use crate::controls::{self, Means};
-use fpgamap::num::div_round;
-use fpgamap::fe::{vdiv_uv, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN};
-use fpgamap::window::SCREEN_POINTS;
+use core::cmp::Ordering;
+use core::fmt::{self, Write};
+use fpgamap::acq::{TB_LABEL, TIMEBASES, tb_ns};
+use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::measure::{self, Update, Value};
+use fpgamap::num::div_round;
 use fpgamap::start::Setup;
 use fpgamap::user;
-use scpi::{cmp_pow10, system_error_next, Call, Common, Dec, Device, Error, Node, Param, Response};
+use fpgamap::window::SCREEN_POINTS;
+use scpi::{Call, Common, Dec, Device, Error, Node, Param, Response, cmp_pow10, system_error_next};
 
-use ::dmm::{RangeGoal, Session, GOAL_PRESSES, GOAL_SETTLE_FRAMES};
-use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
 use ::dmm::{Func, Group, Plan, Reading, State, Target, Unit};
-use ui::menu::{Setting, SETTINGS};
+use ::dmm::{GOAL_PRESSES, GOAL_SETTLE_FRAMES, RangeGoal, Session};
+use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
+use ui::menu::{SETTINGS, Setting};
 
 // ---- vocabularies (index = menu option order) ----
 
@@ -51,8 +51,9 @@ const SWEEP: &[&str] = &["AUTo", "NORMal", "SINGle"];
 /// the original firmware first, own names for the 8 arbs it lacks), then FILE1..FILE8 (Type 16..23), then
 /// UART, LIN, CAN (Type 24..26).
 const FUNCTIONS: &[&str] = &[
-    "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp", "BESSelJ", "BESSelY", "SINC",
-    "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN", "X2",
+    "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp",
+    "BESSelJ", "BESSelY", "SINC", "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN",
+    "X2",
     // The file slots (Type ARB1..ARB8 = ARB1.CSV.. ARB8.CSV in the drive's root)
     "FILE1", "FILE2", "FILE3", "FILE4", "FILE5", "FILE6", "FILE7", "FILE8",
     // The serial test frames (Type UART, LIN, CAN = 24..26: decode_patterns uart_4b, LIN good, CAN good)
@@ -115,22 +116,21 @@ macro_rules! branch {
     };
 }
 
-
-mod model;
-mod numfmt;
 #[cfg(test)]
 mod dec_tests;
-mod scope;
-mod gen;
 mod dmm;
+mod gen;
+mod model;
+mod numfmt;
+mod scope;
 mod screen;
 
-pub use model::*;
+use self::dmm::*;
+use self::gen::*;
 pub(crate) use self::numfmt::*;
 use self::scope::*;
-use self::gen::*;
-use self::dmm::*;
 pub(crate) use self::screen::*;
+pub use model::*;
 
 /// The root of the tree, in the order of the SCPI reference of the original firmware.
 ///
@@ -182,7 +182,7 @@ pub static TREE: [Node<Instrument>; 19] = [
 
 #[cfg(test)]
 pub(crate) mod fmt_test {
-    pub(crate) use super::{eng3, eng_sig, fixed, sci};
+    pub(crate) use super::{eng_sig, eng3, fixed, sci};
 }
 
 /// Drift test: a SCPI vocabulary that repeats the menu's option labels (own casing, so not derived from them) must keep

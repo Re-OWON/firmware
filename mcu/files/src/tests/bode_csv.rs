@@ -21,7 +21,11 @@ fn swept(points_opt: u8, stop_after: Option<u16>) -> (Sweep, Box<Hold>) {
             break;
         }
         let want = Some(bode::step_of(sw.point_uhz(), RATE_MILLI));
-        let (steps, gain) = if k == 10 { ([None, None], None) } else { ([want, want], Some(if k < 10 { 500 } else { -(k as i32) * 100 })) };
+        let (steps, gain) = if k == 10 {
+            ([None, None], None)
+        } else {
+            ([want, want], Some(if k < 10 { 500 } else { -(k as i32) * 100 }))
+        };
         if let Step::Point { point, .. } = sw.measured(steps, RATE_MILLI, gain) {
             for c in 0..point.cols {
                 hold.trend_push(TREND_KIND, point.value, point.first && c == 0);
@@ -59,7 +63,13 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     assert_eq!(lines.len(), 51);
     assert!(lines.iter().all(|l| l.len() == ROW), "fixed width, CRLF ended");
     assert_eq!(lines[0].trim_end(), "Frequency_Hz,Gain_dB");
-    let rows: Vec<(f64, &str)> = lines[1..].iter().map(|l| { let (h, g) = l.trim_end().split_once(',').unwrap(); (h.trim().parse().unwrap(), g.trim()) }).collect();
+    let rows: Vec<(f64, &str)> = lines[1..]
+        .iter()
+        .map(|l| {
+            let (h, g) = l.trim_end().split_once(',').unwrap();
+            (h.trim().parse().unwrap(), g.trim())
+        })
+        .collect();
     assert_eq!(rows[0], (100.0, "0.500"));
     assert!((rows[49].0 - 100_000.0).abs() < 1e-6);
     assert!(rows.windows(2).all(|w| w[0].0 < w[1].0), "frequencies rise");
@@ -133,7 +143,14 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     assert!(io.request(&sw, &hold, 100).is_none());
     assert_eq!(export(&mut io, &mut d, &sw, &hold, 110).note, FileResult::Saved);
     assert_eq!(file(&mut d, NAME).unwrap().len(), 301 * ROW);
-    assert!(std::str::from_utf8(&file(&mut d, NAME).unwrap()).unwrap().lines().last().unwrap().starts_with("  100000.000,"));
+    assert!(
+        std::str::from_utf8(&file(&mut d, NAME).unwrap())
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap()
+            .starts_with("  100000.000,")
+    );
     // no sweep yet / running
     let (none, h0) = (Sweep::new(), Box::new(Hold::new()));
     assert_eq!(io.request(&none, &h0, 200).unwrap().note, FileResult::NoData);
@@ -227,7 +244,11 @@ fn a_refused_request_leaves_the_running_export_as_it_was() {
     assert_eq!((r.note, r.name, r.ms), (FileResult::Busy, NAME, 0));
     assert!(io.poll(&mut d, &hold, &sw, 3_109).is_none());
     let o = io.poll(&mut d, &hold, &sw, 110 + LEND_DEADLINE_MS).unwrap();
-    assert_eq!((o.note, o.name, o.ms), (FileResult::Busy, NAME, 110 + LEND_DEADLINE_MS - 100), "the first request's start time");
+    assert_eq!(
+        (o.note, o.name, o.ms),
+        (FileResult::Busy, NAME, 110 + LEND_DEADLINE_MS - 100),
+        "the first request's start time"
+    );
     // the save deadline: a request just before it must not restart it
     let (mut d, mut io) = (ram(), BodeCsvIo::new());
     assert!(io.request(&sw, &hold, 100).is_none());

@@ -77,7 +77,11 @@ fn read_transfer(t: &mut T) -> (u8, bool, Vec<u8>, Vec<usize>) {
     let n = u32::from_le_bytes([wire[4], wire[5], wire[6], wire[7]]) as usize;
     assert_eq!(wire.len(), (12 + n + 3) & !3, "header + data + alignment (the ZLP adds nothing)");
     // USBTMC 3.3: a transfer whose total length is a multiple of the packet size ends with a ZLP
-    assert_eq!(lens.last() == Some(&0), wire.len() % PACKET == 0, "ZLP exactly after a full last packet");
+    assert_eq!(
+        lens.last() == Some(&0),
+        wire.len() % PACKET == 0,
+        "ZLP exactly after a full last packet"
+    );
     assert!(wire[12 + n..].iter().all(|&b| b == 0));
     (wire[1], wire[8] & 1 != 0, wire[12..12 + n].to_vec(), lens)
 }
@@ -350,7 +354,10 @@ fn abort_bulk_out_mid_transfer() {
     assert_eq!(c[..2], [STATUS_TRANSFER_NOT_IN_PROGRESS, 4]);
     t.control_in(INITIATE_ABORT_BULK_OUT, 4, Target::BulkOut, false, &mut c);
     assert_eq!(c[..2], [STATUS_SUCCESS, 4]);
-    assert_eq!(t.control_in(CHECK_ABORT_BULK_OUT_STATUS, 0, Target::BulkOut, false, &mut c), Some(8));
+    assert_eq!(
+        t.control_in(CHECK_ABORT_BULK_OUT_STATUS, 0, Target::BulkOut, false, &mut c),
+        Some(8)
+    );
     assert_eq!(c[0], STATUS_SUCCESS);
     assert_eq!(u32::from_le_bytes([c[4], c[5], c[6], c[7]]), 52);
     t.control_in(INITIATE_ABORT_BULK_OUT, 4, Target::BulkOut, false, &mut c);
@@ -397,9 +404,21 @@ fn capabilities() {
     assert_eq!(c[15], 0b1000);
     assert_eq!(c[4..6], [0, 0]);
     assert!(c[16..].iter().all(|&b| b == 0));
-    assert_eq!(t.control_in(GET_CAPABILITIES, 0, Target::BulkIn, false, &mut c), None, "wrong recipient stalls");
-    assert_eq!(t.control_in(64, 0, Target::Interface, false, &mut c), None, "INDICATOR_PULSE not supported");
-    assert_eq!(t.control_in(160, 0, Target::Interface, false, &mut c), None, "REN_CONTROL not supported");
+    assert_eq!(
+        t.control_in(GET_CAPABILITIES, 0, Target::BulkIn, false, &mut c),
+        None,
+        "wrong recipient stalls"
+    );
+    assert_eq!(
+        t.control_in(64, 0, Target::Interface, false, &mut c),
+        None,
+        "INDICATOR_PULSE not supported"
+    );
+    assert_eq!(
+        t.control_in(160, 0, Target::Interface, false, &mut c),
+        None,
+        "REN_CONTROL not supported"
+    );
 }
 
 /// A: a write and READ_STATUS_BYTE in one main-loop pass. The request (inside the USB poll, before
@@ -470,7 +489,8 @@ fn garbage_bulk_out() {
         }
         let mut c = [0u8; 24];
         let pick = rng.u32();
-        let _ = t.control_in((pick % 8) as u8, (pick >> 8) as u16, Target::Interface, false, &mut c);
+        let _ =
+            t.control_in((pick % 8) as u8, (pick >> 8) as u16, Target::Interface, false, &mut c);
     });
     let mut c = [0u8; 24];
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
@@ -576,7 +596,9 @@ fn execute_any<const I: usize, const O: usize>(t: &mut Tmc<I, O>) {
 /// One bulk-IN URB of the Linux driver (usbtmc.c:1427 `usb_bulk_msg_killable`, :917-925 generic-read URBs): IN tokens
 /// until 4096 bytes arrived or a short packet (also a ZLP) ended it; a full URB does NOT read the ZLP behind it.
 /// Err = the device had nothing to send (the driver's timeout).
-fn linux_urb<const I: usize, const O: usize>(t: &mut Tmc<I, O>) -> Result<Vec<u8>, std::string::String> {
+fn linux_urb<const I: usize, const O: usize>(
+    t: &mut Tmc<I, O>,
+) -> Result<Vec<u8>, std::string::String> {
     let mut got = Vec::new();
     let mut buf = [0u8; PACKET];
     while got.len() < URB {
@@ -594,7 +616,11 @@ fn linux_urb<const I: usize, const O: usize>(t: &mut Tmc<I, O>) -> Result<Vec<u8
 /// (:1441 "too small first packet" = a stale ZLP), padding cut (:1475), and when the first URB carried exactly
 /// 4096 - 12 data bytes the `usbtmc_generic_read` with USBTMC_FLAG_IGNORE_TRAILER (:1507, :842-846: a request that is
 /// a packet multiple gets 63 more bytes of room, so the trailing ZLP is read). Returns (data, EOM bit).
-fn linux_read<const I: usize, const O: usize>(t: &mut Tmc<I, O>, tag: u8, count: u32) -> Result<(Vec<u8>, bool), std::string::String> {
+fn linux_read<const I: usize, const O: usize>(
+    t: &mut Tmc<I, O>,
+    tag: u8,
+    count: u32,
+) -> Result<(Vec<u8>, bool), std::string::String> {
     t.bulk_out(&request(tag, count));
     let first = linux_urb(t)?;
     if first.len() < HEADER {
@@ -660,14 +686,20 @@ fn linux_reads_around_one_4096_urb() {
         for count in [4096u32, 20480] {
             let mut t = Tmc::<128, 4200>::new();
             let mut tag = 1u8;
-            let (data, _, eoms) = linux_query(&mut t, &mut tag, n, count).unwrap_or_else(|e| panic!("n={n} count={count}: {e}"));
+            let (data, _, eoms) = linux_query(&mut t, &mut tag, n, count)
+                .unwrap_or_else(|e| panic!("n={n} count={count}: {e}"));
             assert_eq!(data, expected(n), "n={n} count={count}");
             assert_eq!(eoms, 1, "n={n} count={count}: EOM once");
             let mut buf = [0u8; PACKET];
-            assert_eq!(t.in_packet(&mut buf), None, "n={n} count={count}: nothing left on the bus (no stale ZLP)");
+            assert_eq!(
+                t.in_packet(&mut buf),
+                None,
+                "n={n} count={count}: nothing left on the bus (no stale ZLP)"
+            );
             assert!(!t.message_available(), "n={n}");
             // the next query: one read, its own header first
-            let (data, reads, eoms) = linux_query(&mut t, &mut tag, 3, count).unwrap_or_else(|e| panic!("n={n} count={count} next: {e}"));
+            let (data, reads, eoms) = linux_query(&mut t, &mut tag, 3, count)
+                .unwrap_or_else(|e| panic!("n={n} count={count} next: {e}"));
             assert_eq!((data, reads, eoms), (expected(3), 1, 1), "n={n} count={count}: next query");
         }
     }
@@ -696,7 +728,12 @@ fn no_transfer_of_exactly_one_urb() {
                 }
             }
             sizes.push(wire.len());
-            assert_ne!(wire.len() % URB, 0, "n={n}: one transfer of exactly {} wire bytes", wire.len());
+            assert_ne!(
+                wire.len() % URB,
+                0,
+                "n={n}: one transfer of exactly {} wire bytes",
+                wire.len()
+            );
             let len = u32::from_le_bytes([wire[4], wire[5], wire[6], wire[7]]) as usize;
             data.extend_from_slice(&wire[HEADER..HEADER + len]);
             if wire[8] & 1 != 0 {
@@ -715,7 +752,8 @@ fn replies_around_the_1024_byte_output_buffer() {
     for n in 1021..=1028 {
         let mut t = Tmc::<128, 1024>::new();
         let mut tag = 1u8;
-        let (data, reads, eoms) = linux_query(&mut t, &mut tag, n, 4096).unwrap_or_else(|e| panic!("n={n}: {e}"));
+        let (data, reads, eoms) =
+            linux_query(&mut t, &mut tag, n, 4096).unwrap_or_else(|e| panic!("n={n}: {e}"));
         if n <= 1024 {
             assert_eq!(data, expected(n), "n={n}");
         } else {
@@ -725,7 +763,11 @@ fn replies_around_the_1024_byte_output_buffer() {
         assert_eq!((reads, eoms), (1, 1), "n={n}");
         let mut buf = [0u8; PACKET];
         assert_eq!(t.in_packet(&mut buf), None, "n={n}: bus clean");
-        assert_eq!(linux_query(&mut t, &mut tag, 3, 4096).unwrap(), (expected(3), 1, 1), "n={n}: next query");
+        assert_eq!(
+            linux_query(&mut t, &mut tag, 3, 4096).unwrap(),
+            (expected(3), 1, 1),
+            "n={n}: next query"
+        );
     }
 }
 
@@ -829,7 +871,18 @@ struct FwGlue {
 impl FwGlue {
     fn new(rows: usize) -> Self {
         let row = b"12,0.001234567,0.001345678,U,0x41,'A'\n".to_vec(); // ~38 B, a decode list row
-        FwGlue { t: Tmc::new(), out: Default::default(), in_fifo: None, row, rows, written: 0, busy: false, drain_flag: false, draining: false, errors: Vec::new() }
+        FwGlue {
+            t: Tmc::new(),
+            out: Default::default(),
+            in_fifo: None,
+            row,
+            rows,
+            written: 0,
+            busy: false,
+            drain_flag: false,
+            draining: false,
+            errors: Vec::new(),
+        }
     }
 
     fn page(&self) -> Vec<u8> {
@@ -837,7 +890,13 @@ impl FwGlue {
     }
 
     /// `decode_data_q`: Some(true) = page done; None = suspended on a full buffer (decode_drain).
-    fn run(row: &[u8], rows: usize, written: &mut usize, drain: &mut bool, sink: &mut Sink<'_>) -> Option<bool> {
+    fn run(
+        row: &[u8],
+        rows: usize,
+        written: &mut usize,
+        drain: &mut bool,
+        sink: &mut Sink<'_>,
+    ) -> Option<bool> {
         while *written < rows {
             if sink.room() < row.len() {
                 *drain = true;
@@ -869,7 +928,8 @@ impl FwGlue {
         let interrupted = if self.busy {
             None
         } else {
-            let (row, rows, written, drain) = (&self.row, self.rows, &mut self.written, &mut self.drain_flag);
+            let (row, rows, written, drain) =
+                (&self.row, self.rows, &mut self.written, &mut self.drain_flag);
             *written = 0;
             self.t.respond(|_, sink| Self::run(row, rows, written, drain, sink))
         };
@@ -893,7 +953,8 @@ impl FwGlue {
         // pass_usb_resume -> usb_resume_read (the drain bound READY_MAX_MS is not reached here)
         if self.busy && self.draining && self.t.drained() {
             self.draining = false;
-            let (row, rows, written, drain) = (&self.row, self.rows, &mut self.written, &mut self.drain_flag);
+            let (row, rows, written, drain) =
+                (&self.row, self.rows, &mut self.written, &mut self.drain_flag);
             let alive = self.t.resume(|_, sink| Self::run(row, rows, written, drain, sink));
             self.busy = alive && self.drain_flag;
             self.drain_start();

@@ -2,7 +2,7 @@
 extern crate std;
 use super::*;
 use crate::main_screen::TextBlocks;
-use embedded_graphics::mono_font::{ascii::FONT_7X14, MonoTextStyle};
+use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X14};
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 use std::boxed::Box;
@@ -90,7 +90,9 @@ fn draw_target_rect_and_text_stay_in_bounds() {
     assert_eq!(f.get(14, 4), Code::BLACK);
     assert_eq!(f.get(15, 4), Code::KEY);
     assert_eq!(f.get(0, 5), Code::KEY);
-    let lit = (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).filter(|&(x, y)| f.get(x, y) == Code::WHITE);
+    let lit = (0..HEIGHT)
+        .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+        .filter(|&(x, y)| f.get(x, y) == Code::WHITE);
     assert!(lit.clone().count() > 0);
     assert!(lit.into_iter().all(|(x, _)| x >= 310), "clipped at the right edge");
 }
@@ -148,14 +150,16 @@ fn fill_solid_equals_pixel_by_pixel_fill() {
                 b.set(x, y, Code::new((x * 7 + y * 3) as u8));
             }
         }
-        let r = Rectangle::new(Point::new(next(360) - 20, next(280) - 20), Size::new(next(340) as u32, next(260) as u32));
+        let r = Rectangle::new(
+            Point::new(next(360) - 20, next(280) - 20),
+            Size::new(next(340) as u32, next(260) as u32),
+        );
         let c = Code::new(next(16) as u8);
         a.fill_solid(&r, c).unwrap();
         b.draw_iter(r.points().map(|p| Pixel(p, c))).unwrap();
         assert!(a.as_bytes() == b.as_bytes(), "rect {r:?} code {}", c.value());
     }
 }
-
 
 /// A band keeps only its BAND_ROWS rows (writes outside dropped, reads outside = key), begin() clears and moves it,
 /// rows_hit is the band overlap test.
@@ -168,7 +172,13 @@ fn band_keeps_only_its_rows() {
     assert_eq!(f.get(3, BAND_ROWS - 1), Code::WHITE);
     assert_eq!(f.get(3, BAND_ROWS), Code::KEY, "row below the band dropped");
     let r = BAND_ROWS as i32;
-    assert!(f.rows_hit(0, 0) && f.rows_hit(-5, 0) && f.rows_hit(r - 1, 300) && !f.rows_hit(r, r + 4) && !f.rows_hit(-9, -1));
+    assert!(
+        f.rows_hit(0, 0)
+            && f.rows_hit(-5, 0)
+            && f.rows_hit(r - 1, 300)
+            && !f.rows_hit(r, r + 4)
+            && !f.rows_hit(-9, -1)
+    );
     f.begin(2);
     assert_eq!((f.band(), f.y0()), (2, 2 * BAND_ROWS));
     assert!(f.as_bytes().iter().all(|&b| b == 0), "begin clears to key");
@@ -176,18 +186,31 @@ fn band_keeps_only_its_rows() {
     assert!(f.as_bytes().iter().all(|&b| b == 0), "row of band 0 dropped in band 2");
     f.set(3, 2 * BAND_ROWS, Code::WHITE);
     assert_eq!(f.as_bytes()[1], 0x10, "band row 0 pixel 3 = byte 1 high nibble");
-    assert!(!f.rows_hit(2 * r - 1, 2 * r - 1) && f.rows_hit(2 * r, 2 * r) && f.rows_hit(3 * r - 1, 3 * r - 1) && !f.rows_hit(3 * r, 3 * r));
+    assert!(
+        !f.rows_hit(2 * r - 1, 2 * r - 1)
+            && f.rows_hit(2 * r, 2 * r)
+            && f.rows_hit(3 * r - 1, 3 * r - 1)
+            && !f.rows_hit(3 * r, 3 * r)
+    );
     assert_eq!(band_mask(0, HEIGHT as i32 - 1), ALL_BANDS);
     assert_eq!(band_mask(-10, 500), ALL_BANDS);
     assert_eq!((band_mask(0, r + 2), band_mask(r - 1, r), band_mask(r, r)), (0b11, 0b11, 0b10));
     assert_eq!(band_mask(0, 18), (1 << (18 / r + 1)) - 1, "power slot rows 0..18");
-    assert_eq!((band_mask(239, 239), band_mask(5, 4), band_mask(240, 300), band_mask(-5, -1)), (1 << (BANDS - 1), 0, 0, 0));
+    assert_eq!(
+        (band_mask(239, 239), band_mask(5, 4), band_mask(240, 300), band_mask(-5, -1)),
+        (1 << (BANDS - 1), 0, 0, 0)
+    );
     // sweep order: only the requested bands, ascending; bits above the screen ignored
-    let walk = |m: BandMask| core::iter::successors(next_band(m, 0), |&b| next_band(m, b + 1)).collect::<Vec<_>>();
+    let walk = |m: BandMask| {
+        core::iter::successors(next_band(m, 0), |&b| next_band(m, b + 1)).collect::<Vec<_>>()
+    };
     assert_eq!(walk(0b1010_0001), [0, 5, 7]);
     assert_eq!(walk(band_mask(100, 100)), [100 / r as usize]);
     assert_eq!(walk(ALL_BANDS), (0..BANDS).collect::<Vec<_>>());
-    assert_eq!((walk(0), walk(!ALL_BANDS), next_band(ALL_BANDS, BANDS)), (Vec::<usize>::new(), Vec::<usize>::new(), None));
+    assert_eq!(
+        (walk(0), walk(!ALL_BANDS), next_band(ALL_BANDS, BANDS)),
+        (Vec::<usize>::new(), Vec::<usize>::new(), None)
+    );
     f.begin(BANDS + 7);
     assert_eq!(f.band(), BANDS - 1, "band index clamped");
     assert_eq!(BANDS * BAND_ROWS, HEIGHT);
@@ -196,8 +219,8 @@ fn band_keeps_only_its_rows() {
 /// The chrome number format: 3 significant digits truncated, no space, lower-case k, the look's micro.
 #[test]
 fn chrome3_texts() {
-    use crate::text::Text24;
     use crate::main_screen::chrome3;
+    use crate::text::Text24;
     let s = |v: i64, e: i32, u: &str| {
         let mut t = Text24::new();
         chrome3(&mut t, v, e, u).unwrap();
@@ -220,15 +243,33 @@ fn chrome3_texts() {
 /// "0.00V" / "0.000s"); a non-zero value is unchanged.
 #[test]
 fn live_zero_level_and_offset_follow_the_look() {
-    use crate::main_screen::{chrome3, live, Coupling, LiveChannel, LiveInput, LiveText, PowerInput};
-    let ch = LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
+    use crate::main_screen::{
+        Coupling, LiveChannel, LiveInput, LiveText, PowerInput, chrome3, live,
+    };
+    let ch =
+        LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
         acq_mode: fpgamap::start::AcqMode::Sample,
         acq_lp: false,
         ets: fpgamap::hold::EtsState::Off,
-        running: true, stopped: false, auto_sweep: true, single: false, triggered: false, roll: false, tb_label: "500us",
-        ch: [ch, ch], rate_milli_sps: 250_000_000, trig_source: 0, rising: true, trig_level_px: 0, trig_ac: false,
-        trig_mean_px: 0, focus: fpgamap::focus::Focus::Channel(0), h_pos_ps: 0, tb_ps: 500_000_000, record: (4000, 499, 3000),
+        running: true,
+        stopped: false,
+        auto_sweep: true,
+        single: false,
+        triggered: false,
+        roll: false,
+        tb_label: "500us",
+        ch: [ch, ch],
+        rate_milli_sps: 250_000_000,
+        trig_source: 0,
+        rising: true,
+        trig_level_px: 0,
+        trig_ac: false,
+        trig_mean_px: 0,
+        focus: fpgamap::focus::Focus::Channel(0),
+        h_pos_ps: 0,
+        tb_ps: 500_000_000,
+        record: (4000, 499, 3000),
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
@@ -264,8 +305,14 @@ fn math_scale_text_uv2_up_to_1e20() {
     // below the old clamp (9.2e18): 9.0e18 uV^2 = 9.00 MV^2
     assert_eq!(text(Unit::Uv2(9_000_000_000_000_000_000), false), reference(9_000_000, 0, "V^2"));
     // the top value 1e20 uV^2 = 1e8 V^2 = 100 MV^2 (the clamp read 9.22MV^2), also as current
-    assert_eq!(text(Unit::Uv2(100_000_000_000_000_000_000), false), reference(100_000_000, 0, "V^2"));
-    assert_eq!(text(Unit::Uv2(100_000_000_000_000_000_000), true), reference(100_000_000, 0, "A^2"));
+    assert_eq!(
+        text(Unit::Uv2(100_000_000_000_000_000_000), false),
+        reference(100_000_000, 0, "V^2")
+    );
+    assert_eq!(
+        text(Unit::Uv2(100_000_000_000_000_000_000), true),
+        reference(100_000_000, 0, "A^2")
+    );
     assert!(text(Unit::Uv2(100_000_000_000_000_000_000), false).contains("100"));
     // one step above the old clamp keeps counting: 9.3e18 = 9.30 MV^2
     assert_eq!(text(Unit::Uv2(9_300_000_000_000_000_000), false), reference(9_300_000, 0, "V^2"));
@@ -273,8 +320,14 @@ fn math_scale_text_uv2_up_to_1e20() {
 
 #[test]
 fn live_view_follows_the_setup() {
-    use crate::main_screen::{live, Coupling, LiveChannel, LiveInput, LiveText};
-    let ch = LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 10_000_000, amp: false, pos_px: 0 };
+    use crate::main_screen::{Coupling, LiveChannel, LiveInput, LiveText, live};
+    let ch = LiveChannel {
+        on: true,
+        coupling: Coupling::Dc,
+        vdiv_uv: 10_000_000,
+        amp: false,
+        pos_px: 0,
+    };
     let mut inp = LiveInput {
         acq_mode: fpgamap::start::AcqMode::Sample,
         acq_lp: false,
@@ -297,7 +350,11 @@ fn live_view_follows_the_setup() {
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: (4000, 499, 3000),
-        power: crate::main_screen::PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
+        power: crate::main_screen::PowerInput {
+            battery_mv: Some(3800),
+            external: false,
+            low_battery_off: false,
+        },
     };
     let mut t = LiveText::new();
     // record sample x of the 4000-sample record on the look's memory line (main_chrome::MEMORY_LINE, rounded)
@@ -310,7 +367,10 @@ fn live_view_follows_the_setup() {
     // The zero T offset prints the no-prefix group (CHROME_ZERO); unit rule: no gap, micro = U+03BC
     let zero_delay = "0.000s";
     let (ten_volt, tb_500us) = ("10.0V", "500μs");
-    assert_eq!((v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay), ((bar(499), bar(3499)), bar(2000), crate::cursor::TRIG_COL, zero_delay));
+    assert_eq!(
+        (v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay),
+        ((bar(499), bar(3499)), bar(2000), crate::cursor::TRIG_COL, zero_delay)
+    );
     assert_eq!((v.ch[0].zero_row, v.ch[1].zero_row), (119, 69));
     assert_eq!((v.ch[0].scale, v.ch[1].scale), (ten_volt, "500mV"));
     assert_eq!((v.timebase, v.mode), (tb_500us, "Auto"));
@@ -318,18 +378,34 @@ fn live_view_follows_the_setup() {
     // status slot from the power state (3.80 V = 2 bars, no external power = no plug, no bolt).
     assert_eq!((v.power.battery_bars, v.power.external), (2, false));
     // the status labels
-    for (auto, single, trig, stopped, label) in [(true, false, false, false, "Auto"), (true, false, true, false, "Trig"),
-        (false, false, false, false, "Ready"), (false, false, true, false, "Trig"), (false, true, true, false, "Ready"),
-        (false, true, true, true, "Stop"), (true, false, true, true, "Stop")] {
+    for (auto, single, trig, stopped, label) in [
+        (true, false, false, false, "Auto"),
+        (true, false, true, false, "Trig"),
+        (false, false, false, false, "Ready"),
+        (false, false, true, false, "Trig"),
+        (false, true, true, false, "Ready"),
+        (false, true, true, true, "Stop"),
+        (true, false, true, true, "Stop"),
+    ] {
         let mut i = inp.clone();
         (i.auto_sweep, i.single, i.triggered, i.stopped) = (auto, single, trig, stopped);
-        assert_eq!(live(&i, &mut t, TextBlocks::ALL).mode, label, "auto {auto} single {single} trig {trig} stopped {stopped}");
+        assert_eq!(
+            live(&i, &mut t, TextBlocks::ALL).mode,
+            label,
+            "auto {auto} single {single} trig {trig} stopped {stopped}"
+        );
     }
     // roll: running -> "Scan" (also when edges trigger), RUN/STOP stopped -> "Stop"
-    for (trig, stopped, label) in [(false, false, "Scan"), (true, false, "Scan"), (false, true, "Stop")] {
+    for (trig, stopped, label) in
+        [(false, false, "Scan"), (true, false, "Scan"), (false, true, "Stop")]
+    {
         let mut i = inp.clone();
         (i.roll, i.triggered, i.stopped) = (true, trig, stopped);
-        assert_eq!(live(&i, &mut t, TextBlocks::ALL).mode, label, "roll trig {trig} stopped {stopped}");
+        assert_eq!(
+            live(&i, &mut t, TextBlocks::ALL).mode,
+            label,
+            "roll trig {trig} stopped {stopped}"
+        );
     }
     inp.trig_source = 1;
     inp.auto_sweep = false;
@@ -339,11 +415,18 @@ fn live_view_follows_the_setup() {
     inp.ch[0].pos_px = 500; // off-screen: clamped inside the trace area
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!(v.ch[0].zero_row, crate::cursor::ROW_MIN + crate::main_chrome::ZERO_MARKER_HALF);
-    assert_eq!((v.trig_label, v.trig_level, v.trig_level_row, v.mode), ("CH2:AC", "500mV", 119 - 35, "Ready")); // Normal, no edges
+    assert_eq!(
+        (v.trig_label, v.trig_level, v.trig_level_row, v.mode),
+        ("CH2:AC", "500mV", 119 - 35, "Ready")
+    ); // Normal, no edges
     assert_eq!(v.selected(), Some(1));
     let _ = image(|b| crate::main_screen::draw(b, &v));
     inp.trig_ac = false;
-    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_label, "CH2:DC", "trigger coupling, not CH2's AC");
+    assert_eq!(
+        live(&inp, &mut t, TextBlocks::ALL).trig_label,
+        "CH2:DC",
+        "trigger coupling, not CH2's AC"
+    );
     // RUN/STOP: held = "Stop" label (over Auto/Trig) and the stopped marker.
     inp.running = false;
     inp.stopped = true;
@@ -355,7 +438,10 @@ fn live_view_follows_the_setup() {
     inp.h_pos_ps = 40_000_000;
     inp.record = (4000, 479, 3000);
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    assert_eq!((v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window), ("40.00μs", crate::cursor::TRIG_COL + 2, bar(2000), (bar(479), bar(3479))));
+    assert_eq!(
+        (v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window),
+        ("40.00μs", crate::cursor::TRIG_COL + 2, bar(2000), (bar(479), bar(3479)))
+    );
     inp.h_pos_ps = -2_500_000_000_000; // far left: marker kept on screen
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_time_col, crate::cursor::COL_MIN + 4);
     // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar triangle row 9)
@@ -380,7 +466,11 @@ fn look_eng4_digits() {
     assert_eq!(e(1_234_567), "1.234μs");
     assert_eq!(e(-999_999), "-999.9ns");
     // slow timebases: whole seconds, never "1.972ks"
-    for (ps, text) in [(1_972_000_000_000_000i64, "1972s"), (-19_725_000_000_000_000, "-19720s"), (999_900_000_000_000, "999.9s")] {
+    for (ps, text) in [
+        (1_972_000_000_000_000i64, "1972s"),
+        (-19_725_000_000_000_000, "-19720s"),
+        (999_900_000_000_000, "999.9s"),
+    ] {
         assert_eq!(e(ps), text);
     }
 }
@@ -389,12 +479,21 @@ fn look_eng4_digits() {
 #[test]
 fn power_slot_changes_stay_in_the_top_bar() {
     use crate::draw::KEY_AREA;
-    use crate::main_screen::{draw, REFERENCE_VIEW};
+    use crate::main_screen::{REFERENCE_VIEW, draw};
     let base = image(|b| draw(b, &REFERENCE_VIEW));
     for (bars, external) in [(0, false), (2, true), (3, true), (4, false)] {
-        let v = crate::main_screen::MainView { power: crate::main_screen::PowerShown { battery_bars: bars, external, ..REFERENCE_VIEW.power }, ..REFERENCE_VIEW };
+        let v = crate::main_screen::MainView {
+            power: crate::main_screen::PowerShown {
+                battery_bars: bars,
+                external,
+                ..REFERENCE_VIEW.power
+            },
+            ..REFERENCE_VIEW
+        };
         let other = image(|b| draw(b, &v));
-        let rows: Vec<usize> = (0..HEIGHT).filter(|&y| (0..WIDTH).any(|x| base.get(x, y) != other.get(x, y))).collect();
+        let rows: Vec<usize> = (0..HEIGHT)
+            .filter(|&y| (0..WIDTH).any(|x| base.get(x, y) != other.get(x, y)))
+            .collect();
         assert!(!rows.is_empty() || (bars, external) == (4, true), "{bars} {external} not drawn");
         assert!(rows.iter().all(|&y| (y as i32) < KEY_AREA.y0), "{bars} {external}: rows {rows:?}");
     }
@@ -403,6 +502,9 @@ fn power_slot_changes_stay_in_the_top_bar() {
 #[test]
 fn battery_bars_follow_the_cell_voltage() {
     use crate::main_screen::battery_bars;
-    let got: Vec<u8> = [3000, 3499, 3500, 3699, 3700, 3849, 3850, 3999, 4000, 4320].iter().map(|&mv| battery_bars(mv)).collect();
+    let got: Vec<u8> = [3000, 3499, 3500, 3699, 3700, 3849, 3850, 3999, 4000, 4320]
+        .iter()
+        .map(|&mv| battery_bars(mv))
+        .collect();
     assert_eq!(got, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
 }

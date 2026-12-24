@@ -29,7 +29,10 @@ fn code(db: f64) -> i32 {
 fn five_peaks_strongest_first_with_column_centre_frequency() {
     let f = fft();
     // columns of 8192 / 300 bins = 2730.67 Hz; strongest at column 100, then 60, 200, 20, 250, and a sixth (column 150)
-    let t = trace(&[(100, -600), (60, -900), (200, -1200), (20, -1500), (250, -1800), (150, -2100)], -3000);
+    let t = trace(
+        &[(100, -600), (60, -900), (200, -1200), (20, -1500), (250, -1800), (150, -2100)],
+        -3000,
+    );
     let p = build(&t, &f, RATE);
     let cols = [100u64, 60, 200, 20, 250];
     let (start, stop) = fft::range_milli_hz(&f, RATE);
@@ -41,7 +44,9 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
     assert_eq!(p.row(0, start, stop).unwrap().1, fft::code_db_tenths(-600));
     assert_eq!(p.row(4, start, stop).unwrap().1, fft::code_db_tenths(-1800));
     // levels fall row by row
-    assert!((0..4).all(|n| p.row(n, start, stop).unwrap().1 > p.row(n + 1, start, stop).unwrap().1));
+    assert!(
+        (0..4).all(|n| p.row(n, start, stop).unwrap().1 > p.row(n + 1, start, stop).unwrap().1)
+    );
 }
 
 #[test]

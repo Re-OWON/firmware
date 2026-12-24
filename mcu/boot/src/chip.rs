@@ -47,7 +47,9 @@ impl Hardware {
     fn finish(&self) -> Result<(), FlashFault> {
         let start = self.clock.now_cycles();
         let mut stat = self.fmc.stat0.read();
-        while stat.busy().bit_is_set() && self.clock.now_cycles().wrapping_sub(start) < BUSY_TIMEOUT_CYCLES {
+        while stat.busy().bit_is_set()
+            && self.clock.now_cycles().wrapping_sub(start) < BUSY_TIMEOUT_CYCLES
+        {
             stat = self.fmc.stat0.read();
         }
         self.fmc.ctl0.modify(|_, w| w.per().clear_bit().pg().clear_bit().lk().set_bit());

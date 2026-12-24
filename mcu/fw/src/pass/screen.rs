@@ -1,13 +1,13 @@
 //! Screen: draw_screen, Sweep, the shot-to-flash save, live input (the FRAME? / SCREENSHOT console handlers live in console_cmd::screen).
 use crate::clock::Clock;
-use crate::{acquire, clock, display, dma, msc, shadow, shot_io};
-use console::Action;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::focus;
 use crate::pass::power::power_input;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{About, AcqState, DiagState, FileState, Mode, PowerState, UiState};
 use crate::pass::timers::brightness;
+use crate::{acquire, clock, display, dma, msc, shadow, shot_io};
+use console::Action;
 
 /// Band render + upload time per pass (target: pass max <= 30 ms). Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
@@ -29,11 +29,19 @@ const PASS_TARGET_US: u32 = 4_500;
 /// of the last one.
 const SWEEP_MAX_DEFERRED: u16 = 8;
 /// The sweep's limit within a pass (ui::sweep::Sweep::step_in_pass).
-const SWEEP_PASS_LIMIT: ui::sweep::PassLimit = ui::sweep::PassLimit { target_us: PASS_TARGET_US, sweep_us: SWEEP_BUDGET_US, max_deferred: SWEEP_MAX_DEFERRED };
+const SWEEP_PASS_LIMIT: ui::sweep::PassLimit = ui::sweep::PassLimit {
+    target_us: PASS_TARGET_US,
+    sweep_us: SWEEP_BUDGET_US,
+    max_deferred: SWEEP_MAX_DEFERRED,
+};
 /// The progress-bar percent (0x7D) of the running Self-cal / CSV save, None = no bar (also the FRAME? end line);
 /// a screenshot save shows no bar. The one task list (`task::list`).
 #[inline(always)] // per pass: stays in the main loop's fast flash (as before the move)
-pub(crate) fn task_percent(selfcal: &SelfCalState, files: &FileState, disk: &msc::Disk<'static>) -> Option<u8> {
+pub(crate) fn task_percent(
+    selfcal: &SelfCalState,
+    files: &FileState,
+    disk: &msc::Disk<'static>,
+) -> Option<u8> {
     crate::task::list(selfcal, files, disk).progress()
 }
 
@@ -66,7 +74,8 @@ pub(crate) struct ScreenView<'a> {
     pub(crate) counter_shown: (u32, usize, Option<u64>),
     /// The Mask readout (tested, failed) while Hold = Mask (UiState::readout)
     pub(crate) mask_shown: Option<(u32, u32)>,
-    pub(crate) meas_values: &'a (usize, [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]),
+    pub(crate) meas_values:
+        &'a (usize, [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]),
     pub(crate) meas_stats: &'a fpgamap::measure::Stats,
     /// the `SCREEN n` test screen shown instead of the live screen
     pub(crate) test_screen: Option<usize>,
@@ -125,14 +134,23 @@ macro_rules! screen_view {
             fft_cfg: $acq.shadow.fft_view_cfg(),
             fft_peak: $acq.shadow.fft_peak(),
             fft_lanes: $acq.shadow.fft_lane_peaks(),
-            fft_table: ui::screen::fft_table($acq.app.acq_setup().as_ref().unwrap_or(&$acq.app.user()), $acq.shadow.fft_view_cfg(), $acq.shadow.fft_traces()),
+            fft_table: ui::screen::fft_table(
+                $acq.app.acq_setup().as_ref().unwrap_or(&$acq.app.user()),
+                $acq.shadow.fft_view_cfg(),
+                $acq.shadow.fft_traces(),
+            ),
             refs: *$files.ref_io.shown(),
             image: $ui.image,
             note: &$ui.note,
             decode: {
                 let (entries, per_px_q8) = $acq.decode.entries();
-                ui::screen::Decoded { entries, per_px_q8, stamp: $acq.decode.stamp(), idle: $acq.decode.idle(),
-                                     page: $acq.decode.page() }
+                ui::screen::Decoded {
+                    entries,
+                    per_px_q8,
+                    stamp: $acq.decode.stamp(),
+                    idle: $acq.decode.idle(),
+                    page: $acq.decode.page(),
+                }
             },
         }
     };
@@ -168,7 +186,12 @@ pub(crate) fn screenshot_flash(
 
 /// Stop the running recorder for a screenshot read-back (acquire::shot_hold) on the scope screen only: the DMM and GEN
 /// screens show no trace, so their screenshot leaves the acquisition running.
-pub(crate) fn shot_hold_scope(ac: &mut acquire::Acquire, fpga: &mut impl fpgamap::Bus, mode: Mode, setup: Option<&fpgamap::start::Setup>) {
+pub(crate) fn shot_hold_scope(
+    ac: &mut acquire::Acquire,
+    fpga: &mut impl fpgamap::Bus,
+    mode: Mode,
+    setup: Option<&fpgamap::start::Setup>,
+) {
     if mode == Mode::Osc {
         ac.engine.shot_hold(fpga, setup);
     }
@@ -179,19 +202,38 @@ pub(crate) fn shot_hold_scope(ac: &mut acquire::Acquire, fpga: &mut impl fpgamap
 pub(crate) fn held_refresh(ui: &mut UiState, acq: &AcqState, fpga: &mut impl fpgamap::Bus) -> bool {
     let idle = ui.sweep.idle();
     if idle {
-        ui.held_drawn = acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(fpga, s));
+        ui.held_drawn =
+            acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(fpga, s));
     }
     idle
 }
 
 /// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot targets).
 #[inline(never)]
-pub(crate) fn finish_sweep(sweep: &mut Sweep, frame: &mut ui::Frame, redraw: &mut ui::sweep::Redraw, held_drawn: &mut bool, s: &FrameState<'_>, fpga: &mut impl fpgamap::Bus, dma: &mut dma::Dma, clock: Clock) {
+pub(crate) fn finish_sweep(
+    sweep: &mut Sweep,
+    frame: &mut ui::Frame,
+    redraw: &mut ui::sweep::Redraw,
+    held_drawn: &mut bool,
+    s: &FrameState<'_>,
+    fpga: &mut impl fpgamap::Bus,
+    dma: &mut dma::Dma,
+    clock: Clock,
+) {
     if sweep.idle() {
-        *held_drawn = s.view.setup.is_some_and(|setup| fpgamap::start::held(&s.view.rec, setup, fpga.read_row(fpgamap::regs::STATUS)));
+        *held_drawn = s.view.setup.is_some_and(|setup| {
+            fpgamap::start::held(&s.view.rec, setup, fpga.read_row(fpgamap::regs::STATUS))
+        });
     }
     let held = *held_drawn;
-    sweep_finish(sweep, redraw, frame, &mut |f| draw_screen(f, &s.view, held), BandHw { fpga, dma, clock }, brightness(s.view.settings, s.view.lamp));
+    sweep_finish(
+        sweep,
+        redraw,
+        frame,
+        &mut |f| draw_screen(f, &s.view, held),
+        BandHw { fpga, dma, clock },
+        brightness(s.view.settings, s.view.lamp),
+    );
 }
 
 pub(crate) use ui::screen::fft_label; // the console FFT? reply shares the screen's label values
@@ -206,39 +248,38 @@ fn with_screen<R>(v: &ScreenView<'_>, f: impl FnOnce(&ui::screen::Screen<'_>) ->
     let page = ui::screen::page(v.test_screen, v.mode);
     let (_, counter_ch, counter_f) = v.counter_shown;
     let src = shown.trig_source as usize & 1;
-    let overlay = ui::screen::overlay_kind(v.about.open, || image_note(&v.image)).overlay(|| about_input(&v.about, v.menu.on_ms()));
-    f(
-        &ui::screen::Screen {
-            page,
-            menu: v.menu,
-            user: v.settings,
-            cursors: v.cursors,
-            shown,
-            running: v.setup.is_some(),
-            cursor_focus: focus(v.menu, v.settings) == app::controls::Focus::Cursor,
-            gen: v.gen,
-            gen_ui: v.gen_ui,
-            arb_table: v.arb_table,
-            gen_preview: v.gen_preview,
-            dmm_ui: v.dmm_ui,
-            counter_freq: counter_f.filter(|_| counter_ch == src && v.setup.is_some()),
-            mask: v.mask_shown.map(|(tested, failed)| (failed, tested)),
-            meas_values: v.meas_values,
-            meas_stats: v.meas_stats,
-            power: power_input(v.power_reading),
-            triggered: v.triggered,
-            trig_means: v.trig_means,
-            ets: v.ets,
-            fft_cfg: v.fft_cfg,
-            fft_peak: v.fft_peak,
-            fft_lanes: v.fft_lanes,
-            fft_table: v.fft_table,
-            refs: v.refs,
-            overlay,
-            note: v.note,
-            decode: v.decode,
-        },
-    )
+    let overlay = ui::screen::overlay_kind(v.about.open, || image_note(&v.image))
+        .overlay(|| about_input(&v.about, v.menu.on_ms()));
+    f(&ui::screen::Screen {
+        page,
+        menu: v.menu,
+        user: v.settings,
+        cursors: v.cursors,
+        shown,
+        running: v.setup.is_some(),
+        cursor_focus: focus(v.menu, v.settings) == app::controls::Focus::Cursor,
+        gen: v.gen,
+        gen_ui: v.gen_ui,
+        arb_table: v.arb_table,
+        gen_preview: v.gen_preview,
+        dmm_ui: v.dmm_ui,
+        counter_freq: counter_f.filter(|_| counter_ch == src && v.setup.is_some()),
+        mask: v.mask_shown.map(|(tested, failed)| (failed, tested)),
+        meas_values: v.meas_values,
+        meas_stats: v.meas_stats,
+        power: power_input(v.power_reading),
+        triggered: v.triggered,
+        trig_means: v.trig_means,
+        ets: v.ets,
+        fft_cfg: v.fft_cfg,
+        fft_peak: v.fft_peak,
+        fft_lanes: v.fft_lanes,
+        fft_table: v.fft_table,
+        refs: v.refs,
+        overlay,
+        note: v.note,
+        decode: v.decode,
+    })
 }
 
 /// The whole screen into `frame` (one band of the sweep).
@@ -290,9 +331,19 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
         display::set_backlight(&mut *self.fpga, backlight);
     }
 
-    fn push_while(&mut self, band: usize, bytes: &[u8], during: impl FnOnce()) -> Result<(), dma::DmaError> {
+    fn push_while(
+        &mut self,
+        band: usize,
+        bytes: &[u8],
+        during: impl FnOnce(),
+    ) -> Result<(), dma::DmaError> {
         display::begin_band(&mut *self.fpga, band);
-        self.dma.push_while(&mut *self.fpga, bytes, fpgamap::glass::display::OVERLAY_DATA_ADDR, |_, _| during())
+        self.dma.push_while(
+            &mut *self.fpga,
+            bytes,
+            fpgamap::glass::display::OVERLAY_DATA_ADDR,
+            |_, _| during(),
+        )
     }
 
     /// Bus error test (console XE): a DMA read of a reserved address instead of the band push.
@@ -326,7 +377,18 @@ pub(crate) fn sweep_step(
     pass_used_us: u32,
 ) {
     let BandHw { fpga, dma, clock } = io;
-    sweep.step_in_pass(frame, draw, ui::sweep::SweepIo { sink: &mut BandPush { fpga, dma }, clock: || clock.now_cycles(), backlight }, || redraw.take(), pass_used_us, SWEEP_PASS_LIMIT);
+    sweep.step_in_pass(
+        frame,
+        draw,
+        ui::sweep::SweepIo {
+            sink: &mut BandPush { fpga, dma },
+            clock: || clock.now_cycles(),
+            backlight,
+        },
+        || redraw.take(),
+        pass_used_us,
+        SWEEP_PASS_LIMIT,
+    );
 }
 
 /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold; ui::sweep::Sweep::finish: a
@@ -341,9 +403,17 @@ pub(crate) fn sweep_finish(
     backlight: u16,
 ) {
     let BandHw { fpga, dma, clock } = io;
-    sweep.finish(frame, draw, ui::sweep::SweepIo { sink: &mut BandPush { fpga, dma }, clock: || clock.now_cycles(), backlight }, || redraw.take());
+    sweep.finish(
+        frame,
+        draw,
+        ui::sweep::SweepIo {
+            sink: &mut BandPush { fpga, dma },
+            clock: || clock.now_cycles(),
+            backlight,
+        },
+        || redraw.take(),
+    );
 }
-
 
 #[inline(never)]
 pub(crate) fn pass_draw(
@@ -375,7 +445,15 @@ pub(crate) fn pass_draw(
         sweep_track(&mut ui.sweep, &screen_view!(ui, acq, power, files), ui.held_drawn);
         // a copy: the draw reads ui.redraw's test screen (the sweep's take keeps it)
         let mut redraw = ui.redraw;
-        sweep_step(&mut ui.sweep, &mut redraw, ui.frame, &mut |f| draw_screen(f, &screen_view!(ui, acq, power, files), ui.held_drawn), BandHw { fpga, dma, clock }, bl, clock.us_since(diag.loop_prev));
+        sweep_step(
+            &mut ui.sweep,
+            &mut redraw,
+            ui.frame,
+            &mut |f| draw_screen(f, &screen_view!(ui, acq, power, files), ui.held_drawn),
+            BandHw { fpga, dma, clock },
+            bl,
+            clock.us_since(diag.loop_prev),
+        );
         ui.redraw = redraw;
         ui.pass_sw_us = clock.us_since(sw_t0);
     }

@@ -6,7 +6,9 @@ use fpgamap::acq::{Acq, Depth};
 use fpgamap::crc::crc32;
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::start::Setup;
-use fpgamap::take::{write_step, Config, DecodeTake, FftSize, FftSource, FftTake, Lane, Partial, Plan, Step};
+use fpgamap::take::{
+    Config, DecodeTake, FftSize, FftSource, FftTake, Lane, Partial, Plan, Step, write_step,
+};
 use fpgamap::window::{Mode, Place, Window};
 
 /// The channels a pop step takes from each FIFO word: bit 0 = CH1, bit 1 = CH2.
@@ -75,7 +77,8 @@ impl Traffic {
             let acq = Setup { depth, ..Setup::default() }.acq();
             let n = acq.depth.samples();
             let cut = |lo, hi| Partial::Cut { lo, hi, triggered: true };
-            let parts = [Partial::Whole, cut(0, n as i32 - 1), cut(100, n as i32), cut(0, 3000), cut(0, 0)];
+            let parts =
+                [Partial::Whole, cut(0, n as i32 - 1), cut(100, n as i32), cut(0, 3000), cut(0, 0)];
             for ch_on in [[true, true], [true, false], [false, true], [false, false]] {
                 for mode in [Mode::Pass, Mode::Zip(8), Mode::Interp(10)] {
                     let display = Window { mode, win_start: 200, win_len: 300 };
@@ -85,7 +88,11 @@ impl Traffic {
                             if let Ok(plan) = Plan::new(Config { display, depth: n, ch_on, ..*c }) {
                                 t.run(plan, &acq, part);
                                 let mut wide = plan;
-                                wide.set_display_read(Window { mode: Mode::Pass, win_start: 100, win_len: 3000 });
+                                wide.set_display_read(Window {
+                                    mode: Mode::Pass,
+                                    win_start: 100,
+                                    win_len: 3000,
+                                });
                                 t.run(wide, &acq, part);
                             }
                         }
@@ -114,12 +121,17 @@ const MEASURE_MATH: Config = Config { measure_math: true, ..MEASURE };
 
 /// `base` with each FFT source.
 fn ffts(base: Config, size: FftSize) -> Vec<Config> {
-    [FftSource::Ch1, FftSource::Ch2, FftSource::Math].map(|source| Config { fft: Some(FftTake { size, source }), ..base }).to_vec()
+    [FftSource::Ch1, FftSource::Ch2, FftSource::Math]
+        .map(|source| Config { fft: Some(FftTake { size, source }), ..base })
+        .to_vec()
 }
 
 /// `base` with each decode read: a lane of its own or the pairs, of a running and of a held record.
 fn decodes(base: Config) -> Vec<Config> {
-    let take = |lane, live| Config { decode: Some(DecodeTake { first: 50, len: 20_000, lane, live }), ..base };
+    let take = |lane, live| Config {
+        decode: Some(DecodeTake { first: 50, len: 20_000, lane, live }),
+        ..base
+    };
     DECODES.iter().flat_map(|&lane| [take(lane, true), take(lane, false)]).collect()
 }
 
@@ -136,7 +148,7 @@ fn deferred(configs: Vec<Config>) -> Vec<Config> {
 /// Every kind of plan writes the recorded registers and pops the recorded points.
 #[test]
 fn every_plan_kind_keeps_its_bus_traffic() {
-    use FftSize::{K16, K8};
+    use FftSize::{K8, K16};
     let busy = |c| Config { arena_busy: true, ..c };
     let kinds: Vec<(&str, Vec<Config>)> = vec![
         ("display", vec![NONE]),
@@ -161,8 +173,16 @@ fn every_plan_kind_keeps_its_bus_traffic() {
         ("fft and decode", ffts(MEASURE, K8).into_iter().flat_map(decodes).collect()),
     ];
     let got: Vec<_> = kinds.iter().map(|(name, configs)| (*name, Traffic::of(configs))).collect();
-    let table: String = got.iter().map(|(name, t)| format!("    (\"{name}\", {}, {}, {}, 0x{:08X}),\n", t.plans, t.writes, t.points, t.crc)).collect();
-    let want: Vec<_> = PLANS.iter().map(|&(name, plans, writes, points, crc)| (name, Traffic { plans, writes, points, crc })).collect();
+    let table: String = got
+        .iter()
+        .map(|(name, t)| {
+            format!("    (\"{name}\", {}, {}, {}, 0x{:08X}),\n", t.plans, t.writes, t.points, t.crc)
+        })
+        .collect();
+    let want: Vec<_> = PLANS
+        .iter()
+        .map(|&(name, plans, writes, points, crc)| (name, Traffic { plans, writes, points, crc }))
+        .collect();
     assert!(got == want, "the bus traffic is now\n{table}");
 }
 

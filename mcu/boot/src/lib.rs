@@ -6,12 +6,12 @@
 pub mod crc;
 pub mod install;
 pub mod layout;
+pub mod original_backup;
 pub mod package;
 pub mod restore;
-pub mod original_backup;
-pub mod vendor_package;
 pub mod swap;
 pub mod update;
+pub mod vendor_package;
 
 #[cfg(test)]
 mod tests;

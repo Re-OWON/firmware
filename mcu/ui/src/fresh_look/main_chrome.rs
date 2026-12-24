@@ -6,9 +6,9 @@
 //! text = the T2 faces of `crate::face`.
 
 use crate::carbon::{CH1, CH2, GREEN, GREY1, GREY2, GROUND, LINE, ORANGE, RED};
-use crate::draw::{hline, outline, rect, vline, Area, KEY_AREA};
+use crate::draw::{Area, KEY_AREA, hline, outline, rect, vline};
 use crate::face::{self, T2};
-use crate::main_screen::{acq_tag_lp, px, Coupling, MainView, Pill, PowerShown};
+use crate::main_screen::{Coupling, MainView, Pill, PowerShown, acq_tag_lp, px};
 use crate::{Code, Frame};
 use fpgamap::focus::Focus;
 
@@ -284,7 +284,14 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
     if y0 <= y1 {
         vline(f, ZERO_TAB.1 + 2, y0, y1, c);
     }
-    face::text(f, T2.s, tag, tab_tag_pen(T2.s, tag, (ZERO_TAB.0, ZERO_TAB.1 + 1)), tab + 4, BLACK_INK);
+    face::text(
+        f,
+        T2.s,
+        tag,
+        tab_tag_pen(T2.s, tag, (ZERO_TAB.0, ZERO_TAB.1 + 1)),
+        tab + 4,
+        BLACK_INK,
+    );
 }
 
 /// The trigger level marker: tab cols 312..=319 rows row-5..=row+5, the pointer col 311 rows row-4..=row+4 (cut
@@ -319,7 +326,8 @@ pub(crate) const SCALE_ROOM: i32 = 52;
 /// split fits; else the whole text in the S face (M part empty; a fallback tier; the widest split "-20.0" M + "mV" S
 /// is 50 pen columns, wider than a 40-column slot; the TRIG level slot is 50 columns and never uses it).
 pub(crate) fn value_parts(text: &str, room: i32) -> (&str, &str) {
-    let number_end = text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(text.len());
+    let number_end =
+        text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(text.len());
     let (number, unit) = text.split_at(number_end);
     if T2.m.width(number) + T2.s.width(unit) <= room {
         return (number, unit);
@@ -383,7 +391,14 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
                 fill(f, x0 + CH_TAG_BOX.0, y0 + 4, x0 + CH_TAG_BOX.1, y0 + 16, GROUND);
             }
             let (box0, box1) = CH_TAG_BOX;
-            face::text(f, T2.s, ch.tag, x0 + tab_tag_pen(T2.s, ch.tag, (box0, box1)), s_base, ident);
+            face::text(
+                f,
+                T2.s,
+                ch.tag,
+                x0 + tab_tag_pen(T2.s, ch.tag, (box0, box1)),
+                s_base,
+                ident,
+            );
             // slot x0+12..=x0+63 before the coupling icon
             value_text(f, ch.scale, x0 + SCALE_X, SCALE_ROOM, m_base, ink(WHITE));
             coupling_icon(f, x0 + 64, y0 + 8, ch.coupling, ink(WHITE));
@@ -395,7 +410,14 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
                 // (GREY2) while filling, solid (WHITE) when locked, "ETS?" (ORANGE) after a timeout; the timebase slot
                 // ends 2 columns before it
                 let pen = x0 + 76 - T2.s.width(tag);
-                value_text(f, v.timebase, x0 + HOR_VALUE_X, HOR_VALUE_ROOM.min(pen - 2 - (x0 + HOR_VALUE_X)), m_base, ink(WHITE));
+                value_text(
+                    f,
+                    v.timebase,
+                    x0 + HOR_VALUE_X,
+                    HOR_VALUE_ROOM.min(pen - 2 - (x0 + HOR_VALUE_X)),
+                    m_base,
+                    ink(WHITE),
+                );
                 face::text(f, T2.s, tag, pen, s_base, ink(c));
             } else {
                 value_text(f, v.timebase, x0 + HOR_VALUE_X, HOR_VALUE_ROOM, m_base, ink(WHITE));
@@ -478,10 +500,15 @@ mod strip_tests {
         v.record_len = "64K";
         let img = crate::tests::image(|f| draw(f, &v));
         let img = &img;
-        let cols = |c: Code| (46..MEMORY_LINE.0 as usize).filter(move |&x| (0..19).any(|y| img.get(x, y) == c));
+        let cols = |c: Code| {
+            (46..MEMORY_LINE.0 as usize).filter(move |&x| (0..19).any(|y| img.get(x, y) == c))
+        };
         let rate_last = cols(GREY2).max().unwrap();
         let (rec_first, rec_last) = (cols(GREY1).min().unwrap(), cols(GREY1).max().unwrap());
-        assert!(rec_first >= rate_last + 3, "rate ink ends {rate_last}, record ink starts {rec_first}");
+        assert!(
+            rec_first >= rate_last + 3,
+            "rate ink ends {rate_last}, record ink starts {rec_first}"
+        );
         assert!(rec_last < MEMORY_LINE.0 as usize - 1, "record ink ends {rec_last}");
     }
 }

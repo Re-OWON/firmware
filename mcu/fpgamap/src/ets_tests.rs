@@ -19,12 +19,20 @@ const BOTH: [bool; 2] = [true, true];
 /// The first INTERP display setting (timebase x depth) of ratio `ratio` that the display aligns and ETS draws
 /// (source fits trig_align::SRC_MAX, a 300-point window, not 64K: real-time there) with the channels `ch_on`.
 fn setting(ratio: u16, ch_on: [bool; 2]) -> Option<(Acq, Window)> {
-    (0..TIMEBASES as u8).flat_map(|tb| Depth::ALL.into_iter().filter(|&d| d != Depth::K64).map(move |depth| (tb, depth))).find_map(|(tb, depth)| {
-        let acq = Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
-        let win = Window::of(&acq);
-        let (src, r) = win.interp_source()?;
-        (r == ratio && src.win_len as usize <= trig_align::SRC_MAX && win.win_len as u32 == crate::window::COLS).then_some((acq, win))
-    })
+    (0..TIMEBASES as u8)
+        .flat_map(|tb| {
+            Depth::ALL.into_iter().filter(|&d| d != Depth::K64).map(move |depth| (tb, depth))
+        })
+        .find_map(|(tb, depth)| {
+            let acq =
+                Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+            let win = Window::of(&acq);
+            let (src, r) = win.interp_source()?;
+            (r == ratio
+                && src.win_len as usize <= trig_align::SRC_MAX
+                && win.win_len as u32 == crate::window::COLS)
+                .then_some((acq, win))
+        })
 }
 
 /// Uniform random numbers in [0, 1) (xorshift32, fixed seed: the tests are deterministic).
@@ -60,7 +68,8 @@ impl Rec<'_> {
     }
 
     fn code(&self, lane: usize, k: usize) -> i8 {
-        let v = (self.sig)(k as f64 - self.t0()) * if lane == self.trigger_lane() { 1.0 } else { 0.5 };
+        let v =
+            (self.sig)(k as f64 - self.t0()) * if lane == self.trigger_lane() { 1.0 } else { 0.5 };
         v.round().clamp(-128.0, 127.0) as i8
     }
 
@@ -70,14 +79,35 @@ impl Rec<'_> {
 
     /// The shown lanes of the record: `ets` None = Acquisition Sample, Some = ETS with the record's facts. Returns the
     /// lanes (one that is off stays EMPTY), the trigger lane's skip and the bus log of the read.
-    fn read(&self, ets: Option<(&mut Hold, EtsRun)>) -> ([[Span; SPAN_COLS]; 2], u16, Vec<fpga_model::Access>) {
-        let (single, trigger, count) = (self.acq.regs().single(), self.trigger_lane(), self.count());
+    fn read(
+        &self,
+        ets: Option<(&mut Hold, EtsRun)>,
+    ) -> ([[Span; SPAN_COLS]; 2], u16, Vec<fpga_model::Access>) {
+        let (single, trigger, count) =
+            (self.acq.regs().single(), self.trigger_lane(), self.count());
         // SINGLE: the one channel is the trigger lane
         let mut bus = fifo(single, |ch, k| self.code(if single { trigger } else { ch }, k) as i32);
         let mut out = [[EMPTY; SPAN_COLS]; 2];
         let mut al = Align { edge: Some(EDGE), lane: trigger as u8, skip: None };
-        display_lanes(&mut bus, single, self.acq.ch_on, &mut out, [ChanY::default(); 2], true, self.win, self.acq, Partial::Whole, count, &mut al, ets);
-        assert_eq!(bus.pops, if single { count.div_ceil(2) } else { count } as usize, "one read for both lanes");
+        display_lanes(
+            &mut bus,
+            single,
+            self.acq.ch_on,
+            &mut out,
+            [ChanY::default(); 2],
+            true,
+            self.win,
+            self.acq,
+            Partial::Whole,
+            count,
+            &mut al,
+            ets,
+        );
+        assert_eq!(
+            bus.pops,
+            if single { count.div_ceil(2) } else { count } as usize,
+            "one read for both lanes"
+        );
         (out, al.skip.expect("aligned read"), bus.log().to_vec())
     }
 
@@ -97,7 +127,16 @@ impl Rec<'_> {
 fn bins_frame(hold: &Hold, lane: usize, acq: &Acq, win: &Window) -> [Span; SPAN_COLS] {
     let mut out = [EMPTY; SPAN_COLS];
     let (miss, tail) = Partial::Whole.mask(acq, win);
-    let mut cs = ColumnSpans::new(&mut out, ChanY::default(), Style::of(true, win.mode), 0, crate::window::COLS as u16 - 1, win.win_len as u32, miss).tail(tail);
+    let mut cs = ColumnSpans::new(
+        &mut out,
+        ChanY::default(),
+        Style::of(true, win.mode),
+        0,
+        crate::window::COLS as u16 - 1,
+        win.win_len as u32,
+        miss,
+    )
+    .tail(tail);
     hold.ets_points(lane, |v| cs.push(v));
     cs.finish();
     out
@@ -112,7 +151,13 @@ fn ets_on() -> Hold {
 /// Feeds `records` records of `sig` with crossing fractions from `frac(i)`; per record checks (the ETS read's bus
 /// log equals Sample's) and (locked: the shown lanes = ColumnSpans of the bin means; else pixel-identical to Sample).
 /// Returns the hold and the states after each record.
-fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut frac: impl FnMut(usize) -> f64) -> (Hold, Vec<EtsState>) {
+fn feed(
+    acq: &Acq,
+    win: &Window,
+    sig: &dyn Fn(f64) -> f64,
+    records: usize,
+    mut frac: impl FnMut(usize) -> f64,
+) -> (Hold, Vec<EtsState>) {
     let mut hold = ets_on();
     let mut states = Vec::new();
     for i in 0..records {
@@ -124,7 +169,11 @@ fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut f
         let st = hold.ets_state();
         if st == EtsState::Lock {
             for lane in (0..2).filter(|&l| acq.ch_on[l]) {
-                assert_eq!(ets[lane], bins_frame(&hold, lane, acq, win), "record {i} lane {lane}: locked = the bin means");
+                assert_eq!(
+                    ets[lane],
+                    bins_frame(&hold, lane, acq, win),
+                    "record {i} lane {lane}: locked = the bin means"
+                );
             }
         } else {
             assert_eq!(ets, sample, "record {i} ({st:?}): unlocked = Sample's frame");
@@ -142,18 +191,32 @@ fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
     let sig = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
     let mut singles = 0;
     for ratio in [5u16, 10, 20, 40] {
-        let settings: Vec<_> = [BOTH, [true, false], [false, true]].into_iter().filter_map(|on| setting(ratio, on)).collect();
+        let settings: Vec<_> = [BOTH, [true, false], [false, true]]
+            .into_iter()
+            .filter_map(|on| setting(ratio, on))
+            .collect();
         assert!(!settings.is_empty(), "no INTERP setting of ratio {ratio}");
         for (acq, win) in settings {
             singles += acq.regs().single() as u32;
             let mut rng = Rng(0x2545_f491 ^ ratio as u32);
             let (hold, states) = feed(&acq, &win, &sig, 400, |_| rng.next());
-            let first = states.iter().position(|&s| s == EtsState::Lock).unwrap_or_else(|| panic!("ratio {ratio}: no lock in 400 records ({:?})", hold.ets_report()));
+            let first = states.iter().position(|&s| s == EtsState::Lock).unwrap_or_else(|| {
+                panic!("ratio {ratio}: no lock in 400 records ({:?})", hold.ets_report())
+            });
             assert!(first > 0 && states[0] == EtsState::Fill, "ratio {ratio}: filling first");
             let kept = states[first..].iter().filter(|&&s| s == EtsState::Lock).count();
-            std::println!("ratio {ratio}: locked {kept} of {} records after the first lock; {:?}", 400 - first, hold.ets_report());
+            std::println!(
+                "ratio {ratio}: locked {kept} of {} records after the first lock; {:?}",
+                400 - first,
+                hold.ets_report()
+            );
             assert!(kept * 10 >= (400 - first) * 9, "ratio {ratio}: stays locked");
-            std::println!("ratio {ratio} tb {} {:?}: lock after {} records", acq.tb, acq.depth, first + 1);
+            std::println!(
+                "ratio {ratio} tb {} {:?}: lock after {} records",
+                acq.tb,
+                acq.depth,
+                first + 1
+            );
         }
     }
     assert!(singles > 0, "no SINGLE setting");
@@ -201,23 +264,34 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
             break;
         }
     }
-    let locked_at = locked_at.unwrap_or_else(|| panic!("no lock in 1200 records: {:?}", hold.ets_report()));
+    let locked_at =
+        locked_at.unwrap_or_else(|| panic!("no lock in 1200 records: {:?}", hold.ets_report()));
     assert_eq!(hold.ets_state(), EtsState::Lock);
     // the exact placement (`trig_align::ets_place` without its errors): the crossing at the trigger column 150 (+ 1
     // with vectors), i.e. column c = u x ratio - nominal - 1 + (3 - trig) x ratio... solved for u
-    let k = (trig_align::nominal_skip(&win, ratio) + 1) as f64 / ratio as f64 + 3.0 - trig_align::trig_index(&win, &acq) as f64;
+    let k = (trig_align::nominal_skip(&win, ratio) + 1) as f64 / ratio as f64 + 3.0
+        - trig_align::trig_index(&win, &acq) as f64;
     for (lane, amp) in [(0, 1.0), (1, 0.5)] {
         let mut pts = Vec::new();
         hold.ets_points(lane, |v| pts.push(v));
         let e = max_err(&pts, |c| amp * sig(c as f64 / ratio as f64 + k));
         worst_ets = worst_ets.max(e);
-        let errs: Vec<f64> = pts.iter().enumerate().map(|(c, &v)| v as f64 - amp * sig(c as f64 / ratio as f64 + k)).collect();
+        let errs: Vec<f64> = pts
+            .iter()
+            .enumerate()
+            .map(|(c, &v)| v as f64 - amp * sig(c as f64 / ratio as f64 + k))
+            .collect();
         let rms = (errs.iter().map(|e| e * e).sum::<f64>() / errs.len() as f64).sqrt();
         std::println!("lane {lane}: ETS max error {e:.2} codes, rms {rms:.2}");
     }
-    std::println!("lock after {locked_at} records; ETS max error {worst_ets:.2}, real-time (Lanczos) max error {worst_rt:.2} codes");
+    std::println!(
+        "lock after {locked_at} records; ETS max error {worst_ets:.2}, real-time (Lanczos) max error {worst_rt:.2} codes"
+    );
     assert!(worst_ets <= 2.0, "ETS trace {worst_ets:.2} codes from the truth");
-    assert!(worst_rt > 2.0, "the real-time frame is within 2 codes too ({worst_rt:.2}): the test does not separate");
+    assert!(
+        worst_rt > 2.0,
+        "the real-time frame is within 2 codes too ({worst_rt:.2}): the test does not separate"
+    );
 }
 
 /// Fast lock by coverage: (a) at ratios 5, 10, 20, 40 a
@@ -233,10 +307,13 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
 fn lock_by_coverage() {
     let sine = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
     for ratio in [5u16, 10, 20, 40] {
-        let (acq, win) = setting(ratio, BOTH).or_else(|| setting(ratio, [true, false])).unwrap_or_else(|| panic!("no INTERP setting of ratio {ratio}"));
+        let (acq, win) = setting(ratio, BOTH)
+            .or_else(|| setting(ratio, [true, false]))
+            .unwrap_or_else(|| panic!("no INTERP setting of ratio {ratio}"));
         let mut locked = 0;
         for seed in 0..100u32 {
-            let mut rng = Rng(0x9e37_79b9 ^ seed.wrapping_mul(0x85eb_ca6b).wrapping_add(ratio as u32));
+            let mut rng =
+                Rng(0x9e37_79b9 ^ seed.wrapping_mul(0x85eb_ca6b).wrapping_add(ratio as u32));
             let mut hold = ets_on();
             for _ in 0..40 {
                 let rec = Rec { acq: &acq, win: &win, sig: &sine, frac: rng.next() };
@@ -254,7 +331,8 @@ fn lock_by_coverage() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * 0.4;
     let sig = move |u: f64| 60.0 * (w * u).sin();
-    let k = (trig_align::nominal_skip(&win, 40) + 1) as f64 / 40.0 + 3.0 - trig_align::trig_index(&win, &acq) as f64;
+    let k = (trig_align::nominal_skip(&win, 40) + 1) as f64 / 40.0 + 3.0
+        - trig_align::trig_index(&win, &acq) as f64;
     let mut worst = 0.0f64;
     for seed in 0..20u32 {
         let mut rng = Rng(0x7f4a_7c15 ^ seed.wrapping_mul(0x85eb_ca6b));
@@ -268,17 +346,30 @@ fn lock_by_coverage() {
                 break;
             }
         }
-        let first = first.unwrap_or_else(|| panic!("seed {seed}: no lock in 400 records: {:?}", hold.ets_report()));
+        let first = first.unwrap_or_else(|| {
+            panic!("seed {seed}: no lock in 400 records: {:?}", hold.ets_report())
+        });
         for (lane, amp) in [(0, 1.0), (1, 0.5)] {
             let mut pts = Vec::new();
             hold.ets_points(lane, |v| pts.push(v));
             let e = max_err(&pts, |c| amp * sig(c as f64 / 40.0 + k));
-            let col = (0..pts.len()).max_by(|&a, &b| ((pts[a] as f64 - amp * sig(a as f64 / 40.0 + k)).abs()).total_cmp(&(pts[b] as f64 - amp * sig(b as f64 / 40.0 + k)).abs())).unwrap();
-            std::println!("seed {seed} lane {lane}: first lock at record {}, max error {e:.2} codes at column {col}", first + 1);
+            let col = (0..pts.len())
+                .max_by(|&a, &b| {
+                    ((pts[a] as f64 - amp * sig(a as f64 / 40.0 + k)).abs())
+                        .total_cmp(&(pts[b] as f64 - amp * sig(b as f64 / 40.0 + k)).abs())
+                })
+                .unwrap();
+            std::println!(
+                "seed {seed} lane {lane}: first lock at record {}, max error {e:.2} codes at column {col}",
+                first + 1
+            );
             worst = worst.max(e);
         }
     }
-    assert!(worst <= 12.5, "the first locked ETS trace is {worst:.2} codes from the truth (real-time frame: 16.68, d10a)");
+    assert!(
+        worst <= 12.5,
+        "the first locked ETS trace is {worst:.2} codes from the truth (real-time frame: 16.68, d10a)"
+    );
 }
 
 /// Case b: a 2 ns edge (0.25 sample, +-60 codes) at 125 MSa/s, random phase: most records see no sample on
@@ -301,9 +392,17 @@ fn d10c_commensurate_phase_times_out() {
     let w = 2.0 * core::f64::consts::PI * 0.4;
     let sig = move |u: f64| 60.0 * (w * u).sin();
     let (hold, states) = feed(&acq, &win, &sig, 600, |i| if i % 2 == 0 { 0.1 } else { 0.6 });
-    assert!(!states.contains(&EtsState::Lock), "commensurate phase locked: {:?}", hold.ets_report());
+    assert!(
+        !states.contains(&EtsState::Lock),
+        "commensurate phase locked: {:?}",
+        hold.ets_report()
+    );
     let first = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
-    assert_eq!(first + 1, crate::hold::ETS_AGE as usize, "timeout after ETS_AGE records without lock");
+    assert_eq!(
+        first + 1,
+        crate::hold::ETS_AGE as usize,
+        "timeout after ETS_AGE records without lock"
+    );
     let r = hold.ets_report();
     assert!(r.filled < r.total, "{r:?}");
 }
@@ -334,17 +433,24 @@ fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
         }
         std::println!("amp {amp}: nominal {} hist {hist:?}", trig_align::nominal_skip(&win, 40));
         let mean = hist.iter().sum::<u32>() / 20;
-        assert!(hist.iter().all(|&n| 2 * n >= mean && 2 * n <= 3 * mean), "amp {amp}: placement skewed {hist:?}");
+        assert!(
+            hist.iter().all(|&n| 2 * n >= mean && 2 * n <= 3 * mean),
+            "amp {amp}: placement skewed {hist:?}"
+        );
     }
 }
 
 /// RMS of the residual (rows) of a drawn lane around the least-squares sine of `period` columns (a column = the middle of
 /// its span): the residual of case 4 of the unit row f5ets.
 fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
-    let rows: Vec<([f64; 3], f64)> = lane.iter().enumerate().map(|(c, s)| {
-        let a = 2.0 * core::f64::consts::PI * c as f64 / period;
-        ([1.0, a.sin(), a.cos()], (s.top as f64 + s.bottom as f64) / 2.0)
-    }).collect();
+    let rows: Vec<([f64; 3], f64)> = lane
+        .iter()
+        .enumerate()
+        .map(|(c, s)| {
+            let a = 2.0 * core::f64::consts::PI * c as f64 / period;
+            ([1.0, a.sin(), a.cos()], (s.top as f64 + s.bottom as f64) / 2.0)
+        })
+        .collect();
     // normal equations [3 x 3 | 1], Gauss-Jordan (well conditioned: 1.6 periods)
     let mut m = [[0.0f64; 4]; 3];
     for (b, y) in &rows {
@@ -364,7 +470,8 @@ fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
             other.iter_mut().zip(row).for_each(|(v, r)| *v -= f * r);
         }
     }
-    let e2: f64 = rows.iter().map(|(b, y)| (y - (0..3).map(|i| b[i] * m[i][3]).sum::<f64>()).powi(2)).sum();
+    let e2: f64 =
+        rows.iter().map(|(b, y)| (y - (0..3).map(|i| b[i] * m[i][3]).sum::<f64>()).powi(2)).sum();
     (e2 / rows.len() as f64).sqrt()
 }
 
@@ -385,14 +492,16 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
         let run = EtsRun { gain: [read; 2], ..RUN };
         let amp = 25.5 * 1024.0 / gain as f64;
         let sig = move |u: f64| {
-            let adc = (-0.41 + amp * (2.0 * core::f64::consts::PI * cycles * u).sin()).round() as i32;
+            let adc =
+                (-0.41 + amp * (2.0 * core::f64::consts::PI * cycles * u).sin()).round() as i32;
             ((adc * gain + half) >> 10) as f64
         };
         let mut sum = 0.0;
         for seed in 1..=8 {
             let (mut rng, mut hold) = (Rng(0x0bad_cafe * seed), ets_on());
             for i in 0..600 {
-                let (out, ..) = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() }.read(Some((&mut hold, run)));
+                let (out, ..) = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() }
+                    .read(Some((&mut hold, run)));
                 if i >= 400 && i % 10 == 0 {
                     assert_eq!(hold.ets_state(), EtsState::Lock);
                     sum += sine_residual(&out[0], 40.0 / cycles);
@@ -401,16 +510,25 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
         }
         sum / 160.0
     };
-    let (unity, cut, nearest) = (residual(1024, 512, 1024), residual(963, 0, 1024), residual(963, 512, 1024));
-    std::println!("ETS residual: gain 1024 {unity:.4}, 963 cut off {cut:.4}, 963 nearest {nearest:.4} rows");
+    let (unity, cut, nearest) =
+        (residual(1024, 512, 1024), residual(963, 0, 1024), residual(963, 512, 1024));
+    std::println!(
+        "ETS residual: gain 1024 {unity:.4}, 963 cut off {cut:.4}, 963 nearest {nearest:.4} rows"
+    );
     assert_eq!(unity, residual(1024, 0, 1024), "at gain 1024 both gain stages give the ADC code");
     assert!(unity < 0.26, "placement, bins and drawing alone: {unity:.3}");
-    assert!(cut > unity + 0.08 && nearest > cut + 0.03 && nearest < 0.47, "cut off {cut:.3}, nearest {nearest:.3}");
+    assert!(
+        cut > unity + 0.08 && nearest > cut + 0.03 && nearest < 0.47,
+        "cut off {cut:.3}, nearest {nearest:.3}"
+    );
     // Third case: the same records through the fixed read-out, which is told the gain rows (`code64`: the bins take the
     // mean of the ADC codes a stored code stands for, `ets_place` the same for its taps): the second rounding is gone.
-    let cases = [963, 955].map(|gain| (gain, residual(gain, 512, gain as i16), residual(gain, 512, 1024)));
+    let cases =
+        [963, 955].map(|gain| (gain, residual(gain, 512, gain as i16), residual(gain, 512, 1024)));
     for (gain, fixed, rounded) in cases {
-        std::println!("ETS residual: gain {gain} rounded {rounded:.4}, read with the gain {fixed:.4} rows (gain 1024 {unity:.4})");
+        std::println!(
+            "ETS residual: gain {gain} rounded {rounded:.4}, read with the gain {fixed:.4} rows (gain 1024 {unity:.4})"
+        );
     }
     // A gain < 1024 stores some neighbour ADC codes as one: that part no read-out gets back. The ADC and gain stage alone, in
     // one-column bins (computed outside this test): 0.137 codes at 1024, 0.245 / 0.192 through `code64` at 963 / 955, and
@@ -418,6 +536,9 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
     for ((gain, fixed, rounded), part) in cases.into_iter().zip([0.245f64, 0.192]) {
         let limit = (unity * unity - 0.137 * 0.137 + part * part).sqrt();
         assert!(fixed <= limit, "gain {gain}: read-out with the gain {fixed:.4} > {limit:.4}");
-        assert!(fixed < rounded, "gain {gain}: read-out with the gain {fixed:.4} not below the rounded {rounded:.4}");
+        assert!(
+            fixed < rounded,
+            "gain {gain}: read-out with the gain {fixed:.4} not below the rounded {rounded:.4}"
+        );
     }
 }

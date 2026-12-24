@@ -11,12 +11,12 @@ use crate::gpio::PortA;
 use crate::msc::Disk;
 use crate::ports::PortB;
 use crate::run::{Drive, PowerKey};
-use crate::spi_flash::{SpiFlash, SECTOR_SIZE};
+use crate::spi_flash::{SECTOR_SIZE, SpiFlash};
 use boot::ReadOnly;
-#[cfg(feature = "install")]
-use boot::vendor_package::{check, host_brought_package, update};
 #[cfg(feature = "restore")]
 use boot::restore::{check, host_brought_package, update};
+#[cfg(feature = "install")]
+use boot::vendor_package::{check, host_brought_package, update};
 #[cfg(not(feature = "swap"))]
 use boot::{
     package::check,
@@ -26,7 +26,8 @@ use gd32f3::gd32f303 as pac;
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd_storage::subclass::scsi::Scsi;
 
-static USBD: usbd::Peripheral<usbd::Mmio> = usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
+static USBD: usbd::Peripheral<usbd::Mmio> =
+    usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
 
 /// Same prescaler and reset sequence as the app (mcu/fw usb.rs `enable_clock`): 120 MHz / 2.5 = 48 MHz.
 fn enable_clock() {
@@ -48,20 +49,34 @@ const CFG_OUTPUT_PUSH_PULL_50MHZ: u32 = 0b0011;
 /// The host has written and then left the drive alone this long: look for a package.
 const QUIET_CYCLES: u32 = 3 * SYSCLK_HZ;
 
-pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: PortB, rcu: &pac::RCU, clock: Clock, block: &mut [u8; SECTOR_SIZE]) -> ! {
+pub fn run(
+    mut chip: Hardware,
+    flash: Option<SpiFlash>,
+    port_a: &PortA,
+    port_b: PortB,
+    rcu: &pac::RCU,
+    clock: Clock,
+    block: &mut [u8; SECTOR_SIZE],
+) -> ! {
     rcu.apb2en.modify(|_, w| w.pben().set_bit());
     port_b.set_pins(1 << PULL_UP);
     port_b.set_pin_config(PULL_UP, CFG_OUTPUT_PUSH_PULL_50MHZ);
 
     // Before the host gets the drive: a package left on it is not one the host brings.
-    let mut seen = flash.as_ref().and_then(|flash| check(&mut chip, &mut ReadOnly(Drive { flash, port: port_a }), block).ok());
+    let mut seen = flash.as_ref().and_then(|flash| {
+        check(&mut chip, &mut ReadOnly(Drive { flash, port: port_a }), block).ok()
+    });
 
     let mut transport = [0u8; 512];
     let bus = usbd::UsbBus::new(&USBD);
     let (Ok(mut scsi), Ok(builder)) = (
         Scsi::new(&bus, 64, 0, &mut transport[..]),
-        UsbDeviceBuilder::new(&bus, UsbVidPid(0x5345, 0x1235))
-            .strings(&[StringDescriptors::default().manufacturer("Re:OWON").product("HDS307S rescue").serial_number("RESCUE")]),
+        UsbDeviceBuilder::new(&bus, UsbVidPid(0x5345, 0x1235)).strings(&[
+            StringDescriptors::default()
+                .manufacturer("Re:OWON")
+                .product("HDS307S rescue")
+                .serial_number("RESCUE"),
+        ]),
     ) else {
         cortex_m::peripheral::SCB::sys_reset()
     };

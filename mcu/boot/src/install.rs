@@ -6,7 +6,7 @@
 
 use crate::layout::{APP_BASE, FLASH_BASE, PAGE};
 use crate::original_backup::{self, Fault};
-use crate::{crc, swap, Chip};
+use crate::{Chip, crc, swap};
 use fat::{Disk, Sector};
 
 /// The pages of our bootloader: everything below its app.
@@ -33,7 +33,13 @@ pub enum Stopped {
 }
 
 /// `program` = the two vector words of the installer. Ok = our bootloader is in place and read back: reset.
-pub fn install<D: Disk>(chip: &mut impl Chip, disk: &mut D, payload: Payload, program: [u32; 2], buf: &mut Sector) -> Result<(), Stopped> {
+pub fn install<D: Disk>(
+    chip: &mut impl Chip,
+    disk: &mut D,
+    payload: Payload,
+    program: [u32; 2],
+    buf: &mut Sector,
+) -> Result<(), Stopped> {
     if payload.image.len() > (PAGES * PAGE) as usize || crc_of(chip, payload.image) != payload.crc {
         return Err(Stopped::Payload);
     }
@@ -68,7 +74,9 @@ fn save<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut Sector) -> Result
     let _ = fat::recover(disk, buf);
     match original_backup::open(chip, disk, buf) {
         Ok(kept) if kept.is_of_flash(chip) => Ok(()),
-        Ok(_) | Err(Fault::Missing | Fault::Damaged) => original_backup::write(chip, disk, buf).map(|_| ()),
+        Ok(_) | Err(Fault::Missing | Fault::Damaged) => {
+            original_backup::write(chip, disk, buf).map(|_| ())
+        }
         Err(fault) => Err(fault),
     }
 }

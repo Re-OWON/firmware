@@ -29,8 +29,21 @@ pub struct Drive<'a, 'b> {
 
 impl<'a, 'b> Drive<'a, 'b> {
     /// The main loop's Drive (main's locals, borrowed for the call).
-    pub fn new(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut(), msc: &'a mut msc::Disk<'b>) -> Self {
-        Drive { flash, port, kick, data: msc.data_start(), msc: Some(msc), pending: 0, table_open: false }
+    pub fn new(
+        flash: Option<&'a SpiFlash>,
+        port: &'a PortA,
+        kick: &'a mut dyn FnMut(),
+        msc: &'a mut msc::Disk<'b>,
+    ) -> Self {
+        Drive {
+            flash,
+            port,
+            kick,
+            data: msc.data_start(),
+            msc: Some(msc),
+            pending: 0,
+            table_open: false,
+        }
     }
 
     /// Boot only, before the MSC disk exists (Saver::open / RefIo::open pass the raw block themselves): `lend` = Busy.
@@ -97,13 +110,21 @@ impl<'a, 'b> Drive<'a, 'b> {
 /// The app's own saves go through `Drive::write_sector`, never through the guard.
 #[cfg(table_guard)]
 #[inline(never)] // cold; the guard's buffers must not lie on the caller's frame
-pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), disk: &mut msc::Disk<'_>) {
+pub fn table_guard_session(
+    configured: bool,
+    flash: Option<&SpiFlash>,
+    port: &PortA,
+    kick: &mut dyn FnMut(),
+    disk: &mut msc::Disk<'_>,
+) {
     if !configured {
         disk.unplugged();
     } else if disk.replug_due() {
         disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
         // the data start of the volume the host now sees (BPB): below it a firmware write is metadata (stale-mount rule)
-        disk.set_data_start(fat::Volume::mount(&mut Drive::boot(flash, port, kick)).map_or(u32::MAX, |v| v.data));
+        disk.set_data_start(
+            fat::Volume::mount(&mut Drive::boot(flash, port, kick)).map_or(u32::MAX, |v| v.data),
+        );
     }
 }
 
@@ -115,7 +136,11 @@ pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &Po
 #[inline(never)] // cold; the drive walk must not lie on the caller's frame
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn restore_table(
-    flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), disk: &mut msc::Disk<'_>, calibration: &[u8; settings::calib::LEN],
+    flash: Option<&SpiFlash>,
+    port: &PortA,
+    kick: &mut dyn FnMut(),
+    disk: &mut msc::Disk<'_>,
+    calibration: &[u8; settings::calib::LEN],
 ) -> Result<settings::table::State, NotLent> {
     let state = Drive::new(flash, port, kick, disk).lend(|d, buf| {
         d.table_open = true; // the drive ends with this statement
@@ -171,6 +196,11 @@ impl fat::Disk for Drive<'_, '_> {
 /// after it meet the same and report it.
 #[inline(never)] // its frame is gone before main's deep calls
 #[cfg_attr(target_os = "none", optimize(size))] // boot only = cold, size
-pub(crate) fn recover(flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), block: &mut Sector) {
+pub(crate) fn recover(
+    flash: Option<&SpiFlash>,
+    port: &PortA,
+    kick: &mut dyn FnMut(),
+    block: &mut Sector,
+) {
     let _ = fat::recover(&mut Drive::boot(flash, port, kick), block);
 }

@@ -70,8 +70,22 @@ task_list!(
 
 /// The task list of the owners (pass_power, pass_files, pass_draw, FRAME? and the screenshot's progress).
 #[inline(always)]
-pub(crate) fn list<'a>(selfcal: &'a SelfCalState, files: &'a FileState, disk: &'a msc::Disk<'static>) -> Tasks<'a> {
-    Tasks { selfcal, csv: &files.csv, decode_csv: &files.decode_csv, bode_csv: &files.bode_csv, fft_csv: &files.fft_csv, shot: &files.shot, disk, log: &files.log, arb: &files.arb }
+pub(crate) fn list<'a>(
+    selfcal: &'a SelfCalState,
+    files: &'a FileState,
+    disk: &'a msc::Disk<'static>,
+) -> Tasks<'a> {
+    Tasks {
+        selfcal,
+        csv: &files.csv,
+        decode_csv: &files.decode_csv,
+        bode_csv: &files.bode_csv,
+        fft_csv: &files.fft_csv,
+        shot: &files.shot,
+        disk,
+        log: &files.log,
+        arb: &files.arb,
+    }
 }
 
 /// A CSV save holds the read-out arbiter: auto-off waits, its passes are left out of the LOOP? maximum, the bar shows `percent`.

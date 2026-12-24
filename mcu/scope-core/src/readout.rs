@@ -47,8 +47,16 @@ pub enum Holder {
 }
 
 /// Every holder, in the order `refusing` reports the first refuser.
-pub const HOLDERS: [Holder; 8] =
-    [Holder::Screen, Holder::Csv, Holder::Shot, Holder::RefSave, Holder::Shadow, Holder::ShadowLoop, Holder::Console, Holder::Scan];
+pub const HOLDERS: [Holder; 8] = [
+    Holder::Screen,
+    Holder::Csv,
+    Holder::Shot,
+    Holder::RefSave,
+    Holder::Shadow,
+    Holder::ShadowLoop,
+    Holder::Console,
+    Holder::Scan,
+];
 
 /// What a requester does to a holder that holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,7 +133,9 @@ impl ReadOut {
 
     /// Claim for `holder`: None while a holder refuses it, one it preempts still holds, or it holds already.
     pub fn claim(&self, holder: Holder) -> Option<Claim<'_>> {
-        let blocked = HOLDERS.into_iter().any(|h| self.is_held(h) && (h == holder || rule(holder, h) != Rule::Coexist));
+        let blocked = HOLDERS
+            .into_iter()
+            .any(|h| self.is_held(h) && (h == holder || rule(holder, h) != Rule::Coexist));
         if blocked {
             return None;
         }
@@ -136,14 +146,19 @@ impl ReadOut {
     /// Claim for `holder` after the holder it preempts (`preempts`) is aborted by `abort` (the caller drops that claim,
     /// e.g. fw `Shadow::abort` for a loop run); Err(the first holder in the way: a refuser, a preempted one `abort`
     /// left holding, or `holder` itself) for the busy reply.
-    pub fn claim_preempting(&self, holder: Holder, abort: impl FnOnce(Holder)) -> Result<Claim<'_>, Holder> {
+    pub fn claim_preempting(
+        &self,
+        holder: Holder,
+        abort: impl FnOnce(Holder),
+    ) -> Result<Claim<'_>, Holder> {
         if let Some(h) = self.refusing(holder) {
             return Err(h);
         }
         if let Some(h) = self.preempts(holder) {
             abort(h);
         }
-        self.claim(holder).ok_or_else(|| self.refusing(holder).or(self.preempts(holder)).unwrap_or(holder))
+        self.claim(holder)
+            .ok_or_else(|| self.refusing(holder).or(self.preempts(holder)).unwrap_or(holder))
     }
 }
 
@@ -226,7 +241,10 @@ mod tests {
                 drop(second);
                 assert_eq!(ro.refusing(req), (rule(req, held) == Rule::Refuse).then_some(held));
                 assert_eq!(ro.blocked_by(req, held), rule(req, held) == Rule::Refuse);
-                assert_eq!(ro.preempts(req), (req != held && rule(req, held) == Rule::Preempt).then_some(held));
+                assert_eq!(
+                    ro.preempts(req),
+                    (req != held && rule(req, held) == Rule::Preempt).then_some(held)
+                );
                 drop(first);
                 assert!(ro.claim(req).is_some(), "{req:?} free after {held:?} dropped");
             }
@@ -237,7 +255,9 @@ mod tests {
     #[test]
     fn table_rows() {
         use Holder::*;
-        let of = |req: Holder, r: Rule| HOLDERS.into_iter().filter(|&h| rule(req, h) == r).collect::<Vec<_>>();
+        let of = |req: Holder, r: Rule| {
+            HOLDERS.into_iter().filter(|&h| rule(req, h) == r).collect::<Vec<_>>()
+        };
         assert_eq!(of(Screen, Rule::Refuse), [Csv]);
         assert_eq!(of(Csv, Rule::Refuse), [Screen, Csv]);
         assert_eq!(of(Shot, Rule::Refuse), [Csv, Shot]);
@@ -287,7 +307,11 @@ mod tests {
                 aborted = Some(h);
                 *run.borrow_mut() = None; // Shadow::abort drops the run's claim
             });
-            assert_eq!(got.as_ref().map(Claim::holder), Ok(Holder::Console), "pass {pass}: RDUMP? gets the read-out");
+            assert_eq!(
+                got.as_ref().map(Claim::holder),
+                Ok(Holder::Console),
+                "pass {pass}: RDUMP? gets the read-out"
+            );
             assert_eq!(aborted, Some(Holder::ShadowLoop));
             assert!(run.borrow().is_none(), "the loop run was aborted");
         }
@@ -295,7 +319,10 @@ mod tests {
         for held in [Holder::Shadow, Holder::Screen, Holder::Csv] {
             let ro = ReadOut::new();
             let _h = ro.claim(held).unwrap();
-            assert_eq!(ro.claim_preempting(Holder::Console, |h| panic!("{h:?} aborted")).err(), Some(held));
+            assert_eq!(
+                ro.claim_preempting(Holder::Console, |h| panic!("{h:?} aborted")).err(),
+                Some(held)
+            );
         }
         // an abort that leaves the loop holding: busy, named
         let ro = ReadOut::new();
@@ -316,7 +343,9 @@ mod tests {
     #[test]
     fn scan_claim_under_each_holder() {
         use Holder::*;
-        for (held, ok) in [(Screen, false), (Csv, false), (Shot, false), (RefSave, true), (Console, true)] {
+        for (held, ok) in
+            [(Screen, false), (Csv, false), (Shot, false), (RefSave, true), (Console, true)]
+        {
             let ro = ReadOut::new();
             let _held = ro.claim(held).unwrap();
             assert_eq!(ro.claim(Scan).is_some(), ok, "Scan while {held:?} holds");

@@ -6,10 +6,10 @@
 //! then the app. The type of the app is 1; vendor files give the FPGA the same type.
 
 use crate::crc::Crc;
-use crate::layout::{PAGE, STATUS_PAGE, ORIGINAL_APP_BASE};
+use crate::layout::{ORIGINAL_APP_BASE, PAGE, STATUS_PAGE};
 use crate::package::Refused;
 use crate::update::Failure;
-use crate::{swap, u32_at, Chip, FlashFault, ReadOnly, Source};
+use crate::{Chip, FlashFault, ReadOnly, Source, swap, u32_at};
 use fat::{Cursor, Entry, Volume};
 
 const FILE_NAME: &str = "Scope.upp";
@@ -38,7 +38,11 @@ pub struct Package {
 
 /// The whole file is read: the original bootloader clears its flag before it looks at the file, so a bad one would cost
 /// the user another round. `buf` holds a multiple of 8 bytes, 0xA0 or more.
-pub fn check(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [u8]) -> Result<Package, Refused> {
+pub fn check(
+    chip: &mut impl Chip,
+    disk: &mut ReadOnly<impl Source>,
+    buf: &mut [u8],
+) -> Result<Package, Refused> {
     let volume = Volume::mount(disk).map_err(|_| Refused::NoFile)?;
     let file = match volume.lookup(disk, FILE_NAME) {
         Ok(Some(file)) if !file.is_dir() => file,
@@ -95,13 +99,22 @@ fn check_head(plain: &[u8], file_len: u32) -> Result<(), Refused> {
 
 /// After the host has written to the drive: true = it brought a good file and a bootloader is there to install it.
 /// `seen` is the good file of the last look; the first look is before the host gets the drive.
-pub fn host_brought_package(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, seen: &mut Option<Package>, buf: &mut [u8]) -> bool {
+pub fn host_brought_package(
+    chip: &mut impl Chip,
+    disk: &mut ReadOnly<impl Source>,
+    seen: &mut Option<Package>,
+    buf: &mut [u8],
+) -> bool {
     let before = core::mem::replace(seen, check(chip, disk, buf).ok());
     seen.is_some() && before != *seen && swap::bootloader_starts(chip)
 }
 
 /// Check the file once more and set the update flag of the original bootloader.
-pub fn update(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [u8]) -> Result<(), Failure> {
+pub fn update(
+    chip: &mut impl Chip,
+    disk: &mut ReadOnly<impl Source>,
+    buf: &mut [u8],
+) -> Result<(), Failure> {
     check(chip, disk, buf).map_err(Failure::Refused)?;
     arm(chip, buf).map_err(|_| Failure::Write)
 }
@@ -121,7 +134,8 @@ pub(crate) fn write_armed(chip: &mut impl Chip, page: &mut [u8]) -> Result<(), F
     let address = |word: u32| STATUS_PAGE + word * 4;
     page[UPDATE_FLAG_WORD as usize * 4..][..4].copy_from_slice(&1u32.to_le_bytes());
     let wanted = |word: u32| u32_at(page, word as usize * 4);
-    let holds = |chip: &_| (0..PAGE_WORDS).all(|word| Chip::word(chip, address(word)) == wanted(word));
+    let holds =
+        |chip: &_| (0..PAGE_WORDS).all(|word| Chip::word(chip, address(word)) == wanted(word));
     for _ in 0..3 {
         if holds(chip) {
             break;
@@ -132,7 +146,10 @@ pub(crate) fn write_armed(chip: &mut impl Chip, page: &mut [u8]) -> Result<(), F
 }
 
 /// Erase and program the status page, the flag word last.
-pub(crate) fn write_status(chip: &mut impl Chip, wanted: &impl Fn(u32) -> u32) -> Result<(), FlashFault> {
+pub(crate) fn write_status(
+    chip: &mut impl Chip,
+    wanted: &impl Fn(u32) -> u32,
+) -> Result<(), FlashFault> {
     chip.erase(STATUS_PAGE)?;
     let others = (0..PAGE_WORDS).filter(|&word| word != UPDATE_FLAG_WORD);
     for word in others.chain([UPDATE_FLAG_WORD]) {
@@ -165,10 +182,20 @@ mod tests {
         let size = 0xA0 + fpga + app;
         for fpga_type in [0, 1] {
             let sections = [(fpga_type, 0xA0, fpga), (APP, 0xA0 + fpga, app)];
-            assert_eq!(check_head(&head(sections), size), Ok(()), "FPGA section of type {fpga_type}");
+            assert_eq!(
+                check_head(&head(sections), size),
+                Ok(()),
+                "FPGA section of type {fpga_type}"
+            );
         }
-        for second in [(0, 0xA0, app), (APP, 0xA0, 0), (APP, 0xA0, APP_MAX + 1), (APP, size - app + 1, app)] {
-            assert_eq!(check_head(&head([(APP, 0xA0, app), second]), size), Err(Refused::AppLength), "{second:?}");
+        for second in
+            [(0, 0xA0, app), (APP, 0xA0, 0), (APP, 0xA0, APP_MAX + 1), (APP, size - app + 1, app)]
+        {
+            assert_eq!(
+                check_head(&head([(APP, 0xA0, app), second]), size),
+                Err(Refused::AppLength),
+                "{second:?}"
+            );
         }
     }
 }

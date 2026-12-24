@@ -4,12 +4,12 @@
 //! programmed nothing, every erase / program lies in `layout::writable`, the bytes outside it are unchanged, the
 //! reads of one update stay below `READ_BUDGET`, and an accepted update leaves exactly the package's app in flash.
 use crate::layout::*;
-use crate::package::{check, Refused};
-use crate::update::{boot, update, valid_app, Failure};
-use crate::{u32_at, Chip, FlashFault, ReadOnly, Source};
+use crate::package::{Refused, check};
+use crate::update::{Failure, boot, update, valid_app};
+use crate::{Chip, FlashFault, ReadOnly, Source, u32_at};
 use fat::test_support::MemDisk;
-use fat::{Volume, SECTOR};
-use settings::update_file::{HeaderError, HEADER, MAGIC, VERSION};
+use fat::{SECTOR, Volume};
+use settings::update_file::{HEADER, HeaderError, MAGIC, VERSION};
 use settings::upgrade_record as status;
 use std::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 
@@ -59,7 +59,10 @@ impl Flash {
 
 impl Chip for Flash {
     fn word(&self, address: u32) -> u32 {
-        assert!(address % 4 == 0 && (FLASH..FLASH + 0x80000 - 3).contains(&address), "read of {address:#x}");
+        assert!(
+            address % 4 == 0 && (FLASH..FLASH + 0x80000 - 3).contains(&address),
+            "read of {address:#x}"
+        );
         u32_at(&self.mem, (address - FLASH) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
@@ -72,7 +75,10 @@ impl Chip for Flash {
         Ok(())
     }
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
-        assert!(address % 4 == 0 && writable(address), "program of {address:#x} outside the writable area");
+        assert!(
+            address % 4 == 0 && writable(address),
+            "program of {address:#x} outside the writable area"
+        );
         if self.word(address) != u32::MAX || self.failing() {
             return Err(FlashFault);
         }
@@ -122,7 +128,12 @@ impl Source for Drive<'_> {
 
 /// CRC-32 (zlib form), bit by bit.
 fn zlib(bytes: &[u8]) -> u32 {
-    !bytes.iter().fold(u32::MAX, |crc, &byte| (0..8).fold(crc ^ u32::from(byte), |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }))
+    !bytes.iter().fold(u32::MAX, |crc, &byte| {
+        (0..8).fold(
+            crc ^ u32::from(byte),
+            |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 },
+        )
+    })
 }
 
 fn put(p: &mut [u8], at: usize, value: u32) {
@@ -135,7 +146,13 @@ fn put(p: &mut [u8], at: usize, value: u32) {
 fn package(app: &[u8], fpga: &[u8]) -> Vec<u8> {
     let mut p = MAGIC.to_vec();
     p.resize(HEADER, 0);
-    for (field, value) in [(8, VERSION), (0x20, APP_BASE), (0x24, app.len() as u32), (0x2C, fpga.len() as u32), (0x30, zlib(fpga))] {
+    for (field, value) in [
+        (8, VERSION),
+        (0x20, APP_BASE),
+        (0x24, app.len() as u32),
+        (0x2C, fpga.len() as u32),
+        (0x30, zlib(fpga)),
+    ] {
         put(&mut p, field, value);
     }
     p.extend(app);
@@ -169,7 +186,9 @@ fn image(rng: &mut garbage::Lcg, len: usize, vectors: bool) -> Vec<u8> {
     let mut app = rng.bytes(len);
     if vectors && len >= 8 {
         app[..4].copy_from_slice(&(RAM_START + 4 * (1 + rng.below(0x3FFF))).to_le_bytes());
-        app[4..8].copy_from_slice(&((APP_BASE + 8 + rng.below(len as u32 - 7).min(len as u32 - 8)) | 1).to_le_bytes());
+        app[4..8].copy_from_slice(
+            &((APP_BASE + 8 + rng.below(len as u32 - 7).min(len as u32 - 8)) | 1).to_le_bytes(),
+        );
         if rng.chance(8) {
             app[4..8].copy_from_slice(&rng.u32().to_le_bytes());
         }
@@ -179,12 +198,24 @@ fn image(rng: &mut garbage::Lcg, len: usize, vectors: bool) -> Vec<u8> {
 
 /// A 32-bit value at or beside a limit of the package fields, or random.
 fn edge(rng: &mut garbage::Lcg, size: u32) -> u32 {
-    let edges = [0, 1, 7, 8, 9, size.saturating_sub(HEADER as u32), size.wrapping_sub(1), size, size + 1, APP_MAX - 1, APP_MAX, APP_MAX + 1, APP_BASE, u32::MAX, u32::MAX - 3];
-    if rng.chance(4) {
-        rng.u32()
-    } else {
-        *rng.pick(&edges)
-    }
+    let edges = [
+        0,
+        1,
+        7,
+        8,
+        9,
+        size.saturating_sub(HEADER as u32),
+        size.wrapping_sub(1),
+        size,
+        size + 1,
+        APP_MAX - 1,
+        APP_MAX,
+        APP_MAX + 1,
+        APP_BASE,
+        u32::MAX,
+        u32::MAX - 3,
+    ];
+    if rng.chance(4) { rng.u32() } else { *rng.pick(&edges) }
 }
 
 fn mutate(rng: &mut garbage::Lcg, p: &mut Vec<u8>) {
@@ -245,17 +276,26 @@ fn update_package_mutated_and_random() {
     d[SECTOR..SECTOR + 3].copy_from_slice(&[0xF8, 0xFF, 0xFF]);
     let mut disk = MemDisk::new(d);
     let volume = Volume::mount(&mut disk).unwrap();
-    let entry = volume.create_len(&mut disk, &mut [0; SECTOR], "", "REOWON.UPP", CHAIN * SECTOR as u32).unwrap();
+    let entry = volume
+        .create_len(&mut disk, &mut [0; SECTOR], "", "REOWON.UPP", CHAIN * SECTOR as u32)
+        .unwrap();
     let data = volume.data as usize + (entry.cluster as usize - 2) * SECTOR;
     let size_at = entry.at as usize + 28;
 
     let mut flash = Flash::new();
-    let outside = [flash.mem[..(APP_BASE - FLASH) as usize].to_vec(), flash.mem[(STATUS_PAGE + PAGE - FLASH) as usize..].to_vec()];
+    let outside = [
+        flash.mem[..(APP_BASE - FLASH) as usize].to_vec(),
+        flash.mem[(STATUS_PAGE + PAGE - FLASH) as usize..].to_vec(),
+    ];
     let mut dirty = 0usize;
     let mut tally = Tally::default();
     garbage::run("update_package", 0x55AA_0001, garbage::ROUNDS, |rng, round| {
         // the package: mostly short (the pages of one update are few), now and then the longest the file can be
-        let len = if rng.chance(150) { APP_MAX as usize - rng.below(3000) as usize } else { 8 + rng.below(5000) as usize };
+        let len = if rng.chance(150) {
+            APP_MAX as usize - rng.below(3000) as usize
+        } else {
+            8 + rng.below(5000) as usize
+        };
         let vectors = !rng.chance(4);
         let app = image(rng, len, vectors);
         let fpga_len = if rng.chance(2) { rng.below(FPGA_MAX) as usize } else { 0 };
@@ -267,7 +307,8 @@ fn update_package_mutated_and_random() {
         if !rng.chance(5) {
             seal_header(&mut p);
         }
-        let stored = if rng.chance(8) { rng.u32() % (CHAIN * SECTOR as u32 + 8192) } else { p.len() as u32 };
+        let stored =
+            if rng.chance(8) { rng.u32() % (CHAIN * SECTOR as u32 + 8192) } else { p.len() as u32 };
         disk.d[data..data + dirty].fill(0);
         disk.d[data..data + p.len()].copy_from_slice(&p);
         disk.d[size_at..size_at + 4].copy_from_slice(&stored.to_le_bytes());
@@ -279,7 +320,12 @@ fn update_package_mutated_and_random() {
         // a page read walks the FAT chain from the file's first cluster (Volume::nth_cluster): one read per cluster before it
         let bytes = stored.max(p.len() as u32);
         let limit = 100 + PASSES * (bytes / PAGE + 2) * (bytes / SECTOR as u32 + 4);
-        let source = Drive { disk: &mut disk, reads: 0, limit, fail_from: rng.chance(6).then(|| rng.below(40)) };
+        let source = Drive {
+            disk: &mut disk,
+            reads: 0,
+            limit,
+            fail_from: rng.chance(6).then(|| rng.below(40)),
+        };
         let mut buf = [0u8; SECTOR];
         let (fail_reads, fail_flash) = (source.fail_from.is_some(), flash.fail_from.is_some());
         let before = flash.mem.clone();
@@ -302,12 +348,21 @@ fn update_package_mutated_and_random() {
             match result {
                 Ok(()) => {
                     tally.ok += 1;
-                    let (len, crc) = valid_app(&mut flash).expect("accepted update leaves a valid app");
+                    let (len, crc) =
+                        valid_app(&mut flash).expect("accepted update leaves a valid app");
                     let app = &flash.mem[(APP_BASE - FLASH) as usize..][..len as usize];
                     assert_eq!(zlib(app), crc);
                     assert_eq!(len, u32_at(&p, 0x24));
-                    assert_eq!(app, &p[HEADER..HEADER + len as usize], "flash differs from the package's app");
-                    tally.cleared += u32::from(!fail_flash && status::state(|i| flash.word(STATUS_PAGE + i as u32 * 4)) == status::Flag::Idle);
+                    assert_eq!(
+                        app,
+                        &p[HEADER..HEADER + len as usize],
+                        "flash differs from the package's app"
+                    );
+                    tally.cleared += u32::from(
+                        !fail_flash
+                            && status::state(|i| flash.word(STATUS_PAGE + i as u32 * 4))
+                                == status::Flag::Idle,
+                    );
                 }
                 Err(Failure::Refused(why)) => {
                     tally.refuse(why);
@@ -316,12 +371,23 @@ fn update_package_mutated_and_random() {
                 }
                 Err(Failure::Write) => {
                     tally.write_failed += 1;
-                    assert!(fail_flash || fail_reads, "the write failed on a healthy flash and drive");
+                    assert!(
+                        fail_flash || fail_reads,
+                        "the write failed on a healthy flash and drive"
+                    );
                 }
             }
         }
-        assert_eq!(flash.mem[..(APP_BASE - FLASH) as usize], outside[0][..], "bytes below the app area changed");
-        assert_eq!(flash.mem[(STATUS_PAGE + PAGE - FLASH) as usize..], outside[1][..], "bytes above the status page changed");
+        assert_eq!(
+            flash.mem[..(APP_BASE - FLASH) as usize],
+            outside[0][..],
+            "bytes below the app area changed"
+        );
+        assert_eq!(
+            flash.mem[(STATUS_PAGE + PAGE - FLASH) as usize..],
+            outside[1][..],
+            "bytes above the status page changed"
+        );
     });
     std::eprintln!("update package tally: {tally:?}");
     // reach: through a whole update, and every refusal of a file that is there

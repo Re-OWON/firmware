@@ -97,7 +97,10 @@ fn frame_keeps_link_counts_and_shows() {
     let _ = d.enter();
     assert_eq!((d.meter(), d.chip_up()), (Meter::Starting, false));
     assert_eq!(d.frame(&DCV), None);
-    assert_eq!((d.link, d.frames, d.meter(), d.chip_up()), (Link::Running, 1, Meter::Measuring, true));
+    assert_eq!(
+        (d.link, d.frames, d.meter(), d.chip_up()),
+        (Link::Running, 1, Meter::Measuring, true)
+    );
     assert_eq!(d.shown().unwrap().count, 1234);
     d.set_hold(true);
     let _ = d.frame(&pl(3, 2, 999, 0x10, 0x01, 0x20, 0));
@@ -130,7 +133,10 @@ fn goal_step_presses_settles_reaches_gives_up() {
     d.range_goal = Some(RangeGoal { index: idx.wrapping_add(1), presses: 2, wait: 0 });
     assert_eq!(d.goal_step(&manual), crate::range_plan(manual.state()));
     assert!(crate::range_plan(manual.state()).is_some());
-    assert_eq!(d.range_goal, Some(RangeGoal { index: idx.wrapping_add(1), presses: 1, wait: GOAL_SETTLE_FRAMES }));
+    assert_eq!(
+        d.range_goal,
+        Some(RangeGoal { index: idx.wrapping_add(1), presses: 1, wait: GOAL_SETTLE_FRAMES })
+    );
     for _ in 0..GOAL_SETTLE_FRAMES {
         assert_eq!(d.goal_step(&manual), None);
     }
@@ -201,7 +207,10 @@ fn last_function_differs_where_everything_else_is_equal() {
     let _ = named.frame(&zero_v);
     let mut unnamed = running();
     let _ = unnamed.frame(&zero_v);
-    assert_eq!((named.link, named.shown(), named.hold, named.note, named.state()), (unnamed.link, unnamed.shown(), unnamed.hold, unnamed.note, unnamed.state()));
+    assert_eq!(
+        (named.link, named.shown(), named.hold, named.note, named.state()),
+        (unnamed.link, unnamed.shown(), unnamed.hold, unnamed.note, unnamed.state())
+    );
     assert_ne!(named.last_function(), unnamed.last_function());
 }
 
@@ -385,13 +394,21 @@ fn restart_after_reload_keeps_function_input_and_range() {
     assert!(p.steps().contains(&crate::Step::Pattern(crate::PAT_MV)), "{:?}", p.steps());
     assert_eq!(d.frame(&mv), None, "settling after the input switch");
     assert_eq!(d.range_goal.map(|g| g.index), Some(0));
-    assert_eq!((d.frame(&mv), d.frame(&mv)), (None, None), "the kept range 0 of the mV input is the one shown");
+    assert_eq!(
+        (d.frame(&mv), d.frame(&mv)),
+        (None, None),
+        "the kept range 0 of the mV input is the one shown"
+    );
     assert_eq!(d.range_goal, None);
     // a manual DC V range: no plan to the function (same), the range goal is the kept index
     let mut d = running();
     let _ = d.frame(&dcv_manual);
     let _ = d.restart_after_reload().unwrap();
-    assert_eq!(d.frame(&start), Some(crate::Plan::key(crate::ChipKey::Range)), "first RANGE press toward range 2");
+    assert_eq!(
+        d.frame(&start),
+        Some(crate::Plan::key(crate::ChipKey::Range)),
+        "first RANGE press toward range 2"
+    );
     assert_eq!(d.range_goal.map(|g| g.index), Some(2));
     // auto range stays auto: no goal
     let mut d = running();

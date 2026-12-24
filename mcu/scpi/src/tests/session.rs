@@ -79,7 +79,10 @@ fn session_suspend_sets_and_clears_owner() {
 fn session_busy_refuses_every_transport() {
     let mut t = Ts::new();
     let mut out = Rsink::new(usize::MAX);
-    assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out), Some(Run::Suspended));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out),
+        Some(Run::Suspended)
+    );
     for from in [Transport::Cdc, Transport::Usbtmc] {
         let mut other = Rsink::new(usize::MAX);
         assert_eq!(t.s.execute(from, &mut t.d, b"CH1:SCAL 7;SCAL?", &mut other), None);
@@ -89,7 +92,10 @@ fn session_busy_refuses_every_transport() {
     t.d.ready = true;
     assert_eq!(t.s.resume(&mut t.d, b"DATA:SLOW?", &mut out), Run::Complete);
     let mut other = Rsink::new(usize::MAX);
-    assert_eq!(t.s.execute(Transport::Cdc, &mut t.d, b"CH1:SCAL 7;SCAL?", &mut other), Some(Run::Complete));
+    assert_eq!(
+        t.s.execute(Transport::Cdc, &mut t.d, b"CH1:SCAL 7;SCAL?", &mut other),
+        Some(Run::Complete)
+    );
     assert_eq!(other.out.0, b"7\n");
 }
 
@@ -101,7 +107,10 @@ fn session_device_clear_drops_only_own_suspension() {
     let mut out = Rsink::new(usize::MAX);
     t.s.device_clear(Transport::Usbtmc);
     assert_eq!(t.s.owner(), None);
-    assert_eq!(t.s.execute(Transport::Cdc, &mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Some(Run::Suspended));
+    assert_eq!(
+        t.s.execute(Transport::Cdc, &mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out),
+        Some(Run::Suspended)
+    );
     t.s.device_clear(Transport::Usbtmc);
     assert_eq!(t.s.owner(), Some(Transport::Cdc));
     t.s.device_clear(Transport::Cdc);
@@ -111,8 +120,14 @@ fn session_device_clear_drops_only_own_suspension() {
     assert_eq!(t.s.resume(&mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Run::Complete);
     assert_eq!((out.out.0.len(), t.d.scale, t.d.waits), (0, 0.0, 1));
     // a USBTMC message: a CDC clear leaves it, its own clear drops it
-    assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out), Some(Run::Complete));
-    assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out), Some(Run::Suspended));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out),
+        Some(Run::Complete)
+    );
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out),
+        Some(Run::Suspended)
+    );
     t.s.device_clear(Transport::Cdc);
     assert_eq!(t.s.owner(), Some(Transport::Usbtmc));
     t.s.device_clear(Transport::Usbtmc);
@@ -128,14 +143,20 @@ fn session_overflow_on_execute() {
     // USBTMC rule: the whole buffer
     let mut t = Ts::new();
     let mut out = Rsink::new(4);
-    assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, b"CH1:SCAL 12.5;SCAL?;SCAL?", &mut out), Some(Run::Complete));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b"CH1:SCAL 12.5;SCAL?;SCAL?", &mut out),
+        Some(Run::Complete)
+    );
     assert_eq!((out.out.0.as_slice(), t.s.owner()), (&b"\n"[..], None));
     assert_eq!(t.errors(), [-400]);
     // CDC rule: bytes queued before the run stay
     let mut out = Rsink::new(8);
     out.out.0.extend_from_slice(b"OLD");
     let mut out = out.at_mark();
-    assert_eq!(t.s.execute(Transport::Cdc, &mut t.d, b"CH1:SCAL?;SCAL?", &mut out), Some(Run::Complete));
+    assert_eq!(
+        t.s.execute(Transport::Cdc, &mut t.d, b"CH1:SCAL?;SCAL?", &mut out),
+        Some(Run::Complete)
+    );
     assert_eq!(out.out.0, b"OLD\n");
     assert_eq!(t.errors(), [-400]);
 }
@@ -156,5 +177,8 @@ fn session_overflow_on_resume_clears_owner() {
     assert_eq!(t.errors(), [-400]);
     // the next message runs
     let mut out = Rsink::new(usize::MAX);
-    assert_eq!(t.s.execute(Transport::Usbtmc, &mut t.d, b"CH1:SCAL?", &mut out), Some(Run::Complete));
+    assert_eq!(
+        t.s.execute(Transport::Usbtmc, &mut t.d, b"CH1:SCAL?", &mut out),
+        Some(Run::Complete)
+    );
 }

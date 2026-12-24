@@ -4,12 +4,11 @@ use super::*;
 use crate::refs::{RefIo, RefQuery, ShadowRun};
 use fpgamap::refwave::{self, Stale};
 use fpgamap::regs::addr::REF_SHOW;
-use fpgamap::spans::{Span, SPAN_COLS};
+use fpgamap::spans::{SPAN_COLS, Span};
 use fpgamap::user::{Setting, UserSettings};
 use ui::menu::{Event, Menu};
 use ui::refs::{Missing, RefSaved};
 use ui::sweep::Redraw;
-
 
 struct Run {
     setup: Setup,
@@ -69,7 +68,13 @@ fn saved(d: &mut Ram, f: &mut RefBus, u: &mut UserSettings, slot: u8) -> RefIo {
     io
 }
 
-fn key(io: &mut RefIo, e: Event, u: &mut UserSettings, d: &mut Ram, f: &mut impl fpgamap::Bus) -> (bool, Redraw) {
+fn key(
+    io: &mut RefIo,
+    e: Event,
+    u: &mut UserSettings,
+    d: &mut Ram,
+    f: &mut impl fpgamap::Bus,
+) -> (bool, Redraw) {
     let mut redraw = Redraw::default();
     let r = io.key_event(e, &Menu::new(), u, d, f, &mut redraw);
     if let Some(w) = r.menu {
@@ -85,7 +90,10 @@ fn ref_display_on_an_empty_slot_reports_missing_empty_and_shows_nothing() {
     u.set(Setting::RefSlot, 1);
     let (used, redraw) = key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
     assert!(used, "Display On accessed the drive");
-    assert!(matches!(io.shown().missing(), Some((1, Missing::Empty))), "an empty slot names R2 and Missing::Empty");
+    assert!(
+        matches!(io.shown().missing(), Some((1, Missing::Empty))),
+        "an empty slot names R2 and Missing::Empty"
+    );
     assert_eq!(io.shown().mask(), 0, "nothing shown");
     assert_eq!(u.get(Setting::RefDisplay), 0, "the menu value falls back to Off");
     assert_eq!(f.writes_to(REF_SHOW), 0, "no REF layer write for a slot with no wave");
@@ -98,11 +106,17 @@ fn ref_display_on_names_usb_busy_for_a_held_drive_and_no_layer_on_a_foreign_imag
     let mut io = ref_io(&mut d);
     d.refuse = true;
     key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
-    assert!(matches!(io.shown().missing(), Some((0, Missing::UsbBusy))), "a host transfer holding the block");
+    assert!(
+        matches!(io.shown().missing(), Some((0, Missing::UsbBusy))),
+        "a host transfer holding the block"
+    );
     d.refuse = false;
     let mut foreign = fpga_model::RegFile::default();
     key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut foreign);
-    assert!(matches!(io.shown().missing(), Some((0, Missing::NoLayer))), "no REF layer on another image");
+    assert!(
+        matches!(io.shown().missing(), Some((0, Missing::NoLayer))),
+        "no REF layer on another image"
+    );
     assert!(foreign.writes().is_empty(), "nothing written to a foreign image");
 }
 
@@ -122,7 +136,8 @@ fn ref_display_on_uploads_the_signed_words_of_the_biased_record() {
     let off = f.writes().len();
     key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
     assert!(before < off && io.shown().mask() == 1 << 1);
-    let sent: Vec<u16> = f.writes()[off..].iter().filter(|w| w.0 == SPAN_DATA).map(|w| w.1).collect();
+    let sent: Vec<u16> =
+        f.writes()[off..].iter().filter(|w| w.0 == SPAN_DATA).map(|w| w.1).collect();
     assert_eq!(sent.len(), 300);
     assert_eq!(sent[..3], [0x0000, 0x01FF, 0x02FE], "signed: the top bit of each byte flipped");
     let want: Vec<u16> = run_of(&Setup::default()).spans[0].iter().map(|s| s.port_word()).collect();
@@ -135,19 +150,29 @@ fn ref_key_event_off_hides_the_slot_on_reloads_it_and_a_target_key_touches_no_dr
     let mut io = saved(&mut d, &mut f, &mut u, 2);
     let shows = f.writes_to(REF_SHOW);
     let (used, redraw) = key(&mut io, Event::Set(Setting::RefDisplay, 0), &mut u, &mut d, &mut f);
-    assert!(used && io.shown().mask() == 0 && io.shown().info(2).is_none(), "Display Off hides the saved slot");
+    assert!(
+        used && io.shown().mask() == 0 && io.shown().info(2).is_none(),
+        "Display Off hides the saved slot"
+    );
     assert_eq!(f.writes_to(REF_SHOW), shows + 1, "one ref_show write");
     assert_eq!(u.get(Setting::RefDisplay), 0);
     assert!(redraw != Redraw::default());
     let (used, _) = key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
-    assert!(used && io.shown().mask() == 1 << 2 && io.shown().missing().is_none(), "Display On reloads slot R3 from NREF.BIN");
+    assert!(
+        used && io.shown().mask() == 1 << 2 && io.shown().missing().is_none(),
+        "Display On reloads slot R3 from NREF.BIN"
+    );
     assert_eq!(u.get(Setting::RefDisplay), 1, "the menu value = the mask bit");
     // Target -> R4 (not shown): Display re-synced to Off without any drive access (every lend would be refused)
     d.grants = Some(0);
     u.set(Setting::RefSlot, 3);
     let (used, redraw) = key(&mut io, Event::Set(Setting::RefSlot, 3), &mut u, &mut d, &mut f);
     assert!(!used, "a Target change does no drive access");
-    assert_eq!((u.get(Setting::RefDisplay), io.shown().mask()), (0, 1 << 2), "Display follows R4's bit, R3 stays shown");
+    assert_eq!(
+        (u.get(Setting::RefDisplay), io.shown().mask()),
+        (0, 1 << 2),
+        "Display follows R4's bit, R3 stays shown"
+    );
     assert!(redraw != Redraw::default());
     // any other event: no redraw and no drive access while nothing is missing
     let (used, _) = key(&mut io, Event::Ignored, &mut u, &mut d, &mut f);
@@ -181,7 +206,17 @@ fn ref_fields(q: RefQuery) -> std::string::String {
     let mut s = std::format!("mask {:x}", q.mask);
     for (n, slot) in q.read_slots().iter().enumerate() {
         match slot {
-            Ok(i) => s += &std::format!(" R{} CH{} range {} tb {} probe {} crc {:08x}", n + 1, i.source + 1, i.range, i.tb, i.probe, i.crc),
+            Ok(i) => {
+                s += &std::format!(
+                    " R{} CH{} range {} tb {} probe {} crc {:08x}",
+                    n + 1,
+                    i.source + 1,
+                    i.range,
+                    i.tb,
+                    i.probe,
+                    i.crc
+                )
+            }
             Err(Stale::Empty) => s += &std::format!(" R{} -", n + 1),
             Err(Stale::OtherFormat) => s += &std::format!(" R{} format", n + 1),
             Err(Stale::Lost) => s += &std::format!(" R{} lost", n + 1),
@@ -201,11 +236,20 @@ fn ref_query_lists_empty_and_saved_slots_and_names_a_busy_or_missing_drive() {
     let mut io = saved(&mut d, &mut f, &mut u, 2);
     let info = io.shown().info(2).unwrap();
     let q = ref_fields(io.query(&mut d));
-    let want = std::format!("mask 4 R1 - R2 - R3 CH{} range {} tb {} probe {} crc ", info.source + 1, info.range, info.tb, info.probe);
+    let want = std::format!(
+        "mask 4 R1 - R2 - R3 CH{} range {} tb {} probe {} crc ",
+        info.source + 1,
+        info.range,
+        info.tb,
+        info.probe
+    );
     let (head, crc) = q.split_at(want.len().min(q.len()));
     assert_eq!(head, want, "the saved slot lists its source, range, tb, probe");
     let (crc, tail) = crc.split_once(' ').unwrap();
-    assert!(crc.len() == 8 && crc.bytes().all(|c| c.is_ascii_hexdigit()) && tail == "R4 -", "{q:?}");
+    assert!(
+        crc.len() == 8 && crc.bytes().all(|c| c.is_ascii_hexdigit()) && tail == "R4 -",
+        "{q:?}"
+    );
     // the lend refused at the third slot: the slots read so far, then ERR
     d.grants = Some(2);
     assert_eq!(ref_fields(io.query(&mut d)), "mask 4 R1 - R2 - ERR drive busy");
@@ -225,9 +269,15 @@ fn ref_query_reply_lines_recorded() {
     let mut io = ref_io(&mut d);
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 - R2 - R3 - R4 -");
     let mut io = saved(&mut d, &mut f, &mut u, 2);
-    assert_eq!(ref_fields(io.query(&mut d)), "mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -");
+    assert_eq!(
+        ref_fields(io.query(&mut d)),
+        "mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb R4 -"
+    );
     d.grants = Some(3);
-    assert_eq!(ref_fields(io.query(&mut d)), "mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb ERR drive busy");
+    assert_eq!(
+        ref_fields(io.query(&mut d)),
+        "mask 4 R1 - R2 - R3 CH1 range 10 tb 15 probe 1 crc ab5144bb ERR drive busy"
+    );
     d.grants = None;
     d.refuse = true;
     assert_eq!(ref_fields(io.query(&mut d)), "mask 4 ERR drive busy");
@@ -247,11 +297,16 @@ fn assert_no_store_names(d: &mut Ram, writes_before_open: u32, text: &str, cause
     key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, d, &mut f);
     let (slot, why) = io.shown().missing().expect("Display On named a cause");
     assert_eq!((slot, why, why.text()), (1, cause, text), "the info line reads R2: {text}");
-    assert_eq!((io.shown().mask(), u.get(Setting::RefDisplay)), (0, 0), "nothing shown, Display back to Off");
+    assert_eq!(
+        (io.shown().mask(), u.get(Setting::RefDisplay)),
+        (0, 0),
+        "nothing shown, Display back to Off"
+    );
     assert_eq!(f.writes_to(REF_SHOW), 0);
     let setup = Setup::default();
     io.request_save(&u, 0, readout());
-    let end = io.poll_save(&run_of(&setup), Some(&setup), &u, 10, d, &mut f).expect("the save ended");
+    let end =
+        io.poll_save(&run_of(&setup), Some(&setup), &u, 10, d, &mut f).expect("the save ended");
     assert_eq!((end.note.text(), end.menu.is_none()), (text, true), "the Save item box");
     assert_eq!(ref_fields(io.query(d)), std::format!("mask 0 ERR {text}"));
     assert_eq!(d.writes, writes_before_open, "open, Display On, Save and REF? wrote nothing");
@@ -326,7 +381,12 @@ fn edit_slot(d: &mut Ram, slot: u32, edit: impl FnOnce(&mut [u8; fat::SECTOR])) 
 }
 
 /// Display On of the Target slot `slot` on a fresh RefIo: what the info line names, and that nothing is shown.
-fn display_on_names(d: &mut Ram, slot: u8, cause: Missing, text: &str) -> (RefIo, UserSettings, RefBus) {
+fn display_on_names(
+    d: &mut Ram,
+    slot: u8,
+    cause: Missing,
+    text: &str,
+) -> (RefIo, UserSettings, RefBus) {
     let (mut f, mut u) = (ref_fpga(), UserSettings::new());
     let mut io = ref_io(d);
     u.set(Setting::RefSlot, slot);
@@ -349,7 +409,9 @@ fn ref_lost_slot_is_named_and_a_save_into_it_shows_it_again() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 lost R2 - R3 - R4 -");
     let setup = Setup::default();
     io.request_save(&u, 0, readout());
-    let end = io.poll_save(&run_of(&setup), Some(&setup), &u, 10, &mut d, &mut f).expect("the save ended");
+    let end = io
+        .poll_save(&run_of(&setup), Some(&setup), &u, 10, &mut d, &mut f)
+        .expect("the save ended");
     assert_eq!(end.note, RefSaved::Shown);
     end.menu.expect("the saved slot is shown").apply(&mut u);
     assert_eq!((io.shown().mask(), u.get(Setting::RefDisplay), io.shown().missing()), (1, 1, None));
@@ -418,7 +480,11 @@ mod shown_write {
         assert_eq!((r.mask(), r.missing()), (0b0100, Some((1, Missing::Empty))));
         let before = bus.writes().len();
         r.hide(&mut bus, 2);
-        assert_eq!(&bus.writes()[before..], [(fpgamap::regs::addr::REF_SHOW, 0)], "Display Off = one ref_show write");
+        assert_eq!(
+            &bus.writes()[before..],
+            [(fpgamap::regs::addr::REF_SHOW, 0)],
+            "Display Off = one ref_show write"
+        );
         assert_eq!((r.mask(), r.info(2), r.missing()), (0, None, None));
     }
 
@@ -434,7 +500,11 @@ mod shown_write {
         assert_eq!(r.mask(), 0, "the user's mask is untouched");
         let w = bus.writes();
         assert_eq!(w[0], (fpgamap::regs::addr::REF_SHOW, 0));
-        assert_eq!(w[w.len() - 1], (fpgamap::regs::addr::REF_SHOW, 0b1000), "R4 shown for the band");
+        assert_eq!(
+            w[w.len() - 1],
+            (fpgamap::regs::addr::REF_SHOW, 0b1000),
+            "R4 shown for the band"
+        );
         // R1 shown meanwhile: the FPGA mask keeps bit 3
         r.show(&mut bus, 0, INFO, words());
         assert_eq!(r.mask(), 0b0001);

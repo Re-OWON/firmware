@@ -183,7 +183,11 @@ impl Session {
         let res = self.resume.take()?;
         let plan = crate::plan_to(r.state(), res.target);
         let moved = !plan.steps().is_empty();
-        self.range_goal = res.range.map(|index| RangeGoal { index, presses: GOAL_PRESSES, wait: if moved { GOAL_SETTLE_FRAMES } else { 0 } });
+        self.range_goal = res.range.map(|index| RangeGoal {
+            index,
+            presses: GOAL_PRESSES,
+            wait: if moved { GOAL_SETTLE_FRAMES } else { 0 },
+        });
         if moved { Some(plan) } else { self.goal_step(r) }
     }
 

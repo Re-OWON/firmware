@@ -6,13 +6,13 @@
 //! <= WIN_MAX read-out points). A Peak-detect record gives two rows per (min, max) pair in both
 //! paths: the minimum, then the maximum half the pair's time later. The steps follow the imports.
 
-use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
+use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
 use fat::Sector;
 use fpgamap::acquire::RecordView;
 use fpgamap::csv::{Csv, RecordExport};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::start::Setup;
-use fpgamap::{measure, Bus};
+use fpgamap::{Bus, measure};
 
 // One step per main-loop pass (USB, keys and the watchdog are served in between):
 //  1 request: header values from the running acquisition + the last measure step, CMD_TAKE (a hold
@@ -132,7 +132,13 @@ impl CsvIo {
             taken_ms: 0,
             claim: None,
             setup: None,
-            rows: fpgamap::csv::WindowRows { n: 0, zip: false, peak: false, rows: 0, interval_ps: 0 },
+            rows: fpgamap::csv::WindowRows {
+                n: 0,
+                zip: false,
+                peak: false,
+                rows: 0,
+                interval_ps: 0,
+            },
             mask_window: None,
             at: fpgamap::window::Place { zero: 0, single: false },
             csv,
@@ -205,9 +211,13 @@ impl CsvIo {
             ch,
             freq_milli_hz: meas.as_ref().and_then(|u| u.freq_milli_hz(rate)),
             period_ps: meas.as_ref().and_then(|u| u.period_ps(rate)),
-            pkpk_uv: meas.as_ref().map(|u| measure::milli_code_to_uv(u.levels.pkpk() as i64 * 1000, vdiv)),
+            pkpk_uv: meas
+                .as_ref()
+                .map(|u| measure::milli_code_to_uv(u.levels.pkpk() as i64 * 1000, vdiv)),
             // codes count from the screen centre; GND sits at code `pos` (1 px = 1 code, start.rs Y_POS 0).
-            mean_uv: meas.as_ref().map(|u| measure::milli_code_to_uv(u.mean_gnd_milli_code(setup, ch) as i64, vdiv)),
+            mean_uv: meas
+                .as_ref()
+                .map(|u| measure::milli_code_to_uv(u.mean_gnd_milli_code(setup, ch) as i64, vdiv)),
             pos_uv: setup.ch[ch].pos as i64 * vdiv as i64 / px as i64,
             probe,
             amp,
@@ -217,8 +227,10 @@ impl CsvIo {
         };
         // A held K32 / K64 record exports whole (fpgamap::csv::RecordExport), every other save the
         // display window
-        let held = self.rec.stopped || fpgamap::start::held(&self.rec, setup, fpga.read_row(fpgamap::regs::STATUS));
-        self.record = (matches!(acq.depth, fpgamap::acq::Depth::K32 | fpgamap::acq::Depth::K64) && held)
+        let held = self.rec.stopped
+            || fpgamap::start::held(&self.rec, setup, fpga.read_row(fpgamap::regs::STATUS));
+        self.record = (matches!(acq.depth, fpgamap::acq::Depth::K32 | fpgamap::acq::Depth::K64)
+            && held)
             .then(|| RecordExport::new(&acq, roll, ch));
         if self.record.is_some() {
             self.csv.interval_ps = fpgamap::csv::record_interval_ps(&acq); // one row = one sample (PEAK: the minimum or maximum of a pair)
@@ -337,7 +349,12 @@ impl CsvIo {
 
     /// One read-in step (steps 2 / W): READY, then the window rows; the rows in, or a whole record
     /// READY = FileSave::open.
-    fn read_pass<B: Bus>(&mut self, fpga: &mut B, ms: u32, setup: Option<&Setup>) -> Option<Outcome> {
+    fn read_pass<B: Bus>(
+        &mut self,
+        fpga: &mut B,
+        ms: u32,
+        setup: Option<&Setup>,
+    ) -> Option<Outcome> {
         let deadline_ms = self.setup.map_or(0, |s| s.acq().ready_deadline_ms());
         let in_time = ms.wrapping_sub(self.taken_ms) < deadline_ms;
         if let Some(rec) = self.record.as_mut() {
@@ -371,7 +388,8 @@ impl CsvIo {
                 let acq = s.acq();
                 let take = self.rows.take_window(&win);
                 let at = &mut self.at;
-                let Some(part) = fpgamap::take::placed_part(&mut *fpga, &acq, roll, &take, at) else {
+                let Some(part) = fpgamap::take::placed_part(&mut *fpga, &acq, roll, &take, at)
+                else {
                     return None;
                 };
                 if roll || acq.deep() { self.rows.mask(&acq, &win, part) } else { (0, 0) }

@@ -1,7 +1,7 @@
 //! The bus sequences of `scope_core::fe` (the model and the pure parts are there; re-exported here).
 pub use scope_core::fe::*;
 
-use crate::{regs, Bus};
+use crate::{Bus, regs};
 
 #[cfg(test)]
 mod tests {
@@ -13,13 +13,10 @@ mod tests {
     #[test]
     fn clean_writes_take_the_slices() {
         let cal = Cal::parse(TABLE).unwrap();
-        let ch = [Channel { on: true, coupling: Coupling::Gnd, range: 9, pos: -10, invert: false }, Channel {
-            on: false,
-            coupling: Coupling::Dc,
-            range: 4,
-            pos: 0,
-            invert: false,
-        }];
+        let ch = [
+            Channel { on: true, coupling: Coupling::Gnd, range: 9, pos: -10, invert: false },
+            Channel { on: false, coupling: Coupling::Dc, range: 4, pos: 0, invert: false },
+        ];
         let fe = front_end(&cal, &ch);
         let mut bus = RegFile::default();
         fe.write(&mut bus, [false, true]);

@@ -100,8 +100,19 @@ mod thumb {
     /// Zone index of `v` among the Timing thresholds (2 x the thresholds below + 1 on one): the `add_samples` fast
     /// path runs while it stays, so its changes count the full `sample` steps.
     fn zone(l: &Levels2, v: i16) -> u32 {
-        let th = [l.lo10, l.mid - l.fit, l.mid - l.hyst, l.mid, l.mid + l.hyst, l.mid + l.fit, l.hi90];
-        th.iter().map(|&t| if t < v { 2 } else if t == v { 1 } else { 0 }).sum()
+        let th =
+            [l.lo10, l.mid - l.fit, l.mid - l.hyst, l.mid, l.mid + l.hyst, l.mid + l.fit, l.hi90];
+        th.iter()
+            .map(|&t| {
+                if t < v {
+                    2
+                } else if t == v {
+                    1
+                } else {
+                    0
+                }
+            })
+            .sum()
     }
 
     #[unsafe(naked)]
@@ -112,8 +123,13 @@ mod thumb {
 
     unsafe extern "C" fn main(sp: *const u32) -> ! {
         let argc = *sp;
-        let period = decimal(if argc >= 2 { *sp.add(2) as *const u8 } else { core::ptr::null() }, 100).max(4);
-        let pairs = (decimal(if argc >= 3 { *sp.add(3) as *const u8 } else { core::ptr::null() }, 8192) as usize).clamp(1, MAX_POPS / 2);
+        let period =
+            decimal(if argc >= 2 { *sp.add(2) as *const u8 } else { core::ptr::null() }, 100)
+                .max(4);
+        let pairs =
+            (decimal(if argc >= 3 { *sp.add(3) as *const u8 } else { core::ptr::null() }, 8192)
+                as usize)
+                .clamp(1, MAX_POPS / 2);
         let pops = &mut *core::ptr::addr_of_mut!(POPS);
         let mut lcg = 12345u32;
         for (lane, lane_pops) in pops.iter_mut().enumerate() {
@@ -123,7 +139,10 @@ mod thumb {
                 for s in 0..8u32 {
                     lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);
                     // sub-sample s of the pair's two nominal steps: phase (2 j + s / 4) pops = (8 j + s) / (4 period)
-                    let v = (amp * sin_q14(8 * j as u32 + s + 4 * period - late, 4 * period) >> 14) + off + (lcg >> 30) as i32 - 2;
+                    let v = (amp * sin_q14(8 * j as u32 + s + 4 * period - late, 4 * period) >> 14)
+                        + off
+                        + (lcg >> 30) as i32
+                        - 2;
                     lo = lo.min(v);
                     hi = hi.max(v);
                 }
@@ -171,9 +190,25 @@ mod thumb {
             put_hex(zones);
             put_hex(r.rising);
             put_hex(r.period().unwrap_or(-1) as u32);
-            let words = [r.rising as i64, r.first_rise, r.last_rise, r.high.sum, r.high.count as i64, r.low.sum, r.low.count as i64,
-                r.rise.sum, r.rise.count as i64, r.fall.sum, r.fall.count as i64];
-            let sum = words.iter().fold(0u32, |a, &w| a.wrapping_mul(31).wrapping_add(w as u32).wrapping_mul(31).wrapping_add((w >> 32) as u32));
+            let words = [
+                r.rising as i64,
+                r.first_rise,
+                r.last_rise,
+                r.high.sum,
+                r.high.count as i64,
+                r.low.sum,
+                r.low.count as i64,
+                r.rise.sum,
+                r.rise.count as i64,
+                r.fall.sum,
+                r.fall.count as i64,
+            ];
+            let sum = words.iter().fold(0u32, |a, &w| {
+                a.wrapping_mul(31)
+                    .wrapping_add(w as u32)
+                    .wrapping_mul(31)
+                    .wrapping_add((w >> 32) as u32)
+            });
             put_hex(sum);
         }
         put(b"\n");

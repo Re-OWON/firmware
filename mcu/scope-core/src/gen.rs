@@ -7,7 +7,7 @@
 //! Amplitude and offset are set at the load (High Z or 1 to 10k ohm); the record's points are
 //! open-circuit mV, V_oc = V_load (R + 50) / R (`Load::open_circuit`).
 
-use crate::{wave_math, decode_patterns, num::div_round};
+use crate::{decode_patterns, num::div_round, wave_math};
 
 /// Table length (upload words); the FPGA stores 8191 of them (the 8192nd write is not stored).
 pub const TABLE_LEN: usize = 8192;
@@ -38,7 +38,8 @@ const MAX_BANDS: usize = 5;
 /// (`GenCal::parse`).
 /// A `static`, not a `const`: fw/memory.x puts it into the cold zone by its section name, and the
 /// data of a `const` has none.
-static FLAT_HZ: [u64; 7] = [1_000_000, 5_000_000, 10_000_000, 15_000_000, 20_000_000, 25_000_000, 30_000_000];
+static FLAT_HZ: [u64; 7] =
+    [1_000_000, 5_000_000, 10_000_000, 15_000_000, 20_000_000, 25_000_000, 30_000_000];
 
 /// One amplitude band: analog range word + two (open-circuit mVpp, gain word) points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -115,18 +116,17 @@ impl Band {
     /// amplitude, so one code = 4 x hi_mv / hi_gain mV (4000 x hi_mv / hi_gain uV).
     #[inline(never)]
     pub fn uv_per_code(&self) -> u16 {
-        (4000 * u32::from(self.hi_mv) + u32::from(self.hi_gain) / 2).checked_div(u32::from(self.hi_gain)).unwrap_or(0).min(u32::from(u16::MAX)) as u16
+        (4000 * u32::from(self.hi_mv) + u32::from(self.hi_gain) / 2)
+            .checked_div(u32::from(self.hi_gain))
+            .unwrap_or(0)
+            .min(u32::from(u16::MAX)) as u16
     }
 }
 
 /// The generator noise (gen_mode noise_lvl `k` 1..=7) peak-to-peak in DAC codes x 128: +-510 x 2^(k-7) codes
 /// = 1020 x 2^k / 128 (four summed LFSR slices, saturating: the bound the sum can reach).
 pub const fn noise_codes_x128(k: u8) -> u32 {
-    if k == 0 || k > 7 {
-        0
-    } else {
-        1020 << k
-    }
+    if k == 0 || k > 7 { 0 } else { 1020 << k }
 }
 
 /// The noise of level `k` in uV peak-to-peak at the load `load`: `noise_codes_x128` x the open-circuit uV per code
@@ -138,7 +138,8 @@ pub fn noise_uv_at_load(k: u8, uv_code: u16, load: Load) -> u32 {
         Load::HighZ => oc,
         Load::Ohm(r) => {
             let r = u64::from(r.clamp(1, 10_000));
-            ((u64::from(oc) * r + (r + u64::from(SOURCE_OHM)) / 2) / (r + u64::from(SOURCE_OHM))) as u32
+            ((u64::from(oc) * r + (r + u64::from(SOURCE_OHM)) / 2) / (r + u64::from(SOURCE_OHM)))
+                as u32
         }
     }
 }
@@ -224,7 +225,14 @@ impl GenCal {
             return None;
         }
         let u = |o: usize| u16::from_le_bytes([rec[o - shift], rec[o - shift + 1]]);
-        let i = |o: usize| i32::from_le_bytes([rec[o - shift], rec[o - shift + 1], rec[o - shift + 2], rec[o - shift + 3]]);
+        let i = |o: usize| {
+            i32::from_le_bytes([
+                rec[o - shift],
+                rec[o - shift + 1],
+                rec[o - shift + 2],
+                rec[o - shift + 3],
+            ])
+        };
         let n_bands = usize::from(u(OFS_BANDS));
         if n_bands == 0 || n_bands > MAX_BANDS {
             return None;
@@ -232,17 +240,28 @@ impl GenCal {
         let mut bands = [Band::default(); MAX_BANDS];
         for (k, b) in bands.iter_mut().enumerate().take(n_bands) {
             let p = OFS_POINTS + 8 * k;
-            *b = Band { word: u(OFS_BAND_WORD + 2 * k), lo_mv: u(p), lo_gain: u(p + 2), hi_mv: u(p + 4), hi_gain: u(p + 6) };
+            *b = Band {
+                word: u(OFS_BAND_WORD + 2 * k),
+                lo_mv: u(p),
+                lo_gain: u(p + 2),
+                hi_mv: u(p + 4),
+                hi_gain: u(p + 6),
+            };
             // A gain word of 0 gives no output and 0xFFFF is the erased value (and the clamp of `gain`): neither is a
             // calibration point of a band line.
-            if b.hi_mv <= b.lo_mv || b.word >= BAND_PWM_PERIOD || [b.lo_gain, b.hi_gain].iter().any(|g| matches!(g, 0 | 0xFFFF)) {
+            if b.hi_mv <= b.lo_mv
+                || b.word >= BAND_PWM_PERIOD
+                || [b.lo_gain, b.hi_gain].iter().any(|g| matches!(g, 0 | 0xFFFF))
+            {
                 return None;
             }
         }
         let c = |k: usize| u(OFS_FLAT_CORR + 2 * k) as i16;
         let line = [i(OFS_LINE), i(OFS_LINE + 4), i(OFS_LINE + 8), i(OFS_LINE + 12)];
         // The offset line's band refs (line[1], line[3]) are PWM high counts of the period `BAND_PWM_PERIOD`.
-        if line[2] == line[0] || [line[1], line[3]].iter().any(|y| !(0..i32::from(BAND_PWM_PERIOD)).contains(y)) {
+        if line[2] == line[0]
+            || [line[1], line[3]].iter().any(|y| !(0..i32::from(BAND_PWM_PERIOD)).contains(y))
+        {
             return None;
         }
         Some(GenCal {
@@ -262,7 +281,9 @@ impl GenCal {
     /// Band index for an open-circuit amplitude: the first band whose top point reaches it.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn band(&self, a_mv: u32) -> usize {
-        (0..self.n_bands).find(|&k| a_mv <= u32::from(self.bands[k].hi_mv)).unwrap_or(self.n_bands - 1)
+        (0..self.n_bands)
+            .find(|&k| a_mv <= u32::from(self.bands[k].hi_mv))
+            .unwrap_or(self.n_bands - 1)
     }
 
     /// Flatness correction at f (piecewise linear between the knots, held outside).
@@ -272,7 +293,8 @@ impl GenCal {
 
     /// Gain word for an open-circuit amplitude at f (band line, then flatness), clamped to 16 bit.
     pub fn gain(&self, a_mv: u32, f_uhz: u64) -> u16 {
-        band_gain(&self.bands[self.band(a_mv)], self.flat_mode, self.flat_corr(f_uhz), a_mv).clamp(0, 0xFFFF) as u16
+        band_gain(&self.bands[self.band(a_mv)], self.flat_mode, self.flat_corr(f_uhz), a_mv)
+            .clamp(0, 0xFFFF) as u16
     }
 
     /// The part of the record that limits the amplitude by frequency (a small `Copy` value for the settings).
@@ -339,11 +361,19 @@ impl Load {
 pub enum Shape {
     Sine,
     /// Duty = high time share.
-    Square { duty: u16 },
+    Square {
+        duty: u16,
+    },
     /// Symmetry = rising time share.
-    Ramp { symmetry: u16 },
+    Ramp {
+        symmetry: u16,
+    },
     /// Duty = width at 50 % share; rise / fall = 0..100 % edge times.
-    Pulse { duty: u16, rise_ns: u32, fall_ns: u32 },
+    Pulse {
+        duty: u16,
+        rise_ns: u32,
+        fall_ns: u32,
+    },
     /// Built-in arbitrary shape (5 MHz).
     Arb(Arb),
     /// Decode test stimulus: bit pattern p of `scope_core::decode_patterns::PATTERNS` (table word i = level of
@@ -373,7 +403,9 @@ impl Shape {
             Shape::Sine | Shape::Dc => MAX_UHZ,
             Shape::Square { .. } => 6_000_000_000_000,
             Shape::Ramp { .. } => 1_000_000_000_000,
-            Shape::Pulse { .. } | Shape::Arb(_) | Shape::Bits(_) | Shape::File(_) => 5_000_000_000_000,
+            Shape::Pulse { .. } | Shape::Arb(_) | Shape::Bits(_) | Shape::File(_) => {
+                5_000_000_000_000
+            }
         }
     }
 }
@@ -399,7 +431,13 @@ impl Gen {
 
 impl Default for Gen {
     fn default() -> Self {
-        Gen { shape: Shape::Sine, f_uhz: 1_000_000_000, ampl_mv: 1000, offset_mv: 0, load: Load::default() }
+        Gen {
+            shape: Shape::Sine,
+            f_uhz: 1_000_000_000,
+            ampl_mv: 1000,
+            offset_mv: 0,
+            load: Load::default(),
+        }
     }
 }
 
@@ -435,7 +473,10 @@ pub fn phase_step(f_uhz: u64) -> u64 {
 pub fn regs(cal: &GenCal, g: &Gen) -> GenRegs {
     let f = g.f_clamped();
     let a = amp_oc(cal, g);
-    let o = g.load.open_circuit(i64::from(g.offset_mv)).clamp(-i64::from(i32::MAX), i64::from(i32::MAX)) as i32;
+    let o = g
+        .load
+        .open_circuit(i64::from(g.offset_mv))
+        .clamp(-i64::from(i32::MAX), i64::from(i32::MAX)) as i32;
     GenRegs {
         band_word: cal.bands[cal.band(a)].word,
         band_ref: cal.offset_code(o),
@@ -497,11 +538,7 @@ impl Sampler {
                 let j = if k % 2 == 1 { q - j } else { j };
                 let x = wave_math::sin(core::f32::consts::FRAC_PI_2 * j as f32 / q as f32);
                 let m = (f32::from(MID - 1) * x + 0.5) as u16;
-                if k < 2 {
-                    MID + m
-                } else {
-                    MID - m
-                }
+                if k < 2 { MID + m } else { MID - m }
             }
             Shape::Square { duty } => {
                 if i < share(duty) {
@@ -512,12 +549,22 @@ impl Sampler {
             }
             Shape::Ramp { symmetry } => {
                 let r = share(symmetry);
-                let v = if i < r { u64::from(i) * u64::from(FULL) / u64::from(r) } else { u64::from(n - i) * u64::from(FULL) / u64::from(n - r) };
+                let v = if i < r {
+                    u64::from(i) * u64::from(FULL) / u64::from(r)
+                } else {
+                    u64::from(n - i) * u64::from(FULL) / u64::from(n - r)
+                };
                 v.min(u64::from(FULL)) as u16
             }
             Shape::Pulse { .. } => {
                 let (er, ef, fall_start) = (self.rise, self.fall, self.fall_start);
-                let ramp = |k: u32, len: u32| if len == 0 { u32::from(FULL) } else { (k * u32::from(FULL) / len).min(u32::from(FULL)) };
+                let ramp = |k: u32, len: u32| {
+                    if len == 0 {
+                        u32::from(FULL)
+                    } else {
+                        (k * u32::from(FULL) / len).min(u32::from(FULL))
+                    }
+                };
                 (if i < er {
                     ramp(i, er)
                 } else if i < fall_start {
@@ -528,18 +575,17 @@ impl Sampler {
                     0
                 }) as u16
             }
-            Shape::Arb(a) => (a.level(i as f32 / n as f32).clamp(0.0, 1.0) * f32::from(FULL) + 0.5) as u16,
+            Shape::Arb(a) => {
+                (a.level(i as f32 / n as f32).clamp(0.0, 1.0) * f32::from(FULL) + 0.5) as u16
+            }
             // the table of a file slot is loaded from the file (files::arb), never rendered here
             Shape::File(_) => 0,
             Shape::Dc => MID,
             Shape::Bits(p) => {
                 // an index past the table plays pattern 0 (the console refuses it first)
-                let pat = &decode_patterns::PATTERNS[usize::from(p) % decode_patterns::PATTERNS.len()];
-                if pat.table_level(i as usize) {
-                    FULL
-                } else {
-                    0
-                }
+                let pat =
+                    &decode_patterns::PATTERNS[usize::from(p) % decode_patterns::PATTERNS.len()];
+                if pat.table_level(i as usize) { FULL } else { 0 }
             }
         }
     }
@@ -590,8 +636,22 @@ pub enum Arb {
 
 impl Arb {
     pub const ALL: [Arb; 16] = [
-        Arb::AmpAlt, Arb::AttAlt, Arb::StairDn, Arb::StairUd, Arb::StairUp, Arb::BesselJ, Arb::BesselY, Arb::Sinc,
-        Arb::ExpFall, Arb::ExpRise, Arb::Gauss, Arb::HSine, Arb::Log, Arb::Lorentz, Arb::Ln, Arb::X2,
+        Arb::AmpAlt,
+        Arb::AttAlt,
+        Arb::StairDn,
+        Arb::StairUd,
+        Arb::StairUp,
+        Arb::BesselJ,
+        Arb::BesselY,
+        Arb::Sinc,
+        Arb::ExpFall,
+        Arb::ExpRise,
+        Arb::Gauss,
+        Arb::HSine,
+        Arb::Log,
+        Arb::Lorentz,
+        Arb::Ln,
+        Arb::X2,
     ];
 
     /// Menu label.
@@ -646,7 +706,9 @@ impl Arb {
                 (v - SINC_MIN) / (1.0 - SINC_MIN)
             }
             Arb::ExpFall => Arb::ExpRise.level(1.0 - x),
-            Arb::ExpRise => (libm::expf(x * libm::logf(f32::from(FULL))) - 1.0) / f32::from(FULL - 1),
+            Arb::ExpRise => {
+                (libm::expf(x * libm::logf(f32::from(FULL))) - 1.0) / f32::from(FULL - 1)
+            }
             Arb::Gauss => libm::expf(-12.5 * (x - 0.5) * (x - 0.5)),
             Arb::HSine => (1.0 - wave_math::cos(2.0 * PI * x)) / 2.0,
             Arb::Log | Arb::Ln => libm::logf(1.0 + 19.0 * x) / libm::logf(20.0),
@@ -761,7 +823,7 @@ pub fn point(s: impl Fn(usize) -> u16, k: usize) -> (u16, u8) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::test_record::{device_table, TABLE};
+    use crate::test_record::{TABLE, device_table};
     use recorded::recorded;
 
     pub(crate) fn cal() -> GenCal {
@@ -779,7 +841,8 @@ pub(crate) mod tests {
     #[test]
     fn damaged_record_is_refused() {
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
-        let mut bad: Vec<(&str, Vec<u8>)> = vec![("all 0xFF", vec![0xFF; TABLE.len()]), ("all 0x00", vec![0; TABLE.len()])];
+        let mut bad: Vec<(&str, Vec<u8>)> =
+            vec![("all 0xFF", vec![0xFF; TABLE.len()]), ("all 0x00", vec![0; TABLE.len()])];
         for (what, ofs, v) in [
             ("band 0 lo_gain 0", OFS_POINTS + 2, 0),
             ("band 0 hi_gain 0xFFFF", OFS_POINTS + 6, 0xFFFF),
@@ -790,18 +853,26 @@ pub(crate) mod tests {
             set(&mut t, ofs, v);
             bad.push((what, t));
         }
-        for (what, ofs, v) in [("line y0 = -1", OFS_LINE + 4, -1i32), ("line y1 = period", OFS_LINE + 12, i32::from(BAND_PWM_PERIOD))] {
+        for (what, ofs, v) in [
+            ("line y0 = -1", OFS_LINE + 4, -1i32),
+            ("line y1 = period", OFS_LINE + 12, i32::from(BAND_PWM_PERIOD)),
+        ] {
             let mut t = TABLE.to_vec();
             t[ofs..ofs + 4].copy_from_slice(&v.to_le_bytes());
             bad.push((what, t));
         }
         for (what, t) in &bad {
             assert_eq!(GenCal::parse(t), None, "parse: {what}");
-            assert_eq!(GenCal::parse_master(&t[crate::fe::MASTER_SHIFT..]), None, "parse_master: {what}");
+            assert_eq!(
+                GenCal::parse_master(&t[crate::fe::MASTER_SHIFT..]),
+                None,
+                "parse_master: {what}"
+            );
         }
         assert!(GenCal::parse(TABLE).is_some());
         let mut t = TABLE.to_vec();
-        t[OFS_LINE + 4..OFS_LINE + 8].copy_from_slice(&(i32::from(BAND_PWM_PERIOD) - 1).to_le_bytes());
+        t[OFS_LINE + 4..OFS_LINE + 8]
+            .copy_from_slice(&(i32::from(BAND_PWM_PERIOD) - 1).to_le_bytes());
         set(&mut t, OFS_POINTS + 2, 1);
         set(&mut t, OFS_POINTS + 6, 0xFFFE);
         assert!(GenCal::parse(&t).is_some(), "the word's own limits parse");
@@ -820,8 +891,14 @@ pub(crate) mod tests {
     fn made_up_record() {
         let c = cal();
         assert_eq!(c.n_bands, 2);
-        assert_eq!(c.bands[0], Band { word: 8500, lo_mv: 20, lo_gain: 1340, hi_mv: 500, hi_gain: 33_300 });
-        assert_eq!(c.bands[1], Band { word: 2700, lo_mv: 501, lo_gain: 5440, hi_mv: 5000, hi_gain: 54_200 });
+        assert_eq!(
+            c.bands[0],
+            Band { word: 8500, lo_mv: 20, lo_gain: 1340, hi_mv: 500, hi_gain: 33_300 }
+        );
+        assert_eq!(
+            c.bands[1],
+            Band { word: 2700, lo_mv: 501, lo_gain: 5440, hi_mv: 5000, hi_gain: 54_200 }
+        );
         assert_eq!((c.flat_mode, c.flat), (1, [0, 80, 300, 600, 1000, 1500, 2200]));
         assert_eq!((c.line, c.max_mv()), ([-1000, 8500, 1000, 5100], 5000));
         assert_eq!(GenCal::parse_master(&TABLE[crate::fe::MASTER_SHIFT..]), Some(c));
@@ -829,9 +906,15 @@ pub(crate) mod tests {
 
         let mhz = |f: u64| f * 1_000_000_000_000;
         // band line at 1 Hz (flatness 0): 5440 + 499 x 48760 / 4499 = 10848.1; 1340 - 10 x 31960 / 480 = 674.2
-        assert_eq!([20, 500, 501, 5000, 1000, 10].map(|a| c.gain(a, 1_000_000)), [1340, 33_300, 5440, 54_200, 10_848, 674]);
+        assert_eq!(
+            [20, 500, 501, 5000, 1000, 10].map(|a| c.gain(a, 1_000_000)),
+            [1340, 33_300, 5440, 54_200, 10_848, 674]
+        );
         // flatness: the points, half way between two of them, held above 30 MHz
-        assert_eq!([mhz(1), mhz(5), mhz(3), mhz(30), mhz(40), 27_500_000_000_000].map(|f| c.flat_corr(f)), [0, 80, 40, 2200, 2200, 1850]);
+        assert_eq!(
+            [mhz(1), mhz(5), mhz(3), mhz(30), mhz(40), 27_500_000_000_000].map(|f| c.flat_corr(f)),
+            [0, 80, 40, 2200, 2200, 1850]
+        );
         // mode 1, x 1.22: 54200 x 1.22 = 66124 does not fit the word; 10848 x 1.22 = 13234.6
         assert_eq!((c.gain(5000, mhz(30)), c.gain(1000, mhz(30))), (0xFFFF, 13_235));
         // 4955 mV: 53712 x 1.22 = 65528.6 fits, 4956 mV: 53723 x 1.22 = 65542.1 does not
@@ -847,7 +930,10 @@ pub(crate) mod tests {
 
         // sine 1 kHz (2^40 / 125000 = 8796093.02), 1 Vpp High Z; 3 Vpp at 50 ohm = the 5 V end; 0 = the low band
         let g = Gen { load: Load::HighZ, ..Gen::default() };
-        assert_eq!(regs(&c, &g), GenRegs { band_word: 2700, band_ref: 6800, gain: 10_848, phase: 8_796_093 });
+        assert_eq!(
+            regs(&c, &g),
+            GenRegs { band_word: 2700, band_ref: 6800, gain: 10_848, phase: 8_796_093 }
+        );
         assert_eq!(regs(&c, &Gen { ampl_mv: 3000, ..Gen::default() }).gain, 54_200);
         assert_eq!(regs(&c, &Gen { ampl_mv: 0, ..Gen::default() }).band_word, 8500);
     }
@@ -857,8 +943,14 @@ pub(crate) mod tests {
     fn record_values() {
         let c = device_cal();
         assert_eq!(c.n_bands, 2);
-        assert_eq!(c.bands[0], Band { word: 0x2134, lo_mv: 20, lo_gain: 1337, hi_mv: 500, hi_gain: 33246 });
-        assert_eq!(c.bands[1], Band { word: 0x0A8C, lo_mv: 501, lo_gain: 5437, hi_mv: 5000, hi_gain: 54227 });
+        assert_eq!(
+            c.bands[0],
+            Band { word: 0x2134, lo_mv: 20, lo_gain: 1337, hi_mv: 500, hi_gain: 33246 }
+        );
+        assert_eq!(
+            c.bands[1],
+            Band { word: 0x0A8C, lo_mv: 501, lo_gain: 5437, hi_mv: 5000, hi_gain: 54227 }
+        );
         assert_eq!((c.flat_mode, c.flat), (1, [0, 72, 281, 602, 1019, 1531, 2210]));
         assert_eq!(c.line, [-1000, 8477, 1000, 5087]);
         assert_eq!(c.max_mv(), 5000);
@@ -873,10 +965,16 @@ pub(crate) mod tests {
     #[test]
     fn noise_scale_codes_and_load() {
         let c = cal();
-        assert_eq!((c.bands[0].uv_per_code(), c.bands[1].uv_per_code()), (UV_CODE_DEFAULT[0], UV_CODE_DEFAULT[1]));
+        assert_eq!(
+            (c.bands[0].uv_per_code(), c.bands[1].uv_per_code()),
+            (UV_CODE_DEFAULT[0], UV_CODE_DEFAULT[1])
+        );
         let l = c.flat_limit();
         assert_eq!((l.uv_code_for(500), l.uv_code_for(501)), (60, 369));
-        assert_eq!((0..=8).map(noise_codes_x128).collect::<std::vec::Vec<_>>(), [0, 2040, 4080, 8160, 16320, 32640, 65280, 130560, 0]);
+        assert_eq!(
+            (0..=8).map(noise_codes_x128).collect::<std::vec::Vec<_>>(),
+            [0, 2040, 4080, 8160, 16320, 32640, 65280, 130560, 0]
+        );
         // level 7 at 369 uV / code: 1020 codes = 376 mV open circuit; High Z the same, 50 ohm half, 150 ohm 3/4
         assert_eq!(noise_uv_at_load(7, 369, Load::HighZ), 376_380);
         assert_eq!(noise_uv_at_load(7, 369, Load::Ohm(50)), 188_190);
@@ -890,7 +988,10 @@ pub(crate) mod tests {
         let c = device_cal();
         let low = 1_000_000; // 1 Hz: flatness 0
         assert_eq!((c.band(500), c.band(501), c.band(9999)), (0, 1, 1));
-        assert_eq!((c.gain(20, low), c.gain(500, low), c.gain(501, low), c.gain(5000, low)), (1337, 33246, 5437, 54227));
+        assert_eq!(
+            (c.gain(20, low), c.gain(500, low), c.gain(501, low), c.gain(5000, low)),
+            (1337, 33246, 5437, 54227)
+        );
         // 1000 mV: 5437 + 499 x 48790 / 4499 = 10848.4 -> 10848.
         assert_eq!(c.gain(1000, low), 10848);
         assert_eq!(c.gain(10, low), 672); // band 0 line extended below its first point (intercept ~0)
@@ -900,9 +1001,19 @@ pub(crate) mod tests {
     #[test]
     fn flatness() {
         let c = device_cal();
-        assert_eq!((c.flat_corr(1_000_000), c.flat_corr(1_000_000_000_000), c.flat_corr(5_000_000_000_000)), (0, 0, 72));
+        assert_eq!(
+            (
+                c.flat_corr(1_000_000),
+                c.flat_corr(1_000_000_000_000),
+                c.flat_corr(5_000_000_000_000)
+            ),
+            (0, 0, 72)
+        );
         assert_eq!(c.flat_corr(3_000_000_000_000), 36);
-        assert_eq!((c.flat_corr(30_000_000_000_000), c.flat_corr(40_000_000_000_000)), (2210, 2210));
+        assert_eq!(
+            (c.flat_corr(30_000_000_000_000), c.flat_corr(40_000_000_000_000)),
+            (2210, 2210)
+        );
         assert_eq!(c.flat_corr(27_500_000_000_000), (1531 + 2210) / 2);
         // mode 1: x (1 + corr / 10000): 54227 x 1.221 = 66211 -> clamped.
         assert_eq!(c.gain(5000, 30_000_000_000_000), 0xFFFF);
@@ -929,7 +1040,13 @@ pub(crate) mod tests {
             println!("max_mv_at {mhz} MHz = {m}");
         }
         // amp_oc follows: 5 Vpp asked at 30 MHz into High Z is cut to the frequency's limit.
-        let g = Gen { shape: Shape::Sine, f_uhz: f(30), ampl_mv: 5000, offset_mv: 0, load: Load::HighZ };
+        let g = Gen {
+            shape: Shape::Sine,
+            f_uhz: f(30),
+            ampl_mv: 5000,
+            offset_mv: 0,
+            load: Load::HighZ,
+        };
         assert_eq!(amp_oc(&c, &g), c.max_mv_at(f(30)));
         assert_eq!(amp_oc(&c, &Gen { f_uhz: 1_000_000_000, ..g }), 5000);
     }
@@ -938,13 +1055,19 @@ pub(crate) mod tests {
     #[test]
     fn offset_line_and_clamp() {
         let c = device_cal();
-        assert_eq!((c.offset_code(-1000), c.offset_code(1000), c.offset_code(0)), (8477, 5087, 6782));
+        assert_eq!(
+            (c.offset_code(-1000), c.offset_code(1000), c.offset_code(0)),
+            (8477, 5087, 6782)
+        );
         let gen_off = crate::fe::Cal::parse(&device_table()).unwrap().gen_off;
         assert_eq!(c.offset_code(0), gen_off.band_ref); // = gen-off value 0x1A7E
         assert_eq!((c.offset_code(-100_000), c.offset_code(100_000)), (BAND_PWM_PERIOD - 1, 0));
         // the zero trim moves every offset by the same codes, gen on at 0 mV = the trimmed gen-off value.
         let t = c.trimmed(-15);
-        assert_eq!((t.offset_code(-1000), t.offset_code(0), t.offset_code(1000)), (8462, 6767, 5072));
+        assert_eq!(
+            (t.offset_code(-1000), t.offset_code(0), t.offset_code(1000)),
+            (8462, 6767, 5072)
+        );
         let off = gen_off.trimmed(-15);
         assert_eq!(t.offset_code(0), off.band_ref);
     }
@@ -953,7 +1076,14 @@ pub(crate) mod tests {
     #[test]
     fn load_and_regs() {
         let c = device_cal();
-        assert_eq!((Load::HighZ.open_circuit(1000), Load::Ohm(50).open_circuit(1000), Load::Ohm(1).open_circuit(10)), (1000, 2000, 510));
+        assert_eq!(
+            (
+                Load::HighZ.open_circuit(1000),
+                Load::Ohm(50).open_circuit(1000),
+                Load::Ohm(1).open_circuit(10)
+            ),
+            (1000, 2000, 510)
+        );
         // Unit check setting: sine 1 kHz 1 Vpp High Z.
         let g = Gen { load: Load::HighZ, ..Gen::default() };
         let r = regs(&c, &g);
@@ -970,7 +1100,8 @@ pub(crate) mod tests {
         assert_eq!(phase_step(1_000_000_000), 8_796_093); // 2^40 / 125000 = 8796093.022
         assert_eq!(phase_step(100_000), 880); // 0.1 Hz: 879.6
         let c = cal();
-        let sq = Gen { shape: Shape::Square { duty: 500 }, f_uhz: 10_000_000_000_000, ..Gen::default() };
+        let sq =
+            Gen { shape: Shape::Square { duty: 500 }, f_uhz: 10_000_000_000_000, ..Gen::default() };
         assert_eq!(regs(&c, &sq).phase, phase_step(6_000_000_000_000)); // clamped to the square limit
         assert_eq!(regs(&c, &Gen { f_uhz: 1, ..Gen::default() }).phase, phase_step(MIN_UHZ));
     }
@@ -979,23 +1110,41 @@ pub(crate) mod tests {
     fn tables() {
         let s = |shape, i| sample(shape, 1_000_000_000, i);
         // Sine: mid-scale at 0, peaks at 1/4 and 3/4, symmetric about MID.
-        assert_eq!((s(Shape::Sine, 0), s(Shape::Sine, 2048), s(Shape::Sine, 6144), s(Shape::Sine, 4096)), (MID, FULL, 1, MID));
+        assert_eq!(
+            (s(Shape::Sine, 0), s(Shape::Sine, 2048), s(Shape::Sine, 6144), s(Shape::Sine, 4096)),
+            (MID, FULL, 1, MID)
+        );
         for i in 1..TABLE_LEN / 2 {
-            assert_eq!(u32::from(s(Shape::Sine, i)) + u32::from(s(Shape::Sine, TABLE_LEN - i)), 2 * u32::from(MID), "i={i}");
+            assert_eq!(
+                u32::from(s(Shape::Sine, i)) + u32::from(s(Shape::Sine, TABLE_LEN - i)),
+                2 * u32::from(MID),
+                "i={i}"
+            );
         }
         for i in 0..TABLE_LEN {
-            let exact = f64::from(MID) + f64::from(MID - 1) * (2.0 * std::f64::consts::PI * i as f64 / TABLE_LEN as f64).sin();
+            let exact = f64::from(MID)
+                + f64::from(MID - 1)
+                    * (2.0 * std::f64::consts::PI * i as f64 / TABLE_LEN as f64).sin();
             assert!((f64::from(s(Shape::Sine, i)) - exact).abs() <= 0.5 + 1e-3, "i={i}");
         }
-        assert!((0..TABLE_LEN).all(|i| s(Shape::Dc, i) == MID), "DC: constant mid-scale (the output is the offset)");
+        assert!(
+            (0..TABLE_LEN).all(|i| s(Shape::Dc, i) == MID),
+            "DC: constant mid-scale (the output is the offset)"
+        );
         let sq = Shape::Square { duty: 250 };
         assert_eq!((s(sq, 0), s(sq, 2047), s(sq, 2048), s(sq, 8191)), (FULL, FULL, 0, 0));
         let ramp = Shape::Ramp { symmetry: 500 };
         assert_eq!((s(ramp, 0), s(ramp, 4096), s(ramp, 8191), s(ramp, 2048)), (0, FULL, 3, 8191));
-        assert_eq!((s(Shape::Ramp { symmetry: 1000 }, 8191), s(Shape::Ramp { symmetry: 0 }, 0)), (16381, FULL));
+        assert_eq!(
+            (s(Shape::Ramp { symmetry: 1000 }, 8191), s(Shape::Ramp { symmetry: 0 }, 0)),
+            (16381, FULL)
+        );
         // Pulse 1 kHz, 25 % duty, 100 us edges = 819 samples: rise 0..819, 50 % points 2048 apart.
         let p = Shape::Pulse { duty: 250, rise_ns: 100_000, fall_ns: 100_000 };
-        assert_eq!((s(p, 0), s(p, 819), s(p, 2047), s(p, 2048 + 819), s(p, 8000)), (0, FULL, FULL, 0, 0));
+        assert_eq!(
+            (s(p, 0), s(p, 819), s(p, 2047), s(p, 2048 + 819), s(p, 8000)),
+            (0, FULL, FULL, 0, 0)
+        );
         let half = |v: u16| v >= MID;
         let hi = (0..TABLE_LEN).filter(|&i| half(s(p, i))).count();
         assert!((2047..=2049).contains(&hi), "{hi}");
@@ -1003,7 +1152,9 @@ pub(crate) mod tests {
         let p0 = Shape::Pulse { duty: 250, rise_ns: 0, fall_ns: 0 };
         assert!((0..TABLE_LEN).all(|i| s(p0, i) == s(sq, i)));
         // Every table stays 14 bit.
-        for shape in [Shape::Sine, sq, ramp, p, Shape::Pulse { duty: 1000, rise_ns: 10_000_000, fall_ns: 0 }] {
+        for shape in
+            [Shape::Sine, sq, ramp, p, Shape::Pulse { duty: 1000, rise_ns: 10_000_000, fall_ns: 0 }]
+        {
             assert!((0..TABLE_LEN).all(|i| s(shape, i) <= FULL));
         }
     }
@@ -1015,8 +1166,17 @@ pub(crate) mod tests {
             let mut edges = 0;
             for i in 0..TABLE_LEN {
                 let want = pat.level(i * usize::from(pat.nbits) / TABLE_LEN);
-                assert_eq!(sample(Shape::Bits(p as u8), 100_000_000, i), if want { FULL } else { 0 }, "{} word {i}", pat.name);
-                edges += usize::from(i > 0 && sample(Shape::Bits(p as u8), 0, i) != sample(Shape::Bits(p as u8), 0, i - 1));
+                assert_eq!(
+                    sample(Shape::Bits(p as u8), 100_000_000, i),
+                    if want { FULL } else { 0 },
+                    "{} word {i}",
+                    pat.name
+                );
+                edges += usize::from(
+                    i > 0
+                        && sample(Shape::Bits(p as u8), 0, i)
+                            != sample(Shape::Bits(p as u8), 0, i - 1),
+                );
             }
             assert!(edges >= 10, "{} has {edges} edges", pat.name);
         }
@@ -1062,7 +1222,11 @@ pub(crate) mod tests {
             let tol = 1;
             for &(i, code) in pairs {
                 let got = sample(Shape::Arb(arb), 1_000_000, i);
-                assert!(got.abs_diff(code) <= tol, "{} sample {i}: {got}, worked out {code} (DAC codes, tolerance {tol})", arb.name());
+                assert!(
+                    got.abs_diff(code) <= tol,
+                    "{} sample {i}: {got}, worked out {code} (DAC codes, tolerance {tol})",
+                    arb.name()
+                );
             }
         }
     }
@@ -1073,11 +1237,21 @@ pub(crate) mod tests {
     #[test]
     fn arb_formulas_match_recorded_tables() {
         let files = [
-            ("02_arb_ampalt", Arb::AmpAlt, 1.0), ("03_arb_attalt", Arb::AttAlt, 1.0), ("14_arb_stairdn", Arb::StairDn, 1.0),
-            ("15_arb_stairud", Arb::StairUd, 1.0), ("16_arb_stairup", Arb::StairUp, 1.0), ("04_arb_besselj", Arb::BesselJ, 1.0),
-            ("05_arb_bessely", Arb::BesselY, 2.0), ("13_arb_sinc", Arb::Sinc, 1.0), ("06_arb_expfall", Arb::ExpFall, 1.0),
-            ("07_arb_exprise", Arb::ExpRise, 1.0), ("08_arb_gauss", Arb::Gauss, 1.0), ("09_arb_hsine", Arb::HSine, 1.0),
-            ("11_arb_log", Arb::Log, 1.0), ("12_arb_lorentz", Arb::Lorentz, 1.0), ("17_arb_x2", Arb::Ln, 1.0),
+            ("02_arb_ampalt", Arb::AmpAlt, 1.0),
+            ("03_arb_attalt", Arb::AttAlt, 1.0),
+            ("14_arb_stairdn", Arb::StairDn, 1.0),
+            ("15_arb_stairud", Arb::StairUd, 1.0),
+            ("16_arb_stairup", Arb::StairUp, 1.0),
+            ("04_arb_besselj", Arb::BesselJ, 1.0),
+            ("05_arb_bessely", Arb::BesselY, 2.0),
+            ("13_arb_sinc", Arb::Sinc, 1.0),
+            ("06_arb_expfall", Arb::ExpFall, 1.0),
+            ("07_arb_exprise", Arb::ExpRise, 1.0),
+            ("08_arb_gauss", Arb::Gauss, 1.0),
+            ("09_arb_hsine", Arb::HSine, 1.0),
+            ("11_arb_log", Arb::Log, 1.0),
+            ("12_arb_lorentz", Arb::Lorentz, 1.0),
+            ("17_arb_x2", Arb::Ln, 1.0),
             ("10_arb_idx15", Arb::X2, 1.0),
         ];
         let norm = |t: &[f64]| {
@@ -1085,15 +1259,23 @@ pub(crate) mod tests {
             t.iter().map(|v| (v - lo) / (hi - lo)).collect::<std::vec::Vec<f64>>()
         };
         for (file, arb, rms_max) in files {
-            let path = std::format!("{}/../../../work/testdata/awgu/tab_{file}.hex", env!("CARGO_MANIFEST_DIR"));
+            let path = std::format!(
+                "{}/../../../work/testdata/awgu/tab_{file}.hex",
+                env!("CARGO_MANIFEST_DIR")
+            );
             let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-            let recorded_table: std::vec::Vec<f64> =
-                text.lines().filter(|l| !l.is_empty() && !l.starts_with("//")).map(|l| f64::from(u16::from_str_radix(l, 16).unwrap())).collect();
+            let recorded_table: std::vec::Vec<f64> = text
+                .lines()
+                .filter(|l| !l.is_empty() && !l.starts_with("//"))
+                .map(|l| f64::from(u16::from_str_radix(l, 16).unwrap()))
+                .collect();
             assert_eq!(recorded_table.len(), TABLE_LEN, "{file}");
-            let own: std::vec::Vec<f64> = (0..TABLE_LEN).map(|i| f64::from(sample(Shape::Arb(arb), 1_000_000, i))).collect();
+            let own: std::vec::Vec<f64> =
+                (0..TABLE_LEN).map(|i| f64::from(sample(Shape::Arb(arb), 1_000_000, i))).collect();
             assert!(own.iter().all(|&v| v <= f64::from(FULL)));
             let (a, b) = (norm(&recorded_table), norm(&own));
-            let d: std::vec::Vec<f64> = a.iter().zip(&b).map(|(x, y)| (x - y).abs() * 100.0).collect();
+            let d: std::vec::Vec<f64> =
+                a.iter().zip(&b).map(|(x, y)| (x - y).abs() * 100.0).collect();
             let rms = (d.iter().map(|v| v * v).sum::<f64>() / d.len() as f64).sqrt();
             let worst = d.iter().cloned().fold(0.0, f64::max);
             std::println!("{:8} {file:16} rms {rms:.2} % worst {worst:.1} %", arb.name());
@@ -1115,7 +1297,8 @@ pub(crate) mod tests {
             }
             f = f * 7 / 5 + 13;
         }
-        for x in [0, MIN_UHZ, MAX_UHZ, PHASE_DEN5 - 1, PHASE_DEN5, 3 * PHASE_DEN5 + PHASE_DEN5 / 2] {
+        for x in [0, MIN_UHZ, MAX_UHZ, PHASE_DEN5 - 1, PHASE_DEN5, 3 * PHASE_DEN5 + PHASE_DEN5 / 2]
+        {
             assert_eq!(u128::from(phase_step(x)), wide(x), "f={x}");
         }
     }
@@ -1167,7 +1350,11 @@ pub(crate) mod tests {
         };
         let (lo, up) = (i64::from(lower.0), i64::from(upper.0));
         let q = (up - lo).unsigned_abs() * weight;
-        if up >= lo { (lo + ((q + (1 << 15)) >> 16) as i64) as u16 } else { (lo - ((q + (1 << 15) - 1) >> 16) as i64) as u16 }
+        if up >= lo {
+            (lo + ((q + (1 << 15)) >> 16) as i64) as u16
+        } else {
+            (lo - ((q + (1 << 15) - 1) >> 16) as i64) as u16
+        }
     }
 
     #[test]
@@ -1188,9 +1375,15 @@ pub(crate) mod tests {
                 let s = |i| sample(shape, f_uhz, i);
                 let (v2, earlier_last) = capture_v2(s);
                 let v3: std::vec::Vec<_> = (0..POINTS).map(|k| point(s, k)).collect();
-                for a in 0..TABLE_LEN {   // same DAC stream except the last segment (CHANGE)
+                for a in 0..TABLE_LEN {
+                    // same DAC stream except the last segment (CHANGE)
                     let (i, f) = (a >> 3, (a & 7) as u32);
-                    let o2 = play(v2[i], if i == POINTS - 1 { earlier_last } else { v2[i + 1] }, f, i == POINTS - 1);
+                    let o2 = play(
+                        v2[i],
+                        if i == POINTS - 1 { earlier_last } else { v2[i + 1] },
+                        f,
+                        i == POINTS - 1,
+                    );
                     let o3 = play(v3[i], v3[(i + 1) % POINTS], f, false);
                     if a < TABLE_LEN - 8 {
                         assert_eq!(o3, o2, "{shape:?} f={f_uhz} a={a}");
@@ -1199,7 +1392,8 @@ pub(crate) mod tests {
                 for k in 0..POINTS {
                     let p = point(s, k);
                     assert_eq!(p.0, sample(shape, f_uhz, 8 * k), "{shape:?} k={k}");
-                    if k > 0 {   // earlier capture point 0 = the stale segment before the upload; its last segment = the CHANGE
+                    if k > 0 {
+                        // earlier capture point 0 = the stale segment before the upload; its last segment = the CHANGE
                         assert_eq!(p, v2[k], "{shape:?} f={f_uhz} k={k}");
                     }
                     jumps += usize::from(p.1 != 0);

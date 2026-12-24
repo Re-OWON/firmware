@@ -5,9 +5,9 @@
 //! States the mock lacks (invented here, listed in the A2 C2 hand-back): the output note (RED pill "OUT OFF" + the note
 //! right-aligned in the top bar), the OUT OFF pill, the scroll marks, the "No table loaded" note, rows 5 and 6.
 
-use super::{curve, table_missing, GenView, Output, PreviewCache, MAX_ROWS};
+use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
 use crate::carbon::{GREEN, GREY2, GROUND, LINE, RED, SURFACE, SURFACE_HI};
-use crate::draw::{hline, rect, vline, Area};
+use crate::draw::{Area, hline, rect, vline};
 use crate::face::{self, T2};
 use crate::main_chrome::{pill, power_icons, value_parts};
 use crate::tray::{self, Item};
@@ -21,7 +21,8 @@ pub const MIDLINE: i32 = 60;
 /// The curve: 60 rows high, centred on the midline (rows 30..=90; each column one row thicker below, as the mock).
 pub(crate) const PREVIEW_H: i64 = 60;
 pub(crate) const CURVE_BOTTOM: i32 = MIDLINE + PREVIEW_H as i32 / 2;
-const _: () = assert!(CURVE_BOTTOM + 1 <= PREVIEW.y1 && CURVE_BOTTOM - (PREVIEW_H as i32) > PREVIEW.y0);
+const _: () =
+    assert!(CURVE_BOTTOM + 1 <= PREVIEW.y1 && CURVE_BOTTOM - (PREVIEW_H as i32) > PREVIEW.y0);
 /// First row top and row pitch (rows y .. y + 16); label / value columns and baselines (y + 12 / y + 14).
 pub const ROW_Y0: i32 = 104;
 pub const ROW_PITCH: i32 = 17;
@@ -100,7 +101,10 @@ pub fn draw_cached(f: &mut Frame, v: &GenView, table: &gen::TablePreview, cache:
                 // the underline: two rows under the edited digit, one glyph advance wide
                 let s = row.value.as_str();
                 let x = VALUE_X + T2.m.width(s.get(..k).unwrap_or(s));
-                let w = s.get(k..).and_then(|t| t.chars().next()).map_or(0, |c| T2.m.width(c.encode_utf8(&mut [0; 4])));
+                let w = s
+                    .get(k..)
+                    .and_then(|t| t.chars().next())
+                    .map_or(0, |c| T2.m.width(c.encode_utf8(&mut [0; 4])));
                 if w > 0 {
                     rect(f, Area { x0: x, x1: x + w - 1, y0: y + 15, y1: y + 16 }, Code::WHITE);
                 }
@@ -140,7 +144,13 @@ pub(crate) const TRAY_ALTERNATE_TITLE: &str = "Swap to";
 pub(crate) const TRAY_PREV_ROW: &str = "Previous";
 pub(crate) const TRAY_NEXT_ROW: &str = "Next";
 
-fn preview(f: &mut Frame, shape: gen::Shape, f_uhz: u64, table: &gen::TablePreview, cache: &PreviewCache) {
+fn preview(
+    f: &mut Frame,
+    shape: gen::Shape,
+    f_uhz: u64,
+    table: &gen::TablePreview,
+    cache: &PreviewCache,
+) {
     let a = PREVIEW;
     // A band outside the box takes no sample
     if !f.rows_hit(a.y0, a.y1) {

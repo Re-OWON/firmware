@@ -2,7 +2,7 @@
 pub use scope_core::take::*;
 
 use crate::window::{Place, TakenRecord, Window};
-use crate::{regs, Bus};
+use crate::{Bus, regs};
 pub use scope_core::start::Partial;
 
 /// The written part of the READY take of `acq` (`roll` = `Acq::roll` of its setup; `Partial::of`): rows 0x5A, 0x5C and
@@ -22,7 +22,13 @@ pub fn read_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool) -> Part
 /// `read_part` of a take whose window `win` was placed `at`. A window counts from the trigger, but a deep record that
 /// was stopped before its trigger has none: then the window is placed again, from the end of the record, and None is
 /// returned: wait for READY once more. `at` keeps the place for the later windows on the same record.
-pub fn placed_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool, win: &Window, at: &mut Place) -> Option<Partial> {
+pub fn placed_part<B: Bus>(
+    bus: &mut B,
+    acq: &crate::acq::Acq,
+    roll: bool,
+    win: &Window,
+    at: &mut Place,
+) -> Option<Partial> {
     let part = read_part(bus, acq, roll);
     let place = Place::of(acq, roll || part.untriggered());
     if place == *at {
@@ -37,7 +43,12 @@ pub fn placed_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool, win: 
 /// The bus writes of a plan step; the fw shadow runs exactly these (pops, waits and compute only read): Take = its
 /// window placed `at` + CMD_TAKE (first read) / CMD_REWINDOW (later reads), Release = CMD_RELEASE.
 /// Never CMD_ARM: the recorder re-arms itself, ARM only in start::start / resume (roll review).
-pub fn write_step<B: Bus>(step: Step, bus: &mut B, at: Place, claim: &mut crate::readout::Claim<'_>) {
+pub fn write_step<B: Bus>(
+    step: Step,
+    bus: &mut B,
+    at: Place,
+    claim: &mut crate::readout::Claim<'_>,
+) {
     match step {
         Step::Take { window, rewindow, .. } => {
             crate::window::write(bus, &window, at);

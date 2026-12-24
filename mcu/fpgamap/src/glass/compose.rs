@@ -20,9 +20,9 @@
 //! (TODO_later).
 
 use crate::refwave::{self, SLOTS};
-use crate::spans::{Span, SPAN_COLS};
+use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::{code_rgb565, DEFAULT_PALETTE, WIDTH};
+use crate::glass::{DEFAULT_PALETTE, WIDTH, code_rgb565};
 
 pub const FRAME_COLOUR: u16 = 0x4A69;
 pub const BLACK: u16 = 0x0000;
@@ -56,8 +56,11 @@ pub fn graticule(x: usize, y: usize) -> Option<u16> {
     let on_frame = (x == FRAME_COLS.0 || x == FRAME_COLS.1) && within(y, FRAME_ROWS)
         || (y == FRAME_ROWS.0 || y == FRAME_ROWS.1) && within(x, FRAME_COLS);
     let frame_tick = x_tick
-        && (within(y, (FRAME_ROWS.0 + 1, FRAME_ROWS.0 + 2)) || within(y, (FRAME_ROWS.1 - 2, FRAME_ROWS.1 - 1)))
-        || y_tick && (within(x, (FRAME_COLS.0 + 1, FRAME_COLS.0 + 2)) || within(x, (FRAME_COLS.1 - 2, FRAME_COLS.1 - 1)));
+        && (within(y, (FRAME_ROWS.0 + 1, FRAME_ROWS.0 + 2))
+            || within(y, (FRAME_ROWS.1 - 2, FRAME_ROWS.1 - 1)))
+        || y_tick
+            && (within(x, (FRAME_COLS.0 + 1, FRAME_COLS.0 + 2))
+                || within(x, (FRAME_COLS.1 - 2, FRAME_COLS.1 - 1)));
     let v_line = within(x, LINE_COLS) && on_x25 && within(y, (FRAME_ROWS.0 + 1, FRAME_ROWS.1 - 1));
     let h_line = within(y, LINE_ROWS) && on_y25 && within(x, (FRAME_COLS.0 + 1, FRAME_COLS.1 - 1));
     let axis_tick = x_tick && within(y, (CENTRE_ROW - 1, CENTRE_ROW + 1))
@@ -195,7 +198,11 @@ mod tests {
                 let s = Span { top, bottom };
                 let w = refwave::word(s);
                 for y in -100..=99 {
-                    assert_eq!(refwave::word_hit(w, y), span_hit(&s, y), "top {top} bottom {bottom} y {y}");
+                    assert_eq!(
+                        refwave::word_hit(w, y),
+                        span_hit(&s, y),
+                        "top {top} bottom {bottom} y {y}"
+                    );
                 }
             }
         }
@@ -229,7 +236,8 @@ mod tests {
         let empty = [refwave::EMPTY_WORD; refwave::COLS];
         let zero = [0u16; refwave::COLS];
         let n = none();
-        let blank = Layers { spans: &n, refs: [Some(&empty), Some(&zero), None, None], lane2: None };
+        let blank =
+            Layers { spans: &n, refs: [Some(&empty), Some(&zero), None, None], lane2: None };
         let plain = Layers { spans: &n, refs: NO_REFS, lane2: None };
         for x in [11, 12, 160, 309, 310] {
             for y in 20..=219 {
@@ -247,7 +255,8 @@ mod tests {
         let mut own = none();
         for c in 0..SPAN_COLS {
             own[0][c] = Span { top: (c % 90) as i8 - 20, bottom: (c % 90) as i8 - 30 };
-            own[1][c] = Span { top: (40 - (c % 140) as i32) as i8, bottom: (30 - (c % 140) as i32) as i8 };
+            own[1][c] =
+                Span { top: (40 - (c % 140) as i32) as i8, bottom: (30 - (c % 140) as i32) as i8 };
         }
         own[1][77] = EMPTY;
         let mut port = SpanPort::bus();
@@ -270,8 +279,16 @@ mod tests {
         let row = |y: i8| (CENTRE_ROW as i32 - y as i32) as usize;
         for c in [0, 150, 299] {
             let x = PLOT_COL0 + c;
-            assert_eq!(uploaded.under(x, row(own[0][c].top)), DEFAULT_PALETTE[2], "CH1 at column {c}");
-            assert_eq!(uploaded.under(x, row(own[1][c].bottom)), DEFAULT_PALETTE[3], "CH2 at column {c}");
+            assert_eq!(
+                uploaded.under(x, row(own[0][c].top)),
+                DEFAULT_PALETTE[2],
+                "CH1 at column {c}"
+            );
+            assert_eq!(
+                uploaded.under(x, row(own[1][c].bottom)),
+                DEFAULT_PALETTE[3],
+                "CH2 at column {c}"
+            );
         }
     }
 }

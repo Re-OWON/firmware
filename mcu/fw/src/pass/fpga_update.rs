@@ -2,13 +2,13 @@
 //! configuration flash, the battery floor, the page on the screen. It runs before USB attaches and
 //! before the main loop, so neither the host, the console, the power key nor the auto power-off can
 //! reach a half-written slot; the watchdog is served by the kick.
-use crate::pass::battery::{set_update_flag, BatterySource};
-use crate::pass::state::{store, time, PowerState, UiState};
+use crate::pass::battery::{BatterySource, set_update_flag};
+use crate::pass::state::{PowerState, UiState, store, time};
 use crate::spi1_flash::Spi1Error;
-use crate::{clock, msc, status_page, Hw};
+use crate::{Hw, clock, msc, status_page};
 use app::flashwin::last_image_runs;
 use files::fpga_update::{ConfigFlash, Step, Update, WriteError};
-use files::package::{finish_update, Finish};
+use files::package::{Finish, finish_update};
 use fpgamap::image::read_ready;
 use ui::update_page::Page;
 
@@ -42,9 +42,18 @@ impl Board<'_> {
         {
             let mut redraw = ui::sweep::Redraw::default();
             redraw.request();
-            let io = crate::pass::screen::BandHw { fpga: &mut *self.fpga, dma: &mut *self.dma, clock: self.clock };
+            let io = crate::pass::screen::BandHw {
+                fpga: &mut *self.fpga,
+                dma: &mut *self.dma,
+                clock: self.clock,
+            };
             crate::pass::screen::sweep_finish(
-                &mut self.ui.sweep, &mut redraw, self.ui.frame, &mut |f| ui::update_page::draw(f, page), io, crate::display::BACKLIGHT_MAX / 2,
+                &mut self.ui.sweep,
+                &mut redraw,
+                self.ui.frame,
+                &mut |f| ui::update_page::draw(f, page),
+                io,
+                crate::display::BACKLIGHT_MAX / 2,
             );
         }
         (self.kick)();
@@ -76,7 +85,13 @@ impl ConfigFlash for Board<'_> {
         result(self.spi1.erase_block(self.gpiob, address, &mut || read_ready(self.fpga), self.kick))
     }
     fn program(&mut self, address: u32, data: &[u8]) -> Result<(), WriteError> {
-        result(self.spi1.program(self.gpiob, address, data, &mut || read_ready(self.fpga), self.kick))
+        result(self.spi1.program(
+            self.gpiob,
+            address,
+            data,
+            &mut || read_ready(self.fpga),
+            self.kick,
+        ))
     }
     fn battery_ok(&mut self) -> bool {
         let BatterySource { adc, gpiob, force } = self.battery;
@@ -99,7 +114,11 @@ impl ConfigFlash for Board<'_> {
 /// later start would check the same file again.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static>) -> (Finish, bool) {
+pub(crate) fn finish(
+    hw: &mut Hw,
+    ui: &mut UiState,
+    disk: &mut msc::Disk<'static>,
+) -> (Finish, bool) {
     let mut kick = time!(hw).kick();
     let armed = status_page::flag() == status_page::Flag::Armed;
     if armed {
@@ -118,7 +137,11 @@ pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static
         kick: &mut kick,
         shown: None,
     };
-    let done = finish_update(&mut store!(hw).drive(&mut drive_kick, disk), status_page::app_record(), &mut board);
+    let done = finish_update(
+        &mut store!(hw).drive(&mut drive_kick, disk),
+        status_page::app_record(),
+        &mut board,
+    );
     if done == Finish::Ours(Update::Written) {
         board.page(Page::Done);
         board.wait(DONE_MS);
@@ -134,7 +157,12 @@ pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static
 /// is not refused.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn report((done, armed): (Finish, bool), hw: &mut Hw, ui: &mut UiState, power: &mut PowerState) {
+pub(crate) fn report(
+    (done, armed): (Finish, bool),
+    hw: &mut Hw,
+    ui: &mut UiState,
+    power: &mut PowerState,
+) {
     use ui::note::FpgaUpdate;
     let why = match done {
         Finish::Absent if armed => FpgaUpdate::NoFile,

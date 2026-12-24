@@ -39,7 +39,15 @@ struct Chip {
 
 impl Chip {
     fn new(image: Vec<u8>) -> Chip {
-        Chip { base: Rc::new(image), changed: BTreeMap::new(), ops: 0, erased: Vec::new(), cut: None, dead: false, journal: true }
+        Chip {
+            base: Rc::new(image),
+            changed: BTreeMap::new(),
+            ops: 0,
+            erased: Vec::new(),
+            cut: None,
+            dead: false,
+            journal: true,
+        }
     }
     fn power_on(&mut self) {
         (self.dead, self.cut, self.ops) = (false, None, 0);
@@ -71,7 +79,13 @@ impl Chip {
             *b = match torn {
                 None => n,
                 Some(Torn::NotStarted) => *b,
-                Some(Torn::Half) => if i < new.len() / 2 { n } else { *b },
+                Some(Torn::Half) => {
+                    if i < new.len() / 2 {
+                        n
+                    } else {
+                        *b
+                    }
+                }
                 Some(Torn::Bits) => (n & 0x55) | (*b & 0xAA),
             };
         }
@@ -174,35 +188,67 @@ type Op = fn(&mut Chip, &Volume, &mut Sector) -> Result<(), Error<()>>;
 /// leaves the entry of that part)
 const OPS: [(&str, &str, Op, Option<Op>); 8] = [
     ("create", "NEW.CSV", |c, v, b| v.create_len(c, b, "", "NEW.CSV", 9000).map(drop), None),
-    ("create in SYSTEM", "SYSTEM/NEW.BIN", |c, v, b| v.create(c, b, "SYSTEM", "NEW.BIN", 1).map(drop), None),
-    ("replace, new chain", "OLD.CSV", |c, v, b| {
-        let (_, old) = v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32)?;
-        v.free_chain(c, b, old)
-    }, None),
-    ("replace, same chain", "OLD.CSV", |c, v, b| v.replace_len(c, b, "OLD.CSV", 2 * SECTOR as u32 + 1).map(drop), None),
+    (
+        "create in SYSTEM",
+        "SYSTEM/NEW.BIN",
+        |c, v, b| v.create(c, b, "SYSTEM", "NEW.BIN", 1).map(drop),
+        None,
+    ),
+    (
+        "replace, new chain",
+        "OLD.CSV",
+        |c, v, b| {
+            let (_, old) = v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32)?;
+            v.free_chain(c, b, old)
+        },
+        None,
+    ),
+    (
+        "replace, same chain",
+        "OLD.CSV",
+        |c, v, b| v.replace_len(c, b, "OLD.CSV", 2 * SECTOR as u32 + 1).map(drop),
+        None,
+    ),
     ("remove", "OLD.CSV", |c, v, b| v.remove(c, b, "OLD.CSV"), None),
-    ("shrink", "OLD.CSV", |c, v, b| {
-        let e = v.lookup(c, "OLD.CSV")?.ok_or(Error::NotFound)?;
-        v.shrink_file(c, b, "OLD.CSV", &e, 4100).map(drop)
-    }, None),
-    ("replace with a bound, then cut", "OLD.CSV", |c, v, b| {
-        let (e, old) = v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32)?;
-        v.free_chain(c, b, old)?;
-        v.shrink_file(c, b, "OLD.CSV", &e, 2 * SECTOR as u32 + 1).map(drop)
-    }, Some(|c, v, b| v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32).map(drop))),
+    (
+        "shrink",
+        "OLD.CSV",
+        |c, v, b| {
+            let e = v.lookup(c, "OLD.CSV")?.ok_or(Error::NotFound)?;
+            v.shrink_file(c, b, "OLD.CSV", &e, 4100).map(drop)
+        },
+        None,
+    ),
+    (
+        "replace with a bound, then cut",
+        "OLD.CSV",
+        |c, v, b| {
+            let (e, old) = v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32)?;
+            v.free_chain(c, b, old)?;
+            v.shrink_file(c, b, "OLD.CSV", &e, 2 * SECTOR as u32 + 1).map(drop)
+        },
+        Some(|c, v, b| v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32).map(drop)),
+    ),
     ("mkdir", "NEWDIR", |c, v, b| v.mkdir(c, b, "", "NEWDIR").map(drop), None),
 ];
 
 /// The complaints of fsck.fat -n beyond lost clusters and a chain longer than its entry; empty = the drive is as promised.
 fn fsck_complaints(volume: &[u8]) -> String {
-    let p = std::env::temp_dir().join(format!("fat_cut_{}_{:?}.img", std::process::id(), std::thread::current().id()));
+    let p = std::env::temp_dir().join(format!(
+        "fat_cut_{}_{:?}.img",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     std::fs::write(&p, volume).unwrap();
-    let out = Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
+    let out =
+        Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
     std::fs::remove_file(&p).unwrap();
-    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     let mut bad = String::new();
     let lines: Vec<&str> = text.lines().collect();
-    let long_chain = |i: usize| lines.get(i).is_some_and(|l| l.contains("cluster chain length is >"));
+    let long_chain =
+        |i: usize| lines.get(i).is_some_and(|l| l.contains("cluster chain length is >"));
     for (i, l) in lines.iter().enumerate() {
         let fine = l.starts_with("fsck.fat ")
             || l.starts_with("Reclaimed ")
@@ -231,7 +277,8 @@ struct Check<'a> {
 
 impl Check<'_> {
     fn run(&mut self, c: &Chip) -> Result<(), String> {
-        let state: Vec<_> = c.changed.iter().filter(|(&a, _)| a >= VOLUME).map(|(&a, s)| (a, s.clone())).collect();
+        let state: Vec<_> =
+            c.changed.iter().filter(|(&a, _)| a >= VOLUME).map(|(&a, s)| (a, s.clone())).collect();
         if self.seen.contains(&state) {
             return Ok(());
         }
@@ -264,12 +311,19 @@ impl Check<'_> {
 
 /// Run `op` on `start` with a cut at every flash operation; after each cut boot (with a cut at every flash operation of
 /// that boot too), then check. Returns (cut points, cut points inside a boot, the failures).
-fn cut_everywhere(name: &str, start: &Chip, path: &str, op: Op, mid: Option<Op>) -> (usize, usize, Vec<String>) {
+fn cut_everywhere(
+    name: &str,
+    start: &Chip,
+    path: &str,
+    op: Op,
+    mid: Option<Op>,
+) -> (usize, usize, Vec<String>) {
     let mut buf = [0u8; SECTOR];
     let volume = Volume::mount(&mut start.clone()).unwrap();
     let mut done = start.clone();
     op(&mut done, &volume, &mut buf).unwrap();
-    let mut entries: Vec<_> = [start, &done].map(|c| volume.lookup(&mut c.clone(), path).unwrap()).into();
+    let mut entries: Vec<_> =
+        [start, &done].map(|c| volume.lookup(&mut c.clone(), path).unwrap()).into();
     if let Some(first) = mid {
         let mut c = start.clone();
         first(&mut c, &volume, &mut buf).unwrap();
@@ -302,7 +356,8 @@ fn cut_everywhere(name: &str, start: &Chip, path: &str, op: Op, mid: Option<Op>)
                     boot_cuts += 1;
                     boot(&mut c);
                     if let Err(e) = check.run(&c) {
-                        failures.push(format!("{name}: cut {k} {torn:?}, boot cut {j} {torn2:?}: {e}"));
+                        failures
+                            .push(format!("{name}: cut {k} {torn:?}, boot cut {j} {torn2:?}: {e}"));
                     }
                 }
             }
@@ -316,7 +371,10 @@ fn all_operations(image: Vec<u8>, earlier: usize) {
     let mut failures = Vec::new();
     for (name, path, op, mid) in OPS {
         let (cuts, boot_cuts, mut f) = cut_everywhere(name, &start, path, op, mid);
-        println!("{name}: {cuts} cuts, {boot_cuts} cuts inside the next boot, {} failures", f.len());
+        println!(
+            "{name}: {cuts} cuts, {boot_cuts} cuts inside the next boot, {} failures",
+            f.len()
+        );
         failures.append(&mut f);
     }
     assert!(failures.is_empty(), "{} failures, the first: {}", failures.len(), failures[0]);
@@ -380,7 +438,10 @@ fn a_power_cut_in_the_second_sector_of_a_directory() {
     let mut after = start.clone();
     op(&mut after, &v, &mut [0u8; SECTOR]).unwrap();
     let dir = v.lookup(&mut after, "SYSTEM").unwrap().unwrap().cluster;
-    assert_eq!(v.lookup(&mut after, path).unwrap().unwrap().at, v.cluster_addr(dir) + SECTOR as u32);
+    assert_eq!(
+        v.lookup(&mut after, path).unwrap().unwrap().at,
+        v.cluster_addr(dir) + SECTOR as u32
+    );
     let (_, _, failures) = cut_everywhere("second sector", &start, path, op, mid);
     assert!(failures.is_empty(), "{} failures, the first: {}", failures.len(), failures[0]);
 }
@@ -399,7 +460,9 @@ fn other_layouts_are_written_directly() {
     let mut later = crate::test_drive::drive();
     later.copy_within(VOLUME as usize..0x80_0000 - SECTOR, VOLUME as usize + SECTOR);
     later[454] = 64;
-    for (layout, image) in [("superfloppy", superfloppy), ("second partition", second), ("start 64", later)] {
+    for (layout, image) in
+        [("superfloppy", superfloppy), ("second partition", second), ("start 64", later)]
+    {
         for (name, _, op, _) in OPS {
             let mut buf = [0u8; SECTOR];
             let [with, without] = [true, false].map(|journal| {
@@ -443,7 +506,8 @@ fn boot_repeats_an_open_record_only() {
         c.changed.insert(0x1000, Rc::new(log));
         assert_eq!((recover(&mut c, &mut buf), c.ops), (Ok(false), 0), "record byte {at}");
     }
-    let slot = 0x2000 + SECTOR as u32 * u32::from_le_bytes(log[last + 4..last + 8].try_into().unwrap());
+    let slot =
+        0x2000 + SECTOR as u32 * u32::from_le_bytes(log[last + 4..last + 8].try_into().unwrap());
     let mut c = open.clone();
     let mut image = c.sector(slot);
     image[77] ^= 1;
@@ -476,7 +540,9 @@ fn erases_per_save() {
         v.free_chain(&mut c, &mut buf, old).unwrap();
         c.erased.len()
     });
-    println!("export of 5 clusters over an old file: {without} erases without, {with} with the journal");
+    println!(
+        "export of 5 clusters over an old file: {without} erases without, {with} with the journal"
+    );
     assert_eq!((without, with), (8, 11));
 
     let mut c = Chip::new(crate::test_drive::drive());
@@ -487,7 +553,10 @@ fn erases_per_save() {
         v.replace_len(&mut c, &mut buf, KEEP.0, KEEP.2 as u32).unwrap();
     }
     assert_eq!(c.erased.len(), 256 + 256 + 1);
-    let most = (2..63).map(|s| c.erased.iter().filter(|&&a| a == s * SECTOR as u32).count()).max().unwrap();
+    let most = (2..63)
+        .map(|s| c.erased.iter().filter(|&&a| a == s * SECTOR as u32).count())
+        .max()
+        .unwrap();
     assert!(most <= 256usize.div_ceil(61) + 1, "one slot erased {most} times");
 }
 

@@ -6,13 +6,13 @@
 //! Gate (`fpgamap::image::Loaded::is_match`): no settings write unless 0x49 = 1 (an image answers);
 //! 0xBE reads the interface v3 image ID and 0x04 its map revision, so the same app runs harmlessly
 //! on a foreign image or a dead FPGA.
-use fpgamap::acquire::StartPort;
 use crate::clock::Clock;
+use fpgamap::acquire::StartPort;
 use fpgamap::fe::Cal;
+use fpgamap::gen;
 use fpgamap::phase::{self, ScanHost, Stored};
 use fpgamap::selfcal::{self, Correction};
 use fpgamap::start::Setup;
-use fpgamap::gen;
 use settings::{CapPhase, PhaseKey};
 
 mod generator;
@@ -90,9 +90,19 @@ pub struct Acquire {
 
 impl Acquire {
     pub fn new(clock: Clock) -> Self {
-        Acquire { engine: fpgamap::acquire::Acquire::new(),
-                  fw: Fw { clock, host: ClockScanHost(clock), gen_trim: 0, gen_live: None, arb: files::arb::Link::new(), correction: selfcal::ZERO, stored: None,
-                            modrun: gen::ModRun::default() } }
+        Acquire {
+            engine: fpgamap::acquire::Acquire::new(),
+            fw: Fw {
+                clock,
+                host: ClockScanHost(clock),
+                gen_trim: 0,
+                gen_live: None,
+                arb: files::arb::Link::new(),
+                correction: selfcal::ZERO,
+                stored: None,
+                modrun: gen::ModRun::default(),
+            },
+        }
     }
 
     /// Write `setup` and start the acquisition if the image of this fw's register map is loaded

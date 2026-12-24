@@ -45,7 +45,10 @@ pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
     if a.x1 < a.x0 || a.y1 < a.y0 {
         return;
     }
-    let r = Rectangle::new(Point::new(a.x0, a.y0), Size::new((a.x1 - a.x0 + 1) as u32, (a.y1 - a.y0 + 1) as u32));
+    let r = Rectangle::new(
+        Point::new(a.x0, a.y0),
+        Size::new((a.x1 - a.x0 + 1) as u32, (a.y1 - a.y0 + 1) as u32),
+    );
     let _ = f.fill_solid(&r, c);
 }
 
@@ -83,7 +86,15 @@ pub(crate) fn slot_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c:
 }
 
 /// `slot_text` as an opaque cell with its top row on `top`: the slot `x .. x_end` x CELL_H filled with `fill`, then the text.
-pub(crate) fn slot_cell(f: &mut Frame, s: &str, x: i32, x_end: i32, top: i32, ink: Code, fill: Code) {
+pub(crate) fn slot_cell(
+    f: &mut Frame,
+    s: &str,
+    x: i32,
+    x_end: i32,
+    top: i32,
+    ink: Code,
+    fill: Code,
+) {
     if !f.rows_hit(top, top + CELL_H - 1) {
         return;
     }
@@ -105,7 +116,7 @@ pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c
 #[cfg(test)]
 mod fresh_view_tests {
     use super::*;
-    use crate::{palette, Image};
+    use crate::{Image, palette};
 
     /// Columns `x0..=x1` of rows `y0..=y1` holding `c`: (first, last), None = no such pixel.
     fn ink_span(img: &Image, c: Code, x0: i32, x1: i32, y0: i32, y1: i32) -> Option<(i32, i32)> {
@@ -116,25 +127,37 @@ mod fresh_view_tests {
     /// The value of a slot ends at `x_end`: last ink column in `x_end - 4 ..= x_end - 1` (FACE_S right bearing <= 3: "1"); the
     /// search runs to `x_end + 2` (the next slot or a frame starts further right).
     fn ends_at_slot_end(img: &Image, c: Code, x0: i32, x_end: i32, y0: i32, y1: i32, what: &str) {
-        let (first, last) = ink_span(img, c, x0, x_end + 2, y0, y1).unwrap_or_else(|| panic!("{what}: no ink"));
-        assert!(first >= x0 && last < x_end && last >= x_end - 4, "{what}: ink {first}..={last}, slot {x0}..{x_end}");
+        let (first, last) =
+            ink_span(img, c, x0, x_end + 2, y0, y1).unwrap_or_else(|| panic!("{what}: no ink"));
+        assert!(
+            first >= x0 && last < x_end && last >= x_end - 4,
+            "{what}: ink {first}..={last}, slot {x0}..{x_end}"
+        );
     }
 
     /// Every pixel of `c` lies inside `a`.
     fn only_inside(img: &Image, c: Code, a: Area, what: &str) {
         for y in 0..crate::HEIGHT as i32 {
             for x in 0..crate::WIDTH as i32 {
-                assert!(a.contains(x, y) || img.get(x as usize, y as usize) != c, "{what}: pixel {x},{y} outside {a:?}");
+                assert!(
+                    a.contains(x, y) || img.get(x as usize, y as usize) != c,
+                    "{what}: pixel {x},{y} outside {a:?}"
+                );
             }
         }
     }
 
     #[test]
     fn slot_cell_fills_the_slot_and_ends_the_value_there() {
-        let img = crate::tests::image(|f| slot_cell(f, "F:1.000kHz", 20, 110, 100, palette::CH1, palette::PANEL));
+        let img = crate::tests::image(|f| {
+            slot_cell(f, "F:1.000kHz", 20, 110, 100, palette::CH1, palette::PANEL)
+        });
         only_inside(&img, palette::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
         only_inside(&img, palette::PANEL, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
-        assert!((100..=111).all(|y| img.get(20, y) != Code::KEY && img.get(109, y) != Code::KEY), "slot filled end to end");
+        assert!(
+            (100..=111).all(|y| img.get(20, y) != Code::KEY && img.get(109, y) != Code::KEY),
+            "slot filled end to end"
+        );
         ends_at_slot_end(&img, palette::CH1, 20, 110, 100, 111, "value");
         let (first, _) = ink_span(&img, palette::CH1, 20, 109, 100, 111).unwrap();
         assert!(first <= 21, "label at the slot start: {first}");
@@ -149,15 +172,29 @@ mod fresh_view_tests {
         vals[3] = None;
         let mut st = fpgamap::measure::Stats::new();
         st.push(&vals);
-        let v = MeasureView { mask: 1 << 0 | 1 << 3 | 1 << 5, ch: 1, values: Some(&vals), probe: 1 };
+        let v =
+            MeasureView { mask: 1 << 0 | 1 << 3 | 1 << 5, ch: 1, values: Some(&vals), probe: 1 };
         let x0 = KEY_AREA.x0 + 3;
         // On: three lines ending at row 200
         let img = crate::tests::image(|f| mv::draw(f, &v, 200));
         let top = 201 - 3 * CELL_H;
-        only_inside(&img, palette::CH2, Area { x0, x1: x0 + mv::LINE_SLOT_W - 1, y0: top, y1: 200 }, "On");
+        only_inside(
+            &img,
+            palette::CH2,
+            Area { x0, x1: x0 + mv::LINE_SLOT_W - 1, y0: top, y1: 200 },
+            "On",
+        );
         for i in 0..3 {
             let y = top + CELL_H * i;
-            ends_at_slot_end(&img, palette::CH2, x0, x0 + mv::LINE_SLOT_W, y, y + CELL_H - 1, "On line");
+            ends_at_slot_end(
+                &img,
+                palette::CH2,
+                x0,
+                x0 + mv::LINE_SLOT_W,
+                y,
+                y + CELL_H - 1,
+                "On line",
+            );
         }
         // Stats: line 2 of each type has three cells (avg / min / max)
         let img = crate::tests::image(|f| mv::draw_stats(f, &v, &st, 200));
@@ -166,7 +203,15 @@ mod fresh_view_tests {
             let y = top + 2 * CELL_H * i + CELL_H;
             for col in mv::STAT_COLS {
                 let x = x0 + col;
-                ends_at_slot_end(&img, palette::CH2, x, x + mv::STAT_SLOT_W, y, y + CELL_H - 1, "Stats cell");
+                ends_at_slot_end(
+                    &img,
+                    palette::CH2,
+                    x,
+                    x + mv::STAT_SLOT_W,
+                    y,
+                    y + CELL_H - 1,
+                    "Stats cell",
+                );
             }
         }
         // All: two columns of six
@@ -174,27 +219,54 @@ mod fresh_view_tests {
         let top = 201 - 6 * CELL_H;
         for k in 0..12 {
             let (x, y) = (x0 + mv::ALL_COL2 * (k / 6), top + CELL_H * (k % 6));
-            ends_at_slot_end(&img, palette::CH2, x, x + mv::LINE_SLOT_W, y, y + CELL_H - 1, "All line");
+            ends_at_slot_end(
+                &img,
+                palette::CH2,
+                x,
+                x + mv::LINE_SLOT_W,
+                y,
+                y + CELL_H - 1,
+                "All line",
+            );
         }
     }
 
     #[test]
     fn cursor_readout_box_is_filled_and_values_end_at_its_right_edge() {
         use crate::cursor::{self, Cursors, Kind, Scale};
-        let (c, sc) = (Cursors::default(), Scale { tb_ps: 1_000_000, trig_col: 160, vdiv_uv: [1_000_000; 2], zero_row: [69, 169], amp: [false; 2] });
+        let (c, sc) = (
+            Cursors::default(),
+            Scale {
+                tb_ps: 1_000_000,
+                trig_col: 160,
+                vdiv_uv: [1_000_000; 2],
+                zero_row: [69, 169],
+                amp: [false; 2],
+            },
+        );
         for focused in [false, true] {
-            let img = crate::tests::image(|f| cursor::draw_stacked(f, &c, Kind::Time, &sc, 2, focused, None));
+            let img = crate::tests::image(|f| {
+                cursor::draw_stacked(f, &c, Kind::Time, &sc, 2, focused, None)
+            });
             let right = cursor::readout_dodges(&c, Kind::Time, &sc, 2);
             let a = cursor::readout_area(&c, Kind::Time, &sc, right, None).unwrap();
             for y in a.y0..=a.y1 {
-                assert!((a.x0..=a.x1).all(|x| img.get(x as usize, y as usize) != Code::KEY), "box row {y} filled");
+                assert!(
+                    (a.x0..=a.x1).all(|x| img.get(x as usize, y as usize) != Code::KEY),
+                    "box row {y} filled"
+                );
             }
             let ink = if focused { Code::BLACK } else { cursor::colour(Kind::Time) };
             for i in 0..cursor::readout_lines(Kind::Time) {
                 let y = a.y0 + CELL_H * i;
                 // the cursor line itself crosses the box rows: look right of the label only
-                let (_, last) = ink_span(&img, ink, a.x0, a.x1, y, y + CELL_H - 1).expect("line ink");
-                assert!(last >= a.x1 - 3 && last <= a.x1, "line {i}: last ink {last}, box end {}", a.x1);
+                let (_, last) =
+                    ink_span(&img, ink, a.x0, a.x1, y, y + CELL_H - 1).expect("line ink");
+                assert!(
+                    last >= a.x1 - 3 && last <= a.x1,
+                    "line {i}: last ink {last}, box end {}",
+                    a.x1
+                );
             }
         }
     }
@@ -202,30 +274,75 @@ mod fresh_view_tests {
     #[test]
     fn fft_label_lines_end_at_the_right_margin() {
         use crate::fft_label::{self, FftLabel};
-        let rate = fpgamap::acq::Acq { tb: 16, depth: fpgamap::acq::Depth::K4, ch_on: [true, false], mode: fpgamap::acq::AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }
-            .rate_milli_sps();
+        let rate = fpgamap::acq::Acq {
+            tb: 16,
+            depth: fpgamap::acq::Depth::K4,
+            ch_on: [true, false],
+            mode: fpgamap::acq::AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+        .rate_milli_sps();
         let fft = fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() };
         let l = FftLabel::new(&fft, rate, 100, -64).unwrap();
         let img = crate::tests::image(|f| fft_label::draw(f, Some(&l), 60));
         let right = KEY_AREA.x1 - 3;
-        for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")] {
-            ends_at_slot_end(&img, Code::WHITE, KEY_AREA.x0 + 120, right, y0, y0 + CELL_H - 1, what);
+        for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")]
+        {
+            ends_at_slot_end(
+                &img,
+                Code::WHITE,
+                KEY_AREA.x0 + 120,
+                right,
+                y0,
+                y0 + CELL_H - 1,
+                what,
+            );
         }
-        only_inside(&img, palette::PANEL, Area { x0: KEY_AREA.x0, x1: right + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 }, "label panels");
+        only_inside(
+            &img,
+            palette::PANEL,
+            Area { x0: KEY_AREA.x0, x1: right + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 },
+            "label panels",
+        );
     }
 
     #[test]
     fn about_values_end_at_their_column_end() {
         use crate::about::{self, About};
-        let a = About { model: "HDS307S", serial: "0001", firmware: "0.1", image_id: 0x53C4, v3: Some((0x0200, 0xa07b)), on_ms: 3_725_000 };
+        let a = About {
+            model: "HDS307S",
+            serial: "0001",
+            firmware: "0.1",
+            image_id: 0x53C4,
+            v3: Some((0x0200, 0xa07b)),
+            on_ms: 3_725_000,
+        };
         let img = crate::tests::image(|f| about::draw(f, &a));
         only_inside(&img, Code::WHITE, about::PANEL, "About");
         for row in 0..3 {
             let base = crate::menu::PANEL_LINE_Y[row];
             let (y0, y1) = (base - 8, base + 2);
-            ends_at_slot_end(&img, Code::WHITE, crate::menu::PANEL_TEXT_X, about::RIGHT_X - 6, y0, y1, "left value");
+            ends_at_slot_end(
+                &img,
+                Code::WHITE,
+                crate::menu::PANEL_TEXT_X,
+                about::RIGHT_X - 6,
+                y0,
+                y1,
+                "left value",
+            );
             if row < 2 {
-                ends_at_slot_end(&img, Code::WHITE, about::RIGHT_X, about::PANEL.x1 - 6, y0, y1, "right value");
+                ends_at_slot_end(
+                    &img,
+                    Code::WHITE,
+                    about::RIGHT_X,
+                    about::PANEL.x1 - 6,
+                    y0,
+                    y1,
+                    "right value",
+                );
             }
         }
     }
@@ -236,9 +353,19 @@ mod fresh_view_tests {
         let p = crate::menu::PANEL_AREA;
         for c in [Code::WHITE, palette::GREEN, crate::look::TEXT_DIM] {
             only_inside(&img, c, p, "selfcal");
-            assert!(ink_span(&img, c, p.x0 + 1, p.x1 - 1, p.y0 + 1, p.y1 - 1).is_some(), "selfcal text drawn");
+            assert!(
+                ink_span(&img, c, p.x0 + 1, p.x1 - 1, p.y0 + 1, p.y1 - 1).is_some(),
+                "selfcal text drawn"
+            );
         }
-        let n = crate::fpga_image::ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0200), kind: None };
+        let n = crate::fpga_image::ImageNote {
+            missing: false,
+            ready: 1,
+            id: 0x5307,
+            map_rev: 0,
+            expect: (0x53C4, 0x0200),
+            kind: None,
+        };
         let img = crate::tests::image(|f| crate::fpga_image::draw(f, &n));
         let p = crate::fpga_image::PANEL;
         let inner = Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 };

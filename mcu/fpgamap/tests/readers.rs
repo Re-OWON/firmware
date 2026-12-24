@@ -32,14 +32,21 @@ fn word_at(text: &str, pat: &str) -> bool {
 
 /// A row of a per-channel pair is also read through the generated pair array (`regs::EVENTS_CH`, `regs::FIFO`).
 fn pair_array(name: &str) -> Option<&str> {
-    name.strip_suffix(['1', '2']).filter(|n| n.ends_with("_CH")).or_else(|| name.strip_suffix("_A").or(name.strip_suffix("_B")))
+    name.strip_suffix(['1', '2'])
+        .filter(|n| n.ends_with("_CH"))
+        .or_else(|| name.strip_suffix("_A").or(name.strip_suffix("_B")))
 }
 
 fn has_reader(text: &str, module: &str, name: &str) -> bool {
     let m = if module.is_empty() { "regs" } else { module };
-    let one = |name: &str| word_at(text, &format!("{m}::{name}")) || (text.contains(&format!("{m}::{{")) && word_at(text, name));
+    let one = |name: &str| {
+        word_at(text, &format!("{m}::{name}"))
+            || (text.contains(&format!("{m}::{{")) && word_at(text, name))
+    };
     // a row with bits beyond its value (TAKE_REF [15]) is read raw by its address
-    one(name) || (module.is_empty() && word_at(text, &format!("addr::{name}"))) || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
+    one(name)
+        || (module.is_empty() && word_at(text, &format!("addr::{name}")))
+        || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
 }
 
 #[test]
@@ -67,5 +74,8 @@ fn every_read_item_has_a_reader() {
             unread.push(format!("{module}::{name}"));
         }
     }
-    assert!(unread.is_empty(), "read items without a non-test MCU reader (read or remove them): {unread:?}");
+    assert!(
+        unread.is_empty(),
+        "read items without a non-test MCU reader (read or remove them): {unread:?}"
+    );
 }

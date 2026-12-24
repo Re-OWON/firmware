@@ -4,7 +4,7 @@
 //! channel is switched off). One transfer at a time; every transfer borrows its buffer until it has ended.
 //! `push_while` / `read_while` = a transfer that runs while the CPU works (draws the next band, consumes the last piece).
 
-use core::sync::atomic::{compiler_fence, Ordering};
+use core::sync::atomic::{Ordering, compiler_fence};
 use gd32f3::gd32f303 as pac;
 
 use crate::fpga_bus::FpgaBus;
@@ -49,14 +49,24 @@ impl Dma {
 
     /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
     #[cfg(feature = "debug-deep")]
-    pub fn read_register(&mut self, _bus: &mut impl fpgamap::Bus, reg: u8, buffer: &mut [u16]) -> Result<(), DmaError> {
+    pub fn read_register(
+        &mut self,
+        _bus: &mut impl fpgamap::Bus,
+        reg: u8,
+        buffer: &mut [u16],
+    ) -> Result<(), DmaError> {
         // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that tolerates a read.
         unsafe { self.read_fixed16(FpgaBus::address(reg), buffer) }
     }
 
     /// `buffer` (incrementing) into FPGA register `reg`; the bus is held for the transfer.
     #[cfg(feature = "debug-deep")]
-    pub fn write_register(&mut self, _bus: &mut impl fpgamap::Bus, buffer: &[u16], reg: u8) -> Result<(), DmaError> {
+    pub fn write_register(
+        &mut self,
+        _bus: &mut impl fpgamap::Bus,
+        buffer: &[u16],
+        reg: u8,
+    ) -> Result<(), DmaError> {
         // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that takes 16-bit writes.
         unsafe { self.write_fixed16(buffer, FpgaBus::address(reg)) }
     }
@@ -68,7 +78,11 @@ impl Dma {
     /// caller does not want (a RAM word, a device register, or an unmapped address whose bus error is the point); the
     /// destination `buffer` is a valid slice. The transfer has ended when this returns.
     #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
-    pub unsafe fn read_fixed16(&mut self, register: *const u16, buffer: &mut [u16]) -> Result<(), DmaError> {
+    pub unsafe fn read_fixed16(
+        &mut self,
+        register: *const u16,
+        buffer: &mut [u16],
+    ) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)
     }
 
@@ -80,7 +94,11 @@ impl Dma {
     /// Any other address (live RAM, the stack, peripheral state) is overwritten by the transfer. The transfer has ended
     /// when this returns.
     #[cfg(feature = "debug-deep")]
-    pub unsafe fn write_fixed16(&mut self, buffer: &[u16], register: *mut u16) -> Result<(), DmaError> {
+    pub unsafe fn write_fixed16(
+        &mut self,
+        buffer: &[u16],
+        register: *mut u16,
+    ) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_ptr() as u32, buffer.len(), true)
     }
 
@@ -88,12 +106,23 @@ impl Dma {
     /// `during` (which may poll `transfer_ended` and gets the bus the burst holds for its duration) while the DMA reads them, then waits for the end (bounded). `bytes` is
     /// borrowed until the transfer has ended, so `during` cannot write it. A transfer still running is finished first.
     /// `during` does not run when the start fails (odd length / address, empty, a failed earlier transfer).
-    pub fn push_while<B: fpgamap::Bus, R>(&mut self, bus: &mut B, bytes: &[u8], register: u8, during: impl FnOnce(&Dma, &mut B) -> R) -> Result<R, DmaError> {
+    pub fn push_while<B: fpgamap::Bus, R>(
+        &mut self,
+        bus: &mut B,
+        bytes: &[u8],
+        register: u8,
+        during: impl FnOnce(&Dma, &mut B) -> R,
+    ) -> Result<R, DmaError> {
         self.finish()?;
         if bytes.as_ptr() as usize % 2 != 0 || bytes.len() % 2 != 0 {
             return Err(DmaError::Length);
         }
-        self.start(FpgaBus::address(register) as u32, bytes.as_ptr() as u32, bytes.len() / 2, true)?;
+        self.start(
+            FpgaBus::address(register) as u32,
+            bytes.as_ptr() as u32,
+            bytes.len() / 2,
+            true,
+        )?;
         self.busy = true;
         let result = during(self, bus);
         self.finish()?;
@@ -104,9 +133,20 @@ impl Dma {
     /// (incrementing) and runs `during` while the DMA fills it, then waits for the end (bounded). `buffer` is borrowed
     /// until the transfer has ended, so `during` cannot read it. A transfer still running is finished first.
     /// `during` does not run when the start fails.
-    pub fn read_while<B: fpgamap::Bus, R>(&mut self, bus: &mut B, register: u8, buffer: &mut [u16], during: impl FnOnce(&Dma, &mut B) -> R) -> Result<R, DmaError> {
+    pub fn read_while<B: fpgamap::Bus, R>(
+        &mut self,
+        bus: &mut B,
+        register: u8,
+        buffer: &mut [u16],
+        during: impl FnOnce(&Dma, &mut B) -> R,
+    ) -> Result<R, DmaError> {
         self.finish()?;
-        self.start(FpgaBus::address(register) as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)?;
+        self.start(
+            FpgaBus::address(register) as u32,
+            buffer.as_mut_ptr() as u32,
+            buffer.len(),
+            false,
+        )?;
         self.busy = true;
         let result = during(self, bus);
         self.finish()?;
@@ -146,7 +186,13 @@ impl Dma {
     }
 
     #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
-    fn start(&mut self, fixed: u32, memory: u32, len: usize, to_fixed: bool) -> Result<(), DmaError> {
+    fn start(
+        &mut self,
+        fixed: u32,
+        memory: u32,
+        len: usize,
+        to_fixed: bool,
+    ) -> Result<(), DmaError> {
         if len == 0 || len > MAX_HALFWORDS {
             return Err(DmaError::Length);
         }
@@ -158,7 +204,16 @@ impl Dma {
         d.ch0cnt.write(|w| unsafe { w.bits(len as u32) });
         compiler_fence(Ordering::SeqCst);
         d.ch0ctl.write(|w| unsafe {
-            w.m2m().set_bit().pwidth().bits(WIDTH_16).mwidth().bits(WIDTH_16).pnaga().clear_bit().mnaga().set_bit()
+            w.m2m()
+                .set_bit()
+                .pwidth()
+                .bits(WIDTH_16)
+                .mwidth()
+                .bits(WIDTH_16)
+                .pnaga()
+                .clear_bit()
+                .mnaga()
+                .set_bit()
         });
         d.ch0ctl.modify(|_, w| w.dir().bit(to_fixed).chen().set_bit());
         Ok(())

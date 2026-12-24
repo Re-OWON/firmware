@@ -1,8 +1,8 @@
 //! The soft-key bar (manual p27): the four boxes along the bottom rows that the menu, the DMM screen and the GEN screen
 //! all draw. One owner for the geometry and the box drawing; each screen decides only what the boxes say.
 
-use crate::draw::{hline, rect, text, text_width, Area};
-use crate::{palette, Code, Frame};
+use crate::draw::{Area, hline, rect, text, text_width};
+use crate::{Code, Frame, palette};
 
 /// First row of the bar (manual p27 figure: boxes rows 210..238 of 240; row 239 = bar ground).
 pub const MENU_Y0: i32 = 209;

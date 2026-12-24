@@ -31,7 +31,16 @@ fn row(y: i32) -> Span {
 
 /// A running record of generation 1 at `ms`.
 fn running(ms: u32) -> Feed {
-    Feed { key: 7, gen: 1, stopped: false, single: false, stepped: false, ms, lane1: LaneOwner::Ch2, fft: 0 }
+    Feed {
+        key: 7,
+        gen: 1,
+        stopped: false,
+        single: false,
+        stepped: false,
+        ms,
+        lane1: LaneOwner::Ch2,
+        fft: 0,
+    }
 }
 
 fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
@@ -61,7 +70,9 @@ fn average_tracks_f64_recursion() {
     let (mut worst, mut sum, mut n) = (0f64, 0f64, 0u32);
     for rec in 0..400 {
         // records 0..100: a constant step (dead band case), then +-20 rows of noise about row 10
-        let xs: Vec<i32> = (0..SPAN_COLS).map(|c| if rec < 100 { (c % 7) as i32 } else { 10 + noise.next(20) }).collect();
+        let xs: Vec<i32> = (0..SPAN_COLS)
+            .map(|c| if rec < 100 { (c % 7) as i32 } else { 10 + noise.next(20) })
+            .collect();
         let mut fr = frame_of(|lane, c| if lane == 0 { row(xs[c]) } else { EMPTY });
         if rec == 0 {
             // the first record starts the average at its rows: start the exact recursion there too
@@ -116,7 +127,9 @@ fn average_noise_band_falls() {
                 lo[c] = lo[c].min(fr[0][c].bottom);
             }
             if (rec - 64) % 16 == 15 {
-                total += (0..SPAN_COLS).map(|c| (hi[c] as i32 - lo[c] as i32 + 1) as f64).sum::<f64>() / SPAN_COLS as f64;
+                total +=
+                    (0..SPAN_COLS).map(|c| (hi[c] as i32 - lo[c] as i32 + 1) as f64).sum::<f64>()
+                        / SPAN_COLS as f64;
                 (hi, lo) = ([i8::MIN; SPAN_COLS], [i8::MAX; SPAN_COLS]);
             }
         }
@@ -132,7 +145,10 @@ fn average_noise_band_falls() {
 fn envelope_fills_amplitude_band() {
     let mut h = hold(HoldMode::Envelope);
     let amp = 60.0;
-    let y = |c: usize, rec: u32| (amp * (2.0 * core::f64::consts::PI * (c as f64 / 75.0 + rec as f64 / 32.0)).sin()).round() as i32;
+    let y = |c: usize, rec: u32| {
+        (amp * (2.0 * core::f64::consts::PI * (c as f64 / 75.0 + rec as f64 / 32.0)).sin()).round()
+            as i32
+    };
     let mut fr = frame_of(|_, _| EMPTY);
     for rec in 0..32 {
         fr = frame_of(|lane, c| if lane == 0 { row(y(c, rec)) } else { EMPTY });
@@ -153,7 +169,9 @@ fn persist_drops_old_span() {
         for k in 0..80u32 {
             let ms = start.wrapping_add(k * 100);
             // record 5 (first span at row 50) only; all others at row 0
-            let mut fr = frame_of(|lane, _| if lane == 0 { row(if k == 5 { 50 } else { 0 }) } else { EMPTY });
+            let mut fr = frame_of(
+                |lane, _| if lane == 0 { row(if k == 5 { 50 } else { 0 }) } else { EMPTY },
+            );
             h.apply(&mut fr, running(ms));
             let age = (k as i32 - 5) * 100;
             let shown = fr[0][0].top == 50;
@@ -365,7 +383,10 @@ fn trend_widen_redraws_all_columns() {
     assert_eq!(before[150], row(TREND_ROW_HIGH));
     h.set_trend_range(Some((0, 200))); // the maximum widened to 200
     let mid = trend_lane(&h);
-    assert!((150..300).all(|c| mid[c] == row(0)), "100 of 0..200 = the middle row, all 150 columns redrawn");
+    assert!(
+        (150..300).all(|c| mid[c] == row(0)),
+        "100 of 0..200 = the middle row, all 150 columns redrawn"
+    );
     for _ in 0..150 {
         h.trend_push(0, 200, false);
     }
@@ -393,7 +414,10 @@ fn trend_ring_restarts() {
 #[test]
 fn setup_key_rules() {
     let s = crate::start::Setup::default();
-    assert_eq!(setup_key(&s), setup_key(&crate::start::Setup { rec_split: crate::start::RecSplit::some(12), ..s }));
+    assert_eq!(
+        setup_key(&s),
+        setup_key(&crate::start::Setup { rec_split: crate::start::RecSplit::some(12), ..s })
+    );
     assert_ne!(setup_key(&s), setup_key(&crate::start::Setup { tb: s.tb + 1, ..s }));
     assert_ne!(setup_key(&s), setup_key(&crate::start::Setup { h_pos_ps: 1, ..s }));
 }
@@ -475,7 +499,9 @@ fn mask_pass_fail_by_one_row_and_column() {
     let ramp: Cols = (0..SPAN_COLS).map(|c| (c, row(c as i32 % 40 - 20))).collect();
     let mut h = mask_from(cols(&ramp, EMPTY), LaneOwner::Ch2);
     assert!(!test_frame(&mut h, cols(&ramp, EMPTY), running(10)), "the source frame passes");
-    let shifted = |dy: i32| cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY);
+    let shifted = |dy: i32| {
+        cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY)
+    };
     assert!(!test_frame(&mut h, shifted(5), running(20)), "5 rows up passes");
     assert!(!test_frame(&mut h, shifted(-5), running(30)), "5 rows down passes");
     assert!(test_frame(&mut h, shifted(6), running(40)), "one row above fails");
@@ -483,10 +509,23 @@ fn mask_pass_fail_by_one_row_and_column() {
     assert_eq!(h.mask_counts(), (5, 2));
     // one column: a single drawn source column at 150 (row 0) bands columns 148..=152
     let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
-    assert!(!test_frame(&mut h, cols(&[(148, span(5, -5)), (152, span(5, -5))], EMPTY), running(10)));
-    assert!(test_frame(&mut h, cols(&[(153, row(0))], EMPTY), running(20)), "one column right fails");
-    assert!(test_frame(&mut h, cols(&[(147, row(0))], EMPTY), running(30)), "one column left fails");
-    assert!(test_frame(&mut h, cols(&[(150, span(6, 0))], EMPTY), running(40)), "one row over the top fails");
+    assert!(!test_frame(
+        &mut h,
+        cols(&[(148, span(5, -5)), (152, span(5, -5))], EMPTY),
+        running(10)
+    ));
+    assert!(
+        test_frame(&mut h, cols(&[(153, row(0))], EMPTY), running(20)),
+        "one column right fails"
+    );
+    assert!(
+        test_frame(&mut h, cols(&[(147, row(0))], EMPTY), running(30)),
+        "one column left fails"
+    );
+    assert!(
+        test_frame(&mut h, cols(&[(150, span(6, 0))], EMPTY), running(40)),
+        "one row over the top fails"
+    );
     assert_eq!(h.mask_counts(), (4, 3));
 }
 
@@ -549,8 +588,16 @@ fn mask_lane1_owners_and_trend() {
     h.apply(&mut fr, Feed { lane1: LaneOwner::Trend, ..running(0) });
     assert_eq!(h.mask_band(1, 150), None);
     assert_eq!(h.trend_points().collect::<Vec<_>>(), [1234], "the ring is untouched");
-    assert!(!test_frame(&mut h, cols(&[(150, row(0))], off), Feed { lane1: LaneOwner::Trend, ..running(10) }));
-    assert!(test_frame(&mut h, cols(&[(150, row(9))], on), Feed { lane1: LaneOwner::Trend, ..running(20) }));
+    assert!(!test_frame(
+        &mut h,
+        cols(&[(150, row(0))], off),
+        Feed { lane1: LaneOwner::Trend, ..running(10) }
+    ));
+    assert!(test_frame(
+        &mut h,
+        cols(&[(150, row(9))], on),
+        Feed { lane1: LaneOwner::Trend, ..running(20) }
+    ));
     assert_eq!(h.mask_counts(), (2, 1));
 }
 
@@ -585,7 +632,10 @@ fn mask_from_envelope_union() {
     assert_eq!(h.mask_band(0, 102), Some(span(15, -15)));
     assert_eq!(h.mask_band(1, 0), Some(span(15, -15)));
     assert_eq!(h.mask_counts(), (0, 0));
-    assert!(!test_frame(&mut h, cols(&[(102, span(15, -15))], row(-15)), running(20)), "the next frame is tested");
+    assert!(
+        !test_frame(&mut h, cols(&[(102, span(15, -15))], row(-15)), running(20)),
+        "the next frame is tested"
+    );
     assert!(test_frame(&mut h, cols(&[(102, row(16))], EMPTY), running(30)));
     assert_eq!(h.mask_counts(), (2, 1));
     // the envelope's setup: a frame of another setup leaves Mask
@@ -599,7 +649,9 @@ fn mask_from_envelope_union() {
 #[test]
 fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
     let ramp: Cols = (0..SPAN_COLS).map(|c| (c, row(c as i32 % 40 - 20))).collect();
-    let shifted = |dy: i32| cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY);
+    let shifted = |dy: i32| {
+        cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY)
+    };
     let mut h = mask_from(cols(&ramp, EMPTY), LaneOwner::Ch2);
     assert!(h.mask_ref_lane().is_some(), "the band is there after the first frame");
     assert!(test_frame(&mut h, shifted(6), running(10)));
@@ -612,7 +664,10 @@ fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
     assert_eq!(h.mask_counts(), (3, 2));
     assert!(h.take_stop(), "stop asked");
     assert!(!h.take_stop(), "once");
-    assert!(test_frame(&mut h, shifted(6), running(50)), "tested again after the stop is taken (RUN)");
+    assert!(
+        test_frame(&mut h, shifted(6), running(50)),
+        "tested again after the stop is taken (RUN)"
+    );
     assert_eq!(h.mask_counts(), (4, 3));
 }
 
@@ -631,9 +686,18 @@ fn mask_band_equals_oracle() {
     let src = parse(include_str!("../../testdata/mask_frame_spans.txt"));
     let want = parse(include_str!("../../testdata/mask_band.txt"));
     assert_eq!((src.len(), want.len()), (SPAN_COLS, SPAN_COLS));
-    let h = mask_from(frame_of(|lane, c| if lane == 0 { src[c].unwrap_or(EMPTY) } else { EMPTY }), LaneOwner::Ch2);
+    let h = mask_from(
+        frame_of(|lane, c| if lane == 0 { src[c].unwrap_or(EMPTY) } else { EMPTY }),
+        LaneOwner::Ch2,
+    );
     let bad: Vec<usize> = (0..SPAN_COLS).filter(|&c| h.mask_band(0, c) != want[c]).collect();
-    assert!(bad.is_empty(), "{} of {} columns differ, first {:?}", bad.len(), SPAN_COLS, &bad[..bad.len().min(5)]);
+    assert!(
+        bad.is_empty(),
+        "{} of {} columns differ, first {:?}",
+        bad.len(),
+        SPAN_COLS,
+        &bad[..bad.len().min(5)]
+    );
     assert!((0..SPAN_COLS).all(|c| h.mask_band(1, c).is_none()), "undrawn lane 1 has no band");
 }
 
@@ -648,10 +712,35 @@ fn init_matches_new() {
         slot.assume_init_ref()
     };
     let b = Hold::new();
-    assert!(a.lane0 == b.lane0 && a.lane1 == b.lane1 && a.trend_owner == b.trend_owner && a.trend_len == b.trend_len);
-    assert!(a.trend_kind == b.trend_kind && a.trend_range == b.trend_range && a.mode == b.mode && a.fresh == b.fresh);
-    assert!(a.stopped_seen == b.stopped_seen && a.frozen == b.frozen && a.key == b.key && a.fed_gen == b.fed_gen);
-    assert!(a.gen_start_ms == b.gen_start_ms && a.last_ms == b.last_ms && a.mask_tested == b.mask_tested && a.mask_failed == b.mask_failed);
-    assert!(a.mask_off == b.mask_off && a.stop == b.stop && a.lane1_fed == b.lane1_fed && a.mask_lane1 == b.mask_lane1);
+    assert!(
+        a.lane0 == b.lane0
+            && a.lane1 == b.lane1
+            && a.trend_owner == b.trend_owner
+            && a.trend_len == b.trend_len
+    );
+    assert!(
+        a.trend_kind == b.trend_kind
+            && a.trend_range == b.trend_range
+            && a.mode == b.mode
+            && a.fresh == b.fresh
+    );
+    assert!(
+        a.stopped_seen == b.stopped_seen
+            && a.frozen == b.frozen
+            && a.key == b.key
+            && a.fed_gen == b.fed_gen
+    );
+    assert!(
+        a.gen_start_ms == b.gen_start_ms
+            && a.last_ms == b.last_ms
+            && a.mask_tested == b.mask_tested
+            && a.mask_failed == b.mask_failed
+    );
+    assert!(
+        a.mask_off == b.mask_off
+            && a.stop == b.stop
+            && a.lane1_fed == b.lane1_fed
+            && a.mask_lane1 == b.mask_lane1
+    );
     assert_eq!(std::format!("{:?}", a.ets), std::format!("{:?}", b.ets));
 }

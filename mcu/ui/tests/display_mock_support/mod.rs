@@ -1,16 +1,19 @@
 //! Shared helpers of the display_mock integration tests: the register mock of the FPGA overlay + read-back, the picture helpers.
 #![allow(dead_code, unused_imports)]
 extern crate std;
-use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
-use fpgamap::Bus as _;
 use fpga_model::{Behaviour, Written};
+use fpgamap::Bus as _;
 use fpgamap::glass::display::*;
-use ui::{code_rgb565, screens, Frame, Image, BAND_WORDS, FRAME_WORDS, HEIGHT, UI_PALETTE, WIDTH};
+use fpgamap::regs::addr::{
+    BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO,
+    SHOT_READY, SHOT_STROBE,
+};
 use std::boxed::Box;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::string::String;
 use std::vec::Vec;
+use ui::{BAND_WORDS, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, code_rgb565, screens};
 /// Colour the FPGA layers show under the key in the mock composite (not a palette colour).
 pub const FPGA_LAYER: u16 = 0x0841;
 pub const PIXELS: usize = WIDTH * HEIGHT;
@@ -36,7 +39,9 @@ pub struct Screen {
 pub type Mock = fpga_model::Shared<Screen>;
 
 pub fn mock(frame: &Image) -> Mock {
-    let composite = (0..PIXELS).map(|p| code_rgb565(frame.get(p % WIDTH, p / WIDTH)).unwrap_or(FPGA_LAYER)).collect();
+    let composite = (0..PIXELS)
+        .map(|p| code_rgb565(frame.get(p % WIDTH, p / WIDTH)).unwrap_or(FPGA_LAYER))
+        .collect();
     Mock::with(Screen {
         now: 0,
         overlay: std::vec![0; FRAME_WORDS],
@@ -62,10 +67,12 @@ impl Screen {
 
     /// The scan fills the FIFO once `fill_us` passed (whether or not anyone polls).
     pub fn scan(&mut self, written: &Written) {
-        if self.filled || self.never_ready || self.since_start().map_or(true, |t| t < self.fill_us) {
+        if self.filled || self.never_ready || self.since_start().map_or(true, |t| t < self.fill_us)
+        {
             return;
         }
-        let addr = (written.or(SHOT_ADDR_LO, 0) as usize) | (written.or(SHOT_ADDR_HI, 0) as usize) << 16;
+        let addr =
+            (written.or(SHOT_ADDR_LO, 0) as usize) | (written.or(SHOT_ADDR_HI, 0) as usize) << 16;
         self.fifo.clear();
         let mut p = addr;
         while self.fifo.len() < 1920 {
@@ -131,13 +138,25 @@ pub fn key_pixels(f: &Image) -> u32 {
 pub fn shot(m: &Mock, draw: fn(&mut Frame)) -> (ShotCompare, u32) {
     let kicks = Cell::new(0);
     let mut band = Box::new(Frame::new());
-    let r = capture_compare(&mut { m }, &mut *band, &mut |b| draw(b), |us| m.borrow_mut().wait(us), 50_000, 0, &mut || kicks.set(kicks.get() + 1), None);
+    let r = capture_compare(
+        &mut { m },
+        &mut *band,
+        &mut |b| draw(b),
+        |us| m.borrow_mut().wait(us),
+        50_000,
+        0,
+        &mut || kicks.set(kicks.get() + 1),
+        None,
+    );
     (r, kicks.get())
 }
 
 /// One usb screenshot over the mock: the bytes the sink took (it takes the first `take` bytes, then refuses), the
 /// result, the kicks; chunks never exceed CHUNK.
-pub fn stream_shot(m: &Mock, take: usize) -> (Vec<u8>, Result<(), (usize, fpgamap::glass::shot_stream::Abort)>, u32) {
+pub fn stream_shot(
+    m: &Mock,
+    take: usize,
+) -> (Vec<u8>, Result<(), (usize, fpgamap::glass::shot_stream::Abort)>, u32) {
     struct Host {
         bytes: Vec<u8>,
         take: usize,
@@ -157,20 +176,27 @@ pub fn stream_shot(m: &Mock, take: usize) -> (Vec<u8>, Result<(), (usize, fpgama
         }
     }
     let mut host = Host { bytes: Vec::new(), take, kicks: 0 };
-    let r = fpgamap::glass::shot_stream::capture(&mut { m }, &|us| m.borrow_mut().wait(us), &mut host);
+    let r =
+        fpgamap::glass::shot_stream::capture(&mut { m }, &|us| m.borrow_mut().wait(us), &mut host);
     (host.bytes, r, host.kicks)
 }
 
 /// The main screen composed with traces + graticule (fpgamap::glass::compose), as the read-back shows it.
 pub fn composed_main() -> Vec<u16> {
-    use fpgamap::spans::{Span, SPAN_COLS};
+    use fpgamap::spans::{SPAN_COLS, Span};
     let mut spans = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
     for c in 0..300 {
         spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
-        spans[1][c] = Span { top: (40 - (c % 140) as i32) as i8, bottom: (30 - (c % 140) as i32) as i8 };
+        spans[1][c] =
+            Span { top: (40 - (c % 140) as i32) as i8, bottom: (30 - (c % 140) as i32) as i8 };
     }
-    let layers = fpgamap::glass::compose::Layers { spans: &spans, refs: fpgamap::glass::compose::NO_REFS, lane2: None };
+    let layers = fpgamap::glass::compose::Layers {
+        spans: &spans,
+        refs: fpgamap::glass::compose::NO_REFS,
+        lane2: None,
+    };
     let image = main_frame();
-    (0..PIXELS).map(|p| layers.pixel(image.get(p % WIDTH, p / WIDTH).value(), p % WIDTH, p / WIDTH)).collect()
+    (0..PIXELS)
+        .map(|p| layers.pixel(image.get(p % WIDTH, p / WIDTH).value(), p % WIDTH, p / WIDTH))
+        .collect()
 }
-

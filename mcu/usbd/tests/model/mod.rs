@@ -34,8 +34,11 @@ pub enum SetupWhileRxPending {
     AckDrop,
 }
 
-pub const ALL_MODELS: [SetupWhileRxPending; 3] =
-    [SetupWhileRxPending::Discard, SetupWhileRxPending::AcceptUnflagged, SetupWhileRxPending::AckDrop];
+pub const ALL_MODELS: [SetupWhileRxPending; 3] = [
+    SetupWhileRxPending::Discard,
+    SetupWhileRxPending::AcceptUnflagged,
+    SetupWhileRxPending::AckDrop,
+];
 
 /// EP0 state in which a SETUP gets the `SetupWhileRxPending` treatment (an unverified
 /// assumption, see the module text).
@@ -149,7 +152,12 @@ impl State {
 impl UsbdModel {
     pub fn new(variant: Variant) -> Self {
         UsbdModel {
-            state: Mutex::new(State { registers: [0; 21], packet_ram: [0; 256], host_out_data1: [false; ENDPOINT_COUNT], host_in_data1: [false; ENDPOINT_COUNT] }),
+            state: Mutex::new(State {
+                registers: [0; 21],
+                packet_ram: [0; 256],
+                host_out_data1: [false; ENDPOINT_COUNT],
+                host_in_data1: [false; ENDPOINT_COUNT],
+            }),
             variant,
             setup_during_copy: Mutex::new(None),
         }
@@ -329,7 +337,8 @@ impl Hardware for UsbdModel {
         let value = s.registers[reg(offset)];
         if offset == INTERRUPT_FLAGS {
             // CTR and EP_ID (lowest endpoint number with a CTR flag; no isochronous / double-buffered priority)
-            let flagged = (0..ENDPOINT_COUNT).find(|&ep| s.epr(ep) & (EP_TRANSFER_RX | EP_TRANSFER_TX) != 0);
+            let flagged =
+                (0..ENDPOINT_COUNT).find(|&ep| s.epr(ep) & (EP_TRANSFER_RX | EP_TRANSFER_TX) != 0);
             let transfer = match flagged {
                 Some(ep) => FLAG_TRANSFER | ep as u16,
                 None => 0,

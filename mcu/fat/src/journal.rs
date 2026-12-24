@@ -4,7 +4,7 @@
 //! erased, and `recover` (once at boot, before anything else reads or writes the drive) repeats an
 //! interrupted write. Layout, order of a write, rule and limits: below the imports.
 use crate::crc::crc32;
-use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_LFN, ATTR_VOLUME, ENTRY, FREE, SECTOR};
+use crate::{ATTR_DIR, ATTR_LFN, ATTR_VOLUME, Disk, ENTRY, Error, FREE, SECTOR, Sector, Volume};
 
 // Layout (drive addresses): 0x1000 = the log, 256 records of 16 bytes, filled from the start
 // without an erase; 0x2000 to 0x3EFFF = 61 image slots of one sector, used in turn (record n: slot
@@ -173,7 +173,9 @@ impl Volume {
             return Ok(true);
         }
         // An address before the data wraps past every cluster.
-        let cluster = (target.wrapping_sub(self.data) / SECTOR as u32 >> self.cluster_sectors.trailing_zeros()) + 2;
+        let cluster = (target.wrapping_sub(self.data) / SECTOR as u32
+            >> self.cluster_sectors.trailing_zeros())
+            + 2;
         // A cluster is in one chain: the walks of all directories together end after `clusters` steps, on a drive whose
         // chains a PC joined or closed to rings too.
         let mut steps = self.clusters;
@@ -214,8 +216,14 @@ impl Volume {
     /// above). The first FAT stands for every FAT copy: struck out before the others are written, whole after them.
     /// `image` loses its last byte.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn write_target<D: Disk>(&self, disk: &mut D, target: u32, image: &mut Sector) -> Result<(), D::Error> {
-        let (strike, len, last, copies) = if target == self.fat { (0, 3, 0, self.fats as u32) } else { (1, 11, 11, 1) };
+    fn write_target<D: Disk>(
+        &self,
+        disk: &mut D,
+        target: u32,
+        image: &mut Sector,
+    ) -> Result<(), D::Error> {
+        let (strike, len, last, copies) =
+            if target == self.fat { (0, 3, 0, self.fats as u32) } else { (1, 11, 11, 1) };
         // A strike that failed does not stop the write: the erase that follows is what counts.
         let _ = disk.program(target + strike, &STRIKE[..len]);
         for k in 1..copies {
@@ -228,7 +236,12 @@ impl Volume {
 
     /// The same without an open record (no journal here, or the log is full): sector writes only.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn write_direct<D: Disk>(&self, disk: &mut D, target: u32, image: &Sector) -> Result<(), D::Error> {
+    fn write_direct<D: Disk>(
+        &self,
+        disk: &mut D,
+        target: u32,
+        image: &Sector,
+    ) -> Result<(), D::Error> {
         let copies = if target == self.fat { self.fats as u32 } else { 1 };
         for k in 0..copies {
             disk.write_sector(target + k * self.fat_stride(), image)?;
@@ -251,7 +264,12 @@ impl Volume {
             let slot = n % SLOT_COUNT;
             let done = if disk.write_sector(slot_at(slot), image).is_ok() { NOT_DONE } else { 0 };
             let mut record = [0u8; RECORD as usize];
-            for (to, word) in record.chunks_exact_mut(4).zip([target, slot, record_crc(fat, target, slot, image), done]) {
+            for (to, word) in record.chunks_exact_mut(4).zip([
+                target,
+                slot,
+                record_crc(fat, target, slot, image),
+                done,
+            ]) {
                 to.copy_from_slice(&word.to_le_bytes());
             }
             // A failed record does not stop the write: its CRC does not match, the caller marks it done.
@@ -265,7 +283,12 @@ impl Volume {
     /// record then stays open and the next boot repeats the write, unless another metadata write came after it or the
     /// target is whole (the flash took nothing, or the PC wrote it since).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub(crate) fn write_meta<D: Disk>(&self, disk: &mut D, target: u32, buf: &mut Sector) -> Result<(), Error<D::Error>> {
+    pub(crate) fn write_meta<D: Disk>(
+        &self,
+        disk: &mut D,
+        target: u32,
+        buf: &mut Sector,
+    ) -> Result<(), Error<D::Error>> {
         let record = self.store(disk, target, buf);
         match record {
             Some(n) if n < RECORDS => self.write_target(disk, target, buf)?,
@@ -309,7 +332,8 @@ pub fn recover<D: Disk>(disk: &mut D, buf: &mut Sector) -> Result<bool, Error<D:
     }
     let mut record = [0u8; RECORD as usize];
     disk.read(record_at(used - 1), &mut record)?;
-    let word = |i: usize| u32::from_le_bytes([record[i], record[i + 1], record[i + 2], record[i + 3]]);
+    let word =
+        |i: usize| u32::from_le_bytes([record[i], record[i + 1], record[i + 2], record[i + 3]]);
     let (target, slot, crc, done) = (word(0), word(4), word(8), word(12));
     let mut open = done == NOT_DONE && slot < SLOT_COUNT;
     if open {

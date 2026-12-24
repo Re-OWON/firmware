@@ -4,7 +4,7 @@
 //! number lists named in the doc line. Host only (feature `host-fixture`); the fresh-look entries exist in the fresh build.
 use crate::cursor::{COL_MAX, COL_MIN, ROW_MAX, ROW_MIN};
 use crate::draw::{CELL_BASE, CELL_H, KEY_AREA};
-use crate::softkeys::{box_cols, BAR, MENU_Y0};
+use crate::softkeys::{BAR, MENU_Y0, box_cols};
 
 fn rect(a: crate::draw::Area) -> [i32; 4] {
     [a.x0, a.x1, a.y0, a.y1]
@@ -18,7 +18,14 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     // the cursor lines run down to the row above the menu bar
     emit("cursor.line_rows", &[ROW_MIN, MENU_Y0 - 1]);
     // the REF info lines: first row of the first line, line pitch, left pen column (ref_unit info_lines)
-    emit("main_screen.REF_INFO", &[crate::main_screen::REF_INFO_ROW, crate::main_screen::REF_INFO_PITCH, crate::main_screen::REF_INFO_COL]);
+    emit(
+        "main_screen.REF_INFO",
+        &[
+            crate::main_screen::REF_INFO_ROW,
+            crate::main_screen::REF_INFO_PITCH,
+            crate::main_screen::REF_INFO_COL,
+        ],
+    );
     // the cursor readout box: first row of the stack, line height, cell baseline (uic_unit)
     emit("cursor.readout", &[crate::cursor::READOUT_TOP, CELL_H, CELL_BASE]);
     // measure readout: pen column of every line (measure_view)
@@ -28,7 +35,15 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("softkeys.BAR", &rect(BAR));
     for slot in 0..4 {
         let (x0, x1) = box_cols(slot);
-        emit(["softkeys.box_cols0", "softkeys.box_cols1", "softkeys.box_cols2", "softkeys.box_cols3"][slot as usize], &[x0, x1]);
+        emit(
+            [
+                "softkeys.box_cols0",
+                "softkeys.box_cols1",
+                "softkeys.box_cols2",
+                "softkeys.box_cols3",
+            ][slot as usize],
+            &[x0, x1],
+        );
     }
     // the bar of each look: first row the open menu owns, first row of the cells showing the menu values (d37_rows GEOM)
     emit("geom.menu_rows", &[MENU_Y0, MENU_Y0]);
@@ -39,15 +54,18 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("note.base_pad", &[crate::note::BASELINE, crate::note::PAD]);
     // the FFT label's Pk lines (line 2 + the CH2 line 3 of the both-spectra block): first row (line 2 top, one 12-row line below
     // ROW_TOP) .. last row of Block::FftBoth (uic_unit FFT live mask, the fft button's flip rows below it)
-    emit("fft_label.PK_ROWS", &[crate::fft_label::ROW_TOP + 12, crate::fft_label::Block::FftBoth.last_row()]);
+    emit(
+        "fft_label.PK_ROWS",
+        &[crate::fft_label::ROW_TOP + 12, crate::fft_label::Block::FftBoth.last_row()],
+    );
     fresh(emit);
 }
 
 fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
-    use crate::dmm_screen::page as dmm;
-    use crate::menu::bar as bar_look;
-    use crate::main_chrome::STRIP_BASE;
     use crate::WIDTH;
+    use crate::dmm_screen::page as dmm;
+    use crate::main_chrome::STRIP_BASE;
+    use crate::menu::bar as bar_look;
     let (b, tray) = (crate::menu::BAR_TOP, crate::tray::TOP);
     emit("geom.fresh", &[b, tray]);
     // power icons: USB plug + battery bars (the live pixels of every fresh page's top bar)
@@ -57,8 +75,14 @@ fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     // neighbour column, rows READING_ROWS; the 8 is the value box's left edge), the range / state text on the top strip
     // (RANGE_END right end, STATE_LEFT = the left edge of the state text on the name's pen, rows the strip's cap above STRIP_BASE .. its descender)
     emit("dmm_page.reading", &[8, dmm::UNIT_X - 1, dmm::READING_ROWS.0, dmm::READING_ROWS.1]);
-    emit("dmm_page.range_state", &[dmm::STATE_LEFT, dmm::RANGE_END.0, STRIP_BASE - 11, STRIP_BASE + 3]);
-    emit("dmm_page.hold_chip", &[dmm::HOLD_COLS.0, dmm::HOLD_COLS.1, dmm::CHIP_ROWS.0, dmm::CHIP_ROWS.1]);
+    emit(
+        "dmm_page.range_state",
+        &[dmm::STATE_LEFT, dmm::RANGE_END.0, STRIP_BASE - 11, STRIP_BASE + 3],
+    );
+    emit(
+        "dmm_page.hold_chip",
+        &[dmm::HOLD_COLS.0, dmm::HOLD_COLS.1, dmm::CHIP_ROWS.0, dmm::CHIP_ROWS.1],
+    );
     emit("dmm_page.note_rect", &[0, WIDTH as i32 - 1, dmm::NOTE_ROWS.0, dmm::NOTE_ROWS.1]);
     emit("dmm_page.state_at", &[dmm::FUNC_AT.0, STRIP_BASE]);
     // the value's right end (pen of face::text_r, the XL value box's last column), the REL chip's columns x0, x1 (HOLD_COLS' left neighbour),
@@ -68,12 +92,34 @@ fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("dmm_page.REL_COLS", &[dmm::REL_COLS.0, dmm::REL_COLS.1]);
     emit("dmm_page.CHIP_BASE", &[dmm::CHIP_BASE]);
     // GEN page rows: first row top, row pitch, value column (uic_unit GEN_ROW_Y0, GEN_ROW_PITCH, GEN_VALUE_X)
-    emit("gen_page.rows", &[crate::gen_screen::page::ROW_Y0, crate::gen_screen::page::ROW_PITCH, crate::gen_screen::page::VALUE_X]);
+    emit(
+        "gen_page.rows",
+        &[
+            crate::gen_screen::page::ROW_Y0,
+            crate::gen_screen::page::ROW_PITCH,
+            crate::gen_screen::page::VALUE_X,
+        ],
+    );
     // the tray: top row, title / value / title-only baselines
-    emit("tray.rows", &[tray, crate::tray::TITLE_BASE, crate::tray::VALUE_BASE, crate::tray::TITLE_ONLY_BASE]);
+    emit(
+        "tray.rows",
+        &[tray, crate::tray::TITLE_BASE, crate::tray::VALUE_BASE, crate::tray::TITLE_ONLY_BASE],
+    );
     // the Type list over soft key F3 (13 entries): columns x0, x1, top row (peek_window), bottom row, entry height, text x offset,
     // baseline offset, first entry row
     let (x0, x1) = box_cols(2);
     let top = bar_look::peek_window(13, 0).2;
-    emit("menu_bar.list", &[x0, x1, top, bar_look::PEEK_BOTTOM, bar_look::PEEK_ROW, bar_look::LIST_TEXT_X, bar_look::PEEK_BASELINE, top + bar_look::PEEK_PAD]);
+    emit(
+        "menu_bar.list",
+        &[
+            x0,
+            x1,
+            top,
+            bar_look::PEEK_BOTTOM,
+            bar_look::PEEK_ROW,
+            bar_look::LIST_TEXT_X,
+            bar_look::PEEK_BASELINE,
+            top + bar_look::PEEK_PAD,
+        ],
+    );
 }

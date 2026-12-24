@@ -10,14 +10,20 @@ use fpgamap::gen_settings::Field;
 use fpgamap::measure::{self, Kind, Value};
 
 /// The measures-mask bits of the two-channel kinds (Gain, Phase, Delay).
-const PAIR_KINDS: u16 = 1 << Kind::Gain.index() | 1 << Kind::Phase.index() | 1 << Kind::Delay.index();
+const PAIR_KINDS: u16 =
+    1 << Kind::Gain.index() | 1 << Kind::Phase.index() | 1 << Kind::Delay.index();
 
 impl App {
     /// The tone the shadow's measure reads bin (fpgamap::shadow::Shadow::set_tone): the generator frequency while its
     /// output is on and a Gain / Phase / Delay type is chosen, a remote pair query asked, the sweep or the gain measurement of the ADC halves
     /// (`half_gain`) runs; else None (no per-sample cost).
     pub fn tone_uhz(&self) -> Option<u64> {
-        (self.gen.on && (self.pair_asked || self.settings.measures() & PAIR_KINDS != 0 || self.bode.active() || self.selfcal.gain().is_some())).then(|| self.gen.f_uhz())
+        (self.gen.on
+            && (self.pair_asked
+                || self.settings.measures() & PAIR_KINDS != 0
+                || self.bode.active()
+                || self.selfcal.gain().is_some()))
+        .then(|| self.gen.f_uhz())
     }
 
     /// The remote pair-query flag (fw `scpi_after` copies `Instrument::pair_asked` after each message).
@@ -76,7 +82,12 @@ impl App {
             return None;
         }
         let setup = self.acq_setup.filter(|_| fresh)?;
-        let steps = [0, 1].map(|c| self.meas_last[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone).map(|b| b.step.get()));
+        let steps = [0, 1].map(|c| {
+            self.meas_last[c]
+                .filter(|_| setup.ch[c].on)
+                .and_then(|u| u.levels.tone)
+                .map(|b| b.step.get())
+        });
         let probe = [0, 1].map(|c| u64::from(self.settings.probe_factor(c)));
         let gain = match measure::pair_value(&self.meas_last, &setup, probe, Kind::Gain) {
             Some(Value::MilliDb(m)) => Some(m as i32),
@@ -139,7 +150,16 @@ mod tests {
     /// A measure update whose two-channel bin sits at `f_uhz` (CH2 half the amplitude of CH1, in phase).
     fn bins(setup: &fpgamap::start::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
         let step = NonZeroU32::new(step_of(f_uhz, setup.acq().rate_milli_sps())).unwrap();
-        let levels = LevelResult { n: 1000, min: -10, max: 10, top: 8, base: -8, sum: 0, sq: 0, tone: Some(Bin { re: amp, im: 0, step }) };
+        let levels = LevelResult {
+            n: 1000,
+            min: -10,
+            max: 10,
+            top: 8,
+            base: -8,
+            sum: 0,
+            sq: 0,
+            tone: Some(Bin { re: amp, im: 0, step }),
+        };
         Some(measure::Update { levels, timing: None, run_mean: None, stats: StatsRaw::default() })
     }
 

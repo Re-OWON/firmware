@@ -83,15 +83,39 @@ mod recorded {
         // log "CDC S1CRC? 100000 bee79 -> S1CRC 6c3cb26c"
         assert_eq!(text(flash::s1crc(0x6c3cb26c)), "%S1CRC 6c3cb26c\r\n");
         // log "CDC BAT?    -> BAT mV 4315 raw 3604 vref 1462 (1460..1472) vdda 3361 ext 1"
-        let b = device::Battery { mv: 4315, raw: 3604, vref: 1462, vref_min: 1460, vref_max: 1472, vdda_mv: 3361, external_power: true };
+        let b = device::Battery {
+            mv: 4315,
+            raw: 3604,
+            vref: 1462,
+            vref_min: 1460,
+            vref_max: 1472,
+            vdda_mv: 3361,
+            external_power: true,
+        };
         // the record is decoded back to that log line by the host decoder (selftest case)
         assert_eq!(text(device::battery(Ok(b))), "%BAT 1 10db e14 5b6 5b4 5c0 d21 1\r\n");
         // log "C GEN SIN 1000 2000 0 HZ -> GEN on band 0a8c ref 6767 gain 21693 phase 0000008637bd"
-        let g = keys::GenOutcome::On { band_word: 0x0a8c, band_ref: 6767, gain: 21693, phase: 0x8637bd };
-        assert_eq!(text(keys::gen(g)), "GEN on band 0a8c ref 6767 gain 21693 phase 0000008637bd\r\n");
+        let g = keys::GenOutcome::On {
+            band_word: 0x0a8c,
+            band_ref: 6767,
+            gain: 21693,
+            phase: 0x8637bd,
+        };
+        assert_eq!(
+            text(keys::gen(g)),
+            "GEN on band 0a8c ref 6767 gain 21693 phase 0000008637bd\r\n"
+        );
         // log "CDC RELOAD  -> RELOAD A id 53c3 map_rev 6 build 5d37 expect 53c3 6 match ACQ started"
-        let l = screen::ImageLoaded { id: 0x53c3, map_rev: 6, build: Some(0x5d37), expect: (0x53c3, 6), state: "match" };
-        assert_eq!(text(screen::reload(Ok(("A", l, screen::ReloadAcq::Started)))),
-                   "%RELOAD 1 A 53c3 6 1 5d37 53c3 6 match 0\r\n");
+        let l = screen::ImageLoaded {
+            id: 0x53c3,
+            map_rev: 6,
+            build: Some(0x5d37),
+            expect: (0x53c3, 6),
+            state: "match",
+        };
+        assert_eq!(
+            text(screen::reload(Ok(("A", l, screen::ReloadAcq::Started)))),
+            "%RELOAD 1 A 53c3 6 1 5d37 53c3 6 match 0\r\n"
+        );
     }
 }

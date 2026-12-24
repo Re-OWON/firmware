@@ -19,18 +19,18 @@
 //! read-out arbiter and the redraw request (UiState::redraw).
 use fat::Sector;
 
-use fpgamap::refwave::{self, Info, Stale, COLS, SLOTS};
-use settings::nref::RefStore;
+use fpgamap::refwave::{self, COLS, Info, SLOTS, Stale};
 use settings::Error;
+use settings::nref::RefStore;
 use ui::menu::{Menu, Setting, UserSettings};
-use ui::refs::{Band, Missing, RefMenuWrite, RefSaved, RefShown, BAND_SLOT};
+use ui::refs::{BAND_SLOT, Band, Missing, RefMenuWrite, RefSaved, RefShown};
 
 use crate::Lend;
+use fpgamap::Bus;
 use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::shadow::{Outcome, Shadow};
-use fpgamap::spans::{Span, SPAN_COLS};
+use fpgamap::spans::{SPAN_COLS, Span};
 use fpgamap::start::Setup;
-use fpgamap::Bus;
 
 /// What `RefIo::key_event` hands back: the LOOP? exempt flag and the menu write of the re-sync (the caller applies it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,8 +74,12 @@ impl LoadFail {
 
 /// One lend that loads slot `slot` of NREF.BIN into the lent block: `f` runs on a valid record (its info and the block
 /// with the words) = Ok(its result); a slot without a record = Err(why).
-fn load_slot<D: Lend, R>(store: &mut RefStore, drive: &mut D, slot: usize, f: impl FnOnce(Info, &Sector) -> R)
-                         -> Result<Result<R, Stale>, LoadFail> {
+fn load_slot<D: Lend, R>(
+    store: &mut RefStore,
+    drive: &mut D,
+    slot: usize,
+    f: impl FnOnce(Info, &Sector) -> R,
+) -> Result<Result<R, Stale>, LoadFail> {
     drive
         .lend(|d, buf| match store.load_slot(d, buf, slot) {
             Ok(found) => Ok(found.map(|info| f(info, buf))),
@@ -119,8 +123,12 @@ const SAVE_WAIT_MS: u32 = 1000;
 
 /// SHADOW? compare with REF shown: the mask of the slots in the model (`Ok`), or why the compare models no REF;
 /// the fw formats the ` ref ..` tail (fw ref_io `write_compare_refs`).
-pub fn compare_have(refs: &Result<[Option<&[u16; COLS]>; SLOTS], &'static str>) -> Result<u8, &'static str> {
-    refs.as_ref().map(|r| (0..SLOTS).filter(|&n| r[n].is_some()).fold(0u8, |m, n| m | 1 << n)).map_err(|e| *e)
+pub fn compare_have(
+    refs: &Result<[Option<&[u16; COLS]>; SLOTS], &'static str>,
+) -> Result<u8, &'static str> {
+    refs.as_ref()
+        .map(|r| (0..SLOTS).filter(|&n| r[n].is_some()).fold(0u8, |m, n| m | 1 << n))
+        .map_err(|e| *e)
 }
 
 /// One slot of `REF?`: its NREF.BIN header.
@@ -166,7 +174,13 @@ struct PendingSave {
 /// (fpgamap::refwave); ui reads the state only. Called by `RefIo` (main loop).
 pub(crate) trait ShownWrite {
     /// Display On / the end of a Save: upload slot `slot` (refwave::upload) and show it with `info`.
-    fn show<B: Bus>(&mut self, bus: &mut B, slot: usize, info: Info, words: impl IntoIterator<Item = u16>);
+    fn show<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        slot: usize,
+        info: Info,
+        words: impl IntoIterator<Item = u16>,
+    );
     /// Hold = Mask has a band: draw it in R4 with one upload (`words`, 300 columns); R4's own state (mask, info) is
     /// kept for `band_end`.
     fn band_show<B: Bus>(&mut self, bus: &mut B, words: impl IntoIterator<Item = u16>);
@@ -200,7 +214,13 @@ fn user_mask(s: &mut RefShown, written: u8, slot: usize) -> u8 {
 }
 
 impl ShownWrite for RefShown {
-    fn show<B: Bus>(&mut self, bus: &mut B, slot: usize, info: Info, words: impl IntoIterator<Item = u16>) {
+    fn show<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        slot: usize,
+        info: Info,
+        words: impl IntoIterator<Item = u16>,
+    ) {
         let slot = slot % SLOTS;
         let written = refwave::upload(bus, fpga_mask(self), slot, words);
         self.mask = user_mask(self, written, slot);
@@ -325,7 +345,15 @@ impl RefIo {
     #[unsafe(link_section = ".text.slow.ref_key_event")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn key_event(&mut self, event: ui::menu::Event, menu: &Menu, u: &UserSettings, drive: &mut impl Lend, fpga: &mut impl Bus, redraw: &mut ui::sweep::Redraw) -> KeyEvent {
+    pub fn key_event(
+        &mut self,
+        event: ui::menu::Event,
+        menu: &Menu,
+        u: &UserSettings,
+        drive: &mut impl Lend,
+        fpga: &mut impl Bus,
+        redraw: &mut ui::sweep::Redraw,
+    ) -> KeyEvent {
         let slot = (u.get(Setting::RefSlot) as usize).min(SLOTS - 1);
         let io = match event {
             ui::menu::Event::Set(Setting::RefDisplay, 0) => {
@@ -364,7 +392,9 @@ impl RefIo {
         let result = match (self.store.as_mut(), drive.present()) {
             _ if !scope_image(fpga) => Err(Missing::NoLayer),
             (Some(store), true) => {
-                match load_slot(store, drive, slot, |info, buf| shown.show(&mut *fpga, slot, info, refwave::words(buf))) {
+                match load_slot(store, drive, slot, |info, buf| {
+                    shown.show(&mut *fpga, slot, info, refwave::words(buf))
+                }) {
                     Ok(Ok(())) => Ok(()),
                     Ok(Err(stale)) => Err(Missing::from(stale)),
                     Err(LoadFail::Read) => Err(Missing::ReadError),
@@ -386,7 +416,11 @@ impl RefIo {
     /// file access (NREF.BIN is not written). Only the scope image has the REF layer. true = uploaded.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn mask_band_show(&mut self, fpga: &mut impl Bus, words: impl IntoIterator<Item = u16>) -> bool {
+    pub fn mask_band_show(
+        &mut self,
+        fpga: &mut impl Bus,
+        words: impl IntoIterator<Item = u16>,
+    ) -> bool {
         let ok = scope_image(fpga);
         if ok {
             self.shown.band_show(&mut *fpga, words);
@@ -409,7 +443,8 @@ impl RefIo {
     #[inline(never)]
     pub fn request_save(&mut self, u: &UserSettings, ms: u32, readout: &'static ReadOut) {
         let slot = (u.get(Setting::RefSlot) as usize).min(SLOTS - 1) as u8;
-        let claim = self.save.take().and_then(|p| p._claim).or_else(|| readout.claim(Holder::RefSave));
+        let claim =
+            self.save.take().and_then(|p| p._claim).or_else(|| readout.claim(Holder::RefSave));
         self.save = Some(PendingSave { slot, since_ms: ms, _claim: claim });
     }
 
@@ -426,8 +461,15 @@ impl RefIo {
     #[unsafe(link_section = ".text.slow.ref_poll_save")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-    pub fn poll_save(&mut self, shadow: &impl ShadowRun, acq_setup: Option<&Setup>, u: &UserSettings, ms: u32,
-                     drive: &mut impl Lend, fpga: &mut impl Bus) -> Option<SaveEnd> {
+    pub fn poll_save(
+        &mut self,
+        shadow: &impl ShadowRun,
+        acq_setup: Option<&Setup>,
+        u: &UserSettings,
+        ms: u32,
+        drive: &mut impl Lend,
+        fpga: &mut impl Bus,
+    ) -> Option<SaveEnd> {
         let p = self.save.take()?; // put back at the two waiting exits
         if !scope_image(fpga) {
             // not this map's image: no REF layer to show the record on, so it is not written either
@@ -443,9 +485,8 @@ impl RefIo {
             return None;
         }
         let ch = u.get(Setting::RefSource) as usize & 1;
-        let source = acq_setup.filter(|s| {
-            s.ch[ch].on && shadow.finished().is_some_and(|setup| setup == *s)
-        });
+        let source =
+            acq_setup.filter(|s| s.ch[ch].on && shadow.finished().is_some_and(|setup| setup == *s));
         let Some(s) = source else {
             return Some(SaveEnd::note(RefSaved::NoWave));
         };
@@ -456,12 +497,14 @@ impl RefIo {
             return Some(SaveEnd::note(RefSaved::Missing(unavailable)));
         };
         let slot = p.slot as usize;
-        let written = drive.lend(|d, buf| {
-            if !refwave::encode(&info, &shadow.spans()[ch], buf) {
-                return Err(RefSaved::NoWave); // a span out of the plot rows: never write a record a load rejects
-            }
-            store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)
-        }).ok();
+        let written = drive
+            .lend(|d, buf| {
+                if !refwave::encode(&info, &shadow.spans()[ch], buf) {
+                    return Err(RefSaved::NoWave); // a span out of the plot rows: never write a record a load rejects
+                }
+                store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)
+            })
+            .ok();
         let mut menu = None;
         let note = match written {
             None if !waited => {
@@ -474,7 +517,11 @@ impl RefIo {
                 // The recall path shows it (Display On of this slot, read back from the file)
                 self.show_slot(slot, drive, fpga);
                 menu = Some(self.sync_menu(u));
-                if self.shown.info(slot).is_some() { RefSaved::Shown } else { RefSaved::Missing(Missing::ReadError) }
+                if self.shown.info(slot).is_some() {
+                    RefSaved::Shown
+                } else {
+                    RefSaved::Missing(Missing::ReadError)
+                }
             }
         };
         Some(SaveEnd { note, menu })
@@ -487,16 +534,24 @@ impl RefIo {
     /// does not decode any more stays None (the compare then shows the difference).
     #[unsafe(link_section = ".text.slow.ref_words_into_arena")]
     #[inline(never)]
-    pub fn ref_words_into_arena<'a>(&mut self, mask: u8, words: Result<&'a mut fpgamap::shadow::RefWords, &'static str>, drive: &mut impl Lend)
-                                    -> Result<[Option<&'a [u16; COLS]>; SLOTS], &'static str> {
+    pub fn ref_words_into_arena<'a>(
+        &mut self,
+        mask: u8,
+        words: Result<&'a mut fpgamap::shadow::RefWords, &'static str>,
+        drive: &mut impl Lend,
+    ) -> Result<[Option<&'a [u16; COLS]>; SLOTS], &'static str> {
         let mut refs = [None; SLOTS];
         if mask == 0 {
             return Ok(refs);
         }
         let arena = words?;
         let unavailable = self.unavailable();
-        let (Some(store), true) = (self.store.as_mut(), drive.present()) else { return Err(unavailable.text()) };
-        for (slot, (words, out)) in arena.iter_mut().zip(refs.iter_mut()).enumerate().filter(|(s, _)| mask >> s & 1 != 0) {
+        let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
+            return Err(unavailable.text());
+        };
+        for (slot, (words, out)) in
+            arena.iter_mut().zip(refs.iter_mut()).enumerate().filter(|(s, _)| mask >> s & 1 != 0)
+        {
             let found = load_slot(store, drive, slot, |_, buf| {
                 for (w, v) in words.iter_mut().zip(refwave::words(buf)) {
                     *w = v;
@@ -516,13 +571,22 @@ impl RefIo {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn query(&mut self, drive: &mut impl Lend) -> RefQuery {
-        let mut q = RefQuery { mask: self.shown.mask(), slots: [Err(Stale::Empty); SLOTS], read: 0, err: None };
+        let mut q = RefQuery {
+            mask: self.shown.mask(),
+            slots: [Err(Stale::Empty); SLOTS],
+            read: 0,
+            err: None,
+        };
         let unavailable = self.unavailable();
         match (self.store.as_mut(), drive.present()) {
             (Some(store), true) => {
                 for slot in 0..SLOTS {
-                    let r = load_slot(store, drive, slot, |i, buf| {
-                        SlotInfo { source: i.source, range: i.range, tb: i.tb, probe: i.probe, crc: refwave::words_crc(buf) }
+                    let r = load_slot(store, drive, slot, |i, buf| SlotInfo {
+                        source: i.source,
+                        range: i.range,
+                        tb: i.tb,
+                        probe: i.probe,
+                        crc: refwave::words_crc(buf),
                     });
                     match r.map_err(LoadFail::text) {
                         Ok(info) => {

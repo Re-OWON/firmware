@@ -54,7 +54,8 @@ pub fn freq_uhz(start_hz: u32, stop_hz: u32, n: u16, i: u16) -> u64 {
 
 /// The tone's Q32 phase step at `rate_milli_sps` (tone::Cfg::of's step).
 pub fn step_of(f_uhz: u64, rate_milli_sps: u64) -> u32 {
-    u32::try_from(crate::tone::step_q32(f_uhz, rate_milli_sps.saturating_mul(1000))).unwrap_or(u32::MAX)
+    u32::try_from(crate::tone::step_q32(f_uhz, rate_milli_sps.saturating_mul(1000)))
+        .unwrap_or(u32::MAX)
 }
 
 /// One plotted point: `value` = the measured gain in milli-dB, not clamped to PLOT_MDB, or GAP; repeated over `cols` columns;
@@ -101,7 +102,17 @@ impl Default for Sweep {
 
 impl Sweep {
     pub const fn new() -> Sweep {
-        Sweep { start_hz: 0, stop_hz: 0, restore_uhz: 0, n: 0, i: 0, seen: 0, matched: 0, active: false, plot: false }
+        Sweep {
+            start_hz: 0,
+            stop_hz: 0,
+            restore_uhz: 0,
+            n: 0,
+            i: 0,
+            seen: 0,
+            matched: 0,
+            active: false,
+            plot: false,
+        }
     }
 
     /// Go with the menu's option indices (Start, Stop, Points) and the generator's frequency now: the first point's
@@ -113,7 +124,17 @@ impl Sweep {
             return None;
         }
         let n = POINTS[(opts[2] as usize).min(POINTS.len() - 1)];
-        *self = Sweep { start_hz, stop_hz, restore_uhz: gen_uhz, n, i: 0, seen: 0, matched: 0, active: true, plot: true };
+        *self = Sweep {
+            start_hz,
+            stop_hz,
+            restore_uhz: gen_uhz,
+            n,
+            i: 0,
+            seen: 0,
+            matched: 0,
+            active: true,
+            plot: true,
+        };
         Some(self.point_uhz())
     }
 
@@ -152,11 +173,7 @@ impl Sweep {
     /// Points a finished or stopped sweep put in the plot (0 = none yet / running / plot released): the rows of the
     /// Bode export (files::bode_csv).
     pub fn done_points(&self) -> u16 {
-        if self.plot && !self.active {
-            self.i
-        } else {
-            0
-        }
+        if self.plot && !self.active { self.i } else { 0 }
     }
 
     /// Trend ring columns one point of this sweep takes (the export reads point k at ring word k x this).
@@ -176,7 +193,12 @@ impl Sweep {
 
     /// A fresh measure update: `steps` = the tone step of CH1's and CH2's bins (None = no bin), `rate_milli_sps` of
     /// the record, `gain_mdb` = the gain of this update (tone::gain_mdb; None = no ratio).
-    pub fn measured(&mut self, steps: [Option<u32>; 2], rate_milli_sps: u64, gain_mdb: Option<i32>) -> Step {
+    pub fn measured(
+        &mut self,
+        steps: [Option<u32>; 2],
+        rate_milli_sps: u64,
+        gain_mdb: Option<i32>,
+    ) -> Step {
         if !self.active {
             return Step::Wait;
         }
@@ -215,7 +237,8 @@ mod tests {
     #[test]
     fn exp_log_form_matches_powf() {
         let pow_form = |start: u32, stop: u32, n: u16, i: u16| -> f64 {
-            let hz = start as f32 * libm::powf(stop as f32 / start as f32, i as f32 / (n - 1) as f32);
+            let hz =
+                start as f32 * libm::powf(stop as f32 / start as f32, i as f32 / (n - 1) as f32);
             let whole = hz as u32;
             whole as f64 * 1e6 + ((hz - whole as f32) * 1e6) as u32 as f64
         };
@@ -226,11 +249,15 @@ mod tests {
                     assert_eq!(freq_uhz(start, stop, n, 0), start as u64 * 1_000_000);
                     assert_eq!(freq_uhz(start, stop, n, n - 1), stop as u64 * 1_000_000);
                     for i in 1..n - 1 {
-                        let (got, want) = (freq_uhz(start, stop, n, i) as f64, pow_form(start, stop, n, i));
+                        let (got, want) =
+                            (freq_uhz(start, stop, n, i) as f64, pow_form(start, stop, n, i));
                         let ppm = (got - want).abs() / want * 1e6;
                         worst = worst.max(ppm);
                         points += 1;
-                        assert!(ppm <= 2.0, "{start}..{stop} n {n} i {i}: {got} vs {want} = {ppm} ppm");
+                        assert!(
+                            ppm <= 2.0,
+                            "{start}..{stop} n {n} i {i}: {got} vs {want} = {ppm} ppm"
+                        );
                     }
                 }
             }
@@ -260,8 +287,14 @@ mod tests {
         let st = |f| Some(step_of(f, rate));
         // the previous tone's bins: no count
         assert_eq!(s.measured([st(7_000_000), st(7_000_000)], rate, Some(-3000)), Step::Wait);
-        assert_eq!(s.measured([st(f0), st(f0)], rate, Some(-3000)), Step::Wait, "first at the tone: settles");
-        let Step::Point { point, next } = s.measured([st(f0), st(f0)], rate, Some(-3000)) else { panic!() };
+        assert_eq!(
+            s.measured([st(f0), st(f0)], rate, Some(-3000)),
+            Step::Wait,
+            "first at the tone: settles"
+        );
+        let Step::Point { point, next } = s.measured([st(f0), st(f0)], rate, Some(-3000)) else {
+            panic!()
+        };
         assert_eq!(point, Point { value: -3000, cols: 1, first: true });
         let f1 = next.unwrap();
         assert!(f1 > f0);

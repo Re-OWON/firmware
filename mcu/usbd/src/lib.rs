@@ -39,7 +39,7 @@ mod toggle;
 // main-loop accesses that must not interleave with it run in critical sections (compiler + PRIMASK barriers).
 // Relaxed is enough; SeqCst only added barriers (28 dmb in the interrupt entry).
 use core::sync::atomic::Ordering::Relaxed;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32};
 
 use registers::*;
 
@@ -281,7 +281,9 @@ impl<H: Hardware> Peripheral<H> {
     /// A packet waits in the IN endpoint `ep`'s buffer (STAT_TX == VALID: loaded, not yet collected by the host; the
     /// peripheral sets NAK when the host ACKs it).
     pub fn in_packet_waiting(&self, ep: usb_device::endpoint::EndpointAddress) -> bool {
-        let epr = critical_section::with(|_| self.hardware.read_register(registers::endpoint_register(ep.index())));
+        let epr = critical_section::with(|_| {
+            self.hardware.read_register(registers::endpoint_register(ep.index()))
+        });
         registers::status_tx(epr) == registers::EndpointStatus::Valid
     }
 }

@@ -218,17 +218,30 @@ mod tests {
 
     #[test]
     fn only_a_restart_under_a_running_fpga_refuses_the_power_off() {
-        let (pin, por, sw, watchdog, window, low_power) = (1 << 26, 1 << 27, 1 << 28, 1 << 29, 1 << 30, 1 << 31);
+        let (pin, por, sw, watchdog, window, low_power) =
+            (1 << 26, 1 << 27, 1 << 28, 1 << 29, 1 << 30, 1 << 31);
         // (flags, last image runs); a power-on sets the pin flag too
         let causes = [
-            (por, false), (por | pin, false), (por | pin | sw, false), (por | watchdog, false),
-            (sw, true), (watchdog, true), (watchdog | pin, true), (sw | pin, true), (pin, true), (window, true), (low_power, true),
+            (por, false),
+            (por | pin, false),
+            (por | pin | sw, false),
+            (por | watchdog, false),
+            (sw, true),
+            (watchdog, true),
+            (watchdog | pin, true),
+            (sw | pin, true),
+            (pin, true),
+            (window, true),
+            (low_power, true),
             (0, true), // cannot be told
         ];
         for (flags, runs) in causes {
             for irc40k in [0, 0b11] {
                 assert_eq!(last_image_runs(flags | irc40k, true), runs, "{flags:#x}");
-                assert!(!last_image_runs(flags | irc40k, false), "no FPGA runs: nothing to lose, {flags:#x}");
+                assert!(
+                    !last_image_runs(flags | irc40k, false),
+                    "no FPGA runs: nothing to lose, {flags:#x}"
+                );
             }
             let mut w = SlotAWindow::new();
             w.image_missing(last_image_runs(flags, true));

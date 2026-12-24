@@ -212,7 +212,13 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                             self.interrupted = true;
                         }
                         let pad = (4 - size % 4) % 4;
-                        self.rx = Some(Rx { tag, data_left: size, pad_left: pad, eom: pkt[8] & 1 != 0, received: 0 });
+                        self.rx = Some(Rx {
+                            tag,
+                            data_left: size,
+                            pad_left: pad,
+                            eom: pkt[8] & 1 != 0,
+                            received: 0,
+                        });
                         &pkt[HEADER..]
                     }
                     REQUEST_DEV_DEP_MSG_IN => {
@@ -309,7 +315,10 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     /// reply itself via Sink::clear) or None when it continues in a later main-loop pass via `resume` (the request
     /// waits, Bulk-OUT NAKs meanwhile).
     /// None = no message to start (none, or one still executing); Some(true) = an unread response was dropped (-410).
-    pub fn respond(&mut self, f: impl FnOnce(&[u8], &mut Sink<'_>) -> Option<bool>) -> Option<bool> {
+    pub fn respond(
+        &mut self,
+        f: impl FnOnce(&[u8], &mut Sink<'_>) -> Option<bool>,
+    ) -> Option<bool> {
         if !self.message_ready || self.overrun || self.executing {
             return None;
         }
@@ -332,7 +341,10 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             self.out_sent = 0;
         }
         let start = self.out_sent + self.tx.map_or(0, |t| t.n); // a running transfer's bytes are sent already
-        if let Some(complete) = f(&self.input[..self.input_len], &mut Sink { output: &mut self.output, len: &mut self.out_len, start }) {
+        if let Some(complete) = f(
+            &self.input[..self.input_len],
+            &mut Sink { output: &mut self.output, len: &mut self.out_len, start },
+        ) {
             self.end_response(complete);
         }
         true
@@ -445,7 +457,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             // bus (a stale 0-byte answer to its next request); one aligned word less moves the tail to the next transfer
             n = wire_len(n) - HEADER - 4;
         }
-        self.tx = Some(Tx { tag, n, eom: n == left && !self.flushing, total: wire_len(n), sent: 0 });
+        self.tx =
+            Some(Tx { tag, n, eom: n == left && !self.flushing, total: wire_len(n), sent: 0 });
     }
 
     fn wire_byte(&self, tx: &Tx, i: usize) -> u8 {
@@ -490,7 +503,14 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
 
     /// A class control-IN request (bRequest, wValue, recipient; `in_fifo_loaded` = a Bulk-IN packet waits in the
     /// endpoint FIFO now). Writes the response into `buf` and returns its length; None = not supported (stall).
-    pub fn control_in(&mut self, request: u8, value: u16, target: Target, in_fifo_loaded: bool, buf: &mut [u8; 24]) -> Option<usize> {
+    pub fn control_in(
+        &mut self,
+        request: u8,
+        value: u16,
+        target: Target,
+        in_fifo_loaded: bool,
+        buf: &mut [u8; 24],
+    ) -> Option<usize> {
         let tag = value as u8;
         match (request, target) {
             (INITIATE_ABORT_BULK_OUT, Target::BulkOut) => {

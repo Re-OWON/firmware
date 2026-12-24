@@ -1,7 +1,7 @@
 //! The generator and calibration side of the acquisition owner (`Acquire`): the internal-flash calibration master
 //! record with the generator zero trim (GENZ), the generator on / off / retune writes behind the image gate, and the
 //! self-cal correction applied on top of the master (`StartPort::cal` of `Fw`, per the start's 20 MHz limit state).
-use super::{scope_check, Acquire, Fw};
+use super::{Acquire, Fw, scope_check};
 use fpgamap::fe::{Cal, MASTER_ADDR, MASTER_LEN};
 use fpgamap::gen;
 use fpgamap::selfcal::Correction;
@@ -20,12 +20,14 @@ fn master_bytes() -> &'static [u8] {
     return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
     // FWHOST host test double (console_cmd/host_harness.rs): the master part of the made-up record testdata/record.rs.
     #[cfg(test)]
-    return &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..fpgamap::fe::MASTER_SHIFT + MASTER_LEN];
+    return &crate::test_drive::record::TABLE
+        [fpgamap::fe::MASTER_SHIFT..fpgamap::fe::MASTER_SHIFT + MASTER_LEN];
 }
 
 /// The whole identity and calibration area of the internal flash, for its copy on the drive (`files::calib`).
 pub fn calibration() -> &'static [u8; CALIB_LEN] {
-    const _: () = assert!(MASTER_ADDR as usize + CALIB_LEN == 0x0808_0000, "the area ends with the flash");
+    const _: () =
+        assert!(MASTER_ADDR as usize + CALIB_LEN == 0x0808_0000, "the area ends with the flash");
     // Safety: the area lies inside the internal flash (read only, never written by this app).
     #[cfg(not(test))]
     return unsafe { &*(MASTER_ADDR as *const [u8; CALIB_LEN]) };
@@ -64,7 +66,6 @@ impl Fw {
             c
         })
     }
-
 }
 
 impl Acquire {
@@ -101,7 +102,11 @@ impl Acquire {
     /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values incl. the GENZ
     /// trim). Err = not this map's image (its id, 0xBE) or no usable master record (0).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn set_gen(&mut self, fpga: &mut impl fpgamap::Bus, g: Option<&gen::Gen>) -> Result<Option<gen::GenRegs>, u16> {
+    pub fn set_gen(
+        &mut self,
+        fpga: &mut impl fpgamap::Bus,
+        g: Option<&gen::Gen>,
+    ) -> Result<Option<gen::GenRegs>, u16> {
         self.fw.modrun.dirty(); // the pass syncs the modulation rows to the new output state
         let mut bus = fpga;
         scope_check(&mut bus)?;
@@ -131,7 +136,11 @@ impl Acquire {
     }
 
     /// A running generator to a setting with the same table (gen::same_table): settings only, no gap.
-    pub fn retune_gen(&mut self, fpga: &mut impl fpgamap::Bus, g: &gen::Gen) -> Result<gen::GenRegs, u16> {
+    pub fn retune_gen(
+        &mut self,
+        fpga: &mut impl fpgamap::Bus,
+        g: &gen::Gen,
+    ) -> Result<gen::GenRegs, u16> {
         self.fw.modrun.dirty(); // a modulation edit arrives as a retune (app gen_write)
         let mut bus = fpga;
         scope_check(&mut bus)?;
@@ -149,7 +158,13 @@ impl Acquire {
     /// output on (the caller switches it off again when it was off before the selection) (`ArbLoad::finish`); `g` becomes the live setting. Err = not this map's image / no master record (0):
     /// the caller aborts the job and takes the selection back (pass files `arb_revert`). `on` = false: point 0 and the
     /// settings only, the output registers stay off.
-    pub fn arb_finish(&mut self, fpga: &mut impl fpgamap::Bus, job: &mut files::arb::ArbLoad, g: &gen::Gen, on: bool) -> Result<gen::GenRegs, u16> {
+    pub fn arb_finish(
+        &mut self,
+        fpga: &mut impl fpgamap::Bus,
+        job: &mut files::arb::ArbLoad,
+        g: &gen::Gen,
+        on: bool,
+    ) -> Result<gen::GenRegs, u16> {
         self.fw.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;

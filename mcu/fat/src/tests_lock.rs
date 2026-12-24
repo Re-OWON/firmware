@@ -55,13 +55,19 @@ fn entry_of_the_file_is_refused_by_every_changing_function() {
 fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
     let (m, v, t, l) = linked();
     refused("remove", &m, &v, |v, m, b| v.remove(m, b, "LINK.BIN"));
-    refused("replace_len same", &m, &v, |v, m, b| v.replace_len(m, b, "LINK.BIN", SECTOR as u32).map(|_| ()));
-    refused("replace_len grown", &m, &v, |v, m, b| v.replace_len(m, b, "LINK.BIN", 2 * SECTOR as u32).map(|_| ()));
+    refused("replace_len same", &m, &v, |v, m, b| {
+        v.replace_len(m, b, "LINK.BIN", SECTOR as u32).map(|_| ())
+    });
+    refused("replace_len grown", &m, &v, |v, m, b| {
+        v.replace_len(m, b, "LINK.BIN", 2 * SECTOR as u32).map(|_| ())
+    });
     refused("free_chain", &m, &v, |v, m, b| v.free_chain(m, b, l.cluster));
     refused("write_cluster", &m, &v, |v, m, _| v.write_cluster(m, "LINK.BIN", &l, 0, &data()));
     refused("append", &m, &v, |v, m, b| v.append(m, b, "LINK.BIN", &l, 0, &[1, 2, 3]));
     refused("shrink_file", &m, &v, |v, m, b| v.shrink_file(m, b, "LINK.BIN", &l, 0).map(|_| ()));
-    refused("Partial::remove", &m, &v, |v, m, b| Partial { volume: *v, entry: l, old: 0 }.remove(m, b, "LINK.BIN"));
+    refused("Partial::remove", &m, &v, |v, m, b| {
+        Partial { volume: *v, entry: l, old: 0 }.remove(m, b, "LINK.BIN")
+    });
     // a chain that leads to the cluster further on: the cross-linked file is the second cluster of a chain
     let mut c = m.copy_image();
     let mut buf = [0u8; SECTOR];
@@ -74,11 +80,18 @@ fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
     refused("remove, table behind the first cluster", &c, &v, |v, m, b| v.remove(m, b, "LONG.BIN"));
     // open_len only looks up (the later write_cluster is refused), and the names the file holds are not rewritten
     let mut c = m.copy_image();
-    assert_eq!(v.open_len(&mut c, &mut [0u8; SECTOR], "LINK.BIN", SECTOR as u32).map(|r| r.1), Ok(false));
+    assert_eq!(
+        v.open_len(&mut c, &mut [0u8; SECTOR], "LINK.BIN", SECTOR as u32).map(|r| r.1),
+        Ok(false)
+    );
     assert!(c.writes.is_empty() && c.d == m.d);
-    untouched("create_len", &m, &v, |v, m, b| v.create_len(m, b, "SYSTEM", "TABLE.BIN", 100).map(|_| ()));
+    untouched("create_len", &m, &v, |v, m, b| {
+        v.create_len(m, b, "SYSTEM", "TABLE.BIN", 100).map(|_| ())
+    });
     untouched("create", &m, &v, |v, m, b| v.create(m, b, "SYSTEM", "TABLE.BIN", 1).map(|_| ()));
-    untouched("create_log", &m, &v, |v, m, b| v.create_log(m, b, "SYSTEM", "TABLE.BIN", 1).map(|_| ()));
+    untouched("create_log", &m, &v, |v, m, b| {
+        v.create_log(m, b, "SYSTEM", "TABLE.BIN", 1).map(|_| ())
+    });
     untouched("mkdir", &m, &v, |v, m, b| v.mkdir(m, b, "SYSTEM", "TABLE.BIN").map(|_| ()));
 }
 
@@ -101,7 +114,9 @@ fn other_places_are_normal() {
         f(&mut m.d[s.at as usize..s.at as usize + ENTRY]);
     };
     // SYSTEM renamed, then removed: the file is no longer found by its path
-    for edit in [(|e: &mut [u8]| e[..6].copy_from_slice(b"SYSTEX")) as fn(&mut [u8]), |e| e[0] = FREE] {
+    for edit in
+        [(|e: &mut [u8]| e[..6].copy_from_slice(b"SYSTEX")) as fn(&mut [u8]), |e| e[0] = FREE]
+    {
         let (mut m, v, _, _) = linked();
         sys_name(&mut m, &v, &edit);
         let mut buf = [0u8; SECTOR];

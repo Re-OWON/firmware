@@ -1,7 +1,9 @@
 //! Main-loop pass of the files owner.
 use crate::pass::keys::{log_mode, log_note};
 use crate::pass::notes::{file_result_note, note_expire, note_show, shot_advance};
-use crate::pass::state::{AcqState, app_view, FileState, Pending, Store, Time, UiState, UsbState, POWER_OFF_MS};
+use crate::pass::state::{
+    AcqState, FileState, POWER_OFF_MS, Pending, Store, Time, UiState, UsbState, app_view,
+};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
 /// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
@@ -84,7 +86,14 @@ fn files_body(
     if files.ref_io.save_waiting() {
         let mut drive = store.drive(&mut kick, &mut usb.disk);
         let acq_setup = *acq.app.acq_setup();
-        if let Some(end) = files.ref_io.poll_save(&acq.shadow, acq_setup.as_ref(), acq.app.settings(), ms, &mut drive, fpga) {
+        if let Some(end) = files.ref_io.poll_save(
+            &acq.shadow,
+            acq_setup.as_ref(),
+            acq.app.settings(),
+            ms,
+            &mut drive,
+            fpga,
+        ) {
             if let Some(w) = end.menu {
                 acq.app.apply_ref_menu(w);
             }
@@ -102,7 +111,10 @@ fn files_body(
         let in_mask = hold.mode() == fpgamap::hold::HoldMode::Mask;
         if in_mask && band == Band::None {
             if let Some(lane) = hold.mask_ref_lane() {
-                let words = (0..fpgamap::refwave::COLS).map(|c| hold.mask_band(lane, c).map_or(fpgamap::refwave::EMPTY_WORD, fpgamap::refwave::word));
+                let words = (0..fpgamap::refwave::COLS).map(|c| {
+                    hold.mask_band(lane, c)
+                        .map_or(fpgamap::refwave::EMPTY_WORD, fpgamap::refwave::word)
+                });
                 files.ref_io.mask_band_show(fpga, words);
             }
         } else if !in_mask && band != Band::None {
@@ -117,23 +129,40 @@ fn files_body(
     if crate::task::list(acq.app.selfcal(), files, &usb.disk).exempt() {
         pending.loop_exempt = true;
     }
-    if let Some(o) = files.shot.poll(fpga, ms, |us| clock.wait_us(us), &mut store.drive(&mut kick, &mut usb.disk)) {
+    if let Some(o) = files.shot.poll(
+        fpga,
+        ms,
+        |us| clock.wait_us(us),
+        &mut store.drive(&mut kick, &mut usb.disk),
+    ) {
         acq.acquire.engine.shot_release(fpga);
         crate::console_cmd::push_save_line(usb.cdc_tx, &o);
         file_result_note(ui, ms, o.note, o.name);
         shot_advance(&mut files.shot_from_key, &mut acq.app, o.note);
         ui.redraw.request();
     }
-    if let Some(o) = files.csv.poll(fpga, ms, &mut store.drive(&mut kick, &mut usb.disk), acq.app.acq_setup().as_ref(), acq.acquire.engine.record()) {
+    if let Some(o) = files.csv.poll(
+        fpga,
+        ms,
+        &mut store.drive(&mut kick, &mut usb.disk),
+        acq.app.acq_setup().as_ref(),
+        acq.acquire.engine.record(),
+    ) {
         crate::console_cmd::push_save_line(usb.cdc_tx, &o);
         file_result_note(ui, ms, o.note, o.name);
         ui.redraw.request();
     }
     let o = files.decode_csv.poll(&mut store.drive(&mut kick, &mut usb.disk), acq.decode, ms);
     export_end(o, ui, usb, ms);
-    let o = files.bode_csv.poll(&mut store.drive(&mut kick, &mut usb.disk), acq.shadow.hold(), acq.app.bode(), ms);
+    let o = files.bode_csv.poll(
+        &mut store.drive(&mut kick, &mut usb.disk),
+        acq.shadow.hold(),
+        acq.app.bode(),
+        ms,
+    );
     export_end(o, ui, usb, ms);
-    let o = files.fft_csv.poll(&mut store.drive(&mut kick, &mut usb.disk), acq.shadow.fft_traces(), ms);
+    let o =
+        files.fft_csv.poll(&mut store.drive(&mut kick, &mut usb.disk), acq.shadow.fft_traces(), ms);
     export_end(o, ui, usb, ms);
     if files.log.active() {
         log_step(store, acq, ui, usb, files, &mut kick, ms);
@@ -153,7 +182,12 @@ fn files_body(
 /// off with the note (`render_failed`).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn render_step(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState) {
+fn render_step(
+    fpga: &mut impl fpgamap::Bus,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    files: &mut FileState,
+) {
     let Some(g) = acq.acquire.gen_live() else {
         files.arb.abort();
         return;
@@ -182,8 +216,16 @@ fn render_failed(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, ui: &mut UiSt
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, kick: &mut dyn FnMut(), ms: u32) {
-    use files::logger::{dmm_row, scope_row, Source};
+fn log_step(
+    store: Store<'_>,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    kick: &mut dyn FnMut(),
+    ms: u32,
+) {
+    use files::logger::{Source, dmm_row, scope_row};
     let mode = acq.app.mode();
     let source = files.log.source();
     ui.readout.log_mask = match source {
@@ -197,7 +239,8 @@ fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut Us
         let t = files.log.elapsed_ms(ms);
         let row = match source {
             Source::Scope { mask, ch, probe } => {
-                let values = (ui.readout.meas_values.0 == ch as usize).then_some(&ui.readout.meas_values.1);
+                let values =
+                    (ui.readout.meas_values.0 == ch as usize).then_some(&ui.readout.meas_values.1);
                 scope_row(t, mask, values, probe, acq.app.settings().measure_probe())
             }
             Source::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant),
@@ -225,8 +268,17 @@ fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut Us
 /// load was aborted for it or when the table never got it: `Take::stale`, two Type changes before one pass).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn arb_requests(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {
-    use files::{arb::Start, FileResult};
+fn arb_requests(
+    fpga: &mut impl fpgamap::Bus,
+    time: Time<'_>,
+    store: Store<'_>,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    ms: u32,
+) {
+    use files::{FileResult, arb::Start};
     let take = acq.acquire.arb_link().take(files.arb.active());
     if take.abort {
         files.arb.abort();
@@ -240,7 +292,12 @@ fn arb_requests(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, 
         Start::Started => {}
         Start::Missing => {
             arb_revert(acq, fpga, take.abort || take.stale);
-            file_result_note(ui, ms, FileResult::NoFile, files::arb::ARB_FILE_NAMES[usize::from(slot.clamp(1, 8) - 1)]);
+            file_result_note(
+                ui,
+                ms,
+                FileResult::NoFile,
+                files::arb::ARB_FILE_NAMES[usize::from(slot.clamp(1, 8) - 1)],
+            );
             ui.redraw.request();
         }
         Start::Busy => {
@@ -275,7 +332,13 @@ fn arb_revert(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, replay: bool) {
 /// which ends the render at the next pass before it writes another table word; the next `GEN` line renders the table anew.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold: console RELOAD only
-pub(crate) fn arb_reload_end(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32) {
+pub(crate) fn arb_reload_end(
+    fpga: &mut impl fpgamap::Bus,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    files: &mut FileState,
+    ms: u32,
+) {
     if !files.arb.loading() {
         return;
     }
@@ -290,7 +353,14 @@ pub(crate) fn arb_reload_end(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, u
 /// not this map's image): nothing happens, no note (the caller shows "No file").
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub(crate) fn arb_start(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) -> files::arb::Start {
+pub(crate) fn arb_start(
+    fpga: &mut impl fpgamap::Bus,
+    time: Time<'_>,
+    store: Store<'_>,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    slot: u8,
+) -> files::arb::Start {
     if files.arb.active() {
         return files::arb::Start::Busy;
     }
@@ -309,8 +379,17 @@ pub(crate) fn arb_start(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Sto
 #[cfg_attr(target_os = "none", optimize(size))] // flash-600: cold, slow zone
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-fn arb_step(store: Store<'_>, fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, kick: &mut dyn FnMut(), ms: u32) {
-    use files::{arb::ArbPass, FileResult};
+fn arb_step(
+    store: Store<'_>,
+    fpga: &mut impl fpgamap::Bus,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    kick: &mut dyn FnMut(),
+    ms: u32,
+) {
+    use files::{FileResult, arb::ArbPass};
     let mut drive = store.drive(kick, &mut usb.disk);
     let note = match files.arb.poll(&mut drive, fpga, ms) {
         ArbPass::Pending => return,

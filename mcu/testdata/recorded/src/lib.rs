@@ -9,11 +9,14 @@
 use proc_macro::TokenStream;
 use std::path::Path;
 
-const AUTHORS_TREE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../toolchain/publish/paths.txt");
+const AUTHORS_TREE: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../../toolchain/publish/paths.txt");
 
 #[proc_macro_attribute]
 pub fn recorded(files: TokenStream, test: TokenStream) -> TokenStream {
-    let Some(attr) = ignore_attr(&files.to_string(), Path::new(AUTHORS_TREE).exists()) else { return test };
+    let Some(attr) = ignore_attr(&files.to_string(), Path::new(AUTHORS_TREE).exists()) else {
+        return test;
+    };
     let mut out: TokenStream = attr.parse().expect("attribute");
     out.extend(test);
     out
@@ -34,7 +37,10 @@ mod tests {
     fn runs_in_the_authors_tree_and_is_ignored_in_the_published_one() {
         let files = r#""a.txt", "b.bin""#;
         assert_eq!(ignore_attr(files, true), None);
-        assert_eq!(ignore_attr(files, false).unwrap(), r#"#[ignore = "needs a.txt, b.bin, not published"]"#);
+        assert_eq!(
+            ignore_attr(files, false).unwrap(),
+            r#"#[ignore = "needs a.txt, b.bin, not published"]"#
+        );
     }
 
     #[test]

@@ -5,7 +5,6 @@
 use super::*;
 use crate::test_support::MemDisk;
 
-
 #[path = "../../testdata/garbage.rs"]
 mod garbage;
 

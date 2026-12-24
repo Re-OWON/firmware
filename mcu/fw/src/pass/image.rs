@@ -1,9 +1,9 @@
 //! FPGA image state, boot wait, lost PLL lock, About page.
-use crate::{Hw, clock, instrument};
 use crate::console_cmd::flash::reload_image;
 use crate::pass::notes::note_show;
 use crate::pass::shadow::scan_gate_now;
 use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, UiState};
+use crate::{Hw, clock, instrument};
 use app::scangate::{ScanEntry, ScanGate};
 use fpgamap::image::{Reloaded, Target};
 use fpgamap::lock::{LockAction, read_lock_lost};
@@ -12,7 +12,11 @@ use fpgamap::lock::{LockAction, read_lock_lost};
 /// (0x49, id, map_rev, build, and the image kind only on this fw's image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of the bus (`fpgamap::image::Gated::load`).
 // Cold (boot / RELOAD): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-pub(crate) fn load_image(image: &mut fpgamap::image::Loaded, redraw: &mut ui::sweep::Redraw, fpga: &mut crate::Fpga) {
+pub(crate) fn load_image(
+    image: &mut fpgamap::image::Loaded,
+    redraw: &mut ui::sweep::Redraw,
+    fpga: &mut crate::Fpga,
+) {
     *image = fpga.load();
     redraw.request(); // the panel follows the state
 }
@@ -26,7 +30,14 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
         fpgamap::image::ImageState::Mismatch => false,
         fpgamap::image::ImageState::Missing => true,
     };
-    Some(ui::fpga_image::ImageNote { missing, ready: image.ready, id: image.id, map_rev: image.map_rev, expect: fpgamap::image::EXPECTED, kind: image.kind })
+    Some(ui::fpga_image::ImageNote {
+        missing,
+        ready: image.ready,
+        id: image.id,
+        map_rev: image.map_rev,
+        expect: fpgamap::image::EXPECTED,
+        kind: image.kind,
+    })
 }
 
 /// The panel `screen::with_screen` draws over the scope page (the About page beats the image panel), as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
@@ -61,13 +72,27 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn lock_poll(
-    hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, power: &mut PowerState, pending: &mut Pending, ms: u32,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    files: &mut FileState,
+    power: &mut PowerState,
+    pending: &mut Pending,
+    ms: u32,
 ) {
     ui.lock_polled_ms = ms;
     let lost = ui.image.is_match() && read_lock_lost(&mut hw.fpga);
     let may_reload = lost
         && !power.slot_a_window.incomplete()
-        && !matches!(scan_gate_now(ScanEntry::Reload, &acq.app.acq_setup(), acq.acquire.engine.record(), &mut hw.fpga), ScanGate::Refuse(_));
+        && !matches!(
+            scan_gate_now(
+                ScanEntry::Reload,
+                &acq.app.acq_setup(),
+                acq.acquire.engine.record(),
+                &mut hw.fpga
+            ),
+            ScanGate::Refuse(_)
+        );
     match ui.lock_watch.step(lost, may_reload) {
         LockAction::Nothing => {}
         LockAction::Reload => {
@@ -93,7 +118,11 @@ pub(crate) fn image_features(acq: &mut crate::pass::state::AcqState) {
 /// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04, build 0x06).
 // Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-pub(crate) fn about_open(fpga: &mut impl fpgamap::Bus, about: &mut About, redraw: &mut ui::sweep::Redraw) {
+pub(crate) fn about_open(
+    fpga: &mut impl fpgamap::Bus,
+    about: &mut About,
+    redraw: &mut ui::sweep::Redraw,
+) {
     *about = About { open: true, image: fpgamap::image::Loaded::read(fpga) };
     redraw.request();
 }

@@ -64,7 +64,13 @@ impl Rec<'_> {
     /// A first-mismatch field (x, y, got, expected): `1` + the four words, or five zeros.
     pub fn first4(&mut self, f: Option<(u16, u16, u16, u16)>) {
         let (x, y, got, exp) = f.unwrap_or((0, 0, 0, 0));
-        self.ws(&[u32::from(f.is_some()), u32::from(x), u32::from(y), u32::from(got), u32::from(exp)]);
+        self.ws(&[
+            u32::from(f.is_some()),
+            u32::from(x),
+            u32::from(y),
+            u32::from(got),
+            u32::from(exp),
+        ]);
     }
     /// A string token (no spaces): ` ` + `s`.
     #[inline(never)]
@@ -112,9 +118,19 @@ mod tests {
 
     #[test]
     fn word_tokens() {
-        assert_eq!(text(words("T", &[0, 1, 0xabc, 0x7fff_ffff, 0x8000_0000, u32::MAX, (-5i32) as u32])),
-                   "%T 0 1 abc 7fffffff -80000000 -1 -5\r\n");
-        assert_eq!(text(rec("N", |r| { r.text("a b"); r.tok("x"); r.text(""); r.w(2) })), "%N 3 a b x 0  2\r\n");
+        assert_eq!(
+            text(words("T", &[0, 1, 0xabc, 0x7fff_ffff, 0x8000_0000, u32::MAX, (-5i32) as u32])),
+            "%T 0 1 abc 7fffffff -80000000 -1 -5\r\n"
+        );
+        assert_eq!(
+            text(rec("N", |r| {
+                r.text("a b");
+                r.tok("x");
+                r.text("");
+                r.w(2)
+            })),
+            "%N 3 a b x 0  2\r\n"
+        );
         assert_eq!(text(rec("C", |r| r.text("a\r\nb\t\x7f"))), "%C 6 a??b??\r\n");
         assert_eq!(text(words("E", &[])), "%E\r\n");
     }

@@ -9,7 +9,7 @@ use usb_device::{Result, UsbDirection, UsbError};
 use crate::registers::*;
 use core::sync::atomic::Ordering::Relaxed;
 
-use crate::{Hardware, Peripheral, EVENT_RESET, EVENT_SUSPEND, EVENT_WAKEUP, PACKET_RAM_SIZE};
+use crate::{EVENT_RESET, EVENT_SUSPEND, EVENT_WAKEUP, Hardware, PACKET_RAM_SIZE, Peripheral};
 
 /// One packet buffer in packet RAM (USB-local byte address, size in bytes).
 #[derive(Clone, Copy)]
@@ -121,8 +121,14 @@ impl<H: Hardware> UsbBus<H> {
         let Some(ep_type) = ep.ep_type else { return };
         // CTR flags written 0 (cleared), toggle fields 0 (unchanged), EP_KIND 0
         self.write_epr(index, type_bits(ep_type) | index as u16);
-        self.set_status_rx(index, if ep.out_buffer.is_some() { EndpointStatus::Valid } else { EndpointStatus::Disabled });
-        self.set_status_tx(index, if ep.in_buffer.is_some() { EndpointStatus::Nak } else { EndpointStatus::Disabled });
+        self.set_status_rx(
+            index,
+            if ep.out_buffer.is_some() { EndpointStatus::Valid } else { EndpointStatus::Disabled },
+        );
+        self.set_status_tx(
+            index,
+            if ep.in_buffer.is_some() { EndpointStatus::Nak } else { EndpointStatus::Disabled },
+        );
     }
 }
 
@@ -154,7 +160,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                     return Ok(EndpointAddress::from_parts(index, ep_dir));
                 }
                 UsbDirection::In if self.endpoints[index].in_buffer.is_none() => {
-                    let buffer = self.allocate_buffer((usize::from(max_packet_size) + 1) & !0x01)?;
+                    let buffer =
+                        self.allocate_buffer((usize::from(max_packet_size) + 1) & !0x01)?;
                     self.endpoints[index].in_buffer = Some(buffer);
                     self.hw().write_packet_ram(descriptor_address_tx(index), buffer.address as u16);
                     self.hw().write_packet_ram(descriptor_count_tx(index), 0);
@@ -243,7 +250,9 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
 
     fn write(&self, ep_addr: EndpointAddress, buf: &[u8]) -> Result<usize> {
         let index = ep_addr.index();
-        let Some(buffer) = self.endpoints.get(index).and_then(|ep| ep.in_buffer).filter(|_| ep_addr.is_in()) else {
+        let Some(buffer) =
+            self.endpoints.get(index).and_then(|ep| ep.in_buffer).filter(|_| ep_addr.is_in())
+        else {
             return Err(UsbError::InvalidEndpoint);
         };
         critical_section::with(|_| {
@@ -251,7 +260,9 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                 return Err(UsbError::BufferOverflow);
             }
             match status_tx(self.epr(index)) {
-                EndpointStatus::Valid | EndpointStatus::Disabled => return Err(UsbError::WouldBlock),
+                EndpointStatus::Valid | EndpointStatus::Disabled => {
+                    return Err(UsbError::WouldBlock);
+                }
                 _ => {}
             }
             self.copy_to_packet_ram(buffer.address, buf);
@@ -263,7 +274,9 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
 
     fn read(&self, ep_addr: EndpointAddress, buf: &mut [u8]) -> Result<usize> {
         let index = ep_addr.index();
-        let Some(buffer) = self.endpoints.get(index).and_then(|ep| ep.out_buffer).filter(|_| ep_addr.is_out()) else {
+        let Some(buffer) =
+            self.endpoints.get(index).and_then(|ep| ep.out_buffer).filter(|_| ep_addr.is_out())
+        else {
             return Err(UsbError::InvalidEndpoint);
         };
         let latches = &self.peripheral.latches;
@@ -280,7 +293,9 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                 return Ok(0);
             }
             // length first: on overflow nothing is consumed (latch kept, endpoint not re-armed)
-            let count = usize::from(self.hw().read_packet_ram(descriptor_count_rx(index)) & COUNT_RX_RECEIVED);
+            let count = usize::from(
+                self.hw().read_packet_ram(descriptor_count_rx(index)) & COUNT_RX_RECEIVED,
+            );
             if count > buf.len() {
                 return Err(UsbError::BufferOverflow);
             }
@@ -332,7 +347,10 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
     fn resume(&self) {
         critical_section::with(|_| {
             let hw = self.hw();
-            hw.write_register(CONTROL, hw.read_register(CONTROL) & !(CONTROL_FORCE_SUSPEND | CONTROL_LOW_POWER));
+            hw.write_register(
+                CONTROL,
+                hw.read_register(CONTROL) & !(CONTROL_FORCE_SUSPEND | CONTROL_LOW_POWER),
+            );
         });
     }
 }

@@ -140,13 +140,29 @@ pub struct ColumnPos {
 impl<'a> ColumnSpans<'a> {
     /// `out` is cleared to EMPTY; columns x0 ..= x1 (x1 < SPAN_COLS); `npts` = window points (win_len);
     /// `miss` = leading points not written yet (roll), 0 otherwise.
-    pub fn new(out: &'a mut [Span; SPAN_COLS], y: ChanY, style: Style, x0: u16, x1: u16, npts: u32, miss: u32) -> Self {
+    pub fn new(
+        out: &'a mut [Span; SPAN_COLS],
+        y: ChanY,
+        style: Style,
+        x0: u16,
+        x1: u16,
+        npts: u32,
+        miss: u32,
+    ) -> Self {
         out.fill(EMPTY);
         Self::kept(out, y, style, x0, x1, npts, miss)
     }
 
     /// `new` with `out` kept as it is: the window's later part (`at` the `pos` of its earlier part).
-    pub fn kept(out: &'a mut [Span; SPAN_COLS], y: ChanY, style: Style, x0: u16, x1: u16, npts: u32, miss: u32) -> Self {
+    pub fn kept(
+        out: &'a mut [Span; SPAN_COLS],
+        y: ChanY,
+        style: Style,
+        x0: u16,
+        x1: u16,
+        npts: u32,
+        miss: u32,
+    ) -> Self {
         let x1 = (x1 as usize).min(SPAN_COLS - 1);
         let x0 = (x0 as usize).min(x1);
         ColumnSpans {
@@ -184,7 +200,12 @@ impl<'a> ColumnSpans<'a> {
 
     /// The position after the points pushed so far (a window of <= u16::MAX points).
     pub fn pos(&self) -> ColumnPos {
-        debug_assert!(self.npts <= u16::MAX as u32 && self.pend.is_none_or(|(c, _)| c + 1 == self.col), "{} {:?}", self.npts, self.pend);
+        debug_assert!(
+            self.npts <= u16::MAX as u32 && self.pend.is_none_or(|(c, _)| c + 1 == self.col),
+            "{} {:?}",
+            self.npts,
+            self.pend
+        );
         ColumnPos {
             acc: self.acc as u16,
             n: self.n as u16,
@@ -200,7 +221,8 @@ impl<'a> ColumnSpans<'a> {
     /// Continues at `pos` (`pos` of the same window's earlier part; after `kept` + `tail` with its arguments).
     pub fn at(mut self, pos: ColumnPos) -> Self {
         (self.acc, self.n, self.col) = (pos.acc as u32, pos.n as u32, pos.col as usize);
-        (self.top, self.bottom, self.y_prev, self.open) = (pos.top, pos.bottom, pos.y_prev, pos.open);
+        (self.top, self.bottom, self.y_prev, self.open) =
+            (pos.top, pos.bottom, pos.y_prev, pos.open);
         self.pend = pos.pend.map(|s| (self.col.wrapping_sub(1), s));
         self
     }
@@ -301,7 +323,14 @@ mod tests {
     }
 
     /// Independent reference: column of point n by the closed form, then the style rule as set algebra.
-    fn reference(c: &[i8], y: ChanY, style: Style, x0: usize, x1: usize, miss: usize) -> [Span; SPAN_COLS] {
+    fn reference(
+        c: &[i8],
+        y: ChanY,
+        style: Style,
+        x0: usize,
+        x1: usize,
+        miss: usize,
+    ) -> [Span; SPAN_COLS] {
         let (npts, ncol) = (c.len(), x1 - x0 + 1);
         let col_of = |n: usize| if npts >= ncol { n * ncol / npts } else { n };
         let ys: Vec<i32> = c.iter().map(|&v| y.y(v) as i32).collect();
@@ -332,7 +361,10 @@ mod tests {
     #[test]
     fn y_mapping_clamps_and_scales() {
         let one = ChanY::default();
-        assert_eq!((one.y(0), one.y(99), one.y(100), one.y(-100), one.y(-101)), (0, 99, 99, -100, -100));
+        assert_eq!(
+            (one.y(0), one.y(99), one.y(100), one.y(-100), one.y(-101)),
+            (0, 99, 99, -100, -100)
+        );
         let half = ChanY { off: 4, scale: 0x200, pos: -10 };
         // (-7 + 4) * 512 >> 10 = -1.5 -> -2 (arithmetic shift floors), + pos
         assert_eq!((half.y(-7), half.y(10), half.y(127), half.y(-128)), (-12, -3, 55, -72));
@@ -344,10 +376,22 @@ mod tests {
     fn spans_match_reference_all_styles() {
         let y = ChanY { off: -3, scale: 0x300, pos: 5 };
         // npts >= ncol (PASS / ZIP, columns of several points) and npts < ncol (INTERP-like, one point per column)
-        for &(npts, x0, x1) in &[(600, 0, 299), (300, 0, 299), (1000, 10, 109), (301, 0, 299), (450, 5, 299), (100, 0, 299), (7, 3, 9)] {
+        for &(npts, x0, x1) in &[
+            (600, 0, 299),
+            (300, 0, 299),
+            (1000, 10, 109),
+            (301, 0, 299),
+            (450, 5, 299),
+            (100, 0, 299),
+            (7, 3, 9),
+        ] {
             let c = codes(npts, npts as u32 + x0 as u32);
             for &st in &STYLES {
-                assert_eq!(run(&c, y, st, x0, x1, 0), reference(&c, y, st, x0 as usize, x1 as usize, 0), "{npts} {x0} {x1} {st:?}");
+                assert_eq!(
+                    run(&c, y, st, x0, x1, 0),
+                    reference(&c, y, st, x0 as usize, x1 as usize, 0),
+                    "{npts} {x0} {x1} {st:?}"
+                );
             }
         }
     }
@@ -359,7 +403,11 @@ mod tests {
             let c = codes(npts, miss);
             for &st in &STYLES {
                 let got = run(&c, y, st, 0, 299, miss);
-                assert_eq!(got, reference(&c, y, st, 0, 299, miss as usize), "{npts} miss {miss} {st:?}");
+                assert_eq!(
+                    got,
+                    reference(&c, y, st, 0, 299, miss as usize),
+                    "{npts} miss {miss} {st:?}"
+                );
             }
         }
     }
@@ -402,6 +450,9 @@ mod tests {
     fn style_table() {
         assert_eq!(Style::of(true, Mode::Zip(8)), Style::Zip);
         assert_eq!(Style::of(false, Mode::Zip(8)), Style::Zip);
-        assert_eq!((Style::of(true, Mode::Pass), Style::of(false, Mode::Interp(4))), (Style::Vectors, Style::Join));
+        assert_eq!(
+            (Style::of(true, Mode::Pass), Style::of(false, Mode::Interp(4))),
+            (Style::Vectors, Style::Join)
+        );
     }
 }

@@ -44,9 +44,30 @@ pub struct LoopStatus<'a> {
 pub fn loop_status(v: &LoopStatus) -> Action {
     rec("LOOP", |r| {
         r.tok(v.last_push_error);
-        r.ws(&[u32::from(v.p99_us.is_some()), v.count, v.p99_us.unwrap_or(0), v.max_us, v.exempt, v.exempt_max_us, v.stack_free,
-               v.stack_total, v.sweep_us, v.sweep_passes, v.sweep_bands, v.sweep_max_band_us, v.push_errors, v.sh_max_us,
-               u32::from(v.sh_max_tag), v.max_pass_sh_us, v.ep0_zlp, v.ep0_setup, v.ep0_out, v.over5ms, v.ev.0, v.ev.1]);
+        r.ws(&[
+            u32::from(v.p99_us.is_some()),
+            v.count,
+            v.p99_us.unwrap_or(0),
+            v.max_us,
+            v.exempt,
+            v.exempt_max_us,
+            v.stack_free,
+            v.stack_total,
+            v.sweep_us,
+            v.sweep_passes,
+            v.sweep_bands,
+            v.sweep_max_band_us,
+            v.push_errors,
+            v.sh_max_us,
+            u32::from(v.sh_max_tag),
+            v.max_pass_sh_us,
+            v.ep0_zlp,
+            v.ep0_setup,
+            v.ep0_out,
+            v.over5ms,
+            v.ev.0,
+            v.ev.1,
+        ]);
         r.ws(&v.ev_by);
     })
 }
@@ -71,7 +92,19 @@ pub fn events_rec(n: u32) -> Action {
 /// `%READY <first us lo> <hi> <n> <max> <rewin us lo> <hi> <n> <max>` (raw record; host text
 /// `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>`): per take kind (first, re-window) = (summed us, waits, max us).
 pub fn ready(first: (u64, u32, u32), rewin: (u64, u32, u32)) -> Action {
-    words("READY", &[first.0 as u32, (first.0 >> 32) as u32, first.1, first.2, rewin.0 as u32, (rewin.0 >> 32) as u32, rewin.1, rewin.2])
+    words(
+        "READY",
+        &[
+            first.0 as u32,
+            (first.0 >> 32) as u32,
+            first.1,
+            first.2,
+            rewin.0 as u32,
+            (rewin.0 >> 32) as u32,
+            rewin.1,
+            rewin.2,
+        ],
+    )
 }
 
 /// `%SUMS <rd lo> <hi> <cons lo> <hi> <ms per step tag> ...` (raw record; host text `SUMS <ms per step tag> | rd <ms> cons <ms>`):
@@ -103,9 +136,29 @@ pub fn stages(us_n: &[(u32, u32)]) -> Action {
 /// of 8 passes in a row is per band, so a 30-band sweep adds up to 240), full = sweeps completed with all 30 bands, wall =
 /// first pending pass to the end of the last such sweep, all since LOOP CLEAR: the passes' sweep time cannot show a band
 /// that waited). `deferred_full_wall` = (deferred, full, wall us).
-pub fn sweep(maxsw_us: u32, slowest_us: u32, band: u8, band_us: u32, text: (u32, u32, u32), deferred_full_wall: (u32, u32, u32)) -> Action {
-    words("SWEEP", &[maxsw_us, slowest_us, u32::from(band), band_us, text.0, text.1, text.2,
-                     deferred_full_wall.0, deferred_full_wall.1, deferred_full_wall.2])
+pub fn sweep(
+    maxsw_us: u32,
+    slowest_us: u32,
+    band: u8,
+    band_us: u32,
+    text: (u32, u32, u32),
+    deferred_full_wall: (u32, u32, u32),
+) -> Action {
+    words(
+        "SWEEP",
+        &[
+            maxsw_us,
+            slowest_us,
+            u32::from(band),
+            band_us,
+            text.0,
+            text.1,
+            text.2,
+            deferred_full_wall.0,
+            deferred_full_wall.1,
+            deferred_full_wall.2,
+        ],
+    )
 }
 
 #[cfg(test)]
@@ -114,11 +167,30 @@ mod tests {
     use crate::reply::text;
 
     fn status(m: u32) -> LoopStatus<'static> {
-        LoopStatus { count: m, p99_us: Some(100_000), over5ms: m, max_us: m, exempt: m, exempt_max_us: m, stack_free: 65_280, stack_total: 65_280,
-                     sweep_us: m, sweep_passes: m, sweep_bands: m, sweep_max_band_us: m, push_errors: m, last_push_error: "timeout",
-                     sh_max_us: m, sh_max_tag: 255, max_pass_sh_us: m, ep0_zlp: m, ep0_setup: m, ep0_out: m,
-                     ev: (fpgamap::events::SHOWN_MAX, fpgamap::events::SHOWN_MAX),
-                     ev_by: [fpgamap::events::BY_SHOWN_MAX; fpgamap::events::BY_SLOTS] }
+        LoopStatus {
+            count: m,
+            p99_us: Some(100_000),
+            over5ms: m,
+            max_us: m,
+            exempt: m,
+            exempt_max_us: m,
+            stack_free: 65_280,
+            stack_total: 65_280,
+            sweep_us: m,
+            sweep_passes: m,
+            sweep_bands: m,
+            sweep_max_band_us: m,
+            push_errors: m,
+            last_push_error: "timeout",
+            sh_max_us: m,
+            sh_max_tag: 255,
+            max_pass_sh_us: m,
+            ep0_zlp: m,
+            ep0_setup: m,
+            ep0_out: m,
+            ev: (fpgamap::events::SHOWN_MAX, fpgamap::events::SHOWN_MAX),
+            ev_by: [fpgamap::events::BY_SHOWN_MAX; fpgamap::events::BY_SLOTS],
+        }
     }
 
     // The host text of each record below: the host decoder's selftest (same raw literals).
@@ -129,11 +201,17 @@ mod tests {
         v.last_push_error = "none";
         v.ev = (0, 1);
         v.ev_by = [0; fpgamap::events::BY_SLOTS];
-        assert_eq!(text(loop_status(&v)), "%LOOP none 0 7 0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 0 0 0 0 0 0 0\r\n");
+        assert_eq!(
+            text(loop_status(&v)),
+            "%LOOP none 0 7 0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 0 0 0 0 0 0 0\r\n"
+        );
         v.ev_by[2] = 2;
         v.ev_by[fpgamap::events::BY_NONE] = 1;
         v.p99_us = Some(100_000);
-        assert_eq!(text(loop_status(&v)), "%LOOP none 1 7 186a0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 2 0 0 0 0 0 1\r\n");
+        assert_eq!(
+            text(loop_status(&v)),
+            "%LOOP none 1 7 186a0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 2 0 0 0 0 0 1\r\n"
+        );
         // every field at its widest fits LINE_CAP (the `ev` tail is not cut)
         text(loop_status(&status(0x7fff_ffff)));
     }
@@ -157,14 +235,30 @@ mod tests {
 
     #[test]
     fn sweep_record() {
-        assert_eq!(text(sweep(4512, 6001, 7, 3900, (1200, 14, 96), (2, 5, 61_500))), "%SWEEP 11a0 1771 7 f3c 4b0 e 60 2 5 f03c\r\n");
-        text(sweep(0x7fff_ffff, 0x7fff_ffff, u8::MAX, 0x7fff_ffff, (0x7fff_ffff, 0x7fff_ffff, 0x7fff_ffff), (0x7fff_ffff, 0x7fff_ffff, 0x7fff_ffff)));
+        assert_eq!(
+            text(sweep(4512, 6001, 7, 3900, (1200, 14, 96), (2, 5, 61_500))),
+            "%SWEEP 11a0 1771 7 f3c 4b0 e 60 2 5 f03c\r\n"
+        );
+        text(sweep(
+            0x7fff_ffff,
+            0x7fff_ffff,
+            u8::MAX,
+            0x7fff_ffff,
+            (0x7fff_ffff, 0x7fff_ffff, 0x7fff_ffff),
+            (0x7fff_ffff, 0x7fff_ffff, 0x7fff_ffff),
+        ));
     }
 
     #[test]
     fn ready_record() {
-        assert_eq!(text(ready((1_200_000, 300, 7900), (0, 0, 0))), "%READY 124f80 0 12c 1edc 0 0 0 0\r\n");
-        assert_eq!(text(ready((u64::MAX, u32::MAX, u32::MAX), (1 << 32, 1, 2))), "%READY -1 -1 -1 -1 0 1 1 2\r\n");
+        assert_eq!(
+            text(ready((1_200_000, 300, 7900), (0, 0, 0))),
+            "%READY 124f80 0 12c 1edc 0 0 0 0\r\n"
+        );
+        assert_eq!(
+            text(ready((u64::MAX, u32::MAX, u32::MAX), (1 << 32, 1, 2))),
+            "%READY -1 -1 -1 -1 0 1 1 2\r\n"
+        );
     }
 
     #[test]
@@ -175,7 +269,10 @@ mod tests {
 
     #[test]
     fn stages_record() {
-        assert_eq!(text(stages(&[(12, 3), (0, 0), (4096, u32::MAX)])), "%STAGES c 3 0 0 1000 -1\r\n");
+        assert_eq!(
+            text(stages(&[(12, 3), (0, 0), (4096, u32::MAX)])),
+            "%STAGES c 3 0 0 1000 -1\r\n"
+        );
         // worst case: 14 stages x 2 words of 9 chars (-80000000) = 289 B, inside the 320-byte line
         let t = text(stages(&[(0x8000_0000, 0x8000_0000); 14]));
         assert_eq!(t.len(), 7 + 14 * 2 * 10 + 2);

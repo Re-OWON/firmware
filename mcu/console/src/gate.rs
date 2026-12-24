@@ -36,7 +36,11 @@ impl ScreenCmd {
 /// image (`reply::screen::wrong_image`); None = the command runs (it is no such read-back, or the image matches).
 pub fn image_refusal(cmd: &ScreenCmd, image: &fpgamap::image::Loaded) -> Option<Action> {
     let word = cmd.image_word().filter(|_| !image.is_match())?;
-    Some(crate::reply::screen::wrong_image(word, fpgamap::image::EXPECTED, (image.id, image.map_rev)))
+    Some(crate::reply::screen::wrong_image(
+        word,
+        fpgamap::image::EXPECTED,
+        (image.id, image.map_rev),
+    ))
 }
 
 /// The one busy gate: the busy reply of a read-back command when `busy`, else None (run the command). A flash screenshot
@@ -55,7 +59,10 @@ fn busy_reply(action: &Action, busy: bool) -> Option<Action> {
 /// the same claim, with the `ScreenCmd::busy_line` reply. Ok(Some(claim)) = the command
 /// runs and holds the claim for its handler (dropped on return), Ok(None) = not a 0x60-0x65 compare / dump command (no
 /// claim), Err(the busy reply) = refused. SCREENSHOT [USB|FLASH] has its own gate (`screenshot_busy`).
-pub fn readback_claim<'a>(cmd: &ScreenCmd, readout: &'a fpgamap::readout::ReadOut) -> Result<Option<fpgamap::readout::Claim<'a>>, Action> {
+pub fn readback_claim<'a>(
+    cmd: &ScreenCmd,
+    readout: &'a fpgamap::readout::ReadOut,
+) -> Result<Option<fpgamap::readout::Claim<'a>>, Action> {
     let Some(busy) = cmd.busy_line().filter(|_| !matches!(cmd, ScreenCmd::Screenshot(_))) else {
         return Ok(None);
     };
@@ -68,9 +75,16 @@ pub fn readback_claim<'a>(cmd: &ScreenCmd, readout: &'a fpgamap::readout::ReadOu
 /// `SHADOW?` after finished spans compares the composite read-back of the glass (rows 0x60-0x65) with the shadow's own
 /// spans: the same image check and `Shot` claim as SHOT?. Ok(claim) = it runs and holds the claim until it returns,
 /// Err(the reply) = the wrong-image refusal or the busy reply.
-pub fn shadow_readback_claim<'a>(readout: &'a fpgamap::readout::ReadOut, image: &fpgamap::image::Loaded) -> Result<fpgamap::readout::Claim<'a>, Action> {
+pub fn shadow_readback_claim<'a>(
+    readout: &'a fpgamap::readout::ReadOut,
+    image: &fpgamap::image::Loaded,
+) -> Result<fpgamap::readout::Claim<'a>, Action> {
     if !image.is_match() {
-        return Err(crate::reply::screen::wrong_image("SHADOW?", fpgamap::image::EXPECTED, (image.id, image.map_rev)));
+        return Err(crate::reply::screen::wrong_image(
+            "SHADOW?",
+            fpgamap::image::EXPECTED,
+            (image.id, image.map_rev),
+        ));
     }
     readout.claim(fpgamap::readout::Holder::Shot).ok_or_else(|| reply("ERR SHADOW? busy"))
 }
@@ -81,7 +95,9 @@ pub fn shadow_readback_claim<'a>(readout: &'a fpgamap::readout::ReadOut, image: 
 /// some: a Shot or Csv holder). Other actions: `shot_held`.
 pub fn screenshot_busy(action: &Action, shot_held: bool, shot_refused: bool) -> Option<Action> {
     match action {
-        Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash)) => busy_reply(action, shot_refused),
+        Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash)) => {
+            busy_reply(action, shot_refused)
+        }
         _ => busy_reply(action, shot_held),
     }
 }
@@ -97,5 +113,11 @@ pub fn screenshot_refused() -> Action {
 /// unit), FRAME?, SCREENSHOT [FLASH] (its request pass finishes a full sweep), XR (BusReadTest). A refused one (busy) is a short
 /// pass marked too: harmless. PIX? (16 words) stays counted.
 pub fn holds_pass(action: &Action) -> bool {
-    matches!(action, Action::Screen(ScreenCmd::Shot(_)) | Action::Screen(ScreenCmd::Frame) | Action::Screen(ScreenCmd::Screenshot(_)) | Action::Probe(ProbeCmd::BusReadTest(_)))
+    matches!(
+        action,
+        Action::Screen(ScreenCmd::Shot(_))
+            | Action::Screen(ScreenCmd::Frame)
+            | Action::Screen(ScreenCmd::Screenshot(_))
+            | Action::Probe(ProbeCmd::BusReadTest(_))
+    )
 }

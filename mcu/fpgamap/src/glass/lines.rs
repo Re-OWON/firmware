@@ -79,7 +79,12 @@ impl<'a> Out<'a> {
 }
 
 /// `<head> abort <row>` + ` <why>` (when given) + CR LF into `out`; returns its length.
-pub(crate) fn abort_line(head: &[u8], row: usize, why: Option<&[u8]>, out: &mut [u8; END_MAX]) -> usize {
+pub(crate) fn abort_line(
+    head: &[u8],
+    row: usize,
+    why: Option<&[u8]>,
+    out: &mut [u8; END_MAX],
+) -> usize {
     let mut o = Out::new(out);
     o.bytes(head);
     o.bytes(b" abort ");
@@ -112,7 +117,10 @@ mod collect {
     }
 
     /// An end line `<head> end rows <rows> sum <sum hex> ...`: (the words after the sum, rows, sum); None = not that line.
-    pub(crate) fn end_words<'a>(line: &'a [u8], head: &[u8]) -> Option<(impl Iterator<Item = &'a [u8]>, u32, u32)> {
+    pub(crate) fn end_words<'a>(
+        line: &'a [u8],
+        head: &[u8],
+    ) -> Option<(impl Iterator<Item = &'a [u8]>, u32, u32)> {
         let mut w = trim_end(line).split(|&b| b == b' ');
         for want in [head, b"end", b"rows"] {
             (w.next()? == want).then_some(())?;
@@ -124,8 +132,12 @@ mod collect {
     }
 
     /// An abort line `<head> abort <row> ...`: (the words after the row, row); None = not that line.
-    pub(crate) fn abort_words<'a>(line: &'a [u8], head: &[u8]) -> Option<(impl Iterator<Item = &'a [u8]>, u32)> {
-        let mut w = trim_end(line).strip_prefix(head)?.strip_prefix(b" abort ")?.split(|&b| b == b' ');
+    pub(crate) fn abort_words<'a>(
+        line: &'a [u8],
+        head: &[u8],
+    ) -> Option<(impl Iterator<Item = &'a [u8]>, u32)> {
+        let mut w =
+            trim_end(line).strip_prefix(head)?.strip_prefix(b" abort ")?.split(|&b| b == b' ');
         let row = parse_num(w.next()?, 10)?;
         Some((w, row))
     }

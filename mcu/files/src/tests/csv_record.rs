@@ -27,13 +27,32 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
 
 /// The held record of `depth` at timebase `tb` with the channels `on`, read from channel `ch`; `code` = its samples;
 /// `cut` = the record elements that a stop left written (None: all).
-fn held(what: &'static str, depth: Depth, tb: u8, on: [bool; 2], mode: AcqMode, ch: usize, code: impl Fn(usize) -> i8, cut: Option<(usize, usize)>) -> Held {
+fn held(
+    what: &'static str,
+    depth: Depth,
+    tb: u8,
+    on: [bool; 2],
+    mode: AcqMode,
+    ch: usize,
+    code: impl Fn(usize) -> i8,
+    cut: Option<(usize, usize)>,
+) -> Held {
     let mut setup = Setup { depth, tb: tb.into(), mode, ..Setup::default() };
     (setup.ch[0].on, setup.ch[1].on) = (on[0], on[1]);
     let acq = setup.acq();
     let regs = acq.regs();
-    assert_eq!((acq.depth, acq.peak_active(), regs.single()), (depth, mode == AcqMode::Peak, what.ends_with("SINGLE")), "{what}");
-    let fmt = if acq.peak_active() { fpga_model::Fmt::Peak } else if regs.single() { fpga_model::Fmt::Single } else { fpga_model::Fmt::Dual };
+    assert_eq!(
+        (acq.depth, acq.peak_active(), regs.single()),
+        (depth, mode == AcqMode::Peak, what.ends_with("SINGLE")),
+        "{what}"
+    );
+    let fmt = if acq.peak_active() {
+        fpga_model::Fmt::Peak
+    } else if regs.single() {
+        fpga_model::Fmt::Single
+    } else {
+        fpga_model::Fmt::Dual
+    };
     let per_elem = fmt.per_elem();
     let n = depth.samples() as usize;
     let (lo, hi) = cut.unwrap_or((0, n / per_elem));
@@ -45,13 +64,21 @@ fn held(what: &'static str, depth: Depth, tb: u8, on: [bool; 2], mode: AcqMode, 
     let lanes = if single { [part(ch), &[][..]] } else { [part(0), part(1)] };
     let ring = regs.ring_log2();
     let start = fpga_model::Record::capacity(fmt, ring) - 1000; // the record runs over the end of its ring
-    let record = fpga_model::Record::new(fmt, ring, start, lanes, Some((regs.pre as usize - lo, 0)));
+    let record =
+        fpga_model::Record::new(fmt, ring, start, lanes, Some((regs.pre as usize - lo, 0)));
     let mut rows = part(ch).to_vec();
     if single && n / per_elem == fpga_model::Record::capacity(fmt, ring) {
         rows.pop(); // a SINGLE window over the whole ring: its last sample would be the oldest one again
     }
     let words = if single { rows.len().div_ceil(2) } else { rows.len() } as u32;
-    Held { what, setup, bus: fpga_model::RegFile::with(fpga_model::Take::held(vec![record], STOPPED | DONE_ANY)), ch, rows, words }
+    Held {
+        what,
+        setup,
+        bus: fpga_model::RegFile::with(fpga_model::Take::held(vec![record], STOPPED | DONE_ANY)),
+        ch,
+        rows,
+        words,
+    }
 }
 
 /// The number of records `record` makes.
@@ -66,7 +93,16 @@ fn record(i: usize) -> Held {
         2 => held("32K SINGLE", Depth::K32, 6, [true, false], AcqMode::Sample, 0, ramp, None),
         3 => held("64K SINGLE", Depth::K64, 12, [false, true], AcqMode::Sample, 1, ramp, None),
         4 => held("32K PEAK", Depth::K32, 16, [true, true], AcqMode::Peak, 0, ramp, None),
-        _ => held("32K dual, cut", Depth::K32, 10, [true, true], AcqMode::Sample, 0, ramp, Some((9_001, 30_000))),
+        _ => held(
+            "32K dual, cut",
+            Depth::K32,
+            10,
+            [true, true],
+            AcqMode::Sample,
+            0,
+            ramp,
+            Some((9_001, 30_000)),
+        ),
     }
 }
 
@@ -77,7 +113,12 @@ fn records() -> Vec<Held> {
 impl Held {
     /// The save requested as WAVE1.CSV; returns the header the file gets.
     fn request(&mut self, io: &mut CsvIo) -> Csv<'static> {
-        assert!(io.request(&mut self.bus, readout(), 0, self.ch, 10, Some(&self.setup), None, 0, HELD).is_none(), "{}", self.what);
+        assert!(
+            io.request(&mut self.bus, readout(), 0, self.ch, 10, Some(&self.setup), None, 0, HELD)
+                .is_none(),
+            "{}",
+            self.what
+        );
         io.text()
     }
 
@@ -159,7 +200,13 @@ fn a_peak_window_save_holds_min_and_max_of_every_pair() {
     assert!(want.contains(",40.00\r\n"), "the glitch is in the window");
     let got = saved(&mut r);
     let at = got.bytes().zip(want.bytes()).position(|(a, b)| a != b);
-    assert!(got == want, "{} bytes, want {}, first difference at {at:?}: {:?}", got.len(), want.len(), &got[at.unwrap_or(0)..][..40]);
+    assert!(
+        got == want,
+        "{} bytes, want {}, first difference at {at:?}: {:?}",
+        got.len(),
+        want.len(),
+        &got[at.unwrap_or(0)..][..40]
+    );
 }
 
 /// Peak detect, whole record: every sample of the record is a row (minimum first, as the record holds them) at the
@@ -170,7 +217,13 @@ fn a_peak_whole_record_save_holds_min_and_max_of_every_pair() {
     let want = peak_text("400.00nS", (0..16_384).map(|k| (peak_code(2 * k), peak_code(2 * k + 1))));
     let got = saved(&mut r);
     let at = got.bytes().zip(want.bytes()).position(|(a, b)| a != b);
-    assert!(got == want, "{} bytes, want {}, first difference at {at:?}: {:?}", got.len(), want.len(), &got[at.unwrap_or(0)..][..40]);
+    assert!(
+        got == want,
+        "{} bytes, want {}, first difference at {at:?}: {:?}",
+        got.len(),
+        want.len(),
+        &got[at.unwrap_or(0)..][..40]
+    );
 }
 
 const NAME: &str = "WAVE1.CSV";
@@ -320,7 +373,12 @@ fn course(i: usize, older: Older) -> Course {
         bound,
     };
     let (file, close) = (course.want.len().div_ceil(SECTOR as usize) as u32, 1);
-    assert_eq!(course.lends, 1 + older.is_freed() as u32 + file + close, "{} {older:?}: lends", r.what);
+    assert_eq!(
+        course.lends,
+        1 + older.is_freed() as u32 + file + close,
+        "{} {older:?}: lends",
+        r.what
+    );
     course
 }
 
@@ -336,22 +394,43 @@ fn grid(c: &Course) -> Vec<usize> {
 }
 
 /// The file `r` saved: its size, its chain, its text and the drive around it.
-fn assert_saved(r: &Held, d: &mut Ram, o: &Outcome, want: &[u8], free_before: u32, older_clusters: u32) {
+fn assert_saved(
+    r: &Held,
+    d: &mut Ram,
+    o: &Outcome,
+    want: &[u8],
+    free_before: u32,
+    older_clusters: u32,
+) {
     let what = std::format!("{}: {o:?}", r.what);
     assert_eq!(o.note, FileResult::Saved, "{what}");
-    assert!(matches!(o.tail, crate::SaveTail::Bytes(n) if n as usize == want.len()), "{what}: tail");
+    assert!(
+        matches!(o.tail, crate::SaveTail::Bytes(n) if n as usize == want.len()),
+        "{what}: tail"
+    );
     let v = Volume::mount(d).unwrap();
     let e = v.lookup(d, NAME).unwrap().expect("the file");
     assert_eq!(e.size as usize, want.len(), "{what}: entry size = text length");
     let clusters = want.len().div_ceil(SECTOR as usize) as u32;
     assert_eq!(chain_len(d, e.cluster), clusters, "{what}: chain = ceil(size / 4096)");
-    assert_eq!(free_clusters(d) + clusters, free_before + older_clusters, "{what}: no lost cluster");
+    assert_eq!(
+        free_clusters(d) + clusters,
+        free_before + older_clusters,
+        "{what}: no lost cluster"
+    );
     assert!(file(d, NAME).unwrap() == want, "{what}: file text");
     fsck_clean(&what, d);
 }
 
 /// The save ended early: no WAVE1.CSV (the older one replaced is gone too), its clusters free, the take released once.
-fn assert_removed(r: &Held, d: &mut Ram, o: &Outcome, note: FileResult, free_before: u32, older_clusters: u32) {
+fn assert_removed(
+    r: &Held,
+    d: &mut Ram,
+    o: &Outcome,
+    note: FileResult,
+    free_before: u32,
+    older_clusters: u32,
+) {
     let what = std::format!("{}: {o:?}", r.what);
     assert_eq!(o.note, note, "{what}");
     assert!(file(d, NAME).is_none(), "{what}: no file");
@@ -401,7 +480,11 @@ fn early_end(late: impl Fn() -> RecordView, past: u32, note: FileResult) {
                     if pass >= m { (past + pass as u32 + 1, late()) } else { plain(pass) }
                 });
                 let what = std::format!("{} {older:?} from pass {m} of {}", r.what, c.passes);
-                assert_eq!(s.passes, if m == c.passes - 1 { c.passes } else { m + 1 }, "{what}: ends in that pass");
+                assert_eq!(
+                    s.passes,
+                    if m == c.passes - 1 { c.passes } else { m + 1 },
+                    "{what}: ends in that pass"
+                );
                 if m == c.passes - 1 {
                     assert_saved(&r, &mut d, &s.outcome, &c.want, free_before, old_clusters);
                     assert_eq!(r.bus.writes_to(CMD_RELEASE), 1, "{what}: one release");
@@ -434,8 +517,17 @@ fn a_run_press_in_close_leaves_the_finished_file() {
         old_file(&mut d, Older::Shorter, c.bound);
         let free_before = free_clusters(&mut d);
         let running = RecordView { stopped: false, gen: 1, ..HELD };
-        let s = run_save(&mut r, &mut d, |pass, _, _, _| (pass as u32 + 1, if pass + 1 == c.passes { running } else { HELD }));
-        assert_saved(&r, &mut d, &s.outcome, &c.want, free_before, Older::Shorter.clusters(c.bound));
+        let s = run_save(&mut r, &mut d, |pass, _, _, _| {
+            (pass as u32 + 1, if pass + 1 == c.passes { running } else { HELD })
+        });
+        assert_saved(
+            &r,
+            &mut d,
+            &s.outcome,
+            &c.want,
+            free_before,
+            Older::Shorter.clusters(c.bound),
+        );
         assert_eq!(r.bus.writes_to(CMD_RELEASE), 1, "{}", r.what);
     }
 }
@@ -460,11 +552,19 @@ fn a_lend_refused_for_its_deadline_ends_busy_with_no_file_in_every_step() {
                     }
                     (pass as u32 * 100 + 1, HELD)
                 });
-                let what = std::format!("{} {older:?} refused from lend {n} of {}", r.what, c.lends);
+                let what =
+                    std::format!("{} {older:?} refused from lend {n} of {}", r.what, c.lends);
                 if n == 0 {
                     assert_untouched(&r, &d, &s.outcome, FileResult::Busy, &before);
                 } else {
-                    assert_removed(&r, &mut d, &s.outcome, FileResult::Busy, free_before, older.clusters(c.bound));
+                    assert_removed(
+                        &r,
+                        &mut d,
+                        &s.outcome,
+                        FileResult::Busy,
+                        free_before,
+                        older.clusters(c.bound),
+                    );
                 }
                 assert!(file(&mut d, NAME).is_none() == (n != 0 || older == Older::None), "{what}");
             }
@@ -477,7 +577,11 @@ fn a_lend_refused_for_its_deadline_ends_busy_with_no_file_in_every_step() {
 fn a_write_error_in_the_cut_ends_the_save_with_no_file() {
     for i in 0..RECORDS {
         let c = course(i, Older::None);
-        assert!(c.last_pass_writes >= 2, "{}: the cut writes the directory and the FAT", record(i).what);
+        assert!(
+            c.last_pass_writes >= 2,
+            "{}: the cut writes the directory and the FAT",
+            record(i).what
+        );
         for k in 0..c.last_pass_writes {
             let (mut r, mut d) = (record(i), ram());
             let free_before = free_clusters(&mut d);
@@ -500,8 +604,13 @@ fn a_drive_too_full_for_the_bound_ends_full_with_the_image_unchanged() {
             let c = course(i, older);
             let (mut r, mut d) = (record(i), ram());
             old_file(&mut d, older, c.bound);
-            let (file_clusters, bound_clusters) = (c.want.len().div_ceil(SECTOR as usize) as u32, c.bound.div_ceil(SECTOR));
-            assert!(file_clusters < bound_clusters, "{}: the bound is more clusters than the file", r.what);
+            let (file_clusters, bound_clusters) =
+                (c.want.len().div_ceil(SECTOR as usize) as u32, c.bound.div_ceil(SECTOR));
+            assert!(
+                file_clusters < bound_clusters,
+                "{}: the bound is more clusters than the file",
+                r.what
+            );
             let left = bound_clusters - 1;
             let v = Volume::mount(&mut d).unwrap();
             let fill = (free_clusters(&mut d) - left) * SECTOR;
@@ -524,7 +633,8 @@ fn the_percent_of_a_whole_record_save_never_falls_and_ends_at_100() {
             shown.push(io.percent());
             plain(pass)
         });
-        let shown: Vec<u8> = shown.into_iter().map(|p| p.expect("a save in flight shows a percent")).collect();
+        let shown: Vec<u8> =
+            shown.into_iter().map(|p| p.expect("a save in flight shows a percent")).collect();
         assert_eq!(shown[0], 0, "{}", r.what);
         assert!(shown.windows(2).all(|w| w[0] <= w[1]), "{}: never falls", r.what);
         assert!(shown.iter().all(|&p| p <= 100), "{}: never passes 100", r.what);

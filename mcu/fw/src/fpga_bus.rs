@@ -33,7 +33,13 @@ pub struct FpgaBus {
 }
 
 impl FpgaBus {
-    pub fn new(exmc: pac::EXMC, rcu: &pac::RCU, gpiob: &PortB, gpiod: &PortD, gpioe: &PortE) -> Self {
+    pub fn new(
+        exmc: pac::EXMC,
+        rcu: &pac::RCU,
+        gpiob: &PortB,
+        gpiod: &PortD,
+        gpioe: &PortE,
+    ) -> Self {
         rcu.apb2en.modify(|_, w| w.pben().set_bit().pden().set_bit().peen().set_bit());
         rcu.ahben.modify(|_, w| w.exmcen().set_bit());
         crate::spi1_flash::release_pins(gpiob); // PB12..PB15 floating inputs first

@@ -35,18 +35,60 @@ pub enum Key {
 
 impl Key {
     pub const ALL: [Key; 24] = [
-        Key::F1, Key::F2, Key::F3, Key::F4, Key::Return, Key::Ch1, Key::Ch2, Key::Hor, Key::Measure, Key::Cursor,
-        Key::Trigger, Key::Save, Key::System, Key::Mode, Key::Auto, Key::RunStop, Key::Up, Key::Down, Key::Left,
-        Key::Right, Key::Shot, Key::Chan, Key::UpDown, Key::LeftRight,
+        Key::F1,
+        Key::F2,
+        Key::F3,
+        Key::F4,
+        Key::Return,
+        Key::Ch1,
+        Key::Ch2,
+        Key::Hor,
+        Key::Measure,
+        Key::Cursor,
+        Key::Trigger,
+        Key::Save,
+        Key::System,
+        Key::Mode,
+        Key::Auto,
+        Key::RunStop,
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Shot,
+        Key::Chan,
+        Key::UpDown,
+        Key::LeftRight,
     ];
     /// Console names (`KEY <name>`), same order as `ALL`.
     pub const NAMES: [&'static str; 24] = [
-        "F1", "F2", "F3", "F4", "RETURN", "CH1", "CH2", "HOR", "MEASURE", "CURSOR", "TRIGGER", "SAVE", "SYSTEM", "MODE",
-        "AUTO", "RUNSTOP", "UP", "DOWN", "LEFT", "RIGHT", "SHOT", "CHAN", "UPDOWN", "LEFTRIGHT",
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "RETURN",
+        "CH1",
+        "CH2",
+        "HOR",
+        "MEASURE",
+        "CURSOR",
+        "TRIGGER",
+        "SAVE",
+        "SYSTEM",
+        "MODE",
+        "AUTO",
+        "RUNSTOP",
+        "UP",
+        "DOWN",
+        "LEFT",
+        "RIGHT",
+        "SHOT",
+        "CHAN",
+        "UPDOWN",
+        "LEFTRIGHT",
     ];
 
     pub fn from_name(name: &[u8]) -> Option<Key> {
         Key::NAMES.iter().position(|n| n.as_bytes().eq_ignore_ascii_case(name)).map(|i| Key::ALL[i])
     }
 }
-

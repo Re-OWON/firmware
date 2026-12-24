@@ -1,6 +1,6 @@
 //! Host tests of a restart or a power-off while a file is being written (FWHOST harness: the fw's own passes on a RAM drive):
 //! what the drive holds afterwards.
-use super::host_harness::{drive_with, Harness};
+use super::host_harness::{Harness, drive_with};
 use crate::spi_flash;
 use files::logger::Source;
 
@@ -59,7 +59,10 @@ fn a_running_log_is_cut_to_its_rows() {
         assert_eq!(file("LOG1.CSV").unwrap().len(), 256 * 4096, "running: the reserved length");
         end(&mut h, how);
         let text = String::from_utf8(file("LOG1.CSV").unwrap()).expect("text only");
-        assert!(text.starts_with("Elapsed s") && text.ends_with("\r\n") && text.lines().count() >= 2, "{how:?}: {text:?}");
+        assert!(
+            text.starts_with("Elapsed s") && text.ends_with("\r\n") && text.lines().count() >= 2,
+            "{how:?}: {text:?}"
+        );
     }
 }
 
@@ -78,7 +81,10 @@ fn unfinished_save(how: End) {
     let mut h = Harness::boot(drive_with(&[]));
     assert!(h.s.files.shot.request(0, crate::readout::get()));
     h.passes(1);
-    assert!(h.s.files.shot.active() && file("IMAGE1.BMP").is_some(), "the file is made, no picture in it yet");
+    assert!(
+        h.s.files.shot.active() && file("IMAGE1.BMP").is_some(),
+        "the file is made, no picture in it yet"
+    );
     end(&mut h, how);
     assert_eq!(file("IMAGE1.BMP").map(|b| b.len()), None, "{how:?}");
 }

@@ -38,4 +38,3 @@ pub fn flash_floor(reading_mv: Option<u32>) -> Result<(), Low> {
 pub fn measurement_warning(battery_mv: Option<u32>, external: bool) -> bool {
     !external && battery_mv.is_some_and(|mv| mv < MEASUREMENT_WARN_MV)
 }
-

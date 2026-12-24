@@ -12,10 +12,13 @@ use usbd::ToggleReset;
 #[allow(dead_code)]
 #[path = "../../usbd/tests/model/mod.rs"]
 mod model;
-use model::fw::{allocator, Bus, Fw, PASS_US};
+use model::fw::{Bus, Fw, PASS_US, allocator};
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, UsbdModel, Variant};
 
-const VARIANT: Variant = Variant { setup: SetupWhileRxPending::AcceptUnflagged, blocked_when: SetupBlockedWhen::RxPending };
+const VARIANT: Variant = Variant {
+    setup: SetupWhileRxPending::AcceptUnflagged,
+    blocked_when: SetupBlockedWhen::RxPending,
+};
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
 const EP: usize = 1;
 const PACKET: usize = 64;
@@ -61,15 +64,28 @@ impl Pc {
         spi_flash::host::load(image.clone());
         clock::host::set_ms(0);
         let (peripheral, bus) = allocator(VARIANT);
-        let drive = Scsi::new(bus, PACKET as u16, 0, &mut Box::leak(Box::new([0u8; 512]))[..]).unwrap();
+        let drive =
+            Scsi::new(bus, PACKET as u16, 0, &mut Box::leak(Box::new([0u8; 512]))[..]).unwrap();
         let mut disk = Disk::new(Box::leak(Box::new([0u8; SECTOR_SIZE])));
         if !rescue {
-            disk.set_data_start(Volume::mount(&mut tests::Mem(image.clone())).map_or(u32::MAX, |v| v.data));
+            disk.set_data_start(
+                Volume::mount(&mut tests::Mem(image.clone())).map_or(u32::MAX, |v| v.data),
+            );
             disk.arm_table_guard(TableGuard::find(&mut tests::Mem(image)));
         }
         let fw = Fw::build(peripheral, bus);
         let flash = spi_flash::host::flash(clock::host::clock());
-        let mut pc = Pc { fw, drive, toggles: ToggleReset::new(peripheral), disk, flash, port: gpio::host_port_a(), tag: 0, rescue, flushing: false };
+        let mut pc = Pc {
+            fw,
+            drive,
+            toggles: ToggleReset::new(peripheral),
+            disk,
+            flash,
+            port: gpio::host_port_a(),
+            tag: 0,
+            rescue,
+            flushing: false,
+        };
         pc.bus_reset();
         pc
     }
@@ -124,7 +140,13 @@ impl Pc {
                 disk.unplugged();
             }
         } else {
-            crate::drive::table_guard_session(state == UsbDeviceState::Configured, Some(flash), port, &mut || {}, disk);
+            crate::drive::table_guard_session(
+                state == UsbDeviceState::Configured,
+                Some(flash),
+                port,
+                &mut || {},
+                disk,
+            );
             disk.bus_state(state == UsbDeviceState::Suspend);
         }
         let mut called = false;
@@ -186,7 +208,10 @@ impl Pc {
     /// (status, residue) of the command; None = the PC hangs.
     fn status(&mut self) -> Option<(u8, u32)> {
         let csw = self.receive()?;
-        assert_eq!((csw.len(), &csw[..4], &csw[4..8]), (13, &b"USBS"[..], &self.tag.to_le_bytes()[..]));
+        assert_eq!(
+            (csw.len(), &csw[..4], &csw[4..8]),
+            (13, &b"USBS"[..], &self.tag.to_le_bytes()[..])
+        );
         Some((csw[12], u32::from_le_bytes(csw[8..12].try_into().unwrap())))
     }
 
@@ -223,7 +248,8 @@ impl Pc {
 
     fn read_block(&mut self, lba: u32) -> Vec<u8> {
         assert!(self.transfer(true, lba, SECTOR_SIZE));
-        let data = (0..SECTOR_SIZE / PACKET).flat_map(|_| self.receive().expect("read data")).collect();
+        let data =
+            (0..SECTOR_SIZE / PACKET).flat_map(|_| self.receive().expect("read data")).collect();
         assert_eq!(self.status(), Some((PASSED, 0)));
         data
     }
@@ -261,7 +287,12 @@ fn a_write_past_the_end_of_the_drive_ends_with_an_error() {
     for count in [1, 2, 25] {
         let mut pc = Pc::new();
         let data = vec![0x5A; count * SECTOR_SIZE];
-        pc.refused(BLOCK_COUNT - count as u32 + 1, &data, data.len(), (SENSE_LBA_OUT_OF_RANGE.key, SENSE_LBA_OUT_OF_RANGE.asc));
+        pc.refused(
+            BLOCK_COUNT - count as u32 + 1,
+            &data,
+            data.len(),
+            (SENSE_LBA_OUT_OF_RANGE.key, SENSE_LBA_OUT_OF_RANGE.asc),
+        );
     }
 }
 
@@ -294,21 +325,38 @@ fn a_write_that_is_allowed_passes() {
 
 /// `count` blocks, every packet different, so a shifted packet shows.
 fn numbered(count: usize) -> Vec<u8> {
-    (0..count * PACKETS_PER_BLOCK).flat_map(|n| [(n as u16).to_le_bytes(); PACKET / 2].concat()).collect()
+    (0..count * PACKETS_PER_BLOCK)
+        .flat_map(|n| [(n as u16).to_le_bytes(); PACKET / 2].concat())
+        .collect()
 }
 
 /// The flash holds the first `written` bytes of `data` at block `lba`; every other byte is as in `before`.
 fn assert_only_written(before: &[u8], lba: u32, data: &[u8], written: usize, what: &str) {
     let mut expected = before.to_vec();
     expected[lba as usize * SECTOR_SIZE..][..written].copy_from_slice(&data[..written]);
-    let wrong: Vec<usize> = spi_flash::host::image().chunks(SECTOR_SIZE).zip(expected.chunks(SECTOR_SIZE)).enumerate().filter(|(_, (is, want))| is != want).map(|(block, _)| block).collect();
+    let wrong: Vec<usize> = spi_flash::host::image()
+        .chunks(SECTOR_SIZE)
+        .zip(expected.chunks(SECTOR_SIZE))
+        .enumerate()
+        .filter(|(_, (is, want))| is != want)
+        .map(|(block, _)| block)
+        .collect();
     assert!(wrong.is_empty(), "{what}: wrong blocks {wrong:?}");
 }
 
 /// The suspend tests move `BLOCKS` blocks = `ALL` packets; `STOPS` = packets sent or received before the suspend.
 const BLOCKS: usize = 5;
 const ALL: usize = BLOCKS * PACKETS_PER_BLOCK;
-const STOPS: [usize; 8] = [0, 1, PACKETS_PER_BLOCK - 1, PACKETS_PER_BLOCK, PACKETS_PER_BLOCK + 1, 3 * PACKETS_PER_BLOCK, 3 * PACKETS_PER_BLOCK + 10, ALL - 1];
+const STOPS: [usize; 8] = [
+    0,
+    1,
+    PACKETS_PER_BLOCK - 1,
+    PACKETS_PER_BLOCK,
+    PACKETS_PER_BLOCK + 1,
+    3 * PACKETS_PER_BLOCK,
+    3 * PACKETS_PER_BLOCK + 10,
+    ALL - 1,
+];
 
 /// The write fails with ABORTED COMMAND; sent again, it is right.
 #[test]
@@ -367,7 +415,10 @@ fn a_bus_reset_after_a_suspend_in_a_write_leaves_no_block_out_of_place() {
         let what = format!("suspend after {stop} packets");
         let mut pc = Pc::new();
         let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
-        assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data[..stop * PACKET]), "{what}");
+        assert!(
+            pc.transfer(false, 1000, data.len()) && pc.send_all(&data[..stop * PACKET]),
+            "{what}"
+        );
         pc.suspend();
         pc.bus_reset();
         assert_only_written(&before, 1000, &data, stop / PACKETS_PER_BLOCK * SECTOR_SIZE, &what);
@@ -414,7 +465,8 @@ fn a_suspend_in_a_read_fails_it_and_the_next_read_is_right() {
             pc.bus_reset();
         } else {
             pc.resume();
-            let rest: Vec<Vec<u8>> = (stop..ALL).map(|_| pc.receive().expect("the rest of the data")).collect();
+            let rest: Vec<Vec<u8>> =
+                (stop..ALL).map(|_| pc.receive().expect("the rest of the data")).collect();
             let (status, _) = pc.status().expect("a status");
             if status == PASSED {
                 assert!(rest.concat() == data[stop * PACKET..], "{what}: passed with wrong data");
@@ -423,7 +475,10 @@ fn a_suspend_in_a_read_fails_it_and_the_next_read_is_right() {
             }
         }
         for block in 0..BLOCKS {
-            assert!(pc.read_block(1000 + block as u32) == blocks(&data, block as u32, 1), "{what}: read again");
+            assert!(
+                pc.read_block(1000 + block as u32) == blocks(&data, block as u32, 1),
+                "{what}: read again"
+            );
         }
     }
 }
@@ -460,12 +515,24 @@ fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
         if reset {
             pc.bus_reset();
             // The transport dropped the command with the reset: the PC starts a command again, no status of the old one.
-            assert_only_written(&before, 1000, &data, sent.len() / SECTOR_SIZE * SECTOR_SIZE, &what);
+            assert_only_written(
+                &before,
+                1000,
+                &data,
+                sent.len() / SECTOR_SIZE * SECTOR_SIZE,
+                &what,
+            );
         } else {
             pc.resume();
             assert!(pc.send_all(rest), "{what}: the rest is taken");
             let status = pc.status();
-            assert_only_written(&before, 1000, &data, sent.len() / SECTOR_SIZE * SECTOR_SIZE, &what);
+            assert_only_written(
+                &before,
+                1000,
+                &data,
+                sent.len() / SECTOR_SIZE * SECTOR_SIZE,
+                &what,
+            );
             assert_eq!(status, Some((FAILED, rest.len() as u32)), "{what}");
             assert_eq!(pc.sense(), ABORTED, "{what}");
         }
@@ -561,7 +628,11 @@ fn a_flush_every_pass_in_a_write_fails_it_once_and_the_next_command_runs() {
             assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: idle flushes fail nothing");
         }
         pc.flushing = false;
-        assert_eq!(pc.read_block(1000), spi_flash::host::image()[1000 * SECTOR_SIZE..][..SECTOR_SIZE].to_vec(), "{what}: a read");
+        assert_eq!(
+            pc.read_block(1000),
+            spi_flash::host::image()[1000 * SECTOR_SIZE..][..SECTOR_SIZE].to_vec(),
+            "{what}: a read"
+        );
         assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: sent again");
         assert_only_written(&before, 1000, &data, data.len(), &what);
     }

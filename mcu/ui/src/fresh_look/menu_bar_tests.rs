@@ -4,12 +4,12 @@
 
 extern crate std;
 use crate::face::T2;
-use crate::tray::{TITLE_BASE, TITLE_ONLY_BASE, TOP, VALUE_BASE};
 use crate::menu::*;
 use crate::menu_harness::Menu;
 use crate::menu_tests::{bar, each_menu, open_upgrade_page, titles};
 use crate::screen::{self, Overlay, Page};
-use crate::{band_mask, Image};
+use crate::tray::{TITLE_BASE, TITLE_ONLY_BASE, TOP, VALUE_BASE};
+use crate::{Image, band_mask};
 use std::boxed::Box;
 use std::format;
 use std::println;
@@ -42,13 +42,22 @@ fn tray_b_open_close_changes_bands_23_to_29() {
     // focus on TRIG first (the key path sets it on open): the pair then differs by the menu alone (as the mock pair)
     m.key(Key::Trigger, 0);
     m.key(Key::Return, 10);
-    assert!(!m.menu.is_open() && m.menu.focus(&m.user) == fpgamap::focus::Focus::Trigger, "closed, TRIG focus kept");
-    let closed_drawn = screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
-    let closed = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false));
+    assert!(
+        !m.menu.is_open() && m.menu.focus(&m.user) == fpgamap::focus::Focus::Trigger,
+        "closed, TRIG focus kept"
+    );
+    let closed_drawn =
+        screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
+    let closed = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+    });
     m.key(Key::Trigger, 20);
     assert!(m.menu.is_open());
-    let open_drawn = screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
-    let open = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false));
+    let open_drawn =
+        screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
+    let open = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+    });
     let want = band_mask(184, 239);
     assert_eq!(want, 0x7F << 23, "bands 23..29");
     assert_eq!(changed_bands(&closed, &open), want, "open: changed bands");
@@ -67,10 +76,14 @@ fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     let mut fx = crate::fixture::Fixture::default();
     let mut m = Menu::default();
     m.key(Key::Trigger, 0);
-    let plain = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false));
+    let plain = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+    });
     m.set(Setting::CursorType, 1); // Volt(CH1)
     fx.cursors.rows = [200, 205];
-    let with = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false));
+    let with = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+    });
     for y in 196..=214usize {
         for x in 0..crate::WIDTH {
             assert_eq!(with.get(x, y), plain.get(x, y), "cell pixel {x},{y}");
@@ -79,8 +92,13 @@ fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     // the cursor itself is drawn (above the tab rows)
     let mut m2 = Menu::default();
     m2.set(Setting::CursorType, 1);
-    let closed = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m2.menu, &m2.user, Overlay::None), false));
-    assert!((0..crate::WIDTH).any(|x| closed.get(x, 200) != plain.get(x, 200)), "the cursor shows with the menu closed");
+    let closed = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m2.menu, &m2.user, Overlay::None), false)
+    });
+    assert!(
+        (0..crate::WIDTH).any(|x| closed.get(x, 200) != plain.get(x, 200)),
+        "the cursor shows with the menu closed"
+    );
 }
 
 /// Idle, Armed, Error, the prompt and a note differ from each other inside tray cell 2 only (+ the
@@ -102,16 +120,28 @@ fn upgrade_cell_shows_state() {
     m.set_upgrade(UpgradeState::Idle);
     assert_eq!(bar(&m).as_bytes(), noted.as_bytes(), "a note wins over the state");
     let (x0, x1) = crate::softkeys::box_cols(2);
-    let in_cell2 = |x: usize, y: usize| (x0 as usize..=x1 as usize).contains(&x) && y >= crate::tray::TOP as usize;
-    let images = [("idle", &idle), ("armed", &armed), ("error", &error), ("again", &again), ("note", &noted)];
+    let in_cell2 = |x: usize, y: usize| {
+        (x0 as usize..=x1 as usize).contains(&x) && y >= crate::tray::TOP as usize
+    };
+    let images = [
+        ("idle", &idle),
+        ("armed", &armed),
+        ("error", &error),
+        ("again", &again),
+        ("note", &noted),
+    ];
     for (i, (na, a)) in images.iter().enumerate() {
         for (nb, b) in &images[i + 1..] {
             let mut differ = false;
             for y in 0..crate::HEIGHT {
                 for x in 0..crate::WIDTH {
                     if a.get(x, y) != b.get(x, y) {
-                        let panel = (*na == "again" || *nb == "again") && PANEL_AREA.contains(x as i32, y as i32);
-                        assert!(in_cell2(x, y) || panel, "{na} vs {nb}: pixel {x},{y} outside cell 2");
+                        let panel = (*na == "again" || *nb == "again")
+                            && PANEL_AREA.contains(x as i32, y as i32);
+                        assert!(
+                            in_cell2(x, y) || panel,
+                            "{na} vs {nb}: pixel {x},{y} outside cell 2"
+                        );
                         differ = true;
                     }
                 }
@@ -127,20 +157,39 @@ fn tab_name_colour_and_dots() {
     let mut m = Menu::new();
     m.key(Key::Ch1, 0);
     let ch1 = bar(&m);
-    let inks = |img: &Image| (184..=195usize).flat_map(|y| (11..60usize).map(move |x| (x, y))).map(|(x, y)| img.get(x, y)).collect::<Vec<_>>();
+    let inks = |img: &Image| {
+        (184..=195usize)
+            .flat_map(|y| (11..60usize).map(move |x| (x, y)))
+            .map(|(x, y)| img.get(x, y))
+            .collect::<Vec<_>>()
+    };
     assert!(inks(&ch1).contains(&crate::carbon::CH1), "CH1 tab text in CH1 colour");
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     let trig = bar(&m);
-    assert!(!inks(&trig).contains(&crate::carbon::CH1) && inks(&trig).contains(&crate::Code::WHITE), "Trigger tab text WHITE");
+    assert!(
+        !inks(&trig).contains(&crate::carbon::CH1) && inks(&trig).contains(&crate::Code::WHITE),
+        "Trigger tab text WHITE"
+    );
     // dots at x 15 + the measured "TRIGGER" width + 3 + 6p, rows 188..190; page 1 shown = WHITE, the next GREY1
     let w = T2.s.width("TRIGGER");
-    assert_eq!(trig.get(tab_dot_x(w, 0) as usize, 189), crate::Code::WHITE, "dot of the shown page");
-    assert_eq!(trig.get(tab_dot_x(w, 1) as usize, 189), crate::carbon::GREY1, "dot of the next page");
+    assert_eq!(
+        trig.get(tab_dot_x(w, 0) as usize, 189),
+        crate::Code::WHITE,
+        "dot of the shown page"
+    );
+    assert_eq!(
+        trig.get(tab_dot_x(w, 1) as usize, 189),
+        crate::carbon::GREY1,
+        "dot of the next page"
+    );
     // the name's ink rows (WHITE over the name columns): exactly 186..=193 (baseline TAB_TEXT.1 = 194, cap 8 rows) in the
     // tab rows 184..=195, so two empty rows lie over and under it
     let name_rows: Vec<usize> = (184..=195usize)
-        .filter(|&y| (TAB_TEXT.0 as usize..(TAB_TEXT.0 + w) as usize).any(|x| trig.get(x, y) == crate::Code::WHITE))
+        .filter(|&y| {
+            (TAB_TEXT.0 as usize..(TAB_TEXT.0 + w) as usize)
+                .any(|x| trig.get(x, y) == crate::Code::WHITE)
+        })
         .collect();
     assert_eq!(name_rows, (186..=193).collect::<Vec<usize>>(), "TRIGGER ink rows");
 }
@@ -159,13 +208,27 @@ fn tab_dot_clear_of_name_ink() {
             s.glyph_ink(c, |dx, _| last_ink = last_ink.max(pen + dx));
         }
         let dot0 = tab_dot_x(s.width(&up), 0);
-        assert!(dot0 - last_ink - 1 >= 1, "tab {}: name ink ends column {last_ink}, dot 0 at {dot0}: no empty column", def.name);
+        assert!(
+            dot0 - last_ink - 1 >= 1,
+            "tab {}: name ink ends column {last_ink}, dot 0 at {dot0}: no empty column",
+            def.name
+        );
         for pages in 1..=5 {
-            let (last_dot_end, box_end) = (tab_dot_x(s.width(&up), pages - 1) + 2, tab_box_x1(s.width(&up), pages));
-            assert!(last_dot_end < box_end, "tab {}: {pages} pages: last dot ends {last_dot_end}, box ends {box_end}", def.name);
+            let (last_dot_end, box_end) =
+                (tab_dot_x(s.width(&up), pages - 1) + 2, tab_box_x1(s.width(&up), pages));
+            assert!(
+                last_dot_end < box_end,
+                "tab {}: {pages} pages: last dot ends {last_dot_end}, box ends {box_end}",
+                def.name
+            );
             if pages >= 4 {
                 // the room right of the last dot equals the room left of the name: the box is symmetric about the content
-                assert_eq!(box_end - last_dot_end, TAB_TEXT.0 - TAB_X0, "tab {}: {pages} pages: right margin", def.name);
+                assert_eq!(
+                    box_end - last_dot_end,
+                    TAB_TEXT.0 - TAB_X0,
+                    "tab {}: {pages} pages: right margin",
+                    def.name
+                );
             }
         }
         names += 1;
@@ -207,18 +270,28 @@ fn slot_fit_list_has_no_overflow() {
                         };
                         if alone {
                             if TITLE_ONLY_BASE + b > TOP + 22 || TITLE_ONLY_BASE + u < TOP + 2 {
-                                lines.push(format!("SLOT-FIT title-only {}: '{t}' ink rows {}..={}", def.name, TITLE_ONLY_BASE + u, TITLE_ONLY_BASE + b));
+                                lines.push(format!(
+                                    "SLOT-FIT title-only {}: '{t}' ink rows {}..={}",
+                                    def.name,
+                                    TITLE_ONLY_BASE + u,
+                                    TITLE_ONLY_BASE + b
+                                ));
                             }
                             if matches!(item, Item::Sub { .. } | Item::Checklist { .. }) {
                                 // cell 0 (box_cols), centred as `face::text_c`; the chevron sits at x1-8
                                 let (x0, x1) = crate::softkeys::box_cols(0);
-                                let (start, mut last) = (x0 + (x1 - x0 + 1 - s.width(t)) / 2, i32::MIN);
+                                let (start, mut last) =
+                                    (x0 + (x1 - x0 + 1 - s.width(t)) / 2, i32::MIN);
                                 for (at, c) in t.char_indices() {
                                     let pen = start + s.width(&t[..at]);
                                     s.glyph_ink(c, |dx, _| last = last.max(pen + dx));
                                 }
                                 if last > x1 - 10 {
-                                    lines.push(format!("SLOT-FIT title-only {}: '{t}' last ink column {last} > {}", def.name, x1 - 10));
+                                    lines.push(format!(
+                                        "SLOT-FIT title-only {}: '{t}' last ink column {last} > {}",
+                                        def.name,
+                                        x1 - 10
+                                    ));
                                 }
                             }
                         }
@@ -227,28 +300,45 @@ fn slot_fit_list_has_no_overflow() {
                     }
                     let w = s.width(t);
                     if w > ITEM_TEXT_PX {
-                        lines.push(format!("SLOT-FIT tray {}: '{t}' {w} px > {ITEM_TEXT_PX} px", def.name));
+                        lines.push(format!(
+                            "SLOT-FIT tray {}: '{t}' {w} px > {ITEM_TEXT_PX} px",
+                            def.name
+                        ));
                     }
                 }
                 // A Field with a list (two or more options) peeks as a Choice does
                 let peeked = match item {
-                    Item::Choice { title, setting, options } => Some((*title, Some(*setting), *options)),
-                    Item::Field { title, options, .. } if options.len() >= 2 => Some((*title, None, *options)),
+                    Item::Choice { title, setting, options } => {
+                        Some((*title, Some(*setting), *options))
+                    }
+                    Item::Field { title, options, .. } if options.len() >= 2 => {
+                        Some((*title, None, *options))
+                    }
                     _ => None,
                 };
                 if let Some((title, setting, options)) = peeked {
                     let file_names = setting == Some(Setting::FileNumber);
-                    let entries: Vec<&str> = if file_names { FILE_NAMES.iter().flatten().copied().collect() } else { options.to_vec() };
+                    let entries: Vec<&str> = if file_names {
+                        FILE_NAMES.iter().flatten().copied().collect()
+                    } else {
+                        options.to_vec()
+                    };
                     let n = if file_names { FILE_NAMES[0].len() } else { entries.len() };
                     // The product's window rule (`peek_window`), the column top at the worst current entry
                     let top = (0..n).map(|c| peek_window(n, c).2).min().unwrap_or(184);
                     if top < 19 {
-                        lines.push(format!("SLOT-FIT peek {} > {title}: {n} entries, top row {top} < 19", def.name));
+                        lines.push(format!(
+                            "SLOT-FIT peek {} > {title}: {n} entries, top row {top} < 19",
+                            def.name
+                        ));
                     }
                     for e in entries {
                         let w = 5 + s.width(e);
                         if w > 72 {
-                            lines.push(format!("SLOT-FIT peek {} > {title}: '{e}' {w} px > 72 px", def.name));
+                            lines.push(format!(
+                                "SLOT-FIT peek {} > {title}: '{e}' {w} px > 72 px",
+                                def.name
+                            ));
                         }
                     }
                 }
@@ -265,8 +355,14 @@ fn slot_fit_list_has_no_overflow() {
     (b, u) = (i32::MIN, i32::MAX);
     ink_rows("0123456789/", &mut b, &mut u);
     value_top = value_top.min(VALUE_BASE + u);
-    assert!(value_top - title_bottom - 1 >= 1, "tray: title ink ends row {title_bottom}, value ink starts row {value_top}: no empty row");
-    println!("TRAY-GAP title bottom row {title_bottom}, value top row {value_top}, empty rows {}", value_top - title_bottom - 1);
+    assert!(
+        value_top - title_bottom - 1 >= 1,
+        "tray: title ink ends row {title_bottom}, value ink starts row {value_top}: no empty row"
+    );
+    println!(
+        "TRAY-GAP title bottom row {title_bottom}, value top row {value_top}, empty rows {}",
+        value_top - title_bottom - 1
+    );
 }
 
 ///  More than 13 entries show 13, the current one 6 below the window top where the ends allow
@@ -295,22 +391,31 @@ fn peek_list_changes_bands_148_to_183() {
     let fx = crate::fixture::Fixture::default();
     let mut m = Menu::default();
     m.key(Key::Ch1, 0);
-    let a_drawn = screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
-    let a = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false));
+    let a_drawn =
+        screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
+    let a = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+    });
     for t in [10, 20, 30] {
         m.key(Key::F2, t);
     }
     assert_eq!(m.peek_slot(), Some(1));
-    let b_drawn = screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
-    let b = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false));
+    let b_drawn =
+        screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
+    let b = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+    });
     let want = band_mask(148, 183);
     assert_eq!(changed_bands(&a, &b), want, "peek: changed bands");
     let d = screen::dirty(&a_drawn, &b_drawn);
     assert_eq!(d & want, want, "dirty on open is a superset");
     m.tick(30 + crate::menu::PEEK_MS);
     assert_eq!(m.peek_slot(), None);
-    let c_drawn = screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
-    let c = render(|f| screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false));
+    let c_drawn =
+        screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
+    let c = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+    });
     assert_eq!(changed_bands(&a, &c), 0, "expired = the frame before");
     let d = screen::dirty(&b_drawn, &c_drawn);
     assert_eq!(d & want, want, "dirty on expiry is a superset");

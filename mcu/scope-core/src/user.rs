@@ -8,7 +8,7 @@
 use crate::acq::{Slope, Sweep};
 use crate::decode_menu::{self, DecodeOptions};
 use crate::fft::{MenuItem, MenuOptions, Source};
-use crate::focus::{coerce_depth, fft_depth, MenuChoices};
+use crate::focus::{MenuChoices, coerce_depth, fft_depth};
 use crate::spans::LaneOwner;
 use crate::start::Setup;
 
@@ -144,7 +144,10 @@ pub const MEASURE_KINDS: usize = crate::measure::Kind::COUNT;
 /// Manual v3-additions / Measure chapter (Stats): "All shows the 12 kinds of the Source in one panel"; Gain, Phase and
 /// Delay need the generator and read CH2 against CH1 whatever the Source is, so they join the readout only when chosen.
 pub const SINGLE_KINDS: usize = crate::measure::Kind::Gain.index();
-const _: () = assert!(!crate::measure::Kind::ALL[SINGLE_KINDS - 1].is_pair() && crate::measure::Kind::ALL[SINGLE_KINDS].is_pair());
+const _: () = assert!(
+    !crate::measure::Kind::ALL[SINGLE_KINDS - 1].is_pair()
+        && crate::measure::Kind::ALL[SINGLE_KINDS].is_pair()
+);
 /// Most measurement types shown at once (the measure strip's rows, ui::measure_view).
 pub const SHOWN_MAX: u32 = 6;
 
@@ -162,7 +165,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
         invert: [false; 2], // runtime only: UserSettings::choices sets it
         depth: match get(S::RecordLength) {
             1 => Depth::K8,
-            2 => Depth::K32, // deep record (deep-depth review)
+            2 => Depth::K32,          // deep record (deep-depth review)
             LENGTH_64K => Depth::K64, // one channel only (deep-depth review; coerce_length)
             _ => Depth::K4,
         },
@@ -182,17 +185,25 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             band: get(S::TriggerBand),
             holdoff: get(S::TriggerHoldoff),
             serial_word: crate::acq::SerialWord::ZERO,
-        }.with_serial(crate::acq::SerialValue { id: serial_value(values), ..crate::acq::SerialValue::default() }, 0),
+        }
+        .with_serial(
+            crate::acq::SerialValue {
+                id: serial_value(values),
+                ..crate::acq::SerialValue::default()
+            },
+            0,
+        ),
         xy: get(S::XyMode) == 1,                // Off, On
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
-        mode: match get(S::Acquisition) {       // Sample, Peak, HiRes, ETS (= Sample on the bus, hold_ets.rs)
+        mode: match get(S::Acquisition) {
+            // Sample, Peak, HiRes, ETS (= Sample on the bus, hold_ets.rs)
             1 => crate::acq::AcqMode::Peak,
             ACQ_HIRES => crate::acq::AcqMode::HiRes,
             _ => crate::acq::AcqMode::Sample,
         },
-        fft_on: false,                          // the fw sets it from the FFT view (main.rs menu_choices); the menu holds only its option bits
-        fft_size: crate::take::FftSize::K8,   // the fw sets it with fft_on
-        segments: 0,                            // runtime only: UserSettings::choices sets it
+        fft_on: false, // the fw sets it from the FFT view (main.rs menu_choices); the menu holds only its option bits
+        fft_size: crate::take::FftSize::K8, // the fw sets it with fft_on
+        segments: 0,   // runtime only: UserSettings::choices sets it
     }
 }
 
@@ -207,7 +218,16 @@ pub fn serial_value(values: &[u8; SETTINGS]) -> u32 {
         return 0;
     }
     let digits: &[Setting] = if values[S::TriggerIdExt as usize] == 1 {
-        &[S::TriggerDigit7, S::TriggerDigit6, S::TriggerDigit5, S::TriggerDigit4, S::TriggerDigit3, S::TriggerDataHi, S::TriggerDataMid, S::TriggerDataLo]
+        &[
+            S::TriggerDigit7,
+            S::TriggerDigit6,
+            S::TriggerDigit5,
+            S::TriggerDigit4,
+            S::TriggerDigit3,
+            S::TriggerDataHi,
+            S::TriggerDataMid,
+            S::TriggerDataLo,
+        ]
     } else {
         &[S::TriggerDataHi, S::TriggerDataMid, S::TriggerDataLo]
     };
@@ -222,13 +242,19 @@ pub const LENGTH_64K: u8 = 3;
 /// Peak (a PEAK record holds at most 32768 samples; crate::focus::depth_allowed).
 pub fn length_64k_allowed(values: &[u8; SETTINGS], math: bool) -> bool {
     let on = [values[Setting::Ch1Switch as usize] == 0, values[Setting::Ch2Switch as usize] == 0];
-    !math && crate::focus::depth_allowed(on, crate::acq::Depth::K64, values[Setting::Acquisition as usize] == 1)
+    !math
+        && crate::focus::depth_allowed(
+            on,
+            crate::acq::Depth::K64,
+            values[Setting::Acquisition as usize] == 1,
+        )
 }
 
 /// A stored 64K that is not allowed (`length_64k_allowed`) becomes 32K (the stored value: menu, SCPI DEPMem? and HEAD
 /// show 32K; turning the channel, Math or Peak off again does not bring 64K back). true = changed.
 pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
-    let coerce = values[Setting::RecordLength as usize] == LENGTH_64K && !length_64k_allowed(values, math);
+    let coerce =
+        values[Setting::RecordLength as usize] == LENGTH_64K && !length_64k_allowed(values, math);
     if coerce {
         values[Setting::RecordLength as usize] = LENGTH_32K;
     }
@@ -241,7 +267,9 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
 /// (`acq_on`: Math acquires a channel whose Switch is Off).
 fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
     use decode_menu::Protocol;
-    if decode_menu::is_on(decode) && matches!(decode_menu::protocol(decode), Protocol::OneWire | Protocol::Nec) {
+    if decode_menu::is_on(decode)
+        && matches!(decode_menu::protocol(decode), Protocol::OneWire | Protocol::Nec)
+    {
         return false;
     }
     !decode_menu::protocol(decode).two_lanes() || acq_on == [true; 2]
@@ -250,7 +278,8 @@ fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
 /// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K
 /// is (`coerce_length`). true = changed.
 fn coerce_serial(u: &mut UserSettings) -> bool {
-    let bad = u.values[Setting::TriggerType as usize] == crate::acq::TrigKind::Serial as u8 && !u.serial_allowed();
+    let bad = u.values[Setting::TriggerType as usize] == crate::acq::TrigKind::Serial as u8
+        && !u.serial_allowed();
     if bad {
         u.values[Setting::TriggerType as usize] = 0;
     }
@@ -405,7 +434,15 @@ impl UserSettings {
         values[Setting::Ch1Probe as usize] = 1; // 10X (manual p11: default probe attenuation 10X)
         values[Setting::Ch2Probe as usize] = 1;
         put_decode(&mut values, decode_menu::DEFAULT);
-        UserSettings { values, measures: 0, panel_bits: 0, math_bits: 0, run_bits: 0, bode: BODE_DEFAULT, image_bits: 0 }
+        UserSettings {
+            values,
+            measures: 0,
+            panel_bits: 0,
+            math_bits: 0,
+            run_bits: 0,
+            bode: BODE_DEFAULT,
+            image_bits: 0,
+        }
     }
 
     pub fn get(&self, s: Setting) -> u8 {
@@ -429,7 +466,12 @@ impl UserSettings {
 
     /// The unit of the Math item (1 div, at the probe tip) over `setup`; None = Math Off.
     pub fn math_unit(&self, setup: &crate::start::Setup) -> Option<crate::chan_math::Unit> {
-        crate::chan_math::of_setup(self.math_packed(), setup, [self.probe_factor(0), self.probe_factor(1)]).map(|m| m.unit())
+        crate::chan_math::of_setup(
+            self.math_packed(),
+            setup,
+            [self.probe_factor(0), self.probe_factor(1)],
+        )
+        .map(|m| m.unit())
     }
 
     /// The measurement source is the Math stream (Measure Source Math with a Math option on).
@@ -524,7 +566,11 @@ impl UserSettings {
 
     /// Show = Off / On / Stats / All as the menu item reads it (0..=3).
     pub fn show(&self) -> u8 {
-        if self.get(Setting::MeasureOn) == 0 { 0 } else { 1 + (self.panel_bits & PANEL_MASK).min(2) }
+        if self.get(Setting::MeasureOn) == 0 {
+            0
+        } else {
+            1 + (self.panel_bits & PANEL_MASK).min(2)
+        }
     }
 
     /// Set Show (0..=3; Off keeps the panel choice for the next On).
@@ -623,7 +669,10 @@ impl UserSettings {
         if owner != LaneOwner::Fft && fft_on && !(owner == LaneOwner::Math && with_math) {
             taken.off = Some(LaneOwner::Fft);
         }
-        if owner == LaneOwner::Fft && source == (Source::Both { next_ch2: false }).option() && self.hold() != 0 {
+        if owner == LaneOwner::Fft
+            && source == (Source::Both { next_ch2: false }).option()
+            && self.hold() != 0
+        {
             self.set_hold(0);
             taken.hold_off = true;
         }
@@ -643,8 +692,12 @@ impl UserSettings {
     /// `set` would store `v` for `s` as it is (a refused 64K or Mode Serial becomes another value).
     pub fn allowed(&self, s: Setting, v: u8) -> bool {
         match s {
-            Setting::RecordLength => v != LENGTH_64K || length_64k_allowed(&self.values, self.math() != 0),
-            Setting::TriggerType => v != crate::acq::TrigKind::Serial as u8 || self.serial_allowed(),
+            Setting::RecordLength => {
+                v != LENGTH_64K || length_64k_allowed(&self.values, self.math() != 0)
+            }
+            Setting::TriggerType => {
+                v != crate::acq::TrigKind::Serial as u8 || self.serial_allowed()
+            }
             _ => true,
         }
     }
@@ -675,7 +728,8 @@ impl UserSettings {
     }
 
     pub fn set_bode_running(&mut self, on: bool) {
-        self.run_bits = if on { self.run_bits | BODE_RUN_BIT } else { self.run_bits & !BODE_RUN_BIT };
+        self.run_bits =
+            if on { self.run_bits | BODE_RUN_BIT } else { self.run_bits & !BODE_RUN_BIT };
     }
 
     /// A data log runs (the F4 item of Save > File with Type Log csv reads Stop); runtime only.
@@ -694,7 +748,11 @@ impl UserSettings {
     }
 
     pub fn set_table_restore(&mut self, on: bool) {
-        self.image_bits = if on { self.image_bits | TABLE_RESTORE_BIT } else { self.image_bits & !TABLE_RESTORE_BIT };
+        self.image_bits = if on {
+            self.image_bits | TABLE_RESTORE_BIT
+        } else {
+            self.image_bits & !TABLE_RESTORE_BIT
+        };
     }
 
     /// HOR page 2 "On fail" while Hold = Mask: false = Count, true = Stop.
@@ -703,7 +761,8 @@ impl UserSettings {
     }
 
     pub fn set_on_fail_stop(&mut self, stop: bool) {
-        self.image_bits = if stop { self.image_bits | ON_FAIL_BIT } else { self.image_bits & !ON_FAIL_BIT };
+        self.image_bits =
+            if stop { self.image_bits | ON_FAIL_BIT } else { self.image_bits & !ON_FAIL_BIT };
     }
 
     /// The Hold option (hold::HOLD_OPTIONS index, 0 = Normal).
@@ -751,7 +810,8 @@ impl UserSettings {
     /// scale) x this = probe-tip volts (amperes); the readouts' micro-unit counts follow the same product.
     #[inline(never)] // called from many screen sites (size: one copy)
     pub fn probe_factor(&self, ch: usize) -> u16 {
-        PROBE_FACTOR[(self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1]) as usize).min(PROBE_FACTOR.len() - 1)]
+        PROBE_FACTOR[(self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1]) as usize)
+            .min(PROBE_FACTOR.len() - 1)]
     }
 
     /// Channel `ch` has a current probe (menu PROBE options 1 mV/A .. 1 V/A): its levels read in amperes.
@@ -763,7 +823,9 @@ impl UserSettings {
     /// The probe factor of `ch` tagged with its unit (`AMP` set for a current probe): the readout paths' form.
     #[inline(never)] // called from many screen sites (size: one copy)
     pub fn probe_tag(&self, ch: usize) -> u16 {
-        let opt = self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1]).min(PROBE_FACTOR.len() as u8 - 1);
+        let opt = self
+            .get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1])
+            .min(PROBE_FACTOR.len() as u8 - 1);
         PROBE_FACTOR[opt as usize] | if opt >= PROBE_AMP_FIRST { AMP } else { 0 }
     }
 
@@ -791,7 +853,9 @@ impl UserSettings {
             let n = c.trig_qual.serial_value().id;
             let ext = p == P::Can && get(Setting::TriggerIdExt) == 1;
             let data = (get(Setting::TriggerDataOn) == 1 && matches!(p, P::Can | P::Uart | P::I2c))
-                .then(|| (get(Setting::TriggerByteHi) & 15) << 4 | get(Setting::TriggerByteLo) & 15);
+                .then(|| {
+                    (get(Setting::TriggerByteHi) & 15) << 4 | get(Setting::TriggerByteLo) & 15
+                });
             let v = crate::acq::SerialValue {
                 id: match p {
                     P::Can if !ext => n & 0x7FF,
@@ -823,11 +887,14 @@ impl UserSettings {
     pub fn set_trigger(&mut self, trig_source: u8, slope: Slope, sweep: Sweep, trig_ac: bool) {
         self.set(Setting::TriggerSource, trig_source & 1);
         self.set(Setting::TriggerSlope, (slope == Slope::Falling) as u8);
-        self.set(Setting::TriggerMode, match sweep {
-            Sweep::Auto => 0,
-            Sweep::Normal => 1,
-            Sweep::Single => 2,
-        });
+        self.set(
+            Setting::TriggerMode,
+            match sweep {
+                Sweep::Auto => 0,
+                Sweep::Normal => 1,
+                Sweep::Single => 2,
+            },
+        );
         self.set(Setting::TriggerCoupling, trig_ac as u8);
     }
 }
@@ -889,7 +956,11 @@ mod measure_mask_tests {
         u.set_show(1);
         u.set_on_fail_stop(true);
         assert!(u.on_fail_stop() && !u.bode_running(), "On fail Stop does not start a Bode sweep");
-        assert_eq!((u.measures(), u.measures_shown()), (0x4001, 0x4001), "On fail is no measurement type");
+        assert_eq!(
+            (u.measures(), u.measures_shown()),
+            (0x4001, 0x4001),
+            "On fail is no measurement type"
+        );
         u.set_measures(0x8001);
         assert!(u.on_fail_stop(), "Duty (bit 15) and On fail do not share a bit");
         u.set_on_fail_stop(false);
@@ -925,7 +996,11 @@ mod tests {
             u.set_decode(DecodeItem::OnOff.put(u.decode(), n as u8 + 1));
             assert_eq!(kind(&u), want, "{p:?} chosen in Mode Serial");
             u.set(Setting::TriggerType, TrigKind::Serial as u8);
-            assert_eq!((kind(&u), u.serial_allowed()), (want, runs), "Mode Serial chosen with {p:?}");
+            assert_eq!(
+                (kind(&u), u.serial_allowed()),
+                (want, runs),
+                "Mode Serial chosen with {p:?}"
+            );
             // decode off: the trigger's Protocol item shows UART for them, and that is what runs
             u.set_decode(DecodeItem::OnOff.put(u.decode(), 0));
             u.set(Setting::TriggerType, TrigKind::Serial as u8);
@@ -1025,7 +1100,9 @@ mod exclusion_tests {
     /// ETS and a Hold mode share one buffer: whatever is changed, never both.
     #[test]
     fn ets_never_stays_with_a_hold_mode() {
-        random_changes(20_000, |u, _, at| assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold()));
+        random_changes(20_000, |u, _, at| {
+            assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold())
+        });
     }
 
     /// Values that choose ETS (a remote menu write, a recalled setup) win over the Hold mode in force; any other values keep it.
@@ -1059,7 +1136,12 @@ mod exclusion_tests {
     fn stored_mode_serial_can_run() {
         random_changes(20_000, |u, _, at| {
             let serial = u.get(Setting::TriggerType) == crate::acq::TrigKind::Serial as u8;
-            assert!(!serial || u.serial_allowed(), "{at}: channels {:?}, decode {:#x}", u.acq_on(), u.decode());
+            assert!(
+                !serial || u.serial_allowed(),
+                "{at}: channels {:?}, decode {:#x}",
+                u.acq_on(),
+                u.decode()
+            );
         });
     }
 
@@ -1068,7 +1150,10 @@ mod exclusion_tests {
     #[test]
     fn math_lends_the_serial_trigger_its_clock_channel() {
         let serial = crate::acq::TrigKind::Serial as u8;
-        let i2c = decode_menu::Protocol::DECODE.iter().position(|&p| p == decode_menu::Protocol::I2c).unwrap();
+        let i2c = decode_menu::Protocol::DECODE
+            .iter()
+            .position(|&p| p == decode_menu::Protocol::I2c)
+            .unwrap();
         let mut u = UserSettings::new();
         u.set_decode(decode_menu::DecodeItem::OnOff.put(u.decode(), i2c as u8 + 1));
         u.set(Setting::Ch2Switch, 1);
@@ -1089,8 +1174,17 @@ mod exclusion_tests {
             let (on, source) = (MenuItem::OnOff.get(fft) == 1, MenuItem::Source.get(fft));
             let math = u.math() != 0 && !(on && source == 2);
             let owners = u8::from(u.trend()) + u8::from(math) + u8::from(on);
-            assert!(owners <= 1, "{at}: Trend {}, Math {}, FFT {on} source {source}", u.trend(), u.math());
-            assert!(!(on && source == 3 && u.hold() != 0), "{at}: FFT of CH1+CH2 with Hold {}", u.hold());
+            assert!(
+                owners <= 1,
+                "{at}: Trend {}, Math {}, FFT {on} source {source}",
+                u.trend(),
+                u.math()
+            );
+            assert!(
+                !(on && source == 3 && u.hold() != 0),
+                "{at}: FFT of CH1+CH2 with Hold {}",
+                u.hold()
+            );
         });
     }
 

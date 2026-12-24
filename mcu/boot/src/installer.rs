@@ -3,9 +3,9 @@
 use crate::chip::Hardware;
 use crate::clock::Clock;
 use crate::gpio::PortA;
-use crate::spi_flash::{FlashError, SpiFlash, SECTOR_SIZE};
-use boot::install::{install, Payload};
-use boot::{layout::ORIGINAL_APP_BASE, Chip};
+use crate::spi_flash::{FlashError, SECTOR_SIZE, SpiFlash};
+use boot::install::{Payload, install};
+use boot::{Chip, layout::ORIGINAL_APP_BASE};
 
 /// `IMAGE` and its `CRC`, written by build.rs.
 mod payload {
@@ -26,7 +26,9 @@ impl fat::Disk for Drive<'_> {
     }
     fn write_sector(&mut self, address: u32, data: &fat::Sector) -> Result<(), FlashError> {
         let clock = self.clock;
-        self.flash.ok_or(FlashError::NoDrive)?.write_sector(self.port, address, data, &mut || clock.kick())
+        self.flash
+            .ok_or(FlashError::NoDrive)?
+            .write_sector(self.port, address, data, &mut || clock.kick())
     }
     fn program(&mut self, address: u32, data: &[u8]) -> Result<bool, FlashError> {
         let (flash, clock) = (self.flash.ok_or(FlashError::NoDrive)?, self.clock);
@@ -38,7 +40,13 @@ impl fat::Disk for Drive<'_> {
 }
 
 /// Returns only when the installation stopped; the reset after a good one starts our bootloader.
-pub fn run(chip: &mut Hardware, flash: Option<&SpiFlash>, port: &PortA, clock: Clock, block: &mut [u8; SECTOR_SIZE]) {
+pub fn run(
+    chip: &mut Hardware,
+    flash: Option<&SpiFlash>,
+    port: &PortA,
+    clock: Clock,
+    block: &mut [u8; SECTOR_SIZE],
+) {
     // the installer's own vector table: what the interim page 0 must hold to start it again
     let program = [chip.word(ORIGINAL_APP_BASE), chip.word(ORIGINAL_APP_BASE + 4)];
     let payload = Payload { image: &payload::IMAGE, crc: payload::CRC };

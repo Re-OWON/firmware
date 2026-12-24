@@ -5,11 +5,11 @@
 //! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal correction, stored phase).
 use crate::fe::{Cal, Fe};
 use crate::phase::{self, Choice, ScanHost};
-use scope_core::phase::{PhaseKey, Stored};
 use crate::readout::{Holder, ReadOut};
 use crate::start::Setup;
-use crate::{image, regs, Bus};
+use crate::{Bus, image, regs};
 pub use scope_core::acquire::RecordView;
+use scope_core::phase::{PhaseKey, Stored};
 
 /// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a running recorder for the
 /// read-back; `shot_release` resumes it). Every `start` -> `Running`.
@@ -91,8 +91,18 @@ pub struct Acquire {
 
 impl Acquire {
     pub const fn new() -> Self {
-        Acquire { last_fe: None, trig_mean: [0; 2], triggered: false, record_gen: 0, run: RunState::Running, choice: Choice::new(),
-                  loaded: None, scanned: None, seg_pick: NO_PICK, shot_segments: 1 }
+        Acquire {
+            last_fe: None,
+            trig_mean: [0; 2],
+            triggered: false,
+            record_gen: 0,
+            run: RunState::Running,
+            choice: Choice::new(),
+            loaded: None,
+            scanned: None,
+            seg_pick: NO_PICK,
+            shot_segments: 1,
+        }
     }
 
     /// A new record generation; it ends the segment pick.
@@ -123,7 +133,12 @@ impl Acquire {
 
     /// Write `setup` and start the acquisition if the image
     /// of this map is loaded. A fresh configuration chooses its phase first (phase::Choice::chosen).
-    pub fn start<B: Bus, P: StartPort + ?Sized>(&mut self, bus: &mut B, port: &P, setup: &Setup) -> Outcome {
+    pub fn start<B: Bus, P: StartPort + ?Sized>(
+        &mut self,
+        bus: &mut B,
+        port: &P,
+        setup: &Setup,
+    ) -> Outcome {
         self.bump_gen();
         // A forced scan (rescan_phase) is spent by this start even if it returns early: no pending scan for a later start().
         // BUNDLE gate; on a Match the one reader has read build 0x06 and the image kind 0x05 too (the configuration key)
@@ -151,7 +166,8 @@ impl Acquire {
             Some((p, _)) => Some(p),
             None => match port.readout().claim(Holder::Scan) {
                 Some(mut claim) => {
-                    let mut env = phase::ScanEnv { cal: &cal, setup, kick: &mut kick, host: port.host() };
+                    let mut env =
+                        phase::ScanEnv { cal: &cal, setup, kick: &mut kick, host: port.host() };
                     Some(self.choice.chosen(&mut *bus, &mut claim, &mut env, key_of))
                 }
                 None => {
@@ -253,8 +269,17 @@ impl Acquire {
 
     /// Show segment `k` of the held segmented record `setup` (`start::select_segment`) and bump the record
     /// generation once. False (nothing written, no bump) unless the record is held, segmented and `k` is finished.
-    pub fn select_segment<B: Bus>(&mut self, bus: &mut B, setup: &Setup, k: u8, claim: &mut crate::readout::Claim<'_>) -> bool {
-        if setup.acq().segments() <= 1 || !self.held(&mut *bus, setup) || !crate::start::select_segment(bus, k, claim) {
+    pub fn select_segment<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        setup: &Setup,
+        k: u8,
+        claim: &mut crate::readout::Claim<'_>,
+    ) -> bool {
+        if setup.acq().segments() <= 1
+            || !self.held(&mut *bus, setup)
+            || !crate::start::select_segment(bus, k, claim)
+        {
             return false;
         }
         self.bump_gen();
@@ -276,10 +301,15 @@ impl Acquire {
 
     /// `segment_view` of a record the caller knows is segmented, with its held state from `held` (read only when a
     /// segment finished): the fw's draw pass passes the STATUS read it already made (one poll).
-    pub fn segment_view_held<B: Bus>(&self, bus: &mut B, held: impl FnOnce(&mut B) -> bool) -> (u8, u8, u64) {
+    pub fn segment_view_held<B: Bus>(
+        &self,
+        bus: &mut B,
+        held: impl FnOnce(&mut B) -> bool,
+    ) -> (u8, u8, u64) {
         let count = crate::start::segment_count(bus);
         let index = if self.seg_pick != NO_PICK { self.seg_pick } else { count.saturating_sub(1) };
-        let time = if count > 0 && held(&mut *bus) { crate::start::segment_time_clocks(bus) } else { 0 };
+        let time =
+            if count > 0 && held(&mut *bus) { crate::start::segment_time_clocks(bus) } else { 0 };
         (count, index, time)
     }
 

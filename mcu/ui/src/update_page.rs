@@ -1,9 +1,9 @@
 //! The page shown while the app writes the FPGA image of the update file: the step, its progress,
 //! and the warning.
 
-use crate::draw::{outline, rect, text, text_width, Area};
+use crate::draw::{Area, outline, rect, text, text_width};
 use crate::menu::slow_str;
-use crate::{palette, Code, Frame, WIDTH};
+use crate::{Code, Frame, WIDTH, palette};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -23,18 +23,28 @@ fn centred(f: &mut Frame, s: &str, y: i32, c: Code) {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn draw(f: &mut Frame, page: Page) {
-    rect(f, Area { x0: 0, x1: WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 }, palette::PANEL);
+    rect(
+        f,
+        Area { x0: 0, x1: WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 },
+        palette::PANEL,
+    );
     let (title, percent) = match page {
         Page::CheckFile(percent) => (slow_str!("Checking the update file"), percent),
         Page::WriteSpare(percent) => (slow_str!("Writing the FPGA image, part 1 of 2"), percent),
         Page::WriteMain(percent) => (slow_str!("Writing the FPGA image, part 2 of 2"), percent),
-        Page::Done => return centred(f, slow_str!("Update done, the scope switches off"), 100, Code::WHITE),
+        Page::Done => {
+            return centred(f, slow_str!("Update done, the scope switches off"), 100, Code::WHITE);
+        }
     };
     centred(f, title, 100, Code::WHITE);
     outline(f, BAR, Code::WHITE);
     let filled = (BAR.x1 - BAR.x0 - 3) * percent.min(100) as i32 / 100;
     if filled > 0 {
-        rect(f, Area { x0: BAR.x0 + 2, x1: BAR.x0 + 1 + filled, y0: BAR.y0 + 2, y1: BAR.y1 - 2 }, palette::GREEN);
+        rect(
+            f,
+            Area { x0: BAR.x0 + 2, x1: BAR.x0 + 1 + filled, y0: BAR.y0 + 2, y1: BAR.y1 - 2 },
+            palette::GREEN,
+        );
     }
     centred(f, slow_str!("Do not switch off, leave the charger in"), 155, palette::RED);
 }

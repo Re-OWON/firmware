@@ -12,8 +12,8 @@
 //! larger of |min| and |max| (exact for every file whose values need fewer digits).
 use crate::{FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
-use fpgamap::gen::{Applied, Gen, GenCal, GenRegs, TablePreview, Upload, FULL, TABLE_LEN};
 use fpgamap::Bus;
+use fpgamap::gen::{Applied, FULL, Gen, GenCal, GenRegs, TABLE_LEN, TablePreview, Upload};
 
 /// The file of slot 1..8.
 pub const ARB_FILE_NAMES: [&str; 8] = numbered_names!("ARB", "CSV");
@@ -51,7 +51,15 @@ impl Dec {
 
     /// Signed order.
     fn less(&self, o: &Dec) -> bool {
-        let sign = |d: &Dec| if d.m == 0 { 0 } else if d.neg { -1 } else { 1 };
+        let sign = |d: &Dec| {
+            if d.m == 0 {
+                0
+            } else if d.neg {
+                -1
+            } else {
+                1
+            }
+        };
         let (a, b) = (sign(self), sign(o));
         if a != b || a == 0 {
             return a < b;
@@ -149,7 +157,15 @@ impl Default for Parser {
 
 impl Parser {
     pub const fn new() -> Parser {
-        Parser { m: 0, e: 0, exp: 0, digits: 0, num: Num::Start, flags: 0, cand: Dec { m: 0, e: 0, neg: false } }
+        Parser {
+            m: 0,
+            e: 0,
+            exp: 0,
+            digits: 0,
+            num: Num::Start,
+            flags: 0,
+            cand: Dec { m: 0, e: 0, neg: false },
+        }
     }
 
     fn digit(&mut self, d: u8, frac: bool) {
@@ -172,10 +188,13 @@ impl Parser {
     fn field_end(&mut self) {
         let num = match self.num {
             Num::Int | Num::Frac | Num::ExpE | Num::ExpSign | Num::ExpDig | Num::Done => true,
-            Num::Start | Num::Bom1 | Num::Bom2 | Num::Lead | Num::Sign | Num::Dot | Num::Not => false,
+            Num::Start | Num::Bom1 | Num::Bom2 | Num::Lead | Num::Sign | Num::Dot | Num::Not => {
+                false
+            }
         };
         if num {
-            let exp = if matches!(self.num, Num::ExpE | Num::ExpSign) { 0 } else { i32::from(self.exp) };
+            let exp =
+                if matches!(self.num, Num::ExpE | Num::ExpSign) { 0 } else { i32::from(self.exp) };
             let exp = if self.flags & EXP_NEG != 0 { -exp } else { exp };
             self.cand = Dec::new(self.m, i32::from(self.e) + exp, self.flags & NEG != 0);
             self.flags |= HAVE;
@@ -314,12 +333,20 @@ struct Feed {
 impl Feed {
     /// Value `v` (the next one) to the sink: every virtual sample i with floor(i x N / TABLE_LEN) = j. False when all
     /// N values are in (a value beyond the count: Bad file).
-    fn value(&mut self, count: &Count, scale: (i32, i64, i64), v: &Dec, sink: &mut impl FnMut(usize, u16)) -> bool {
+    fn value(
+        &mut self,
+        count: &Count,
+        scale: (i32, i64, i64),
+        v: &Dec,
+        sink: &mut impl FnMut(usize, u16),
+    ) -> bool {
         if self.j >= count.n {
             return false;
         }
         let c = code(v, scale);
-        while usize::from(self.i) < TABLE_LEN && u32::from(self.i) * count.n / TABLE_LEN as u32 == self.j {
+        while usize::from(self.i) < TABLE_LEN
+            && u32::from(self.i) * count.n / TABLE_LEN as u32 == self.j
+        {
             sink(usize::from(self.i), c);
             self.i += 1;
         }
@@ -405,7 +432,11 @@ impl ArbLoad {
     pub const fn new() -> ArbLoad {
         ArbLoad {
             parser: Parser::new(),
-            count: Count { n: 0, min: Dec { m: 0, e: 0, neg: false }, max: Dec { m: 0, e: 0, neg: false } },
+            count: Count {
+                n: 0,
+                min: Dec { m: 0, e: 0, neg: false },
+                max: Dec { m: 0, e: 0, neg: false },
+            },
             feed: Feed { j: 0, i: 0 },
             upload: Upload::new(),
             preview: TablePreview::new(),
@@ -516,7 +547,13 @@ impl ArbLoad {
     }
 
     /// The lent part of `poll`: the file looked up again (gone / changed = Bad file), cluster `at` read and parsed.
-    fn cluster_step<D: Lend, B: Bus>(&mut self, d: &mut D, sector: &mut Sector, bus: &mut B, name: &str) -> Result<(), FileResult> {
+    fn cluster_step<D: Lend, B: Bus>(
+        &mut self,
+        d: &mut D,
+        sector: &mut Sector,
+        bus: &mut B,
+        name: &str,
+    ) -> Result<(), FileResult> {
         let v = Volume::mount(d).map_err(|_| FileResult::BadFile)?;
         let e = match v.lookup(d, name) {
             Ok(Some(e)) if !e.is_dir() => e,
@@ -529,7 +566,11 @@ impl ArbLoad {
         }
         let entry = Entry { cluster: e.cluster, size: self.size, ..e };
         let offset = u32::from(self.at) * crate::SECTOR;
-        let n = if offset < self.size { v.read(d, &entry, offset, &mut sector[..]).map_err(|_| FileResult::BadFile)? } else { 0 };
+        let n = if offset < self.size {
+            v.read(d, &entry, offset, &mut sector[..]).map_err(|_| FileResult::BadFile)?
+        } else {
+            0
+        };
         let last = offset + n as u32 >= self.size;
         self.at = self.at.checked_add(1).ok_or(FileResult::BadFile)?;
         match self.step {
@@ -544,7 +585,8 @@ impl ArbLoad {
                 }
                 if last {
                     self.count.scaling().ok_or(FileResult::BadFile)?;
-                    (self.parser, self.feed, self.at, self.step) = (Parser::new(), Feed::default(), 0, Step::Feed);
+                    (self.parser, self.feed, self.at, self.step) =
+                        (Parser::new(), Feed::default(), 0, Step::Feed);
                     self.upload.start(bus);
                     self.preview.clear();
                 }
@@ -557,7 +599,8 @@ impl ArbLoad {
                     preview.sample(i, c);
                 };
                 let feed = &mut self.feed;
-                if !self.parser.run(&sector[..n], last, |x| feed.value(count, scale, &x, &mut sink)) {
+                if !self.parser.run(&sector[..n], last, |x| feed.value(count, scale, &x, &mut sink))
+                {
                     return Err(FileResult::BadFile);
                 }
                 if last {
@@ -574,7 +617,14 @@ impl ArbLoad {
 
     /// After `ArbPass::Ready`: point 0 (through the address wrap), the settings of `g` and, with `on`, the output on
     /// (off = the table is loaded, the output stays off). Idle after.
-    pub fn finish<B: Bus>(&mut self, bus: &mut B, cal: &GenCal, g: &Gen, on: bool, applied: &mut Applied) -> Option<GenRegs> {
+    pub fn finish<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        cal: &GenCal,
+        g: &Gen,
+        on: bool,
+        applied: &mut Applied,
+    ) -> Option<GenRegs> {
         if self.step != Step::Ready {
             return None;
         }
@@ -624,7 +674,8 @@ impl Link {
     }
     /// A Gen for file slot `slot` (1..=8) was asked for: nothing is rendered, the pass loads it.
     pub fn request(&mut self, slot: u8) {
-        let stale = if self.0 & (LINK_SLOT | LINK_RENDER | LINK_STALE) != 0 { LINK_STALE } else { 0 };
+        let stale =
+            if self.0 & (LINK_SLOT | LINK_RENDER | LINK_STALE) != 0 { LINK_STALE } else { 0 };
         self.0 = (self.0 & LINK_RUNNING) | LINK_TOUCHED | stale | (slot & LINK_SLOT);
     }
     /// The pending request replays a revert (fw `arb_revert`): the table holds neither it nor the Type before it (a load
@@ -636,7 +687,8 @@ impl Link {
     }
     /// The output off was written: it supersedes a pending request and a running load or render.
     pub fn rendered(&mut self) {
-        let stale = if self.0 & (LINK_SLOT | LINK_RENDER | LINK_STALE) != 0 { LINK_STALE } else { 0 };
+        let stale =
+            if self.0 & (LINK_SLOT | LINK_RENDER | LINK_STALE) != 0 { LINK_STALE } else { 0 };
         self.0 = (self.0 & LINK_RUNNING) | LINK_TOUCHED | stale; // a later request of the same pass stays stale
     }
     /// A built-in table is wanted (the app's current setting): the pass feeds it over several passes

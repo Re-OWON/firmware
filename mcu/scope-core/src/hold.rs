@@ -30,8 +30,11 @@ use crate::chan_math::LaneOwner;
 
 #[path = "hold_ets.rs"]
 mod ets;
-pub use ets::{EtsPhase, EtsReport, EtsRun, EtsState, ACQ_ETS, ETS_AGE, ETS_HIST, ETS_MIN_RATIO, ETS_MIN_STEP, ETS_WIDE_RATIO};
-use crate::spans::{Frame, Span, EMPTY, SPAN_COLS, Y_BOTTOM, Y_TOP};
+use crate::spans::{EMPTY, Frame, SPAN_COLS, Span, Y_BOTTOM, Y_TOP};
+pub use ets::{
+    ACQ_ETS, ETS_AGE, ETS_HIST, ETS_MIN_RATIO, ETS_MIN_STEP, ETS_WIDE_RATIO, EtsPhase, EtsReport,
+    EtsRun, EtsState,
+};
 
 /// The HOR page 2 F3 options, index = `HoldMode as u8`.
 pub const HOLD_OPTIONS: [&str; 5] = ["Normal", "Average", "Envelope", "Persist", "Mask"];
@@ -277,9 +280,30 @@ impl Hold {
     /// Build-time guard of `init` (never called): an added `Hold` field fails this exhaustive pattern until `init` writes it.
     #[allow(dead_code)]
     fn init_fields_exhaustive(h: &Self) {
-        let Hold { lane0: _, lane1: _, trend_owner: _, trend_len: _, trend_kind: _, trend_range: _, mode: _, fresh: _,
-                   stopped_seen: _, frozen: _, key: _, fed_gen: _, gen_start_ms: _, last_ms: _, mask_tested: _,
-                   mask_failed: _, mask_off: _, stop: _, lane1_fed: _, fft_fed: _, mask_lane1: _, ets: _ } = h;
+        let Hold {
+            lane0: _,
+            lane1: _,
+            trend_owner: _,
+            trend_len: _,
+            trend_kind: _,
+            trend_range: _,
+            mode: _,
+            fresh: _,
+            stopped_seen: _,
+            frozen: _,
+            key: _,
+            fed_gen: _,
+            gen_start_ms: _,
+            last_ms: _,
+            mask_tested: _,
+            mask_failed: _,
+            mask_off: _,
+            stop: _,
+            lane1_fed: _,
+            fft_fed: _,
+            mask_lane1: _,
+            ets: _,
+        } = h;
     }
 
     pub fn mode(&self) -> HoldMode {
@@ -574,9 +598,11 @@ impl Hold {
             return; // the stop is on its way: the first failing record stays the last tested
         }
         self.fed_gen = feed.gen;
-        let lane1_owner = matches!(feed.lane1, LaneOwner::Ch2 | LaneOwner::Math) && feed.lane1 == self.mask_lane1;
+        let lane1_owner =
+            matches!(feed.lane1, LaneOwner::Ch2 | LaneOwner::Math) && feed.lane1 == self.mask_lane1;
         let lane1 = !self.trend_owner && lane1_owner;
-        let fail = lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
+        let fail =
+            lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
         self.mask_tested = self.mask_tested.wrapping_add(1);
         self.mask_failed = self.mask_failed.wrapping_add(fail as u32);
         if fail && self.stop & STOP_ON_FAIL != 0 {
@@ -598,7 +624,11 @@ impl Hold {
             return;
         }
         let both = age >= 2 * PERSIST_GEN_MS;
-        self.gen_start_ms = self.gen_start_ms.wrapping_add(if both { age - age % PERSIST_GEN_MS } else { PERSIST_GEN_MS });
+        self.gen_start_ms = self.gen_start_ms.wrapping_add(if both {
+            age - age % PERSIST_GEN_MS
+        } else {
+            PERSIST_GEN_MS
+        });
         let age_words = |words: &mut [u32; SPAN_COLS]| {
             for w in words.iter_mut() {
                 *w = if both { gens_pack(EMPTY, EMPTY) } else { gens_pack(EMPTY, gens_word(*w).0) };

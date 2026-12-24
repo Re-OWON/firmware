@@ -227,7 +227,12 @@ pub struct Lpf {
 impl Lpf {
     /// The filter of `math`; None for the two-lane ops.
     pub fn of(math: &Math) -> Option<Lpf> {
-        math.lpf_lane().map(|lane| Lpf { acc: [None; 2], shift: math.shift as u32, pos: math.pos[lane], lane })
+        math.lpf_lane().map(|lane| Lpf {
+            acc: [None; 2],
+            shift: math.shift as u32,
+            pos: math.pos[lane],
+            lane,
+        })
     }
 
     /// One record index (the raw codes of lane A and B): the filtered value of the source lane (ground referenced).
@@ -284,7 +289,11 @@ impl PairStream {
     /// Stages lane A's next chunk (<= STAGE_POPS pops, the code = the low byte; PEAK: an even count). A chunk not
     /// yet combined is replaced.
     pub fn lane_a(&mut self, pops: &[u16]) {
-        debug_assert!(pops.len() <= STAGE_POPS && (!self.peak || pops.len() % 2 == 0), "chunk {}", pops.len());
+        debug_assert!(
+            pops.len() <= STAGE_POPS && (!self.peak || pops.len() % 2 == 0),
+            "chunk {}",
+            pops.len()
+        );
         let n = pops.len().min(STAGE_POPS);
         for (s, &p) in self.stage.iter_mut().zip(&pops[..n]) {
             *s = code(p);
@@ -306,7 +315,9 @@ impl PairStream {
         let m = &self.math;
         if let Some(f) = self.lpf.as_mut() {
             if self.peak {
-                for ((o, pa), pb) in out.chunks_exact_mut(2).zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
+                for ((o, pa), pb) in
+                    out.chunks_exact_mut(2).zip(a.chunks_exact(2)).zip(b.chunks_exact(2))
+                {
                     let (lo, hi) = f.step_pair([pa[0], pa[1]], [code(pb[0]), code(pb[1])]);
                     (o[0], o[1]) = (lo as i16, hi as i16);
                 }
@@ -440,7 +451,12 @@ fn bounds<K: Kernel>(k: K, pos: [i32; 2], a: &[i8], b: &[u16], out: &mut [i16]) 
     for ((o, pa), pb) in out.chunks_exact_mut(2).zip(a.chunks_exact(2)).zip(b.chunks_exact(2)) {
         let (a0, a1) = (pa[0] as i32, pa[1] as i32);
         let (b0, b1) = (code(pb[0]) as i32, code(pb[1]) as i32);
-        let (lo, hi) = k.bounds(a0.min(a1) - pos[0], a0.max(a1) - pos[0], b0.min(b1) - pos[1], b0.max(b1) - pos[1]);
+        let (lo, hi) = k.bounds(
+            a0.min(a1) - pos[0],
+            a0.max(a1) - pos[0],
+            b0.min(b1) - pos[1],
+            b0.max(b1) - pos[1],
+        );
         o[0] = lo as i16;
         o[1] = hi as i16;
     }
@@ -478,8 +494,9 @@ pub const fn op_of(index: u8) -> Option<Op> {
 /// The math of the packed Math choice `index` (`pack`) over the lanes of `setup` (ground = channel position, V/div at the probe tip:
 /// the BNC V/div x `probe`, the menu factor as ui::screen::tip_vdiv_uv); None = Off.
 pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Option<Math> {
-    let lane = |c: usize| {
-        Lane { pos: setup.ch[c].pos, vdiv_uv: crate::fe::vdiv_uv(setup.ch[c].range) as u64 * probe[c].max(1) as u64 }
+    let lane = |c: usize| Lane {
+        pos: setup.ch[c].pos,
+        vdiv_uv: crate::fe::vdiv_uv(setup.ch[c].range) as u64 * probe[c].max(1) as u64,
     };
     op_of(index).map(|op| Math::new(op, lane(0), lane(1)).with_cutoff(index >> 4))
 }
@@ -491,18 +508,28 @@ pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Opti
 /// window stays, the filter runs over its pops). Pre-roll: the read starts min(4 << k, samples before it)
 /// samples early (the start transient decays to e^-4 before the first drawn sample); those `lead` samples are
 /// filtered, not drawn. The other ops: `window::take_window`, no lead.
-pub fn display_read(math: &Math, display: &crate::window::Window, acq: &crate::acq::Acq) -> (crate::window::Window, u16) {
-    use crate::window::{take_window, Mode, Window};
+pub fn display_read(
+    math: &Math,
+    display: &crate::window::Window,
+    acq: &crate::acq::Acq,
+) -> (crate::window::Window, u16) {
+    use crate::window::{Mode, Window, take_window};
     let read = take_window(display);
     if math.lpf_lane().is_none() {
         return (read, 0);
     }
     let base = match display.mode {
         Mode::Zip(_) if acq.peak_active() => return (read, 0),
-        Mode::Zip(_) => Window { mode: Mode::Pass, win_start: display.win_start, win_len: display.span().min(u16::MAX as u32) as u16 },
+        Mode::Zip(_) => Window {
+            mode: Mode::Pass,
+            win_start: display.win_start,
+            win_len: display.span().min(u16::MAX as u32) as u16,
+        },
         _ => read,
     };
-    let lead = (4u32 << math.shift).min(base.win_start.max(0) as u32).min((u16::MAX - base.win_len) as u32) as u16;
+    let lead = (4u32 << math.shift)
+        .min(base.win_start.max(0) as u32)
+        .min((u16::MAX - base.win_len) as u32) as u16;
     (Window { win_start: base.win_start - lead as i32, win_len: base.win_len + lead, ..base }, lead)
 }
 
@@ -527,7 +554,12 @@ mod tests {
                 Op::Add => (self.code(al, bl), self.code(ah, bh)),
                 Op::Sub => (self.code(al, bh), self.code(ah, bl)),
                 Op::Mul => {
-                    let c = [self.code(al, bl), self.code(al, bh), self.code(ah, bl), self.code(ah, bh)];
+                    let c = [
+                        self.code(al, bl),
+                        self.code(al, bh),
+                        self.code(ah, bl),
+                        self.code(ah, bh),
+                    ];
                     (c.iter().copied().min().unwrap_or(0), c.iter().copied().max().unwrap_or(0))
                 }
                 Op::Lpf1 => (self.code(al, 0), self.code(ah, 0)),
@@ -586,7 +618,11 @@ mod tests {
                                 Op::Mul => reference(Op::Mul, a, b, v, v),
                                 Op::Lpf1 | Op::Lpf2 => unreachable!(),
                             };
-                            assert_eq!(m.code(ca as i8, cb as i8) as i32, want, "{op:?} pos {pa},{pb} codes {ca},{cb}");
+                            assert_eq!(
+                                m.code(ca as i8, cb as i8) as i32,
+                                want,
+                                "{op:?} pos {pa},{pb} codes {ca},{cb}"
+                            );
                         }
                     }
                 }
@@ -610,7 +646,11 @@ mod tests {
                         for ca in -128..=127i32 {
                             for cb in -128..=127i32 {
                                 let want = reference(op, ca - pa, cb - pb, va, vb);
-                                assert_eq!(m.code(ca as i8, cb as i8) as i32, want, "{op:?} {va}/{vb} codes {ca},{cb}");
+                                assert_eq!(
+                                    m.code(ca as i8, cb as i8) as i32,
+                                    want,
+                                    "{op:?} {va}/{vb} codes {ca},{cb}"
+                                );
                             }
                         }
                     }
@@ -627,14 +667,14 @@ mod tests {
         // (vB uV, Add, Sub), vA = 1 V; vB finer: Add = round(100 + 37 vB / 1 V)
         let rows: [(u64, i16, i16); 10] = [
             (1_000_000, 137, 63),
-            (500_000, 119, 82),  // 118.5 -> 119; 81.5 -> 82
-            (200_000, 107, 93),  // 107.4, 92.6
-            (100_000, 104, 96),  // 103.7, 96.3
-            (50_000, 102, 98),   // 101.85, 98.15
-            (20_000, 101, 99),   // 100.74, 99.26
-            (10_000, 100, 100),  // 100.37, 99.63
-            (5_000_000, 57, -17), // vB coarser: (100 x 0.2 + 37) = 57, 20 - 37
-            (2_000_000, 87, 13), // 50 + 37, 50 - 37
+            (500_000, 119, 82),    // 118.5 -> 119; 81.5 -> 82
+            (200_000, 107, 93),    // 107.4, 92.6
+            (100_000, 104, 96),    // 103.7, 96.3
+            (50_000, 102, 98),     // 101.85, 98.15
+            (20_000, 101, 99),     // 100.74, 99.26
+            (10_000, 100, 100),    // 100.37, 99.63
+            (5_000_000, 57, -17),  // vB coarser: (100 x 0.2 + 37) = 57, 20 - 37
+            (2_000_000, 87, 13),   // 50 + 37, 50 - 37
             (10_000_000, 47, -27), // 10 + 37, 10 - 37
         ];
         for (vb, add, sub) in rows {
@@ -660,21 +700,36 @@ mod tests {
                     for &pb in &probes {
                         let mut s = crate::start::Setup::default();
                         (s.ch[0].range, s.ch[1].range) = (ra, rb);
-                        let (va, vb) = (crate::fe::vdiv_uv(ra) as u64 * pa as u64, crate::fe::vdiv_uv(rb) as u64 * pb as u64);
+                        let (va, vb) = (
+                            crate::fe::vdiv_uv(ra) as u64 * pa as u64,
+                            crate::fe::vdiv_uv(rb) as u64 * pb as u64,
+                        );
                         let tip = |op, p| of_setup(op, &s, p).unwrap();
                         let m = tip(1, [pa, pb]);
                         assert_eq!(m.vdiv_uv, [va, vb], "ranges {ra} {rb} probes {pa} {pb}");
                         assert_eq!(m.unit(), Unit::Uv(va.max(vb)), "Add unit {ra} {rb} {pa} {pb}");
-                        assert_eq!(tip(3, [pa, pb]).unit(), Unit::Uv2(va as u128 * vb as u128), "Mul unit {ra} {rb} {pa} {pb}");
+                        assert_eq!(
+                            tip(3, [pa, pb]).unit(),
+                            Unit::Uv2(va as u128 * vb as u128),
+                            "Mul unit {ra} {rb} {pa} {pb}"
+                        );
                         assert_eq!(tip(4, [pa, pb]).unit(), Unit::Uv(va), "Lpf1 unit");
                         assert_eq!(tip(5, [pa, pb]).unit(), Unit::Uv(vb), "Lpf2 unit");
                         // Add / Sub ratio: the finer lane's weight is vfine / vcoarse within the Q_MAX rounding, the coarser one's 1
                         let (ka, kb) = (m.ka as f64 / m.q as f64, m.kb as f64 / m.q as f64);
-                        let (ea, eb) = (va as f64 / va.max(vb) as f64, vb as f64 / va.max(vb) as f64);
-                        assert!((ka - ea).abs() <= 2.0 / Q_MAX as f64 && (kb - eb).abs() <= 2.0 / Q_MAX as f64,
-                            "ratio {ra} {rb} {pa} {pb}: {ka} {kb} vs {ea} {eb}");
+                        let (ea, eb) =
+                            (va as f64 / va.max(vb) as f64, vb as f64 / va.max(vb) as f64);
+                        assert!(
+                            (ka - ea).abs() <= 2.0 / Q_MAX as f64
+                                && (kb - eb).abs() <= 2.0 / Q_MAX as f64,
+                            "ratio {ra} {rb} {pa} {pb}: {ka} {kb} vs {ea} {eb}"
+                        );
                         let coarse_is_a = va >= vb;
-                        assert_eq!(if coarse_is_a { m.ka } else { m.kb }, m.q, "the coarser lane's weight stays 1");
+                        assert_eq!(
+                            if coarse_is_a { m.ka } else { m.kb },
+                            m.q,
+                            "the coarser lane's weight stays 1"
+                        );
                     }
                 }
             }
@@ -685,7 +740,16 @@ mod tests {
         s.ch[1].range = crate::fe::RANGE_MAX;
         let m = of_setup(1, &s, [1000, 1000]).unwrap();
         assert_eq!(m.unit(), Unit::Uv(10_000_000_000));
-        assert_eq!(format!("{} V/div", match m.unit() { Unit::Uv(v) => v / 1_000_000, Unit::Uv2(_) => 0 }), "10000 V/div");
+        assert_eq!(
+            format!(
+                "{} V/div",
+                match m.unit() {
+                    Unit::Uv(v) => v / 1_000_000,
+                    Unit::Uv2(_) => 0,
+                }
+            ),
+            "10000 V/div"
+        );
         // both lanes: Add code at the equal 1e10 V/div is a + b
         assert_eq!(m.code(100, 37), 137);
     }
@@ -703,7 +767,10 @@ mod tests {
                         Op::Add => ca as f64 + cb as f64 * vb as f64 / va as f64,
                         _ => ca as f64 - cb as f64 * vb as f64 / va as f64,
                     };
-                    assert!((m.code(ca as i8, cb as i8) as f64 - exact).abs() <= 0.5 + 406.0 / Q_MAX as f64);
+                    assert!(
+                        (m.code(ca as i8, cb as i8) as f64 - exact).abs()
+                            <= 0.5 + 406.0 / Q_MAX as f64
+                    );
                 }
             }
         }
@@ -785,10 +852,13 @@ mod tests {
                     got.extend_from_slice(&out[..n]);
                 }
                 let want: Vec<i16> = if peak {
-                    (0..500).flat_map(|i| {
-                        let (lo, hi) = m.peak((a[2 * i], a[2 * i + 1]), (b[2 * i], b[2 * i + 1]));
-                        [lo, hi]
-                    }).collect()
+                    (0..500)
+                        .flat_map(|i| {
+                            let (lo, hi) =
+                                m.peak((a[2 * i], a[2 * i + 1]), (b[2 * i], b[2 * i + 1]));
+                            [lo, hi]
+                        })
+                        .collect()
                 } else {
                     a.iter().zip(&b).map(|(&x, &y)| m.code(x, y)).collect()
                 };
@@ -821,7 +891,9 @@ mod tests {
             maths.push(Math::new(op, lane(7, 5_000), lane(-9, 2_000_000_000)));
         }
         assert!(maths.iter().any(|m| m.q == 1) && maths.iter().any(|m| m.q > 1));
-        let all: std::vec::Vec<(i8, i8)> = (-128..=127i32).flat_map(|a| (-128..=127i32).map(move |b| (a as i8, b as i8))).collect();
+        let all: std::vec::Vec<(i8, i8)> = (-128..=127i32)
+            .flat_map(|a| (-128..=127i32).map(move |b| (a as i8, b as i8)))
+            .collect();
         let grid: std::vec::Vec<i8> = (0..=16).map(|i| (i * 255 / 16 - 128) as i8).collect();
         let mut x = 0x1234_5678u32;
         let mut rnd = || {
@@ -830,12 +902,15 @@ mod tests {
             x ^= x << 5;
             x as u8 as i8
         };
-        let random: std::vec::Vec<[i8; 4]> = (0..20_000).map(|_| [rnd(), rnd(), rnd(), rnd()]).collect();
+        let random: std::vec::Vec<[i8; 4]> =
+            (0..20_000).map(|_| [rnd(), rnd(), rnd(), rnd()]).collect();
         for m in maths {
             // plain + pops form: every pair, chunks of STAGE_POPS (the last one shorter: 65536 = 1024 x 64)
             for chunk in all.chunks(STAGE_POPS - 1) {
-                let a: std::vec::Vec<u16> = chunk.iter().map(|p| p.0 as u8 as u16 | 0x5A00).collect();
-                let b: std::vec::Vec<u16> = chunk.iter().map(|p| p.1 as u8 as u16 | 0xA500).collect();
+                let a: std::vec::Vec<u16> =
+                    chunk.iter().map(|p| p.0 as u8 as u16 | 0x5A00).collect();
+                let b: std::vec::Vec<u16> =
+                    chunk.iter().map(|p| p.1 as u8 as u16 | 0xA500).collect();
                 let mut ps = PairStream::new(m, false);
                 ps.lane_a(&a);
                 let mut out = [0i16; STAGE_POPS];
@@ -845,7 +920,11 @@ mod tests {
                 assert_eq!(ps.lane_b_pops(&mut pops), chunk.len());
                 for (i, &(ca, cb)) in chunk.iter().enumerate() {
                     assert_eq!(out[i], m.code(ca, cb), "{m:?} code({ca}, {cb})");
-                    assert_eq!(pops[i], span_code(m.code(ca, cb)) as i16 as u16, "{m:?} pops({ca}, {cb})");
+                    assert_eq!(
+                        pops[i],
+                        span_code(m.code(ca, cb)) as i16 as u16,
+                        "{m:?} pops({ca}, {cb})"
+                    );
                 }
             }
             // PEAK: sorted grid quads (al <= ah, bl <= bh, both orders of each pair) + raw random quads
@@ -862,8 +941,10 @@ mod tests {
             }
             quads.extend_from_slice(&random);
             for chunk in quads.chunks(STAGE_POPS / 2) {
-                let a: std::vec::Vec<u16> = chunk.iter().flat_map(|q| [q[0] as u8 as u16, q[1] as u8 as u16]).collect();
-                let b: std::vec::Vec<u16> = chunk.iter().flat_map(|q| [q[2] as u8 as u16, q[3] as u8 as u16]).collect();
+                let a: std::vec::Vec<u16> =
+                    chunk.iter().flat_map(|q| [q[0] as u8 as u16, q[1] as u8 as u16]).collect();
+                let b: std::vec::Vec<u16> =
+                    chunk.iter().flat_map(|q| [q[2] as u8 as u16, q[3] as u8 as u16]).collect();
                 let mut ps = PairStream::new(m, true);
                 ps.lane_a(&a);
                 let mut out = [0i16; STAGE_POPS];
@@ -900,7 +981,12 @@ mod tests {
     /// f64 reference: y += (x - y) / 2^k, primed with the first sample.
     fn lpf_reference(x: &[i32], k: u32) -> Vec<f64> {
         let mut y = x[0] as f64;
-        x.iter().map(|&v| { y += (v as f64 - y) / (1u32 << k) as f64; y }).collect()
+        x.iter()
+            .map(|&v| {
+                y += (v as f64 - y) / (1u32 << k) as f64;
+                y
+            })
+            .collect()
     }
 
     /// A Peak-detect record's pops are (max, min) pairs in either order; each bound has its own
@@ -926,19 +1012,28 @@ mod tests {
                         if i % 3 == 0 { (hi as i8, lo as i8) } else { (lo as i8, hi as i8) }
                     })
                     .collect();
-                let other: Vec<(i8, i8)> = pairs.iter().map(|_| (rnd(60) as i8, rnd(60) as i8 - 60)).collect();
+                let other: Vec<(i8, i8)> =
+                    pairs.iter().map(|_| (rnd(60) as i8, rnd(60) as i8 - 60)).collect();
                 let (pa, pb) = if op == Op::Lpf1 { (&pairs, &other) } else { (&other, &pairs) };
                 let (mut lo_acc, mut hi_acc) = (None, None);
                 let want: Vec<i16> = pairs
                     .iter()
                     .flat_map(|&(x, y)| {
                         let (lo, hi) = (x.min(y) as i32 - pos, x.max(y) as i32 - pos);
-                        [lpf_step(&mut lo_acc, lo, m.shift as u32) as i16, lpf_step(&mut hi_acc, hi, m.shift as u32) as i16]
+                        [
+                            lpf_step(&mut lo_acc, lo, m.shift as u32) as i16,
+                            lpf_step(&mut hi_acc, hi, m.shift as u32) as i16,
+                        ]
                     })
                     .collect();
-                let flat = |v: &[(i8, i8)]| v.iter().flat_map(|&(x, y)| [x, y]).collect::<Vec<i8>>();
+                let flat =
+                    |v: &[(i8, i8)]| v.iter().flat_map(|&(x, y)| [x, y]).collect::<Vec<i8>>();
                 for chunk in [2, 8, 62] {
-                    assert_eq!(run_lpf(m, &flat(pa), &flat(pb), chunk, true), want, "{op:?} cutoff {cutoff} chunk {chunk}");
+                    assert_eq!(
+                        run_lpf(m, &flat(pa), &flat(pb), chunk, true),
+                        want,
+                        "{op:?} cutoff {cutoff} chunk {chunk}"
+                    );
                 }
                 assert!(want.chunks(2).all(|p| p[0] <= p[1]), "lo <= hi");
                 // the state after the first half resumes the second: both bounds carried
@@ -948,7 +1043,10 @@ mod tests {
                 let run = |ps: &mut PairStream, a: &[i8], b: &[i8]| {
                     let mut out = Vec::new();
                     for (ca, cb) in a.chunks(62).zip(b.chunks(62)) {
-                        let (xa, xb): (Vec<u16>, Vec<u16>) = (ca.iter().map(|&c| c as u8 as u16).collect(), cb.iter().map(|&c| c as u8 as u16).collect());
+                        let (xa, xb): (Vec<u16>, Vec<u16>) = (
+                            ca.iter().map(|&c| c as u8 as u16).collect(),
+                            cb.iter().map(|&c| c as u8 as u16).collect(),
+                        );
                         let mut o = vec![0i16; ca.len()];
                         ps.lane_a(&xa);
                         let n = ps.lane_b(&xb, &mut o);
@@ -971,7 +1069,10 @@ mod tests {
         for cutoff in 0..CUTOFF_SHIFTS.len() as u8 {
             let m = lpf_math(Op::Lpf1, cutoff);
             let mut acc = None;
-            let want: Vec<i16> = x.iter().map(|&v| lpf_step(&mut acc, v as i32 - m.pos[0], m.shift as u32) as i16).collect();
+            let want: Vec<i16> = x
+                .iter()
+                .map(|&v| lpf_step(&mut acc, v as i32 - m.pos[0], m.shift as u32) as i16)
+                .collect();
             for chunk in [1, 7, 64] {
                 assert_eq!(run_lpf(m, &x, &x, chunk, false), want, "cutoff {cutoff} chunk {chunk}");
             }
@@ -979,7 +1080,11 @@ mod tests {
             let pops: Vec<u16> = x.iter().map(|&c| c as u8 as u16).collect();
             ps.lane_a(&pops[..64]);
             ps.lane_b(&pops[..64], &mut [0i16; 64]);
-            assert_eq!(ps.filter_state(), [acc_after(&x[..64], m), None], "the Sample state is bound 0 only");
+            assert_eq!(
+                ps.filter_state(),
+                [acc_after(&x[..64], m), None],
+                "the Sample state is bound 0 only"
+            );
         }
     }
 
@@ -1021,7 +1126,11 @@ mod tests {
         // (option, fs / fc) as labelled
         for (cutoff, ratio) in [22.0f64, 47.0, 97.0, 198.0, 399.0].into_iter().enumerate() {
             let n = 3000usize;
-            let x: Vec<i8> = (0..n).map(|i| (100.0 * (2.0 * core::f64::consts::PI * i as f64 / ratio).sin()).round() as i8).collect();
+            let x: Vec<i8> = (0..n)
+                .map(|i| {
+                    (100.0 * (2.0 * core::f64::consts::PI * i as f64 / ratio).sin()).round() as i8
+                })
+                .collect();
             let y = run_lpf(lpf_math(Op::Lpf1, cutoff as u8), &x, &x, 64, false);
             let peak = y[n - 2 * ratio as usize..].iter().map(|&v| v.abs()).max().unwrap() as f64;
             let gain = peak / 100.0;
@@ -1032,7 +1141,13 @@ mod tests {
     #[test]
     fn lpf_attenuates_a_high_frequency_and_keeps_a_low_one() {
         let m = lpf_math(Op::Lpf1, 2); // Fs/97
-        let tone = |ratio: f64| -> Vec<i8> { (0..2000).map(|i| (100.0 * (2.0 * core::f64::consts::PI * i as f64 / ratio).sin()).round() as i8).collect() };
+        let tone = |ratio: f64| -> Vec<i8> {
+            (0..2000)
+                .map(|i| {
+                    (100.0 * (2.0 * core::f64::consts::PI * i as f64 / ratio).sin()).round() as i8
+                })
+                .collect()
+        };
         let hi = run_lpf(m, &tone(8.0), &tone(8.0), 64, false);
         assert!(hi[1000..].iter().all(|&v| v.abs() <= 12), "Fs/8 is cut");
         let lo = run_lpf(m, &tone(1000.0), &tone(1000.0), 64, false);
@@ -1064,8 +1179,8 @@ mod tests {
     /// and the 200 us/div 4K read (pops per lane and frame) are printed (`--nocapture`).
     #[test]
     fn lpf_display_reads_fit_the_window_length() {
-        use crate::acq::{tb_ns, Acq, AcqMode, Depth, TIMEBASES};
-        use crate::window::{take_window, Mode, Window};
+        use crate::acq::{Acq, AcqMode, Depth, TIMEBASES, tb_ns};
+        use crate::window::{Mode, Window, take_window};
         let mut most = (0u16, 0u8, Depth::K4);
         for tb in 0..TIMEBASES as u8 {
             for depth in Depth::ALL {
@@ -1077,26 +1192,55 @@ mod tests {
                         let (read, lead) = display_read(&m, &win, &acq);
                         let base = take_window(&win);
                         match win.mode {
-                            Mode::Zip(_) if acq.peak_active() => assert_eq!((read, lead), (win, 0), "{acq:?}"),
+                            Mode::Zip(_) if acq.peak_active() => {
+                                assert_eq!((read, lead), (win, 0), "{acq:?}")
+                            }
                             Mode::Zip(_) => {
                                 assert_eq!(read.mode, Mode::Pass, "{acq:?}");
-                                assert_eq!(read.win_len as u32, win.span() + lead as u32, "{acq:?}: unsaturated");
+                                assert_eq!(
+                                    read.win_len as u32,
+                                    win.span() + lead as u32,
+                                    "{acq:?}: unsaturated"
+                                );
                             }
                             _ => assert_eq!(read.win_len, base.win_len + lead, "{acq:?}"),
                         }
-                        assert_eq!(read.win_start + lead as i32, if matches!(win.mode, Mode::Zip(_)) { win.win_start } else { base.win_start });
-                        assert!(lead <= 4 << 6 && read.win_start >= 0.min(base.win_start), "{acq:?}");
+                        assert_eq!(
+                            read.win_start + lead as i32,
+                            if matches!(win.mode, Mode::Zip(_)) {
+                                win.win_start
+                            } else {
+                                base.win_start
+                            }
+                        );
+                        assert!(
+                            lead <= 4 << 6 && read.win_start >= 0.min(base.win_start),
+                            "{acq:?}"
+                        );
                         if read.win_len > most.0 {
                             most = (read.win_len, tb, depth);
                         }
-                        if tb_ns(tb as usize) == 200_000 && depth == Depth::K4 && mode == AcqMode::Sample && ch_on == [true, true] {
-                            std::println!("200 us/div 4K: {win:?} -> read {read:?} lead {lead}: {} pops per lane", read.win_len);
+                        if tb_ns(tb as usize) == 200_000
+                            && depth == Depth::K4
+                            && mode == AcqMode::Sample
+                            && ch_on == [true, true]
+                        {
+                            std::println!(
+                                "200 us/div 4K: {win:?} -> read {read:?} lead {lead}: {} pops per lane",
+                                read.win_len
+                            );
                         }
                     }
                 }
             }
         }
-        std::println!("largest read: {} pops per lane (tb {} = {} ns/div, {:?})", most.0, most.1, tb_ns(most.1 as usize), most.2);
+        std::println!(
+            "largest read: {} pops per lane (tb {} = {} ns/div, {:?})",
+            most.0,
+            most.1,
+            tb_ns(most.1 as usize),
+            most.2
+        );
     }
 
     #[test]

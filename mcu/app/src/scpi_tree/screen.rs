@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 // ---- waveform data (:DATa:WAVe:SCReen*) ----
 
 /// Counts the bytes a formatter writes (the HEAD length prefix comes before the JSON).
@@ -57,8 +56,17 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let tb_ns_now = tb_ns(setup.tb as usize) as i64;
     w.write_str("{\"TIMEBASE\":{\"SCALE\":\"")?;
     w.write_str(TB_LABEL[(setup.tb as usize).min(TB_LABEL.len() - 1)])?;
-    write!(w, "\",\"HOFFSET\":{}}},", div_round(setup.h_pos_ps.saturating_mul(PX_PER_DIV as i64), tb_ns_now * 1000))?;
-    write!(w, "\"SAMPLE\":{{\"FULLSCREEN\":{n},\"SLOWMOVE\":-1,\"DATALEN\":{len},\"SAMPLERATE\":\"", n = SCREEN_POINTS, len = i.screen_len())?;
+    write!(
+        w,
+        "\",\"HOFFSET\":{}}},",
+        div_round(setup.h_pos_ps.saturating_mul(PX_PER_DIV as i64), tb_ns_now * 1000)
+    )?;
+    write!(
+        w,
+        "\"SAMPLE\":{{\"FULLSCREEN\":{n},\"SLOWMOVE\":-1,\"DATALEN\":{len},\"SAMPLERATE\":\"",
+        n = SCREEN_POINTS,
+        len = i.screen_len()
+    )?;
     rate_text(w, setup.acq().rate_milli_sps())?;
     write!(
         w,
@@ -80,9 +88,17 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
             word(coupling, COUPLING),
             word(probe, PROBE)
         )?;
-        eng_sig(w, i.tip_vdiv_uv_of(setup, c) as i64, -6, 3, " ", if i.menu()[probe as usize] >= user::PROBE_AMP_FIRST { "A" } else { "V" })?;
+        eng_sig(
+            w,
+            i.tip_vdiv_uv_of(setup, c) as i64,
+            -6,
+            3,
+            " ",
+            if i.menu()[probe as usize] >= user::PROBE_AMP_FIRST { "A" } else { "V" },
+        )?;
         write!(w, "\",\"OFFSET\":{},\"FREQUENCE\":", setup.ch[c].pos)?;
-        let freq = i.meas()[c].as_ref().and_then(|u| measure::value(u, shown, c, measure::Kind::Freq));
+        let freq =
+            i.meas()[c].as_ref().and_then(|u| measure::value(u, shown, c, measure::Kind::Freq));
         let mhz = match freq {
             Some(Value::MilliHz(mhz)) => mhz.min(i64::MAX as u64) as i64,
             _ => 0,
@@ -129,13 +145,22 @@ fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
 /// cooperative (ScreenRead): the first run suspends the message, the resumed run answers; no record
 /// (no source, no READY, e.g. at the slowest timebases, or the acquisition changed meanwhile) =
 /// -230 and no reply.
-pub(super) fn screen_q<const C: usize>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+pub(super) fn screen_q<const C: usize>(
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     screen_query(C, i, call, out)
 }
 
 /// Shared body of the `screen_q` instances (one body in flash, the stubs only pass the channel).
 #[inline(never)]
-fn screen_query(c: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn screen_query(
+    c: usize,
+    i: &mut Remote,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     call.params.done()?;
     match i.screen {
         ScreenRead::Unavailable => Err(Error::DATA_STALE),
@@ -160,9 +185,11 @@ fn screen_query(c: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -
     }
 }
 
-static SCREEN_CHILDREN: [Node<Instrument>; 3] =
-    [node!("HEAD", None, Some(head_q)), node!("CH1", None, Some(screen_q::<0>)), node!("CH2", None, Some(screen_q::<1>))];
+static SCREEN_CHILDREN: [Node<Instrument>; 3] = [
+    node!("HEAD", None, Some(head_q)),
+    node!("CH1", None, Some(screen_q::<0>)),
+    node!("CH2", None, Some(screen_q::<1>)),
+];
 /// `:DATa:WAVe:SCReen?` = CH1.
-static WAVE: [Node<Instrument>; 1] =
-    [node!("SCReen", None, Some(screen_q::<0>), &SCREEN_CHILDREN)];
+static WAVE: [Node<Instrument>; 1] = [node!("SCReen", None, Some(screen_q::<0>), &SCREEN_CHILDREN)];
 pub(super) static DATA: [Node<Instrument>; 1] = [branch!("WAVe", &WAVE)];

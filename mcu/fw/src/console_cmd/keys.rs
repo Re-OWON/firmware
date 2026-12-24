@@ -1,26 +1,39 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
-use crate::{Hw, acquire};
-use console::{Action, KeyCmd};
 use crate::pass::battery::BatterySource;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::{fft_view_apply, key_name, key_press};
 use crate::pass::screen::fft_label;
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel};
-use crate::pass::state::{AcqState, app_view, FileState, Pass, Pending, PowerState, store, time, UiState, UsbState};
+use crate::pass::state::{
+    AcqState, FileState, Pass, Pending, PowerState, UiState, UsbState, app_view, store, time,
+};
 use crate::pass::timers::key_acts;
+use crate::{Hw, acquire};
 use console::reply::keys as reply;
+use console::{Action, KeyCmd};
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_keys(
-    cmd: KeyCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
-    power: &PowerState, pending: &mut Pending, t: Pass
+    cmd: KeyCmd,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    power: &PowerState,
+    pending: &mut Pending,
+    t: Pass,
 ) -> Action {
     let Pass { ms, .. } = t;
     match cmd {
         // A console key = a panel key (including the Self-cal cancel of the panel path).
-        KeyCmd::Key(key) if key_cancels_selfcal(acq, ui, &files.saver.saved.selfcal, &mut hw.fpga) => reply::key_cancel(key_name(key)),
+        KeyCmd::Key(key)
+            if key_cancels_selfcal(acq, ui, &files.saver.saved.selfcal, &mut hw.fpga) =>
+        {
+            reply::key_cancel(key_name(key))
+        }
         // the same keyrep path as a held key (press, arrow repeats x1/x5/x25), released after hold_ms
         KeyCmd::KeyHold(key, hold_ms) => {
             let ok = ui.console_hold.start(key, hold_ms, ms);
@@ -29,9 +42,19 @@ pub(super) fn console_keys(
         KeyCmd::Key(key) => {
             // timers: a console key = a panel key, also for the backlight wake.
             let acts = key_acts(ui, acq.app.settings(), ms, 0, &mut hw.fpga);
-            let (event, note, exempt, did) = key_press(ui, acq, files, app::keyrep::Press { key, repeat: 0 }, acts, ms, &mut hw.fpga,
-                time!(hw), store!(hw),
-                BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }, &mut usb.disk);
+            let (event, note, exempt, did) = key_press(
+                ui,
+                acq,
+                files,
+                app::keyrep::Press { key, repeat: 0 },
+                acts,
+                ms,
+                &mut hw.fpga,
+                time!(hw),
+                store!(hw),
+                BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force },
+                &mut usb.disk,
+            );
             pending.loop_exempt |= exempt;
             reply::key(key_name(key), event, app::command::KeyReply(event, did).done(), note)
         }
@@ -47,24 +70,43 @@ pub(super) fn console_keys(
             let (app, mut ports) = app_view!(acq, &mut hw.fpga);
             let outcome = app.start(app::command::Start::Acquire(setup), &mut ports);
             match outcome {
-                acquire::Outcome::Started => reply::acq(reply::AcqOutcome::Started { tb: setup.tb }),
+                acquire::Outcome::Started => {
+                    reply::acq(reply::AcqOutcome::Started { tb: setup.tb })
+                }
                 acquire::Outcome::NoCal => reply::acq(reply::AcqOutcome::NoCal),
-                acquire::Outcome::NotClean(id, rev) => reply::acq(reply::AcqOutcome::NotClean { id, map_rev: rev }),
+                acquire::Outcome::NotClean(id, rev) => {
+                    reply::acq(reply::AcqOutcome::NotClean { id, map_rev: rev })
+                }
             }
         }
         KeyCmd::Measure(ch) => {
             let ch = ch as usize;
             match (acq.app.acq_setup(), acq.app.meas_last()[ch & 1]) {
-                (Some(setup), Some(u)) => {
-                    reply::meas_report(|out| fpgamap::measure::report(out, ch, &u, &setup, u64::from(acq.app.settings().probe_factor(ch))))
-                }
+                (Some(setup), Some(u)) => reply::meas_report(|out| {
+                    fpgamap::measure::report(
+                        out,
+                        ch,
+                        &u,
+                        &setup,
+                        u64::from(acq.app.settings().probe_factor(ch)),
+                    )
+                }),
                 (Some(_), None) => reply::meas_channel_off(),
                 (None, _) => reply::meas_no_acq(),
             }
         }
         KeyCmd::FftQuery => {
             let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
-            console::fft_query_reply(fft_label(&shown, acq.shadow.fft_view_cfg(), acq.shadow.fft_peak(), acq.shadow.fft_lane_peaks(), [0, 1].map(|c| acq.app.settings().probe_factor(c))).as_ref())
+            console::fft_query_reply(
+                fft_label(
+                    &shown,
+                    acq.shadow.fft_view_cfg(),
+                    acq.shadow.fft_peak(),
+                    acq.shadow.fft_lane_peaks(),
+                    [0, 1].map(|c| acq.app.settings().probe_factor(c)),
+                )
+                .as_ref(),
+            )
         }
         KeyCmd::Fft(on) => {
             let view = fpgamap::fft::Fft { on, ..Default::default() };
@@ -79,19 +121,33 @@ pub(super) fn console_keys(
         KeyCmd::Setup2Query => {
             let st = acq.app.settings();
             let shown = files.ref_io.shown();
-            let refs = core::array::from_fn(|k| shown.info(k).map(|i| [i.source, i.range, i.tb, i.probe]));
+            let refs =
+                core::array::from_fn(|k| shown.info(k).map(|i| [i.source, i.range, i.tb, i.probe]));
             let missing = shown.missing();
             reply::setup2(&reply::Setup2 {
-                fft: acq.shadow.fft_view_cfg().filter(|f| f.on).map(|f| [u16::from(f.source.option()), f.window as u16, f.size as u16, u16::from(f.zoom), f.start_bin]),
+                fft: acq.shadow.fft_view_cfg().filter(|f| f.on).map(|f| {
+                    [
+                        u16::from(f.source.option()),
+                        f.window as u16,
+                        f.size as u16,
+                        u16::from(f.zoom),
+                        f.start_bin,
+                    ]
+                }),
                 refs,
                 missing: missing.as_ref().map(|(slot, why)| (*slot, *why)),
                 mask: ui.readout.mask_shown.is_some(),
-                invert: [st.invert(0), st.invert(1)], hold: st.hold(), refresh: st.get(fpgamap::user::Setting::Refresh),
+                invert: [st.invert(0), st.invert(1)],
+                hold: st.hold(),
+                refresh: st.get(fpgamap::user::Setting::Refresh),
                 // The same predicates `ui::screen::draw` / `with_screen` use (About beats the image panel)
                 held: reply::Held {
-                    menu: ui.menu.is_open(), list: ui.menu.list_open(), seg: ui::measure_view::seg_line(ui.menu.segments()).is_some(),
+                    menu: ui.menu.is_open(),
+                    list: ui.menu.list_open(),
+                    seg: ui::measure_view::seg_line(ui.menu.segments()).is_some(),
                     overlay: crate::pass::image::overlay_code(&ui.about, &ui.image),
-                    selfcal: ui::menu::selfcal_running(&ui.menu), note: crate::pass::notes::shown_note(ui, acq).is_some(),
+                    selfcal: ui::menu::selfcal_running(&ui.menu),
+                    note: crate::pass::notes::shown_note(ui, acq).is_some(),
                 },
                 // The same values `pass/screen.rs` hands `ui::screen::Screen` (Mask as (failed, tested), the counter before its trigger-source filter)
                 mask_counts: ui.readout.mask_shown.map(|(tested, failed)| (failed, tested)),
@@ -106,13 +162,18 @@ pub(super) fn console_keys(
             let overlay = crate::pass::image::overlay_code(&ui.about, &ui.image);
             let about = (overlay == 1).then(|| about_input(&ui.about, ui.menu.on_ms()));
             reply::setup3(&reply::Setup3 {
-                path: ui.menu.path_code(acq.app.settings()), on_ms: ui.menu.on_ms(), upgrade: ui.menu.upgrade() as u8,
+                path: ui.menu.path_code(acq.app.settings()),
+                on_ms: ui.menu.on_ms(),
+                upgrade: ui.menu.upgrade() as u8,
                 seg: (seg.count, seg.max, seg.held, seg.finished, seg.k, seg.ts_clocks),
                 about: about.as_ref().map(|a| (a.serial, a.firmware, a.image_id, a.v3, a.on_ms)),
-                image: image_note(&ui.image).filter(|_| overlay == 2).map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect.0, n.expect.1, n.kind)),
+                image: image_note(&ui.image)
+                    .filter(|_| overlay == 2)
+                    .map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect.0, n.expect.1, n.kind)),
                 note: crate::pass::notes::shown_note(ui, acq).map(|n| (n.error, n.text)),
                 // The confirm prompt and the item-box note the menu draws
-                armed: ui.menu.armed(), item_note: ui.menu.note_shown().map(|(a, t)| (a.code(), t)),
+                armed: ui.menu.armed(),
+                item_note: ui.menu.note_shown().map(|(a, t)| (a.code(), t)),
             })
         }
         KeyCmd::SlotQuery => slot_query(hw, usb, files),
@@ -126,22 +187,40 @@ pub(super) fn console_keys(
             // the chrome's remaining inputs: `ui::screen::live_input` reads depth, h_pos, slope, coupling, the Trigger Coupling /
             // Probe / Math menu values and `xy` (roll) besides what the first fields carry
             let more = reply::SetupMore {
-                trig_ac: st.get(fpgamap::user::Setting::TriggerCoupling) == 1, math: st.math(),
+                trig_ac: st.get(fpgamap::user::Setting::TriggerCoupling) == 1,
+                math: st.math(),
                 probe: [st.probe_factor(0), st.probe_factor(1)],
                 // The overlay state `ui::screen::draw` reads from the user settings, the decode job's idle reason
                 overlay: reply::SetupOverlay {
-                    decode: st.decode(), decode_why: fpgamap::decode_job::Idle::word(acq.decode.idle()),
-                    show: st.show(), measures: st.measures(), measure_source: st.measure_source() as u8,
+                    decode: st.decode(),
+                    decode_why: fpgamap::decode_job::Idle::word(acq.decode.idle()),
+                    show: st.show(),
+                    measures: st.measures(),
+                    measure_source: st.measure_source() as u8,
                     counter: st.get(fpgamap::user::Setting::Counter) == 1,
-                    cursor: [st.get(fpgamap::user::Setting::CursorType), st.get(fpgamap::user::Setting::CursorActive)],
-                    cursor_pos: [ui.cursors.rows[0], ui.cursors.rows[1], ui.cursors.cols[0], ui.cursors.cols[1]],
-                    trend: st.trend(), seg: st.seg_choice(),
+                    cursor: [
+                        st.get(fpgamap::user::Setting::CursorType),
+                        st.get(fpgamap::user::Setting::CursorActive),
+                    ],
+                    cursor_pos: [
+                        ui.cursors.rows[0],
+                        ui.cursors.rows[1],
+                        ui.cursors.cols[0],
+                        ui.cursors.cols[1],
+                    ],
+                    trend: st.trend(),
+                    seg: st.seg_choice(),
                 },
             };
-            reply::setup(u,
-                         // the shown record's split is the MCU's, never the user's: compared without it
-                         acq.app.acq_setup().is_some_and(|a| fpgamap::start::Setup { rec_split: fpgamap::start::RecSplit::NONE, ..a } == *acq.app.user()),
-                         &more)
+            reply::setup(
+                u,
+                // the shown record's split is the MCU's, never the user's: compared without it
+                acq.app.acq_setup().is_some_and(|a| {
+                    fpgamap::start::Setup { rec_split: fpgamap::start::RecSplit::NONE, ..a }
+                        == *acq.app.user()
+                }),
+                &more,
+            )
         }
     }
 }

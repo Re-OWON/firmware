@@ -13,17 +13,17 @@
 //! larger :HORizontal:OFFSet?); a press moves 5 px (0.2 div).
 //! HYPOTHESIS: a larger :HORizontal:OFFSet? = trigger point further right; a look at the screen
 //! with a known trigger offset would show it wrong.
-use fpgamap::acq::{tb_ns, TIMEBASES};
 use crate::command::FftView;
+use fpgamap::acq::{TIMEBASES, tb_ns};
+use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
-use fpgamap::measure::Update;
-use fpgamap::num::{div_i128, div_round_i128};
-use ui::menu::{Act, Key, Menu, UserSettings};
-use fpgamap::fe::{vdiv_uv, PX_PER_DIV, POS_SPAN, RANGE_MAX, RANGE_MIN};
-use fpgamap::start::Setup;
-use fpgamap::window::{Window, COLS, DIVS, FS};
 /// The menu-side key model this policy builds on (fpgamap::focus; ui uses it below this crate).
 pub use fpgamap::focus::*;
+use fpgamap::measure::Update;
+use fpgamap::num::{div_i128, div_round_i128};
+use fpgamap::start::Setup;
+use fpgamap::window::{COLS, DIVS, FS, Window};
+use ui::menu::{Act, Key, Menu, UserSettings};
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
 pub const STEP_PX: i32 = 5;
@@ -95,7 +95,12 @@ pub enum CentreChord {
 /// The Trigger Center chord: `extremes` = (min, max) of the source's last record (None = none yet), `live` = the source
 /// is on and an acquisition runs. The caller owns the fw's "centre on the next record" flag: set exactly by `Wait`.
 // Cold (key path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
-pub fn centre_chord(s: &mut Setup, extremes: Option<(i32, i32)>, live: bool, means: Means) -> CentreChord {
+pub fn centre_chord(
+    s: &mut Setup,
+    extremes: Option<(i32, i32)>,
+    live: bool,
+    means: Means,
+) -> CentreChord {
     match extremes {
         Some((min, max)) => CentreChord::Centred(trig_centre(s, min, max, means)),
         None if live => CentreChord::Wait,
@@ -305,12 +310,17 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
         }
         (Focus::Channel(c), Arrow::Left | Arrow::Right) => {
             let ch = &mut s.ch[c & 1];
-            ch.range = if key == Arrow::Right { ch.range.saturating_add(1) } else { ch.range.saturating_sub(1) }
-                .clamp(RANGE_MIN, RANGE_MAX);
+            ch.range = if key == Arrow::Right {
+                ch.range.saturating_add(1)
+            } else {
+                ch.range.saturating_sub(1)
+            }
+            .clamp(RANGE_MIN, RANGE_MAX);
         }
         (Focus::Horizontal, Arrow::Up | Arrow::Down) => {
             let last = (TIMEBASES - 1) as u8;
-            s.tb = if key == Arrow::Up { s.tb.saturating_add(1) } else { s.tb.saturating_sub(1) }.min(last);
+            s.tb = if key == Arrow::Up { s.tb.saturating_add(1) } else { s.tb.saturating_sub(1) }
+                .min(last);
         }
         (Focus::Trigger, Arrow::Up | Arrow::Down) => {
             let r = level_ref(s, means);
@@ -326,7 +336,8 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             let acq = s.acq();
             let rate = acq.rate_milli_sps().max(1) as i128;
             let col_ps = tb_ns(acq.tb_index()) as i128 * 1000 / (COLS / DIVS) as i128;
-            let step = div_round_i128(STEP_PX as i128 * col_ps * rate, FS).max(1) * h_step_mult(repeat);
+            let step =
+                div_round_i128(STEP_PX as i128 * col_ps * rate, FS).max(1) * h_step_mult(repeat);
             let now = div_round_i128(s.h_pos_ps as i128 * rate, FS);
             let n = if key == Arrow::Right { now + step } else { now - step };
             s.h_pos_ps = div_i128(n * FS, rate).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
@@ -377,7 +388,11 @@ pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> M
 /// The choices under a record depth override and an FFT view that is on (`fft` = its take size):
 /// the key path reads both from the shadow (`menu_choices`), a SCPI message from its facts.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn choices_under(settings: &UserSettings, depth: Option<fpgamap::acq::Depth>, fft: Option<fpgamap::take::FftSize>) -> MenuChoices {
+pub fn choices_under(
+    settings: &UserSettings,
+    depth: Option<fpgamap::acq::Depth>,
+    fft: Option<fpgamap::take::FftSize>,
+) -> MenuChoices {
     let mut c = settings.choices();
     if let Some(d) = depth {
         c.depth = d;
@@ -396,7 +411,12 @@ pub fn fft_options<V: FftView + ?Sized>(view: &V) -> MenuOptions {
 
 /// A Measure > FFT item press (`Event::Fft`) or peek Up step (`Event::FftBack`, `back`): the item's next (previous)
 /// option into the shadow view config (every other field of the view stays; no view yet = the power-up view).
-pub fn fft_item_store<V: FftView + ?Sized>(item: MenuItem, back: bool, math_on: bool, view: &mut V) {
+pub fn fft_item_store<V: FftView + ?Sized>(
+    item: MenuItem,
+    back: bool,
+    math_on: bool,
+    view: &mut V,
+) {
     // No Math source while Math is off (both directions skip it)
     let f = item.pressed(view.fft_view().unwrap_or_default(), back, math_on);
     view.set_fft_view(&f);
@@ -419,7 +439,12 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
 /// Measure > FFT items show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus follows
 /// its On/Off. A Source Math with Math off ends at CH1, like the menu's
 /// (`MenuItem::guard_math_view`).
-pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, settings: &mut UserSettings, view: &Fft, shadow: &mut V) {
+pub fn fft_view_store<V: FftView + ?Sized>(
+    menu: &mut Menu,
+    settings: &mut UserSettings,
+    view: &Fft,
+    shadow: &mut V,
+) {
     let view = MenuItem::guard_math_view(*view, settings.math() != 0);
     shadow.set_fft_view(&view);
     menu.fft_view_set(settings, MenuItem::options_of(&view));
@@ -428,7 +453,13 @@ pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, settings: &mut UserS
 /// (FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the shadow
 /// (reference level, start frequency; controls::fft_arrow / fft_ref_to_default / fft_start_to_zero). true = the config
 /// changed (redraw; a start change restarts the trace through set_fft_view).
-pub fn fft_key<V: FftView + ?Sized>(focus: Focus, key: Key, chord: Option<Chord>, repeat: u16, view: &mut V) -> bool {
+pub fn fft_key<V: FftView + ?Sized>(
+    focus: Focus,
+    key: Key,
+    chord: Option<Chord>,
+    repeat: u16,
+    view: &mut V,
+) -> bool {
     let (true, Some(mut cfg)) = (focus == Focus::Fft, view.fft_view()) else { return false };
     let changed = match chord {
         Some(Chord::FftRefDefault) => fft_ref_to_default(&mut cfg),
@@ -444,19 +475,31 @@ pub fn fft_key<V: FftView + ?Sized>(focus: Focus, key: Key, chord: Option<Chord>
 /// The source's last record extremes (the take's min / max) as rows of the user's Setup, None = no record of it. The
 /// record belongs to `shown` (the Setup it was taken with): its rows count from the shown reference (DC: GND marker, AC:
 /// running mean) and scale with the shown V/div, so they are moved to the user's reference and V/div.
-pub fn source_extremes(user: &Setup, shown: &Setup, meas_last: &[Option<Update>; 2], means: Means) -> Option<(i32, i32)> {
+pub fn source_extremes(
+    user: &Setup,
+    shown: &Setup,
+    meas_last: &[Option<Update>; 2],
+    means: Means,
+) -> Option<(i32, i32)> {
     let src = user.trig_channel();
     let u = meas_last[src]?.levels;
     let from = if user.trig_ac { means[src] } else { shown.ch[src].pos };
     let (a, b) = (vdiv_uv(shown.ch[src].range) as i128, vdiv_uv(user.ch[src].range) as i128);
-    let row = |e: i8| div_round_i128((e as i32 - from) as i128 * a, b) as i32 + level_ref(user, means);
+    let row =
+        |e: i8| div_round_i128((e as i32 - from) as i128 * a, b) as i32 + level_ref(user, means);
     Some((row(u.min), row(u.max)))
 }
 
 /// Trigger Center (menu item and the Up+Down chord in the Trigger focus): the level to the middle of the trigger source's
 /// last record extremes (the take's min / max); "No signal" note when the source is off or nothing was acquired.
 #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
-pub fn trigger_center(user: &mut Setup, shown: &Setup, menu: &mut Menu, meas_last: &[Option<Update>; 2], means: Means) -> bool {
+pub fn trigger_center(
+    user: &mut Setup,
+    shown: &Setup,
+    menu: &mut Menu,
+    meas_last: &[Option<Update>; 2],
+    means: Means,
+) -> bool {
     match source_extremes(user, shown, meas_last, means) {
         Some((min, max)) => trig_centre(user, min, max, means),
         None => {

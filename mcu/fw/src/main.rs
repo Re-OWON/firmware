@@ -56,54 +56,61 @@
 // FWHOST: `cargo test` builds this crate for the host (console_cmd/host_harness.rs runs `boot` and `main_pass`).
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), no_main)]
-#![cfg_attr(test, allow(unused_imports, dead_code, unreachable_code, unused_variables))] // the boot and driver paths main uses are not built in the host test
+#![cfg_attr(test, allow(unused_imports, dead_code, unreachable_code, unused_variables))]
+// the boot and driver paths main uses are not built in the host test
 // debug-cmds off (console/Cargo.toml): helpers only the dropped debug handlers call stay compiled, unreferenced.
-#![cfg_attr(not(feature = "debug-cmds"), allow(dead_code, unused_imports, unused_variables, unused_mut))]
+#![cfg_attr(
+    not(feature = "debug-cmds"),
+    allow(dead_code, unused_imports, unused_variables, unused_mut)
+)]
 
+mod acquire;
+mod adc;
 mod clock;
+mod console_cmd;
 mod dma;
+mod dmm_link;
+mod drive;
 mod fault;
+mod fpga_bus;
+mod fpga_reload;
 mod gpio;
 mod handover;
 mod instrument;
 mod keypad;
 mod msc;
 mod nor;
+mod pass;
+mod ports;
 mod power;
-mod adc;
-mod dmm_link;
-mod fpga_bus;
-mod acquire;
-mod fpga_reload;
-mod spi1_flash;
-mod settings_io;
-mod drive;
 mod readout;
+mod settings_io;
 mod shadow;
+mod spi1_flash;
 mod spi_flash;
 mod stack_guard;
-mod task;
 mod status_page;
+mod task;
 mod tmc;
 mod uptime;
 mod usb;
-mod pass;
-mod ports;
-mod console_cmd;
+use console_cmd::console_dispatch;
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
-use console_cmd::console_dispatch;
 use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};
+use pass::battery::BatterySource;
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::diag::pass_events;
 use pass::files::pass_files;
 use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
 use pass::keys::{pass_keys, pass_menu_act};
-use pass::battery::BatterySource;
 use pass::power::pass_power;
 use pass::screen::pass_draw;
 use pass::shadow::pass_shadow;
-use pass::state::{AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, UiState, UsbState, store, take_owners, time};
+use pass::state::{
+    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, UiState, UsbState, store,
+    take_owners, time,
+};
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -201,10 +208,14 @@ fn main() -> ! {
         }
     }
 
-
     // FPGA bus (EXMC) and battery ADC: read-only bring-up (phase 1); neither can block USB.
     // the ports (no register write here), lent to the boot drivers and kept by the loop
-    let (gpiob, gpioc, gpiod, gpioe) = (ports::PortB::new(dp.GPIOB), ports::PortC::new(dp.GPIOC), ports::PortD::new(dp.GPIOD), ports::PortE::new(dp.GPIOE));
+    let (gpiob, gpioc, gpiod, gpioe) = (
+        ports::PortB::new(dp.GPIOB),
+        ports::PortC::new(dp.GPIOC),
+        ports::PortD::new(dp.GPIOD),
+        ports::PortE::new(dp.GPIOE),
+    );
     let fpga = Fpga::new(fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiob, &gpiod, &gpioe));
     let dmm = dmm_link::DmmLink::new(dp.USART1);
     let battery = adc::BatteryAdc::new(dp.ADC0, &dp.RCU, &gpiob, &gpioc);
@@ -216,8 +227,25 @@ fn main() -> ! {
     let flash = spi_flash::SpiFlash::new(dp.SPI0, &dp.RCU, &mut port_a, clock);
     let spi1 = spi1_flash::Spi1Flash::new(dp.SPI1, &dp.RCU, clock);
     // the drivers and the peripheral blocks the loop still names
-    let mut hw = Hw { port_a, power_key, fpga, dmm, battery, uptime, dma, keys, flash, spi1, reset_flags, rcu: ports::Rcu::new(dp.RCU), gpiob,
-                      gpioc, gpiod, gpioe, clock };
+    let mut hw = Hw {
+        port_a,
+        power_key,
+        fpga,
+        dmm,
+        battery,
+        uptime,
+        dma,
+        keys,
+        flash,
+        spi1,
+        reset_flags,
+        rcu: ports::Rcu::new(dp.RCU),
+        gpiob,
+        gpioc,
+        gpiod,
+        gpioe,
+        clock,
+    };
     // the owner slots and the static buffers, taken once (the sector block: lent to the file opens, then the drive's)
     let (slots, bufs) = take_owners();
     usb::pull_up_init_disconnected(&hw.rcu, &hw.gpiob);
@@ -232,7 +260,13 @@ fn main() -> ! {
     // USB events from here on are captured in the USBD interrupt, the poll below reads them.
     // The guard of SYSTEM/TABLE.BIN against the PC's writes is armed before the host can write (`table_guard_session`).
     #[cfg(table_guard)]
-    drive::table_guard_session(true, s.hw.flash.as_ref().ok(), &s.hw.port_a, &mut time!(s.hw).kick(), &mut s.usb.disk);
+    drive::table_guard_session(
+        true,
+        s.hw.flash.as_ref().ok(),
+        &s.hw.port_a,
+        &mut time!(s.hw).kick(),
+        &mut s.usb.disk,
+    );
     usb::enable_interrupt();
     usb::pull_up_connect(&s.hw.gpiob);
     loop {
@@ -245,24 +279,46 @@ fn main() -> ! {
 /// (caps, menus) and the first acquisition started; the main screen requested. FWHOST: the host harness
 /// (console_cmd/host_harness.rs `Harness::boot`) boots through this function on its host doubles.
 #[inline(always)] // main's boot code, inlined into main (main frame gate of the stack-frame check)
-pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers, pending: &'a mut Pending) -> State<'a> {
+pub(crate) fn boot<'a>(
+    hw: &'a mut Hw,
+    slots: &'static mut Owners,
+    bufs: Buffers,
+    pending: &'a mut Pending,
+) -> State<'a> {
     let Buffers { msc_block, usb: usb_bufs, frame, frame_back, shadow: shadow_mem } = bufs;
     let clock = hw.clock;
     let mut kick = time!(hw).kick();
     let files = init_files(&mut slots.files);
     drive::recover(hw.flash.as_ref().ok(), &hw.port_a, &mut kick, msc_block); // a power cut inside a FAT / directory write
     kick();
-    files.saver.open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block, acquire::master_settings_crc());
+    files.saver.open(
+        &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),
+        msc_block,
+        acquire::master_settings_crc(),
+    );
     kick();
     // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent block
-    files.ref_io.open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block);
+    files
+        .ref_io
+        .open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block);
     kick();
     // the copy of the factory calibration (SYSTEM/CALIB.BIN), written when absent or damaged; the internal flash is only read
-    files.calib.open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block, acquire::calibration());
+    files.calib.open(
+        &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),
+        msc_block,
+        acquire::calibration(),
+    );
     kick();
     let usb = init_usb(&mut slots.usb, usb_bufs, msc_block);
     let ui = init_ui(&mut slots.ui, frame, frame_back);
-    let acq = init_acq(&mut slots.acq, init_decode(&mut slots.decode), &files.saver, &mut files.ref_io, shadow_mem, clock);
+    let acq = init_acq(
+        &mut slots.acq,
+        init_decode(&mut slots.decode),
+        &files.saver,
+        &mut files.ref_io,
+        shadow_mem,
+        clock,
+    );
     let power = init_power(&mut slots.power);
     // BUNDLE power-on configured the one image at SPI1 offset 0; no switch here (bounded wait for 0x49 = 1 only)
     boot_ready_wait(&mut hw.fpga, &mut kick);
@@ -301,7 +357,21 @@ pub(crate) fn main_pass(s: &mut State) {
             s.diag.stages.lap(app::diag::Stage::$stage, &mut lap, s.hw.clock.now_cycles())
         };
     }
-    let t = pass_power(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &mut s.hw.power_key, &s.hw.battery, &s.hw.gpiob, s.acq, s.ui, &mut s.usb.disk, s.files, s.power, s.diag, s.pending);
+    let t = pass_power(
+        &mut s.hw.fpga,
+        time!(s.hw),
+        store!(s.hw),
+        &mut s.hw.power_key,
+        &s.hw.battery,
+        &s.hw.gpiob,
+        s.acq,
+        s.ui,
+        &mut s.usb.disk,
+        s.files,
+        s.power,
+        s.diag,
+        s.pending,
+    );
     // before the passes that use the FPGA
     if t.ms.wrapping_sub(s.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
         lock_poll(s.hw, s.acq, s.ui, s.files, s.power, s.pending, t.ms);
@@ -309,8 +379,26 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Power);
     #[cfg(not(test))] // host: no double (keypad scan, DMM USART)
     {
-        pass_keys(&mut s.hw.fpga, time!(s.hw), BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force }, s.hw.flash.as_ref().ok(), &mut s.hw.port_a, &mut s.hw.dmm, &mut s.hw.keys, &s.hw.gpiob, &s.hw.gpioc, &s.hw.gpiod, &s.hw.gpioe, &s.hw.rcu,
-                  s.acq, s.ui, &mut s.usb.disk, s.files, s.pending, t);
+        pass_keys(
+            &mut s.hw.fpga,
+            time!(s.hw),
+            BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force },
+            s.hw.flash.as_ref().ok(),
+            &mut s.hw.port_a,
+            &mut s.hw.dmm,
+            &mut s.hw.keys,
+            &s.hw.gpiob,
+            &s.hw.gpioc,
+            &s.hw.gpiod,
+            &s.hw.gpioe,
+            &s.hw.rcu,
+            s.acq,
+            s.ui,
+            &mut s.usb.disk,
+            s.files,
+            s.pending,
+            t,
+        );
         lap!(Keys);
     }
     pass_timed(&mut s.hw.fpga, s.acq, s.ui, &mut s.files.ref_io, t.ms);
@@ -319,7 +407,18 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Measure);
     pass_events(&mut s.hw.fpga, s.ui, s.diag);
     lap!(Events);
-    pass_tasks(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &s.hw.gpiob, s.acq, s.ui, &mut s.usb.disk, s.files, s.pending, t);
+    pass_tasks(
+        &mut s.hw.fpga,
+        time!(s.hw),
+        store!(s.hw),
+        &s.hw.gpiob,
+        s.acq,
+        s.ui,
+        &mut s.usb.disk,
+        s.files,
+        s.pending,
+        t,
+    );
     lap!(Tasks);
     #[cfg(not(test))] // host: no double (USB device)
     {
@@ -342,19 +441,61 @@ pub(crate) fn main_pass(s: &mut State) {
     }
     #[cfg(not(test))] // host: no double (USB device)
     {
-        pass_usb_resume(&mut s.hw.fpga, time!(s.hw), store!(s.hw), s.acq, s.ui, s.usb, s.files, t.ms);
+        pass_usb_resume(
+            &mut s.hw.fpga,
+            time!(s.hw),
+            store!(s.hw),
+            s.acq,
+            s.ui,
+            s.usb,
+            s.files,
+            t.ms,
+        );
         lap!(UsbResume);
     }
     #[cfg(not(test))] // host: no double (DMA)
     {
-        pass_menu_act(&mut s.hw.fpga, &mut s.hw.dma, time!(s.hw), store!(s.hw), BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force }, s.acq, s.ui, s.usb, s.files, s.power, s.pending, t.ms);
+        pass_menu_act(
+            &mut s.hw.fpga,
+            &mut s.hw.dma,
+            time!(s.hw),
+            store!(s.hw),
+            BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force },
+            s.acq,
+            s.ui,
+            s.usb,
+            s.files,
+            s.power,
+            s.pending,
+            t.ms,
+        );
         lap!(MenuAct);
     }
-    pass_files(&mut s.hw.fpga, time!(s.hw), store!(s.hw), s.acq, s.ui, s.usb, s.files, s.pending, t.ms);
+    pass_files(
+        &mut s.hw.fpga,
+        time!(s.hw),
+        store!(s.hw),
+        s.acq,
+        s.ui,
+        s.usb,
+        s.files,
+        s.pending,
+        t.ms,
+    );
     lap!(Files);
     #[cfg(not(test))] // host: no double (LCD band upload over DMA)
     {
-        pass_draw(&mut s.hw.fpga, &mut s.hw.dma, s.hw.clock, s.acq, s.ui, &s.usb.disk, s.files, s.power, s.diag);
+        pass_draw(
+            &mut s.hw.fpga,
+            &mut s.hw.dma,
+            s.hw.clock,
+            s.acq,
+            s.ui,
+            &s.usb.disk,
+            s.files,
+            s.power,
+            s.diag,
+        );
         lap!(Draw);
     }
 }

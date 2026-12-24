@@ -7,7 +7,9 @@
 //! so the mean is divided by [`READING_HIGH_PERMILLE`]. The verdict latches: once `PowerOff`, it
 //! stays.
 
-pub use ui::power_floor::{flash_floor, measurement_warning, Low, FLASH_MIN_READING_MV, MEASUREMENT_WARN_MV};
+pub use ui::power_floor::{
+    FLASH_MIN_READING_MV, Low, MEASUREMENT_WARN_MV, flash_floor, measurement_warning,
+};
 
 /// Why a file save is refused (the note shown; battery first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +56,9 @@ const SUPPLY_MV: core::ops::RangeInclusive<u32> = 2600..=3600;
 /// (a failed one must not count as an empty battery).
 pub fn millivolts(battery_raw: u32, vrefint_raw: u32) -> Option<(u32, u32)> {
     let supply_mv = (VREFINT_MV * FULL_SCALE).checked_div(vrefint_raw)?;
-    SUPPLY_MV.contains(&supply_mv).then(|| (supply_mv, battery_raw * supply_mv / FULL_SCALE * DIVIDER_PERMILLE / 1000))
+    SUPPLY_MV
+        .contains(&supply_mv)
+        .then(|| (supply_mv, battery_raw * supply_mv / FULL_SCALE * DIVIDER_PERMILLE / 1000))
 }
 
 /// Cutoff on the corrected mean (mV).
@@ -207,7 +211,11 @@ mod tests {
         let mut l = LowBattery::new();
         for i in 0..3 * WINDOW {
             let vrefint_raw = if i == WINDOW + 3 { 0 } else { 1462 };
-            assert_eq!(l.push(millivolts(3091, vrefint_raw).map(|(_, mv)| mv)), Verdict::Ok, "poll {i}");
+            assert_eq!(
+                l.push(millivolts(3091, vrefint_raw).map(|(_, mv)| mv)),
+                Verdict::Ok,
+                "poll {i}"
+            );
         }
     }
 
@@ -219,7 +227,11 @@ mod tests {
         assert_eq!(flash_floor(None), Err(Low::NoReading));
         // the floor is the 3.4 V rule through the high reading, rounded to 100 mV (3502 -> 3500)
         let exact = 3400 * READING_HIGH_PERMILLE / 1000;
-        assert_eq!((exact + 50) / 100 * 100, FLASH_MIN_READING_MV, "3.4 V x {READING_HIGH_PERMILLE} = {exact}");
+        assert_eq!(
+            (exact + 50) / 100 * 100,
+            FLASH_MIN_READING_MV,
+            "3.4 V x {READING_HIGH_PERMILLE} = {exact}"
+        );
     }
 
     #[test]
@@ -251,15 +263,24 @@ mod tests {
 
     #[test]
     fn save_refusal_battery_low_wins_over_host_write() {
-        assert_eq!(save_refusal(true, || Some(3499), Some(100), 101, 3000), Some(SaveRefusal::BatteryLow));
+        assert_eq!(
+            save_refusal(true, || Some(3499), Some(100), 101, 3000),
+            Some(SaveRefusal::BatteryLow)
+        );
     }
 
     #[test]
     fn save_refusal_host_write_inside_the_window() {
-        assert_eq!(save_refusal(true, || Some(4000), Some(1000), 3999, 3000), Some(SaveRefusal::HostWriting));
+        assert_eq!(
+            save_refusal(true, || Some(4000), Some(1000), 3999, 3000),
+            Some(SaveRefusal::HostWriting)
+        );
         assert_eq!(save_refusal(true, || Some(4000), Some(1000), 4000, 3000), None, "window over");
         // ms wraps
-        assert_eq!(save_refusal(true, || Some(4000), Some(u32::MAX - 10), 5, 3000), Some(SaveRefusal::HostWriting));
+        assert_eq!(
+            save_refusal(true, || Some(4000), Some(u32::MAX - 10), 5, 3000),
+            Some(SaveRefusal::HostWriting)
+        );
     }
 
     /// The log acts through the fw guard (`save_refusal(a.writes_drive(), ..)`): a start is refused at a low battery and
@@ -277,6 +298,10 @@ mod tests {
     #[test]
     fn save_refusal_allowed_cases() {
         assert_eq!(save_refusal(true, || Some(3500), None, 0, 3000), None);
-        assert_eq!(save_refusal(true, || None, None, 0, 3000), None, "unreadable ADC does not block a save");
+        assert_eq!(
+            save_refusal(true, || None, None, 0, 3000),
+            None,
+            "unreadable ADC does not block a save"
+        );
     }
 }

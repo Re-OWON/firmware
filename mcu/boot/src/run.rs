@@ -5,10 +5,10 @@ use crate::clock::{self, Clock};
 use crate::gpio::PortA;
 #[cfg(not(feature = "swap"))]
 use crate::ports::PortC;
-use crate::spi_flash::{SpiFlash, SECTOR_SIZE};
+use crate::spi_flash::{SECTOR_SIZE, SpiFlash};
+use boot::Source;
 #[cfg(not(feature = "swap"))]
 use boot::update;
-use boot::Source;
 use gd32f3::gd32f303 as pac;
 #[cfg(not(feature = "swap"))]
 use settings::crash_count;
@@ -127,7 +127,7 @@ impl PowerKey {
 /// original bootloader.
 #[cfg(feature = "restore")]
 fn restore(chip: &mut Hardware, drive: Drive, block: &mut [u8; SECTOR_SIZE]) {
-    use boot::{layout::ORIGINAL_BOOTLOADER_END, Chip};
+    use boot::{Chip, layout::ORIGINAL_BOOTLOADER_END};
     // the restorer's own vector table: what the interim page 0 must hold to start it again
     let program = [chip.word(ORIGINAL_BOOTLOADER_END), chip.word(ORIGINAL_BOOTLOADER_END + 4)];
     if boot::restore::restore(chip, &mut boot::ReadOnly(drive), program, block).is_ok() {
@@ -137,7 +137,12 @@ fn restore(chip: &mut Hardware, drive: Drive, block: &mut [u8; SECTOR_SIZE]) {
 
 /// Opens the SPI flash once: `spi` is taken, so a chip that did not answer is not tried again.
 #[cfg(not(feature = "swap"))]
-fn open_flash(spi: &mut Option<pac::SPI0>, rcu: &pac::RCU, port: &mut PortA, clock: Clock) -> Option<SpiFlash> {
+fn open_flash(
+    spi: &mut Option<pac::SPI0>,
+    rcu: &pac::RCU,
+    port: &mut PortA,
+    clock: Clock,
+) -> Option<SpiFlash> {
     SpiFlash::new(spi.take()?, rcu, port, clock).ok()
 }
 
@@ -200,7 +205,15 @@ pub extern "C" fn run() -> ! {
         p.RCU.rstsck.modify(|_, w| w.rstfc().set_bit());
     }
     #[cfg(feature = "rescue")]
-    crate::rescue::run(chip, flash, &port_a, crate::ports::PortB::new(p.GPIOB), &p.RCU, clock, block);
+    crate::rescue::run(
+        chip,
+        flash,
+        &port_a,
+        crate::ports::PortB::new(p.GPIOB),
+        &p.RCU,
+        clock,
+        block,
+    );
     // No valid app and no usable package: wait with the power held; the power key switches off.
     #[cfg(not(feature = "rescue"))]
     {

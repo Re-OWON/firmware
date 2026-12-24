@@ -173,13 +173,15 @@ impl Keypad {
                 }
             }
             Phase::Rows => {
-                let rows = bit(c, PC14) | (bit(c, PC13) << 1) | (bit(e, PE1) << 2) | (bit(e, PE0) << 3);
+                let rows =
+                    bit(c, PC14) | (bit(c, PC13) << 1) | (bit(e, PE1) << 2) | (bit(e, PE0) << 3);
                 self.building = (self.building & 0x3F0) | rows;
                 self.configure(Phase::Columns, gpioc, gpioe);
                 None
             }
             Phase::Columns => {
-                let columns = bit(c, PC0) | (bit(c, PC1) << 1) | (bit(c, PC2) << 2) | (bit(c, PC15) << 3);
+                let columns =
+                    bit(c, PC0) | (bit(c, PC1) << 1) | (bit(c, PC2) << 2) | (bit(c, PC15) << 3);
                 let word = (self.building & 0x30F) | (columns << 4);
                 self.configure(Phase::Direct, gpioc, gpioe);
                 self.accept(word, ms)

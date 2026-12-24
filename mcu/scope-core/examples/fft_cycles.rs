@@ -15,8 +15,8 @@ fn main() {
 #[cfg(target_os = "none")]
 mod thumb {
     use scope_core::fft::Window;
-    use scope_core::fft_mcu::{Fold, Run, M};
-    use scope_core::take::{FftSize, FFT_COMPUTE_STEPS};
+    use scope_core::fft_mcu::{Fold, M, Run};
+    use scope_core::take::{FFT_COMPUTE_STEPS, FftSize};
 
     /// Linux syscall `nr` (r7) with three arguments.
     unsafe fn sys(nr: u32, a: u32, b: u32, c: u32) -> u32 {
@@ -114,7 +114,8 @@ mod thumb {
         let s = run.spectrum();
         put_hex(s.peak_bin as u32);
         put_hex(s.peak_code as u16 as u32);
-        let sum = s.cols.iter().fold(0u32, |a, &c| a.wrapping_mul(31).wrapping_add(c as u16 as u32));
+        let sum =
+            s.cols.iter().fold(0u32, |a, &c| a.wrapping_mul(31).wrapping_add(c as u16 as u32));
         put_hex(sum);
         put(b"\n");
         exit(0)

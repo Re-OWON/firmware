@@ -6,12 +6,15 @@
 //! counted. The clear writes back exactly the bits that were read: an event that sets a bit between
 //! the read and the write is kept for the next pass (a write of 1 to a bit that is 0 changes
 //! nothing).
-use crate::readout::{ReadOut, HOLDERS};
-use crate::{regs, Bus};
+use crate::readout::{HOLDERS, ReadOut};
+use crate::{Bus, regs};
 
 /// Every defined event bit (record done .. stream overrun): the mask of the clear write.
-pub const DEFINED: u16 = regs::events::RECORD_DONE | regs::events::RECORD_READY | regs::events::SPAN_SWAP
-    | regs::events::FIFO_UNDERRUN | regs::events::STREAM_OVERRUN;
+pub const DEFINED: u16 = regs::events::RECORD_DONE
+    | regs::events::RECORD_READY
+    | regs::events::SPAN_SWAP
+    | regs::events::FIFO_UNDERRUN
+    | regs::events::STREAM_OVERRUN;
 
 /// Largest count `LOOP?` prints per counter (5 digits: the reply line is nearly full, console::LINE_CAP); a counter at
 /// this value means 'at least'.
@@ -26,7 +29,8 @@ pub const BY_SLOTS: usize = HOLDERS.len() + 1;
 /// Slot of 'no holder held the read-out at the poll'.
 pub const BY_NONE: usize = HOLDERS.len();
 /// `LOOP?` names of the `underrun_by` slots (same order as `Holder`, then none).
-pub const BY_NAMES: [&str; BY_SLOTS] = ["scr", "csv", "shot", "ref", "shd", "shl", "con", "scan", "none"];
+pub const BY_NAMES: [&str; BY_SLOTS] =
+    ["scr", "csv", "shot", "ref", "shd", "shl", "con", "scan", "none"];
 
 /// How many times each error event was read set since boot (`LOOP?` 'ev underrun/overrun').
 /// One count per pass that read the bit set: two events of one kind between two passes count once.
@@ -49,7 +53,12 @@ pub struct EventCounts {
 
 impl EventCounts {
     pub const fn new() -> Self {
-        EventCounts { fifo_underrun: 0, stream_overrun: 0, record_done: 0, underrun_by: [0; BY_SLOTS] }
+        EventCounts {
+            fifo_underrun: 0,
+            stream_overrun: 0,
+            record_done: 0,
+            underrun_by: [0; BY_SLOTS],
+        }
     }
 
     /// (underrun, overrun) as `LOOP?` prints them, each at most `SHOWN_MAX`.
@@ -76,9 +85,12 @@ impl EventCounts {
                 self.underrun_by[BY_NONE] = self.underrun_by[BY_NONE].saturating_add(1);
             }
         }
-        self.record_done = self.record_done.wrapping_add(u32::from(seen & regs::events::RECORD_DONE != 0));
-        self.fifo_underrun = self.fifo_underrun.saturating_add(u32::from(seen & regs::events::FIFO_UNDERRUN != 0));
-        self.stream_overrun = self.stream_overrun.saturating_add(u32::from(seen & regs::events::STREAM_OVERRUN != 0));
+        self.record_done =
+            self.record_done.wrapping_add(u32::from(seen & regs::events::RECORD_DONE != 0));
+        self.fifo_underrun =
+            self.fifo_underrun.saturating_add(u32::from(seen & regs::events::FIFO_UNDERRUN != 0));
+        self.stream_overrun =
+            self.stream_overrun.saturating_add(u32::from(seen & regs::events::STREAM_OVERRUN != 0));
         seen
     }
 
@@ -125,7 +137,10 @@ mod tests {
     fn idle_pass_reads_once_and_writes_nothing() {
         let (mut c, mut m) = (EventCounts::new(), model(0));
         c.poll(&mut m, &ReadOut::new());
-        assert_eq!((m.reads_of(regs::addr::EVENTS), m.writes().len(), c), (1, 0, EventCounts::new()));
+        assert_eq!(
+            (m.reads_of(regs::addr::EVENTS), m.writes().len(), c),
+            (1, 0, EventCounts::new())
+        );
         assert!(only_events(&m));
     }
 
@@ -220,7 +235,15 @@ mod tests {
         let _screen = ro.claim(Holder::Screen).unwrap();
         let _shot = ro.claim(Holder::Shot).unwrap();
         c.poll(&mut model(1 << 3), &ro);
-        assert_eq!((c.fifo_underrun, c.underrun_by[Holder::Screen as usize], c.underrun_by[Holder::Shot as usize], c.underrun_by[BY_NONE]), (1, 1, 1, 0));
+        assert_eq!(
+            (
+                c.fifo_underrun,
+                c.underrun_by[Holder::Screen as usize],
+                c.underrun_by[Holder::Shot as usize],
+                c.underrun_by[BY_NONE]
+            ),
+            (1, 1, 1, 0)
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::string::String;
 
 use crate::command::{Command, FftView, Start};
 use crate::command_tests::Unit;
-use crate::controls::{apply_menu, menu_choices, NO_MEANS};
+use crate::controls::{NO_MEANS, apply_menu, menu_choices};
 use fpgamap::acq::{Depth, TrigKind};
 use fpgamap::decode_menu::DecodeItem;
 use fpgamap::fft::{Fft, Source};
@@ -30,15 +30,45 @@ fn recall(u: &mut Unit, st: &crate::command::SavedState) {
 }
 
 const COMMANDS: [&str; 24] = [
-    ":CH1:DISPlay OFF", ":CH1:DISPlay ON", ":CH2:DISPlay OFF", ":CH2:DISPlay ON", ":CH1:COUPling AC", ":CH2:SCALe 1",
-    ":ACQuire:DEPMem 4K", ":ACQuire:DEPMem 32K", ":ACQuire:DEPMem 64K", ":ACQuire:MODe PEAK", ":ACQuire:MODe ETS",
-    ":ACQuire:SEGMents 4", ":ACQuire:SEGMents OFF", ":TRIGger:TYPE SERial", ":TRIGger:TYPE EDGE", ":DECode:TYPE I2C",
-    ":DECode:TYPE UART", ":DECode:TYPE NEC", ":DECode:TYPE OFF", ":HORizontal:SCALe 1ms", ":RUNNing STOP", ":RUNNing RUN",
-    "*RST", "*RST",
+    ":CH1:DISPlay OFF",
+    ":CH1:DISPlay ON",
+    ":CH2:DISPlay OFF",
+    ":CH2:DISPlay ON",
+    ":CH1:COUPling AC",
+    ":CH2:SCALe 1",
+    ":ACQuire:DEPMem 4K",
+    ":ACQuire:DEPMem 32K",
+    ":ACQuire:DEPMem 64K",
+    ":ACQuire:MODe PEAK",
+    ":ACQuire:MODe ETS",
+    ":ACQuire:SEGMents 4",
+    ":ACQuire:SEGMents OFF",
+    ":TRIGger:TYPE SERial",
+    ":TRIGger:TYPE EDGE",
+    ":DECode:TYPE I2C",
+    ":DECode:TYPE UART",
+    ":DECode:TYPE NEC",
+    ":DECode:TYPE OFF",
+    ":HORizontal:SCALe 1ms",
+    ":RUNNing STOP",
+    ":RUNNing RUN",
+    "*RST",
+    "*RST",
 ];
 
 const KEYS: [Key; 13] = [
-    Key::Ch1, Key::Ch2, Key::Hor, Key::Trigger, Key::Measure, Key::F1, Key::F2, Key::F3, Key::F4, Key::Up, Key::Down, Key::Return,
+    Key::Ch1,
+    Key::Ch2,
+    Key::Hor,
+    Key::Trigger,
+    Key::Measure,
+    Key::F1,
+    Key::F2,
+    Key::F3,
+    Key::F4,
+    Key::Up,
+    Key::Down,
+    Key::Return,
     Key::RunStop,
 ];
 
@@ -76,12 +106,17 @@ fn random_steps(steps: u32, seed: u64, mut check: impl FnMut(&mut Unit, &str)) {
             }
             20..=26 => {
                 let n = 1 + rnd(3);
-                let msg = (0..n).map(|_| COMMANDS[rnd(COMMANDS.len())]).collect::<std::vec::Vec<_>>().join(";");
+                let msg = (0..n)
+                    .map(|_| COMMANDS[rnd(COMMANDS.len())])
+                    .collect::<std::vec::Vec<_>>()
+                    .join(";");
                 u.scpi(&msg);
                 msg
             }
             27 => {
-                let source = [Source::Ch1, Source::Ch2, Source::Math, Source::Both { next_ch2: false }][rnd(4)];
+                let source =
+                    [Source::Ch1, Source::Ch2, Source::Math, Source::Both { next_ch2: false }]
+                        [rnd(4)];
                 let on = rnd(3) != 0;
                 u.console_fft_view(&Fft { on, source, ..Default::default() });
                 format!("console FFT {on} {source:?}")
@@ -132,7 +167,11 @@ fn console_fft_takes_lane_1_from_math_and_trend() {
         u.app.settings.set_math(if trend { 0 } else { 1 });
         u.app.settings.set_trend(trend);
         u.console_fft_view(&Fft { on: true, ..Default::default() });
-        assert_eq!((u.app.settings.math(), u.app.settings.trend(), lane1_owners(&u)), (0, false, 1), "Trend {trend}");
+        assert_eq!(
+            (u.app.settings.math(), u.app.settings.trend(), lane1_owners(&u)),
+            (0, false, 1),
+            "Trend {trend}"
+        );
     }
 }
 
@@ -143,11 +182,21 @@ fn every_path_keeps_the_exclusions() {
     for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03] {
         random_steps(20_000, seed, |u, at| {
             let s = &u.app.settings;
-            assert!(lane1_owners(u) <= 1, "{at}: Math {}, Trend {}, FFT {:?}", s.math(), s.trend(), u.engine.fft_view());
+            assert!(
+                lane1_owners(u) <= 1,
+                "{at}: Math {}, Trend {}, FFT {:?}",
+                s.math(),
+                s.trend(),
+                u.engine.fft_view()
+            );
             let both = u.engine.fft_view().is_some_and(|f| f.on && f.source.is_both());
             assert!(!both || s.hold() == 0, "{at}: FFT of CH1+CH2 with Hold {}", s.hold());
             let serial = s.get(Setting::TriggerType) == TrigKind::Serial as u8;
-            assert!(!serial || s.serial_allowed(), "{at}: Mode Serial with decode {}", DecodeItem::OnOff.get(s.decode()));
+            assert!(
+                !serial || s.serial_allowed(),
+                "{at}: Mode Serial with decode {}",
+                DecodeItem::OnOff.get(s.decode())
+            );
         });
     }
 }
@@ -158,7 +207,11 @@ fn a_menu_apply_after_any_step_changes_nothing() {
     for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03] {
         random_steps(20_000, seed, |u, at| {
             let before = u.app.user;
-            assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "{at}:\n{before:?}\nmenu apply gives\n{:?}", u.app.user);
+            assert!(
+                !u.app.menu_apply(&u.engine, NO_MEANS),
+                "{at}:\n{before:?}\nmenu apply gives\n{:?}",
+                u.app.user
+            );
         });
     }
 }
@@ -178,12 +231,25 @@ fn a_staged_message_writes_no_old_runtime_option_back() {
             s.set_show(if on { 3 } else { 1 });
             s.set_bode(0, u8::from(on));
         };
-        for msg in [":CH1:COUPling AC", ":DECode:TYPE I2C", ":CH1:SCALe 1", ":CH1:COUPling AC;:DECode:TYPE I2C;:CH1:SCALe 1"] {
+        for msg in [
+            ":CH1:COUPling AC",
+            ":DECode:TYPE I2C",
+            ":CH1:SCALe 1",
+            ":CH1:COUPling AC;:DECode:TYPE I2C;:CH1:SCALe 1",
+        ] {
             let mut u = Unit::boot();
             set(&mut u.app.settings, !on);
             u.scpi_between(msg, |app| set(&mut app.settings, on));
             let s = &u.app.settings;
-            let now = (s.log_running(), s.bode_running(), s.on_fail_stop(), s.decode_list(), s.hold(), s.math(), s.bode(0));
+            let now = (
+                s.log_running(),
+                s.bode_running(),
+                s.on_fail_stop(),
+                s.decode_list(),
+                s.hold(),
+                s.math(),
+                s.bode(0),
+            );
             assert_eq!(now, (on, on, on, on, u8::from(on), u8::from(on), u8::from(on)), "{msg}");
         }
     }

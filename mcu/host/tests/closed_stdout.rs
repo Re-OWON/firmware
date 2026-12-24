@@ -8,7 +8,12 @@ use std::process::{Command, Stdio};
 fn run_closed(args: &[&str]) -> (Option<i32>, Option<i32>) {
     let (reader, writer) = std::io::pipe().expect("pipe");
     drop(reader);
-    let st = Command::new(env!("CARGO_BIN_EXE_uirender")).args(args).stdout(writer).stderr(Stdio::null()).status().expect("run uirender");
+    let st = Command::new(env!("CARGO_BIN_EXE_uirender"))
+        .args(args)
+        .stdout(writer)
+        .stderr(Stdio::null())
+        .status()
+        .expect("run uirender");
     (st.code(), st.signal())
 }
 
@@ -36,6 +41,9 @@ fn closed_stdout_is_a_sigpipe_death_in_every_printing_option() {
         vec!["--fresh-check", &fresh],
     ] {
         let (code, sig) = run_closed(&args);
-        assert!(sig == Some(SIGPIPE) && code.is_none(), "{args:?}: exit code {code:?}, signal {sig:?} (want the SIGPIPE death, 141 in a shell)");
+        assert!(
+            sig == Some(SIGPIPE) && code.is_none(),
+            "{args:?}: exit code {code:?}, signal {sig:?} (want the SIGPIPE death, 141 in a shell)"
+        );
     }
 }

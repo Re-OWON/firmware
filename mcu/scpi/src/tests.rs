@@ -115,8 +115,10 @@ static CH1: [Node<Dev>; 2] = [
     Node { keyword: "SCALe", set: Some(set_scale), query: Some(get_scale), children: &[] },
     Node { keyword: "DISPlay", set: Some(set_disp), query: Some(get_disp), children: &[] },
 ];
-static ERR: [Node<Dev>; 1] = [Node { keyword: "NEXT", set: None, query: Some(system_error_next::<Dev>), children: &[] }];
-static SYST: [Node<Dev>; 1] = [Node { keyword: "ERRor", set: None, query: Some(system_error_next::<Dev>), children: &ERR }];
+static ERR: [Node<Dev>; 1] =
+    [Node { keyword: "NEXT", set: None, query: Some(system_error_next::<Dev>), children: &[] }];
+static SYST: [Node<Dev>; 1] =
+    [Node { keyword: "ERRor", set: None, query: Some(system_error_next::<Dev>), children: &ERR }];
 static DATA: [Node<Dev>; 8] = [
     Node { keyword: "NUMBer", set: Some(set_number), query: None, children: &[] },
     Node { keyword: "PCT", set: Some(set_pct), query: None, children: &[] },
@@ -127,8 +129,10 @@ static DATA: [Node<Dev>; 8] = [
     Node { keyword: "DEPMem", set: Some(set_depmem), query: None, children: &[] },
     Node { keyword: "WAVE", set: None, query: Some(get_wave), children: &[] },
 ];
-static MEAS: [Node<Dev>; 1] = [Node { keyword: "FREQuency", set: None, query: Some(get_freq), children: &[] }];
-static DISP: [Node<Dev>; 1] = [Node { keyword: "TEXT", set: Some(set_text), query: None, children: &[] }];
+static MEAS: [Node<Dev>; 1] =
+    [Node { keyword: "FREQuency", set: None, query: Some(get_freq), children: &[] }];
+static DISP: [Node<Dev>; 1] =
+    [Node { keyword: "TEXT", set: Some(set_text), query: None, children: &[] }];
 static TREE: [Node<Dev>; 6] = [
     Node { keyword: "CH1", set: None, query: None, children: &CH1 },
     Node { keyword: "SYSTem", set: None, query: None, children: &SYST },
@@ -179,7 +183,9 @@ fn idn_and_common() {
 #[test]
 fn short_long_case() {
     let mut t = T::new();
-    for (cmd, v) in [(":CH1:SCALe 2", 2.0), (":ch1:scal 3", 3.0), ("CH1:SCALE 4", 4.0), (":Ch1:ScAl 5", 5.0)] {
+    for (cmd, v) in
+        [(":CH1:SCALe 2", 2.0), (":ch1:scal 3", 3.0), ("CH1:SCALE 4", 4.0), (":Ch1:ScAl 5", 5.0)]
+    {
         t.run(cmd);
         assert_eq!(t.d.scale, v, "{cmd}");
     }
@@ -211,7 +217,10 @@ fn error_queue_and_esr() {
     assert_eq!(t.run(":SYST:ERR?"), "0,\"No error\"\n");
     t.run(":FOO:BAR");
     assert_eq!(t.run("*ESR?"), "32\n", "CME");
-    assert_eq!(t.run(":SYSTem:ERRor:NEXT?;:SYST:ERR?"), "-113,\"Undefined header\";0,\"No error\"\n");
+    assert_eq!(
+        t.run(":SYSTem:ERRor:NEXT?;:SYST:ERR?"),
+        "-113,\"Undefined header\";0,\"No error\"\n"
+    );
     t.run(":CH1:SCAL 1000");
     assert_eq!(t.run("*ESR?"), "16\n", "EXE");
     assert_eq!(t.run(":SYST:ERR?"), "-222,\"Data out of range\"\n");
@@ -344,7 +353,9 @@ fn integer_rounding() {
 #[test]
 fn booleans_and_choices() {
     let mut t = T::new();
-    for (p, v) in [("ON", true), ("off", false), ("1", true), ("0", false), ("0.4", false), ("-1", true)] {
+    for (p, v) in
+        [("ON", true), ("off", false), ("1", true), ("0", false), ("0.4", false), ("-1", true)]
+    {
         t.run(&std::format!(":CH1:DISP {p}"));
         assert_eq!(t.d.display, v, "{p}");
     }
@@ -384,9 +395,21 @@ fn hash_never_hangs() {
     t.run(":DATA:UPL #10");
     assert_eq!(t.d.upload, b"");
     assert!(t.errors().is_empty());
-    for bad in ["#", " #", "#;*OPC", "#0", ":DATA:UPL #", ":DATA:UPL #0abc", ":DATA:UPL #19abc", ":DATA:UPL #2x1abc",
-        ":DATA:UPL #", ":CH1:SCAL #", ":CH1:SCAL #H", "##", "*IDN?#"]
-    {
+    for bad in [
+        "#",
+        " #",
+        "#;*OPC",
+        "#0",
+        ":DATA:UPL #",
+        ":DATA:UPL #0abc",
+        ":DATA:UPL #19abc",
+        ":DATA:UPL #2x1abc",
+        ":DATA:UPL #",
+        ":CH1:SCAL #",
+        ":CH1:SCAL #H",
+        "##",
+        "*IDN?#",
+    ] {
         let out = t.run(bad);
         assert_eq!(out, "", "{bad}");
         let e = t.errors();
@@ -400,9 +423,14 @@ fn hash_never_hangs() {
 #[test]
 fn hash_error_codes() {
     let mut t = T::new();
-    for (m, code) in [(":DATA:UPL #", -161), (":DATA:UPL #0abc", -161), (":DATA:UPL #19abc", -161), (":CH1:SCAL #H", -120),
-        ("#", -110), (":DATA:UPL 5", -104)]
-    {
+    for (m, code) in [
+        (":DATA:UPL #", -161),
+        (":DATA:UPL #0abc", -161),
+        (":DATA:UPL #19abc", -161),
+        (":CH1:SCAL #H", -120),
+        ("#", -110),
+        (":DATA:UPL 5", -104),
+    ] {
         t.run(m);
         assert_eq!(t.errors(), [code], "{m}");
     }
@@ -436,7 +464,9 @@ fn whitespace_and_empty() {
 #[test]
 fn output_overflow() {
     let mut t = T::new();
-    for (msg, cap) in [(&b"*IDN?"[..], 4), (b":SYST:ERR?", 4), (b":CH1:SCAL?;SCAL?", 3), (b"*STB?", 1)] {
+    for (msg, cap) in
+        [(&b"*IDN?"[..], 4), (b":SYST:ERR?", 4), (b":CH1:SCAL?;SCAL?", 3), (b"*STB?", 1)]
+    {
         let mut out = Sink::with_cap(cap);
         assert_eq!(t.s.execute(&mut t.d, msg, &mut out), Err(Full), "{msg:?}");
     }
@@ -477,7 +507,11 @@ fn raw_binary_response() {
     assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0]);
     let mut out = Sink::new();
     t.s.execute(&mut t.d, b"*OPC?;:DATA:WAVE?", &mut out).unwrap();
-    assert_eq!(out.0, [b'1', 4, 0, 0, 0, 0x80, 0xff, b'\n', 0], "text then raw: no ';', no final '\\n'");
+    assert_eq!(
+        out.0,
+        [b'1', 4, 0, 0, 0, 0x80, 0xff, b'\n', 0],
+        "text then raw: no ';', no final '\\n'"
+    );
     let mut out = Sink::new();
     t.s.execute(&mut t.d, b":DATA:WAVE?;*OPC?", &mut out).unwrap();
     assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0, b'1', b'\n'], "raw then text");
@@ -566,9 +600,33 @@ fn decimal_value_matches_core() {
     use std::format;
     use std::string::ToString;
     let fixed = [
-        "0", "-0", "+1", "1.5", "0.1", "-0.001", "1E3", "1e-3", "2.5E+2", ".5", "5.", "007.250", "123456789012345678",
-        "1234567890123456789012", "0.000000000000000000000123", "9007199254740993", "1E22", "1E23", "1E-22", "1E-23",
-        "4.9E-324", "1.7976931348623157E308", "1E309", "1E-400", "3.14159265358979323846", "500E-6", "1E99999999",
+        "0",
+        "-0",
+        "+1",
+        "1.5",
+        "0.1",
+        "-0.001",
+        "1E3",
+        "1e-3",
+        "2.5E+2",
+        ".5",
+        "5.",
+        "007.250",
+        "123456789012345678",
+        "1234567890123456789012",
+        "0.000000000000000000000123",
+        "9007199254740993",
+        "1E22",
+        "1E23",
+        "1E-22",
+        "1E-23",
+        "4.9E-324",
+        "1.7976931348623157E308",
+        "1E309",
+        "1E-400",
+        "3.14159265358979323846",
+        "500E-6",
+        "1E99999999",
     ];
     let check = |t: &str| {
         let want: f64 = t.parse().unwrap();
@@ -717,9 +775,17 @@ fn dec_ratio_and_order_exact() {
             (u128::from(mant) * u128::from(num), u128::from(den) * 10u128.pow((-e) as u32))
         };
         let q = ((2 * n + dd) / (2 * dd)).min(u128::from(cap)) as i64;
-        assert_eq!(d.ratio(num, k, den, cap), if neg { -q } else { q }, "{d:?} x {num} e{k} / {den} cap {cap}");
+        assert_eq!(
+            d.ratio(num, k, den, cap),
+            if neg { -q } else { q },
+            "{d:?} x {num} e{k} / {den} cap {cap}"
+        );
         // order against a second value with nearby exponent
-        let o = Dec { neg: next() & 1 == 1, mant: next() % 10u64.pow(1 + (next() % 19) as u32), exp: exp + (next() % 5) as i32 - 2 };
+        let o = Dec {
+            neg: next() & 1 == 1,
+            mant: next() % 10u64.pow(1 + (next() % 19) as u32),
+            exp: exp + (next() % 5) as i32 - 2,
+        };
         let base = d.exp.min(o.exp);
         let val = |v: Dec| -> i128 {
             let m = v.mant as i128 * 10i128.pow((v.exp - base) as u32);
@@ -737,7 +803,14 @@ fn suffix_on_plain_items_is_an_error() {
     t.d.scale = 5.0;
     t.d.count = 5;
     t.d.display = false;
-    for m in [":DATA:NUMB 1k", ":DATA:NUMB 3 V", ":DATA:COUN 1k", ":CH1:DISP 1k", ":DATA:PCT 5k", ":DATA:PCT 5V"] {
+    for m in [
+        ":DATA:NUMB 1k",
+        ":DATA:NUMB 3 V",
+        ":DATA:COUN 1k",
+        ":CH1:DISP 1k",
+        ":DATA:PCT 5k",
+        ":DATA:PCT 5V",
+    ] {
         t.run(m);
         assert_eq!(t.errors(), [-224], "{m}");
     }
@@ -758,7 +831,14 @@ fn suffix_on_plain_items_is_an_error() {
     }
     assert!(t.errors().is_empty());
     // scaled with a unit table: LOAD-style ohm values
-    for (p, v) in [("1k", 1000.0), ("1kOHM", 1000.0), ("50", 50.0), ("2 MOHM", 2e6), ("1 OHM", 1.0), ("1m", 0.001)] {
+    for (p, v) in [
+        ("1k", 1000.0),
+        ("1kOHM", 1000.0),
+        ("50", 50.0),
+        ("2 MOHM", 2e6),
+        ("1 OHM", 1.0),
+        ("1m", 0.001),
+    ] {
         t.run(&std::format!(":DATA:OHM {p}"));
         assert_eq!(t.d.scale, v, "{p}");
     }
@@ -772,7 +852,13 @@ fn space_before_exponent() {
     let mut t = T::new();
     t.run(":CH1:SCAL 1 E1");
     assert_eq!((t.d.scale, t.d.last_suffix.as_str()), (10.0, ""));
-    for m in [":DATA:NUMB 1 E3", ":DATA:NUMB 1  e+3", ":DATA:PCT 1 E3", ":DATA:OHM 1 E3", ":DATA:OHM 1 E3 OHM"] {
+    for m in [
+        ":DATA:NUMB 1 E3",
+        ":DATA:NUMB 1  e+3",
+        ":DATA:PCT 1 E3",
+        ":DATA:OHM 1 E3",
+        ":DATA:OHM 1 E3 OHM",
+    ] {
         t.d.scale = -1.0;
         t.run(m);
         assert_eq!(t.d.scale, 1000.0, "{m}");

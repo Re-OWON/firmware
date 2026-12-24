@@ -673,7 +673,9 @@ pub fn fkey_target(fkey: u8, cur: Option<State>) -> Option<Target> {
             _ => Target { func: Func::Dca, low: false },
         }),
         3 => match cur {
-            Some(c) if matches!(group, Some(Group::Volt | Group::Curr)) => Some(Target { func: c.func, low: !low }),
+            Some(c) if matches!(group, Some(Group::Volt | Group::Curr)) => {
+                Some(Target { func: c.func, low: !low })
+            }
             _ => None,
         },
         4 => Some(Target {
@@ -722,10 +724,12 @@ pub fn kick_plan() -> Plan {
 
 pub mod session;
 pub mod stats;
+pub use session::{
+    GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, RangeGoal, START_FAILED_NOTE, Session,
+};
 pub use stats::Stats;
-pub use session::{Link, Meter, RangeGoal, Session, GOAL_PRESSES, GOAL_SETTLE_FRAMES, START_FAILED_NOTE};
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod session_tests;
+#[cfg(test)]
+mod tests;

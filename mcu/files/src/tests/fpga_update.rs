@@ -2,12 +2,14 @@
 //! flash: a power cut at every erase and program of both slots and the start after it, each
 //! refusal, a low battery, a slot that never verifies.
 use super::std::{vec, vec::Vec};
-use super::{file, fsck_clean, ram, without, Ram};
-use crate::fpga_update::{ConfigFlash, Step, Update, WriteError, TRIES};
-use crate::package::{finish_update, Finish, FILE_NAME};
+use super::{Ram, file, fsck_clean, ram, without};
+use crate::fpga_update::{ConfigFlash, Step, TRIES, Update, WriteError};
+use crate::package::{FILE_NAME, Finish, finish_update};
 use fat::{Sector, Volume};
 use fpgamap::crc::crc32;
-use fpgamap::image::{erase_ok, is_own_image, program_ok, BLOCK, EXPECTED, HEADER_BYTES, SLOT_B, SPI1_SIZE};
+use fpgamap::image::{
+    BLOCK, EXPECTED, HEADER_BYTES, SLOT_B, SPI1_SIZE, erase_ok, is_own_image, program_ok,
+};
 use settings::update_file::{HEADER, MAGIC, VERSION};
 
 /// Two blocks, the last page and the last sector not full.
@@ -37,7 +39,8 @@ fn package(image: &[u8], ids: (u16, u16)) -> Vec<u8> {
     let mut p = MAGIC.to_vec();
     p.extend(VERSION.to_le_bytes());
     p.extend([7; 20]);
-    for word in [0x0800_6000, APP.len() as u32, crc32(0, &APP), image.len() as u32, crc32(0, image)] {
+    for word in [0x0800_6000, APP.len() as u32, crc32(0, &APP), image.len() as u32, crc32(0, image)]
+    {
         p.extend(word.to_le_bytes());
     }
     p.extend(ids.0.to_le_bytes());
@@ -88,7 +91,17 @@ impl Nor {
         let mut d = vec![0xFF; SPI1_SIZE as usize];
         d[..a.len()].copy_from_slice(a);
         d[SLOT_B as usize..][..b.len()].copy_from_slice(b);
-        Nor { d, steps: 0, cut: None, off: false, bus_busy: false, battery: vec![], stuck: None, erases: vec![], shown: vec![] }
+        Nor {
+            d,
+            steps: 0,
+            cut: None,
+            off: false,
+            bus_busy: false,
+            battery: vec![],
+            stuck: None,
+            erases: vec![],
+            shown: vec![],
+        }
     }
     fn holds(&self, slot: u32, image: &[u8]) -> bool {
         self.d[slot as usize..][..image.len()] == *image
@@ -195,9 +208,17 @@ fn an_equal_image_is_not_written_and_the_file_goes() {
 fn the_image_of_another_app_is_refused() {
     let old = image(LEN, 9, false);
     for ids in [(EXPECTED.0 ^ 1, EXPECTED.1), (EXPECTED.0, EXPECTED.1 + 1)] {
-        refused(&mut drive_with(&package(&new_image(), ids)), &mut Nor::holding(&old, &old), Update::WrongImage);
+        refused(
+            &mut drive_with(&package(&new_image(), ids)),
+            &mut Nor::holding(&old, &old),
+            Update::WrongImage,
+        );
         // also when slot A holds it already
-        refused(&mut drive_with(&package(&new_image(), ids)), &mut Nor::holding(&new_image(), &old), Update::WrongImage);
+        refused(
+            &mut drive_with(&package(&new_image(), ids)),
+            &mut Nor::holding(&new_image(), &old),
+            Update::WrongImage,
+        );
     }
 }
 
@@ -253,14 +274,20 @@ fn a_cut_at_every_step_leaves_an_image_and_the_next_start_ends_the_update() {
         let mut flash = Nor::holding(&old, &old);
         flash.cut = Some(cut);
         start(&mut d, &mut flash);
-        assert!(flash.off && file(&mut d, FILE_NAME).is_some(), "cut {cut}: the file is still needed");
+        assert!(
+            flash.off && file(&mut d, FILE_NAME).is_some(),
+            "cut {cut}: the file is still needed"
+        );
         (flash.off, flash.cut) = (false, None);
         let a_starts = flash.holds(0, &old) || flash.holds(0, &new);
         // the only state without an image in slot A has the new one in slot B
         assert!(a_starts || flash.holds(SLOT_B, &new), "cut {cut}: no image left");
         // slot B is judged by its header alone
         let head = flash.d[SLOT_B as usize..].first_chunk().unwrap();
-        assert!(!is_own_image(head) || flash.holds(SLOT_B, &new), "cut {cut}: a broken slot B passes for an image");
+        assert!(
+            !is_own_image(head) || flash.holds(SLOT_B, &new),
+            "cut {cut}: a broken slot B passes for an image"
+        );
         if !a_starts {
             open += 1;
             // the unconfigured FPGA holds the bus: nothing is written, the file waits, slot A stays reported
@@ -292,11 +319,17 @@ fn a_cut_at_every_step_over_an_older_slot_b_leaves_an_image_and_the_next_start_e
         let mut d = copy(&fresh);
         let mut flash = Nor { cut: Some(cut), ..Nor::holding(&old, &kept) };
         start(&mut d, &mut flash);
-        assert!(flash.off && flash.holds(SLOT_B, &kept), "cut {cut}: slot B is the only whole image");
+        assert!(
+            flash.off && flash.holds(SLOT_B, &kept),
+            "cut {cut}: slot B is the only whole image"
+        );
         (flash.off, flash.cut) = (false, None);
         let end = start(&mut d, &mut flash);
         assert!(matches!(end, Finish::Ours(Update::Written | Update::Equal)), "cut {cut}: {end:?}");
-        assert!(flash.holds(0, &new) && flash.holds(SLOT_B, &kept) && file(&mut d, FILE_NAME).is_none(), "cut {cut}");
+        assert!(
+            flash.holds(0, &new) && flash.holds(SLOT_B, &kept) && file(&mut d, FILE_NAME).is_none(),
+            "cut {cut}"
+        );
     }
 }
 
@@ -310,7 +343,10 @@ fn a_slot_b_that_failed_is_no_fallback_at_the_next_start() {
         let mut flash = Nor { stuck: Some(SLOT_B + at), ..Nor::holding(&old, &old) };
         for n in 0..2 {
             assert_eq!(start(&mut d, &mut flash), Finish::Ours(Update::Failed), "start {n}");
-            assert!(!is_own_image(flash.d[SLOT_B as usize..].first_chunk().unwrap()), "start {n}: a broken slot B passes for an image");
+            assert!(
+                !is_own_image(flash.d[SLOT_B as usize..].first_chunk().unwrap()),
+                "start {n}: a broken slot B passes for an image"
+            );
             assert!(flash.holds(0, &old), "start {n}: slot A was written without a fallback");
         }
     }
@@ -373,7 +409,12 @@ fn a_slot_a_left_open_is_reported_at_every_start() {
         ("no file", absent, true, Finish::Absent),
         ("no drive", none, true, Finish::Absent),
         ("damaged", drive_with(&damaged), true, Finish::Ours(Update::Damaged)),
-        ("map of another app", drive_with(&package(&new, (EXPECTED.0, EXPECTED.1 + 1))), true, Finish::Ours(Update::WrongImage)),
+        (
+            "map of another app",
+            drive_with(&package(&new, (EXPECTED.0, EXPECTED.1 + 1))),
+            true,
+            Finish::Ours(Update::WrongImage),
+        ),
         ("file of another app", drive_with(&other_app), true, Finish::Kept),
         ("no FPGA part", drive_with(&no_part), true, Finish::Ours(Update::Equal)),
         ("host on the drive", held, true, Finish::Busy),
@@ -390,11 +431,19 @@ fn a_slot_a_left_open_is_reported_at_every_start() {
             let mut flash = Nor { battery: vec![*battery], ..flash.clone() };
             let before = flash.d.clone();
             let mut d = Ram { present: d.present, refuse: d.refuse, ..copy(d) };
-            assert_eq!(start(&mut d, &mut flash), Finish::Ours(Update::SlotAOpen), "cut {cut}, {name}");
+            assert_eq!(
+                start(&mut d, &mut flash),
+                Finish::Ours(Update::SlotAOpen),
+                "cut {cut}, {name}"
+            );
             assert!(flash.d == before && flash.steps == 0, "cut {cut}, {name}: wrote");
         }
         // a good file and battery end the update
-        assert_eq!(start(&mut drive_with(&good), &mut flash), Finish::Ours(Update::Written), "cut {cut}");
+        assert_eq!(
+            start(&mut drive_with(&good), &mut flash),
+            Finish::Ours(Update::Written),
+            "cut {cut}"
+        );
     }
     // an image in slot A, the factory's or an own one: as without the look at the header
     for image in [&old, &kept] {

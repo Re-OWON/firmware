@@ -2,9 +2,9 @@
 //! by fsck.fat -n (dosfstools) after start, after each flush, after stop, and after a cut at every write step (the
 //! drive's write sequence recorded, the image rebuilt from each prefix of it); the file read back with mtools.
 extern crate std;
-use super::{ram, Ram};
-use crate::log::{LogPass, LogWriter, Push, LOG_CLUSTERS, PENDING};
-use crate::{FileResult, Lend, NotLent, LEND_DEADLINE_MS, SECTOR};
+use super::{Ram, ram};
+use crate::log::{LOG_CLUSTERS, LogPass, LogWriter, PENDING, Push};
+use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, SECTOR};
 use fat::{Sector, Volume};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -67,9 +67,11 @@ fn tmp(bytes: &[u8]) -> std::path::PathBuf {
 /// fsck.fat -n of the volume: (clean, its output).
 fn fsck(vol: &[u8]) -> (bool, String) {
     let p = tmp(vol);
-    let out = Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
+    let out =
+        Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
     std::fs::remove_file(&p).unwrap();
-    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    let text =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     (out.status.success(), text)
 }
 
@@ -81,7 +83,14 @@ fn fsck_clean(what: &str, d: &[u8]) {
 /// The file as mtools reads it.
 fn mtype(d: &[u8], path: &str) -> Vec<u8> {
     let p = tmp(&d[VOL..]);
-    let out = Command::new("mcopy").arg("-n").arg("-i").arg(&p).arg(format!("::{path}")).arg("-").output().expect("mtools missing");
+    let out = Command::new("mcopy")
+        .arg("-n")
+        .arg("-i")
+        .arg(&p)
+        .arg(format!("::{path}"))
+        .arg("-")
+        .output()
+        .expect("mtools missing");
     std::fs::remove_file(&p).unwrap();
     assert!(out.status.success(), "mcopy {path}: {}", String::from_utf8_lossy(&out.stderr));
     out.stdout
@@ -89,7 +98,8 @@ fn mtype(d: &[u8], path: &str) -> Vec<u8> {
 
 /// Row `i` of a test log (varied length, CSV-like).
 fn row(i: u32) -> Vec<u8> {
-    format!("{i},{}.{:03},{}\r\n", i * 13 % 997, i % 1000, "x".repeat((i % 23) as usize)).into_bytes()
+    format!("{i},{}.{:03},{}\r\n", i * 13 % 997, i % 1000, "x".repeat((i % 23) as usize))
+        .into_bytes()
 }
 
 /// Polls once at `ms`, expecting no end.
@@ -174,7 +184,10 @@ fn log_start_flush_stop_fsck_clean() {
     assert!(push(&mut w, &mut d, i, &mut log));
     assert!(w.stop());
     let before = d.writes.len();
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Saved, written: log.len() as u32 });
+    assert_eq!(
+        w.poll(&mut d, 0),
+        LogPass::End { note: FileResult::Saved, written: log.len() as u32 }
+    );
     assert!(!w.active());
     // data cluster, then the directory, then the FAT
     let tail: Vec<u32> = d.writes[before..].iter().map(|w| w.0).collect();
@@ -220,7 +233,11 @@ fn log_cut_at_every_write_step_fsck() {
         }
         // never an entry pointing at free clusters or past its chain (fsck's words for those cases)
         assert!(!text.contains("free cluster"), "cut {k}: {text}");
-        assert!(!text.contains("cluster chain length is ") || text.contains("cluster chain length is >"), "cut {k}: {text}");
+        assert!(
+            !text.contains("cluster chain length is ")
+                || text.contains("cluster chain length is >"),
+            "cut {k}: {text}"
+        );
         let entry = v.lookup(&mut img, "LOG1.CSV").unwrap();
         match k {
             0 => assert!(ok && entry.is_none(), "cut {k}: {text}"),
@@ -292,7 +309,10 @@ fn log_takes_the_largest_free_run_and_ends_full() {
     }
     assert!(log.len() as u32 > 10 * SECTOR - 64 - PENDING as u32);
     assert!(w.stop());
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Saved, written: log.len() as u32 });
+    assert_eq!(
+        w.poll(&mut d, 0),
+        LogPass::End { note: FileResult::Saved, written: log.len() as u32 }
+    );
     fsck_clean("run", &d.ram.d);
     assert_eq!(mtype(&d.ram.d, "LOG1.CSV"), log);
 }
@@ -311,7 +331,10 @@ fn log_host_change_ends_log_stopped() {
     v.remove(&mut d.ram, &mut s, "LOG1.CSV").unwrap();
     let before = d.ram.d.clone();
     assert!(push(&mut w, &mut d, 1, &mut log));
-    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::LogStopped, written: row(0).len() as u32 });
+    assert_eq!(
+        w.poll(&mut d, 0),
+        LogPass::End { note: FileResult::LogStopped, written: row(0).len() as u32 }
+    );
     assert!(d.ram.d == before, "written after a failed re-check");
     fsck_clean("changed", &d.ram.d);
 }
@@ -334,7 +357,10 @@ fn log_lend_refused_for_the_deadline_ends_log_stopped() {
     d.ram.refuse = true;
     pending(&mut w, &mut d, 5000);
     pending(&mut w, &mut d, 5000 + LEND_DEADLINE_MS - 1);
-    assert_eq!(w.poll(&mut d, 5000 + LEND_DEADLINE_MS), LogPass::End { note: FileResult::LogStopped, written: row(0).len() as u32 });
+    assert_eq!(
+        w.poll(&mut d, 5000 + LEND_DEADLINE_MS),
+        LogPass::End { note: FileResult::LogStopped, written: row(0).len() as u32 }
+    );
     // the file stays full length, clean
     assert_eq!(super::file(&mut d.ram, "LOG1.CSV").unwrap().len() as u32, cap);
     fsck_clean("deadline", &d.ram.d);
@@ -345,7 +371,10 @@ fn log_lend_refused_for_the_deadline_ends_log_stopped() {
     d.ram.refuse = true;
     assert!(w.stop());
     pending(&mut w, &mut d, 0);
-    assert_eq!(w.poll(&mut d, LEND_DEADLINE_MS), LogPass::End { note: FileResult::LogStopped, written: 0 });
+    assert_eq!(
+        w.poll(&mut d, LEND_DEADLINE_MS),
+        LogPass::End { note: FileResult::LogStopped, written: 0 }
+    );
 }
 
 #[test]

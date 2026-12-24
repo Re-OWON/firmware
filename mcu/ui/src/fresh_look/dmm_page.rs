@@ -8,9 +8,9 @@
 //! dashes), and the state text moves right-aligned to `RANGE_END`. The HOLD chip belongs to a shown value; a hold without one is named in the text. The mock's option bar
 //! (rows 160..167) is a flagged option and not drawn.
 
-use super::{func_name, range_text, unit_text, value_text, DmmView};
+use super::{DmmView, func_name, range_text, unit_text, value_text};
 use crate::carbon::{CH1, GREY2, GROUND, LINE, RED};
-use crate::draw::{hline, rect, Area};
+use crate::draw::{Area, hline, rect};
 use crate::face::{self, T2};
 use crate::main_chrome::{pill, power_icons};
 use crate::tray::{self, Item};
@@ -82,9 +82,12 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
             face::text_r(f, T2.xl, value_text(&r, v).as_str(), VALUE_END, VALUE_BASE, ink);
             face::text(f, T2.m, unit_text(&r).as_str(), UNIT_X, VALUE_BASE, Code::WHITE);
         }
-        (Meter::Streaming, _) | (Meter::Measuring, None) => {
-            no_reading(f, if d.hold { HOLD_NO_READING } else { NO_READING }, GREY2, d.last_function.as_ref())
-        }
+        (Meter::Streaming, _) | (Meter::Measuring, None) => no_reading(
+            f,
+            if d.hold { HOLD_NO_READING } else { NO_READING },
+            GREY2,
+            d.last_function.as_ref(),
+        ),
         (Meter::Starting, _) => no_reading(f, METER_STARTING, GREY2, None),
         (Meter::Failed, _) => no_reading(f, METER_FAILED, RED, None),
         (Meter::Off, _) => no_reading(f, METER_OFF, GREY2, None),

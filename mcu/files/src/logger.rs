@@ -2,7 +2,7 @@
 //! Scope mode: one row per interval = elapsed seconds, then the shown auto-measure values as plain numbers in the header's unit (no value = empty field);
 //! DMM mode: elapsed seconds, the reading text, its unit and the range text. Host-tested (tests/logger.rs); the fw
 //! feeds it the clock, the values and the drive (fw pass files.rs) and starts / stops it (keys.rs, power.rs).
-use crate::log::{LogPass, LogWriter, Push, State, PENDING};
+use crate::log::{LogPass, LogWriter, PENDING, Push, State};
 use crate::{FileResult, Lend};
 use core::fmt::Write as _;
 use dmm::{Reading, Variant};
@@ -119,7 +119,13 @@ fn number(r: &mut Row, v: Value, probe: u16) {
 /// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of the logged channel
 /// on hand: all fields empty), levels at the probe tip with the factor of `probe` (the tag now). A level in another
 /// unit than the header's (`start_probe`: the probe went from V to A during the log) is an empty field.
-pub fn scope_row(elapsed_ms: u32, mask: u16, values: Option<&[Option<Value>; fpgamap::measure::Kind::COUNT]>, start_probe: u16, probe: u16) -> Row {
+pub fn scope_row(
+    elapsed_ms: u32,
+    mask: u16,
+    values: Option<&[Option<Value>; fpgamap::measure::Kind::COUNT]>,
+    start_probe: u16,
+    probe: u16,
+) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);
     for (k, _) in chosen(mask) {
@@ -203,7 +209,13 @@ impl Logger {
 
     /// Request a log to root file `name` at interval option `interval`: the header is queued, the first row is due at
     /// once, the file is created by the next `poll`. Err: the writer's (Busy, BadName).
-    pub fn start(&mut self, name: &str, interval: usize, src: Source, ms: u32) -> Result<(), FileResult> {
+    pub fn start(
+        &mut self,
+        name: &str,
+        interval: usize,
+        src: Source,
+        ms: u32,
+    ) -> Result<(), FileResult> {
         self.writer.start(name)?;
         let interval = interval.min(INTERVAL_MS.len() - 1);
         self.src = src;
@@ -261,13 +273,15 @@ impl Logger {
             return None;
         }
         let pending = self.writer.pending_len();
-        let flush = pending > 0 && (pending + ROW_MAX > PENDING || ms.wrapping_sub(self.last_flush_ms) >= FLUSH_MS);
+        let flush = pending > 0
+            && (pending + ROW_MAX > PENDING || ms.wrapping_sub(self.last_flush_ms) >= FLUSH_MS);
         if self.writer.in_state(State::Logging) && !flush {
             return None;
         }
         match self.writer.poll(drive, ms) {
             LogPass::End { note, written } => {
-                let note = if self.full && note == FileResult::Saved { FileResult::LogFull } else { note };
+                let note =
+                    if self.full && note == FileResult::Saved { FileResult::LogFull } else { note };
                 self.full = false;
                 return Some((note, written));
             }

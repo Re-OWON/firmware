@@ -161,7 +161,11 @@ pub struct Busy {
 impl fmt::Display for Busy {
     #[inline(never)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "bus busy 49 {:04x} ready {}/{} {}", self.ready_word, self.ready_reads, READY_READS, self.bus)
+        write!(
+            f,
+            "bus busy 49 {:04x} ready {}/{} {}",
+            self.ready_word, self.ready_reads, READY_READS, self.bus
+        )
     }
 }
 
@@ -176,7 +180,10 @@ impl fmt::Debug for Busy {
 /// QUIET_MS (called only when 0x49 was not 1 READY_READS times in a row).
 // Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
 #[inline(never)]
-pub fn write_gate(mut read_ready: impl FnMut() -> u16, sample_quiet: impl FnOnce() -> BusStats) -> Result<Clear, Busy> {
+pub fn write_gate(
+    mut read_ready: impl FnMut() -> u16,
+    sample_quiet: impl FnOnce() -> BusStats,
+) -> Result<Clear, Busy> {
     let mut ready_reads = 0;
     let mut ready_word = 1;
     while ready_reads < READY_READS {
@@ -190,11 +197,7 @@ pub fn write_gate(mut read_ready: impl FnMut() -> u16, sample_quiet: impl FnOnce
         return Ok(Clear::Ready);
     }
     let bus = sample_quiet();
-    if bus.quiet() {
-        Ok(Clear::Quiet)
-    } else {
-        Err(Busy { ready_reads, ready_word, bus })
-    }
+    if bus.quiet() { Ok(Clear::Quiet) } else { Err(Busy { ready_reads, ready_word, bus }) }
 }
 
 #[cfg(test)]
@@ -318,7 +321,13 @@ mod tests {
     #[test]
     fn worst_reply_fits_a_line() {
         let p = PinStats { first: true, last: true, edges: u32::MAX };
-        let s = BusStats { pins: [p; 3], samples: u32::MAX, ticks: u32::MAX, gap: u32::MAX, ticks_per_ms: 1000 };
+        let s = BusStats {
+            pins: [p; 3],
+            samples: u32::MAX,
+            ticks: u32::MAX,
+            gap: u32::MAX,
+            ticks_per_ms: 1000,
+        };
         let b = Busy { ready_reads: READY_READS - 1, ready_word: 0xFFFF, bus: s };
         assert!(std::format!("S1W ERR {}\r\n", b).len() <= 320);
     }
@@ -327,13 +336,20 @@ mod tests {
     #[test]
     fn reply_text() {
         let s = BusStats {
-            pins: [PinStats { first: true, last: true, edges: 0 }, PinStats { first: false, last: true, edges: 37 }, PinStats::default()],
+            pins: [
+                PinStats { first: true, last: true, edges: 0 },
+                PinStats { first: false, last: true, edges: 37 },
+                PinStats::default(),
+            ],
             samples: 4_000_000,
             ticks: 60_000_000,
             gap: 1_200_000,
             ticks_per_ms: 120_000,
         };
-        assert_eq!(s.to_string(), "us 500000 n 4000000 PB12 1>1 e 0 PB13 0>1 e 37 PB15 0>0 e 0 gap_us 10000");
+        assert_eq!(
+            s.to_string(),
+            "us 500000 n 4000000 PB12 1>1 e 0 PB13 0>1 e 37 PB15 0>0 e 0 gap_us 10000"
+        );
         let b = Busy { ready_reads: 3, ready_word: 0xFFFF, bus: s };
         assert_eq!(
             b.to_string(),

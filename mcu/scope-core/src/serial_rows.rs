@@ -156,13 +156,26 @@ impl Frame {
 
     /// `n` samples (bit j = sample j), all compared, after the ones there.
     const fn samples(self, s: u32, n: u32) -> Self {
-        Frame { s: self.s | (s as u64) << self.n, care: self.care | ((1u64 << n) - 1) << self.n, n: self.n + n }
+        Frame {
+            s: self.s | (s as u64) << self.n,
+            care: self.care | ((1u64 << n) - 1) << self.n,
+            n: self.n + n,
+        }
     }
 }
 
 /// The rows of frame `f`: sample j at pattern / mask bit n - 1 - j; masked samples pattern 0.
 #[allow(clippy::too_many_arguments)]
-const fn rows(f: Frame, mode: u16, spi_falling: bool, k: u16, framing: u16, period: u32, rising: bool, ch2: bool) -> SerialRows {
+const fn rows(
+    f: Frame,
+    mode: u16,
+    spi_falling: bool,
+    k: u16,
+    framing: u16,
+    period: u32,
+    rising: bool,
+    ch2: bool,
+) -> SerialRows {
     let nm1 = (f.n - 1) as u16;
     let back = 64 - f.n;
     SerialRows {
@@ -200,7 +213,12 @@ const fn can_frame(v: SerialValue) -> Frame {
     let d = v.data.is_some();
     let mut f = Frame::NEW.bit(false, true); // SOF
     if v.ext {
-        f = f.msb(v.id >> 18, 11, true).bit(true, true).bit(true, true).msb(v.id, 18, true).bit(false, d);
+        f = f
+            .msb(v.id >> 18, 11, true)
+            .bit(true, true)
+            .bit(true, true)
+            .msb(v.id, 18, true)
+            .bit(false, d);
         if d {
             f = f.msb(0, 6, false); // r1 r0 DLC
         }
@@ -248,7 +266,16 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
     let one_lane_ch2 = source_ch2(o);
     let byte = |b: u8, bits: u32, parity: Parity, baud: u32| {
         let (s, n) = byte_samples(b, bits, parity);
-        rows(Frame::NEW.samples(s, n), MODE_ASYNC, false, BYTE_IDLE_K, FRAMING_PLAIN, bit_period(baud), false, one_lane_ch2)
+        rows(
+            Frame::NEW.samples(s, n),
+            MODE_ASYNC,
+            false,
+            BYTE_IDLE_K,
+            FRAMING_PLAIN,
+            bit_period(baud),
+            false,
+            one_lane_ch2,
+        )
     };
     match menu::protocol(o) {
         menu::Protocol::Uart if v.data.is_some() => {
@@ -257,10 +284,22 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             let (s1, n) = byte_samples(v.id as u8, bits, c.parity);
             let (s2, _) = byte_samples(v.data.unwrap_or(0), bits, c.parity);
             let f = Frame::NEW.samples(s1, n).samples(s2, n);
-            rows(f, MODE_ASYNC, false, BYTE_IDLE_K, FRAMING_UART_PAIR, bit_period(c.baud), false, one_lane_ch2)
+            rows(
+                f,
+                MODE_ASYNC,
+                false,
+                BYTE_IDLE_K,
+                FRAMING_UART_PAIR,
+                bit_period(c.baud),
+                false,
+                one_lane_ch2,
+            )
         }
         // 1-Wire and NEC come here only with decode off (`user::serial_trigger_ok`): the trigger then runs as UART
-        menu::Protocol::Uart | menu::Protocol::Modbus | menu::Protocol::OneWire | menu::Protocol::Nec => {
+        menu::Protocol::Uart
+        | menu::Protocol::Modbus
+        | menu::Protocol::OneWire
+        | menu::Protocol::Nec => {
             let c = menu::config(o, 0);
             byte(v.id as u8, if c.bits == Bits::Eight { 8 } else { 7 }, c.parity, c.baud)
         }
@@ -286,7 +325,16 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
                 menu::SpiOrder::LsbFirst => word,
             } as u32;
             let falling = menu::spi_edge(o) == menu::SpiEdge::Falling;
-            rows(Frame::NEW.samples(samples, 8), MODE_SPI, falling, SPI_REST_K, FRAMING_PLAIN, SPI_REST_UNIT, false, one_lane_ch2)
+            rows(
+                Frame::NEW.samples(samples, 8),
+                MODE_SPI,
+                falling,
+                SPI_REST_K,
+                FRAMING_PLAIN,
+                SPI_REST_UNIT,
+                false,
+                one_lane_ch2,
+            )
         }
     }
 }
@@ -294,7 +342,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decode_menu::{DecodeItem, SpiEdge, SpiOrder, BAUDS, CAN_RATES};
+    use crate::decode_menu::{BAUDS, CAN_RATES, DecodeItem, SpiEdge, SpiOrder};
     use crate::decode_patterns::{self as pat, PATTERNS};
 
     fn opts(p: menu::Protocol) -> DecodeOptions {
@@ -307,7 +355,11 @@ mod tests {
         assert_eq!(r.mask as u32, (1u32 << n) - 1, "{what}: mask");
         assert_eq!(r.pattern as u32 >> n, 0, "{what}: pattern high bits");
         for j in 0..n {
-            assert_eq!(r.pattern >> (n - 1 - j) & 1 != 0, p.level(start + j), "{what}: sample {j} of {n}");
+            assert_eq!(
+                r.pattern >> (n - 1 - j) & 1 != 0,
+                p.level(start + j),
+                "{what}: sample {j} of {n}"
+            );
         }
     }
 
@@ -364,11 +416,19 @@ mod tests {
                 check(p, DecodeItem::Baud.put(opts(p), i as u8), baud);
             }
             if i < 8 {
-                check(menu::Protocol::Lin, DecodeItem::Baud.put(opts(menu::Protocol::Lin), i as u8), baud);
+                check(
+                    menu::Protocol::Lin,
+                    DecodeItem::Baud.put(opts(menu::Protocol::Lin), i as u8),
+                    baud,
+                );
             }
         }
         for (i, &rate) in CAN_RATES.iter().enumerate() {
-            check(menu::Protocol::Can, DecodeItem::Baud.put(opts(menu::Protocol::Can), i as u8), rate);
+            check(
+                menu::Protocol::Can,
+                DecodeItem::Baud.put(opts(menu::Protocol::Can), i as u8),
+                rate,
+            );
         }
         assert!(worst < 0.25);
     }
@@ -394,7 +454,10 @@ mod tests {
     #[test]
     fn i2c_spi_rows() {
         let r = serial_rows(opts(menu::Protocol::I2c), 0xA4);
-        assert_eq!((r.pattern, r.mask, r.cfg, r.period, r.rising, r.source_ch2), (0xA4, 0xFF, 7 | 1 << 6, 0, false, true));
+        assert_eq!(
+            (r.pattern, r.mask, r.cfg, r.period, r.rising, r.source_ch2),
+            (0xA4, 0xFF, 7 | 1 << 6, 0, false, true)
+        );
         let o = menu::with_lanes_swapped(opts(menu::Protocol::I2c), true);
         assert!(!serial_rows(o, 0xA4).source_ch2);
         // SPI: MSB first compares as the word, LSB first reversed; falling edge sets cfg[6]
@@ -418,16 +481,30 @@ mod tests {
         let can = opts(menu::Protocol::Can);
         // std ID only: SOF + ID 11 + IDE compared (13 samples), RTR / r0 / DLC masked
         let r = trigger_rows(can, val(0x100, false, None, None));
-        assert_eq!((r.samples(), regs::ser_cfg::FRAMING.get(r.cfg), r.rising), (19, FRAMING_CAN, true));
-        assert_eq!(r.mask, 0xFFF << 7 | 1 << 5, "SOF ID [18:7], RTR 6 masked, IDE 5, r0 DLC [4:0] masked");
+        assert_eq!(
+            (r.samples(), regs::ser_cfg::FRAMING.get(r.cfg), r.rising),
+            (19, FRAMING_CAN, true)
+        );
+        assert_eq!(
+            r.mask,
+            0xFFF << 7 | 1 << 5,
+            "SOF ID [18:7], RTR 6 masked, IDE 5, r0 DLC [4:0] masked"
+        );
         // CAN_H: dominant (logical 0) = 1: SOF 1, ID 0x100 = 001 0000 0000 -> 110 1111 1111, IDE 0 -> 1
         assert_eq!(r.pattern, 1 << 18 | 0b110_1111_1111 << 7 | 1 << 5);
         // std + data: RTR compared (0 -> 1), N 27, data 0xA5 -> CAN_H 0x5A at [7:0]
         let r = trigger_rows(can, val(0x100, false, Some(0xA5), None));
-        assert_eq!((r.samples(), r.pattern & 0xFF, r.mask & 0xFF, r.mask >> 8 & 0x7F), (27, 0x5A, 0xFF, 0b110_0000));
+        assert_eq!(
+            (r.samples(), r.pattern & 0xFF, r.mask & 0xFF, r.mask >> 8 & 0x7F),
+            (27, 0x5A, 0xFF, 0b110_0000)
+        );
         // ext: N 33 / 47, the SRR IDE pair compared as recessive (CAN_H 0)
         let r = trigger_rows(can, val(0x1FFF_FFFF, true, None, None));
-        assert_eq!((r.samples(), r.mask, r.pattern), (33, (1 << 33) - 2, 1 << 32), "RTR masked; only the SOF dominant");
+        assert_eq!(
+            (r.samples(), r.mask, r.pattern),
+            (33, (1 << 33) - 2, 1 << 32),
+            "RTR masked; only the SOF dominant"
+        );
         // ext + data: RTR (bit 14) compared, r1 r0 DLC [13:8] masked; all logical 0 but SRR IDE (bits 34 33)
         let r = trigger_rows(can, val(0, true, Some(0x00), None));
         assert_eq!((r.samples(), r.mask >> 8 & 0x7F, r.pattern), (47, 0x40, r.mask & !(3 << 33)));
@@ -441,27 +518,57 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for p in P::ALL {
             for code in 0..2 * 3 * 16u32 {
-                let (bits, parity, baud) = ((code & 1) as u8, (code / 2 % 3) as u8, (code / 6) as u8);
+                let (bits, parity, baud) =
+                    ((code & 1) as u8, (code / 2 % 3) as u8, (code / 6) as u8);
                 if !matches!(p, P::Uart | P::Modbus) && baud > 7 {
                     continue;
                 }
-                let o = DecodeItem::Baud.put(DecodeItem::Parity.put(DecodeItem::Bits.put(opts(p), bits), parity), baud);
-                for o in [o, menu::with_lanes_swapped(o, true), menu::with_spi_order(o, SpiOrder::LsbFirst), menu::with_spi_edge(o, SpiEdge::Falling)] {
-                    for (id, ext) in [(0u32, false), (0x52, false), (0x7FF, false), (0x1FFF_FFFF, true)] {
+                let o = DecodeItem::Baud
+                    .put(DecodeItem::Parity.put(DecodeItem::Bits.put(opts(p), bits), parity), baud);
+                for o in [
+                    o,
+                    menu::with_lanes_swapped(o, true),
+                    menu::with_spi_order(o, SpiOrder::LsbFirst),
+                    menu::with_spi_edge(o, SpiEdge::Falling),
+                ] {
+                    for (id, ext) in
+                        [(0u32, false), (0x52, false), (0x7FF, false), (0x1FFF_FFFF, true)]
+                    {
                         for data in [None, Some(0xA5u8)] {
                             let r = trigger_rows(o, val(id, ext, data, None));
-                            let (n, mode, k) = (r.samples(), regs::ser_cfg::MODE.get(r.cfg), regs::ser_cfg::IDLE.get(r.cfg));
+                            let (n, mode, k) = (
+                                r.samples(),
+                                regs::ser_cfg::MODE.get(r.cfg),
+                                regs::ser_cfg::IDLE.get(r.cfg),
+                            );
                             let framing = regs::ser_cfg::FRAMING.get(r.cfg);
                             assert!(n == 64 || r.mask >> n == 0, "{p:?}: mask above N");
                             match (mode, framing) {
-                                (MODE_ASYNC, FRAMING_PLAIN) => assert!((9..=11).contains(&n) && k == 1 && !r.rising),
-                                (MODE_ASYNC, FRAMING_CAN) => assert!(p == P::Can && [19, 27, 33, 47].contains(&n) && r.rising),
-                                (MODE_ASYNC, FRAMING_UART_PAIR) => assert!(p == P::Uart && [18, 20, 22].contains(&n) && k == 1 && !r.rising),
-                                (MODE_I2C, FRAMING_PLAIN) => assert!([8, 17].contains(&n) && r.period == 0),
-                                (MODE_SPI, FRAMING_PLAIN) => assert!(n == 8 && k == 8 && r.period == 125),
+                                (MODE_ASYNC, FRAMING_PLAIN) => {
+                                    assert!((9..=11).contains(&n) && k == 1 && !r.rising)
+                                }
+                                (MODE_ASYNC, FRAMING_CAN) => assert!(
+                                    p == P::Can && [19, 27, 33, 47].contains(&n) && r.rising
+                                ),
+                                (MODE_ASYNC, FRAMING_UART_PAIR) => assert!(
+                                    p == P::Uart
+                                        && [18, 20, 22].contains(&n)
+                                        && k == 1
+                                        && !r.rising
+                                ),
+                                (MODE_I2C, FRAMING_PLAIN) => {
+                                    assert!([8, 17].contains(&n) && r.period == 0)
+                                }
+                                (MODE_SPI, FRAMING_PLAIN) => {
+                                    assert!(n == 8 && k == 8 && r.period == 125)
+                                }
                                 _ => panic!("{p:?}: mode {mode} framing {framing}"),
                             }
-                            assert!(mode == MODE_I2C || r.period >= MIN_PERIOD, "{p:?}: period {}", r.period);
+                            assert!(
+                                mode == MODE_I2C || r.period >= MIN_PERIOD,
+                                "{p:?}: period {}",
+                                r.period
+                            );
                             seen.insert((mode, framing));
                         }
                     }
@@ -475,12 +582,16 @@ mod tests {
     fn uart_pair_i2c_layouts() {
         // UART byte 1 + byte 2: N = 2 F, the two one-byte frames back to back
         for (bits, parity, f) in [(1u8, 0u8, 9u32), (0, 0, 10), (0, 1, 11)] {
-            let o = DecodeItem::Parity.put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), bits), parity);
+            let o = DecodeItem::Parity
+                .put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), bits), parity);
             let r = trigger_rows(o, val(0xA7, false, Some(0x3C), None));
             let (b1, b2) = (serial_rows(o, 0xA7), serial_rows(o, 0x3C));
             assert_eq!(r.samples(), 2 * f);
             assert_eq!((r.pattern, r.mask), (b1.pattern << f | b2.pattern, (1 << 2 * f) - 1));
-            assert_eq!((regs::ser_cfg::FRAMING.get(r.cfg), regs::ser_cfg::IDLE.get(r.cfg)), (FRAMING_UART_PAIR, 1));
+            assert_eq!(
+                (regs::ser_cfg::FRAMING.get(r.cfg), regs::ser_cfg::IDLE.get(r.cfg)),
+                (FRAMING_UART_PAIR, 1)
+            );
             // without byte 2: the one-frame rows
             let one = trigger_rows(o, val(0xA7, false, None, None));
             assert_eq!(one, b1);
@@ -523,7 +634,8 @@ mod tests {
     fn async_hits(r: &SerialRows, slots: &[Vec<bool>], idle0: bool) -> Vec<usize> {
         let (n, h) = (r.samples() as usize, T >> 1);
         let framing = regs::ser_cfg::FRAMING.get(r.cfg);
-        let (destuff, resync, slide) = (framing == FRAMING_CAN, framing == FRAMING_CAN, framing == FRAMING_UART_PAIR);
+        let (destuff, resync, slide) =
+            (framing == FRAMING_CAN, framing == FRAMING_CAN, framing == FRAMING_UART_PAIR);
         let seg = if slide { n / 2 } else { 0 };
         let k = if destuff { 6 } else { regs::ser_cfg::IDLE.get(r.cfg) as usize };
         let (mut prev, mut lc, mut hits) = (idle0, 0usize, Vec::new());
@@ -586,7 +698,8 @@ mod tests {
     /// beat of a running frame; hit at the N-th iff the masked samples equal the pattern.
     fn i2c_hits(r: &SerialRows, beats: &[(bool, bool)]) -> Vec<usize> {
         let n = r.samples() as usize;
-        let (mut q, mut busy, mut nb, mut sh, mut hits) = (beats[0], false, 0usize, 0u64, Vec::new());
+        let (mut q, mut busy, mut nb, mut sh, mut hits) =
+            (beats[0], false, 0usize, 0u64, Vec::new());
         for (c, &(d, cl)) in beats.iter().enumerate() {
             if busy && cl && !q.1 {
                 sh = sh << 1 | d as u64;
@@ -611,9 +724,16 @@ mod tests {
         let mut p = vec![(true, true); 40];
         p.extend([(false, true); 6].iter().chain([(false, false); 3].iter()));
         for &b in bits {
-            p.extend([(b, false); 3].iter().chain([(b, true); 6].iter()).chain([(b, false); 3].iter()));
+            p.extend(
+                [(b, false); 3].iter().chain([(b, true); 6].iter()).chain([(b, false); 3].iter()),
+            );
         }
-        p.extend([(false, false); 6].iter().chain([(false, true); 6].iter()).chain([(true, true); 40].iter()));
+        p.extend(
+            [(false, false); 6]
+                .iter()
+                .chain([(false, true); 6].iter())
+                .chain([(true, true); 40].iter()),
+        );
         p
     }
 
@@ -653,19 +773,31 @@ mod tests {
     #[test]
     fn serial_trigger_vectors() {
         let mut cases: Vec<(String, SerialRows, Stim, bool)> = Vec::new();
-        let line_of = |p: &pat::Pattern| (0..p.nbits as usize).map(|i| p.level(i)).collect::<Vec<bool>>();
-        let can_p = PATTERNS.iter().find(|p| matches!(p.protocol, pat::Protocol::Can) && p.crc_ok).unwrap();
+        let line_of =
+            |p: &pat::Pattern| (0..p.nbits as usize).map(|i| p.level(i)).collect::<Vec<bool>>();
+        let can_p =
+            PATTERNS.iter().find(|p| matches!(p.protocol, pat::Protocol::Can) && p.crc_ok).unwrap();
         for p in PATTERNS.iter() {
             match p.protocol {
                 pat::Protocol::Uart => {
                     let o = opts(menu::Protocol::Uart);
                     for &b in p.data.iter().chain([0x5Au8].iter()) {
-                        cases.push((format!("uart_{b:02x}"), serial_rows(o, b as u16), Stim::Line(line_of(p), 20), b != 0x5A));
+                        cases.push((
+                            format!("uart_{b:02x}"),
+                            serial_rows(o, b as u16),
+                            Stim::Line(line_of(p), 20),
+                            b != 0x5A,
+                        ));
                     }
                 }
                 pat::Protocol::Lin if p.checksum_ok => {
                     for id in [pat::LIN_ID as u16, pat::LIN_ID as u16 + 1] {
-                        cases.push((format!("lin_{id:02x}"), serial_rows(opts(menu::Protocol::Lin), id), Stim::Line(line_of(p), 20), id == p.id));
+                        cases.push((
+                            format!("lin_{id:02x}"),
+                            serial_rows(opts(menu::Protocol::Lin), id),
+                            Stim::Line(line_of(p), 20),
+                            id == p.id,
+                        ));
                     }
                 }
                 _ => {}
@@ -705,7 +837,8 @@ mod tests {
             cases.push((lab.into(), trigger_rows(can, v), Stim::Line(line.clone(), 30), good));
         }
         for (bits, parity, tag) in [(1u8, 0u8, "7n1"), (0, 0, "8n1"), (0, 1, "8e1")] {
-            let o = DecodeItem::Parity.put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), bits), parity);
+            let o = DecodeItem::Parity
+                .put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), bits), parity);
             let c = menu::config(o, 0);
             let nbits = if c.bits == Bits::Eight { 8 } else { 7 };
             let mut line = vec![true; 12];
@@ -717,12 +850,29 @@ mod tests {
                 line.extend((0..n).map(|j| s >> j & 1 != 0));
             }
             line.extend([true; 12]);
-            for (lab, b1, b2, good) in [("a7_3c", 0xA7, 0x3C, true), ("a7_2c", 0xA7, 0x2C, false), ("3c_e1", 0x3C, 0xE1, true)] {
-                cases.push((format!("uart2_{tag}_{lab}"), trigger_rows(o, val(b1, false, Some(b2), None)), Stim::Line(line.clone(), 20), good));
+            for (lab, b1, b2, good) in [
+                ("a7_3c", 0xA7, 0x3C, true),
+                ("a7_2c", 0xA7, 0x2C, false),
+                ("3c_e1", 0x3C, 0xE1, true),
+            ] {
+                cases.push((
+                    format!("uart2_{tag}_{lab}"),
+                    trigger_rows(o, val(b1, false, Some(b2), None)),
+                    Stim::Line(line.clone(), 20),
+                    good,
+                ));
             }
         }
         let i2c = opts(menu::Protocol::I2c);
-        let frame = |rw: bool| i2c_beats(&msb(0x52, 7).chain([rw, false]).chain(msb(0x5C, 8)).chain([true]).collect::<Vec<_>>());
+        let frame = |rw: bool| {
+            i2c_beats(
+                &msb(0x52, 7)
+                    .chain([rw, false])
+                    .chain(msb(0x5C, 8))
+                    .chain([true])
+                    .collect::<Vec<_>>(),
+            )
+        };
         for (lab, v, read, good) in [
             ("i2c2_52w_5c", val(0x52, false, Some(0x5C), Some(false)), false, true),
             ("i2c2_52w_5d", val(0x52, false, Some(0x5D), Some(false)), false, false),
@@ -743,8 +893,20 @@ mod tests {
              # (vector-relative beat of the last sample; the event follows 5 clocks later with trig.idx = beat + 2)\n",
         );
         let v = |b: bool| if b { 100 } else { -100 };
-        let mut emit = |label: String, single: bool, t: usize, r: &SerialRows, pairs: Vec<(i32, i32)>, hits: Vec<usize>| {
-            out += &format!("V {label} {} {t} {} {:#06x} {:#06x} {:#06x}", single as u8, (!r.rising) as u8, r.pattern, r.mask, r.cfg);
+        let mut emit = |label: String,
+                        single: bool,
+                        t: usize,
+                        r: &SerialRows,
+                        pairs: Vec<(i32, i32)>,
+                        hits: Vec<usize>| {
+            out += &format!(
+                "V {label} {} {t} {} {:#06x} {:#06x} {:#06x}",
+                single as u8,
+                (!r.rising) as u8,
+                r.pattern,
+                r.mask,
+                r.cfg
+            );
             out += "\n";
             let mut c = 0;
             while c < pairs.len() {
@@ -766,14 +928,33 @@ mod tests {
                         for err in [-*e, *e] {
                             let pact = (T as i64 * 10 * (1000 + err) / 1000) as usize; // tenths of a clock per bit
                             let nclk = LEAD + (line.len() * pact).div_ceil(10) + TAIL;
-                            let level = |u: usize| line[(u.saturating_sub(LEAD * 10) / pact).min(line.len() - 1)];
+                            let level = |u: usize| {
+                                line[(u.saturating_sub(LEAD * 10) / pact).min(line.len() - 1)]
+                            };
                             let slots: Vec<Vec<bool>> = (0..nclk)
-                                .map(|c| if single { vec![level(c * 10), level(c * 10 + 5)] } else { vec![level(c * 10)] })
+                                .map(|c| {
+                                    if single {
+                                        vec![level(c * 10), level(c * 10 + 5)]
+                                    } else {
+                                        vec![level(c * 10)]
+                                    }
+                                })
                                 .collect();
                             let hits = async_hits(r, &slots, line[0]);
-                            assert_eq!(!hits.is_empty(), *good, "{label} single {single} err {err}: hits {hits:?}");
-                            let pairs = slots.iter().map(|s| if single { (v(s[0]), v(s[1])) } else { (v(s[0]), 0) }).collect();
-                            let tag = format!("{label}_{}_{}", if single { "s" } else { "d" }, if err < 0 { "fast" } else { "slow" });
+                            assert_eq!(
+                                !hits.is_empty(),
+                                *good,
+                                "{label} single {single} err {err}: hits {hits:?}"
+                            );
+                            let pairs = slots
+                                .iter()
+                                .map(|s| if single { (v(s[0]), v(s[1])) } else { (v(s[0]), 0) })
+                                .collect();
+                            let tag = format!(
+                                "{label}_{}_{}",
+                                if single { "s" } else { "d" },
+                                if err < 0 { "fast" } else { "slow" }
+                            );
                             emit(tag, single, T, r, pairs, hits);
                         }
                     }
@@ -781,7 +962,14 @@ mod tests {
                 Stim::I2c(beats) => {
                     let hits = i2c_hits(r, beats);
                     assert_eq!(!hits.is_empty(), *good, "{label}: hits {hits:?}");
-                    emit(format!("{label}_d"), false, 4, r, beats.iter().map(|&(d, c)| (v(d), v(c))).collect(), hits);
+                    emit(
+                        format!("{label}_d"),
+                        false,
+                        4,
+                        r,
+                        beats.iter().map(|&(d, c)| (v(d), v(c))).collect(),
+                        hits,
+                    );
                 }
             }
         }
@@ -790,7 +978,10 @@ mod tests {
             std::fs::write(path, &out).expect("testdata/trigger_serial.txt");
         } else {
             let tracked = std::fs::read_to_string(path).unwrap_or_default();
-            assert!(tracked == out, "testdata/trigger_serial.txt differs from the computed vectors: TRIGGER_SERIAL_WRITE=1 rewrites");
+            assert!(
+                tracked == out,
+                "testdata/trigger_serial.txt differs from the computed vectors: TRIGGER_SERIAL_WRITE=1 rewrites"
+            );
         }
     }
 }

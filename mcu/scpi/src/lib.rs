@@ -17,7 +17,7 @@ mod error;
 mod params;
 mod session;
 pub use error::{Error, ErrorQueue};
-pub use params::{cmp_pow10, definite_block_len, Dec, Param, Params};
+pub use params::{Dec, Param, Params, cmp_pow10, definite_block_len};
 pub use session::{Reply, ScpiSession, Transport};
 
 /// ESR bits (IEEE 488.2 11.5.1).
@@ -56,10 +56,15 @@ pub struct Call<'a> {
 pub type SetFn<D> = for<'v> fn(&mut <D as Device>::Run<'v>, &mut Call) -> Result<(), Error>;
 /// Handler of a query form: writes the response data (no separators, no terminator) with `write!` or `bytes()`.
 /// A failed write may be returned with `?` (fmt::Error -> -400); the engine sees the overflow itself.
-pub type QueryFn<D> = for<'v> fn(&mut <D as Device>::Run<'v>, &mut Call, &mut Response) -> Result<(), Error>;
+pub type QueryFn<D> =
+    for<'v> fn(&mut <D as Device>::Run<'v>, &mut Call, &mut Response) -> Result<(), Error>;
 
 /// Ready query handler for `:SYSTem:ERRor[:NEXT]?`: oldest error, or `0,"No error"`.
-pub fn system_error_next<D: Device>(_: &mut D::Run<'_>, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+pub fn system_error_next<D: Device>(
+    _: &mut D::Run<'_>,
+    call: &mut Call,
+    out: &mut Response,
+) -> Result<(), Error> {
     call.params.done()?;
     let e = call.errors.pop();
     write!(out, "{},\"{}\"", i32::from(e.code()), e.message())?;
@@ -196,7 +201,8 @@ impl Write for Response<'_> {
 
 /// SCPI keyword match: `input` equals the long form or the short form of `pattern`, ignoring case.
 pub fn keyword_matches(pattern: &str, input: &str) -> bool {
-    let short_len = pattern.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
+    let short_len =
+        pattern.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
     // A keyword like "CH1" is all short form; trailing digits after lower case ("MEASurement2") are not used by the tree.
     input.eq_ignore_ascii_case(pattern) || input.eq_ignore_ascii_case(&pattern[..short_len])
 }
@@ -252,14 +258,24 @@ impl<D: Device> Scpi<D> {
     /// Executes one program message. Err only when `out` is full (the transport drops the partial output; a
     /// suspension is dropped with it). `Run::Suspended`: a handler waits for fw data, call `resume` with the same
     /// message and output once it is there.
-    pub fn execute(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Output) -> Result<Run, Full> {
+    pub fn execute(
+        &mut self,
+        device: &mut D::Run<'_>,
+        message: &[u8],
+        out: &mut dyn Output,
+    ) -> Result<Run, Full> {
         self.resume = None;
         self.run(device, message, out, ResumeAt { offset: 0, base: self.tree, last_text: false })
     }
 
     /// Continues a suspended message at the unit that suspended (that unit runs again). Without a suspension:
     /// `Run::Complete`, nothing written.
-    pub fn resume(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Output) -> Result<Run, Full> {
+    pub fn resume(
+        &mut self,
+        device: &mut D::Run<'_>,
+        message: &[u8],
+        out: &mut dyn Output,
+    ) -> Result<Run, Full> {
         match self.resume.take() {
             Some(at) if at.offset <= message.len() => self.run(device, message, out, at),
             _ => Ok(Run::Complete),
@@ -268,9 +284,21 @@ impl<D: Device> Scpi<D> {
 
     // Cold (setting change / SCPI / test path): own section, kept out of the fast-flash region (see fw/memory.x).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size (its z callees in app shrink with it: net -222 B)
-    fn run(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Output, at: ResumeAt<D>) -> Result<Run, Full> {
-        let mut responses =
-            Response { out, last_text: at.last_text, separator_due: false, raw: false, failed: false, wrote: false };
+    fn run(
+        &mut self,
+        device: &mut D::Run<'_>,
+        message: &[u8],
+        out: &mut dyn Output,
+        at: ResumeAt<D>,
+    ) -> Result<Run, Full> {
+        let mut responses = Response {
+            out,
+            last_text: at.last_text,
+            separator_due: false,
+            raw: false,
+            failed: false,
+            wrote: false,
+        };
         // Children list where a relative header starts (compound rule).
         let mut base: &'static [Node<D>] = at.base;
         let mut rest = &message[at.offset..];
@@ -357,17 +385,23 @@ impl<D: Device> Scpi<D> {
         let mut node: Option<&'static Node<D>> = None;
         let mut parent_list = list;
         for keyword in path.split(':') {
-            if keyword.is_empty() || !keyword.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            if keyword.is_empty()
+                || !keyword.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
                 return Err(Error::COMMAND_HEADER.into());
             }
-            let found = list.iter().find(|n| keyword_matches(n.keyword, keyword)).ok_or(Error::UNDEFINED_HEADER)?;
+            let found = list
+                .iter()
+                .find(|n| keyword_matches(n.keyword, keyword))
+                .ok_or(Error::UNDEFINED_HEADER)?;
             parent_list = list;
             list = found.children;
             node = Some(found);
         }
         let node = node.ok_or(Error::UNDEFINED_HEADER)?;
         let handler_set = if query { None } else { Some(node.set.ok_or(Error::UNDEFINED_HEADER)?) };
-        let handler_query = if query { Some(node.query.ok_or(Error::UNDEFINED_HEADER)?) } else { None };
+        let handler_query =
+            if query { Some(node.query.ok_or(Error::UNDEFINED_HEADER)?) } else { None };
         // SCPI-99 6.2.4: the next relative header starts here, whatever the handler returns.
         *base = parent_list;
         let mut call = Call { params, errors: &mut self.errors };
@@ -504,7 +538,9 @@ fn split_unit(message: &[u8]) -> (&[u8], Option<&[u8]>, bool) {
                     return (message, None, false);
                 }
             }
-            None if b == b';' || b == b'\n' => return (&message[..i], Some(&message[i + 1..]), b == b'\n'),
+            None if b == b';' || b == b'\n' => {
+                return (&message[..i], Some(&message[i + 1..]), b == b'\n');
+            }
             None => {}
         }
         i += 1;

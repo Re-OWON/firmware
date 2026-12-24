@@ -1,14 +1,16 @@
 //! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG, generator trim, backlight, keypad, battery (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::device` (plain values in, text pinned by the host tests there).
-use crate::{Hw, dmm_link, msc};
+use crate::console_cmd::flash::low_battery_reply;
 #[cfg(feature = "debug-deep")]
 use crate::display;
-use console::{Action, DeviceCmd};
-use crate::console_cmd::flash::low_battery_reply;
 use crate::pass::battery::{BatterySource, set_update_flag};
-use crate::pass::state::{AcqState, app_view, FileState, Pass, Pending, PowerState, store, time, UiState, UsbState};
+use crate::pass::state::{
+    AcqState, FileState, Pass, Pending, PowerState, UiState, UsbState, app_view, store, time,
+};
 use crate::pass::timers::upgrade_sync;
+use crate::{Hw, dmm_link, msc};
 use console::reply::device as reply;
+use console::{Action, DeviceCmd};
 
 /// USB reply time before the reboot detach: ~50 ms of main-loop passes at 120 MHz.
 const REBOOT_DELAY_CYCLES: u32 = 6_000_000;
@@ -17,19 +19,32 @@ const REBOOT_DELAY_CYCLES: u32 = 6_000_000;
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_device(
-    cmd: DeviceCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
-    power: &mut PowerState, pending: &mut Pending, t: Pass
+    cmd: DeviceCmd,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    power: &mut PowerState,
+    pending: &mut Pending,
+    t: Pass,
 ) -> Action {
     let Pass { now, ms } = t;
     let mut kick = time!(hw).kick();
     match cmd {
         DeviceCmd::Arm(armed) => {
-            let reply = console_arm(&mut usb.disk, armed, &mut kick,
-                                    BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force });
+            let reply = console_arm(
+                &mut usb.disk,
+                armed,
+                &mut kick,
+                BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force },
+            );
             upgrade_sync(&mut ui.menu); // box-lag the box follows a console ARM/DISARM at once
             reply
         }
-        DeviceCmd::Reboot if usb.disk.busy() => console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")),
+        DeviceCmd::Reboot if usb.disk.busy() => {
+            console::reply_lit(console::lit!(b"ERR mass storage transfer in progress"))
+        }
         DeviceCmd::Reboot => {
             pending.reboot_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
             console::reply_lit(console::lit!(b"REBOOTING"))
@@ -47,24 +62,46 @@ pub(super) fn console_device(
                 let i = (hw.dmm.frames as usize + dmm_link::RAW_KEEP - 1 - k) % dmm_link::RAW_KEEP;
                 *slot = (hw.dmm.raw_ms[i], &hw.dmm.raw[i][..usize::from(hw.dmm.raw_len[i])]);
             }
-            reply::dmm(&reply::DmmLink {
-                open: hw.dmm.is_open(), power: hw.dmm.power(), link: link_name(d.link), busy: hw.dmm.busy(), bytes: hw.dmm.bytes,
-                frames: hw.dmm.frames, start_answers: hw.dmm.start_answers, ms, rx_prio: hw.dmm.rx_prio(), rx_overrun: hw.dmm.rx_overrun(),
-                tx_bytes: hw.dmm.tx_bytes,
-            }, &raw[..kept])
+            reply::dmm(
+                &reply::DmmLink {
+                    open: hw.dmm.is_open(),
+                    power: hw.dmm.power(),
+                    link: link_name(d.link),
+                    busy: hw.dmm.busy(),
+                    bytes: hw.dmm.bytes,
+                    frames: hw.dmm.frames,
+                    start_answers: hw.dmm.start_answers,
+                    ms,
+                    rx_prio: hw.dmm.rx_prio(),
+                    rx_overrun: hw.dmm.rx_overrun(),
+                    tx_bytes: hw.dmm.tx_bytes,
+                },
+                &raw[..kept],
+            )
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmUi => reply::dmm_ui(ui.dmm_ui.hold, ui.dmm_ui.note),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmPwr(on) => {
-            if hw.dmm.raw_power(on, &mut hw.fpga) { console::reply_lit(console::lit!(b"DMMPWR OK")) } else { console::reply_lit(console::lit!(b"ERR DMMPWR link closed")) }
+            if hw.dmm.raw_power(on, &mut hw.fpga) {
+                console::reply_lit(console::lit!(b"DMMPWR OK"))
+            } else {
+                console::reply_lit(console::lit!(b"ERR DMMPWR link closed"))
+            }
         }
         DeviceCmd::Crash => crash_reply(),
-        DeviceCmd::Uptime => reply::uptime(hw.uptime.ms(), hw.reset_flags, crate::fault::debugger_seen()),
+        DeviceCmd::Uptime => {
+            reply::uptime(hw.uptime.ms(), hw.reset_flags, crate::fault::debugger_seen())
+        }
         #[cfg(feature = "debug-cmds")]
-        DeviceCmd::Hang => match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
+        DeviceCmd::Hang => match reply::hang_refusal(
+            crate::fault::debugger_attached(),
+            crate::fault::debugger_used(),
+        ) {
             Some(refusal) => refusal,
-            None if usb.disk.busy() => console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")),
+            None if usb.disk.busy() => {
+                console::reply_lit(console::lit!(b"ERR mass storage transfer in progress"))
+            }
             None => {
                 pending.hang_at = Some(now.wrapping_add(REBOOT_DELAY_CYCLES));
                 reply::hang_started()
@@ -78,13 +115,21 @@ pub(super) fn console_device(
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::Gen(a) => console_gen(&mut hw.fpga, acq, &mut ui.redraw, a),
         #[cfg(feature = "debug-cmds")]
-        DeviceCmd::GenQuery => reply::gen_query(&acq.app.gen_settings().gen(), acq.app.gen_settings().on),
+        DeviceCmd::GenQuery => {
+            reply::gen_query(&acq.app.gen_settings().gen(), acq.app.gen_settings().on)
+        }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::GenMod(cmd) => console_gen_mod(&mut hw.fpga, acq, &mut ui.redraw, cmd),
         #[cfg(feature = "debug-deep")]
         DeviceCmd::GenTrig => {
             let fw = &mut acq.acquire.fw;
-            if fw.modrun.trigger(&mut hw.fpga, fw.gen_live.as_ref(), fw.arb.running(), &acq.app.gen_settings().modulation, ms) {
+            if fw.modrun.trigger(
+                &mut hw.fpga,
+                fw.gen_live.as_ref(),
+                fw.arb.running(),
+                &acq.app.gen_settings().modulation,
+                ms,
+            ) {
                 console::reply_lit(console::lit!(b"GEN TRIG OK"))
             } else {
                 console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on"))
@@ -95,27 +140,40 @@ pub(super) fn console_device(
             if ui.image.is_match() && ui.sleeptest.start(ms, u32::from(delay_s)) {
                 reply::sleeptest(delay_s)
             } else {
-                console::reply_lit(console::lit!(b"ERR SLEEPTEST needs this firmware's FPGA image, none running"))
+                console::reply_lit(console::lit!(
+                    b"ERR SLEEPTEST needs this firmware's FPGA image, none running"
+                ))
             }
         }
         #[cfg(feature = "debug-deep")]
         DeviceCmd::Backlight(duty) => reply::backlight(display::set_backlight(&mut hw.fpga, duty)),
         #[cfg(feature = "debug-deep")]
-        DeviceCmd::Keys => reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code),
+        DeviceCmd::Keys => {
+            reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code)
+        }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::BatteryForce(f) => {
             power.battery_force = f;
             reply::battery_force(f)
         }
-        DeviceCmd::Battery => reply::battery(match hw.battery.as_ref().map_err(|e| *e).and_then(|adc| adc.read(&hw.gpiob)) {
-            Ok(r) => Ok(reply::Battery { mv: r.battery_mv, raw: r.battery_raw, vref: r.vrefint_raw, vref_min: r.vrefint_min,
-                                         vref_max: r.vrefint_max, vdda_mv: r.vdda_mv, external_power: r.external_power }),
-            Err(e) => Err(match e {
-                crate::adc::AdcError::Calibration => "Calibration",
-                crate::adc::AdcError::Conversion => "Conversion",
-                crate::adc::AdcError::Reference => "Reference",
-            }),
-        }),
+        DeviceCmd::Battery => reply::battery(
+            match hw.battery.as_ref().map_err(|e| *e).and_then(|adc| adc.read(&hw.gpiob)) {
+                Ok(r) => Ok(reply::Battery {
+                    mv: r.battery_mv,
+                    raw: r.battery_raw,
+                    vref: r.vrefint_raw,
+                    vref_min: r.vrefint_min,
+                    vref_max: r.vrefint_max,
+                    vdda_mv: r.vdda_mv,
+                    external_power: r.external_power,
+                }),
+                Err(e) => Err(match e {
+                    crate::adc::AdcError::Calibration => "Calibration",
+                    crate::adc::AdcError::Conversion => "Conversion",
+                    crate::adc::AdcError::Reference => "Reference",
+                }),
+            },
+        ),
         #[cfg(not(feature = "debug-deep"))]
         _ => Action::None, // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
     }
@@ -127,7 +185,10 @@ pub(super) fn console_device(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn console_gen_mod(
-    fpga: &mut crate::Fpga, acq: &mut AcqState, redraw: &mut ui::sweep::Redraw, cmd: Option<console::GenModCmd>,
+    fpga: &mut crate::Fpga,
+    acq: &mut AcqState,
+    redraw: &mut ui::sweep::Redraw,
+    cmd: Option<console::GenModCmd>,
 ) -> Action {
     if let Some(c) = cmd {
         let mut next = *acq.app.gen_settings();
@@ -135,7 +196,9 @@ fn console_gen_mod(
         c.apply(&mut next.modulation, f);
         let (app, mut ports) = app_view!(acq, &mut *fpga);
         if app.apply(app::command::Command::Gen(next), &mut ports).error.is_some() {
-            return console::reply_lit(console::lit!(b"ERR GEN MOD refused (file load running or generator write failed)"));
+            return console::reply_lit(console::lit!(
+                b"ERR GEN MOD refused (file load running or generator write failed)"
+            ));
         }
         redraw.request(); // the GEN screen shows it at once
     }
@@ -160,30 +223,41 @@ const HANG_SPIN_CAP: u32 = HANG_CYCLES / 4;
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(super) fn hang_due(hw: &mut Hw, usb: &mut UsbState, files: &mut FileState, pending: &mut Pending, t: Pass) {
+pub(super) fn hang_due(
+    hw: &mut Hw,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    pending: &mut Pending,
+    t: Pass,
+) {
     let Some(at) = pending.hang_at else { return };
     if t.now.wrapping_sub(at) >= 0x8000_0000 {
         return; // not due yet
     }
     pending.hang_at = None;
     pending.loop_exempt = true; // the pass holds HANG_MS: not a loop-rate sample
-    let line = match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used()) {
-        Some(refusal) => refusal,
-        None if usb.disk.busy() => console::reply_lit(console::lit!(b"ERR mass storage transfer in progress")),
-        None => {
-            {
-                let mut kick = time!(hw).kick();
-                files.flush_now(&mut store!(hw).drive(&mut kick, &mut usb.disk));
+    let line =
+        match reply::hang_refusal(crate::fault::debugger_attached(), crate::fault::debugger_used())
+        {
+            Some(refusal) => refusal,
+            None if usb.disk.busy() => {
+                console::reply_lit(console::lit!(b"ERR mass storage transfer in progress"))
             }
-            let clock = hw.clock;
-            let start = clock.now_cycles();
-            let mut spins: u32 = 0;
-            while clock.now_cycles().wrapping_sub(start) < HANG_CYCLES && spins < HANG_SPIN_CAP {
-                spins += 1;
+            None => {
+                {
+                    let mut kick = time!(hw).kick();
+                    files.flush_now(&mut store!(hw).drive(&mut kick, &mut usb.disk));
+                }
+                let clock = hw.clock;
+                let start = clock.now_cycles();
+                let mut spins: u32 = 0;
+                while clock.now_cycles().wrapping_sub(start) < HANG_CYCLES && spins < HANG_SPIN_CAP
+                {
+                    spins += 1;
+                }
+                reply::hang_survived()
             }
-            reply::hang_survived()
-        }
-    };
+        };
     if let Action::Reply(l) = line {
         let _ = usb.cdc_tx.push(l.as_bytes());
     }
@@ -206,7 +280,12 @@ fn link_name(l: dmm::session::Link) -> &'static str {
 /// any path, and the generator gets what the screen holds (clamped to its limits). The reply format is unchanged.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn console_gen(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, redraw: &mut ui::sweep::Redraw, a: Option<console::GenArgs>) -> console::Action {
+pub(crate) fn console_gen(
+    fpga: &mut impl fpgamap::Bus,
+    acq: &mut AcqState,
+    redraw: &mut ui::sweep::Redraw,
+    a: Option<console::GenArgs>,
+) -> console::Action {
     let g = a.map(|a| a.gen());
     let (app, mut ports) = app_view!(acq, &mut *fpga);
     // the screen takes the setting (limits = the record's), the generator gets what the screen holds
@@ -216,7 +295,12 @@ pub(crate) fn console_gen(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, redr
     redraw.request(); // the GEN screen shows it at once
     use console::reply::keys::GenOutcome;
     console::reply::keys::gen(match app.gen_console_result() {
-        Ok(Some(r)) => GenOutcome::On { band_word: r.band_word, band_ref: r.band_ref, gain: r.gain, phase: r.phase },
+        Ok(Some(r)) => GenOutcome::On {
+            band_word: r.band_word,
+            band_ref: r.band_ref,
+            gain: r.gain,
+            phase: r.phase,
+        },
         Ok(None) => GenOutcome::Off,
         Err(0) => GenOutcome::NoMaster,
         Err(id) => GenOutcome::NotClean { id },
@@ -228,7 +312,12 @@ pub(crate) fn console_gen(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, redr
 // Cold (console path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn console_arm(disk: &mut msc::Disk, armed: bool, kick: &mut dyn FnMut(), battery: BatterySource) -> Action {
+pub(crate) fn console_arm(
+    disk: &mut msc::Disk,
+    armed: bool,
+    kick: &mut dyn FnMut(),
+    battery: BatterySource,
+) -> Action {
     if armed {
         if let Err(low) = app::low_battery::flash_floor(battery.mv()) {
             return low_battery_reply("", low);
@@ -249,7 +338,7 @@ fn crash_reply() -> Action {
 /// `CRASH?`: the crash record decoded (app::diag::crash_of). The record is read, not erased.
 #[cfg(not(test))]
 fn crash_reply() -> Action {
-    use app::diag::{crash_of, Crash, FAULT_RECORD_WORDS};
+    use app::diag::{Crash, FAULT_RECORD_WORDS, crash_of};
     use core::ptr::{addr_of, read_volatile};
     let mut words = [0u32; FAULT_RECORD_WORDS];
     let rec = addr_of!(crate::fault::FAULT_RECORD) as *const u32;

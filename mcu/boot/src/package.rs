@@ -7,9 +7,9 @@ use core::cmp::Ordering;
 
 use crate::crc::Crc;
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RAM_END, RAM_START};
-use crate::{u32_at, Chip, ReadOnly, Source};
+use crate::{Chip, ReadOnly, Source, u32_at};
 use fat::{Cursor, Entry, Volume};
-use settings::update_file::{Header, HeaderError, FILE_NAME, HEADER};
+use settings::update_file::{FILE_NAME, HEADER, Header, HeaderError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
@@ -42,7 +42,11 @@ pub struct Package {
 }
 
 /// `buf` holds one page. Ok = every check passed.
-pub fn check(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [u8]) -> Result<Package, Refused> {
+pub fn check(
+    chip: &mut impl Chip,
+    disk: &mut ReadOnly<impl Source>,
+    buf: &mut [u8],
+) -> Result<Package, Refused> {
     let buf = &mut buf[..PAGE as usize];
     let volume = Volume::mount(disk).map_err(|_| Refused::NoFile)?;
     let file = match volume.lookup(disk, FILE_NAME) {
@@ -93,9 +97,21 @@ pub fn check(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [
 impl Package {
     /// App bytes from `at` (a multiple of 4) into the page `buf`; `cursor` = the chain position of the last read of this
     /// loop (the drive is read-only here).
-    pub fn read(&self, disk: &mut ReadOnly<impl Source>, at: u32, buf: &mut [u8], cursor: &mut Cursor) -> Result<usize, Refused> {
+    pub fn read(
+        &self,
+        disk: &mut ReadOnly<impl Source>,
+        at: u32,
+        buf: &mut [u8],
+        cursor: &mut Cursor,
+    ) -> Result<usize, Refused> {
         let want = (buf.len() as u32).min(self.len - at) as usize;
-        match self.volume.read_from(disk, &self.file, Header::APP_OFFSET + at, &mut buf[..want], cursor) {
+        match self.volume.read_from(
+            disk,
+            &self.file,
+            Header::APP_OFFSET + at,
+            &mut buf[..want],
+            cursor,
+        ) {
             Ok(count) if count == want => Ok(count),
             _ => Err(Refused::Read),
         }

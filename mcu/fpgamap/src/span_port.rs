@@ -21,7 +21,7 @@
 //! (fpgamap tests; ui tests through the `span-port-model` feature, which brings fpga-model in as an
 //! optional dependency; the fw enables neither).
 use crate::regs;
-use crate::spans::{Span, EMPTY_WORD, SPAN_COLS};
+use crate::spans::{EMPTY_WORD, SPAN_COLS, Span};
 
 use fpga_model::{Behaviour, RegFile, Written};
 
@@ -60,8 +60,16 @@ impl Default for SpanPort {
 
 impl SpanPort {
     pub const fn new() -> Self {
-        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], refs: [[EMPTY_WORD; RAM_COLS]; REFS], front: 0, filled: 0, pending_writes: 0,
-                   overruns: 0 }
+        SpanPort {
+            lane: 0,
+            col: 0,
+            ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES],
+            refs: [[EMPTY_WORD; RAM_COLS]; REFS],
+            front: 0,
+            filled: 0,
+            pending_writes: 0,
+            overruns: 0,
+        }
     }
 
     /// The port at power-up behind the recording register file (the bus the upload under test gets).
@@ -157,6 +165,7 @@ impl Behaviour for SpanPort {
     /// STATUS: [6] SPAN_PENDING while a swap is pending, the other bits 0; every other read row is left to the model
     /// (0).
     fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
-        (reg == regs::addr::STATUS).then(|| if self.pending() { regs::status::SPAN_PENDING } else { 0 })
+        (reg == regs::addr::STATUS)
+            .then(|| if self.pending() { regs::status::SPAN_PENDING } else { 0 })
     }
 }

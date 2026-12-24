@@ -2,12 +2,13 @@
 //! `cd mcu && ~/.cargo/bin/cargo run -q --target x86_64-unknown-linux-gnu -p scope-core --example decode_patterns_dump`.
 //! "levels" = the line level of each bit ("1" = high); CAN: high = dominant (logical 0), idle = low.
 
-use scope_core::decode_patterns::{Protocol, PATTERNS};
+use scope_core::decode_patterns::{PATTERNS, Protocol};
 
 fn main() {
     println!("[");
     for (n, p) in PATTERNS.iter().enumerate() {
-        let levels: String = (0..p.nbits as usize).map(|i| if p.level(i) { '1' } else { '0' }).collect();
+        let levels: String =
+            (0..p.nbits as usize).map(|i| if p.level(i) { '1' } else { '0' }).collect();
         let proto = match p.protocol {
             Protocol::Uart => "uart",
             Protocol::Lin => "lin",

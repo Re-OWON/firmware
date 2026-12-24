@@ -1,12 +1,12 @@
 //! Host tests of the installer on one model of the unit: internal flash and user drive share an operation counter, so the
 //! power can fail before, inside and after every flash and drive operation.
 
-use crate::install::{install, Payload, Stopped};
+use crate::install::{Payload, Stopped, install};
 use crate::layout::*;
 use crate::original_backup::{self as backup, Fault};
 use crate::vendor_package::{self, host_brought_package};
-use crate::{swap, Chip, FlashFault, ReadOnly, Source};
-use fat::{Disk, Sector, Volume, SECTOR};
+use crate::{Chip, FlashFault, ReadOnly, Source, swap};
+use fat::{Disk, SECTOR, Sector, Volume};
 use std::{cell::RefCell, rc::Rc, sync::LazyLock, vec, vec::Vec};
 
 /// The first two words of the installer.
@@ -165,7 +165,8 @@ impl Chip for Flash {
             Some(Torn::Half) => 2,
             _ => 4,
         };
-        state.flash[(address - FLASH_BASE) as usize..][..count].copy_from_slice(&word.to_le_bytes()[..count]);
+        state.flash[(address - FLASH_BASE) as usize..][..count]
+            .copy_from_slice(&word.to_le_bytes()[..count]);
         if torn.is_some() { Err(FlashFault) } else { Ok(()) }
     }
     fn crc_reset(&mut self) {
@@ -173,7 +174,8 @@ impl Chip for Flash {
     }
     fn crc_word(&mut self, word: u32) {
         let mut state = self.0.borrow_mut();
-        state.crc = (0..4).fold(state.crc ^ word, |crc, _| (crc << 8) ^ CRC_UNIT[(crc >> 24) as usize]);
+        state.crc =
+            (0..4).fold(state.crc ^ word, |crc, _| (crc << 8) ^ CRC_UNIT[(crc >> 24) as usize]);
     }
     fn crc_state(&self) -> u32 {
         self.0.borrow().crc
@@ -219,16 +221,23 @@ impl Disk for Drive {
 
 /// CRC-32 (zlib form) register over `bytes`, without the final inversion.
 pub(crate) fn crc_register(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(u32::MAX, |crc, &byte| (0..8).fold(crc ^ u32::from(byte), |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }))
+    bytes.iter().fold(u32::MAX, |crc, &byte| {
+        (0..8).fold(
+            crc ^ u32::from(byte),
+            |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 },
+        )
+    })
 }
 
 /// Made-up bytes with the CRC of the known bootloader: the last word is solved for it.
 pub(crate) static KNOWN_BOOTLOADER: LazyLock<Vec<u8>> = LazyLock::new(|| {
-    let mut code: Vec<u8> = (0..backup::CODE as usize - 4).map(|i| (i * 13 + i / 251) as u8).collect();
+    let mut code: Vec<u8> =
+        (0..backup::CODE as usize - 4).map(|i| (i * 13 + i / 251) as u8).collect();
     code[4..8].copy_from_slice(&0x0800_0145u32.to_le_bytes()); // its reset vector
     let mut register = !0xD859_BAE6u32;
     for _ in 0..32 {
-        register = if register >> 31 == 1 { (register ^ 0xEDB8_8320) << 1 | 1 } else { register << 1 };
+        register =
+            if register >> 31 == 1 { (register ^ 0xEDB8_8320) << 1 | 1 } else { register << 1 };
     }
     let last = register ^ crc_register(&code);
     code.extend(last.to_le_bytes());
@@ -329,7 +338,8 @@ pub(crate) fn copy(unit: &Unit, name: &str, bytes: &[u8]) {
     let mut disk = fat::test_support::MemDisk::new(unit.0.borrow().drive.clone());
     let volume = Volume::mount(&mut disk).unwrap();
     let _ = volume.remove(&mut disk, &mut [0; SECTOR], name);
-    let file = volume.create_len(&mut disk, &mut [0; SECTOR], "", name, bytes.len() as u32).unwrap();
+    let file =
+        volume.create_len(&mut disk, &mut [0; SECTOR], "", name, bytes.len() as u32).unwrap();
     let at = volume.data as usize + (file.cluster as usize - 2) * SECTOR;
     disk.d[at..at + bytes.len()].copy_from_slice(bytes);
     unit.0.borrow_mut().drive = disk.d;
@@ -374,7 +384,10 @@ fn backup_reads_back_by_content_offset() {
 fn damaged_or_foreign_backup_is_refused() {
     assert_eq!(open(&Unit::new(vec![0; 131 * SECTOR])), Err(Fault::NoVolume));
     assert_eq!(open(&Unit::new(drive(&[]))), Err(Fault::Missing));
-    assert_eq!(open(&Unit::new(drive(&[("STOCKBL.BIN", backup::FILE_LEN - 1)]))), Err(Fault::Damaged));
+    assert_eq!(
+        open(&Unit::new(drive(&[("STOCKBL.BIN", backup::FILE_LEN - 1)]))),
+        Err(Fault::Damaged)
+    );
     assert_eq!(open(&Unit::new(drive(&[("STOCKBL.BIN", backup::FILE_LEN)]))), Err(Fault::Damaged));
     let unit = backup_written();
     let first = 6 * SECTOR; // boot sector, FAT, four of root directory
@@ -390,7 +403,10 @@ fn damaged_or_foreign_backup_is_refused() {
 fn backup_of_an_unknown_bootloader_is_refused() {
     let unit = Unit::new(drive(&[]));
     unit.0.borrow_mut().flash[0x100] ^= 1;
-    assert_eq!(backup::write(&mut unit.chip(), &mut unit.disk(), &mut [0; SECTOR]), Err(Fault::UnknownBootloader));
+    assert_eq!(
+        backup::write(&mut unit.chip(), &mut unit.disk(), &mut [0; SECTOR]),
+        Err(Fault::UnknownBootloader)
+    );
 }
 
 #[test]
@@ -424,9 +440,18 @@ fn install_saves_the_original_bootloader_and_puts_ours_in_place() {
     let last_file_op = ops.iter().rposition(|op| matches!(op, Op::Sector(_))).unwrap();
     let flash_ops = &ops[last_file_op + 1..];
     assert!(ops[..last_file_op].iter().all(|op| matches!(op, Op::Sector(_))));
-    assert_eq!(flash_ops[..3], [Op::Erase(FLASH_BASE), Op::Program(FLASH_BASE), Op::Program(FLASH_BASE + 4)]);
-    assert_eq!(flash_ops[flash_ops.len() - 2..], [Op::Program(FLASH_BASE), Op::Program(FLASH_BASE + 4)]);
-    let erased: Vec<u32> = flash_ops.iter().filter_map(|op| if let Op::Erase(at) = op { Some((at - FLASH_BASE) / PAGE) } else { None }).collect();
+    assert_eq!(
+        flash_ops[..3],
+        [Op::Erase(FLASH_BASE), Op::Program(FLASH_BASE), Op::Program(FLASH_BASE + 4)]
+    );
+    assert_eq!(
+        flash_ops[flash_ops.len() - 2..],
+        [Op::Program(FLASH_BASE), Op::Program(FLASH_BASE + 4)]
+    );
+    let erased: Vec<u32> = flash_ops
+        .iter()
+        .filter_map(|op| if let Op::Erase(at) = op { Some((at - FLASH_BASE) / PAGE) } else { None })
+        .collect();
     assert_eq!(erased, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0]);
 }
 
@@ -435,8 +460,11 @@ fn install_saves_the_original_bootloader_and_puts_ours_in_place() {
 pub(crate) fn in_window(ops: &[Op], at: usize, torn: Torn) -> bool {
     let begun = |erase: usize| at > erase || (at == erase && torn != Torn::Before);
     let whole = |vector: usize| at > vector || (at == vector && torn == Torn::After);
-    let find = |wanted: Op| ops.iter().enumerate().filter(move |(_, op)| **op == wanted).map(|(at, _)| at);
-    find(Op::Erase(FLASH_BASE)).zip(find(Op::Program(FLASH_BASE + 4))).any(|(erase, vector)| begun(erase) && !whole(vector))
+    let find =
+        |wanted: Op| ops.iter().enumerate().filter(move |(_, op)| **op == wanted).map(|(at, _)| at);
+    find(Op::Erase(FLASH_BASE))
+        .zip(find(Op::Program(FLASH_BASE + 4)))
+        .any(|(erase, vector)| begun(erase) && !whole(vector))
 }
 
 #[test]
@@ -456,7 +484,12 @@ fn power_cut_anywhere_converges_outside_the_two_page_0_windows() {
             unit.power_on();
             let starts = starts(&unit);
             let window = in_window(&ops, at, torn);
-            assert_eq!(starts == Starts::Nothing, window, "operation {at} {:?} {torn:?}: {starts:?}", ops[at]);
+            assert_eq!(
+                starts == Starts::Nothing,
+                window,
+                "operation {at} {:?} {torn:?}: {starts:?}",
+                ops[at]
+            );
             match starts {
                 Starts::Nothing => dead += 1,
                 Starts::Ours => assert_installed(&unit, &before),
@@ -548,7 +581,8 @@ fn backup_of_the_original_stays_byte_for_byte_when_our_bootloader_is_in_the_flas
 }
 
 #[test]
-fn power_cut_while_the_kept_backup_is_rewritten_leaves_the_flash_and_the_next_run_makes_the_file_whole() {
+fn power_cut_while_the_kept_backup_is_rewritten_leaves_the_flash_and_the_next_run_makes_the_file_whole()
+ {
     let probe = backup_written();
     probe.power_on();
     probe.0.borrow_mut().flash[STATUS + 0x40] ^= 1;
@@ -639,7 +673,15 @@ fn damaged_payload_is_refused_before_anything_is_written() {
     let mut image = PAYLOAD.clone();
     let crc = !crc_register(&image);
     let unit = Unit::new(drive(&[]));
-    let go = |image: &[u8], crc| install(&mut unit.chip(), &mut unit.disk(), Payload { image, crc }, PROGRAM, &mut [0; SECTOR]);
+    let go = |image: &[u8], crc| {
+        install(
+            &mut unit.chip(),
+            &mut unit.disk(),
+            Payload { image, crc },
+            PROGRAM,
+            &mut [0; SECTOR],
+        )
+    };
     image[5_000] ^= 1;
     assert_eq!(go(&image, crc), Err(Stopped::Payload));
     let long = vec![0; (APP_BASE - FLASH_BASE) as usize + 4];
@@ -649,7 +691,9 @@ fn damaged_payload_is_refused_before_anything_is_written() {
 
 #[test]
 fn worn_cell_leaves_a_unit_that_starts_the_installer_again() {
-    for (bad, installer) in [(FLASH_BASE + 3 * PAGE, true), (FLASH_BASE + 0x40, true), (FLASH_BASE, false)] {
+    for (bad, installer) in
+        [(FLASH_BASE + 3 * PAGE, true), (FLASH_BASE + 0x40, true), (FLASH_BASE, false)]
+    {
         let unit = Unit::new(drive(&[]));
         unit.0.borrow_mut().bad_cell = Some(bad);
         assert_eq!(run(&unit), Err(Stopped::Flash));
@@ -694,13 +738,19 @@ fn file_that_was_there_or_is_no_good_is_not_armed() {
     let good = vendor_file(9_000, 3);
     let plain = |edit: &dyn Fn(&mut Vec<u8>)| {
         let key = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92u8];
-        let mut plain: Vec<u8> = good.iter().zip(key.iter().cycle()).map(|(byte, key)| byte.wrapping_sub(*key)).collect();
+        let mut plain: Vec<u8> = good
+            .iter()
+            .zip(key.iter().cycle())
+            .map(|(byte, key)| byte.wrapping_sub(*key))
+            .collect();
         edit(&mut plain);
         seal(plain)
     };
     let mut flipped = good.clone();
     flipped[5_000] ^= 1;
-    let set = |at: usize, value: u32| plain(&move |p: &mut Vec<u8>| p[at..at + 4].copy_from_slice(&value.to_le_bytes()));
+    let set = |at: usize, value: u32| {
+        plain(&move |p: &mut Vec<u8>| p[at..at + 4].copy_from_slice(&value.to_le_bytes()))
+    };
     let bad = [
         good[..good.len() - 1].to_vec(),
         good[..0x9F].to_vec(),
@@ -710,7 +760,7 @@ fn file_that_was_there_or_is_no_good_is_not_armed() {
         set(0x68, 0),                                   // empty app
         set(0x68, 9_001),                               // app past the end of the file
         set(0x64, u32::MAX),                            // offset overflows
-        set(0x68, STATUS_PAGE - ORIGINAL_APP_BASE + 1),    // app over the status page
+        set(0x68, STATUS_PAGE - ORIGINAL_APP_BASE + 1), // app over the status page
         b"REOWONUP".repeat(100),
     ];
     for (index, bytes) in bad.iter().enumerate() {
@@ -737,7 +787,9 @@ fn power_cut_while_arming_leaves_the_flag_clear_or_the_page_whole() {
         copy(&unit, "SCOPE.UPP", &vendor_file(9_000, 1));
         unit
     };
-    let arm = |unit: &Unit| vendor_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR]);
+    let arm = |unit: &Unit| {
+        vendor_package::update(&mut unit.chip(), &mut ReadOnly(unit.disk()), &mut [0; SECTOR])
+    };
     let whole = armed();
     arm(&whole).unwrap();
     let count = whole.0.borrow().ops.len();
@@ -748,7 +800,10 @@ fn power_cut_while_arming_leaves_the_flag_clear_or_the_page_whole() {
             let _ = arm(&unit);
             unit.power_on();
             let flag = unit.chip().word(STATUS_PAGE + 8);
-            assert!(flag != 1 || unit.0.borrow().flash == whole.0.borrow().flash, "operation {at} {torn:?}");
+            assert!(
+                flag != 1 || unit.0.borrow().flash == whole.0.borrow().flash,
+                "operation {at} {torn:?}"
+            );
             assert_eq!(starts(&unit), Starts::Original);
         }
     }

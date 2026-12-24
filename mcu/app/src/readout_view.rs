@@ -1,7 +1,13 @@
 //! Measure readout decisions of the measure tick: Math-source gating, the statistics push on a fresh run, the
 //! MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter source. Plain inputs, no bus: the fw
 //! keeps the stats snap and the bus reads. Cold, own frames (fw memory.x T4).
-use fpgamap::{hold::{trend_scaled, Hold}, fe::Channel, measure::{self, Kind, Stats, StatsRaw, Update, Value}, shadow::MeasShadow, start::Setup};
+use fpgamap::{
+    fe::Channel,
+    hold::{Hold, trend_scaled},
+    measure::{self, Kind, Stats, StatsRaw, Update, Value},
+    shadow::MeasShadow,
+    start::Setup,
+};
 use ui::menu::{Setting, UserSettings};
 
 /// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
@@ -30,19 +36,22 @@ pub struct CounterHold {
 }
 
 impl CounterHold {
-    pub const NEW: CounterHold = CounterHold { seen: [None; 2], since: [0; 2], hold_ms: [0; 2], period_ms: [0; 2] };
+    pub const NEW: CounterHold =
+        CounterHold { seen: [None; 2], since: [0; 2], hold_ms: [0; 2], period_ms: [0; 2] };
 
     /// Each pass: a changed channel (re)starts its hold; a hold that is over ends.
     #[inline(never)]
     pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
         let interleave = setup.acq().regs().interleave;
         for ch in 0..2 {
-            let now = Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch)), interleave));
+            let now =
+                Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch)), interleave));
             if self.seen[ch] != now {
                 let period = self.period_ms[ch];
                 self.seen[ch] = now;
                 self.since[ch] = ms;
-                self.hold_ms[ch] = COUNTER_HOLD_MS + if period > COUNTER_TICK_MS { 3 * period } else { 0 };
+                self.hold_ms[ch] =
+                    COUNTER_HOLD_MS + if period > COUNTER_TICK_MS { 3 * period } else { 0 };
             } else if ms.wrapping_sub(self.since[ch]) >= self.hold_ms[ch] {
                 self.hold_ms[ch] = 0;
             }
@@ -58,7 +67,8 @@ impl CounterHold {
         if self.held(ch) {
             return StatsRaw::default();
         }
-        self.period_ms[ch & 1] = raw.ticks.checked_div(raw.events).unwrap_or(0) / (measure::COUNTER_CLOCK_HZ / 1000) as u32;
+        self.period_ms[ch & 1] = raw.ticks.checked_div(raw.events).unwrap_or(0)
+            / (measure::COUNTER_CLOCK_HZ / 1000) as u32;
         raw
     }
 }
@@ -87,7 +97,17 @@ impl ReadoutShown {
     /// The empty readout as a constant: the boot installs it by a copy from flash into the owner
     /// slot (no stack temporary: the Stats and the value array are ~0.8 KB; the frame limit of the
     /// stack-frame budget check).
-    pub const NEW: ReadoutShown = ReadoutShown { held_shown: false, trig_mean_shown: None, meas_shown_at: 0, counter_shown: (0, 0, None), counter_hold: CounterHold::NEW, mask_shown: None, meas_values: (0, [None; Kind::COUNT]), meas_stats: Stats::new(), log_mask: 0 };
+    pub const NEW: ReadoutShown = ReadoutShown {
+        held_shown: false,
+        trig_mean_shown: None,
+        meas_shown_at: 0,
+        counter_shown: (0, 0, None),
+        counter_hold: CounterHold::NEW,
+        mask_shown: None,
+        meas_values: (0, [None; Kind::COUNT]),
+        meas_stats: Stats::new(),
+        log_mask: 0,
+    };
 
     pub fn new() -> ReadoutShown {
         ReadoutShown::NEW
@@ -97,7 +117,15 @@ impl ReadoutShown {
     /// MEAS_SHOW_MS (while a measurement is chosen or the Trend is on) the Stats stamp latches and the chosen and the logged kinds' values
     /// are stored (a shown change redraws: ui::screen::dirty).
     #[inline(never)]
-    pub fn readout(&mut self, s: &UserSettings, meas_last: &[Option<Update>; 2], math_take: Option<&MeasShadow>, setup: &Setup, ms: u32, fresh: bool) {
+    pub fn readout(
+        &mut self,
+        s: &UserSettings,
+        meas_last: &[Option<Update>; 2],
+        math_take: Option<&MeasShadow>,
+        setup: &Setup,
+        ms: u32,
+        fresh: bool,
+    ) {
         let src = s.measure_source();
         self.meas_stats.track(setup, src);
         let unit = s.math_unit(setup);
@@ -120,7 +148,10 @@ impl ReadoutShown {
                 if self.meas_values.0 != src {
                     self.meas_values = (src, [None; Kind::COUNT]);
                 }
-                Kind::ALL.iter().filter(|k| keep & 1 << k.index() != 0).for_each(|&k| self.meas_values.1[k.index()] = value(k));
+                Kind::ALL
+                    .iter()
+                    .filter(|k| keep & 1 << k.index() != 0)
+                    .for_each(|&k| self.meas_values.1[k.index()] = value(k));
             }
         }
     }
@@ -128,11 +159,19 @@ impl ReadoutShown {
 
 /// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on and both channels
 /// are; a channel reads its `meas_last` while it is on; else None ('-' for every value).
-fn source_update(src: usize, s: &UserSettings, setup: &Setup, meas_last: &[Option<Update>; 2], math_take: Option<&MeasShadow>) -> Option<Update> {
+fn source_update(
+    src: usize,
+    s: &UserSettings,
+    setup: &Setup,
+    meas_last: &[Option<Update>; 2],
+    math_take: Option<&MeasShadow>,
+) -> Option<Update> {
     if src != measure::SOURCE_MATH {
         return meas_last[src].filter(|_| setup.ch[src].on);
     }
-    math_take.filter(|_| s.measure_math() && setup.ch[0].on && setup.ch[1].on).and_then(|t| Update::of(t.levels, t.timing, t.run_mean, Default::default()))
+    math_take
+        .filter(|_| s.measure_math() && setup.ch[0].on && setup.ch[1].on)
+        .and_then(|t| Update::of(t.levels, t.timing, t.run_mean, Default::default()))
 }
 
 /// The Trend lane follows the statistics of the lowest chosen kind: a fresh value is pushed (restart = the
@@ -151,18 +190,33 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
     if let (true, Some(cur)) = (fresh, k.cur) {
         hold.trend_push(kind as u8, trend_scaled(kind, cur), k.count == 1);
     }
-    hold.set_trend_range((k.count > 0).then(|| (trend_scaled(kind, k.min), trend_scaled(kind, k.max))));
+    hold.set_trend_range(
+        (k.count > 0).then(|| (trend_scaled(kind, k.min), trend_scaled(kind, k.max))),
+    );
 }
 
 /// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` = (time, trigger source, mHz of its stats events /
 /// ticks) is refreshed. `hold`: a held source channel shows no value at once, and its first value right after the hold.
 #[inline(never)]
-pub fn counter(shown: &mut (u32, usize, Option<u64>), hold: &CounterHold, s: &UserSettings, setup: &Setup, meas_last: &[Option<Update>; 2], ms: u32) {
+pub fn counter(
+    shown: &mut (u32, usize, Option<u64>),
+    hold: &CounterHold,
+    s: &UserSettings,
+    setup: &Setup,
+    meas_last: &[Option<Update>; 2],
+    ms: u32,
+) {
     let src = setup.trig_source as usize & 1;
     if s.get(Setting::Counter) == 1 && hold.held(src) {
         *shown = (ms.wrapping_sub(MEAS_SHOW_MS), src, None);
     } else if s.get(Setting::Counter) == 1 && ms.wrapping_sub(shown.0) >= MEAS_SHOW_MS {
-        *shown = (ms, src, meas_last[src].filter(|_| setup.ch[src].on).and_then(|u| measure::counter_milli_hz(&u.stats)));
+        *shown = (
+            ms,
+            src,
+            meas_last[src]
+                .filter(|_| setup.ch[src].on)
+                .and_then(|u| measure::counter_milli_hz(&u.stats)),
+        );
     }
 }
 

@@ -11,12 +11,15 @@
 //! (`pass_usb_resume` sends them on the unit). A line of a domain whose handler reaches a driver without host double
 //! panics before it runs (no silent skip). Routed: KEY, GEN / GEN OFF, GEN?, GENUI?, NOTE?, console `SCPI <message>`.
 //! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script (`--host`).
-use std::{boxed::Box, format, string::String, vec::Vec};
-use core::mem::MaybeUninit;
-use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
-use fpga_model::{Answers, RegFile};
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
-use crate::{Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power, shadow, spi1_flash, spi_flash, uptime};
+use crate::{
+    Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power, shadow, spi_flash,
+    spi1_flash, uptime,
+};
+use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
+use core::mem::MaybeUninit;
+use fpga_model::{Answers, RegFile};
+use std::{boxed::Box, format, string::String, vec::Vec};
 
 /// fw time of one harness pass (the unit's loop runs a pass in a few ms; a reply comes after many).
 pub(crate) const PASS_MS: u32 = 10;
@@ -85,8 +88,19 @@ fn slot<T>() -> &'static mut MaybeUninit<T> {
 /// The FPGA of the harness: a ready v3 image of this fw's map of kind product (fpgamap image.rs `Loaded::read`);
 /// every other read answers 0 (fpga-model `()`: no record, no status bit).
 pub(crate) fn fpga() -> crate::Fpga {
-    use fpgamap::regs::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3};
-    crate::Fpga::new(HostFpga(RegFile::with(Answers::new(&[(FPGA_READY.addr(), 1), (IMAGE_ID.addr(), IMAGE_ID_V3), (MAP_REV.addr(), MAP_REV_V3), (BUILD.addr(), 0x1221), (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT)])), Load::default()))
+    use fpgamap::regs::{
+        BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3,
+    };
+    crate::Fpga::new(HostFpga(
+        RegFile::with(Answers::new(&[
+            (FPGA_READY.addr(), 1),
+            (IMAGE_ID.addr(), IMAGE_ID_V3),
+            (MAP_REV.addr(), MAP_REV_V3),
+            (BUILD.addr(), 0x1221),
+            (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT),
+        ])),
+        Load::default(),
+    ))
 }
 
 /// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register set-up).
@@ -95,11 +109,23 @@ fn host_hw(clock: clock::Clock) -> Hw {
     // that reach these blocks are not built in the host test (main.rs `main_pass`).
     let dp = unsafe { gd32f3::gd32f303::Peripherals::steal() };
     Hw {
-        port_a: gpio::host_port_a(), power_key: power::PowerKey::new(), fpga: fpga(), dmm: dmm_link::DmmLink::new(dp.USART1),
-        battery: Err(adc::AdcError::Conversion), uptime: uptime::Uptime::new(clock.now_cycles()), dma: dma::Dma::host(dp.DMA0),
-        keys: keypad::Keypad::host(clock.now_cycles()), flash: Ok(spi_flash::host::flash(clock)), spi1: spi1_flash::Spi1Flash::host(dp.SPI1, clock),
-        reset_flags: 0, rcu: ports::Rcu::new(dp.RCU), gpiob: ports::PortB::new(dp.GPIOB), gpioc: ports::PortC::new(dp.GPIOC),
-        gpiod: ports::PortD::new(dp.GPIOD), gpioe: ports::PortE::new(dp.GPIOE), clock,
+        port_a: gpio::host_port_a(),
+        power_key: power::PowerKey::new(),
+        fpga: fpga(),
+        dmm: dmm_link::DmmLink::new(dp.USART1),
+        battery: Err(adc::AdcError::Conversion),
+        uptime: uptime::Uptime::new(clock.now_cycles()),
+        dma: dma::Dma::host(dp.DMA0),
+        keys: keypad::Keypad::host(clock.now_cycles()),
+        flash: Ok(spi_flash::host::flash(clock)),
+        spi1: spi1_flash::Spi1Flash::host(dp.SPI1, clock),
+        reset_flags: 0,
+        rcu: ports::Rcu::new(dp.RCU),
+        gpiob: ports::PortB::new(dp.GPIOB),
+        gpioc: ports::PortC::new(dp.GPIOC),
+        gpiod: ports::PortD::new(dp.GPIOD),
+        gpioe: ports::PortE::new(dp.GPIOE),
+        clock,
     }
 }
 
@@ -109,7 +135,12 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
     let slots = unsafe { slot::<Owners>().assume_init_mut() };
     let bufs = Buffers {
         msc_block: leak([0u8; spi_flash::SECTOR_SIZE]),
-        usb: UsbBufs { bus: slot(), transport: leak([0u8; 512]), tmc_state: slot(), cdc_tx: leak(console::TxQueue::new()) },
+        usb: UsbBufs {
+            bus: slot(),
+            transport: leak([0u8; 512]),
+            tmc_state: slot(),
+            cdc_tx: leak(console::TxQueue::new()),
+        },
         frame: leak(ui::Frame::new()),
         frame_back: leak(ui::Frame::new()),
         shadow: shadow::Mem { arena: leak([[0i16; 2]; fpgamap::take::ARENA_POINTS]), bufs: slot() },
@@ -199,7 +230,10 @@ impl Harness {
             self.pass();
             while self.s.usb.cdc_pos < self.s.usb.cdc_len {
                 waited += 1;
-                assert!(waited < FEED_PASSES_MAX, "harness: line {text:?} not read in {FEED_PASSES_MAX} passes");
+                assert!(
+                    waited < FEED_PASSES_MAX,
+                    "harness: line {text:?} not read in {FEED_PASSES_MAX} passes"
+                );
                 self.pass();
             }
         }
@@ -222,9 +256,17 @@ impl Harness {
             action = self.check.feed(b, &|_: &mut console::Line| {});
         }
         match action {
-            Action::None | Action::Reply(_) | Action::Keys(KeyCmd::Key(_)) | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
-            | Action::Screen(ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery) | Action::Scpi(ScpiCmd::Line) => {}
-            _ => panic!("harness: line {text:?} is not routed (KEY, GEN, GEN?, GENUI?, NOTE?, CALIB?, SCPI)"),
+            Action::None
+            | Action::Reply(_)
+            | Action::Keys(KeyCmd::Key(_))
+            | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
+            | Action::Screen(
+                ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery,
+            )
+            | Action::Scpi(ScpiCmd::Line) => {}
+            _ => panic!(
+                "harness: line {text:?} is not routed (KEY, GEN, GEN?, GENUI?, NOTE?, CALIB?, SCPI)"
+            ),
         }
     }
 }
@@ -238,8 +280,13 @@ fn gen_shape(h: &mut Harness) -> String {
     // GEN? = record `%GEN <kind> <n> <on> ..` (console reply/device.rs gen_query, hex fields): kind 4 = built-in ARB<n>,
     // 5 = FILE<n>, 6 = BITS<n>; the other kinds are named by kind only (the walk tests Arb-kind shapes)
     let r = h.line("GEN?");
-    let mut f = r.strip_prefix("%GEN ").unwrap_or_else(|| panic!("GEN? reply {r:?}")).split_whitespace();
-    let mut hex = || f.next().and_then(|v| u32::from_str_radix(v, 16).ok()).unwrap_or_else(|| panic!("GEN? reply {r:?}"));
+    let mut f =
+        r.strip_prefix("%GEN ").unwrap_or_else(|| panic!("GEN? reply {r:?}")).split_whitespace();
+    let mut hex = || {
+        f.next()
+            .and_then(|v| u32::from_str_radix(v, 16).ok())
+            .unwrap_or_else(|| panic!("GEN? reply {r:?}"))
+    };
     let (kind, n) = (hex(), hex());
     match kind {
         4 => format!("ARB{n}"),
@@ -265,7 +312,11 @@ fn type_row_at_arb0(h: &mut Harness) {
     assert!(arb(&gen_shape(h)), "F1 did not reach an Arb-kind shape");
     for _ in 0..12 {
         let r = h.line("GENUI?");
-        let sel: i32 = r.split_whitespace().nth(2).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("GENUI? {r:?}"));
+        let sel: i32 = r
+            .split_whitespace()
+            .nth(2)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("GENUI? {r:?}"));
         if sel == 3 {
             break;
         }
@@ -285,10 +336,12 @@ fn type_row_at_arb0(h: &mut Harness) {
 /// GEN? after each. Returns the 27 shapes.
 pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
     type_row_at_arb0(h);
-    (0..27).map(|_| {
-        h.line("KEY F2");
-        gen_shape(h)
-    }).collect()
+    (0..27)
+        .map(|_| {
+            h.line("KEY F2");
+            gen_shape(h)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -320,10 +373,24 @@ mod tests {
         let (before, start_block) = head.split_at(split);
         let h = Harness::boot_bare(drive_with(&[]));
         // reads carry the fpga's answer in the log; the list only names the row
-        let log: Vec<(char, u8, u16)> = h.s.hw.fpga.ungated().0.log().iter().map(|a| (a.0, a.1, if a.0 == 'r' { 0 } else { a.2 })).collect();
+        let log: Vec<(char, u8, u16)> =
+            h.s.hw
+                .fpga
+                .ungated()
+                .0
+                .log()
+                .iter()
+                .map(|a| (a.0, a.1, if a.0 == 'r' { 0 } else { a.2 }))
+                .collect();
         // the 0x0E STATUS polls of the scan's takes: bounded reads in the host log, a poll op (T) in the list
-        let log: Vec<(char, u8, u16)> = log.into_iter().filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr())).collect();
-        assert!(log.len() > before.len() + start_block.len(), "the scan sits between the two blocks");
+        let log: Vec<(char, u8, u16)> = log
+            .into_iter()
+            .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
+            .collect();
+        assert!(
+            log.len() > before.len() + start_block.len(),
+            "the scan sits between the two blocks"
+        );
         assert_eq!(&log[..before.len()], before, "boot head");
         assert_eq!(&log[log.len() - start_block.len()..], start_block, "final start block");
         let scan = &log[before.len()..log.len() - start_block.len()];
@@ -366,9 +433,16 @@ mod tests {
         // the walk wraps to ARB0 through BITS0 / BITS1 / BITS3. Before the fix (stuck): FILE1 to the end, no BITS, no wrap.
         let mut steps: Vec<&str> = walk.iter().map(|s| s.as_str()).collect();
         steps.dedup();
-        let want: Vec<String> = (1..=15).map(|n| format!("ARB{n}")).chain(["FILE1", "BITS0", "BITS1", "BITS3", "ARB0"].map(String::from)).collect();
+        let want: Vec<String> = (1..=15)
+            .map(|n| format!("ARB{n}"))
+            .chain(["FILE1", "BITS0", "BITS1", "BITS3", "ARB0"].map(String::from))
+            .collect();
         assert_eq!(steps, want, "Type walk (consecutive repeats folded): {walk:?}");
-        assert_eq!(walk.iter().filter(|s| *s == "FILE1").count(), 8, "FILE1 = slot 1 + the 7 missing slots: {walk:?}");
+        assert_eq!(
+            walk.iter().filter(|s| *s == "FILE1").count(),
+            8,
+            "FILE1 = slot 1 + the 7 missing slots: {walk:?}"
+        );
     }
 
     /// A file copied onto the drive over USB while the main loop has no file work: the next Type key steps from the shown slot
@@ -404,7 +478,17 @@ mod tests {
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         spi_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
         let s = &mut h.s;
-        crate::pass::keys::setting_act(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &mut *s.acq, &mut *s.ui, &mut *s.usb, &mut *s.files, h.ms, ui::menu::Act::SaveSetting);
+        crate::pass::keys::setting_act(
+            &mut s.hw.fpga,
+            time!(s.hw),
+            store!(s.hw),
+            &mut *s.acq,
+            &mut *s.ui,
+            &mut *s.usb,
+            &mut *s.files,
+            h.ms,
+            ui::menu::Act::SaveSetting,
+        );
         let mut seen = std::vec::Vec::new();
         seen.extend(s.ui.note.text().map(String::from));
         for _ in 0..100 {
@@ -416,7 +500,10 @@ mod tests {
             }
         }
         std::println!("notes seen: {seen:?}");
-        assert!(!seen.iter().any(|t| t.starts_with("Saved to")), "a save that failed shows Saved: {seen:?}");
+        assert!(
+            !seen.iter().any(|t| t.starts_with("Saved to")),
+            "a save that failed shows Saved: {seen:?}"
+        );
         assert!(seen.iter().any(|t| t.contains("not saved")), "no failure note: {seen:?}");
     }
 
@@ -433,7 +520,8 @@ mod tests {
             // the header is good, the app of the file is not the one that runs
             (&[("REOWON.UPP", include_bytes!("../../../testdata/update_file.bin"))], refused),
         ];
-        let told = |h: &Harness| h.s.ui.note.text().filter(|t| t.contains("pdate")).map(String::from);
+        let told =
+            |h: &Harness| h.s.ui.note.text().filter(|t| t.contains("pdate")).map(String::from);
         for (files, note) in cases {
             status_page::host::load(&[u32::MAX, u32::MAX, 1]); // armed on a page without a log
             assert_eq!(status_page::flag(), Flag::Armed);
@@ -453,7 +541,17 @@ mod tests {
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         let writes = h.s.files.saver.writes;
         let s = &mut h.s;
-        crate::pass::keys::setting_act(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &mut *s.acq, &mut *s.ui, &mut *s.usb, &mut *s.files, h.ms, ui::menu::Act::SaveSetting);
+        crate::pass::keys::setting_act(
+            &mut s.hw.fpga,
+            time!(s.hw),
+            store!(s.hw),
+            &mut *s.acq,
+            &mut *s.ui,
+            &mut *s.usb,
+            &mut *s.files,
+            h.ms,
+            ui::menu::Act::SaveSetting,
+        );
         assert_eq!(s.ui.note.text(), None, "nothing is saved yet");
         assert_eq!(s.ui.menu.note(ui::menu::Act::SaveSetting), Some("Saving"));
         h.passes(20);
@@ -479,9 +577,25 @@ mod tests {
             rows.answer(MAP_REV.addr(), rev);
             h.s.hw.fpga.ungated().0.clear_log();
             let s = &mut h.s;
-            crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, h.ms);
+            crate::console_cmd::flash::after_reload(
+                &mut s.hw.fpga,
+                &mut s.hw.dmm,
+                s.acq,
+                s.ui,
+                s.files,
+                fpgamap::image::Reloaded::Loaded,
+                h.ms,
+            );
             h.passes(300); // past the delay of the sleep test
-            for l in ["KEY MODE", "KEY MODE", "KEY F1", "KEY F2", "KEY F4", "GEN SIN 200 1000 0", "GEN OFF"] {
+            for l in [
+                "KEY MODE",
+                "KEY MODE",
+                "KEY F1",
+                "KEY F2",
+                "KEY F4",
+                "GEN SIN 200 1000 0",
+                "GEN OFF",
+            ] {
                 h.line(l);
             }
             let mut w: Vec<u8> = h.s.hw.fpga.ungated().0.writes().iter().map(|w| w.0).collect();
@@ -493,7 +607,12 @@ mod tests {
         assert_eq!(foreign_writes(0x53C3, 12), [], "old image ID");
         assert_eq!(foreign_writes(IMAGE_ID_V3, MAP_REV_V3 - 0x100), [], "old major");
         let own = foreign_writes(IMAGE_ID_V3, MAP_REV_V3);
-        for r in [fpgamap::regs::addr::SLEEP, fpgamap::regs::addr::DMM_AUX, fpgamap::regs::addr::REF_SHOW, fpgamap::regs::addr::GEN_ON] {
+        for r in [
+            fpgamap::regs::addr::SLEEP,
+            fpgamap::regs::addr::DMM_AUX,
+            fpgamap::regs::addr::REF_SHOW,
+            fpgamap::regs::addr::GEN_ON,
+        ] {
             assert!(own.contains(&r), "matching image: row {r:02X} written, {own:02X?}");
         }
     }
@@ -538,28 +657,53 @@ mod tests {
         start_file_load(&mut h);
         let ms = h.ms;
         let s = &mut h.s;
-        crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
+        crate::console_cmd::flash::after_reload(
+            &mut s.hw.fpga,
+            &mut s.hw.dmm,
+            s.acq,
+            s.ui,
+            s.files,
+            fpgamap::image::Reloaded::Loaded,
+            ms,
+        );
         assert!(!h.s.files.arb.loading(), "the load is still running after the reload");
         assert_eq!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"), "note after the reload");
         // the load does not come back: later passes leave the note and the shape alone
         let shape = h.line("GEN?");
         h.passes(100);
-        assert!(!h.s.files.arb.loading() && h.line("GEN?") == shape, "load or shape changed after the reload");
+        assert!(
+            !h.s.files.arb.loading() && h.line("GEN?") == shape,
+            "load or shape changed after the reload"
+        );
 
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.line("GEN SIN 100 2000 0");
         let ms = h.ms;
         let s = &mut h.s;
-        crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
-        assert_eq!((h.s.ui.note.text(), h.s.ui.menu.note(ui::menu::Act::SaveFile)), (None, None), "no load was running: no note");
+        crate::console_cmd::flash::after_reload(
+            &mut s.hw.fpga,
+            &mut s.hw.dmm,
+            s.acq,
+            s.ui,
+            s.files,
+            fpgamap::image::Reloaded::Loaded,
+            ms,
+        );
+        assert_eq!(
+            (h.s.ui.note.text(), h.s.ui.menu.note(ui::menu::Act::SaveFile)),
+            (None, None),
+            "no load was running: no note"
+        );
     }
 
     /// RELOAD (`after_reload`, matching image) with a built-in shape: `before` brings the generator into the state to test,
     /// then the reload and 400 passes, then the same `GEN` line again. Returns (`GEN?` before, `GEN?` after the reload,
     /// table words written after the reload, the last GEN_ON value written after it, a table job still running,
     /// table words written by the later `GEN` line).
-    fn reload_with_shape(before: impl Fn(&mut Harness)) -> (String, String, usize, Option<u16>, bool, usize) {
+    fn reload_with_shape(
+        before: impl Fn(&mut Harness),
+    ) -> (String, String, usize, Option<u16>, bool, usize) {
         use fpgamap::regs::addr::{GEN_DATA, GEN_ON};
         let mut h = Harness::boot(drive_with(&[]));
         before(&mut h);
@@ -567,7 +711,15 @@ mod tests {
         h.s.hw.fpga.ungated().0.clear_log();
         let ms = h.ms;
         let s = &mut h.s;
-        crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
+        crate::console_cmd::flash::after_reload(
+            &mut s.hw.fpga,
+            &mut s.hw.dmm,
+            s.acq,
+            s.ui,
+            s.files,
+            fpgamap::image::Reloaded::Loaded,
+            ms,
+        );
         h.passes(400);
         let log = &h.s.hw.fpga.ungated().0;
         let on = log.writes().iter().rev().find(|w| w.0 == GEN_ON).map(|w| w.1);
@@ -586,11 +738,22 @@ mod tests {
     #[test]
     fn fwhost_reload_during_a_table_render_ends_it_output_off() {
         let (was, now, data, on, active, again) = reload_with_shape(|h| {
-            assert!(line_until(h, "GEN SIN 100 2000 0", 30, |h| h.s.files.arb.rendering()), "the render did not start");
+            assert!(
+                line_until(h, "GEN SIN 100 2000 0", 30, |h| h.s.files.arb.rendering()),
+                "the render did not start"
+            );
         });
-        std::println!("during render: was {was:?} now {now:?} data {data} on {on:?} active {active} again {again}");
-        assert!(data == 0 && on == Some(0) && !active && again >= 1024, "{data} {on:?} {active} {again}");
-        assert!(was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now, "only the output state differs: {was:?} / {now:?}");
+        std::println!(
+            "during render: was {was:?} now {now:?} data {data} on {on:?} active {active} again {again}"
+        );
+        assert!(
+            data == 0 && on == Some(0) && !active && again >= 1024,
+            "{data} {on:?} {active} {again}"
+        );
+        assert!(
+            was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now,
+            "only the output state differs: {was:?} / {now:?}"
+        );
     }
 
     /// RELOAD after the table was written and the output is on: the output is off, no table word is written (the
@@ -602,9 +765,17 @@ mod tests {
             h.passes(400);
             assert!(!h.s.files.arb.active(), "the render did not finish");
         });
-        std::println!("after render: was {was:?} now {now:?} data {data} on {on:?} active {active} again {again}");
-        assert!(data == 0 && on == Some(0) && !active && again >= 1024, "{data} {on:?} {active} {again}");
-        assert!(was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now, "only the output state differs: {was:?} / {now:?}");
+        std::println!(
+            "after render: was {was:?} now {now:?} data {data} on {on:?} active {active} again {again}"
+        );
+        assert!(
+            data == 0 && on == Some(0) && !active && again >= 1024,
+            "{data} {on:?} {active} {again}"
+        );
+        assert!(
+            was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now,
+            "only the output state differs: {was:?} / {now:?}"
+        );
     }
 
     /// RELOAD with the generator off: nothing is written to the table, the output stays off.
@@ -614,7 +785,9 @@ mod tests {
             h.line("GEN SIN 100 2000 0");
             h.line("GEN OFF");
         });
-        std::println!("generator off: was {was:?} now {now:?} data {data} on {on:?} active {active}");
+        std::println!(
+            "generator off: was {was:?} now {now:?} data {data} on {on:?} active {active}"
+        );
         assert!(data == 0 && on != Some(1) && !active && was == now, "{data} {on:?} {active}");
     }
 
@@ -638,11 +811,23 @@ mod tests {
             }
             let ms = h.ms;
             let s = &mut h.s;
-            crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
+            crate::console_cmd::flash::after_reload(
+                &mut s.hw.fpga,
+                &mut s.hw.dmm,
+                s.acq,
+                s.ui,
+                s.files,
+                fpgamap::image::Reloaded::Loaded,
+                ms,
+            );
             (h.s.hw.dmm.running_plan(), h.s.ui.dmm_ui.link)
         };
         let (plan, link) = run(true, None);
-        assert_eq!((plan, link), (dmm::mode_plan(), dmm::Link::Starting), "open DMM: the start plan again");
+        assert_eq!(
+            (plan, link),
+            (dmm::mode_plan(), dmm::Link::Starting),
+            "open DMM: the start plan again"
+        );
         let (plan, link) = run(false, None);
         assert_eq!((plan, link), (dmm::Plan::new(), dmm::Link::Off), "DMM closed: no plan");
         let (plan, _) = run(true, Some(0x53C3));
@@ -730,15 +915,39 @@ mod tests {
         let _ = ui.redraw.take(); // no band sweep first: the DMA upload has no host double
         let before = crate::usb::host::resets_answered();
         crate::usb::host::port_reset();
-        crate::console_cmd::screen::console_screen(ScreenCmd::Shot(0), hw, acq, ui, usb, files, power, pending);
+        crate::console_cmd::screen::console_screen(
+            ScreenCmd::Shot(0),
+            hw,
+            acq,
+            ui,
+            usb,
+            files,
+            power,
+            pending,
+        );
         let shot = crate::usb::host::resets_answered();
 
         let setup = *acq.app.acq_setup().as_ref().unwrap();
-        let win = fpgamap::window::Window { mode: fpgamap::window::Mode::Pass, win_start: 0, win_len: 300 };
-        acq.shadow.outcome = crate::shadow::Outcome::Spans { setup, win, gen: acq.acquire.engine.record().gen };
+        let win = fpgamap::window::Window {
+            mode: fpgamap::window::Mode::Pass,
+            win_start: 0,
+            win_len: 300,
+        };
+        acq.shadow.outcome =
+            crate::shadow::Outcome::Spans { setup, win, gen: acq.acquire.engine.record().gen };
         crate::usb::host::port_reset();
         let t = crate::pass::state::Pass { now: 0, ms: 0 };
-        crate::console_cmd::shadow::console_shadow(console::ShadowCmd::ShadowQuery, hw, acq, ui, usb, files, power, pending, t);
+        crate::console_cmd::shadow::console_shadow(
+            console::ShadowCmd::ShadowQuery,
+            hw,
+            acq,
+            ui,
+            usb,
+            files,
+            power,
+            pending,
+            t,
+        );
         let compare = crate::usb::host::resets_answered();
         assert_eq!((shot - before, compare - shot), (1, 1), "resets answered in SHOT?, SHADOW?");
     }
@@ -795,7 +1004,10 @@ mod tests {
                 }
                 None => h.line(&line),
             };
-            std::println!("FWHOST> {}", reply.trim_end().replace("\r\n", " | ").replace('\n', " | "));
+            std::println!(
+                "FWHOST> {}",
+                reply.trim_end().replace("\r\n", " | ").replace('\n', " | ")
+            );
         }
     }
 }
@@ -818,7 +1030,11 @@ unsafe impl critical_section::Impl for HostCs {
         Default::default()
     }
     unsafe fn release(_: critical_section::RawRestoreState) {
-        if CS_DEPTH.with(|d| { d.set(d.get() - 1); d.get() }) == 0 {
+        if CS_DEPTH.with(|d| {
+            d.set(d.get() - 1);
+            d.get()
+        }) == 0
+        {
             CS_GUARD.with(|s| *s.borrow_mut() = None);
         }
     }

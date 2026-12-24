@@ -8,11 +8,7 @@
 #[inline(always)]
 pub fn div_round(n: i64, d: i64) -> i64 {
     let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
-    if n >= 0 {
-        (n + d / 2) / d
-    } else {
-        -((-n + d / 2) / d)
-    }
+    if n >= 0 { (n + d / 2) / d } else { -((-n + d / 2) / d) }
 }
 
 /// `n / d` rounded half up (`d` != 0).
@@ -47,7 +43,19 @@ mod tests {
 
     #[test]
     fn wide_divisions_equal_the_operators() {
-        let ns = [0i128, 1, 2, 499, 500, 501, 999, 1000, 1500, 12_345_678_901_234_567_890_123, i64::MAX as i128 * 1_000_000_007];
+        let ns = [
+            0i128,
+            1,
+            2,
+            499,
+            500,
+            501,
+            999,
+            1000,
+            1500,
+            12_345_678_901_234_567_890_123,
+            i64::MAX as i128 * 1_000_000_007,
+        ];
         for d in [1i128, 2, 3, 1000, 999_999_999_989, 1_000_000_000_000_000] {
             for n in ns.into_iter().flat_map(|n| [n, -n]) {
                 assert_eq!(div_i128(n, d), n / d, "{n} / {d}");

@@ -15,8 +15,8 @@
 //! `_screenshot`).
 
 use crate::Bus;
-use crate::regs::{SHOT_ADDR, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 use crate::glass::{HEIGHT, WIDTH};
+use crate::regs::{SHOT_ADDR, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 
 /// Pixels of one read-back window (6 screen rows).
 pub const WINDOW_PIXELS: usize = 1920;

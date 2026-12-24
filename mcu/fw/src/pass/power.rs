@@ -1,9 +1,11 @@
 //! Main-loop pass of the power owner.
+use crate::pass::battery::BatterySource;
+use crate::pass::state::{
+    AcqState, DiagState, FileState, Pass, Pending, PowerState, Store, Time, UiState,
+};
+use crate::pass::timers::timers_poll;
 use crate::{HEARTBEAT, clock, msc};
 use core::sync::atomic::Ordering;
-use crate::pass::battery::BatterySource;
-use crate::pass::state::{AcqState, DiagState, FileState, Pass, Pending, PowerState, Store, Time, UiState};
-use crate::pass::timers::timers_poll;
 
 /// Battery / external-power poll period (one ADC average, ~1-2 ms).
 pub(crate) const POWER_POLL_MS: u32 = 2000;
@@ -42,9 +44,12 @@ pub(crate) fn pass_power(
         }
         diag.max_sw_us = diag.max_sw_us.max(ui.pass_sw_us);
         diag.loop_stat.record(pass_us, exempt);
-        (diag.loop_prev, diag.loop_saves, diag.loop_cal, pending.loop_exempt) = (now, saves, cal, false);
+        (diag.loop_prev, diag.loop_saves, diag.loop_cal, pending.loop_exempt) =
+            (now, saves, cal, false);
     }
-    let low_battery_due = power.low_battery_off_at.is_some_and(|t| (time.uptime.ms() as u32).wrapping_sub(t) < 1 << 31);
+    let low_battery_due = power
+        .low_battery_off_at
+        .is_some_and(|t| (time.uptime.ms() as u32).wrapping_sub(t) < 1 << 31);
     let key = power_key.poll(store.port_a, now);
     // the window is only asked when a power-off is due (cold path); the low-battery power-off is never refused
     let verdict = if key | power.auto_off_due {
@@ -78,14 +83,24 @@ pub(crate) fn pass_power(
         }
         let reading = BatterySource { adc: battery, gpiob, force: power.battery_force }.reading();
         // 8.x-LOWBAT: mean over a window, latched; power drops NOTE_MS after the note (save first, key path).
-        if power.low_battery.push(reading.map(|(mv, _)| mv)) == app::low_battery::Verdict::PowerOff && power.low_battery_off_at.is_none() {
+        if power.low_battery.push(reading.map(|(mv, _)| mv)) == app::low_battery::Verdict::PowerOff
+            && power.low_battery_off_at.is_none()
+        {
             power.low_battery_off_at = Some(ms.wrapping_add(app::low_battery::NOTE_MS));
         }
         let p = reading.map_or(0, |(mv, ext)| 1 << 31 | (ext as u32) << 30 | mv.min(0xFFFF))
             | (power.low_battery_off_at.is_some() as u32) << 29;
         power.reading = p; // a shown change redraws the top bar: ui::screen::dirty
         let busy = crate::task::list(acq.app.selfcal(), files, disk).busy();
-        power.auto_off_due = timers_poll(ui, acq.app.settings(), ms, time.uptime.ms(), busy, reading.is_some_and(|(_, ext)| !ext), fpga);
+        power.auto_off_due = timers_poll(
+            ui,
+            acq.app.settings(),
+            ms,
+            time.uptime.ms(),
+            busy,
+            reading.is_some_and(|(_, ext)| !ext),
+            fpga,
+        );
     }
     // the key scan runs every pass; events (press, chord, arrow repeat) from the debounced held key.
     Pass { now, ms }

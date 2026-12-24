@@ -25,7 +25,10 @@ mod tests {
 
     #[test]
     fn both_forms_pinned() {
-        assert_eq!(text(bytes("WAVE3.CSV", "Saved", 1234, 98765)), "SAVE WAVE3.CSV Saved ms 1234 bytes 98765\r\n");
+        assert_eq!(
+            text(bytes("WAVE3.CSV", "Saved", 1234, 98765)),
+            "SAVE WAVE3.CSV Saved ms 1234 bytes 98765\r\n"
+        );
         assert_eq!(text(plain("IMAGE3.BMP", "No drive", 0)), "SAVE IMAGE3.BMP No drive ms 0\r\n");
     }
 
@@ -34,10 +37,22 @@ mod tests {
     #[test]
     fn recorded_lines() {
         assert_eq!(text(bytes("WAVE6.CSV", "Busy", 0, 0)), "SAVE WAVE6.CSV Busy ms 0 bytes 0\r\n");
-        assert_eq!(text(bytes("WAVE2.CSV", "Saved", 30, 3434)), "SAVE WAVE2.CSV Saved ms 30 bytes 3434\r\n");
-        assert_eq!(text(bytes("WAVE1.CSV", "No data", 0, 0)), "SAVE WAVE1.CSV No data ms 0 bytes 0\r\n");
-        assert_eq!(text(bytes("WAVE8.CSV", "CH off", 0, 0)), "SAVE WAVE8.CSV CH off ms 0 bytes 0\r\n");
-        assert_eq!(text(bytes("WAVE1.CSV", "No drive", 20, 0)), "SAVE WAVE1.CSV No drive ms 20 bytes 0\r\n");
+        assert_eq!(
+            text(bytes("WAVE2.CSV", "Saved", 30, 3434)),
+            "SAVE WAVE2.CSV Saved ms 30 bytes 3434\r\n"
+        );
+        assert_eq!(
+            text(bytes("WAVE1.CSV", "No data", 0, 0)),
+            "SAVE WAVE1.CSV No data ms 0 bytes 0\r\n"
+        );
+        assert_eq!(
+            text(bytes("WAVE8.CSV", "CH off", 0, 0)),
+            "SAVE WAVE8.CSV CH off ms 0 bytes 0\r\n"
+        );
+        assert_eq!(
+            text(bytes("WAVE1.CSV", "No drive", 20, 0)),
+            "SAVE WAVE1.CSV No drive ms 20 bytes 0\r\n"
+        );
         assert_eq!(text(plain("IMAGE7.BMP", "Saved", 490)), "SAVE IMAGE7.BMP Saved ms 490\r\n");
         assert_eq!(text(plain("IMAGE7.BMP", "Error", 490)), "SAVE IMAGE7.BMP Error ms 490\r\n");
         assert_eq!(text(plain("IMAGE3.BMP", "Busy", 3300)), "SAVE IMAGE3.BMP Busy ms 3300\r\n");

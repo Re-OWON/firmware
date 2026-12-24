@@ -10,7 +10,7 @@
 //! "Bounded step count": every loop a round drives itself takes `Budget::tick`, which panics past its limit.
 #![allow(dead_code)]
 extern crate std;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::vec::Vec;
 
 /// Rounds of each garbage test.

@@ -6,8 +6,8 @@ extern crate std;
 use super::*;
 use crate::band_text::BandGlyphs;
 use embedded_graphics::mono_font::{
-    ascii::{FONT_10X20, FONT_5X8, FONT_6X10, FONT_6X12, FONT_7X14},
     MonoFont, MonoTextStyle, MonoTextStyleBuilder,
+    ascii::{FONT_5X8, FONT_6X10, FONT_6X12, FONT_7X14, FONT_10X20},
 };
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use std::boxed::Box;
@@ -38,7 +38,14 @@ fn styles(font: &'static MonoFont<'static>) -> [MonoTextStyle<'static, Code>; 4]
 }
 
 /// Draws every text at every (x, y) into band `b` both ways and compares the band after each draw.
-fn compare_band(b: usize, style: MonoTextStyle<'static, Code>, baseline: Baseline, alignment: Alignment, xs: &[i32], ys: &[i32]) -> usize {
+fn compare_band(
+    b: usize,
+    style: MonoTextStyle<'static, Code>,
+    baseline: Baseline,
+    alignment: Alignment,
+    xs: &[i32],
+    ys: &[i32],
+) -> usize {
     let texts = ["Ag-1.5 Hz\n\u{b5}:|_~", ""];
     let ts = TextStyleBuilder::new().baseline(baseline).alignment(alignment).build();
     let (mut clipped, mut full) = (patterned(b), patterned(b));
@@ -76,7 +83,8 @@ fn ys_around(b: usize) -> Vec<i32> {
 
 #[test]
 fn band_clipped_text_equals_the_full_draw_for_every_font_baseline_and_colour_mode() {
-    let fonts: [&'static MonoFont<'static>; 5] = [&FONT_5X8, &FONT_6X10, &FONT_6X12, &FONT_7X14, &FONT_10X20];
+    let fonts: [&'static MonoFont<'static>; 5] =
+        [&FONT_5X8, &FONT_6X10, &FONT_6X12, &FONT_7X14, &FONT_10X20];
     let baselines = [Baseline::Top, Baseline::Alphabetic, Baseline::Middle, Baseline::Bottom];
     let xs = [-13, -1, 0, 1, 150, 317, 320];
     let mut drawn = 0;
@@ -94,7 +102,8 @@ fn band_clipped_text_equals_the_full_draw_for_every_font_baseline_and_colour_mod
 
 #[test]
 fn band_clipped_text_equals_the_full_draw_for_centre_and_right_alignment() {
-    let fonts: [&'static MonoFont<'static>; 5] = [&FONT_5X8, &FONT_6X10, &FONT_6X12, &FONT_7X14, &FONT_10X20];
+    let fonts: [&'static MonoFont<'static>; 5] =
+        [&FONT_5X8, &FONT_6X10, &FONT_6X12, &FONT_7X14, &FONT_10X20];
     let xs = [-13, 0, 161, 320];
     for font in fonts {
         for style in &styles(font)[..2] {
@@ -112,7 +121,11 @@ fn band_clipped_text_equals_the_full_draw_for_centre_and_right_alignment() {
 #[test]
 fn decorated_text_takes_the_full_draw_and_equals_it() {
     use embedded_graphics::text::DecorationColor;
-    let mut style = MonoTextStyleBuilder::new().font(&FONT_6X12).text_color(Code::new(9)).background_color(Code::new(4)).build();
+    let mut style = MonoTextStyleBuilder::new()
+        .font(&FONT_6X12)
+        .text_color(Code::new(9))
+        .background_color(Code::new(4))
+        .build();
     style.underline_color = DecorationColor::Custom(Code::new(12));
     style.strikethrough_color = DecorationColor::TextColor;
     for b in 0..BANDS {
@@ -134,12 +147,19 @@ impl DrawTarget for Visits<'_> {
     type Color = Code;
     type Error = core::convert::Infallible;
 
-    fn draw_iter<I: IntoIterator<Item = Pixel<Code>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+    fn draw_iter<I: IntoIterator<Item = Pixel<Code>>>(
+        &mut self,
+        pixels: I,
+    ) -> Result<(), Self::Error> {
         let n = &mut self.1;
         self.0.draw_iter(pixels.into_iter().inspect(|_| *n += 1))
     }
 
-    fn fill_contiguous<I: IntoIterator<Item = Code>>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error> {
+    fn fill_contiguous<I: IntoIterator<Item = Code>>(
+        &mut self,
+        area: &Rectangle,
+        colors: I,
+    ) -> Result<(), Self::Error> {
         let n = &mut self.1;
         self.0.fill_contiguous(area, colors.into_iter().inspect(|_| *n += 1))
     }
@@ -154,7 +174,11 @@ impl DrawTarget for Visits<'_> {
 /// band-clipped. The clipped count is at most the full one in every band and the totals differ by the band overlap.
 #[test]
 fn stats_panel_glyph_pixels_per_band_full_vs_clipped() {
-    let style = MonoTextStyleBuilder::new().font(&FONT_6X12).text_color(Code::new(9)).background_color(Code::new(4)).build();
+    let style = MonoTextStyleBuilder::new()
+        .font(&FONT_6X12)
+        .text_color(Code::new(9))
+        .background_color(Code::new(4))
+        .build();
     let line1 = [(0, "Freq:1.0000kHz"), (80, "n:12345")];
     let line2 = [(0, "avg:1.0000kHz"), (80, "min:999.99Hz"), (160, "max:1.0001kHz")];
     let (top, x0) = (83, 3);
@@ -165,14 +189,24 @@ fn stats_panel_glyph_pixels_per_band_full_vs_clipped() {
             let y = top + 24 * i;
             for (row, line) in [(0, &line1[..]), (1, &line2[..])] {
                 for &(col, s) in line {
-                    let t = Text::with_baseline(s, Point::new(x0 + col, y + 12 * row), style, Baseline::Top);
+                    let t = Text::with_baseline(
+                        s,
+                        Point::new(x0 + col, y + 12 * row),
+                        style,
+                        Baseline::Top,
+                    );
                     let bb = t.bounding_box();
                     if !full.0.rows_hit(bb.top_left.y, bb.bottom_right().unwrap().y) {
                         continue;
                     }
                     t.draw(&mut full).unwrap();
                     let band_top = full.0.y0() as i32;
-                    let c = Text::with_baseline(s, t.position, BandGlyphs::new(style, band_top, band_top + BAND_ROWS as i32), Baseline::Top);
+                    let c = Text::with_baseline(
+                        s,
+                        t.position,
+                        BandGlyphs::new(style, band_top, band_top + BAND_ROWS as i32),
+                        Baseline::Top,
+                    );
                     c.draw(&mut clipped).unwrap();
                 }
             }
@@ -185,7 +219,9 @@ fn stats_panel_glyph_pixels_per_band_full_vs_clipped() {
         (worst_full, worst_clipped) = (worst_full.max(full.1), worst_clipped.max(clipped.1));
         (sum_full, sum_clipped) = (sum_full + full.1, sum_clipped + clipped.1);
     }
-    std::println!("worst band: full {worst_full} clipped {worst_clipped}; all bands: full {sum_full} clipped {sum_clipped}");
+    std::println!(
+        "worst band: full {worst_full} clipped {worst_clipped}; all bands: full {sum_full} clipped {sum_clipped}"
+    );
     assert!(worst_clipped < worst_full);
 }
 

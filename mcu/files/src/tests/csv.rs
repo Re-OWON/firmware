@@ -19,7 +19,11 @@ fn csv_save_writes_the_fpgamap_text() {
     let csv = csv.expect("rows read in");
     // the default setup reads a Zip window: one row per (max, min) pair = the pair's mean, rounded
     // half up
-    assert_eq!(csv.samples, &window_rows(&setup)[..], "the rows = the window's samples of the record, pair means");
+    assert_eq!(
+        csv.samples,
+        &window_rows(&setup)[..],
+        "the rows = the window's samples of the record, pair means"
+    );
     assert!(csv.len() > 0);
     assert_eq!(file(&mut d, "WAVE2.CSV").unwrap(), text(&csv));
     assert!(d.changed >= 2, "UNIT ATTENTION on open and at the end");
@@ -93,7 +97,10 @@ fn no_drive_no_data_ch_off_and_busy_claim() {
     off.ch[1].on = false;
     let o = io.request(&mut b, ro, 0, 1, 10, Some(&off), None, 0, REC).expect("at once");
     assert_eq!(o.note, FileResult::ChannelOff);
-    assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none(), "the claim is free again");
+    assert!(
+        io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none(),
+        "the claim is free again"
+    );
 }
 
 #[test]
@@ -132,7 +139,6 @@ fn a_full_drive_is_full_and_keeps_the_old_export() {
     assert!(d.d == image, "nothing written");
 }
 
-
 fn ramp(n: usize, seed: usize) -> Vec<i8> {
     let mut v: Vec<i8> = (0..n).map(|i| ((i * 7 + seed) % 256) as u8 as i8).collect();
     (v[1], v[n - 2]) = (-128, 127);
@@ -151,15 +157,25 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
     let (a, b) = (ramp(n, 3), ramp(n, 101));
     // DUAL: the window is the whole ring from element 0 (trigger in the middle); SINGLE: the ring
     // is full, the window one sample shorter, so row k = sample k + lane (lane 0)
-    let (fmt, rows, words) = if dual { (fpga_model::Fmt::Dual, n, n) } else { (fpga_model::Fmt::Single, n - 1, n / 2) };
+    let (fmt, rows, words) =
+        if dual { (fpga_model::Fmt::Dual, n, n) } else { (fpga_model::Fmt::Single, n - 1, n / 2) };
     let lane = if ch == 0 { a[..rows].to_vec() } else { b[..rows].to_vec() };
-    let record = fpga_model::Record::new(fmt, 0, 0, [&a, if dual { &b } else { &[] }], Some((n / 2 / if dual { 1 } else { 2 }, 0)));
+    let record = fpga_model::Record::new(
+        fmt,
+        0,
+        0,
+        [&a, if dual { &b } else { &[] }],
+        Some((n / 2 / if dual { 1 } else { 2 }, 0)),
+    );
     let t = fpga_model::Take::held(vec![record], STOPPED | DONE_ANY);
     let mut bus = fpga_model::RegFile::with(t);
     let name = std::format!("WAVE{}.CSV", number + 1);
     let (mut d, mut io) = (ram(), CsvIo::new());
     without(&mut d, &name);
-    assert!(io.request(&mut bus, readout(), number, ch, 10, Some(&setup), None, 0, STOPPED_REC).is_none());
+    assert!(
+        io.request(&mut bus, readout(), number, ch, 10, Some(&setup), None, 0, STOPPED_REC)
+            .is_none()
+    );
     let header = io.text();
     let mut ms = 0;
     let o = loop {
@@ -172,13 +188,21 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
     assert_eq!((o.note, o.name), (FileResult::Saved, name.as_str()));
     let want = text(&fpgamap::csv::Csv { samples: &lane, ..header });
     let got = file(&mut d, &name).unwrap();
-    assert!(want.len() > 8 * SECTOR as usize, "{depth:?}: a many-cluster file ({} bytes)", want.len());
+    assert!(
+        want.len() > 8 * SECTOR as usize,
+        "{depth:?}: a many-cluster file ({} bytes)",
+        want.len()
+    );
     assert_eq!(got.len(), want.len(), "{depth:?}: file length = the text of every record sample");
     assert!(got == want, "{depth:?}: the clusters joined are the whole record's csv text");
     assert_eq!(bus.pops, words as u32, "{depth:?}: one pop per sample");
     let w = |reg| bus.writes_to(reg);
     use fpgamap::regs::addr::{CMD_RELEASE, CMD_REWINDOW, CMD_TAKE};
-    assert_eq!((w(CMD_TAKE), w(CMD_REWINDOW), w(CMD_RELEASE)), (1, 0, 1), "{depth:?}: one take, no re-window, one release");
+    assert_eq!(
+        (w(CMD_TAKE), w(CMD_REWINDOW), w(CMD_RELEASE)),
+        (1, 0, 1),
+        "{depth:?}: one take, no re-window, one release"
+    );
     assert_eq!(io.percent(), None);
     fsck_clean(&name, &d);
 }

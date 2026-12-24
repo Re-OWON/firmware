@@ -1,15 +1,17 @@
 //! Host tests of the soft-key menu (ui/src/menu/).
 extern crate std;
 use crate::menu::*;
-use crate::softkeys::{box_cols, BOX_CHARS, MENU_Y0};
+use crate::softkeys::{BOX_CHARS, MENU_Y0, box_cols};
 // the menu with its two owners (choices, FFT options) in one value: the test calls stay as they were
-use crate::menu_harness::{bar_view, Menu};
-use crate::{palette, Code};
+use crate::menu_harness::{Menu, bar_view};
+use crate::{Code, palette};
 use fpgamap::fft::MenuItem;
 
 pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
     match *item {
-        Item::Choice { title, options, .. } | Item::Field { title, options, .. } | Item::Checklist { title, options, .. } => {
+        Item::Choice { title, options, .. }
+        | Item::Field { title, options, .. }
+        | Item::Checklist { title, options, .. } => {
             let mut v = std::vec![title];
             v.extend_from_slice(options);
             v
@@ -28,21 +30,36 @@ fn fresh_menu_options_have_no_number_space_unit() {
     // a number word ("20", "0.5") then a space and a word that starts with a letter (the unit); a name with a digit
     // ("CH1 V", "SCL1 SDA2": channel + quantity, signal pairs) is not a number and keeps its space in both looks
     fn spaced_unit(text: &str) -> bool {
-        let is_number = |w: &str| w.bytes().any(|b| b.is_ascii_digit()) && w.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b'-');
+        let is_number = |w: &str| {
+            w.bytes().any(|b| b.is_ascii_digit())
+                && w.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b'-')
+        };
         let words: std::vec::Vec<&str> = text.split(' ').collect();
-        words.windows(2).any(|w| is_number(w[0]) && w[1].bytes().next().is_some_and(|b| b.is_ascii_alphabetic()))
+        words.windows(2).any(|w| {
+            is_number(w[0]) && w[1].bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+        })
     }
-    assert!(spaced_unit("20 ns") && spaced_unit("0.5 div") && !spaced_unit("CH1 V") && !spaced_unit("20ns"));
+    assert!(
+        spaced_unit("20 ns")
+            && spaced_unit("0.5 div")
+            && !spaced_unit("CH1 V")
+            && !spaced_unit("20ns")
+    );
     fn options(item: &Item) -> &'static [&'static str] {
         match *item {
-            Item::Choice { options, .. } | Item::Field { options, .. } | Item::Checklist { options, .. } => options,
+            Item::Choice { options, .. }
+            | Item::Field { options, .. }
+            | Item::Checklist { options, .. } => options,
             _ => &[],
         }
     }
     let mut walked = 0;
     let mut check = |item: &Item, place: &str| {
         for option in options(item) {
-            assert!(!spaced_unit(option), "{place}: option {option:?} has a space between number and unit");
+            assert!(
+                !spaced_unit(option),
+                "{place}: option {option:?} has a space between number and unit"
+            );
             walked += 1;
         }
     };
@@ -62,7 +79,11 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
         for item in def.pages.iter().flatten() {
             if let Item::Sub { menu, .. } = item {
                 // top menu + one submenu level, except Measure > Decode > Setup (DEPTH 3)
-                assert!(depth < 2 || DECODE_MENUS.iter().any(|d| core::ptr::eq(def, *d)), "depth > 2 in {}", menu.name);
+                assert!(
+                    depth < 2 || DECODE_MENUS.iter().any(|d| core::ptr::eq(def, *d)),
+                    "depth > 2 in {}",
+                    menu.name
+                );
                 walk(menu, depth + 1, f);
             }
         }
@@ -83,8 +104,14 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
 /// The draw-time items of `shown_page_for` as test-only one-page menus, slot as shown: "On fail" in F1 (Hold = Mask, HOR
 /// page 2), Interval in F3 and Start / Stop in F4 (Type Log csv, Save > File).
 static SWAPPED_IN: [MenuDef; 2] = [
-    MenuDef { name: "Swapped in (Mask, Log start)", pages: &[[HOR_ON_FAIL, Item::Empty, LOG_INTERVAL, LOG_START]] },
-    MenuDef { name: "Swapped in (Log stop)", pages: &[[Item::Empty, Item::Empty, Item::Empty, LOG_STOP]] },
+    MenuDef {
+        name: "Swapped in (Mask, Log start)",
+        pages: &[[HOR_ON_FAIL, Item::Empty, LOG_INTERVAL, LOG_START]],
+    },
+    MenuDef {
+        name: "Swapped in (Log stop)",
+        pages: &[[Item::Empty, Item::Empty, Item::Empty, LOG_STOP]],
+    },
 ];
 
 #[test]
@@ -94,17 +121,37 @@ fn tree_shape() {
         for page in def.pages {
             for (slot, item) in page.iter().enumerate() {
                 if *item == Item::Next {
-                    assert!(slot == 3 && def.pages.len() >= 2, "{}: Next only on F4 of multi-page menus", def.name);
+                    assert!(
+                        slot == 3 && def.pages.len() >= 2,
+                        "{}: Next only on F4 of multi-page menus",
+                        def.name
+                    );
                 }
                 for t in titles(item) {
-                    assert!(t.chars().count() <= BOX_CHARS, "{}: '{}' > {} chars", def.name, t, BOX_CHARS);
+                    assert!(
+                        t.chars().count() <= BOX_CHARS,
+                        "{}: '{}' > {} chars",
+                        def.name,
+                        t,
+                        BOX_CHARS
+                    );
                     // the bar draws the menu face `face::T2.s`, which carries the micro "μ" of the time options
                     let drawn = |c| crate::face::T2.s.glyph_ink(c, |_, _| ()).is_some();
-                    assert!(t.chars().all(drawn), "{}: '{}' has a char the menu face lacks", def.name, t);
+                    assert!(
+                        t.chars().all(drawn),
+                        "{}: '{}' has a char the menu face lacks",
+                        def.name,
+                        t
+                    );
                 }
             }
             if def.pages.len() >= 2 {
-                assert_eq!(page[3], Item::Next, "{}: F4 of a multi-page menu = page switch", def.name);
+                assert_eq!(
+                    page[3],
+                    Item::Next,
+                    "{}: F4 of a multi-page menu = page switch",
+                    def.name
+                );
             }
         }
     });
@@ -118,7 +165,8 @@ fn every_setting_reachable_once_and_defaults_in_range() {
         for page in def.pages {
             for item in page {
                 match *item {
-                    Item::Choice { setting, options, .. } | Item::Checklist { setting, options, .. } => {
+                    Item::Choice { setting, options, .. }
+                    | Item::Checklist { setting, options, .. } => {
                         seen[setting as usize] += 1;
                         len[setting as usize] = options.len();
                     }
@@ -162,30 +210,75 @@ fn every_setting_reachable_once_and_defaults_in_range() {
 fn no_menu_item_whose_setting_has_no_fw_reader() {
     use Setting::*;
     let reviewed = [
-        Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, Ch2Switch, Ch2Coupling, Ch2Probe, Ch2Bandwidth, // menu::choices, ref_io
-        Acquisition, RecordLength, XyMode, // menu::choices
+        Ch1Switch,
+        Ch1Coupling,
+        Ch1Probe,
+        Ch1Bandwidth,
+        Ch2Switch,
+        Ch2Coupling,
+        Ch2Probe,
+        Ch2Bandwidth, // menu::choices, ref_io
+        Acquisition,
+        RecordLength,
+        XyMode,  // menu::choices
         Counter, // fw main.rs
-        MeasureOn, MeasureSource, MeasureType, // menu measures, fw main.rs
-        CursorType, CursorActive, // ui cursor, fw main.rs
-        TriggerSource, TriggerCoupling, TriggerMode, TriggerSlope, // menu::choices, fw main.rs
-        TriggerType, TriggerCondition, TriggerTime, TriggerBand, TriggerHoldoff, TriggerDataHi, TriggerDataMid, TriggerDataLo, // UserSettings::setup (trig_qual)
-        TriggerIdExt, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6, TriggerDigit7, // TRIG > Serial, serial_word
-        TriggerDataOn, TriggerByteHi, TriggerByteLo, TriggerRw, // TRIG > Serial: Data 2, R/W (shown_page_for)
+        MeasureOn,
+        MeasureSource,
+        MeasureType, // menu measures, fw main.rs
+        CursorType,
+        CursorActive, // ui cursor, fw main.rs
+        TriggerSource,
+        TriggerCoupling,
+        TriggerMode,
+        TriggerSlope, // menu::choices, fw main.rs
+        TriggerType,
+        TriggerCondition,
+        TriggerTime,
+        TriggerBand,
+        TriggerHoldoff,
+        TriggerDataHi,
+        TriggerDataMid,
+        TriggerDataLo, // UserSettings::setup (trig_qual)
+        TriggerIdExt,
+        TriggerDigit3,
+        TriggerDigit4,
+        TriggerDigit5,
+        TriggerDigit6,
+        TriggerDigit7, // TRIG > Serial, serial_word
+        TriggerDataOn,
+        TriggerByteHi,
+        TriggerByteLo,
+        TriggerRw,  // TRIG > Serial: Data 2, R/W (shown_page_for)
         AcqLowPass, // choices().lp -> Setup::lp
-        SaveSlot, RefSource, RefSlot, RefDisplay, // fw main.rs, ref_io, ui refs
-        FileKind, FileNumber, FileSource, LogInterval, // fw main.rs, fw pass/keys.rs (log start)
-        Brightness, BacklightTime, MenuTime, ShutdownTime, AutoDim, // fw main.rs, menu; AutoDim: fw pass/timers.rs
+        SaveSlot,
+        RefSource,
+        RefSlot,
+        RefDisplay, // fw main.rs, ref_io, ui refs
+        FileKind,
+        FileNumber,
+        FileSource,
+        LogInterval, // fw main.rs, fw pass/keys.rs (log start)
+        Brightness,
+        BacklightTime,
+        MenuTime,
+        ShutdownTime,
+        AutoDim, // fw main.rs, menu; AutoDim: fw pass/timers.rs
     ];
     let mut shown = std::vec::Vec::new();
     each_menu(&mut |def| {
         for page in def.pages {
             for item in page {
-                if let Item::Choice { setting, .. } | Item::Radio { setting, .. } | Item::Checklist { setting, .. } = *item {
+                if let Item::Choice { setting, .. }
+                | Item::Radio { setting, .. }
+                | Item::Checklist { setting, .. } = *item
+                {
                     if !shown.contains(&setting) {
                         shown.push(setting);
                     }
                 }
-                if matches!(*item, Item::Field { item: Field::Show, .. }) && !shown.contains(&Setting::MeasureOn) {
+                if matches!(*item, Item::Field { item: Field::Show, .. })
+                    && !shown.contains(&Setting::MeasureOn)
+                {
                     shown.push(Setting::MeasureOn);
                 }
             }
@@ -222,16 +315,28 @@ fn submenu_confirm_and_upgrade_entry() {
     assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM_SYSTEM));
     assert_eq!(m.key(Key::F3, 0), Event::Redraw, "Upgrade: first press arms");
     assert_eq!(m.armed(), Some(2));
-    assert_eq!(m.key(Key::F3, CONFIRM_MIN_MS - 1), Event::Ignored, "too soon = bounce / double tap");
+    assert_eq!(
+        m.key(Key::F3, CONFIRM_MIN_MS - 1),
+        Event::Ignored,
+        "too soon = bounce / double tap"
+    );
     assert_eq!(m.armed(), Some(2), "the prompt stays");
-    assert_eq!(m.key(Key::F3, CONFIRM_MIN_MS), Event::Do(Act::Upgrade), "second press = the FW-upgrade entry (ARM)");
+    assert_eq!(
+        m.key(Key::F3, CONFIRM_MIN_MS),
+        Event::Do(Act::Upgrade),
+        "second press = the FW-upgrade entry (ARM)"
+    );
     assert_eq!(m.key(Key::F3, 500), Event::Redraw, "re-arms after it ran");
     assert_eq!(m.key(Key::F2, 600), Event::Do(Act::About), "another key disarms and acts");
     assert_eq!(m.armed(), None);
     assert_eq!(m.key(Key::Return, 0), Event::Redraw);
     assert!(core::ptr::eq(m.current().unwrap().0, &SYSTEM), "Return = one level up");
     m.key(Key::F3, 0);
-    assert_eq!(m.key(Key::Up, 0), Event::Ignored, "non-menu key cancels a pending confirm and then acts (B2-D6)");
+    assert_eq!(
+        m.key(Key::Up, 0),
+        Event::Ignored,
+        "non-menu key cancels a pending confirm and then acts (B2-D6)"
+    );
     assert_eq!(m.key(Key::F3, 0), Event::Redraw, "so F3 arms again");
     assert_eq!(m.key(Key::F3, CONFIRM_MIN_MS), Event::Do(Act::DefaultSetting));
 }
@@ -251,7 +356,6 @@ fn radio_and_menu_time() {
     m.key(Key::Trigger, u32::MAX - 100);
     assert!(!m.tick(1000), "wrapping clock");
 }
-
 
 #[test]
 fn key_names_round_trip() {
@@ -284,7 +388,11 @@ fn review_8_3_n5_n6_n8_n10() {
     assert!(m.tick(1_000 + 60_000 + CONFIRM_MIN_MS));
     m.set(Setting::Ch1Coupling, 255);
     m.key(Key::Ch1, 0);
-    assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::Ch1Coupling, 0), "clamped to the last option, then wraps");
+    assert_eq!(
+        m.key(Key::F2, 0),
+        Event::Set(Setting::Ch1Coupling, 0),
+        "clamped to the last option, then wraps"
+    );
 }
 
 /// Loaded values past a setting's options are clamped; valid values are kept.
@@ -294,7 +402,14 @@ fn set_values_clamps_to_the_menu_ranges() {
     m.set_values(&[255; SETTINGS]);
     let v = m.values();
     // Acquisition: Sample / Peak / HiRes / ETS
-    assert_eq!((v[Setting::Acquisition as usize], v[Setting::RecordLength as usize], v[Setting::MenuTime as usize]), (3, 2, 4));
+    assert_eq!(
+        (
+            v[Setting::Acquisition as usize],
+            v[Setting::RecordLength as usize],
+            v[Setting::MenuTime as usize]
+        ),
+        (3, 2, 4)
+    );
     let ok = Menu::new().values();
     m.set_values(&ok);
     assert_eq!(m.values(), ok);
@@ -315,7 +430,11 @@ fn chan_key_reopens_the_last_channel_first() {
     assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name), "second press changes");
     m.key(Key::Return, 50);
     m.key(Key::Chan, 60);
-    assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name), "back on CH1: first press shows CH1");
+    assert_eq!(
+        m.current().map(|(d, _)| d.name),
+        Some(CH1.name),
+        "back on CH1: first press shows CH1"
+    );
 }
 
 #[test]
@@ -373,7 +492,11 @@ fn measure_show_cycles_off_on_stats_all() {
     assert_eq!((m.user.show(), m.measures_shown()), (3, 0xFFF), "All: the 12 kinds");
     assert_eq!(m.measures(), 0b101, "the chosen types stay");
     assert_eq!(press(&mut m, &[F1]), Event::Set(Setting::MeasureOn, 0));
-    assert_eq!((m.user.show(), m.measures_shown(), m.get(Setting::MeasureOn)), (0, 0, 0), "back to Off");
+    assert_eq!(
+        (m.user.show(), m.measures_shown(), m.get(Setting::MeasureOn)),
+        (0, 0, 0),
+        "back to Off"
+    );
 }
 
 /// Measure > Auto > Type opens a list popup; its F key checks the highlighted type and moves
@@ -386,12 +509,24 @@ fn measure_type_list_checks_up_to_six() {
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
     assert!(m.list_open(), "the first press opens the list and checks nothing");
     assert_eq!((m.measures(), m.get(Setting::MeasureOn), m.get(Setting::MeasureType)), (0, 0, 0));
-    assert_eq!(press(&mut m, &[F3]), Event::Set(Setting::MeasureOn, 1), "first check sets Measure On");
-    assert_eq!((m.measures(), m.measures_shown(), m.get(Setting::MeasureType)), (1, 1, 1), "Freq checked, next = Period");
+    assert_eq!(
+        press(&mut m, &[F3]),
+        Event::Set(Setting::MeasureOn, 1),
+        "first check sets Measure On"
+    );
+    assert_eq!(
+        (m.measures(), m.measures_shown(), m.get(Setting::MeasureType)),
+        (1, 1, 1),
+        "Freq checked, next = Period"
+    );
     press(&mut m, &[F3, F3, F3, F3, F3]);
     assert_eq!(m.measures(), 0b11_1111, "Freq..PK-PK");
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
-    assert_eq!((m.measures(), m.note(Act::MeasureTypes)), (0b11_1111, Some("Max 6")), "7th refused");
+    assert_eq!(
+        (m.measures(), m.note(Act::MeasureTypes)),
+        (0b11_1111, Some("Max 6")),
+        "7th refused"
+    );
     press(&mut m, &[Up, Up]); // Mean (6) -> peak-peak -> Max
     assert_eq!(m.get(Setting::MeasureType), 4);
     press(&mut m, &[F3]);
@@ -446,8 +581,16 @@ fn type_list_checks_gain_phase_delay() {
         }
         assert_eq!(MEASURE_TYPES[entry], name);
         assert_eq!(m.get(Setting::MeasureType) as usize, entry);
-        assert_eq!(press(&mut m, &[F3]), Event::Set(Setting::MeasureOn, 1), "{name}: first check sets Measure On");
-        assert_eq!((m.measures(), m.measures_shown()), (1 << entry, 1 << entry), "{name} bit {entry}");
+        assert_eq!(
+            press(&mut m, &[F3]),
+            Event::Set(Setting::MeasureOn, 1),
+            "{name}: first check sets Measure On"
+        );
+        assert_eq!(
+            (m.measures(), m.measures_shown()),
+            (1 << entry, 1 << entry),
+            "{name} bit {entry}"
+        );
         press(&mut m, &[F3]); // the highlight moved on (Delay: Clear all); a second press at Gain..Phase checks the next one
     }
     // 6 ticked, then Gain refused (7th)
@@ -459,7 +602,11 @@ fn type_list_checks_gain_phase_delay() {
     }
     assert_eq!(m.get(Setting::MeasureType), 12);
     press(&mut m, &[F3]);
-    assert_eq!((m.measures(), m.note(Act::MeasureTypes)), (0b11_1111, Some("Max 6")), "Gain as 7th refused");
+    assert_eq!(
+        (m.measures(), m.note(Act::MeasureTypes)),
+        (0b11_1111, Some("Max 6")),
+        "Gain as 7th refused"
+    );
     // unchecking one frees a slot for Gain
     press(&mut m, &[Up, Up, Up, Up, Up, Up, Up, F3]); // Freq..: back to entry 5 unchecks peak-peak
     assert_eq!(m.measures(), 0b01_1111);
@@ -475,7 +622,12 @@ fn t9_six_types_take_eleven_presses() {
     press(&mut m, &keys);
     use fpgamap::measure::Kind;
     let bit = |kind: Kind| 1u16 << kind.index();
-    let want = bit(Kind::Freq) | bit(Kind::Period) | bit(Kind::Max) | bit(Kind::PkPk) | bit(Kind::Mean) | bit(Kind::Rms);
+    let want = bit(Kind::Freq)
+        | bit(Kind::Period)
+        | bit(Kind::Max)
+        | bit(Kind::PkPk)
+        | bit(Kind::Mean)
+        | bit(Kind::Rms);
     assert_eq!(m.measures(), want);
     assert_eq!(m.measures_shown(), want, "the readout shows them: Measure is On");
 }
@@ -492,8 +644,8 @@ fn measure_f3_opens_the_fft_menu() {
 /// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
 #[test]
 fn fft_menu_items_write_the_view_fields() {
-    use fpgamap::fft::{view_take, Fft, Mode, Window};
     use Key::*;
+    use fpgamap::fft::{Fft, Mode, Window, view_take};
     let both = [true, true];
     // (keys after Measure, F3; the field check)
     let rows: [(&[Key], fn(&Fft) -> bool, MenuItem); 12] = [
@@ -510,7 +662,11 @@ fn fft_menu_items_write_the_view_fields() {
         // page 3: Peaks (the peak table in the label)
         (&[F1, F4, F4, F1], |f| f.peaks && !f.linear, MenuItem::Peaks),
         // three pages: the third F4 is back on page 1 (F2 = Source), the FFT is always the 16K take
-        (&[F1, F4, F4, F4, F2], |f| f.source == fpgamap::fft::Source::Ch2 && f.size == fpgamap::fft::Size::K16, MenuItem::Source),
+        (
+            &[F1, F4, F4, F4, F2],
+            |f| f.source == fpgamap::fft::Source::Ch2 && f.size == fpgamap::fft::Size::K16,
+            MenuItem::Source,
+        ),
     ];
     for (keys, check, item) in rows {
         let mut m = Menu::new();
@@ -518,7 +674,10 @@ fn fft_menu_items_write_the_view_fields() {
         assert_eq!(press(&mut m, keys), Event::Fft(item), "{keys:?}");
         assert!(check(&view(&m)), "{keys:?}: {:?}", view(&m));
         let take = view_take(Some(view(&m)), both).expect("FFT on: a take");
-        let ch2 = matches!(view(&m).source, fpgamap::fft::Source::Ch2 | fpgamap::fft::Source::Both { next_ch2: true });
+        let ch2 = matches!(
+            view(&m).source,
+            fpgamap::fft::Source::Ch2 | fpgamap::fft::Source::Both { next_ch2: true }
+        );
         assert_eq!(take.0.size, fpgamap::take::FftSize::K16, "{keys:?}: the menu take is 16K");
         assert_eq!(take.0.source.ch2(), ch2, "{keys:?}: the take follows the source");
         assert_eq!(take.1, view(&m).window, "{keys:?}: the take follows the window");
@@ -533,7 +692,12 @@ fn fft_menu_items_write_the_view_fields() {
 #[test]
 fn fft_menu_shows_the_set_view() {
     let mut m = Menu::new();
-    m.store_view(&fpgamap::fft::Fft { on: true, source: fpgamap::fft::Source::Ch2, zoom: 2, ..fpgamap::fft::Fft::DEFAULT });
+    m.store_view(&fpgamap::fft::Fft {
+        on: true,
+        source: fpgamap::fft::Source::Ch2,
+        zoom: 2,
+        ..fpgamap::fft::Fft::DEFAULT
+    });
     press(&mut m, &[Key::Measure, Key::F3]);
     // F2 Source: CH2 -> CH1+CH2 (Math is off, skipped), zoom stays; the turn starts at CH2 (Source::with_option from CH2)
     press(&mut m, &[Key::F2]);
@@ -547,7 +711,15 @@ fn fft_menu_shows_the_set_view() {
 #[test]
 fn fft_menu_press_keeps_the_fields_the_menu_does_not_show() {
     use fpgamap::fft::{Fft, Mode, Source};
-    let held = Fft { on: true, source: Source::Both { next_ch2: true }, size: fpgamap::fft::Size::K2, start_bin: 77, ref_code: 123, marker: true, ..Fft::DEFAULT };
+    let held = Fft {
+        on: true,
+        source: Source::Both { next_ch2: true },
+        size: fpgamap::fft::Size::K2,
+        start_bin: 77,
+        ref_code: 123,
+        marker: true,
+        ..Fft::DEFAULT
+    };
     let mut m = Menu::new();
     m.store_view(&held);
     assert_eq!(m.fft, held, "the stored view is the held one");
@@ -560,8 +732,8 @@ fn fft_menu_press_keeps_the_fields_the_menu_does_not_show() {
 /// On from the menu enters FFT focus, Off goes back to the focus before.
 #[test]
 fn fft_menu_sets_the_fft_focus() {
-    use fpgamap::focus::Focus;
     use Key::*;
+    use fpgamap::focus::Focus;
     let mut m = Menu::new();
     press(&mut m, &[Trigger, Return]);
     assert_eq!(m.focus(), Focus::Trigger);
@@ -605,7 +777,8 @@ fn note_shows_in_the_save_file_box_until_the_next_key() {
     assert_eq!(m.note(Act::SaveFile), Some("Saved"));
     assert_eq!(m.note(Act::SaveSetting), None);
     let noted = crate::tests::image(|b| draw(b, &bar_view(&m)));
-    let differ = (0..crate::HEIGHT).any(|y| (0..crate::WIDTH).any(|x| plain.get(x, y) != noted.get(x, y)));
+    let differ =
+        (0..crate::HEIGHT).any(|y| (0..crate::WIDTH).any(|x| plain.get(x, y) != noted.get(x, y)));
     assert!(differ, "the note is drawn");
     m.key(Key::F2, 10);
     assert_eq!(m.note(Act::SaveFile), None, "any key clears it");
@@ -659,7 +832,8 @@ fn display_menu_shows_the_turned_on_time() {
     assert_eq!(m.on_ms(), 3_600_000);
     let after = crate::tests::image(|b| draw(b, &bar_view(&m)));
     let (x0, x1) = box_cols(1);
-    let differ = (MENU_Y0 as usize..crate::HEIGHT).any(|y| (x0 as usize..=x1 as usize).any(|x| before.get(x, y) != after.get(x, y)));
+    let differ = (MENU_Y0 as usize..crate::HEIGHT)
+        .any(|y| (x0 as usize..=x1 as usize).any(|x| before.get(x, y) != after.get(x, y)));
     assert!(differ, "the F2 box shows the new time");
 }
 
@@ -671,7 +845,11 @@ fn hor_length_cycles_to_32k() {
     assert_eq!(m.key(Key::F2, 10), Event::Set(Setting::RecordLength, 1));
     assert_eq!(m.key(Key::F2, 20), Event::Set(Setting::RecordLength, 2));
     assert_eq!(choices(&m.values()).depth, fpgamap::acq::Depth::K32);
-    assert_eq!(m.key(Key::F2, 30), Event::Set(Setting::RecordLength, 0), "three presses return to 4K");
+    assert_eq!(
+        m.key(Key::F2, 30),
+        Event::Set(Setting::RecordLength, 0),
+        "three presses return to 4K"
+    );
     assert_eq!(choices(&m.values()).depth, fpgamap::acq::Depth::K4);
 }
 
@@ -705,7 +883,15 @@ fn acquisition_hires_choice_and_cycle() {
     m.key(Key::Hor, 0);
     // The 4th option ETS (hold::ACQ_ETS) follows HiRes
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| m.key(Key::F1, 10 * t)).collect();
-    assert_eq!(seen, [Event::Set(Setting::Acquisition, 1), Event::Set(Setting::Acquisition, 2), Event::Set(Setting::Acquisition, 3), Event::Set(Setting::Acquisition, 0)]);
+    assert_eq!(
+        seen,
+        [
+            Event::Set(Setting::Acquisition, 1),
+            Event::Set(Setting::Acquisition, 2),
+            Event::Set(Setting::Acquisition, 3),
+            Event::Set(Setting::Acquisition, 0)
+        ]
+    );
     // saved / recalled with the other settings: a stored HiRes loads as 2
     let mut n = Menu::new();
     let mut v = n.values();
@@ -726,7 +912,10 @@ fn acquisition_peak_choice_and_64k_cap() {
     m.set(Setting::Ch2Switch, 1); // one channel: 64K would be offered with Sample
     m.key(Key::Hor, 0);
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| m.key(Key::F2, 10 * t)).collect();
-    assert!(!seen.contains(&Event::Set(Setting::RecordLength, LENGTH_64K)), "Peak: no 64K in the cycle {seen:?}");
+    assert!(
+        !seen.contains(&Event::Set(Setting::RecordLength, LENGTH_64K)),
+        "Peak: no 64K in the cycle {seen:?}"
+    );
     let mut s = Menu::new();
     s.set(Setting::Ch2Switch, 1);
     s.set(Setting::RecordLength, LENGTH_64K);
@@ -779,7 +968,11 @@ fn armed_upgrade_press_disarms_without_confirm() {
     open_upgrade_page(&mut m, 0);
     assert_eq!(m.key(Key::F3, 100), Event::Redraw, "Idle: first press prompts");
     assert_eq!(m.key(Key::F3, 100 + CONFIRM_MIN_MS - 1), Event::Ignored, "too soon");
-    assert_eq!(m.key(Key::F3, 100 + CONFIRM_MIN_MS), Event::Do(Act::Upgrade), "confirmed >= 400 ms later");
+    assert_eq!(
+        m.key(Key::F3, 100 + CONFIRM_MIN_MS),
+        Event::Do(Act::Upgrade),
+        "confirmed >= 400 ms later"
+    );
     m.set_upgrade(UpgradeState::Armed);
     assert_eq!(m.key(Key::F3, 1_000), Event::Do(Act::UpgradeDisarm), "Armed: one press");
     assert_eq!(m.armed(), None, "no confirm prompt");
@@ -801,7 +994,14 @@ struct CountingFx {
 
 impl CountingFx {
     fn new(battery: Option<u32>) -> Self {
-        CountingFx { battery, write_error: None, flag: false, arm_calls: 0, disarm_calls: 0, about_calls: 0 }
+        CountingFx {
+            battery,
+            write_error: None,
+            flag: false,
+            arm_calls: 0,
+            disarm_calls: 0,
+            about_calls: 0,
+        }
     }
 }
 
@@ -842,14 +1042,18 @@ fn upgrade_box_follows_the_written_flag() {
         }
         bar(&r)
     };
-    let (armed, plain) = (reference(UpgradeState::Armed, None), reference(UpgradeState::Idle, None));
+    let (armed, plain) =
+        (reference(UpgradeState::Armed, None), reference(UpgradeState::Idle, None));
     assert_ne!(armed.as_bytes(), plain.as_bytes());
     // (a) two confirmed presses: Armed, the box says "Armed"
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
     let mut fx = CountingFx::new(Some(4000));
     assert_eq!(press(&mut m, &mut fx, Key::F3, 100), (Event::Redraw, ""));
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS), (Event::Do(Act::Upgrade), " ARMED"));
+    assert_eq!(
+        press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS),
+        (Event::Do(Act::Upgrade), " ARMED")
+    );
     assert!(fx.flag);
     assert_eq!(m.upgrade(), UpgradeState::Armed);
     assert_eq!(bar(&m).as_bytes(), armed.as_bytes(), "(a) box 'Armed' right after the arm press");
@@ -858,7 +1062,10 @@ fn upgrade_box_follows_the_written_flag() {
     open_upgrade_page(&mut m, 100_000);
     assert_eq!(bar(&m).as_bytes(), armed.as_bytes(), "(c) re-entered page shows 'Armed'");
     // (b) the next single press disarms: one arm write in all, the box plain
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 101_000), (Event::Do(Act::UpgradeDisarm), " DISARMED"));
+    assert_eq!(
+        press(&mut m, &mut fx, Key::F3, 101_000),
+        (Event::Do(Act::UpgradeDisarm), " DISARMED")
+    );
     assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 1, false));
     assert_eq!(m.upgrade(), UpgradeState::Idle);
     assert_eq!(bar(&m).as_bytes(), plain.as_bytes(), "(b) box plain right after the disarm press");
@@ -868,10 +1075,17 @@ fn upgrade_box_follows_the_written_flag() {
     let mut fx = CountingFx::new(Some(4000));
     fx.write_error = Some(" ERR verify");
     press(&mut m, &mut fx, Key::F3, 100);
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS), (Event::Do(Act::Upgrade), " ERR verify"));
+    assert_eq!(
+        press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS),
+        (Event::Do(Act::Upgrade), " ERR verify")
+    );
     assert_eq!((fx.arm_calls, fx.flag, m.upgrade()), (1, false, UpgradeState::Idle));
     assert_eq!(m.note(Act::Upgrade), Some("ERR"));
-    assert_eq!(bar(&m).as_bytes(), reference(UpgradeState::Idle, Some("ERR")).as_bytes(), "(d) box 'ERR'");
+    assert_eq!(
+        bar(&m).as_bytes(),
+        reference(UpgradeState::Idle, Some("ERR")).as_bytes(),
+        "(d) box 'ERR'"
+    );
     assert_ne!(bar(&m).as_bytes(), plain.as_bytes());
 }
 
@@ -933,7 +1147,11 @@ fn effects_call_counts() {
     for key in [Key::F4, Key::Return, Key::Up, Key::Ch1, Key::F1] {
         press(&mut m, &mut fx, key, 6_000);
     }
-    assert_eq!((fx.about_calls, fx.arm_calls, fx.disarm_calls), (1, 0, 0), "Ch1 F1 = a Set, not About");
+    assert_eq!(
+        (fx.about_calls, fx.arm_calls, fx.disarm_calls),
+        (1, 0, 0),
+        "Ch1 F1 = a Set, not About"
+    );
 }
 
 /// Upgrade review: the menu time also drops a pending confirm prompt.
@@ -946,7 +1164,11 @@ fn tick_clears_the_confirm_prompt() {
     assert!(m.tick(1_000 + 10_000), "default menu time 10 s");
     assert_eq!(m.armed(), None, "prompt gone with the bar");
     open_upgrade_page(&mut m, 20_000);
-    assert_eq!(m.key(Key::F3, 20_000 + 10 * CONFIRM_MIN_MS), Event::Redraw, "one press prompts again, it does not act");
+    assert_eq!(
+        m.key(Key::F3, 20_000 + 10 * CONFIRM_MIN_MS),
+        Event::Redraw,
+        "one press prompts again, it does not act"
+    );
     assert_eq!(m.armed(), Some(2));
 }
 
@@ -978,7 +1200,11 @@ fn shot_key_routes_to_the_image_save_on_every_screen() {
     m.key(Key::System, 0);
     m.set_note(Act::SaveFile, "Saved");
     assert_eq!(m.key(Key::Shot, 10), Event::Ignored);
-    assert_eq!(m.note(Act::SaveFile), None, "Menu::key(Shot) would clear the note, so the fw never calls it for Shot");
+    assert_eq!(
+        m.note(Act::SaveFile),
+        None,
+        "Menu::key(Shot) would clear the note, so the fw never calls it for Shot"
+    );
 }
 
 /// Language removed, English only: System > System page 1 starts with
@@ -988,9 +1214,16 @@ fn visible_if_language_item_is_gone() {
     let mut m = Menu::new();
     m.key(Key::System, 0);
     m.key(Key::F2, 10);
-    assert!(matches!(m.key(Key::F1, 1000), Event::Set(Setting::ShutdownTime, _)), "F1 = Shutdown, not Language");
+    assert!(
+        matches!(m.key(Key::F1, 1000), Event::Set(Setting::ShutdownTime, _)),
+        "F1 = Shutdown, not Language"
+    );
     m.set_values(&[255; SETTINGS]);
-    assert_eq!(m.get(Setting::LogInterval), 2, "the old Language slot is the log interval now (3 options, clamped)");
+    assert_eq!(
+        m.get(Setting::LogInterval),
+        2,
+        "the old Language slot is the log interval now (3 options, clamped)"
+    );
 }
 
 /// Cursor A/B/AB hidden while Type is None:
@@ -1006,7 +1239,11 @@ fn visible_if_cursor_ab_hidden_while_type_none() {
     }
     assert_eq!(m.get(Setting::CursorActive), 0);
     assert_eq!(m.key(Key::F1, 2000), Event::Set(Setting::CursorType, 1));
-    assert_eq!(m.key(Key::F3, 2001), Event::Set(Setting::CursorActive, 1), "Type CH1 V: B is back on F3");
+    assert_eq!(
+        m.key(Key::F3, 2001),
+        Event::Set(Setting::CursorActive, 1),
+        "Type CH1 V: B is back on F3"
+    );
     assert_eq!(m.key(Key::F1, 2002), Event::Set(Setting::CursorType, 2));
     assert_eq!(m.key(Key::F1, 2003), Event::Set(Setting::CursorType, 3));
     assert_eq!(m.key(Key::F1, 2004), Event::Set(Setting::CursorType, 0));
@@ -1023,7 +1260,11 @@ fn visible_if_file_source_hidden_for_image_and_page_repacks() {
     assert_eq!(m.key(Key::F3, 1000), Event::Set(Setting::FileSource, 1), "Wave: F3 = Source");
     assert_eq!(m.key(Key::F4, 1001), Event::Do(Act::SaveFile), "Wave: F4 = Save");
     assert_eq!(m.key(Key::F1, 1002), Event::Set(Setting::FileKind, 1), "Type -> Image");
-    assert_eq!(m.key(Key::F3, 2000), Event::Do(Act::SaveFile), "Image: Source hidden, F3 = Save (re-packed)");
+    assert_eq!(
+        m.key(Key::F3, 2000),
+        Event::Do(Act::SaveFile),
+        "Image: Source hidden, F3 = Save (re-packed)"
+    );
     assert_eq!(m.key(Key::F4, 2001), Event::Ignored, "Image: F4 empty");
     assert_eq!(m.key(Key::F1, 2002), Event::Set(Setting::FileKind, 2), "Type -> Log csv");
     assert_eq!(m.key(Key::F1, 2003), Event::Set(Setting::FileKind, 0), "Type -> Wave");
@@ -1053,7 +1294,9 @@ fn every_shown_item_changes_a_console_readable_setting() {
     };
     use fpgamap::decode_menu::Protocol as Pr;
     let mut states: Vec<([u8; SETTINGS], Pr)> = Vec::new();
-    for (cursor, file, trig) in [(0u8, 0u8, 0u8), (1, 0, 0), (0, 1, 0), (3, 1, 0), (0, 2, 0), (0, 0, 4), (0, 0, 6)] {
+    for (cursor, file, trig) in
+        [(0u8, 0u8, 0u8), (1, 0, 0), (0, 1, 0), (3, 1, 0), (0, 2, 0), (0, 0, 4), (0, 0, 6)]
+    {
         let mut v = Menu::new().values();
         v[Setting::CursorType as usize] = cursor;
         v[Setting::FileKind as usize] = file;
@@ -1078,7 +1321,11 @@ fn every_shown_item_changes_a_console_readable_setting() {
                 let mut path = std::vec![top];
                 path.extend((0..page).map(|_| Key::F4));
                 // The TRIG page 5 packs by the decode protocol (CAN: three nibbles), so it comes from `shown_page_for`
-                let page_items = if core::ptr::eq(def, &TRIGGER) { shown_page_for(def, page, &user_of(&values, proto).user) } else { shown_page(def, page, &values) };
+                let page_items = if core::ptr::eq(def, &TRIGGER) {
+                    shown_page_for(def, page, &user_of(&values, proto).user)
+                } else {
+                    shown_page(def, page, &values)
+                };
                 for (slot, item) in page_items.into_iter().enumerate() {
                     items.push((path.clone(), slot, item));
                     if let Item::Sub { menu, .. } = item {
@@ -1090,7 +1337,9 @@ fn every_shown_item_changes_a_console_readable_setting() {
                             }
                             let mut sub = path.clone();
                             sub.push(f[slot]);
-                            sub.extend((0..sp).filter(|p| page_reachable(menu, *p, &u)).map(|_| Key::F4));
+                            sub.extend(
+                                (0..sp).filter(|p| page_reachable(menu, *p, &u)).map(|_| Key::F4),
+                            );
                             for (s2, i2) in shown_page_for(menu, sp, &u).into_iter().enumerate() {
                                 items.push((sub.clone(), s2, i2));
                             }
@@ -1114,7 +1363,11 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     assert!(options.len() > 1, "'{title}' shows a one-option choice");
                     let Event::Set(s, v) = ev else { panic!("'{title}' press gave {ev:?}") };
                     assert_eq!(s, setting);
-                    assert_ne!(m.values()[setting as usize], before[setting as usize], "'{title}' changes nothing");
+                    assert_ne!(
+                        m.values()[setting as usize],
+                        before[setting as usize],
+                        "'{title}' changes nothing"
+                    );
                     assert_eq!(m.values()[setting as usize], v);
                     shown.push(setting);
                     checked += 1;
@@ -1134,7 +1387,11 @@ fn every_shown_item_changes_a_console_readable_setting() {
                 }
                 Item::Field { title, item: Field::Fft(item), .. } => {
                     // The FFT view, not a Setting: the press changes the item's field
-                    assert_ne!(item.option_of(&view(&m)), item.option_of(&fpgamap::fft::Fft::DEFAULT), "'{title}' changes nothing");
+                    assert_ne!(
+                        item.option_of(&view(&m)),
+                        item.option_of(&fpgamap::fft::Fft::DEFAULT),
+                        "'{title}' changes nothing"
+                    );
                     assert_eq!(ev, Event::Fft(item));
                     checked += 1;
                 }
@@ -1144,7 +1401,9 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     shown.push(Setting::MeasureOn);
                     checked += 1;
                 }
-                Item::Action { act, .. } => assert!(act_has_fw_handler(act), "{act:?} has no fw handler"),
+                Item::Action { act, .. } => {
+                    assert!(act_has_fw_handler(act), "{act:?} has no fw handler")
+                }
                 _ => {}
             }
         }
@@ -1156,7 +1415,11 @@ fn every_shown_item_changes_a_console_readable_setting() {
         assert!(!shown.contains(&s), "{s:?} is retired but shown");
     }
     // The Sub pages are walked through `shown_page_for`, so LogInterval (Type Log csv) and R/W (I2C) are reached too
-    assert_eq!(shown.len(), SETTINGS - RETIRED.len() - RECORD_ONLY.len(), "shown settings = all but the retired ones and the record values");
+    assert_eq!(
+        shown.len(),
+        SETTINGS - RETIRED.len() - RECORD_ONLY.len(),
+        "shown settings = all but the retired ones and the record values"
+    );
 }
 
 /// The decode options word in the values: the Decode items show it (`Field::Decode`), no Choice item does.
@@ -1224,12 +1487,18 @@ const PANELS: [&str; 2] = ["Default", "Self-cal"];
 
 #[test]
 fn confirm_panel_asks_once_and_the_armed_key_confirms() {
-    for (name, slot, act) in [("Default", Key::F3, Act::DefaultSetting), ("Self-cal", Key::F2, Act::SelfCal)] {
+    for (name, slot, act) in
+        [("Default", Key::F3, Act::DefaultSetting), ("Self-cal", Key::F2, Act::SelfCal)]
+    {
         let mut m = armed_by(name);
         assert!(panel_shown(&m), "{name}: the panel is up while asking");
         assert_eq!(m.key(slot, 100 + CONFIRM_MIN_MS - 1), Event::Ignored, "{name}: inside 400 ms");
         assert!(panel_shown(&m), "{name}: a press inside 400 ms keeps the panel");
-        assert_eq!(m.key(slot, 100 + CONFIRM_MIN_MS), Event::Do(act), "{name}: the armed key confirms");
+        assert_eq!(
+            m.key(slot, 100 + CONFIRM_MIN_MS),
+            Event::Do(act),
+            "{name}: the armed key confirms"
+        );
         assert!(!panel_shown(&m), "{name}: asked once, the panel is gone");
     }
 }
@@ -1243,7 +1512,11 @@ fn confirm_panel_return_cancels_only() {
         assert_eq!(m.key(Key::Return, 1_000), Event::Redraw, "{name}");
         assert!(!panel_shown(&m), "{name}: Return closes the panel");
         assert_eq!(m.armed(), None, "{name}");
-        assert_eq!(m.current().map(|(d, p)| (d.name, p)), level, "{name}: Return cancels only, the menu stays");
+        assert_eq!(
+            m.current().map(|(d, p)| (d.name, p)),
+            level,
+            "{name}: Return cancels only, the menu stays"
+        );
     }
 }
 
@@ -1254,10 +1527,17 @@ fn confirm_panel_other_key_cancels_and_acts() {
         for key in [Key::Auto, Key::RunStop, Key::Up] {
             let mut m = armed_by(name);
             assert!(panel_shown(&m), "{name}");
-            assert_eq!(m.key(key, 1_000), Event::Ignored, "{name}: {key:?} cancels and then acts as itself");
+            assert_eq!(
+                m.key(key, 1_000),
+                Event::Ignored,
+                "{name}: {key:?} cancels and then acts as itself"
+            );
             assert!(!panel_shown(&m), "{name}: {key:?} closed the panel");
             assert_eq!(m.armed(), None);
-            assert!(m.panel_cancelled(), "{name}: the fw is told to redraw (the key may change nothing visible)");
+            assert!(
+                m.panel_cancelled(),
+                "{name}: the fw is told to redraw (the key may change nothing visible)"
+            );
             assert!(!m.panel_cancelled(), "{name}: once");
         }
         // another soft key cancels and then acts as that key
@@ -1284,7 +1564,16 @@ fn confirm_panel_texts_differ_per_action() {
 /// back as Ignored); the old code swallowed them (Redraw).
 #[test]
 fn confirm_other_keys_are_handed_back_to_the_fw() {
-    for key in [Key::Auto, Key::RunStop, Key::Up, Key::Down, Key::Left, Key::Right, Key::UpDown, Key::LeftRight] {
+    for key in [
+        Key::Auto,
+        Key::RunStop,
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::UpDown,
+        Key::LeftRight,
+    ] {
         let mut m = armed_default();
         assert_eq!(m.key(key, 1_000), Event::Ignored, "{key:?} cancels, then acts as itself");
         assert_eq!(m.armed(), None, "{key:?}");
@@ -1372,15 +1661,24 @@ fn the_unsafe_drive_item_needs_the_second_press() {
     m.key(Key::System, 0);
     m.key(Key::F2, 10);
     assert_eq!(m.key(Key::F4, 20), Event::Redraw, "the first press only asks");
-    assert_eq!(m.key(Key::F4, 20 + CONFIRM_MIN_MS), Event::Do(Act::Unsafe), "the second press carries it out");
+    assert_eq!(
+        m.key(Key::F4, 20 + CONFIRM_MIN_MS),
+        Event::Do(Act::Unsafe),
+        "the second press carries it out"
+    );
     assert!(!Act::Unsafe.writes_drive());
 }
 
 /// The Trigger Auto/Normal/Single item is titled "Type".
 #[test]
 fn d2_trigger_mode_item_is_titled_type() {
-    let Item::Choice { title, setting, options } = TRIGGER.pages[0][2] else { panic!("Trigger page 1 slot 3 is not a Choice") };
-    assert_eq!((title, setting, options), ("Type", Setting::TriggerMode, &["Auto", "Normal", "Single"][..]));
+    let Item::Choice { title, setting, options } = TRIGGER.pages[0][2] else {
+        panic!("Trigger page 1 slot 3 is not a Choice")
+    };
+    assert_eq!(
+        (title, setting, options),
+        ("Type", Setting::TriggerMode, &["Auto", "Normal", "Single"][..])
+    );
 }
 
 /// The File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the
@@ -1394,7 +1692,11 @@ fn d2_file_number_item_shows_the_file_name_by_type() {
         m.set(Setting::FileNumber, number);
         m.key(Key::Save, 0);
         m.key(Key::F3, 10);
-        assert_eq!(m.key(Key::F2, 20), Event::Set(Setting::FileNumber, (number + 1) % 8), "F2 cycles File no.");
+        assert_eq!(
+            m.key(Key::F2, 20),
+            Event::Set(Setting::FileNumber, (number + 1) % 8),
+            "F2 cycles File no."
+        );
         let img = bar(&m);
         let mut px = std::vec::Vec::new();
         for y in MENU_Y0 as usize..crate::HEIGHT {
@@ -1426,7 +1728,17 @@ fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
     m.key(Key::Trigger, 40);
     assert!(m.tick(40 + 60_000), "menu time closes it");
     assert_eq!(m.focus(), Focus::Trigger, "menu time: unchanged");
-    for k in [Key::Mode, Key::Auto, Key::RunStop, Key::Up, Key::Down, Key::Left, Key::Right, Key::Shot, Key::UpDown] {
+    for k in [
+        Key::Mode,
+        Key::Auto,
+        Key::RunStop,
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Shot,
+        Key::UpDown,
+    ] {
         m.key(k, 100_000);
         assert_eq!(m.focus(), Focus::Trigger, "{k:?}: unchanged");
     }
@@ -1520,8 +1832,16 @@ fn type_list_popup_draws_checks() {
     let at = |x: i32, y: i32| f.get(x as usize, y as usize);
     // entry k spans rows row0 + 12k ..= row0 + 12k + 11; the square sits at cols 165..171, rows +2..+8
     assert_eq!(at(168, row0 + 2 + 3), ink, "Freq checked: filled square in the entry ink");
-    assert_eq!(at(168, row0 + 12 + 2 + 3), crate::look::SELECT_FILL, "Period (highlighted): hollow square, select fill");
-    assert_eq!(at(165, row0 + 12 + 2 + 3), crate::look::SELECT_INK, "Period: square frame in the highlighted ink");
+    assert_eq!(
+        at(168, row0 + 12 + 2 + 3),
+        crate::look::SELECT_FILL,
+        "Period (highlighted): hollow square, select fill"
+    );
+    assert_eq!(
+        at(165, row0 + 12 + 2 + 3),
+        crate::look::SELECT_INK,
+        "Period: square frame in the highlighted ink"
+    );
     assert_eq!(at(168, row0 + 24 + 2 + 3), fill, "Amp unchecked: hollow, the column fill inside");
     assert_eq!(at(165, row0 + 24 + 2 + 3), ink, "Amp: square frame in the entry ink");
 }
@@ -1595,15 +1915,27 @@ fn hold_refused_while_the_fft_shows_both_channels() {
     let mut m = Menu::new();
     m.key(Key::Hor, 0);
     m.key(Key::F4, 0);
-    m.store_view(&fpgamap::fft::Fft { on: true, source: fpgamap::fft::Source::Both { next_ch2: false }, ..fpgamap::fft::Fft::DEFAULT });
+    m.store_view(&fpgamap::fft::Fft {
+        on: true,
+        source: fpgamap::fft::Source::Both { next_ch2: false },
+        ..fpgamap::fft::Fft::DEFAULT
+    });
     assert_eq!(m.key(Key::F3, 0), Event::Redraw);
     assert_eq!(m.user.hold(), 0, "refused");
     assert_eq!(m.note(Act::Hold), Some("FFT CH1+2"));
-    m.store_view(&fpgamap::fft::Fft { on: true, source: fpgamap::fft::Source::Ch2, ..fpgamap::fft::Fft::DEFAULT });
+    m.store_view(&fpgamap::fft::Fft {
+        on: true,
+        source: fpgamap::fft::Source::Ch2,
+        ..fpgamap::fft::Fft::DEFAULT
+    });
     assert_eq!(m.key(Key::F3, 0), Event::Redraw);
     assert_eq!(m.user.hold(), 1, "FFT CH2 only: Hold steps");
     // FFT On with Source CH1+CH2 ends the Hold mode
-    m.store_view(&fpgamap::fft::Fft { on: false, source: fpgamap::fft::Source::Both { next_ch2: false }, ..fpgamap::fft::Fft::DEFAULT });
+    m.store_view(&fpgamap::fft::Fft {
+        on: false,
+        source: fpgamap::fft::Source::Both { next_ch2: false },
+        ..fpgamap::fft::Fft::DEFAULT
+    });
     m.key(Key::Measure, 0);
     m.key(Key::F3, 0);
     assert_eq!(m.key(Key::F1, 0), Event::Fft(MenuItem::OnOff));
@@ -1625,7 +1957,11 @@ fn fft_source_leaving_math_switches_math_off() {
         m.key(Key::F3, 0);
         assert_eq!(m.key(Key::F2, 0), Event::Fft(MenuItem::Source));
         assert_eq!(MenuItem::Source.get(m.options()), 3);
-        assert_eq!((m.user.math(), m.user.hold()), if on { (0, 0) } else { (1, 1) }, "view on: {on}");
+        assert_eq!(
+            (m.user.math(), m.user.hold()),
+            if on { (0, 0) } else { (1, 1) },
+            "view on: {on}"
+        );
         assert_eq!(m.note(Act::Lane1), None, "the Hold note is the last");
     }
 }
@@ -1669,7 +2005,11 @@ fn measure_auto_f4_trend_toggles_and_takes_lane1() {
 /// is the Math owner's view, so it counts with Math).
 fn lane1_owners(m: &Menu) -> (bool, bool, bool) {
     let fft_on = fpgamap::fft::MenuItem::OnOff.get(m.options()) == 1;
-    (m.user.trend(), fft_on, m.user.math() != 0 && !(fft_on && fpgamap::fft::MenuItem::Source.get(m.options()) == 2))
+    (
+        m.user.trend(),
+        fft_on,
+        m.user.math() != 0 && !(fft_on && fpgamap::fft::MenuItem::Source.get(m.options()) == 2),
+    )
 }
 
 /// From the legal state FFT view of the Math stream (FFT on, Source Math, Math on), Trend On takes lane 1 from
@@ -1768,7 +2108,9 @@ fn hor_page2_on_fail_shows_only_while_hold_is_mask() {
     let titles = |m: &Menu| {
         let (def, page) = m.current().unwrap();
         shown_page_for(def, page, &m.user).map(|i| match i {
-            Item::Field { title, .. } | Item::Action { title, .. } | Item::Choice { title, .. } => title,
+            Item::Field { title, .. } | Item::Action { title, .. } | Item::Choice { title, .. } => {
+                title
+            }
             _ => "-",
         })
     };
@@ -1813,7 +2155,10 @@ fn save_file_log_csv_page_has_interval_and_start_stop() {
     assert!(matches!(page[2], Item::Choice { title: "Interval", .. }));
     assert!(matches!(page[3], Item::Action { title: "Stop", .. }));
     m.set(Setting::FileKind, 0);
-    assert!(matches!(shown_page_for(&SAVE_FILE, 0, &m.user)[3], Item::Action { title: "Save", .. }), "Wave: Save again");
+    assert!(
+        matches!(shown_page_for(&SAVE_FILE, 0, &m.user)[3], Item::Action { title: "Save", .. }),
+        "Wave: Save again"
+    );
 }
 
 /// The titles of the five trigger items shown on TRIG pages 3 and 4 ("-" = no item), per type; reached by the
@@ -1876,10 +2221,16 @@ fn trigger_page_label_counts_reachable_pages() {
         seen
     };
     let mut m = Menu::new();
-    assert_eq!(cycle(&mut m), [(0, "1/4"), (1, "2/4"), (2, "3/4"), (3, "4/4"), (0, "1/4"), (1, "2/4")]);
+    assert_eq!(
+        cycle(&mut m),
+        [(0, "1/4"), (1, "2/4"), (2, "3/4"), (3, "4/4"), (0, "1/4"), (1, "2/4")]
+    );
     let mut m = Menu::new();
     m.set(Setting::TriggerType, 6);
-    assert_eq!(cycle(&mut m), [(0, "1/5"), (1, "2/5"), (2, "3/5"), (3, "4/5"), (4, "5/5"), (0, "1/5")]);
+    assert_eq!(
+        cycle(&mut m),
+        [(0, "1/5"), (1, "2/5"), (2, "3/5"), (3, "4/5"), (4, "5/5"), (0, "1/5")]
+    );
     // the other menus keep their static page counts
     let mut m = Menu::new();
     m.key(Key::Hor, 0);
@@ -1890,7 +2241,7 @@ fn trigger_page_label_counts_reachable_pages() {
 
 #[test]
 fn trigger_option_lists_follow_the_tables() {
-    use fpgamap::acq::{trig_time_ns, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES};
+    use fpgamap::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, trig_time_ns};
     let opts = |s: Setting| {
         let mut found = None;
         for item in TRIGGER.pages.iter().flatten() {
@@ -1920,9 +2271,22 @@ fn trigger_option_lists_follow_the_tables() {
     assert_eq!(opts(Setting::TriggerHoldoff)[t500us + 1], "500μs");
     for i in 0..TRIG_TIMES {
         let ns = trig_time_ns(i);
-        let (v, unit) = if ns < 1_000 { (ns, "ns") } else if ns < 1_000_000 { (ns / 1_000, micro_s) } else if ns < 1_000_000_000 { (ns / 1_000_000, "ms") } else { (ns / 1_000_000_000, "s") };
+        let (v, unit) = if ns < 1_000 {
+            (ns, "ns")
+        } else if ns < 1_000_000 {
+            (ns / 1_000, micro_s)
+        } else if ns < 1_000_000_000 {
+            (ns / 1_000_000, "ms")
+        } else {
+            (ns / 1_000_000_000, "s")
+        };
         assert_eq!(opts(Setting::TriggerTime)[i], std::format!("{v}{gap}{unit}"), "time {i}");
-        assert_eq!(opts(Setting::TriggerHoldoff)[i + 1], opts(Setting::TriggerTime)[i], "holdoff {}", i + 1);
+        assert_eq!(
+            opts(Setting::TriggerHoldoff)[i + 1],
+            opts(Setting::TriggerTime)[i],
+            "holdoff {}",
+            i + 1
+        );
     }
     // each item steps through all its options and wraps (a Choice press)
     let mut m = Menu::new();
@@ -1946,7 +2310,7 @@ fn trigger_option_lists_follow_the_tables() {
 /// in every other mode; the mode is refused (stored Edge) for I2C / SPI unless both channels are on.
 #[test]
 fn trigger_serial_page_value_and_refusals() {
-    use fpgamap::decode_menu::{with_protocol, Protocol};
+    use fpgamap::decode_menu::{Protocol, with_protocol};
     use fpgamap::serial_rows::SerialValue;
     let label = |m: &Menu| page_label(&TRIG_SERIAL, 0, &m.user);
     let proto = |m: &mut Menu, p: Protocol| m.user.set_decode(with_protocol(m.user.decode(), p));
@@ -1955,24 +2319,47 @@ fn trigger_serial_page_value_and_refusals() {
     assert_eq!(m.values()[Setting::TriggerType as usize], 6, "UART: no second channel");
     proto(&mut m, Protocol::Can);
     assert_eq!(label(&m), "1/2", "CAN Std Data Off");
-    for (s, v) in [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 0), (Setting::TriggerDataLo, 0xA)] {
+    for (s, v) in
+        [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 0), (Setting::TriggerDataLo, 0xA)]
+    {
         m.set(s, v);
     }
     let c = m.user.choices();
-    assert_eq!((c.trig_qual.kind, c.trig_qual.serial(), c.trig_qual.serial_opts()), (fpgamap::acq::TrigKind::Serial, 0x10A, m.user.decode()));
-    for (s, v) in [(Setting::TriggerIdExt, 1), (Setting::TriggerDataOn, 1), (Setting::TriggerDigit7, 1), (Setting::TriggerDigit6, 2)] {
+    assert_eq!(
+        (c.trig_qual.kind, c.trig_qual.serial(), c.trig_qual.serial_opts()),
+        (fpgamap::acq::TrigKind::Serial, 0x10A, m.user.decode())
+    );
+    for (s, v) in [
+        (Setting::TriggerIdExt, 1),
+        (Setting::TriggerDataOn, 1),
+        (Setting::TriggerDigit7, 1),
+        (Setting::TriggerDigit6, 2),
+    ] {
         m.set(s, v);
     }
-    for (s, v) in [(Setting::TriggerDigit5, 3), (Setting::TriggerDigit4, 4), (Setting::TriggerDigit3, 5), (Setting::TriggerByteHi, 5), (Setting::TriggerByteLo, 0xA)] {
+    for (s, v) in [
+        (Setting::TriggerDigit5, 3),
+        (Setting::TriggerDigit4, 4),
+        (Setting::TriggerDigit3, 5),
+        (Setting::TriggerByteHi, 5),
+        (Setting::TriggerByteLo, 0xA),
+    ] {
         m.set(s, v);
     }
     assert_eq!(label(&m), "1/5", "CAN Ext Data On");
-    assert_eq!(m.user.choices().trig_qual.serial_value(), SerialValue { id: 0x1234_510A, ext: true, data: Some(0x5A), rw: None });
+    assert_eq!(
+        m.user.choices().trig_qual.serial_value(),
+        SerialValue { id: 0x1234_510A, ext: true, data: Some(0x5A), rw: None }
+    );
     proto(&mut m, Protocol::I2c);
     m.set(Setting::TriggerRw, 2);
     assert_eq!(label(&m), "1/3", "I2C Data On: Protocol R/W Data; Digit 1 / 0; Data hi / lo");
     assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[1], TRIG_RW);
-    assert_eq!(m.user.choices().trig_qual.serial_value(), SerialValue { id: 0x0A, ext: false, data: Some(0x5A), rw: Some(true) }, "7-bit address");
+    assert_eq!(
+        m.user.choices().trig_qual.serial_value(),
+        SerialValue { id: 0x0A, ext: false, data: Some(0x5A), rw: Some(true) },
+        "7-bit address"
+    );
     proto(&mut m, Protocol::Can);
     assert_eq!(m.values()[Setting::TriggerType as usize], 6, "CAN");
     // Next reaches page 5 in Mode Serial, skips it otherwise
@@ -2014,7 +2401,11 @@ fn protocol_press_applies_a_serial_trigger() {
     let mut m = on_protocol_item();
     let before = m.user.choices().trig_qual.serial_opts();
     assert_eq!(m.key(Key::F1, 20), Event::Reapply);
-    assert_ne!(m.user.choices().trig_qual.serial_opts(), before, "the Setup holds the new protocol");
+    assert_ne!(
+        m.user.choices().trig_qual.serial_opts(),
+        before,
+        "the Setup holds the new protocol"
+    );
     let mut m = on_protocol_item();
     m.set(Setting::Ch2Switch, 1);
     assert_eq!(m.key(Key::F1, 20), Event::Reapply, "UART -> I2C with one channel");
@@ -2027,7 +2418,9 @@ fn protocol_press_applies_a_serial_trigger() {
 fn every_save_and_export_act_writes_the_drive() {
     for &a in Act::ALL {
         let n = a.name();
-        let saves = n.starts_with("Save") || n.ends_with("Export") || matches!(a, Act::LogStart | Act::FactorySetting | Act::Restore);
+        let saves = n.starts_with("Save")
+            || n.ends_with("Export")
+            || matches!(a, Act::LogStart | Act::FactorySetting | Act::Restore);
         assert_eq!(a.writes_drive(), saves, "{n}");
     }
 }
@@ -2036,7 +2429,7 @@ fn every_save_and_export_act_writes_the_drive() {
 /// refuse, and never stays on the entry it left.
 #[test]
 fn step_event_carries_the_stored_value() {
-    use fpgamap::decode_menu::{with_protocol, Protocol};
+    use fpgamap::decode_menu::{Protocol, with_protocol};
     let steps: [(Setting, &[Key]); 5] = [
         (Setting::Ch1Switch, &[Key::Ch1, Key::F1]),
         (Setting::Ch2Switch, &[Key::Ch2, Key::F1]),
@@ -2048,7 +2441,10 @@ fn step_event_carries_the_stored_value() {
         let bit = |n: u8| case >> n & 1;
         for (setting, keys) in steps {
             let mut m = Menu::new();
-            m.user.set_decode(with_protocol(m.user.decode(), if bit(0) == 1 { Protocol::I2c } else { Protocol::Uart }));
+            m.user.set_decode(with_protocol(
+                m.user.decode(),
+                if bit(0) == 1 { Protocol::I2c } else { Protocol::Uart },
+            ));
             m.set(Setting::Ch1Switch, bit(1));
             m.set(Setting::Ch2Switch, bit(2));
             m.set(Setting::Acquisition, bit(3));
@@ -2073,7 +2469,7 @@ fn step_event_carries_the_stored_value() {
 /// Mode Serial that cannot run (I2C with one channel) is skipped by both step directions; the event names the stored value.
 #[test]
 fn mode_step_skips_a_refused_serial() {
-    use fpgamap::decode_menu::{with_protocol, Protocol};
+    use fpgamap::decode_menu::{Protocol, with_protocol};
     let mut m = Menu::new();
     m.user.set_decode(with_protocol(m.user.decode(), Protocol::I2c));
     m.set(Setting::Ch2Switch, 1);
@@ -2097,7 +2493,7 @@ fn mode_step_skips_a_refused_serial() {
 /// Decode menu is the new protocol's.
 #[test]
 fn trigger_protocol_item_sets_the_decode_protocol_bits() {
-    use fpgamap::decode_menu::{is_on, protocol, DecodeItem, Protocol};
+    use fpgamap::decode_menu::{DecodeItem, Protocol, is_on, protocol};
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     let shown = |m: &Menu| shown_page_for(&TRIGGER, TRIG_SERIAL_PAGE, &m.user);
@@ -2107,9 +2503,15 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         m.key(Key::F4, 10);
     }
     assert_eq!(m.current().unwrap().1, TRIG_SERIAL_PAGE);
-    assert!(matches!(shown(&m), [Item::Sub { title: "Serial", .. }, Item::Empty, Item::Empty, Item::Next]));
+    assert!(matches!(
+        shown(&m),
+        [Item::Sub { title: "Serial", .. }, Item::Empty, Item::Empty, Item::Next]
+    ));
     let p4 = shown_page_for(&TRIGGER, TRIG_SERIAL_PAGE - 1, &m.user);
-    assert!(matches!(p4, [Item::Choice { title: "Holdoff", .. }, Item::Empty, Item::Empty, Item::Next]), "{p4:?}");
+    assert!(
+        matches!(p4, [Item::Choice { title: "Holdoff", .. }, Item::Empty, Item::Empty, Item::Next]),
+        "{p4:?}"
+    );
     for pr in Protocol::ALL {
         m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), pr));
         assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[0], TRIG_PROTOCOL, "{pr:?}");
@@ -2131,19 +2533,28 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         };
         assert_eq!([name(p1[1]), name(p1[2])], want, "{pr:?}: Serial page 1");
         let p4 = shown_page_for(&TRIG_SERIAL, 3, &m.user);
-        assert_eq!(matches!(p4[0], Item::Choice { title: "Digit 2", .. }), pr == Protocol::Can, "{pr:?}");
+        assert_eq!(
+            matches!(p4[0], Item::Choice { title: "Digit 2", .. }),
+            pr == Protocol::Can,
+            "{pr:?}"
+        );
     }
     m.key(Key::F1, 15);
     assert!(core::ptr::eq(m.current().unwrap().0, &TRIG_SERIAL), "F1 opens Serial");
     m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), Protocol::Uart));
     // decode Off: the protocol changes, the on bit stays clear, the Decode menu is the Off one
     assert!(!is_on(m.user.decode()));
-    for want in [Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Dmx, Protocol::Uart] {
+    for want in
+        [Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Dmx, Protocol::Uart]
+    {
         m.key(Key::F1, 20);
         assert_eq!(protocol(m.user.decode()), want);
         assert!(!is_on(m.user.decode()), "Decode still Off");
         assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0);
-        assert!(core::ptr::eq(decode_def(m.user.decode()), decode_def(fpgamap::decode_menu::DEFAULT)), "Off menu");
+        assert!(
+            core::ptr::eq(decode_def(m.user.decode()), decode_def(fpgamap::decode_menu::DEFAULT)),
+            "Off menu"
+        );
     }
     // the option names are the protocols' own
     let Item::Field { options, .. } = TRIG_PROTOCOL else { panic!("Protocol is a field") };
@@ -2167,13 +2578,23 @@ fn overlay_is(m: &Menu, def: &'static MenuDef) -> bool {
 fn system_overlay_opens_acts_and_closes() {
     for gen_screen in [false, true] {
         let mut m = Menu::new();
-        assert_eq!(m.overlay_key(Key::F1, 0, gen_screen), Event::Ignored, "no overlay: F1 is the mode screen's");
+        assert_eq!(
+            m.overlay_key(Key::F1, 0, gen_screen),
+            Event::Ignored,
+            "no overlay: F1 is the mode screen's"
+        );
         assert_eq!(m.overlay_key(Key::System, 10, gen_screen), Event::Redraw);
         assert!(overlay_is(&m, &SYSTEM));
         assert_eq!(m.overlay_key(Key::F1, 20, gen_screen), Event::Redraw, "F1 = Display submenu");
-        assert!(overlay_is(&m, &SYSTEM_DISPLAY) || matches!(m.current(), Some((d, _)) if core::ptr::eq(d, &SYSTEM_DISPLAY)));
+        assert!(
+            overlay_is(&m, &SYSTEM_DISPLAY)
+                || matches!(m.current(), Some((d, _)) if core::ptr::eq(d, &SYSTEM_DISPLAY))
+        );
         let before = m.user.get(Setting::Brightness);
-        assert!(matches!(m.overlay_key(Key::F1, 30, gen_screen), Event::Set(Setting::Brightness, _)), "F1 = Brightness item");
+        assert!(
+            matches!(m.overlay_key(Key::F1, 30, gen_screen), Event::Set(Setting::Brightness, _)),
+            "F1 = Brightness item"
+        );
         assert_ne!(m.user.get(Setting::Brightness), before);
         assert_eq!(m.overlay_key(Key::Return, 40, gen_screen), Event::Redraw);
         assert!(overlay_is(&m, &SYSTEM), "Return goes up one level");
@@ -2193,9 +2614,24 @@ fn system_overlay_opens_acts_and_closes() {
 fn overlay_swallows_other_keys() {
     let mut m = Menu::new();
     m.overlay_key(Key::System, 0, false);
-    for key in [Key::Ch1, Key::Hor, Key::Measure, Key::Trigger, Key::Up, Key::Down, Key::Left, Key::Right, Key::Save, Key::Auto, Key::RunStop] {
+    for key in [
+        Key::Ch1,
+        Key::Hor,
+        Key::Measure,
+        Key::Trigger,
+        Key::Up,
+        Key::Down,
+        Key::Left,
+        Key::Right,
+        Key::Save,
+        Key::Auto,
+        Key::RunStop,
+    ] {
         assert_eq!(m.overlay_key(key, 10, false), Event::Ignored, "{key:?}");
-        assert!(overlay_is(&m, &SYSTEM), "{key:?} keeps the System overlay (DMM Save is the data log, not a menu)");
+        assert!(
+            overlay_is(&m, &SYSTEM),
+            "{key:?} keeps the System overlay (DMM Save is the data log, not a menu)"
+        );
     }
 }
 
@@ -2207,7 +2643,10 @@ fn gen_save_overlay_shows_file_number_and_screenshot_only() {
     assert_eq!(m.overlay_key(Key::Save, 0, true), Event::Redraw);
     assert!(overlay_is(&m, &SAVE_GEN));
     let page = shown_page_for(&SAVE_GEN, 0, &m.user);
-    assert!(matches!(page[0], Item::Empty) && matches!(page[1], Item::Empty), "Setting / Reference hidden");
+    assert!(
+        matches!(page[0], Item::Empty) && matches!(page[1], Item::Empty),
+        "Setting / Reference hidden"
+    );
     assert!(matches!(page[2], Item::Choice { setting: Setting::FileNumber, .. }));
     assert!(matches!(page[3], Item::Action { act: Act::SaveImage, confirm: false, .. }));
     // the file number shows IMAGE<n> whatever the File Type is set to
@@ -2272,8 +2711,14 @@ fn path_code_round_trips_every_menu_path() {
     }
     assert!(seen.len() > 20, "{}", seen.len());
     assert!(seen.iter().any(|c| c[4] != PATH_END), "a third level is reached");
-    assert!(M::from_path_code([9, 0, PATH_END, 0, PATH_END, 0], &u, 0, false).is_none(), "no top menu 9");
-    assert!(M::from_path_code([1, 99, PATH_END, 0, PATH_END, 0], &u, 0, false).is_none(), "no page 99");
+    assert!(
+        M::from_path_code([9, 0, PATH_END, 0, PATH_END, 0], &u, 0, false).is_none(),
+        "no top menu 9"
+    );
+    assert!(
+        M::from_path_code([1, 99, PATH_END, 0, PATH_END, 0], &u, 0, false).is_none(),
+        "no page 99"
+    );
 }
 
 /// The bar a menu draws, as pixels (menu::draw into a whole screen: the softkey bar sits in the last bands, a single `Frame` is band 0 only).
@@ -2325,7 +2770,7 @@ fn open_titles(m: &Menu) -> std::vec::Vec<&'static str> {
 /// in the options; the on menus show Input / Setup / Format.
 #[test]
 fn decode_off_menu_shows_the_decode_and_format_items_only() {
-    use fpgamap::decode_menu::{with_protocol, DecodeItem, Protocol};
+    use fpgamap::decode_menu::{DecodeItem, Protocol, with_protocol};
     let mut m = Menu::new();
     assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0, "default: Off");
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
@@ -2333,7 +2778,11 @@ fn decode_off_menu_shows_the_decode_and_format_items_only() {
     // an old value: off + LIN (the protocol bits kept by Off) loads and shows the same Off menu
     m.user.set_decode(with_protocol(m.user.decode(), Protocol::Lin));
     assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0);
-    assert_eq!(protocol_of(&m), Protocol::Lin, "the protocol bits stay for the trigger's serial page");
+    assert_eq!(
+        protocol_of(&m),
+        Protocol::Lin,
+        "the protocol bits stay for the trigger's serial page"
+    );
     let mut m2 = Menu::new();
     m2.user.set_decode(m.user.decode());
     let mut m = m2;
@@ -2349,19 +2798,27 @@ fn decode_off_menu_shows_the_decode_and_format_items_only() {
 /// Decode and the protocol bits are untouched, and the format is still set after the decode goes On.
 #[test]
 fn decode_off_format_change_is_kept_after_on() {
-    use fpgamap::decode_menu::{format, DecodeItem, Format, Protocol};
+    use fpgamap::decode_menu::{DecodeItem, Format, Protocol, format};
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!((DecodeItem::OnOff.get(m.user.decode()), format(m.user.decode())), (0, Format::Hex));
     let proto = protocol_of(&m);
     press(&mut m, &[Key::F2]);
-    assert_eq!((DecodeItem::OnOff.get(m.user.decode()), format(m.user.decode())), (0, Format::Ascii), "Off, ASCII");
+    assert_eq!(
+        (DecodeItem::OnOff.get(m.user.decode()), format(m.user.decode())),
+        (0, Format::Ascii),
+        "Off, ASCII"
+    );
     assert_eq!(open_titles(&m), ["Decode", "Format"], "still the Off menu");
     assert_eq!(protocol_of(&m), proto, "protocol bits untouched");
     press(&mut m, &[Key::F2]);
     assert_eq!(format(m.user.decode()), Format::Dec);
     press(&mut m, &[Key::F1]);
-    assert_eq!((DecodeItem::OnOff.get(m.user.decode()), protocol_of(&m), format(m.user.decode())), (1, Protocol::Uart, Format::Dec), "On keeps Dec");
+    assert_eq!(
+        (DecodeItem::OnOff.get(m.user.decode()), protocol_of(&m), format(m.user.decode())),
+        (1, Protocol::Uart, Format::Dec),
+        "On keeps Dec"
+    );
     assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
     // and back Off: the format stays
     for _ in 0..Protocol::DECODE.len() {
@@ -2375,7 +2832,7 @@ fn decode_off_format_change_is_kept_after_on() {
 /// Setup stays at 8 (115200, then 1200).
 #[test]
 fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
-    use fpgamap::decode_menu::{baud, with_protocol, DecodeItem, Protocol};
+    use fpgamap::decode_menu::{DecodeItem, Protocol, baud, with_protocol};
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F3]);
     assert_eq!((protocol_of(&m), baud(m.user.decode())), (Protocol::Uart, 9600));
@@ -2386,7 +2843,10 @@ fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
     }
     assert_eq!(
         seen,
-        [19200, 38400, 57600, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 1500000, 2000000, 1200, 2400, 4800, 9600]
+        [
+            19200, 38400, 57600, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 1500000,
+            2000000, 1200, 2400, 4800, 9600
+        ]
     );
     assert_eq!(protocol_of(&m), Protocol::Uart, "the baud steps never change the protocol");
     // Modbus (the UART field plus the view bit) has the same list
@@ -2436,7 +2896,11 @@ fn decode_off_uart_off_round_trip_by_keys() {
     assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0, "Off again");
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
     press(&mut m, &[Key::F1]);
-    assert_eq!((DecodeItem::OnOff.get(m.user.decode()), protocol_of(&m)), (1, Protocol::Uart), "Off -> UART");
+    assert_eq!(
+        (DecodeItem::OnOff.get(m.user.decode()), protocol_of(&m)),
+        (1, Protocol::Uart),
+        "Off -> UART"
+    );
 }
 
 // -- (fresh look): F1..F4 focus with no menu, the peek list ---------------------------------------------------
@@ -2481,7 +2945,12 @@ fn f_keys_focus_the_status_cells_with_no_menu() {
     assert_eq!(m.key(Key::F1, 0), Event::Redraw, "power-up focus CH1: F1 = the Ch1 key");
     assert!(core::ptr::eq(m.current().unwrap().0, &CH1));
     m.key(Key::Return, 10);
-    for (f, top, want, ch) in [(Key::F4, &TRIGGER, Focus::Trigger, 0), (Key::F2, &CH2, Focus::Channel(1), 1), (Key::F3, &HOR, Focus::Horizontal, 1), (Key::F1, &CH1, Focus::Channel(0), 0)] {
+    for (f, top, want, ch) in [
+        (Key::F4, &TRIGGER, Focus::Trigger, 0),
+        (Key::F2, &CH2, Focus::Channel(1), 1),
+        (Key::F3, &HOR, Focus::Horizontal, 1),
+        (Key::F1, &CH1, Focus::Channel(0), 0),
+    ] {
         assert_eq!(m.key(f, 20), Event::Redraw, "{f:?}: focus only");
         assert!(!m.is_open(), "{f:?}: no menu");
         assert_eq!(m.focus(), want, "{f:?}");
@@ -2524,7 +2993,9 @@ fn peek_opens_steps_and_expires() {
     let mut m = Menu::new();
     m.key(Key::Save, 0);
     let page = shown_page_for(m.current().unwrap().0, 0, &m.user);
-    if let Some(slot) = page.iter().position(|i| matches!(i, Item::Choice { setting: Setting::FileNumber, .. })) {
+    if let Some(slot) =
+        page.iter().position(|i| matches!(i, Item::Choice { setting: Setting::FileNumber, .. }))
+    {
         m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot], 10);
         assert_eq!(m.peek_slot(), Some(slot as u8));
     }
@@ -2585,7 +3056,11 @@ fn peek_on_overlays() {
     assert_ne!(v, before);
     for key in [Key::Up, Key::Down, Key::Left, Key::Auto, Key::Ch1] {
         assert_eq!(m.overlay_key(key, 20, true), Event::Ignored, "{key:?} swallowed");
-        assert_eq!((m.peek_slot(), m.user.get(Setting::FileNumber)), (Some(2), v), "{key:?}: no step, no close");
+        assert_eq!(
+            (m.peek_slot(), m.user.get(Setting::FileNumber)),
+            (Some(2), v),
+            "{key:?}: no step, no close"
+        );
     }
     assert_eq!(m.overlay_key(Key::F1, 30, true), Event::Ignored, "hidden slot: Ignored as before");
     assert_eq!(m.peek_slot(), None, "an F key closes it");
@@ -2608,10 +3083,22 @@ fn cursor_type_f1_then_up_within_1500_ms_steps_the_type_after_1500_ms_moves_the_
     m.key(Key::F2, 10);
     assert!(core::ptr::eq(m.current().unwrap().0, &CURSOR));
     assert_eq!(m.key(Key::F1, 20), Event::Set(Setting::CursorType, 1));
-    assert_eq!(m.key(Key::Down, 100), Event::Set(Setting::CursorType, 2), "within 1500 ms: Down steps the Type");
-    assert_eq!(m.key(Key::Up, 200), Event::Set(Setting::CursorType, 1), "within 1500 ms: Up steps the Type");
+    assert_eq!(
+        m.key(Key::Down, 100),
+        Event::Set(Setting::CursorType, 2),
+        "within 1500 ms: Down steps the Type"
+    );
+    assert_eq!(
+        m.key(Key::Up, 200),
+        Event::Set(Setting::CursorType, 1),
+        "within 1500 ms: Up steps the Type"
+    );
     assert_eq!(m.focus(), fpgamap::focus::Focus::Cursor, "CursorTypeSet kept");
-    assert_eq!(m.key(Key::Up, 200 + PEEK_MS), Event::Ignored, "after 1500 ms: Up is the caller's (moves the line)");
+    assert_eq!(
+        m.key(Key::Up, 200 + PEEK_MS),
+        Event::Ignored,
+        "after 1500 ms: Up is the caller's (moves the line)"
+    );
     assert_eq!(m.get(Setting::CursorType), 1);
 }
 
@@ -2627,8 +3114,25 @@ fn field_menu(path: &[Key]) -> Menu {
 /// What a Field step leaves (the step's event, the user model, the FFT options, the note, the open menu and
 /// page, the peek shown): two menus that compare equal here draw and apply the same.
 #[allow(clippy::type_complexity)]
-fn field_after(m: &Menu, e: Event) -> (Event, UserSettings, fpgamap::fft::MenuOptions, Option<(Act, &'static str)>, Option<(&'static str, u8)>, Option<(u8, u8, &'static [&'static str])>) {
-    (e, m.user, m.options(), m.note_shown(), m.current().map(|(d, p)| (d.name, p)), bar_view(m).peek_shown())
+fn field_after(
+    m: &Menu,
+    e: Event,
+) -> (
+    Event,
+    UserSettings,
+    fpgamap::fft::MenuOptions,
+    Option<(Act, &'static str)>,
+    Option<(&'static str, u8)>,
+    Option<(u8, u8, &'static [&'static str])>,
+) {
+    (
+        e,
+        m.user,
+        m.options(),
+        m.note_shown(),
+        m.current().map(|(d, p)| (d.name, p)),
+        bar_view(m).peek_shown(),
+    )
 }
 
 /// Task 1: a press on a Field slot with a list acts as before (same Event) and opens the peek list over the
@@ -2643,9 +3147,30 @@ fn field_press_opens_the_peek_with_its_options() {
         (&[Ch1, F4], F3, Event::Reapply, 2, 1, &["Off", "On"]),
         (&[Hor, F4], F3, Event::Redraw, 2, 1, &fpgamap::hold::HOLD_OPTIONS),
         (&[Hor, F4, F4], F1, Event::Do(Act::Segments), 0, 1, &SEGMENTS_OPTIONS),
-        (&[Measure, F3], F2, Event::Fft(MenuItem::Source), 1, 1, &["CH1", "CH2", "Math", "CH1+CH2"]),
-        (&[Measure, F4, F1], F1, Event::Redraw, 0, 1, &["Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"]),
-        (&[Measure, F1], F1, Event::Set(Setting::MeasureOn, 1), 0, 1, &["Off", "On", "Stats", "All"]),
+        (
+            &[Measure, F3],
+            F2,
+            Event::Fft(MenuItem::Source),
+            1,
+            1,
+            &["CH1", "CH2", "Math", "CH1+CH2"],
+        ),
+        (
+            &[Measure, F4, F1],
+            F1,
+            Event::Redraw,
+            0,
+            1,
+            &["Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"],
+        ),
+        (
+            &[Measure, F1],
+            F1,
+            Event::Set(Setting::MeasureOn, 1),
+            0,
+            1,
+            &["Off", "On", "Stats", "All"],
+        ),
     ];
     for (path, f, event, slot, current, entries) in cases {
         let mut m = field_menu(path);
@@ -2656,7 +3181,10 @@ fn field_press_opens_the_peek_with_its_options() {
         assert_eq!(m.armed(), None, "a peek is not a confirm prompt");
         assert_eq!(bar_view(&m).peek_shown(), Some((slot, current, entries)), "{path:?} {f:?}");
     }
-    assert!(core::ptr::eq(field_menu(&[Measure, F4, F1, F1]).current().unwrap().0, &MEASURE_DECODE), "Decode: the UART menu");
+    assert!(
+        core::ptr::eq(field_menu(&[Measure, F4, F1, F1]).current().unwrap().0, &MEASURE_DECODE),
+        "Decode: the UART menu"
+    );
     // Segment: no list, no peek (and a Segment press closes the Segments peek)
     let mut m = field_menu(&[Hor, F4, F4]);
     m.set_segments(seg);
@@ -2666,7 +3194,11 @@ fn field_press_opens_the_peek_with_its_options() {
     assert_eq!((m.peek_slot(), bar_view(&m).peek_shown()), (None, None));
     // a refused Hold (FFT of CH1+CH2) opens none
     let mut m = field_menu(&[Hor, F4]);
-    m.store_view(&fpgamap::fft::Fft { on: true, source: fpgamap::fft::Source::Both { next_ch2: false }, ..fpgamap::fft::Fft::DEFAULT });
+    m.store_view(&fpgamap::fft::Fft {
+        on: true,
+        source: fpgamap::fft::Source::Both { next_ch2: false },
+        ..fpgamap::fft::Fft::DEFAULT
+    });
     assert_eq!(m.key(F3, 10), Event::Redraw);
     assert_eq!((m.user.hold(), m.note(Act::Hold), m.peek_slot()), (0, Some("FFT CH1+2"), None));
     // the Field peek expires as the Choice one (tick, no menu close)
@@ -2712,8 +3244,8 @@ fn field_peek_down_equals_a_press() {
 /// applies on reaching that value (not those of the values in between).
 #[test]
 fn field_peek_up_steps_back_with_the_forward_side_effects() {
-    use fpgamap::fft::{Fft, Source};
     use Key::*;
+    use fpgamap::fft::{Fft, Source};
     // Math Up 2 -> 1: Reapply, no note; 1 -> Off with the FFT of Math: the "FFT CH1" note (the source goes to CH1)
     let mut m = field_menu(&[Ch1, F4]);
     m.user.set_math(1);
@@ -2731,7 +3263,10 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     m.store_view(&Fft::DEFAULT); // FFT off (with it on, Math on also presses it off: `Event::Fft(OnOff)`, as F2)
     m.user.set_trend(true);
     assert_eq!(m.key(Up, 40), Event::Reapply);
-    assert_eq!((m.user.math() as usize, m.user.trend(), m.note(Act::Lane1)), (fpgamap::chan_math::MATH_OPTIONS.len() - 1, false, Some("Trend off")));
+    assert_eq!(
+        (m.user.math() as usize, m.user.trend(), m.note(Act::Lane1)),
+        (fpgamap::chan_math::MATH_OPTIONS.len() - 1, false, Some("Trend off"))
+    );
     // FFT Source Up CH1 -> CH1+CH2 with a Hold mode on: Hold Normal plus the note; Up CH1+CH2 with Math off = CH2
     let mut m = field_menu(&[Measure, F3]);
     m.store_view(&Fft { on: true, source: Source::Ch1, ..Fft::DEFAULT });
@@ -2755,13 +3290,19 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(m.peek_slot(), Some(0));
     assert_eq!(bar_view(&m).peek_shown().map(|p| (p.0, p.1)), Some((0, 0)));
     assert_eq!(m.key(Up, 30), Event::Redraw, "Up Off -> last protocol");
-    assert_eq!((fpgamap::decode_menu::DecodeItem::OnOff.get(m.decode()) as usize, m.peek_slot()), (fpgamap::decode_menu::Protocol::DECODE.len(), Some(0)));
+    assert_eq!(
+        (fpgamap::decode_menu::DecodeItem::OnOff.get(m.decode()) as usize, m.peek_slot()),
+        (fpgamap::decode_menu::Protocol::DECODE.len(), Some(0))
+    );
     // Hold Up wraps Normal -> Mask in one step; Show Up Off -> All
     let mut m = field_menu(&[Hor, F4]);
     m.key(F3, 10);
     m.key(Up, 20);
     m.key(Up, 30);
-    assert_eq!((m.user.hold() as usize, m.peek_slot()), (fpgamap::hold::HOLD_OPTIONS.len() - 1, Some(2)));
+    assert_eq!(
+        (m.user.hold() as usize, m.peek_slot()),
+        (fpgamap::hold::HOLD_OPTIONS.len() - 1, Some(2))
+    );
     let mut m = field_menu(&[Measure, F1]);
     m.key(F1, 10);
     assert_eq!(m.key(Up, 20), Event::Set(Setting::MeasureOn, 0));
@@ -2785,14 +3326,14 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
 fn field_peek_two_options_up_equals_down() {
     use Key::*;
     let cases: [(&[Key], Key, bool); 8] = [
-        (&[Ch1, F4], F3, false),                // Invert
-        (&[Measure, F1], F4, false),            // Trend
-        (&[Measure, F3], F1, false),            // FFT On / Off
-        (&[Measure, F4, F1, F1], F2, false),        // Decode Input
-        (&[Measure, F4, F1, F1, F3], F2, false),    // Decode Bits
+        (&[Ch1, F4], F3, false),                         // Invert
+        (&[Measure, F1], F4, false),                     // Trend
+        (&[Measure, F3], F1, false),                     // FFT On / Off
+        (&[Measure, F4, F1, F1], F2, false),             // Decode Input
+        (&[Measure, F4, F1, F1, F3], F2, false),         // Decode Bits
         (&[Measure, F4, F1, F1, F1, F1, F3], F1, false), // Decode SPI Clock edge
         (&[Measure, F4, F1, F1, F1, F1, F3], F2, false), // Decode SPI Bit order
-        (&[Hor, F4], F1, true),                 // On fail (Hold Mask)
+        (&[Hor, F4], F1, true),                          // On fail (Hold Mask)
     ];
     for (path, f, mask) in cases {
         let mut m = Menu::new();
@@ -2858,7 +3399,11 @@ fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
             assert_eq!(f.focus(), cell, "{fk:?} fft={fft}");
             assert_eq!(f.focus(), t.focus(), "{fk:?} fft={fft}: same as {top:?}");
             // leaving CURSOR / FFT afterwards changes nothing (the focus is not CURSOR / FFT any more)
-            if fft { f.fft_switched(false) } else { f.set(Setting::CursorType, 0) }
+            if fft {
+                f.fft_switched(false)
+            } else {
+                f.set(Setting::CursorType, 0)
+            }
             assert_eq!(f.focus(), cell, "{fk:?} fft={fft}: kept after leave");
         }
     }
@@ -2930,7 +3475,10 @@ fn measure_bode_menu_items_go_and_stop_swap() {
     assert!(matches!(shown(&m), Item::Action { act: Act::BodeGo, .. }));
     assert_eq!(m.key(Key::F1, 50), Event::Reapply);
     assert!(m.user.bode_running() && m.user.trend() && m.user.math() == 0);
-    assert!(matches!(shown(&m), Item::Action { act: Act::BodeStop, .. }), "F1 reads Stop while the sweep runs");
+    assert!(
+        matches!(shown(&m), Item::Action { act: Act::BodeStop, .. }),
+        "F1 reads Stop while the sweep runs"
+    );
     // Stop: the run bit off, the Trend lane stays, F1 reads Go again
     assert_eq!(m.key(Key::F1, 60), Event::Redraw);
     assert!(!m.user.bode_running() && m.user.trend());
@@ -2972,7 +3520,10 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     let mut s = fpgamap::start::Setup::default();
     fpgamap::user::put_choices(&mut s, &c);
     assert_eq!(s.lp(), 3);
-    fpgamap::user::put_choices(&mut s, &fpgamap::focus::MenuChoices { xy: true, fft_on: true, ..c });
+    fpgamap::user::put_choices(
+        &mut s,
+        &fpgamap::focus::MenuChoices { xy: true, fft_on: true, ..c },
+    );
     assert_eq!((s.lp(), s.mode), (3, fpgamap::acq::AcqMode::Sample));
     assert_eq!(s.acq().regs().lp, 3);
     // a saved record: its k loads, clamped to the options
@@ -3005,7 +3556,11 @@ fn a_second_confirm_item_rearms() {
         m.key(Key::F4, 0);
         assert_eq!(m.key(Key::F1, 1_000), Event::Redraw);
         assert_eq!(slot_armed(&m), Some(0), "Factory armed");
-        assert_eq!(m.key(Key::F2, 1_000 + gap), Event::Redraw, "gap {gap}: Self-cal is armed, not ignored or run");
+        assert_eq!(
+            m.key(Key::F2, 1_000 + gap),
+            Event::Redraw,
+            "gap {gap}: Self-cal is armed, not ignored or run"
+        );
         assert_eq!(slot_armed(&m), Some(1), "gap {gap}");
         assert_eq!(m.key(Key::F2, 1_000 + gap + CONFIRM_MIN_MS), Event::Do(Act::SelfCal));
     }
@@ -3017,13 +3572,21 @@ fn type_popup_takes_the_keys() {
     let mut m = Menu::new();
     m.user.set_decode(fpgamap::decode_menu::DEFAULT | 1);
     m.user.set_decode_list(true);
-    assert_eq!(m.key(Key::Down, 0), Event::Do(Act::ListDown), "the list owns the arrows while no popup is open");
+    assert_eq!(
+        m.key(Key::Down, 0),
+        Event::Do(Act::ListDown),
+        "the list owns the arrows while no popup is open"
+    );
     m.key(Key::Measure, 0);
     m.key(Key::F1, 0);
     assert_eq!(m.key(Key::F3, 0), Event::Redraw);
     assert!(m.menu.list_open(), "popup open");
     let before = m.get(Setting::MeasureType);
-    assert_eq!(m.key(Key::Down, 10), Event::Redraw, "the popup moves its highlight, the list gets no key");
+    assert_eq!(
+        m.key(Key::Down, 10),
+        Event::Redraw,
+        "the popup moves its highlight, the list gets no key"
+    );
     assert_eq!(m.get(Setting::MeasureType), before + 1);
     let at = m.menu.current();
     assert_eq!(m.key(Key::Return, 20), Event::Redraw);
@@ -3058,7 +3621,10 @@ fn system_page2_f3(restorable: bool) -> Item {
 #[test]
 fn restore_item_is_in_system_page_2_only_while_the_table_flag_is_set() {
     assert_eq!(system_page2_f3(false), Item::Empty);
-    assert_eq!(system_page2_f3(true), Item::Action { title: "Restore", label: "TABLE.BIN", act: Act::Restore, confirm: true });
+    assert_eq!(
+        system_page2_f3(true),
+        Item::Action { title: "Restore", label: "TABLE.BIN", act: Act::Restore, confirm: true }
+    );
     // no other page and no other menu gets it
     let mut u = UserSettings::new();
     u.set_table_restore(true);
@@ -3077,7 +3643,11 @@ fn restore_item_asks_twice_and_the_page_scan_follows_the_flag() {
     m.key(Key::System, 0);
     m.key(Key::F4, 10); // Next: page 2
     assert_eq!(m.key(Key::F3, 20), Event::Redraw, "the first press only asks");
-    assert_ne!(m.key(Key::F3, 30), Event::Do(Act::Restore), "a second press inside the 0.4 s does not confirm");
+    assert_ne!(
+        m.key(Key::F3, 30),
+        Event::Do(Act::Restore),
+        "a second press inside the 0.4 s does not confirm"
+    );
     assert_eq!(m.key(Key::F3, 30 + CONFIRM_MIN_MS), Event::Do(Act::Restore));
     // the flag off (the state is Equal): F3 is an empty slot again
     m.user.set_table_restore(false);
@@ -3090,7 +3660,11 @@ fn restore_item_asks_twice_and_the_page_scan_follows_the_flag() {
     }
 }
 
-fn collect_confirms(def: &'static MenuDef, u: &UserSettings, out: &mut std::vec::Vec<(&'static str, Act)>) {
+fn collect_confirms(
+    def: &'static MenuDef,
+    u: &UserSettings,
+    out: &mut std::vec::Vec<(&'static str, Act)>,
+) {
     for page in 0..def.pages.len() as u8 {
         for item in shown_page_for(def, page, u) {
             match item {
@@ -3112,7 +3686,11 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
     for (_, def) in TOP {
         collect_confirms(def, &u, &mut found);
     }
-    assert!(found.iter().any(|&(_, a)| a == Act::Restore) && found.iter().any(|&(_, a)| a == Act::Unsafe), "{found:?}");
+    assert!(
+        found.iter().any(|&(_, a)| a == Act::Restore)
+            && found.iter().any(|&(_, a)| a == Act::Unsafe),
+        "{found:?}"
+    );
     let inner = crate::menu::PANEL_AREA.x1 - crate::menu::PANEL_AREA.x0 - 1 - 8; // PANEL_TEXT_X is 8 px in, the frame 1 px
     for (item, act) in found {
         let text = panel_text(act);
@@ -3121,7 +3699,11 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
         assert!(!title.is_empty(), "{item} ({act:?}): empty panel title");
         assert!(parts.clone().next().is_some(), "{item} ({act:?}): no consequence line");
         for line in text.split('\n') {
-            assert!(crate::draw::text_width(line) <= inner, "{act:?}: {line:?} is {} px, the panel holds {inner}", crate::draw::text_width(line));
+            assert!(
+                crate::draw::text_width(line) <= inner,
+                "{act:?}: {line:?} is {} px, the panel holds {inner}",
+                crate::draw::text_width(line)
+            );
         }
         assert!(text.split('\n').count() <= 4, "{act:?}: title and three lines at most");
     }
@@ -3141,25 +3723,30 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
 #[test]
 fn write_restore_renders_when_asked() {
     let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };
-    let scene = |act_slot: Option<(u8, u32)>, note: Option<(&str, crate::note::Tone)>, name: &str| {
-        let mut m = Menu::new();
-        m.user.set_table_restore(true);
-        m.key(Key::System, 0);
-        m.key(Key::F4, 10);
-        if let Some((slot, at)) = act_slot {
-            m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot as usize], at);
-        }
-        let n = note.map(|(t, tone)| crate::note::Note::showing(t, tone));
-        let img = crate::tests::image(|f| {
-            crate::main_screen::draw(f, &crate::main_screen::REFERENCE_VIEW);
-            crate::menu::draw(f, &crate::menu::view(&m, &m.user, 0));
-            if let Some(n) = &n {
-                n.draw(f);
+    let scene =
+        |act_slot: Option<(u8, u32)>, note: Option<(&str, crate::note::Tone)>, name: &str| {
+            let mut m = Menu::new();
+            m.user.set_table_restore(true);
+            m.key(Key::System, 0);
+            m.key(Key::F4, 10);
+            if let Some((slot, at)) = act_slot {
+                m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot as usize], at);
             }
-        });
-        crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
-    };
-    scene(None, Some(("TABLE.BIN changed: System 2/2 > Restore", crate::note::Tone::Hint)), "restore_item_and_note");
+            let n = note.map(|(t, tone)| crate::note::Note::showing(t, tone));
+            let img = crate::tests::image(|f| {
+                crate::main_screen::draw(f, &crate::main_screen::REFERENCE_VIEW);
+                crate::menu::draw(f, &crate::menu::view(&m, &m.user, 0));
+                if let Some(n) = &n {
+                    n.draw(f);
+                }
+            });
+            crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
+        };
+    scene(
+        None,
+        Some(("TABLE.BIN changed: System 2/2 > Restore", crate::note::Tone::Hint)),
+        "restore_item_and_note",
+    );
     scene(Some((2, 20)), None, "restore_panel");
     // the Unsafe drive panel: System > System page, F4 armed
     let mut m = Menu::new();
@@ -3173,7 +3760,11 @@ fn write_restore_renders_when_asked() {
     crate::tests::write_ppm(&img, &std::format!("{dir}/unsafe_panel.ppm"));
     let img = crate::tests::image(|f| {
         crate::main_screen::draw(f, &crate::main_screen::REFERENCE_VIEW);
-        crate::note::Note::showing("Drive not usable: System > System > Unsafe", crate::note::Tone::Error).draw(f);
+        crate::note::Note::showing(
+            "Drive not usable: System > System > Unsafe",
+            crate::note::Tone::Error,
+        )
+        .draw(f);
     });
     crate::tests::write_ppm(&img, &std::format!("{dir}/nostore_note.ppm"));
 }

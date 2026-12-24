@@ -8,10 +8,10 @@
 //! empty gain field; every measured gain is written, also one outside the plot's range.
 //! A new Go during the export (the ring is rewritten), a released plot, or `fpgamap::csv::SAVE_DEADLINE_MS` ends the
 //! save early (file removed, note).
-use crate::export::{step, Export, Line, Rows};
+use crate::export::{Export, Line, Rows, step};
 use crate::{FileResult, Lend, Outcome, SECTOR};
 use core::fmt::Write;
-use fpgamap::bode::{Sweep, GAP};
+use fpgamap::bode::{GAP, Sweep};
 use fpgamap::csv::fixed;
 use fpgamap::hold::Hold;
 
@@ -69,11 +69,20 @@ impl BodeCsvIo {
 
     /// One pass: the early-end checks (a new Go rewrites the ring, a released plot), then one skeleton step. Some = the
     /// export ended.
-    pub fn poll<D: Lend>(&mut self, drive: &mut D, hold: &Hold, sweep: &Sweep, ms: u32) -> Option<Outcome> {
+    pub fn poll<D: Lend>(
+        &mut self,
+        drive: &mut D,
+        hold: &Hold,
+        sweep: &Sweep,
+        ms: u32,
+    ) -> Option<Outcome> {
         if self.idle() {
             return None;
         }
-        let end = self.overdue(ms).or_else(|| (self.save.holds() && (sweep.done_points() != self.head || !hold.trend_owner())).then_some(FileResult::NoData));
+        let end = self.overdue(ms).or_else(|| {
+            (self.save.holds() && (sweep.done_points() != self.head || !hold.trend_owner()))
+                .then_some(FileResult::NoData)
+        });
         // the gains are read from the Trend ring at each cluster, 0 B of copy
         let cols = sweep.cols() as usize;
         let line = &mut |r: usize, dst: &mut [u8]| {
@@ -83,7 +92,11 @@ impl BodeCsvIo {
                 l.finish(false, dst);
             } else {
                 let k = r - 1;
-                point_line(dst, sweep.freq_uhz_at(k as u16) / 1000, hold.trend_points().nth(k * cols));
+                point_line(
+                    dst,
+                    sweep.freq_uhz_at(k as u16) / 1000,
+                    hold.trend_points().nth(k * cols),
+                );
             }
         };
         let mut text = Rows { row: ROW, lines: 1 + self.head as usize, line };

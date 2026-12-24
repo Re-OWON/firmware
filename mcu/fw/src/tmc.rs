@@ -16,7 +16,7 @@
 use scpi::{Full, Output, Reply, Run, ScpiSession, Transport};
 use usb_device::class_prelude::*;
 use usb_device::control::{Recipient, Request, RequestType};
-use usbtmc::{OutResult, Sink, Target, Tmc, PACKET};
+use usbtmc::{OutResult, PACKET, Sink, Target, Tmc};
 
 use crate::instrument::Instrument;
 
@@ -109,9 +109,8 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         let interrupted = if scpi.busy() {
             None
         } else {
-            self.state.respond(|message, sink| {
-                held_or_ended(run(scpi, message, &mut ResponseOut(sink)))
-            })
+            self.state
+                .respond(|message, sink| held_or_ended(run(scpi, message, &mut ResponseOut(sink))))
         };
         if interrupted == Some(true) {
             scpi.push_error(scpi::Error::QUERY_INTERRUPTED);
@@ -147,7 +146,11 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
     /// Continues the suspended message if it is this transport's (`run`: scpi_sync + the read-out outcome, then
     /// `ScpiSession::resume`).
     /// The state machine dropped it meanwhile (device clear, USB reset): the session's suspension is dropped too.
-    pub fn resume(&mut self, scpi: &mut ScpiSession<Instrument>, run: impl FnOnce(&mut ScpiSession<Instrument>, &[u8], &mut dyn Reply) -> Run) {
+    pub fn resume(
+        &mut self,
+        scpi: &mut ScpiSession<Instrument>,
+        run: impl FnOnce(&mut ScpiSession<Instrument>, &[u8], &mut dyn Reply) -> Run,
+    ) {
         if scpi.owner() != Some(Transport::Usbtmc) {
             return;
         }
@@ -161,17 +164,31 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
 
     fn target(&self, req: &Request) -> Option<Target> {
         match req.recipient {
-            Recipient::Interface if req.index == u8::from(self.interface) as u16 => Some(Target::Interface),
-            Recipient::Endpoint if req.index == u8::from(self.bulk_out.address()) as u16 => Some(Target::BulkOut),
-            Recipient::Endpoint if req.index == u8::from(self.bulk_in.address()) as u16 => Some(Target::BulkIn),
+            Recipient::Interface if req.index == u8::from(self.interface) as u16 => {
+                Some(Target::Interface)
+            }
+            Recipient::Endpoint if req.index == u8::from(self.bulk_out.address()) as u16 => {
+                Some(Target::BulkOut)
+            }
+            Recipient::Endpoint if req.index == u8::from(self.bulk_in.address()) as u16 => {
+                Some(Target::BulkIn)
+            }
             _ => None,
         }
     }
 }
 
 impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
-    fn get_configuration_descriptors(&self, writer: &mut DescriptorWriter) -> usb_device::Result<()> {
-        writer.interface(self.interface, usbtmc::CLASS, usbtmc::SUBCLASS, usbtmc::PROTOCOL_USB488)?;
+    fn get_configuration_descriptors(
+        &self,
+        writer: &mut DescriptorWriter,
+    ) -> usb_device::Result<()> {
+        writer.interface(
+            self.interface,
+            usbtmc::CLASS,
+            usbtmc::SUBCLASS,
+            usbtmc::PROTOCOL_USB488,
+        )?;
         writer.endpoint(&self.bulk_out)?;
         writer.endpoint(&self.bulk_in)?;
         writer.endpoint(&self.interrupt_in)
@@ -191,9 +208,10 @@ impl<B: UsbBus> UsbClass<B> for TmcClass<'_, B> {
         // a Bulk-IN packet waiting in the FIFO now (the endpoint register, not an IN-complete flag: usb-device
         // handles this SETUP before the IN-complete of the same poll, B)
         let in_fifo_loaded = crate::usb::USBD.in_packet_waiting(self.bulk_in.address());
-        let _ = match self.state.control_in(req.request, req.value, target, in_fifo_loaded, &mut buf) {
-            Some(n) => xfer.accept_with(&buf[..n.min(req.length as usize)]),
-            None => xfer.reject(),
-        };
+        let _ =
+            match self.state.control_in(req.request, req.value, target, in_fifo_loaded, &mut buf) {
+                Some(n) => xfer.accept_with(&buf[..n.min(req.length as usize)]),
+                None => xfer.reject(),
+            };
     }
 }

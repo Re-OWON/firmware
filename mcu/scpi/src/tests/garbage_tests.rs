@@ -7,9 +7,50 @@ mod garbage;
 
 /// Pieces a message is built from: the tree's own keywords and the syntax characters around them.
 const WORDS: &[&str] = &[
-    "CH1", "SCALe", "DISPlay", "SYSTem", "ERRor", "NEXT", "DATA", "SLOW", "UPLoad", "COUNt", "DEPMem", "WAVE", "MEASurement",
-    "FREQuency", "TEXT", "ROOTonly", "*IDN", "*RST", "*CLS", "*ESR", "*STB", "*ESE", "*SRE", "*OPC", "*WAI", "1e3", "-0.5",
-    "1.5E-3", "+.", "e", "ON", "OFF", "10X", "40K", "CH2", "mV", "'a b'", "\"x\"", "#3003abc", "#0", "#9", "#", "(", ")",
+    "CH1",
+    "SCALe",
+    "DISPlay",
+    "SYSTem",
+    "ERRor",
+    "NEXT",
+    "DATA",
+    "SLOW",
+    "UPLoad",
+    "COUNt",
+    "DEPMem",
+    "WAVE",
+    "MEASurement",
+    "FREQuency",
+    "TEXT",
+    "ROOTonly",
+    "*IDN",
+    "*RST",
+    "*CLS",
+    "*ESR",
+    "*STB",
+    "*ESE",
+    "*SRE",
+    "*OPC",
+    "*WAI",
+    "1e3",
+    "-0.5",
+    "1.5E-3",
+    "+.",
+    "e",
+    "ON",
+    "OFF",
+    "10X",
+    "40K",
+    "CH2",
+    "mV",
+    "'a b'",
+    "\"x\"",
+    "#3003abc",
+    "#0",
+    "#9",
+    "#",
+    "(",
+    ")",
 ];
 const SYNTAX: &[u8] = b":;,?* \t\r\n'\"#()0123456789.-+eE@";
 
@@ -53,7 +94,8 @@ fn garbage_messages() {
     let mut t = T::new();
     garbage::run("scpi messages", 0x5C91_0001, garbage::ROUNDS, |rng, _| {
         let msg = message(rng);
-        let mut out = if rng.chance(4) { Sink::with_cap(rng.below(64) as usize) } else { Sink::new() };
+        let mut out =
+            if rng.chance(4) { Sink::with_cap(rng.below(64) as usize) } else { Sink::new() };
         t.d.ready = rng.chance(2);
         let mut steps = garbage::Budget::new(32);
         let mut run = t.s.execute(&mut t.d, &msg, &mut out);

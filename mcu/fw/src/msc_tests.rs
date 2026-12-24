@@ -2,7 +2,7 @@
 //! the test drive of crate fat (with SYSTEM/TABLE.BIN); a "PC block" is what `write_phase` leaves in `Disk::block`.
 use super::*;
 use crate::{clock, gpio, spi_flash};
-use fat::{Sector, TableGuard, Volume, SECTOR};
+use fat::{SECTOR, Sector, TableGuard, Volume};
 
 pub(super) struct Mem(pub(super) Vec<u8>);
 impl fat::Disk for Mem {
@@ -30,18 +30,26 @@ impl Rig {
         spi_flash::host::load(image.clone());
         clock::host::set_ms(0);
         let block: &'static mut [u8; SECTOR_SIZE] = Box::leak(Box::new([0u8; SECTOR_SIZE]));
-        let mut r = Rig { flash: spi_flash::host::flash(clock::host::clock()), port: gpio::host_port_a(), disk: Disk::new(block) };
+        let mut r = Rig {
+            flash: spi_flash::host::flash(clock::host::clock()),
+            port: gpio::host_port_a(),
+            disk: Disk::new(block),
+        };
         r.arm(image);
         r
     }
     fn arm(&mut self, image: Vec<u8>) {
-        self.disk.set_data_start(Volume::mount(&mut Mem(image.clone())).map_or(u32::MAX, |v| v.data)); // as drive::table_guard_session
+        self.disk
+            .set_data_start(Volume::mount(&mut Mem(image.clone())).map_or(u32::MAX, |v| v.data)); // as drive::table_guard_session
         self.disk.arm_table_guard(TableGuard::find(&mut Mem(image)));
     }
     /// The PC's `block`: `write_block` as `write_phase` calls it.
     fn pc_write(&mut self, block: u32, bytes: &[u8]) -> Option<(u8, u8)> {
         self.disk.block.copy_from_slice(bytes);
-        self.disk.write_block(&self.flash, &self.port, &mut || {}, block * BLOCK_SIZE).err().map(|s| (s.key, s.asc))
+        self.disk
+            .write_block(&self.flash, &self.port, &mut || {}, block * BLOCK_SIZE)
+            .err()
+            .map(|s| (s.key, s.asc))
     }
     fn flash(&self) -> Vec<u8> {
         spi_flash::host::image()
@@ -223,7 +231,11 @@ fn allow_and_suspend_end_the_latch_and_the_next_session_writes() {
             assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), Some((0x07, 0x27)));
             continue;
         }
-        assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), None, "ender {ender}: the next session writes");
+        assert_eq!(
+            r.pc_write(fat + 40, &[0x5A; SECTOR]),
+            None,
+            "ender {ender}: the next session writes"
+        );
         assert!(r.pc_write(data, &bad).is_some(), "the guard still refuses TABLE.BIN");
     }
 }
@@ -232,7 +244,8 @@ fn allow_and_suspend_end_the_latch_and_the_next_session_writes() {
 /// restore writes it).
 fn calibration() -> [u8; settings::calib::LEN] {
     let mut a = [0x5A; settings::calib::LEN];
-    let master = &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..][..fpgamap::fe::MASTER_LEN];
+    let master =
+        &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..][..fpgamap::fe::MASTER_LEN];
     a[..master.len()].copy_from_slice(master);
     a
 }
@@ -250,7 +263,11 @@ fn restore_table_reports_the_changed_drive_and_finds_the_guard_again() {
     assert!(!r.disk.unit_attention && !r.disk.replug_due());
     let state = crate::drive::restore_table(Some(&r.flash), &r.port, &mut || {}, &mut r.disk, &cal);
     assert_eq!(state, Ok(settings::table::State::Equal));
-    assert_eq!(table_state(r.flash(), &cal), settings::table::State::Equal, "the drive in the flash holds the file");
+    assert_eq!(
+        table_state(r.flash(), &cal),
+        settings::table::State::Equal,
+        "the drive in the flash holds the file"
+    );
     assert!(r.disk.unit_attention, "the PC hears UNIT ATTENTION before its next command");
     assert!(r.disk.replug_due() && !r.disk.pc_writes_stopped());
     // before the PC's next command the session finds the guard of the new file and arms it
@@ -271,10 +288,19 @@ fn restore_table_keeps_the_latch_set_by_a_refusal() {
     bad[7] ^= 1;
     assert!(r.pc_write(data, &bad).is_some());
     assert!(r.disk.pc_writes_stopped());
-    let state = crate::drive::restore_table(Some(&r.flash), &r.port, &mut || {}, &mut r.disk, &calibration());
+    let state = crate::drive::restore_table(
+        Some(&r.flash),
+        &r.port,
+        &mut || {},
+        &mut r.disk,
+        &calibration(),
+    );
     assert_eq!(state, Ok(settings::table::State::Equal));
     assert!(r.disk.unit_attention, "the PC hears UNIT ATTENTION");
-    assert!(r.disk.pc_writes_stopped() && r.disk.replug_due(), "the guard is looked up again, the latch of the refusal stays");
+    assert!(
+        r.disk.pc_writes_stopped() && r.disk.replug_due(),
+        "the guard is looked up again, the latch of the refusal stays"
+    );
     let (data, _) = table_block(&r.flash());
     assert!(r.pc_write(data, &bad).is_some(), "every PC write still fails");
     // the next attach arms the guard again; the latch ends with the PC's session
@@ -290,7 +316,9 @@ fn restore_table_keeps_the_latch_set_by_a_refusal() {
 fn fw_save(r: &mut Rig, name: &str) {
     let mut kick = || {};
     let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
-    drive.lend(|d, buf| Volume::mount(d).unwrap().create_len(d, buf, "", name, 9000).unwrap()).unwrap();
+    drive
+        .lend(|d, buf| Volume::mount(d).unwrap().create_len(d, buf, "", name, 9000).unwrap())
+        .unwrap();
 }
 
 #[test]
@@ -337,18 +365,22 @@ fn only_metadata_below_the_mounted_data_start_marks() {
     {
         let mut kick = || {};
         let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
-        drive.lend(|d, _| {
-            let v = Volume::mount(d).unwrap();
-            let e = v.lookup(d, "WAVE3.CSV").unwrap().unwrap();
-            v.write_cluster(d, "WAVE3.CSV", &e, 0, &[0x31; SECTOR]).unwrap();
-        }).unwrap();
+        drive
+            .lend(|d, _| {
+                let v = Volume::mount(d).unwrap();
+                let e = v.lookup(d, "WAVE3.CSV").unwrap().unwrap();
+                v.write_cluster(d, "WAVE3.CSV", &e, 0, &[0x31; SECTOR]).unwrap();
+            })
+            .unwrap();
     }
     assert!(!r.disk.mount.stale(), "a data cluster is not metadata");
     // a file that goes away: FAT + directory
     {
         let mut kick = || {};
         let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
-        drive.lend(|d, buf| Volume::mount(d).unwrap().remove(d, buf, "WAVE3.CSV").unwrap()).unwrap();
+        drive
+            .lend(|d, buf| Volume::mount(d).unwrap().remove(d, buf, "WAVE3.CSV").unwrap())
+            .unwrap();
     }
     assert!(r.disk.mount.stale());
 }

@@ -2,10 +2,10 @@
 //! needs these): what the arrows act on (Focus, FocusState and its events), the arrow keys, the acquisition's menu
 //! choices, the record depth rules and the held-key step multiplier. The key policy on top (menu choices / arrows /
 //! chords -> Setup) is `app::controls`.
+use crate::acq::Sweep;
 use crate::acq::{Depth, Slope};
 use crate::fe::Coupling;
 use crate::take::FftSize;
-use crate::acq::Sweep;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arrow {
@@ -123,10 +123,34 @@ impl FocusState {
             FocusEvent::ChannelKey(c) => FocusState(Self::code(Focus::Channel(c)) | before),
             FocusEvent::HorKey => FocusState(2 | before),
             FocusEvent::TrigKey => FocusState(3 | before),
-            FocusEvent::CursorMenuOpened { type_on } => if type_on { self.enter(Self::CURSOR) } else { self },
-            FocusEvent::CursorTypeSet { type_on } => if type_on { self.enter(Self::CURSOR) } else { self.leave(Self::CURSOR) },
-            FocusEvent::FftMenuOpened { fft_on } => if fft_on { self.enter(Self::FFT) } else { self },
-            FocusEvent::FftSwitched(on) => if on { self.enter(Self::FFT) } else { self.leave(Self::FFT).forget_fft_before() },
+            FocusEvent::CursorMenuOpened { type_on } => {
+                if type_on {
+                    self.enter(Self::CURSOR)
+                } else {
+                    self
+                }
+            }
+            FocusEvent::CursorTypeSet { type_on } => {
+                if type_on {
+                    self.enter(Self::CURSOR)
+                } else {
+                    self.leave(Self::CURSOR)
+                }
+            }
+            FocusEvent::FftMenuOpened { fft_on } => {
+                if fft_on {
+                    self.enter(Self::FFT)
+                } else {
+                    self
+                }
+            }
+            FocusEvent::FftSwitched(on) => {
+                if on {
+                    self.enter(Self::FFT)
+                } else {
+                    self.leave(Self::FFT).forget_fft_before()
+                }
+            }
         }
     }
 }

@@ -4,8 +4,8 @@
 //! `keep` writes the file at boot when it is absent or damaged; with a broken cluster chain the file is removed and made
 //! anew, once. The data comes from the calibration area, never from the damaged file. A valid copy is never written again, also when the flash
 //! now holds other bytes: that is the case the copy exists for. Nothing here writes the internal flash.
-use super::{crc32, fixed_file, Error};
-use fat::{Disk, Entry, Sector, Volume, SECTOR};
+use super::{Error, crc32, fixed_file};
+use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::fe::{Cal, MASTER_LEN};
 
 pub const PATH: &str = "SYSTEM/CALIB.BIN";
@@ -37,11 +37,23 @@ pub fn sound(flash: &[u8; LEN]) -> bool {
 /// The state of the file against the calibration area `flash`. With `write` (boot, before USB starts only), an absent or
 /// damaged copy is written first if `flash` is `sound`. An entry of another size or a directory = BadFile, never written.
 #[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one console query
-pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> Result<State, Error<D::Error>> {
+pub fn keep<D: Disk>(
+    disk: &mut D,
+    buf: &mut Sector,
+    flash: &[u8; LEN],
+    write: bool,
+) -> Result<State, Error<D::Error>> {
     let write = write && sound(flash);
     let mut anew = false;
     'again: loop {
-        let (vol, entry) = match fixed_file::open(disk, buf, PATH, NAME, FILE_LEN, fixed_file::Create::zeros(write)) {
+        let (vol, entry) = match fixed_file::open(
+            disk,
+            buf,
+            PATH,
+            NAME,
+            FILE_LEN,
+            fixed_file::Create::zeros(write),
+        ) {
             Err(Error::Fat(fat::Error::NotFound)) => return Ok(State::Absent),
             opened => opened?,
         };
@@ -79,7 +91,13 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
     }
 }
 
-fn compare<D: Disk>(vol: &Volume, disk: &mut D, buf: &mut Sector, entry: &Entry, flash: &[u8; LEN]) -> Result<State, fat::Error<D::Error>> {
+fn compare<D: Disk>(
+    vol: &Volume,
+    disk: &mut D,
+    buf: &mut Sector,
+    entry: &Entry,
+    flash: &[u8; LEN],
+) -> Result<State, fat::Error<D::Error>> {
     let mut head = [0u8; HEAD];
     vol.read(disk, entry, 0, &mut head)?;
     if head[..4] != MAGIC || head[4..8] != (LEN as u32).to_le_bytes() {

@@ -7,7 +7,7 @@
 //! sum of the glyph advances (`PFont::width`), never 6 * len. `draw::text` / `draw::slot_cell` draw
 //! FACE_S.
 
-use crate::{Code, Frame, BAND_ROWS};
+use crate::{BAND_ROWS, Code, Frame};
 
 /// One glyph record (the generator's `Glyph { c, adv, dx, dy, w, h, off }` without `c`, compact device types): `dx` / `dy` =
 /// the bitmap's top-left from the pen at the baseline (dy < 0 above it). The code point is the record's index in the
@@ -63,7 +63,12 @@ impl PFont {
 
     /// Every character the face has a glyph record for (host decoders match a dump against these, `read_bar`).
     pub fn chars(&self) -> impl Iterator<Item = char> + '_ {
-        let dense = self.glyphs.iter().enumerate().filter(|(_, g)| g.adv != 0).map(|(i, _)| self.first as u32 + i as u32);
+        let dense = self
+            .glyphs
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.adv != 0)
+            .map(|(i, _)| self.first as u32 + i as u32);
         dense.chain(self.extras.iter().map(|(c, _)| *c as u32)).filter_map(char::from_u32)
     }
 
@@ -73,7 +78,10 @@ impl PFont {
         let g = self.lookup(ch as u32)?;
         for i in 0..g.w as usize * g.h as usize {
             if self.ink(g, i) {
-                ink(g.dx as i32 + (i % g.w as usize) as i32, g.dy as i32 + (i / g.w as usize) as i32);
+                ink(
+                    g.dx as i32 + (i % g.w as usize) as i32,
+                    g.dy as i32 + (i / g.w as usize) as i32,
+                );
             }
         }
         Some(g.adv as i32)
@@ -102,7 +110,11 @@ pub struct Look {
 }
 
 /// The approved look T2 (user's choice; faces = own drawing H1): S = FACE_S H1_S, M = FACE_M H1_M, XL = FACE_XL H1_XL.
-pub const T2: Look = Look { s: &crate::face_tables::FACE_S, m: &crate::face_tables::FACE_M, xl: &crate::face_tables::FACE_XL };
+pub const T2: Look = Look {
+    s: &crate::face_tables::FACE_S,
+    m: &crate::face_tables::FACE_M,
+    xl: &crate::face_tables::FACE_XL,
+};
 
 /// Text with the pen at (x, baseline `base`); returns the advance. Only the glyph rows inside the band `f` holds are
 /// visited (a line that misses the band costs the row test only).
@@ -139,8 +151,8 @@ pub fn text_r(f: &mut Frame, face: &PFont, s: &str, x_end: i32, base: i32, c: Co
 mod tests {
     extern crate std;
     use super::*;
-    use std::vec::Vec;
     use crate::face_tables::{FACE_M, FACE_S, FACE_XL};
+    use std::vec::Vec;
 
     #[test]
     fn table_bytes_are_records_plus_extras_plus_bits() {
@@ -176,7 +188,8 @@ mod tests {
     /// BBX xoff / -(yoff + h), so the ink compares without the table's own packing (the generator reads the same files).
     fn bdf_glyphs(text: &str) -> Vec<(u32, i32, Vec<(i32, i32)>)> {
         let mut out = Vec::new();
-        let (mut enc, mut adv, mut bbx, mut rows, mut in_bitmap) = (0u32, 0i32, [0i32; 4], Vec::<&str>::new(), false);
+        let (mut enc, mut adv, mut bbx, mut rows, mut in_bitmap) =
+            (0u32, 0i32, [0i32; 4], Vec::<&str>::new(), false);
         for line in text.lines() {
             let w: Vec<&str> = line.split_whitespace().collect();
             match w.first().copied() {
@@ -219,9 +232,16 @@ mod tests {
             let codes: Vec<char> = face.chars().collect();
             assert_eq!(codes.len(), n);
             for ch in codes {
-                let (_, adv, ink) = bdf.iter().find(|g| g.0 == ch as u32).unwrap_or_else(|| panic!("{ch:?} not in its BDF"));
+                let (_, adv, ink) = bdf
+                    .iter()
+                    .find(|g| g.0 == ch as u32)
+                    .unwrap_or_else(|| panic!("{ch:?} not in its BDF"));
                 let mut got = Vec::new();
-                assert_eq!(face.glyph_ink(ch, |x, y| got.push((x, y))), Some(*adv), "{ch:?} advance");
+                assert_eq!(
+                    face.glyph_ink(ch, |x, y| got.push((x, y))),
+                    Some(*adv),
+                    "{ch:?} advance"
+                );
                 assert_eq!(&got, ink, "{ch:?} ink");
             }
         }

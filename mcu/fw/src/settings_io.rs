@@ -72,7 +72,14 @@ impl Opened {
     pub const fn fallback(self) -> Option<ui::note::SettingsFallback> {
         use ui::note::SettingsFallback as F;
         // indexed by the variant
-        const BY_OPENED: [Option<F>; 6] = [None, None, Some(F::OtherVersion), Some(F::Damaged), Some(F::NoDrive), Some(F::NoStore)];
+        const BY_OPENED: [Option<F>; 6] = [
+            None,
+            None,
+            Some(F::OtherVersion),
+            Some(F::Damaged),
+            Some(F::NoDrive),
+            Some(F::NoStore),
+        ];
         BY_OPENED[self as usize]
     }
 }
@@ -127,7 +134,15 @@ impl Saver {
     pub fn new() -> Saver {
         Saver {
             store: None,
-            saved: Saved { current: defaults(), selfcal: None, selfcal_on: None, gen_zero: None, half_gain: [0; 2], phase: None, gen: None },
+            saved: Saved {
+                current: defaults(),
+                selfcal: None,
+                selfcal_on: None,
+                gen_zero: None,
+                half_gain: [0; 2],
+                phase: None,
+                gen: None,
+            },
             pending: SlotOp::Keep,
             dirty_at: None,
             hold: false,
@@ -147,7 +162,9 @@ impl Saver {
         if !drive.present() {
             self.opened = Opened::NoDrive;
         // Err: no store (never written); self.saved may hold a valid record read before the error.
-        } else if let Ok((st, found)) = settings::Store::open(drive, buf, true, master, &mut self.saved) {
+        } else if let Ok((st, found)) =
+            settings::Store::open(drive, buf, true, master, &mut self.saved)
+        {
             self.store = Some(st);
             self.opened = match found {
                 settings::Found::Loaded => Opened::Loaded,
@@ -173,7 +190,11 @@ impl Saver {
 
     /// Why there is no store, the same reason as the boot note (`Opened::fallback`).
     pub fn no_store(&self) -> ui::note::FileResult {
-        if self.opened == Opened::NoStore { ui::note::FileResult::NotUsable } else { ui::note::FileResult::NoDrive }
+        if self.opened == Opened::NoStore {
+            ui::note::FileResult::NotUsable
+        } else {
+            ui::note::FileResult::NoDrive
+        }
     }
 
     pub fn seq(&self) -> u32 {
@@ -263,7 +284,8 @@ impl Saver {
     pub fn poll(&mut self, ms: u32, now_please: bool, drive: &mut Drive) {
         let host_wrote = drive.blocks_written() != self.host_blocks;
         self.host_blocks = drive.blocks_written();
-        let (Some(at), Some(store), true) = (self.dirty_at, self.store.as_mut(), drive.present()) else {
+        let (Some(at), Some(store), true) = (self.dirty_at, self.store.as_mut(), drive.present())
+        else {
             return;
         };
         // a flash error hold waits for touch / now_please; a slot change (Save / Factory) goes out without the debounce.
@@ -276,7 +298,9 @@ impl Saver {
                 self.dirty_at = Some(ms);
                 return;
             }
-            if ms.wrapping_sub(at) < DEBOUNCE_MS || self.written_at.is_some_and(|w| ms.wrapping_sub(w) < MIN_INTERVAL_MS) {
+            if ms.wrapping_sub(at) < DEBOUNCE_MS
+                || self.written_at.is_some_and(|w| ms.wrapping_sub(w) < MIN_INTERVAL_MS)
+            {
                 return;
             }
         }

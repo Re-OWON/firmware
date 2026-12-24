@@ -11,7 +11,7 @@
 //! fundamental cannot be resolved: no THD). The harmonic's level is the strongest of its column and the two next to it.
 
 use crate::fft::{self, Fft};
-use crate::fft_mcu::{dc_bins, COLUMNS};
+use crate::fft_mcu::{COLUMNS, dc_bins};
 use crate::fft_view::Trace;
 
 /// Rows of the table.
@@ -48,7 +48,8 @@ pub fn centre(c: u16, start_mhz: u64, stop_mhz: u64) -> u64 {
 
 impl PeakTable {
     /// No peak (= `Default`, usable in a const).
-    pub const EMPTY: PeakTable = PeakTable { col: [0; ROWS], tenth_db: [0; ROWS], exact0: 0, thd1: 0, n: 0 };
+    pub const EMPTY: PeakTable =
+        PeakTable { col: [0; ROWS], tenth_db: [0; ROWS], exact0: 0, thd1: 0, n: 0 };
 
     /// Row `n` in the shown span `start_mhz..stop_mhz`: (frequency mHz, level tenths of a dBFS); None = no such peak.
     pub fn row(&self, n: usize, start_mhz: u64, stop_mhz: u64) -> Option<(u64, i32)> {
@@ -170,7 +171,10 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let floor = (top - WINDOW_CODES).max(min_code - t.code_offset() + NOISE_CODES);
     let is_max = |c: usize| {
         let Some(v) = lvl(c) else { return false };
-        first_bin(c) >= dc && v >= floor && (c == 0 || lvl(c - 1).map_or(true, |l| v > l)) && (c + 1 == COLUMNS || lvl(c + 1).map_or(true, |l| v >= l))
+        first_bin(c) >= dc
+            && v >= floor
+            && (c == 0 || lvl(c - 1).map_or(true, |l| v > l))
+            && (c + 1 == COLUMNS || lvl(c + 1).map_or(true, |l| v >= l))
     };
     let mut cols = [usize::MAX; ROWS];
     for n in 0..ROWS {
@@ -182,12 +186,20 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         let mid = centre(c as u16, start_mhz, stop_mhz);
         // the exact bin of the run's peak when it lies in the strongest peak's column
         let mhz = match t.peak() {
-            Some((bin, _)) if n == 0 && bin as u64 >= start && (bin as u64 - start) * COLUMNS as u64 / span == c as u64 => {
+            Some((bin, _))
+                if n == 0
+                    && bin as u64 >= start
+                    && (bin as u64 - start) * COLUMNS as u64 / span == c as u64 =>
+            {
                 fft::bin_milli_hz(bin, rate_milli_sps, f.points())
             }
             _ => mid,
         };
-        out.push(c, (mhz as i64 - mid as i64) as i32, fft::code_db_tenths(lvl(c).unwrap_or(0) as i16));
+        out.push(
+            c,
+            (mhz as i64 - mid as i64) as i32,
+            fft::code_db_tenths(lvl(c).unwrap_or(0) as i16),
+        );
     }
     if let (Some((f0, _)), c0) = (out.row(0, start_mhz, stop_mhz), cols[0]) {
         out.thd1 = thd(t, c0, f0, start_mhz, stop_mhz, floor).map_or(0, |v| v.saturating_add(1));

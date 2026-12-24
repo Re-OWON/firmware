@@ -21,7 +21,10 @@ fn kernel_sin(r: f32) -> f32 {
 
 fn kernel_cos(r: f32) -> f32 {
     let z = r * r;
-    1.0 + z * (-0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40_320.0 + z * (-1.0 / 3_628_800.0)))))
+    1.0 + z
+        * (-0.5
+            + z * (1.0 / 24.0
+                + z * (-1.0 / 720.0 + z * (1.0 / 40_320.0 + z * (-1.0 / 3_628_800.0)))))
 }
 
 /// (sin x, cos x) for |x| <= MAX_ARG.
@@ -139,7 +142,9 @@ mod tests {
             let xd = f64::from(x);
             wj = wj.max((f64::from(bessel_j1(x)) - libm::j1(xd)).abs());
             if x >= 0.2 {
-                wy = wy.max((f64::from(bessel_y1(x)) - libm::y1(xd)).abs() / libm::y1(xd).abs().max(1.0));
+                wy = wy.max(
+                    (f64::from(bessel_y1(x)) - libm::y1(xd)).abs() / libm::y1(xd).abs().max(1.0),
+                );
             }
         }
         std::println!("J1 worst abs {wj:e}, Y1 worst (abs, rel above 1) {wy:e}");

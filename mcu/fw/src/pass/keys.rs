@@ -1,13 +1,15 @@
 //! Key and menu helpers: menu_key, generator keys, FFT view, trigger centre, chords, focus.
-use crate::{keypad, msc, settings_io, dma};
-use crate::pass::battery::{BatterySource, menu_effects, MenuEffects};
+use crate::pass::battery::{BatterySource, MenuEffects, menu_effects};
 use crate::pass::image::about_close;
 use crate::pass::modes::dmm_service;
 use crate::pass::notes::{file_result_note, note_show, shot_mark};
 use crate::pass::screen::{FrameState, screen_view, screenshot_flash, task_percent};
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel, selfcal_end, table_state_set};
-use crate::pass::state::{AcqState, app_view, FileState, Mode, Pass, Pending, PowerState, Store, Time, UiState, UsbState};
+use crate::pass::state::{
+    AcqState, FileState, Mode, Pass, Pending, PowerState, Store, Time, UiState, UsbState, app_view,
+};
 use crate::pass::timers::key_acts;
+use crate::{dma, keypad, msc, settings_io};
 use app::key_route::{KeyStep, KeyUi};
 
 /// A host that wrote within this time may still hold dirty FAT/dir sectors; Save -> File waits it out.
@@ -57,8 +59,21 @@ pub(crate) fn menu_key(
         KeyStep::Menu { event, overlay } => (event, overlay),
     };
     // About, Upgrade arm (battery floor) and disarm: ui::menu::effects (host-tested call counts)
-    let note = menu_effects(&mut ui.menu, event, &mut MenuEffects { disk, kick, fpga, battery, about: &mut ui.about, redraw: &mut ui.redraw });
-    if event == ui::menu::Event::Do(ui::menu::Act::Upgrade) && ui.menu.upgrade() == ui::menu::UpgradeState::Armed {
+    let note = menu_effects(
+        &mut ui.menu,
+        event,
+        &mut MenuEffects {
+            disk,
+            kick,
+            fpga,
+            battery,
+            about: &mut ui.about,
+            redraw: &mut ui.redraw,
+        },
+    );
+    if event == ui::menu::Event::Do(ui::menu::Act::Upgrade)
+        && ui.menu.upgrade() == ui::menu::UpgradeState::Armed
+    {
         note_show(&mut ui.note, |n| n.upgrade_armed(ms)); // the arm result was only on the console before
     }
     if overlay_key {
@@ -70,7 +85,15 @@ pub(crate) fn menu_key(
     }
     // the rest of a scope-mode key: app::command::App::key_after_menu (host-tested)
     let (app, mut ports) = app_view!(acq, &mut *fpga);
-    let after = app.key_after_menu(&mut ports, &mut ui.menu, &mut ui.cursors, &mut ui.note, press, event, ms);
+    let after = app.key_after_menu(
+        &mut ports,
+        &mut ui.menu,
+        &mut ui.cursors,
+        &mut ui.note,
+        press,
+        event,
+        ms,
+    );
     if after.redraw {
         ui.redraw.request();
     }
@@ -89,7 +112,11 @@ fn recall_setup(
     fpga: &mut impl fpgamap::Bus,
 ) {
     let mut user = *setup;
-    app::controls::apply_menu(&mut user, &app::controls::menu_choices(acq.app.settings(), &acq.shadow), acq.acquire.engine.trig_means());
+    app::controls::apply_menu(
+        &mut user,
+        &app::controls::menu_choices(acq.app.settings(), &acq.shadow),
+        acq.acquire.engine.trig_means(),
+    );
     if acq.app.acq_setup().is_some() {
         selfcal_cancel(fpga, acq, ui, stored); // before the restart
     }
@@ -127,7 +154,12 @@ pub(crate) fn fft_view_apply(
 /// Main loop, `CentreWait::pending` set: the source's record arrived -> the pending chord centres the level now; none by
 /// `CentreWait::deadline_ms` -> red "No signal" note, flag cleared.
 #[inline(never)]
-pub(crate) fn trigger_centre_pending(acq: &mut AcqState, ui: &mut UiState, fpga: &mut impl fpgamap::Bus, ms: u32) {
+pub(crate) fn trigger_centre_pending(
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    fpga: &mut impl fpgamap::Bus,
+    ms: u32,
+) {
     let (app, mut ports) = app_view!(acq, &mut *fpga);
     if app.centre_tick(&mut ports, &mut ui.note, ms) {
         ui.redraw.request();
@@ -165,7 +197,14 @@ pub(crate) fn key_press(
     }
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, disk);
-    let ref_key = files.ref_io.key_event(event, &ui.menu, acq.app.settings(), &mut drive, fpga, &mut ui.redraw);
+    let ref_key = files.ref_io.key_event(
+        event,
+        &ui.menu,
+        acq.app.settings(),
+        &mut drive,
+        fpga,
+        &mut ui.redraw,
+    );
     if let Some(w) = ref_key.menu {
         acq.app.apply_ref_menu(w);
     }
@@ -199,13 +238,18 @@ pub(crate) fn pass_keys(
     keys.poll(gpioc, gpioe, now, ms);
     let held = app::keyscan::held(keys.code, &ui.console_hold, ms);
     // timers: a press while the backlight is dark only wakes it (it and its repeats do not act).
-    let press = ui.key_events.update(held, ms).filter(|p| key_acts(ui, acq.app.settings(), ms, p.repeat, fpga));
+    let press = ui
+        .key_events
+        .update(held, ms)
+        .filter(|p| key_acts(ui, acq.app.settings(), ms, p.repeat, fpga));
     if dmm_service(ui, &mut acq.app, dmm, rcu, port_a, gpiob, gpiod, fpga, ms) {
         ui.redraw.request();
     }
     // a key press runs its body (cold flash, mcu/fw/memory.x) per press; per pass only the scan and the DMM link
     if let Some(press) = press {
-        keys_press_run(fpga, time, battery, flash, port_a, acq, ui, disk, files, pending, press, ms);
+        keys_press_run(
+            fpga, time, battery, flash, port_a, acq, ui, disk, files, pending, press, ms,
+        );
     }
 }
 
@@ -232,7 +276,20 @@ fn keys_press_run(
     if key_cancels_selfcal(acq, ui, &files.saver.saved.selfcal, fpga) {
         return;
     }
-    pending.loop_exempt |= key_press(ui, acq, files, press, true, ms, fpga, time, Store { flash, port_a }, battery, disk).2;
+    pending.loop_exempt |= key_press(
+        ui,
+        acq,
+        files,
+        press,
+        true,
+        ms,
+        fpga,
+        time,
+        Store { flash, port_a },
+        battery,
+        disk,
+    )
+    .2;
 }
 
 #[inline(never)]
@@ -353,13 +410,29 @@ fn menu_act_run(
 /// the usual "Busy - retry".
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, one menu action
-pub(crate) fn restore_act(time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {
+pub(crate) fn restore_act(
+    time: Time<'_>,
+    store: Store<'_>,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    ms: u32,
+) {
     let mut kick = time.kick();
-    match crate::drive::restore_table(store.flash, store.port_a, &mut kick, &mut usb.disk, crate::acquire::calibration()) {
+    match crate::drive::restore_table(
+        store.flash,
+        store.port_a,
+        &mut kick,
+        &mut usb.disk,
+        crate::acquire::calibration(),
+    ) {
         Ok(state) => {
             files.calib.table = state;
             table_state_set(acq, state);
-            note_show(&mut ui.note, |n| n.table_restored(ms, state == settings::table::State::Equal));
+            note_show(&mut ui.note, |n| {
+                n.table_restored(ms, state == settings::table::State::Equal)
+            });
         }
         Err(_) => note_show(&mut ui.note, |n| {
             n.file_result(ms, ui::note::FileResult::Busy, "");
@@ -397,8 +470,25 @@ fn file_act(
         ui.redraw.request();
     } else if image {
         // Screenshot(target flash); the key cleared the previous note
-        let state = FrameState { view: screen_view!(ui, acq, power, files), progress: task_percent(acq.app.selfcal(), files, &usb.disk), shadow: &acq.shadow };
-        if screenshot_flash(&mut ui.sweep, ui.frame, &mut ui.redraw, &mut ui.held_drawn, &mut acq.acquire, &state, fpga, dma, time.clock, &mut files.shot).is_some() {
+        let state = FrameState {
+            view: screen_view!(ui, acq, power, files),
+            progress: task_percent(acq.app.selfcal(), files, &usb.disk),
+            shadow: &acq.shadow,
+        };
+        if screenshot_flash(
+            &mut ui.sweep,
+            ui.frame,
+            &mut ui.redraw,
+            &mut ui.held_drawn,
+            &mut acq.acquire,
+            &state,
+            fpga,
+            dma,
+            time.clock,
+            &mut files.shot,
+        )
+        .is_some()
+        {
             shot_mark(&mut files.shot_from_key, shot_key);
         } else {
             // the request was refused (a save still removes its failed file, or the read-out refuses the claim)
@@ -409,14 +499,26 @@ fn file_act(
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);
         let probe = acq.app.settings().probe_tag(ch);
-        if crate::readout::get().refusing(fpgamap::readout::Holder::Csv) == Some(fpgamap::readout::Holder::Screen) {
+        if crate::readout::get().refusing(fpgamap::readout::Holder::Csv)
+            == Some(fpgamap::readout::Holder::Screen)
+        {
             // SCPI read-out: a CHn? query holds the read-out path (at most the take's Acq::ready_deadline_ms)
             ui.menu.set_note(a, "Busy");
             ui.redraw.request();
         } else if let Some(o) = {
             // the key preempts a shadow run (the loop is on by default; as a host read-out, B4 Failed)
             acq.shadow.abort(&mut *fpga);
-            files.csv.request(fpga, crate::readout::get(), number, ch, probe, acq.app.acq_setup().as_ref(), acq.app.meas_last()[ch], ms, acq.acquire.engine.record())
+            files.csv.request(
+                fpga,
+                crate::readout::get(),
+                number,
+                ch,
+                probe,
+                acq.app.acq_setup().as_ref(),
+                acq.app.meas_last()[ch],
+                ms,
+                acq.acquire.engine.record(),
+            )
         } {
             crate::console_cmd::push_save_line(usb.cdc_tx, &o);
             file_result_note(ui, ms, o.note, o.name);
@@ -429,11 +531,26 @@ fn file_act(
 /// once only when it cannot start. Own frame, cold.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn fft_export(acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {
+fn fft_export(
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    ms: u32,
+) {
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
     let (rate, ch_on) = (shown.acq().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
-    let off = [0, 1].map(|c| ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe_factor(c)));
-    let o = files.fft_csv.request(acq.shadow.fft_view_cfg(), rate, ch_on, off, acq.shadow.fft_traces(), ms);
+    let off = [0, 1].map(|c| {
+        ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe_factor(c))
+    });
+    let o = files.fft_csv.request(
+        acq.shadow.fft_view_cfg(),
+        rate,
+        ch_on,
+        off,
+        acq.shadow.fft_traces(),
+        ms,
+    );
     super::files::export_end(o, ui, usb, ms);
     ui.redraw.request();
 }
@@ -442,7 +559,15 @@ fn fft_export(acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn list_act(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
+fn list_act(
+    fpga: &mut impl fpgamap::Bus,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    ms: u32,
+    a: ui::menu::Act,
+) {
     use fpgamap::decode_table::Move;
     use ui::menu::Act;
     if a == Act::DecodeExport {
@@ -468,7 +593,11 @@ fn list_act(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, 
         _ => return,
     };
     let cursor = ui.menu.list_cursor();
-    let Some((total, jump)) = acq.decode.page().map(|p| (p.total, cursor.entry(p.first, p.entries).map(|e| p.offset + e.start))) else {
+    let Some((total, jump)) = acq
+        .decode
+        .page()
+        .map(|p| (p.total, cursor.entry(p.first, p.entries).map(|e| p.offset + e.start)))
+    else {
         return;
     };
     if a == Act::ListJump {
@@ -487,13 +616,30 @@ fn list_act(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, 
 /// of the stack-frame budget check.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-pub(crate) fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
-    if !matches!(a, ui::menu::Act::SaveSetting | ui::menu::Act::CallSetting | ui::menu::Act::DefaultSetting | ui::menu::Act::FactorySetting) {
+pub(crate) fn setting_act(
+    fpga: &mut impl fpgamap::Bus,
+    time: Time<'_>,
+    store: Store<'_>,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    ms: u32,
+    a: ui::menu::Act,
+) {
+    if !matches!(
+        a,
+        ui::menu::Act::SaveSetting
+            | ui::menu::Act::CallSetting
+            | ui::menu::Act::DefaultSetting
+            | ui::menu::Act::FactorySetting
+    ) {
         return;
     }
     let mut kick = time.kick();
     let slot_setting = ui::menu::Setting::SaveSlot as usize;
-    let slot = (acq.app.settings().get(ui::menu::Setting::SaveSlot) as usize).min(settings::SLOTS - 1);
+    let slot =
+        (acq.app.settings().get(ui::menu::Setting::SaveSlot) as usize).min(settings::SLOTS - 1);
     let now = acq.app.saved_state();
     // S1..S8 live on the drive (Saver::slot_op / load_slot); a refusal shows its note.
     let load = match a {
@@ -511,24 +657,26 @@ pub(crate) fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: S
             }
             None
         }
-        ui::menu::Act::CallSetting => match files.saver.load_slot(slot, &mut store.drive(&mut kick, &mut usb.disk)) {
-            Ok(Some(st)) => Some(st),
-            Ok(None) => {
-                note_show(&mut ui.note, |n| n.setting_empty(ms, slot));
-                None
+        ui::menu::Act::CallSetting => {
+            match files.saver.load_slot(slot, &mut store.drive(&mut kick, &mut usb.disk)) {
+                Ok(Some(st)) => Some(st),
+                Ok(None) => {
+                    note_show(&mut ui.note, |n| n.setting_empty(ms, slot));
+                    None
+                }
+                Err(settings_io::LoadError::NoDrive) => {
+                    note_show(&mut ui.note, |n| {
+                        n.file_result(ms, files.saver.no_store(), "");
+                    });
+                    None
+                }
+                Err(e) => {
+                    ui.menu.set_note(a, e.note()); // "USB busy", "Read error": no fixed note text yet
+                    ui.redraw.request();
+                    None
+                }
             }
-            Err(settings_io::LoadError::NoDrive) => {
-                note_show(&mut ui.note, |n| {
-                    n.file_result(ms, files.saver.no_store(), "");
-                });
-                None
-            }
-            Err(e) => {
-                ui.menu.set_note(a, e.note()); // "USB busy", "Read error": no fixed note text yet
-                ui.redraw.request();
-                None
-            }
-        },
+        }
         ui::menu::Act::DefaultSetting => Some(settings_io::defaults()),
         ui::menu::Act::FactorySetting => {
             files.saver.saved.factory(settings_io::defaults());
@@ -572,8 +720,8 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: &'
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
-    use files::logger::{Source, LOG_FILE_NAMES};
     use app::scpi_tree::Mode;
+    use files::logger::{LOG_FILE_NAMES, Source};
     let mode = acq.app.mode();
     let running = files.log.active();
     let note: &'static str = if a == ui::menu::Act::LogStop {
@@ -591,11 +739,17 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
         let u = acq.app.settings();
         let src = match mode {
             Mode::Dmm => Some(Source::Dmm),
-            Mode::Osc => Some(Source::Scope { mask: u.measures_shown(), ch: u.measure_source() as u8, probe: u.measure_probe() }),
+            Mode::Osc => Some(Source::Scope {
+                mask: u.measures_shown(),
+                ch: u.measure_source() as u8,
+                probe: u.measure_probe(),
+            }),
             _ => None,
         };
         let name = LOG_FILE_NAMES[(u.get(ui::menu::Setting::FileNumber) as usize).min(7)];
-        match src.map(|s| files.log.start(name, u.get(ui::menu::Setting::LogInterval) as usize, s, ms)) {
+        match src
+            .map(|s| files.log.start(name, u.get(ui::menu::Setting::LogInterval) as usize, s, ms))
+        {
             Some(Ok(())) => {
                 acq.app.set_log_running(true);
                 "Logging"

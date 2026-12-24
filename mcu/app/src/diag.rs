@@ -6,7 +6,8 @@
 use core::ops::Range;
 
 /// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge); the last bin = the rest.
-pub const EDGES_US: [u32; 11] = [100, 250, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 100_000];
+pub const EDGES_US: [u32; 11] =
+    [100, 250, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 100_000];
 pub const BINS: usize = EDGES_US.len() + 1;
 
 /// cortex-m-rt `paint-stack` value (STACK_PAINT_VALUE): the reset handler fills `_stack_end`..`_stack_start` with it.
@@ -85,7 +86,13 @@ pub struct StepStats {
 
 impl StepStats {
     pub const fn new() -> Self {
-        StepStats { max_us: 0, max_tag: 0, step_us: [0; STEP_TAGS], step_n: [0; STEP_TAGS], step_sum_us: [0; STEP_TAGS] }
+        StepStats {
+            max_us: 0,
+            max_tag: 0,
+            step_us: [0; STEP_TAGS],
+            step_n: [0; STEP_TAGS],
+            step_sum_us: [0; STEP_TAGS],
+        }
     }
 
     /// One step of `tag` took `us`.
@@ -105,7 +112,9 @@ impl StepStats {
     #[inline]
     pub fn mean_us(&self, tag: u8) -> u32 {
         let t = (tag as usize).min(STEP_TAGS - 1);
-        self.step_sum_us[t].checked_div(self.step_n[t] as u64).map_or(0, |m| m.min(u32::MAX as u64) as u32)
+        self.step_sum_us[t]
+            .checked_div(self.step_n[t] as u64)
+            .map_or(0, |m| m.min(u32::MAX as u64) as u32)
     }
 }
 
@@ -253,7 +262,12 @@ pub fn frame_unstacked(cfsr: u32) -> bool {
 /// Record of a fault with a stacked exception frame (HardFault). Layout: [kind, pc, lr, xpsr, CFSR, HFSR, ICSR, MMFAR,
 /// frame SP]. When stacking failed (`frame_unstacked`) pc, lr and xpsr are written 0 (unreliable, not the faulting
 /// context); the frame SP (= SP at exception entry minus the frame) and MMFAR still locate the fault.
-pub fn frame_record(kind: u32, frame_pc_lr_xpsr: [u32; 3], frame_sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
+pub fn frame_record(
+    kind: u32,
+    frame_pc_lr_xpsr: [u32; 3],
+    frame_sp: u32,
+    st: FaultStatus,
+) -> [u32; FAULT_RECORD_WORDS] {
     let [pc, lr, xpsr] = if frame_unstacked(st.cfsr) { [0; 3] } else { frame_pc_lr_xpsr };
     [kind, pc, lr, xpsr, st.cfsr, st.hfsr, st.icsr, st.mmfar, frame_sp]
 }
@@ -297,7 +311,11 @@ pub fn panic_calls(frame: u32, stack: Range<u32>, read: impl Fn(u32) -> u32) -> 
 
 /// Record of a panic: `calls` (`panic_calls`) in the words pc, lr, xpsr, CFSR and HFSR; `sp` as
 /// `plain_record`.
-pub fn panic_record(calls: [u32; PANIC_CALLS], sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
+pub fn panic_record(
+    calls: [u32; PANIC_CALLS],
+    sp: u32,
+    st: FaultStatus,
+) -> [u32; FAULT_RECORD_WORDS] {
     let [a, b, c, d, e] = calls;
     [KIND_PANIC, a, b, c, d, e, st.icsr, st.mmfar, sp]
 }
@@ -321,8 +339,12 @@ pub enum Crash {
 /// Reads the crash record.
 pub fn crash_of(words: &[u32; FAULT_RECORD_WORDS]) -> Crash {
     match *words {
-        [KIND_HARDFAULT, pc, lr, _, cfsr, ..] => Crash::Fault { kind: "HFLT", pc, lr, cfsr, irq: None },
-        [KIND_UNHANDLED_IRQ, pc, lr, irq, cfsr, ..] => Crash::Fault { kind: "IRQ?", pc, lr, cfsr, irq: Some(irq as i32) },
+        [KIND_HARDFAULT, pc, lr, _, cfsr, ..] => {
+            Crash::Fault { kind: "HFLT", pc, lr, cfsr, irq: None }
+        }
+        [KIND_UNHANDLED_IRQ, pc, lr, irq, cfsr, ..] => {
+            Crash::Fault { kind: "IRQ?", pc, lr, cfsr, irq: Some(irq as i32) }
+        }
         [KIND_PANIC, a, b, c, d, e, ..] => Crash::Panic { calls: [a, b, c, d, e] },
         _ => Crash::None,
     }
@@ -332,13 +354,27 @@ pub fn crash_of(words: &[u32; FAULT_RECORD_WORDS]) -> Crash {
 mod fault_record_tests {
     use super::*;
 
-    const ST: FaultStatus = FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
+    const ST: FaultStatus =
+        FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
 
     #[test]
     fn frame_record_keeps_the_frame_when_stacked() {
         // CFSR 0x82 = DACCVIOL + MMARVALID: the frame was stacked, pc/lr/xpsr are the faulting context.
         let r = frame_record(1, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST);
-        assert_eq!(r, [1, 0x0800_1234, 0x0800_2001, 0x6100_0000, 0x82, 0x4000_0000, 3, 0x2000_0100, 0x2000_05a0]);
+        assert_eq!(
+            r,
+            [
+                1,
+                0x0800_1234,
+                0x0800_2001,
+                0x6100_0000,
+                0x82,
+                0x4000_0000,
+                3,
+                0x2000_0100,
+                0x2000_05a0
+            ]
+        );
     }
 
     #[test]
@@ -378,28 +414,52 @@ mod fault_record_tests {
     #[test]
     fn panic_calls_follow_the_frame_pointers() {
         // Handler frame at +4, then +0x10 and +0x18; the last saved pointer lies outside the stack.
-        let stack = [9, 0x2000_1010, 0x0801_0001, 9, 0x2000_1018, 0x0802_0005, 0x4000_0000, 0x0803_0009];
+        let stack =
+            [9, 0x2000_1010, 0x0801_0001, 9, 0x2000_1018, 0x0802_0005, 0x4000_0000, 0x0803_0009];
         assert_eq!(calls(&stack, 0x2000_1004), [0x0802_0002, 0x0803_0006, 0, 0, 0]);
     }
 
     #[test]
     fn panic_calls_keep_the_innermost_ones_of_a_long_chain() {
-        let stack: [u32; 40] =
-            core::array::from_fn(|i| if i % 2 == 0 { 0x2000_1008 + 4 * i as u32 } else { 0x0800_0003 + 0x80 * (i as u32 - 1) });
-        assert_eq!(calls(&stack, 0x2000_1000), [0x0800_0100, 0x0800_0200, 0x0800_0300, 0x0800_0400, 0x0800_0500]);
+        let stack: [u32; 40] = core::array::from_fn(|i| {
+            if i % 2 == 0 {
+                0x2000_1008 + 4 * i as u32
+            } else {
+                0x0800_0003 + 0x80 * (i as u32 - 1)
+            }
+        });
+        assert_eq!(
+            calls(&stack, 0x2000_1000),
+            [0x0800_0100, 0x0800_0200, 0x0800_0300, 0x0800_0400, 0x0800_0500]
+        );
     }
 
     #[test]
     fn panic_calls_read_only_the_stack() {
         // No frame at all: below, above, across the top, not aligned.
-        for frame in [0, 0x2000_0FFC, 0x2000_1010, 0x2000_100C, 0x2000_1001, 0x2000_1006, u32::MAX, 0xFFFF_FFFC] {
+        for frame in [
+            0,
+            0x2000_0FFC,
+            0x2000_1010,
+            0x2000_100C,
+            0x2000_1001,
+            0x2000_1006,
+            u32::MAX,
+            0xFFFF_FFFC,
+        ] {
             assert_eq!(calls(&[7; 4], frame), [0; PANIC_CALLS], "frame {frame:#x}");
         }
         // The last full frame at the top is read.
-        assert_eq!(calls(&[0x2000_1008, 7, 0, 0x0800_0003], 0x2000_1000), [0x0800_0000, 0, 0, 0, 0]);
+        assert_eq!(
+            calls(&[0x2000_1008, 7, 0, 0x0800_0003], 0x2000_1000),
+            [0x0800_0000, 0, 0, 0, 0]
+        );
         // A frame that points at itself or downwards ends the walk.
         for next in [0x2000_1008, 0x2000_1000, 0x2000_100C] {
-            assert_eq!(calls(&[0x2000_1008, 7, next, 0x0800_0003, 0, 0], 0x2000_1000), [0x0800_0000, 0, 0, 0, 0]);
+            assert_eq!(
+                calls(&[0x2000_1008, 7, next, 0x0800_0003, 0, 0], 0x2000_1000),
+                [0x0800_0000, 0, 0, 0, 0]
+            );
         }
         // Any stack content and any frame: `calls` fails on a read outside.
         let mut x = 0x1234_5678u32;
@@ -421,16 +481,36 @@ mod fault_record_tests {
     #[test]
     fn panic_record_holds_the_calls() {
         let r = panic_record(CALLS, 0x2000_1000, ST);
-        assert_eq!(r, [KIND_PANIC, 0x0801_0000, 0x0802_0000, 0x0803_0000, 0x0804_0000, 0, 3, 0x2000_0100, 0x2000_1000]);
+        assert_eq!(
+            r,
+            [
+                KIND_PANIC,
+                0x0801_0000,
+                0x0802_0000,
+                0x0803_0000,
+                0x0804_0000,
+                0,
+                3,
+                0x2000_0100,
+                0x2000_1000
+            ]
+        );
     }
 
     #[test]
     fn crash_of_each_kind() {
         assert_eq!(crash_of(&panic_record(CALLS, 0, ST)), Crash::Panic { calls: CALLS });
-        let h = frame_record(KIND_HARDFAULT, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST);
-        assert_eq!(crash_of(&h), Crash::Fault { kind: "HFLT", pc: 0x0800_1234, lr: 0x0800_2001, cfsr: 0x82, irq: None });
+        let h =
+            frame_record(KIND_HARDFAULT, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST);
+        assert_eq!(
+            crash_of(&h),
+            Crash::Fault { kind: "HFLT", pc: 0x0800_1234, lr: 0x0800_2001, cfsr: 0x82, irq: None }
+        );
         let i = plain_record(KIND_UNHANDLED_IRQ, -1i32 as u32, 0x2000_1000, ST);
-        assert_eq!(crash_of(&i), Crash::Fault { kind: "IRQ?", pc: 0, lr: 0, cfsr: 0x82, irq: Some(-1) });
+        assert_eq!(
+            crash_of(&i),
+            Crash::Fault { kind: "IRQ?", pc: 0, lr: 0, cfsr: 0x82, irq: Some(-1) }
+        );
     }
 
     #[test]
