@@ -539,7 +539,7 @@ pub enum ShadowCmd {
     /// run starts over the pending compute, its FFT pops wait for it.
     ///
     /// `SHADOW DEFER <0|1|2>` -> `SHADOW DEFER <0|1|2>`
-    ShadowDefer(u8),
+    ShadowDefer(fpgamap::take::DeferMode),
     /// `SHADOW SPREAD <us>` -> `SHADOW SPREAD <us>` (run-step time between two deferred FFT compute steps, default
     ///     4500; the value 3000..=99999 sets it; a bare `SHADOW SPREAD` is an unknown command)
     ShadowSpread(u32),

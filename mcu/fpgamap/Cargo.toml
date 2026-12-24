@@ -21,6 +21,8 @@ scope-core = { path = "../scope-core", features = ["test-support"] }
 [features]
 # what only the console debug commands need (shadow/debug_reads.rs, RAW FFT runs); hds307s-fw forwards its own debug-cmds
 debug-cmds = []
+# the step time counters of LOOP READY? / LOOP SUMS? (shadow/step_times.rs); hds307s-fw forwards its own debug-deep
+debug-deep = ["debug-cmds"]
 # spans::upload's test model of the FPGA span port (span_port.rs, a fpga-model behaviour); enabled by the ui
 # dev-dependency, never in the fw (the fw build has no fpga-model)
 span-port-model = ["dep:fpga-model"]

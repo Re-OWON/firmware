@@ -304,7 +304,7 @@ grammar! {
     SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::ShadowStart(None)),
     #[cfg(feature = "debug-deep")]
     SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
-        [b' ', d @ b'0'..=b'2'] => Action::Shadow(ShadowCmd::ShadowDefer(d - b'0')),
+        [b' ', d] => Action::Shadow(ShadowCmd::ShadowDefer(fpgamap::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
         _ => return None,
     },
     #[cfg(feature = "debug-deep")]

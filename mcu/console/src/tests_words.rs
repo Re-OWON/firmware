@@ -8,6 +8,7 @@ use Action::{Device, Flash, Probe};
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
 #[cfg(feature = "debug-cmds")]
 use fpgamap::gen::{Gen, Load, Shape};
+use fpgamap::take::DeferMode;
 #[cfg(feature = "debug-cmds")]
 use scope_core::fft::{Mode, Source, Window};
 
@@ -185,7 +186,7 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
 const SHADOW_AND_RECORD: &[Taken] = taken! {
     b"SHADOW" => Shadow(ShadowCmd::ShadowStart(None)),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW DEFER 2" => Shadow(ShadowCmd::ShadowDefer(2)),
+    b"SHADOW DEFER 2" => Shadow(ShadowCmd::ShadowDefer(DeferMode::Overdue)),
     #[cfg(feature = "debug-deep")]
     b"SHADOW SPREAD 3000" => Shadow(ShadowCmd::ShadowSpread(3000)),
     #[cfg(feature = "debug-deep")]

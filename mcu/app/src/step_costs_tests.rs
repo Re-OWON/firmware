@@ -3,11 +3,11 @@
 use crate::shadow_loop::{
     FOLLOW_STEPS, PASS_BUDGET_US, PASS_FIT_US, StepCosts, defer_again, step_again,
 };
-use fpgamap::shadow::{DECODE_TAG, DEFER_TAG, SPAN_UPLOAD_TAG};
+use fpgamap::shadow::StepTag;
 use std::vec::Vec;
 
 /// Timing step (LOOP? tag 9).
-const TIMING: u8 = 9;
+const TIMING: StepTag = StepTag::Timing;
 
 fn after(steps: &[(u32, usize)]) -> StepCosts {
     let mut c = StepCosts::new();
@@ -24,11 +24,11 @@ fn chains(c: &StepCosts, pass_us: u32) -> bool {
 #[test]
 fn before_its_first_step_a_tag_costs_nothing_and_the_first_step_is_the_estimate() {
     let mut c = StepCosts::new();
-    assert!((0..=u8::MAX).all(|t| c.est_us(t) == 0));
+    assert!(StepTag::ALL.into_iter().all(|t| c.est_us(t) == 0));
     assert!(chains(&c, PASS_BUDGET_US - 1));
     c.ran(TIMING, 1_350);
     assert_eq!(c.est_us(TIMING), 1_350);
-    assert!((0..=u8::MAX).filter(|&t| t != TIMING).all(|t| c.est_us(t) == 0));
+    assert!(StepTag::ALL.into_iter().filter(|&t| t != TIMING).all(|t| c.est_us(t) == 0));
     // a measured 0 us is a measurement: the next step does not count as the first
     let zero = after(&[(0, 1), (800, 1)]);
     assert_eq!(zero.est_us(TIMING), 100);
@@ -37,12 +37,12 @@ fn before_its_first_step_a_tag_costs_nothing_and_the_first_step_is_the_estimate(
 #[test]
 fn tags_that_never_chain_have_no_estimate() {
     let mut c = StepCosts::new();
-    for tag in [SPAN_UPLOAD_TAG, DECODE_TAG, u8::MAX] {
+    for tag in [StepTag::SpanUpload, StepTag::Decode] {
         c.ran(tag, 1_000);
     }
     assert_eq!(c, StepCosts::new());
-    c.ran(DEFER_TAG, 1_468);
-    assert_eq!(c.est_us(DEFER_TAG), 1_468);
+    c.ran(StepTag::Defer, 1_468);
+    assert_eq!(c.est_us(StepTag::Defer), 1_468);
 }
 
 /// Hours at one timebase, then another: FOLLOW_STEPS steps later at most 1/8 of the change is left.
@@ -94,11 +94,11 @@ fn uneven_compute_steps_pack_as_with_their_mean() {
     let mut pack = |fixed: Option<u32>| {
         let (mut passes, mut pass_us, mut n) = (Vec::new(), 0, 0);
         for (i, &us) in STEPS.iter().enumerate() {
-            c.ran(DEFER_TAG, us);
+            c.ran(StepTag::Defer, us);
             pass_us += us;
             n += 1;
-            let est = fixed.unwrap_or(c.est_us(DEFER_TAG));
-            if !defer_again(i < 7, DEFER_TAG, n, pass_us, PASS_BUDGET_US, est) {
+            let est = fixed.unwrap_or(c.est_us(StepTag::Defer));
+            if !defer_again(i < 7, StepTag::Defer, n, pass_us, PASS_BUDGET_US, est) {
                 passes.push(core::mem::take(&mut pass_us));
                 n = 0;
             }

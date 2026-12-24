@@ -2,6 +2,7 @@
 extern crate std;
 use super::*;
 #[cfg(feature = "debug-cmds")]
+use fpgamap::take::DeferMode;
 use scope_core::fft::{Mode, Source, Window};
 use std::vec::Vec;
 
@@ -489,17 +490,17 @@ fn every_command_maps_to_its_action() {
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 0", end),
-            Action::Shadow(ShadowCmd::ShadowDefer(0))
+            Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Off))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 1", end),
-            Action::Shadow(ShadowCmd::ShadowDefer(1))
+            Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Wanted))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 2", end),
-            Action::Shadow(ShadowCmd::ShadowDefer(2))
+            Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Overdue))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
@@ -1075,7 +1076,7 @@ fn numeric_arguments_are_range_checked() {
     #[cfg(feature = "debug-deep")]
     assert!(matches!(
         line(&mut c, b"SHADOW DEFER 2", b'\n'),
-        Action::Shadow(ShadowCmd::ShadowDefer(2))
+        Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Overdue))
     ));
     #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"SHADOW DEFER 3", b'\n')), b"ERR SHADOW DEFER <0|1|2>\r\n");
