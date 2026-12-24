@@ -7,6 +7,7 @@ mod gen_render;
 mod json;
 mod raw_record;
 mod read_bar;
+mod scene;
 mod scope_cmd;
 mod scope_reply;
 mod screens;
@@ -169,7 +170,7 @@ const OPTIONS: [Opt; 15] = [
             0
         },
     },
-    // The product screens of `fresh_screens()`
+    // The product screens of the `Group::Fresh` scenes (scene.rs)
     // against the saved reference pictures `ref/fresh_check/*.png` per `ui::Code` pixel, no mask; diff PNGs into <out_dir>;
     // exit 0 = every screen equal.
     Opt {

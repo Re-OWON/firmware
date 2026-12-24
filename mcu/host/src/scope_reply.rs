@@ -2,14 +2,13 @@
 //! `%SETUP3` record and its keyword text (saved logs) are read by the same field table of the
 //! console crate (reply/keys.rs `Setup2`, `Setup3`); a `%SETUP` record is read as its text.
 use crate::raw_record;
-use console::reply::fields::{BadWord, Fields, MISSING, Rows, Source, of_record};
+use console::reply::fields::{BadWord, Fields, Rows, Source, of_record};
 use console::reply::keys::{ImagePanel, Setup2, Setup3};
 use fpgamap::acq::{Depth, Slope, Sweep};
 use fpgamap::decode_job::Idle;
 use fpgamap::fe::Coupling;
 use fpgamap::fft::{Fft, Size, Source as FftSource, Window};
 use fpgamap::start::{AcqMode, Setup};
-use std::fmt::Debug;
 use std::str::FromStr;
 use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
 use ui::refs::{Missing, RefShown};
@@ -152,11 +151,10 @@ impl<'a> Words<'a> {
     fn num<T: FromStr>(&mut self) -> Result<T, BadWord> {
         self.next()?.parse().map_err(|_| BadWord { field: "", value: 0 })
     }
-    /// The one of `all` whose name (`Debug`) is the next word.
-    fn named<T: Debug + Copy>(&mut self, all: &[T]) -> Result<T, BadWord> {
+    /// The value the next word names, by the `from_name` table of its type.
+    fn named<T>(&mut self, from_name: fn(&str) -> Option<T>) -> Result<T, BadWord> {
         let name = self.next()?.trim_matches(self.quotes);
-        let found = all.iter().find(|v| format!("{v:?}") == name);
-        found.copied().ok_or(BadWord { field: "", value: 0 })
+        from_name(name).ok_or(BadWord { field: "", value: 0 })
     }
 }
 
@@ -174,7 +172,7 @@ impl<'a> Source<'a> for Words<'a> {
         Ok([self.num()?, self.num()?, self.num()?, self.num()?])
     }
     fn missing(&mut self) -> Result<Missing, BadWord> {
-        self.named(&MISSING)
+        self.named(Missing::from_name)
     }
     fn text(&mut self) -> Result<&'a str, BadWord> {
         self.next()
@@ -400,7 +398,7 @@ impl ScopeState {
 fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord> {
     match key {
         "tb" => s.tb = v.num()?,
-        "sweep" => s.sweep = v.named(&[Sweep::Auto, Sweep::Normal, Sweep::Single])?,
+        "sweep" => s.sweep = v.named(Sweep::from_name)?,
         "trig" => s.trig_source = v.num::<u8>()?.wrapping_sub(1),
         "lv" => s.trig_level_px = v.num()?,
         "ch1" | "ch2" => {
@@ -413,14 +411,13 @@ fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord>
             };
             (c.range, c.pos) = (range, pos);
         }
-        "depth" => s.depth = v.named(&Depth::ALL)?,
+        "depth" => s.depth = v.named(Depth::from_name)?,
         "hpos" => s.h_pos_ps = v.num()?,
-        "slope" => s.slope = v.named(&[Slope::Rising, Slope::Falling])?,
+        "slope" => s.slope = v.named(Slope::from_name)?,
         "xy" => s.xy = v.next()? == "1",
-        "mode" => s.mode = v.named(&[AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes])?,
+        "mode" => s.mode = v.named(AcqMode::from_name)?,
         "cpl1" | "cpl2" => {
-            s.ch[usize::from(key == "cpl2")].coupling =
-                v.named(&[Coupling::Dc, Coupling::Ac, Coupling::Gnd])?;
+            s.ch[usize::from(key == "cpl2")].coupling = v.named(Coupling::from_name)?;
         }
         _ => return Ok(false),
     }

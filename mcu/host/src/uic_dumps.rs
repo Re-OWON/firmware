@@ -6,19 +6,11 @@
 //! keys through the product code (`Menu::key`, `GenUi::key`, the note rules of the fw), so the index and the picture cannot
 //! drift apart. Start states: scope scenes = the scope screen at power-up; gen_* = the GEN screen at power-up; dmm_* = the
 //! DMM screen just entered.
+use crate::scene::{Group, Scene, scenes};
 use std::{fs, path::Path};
-use ui::Image;
 use ui::fixture::Fixture;
 use ui::menu::{Act, Event, Key, Menu, Setting, UserSettings};
-use ui::screen::{Overlay, Page, draw};
-
-/// One scene: the name, the keys column, the why column (direct scenes) and the picture.
-pub struct Scene {
-    pub name: &'static str,
-    pub keys: String,
-    pub why: &'static str,
-    pub img: Box<Image>,
-}
+use ui::screen::{Overlay, Page};
 
 fn names(keys: &[Key]) -> String {
     keys.iter().map(|k| k.name()).collect::<Vec<_>>().join(" ")
@@ -61,7 +53,7 @@ fn scope_scene(
 ) -> Scene {
     let (m, u, _) = menu_after(keys, |_| ());
     let s = fx.screen(Page::Scope, &m, &u, overlay);
-    Scene { name, keys: names(keys), why, img: crate::render(|b| draw(b, &s, false)) }
+    Scene::product(name, &s, false).indexed(names(keys), why)
 }
 
 /// The GEN screen after `keys` from the power-up GenUi, with the note line the fw raises for the last key (limit refusals,
@@ -81,10 +73,10 @@ fn gen_scene(name: &'static str, keys: &[Key]) -> Scene {
     fx.gen_ui = g;
     let (m, u) = (Menu::new(), UserSettings::new());
     let scr = fx.screen(Page::Gen, &m, &u, Overlay::None);
-    Scene { name, keys: names(keys), why: "", img: crate::render(|b| draw(b, &scr, false)) }
+    Scene::product(name, &scr, false).indexed(names(keys), "")
 }
 
-pub fn scenes() -> Vec<Scene> {
+pub fn build() -> Vec<Scene> {
     use Key::*;
     let fx = Fixture::default();
     // About: SYSTEM F2 (System page) F2 = About (Event::Do(Act::About) opens the panel; the panel is the overlay over the closed bar)
@@ -100,12 +92,7 @@ pub fn scenes() -> Vec<Scene> {
     assert_eq!(menu_after(&keys, |_| ()).2, Event::Do(Act::About), "SYSTEM F2 F2 opens About");
     let (closed, user) = (Menu::new(), UserSettings::new());
     let s = fx.screen(Page::Scope, &closed, &user, Overlay::About(about));
-    let mut v = vec![Scene {
-        name: "about",
-        keys: names(&keys),
-        why: "",
-        img: crate::render(|b| draw(b, &s, false)),
-    }];
+    let mut v = vec![Scene::product("about", &s, false).indexed(names(&keys), "")];
     // cursor_time_us: Measure > Cursor (F2) > Type (F1) three times = Time; the timebase is a knob / SCPI setting, not a menu key
     let mut fx_us = Fixture::default();
     assert_eq!(fpgamap::acq::TB_LABEL[13], "100us");
@@ -163,12 +150,10 @@ pub fn scenes() -> Vec<Scene> {
     assert_eq!(fx_dmm.dmm_ui.meter(), dmm::Meter::Failed);
     let (m, u) = (Menu::new(), UserSettings::new());
     let s = fx_dmm.screen(Page::Dmm, &m, &u, Overlay::None);
-    v.push(Scene {
-        name: "dmm_failed",
-        keys: String::new(),
-        why: "Meter::Failed set directly: the start timeout (10 s) with DMMPWR 0 is not a key",
-        img: crate::render(|b| draw(b, &s, false)),
-    });
+    v.push(Scene::product("dmm_failed", &s, false).indexed(
+        String::new(),
+        "Meter::Failed set directly: the start timeout (10 s) with DMMPWR 0 is not a key",
+    ));
     v
 }
 
@@ -176,7 +161,7 @@ pub fn scenes() -> Vec<Scene> {
 pub fn run(dir: &Path) -> Result<(), String> {
     crate::screens::make_dir(dir)?;
     let mut index = String::new();
-    for sc in scenes() {
+    for sc in scenes(Group::Uic) {
         let txt = dir.join(format!("uic_{}.txt", sc.name));
         fs::write(&txt, crate::bar_dumps::frame_dump_text(&sc.img))
             .map_err(|e| format!("{}: {e}", txt.display()))?;
@@ -205,7 +190,7 @@ mod tests {
         super::run(&dir).unwrap();
         let index = std::fs::read_to_string(dir.join("uic_scenes.txt")).unwrap();
         let lines: Vec<&str> = index.lines().collect();
-        assert_eq!(lines.len(), super::scenes().len(), "{index}");
+        assert_eq!(lines.len(), super::build().len(), "{index}");
         for l in &lines {
             let name = l.split('\t').next().unwrap();
             let dump = std::fs::read_to_string(dir.join(format!("uic_{name}.txt"))).unwrap();

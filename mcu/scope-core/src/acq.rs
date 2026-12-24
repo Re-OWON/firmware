@@ -133,6 +133,23 @@ impl Depth {
     pub const ALL: [Depth; 6] =
         [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
 
+    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Depth::K4 => "K4",
+            Depth::K8 => "K8",
+            Depth::S8K => "S8K",
+            Depth::S16K => "S16K",
+            Depth::K32 => "K32",
+            Depth::K64 => "K64",
+        }
+    }
+
+    /// The value named `name` (the inverse of `name`).
+    pub fn from_name(name: &str) -> Option<Depth> {
+        Depth::ALL.iter().copied().find(|v| v.name() == name)
+    }
+
     /// Samples per channel in a record.
     pub const fn samples(self) -> u32 {
         match self {
@@ -226,6 +243,23 @@ pub enum AcqMode {
 }
 
 impl AcqMode {
+    /// Every value, in declaration order (the host tools' name table).
+    pub const ALL: [AcqMode; 3] = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
+
+    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            AcqMode::Sample => "Sample",
+            AcqMode::Peak => "Peak",
+            AcqMode::HiRes => "HiRes",
+        }
+    }
+
+    /// The value named `name` (the inverse of `name`).
+    pub fn from_name(name: &str) -> Option<AcqMode> {
+        AcqMode::ALL.iter().copied().find(|v| v.name() == name)
+    }
+
     /// Peak.
     pub const fn is_peak(self) -> bool {
         matches!(self, AcqMode::Peak)
@@ -1242,4 +1276,23 @@ pub enum Sweep {
     Auto = 0,
     Normal = 1,
     Single = 2,
+}
+
+impl Sweep {
+    /// Every value, in declaration order (the host tools' name table).
+    pub const ALL: [Sweep; 3] = [Sweep::Auto, Sweep::Normal, Sweep::Single];
+
+    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Sweep::Auto => "Auto",
+            Sweep::Normal => "Normal",
+            Sweep::Single => "Single",
+        }
+    }
+
+    /// The value named `name` (the inverse of `name`).
+    pub fn from_name(name: &str) -> Option<Sweep> {
+        Sweep::ALL.iter().copied().find(|v| v.name() == name)
+    }
 }

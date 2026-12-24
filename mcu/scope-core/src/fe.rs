@@ -78,6 +78,22 @@ pub enum Coupling {
 }
 
 impl Coupling {
+    /// Every value, in declaration order (the host tools' name table).
+    pub const ALL: [Coupling; 3] = [Coupling::Dc, Coupling::Ac, Coupling::Gnd];
+
+    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Coupling::Dc => "Dc",
+            Coupling::Ac => "Ac",
+            Coupling::Gnd => "Gnd",
+        }
+    }
+
+    /// The value named `name` (the inverse of `name`).
+    pub fn from_name(name: &str) -> Option<Coupling> {
+        Coupling::ALL.iter().copied().find(|v| v.name() == name)
+    }
     /// Coupling field of the FE_CH1 / FE_CH2 word (`FrontEnd::coupling`).
     pub fn code(self) -> u8 {
         match self {

@@ -304,19 +304,8 @@ impl<'a> Fields<'a> for Info {
     }
 }
 
-/// `Missing` by its word (= the variant's position); its `Debug` name is the word of the text form.
-pub const MISSING: [Missing; 10] = [
-    Missing::Empty,
-    Missing::NoDrive,
-    Missing::UsbBusy,
-    Missing::ReadError,
-    Missing::NoLayer,
-    Missing::OtherFormat,
-    Missing::Lost,
-    Missing::DriveError,
-    Missing::DriveFull,
-    Missing::BadFile,
-];
+/// `Missing` by its word (= the variant's position); its name is the word of the text form.
+pub const MISSING: [Missing; 10] = Missing::ALL;
 
 impl<'a> Fields<'a> for Missing {
     const WORDS: usize = 1;

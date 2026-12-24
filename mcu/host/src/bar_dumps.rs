@@ -1,5 +1,5 @@
 //! `--bar-dumps`: the FRAME? dump text of the bar screens.
-use crate::render;
+use crate::scene::{Group, Scene, scenes};
 use crate::screens::{make_dir, put_png};
 use crate::uic_dumps;
 use std::{fs, path::Path};
@@ -35,19 +35,15 @@ pub(crate) fn frame_dump_text(img: &Image) -> String {
     out
 }
 
-/// `--bar-dumps`: FRAME? dumps (`bar_<scene>.txt`, the format the fw sends: F rows, empty span
-/// lines, end line) of product menu screens
-/// for the tests of `--read-bar` (the menu-label script's `--selftest`); a PNG per dump too. each
-/// over the product
-/// scope screen through `ui::screen::draw` (the fw draw_screen call), so the status cells above the
-/// open menu show as on the unit.
-pub(crate) fn bar_dumps_render(dir: &Path) -> Result<(), String> {
+/// The product menu screens of `--bar-dumps` as scenes `bar_<scene>`, each over the product scope
+/// screen through `ui::screen::draw` (the fw draw_screen call), so the status cells above the open
+/// menu show as on the unit.
+pub(crate) fn build() -> Vec<Scene> {
     use ui::menu::{Key, Setting};
-    use ui::screen::{Overlay, Page, draw};
-    make_dir(dir)?;
+    use ui::screen::{Overlay, Page};
     let fx = ui::fixture::Fixture::default();
     let open = uic_dumps::menu_open;
-    let scenes = [
+    let menus = [
         ("system_p1", open(&[Key::System], None)),
         ("system_p2", open(&[Key::System, Key::F4], None)),
         ("system_system", open(&[Key::System, Key::F2], None)),
@@ -74,13 +70,25 @@ pub(crate) fn bar_dumps_render(dir: &Path) -> Result<(), String> {
         ("ch1", open(&[Key::Ch1], None)),
         ("measure", open(&[Key::Measure], None)),
     ];
-    for (name, (m, u)) in &scenes {
-        let s = fx.screen(Page::Scope, m, u, Overlay::None);
-        let img = render(|b| draw(b, &s, false));
-        let out = frame_dump_text(&img);
-        let (txt, png) = (dir.join(format!("bar_{name}.txt")), dir.join(format!("bar_{name}.png")));
-        fs::write(&txt, out).map_err(|e| format!("{}: {e}", txt.display()))?;
-        put_png(&img, &png, 1)?;
+    menus
+        .iter()
+        .map(|(name, (m, u))| {
+            let s = fx.screen(Page::Scope, m, u, Overlay::None);
+            Scene::product(format!("bar_{name}"), &s, false)
+        })
+        .collect()
+}
+
+/// `--bar-dumps`: FRAME? dumps (`bar_<scene>.txt`, the format the fw sends: F rows, empty span
+/// lines, end line) of the product menu screens for the tests of `--read-bar` (the menu-label
+/// script's `--selftest`); a PNG per dump too.
+pub(crate) fn bar_dumps_render(dir: &Path) -> Result<(), String> {
+    make_dir(dir)?;
+    for sc in scenes(Group::Bar) {
+        let (txt, png) =
+            (dir.join(format!("{}.txt", sc.name)), dir.join(format!("{}.png", sc.name)));
+        fs::write(&txt, frame_dump_text(&sc.img)).map_err(|e| format!("{}: {e}", txt.display()))?;
+        put_png(&sc.img, &png, 1)?;
         println!("{}", txt.display());
     }
     Ok(())

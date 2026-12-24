@@ -76,6 +76,41 @@ impl From<Stale> for Missing {
 }
 
 impl Missing {
+    /// Every value; the position is the wire word of `SETUP2` (the order of the variants).
+    pub const ALL: [Missing; 10] = [
+        Missing::Empty,
+        Missing::NoDrive,
+        Missing::UsbBusy,
+        Missing::ReadError,
+        Missing::NoLayer,
+        Missing::OtherFormat,
+        Missing::Lost,
+        Missing::DriveError,
+        Missing::DriveFull,
+        Missing::BadFile,
+    ];
+
+    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Missing::Empty => "Empty",
+            Missing::NoDrive => "NoDrive",
+            Missing::UsbBusy => "UsbBusy",
+            Missing::ReadError => "ReadError",
+            Missing::NoLayer => "NoLayer",
+            Missing::OtherFormat => "OtherFormat",
+            Missing::Lost => "Lost",
+            Missing::DriveError => "DriveError",
+            Missing::DriveFull => "DriveFull",
+            Missing::BadFile => "BadFile",
+        }
+    }
+
+    /// The value named `name` (the inverse of `name`).
+    pub fn from_name(name: &str) -> Option<Missing> {
+        Missing::ALL.iter().copied().find(|v| v.name() == name)
+    }
+
     pub const fn text(self) -> &'static str {
         match self {
             Missing::Empty => "No waveform saved",
