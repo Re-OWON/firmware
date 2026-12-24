@@ -405,6 +405,20 @@ fn suspend_ends_the_session_once_and_counts_the_entry() {
     assert!(r.disk.begin_write());
 }
 
+/// A failed write has erased the block: the settings save waits for quiet and the file lists are read
+/// again, as after a good write. (An address off the sector grid is what the flash double refuses.)
+#[test]
+fn a_failed_write_counts_as_a_change_of_the_drive() {
+    let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]);
+    assert!(!r.disk.take_host_write());
+    let written = r.disk.blocks_written;
+    let failed =
+        r.disk.write_pc_block(&r.flash, &r.port, 40 * BLOCK_SIZE + 1, &[0x5A; SECTOR]).err();
+    assert_eq!(failed.map(|s| (s.key, s.asc)), Some((0x03, 0x0C)));
+    assert_ne!(r.disk.blocks_written, written, "the settings save sees the write");
+    assert!(r.disk.take_host_write() && !r.disk.take_host_write());
+}
+
 /// INQUIRY data: 36 bytes, the additional-length byte counts the bytes after it, vendor 8 and product 16 bytes in ASCII,
 /// padded with spaces (SPC-2 T10 vendor identification at 8..16, product identification at 16..32, revision at 32..36).
 #[test]

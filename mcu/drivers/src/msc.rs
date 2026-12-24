@@ -127,7 +127,9 @@ pub struct Disk<'b> {
     /// succeeds SCSI answers NOT READY / MEDIUM NOT PRESENT and `lend` refuses (FW RULE: no other
     /// user).
     held: bool,
-    /// Counters for the CDC `STAT?` line.
+    /// Counters for the CDC `STAT?` line. `blocks_written` counts every block whose flash write
+    /// began, a failed one too (`errors` counts that as well): the drive has changed. The rescue
+    /// drive counts good writes only.
     pub blocks_written: u32,
     pub blocks_skipped: u32,
     pub errors: u32,
@@ -678,10 +680,11 @@ impl<'b> Disk<'b> {
                 if !self.table_pass(flash, port, address) {
                     return Err(SENSE_WRITE_PROTECTED);
                 }
+                // before the write: a failed one has erased the sector
+                self.blocks_written += 1;
                 if flash.write_sector(port, address, &self.block[..], kick).is_err() {
                     return Err(SENSE_WRITE_ERROR);
                 }
-                self.blocks_written += 1;
             }
             Err(_) => return Err(SENSE_WRITE_ERROR),
         }
