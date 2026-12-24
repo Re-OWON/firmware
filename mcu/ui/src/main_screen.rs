@@ -787,16 +787,6 @@ mod low_battery_warn_tests {
     }
 }
 
-/// Every focus value with its file name stem (`uirender --focus`).
-pub const FOCUS_ALL: [(&str, fpgamap::focus::Focus); 6] = [
-    ("focus_ch1", fpgamap::focus::Focus::Channel(0)),
-    ("focus_ch2", fpgamap::focus::Focus::Channel(1)),
-    ("focus_hor", fpgamap::focus::Focus::Horizontal),
-    ("focus_trig", fpgamap::focus::Focus::Trigger),
-    ("focus_cursor", fpgamap::focus::Focus::Cursor),
-    ("focus_fft", fpgamap::focus::Focus::Fft),
-];
-
 /// The main screen with the arrow focus `focus`: CH2 at +2 div, trigger level +1 div, 500 us/div;
 /// the demo scene of `uirender --focus`.
 pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
