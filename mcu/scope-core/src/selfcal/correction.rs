@@ -118,12 +118,12 @@ pub fn corrected(master: &Cal, c: &Correction, bw_limit: [bool; 2]) -> Cal {
 /// CORR_MAX_CODES trace codes (1 trace code = span / (2 POS_SPAN) DAC codes). The run fails with
 /// Fail::Range beyond it; the console override (`with_cell`) refuses beyond it.
 #[inline(always)]
-pub fn corr_limit_codes(span: i64) -> i64 {
-    CORR_MAX_CODES * span.abs() / (2 * i64::from(POS_SPAN))
+pub fn corr_limit_codes(span: i32) -> i64 {
+    CORR_MAX_CODES * i64::from(span.abs()) / (2 * i64::from(POS_SPAN))
 }
 
 /// `corr_limit_codes` of one cell: the centre cell also stays within its i8.
-pub(super) fn cell_limit(cell: u8, span: i64) -> i64 {
+pub(super) fn cell_limit(cell: u8, span: i32) -> i64 {
     let limit = corr_limit_codes(span);
     if cell == MID_CELL { limit.min(i64::from(i8::MAX)) } else { limit }
 }

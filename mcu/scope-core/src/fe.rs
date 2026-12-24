@@ -241,8 +241,8 @@ pub const MASTER_SHIFT: usize = 0x1F0;
 impl Cal {
     /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the end points may be in
     /// either order).
-    pub fn dac_span(&self, ch: usize, r: usize) -> i64 {
-        i64::from(self.dac_hi[ch][r]) - i64::from(self.dac_lo[ch][r])
+    pub fn dac_span(&self, ch: usize, r: usize) -> i32 {
+        i32::from(self.dac_hi[ch][r]) - i32::from(self.dac_lo[ch][r])
     }
 
     /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is unusable (`usable`).
@@ -395,7 +395,7 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         fe.atten[c] = RANGE_BITS[r].atten;
         fe.gain_code[c] = RANGE_BITS[r].gain_code;
         let lo = i32::from(cal.dac_lo[c][r]);
-        let span = cal.dac_span(c, r) as i32;
+        let span = cal.dac_span(c, r);
         // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
         // division is exact and the centre term 0, so the end points lo / hi are unchanged.
         let mid = 2 * (POS_SPAN - pos(c).abs()) * i32::from(cal.mid[c][r - RANGE_MIN as usize]);
@@ -539,7 +539,7 @@ mod tests {
             for r in RANGE_MIN..=RANGE_MAX {
                 for c in 0..2 {
                     let (lo, span) =
-                        (i64::from(cal.dac_lo[c][r as usize]), cal.dac_span(c, r as usize));
+                        (i64::from(cal.dac_lo[c][r as usize]), i64::from(cal.dac_span(c, r as usize)));
                     let word = |pos: i32, invert: bool| {
                         let mut ch = [Channel {
                             on: false,

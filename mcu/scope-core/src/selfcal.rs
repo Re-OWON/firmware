@@ -107,13 +107,13 @@ pub const TOL_MC: i64 = 300;
 pub const TOL_MARGIN_MC: i64 = 150;
 
 /// Converged band (milli-codes) of an end point whose master DAC span is `span` (DAC codes over 2 POS_SPAN pixels).
-pub fn tolerance_mc(span: i64) -> i64 {
+pub fn tolerance_mc(span: i32) -> i64 {
     TOL_MC.max(half_step_mc(span)) + TOL_MARGIN_MC
 }
 
 /// Half a DAC step in milli-codes.
-fn half_step_mc(span: i64) -> i64 {
-    i64::from(POS_SPAN) * 1000 / span.abs()
+fn half_step_mc(span: i32) -> i64 {
+    i64::from(POS_SPAN * 1000 / span.abs())
 }
 
 /// The centre points (MID_POINT, BW_POINT) leave a first reading as it is only within this distance of their target (or
@@ -126,7 +126,7 @@ const CENTRE_TOL_MC: i64 = TOL_MARGIN_MC;
 /// puts the largest and the smallest of them equally far from their markers is the centre's own minus the middle of the
 /// three. Limited so that a reading within half a DAC step of it is within `tolerance_mc` at the centre (the default
 /// position) in any case.
-fn bw_target_mc(left: [i16; 3], span: i64) -> i64 {
+fn bw_target_mc(left: [i16; 3], span: i32) -> i64 {
     let [lo, hi, centre] = left.map(i64::from);
     let middle = (lo.min(hi).min(centre) + lo.max(hi).max(centre)) / 2;
     let limit = tolerance_mc(span) - CENTRE_TOL_MC.max(half_step_mc(span));
@@ -675,7 +675,7 @@ impl SelfCal {
             _ => 0,
         };
         let err = i64::from(s.mean_milli_code) - pos * 1000 - target;
-        let model_delta = div_round(-err * span, 2 * i64::from(POS_SPAN) * 1000);
+        let model_delta = div_round(-err * i64::from(span), 2 * i64::from(POS_SPAN) * 1000);
         let cur = i64::from(self.corr.cell(c, r, p));
         let first_at_centre =
             self.point == MID_POINT && self.below[c].is_none() && self.above[c].is_none();
@@ -1016,7 +1016,7 @@ mod tests {
                     [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
                 for (c, m) in b.measure(&s, &c).iter().enumerate() {
                     let span = (master.dac_span(c, r as usize)).abs();
-                    let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / span) + 1;
+                    let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / i64::from(span)) + 1;
                     let err = i64::from(m.unwrap().mean_milli_code) - i64::from(pos) * 1000;
                     assert!(err.abs() <= tol, "range {r} pos {pos} ch {c} err {err}");
                 }
@@ -1529,7 +1529,7 @@ mod tests {
                     s.bw_limit = [bw; 2];
                     for (ch, m) in b.measure(&s, corr).iter().enumerate() {
                         let span = (master.dac_span(ch, r as usize)).abs();
-                        let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / span) + 1;
+                        let tol = TOL_MC.max(2 * i64::from(POS_SPAN) * 1000 / i64::from(span)) + 1;
                         let over = (i64::from(m.unwrap().mean_milli_code) - i64::from(pos) * 1000)
                             .abs()
                             - tol;
@@ -1809,7 +1809,7 @@ mod tests {
                 let span = master.dac_span(1, r as usize);
                 // the better end of a 1-code bracket is within half of the doubled step.
                 let lim =
-                    tolerance_mc(span).max(2 * i64::from(POS_SPAN) * 1000 / span.abs()) as f64;
+                    tolerance_mc(span).max(2 * i64::from(POS_SPAN) * 1000 / i64::from(span.abs())) as f64;
                 let err = b.clean(&s, &c)[1] - f64::from(pos) * 1000.0;
                 assert!(err.abs() <= lim, "r{r} pos {pos} err {err}");
             }
@@ -1993,7 +1993,7 @@ mod tests {
                     let span = master.dac_span(c, r as usize);
                     let nominal_mc = 2.0 * f64::from(POS_SPAN) * 1000.0 / span as f64; // signed, per DAC code
                     // Fail::Range bound in DAC codes; the crossing stays where a first overshoot of 2.5x stays inside.
-                    let bound = (CORR_MAX_CODES * span.abs()) as f64 / f64::from(2 * POS_SPAN);
+                    let bound = (CORR_MAX_CODES * i64::from(span.abs())) as f64 / f64::from(2 * POS_SPAN);
                     let reach = bound.ceil() as i64 + 2;
                     for p in 0..POINTS {
                         let mut level = vec![0.0; 2 * reach as usize + 1];
