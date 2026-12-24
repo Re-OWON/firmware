@@ -1,4 +1,4 @@
-//! The `Menu` navigation state, its key handling and the instrument effects.
+//! The `Menu` navigation state and its key handling.
 use super::item_note::ItemNote;
 use super::*;
 use fpgamap::chan_math::LaneOwner;
@@ -12,8 +12,13 @@ pub const CONFIRM_MIN_MS: u32 = 400;
 /// Menu depth: top menu + two submenu levels (Measure > Decode > Setup; the others use one).
 const DEPTH: usize = 3;
 
+mod effects;
 mod field;
+mod lists;
 mod press;
+
+pub use effects::{Effects, effects};
+use lists::list_act;
 
 /// The path with only the top menu `def` open.
 fn open_top(def: &'static MenuDef) -> [Option<(&'static MenuDef, u8)>; DEPTH] {
@@ -550,17 +555,6 @@ impl Menu {
         }
     }
 
-    /// After a step of the Field `item` on `slot` its peek list opens (or stays, restarted at `now_ms`)
-    /// exactly when the slot still holds that Field with a list (two or more options; Decode keeps its item across the
-    /// protocol's menu switch) and the step was not refused (Hold with the FFT of CH1+CH2); else it closes.
-    fn field_peek(&mut self, u: &UserSettings, slot: u8, item: Field, now_ms: u32) {
-        let listed = self.current().is_some_and(|(def, page)| {
-            matches!(shown_page_for(def, page, u)[slot as usize], Item::Field { item: i, options, .. } if i == item && options.len() >= 2)
-        });
-        let refused = self.note == Some(ItemNote::Text(Act::Hold, HOLD_REFUSED));
-        self.armed = if listed && !refused { Some(Armed::Peek(slot, now_ms)) } else { None };
-    }
-
     /// `owner` takes span lane 1 (`UserSettings::take_lane1`), what went off is noted on its item.
     /// true = the FFT view is on and must be pressed off (the caller's event).
     fn lane1_owner(
@@ -612,135 +606,6 @@ impl Menu {
         if back && item.options() > 2 { Event::FftBack(item) } else { Event::Fft(item) }
     }
 
-    /// A key while the Type list popup is open: Up / Down move the highlight, the list's F key checks
-    /// the highlighted type and moves to the next one, Return closes the popup only; any other key closes it and acts
-    /// (None: the caller handles the key as without a popup). The first check sets Measure On; a 7th check is
-    /// refused with the "Max 6" note.
-    #[inline(never)]
-    fn list_key(
-        &mut self,
-        u: &mut UserSettings,
-        key: Key,
-        def: &'static MenuDef,
-        page: u8,
-    ) -> Option<Event> {
-        let n = MEASURE_LIST.len() as u8;
-        let at = (u.get(Setting::MeasureType)).min(n - 1);
-        let slot = match (f_slot(key), key) {
-            (Some(slot), _) => slot,
-            (None, Key::Return) => {
-                self.list_open = false;
-                return Some(Event::Redraw);
-            }
-            (None, Key::Up | Key::Down) => {
-                let next = if key == Key::Down { (at + 1) % n } else { (at + n - 1) % n };
-                u.set(Setting::MeasureType, next);
-                return Some(Event::Redraw);
-            }
-            (None, _) => {
-                self.list_open = false;
-                return None;
-            }
-        };
-        if !matches!(shown_page_for(def, page, u)[slot as usize], Item::Checklist { .. }) {
-            self.list_open = false;
-            return None;
-        }
-        let measures = u.measures();
-        let mut event = Event::Redraw;
-        if at as usize == MEASURE_TYPES.len() {
-            // Clear all: mask 0 (Measure stays as it is), the highlight wraps to the first type
-            u.set_measures(0);
-            u.set(Setting::MeasureType, 0);
-            return Some(event);
-        }
-        let bit = 1 << (at as usize);
-        if measures & bit != 0 {
-            u.set_measures(measures & !bit);
-        } else if measures.count_ones() < crate::measure_view::SHOWN_MAX {
-            u.set_measures(measures | bit);
-            if u.get(Setting::MeasureOn) == 0 {
-                u.set(Setting::MeasureOn, 1);
-                event = Event::Set(Setting::MeasureOn, 1);
-            }
-        } else {
-            self.set_note(Act::MeasureTypes, "Max 6");
-            return Some(Event::Redraw);
-        }
-        u.set(Setting::MeasureType, (at + 1) % n);
-        Some(event)
-    }
-
-    /// A key while a peek list is up: Down = the next entry, Up = the previous one (the
-    /// shown value, `Event::Set` as the F key; a Field: `field_step`, Down = one more press), each step
-    /// restarting the PEEK_MS; None = no live peek or another key
-    /// (the caller's path closes the list, then the key acts as today). On the DMM / GEN overlays Up / Down never come
-    /// here (`overlay_key` swallows them). Inlined into `key` (the cold `Menu3key` section, fw memory.x).
-    #[inline(always)]
-    fn peek_key(
-        &mut self,
-        u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
-        key: Key,
-        now_ms: u32,
-    ) -> Option<Event> {
-        let (Some(Armed::Peek(slot, at)), Some((def, page))) = (self.armed, self.current()) else {
-            return None;
-        };
-        if !matches!(key, Key::Up | Key::Down) || now_ms.wrapping_sub(at) >= PEEK_MS {
-            return None;
-        }
-        match shown_page_for(def, page, u)[slot as usize] {
-            Item::Choice { setting, options, .. } => {
-                Some(self.choice_step(u, setting, options.len(), slot, key == Key::Up, now_ms))
-            }
-            Item::Field { item, .. } => {
-                let event = self.field_step(u, fft, item, key == Key::Up);
-                self.field_peek(u, slot, item, now_ms);
-                Some(event)
-            }
-            _ => None,
-        }
-    }
-
-    /// One step of the Choice `setting` (`n` options) shown at `slot`: forward (the F key, Down on a peek list) or
-    /// `back` (Up); `Event::Set` of the new value. The F key and the peek list share it, so both skip alike.
-    /// Inlined into `key` (the cold `Menu3key` section, fw memory.x).
-    #[inline(always)]
-    fn choice_step(
-        &mut self,
-        u: &mut UserSettings,
-        setting: Setting,
-        n: usize,
-        slot: u8,
-        back: bool,
-        now_ms: u32,
-    ) -> Event {
-        let step = if back { n - 1 } else { 1 };
-        let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
-        // The step skips a refused entry (`UserSettings::allowed`) in the travel direction.
-        // HYPOTHESIS: a refused entry stays in the peek list (shown); the original's peek list with
-        // a refused entry would show it wrong.
-        for _ in 0..n {
-            v = (v + step) % n;
-            if u.allowed(setting, v as u8) {
-                break;
-            }
-        }
-        let v = v as u8;
-        if setting == Setting::CursorType {
-            self.focus =
-                self.focus.after(fpgamap::focus::FocusEvent::CursorTypeSet { type_on: v != 0 });
-        }
-        // a channel switch that leaves 64K with two (or no) channels stores 32K; the one Set event makes the fw
-        // apply both (one restart)
-        u.set(setting, v);
-        // The options show over this cell for PEEK_MS after each step (the same slot = the next entry,
-        // another Choice slot moves the list there)
-        self.armed = Some(Armed::Peek(slot, now_ms));
-        Event::Set(setting, u.get(setting)) // the stored value: `set` may refuse one
-    }
-
     /// The key of a channel menu selects that channel, any other menu keeps the last one.
     fn select_channel(&mut self, def: &'static MenuDef) {
         match def.id {
@@ -777,78 +642,6 @@ impl Menu {
             self.armed = None;
         }
         false
-    }
-}
-
-/// The instrument side of the two menu actions that act at once (About, Upgrade): the fw implements it, host tests
-/// count the calls. Kept small on purpose: every other menu event stays in the fw's `menu_key`.
-pub trait Effects {
-    fn about_open(&mut self);
-    /// The battery reading every flash floor uses (mV as `BAT?` shows it, `BAT FORCE` applied; None = no reading).
-    fn battery_mv(&mut self) -> Option<u32>;
-    /// Set (true) or clear the bootloader's update flag; Err = the reply text with a leading space.
-    fn set_update_flag(&mut self, armed: bool) -> Result<(), &'static str>;
-}
-
-/// Carry out `event` (the result of `Menu::key`) through `fx`. Returns the console note the `KEY` reply appends
-/// (leading space; empty for every event without an effect).
-/// Upgrade (confirmed): refused below the flash floor (`power_floor::flash_floor`, also when unreadable), else one
-/// flag write. Disarm: one flag write, never refused on the battery (it only makes the next boot safer).
-/// A written flag sets the Upgrade state at once (Armed / Idle: the box follows the flag without the fw's poll); a
-/// failed write leaves the state and notes "ERR".
-pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> &'static str {
-    use crate::power_floor::{Low, flash_floor};
-    let written = |menu: &mut Menu,
-                   result: Result<(), &'static str>,
-                   state: UpgradeState,
-                   ok: &'static str| match result {
-        Ok(()) => {
-            menu.set_inputs(menu.inputs().with_upgrade(state));
-            ok
-        }
-        Err(e) => {
-            menu.set_note(Act::Upgrade, "ERR");
-            e
-        }
-    };
-    match event {
-        Event::Do(Act::About) => {
-            fx.about_open();
-            ""
-        }
-        Event::Do(Act::Upgrade) => match flash_floor(fx.battery_mv()) {
-            Err(low) => {
-                menu.set_note(
-                    Act::Upgrade,
-                    if low == Low::NoReading { "Bat ?" } else { "Low bat" },
-                );
-                " ERR low battery"
-            }
-            Ok(()) => {
-                let result = fx.set_update_flag(true);
-                written(menu, result, UpgradeState::Armed, " ARMED")
-            }
-        },
-        Event::Do(Act::UpgradeDisarm) => {
-            let result = fx.set_update_flag(false);
-            written(menu, result, UpgradeState::Idle, " DISARMED")
-        }
-        _ => "",
-    }
-}
-
-/// The event list act of an arrow key while the list is shown (decode and List on): None = not a list key.
-fn list_act(u: &UserSettings, key: Key) -> Option<Act> {
-    if !(u.decode_list() && fpgamap::decode_menu::is_on(u.decode())) {
-        return None;
-    }
-    match key {
-        Key::Up => Some(Act::ListUp),
-        Key::Down => Some(Act::ListDown),
-        Key::Left => Some(Act::ListPageUp),
-        Key::Right => Some(Act::ListPageDown),
-        Key::LeftRight => Some(Act::ListJump),
-        _ => None,
     }
 }
 
