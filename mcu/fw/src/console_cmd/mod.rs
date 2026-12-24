@@ -1,6 +1,6 @@
 //! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per domain, cold: memory.x slow block).
 use crate::pass::state::{
-    AcqState, DiagState, FileState, Pass, Pending, PowerState, UiState, UsbState,
+    AcqState, DiagState, FileState, Pass, Pending, PowerState, UiState, UsbState, Work,
 };
 use crate::{Hw, spi_flash};
 use app::frame_hold::FrameHoldStep;
@@ -132,7 +132,10 @@ pub(crate) fn console_dispatch(
             #[cfg(feature = "debug-cmds")]
             Action::Selfcal(c) => console_selfcal(a.out, c, hw, acq, ui, files, t),
             #[cfg(feature = "debug-cmds")]
-            Action::Shadow(c) => console_shadow(a, c, hw, acq, ui, usb, files, power, t),
+            Action::Shadow(c) => {
+                let mut w = Work { acq, ui, usb, files, pending: a.pending };
+                console_shadow(a.out, c, hw, &mut w, power, t);
+            }
             #[cfg(feature = "debug-cmds")]
             Action::Record(c) => console_record(a.out, c, hw, acq, a.pending),
             #[cfg(feature = "debug-cmds")]
