@@ -1,12 +1,14 @@
-//! FPGA register table + bus access of the HDS307S app; `no_std`, no dependencies.
-//! The table (the constants at this crate's root: one typed constant per row, the `addr` module of row addresses,
-//! write slices, wide values, field packers, CH1/CH2 and A/B row pairs, status/events bits, image kinds,
-//! the SPI1 map) = interface v3, the one FPGA interface (docs/46), generated at build time (build.rs runs
-//! `gen_regs.py`) from fpga/hds307s/regmap_v3.py of the same tree; there is no committed copy. Beside it: the `Bus`
-//! trait (one 16-bit register access + one typed method per row kind; fw/src/fpga_bus.rs implements it on the EXMC
-//! bus), `Burst` (a FIFO burst) and the row kinds (`Setting`, `Strobe`, `ReadRow`, `Fifo`, `Events`, `Pointer`,
-//! `Stream`, `Wide`, `Read32`, `ReadWide`, `Field`). The sequences over `Bus` are in fpgamap; the model and the
-//! pure analysis (no bus access, no row address; register values and the generated field packers only) in scope-core.
+//! FPGA register table + bus access of the HDS307S app; `no_std`, no dependencies. The table (the
+//! constants at this crate's root: one typed constant per row, the `addr` module of row addresses,
+//! write slices, wide values, field packers, CH1/CH2 and A/B row pairs, status/events bits, image
+//! kinds, the SPI1 map) = interface v3, the one FPGA interface, generated at build time (build.rs
+//! runs the generator `regs/gen_regs`) from the FPGA register map module regmap_v3 (fpga/hds307s)
+//! of the same tree; there is no committed copy. Beside it: the `Bus` trait (one 16-bit register
+//! access + one typed method per row kind; fw/src/fpga_bus.rs implements it on the EXMC bus),
+//! `Burst` (a FIFO burst) and the row kinds (`Setting`, `Strobe`, `ReadRow`, `Fifo`, `Events`,
+//! `Pointer`, `Stream`, `Wide`, `Read32`, `ReadWide`, `Field`). The sequences over `Bus` are in
+//! fpgamap; the model and the pure analysis (no bus access, no row address; register values and the
+//! generated field packers only) in scope-core.
 #![cfg_attr(not(test), no_std)]
 
 // the generated table (it names the row kinds defined below), re-exported at the crate root
@@ -70,10 +72,11 @@ pub struct Pointer(pub(crate) u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stream(pub(crate) u8);
 
-/// A settings value of `N` words (docs/46 "Wide values"), low word first. The block takes all words together at its apply
-/// command or at the record start, so write the whole value before that. The trigger times (TRIG_TIME, TRIG_HOLDOFF) are
-/// used all the time: the write of their high word changes both words. The serial pattern and mask (SER_PATTERN, SER_MASK)
-/// are used all the time too, but word by word: between the writes a mix of old and new is compared.
+/// A settings value of `N` words (a wide value), low word first. The block takes all words together
+/// at its apply command or at the record start, so write the whole value before that. The trigger
+/// times (TRIG_TIME, TRIG_HOLDOFF) are used all the time: the write of their high word changes both
+/// words. The serial pattern and mask (SER_PATTERN, SER_MASK) are used all the time too, but word
+/// by word: between the writes a mix of old and new is compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wide<const N: usize>(pub(crate) [u8; N]);
 
@@ -99,9 +102,10 @@ pub struct Field {
     pub width: u8,
 }
 
-/// Access kind of a row address (regmap_v3 kind letters W S R Q E P T): which bus accesses the row takes. The
-/// generated `ROW_KIND` gives it per address; the host register model (fpga-model) checks every access against it.
-/// docs/46: a read of a write-only row returns 0, so a program that reads one has a bug, as does a write to a read row.
+/// Access kind of a row address (regmap_v3 kind letters W S R Q E P T): which bus accesses the row
+/// takes. The generated `ROW_KIND` gives it per address; the host register model (fpga-model)
+/// checks every access against it. Interface v3: a read of a write-only row returns 0, so a program
+/// that reads one has a bug, as does a write to a read row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// W: settings (write only)
