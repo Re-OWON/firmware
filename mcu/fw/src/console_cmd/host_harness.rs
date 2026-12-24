@@ -1036,9 +1036,9 @@ mod tests {
         assert!(!h.s.hw.dmm.is_open());
         h.line("KEY MODE");
         assert!(h.s.hw.dmm.is_open());
-        assert_eq!(h.s.ui.dmm_ui.link, dmm::Link::Starting);
+        assert_eq!(h.s.ui.dmm_ui.link(), dmm::Link::Starting);
         h.line("KEY MODE");
-        assert_eq!(h.s.ui.dmm_ui.link, dmm::Link::Off);
+        assert_eq!(h.s.ui.dmm_ui.link(), dmm::Link::Off);
         h.passes(LEAVE_PASSES);
         assert!(!h.s.hw.dmm.is_open(), "the leave plan has ended");
     }
