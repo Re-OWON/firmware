@@ -38,6 +38,11 @@ pub(crate) struct Time<'a> {
 }
 
 impl<'a> Time<'a> {
+    /// From the two drivers of `Hw`, for a caller that keeps the others (else `Hw::time`).
+    #[inline]
+    pub(crate) fn new(clock: crate::clock::Clock, uptime: &'a uptime::Uptime) -> Self {
+        Time { clock, uptime }
+    }
     /// The watchdog kick (`kicker`).
     pub(crate) fn kick(self) -> impl FnMut() + 'a {
         kicker(self.clock, self.uptime)
@@ -52,24 +57,15 @@ pub(crate) struct Store<'a> {
     pub(crate) port_a: &'a gpio::PortA,
 }
 
-/// The `Time` borrow of one call, cut from the `Hw` drivers (`$hw.clock`, `$hw.uptime`: disjoint from the bus, DMA and
-/// the other drivers). `time!(hw).kick()` is the watchdog kick.
-macro_rules! time {
-    ($hw:expr) => {
-        $crate::pass::state::Time { clock: $hw.clock, uptime: &$hw.uptime }
-    };
-}
-pub(crate) use time;
-
-/// The `Store` borrow of one call, cut from the `Hw` drivers (`$hw.flash`, `$hw.port_a`).
-macro_rules! store {
-    ($hw:expr) => {
-        $crate::pass::state::Store { flash: $hw.flash.as_ref().ok(), port_a: &$hw.port_a }
-    };
-}
-pub(crate) use store;
-
 impl<'a> Store<'a> {
+    /// From the two drivers of `Hw`, for a caller that keeps the others (else `Hw::store`).
+    #[inline]
+    pub(crate) fn new(
+        flash: &'a Result<spi_flash::SpiFlash, spi_flash::FlashError>,
+        port_a: &'a gpio::PortA,
+    ) -> Self {
+        Store { flash: flash.as_ref().ok(), port_a }
+    }
     /// The Drive of one file access (`drive::Drive`): these drivers + the watchdog kick + the MSC block (`usb.disk`).
     pub(crate) fn drive<'b>(
         self,
@@ -96,15 +92,20 @@ impl crate::Hw {
     pub(crate) fn io(&mut self) -> Io<'_> {
         Io {
             fpga: &mut self.fpga,
-            time: Time { clock: self.clock, uptime: &self.uptime },
-            store: Store { flash: self.flash.as_ref().ok(), port_a: &self.port_a },
+            time: Time::new(self.clock, &self.uptime),
+            store: Store::new(&self.flash, &self.port_a),
             battery: BatterySource { adc: &self.battery, gpiob: &self.gpiob, force: None },
         }
     }
     /// The timebase alone (`Time::kick` is the watchdog kick).
     #[inline]
     pub(crate) fn time(&self) -> Time<'_> {
-        Time { clock: self.clock, uptime: &self.uptime }
+        Time::new(self.clock, &self.uptime)
+    }
+    /// The storage drivers alone.
+    #[inline]
+    pub(crate) fn store(&self) -> Store<'_> {
+        Store::new(&self.flash, &self.port_a)
     }
     /// The source of a battery reading; `force` = `PowerState::battery_force`.
     #[inline]
@@ -621,18 +622,13 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     }
 }
 
-/// The application state (`$acq.app`) and its engine ports, as field borrows of `$acq` (AcqState): the other fields stay
-/// free for the caller; `$bus` is the bus the port writes through.
-macro_rules! app_view {
-    ($acq:ident, $bus:expr) => {
-        (
-            &mut $acq.app,
-            $crate::pass::state::AppPorts {
-                ac: &mut $acq.acquire,
-                shadow: &mut $acq.shadow,
-                bus: $bus,
-            },
-        )
-    };
+impl AcqState {
+    /// The application state and its engine ports; `bus` is the bus the port writes through.
+    #[inline]
+    pub(crate) fn app_view<'p, B: fpgamap::Bus>(
+        &'p mut self,
+        bus: &'p mut B,
+    ) -> (&'p mut app::command::App, AppPorts<'p, B>) {
+        (&mut self.app, AppPorts { ac: &mut self.acquire, shadow: &mut self.shadow, bus })
+    }
 }
-pub(crate) use app_view;

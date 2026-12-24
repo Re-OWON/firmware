@@ -6,7 +6,7 @@ use crate::pass::battery::BatterySource;
 use crate::pass::image::{image_features, load_image};
 use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
-use crate::pass::state::{AcqState, FileState, PowerState, UiState, UsbState, time};
+use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, UsbState};
 use crate::{Hw, acquire, fpga_reload, gpio, msc, spi_flash, spi1_flash};
 use console::{FlashCmd, Line};
 
@@ -71,8 +71,13 @@ pub(crate) fn reload_image(
         crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
     }
     // the last measure results and a running autoset go with the image (after_reload)
-    let reloaded =
-        fpga_reload::reload(&mut hw.fpga, &hw.gpiob, &mut hw.dma, target, &mut time!(hw).kick());
+    let reloaded = fpga_reload::reload(
+        &mut hw.fpga,
+        &hw.gpiob,
+        &mut hw.dma,
+        target,
+        &mut Time::new(hw.clock, &hw.uptime).kick(),
+    );
     let outcome =
         after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
     (reloaded, outcome)
@@ -92,7 +97,7 @@ pub(super) fn console_flash(
     power: &mut PowerState,
 ) {
     let Answer { out, pending } = answer;
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     match cmd {
         #[cfg(feature = "debug-cmds")]
         // Read-only 128 B of the USB drive flash (host fsck copy over the console)

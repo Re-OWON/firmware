@@ -2,7 +2,7 @@
 //! The reply text is `console::reply::record` (plain values in, text pinned by the host tests there).
 use crate::Hw;
 use crate::acquire::RecordView;
-use crate::pass::state::{AcqState, Pending, time};
+use crate::pass::state::{AcqState, Pending, Time};
 use crate::uptime::Uptime;
 use console::reply::record as reply;
 use console::{Line, RecordCmd};
@@ -53,7 +53,7 @@ fn record_takes(
     acq: &mut AcqState,
     pending: &mut Pending,
 ) {
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let held =
         acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
     let mut claim = match console_claim(&mut hw.fpga, acq) {
@@ -103,7 +103,7 @@ fn record_dump(
     acq: &mut AcqState,
     pending: &mut Pending,
 ) {
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     // host test vectors from the held record (a re-take per query; re-takes are identical);
     // the host joins the pages, CRC == the H reply (conservation)
     let held =

@@ -2,9 +2,7 @@
 use crate::pass::keys::trigger_centre_pending;
 use crate::pass::selfcal::selfcal_end;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
-use crate::pass::state::{
-    AcqState, FileState, Mode, Pass, Pending, Store, Time, UiState, app_view,
-};
+use crate::pass::state::{AcqState, FileState, Mode, Pass, Pending, Store, Time, UiState};
 use crate::{acquire, msc, ref_io};
 use app::readout_view;
 
@@ -77,7 +75,7 @@ pub(crate) fn image_loaded_start(
         let w = ref_io.image_loaded(fpga, acq.app.settings());
         acq.app.apply_ref_menu(w);
     }
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     app.start(app::command::Start::ImageLoaded { fresh }, &mut ports)
 }
 
@@ -120,7 +118,7 @@ fn mask_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState)
     let stop = acq.app.settings().on_fail_stop();
     acq.shadow.hold().set_on_fail_stop(stop);
     if acq.shadow.hold().take_stop() {
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         let _ = app.apply(app::command::Command::RunStop { stop: true }, &mut ports);
         ui.redraw.request();
     }
@@ -203,7 +201,7 @@ pub(crate) fn pass_measure(
 fn bode_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, fresh: bool) {
     let running = acq.app.settings().bode_running();
     let point = {
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         app.bode_tick(&mut ports, fresh)
     };
     if let Some(p) = point {
@@ -295,7 +293,7 @@ fn tasks_steps(
     ms: u32,
 ) {
     if let Some((note, done)) = {
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         app.selfcal_step(&mut ports, ms)
     } {
         // Ended: Done stores the correction (the saver writes it), a failure keeps the stored one.
@@ -325,7 +323,7 @@ fn tasks_steps(
         ui.redraw.request();
     }
     let stepped = {
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         app.autoset_step(&mut ports, ms)
     };
     if stepped {

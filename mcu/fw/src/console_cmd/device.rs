@@ -6,7 +6,7 @@ use crate::console_cmd::flash::low_battery_reply;
 use crate::display;
 use crate::pass::battery::{BatterySource, set_update_flag};
 use crate::pass::state::{
-    AcqState, FileState, Pass, Pending, PowerState, UiState, UsbState, app_view, store, time,
+    AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState,
 };
 use crate::pass::timers::upgrade_state;
 use crate::{Hw, dmm_link, msc};
@@ -32,7 +32,7 @@ pub(super) fn console_device(
 ) {
     let Answer { out, pending } = answer;
     let Pass { now, ms } = t;
-    let mut kick = time!(hw).kick();
+    let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     match cmd {
         DeviceCmd::Arm(armed) => {
             console_arm(
@@ -204,7 +204,7 @@ fn console_gen_mod(
         let mut next = *acq.app.gen_settings();
         let f = next.f_uhz();
         c.apply(&mut next.modulation, f);
-        let (app, mut ports) = app_view!(acq, &mut *fpga);
+        let (app, mut ports) = acq.app_view(&mut *fpga);
         if app.apply(app::command::Command::Gen(next), &mut ports).error.is_some() {
             return out.say(console::reply_lit(console::lit!(
                 b"ERR GEN MOD refused (file load running or generator write failed)"
@@ -254,8 +254,10 @@ pub(super) fn hang_due(
         }
         None => {
             {
-                let mut kick = time!(hw).kick();
-                files.flush_now(&mut store!(hw).drive(&mut kick, &mut usb.disk));
+                let mut kick = Time::new(hw.clock, &hw.uptime).kick();
+                files.flush_now(
+                    &mut Store::new(&hw.flash, &hw.port_a).drive(&mut kick, &mut usb.disk),
+                );
             }
             let clock = hw.clock;
             let start = clock.now_cycles();
@@ -294,7 +296,7 @@ pub(crate) fn console_gen(
     a: Option<console::GenArgs>,
 ) {
     let g = a.map(|a| a.gen());
-    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let (app, mut ports) = acq.app_view(&mut *fpga);
     // the screen takes the setting (limits = the record's), the generator gets what the screen holds
     if app.apply(app::command::Command::GenConsole(g), &mut ports).error.is_some() {
         return out.say(console::reply::keys::gen(console::reply::keys::GenOutcome::Busy)); // a file load runs
