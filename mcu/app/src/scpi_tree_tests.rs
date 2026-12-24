@@ -905,8 +905,9 @@ fn head_json_timebase_is_the_reference_label() {
         let from = h.find(r#""TIMEBASE":{"SCALE":""#).unwrap() + r#""TIMEBASE":{"SCALE":""#.len();
         String::from(&h[from..from + h[from..].find('"').unwrap()])
     };
-    for tb in 0..TIMEBASES {
-        assert_eq!(head_label(tb), TB_LABEL[tb], "tb {tb}");
+    assert_eq!(TB_LABEL.len(), TIMEBASES);
+    for (tb, label) in TB_LABEL.iter().enumerate() {
+        assert_eq!(head_label(tb), *label, "tb {tb}");
     }
     for (tb, label) in [(0, "5.0ns"), (16, "1.0ms"), (34, "1000s")] {
         assert_eq!(head_label(tb), label);
@@ -981,8 +982,8 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
     use fpgamap::measure::{StatsRaw, Update};
     let mut b = Bench::new();
     let mut setup = b.app.acq_setup.unwrap();
-    for c in 0..2 {
-        setup.ch[c].on = true;
+    for ch in &mut setup.ch {
+        ch.on = true;
     }
     b.app.acq_setup = Some(setup);
     let rate = setup.acq().rate_milli_sps() as f64 / 1000.0; // Sa/s
