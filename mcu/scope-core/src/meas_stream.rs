@@ -291,9 +291,11 @@ pub struct TimingResult {
 
 impl TimingResult {
     /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
+    /// None below 2.3 steps per period: near two steps the cycles that stay inside the hysteresis band are missed and
+    /// the count is wrong (a sine of 2.08 steps read as 2.27).
     pub fn periods(&self) -> Option<(u64, u64)> {
-        let span = self.last_rise - self.first_rise;
-        (self.rising >= 2 && span > 0).then(|| (span as u64, self.rising as u64 - 1))
+        let (span, periods) = ((self.last_rise - self.first_rise).max(0) as u64, (self.rising as u64).saturating_sub(1));
+        (periods > 0 && span * 10 >= periods * 23 * SUB as u64).then_some((span, periods))
     }
 
     /// Period in whole 1/256 steps (>= 2 rising edges).

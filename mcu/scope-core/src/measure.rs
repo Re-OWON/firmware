@@ -535,8 +535,31 @@ mod tests {
             assert!(p.abs_diff(1_000_000_000_000 / f_hz) <= 1 + 100_000_000 / f_hz, "{f_hz} Hz: period {p} ps");
         }
         // the longest measured record at the slowest rate: every product stays in u64
-        let t = TimingResult { rising: 32_768, first_rise: 0, last_rise: 65_534 * 256, ..Default::default() };
-        assert_eq!(period_ps(&t, 250), Some(8_000_000_000_000));
+        let t = TimingResult { rising: 16_384, first_rise: 0, last_rise: 65_532 * 256, ..Default::default() };
+        assert_eq!(period_ps(&t, 250), Some(16_000_000_000_000));
+    }
+
+    /// Close to half the sample rate whole cycles stay inside the hysteresis band and are not counted (60 MHz at
+    /// 125 MSa/s gave 55.0 MHz), and above it the signal folds back: no value instead of a wrong one.
+    #[test]
+    fn frequency_near_half_the_sample_rate_is_not_shown() {
+        const RATE: u64 = 125_000_000_000; // 125 MSa/s in mSa/s
+        let read = |f_hz: u64| {
+            let step = core::f64::consts::TAU * f_hz as f64 / 125e6;
+            let pops: Vec<u16> = (0..8000).map(|n| (80.0 * (step * n as f64 + 0.3).sin()).round() as i16 as u16).collect();
+            let mut l = crate::meas_stream::Levels::default();
+            l.add(&pops);
+            let l = l.finish().unwrap();
+            let mut t = crate::meas_stream::Timing::new(crate::meas_stream::Levels2::of(&l).unwrap());
+            t.add(&pops);
+            let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
+            (u.freq_milli_hz(RATE), u.period_ps(RATE))
+        };
+        for f_hz in [59_000_000, 60_000_000, 61_000_000, 65_000_000, 70_000_000] {
+            assert_eq!(read(f_hz), (None, None), "{f_hz} Hz");
+        }
+        let f = read(54_000_000).0.expect("below the limit");
+        assert!(f.abs_diff(54_000_000_000) <= 5_400_000, "54 MHz reads {f} mHz");
     }
 
     /// No levels (read 0 not finished, empty record) = no update: the readout shows '-', not a zero level.
