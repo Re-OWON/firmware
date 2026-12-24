@@ -723,6 +723,90 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
     assert!(!u.app.selfcal_key_cancel(&mut u.engine, &None));
 }
 
+/// The halves probe of the console `SCAL HALF?`: `AVG_UPDATES` equal samples as the settled updates of the running step.
+fn probe_feed(u: &mut Unit, mean_mc: i32) {
+    use fpgamap::selfcal::{Sample, AVG_UPDATES};
+    let s = Sample { mean_milli_code: mean_mc, p2p: 0, top: 0, base: 0 };
+    let crate::selfcal::SelfCalState::Run(r) = &mut u.app.selfcal else { panic!("no run") };
+    for _ in 0..AVG_UPDATES {
+        r.acc.push([Some(s); 2]);
+    }
+}
+
+#[test]
+fn half_probe_stores_nothing_and_restores_the_setup() {
+    use crate::selfcal::HalfAnswer;
+    use fpgamap::fe::HalfMatch;
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
+    stored.bw_on = [[1; 16]; 2];
+    stored.mid = [[2; fpgamap::fe::RANGES]; 2];
+    stored.halves = [HalfMatch { gain: 16000, trim: 3 }, HalfMatch { gain: 16500, trim: -2 }];
+    for range in [4u8, 9, 10, 13] {
+        for ch in 0..2u8 {
+            let mut u = with_autoset();
+            u.app.autoset = None;
+            u.engine.cal.gain = [[963; 16], [951; 16]];
+            u.engine.correction = stored;
+            let user = *u.app.user();
+            let probe = fpgamap::selfcal::SelfCal::probe(&stored, ch, range);
+            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
+            assert_eq!(*u.app.acq_setup(), Some(probe.setup()));
+            let mut probing = stored;
+            probing.halves = [HalfMatch::PROBE; 2];
+            assert_eq!(u.engine.correction, probing, "the stored cells in force, the halves as in the run");
+            // the same arguments again = still running; others, a Self-cal start key or a restart = refused / cancelled
+            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
+            assert_eq!(u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored), HalfAnswer::Busy);
+            let due = u.app.selfcal().run().unwrap().due_ms();
+            probe_feed(&mut u, -3000);
+            assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+            assert!(u.app.selfcal().run().is_some(), "the second position follows");
+            let due = u.app.selfcal().run().unwrap().due_ms();
+            probe_feed(&mut u, -1000);
+            assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+            // ended: nothing stored, no Self-cal end, the correction in force and the user's acquisition back
+            assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored, true, true));
+            assert_eq!(*u.app.acq_setup(), Some(user));
+            assert_eq!(*u.app.user(), user);
+            let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored) else { panic!("no result") };
+            assert_eq!((h.ch, h.range), (ch, range));
+            let r = h.out.expect("measured");
+            assert_eq!((r.d0, r.d1, r.trim), (-3000, -1000, -4));
+            assert!(r.gain > HalfMatch::ONE, "d1 - d0 > 0 -> other half gains more: {r:?}");
+            assert!(u.app.selfcal().run().is_none(), "a result is answered without a new run");
+        }
+    }
+}
+
+#[test]
+fn half_probe_cancel_and_busy() {
+    use crate::selfcal::HalfAnswer;
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.ends = [[[7, 1]; 16]; 2];
+    stored.halves = [fpgamap::fe::HalfMatch { gain: 16100, trim: 1 }; 2];
+    // a key: the in-force correction (not the saved one) back, no result, no Self-cal end
+    let mut u = with_autoset();
+    u.app.autoset = None;
+    u.engine.correction = stored;
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Run);
+    assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
+    assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored, true, true));
+    assert_eq!(*u.app.acq_setup(), Some(*u.app.user()));
+    assert!(matches!(u.app.selfcal(), crate::selfcal::SelfCalState::Idle));
+    // a console restart
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Run);
+    assert!(u.app.selfcal_cancel(&mut u.engine, &None));
+    assert_eq!(u.engine.correction, stored);
+    // a Self-cal run refuses a probe
+    let (mut u, _) = selfcal_running();
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Busy);
+    // a running autoset refuses it
+    let mut u = with_autoset();
+    assert!(u.app.autoset().is_some());
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Busy);
+}
+
 #[test]
 fn gen_console_take_and_refusal_go_through_the_app() {
     let mut u = Unit::boot();
