@@ -97,7 +97,7 @@ const FRAMED: bool = cfg!(not(feature = "ui-stock"));
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 34] = [
+    let table: [(&str, Put, Tone, Option<u32>); 38] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -124,6 +124,10 @@ fn tone_table_every_put_site() {
         ("FPGA clock fault: restarted", |n| n.fpga_restarted(0, false), Tone::Error, UNTIL_KEY),
         ("FPGA clock fault: restarted, generator off", |n| n.fpga_restarted(0, true), Tone::Error, UNTIL_KEY),
         ("FPGA clock fault: switch off and on", |n| n.fpga_clock_fault(0), Tone::Error, UNTIL_KEY),
+        ("Settings lost - factory settings loaded", |n| n.settings_fallback(0, SettingsFallback::Damaged), Tone::Error, UNTIL_KEY),
+        ("Settings format changed - factory settings", |n| n.settings_fallback(0, SettingsFallback::OtherVersion), Tone::Hint, UNTIL_KEY),
+        ("No drive - settings are not kept", |n| n.settings_fallback(0, SettingsFallback::NoDrive), Tone::Error, UNTIL_KEY),
+        ("Drive not usable - settings are not kept", |n| n.settings_fallback(0, SettingsFallback::NoStore), Tone::Error, UNTIL_KEY),
         ("Max 2.500", |n| n.gen_limit(0, 2500, Some(50)), Tone::Hint, Some(ERROR_MS)),
         ("Max 5.000", |n| n.gen_limit(0, 5000, None), Tone::Hint, Some(ERROR_MS)),
         ("Max offset 1.250", |n| n.gen_offset_limit(0, 1250), Tone::Hint, Some(ERROR_MS)),
@@ -441,4 +445,36 @@ fn sleeptest_line_with_seconds_or_bare_stays_until_key() {
     n.sleeptest(0, "SLEEPTEST DONE", 0);
     assert_eq!(n.text(), Some("SLEEPTEST DONE"));
     assert!(n.clear());
+}
+
+/// The four notes of a start on factory settings: exact text, tone, console tag, kept until a key, inside the band in this
+/// look; with NOTE_PPM_DIR set the scope screen with each note goes to `settings_<tag>.ppm` for the review renders.
+#[test]
+fn settings_fallback_notes_text_tag_and_picture() {
+    let want = [
+        (SettingsFallback::Damaged, "Settings lost - factory settings loaded", Tone::Error, "Lost"),
+        (SettingsFallback::OtherVersion, "Settings format changed - factory settings", Tone::Hint, "Format"),
+        (SettingsFallback::NoDrive, "No drive - settings are not kept", Tone::Error, "NoDrive"),
+        (SettingsFallback::NoStore, "Drive not usable - settings are not kept", Tone::Error, "NoStore"),
+    ];
+    for (why, text, tone, tag) in want {
+        let mut n = Note::new();
+        n.settings_fallback(7, why);
+        check(&n, text, tone);
+        assert_eq!(n.tag(), tag);
+        assert!(!n.expire(1_000_000), "{text}: stays until a key");
+        let area = n.area().unwrap();
+        assert!(area.x1 - area.x0 + 1 <= text_width_of(text) + 2 * PAD + 2 && area.x1 - area.x0 + 1 <= 264 + 2, "{text}: box wider than its text");
+        if let Ok(dir) = std::env::var("NOTE_PPM_DIR") {
+            let img = image(|f| {
+                crate::main_screen::reference(f);
+                n.draw(f);
+            });
+            crate::tests::write_ppm(&img, &std::format!("{dir}/settings_{tag}.ppm"));
+        }
+    }
+}
+
+fn text_width_of(text: &str) -> i32 {
+    crate::draw::text_width(text)
 }

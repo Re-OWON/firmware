@@ -1,8 +1,8 @@
 //! The note line: one line of text at the top centre
 //! of the screen (`BAND`), in every mode, in one of three tones (`Tone`): white information (3 s), a white hint (a refused
 //! key or a limit, 5 s), a red failure (not saved, write error, Full, Busy, exists, No drive, USB host writing, battery
-//! low, Self-cal fail; 5 s). The result of a long run (Self-cal)
-//! stays until the next key; any key clears it and still does its job. The fresh look frames the note box with a 1-px
+//! low, Self-cal fail; 5 s). The result of a long run (Self-cal) and
+//! the boot notes of a failed start (settings, calibration record, FPGA clock) stay until the next key; any key clears it and still does its job. The fresh look frames the note box with a 1-px
 //! LINE border so it reads as a box over the GEN preview. One slot (`Note`) owned by the fw main loop, drawn last by
 //! every screen (`draw`).
 //!
@@ -72,6 +72,19 @@ pub enum Tone {
     /// Red, 5 s: a failure (data not saved, write error, Full, Busy, file exists, No drive, USB host writing, battery
     /// low, Self-cal fail).
     Error,
+}
+
+/// Why a start runs on the factory settings although the settings file should hold the saved ones.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SettingsFallback {
+    /// The file holds no valid copy and was not made at this start.
+    Damaged,
+    /// The file is of another format than this build reads (an update): a planned reset.
+    OtherVersion,
+    /// The drive has no flash: nothing is kept.
+    NoDrive,
+    /// The drive is there but the settings file cannot be used (unsupported volume, foreign file, full, read error).
+    NoStore,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -237,6 +250,25 @@ impl Note {
     #[inline(never)]
     pub fn cal_refused(&mut self, now_ms: u32) {
         self.put(now_ms, Tone::Error, Span::UntilKey, "", format_args!("Calibration record bad - no trace"));
+    }
+
+    /// Boot: the settings of this start are the factory ones (`SettingsFallback`); stays until the next key. Tags for the
+    /// console `NOTE?`: "Lost", "Format", "NoDrive", "NoStore".
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // boot only, cold
+    pub fn settings_fallback(&mut self, now_ms: u32, why: SettingsFallback) {
+        // indexed by the enum; the two drive notes share their tail
+        const ROWS: [(&str, &str); 4] = [
+            ("Lost", "Settings lost - factory settings loaded"),
+            ("Format", "Settings format changed - factory settings"),
+            ("NoDrive", "No drive"),
+            ("NoStore", "Drive not usable"),
+        ];
+        let (tag, text) = ROWS[why as usize];
+        let tail = if (why as usize) < 2 { "" } else { " - settings are not kept" };
+        // the format change is the planned reset after an update: a hint, the others failures
+        let tone = if why == SettingsFallback::OtherVersion { Tone::Hint } else { Tone::Error };
+        self.put(now_ms, tone, Span::UntilKey, tag, format_args!("{text}{tail}"));
     }
 
     // ---- Self-cal: plain words, stays until the next key ----

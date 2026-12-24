@@ -914,8 +914,9 @@ impl Store {
     fn scan<D: Disk, const M: usize>(&mut self, disk: &mut D, buf: &mut Sector, mut out: Option<&mut Saved<M>>) -> Result<Found, Error<D::Error>> {
         (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
         let mut found = false;
-        // copies per kind, for the result without a valid copy: zero first 4 bytes, magic, magic of another format
-        let (mut zero, mut magic, mut other) = (0u8, 0u8, 0u8);
+        // for the result without a valid copy, bits: 0 = a copy with a nonzero first 4 bytes, 1 = a copy with the magic of
+        // another format, 2 = a copy with the magic of this format
+        let mut seen = 0u8;
         // The newest self-cal block by header seq, valid settings or not (another VERSION keeps the
         // calibration), with what that same copy says it was measured on; with no valid record the seq still continues
         // from the highest header so the next save is newest.
@@ -928,10 +929,9 @@ impl Store {
         let defaults = out.as_deref().map_or([0; M], |o| o.current.menu);
         for i in 0..COPIES {
             self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
-            zero += (buf[0..4] == [0; 4]) as u8;
+            seen |= (buf[0..4] != [0; 4]) as u8;
             if buf[0..4] == MAGIC {
-                magic += 1;
-                other += other_format::<M>(buf) as u8;
+                seen |= 2 << !other_format::<M>(buf) as u8;
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 newest(&mut raw, seq, i);
                 newest_cal(&mut cal, seq, buf, self.master);
@@ -967,9 +967,9 @@ impl Store {
         }
         Ok(if found {
             Found::Loaded
-        } else if magic > 0 && magic == other {
+        } else if seen & 6 == 2 {
             Found::OtherVersion
-        } else if zero == COPIES as u8 {
+        } else if seen & 1 == 0 {
             Found::Fresh
         } else {
             Found::Damaged

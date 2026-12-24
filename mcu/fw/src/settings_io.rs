@@ -43,9 +43,15 @@ fn saved_form(st: State) -> State {
 pub enum Opened {
     /// The newest valid record was loaded.
     Loaded,
-    /// File present (or just created) without a valid record: defaults.
-    Defaults,
-    /// No usable file (no flash, unsupported volume, a foreign NSETUP.BIN): defaults, never written.
+    /// The file was made at this start (all copies zero): defaults, nothing lost.
+    Fresh,
+    /// No valid record; every copy with the magic is of another format (an update): defaults, one write is armed.
+    OtherVersion,
+    /// No valid record for another reason (torn, bad CRC, stray bytes): defaults, one write is armed.
+    Damaged,
+    /// No flash on the board: defaults, never written.
+    NoDrive,
+    /// No usable file (unsupported volume, a foreign NSETUP.BIN, drive full, read error): defaults, never written.
     NoStore,
 }
 
@@ -54,9 +60,20 @@ impl Opened {
     pub const fn name(self) -> &'static str {
         match self {
             Opened::Loaded => "Loaded",
-            Opened::Defaults => "Defaults",
+            Opened::Fresh => "Fresh",
+            Opened::OtherVersion => "OtherVersion",
+            Opened::Damaged => "Damaged",
+            Opened::NoDrive => "NoDrive",
             Opened::NoStore => "NoStore",
         }
+    }
+
+    /// The boot note of this start (None: the saved settings were used, or the file is new and nothing was lost).
+    pub const fn fallback(self) -> Option<ui::note::SettingsFallback> {
+        use ui::note::SettingsFallback as F;
+        // indexed by the variant
+        const BY_OPENED: [Option<F>; 6] = [None, None, Some(F::OtherVersion), Some(F::Damaged), Some(F::NoDrive), Some(F::NoStore)];
+        BY_OPENED[self as usize]
     }
 }
 
@@ -127,11 +144,21 @@ impl Saver {
     /// The record is decoded in place into self.saved (stack guard: no stack frame above 1 KB, see stack_guard.rs; S1..S8 stay on the drive).
     /// `master` = `acquire::master_settings_crc()`: the stored self-cal loads only against the master it was measured on.
     pub fn open(&mut self, drive: &mut Drive, buf: &mut Sector, master: u32) {
-        if drive.present() {
-            // Err: no store (never written); self.saved may hold a valid record read before the error.
-            if let Ok((st, found)) = settings::Store::open(drive, buf, true, master, &mut self.saved) {
-                self.store = Some(st);
-                self.opened = if found { Opened::Loaded } else { Opened::Defaults };
+        if !drive.present() {
+            self.opened = Opened::NoDrive;
+        // Err: no store (never written); self.saved may hold a valid record read before the error.
+        } else if let Ok((st, found)) = settings::Store::open(drive, buf, true, master, &mut self.saved) {
+            self.store = Some(st);
+            self.opened = match found {
+                settings::Found::Loaded => Opened::Loaded,
+                settings::Found::Fresh => Opened::Fresh,
+                settings::Found::OtherVersion => Opened::OtherVersion,
+                settings::Found::Damaged => Opened::Damaged,
+            };
+            // The file keeps no valid record until a setting changes; one write now makes the next start load. What the
+            // open took from the file (self-cal, gen zero, half gain, phase) is in `saved` and rides it.
+            if matches!(self.opened, Opened::OtherVersion | Opened::Damaged) {
+                self.touch(0);
             }
         }
         // a record saved with Display On (a pre-8.x-REF build stored it as a plain menu value): kept in saved form, so

@@ -76,14 +76,27 @@ pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Sa
 }
 
 /// Boot, once: the note "Calibration record bad - no trace" when the master record in the internal flash is erased or
-/// damaged (`Cal::parse_master` refuses it): every start answers `Outcome::NoCal` then. After `selfcal_boot_note`, so
-/// the error replaces a "Self-cal needed" hint.
+/// damaged (`Cal::parse_master` refuses it): every start answers `Outcome::NoCal` then. Last of `boot_notes`, so
+/// the error replaces a "Self-cal needed" hint and a settings note.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
     if acq.acquire.master().is_none() {
         note_show(&mut ui.note, |n| n.cal_refused(ms));
     }
+}
+
+/// Boot, once: the start notes in the order that decides which one stays on the one note line (the last call wins):
+/// Self-cal needed (a hint), then the settings note, then the calibration record note (no trace at all).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub(crate) fn boot_notes(ui: &mut UiState, acq: &AcqState, saver: &crate::settings_io::Saver, ms: u32) {
+    selfcal_boot_note(ui, &saver.saved, ms);
+    // `Opened::fallback`: lost, other format, no drive, drive not usable; None when the saved settings loaded or the file is new
+    if let Some(why) = saver.opened.fallback() {
+        note_show(&mut ui.note, |n| n.settings_fallback(ms, why));
+    }
+    cal_boot_note(ui, acq, ms);
 }
 
 /// Console SCAL line `note=`: "Running" while the item box holds it, else the end tag of the note line ("-" = none).
