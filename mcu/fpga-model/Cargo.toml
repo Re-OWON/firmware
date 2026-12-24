@@ -3,7 +3,7 @@ name = "fpga-model"
 version.workspace = true
 edition.workspace = true
 publish = false
-description = "Host-only recording FPGA register model of the HDS307S app (`regs::Bus`): checks every access against the generated row kinds (regs::ROW_KIND) and answers through pluggable row behaviours. Dev-dependency of host tests only, never a fw dependency. Host tests: cargo test -p fpga-model --target x86_64-unknown-linux-gnu"
+description = "Host-only recording FPGA register model of the HDS307S app (`regs::Bus`): checks every access against the generated row kinds (regs::ROW_KIND) and answers through pluggable row behaviours. Host tests use it as a dev-dependency; fpgamap pulls it in as an optional dependency (feature span-port-model, for the span port model); never a fw dependency. Host tests: cargo test -p fpga-model --target x86_64-unknown-linux-gnu"
 
 [dependencies]
 regs = { path = "../regs" }

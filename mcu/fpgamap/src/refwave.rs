@@ -10,7 +10,6 @@ pub const LANE0: usize = 3;
 /// slot), the 300 words to lane 3 + slot (`spans::push_lanes`; `words` are record words, `port_word` converts each to
 /// the layer's signed span word; missing ones EMPTY_WORD, which never shows: a wave narrower than the plot has empty
 /// words left and right of it), ref_show with the bit set. `shown` = the mask before; returns the new mask. A pending span swap does not matter here: it concerns the live lanes only.
-// Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn upload<B: Bus>(
     bus: &mut B,
     shown: u8,
@@ -36,7 +35,6 @@ pub fn clear<B: Bus>(bus: &mut B) {
 }
 
 /// Hide slot `slot`: one ref_show write with its bit cleared; returns the new mask.
-// Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn hide<B: Bus>(bus: &mut B, shown: u8, slot: usize) -> u8 {
     let mask = shown & !(1u8 << (slot % SLOTS));
     bus.set(regs::REF_SHOW, u16::from(mask));

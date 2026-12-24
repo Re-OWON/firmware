@@ -541,7 +541,7 @@ mod tests {
     /// pulse-width trigger "longer than 50 ns" (6 clocks) at the beat that ends it, and not "shorter than 50 ns".
     #[test]
     fn trig_rows_drive_the_trigger_model() {
-        use fpga_model::trigger::{TrigModel, TrigSettings};
+        use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
         for (shorter, want) in [(false, Some(30)), (true, None)] {
             let qual = TrigQual {
                 kind: TrigKind::Pulse,
@@ -563,16 +563,16 @@ mod tests {
             .regs()
             .write(&mut bus);
             let w = |a: u8| bus.writes().iter().rev().find(|x| x.0 == a).map(|x| x.1).unwrap_or(0);
-            let s = TrigSettings::from_rows(
-                w(0x3F),
-                u32::from(w(0x3A)) << 16 | u32::from(w(0x39)),
-                u32::from(w(0x3C)) << 16 | u32::from(w(0x3B)),
-                w(0x31),
-                w(0x32),
-                [w(0x35), w(0x37)],
-                [w(0x36), w(0x38)],
-                false,
-            );
+            let rows = TrigRows {
+                type_word: w(0x3F),
+                time: u32::from(w(0x3A)) << 16 | u32::from(w(0x39)),
+                holdoff: u32::from(w(0x3C)) << 16 | u32::from(w(0x3B)),
+                source: w(0x31),
+                slope: w(0x32),
+                hi: [w(0x35), w(0x37)],
+                lo: [w(0x36), w(0x38)],
+            };
+            let s = TrigSettings::from_rows(rows, false);
             assert_eq!((s.time, s.kind, s.shorter), (6, 1, shorter));
             let mut m = TrigModel::new();
             let mut ev = None;

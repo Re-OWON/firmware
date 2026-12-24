@@ -1,5 +1,6 @@
-//! The MCU's own model of the FPGA composite picture (no progress bar), used by FRAME? and the
-//! SHOT? compare; the screenshot BMP itself comes from the FPGA read-back through 0x60-0x64.
+//! The MCU's own model of the FPGA composite picture (no progress bar), used by `trace_compare`
+//! (the screenshot trace check) and the console shadow render; the screenshot BMP itself comes
+//! from the FPGA read-back through 0x60-0x64.
 //! Rules = fpga/hds307s/compose (graticule stage 0, layers stage 4 `picture`) and
 //! the compose rows 'layers under the key', 'graticule', 'live spans':
 //!
@@ -24,8 +25,8 @@ use crate::spans::{SPAN_COLS, Span};
 
 use crate::glass::{DEFAULT_PALETTE, WIDTH, code_rgb565};
 
-pub const FRAME_COLOUR: u16 = 0x4A69;
-pub const BLACK: u16 = 0x0000;
+const FRAME_COLOUR: u16 = 0x4A69;
+const BLACK: u16 = 0x0000;
 
 const GRID_COL0: usize = 10; // grid / tick phase origin = the frame's top-left corner
 const GRID_ROW0: usize = 19;
@@ -41,12 +42,13 @@ pub(crate) const PLOT_COL0: usize = 11;
 pub(crate) const PLOT_COLS: usize = 300;
 pub(crate) const PLOT_ROWS: (usize, usize) = (19, 219);
 
+/// `v` lies in the inclusive bounds `b`.
 fn within(v: usize, b: (usize, usize)) -> bool {
-    b.0 <= v && v <= b.1
+    (b.0..=b.1).contains(&v)
 }
 
 /// The graticule colour at screen pixel (x, y), None = no graticule there.
-pub fn graticule(x: usize, y: usize) -> Option<u16> {
+pub(crate) fn graticule(x: usize, y: usize) -> Option<u16> {
     let on_x5 = x >= GRID_COL0 && (x - GRID_COL0) % 5 == 0;
     let on_y5 = y >= GRID_ROW0 && (y - GRID_ROW0) % 5 == 0;
     let on_x25 = x >= GRID_COL0 && (x - GRID_COL0) % 25 == 0;
