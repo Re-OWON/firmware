@@ -3,7 +3,8 @@
 //!
 //! Life of a log (one lend of the MSC block per step, each refused at most `LEND_DEADLINE_MS`):
 //!  - `start(name)`: the next `poll` creates the file (fat `create_log`): min(largest free run, `LOG_BLOCKS`)
-//!    blocks of 4096 bytes in contiguous clusters, entry full length; no free cluster = end Full, nothing written;
+//!    blocks of 4096 bytes in contiguous clusters, entry full length; no free cluster = end Full,
+//!    nothing written;
 //!  - `push(row)`: the row waits in RAM (`PENDING` bytes at most; the only state between flushes: the lent block is
 //!    the MSC block and cannot hold a half-filled cluster between passes);
 //!  - `poll` with rows waiting: one flush = fat `append` (read-modify-write of the current cluster, through
