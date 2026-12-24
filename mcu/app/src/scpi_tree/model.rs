@@ -605,7 +605,7 @@ impl<'v> Remote<'v> {
     fn stage(&mut self, next: &UserSettings, u: &Setup, all: bool) -> Result<(), Error> {
         let was = self.settings();
         let tags = [
-            (next.decode() != was.decode()).then_some(Op::Decode),
+            (next.stored_decode() != was.stored_decode()).then_some(Op::Decode),
             (all || !next.same_menu(was)).then_some(Op::Menu),
             (all || u != self.user()).then_some(Op::User),
         ];

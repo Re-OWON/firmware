@@ -303,7 +303,7 @@ pub(crate) struct DiagState {
 // measure-renew times (8 B), the sub-sample alignment and window placement of the shadow run
 // (Run::align_skip, Run::at 8 B), the stepped Math display read (Run::disp, 56 B), the Bode tone
 // bin (LevelResult copies, 40 B each, Shadow::tone_uhz) and the Self-cal correction copies
-// (Correction::halves, ::mid, SelfCal::left_mc) and the second Math filter state
+// (Correction::halves, ::mid, SelfCal::job) and the second Math filter state
 // (MathResume::acc, LpfState 16 B). A new member raises the constant by its size plus padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
 const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 465);

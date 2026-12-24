@@ -3678,7 +3678,8 @@ fn a_second_confirm_item_rearms() {
 #[test]
 fn type_popup_takes_the_keys() {
     let mut m = Menu::new();
-    m.user.set_decode(fpgamap::decode_menu::DEFAULT | 1);
+    m.user
+        .set_decode(fpgamap::decode_menu::DecodeItem::OnOff.put(fpgamap::decode_menu::DEFAULT, 1));
     m.user.set_decode_list(true);
     assert_eq!(
         m.key(Key::Down, 0),

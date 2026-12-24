@@ -396,7 +396,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         holdoff: b[32],
         serial_word: SerialWord::ZERO,
     }
-    .with_serial(SerialValue { id: u32::from(serial), ..SerialValue::default() }, 0);
+    .with_serial_value(SerialValue { id: u32::from(serial), ..SerialValue::default() });
     Some(s)
 }
 
