@@ -25,7 +25,7 @@ use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{hline, rect, text, text_width, Area};
 use crate::text::Text24;
 use crate::menu::Menu;
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use fpgamap::decode_job::Idle;
 use fpgamap::decode_menu::{self, DecodeOptions};
 use fpgamap::decode_uart::{Entry, Fault};
@@ -110,7 +110,7 @@ fn draw_row(f: &mut Frame, o: DecodeOptions, entries: &[Entry], reason: Option<&
             continue;
         }
         let x1 = x1.max(x0 + MIN_W - 1).min(COL_MAX);
-        let colour = if e.fault == Fault::None { stock::MAGENTA } else { stock::RED };
+        let colour = if e.fault == Fault::None { palette::MAGENTA } else { palette::RED };
         bus_box(f, x0, x1, colour);
         let mut t = Text24::new();
         let _ = decode_menu::entry_text(&mut t, e, fmt);
@@ -118,15 +118,15 @@ fn draw_row(f: &mut Frame, o: DecodeOptions, entries: &[Entry], reason: Option<&
         // the visible part right of the label panel; inner width between the chamfers (2 px each end) and the side lines
         let v0 = x0.max(panel_end + 1);
         if x1 - v0 + 1 >= w + 6 {
-            text(f, t.as_str(), v0 + (x1 - v0 + 1 - w) / 2, BASELINE, if e.fault == Fault::None { Code::WHITE } else { stock::RED });
+            text(f, t.as_str(), v0 + (x1 - v0 + 1 - w) / 2, BASELINE, if e.fault == Fault::None { Code::WHITE } else { palette::RED });
         }
     }
     // the label on its own panel, over any box under it
-    rect(f, Area { x0: COL_MIN, x1: panel_end, y0: ROW_TOP, y1: ROW_BOTTOM }, stock::BACKGROUND);
+    rect(f, Area { x0: COL_MIN, x1: panel_end, y0: ROW_TOP, y1: ROW_BOTTOM }, palette::BACKGROUND);
     text(f, label.as_str(), COL_MIN + 1, BASELINE, Code::WHITE);
     if let Some(r) = reason {
         // two spaces after the label
-        text(f, r, COL_MIN + 1 + text_width(label.as_str()) + text_width(REASON_GAP), BASELINE, stock::ORANGE);
+        text(f, r, COL_MIN + 1 + text_width(label.as_str()) + text_width(REASON_GAP), BASELINE, palette::ORANGE);
     }
 }
 
@@ -143,7 +143,7 @@ fn bus_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
         if k == 0 {
             hline(f, x0 + inset, x1 - inset, y, c);
         } else {
-            hline(f, x0 + inset + 1, x1 - inset - 1, y, stock::BACKGROUND);
+            hline(f, x0 + inset + 1, x1 - inset - 1, y, palette::BACKGROUND);
             hline(f, x0 + inset, x0 + inset, y, c);
             hline(f, x1 - inset, x1 - inset, y, c);
         }

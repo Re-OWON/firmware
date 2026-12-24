@@ -7,21 +7,21 @@ use crate::*;
 /// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col, 24), memory-bar tick tip row 6).
 #[test]
 fn roll_hides_the_trigger_markers() {
-    use crate::main_screen::{draw, MainView, STOCK_REFERENCE};
-    let on = image(|b| draw(b, &STOCK_REFERENCE));
-    let off = image(|b| draw(b, &MainView { trig_pos_shown: false, ..STOCK_REFERENCE }));
-    let (t, k) = (STOCK_REFERENCE.trig_time_col as usize, STOCK_REFERENCE.trig_col_bar as usize);
+    use crate::main_screen::{draw, MainView, REFERENCE_VIEW};
+    let on = image(|b| draw(b, &REFERENCE_VIEW));
+    let off = image(|b| draw(b, &MainView { trig_pos_shown: false, ..REFERENCE_VIEW }));
+    let (t, k) = (REFERENCE_VIEW.trig_time_col as usize, REFERENCE_VIEW.trig_col_bar as usize);
     assert_eq!(on.get(t, 24), carbon::ORANGE);
     assert_eq!(on.get(k, 6), carbon::ORANGE);
     assert_ne!(off.get(t, 24), carbon::ORANGE);
     assert_ne!(off.get(k, 6), carbon::ORANGE);
     // The edge icon's arrowhead sits on the vertical (TRIG cell: icon at (244, 226); rising rows
     // y+3 / y+4 / y+5 of widths 1 / 3 / 5, falling mirrored): col 245 = x+1 is inked on row y+5 rising, row y+4 falling
-    let falling = image(|b| draw(b, &MainView { rising: false, ..STOCK_REFERENCE }));
-    // The edge icon is in the trigger source colour (STOCK_REFERENCE: CH1), not ORANGE
+    let falling = image(|b| draw(b, &MainView { rising: false, ..REFERENCE_VIEW }));
+    // The edge icon is in the trigger source colour (REFERENCE_VIEW: CH1), not ORANGE
     assert_eq!((falling.get(245, 230), falling.get(245, 231)), (carbon::CH1, carbon::GROUND), "falling arrowhead");
     assert_eq!((on.get(245, 230), on.get(245, 231)), (carbon::GROUND, carbon::CH1), "rising arrowhead");
-    // The WAIT pill (STOCK_REFERENCE) is outlined: ORANGE border, cut corners, GROUND inside
+    // The WAIT pill (REFERENCE_VIEW) is outlined: ORANGE border, cut corners, GROUND inside
     for (x, y) in [(2, 9), (41, 9), (20, 2)] {
         assert_eq!(on.get(x, y), carbon::ORANGE, "wait pill border ({x}, {y})");
     }
@@ -401,7 +401,7 @@ fn fresh_chrome_unit_rule() {
         assert!(ink > 0 && m_differs, "{text:?} unit ink {ink}: S reference must carry ink and differ from the M face");
     }
     // "Auto" in the TRIG pill (GREEN fill, cols 2..=41): blank pill columns left and right of the ink are equal (8 / 8 with the H1 S face)
-    let img = image(|b| draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::STOCK_REFERENCE }));
+    let img = image(|b| draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::REFERENCE_VIEW }));
     let ink: std::vec::Vec<i32> = (2..=41).filter(|&x| (3..=15).any(|y| img.get(x as usize, y as usize) != carbon::GREEN)).collect();
     let (first, last) = (*ink.first().expect("pill ink"), *ink.last().unwrap());
     assert_eq!((first - 2, 41 - last), (8, 8), "Auto ink cols {first}..={last} in the 2..=41 pill");
@@ -414,7 +414,7 @@ fn fresh_chrome_unit_rule() {
 fn state_pill_rect_covers_every_pill_state() {
     use crate::main_screen::{draw, MainView, Pill};
     let (x0, x1, y0, y1) = crate::main_chrome::STATE_PILL;
-    let draw_state = |pill, mode| image(|b| draw(b, &MainView { pill, mode, ..crate::main_screen::STOCK_REFERENCE }));
+    let draw_state = |pill, mode| image(|b| draw(b, &MainView { pill, mode, ..crate::main_screen::REFERENCE_VIEW }));
     let imgs = [draw_state(Pill::Trig, "Trig"), draw_state(Pill::Wait, "Auto"), draw_state(Pill::Stop, "Stop")];
     let (mut lo_x, mut hi_x, mut lo_y, mut hi_y) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
     for y in 0..240usize {
@@ -435,7 +435,7 @@ fn state_pill_rect_covers_every_pill_state() {
 fn power_icons_rect_covers_every_power_state() {
     use crate::main_screen::{draw, MainView, PowerShown};
     let (x0, x1, y0, y1) = crate::main_chrome::POWER_ICONS;
-    let base = crate::main_screen::STOCK_REFERENCE;
+    let base = crate::main_screen::REFERENCE_VIEW;
     let at = |external, battery_bars, low_battery_warn| {
         image(|b| draw(b, &MainView { power: PowerShown { external, battery_bars, low_battery_warn, ..base.power }, ..base }))
     };
@@ -606,14 +606,14 @@ fn distant_zero_markers_unchanged() {
 /// timebase value; the three differ; in the focused cell the ink is black.
 #[test]
 fn hor_cell_shows_the_acquisition_mode() {
-    use crate::main_screen::{acq_tag, draw, MainView, STOCK_REFERENCE};
+    use crate::main_screen::{acq_tag, draw, MainView, REFERENCE_VIEW};
     use fpgamap::start::AcqMode;
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
     assert_eq!(modes.map(|m| acq_tag(m, false)), ["Sa", "Pk", "HR"]);
     let (x0, y0) = (161usize, 221usize);
     let (lo, hi) = (x0 + 62, x0 + 75);
     for focused in [false, true] {
-        let base = if focused { MainView { focus: fpgamap::focus::Focus::Horizontal, ..STOCK_REFERENCE } } else { STOCK_REFERENCE };
+        let base = if focused { MainView { focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW } } else { REFERENCE_VIEW };
         let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
         let mut seen: std::vec::Vec<std::vec::Vec<(usize, usize)>> = std::vec::Vec::new();
         for m in modes {
@@ -643,7 +643,7 @@ fn hor_cell_shows_the_acquisition_mode() {
 /// x0+71..=x0+75 at y0+16; black in the focused cell; no ink elsewhere in the slot columns; the plain tag is unchanged.
 #[test]
 fn hor_cell_shows_the_low_pass() {
-    use crate::main_screen::{acq_tag, acq_tag_lp, draw, MainView, STOCK_REFERENCE};
+    use crate::main_screen::{acq_tag, acq_tag_lp, draw, MainView, REFERENCE_VIEW};
     use fpgamap::start::AcqMode;
     let (x0, y0) = (161usize, 221usize);
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
@@ -653,7 +653,7 @@ fn hor_cell_shows_the_low_pass() {
     icon.extend([(x0 + 69, y0 + 14), (x0 + 70, y0 + 15)]);
     icon.extend((x0 + 71..=x0 + 75).map(|x| (x, y0 + 16)));
     for focused in [false, true] {
-        let base = if focused { MainView { focus: fpgamap::focus::Focus::Horizontal, ..STOCK_REFERENCE } } else { STOCK_REFERENCE };
+        let base = if focused { MainView { focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW } } else { REFERENCE_VIEW };
         let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
         for m in modes {
             let plain = image(|b| draw(b, &MainView { acq_tag: acq_tag(m, false), ..base }));
@@ -691,11 +691,11 @@ fn hor_cell_shows_the_low_pass() {
 #[test]
 fn hor_cell_shows_the_ets_state() {
     use super::main_chrome::ets_tag;
-    use crate::main_screen::{draw, MainView, STOCK_REFERENCE};
+    use crate::main_screen::{draw, MainView, REFERENCE_VIEW};
     use fpgamap::hold::EtsState;
     let (x0, y0) = (161usize, 221usize);
     for tb in ["5ns", "10ns", "20ns", "50ns", "1.0ms"] {
-        let base = MainView { timebase: tb, ..STOCK_REFERENCE };
+        let base = MainView { timebase: tb, ..REFERENCE_VIEW };
         let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
         let (off, plain) = (image(|b| draw(b, &MainView { ets: EtsState::Off, ..base })), image(|b| draw(b, &base)));
         assert!((0..HEIGHT).all(|y| (0..WIDTH).all(|x| off.get(x, y) == plain.get(x, y))), "{tb}: Off = the mode tag");

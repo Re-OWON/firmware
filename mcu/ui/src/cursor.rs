@@ -14,7 +14,7 @@ use crate::draw::{hline, rect, vline, Area, KEY_AREA};
 use crate::text::{SiStyle, Text24};
 use fpgamap::numfmt::Cut;
 use crate::menu::{Key, Setting};
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use core::fmt::Write;
 use embedded_graphics::mono_font::{ascii::FONT_5X8, MonoTextStyleBuilder};
 use embedded_graphics::prelude::*;
@@ -187,8 +187,8 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
 /// `look::CURSOR_TIME` (they measure no channel; fresh: not the trigger's orange).
 pub fn colour(kind: Kind) -> Code {
     match kind {
-        Kind::Volt(0) => stock::CH1,
-        Kind::Volt(_) => stock::CH2,
+        Kind::Volt(0) => palette::CH1,
+        Kind::Volt(_) => palette::CH2,
         _ => crate::look::CURSOR_TIME,
     }
 }
@@ -286,7 +286,7 @@ pub fn draw_stacked(f: &mut Frame, c: &Cursors, kind: Kind, s: &Scale, active: u
     let time = kind == Kind::Time;
     let pos = if time { c.cols } else { c.rows };
     let (lo, hi) = if time { (ROW_MIN, ROW_MAX) } else { (COL_MIN, COL_MAX) };
-    let label = MonoTextStyleBuilder::new().font(&FONT_5X8).text_color(code).background_color(stock::PANEL).build();
+    let label = MonoTextStyleBuilder::new().font(&FONT_5X8).text_color(code).background_color(palette::PANEL).build();
     for (i, p) in pos.into_iter().enumerate() {
         if is_active(active, i) {
             if time { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
@@ -314,7 +314,7 @@ pub fn draw_stacked(f: &mut Frame, c: &Cursors, kind: Kind, s: &Scale, active: u
     if !f.rows_hit(box_top, box_top + box_rows - 1) && !below_label.is_some_and(|top| f.rows_hit(top, top + box_rows - 1)) {
         return;
     }
-    let (fill, ink) = if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (stock::PANEL, code) };
+    let (fill, ink) = if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (palette::PANEL, code) };
     let right = readout_dodges(c, kind, s, active);
     let Some(area) = readout_area(c, kind, s, right, label_last_row) else { return };
     if focused {
@@ -538,7 +538,7 @@ pub(crate) mod tests {
 
     /// The 5 x 8 glyph `name` drawn at `at` as the label style draws it: the expected picture of a line end.
     fn glyph(kind: Kind, name: &str, at: Point) -> std::boxed::Box<crate::Image> {
-        let style = MonoTextStyleBuilder::new().font(&FONT_5X8).text_color(colour(kind)).background_color(stock::PANEL).build();
+        let style = MonoTextStyleBuilder::new().font(&FONT_5X8).text_color(colour(kind)).background_color(palette::PANEL).build();
         crate::tests::image(|b| b.text(&Text::with_baseline(name, at, style, Baseline::Top)))
     }
 
@@ -590,7 +590,7 @@ pub(crate) mod tests {
     /// The readout background (PANEL) fills the box area, top left or top right.
     fn box_at(img: &crate::Image, c: &Cursors, kind: Kind, right: bool) -> bool {
         let a = readout_area(c, kind, &scale(), right, None).unwrap();
-        let n = (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y))).filter(|&(x, y)| img.get(x as usize, y as usize) == stock::PANEL).count();
+        let n = (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y))).filter(|&(x, y)| img.get(x as usize, y as usize) == palette::PANEL).count();
         n > 100
     }
 
@@ -670,7 +670,7 @@ pub(crate) mod tests {
         assert_eq!(count(&on, colour(Kind::Volt(0))), 0, "no channel-colour text in the lit box");
         let off = render(&c, Kind::Volt(0), 0);
         assert_eq!(count(&off, crate::look::SELECT_FILL), 0, "no highlight without the focus");
-        assert!(count(&off, colour(Kind::Volt(0))) > 20 && count(&off, stock::PANEL) > 100);
+        assert!(count(&off, colour(Kind::Volt(0))) > 20 && count(&off, palette::PANEL) > 100);
     }
 
     #[test]
@@ -727,14 +727,14 @@ pub(crate) mod tests {
         let c = Cursors::default();
         let img = |kind| render(&c, kind, 2);
         let on_line = [
-            (Kind::Volt(0), img(Kind::Volt(0)).get(100, c.rows[0] as usize), stock::CH1),
-            (Kind::Volt(1), img(Kind::Volt(1)).get(100, c.rows[0] as usize), stock::CH2),
+            (Kind::Volt(0), img(Kind::Volt(0)).get(100, c.rows[0] as usize), palette::CH1),
+            (Kind::Volt(1), img(Kind::Volt(1)).get(100, c.rows[0] as usize), palette::CH2),
             (Kind::Time, img(Kind::Time).get(c.cols[0] as usize, 100), crate::look::CURSOR_TIME),
         ];
         for (kind, got, want) in on_line {
             assert_eq!((colour(kind), got), (want, want), "{kind:?}");
         }
-        assert!(stock::CH1 != stock::CH2 && stock::CH2 != crate::look::CURSOR_TIME && stock::CH1 != crate::look::CURSOR_TIME);
+        assert!(palette::CH1 != palette::CH2 && palette::CH2 != crate::look::CURSOR_TIME && palette::CH1 != crate::look::CURSOR_TIME);
     }
 
     /// Rule: value = (zero row - line row) px x V/div / 25 px per division, of the line's own channel.
@@ -796,7 +796,7 @@ pub(crate) mod tests {
             ("cursor_dodging_box", dodge, Kind::Volt(0), 0),
         ] {
             let img = crate::tests::image(|b| {
-                crate::main_screen::draw(b, &crate::main_screen::STOCK_REFERENCE);
+                crate::main_screen::draw(b, &crate::main_screen::REFERENCE_VIEW);
                 draw_stacked(b, &c, kind, &scale(), active, false, None);
             });
             crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));

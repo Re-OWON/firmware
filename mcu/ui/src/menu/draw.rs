@@ -241,9 +241,9 @@ pub(crate) const PANEL_TEXT_X: i32 = PANEL_AREA.x0 + 8;
 #[inline(never)]
 pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
     let p = PANEL_AREA;
-    rect(f, p, stock::PANEL);
+    rect(f, p, palette::PANEL);
     crate::draw::outline(f, p, Code::WHITE);
-    text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, stock::GREEN);
+    text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, palette::GREEN);
 }
 
 /// A string literal whose bytes live in the slow flash region (the plain literals go to the hot `.rodata_fast`, fw
@@ -338,11 +338,11 @@ mod fresh_panel_tests {
         let p = PANEL_AREA;
         let inner = Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 };
         // the dim hint text and the selection fill are look roles, never the SURFACE_HI palette index (1.3:1 on the panel)
-        assert_ne!(crate::look::TEXT_DIM, stock::PANEL, "hint text must differ from the panel fill");
-        assert_ne!(crate::look::SELECT_FILL, stock::PANEL, "selection fill must differ from the panel fill");
+        assert_ne!(crate::look::TEXT_DIM, palette::PANEL, "hint text must differ from the panel fill");
+        assert_ne!(crate::look::SELECT_FILL, palette::PANEL, "selection fill must differ from the panel fill");
         assert_ne!(crate::look::SELECT_INK, crate::look::SELECT_FILL, "selection ink must differ from its fill");
         assert_ne!(crate::look::TEXT_DIM, crate::carbon::SURFACE_HI, "fresh hint text is not the SURFACE_HI index");
-        for c in [stock::GREEN, crate::look::TEXT_DIM] {
+        for c in [palette::GREEN, crate::look::TEXT_DIM] {
             let whole = ink_cols(&img, c, Area { x0: 0, x1: crate::WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 });
             assert!(!whole.is_empty() && whole.iter().all(|&x| x > inner.x0 && x < inner.x1), "{c:?} inside the panel");
         }

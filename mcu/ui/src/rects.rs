@@ -31,7 +31,7 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
         emit(["softkeys.box_cols0", "softkeys.box_cols1", "softkeys.box_cols2", "softkeys.box_cols3"][slot as usize], &[x0, x1]);
     }
     // the bar of each look: first row the open menu owns, first row of the cells showing the menu values (d37_rows GEOM)
-    emit("geom.stock", &[MENU_Y0, MENU_Y0]);
+    emit("geom.menu_rows", &[MENU_Y0, MENU_Y0]);
     // the About panel text: pen x, key line baseline (uic_unit ABOUT_AT)
     emit("menu.panel_text", &[crate::menu::PANEL_TEXT_X, crate::menu::PANEL_KEY_Y]);
     // the note band rows y0, y1 and its text baseline / padding (uic_unit NOTE_BAND, NOTE_BASE, NOTE_PAD)

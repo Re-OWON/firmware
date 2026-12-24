@@ -24,7 +24,7 @@ use embedded_graphics::prelude::*;
 
 // The screen / band geometry, the stock palette and the code -> colour map live with the register code (fpgamap::glass).
 pub use fpgamap::glass::{
-    BANDS, BAND_BYTES, BAND_ROWS, BAND_WORDS, CARBON_PALETTE, FRAME_BYTES, FRAME_WORDS, HEIGHT, STOCK_PALETTE, UI_PALETTE, WIDTH,
+    BANDS, BAND_BYTES, BAND_ROWS, BAND_WORDS, CARBON_PALETTE, FRAME_BYTES, FRAME_WORDS, HEIGHT, DEFAULT_PALETTE, UI_PALETTE, WIDTH,
 };
 
 /// One 4-bit pixel code of the overlay.
@@ -58,7 +58,7 @@ impl PixelColor for Code {
 }
 
 /// Named palette codes of the stock set (meaning from use: CH1 = yellow, CH2 = light blue).
-pub mod stock {
+pub mod palette {
     use super::Code;
     pub const BACKGROUND: Code = Code::palette(0); // 0x3A0C dark blue-grey
     pub const PANEL: Code = Code::palette(1); // 0x10A3 near black

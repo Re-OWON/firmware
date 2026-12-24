@@ -595,7 +595,7 @@ fn held_decode_entries_draw_boxes_at_their_span_columns() {
     let without = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::None), true));
     let px = |img: &Image, x: i32, y: i32| img.get(x as usize, y as usize);
     let (top, mid) = (decode_view::ROW_TOP, decode_view::ROW_TOP + 6);
-    for (e, c) in es.iter().zip([stock::MAGENTA, stock::RED]) {
+    for (e, c) in es.iter().zip([palette::MAGENTA, palette::RED]) {
         let (x0, x1) = (cursor::COL_MIN + e.start as i32 / 4, cursor::COL_MIN + e.end() as i32 / 4);
         // the outline: top row from the chamfer in, the side lines at the span's end columns
         for (x, y) in [(x0 + 2, top), (x1 - 2, top), (x0, mid), (x1, mid)] {
@@ -955,7 +955,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                     let w = area.x1 - area.x0 + 1;
                     (0..12).flat_map(move |dy| (0..w).map(move |dx| ((area.x0 + dx) as usize, (area.y0 + 12 * i as i32 + dy) as usize)))
                 }).collect();
-                let painted = cells.iter().filter(|&&(x, y)| [stock::PANEL, cursor::colour(kind)].contains(&img.get(x, y))).count();
+                let painted = cells.iter().filter(|&&(x, y)| [palette::PANEL, cursor::colour(kind)].contains(&img.get(x, y))).count();
                 assert!(painted == cells.len() && cells.len() > 12 * 100 && area.x0 > WIDTH as i32 / 2, "{ctx}: the box is not drawn whole and dodged at {area:?}");
                 assert!(block.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the label block");
                 assert!(refl.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the REF info lines");
@@ -1008,7 +1008,7 @@ fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
 }
 
 /// Math A+B: the CH2 box keeps CH2 (tag "2", CH2's scale, coupling icon) and the Math
-/// label shows "Math A+B <unit>" top right in the lane-2 colour (stock::ORANGE = palette register 10 = palette_10, the
+/// label shows "Math A+B <unit>" top right in the lane-2 colour (palette::ORANGE = palette register 10 = palette_10, the
 /// compositor's lane-2 colour).
 /// The FFT view on: no Math label (its label owns those rows).
 #[test]
@@ -1040,8 +1040,8 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
         }
     }
     assert!(ink > 40, "the label is drawn ({ink} px)");
-    assert_eq!(crate::fft_label::MATH_INK, stock::ORANGE);
-    assert_eq!(fpgamap::glass::code_rgb565(crate::fft_label::MATH_INK.value()), Some(fpgamap::glass::STOCK_PALETTE[10]));
+    assert_eq!(crate::fft_label::MATH_INK, palette::ORANGE);
+    assert_eq!(fpgamap::glass::code_rgb565(crate::fft_label::MATH_INK.value()), Some(fpgamap::glass::DEFAULT_PALETTE[10]));
     let none = render(|f| crate::fft_label::draw_math(f, "A+B", None, false));
     assert!((0..HEIGHT).all(|y| (0..WIDTH).all(|x| none.get(x, y) == Code::KEY)));
 }

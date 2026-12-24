@@ -6,7 +6,7 @@
 //! Text goes through `draw::text`: FACE_S; deg/Ohm glyphs come with the screens that need them. Values arrive preformatted.
 
 use crate::draw::{Area, KEY_AREA};
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use embedded_graphics::prelude::*;
 use fpgamap::focus::Focus;
 
@@ -113,7 +113,7 @@ impl MainView<'_> {
 
 /// The state of the stock reference shot (an LCD read-back of the stock firmware, docs/28-stock-screen-layout.md): Auto, M:1.0ms, CH1 + CH2
 /// 1.00 V DC at +2 / -2 div, 250 kSa/s, CH1 DC rising edge at 0 V.
-pub const STOCK_REFERENCE: MainView<'static> = MainView {
+pub const REFERENCE_VIEW: MainView<'static> = MainView {
     mode: "Auto",
     pill: Pill::Wait,
     acq_tag: "Sa",
@@ -229,7 +229,7 @@ pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
         }
         let mut t = crate::text::Text24::new();
         format(&mut t);
-        crate::draw::text_cell(f, t.as_str(), at.x, at.y, stock::MAGENTA, stock::PANEL);
+        crate::draw::text_cell(f, t.as_str(), at.x, at.y, palette::MAGENTA, palette::PANEL);
     };
     for slot in 0..fpgamap::refwave::SLOTS {
         if let Some(info) = refs.info(slot) {
@@ -255,27 +255,27 @@ pub fn reference(f: &mut Frame) {
     draw(f, &reference_view(&mut text));
 }
 
-/// `STOCK_REFERENCE` with the five formatted texts (trigger delay, timebase, trigger level, sample rate, V/div scales)
+/// `REFERENCE_VIEW` with the five formatted texts (trigger delay, timebase, trigger level, sample rate, V/div scales)
 /// written by the live formatters from the reference values (0 ps, "1.0ms", 0 uV, 250 kSa/s, 1 V): the look's own prefix
 /// table and zero text (`main_chrome::CHROME_PREFIX`, `CHROME_ZERO`).
 pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
     *t = LiveText::new();
     let _ = look_eng4(&mut t.delay, 0, -12, "s");
-    let _ = timebase_text(&mut t.timebase, STOCK_REFERENCE.timebase);
+    let _ = timebase_text(&mut t.timebase, REFERENCE_VIEW.timebase);
     let _ = chrome3(&mut t.level, 0, -6, "V");
     let _ = chrome3(&mut t.rate, 250_000_000, -3, "Sa/s");
     for scale in &mut t.scale {
         let _ = chrome3(scale, 1_000_000, -6, "V");
     }
     let t: &LiveText = t;
-    let [ch1, ch2] = STOCK_REFERENCE.ch;
+    let [ch1, ch2] = REFERENCE_VIEW.ch;
     MainView {
         timebase: t.timebase.as_str(),
         trig_delay: t.delay.as_str(),
         trig_level: t.level.as_str(),
         sample_rate: t.rate.as_str(),
         ch: [ChannelView { scale: t.scale[0].as_str(), ..ch1 }, ChannelView { scale: t.scale[1].as_str(), ..ch2 }],
-        ..STOCK_REFERENCE
+        ..REFERENCE_VIEW
     }
 }
 
@@ -704,7 +704,7 @@ mod low_battery_warn_tests {
         let mut red = Vec::new();
         for y in BODY.y0..=BODY.y1 {
             for x in BODY.x0..=BODY.x1 {
-                if img.get(x as usize, y as usize) == stock::RED {
+                if img.get(x as usize, y as usize) == palette::RED {
                     red.push((x, y));
                 }
             }
@@ -757,7 +757,7 @@ mod low_battery_warn_tests {
         assert_eq!(differing_pixels(&v, &quiet), mark);
         assert_eq!(red_in_body(&v), mark.iter().map(|&(x, y)| (x as i32, y as i32)).collect::<Vec<_>>());
         let img = image(|f| draw(f, &v));
-        assert_ne!(img.get(304, 11), stock::RED);
+        assert_ne!(img.get(304, 11), palette::RED);
     }
 
     #[test]

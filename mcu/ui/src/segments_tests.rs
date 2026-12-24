@@ -3,7 +3,7 @@
 extern crate std;
 use crate::menu::*;
 use crate::menu_harness::{bar_view, Menu};
-use crate::{measure_view, stock, Code};
+use crate::{measure_view, palette, Code};
 
 /// (count, held, finished, k, ts) with the capacity 16
 fn sg(count: u8, held: bool, finished: u8, k: u8, ts_clocks: u64) -> SegShown {
@@ -72,7 +72,7 @@ fn set_segments_reports_change_and_round_trips() {
 /// The menu bar of page 3 + the main screen + the readout, as screen::draw composes them.
 fn render(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| {
-        crate::main_screen::draw(b, &crate::main_screen::STOCK_REFERENCE);
+        crate::main_screen::draw(b, &crate::main_screen::REFERENCE_VIEW);
         measure_view::draw_seg(b, m.menu.segments());
         crate::menu::draw(b, &bar_view(m));
     })
@@ -96,14 +96,14 @@ fn filling_and_held_render() {
     m.user.set_seg_choice(3);
     m.menu.set_segments(sg(8, false, 2, 0, 0));
     let filling = render(&m);
-    assert!(ink_in(&filling, measure_view::SEG_ROWS, stock::GREEN) > 20, "Seg 3/8 drawn");
+    assert!(ink_in(&filling, measure_view::SEG_ROWS, palette::GREEN) > 20, "Seg 3/8 drawn");
     m.menu.set_segments(sg(8, true, 8, 1, 125_000));
     let held = render(&m);
-    assert!(ink_in(&held, measure_view::SEG_ROWS, stock::GREEN) > 40, "k/N +t drawn");
+    assert!(ink_in(&held, measure_view::SEG_ROWS, palette::GREEN) > 40, "k/N +t drawn");
     assert!(filling.as_bytes() != held.as_bytes());
     m.menu.set_segments(sg(1, false, 0, 0, 0));
     let off = render(&m);
-    assert_eq!(ink_in(&off, measure_view::SEG_ROWS, stock::GREEN), 0, "no segments, no readout");
+    assert_eq!(ink_in(&off, measure_view::SEG_ROWS, palette::GREEN), 0, "no segments, no readout");
     if let Ok(dir) = std::env::var("HDS_RENDER_DIR") {
         crate::tests::write_ppm(&filling, &std::format!("{dir}/seg_filling.ppm"));
         crate::tests::write_ppm(&held, &std::format!("{dir}/seg_held.ppm"));

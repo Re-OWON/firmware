@@ -137,10 +137,10 @@ fn lane_2_draws_in_palette_10_under_the_channels() {
     // plot column 0 = screen x 11, trace y 0 = screen row 119 (compose.rs PLOT_COL0 / CENTRE_ROW)
     let (px10, px11) = (11 + 10, 11 + 11);
     let row = |t: i32| (119 - t) as usize;
-    assert_eq!(l.under(px10, row(15)), crate::STOCK_PALETTE[10]);
-    assert_ne!(none.under(px10, row(15)), crate::STOCK_PALETTE[10]);
-    assert_eq!(l.under(px11, row(15)), crate::STOCK_PALETTE[3], "CH2 over lane 2");
-    assert_eq!(l.under(px11, row(12)), crate::STOCK_PALETTE[10]);
+    assert_eq!(l.under(px10, row(15)), crate::DEFAULT_PALETTE[10]);
+    assert_ne!(none.under(px10, row(15)), crate::DEFAULT_PALETTE[10]);
+    assert_eq!(l.under(px11, row(15)), crate::DEFAULT_PALETTE[3], "CH2 over lane 2");
+    assert_eq!(l.under(px11, row(12)), crate::DEFAULT_PALETTE[10]);
 }
 
 /// Every test screen, dumped row by row from the band renderer, decodes to the codes of `Image::render`.
@@ -348,7 +348,7 @@ fn opaque_plot_hides_the_spans() {
     let c = collect(&dump(opaque, &spans, None, 0));
     assert!(c.verdict().is_ok());
     let layers = Layers { spans: &c.spans, refs: NO_REFS, lane2: None };
-    let traces = [crate::STOCK_PALETTE[2], crate::STOCK_PALETTE[3]];
+    let traces = [crate::DEFAULT_PALETTE[2], crate::DEFAULT_PALETTE[3]];
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
             let px = layers.pixel(c.image.get(x, y), x, y);

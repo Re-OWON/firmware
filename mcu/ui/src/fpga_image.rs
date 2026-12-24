@@ -6,7 +6,7 @@
 
 use crate::draw::{hline, rect, text, vline, Area};
 use crate::text::Text24;
-use crate::{stock, Code, Frame};
+use crate::{palette, Code, Frame};
 use core::fmt::Write as _;
 
 /// What the panel shows (fw: fpgamap::image::Loaded of the last image load + image::EXPECTED).
@@ -59,13 +59,13 @@ pub fn lines(n: &ImageNote) -> [Text24; 4] {
 #[inline(never)]
 pub fn draw(f: &mut Frame, n: &ImageNote) {
     let p = PANEL;
-    rect(f, Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 }, stock::PANEL);
-    hline(f, p.x0, p.x1, p.y0, stock::RED);
-    hline(f, p.x0, p.x1, p.y1, stock::RED);
-    vline(f, p.x0, p.y0, p.y1, stock::RED);
-    vline(f, p.x1, p.y0, p.y1, stock::RED);
+    rect(f, Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 }, palette::PANEL);
+    hline(f, p.x0, p.x1, p.y0, palette::RED);
+    hline(f, p.x0, p.x1, p.y1, palette::RED);
+    vline(f, p.x0, p.y0, p.y1, palette::RED);
+    vline(f, p.x1, p.y0, p.y1, palette::RED);
     let l = lines(n);
-    text(f, l[0].as_str(), p.x0 + 8, p.y0 + 15, stock::RED);
+    text(f, l[0].as_str(), p.x0 + 8, p.y0 + 15, palette::RED);
     for (i, line) in l[1..].iter().enumerate() {
         text(f, line.as_str(), p.x0 + 8, p.y0 + 15 + LINE_H * (i as i32 + 1), if i == 2 { crate::look::TEXT_DIM } else { Code::WHITE });
     }
@@ -103,7 +103,7 @@ mod tests {
             for y in 0..crate::HEIGHT {
                 for x in 0..crate::WIDTH {
                     assert!(PANEL.contains(x as i32, y as i32) || f.get(x, y) == Code::KEY, "pixel {x},{y} outside the panel");
-                    ink += (f.get(x, y) == stock::RED) as u32;
+                    ink += (f.get(x, y) == palette::RED) as u32;
                 }
             }
             assert!(ink > 100, "title + border drawn");
