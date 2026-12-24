@@ -32,11 +32,11 @@
 # of hold_k / 32768. Every DUT keeps the launch polarity (even inversions, BRAM INIT inverted), else hold reads 1 - delay / 8 ns.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Instance, Module, Signal
 from amaranth.lib import wiring
-from amaranth.lib.cdc import FFSynchronizer
 from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3
 from .iface import TIME_BITS
+from .cdc import cross_flag
 from .eg4 import block_ram, kept_inverter, mult18, read_port, write_port
 
 CNT_BITS = TIME_BITS                    # clock row counters = the core timebase width
@@ -205,7 +205,7 @@ class UnitTestBank(wiring.Component):
         tdc_rows = [a for a in regmap_v3.TEST_ROWS if regmap_v3.in_window(a, "unit_tdc") or a == REG_UT_REV]
         read_q, read_s = Signal(name="ut_tdc_read_q"), Signal(name="ut_tdc_read_s")
         m.d.ut_core += read_q.eq(Cat(self.addr == a for a in tdc_rows).any() & ~self.ncs & ~self.noe)
-        m.submodules.ut_tdc_read_sync = FFSynchronizer(read_q, read_s, o_domain="ut_core")
+        cross_flag(m, read_q, read_s, "ut_core", name="ut_tdc_read_sync")
         take = Signal(name="ut_tdc_take")                               # this window's results go to the rows
         m.d.comb += take.eq(win_end & ~read_s)
         m.d.ut_core += Cat(win, win_end).eq(win + 1)
