@@ -256,7 +256,8 @@ impl<'a> Shadow<'a> {
                 f.view_marker = draw_view(&bufs.view_trace, bufs.frame.redraw(), &cfg, res.fft_view.as_ref(), &setup);
                 // The redrawn lane is held as a new displayed lane 1 (frozen: shown only)
                 if !setup.xy && !cfg.source.is_both() {
-                    bufs.hold.redraw_lane1(&mut bufs.frame.redraw()[1]);
+                    let fft = fft_view::drawn_key(&cfg, res.fft_view.as_ref());
+                    bufs.hold.redraw_lane1(&mut bufs.frame.redraw()[1], fft);
                 }
                 // lane 1 of the finished frame changed: upload it again
                 bufs.frame.finished(!setup.xy);

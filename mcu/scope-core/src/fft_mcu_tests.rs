@@ -996,6 +996,25 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
     }
 }
 
+/// The default dB view shows a full-scale tone whole: a 0 dBFS sine peaks in rows 0..=99 without the clamp (one step down
+/// moves it) in every window, and the bottom of the code range is still on the plot.
+#[test]
+fn full_scale_tone_is_inside_the_default_view() {
+    use crate::fft::Fft;
+    use crate::fft_view::{row, Trace};
+    for win in [Window::Hann, Window::Rect, Window::FlatTop] {
+        let f = Fft { on: true, window: win, ..Fft::default() };
+        let r = run_whole(FftSize::K16, win, Fold::default(), &pops_of(&sine(16384, 127.0, &[(301.0, 1.0)])));
+        let mut t = Trace::new();
+        t.update(r.cols(), crate::fft::Mode::Normal, 0);
+        let code = (0..COLUMNS).map(|c| t.code(c)).max().unwrap();
+        assert!((code - crate::fft::ZERO_DBFS_CODE as i32).abs() <= 2, "premise: 0 dBFS, code {code}");
+        let unclamped = ((code - f.ref_code as i32) * f.gain as i32) >> 16;
+        assert!((0..=99).contains(&unclamped), "{win:?}: a 0 dBFS tone is at row {unclamped}, drawn at {}", row(code, &f));
+        assert!(row(0, &f) > -100, "{win:?}: the code floor is on the plot");
+    }
+}
+
 /// The unrolled i32 FlatTop weight == the former i64 loop, every n of every size (bit-exact speed fix).
 #[test]
 fn flattop_i32_matches_i64() {

@@ -55,12 +55,13 @@ pub(super) fn poll_done(outcome: &mut Outcome, plan: &Plan, s: &Setup, win: &Win
             }
         }
         // The Hold mode over the displayed spans (lane 1 as drawn: CH2, Math or the FFT trace)
-        let owner = LaneOwner::of(res.fft_view.is_some_and(|f| f.on), res.math.op);
+        // The view this frame was drawn with (None: FFT off, or this run has no FFT and lane 1 shows CH2)
+        let view = res.fft.as_ref().and_then(|f| f.view.as_ref());
+        let owner = LaneOwner::of(view.is_some(), res.math.op);
         // The record generation was held at a run's first take (`capture_run_means`; it stays held until the
         // generation changes)
         let gen_held = matches!(res.held_run_means, Some((g, _)) if g == gen);
-        let both = res.fft_view.is_some_and(|f| f.on && f.source.is_both());
-        hold_frame(bufs, s, gen, at.0, at.1, owner, gen_held, both);
+        hold_frame(bufs, s, gen, at.0, at.1, owner, gen_held, view, res.fft_view.as_ref());
         // the frame is final (lane 1 = the FFT trace when the view is on): upload it
         bufs.frame.finished(!s.xy);
         publish_latest_fft(res, bufs);
@@ -93,15 +94,16 @@ pub(super) fn carry_kept(res: &mut Results, plan: &Plan, s: &Setup, gen: u32, ms
 }
 
 /// The hold mode over the finished frame `cur` (edited in place: a frame copy here breaks the 1 KB frame
-/// limit). XY draws no spans: no hold. Own frame: keeps poll_done's frame small.
+/// limit); `view` = the FFT view drawn into it, `live` = the current view config. XY draws no spans: no hold. Own frame: keeps poll_done's frame small.
 #[inline(never)]
-pub(super) fn hold_frame(bufs: &mut ShadowBufs, s: &Setup, gen: u32, rec: RecordView, ms: u32, owner: LaneOwner, gen_held: bool, both: bool) {
+pub(super) fn hold_frame(bufs: &mut ShadowBufs, s: &Setup, gen: u32, rec: RecordView, ms: u32, owner: LaneOwner, gen_held: bool,
+                         view: Option<&fft::Fft>, live: Option<&fft::Fft>) {
     if s.xy {
         return;
     }
     // A CH1+CH2 FFT view takes both lanes: no hold over it (the menu refuses Hold then); the held state restarts, so
     // leaving the view returns lane 0 to the CH1 time trace at the next finished run
-    if both {
+    if view.is_some_and(|f| f.source.is_both()) {
         bufs.hold.reset();
         return;
     }
@@ -120,7 +122,7 @@ pub(super) fn hold_frame(bufs: &mut ShadowBufs, s: &Setup, gen: u32, rec: Record
     }
     let single = crate::start::fed_once(s, gen_held);
     let stepped = crate::start::stepped(s, gen_held);
-    let feed = hold::Feed { key: hold::setup_key(s), gen, stopped: rec.stopped, single, stepped, ms, lane1: owner };
+    let feed = hold::Feed { key: hold::setup_key(s), gen, stopped: rec.stopped, single, stepped, ms, lane1: owner, fft: view.map_or(0, |v| fft_view::drawn_key(v, live)) };
     bufs.hold.apply(bufs.frame.cur_mut(), feed);
 }
 
