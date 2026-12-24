@@ -38,7 +38,7 @@ impl Rig {
     pub(crate) fn take(&mut self, g: Option<&Gen>) {
         self.ui.take(&mut self.s, g);
     }
-    pub(crate) fn value_text(&self, f: Field) -> (crate::text::Text24, Option<usize>) {
+    pub(crate) fn value_text(&self, f: Field) -> (crate::quantity::QuantityBuf, Option<usize>) {
         self.ui.value_text(&self.s, f)
     }
     pub(crate) fn field(&self) -> Field {
@@ -75,6 +75,12 @@ impl Rig {
 
 fn val(g: &Rig, f: Field) -> (std::string::String, Option<usize>) {
     let (t, i) = g.value_text(f);
+    // the split the format made is the one the page draws: the first byte outside the number
+    let (parts, split) = (
+        crate::gen_screen::page::value_parts(t.as_str(), t.number_len()),
+        crate::gen_screen::page::value_split(t.as_str()),
+    );
+    assert_eq!(parts, split, "{:?}", t.as_str());
     (t.as_str().into(), i)
 }
 

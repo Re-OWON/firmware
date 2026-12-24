@@ -10,6 +10,7 @@ pub struct Quantity<'a> {
 }
 
 /// The text of a `Quantity` and the length of its number part.
+#[derive(Clone, Copy)]
 pub struct QuantityBuf {
     text: crate::text::Text24,
     split: u8,
@@ -20,10 +21,88 @@ impl QuantityBuf {
         QuantityBuf { text: crate::text::Text24::new(), split: 0 }
     }
 
+    /// The text to write the value to; `end_number` marks where the number part ends.
+    pub(crate) fn text(&mut self) -> &mut crate::text::Text24 {
+        &mut self.text
+    }
+
+    /// A text value ("Off", "Sine"): all of it is the number part, no unit.
+    pub(crate) fn text_value(&mut self, s: &str) {
+        use core::fmt::Write;
+        if self.text.write_str(s).is_ok() {
+            self.split = s.len() as u8;
+        }
+    }
+
+    /// The number part ends here (what is written so far); a text written after it is the unit.
+    pub(crate) fn end_number(&mut self) {
+        self.split = self.text.as_str().len() as u8;
+    }
+
+    /// Number and unit as one text.
+    pub fn as_str(&self) -> &str {
+        self.text.as_str()
+    }
+
+    /// The text and the length of its number part, for a view that keeps them apart.
+    pub(crate) fn text_copy(&self) -> crate::text::Text24 {
+        self.text
+    }
+
+    pub(crate) fn number_len(&self) -> u8 {
+        self.split
+    }
+
     /// The number and the prefix + unit, apart.
     pub fn view(&self) -> Quantity<'_> {
         let (number, unit) = self.text.as_str().split_at(usize::from(self.split));
         Quantity { number, unit }
+    }
+}
+
+/// A readout text as the formatter made it: the label ("Freq:") and the value ("1.000kHz") apart.
+pub struct LabelBuf {
+    text: crate::text::Text24,
+    split: u8,
+}
+
+impl LabelBuf {
+    pub const fn new() -> LabelBuf {
+        LabelBuf { text: crate::text::Text24::new(), split: 0 }
+    }
+
+    /// Appends to the label; the value starts after the last label written.
+    pub fn label(&mut self, s: &str) -> core::fmt::Result {
+        use core::fmt::Write;
+        self.text.write_str(s)?;
+        self.split += s.len() as u8; // the label is all that is written before the value
+        Ok(())
+    }
+
+    /// `label` and its ':'.
+    pub fn label_colon(&mut self, s: &str) -> core::fmt::Result {
+        self.label(s).and_then(|()| self.label(":"))
+    }
+
+    /// The text the value is written to (after the label).
+    pub fn value(&mut self) -> &mut crate::text::Text24 {
+        &mut self.text
+    }
+
+    /// The label and the value, apart.
+    pub fn parts(&self) -> (&str, &str) {
+        self.text.as_str().split_at(usize::from(self.split))
+    }
+
+    /// Label and value as one text.
+    pub fn as_str(&self) -> &str {
+        self.text.as_str()
+    }
+}
+
+impl Default for LabelBuf {
+    fn default() -> Self {
+        LabelBuf::new()
     }
 }
 
