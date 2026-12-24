@@ -41,7 +41,8 @@ use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_LFN, ATTR_VOLUME, ENTRY,
 //   TABLE.BIN's cluster is known from the directory entry of the file, not from the FAT.
 // What the target cannot tell:
 // - Who made the record. A PC that breaks the head of the FAT or of a directory sector and adds a record for it gets
-//   its image written there: nothing judges the content of an image.
+//   its image written there: nothing judges the content of an image. While the app runs, `TableGuard` lets no PC break
+//   the head of a sector on the way to SYSTEM/TABLE.BIN (the same `whole`); the bootloader's rescue has no such guard.
 // - A cut inside the strike itself (11 bytes, 3 in the FAT) that changed only a few bits: may count
 //   as whole, the first entry of the sector stays damaged. The same for a cut inside the program of
 //   the last byte.
@@ -83,10 +84,15 @@ fn record_crc(crc: u32, target: u32, slot: u32, image: &Sector) -> u32 {
     crc32(crc, image)
 }
 
-/// The sector that starts with `head` is not one that `write_target` left between its strike and its last byte.
-fn whole(is_fat: bool, head: &[u8; 32]) -> bool {
+/// The sector that starts with `head` is not one that `write_target` left between its strike and its last byte. Also the
+/// rule of `TableGuard` for what a PC may write, so it must hold for every sector a PC writes in normal use.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub(crate) fn whole(is_fat: bool, head: &[u8; 32]) -> bool {
     if is_fat {
-        return matches!(head[0], 0xF0 | 0xF8) && head[1..3] == [0xFF; 2]; // media byte of a floppy or a disk
+        // Entry 0: the media byte of a floppy or a disk. Entry 1: all ones, but for the top two bits: some systems clear
+        // them while the volume is mounted, or after a disk error.
+        return matches!(head[0], 0xF0 | 0xF8) && head[1] == 0xFF && head[2] | 0xC0 == 0xFF;
     }
     let dot = head[0] == b'.'; // first entry of a subdirectory: always with the directory attribute
     head[0] != 0

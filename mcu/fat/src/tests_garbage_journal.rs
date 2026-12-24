@@ -12,8 +12,8 @@ use std::vec::Vec;
 #[path = "../../testdata/garbage.rs"]
 mod garbage;
 
-const LOG: u32 = 0x1000;
-const SLOTS: u32 = 0x2000;
+pub(crate) const LOG: u32 = 0x1000;
+pub(crate) const SLOTS: u32 = 0x2000;
 const SLOT_COUNT: u32 = (VOLUME - SLOTS) / SECTOR as u32;
 const VOLUME: u32 = 0x3F000;
 const FAT: u32 = 0x40000;
@@ -27,16 +27,16 @@ const NOT_DONE: u32 = u32::MAX;
 const READ_BOUND: u32 = 400;
 /// The same on a drive whose root is full or whose chains are rings: the root twice (512 entries), and for each walk of
 /// a chain at most one read per cluster.
-const READ_BOUND_HOSTILE: u32 = READ_BOUND + 2 * 512 + 2 * 1979;
+pub(crate) const READ_BOUND_HOSTILE: u32 = READ_BOUND + 2 * 512 + 2 * 1979;
 /// Sector writes of one replay: the FAT copies (1) + the target + the log erase; programs: strike, last byte, done.
 const SECTOR_WRITE_BOUND: u32 = 3;
 const PROGRAM_BOUND: u32 = 4;
 
 /// NOR flash as the journal drives it: 4 KB erase, programs that only clear bits inside a 256-byte page; a power cut at
 /// operation `cut` leaves `torn` bytes of it done, and every later access fails until `power_on`.
-struct Flash {
-    d: Vec<u8>,
-    read_bound: u32,
+pub(crate) struct Flash {
+    pub d: Vec<u8>,
+    pub read_bound: u32,
     reads: u32,
     sector_writes: u32,
     programs: u32,
@@ -48,7 +48,7 @@ struct Flash {
 }
 
 impl Flash {
-    fn new(d: Vec<u8>) -> Flash {
+    pub fn new(d: Vec<u8>) -> Flash {
         Flash { d, read_bound: READ_BOUND, reads: 0, sector_writes: 0, programs: 0, touched: BTreeSet::new(), ops: 0, cut: None, dead: false }
     }
     fn count_op(&mut self) -> Option<usize> {
@@ -324,7 +324,7 @@ fn journal_replay_mutated_and_random() {
 }
 
 /// The log with one open record, its checksum right for the drive as it is: `image` for `target`, in slot 0.
-fn put_open_record(d: &mut [u8], target: u32, image: &Sector) {
+pub(crate) fn put_open_record(d: &mut [u8], target: u32, image: &Sector) {
     d[LOG as usize..LOG as usize + SECTOR].fill(0xFF);
     d[SLOTS as usize..SLOTS as usize + SECTOR].copy_from_slice(image);
     let crc = record_crc(fat_crc(d, target), target, 0, image);
@@ -443,6 +443,19 @@ fn records_of_the_fat_and_directories_are_repeated() {
             d[t..t + SECTOR].copy_from_slice(&image);
             assert!(flash.d[SLOTS as usize..] == d[SLOTS as usize..], "{target:#x}, damage {damage}: another sector changed");
         }
+    }
+}
+
+/// A PC marked the volume dirty in entry 1 of the FAT it wrote after the record was made: that FAT is whole and stays.
+#[test]
+fn a_fat_with_a_dirty_mark_is_not_overwritten() {
+    for mark in [0x80, 0x40, 0xC0] {
+        let mut d = drive_with_files();
+        let mut image = sector_of(&d, FAT);
+        image[30..33].fill(0xFF);
+        put_open_record(&mut d, FAT, &image);
+        d[FAT as usize + 2] &= !mark;
+        assert!(replay_once(d.clone()).d[SLOTS as usize..] == d[SLOTS as usize..], "mark {mark:#x}");
     }
 }
 
