@@ -367,7 +367,7 @@ pub fn config(o: DecodeOptions, sample_rate: u32) -> Config {
 // Cold (draw): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
-    // Plain writes, no write!: core::fmt::write sits in slow flash (hot_calls.py, statsband2).
+    // Plain writes, no write!: core::fmt::write sits in slow flash.
     match protocol(o) {
         Protocol::Uart => uart_label(w, o),
         Protocol::I2c => w.write_str("I2C"),

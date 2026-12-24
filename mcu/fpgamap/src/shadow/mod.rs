@@ -1,25 +1,28 @@
-//! Shadow driver: the MCU's own analysis of a record (design ../docs/30-take-plan): the held record (STOP / finished
-//! Single) or, in the shadow loop (app::shadow_loop, run by fw pass/shadow.rs, on by default), the newest finished one. Console `SHADOW` starts one run:
-//! fpgamap::take's plan, one step per main-loop pass (as
-//! start::ScreenWait): the display window as written (a screen take reads the render's window, docs/47
-//! section 7.3 'Window'), the shown lanes popped straight into fpgamap::spans (no sample buffer), release. `SHADOW?` (fw console_cmd/shadow.rs) then reads the composite back (capture_compare + fpgamap::glass::trace_compare) and replies the
-//! counts.
-//! Measure (the only measurement path: interface v3 has no FPGA measure engine): read 0 feeds Levels (the levels
-//! lane from its FFT read 0 pops: shared FFT pops) and Timing runs from the read-0 codes kept in the arena
-//! (Step::Replay, one-read measure: the arena free, no FFT; take::Plan::ram_lanes), from the 8K FFT input codes in the
-//! arena before compute step 0 (the levels lane, take::Plan::fft_codes_lane) or a FIFO read 1; each finished
-//! run publishes them (`latest_meas`, the input of fpgamap::measure::Update in fw pass/acq.rs); `SHADOWM? <ch>` (fw console_cmd/shadow.rs)
-//! replies the raw numbers.
-//! FFT (`SHADOW FFT ..`, the only FFT path: no FPGA FFT block in v3): the FFT take's pops go into the 16 KB
-//! ARENA (fft_mcu::Run::load, 64-pop staging), each Compute step = one fft_mcu step; `SHADOWF? [p]` (fw console_cmd/pages.rs) replies
-//! the spectrum (peak + 300 columns), judged host-side (FFT test rows).
-//! ARENA = the shared 16 KB RAM arena; its owner = take::arena_owner (the run, a pending deferred FFT, a RAW result
-//! or free). Borrowed while free for the shown REF words (`ref_arena`, 8.x-REF).
-//! `SHADOW DEPTH` sets the record depth (FFT N <= depth); the run reads the record at the display window the fw wrote
+//! Shadow driver: the MCU's own analysis of a record (the take plan): the held record
+//! (STOP / finished Single) or, in the shadow loop (app::shadow_loop, run by fw pass/shadow.rs, on
+//! by default), the newest finished one. Console `SHADOW` starts one run: fpgamap::take's plan, one
+//! step per main-loop pass (as start::ScreenWait): the display window as written (a screen take
+//! reads the render's window), the shown lanes popped straight into
+//! fpgamap::spans (no sample buffer), release. `SHADOW?` (fw console_cmd/shadow.rs) then reads the
+//! composite back (capture_compare + fpgamap::glass::trace_compare) and replies the counts. Measure
+//! (the only measurement path: interface v3 has no FPGA measure engine): read 0 feeds Levels (the
+//! levels lane from its FFT read 0 pops: shared FFT pops) and Timing runs from the read-0 codes
+//! kept in the arena (Step::Replay, one-read measure: the arena free, no FFT;
+//! take::Plan::ram_lanes), from the 8K FFT input codes in the arena before compute step 0 (the
+//! levels lane, take::Plan::fft_codes_lane) or a FIFO read 1; each finished run publishes them
+//! (`latest_meas`, the input of fpgamap::measure::Update in fw pass/acq.rs); `SHADOWM? <ch>` (fw
+//! console_cmd/shadow.rs) replies the raw numbers. FFT (`SHADOW FFT ..`, the only FFT path: no FPGA
+//! FFT block in v3): the FFT take's pops go into the 16 KB ARENA (fft_mcu::Run::load, 64-pop
+//! staging), each Compute step = one fft_mcu step; `SHADOWF? [p]` (fw console_cmd/pages.rs) replies
+//! the spectrum (peak + 300 columns), judged host-side (FFT test rows). ARENA = the shared 16 KB
+//! RAM arena; its owner = take::arena_owner (the run, a pending deferred FFT, a RAW result or
+//! free). Borrowed while free for the shown REF words (`ref_arena`). `SHADOW DEPTH` sets
+//! the record depth (FFT N <= depth); the run reads the record at the display window the fw wrote
 //! (Window::at); results belong to one record: cleared at start, tied to setup + record generation
-//! (acquire::record_gen); a preempted run ends Failed; the FFT view config is echoed.
-//! The step machine lives here, generic over `Bus + Burst` (the fw: FpgaBus + DMA, fw/src/shadow.rs
-//! FifoIo), host-tested on the FIFO model (shadow_tests.rs); the fw keeps the DMA impl and the arena + ShadowBufs statics.
+//! (acquire::record_gen); a preempted run ends Failed; the FFT view config is echoed. The step
+//! machine lives here, generic over `Bus + Burst` (the fw: FpgaBus + DMA, fw/src/shadow.rs FifoIo),
+//! host-tested on the FIFO model (shadow_tests.rs); the fw keeps the DMA impl and the arena +
+//! ShadowBufs statics.
 
 use crate::spans::{Span, SPAN_COLS};
 use core::ptr::addr_of_mut;
@@ -161,8 +164,9 @@ impl ReadyStats {
     }
 }
 
-/// The Math choice of the fw (`Shadow::set_math`): the option (chan_math::MATH_OPTIONS index, 0 = none),
-/// the menu probe factors of CH1 / CH2 and Measure Source Math. The size of the former `(u8, [u16; 2], bool)`.
+/// The Math choice of the fw (`Shadow::set_math`): the option (chan_math::MATH_OPTIONS index, 0 =
+/// none), the menu probe factors of CH1 / CH2 and Measure Source Math. The size equals that of
+/// `(u8, [u16; 2], bool)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MathChoice {
     op: u8,
@@ -646,10 +650,10 @@ impl<'a> Shadow<'a> {
             }
         }))
     }
-    /// 8.x-REF the arena as the 4 REF slots x 300 words (fw ref_io::ref_words_into_arena, 2400 of 16384 B), for a
-    /// SHADOW? compare. Only while the arena is free (take::arena_owner); a non-RAW finished FFT keeps its spectrum in
-    /// its Run, not the arena. The borrow holds `self`: no run starts while it lives (the next run overwrites the words;
-    /// no REF copy kept).
+    /// REF: the arena as the 4 REF slots x 300 words (fw ref_io::ref_words_into_arena, 2400 of
+    /// 16384 B), for a SHADOW? compare. Only while the arena is free (take::arena_owner); a non-RAW
+    /// finished FFT keeps its spectrum in its Run, not the arena. The borrow holds `self`: no run
+    /// starts while it lives (the next run overwrites the words; no REF copy kept).
     pub fn ref_arena(&mut self) -> Result<&mut RefWords, &'static str> {
         let owner = self.res.arena_owner(self.active());
         ref_words(&mut *self.arena, owner)
@@ -752,7 +756,8 @@ impl<'a> Shadow<'a> {
         // no run holds the arena (abort above); a kept result (fft None) stays
         {
             if let Some((take, window, raw)) = fft {
-                // FFT view (../docs/30-take-plan §6): the view of this record when it is on with the same source / window and an N the take holds (K8: N <= 8192, the fold merges bins)
+                // FFT view: the view of this record when it is on with the same source / window and
+                // an N the take holds (K8: N <= 8192, the fold merges bins)
                 let view = self.res.fft_view
                     .filter(|c| !raw && c.on && c.source.draws(take.source) && c.window == window && take::fft_take_size(c.points()) == take.size);
                 if overlap {

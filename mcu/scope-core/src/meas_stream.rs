@@ -324,10 +324,11 @@ struct Fit {
 /// Fewer band samples than this (a sharp edge) -> the interpolated mid crossing.
 const FIT_MIN: i64 = 4;
 
-/// In-band sample sums with absolute x = k: both edges' fits collect exactly the same
-/// in-band samples (mid - fit < v < mid + fit), so one set of sums gets every push and each edge keeps only its episode
-/// start + a snapshot (Episode); its Fit = the difference re-based to k0 (Episode::fit), exact integers = the former
-/// per-edge relative sums. Range: k, n <= 2^20 (take.rs MEASURE_MAX_POPS assert): sxx <= 2^60, |sxy| <= 2^48.
+/// In-band sample sums with absolute x = k: both edges' fits collect exactly the same in-band
+/// samples (mid - fit < v < mid + fit), so one set of sums gets every push and each edge keeps only
+/// its episode start + a snapshot (Episode); its Fit = the difference re-based to k0
+/// (Episode::fit), exact integers = the per-edge relative sums. Range: k, n <= 2^20 (take.rs
+/// MEASURE_MAX_POPS assert): sxx <= 2^60, |sxy| <= 2^48.
 #[derive(Clone, Copy, Debug, Default)]
 struct Acc {
     n: i64,
@@ -547,13 +548,14 @@ impl Timing {
         }
     }
 
-    /// Timing of a PEAK record (`pairs` = Acq::peak_active of the measured setup): the read gets (min, max) pairs
-    /// (fpga frontend.py rec lanes low, high; readout.py PEAK words in that order), which as plain samples
-    /// alternate between the band edges and give a bogus rising crossing inside every falling edge pair (max of the
-    /// pair before above mid, min of the edge pair below, its max above, the next min below). Each pair is read as
-    /// (m, m) instead, m = (min + max) >> 1: one sample per half pair at the nominal rate, the levels (read 0) unchanged.
-    /// The pairs are aligned: the measure take reads from record sample 0 (take::record_window) and a pair split
-    /// across two `add` calls is joined (`pair_min`).
+    /// Timing of a PEAK record (`pairs` = Acq::peak_active of the measured setup): the read gets
+    /// (min, max) pairs (low lane, then high lane), which as plain samples alternate between the
+    /// band edges and give a bogus rising crossing inside every falling edge pair (max of the pair
+    /// before above mid, min of the edge pair below, its max above, the next min below). Each pair
+    /// is read as (m, m) instead, m = (min + max) >> 1: one sample per half pair at the nominal
+    /// rate, the levels (read 0) unchanged. The pairs are aligned: the measure take reads from
+    /// record sample 0 (take::record_window) and a pair split across two `add` calls is joined
+    /// (`pair_min`).
     pub fn with_pairs(lv: Levels2, pairs: bool) -> Timing {
         Timing { pairs, ..Timing::new(lv) }
     }
@@ -933,8 +935,9 @@ mod tests {
         }
     }
 
-    /// Deep-depth a 32768-sample record (K32, the whole record streamed, two reads) gives the same period and Vpp as
-    /// 8000 samples of the same signal (K8) within the tolerances above (period 1 step, levels 1 code).
+    /// Deep depth: a 32768-sample record (depth K32, the whole record streamed, two reads) gives
+    /// the same period and Vpp as 8000 samples of the same signal (depth K8) within the tolerances
+    /// above (period 1 step, levels 1 code).
     #[test]
     fn k32_record_measures_as_k8() {
         const { assert!(32768 <= Levels::MAX_N) };
@@ -1076,8 +1079,9 @@ mod tests {
         }
     }
 
-    /// Episode::fit over the shared Acc == the former per-edge relative sums (reset clears, push x = k - k0),
-    /// random interleaved pushes / resets of two episodes, every field after every step, k up to MEASURE_MAX_POPS.
+    /// Episode::fit over the shared Acc == per-edge relative sums (reset clears, push x = k - k0),
+    /// random interleaved pushes / resets of two episodes, every field after every step, k up to
+    /// MEASURE_MAX_POPS.
     #[test]
     fn episode_fit_equals_relative_sums() {
         let mut seed = 0x9e37_79b9u32;
@@ -1359,9 +1363,9 @@ mod tests {
         assert!(checked >= 180, "{checked}");
     }
 
-    /// `finish` sums from the histogram equal the former running per-pop
-    /// sums (reference here) and hist / n are unchanged: random 16-bit pops (high byte garbage), chunks 0/1/odd/large,
-    /// records up to MAX_N incl. MAX_N x code -128 and +127 (largest sums), lo..hi range edges.
+    /// `finish` sums from the histogram equal the running per-pop sums (reference here) and hist /
+    /// n are unchanged: random 16-bit pops (high byte garbage), chunks 0/1/odd/large, records up to
+    /// MAX_N incl. MAX_N x code -128 and +127 (largest sums), lo..hi range edges.
     #[test]
     fn levels_hist_sums_match_reference() {
         let mut s = 0x1234_5678_9abc_def0u64;

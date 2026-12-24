@@ -81,7 +81,8 @@ pub(super) fn finish_state(state: &mut MeasState, out: &mut MeasShadow) {
 
 /// Pops staged per meas_stream::add call (chunk-invariant, meas_stream test chunk_invariant).
 pub const STAGE: usize = 64;
-/// Pops per DMA piece (two on the stack = 512 B; toolchain/flash/stack_frames.sh limit 1 KB per frame).
+/// Pops per DMA piece (two on the stack = 512 B; toolchain/flash/stack_frames limit 1 KB per
+/// frame).
 pub(super) const DMA_STAGE: usize = 128;
 
 /// Pops `count` elements of `fifo` in DMA_STAGE pieces, the burst (fw: DMA) filling

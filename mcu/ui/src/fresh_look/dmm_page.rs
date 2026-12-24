@@ -19,7 +19,7 @@ use dmm::Meter;
 
 /// The ohm sign of the unit, the range text and the R/C box value (the T2 faces carry the Ω glyph).
 pub const OHM: &str = "\u{3a9}";
-/// The meter's user texts on the function name's pen (wording HYPOTHESIS: user words, no developer strings).
+/// The meter's user texts on the function name's pen (user words, no developer strings).
 pub const NO_READING: &str = "No reading";
 pub const HOLD_NO_READING: &str = "Hold - no reading";
 pub const METER_STARTING: &str = "Starting ...";

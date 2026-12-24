@@ -1,8 +1,10 @@
-//! Signal generator output sequences over the register bus (FPGA contract docs/29-generator-design + docs/42-gen): the
-//! table upload (`apply`, `Upload`), retune, stop and the modulation writes (`modulate`, `mod_hw`, `mod_trigger`). The output model
-//! (calibration record, settings, register values, shape tables, built-in waveforms, the file-preview table `TablePreview`,
-//! the upload point / clean-jump rule `point`) is `scope_core::gen`, the pure modulation steps (`mod_step` / `burst_regs`)
-//! are `scope_core::gen_mod`; both are re-exported here as `fpgamap::gen::*`. Every fn left in this file writes the `Bus`.
+//! Signal generator output sequences over the register bus (the FPGA generator contract): the table
+//! upload (`apply`, `Upload`), retune, stop and the modulation writes (`modulate`, `mod_hw`,
+//! `mod_trigger`). The output model (calibration record, settings, register values, shape tables,
+//! built-in waveforms, the file-preview table `TablePreview`, the upload point / clean-jump rule
+//! `point`) is `scope_core::gen`, the pure modulation steps (`mod_step` / `burst_regs`) are
+//! `scope_core::gen_mod`; both are re-exported here as `fpgamap::gen::*`. Every fn left in this
+//! file writes the `Bus`.
 
 pub use scope_core::gen::*;
 pub use scope_core::gen_mod::*;
@@ -16,7 +18,8 @@ pub fn apply<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied) 
     let r = regs(cal, g);
     let f = g.f_clamped();
     output_on(bus, false, applied.restart());
-    // interface v3 table upload (docs/46 §4): restart at point 0, then per point its gen_jump just before its gen_data (+1 each)
+    // interface v3 table upload: restart at point 0, then per point its gen_jump just before its
+    // gen_data (+1 each)
     bus.strobe(regs::CMD_GEN_RESTART);
     // one Sampler for the whole table: `sample` would rebuild it for every one of the ~9216 `at` calls
     let sampler = Sampler::new(g.shape, f);
@@ -36,10 +39,11 @@ pub const RENDER_POINTS: usize = 4;
 /// Samples of one `Upload::render` slice.
 pub const RENDER_SAMPLES: usize = RENDER_POINTS * 8;
 
-/// A table upload fed sample by sample (the arbitrary-wave file reader, files::arb), no table in RAM: only the
-/// 9-sample window `point` needs. Same words as `apply` (per point gen_jump just before gen_data), other order: pointer
-/// 0, a placeholder at point 0, points 1..1023 as their segment's last sample arrives, then (the point address wraps
-/// at 1024, docs/46 gen_data) the real point 0 in `finish`, which needs the last segment (samples 8184..8191, 0).
+/// A table upload fed sample by sample (the arbitrary-wave file reader, files::arb), no table in
+/// RAM: only the 9-sample window `point` needs. Same words as `apply` (per point gen_jump just
+/// before gen_data), other order: pointer 0, a placeholder at point 0, points 1..1023 as their
+/// segment's last sample arrives, then (the point address wraps at 1024) the real point 0 in
+/// `finish`, which needs the last segment (samples 8184..8191, 0).
 #[derive(Clone, Copy)]
 pub struct Upload {
     /// [0..8) = samples 8(k-1)..8k-1 of the running segment, [8] = sample 0 (the end of the last segment).
@@ -138,7 +142,7 @@ pub struct Applied {
 
 /// gen_mode bits other than the noise level: 0 = plain playback.
 const MODE_NOT_PLAIN: u16 = GEN_MODE_BURST | GEN_MODE_MANUAL;
-/// Bit 0 of the apply command word: the phase restarts (docs/42 §2).
+/// Bit 0 of the apply command word: the phase restarts.
 const APPLY_RESTART: u16 = 1;
 
 impl Applied {
@@ -183,7 +187,7 @@ fn write_settings<B: Bus>(bus: &mut B, r: &GenRegs) {
     regs::GEN_PHASE.write(bus, r.phase);
 }
 
-/// One table point (interface v3, docs/46 §4): its gen_jump just before its gen_data (the pointer +1 each).
+/// One table point (interface v3): its gen_jump just before its gen_data (the pointer +1 each).
 fn write_point<B: Bus>(bus: &mut B, data: u16, jump: u8) {
     bus.set(regs::GEN_JUMP, u16::from(jump));
     bus.push(regs::GEN_DATA, data);
@@ -444,9 +448,8 @@ mod tests {
         assert_eq!(b.writes(), [(regs::addr::GEN_ON, 0), (regs::addr::GEN_OUTPUT, 0), (regs::addr::CMD_GEN_APPLY, 1), (regs::addr::GEN_BAND_WORD, 0x0A8C), (regs::addr::GEN_BAND_REF, ref_0)]);
     }
 
-    /// The FPGA table after `writes` (docs/46 section 4, fpga/hds307s/gen_core.py Points): gen_ptr sets the point address
-    /// to 0, gen_jump is one-shot for the next gen_data, gen_data stores (data, jump) at the address, then address + 1
-    /// mod 1024.
+    /// The FPGA table after `writes`: gen_ptr sets the point address to 0, gen_jump is one-shot for
+    /// the next gen_data, gen_data stores (data, jump) at the address, then address + 1 mod 1024.
     fn table_of(writes: &[(u8, u16)]) -> std::vec::Vec<Option<(u16, u8)>> {
         let (mut t, mut at, mut jump) = (std::vec![None; POINTS], 0usize, 0u8);
         for &(reg, v) in writes {
@@ -819,8 +822,9 @@ mod tests {
         assert_eq!((b.writes_to(GEN_MODE), b.writes_to(CMD_GEN_BURST)), (1, 0));
     }
 
-    /// What the FPGA does with a bus log: the phase restarts at an apply command with bit 0 of its word set
-    /// (fpga/hds307s/gen.py `phase_clear`), a burst stops at every apply (`gate_stop`). Returns (restarts, applies).
+    /// What the FPGA does with a bus log: the phase restarts at an apply command with bit 0 of its
+    /// word set (fpga/hds307s/gen `phase_clear`), a burst stops at every apply (`gate_stop`).
+    /// Returns (restarts, applies).
     fn restarts(writes: &[(u8, u16)]) -> (usize, usize) {
         let applies = writes.iter().filter(|w| w.0 == regs::addr::CMD_GEN_APPLY);
         (applies.clone().filter(|w| w.1 & APPLY_RESTART != 0).count(), applies.count())

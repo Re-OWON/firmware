@@ -591,7 +591,7 @@ fn replies_fit_a_line() {
     assert!(write!(e, " shmax {} tag {} maxsh {} ep0 zlp {} setup {} out {} over5ms {} ev {}/{}", k, 255u8, k, k, k, k, k, shown, shown).is_ok());
     assert!(fpgamap::events::BY_NAMES.iter().enumerate().all(|(i, n)| write!(e, "{}{}:{}", if i == 0 { " by " } else { " " }, n, fpgamap::events::BY_SHOWN_MAX).is_ok()));
     assert!(write!(e, "\r\n").is_ok() && !e.is_cut());
-    // LOOP STEPS? / LOOP NS? / LOOP SUMS? (20 tags each; STEPS + NS in one line was 451 B)
+    // LOOP STEPS? / LOOP NS? / LOOP SUMS? (20 tags each; STEPS + NS in one line would be 451 B)
     let mut s = Line::new();
     assert!(write!(s, "STEPS").is_ok() && (0..20).all(|_| write!(s, " {}", m).is_ok()) && write!(s, "\r\n").is_ok());
     let mut n = Line::new();
@@ -944,9 +944,10 @@ fn fixed_text_replies_are_lit() {
     }
 }
 
-/// Keyword table: the first-match edges of the former domain parsers, kept by the row order and `Step::Next`
-/// (a `GEN MOD..` that is no `GEN MOD` form goes on to `GEN `, a bad `SHADOWM?` goes on to the unknown reply, the
-/// two-part `REG` / `SCAL?` arguments keep their unsplit tail, double spaces stay empty words where they were).
+/// Keyword table: the first-match edges of the per-domain grammar, kept by the row order and
+/// `Step::Next` (a `GEN MOD..` that is no `GEN MOD` form goes on to `GEN `, a bad `SHADOWM?` goes
+/// on to the unknown reply, the two-part `REG` / `SCAL?` arguments keep their unsplit tail, double
+/// spaces stay empty words where they were).
 #[test]
 fn table_first_match_edges() {
     let mut c = Console::new();

@@ -17,7 +17,8 @@
 //! differ by up to 0.4 % in fitted amplitude (calculated), and a ratio read from them is not the ratio at the pads.
 //! At the pads, fitted from records of one unit (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz 1.014 | 1.016, 1 MHz
 //! 1.018 | 1.021, 3.003 MHz 1.025 | 1.025. One gain word matches one frequency.
-//! HYPOTHESIS until a unit run: `SCAL GAIN` reads 1.018 | 1.020.
+//! HYPOTHESIS: `SCAL GAIN` reads 1.018 | 1.020 (CH1 | CH2) on a unit; a unit run with other
+//! readings shows it wrong.
 
 use crate::fe::HalfMatch;
 use crate::measure::Update;
@@ -36,8 +37,11 @@ const RECORDS: u8 = 8;
 const KINDS: [HalfMatch; 3] = [HalfMatch::SUM, HalfMatch::PROBE, HalfMatch::SKEW];
 /// Below this amplitude (milli-codes) there is no signal.
 const NO_SIGNAL_MC: i32 = 10_000;
-/// Accepted amplitude at the pads (milli-codes). The ratio depends on the level (the ADC's steps differ between the
-/// halves), so it is measured near the amplitude of a trace that fills the screen. HYPOTHESIS: 3000 mVpp gives about 66.
+/// Accepted amplitude at the pads (milli-codes). The ratio depends on the level (the ADC's steps
+/// differ between the halves), so it is measured near the amplitude of a trace that fills the
+/// screen.
+/// HYPOTHESIS: 3000 mVpp gives about 66 codes; a unit run where it fits another amplitude shows it
+/// wrong.
 const AMP_MC: core::ops::RangeInclusive<i32> = 55_000..=75_000;
 /// Largest difference of half the peak-to-peak from the bin's amplitude, percent: a square wave is 21 % off, a triangle 23 %.
 const SINE_PCT: i32 = 8;

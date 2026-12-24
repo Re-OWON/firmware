@@ -154,10 +154,10 @@ fn every_setting_reachable_once_and_defaults_in_range() {
     }
 }
 
-/// Every setting a menu item shows has a reader (fw/src, or ui: menu::choices, cursor, refs, scpi_tree);
-/// Refresh had none and are retired (RETIRED: slot kept, item gone). The list below is the reviewed set of
-/// shown settings (from a grep of fw/src and ui/src); a new menu item must be added here deliberately.
-/// Language had no reader either: it is retired too, slot kept.
+/// Every setting a menu item shows has a reader (fw/src, or ui: menu::choices, cursor, refs,
+/// scpi_tree). The list below is the reviewed set of shown settings (from a grep of fw/src and
+/// ui/src); a new menu item must be added here deliberately. Refresh and Language have neither an
+/// item nor a reader: they are the `RETIRED` table, slot kept.
 #[test]
 fn no_menu_item_whose_setting_has_no_fw_reader() {
     use Setting::*;
@@ -204,7 +204,7 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
     }
 }
 
-/// The retired settings keep their slot: a stored value is clamped to the old option count, not dropped.
+/// The `RETIRED` settings keep their slot: a stored value is clamped to the old option count, not dropped.
 #[test]
 fn retired_settings_keep_their_slots_and_clamp() {
     let mut m = Menu::new();
@@ -392,7 +392,7 @@ fn measure_type_list_checks_up_to_six() {
     assert_eq!(m.measures(), 0b11_1111, "Freq..PK-PK");
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
     assert_eq!((m.measures(), m.note(Act::MeasureTypes)), (0b11_1111, Some("Max 6")), "7th refused");
-    press(&mut m, &[Up, Up]); // Mean (6) -> PK-PK -> Max
+    press(&mut m, &[Up, Up]); // Mean (6) -> peak-peak -> Max
     assert_eq!(m.get(Setting::MeasureType), 4);
     press(&mut m, &[F3]);
     assert_eq!(m.measures(), 0b10_1111, "Max unchecked (the same key toggles)");
@@ -461,11 +461,11 @@ fn type_list_checks_gain_phase_delay() {
     press(&mut m, &[F3]);
     assert_eq!((m.measures(), m.note(Act::MeasureTypes)), (0b11_1111, Some("Max 6")), "Gain as 7th refused");
     // unchecking one frees a slot for Gain
-    press(&mut m, &[Up, Up, Up, Up, Up, Up, Up, F3]); // Freq..: back to entry 5 unchecks PK-PK
+    press(&mut m, &[Up, Up, Up, Up, Up, Up, Up, F3]); // Freq..: back to entry 5 unchecks peak-peak
     assert_eq!(m.measures(), 0b01_1111);
 }
 
-/// Six types Freq, Period, Max, PK-PK, Mean, RMS in 11 key presses (16 before the Type list).
+/// Six types Freq, Period, Max, peak-peak, Mean, RMS in 11 key presses.
 #[test]
 fn t9_six_types_take_eleven_presses() {
     use Key::*;
@@ -489,7 +489,7 @@ fn measure_f3_opens_the_fft_menu() {
 }
 
 /// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (the console FFT
-/// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
+/// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (key F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
 #[test]
 fn fft_menu_items_write_the_view_fields() {
     use fpgamap::fft::{view_take, Fft, Mode, Window};
@@ -594,7 +594,7 @@ fn set_measures_keeps_known_types_up_to_six() {
 
 #[test]
 fn note_shows_in_the_save_file_box_until_the_next_key() {
-    // Save -> File -> Save (F4) shows the screenshot result in its own box.
+    // Save -> File -> Save (key F4) shows the screenshot result in its own box.
     let mut m = Menu::new();
     m.key(Key::Save, 0);
     m.key(Key::F3, 0);
@@ -936,7 +936,7 @@ fn effects_call_counts() {
     assert_eq!((fx.about_calls, fx.arm_calls, fx.disarm_calls), (1, 0, 0), "Ch1 F1 = a Set, not About");
 }
 
-/// Upgrade-review (N11): the menu time also drops a pending confirm prompt.
+/// Upgrade review: the menu time also drops a pending confirm prompt.
 #[test]
 fn tick_clears_the_confirm_prompt() {
     let mut m = Menu::new();
@@ -950,7 +950,7 @@ fn tick_clears_the_confirm_prompt() {
     assert_eq!(m.armed(), Some(2));
 }
 
-/// Upgrade-review (N11): "Menu time" changed through its own key sets the close time.
+/// Upgrade review: "Menu time" changed through its own key sets the close time.
 #[test]
 fn menu_time_choice_changes_the_close_time() {
     let mut m = Menu::new();
@@ -1035,7 +1035,7 @@ fn visible_if_file_source_hidden_for_image_and_page_repacks() {
 /// presses each Choice / Radio and checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw
 /// copies into the SCPI model for the console, main.rs `scpi_sync`: `i.menu = menu.values()`) holds the reported value
 /// at the setting's index, a Choice also changes it, (c) the set of settings reached is exactly all settings but the
-/// retired ones, i.e. the reviewed reader list of `no_menu_item_whose_setting_has_no_fw_reader`. Items that are no
+/// unused-slot ones (`RETIRED`), i.e. the reviewed reader list of `no_menu_item_whose_setting_has_no_fw_reader`. Items that are no
 /// settings (Sub, Next, Info) need nothing; every shown Action has a fw handler (main.rs menu_key / effects).
 #[test]
 fn every_shown_item_changes_a_console_readable_setting() {
@@ -1817,7 +1817,7 @@ fn save_file_log_csv_page_has_interval_and_start_stop() {
 }
 
 /// The titles of the five trigger items shown on TRIG pages 3 and 4 ("-" = no item), per type; reached by the
-/// page key (F4) from page 1.
+/// page key (key F4) from page 1.
 fn trig_pages(m: &mut Menu) -> [std::vec::Vec<&'static str>; 2] {
     let t = |m: &Menu, page: u8| {
         shown_page_for(&TRIGGER, page, &m.user)
@@ -1940,7 +1940,7 @@ fn trigger_option_lists_follow_the_tables() {
     assert_eq!(m.key(Key::F2, 70), Event::Set(Setting::TriggerHoldoff, 0), "wraps");
 }
 
-/// Mode Serial = TRIG page 5 "Serial" (review f4-mcu-b D5-D7): its pages follow the protocol (labels
+/// Mode Serial = TRIG page 5 "Serial": its pages follow the protocol (labels
 /// CAN Std Data Off 1/2, CAN Ext Data On 1/5, I2C Data On 1/3); the digits, ID Ext, Data and R/W make the
 /// Setup's serial value (0 in every other mode); Next skips page 5
 /// in every other mode; the mode is refused (stored Edge) for I2C / SPI unless both channels are on.
@@ -2821,9 +2821,10 @@ fn event_size_unchanged_by_the_fft_back_step() {
     assert_eq!(core::mem::size_of::<Event>(), 2);
 }
 
-/// (HYPOTHESIS): with the focus on CURSOR or FFT and no menu open, F1..F4 move the
-/// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key closes;
-/// key rows keep the stored "before"), and open no menu.
+/// HYPOTHESIS: F1..F4 act as the TOP key of their status cell; a key press of the original on those
+/// pages would show it wrong. With the focus on CURSOR or FFT and no menu open, F1..F4 move the
+/// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key
+/// closes; key rows keep the stored "before"), and open no menu.
 #[test]
 fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
     use fpgamap::focus::Focus;
@@ -2993,7 +2994,7 @@ fn value_max_of_a_radio_setting() {
     assert!(m.values()[Setting::CursorActive as usize] <= 2);
 }
 
-/// System page 2: a confirm prompt for Factory (F1) is up; the F key of Self-cal (F2) arms Self-cal instead (at once and
+/// System page 2: a confirm prompt for Factory (key F1) is up; the F key of Self-cal (key F2) arms Self-cal instead (at once and
 /// later), and a second F2 after the bounce time carries it out.
 #[test]
 fn a_second_confirm_item_rearms() {

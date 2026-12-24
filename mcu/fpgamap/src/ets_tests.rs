@@ -368,13 +368,14 @@ fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
     (e2 / rows.len() as f64).sqrt()
 }
 
-/// The settled ETS trace of the unit row f5ets (27.067795582388 MHz at 125 MSa/s, 5 ns/div, +-25.5 codes) against the
-/// way the record codes are made: the ADC code times the gain row / 1024 (963 = CH1 at 1 V/div) is a second rounding, cut
-/// off (images before the rounding gain stage) or rounded to the nearest code (frontend.py `sample_path`). DC of the ADC
-/// code = -0.41 (the saved runs of both images give -0.40 and -0.44). Mean over 8 seeds x 20 settled
-/// frames, no noise and an ideal ADC (the saved frames of the unit: 0.37 cut off, 0.51-0.53 nearest).
-/// Measured: gain 1024 0.238, cut off 0.371, nearest 0.413 rows; the read-out of firmware d40d2d6e8 gives the same three
-/// numbers on the same records.
+/// The settled ETS trace of the unit row f5ets (27.067795582388 MHz at 125 MSa/s, 5 ns/div, +-25.5
+/// codes) against the way the record codes are made: the ADC code times the gain row / 1024 (963 =
+/// CH1 at 1 V/div) is a second rounding, cut off (images before the rounding gain stage) or rounded
+/// to the nearest code (frontend `sample_path`). DC of the ADC code = -0.41 (the saved runs of both
+/// images give -0.40 and -0.44). Mean over 8 seeds x 20 settled frames, no noise and an ideal ADC
+/// (the saved frames of the unit: 0.37 cut off, 0.51-0.53 nearest). Measured: gain 1024 0.238, cut
+/// off 0.371, nearest 0.413 rows; the read-out of firmware d40d2d6e8 gives the same three numbers
+/// on the same records.
 #[test]
 fn f5ets_residual_comes_from_the_gain_rounding() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");

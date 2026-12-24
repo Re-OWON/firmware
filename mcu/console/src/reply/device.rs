@@ -40,10 +40,11 @@ pub fn flag(word2: u32, word0: u32, word3: u32) -> Action {
     raw::words("FLAG", &[word2, word0, word3])
 }
 
-/// `GEN MOD?`: `GEN MOD <OFF|SWEEP|AM|FM|BURST>` then the settings of the active mode
-/// (Off: none): SWEEP `stop <Hz> time <ms> <LIN|LOG>`, AM `depth <0.1 %> rate <0.1 Hz>`, FM `dev <Hz> rate <0.1 Hz>`,
-/// BURST `cycles <n> period <us|MANUAL>`; sent as the record `%GENMOD <mode index 0..4>` + SWEEP `<stop> <time> <log 0|1>`,
-/// AM `<depth> <rate>`, FM `<dev> <rate>`, BURST `<cycles> <period us> <manual 0|1>` (the host decoder prints the former text).
+/// `GEN MOD?`: `GEN MOD <OFF|SWEEP|AM|FM|BURST>` then the settings of the active mode (Off: none):
+/// SWEEP `stop <Hz> time <ms> <LIN|LOG>`, AM `depth <0.1 %> rate <0.1 Hz>`, FM `dev <Hz> rate <0.1
+/// Hz>`, BURST `cycles <n> period <us|MANUAL>`; sent as the record `%GENMOD <mode index 0..4>` +
+/// SWEEP `<stop> <time> <log 0|1>`, AM `<depth> <rate>`, FM `<dev> <rate>`, BURST `<cycles> <period
+/// us> <manual 0|1>` (the host decoder prints the text form).
 pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
     use fpgamap::gen_settings::ModMode;
     raw::rec("GENMOD", |r| {
@@ -58,12 +59,14 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
     })
 }
 
-/// `GEN?`: `GEN shape <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8|BITS0..4> out <on|off> hz <Hz> mvpp <mV> offset <mV> load <ohm|HZ>` then
-/// ` sym <permille>` (RAMP) / ` duty <permille> rise <ns> fall <ns>` (PULS); `<Hz>` exact (up to 6 decimals, trailing zeros
-/// left out). The values are the arguments of `GEN <shape> <Hz> <mVpp> <offset> <ohm|HZ> [SYM=..] [DUTY=.. RISE=.. FALL=..]`.
-/// `BITS<p>` = decode test bit pattern p (the Types UART / LIN / CAN are BITS0 / BITS1 / BITS3; `GEN BITS<p>` sets it back).
-/// Sent as the record `%GEN <shape kind 0 SIN 1 SQU 2 RAMP 3 PULS 4 ARB 5 FILE 6 BITS 7 DC> <index> <on> <uHz lo hi> <mvpp> <offset> <ohm, 0 = HZ>
-/// <sym or duty> <rise ns> <fall ns>` (the host decoder prints the former text).
+/// `GEN?`: `GEN shape <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8|BITS0..4> out <on|off> hz <Hz> mvpp <mV>
+/// offset <mV> load <ohm|HZ>` then ` sym <permille>` (RAMP) / ` duty <permille> rise <ns> fall
+/// <ns>` (PULS); `<Hz>` exact (up to 6 decimals, trailing zeros left out). The values are the
+/// arguments of `GEN <shape> <Hz> <mVpp> <offset> <ohm|HZ> [SYM=..] [DUTY=.. RISE=.. FALL=..]`.
+/// `BITS<p>` = decode test bit pattern p (the Types UART / LIN / CAN are BITS0 / BITS1 / BITS3;
+/// `GEN BITS<p>` sets it back). Sent as the record `%GEN <shape kind 0 SIN 1 SQU 2 RAMP 3 PULS 4
+/// ARB 5 FILE 6 BITS 7 DC> <index> <on> <uHz lo hi> <mvpp> <offset> <ohm, 0 = HZ> <sym or duty>
+/// <rise ns> <fall ns>` (the host decoder prints the text form).
 pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> Action {
     use fpgamap::gen::{Arb, Load, Shape};
     raw::rec("GEN", |r| {

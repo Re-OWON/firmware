@@ -1,6 +1,6 @@
-//! Self-cal and capture-phase replies: `SCAL?`, `SCAL CLEAR`, `SCAL SET`, `SCAL<ch><LO|HI>?`, `PHASE`,
-//! `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host text in the host decoder,
-//! pinned against the former fw text by its selftest). Each doc names the record and the host text.
+//! Self-cal and capture-phase replies: `SCAL?`, `SCAL CLEAR`, `SCAL SET`, `SCAL<ch><LO|HI>?`,
+//! `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host text in
+//! the host decoder, pinned by its selftest). Each doc names the record and the host text.
 use super::raw::{rec, words};
 use crate::Action;
 
@@ -350,7 +350,7 @@ mod tests {
         }
     }
 
-    // The host text of each record below: the host decoder's selftest (same raw literals, the former fw text).
+    // The host text of each record below: the host decoder's selftest (same raw literals).
     #[test]
     fn scal_records() {
         assert_eq!(text(cleared(true)), "%SCALCLR 1\r\n");
@@ -371,7 +371,7 @@ mod tests {
         // the trace holds 8 steps (fpgamap::selfcal::TRACE_LEN): a run in flight with 8 converging steps fits LINE_CAP
         let real = |r| Step { range: r, point: 1, iter: [3, 3], mean_mc: [-50, 50], before: [-10, 10], after: [-10, 10] };
         fits(query(Some((99, pos)), "Cancel", true, None, (20, 30), (6..14).map(real)));
-        // 8 steps of 4-digit means / 3-digit corrections: the former text was cut here, the record fits
+        // 8 steps of 4-digit means / 3-digit corrections: the record fits
         let big = |r| Step { range: r, point: 1, iter: [9, 9], mean_mc: [-1234, 1234], before: [-100, 100], after: [-100, 100] };
         fits(query(Some((99, pos)), "Cancel", true, None, (20, 30), (6..14).map(big)));
         // the end block of a failed run with the widest values

@@ -19,7 +19,7 @@ fn record(lane: usize) -> Vec<i8> {
     (0..65536).map(code).collect()
 }
 
-/// The bus of a stopped scope: the model of the read-out (fpga_model::Take, docs/47 section 7) holds one record.
+/// The bus of a stopped scope: the model of the read-out (fpga_model::Take) holds one record.
 type Model = fpga_model::RegFile<fpga_model::Take>;
 
 /// Ring position of the first sample of a record.
@@ -56,8 +56,8 @@ fn model(s: &Setup) -> Model {
     model_of(s, [&record(0), &record(1)])
 }
 
-/// The first `n` samples of a channel of the model's record as pops of one lane (the code in the low byte), read
-/// from the ring's bytes (docs/47 section 2.1, DUAL).
+/// The first `n` samples of a channel of the model's record as pops of one lane (the code in the
+/// low byte), read from the ring's bytes.
 fn lane_pops(m: &Model, ch: usize, n: usize) -> Vec<u16> {
     let bytes = &m.records[0].bytes;
     (0..n).map(|k| bytes[(2 * (START + k) + ch) % bytes.len()] as u16).collect()
@@ -2027,8 +2027,8 @@ fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
     assert!(unlocked > 0, "a locked frame at once would be the old bins");
 }
 
-/// FFT-OLD-RECORD: one loop run of the FFT take on `rec` (record `k` of `overlap_record`), paced as the fw loop paces it
-/// (`may_keep`, `defer`); returns what `start` answered after the run reached Done.
+/// One loop run of the FFT take on `rec` (record `k` of `overlap_record`), paced as the fw loop
+/// paces it (`may_keep`, `defer`); returns what `start` answered after the run reached Done.
 fn old_record_run(sh: &mut Shadow, s: &Setup, rec: RecordView, k: usize, held: bool) -> Result<bool, &'static str> {
     let mut m = model(s);
     overlap_record(&mut m, k);
@@ -2052,9 +2052,10 @@ fn assert_first_frame_is_record(sh: &Shadow, s: &Setup, rec: RecordView, k: usiz
     assert_eq!(sh.fft_peak().map(|p| p.0.0), Some(want), "{what}: the label's peak is the new record's");
 }
 
-/// FFT-OLD-RECORD (D6, 1): two record generations in one run of the loop. The FFT of generation A is done; the record
-/// changes (STOP, a segment pick, a screenshot hold bump the generation); the next loop run is paced to keep / defer.
-/// The first frame of the new record must carry the new record's spectrum (not the kept old one tagged old).
+/// Two record generations in one run of the loop. The FFT of generation A is done; the record
+/// changes (STOP, a segment pick, a screenshot hold bump the generation); the next loop run is
+/// paced to keep / defer. The first frame of the new record must carry the new record's spectrum
+/// (not the kept old one tagged old).
 #[test]
 fn new_record_generation_shows_no_old_spectrum() {
     let mut s = setup();
@@ -2071,9 +2072,10 @@ fn new_record_generation_shows_no_old_spectrum() {
     assert_first_frame_is_record(&sh, &s, b, 1, "generation B, kept frame");
 }
 
-/// FFT-OLD-RECORD (D6, 2): Single arm -> a loop run before the trigger -> trigger -> run. The arm bumps the generation
-/// (acquire::start), the trigger does not: the run before the trigger finds no held record (refused), and must leave
-/// nothing of generation A that the run after the trigger would keep under the new generation.
+/// Single arm -> a loop run before the trigger -> trigger -> run. The arm bumps the generation
+/// (acquire::start), the trigger does not: the run before the trigger finds no held record
+/// (refused), and must leave nothing of generation A that the run after the trigger would keep
+/// under the new generation.
 #[test]
 fn single_arm_then_trigger_shows_no_old_spectrum() {
     let mut s = setup();

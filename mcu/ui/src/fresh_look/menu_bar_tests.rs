@@ -173,7 +173,7 @@ fn tab_dot_clear_of_name_ink() {
     assert!(names >= 10, "menus visited: {names}");
 }
 
-/// Slot fit (ui-port-b step 6): every item string in a tray cell (T2 S face vs `ITEM_TEXT_PX`) and the peek
+/// Slot fit: every item string in a tray cell (T2 S face vs `ITEM_TEXT_PX`) and the peek
 /// column of each Choice (top row vs row 19, entry width vs 72 px) fit: 0 overflow lines. The tab is `tab_dot_clear_of_name_ink`.
 #[test]
 fn slot_fit_list_has_no_overflow() {

@@ -94,7 +94,7 @@ impl Behaviour for Screen {
 
     fn write(&mut self, reg: u8, value: u16, _: &Written) {
         match (reg, value) {
-            // compose.py (interface v3): 0x03 = word address of the next 0x01 word, + 1 per word, 19199 -> 0
+            // FPGA compose stage (interface v3): 0x03 = word address of the next 0x01 word, + 1 per word, 19199 -> 0
             (OVERLAY_PTR, p) => self.ovl_ptr = p as usize,
             (OVERLAY_DATA, w) => {
                 let p = self.ovl_ptr;

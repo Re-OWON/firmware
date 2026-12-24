@@ -44,7 +44,7 @@ fn col(s: u32, per_px_q8: u32) -> i32 {
     c.min(i32::MAX as i64 / 2) as i32
 }
 
-/// What the bus row shows (R3): `options` is `None` with decode Off or a menu open (nothing drawn).
+/// What the bus row shows: `options` is `None` with decode Off or a menu open (nothing drawn).
 #[derive(Clone, Copy)]
 pub struct DecodeView<'a> {
     options: Option<DecodeOptions>,

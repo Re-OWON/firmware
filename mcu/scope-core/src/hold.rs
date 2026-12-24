@@ -398,9 +398,10 @@ impl Hold {
             }
             return;
         }
-        // Leaving: lane 0's held state, the Mask band and the counts stay; lane 1 starts empty in the mode's own
-        // empty word, and no longer holds a band or a fed owner (`Trend` = nothing fed: Mask does not test it
-        // (`mask_lane1`), a held record shows lane 1 as drawn (`lane1_fed`)) until a band / frame is taken.
+        // Leaving: lane 0's held state, the Mask band and the counts stay; lane 1 starts empty in
+        // the mode's own empty word, and holds no band or fed owner (`Trend` = nothing fed: Mask
+        // does not test it (`mask_lane1`), a held record shows lane 1 as drawn (`lane1_fed`)) until
+        // a band / frame is taken.
         self.lane1.fill(empty_word(self.mode));
         (self.lane1_fed, self.mask_lane1) = (LaneOwner::Trend, LaneOwner::Trend);
         if self.ets_state() != EtsState::Off {
@@ -489,9 +490,11 @@ impl Hold {
         if feed.stepped && !self.fresh && feed.gen != self.fed_gen {
             self.reset();
         }
-        // HYPOTHESIS: a STOP-held record is the last running record (already fed), and a Single record is the same
-        // record for all runs of its generation; so neither feeds again. A held segmented record feeds each
-        // generation (stepped segment) once, stopped or not.
+        // A STOP-held record is the last running record (already fed), and a Single record is the
+        // same record for all runs of its generation; so neither feeds again. A held segmented
+        // record feeds each generation (stepped segment) once, stopped or not.
+        // HYPOTHESIS: the STOP-held record is the last fed one; a band that changes at STOP shows
+        // it wrong.
         self.frozen = if feed.stepped {
             !self.fresh && feed.gen == self.fed_gen
         } else {
@@ -705,12 +708,14 @@ fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_CO
     }
 }
 
-/// A fingerprint of `s` for the Setup-change reset: FNV-1a over its derived `Hash` with `rec_split` cleared (STOP sets
-/// the held split, which is not a user change); an integer (a field, an enum discriminant, a length) is one FNV step
-/// of its value as a word (u64: two), not one per byte (flash growth: the byte steps of each
-/// discriminant's 4 bytes made setup_key 594 B). Each step is a bijection of the state, so a change of one field
-/// always changes the key. No formatting code (the memory.x cold list keeps core::fmt out of fast flash).
-/// HYPOTHESIS: a 32-bit collision between two successive setups (a missed reset) does not happen in practice.
+/// A fingerprint of `s` for the Setup-change reset: FNV-1a over its derived `Hash` with `rec_split`
+/// cleared (STOP sets the held split, which is not a user change); an integer (a field, an enum
+/// discriminant, a length) is one FNV step of its value as a word (u64: two), not one per byte (a
+/// step per byte of each discriminant's 4 bytes grows the code). Each step is a bijection of the
+/// state, so a change of one field always changes the key. No formatting code (the memory.x cold
+/// list keeps core::fmt out of fast flash).
+/// HYPOTHESIS: no 32-bit collision between two successive setups; a Setup change that misses its
+/// reset shows it wrong.
 #[cfg_attr(target_os = "none", optimize(size))] // once per finished frame / ETS record; size over speed
 pub fn setup_key(s: &crate::start::Setup) -> u32 {
     use core::hash::{Hash, Hasher};
@@ -756,10 +761,11 @@ pub fn setup_key(s: &crate::start::Setup) -> u32 {
 #[path = "hold_tests.rs"]
 mod tests;
 
-/// The raw statistics number of measurement type `kind` (measure::raw: uV / ps / mHz) as a Trend ring value
-/// (i32): levels stay uV, frequencies are Hz and times ns (rounded), so the ring spans +-2147 V, 2.1 GHz and 2.1 s;
-/// beyond that it saturates. HYPOTHESIS: the Trend trace needs no resolution below 1 Hz / 1 ns (the labels show the
-/// statistics' exact values); a signal below ~1 Hz draws as steps of 1 Hz.
+/// The raw statistics number of measurement type `kind` (measure::raw: uV / ps / mHz) as a Trend
+/// ring value (i32): levels stay uV, frequencies are Hz and times ns (rounded), so the ring spans
+/// +-2147 V, 2.1 GHz and 2.1 s; beyond that it saturates.
+/// HYPOTHESIS: the Trend trace needs no resolution below 1 Hz / 1 ns; a signal below ~1 Hz drawing
+/// as steps of 1 Hz shows it wrong (the labels show the statistics' exact values).
 pub fn trend_scaled(kind: usize, raw: i64) -> i32 {
     let v = match kind {
         0 | 1 | 8..=11 => (raw.saturating_add(500) / 1000).max(0),

@@ -209,14 +209,16 @@ pub struct Held {
     pub note: bool,
 }
 
-/// `SETUP2?` as the raw record (console reply::raw) `%SETUP2 <has> <fft src win n zoom start> <r1..r4: one word each, the 4
-/// bytes src | range << 8 | tb << 16 | probe << 24> <miss slot> <miss why = ui::refs::Missing index> <mask> <inv c1> <inv c2>
-/// <hold> <rfr> <ui menu list seg overlay selfcal note> <mres failed tested> <pk bin code view> <ln1 bin code> <ln2 bin code>
-/// <cf ch> <cf milli_hz lo hi>` (`has`: bit 0 fft on, bits 1..4 r1..r4 shown, 5 miss, 6 mres, 7 pk, 8 ln1, 9 ln2, 10 cf
-/// value; an absent value's words are 0). The host decoder rebuilds the former text
-/// `SETUP2 fft <off|on <src> <win> <n> <zoom> <start>> r1 <-|<src> <range> <tb> <probe>> .. r4 .. miss <-|<slot> <why>> mask
-/// <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu> <list> <seg> <overlay 0..2> <selfcal> <note> mres <-|<failed> <tested>> pk
-/// <-|<bin> <code> <view>> ln1 <-|<bin> <code>> ln2 .. cf <ch> <-|<milli_hz>>`.
+/// `SETUP2?` as the raw record (console reply::raw) `%SETUP2 <has> <fft src win n zoom start>
+/// <r1..r4: one word each, the 4 bytes src | range << 8 | tb << 16 | probe << 24> <miss slot> <miss
+/// why = ui::refs::Missing index> <mask> <inv c1> <inv c2> <hold> <rfr> <ui menu list seg overlay
+/// selfcal note> <mres failed tested> <pk bin code view> <ln1 bin code> <ln2 bin code> <cf ch> <cf
+/// milli_hz lo hi>` (`has`: bit 0 fft on, bits 1..4 r1..r4 shown, 5 miss, 6 mres, 7 pk, 8 ln1, 9
+/// ln2, 10 cf value; an absent value's words are 0). The host decoder rebuilds the text `SETUP2 fft
+/// <off|on <src> <win> <n> <zoom> <start>> r1 <-|<src> <range> <tb> <probe>> .. r4 .. miss
+/// <-|<slot> <why>> mask <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu> <list> <seg> <overlay 0..2>
+/// <selfcal> <note> mres <-|<failed> <tested>> pk <-|<bin> <code> <view>> ln1 <-|<bin> <code>> ln2
+/// .. cf <ch> <-|<milli_hz>>`.
 pub fn setup2(s: &Setup2) -> Action {
     let mut has = 0u32;
     let mut w = [0u32; 37];
@@ -289,16 +291,19 @@ pub struct Setup3<'a> {
     pub item_note: Option<(u8, &'a str)>,
 }
 
-/// `SETUP3?` as the raw record (console reply::raw) `%SETUP3 <serial> <fw> <note> <box note>` (four text fields, the ab /
-/// nt / bx texts, empty when absent; first, so a text ending in blanks is not at the line end) `<has> <mp 6 path numbers>
-/// <on ms lo hi> <up> <sg count max held fin k> <sg ts lo hi> <ab id rev build> <ab ms lo hi> <im missing ready id rev
-/// exp_id exp_rev> <nt tone> <ar slot> <bx act> <im kind>` (`has`: bit 0 ab, 1 ab v3 (rev, build), 2 im, 3 nt, 4 ar, 5 bx, 6 im kind read; an
-/// absent value's words are 0). The host decoder rebuilds the former text `SETUP3 mp <6 path
-/// numbers> on <ms> up <n> sg <count> <max> <held> <fin> <k> <ts> ab <-|<serial> <fw> <id> <-|<rev> <build>> <ms>> im
-/// <-|<missing> <ready> <id> <rev> <exp id> <exp rev> <kind|->> nt <-|<tone> "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the
-/// texts quoted there (`"` and `\` escaped by a backslash, at most 44 / 32 written characters: ui::note::MAX_CHARS, the
-/// longest fw item-box note "Write error - not saved" has 23; an escape pair is never split; read back by `uirender
-/// --scope` `take_quoted`). A control byte of a text is sent as `?` (Rec::text), so the record stays one line.
+/// `SETUP3?` as the raw record (console reply::raw) `%SETUP3 <serial> <fw> <note> <box note>` (four
+/// text fields, the ab / nt / bx texts, empty when absent; first, so a text ending in blanks is not
+/// at the line end) `<has> <mp 6 path numbers> <on ms lo hi> <up> <sg count max held fin k> <sg ts
+/// lo hi> <ab id rev build> <ab ms lo hi> <im missing ready id rev exp_id exp_rev> <nt tone> <ar
+/// slot> <bx act> <im kind>` (`has`: bit 0 ab, 1 ab v3 (rev, build), 2 im, 3 nt, 4 ar, 5 bx, 6 im
+/// kind read; an absent value's words are 0). The host decoder rebuilds the text `SETUP3 mp <6 path
+/// numbers> on <ms> up <n> sg <count> <max> <held> <fin> <k> <ts> ab <-|<serial> <fw> <id> <-|<rev>
+/// <build>> <ms>> im <-|<missing> <ready> <id> <rev> <exp id> <exp rev> <kind|->> nt <-|<tone>
+/// "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the texts quoted there (`"` and `\` escaped by a
+/// backslash, at most 44 / 32 written characters: ui::note::MAX_CHARS, the longest fw item-box note
+/// "Write error - not saved" has 23; an escape pair is never split; read back by `uirender --scope`
+/// `take_quoted`). A control byte of a text is sent as `?` (Rec::text), so the record stays one
+/// line.
 pub fn setup3(s: &Setup3) -> Action {
     let mut has = 0u32;
     let mut w = [0u32; 36];
@@ -354,14 +359,15 @@ pub fn setup3(s: &Setup3) -> Action {
     })
 }
 
-/// `SETUP?` as the raw record (console reply::raw) `%SETUP <why> <tb> <running> <sweep> <trig 0-based> <lv> <ch1 on range
-/// pos> <ch2 on range pos> <depth> <hpos ps lo hi> <slope> <xy> <mode> <tac> <math> <cpl1> <cpl2> <probe1> <probe2> <dec>
-/// <show> <meas> <msrc> <cnt> <cur type active> <cur A B a b> <trend> <seg>` (`why` a string token, the enums as their
-/// variant index: fpgamap Sweep / Depth / Slope / AcqMode / Coupling). The host decoder rebuilds
-/// the former text `SETUP tb <n> running <true|false> sweep <Auto|..> trig <1-based> lv <px> ch1 <on|off> r<range> p<pos> ch2
-/// .. depth <K4|..> hpos <ps> slope <Rising|Falling> xy <0|1> mode <Sample|..> tac <0|1> math <n> cpl1 <Dc|Ac|Gnd> cpl2 ..
-/// probe1 <n> probe2 <n> dec <n> why <w> show <n> meas <n> msrc <n> cnt <0|1> cur <type> <active> <A> <B> <a> <b> trend <0|1>
-/// seg <n>`.
+/// `SETUP?` as the raw record (console reply::raw) `%SETUP <why> <tb> <running> <sweep> <trig
+/// 0-based> <lv> <ch1 on range pos> <ch2 on range pos> <depth> <hpos ps lo hi> <slope> <xy> <mode>
+/// <tac> <math> <cpl1> <cpl2> <probe1> <probe2> <dec> <show> <meas> <msrc> <cnt> <cur type active>
+/// <cur A B a b> <trend> <seg>` (`why` a string token, the enums as their variant index: fpgamap
+/// Sweep / Depth / Slope / AcqMode / Coupling). The host decoder rebuilds the text `SETUP tb <n>
+/// running <true|false> sweep <Auto|..> trig <1-based> lv <px> ch1 <on|off> r<range> p<pos> ch2 ..
+/// depth <K4|..> hpos <ps> slope <Rising|Falling> xy <0|1> mode <Sample|..> tac <0|1> math <n> cpl1
+/// <Dc|Ac|Gnd> cpl2 .. probe1 <n> probe2 <n> dec <n> why <w> show <n> meas <n> msrc <n> cnt <0|1>
+/// cur <type> <active> <A> <B> <a> <b> trend <0|1> seg <n>`.
 pub fn setup(s: &Setup, running: bool, more: &SetupMore) -> Action {
     let o = &more.overlay;
     let [c1, c2] = &s.ch;
@@ -487,8 +493,8 @@ mod tests {
         assert_eq!(text(fft_view()), "FFT on view\r\n");
     }
 
-    // SETUP? / SETUP2? / SETUP3? are raw records (console reply::raw); the former texts of these values (git 6e57dd662) are
-    // pinned in the host decoder's CASES, rebuilt from these records.
+    // SETUP? / SETUP2? / SETUP3? are raw records (console reply::raw); the text forms of these
+    // values are pinned in the host decoder's CASES, rebuilt from these records.
     #[test]
     fn setup_records_and_worst_case() {
         let chan = |on, coupling, range, pos| Channel { on, coupling, range, pos, invert: false };

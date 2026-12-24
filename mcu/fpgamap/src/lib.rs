@@ -1,12 +1,14 @@
-//! The sequences over the FPGA register bus of the HDS307S app (`regs::Bus`, docs/46): acquisition start / stop / take,
-//! window and front-end writes, the generator, events, phase scan, SPI1 image + write gate, the shadow step machine,
-//! span upload, CSV. `no_std`, host-testable. The register table + `Bus` / `Burst` are in `regs`; the model and the pure
-//! analysis (acq, fe, window, start::Setup, take plan, measurements, FFT, decode, ...) in `scope-core`, whose modules
-//! are re-exported here under their old paths (`fpgamap::fft_mcu`, `fpgamap::acq::Acq`, ...); a module that has both
-//! halves (acq, fe, window, start, take, spans, refwave) is one fpgamap module = the scope-core items + the bus part.
-//! Host tests (cwd `mcu/`): `cargo test -p fpgamap --target x86_64-unknown-linux-gnu` (unit tests in src/tests.rs and
-//! the modules, device-record vectors in tests/unit_vectors.rs).
-//! Kept on purpose: the CSV text format stays in `csv` (cold by module glob, named in the stack_frames cold list, no second user).
+//! The sequences over the FPGA register bus of the HDS307S app (`regs::Bus`): acquisition start /
+//! stop / take, window and front-end writes, the generator, events, phase scan, SPI1 image + write
+//! gate, the shadow step machine, span upload, CSV. `no_std`, host-testable. The register table +
+//! `Bus` / `Burst` are in `regs`; the model and the pure analysis (acq, fe, window, start::Setup,
+//! take plan, measurements, FFT, decode, ...) in `scope-core`, whose modules are re-exported here
+//! under their old paths (`fpgamap::fft_mcu`, `fpgamap::acq::Acq`, ...); a module that has both
+//! halves (acq, fe, window, start, take, spans, refwave) is one fpgamap module = the scope-core
+//! items + the bus part. Host tests (cwd `mcu/`): `cargo test -p fpgamap --target
+//! x86_64-unknown-linux-gnu` (unit tests in src/tests.rs and the modules, device-record vectors in
+//! tests/unit_vectors.rs). Kept on purpose: the CSV text format stays in `csv` (cold by module
+//! glob, named in the stack_frames cold list, no second user).
 #![cfg_attr(not(test), no_std)]
 
 pub use regs::{self, Burst, Bus};

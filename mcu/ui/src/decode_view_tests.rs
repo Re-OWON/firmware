@@ -29,7 +29,7 @@ fn press(m: &mut Menu, keys: &[Key]) -> Event {
     ev
 }
 
-/// Measure > Decode (F4) with UART on, input CH1, 9600 8N1, `fmt` Format presses, menu closed again.
+/// Measure > Decode (key F4) with UART on, input CH1, 9600 8N1, `fmt` Format presses, menu closed again.
 fn decoded(fmt: u8) -> Menu {
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1]);
@@ -102,7 +102,7 @@ fn menu_path_has_the_clause_items() {
             ("Format", std::vec!["Hex", "ASCII", "Dec"])
         ]
     );
-    // each Decode item changes only its own field, and Setup (F3) opens Baud / Bits / Parity
+    // each Decode item changes only its own field, and Setup (key F3) opens Baud / Bits / Parity
     press(&mut m, &[Key::F2]);
     assert!(decode_menu::input_ch2(m.decode()));
     press(&mut m, &[Key::F4, Key::F1, Key::F1, Key::F4]);

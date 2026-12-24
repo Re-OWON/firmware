@@ -1,6 +1,6 @@
-//! FFT view settings: the MCU FFT (fft_mcu) and its view (fft_view) are the only FFT path (interface v3 has no FPGA
-//! FFT block, docs/46 §3). The fields and their units keep the FFT block spec docs/45-fft (power codes, start bin,
-//! zoom, trace mode), which fft_view models; the view draws into the CH2 columns.
+//! FFT view settings: the MCU FFT (fft_mcu) and its view (fft_view) are the only FFT path (the FPGA
+//! has no FFT block). The fields and their units (power codes, start bin, zoom, trace mode) are the
+//! ones fft_view models; the view draws into the CH2 columns.
 
 /// The view's record size (size codes 0..=3 = 8192 >> code; code 4 = the 16K take, the only size the menu uses).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,9 +43,9 @@ impl Size {
     }
 }
 
-/// Row gain for 20 dB/div at 25 rows/div (1 power code = 1/64 octave = 0.047 dB; docs/45 §5).
+/// Row gain for 20 dB/div at 25 rows/div (1 power code = 1/64 octave = 0.047 dB).
 pub const GAIN_20DB_DIV: u32 = 3853;
-/// Linear unit: gain for the full screen (docs/45 §5: 199 rows x 16 = 3184).
+/// Linear unit: gain for the full screen (199 rows x 16 = 3184).
 const GAIN_LINEAR_FULL: u32 = 199 * 16;
 
 /// The 0 dBFS code of the view's column codes (`fft_mcu::Run::view(.., fpga = true)`), the same for every window: a column
@@ -74,8 +74,8 @@ pub enum Mode {
     MaxHold = 2,
 }
 
-/// The input of an FFT view (menu Source item, options in menu order CH1, CH2, Math, CH1+CH2): one value
-/// instead of three flags, so Math and CH1+CH2 can no longer both be set.
+/// The input of an FFT view (menu Source item, options in menu order CH1, CH2, Math, CH1+CH2): one
+/// value instead of three flags, so Math and CH1+CH2 cannot both be set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Ch1,
@@ -378,9 +378,10 @@ impl Fft {
         self
     }
 
-    /// The default reference level of this view's unit (power-up, Unit change, Up+Down chord): dB = `DB_REF` (0 dBFS
-    /// at the top row); linear = `ZERO_DBFS_CODE`, so a tone of X dBFS (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20)
-    /// rows above the bottom in every window (docs/45 §5; test fft_mcu::tests::linear_row_is_the_dbfs_amplitude).
+    /// The default reference level of this view's unit (power-up, Unit change, Up+Down chord): dB =
+    /// `DB_REF` (0 dBFS at the top row); linear = `ZERO_DBFS_CODE`, so a tone of X dBFS
+    /// (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20) rows above the bottom in every
+    /// window (test fft_mcu::tests::linear_row_is_the_dbfs_amplitude).
     pub const fn default_ref(&self) -> u16 {
         if !self.linear {
             return Fft::DEFAULT.ref_code;
@@ -388,9 +389,9 @@ impl Fft {
         ZERO_DBFS_CODE
     }
 
-    /// `self` switched to the linear (true) or dB (false) unit with that unit's default reference (`default_ref`) and gain:
-    /// the dB reference is near the code floor, so a linear view keeping it clips the whole trace to the top row (docs/45
-    /// section 13).
+    /// `self` switched to the linear (true) or dB (false) unit with that unit's default reference
+    /// (`default_ref`) and gain: the dB reference is near the code floor, so a linear view keeping
+    /// it clips the whole trace to the top row.
     pub const fn with_unit(mut self, linear: bool) -> Fft {
         self.linear = linear;
         self.ref_code = self.default_ref();
@@ -528,7 +529,7 @@ mod tests {
             }
         }
         assert!(view_take(view, [false, false]).is_none());
-        // leaving the option: CH1 (not CH1+CH2), the turn is no longer used
+        // leaving the option: CH1 (not CH1+CH2), the turn is not used
         let back = MenuItem::Source.with_option(v.next_turn(), 0);
         assert!(back.source == Source::Ch1 && back.next_turn() == back);
         assert!(MenuItem::Mode.with_option(Fft::DEFAULT, 1).avg_k == 3);

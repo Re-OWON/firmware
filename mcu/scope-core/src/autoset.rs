@@ -221,9 +221,9 @@ pub const SETTLE_RECORDS: u64 = 3;
 /// Measure update period of the app (ms) the settle time adds once.
 pub const SETTLE_UPDATE_MS: u64 = 100;
 
-/// FPGA Auto sweep: a forced record only after 2^26 clocks at 125 MHz (0.537 s) without a trigger edge, + one auto
-/// tick (2^20 clocks, 8.4 ms) (fpga trigger.py timeout_bits 26 / tick_bits 20). A flat input has no edges, so until
-/// then the measure block holds the previous acquisition's results (seen: Self-cal judged the user's trace).
+/// FPGA Auto sweep: a forced record only after 2^26 clocks at 125 MHz (0.537 s) without a trigger
+/// edge, + one auto tick (2^20 clocks, 8.4 ms). A flat input has no edges, so until then the
+/// measure block holds the previous acquisition's results (Self-cal judged the user's trace).
 pub const AUTO_TIMEOUT_MS: u64 = 550;
 
 /// Time (ms) a pass waits after applying `s` before it reads the measure results.
@@ -479,8 +479,9 @@ mod tests {
         assert_eq!(n.trig_source, 1, "both on and flat: the user's source stays");
     }
 
-    /// The measure of a sine of `f_hz` and `vpp_uv` around GND on channel `ch` at Setup `s`: the record sampled at the
-    /// rate of `s`, and the FPGA counter (docs/37-stats.md: full-rate edges in a 2^23-clock window, none below 16 codes).
+    /// The measure of a sine of `f_hz` and `vpp_uv` around GND on channel `ch` at Setup `s`: the
+    /// record sampled at the rate of `s`, and the FPGA counter (full-rate edges in a 2^23-clock
+    /// window, none below 16 codes).
     fn sine_meas(s: &Setup, ch: usize, f_hz: f64, vpp_uv: f64) -> ChMeas {
         use crate::meas_stream::{Levels, Levels2, Timing};
         let amp = vpp_uv / 2.0 * PX_PER_DIV as f64 / VDIV_UV[s.ch[ch].range as usize] as f64;

@@ -16,7 +16,7 @@ pub const COLS: u32 = 300;
 /// Horizontal divisions on screen.
 pub const DIVS: u32 = 12;
 
-/// Read-out FIFO limit of one window (docs/47 section 7.3: `ready` rises at min(win_words, 1000) words).
+/// Read-out FIFO limit of one window (`ready` rises at min(win_words, 1000) words).
 pub const WIN_MAX: u16 = 1000;
 
 /// Q10 display gain 1.0.
@@ -202,11 +202,11 @@ impl Window {
         w
     }
 
-    /// Roll render (docs/38 roll row, roll review, deep-depth): window points before the first written element
-    /// of a FILLING roll (or held roll) record, i.e. its columns stay empty (spans::ColumnSpans `miss`). The written
-    /// part = the last `filled` samples of the record, filled = min(domain x take_len, depth) in u32 (domain =
-    /// Acq::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A saturates at 0xFFFF). Rounded
-    /// up: a point that reaches into the stale part is never drawn.
+    /// Roll render: window points before the first written element of a FILLING roll (or held roll)
+    /// record, i.e. its columns stay empty (spans::ColumnSpans `miss`). The written part = the last
+    /// `filled` samples of the record, filled = min(domain x take_len, depth) in u32 (domain =
+    /// Acq::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A saturates
+    /// at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn.
     pub fn roll_miss(&self, acq: &Acq, take_len: u16) -> u32 {
         let depth = acq.depth.samples();
         let filled = acq.roll_filled(take_len);
@@ -321,11 +321,13 @@ impl Window {
         }
     }
 
-    /// MCU interpolation: the PASS take holding the samples an INTERP window interpolates, and the ratio. The readout reads
-    /// INTERP 3 samples earlier than PASS (fpga readout.py back 3 + 1 vs 1, both formats count samples), so the source
-    /// = start - 3, ceil(win_len / i) + 7 samples, plus trig_align::SPARE samples on each side (the sub-sample trigger
-    /// alignment's shift range); `interp::Shift` over it gives >= win_len + 2 SPARE i outputs; after the nominal skip
-    /// (`trig_align::nominal_skip`: SPARE i + the lead to column 150) the next win_len = the FPGA's INTERP window. None for PASS / ZIP.
+    /// MCU interpolation: the PASS take holding the samples an INTERP window interpolates, and the
+    /// ratio. The readout reads INTERP 3 samples earlier than PASS (the readout starts 3 + 1
+    /// samples back vs 1, both formats count samples), so the source = start - 3, ceil(win_len / i)
+    /// + 7 samples, plus trig_align::SPARE samples on each side (the sub-sample trigger alignment's
+    /// shift range); `interp::Shift` over it gives >= win_len + 2 SPARE i outputs; after the
+    /// nominal skip (`trig_align::nominal_skip`: SPARE i + the lead to column 150) the next win_len
+    /// = the FPGA's INTERP window. None for PASS / ZIP.
     pub fn interp_source(&self) -> Option<(Window, u16)> {
         use crate::trig_align::SPARE;
         match self.mode {
@@ -358,7 +360,8 @@ impl Window {
     }
 }
 
-/// Vertical mapping of one channel: y = clamp(((s + off) x scale >> 10) + pos), +y up from the centre (docs/38-render).
+/// Vertical mapping of one channel: y = clamp(((s + off) x scale >> 10) + pos), +y up from the
+/// centre.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChanY {
     /// ADC zero offset (calibration; 0 until set).
@@ -528,7 +531,7 @@ mod tests {
     }
 
     /// The trigger sits in the middle of the record, and `pre` / `post` give a record that holds every sample of it. The
-    /// record is built here from the contract (docs/47 section 3): elements trigger - pre .. trigger + post, at most a
+    /// record is built here from the contract: elements trigger - pre .. trigger + post, at most a
     /// ring; the trigger at either sample of a SINGLE element.
     #[test]
     fn pre_and_post_hold_every_sample_of_the_record() {

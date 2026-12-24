@@ -233,7 +233,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
             self.page = slot;
             self.page_sweep = PageSweep::Changed;
         }
-        // in place (Drawn::update): one new Drawn on a frame besides the kept one (stack_frames.sh: every frame <= 1024 B)
+        // in place (Drawn::update): one new Drawn on a frame besides the kept one (fw stack-frame check: every frame <= 1024 B)
         let drawn = &mut self.drawn;
         self.pending |= match drawn {
             Some(old) => old.update(&mut self.fft_memo, s, held),
@@ -971,7 +971,7 @@ mod tests {
     #[test]
     fn budget_is_predictive_2ms_bands() {
         // 2 ms bands, 3 ms budget (fw SWEEP_BUDGET_US): after one band 2 + 2 > 3, so each pass = one band, 2 ms
-        // (the former rule 'elapsed < budget' went on at 2 ms and ended at 4 ms)
+        // (the rule 'elapsed < budget' would go on at 2 ms and ended at 4 ms)
         let (mut front, mut back) = (Frame::new(), Frame::new());
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
         let passes = sweep_passes(&mut sweep, &mut front, &|_| 2_000, 3_000);

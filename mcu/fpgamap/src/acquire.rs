@@ -227,24 +227,26 @@ impl Acquire {
         self.trig_mean
     }
 
-    /// On a held record (RUN/STOP stopped, or a Single record finished: FPGA status stopped) a horizontal
-    /// position change from the shown setup `shown` to `user` only moves the readout window over the kept record, which
-    /// keeps its pre/post split (user h_pos clamps to the record's own range; `start::pan`);
-    /// Some(the new shown setup) = done that way (no restart, the record stays). HYPOTHESIS: the readout re-renders the
-    /// held record through the new window (unit check: pan after STOP). A running roll ignores h_pos
-    /// (start::display_window: the window stays at the record end, no restart). None = running: the caller restarts.
+    /// On a held record (RUN/STOP stopped, or a Single record finished: FPGA status stopped) a
+    /// horizontal position change from the shown setup `shown` to `user` only moves the readout
+    /// window over the kept record, which keeps its pre/post split (user h_pos clamps to the
+    /// record's own range; `start::pan`); Some(the new shown setup) = done that way (no restart,
+    /// the record stays). A running roll ignores h_pos (start::display_window: the window stays
+    /// at the record end, no restart). None = running: the caller restarts.
+    /// HYPOTHESIS: the read-out re-renders the held record at the new window; pan after STOP shows.
     pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &mut Setup) -> Option<Setup> {
         let held = self.held(bus, shown);
         crate::start::pan(shown, user, held, &self.record())
     }
 
-    /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual 'Single: When a trigger is
-    /// detected, a waveform is sampled and then stopped' -> top bar 'Stop', as seen on the device).
-    /// The decision is `start::held` (roll review): a STOP is acknowledged at once (held on the next status
-    /// read) when the record in flight is abandoned (slot mode) or a roll; a deep record (one store)
-    /// finishes first and is held once the recorder is idle (FPGA row). Until the acknowledge the record counts as
-    /// running. The read-out serves the held record by itself (docs/46 0x15:
-    /// the readout holds while run = 0 or a finished SINGLE record is held), so no fw mirror of the hold exists.
+    /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual
+    /// 'Single: When a trigger is detected, a waveform is sampled and then stopped' -> top bar
+    /// 'Stop', as seen on the device). The decision is `start::held` (roll review): a STOP is
+    /// acknowledged at once (held on the next status read) when the record in flight is abandoned
+    /// (slot mode) or a roll; a deep record (one store) finishes first and is held once the
+    /// recorder is idle (FPGA row). Until the acknowledge the record counts as running. The
+    /// read-out serves the held record by itself (the register map 0x15: the readout holds while
+    /// run = 0 or a finished SINGLE record is held), so no fw mirror of the hold exists.
     pub fn held<B: Bus>(&self, bus: &mut B, setup: &Setup) -> bool {
         crate::start::held(&self.record(), setup, bus.read_row(regs::STATUS))
     }
@@ -308,16 +310,17 @@ impl Acquire {
         stop
     }
 
-    /// Screenshot (seen on the device: a free-running trace read back window by window over seconds = rows of different
-    /// records, a mosaic): Save -> File -> Image stops a running recorder for the read-back, so the file shows the record on
-    /// screen at the key press. The user's RUN/STOP state (top bar) is not touched. The stop is the RUN/STOP
-    /// one (`start::stop`): the record in flight is abandoned and the last finished record read back. Roll and deep
-    /// mode (one store) are not stopped (start::shot_stops, a stop request would cut the deep record in
-    /// flight, docs/47 section 3); the held screen uploads keep the picture and the record runs on.
-    /// The stop (and the release's resume) bumps the record generation like RUN/STOP, so a shadow run
-    /// in flight aborts ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end
-    /// the read-out in the FPGA (docs/47 section 7.1): READY 0, the FIFO empty, the claim dropped, so CMD_REWINDOW is ignored
-    /// and only a new take delivers samples again.
+    /// Screenshot (seen on the device: a free-running trace read back window by window over seconds
+    /// = rows of different records, a mosaic): Save -> File -> Image stops a running recorder for
+    /// the read-back, so the file shows the record on screen at the key press. The user's RUN/STOP
+    /// state (top bar) is not touched. The stop is the RUN/STOP one (`start::stop`): the record in
+    /// flight is abandoned and the last finished record read back. Roll and deep mode (one store)
+    /// are not stopped (start::shot_stops, a stop request would cut the deep record in flight); the
+    /// held screen uploads keep the picture and the record runs on. The stop (and the release's
+    /// resume) bumps the record generation like RUN/STOP, so a shadow run in flight aborts ("record
+    /// changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end the read-out in the FPGA: READY
+    /// 0, the FIFO empty, the claim dropped, so CMD_REWINDOW is ignored and only a new take
+    /// delivers samples again.
     pub fn shot_hold<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>) {
         if let Some(s) = setup {
             if !(self.run.stopped() || self.held(&mut *bus, s)) && crate::start::shot_stops(s) {
@@ -344,15 +347,16 @@ impl Acquire {
     }
 }
 
-/// The register writes of start::start, in their own frame: inlined into start() the frame was 1116 B, over the
-/// fw stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
+/// The register writes of start::start, in their own frame: inlined into start() the frame would be
+/// 1116 B, over the fw stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
 #[inline(never)]
 fn write_start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> Fe {
     crate::start::start(bus, cal, setup)
 }
 
-/// FORCE key / `:TRIGger:FORCe` (docs/46 0x30 cmd_force): one trigger event now, whatever the input; the armed
-/// record finishes as if its trigger came (a Normal sweep without a qualifying edge shows a record).
+/// FORCE key / `:TRIGger:FORCe` (the register map 0x30 cmd_force): one trigger event now, whatever
+/// the input; the armed record finishes as if its trigger came (a Normal sweep without a qualifying
+/// edge shows a record).
 #[cfg(test)]
 pub fn force_trigger<B: Bus>(bus: &mut B) {
     bus.strobe(regs::CMD_FORCE);

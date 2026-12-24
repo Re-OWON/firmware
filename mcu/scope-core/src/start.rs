@@ -1,8 +1,9 @@
 //! Acquisition start: one call writes the whole instrument state to the FPGA (interface v3) in block
 //! order front end -> acquisition -> trigger -> read-out window -> render, then SCAN (roll), STOP_REQ = 0, RUN = 1 and the
-//! CMD_ARM strobe (record start; the recorder re-arms itself after every record, docs/47 sections 2 and 4).
+//! CMD_ARM strobe (record start; the recorder re-arms itself after every record).
 //! Live trace: the analog offset DAC carries the channel position, so render Y_POS/Y_OFF = 0 and Y_SCALE = 1.0
-//! (HYPOTHESIS, to check on the device: trace at its GND marker).
+//! HYPOTHESIS: the trace sits at its GND marker with these rows; a unit trace off its marker shows
+//! it wrong.
 
 pub use crate::acq::AcqMode;
 use crate::acq::{self, Acq, Depth, Slope, Trig, TrigKind, TrigQual};
@@ -229,7 +230,7 @@ impl Setup {
 /// The xy block rows of `setup`. The mapping per channel is the identity (off 0, scale 1.0, pos 0): live
 /// sample codes are already screen pixels (the front-end gain carries the V/div, the offset DAC the position; module
 /// doc), so X / Y show each channel at its own V/div per division (25 px) and its position moves the figure, as in the
-/// time view. The FPGA plots one dot per DUAL record element; one channel off = an empty plane (docs/38-render xy).
+/// time view. The FPGA plots one dot per DUAL record element; one channel off = an empty plane.
 pub fn render(setup: &Setup) -> Render {
     Render { xy: setup.xy, ..Render::default() }
 }
@@ -430,8 +431,9 @@ mod tests {
         s
     }
 
-    /// I2C-ARB (unit case 7: Serial I2C, SCL1 SDA2, Source CH1): the threshold counts from the data lane's (CH2)
-    /// position, not from the edge Source's (CH1 pos 25 + 12 = 37 on a wave around 0 never started).
+    /// Serial I2C (SCL1 SDA2, Source CH1): the threshold counts from the data lane's (CH2)
+    /// position, not from the edge Source's (CH1 pos 25 + 12 = 37 on a wave around 0 never
+    /// started).
     #[test]
     fn serial_trigger_level_follows_the_engine_lane() {
         let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
@@ -551,10 +553,10 @@ mod tests {
         assert!(deep.acq().deep() && deep.acq().segments() == 1 && !stops_by_itself(&deep));
     }
 
-    ///  (review section 2 HYPOTHESIS, decided): stepping the segments of a held sequence with Persist on shows
-    /// segment k alone, RUN/STOP-held or not: each step is one record generation (`stepped`: `Feed::stepped`) and
-    /// restarts the hold; the re-runs of one held segment do not feed again. The fill feeds every frame (each shows the
-    /// newest finished segment), as a running acquisition.
+    /// Stepping the segments of a held sequence with Persist on shows segment k alone,
+    /// RUN/STOP-held or not: each step is one record generation (`stepped`: `Feed::stepped`) and
+    /// restarts the hold; the re-runs of one held segment do not feed again. The fill feeds every
+    /// frame (each shows the newest finished segment), as a running acquisition.
     #[test]
     fn persist_over_stepped_segments() {
         use crate::chan_math::LaneOwner;

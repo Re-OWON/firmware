@@ -917,7 +917,7 @@ mod tests {
         s.set_mod_mode(ModMode::Burst);
         s.modulation.set_burst_period_us(1, f);
         assert_eq!(s.modulation.burst_period_us(), min);
-        // defect 2: Burst -> Sweep with a sub-ms burst period no longer shows as a sweep time
+        // Burst -> Sweep with a sub-ms burst period does not show the burst period as a sweep time
         s.modulation.set_count(1, f);
         s.modulation.set_burst_period_us(1, f); // 1 cycle at 1 kHz: 1001 us
         assert_eq!(s.modulation.burst_period_us(), 1001);
@@ -1271,8 +1271,8 @@ mod tests {
         assert_eq!(r.get(Field::Ampl), AMPL_MIN_MV);
     }
 
-    /// GEN-AMPL-DRIFT: 1 mV / 10 mV amplitude steps leave the shown Offset where it was, the shown amplitude is the asked one,
-    /// no level passes the peak.
+    /// 1 mV / 10 mV amplitude steps leave the shown Offset where it was, the shown amplitude is the
+    /// asked one, no level passes the peak.
     #[test]
     fn ampl_steps_keep_offset() {
         for high_z in [true, false] {
@@ -1305,8 +1305,8 @@ mod tests {
         }
     }
 
-    /// GEN-AMPL-DRIFT: at an odd amplitude too the Offset shows what was asked (both signs, across zero), and `offset_room` is the
-    /// largest one that can be reached.
+    /// At an odd amplitude too the Offset shows what was asked (both signs, across zero), and
+    /// `offset_room` is the largest one that can be reached.
     #[test]
     fn offset_set_at_odd_ampl() {
         for ampl in [1000, 1001] {

@@ -70,7 +70,7 @@ pub fn draw(f: &mut Frame, a: &About) {
 /// The manual's 'Turned on' format "00h:00m" (hours not capped at 99).
 pub fn turned_on<W: core::fmt::Write>(w: &mut W, uptime_ms: u64) -> core::fmt::Result {
     let min = uptime_ms / 60_000;
-    // Plain writes, no write!: core::fmt::write sits in slow flash (hot_calls.py, statsband2).
+    // Plain writes, no write!: core::fmt::write sits in slow flash.
     crate::text::write_dec(w, min / 60, 2)?;
     w.write_str("h:")?;
     crate::text::write_dec(w, min % 60, 2)?;

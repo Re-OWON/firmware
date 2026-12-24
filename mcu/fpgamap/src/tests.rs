@@ -240,7 +240,7 @@ fn scan_window() -> (phase::ScanWindow, [(u8, u16); 3]) {
 #[test]
 fn phase_measure_record() {
     let (win, rows) = scan_window();
-    // docs/47 section 7.3: the FIFO word is {CH2, CH1}; one word per point
+    // The record contract: the FIFO word is {CH2, CH1}; one word per point
     let mut f = fifo(2, -120, 0);
     let mut waits = 0;
     // lane a all negative (-120: also a glitch), lane b zero: one glitch and one negative sample per word and lane a
@@ -368,9 +368,10 @@ impl Behaviour for EyeScene {
             _ => {}
         }
     }
-    /// RECORD_FIFO word k of a record: {CH2, CH1} bytes (docs/47 section 7.3). Lane a: 0 / -2 alternate (the flip at GND),
-    /// -120 for -2 inside its eye zone; lane b: 0 / -2 alternate, or `b_flips` / `b_by_dac` flipping words first, +44
-    /// for -2 inside its zone; lane b is 0 while `unsettled` covers the record.
+    /// RECORD_FIFO word k of a record: {CH2, CH1} bytes. Lane a: 0 / -2 alternate (the flip at
+    /// GND), -120 for -2 inside its eye zone; lane b: 0 / -2 alternate, or `b_flips` / `b_by_dac`
+    /// flipping words first, +44 for -2 inside its zone; lane b is 0 while `unsettled` covers the
+    /// record.
     fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
         let p = self.phase;
         Some(match reg {
@@ -739,9 +740,9 @@ fn phase_scan_setup_flips_at_gnd() {
     assert!(!s.mode.is_peak() && !s.acq().peak_active(), "the scan reads Sample records, not the user's Peak");
 }
 
-/// FIX-RUNSTATE FPGAMAP-3: the scan setup is the default one (one Auto record at GND, no segments, no low-pass, edge
-/// trigger without holdoff, CH1 source) whatever the user setup; only the bandwidth limit is the user's (the scan
-/// calibrates through that front end path, `ScanHost::cal(bw_limit)`).
+/// The scan setup is the default one (one Auto record at GND, no segments, no low-pass, edge
+/// trigger without holdoff, CH1 source) whatever the user setup; only the bandwidth limit is the
+/// user's (the scan calibrates through that front end path, `ScanHost::cal(bw_limit)`).
 #[test]
 fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
     use crate::acq::{Depth, Slope, TrigKind, TrigQual};
@@ -901,14 +902,16 @@ fn a_running_job_writes_nothing_to_another_map() {
     }
 }
 
-/// Register-write stimulus for the FPGA simulation: the fw's own host write lists per scenario, replayed by the chip
-/// testbench / cosim. One line per op: `W rr vvvv` (hex register write), `T n` (CMD_TAKE, poll READY, read TAKE_LEN,
-/// TAKE_START and TAKE_REF, pop n words of RECORD_FIFO, release), `P n` (`T n` of a take that is already written),
-/// `R rr` (one register read), `D us` (simulated wait); fpga/verify/v3stim/replay.py. The window rows of a take stand
-/// before it (docs/47 section 7.2), n = its WIN_WORDS. Checked in under fpga/verify/v3stim/v3/<name>.lst (interface v3, the
-/// `start` write path); a stale list fails, `V3STIM_WRITE=1` rewrites them. The lists directly in fpga/verify/v3stim/
-/// are of the older register layout and frozen (no generator left: start() writes interface v3 only).
-/// The lists follow the calibration record `table`; the checked-in ones follow the record of the authors' instrument.
+/// Register-write stimulus for the FPGA simulation: the fw's own host write lists per scenario,
+/// replayed by the chip testbench / cosim. One line per op: `W rr vvvv` (hex register write), `T n`
+/// (CMD_TAKE, poll READY, read TAKE_LEN, TAKE_START and TAKE_REF, pop n words of RECORD_FIFO,
+/// release), `P n` (`T n` of a take that is already written), `R rr` (one register read), `D us`
+/// (simulated wait); the replay list format of fpga/verify/v3stim. The window rows of a take stand
+/// before it, n = its WIN_WORDS. Checked in under fpga/verify/v3stim/v3/<name>.lst (interface v3,
+/// the `start` write path); a stale list fails, `V3STIM_WRITE=1` rewrites them. The lists directly
+/// in fpga/verify/v3stim/ are of the older register layout and frozen (no generator left: start()
+/// writes interface v3 only). The lists follow the calibration record `table`; the checked-in ones
+/// follow the record of the authors' instrument.
 fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     use crate::acq::Depth;
     use std::slice::from_ref;
@@ -947,8 +950,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     assert!(peak.acq().peak_active());
     let rec_w = crate::take::record_window(1000);
     let rec_full = crate::take::record_window(4000);
-    // system row (docs/46 0x10 row): APPLY writes (acq group, sample reload x 2) without an ARM: the running
-    // records keep the old settings (take 2 = old rate); the next CMD_ARM applies them (take 3 = new rate).
+    // system row (register 0x10): APPLY writes (acq group, sample reload x 2) without
+    // an ARM: the running records keep the old settings (take 2 = old rate); the next CMD_ARM
+    // applies them (take 3 = new rate).
     let b_regs = base.acq().regs();
     let mut k2_w = Rec::default();
     crate::acq::AcqRegs { sample_div: b_regs.sample_div.max(1) * 2, ..b_regs }.write(&mut k2_w);
@@ -957,10 +961,11 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     k2.extend(take(&base, &rec_w));
     k2.push(format!("W {:02x} 0000", crate::regs::addr::CMD_ARM));
     k2.extend(take(&base, &rec_w));
-    // system row roll (roll review; truth.py ROLL): AUTO at 50 ms/div = ROLL 1 from start(). Two takes while the roll
-    // record fills (take_len grows); stop() with a STATUS read right after its RUN 0 write (STOPPED at once); two held
-    // takes (equal take_len and data); resume() (stop release: a new roll record, take_len small again); ROLL 0
-    // written without an arm or run edge (docs/47 section 7.1: the facade holds it back, the running roll record goes on).
+    // system row roll (roll review; truth ROLL): AUTO at 50 ms/div = ROLL 1 from start(). Two takes
+    // while the roll record fills (take_len grows); stop() with a STATUS read right after its RUN 0
+    // write (STOPPED at once); two held takes (equal take_len and data); resume() (stop release: a
+    // new roll record, take_len small again); ROLL 0 written without an arm or run edge (the FPGA
+    // facade holds it back, the running roll record goes on).
     let roll = Setup { tb: crate::acq::ROLL_FROM_TB, ..base };
     assert!(roll.roll());
     let roll_take = take(&roll, &Window::roll(&roll.acq()));
@@ -987,33 +992,36 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     rl.extend([&roll_take[..], from_ref(&start_gap), &roll_take].concat());
     rl.extend([format!("W {:02x} 0000", crate::regs::addr::ROLL), gap.clone()]);
     rl.extend_from_slice(&roll_take);
-    // deep-depth (truth.py DEEP32 RATE + MONO): K32 dual (one ring, the whole store), one display take, then one raw record
-    // take of 2048 pops centred on element 16384 (a continuous ramp across it, rate per the reload; the record centre = the
-    // trigger element)
+    // deep-depth (truth DEEP32 RATE + MONO): K32 dual (one ring, the whole store), one display
+    // take, then one raw record take of 2048 pops centred on element 16384 (a continuous ramp
+    // across it, rate per the reload; the record centre = the trigger element)
     let k32 = Setup { depth: Depth::K32, ..base };
     let d32 = ops(&k32, &[disp(&k32), Window { mode: crate::window::Mode::Pass, win_start: 16384 - 1024, win_len: 2048 }]);
     // PRE 16384 + the trigger element + POST 16383 = 32768 elements, RING_LOG2 0; the raw window from trigger - 1024
     for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 50 fc00", "T 2048"] {
         assert!(d32.iter().any(|l| l == want), "K32 list: {want}");
     }
-    // deep-depth (truth.py DEEP64 RATE + MONO): K64 = CH1 only at 1 ms/div = 5 MSa/s packed SINGLE (reload 24)
-    // over the whole store; one display take, then one raw record take of 2048 samples centred on
-    // sample 32768 (element 16384) = the record centre = the trigger element; two samples in a FIFO word
+    // deep-depth (truth DEEP64 RATE + MONO): K64 = CH1 only at 1 ms/div = 5 MSa/s packed SINGLE
+    // (reload 24) over the whole store; one display take, then one raw record take of 2048 samples
+    // centred on sample 32768 (element 16384) = the record centre = the trigger element; two
+    // samples in a FIFO word
     let k64 = Setup { depth: Depth::K64, tb: 16, ..single };
     let d64 = ops(&k64, &[disp(&k64), Window { mode: crate::window::Mode::Pass, win_start: 32768 - 1024, win_len: 2048 }]);
     for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 22 0001", "W 20 0018", "W 50 fc00", "T 1024"] {
         assert!(d64.iter().any(|l| l == want), "K64 list: {want}");
     }
-    //  (truth.py TRIGPOS + CENTRE): falling trigger on the default ramp (sh 11, no '# ramp' header: the
-    // sawtooth wrap = a one-sample drop every 2^19 core clocks), Normal sweep; take 0 = the display take (INTERP: its
-    // interp_source PASS take), take 1 = a PASS window of 1000 samples from trig_sample - 500. Header lines (replay.py
-    // ignores them): '# centre mode M ratio R win_len N tb T' (the display
-    // window; INTERP: the interpolated window, ratio = outputs per sample). The tb per list = the slowest one whose window
-    // has the list's (Fmt, Mode) and whose ramp period exceeds twice the longest take (one wrap per take = the trigger);
-    // centre_hpos also needs h_pos = +2 div unclamped. centre_hpos_min / centre_hpos_max: K4 DUAL at tb 13
-    // (zip 10) with h_pos at the end of `Window::h_range_ps` where POST is the minimum / maximum (the recorder's
-    // two extreme splits); take 1 = the PASS window of 1000 samples clamped into the record (the trigger lies at the
-    // record's edge), extra headers '# hpos ...', '# centre target C|none'.
+    //  (truth TRIGPOS + CENTRE): falling trigger on the default ramp (sh 11, no '# ramp' header:
+    //  the
+    // sawtooth wrap = a one-sample drop every 2^19 core clocks), Normal sweep; take 0 = the display
+    // take (INTERP: its interp_source PASS take), take 1 = a PASS window of 1000 samples from
+    // trig_sample - 500. Header lines (replay ignores them): '# centre mode M ratio R win_len N tb
+    // T' (the display window; INTERP: the interpolated window, ratio = outputs per sample). The tb
+    // per list = the slowest one whose window has the list's (Fmt, Mode) and whose ramp period
+    // exceeds twice the longest take (one wrap per take = the trigger); centre_hpos also needs
+    // h_pos = +2 div unclamped. centre_hpos_min / centre_hpos_max: K4 DUAL at tb 13 (zip 10) with
+    // h_pos at the end of `Window::h_range_ps` where POST is the minimum / maximum (the recorder's
+    // two extreme splits); take 1 = the PASS window of 1000 samples clamped into the record (the
+    // trigger lies at the record's edge), extra headers '# hpos ...', '# centre target C|none'.
     use crate::acq::{Acq, Slope, TIMEBASES};
     use crate::window::{Fmt, Mode};
     let falling = Setup { slope: Slope::Falling, sweep: Sweep::Normal, ..base };
@@ -1088,13 +1096,15 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         (name, v)
     };
     let k4 = |s: Setup| Setup { depth: Depth::K4, ..s };
-    // (truth.py LANE): SINGLE at 250 MSa/s (K4, CH1 falling, Normal), the same edge once on pair sample 0
-    // and once on pair sample 1. Stimulus (v3stim_lists header, cosim_top.v ramp): sh 0 = one ramp code per core clock;
-    // lane_single_s0 bofs 0: a = b = code k, merged stream x[n] = n / 2 (wrap 255 -> 0 on slot 0 = group a);
-    // lane_single_s1 bofs 1: b = k + 1, x[n] = (n + 1) / 2 = the s0 stream one sample earlier (wrap on slot 1 = group
-    // b; trigger.py stage 1: SINGLE slot0 = group a, slot1 = group b, hysteresis over slot 0 then slot 1). Same writes
-    // in both lists: 2 PASS takes of 1000 samples (500 words) from trig_sample - 500. The window counts from the trigger
-    // sample, whichever of the two it is: the trigger is sample 500 of the take in both lists.
+    // (truth LANE): SINGLE at 250 MSa/s (K4, CH1 falling, Normal), the same edge once on pair
+    // sample 0 and once on pair sample 1. Stimulus (v3stim_lists header, cosim_top.v ramp): sh 0 =
+    // one ramp code per core clock; lane_single_s0 bofs 0: a = b = code k, merged stream x[n] = n /
+    // 2 (wrap 255 -> 0 on slot 0 = group a); lane_single_s1 bofs 1: b = k + 1, x[n] = (n + 1) / 2 =
+    // the s0 stream one sample earlier (wrap on slot 1 = group b; trigger stage 1: SINGLE slot0 =
+    // group a, slot1 = group b, hysteresis over slot 0 then slot 1). Same writes in both lists: 2
+    // PASS takes of 1000 samples (500 words) from trig_sample - 500. The window counts from the
+    // trigger sample, whichever of the two it is: the trigger is sample 500 of the take in both
+    // lists.
     let lane_single = |name: &'static str| -> (&'static str, Vec<String>) {
         let s = (0..TIMEBASES as u8).map(|tb| Setup { tb, ..k4(falling_ch1) })
             .find(|s| {
@@ -1111,16 +1121,19 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         v.extend(ops(&s, &[pass, pass]));
         (name, v)
     };
-    //  (truth.py SEGCOUNT / SEGPOS / SEGTIME / SEGREWIN): a segmented record on the real
-    // recorder + readout pair. The PASS centre list of `s` with the Segments choice `choice` (start() writes SEQUENCE 1,
-    // RING_LOG2 = choice and SEG_SEL = the newest segment, start::start): take 0 / 1 = run-mode takes during the fill (the newest
-    // finished segment; CENTRE / TRIGPOS), then a wait for the whole sequence (every segment = one triggered record
-    // of the default ramp, ceil((depth + 64) / ramp period) + 1 periods each at most), the SEG_COUNT read, and per
-    // segment of `sels` its SEG_TIME rows (0x54-0x56) and a hold take of the same PASS window (the SEG_SEL write of
-    // start::select_segment; the take's CMD_TAKE drops the previous claim as its release). `rewin`: then a raw claim
-    // of the last segment (CMD_TAKE, READY in STATUS), one re-window (window::rewindow, 0x5B) inside it to the 32
-    // samples from trig_sample - 100, popped by RECORD_FIFO row reads, STATUS read after it, released (window::release).
-    // Headers: '# seg segments N sels k..', '# seg rewindow off O len L' (O = offset in the last hold take).
+    //  (truth SEGCOUNT / SEGPOS / SEGTIME / SEGREWIN): a segmented record on the real
+    // recorder + readout pair. The PASS centre list of `s` with the Segments choice `choice`
+    // (start() writes SEQUENCE 1, RING_LOG2 = choice and SEG_SEL = the newest segment,
+    // start::start): take 0 / 1 = run-mode takes during the fill (the newest finished segment;
+    // CENTRE / TRIGPOS), then a wait for the whole sequence (every segment = one triggered record
+    // of the default ramp, ceil((depth + 64) / ramp period) + 1 periods each at most), the
+    // SEG_COUNT read, and per segment of `sels` its SEG_TIME rows (0x54-0x56) and a hold take of
+    // the same PASS window (the SEG_SEL write of start::select_segment; the take's CMD_TAKE drops
+    // the previous claim as its release). `rewin`: then a raw claim of the last segment (CMD_TAKE,
+    // READY in STATUS), one re-window (window::rewindow, 0x5B) inside it to the 32 samples from
+    // trig_sample - 100, popped by RECORD_FIFO row reads, STATUS read after it, released
+    // (window::release). Headers: '# seg segments N sels k..', '# seg rewindow off O len L' (O =
+    // offset in the last hold take).
     const RAMP_PERIOD_US: f64 = (1u64 << 19) as f64 / 125.0; // default ramp (sh 11): 2^19 core clocks of 8 ns
     let seg = |name: &'static str, s: Setup, fmt: Fmt, choice: u8, sels: &[u8], rewin: bool| -> (&'static str, Vec<String>) {
         let s = Setup { seg_lp: choice, ..s };
@@ -1170,18 +1183,20 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     };
     let seg_dual = seg("seg_dual", k4(falling), Fmt::Dual, 3, &[7, 0, 5], true);
     let seg_single = seg("seg_single", k4(falling_ch1), Fmt::Single, 2, &[3, 1, 0], false);
-    // (truth.py TQPOS / TQHOLD): one list per non-edge trigger type with a
-    // non-zero holdoff, Normal sweep, CH1 source, on a fast cosim ramp (header '# ramp sh N'; SINGLE runt: '# ramp binv 1'
-    // = ADC b = ~ramp, so the SINGLE stream a, b, a, b holds a runt). Every type fires once per ramp period at a fixed
-    // phase after the ramp wrap (`tq_window`, docs/33 §2.1); the K4 record is segmented (4 segments) so the SEG_TIME rows
-    // give the spacing of consecutive triggers: holdoff H < spacing <= H + one ramp period (docs/33 §1 holdoff row, §2.1
-    // Holdoff; H above the segment re-arm, so the holdoff is the binding gap). List: start() (segments 2 = 4), a PASS
-    // window over the whole record, one run take (the newest finished segment), the sequence wait, SEG_COUNT, then per
-    // segment k of 3, 0, 1, 2: SEG_SEL k, its SEG_TIME rows, a hold take. No headers.
+    // (truth TQPOS / TQHOLD): one list per non-edge trigger type with a non-zero holdoff, Normal
+    // sweep, CH1 source, on a fast cosim ramp (header '# ramp sh N'; SINGLE runt: '# ramp binv 1' =
+    // ADC b = ~ramp, so the SINGLE stream a, b, a, b holds a runt). Every type fires once per ramp
+    // period at a fixed phase after the ramp wrap (`tq_window`); the K4 record is segmented (4
+    // segments) so the SEG_TIME rows give the spacing of consecutive triggers: holdoff H < spacing
+    // <= H + one ramp period (the trigger spec, holdoff; H above the segment
+    // re-arm, so the holdoff is the binding gap). List: start() (segments 2 = 4), a PASS window
+    // over the whole record, one run take (the newest finished segment), the sequence wait,
+    // SEG_COUNT, then per segment k of 3, 0, 1, 2: SEG_SEL k, its SEG_TIME rows, a hold take. No
+    // headers.
     use crate::acq::{TrigKind, TrigQual};
-    // docs/33 §2.1: clocks after the ramp wrap (raw -128) where the type's event lies, for a rising sawtooth of 2^sh
-    // clocks per code (first clock at code x: (x + 128) << sh); None = the type does not fire on this stimulus.
-    // `binv`: SINGLE stream (a, -1 - a) (cosim ADC b = ~ramp).
+    // The trigger spec: clocks after the ramp wrap (raw -128) where the type's event lies, for a
+    // rising sawtooth of 2^sh clocks per code (first clock at code x: (x + 128) << sh); None = the
+    // type does not fire on this stimulus. `binv`: SINGLE stream (a, -1 - a) (cosim ADC b = ~ramp).
     let tq_window = |r: &crate::acq::TrigRegs, sh: u32, binv: bool| -> Option<(u32, u32)> {
         let (hi, lo) = (r.hi as u8 as i8 as i32, r.lo as u8 as i8 as i32);
         let c = |x: i32| ((x + 128) as u32) << sh;
@@ -1221,7 +1236,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let run = |h: u32, n: u32| {
             let (mut m, st) = (TrigModel::new(), set(h));
             let (mut ev, mut rearm) = (vec![], 0u32);
-            // one event per arm rise (docs/33 §2): arm drops for 4 clocks after each event (the recorder's re-arm)
+            // one event per arm rise: arm drops for 4 clocks after each event (the recorder's
+            // re-arm)
             for t in 0..n {
                 let x = ramp(t);
                 if let Some(e) = m.clock(&st, x, if binv { !x } else { x }, t >= 16 && t >= rearm, false, t == 0) {
@@ -1275,14 +1291,15 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let tq_runt = tq("trig_runt", Setup { trig_qual: q(TrigKind::Runt, false, 0, 0, 11), ..single }, 2, true);
     let tq_slope = tq("trig_slope", Setup { trig_level_px: -20, trig_qual: q(TrigKind::Slope, true, 7, 2, 12), ..fast }, 3, false);
     let tq_window_l = tq("trig_window", Setup { slope: Slope::Falling, trig_qual: q(TrigKind::Window, false, 0, 1, 12), ..fast }, 3, false);
-    // process-cut (truth.py none_rows): the item-5 (a) NONE rows, each read or driven by the fpgamap function the fw
-    // uses for it; the bus log of that function becomes the list ('w' = W, 'r' = R). Lists 'row_*' (default ramp sh 11
-    // unless a '# ramp' header says otherwise).
+    // process-cut (truth none_rows): the item-5 (a) NONE rows, each read or driven by the fpgamap
+    // function the fw uses for it; the bus log of that function becomes the list ('w' = W, 'r' =
+    // R). Lists 'row_*' (default ramp sh 11 unless a '# ramp' header says otherwise).
     let calls = |f: &mut dyn FnMut(&mut RegFile<(Answers, Otherwise)>)| -> Vec<String> {
-        // events polls (events::EventCounts::poll) read the answer events::DEFINED (every defined bit may be set,
-        // docs/46 §3), so the generated clear write covers each bit the FPGA could have set: the next poll sees only
-        // events of the steps in between. A taken record is the one of row_take_short: from ring element 0, its trigger
-        // element 16384, stopped 53 ms = 26500 elements of 2 us after its start
+        // events polls (events::EventCounts::poll) read the answer events::DEFINED (every defined
+        // bit may be set), so the generated clear write covers each bit the FPGA
+        // could have set: the next poll sees only events of the steps in between. A taken record is
+        // the one of row_take_short: from ring element 0, its trigger element 16384, stopped 53 ms
+        // = 26500 elements of 2 us after its start
         let answers = [(EVENTS, crate::events::DEFINED), (TAKE_LEN, 26500), (TAKE_START, 0), (TAKE_REF, regs::take_ref::TAKE_TRIGGERED | 16384)];
         let mut b = RegFile::with((Answers::new(&answers), Otherwise(0)));
         f(&mut b);
@@ -1300,8 +1317,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         b.pop(crate::regs::RECORD_FIFO);
         poll(b);
     }));
-    // row_trig_mean: trig_mean 0x3D/0x3E (Acquire::read_trig_means) after two mean periods (2^22 clocks = 33.6 ms each,
-    // trigger.py mean_bits) and trig_wait (Acquire::read_trig_state)
+    // row_trig_mean: trig_mean 0x3D/0x3E (Acquire::read_trig_means) after two mean periods (2^22
+    // clocks = 33.6 ms each, trigger mean_bits) and trig_wait (Acquire::read_trig_state)
     let mut tm = ops(&base, &[]);
     tm.push("D 80000".into());
     tm.extend(calls(&mut |b| {
@@ -1309,11 +1326,12 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         a.read_trig_means(b);
         a.read_trig_state(b);
     }));
-    // row_cmd_force ('# ramp on 0': flat input, no edge): Normal at tb 3; STATUS before the force (no record; trig_wait
-    // = 1 inside the power-up timeout, trigger.py trig_wait), the shadow run's one take (window::take, scope-core
-    // take.rs: taken before the record it reads), acquire::force_trigger (0x30), STATUS after (done_any), then the pops
-    // of that pending take ('P'). A run-mode take answers only a record DONE after it (docs/47 section 5, NEXT:
-    // a take after the forced record waits for a second trigger, none on a flat input)
+    // row_cmd_force ('# ramp on 0': flat input, no edge): Normal at tb 3; STATUS before the force
+    // (no record; trig_wait = 1 inside the power-up timeout, trigger trig_wait), the shadow run's
+    // one take (window::take, scope-core take.rs: taken before the record it reads),
+    // acquire::force_trigger (0x30), STATUS after (done_any), then the pops of that pending take
+    // ('P'). A run-mode take answers only a record DONE after it (the record contract, NEXT: a take
+    // after the forced record waits for a second trigger, none on a flat input)
     let normal = Setup { sweep: Sweep::Normal, ..single };
     let mut cf = ops(&normal, &[]);
     cf.push("D 2000".into());
@@ -1328,17 +1346,19 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         crate::window::ready(b);
     }));
     cf.push(format!("P {}", words(&normal, &disp(&normal))));
-    // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 6, 300 words: the port wraps to lane 3, no overrun), events
-    // poll; then a span_ptr beyond the lane (lane 6 column 300, docs/46 §3 event [4] stream overrun) and a poll
+    // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 6, 300 words: the port wraps to lane 3,
+    // no overrun), events poll; then a span_ptr beyond the lane (lane 6 column 300, the register
+    // map event [4] stream overrun) and a poll
     let rp = calls(&mut |b| {
         crate::refwave::upload(b, 0, 3, (0..300u16).map(|i| i << 8 | (255 - i % 256)));
         poll(b);
         b.set_ptr(crate::regs::SPAN_PTR, 6 << 9 | 300);
         poll(b);
     });
-    // row_span3 (truth.py SPAN3EVENT; the LCD-pin checks of this list moved to the ui_* lists):
-    // one word per lane at column 150 via span_ptr {lane [11:9], column [8:0]} + span_data {top, bottom}, cmd_span_swap,
-    // wait for a frame start, an events read, span_ptr lane 7 (an absent lane = stream overrun) and a second read
+    // row_span3 (truth SPAN3EVENT; the LCD-pin checks of this list moved to the ui_* lists): one
+    // word per lane at column 150 via span_ptr {lane [11:9], column [8:0]} + span_data {top,
+    // bottom}, cmd_span_swap, wait for a frame start, an events read, span_ptr lane 7 (an absent
+    // lane = stream overrun) and a second read
     let span3 = {
         use crate::regs::addr;
         let word = |top: i8, bottom: i8| (top as u8 as u16) << 8 | bottom as u8 as u16;
@@ -1351,9 +1371,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                   format!("W {:02x} {:04x}", addr::SPAN_PTR, 7u16 << 9), "D 5".into(), format!("R {:02x}", addr::EVENTS)]);
         v
     };
-    // row_stats: stats_regs snap + read of both channels (fw measure path) on the DUAL ramp, from the second
-    // counter window (302-369 ms) after the first edge levels (7 ticks = 235 ms from power-up): the levels load in the
-    // middle of a rise of this ramp (code 0), which is not counted, so the first window holds one event less (docs/37 §1)
+    // row_stats: stats_regs snap + read of both channels (fw measure path) on the DUAL ramp, from
+    // the second counter window (302-369 ms) after the first edge levels (7 ticks = 235 ms from
+    // power-up): the levels load in the middle of a rise of this ramp (code 0), which is not
+    // counted, so the first window holds one event less
     let mut st = ops(&base, &[]);
     st.push("D 400000".into());
     st.extend(calls(&mut |b| {
@@ -1361,13 +1382,14 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         crate::stats_regs::read_stats(b, 0);
         crate::stats_regs::read_stats(b, 1);
     }));
-    // row_take_short (process-cut, truth.py TAKESHORT; docs/46 0x14 stop_req, 0x5C take_start, 0x5D take_ref): K32 DUAL deep record
-    // at tb 18 (500 kSa/s: pre / post 16384 / 16383 elements = 32.8 ms each, the ramp sh 11 crosses the level once per
-    // 4.2 ms) stopped by start::stop 53 ms after the start's arm, i.e. after its trigger (<= 32.8 + 4.2 ms) and about
-    // half-way through its post part: the recorder ends it as DONE as far as written. The fw's held screen read-out:
-    // window::take, start::screen_part (TAKE_REF 0x5D, TAKE_LEN 0x5A, TAKE_START 0x5C) inside the claim, then the pops ('P').
-    // Then start::resume and the next (complete) record the same way: PRE + 1 + POST
-    // elements.
+    // row_take_short (process-cut, truth TAKESHORT; the register map 0x14 stop_req, 0x5C
+    // take_start, 0x5D take_ref): K32 DUAL deep record at tb 18 (500 kSa/s: pre / post 16384 /
+    // 16383 elements = 32.8 ms each, the ramp sh 11 crosses the level once per 4.2 ms) stopped by
+    // start::stop 53 ms after the start's arm, i.e. after its trigger (<= 32.8 + 4.2 ms) and about
+    // half-way through its post part: the recorder ends it as DONE as far as written. The fw's held
+    // screen read-out: window::take, start::screen_part (TAKE_REF 0x5D, TAKE_LEN 0x5A, TAKE_START
+    // 0x5C) inside the claim, then the pops ('P'). Then start::resume and the next (complete)
+    // record the same way: PRE + 1 + POST elements.
     let cut = Setup { depth: Depth::K32, tb: 18, ..base };
     assert!(cut.acq().deep() && !cut.roll(), "a non-roll deep record");
     let held = crate::acquire::RecordView { stopped: true, gen: 0, gain: [1024; 2] };
@@ -1398,12 +1420,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     ts.push(format!("P {}", words(&cut, &disp(&cut))));
     let cut_reads: Vec<&String> = ts.iter().filter(|l| l.starts_with("R ")).collect();
     assert_eq!(cut_reads, ["R 5d", "R 5a", "R 5c", "R 5d", "R 5a", "R 5c"], "TAKE_REF, TAKE_LEN, TAKE_START per record");
-    // process-cut gen rows (truth.py gen_rows GENTABLE / GENBURST / GENMANUAL; docs/42 §1-§3): the arbitrary-wave
-    // file upload (gen::Upload start / sample / finish, the files::arb path) of an 8-level staircase (level j =
-    // 1000 + 2000 j on table samples 1024 j .. 1024 j + 1023: each level step is a clean jump, so the DAC plays exact
-    // plateaus; point 0 = the lowest level, distinct from every other one and from the mid code), played at
-    // 125 MHz / 128 (phase step 2^33 exactly, 128 DAC clocks per cycle, 16 per level). 'S n gap_ns' = n DAC samples
-    // (replay.py probe1) every gap_ns.
+    // process-cut gen rows (truth gen_rows GENTABLE / GENBURST / GENMANUAL): the arbitrary-wave
+    // file upload (gen::Upload start / sample / finish, the files::arb path) of an 8-level
+    // staircase (level j = 1000 + 2000 j on table samples 1024 j .. 1024 j + 1023: each level step
+    // is a clean jump, so the DAC plays exact plateaus; point 0 = the lowest level, distinct from
+    // every other one and from the mid code), played at 125 MHz / 128 (phase step 2^33 exactly, 128
+    // DAC clocks per cycle, 16 per level). 'S n gap_ns' = n DAC samples (replay probe1) every
+    // gap_ns.
     let gcal = crate::gen::GenCal::parse(table).unwrap();
     let g = crate::gen::Gen { shape: crate::gen::Shape::File(1), f_uhz: 976_562_500_000, ampl_mv: 2000, ..crate::gen::Gen::default() };
     assert_eq!(crate::gen::phase_step(g.f_uhz), 1 << 33, "128 DAC clocks per cycle");
@@ -1417,15 +1440,16 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             }
             u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
         });
-        v.push("D 2".into()); // us: the settings applied (docs/42 §2) and the phase restarted
+        v.push("D 2".into()); // us: the settings applied and the phase restarted
         v
     };
     // row_gen_table: plain playback (gen_mode power-up 0), 2.4 cycles at every DAC clock
     let mut gtab = upload();
     gtab.push("S 300 8".into());
-    // row_gen_burst: gen::mod_hw Burst, count 3, period 5 us = 625 DAC clocks (> burst_min_clocks 385): 3 cycles
-    // (384 clocks) from phase 0 then idle at the point-0 level, repeating every 625 clocks (the first about one period
-    // after the gen_mode write, docs/42 §3); sampled from 2 us after it for 20.8 us = 3 complete bursts
+    // row_gen_burst: gen::mod_hw Burst, count 3, period 5 us = 625 DAC clocks (> burst_min_clocks
+    // 385): 3 cycles (384 clocks) from phase 0 then idle at the point-0 level, repeating every 625
+    // clocks (the first about one period after the gen_mode write); sampled from 2 us after it for
+    // 20.8 us = 3 complete bursts
     let mut m_auto = crate::gen_settings::GenMod::new();
     (m_auto.mode, m_auto.count) = (crate::gen_settings::ModMode::Burst, 3);
     m_auto.set_burst_period_us(5, g.f_uhz);
@@ -1434,7 +1458,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     gb.extend(calls(&mut |b| {
         assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto, &mut crate::gen::Applied::default()), crate::gen::GEN_MODE_BURST);
     }));
-    gb.push("D 2".into()); // us: the burst rows applied (docs/42 §2), the gate idle before the first sample
+    gb.push("D 2".into()); // us: the burst rows applied, the gate idle before the first sample
     gb.push("S 2600 8".into());
     // row_gen_manual: the same with the manual start (gen_mode [1]): no burst in 6.4 us (> one period: no automatic
     // start), then two gen::mod_trigger burst commands (one burst each, nothing more within 8 us)
@@ -1450,18 +1474,20 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     gm.push("S 1000 8".into());
     gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man))));
     gm.push("S 1000 8".into());
-    // (truth.py ser_rows SERHIT / SERMISS): the serial trigger through the chip. The generator plays an
-    // arbitrary-wave table (the files::arb upload path, gen::Upload as row_gen_*) holding UART frames (8N1, 115200 baud =
-    // the fastest menu baud, LSB first, idle high) laid on a bit grid of the trigger's bit period T: one table cycle =
-    // `bits` bit cells (P = bits x T DAC clocks, 8192 / bits table samples per cell). 'A loop' (replay.py, cosim_top.v
-    // adc_loop) feeds the DAC back to both ADC inputs, so CH1 carries the frames. Trigger = Normal, CH1, serial type with
-    // the decode menu's UART rows: ser_uart = the fw's own start() path (one-byte rows); ser_uart2 = the two-byte rows (trigger_rows: N 20, UART pair, K 1) written in
-    // place of the one-byte rows of the same start(). Hit lists: K4 DUAL, a PASS window over the whole record, one take
-    // (it completes only on a trigger); the table holds near-miss frames before the matching one in every cycle. Miss
-    // lists: the same setup on a table without the matching message: STATUS after >= 3 table cycles (no record done),
-    // then the row_cmd_force sequence (take, force, STATUS, pops) proves the record ran and shows the frames it saw.
-    // Headers: '# ser uart period T frame F want b1 [b2]', '# ser stim m1 m2 ..' (messages of the
-    // table, bytes joined by '+').
+    // (truth ser_rows SERHIT / SERMISS): the serial trigger through the chip. The generator plays
+    // an arbitrary-wave table (the files::arb upload path, gen::Upload as row_gen_*) holding UART
+    // frames (8N1, 115200 baud = the fastest menu baud, LSB first, idle high) laid on a bit grid of
+    // the trigger's bit period T: one table cycle = `bits` bit cells (P = bits x T DAC clocks, 8192
+    // / bits table samples per cell). 'A loop' (replay, cosim_top.v adc_loop) feeds the DAC back to
+    // both ADC inputs, so CH1 carries the frames. Trigger = Normal, CH1, serial type with the
+    // decode menu's UART rows: ser_uart = the fw's own start() path (one-byte rows); ser_uart2 =
+    // the two-byte rows (trigger_rows: N 20, UART pair, K 1) written in place of the one-byte rows
+    // of the same start(). Hit lists: K4 DUAL, a PASS window over the whole record, one take (it
+    // completes only on a trigger); the table holds near-miss frames before the matching one in
+    // every cycle. Miss lists: the same setup on a table without the matching message: STATUS after
+    // >= 3 table cycles (no record done), then the row_cmd_force sequence (take, force, STATUS,
+    // pops) proves the record ran and shows the frames it saw. Headers: '# ser uart period T frame
+    // F want b1 [b2]', '# ser stim m1 m2 ..' (messages of the table, bytes joined by '+').
     use crate::decode_menu::{self as dm, DecodeItem};
     use crate::serial_rows::{bit_period, serial_rows, trigger_rows, SerialValue};
     let uart = DecodeItem::Baud.put(dm::with_protocol(dm::DEFAULT, dm::Protocol::Uart), 7);
@@ -1488,8 +1514,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         v.resize(bits, true);
         v
     };
-    // table levels (14-bit table samples around the 8192 mid code, gen_stage docs/42 §1) and the generator setting:
-    // f = 125 MHz / (bits x T) (the table cycle), amplitude 2000 mV as row_gen_*
+    // table levels (14-bit table samples around the 8192 mid code, FPGA gen_stage)
+    // and the generator setting: f = 125 MHz / (bits x T) (the table cycle), amplitude 2000 mV as
+    // row_gen_*
     let (lo, hi) = (1000u16, 15383u16);
     let ser_gen = |bits: usize| crate::gen::Gen { shape: crate::gen::Shape::File(1), f_uhz: 125_000_000_000_000 / (bits as u64 * t_bit as u64),
                                                    ampl_mv: 2000, ..crate::gen::Gen::default() };
@@ -1511,7 +1538,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let (gain, off) = (row(crate::regs::addr::GEN_GAIN).unwrap() as i64, ((row(0x8F).unwrap_or(0) as i64) << 50) >> 50);
         let adc = |w: u16| (((((w as i64 - 8192) * gain) >> 16) + 8192 + off).clamp(0, 16383) >> 6) as i32 - 128;
         assert!(adc(lo) < -40 && adc(hi) > 40, "looped ADC levels {} / {} (gain {gain}, offset {off})", adc(lo), adc(hi));
-        v.push("D 2".into()); // us: the settings applied (docs/42 §2), as row_gen_*
+        v.push("D 2".into()); // us: the settings applied, as row_gen_*
         v.push("A loop".into());
         v
     };
@@ -1616,22 +1643,24 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         centre("centre_k32_zip", Setup { depth: Depth::K32, ..falling }, Fmt::Dual, "zip", Hp::Centre, None),
         centre("centre_k64_zip", Setup { depth: Depth::K64, ..falling_ch1 }, Fmt::Single, "zip", Hp::Centre, None),
         centre("centre_hpos", k4(falling), Fmt::Dual, "zip", Hp::Div2, None),
-        // The recorder at the POST minimum / maximum (truth.py TRIGPOS, TAKELEN, CENTRE target header)
+        // The recorder at the POST minimum / maximum (truth TRIGPOS, TAKELEN, CENTRE target header)
         centre("centre_hpos_min", k4(falling), Fmt::Dual, "zip", Hp::PostMin, Some(13)),
         centre("centre_hpos_max", k4(falling), Fmt::Dual, "zip", Hp::PostMax, Some(13)),
-        //  (truth.py CENTRE / TRIGPOS, PEAK tolerance 2 samples): falling, Normal, K4, 500 us/div PEAK
+        //  (truth CENTRE / TRIGPOS, PEAK tolerance 2 samples): falling, Normal, K4, 500 us/div PEAK
         centre("centre_peak_zip", Setup { mode: crate::start::AcqMode::Peak, ..k4(falling) }, Fmt::Peak, "zip", Hp::Centre, Some(15)),
-        //  (truth.py SEG rows): K4 DUAL 8 segments (hold takes of segments 7, 0, 5, re-window in segment 5) and
+        //  (truth SEG rows): K4 DUAL 8 segments (hold takes of segments 7, 0, 5, re-window in
+        //  segment 5) and
         // K4 SINGLE 4 segments (hold takes of 3, 1, 0)
         seg_dual,
         seg_single,
-        // item-5 (truth.py TQPOS / TQHOLD): pulse width, timeout, runt, slope, window, each with a holdoff
+        // item-5 (truth TQPOS / TQHOLD): pulse width, timeout, runt, slope, window, each with a
+        // holdoff
         tq_pulse,
         tq_timeout,
         tq_runt,
         tq_slope,
         tq_window_l,
-        // process-cut (truth.py none_rows)
+        // process-cut (truth none_rows)
         ("row_status_events", se),
         ("row_trig_mean", tm),
         ("row_cmd_force", cf),
@@ -1642,10 +1671,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         ("row_gen_table", gtab),
         ("row_gen_burst", gb),
         ("row_gen_manual", gm),
-        // (truth.py LANE): the same SINGLE edge on pair sample 0 / 1 (lane_single above)
+        // (truth LANE): the same SINGLE edge on pair sample 0 / 1 (lane_single above)
         lane_single("lane_single_s0"),
         lane_single("lane_single_s1"),
-        // (truth.py ser_rows SERHIT / SERMISS): UART frames from the generator, looped to the ADC
+        // (truth ser_rows SERHIT / SERMISS): UART frames from the generator, looped to the ADC
         ser_uart,
         ser_uart_miss,
         ser_uart2,
@@ -1672,8 +1701,8 @@ fn v3stim_peak_lists() {
     assert!(has(&c, "W 50 fe0c"), "PASS take from trig_sample - 500");
 }
 
-/// Every take of the lists brings the three rows of its own window, and pops the words the window has (docs/47 section
-/// 7.2: the FPGA copies the rows at the take, 7.3: win_words).
+/// Every take of the lists brings the three rows of its own window, and pops the words the window
+/// has (the FPGA copies the rows at the take; win_words).
 #[test]
 fn v3stim_takes_bring_their_window() {
     let mut takes = 0;
@@ -1701,7 +1730,8 @@ fn v3stim_lists() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim");
     let write = std::env::var_os("V3STIM_WRITE").is_some();
     for (name, ops) in v3stim_scenarios(&crate::test_record::device_table()) {
-        // replay.py stimulus directive: the cosim ramp shift (default sh 11 = ~4.2 ms period; sh 3 = 16 us)
+        // replay stimulus directive: the cosim ramp shift (default sh 11 = ~4.2 ms period; sh 3 =
+        // 16 us)
         let ramp = match name { "single_fast" => "# ramp sh 3\n", "record_single" | "record_single_full" => "# ramp sh 3\n# ramp bofs 64\n",
                            // item-5 trigger-type lists (v3stim_scenarios tq): sh as tq's argument
                            "trig_runt" => "# ramp sh 2\n# ramp binv 1\n",
@@ -1779,7 +1809,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
     let cfg = Config { display: display_window(&s, &crate::acquire::RecordView::RUNNING), depth: a.depth.samples(), ch_on: a.ch_on, measure: true,
                        fft: None, measure_math: false, defer_compute: false, arena_busy: false, decode: None, meas_age: None };
     let mut p = Plan::new(cfg).unwrap();
-    // the FPGA host take in run mode (docs/47 section 5, NEXT): CMD_TAKE gets READY only once a record finishes after it
+    // the FPGA host take in run mode: CMD_TAKE gets READY only once a record finishes after it
     let mut f = RegFile::with(Take::running());
     let (mut steps, mut polls, mut reads) = (0, 0, 0);
     while p.current() != Step::Done && steps < 10_000 {
@@ -1870,10 +1900,10 @@ fn normal_wait_without_trigger_is_waiting() {
     assert!(plans >= 20, "{plans}");
 }
 
-/// A finished record of `acq` (docs/47 sections 2, 3 and 6): PRE elements, the trigger element (lane 0), POST elements,
-/// written across the end of its ring. Code -50 before the trigger sample, +50 from it; CH2 of a DUAL record the
-/// opposite. No other byte of the ring is written (`Record::FILL`, above 0): a window that begins before the record
-/// shows a rising edge there.
+/// A finished record of `acq`: PRE elements, the trigger element (lane 0), POST elements, written
+/// across the end of its ring. Code -50 before the trigger sample, +50 from it; CH2 of a DUAL
+/// record the opposite. No other byte of the ring is written (`Record::FILL`, above 0): a window
+/// that begins before the record shows a rising edge there.
 fn step_record(acq: &acq::Acq) -> Record {
     let regs = acq.regs();
     let fmt = if regs.single() { Fmt::Single } else { Fmt::Dual };
@@ -2009,13 +2039,15 @@ fn table_preview_keeps_columns_and_slot() {
     assert_eq!((t.slot(), t.col(10)), (0, 0));
 }
 
-// ---- UI frame lists (fpga/verify/v3stim/v3/ui_*.lst + <list>_<n>.rgb565 expected frames) -----------------------
-// The fw's own display functions (glass::display::write_palette / upload_all / upload_band, spans::FrameUpload::pass,
-// glass::shot_stream::capture) run on a recording bus that writes the replay.py list text; the expected frame of every
-// `L` capture = glass::compose::Layers::row over the overlay words the bus holds (overlay_ptr model: docs/46 row 0x03, the
-// stream wraps 19199 -> 0). truth.py UIFRAME / UISHOT judge the replayed LCD pins / read-back against these files.
-// The frame itself is a screen-like test pattern (the ui crate depends on fpgamap, so the product main screen is not
-// reachable from here): all 13 palette codes in a status strip, a menu strip, a boxed block, two cursor lines, the rest key.
+// ---- UI frame lists (fpga/verify/v3stim/v3/ui_*.lst + <list>_<n>.rgb565 expected frames)
+// ----------------------- The fw's own display functions (glass::display::write_palette /
+// upload_all / upload_band, spans::FrameUpload::pass, glass::shot_stream::capture) run on a
+// recording bus that writes the replay list text; the expected frame of every `L` capture =
+// glass::compose::Layers::row over the overlay words the bus holds (overlay_ptr model: The register
+// map row 0x03, the stream wraps 19199 -> 0). truth UIFRAME / UISHOT judge the replayed LCD pins /
+// read-back against these files. The frame itself is a screen-like test pattern (the ui crate
+// depends on fpgamap, so the product main screen is not reachable from here): all 13 palette codes
+// in a status strip, a menu strip, a boxed block, two cursor lines, the rest key.
 mod ui_lists {
     use crate::glass::{self, compose, display, shot_stream, BandFrame, BAND_BYTES, BAND_ROWS, FRAME_WORDS, HEIGHT, WIDTH};
     use crate::regs::addr;
@@ -2226,8 +2258,9 @@ mod ui_lists {
         s.capture(&layers);
         let (ops, frames) = s.finish();
         let trace = ("ui_trace", ops, frames);
-        // ui_shot: the screen, then the fw's screenshot capture (settle, 40 windows of 1920 pixels) and an
-        // LCD capture of the same picture; truth.py UISHOT compares the 76800 popped words with the LCD pins
+        // ui_shot: the screen, then the fw's screenshot capture (settle, 40 windows of 1920 pixels)
+        // and an LCD capture of the same picture; truth UISHOT compares the 76800 popped words with
+        // the LCD pins
         struct Null;
         impl shot_stream::Port for Null {
             fn send(&mut self, _: &[u8]) -> bool {
@@ -2322,7 +2355,7 @@ mod ui_lists {
         us += 17_000;
         let layers = compose::Layers { spans: fu.shown(), refs: compose::NO_REFS, lane2: Some(fu.shown_lane2()) };
         s.capture(&layers);
-        us += 198_000 * 154_084 / 1_000_000; // pixel clocks x 154.084 ns, in us (replay.py L)
+        us += 198_000 * 154_084 / 1_000_000; // pixel clocks x 154.084 ns, in us (replay L)
         // the ramp runs on; one take every BOOT_TAKE_MS (window rows, take, release, then the rest of the period)
         let mut takes = 1;
         while us / 1000 + (BOOT_TAKE_MS as u64) <= BOOT_END_MS as u64 {

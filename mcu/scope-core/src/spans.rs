@@ -58,8 +58,8 @@ impl Span {
         *self == EMPTY
     }
 
-    /// The span port word (docs/46 0x69): {top [15:8], bottom [7:0]}, both signed bytes as the compositor compares
-    /// them (compose.py stage 3); EMPTY -> EMPTY_WORD.
+    /// The span port word (reg 0x69): {top [15:8], bottom [7:0]}, both signed bytes as the
+    /// compositor compares them; EMPTY -> EMPTY_WORD.
     pub const fn port_word(self) -> u16 {
         ((self.top as u8 as u16) << 8) | self.bottom as u8 as u16
     }
@@ -72,7 +72,7 @@ pub const EMPTY_WORD: u16 = EMPTY.port_word();
 pub type Frame = [[Span; SPAN_COLS]; 2];
 
 impl ChanY {
-    /// Screen row of sample code `s` (docs/38-render y pipeline; `>>` on i32 = the RTL's arithmetic >>> 10).
+    /// Screen row of sample code `s` (`>>` on i32 = the RTL's arithmetic >>> 10).
     pub fn y(&self, s: i8) -> i8 {
         let v = (((s as i32 + self.off as i32) * self.scale as i32) >> 10) + self.pos as i32;
         v.clamp(Y_BOTTOM, Y_TOP) as i8

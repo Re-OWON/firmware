@@ -67,7 +67,7 @@ pub fn fft_summary(f: &FftSummary) -> Action {
         if f.kept {
             let _ = write!(out, " kept 1");
         }
-        // FFT view (../docs/30-take-plan §6): view settings, the clamped start shown, marker column
+        // FFT view: view settings, the clamped start shown, marker column
         match &f.view {
             Some(v) => {
                 let _ = write!(out, " view start {} zoom {} mode {} k {} lin {} ref {} gain {} fstart {} marker {}",

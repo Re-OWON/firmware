@@ -42,7 +42,8 @@ mod tests {
     use fpga_model::RegFile;
     use std::vec::Vec;
 
-    /// The layer's hit on a span word: bottom <= y <= top, both signed (compose.py, the same compare as a live lane).
+    /// The layer's hit on a span word: bottom <= y <= top, both signed (compose, the same compare
+    /// as a live lane).
     fn span_hit(w: u16, y: i32) -> bool {
         (w as u8 as i8) as i32 <= y && y <= ((w >> 8) as u8 as i8) as i32
     }
@@ -122,8 +123,8 @@ mod tests {
         assert_eq!((p.reference(3)[0], p.reference(3)[299], p.reference(0)[0], p.overruns), (1, 300, 301, 0));
     }
 
-    /// A bit in [15:12] of the pointer word counts as an overrun (compose.py span_beyond, tb_compose 4096 / 32768), the
-    /// low 12 bits are still taken: the words land at lane 4 column 5.
+    /// A bit in [15:12] of the pointer word counts as an overrun (compose span_beyond, tb_compose
+    /// 4096 / 32768), the low 12 bits are still taken: the words land at lane 4 column 5.
     #[test]
     fn pointer_bits_above_the_register_overrun() {
         for hi in [0x1000u16, 0x8000, 0xF000] {
@@ -135,8 +136,9 @@ mod tests {
         }
     }
 
-    /// Lane 7 does not exist: the pointer is an overrun, its words reach no buffer (live, REF) and the lane register
-    /// wraps 7 -> 0 after column 299 (compose.py next_lane), so the next word lands in lane 0 column 0.
+    /// Lane 7 does not exist: the pointer is an overrun, its words reach no buffer (live, REF) and
+    /// the lane register wraps 7 -> 0 after column 299 (compose next_lane), so the next word lands
+    /// in lane 0 column 0.
     #[test]
     fn lane_7_drops_its_words() {
         let mut p = SpanPort::bus();

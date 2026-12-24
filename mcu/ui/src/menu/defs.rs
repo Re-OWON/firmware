@@ -329,7 +329,7 @@ macro_rules! channel {
                     Item::Field { title: "Invert", item: Field::Invert($ch), options: OFF_ON },
                     Item::Next,
                 ],
-                // page 3 = the Math low-pass cutoff (M8)
+                // page 3 = the Math low-pass cutoff
                 [
                     Item::Field { title: "LPF cutoff", item: Field::MathCutoff, options: fpgamap::chan_math::CUTOFF_OPTIONS },
                     Item::Empty,
@@ -541,8 +541,9 @@ static DECODE_SETUP_MODBUS: MenuDef = MenuDef { name: "Modbus setup", pages: &S7
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).
 static DEC_BAUD_NAMES_LIN: &[&str] = DEC_BAUD_NAMES.split_at(8).0;
-/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode_menu::BAUDS`). A named static (not a const) so the names are one
-/// read-only table that fw/memory.x places cold (`DEC_BAUD_NAMES*`; the strings follow by link_cold.py): read only while a Decode menu is open.
+/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode_menu::BAUDS`). A named static (not a
+/// const) so the names are one read-only table that fw/memory.x places cold (`DEC_BAUD_NAMES*`; the
+/// strings follow in the cold link order): read only while a Decode menu is open.
 static DEC_BAUD_NAMES: [&str; 16] = [
     "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "250000", "460800", "500000", "921600", "1000000", "1500000",
     "2000000",

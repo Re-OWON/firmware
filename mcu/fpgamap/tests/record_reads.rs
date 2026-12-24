@@ -1,6 +1,7 @@
-//! The whole-record CSV export and the phase scan's read on the model of the read-out (fpga_model::Take). The records
-//! and the expected rows are worked out from docs/47 section 7.3: the window counts from the trigger, a FIFO word holds
-//! one sample of each channel, in SINGLE two samples of the one channel.
+//! The whole-record CSV export and the phase scan's read on the model of the read-out
+//! (fpga_model::Take). The records and the expected rows are worked out from the record contract:
+//! the window counts from the trigger, a FIFO word holds one sample of each channel, in SINGLE two
+//! samples of the one channel.
 use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::acq::{Acq, AcqMode, Depth, TIMEBASES};
 use fpgamap::csv::{Csv, RecordExport};

@@ -1,13 +1,15 @@
-//! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`),
-//! the configuration flash (SPI1) layout the app writes (`erase_ok`, `program_ok`) and the reload trigger (`reload`).
-//! Bundle: one FPGA image + one app, always
-//! together. SPI1 layout: slot A = the one image at offset 0, configured by power-on (docs/18: power-on always loads
-//! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an on-request target only
-//! (A/B tests later, default stays A): console `RELOAD B`. No jump record of ours: the app never programs the block 0x0D0000 (docs/18); a unit that got one in the stock era still carries it.
-//! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/multiboot.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
-//! 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
-//! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =
-//! offset 0, RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
+//! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`), the
+//! configuration flash (SPI1) layout the app writes (`erase_ok`, `program_ok`) and the reload
+//! trigger (`reload`). Bundle: one FPGA image + one app, always together. SPI1 layout: slot A = the
+//! one image at offset 0, configured by power-on (the FPGA multiboot notes: power-on always loads
+//! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an
+//! on-request target only (A/B tests later, default stays A): console `RELOAD B`. No jump record of
+//! ours: the app never programs the block 0x0D0000; a unit that got one from other firmware still
+//! carries it. Reload (the FPGA multiboot notes; own source fpga/hds307s/multiboot MultibootTrigger
+//! + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the
+//! edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again for STABLE reads; the whole wait ends
+//! within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY = offset 0,
+//! RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
 
 use crate::Bus;
 
@@ -58,8 +60,9 @@ pub enum Reloaded {
     Loaded,
 }
 
-/// The reload sequence on `bus` (key, key, 0); `wait_ms` waits 1 ms (and kicks the watchdog). Bounded: at most RETURN_MS calls of
-/// `wait_ms` in all, so it never hangs. The caller floats PB12-15 first (docs/18 'MCU prerequisites').
+/// The reload sequence on `bus` (key, key, 0); `wait_ms` waits 1 ms (and kicks the watchdog).
+/// Bounded: at most RETURN_MS calls of `wait_ms` in all, so it never hangs. The caller floats
+/// PB12-15 first (the FPGA multiboot notes).
 pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) -> Reloaded {
     // The first key selects the slot (the trigger fires only for the key of the slot already selected), the second
     // fires; an image with the old one-write trigger fires on the first and ignores the second.
@@ -119,9 +122,10 @@ impl ImageState {
     }
 }
 
-/// The (id, map_rev) this app was built for (generated from fpga/hds307s/regmap_v3.py): scope features (acquisition,
-/// generator) run only on the image whose register map this fw was built from, interface v3 image ID (0xBE) AND the
-/// map revision (0x04) of the generated table (`regs`), so a later v3 revision with moved rows is refused too.
+/// The (id, map_rev) this app was built for (generated from fpga/hds307s/regmap_v3): scope features
+/// (acquisition, generator) run only on the image whose register map this fw was built from,
+/// interface v3 image ID (0xBE) AND the map revision (0x04) of the generated table (`regs`), so a
+/// later v3 revision with moved rows is refused too.
 pub const EXPECTED: (u16, u16) = (crate::regs::IMAGE_ID_V3, crate::regs::MAP_REV_V3);
 
 /// What the loaded image reports, the one reader and judge of the image identity: 0x49 ready, 0xBE id,
@@ -351,11 +355,12 @@ mod tests {
         assert!(!program_ok(u32::MAX, 1) && !program_ok(u32::MAX - 255, 256));
     }
 
-    /// A simulated image for `reload` (a register-model behaviour): FPGA_READY (0x49) = `ready(ms since the trigger
-    /// release)`, the release = the 0 written to the reload row 0xBE; the clock = the waits so far. `slot_b` and
-    /// `fired` model the reload trigger of the image (multiboot.py MultibootTrigger: a key of the other slot selects
-    /// that slot, the key of the selected slot fires, any other value releases); `fired` lists the slot of every
-    /// reload the trigger started.
+    /// A simulated image for `reload` (a register-model behaviour): FPGA_READY (0x49) = `ready(ms
+    /// since the trigger release)`, the release = the 0 written to the reload row 0xBE; the clock =
+    /// the waits so far. `slot_b` and `fired` model the reload trigger of the image (multiboot
+    /// MultibootTrigger: a key of the other slot selects that slot, the key of the selected slot
+    /// fires, any other value releases); `fired` lists the slot of every reload the trigger
+    /// started.
     struct Sim<'a, F: Fn(u32) -> u16> {
         ready: F,
         clock: &'a core::cell::Cell<u32>,
@@ -442,10 +447,11 @@ mod tests {
         assert_eq!((r, ms), (Reloaded::Loaded, RETURN_MS));
     }
 
-    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS (multiboot.py MultibootTrigger
-    /// builds the trigger from them, regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B are generated from them); the
-    /// slot B key differs from the slot A key in both bit orders (no false slot A trigger), and from 0 (the release
-    /// value); slot B's reload offset is the program / erase guard's slot B.
+    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS
+    /// (multiboot MultibootTrigger builds the trigger from them, regs::RELOAD_KEY / RELOAD_KEY_B /
+    /// RELOAD_SLOT_B are generated from them); the slot B key differs from the slot A key in both
+    /// bit orders (no false slot A trigger), and from 0 (the release value); slot B's reload offset
+    /// is the program / erase guard's slot B.
     #[test]
     fn reload_keys_follow_fpga_table() {
         use crate::regs::{RELOAD_KEY, RELOAD_KEY_B};

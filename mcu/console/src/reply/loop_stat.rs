@@ -1,5 +1,5 @@
-//! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw records (reply::raw;
-//! the host text in the host decoder, pinned against the former fw text by its selftest).
+//! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw
+//! records (reply::raw; the host text in the host decoder, pinned by its selftest).
 use super::raw::{rec, words};
 use crate::Action;
 
@@ -34,12 +34,13 @@ pub struct LoopStatus<'a> {
     pub ev_by: [u32; fpgamap::events::BY_SLOTS],
 }
 
-/// `LOOP?` as the raw record (reply::raw) `%LOOP <last> <p99 known> <count> <p99> <max> <ex> <exmax> <stack free> <of>
-/// <sweep us> <passes> <bands> <band max> <push errors> <shmax> <tag> <maxsh> <zlp> <setup> <out> <over5ms> <ev u> <ev o>
-/// <by per holder ...>` (`last` a string token, `p99 known` 0 = the open last bin); the host decoder shows
-/// it as the former text `LOOP n <count> p99 <us|open> max .. stack free <f> of <t> sweep us .. passes .. bands .. band max ..
-/// push errors .. last <none|length|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev u/o by
-/// <holder>:<n> ..|by -`.
+/// `LOOP?` as the raw record (reply::raw) `%LOOP <last> <p99 known> <count> <p99> <max> <ex>
+/// <exmax> <stack free> <of> <sweep us> <passes> <bands> <band max> <push errors> <shmax> <tag>
+/// <maxsh> <zlp> <setup> <out> <over5ms> <ev u> <ev o> <by per holder ...>` (`last` a string token,
+/// `p99 known` 0 = the open last bin); the host decoder shows it as the text `LOOP n <count> p99
+/// <us|open> max .. stack free <f> of <t> sweep us .. passes .. bands .. band max .. push errors ..
+/// last <none|length|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev
+/// u/o by <holder>:<n> ..|by -`.
 pub fn loop_status(v: &LoopStatus) -> Action {
     rec("LOOP", |r| {
         r.tok(v.last_push_error);
@@ -120,7 +121,7 @@ mod tests {
                      ev_by: [fpgamap::events::BY_SHOWN_MAX; fpgamap::events::BY_SLOTS] }
     }
 
-    // The host text of each record below: the host decoder's selftest (same raw literals, the former fw text).
+    // The host text of each record below: the host decoder's selftest (same raw literals).
     #[test]
     fn loop_status_record_and_worst_case() {
         let mut v = status(7);
@@ -133,7 +134,7 @@ mod tests {
         v.ev_by[fpgamap::events::BY_NONE] = 1;
         v.p99_us = Some(100_000);
         assert_eq!(text(loop_status(&v)), "%LOOP none 1 7 186a0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 2 0 0 0 0 0 1\r\n");
-        // every field at its widest fits LINE_CAP (the former text cut its `ev` tail there)
+        // every field at its widest fits LINE_CAP (the `ev` tail is not cut)
         text(loop_status(&status(0x7fff_ffff)));
     }
 

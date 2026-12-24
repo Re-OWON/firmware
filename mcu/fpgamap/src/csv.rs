@@ -22,7 +22,7 @@ pub const LABELS: [&str; 9] = [
     "Time interval\t\t  :",
 ];
 
-/// One waveform export. Samples are signed ADC codes (read-out FIFO, docs/47 7.3), 0 = the screen centre; GND
+/// One waveform export. Samples are signed ADC codes (read-out FIFO), 0 = the screen centre; GND
 /// sits at the trace position, so a row prints `code * uv_per_code - pos_uv`.
 #[derive(Clone, Copy)]
 pub struct Csv<'a> {
@@ -267,10 +267,10 @@ pub const PASS_POPS: u32 = crate::window::WIN_MAX as u32;
 /// Longest row text: a 5-digit index (rows <= 65536), ',', a signed fixed-point i64 (<= 21 characters), CRLF.
 pub const ROW_MAX: usize = 32;
 /// Total-save deadline: a save still running this long after its request ends as 'Busy' (fw
-/// csv_io.rs, the partial file removed as on every early end), so no step can hold the take for ever. The longest
-/// K64 export (one cluster a pass, every row ROW_MAX bytes) stays below it at 300 ms a pass
-/// (test `save_deadline_covers_a_k64_export`; HYPOTHESIS: a pass with one 4 KB sector write is well under 300 ms,
-/// unit check LOOP? during an export).
+/// csv_io.rs, the partial file removed as on every early end), so no step can hold the take for
+/// ever. The longest K64 export (one cluster a pass, every row ROW_MAX bytes) stays below it at 300
+/// ms a pass (test `save_deadline_covers_a_k64_export`).
+/// HYPOTHESIS: one pass with a 4 KB sector write is under 300 ms; LOOP? during an export shows it.
 pub const SAVE_DEADLINE_MS: u32 = 180_000;
 
 /// The save started at `started_ms` is past SAVE_DEADLINE_MS at `ms` (wrapping ms counter).
@@ -363,10 +363,11 @@ pub const fn pops_per_row(pairs: bool) -> u32 {
     if pairs { 2 } else { 1 }
 }
 
-/// The written samples [lo, hi) of a taken record: `part` = its written part at READY (`take::placed_part`,
-/// `Partial::samples`: a roll record = its last `Acq::roll_filled` samples, a deep record cut by a stop request =
-/// `window::cut_samples` clamped to the record, the rules of take::Plan::set_roll_take_len / set_cut; every other
-/// record = all of it). PEAK: whole pairs (record sample 0 starts a (min, max) pair, docs/47 section 1).
+/// The written samples [lo, hi) of a taken record: `part` = its written part at READY
+/// (`take::placed_part`, `Partial::samples`: a roll record = its last `Acq::roll_filled` samples, a
+/// deep record cut by a stop request = `window::cut_samples` clamped to the record, the rules of
+/// take::Plan::set_roll_take_len / set_cut; every other record = all of it). PEAK: whole pairs
+/// (record sample 0 starts a (min, max) pair).
 pub fn record_part(acq: &crate::acq::Acq, part: crate::take::Partial) -> (u32, u32) {
     let (lo, hi) = part.samples(acq);
     if acq.peak_active() {
@@ -752,13 +753,14 @@ mod tests {
         assert!(cases > 1000, "{cases}");
     }
 
-    /// The CSV of a held non-roll deep record cut by a stop request holds its written rows only. Table
-    /// K32 DUAL, K32 PEAK and K64 SINGLE at every timebase where the record is deep (PASS, ZIP and INTERP windows) x
-    /// windows centred and at both h_pos ends x end 0 / half the post part / the whole post part before the record's x take_len full / half /
-    /// 1000 / 1 / 0: a row whose read point reaches a sample outside `window::written_until` [lo, hi) is code 127
-    /// ('5.08') and never reaches the text; the kept rows are contiguous; a complete record keeps every row.
-    /// The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no register read, no row masked. K32
-    /// SINGLE fills its slot: one sample less than the record (docs/47 section 7.3).
+    /// The CSV of a held non-roll deep record cut by a stop request holds its written rows only.
+    /// Table K32 DUAL, K32 PEAK and K64 SINGLE at every timebase where the record is deep (PASS,
+    /// ZIP and INTERP windows) x windows centred and at both h_pos ends x end 0 / half the post
+    /// part / the whole post part before the record's x take_len full / half / 1000 / 1 / 0: a row
+    /// whose read point reaches a sample outside `window::written_until` [lo, hi) is code 127
+    /// ('5.08') and never reaches the text; the kept rows are contiguous; a complete record keeps
+    /// every row. The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no
+    /// register read, no row masked. K32 SINGLE fills its slot: one sample less than the record.
     #[test]
     fn cut_deep_record_exports_written_rows_only() {
         use crate::acq::{Acq, Depth};
@@ -901,8 +903,8 @@ mod tests {
         fpga_model::RegFile::with(fpga_model::Take::held(std::vec![record], STOPPED | DONE_ANY))
     }
 
-    /// The elements [lo, hi) of the record `acq` with the samples `ch` (docs/47 section 3), written across the end of its
-    /// ring; lane 0 of the element `pre` triggered if `triggered`. SINGLE: the samples `ch[0]`.
+    /// The elements [lo, hi) of the record `acq` with the samples `ch`, written across the end of
+    /// its ring; lane 0 of the element `pre` triggered if `triggered`. SINGLE: the samples `ch[0]`.
     fn record(acq: &crate::acq::Acq, ch: [&[i8]; 2], (lo, hi): (usize, usize), triggered: bool) -> Record {
         let regs = acq.regs();
         let fmt = if acq.peak_active() { Fmt::Peak } else if regs.single() { Fmt::Single } else { Fmt::Dual };
@@ -960,7 +962,7 @@ mod tests {
 
     /// A complete K32 DUAL (CH2 source) and K64 SINGLE record: the clusters joined equal byte for
     /// byte the text of `Csv { samples }` over the record, rows = record length (SINGLE round the
-    /// whole ring: one less, docs/47 section 7.3); 'Time interval' = 1 / rate; the FIFO words of
+    /// whole ring: one less); 'Time interval' = 1 / rate; the FIFO words of
     /// the rows once, two rows in a SINGLE word; one CMD_TAKE, one CMD_RELEASE, no CMD_REWINDOW.
     #[test]
     fn record_export_is_the_csv_text_of_the_record() {
@@ -1042,9 +1044,10 @@ mod tests {
         assert_eq!(record_part(&roll, Partial::Roll { take_len: 0 }), (32768, 32768), "nothing written");
     }
 
-    /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, docs/47 section 2 (PEAK bytes, minimum first) and 7.3,
-    /// meas_stream::Timing::with_pairs) exports one row per pair = the pair mean (rounded half up, the ZIP row rule):
-    /// rows = depth / 2, rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
+    /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, PEAK bytes minimum
+    /// first, meas_stream::Timing::with_pairs) exports one row per
+    /// pair = the pair mean (rounded half up, the ZIP row rule): rows = depth / 2, rows x 'Time
+    /// interval' = the record time; a cut PEAK record keeps whole pairs.
     #[test]
     fn record_export_peak_rows_are_pair_means() {
         use crate::acq::{Acq, Depth};

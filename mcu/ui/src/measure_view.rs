@@ -181,7 +181,7 @@ fn as_value(k: usize, x: i64) -> Value {
 #[inline(never)]
 fn stat_text(label: &str, k: usize, x: Option<i64>, probe: u16) -> Text24 {
     let mut t = Text24::new();
-    // Plain writes, no write!: core::fmt::write sits in slow flash (hot_calls.py, statsband2).
+    // Plain writes, no write!: core::fmt::write sits in slow flash.
     let _ = t.write_str(label);
     let _ = t.write_char(':');
     put_value(&mut t, x.map(|x| as_value(k, x)), probe);

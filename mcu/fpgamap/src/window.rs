@@ -10,9 +10,10 @@ pub fn take<B: Bus>(bus: &mut B, _claim: &mut crate::readout::Claim<'_>) {
     bus.strobe_word(regs::CMD_TAKE, 1);
 }
 
-/// `take` unless no record can come (docs/46 §3): status stopped [0] with no DONE record (done_any [1] = 0)
-/// and roll (0x13) off = a hold with nothing recorded: no CMD_TAKE, false (the caller answers 'no record' at once,
-/// without the READY deadline). Every other case takes and returns true. `roll` = the ROLL row the fw wrote.
+/// `take` unless no record can come: status stopped [0] with no DONE record (done_any [1] = 0) and
+/// roll (0x13) off = a hold with nothing recorded: no CMD_TAKE, false (the caller answers 'no
+/// record' at once, without the READY deadline). Every other case takes and returns true. `roll` =
+/// the ROLL row the fw wrote.
 pub fn take_record<B: Bus>(bus: &mut B, roll: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
     let status = bus.read_row(regs::STATUS);
     if !roll && status & regs::status::STOPPED != 0 && status & regs::status::DONE_ANY == 0 {
@@ -32,9 +33,10 @@ pub fn release<B: Bus>(bus: &mut B) {
     bus.strobe_word(regs::CMD_RELEASE, 1);
 }
 
-/// Re-window (docs/46 0x5B): the claimed record of the host take again, through the window rows as now written (READY
-/// drops, then rises with the new window); no new take, so a run-mode reader reads one record per claim (take::Plan).
-/// Without a claim the FPGA does nothing (READY never comes).
+/// Re-window (the register map 0x5B): the claimed record of the host take again, through the window
+/// rows as now written (READY drops, then rises with the new window); no new take, so a run-mode
+/// reader reads one record per claim (take::Plan). Without a claim the FPGA does nothing (READY
+/// never comes).
 pub fn rewindow<B: Bus>(bus: &mut B) {
     bus.strobe_word(regs::CMD_REWINDOW, 1);
 }
@@ -183,7 +185,8 @@ mod tests {
     #[test]
     fn write_order() {
         let mut b = RegFile::default();
-        // docs/47 section 7.3: zip_m1 = ratio - 1, win_offset = first sample - trigger sample, win_words = FIFO words
+        // The record contract: zip_m1 = ratio - 1, win_offset = first sample - trigger sample,
+        // win_words = FIFO words
         write(&mut b, &Window { mode: Mode::Zip(10), win_start: 1997, win_len: 600 }, Place { zero: 2000, single: false });
         assert_eq!(b.writes(), vec![(addr::ZIP_M1, 9), (addr::WIN_OFFSET, 0xFFFD), (addr::WIN_WORDS, 600)]);
         // SINGLE: two points in a word

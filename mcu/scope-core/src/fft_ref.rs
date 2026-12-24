@@ -87,8 +87,8 @@ pub fn bin_codes(codes: &[i8], win: Window) -> Vec<f64> {
     bin_db(codes, win).iter().map(|db| db / DB_PER_CODE + crate::fft::ZERO_DBFS_CODE as f64).collect()
 }
 
-/// FPGA fold (docs/45 §5): span = B >> zoom (>= 512 bins), start <= B - span, column = (k - start) 300 / span = the
-/// max of its bins (unrounded; dB or codes).
+/// FPGA fold: span = B >> zoom (>= 512 bins), start <= B - span, column = (k - start) 300 / span =
+/// the max of its bins (unrounded; dB or codes).
 pub fn fold(bins: &[f64], start: usize, zoom: u32) -> Vec<f64> {
     let b = bins.len();
     let mut span = b;

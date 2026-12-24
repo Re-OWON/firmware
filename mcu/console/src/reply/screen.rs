@@ -85,8 +85,9 @@ pub struct XwReport {
     pub first: Option<(u8, u16, u16, u16, u16)>,
 }
 
-/// The record `%XW <dset> <snctl0> <snwtcfg0> <frames> <words> <bad_frames> <mismatch> <timeouts> <prev> <next> <upload_cyc>
-/// <dma 0|1> <push_err> <pairs count zero q_min q_max ticks_min ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the former text).
+/// The record `%XW <dset> <snctl0> <snwtcfg0> <frames> <words> <bad_frames> <mismatch> <timeouts>
+/// <prev> <next> <upload_cyc> <dma 0|1> <push_err> <pairs count zero q_min q_max ticks_min
+/// ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the text form).
 pub fn xw(r: &XwReport) -> Action {
     raw::rec("XW", |o| {
         o.ws(&[u32::from(r.dset), r.regs.0, r.regs.1, u32::from(r.frames), r.words, r.bad_frames, r.mismatched, r.timeouts, r.shift_prev, r.shift_next,

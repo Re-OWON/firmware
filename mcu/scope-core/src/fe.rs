@@ -178,8 +178,8 @@ impl GenOff {
     }
 }
 
-/// The largest offset DAC word: the offset DAC is a PWM whose high count runs 0..=30000 clocks of its period
-/// (fpga/hds307s/fectl.py OFS_PWM_PERIOD); a larger count is a constant high, no code of any calibration.
+/// The largest offset DAC word: the offset DAC is a PWM whose high count runs 0..=30000 clocks of
+/// its period; a larger count is a constant high, no code of any calibration.
 const OFFSET_DAC_MAX: u16 = 30000;
 
 /// Byte offsets of the fields in a calibration record of the TABLE.BIN layout.
@@ -272,14 +272,16 @@ impl Cal {
         cal.usable().then_some(cal)
     }
 
-    /// Whether every word the front end divides by or writes to a converter is in the range the hardware and the code
-    /// can take, for the ranges `RANGE_MIN..=RANGE_MAX` of both channels (the other 10 of 16 table cells are not used
-    /// and are 0 in a good record, so they are not looked at). An erased (0xFF) or zeroed record fails, a flash bit error
-    /// in one word mostly does. The limits are the word's, not a unit's data:
-    /// - offset DAC end points: a PWM high count of the 30000-clock period (`OFFSET_DAC_MAX`; fpga/hds307s/fectl.py
-    ///   OFS_PWM_PERIOD), so 0..=30000; the two ends differ, as `half_gain` divides by `dac_span`;
-    /// - ADC gain word: a signed 16-bit factor (`Fe::gain` is written as i16, 0x400 = 1.0; `half_gain` divides by it),
-    ///   so 1..=0x7FFF: 0 divides by zero, 0xFFFF reads as -1 (the erased value).
+    /// Whether every word the front end divides by or writes to a converter is in the range the
+    /// hardware and the code can take, for the ranges `RANGE_MIN..=RANGE_MAX` of both channels (the
+    /// other 10 of 16 table cells are not used and are 0 in a good record, so they are not looked
+    /// at). An erased (0xFF) or zeroed record fails, a flash bit error in one word mostly does. The
+    /// limits are the word's, not a unit's data:
+    /// - offset DAC end points: a PWM high count of the 30000-clock period (`OFFSET_DAC_MAX`), so
+    ///   0..=30000; the two ends differ, as `half_gain` divides by `dac_span`;
+    /// - ADC gain word: a signed 16-bit factor (`Fe::gain` is written as i16, 0x400 = 1.0;
+    ///   `half_gain` divides by it), so 1..=0x7FFF: 0 divides by zero, 0xFFFF reads as -1 (the
+    ///   erased value).
     fn usable(&self) -> bool {
         (0..2).all(|c| {
             (RANGE_MIN as usize..=RANGE_MAX as usize).all(|r| {
@@ -440,10 +442,11 @@ impl Fe {
         FrontEnd { coupling: self.coupling_code[c], atten: self.atten[c] == 1, bw_limit, gain: self.gain_code[c] }
     }
 
-    /// Interface v3 clamp rows (docs/46 §4): the clamp precomputed in the pad domain, per ADC group:
-    /// over_thr = min(hi, 127) - ofs, under_thr = max(lo, -128) - ofs (signed 10), clamp_vals = {clip8(hi), clip8(lo)}.
-    /// The FPGA takes pad > over_thr -> clip8(hi), pad < under_thr -> clip8(lo), else pad + ofs: the same value as the
-    /// two-step clamp of the same Fe words (ofs = the 8-bit ADC_OFS row, hi/lo = the 9-bit CLAMP rows; host test k5_tests).
+    /// Clamp rows of the FPGA: the clamp precomputed in the pad domain, per ADC group: over_thr =
+    /// min(hi, 127) - ofs, under_thr = max(lo, -128) - ofs (signed 10), clamp_vals = {clip8(hi),
+    /// clip8(lo)}. The FPGA takes pad > over_thr -> clip8(hi), pad < under_thr -> clip8(lo), else
+    /// pad + ofs: the same value as the two-step clamp of the same Fe words (ofs = the 8-bit
+    /// ADC_OFS row, hi/lo = the 9-bit CLAMP rows; host test k5_tests).
     pub fn v3_clamp_rows(&self) -> V3Clamp {
         let mut r = V3Clamp::default();
         for g in 0..2 {
@@ -576,8 +579,8 @@ mod tests {
         assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
     }
 
-    /// An erased or damaged record is refused, by `parse` and by `parse_master` (CAL-CHECK): the good records parse, each
-    /// bad one gives None. The made-up record is the good one.
+    /// An erased or damaged record is refused, by `parse` and by `parse_master`: the good records
+    /// parse, each bad one gives None. The made-up record is the good one.
     #[test]
     fn damaged_record_is_refused() {
         let master = |t: &[u8]| Cal::parse_master(&t[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]);
@@ -775,7 +778,7 @@ mod k5_tests {
         (pad + ofs).min(hi).max(lo).clamp(-128, 127)
     }
 
-    /// Interface v3 FPGA clamp (docs/46 §4): two compares against the precomputed rows.
+    /// FPGA clamp: two compares against the precomputed rows.
     fn v3_clamp(pad: i32, ofs: i32, r: &V3Clamp, g: usize) -> i32 {
         let (over, under) = (sext(r.over_thr[g] as u32, 10), sext(r.under_thr[g] as u32, 10));
         if pad > over {
@@ -833,9 +836,9 @@ mod invert_tests {
 
     use crate::test_record::TABLE;
 
-    /// The FPGA sample path of ADC group `g` for one pad code, from the register rows the fw writes (fpgamap::fe
-    /// WriteFe::write: masks below) = fpga/hds307s/frontend.py `sample_path`: offset + clamp, signed 12-bit
-    /// gain x clamped, product / 1024 rounded to the nearest code (a half rounds up), saturation to 8 bits, GND
+    /// The FPGA sample path of ADC group `g` for one pad code, from the register rows the fw writes
+    /// (fpgamap::fe WriteFe::write: masks below): offset + clamp, signed 12-bit gain x clamped,
+    /// product / 1024 rounded to the nearest code (a half rounds up), saturation to 8 bits, GND
     /// coupling = the gnd_pos row.
     fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
         let k5 = fe.v3_clamp_rows();

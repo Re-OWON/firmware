@@ -9,7 +9,7 @@ use crate::meas_stream::{LevelResult, Sums, TimingResult, SUB};
 
 const FS_PER_MILLI: u64 = 1_000_000_000_000_000; // 1e15: ps x mSa/s
 
-/// One channel's FPGA counter of the last snap_stats (docs/37 'counter').
+/// One channel's FPGA counter of the last snap_stats.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StatsRaw {
     /// Rising events in the counter window after the first and clocks from the first to the last (widths: the register table).
@@ -17,11 +17,11 @@ pub struct StatsRaw {
     pub ticks: u32,
 }
 
-/// FPGA core clock of the stats counter ticks (docs/37 'counter': f = events x 1e9 / (ticks x 8 ns)).
+/// FPGA core clock of the stats counter ticks: f = events x 1e9 / (ticks x 8 ns).
 pub const COUNTER_CLOCK_HZ: u64 = 125_000_000;
 
-/// Frequency in mHz of the reciprocal counter (stats events / ticks, docs/37: rising events
-/// after the first over the clocks between the first and the last; SINGLE counts both lanes, ticks stay clocks).
+/// Frequency in mHz of the reciprocal counter (stats events / ticks: rising events after the first
+/// over the clocks between the first and the last; SINGLE counts both lanes, ticks stay clocks).
 /// Independent of the timebase (window ~67 ms, longer for slow signals); None without two events.
 pub fn counter_milli_hz(s: &StatsRaw) -> Option<u64> {
     if s.events == 0 || s.ticks == 0 {
@@ -60,9 +60,9 @@ pub fn milli_code_to_uv(milli_code: i64, vdiv_uv: u64) -> i64 {
     milli_code * vdiv_uv as i64 / (crate::fe::PX_PER_DIV as i64 * 1000)
 }
 
-/// Window of the FPGA running mean (TRIG_MEAN_CH1 / _CH2, fpga/hds307s/trigger.py): 2^22 clocks of 8 ns, every
-/// full-rate sample (the raw stream after offset, clamp, gain, saturation = the record's code domain), floored to a
-/// signed 8-bit code.
+/// Window of the FPGA running mean (TRIG_MEAN_CH1 / _CH2): 2^22 clocks of 8 ns, every full-rate
+/// sample (the raw stream after offset, clamp, gain, saturation = the record's code domain),
+/// floored to a signed 8-bit code.
 pub const RUN_MEAN_PS: u64 = 33_554_432_000;
 const _: () = assert!(RUN_MEAN_PS == (1 << 22) * 8_000);
 
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(counter_milli_hz(&s(0, 0)), None, "no event at all");
         assert_eq!(counter_milli_hz(&s(5, 0)), None);
         assert_eq!(counter_milli_hz(&s(0, 1000)), None);
-        // docs/37 tb: P = 1000 clocks -> 125 kHz; 1 kHz: 66 events over 66 x 125000 clocks
+        // counter window: P = 1000 clocks -> 125 kHz; 1 kHz: 66 events over 66 x 125000 clocks
         assert_eq!(counter_milli_hz(&s(8388, 8_388_000)), Some(125_000_000));
         assert_eq!(counter_milli_hz(&s(66, 66 * 125_000)), Some(1_000_000));
         // 10 MHz: 838860 events of 12.5 clocks
@@ -764,16 +764,18 @@ mod tests {
         assert_eq!(run_mean_margin_milli(255, u64::MAX), 1 << 28, "capped, no overflow");
     }
 
-    /// The FPGA running mean as fw gets it: Trigger._means (fpga/hds307s/trigger.py) keeps `total[nb:nb+16]` of the two's
-    /// complement sum = floor(mean x 256) as signed 8.8; capture_run_means (fpgamap shadow/pops.rs) takes `(raw as i16 >> 8) as i8`,
-    /// an arithmetic shift = floor again. `mean_milli` = the true mean in milli-codes.
+    /// The FPGA running mean as fw gets it: the FPGA keeps `total[nb:nb+16]` of the two's
+    /// complement sum = floor(mean x 256) as signed 8.8; capture_run_means (fpgamap shadow/pops.rs)
+    /// takes `(raw as i16 >> 8) as i8`, an arithmetic shift = floor again. `mean_milli` = the true
+    /// mean in milli-codes.
     fn fpga_run_mean(mean_milli: i32) -> i8 {
         let raw = (mean_milli as i64 * 256).div_euclid(1000) as i16;
         (raw >> 8) as i8
     }
 
-    /// STATS-RM-TEST: the running mean is the FLOOR (also below 0), so the true mean lies in [rm, rm + 1) codes, the window
-    /// `mean_milli_code_at` clamps to (+- margin). Mean just below / above a code step, ground 0 and ground -2.
+    /// The running mean is the FLOOR (also below 0), so the true mean lies in [rm, rm + 1) codes,
+    /// the window `mean_milli_code_at` clamps to (+- margin). Mean just below / above a code step,
+    /// ground 0 and ground -2.
     #[test]
     fn run_mean_floor_matches_clamp_window() {
         let rate = 500_000_000u64;

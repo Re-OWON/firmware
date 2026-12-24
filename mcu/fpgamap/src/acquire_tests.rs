@@ -192,8 +192,9 @@ fn acquire_shot_hold_and_release() {
     assert!(bus.take().is_empty() && a.run_state() == RunState::Stopped { shot: false });
 }
 
-/// RUN/STOP during a screenshot: a stop keeps the release from resuming; a resume before the release returns to the
-/// hold, so the release resumes again (the fw's former (stopped, shot_hold) pair, register sequence unchanged).
+/// RUN/STOP during a screenshot: a stop keeps the release from resuming; a resume before the
+/// release returns to the hold, so the release resumes again (the register sequence of the fw's
+/// (stopped, shot_hold) pair).
 #[test]
 fn acquire_run_stop_during_a_shot_hold() {
     let mut setup = shot_setup();
@@ -215,9 +216,10 @@ fn acquire_run_stop_during_a_shot_hold() {
     assert_eq!(a.run_state(), RunState::Running);
 }
 
-/// The screenshot's stop and its resume bump the record generation (as RUN/STOP), so a shadow run in
-/// flight across them aborts ("record changed") instead of popping a window whose CMD_REWINDOW the FPGA ignored (the
-/// claim dropped by CMD_RUN_HOLD / CMD_ARM, readout.py:117,167-169); a hold / release that writes nothing keeps it.
+/// The screenshot's stop and its resume bump the record generation (as RUN/STOP), so a shadow run
+/// in flight across them aborts ("record changed") instead of popping a window whose CMD_REWINDOW
+/// the FPGA ignored (the claim dropped by CMD_RUN_HOLD / CMD_ARM, readout); a hold / release that
+/// writes nothing keeps it.
 #[test]
 fn shot_hold_and_release_bump_the_record_generation() {
     let mut setup = shot_setup();
@@ -333,9 +335,10 @@ fn segment_view_follows_the_pick_and_the_generation() {
     assert_eq!(a.segment_view(&mut bus, &setup).1, 0, "a new sequence: the newest finished");
 }
 
-/// FIX-RUNSTATE FPGAMAP-1: a screenshot in a running 16-segment sequence: the stop shows the newest finished
-/// segment (SEG_SEL = SEG_COUNT - 1); the release restarts the sequence, so SEG_SEL goes back to the newest of the
-/// new one (segments - 1, as `start` and `resume_setup`) before CMD_ARM; `segment_view` and the held sequence agree.
+/// A screenshot in a running 16-segment sequence: the stop shows the newest finished segment
+/// (SEG_SEL = SEG_COUNT - 1); the release restarts the sequence, so SEG_SEL goes back to the newest
+/// of the new one (segments - 1, as `start` and `resume_setup`) before CMD_ARM; `segment_view` and
+/// the held sequence agree.
 #[test]
 fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
     let setup = Setup { sweep: crate::acq::Sweep::Normal, seg_lp: 4, ..Setup::default() };
@@ -355,9 +358,9 @@ fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
     assert_eq!(a.run_state(), RunState::Running);
 }
 
-/// FIX-RUNSTATE FPGAMAP-2: RUN in `Stopped { shot: true }` (the user stopped during a screenshot): the recorder stays
-/// stopped for the read-back (no RUN, no CMD_ARM), the state is ShotHold, the generation bumps once; the one resume
-/// is the release's.
+/// RUN in `Stopped { shot: true }` (the user stopped during a screenshot): the recorder stays
+/// stopped for the read-back (no RUN, no CMD_ARM), the state is ShotHold, the generation bumps
+/// once; the one resume is the release's.
 #[test]
 fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
     let mut setup = shot_setup();

@@ -64,17 +64,18 @@ pub const TRIG_HYST: i16 = 12;
 pub enum Depth {
     K4,
     K8,
-    /// Shadow record depths 8192 / 16384 (../docs/30-take-plan §2 step 4: FFT test rows, test rows
-    /// T1/T2); set by the console `SHADOW DEPTH`, and S16K also by menu_choices when Measure > FFT > Points is 16K (the held roll record has the 16K FFT, a running one none); K8's rate row (same sample rate, longer record).
+    /// Shadow record depths 8192 / 16384; set by the console `SHADOW DEPTH`, and S16K also by
+    /// menu_choices when Measure > FFT > Points is 16K (the held roll record has the 16K FFT, a
+    /// running one none); K8's rate row (same sample rate, longer record).
     S8K,
     S16K,
     /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole store, 32768
     /// elements) in DUAL and PEAK; a SINGLE K32 record (32768 one-byte samples) fits one slot and is a slot record
     /// (`AcqRegs::deep`). Rate row derived (`fit_rate_index`).
     K32,
-    /// Deep record 65536 samples, one channel only (deep-depth review): SINGLE at every timebase (INTERLEAVE = 1,
-    /// packed SINGLE below 250 MSa/s, docs/32), depth word 0 (docs/46 0x1A: 0 in the sample domain = 65536,
-    /// map_rev 3). Rate row derived (`fit_rate_index`, one channel). Offered only with exactly one channel on.
+    /// Deep record 65536 samples, one channel only: SINGLE at every timebase (INTERLEAVE = 1,
+    /// packed SINGLE below 250 MSa/s), depth word 0 (0 in the sample domain = 65536, map_rev 3).
+    /// Rate row derived (`fit_rate_index`, one channel). Offered only with exactly one channel on.
     K64,
 }
 
@@ -181,7 +182,7 @@ impl AcqMode {
     }
 }
 
-/// Largest HiRes k the 0x23 row holds (4-bit field `hires_log2`, docs/46).
+/// Largest HiRes k the 0x23 row holds (4-bit field `hires_log2`).
 pub const HIRES_LOG2_MAX: u8 = 15;
 
 /// Largest segments setting (0x1B: values above 4 act as 4): 16 segments.
@@ -214,9 +215,11 @@ pub const fn seg_log2_of(regs: &AcqRegs, choice: u8) -> u8 {
 /// Bytes of one ring of a record without segments (`ring_log2` 1: two rings); a deep record has the whole store.
 pub const SLOT_BYTES: u32 = 32768;
 
-/// First roll (scan) timebase: 50 ms/div (tb 21; 12 divisions = 0.6 s per screen). OWN criterion (roll review
-/// CHANGED): roll where one screen takes >= 0.5 s to fill (20 ms/div = 0.24 s stays triggered), AUTO only because
-/// our recorder never arms in scan. HYPOTHESIS until the unit row judges it as the user would.
+/// First roll (scan) timebase: 50 ms/div (tb 21; 12 divisions = 0.6 s per screen). Roll where one
+/// screen takes >= 0.5 s to fill (20 ms/div = 0.24 s stays triggered), AUTO only because our
+/// recorder never arms in scan.
+/// HYPOTHESIS: 0.5 s per screen is where a user expects the roll display; a unit row at 20 and 50
+/// ms/div that a user judges differently shows it wrong.
 pub const ROLL_FROM_TB: u8 = 21;
 
 /// Fixed part of a take's READY deadline: the take / re-window, the status poll cadence and the recorder's AUTO
@@ -311,8 +314,8 @@ impl Acq {
             && crate::window::zip_fits_rate(self, rate_milli_of(i))
     }
 
-    /// Samples per record element in the readout (readout.py sample_dom): 2 for SINGLE (interleave) and PEAK (one
-    /// (min, max) pair per channel), else 1.
+    /// Samples per record element in the readout: 2 for SINGLE (interleave) and PEAK (one (min,
+    /// max) pair per channel), else 1.
     pub fn sample_dom(&self) -> u32 {
         self.centred_regs().sample_dom()
     }
@@ -514,9 +517,9 @@ impl AcqRegs {
         self.seg_log2 > 0
     }
 
-    /// Interface v3 row SAMPLE_RELOAD (docs/46 §4): the interval - 1 the FPGA reloads,
-    /// 2 x div - 1 for dual PEAK (peak and not interleaved), else max(div, 1) - 1. Same interval as the earlier FPGA built
-    /// from SAMPLE_DIV (reload_next in the earlier fpga/hds307s/frontend.py; host test k3_reload_matches_v2).
+    /// SAMPLE_RELOAD row: the interval - 1 the FPGA reloads, 2 x div - 1 for dual PEAK (peak and
+    /// not interleaved), else max(div, 1) - 1. Same interval as the divider-based reload below
+    /// (host test k3_reload_matches_v2).
     pub fn v3_sample_reload(&self) -> u32 {
         let base = self.sample_div.max(1);
         if self.mode.is_peak() && !self.interleave { 2 * base - 1 } else { base - 1 }
@@ -554,7 +557,7 @@ pub struct Trig {
     pub qual: TrigQual,
 }
 
-/// Trigger type (FPGA row 0x3F bits [2:0], fpga/hds307s/trigger.py).
+/// Trigger type (FPGA row 0x3F bits [2:0]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum TrigKind {
@@ -1135,7 +1138,8 @@ mod tests {
 mod k3_tests {
     use super::*;
 
-    /// Earlier FPGA reload (frontend.py: base_m1 = div == 0 ? 0 : div - 1; dual PEAK -> {base_m1, 1}), 33 bits.
+    /// Reference reload of the divider stage: base_m1 = div == 0 ? 0 : div - 1; dual PEAK ->
+    /// {base_m1, 1}, 33 bits.
     fn earlier_reload(div: u32, peak: bool, single: bool) -> u64 {
         let base_m1 = if div == 0 { 0 } else { div as u64 - 1 };
         if peak && !single { (base_m1 << 1) | 1 } else { base_m1 }
@@ -1157,7 +1161,7 @@ mod k3_tests {
     }
 }
 
-/// TRIG_SWEEP values (docs/33 'auto').
+/// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 // u8 (was u16): keeps start::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
 #[repr(u8)]

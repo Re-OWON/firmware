@@ -155,7 +155,7 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
     assert_eq!(sc.zero_row, [centre - s.ch[0].pos, centre - s.ch[1].pos]);
 }
 
-/// CURSOR-TRIG-ZERO: a time cursor on the trigger marker's column reads 0 at every horizontal position and timebase, the
+/// A time cursor on the trigger marker's column reads 0 at every horizontal position and timebase, the
 /// next column reads one pixel of time, the largest positions at the fastest timebase do not overflow.
 #[test]
 fn time_cursor_on_the_trigger_marker_reads_zero() {
@@ -573,7 +573,7 @@ fn dirty_other_pages_ignore_scope_values() {
 
 // ---- The held record's decode list on the bus row
 
-/// Measure > Decode (F4) > UART (F1), menu closed: the bus row is drawn.
+/// Measure > Decode > UART, menu closed: the bus row is drawn.
 fn decode_on(o: &mut Own) {
     use crate::menu::Key;
     for (i, k) in [Key::Measure, Key::F4, Key::F1, Key::F1, Key::Return, Key::Return].into_iter().enumerate() {
@@ -1186,14 +1186,18 @@ fn gen_preview_cache_takes_no_sample_per_band() {
     }
 }
 
-/// (fresh-batch review): the changed-band count of each status-only update on the scope screen, as
-/// `BAND-COUNT <case> <n>/<BANDS>` lines, `n` = `screen::dirty(old, new).count_ones()`. Each UI merge quotes the lines; a rise over the ceiling table below fails the test (lowering a ceiling is the improvement to commit).
+/// Changed-band count of each status-only update on the scope screen, printed as one line per case
+/// (`<case> <n>/<BANDS>` after the label the test prints), `n` = `screen::dirty(old,
+/// new).count_ones()`. Each UI merge quotes the lines; a rise over the ceiling table below fails
+/// the test (lowering a ceiling is the improvement to commit).
 ///
 /// Run (main quotes the lines at each UI merge):
-///   cd mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui -- --nocapture band_count
+///   cd mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui \
+///     -- --nocapture band_count
 ///
-/// HYPOTHESIS: "status-only" = a change of a state the user reads off one widget (trigger state, Run/Stop marker, power
-/// symbol, menu-bar minute, note line, measure / counter value), not a change of a setting or of the waveform area.
+/// Here "status-only" = a change of a state the user reads off one widget (trigger state, Run/Stop
+/// marker, power symbol, menu-bar minute, note line, measure / counter value), not a change of a
+/// setting or of the waveform area.
 #[test]
 fn band_count_status_only_scope() {
     // (case, ceiling): today's measured count is the ceiling
@@ -1295,7 +1299,7 @@ fn overlay_about_beats_image() {
 }
 
 /// `Drawn` holds change keys, not the values of the analysis views: its size is what `Drawn::update` holds twice on its fw stack
-/// frame (stack_frames.sh: update <= 960 B). Host sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
+/// frame (fw stack-frame check: update <= 960 B). Host sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
 #[test]
 fn drawn_holds_keys_not_view_values() {
     assert!(core::mem::size_of::<screen::Drawn>() <= 832, "Drawn {} B", core::mem::size_of::<screen::Drawn>());
