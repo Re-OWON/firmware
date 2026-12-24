@@ -360,7 +360,7 @@ fn item(s: &[u8]) -> Result<(Param<'_>, usize, &[u8]), Error> {
     }
 }
 
-/// Value and used length of the decimal at the start of `s` (`[+-]digits[.digits][E[+-]digits]`; no mantissa digit =
+/// Value and used length of the decimal at the start of `s` (`[+-]digits[.digits][ws E[+-]digits]`; no mantissa digit =
 /// `NUMERIC_DATA`; an `E` without exponent digits is not part of the number). Own scanner: core's f64 parse has a
 /// 1652 B frame, over the stack guard's 1 KB limit (fw/src/stack_guard.rs). Up to 19 significant digits are kept
 /// (more = truncated); the exponent saturates.
@@ -400,8 +400,10 @@ pub(crate) fn decimal_value(s: &[u8]) -> Result<(Dec, usize), Error> {
     if !mantissa_digits {
         return Err(Error::NUMERIC_DATA);
     }
-    if matches!(s.get(i), Some(b'E' | b'e')) {
-        let mut j = i + 1;
+    // 488.2 7.7.2.1: whitespace may stand before the E (`1 E3`)
+    let e_at = i + s[i..].iter().take_while(|b| b.is_ascii_whitespace()).count();
+    if matches!(s.get(e_at), Some(b'E' | b'e')) {
+        let mut j = e_at + 1;
         let eneg = matches!(s.get(j), Some(b'-'));
         if matches!(s.get(j), Some(b'+' | b'-')) {
             j += 1;

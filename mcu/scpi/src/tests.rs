@@ -752,3 +752,26 @@ fn suffix_on_plain_items_is_an_error() {
     t.run(":DATA:OHM 1V");
     assert_eq!(t.errors(), [-224]);
 }
+/// IEEE 488.2 7.7.2.1: whitespace may precede the exponent `E`: `1 E3` = 1000 in every numeric item.
+#[test]
+fn space_before_exponent() {
+    let mut t = T::new();
+    t.run(":CH1:SCAL 1 E1");
+    assert_eq!((t.d.scale, t.d.last_suffix.as_str()), (10.0, ""));
+    for m in [":DATA:NUMB 1 E3", ":DATA:NUMB 1  e+3", ":DATA:PCT 1 E3", ":DATA:OHM 1 E3", ":DATA:OHM 1 E3 OHM"] {
+        t.d.scale = -1.0;
+        t.run(m);
+        assert_eq!(t.d.scale, 1000.0, "{m}");
+    }
+    t.run(":DATA:COUN 1 E3");
+    assert_eq!(t.d.count, 1000);
+    t.run(":CH1:DISP 0 E3");
+    assert!(!t.d.display);
+    assert!(t.errors().is_empty());
+    // an E that is no exponent stays a suffix
+    for (p, suf) in [("1 EX", "EX"), ("1 E", "E"), ("1 EV", "EV")] {
+        t.run(&std::format!(":CH1:SCAL {p}"));
+        assert_eq!((t.d.scale, t.d.last_suffix.as_str()), (1.0, suf), "{p}");
+    }
+}
+
