@@ -1878,3 +1878,78 @@ fn compute_any_step_order_is_defined() {
         }
     }
 }
+
+/// FNV-1a over `bytes`, continued from `h`.
+fn fnv(h: u64, bytes: impl IntoIterator<Item = u8>) -> u64 {
+    bytes.into_iter().fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The arena and the weight sum after a load or a compute step, as one number.
+fn digest(h: u64, run: &Run, arena: &[[i16; 2]; M]) -> u64 {
+    let points = arena.as_flattened().iter().flat_map(|v| v.to_le_bytes());
+    fnv(fnv(h, points), run.sum_w.to_le_bytes())
+}
+
+/// Digests of `load_and_window_bits_are_pinned`: per size (8K, 16K) and window (Rect, Hann,
+/// FlatTop) the records random pops, full-scale square, all codes -128.
+const PINNED_LOADS: [[[u64; 3]; 3]; 2] = [
+    [
+        [0xf497_5a11_4273_9e59, 0x9beb_a304_3bee_2003, 0xf439_ecce_8ac8_8e68],
+        [0xbbb9_4ab1_89e7_0de6, 0xc786_363e_4d0c_b6f1, 0x8338_b5b1_534d_61cf],
+        [0x902a_2302_e148_907e, 0xf4ea_b46d_b5b7_77a1, 0x07cd_6908_8dd5_0bef],
+    ],
+    [
+        [0x89dc_14df_938f_c989, 0x655c_d63c_f614_431c, 0xe4c3_f49a_4017_ebd8],
+        [0x53d9_681c_840c_d63a, 0x3eba_a1de_4a47_74d1, 0xdccd_dbfd_f668_3429],
+        [0xb567_8742_b331_436a, 0x8a60_e856_1722_e842, 0x1a34_9263_1cca_a41c],
+    ],
+];
+
+/// Every load the firmware runs (both record lengths, each read in its order, all windows), bit
+/// for bit: the arena and the weight sum after the pops of a read and after its window / twiddle
+/// step, and the spectrum with its peak at the end. The same bits for every way the pops are cut
+/// (64 = the firmware's pieces, 1000 and random ones cross the quarters of the record, 8192 =
+/// whole halves), on an arena that holds old data.
+#[test]
+fn load_and_window_bits_are_pinned() {
+    let mut next = rng(0x3c6e_f372_fe94_f82b);
+    let mut got = PINNED_LOADS;
+    for (si, size) in [FftSize::K8, FftSize::K16].into_iter().enumerate() {
+        let n = n_of(size);
+        let records: [Vec<u16>; 3] = [
+            (0..n).map(|_| next() as u16).collect(),
+            (0..n).map(|i| if (i / 37) % 2 == 0 { 0x80 } else { 0x7f }).collect(),
+            vec![0x80; n],
+        ];
+        for (wi, win) in WINDOWS.into_iter().enumerate() {
+            for (ri, pops) in records.iter().enumerate() {
+                let digests = [64usize, 1000, 8192, 0].map(|piece| {
+                    let mut run = Run::view(size, win, Fold::default());
+                    let mut arena = Box::new([[0x5a5ai16, -1234]; M]);
+                    let mut h = 0xcbf2_9ce4_8422_2325;
+                    for read in 0..size.reads() {
+                        let mut first = 0;
+                        while first < n {
+                            let len = if piece == 0 { 1 + next() as usize % 3000 } else { piece };
+                            let len = len.min(n - first);
+                            run.load(read, first, &pops[first..first + len], &mut arena);
+                            first += len;
+                        }
+                        h = digest(h, &run, &arena);
+                        run.compute(read, 0, &mut arena);
+                        h = digest(h, &run, &arena);
+                        for step in 1..FFT_COMPUTE_STEPS {
+                            run.compute(read, step, &mut arena);
+                        }
+                    }
+                    let s = run.spectrum();
+                    let codes = s.cols.iter().chain([&s.peak_code]).flat_map(|v| v.to_le_bytes());
+                    fnv(fnv(h, codes), s.peak_bin.to_le_bytes())
+                });
+                assert_eq!(digests, [digests[0]; 4], "{n} {win:?} record {ri}: a cut shows");
+                got[si][wi][ri] = digests[0];
+            }
+        }
+    }
+    assert!(got == PINNED_LOADS, "{got:#018x?}");
+}
