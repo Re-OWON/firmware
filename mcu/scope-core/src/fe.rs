@@ -171,7 +171,7 @@ pub struct Cal {
 /// Generator band PWM values with the generator off (`Cal::parse`).
 /// `band_word`: from the record on a model whose name holds "_LS", else `DEFAULT_BAND_WORD`.
 /// `band_ref`: the code at 0 mV on the record's offset line, which runs through the code F4 at
-/// `F0_MV` and the code FC at `F8_MV`; the division truncates toward 0.
+/// -1 V and the code FC at +1 V: F4 + (FC - F4) / 2, the division truncates toward 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenOff {
     pub band_word: u16,
@@ -179,10 +179,8 @@ pub struct GenOff {
 }
 
 impl GenOff {
-    /// Band word of the models without "_LS"; below: the ends of the offset line in mV.
+    /// Band word of the models without "_LS".
     pub const DEFAULT_BAND_WORD: u16 = 0x0A8C;
-    const F0_MV: i32 = -1000;
-    const F8_MV: i32 = 1000;
 
     /// band_ref moved by `counts` (zero trim: console GENZ, stored in NSETUP.BIN), clamped to the 16-bit PWM word.
     pub fn trimmed(self, counts: i32) -> GenOff {
@@ -273,8 +271,8 @@ impl Cal {
         if !pwm.contains(&f4) || !pwm.contains(&fc) {
             return None; // a band ref outside the PWM period (erased flash reads -1)
         }
-        let zero =
-            (-GenOff::F0_MV).wrapping_mul(fc.wrapping_sub(f4)) / (GenOff::F8_MV - GenOff::F0_MV);
+        // 0 mV is the middle of the line (its ends are at -1 V and +1 V): half the code step, toward 0
+        let zero = fc.wrapping_sub(f4) / 2;
         let cal = Cal {
             dac_lo: table(OFS_DAC_LO),
             dac_hi: table(OFS_DAC_HI),
@@ -340,16 +338,17 @@ fn single(ch: &[Channel; 2]) -> Option<usize> {
     }
 }
 
-/// Precomputed clamp rows of both ADC groups (Fe::v3_clamp_rows): 10-bit two's complement thresholds, {over [15:8], under [7:0]}.
+/// Precomputed clamp rows of both ADC groups (`Fe::clamp_rows`): 10-bit two's complement
+/// thresholds, {over [15:8], under [7:0]}.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct V3Clamp {
+pub struct ClampRows {
     pub over_thr: [u16; 2],
     pub under_thr: [u16; 2],
     pub clamp_vals: [u16; 2],
 }
 
 /// Sign-extend the low `bits` of `v` (the FPGA's view of a masked row).
-fn sext(v: u32, bits: u32) -> i32 {
+fn sign_extend(v: u32, bits: u32) -> i32 {
     let sh = 32 - bits;
     ((v << sh) as i32) >> sh
 }
@@ -360,7 +359,7 @@ fn symmetric(hi: i32, lo: i32) -> (i32, i32) {
 }
 
 /// Signed 16-bit wrap.
-fn s16(v: i32) -> i32 {
+fn wrap_i16(v: i32) -> i32 {
     i32::from(v as i16)
 }
 
@@ -388,7 +387,7 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             i64::from((pos(c) + POS_SPAN) * span + mid),
             i64::from(2 * POS_SPAN),
         ) as i32;
-        fe.offset[c] = s16(step + lo) as u16;
+        fe.offset[c] = wrap_i16(step + lo) as u16;
         // Both groups follow the single active channel; otherwise each group its own channel.
         let src = solo.unwrap_or(c);
         fe.coupling_code[c] = ch[src].coupling.code();
@@ -430,13 +429,13 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             fe.gain[s] = g as u16;
             fe.gain[1 - s] = (if s == 0 { g + skew } else { g - skew }) as u16;
             let (c0, c8) = (i32::from(cal.adc_ofs_lo), i32::from(cal.adc_ofs_hi));
-            let t = s16(c0 + ((pos(s) + POS_SPAN).abs() * (c8 - c0) / 2) / POS_SPAN);
+            let t = wrap_i16(c0 + ((pos(s) + POS_SPAN).abs() * (c8 - c0) / 2) / POS_SPAN);
             let (hi, lo) = if s == 0 {
                 fe.adc_ofs = [0, t as u16];
-                (s16(0x7F - t).min(0x7F), s16(-0x7F - t).max(-0x7F))
+                (wrap_i16(0x7F - t).min(0x7F), wrap_i16(-0x7F - t).max(-0x7F))
             } else {
                 fe.adc_ofs = [(-t) as u16, 0];
-                (s16(t + 0x7F).min(0x7F), s16(t - 0x7F).max(-0x7F))
+                (wrap_i16(t + 0x7F).min(0x7F), wrap_i16(t - 0x7F).max(-0x7F))
             };
             let (hi, lo) = symmetric(hi, lo);
             fe.clamp_hi = [hi as u16; 2];
@@ -475,12 +474,12 @@ impl Fe {
     /// clip8(lo)}. The FPGA takes pad > over_thr -> clip8(hi), pad < under_thr -> clip8(lo), else
     /// pad + ofs: the same value as the two-step clamp of the same Fe words (ofs = the 8-bit
     /// ADC_OFS row, hi/lo = the 9-bit CLAMP rows; host test k5_tests).
-    pub fn v3_clamp_rows(&self) -> V3Clamp {
-        let mut r = V3Clamp::default();
+    pub fn clamp_rows(&self) -> ClampRows {
+        let mut r = ClampRows::default();
         for g in 0..2 {
-            let ofs = sext(u32::from(self.adc_ofs[g]), 8);
+            let ofs = sign_extend(u32::from(self.adc_ofs[g]), 8);
             let (hi, lo) =
-                (sext(u32::from(self.clamp_hi[g]), 9), sext(u32::from(self.clamp_lo[g]), 9));
+                (sign_extend(u32::from(self.clamp_hi[g]), 9), sign_extend(u32::from(self.clamp_lo[g]), 9));
             r.over_thr[g] = ((hi.min(127) - ofs) as u16) & 0x3FF;
             r.under_thr[g] = ((lo.max(-128) - ofs) as u16) & 0x3FF;
             r.clamp_vals[g] =
@@ -881,9 +880,9 @@ mod k5_tests {
     }
 
     /// FPGA clamp: two compares against the precomputed rows.
-    fn v3_clamp(pad: i32, ofs: i32, r: &V3Clamp, g: usize) -> i32 {
+    fn clamp_of_pad(pad: i32, ofs: i32, r: &ClampRows, g: usize) -> i32 {
         let (over, under) =
-            (sext(u32::from(r.over_thr[g]), 10), sext(u32::from(r.under_thr[g]), 10));
+            (sign_extend(u32::from(r.over_thr[g]), 10), sign_extend(u32::from(r.under_thr[g]), 10));
         if pad > over {
             i32::from((r.clamp_vals[g] >> 8) as u8 as i8)
         } else if pad < under {
@@ -909,12 +908,12 @@ mod k5_tests {
                         clamp_lo: [lo as u16, (lo as u16) & 0x1FF],
                         ..Fe::default()
                     };
-                    let r = fe.v3_clamp_rows();
+                    let r = fe.clamp_rows();
                     for pad in -128..=127 {
                         let want = two_step_clamp(pad, ofs, hi, lo);
                         for g in 0..2 {
                             assert_eq!(
-                                v3_clamp(pad, ofs, &r, g),
+                                clamp_of_pad(pad, ofs, &r, g),
                                 want,
                                 "pad {pad} ofs {ofs} hi {hi} lo {lo} g {g}"
                             );
@@ -936,7 +935,7 @@ mod k5_tests {
             clamp_lo: [0x190, 0x181],
             ..Fe::default()
         };
-        let r = fe.v3_clamp_rows();
+        let r = fe.clamp_rows();
         assert_eq!(r.over_thr, [0x70 - 0x0F, 0x7F + 0x0F]);
         assert_eq!(r.under_thr, [((-0x70 - 0x0F) as u16) & 0x3FF, ((-0x7F + 0x0F) as u16) & 0x3FF]);
         assert_eq!(r.clamp_vals, [0x7090, 0x7F81]);
@@ -954,10 +953,10 @@ mod invert_tests {
     /// product / 1024 rounded to the nearest code (a half rounds up), saturation to 8 bits, GND
     /// coupling = the gnd_pos row.
     fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
-        let k5 = fe.v3_clamp_rows();
-        let ofs = sext(u32::from(fe.adc_ofs[g]) & 0xFF, 8);
+        let k5 = fe.clamp_rows();
+        let ofs = sign_extend(u32::from(fe.adc_ofs[g]) & 0xFF, 8);
         let (over, under) =
-            (sext(u32::from(k5.over_thr[g]), 10), sext(u32::from(k5.under_thr[g]), 10));
+            (sign_extend(u32::from(k5.over_thr[g]), 10), sign_extend(u32::from(k5.under_thr[g]), 10));
         let clamped = if pad > over {
             i32::from((k5.clamp_vals[g] >> 8) as u8 as i8)
         } else if pad < under {
@@ -965,10 +964,10 @@ mod invert_tests {
         } else {
             i32::from((pad + ofs) as u8 as i8)
         };
-        let product = clamped * sext(u32::from(fe.gain[g]) & 0xFFF, 12);
+        let product = clamped * sign_extend(u32::from(fe.gain[g]) & 0xFFF, 12);
         let saturated = ((product + 512) >> 10).clamp(-128, 127);
         if fe.coupling_code[g] == Coupling::Gnd.code() {
-            sext(u32::from(fe.gnd_pos[g]) & 0xFF, 8)
+            sign_extend(u32::from(fe.gnd_pos[g]) & 0xFF, 8)
         } else {
             saturated
         }
@@ -1008,7 +1007,7 @@ mod invert_tests {
                             (mirrored.adc_ofs, mirrored.clamp_hi, mirrored.clamp_lo)
                         );
                         assert_eq!(inverted.gnd_pos, plain.gnd_pos, "zero marker row");
-                        let k5 = inverted.v3_clamp_rows();
+                        let k5 = inverted.clamp_rows();
                         for g in 0..2 {
                             // the channel driving group g: the single one on, else its own
                             let src = match (on[0], on[1]) {
@@ -1024,8 +1023,8 @@ mod invert_tests {
                                     "on {on:?} inv {inv:?} r {range} pos {pos} g {g} pad {pad}: {i} vs {want}"
                                 );
                                 let (over, under) = (
-                                    sext(u32::from(k5.over_thr[g]), 10),
-                                    sext(u32::from(k5.under_thr[g]), 10),
+                                    sign_extend(u32::from(k5.over_thr[g]), 10),
+                                    sign_extend(u32::from(k5.under_thr[g]), 10),
                                 );
                                 inside += u64::from((under..=over).contains(&pad));
                                 checked += 1;
@@ -1059,7 +1058,7 @@ mod invert_tests {
                 (front_end(&cal, &ch(pos, true)), front_end(&cal, &ch(-pos, false)));
             for g in 0..2 {
                 assert_eq!(
-                    sext(u32::from(inverted.gain[g]) & 0xFFF, 12),
+                    sign_extend(u32::from(inverted.gain[g]) & 0xFFF, 12),
                     -i32::from(mirrored.gain[g] as i16)
                 );
                 if let Some(zero_pad) = (-128..=127).find(|&p| sample(&mirrored, g, p) == -pos) {
