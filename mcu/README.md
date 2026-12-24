@@ -68,7 +68,7 @@ main.rs      boot, build the state structs, the fixed schedule of pass functions
 The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
 the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` runs):
 
-1. Only `mcu/fw` and the chip modules of the own bootloader (`mcu/boot/src/{chip,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
+1. Only `mcu/fw` and the chip modules of the own bootloader (`mcu/boot/src/{chip,installer,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals; the rest gets `&mut impl Bus` or a port. The ports are `gpio::PortA` and `ports::{PortB, PortC, PortE, Rcu}` (each holds its
    PAC block by value; `fw/src/pass/{diag,modes,screen,state}.rs` name no `pac` type). The fw pass functions (`fw/src/pass/`) name neither `Hw` nor
    `FpgaBus`: they take `&mut impl Bus` (generic, monomorphised to the one `FpgaBus`, no `dyn`), the `Time` / `Store` borrow bundles (a `Drive` only via `Store::drive`)
@@ -93,9 +93,9 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    `scpi`, `fw/src/pass`, `fw/src/console_cmd` (script check 6; see "Hot / cold flash placement"). `memory.x` has no `.text.slow.*`
    input any more: the cold block names modules (`scpi_tree`, `console_cmd`, `core::fmt`, ...), symbol-specific fns of hot
    modules (the former `.text.slow.<name>` fns of ui / fpgamap / scope-core, `app::controls` key policy) and the generic
-   instances `Scpi::run`, `Shadow::fft_with`, `CsvIo::end_early` / `remove_pass`. Kept attributes are fw drivers only:
-   `fw/src/{fpga_reload, settings_io, spi1_flash, ref_io}.rs` (`.text.slow.*`, 15, placement by tail order; driver files
-   may place themselves) and `fw/src/fault.rs` (`.preserved.FAULT_RECORD`, data). Check 6 reads the release ELF
+   instances `Scpi::run`, `Shadow::fft_with`, `CsvIo::end_early` / `remove_pass`. Kept attributes, counted
+   by `grep link_section` over the sources (11 sites): `files/src/refs.rs` (`.text.slow.*`, 10, placement by tail order)
+   and `fw/src/fault.rs` (`.preserved.FAULT_RECORD`, 1, data). Check 6 reads the release ELF
    (FAIL when missing): no symbol of a cold-block pattern below 0x08040000, no hot-list symbol (pass_*, `Shadow::poll`,
    `Sweep::step`, usb, `draw_screen`, main, SIN_Q) above it.
 
