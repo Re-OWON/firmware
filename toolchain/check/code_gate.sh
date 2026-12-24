@@ -1,6 +1,7 @@
 #!/bin/bash
 # Code gate: the machine part of the coding guidelines. Text checks, host only, no build.
-# Usage: toolchain/check/code_gate [--only CHECK | --write-sizes | --write-edges | --selftest | -h]
+# Usage: toolchain/check/code_gate [--full | --only CHECK | --write-sizes | --write-edges |
+#        --selftest | -h]
 # Exit 0 = pass, 1 = a check failed, 2 = unknown argument. The checks of the default run:
 #   sizes      function over 100 lines or 7 parameters, file over 800 lines, script line over
 #              160 columns: not above its row in sizes.tsv plus the slack; Rust and Python
@@ -13,6 +14,7 @@
 #   structure  fpga/verify/structure_check: no `*` between signals, no unlisted long `elaborate`
 #   arch       mcu_arch with --no-elf (check 6 reads the release ELF and runs after the fw build)
 # Options:
+#   --full          the default run, then fmt: `cargo fmt --check` (needs the Rust toolchain)
 #   --only CHECK    run one check
 #   --write-sizes   take the numbers of the tree again into sizes.tsv (after a refactor)
 #   --write-edges   take the crate edges again into crate_edges.tsv (with the README table)

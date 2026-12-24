@@ -506,10 +506,26 @@ CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'all
           'style': check_style, 'structure': check_structure, 'arch': check_arch}
 
 
+def check_fmt():
+    """`cargo fmt --check` on the workspace and on mcu/host (vendor/rustfmt.toml leaves the vendored crates out)."""
+    home = os.path.expanduser('~/.cargo/bin/cargo')
+    cargo = home if os.path.exists(home) else 'cargo'
+    msgs = []
+    for manifest in ('mcu/Cargo.toml', 'mcu/host/Cargo.toml'):
+        r = subprocess.run([cargo, 'fmt', '--manifest-path', os.path.join(ROOT, manifest), '--check', '--', '-l'],
+                           capture_output=True, text=True, cwd=os.path.join(ROOT, 'mcu'))
+        if r.returncode:
+            msgs += [f'not formatted: {os.path.relpath(l, ROOT)}' for l in r.stdout.splitlines() if l.startswith('/')] or [r.stdout + r.stderr]
+    return msgs
+
+
+FULL_CHECKS = {'fmt': check_fmt}
+
+
 def run(names):
     bad = 0
     for name in names:
-        msgs = CHECKS[name]()
+        msgs = (CHECKS | FULL_CHECKS)[name]()
         print(f'CHECK {name}: ' + ('PASS' if not msgs else f'FAIL ({len(msgs)})'))
         for m in msgs[:10]:
             print('    ' + m)
@@ -528,6 +544,8 @@ def main(argv):
     if args in (['-h'], ['--help']):
         print(usage())
         return 0
+    if args == ['--full']:
+        return run(list(CHECKS | FULL_CHECKS))
     if args == ['--write-sizes']:
         return write_sizes()
     if args == ['--write-edges']:
@@ -535,7 +553,7 @@ def main(argv):
     if args == ['--selftest']:
         import code_gate_selftest
         return code_gate_selftest.selftest(sys.modules[__name__])
-    if len(args) == 2 and args[0] == '--only' and args[1] in CHECKS:
+    if len(args) == 2 and args[0] == '--only' and args[1] in CHECKS | FULL_CHECKS:
         return run([args[1]])
     if args:
         print(f'code_gate.sh: unknown argument {" ".join(args)}\n{usage()}', file=sys.stderr)

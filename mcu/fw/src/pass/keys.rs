@@ -671,7 +671,8 @@ pub(crate) fn setting_act(
                     None
                 }
                 Err(e) => {
-                    ui.menu.set_note(a, e.note()); // "USB busy", "Read error": no fixed note text yet
+                    // "USB busy", "Read error": no fixed note text yet
+                    ui.menu.set_note(a, e.note());
                     ui.redraw.request();
                     None
                 }
