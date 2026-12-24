@@ -16,7 +16,7 @@
 use scpi::{Full, Output, Reply, Run, ScpiSession, Transport};
 use usb_device::class_prelude::*;
 use usb_device::control::{Recipient, Request, RequestType};
-use usbtmc::{OutResult, PACKET, Sink, Target, Tmc};
+use usbtmc::{MessageRun, MessageStart, OutResult, PACKET, Sink, Target, Tmc};
 
 use crate::instrument::Instrument;
 
@@ -37,12 +37,12 @@ pub struct TmcClass<'a, B: UsbBus> {
     state: &'a mut State,
 }
 
-/// usbtmc `respond`/`resume` closure result of a session run: Some(true) = the message ended, None = suspended.
-fn held_or_ended(run: Option<Run>) -> Option<bool> {
+/// The state machine's view of a session run.
+fn held_or_ended(run: Option<Run>) -> MessageRun {
     match run {
-        Some(Run::Suspended) => None,
+        Some(Run::Suspended) => MessageRun::Suspended,
         // None (refused) cannot happen: `service` starts no message while the session is busy
-        Some(Run::Complete) | None => Some(true),
+        Some(Run::Complete) | None => MessageRun::Complete,
     }
 }
 
@@ -113,13 +113,13 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
             scpi.push_error(scpi::Error::INPUT_BUFFER_OVERRUN);
         }
         // a response larger than OUTPUT_SIZE is dropped whole: -400 (the session's overflow rule, ResponseOut)
-        let interrupted = if scpi.busy() {
-            None
+        let start = if scpi.busy() {
+            MessageStart::Nothing
         } else {
             self.state
                 .respond(|message, sink| held_or_ended(run(scpi, message, &mut ResponseOut(sink))))
         };
-        if interrupted == Some(true) {
+        if start == MessageStart::DroppedUnread {
             scpi.push_error(scpi::Error::QUERY_INTERRUPTED);
         }
         if let Some(n) = self.state.in_packet(&mut packet) {
