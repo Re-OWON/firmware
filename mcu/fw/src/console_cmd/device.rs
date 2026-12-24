@@ -7,7 +7,7 @@ use crate::pass::battery::{BatterySource, set_update_flag};
 use crate::pass::state::{
     AcqState, FileState, Pass, Pending, PowerState, UiState, UsbState, app_view, store, time,
 };
-use crate::pass::timers::upgrade_sync;
+use crate::pass::timers::upgrade_state;
 use crate::{Hw, dmm_link, msc};
 use console::reply::device as reply;
 use console::{Action, DeviceCmd};
@@ -39,7 +39,8 @@ pub(super) fn console_device(
                 &mut kick,
                 BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force },
             );
-            upgrade_sync(&mut ui.menu); // box-lag the box follows a console ARM/DISARM at once
+            // the Upgrade box follows a console ARM / DISARM at once
+            ui.menu.set_inputs(ui.menu.inputs().with_upgrade(upgrade_state()));
             reply
         }
         DeviceCmd::Reboot if usb.disk.busy() => {

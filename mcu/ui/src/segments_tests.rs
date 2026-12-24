@@ -25,28 +25,28 @@ fn segments_item_cycles_the_choice_and_shows_it_clamped_to_the_capacity() {
     let saved = m.values();
     assert_eq!(m.user.seg_choice(), 0, "Off at power-on");
     // capacity 16
-    m.menu.set_segments(SegShown {
+    m.menu.set_inputs(m.menu.inputs().with_segments(SegShown {
         count: 1,
         max: 16,
         held: false,
         finished: 0,
         k: 0,
         ts_clocks: 0,
-    });
+    }));
     for want in [1u8, 2, 3, 4, 0] {
         assert_eq!(m.key(Key::F1, 0), Event::Do(Act::Segments));
         assert_eq!(m.user.seg_choice(), want);
     }
     // capacity 4 (8K DUAL): a choice of 16 shows as 4 (clamp) and the next press goes on from the shown option
     m.user.set_seg_choice(4);
-    m.menu.set_segments(SegShown {
+    m.menu.set_inputs(m.menu.inputs().with_segments(SegShown {
         count: 4,
         max: 4,
         held: false,
         finished: 0,
         k: 0,
         ts_clocks: 0,
-    });
+    }));
     assert_eq!(m.key(Key::F1, 0), Event::Do(Act::Segments));
     assert_eq!(m.user.seg_choice(), 0, "from the shown 4 (the largest) to Off");
     m.key(Key::F1, 0);
@@ -55,14 +55,14 @@ fn segments_item_cycles_the_choice_and_shows_it_clamped_to_the_capacity() {
     m.key(Key::F1, 0);
     assert_eq!(m.user.seg_choice(), 0);
     // deep / roll / 64K: capacity 1, a press stays Off
-    m.menu.set_segments(SegShown {
+    m.menu.set_inputs(m.menu.inputs().with_segments(SegShown {
         count: 1,
         max: 1,
         held: false,
         finished: 0,
         k: 0,
         ts_clocks: 0,
-    });
+    }));
     m.key(Key::F1, 0);
     assert_eq!(m.user.seg_choice(), 0);
     assert_eq!(m.values(), saved, "runtime only: not in the saved record");
@@ -71,25 +71,37 @@ fn segments_item_cycles_the_choice_and_shows_it_clamped_to_the_capacity() {
 #[test]
 fn segment_item_presses_only_while_held() {
     let mut m = page3();
-    m.menu.set_segments(sg(4, false, 2, 0, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(4, false, 2, 0, 0)));
     assert_eq!(m.key(Key::F2, 0), Event::Redraw, "filling: no selection");
-    m.menu.set_segments(sg(1, true, 1, 0, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(1, true, 1, 0, 0)));
     assert_eq!(m.key(Key::F2, 0), Event::Redraw, "held with one segment: nothing to select");
-    m.menu.set_segments(sg(4, true, 4, 1, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(4, true, 4, 1, 0)));
     assert_eq!(m.key(Key::F2, 0), Event::Do(Act::SegmentNext), "held: the fw selects the next");
-    m.menu.set_segments(sg(8, true, 1, 0, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(8, true, 1, 0, 0)));
     assert_eq!(m.key(Key::F2, 0), Event::Redraw, "one finished segment: nothing to select");
 }
 
 #[test]
-fn set_segments_reports_change_and_round_trips() {
+fn segment_inputs_report_change_and_round_trips() {
     let mut m = Menu::new();
     assert_eq!(
         m.menu.segments(),
         SegShown { count: 1, max: 1, held: false, finished: 0, k: 0, ts_clocks: 0 }
     );
-    assert!(m.menu.set_segments(sg(16, true, 16, 15, 0xAB_CDEF_0123)));
-    assert!(!m.menu.set_segments(sg(16, true, 16, 15, 0xAB_CDEF_0123)));
+    assert!(m.menu.set_inputs_changed(m.menu.inputs().with_segments(sg(
+        16,
+        true,
+        16,
+        15,
+        0xAB_CDEF_0123
+    ))));
+    assert!(!m.menu.set_inputs_changed(m.menu.inputs().with_segments(sg(
+        16,
+        true,
+        16,
+        15,
+        0xAB_CDEF_0123
+    ))));
     assert_eq!(
         m.menu.segments(),
         SegShown { count: 16, max: 16, held: true, finished: 16, k: 15, ts_clocks: 0xAB_CDEF_0123 }
@@ -121,14 +133,14 @@ fn ink_in(img: &crate::Image, rows: (i32, i32), code: Code) -> usize {
 fn filling_and_held_render() {
     let mut m = page3();
     m.user.set_seg_choice(3);
-    m.menu.set_segments(sg(8, false, 2, 0, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(8, false, 2, 0, 0)));
     let filling = render(&m);
     assert!(ink_in(&filling, measure_view::SEG_ROWS, palette::GREEN) > 20, "Seg 3/8 drawn");
-    m.menu.set_segments(sg(8, true, 8, 1, 125_000));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(8, true, 8, 1, 125_000)));
     let held = render(&m);
     assert!(ink_in(&held, measure_view::SEG_ROWS, palette::GREEN) > 40, "k/N +t drawn");
     assert!(filling.as_bytes() != held.as_bytes());
-    m.menu.set_segments(sg(1, false, 0, 0, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(1, false, 0, 0, 0)));
     let off = render(&m);
     assert_eq!(ink_in(&off, measure_view::SEG_ROWS, palette::GREEN), 0, "no segments, no readout");
     if let Ok(dir) = std::env::var("HDS_RENDER_DIR") {
@@ -142,7 +154,7 @@ fn filling_and_held_render() {
 fn segment_state_change_redraws() {
     let mut m = Menu::new();
     let old = m.menu.clone();
-    m.menu.set_segments(sg(4, false, 1, 0, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(4, false, 1, 0, 0)));
     assert_eq!(m.menu.drawn_change(&old), MenuChange::All);
     let again = m.menu.clone();
     assert_eq!(m.menu.drawn_change(&again), MenuChange::Same);
@@ -166,27 +178,27 @@ fn seg_choice_shares_its_byte_without_side_effects() {
 fn segment_state_round_trips_at_the_field_limits() {
     let mut m = crate::menu::Menu::new();
     let all = sg(16, true, 16, 15, 0xFF_FFFF_FFFF);
-    assert!(m.set_segments(all));
+    assert!(m.set_inputs_changed(m.inputs().with_segments(all)));
     assert_eq!(m.segments(), all);
-    assert!(!m.set_segments(all), "the same state is no change");
+    assert!(!m.set_inputs_changed(m.inputs().with_segments(all)), "the same state is no change");
     let filling =
         SegShown { count: 8, max: 16, held: false, finished: 7, k: 0, ts_clocks: 0x12_3456_789A };
-    assert!(m.set_segments(filling));
+    assert!(m.set_inputs_changed(m.inputs().with_segments(filling)));
     assert_eq!(m.segments(), filling);
     // clamps: k and finished to the count, the count to the capacity, the time to 40 bits
-    m.set_segments(SegShown {
+    m.set_inputs(m.inputs().with_segments(SegShown {
         count: 16,
         max: 4,
         held: true,
         finished: 9,
         k: 7,
         ts_clocks: 1 << 40 | 5,
-    });
+    }));
     assert_eq!(
         m.segments(),
         SegShown { count: 4, max: 4, held: true, finished: 4, k: 3, ts_clocks: 5 }
     );
-    m.set_segments(sg(1, false, 0, 0, 0));
+    m.set_inputs(m.inputs().with_segments(sg(1, false, 0, 0, 0)));
     assert_eq!(m.segments(), sg(1, false, 0, 0, 0));
 }
 
@@ -205,7 +217,7 @@ fn seg_plan_counts_and_capacity() {
     assert_eq!(seg_plan(&m.menu, &off, Some(off)), None);
     // not segmented after a shown count: back to 1, the last capacity stays
     let mut m = Menu::new();
-    m.menu.set_segments(sg(4, false, 0, 0, 0));
+    m.menu.set_inputs(m.menu.inputs().with_segments(sg(4, false, 0, 0, 0)));
     assert_eq!(
         seg_plan(&m.menu, &off, Some(off)),
         Some(SegPlan { count: 1, started: false, max: 16 })

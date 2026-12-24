@@ -488,7 +488,7 @@ fn dirty_menu_bar_items_mark_the_bar() {
     o.menu.key(menu::Key::Ch1, 0);
     assert!(o.menu.is_open());
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
-    o.menu.set_upgrade(menu::UpgradeState::Armed);
+    o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
     assert_eq!(
         screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))),
         rows(screen::MENU_ROWS)
@@ -496,7 +496,7 @@ fn dirty_menu_bar_items_mark_the_bar() {
     // a closed menu: a new uptime minute is not drawn (no Turned-on item shown)
     let mut c = own();
     let a = drawn(&view(&c, Page::Scope, Overlay::None));
-    c.menu.set_on_ms(120_000);
+    c.menu.menu.set_inputs(c.menu.menu.inputs().with_on_ms(120_000));
     assert_eq!(screen::dirty(&a, &drawn(&view(&c, Page::Scope, Overlay::None))), 0);
     // a menu value: the chrome / readouts read it anywhere
     c.menu.set(menu::Setting::MeasureSource, 1);
@@ -510,7 +510,7 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     assert!(o.menu.is_open());
     let a = drawn(&view(&o, Page::Dmm, Overlay::None));
     // a menu-Bar-only change (the Upgrade item): the bar rows
-    o.menu.set_upgrade(menu::UpgradeState::Armed);
+    o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
     let v = view(&o, Page::Dmm, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
     // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
@@ -534,7 +534,7 @@ fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
     assert!(o.menu.is_open());
     let a = drawn(&view(&o, Page::Gen, Overlay::None));
     // a menu-Bar-only change (the Upgrade item): the bar rows
-    o.menu.set_upgrade(menu::UpgradeState::Armed);
+    o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
     let v = view(&o, Page::Gen, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
     // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
@@ -1639,7 +1639,7 @@ fn band_count_status_only_scope() {
     o.menu.key(menu::Key::F4, 11); // page 2: the page with the Turned-on item
     assert!(o.menu.shows_turned_on());
     let before = drawn(&plain(&o));
-    o.menu.set_on_ms(120_000);
+    o.menu.menu.set_inputs(o.menu.menu.inputs().with_on_ms(120_000));
     counts[6] = screen::dirty(&before, &drawn(&plain(&o))).count_ones();
     // note line set / cleared
     let mut o = own();

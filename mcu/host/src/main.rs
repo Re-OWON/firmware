@@ -1251,7 +1251,10 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 };
                 user.set(if key == "probe1" { Setting::Ch1Probe } else { Setting::Ch2Probe }, p);
             }
-            "dec" => user.set_decode(val.parse().map_err(|_| bad(key))?),
+            "dec" => {
+                let word = val.parse().map_err(|_| bad(key))?;
+                user.set_decode(fpgamap::decode_menu::DecodeOptions::unpack(word));
+            }
             "why" => {
                 use fpgamap::decode_job::Idle;
                 idle = match val {
@@ -1591,9 +1594,9 @@ fn scope_render(
                 _ => {}
             }
         }
-        menu.set_segments(d.seg);
-        menu.set_on_ms(d.on_ms);
-        menu.set_upgrade(d.upgrade);
+        menu.set_inputs(
+            menu.inputs().with_segments(d.seg).with_on_ms(d.on_ms).with_upgrade(d.upgrade),
+        );
         held.retain(|h| *h != "seg"); // `draw` takes the readout from `Menu::segments`
         // The armed confirm prompt ("Again?") is the state the keys leave: the press of the armed slot on the replayed path (an unarmable slot,
         // e.g. a menu the path does not open, is `confirm` in `held`); the item-box note is set after it (the press clears none, the fw sets it later)
@@ -2285,7 +2288,7 @@ mod tests {
         let u = &o.user;
         assert_eq!(
             (
-                u.decode(),
+                u.decode().pack(),
                 o.idle,
                 u.show(),
                 u.measures(),

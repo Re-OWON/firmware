@@ -354,15 +354,15 @@ fn popup_cases() -> Vec<Case> {
     out.push(c);
     let mut c = Case::new("upgrade armed");
     c.menu = open_upgrade();
-    c.menu.set_upgrade(UpgradeState::Armed);
+    c.menu.menu.set_inputs(c.menu.menu.inputs().with_upgrade(UpgradeState::Armed));
     out.push(c);
     let mut c = Case::new("upgrade error");
     c.menu = open_upgrade();
-    c.menu.set_upgrade(UpgradeState::Error);
+    c.menu.menu.set_inputs(c.menu.menu.inputs().with_upgrade(UpgradeState::Error));
     out.push(c);
     let mut c = Case::new("upgrade armed, note shown");
     c.menu = open_upgrade();
-    c.menu.set_upgrade(UpgradeState::Armed);
+    c.menu.menu.set_inputs(c.menu.menu.inputs().with_upgrade(UpgradeState::Armed));
     c.fx.note = crate::note::Note::showing("Upgrade armed", crate::note::Tone::Info);
     out.push(c);
     // Measure > Decode > UART, on: the bus row (menu closed), with and without entries
@@ -548,7 +548,8 @@ fn corpus() -> Vec<Case> {
     out.extend(menu_page_cases(&crate::menu::UserSettings::new(), "menu ", ""));
     for p in fpgamap::decode_menu::Protocol::DECODE {
         let mut u = crate::menu::UserSettings::new();
-        u.set_decode(fpgamap::decode_menu::with_protocol(fpgamap::decode_menu::DEFAULT | 1, p));
+        let on = fpgamap::decode_menu::DecodeOptions { on: true, ..fpgamap::decode_menu::DEFAULT };
+        u.set_decode(fpgamap::decode_menu::with_protocol(on, p));
         out.extend(menu_page_cases(&u, &format!("menu decode {} ", p.name()), ">Decode"));
     }
     out

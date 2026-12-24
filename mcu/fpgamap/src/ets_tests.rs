@@ -1,6 +1,6 @@
 //! ETS host tests of the display read (`display_lanes`): synthetic records on the record FIFO (`lane2_tests::fifo`), one read
 //! for both lanes. The trigger lane (the first shown one, edge rising at level 0) places the record, the other lane (half
-//! amplitude) is drawn with its skip, as shadow::pops does. A record's level crossing lies `frac` samples
+//! amplitude) is drawn with its skip, as shadow::steps does. A record's level crossing lies `frac` samples
 //! before the trigger sample (trig_align::trig_index), `frac` uniform random (an asynchronous signal) unless a test
 //! says otherwise.
 

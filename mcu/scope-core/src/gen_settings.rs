@@ -186,8 +186,8 @@ pub struct GenSettings {
     f_uhz: u64,
     period_ns: u64,
     /// High / low level at the load (mV): amplitude = hi - lo, offset = (hi + lo) / 2.
-    hi_mv: i64,
-    lo_mv: i64,
+    hi_mv: i32,
+    lo_mv: i32,
     symmetry: u16,
     duty: u16,
     /// The amplitude (mV) held while the kind is DC (0 = none): `set_kind` gives it back on leaving DC. RAM only: the
@@ -198,7 +198,7 @@ pub struct GenSettings {
     arb: u8,
     ohm: u16,
     high_z: bool,
-    /// (u16: the room `pre_dc_ampl` needs, `GenSettings` stays 104 B on the host; limits are far below 65 V.)
+    /// The largest open-circuit amplitude (mV), far below 65 V.
     max_oc_mv: u16,
     /// The record the limit comes from (`set_cal`): its flatness lowers the limit at high frequencies (`GenCal::max_mv_at`).
     cal: Option<FlatLimit>,
@@ -243,7 +243,7 @@ impl GenSettings {
         Gen {
             shape: self.shape(),
             f_uhz: self.f_uhz,
-            ampl_mv: (self.hi_mv - self.lo_mv) as u32,
+            ampl_mv: self.ampl() as u32,
             offset_mv: self.get(Field::Offset) as i32,
             load: if self.high_z { Load::HighZ } else { Load::Ohm(self.ohm) },
         }
@@ -309,11 +309,8 @@ impl GenSettings {
     /// Leaving DC gives back the amplitude held before it (centred on the current offset, clamped by the limits).
     fn put_kind(&mut self, k: Kind) {
         let was_dc = self.kind == Kind::Dc;
-        let held = if was_dc {
-            self.pre_dc_ampl
-        } else {
-            (self.hi_mv - self.lo_mv).min(i64::from(u16::MAX)) as u16
-        };
+        let held =
+            if was_dc { self.pre_dc_ampl } else { self.ampl().min(i64::from(u16::MAX)) as u16 };
         self.kind = k;
         if self.f_uhz > self.shape().max_uhz() {
             self.set(Field::Freq, self.f_uhz as i64); // the new shape's limit cuts the frequency; else the exact period stays
@@ -330,7 +327,7 @@ impl GenSettings {
             let o = self.get(Field::Offset);
             self.modulation.mode = ModMode::Off;
             self.modulation.set_noise(0);
-            (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
+            self.put_levels(AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
             self.set(Field::Offset, o);
         }
     }
@@ -385,8 +382,7 @@ impl GenSettings {
             Shape::Sine | Shape::Square { .. } | Shape::Dc => {}
         }
         // centred first, so the amplitude has its full range; then the offset moves within the limits
-        self.hi_mv = AMPL_MIN_MV / 2;
-        self.lo_mv = -AMPL_MIN_MV / 2;
+        self.put_levels(AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
         self.reclamp_levels();
         self.set(Field::Ampl, i64::from(g.ampl_mv));
         self.set(Field::Offset, i64::from(g.offset_mv));
@@ -454,22 +450,43 @@ impl GenSettings {
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn reclamp_levels(&mut self) {
         let p = self.peak_mv();
-        self.hi_mv = self.hi_mv.min(p);
-        self.lo_mv = self.lo_mv.max(-p);
-        if self.hi_mv - self.lo_mv < AMPL_MIN_MV {
-            self.lo_mv = self.hi_mv - AMPL_MIN_MV;
-            if self.lo_mv < -p {
-                self.lo_mv = -p;
-                self.hi_mv = -p + AMPL_MIN_MV;
+        let (hi, lo) = self.levels();
+        let (mut hi, mut lo) = (hi.min(p), lo.max(-p));
+        if hi - lo < AMPL_MIN_MV {
+            lo = hi - AMPL_MIN_MV;
+            if lo < -p {
+                lo = -p;
+                hi = -p + AMPL_MIN_MV;
             }
         }
+        self.put_levels(hi, lo);
+    }
+
+    /// (high, low) in mV, as the arithmetic with the `i64` field values takes them.
+    fn levels(&self) -> (i64, i64) {
+        (i64::from(self.hi_mv), i64::from(self.lo_mv))
+    }
+
+    /// Every caller has clamped the levels to `peak_mv` (below 33 V) or `SAVED_LEVEL_MAX`.
+    fn put_levels(&mut self, hi: i64, lo: i64) {
+        (self.hi_mv, self.lo_mv) = (hi as i32, lo as i32);
+    }
+
+    /// High - low (mV).
+    fn ampl(&self) -> i64 {
+        i64::from(self.hi_mv - self.lo_mv)
+    }
+
+    /// High + low: twice the offset (mV).
+    fn centre(&self) -> i64 {
+        i64::from(self.hi_mv + self.lo_mv)
     }
 
     /// The largest amplitude (mV) the load and the offset leave (Field::Ampl's clamp).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn ampl_max(&self) -> i64 {
         // An odd centre moves one half mV to the even one (see `centre_for`), toward zero: one mV more room.
-        let c = self.hi_mv + self.lo_mv;
+        let c = self.centre();
         (2 * self.peak_mv() - c.abs() + (c & 1)).max(AMPL_MIN_MV)
     }
     /// The centre (hi + lo, half mV units) for amplitude `a`: hi and lo are whole mV, so c + a must be even. An odd c + a moves the
@@ -486,7 +503,7 @@ impl GenSettings {
     }
     /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2, half a mV rounded down as `get` shows it).
     pub fn offset_room(&self) -> i64 {
-        (self.peak_mv() - (self.hi_mv - self.lo_mv + 1) / 2).max(0)
+        (self.peak_mv() - (self.ampl() + 1) / 2).max(0)
     }
     /// The load in Ohm (None = High Z).
     pub fn load_ohm(&self) -> Option<u16> {
@@ -498,12 +515,12 @@ impl GenSettings {
         match f {
             Field::Freq => self.f_uhz as i64,
             Field::Period => self.period_ns as i64,
-            Field::Ampl => self.hi_mv - self.lo_mv,
-            Field::High => self.hi_mv,
-            Field::Low => self.lo_mv,
+            Field::Ampl => self.ampl(),
+            Field::High => self.levels().0,
+            Field::Low => self.levels().1,
             // Half a mV rounds toward zero: with whole mV levels an odd amplitude puts the centre on a half mV, and both parities of the
             // centre must show the same Offset (a 1 mV amplitude step never moves it; away from zero, 0 and an odd amplitude showed 1).
-            Field::Offset => (self.hi_mv + self.lo_mv) / 2,
+            Field::Offset => self.centre() / 2,
             Field::Symmetry => i64::from(self.symmetry),
             Field::Duty => i64::from(self.duty),
             Field::Width => (u64::from(self.duty) * self.period_ns / 1000) as i64,
@@ -561,7 +578,7 @@ impl GenSettings {
     #[inline(always)]
     pub fn noise_uvpp(&self, k: u8) -> u32 {
         let load = if self.high_z { Load::HighZ } else { Load::Ohm(self.ohm) };
-        gen::noise_uvpp(self.cal.as_ref(), load, self.hi_mv - self.lo_mv, k)
+        gen::noise_uvpp(self.cal.as_ref(), load, self.ampl(), k)
     }
 
     /// Set the modulation mode (Mod row keys, SCPI `:MODulation:TYPE`, console `GEN MOD`): the mode only (the sweep time and
@@ -583,8 +600,8 @@ impl GenSettings {
         b[1] = self.arb;
         b[2..10].copy_from_slice(&self.f_uhz.to_le_bytes());
         b[10..18].copy_from_slice(&self.period_ns.to_le_bytes());
-        b[18..22].copy_from_slice(&(self.hi_mv as i32).to_le_bytes());
-        b[22..26].copy_from_slice(&(self.lo_mv as i32).to_le_bytes());
+        b[18..22].copy_from_slice(&self.hi_mv.to_le_bytes());
+        b[22..26].copy_from_slice(&self.lo_mv.to_le_bytes());
         b[26..28].copy_from_slice(&self.symmetry.to_le_bytes());
         b[28..30].copy_from_slice(&self.duty.to_le_bytes());
         b[30..34].copy_from_slice(&self.rise_ns.to_le_bytes());
@@ -640,7 +657,7 @@ impl GenSettings {
         self.set(Field::Duty, u16_at(28));
         self.set(Field::Rise, u32_at(30));
         self.set(Field::Fall, u32_at(34));
-        (self.hi_mv, self.lo_mv) = (i64::from(hi), i64::from(lo));
+        (self.hi_mv, self.lo_mv) = (hi, lo);
         self.reclamp_levels();
         true
     }
@@ -668,16 +685,23 @@ impl GenSettings {
             }
             Field::Ampl | Field::High | Field::Low if self.kind == Kind::Dc => {} // the level is the Offset
             Field::Ampl => {
-                let c = self.hi_mv + self.lo_mv;
+                let c = self.centre();
                 let a = v.clamp(AMPL_MIN_MV, self.ampl_max());
-                self.hi_mv = (Self::centre_for(c, a) + a) / 2;
-                self.lo_mv = self.hi_mv - a;
+                let hi = (Self::centre_for(c, a) + a) / 2;
+                self.put_levels(hi, hi - a);
             }
-            Field::High => self.hi_mv = v.min(self.peak_mv()).max(self.lo_mv + AMPL_MIN_MV),
-            Field::Low => self.lo_mv = v.max(-self.peak_mv()).min(self.hi_mv - AMPL_MIN_MV),
+            Field::High => {
+                let (_, lo) = self.levels();
+                self.put_levels(v.min(self.peak_mv()).max(lo + AMPL_MIN_MV), lo);
+            }
+            Field::Low => {
+                let (hi, _) = self.levels();
+                self.put_levels(hi, v.max(-self.peak_mv()).min(hi - AMPL_MIN_MV));
+            }
             Field::Offset => {
                 let p = self.peak_mv();
-                let c = self.hi_mv + self.lo_mv;
+                let (hi, lo) = self.levels();
+                let c = hi + lo;
                 // Past 3 * peak + 1 mV the shift already sits on its limit (the centre is within +-2 * peak): the cut keeps
                 // `2 * v` far from i64 overflow and gives the same result.
                 let v = v.clamp(-(4 * p + 4), 4 * p + 4);
@@ -689,9 +713,8 @@ impl GenSettings {
                 } else {
                     1
                 };
-                let d = ((2 * v + (c & 1) * side - c) / 2).min(p - self.hi_mv).max(-p - self.lo_mv);
-                self.hi_mv += d;
-                self.lo_mv += d;
+                let d = ((2 * v + (c & 1) * side - c) / 2).min(p - hi).max(-p - lo);
+                self.put_levels(hi + d, lo + d);
             }
             Field::Symmetry => self.symmetry = v.clamp(0, 1000) as u16,
             Field::Duty => self.duty = v.clamp(1, 999) as u16,

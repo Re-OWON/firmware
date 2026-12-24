@@ -287,7 +287,7 @@ pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool)
     with_screen(v, |s| ui::screen::draw(frame, s, held));
 }
 
-/// The segmented record into the menu (`Menu::set_segments`: the "Seg k/N" readout, HOR page 3), on the draw
+/// The segmented record into the menu (`MenuInputs::segments`: the "Seg k/N" readout, HOR page 3), on the draw
 /// pass's idle STATUS read (`held`, no second poll). FPGA rows (0x1C SEG_COUNT, the shown segment's time:
 /// `Acquire::segment_view_held`, as scpi_sync's `Acquire::segment_view`) only for a started segmented shown setup; the
 /// capacity (`SegShown::max`, the user Setup at the largest choice) only while HOR page 3 shows (the Segments item
@@ -305,7 +305,8 @@ pub(crate) fn seg_sync(
     // the count / capacity math (ui::measure_view::seg_plan); None = no work
     let Some(plan) = ui::measure_view::seg_plan(menu, app.user(), *app.acq_setup()) else { return };
     let rows = if plan.started { engine.segment_view_held(fpga, |_| held) } else { (0, 0, 0) };
-    menu.set_segments(plan.shown(held, rows));
+    let segments = plan.shown(held, rows);
+    menu.set_inputs(menu.inputs().with_segments(segments));
 }
 
 /// Band sweep state: the sequencer is `ui::sweep::Sweep` (budget, buffer parity, push errors); its hardware is `BandPush`.

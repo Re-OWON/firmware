@@ -47,6 +47,8 @@ pub mod gen;
 pub mod gen_mod;
 /// Generator settings model (shape / frequency / levels at the load; the modulation is `gen_mod`).
 pub mod gen_settings;
+#[cfg(test)]
+mod runtime_choices_tests;
 pub mod serial_rows;
 // the host f64 reference FFT (fpgamap's unit-vector test, the fft_ref example): host builds only, never in the fw
 pub mod fft_peaks;
