@@ -17,6 +17,7 @@ use fat::{Entry, Sector, Volume};
 use fpgamap::readout::{Claim, Holder, ReadOut};
 
 use fpgamap::Bus;
+use fpgamap::glass::readback::Waiter;
 use fpgamap::glass::shot::{FILE_BYTES, FILE_CLUSTERS, Poll, Shot};
 
 /// Which step of a cluster failed.
@@ -116,10 +117,10 @@ impl ShotIo {
         &mut self,
         fpga: &mut impl Bus,
         ms: u32,
-        wait_us: impl Fn(u32),
+        waiter: &mut impl Waiter,
         drive: &mut impl Lend,
     ) -> Option<Outcome> {
-        let o = self.poll_save(fpga, ms, wait_us, drive);
+        let o = self.poll_save(fpga, ms, waiter, drive);
         if !self.active() {
             self.claim = None;
         }
@@ -130,7 +131,7 @@ impl ShotIo {
         &mut self,
         fpga: &mut impl Bus,
         ms: u32,
-        wait_us: impl Fn(u32),
+        waiter: &mut impl Waiter,
         drive: &mut impl Lend,
     ) -> Option<Outcome> {
         if let Phase::Remove(o) = self.phase {
@@ -186,7 +187,7 @@ impl ShotIo {
             Poll::Cluster(c) => {
                 let shot = &mut self.shot;
                 let r = drive.lend(|d, sector: &mut Sector| {
-                    shot.fill(fpga, c, sector, &wait_us).map_err(|_| ClusterError::Capture)?;
+                    shot.fill(fpga, c, sector, waiter).map_err(|_| ClusterError::Capture)?;
                     o.volume
                         .write_block(d, "", &o.entry, c, sector)
                         .map_err(|_| ClusterError::Write)

@@ -1,6 +1,6 @@
 //! Host tests of the screenshot save (files::shot) and the reference slot save / load (files::refs) on the RAM drive
 //! of tests/mod.rs (refused lends, no drive) and fpga-model register files.
-use super::{Ram, file, ram, readout, without};
+use super::{NoWait, Ram, file, ram, readout, without};
 use crate::refs::{RefIo, ShadowRun};
 use crate::shot::ShotIo;
 use crate::{FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
@@ -60,7 +60,7 @@ fn bmp() -> Vec<u8> {
     let mut out = Vec::new();
     for n in 0..FILE_BYTES.div_ceil(SECTOR) {
         let mut s = [0u8; fat::SECTOR];
-        shot.fill(&mut b, n, &mut s, |_| {}).unwrap();
+        shot.fill(&mut b, n, &mut s, &mut NoWait).unwrap();
         out.extend_from_slice(&s);
     }
     out.truncate(FILE_BYTES as usize);
@@ -75,7 +75,7 @@ fn run_shot(
     step_ms: u32,
 ) -> (Outcome, u32) {
     for _ in 0..10_000 {
-        if let Some(o) = io.poll(b, ms, |_| {}, d) {
+        if let Some(o) = io.poll(b, ms, &mut NoWait, d) {
             assert!(!io.active());
             return (o, ms);
         }

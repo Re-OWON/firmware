@@ -31,6 +31,14 @@ pub const SETTLE_MS: u32 = 100;
 /// Bound on one window's 0x64 ready wait.
 pub const READY_TIMEOUT_US: u32 = 50_000;
 
+/// The caller a read-back holds up: how it waits and what it does meanwhile.
+pub trait Waiter {
+    /// Busy-wait `us` microseconds.
+    fn wait_us(&mut self, us: u32);
+    /// Feed the watchdog (and whatever else must go on while the read-back runs).
+    fn kick(&mut self);
+}
+
 /// How a window read ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Window {
@@ -43,13 +51,13 @@ pub enum Window {
 }
 
 /// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words
-/// in order to `reader(i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop. `wait_us`
-/// busy-waits, READY_TIMEOUT_US bounds the 0x64 wait.
-pub fn read_window(
+/// in order to `reader(waiter, i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop.
+/// READY_TIMEOUT_US bounds the 0x64 wait. No kick here: the reader or the caller does it.
+pub fn read_window<W: Waiter + ?Sized>(
     bus: &mut impl Bus,
     start: usize,
-    wait_us: &dyn Fn(u32),
-    mut reader: impl FnMut(usize, u16) -> bool,
+    waiter: &mut W,
+    mut reader: impl FnMut(&mut W, usize, u16) -> bool,
 ) -> Window {
     SHOT_ADDR.write(bus, start as u32);
     bus.strobe_word(SHOT_STROBE, 1);
@@ -58,11 +66,11 @@ pub fn read_window(
         if waited >= READY_TIMEOUT_US {
             return Window::Timeout;
         }
-        wait_us(1);
+        waiter.wait_us(1);
         waited += 1;
     }
     for i in 0..WINDOW_PIXELS {
-        if !reader(i, bus.pop(SHOT_FIFO)) {
+        if !reader(waiter, i, bus.pop(SHOT_FIFO)) {
             return Window::Stopped;
         }
     }

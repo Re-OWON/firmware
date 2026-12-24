@@ -66,10 +66,9 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         return; // the power goes: a file opened now would stay unfinished
     }
     arb_requests(hw, w, ms);
-    let Io { fpga, time, store, .. } = hw.io();
+    let Io { fpga, mut time, store, .. } = hw.io();
     let Work { acq, ui, usb, files, pending } = &mut *w;
     let mut kick = time.kick();
-    let clock = time.clock;
     // passes of a running screenshot / CSV file save = in the LOOP? exception set 'save' (the settings saver
     // is counted by its write/error counters below); read before the Drive holds the disk
     let exempt =
@@ -99,7 +98,7 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if exempt {
         pending.loop_exempt = true;
     }
-    if let Some(o) = files.exports.shot.poll(fpga, ms, |us| clock.wait_us(us), &mut drive) {
+    if let Some(o) = files.exports.shot.poll(fpga, ms, &mut time, &mut drive) {
         acq.acquire.engine.shot_release(fpga);
         crate::console_cmd::push_save_line(usb.cdc_tx, &o);
         file_result_note(ui, ms, o.note, o.name);

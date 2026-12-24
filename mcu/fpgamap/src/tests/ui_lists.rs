@@ -9,6 +9,7 @@
 //! depends on fpgamap, so the product main screen is not reachable from here): all 13 palette codes
 //! in a status strip, a menu strip, a boxed block, two cursor lines, the rest key.
 use crate::Bus;
+use crate::glass::readback::Waiter;
 use crate::glass::{
     self, BAND_BYTES, BAND_ROWS, BandFrame, FRAME_WORDS, HEIGHT, WIDTH, compose, display,
     shot_stream,
@@ -238,23 +239,25 @@ pub fn lists() -> Vec<UiList> {
     // ui_shot: the screen, then the fw's screenshot capture (settle, 40 windows of 1920 pixels)
     // and an LCD capture of the same picture; truth UISHOT compares the 76800 popped words with
     // the LCD pins
-    struct Null;
+    struct Null(Rc<RefCell<Vec<String>>>);
+    impl Waiter for Null {
+        fn wait_us(&mut self, us: u32) {
+            if us >= 1000 {
+                self.0.borrow_mut().push(format!("D {}", us.min(SETTLE_US_MAX)));
+            }
+        }
+        fn kick(&mut self) {}
+    }
     impl shot_stream::Port for Null {
         fn send(&mut self, _: &[u8]) -> bool {
             true
         }
-        fn kick(&mut self) {}
     }
     let mut s = Sess::new();
     s.boot_screen();
     s.op("D 17000");
-    let log = s.log.clone();
-    let wait = move |us: u32| {
-        if us >= 1000 {
-            log.borrow_mut().push(format!("D {}", us.min(SETTLE_US_MAX)));
-        }
-    };
-    shot_stream::capture(&mut s.bus, &wait, &mut Null).expect("capture");
+    let mut port = Null(s.log.clone());
+    shot_stream::capture(&mut s.bus, &mut port).expect("capture");
     s.bus.flush_pops();
     s.capture(&bare);
     let (ops, frames) = s.finish();

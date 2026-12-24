@@ -21,7 +21,7 @@
 
 use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::lines::{self, HEX, Out, dec3};
+use crate::glass::lines::{HEX, Out, dec3};
 #[cfg(any(test, feature = "host-collect"))]
 use crate::glass::lines::{hex_value, trim_end};
 #[cfg(any(test, feature = "host-collect"))]
@@ -140,12 +140,6 @@ pub fn end_line(end: &End, out: &mut [u8; END_MAX]) -> usize {
     o.bytes(b" lanes ");
     o.bytes(if end.lanes_valid { b"1" } else { b"0" });
     o.finish()
-}
-
-/// Format the abort line (`row` = the F row being sent when the host stopped taking bytes) into `out`.
-#[inline(never)]
-pub fn abort_line(row: usize, out: &mut [u8; END_MAX]) -> usize {
-    lines::abort_line(b"FRAME", row, None, out)
 }
 
 /// The caller's side of `send_lines`: the band renderer and the byte sink (fw: the console writer).

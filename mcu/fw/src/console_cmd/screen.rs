@@ -1,5 +1,4 @@
 //! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus write test, note / focus / REF queries (cold: memory.x slow block by module pattern).
-use crate::clock::Clock;
 use crate::console_cmd::Answer;
 use crate::pass::screen::screenshot_flash;
 use crate::pass::screen::{
@@ -13,6 +12,8 @@ use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare, shot_io};
 use console::reply::screen as reply;
 use console::{Action, Line, ScreenCmd, lit, reply_lit};
+use fpgamap::glass::lines::CutDump;
+use fpgamap::glass::readback::Waiter;
 use ui::BandFrame;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
@@ -63,7 +64,6 @@ pub(super) fn console_screen(
         // with FRAME? (same inputs; the main loop's fast-flash code stays small).
         a @ (ScreenCmd::Frame | ScreenCmd::Screenshot(_)) => {
             // FRAME? / SCREENSHOT hold the pass; SCREENSHOT FLASH's request pass draws a full sweep
-            let mut kick = Time::new(hw.clock, &hw.uptime).kick();
             pending.loop_exempt = true; // console::holds_pass (a literal here: 48 B less fast flash)
             let target = if let ScreenCmd::Screenshot(t) = a { Some(t) } else { None };
             let state = FrameState {
@@ -83,11 +83,11 @@ pub(super) fn console_screen(
                 ac: &mut acq.acquire,
             };
             match target {
-                None => frame_command(out, glass, &state, link, usb.cdc_tx, &mut kick),
+                None => frame_command(out, glass, &state, link, usb.cdc_tx),
                 Some(t) => {
                     let flash =
                         (t == console::ShotTarget::Flash).then_some(&mut files.exports.shot);
-                    screenshot(out, flash, glass, &state, link, usb.cdc_tx, &mut kick);
+                    screenshot(out, flash, glass, &state, link, usb.cdc_tx);
                 }
             }
         }
@@ -122,10 +122,9 @@ pub(super) fn console_screen(
 
 /// PIX?: 16 pixels of the glass read back from `start`.
 fn pixels_query(out: &mut Line, hw: &mut Hw, start: u32) {
-    let clock = hw.clock;
-    let wait_us = |us: u32| clock.wait_us(us);
+    let mut time = Time::new(hw.clock, &hw.uptime);
     let mut words = [0u16; 16];
-    let ready = shot_compare::read_pixels(&mut hw.fpga, start, &mut words, wait_us);
+    let ready = shot_compare::read_pixels(&mut hw.fpga, start, &mut words, &mut time);
     out.say(reply::pix(start, &words, ready));
 }
 
@@ -150,15 +149,8 @@ fn shot_compare(
     let mut link = held_usb!(usb, hw);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
-    let r = shot_compare::capture_compare(
-        &mut hw.fpga,
-        ui.frame,
-        &mut draw,
-        |us| hw.clock.wait_us(us),
-        pace_us,
-        &mut || link.serve(),
-        None,
-    );
+    let r =
+        shot_compare::capture_compare(&mut hw.fpga, ui.frame, &mut draw, &mut link, pace_us, None);
     out.say(console::reply::screen::shot(&r));
 }
 
@@ -189,23 +181,25 @@ pub(super) fn finish_running_sweep(
 pub(crate) const FRAME_STALL_MS: u32 = 500;
 pub(crate) const FRAME_STALL_TOTAL_MS: u32 = 3000;
 
-/// CDC writer of one FRAME? dump: `send` polls the USB device and offers bytes to the CDC port (returns how many it
-/// took); a write gives up when the host took nothing for FRAME_STALL_MS or the dump's waits sum to FRAME_STALL_TOTAL_MS.
+/// CDC writer of one FRAME? / SCREENSHOT dump: a write gives up when the host took nothing for FRAME_STALL_MS or
+/// the dump's waits sum to FRAME_STALL_TOTAL_MS.
 pub(crate) struct FramePump<'a> {
-    pub(crate) send: &'a mut dyn FnMut(&[u8]) -> usize,
-    pub(crate) kick: &'a mut dyn FnMut(),
-    pub(crate) clock: Clock,
-    pub(crate) stalled: u32,
+    usb: HeldUsb<'a>,
+    stalled: u32,
 }
 
-impl FramePump<'_> {
+impl<'a> FramePump<'a> {
+    fn new(usb: HeldUsb<'a>) -> Self {
+        FramePump { usb, stalled: 0 }
+    }
+
     #[inline(never)]
     pub(crate) fn put(&mut self, mut bytes: &[u8]) -> bool {
         let per_ms = clock::CYCLES_PER_MS;
         let mut since: Option<u32> = None;
         while !bytes.is_empty() {
-            let n = (self.send)(bytes).min(bytes.len());
-            let now = self.clock.now_cycles();
+            let n = self.usb.send(bytes).min(bytes.len());
+            let now = self.usb.time.clock.now_cycles();
             let waited = since.map_or(0, |t| now.wrapping_sub(t));
             if n > 0 {
                 bytes = &bytes[n..];
@@ -214,7 +208,7 @@ impl FramePump<'_> {
                 continue;
             }
             since.get_or_insert(now);
-            (self.kick)();
+            self.kick();
             if waited >= FRAME_STALL_MS * per_ms
                 || self.stalled.saturating_add(waited) >= FRAME_STALL_TOTAL_MS * per_ms
             {
@@ -232,7 +226,7 @@ impl FramePump<'_> {
 /// shown REF mask, S lines complete = Shadow::shown_all_valid; its rows and sum are set here). Nothing else of the main loop runs
 /// in between. A stall ends it with Err(row) (row = the F row in flight, 0 = while the queued
 /// replies drain, 240 = during the S / end lines): the caller replies `FRAME abort <row>`
-/// (frame_reply).
+/// (cut_reply).
 // Cold (console only): own section, out of the fast-flash main loop.
 #[inline(never)]
 pub(crate) fn frame_dump(
@@ -242,11 +236,9 @@ pub(crate) fn frame_dump(
     lane2: &[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS],
     end: fpgamap::glass::frame_dump::End,
     cdc_tx: &mut crate::cdc_tx::TxQueue,
-    send: &mut dyn FnMut(&[u8]) -> usize,
-    clock: Clock,
-    kick: &mut dyn FnMut(),
+    usb: HeldUsb<'_>,
 ) -> Result<(), usize> {
-    let mut pump = FramePump { send, kick, clock, stalled: 0 };
+    let mut pump = FramePump::new(usb);
     if !drain_queued(&mut pump, cdc_tx) {
         return Err(0);
     }
@@ -270,7 +262,7 @@ impl fpgamap::glass::frame_dump::Dump for FrameBands<'_, '_> {
         if band >= ui::BANDS {
             return None;
         }
-        (self.pump.kick)();
+        self.pump.kick();
         self.frame.begin(band);
         (self.draw)(self.frame);
         Some(self.frame.y0()..self.frame.y0() + ui::BAND_ROWS)
@@ -315,6 +307,16 @@ macro_rules! held_usb {
     };
 }
 pub(super) use held_usb;
+
+impl Waiter for HeldUsb<'_> {
+    fn wait_us(&mut self, us: u32) {
+        self.time.wait_us(us);
+    }
+
+    fn kick(&mut self) {
+        self.serve();
+    }
+}
 
 impl HeldUsb<'_> {
     /// Watchdog kick, one poll of all classes, one step of the drive command.
@@ -361,12 +363,11 @@ pub(crate) fn frame_command(
     out: &mut Line,
     mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
-    mut usb: HeldUsb<'_>,
+    usb: HeldUsb<'_>,
     cdc_tx: &mut crate::cdc_tx::TxQueue,
-    kick: &mut dyn FnMut(),
 ) {
     finish_sweep(&mut glass, s);
-    let Glass { frame, redraw, held_drawn, clock, .. } = glass;
+    let Glass { frame, redraw, held_drawn, .. } = glass;
     let held = *held_drawn;
     let mut draw = |f: &mut ui::Frame| draw_screen(f, &s.view, held);
     let end = fpgamap::glass::frame_dump::End {
@@ -376,7 +377,6 @@ pub(crate) fn frame_command(
         refs: s.view.screen.refs.mask(),
         lanes_valid: s.shadow.shown_all_valid(),
     };
-    let mut send = |bytes: &[u8]| usb.send(bytes);
     let r = frame_dump(
         frame,
         &mut draw,
@@ -384,21 +384,27 @@ pub(crate) fn frame_command(
         s.shadow.shown_lane2(),
         end,
         cdc_tx,
-        &mut send,
-        clock,
-        kick,
+        usb,
     );
     redraw.request();
-    frame_reply(out, r);
+    if let Err(row) = r {
+        cut_reply(out, CutDump::Frame { row });
+    }
 }
 
 impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
     fn send(&mut self, bytes: &[u8]) -> bool {
         self.put(bytes)
     }
+}
+
+impl Waiter for FramePump<'_> {
+    fn wait_us(&mut self, us: u32) {
+        self.usb.time.wait_us(us);
+    }
 
     fn kick(&mut self) {
-        (self.kick)();
+        Waiter::kick(&mut self.usb.time); // no USB here: `send` serves it
     }
 }
 
@@ -413,7 +419,6 @@ pub(crate) fn screenshot(
     s: &FrameState<'_>,
     usb: HeldUsb<'_>,
     cdc_tx: &mut crate::cdc_tx::TxQueue,
-    kick: &mut dyn FnMut(),
 ) {
     let target =
         if flash.is_some() { console::ShotTarget::Flash } else { console::ShotTarget::Usb };
@@ -425,7 +430,7 @@ pub(crate) fn screenshot(
         return out.say(busy);
     }
     match flash {
-        None => screenshot_usb(out, glass, s, usb, cdc_tx, kick),
+        None => screenshot_usb(out, glass, s, usb, cdc_tx),
         Some(shot) => match screenshot_flash(&mut glass, s, shot) {
             Some(number) => out.say(reply::screenshot_flash(u32::from(number))),
             None => out.say(console::screenshot_refused()),
@@ -444,49 +449,35 @@ pub(crate) fn screenshot_usb(
     out: &mut Line,
     mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
-    mut usb: HeldUsb<'_>,
+    usb: HeldUsb<'_>,
     cdc_tx: &mut crate::cdc_tx::TxQueue,
-    kick: &mut dyn FnMut(),
 ) {
     finish_sweep(&mut glass, s);
-    let Glass { fpga, clock, ac, .. } = glass;
+    let Glass { fpga, ac, .. } = glass;
     shot_hold_scope(ac, fpga, s.view.mode, s.view.setup()); // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
     // Every capture end (queued replies not drained = host, ready, stale, success) leaves this block: no return
     // inside, so the one shot_release below always runs.
     let r = {
-        let mut send = |bytes: &[u8]| usb.send(bytes);
-        let mut pump = FramePump { send: &mut send, kick, clock, stalled: 0 };
+        let mut pump = FramePump::new(usb);
         if drain_queued(&mut pump, cdc_tx) {
-            fpgamap::glass::shot_stream::capture(&mut *fpga, &|us| clock.wait_us(us), &mut pump)
+            fpgamap::glass::shot_stream::capture(&mut *fpga, &mut pump)
         } else {
             Err((0, fpgamap::glass::shot_stream::Abort::Host))
         }
     };
     ac.engine.shot_release(fpga);
-    screenshot_reply(out, r);
+    if let Err((row, why)) = r {
+        cut_reply(out, CutDump::Shot { row, why });
+    }
 }
 
-/// The SCREENSHOT abort reply, on its own line after a cut row (separate: the reply line stays off the capture's
-/// stack frame).
+/// The abort reply of a cut dump, on its own line after a cut row (separate: the reply line stays
+/// off the stack frames of the dumps, `frame_dump` is live under every band draw).
 #[inline(never)]
-pub(crate) fn screenshot_reply(
-    out: &mut Line,
-    r: Result<(), (usize, fpgamap::glass::shot_stream::Abort)>,
-) {
-    let Err((row, why)) = r else { return };
-    let mut b = [0u8; fpgamap::glass::frame_dump::END_MAX];
-    let n = fpgamap::glass::shot_stream::abort_line(row, why, &mut b);
-    out.say(console::reply::screen::abort_tail(&b[..n]));
-}
-
-/// The FRAME? abort reply (`row` from frame_dump), on its own line after a cut row (separate: the reply line stays
-/// off frame_dump's stack frame, which is live under every band draw).
-#[inline(never)]
-pub(crate) fn frame_reply(out: &mut Line, r: Result<(), usize>) {
-    let Err(row) = r else { return };
-    let mut b = [0u8; fpgamap::glass::frame_dump::END_MAX];
-    let n = fpgamap::glass::frame_dump::abort_line(row, &mut b);
-    out.say(console::reply::screen::abort_tail(&b[..n]));
+pub(crate) fn cut_reply(out: &mut Line, cut: CutDump) {
+    let mut b = [0u8; fpgamap::glass::lines::END_MAX];
+    let n = cut.abort_line(&mut b);
+    out.say(reply::abort_tail(&b[..n]));
 }
 
 /// Console `NOTE?`: `NOTE <tag or -> <text or ->` of the note the page now up draws (read-only; `notes::shown_note`: the

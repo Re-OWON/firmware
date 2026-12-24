@@ -3,6 +3,8 @@
 //! and `<head> abort <row>` lines, and, for the host collectors only (feature `host-collect`, never in the fw), the
 //! number / word parsers and the row tally. The payload formats stay in the two modules.
 
+use crate::glass::shot_stream::Abort;
+
 /// Bytes of the end / abort line buffer.
 pub const END_MAX: usize = 80;
 
@@ -61,22 +63,33 @@ impl<'a> Out<'a> {
     }
 }
 
-/// `<head> abort <row>` + ` <why>` (when given) + CR LF into `out`; returns its length.
-pub(crate) fn abort_line(
-    head: &[u8],
-    row: usize,
-    why: Option<&[u8]>,
-    out: &mut [u8; END_MAX],
-) -> usize {
-    let mut o = Out::new(out);
-    o.bytes(head);
-    o.bytes(b" abort ");
-    o.num(row as u32, 10);
-    if let Some(why) = why {
-        o.bytes(b" ");
-        o.bytes(why);
+/// A console dump that ended before its end line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CutDump {
+    /// FRAME?: the F row being sent when the host stopped taking bytes.
+    Frame { row: usize },
+    /// SCREENSHOT: the P row being sent, and why.
+    Shot { row: usize, why: Abort },
+}
+
+impl CutDump {
+    /// `FRAME abort <row>` or `SHOT abort <row> <why>` + CR LF into `out`; returns its length.
+    #[inline(never)]
+    pub fn abort_line(self, out: &mut [u8; END_MAX]) -> usize {
+        let (head, row, why): (&[u8], _, _) = match self {
+            CutDump::Frame { row } => (b"FRAME", row, None),
+            CutDump::Shot { row, why } => (b"SHOT", row, Some(why.name())),
+        };
+        let mut o = Out::new(out);
+        o.bytes(head);
+        o.bytes(b" abort ");
+        o.num(row as u32, 10);
+        if let Some(why) = why {
+            o.bytes(b" ");
+            o.bytes(why);
+        }
+        o.finish()
     }
-    o.finish()
 }
 
 #[cfg(any(test, feature = "host-collect"))]

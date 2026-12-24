@@ -408,7 +408,7 @@ fn gen_measure_vs_truth() {
 // `front_end(selfcal::corrected(master, header correction), the block's settings)` (the master = the calibration master file of mcu/testdata, not published);
 // (2) every row's bound re-judged from the stored raw numbers (the same bounds as the unit script's row judge).
 use scope_core::fe::{
-    Cal, Channel, Coupling, MASTER_LEN, POS_SPAN, PX_PER_DIV, VDIV_UV, front_end,
+    Cal, Channel, Coupling, MASTER_LEN, POS_SPAN, PX_PER_DIV, RANGE_MIN, VDIV_UV, front_end,
 };
 use scope_core::selfcal::{Correction, ZERO, corrected};
 
@@ -492,9 +492,9 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
                 let w = t[1].as_bytes();
                 let (ch, end) = ((w[4] - b'1') as usize, if &t[1][5..] == "LO" { 0 } else { 1 });
                 assert_eq!(t.len(), 18, "{line}");
-                // the dump lists 16 ranges, the table holds RANGE_MIN..=RANGE_MAX
-                for (k, cell) in corr[ch].iter_mut().enumerate() {
-                    cell[end] = t[2 + usize::from(scope_core::fe::RANGE_MIN) + k].parse().unwrap();
+                // 16 words in the file, one per range number; the table starts at RANGE_MIN
+                for (r, ends) in corr[ch].iter_mut().enumerate() {
+                    ends[end] = t[2 + RANGE_MIN as usize + r].parse().unwrap();
                 }
             }
             Some("ROW") => {

@@ -9,7 +9,7 @@
 
 use crate::Bus;
 pub use crate::glass::readback::SETTLE_MS;
-use crate::glass::readback::{PIXELS, WINDOW_PIXELS, Window, read_window};
+use crate::glass::readback::{PIXELS, WINDOW_PIXELS, Waiter, Window, read_window};
 use crate::glass::{HEIGHT, WIDTH};
 
 pub const SECTOR: usize = 4096;
@@ -141,14 +141,14 @@ impl Shot {
         }
     }
 
-    /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). `wait_us` busy-waits. A window
+    /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). A window
     /// whose 0x64 wait times out (READY_TIMEOUT_US) fails the shot.
     pub fn fill(
         &mut self,
         bus: &mut impl Bus,
         n: u32,
         out: &mut Sector,
-        wait_us: impl Fn(u32),
+        waiter: &mut impl Waiter,
     ) -> Result<(), Error> {
         out.fill(0);
         let base = n as usize * SECTOR;
@@ -167,7 +167,7 @@ impl Shot {
         let mut window = first;
         while window <= last {
             let start = window.min(PIXELS - WINDOW_PIXELS); // the window stays on the screen
-            let scatter = |i: usize, w: u16| {
+            let scatter = |_: &mut _, i: usize, w: u16| {
                 let f = screen_pixel(start + i); // bottom-up file pixel of screen pixel start + i (the map is its own inverse)
                 if (lo..hi).contains(&f) {
                     let o = HEADER_BYTES + 2 * f - base;
@@ -175,7 +175,7 @@ impl Shot {
                 }
                 true
             };
-            if read_window(bus, start, &wait_us, scatter) != Window::Read {
+            if read_window(bus, start, waiter, scatter) != Window::Read {
                 self.state = State::Failed(Error::Timeout(n as u8));
                 return Err(Error::Timeout(n as u8));
             }

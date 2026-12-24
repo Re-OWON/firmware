@@ -1,5 +1,5 @@
 //! Host tests of a save cut by a power-off or a restart (`FileSave::cut`), at every step of the save.
-use super::{Ram, file, fsck_clean, ram, readout};
+use super::{NoWait, Ram, file, fsck_clean, ram, readout};
 use crate::shot::ShotIo;
 use crate::{FileResult, FileSave, Pass, SECTOR, Source};
 use fat::Volume;
@@ -86,7 +86,7 @@ fn a_cut_screenshot_keeps_or_removes_an_older_picture() {
     assert!(shot.request(0, readout()) && shot.unfinished().is_none());
     let (mut ms, mut seen) = (0, Vec::new());
     while shot.active() {
-        shot.poll(&mut glass, ms, |_| {}, &mut d);
+        shot.poll(&mut glass, ms, &mut NoWait, &mut d);
         ms += 10;
         let new = file(&mut d, "IMAGE1.BMP").unwrap()[..2] == *b"BM";
         seen.push((new, shot.unfinished().is_some()));

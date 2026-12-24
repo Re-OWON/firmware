@@ -1539,6 +1539,7 @@ fn serial_trigger_follows_the_staged_protocol() {
     assert_eq!(b.run(":TRIG:SER:DATA?"), "2047");
     assert_eq!(b.app.user().trig_qual.serial_value().id, 2047);
     assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
+    assert_eq!(b.app.user().trig_decode, b.app.settings.choices().trig_decode);
     b.run(":DEC:TYPE UART;:TRIG:SER:DATA 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     // LIN IDs are 0..63: 63 is taken, 64 is refused and the value stays
