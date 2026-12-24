@@ -3,7 +3,8 @@
 //! The text is made from what the screen shows and nothing else (no FFT run, no read-out claim): the 300 view columns of
 //! the shown trace(s) (`fft_view::Trace`, the column codes the plot draws) and the peak table (`fft_peaks::build` of the
 //! same trace, the five peaks of the label). Layout (every line exactly `SHORT_ROW` bytes, left-padded with spaces which a
-//! reader's number parse trims, CRLF ended: the length is known at the open, as DECODE.CSV):
+//! reader's number parse trims, the two header lines without padding, CRLF ended: the length is
+//! known at the open, as DECODE.CSV):
 //!
 //! ```text
 //! Hz,CH1 dBFS            header: one level field per shown spectrum (CH1+CH2: both shown lanes); dBV with the dBV Unit
@@ -19,7 +20,7 @@
 //! names the unit. A trace that changes while the file is written (a new FFT run on a live
 //! record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV ends on a changed record); a held view
 //! never changes.
-use crate::export::{Export, Line, Rows, SHORT_ROW, step};
+use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
 use fpgamap::csv::fixed;
@@ -30,6 +31,8 @@ use fpgamap::fft_view::Trace;
 
 /// The export file.
 pub const NAME: &str = "FFT.CSV";
+/// The header lines: of the columns, of the peak table.
+const HEADS: [usize; 2] = [0, COLUMNS + 1];
 
 /// The channel a spectrum column is named after.
 #[derive(Clone, Copy)]
@@ -156,9 +159,10 @@ fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
     s
 }
 
-/// Line `r` of the file as its `SHORT_ROW` bytes (`fixed` = fpgamap::csv::fixed: mHz as Hz
+/// Line `r` of the file: `SHORT_ROW` bytes, a header line (`HEADS`) its text only (`fixed` =
+/// fpgamap::csv::fixed: mHz as Hz
 /// with 3 decimals, tenths of a dB with 1).
-fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
+fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usize {
     let mut l = Line::new(SHORT_ROW);
     let lanes = &h.lane[..h.lanes as usize];
     let unit = if h.dbv { "dBV" } else { "dBFS" };
@@ -191,7 +195,7 @@ fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
         }
         Ok(())
     })();
-    l.finish(true, out);
+    l.finish(if HEADS.contains(&r) { Pad::None } else { Pad::Left }, out)
 }
 
 impl FftCsvIo {
@@ -254,8 +258,9 @@ impl FftCsvIo {
                 .then_some(FileResult::NoData)
         });
         let head = &self.head;
-        let line = &mut |r: usize, dst: &mut [u8]| line(dst, r, head, traces);
-        let mut text = Rows { row: SHORT_ROW, lines: head.lines(), line };
+        let line = &mut |r: usize, dst: &mut [u8; MAX_ROW]| line(dst, r, head, traces);
+        let layout = Layout { row: SHORT_ROW, lines: head.lines(), heads: &HEADS };
+        let mut text = Rows { layout, line };
         step(&mut self.save, drive, ms, end, &mut text)
     }
 }

@@ -1,7 +1,9 @@
 //! The one fixed-row export path of DECODE.CSV, BODE.CSV and FFT.CSV (`decode_csv`, `bode_csv`, `fft_csv`): every line of
-//! such a file is exactly `row` bytes, so the length is known at the open and a cluster holds `SECTOR / row` lines. This
+//! such a file is exactly `row` bytes, a header line its text only (`Layout`), so the length is
+//! known at the open. This
 //! module owns what the three exports share: the request (accept or refuse with a note), the end-of-save checks and the
-//! outcome (`poll`), the line buffer (`Line`) and the cluster fill loop (`fill_lines`, `Rows`). A kind keeps only its
+//! outcome (`poll`), the line buffer (`Line`) and the cluster fill loop (`Layout::fill`, `Rows`). A
+//! kind keeps only its
 //! head (what the lines are made from) and its line maker.
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source};
 use core::fmt::{self, Write};
@@ -10,6 +12,8 @@ use fat::Sector;
 /// Line length of the bode and fft files (decode has its own, longer row).
 pub const SHORT_ROW: usize = 32;
 const _: () = assert!((SECTOR as usize).is_multiple_of(SHORT_ROW));
+/// The longest line of any kind.
+pub(crate) const MAX_ROW: usize = 64;
 
 /// An export: the save skeleton (its start time is the save deadline's) and the kind's `head`.
 pub struct Export<H> {
@@ -97,7 +101,7 @@ fn done(save: &mut FileSave, note: FileResult, ms: u32, len: u32) -> Outcome {
 
 /// A fixed line buffer of `row` bytes; a write that does not fit is an error (nothing of it is written).
 pub(crate) struct Line {
-    pub(crate) b: [u8; 64],
+    pub(crate) b: [u8; MAX_ROW],
     pub(crate) n: usize,
     row: usize,
 }
@@ -118,7 +122,7 @@ impl Write for Line {
 
 impl Line {
     pub(crate) fn new(row: usize) -> Self {
-        Line { b: [0; 64], n: 0, row }
+        Line { b: [0; MAX_ROW], n: 0, row }
     }
 
     /// What is written from `from` on, right-aligned in `width` bytes (spaces left of it).
@@ -132,57 +136,93 @@ impl Line {
         }
     }
 
-    /// The row to `out`: the text (a longer one is cut to leave room), the spaces (left of the text when `left`, else right
-    /// of it), CRLF.
+    /// The row to the start of `out`: the text (a longer one is cut to leave room), the spaces
+    /// `pad` asks for, CRLF; its bytes.
     #[inline(never)] // cold, a few call sites share one copy
-    pub(crate) fn finish(&mut self, left: bool, out: &mut [u8]) {
-        let end = self.row - 2;
+    pub(crate) fn finish(&mut self, pad: Pad, out: &mut [u8; MAX_ROW]) -> usize {
+        let mut end = self.row - 2;
         self.n = self.n.min(end);
-        if left {
-            self.align_right(0, end);
-        } else {
-            self.b[self.n..end].fill(b' ');
+        match pad {
+            Pad::Left => self.align_right(0, end),
+            Pad::Right => self.b[self.n..end].fill(b' '),
+            Pad::None => end = self.n,
         }
-        self.b[end..self.row].copy_from_slice(b"\r\n");
-        out[..self.row].copy_from_slice(&self.b[..self.row]);
+        self.b[end..end + 2].copy_from_slice(b"\r\n");
+        *out = self.b;
+        end + 2
     }
 }
 
-/// The lines `r` of cluster `cluster` (file lines `lines` in all, `row` bytes each) made by `line(r, row bytes)`: the
-/// bytes written.
-pub(crate) fn fill_lines(
-    out: &mut Sector,
-    cluster: u32,
-    row: usize,
-    lines: usize,
-    line: &mut dyn FnMut(usize, &mut [u8]),
-) -> usize {
-    let per = SECTOR as usize / row;
-    let mut n = 0;
-    for s in 0..per {
-        let r = cluster as usize * per + s;
-        if r >= lines {
-            break;
-        }
-        line(r, &mut out[s * row..(s + 1) * row]);
-        n += row;
+/// Where the spaces of a line go.
+#[derive(Clone, Copy)]
+pub(crate) enum Pad {
+    Left,
+    Right,
+    /// A header line: a program finds a column by its name, so no cell of it has a blank at either
+    /// end.
+    None,
+}
+
+/// The lines of one file: `lines` of `row` bytes each, except the header lines `heads` (rising),
+/// which end after their
+/// text.
+#[derive(Clone, Copy)]
+pub(crate) struct Layout<'a> {
+    pub(crate) row: usize,
+    pub(crate) lines: usize,
+    pub(crate) heads: &'a [usize],
+}
+
+/// Writes line `r` into the start of the buffer and returns its bytes (the row, a header line
+/// less).
+pub(crate) type LineMaker<'a> = dyn FnMut(usize, &mut [u8; MAX_ROW]) -> usize + 'a;
+
+impl Layout<'_> {
+    /// The bytes the header lines before line `r` are shorter than a row.
+    fn cut_before(&self, r: usize, line: &mut LineMaker) -> usize {
+        let mut buf = [0; MAX_ROW];
+        self.heads.iter().filter(|&&h| h < r).map(|&h| self.row - line(h, &mut buf)).sum()
     }
-    n
+
+    /// The file's length.
+    pub(crate) fn len(&self, line: &mut LineMaker) -> u32 {
+        (self.lines * self.row - self.cut_before(self.lines, line)) as u32
+    }
+
+    /// Cluster `cluster` of the file into `out`: the bytes written. A line may lie across two
+    /// clusters; the lines asked
+    /// of `line` are the header lines and `cluster` x (lines a cluster) and up.
+    pub(crate) fn fill(&self, out: &mut Sector, cluster: u32, line: &mut LineMaker) -> usize {
+        let mut r = cluster as usize * (out.len() / self.row);
+        // the next byte's place in `out`; negative (wrapped) for the part in the cluster before
+        let mut at = 0usize.wrapping_sub(self.cut_before(r, line));
+        while r < self.lines && (at as isize) < SECTOR as isize {
+            let mut buf = [0; MAX_ROW];
+            let n = line(r, &mut buf);
+            for &b in buf.iter().take(n) {
+                if let Some(o) = out.get_mut(at) {
+                    *o = b;
+                }
+                at = at.wrapping_add(1);
+            }
+            r += 1;
+        }
+        at.min(out.len())
+    }
 }
 
 /// The file text of a kind whose lines come from one function of the line number.
 pub(crate) struct Rows<'a> {
-    pub(crate) row: usize,
-    pub(crate) lines: usize,
-    pub(crate) line: &'a mut dyn FnMut(usize, &mut [u8]),
+    pub(crate) layout: Layout<'a>,
+    pub(crate) line: &'a mut LineMaker<'a>,
 }
 
 impl Source for Rows<'_> {
     fn len(&mut self) -> u32 {
-        (self.lines * self.row) as u32
+        self.layout.len(self.line)
     }
 
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {
-        fill_lines(out, cluster, self.row, self.lines, self.line)
+        self.layout.fill(out, cluster, self.line)
     }
 }

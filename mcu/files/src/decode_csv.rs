@@ -3,19 +3,25 @@
 //!
 //! The list is paged by re-decode (fpgamap::decode_job::DecodeJob::set_page: one job page of MAX_ENTRIES entries at a
 //! time, 0 B of list storage), so the export writes page by page and never holds more than the page the job has. Every
-//! line is exactly `ROW` bytes (the header and the entry rows; the entry number is left-padded with spaces, which a
-//! reader's number parse trims, so the Error column keeps its empty = no fault): the file length is known before the
+//! entry line is exactly `ROW` bytes (the entry number is left-padded with spaces, which a reader's
+//! number parse
+//! trims, so the Error column keeps its empty = no fault), the header line is its text only: the
+//! file length is known before the
 //! first cluster (FileSave::open asks `Source::len` once) without a counting pass over every page, and the clusters
-//! (SECTOR bytes = MAX_ENTRIES lines) line up with the job pages: file line r (0 = the header) is entry r - 1, so
-//! cluster c holds the entries 64c - 1 .. 64c + 62, which all lie in job page c except the first one, the last entry of
-//! page c - 1: its line is formatted with page c - 1 and kept (`carry`, one line) for the next cluster.
+//! (SECTOR bytes = MAX_ENTRIES rows) line up with the job pages: file line r (0 = the header) is
+//! entry r - 1 and starts
+//! less than one row before r x `ROW`, so cluster c > 0 holds the end of entry 64c - 1, the entries
+//! 64c .. 64c + 62 and the
+//! start of entry 64c + 63. All but the first lie in job page c; the first is the last entry of
+//! page c - 1: its line is
+//! formatted with page c - 1 and kept (`carry`, one line) for the next cluster.
 //!
 //! One step per main-loop pass (the FileSave skeleton: lend, replace, one cluster a pass): before each `poll` the job's
 //! page for the cluster the skeleton writes next is asked and awaited (`DecodeCsvIo::poll`); a changed record (total /
 //! rate / first sample differ from the request's), no page for `PAGE_WAIT_MS`, or `fpgamap::csv::SAVE_DEADLINE_MS` ends
 //! the save early (file removed, note), as the CSV save. The list holds at most `PAGES` x MAX_ENTRIES entries; the rest
 //! of a longer record are counted, not exported.
-use crate::export::{Export, Line, fill_lines, step};
+use crate::export::{Export, Layout, Line, LineMaker, MAX_ROW, Pad, step};
 use crate::{FileResult, Lend, Outcome, SECTOR, Source};
 use core::fmt::Write;
 use fat::Sector;
@@ -28,7 +34,7 @@ use fpgamap::start::Setup;
 /// The export file (one name: the list of the shown record).
 pub const NAME: &str = "DECODE.CSV";
 /// Bytes of every line of the file.
-pub const ROW: usize = 64;
+pub const ROW: usize = MAX_ROW;
 const LINES: usize = SECTOR as usize / ROW;
 const _: () = assert!(LINES == MAX_ENTRIES && (SECTOR as usize).is_multiple_of(ROW));
 /// Longest wait for one page of the job (re-decode of the held record, the list key kept).
@@ -68,16 +74,16 @@ impl Default for DecodeCsvIo {
     }
 }
 
-/// The header line: the column names, spaces, CRLF.
-fn header_line(out: &mut [u8]) {
+/// The header line: the column names, CRLF.
+fn header_line(out: &mut [u8; MAX_ROW]) -> usize {
     let mut l = Line::new(ROW);
     let _ = l.write_str(decode_table::CSV_HEADER.trim_end());
-    l.finish(false, out);
+    l.finish(Pad::None, out)
 }
 
 /// Entry `number` (0-based) as its `ROW`-byte line: `csv_row` (the Time from record sample `offset + start`), the index
 /// left-padded with spaces. A row longer than `ROW` (no real entry: the longest is ~57 bytes) is cut and CRLF ended.
-fn entry_line(out: &mut [u8], number: u16, e: &Entry, h: &Head) {
+fn entry_line(out: &mut [u8; MAX_ROW], number: u16, e: &Entry, h: &Head) -> usize {
     let mut l = Line::new(ROW);
     if fpgamap::decode_table::csv_entry(
         &mut l,
@@ -92,7 +98,7 @@ fn entry_line(out: &mut [u8], number: u16, e: &Entry, h: &Head) {
     {
         l.n -= 2; // the CRLF of the row text: `finish` adds it after the spaces
     }
-    l.finish(true, out);
+    l.finish(Pad::Left, out)
 }
 
 /// The file text for the skeleton (FileSave::poll lends the cluster and calls `fill` inside the lend).
@@ -102,31 +108,40 @@ struct Text<'a> {
     carry: &'a mut [u8; ROW],
 }
 
+impl Text<'_> {
+    fn layout(&self) -> Layout<'static> {
+        Layout { row: ROW, lines: 1 + usize::from(self.head.listed), heads: &[0] }
+    }
+}
+
 impl Source for Text<'_> {
     fn len(&mut self) -> u32 {
-        (1 + u32::from(self.head.listed)) * ROW as u32
+        (decode_table::CSV_HEADER.len() + usize::from(self.head.listed) * ROW) as u32
     }
 
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {
         let first = cluster as usize * LINES;
         let page = self.job.page().filter(|p| p.first as usize == cluster as usize * MAX_ENTRIES);
         let (head, carry) = (self.head, &self.carry);
-        let n = fill_lines(out, cluster, ROW, 1 + head.listed as usize, &mut |r, dst| {
+        let line: &mut LineMaker = &mut |r, dst| {
             if r == 0 {
-                header_line(dst);
+                header_line(dst)
             } else if r == first {
-                dst.copy_from_slice(&carry[..]);
+                *dst = **carry;
+                ROW
             } else if let Some(e) = page.and_then(|p| p.entries.get(r - 1 - p.first as usize)) {
-                entry_line(dst, (r - 1) as u16, e, head);
+                entry_line(dst, (r - 1) as u16, e, head)
             } else {
                 dst.fill(b' '); // not reachable: `poll` lends only with the page of the cluster loaded
+                ROW
             }
-        });
+        };
+        let n = self.layout().fill(out, cluster, line);
         // the next cluster's first line: the last entry of this page
         let next = first + LINES - 1;
         if next < head.listed as usize {
             if let Some(e) = page.and_then(|p| p.entries.get(LINES - 1)) {
-                entry_line(&mut self.carry[..], next as u16, e, head);
+                entry_line(self.carry, next as u16, e, head);
             }
         }
         n
