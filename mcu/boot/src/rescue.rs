@@ -81,12 +81,20 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
         };
         service();
         device.poll(&mut [&mut toggles, &mut scsi]);
+        // Not Configured (suspend, bus reset, cable out) inside a command the transport keeps: it fails once, the PC sends
+        // the whole command again. `abort` alone forgets the progress, the rest of a WRITE would go to the command's first blocks.
+        let configured = device.state() == UsbDeviceState::Configured;
+        if configured {
+            disk.attached();
+        } else {
+            disk.unplugged();
+        }
         let mut called = false;
         let _ = scsi.poll_command(|command| {
             called = true;
             disk.handle(command, flash.as_ref(), port_a, &mut service)
         });
-        if !called || device.state() != UsbDeviceState::Configured {
+        if !called || !configured {
             disk.abort();
         }
         let now = clock.now_cycles();

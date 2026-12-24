@@ -38,22 +38,36 @@ struct Pc {
     flash: SpiFlash,
     port: PortA,
     tag: u32,
+    /// The bootloader's rescue drive (boot/src/rescue.rs `run`): no TABLE.BIN guard, only `attached` / `unplugged` / `abort`.
+    rescue: bool,
 }
 
 impl Pc {
     /// The scope with the test drive, attached to the PC, the TABLE.BIN guard armed.
     fn new() -> Pc {
+        Pc::build(false)
+    }
+
+    /// The rescue drive of the bootloader: the same Disk, driven by the calls `rescue::run` makes (the boot crate's host
+    /// build has no msc.rs, `#[cfg(target_os = "none")]`; the cfg `table_guard` is not set there, these calls do not need it).
+    fn rescue() -> Pc {
+        Pc::build(true)
+    }
+
+    fn build(rescue: bool) -> Pc {
         let image = crate::test_drive::drive();
         spi_flash::host::load(image.clone());
         clock::host::set_ms(0);
         let (peripheral, bus) = allocator(VARIANT);
         let drive = Scsi::new(bus, PACKET as u16, 0, &mut Box::leak(Box::new([0u8; 512]))[..]).unwrap();
         let mut disk = Disk::new(Box::leak(Box::new([0u8; SECTOR_SIZE])));
-        disk.set_data_start(Volume::mount(&mut tests::Mem(image.clone())).map_or(u32::MAX, |v| v.data));
-        disk.arm_table_guard(TableGuard::find(&mut tests::Mem(image)));
+        if !rescue {
+            disk.set_data_start(Volume::mount(&mut tests::Mem(image.clone())).map_or(u32::MAX, |v| v.data));
+            disk.arm_table_guard(TableGuard::find(&mut tests::Mem(image)));
+        }
         let fw = Fw::build(peripheral, bus);
         let flash = spi_flash::host::flash(clock::host::clock());
-        let mut pc = Pc { fw, drive, toggles: ToggleReset::new(peripheral), disk, flash, port: gpio::host_port_a(), tag: 0 };
+        let mut pc = Pc { fw, drive, toggles: ToggleReset::new(peripheral), disk, flash, port: gpio::host_port_a(), tag: 0, rescue };
         pc.bus_reset();
         pc
     }
@@ -94,12 +108,20 @@ impl Pc {
 
     /// One main-loop pass: `pass_usb_poll`, then `pass_drive_step`.
     fn pass(&mut self) {
-        let Pc { fw, drive, toggles, disk, flash, port, .. } = self;
+        let Pc { fw, drive, toggles, disk, flash, port, rescue, .. } = self;
         let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [toggles, &mut *drive];
         fw.pass_with(classes, PASS_US);
         let state = fw.state();
-        crate::drive::table_guard_session(state == UsbDeviceState::Configured, Some(flash), port, &mut || {}, disk);
-        disk.bus_state(state == UsbDeviceState::Suspend);
+        if *rescue {
+            if state == UsbDeviceState::Configured {
+                disk.attached();
+            } else {
+                disk.unplugged();
+            }
+        } else {
+            crate::drive::table_guard_session(state == UsbDeviceState::Configured, Some(flash), port, &mut || {}, disk);
+            disk.bus_state(state == UsbDeviceState::Suspend);
+        }
         let mut called = false;
         let _ = drive.poll_command(|command| {
             called = true;
@@ -410,4 +432,60 @@ fn a_suspend_between_two_commands_changes_nothing() {
         assert_only_written(&before, 1000, &data, data.len(), "write after a suspend");
         assert!(pc.read_block(1001) == blocks(&data, 1, 1));
     }
+}
+
+/// The rescue drive (bootloader), a suspend at each stop of a WRITE: the blocks sent before are in place, nothing else
+/// changed, one FAILED status with ABORTED COMMAND; the same write sent again is right and counts as the host's write.
+#[test]
+fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
+    for (stop, reset) in STOPS.into_iter().flat_map(|stop| [(stop, false), (stop, true)]) {
+        let what = format!("rescue drive, suspend after {stop} packets, bus reset {reset}");
+        let mut pc = Pc::rescue();
+        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (sent, rest) = data.split_at(stop * PACKET);
+        assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
+        pc.suspend();
+        if reset {
+            pc.bus_reset();
+            // The transport dropped the command with the reset: the PC starts a command again, no status of the old one.
+            assert_only_written(&before, 1000, &data, sent.len() / SECTOR_SIZE * SECTOR_SIZE, &what);
+        } else {
+            pc.resume();
+            assert!(pc.send_all(rest), "{what}: the rest is taken");
+            let status = pc.status();
+            assert_only_written(&before, 1000, &data, sent.len() / SECTOR_SIZE * SECTOR_SIZE, &what);
+            assert_eq!(status, Some((FAILED, rest.len() as u32)), "{what}");
+            assert_eq!(pc.sense(), ABORTED, "{what}");
+        }
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: sent again");
+        assert_only_written(&before, 1000, &data, data.len(), &what);
+        assert!(pc.disk.take_host_write(), "{what}");
+    }
+}
+
+/// The rescue drive: a suspend after the last data keeps the passed status, a suspend between commands changes nothing.
+#[test]
+fn rescue_a_suspend_after_the_data_or_between_commands_changes_nothing() {
+    let mut pc = Pc::rescue();
+    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
+    pc.suspend();
+    pc.resume();
+    assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data));
+    assert_eq!(pc.status(), Some((PASSED, 0)));
+    pc.suspend();
+    pc.resume();
+    assert_only_written(&before, 1000, &data, data.len(), "rescue write, suspend after it");
+    assert!(pc.read_block(1001) == blocks(&data, 1, 1));
+}
+
+/// The rescue drive: the normal copy (no suspend) is written in place and seen by `take_host_write`.
+#[test]
+fn rescue_a_normal_copy_is_written_in_place() {
+    let mut pc = Pc::rescue();
+    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    assert!(!pc.disk.take_host_write());
+    assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
+    assert_only_written(&before, 1000, &data, data.len(), "rescue copy");
+    assert!(pc.disk.take_host_write() && !pc.disk.take_host_write());
 }
