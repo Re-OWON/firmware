@@ -80,7 +80,7 @@ const OPTIONS: [Opt; 15] = [
         "the HOR cell's acquisition tag in every combination, <name>_1x.png and <name>_4x.png",
         hor_tag_render
     ),
-    // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette, skeleton ..),
+    // uirender --screens <out_dir>: the reference screens (`ui::screens::ALL`: key, palette, reserved ..),
     // one `<name>.png` each.
     dir_opt!(
         "--screens",
