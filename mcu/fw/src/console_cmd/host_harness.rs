@@ -395,6 +395,48 @@ mod tests {
         assert_eq!(gen_shape(&mut h), "FILE2", "the next Type key reads the copied ARB2.CSV");
     }
 
+    /// Save > Setting > Save when the PC has deleted NSETUP.BIN: the saver's write fails later, and the screen says so;
+    /// "Saved to S1" never shows.
+    #[test]
+    fn fwhost_setting_save_failure_shows_a_failure_note() {
+        use crate::pass::state::{store, time};
+        let mut h = Harness::boot(drive_with(&[]));
+        h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
+        spi_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
+        let s = &mut h.s;
+        crate::pass::keys::setting_act(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &mut *s.acq, &mut *s.ui, &mut *s.usb, &mut *s.files, h.ms, ui::menu::Act::SaveSetting);
+        let mut seen = std::vec::Vec::new();
+        seen.extend(s.ui.note.text().map(String::from));
+        for _ in 0..100 {
+            h.passes(1);
+            if let Some(t) = h.s.ui.note.text() {
+                if seen.last().map(|l: &String| l.as_str()) != Some(t) {
+                    seen.push(t.to_string());
+                }
+            }
+        }
+        std::println!("notes seen: {seen:?}");
+        assert!(!seen.iter().any(|t| t.starts_with("Saved to")), "a save that failed shows Saved: {seen:?}");
+        assert!(seen.iter().any(|t| t.contains("not saved")), "no failure note: {seen:?}");
+    }
+
+    /// Save > Setting > Save on a good drive: "Saving" in the item box, then "Saved to S1" once the saver wrote the slot.
+    #[test]
+    fn fwhost_setting_save_shows_saved_after_the_write() {
+        use crate::pass::state::{store, time};
+        let mut h = Harness::boot(drive_with(&[]));
+        h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
+        let writes = h.s.files.saver.writes;
+        let s = &mut h.s;
+        crate::pass::keys::setting_act(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &mut *s.acq, &mut *s.ui, &mut *s.usb, &mut *s.files, h.ms, ui::menu::Act::SaveSetting);
+        assert_eq!(s.ui.note.text(), None, "nothing is saved yet");
+        assert_eq!(s.ui.menu.note(ui::menu::Act::SaveSetting), Some("Saving"));
+        h.passes(20);
+        assert_eq!(h.s.ui.note.text(), Some("Saved to S1"));
+        assert_eq!(h.s.ui.menu.note(ui::menu::Act::SaveSetting), None);
+        assert_eq!(h.s.files.saver.writes, writes + 1);
+    }
+
     /// After a reload to an image of another map (the old image ID, an older major map revision) the main loop writes only
     /// the rows of the image message, whatever ran before it: the acquisition, a sleep-current test, the generator with an
     /// ARB file load, then the generator keys and lines. The control (the same steps, reloaded to the matching image) writes

@@ -460,7 +460,7 @@ fn list_act(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, 
 /// `now`, the loaded one) so that menu_act_run stays under the 1024 B non-main frame limit (stack_frames.sh).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
+pub(crate) fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     if !matches!(a, ui::menu::Act::SaveSetting | ui::menu::Act::CallSetting | ui::menu::Act::DefaultSetting | ui::menu::Act::FactorySetting) {
         return;
     }
@@ -472,7 +472,8 @@ fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, a
     let load = match a {
         ui::menu::Act::SaveSetting => {
             if files.saver.slot_op(settings_io::SlotOp::Put(slot, now), ms) {
-                note_show(&mut ui.note, |n| n.setting_saved(ms, slot));
+                ui.menu.set_note(a, "Saving"); // the note line follows with the saver's result (`setting_put_end`)
+                ui.redraw.request();
             } else if files.saver.has_store() {
                 ui.menu.set_note(a, "Busy, retry"); // no fixed note text yet
                 ui.redraw.request();
